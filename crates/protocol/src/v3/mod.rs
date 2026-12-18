@@ -10,6 +10,7 @@ pub mod changeset;
 pub mod checkpoint;
 pub mod codec;
 pub mod common;
+pub mod company;
 pub mod credentials;
 pub mod error;
 pub mod fs;
@@ -35,6 +36,7 @@ pub use changeset::*;
 pub use checkpoint::*;
 pub use codec::{read_frame, write_frame};
 pub use common::*;
+pub use company::*;
 pub use credentials::*;
 pub use error::*;
 pub use fs::*;
@@ -320,6 +322,24 @@ pub enum ClientMethod {
     VmTerminalResize,
     #[serde(rename = "vm/terminal_close")]
     VmTerminalClose,
+    #[serde(rename = "company/start")]
+    CompanyStart,
+    #[serde(rename = "company/org/get")]
+    CompanyOrgGet,
+    #[serde(rename = "company/task/list")]
+    CompanyTaskList,
+    #[serde(rename = "company/pause")]
+    CompanyPause,
+    #[serde(rename = "company/org/upsert")]
+    CompanyOrgUpsert,
+    #[serde(rename = "company/employee/upsert")]
+    CompanyEmployeeUpsert,
+    #[serde(rename = "company/employee/set_enabled")]
+    CompanyEmployeeSetEnabled,
+    #[serde(rename = "company/project/upsert")]
+    CompanyProjectUpsert,
+    #[serde(rename = "company/project/list")]
+    CompanyProjectList,
 }
 
 impl ClientMethod {
@@ -456,6 +476,15 @@ impl ClientMethod {
             Self::VmTerminalWrite => VM_TERMINAL_WRITE,
             Self::VmTerminalResize => VM_TERMINAL_RESIZE,
             Self::VmTerminalClose => VM_TERMINAL_CLOSE,
+            Self::CompanyStart => COMPANY_START,
+            Self::CompanyOrgGet => COMPANY_ORG_GET,
+            Self::CompanyTaskList => COMPANY_TASK_LIST,
+            Self::CompanyPause => COMPANY_PAUSE,
+            Self::CompanyOrgUpsert => COMPANY_ORG_UPSERT,
+            Self::CompanyEmployeeUpsert => COMPANY_EMPLOYEE_UPSERT,
+            Self::CompanyEmployeeSetEnabled => COMPANY_EMPLOYEE_SET_ENABLED,
+            Self::CompanyProjectUpsert => COMPANY_PROJECT_UPSERT,
+            Self::CompanyProjectList => COMPANY_PROJECT_LIST,
         }
     }
 
@@ -560,7 +589,16 @@ pub const fn capability_for(method: ClientMethod) -> &'static str {
         | ClientMethod::ApprovalsList
         | ClientMethod::ApprovalsDecide
         | ClientMethod::BackgroundSetEnabled
-        | ClientMethod::ManagerSummary => "runs",
+        | ClientMethod::ManagerSummary
+        | ClientMethod::CompanyStart
+        | ClientMethod::CompanyOrgGet
+        | ClientMethod::CompanyTaskList
+        | ClientMethod::CompanyPause
+        | ClientMethod::CompanyOrgUpsert
+        | ClientMethod::CompanyEmployeeUpsert
+        | ClientMethod::CompanyEmployeeSetEnabled
+        | ClientMethod::CompanyProjectUpsert
+        | ClientMethod::CompanyProjectList => "runs",
         ClientMethod::AcpRegistry | ClientMethod::AcpAgentsList | ClientMethod::AcpAgentsProbe => {
             "acp"
         }
@@ -739,6 +777,15 @@ mod tests {
             ClientMethod::VmTerminalWrite,
             ClientMethod::VmTerminalResize,
             ClientMethod::VmTerminalClose,
+            ClientMethod::CompanyStart,
+            ClientMethod::CompanyOrgGet,
+            ClientMethod::CompanyTaskList,
+            ClientMethod::CompanyPause,
+            ClientMethod::CompanyOrgUpsert,
+            ClientMethod::CompanyEmployeeUpsert,
+            ClientMethod::CompanyEmployeeSetEnabled,
+            ClientMethod::CompanyProjectUpsert,
+            ClientMethod::CompanyProjectList,
         ];
         let mut names = std::collections::HashSet::new();
         for method in methods {
@@ -755,6 +802,6 @@ mod tests {
                 method.as_str()
             );
         }
-        assert_eq!(names.len(), 130);
+        assert_eq!(names.len(), 139);
     }
 }

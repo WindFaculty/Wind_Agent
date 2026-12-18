@@ -66,6 +66,11 @@ export type AuthKind = ("bearer" | "x-api-key" | "x-goog-api-key") | "none";
 export type DecisionBackend = "ollama" | "openrouter" | "gemini";
 /**
  * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "AutonomyLevel".
+ */
+export type AutonomyLevel = "ask_always" | "auto_inside_policy" | "unsupervised";
+/**
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
  * via the `definition` "BlobEncoding".
  */
 export type BlobEncoding = "utf8" | "base64";
@@ -265,7 +270,72 @@ export type ClientMethod =
   | "vm/terminal_read"
   | "vm/terminal_write"
   | "vm/terminal_resize"
-  | "vm/terminal_close";
+  | "vm/terminal_close"
+  | "company/start"
+  | "company/org/get"
+  | "company/task/list"
+  | "company/pause"
+  | "company/org/upsert"
+  | "company/employee/upsert"
+  | "company/employee/set_enabled"
+  | "company/project/upsert"
+  | "company/project/list";
+/**
+ * Nơi một phiên thực thi công cụ chạy lệnh của agent.
+ *
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "SessionExecution".
+ */
+export type SessionExecution = "host" | "vm";
+/**
+ * How an employee's runs execute: the native host agent, or an external
+ * ACP agent (`agent_id` is the ACP registry/agent id).
+ *
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "EmployeeHarness".
+ */
+export type EmployeeHarness =
+  | {
+      type: "native";
+    }
+  | {
+      agent_id: string;
+      type: "acp";
+    };
+/**
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "GoalState".
+ */
+export type GoalState = "active" | "paused" | "done" | "failed";
+/**
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "ProjectState".
+ */
+export type ProjectState = "active" | "paused" | "done";
+/**
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "TaskKind".
+ */
+export type TaskKind = "work" | "review" | "synthesis";
+/**
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "ReviewVerdict".
+ */
+export type ReviewVerdict = "approved" | "changes_requested" | "escalated";
+/**
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "TaskState".
+ */
+export type TaskState =
+  | "backlog"
+  | "ready"
+  | "blocked"
+  | "claimed"
+  | "in_progress"
+  | "review"
+  | "done"
+  | "failed"
+  | "cancelled";
 /**
  * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
  * via the `definition` "ContentBlock".
@@ -642,13 +712,6 @@ export type ScheduleTrigger =
       type: "cron";
     };
 /**
- * Nơi một phiên thực thi công cụ chạy lệnh của agent.
- *
- * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
- * via the `definition` "SessionExecution".
- */
-export type SessionExecution = "host" | "vm";
-/**
  * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
  * via the `definition` "SessionUpdate".
  */
@@ -893,6 +956,16 @@ export type TurnState =
  * via the `definition` "SpecTaskStatus".
  */
 export type SpecTaskStatus = "pending" | "running" | "done" | "failed" | "blocked";
+/**
+ * Whether a schedule's runs may reuse one session across occurrences.
+ * The field is persisted now; the executor honours `Fresh` (today's
+ * behaviour) for every value until a per-schedule session mechanism
+ * exists.
+ *
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "SessionReuse".
+ */
+export type SessionReuse = "fresh" | "pinned" | "thread";
 /**
  * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
  * via the `definition` "StorageMode".
@@ -1700,6 +1773,333 @@ export interface ClientInfo {
 }
 /**
  * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "CompanyEmployeeSetEnabledParams".
+ */
+export interface CompanyEmployeeSetEnabledParams {
+  employee_id: string;
+  enabled: boolean;
+}
+/**
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "CompanyEmployeeSetEnabledResult".
+ */
+export interface CompanyEmployeeSetEnabledResult {
+  employee: EmployeeProfile;
+}
+/**
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "EmployeeProfile".
+ */
+export interface EmployeeProfile {
+  acp_agents: string[];
+  autonomy: AutonomyLevel;
+  connector_accounts: string[];
+  created_ms: SafeU64;
+  department_id: string;
+  enabled: boolean;
+  execution: SessionExecution;
+  harness: EmployeeHarness;
+  id: string;
+  max_parallel_runs: SafeU64;
+  mcp_servers: string[];
+  model_policy: ModelPolicy;
+  name: string;
+  reports_to?: string;
+  role_template: string;
+  skills: string[];
+  title: string;
+  updated_ms: SafeU64;
+  vm?: VmSettings;
+}
+/**
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "ModelPolicy".
+ */
+export interface ModelPolicy {
+  default_model?: ModelRef;
+  free_first: boolean;
+  light: ModelRef[];
+  standard: ModelRef[];
+  strong: ModelRef[];
+}
+/**
+ * Cấu hình máy ảo mặc định của host / ghi đè theo phiên.
+ *
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "VmSettings".
+ */
+export interface VmSettings {
+  /**
+   * Gốc dữ liệu máy ảo (chứa `sessions/` và `runtime/`). Vắng =
+   * `WINDAGENT_VM_DATA_ROOT` hoặc mặc định trong profile của host.
+   */
+  data_root?: string;
+  /**
+   * Bật desktop GUI trong guest (Xvfb + openbox + D-Bus + AT-SPI +
+   * cua-driver) và công cụ GUI cho agent. Cần template GUI đã build
+   * (`vm/gui_template`); chưa có thì phiên vẫn chạy, tính năng `gui_tools`
+   * báo `supported = false` kèm lý do. Mặc định tắt.
+   */
+  gui?: boolean;
+  /**
+   * Preset mạng của máy ảo (khớp preset trong `windagent-vm`).
+   */
+  network?: "default" | "proxy_only" | "offline";
+  /**
+   * Số vCPU (mặc định 2).
+   */
+  processors: number;
+  ram_max_mib?: SafeU64;
+  /**
+   * RAM guest tính bằng MiB (mặc định 4096).
+   */
+  ram_mib: number;
+  /**
+   * Bật root trong guest bằng bản vá nvx (mặc định bật).
+   */
+  root_workload?: boolean;
+  /**
+   * Thư mục gói nvx đã ghim. Vắng = `<data_root>/runtime/nvx-v0.1.0-dev.e4854584a9a4`.
+   */
+  runtime_root?: string;
+  /**
+   * Kích thước scratch khi tạo mới, GiB (mặc định 8, tệp thưa).
+   */
+  scratch_gib: number;
+  /**
+   * Ảnh scratch mẫu đã bake toolchain (tùy chọn).
+   */
+  scratch_template?: string;
+  work_quota_mib?: SafeU64;
+}
+/**
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "CompanyEmployeeUpsertParams".
+ */
+export interface CompanyEmployeeUpsertParams {
+  employee: EmployeeProfile;
+}
+/**
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "CompanyEmployeeUpsertResult".
+ */
+export interface CompanyEmployeeUpsertResult {
+  employee: EmployeeProfile;
+}
+/**
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "CompanyOrgGetParams".
+ */
+export interface CompanyOrgGetParams {}
+/**
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "CompanyOrgGetResult".
+ */
+export interface CompanyOrgGetResult {
+  departments: Department[];
+  employees: EmployeeProfile[];
+  goals: Goal[];
+  projects: Project[];
+}
+/**
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "Department".
+ */
+export interface Department {
+  enabled: boolean;
+  id: string;
+  name: string;
+  parent_id?: string;
+  path: string;
+}
+/**
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "Goal".
+ */
+export interface Goal {
+  created_ms: SafeU64;
+  done_criteria: string[];
+  id: string;
+  owner: string;
+  parent_id?: string;
+  state: GoalState;
+  statement: string;
+  title: string;
+  updated_ms: SafeU64;
+}
+/**
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "Project".
+ */
+export interface Project {
+  goal_id: string;
+  id: string;
+  instructions_path: string;
+  name: string;
+  state: ProjectState;
+}
+/**
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "CompanyOrgUpsertParams".
+ */
+export interface CompanyOrgUpsertParams {
+  department: Department;
+}
+/**
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "CompanyOrgUpsertResult".
+ */
+export interface CompanyOrgUpsertResult {
+  department: Department;
+}
+/**
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "CompanyPauseParams".
+ */
+export interface CompanyPauseParams {}
+/**
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "CompanyPauseResult".
+ */
+export interface CompanyPauseResult {
+  cancelled_runs: SafeU64;
+}
+/**
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "CompanyProjectListParams".
+ */
+export interface CompanyProjectListParams {
+  goal_id?: string;
+}
+/**
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "CompanyProjectListResult".
+ */
+export interface CompanyProjectListResult {
+  projects: Project[];
+}
+/**
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "CompanyProjectUpsertParams".
+ */
+export interface CompanyProjectUpsertParams {
+  project: Project;
+}
+/**
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "CompanyProjectUpsertResult".
+ */
+export interface CompanyProjectUpsertResult {
+  project: Project;
+}
+/**
+ * Company tier gate (Phase 2). Absent in `HostSettings` = company
+ * tier off; `enabled` defaults to false so old settings files load
+ * unchanged. `require_background_budget` defaults to true when the
+ * struct is present (Phase-1 start required a Background budget).
+ *
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "CompanySettings".
+ */
+export interface CompanySettings {
+  default_task_budget_usd?: string;
+  enabled?: boolean;
+  max_parallel_department_runs?: SafeU64;
+  require_background_budget?: boolean;
+  require_independent_reviewer?: boolean;
+  review_required?: boolean;
+  review_rounds_before_escalation?: number;
+}
+/**
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "CompanyStartParams".
+ */
+export interface CompanyStartParams {
+  goal_statement: string;
+  goal_title: string;
+}
+/**
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "CompanyStartResult".
+ */
+export interface CompanyStartResult {
+  goal_id: string;
+}
+/**
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "CompanyTask".
+ */
+export interface CompanyTask {
+  acceptance: string[];
+  assignee?: string;
+  attempt: SafeU64;
+  brief: string;
+  changeset_id?: string;
+  checkout?: TaskCheckout;
+  created_ms: SafeU64;
+  department_id?: string;
+  depends_on: string[];
+  goal_id: string;
+  id: string;
+  kind: TaskKind;
+  parent_id?: string;
+  project_id?: string;
+  review?: TaskReview;
+  review_of?: string;
+  state: TaskState;
+  title: string;
+  updated_ms: SafeU64;
+  worktree_id?: string;
+}
+/**
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "TaskCheckout".
+ */
+export interface TaskCheckout {
+  claim_token: string;
+  employee_id: string;
+  lease_expires_at_ms: SafeU64;
+  run_id: string;
+}
+/**
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "TaskReview".
+ */
+export interface TaskReview {
+  blocking: string[];
+  criteria: ReviewedCriterion[];
+  decided_ms: SafeU64;
+  non_blocking: string[];
+  reviewer: string;
+  reviewer_model?: ModelRef;
+  verdict: ReviewVerdict;
+}
+/**
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "ReviewedCriterion".
+ */
+export interface ReviewedCriterion {
+  criterion: string;
+  evidence: string;
+  met: boolean;
+}
+/**
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "CompanyTaskListParams".
+ */
+export interface CompanyTaskListParams {
+  goal_id?: string;
+  state?: TaskState;
+}
+/**
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "CompanyTaskListResult".
+ */
+export interface CompanyTaskListResult {
+  tasks: CompanyTask[];
+}
+/**
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
  * via the `definition` "LineRange".
  */
 export interface LineRange {
@@ -2027,6 +2427,7 @@ export interface HostSettings {
   budgets?: Budget[];
   checkpoints?: CheckpointSettings;
   command_timeout_s: SafeU64;
+  company?: CompanySettings;
   context?: ContextSettings;
   default_model?: ModelRef;
   /**
@@ -2168,56 +2569,6 @@ export interface TraySettings {
   notify_done?: boolean;
   notify_failed?: boolean;
   notify_needs_approval?: boolean;
-}
-/**
- * Cấu hình máy ảo mặc định của host / ghi đè theo phiên.
- *
- * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
- * via the `definition` "VmSettings".
- */
-export interface VmSettings {
-  /**
-   * Gốc dữ liệu máy ảo (chứa `sessions/` và `runtime/`). Vắng =
-   * `WINDAGENT_VM_DATA_ROOT` hoặc mặc định trong profile của host.
-   */
-  data_root?: string;
-  /**
-   * Bật desktop GUI trong guest (Xvfb + openbox + D-Bus + AT-SPI +
-   * cua-driver) và công cụ GUI cho agent. Cần template GUI đã build
-   * (`vm/gui_template`); chưa có thì phiên vẫn chạy, tính năng `gui_tools`
-   * báo `supported = false` kèm lý do. Mặc định tắt.
-   */
-  gui?: boolean;
-  /**
-   * Preset mạng của máy ảo (khớp preset trong `windagent-vm`).
-   */
-  network?: "default" | "proxy_only" | "offline";
-  /**
-   * Số vCPU (mặc định 2).
-   */
-  processors: number;
-  ram_max_mib?: SafeU64;
-  /**
-   * RAM guest tính bằng MiB (mặc định 4096).
-   */
-  ram_mib: number;
-  /**
-   * Bật root trong guest bằng bản vá nvx (mặc định bật).
-   */
-  root_workload?: boolean;
-  /**
-   * Thư mục gói nvx đã ghim. Vắng = `<data_root>/runtime/nvx-v0.1.0-dev.e4854584a9a4`.
-   */
-  runtime_root?: string;
-  /**
-   * Kích thước scratch khi tạo mới, GiB (mặc định 8, tệp thưa).
-   */
-  scratch_gib: number;
-  /**
-   * Ảnh scratch mẫu đã bake toolchain (tùy chọn).
-   */
-  scratch_template?: string;
-  work_quota_mib?: SafeU64;
 }
 /**
  * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
@@ -2982,6 +3333,12 @@ export interface RunsChangedNotification {
 export interface Schedule {
   created_at_ms?: number;
   delegate_agents?: string[];
+  /**
+   * Company employee this schedule runs for (Phase 4); unset for
+   * plain schedules. Legacy marker-linked schedules resolve through
+   * the prompt marker fallback in the executor.
+   */
+  employee_id?: string;
   enabled: boolean;
   id?: string;
   isolation?: "shared" | "worktree";
@@ -2996,13 +3353,37 @@ export interface Schedule {
   per_run_max_tokens?: SafeU64;
   per_run_max_turns?: SafeU64;
   per_run_timeout_secs?: SafeU64;
+  policy?: SchedulePolicy;
   prompt: string;
   run_count?: number;
+  /**
+   * Whether a schedule's runs may reuse one session across occurrences.
+   * The field is persisted now; the executor honours `Fresh` (today's
+   * behaviour) for every value until a per-schedule session mechanism
+   * exists.
+   */
+  session_reuse?: "fresh" | "pinned" | "thread";
   skipped_count?: number;
+  /**
+   * Task kinds this employee may claim (default `[Work]`). Only
+   * applied when `employee_id` is set.
+   */
+  task_kinds?: TaskKind[];
   trigger: ScheduleTrigger;
   updated_at_ms?: number;
   warnings?: string[];
   workspace_id: string;
+}
+/**
+ * Bounds for heartbeat/routine schedules (Phase 4): a daily run cap,
+ * a cooldown after the last materialized run, and an expiry after
+ * which the schedule disables itself. Host-enforced at materialize
+ * time; every bound unset means unbounded (today's behaviour).
+ */
+export interface SchedulePolicy {
+  cooldown_secs?: SafeU64;
+  expires_at_ms?: SafeU64;
+  max_runs_per_day?: SafeU64;
 }
 /**
  * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
@@ -3033,6 +3414,20 @@ export interface SchedulePauseParams {
 export interface SchedulePauseResult {
   paused: boolean;
   schedule_id: string;
+}
+/**
+ * Bounds for heartbeat/routine schedules (Phase 4): a daily run cap,
+ * a cooldown after the last materialized run, and an expiry after
+ * which the schedule disables itself. Host-enforced at materialize
+ * time; every bound unset means unbounded (today's behaviour).
+ *
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "SchedulePolicy".
+ */
+export interface SchedulePolicy1 {
+  cooldown_secs?: SafeU64;
+  expires_at_ms?: SafeU64;
+  max_runs_per_day?: SafeU64;
 }
 /**
  * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema

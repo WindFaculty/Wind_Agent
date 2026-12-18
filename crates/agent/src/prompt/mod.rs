@@ -234,6 +234,9 @@ pub struct PromptSnapshot {
     pub model_id: String,
     /// Nội dung `AGENTS.md`/`CLAUDE.md` ở gốc workspace lúc chụp.
     pub workspace_instructions: Option<String>,
+    /// Ngữ cảnh company tier (mục tiêu, vai trò nhân viên) của phiên; không
+    /// bị ngân sách system lược bỏ.
+    pub company_context: Option<String>,
     pub memory_segment: Option<String>,
     pub skills_catalog: Option<String>,
     /// Output của [`mode_instructions`] lúc chụp.
@@ -270,6 +273,7 @@ impl PromptSnapshot {
                 segments.push((name, value.to_string()));
             }
         };
+        push_segment("company_context", self.company_context.as_deref());
         push_segment("memory", self.memory_segment.as_deref());
         push_segment("skills_catalog", self.skills_catalog.as_deref());
         push_segment("mode_instructions", self.mode_instructions.as_deref());
@@ -554,6 +558,7 @@ mod tests {
             mode,
             model_id: model_id.to_string(),
             workspace_instructions: Some("WS_INSTRUCTIONS_SENTINEL\n".to_string()),
+            company_context: None,
             memory_segment: Some("## Memory\nMEM_SEG".to_string()),
             skills_catalog: Some("## Skills\nSKILLS_SEG".to_string()),
             mode_instructions: mode_instructions(mode, in_vm, false).map(str::to_string),
@@ -619,6 +624,7 @@ mod tests {
         for mode in [SessionMode::Normal, SessionMode::Plan, SessionMode::Spec] {
             let mode_text = mode_instructions(mode, false, false);
             let extra = crate::context::build_system_extra(&crate::context::SystemExtraSegments {
+                company_context: None,
                 memory: Some("## Memory\nMEM_SEG"),
                 skills_catalog: Some("## Skills\nSKILLS_SEG"),
                 mode_instructions: mode_text,

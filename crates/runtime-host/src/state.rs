@@ -1392,6 +1392,7 @@ pub fn default_settings() -> HostSettings {
         background: None,
         tray: None,
         context: None,
+        company: None,
     }
 }
 

@@ -152,6 +152,7 @@ impl HostSubagents {
             AgentTarget::Internal => (None, None),
             AgentTarget::External(name) => {
                 ensure_enabled(&state, name)?;
+                ensure_company_acp_allowed(&parent, name)?;
                 let settings = state.settings_snapshot();
                 let config = external_config(&settings, name)?;
                 (Some(config.1.raw.clone()), Some(config))
@@ -214,6 +215,13 @@ impl HostSubagents {
         };
         if let Some(options) = parent.background_options() {
             actor.session.set_background_options(options);
+        }
+        // Company children run under the parent's profile snapshot
+        // (Phase 2): same pack, same ACP allowlist.
+        if let Some(company_ctx) = parent.company_context() {
+            actor
+                .session
+                .set_company_context(company_ctx.as_ref().clone());
         }
         state.register_session(Arc::clone(&actor));
         // G6: sub-agent chạy trong cùng máy ảo với phiên cha (ADR-G6-001).
@@ -909,6 +917,27 @@ fn truncate_chars(text: &str, max: usize) -> String {
     let mut out: String = text.chars().take(max).collect();
     out.push('…');
     out
+}
+
+/// Company-profile ACP gate (Phase 2): when the parent session
+/// carries a `CompanyContext`, external agents must be in the
+/// employee's `acp_agents` allowlist (compared bare or `acp:`-prefixed,
+/// mirroring the background guard's delegate check).
+fn ensure_company_acp_allowed(parent: &Arc<Session>, name: &str) -> Result<(), String> {
+    let Some(ctx) = parent.company_context() else {
+        return Ok(());
+    };
+    let bare = name.strip_prefix("acp:").unwrap_or(name);
+    let allowed = ctx.acp_agents.iter().any(|entry| {
+        entry == name || entry == bare || entry.strip_prefix("acp:").unwrap_or(entry) == bare
+    });
+    if allowed {
+        Ok(())
+    } else {
+        Err(format!(
+            "ACP agent `{name}` nằm ngoài danh sách acp_agents của nhân viên công ty này."
+        ))
+    }
 }
 
 fn ensure_enabled(state: &HostState, name: &str) -> Result<(), String> {

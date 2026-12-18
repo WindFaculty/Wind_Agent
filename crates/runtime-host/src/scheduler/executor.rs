@@ -21,6 +21,7 @@ use sha2::{Digest, Sha256};
 use tokio_util::sync::CancellationToken;
 use windagent_agent::{
     BACKGROUND_TOKEN_CAP_MARKER, BACKGROUND_TURN_CAP_MARKER, BackgroundOptions, BackgroundVerdict,
+    CompanyContext,
 };
 use windagent_policy::{
     Action, AgentKind, CanonicalPath, CommandContext, Decision, IpClass, Shell, classify,
@@ -29,9 +30,9 @@ use windagent_policy::{
 use windagent_protocol::{
     redaction::redact_secrets,
     v3::{
-        ChangeSource, ContentBlock, MergeState, ModelRef, PendingApproval, PermissionCategory,
-        RunId, RunIsolation, RunState, ScheduleId, SessionId, TurnState, WorkspaceId,
-        WorktreeState,
+        ChangeSource, CompanyTask, CompanyTaskId, ContentBlock, MergeState, ModelRef,
+        PendingApproval, PermissionCategory, RunId, RunIsolation, RunState, ScheduleId, SessionId,
+        SessionMode, TaskKind, TaskState, TurnState, WorkspaceId, WorktreeState,
     },
 };
 use windagent_store::{AuditKind, AuditRecord, now_ms};
@@ -39,7 +40,7 @@ use windagent_workspace::Workspace;
 
 use crate::{
     actors::SessionActor,
-    scheduler::{ClaimedRun, RunExecutor, RunRow, SettleFields, WorktreeRow},
+    scheduler::{ClaimedRun, RunExecutor, RunRow, SettleFields, WorktreeRow, company},
     state::HostState,
     subagents::{Worktree, create_worktree_from_head, merge_worktree_changes},
 };
@@ -585,10 +586,42 @@ impl Drop for AttemptRegistration {
     }
 }
 
+/// A claimed company task bound to this attempt (Phase 1). The task
+/// checkout token is the run claim token, so settle guards line up.
+struct CompanyAttempt {
+    employee: windagent_protocol::v3::EmployeeProfile,
+    task: CompanyTask,
+    stripped_prompt: String,
+}
+
 fn owns_claim(state: &HostState, run: &RunRow, token: &str) -> bool {
     state.scheduler.run_row(&run.id).is_ok_and(|current| {
         current.state == RunState::Running && current.claim_token.as_deref() == Some(token)
     })
+}
+
+/// `owns_claim` plus, for company tasks, a lease renewal at the same
+/// checkpoint (the task checkout token is the run claim token). A
+/// refused renewal means the run lost the task claim and is treated
+/// exactly like `owns_claim == false`. No timers: renewal rides the
+/// checkpoints a run already passes.
+fn owns_claim_and_renew_task_lease(
+    state: &HostState,
+    run: &RunRow,
+    token: &str,
+    attempt: Option<&CompanyAttempt>,
+) -> bool {
+    if !owns_claim(state, run, token) {
+        return false;
+    }
+    let Some(attempt) = attempt else {
+        return true;
+    };
+    state
+        .scheduler
+        .store()
+        .renew_task_lease(&attempt.task.id, token, now_ms() + 30 * 60 * 1_000)
+        .unwrap_or(false)
 }
 
 async fn abort_attempt(state: &Arc<HostState>, actor: &SessionActor, worktree_id: Option<&str>) {
@@ -678,6 +711,92 @@ impl BackgroundExecutor {
         if !owns_claim(&state, &run, &token) {
             return None;
         }
+        // Company runs: claim a task for the resolved employee BEFORE
+        // any workspace/session work. Resolution order (Phase 4):
+        // schedule `employee_id` column, then the legacy prompt
+        // marker, then none. No claimable task settles the heartbeat
+        // run Done/no_work without a model call.
+        let schedule_row = state.scheduler.schedule_row(&run.schedule_id).ok();
+        let resolved = company::resolve_run_employee(
+            schedule_row
+                .as_ref()
+                .and_then(|row| row.employee_id.clone()),
+            schedule_row.as_ref().map(|row| row.task_kinds.clone()),
+            &run.prompt,
+        );
+        let company_attempt = match resolved {
+            None => None,
+            Some(resolved) => {
+                let employee_id = resolved.employee_id;
+                let stripped_prompt = resolved.stripped_prompt;
+                let employee = state
+                    .scheduler
+                    .company_get_employee(&employee_id)
+                    .ok()
+                    .flatten();
+                // Missing employee (Phase 2): never run its tasks —
+                // settle the heartbeat Done/no_work like a disabled
+                // employee or a fully claimed-out schedule.
+                let Some(employee) = employee else {
+                    return Some(SettleFields {
+                        state: RunState::Done,
+                        stop_reason: Some("no_work".to_string()),
+                        ..Default::default()
+                    });
+                };
+                let task = match company::claimable_task_for_employee(
+                    state.scheduler.store(),
+                    &employee,
+                    &run.id,
+                    &token,
+                    now_ms() + 30 * 60 * 1_000,
+                    resolved.task_kinds.as_deref(),
+                ) {
+                    Ok(task) => task,
+                    Err(error) => {
+                        return Some(failed_fields(error, "company_claim_failed"));
+                    }
+                };
+                let Some(task) = task else {
+                    return Some(SettleFields {
+                        state: RunState::Done,
+                        stop_reason: Some("no_work".to_string()),
+                        ..Default::default()
+                    });
+                };
+                // Maker != checker, enforced before any model call.
+                if task.kind == TaskKind::Review
+                    && let Some(work_id) = &task.review_of
+                    && let Some(work) = state.scheduler.company_get_task(work_id).ok().flatten()
+                    && company::is_maker_checker_violation(&employee.id, &work)
+                {
+                    let _ = state.scheduler.company_settle_task(
+                        &task.id,
+                        &token,
+                        TaskState::Failed,
+                        None,
+                        None,
+                        None,
+                    );
+                    let _ = state.scheduler.company_settle_reviewed_task(
+                        &work.id,
+                        TaskState::Failed,
+                        None,
+                        None,
+                    );
+                    return Some(SettleFields {
+                        state: RunState::Done,
+                        stop_reason: Some("maker_checker_violation".to_string()),
+                        ..Default::default()
+                    });
+                }
+                Some(CompanyAttempt {
+                    employee,
+                    task,
+                    stripped_prompt,
+                })
+            }
+        };
         let settings = state.settings_snapshot();
         let background = settings.background.clone().unwrap_or_default();
         let cap_turns = run
@@ -724,7 +843,7 @@ impl BackgroundExecutor {
                 None,
             )
         };
-        if !owns_claim(&state, &run, &token) {
+        if !owns_claim_and_renew_task_lease(&state, &run, &token, company_attempt.as_ref()) {
             return None;
         }
         let main_workspace = Arc::clone(&main_actor.workspace);
@@ -733,8 +852,41 @@ impl BackgroundExecutor {
         // (1) Worktree via the registry when isolation=worktree.
         let mut worktree: Option<Worktree> = None;
         let mut worktree_id: Option<String> = None;
+        // Company retry/review runs reuse the task's existing worktree
+        // (review attaches the maker's worktree; never a fresh one).
+        let company_reused: Option<(String, Worktree)> = if run.isolation == RunIsolation::Worktree
+        {
+            company_attempt.as_ref().and_then(|attempt| {
+                let desired = match attempt.task.kind {
+                    TaskKind::Review => attempt
+                        .task
+                        .review_of
+                        .as_ref()
+                        .and_then(|work_id| {
+                            state.scheduler.company_get_task(work_id).ok().flatten()
+                        })
+                        .and_then(|work| work.worktree_id.clone().map(|wt| (wt, work.id.clone()))),
+                    TaskKind::Work => attempt
+                        .task
+                        .worktree_id
+                        .clone()
+                        .map(|wt| (wt, attempt.task.id.clone())),
+                    TaskKind::Synthesis => None,
+                };
+                let (wt_id, before_task_id) = desired?;
+                open_existing_worktree(&state, &wt_id, &before_task_id)
+                    .map(|opened| (wt_id, opened))
+            })
+        } else {
+            None
+        };
         let (exec_workspace, exec_workspace_id): (Arc<Workspace>, WorkspaceId) =
-            if run.isolation == RunIsolation::Worktree {
+            if let Some((reused_id, opened)) = company_reused {
+                worktree_id = Some(reused_id);
+                let pair = (Arc::clone(&opened.workspace), opened.workspace_id.clone());
+                worktree = Some(opened);
+                pair
+            } else if run.isolation == RunIsolation::Worktree {
                 let wt_id = uuid::Uuid::new_v4().to_string();
                 let wt_path = state.profile_root.root().join("worktrees").join(&wt_id);
                 let now = now_ms();
@@ -780,15 +932,20 @@ impl BackgroundExecutor {
                         } else {
                             let _ = discard_worktree_by_id(&state, &wt_id).await;
                         }
-                        return owns_claim(&state, &run, &token)
-                            .then(|| failed_fields(error, "worktree_create_failed"));
+                        return owns_claim_and_renew_task_lease(
+                            &state,
+                            &run,
+                            &token,
+                            company_attempt.as_ref(),
+                        )
+                        .then(|| failed_fields(error, "worktree_create_failed"));
                     }
                 }
             } else {
                 (Arc::clone(&main_workspace), main_workspace_id.clone())
             };
 
-        if !owns_claim(&state, &run, &token) {
+        if !owns_claim_and_renew_task_lease(&state, &run, &token, company_attempt.as_ref()) {
             if let Some(id) = &worktree_id {
                 let _ = discard_worktree_by_id(&state, id).await;
             }
@@ -796,7 +953,36 @@ impl BackgroundExecutor {
         }
 
         // (2) Fresh session from the snapshot (model empty => auto preset).
-        let model = run.model_ref.clone().unwrap_or_else(ModelRef::auto);
+        // Company CEO/review tasks always run in Plan mode (diff-only).
+        // SessionReuse is stored but not honoured yet: the schedules
+        // table persists no per-schedule session id (sessions live on
+        // run rows only), so Pinned/Thread behave exactly as Fresh
+        // until a later phase adds that persistence.
+        let session_mode = match &company_attempt {
+            Some(attempt)
+                if matches!(attempt.task.kind, TaskKind::Synthesis | TaskKind::Review) =>
+            {
+                SessionMode::Plan
+            }
+            _ => run.mode,
+        };
+        // Profile model tiers (Phase 4): `pick_model` applies the
+        // same precedence as the Phase-2 default — a schedule-pinned
+        // model wins, then the per-kind tier, then the profile
+        // default; the auto slot below only fills what remains.
+        let profile_model = company_attempt.as_ref().and_then(|attempt| {
+            company::pick_model(
+                &attempt.employee.model_policy,
+                attempt.task.kind,
+                run.model_ref.as_ref(),
+            )
+        });
+        let model = run
+            .model_ref
+            .clone()
+            .filter(|model| !model.is_auto())
+            .or(profile_model)
+            .unwrap_or_else(ModelRef::auto);
         let title = Some(format!("Run nền {}", run.id.as_str()));
         let actor_result = if let Some(created) = &worktree {
             let _ = created;
@@ -806,7 +992,7 @@ impl BackgroundExecutor {
                 Arc::clone(&exec_workspace),
                 model.clone(),
                 title,
-                Some(run.mode),
+                Some(session_mode),
                 log_dir,
                 Some(main_workspace_id.clone()),
             )
@@ -817,7 +1003,7 @@ impl BackgroundExecutor {
                 Arc::clone(&main_actor),
                 model.clone(),
                 title,
-                Some(run.mode),
+                Some(session_mode),
             )
             .await
         };
@@ -844,6 +1030,37 @@ impl BackgroundExecutor {
             abort_attempt(&state, &actor, worktree_id.as_deref()).await;
             return None;
         }
+        if let Some(attempt) = &company_attempt
+            && let Some(company_ctx) = company_context_pack(&state, attempt, &settings)
+        {
+            actor.session.set_company_context(company_ctx);
+        }
+        // MCP allowlist (Phase 2): company runs see only profile
+        // servers that are also globally enabled. Known limit: the
+        // session's tool list itself is still wired globally at
+        // creation (`mcp::wire_session`); this GuardContext list is
+        // the per-run gate, so an out-of-profile call stops the
+        // attempt at needs_approval instead of reaching the server.
+        let effective_mcp_servers = match &company_attempt {
+            Some(attempt) => {
+                let globally_enabled: Vec<&str> = settings
+                    .mcp_servers
+                    .as_deref()
+                    .unwrap_or_default()
+                    .iter()
+                    .filter(|server| server.enabled)
+                    .map(|server| server.id.as_str())
+                    .collect();
+                attempt
+                    .employee
+                    .mcp_servers
+                    .iter()
+                    .filter(|id| globally_enabled.contains(&id.as_str()))
+                    .cloned()
+                    .collect()
+            }
+            None => run.mcp_servers.clone(),
+        };
 
         let guard = Arc::new(HostBackgroundGuard {
             state: Arc::downgrade(&state),
@@ -851,7 +1068,7 @@ impl BackgroundExecutor {
             schedule_id: run.schedule_id.clone(),
             ctx: GuardContext {
                 delegate_agents: run.delegate_agents.clone(),
-                mcp_servers: run.mcp_servers.clone(),
+                mcp_servers: effective_mcp_servers,
                 preapproved_keys: run.preapproved_keys.clone(),
                 workspace_root: CanonicalPath::new(
                     &exec_workspace.display_root().to_string_lossy(),
@@ -865,9 +1082,33 @@ impl BackgroundExecutor {
             usage: Arc::default(),
         });
 
-        // (3) Snapshot prompt as the first (only) turn.
+        // (3) Snapshot prompt as the first (only) turn. Company tasks
+        // get their kind-specific prompt; the pack carries the brief.
+        let prompt_text = match &company_attempt {
+            None => run.prompt.clone(),
+            Some(attempt) => match attempt.task.kind {
+                TaskKind::Synthesis => company::ceo_prompt(
+                    attempt.task.goal_id.as_str(),
+                    &state
+                        .scheduler
+                        .company_list_departments()
+                        .unwrap_or_default(),
+                ),
+                TaskKind::Review => {
+                    let work_id = attempt
+                        .task
+                        .review_of
+                        .clone()
+                        .unwrap_or_else(|| attempt.task.id.clone());
+                    company::reviewer_prompt(&attempt.employee.name, work_id.as_str())
+                }
+                TaskKind::Work => {
+                    company::work_prompt(attempt.task.id.as_str(), &attempt.stripped_prompt)
+                }
+            },
+        };
         let mutation = state.run_mutation_lock.lock().await;
-        if !owns_claim(&state, &run, &token) {
+        if !owns_claim_and_renew_task_lease(&state, &run, &token, company_attempt.as_ref()) {
             drop(mutation);
             abort_attempt(&state, &actor, worktree_id.as_deref()).await;
             return None;
@@ -876,7 +1117,7 @@ impl BackgroundExecutor {
             .session
             .prompt(
                 vec![ContentBlock::Text {
-                    text: run.prompt.clone(),
+                    text: prompt_text.clone(),
                 }],
                 Some(model.clone()),
             )
@@ -958,7 +1199,7 @@ impl BackgroundExecutor {
             }
         };
         let mutation = state.run_mutation_lock.lock().await;
-        if !owns_claim(&state, &run, &token) {
+        if !owns_claim_and_renew_task_lease(&state, &run, &token, company_attempt.as_ref()) {
             drop(mutation);
             abort_attempt(&state, &actor, worktree_id.as_deref()).await;
             return None;
@@ -988,6 +1229,18 @@ impl BackgroundExecutor {
 
         // Background approval stop: persist pending, end the attempt here.
         if let Some(pending) = pending {
+            // Company task returns to Ready so the post-approval fresh
+            // attempt can claim it again under its new run token.
+            if let Some(attempt) = &company_attempt {
+                let _ = state.scheduler.company_settle_task(
+                    &attempt.task.id,
+                    &token,
+                    TaskState::Ready,
+                    worktree_id.as_deref(),
+                    None,
+                    None,
+                );
+            }
             fields.state = RunState::Failed;
             fields.stop_reason = Some("needs_approval".to_string());
             fields.error = Some(format!("Cần duyệt: {}", pending.reason));
@@ -1095,9 +1348,300 @@ impl BackgroundExecutor {
             (None, false) => (RunState::Failed, Some("error".to_string()), run_error),
         };
 
-        // Worktree merge / discard.
+        // Worktree merge / discard. Company attempts intercept BEFORE
+        // merge: Work goes to independent review (never auto-merge),
+        // CEO Synthesis creates tasks from the plan, and only an
+        // approved Review merges (inside apply_review).
         let mut merge_note = String::new();
-        if let Some(created) = &worktree {
+        let mut company_handled = false;
+        if let Some(attempt) = &company_attempt {
+            company_handled = true;
+            let store = state.scheduler.store();
+            let now_u64 = u64::try_from(now_ms().max(0)).unwrap_or(0);
+            match attempt.task.kind {
+                TaskKind::Work => {
+                    if state_marker == RunState::Done {
+                        match &worktree {
+                            Some(created) if run.isolation == RunIsolation::Worktree => {
+                                match write_review_diff(created, &attempt.task.id).await {
+                                    Ok(()) => {
+                                        let settled_review = state
+                                            .scheduler
+                                            .company_settle_task(
+                                                &attempt.task.id,
+                                                &token,
+                                                TaskState::Review,
+                                                worktree_id.as_deref(),
+                                                None,
+                                                None,
+                                            )
+                                            .unwrap_or(false);
+                                        let review_ready = settled_review
+                                            && company::prepare_review(
+                                                store,
+                                                &attempt.task,
+                                                &attempt.employee.id,
+                                                worktree_id.as_deref().unwrap_or_default(),
+                                                now_u64,
+                                            )
+                                            .unwrap_or(false);
+                                        if review_ready {
+                                            merge_note =
+                                                "Company work awaiting independent review."
+                                                    .to_string();
+                                            stop_reason = Some("awaiting_review".to_string());
+                                        } else {
+                                            state_marker = RunState::Failed;
+                                            stop_reason = Some("company_review_failed".to_string());
+                                            error_text = Some(
+                                                "Company review preparation failed.".to_string(),
+                                            );
+                                        }
+                                    }
+                                    Err(error) => {
+                                        let _ = state.scheduler.company_settle_task(
+                                            &attempt.task.id,
+                                            &token,
+                                            TaskState::Failed,
+                                            worktree_id.as_deref(),
+                                            None,
+                                            None,
+                                        );
+                                        state_marker = RunState::Failed;
+                                        stop_reason = Some("company_diff_failed".to_string());
+                                        error_text = Some(error);
+                                    }
+                                }
+                            }
+                            _ => {
+                                let _ = state.scheduler.company_settle_task(
+                                    &attempt.task.id,
+                                    &token,
+                                    TaskState::Failed,
+                                    None,
+                                    None,
+                                    None,
+                                );
+                                state_marker = RunState::Failed;
+                                stop_reason = Some("company_requires_worktree".to_string());
+                                error_text = Some(
+                                    "Company work tasks require worktree isolation.".to_string(),
+                                );
+                            }
+                        }
+                    } else if state_marker == RunState::Cancelled {
+                        let _ = state.scheduler.company_settle_task(
+                            &attempt.task.id,
+                            &token,
+                            TaskState::Ready,
+                            None,
+                            None,
+                            None,
+                        );
+                        if let Some(id) = &worktree_id {
+                            let _ = discard_worktree_by_id(&state, id).await;
+                        }
+                    } else {
+                        let _ = state.scheduler.company_settle_task(
+                            &attempt.task.id,
+                            &token,
+                            TaskState::Failed,
+                            worktree_id.as_deref(),
+                            None,
+                            None,
+                        );
+                        if let Some(id) = &worktree_id {
+                            let _ = state.scheduler.update_worktree_state(
+                                id,
+                                WorktreeState::Leftover,
+                                None,
+                                Some(now_ms()),
+                            );
+                        }
+                    }
+                }
+                TaskKind::Synthesis => {
+                    if state_marker == RunState::Done {
+                        let plan_text = worktree
+                            .as_ref()
+                            .map(|created| read_ceo_plan(&created.path))
+                            .unwrap_or_default();
+                        match company::finalize_ceo_plan(
+                            store,
+                            &attempt.task,
+                            &token,
+                            &plan_text,
+                            now_u64,
+                        ) {
+                            Ok(created_ids) => {
+                                merge_note =
+                                    format!("CEO plan created {} task(s).", created_ids.len());
+                                if let Some(id) = &worktree_id {
+                                    let _ = discard_worktree_by_id(&state, id).await;
+                                }
+                            }
+                            Err(error) => {
+                                state_marker = RunState::Failed;
+                                stop_reason = Some(error.clone());
+                                error_text = Some(error);
+                                if let Some(id) = &worktree_id {
+                                    let _ = state.scheduler.update_worktree_state(
+                                        id,
+                                        WorktreeState::Leftover,
+                                        None,
+                                        Some(now_ms()),
+                                    );
+                                }
+                            }
+                        }
+                    } else if state_marker == RunState::Cancelled {
+                        let _ = state.scheduler.company_settle_task(
+                            &attempt.task.id,
+                            &token,
+                            TaskState::Ready,
+                            None,
+                            None,
+                            None,
+                        );
+                        if let Some(id) = &worktree_id {
+                            let _ = discard_worktree_by_id(&state, id).await;
+                        }
+                    } else {
+                        let _ = state.scheduler.company_settle_task(
+                            &attempt.task.id,
+                            &token,
+                            TaskState::Failed,
+                            worktree_id.as_deref(),
+                            None,
+                            None,
+                        );
+                        if let Some(id) = &worktree_id {
+                            let _ = state.scheduler.update_worktree_state(
+                                id,
+                                WorktreeState::Leftover,
+                                None,
+                                Some(now_ms()),
+                            );
+                        }
+                    }
+                }
+                TaskKind::Review => {
+                    let work_task = attempt
+                        .task
+                        .review_of
+                        .as_ref()
+                        .and_then(|id| state.scheduler.company_get_task(id).ok().flatten());
+                    match (&work_task, state_marker) {
+                        (Some(work), RunState::Done) => {
+                            let doc_text = worktree
+                                .as_ref()
+                                .map(|created| read_review_output(&created.path, &work.id))
+                                .unwrap_or_default();
+                            let doc = company::parse_review_doc(&doc_text)
+                                .unwrap_or_else(|_| company::fallback_review_doc());
+                            let meta = windagent_workspace::ChangeSetMeta {
+                                source: ChangeSource::Agent,
+                                session_id: Some(session_id.clone()),
+                                turn_id: Some(turn.clone()),
+                                tool_call_id: None,
+                            };
+                            let merge_fut = async {
+                                match &worktree {
+                                    Some(created) => merge_worktree_changes(
+                                        &state,
+                                        &main_workspace,
+                                        created,
+                                        meta,
+                                    )
+                                    .await
+                                    .map(|merged| merged.changeset.map(|changeset| changeset.id)),
+                                    None => Err("company_requires_worktree".to_string()),
+                                }
+                            };
+                            match company::apply_review(
+                                store,
+                                &attempt.task,
+                                &token,
+                                work,
+                                &doc,
+                                &attempt.employee.id,
+                                run.model_ref.clone(),
+                                now_u64,
+                                merge_fut,
+                            )
+                            .await
+                            {
+                                Ok(company::ReviewOutcome::Merged(changeset_id)) => {
+                                    fields.merge_state = Some(MergeState::Merged);
+                                    merge_note = match &changeset_id {
+                                        Some(id) => {
+                                            format!("Review approved; merged ChangeSet {id}.")
+                                        }
+                                        None => {
+                                            "Review approved; merged with no changes.".to_string()
+                                        }
+                                    };
+                                    if let Some(id) = &worktree_id {
+                                        let _ = discard_worktree_by_id(&state, id).await;
+                                    }
+                                }
+                                Ok(company::ReviewOutcome::Requeued) => {
+                                    merge_note =
+                                        "Review requested changes; work requeued.".to_string();
+                                }
+                                Ok(company::ReviewOutcome::Failed) => {
+                                    merge_note = "Review failed the work.".to_string();
+                                }
+                                Err(error) => {
+                                    fields.merge_state = Some(MergeState::Conflict);
+                                    state_marker = RunState::Failed;
+                                    stop_reason = Some("merge_conflict".to_string());
+                                    error_text = Some(error);
+                                }
+                            }
+                        }
+                        (Some(work), RunState::Cancelled) => {
+                            let _ = state.scheduler.company_settle_task(
+                                &attempt.task.id,
+                                &token,
+                                TaskState::Ready,
+                                None,
+                                None,
+                                None,
+                            );
+                            let _ = work;
+                        }
+                        (Some(work), _) => {
+                            let _ = state.scheduler.company_settle_task(
+                                &attempt.task.id,
+                                &token,
+                                TaskState::Failed,
+                                None,
+                                None,
+                                None,
+                            );
+                            let _ = state
+                                .scheduler
+                                .company_requeue_reviewed_task(&work.id, &work.brief.clone());
+                        }
+                        (None, _) => {
+                            let _ = state.scheduler.company_settle_task(
+                                &attempt.task.id,
+                                &token,
+                                TaskState::Failed,
+                                None,
+                                None,
+                                None,
+                            );
+                            state_marker = RunState::Failed;
+                            stop_reason = Some("company_work_missing".to_string());
+                            error_text = Some("Review task has no work task.".to_string());
+                        }
+                    }
+                }
+            }
+        }
+        if !company_handled && let Some(created) = &worktree {
             let wt_id = worktree_id.clone().unwrap_or_default();
             if state_marker == RunState::Cancelled {
                 let _ = discard_worktree_by_id(&state, &wt_id).await;
@@ -1215,6 +1759,256 @@ impl BackgroundExecutor {
         state.drive_scheduler_tick();
         None
     }
+}
+
+/// Builds the structured company context for a claimed task: the
+/// context-pack text plus the attempt-start profile snapshot (id and
+/// MCP/ACP allowlists). Returns None when the goal row is gone (pack
+/// would be meaningless).
+fn company_context_pack(
+    state: &Arc<HostState>,
+    attempt: &CompanyAttempt,
+    settings: &windagent_protocol::v3::HostSettings,
+) -> Option<CompanyContext> {
+    let task = &attempt.task;
+    let goal = state
+        .scheduler
+        .company_get_goal(&task.goal_id)
+        .ok()
+        .flatten()?;
+    let departments = state
+        .scheduler
+        .company_list_departments()
+        .unwrap_or_default();
+    let department_id = task
+        .department_id
+        .as_ref()
+        .unwrap_or(&attempt.employee.department_id);
+    let department_name = departments
+        .iter()
+        .find(|dept| &dept.id == department_id)
+        .map(|dept| dept.name.as_str())
+        .unwrap_or("");
+    let manager_name = attempt
+        .employee
+        .reports_to
+        .as_ref()
+        .and_then(|id| state.scheduler.company_get_employee(id).ok().flatten())
+        .map(|manager| manager.name);
+    let mut dependencies = Vec::new();
+    for dependency_id in &task.depends_on {
+        let Some(dependency) = state
+            .scheduler
+            .company_get_task(dependency_id)
+            .ok()
+            .flatten()
+        else {
+            continue;
+        };
+        let mut body = dependency.brief.clone();
+        if let Some(worktree_id) = &dependency.worktree_id
+            && let Ok(Some(row)) = state.scheduler.get_worktree(worktree_id)
+        {
+            let report = Path::new(&row.path)
+                .join(".windagent/out")
+                .join(format!("{}.md", dependency_id.as_str()));
+            if let Ok(text) = std::fs::read_to_string(&report) {
+                body = text;
+            }
+        }
+        dependencies.push(company::DependencyArtifact {
+            title: dependency.title.clone(),
+            body,
+        });
+    }
+    let project = task
+        .project_id
+        .as_ref()
+        .and_then(|id| state.scheduler.company_get_project(id).ok().flatten());
+    Some(CompanyContext {
+        text: company::build_context_pack(&company::ContextPackInput {
+            goal: &goal,
+            project: project.as_ref(),
+            task,
+            employee: &attempt.employee,
+            department_name,
+            manager_name: manager_name.as_deref(),
+            dependencies,
+            budget_line: company::background_budget_line(&settings.budgets),
+        }),
+        employee_id: Some(attempt.employee.id.as_str().to_string()),
+        mcp_servers: attempt.employee.mcp_servers.clone(),
+        acp_agents: attempt.employee.acp_agents.clone(),
+    })
+}
+
+/// Reopens an existing registry worktree (company retry/review reuse).
+/// The clean-HEAD snapshot is rebuilt from the fingerprints the worker
+/// saved beside its review diff; `before` hashes drive the merge diff.
+fn open_existing_worktree(
+    state: &Arc<HostState>,
+    worktree_id: &str,
+    before_task_id: &CompanyTaskId,
+) -> Option<Worktree> {
+    let row = state.scheduler.get_worktree(worktree_id).ok()??;
+    if row.state == WorktreeState::Discarded {
+        return None;
+    }
+    let path = PathBuf::from(&row.path);
+    if !path.is_dir() {
+        return None;
+    }
+    let workspace = state.registry.open(&path).ok()?;
+    let before = load_before_snapshot(&path, before_task_id, &workspace);
+    Some(Worktree {
+        path,
+        workspace_id: workspace.id().clone(),
+        workspace,
+        before,
+        base_head_sha: row.base_head_sha,
+    })
+}
+
+fn load_before_snapshot(
+    worktree_root: &Path,
+    task_id: &CompanyTaskId,
+    workspace: &Arc<Workspace>,
+) -> windagent_workspace::Snapshot {
+    let file = worktree_root
+        .join(".windagent/review")
+        .join(format!("{}.before.json", task_id.as_str()));
+    if let Ok(text) = std::fs::read_to_string(&file)
+        && let Ok(saved) =
+            serde_json::from_str::<std::collections::BTreeMap<String, (String, u64)>>(&text)
+    {
+        let mut files = std::collections::BTreeMap::new();
+        for (path, (sha256, size)) in saved {
+            files.insert(
+                path,
+                windagent_workspace::FileFingerprint {
+                    size,
+                    mtime_ms: 0,
+                    mtime_ns: 0,
+                    sha256,
+                    // Never reuse a stored hash for a later snapshot.
+                    racy: true,
+                },
+            );
+        }
+        return windagent_workspace::Snapshot {
+            workspace_id: workspace.id().clone(),
+            files,
+        };
+    }
+    // shortcut: no saved fingerprints (worktree predates the gate);
+    // current files become the baseline, so a later merge is a no-op.
+    windagent_workspace::snapshot(workspace).unwrap_or(windagent_workspace::Snapshot {
+        workspace_id: workspace.id().clone(),
+        files: std::collections::BTreeMap::new(),
+    })
+}
+
+/// Writes the bounded, secret-redacted diff artifact the reviewer
+/// reads, plus the before-fingerprints the eventual merge needs.
+async fn write_review_diff(created: &Worktree, task_id: &CompanyTaskId) -> Result<(), String> {
+    let workspace = Arc::clone(&created.workspace);
+    let before = created.before.clone();
+    let after = tokio::task::spawn_blocking(move || {
+        windagent_workspace::snapshot_with(&workspace, Some(&before))
+    })
+    .await
+    .map_err(|error| error.to_string())?
+    .map_err(|error| error.to_string())?;
+    let changes = windagent_workspace::diff(&created.before, &after);
+    let mut text = String::new();
+    for change in &changes {
+        let kind = match change.kind {
+            windagent_workspace::FileChangeKind::Created => "created",
+            windagent_workspace::FileChangeKind::Updated => "updated",
+            windagent_workspace::FileChangeKind::Deleted => "deleted",
+        };
+        text.push_str(&format!("=== {kind}: {} ===\n", change.path));
+        if change.kind != windagent_workspace::FileChangeKind::Deleted {
+            let path = created
+                .path
+                .join(change.path.replace('/', std::path::MAIN_SEPARATOR_STR));
+            match std::fs::read(&path) {
+                Ok(bytes) => text.push_str(&String::from_utf8_lossy(&bytes)),
+                Err(error) => text.push_str(&format!("(unreadable: {error})")),
+            }
+            text.push('\n');
+        }
+        if text.len() >= company::DIFF_CAP_BYTES {
+            break;
+        }
+    }
+    let (redacted, _) = redact_secrets(&text);
+    let text = company::truncate_capped(&redacted, company::DIFF_CAP_BYTES);
+    let dir = created.path.join(".windagent/review");
+    std::fs::create_dir_all(&dir).map_err(|error| error.to_string())?;
+    std::fs::write(
+        dir.join(format!("{}.diff", task_id.as_str())),
+        text.as_bytes(),
+    )
+    .map_err(|error| error.to_string())?;
+    let saved: std::collections::BTreeMap<String, (String, u64)> = created
+        .before
+        .files
+        .iter()
+        .map(|(path, fingerprint)| (path.clone(), (fingerprint.sha256.clone(), fingerprint.size)))
+        .collect();
+    let saved_text = serde_json::to_string(&saved).map_err(|error| error.to_string())?;
+    std::fs::write(
+        dir.join(format!("{}.before.json", task_id.as_str())),
+        saved_text.as_bytes(),
+    )
+    .map_err(|error| error.to_string())
+}
+
+/// Newest `.windagent/plans/*.md` content. Plan mode's `write_plan`
+/// lands there (there is no direct file-write tool in Plan mode), so
+/// the executor reads CEO/reviewer output back from that location.
+fn latest_plan_text(worktree_root: &Path, require_fenced_json: bool) -> String {
+    let dir = worktree_root.join(".windagent/plans");
+    let Ok(entries) = std::fs::read_dir(&dir) else {
+        return String::new();
+    };
+    let mut files: Vec<(std::time::SystemTime, PathBuf)> = entries
+        .flatten()
+        .map(|entry| entry.path())
+        .filter(|path| path.extension().is_some_and(|ext| ext == "md"))
+        .filter_map(|path| {
+            let modified = std::fs::metadata(&path).and_then(|m| m.modified()).ok()?;
+            Some((modified, path))
+        })
+        .collect();
+    files.sort_by_key(|entry| std::cmp::Reverse(entry.0));
+    for (_, path) in files {
+        if let Ok(text) = std::fs::read_to_string(&path)
+            && (!require_fenced_json || text.contains("```json"))
+        {
+            return text;
+        }
+    }
+    String::new()
+}
+
+fn read_ceo_plan(worktree_root: &Path) -> String {
+    let direct = worktree_root.join(".windagent/out/ceo-plan.md");
+    if let Ok(text) = std::fs::read_to_string(&direct) {
+        return text;
+    }
+    latest_plan_text(worktree_root, true)
+}
+
+fn read_review_output(worktree_root: &Path, work_task_id: &CompanyTaskId) -> String {
+    let direct = worktree_root
+        .join(".windagent/review")
+        .join(format!("{}.json", work_task_id.as_str()));
+    if let Ok(text) = std::fs::read_to_string(&direct) {
+        return text;
+    }
+    latest_plan_text(worktree_root, false)
 }
 
 async fn checkpoint_id_of(
