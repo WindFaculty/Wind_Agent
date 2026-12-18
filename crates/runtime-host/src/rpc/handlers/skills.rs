@@ -203,21 +203,25 @@ async fn skills_confirm_install(ctx: Arc<HostContext>, params: Value) -> Result<
 async fn skills_upsert(ctx: Arc<HostContext>, params: Value) -> HandlerResult {
     let params: SkillsUpsertParams = parse(params)?;
     let state = ctx.state();
-    let content = state
-        .skills
-        .upsert_authored(&params.name, &params.description, &params.body)?;
-    let version = crate::hooks::sha256_hex(content.as_bytes());
-    state
-        .scheduler
-        .store()
-        .record_skill_version(
-            &params.name,
-            &version,
-            &content,
-            "upsert",
-            windagent_store::now_ms(),
-        )
-        .map_err(|_| ErrorCode::Internal)?;
+    state.skills.upsert_authored_with(
+        &params.name,
+        &params.description,
+        &params.body,
+        |content| {
+            let version = crate::hooks::sha256_hex(content.as_bytes());
+            state
+                .scheduler
+                .store()
+                .record_skill_version(
+                    &params.name,
+                    &version,
+                    content,
+                    "upsert",
+                    windagent_store::now_ms(),
+                )
+                .map_err(|_| ErrorCode::Internal)
+        },
+    )?;
     invalidate_all_session_skills(state);
     let _ = state.audit.append(AuditRecord::new(
         AuditKind::Skill,
@@ -377,16 +381,31 @@ async fn skills_restore(ctx: Arc<HostContext>, params: Value) -> Result<Value, R
     if validate_skill_name(&params.name).is_err() {
         return Err(RpcError::from_code(ErrorCode::InvalidParams));
     }
+    let store = state.scheduler.store();
+    let Some((_, body)) = store
+        .get_skill_version(&params.name, &params.version)
+        .map_err(|_| RpcError::from_code(ErrorCode::Internal))?
+    else {
+        return Err(RpcError::from_code(ErrorCode::NotFound));
+    };
     let outcome = state
-        .scheduler
-        .store()
-        .restore_skill_head(
+        .skills
+        .restore_content_with(
             &params.name,
-            &params.version,
-            &params.expected_head_version,
-            windagent_store::now_ms(),
+            &body,
+            || {
+                store
+                    .restore_skill_head(
+                        &params.name,
+                        &params.version,
+                        &params.expected_head_version,
+                        windagent_store::now_ms(),
+                    )
+                    .map_err(|_| ErrorCode::Internal)
+            },
+            |outcome| matches!(outcome, SkillRestoreOutcome::Restored { .. }),
         )
-        .map_err(|_| RpcError::from_code(ErrorCode::Internal))?;
+        .map_err(RpcError::from_code)?;
     match outcome {
         SkillRestoreOutcome::NotFound => Err(RpcError::from_code(ErrorCode::NotFound)),
         SkillRestoreOutcome::StaleHead { head } => {
@@ -403,11 +422,7 @@ async fn skills_restore(ctx: Arc<HostContext>, params: Value) -> Result<Value, R
             };
             Err(rpc)
         }
-        SkillRestoreOutcome::Restored { version, body } => {
-            state
-                .skills
-                .restore_content(&params.name, &body)
-                .map_err(RpcError::from_code)?;
+        SkillRestoreOutcome::Restored { version, .. } => {
             let _ = state.audit.append(AuditRecord::new(
                 AuditKind::Skill,
                 json!({

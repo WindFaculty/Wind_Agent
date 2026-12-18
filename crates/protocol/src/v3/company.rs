@@ -668,9 +668,16 @@ pub struct EvalRun {
     pub employee_id: EmployeeId,
     pub model_ref: ModelRef,
     pub state: RunState,
+    /// Case ids snapshotted from the suite when the run started; the
+    /// promotion gate requires results to cover exactly this set.
+    #[serde(default)]
+    pub case_ids: Vec<String>,
     #[serde(default)]
     pub results: Vec<EvalResult>,
     pub spent_usd: String,
+    /// Run-level note (e.g. why the host failed the run at startup).
+    #[serde(default)]
+    pub notes: String,
     pub created_ms: SafeU64,
 }
 
@@ -998,8 +1005,10 @@ mod tests {
             employee_id: EmployeeId::from("emp-1"),
             model_ref: model("mock", "mock"),
             state: RunState::Done,
+            case_ids: vec!["case-1".to_string()],
             results: vec![result.clone()],
             spent_usd: "0".to_string(),
+            notes: String::new(),
             created_ms: SafeU64::new(1_700_000_000_000),
         };
         round_trip(&result);

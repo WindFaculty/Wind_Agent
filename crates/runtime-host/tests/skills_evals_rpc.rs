@@ -15,6 +15,9 @@ use common::{
 };
 use serde_json::{Value, json};
 use windagent_agent::skills::render_skill_markdown;
+use windagent_protocol::v3::{EmployeeId, EvalRun, ModelRef, RunState, SafeU64};
+use windagent_runtime_host::scheduler::store::SchedulerStore;
+use windagent_store::ProfileRoot;
 
 fn spawn_host(profile: &ProfileFixture) -> HostProcess {
     let mut host = HostProcess::spawn(profile);
@@ -141,6 +144,49 @@ fn eval_run_and_wait(
         assert!(Instant::now() < deadline, "eval run stuck: {run}");
         std::thread::sleep(Duration::from_millis(50));
     }
+}
+
+#[test]
+fn host_start_reconciles_running_eval_run_and_removes_leftover_case_dir() {
+    let profile = ProfileFixture::new();
+    let run = EvalRun {
+        id: "eval-left-running".to_string(),
+        suite_id: "suite-left".to_string(),
+        skill_version: None,
+        employee_id: EmployeeId::from("emp-left"),
+        model_ref: ModelRef::auto(),
+        state: RunState::Running,
+        case_ids: vec!["c1".to_string()],
+        results: Vec::new(),
+        spent_usd: "0".to_string(),
+        notes: String::new(),
+        created_ms: SafeU64::new(1),
+    };
+    {
+        let store =
+            SchedulerStore::open(&ProfileRoot::new(profile.root().to_path_buf()).schedules_path())
+                .expect("open scheduler store");
+        store
+            .insert_eval_run(&run)
+            .expect("insert running eval run");
+    }
+    let leftover = profile
+        .root()
+        .join("worktrees")
+        .join(format!("{}-case-0", run.id));
+    fs::create_dir_all(&leftover).expect("leftover case dir");
+    fs::write(leftover.join("partial.txt"), "partial").expect("leftover file");
+
+    let mut host = spawn_host(&profile);
+    let got = host.request("company/eval/get", json!({ "run_id": "eval-left-running" }));
+    assert!(got.get("error").is_none(), "{got}");
+    assert_eq!(got["result"]["run"]["state"], "failed", "{got}");
+    assert_eq!(got["result"]["run"]["notes"], "host stopped", "{got}");
+    assert!(
+        !leftover.exists(),
+        "leftover eval case directory must be removed on host start"
+    );
+    assert_eq!(host.shutdown().code(), Some(0));
 }
 
 #[test]

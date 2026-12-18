@@ -1977,10 +1977,19 @@ export interface CompanyEvalGetResult {
  * via the `definition` "EvalRun".
  */
 export interface EvalRun {
+  /**
+   * Case ids snapshotted from the suite when the run started; the
+   * promotion gate requires results to cover exactly this set.
+   */
+  case_ids?: string[];
   created_ms: SafeU64;
   employee_id: string;
   id: string;
   model_ref: ModelRef;
+  /**
+   * Run-level note (e.g. why the host failed the run at startup).
+   */
+  notes?: string;
   results?: EvalResult[];
   skill_version?: string;
   spent_usd: string;

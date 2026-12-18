@@ -4,6 +4,7 @@
 //! guarded updates; claim and settle match on `claim_token` so a stale
 //! attempt can never overwrite a newer one.
 
+use std::collections::HashSet;
 use std::path::Path;
 use std::sync::Mutex;
 use std::time::Duration;
@@ -267,8 +268,10 @@ CREATE TABLE IF NOT EXISTS eval_runs (
     employee_id TEXT NOT NULL,
     model_ref TEXT NOT NULL,
     state TEXT NOT NULL,
+    case_ids_json TEXT NOT NULL DEFAULT '[]',
     results_json TEXT NOT NULL,
     spent_usd TEXT NOT NULL,
+    notes TEXT NOT NULL DEFAULT '',
     created_ms INTEGER NOT NULL
 );
 CREATE INDEX IF NOT EXISTS eval_runs_employee_state ON eval_runs(employee_id, state);
@@ -328,6 +331,14 @@ fn ensure_company_columns(conn: &Connection) -> StoreResult<()> {
         conn,
         "company_approvals",
         &[("workspace_id", "workspace_id TEXT")],
+    )?;
+    ensure_columns(
+        conn,
+        "eval_runs",
+        &[
+            ("case_ids_json", "case_ids_json TEXT NOT NULL DEFAULT '[]'"),
+            ("notes", "notes TEXT NOT NULL DEFAULT ''"),
+        ],
     )
 }
 
@@ -2947,7 +2958,8 @@ impl SchedulerStore {
     }
 
     /// Promotion gate: a completed (`done`) eval run for `(employee_id,
-    /// skill_version)` with at least one result and every case passed.
+    /// skill_version)` whose snapshotted case ids are all covered exactly
+    /// once by passed results. Runs without the snapshot (older rows) fail.
     pub fn has_passing_eval_run(
         &self,
         employee_id: &EmployeeId,
@@ -2956,20 +2968,40 @@ impl SchedulerStore {
         let conn = self.lock()?;
         let done = bare(&RunState::Done);
         let mut stmt = conn.prepare(
-            "SELECT results_json FROM eval_runs \
+            "SELECT case_ids_json, results_json FROM eval_runs \
              WHERE employee_id=?1 AND skill_version=?2 AND state=?3",
         )?;
         let rows = stmt.query_map(
             params![employee_id.as_str(), skill_version, done.as_str()],
-            |row| row.get::<_, String>(0),
+            |row| Ok((row.get::<_, Option<String>>(0)?, row.get::<_, String>(1)?)),
         )?;
         for row in rows {
-            let json = row?;
-            let results: Vec<EvalResult> = match serde_json::from_str(&json) {
-                Ok(results) => results,
-                Err(_) => continue,
+            let (case_ids_json, results_json) = row?;
+            let Some(case_ids_json) = case_ids_json else {
+                continue;
             };
-            if !results.is_empty() && results.iter().all(|result| result.passed) {
+            let Ok(case_ids) = serde_json::from_str::<Vec<String>>(&case_ids_json) else {
+                continue;
+            };
+            if case_ids.is_empty() {
+                continue;
+            }
+            let Ok(results) = serde_json::from_str::<Vec<EvalResult>>(&results_json) else {
+                continue;
+            };
+            if results.len() != case_ids.len() {
+                continue;
+            }
+            let expected: HashSet<&str> = case_ids.iter().map(String::as_str).collect();
+            if expected.len() != case_ids.len() {
+                continue;
+            }
+            let mut seen = HashSet::with_capacity(results.len());
+            if results.iter().all(|result| {
+                result.passed
+                    && expected.contains(result.case_id.as_str())
+                    && seen.insert(result.case_id.as_str())
+            }) {
                 return Ok(true);
             }
         }
@@ -3018,8 +3050,8 @@ impl SchedulerStore {
         let conn = self.lock()?;
         conn.execute(
             "INSERT INTO eval_runs (id, suite_id, skill_version, employee_id, model_ref, \
-             state, results_json, spent_usd, created_ms) \
-             VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9)",
+             state, case_ids_json, results_json, spent_usd, notes, created_ms) \
+             VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11)",
             params![
                 run.id.as_str(),
                 run.suite_id.as_str(),
@@ -3027,8 +3059,10 @@ impl SchedulerStore {
                 run.employee_id.as_str(),
                 json_text(&run.model_ref),
                 enum_text(&run.state)?,
+                json_text(&run.case_ids),
                 json_text(&run.results),
                 run.spent_usd.as_str(),
+                run.notes.as_str(),
                 to_i64(run.created_ms.get()),
             ],
         )?;
@@ -3038,12 +3072,13 @@ impl SchedulerStore {
     pub fn save_eval_run(&self, run: &EvalRun) -> StoreResult<bool> {
         let conn = self.lock()?;
         Ok(conn.execute(
-            "UPDATE eval_runs SET state=?2, results_json=?3, spent_usd=?4 WHERE id=?1",
+            "UPDATE eval_runs SET state=?2, results_json=?3, spent_usd=?4, notes=?5 WHERE id=?1",
             params![
                 run.id.as_str(),
                 enum_text(&run.state)?,
                 json_text(&run.results),
                 run.spent_usd.as_str(),
+                run.notes.as_str(),
             ],
         )? == 1)
     }
@@ -3052,7 +3087,8 @@ impl SchedulerStore {
         let conn = self.lock()?;
         conn.query_row(
             "SELECT id, suite_id, skill_version, employee_id, model_ref, state, \
-             results_json, spent_usd, created_ms FROM eval_runs WHERE id=?1",
+             case_ids_json, results_json, spent_usd, notes, created_ms \
+             FROM eval_runs WHERE id=?1",
             params![id],
             |row| {
                 let state_text: String = row.get("state")?;
@@ -3064,14 +3100,27 @@ impl SchedulerStore {
                     employee_id: EmployeeId::new(row.get::<_, String>("employee_id")?),
                     model_ref: parse_company_json(&model_text)?,
                     state: parse_company_enum(&state_text)?,
+                    case_ids: parse_company_json(&row.get::<_, String>("case_ids_json")?)?,
                     results: parse_company_json(&row.get::<_, String>("results_json")?)?,
                     spent_usd: row.get("spent_usd")?,
+                    notes: row.get("notes")?,
                     created_ms: num(to_u64(row.get::<_, i64>("created_ms")?)),
                 })
             },
         )
         .optional()
         .map_err(Into::into)
+    }
+
+    /// Host-start recovery: eval runs left `running` by a previous host
+    /// become `failed` with `note`.
+    pub fn reconcile_eval_runs(&self, note: &str) -> StoreResult<u64> {
+        let conn = self.lock()?;
+        let changed = conn.execute(
+            "UPDATE eval_runs SET state=?1, notes=?2 WHERE state=?3",
+            params![bare(&RunState::Failed), note, bare(&RunState::Running)],
+        )?;
+        Ok(to_u64(changed as i64))
     }
 }
 
@@ -4478,8 +4527,10 @@ mod company_tests {
             employee_id: EmployeeId::from("emp-1"),
             model_ref: model("mock", "mock"),
             state: RunState::Running,
+            case_ids: vec!["c1".to_string()],
             results: Vec::new(),
             spent_usd: "0".to_string(),
+            notes: String::new(),
             created_ms: SafeU64::new(1),
         };
         store.insert_eval_run(&run).unwrap();
@@ -4544,6 +4595,76 @@ mod company_tests {
                 .has_passing_eval_run(&EmployeeId::from("emp-1"), "v2")
                 .unwrap()
         );
+    }
+
+    #[test]
+    fn promotion_gate_requires_exact_snapshotted_case_coverage() {
+        let (store, _dir) = open_store();
+        let employee = EmployeeId::from("emp-1");
+        let passing = |case_id: &str| EvalResult {
+            case_id: case_id.to_string(),
+            passed: true,
+            score: None,
+            notes: "ok".to_string(),
+            changeset_id: None,
+        };
+        let mut run = EvalRun {
+            id: "eval-gate".to_string(),
+            suite_id: "suite-1".to_string(),
+            skill_version: Some("v1".to_string()),
+            employee_id: employee.clone(),
+            model_ref: model("mock", "mock"),
+            state: RunState::Done,
+            case_ids: vec!["c1".to_string(), "c2".to_string()],
+            results: Vec::new(),
+            spent_usd: "0".to_string(),
+            notes: String::new(),
+            created_ms: SafeU64::new(1),
+        };
+        store.insert_eval_run(&run).unwrap();
+
+        // Partial results (one of two snapshotted cases) must not pass.
+        run.results = vec![passing("c1")];
+        store.save_eval_run(&run).unwrap();
+        assert!(!store.has_passing_eval_run(&employee, "v1").unwrap());
+
+        // A duplicate result covering only one id must not pass.
+        run.results = vec![passing("c1"), passing("c1")];
+        store.save_eval_run(&run).unwrap();
+        assert!(!store.has_passing_eval_run(&employee, "v1").unwrap());
+
+        // An extra/unknown case id must not pass.
+        run.results = vec![passing("c1"), passing("c3")];
+        store.save_eval_run(&run).unwrap();
+        assert!(!store.has_passing_eval_run(&employee, "v1").unwrap());
+
+        // Exact coverage, all passed, no duplicates passes.
+        run.results = vec![passing("c1"), passing("c2")];
+        store.save_eval_run(&run).unwrap();
+        assert!(store.has_passing_eval_run(&employee, "v1").unwrap());
+
+        // Legacy rows without the case-id snapshot never pass.
+        {
+            let conn = store.lock().unwrap();
+            conn.execute(
+                "INSERT INTO eval_runs (id, suite_id, skill_version, employee_id, model_ref, \
+                 state, results_json, spent_usd, created_ms) \
+                 VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9)",
+                params![
+                    "eval-legacy",
+                    "suite-1",
+                    "v2",
+                    "emp-1",
+                    json_text(&model("mock", "mock")),
+                    bare(&RunState::Done),
+                    json_text(&vec![passing("c1")]),
+                    "0",
+                    1_i64,
+                ],
+            )
+            .unwrap();
+        }
+        assert!(!store.has_passing_eval_run(&employee, "v2").unwrap());
     }
 
     #[test]

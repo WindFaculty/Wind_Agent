@@ -601,6 +601,12 @@ impl HostState {
             Arc::new(crate::scheduler::SystemClock::new()),
         )
         .map_err(|error| io::Error::other(error.to_string()))?;
+        let removed_eval_dirs = crate::scheduler::eval::cleanup_leftover_case_dirs(&profile_root);
+        if removed_eval_dirs > 0 {
+            eprintln!(
+                "windagent-runtime-host: removed {removed_eval_dirs} leftover eval case dir(s)"
+            );
+        }
         let background_executor = Arc::new(crate::scheduler::executor::BackgroundExecutor::new());
         let state = Arc::new(Self {
             profile: paths.profile,

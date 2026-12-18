@@ -322,6 +322,13 @@ impl Scheduler {
                 "windagent-runtime-host: scheduler recovery reconciled {reconciled} company task(s)"
             );
         }
+        // Eval runs left `running` by a previous host fail with a clear note.
+        let eval_reconciled = scheduler.store.reconcile_eval_runs("host stopped")?;
+        if eval_reconciled > 0 {
+            eprintln!(
+                "windagent-runtime-host: scheduler recovery failed {eval_reconciled} eval run(s)"
+            );
+        }
         Ok(scheduler)
     }
 

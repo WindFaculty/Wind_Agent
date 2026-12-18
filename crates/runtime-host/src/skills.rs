@@ -279,6 +279,23 @@ impl SkillManager {
         description: &str,
         body: &str,
     ) -> Result<String, ErrorCode> {
+        self.upsert_authored_with(name, description, body, |_| Ok(()))
+    }
+
+    /// Like [`Self::upsert_authored`], also runs `after_write` with the
+    /// rendered content while the skill-store mutex is still held, so the DB
+    /// version/head update and the file write are one critical section shared
+    /// with `skills/restore`.
+    pub fn upsert_authored_with<F>(
+        &self,
+        name: &str,
+        description: &str,
+        body: &str,
+        after_write: F,
+    ) -> Result<String, ErrorCode>
+    where
+        F: FnOnce(&str) -> Result<(), ErrorCode>,
+    {
         validate_skill_name(name).map_err(|_| ErrorCode::InvalidParams)?;
         validate_skill_description(description).map_err(|_| ErrorCode::InvalidParams)?;
         if description.contains('\n') || description.contains('\r') {
@@ -289,6 +306,7 @@ impl SkillManager {
         let dir = self.profile_root.skills_authored_dir().join(name);
         let content = render_skill_markdown(name, description, body);
         write_skill_markdown(&dir, &content)?;
+        after_write(&content)?;
         Ok(content)
     }
 
@@ -296,18 +314,51 @@ impl SkillManager {
     /// location (`skills/restore`): authored when present, else installed,
     /// else a new authored skill.
     pub fn restore_content(&self, name: &str, content: &str) -> Result<(), ErrorCode> {
+        self.restore_content_with(name, content, || Ok(()), |_| true)?;
+        Ok(())
+    }
+
+    /// Like [`Self::restore_content`], but writes the file first and then runs
+    /// `cas` (the DB head CAS) under the same skill-store mutex used by
+    /// `upsert_authored_with`. When `cas` fails or `restored` rejects its
+    /// outcome, the previous file content is put back (or the new file is
+    /// removed when there was none).
+    pub fn restore_content_with<T>(
+        &self,
+        name: &str,
+        content: &str,
+        cas: impl FnOnce() -> Result<T, ErrorCode>,
+        restored: impl FnOnce(&T) -> bool,
+    ) -> Result<T, ErrorCode> {
         validate_skill_name(name).map_err(|_| ErrorCode::InvalidParams)?;
         let _store_guard = self.store_lock.lock().unwrap_or_else(|p| p.into_inner());
+        let dir = self.restore_target_dir(name);
+        let path = dir.join(SKILL_FILE_NAME);
+        let previous = fs::read(&path).ok();
+        write_skill_markdown(&dir, content)?;
+        let outcome = match cas() {
+            Ok(outcome) => outcome,
+            Err(error) => {
+                let _ = restore_previous_file(&dir, &path, previous);
+                return Err(error);
+            }
+        };
+        if !restored(&outcome) {
+            restore_previous_file(&dir, &path, previous)?;
+        }
+        Ok(outcome)
+    }
+
+    fn restore_target_dir(&self, name: &str) -> PathBuf {
         let authored = self.profile_root.skills_authored_dir().join(name);
         let installed = self.profile_root.skills_installed_dir().join(name);
-        let dir = if authored.exists() {
+        if authored.exists() {
             authored
         } else if installed.exists() {
             installed
         } else {
             authored
-        };
-        write_skill_markdown(&dir, content)
+        }
     }
 
     /// Removes an installed or authored skill from the profile store (`skills/remove`).
@@ -487,6 +538,10 @@ impl SkillManager {
 }
 
 fn write_skill_markdown(dir: &Path, content: &str) -> Result<(), ErrorCode> {
+    write_skill_bytes(dir, content.as_bytes())
+}
+
+fn write_skill_bytes(dir: &Path, bytes: &[u8]) -> Result<(), ErrorCode> {
     fs::create_dir_all(dir).map_err(|_| ErrorCode::Internal)?;
     let target = dir.join(SKILL_FILE_NAME);
     let temp = dir.join(format!(
@@ -494,12 +549,34 @@ fn write_skill_markdown(dir: &Path, content: &str) -> Result<(), ErrorCode> {
         std::process::id(),
         uuid::Uuid::new_v4().simple()
     ));
-    fs::write(&temp, content.as_bytes()).map_err(|_| ErrorCode::Internal)?;
+    fs::write(&temp, bytes).map_err(|_| ErrorCode::Internal)?;
     windagent_platform::fs::move_file(&temp, &target, true).map_err(|_| {
         let _ = fs::remove_file(&temp);
         ErrorCode::Internal
     })?;
     Ok(())
+}
+
+/// Restores the file content captured before a speculative restore write.
+/// When there was no previous file, removes the newly written file and the
+/// directory if it is now empty.
+fn restore_previous_file(
+    dir: &Path,
+    path: &Path,
+    previous: Option<Vec<u8>>,
+) -> Result<(), ErrorCode> {
+    match previous {
+        Some(bytes) => write_skill_bytes(dir, &bytes),
+        None => {
+            match fs::remove_file(path) {
+                Ok(()) => {}
+                Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+                Err(_) => return Err(ErrorCode::Internal),
+            }
+            let _ = fs::remove_dir(dir);
+            Ok(())
+        }
+    }
 }
 
 /// Atomically puts `temp_dir` at `target_dir`: renames any existing target to
@@ -1052,5 +1129,107 @@ mod tests {
                 "missing clone arg {expected}: {args:?}"
             );
         }
+    }
+
+    #[test]
+    fn restore_content_with_rolls_back_file_when_cas_rejects() {
+        let dir = tempfile::tempdir().expect("temp profile");
+        let manager = SkillManager::new(ProfileRoot::new(dir.path()));
+        manager
+            .upsert_authored("rollback-skill", "Desc", "old body")
+            .unwrap();
+        let path = dir
+            .path()
+            .join("skills")
+            .join("authored")
+            .join("rollback-skill")
+            .join(SKILL_FILE_NAME);
+        let before = fs::read_to_string(&path).expect("read original");
+
+        let outcome = manager
+            .restore_content_with(
+                "rollback-skill",
+                "new body",
+                || Ok(false),
+                |restored| *restored,
+            )
+            .unwrap();
+        assert!(!outcome);
+        assert_eq!(
+            fs::read_to_string(&path).expect("read restored"),
+            before,
+            "a rejected CAS must put the previous content back"
+        );
+
+        // With no previous file, a rejected CAS removes the file it created.
+        let outcome = manager
+            .restore_content_with("brand-new", "body", || Ok(false), |restored| *restored)
+            .unwrap();
+        assert!(!outcome);
+        let new_path = dir
+            .path()
+            .join("skills")
+            .join("authored")
+            .join("brand-new")
+            .join(SKILL_FILE_NAME);
+        assert!(!new_path.exists());
+    }
+
+    #[test]
+    fn restore_holds_skill_store_mutex_across_cas_and_file_write() {
+        let dir = tempfile::tempdir().expect("temp profile");
+        let manager = Arc::new(SkillManager::new(ProfileRoot::new(dir.path())));
+        manager
+            .upsert_authored("lock-skill", "Desc", "old body")
+            .unwrap();
+        let path = dir
+            .path()
+            .join("skills")
+            .join("authored")
+            .join("lock-skill")
+            .join(SKILL_FILE_NAME);
+        let (entered_tx, entered_rx) = std::sync::mpsc::channel();
+        let (release_tx, release_rx) = std::sync::mpsc::channel::<()>();
+        let restorer = Arc::clone(&manager);
+        let restore = std::thread::spawn(move || {
+            restorer.restore_content_with(
+                "lock-skill",
+                "restored body",
+                || {
+                    entered_tx.send(()).unwrap();
+                    release_rx.recv().unwrap();
+                    Ok(false)
+                },
+                |restored| *restored,
+            )
+        });
+        entered_rx
+            .recv_timeout(Duration::from_secs(5))
+            .expect("restore entered CAS");
+        assert!(
+            fs::read_to_string(&path)
+                .expect("read speculative write")
+                .contains("restored body")
+        );
+        let (start_tx, start_rx) = std::sync::mpsc::channel::<()>();
+        let (done_tx, done_rx) = std::sync::mpsc::channel();
+        let upserter = Arc::clone(&manager);
+        let upsert = std::thread::spawn(move || {
+            start_rx.recv().unwrap();
+            let result = upserter.upsert_authored("lock-skill", "Desc", "upserted body");
+            done_tx.send(result).unwrap();
+        });
+        start_tx.send(()).unwrap();
+        assert!(
+            done_rx.recv_timeout(Duration::from_millis(300)).is_err(),
+            "upsert must wait while restore holds the skill-store mutex"
+        );
+        release_tx.send(()).unwrap();
+        restore.join().unwrap().unwrap();
+        upsert.join().unwrap();
+        done_rx
+            .recv_timeout(Duration::from_secs(5))
+            .expect("upsert completes")
+            .unwrap();
     }
 }

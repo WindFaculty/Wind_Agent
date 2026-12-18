@@ -3086,6 +3086,14 @@
       "additionalProperties": false,
       "description": "One persisted eval run. `state` reuses the scheduler's run states:\n`running` while cases execute, `done` when the suite finished, `failed`\non a hard failure/budget denial, `needs_approval` when parked.",
       "properties": {
+        "case_ids": {
+          "default": [],
+          "description": "Case ids snapshotted from the suite when the run started; the\npromotion gate requires results to cover exactly this set.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
         "created_ms": {
           "$ref": "#/$defs/SafeU64"
         },
@@ -3097,6 +3105,11 @@
         },
         "model_ref": {
           "$ref": "#/$defs/ModelRef"
+        },
+        "notes": {
+          "default": "",
+          "description": "Run-level note (e.g. why the host failed the run at startup).",
+          "type": "string"
         },
         "results": {
           "default": [],
