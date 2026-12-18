@@ -380,25 +380,7 @@ async fn run_case_inner(
     workspace: Arc<Workspace>,
     before: Snapshot,
 ) -> CaseOutcome {
-    let actor = match SessionActor::create_background(
-        Arc::clone(state),
-        Arc::clone(&workspace),
-        run.model_ref.clone(),
-        Some(format!("Eval {} / {}", run.id, case.id)),
-        Some(SessionMode::Normal),
-        None,
-        Some(suite.workspace_id.clone()),
-    )
-    .await
-    {
-        Ok(actor) => actor,
-        Err(error) => {
-            return failed_case(case, format!("session create failed: {}", error.as_str()));
-        }
-    };
-    let session_id = actor.session.id().clone();
-    state.register_session(Arc::clone(&actor));
-    actor.session.set_company_context(CompanyContext {
+    let company_context = CompanyContext {
         text: format!(
             "Eval run {} as {} ({}), employee {}.",
             run.id, employee.name, employee.title, employee.id
@@ -410,21 +392,28 @@ async fn run_case_inner(
         goal_id: None,
         mcp_servers: employee.mcp_servers.clone(),
         acp_agents: employee.acp_agents.clone(),
-    });
-    let globally_enabled: Vec<&str> = settings
-        .mcp_servers
-        .as_deref()
-        .unwrap_or_default()
-        .iter()
-        .filter(|server| server.enabled)
-        .map(|server| server.id.as_str())
-        .collect();
-    let effective_mcp_servers: Vec<String> = employee
-        .mcp_servers
-        .iter()
-        .filter(|id| globally_enabled.contains(&id.as_str()))
-        .cloned()
-        .collect();
+    };
+    let actor = match SessionActor::create_background_with_context(
+        Arc::clone(state),
+        Arc::clone(&workspace),
+        run.model_ref.clone(),
+        Some(format!("Eval {} / {}", run.id, case.id)),
+        Some(SessionMode::Normal),
+        None,
+        Some(suite.workspace_id.clone()),
+        company_context,
+    )
+    .await
+    {
+        Ok(actor) => actor,
+        Err(error) => {
+            return failed_case(case, format!("session create failed: {}", error.as_str()));
+        }
+    };
+    let session_id = actor.session.id().clone();
+    state.register_session(Arc::clone(&actor));
+    let effective_mcp_servers =
+        super::company::effective_company_mcp_servers(&employee.mcp_servers, settings);
     let guard = Arc::new(EvalGuard {
         state: Arc::downgrade(state),
         eval_run_id: run.id.clone(),

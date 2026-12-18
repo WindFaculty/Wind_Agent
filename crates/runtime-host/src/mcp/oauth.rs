@@ -17,7 +17,7 @@ use windagent_protocol::{
 };
 
 use super::{
-    credentials::McpCredentialStore,
+    credentials::{ConnectorCredentialScope, McpCredentialStore},
     naming::{derive_oauth_credential_target, derive_pat_credential_target},
     net::validate_mcp_url_for_connect,
 };
@@ -238,8 +238,44 @@ pub async fn resolve_stored_auth_token(
     raw_url: &str,
     credentials: &Arc<dyn McpCredentialStore>,
 ) -> Result<Option<String>, String> {
-    let oauth_target = derive_oauth_credential_target(profile, server_id)?;
-    if let Some(raw_oauth) = credentials.read(&oauth_target)? {
+    resolve_stored_auth_token_scoped(profile, server_id, raw_url, credentials, None).await
+}
+
+fn scoped_targets(
+    scope: Option<&ConnectorCredentialScope>,
+    server_id: &str,
+    var_name: &str,
+    base_target: &str,
+) -> Vec<String> {
+    let mut targets = Vec::new();
+    if let Some(scope) = scope
+        && let Some(scoped) = scope.scoped_target(server_id, var_name)
+    {
+        targets.push(scoped);
+    }
+    targets.push(base_target.to_string());
+    targets
+}
+
+/// Like [`resolve_stored_auth_token`], resolving the OAuth/PAT target through
+/// the employee connector scope first when `scope` is present (Phase 8),
+/// then falling back to the existing server-default target.
+pub async fn resolve_stored_auth_token_scoped(
+    profile: Profile,
+    server_id: &str,
+    raw_url: &str,
+    credentials: &Arc<dyn McpCredentialStore>,
+    scope: Option<&ConnectorCredentialScope>,
+) -> Result<Option<String>, String> {
+    let base_oauth_target = derive_oauth_credential_target(profile, server_id)?;
+    let mut oauth_entry = None;
+    for target in scoped_targets(scope, server_id, "oauth", &base_oauth_target) {
+        if let Some(raw) = credentials.read(&target)? {
+            oauth_entry = Some((target, raw));
+            break;
+        }
+    }
+    if let Some((oauth_target, raw_oauth)) = oauth_entry {
         let stored: StoredCredentials = serde_json::from_str(&raw_oauth)
             .map_err(|error| format!("Credential OAuth không hợp lệ: {error}"))?;
         register_stored_credentials_secrets(&stored);
@@ -285,12 +321,14 @@ pub async fn resolve_stored_auth_token(
     }
 
     // PAT fallback (DES-G5-108, SEC-G5-006).
-    let pat_target = derive_pat_credential_target(profile, server_id)?;
-    if let Some(pat) = credentials.read(&pat_target)? {
-        let trimmed = pat.trim().to_string();
-        if !trimmed.is_empty() {
-            register_secret(&trimmed);
-            return Ok(Some(trimmed));
+    let base_pat_target = derive_pat_credential_target(profile, server_id)?;
+    for pat_target in scoped_targets(scope, server_id, "pat", &base_pat_target) {
+        if let Some(pat) = credentials.read(&pat_target)? {
+            let trimmed = pat.trim().to_string();
+            if !trimmed.is_empty() {
+                register_secret(&trimmed);
+                return Ok(Some(trimmed));
+            }
         }
     }
 

@@ -419,6 +419,7 @@ impl SessionActor {
             log_dir,
             None,
             mode,
+            None,
         )
         .await
     }
@@ -446,6 +447,7 @@ impl SessionActor {
             log_dir,
             record_workspace_id,
             mode,
+            None,
         )
         .await
     }
@@ -473,6 +475,36 @@ impl SessionActor {
             log_dir,
             record_workspace_id,
             mode,
+            None,
+        )
+        .await
+    }
+
+    /// Like [`Self::create_background`], installing the company context
+    /// before MCP session wiring so connector-scoped credentials resolve for
+    /// the employee from the very first server connection (Phase 8).
+    #[allow(clippy::too_many_arguments)]
+    pub async fn create_background_with_context(
+        state: Arc<HostState>,
+        workspace: Arc<Workspace>,
+        model_ref: windagent_protocol::v3::ModelRef,
+        title: Option<String>,
+        mode: Option<SessionMode>,
+        log_dir: Option<PathBuf>,
+        record_workspace_id: Option<windagent_protocol::v3::WorkspaceId>,
+        company_context: windagent_agent::CompanyContext,
+    ) -> Result<Arc<Self>, ErrorCode> {
+        Self::create_in(
+            state,
+            workspace,
+            model_ref,
+            title,
+            SessionKind::Main,
+            None,
+            log_dir,
+            record_workspace_id,
+            mode,
+            Some(company_context),
         )
         .await
     }
@@ -488,6 +520,7 @@ impl SessionActor {
         log_dir: Option<PathBuf>,
         record_workspace_id: Option<windagent_protocol::v3::WorkspaceId>,
         mode: Option<SessionMode>,
+        company_context: Option<windagent_agent::CompanyContext>,
     ) -> Result<Arc<Self>, ErrorCode> {
         let settings = state.settings_snapshot();
         let sink = Arc::new(HostUpdateSink {
@@ -566,6 +599,9 @@ impl SessionActor {
             &session,
         ));
         session.set_tool_hook_runner(hook_runner);
+        if let Some(company_context) = company_context {
+            session.set_company_context(company_context);
+        }
         state.mcp.wire_session(&session).await;
         if kind == SessionKind::Main {
             session.set_checkpoint_service(Arc::new(crate::checkpoints::HostCheckpointService {

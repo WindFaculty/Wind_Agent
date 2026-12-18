@@ -12,6 +12,10 @@ use crate::cas::Sha256Hex;
 /// Directory that holds workspace-local state inside a workspace root.
 pub const WORKSPACE_STATE_DIR: &str = ".windagent";
 
+/// Subdirectory of `<profile>/catalog` holding local team packages
+/// (`<profile>/catalog/teams/<key>/`, Phase 8).
+pub const TEAMS_CATALOG_DIR: &str = "teams";
+
 /// Root of a WindAgent profile or workspace-local storage directory.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ProfileRoot {
@@ -82,6 +86,11 @@ impl ProfileRoot {
 
     pub fn catalog_dir(&self) -> PathBuf {
         self.root.join("catalog")
+    }
+
+    /// Local team catalog packages (`<profile>/catalog/teams`).
+    pub fn teams_dir(&self) -> PathBuf {
+        self.catalog_dir().join(TEAMS_CATALOG_DIR)
     }
 
     pub fn config_dir(&self) -> PathBuf {
@@ -197,6 +206,10 @@ mod tests {
             PathBuf::from("C:/profile/checkpoints/w1")
         );
         assert_eq!(profile.catalog_dir(), PathBuf::from("C:/profile/catalog"));
+        assert_eq!(
+            profile.teams_dir(),
+            PathBuf::from("C:/profile/catalog/teams")
+        );
         assert_eq!(profile.memory_dir(), PathBuf::from("C:/profile/memory"));
         assert_eq!(
             ProfileRoot::workspace_local(Path::new("C:/repo")).memory_dir(),

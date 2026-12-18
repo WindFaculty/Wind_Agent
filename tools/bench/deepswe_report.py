@@ -83,6 +83,77 @@ def workflow_of(rec):
     return wf if isinstance(wf, dict) else None
 
 
+def company_of(rec):
+    """Company-tier metrics dict from result.json (Phase 8), or None when the
+    run was not company mode or produced no company metrics."""
+    company = rec.get("company") if isinstance(rec, dict) else None
+    return company if isinstance(company, dict) and company else None
+
+
+def _company_cost(value):
+    number = _num(value)
+    if number is not None:
+        return number
+    if isinstance(value, str):
+        try:
+            return float(value.strip())
+        except ValueError:
+            return None
+    return None
+
+
+def company_costs(company):
+    """`{employee_id: cost_usd}` from `per_employee_cost` (dict or row list)."""
+    if not isinstance(company, dict):
+        return {}
+    raw = company.get("per_employee_cost")
+    costs = {}
+    if isinstance(raw, dict):
+        for employee, cost in raw.items():
+            parsed = _company_cost(cost)
+            if parsed is not None:
+                costs[str(employee)] = parsed
+    elif isinstance(raw, list):
+        for entry in raw:
+            if not isinstance(entry, dict):
+                continue
+            employee = entry.get("employee_id") or entry.get("employee") or entry.get("id")
+            parsed = _company_cost(entry.get("cost_usd", entry.get("cost")))
+            if employee and parsed is not None:
+                costs[str(employee)] = costs.get(str(employee), 0.0) + parsed
+    return costs
+
+
+def company_verdict(company):
+    """Review verdict text from a company metrics dict, or None."""
+    if not isinstance(company, dict):
+        return None
+    value = company.get("review_verdict")
+    if isinstance(value, str) and value.strip():
+        return value.strip()
+    if isinstance(value, dict) and value:
+        return ", ".join(f"{key}:{value[key]}" for key in sorted(value, key=str))
+    return None
+
+
+def company_gate_escape(company):
+    """True/False when `gate_escape` was recorded, else None."""
+    if not isinstance(company, dict) or "gate_escape" not in company:
+        return None
+    value = company.get("gate_escape")
+    if isinstance(value, bool):
+        return value
+    if isinstance(value, (int, float)):
+        return value != 0
+    if isinstance(value, str):
+        low = value.strip().lower()
+        if low in ("true", "1", "yes", "y", "escaped"):
+            return True
+        if low in ("false", "0", "no", "n", ""):
+            return False
+    return bool(value)
+
+
 def _wf_int(wf, key):
     value = _num(wf.get(key)) if isinstance(wf, dict) else None
     return int(value) if value is not None else None
@@ -391,6 +462,7 @@ def build_report(runs_dir, first=50) -> str:
             "patch_bytes": patch_bytes,
             "times": task_times(rec),
             "workflow": workflow_of(rec),
+            "company": company_of(rec),
             "final": final,
             "valid_with_patch": bool(rec) and queue_mod.is_valid_graded(rec)
                                 and bool(patch_bytes),
@@ -518,11 +590,43 @@ def build_report(runs_dir, first=50) -> str:
               f"| row kinds | {_wf_counts({'kinds': _wf_counter('kinds')}, 'kinds')} |",
               f"| phase at end | {_wf_counts({'phase_at_end': collections.Counter(str(wf.get('phase_at_end')) for wf in wf_rows if wf.get('phase_at_end'))}, 'phase_at_end')} |"]
 
+    company_rows = [r for r in rows if r["company"]]
+    company_header = ""
+    company_divider = ""
+    if company_rows:
+        cost_by_employee = collections.defaultdict(float)
+        verdict_counts = collections.Counter()
+        escapes = 0
+        for row in company_rows:
+            for employee, amount in company_costs(row["company"]).items():
+                cost_by_employee[employee] += amount
+            verdict = company_verdict(row["company"])
+            if verdict:
+                verdict_counts[verdict] += 1
+            if company_gate_escape(row["company"]):
+                escapes += 1
+        cost_text = ", ".join(
+            f"{employee} ${cost:,.4f}" for employee, cost in sorted(cost_by_employee.items())
+        ) or "-"
+        verdict_text = ", ".join(
+            f"{name.replace('|', '/')}:{count}"
+            for name, count in sorted(verdict_counts.items())
+        ) or "-"
+        company_header = " per-employee cost $ | review verdict | gate escape |"
+        company_divider = "---|---|"
+        lines += ["", "## Company metrics", "", "| metric | value |", "|---|---|",
+                  f"| tasks with company metrics | {len(company_rows)} |",
+                  f"| per-employee cost | {cost_text.replace('|', '/')} |",
+                  f"| review verdicts | {verdict_text} |",
+                  f"| gate escapes | {escapes} |"]
+
     lines += ["", "## Per task", "",
               "| task | lang | status | reward | patch B | wall s | active s | provider_wait s"
               " | input | cached | output | reasoning | calls | max ctx | cost $"
-              " | wf rows | covered | uncovered | never-red | kinds | gate bounces | reviews | phase |",
-              "|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|"]
+              " | wf rows | covered | uncovered | never-red | kinds | gate bounces | reviews | phase |"
+              + company_header,
+              "|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|"
+              + company_divider]
     for row in rows:
         reward = _fmt(row["reward"]) if row["reward"] is not None else ("raw" if row["raw"] else "-")
         final = row["final"]
@@ -532,7 +636,7 @@ def build_report(runs_dir, first=50) -> str:
         if reviews != "-":
             reviews = f"{reviews} ({_wf_counts(wf, 'review_verdicts')})"
         phase = str(wf.get("phase_at_end")).replace("|", "/") if wf and wf.get("phase_at_end") else "-"
-        lines.append(
+        row_line = (
             f"| {row['id']} | {row['language']} | {row['status']} | {reward}"
             f" | {_fmt(row['patch_bytes'])} | {_fmt(row['times']['wall'])}"
             f" | {_fmt(row['times']['active'])} | {_fmt(_num(row['times']['provider_wait']))}"
@@ -542,6 +646,20 @@ def build_report(runs_dir, first=50) -> str:
             f" | {_fmt(_wf_int(wf, 'rows'))} | {_fmt(_wf_int(wf, 'completed_covered'))}"
             f" | {_fmt(_wf_int(wf, 'uncovered_at_end'))} | {_fmt(_wf_int(wf, 'never_red'))}"
             f" | {_wf_counts(wf, 'kinds')} | {_wf_bounces(wf)} | {reviews} | {phase} |")
+        if company_rows:
+            company = row["company"] or {}
+            costs = company_costs(company)
+            cost_cell = ", ".join(
+                f"{employee} ${amount:,.4f}" for employee, amount in sorted(costs.items())
+            ) or "-"
+            verdict_cell = company_verdict(company) or "-"
+            escape = company_gate_escape(company)
+            escape_cell = "-" if escape is None else ("yes" if escape else "no")
+            row_line += (
+                f" {cost_cell.replace('|', '/')} | {verdict_cell.replace('|', '/')}"
+                f" | {escape_cell} |"
+            )
+        lines.append(row_line)
     lines.append("")
     return "\n".join(lines)
 

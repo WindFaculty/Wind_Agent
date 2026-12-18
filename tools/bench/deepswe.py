@@ -697,8 +697,32 @@ def run_harness(env: dict, log_path: Path) -> dict:
     return json.loads(result_path.read_text(encoding="utf-8"))
 
 
+def company_metrics(agent_out: Path, agent_result: dict | None = None) -> dict | None:
+    """Company-mode metrics produced for a task: `agent_result["company"]`
+    when the harness/user returned it, else `<agent_out>/company.json`.
+    Absent unless company mode actually produced data."""
+    if isinstance(agent_result, dict) and isinstance(agent_result.get("company"), dict):
+        return agent_result["company"]
+    path = agent_out / "company.json"
+    if not path.exists():
+        return None
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        return None
+    return data if isinstance(data, dict) else None
+
+
+def company_mode_enabled(flag: bool = False) -> bool:
+    """Company tier bench mode (off by default): `--company` or
+    DEEPSWE_COMPANY=1. Only forwards DEEP_COMPANY=1 to the harness; it never
+    boots a VM or touches the network itself."""
+    return bool(flag) or os.environ.get("DEEPSWE_COMPANY") == "1"
+
+
 def base_env(task_id: str, phase: str, ws: Path, out_dir: Path, vm_data: Path,
-             setup_s: int, agent_s: int, eval_s: int) -> dict:
+             setup_s: int, agent_s: int, eval_s: int,
+             company: bool = False) -> dict:
     env = {
         "DEEP_WS": str(ws),
         "DEEP_MODEL": MODEL,
@@ -741,6 +765,8 @@ def base_env(task_id: str, phase: str, ws: Path, out_dir: Path, vm_data: Path,
     # snapshot dir for agent/eval and drops it for the prepare run.
     if os.environ.get("DEEP_SETUP_SNAPSHOT_DIR"):
         env["DEEP_SETUP_SNAPSHOT_DIR"] = os.environ["DEEP_SETUP_SNAPSHOT_DIR"]
+    if company_mode_enabled(company):
+        env["DEEP_COMPANY"] = "1"
     return env
 
 
@@ -1614,14 +1640,15 @@ def _candidate_dirs(run_dir: Path, index: int) -> dict[str, Path]:
 
 def _candidate_env(task_id: str, dirs: dict[str, Path], setup_timeout: int,
                    agent_secs: int, eval_timeout: int, snapshot_dir: Path | None,
-                   setup_path: Path, temperature: float, scratch_gib_value: int) -> dict:
+                   setup_path: Path, temperature: float, scratch_gib_value: int,
+                   company: bool = False) -> dict:
     """Harness env for one candidate: base_env with this candidate's dirs and
     agent window (DEEP_TIMEOUT_SECS + WINDAGENT_TURN_DEADLINE_SECS follow
     from `agent_secs`), the shared setup snapshot when enabled, and
     WINDAGENT_TEMPERATURE appended to DEEP_HOST_ENV for the host to read at
     session/new."""
     env = base_env(task_id, "agent", dirs["ws"], dirs["out"], dirs["vm"],
-                   setup_timeout, agent_secs, eval_timeout)
+                   setup_timeout, agent_secs, eval_timeout, company=company)
     apply_scratch(env, scratch_gib_value)
     if snapshot_dir is not None:
         env["DEEP_SETUP_SNAPSHOT_DIR"] = str(snapshot_dir)
@@ -1908,7 +1935,7 @@ def _reward_from_eval_out(eval_out_path: Path):
 def run_task(task_id: str, agent_timeout: int, setup_timeout: int, eval_timeout: int,
              skip_eval: bool, keep_vm: bool, eval_only: bool = False,
              candidates: int | None = None, budget_min: int | None = None,
-             analyze_selection: bool = False) -> dict:
+             analyze_selection: bool = False, company: bool = False) -> dict:
     """Claimed wrapper around _run_task: a task held by another live queue
     process is skipped (resolved None, claimed_by set) instead of rerun.
     `candidates`/`budget_min` (P5.4) default from DEEP_CANDIDATES/$DEEP_BUDGET_MIN
@@ -1928,7 +1955,7 @@ def run_task(task_id: str, agent_timeout: int, setup_timeout: int, eval_timeout:
     try:
         return _run_task(task_id, agent_timeout, setup_timeout, eval_timeout,
                          skip_eval, keep_vm, eval_only, candidates, budget_min,
-                         analyze_selection)
+                         analyze_selection, company)
     finally:
         release_task(run_dir)
 
@@ -1936,7 +1963,7 @@ def run_task(task_id: str, agent_timeout: int, setup_timeout: int, eval_timeout:
 def _run_task(task_id: str, agent_timeout: int, setup_timeout: int, eval_timeout: int,
               skip_eval: bool, keep_vm: bool, eval_only: bool = False,
               candidates: int | None = None, budget_min: int | None = None,
-              analyze_selection: bool = False) -> dict:
+              analyze_selection: bool = False, company: bool = False) -> dict:
     # HOME/PAUSE holds new tasks (a running queue reloads this driver per
     # task) while tasks already running finish; delete it to resume.
     while (HOME / "PAUSE").exists():
@@ -1984,7 +2011,8 @@ def _run_task(task_id: str, agent_timeout: int, setup_timeout: int, eval_timeout
                 "(harness verifies its hash before reuse)")
         else:
             env_prep = base_env(task_id, "prepare", agent_ws, run_dir / "setup-prepare-out",
-                                run_dir / "vm-prepare", setup_timeout, agent_timeout, eval_timeout)
+                                run_dir / "vm-prepare", setup_timeout, agent_timeout, eval_timeout,
+                                company=company)
             apply_scratch(env_prep, scratch_gib(task))
             env_prep["DEEP_SETUP_FILE"] = str(setup_path)
             env_prep["DEEP_SAVE_SETUP_SNAPSHOT"] = str(snapshot_dir)
@@ -2028,7 +2056,7 @@ def _run_task(task_id: str, agent_timeout: int, setup_timeout: int, eval_timeout
             temperature = candidate_temperature(index)
             env = _candidate_env(task_id, dirs, setup_timeout, plan["per_candidate_secs"],
                                  eval_timeout, snapshot_dir, setup_path, temperature,
-                                 scratch_gib(task))
+                                 scratch_gib(task), company=company)
             log(f"candidate {index}: variant={name} temperature={temperature:g} "
                 f"timeout={plan['per_candidate_secs']}s out={dirs['out']}")
             result_i = run_harness(env, dirs["log"])
@@ -2088,7 +2116,7 @@ def _run_task(task_id: str, agent_timeout: int, setup_timeout: int, eval_timeout
             result_rec["attempt"] = _preserve_previous_attempt(run_dir)
         agent_out = run_dir / "agent-out"
         env = base_env(task_id, "agent", agent_ws, agent_out, run_dir / "vm-agent",
-                       setup_timeout, agent_timeout, eval_timeout)
+                       setup_timeout, agent_timeout, eval_timeout, company=company)
         apply_scratch(env, scratch_gib(task))
         if snapshot_dir is not None:
             env["DEEP_SETUP_SNAPSHOT_DIR"] = str(snapshot_dir)
@@ -2106,6 +2134,11 @@ def _run_task(task_id: str, agent_timeout: int, setup_timeout: int, eval_timeout
     result_rec["usage"] = usage
     result_rec["usage_all_attempts"] = all_attempts_usage(run_dir)
     result_rec["workflow"] = workflow_usage(agent_out / "session.jsonl")
+    if company_mode_enabled(company):
+        metrics = company_metrics(
+            agent_out, agent_result if isinstance(agent_result, dict) else None)
+        if metrics is not None:
+            result_rec["company"] = metrics
     if isinstance(agent_result, dict):
         for k in ("active_secs", "provider_wait_secs", "wall_secs", "timeout_reason"):
             if k in agent_result:
@@ -2165,7 +2198,7 @@ def _run_task(task_id: str, agent_timeout: int, setup_timeout: int, eval_timeout
         eval_path.write_text(eval_script, encoding="utf-8", newline="\n")
         eval_out = run_dir / "eval-out"
         env2 = base_env(task_id, "eval", eval_ws, eval_out, run_dir / "vm-eval",
-                        setup_timeout, agent_timeout, eval_timeout)
+                        setup_timeout, agent_timeout, eval_timeout, company=company)
         apply_scratch(env2, scratch_gib(task))
         if snapshot_dir is not None:
             env2["DEEP_SETUP_SNAPSHOT_DIR"] = str(snapshot_dir)
@@ -2322,6 +2355,9 @@ def main() -> int:
     ap.add_argument("--analyze-selection", action="store_true",
                     help="after selection, grade every candidate with the hidden verifier "
                          "and record rewards under selection.analysis (never used for ranking)")
+    ap.add_argument("--company", action="store_true",
+                    help="company tier bench mode (off by default; sets DEEP_COMPANY=1 "
+                         "for the harness)")
     ap.add_argument("--keep-vm", action="store_true", help="keep VM data dirs for forensics")
     ap.add_argument("--force", action="store_true", help="rerun tasks with existing result.json")
     args = ap.parse_args()
@@ -2344,7 +2380,8 @@ def main() -> int:
             rec = run_task(tid, args.agent_timeout, args.setup_timeout, args.eval_timeout,
                            args.skip_eval, args.keep_vm, eval_only=args.eval_only,
                            candidates=args.candidates, budget_min=args.budget_min,
-                           analyze_selection=args.analyze_selection)
+                           analyze_selection=args.analyze_selection,
+                           company=args.company)
             log(f"RESULT {tid}: resolved={rec.get('resolved')} reward={(rec.get('reward') or {}).get('reward') if isinstance(rec.get('reward'), dict) else rec.get('reward')}")
         except Exception as e:
             log(f"ERROR {tid}: {e}")

@@ -8,17 +8,18 @@
 //! a first-line prompt marker `COMPANY_EMPLOYEE:<employee_id>` instead;
 //! the executor still parses and strips that as a fallback.
 
-use std::collections::BTreeMap;
+use std::{collections::BTreeMap, sync::Arc};
 
 use serde::Deserialize;
 use windagent_agent::company_review::{ReviewOutcome as ReviewSubmissionOutcome, SubmittedReview};
 use windagent_protocol::v3::{
-    ApprovalEntry, AutonomyLevel, Budget, BudgetPeriod, BudgetScope, ChangeSetId, CompanySettings,
-    CompanyStartParams, CompanyTask, CompanyTaskId, Department, DepartmentId, EmployeeHarness,
-    EmployeeId, EmployeeProfile, Goal, GoalId, GoalState, ModelPolicy, ModelRef,
-    PermissionCategory, Project, ProjectId, ProjectState, ReviewVerdict, ReviewedCriterion, RunId,
-    RunIsolation, RunState, SafeU64, Schedule, ScheduleId, ScheduleTrigger, SessionExecution,
-    SessionMode, SessionReuse, TaskKind, TaskReview, TaskState, WorkspaceId,
+    ApprovalEntry, AutonomyLevel, Budget, BudgetPeriod, BudgetScope, BudgetStatus, ChangeSetId,
+    CompanySettings, CompanyStartParams, CompanySummary, CompanyTask, CompanyTaskId,
+    ConnectorAccount, Department, DepartmentId, EmployeeHarness, EmployeeId, EmployeeProfile, Goal,
+    GoalId, GoalState, HostSettings, ModelPolicy, ModelRef, PermissionCategory, Project, ProjectId,
+    ProjectState, ReviewVerdict, ReviewedCriterion, RunId, RunIsolation, RunState, SafeU64,
+    Schedule, ScheduleId, ScheduleTrigger, SessionExecution, SessionMode, SessionReuse, TaskKind,
+    TaskReview, TaskState, WorkspaceId,
 };
 
 use super::store::{FinalizeReviewOutcome, ScheduleRow, SchedulerStore};
@@ -293,6 +294,61 @@ pub fn validate_employee(
         }
     }
     Ok(())
+}
+
+/// Validates a connector account row (`company/connector/upsert` and
+/// catalog `accounts.json`): id, label and credential target are required;
+/// the secret itself stays in the credential store.
+pub fn validate_connector_account(input: &ConnectorAccount) -> Result<(), String> {
+    if input.id.trim().is_empty() {
+        return Err("connector account id must not be empty".to_string());
+    }
+    if input.label.trim().is_empty() {
+        return Err("connector account label must not be empty".to_string());
+    }
+    if input.credential_target.trim().is_empty() {
+        return Err("connector account credential_target must not be empty".to_string());
+    }
+    Ok(())
+}
+
+/// Validates the connector account ids referenced by an employee profile.
+pub fn validate_connector_refs(
+    input: &EmployeeProfile,
+    known_connector_accounts: &[String],
+) -> Result<(), String> {
+    for account in &input.connector_accounts {
+        if !known_connector_accounts
+            .iter()
+            .any(|known| known == account)
+        {
+            return Err(format!("unknown connector account id \"{account}\""));
+        }
+    }
+    Ok(())
+}
+
+/// The MCP servers a company run may see: the employee profile allowlist
+/// intersected with globally enabled MCP servers (Phase 2; shared by the
+/// background executor and eval runner).
+#[must_use]
+pub fn effective_company_mcp_servers(
+    employee_servers: &[String],
+    settings: &HostSettings,
+) -> Vec<String> {
+    let globally_enabled: Vec<&str> = settings
+        .mcp_servers
+        .as_deref()
+        .unwrap_or_default()
+        .iter()
+        .filter(|server| server.enabled)
+        .map(|server| server.id.as_str())
+        .collect();
+    employee_servers
+        .iter()
+        .filter(|id| globally_enabled.contains(&id.as_str()))
+        .cloned()
+        .collect()
 }
 
 // ---------------------------------------------------------------------------
@@ -1875,6 +1931,13 @@ impl Scheduler {
             known_acp_agents,
         )
         .map_err(SchedulerError::InvalidParams)?;
+        let connector_ids: Vec<String> = self
+            .store
+            .list_connectors()?
+            .into_iter()
+            .map(|account| account.id)
+            .collect();
+        validate_connector_refs(input, &connector_ids).map_err(SchedulerError::InvalidParams)?;
         self.store.upsert_employee(input)?;
         Ok(input.clone())
     }
@@ -1996,12 +2059,101 @@ impl Scheduler {
     ) -> Result<bool, SchedulerError> {
         Ok(self.store.set_task_resolved_model(task_id, model)?)
     }
+
+    // -- connector accounts and summary (Phase 8) ------------------------
+
+    pub fn company_connector_upsert(
+        &self,
+        input: &ConnectorAccount,
+    ) -> Result<ConnectorAccount, SchedulerError> {
+        validate_connector_account(input).map_err(SchedulerError::InvalidParams)?;
+        if let Some(owner) = &input.owner_employee
+            && self.store.get_employee(owner)?.is_none()
+        {
+            return Err(SchedulerError::InvalidParams(format!(
+                "unknown owner employee {owner}"
+            )));
+        }
+        self.store.upsert_connector(input)?;
+        Ok(input.clone())
+    }
+
+    pub fn company_connector_list(&self) -> Result<Vec<ConnectorAccount>, SchedulerError> {
+        Ok(self.store.list_connectors()?)
+    }
+
+    /// Read-side counts for `company/summary`; `budgets` is supplied by the
+    /// handler from the gateway's budget-status service.
+    pub fn company_summary(
+        &self,
+        budgets: Vec<BudgetStatus>,
+    ) -> Result<CompanySummary, SchedulerError> {
+        let company_schedule_ids: Vec<ScheduleId> = self
+            .store
+            .list_schedules(None)?
+            .into_iter()
+            .filter(|schedule| schedule_employee_id(schedule).is_some())
+            .map(|schedule| schedule.id)
+            .collect();
+        let to_safe = |counts: BTreeMap<String, u64>| {
+            counts
+                .into_iter()
+                .map(|(state, count)| (state, SafeU64::saturating(count)))
+                .collect::<BTreeMap<_, _>>()
+        };
+        let (employees_total, employees_enabled) = self.store.count_employees()?;
+        Ok(CompanySummary {
+            tasks_by_state: to_safe(self.store.count_tasks_by_state()?),
+            runs_by_state: to_safe(
+                self.store
+                    .count_company_runs_by_state(&company_schedule_ids)?,
+            ),
+            employees_total: SafeU64::saturating(employees_total),
+            employees_enabled: SafeU64::saturating(employees_enabled),
+            budgets,
+        })
+    }
+}
+
+/// Host adapter exposing stored connector accounts to MCP credential
+/// resolution without coupling the MCP module to the scheduler store.
+pub struct HostConnectorAccountSource {
+    scheduler: Arc<Scheduler>,
+}
+
+impl HostConnectorAccountSource {
+    #[must_use]
+    pub fn new(scheduler: Arc<Scheduler>) -> Self {
+        Self { scheduler }
+    }
+}
+
+impl crate::mcp::credentials::ConnectorAccountSource for HostConnectorAccountSource {
+    fn scope_for_employee(
+        &self,
+        employee_id: &str,
+    ) -> Option<crate::mcp::credentials::ConnectorCredentialScope> {
+        let employee = self
+            .scheduler
+            .company_get_employee(&EmployeeId::new(employee_id))
+            .ok()
+            .flatten()?;
+        let accounts = self.scheduler.company_connector_list().ok()?;
+        Some(crate::mcp::credentials::ConnectorCredentialScope {
+            employee_id: employee_id.to_string(),
+            connector_ids: employee.connector_accounts,
+            accounts,
+        })
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use windagent_protocol::v3::{BudgetPeriod, ModelId, ProviderId};
+    use crate::scheduler::RunRow;
+    use windagent_protocol::v3::{
+        BudgetPeriod, McpServerConfig, McpTransport, ModelId, ProviderId,
+    };
 
     fn budget(scope: BudgetScope) -> Budget {
         Budget {
@@ -2835,5 +2987,177 @@ mod tests {
             ..policy.clone()
         };
         assert_eq!(pick_model(&auto_default, TaskKind::Work, None), None);
+    }
+
+    #[test]
+    fn effective_company_mcp_servers_intersects_employee_and_global_allowlists() {
+        let mut settings = crate::state::default_settings();
+        let server = |id: &str, enabled: bool| McpServerConfig {
+            id: id.to_string(),
+            transport: McpTransport::Stdio {
+                command: "echo".to_string(),
+                args: Vec::new(),
+                env: Vec::new(),
+            },
+            enabled,
+            timeouts: None,
+        };
+        settings.mcp_servers = Some(vec![server("github", true), server("disabled", false)]);
+        let effective = effective_company_mcp_servers(
+            &[
+                "github".to_string(),
+                "disabled".to_string(),
+                "not-configured".to_string(),
+            ],
+            &settings,
+        );
+        assert_eq!(effective, vec!["github".to_string()]);
+        // No global MCP config: employee allowlist yields nothing.
+        settings.mcp_servers = None;
+        assert!(effective_company_mcp_servers(&["github".to_string()], &settings).is_empty());
+    }
+
+    #[test]
+    fn connector_upsert_validates_fields_and_owner() {
+        let dir = tempfile::tempdir().unwrap();
+        let scheduler = Scheduler::open(
+            &dir.path().join("schedules.sqlite"),
+            Arc::new(crate::scheduler::SystemClock::new()),
+        )
+        .unwrap();
+        let base = ConnectorAccount {
+            id: "acct-1".to_string(),
+            label: "Work".to_string(),
+            kind: "github".to_string(),
+            credential_target: "mcp:emp-1:github:api_token".to_string(),
+            owner_employee: Some(EmployeeId::from("emp-1")),
+            enabled: true,
+        };
+        assert!(matches!(
+            scheduler.company_connector_upsert(&base),
+            Err(SchedulerError::InvalidParams(_))
+        ));
+        scheduler
+            .store()
+            .upsert_employee(&demo_employees(0)[1])
+            .unwrap();
+        let mut blank_label = base.clone();
+        blank_label.label = " ".to_string();
+        assert!(matches!(
+            scheduler.company_connector_upsert(&blank_label),
+            Err(SchedulerError::InvalidParams(_))
+        ));
+        let mut blank_target = base.clone();
+        blank_target.credential_target.clear();
+        assert!(matches!(
+            scheduler.company_connector_upsert(&blank_target),
+            Err(SchedulerError::InvalidParams(_))
+        ));
+        let owner = EmployeeId::from("eng-1");
+        let account = ConnectorAccount {
+            owner_employee: Some(owner),
+            ..base
+        };
+        let saved = scheduler.company_connector_upsert(&account).unwrap();
+        assert_eq!(saved, account);
+        assert_eq!(scheduler.company_connector_list().unwrap(), vec![account]);
+    }
+
+    #[test]
+    fn company_summary_counts_tasks_company_runs_and_employees() {
+        let dir = tempfile::tempdir().unwrap();
+        let scheduler = Scheduler::open(
+            &dir.path().join("schedules.sqlite"),
+            Arc::new(crate::scheduler::SystemClock::new()),
+        )
+        .unwrap();
+        let mut enabled = demo_employees(0)[1].clone();
+        enabled.enabled = true;
+        let mut disabled = demo_employees(0)[2].clone();
+        disabled.enabled = false;
+        scheduler.store().upsert_employee(&enabled).unwrap();
+        scheduler.store().upsert_employee(&disabled).unwrap();
+
+        let mut ready = sample_task("ready task".to_string());
+        ready.state = TaskState::Ready;
+        scheduler.store().insert_task(&ready).unwrap();
+        let mut active = sample_task("active task".to_string());
+        active.id = CompanyTaskId::from("task-2");
+        active.state = TaskState::InProgress;
+        scheduler.store().insert_task(&active).unwrap();
+
+        let company_schedule = scheduler
+            .upsert_schedule(Schedule {
+                id: None,
+                name: "company".to_string(),
+                enabled: true,
+                paused: false,
+                trigger: ScheduleTrigger::Every {
+                    every_seconds: SafeU64::new(3600),
+                },
+                workspace_id: WorkspaceId::from("ws-1"),
+                prompt: "heartbeat".to_string(),
+                model_ref: None,
+                mode: Default::default(),
+                isolation: Default::default(),
+                delegate_agents: Vec::new(),
+                mcp_servers: Vec::new(),
+                per_run_max_turns: None,
+                per_run_max_tokens: None,
+                per_run_timeout_secs: None,
+                next_run_at_ms: None,
+                last_run_at_ms: None,
+                last_outcome: None,
+                run_count: SafeU64::new(0),
+                skipped_count: SafeU64::new(0),
+                created_at_ms: SafeU64::new(0),
+                updated_at_ms: SafeU64::new(0),
+                warnings: Vec::new(),
+                employee_id: Some(EmployeeId::from("eng-1")),
+                task_kinds: vec![TaskKind::Work],
+                policy: Default::default(),
+                session_reuse: Default::default(),
+            })
+            .unwrap();
+        let row = scheduler
+            .schedule_row(&company_schedule.id.clone().expect("schedule id"))
+            .unwrap();
+        let mut done = RunRow::from_schedule(&row, RunId::from("run-company"), 1_000, false, 1);
+        done.state = RunState::Done;
+        scheduler.store().insert_run(&done).unwrap();
+        let mut marker = RunRow::from_schedule(&row, RunId::from("run-marker"), 1_000, false, 2);
+        marker.schedule_id = ScheduleId::from("sched-other");
+        marker.prompt = "COMPANY_EMPLOYEE:eng-1\nlegacy".to_string();
+        marker.state = RunState::Queued;
+        scheduler.store().insert_run(&marker).unwrap();
+        let mut plain = RunRow::from_schedule(&row, RunId::from("run-plain"), 1_000, false, 3);
+        plain.schedule_id = ScheduleId::from("sched-other");
+        plain.prompt = "plain work".to_string();
+        plain.state = RunState::Failed;
+        scheduler.store().insert_run(&plain).unwrap();
+
+        let budgets = vec![BudgetStatus {
+            id: "daily".to_string(),
+            scope: BudgetScope::Total,
+            provider_id: None,
+            scope_id: None,
+            period: BudgetPeriod::Day,
+            limit_usd: "5".to_string(),
+            spent_usd: "0".to_string(),
+            reserved_usd: "0".to_string(),
+            state: windagent_protocol::v3::BudgetState::Ok,
+        }];
+        let summary = scheduler.company_summary(budgets.clone()).unwrap();
+        assert_eq!(summary.tasks_by_state.get("ready"), Some(&SafeU64::new(1)));
+        assert_eq!(
+            summary.tasks_by_state.get("in_progress"),
+            Some(&SafeU64::new(1))
+        );
+        assert_eq!(summary.runs_by_state.get("done"), Some(&SafeU64::new(1)));
+        assert_eq!(summary.runs_by_state.get("queued"), Some(&SafeU64::new(1)));
+        assert_eq!(summary.runs_by_state.get("failed"), None);
+        assert_eq!(summary.employees_total, SafeU64::new(2));
+        assert_eq!(summary.employees_enabled, SafeU64::new(1));
+        assert_eq!(summary.budgets, budgets);
     }
 }

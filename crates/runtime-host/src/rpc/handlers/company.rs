@@ -2,20 +2,26 @@
 //! and tasks, upsert departments/employees/projects with validation,
 //! toggle employee enablement, pause all company schedules/runs.
 
-use std::sync::Arc;
+use std::{path::PathBuf, sync::Arc};
 
 use serde_json::Value;
 use windagent_protocol::v3::{
-    COMPANY_EMPLOYEE_SET_ENABLED, COMPANY_EMPLOYEE_UPSERT, COMPANY_EVAL_GET, COMPANY_EVAL_RUN,
-    COMPANY_EVAL_SUITE_UPSERT, COMPANY_ORG_GET, COMPANY_ORG_UPSERT, COMPANY_PAUSE,
-    COMPANY_PROJECT_LIST, COMPANY_PROJECT_UPSERT, COMPANY_START, COMPANY_TASK_LIST,
+    COMPANY_CONNECTOR_LIST, COMPANY_CONNECTOR_UPSERT, COMPANY_EMPLOYEE_SET_ENABLED,
+    COMPANY_EMPLOYEE_UPSERT, COMPANY_EVAL_GET, COMPANY_EVAL_RUN, COMPANY_EVAL_SUITE_UPSERT,
+    COMPANY_ORG_GET, COMPANY_ORG_UPSERT, COMPANY_PAUSE, COMPANY_PROJECT_LIST,
+    COMPANY_PROJECT_UPSERT, COMPANY_START, COMPANY_SUMMARY, COMPANY_TASK_LIST,
+    COMPANY_TEAM_INSTALL, COMPANY_TEAM_LIST, COMPANY_TEAM_UNINSTALL, CompanyConnectorListParams,
+    CompanyConnectorListResult, CompanyConnectorUpsertParams, CompanyConnectorUpsertResult,
     CompanyEmployeeSetEnabledParams, CompanyEmployeeSetEnabledResult, CompanyEmployeeUpsertParams,
     CompanyEmployeeUpsertResult, CompanyEvalGetParams, CompanyEvalGetResult, CompanyEvalRunParams,
     CompanyEvalRunResult, CompanyEvalSuiteUpsertParams, CompanyEvalSuiteUpsertResult,
     CompanyOrgGetParams, CompanyOrgGetResult, CompanyOrgUpsertParams, CompanyOrgUpsertResult,
     CompanyPauseParams, CompanyPauseResult, CompanyProjectListParams, CompanyProjectListResult,
     CompanyProjectUpsertParams, CompanyProjectUpsertResult, CompanyStartParams, CompanyStartResult,
-    CompanyTaskListParams, CompanyTaskListResult, ErrorCode, SafeU64,
+    CompanySummaryParams, CompanySummaryResult, CompanyTaskListParams, CompanyTaskListResult,
+    CompanyTeamInstallParams, CompanyTeamInstallResult, CompanyTeamListParams,
+    CompanyTeamListResult, CompanyTeamUninstallParams, CompanyTeamUninstallResult, ErrorCode,
+    SafeU64,
 };
 
 use super::{HandlerResult, HostContext, parse, to_value};
@@ -68,6 +74,24 @@ pub(crate) fn register(router: &mut Router) {
     });
     router.register(COMPANY_EVAL_GET, "runs", |ctx, params| {
         Box::pin(company_eval_get(ctx, params))
+    });
+    router.register(COMPANY_TEAM_LIST, "runs", |ctx, params| {
+        Box::pin(company_team_list(ctx, params))
+    });
+    router.register(COMPANY_TEAM_INSTALL, "runs", |ctx, params| {
+        Box::pin(company_team_install(ctx, params))
+    });
+    router.register(COMPANY_TEAM_UNINSTALL, "runs", |ctx, params| {
+        Box::pin(company_team_uninstall(ctx, params))
+    });
+    router.register(COMPANY_CONNECTOR_UPSERT, "runs", |ctx, params| {
+        Box::pin(company_connector_upsert(ctx, params))
+    });
+    router.register(COMPANY_CONNECTOR_LIST, "runs", |ctx, params| {
+        Box::pin(company_connector_list(ctx, params))
+    });
+    router.register(COMPANY_SUMMARY, "runs", |ctx, params| {
+        Box::pin(company_summary(ctx, params))
     });
 }
 
@@ -269,4 +293,80 @@ async fn company_eval_get(ctx: Arc<HostContext>, params: Value) -> HandlerResult
         .map_err(scheduler_error)?
         .ok_or(ErrorCode::NotFound)?;
     to_value(CompanyEvalGetResult { run })
+}
+
+async fn company_team_list(ctx: Arc<HostContext>, params: Value) -> HandlerResult {
+    let params: CompanyTeamListParams = parse(params)?;
+    let state = ctx.state();
+    let catalog_dir = match params.dir {
+        Some(dir) if !dir.trim().is_empty() => PathBuf::from(dir),
+        Some(_) => return Err(ErrorCode::InvalidParams),
+        None => state.profile_root.catalog_dir(),
+    };
+    let teams = state.scheduler.company_team_list(&catalog_dir);
+    to_value(CompanyTeamListResult { teams })
+}
+
+async fn company_team_install(ctx: Arc<HostContext>, params: Value) -> HandlerResult {
+    let params: CompanyTeamInstallParams = parse(params)?;
+    let state = ctx.state();
+    let (known_skills, known_mcp, known_acp) = known_catalogs(state);
+    let (installed_employees, departments) = state
+        .scheduler
+        .company_team_install(
+            &state.profile_root.catalog_dir(),
+            &params.key,
+            &params.version,
+            &known_skills,
+            &known_mcp,
+            &known_acp,
+        )
+        .map_err(scheduler_error)?;
+    state.drive_scheduler_tick();
+    to_value(CompanyTeamInstallResult {
+        installed_employees: SafeU64::saturating(installed_employees),
+        departments: SafeU64::saturating(departments),
+    })
+}
+
+async fn company_team_uninstall(ctx: Arc<HostContext>, params: Value) -> HandlerResult {
+    let params: CompanyTeamUninstallParams = parse(params)?;
+    let state = ctx.state();
+    state
+        .scheduler
+        .company_team_uninstall(&params.key)
+        .map_err(scheduler_error)?;
+    state.drive_scheduler_tick();
+    to_value(CompanyTeamUninstallResult {})
+}
+
+async fn company_connector_upsert(ctx: Arc<HostContext>, params: Value) -> HandlerResult {
+    let params: CompanyConnectorUpsertParams = parse(params)?;
+    let account = ctx
+        .state()
+        .scheduler
+        .company_connector_upsert(&params.account)
+        .map_err(scheduler_error)?;
+    to_value(CompanyConnectorUpsertResult { account })
+}
+
+async fn company_connector_list(ctx: Arc<HostContext>, params: Value) -> HandlerResult {
+    let _: CompanyConnectorListParams = parse(params)?;
+    let accounts = ctx
+        .state()
+        .scheduler
+        .company_connector_list()
+        .map_err(scheduler_error)?;
+    to_value(CompanyConnectorListResult { accounts })
+}
+
+async fn company_summary(ctx: Arc<HostContext>, params: Value) -> HandlerResult {
+    let _: CompanySummaryParams = parse(params)?;
+    let state = ctx.state();
+    let budgets = state.gateway.budget_status();
+    let summary = state
+        .scheduler
+        .company_summary(budgets)
+        .map_err(scheduler_error)?;
+    to_value(CompanySummaryResult { summary })
 }

@@ -1563,9 +1563,58 @@
         "company/project/list",
         "company/eval/suite/upsert",
         "company/eval/run",
-        "company/eval/get"
+        "company/eval/get",
+        "company/team/list",
+        "company/team/install",
+        "company/team/uninstall",
+        "company/connector/upsert",
+        "company/connector/list",
+        "company/summary"
       ],
       "type": "string"
+    },
+    "CompanyConnectorListParams": {
+      "additionalProperties": false,
+      "type": "object"
+    },
+    "CompanyConnectorListResult": {
+      "additionalProperties": false,
+      "properties": {
+        "accounts": {
+          "items": {
+            "$ref": "#/$defs/ConnectorAccount"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "accounts"
+      ],
+      "type": "object"
+    },
+    "CompanyConnectorUpsertParams": {
+      "additionalProperties": false,
+      "properties": {
+        "account": {
+          "$ref": "#/$defs/ConnectorAccount"
+        }
+      },
+      "required": [
+        "account"
+      ],
+      "type": "object"
+    },
+    "CompanyConnectorUpsertResult": {
+      "additionalProperties": false,
+      "properties": {
+        "account": {
+          "$ref": "#/$defs/ConnectorAccount"
+        }
+      },
+      "required": [
+        "account"
+      ],
+      "type": "object"
     },
     "CompanyEmployeeSetEnabledParams": {
       "additionalProperties": false,
@@ -1892,6 +1941,60 @@
       ],
       "type": "object"
     },
+    "CompanySummary": {
+      "additionalProperties": false,
+      "description": "Read-side company overview (`company/summary`). State keys are the\nsnake_case `TaskState`/`RunState` wire names; only present states are\nlisted, matching `manager/summary`.",
+      "properties": {
+        "budgets": {
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/BudgetStatus"
+          },
+          "type": "array"
+        },
+        "employees_enabled": {
+          "$ref": "#/$defs/SafeU64"
+        },
+        "employees_total": {
+          "$ref": "#/$defs/SafeU64"
+        },
+        "runs_by_state": {
+          "additionalProperties": {
+            "$ref": "#/$defs/SafeU64"
+          },
+          "default": {},
+          "type": "object"
+        },
+        "tasks_by_state": {
+          "additionalProperties": {
+            "$ref": "#/$defs/SafeU64"
+          },
+          "default": {},
+          "type": "object"
+        }
+      },
+      "required": [
+        "employees_total",
+        "employees_enabled"
+      ],
+      "type": "object"
+    },
+    "CompanySummaryParams": {
+      "additionalProperties": false,
+      "type": "object"
+    },
+    "CompanySummaryResult": {
+      "additionalProperties": false,
+      "properties": {
+        "summary": {
+          "$ref": "#/$defs/CompanySummary"
+        }
+      },
+      "required": [
+        "summary"
+      ],
+      "type": "object"
+    },
     "CompanyTask": {
       "additionalProperties": false,
       "properties": {
@@ -2001,6 +2104,110 @@
       },
       "required": [
         "tasks"
+      ],
+      "type": "object"
+    },
+    "CompanyTeamInstallParams": {
+      "additionalProperties": false,
+      "properties": {
+        "key": {
+          "type": "string"
+        },
+        "version": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "key",
+        "version"
+      ],
+      "type": "object"
+    },
+    "CompanyTeamInstallResult": {
+      "additionalProperties": false,
+      "properties": {
+        "departments": {
+          "$ref": "#/$defs/SafeU64"
+        },
+        "installed_employees": {
+          "$ref": "#/$defs/SafeU64"
+        }
+      },
+      "required": [
+        "installed_employees",
+        "departments"
+      ],
+      "type": "object"
+    },
+    "CompanyTeamListParams": {
+      "additionalProperties": false,
+      "properties": {
+        "dir": {
+          "type": "string"
+        }
+      },
+      "type": "object"
+    },
+    "CompanyTeamListResult": {
+      "additionalProperties": false,
+      "properties": {
+        "teams": {
+          "items": {
+            "$ref": "#/$defs/TeamInfo"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "teams"
+      ],
+      "type": "object"
+    },
+    "CompanyTeamUninstallParams": {
+      "additionalProperties": false,
+      "properties": {
+        "key": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "key"
+      ],
+      "type": "object"
+    },
+    "CompanyTeamUninstallResult": {
+      "additionalProperties": false,
+      "type": "object"
+    },
+    "ConnectorAccount": {
+      "additionalProperties": false,
+      "description": "One named connector credential account (Phase 8). The secret itself\nstays in Windows Credential Manager; this row only stores the account\nmetadata and the credential target the employee may use.",
+      "properties": {
+        "credential_target": {
+          "type": "string"
+        },
+        "enabled": {
+          "type": "boolean"
+        },
+        "id": {
+          "type": "string"
+        },
+        "kind": {
+          "type": "string"
+        },
+        "label": {
+          "type": "string"
+        },
+        "owner_employee": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "label",
+        "kind",
+        "credential_target",
+        "enabled"
       ],
       "type": "object"
     },
@@ -8526,6 +8733,39 @@
         "cancelled"
       ],
       "type": "string"
+    },
+    "TeamInfo": {
+      "additionalProperties": false,
+      "description": "One local catalog team package (`<catalog>/teams/<key>/TEAM.json`).",
+      "properties": {
+        "description": {
+          "type": "string"
+        },
+        "includes": {
+          "description": "Pinned `\"key@version\"` dependencies resolved recursively on install.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "key": {
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        },
+        "version": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "key",
+        "version",
+        "name",
+        "description",
+        "includes"
+      ],
+      "type": "object"
     },
     "TodoItem": {
       "additionalProperties": false,

@@ -1100,19 +1100,39 @@ impl BackgroundExecutor {
             .or(profile_model)
             .unwrap_or_else(ModelRef::auto);
         let title = Some(format!("Run nền {}", run.id.as_str()));
+        let company_context = company_attempt
+            .as_ref()
+            .and_then(|attempt| company_context_pack(&state, attempt, &settings));
         let actor_result = if let Some(created) = &worktree {
             let _ = created;
             let log_dir = main_actor.session_log_dir().ok().flatten();
-            SessionActor::create_background(
-                Arc::clone(&state),
-                Arc::clone(&exec_workspace),
-                model.clone(),
-                title,
-                Some(session_mode),
-                log_dir,
-                Some(main_workspace_id.clone()),
-            )
-            .await
+            match company_context.clone() {
+                Some(context) => {
+                    SessionActor::create_background_with_context(
+                        Arc::clone(&state),
+                        Arc::clone(&exec_workspace),
+                        model.clone(),
+                        title,
+                        Some(session_mode),
+                        log_dir,
+                        Some(main_workspace_id.clone()),
+                        context,
+                    )
+                    .await
+                }
+                None => {
+                    SessionActor::create_background(
+                        Arc::clone(&state),
+                        Arc::clone(&exec_workspace),
+                        model.clone(),
+                        title,
+                        Some(session_mode),
+                        log_dir,
+                        Some(main_workspace_id.clone()),
+                    )
+                    .await
+                }
+            }
         } else {
             SessionActor::create(
                 Arc::clone(&state),
@@ -1146,10 +1166,10 @@ impl BackgroundExecutor {
             abort_attempt(&state, &actor, worktree_id.as_deref()).await;
             return None;
         }
-        if let Some(attempt) = &company_attempt
-            && let Some(company_ctx) = company_context_pack(&state, attempt, &settings)
+        if actor.session.company_context().is_none()
+            && let Some(company_context) = company_context
         {
-            actor.session.set_company_context(company_ctx);
+            actor.session.set_company_context(company_context);
         }
         // Phase 5: bind the typed submit_review callback only on a company
         // Review task run; the tool stays hidden/unavailable elsewhere.
@@ -1177,21 +1197,7 @@ impl BackgroundExecutor {
         // attempt at needs_approval instead of reaching the server.
         let effective_mcp_servers = match &company_attempt {
             Some(attempt) => {
-                let globally_enabled: Vec<&str> = settings
-                    .mcp_servers
-                    .as_deref()
-                    .unwrap_or_default()
-                    .iter()
-                    .filter(|server| server.enabled)
-                    .map(|server| server.id.as_str())
-                    .collect();
-                attempt
-                    .employee
-                    .mcp_servers
-                    .iter()
-                    .filter(|id| globally_enabled.contains(&id.as_str()))
-                    .cloned()
-                    .collect()
+                company::effective_company_mcp_servers(&attempt.employee.mcp_servers, &settings)
             }
             None => run.mcp_servers.clone(),
         };

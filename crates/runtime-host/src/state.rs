@@ -644,6 +644,11 @@ impl HostState {
             agent_stream_retry_budget,
             vm: vm_service,
         });
+        state.mcp.set_connector_account_source(Arc::new(
+            crate::scheduler::company::HostConnectorAccountSource::new(Arc::clone(
+                &state.scheduler,
+            )),
+        ));
         state.open_index_if_ready();
         // Quét máy ảo mồ côi một lần khi khởi động (chỉ liệt kê + ghi log,
         // không xóa gì tự động — dọn phải do người dùng xác nhận).

@@ -352,6 +352,18 @@ pub enum ClientMethod {
     CompanyEvalRun,
     #[serde(rename = "company/eval/get")]
     CompanyEvalGet,
+    #[serde(rename = "company/team/list")]
+    CompanyTeamList,
+    #[serde(rename = "company/team/install")]
+    CompanyTeamInstall,
+    #[serde(rename = "company/team/uninstall")]
+    CompanyTeamUninstall,
+    #[serde(rename = "company/connector/upsert")]
+    CompanyConnectorUpsert,
+    #[serde(rename = "company/connector/list")]
+    CompanyConnectorList,
+    #[serde(rename = "company/summary")]
+    CompanySummary,
 }
 
 impl ClientMethod {
@@ -503,6 +515,12 @@ impl ClientMethod {
             Self::CompanyEvalSuiteUpsert => COMPANY_EVAL_SUITE_UPSERT,
             Self::CompanyEvalRun => COMPANY_EVAL_RUN,
             Self::CompanyEvalGet => COMPANY_EVAL_GET,
+            Self::CompanyTeamList => COMPANY_TEAM_LIST,
+            Self::CompanyTeamInstall => COMPANY_TEAM_INSTALL,
+            Self::CompanyTeamUninstall => COMPANY_TEAM_UNINSTALL,
+            Self::CompanyConnectorUpsert => COMPANY_CONNECTOR_UPSERT,
+            Self::CompanyConnectorList => COMPANY_CONNECTOR_LIST,
+            Self::CompanySummary => COMPANY_SUMMARY,
         }
     }
 
@@ -622,7 +640,13 @@ pub const fn capability_for(method: ClientMethod) -> &'static str {
         | ClientMethod::CompanyProjectList
         | ClientMethod::CompanyEvalSuiteUpsert
         | ClientMethod::CompanyEvalRun
-        | ClientMethod::CompanyEvalGet => "runs",
+        | ClientMethod::CompanyEvalGet
+        | ClientMethod::CompanyTeamList
+        | ClientMethod::CompanyTeamInstall
+        | ClientMethod::CompanyTeamUninstall
+        | ClientMethod::CompanyConnectorUpsert
+        | ClientMethod::CompanyConnectorList
+        | ClientMethod::CompanySummary => "runs",
         ClientMethod::AcpRegistry | ClientMethod::AcpAgentsList | ClientMethod::AcpAgentsProbe => {
             "acp"
         }
@@ -816,6 +840,12 @@ mod tests {
             ClientMethod::CompanyEvalSuiteUpsert,
             ClientMethod::CompanyEvalRun,
             ClientMethod::CompanyEvalGet,
+            ClientMethod::CompanyTeamList,
+            ClientMethod::CompanyTeamInstall,
+            ClientMethod::CompanyTeamUninstall,
+            ClientMethod::CompanyConnectorUpsert,
+            ClientMethod::CompanyConnectorList,
+            ClientMethod::CompanySummary,
         ];
         let mut names = std::collections::HashSet::new();
         for method in methods {
@@ -832,6 +862,6 @@ mod tests {
                 method.as_str()
             );
         }
-        assert_eq!(names.len(), 145);
+        assert_eq!(names.len(), 151);
     }
 }

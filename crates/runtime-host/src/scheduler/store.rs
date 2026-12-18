@@ -12,12 +12,12 @@ use rusqlite::{Connection, OptionalExtension, TransactionBehavior, params};
 use windagent_protocol::{
     redaction::redact_secrets,
     v3::{
-        ApprovalEntry, ChangeSetId, CompanyTask, CompanyTaskId, Department, DepartmentId,
-        EmployeeId, EmployeeProfile, EvalResult, EvalRun, EvalSuite, Goal, GoalId, GoalState,
-        MergeState, ModelRef, PendingApproval, Project, ProjectId, RunDetail, RunId, RunIsolation,
-        RunState, Schedule, ScheduleId, SchedulePolicy, ScheduleTrigger, SessionId, SessionMode,
-        SessionReuse, SkillBinding, SkillVersion, TaskCheckout, TaskKind, TaskReview, TaskState,
-        WorkspaceId, WorktreeRegistryEntry, WorktreeState,
+        ApprovalEntry, ChangeSetId, CompanyTask, CompanyTaskId, ConnectorAccount, Department,
+        DepartmentId, EmployeeId, EmployeeProfile, EvalResult, EvalRun, EvalSuite, Goal, GoalId,
+        GoalState, MergeState, ModelRef, PendingApproval, Project, ProjectId, RunDetail, RunId,
+        RunIsolation, RunState, Schedule, ScheduleId, SchedulePolicy, ScheduleTrigger, SessionId,
+        SessionMode, SessionReuse, SkillBinding, SkillVersion, TaskCheckout, TaskKind, TaskReview,
+        TaskState, WorkspaceId, WorktreeRegistryEntry, WorktreeState,
     },
 };
 
@@ -213,6 +213,25 @@ CREATE TABLE IF NOT EXISTS company_approvals (
     workspace_id TEXT
 );
 CREATE INDEX IF NOT EXISTS company_approvals_since ON company_approvals(since_at_ms);
+CREATE TABLE IF NOT EXISTS company_connectors (
+    id TEXT PRIMARY KEY,
+    label TEXT NOT NULL,
+    kind TEXT NOT NULL,
+    credential_target TEXT NOT NULL,
+    owner_employee TEXT,
+    enabled INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS catalog_teams (
+    key TEXT PRIMARY KEY,
+    version TEXT NOT NULL,
+    installed_ms INTEGER NOT NULL,
+    uninstalled_ms INTEGER
+);
+CREATE TABLE IF NOT EXISTS catalog_members (
+    team_key TEXT NOT NULL,
+    employee_id TEXT NOT NULL,
+    PRIMARY KEY (team_key, employee_id)
+);
 CREATE TABLE IF NOT EXISTS skill_versions (
     name TEXT NOT NULL,
     version TEXT NOT NULL,
@@ -337,6 +356,7 @@ const COMPANY_TASK_COLUMNS: &str = "id, project_id, goal_id, parent_id, kind, ti
     checkout_employee_id, checkout_claim_token, checkout_lease_expires_at_ms, review_of, \
     worktree_id, changeset_id, review, attempt, created_ms, updated_ms";
 const PROJECT_COLUMNS: &str = "id, goal_id, name, instructions_path, state, created_ms, updated_ms";
+const CONNECTOR_COLUMNS: &str = "id, label, kind, credential_target, owner_employee, enabled";
 
 #[derive(Debug)]
 pub enum StoreError {
@@ -1028,6 +1048,36 @@ fn task_from_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<CompanyTask> {
     })
 }
 
+fn connector_from_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<ConnectorAccount> {
+    Ok(ConnectorAccount {
+        id: row.get("id")?,
+        label: row.get("label")?,
+        kind: row.get("kind")?,
+        credential_target: row.get("credential_target")?,
+        owner_employee: row
+            .get::<_, Option<String>>("owner_employee")?
+            .map(EmployeeId::new),
+        enabled: row.get::<_, i64>("enabled")? != 0,
+    })
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CatalogTeamRow {
+    pub key: String,
+    pub version: String,
+    pub installed_ms: i64,
+    pub uninstalled_ms: Option<i64>,
+}
+
+/// Rows written in one catalog install transaction (Phase 8).
+#[derive(Debug, Clone, Default)]
+pub struct CatalogInstallRows {
+    pub departments: Vec<Department>,
+    pub employees: Vec<EmployeeProfile>,
+    pub connectors: Vec<ConnectorAccount>,
+    pub schedules: Vec<ScheduleRow>,
+}
+
 pub struct SchedulerStore {
     conn: Mutex<Connection>,
 }
@@ -1058,45 +1108,7 @@ impl SchedulerStore {
 
     pub fn insert_schedule(&self, row: &ScheduleRow) -> StoreResult<()> {
         let conn = self.lock()?;
-        conn.execute(
-            &format!("INSERT INTO schedules ({SCHEDULE_COLUMNS}) VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15,?16,?17,?18,?19,?20,?21,?22,?23,?24,?25,?26,?27,?28,?29,?30,?31)"),
-            params![
-                row.id.as_str(),
-                row.name.as_str(),
-                i64::from(row.enabled),
-                i64::from(row.paused),
-                trigger_kind(&row.trigger),
-                serde_json::to_string(&row.trigger).unwrap_or_default(),
-                row.workspace_id.as_str(),
-                row.prompt.as_str(),
-                row.model_ref
-                    .as_ref()
-                    .map(|model| serde_json::to_string(model).unwrap_or_default()),
-                bare(&row.mode),
-                bare(&row.isolation),
-                serde_json::to_string(&row.delegate_agents).unwrap_or_default(),
-                serde_json::to_string(&row.mcp_servers).unwrap_or_default(),
-                row.per_run_max_turns.map(to_i64),
-                row.per_run_max_tokens.map(to_i64),
-                row.per_run_timeout_secs.map(to_i64),
-                row.next_run_at_ms,
-                row.last_run_at_ms,
-                row.last_outcome.map(|state| bare(&state)),
-                to_i64(row.run_count),
-                to_i64(row.skipped_count),
-                row.created_at_ms,
-                row.updated_at_ms,
-                row.employee_id.as_ref().map(EmployeeId::as_str),
-                serde_json::to_string(&row.task_kinds).unwrap_or_default(),
-                row.policy.max_runs_per_day.map(|value| to_i64(value.get())),
-                row.policy.cooldown_secs.map(|value| to_i64(value.get())),
-                row.policy.expires_at_ms.map(|value| to_i64(value.get())),
-                bare(&row.session_reuse),
-                to_i64(row.runs_today),
-                row.runs_day_key.as_deref(),
-            ],
-        )?;
-        Ok(())
+        write_schedule(&conn, row)
     }
 
     /// Updates only the caller-owned schedule fields (never counters or
@@ -1906,20 +1918,7 @@ impl SchedulerStore {
 
     pub fn upsert_department(&self, dept: &Department) -> StoreResult<()> {
         let conn = self.lock()?;
-        conn.execute(
-            "INSERT INTO company_departments (id, name, parent_id, path, enabled) \
-             VALUES (?1,?2,?3,?4,?5) \
-             ON CONFLICT(id) DO UPDATE SET name=excluded.name, \
-             parent_id=excluded.parent_id, path=excluded.path, enabled=excluded.enabled",
-            params![
-                dept.id.as_str(),
-                dept.name.as_str(),
-                dept.parent_id.as_ref().map(DepartmentId::as_str),
-                dept.path.as_str(),
-                i64::from(dept.enabled),
-            ],
-        )?;
-        Ok(())
+        write_department(&conn, dept, true)
     }
 
     pub fn get_department(&self, id: &DepartmentId) -> StoreResult<Option<Department>> {
@@ -1943,43 +1942,7 @@ impl SchedulerStore {
 
     pub fn upsert_employee(&self, employee: &EmployeeProfile) -> StoreResult<()> {
         let conn = self.lock()?;
-        conn.execute(
-            &format!(
-                "INSERT INTO company_employees ({EMPLOYEE_COLUMNS}) \
-                 VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15,?16,?17,?18,?19) \
-                 ON CONFLICT(id) DO UPDATE SET name=excluded.name, title=excluded.title, \
-                 department_id=excluded.department_id, reports_to=excluded.reports_to, \
-                 role_template=excluded.role_template, harness=excluded.harness, \
-                 model_policy=excluded.model_policy, skills=excluded.skills, \
-                 mcp_servers=excluded.mcp_servers, acp_agents=excluded.acp_agents, \
-                 connector_accounts=excluded.connector_accounts, execution=excluded.execution, \
-                 vm=excluded.vm, max_parallel_runs=excluded.max_parallel_runs, \
-                 autonomy=excluded.autonomy, enabled=excluded.enabled, \
-                 created_ms=excluded.created_ms, updated_ms=excluded.updated_ms"
-            ),
-            params![
-                employee.id.as_str(),
-                employee.name.as_str(),
-                employee.title.as_str(),
-                employee.department_id.as_str(),
-                employee.reports_to.as_ref().map(EmployeeId::as_str),
-                employee.role_template.as_str(),
-                json_text(&employee.harness),
-                json_text(&employee.model_policy),
-                json_text(&employee.skills),
-                json_text(&employee.mcp_servers),
-                json_text(&employee.acp_agents),
-                json_text(&employee.connector_accounts),
-                enum_text(&employee.execution)?,
-                employee.vm.as_ref().map(json_text),
-                to_i64(employee.max_parallel_runs.get()),
-                enum_text(&employee.autonomy)?,
-                i64::from(employee.enabled),
-                to_i64(employee.created_ms.get()),
-                to_i64(employee.updated_ms.get()),
-            ],
-        )?;
-        Ok(())
+        write_employee(&conn, employee, true)
     }
 
     /// Toggles only `enabled` (+ `updated_ms`); the rest of the profile
@@ -2014,6 +1977,181 @@ impl SchedulerStore {
         ))?;
         let rows = stmt.query_map([], employee_from_row)?;
         rows.collect::<Result<Vec<_>, _>>().map_err(Into::into)
+    }
+
+    // -- connector accounts (Phase 8) ------------------------------------
+
+    pub fn upsert_connector(&self, account: &ConnectorAccount) -> StoreResult<()> {
+        let conn = self.lock()?;
+        write_connector(&conn, account, true)
+    }
+
+    pub fn get_connector(&self, id: &str) -> StoreResult<Option<ConnectorAccount>> {
+        let conn = self.lock()?;
+        let mut stmt = conn.prepare(&format!(
+            "SELECT {CONNECTOR_COLUMNS} FROM company_connectors WHERE id=?1"
+        ))?;
+        stmt.query_row(params![id], connector_from_row)
+            .optional()
+            .map_err(Into::into)
+    }
+
+    pub fn list_connectors(&self) -> StoreResult<Vec<ConnectorAccount>> {
+        let conn = self.lock()?;
+        let mut stmt = conn.prepare(&format!(
+            "SELECT {CONNECTOR_COLUMNS} FROM company_connectors ORDER BY id"
+        ))?;
+        let rows = stmt.query_map([], connector_from_row)?;
+        rows.collect::<Result<Vec<_>, _>>().map_err(Into::into)
+    }
+
+    // -- local catalog provenance (Phase 8) ------------------------------
+
+    pub fn install_catalog(
+        &self,
+        team_key: &str,
+        version: &str,
+        installed_ms: i64,
+        rows: &CatalogInstallRows,
+    ) -> StoreResult<()> {
+        let mut conn = self.lock()?;
+        let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        for department in &rows.departments {
+            write_department(&tx, department, false)?;
+        }
+        for employee in &rows.employees {
+            write_employee(&tx, employee, false)?;
+        }
+        for account in &rows.connectors {
+            write_connector(&tx, account, false)?;
+        }
+        for schedule in &rows.schedules {
+            write_schedule(&tx, schedule)?;
+        }
+        tx.execute(
+            "INSERT INTO catalog_teams (key, version, installed_ms, uninstalled_ms) \
+             VALUES (?1,?2,?3,NULL) \
+             ON CONFLICT(key) DO UPDATE SET version=excluded.version, \
+             installed_ms=excluded.installed_ms, uninstalled_ms=NULL",
+            params![team_key, version, installed_ms],
+        )?;
+        tx.execute(
+            "DELETE FROM catalog_members WHERE team_key=?1",
+            params![team_key],
+        )?;
+        for employee in &rows.employees {
+            tx.execute(
+                "INSERT OR IGNORE INTO catalog_members (team_key, employee_id) VALUES (?1,?2)",
+                params![team_key, employee.id.as_str()],
+            )?;
+        }
+        tx.commit()?;
+        Ok(())
+    }
+
+    pub fn get_catalog_team(&self, key: &str) -> StoreResult<Option<CatalogTeamRow>> {
+        let conn = self.lock()?;
+        let mut stmt = conn.prepare(
+            "SELECT key, version, installed_ms, uninstalled_ms FROM catalog_teams WHERE key=?1",
+        )?;
+        stmt.query_row(params![key], |row| {
+            Ok(CatalogTeamRow {
+                key: row.get(0)?,
+                version: row.get(1)?,
+                installed_ms: row.get(2)?,
+                uninstalled_ms: row.get(3)?,
+            })
+        })
+        .optional()
+        .map_err(Into::into)
+    }
+
+    pub fn catalog_members(&self, key: &str) -> StoreResult<Vec<EmployeeId>> {
+        let conn = self.lock()?;
+        let mut stmt = conn.prepare(
+            "SELECT employee_id FROM catalog_members WHERE team_key=?1 ORDER BY employee_id",
+        )?;
+        let rows = stmt.query_map(params![key], |row| row.get::<_, String>(0))?;
+        let ids = rows.collect::<Result<Vec<_>, _>>()?;
+        Ok(ids.into_iter().map(EmployeeId::new).collect())
+    }
+
+    pub fn mark_catalog_uninstalled(&self, key: &str, uninstalled_ms: i64) -> StoreResult<bool> {
+        let mut conn = self.lock()?;
+        let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let changed = tx.execute(
+            "UPDATE catalog_teams SET uninstalled_ms=?2 WHERE key=?1 AND uninstalled_ms IS NULL",
+            params![key, uninstalled_ms],
+        )?;
+        if changed == 1 {
+            tx.execute(
+                "DELETE FROM catalog_members WHERE team_key=?1",
+                params![key],
+            )?;
+        }
+        tx.commit()?;
+        Ok(changed == 1)
+    }
+
+    // -- company summary counts (Phase 8) ---------------------------------
+
+    pub fn count_tasks_by_state(&self) -> StoreResult<std::collections::BTreeMap<String, u64>> {
+        let conn = self.lock()?;
+        let mut stmt = conn
+            .prepare("SELECT state, COUNT(*) FROM company_tasks GROUP BY state ORDER BY state")?;
+        let rows = stmt.query_map([], |row| {
+            Ok((row.get::<_, String>(0)?, row.get::<_, i64>(1)?))
+        })?;
+        let mut counts = std::collections::BTreeMap::new();
+        for row in rows {
+            let (state_text, count) = row?;
+            if serde_json::from_str::<TaskState>(&format!("\"{state_text}\"")).is_ok() {
+                counts.insert(state_text, to_u64(count));
+            }
+        }
+        Ok(counts)
+    }
+
+    pub fn count_company_runs_by_state(
+        &self,
+        company_schedule_ids: &[ScheduleId],
+    ) -> StoreResult<std::collections::BTreeMap<String, u64>> {
+        let conn = self.lock()?;
+        let schedule_ids: std::collections::HashSet<&str> = company_schedule_ids
+            .iter()
+            .map(ScheduleId::as_str)
+            .collect();
+        let mut stmt = conn.prepare("SELECT state, schedule_id, prompt FROM runs")?;
+        let rows = stmt.query_map([], |row| {
+            Ok((
+                row.get::<_, String>(0)?,
+                row.get::<_, String>(1)?,
+                row.get::<_, String>(2)?,
+            ))
+        })?;
+        let mut counts = std::collections::BTreeMap::new();
+        for row in rows {
+            let (state_text, schedule_id, prompt) = row?;
+            let company = schedule_ids.contains(schedule_id.as_str())
+                || super::company::parse_employee_marker(&prompt).is_some();
+            if company && serde_json::from_str::<RunState>(&format!("\"{state_text}\"")).is_ok() {
+                *counts.entry(state_text).or_insert(0) += 1;
+            }
+        }
+        Ok(counts)
+    }
+
+    pub fn count_employees(&self) -> StoreResult<(u64, u64)> {
+        let conn = self.lock()?;
+        let total: i64 = conn.query_row("SELECT COUNT(*) FROM company_employees", [], |row| {
+            row.get(0)
+        })?;
+        let enabled: i64 = conn.query_row(
+            "SELECT COUNT(*) FROM company_employees WHERE enabled=1",
+            [],
+            |row| row.get(0),
+        )?;
+        Ok((to_u64(total), to_u64(enabled)))
     }
 
     pub fn insert_goal(&self, goal: &Goal) -> StoreResult<()> {
@@ -2943,6 +3081,143 @@ pub enum SkillRestoreOutcome {
     Restored { version: SkillVersion, body: String },
     StaleHead { head: Option<String> },
     NotFound,
+}
+
+fn write_department(conn: &Connection, dept: &Department, upsert: bool) -> StoreResult<()> {
+    let sql = if upsert {
+        "INSERT INTO company_departments (id, name, parent_id, path, enabled) \
+         VALUES (?1,?2,?3,?4,?5) \
+         ON CONFLICT(id) DO UPDATE SET name=excluded.name, \
+         parent_id=excluded.parent_id, path=excluded.path, enabled=excluded.enabled"
+    } else {
+        "INSERT INTO company_departments (id, name, parent_id, path, enabled) \
+         VALUES (?1,?2,?3,?4,?5)"
+    };
+    conn.execute(
+        sql,
+        params![
+            dept.id.as_str(),
+            dept.name.as_str(),
+            dept.parent_id.as_ref().map(DepartmentId::as_str),
+            dept.path.as_str(),
+            i64::from(dept.enabled),
+        ],
+    )?;
+    Ok(())
+}
+
+fn write_employee(conn: &Connection, employee: &EmployeeProfile, upsert: bool) -> StoreResult<()> {
+    let conflict = if upsert {
+        " ON CONFLICT(id) DO UPDATE SET name=excluded.name, title=excluded.title, \
+         department_id=excluded.department_id, reports_to=excluded.reports_to, \
+         role_template=excluded.role_template, harness=excluded.harness, \
+         model_policy=excluded.model_policy, skills=excluded.skills, \
+         mcp_servers=excluded.mcp_servers, acp_agents=excluded.acp_agents, \
+         connector_accounts=excluded.connector_accounts, execution=excluded.execution, \
+         vm=excluded.vm, max_parallel_runs=excluded.max_parallel_runs, \
+         autonomy=excluded.autonomy, enabled=excluded.enabled, \
+         created_ms=excluded.created_ms, updated_ms=excluded.updated_ms"
+    } else {
+        ""
+    };
+    let sql = format!(
+        "INSERT INTO company_employees ({EMPLOYEE_COLUMNS}) \
+         VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15,?16,?17,?18,?19){conflict}"
+    );
+    conn.execute(
+        &sql,
+        params![
+            employee.id.as_str(),
+            employee.name.as_str(),
+            employee.title.as_str(),
+            employee.department_id.as_str(),
+            employee.reports_to.as_ref().map(EmployeeId::as_str),
+            employee.role_template.as_str(),
+            json_text(&employee.harness),
+            json_text(&employee.model_policy),
+            json_text(&employee.skills),
+            json_text(&employee.mcp_servers),
+            json_text(&employee.acp_agents),
+            json_text(&employee.connector_accounts),
+            enum_text(&employee.execution)?,
+            employee.vm.as_ref().map(json_text),
+            to_i64(employee.max_parallel_runs.get()),
+            enum_text(&employee.autonomy)?,
+            i64::from(employee.enabled),
+            to_i64(employee.created_ms.get()),
+            to_i64(employee.updated_ms.get()),
+        ],
+    )?;
+    Ok(())
+}
+
+fn write_connector(conn: &Connection, account: &ConnectorAccount, upsert: bool) -> StoreResult<()> {
+    let sql = if upsert {
+        "INSERT INTO company_connectors \
+         (id, label, kind, credential_target, owner_employee, enabled) \
+         VALUES (?1,?2,?3,?4,?5,?6) \
+         ON CONFLICT(id) DO UPDATE SET label=excluded.label, kind=excluded.kind, \
+         credential_target=excluded.credential_target, \
+         owner_employee=excluded.owner_employee, enabled=excluded.enabled"
+    } else {
+        "INSERT INTO company_connectors \
+         (id, label, kind, credential_target, owner_employee, enabled) \
+         VALUES (?1,?2,?3,?4,?5,?6)"
+    };
+    conn.execute(
+        sql,
+        params![
+            account.id.as_str(),
+            account.label.as_str(),
+            account.kind.as_str(),
+            account.credential_target.as_str(),
+            account.owner_employee.as_ref().map(EmployeeId::as_str),
+            i64::from(account.enabled),
+        ],
+    )?;
+    Ok(())
+}
+
+fn write_schedule(conn: &Connection, row: &ScheduleRow) -> StoreResult<()> {
+    conn.execute(
+        &format!("INSERT INTO schedules ({SCHEDULE_COLUMNS}) VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15,?16,?17,?18,?19,?20,?21,?22,?23,?24,?25,?26,?27,?28,?29,?30,?31)"),
+        params![
+            row.id.as_str(),
+            row.name.as_str(),
+            i64::from(row.enabled),
+            i64::from(row.paused),
+            trigger_kind(&row.trigger),
+            serde_json::to_string(&row.trigger).unwrap_or_default(),
+            row.workspace_id.as_str(),
+            row.prompt.as_str(),
+            row.model_ref
+                .as_ref()
+                .map(|model| serde_json::to_string(model).unwrap_or_default()),
+            bare(&row.mode),
+            bare(&row.isolation),
+            serde_json::to_string(&row.delegate_agents).unwrap_or_default(),
+            serde_json::to_string(&row.mcp_servers).unwrap_or_default(),
+            row.per_run_max_turns.map(to_i64),
+            row.per_run_max_tokens.map(to_i64),
+            row.per_run_timeout_secs.map(to_i64),
+            row.next_run_at_ms,
+            row.last_run_at_ms,
+            row.last_outcome.map(|state| bare(&state)),
+            to_i64(row.run_count),
+            to_i64(row.skipped_count),
+            row.created_at_ms,
+            row.updated_at_ms,
+            row.employee_id.as_ref().map(EmployeeId::as_str),
+            serde_json::to_string(&row.task_kinds).unwrap_or_default(),
+            row.policy.max_runs_per_day.map(|value| to_i64(value.get())),
+            row.policy.cooldown_secs.map(|value| to_i64(value.get())),
+            row.policy.expires_at_ms.map(|value| to_i64(value.get())),
+            bare(&row.session_reuse),
+            to_i64(row.runs_today),
+            row.runs_day_key.as_deref(),
+        ],
+    )?;
+    Ok(())
 }
 
 fn insert_run_sql(conn: &Connection, run: &RunRow) -> StoreResult<()> {

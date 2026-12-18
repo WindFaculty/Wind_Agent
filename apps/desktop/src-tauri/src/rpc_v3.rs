@@ -391,6 +391,24 @@ pub fn prepare_params(
         ClientMethod::CompanyEvalGet => {
             typed_params::<windagent_protocol::v3::CompanyEvalGetParams>(params)
         }
+        ClientMethod::CompanyTeamList => {
+            typed_params::<windagent_protocol::v3::CompanyTeamListParams>(params)
+        }
+        ClientMethod::CompanyTeamInstall => {
+            typed_params::<windagent_protocol::v3::CompanyTeamInstallParams>(params)
+        }
+        ClientMethod::CompanyTeamUninstall => {
+            typed_params::<windagent_protocol::v3::CompanyTeamUninstallParams>(params)
+        }
+        ClientMethod::CompanyConnectorUpsert => {
+            typed_params::<windagent_protocol::v3::CompanyConnectorUpsertParams>(params)
+        }
+        ClientMethod::CompanyConnectorList => {
+            typed_params::<windagent_protocol::v3::CompanyConnectorListParams>(params)
+        }
+        ClientMethod::CompanySummary => {
+            typed_params::<windagent_protocol::v3::CompanySummaryParams>(params)
+        }
         ClientMethod::SessionSteer => {
             typed_params::<windagent_protocol::v3::SessionSteerParams>(params)
         }

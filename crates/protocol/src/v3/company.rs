@@ -2,9 +2,12 @@
 //! with checkout/review. Phase 1 registers the protocol surface only; the
 //! store and handlers land in later sub-steps.
 
+use std::collections::BTreeMap;
+
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
+use crate::v3::budgets::BudgetStatus;
 use crate::v3::common::*;
 use crate::v3::manager::RunState;
 use crate::v3::vm::{SessionExecution, VmSettings};
@@ -21,6 +24,12 @@ pub const COMPANY_PROJECT_LIST: &str = "company/project/list";
 pub const COMPANY_EVAL_SUITE_UPSERT: &str = "company/eval/suite/upsert";
 pub const COMPANY_EVAL_RUN: &str = "company/eval/run";
 pub const COMPANY_EVAL_GET: &str = "company/eval/get";
+pub const COMPANY_TEAM_LIST: &str = "company/team/list";
+pub const COMPANY_TEAM_INSTALL: &str = "company/team/install";
+pub const COMPANY_TEAM_UNINSTALL: &str = "company/team/uninstall";
+pub const COMPANY_CONNECTOR_UPSERT: &str = "company/connector/upsert";
+pub const COMPANY_CONNECTOR_LIST: &str = "company/connector/list";
+pub const COMPANY_SUMMARY: &str = "company/summary";
 
 // Mirrors `string_id!` in `common.rs` (that macro is not exported); keep the
 // expansion identical so company ids behave like every other v3 id.
@@ -149,6 +158,53 @@ pub struct EmployeeProfile {
     pub enabled: bool,
     pub created_ms: SafeU64,
     pub updated_ms: SafeU64,
+}
+
+/// One named connector credential account (Phase 8). The secret itself
+/// stays in Windows Credential Manager; this row only stores the account
+/// metadata and the credential target the employee may use.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct ConnectorAccount {
+    pub id: String,
+    pub label: String,
+    pub kind: String,
+    pub credential_target: String,
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "optional::deserialize"
+    )]
+    pub owner_employee: Option<EmployeeId>,
+    pub enabled: bool,
+}
+
+/// One local catalog team package (`<catalog>/teams/<key>/TEAM.json`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct TeamInfo {
+    pub key: String,
+    pub version: String,
+    pub name: String,
+    pub description: String,
+    /// Pinned `"key@version"` dependencies resolved recursively on install.
+    pub includes: Vec<String>,
+}
+
+/// Read-side company overview (`company/summary`). State keys are the
+/// snake_case `TaskState`/`RunState` wire names; only present states are
+/// listed, matching `manager/summary`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct CompanySummary {
+    #[serde(default)]
+    pub tasks_by_state: BTreeMap<String, SafeU64>,
+    #[serde(default)]
+    pub runs_by_state: BTreeMap<String, SafeU64>,
+    pub employees_total: SafeU64,
+    pub employees_enabled: SafeU64,
+    #[serde(default)]
+    pub budgets: Vec<BudgetStatus>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
@@ -388,6 +444,79 @@ pub struct CompanyPauseParams {}
 #[serde(deny_unknown_fields)]
 pub struct CompanyPauseResult {
     pub cancelled_runs: SafeU64,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct CompanyTeamListParams {
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "optional::deserialize"
+    )]
+    pub dir: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct CompanyTeamListResult {
+    pub teams: Vec<TeamInfo>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct CompanyTeamInstallParams {
+    pub key: String,
+    pub version: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct CompanyTeamInstallResult {
+    pub installed_employees: SafeU64,
+    pub departments: SafeU64,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct CompanyTeamUninstallParams {
+    pub key: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct CompanyTeamUninstallResult {}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct CompanyConnectorUpsertParams {
+    pub account: ConnectorAccount,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct CompanyConnectorUpsertResult {
+    pub account: ConnectorAccount,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct CompanyConnectorListParams {}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct CompanyConnectorListResult {
+    pub accounts: Vec<ConnectorAccount>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct CompanySummaryParams {}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct CompanySummaryResult {
+    pub summary: CompanySummary,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
@@ -881,6 +1010,78 @@ mod tests {
         });
         round_trip(&CompanyEvalGetResult { run });
 
+        let account = ConnectorAccount {
+            id: "github-work".to_string(),
+            label: "Work GitHub".to_string(),
+            kind: "github".to_string(),
+            credential_target: "mcp:emp-1:github:api_token".to_string(),
+            owner_employee: Some(EmployeeId::from("emp-1")),
+            enabled: true,
+        };
+        round_trip(&account);
+        round_trip(&ConnectorAccount {
+            owner_employee: None,
+            enabled: false,
+            ..account.clone()
+        });
+        let team = TeamInfo {
+            key: "demo".to_string(),
+            version: "1.0.0".to_string(),
+            name: "Demo team".to_string(),
+            description: "Minimal team".to_string(),
+            includes: vec!["base@1.0.0".to_string()],
+        };
+        round_trip(&team);
+        let summary = CompanySummary {
+            tasks_by_state: BTreeMap::from([("ready".to_string(), SafeU64::new(2))]),
+            runs_by_state: BTreeMap::from([("done".to_string(), SafeU64::new(1))]),
+            employees_total: SafeU64::new(3),
+            employees_enabled: SafeU64::new(2),
+            budgets: vec![BudgetStatus {
+                id: "daily".to_string(),
+                scope: crate::v3::budgets::BudgetScope::Total,
+                provider_id: None,
+                scope_id: None,
+                period: crate::v3::budgets::BudgetPeriod::Day,
+                limit_usd: "5".to_string(),
+                spent_usd: "0".to_string(),
+                reserved_usd: "0".to_string(),
+                state: crate::v3::budgets::BudgetState::Ok,
+            }],
+        };
+        round_trip(&summary);
+        round_trip(&CompanyTeamListParams {
+            dir: Some("C:/catalog".to_string()),
+        });
+        round_trip(&CompanyTeamListParams { dir: None });
+        round_trip(&CompanyTeamListResult {
+            teams: vec![team.clone()],
+        });
+        round_trip(&CompanyTeamInstallParams {
+            key: "demo".to_string(),
+            version: "1.0.0".to_string(),
+        });
+        round_trip(&CompanyTeamInstallResult {
+            installed_employees: SafeU64::new(2),
+            departments: SafeU64::new(1),
+        });
+        round_trip(&CompanyTeamUninstallParams {
+            key: "demo".to_string(),
+        });
+        round_trip(&CompanyTeamUninstallResult {});
+        round_trip(&CompanyConnectorUpsertParams {
+            account: account.clone(),
+        });
+        round_trip(&CompanyConnectorUpsertResult {
+            account: account.clone(),
+        });
+        round_trip(&CompanyConnectorListParams {});
+        round_trip(&CompanyConnectorListResult {
+            accounts: vec![account],
+        });
+        round_trip(&CompanySummaryParams {});
+        round_trip(&CompanySummaryResult { summary });
+
         // Optional params follow the house rule: absent is fine, null is not.
         assert!(serde_json::from_value::<CompanyTaskListParams>(json!({})).is_ok());
         assert!(
@@ -890,6 +1091,8 @@ mod tests {
         assert!(
             serde_json::from_value::<CompanyProjectListParams>(json!({ "goal_id": null })).is_err()
         );
+        assert!(serde_json::from_value::<CompanyTeamListParams>(json!({})).is_ok());
+        assert!(serde_json::from_value::<CompanyTeamListParams>(json!({ "dir": null })).is_err());
         assert!(
             serde_json::from_value::<CompanyEvalRunParams>(json!({
                 "suite_id": "suite-1",
@@ -928,6 +1131,15 @@ mod tests {
             ),
             (ClientMethod::CompanyEvalRun, COMPANY_EVAL_RUN),
             (ClientMethod::CompanyEvalGet, COMPANY_EVAL_GET),
+            (ClientMethod::CompanyTeamList, COMPANY_TEAM_LIST),
+            (ClientMethod::CompanyTeamInstall, COMPANY_TEAM_INSTALL),
+            (ClientMethod::CompanyTeamUninstall, COMPANY_TEAM_UNINSTALL),
+            (
+                ClientMethod::CompanyConnectorUpsert,
+                COMPANY_CONNECTOR_UPSERT,
+            ),
+            (ClientMethod::CompanyConnectorList, COMPANY_CONNECTOR_LIST),
+            (ClientMethod::CompanySummary, COMPANY_SUMMARY),
         ] {
             assert_eq!(method.as_str(), wire);
             assert_eq!(
@@ -945,6 +1157,12 @@ mod tests {
                     ClientMethod::CompanyEvalSuiteUpsert => "company/eval/suite/upsert",
                     ClientMethod::CompanyEvalRun => "company/eval/run",
                     ClientMethod::CompanyEvalGet => "company/eval/get",
+                    ClientMethod::CompanyTeamList => "company/team/list",
+                    ClientMethod::CompanyTeamInstall => "company/team/install",
+                    ClientMethod::CompanyTeamUninstall => "company/team/uninstall",
+                    ClientMethod::CompanyConnectorUpsert => "company/connector/upsert",
+                    ClientMethod::CompanyConnectorList => "company/connector/list",
+                    ClientMethod::CompanySummary => "company/summary",
                     _ => unreachable!(),
                 }
             );

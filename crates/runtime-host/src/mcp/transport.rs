@@ -32,7 +32,10 @@ use windagent_protocol::{
     v3::{McpTimeouts, McpVarRef},
 };
 
-use super::{credentials::McpCredentialStore, net::validate_mcp_url_for_connect};
+use super::{
+    credentials::{ConnectorCredentialScope, McpCredentialStore},
+    net::validate_mcp_url_for_connect,
+};
 
 /// Default startup / handshake timeout (DES-G5-106, ADR-G5-003).
 pub const MCP_START_TIMEOUT_MS: u64 = 30_000;
@@ -295,10 +298,30 @@ pub fn resolve_http_headers(
     headers: &[McpVarRef],
     credentials: &dyn McpCredentialStore,
 ) -> Result<(Option<String>, HashMap<HeaderName, HeaderValue>), String> {
+    resolve_http_headers_scoped(headers, credentials, None, "")
+}
+
+/// Like [`resolve_http_headers`], resolving each header's credential through
+/// the employee connector scope first when `scope` is present (Phase 8).
+pub fn resolve_http_headers_scoped(
+    headers: &[McpVarRef],
+    credentials: &dyn McpCredentialStore,
+    scope: Option<&ConnectorCredentialScope>,
+    server_id: &str,
+) -> Result<(Option<String>, HashMap<HeaderName, HeaderValue>), String> {
     let mut bearer_from_header: Option<String> = None;
     let mut custom = HashMap::new();
     for entry in headers {
-        let Some(raw_value) = credentials.read(&entry.credential)? else {
+        let scoped_value = match scope.and_then(|scope| scope.scoped_target(server_id, &entry.name))
+        {
+            Some(scoped) => credentials.read(&scoped)?,
+            None => None,
+        };
+        let raw_value = match scoped_value {
+            Some(value) => Some(value),
+            None => credentials.read(&entry.credential)?,
+        };
+        let Some(raw_value) = raw_value else {
             return Err(format!(
                 "Thiếu credential '{}' cho header '{}'",
                 entry.credential, entry.name

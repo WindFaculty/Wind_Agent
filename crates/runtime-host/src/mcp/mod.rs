@@ -46,17 +46,17 @@ use crate::supervisor::{
 
 use self::{
     approvals::McpApprovalStore,
-    credentials::McpCredentialStore,
+    credentials::{ConnectorAccountSource, ConnectorCredentialScope, McpCredentialStore},
     naming::format_mcp_tool_name,
     net::sanitized_origin,
     oauth::{
         McpOAuthConfig, PreparedOAuthLogin, UrlOpener, clear_server_auth_credentials,
-        default_url_opener, resolve_stored_auth_token,
+        default_url_opener, resolve_stored_auth_token_scoped,
     },
     tool::{DiscoveredMcpTool, McpCallError, McpToolAdapter},
     transport::{
         HttpConnectError, WindAgentMcpHandler, connect_stdio_pipes, connect_streamable_http,
-        render_call_tool_result, resolve_http_headers, resolve_timeouts,
+        render_call_tool_result, resolve_http_headers_scoped, resolve_timeouts,
     },
 };
 
@@ -161,6 +161,7 @@ pub struct McpManager {
     default_cwd: RwLock<Option<PathBuf>>,
     status_tx: broadcast::Sender<McpStatusNotification>,
     servers: AsyncRwLock<HashMap<String, ServerRuntime>>,
+    connector_source: RwLock<Option<Arc<dyn ConnectorAccountSource>>>,
     shutdown: CancellationToken,
 }
 
@@ -192,6 +193,7 @@ impl McpManager {
             default_cwd: RwLock::new(None),
             status_tx,
             servers: AsyncRwLock::new(map),
+            connector_source: RwLock::new(None),
             shutdown: CancellationToken::new(),
         });
         manager.spawn_supervisor_watcher();
@@ -217,6 +219,23 @@ impl McpManager {
     #[must_use]
     pub fn profile(&self) -> Profile {
         self.profile
+    }
+
+    /// Installs the host's connector-account lookup used for employee-scoped
+    /// MCP credential resolution (Phase 8).
+    pub fn set_connector_account_source(&self, source: Arc<dyn ConnectorAccountSource>) {
+        if let Ok(mut slot) = self.connector_source.write() {
+            *slot = Some(source);
+        }
+    }
+
+    fn connector_scope_for(&self, employee_id: &str) -> Option<ConnectorCredentialScope> {
+        let source = self
+            .connector_source
+            .read()
+            .ok()
+            .and_then(|slot| slot.as_ref().cloned())?;
+        source.scope_for_employee(employee_id)
     }
 
     /// Overrides the OAuth configuration (e.g., pre-registered client_id or
@@ -385,6 +404,13 @@ impl McpManager {
     /// Lazily starts all enabled MCP servers that are not yet ready and builds
     /// dynamic [`McpToolAdapter`] instances for a session (DES-G5-106, DES-G5-107).
     pub async fn tools_for_session(self: &Arc<Self>) -> Vec<Arc<dyn Tool>> {
+        self.tools_for_session_scoped(None).await
+    }
+
+    async fn tools_for_session_scoped(
+        self: &Arc<Self>,
+        scope: Option<&ConnectorCredentialScope>,
+    ) -> Vec<Arc<dyn Tool>> {
         let enabled_ids: Vec<String> = {
             let servers = self.servers.read().await;
             servers
@@ -407,7 +433,7 @@ impl McpManager {
                 }
             };
             if should_connect {
-                let _ = self.connect_server(server_id).await;
+                let _ = self.connect_server_scoped(server_id, scope).await;
             }
         }
 
@@ -438,7 +464,11 @@ impl McpManager {
     /// Wires live MCP tools and current policy rules (disabled servers +
     /// remembered approvals) onto a `Session`.
     pub async fn wire_session(self: &Arc<Self>, session: &windagent_agent::Session) {
-        let tools = self.tools_for_session().await;
+        let scope = session
+            .company_context()
+            .and_then(|ctx| ctx.employee_id.clone())
+            .and_then(|employee_id| self.connector_scope_for(&employee_id));
+        let tools = self.tools_for_session_scoped(scope.as_ref()).await;
         let disabled = self.disabled_server_ids().await;
         let approved = self.approvals.snapshot();
         let _ = session.replace_mcp_tools(tools);
@@ -467,6 +497,14 @@ impl McpManager {
     /// Connects (or ensures connected) one enabled MCP server, fetching its live
     /// tool catalog and emitting `mcp/status` transitions (DES-G5-106).
     pub async fn connect_server(&self, server_id: &str) -> Result<Vec<DiscoveredMcpTool>, String> {
+        self.connect_server_scoped(server_id, None).await
+    }
+
+    async fn connect_server_scoped(
+        &self,
+        server_id: &str,
+        scope: Option<&ConnectorCredentialScope>,
+    ) -> Result<Vec<DiscoveredMcpTool>, String> {
         let (config, connect_lock) = {
             let servers = self.servers.read().await;
             let rt = servers
@@ -502,7 +540,12 @@ impl McpManager {
             McpTransport::Stdio { command, args, env } => {
                 let mut managed_env = ManagedEnv::new();
                 for var in env {
-                    managed_env = managed_env.credential(var.name.clone(), var.credential.clone());
+                    let target =
+                        match scope.and_then(|scope| scope.scoped_target(server_id, &var.name)) {
+                            Some(scoped) if self.credentials.exists(&scoped) => scoped,
+                            _ => var.credential.clone(),
+                        };
+                    managed_env = managed_env.credential(var.name.clone(), target);
                 }
                 let restart_policy = self.restart_policy.read().map(|p| *p).unwrap_or_default();
                 let mut spec = LongLivedSpec::mcp(server_id, command.clone(), args.clone())
@@ -565,11 +608,12 @@ impl McpManager {
                     }),
                 );
 
-                let auth_from_store = match resolve_stored_auth_token(
+                let auth_from_store = match resolve_stored_auth_token_scoped(
                     self.profile,
                     server_id,
                     url,
                     &self.credentials,
+                    scope,
                 )
                 .await
                 {
@@ -581,15 +625,19 @@ impl McpManager {
                     }
                 };
 
-                let (header_bearer, custom_headers) =
-                    match resolve_http_headers(headers, self.credentials.as_ref()) {
-                        Ok(pair) => pair,
-                        Err(error) => {
-                            let clean = redact_secrets(&error).0;
-                            self.set_failed(server_id, clean.clone()).await;
-                            return Err(clean);
-                        }
-                    };
+                let (header_bearer, custom_headers) = match resolve_http_headers_scoped(
+                    headers,
+                    self.credentials.as_ref(),
+                    scope,
+                    server_id,
+                ) {
+                    Ok(pair) => pair,
+                    Err(error) => {
+                        let clean = redact_secrets(&error).0;
+                        self.set_failed(server_id, clean.clone()).await;
+                        return Err(clean);
+                    }
+                };
                 let effective_bearer = auth_from_store.or(header_bearer);
 
                 match connect_streamable_http(url, effective_bearer, custom_headers, timeouts).await

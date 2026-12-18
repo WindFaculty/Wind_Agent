@@ -9,6 +9,7 @@
 //! stalled (sleeping) executor is never double-run. Execution itself is
 //! behind [`RunExecutor`]; the real executor lands in phase H2.
 
+pub mod catalog;
 pub mod company;
 pub mod cron;
 pub mod eval;

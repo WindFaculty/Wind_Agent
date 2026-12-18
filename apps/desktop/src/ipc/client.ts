@@ -37,6 +37,10 @@ import type {
   CheckpointListResult,
   CheckpointRestoreParams,
   CheckpointRestoreResult,
+  CompanyConnectorListParams,
+  CompanyConnectorListResult,
+  CompanyConnectorUpsertParams,
+  CompanyConnectorUpsertResult,
   CompanyEmployeeSetEnabledParams,
   CompanyEmployeeSetEnabledResult,
   CompanyEmployeeUpsertParams,
@@ -59,8 +63,16 @@ import type {
   CompanyProjectUpsertResult,
   CompanyStartParams,
   CompanyStartResult,
+  CompanySummaryParams,
+  CompanySummaryResult,
   CompanyTaskListParams,
   CompanyTaskListResult,
+  CompanyTeamInstallParams,
+  CompanyTeamInstallResult,
+  CompanyTeamListParams,
+  CompanyTeamListResult,
+  CompanyTeamUninstallParams,
+  CompanyTeamUninstallResult,
   AgentsListParams,
   CredentialsDeleteParams,
   CredentialsDeleteResult,
@@ -503,6 +515,18 @@ export interface MethodTypes {
   };
   "company/eval/run": { params: CompanyEvalRunParams; result: CompanyEvalRunResult };
   "company/eval/get": { params: CompanyEvalGetParams; result: CompanyEvalGetResult };
+  "company/team/list": { params: CompanyTeamListParams; result: CompanyTeamListResult };
+  "company/team/install": { params: CompanyTeamInstallParams; result: CompanyTeamInstallResult };
+  "company/team/uninstall": {
+    params: CompanyTeamUninstallParams;
+    result: CompanyTeamUninstallResult;
+  };
+  "company/connector/upsert": {
+    params: CompanyConnectorUpsertParams;
+    result: CompanyConnectorUpsertResult;
+  };
+  "company/connector/list": { params: CompanyConnectorListParams; result: CompanyConnectorListResult };
+  "company/summary": { params: CompanySummaryParams; result: CompanySummaryResult };
 }
 
 export type Method = keyof MethodTypes;

@@ -287,7 +287,13 @@ export type ClientMethod =
   | "company/project/list"
   | "company/eval/suite/upsert"
   | "company/eval/run"
-  | "company/eval/get";
+  | "company/eval/get"
+  | "company/team/list"
+  | "company/team/install"
+  | "company/team/uninstall"
+  | "company/connector/upsert"
+  | "company/connector/list"
+  | "company/summary";
 /**
  * Nơi một phiên thực thi công cụ chạy lệnh của agent.
  *
@@ -1793,6 +1799,48 @@ export interface ClientInfo {
 }
 /**
  * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "CompanyConnectorListParams".
+ */
+export interface CompanyConnectorListParams {}
+/**
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "CompanyConnectorListResult".
+ */
+export interface CompanyConnectorListResult {
+  accounts: ConnectorAccount[];
+}
+/**
+ * One named connector credential account (Phase 8). The secret itself
+ * stays in Windows Credential Manager; this row only stores the account
+ * metadata and the credential target the employee may use.
+ *
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "ConnectorAccount".
+ */
+export interface ConnectorAccount {
+  credential_target: string;
+  enabled: boolean;
+  id: string;
+  kind: string;
+  label: string;
+  owner_employee?: string;
+}
+/**
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "CompanyConnectorUpsertParams".
+ */
+export interface CompanyConnectorUpsertParams {
+  account: ConnectorAccount;
+}
+/**
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "CompanyConnectorUpsertResult".
+ */
+export interface CompanyConnectorUpsertResult {
+  account: ConnectorAccount;
+}
+/**
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
  * via the `definition` "CompanyEmployeeSetEnabledParams".
  */
 export interface CompanyEmployeeSetEnabledParams {
@@ -2158,6 +2206,37 @@ export interface CompanyStartResult {
   goal_id: string;
 }
 /**
+ * Read-side company overview (`company/summary`). State keys are the
+ * snake_case `TaskState`/`RunState` wire names; only present states are
+ * listed, matching `manager/summary`.
+ *
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "CompanySummary".
+ */
+export interface CompanySummary {
+  budgets?: BudgetStatus[];
+  employees_enabled: SafeU64;
+  employees_total: SafeU64;
+  runs_by_state?: {
+    [k: string]: SafeU64;
+  };
+  tasks_by_state?: {
+    [k: string]: SafeU64;
+  };
+}
+/**
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "CompanySummaryParams".
+ */
+export interface CompanySummaryParams {}
+/**
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "CompanySummaryResult".
+ */
+export interface CompanySummaryResult {
+  summary: CompanySummary;
+}
+/**
  * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
  * via the `definition` "CompanyTask".
  */
@@ -2230,6 +2309,64 @@ export interface CompanyTaskListParams {
 export interface CompanyTaskListResult {
   tasks: CompanyTask[];
 }
+/**
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "CompanyTeamInstallParams".
+ */
+export interface CompanyTeamInstallParams {
+  key: string;
+  version: string;
+}
+/**
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "CompanyTeamInstallResult".
+ */
+export interface CompanyTeamInstallResult {
+  departments: SafeU64;
+  installed_employees: SafeU64;
+}
+/**
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "CompanyTeamListParams".
+ */
+export interface CompanyTeamListParams {
+  dir?: string;
+}
+/**
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "CompanyTeamListResult".
+ */
+export interface CompanyTeamListResult {
+  teams: TeamInfo[];
+}
+/**
+ * One local catalog team package (`<catalog>/teams/<key>/TEAM.json`).
+ *
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "TeamInfo".
+ */
+export interface TeamInfo {
+  description: string;
+  /**
+   * Pinned `"key@version"` dependencies resolved recursively on install.
+   */
+  includes: string[];
+  key: string;
+  name: string;
+  version: string;
+}
+/**
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "CompanyTeamUninstallParams".
+ */
+export interface CompanyTeamUninstallParams {
+  key: string;
+}
+/**
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "CompanyTeamUninstallResult".
+ */
+export interface CompanyTeamUninstallResult {}
 /**
  * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
  * via the `definition` "LineRange".
