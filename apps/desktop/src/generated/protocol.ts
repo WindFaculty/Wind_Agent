@@ -1269,8 +1269,9 @@ export interface AgentInfo {
  */
 export interface AgentsListParams {}
 /**
- * One background-approval inbox entry (DES-G5-314): a projection of a run
- * row in `needs_approval`, never an interactive-session approval.
+ * One background-approval inbox entry (DES-G5-314): either a projection of
+ * a run row in `needs_approval` or a company review escalation approval,
+ * never an interactive-session approval.
  *
  * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
  * via the `definition` "ApprovalEntry".

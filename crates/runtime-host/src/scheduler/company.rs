@@ -21,7 +21,7 @@ use windagent_protocol::v3::{
     SessionMode, SessionReuse, TaskKind, TaskReview, TaskState, WorkspaceId,
 };
 
-use super::store::{ScheduleRow, SchedulerStore};
+use super::store::{FinalizeReviewOutcome, ScheduleRow, SchedulerStore};
 use super::{Scheduler, SchedulerError};
 
 /// First-line schedule-prompt marker linking a schedule to an employee.
@@ -1223,34 +1223,13 @@ pub struct ReviewBinding {
 // the closest generic approval bucket until the protocol adds one.
 pub const REVIEW_ESCALATION_CATEGORY: PermissionCategory = PermissionCategory::ExternalAgent;
 
-/// Author model for the maker!=checker model comparison: the work employee's
-/// model policy for the Work kind, with any schedule-pinned model from the
-/// work run's registry row. Unknown/auto models yield `None`.
+/// Concrete resolved model the work run actually used, recorded when the
+/// work attempt settled to Review. Unknown/auto yields `None`.
 pub fn author_model_for_task(store: &SchedulerStore, work_task: &CompanyTask) -> Option<ModelRef> {
-    let author_id = work_task
-        .assignee
-        .as_ref()
-        .or_else(|| work_task.checkout.as_ref().map(|c| &c.employee_id))?;
-    let schedule_model = work_task
-        .worktree_id
-        .as_deref()
-        .and_then(|worktree_id| store.get_worktree(worktree_id).ok().flatten())
-        .and_then(|row| row.run_id)
-        .and_then(|run_id| store.get_run(&run_id).ok().flatten())
-        .and_then(|run| run.model_ref);
-    let profile_model = store
-        .get_employee(author_id)
+    store
+        .task_resolved_model(&work_task.id)
         .ok()
         .flatten()
-        .and_then(|employee| {
-            pick_model(
-                &employee.model_policy,
-                TaskKind::Work,
-                schedule_model.as_ref(),
-            )
-        });
-    profile_model
-        .or(schedule_model)
         .filter(|model| !model.is_auto())
 }
 
@@ -1300,6 +1279,10 @@ pub fn submit_review(
             return Ok(not_applied("maker cannot review own work"));
         }
         if !settings.allow_same_model_review {
+            // Compare only the concrete models actually used by the work and
+            // review runs. If either side's concrete model is unknown (e.g.
+            // a legacy run without a recorded resolution) the check is
+            // skipped silently; no "model unknown" message is user-visible.
             let author_model = author_model_for_task(store, &work_task);
             if let (Some(reviewer_model), Some(author_model)) = (
                 binding
@@ -1468,7 +1451,9 @@ where
             stored_review.review.as_ref().or(Some(review)),
         ));
     }
-    if is_maker_checker_violation(&review.reviewer, &stored_work) {
+    if settings.require_independent_reviewer
+        && is_maker_checker_violation(&review.reviewer, &stored_work)
+    {
         let _ = store.settle_task(
             &stored_review.id,
             review_token,
@@ -1523,19 +1508,6 @@ where
             }
         }
         ReviewDecision::Requeue => {
-            if !store_string(store.settle_task(
-                &stored_review.id,
-                review_token,
-                TaskState::Done,
-                None,
-                None,
-                Some(review),
-            ))? {
-                return Ok(already_finalized_outcome(
-                    &stored_work,
-                    stored_review.review.as_ref(),
-                ));
-            }
             let notes = review
                 .blocking
                 .iter()
@@ -1543,28 +1515,53 @@ where
                 .collect::<Vec<_>>()
                 .join("\n");
             let brief = format!("{}\n\nReviewer blocking notes:\n{notes}", stored_work.brief);
-            if !store_string(store.requeue_reviewed_task(&stored_work.id, &brief))? {
-                return Err("work task is no longer waiting in review".to_string());
-            }
-            Ok(ReviewOutcome::Requeued)
-        }
-        ReviewDecision::Escalate => {
-            if !store_string(store.settle_task(
+            match store_string(store.settle_review_and_requeue(
                 &stored_review.id,
                 review_token,
-                TaskState::Done,
-                None,
-                None,
-                Some(review),
+                review,
+                &stored_work.id,
+                &brief,
             ))? {
-                return Ok(already_finalized_outcome(
+                FinalizeReviewOutcome::Applied => Ok(ReviewOutcome::Requeued),
+                FinalizeReviewOutcome::ReviewNotOwned => Ok(already_finalized_outcome(
                     &stored_work,
                     stored_review.review.as_ref(),
-                ));
+                )),
+                FinalizeReviewOutcome::WorkNotReview => {
+                    Err("work task is no longer waiting in review".to_string())
+                }
             }
+        }
+        ReviewDecision::Escalate => {
             let entry = escalation_approval_entry(&stored_review, &stored_work, review);
-            store_string(store.insert_company_approval(&entry))?;
-            Ok(ReviewOutcome::Escalated)
+            let workspace_id = stored_review
+                .checkout
+                .as_ref()
+                .and_then(|checkout| store.get_run(&checkout.run_id).ok().flatten())
+                .map(|run| run.workspace_id)
+                .or_else(|| {
+                    stored_work
+                        .worktree_id
+                        .as_deref()
+                        .and_then(|id| store.get_worktree(id).ok().flatten())
+                        .and_then(|row| row.workspace_id)
+                });
+            match store_string(store.settle_review_and_insert_approval(
+                &stored_review.id,
+                review_token,
+                review,
+                &entry,
+                workspace_id.as_ref(),
+            ))? {
+                FinalizeReviewOutcome::Applied => Ok(ReviewOutcome::Escalated),
+                FinalizeReviewOutcome::ReviewNotOwned => Ok(already_finalized_outcome(
+                    &stored_work,
+                    stored_review.review.as_ref(),
+                )),
+                FinalizeReviewOutcome::WorkNotReview => {
+                    Err("work task is no longer waiting in review".to_string())
+                }
+            }
         }
     }
 }
@@ -1990,6 +1987,14 @@ impl Scheduler {
         brief: &str,
     ) -> Result<bool, SchedulerError> {
         Ok(self.store.requeue_reviewed_task(task_id, brief)?)
+    }
+
+    pub fn company_set_task_resolved_model(
+        &self,
+        task_id: &CompanyTaskId,
+        model: Option<&ModelRef>,
+    ) -> Result<bool, SchedulerError> {
+        Ok(self.store.set_task_resolved_model(task_id, model)?)
     }
 }
 

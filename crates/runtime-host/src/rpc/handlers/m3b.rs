@@ -23,7 +23,7 @@ use windagent_protocol::v3::{
     SCHEDULE_LIST, SCHEDULE_PAUSE, SCHEDULE_REMOVE, SCHEDULE_RUN_NOW, SCHEDULE_UPSERT,
     ScheduleListParams, ScheduleListResult, SchedulePauseParams, SchedulePauseResult,
     ScheduleRemoveParams, ScheduleRemoveResult, ScheduleRunNowParams, ScheduleRunNowResult,
-    ScheduleUpsertParams, ScheduleUpsertResult,
+    ScheduleUpsertParams, ScheduleUpsertResult, TaskState,
 };
 
 use super::{HandlerResult, HostContext, parse, to_value, validate_model};
@@ -360,7 +360,7 @@ async fn approvals_list(ctx: Arc<HostContext>, params: Value) -> HandlerResult {
     approvals.extend(
         host.scheduler
             .store()
-            .list_company_approvals()
+            .list_company_approvals(params.workspace_id.as_ref())
             .map_err(|error| {
                 scheduler_error(crate::scheduler::SchedulerError::Internal(
                     error.to_string(),
@@ -374,6 +374,18 @@ async fn approvals_decide(ctx: Arc<HostContext>, params: Value) -> HandlerResult
     let params: ApprovalsDecideParams = parse(params)?;
     let host = ctx.state();
     let _mutation = host.run_mutation_lock.lock().await;
+    let company_approval = host
+        .scheduler
+        .store()
+        .get_company_approval(&params.action_key)
+        .map_err(|error| {
+            scheduler_error(crate::scheduler::SchedulerError::Internal(
+                error.to_string(),
+            ))
+        })?;
+    if let Some(entry) = company_approval {
+        return decide_company_approval(host, &params, &entry).await;
+    }
     let row = host
         .scheduler
         .run_row(&params.run_id)
@@ -433,6 +445,121 @@ async fn approvals_decide(ctx: Arc<HostContext>, params: Value) -> HandlerResult
                 }),
                 crate::scheduler::DecideOutcome::NotFound => Err(ErrorCode::NotFound),
             }
+        }
+    }
+}
+
+/// Decides an owner escalation approval created by a company review. The
+/// work task is parked in `review`; allow merges its worktree through the
+/// same merge path an Approved review uses and marks it Done, deny marks it
+/// Failed and discards its worktree. The approval row is deleted in both
+/// cases and the approvals-changed notification is emitted.
+async fn decide_company_approval(
+    host: &Arc<crate::state::HostState>,
+    params: &ApprovalsDecideParams,
+    entry: &ApprovalEntry,
+) -> HandlerResult {
+    let work_id = entry.review_of.clone().ok_or(ErrorCode::Internal)?;
+    let work = host
+        .scheduler
+        .company_get_task(&work_id)
+        .map_err(scheduler_error)?
+        .ok_or(ErrorCode::NotFound)?;
+    if work.state != TaskState::Review {
+        let state = match work.state {
+            TaskState::Done => RunState::Done,
+            TaskState::Failed => RunState::Failed,
+            TaskState::Ready | TaskState::Claimed | TaskState::InProgress => RunState::Queued,
+            _ => RunState::Failed,
+        };
+        return Err(ErrorCode::RunStateConflict {
+            run_id: params.run_id.as_str().to_string(),
+            state,
+        });
+    }
+    let store = host.scheduler.store();
+    match params.decision {
+        RunApprovalDecision::Allow => {
+            let changeset_id =
+                match crate::scheduler::executor::merge_escalated_worktree(host, &work).await {
+                    Ok(changeset_id) => changeset_id,
+                    Err(error) => {
+                        let _ = host.scheduler.company_settle_reviewed_task(
+                            &work.id,
+                            TaskState::Failed,
+                            None,
+                            None,
+                        );
+                        let _ = store.delete_company_approval(&params.action_key);
+                        crate::scheduler::executor::emit_approvals_changed(host).await;
+                        host.log.log(
+                            "company_approval_merge_failed",
+                            serde_json::json!({
+                                "action_key": params.action_key,
+                                "work_task_id": work.id.as_str(),
+                                "error": error,
+                            }),
+                        );
+                        return Err(ErrorCode::Internal);
+                    }
+                };
+            let settled = host
+                .scheduler
+                .company_settle_reviewed_task(
+                    &work.id,
+                    TaskState::Done,
+                    changeset_id.as_ref().map(|id| id.as_str()),
+                    None,
+                )
+                .map_err(scheduler_error)?;
+            if !settled {
+                return Err(ErrorCode::RunStateConflict {
+                    run_id: params.run_id.as_str().to_string(),
+                    state: RunState::Done,
+                });
+            }
+            if let Some(worktree_id) = &work.worktree_id {
+                let _ = crate::scheduler::executor::discard_worktree_by_id(host, worktree_id).await;
+            }
+            store
+                .delete_company_approval(&params.action_key)
+                .map_err(|error| {
+                    scheduler_error(crate::scheduler::SchedulerError::Internal(
+                        error.to_string(),
+                    ))
+                })?;
+            crate::scheduler::executor::emit_approvals_changed(host).await;
+            to_value(ApprovalsDecideResult {
+                run_id: params.run_id.clone(),
+                state: RunState::Done,
+            })
+        }
+        RunApprovalDecision::Deny => {
+            let settled = host
+                .scheduler
+                .company_settle_reviewed_task(&work.id, TaskState::Failed, None, None)
+                .map_err(scheduler_error)?;
+            if !settled {
+                return Err(ErrorCode::RunStateConflict {
+                    run_id: params.run_id.as_str().to_string(),
+                    state: RunState::Failed,
+                });
+            }
+            if let Some(worktree_id) = &work.worktree_id {
+                let _ = crate::scheduler::executor::discard_worktree_by_id(host, worktree_id).await;
+            }
+            store
+                .delete_company_approval(&params.action_key)
+                .map_err(|error| {
+                    scheduler_error(crate::scheduler::SchedulerError::Internal(
+                        error.to_string(),
+                    ))
+                })?;
+            crate::scheduler::executor::emit_approvals_changed(host).await;
+            to_value(ApprovalsDecideResult {
+                run_id: params.run_id.clone(),
+                state: RunState::Failed,
+            })
         }
     }
 }

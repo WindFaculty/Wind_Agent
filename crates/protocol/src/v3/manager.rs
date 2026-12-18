@@ -477,8 +477,9 @@ pub struct RunDetail {
     pub leftover_worktrees: Vec<WorktreeRegistryEntry>,
 }
 
-/// One background-approval inbox entry (DES-G5-314): a projection of a run
-/// row in `needs_approval`, never an interactive-session approval.
+/// One background-approval inbox entry (DES-G5-314): either a projection of
+/// a run row in `needs_approval` or a company review escalation approval,
+/// never an interactive-session approval.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct ApprovalEntry {

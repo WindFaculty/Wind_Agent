@@ -18,9 +18,9 @@ use windagent_protocol::v3::{
     TaskReview, TaskState, WorkspaceId,
 };
 use windagent_runtime_host::scheduler::company::{
-    ReviewBinding, ReviewOutcome, apply_review, claimable_task_for_employee, demo_employees,
-    finalize_ceo_plan, finalize_review, parse_employee_marker, resolve_review_for_run,
-    submit_review, validate_company_start,
+    ReviewBinding, ReviewOutcome, apply_review, author_model_for_task, claimable_task_for_employee,
+    demo_employees, finalize_ceo_plan, finalize_review, parse_employee_marker,
+    resolve_review_for_run, submit_review, validate_company_start,
 };
 use windagent_runtime_host::scheduler::store::SchedulerStore;
 use windagent_runtime_host::scheduler::{RunRow, Scheduler, SchedulerClock, SchedulerError};
@@ -605,13 +605,11 @@ fn submitted(verdict: ReviewVerdict) -> SubmittedReview {
     }
 }
 
-fn seed_author_model(store: &SchedulerStore, employee_id: &str, model: ModelRef) {
-    let mut profile = demo_employees(0)
-        .into_iter()
-        .find(|employee| employee.id.as_str() == employee_id)
-        .expect("demo employee");
-    profile.model_policy.standard = vec![model];
-    store.upsert_employee(&profile).unwrap();
+fn seed_author_model(fixture: &Fixture, model: ModelRef) {
+    fixture
+        .store
+        .set_task_resolved_model(&fixture.work.id, Some(&model))
+        .unwrap();
 }
 
 async fn run_review(fixture: &Fixture, doc_json: &str) -> Result<ReviewOutcome, String> {
@@ -732,7 +730,7 @@ async fn escalated_review_parks_work_and_creates_owner_approval_without_merge() 
         .unwrap()
         .unwrap();
     assert_eq!(goal.state, GoalState::Active);
-    let approvals = fixture.store.list_company_approvals().unwrap();
+    let approvals = fixture.store.list_company_approvals(None).unwrap();
     assert_eq!(approvals.len(), 1);
     let entry = &approvals[0];
     assert_eq!(entry.task_id, Some(fixture.review_task.id.clone()));
@@ -746,9 +744,10 @@ async fn escalated_review_parks_work_and_creates_owner_approval_without_merge() 
 #[tokio::test]
 async fn maker_cannot_be_own_reviewer() {
     let fixture = fixture("reviewer");
-    let outcome = run_review(
+    let outcome = finalize_doc(
         &fixture,
         "{\"verdict\":\"approved\",\"criteria\":[],\"blocking\":[],\"non_blocking\":[]}",
+        Some(&review_settings(true, false, 0)),
     )
     .await
     .unwrap();
@@ -766,6 +765,31 @@ async fn maker_cannot_be_own_reviewer() {
         .unwrap()
         .unwrap();
     assert_eq!(review_task.state, TaskState::Failed);
+}
+
+#[tokio::test]
+async fn maker_checker_allowed_when_independent_reviewer_not_required() {
+    let fixture = fixture("reviewer");
+    let outcome = finalize_doc(
+        &fixture,
+        "{\"verdict\":\"approved\",\"criteria\":[],\"blocking\":[],\"non_blocking\":[]}",
+        Some(&review_settings(false, false, 0)),
+    )
+    .await
+    .unwrap();
+    assert_eq!(
+        outcome,
+        ReviewOutcome::Merged(Some(ChangeSetId::from("cs-1")))
+    );
+    assert_eq!(fixture.counter.load(Ordering::SeqCst), 1);
+    let work = fixture.store.get_task(&fixture.work.id).unwrap().unwrap();
+    assert_eq!(work.state, TaskState::Done);
+    let review_task = fixture
+        .store
+        .get_task(&fixture.review_task.id)
+        .unwrap()
+        .unwrap();
+    assert_eq!(review_task.state, TaskState::Done);
 }
 
 #[tokio::test]
@@ -839,7 +863,7 @@ async fn changes_requested_escalates_at_round_limit_and_custom_round() {
     assert_eq!(fixture.counter.load(Ordering::SeqCst), 0);
     let work = fixture.store.get_task(&fixture.work.id).unwrap().unwrap();
     assert_eq!(work.state, TaskState::Review, "work parked in review");
-    let approvals = fixture.store.list_company_approvals().unwrap();
+    let approvals = fixture.store.list_company_approvals(None).unwrap();
     assert_eq!(approvals.len(), 1);
     assert_eq!(
         approvals[0].requested_by,
@@ -984,7 +1008,7 @@ fn submit_review_maker_checker_and_same_model_matrix() {
     // Same model: refused by default, allowed when allow_same_model_review is on.
     let same_model = model_ref("mock", "same-model");
     let same_fixture = fixture("eng-1");
-    seed_author_model(&same_fixture.store, "eng-1", same_model.clone());
+    seed_author_model(&same_fixture, same_model.clone());
     let refused = submit_review(
         &same_fixture.store,
         &binding(&same_fixture, "reviewer", Some(same_model.clone())),
@@ -1000,7 +1024,7 @@ fn submit_review_maker_checker_and_same_model_matrix() {
     );
 
     let allowed_fixture = fixture("eng-1");
-    seed_author_model(&allowed_fixture.store, "eng-1", same_model.clone());
+    seed_author_model(&allowed_fixture, same_model.clone());
     let allowed = submit_review(
         &allowed_fixture.store,
         &binding(&allowed_fixture, "reviewer", Some(same_model.clone())),
@@ -1026,6 +1050,52 @@ fn submit_review_maker_checker_and_same_model_matrix() {
     )
     .unwrap();
     assert!(disabled.applied, "{}", disabled.reason);
+}
+
+#[test]
+fn submit_review_same_model_refused_when_auto_resolves_to_same_concrete_model() {
+    let auto_fixture = fixture("eng-1");
+    for id in ["eng-1", "reviewer"] {
+        let mut profile = demo_employees(0)
+            .into_iter()
+            .find(|employee| employee.id.as_str() == id)
+            .expect("demo employee");
+        profile.model_policy.default_model = Some(ModelRef::auto());
+        profile.model_policy.standard = vec![ModelRef::auto()];
+        auto_fixture.store.upsert_employee(&profile).unwrap();
+    }
+    let resolved = model_ref("mock", "resolved-same");
+    seed_author_model(&auto_fixture, resolved.clone());
+    assert_eq!(
+        author_model_for_task(&auto_fixture.store, &auto_fixture.work),
+        Some(resolved.clone())
+    );
+    let refused = submit_review(
+        &auto_fixture.store,
+        &binding(&auto_fixture, "reviewer", Some(resolved.clone())),
+        &submitted(ReviewVerdict::Approved),
+        &review_settings(true, false, 0),
+        2_000,
+    )
+    .unwrap();
+    assert!(!refused.applied);
+    assert_eq!(
+        refused.reason,
+        "same model review refused; escalate or enable allow_same_model_review"
+    );
+
+    // Unknown concrete model on the review side skips the check silently.
+    let unknown_fixture = fixture("eng-1");
+    seed_author_model(&unknown_fixture, resolved);
+    let allowed = submit_review(
+        &unknown_fixture.store,
+        &binding(&unknown_fixture, "reviewer", None),
+        &submitted(ReviewVerdict::Approved),
+        &review_settings(true, false, 0),
+        2_000,
+    )
+    .unwrap();
+    assert!(allowed.applied, "{}", allowed.reason);
 }
 
 #[test]

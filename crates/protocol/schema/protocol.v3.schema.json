@@ -326,7 +326,7 @@
     },
     "ApprovalEntry": {
       "additionalProperties": false,
-      "description": "One background-approval inbox entry (DES-G5-314): a projection of a run\nrow in `needs_approval`, never an interactive-session approval.",
+      "description": "One background-approval inbox entry (DES-G5-314): either a projection of\na run row in `needs_approval` or a company review escalation approval,\nnever an interactive-session approval.",
       "properties": {
         "action_key": {
           "type": "string"

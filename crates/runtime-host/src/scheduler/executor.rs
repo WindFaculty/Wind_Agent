@@ -666,13 +666,22 @@ impl windagent_agent::CompanyReviewService for HostCompanyReviewService {
         let settings = state.settings_snapshot();
         let company = settings.company.unwrap_or_default();
         let now = u64::try_from(now_ms().max(0)).unwrap_or(0);
-        company::submit_review(
-            state.scheduler.store(),
-            &self.binding,
-            &review,
-            &company,
-            now,
-        )
+        let reviewer_model = state
+            .scheduler
+            .run_row(&self.binding.run_id)
+            .ok()
+            .and_then(|run| run.session_id)
+            .and_then(|session_id| state.session(&session_id))
+            .and_then(|actor| actor.session.last_model_call_model())
+            .or_else(|| {
+                self.binding
+                    .reviewer_model
+                    .clone()
+                    .filter(|model| !model.is_auto())
+            });
+        let mut binding = self.binding.clone();
+        binding.reviewer_model = reviewer_model;
+        company::submit_review(state.scheduler.store(), &binding, &review, &company, now)
     }
 }
 
@@ -1483,6 +1492,13 @@ impl BackgroundExecutor {
                                                 None,
                                             )
                                             .unwrap_or(false);
+                                        if settled_review {
+                                            let _ =
+                                                state.scheduler.company_set_task_resolved_model(
+                                                    &attempt.task.id,
+                                                    actor.session.last_model_call_model().as_ref(),
+                                                );
+                                        }
                                         let review_ready = settled_review
                                             && company::prepare_review(
                                                 store,
@@ -1647,14 +1663,24 @@ impl BackgroundExecutor {
                     let recorded = stored_review_task.review.clone();
                     let tool_called = actor.session.submit_review_called();
                     let review_to_apply = match &work_task {
-                        Some(work) => {
+                        Some(_) => {
                             if let Some(recorded) = recorded {
                                 Some(recorded)
                             } else if state_marker == RunState::Done {
-                                let doc_text = worktree
-                                    .as_ref()
-                                    .map(|created| read_review_output(&created.path, &work.id))
-                                    .unwrap_or_default();
+                                let doc_text = if !final_text.trim().is_empty() {
+                                    final_text.clone()
+                                } else {
+                                    worktree
+                                        .as_ref()
+                                        .map(|created| {
+                                            read_review_output(
+                                                &created.path,
+                                                &attempt.task.id,
+                                                run.started_at_ms.unwrap_or(0),
+                                            )
+                                        })
+                                        .unwrap_or_default()
+                                };
                                 Some(company::resolve_review_for_run(
                                     None,
                                     tool_called,
@@ -2141,14 +2167,78 @@ fn read_ceo_plan(worktree_root: &Path) -> String {
     latest_plan_text(worktree_root, true)
 }
 
-fn read_review_output(worktree_root: &Path, work_task_id: &CompanyTaskId) -> String {
-    let direct = worktree_root
+fn read_review_output(
+    worktree_root: &Path,
+    review_task_id: &CompanyTaskId,
+    started_at_ms: i64,
+) -> String {
+    // Only a review-task-keyed artifact written during this review run can
+    // be trusted; maker-written work-task-keyed files and stale files from
+    // earlier rounds are ignored.
+    let path = worktree_root
         .join(".windagent/review")
-        .join(format!("{}.json", work_task_id.as_str()));
-    if let Ok(text) = std::fs::read_to_string(&direct) {
-        return text;
+        .join(format!("{}.json", review_task_id.as_str()));
+    let Ok(metadata) = std::fs::metadata(&path) else {
+        return String::new();
+    };
+    let modified_ms = metadata
+        .modified()
+        .ok()
+        .and_then(|time| time.duration_since(std::time::UNIX_EPOCH).ok())
+        .map(|duration| i64::try_from(duration.as_millis()).unwrap_or(i64::MAX))
+        .unwrap_or(0);
+    if modified_ms < started_at_ms {
+        return String::new();
     }
-    latest_plan_text(worktree_root, false)
+    std::fs::read_to_string(&path).unwrap_or_default()
+}
+
+/// Owner approval of an escalated review: merges the parked work task's
+/// worktree through the same path an Approved review uses and returns the
+/// created ChangeSet id. The caller holds the run mutation lock and settles
+/// the work task Done / deletes the approval entry.
+pub(crate) async fn merge_escalated_worktree(
+    state: &Arc<HostState>,
+    work_task: &CompanyTask,
+) -> Result<Option<windagent_protocol::v3::ChangeSetId>, String> {
+    let worktree_id = work_task
+        .worktree_id
+        .as_deref()
+        .ok_or_else(|| "company_requires_worktree".to_string())?;
+    let row = state
+        .scheduler
+        .get_worktree(worktree_id)
+        .map_err(|error| error.to_string())?
+        .ok_or_else(|| "company_worktree_missing".to_string())?;
+    let workspace_id = row
+        .workspace_id
+        .clone()
+        .or_else(|| {
+            row.run_id
+                .as_ref()
+                .and_then(|run_id| state.scheduler.run_row(run_id).ok())
+                .map(|run| run.workspace_id)
+        })
+        .ok_or_else(|| "company_worktree_workspace_missing".to_string())?;
+    let created = open_existing_worktree(state, worktree_id, &work_task.id)
+        .ok_or_else(|| "company_worktree_missing".to_string())?;
+    let main_actor = state
+        .ensure_workspace(&workspace_id)
+        .await
+        .map_err(|error| error.as_str().to_string())?;
+    let session_id = row
+        .run_id
+        .as_ref()
+        .and_then(|run_id| state.scheduler.run_row(run_id).ok())
+        .and_then(|run| run.session_id);
+    let meta = windagent_workspace::ChangeSetMeta {
+        source: ChangeSource::Agent,
+        session_id,
+        turn_id: None,
+        tool_call_id: None,
+    };
+    let merged = merge_worktree_changes(state, &main_actor.workspace, &created, meta).await?;
+    Ok(merged.changeset.map(|changeset| changeset.id))
 }
 
 async fn checkpoint_id_of(
@@ -2191,7 +2281,7 @@ pub(crate) async fn emit_approvals_changed(state: &Arc<HostState>) {
     let company_count = state
         .scheduler
         .store()
-        .list_company_approvals()
+        .list_company_approvals(None)
         .map(|entries| entries.len() as u64)
         .unwrap_or(0);
     notifier
@@ -2965,5 +3055,39 @@ mod tests {
         .now_or_never()
         .expect("budget verdict resolves");
         assert_eq!(verdict, BackgroundVerdict::AutoAllow);
+    }
+
+    #[test]
+    fn review_output_ignores_maker_keyed_and_stale_artifacts() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        let review_dir = root.join(".windagent/review");
+        std::fs::create_dir_all(&review_dir).unwrap();
+        let approved =
+            "{\"verdict\":\"approved\",\"criteria\":[],\"blocking\":[],\"non_blocking\":[]}";
+        // A maker-planted work-task-keyed artifact is never read.
+        std::fs::write(review_dir.join("work-1.json"), approved).unwrap();
+        let ignored = read_review_output(root, &CompanyTaskId::from("review-1"), 0);
+        assert!(ignored.is_empty());
+        let fallback = company::resolve_review_for_run(
+            None,
+            false,
+            &windagent_protocol::v3::EmployeeId::from("reviewer"),
+            None,
+            &ignored,
+            10,
+        );
+        assert_eq!(
+            fallback.verdict,
+            windagent_protocol::v3::ReviewVerdict::ChangesRequested
+        );
+
+        // A review-keyed artifact written before the review run started is stale.
+        std::fs::write(review_dir.join("review-1.json"), approved).unwrap();
+        let stale = read_review_output(root, &CompanyTaskId::from("review-1"), now_ms() + 60_000);
+        assert!(stale.is_empty());
+        // A review-keyed artifact written during the run is accepted.
+        let fresh = read_review_output(root, &CompanyTaskId::from("review-1"), 0);
+        assert!(fresh.contains("approved"));
     }
 }

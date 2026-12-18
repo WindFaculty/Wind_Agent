@@ -173,6 +173,7 @@ CREATE TABLE IF NOT EXISTS company_tasks (
     worktree_id TEXT,
     changeset_id TEXT,
     review TEXT,
+    resolved_model TEXT,
     attempt INTEGER NOT NULL,
     created_ms INTEGER NOT NULL,
     updated_ms INTEGER NOT NULL
@@ -208,7 +209,8 @@ CREATE TABLE IF NOT EXISTS company_approvals (
     task_id TEXT,
     review_of TEXT,
     requested_by TEXT,
-    since_at_ms INTEGER NOT NULL
+    since_at_ms INTEGER NOT NULL,
+    workspace_id TEXT
 );
 CREATE INDEX IF NOT EXISTS company_approvals_since ON company_approvals(since_at_ms);
 ";
@@ -239,18 +241,35 @@ const PHASE4_SCHEDULE_COLUMNS: &[(&str, &str)] = &[
     ("runs_day_key", "runs_day_key TEXT"),
 ];
 
-fn ensure_schedule_columns(conn: &Connection) -> StoreResult<()> {
-    let mut stmt = conn.prepare("PRAGMA table_info(schedules)")?;
-    let columns: Vec<String> = stmt
+fn ensure_columns(conn: &Connection, table: &str, columns: &[(&str, &str)]) -> StoreResult<()> {
+    let mut stmt = conn.prepare(&format!("PRAGMA table_info({table})"))?;
+    let existing: Vec<String> = stmt
         .query_map([], |row| row.get::<_, String>(1))?
         .collect::<Result<Vec<_>, _>>()?;
     drop(stmt);
-    for (name, ddl) in PHASE4_SCHEDULE_COLUMNS {
-        if !columns.iter().any(|column| column == name) {
-            conn.execute(&format!("ALTER TABLE schedules ADD COLUMN {ddl}"), [])?;
+    for (name, ddl) in columns {
+        if !existing.iter().any(|column| column == name) {
+            conn.execute(&format!("ALTER TABLE {table} ADD COLUMN {ddl}"), [])?;
         }
     }
     Ok(())
+}
+
+fn ensure_schedule_columns(conn: &Connection) -> StoreResult<()> {
+    ensure_columns(conn, "schedules", PHASE4_SCHEDULE_COLUMNS)
+}
+
+fn ensure_company_columns(conn: &Connection) -> StoreResult<()> {
+    ensure_columns(
+        conn,
+        "company_tasks",
+        &[("resolved_model", "resolved_model TEXT")],
+    )?;
+    ensure_columns(
+        conn,
+        "company_approvals",
+        &[("workspace_id", "workspace_id TEXT")],
+    )
 }
 
 /// UTC calendar-day key (`YYYY-MM-DD`) for a wall timestamp, used by the
@@ -606,6 +625,16 @@ pub enum DecideOutcome {
     /// Run exists but is not waiting for approval.
     NotPending,
     NotFound,
+}
+
+/// Outcome of an atomic review finalize transition (requeue or escalation).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum FinalizeReviewOutcome {
+    Applied,
+    /// The review task was no longer owned by the claim token.
+    ReviewNotOwned,
+    /// The work task was not waiting in review (requeue rolled back).
+    WorkNotReview,
 }
 
 /// Fields an executor reports when an attempt ends (`settle`).
@@ -975,6 +1004,7 @@ impl SchedulerStore {
         )?;
         conn.execute_batch(SCHEMA_SQL)?;
         ensure_schedule_columns(&conn)?;
+        ensure_company_columns(&conn)?;
         Ok(Self {
             conn: Mutex::new(conn),
         })
@@ -2257,6 +2287,120 @@ impl SchedulerStore {
         )? == 1)
     }
 
+    /// Atomically settles the claimed review task Done and requeues the
+    /// parked work task to Ready with the reviewer-annotated brief. Either
+    /// both rows change or neither does.
+    pub fn settle_review_and_requeue(
+        &self,
+        review_task_id: &CompanyTaskId,
+        claim_token: &str,
+        review: &TaskReview,
+        work_task_id: &CompanyTaskId,
+        brief: &str,
+    ) -> StoreResult<FinalizeReviewOutcome> {
+        let mut conn = self.lock()?;
+        let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let settled = tx.execute(
+            "UPDATE company_tasks SET state='done', review=COALESCE(?3, review), \
+             checkout_run_id=NULL, checkout_employee_id=NULL, \
+             checkout_claim_token=NULL, checkout_lease_expires_at_ms=NULL \
+             WHERE id=?1 AND checkout_claim_token=?2 \
+             AND state IN ('claimed','in_progress')",
+            params![review_task_id.as_str(), claim_token, json_text(review)],
+        )? == 1;
+        if !settled {
+            return Ok(FinalizeReviewOutcome::ReviewNotOwned);
+        }
+        let requeued = tx.execute(
+            "UPDATE company_tasks SET state='ready', brief=?2, attempt=attempt+1, \
+             checkout_run_id=NULL, checkout_employee_id=NULL, \
+             checkout_claim_token=NULL, checkout_lease_expires_at_ms=NULL \
+             WHERE id=?1 AND state='review'",
+            params![work_task_id.as_str(), brief],
+        )? == 1;
+        if !requeued {
+            return Ok(FinalizeReviewOutcome::WorkNotReview);
+        }
+        tx.commit()?;
+        Ok(FinalizeReviewOutcome::Applied)
+    }
+
+    /// Atomically settles the claimed review task Done and inserts the
+    /// owner escalation approval row (one IMMEDIATE transaction).
+    pub fn settle_review_and_insert_approval(
+        &self,
+        review_task_id: &CompanyTaskId,
+        claim_token: &str,
+        review: &TaskReview,
+        entry: &ApprovalEntry,
+        workspace_id: Option<&WorkspaceId>,
+    ) -> StoreResult<FinalizeReviewOutcome> {
+        let mut conn = self.lock()?;
+        let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let settled = tx.execute(
+            "UPDATE company_tasks SET state='done', review=COALESCE(?3, review), \
+             checkout_run_id=NULL, checkout_employee_id=NULL, \
+             checkout_claim_token=NULL, checkout_lease_expires_at_ms=NULL \
+             WHERE id=?1 AND checkout_claim_token=?2 \
+             AND state IN ('claimed','in_progress')",
+            params![review_task_id.as_str(), claim_token, json_text(review)],
+        )? == 1;
+        if !settled {
+            return Ok(FinalizeReviewOutcome::ReviewNotOwned);
+        }
+        tx.execute(
+            "INSERT OR REPLACE INTO company_approvals \
+             (action_key, run_id, session_id, schedule_id, category, reason, details, \
+              task_id, review_of, requested_by, since_at_ms, workspace_id) \
+             VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12)",
+            params![
+                entry.action_key.as_str(),
+                entry.run_id.as_str(),
+                entry.session_id.as_ref().map(SessionId::as_str),
+                entry.schedule_id.as_ref().map(ScheduleId::as_str),
+                enum_text(&entry.category)?,
+                entry.reason.as_str(),
+                entry.details.as_str(),
+                entry.task_id.as_ref().map(CompanyTaskId::as_str),
+                entry.review_of.as_ref().map(CompanyTaskId::as_str),
+                entry.requested_by.as_ref().map(EmployeeId::as_str),
+                to_i64(entry.since_at_ms.get()),
+                workspace_id.map(WorkspaceId::as_str),
+            ],
+        )?;
+        tx.commit()?;
+        Ok(FinalizeReviewOutcome::Applied)
+    }
+
+    /// Stores the concrete model resolved for one work attempt (None clears
+    /// any prior attempt's value).
+    pub fn set_task_resolved_model(
+        &self,
+        task_id: &CompanyTaskId,
+        model: Option<&ModelRef>,
+    ) -> StoreResult<bool> {
+        let conn = self.lock()?;
+        Ok(conn.execute(
+            "UPDATE company_tasks SET resolved_model=?2 WHERE id=?1",
+            params![task_id.as_str(), model.map(json_text)],
+        )? == 1)
+    }
+
+    pub fn task_resolved_model(&self, task_id: &CompanyTaskId) -> StoreResult<Option<ModelRef>> {
+        let conn = self.lock()?;
+        let text: Option<Option<String>> = conn
+            .query_row(
+                "SELECT resolved_model FROM company_tasks WHERE id=?1",
+                params![task_id.as_str()],
+                |row| row.get(0),
+            )
+            .optional()?;
+        match text {
+            Some(Some(text)) => Ok(Some(parse_company_json(&text)?)),
+            _ => Ok(None),
+        }
+    }
+
     /// Guarded review recording for the claimed reviewer run: only when the
     /// review task is still owned by `(claim_token, reviewer)` and no verdict
     /// was recorded yet. A second submit matches zero rows.
@@ -2283,13 +2427,17 @@ impl SchedulerStore {
     }
 
     /// Stores one owner-facing company approval entry (review escalation).
-    pub fn insert_company_approval(&self, entry: &ApprovalEntry) -> StoreResult<()> {
+    pub fn insert_company_approval(
+        &self,
+        entry: &ApprovalEntry,
+        workspace_id: Option<&WorkspaceId>,
+    ) -> StoreResult<()> {
         let conn = self.lock()?;
         conn.execute(
             "INSERT OR REPLACE INTO company_approvals \
              (action_key, run_id, session_id, schedule_id, category, reason, details, \
-              task_id, review_of, requested_by, since_at_ms) \
-             VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11)",
+              task_id, review_of, requested_by, since_at_ms, workspace_id) \
+             VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12)",
             params![
                 entry.action_key.as_str(),
                 entry.run_id.as_str(),
@@ -2302,45 +2450,80 @@ impl SchedulerStore {
                 entry.review_of.as_ref().map(CompanyTaskId::as_str),
                 entry.requested_by.as_ref().map(EmployeeId::as_str),
                 to_i64(entry.since_at_ms.get()),
+                workspace_id.map(WorkspaceId::as_str),
             ],
         )?;
         Ok(())
     }
 
-    pub fn list_company_approvals(&self) -> StoreResult<Vec<ApprovalEntry>> {
+    fn approval_from_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<ApprovalEntry> {
+        let category_text: String = row.get("category")?;
+        Ok(ApprovalEntry {
+            action_key: row.get("action_key")?,
+            run_id: RunId::new(row.get::<_, String>("run_id")?),
+            session_id: row
+                .get::<_, Option<String>>("session_id")?
+                .map(SessionId::new),
+            schedule_id: row
+                .get::<_, Option<String>>("schedule_id")?
+                .map(ScheduleId::new),
+            category: parse_company_enum(&category_text)?,
+            reason: row.get("reason")?,
+            details: row.get("details")?,
+            task_id: row
+                .get::<_, Option<String>>("task_id")?
+                .map(CompanyTaskId::new),
+            review_of: row
+                .get::<_, Option<String>>("review_of")?
+                .map(CompanyTaskId::new),
+            requested_by: row
+                .get::<_, Option<String>>("requested_by")?
+                .map(EmployeeId::new),
+            since_at_ms: num(to_u64(row.get::<_, i64>("since_at_ms")?)),
+        })
+    }
+
+    /// Lists company approvals; `workspace_id` filters out rows belonging to
+    /// other workspaces. Legacy rows with NULL workspace_id are shown only
+    /// when no filter is given.
+    pub fn list_company_approvals(
+        &self,
+        workspace_id: Option<&WorkspaceId>,
+    ) -> StoreResult<Vec<ApprovalEntry>> {
         let conn = self.lock()?;
         let mut stmt = conn.prepare(
             "SELECT action_key, run_id, session_id, schedule_id, category, reason, details, \
              task_id, review_of, requested_by, since_at_ms \
-             FROM company_approvals ORDER BY since_at_ms, action_key",
+             FROM company_approvals \
+             WHERE (?1 IS NULL OR workspace_id=?1) \
+             ORDER BY since_at_ms, action_key",
         )?;
-        let rows = stmt.query_map([], |row| {
-            let category_text: String = row.get("category")?;
-            Ok(ApprovalEntry {
-                action_key: row.get("action_key")?,
-                run_id: RunId::new(row.get::<_, String>("run_id")?),
-                session_id: row
-                    .get::<_, Option<String>>("session_id")?
-                    .map(SessionId::new),
-                schedule_id: row
-                    .get::<_, Option<String>>("schedule_id")?
-                    .map(ScheduleId::new),
-                category: parse_company_enum(&category_text)?,
-                reason: row.get("reason")?,
-                details: row.get("details")?,
-                task_id: row
-                    .get::<_, Option<String>>("task_id")?
-                    .map(CompanyTaskId::new),
-                review_of: row
-                    .get::<_, Option<String>>("review_of")?
-                    .map(CompanyTaskId::new),
-                requested_by: row
-                    .get::<_, Option<String>>("requested_by")?
-                    .map(EmployeeId::new),
-                since_at_ms: num(to_u64(row.get::<_, i64>("since_at_ms")?)),
-            })
-        })?;
+        let rows = stmt.query_map(
+            params![workspace_id.map(WorkspaceId::as_str)],
+            Self::approval_from_row,
+        )?;
         rows.collect::<Result<Vec<_>, _>>().map_err(Into::into)
+    }
+
+    pub fn get_company_approval(&self, action_key: &str) -> StoreResult<Option<ApprovalEntry>> {
+        let conn = self.lock()?;
+        conn.query_row(
+            "SELECT action_key, run_id, session_id, schedule_id, category, reason, details, \
+             task_id, review_of, requested_by, since_at_ms \
+             FROM company_approvals WHERE action_key=?1",
+            params![action_key],
+            Self::approval_from_row,
+        )
+        .optional()
+        .map_err(Into::into)
+    }
+
+    pub fn delete_company_approval(&self, action_key: &str) -> StoreResult<bool> {
+        let conn = self.lock()?;
+        Ok(conn.execute(
+            "DELETE FROM company_approvals WHERE action_key=?1",
+            params![action_key],
+        )? == 1)
     }
 
     /// Tasks in `claimed`/`in_progress` whose checkout run row is missing
@@ -2417,8 +2600,9 @@ mod company_tests {
     use super::*;
     use std::sync::Arc;
     use windagent_protocol::v3::{
-        AutonomyLevel, EmployeeHarness, ModelId, ModelPolicy, ProjectState, ProviderId,
-        ReviewVerdict, ReviewedCriterion, SafeU64, SessionExecution, TaskKind, VmSettings,
+        AutonomyLevel, EmployeeHarness, ModelId, ModelPolicy, PermissionCategory, ProjectState,
+        ProviderId, ReviewVerdict, ReviewedCriterion, SafeU64, SessionExecution, TaskKind,
+        VmSettings,
     };
 
     fn open_store() -> (SchedulerStore, tempfile::TempDir) {
@@ -3328,5 +3512,183 @@ mod company_tests {
         assert_eq!(stored.last_run_at_ms, Some(DAY0 + 3_600_000));
         assert_eq!(stored.runs_today, 1);
         assert_eq!(stored.runs_day_key.as_deref(), Some("2026-01-01"));
+    }
+
+    fn review_pair(prefix: &str) -> (CompanyTask, CompanyTask) {
+        let work_id = format!("{prefix}-work");
+        let review_id = format!("{prefix}-review");
+        let mut work = sample_task(&work_id);
+        work.state = TaskState::Review;
+        let mut review = sample_task(&review_id);
+        review.kind = TaskKind::Review;
+        review.state = TaskState::Claimed;
+        review.checkout = Some(TaskCheckout {
+            run_id: RunId::from("run-1"),
+            employee_id: EmployeeId::from("reviewer"),
+            claim_token: "tok".to_string(),
+            lease_expires_at_ms: SafeU64::new(9_999),
+        });
+        (work, review)
+    }
+
+    fn approval_entry(action_key: &str) -> ApprovalEntry {
+        ApprovalEntry {
+            run_id: RunId::from("company-review-review-1"),
+            session_id: None,
+            schedule_id: None,
+            category: PermissionCategory::ExternalAgent,
+            reason: "Review escalated".to_string(),
+            details: "stuck".to_string(),
+            action_key: action_key.to_string(),
+            since_at_ms: SafeU64::new(10),
+            task_id: Some(CompanyTaskId::from("review-1")),
+            review_of: Some(CompanyTaskId::from("work-1")),
+            requested_by: Some(EmployeeId::from("reviewer")),
+        }
+    }
+
+    #[test]
+    fn settle_review_and_requeue_is_atomic() {
+        let (store, _dir) = open_store();
+        let (work, review) = review_pair("first");
+        store.insert_task(&work).unwrap();
+        store.insert_task(&review).unwrap();
+        let task_review = sample_review();
+        let outcome = store
+            .settle_review_and_requeue(&review.id, "tok", &task_review, &work.id, "new brief")
+            .unwrap();
+        assert_eq!(outcome, FinalizeReviewOutcome::Applied);
+        let stored_review = store.get_task(&review.id).unwrap().unwrap();
+        assert_eq!(stored_review.state, TaskState::Done);
+        assert_eq!(stored_review.review.as_ref(), Some(&task_review));
+        assert!(stored_review.checkout.is_none());
+        let stored_work = store.get_task(&work.id).unwrap().unwrap();
+        assert_eq!(stored_work.state, TaskState::Ready);
+        assert_eq!(stored_work.attempt, SafeU64::new(1));
+        assert_eq!(stored_work.brief, "new brief");
+
+        // A non-review work task makes the whole transition roll back.
+        let (work2, review2) = review_pair("second");
+        let mut work2 = work2;
+        work2.state = TaskState::Done;
+        store.insert_task(&work2).unwrap();
+        store.insert_task(&review2).unwrap();
+        let outcome = store
+            .settle_review_and_requeue(&review2.id, "tok", &task_review, &work2.id, "brief")
+            .unwrap();
+        assert_eq!(outcome, FinalizeReviewOutcome::WorkNotReview);
+        let stored_review2 = store.get_task(&review2.id).unwrap().unwrap();
+        assert_eq!(stored_review2.state, TaskState::Claimed);
+        assert!(stored_review2.review.is_none());
+        assert_eq!(
+            stored_review2.checkout.expect("checkout kept").claim_token,
+            "tok"
+        );
+
+        // Wrong claim token changes neither row.
+        let outcome = store
+            .settle_review_and_requeue(&review2.id, "wrong", &task_review, &work2.id, "brief")
+            .unwrap();
+        assert_eq!(outcome, FinalizeReviewOutcome::ReviewNotOwned);
+        let stored_review2 = store.get_task(&review2.id).unwrap().unwrap();
+        assert_eq!(stored_review2.state, TaskState::Claimed);
+        assert_eq!(
+            store.get_task(&work2.id).unwrap().unwrap().state,
+            TaskState::Done
+        );
+    }
+
+    #[test]
+    fn settle_review_and_insert_approval_is_atomic() {
+        let (store, _dir) = open_store();
+        let (work, review) = review_pair("first");
+        store.insert_task(&work).unwrap();
+        store.insert_task(&review).unwrap();
+        let entry = approval_entry("company-review-review-1");
+        let outcome = store
+            .settle_review_and_insert_approval(
+                &review.id,
+                "tok",
+                &sample_review(),
+                &entry,
+                Some(&WorkspaceId::from("ws-1")),
+            )
+            .unwrap();
+        assert_eq!(outcome, FinalizeReviewOutcome::Applied);
+        assert_eq!(
+            store.get_task(&review.id).unwrap().unwrap().state,
+            TaskState::Done
+        );
+        assert_eq!(
+            store.get_company_approval(&entry.action_key).unwrap(),
+            Some(entry.clone())
+        );
+
+        let (work2, review2) = review_pair("second");
+        store.insert_task(&work2).unwrap();
+        store.insert_task(&review2).unwrap();
+        let entry2 = approval_entry("company-review-review-2");
+        let outcome = store
+            .settle_review_and_insert_approval(
+                &review2.id,
+                "wrong",
+                &sample_review(),
+                &entry2,
+                Some(&WorkspaceId::from("ws-1")),
+            )
+            .unwrap();
+        assert_eq!(outcome, FinalizeReviewOutcome::ReviewNotOwned);
+        assert_eq!(
+            store.get_task(&review2.id).unwrap().unwrap().state,
+            TaskState::Claimed
+        );
+        assert_eq!(
+            store.get_company_approval(&entry2.action_key).unwrap(),
+            None
+        );
+    }
+
+    #[test]
+    fn company_approvals_filter_by_workspace_and_legacy_null() {
+        let (store, _dir) = open_store();
+        let first = approval_entry("key-1");
+        let mut second = approval_entry("key-2");
+        second.since_at_ms = SafeU64::new(11);
+        let legacy = approval_entry("key-legacy");
+        let ws1 = WorkspaceId::from("ws-1");
+        let ws2 = WorkspaceId::from("ws-2");
+        store.insert_company_approval(&first, Some(&ws1)).unwrap();
+        store.insert_company_approval(&second, Some(&ws2)).unwrap();
+        store.insert_company_approval(&legacy, None).unwrap();
+        let all = store.list_company_approvals(None).unwrap();
+        assert_eq!(all.len(), 3);
+        assert_eq!(
+            store.list_company_approvals(Some(&ws1)).unwrap(),
+            vec![first]
+        );
+        assert_eq!(
+            store.list_company_approvals(Some(&ws2)).unwrap(),
+            vec![second]
+        );
+        assert!(store.delete_company_approval("key-1").unwrap());
+        assert!(!store.delete_company_approval("key-1").unwrap());
+        assert_eq!(store.get_company_approval("key-1").unwrap(), None);
+    }
+
+    #[test]
+    fn task_resolved_model_round_trips_and_clears() {
+        let (store, _dir) = open_store();
+        let task = sample_task("task-model");
+        store.insert_task(&task).unwrap();
+        assert_eq!(store.task_resolved_model(&task.id).unwrap(), None);
+        let resolved = model("mock", "resolved-same");
+        assert!(
+            store
+                .set_task_resolved_model(&task.id, Some(&resolved))
+                .unwrap()
+        );
+        assert_eq!(store.task_resolved_model(&task.id).unwrap(), Some(resolved));
+        assert!(store.set_task_resolved_model(&task.id, None).unwrap());
+        assert_eq!(store.task_resolved_model(&task.id).unwrap(), None);
     }
 }

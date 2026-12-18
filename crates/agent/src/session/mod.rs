@@ -478,6 +478,9 @@ pub struct Session {
     usage_input_total: AtomicU64,
     usage_output_total: AtomicU64,
     model_call_count: AtomicU64,
+    /// Last concrete model actually used by this session's model calls
+    /// (tracked from `model_call_started` / `routing_decided` updates).
+    resolved_model: Mutex<Option<ModelRef>>,
 }
 
 impl Session {
@@ -577,6 +580,7 @@ impl Session {
             usage_input_total: AtomicU64::new(0),
             usage_output_total: AtomicU64::new(0),
             model_call_count: AtomicU64::new(0),
+            resolved_model: Mutex::new(None),
         });
         session
             .emit_only(
@@ -841,6 +845,7 @@ impl Session {
             usage_input_total: AtomicU64::new(0),
             usage_output_total: AtomicU64::new(0),
             model_call_count: AtomicU64::new(0),
+            resolved_model: Mutex::new(None),
         });
         let interrupted: Vec<TurnId> = session
             .inner()?
@@ -1126,6 +1131,24 @@ impl Session {
             return options.usage.calls.load(Ordering::SeqCst);
         }
         self.model_call_count.load(Ordering::SeqCst)
+    }
+
+    /// Last concrete provider/model this session actually called (tracks
+    /// auto-routing resolution and failover, never the `auto` sentinel).
+    pub fn last_model_call_model(&self) -> Option<ModelRef> {
+        self.resolved_model
+            .lock()
+            .ok()
+            .and_then(|model| model.clone())
+            .filter(|model| !model.is_auto())
+    }
+
+    fn record_resolved_model(&self, model: &ModelRef) {
+        if !model.is_auto()
+            && let Ok(mut slot) = self.resolved_model.lock()
+        {
+            *slot = Some(model.clone());
+        }
     }
 
     pub(crate) fn record_model_usage(&self, input: u64, output: u64) {
@@ -3486,6 +3509,18 @@ impl Session {
         update: SessionUpdate,
         turn_id: Option<&TurnId>,
     ) -> Result<u64, SessionError> {
+        match &update {
+            SessionUpdate::RoutingDecided { chosen, .. } => self.record_resolved_model(chosen),
+            SessionUpdate::ModelCallStarted {
+                provider_id,
+                model_id,
+                ..
+            } => self.record_resolved_model(&ModelRef {
+                provider_id: provider_id.clone(),
+                model_id: model_id.clone(),
+            }),
+            _ => {}
+        }
         let event = event_for_update(&update)?;
         self.emit_update(event, update, turn_id).await
     }
