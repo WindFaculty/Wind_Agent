@@ -1495,6 +1495,27 @@ fn deepswe_bench_one() {
             Some(&out.join("host.stderr.log")),
         );
         host.initialize();
+        {
+            // Paid models are off until listed in `enabled_paid_models`; the
+            // benchmark model is opted in explicitly (the `:free` fallback
+            // needs no opt-in).
+            let current = host.request("settings/get", json!({}));
+            let mut settings = current["result"]["settings"].clone();
+            let preferred = json!({ "provider_id": provider, "model_id": model_id });
+            let mut paid = settings["enabled_paid_models"]
+                .as_array()
+                .cloned()
+                .unwrap_or_default();
+            if !paid.contains(&preferred) {
+                paid.push(preferred);
+            }
+            settings["enabled_paid_models"] = Value::Array(paid);
+            let updated = host.request("settings/update", json!({ "settings": settings }));
+            assert!(
+                updated.get("error").is_none(),
+                "settings/update enabled_paid_models failed: {updated}"
+            );
+        }
         if let Some(reference) = &fallback_ref {
             // Preferred model first; the fallback takes calls while the
             // preferred one is rate-limited/overloaded or its breaker is open.
