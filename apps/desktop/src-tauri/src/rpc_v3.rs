@@ -235,6 +235,15 @@ pub fn prepare_params(
         ClientMethod::SkillsUpsert => typed_params::<SkillsUpsertParams>(params),
         ClientMethod::SkillsRemove => typed_params::<SkillsRemoveParams>(params),
         ClientMethod::SkillsSetEnabled => typed_params::<SkillsSetEnabledParams>(params),
+        ClientMethod::SkillsVersions => {
+            typed_params::<windagent_protocol::v3::SkillsVersionsParams>(params)
+        }
+        ClientMethod::SkillsRestore => {
+            typed_params::<windagent_protocol::v3::SkillsRestoreParams>(params)
+        }
+        ClientMethod::SkillsSetBinding => {
+            typed_params::<windagent_protocol::v3::SkillsSetBindingParams>(params)
+        }
         ClientMethod::McpList => typed_params::<McpListParams>(params),
         ClientMethod::McpUpsert => typed_params::<McpUpsertParams>(params),
         ClientMethod::McpRemove => typed_params::<McpRemoveParams>(params),
@@ -372,6 +381,15 @@ pub fn prepare_params(
         }
         ClientMethod::CompanyProjectList => {
             typed_params::<windagent_protocol::v3::CompanyProjectListParams>(params)
+        }
+        ClientMethod::CompanyEvalSuiteUpsert => {
+            typed_params::<windagent_protocol::v3::CompanyEvalSuiteUpsertParams>(params)
+        }
+        ClientMethod::CompanyEvalRun => {
+            typed_params::<windagent_protocol::v3::CompanyEvalRunParams>(params)
+        }
+        ClientMethod::CompanyEvalGet => {
+            typed_params::<windagent_protocol::v3::CompanyEvalGetParams>(params)
         }
         ClientMethod::SessionSteer => {
             typed_params::<windagent_protocol::v3::SessionSteerParams>(params)

@@ -6,6 +6,7 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 use crate::v3::common::*;
+use crate::v3::manager::RunState;
 use crate::v3::vm::{SessionExecution, VmSettings};
 
 pub const COMPANY_START: &str = "company/start";
@@ -17,6 +18,9 @@ pub const COMPANY_EMPLOYEE_UPSERT: &str = "company/employee/upsert";
 pub const COMPANY_EMPLOYEE_SET_ENABLED: &str = "company/employee/set_enabled";
 pub const COMPANY_PROJECT_UPSERT: &str = "company/project/upsert";
 pub const COMPANY_PROJECT_LIST: &str = "company/project/list";
+pub const COMPANY_EVAL_SUITE_UPSERT: &str = "company/eval/suite/upsert";
+pub const COMPANY_EVAL_RUN: &str = "company/eval/run";
+pub const COMPANY_EVAL_GET: &str = "company/eval/get";
 
 // Mirrors `string_id!` in `common.rs` (that macro is not exported); keep the
 // expansion identical so company ids behave like every other v3 id.
@@ -452,6 +456,138 @@ pub struct CompanyProjectListResult {
     pub projects: Vec<Project>,
 }
 
+/// Deterministic expectations for one eval case. `rubric` is kept for a
+/// later phase and never affects this phase's pass/fail score.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct EvalExpectation {
+    #[serde(default)]
+    pub must_pass_tests: Vec<String>,
+    #[serde(default)]
+    pub must_touch: Vec<String>,
+    #[serde(default)]
+    pub forbidden_tools: Vec<String>,
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "optional::deserialize"
+    )]
+    pub rubric: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct EvalCase {
+    pub id: String,
+    pub prompt: String,
+    /// Fixture directory relative to the suite workspace.
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "optional::deserialize"
+    )]
+    pub fixture: Option<String>,
+    #[serde(default)]
+    pub expect: EvalExpectation,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct EvalSuite {
+    pub id: String,
+    pub name: String,
+    pub workspace_id: WorkspaceId,
+    #[serde(default)]
+    pub cases: Vec<EvalCase>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct EvalResult {
+    pub case_id: String,
+    pub passed: bool,
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "optional::deserialize"
+    )]
+    pub score: Option<SafeU64>,
+    #[serde(default)]
+    pub notes: String,
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "optional::deserialize"
+    )]
+    pub changeset_id: Option<ChangeSetId>,
+}
+
+/// One persisted eval run. `state` reuses the scheduler's run states:
+/// `running` while cases execute, `done` when the suite finished, `failed`
+/// on a hard failure/budget denial, `needs_approval` when parked.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct EvalRun {
+    pub id: String,
+    pub suite_id: String,
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "optional::deserialize"
+    )]
+    pub skill_version: Option<String>,
+    pub employee_id: EmployeeId,
+    pub model_ref: ModelRef,
+    pub state: RunState,
+    #[serde(default)]
+    pub results: Vec<EvalResult>,
+    pub spent_usd: String,
+    pub created_ms: SafeU64,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct CompanyEvalSuiteUpsertParams {
+    pub suite: EvalSuite,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct CompanyEvalSuiteUpsertResult {
+    pub suite: EvalSuite,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct CompanyEvalRunParams {
+    pub suite_id: String,
+    pub employee_id: EmployeeId,
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "optional::deserialize"
+    )]
+    pub skill_version: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct CompanyEvalRunResult {
+    pub run: EvalRun,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct CompanyEvalGetParams {
+    pub run_id: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct CompanyEvalGetResult {
+    pub run: EvalRun,
+}
+
 #[cfg(test)]
 mod tests {
     use serde_json::json;
@@ -684,6 +820,67 @@ mod tests {
             projects: vec![sample_project()],
         });
 
+        let expectation = EvalExpectation {
+            must_pass_tests: vec!["exit 0".to_string()],
+            must_touch: vec!["out.txt".to_string()],
+            forbidden_tools: vec!["run_command".to_string()],
+            rubric: Some("writes a clear note".to_string()),
+        };
+        let case = EvalCase {
+            id: "case-1".to_string(),
+            prompt: "Write out.txt".to_string(),
+            fixture: Some("fixtures/base".to_string()),
+            expect: expectation.clone(),
+        };
+        let suite = EvalSuite {
+            id: "suite-1".to_string(),
+            name: "Smoke".to_string(),
+            workspace_id: WorkspaceId::from("ws-1"),
+            cases: vec![case.clone()],
+        };
+        round_trip(&expectation);
+        round_trip(&case);
+        round_trip(&suite);
+        round_trip(&CompanyEvalSuiteUpsertParams {
+            suite: suite.clone(),
+        });
+        round_trip(&CompanyEvalSuiteUpsertResult { suite });
+        round_trip(&CompanyEvalRunParams {
+            suite_id: "suite-1".to_string(),
+            employee_id: EmployeeId::from("emp-1"),
+            skill_version: Some("a".repeat(64)),
+        });
+        round_trip(&CompanyEvalRunParams {
+            suite_id: "suite-1".to_string(),
+            employee_id: EmployeeId::from("emp-1"),
+            skill_version: None,
+        });
+        let result = EvalResult {
+            case_id: "case-1".to_string(),
+            passed: true,
+            score: None,
+            notes: "passed".to_string(),
+            changeset_id: None,
+        };
+        let run = EvalRun {
+            id: "eval-1".to_string(),
+            suite_id: "suite-1".to_string(),
+            skill_version: Some("a".repeat(64)),
+            employee_id: EmployeeId::from("emp-1"),
+            model_ref: model("mock", "mock"),
+            state: RunState::Done,
+            results: vec![result.clone()],
+            spent_usd: "0".to_string(),
+            created_ms: SafeU64::new(1_700_000_000_000),
+        };
+        round_trip(&result);
+        round_trip(&run);
+        round_trip(&CompanyEvalRunResult { run: run.clone() });
+        round_trip(&CompanyEvalGetParams {
+            run_id: "eval-1".to_string(),
+        });
+        round_trip(&CompanyEvalGetResult { run });
+
         // Optional params follow the house rule: absent is fine, null is not.
         assert!(serde_json::from_value::<CompanyTaskListParams>(json!({})).is_ok());
         assert!(
@@ -692,6 +889,21 @@ mod tests {
         assert!(serde_json::from_value::<CompanyProjectListParams>(json!({})).is_ok());
         assert!(
             serde_json::from_value::<CompanyProjectListParams>(json!({ "goal_id": null })).is_err()
+        );
+        assert!(
+            serde_json::from_value::<CompanyEvalRunParams>(json!({
+                "suite_id": "suite-1",
+                "employee_id": "emp-1"
+            }))
+            .is_ok()
+        );
+        assert!(
+            serde_json::from_value::<CompanyEvalRunParams>(json!({
+                "suite_id": "suite-1",
+                "employee_id": "emp-1",
+                "skill_version": null
+            }))
+            .is_err()
         );
     }
 
@@ -710,6 +922,12 @@ mod tests {
             ),
             (ClientMethod::CompanyProjectUpsert, COMPANY_PROJECT_UPSERT),
             (ClientMethod::CompanyProjectList, COMPANY_PROJECT_LIST),
+            (
+                ClientMethod::CompanyEvalSuiteUpsert,
+                COMPANY_EVAL_SUITE_UPSERT,
+            ),
+            (ClientMethod::CompanyEvalRun, COMPANY_EVAL_RUN),
+            (ClientMethod::CompanyEvalGet, COMPANY_EVAL_GET),
         ] {
             assert_eq!(method.as_str(), wire);
             assert_eq!(
@@ -724,6 +942,9 @@ mod tests {
                     ClientMethod::CompanyEmployeeSetEnabled => "company/employee/set_enabled",
                     ClientMethod::CompanyProjectUpsert => "company/project/upsert",
                     ClientMethod::CompanyProjectList => "company/project/list",
+                    ClientMethod::CompanyEvalSuiteUpsert => "company/eval/suite/upsert",
+                    ClientMethod::CompanyEvalRun => "company/eval/run",
+                    ClientMethod::CompanyEvalGet => "company/eval/get",
                     _ => unreachable!(),
                 }
             );

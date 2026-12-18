@@ -13,11 +13,11 @@ use windagent_protocol::{
     redaction::redact_secrets,
     v3::{
         ApprovalEntry, ChangeSetId, CompanyTask, CompanyTaskId, Department, DepartmentId,
-        EmployeeId, EmployeeProfile, Goal, GoalId, GoalState, MergeState, ModelRef,
-        PendingApproval, Project, ProjectId, RunDetail, RunId, RunIsolation, RunState, Schedule,
-        ScheduleId, SchedulePolicy, ScheduleTrigger, SessionId, SessionMode, SessionReuse,
-        TaskCheckout, TaskKind, TaskReview, TaskState, WorkspaceId, WorktreeRegistryEntry,
-        WorktreeState,
+        EmployeeId, EmployeeProfile, EvalResult, EvalRun, EvalSuite, Goal, GoalId, GoalState,
+        MergeState, ModelRef, PendingApproval, Project, ProjectId, RunDetail, RunId, RunIsolation,
+        RunState, Schedule, ScheduleId, SchedulePolicy, ScheduleTrigger, SessionId, SessionMode,
+        SessionReuse, SkillBinding, SkillVersion, TaskCheckout, TaskKind, TaskReview, TaskState,
+        WorkspaceId, WorktreeRegistryEntry, WorktreeState,
     },
 };
 
@@ -213,6 +213,46 @@ CREATE TABLE IF NOT EXISTS company_approvals (
     workspace_id TEXT
 );
 CREATE INDEX IF NOT EXISTS company_approvals_since ON company_approvals(since_at_ms);
+CREATE TABLE IF NOT EXISTS skill_versions (
+    name TEXT NOT NULL,
+    version TEXT NOT NULL,
+    body TEXT NOT NULL,
+    note TEXT NOT NULL,
+    created_ms INTEGER NOT NULL,
+    PRIMARY KEY (name, version)
+);
+CREATE INDEX IF NOT EXISTS skill_versions_name_created ON skill_versions(name, created_ms);
+CREATE TABLE IF NOT EXISTS skill_heads (
+    name TEXT PRIMARY KEY,
+    version TEXT NOT NULL,
+    updated_ms INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS skill_bindings (
+    employee_id TEXT NOT NULL,
+    skill TEXT NOT NULL,
+    version TEXT NOT NULL,
+    override_reason TEXT NOT NULL,
+    PRIMARY KEY (employee_id, skill)
+);
+CREATE TABLE IF NOT EXISTS eval_suites (
+    id TEXT PRIMARY KEY,
+    name TEXT NOT NULL,
+    workspace_id TEXT NOT NULL,
+    cases_json TEXT NOT NULL,
+    created_ms INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS eval_runs (
+    id TEXT PRIMARY KEY,
+    suite_id TEXT NOT NULL,
+    skill_version TEXT,
+    employee_id TEXT NOT NULL,
+    model_ref TEXT NOT NULL,
+    state TEXT NOT NULL,
+    results_json TEXT NOT NULL,
+    spent_usd TEXT NOT NULL,
+    created_ms INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS eval_runs_employee_state ON eval_runs(employee_id, state);
 ";
 
 const SCHEDULE_COLUMNS: &str = "id, name, enabled, paused, trigger_kind, trigger_params, \
@@ -2545,6 +2585,322 @@ impl SchedulerStore {
         tx.commit()?;
         Ok(to_u64(i64::try_from(changed).unwrap_or(0)))
     }
+
+    // -- skill versions / bindings ----------------------------------------
+
+    /// Records an immutable skill snapshot and makes it the current head.
+    /// `version` is the caller-computed SHA-256 hex of `body`; an existing
+    /// `(name, version)` row is kept unchanged while the head pointer moves.
+    pub fn record_skill_version(
+        &self,
+        name: &str,
+        version: &str,
+        body: &str,
+        note: &str,
+        created_ms: i64,
+    ) -> StoreResult<()> {
+        let mut conn = self.lock()?;
+        let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        tx.execute(
+            "INSERT INTO skill_versions (name, version, body, note, created_ms) \
+             VALUES (?1,?2,?3,?4,?5) ON CONFLICT(name, version) DO NOTHING",
+            params![name, version, body, note, created_ms],
+        )?;
+        tx.execute(
+            "INSERT INTO skill_heads (name, version, updated_ms) VALUES (?1,?2,?3) \
+             ON CONFLICT(name) DO UPDATE SET version=excluded.version, \
+             updated_ms=excluded.updated_ms",
+            params![name, version, created_ms],
+        )?;
+        tx.commit()?;
+        Ok(())
+    }
+
+    pub fn get_skill_version(
+        &self,
+        name: &str,
+        version: &str,
+    ) -> StoreResult<Option<(SkillVersion, String)>> {
+        let conn = self.lock()?;
+        conn.query_row(
+            "SELECT name, version, body, note, created_ms FROM skill_versions \
+             WHERE name=?1 AND version=?2",
+            params![name, version],
+            |row| {
+                let body: String = row.get("body")?;
+                let skill_version = SkillVersion {
+                    name: row.get("name")?,
+                    version: row.get("version")?,
+                    created_ms: num(to_u64(row.get::<_, i64>("created_ms")?)),
+                    note: row.get("note")?,
+                };
+                Ok((skill_version, body))
+            },
+        )
+        .optional()
+        .map_err(Into::into)
+    }
+
+    /// All versions of `name`, newest first (`created_ms`, then insertion
+    /// order for same-millisecond writes).
+    pub fn list_skill_versions(&self, name: &str) -> StoreResult<Vec<SkillVersion>> {
+        let conn = self.lock()?;
+        let mut stmt = conn.prepare(
+            "SELECT name, version, note, created_ms FROM skill_versions \
+             WHERE name=?1 ORDER BY created_ms DESC, rowid DESC",
+        )?;
+        let rows = stmt.query_map(params![name], |row| {
+            Ok(SkillVersion {
+                name: row.get("name")?,
+                version: row.get("version")?,
+                created_ms: num(to_u64(row.get::<_, i64>("created_ms")?)),
+                note: row.get("note")?,
+            })
+        })?;
+        rows.collect::<Result<Vec<_>, _>>().map_err(Into::into)
+    }
+
+    pub fn get_skill_head(&self, name: &str) -> StoreResult<Option<String>> {
+        let conn = self.lock()?;
+        conn.query_row(
+            "SELECT version FROM skill_heads WHERE name=?1",
+            params![name],
+            |row| row.get::<_, String>(0),
+        )
+        .optional()
+        .map_err(Into::into)
+    }
+
+    /// CAS restore: moves the head pointer to `version` only when the stored
+    /// head equals `expected_head`. Restoring identical content reuses the
+    /// hash's existing version row and still moves the head pointer.
+    pub fn restore_skill_head(
+        &self,
+        name: &str,
+        version: &str,
+        expected_head: &str,
+        updated_ms: i64,
+    ) -> StoreResult<SkillRestoreOutcome> {
+        let mut conn = self.lock()?;
+        let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let found = tx
+            .query_row(
+                "SELECT name, version, body, note, created_ms FROM skill_versions \
+                 WHERE name=?1 AND version=?2",
+                params![name, version],
+                |row| {
+                    let body: String = row.get("body")?;
+                    let skill_version = SkillVersion {
+                        name: row.get("name")?,
+                        version: row.get("version")?,
+                        created_ms: num(to_u64(row.get::<_, i64>("created_ms")?)),
+                        note: row.get("note")?,
+                    };
+                    Ok((skill_version, body))
+                },
+            )
+            .optional()?;
+        let Some((skill_version, body)) = found else {
+            return Ok(SkillRestoreOutcome::NotFound);
+        };
+        let head: Option<String> = tx
+            .query_row(
+                "SELECT version FROM skill_heads WHERE name=?1",
+                params![name],
+                |row| row.get::<_, String>(0),
+            )
+            .optional()?;
+        if head.as_deref() != Some(expected_head) {
+            return Ok(SkillRestoreOutcome::StaleHead { head });
+        }
+        tx.execute(
+            "INSERT INTO skill_heads (name, version, updated_ms) VALUES (?1,?2,?3) \
+             ON CONFLICT(name) DO UPDATE SET version=excluded.version, \
+             updated_ms=excluded.updated_ms",
+            params![name, version, updated_ms],
+        )?;
+        tx.commit()?;
+        Ok(SkillRestoreOutcome::Restored {
+            version: skill_version,
+            body,
+        })
+    }
+
+    pub fn upsert_skill_binding(&self, binding: &SkillBinding) -> StoreResult<()> {
+        let conn = self.lock()?;
+        conn.execute(
+            "INSERT INTO skill_bindings (employee_id, skill, version, override_reason) \
+             VALUES (?1,?2,?3,?4) \
+             ON CONFLICT(employee_id, skill) DO UPDATE SET version=excluded.version, \
+             override_reason=excluded.override_reason",
+            params![
+                binding.employee_id.as_str(),
+                binding.skill.as_str(),
+                binding.version.as_str(),
+                binding.override_reason.as_str(),
+            ],
+        )?;
+        Ok(())
+    }
+
+    pub fn get_skill_binding(
+        &self,
+        employee_id: &EmployeeId,
+        skill: &str,
+    ) -> StoreResult<Option<SkillBinding>> {
+        let conn = self.lock()?;
+        conn.query_row(
+            "SELECT employee_id, skill, version, override_reason FROM skill_bindings \
+             WHERE employee_id=?1 AND skill=?2",
+            params![employee_id.as_str(), skill],
+            |row| {
+                Ok(SkillBinding {
+                    employee_id: EmployeeId::new(row.get::<_, String>("employee_id")?),
+                    skill: row.get("skill")?,
+                    version: row.get("version")?,
+                    override_reason: row.get("override_reason")?,
+                })
+            },
+        )
+        .optional()
+        .map_err(Into::into)
+    }
+
+    /// Promotion gate: a completed (`done`) eval run for `(employee_id,
+    /// skill_version)` with at least one result and every case passed.
+    pub fn has_passing_eval_run(
+        &self,
+        employee_id: &EmployeeId,
+        skill_version: &str,
+    ) -> StoreResult<bool> {
+        let conn = self.lock()?;
+        let done = bare(&RunState::Done);
+        let mut stmt = conn.prepare(
+            "SELECT results_json FROM eval_runs \
+             WHERE employee_id=?1 AND skill_version=?2 AND state=?3",
+        )?;
+        let rows = stmt.query_map(
+            params![employee_id.as_str(), skill_version, done.as_str()],
+            |row| row.get::<_, String>(0),
+        )?;
+        for row in rows {
+            let json = row?;
+            let results: Vec<EvalResult> = match serde_json::from_str(&json) {
+                Ok(results) => results,
+                Err(_) => continue,
+            };
+            if !results.is_empty() && results.iter().all(|result| result.passed) {
+                return Ok(true);
+            }
+        }
+        Ok(false)
+    }
+
+    // -- eval suites / runs ------------------------------------------------
+
+    pub fn upsert_eval_suite(&self, suite: &EvalSuite, created_ms: i64) -> StoreResult<()> {
+        let conn = self.lock()?;
+        conn.execute(
+            "INSERT INTO eval_suites (id, name, workspace_id, cases_json, created_ms) \
+             VALUES (?1,?2,?3,?4,?5) \
+             ON CONFLICT(id) DO UPDATE SET name=excluded.name, \
+             workspace_id=excluded.workspace_id, cases_json=excluded.cases_json",
+            params![
+                suite.id.as_str(),
+                suite.name.as_str(),
+                suite.workspace_id.as_str(),
+                json_text(&suite.cases),
+                created_ms,
+            ],
+        )?;
+        Ok(())
+    }
+
+    pub fn get_eval_suite(&self, id: &str) -> StoreResult<Option<EvalSuite>> {
+        let conn = self.lock()?;
+        conn.query_row(
+            "SELECT id, name, workspace_id, cases_json FROM eval_suites WHERE id=?1",
+            params![id],
+            |row| {
+                Ok(EvalSuite {
+                    id: row.get("id")?,
+                    name: row.get("name")?,
+                    workspace_id: WorkspaceId::new(row.get::<_, String>("workspace_id")?),
+                    cases: parse_company_json(&row.get::<_, String>("cases_json")?)?,
+                })
+            },
+        )
+        .optional()
+        .map_err(Into::into)
+    }
+
+    pub fn insert_eval_run(&self, run: &EvalRun) -> StoreResult<()> {
+        let conn = self.lock()?;
+        conn.execute(
+            "INSERT INTO eval_runs (id, suite_id, skill_version, employee_id, model_ref, \
+             state, results_json, spent_usd, created_ms) \
+             VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9)",
+            params![
+                run.id.as_str(),
+                run.suite_id.as_str(),
+                run.skill_version.as_deref(),
+                run.employee_id.as_str(),
+                json_text(&run.model_ref),
+                enum_text(&run.state)?,
+                json_text(&run.results),
+                run.spent_usd.as_str(),
+                to_i64(run.created_ms.get()),
+            ],
+        )?;
+        Ok(())
+    }
+
+    pub fn save_eval_run(&self, run: &EvalRun) -> StoreResult<bool> {
+        let conn = self.lock()?;
+        Ok(conn.execute(
+            "UPDATE eval_runs SET state=?2, results_json=?3, spent_usd=?4 WHERE id=?1",
+            params![
+                run.id.as_str(),
+                enum_text(&run.state)?,
+                json_text(&run.results),
+                run.spent_usd.as_str(),
+            ],
+        )? == 1)
+    }
+
+    pub fn get_eval_run(&self, id: &str) -> StoreResult<Option<EvalRun>> {
+        let conn = self.lock()?;
+        conn.query_row(
+            "SELECT id, suite_id, skill_version, employee_id, model_ref, state, \
+             results_json, spent_usd, created_ms FROM eval_runs WHERE id=?1",
+            params![id],
+            |row| {
+                let state_text: String = row.get("state")?;
+                let model_text: String = row.get("model_ref")?;
+                Ok(EvalRun {
+                    id: row.get("id")?,
+                    suite_id: row.get("suite_id")?,
+                    skill_version: row.get("skill_version")?,
+                    employee_id: EmployeeId::new(row.get::<_, String>("employee_id")?),
+                    model_ref: parse_company_json(&model_text)?,
+                    state: parse_company_enum(&state_text)?,
+                    results: parse_company_json(&row.get::<_, String>("results_json")?)?,
+                    spent_usd: row.get("spent_usd")?,
+                    created_ms: num(to_u64(row.get::<_, i64>("created_ms")?)),
+                })
+            },
+        )
+        .optional()
+        .map_err(Into::into)
+    }
+}
+
+/// Result of the CAS head move in `skills/restore`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum SkillRestoreOutcome {
+    Restored { version: SkillVersion, body: String },
+    StaleHead { head: Option<String> },
+    NotFound,
 }
 
 fn insert_run_sql(conn: &Connection, run: &RunRow) -> StoreResult<()> {
@@ -3690,5 +4046,186 @@ mod company_tests {
         assert_eq!(store.task_resolved_model(&task.id).unwrap(), Some(resolved));
         assert!(store.set_task_resolved_model(&task.id, None).unwrap());
         assert_eq!(store.task_resolved_model(&task.id).unwrap(), None);
+    }
+
+    #[test]
+    fn skill_version_store_records_heads_orders_and_cas_restores() {
+        let (store, _dir) = open_store();
+        store
+            .record_skill_version("rust", "v1", "body-1", "upsert", 100)
+            .unwrap();
+        store
+            .record_skill_version("rust", "v2", "body-2", "upsert", 200)
+            .unwrap();
+        store
+            .record_skill_version("rust", "v3", "body-3", "install", 200)
+            .unwrap();
+        let versions = store.list_skill_versions("rust").unwrap();
+        assert_eq!(
+            versions
+                .iter()
+                .map(|version| version.version.as_str())
+                .collect::<Vec<_>>(),
+            vec!["v3", "v2", "v1"]
+        );
+        assert_eq!(store.get_skill_head("rust").unwrap().as_deref(), Some("v3"));
+        let (meta, body) = store.get_skill_version("rust", "v1").unwrap().unwrap();
+        assert_eq!((meta.version.as_str(), body.as_str()), ("v1", "body-1"));
+
+        assert_eq!(
+            store.restore_skill_head("rust", "v1", "v2", 300).unwrap(),
+            SkillRestoreOutcome::StaleHead {
+                head: Some("v3".to_string())
+            }
+        );
+        match store.restore_skill_head("rust", "v1", "v3", 300).unwrap() {
+            SkillRestoreOutcome::Restored { version, body } => {
+                assert_eq!(version.version, "v1");
+                assert_eq!(body, "body-1");
+            }
+            other => panic!("expected restored, got {other:?}"),
+        }
+        assert_eq!(store.get_skill_head("rust").unwrap().as_deref(), Some("v1"));
+        // Same-hash content keeps the immutable row and still moves the head.
+        store
+            .record_skill_version("rust", "v1", "body-1", "ignored", 400)
+            .unwrap();
+        assert_eq!(store.get_skill_head("rust").unwrap().as_deref(), Some("v1"));
+        let versions = store.list_skill_versions("rust").unwrap();
+        assert_eq!(versions.len(), 3);
+        let v1 = versions
+            .iter()
+            .find(|version| version.version == "v1")
+            .unwrap();
+        assert_eq!(v1.created_ms, SafeU64::new(100));
+        assert_eq!(v1.note, "upsert");
+        assert_eq!(
+            store
+                .restore_skill_head("rust", "missing", "v1", 500)
+                .unwrap(),
+            SkillRestoreOutcome::NotFound
+        );
+    }
+
+    #[test]
+    fn skill_binding_round_trips_and_eval_runs_track_passing_gate() {
+        let (store, _dir) = open_store();
+        let binding = SkillBinding {
+            employee_id: EmployeeId::from("emp-1"),
+            skill: "rust".to_string(),
+            version: "v1".to_string(),
+            override_reason: "owner".to_string(),
+        };
+        store.upsert_skill_binding(&binding).unwrap();
+        assert_eq!(
+            store
+                .get_skill_binding(&EmployeeId::from("emp-1"), "rust")
+                .unwrap(),
+            Some(binding.clone())
+        );
+        let mut updated = binding.clone();
+        updated.version = "v2".to_string();
+        updated.override_reason = String::new();
+        store.upsert_skill_binding(&updated).unwrap();
+        assert_eq!(
+            store
+                .get_skill_binding(&EmployeeId::from("emp-1"), "rust")
+                .unwrap(),
+            Some(updated.clone())
+        );
+
+        let suite = EvalSuite {
+            id: "suite-1".to_string(),
+            name: "Smoke".to_string(),
+            workspace_id: WorkspaceId::from("ws-1"),
+            cases: Vec::new(),
+        };
+        store.upsert_eval_suite(&suite, 10).unwrap();
+        store
+            .upsert_eval_suite(
+                &EvalSuite {
+                    name: "Smoke v2".to_string(),
+                    ..suite.clone()
+                },
+                20,
+            )
+            .unwrap();
+        let loaded = store.get_eval_suite("suite-1").unwrap().unwrap();
+        assert_eq!(loaded.name, "Smoke v2");
+        assert_eq!(loaded.cases, suite.cases);
+
+        let mut run = EvalRun {
+            id: "eval-1".to_string(),
+            suite_id: "suite-1".to_string(),
+            skill_version: Some("v2".to_string()),
+            employee_id: EmployeeId::from("emp-1"),
+            model_ref: model("mock", "mock"),
+            state: RunState::Running,
+            results: Vec::new(),
+            spent_usd: "0".to_string(),
+            created_ms: SafeU64::new(1),
+        };
+        store.insert_eval_run(&run).unwrap();
+        assert_eq!(store.get_eval_run("eval-1").unwrap(), Some(run.clone()));
+        assert!(
+            !store
+                .has_passing_eval_run(&EmployeeId::from("emp-1"), "v2")
+                .unwrap()
+        );
+        run.state = RunState::Done;
+        run.results = vec![EvalResult {
+            case_id: "c1".to_string(),
+            passed: true,
+            score: None,
+            notes: "ok".to_string(),
+            changeset_id: None,
+        }];
+        assert!(store.save_eval_run(&run).unwrap());
+        assert!(
+            store
+                .has_passing_eval_run(&EmployeeId::from("emp-1"), "v2")
+                .unwrap()
+        );
+        assert!(
+            !store
+                .has_passing_eval_run(&EmployeeId::from("emp-1"), "v1")
+                .unwrap()
+        );
+        assert!(
+            !store
+                .has_passing_eval_run(&EmployeeId::from("emp-2"), "v2")
+                .unwrap()
+        );
+        run.results.push(EvalResult {
+            case_id: "c2".to_string(),
+            passed: false,
+            score: None,
+            notes: "no".to_string(),
+            changeset_id: None,
+        });
+        store.save_eval_run(&run).unwrap();
+        assert!(
+            !store
+                .has_passing_eval_run(&EmployeeId::from("emp-1"), "v2")
+                .unwrap()
+        );
+        // A failed run does not satisfy the gate even when every result passed.
+        run.state = RunState::Failed;
+        run.results.pop();
+        store.save_eval_run(&run).unwrap();
+        assert!(
+            !store
+                .has_passing_eval_run(&EmployeeId::from("emp-1"), "v2")
+                .unwrap()
+        );
+        // An empty result list never passes.
+        run.state = RunState::Done;
+        run.results.clear();
+        store.save_eval_run(&run).unwrap();
+        assert!(
+            !store
+                .has_passing_eval_run(&EmployeeId::from("emp-1"), "v2")
+                .unwrap()
+        );
     }
 }

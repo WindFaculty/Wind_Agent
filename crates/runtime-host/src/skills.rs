@@ -271,13 +271,14 @@ impl SkillManager {
         self.profile_root.skills_authored_dir().join(name).exists()
     }
 
-    /// Writes `<profile>/skills/authored/<name>/SKILL.md` atomically (`skills/upsert`).
+    /// Writes `<profile>/skills/authored/<name>/SKILL.md` atomically
+    /// (`skills/upsert`) and returns the full rendered SKILL.md content.
     pub fn upsert_authored(
         &self,
         name: &str,
         description: &str,
         body: &str,
-    ) -> Result<(), ErrorCode> {
+    ) -> Result<String, ErrorCode> {
         validate_skill_name(name).map_err(|_| ErrorCode::InvalidParams)?;
         validate_skill_description(description).map_err(|_| ErrorCode::InvalidParams)?;
         if description.contains('\n') || description.contains('\r') {
@@ -286,20 +287,27 @@ impl SkillManager {
 
         let _store_guard = self.store_lock.lock().unwrap_or_else(|p| p.into_inner());
         let dir = self.profile_root.skills_authored_dir().join(name);
-        fs::create_dir_all(&dir).map_err(|_| ErrorCode::Internal)?;
         let content = render_skill_markdown(name, description, body);
-        let target = dir.join(SKILL_FILE_NAME);
-        let temp = dir.join(format!(
-            "{SKILL_FILE_NAME}.tmp-{}-{}",
-            std::process::id(),
-            uuid::Uuid::new_v4().simple()
-        ));
-        fs::write(&temp, content.as_bytes()).map_err(|_| ErrorCode::Internal)?;
-        windagent_platform::fs::move_file(&temp, &target, true).map_err(|_| {
-            let _ = fs::remove_file(&temp);
-            ErrorCode::Internal
-        })?;
-        Ok(())
+        write_skill_markdown(&dir, &content)?;
+        Ok(content)
+    }
+
+    /// Writes a restored SKILL.md snapshot back to the skill's current store
+    /// location (`skills/restore`): authored when present, else installed,
+    /// else a new authored skill.
+    pub fn restore_content(&self, name: &str, content: &str) -> Result<(), ErrorCode> {
+        validate_skill_name(name).map_err(|_| ErrorCode::InvalidParams)?;
+        let _store_guard = self.store_lock.lock().unwrap_or_else(|p| p.into_inner());
+        let authored = self.profile_root.skills_authored_dir().join(name);
+        let installed = self.profile_root.skills_installed_dir().join(name);
+        let dir = if authored.exists() {
+            authored
+        } else if installed.exists() {
+            installed
+        } else {
+            authored
+        };
+        write_skill_markdown(&dir, content)
     }
 
     /// Removes an installed or authored skill from the profile store (`skills/remove`).
@@ -476,6 +484,22 @@ impl SkillManager {
         }
         Ok(())
     }
+}
+
+fn write_skill_markdown(dir: &Path, content: &str) -> Result<(), ErrorCode> {
+    fs::create_dir_all(dir).map_err(|_| ErrorCode::Internal)?;
+    let target = dir.join(SKILL_FILE_NAME);
+    let temp = dir.join(format!(
+        "{SKILL_FILE_NAME}.tmp-{}-{}",
+        std::process::id(),
+        uuid::Uuid::new_v4().simple()
+    ));
+    fs::write(&temp, content.as_bytes()).map_err(|_| ErrorCode::Internal)?;
+    windagent_platform::fs::move_file(&temp, &target, true).map_err(|_| {
+        let _ = fs::remove_file(&temp);
+        ErrorCode::Internal
+    })?;
+    Ok(())
 }
 
 /// Atomically puts `temp_dir` at `target_dir`: renames any existing target to

@@ -4,18 +4,22 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use serde_json::{Value, json};
-use windagent_agent::skills::discover_skills;
+use windagent_agent::skills::{SKILL_FILE_NAME, discover_skills, validate_skill_name};
 use windagent_protocol::v3::{
     ErrorCode, RpcError, SKILLS_CONFIRM_INSTALL, SKILLS_INSTALL, SKILLS_LIST, SKILLS_REMOVE,
-    SKILLS_SET_ENABLED, SKILLS_UPSERT, SkillSource, SkillStateEntry, SkillsChangedNotification,
+    SKILLS_RESTORE, SKILLS_SET_BINDING, SKILLS_SET_ENABLED, SKILLS_UPSERT, SKILLS_VERSIONS,
+    SkillBinding, SkillSource, SkillStateEntry, SkillsChangedNotification,
     SkillsConfirmInstallParams, SkillsConfirmInstallResult, SkillsInstallParams, SkillsListParams,
-    SkillsListResult, SkillsRemoveParams, SkillsRemoveResult, SkillsSetEnabledParams,
-    SkillsSetEnabledResult, SkillsUpsertParams, SkillsUpsertResult, WorkspaceId,
+    SkillsListResult, SkillsRemoveParams, SkillsRemoveResult, SkillsRestoreParams,
+    SkillsRestoreResult, SkillsSetBindingParams, SkillsSetBindingResult, SkillsSetEnabledParams,
+    SkillsSetEnabledResult, SkillsUpsertParams, SkillsUpsertResult, SkillsVersionsParams,
+    SkillsVersionsResult, WorkspaceId,
 };
 use windagent_store::{AuditKind, AuditRecord};
 
 use super::{HandlerResult, HostContext, parse, to_value};
 use crate::rpc::Router;
+use crate::scheduler::store::SkillRestoreOutcome;
 use crate::state::HostState;
 
 pub(crate) fn register(router: &mut Router) {
@@ -36,6 +40,15 @@ pub(crate) fn register(router: &mut Router) {
     });
     router.register(SKILLS_SET_ENABLED, "skills", |ctx, params| {
         Box::pin(skills_set_enabled(ctx, params))
+    });
+    router.register(SKILLS_VERSIONS, "skills", |ctx, params| {
+        Box::pin(skills_versions(ctx, params))
+    });
+    router.register_detailed(SKILLS_RESTORE, "skills", |ctx, params| {
+        Box::pin(skills_restore(ctx, params))
+    });
+    router.register_detailed(SKILLS_SET_BINDING, "skills", |ctx, params| {
+        Box::pin(skills_set_binding(ctx, params))
     });
 }
 
@@ -131,6 +144,29 @@ async fn skills_confirm_install(ctx: Arc<HostContext>, params: Value) -> Result<
         Err(error) => return Err(RpcError::from_code(error)),
     };
 
+    // Record the installed SKILL.md as an immutable skill version snapshot.
+    {
+        let skill_md = state
+            .profile_root
+            .skills_installed_dir()
+            .join(&confirmed.name)
+            .join(SKILL_FILE_NAME);
+        let content = std::fs::read_to_string(&skill_md)
+            .map_err(|_| RpcError::from_code(ErrorCode::Internal))?;
+        let version = crate::hooks::sha256_hex(content.as_bytes());
+        state
+            .scheduler
+            .store()
+            .record_skill_version(
+                &confirmed.name,
+                &version,
+                &content,
+                "install",
+                windagent_store::now_ms(),
+            )
+            .map_err(|_| RpcError::from_code(ErrorCode::Internal))?;
+    }
+
     // Enable the newly installed profile skill in HostSettings.skills.
     {
         let _guard = state.settings_lock.lock().await;
@@ -167,9 +203,21 @@ async fn skills_confirm_install(ctx: Arc<HostContext>, params: Value) -> Result<
 async fn skills_upsert(ctx: Arc<HostContext>, params: Value) -> HandlerResult {
     let params: SkillsUpsertParams = parse(params)?;
     let state = ctx.state();
-    state
+    let content = state
         .skills
         .upsert_authored(&params.name, &params.description, &params.body)?;
+    let version = crate::hooks::sha256_hex(content.as_bytes());
+    state
+        .scheduler
+        .store()
+        .record_skill_version(
+            &params.name,
+            &version,
+            &content,
+            "upsert",
+            windagent_store::now_ms(),
+        )
+        .map_err(|_| ErrorCode::Internal)?;
     invalidate_all_session_skills(state);
     let _ = state.audit.append(AuditRecord::new(
         AuditKind::Skill,
@@ -307,6 +355,135 @@ async fn skills_set_enabled(ctx: Arc<HostContext>, params: Value) -> HandlerResu
         name: name.to_string(),
         enabled: params.enabled,
     })
+}
+
+async fn skills_versions(ctx: Arc<HostContext>, params: Value) -> HandlerResult {
+    let params: SkillsVersionsParams = parse(params)?;
+    if params.name.trim().is_empty() {
+        return Err(ErrorCode::InvalidParams);
+    }
+    let versions = ctx
+        .state()
+        .scheduler
+        .store()
+        .list_skill_versions(&params.name)
+        .map_err(|_| ErrorCode::Internal)?;
+    to_value(SkillsVersionsResult { versions })
+}
+
+async fn skills_restore(ctx: Arc<HostContext>, params: Value) -> Result<Value, RpcError> {
+    let params: SkillsRestoreParams = parse(params).map_err(RpcError::from_code)?;
+    let state = ctx.state();
+    if validate_skill_name(&params.name).is_err() {
+        return Err(RpcError::from_code(ErrorCode::InvalidParams));
+    }
+    let outcome = state
+        .scheduler
+        .store()
+        .restore_skill_head(
+            &params.name,
+            &params.version,
+            &params.expected_head_version,
+            windagent_store::now_ms(),
+        )
+        .map_err(|_| RpcError::from_code(ErrorCode::Internal))?;
+    match outcome {
+        SkillRestoreOutcome::NotFound => Err(RpcError::from_code(ErrorCode::NotFound)),
+        SkillRestoreOutcome::StaleHead { head } => {
+            let mut rpc = RpcError::from_code(ErrorCode::InvalidParams);
+            rpc.message = match head {
+                Some(head) => format!(
+                    "Phiên bản đầu hiện tại của skill '{}' là {head}, không khớp expected_head_version {} (CAS thất bại).",
+                    params.name, params.expected_head_version
+                ),
+                None => format!(
+                    "Skill '{}' chưa có phiên bản đầu; không thể khôi phục.",
+                    params.name
+                ),
+            };
+            Err(rpc)
+        }
+        SkillRestoreOutcome::Restored { version, body } => {
+            state
+                .skills
+                .restore_content(&params.name, &body)
+                .map_err(RpcError::from_code)?;
+            let _ = state.audit.append(AuditRecord::new(
+                AuditKind::Skill,
+                json!({
+                    "action": "restore",
+                    "name": params.name,
+                    "version": version.version,
+                    "expected_head_version": params.expected_head_version,
+                }),
+            ));
+            notify_all_workspaces_skills_changed(state).await;
+            serde_json::to_value(SkillsRestoreResult {
+                name: version.name,
+                version: version.version,
+            })
+            .map_err(|_| RpcError::from_code(ErrorCode::Internal))
+        }
+    }
+}
+
+async fn skills_set_binding(ctx: Arc<HostContext>, params: Value) -> Result<Value, RpcError> {
+    let params: SkillsSetBindingParams = parse(params).map_err(RpcError::from_code)?;
+    let state = ctx.state();
+    if validate_skill_name(&params.skill).is_err() {
+        return Err(RpcError::from_code(ErrorCode::InvalidParams));
+    }
+    if state
+        .scheduler
+        .company_get_employee(&params.employee_id)
+        .map_err(|_| RpcError::from_code(ErrorCode::Internal))?
+        .is_none()
+    {
+        return Err(RpcError::from_code(ErrorCode::NotFound));
+    }
+    let store = state.scheduler.store();
+    let version_exists = store
+        .get_skill_version(&params.skill, &params.version)
+        .map_err(|_| RpcError::from_code(ErrorCode::Internal))?
+        .is_some();
+    if !version_exists {
+        return Err(RpcError::from_code(ErrorCode::NotFound));
+    }
+    let gate_passed = store
+        .has_passing_eval_run(&params.employee_id, &params.version)
+        .map_err(|_| RpcError::from_code(ErrorCode::Internal))?;
+    let override_reason = if gate_passed {
+        String::new()
+    } else if !params.override_reason.trim().is_empty() {
+        params.override_reason.clone()
+    } else {
+        let mut rpc = RpcError::from_code(ErrorCode::InvalidParams);
+        rpc.message = format!(
+            "Skill '{}' phiên bản {} chưa có eval run đạt cho nhân viên {}; hãy chạy company/eval/run tới khi mọi case pass hoặc ghi override_reason.",
+            params.skill, params.version, params.employee_id
+        );
+        return Err(rpc);
+    };
+    let binding = SkillBinding {
+        employee_id: params.employee_id.clone(),
+        skill: params.skill.clone(),
+        version: params.version.clone(),
+        override_reason,
+    };
+    store
+        .upsert_skill_binding(&binding)
+        .map_err(|_| RpcError::from_code(ErrorCode::Internal))?;
+    let _ = state.audit.append(AuditRecord::new(
+        AuditKind::Skill,
+        json!({
+            "action": "set_binding",
+            "employee_id": binding.employee_id.as_str(),
+            "skill": binding.skill,
+            "version": binding.version,
+            "override_reason": binding.override_reason,
+        }),
+    ));
+    to_value(SkillsSetBindingResult { binding }).map_err(RpcError::from_code)
 }
 
 fn upsert_skill_state(

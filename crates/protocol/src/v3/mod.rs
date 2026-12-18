@@ -184,6 +184,12 @@ pub enum ClientMethod {
     SkillsRemove,
     #[serde(rename = "skills/set_enabled")]
     SkillsSetEnabled,
+    #[serde(rename = "skills/versions")]
+    SkillsVersions,
+    #[serde(rename = "skills/restore")]
+    SkillsRestore,
+    #[serde(rename = "skills/set_binding")]
+    SkillsSetBinding,
     #[serde(rename = "mcp/list")]
     McpList,
     #[serde(rename = "mcp/upsert")]
@@ -340,6 +346,12 @@ pub enum ClientMethod {
     CompanyProjectUpsert,
     #[serde(rename = "company/project/list")]
     CompanyProjectList,
+    #[serde(rename = "company/eval/suite/upsert")]
+    CompanyEvalSuiteUpsert,
+    #[serde(rename = "company/eval/run")]
+    CompanyEvalRun,
+    #[serde(rename = "company/eval/get")]
+    CompanyEvalGet,
 }
 
 impl ClientMethod {
@@ -407,6 +419,9 @@ impl ClientMethod {
             Self::SkillsUpsert => SKILLS_UPSERT,
             Self::SkillsRemove => SKILLS_REMOVE,
             Self::SkillsSetEnabled => SKILLS_SET_ENABLED,
+            Self::SkillsVersions => SKILLS_VERSIONS,
+            Self::SkillsRestore => SKILLS_RESTORE,
+            Self::SkillsSetBinding => SKILLS_SET_BINDING,
             Self::McpList => MCP_LIST,
             Self::McpUpsert => MCP_UPSERT,
             Self::McpRemove => MCP_REMOVE,
@@ -485,6 +500,9 @@ impl ClientMethod {
             Self::CompanyEmployeeSetEnabled => COMPANY_EMPLOYEE_SET_ENABLED,
             Self::CompanyProjectUpsert => COMPANY_PROJECT_UPSERT,
             Self::CompanyProjectList => COMPANY_PROJECT_LIST,
+            Self::CompanyEvalSuiteUpsert => COMPANY_EVAL_SUITE_UPSERT,
+            Self::CompanyEvalRun => COMPANY_EVAL_RUN,
+            Self::CompanyEvalGet => COMPANY_EVAL_GET,
         }
     }
 
@@ -558,7 +576,10 @@ pub const fn capability_for(method: ClientMethod) -> &'static str {
         | ClientMethod::SkillsConfirmInstall
         | ClientMethod::SkillsUpsert
         | ClientMethod::SkillsRemove
-        | ClientMethod::SkillsSetEnabled => "skills",
+        | ClientMethod::SkillsSetEnabled
+        | ClientMethod::SkillsVersions
+        | ClientMethod::SkillsRestore
+        | ClientMethod::SkillsSetBinding => "skills",
         ClientMethod::McpList
         | ClientMethod::McpUpsert
         | ClientMethod::McpRemove
@@ -598,7 +619,10 @@ pub const fn capability_for(method: ClientMethod) -> &'static str {
         | ClientMethod::CompanyEmployeeUpsert
         | ClientMethod::CompanyEmployeeSetEnabled
         | ClientMethod::CompanyProjectUpsert
-        | ClientMethod::CompanyProjectList => "runs",
+        | ClientMethod::CompanyProjectList
+        | ClientMethod::CompanyEvalSuiteUpsert
+        | ClientMethod::CompanyEvalRun
+        | ClientMethod::CompanyEvalGet => "runs",
         ClientMethod::AcpRegistry | ClientMethod::AcpAgentsList | ClientMethod::AcpAgentsProbe => {
             "acp"
         }
@@ -708,6 +732,9 @@ mod tests {
             ClientMethod::SkillsUpsert,
             ClientMethod::SkillsRemove,
             ClientMethod::SkillsSetEnabled,
+            ClientMethod::SkillsVersions,
+            ClientMethod::SkillsRestore,
+            ClientMethod::SkillsSetBinding,
             ClientMethod::McpList,
             ClientMethod::McpUpsert,
             ClientMethod::McpRemove,
@@ -786,6 +813,9 @@ mod tests {
             ClientMethod::CompanyEmployeeSetEnabled,
             ClientMethod::CompanyProjectUpsert,
             ClientMethod::CompanyProjectList,
+            ClientMethod::CompanyEvalSuiteUpsert,
+            ClientMethod::CompanyEvalRun,
+            ClientMethod::CompanyEvalGet,
         ];
         let mut names = std::collections::HashSet::new();
         for method in methods {
@@ -802,6 +832,6 @@ mod tests {
                 method.as_str()
             );
         }
-        assert_eq!(names.len(), 139);
+        assert_eq!(names.len(), 145);
     }
 }

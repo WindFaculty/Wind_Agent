@@ -204,6 +204,9 @@ export type ClientMethod =
   | "skills/upsert"
   | "skills/remove"
   | "skills/set_enabled"
+  | "skills/versions"
+  | "skills/restore"
+  | "skills/set_binding"
   | "mcp/list"
   | "mcp/upsert"
   | "mcp/remove"
@@ -281,7 +284,10 @@ export type ClientMethod =
   | "company/employee/upsert"
   | "company/employee/set_enabled"
   | "company/project/upsert"
-  | "company/project/list";
+  | "company/project/list"
+  | "company/eval/suite/upsert"
+  | "company/eval/run"
+  | "company/eval/get";
 /**
  * Nơi một phiên thực thi công cụ chạy lệnh của agent.
  *
@@ -1902,6 +1908,113 @@ export interface CompanyEmployeeUpsertResult {
 }
 /**
  * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "CompanyEvalGetParams".
+ */
+export interface CompanyEvalGetParams {
+  run_id: string;
+}
+/**
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "CompanyEvalGetResult".
+ */
+export interface CompanyEvalGetResult {
+  run: EvalRun;
+}
+/**
+ * One persisted eval run. `state` reuses the scheduler's run states:
+ * `running` while cases execute, `done` when the suite finished, `failed`
+ * on a hard failure/budget denial, `needs_approval` when parked.
+ *
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "EvalRun".
+ */
+export interface EvalRun {
+  created_ms: SafeU64;
+  employee_id: string;
+  id: string;
+  model_ref: ModelRef;
+  results?: EvalResult[];
+  skill_version?: string;
+  spent_usd: string;
+  state: RunState;
+  suite_id: string;
+}
+/**
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "EvalResult".
+ */
+export interface EvalResult {
+  case_id: string;
+  changeset_id?: string;
+  notes?: string;
+  passed: boolean;
+  score?: SafeU64;
+}
+/**
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "CompanyEvalRunParams".
+ */
+export interface CompanyEvalRunParams {
+  employee_id: string;
+  skill_version?: string;
+  suite_id: string;
+}
+/**
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "CompanyEvalRunResult".
+ */
+export interface CompanyEvalRunResult {
+  run: EvalRun;
+}
+/**
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "CompanyEvalSuiteUpsertParams".
+ */
+export interface CompanyEvalSuiteUpsertParams {
+  suite: EvalSuite;
+}
+/**
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "EvalSuite".
+ */
+export interface EvalSuite {
+  cases?: EvalCase[];
+  id: string;
+  name: string;
+  workspace_id: string;
+}
+/**
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "EvalCase".
+ */
+export interface EvalCase {
+  expect?: EvalExpectation;
+  /**
+   * Fixture directory relative to the suite workspace.
+   */
+  fixture?: string;
+  id: string;
+  prompt: string;
+}
+/**
+ * Deterministic expectations for one eval case. `rubric` is kept for a
+ * later phase and never affects this phase's pass/fail score.
+ */
+export interface EvalExpectation {
+  forbidden_tools?: string[];
+  must_pass_tests?: string[];
+  must_touch?: string[];
+  rubric?: string;
+}
+/**
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "CompanyEvalSuiteUpsertResult".
+ */
+export interface CompanyEvalSuiteUpsertResult {
+  suite: EvalSuite;
+}
+/**
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
  * via the `definition` "CompanyOrgGetParams".
  */
 export interface CompanyOrgGetParams {}
@@ -2192,6 +2305,19 @@ export interface CredentialsPromptResult {
  * via the `definition` "CredentialsStatusParams".
  */
 export interface CredentialsStatusParams {}
+/**
+ * Deterministic expectations for one eval case. `rubric` is kept for a
+ * later phase and never affects this phase's pass/fail score.
+ *
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "EvalExpectation".
+ */
+export interface EvalExpectation1 {
+  forbidden_tools?: string[];
+  must_pass_tests?: string[];
+  must_touch?: string[];
+  rubric?: string;
+}
 /**
  * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
  * via the `definition` "ExternalAgentSetting".
@@ -3787,6 +3913,19 @@ export interface ShutdownParams {}
  */
 export interface ShutdownResult {}
 /**
+ * Employee-to-skill binding pinned to one immutable version. An empty
+ * `override_reason` means the promotion gate passed on an eval run.
+ *
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "SkillBinding".
+ */
+export interface SkillBinding {
+  employee_id: string;
+  override_reason?: string;
+  skill: string;
+  version: string;
+}
+/**
  * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
  * via the `definition` "SkillInstallPreview".
  */
@@ -3819,6 +3958,19 @@ export interface SkillSummary {
   path: string;
   shadowed: boolean;
   source: SkillSource;
+}
+/**
+ * One immutable snapshot of a skill's `SKILL.md` content. `version` is the
+ * lowercase hex SHA-256 of the stored content.
+ *
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "SkillVersion".
+ */
+export interface SkillVersion {
+  created_ms: SafeU64;
+  name: string;
+  note?: string;
+  version: string;
 }
 /**
  * Host-to-UI notification emitted when the skill store changes.
@@ -3877,6 +4029,40 @@ export interface SkillsRemoveParams {
 export interface SkillsRemoveResult {}
 /**
  * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "SkillsRestoreParams".
+ */
+export interface SkillsRestoreParams {
+  expected_head_version: string;
+  name: string;
+  version: string;
+}
+/**
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "SkillsRestoreResult".
+ */
+export interface SkillsRestoreResult {
+  name: string;
+  version: string;
+}
+/**
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "SkillsSetBindingParams".
+ */
+export interface SkillsSetBindingParams {
+  employee_id: string;
+  override_reason?: string;
+  skill: string;
+  version: string;
+}
+/**
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "SkillsSetBindingResult".
+ */
+export interface SkillsSetBindingResult {
+  binding: SkillBinding;
+}
+/**
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
  * via the `definition` "SkillsSetEnabledParams".
  */
 export interface SkillsSetEnabledParams {
@@ -3907,6 +4093,20 @@ export interface SkillsUpsertParams {
  * via the `definition` "SkillsUpsertResult".
  */
 export interface SkillsUpsertResult {}
+/**
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "SkillsVersionsParams".
+ */
+export interface SkillsVersionsParams {
+  name: string;
+}
+/**
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "SkillsVersionsResult".
+ */
+export interface SkillsVersionsResult {
+  versions: SkillVersion[];
+}
 /**
  * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
  * via the `definition` "SpecGetParams".

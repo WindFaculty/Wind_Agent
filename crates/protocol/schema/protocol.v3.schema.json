@@ -1480,6 +1480,9 @@
         "skills/upsert",
         "skills/remove",
         "skills/set_enabled",
+        "skills/versions",
+        "skills/restore",
+        "skills/set_binding",
         "mcp/list",
         "mcp/upsert",
         "mcp/remove",
@@ -1557,7 +1560,10 @@
         "company/employee/upsert",
         "company/employee/set_enabled",
         "company/project/upsert",
-        "company/project/list"
+        "company/project/list",
+        "company/eval/suite/upsert",
+        "company/eval/run",
+        "company/eval/get"
       ],
       "type": "string"
     },
@@ -1610,6 +1616,85 @@
       },
       "required": [
         "employee"
+      ],
+      "type": "object"
+    },
+    "CompanyEvalGetParams": {
+      "additionalProperties": false,
+      "properties": {
+        "run_id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "run_id"
+      ],
+      "type": "object"
+    },
+    "CompanyEvalGetResult": {
+      "additionalProperties": false,
+      "properties": {
+        "run": {
+          "$ref": "#/$defs/EvalRun"
+        }
+      },
+      "required": [
+        "run"
+      ],
+      "type": "object"
+    },
+    "CompanyEvalRunParams": {
+      "additionalProperties": false,
+      "properties": {
+        "employee_id": {
+          "type": "string"
+        },
+        "skill_version": {
+          "type": "string"
+        },
+        "suite_id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "suite_id",
+        "employee_id"
+      ],
+      "type": "object"
+    },
+    "CompanyEvalRunResult": {
+      "additionalProperties": false,
+      "properties": {
+        "run": {
+          "$ref": "#/$defs/EvalRun"
+        }
+      },
+      "required": [
+        "run"
+      ],
+      "type": "object"
+    },
+    "CompanyEvalSuiteUpsertParams": {
+      "additionalProperties": false,
+      "properties": {
+        "suite": {
+          "$ref": "#/$defs/EvalSuite"
+        }
+      },
+      "required": [
+        "suite"
+      ],
+      "type": "object"
+    },
+    "CompanyEvalSuiteUpsertResult": {
+      "additionalProperties": false,
+      "properties": {
+        "suite": {
+          "$ref": "#/$defs/EvalSuite"
+        }
+      },
+      "required": [
+        "suite"
       ],
       "type": "object"
     },
@@ -2704,6 +2789,165 @@
           "type": "object"
         }
       ]
+    },
+    "EvalCase": {
+      "additionalProperties": false,
+      "properties": {
+        "expect": {
+          "$ref": "#/$defs/EvalExpectation",
+          "default": {
+            "forbidden_tools": [],
+            "must_pass_tests": [],
+            "must_touch": []
+          }
+        },
+        "fixture": {
+          "description": "Fixture directory relative to the suite workspace.",
+          "type": "string"
+        },
+        "id": {
+          "type": "string"
+        },
+        "prompt": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "prompt"
+      ],
+      "type": "object"
+    },
+    "EvalExpectation": {
+      "additionalProperties": false,
+      "description": "Deterministic expectations for one eval case. `rubric` is kept for a\nlater phase and never affects this phase's pass/fail score.",
+      "properties": {
+        "forbidden_tools": {
+          "default": [],
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "must_pass_tests": {
+          "default": [],
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "must_touch": {
+          "default": [],
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "rubric": {
+          "type": "string"
+        }
+      },
+      "type": "object"
+    },
+    "EvalResult": {
+      "additionalProperties": false,
+      "properties": {
+        "case_id": {
+          "type": "string"
+        },
+        "changeset_id": {
+          "type": "string"
+        },
+        "notes": {
+          "default": "",
+          "type": "string"
+        },
+        "passed": {
+          "type": "boolean"
+        },
+        "score": {
+          "$ref": "#/$defs/SafeU64"
+        }
+      },
+      "required": [
+        "case_id",
+        "passed"
+      ],
+      "type": "object"
+    },
+    "EvalRun": {
+      "additionalProperties": false,
+      "description": "One persisted eval run. `state` reuses the scheduler's run states:\n`running` while cases execute, `done` when the suite finished, `failed`\non a hard failure/budget denial, `needs_approval` when parked.",
+      "properties": {
+        "created_ms": {
+          "$ref": "#/$defs/SafeU64"
+        },
+        "employee_id": {
+          "type": "string"
+        },
+        "id": {
+          "type": "string"
+        },
+        "model_ref": {
+          "$ref": "#/$defs/ModelRef"
+        },
+        "results": {
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/EvalResult"
+          },
+          "type": "array"
+        },
+        "skill_version": {
+          "type": "string"
+        },
+        "spent_usd": {
+          "type": "string"
+        },
+        "state": {
+          "$ref": "#/$defs/RunState"
+        },
+        "suite_id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "suite_id",
+        "employee_id",
+        "model_ref",
+        "state",
+        "spent_usd",
+        "created_ms"
+      ],
+      "type": "object"
+    },
+    "EvalSuite": {
+      "additionalProperties": false,
+      "properties": {
+        "cases": {
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/EvalCase"
+          },
+          "type": "array"
+        },
+        "id": {
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        },
+        "workspace_id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "name",
+        "workspace_id"
+      ],
+      "type": "object"
     },
     "ExternalAgentSetting": {
       "additionalProperties": false,
@@ -7621,6 +7865,31 @@
       "additionalProperties": false,
       "type": "object"
     },
+    "SkillBinding": {
+      "additionalProperties": false,
+      "description": "Employee-to-skill binding pinned to one immutable version. An empty\n`override_reason` means the promotion gate passed on an eval run.",
+      "properties": {
+        "employee_id": {
+          "type": "string"
+        },
+        "override_reason": {
+          "default": "",
+          "type": "string"
+        },
+        "skill": {
+          "type": "string"
+        },
+        "version": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "employee_id",
+        "skill",
+        "version"
+      ],
+      "type": "object"
+    },
     "SkillInstallPreview": {
       "additionalProperties": false,
       "properties": {
@@ -7743,6 +8012,31 @@
       ],
       "type": "object"
     },
+    "SkillVersion": {
+      "additionalProperties": false,
+      "description": "One immutable snapshot of a skill's `SKILL.md` content. `version` is the\nlowercase hex SHA-256 of the stored content.",
+      "properties": {
+        "created_ms": {
+          "$ref": "#/$defs/SafeU64"
+        },
+        "name": {
+          "type": "string"
+        },
+        "note": {
+          "default": "",
+          "type": "string"
+        },
+        "version": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "name",
+        "version",
+        "created_ms"
+      ],
+      "type": "object"
+    },
     "SkillsChangedNotification": {
       "additionalProperties": false,
       "description": "Host-to-UI notification emitted when the skill store changes.",
@@ -7831,6 +8125,78 @@
       "additionalProperties": false,
       "type": "object"
     },
+    "SkillsRestoreParams": {
+      "additionalProperties": false,
+      "properties": {
+        "expected_head_version": {
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        },
+        "version": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "name",
+        "version",
+        "expected_head_version"
+      ],
+      "type": "object"
+    },
+    "SkillsRestoreResult": {
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "version": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "name",
+        "version"
+      ],
+      "type": "object"
+    },
+    "SkillsSetBindingParams": {
+      "additionalProperties": false,
+      "properties": {
+        "employee_id": {
+          "type": "string"
+        },
+        "override_reason": {
+          "default": "",
+          "type": "string"
+        },
+        "skill": {
+          "type": "string"
+        },
+        "version": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "employee_id",
+        "skill",
+        "version"
+      ],
+      "type": "object"
+    },
+    "SkillsSetBindingResult": {
+      "additionalProperties": false,
+      "properties": {
+        "binding": {
+          "$ref": "#/$defs/SkillBinding"
+        }
+      },
+      "required": [
+        "binding"
+      ],
+      "type": "object"
+    },
     "SkillsSetEnabledParams": {
       "additionalProperties": false,
       "properties": {
@@ -7905,6 +8271,33 @@
     },
     "SkillsUpsertResult": {
       "additionalProperties": false,
+      "type": "object"
+    },
+    "SkillsVersionsParams": {
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "name"
+      ],
+      "type": "object"
+    },
+    "SkillsVersionsResult": {
+      "additionalProperties": false,
+      "properties": {
+        "versions": {
+          "items": {
+            "$ref": "#/$defs/SkillVersion"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "versions"
+      ],
       "type": "object"
     },
     "SpecGetParams": {

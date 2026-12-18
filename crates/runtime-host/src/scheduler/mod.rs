@@ -11,6 +11,7 @@
 
 pub mod company;
 pub mod cron;
+pub mod eval;
 pub mod executor;
 pub mod store;
 

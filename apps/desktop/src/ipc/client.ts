@@ -41,6 +41,12 @@ import type {
   CompanyEmployeeSetEnabledResult,
   CompanyEmployeeUpsertParams,
   CompanyEmployeeUpsertResult,
+  CompanyEvalGetParams,
+  CompanyEvalGetResult,
+  CompanyEvalRunParams,
+  CompanyEvalRunResult,
+  CompanyEvalSuiteUpsertParams,
+  CompanyEvalSuiteUpsertResult,
   CompanyOrgGetParams,
   CompanyOrgGetResult,
   CompanyOrgUpsertParams,
@@ -186,10 +192,16 @@ import type {
   SkillsListResult,
   SkillsRemoveParams,
   SkillsRemoveResult,
+  SkillsRestoreParams,
+  SkillsRestoreResult,
+  SkillsSetBindingParams,
+  SkillsSetBindingResult,
   SkillsSetEnabledParams,
   SkillsSetEnabledResult,
   SkillsUpsertParams,
   SkillsUpsertResult,
+  SkillsVersionsParams,
+  SkillsVersionsResult,
   SpecGetParams,
   SpecGetResult,
   SpecUpdateTaskParams,
@@ -397,6 +409,9 @@ export interface MethodTypes {
   "skills/upsert": { params: SkillsUpsertParams; result: SkillsUpsertResult };
   "skills/remove": { params: SkillsRemoveParams; result: SkillsRemoveResult };
   "skills/set_enabled": { params: SkillsSetEnabledParams; result: SkillsSetEnabledResult };
+  "skills/versions": { params: SkillsVersionsParams; result: SkillsVersionsResult };
+  "skills/restore": { params: SkillsRestoreParams; result: SkillsRestoreResult };
+  "skills/set_binding": { params: SkillsSetBindingParams; result: SkillsSetBindingResult };
   "mcp/list": { params: McpListParams; result: McpListResult };
   "mcp/upsert": { params: McpUpsertParams; result: McpUpsertResult };
   "mcp/remove": { params: McpRemoveParams; result: McpRemoveResult };
@@ -482,6 +497,12 @@ export interface MethodTypes {
   "company/project/upsert": { params: CompanyProjectUpsertParams; result: CompanyProjectUpsertResult };
   "company/project/list": { params: CompanyProjectListParams; result: CompanyProjectListResult };
   "company/task/list": { params: CompanyTaskListParams; result: CompanyTaskListResult };
+  "company/eval/suite/upsert": {
+    params: CompanyEvalSuiteUpsertParams;
+    result: CompanyEvalSuiteUpsertResult;
+  };
+  "company/eval/run": { params: CompanyEvalRunParams; result: CompanyEvalRunResult };
+  "company/eval/get": { params: CompanyEvalGetParams; result: CompanyEvalGetResult };
 }
 
 export type Method = keyof MethodTypes;

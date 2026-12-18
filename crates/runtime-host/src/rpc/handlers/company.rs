@@ -6,14 +6,16 @@ use std::sync::Arc;
 
 use serde_json::Value;
 use windagent_protocol::v3::{
-    COMPANY_EMPLOYEE_SET_ENABLED, COMPANY_EMPLOYEE_UPSERT, COMPANY_ORG_GET, COMPANY_ORG_UPSERT,
-    COMPANY_PAUSE, COMPANY_PROJECT_LIST, COMPANY_PROJECT_UPSERT, COMPANY_START, COMPANY_TASK_LIST,
+    COMPANY_EMPLOYEE_SET_ENABLED, COMPANY_EMPLOYEE_UPSERT, COMPANY_EVAL_GET, COMPANY_EVAL_RUN,
+    COMPANY_EVAL_SUITE_UPSERT, COMPANY_ORG_GET, COMPANY_ORG_UPSERT, COMPANY_PAUSE,
+    COMPANY_PROJECT_LIST, COMPANY_PROJECT_UPSERT, COMPANY_START, COMPANY_TASK_LIST,
     CompanyEmployeeSetEnabledParams, CompanyEmployeeSetEnabledResult, CompanyEmployeeUpsertParams,
-    CompanyEmployeeUpsertResult, CompanyOrgGetParams, CompanyOrgGetResult, CompanyOrgUpsertParams,
-    CompanyOrgUpsertResult, CompanyPauseParams, CompanyPauseResult, CompanyProjectListParams,
-    CompanyProjectListResult, CompanyProjectUpsertParams, CompanyProjectUpsertResult,
-    CompanyStartParams, CompanyStartResult, CompanyTaskListParams, CompanyTaskListResult,
-    ErrorCode, SafeU64,
+    CompanyEmployeeUpsertResult, CompanyEvalGetParams, CompanyEvalGetResult, CompanyEvalRunParams,
+    CompanyEvalRunResult, CompanyEvalSuiteUpsertParams, CompanyEvalSuiteUpsertResult,
+    CompanyOrgGetParams, CompanyOrgGetResult, CompanyOrgUpsertParams, CompanyOrgUpsertResult,
+    CompanyPauseParams, CompanyPauseResult, CompanyProjectListParams, CompanyProjectListResult,
+    CompanyProjectUpsertParams, CompanyProjectUpsertResult, CompanyStartParams, CompanyStartResult,
+    CompanyTaskListParams, CompanyTaskListResult, ErrorCode, SafeU64,
 };
 
 use super::{HandlerResult, HostContext, parse, to_value};
@@ -57,6 +59,15 @@ pub(crate) fn register(router: &mut Router) {
     });
     router.register(COMPANY_PROJECT_LIST, "runs", |ctx, params| {
         Box::pin(company_project_list(ctx, params))
+    });
+    router.register(COMPANY_EVAL_SUITE_UPSERT, "runs", |ctx, params| {
+        Box::pin(company_eval_suite_upsert(ctx, params))
+    });
+    router.register(COMPANY_EVAL_RUN, "runs", |ctx, params| {
+        Box::pin(company_eval_run(ctx, params))
+    });
+    router.register(COMPANY_EVAL_GET, "runs", |ctx, params| {
+        Box::pin(company_eval_get(ctx, params))
     });
 }
 
@@ -214,4 +225,48 @@ async fn company_employee_set_enabled(ctx: Arc<HostContext>, params: Value) -> H
         .map_err(scheduler_error)?;
     state.drive_scheduler_tick();
     to_value(CompanyEmployeeSetEnabledResult { employee })
+}
+
+async fn company_eval_suite_upsert(ctx: Arc<HostContext>, params: Value) -> HandlerResult {
+    let params: CompanyEvalSuiteUpsertParams = parse(params)?;
+    let suite = ctx
+        .state()
+        .scheduler
+        .eval_upsert_suite(&params.suite)
+        .map_err(scheduler_error)?;
+    to_value(CompanyEvalSuiteUpsertResult { suite })
+}
+
+async fn company_eval_run(ctx: Arc<HostContext>, params: Value) -> HandlerResult {
+    let params: CompanyEvalRunParams = parse(params)?;
+    let state = ctx.state();
+    let suite = state
+        .scheduler
+        .eval_suite(&params.suite_id)
+        .map_err(scheduler_error)?
+        .ok_or(ErrorCode::NotFound)?;
+    if state.record(&suite.workspace_id).is_none() {
+        return Err(ErrorCode::NotFound);
+    }
+    let run = state
+        .scheduler
+        .eval_start_run(&suite, &params.employee_id, params.skill_version)
+        .map_err(scheduler_error)?;
+    let run_id = run.id.clone();
+    let runner_state = Arc::clone(state);
+    tokio::spawn(async move {
+        crate::scheduler::eval::execute_eval(runner_state, run_id).await;
+    });
+    to_value(CompanyEvalRunResult { run })
+}
+
+async fn company_eval_get(ctx: Arc<HostContext>, params: Value) -> HandlerResult {
+    let params: CompanyEvalGetParams = parse(params)?;
+    let run = ctx
+        .state()
+        .scheduler
+        .eval_get_run(&params.run_id)
+        .map_err(scheduler_error)?
+        .ok_or(ErrorCode::NotFound)?;
+    to_value(CompanyEvalGetResult { run })
 }
