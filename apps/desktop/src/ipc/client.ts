@@ -12,6 +12,23 @@ import type {
   ApprovalsDecideResult,
   ApprovalsListParams,
   ApprovalsListResult,
+  AssistantListSourcesParams,
+  AssistantListSourcesResult,
+  AssistantSendAudioParams,
+  AssistantSendAudioResult,
+  AssistantSendTextParams,
+  AssistantSendTextResult,
+  AssistantSetCaptureParams,
+  AssistantSetCaptureResult,
+  AssistantSetContextParams,
+  AssistantSetContextResult,
+  AssistantStartParams,
+  AssistantStartResult,
+  AssistantStatusParams,
+  AssistantStatusResult,
+  AssistantStopParams,
+  AssistantStopResult,
+  AssistantUpdateNotification,
   BackgroundSetEnabledParams,
   BackgroundSetEnabledResult,
   BlobReadParams,
@@ -527,6 +544,23 @@ export interface MethodTypes {
   };
   "company/connector/list": { params: CompanyConnectorListParams; result: CompanyConnectorListResult };
   "company/summary": { params: CompanySummaryParams; result: CompanySummaryResult };
+  "assistant/status": { params: AssistantStatusParams; result: AssistantStatusResult };
+  "assistant/list_sources": {
+    params: AssistantListSourcesParams;
+    result: AssistantListSourcesResult;
+  };
+  "assistant/start": { params: AssistantStartParams; result: AssistantStartResult };
+  "assistant/stop": { params: AssistantStopParams; result: AssistantStopResult };
+  "assistant/send_audio": { params: AssistantSendAudioParams; result: AssistantSendAudioResult };
+  "assistant/send_text": { params: AssistantSendTextParams; result: AssistantSendTextResult };
+  "assistant/set_capture": {
+    params: AssistantSetCaptureParams;
+    result: AssistantSetCaptureResult;
+  };
+  "assistant/set_context": {
+    params: AssistantSetContextParams;
+    result: AssistantSetContextResult;
+  };
 }
 
 export type Method = keyof MethodTypes;
@@ -560,7 +594,8 @@ export type UpdateEnvelope =
   | { method: "skills/changed"; params: SkillsChangedNotification }
   | { method: "schedules/changed"; params: SchedulesChangedNotification }
   | { method: "runs/changed"; params: RunsChangedNotification }
-  | { method: "approvals/changed"; params: ApprovalsChangedNotification };
+  | { method: "approvals/changed"; params: ApprovalsChangedNotification }
+  | { method: "assistant/update"; params: AssistantUpdateNotification };
 
 /**
  * Subscribe to host notifications. Returns an unsubscribe function; the bridge

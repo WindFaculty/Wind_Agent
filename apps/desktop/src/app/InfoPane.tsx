@@ -1,8 +1,10 @@
+import { SlidersHorizontal, Sparkles } from "lucide-react";
 import { vi } from "../i18n/vi";
 import { useCatalogStore } from "../state/catalogStore";
 import { latestUsage, useSessionStore, type AppliedChangeSet } from "../state/sessionStore";
-import { useUiStore, type InfoTab } from "../state/uiStore";
+import { useUiStore, type InfoMode, type InfoTab } from "../state/uiStore";
 import { useWorkspaceStore } from "../state/workspaceStore";
+import { AssistantPanel } from "../features/assistant/AssistantPanel";
 import { BrowserInfoTab } from "../features/browser/BrowserInfoTab";
 import { VmPanel } from "../features/vm/VmPanel";
 import { vmText } from "../features/vm/vmText";
@@ -183,7 +185,15 @@ function ContextPanel({ sessionId }: { sessionId?: string }) {
   );
 }
 
-export function InfoPane({ workspaceId }: { workspaceId: string }) {
+export function InfoPane({
+  workspaceId,
+  modeOverride,
+}: {
+  workspaceId: string;
+  modeOverride?: InfoMode;
+}) {
+  const storeMode = useUiStore((state) => state.infoMode ?? "assistant");
+  const mode = modeOverride ?? storeMode;
   const tab = useUiStore((state) => state.infoTab);
   const sessionId = useWorkspaceStore(
     (state) => state.activeSessionByWorkspace[workspaceId],
@@ -194,44 +204,76 @@ export function InfoPane({ workspaceId }: { workspaceId: string }) {
 
   return (
     <aside className="info-pane" aria-label={vi.info.ariaLabel} data-testid="info-pane">
-      <div className="info-tabs" role="tablist" aria-label={vi.info.ariaLabel}>
-        {TABS.map((entry) => (
-          <button
-            key={entry.key}
-            type="button"
-            role="tab"
-            aria-selected={tab === entry.key}
-            aria-label={entry.key === "plan" && pendingPlans
-              ? `${entry.label} · ${vi.planning.waiting(pendingPlans)}`
-              : entry.label}
-            className={`info-tab${tab === entry.key ? " is-active" : ""}`}
-            data-testid={`info-tab-${entry.key}`}
-            onClick={() => useUiStore.getState().setInfoTab(entry.key)}
-          >
-            {entry.label}
-            {entry.key === "plan" && pendingPlans ? <span className="badge" aria-hidden="true">{pendingPlans}</span> : null}
-          </button>
-        ))}
+      <div className="info-mode-bar" role="tablist" aria-label={vi.info.modeAriaLabel}>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={mode === "assistant"}
+          className={`info-mode-btn${mode === "assistant" ? " is-active" : ""}`}
+          data-testid="info-mode-assistant"
+          onClick={() => useUiStore.getState().setInfoMode("assistant")}
+        >
+          <Sparkles size={13} aria-hidden="true" />
+          <span>{vi.info.modes.assistant}</span>
+        </button>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={mode === "inspector"}
+          className={`info-mode-btn${mode === "inspector" ? " is-active" : ""}`}
+          data-testid="info-mode-inspector"
+          onClick={() => useUiStore.getState().setInfoMode("inspector")}
+        >
+          <SlidersHorizontal size={13} aria-hidden="true" />
+          <span>{vi.info.modes.inspector}</span>
+          {pendingPlans ? <span className="badge" aria-hidden="true">{pendingPlans}</span> : null}
+        </button>
       </div>
-      <div className="info-content">
-        {!sessionId ? (
-          <EmptyInfo key={workspaceId} workspaceId={workspaceId} />
-        ) : tab === "changes" ? (
-          <ChangesPanel workspaceId={workspaceId} sessionId={sessionId} />
-        ) : tab === "plan" ? (
-          <PlanPanel key={sessionId} workspaceId={workspaceId} sessionId={sessionId} />
-        ) : tab === "subagents" ? (
-          <SubagentsPanel workspaceId={workspaceId} sessionId={sessionId} />
-        ) : tab === "browser" ? (
-          <BrowserInfoTab sessionId={sessionId} />
-        ) : tab === "checkpoints" ? (
-          <CheckpointPanel key={sessionId} workspaceId={workspaceId} sessionId={sessionId} />
-        ) : tab === "vm" ? (
-          <VmPanel key={sessionId} sessionId={sessionId} />
-        ) : (
-          <ContextPanel sessionId={sessionId} />
-        )}
-      </div>
+
+      {mode === "assistant" ? (
+        <AssistantPanel workspaceId={workspaceId} sessionId={sessionId} />
+      ) : (
+        <>
+          <div className="info-tabs" role="tablist" aria-label={vi.info.ariaLabel}>
+            {TABS.map((entry) => (
+              <button
+                key={entry.key}
+                type="button"
+                role="tab"
+                aria-selected={tab === entry.key}
+                aria-label={entry.key === "plan" && pendingPlans
+                  ? `${entry.label} · ${vi.planning.waiting(pendingPlans)}`
+                  : entry.label}
+                className={`info-tab${tab === entry.key ? " is-active" : ""}`}
+                data-testid={`info-tab-${entry.key}`}
+                onClick={() => useUiStore.getState().setInfoTab(entry.key)}
+              >
+                {entry.label}
+                {entry.key === "plan" && pendingPlans ? <span className="badge" aria-hidden="true">{pendingPlans}</span> : null}
+              </button>
+            ))}
+          </div>
+          <div className="info-content">
+            {!sessionId ? (
+              <EmptyInfo key={workspaceId} workspaceId={workspaceId} />
+            ) : tab === "changes" ? (
+              <ChangesPanel workspaceId={workspaceId} sessionId={sessionId} />
+            ) : tab === "plan" ? (
+              <PlanPanel key={sessionId} workspaceId={workspaceId} sessionId={sessionId} />
+            ) : tab === "subagents" ? (
+              <SubagentsPanel workspaceId={workspaceId} sessionId={sessionId} />
+            ) : tab === "browser" ? (
+              <BrowserInfoTab sessionId={sessionId} />
+            ) : tab === "checkpoints" ? (
+              <CheckpointPanel key={sessionId} workspaceId={workspaceId} sessionId={sessionId} />
+            ) : tab === "vm" ? (
+              <VmPanel key={sessionId} sessionId={sessionId} />
+            ) : (
+              <ContextPanel sessionId={sessionId} />
+            )}
+          </div>
+        </>
+      )}
     </aside>
   );
 }

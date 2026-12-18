@@ -9,6 +9,7 @@ import type {
 import type { HostClient } from "../ipc/host";
 import { getHost } from "../ipc/host";
 import { vi } from "../i18n/vi";
+import { useAssistantStore } from "./assistantStore";
 import { useBrowserStore } from "./browserStore";
 import { disabledKeys, useCatalogStore } from "./catalogStore";
 import { modelRefKey } from "../features/models/autoModel";
@@ -176,6 +177,10 @@ function handleEnvelope(host: HostClient, envelope: Parameters<Parameters<HostCl
   }
   if (envelope.method === "browser/update") {
     useBrowserStore.getState().applyBrowserUpdate(envelope.params);
+    return;
+  }
+  if (envelope.method === "assistant/update") {
+    useAssistantStore.getState().applyUpdate(envelope.params.update);
     return;
   }
   if (envelope.method === "mcp/status") {

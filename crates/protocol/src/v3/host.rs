@@ -38,6 +38,7 @@ pub const CAPABILITIES: &[&str] = &[
     "runs",
     "acp",
     "vm",
+    "assistant",
 ];
 
 /// Capability that is always available and therefore not negotiated.

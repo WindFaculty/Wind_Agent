@@ -82,7 +82,7 @@ pub(crate) fn register_permission(router: &mut Router) {
     });
 }
 
-fn spawn_turn(
+pub(crate) fn spawn_turn(
     state: Arc<crate::state::HostState>,
     actor: Arc<SessionActor>,
     turn_id: windagent_protocol::v3::TurnId,

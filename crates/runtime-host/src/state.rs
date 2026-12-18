@@ -395,6 +395,8 @@ pub struct HostState {
     pub agent_stream_retry_budget: Option<Duration>,
     /// Dịch vụ máy ảo agent (G6, ADR-G6-001).
     pub vm: Arc<crate::vm::VmService>,
+    /// Trợ lý ảo Gemini 4 Live.
+    pub assistant: Arc<crate::assistant::AssistantService>,
 }
 
 impl HostState {
@@ -651,6 +653,7 @@ impl HostState {
             usage_calls: Arc::clone(&usage_calls),
             agent_stream_retry_budget,
             vm: vm_service,
+            assistant: Arc::new(crate::assistant::AssistantService::new()),
         });
         state.mcp.set_connector_account_source(Arc::new(
             crate::scheduler::company::HostConnectorAccountSource::new(Arc::clone(
@@ -1339,6 +1342,7 @@ impl HostState {
     pub async fn shutdown(&self) {
         self.log.log("shutdown_started", json!({}));
         self.shutdown.cancel();
+        self.assistant.stop(None).await;
         self.loopback.shutdown_all();
         let sessions: Vec<Arc<SessionActor>> = self
             .sessions

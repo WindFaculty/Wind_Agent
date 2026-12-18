@@ -3,7 +3,7 @@
 //! DES-G3-020, DES-G3-062).
 
 mod context;
-mod handlers;
+pub(crate) mod handlers;
 
 use std::{collections::HashMap, future::Future, io, pin::Pin, sync::Arc};
 
