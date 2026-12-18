@@ -2,6 +2,7 @@ import {
   Activity,
   AlertTriangle,
   Check,
+  Clock,
   Coins,
   Cpu,
   Gauge,
@@ -10,6 +11,7 @@ import {
   Plus,
   RefreshCw,
   ShieldAlert,
+  SlidersHorizontal,
   Trash2,
   Zap,
 } from "lucide-react";
@@ -22,12 +24,14 @@ import type {
   CredentialStatus,
   HealthState,
   ModelCatalogEntry,
+  ModelRateLimit,
+  ModelRateLimitConfig,
   ProviderInfo,
   UsageGroup,
 } from "../../generated/protocol";
 import { vi } from "../../i18n/vi";
 import { useBudgetStore } from "../../state/budgetStore";
-import { isFree, useDisabledKeys } from "../../state/catalogStore";
+import { isFree, useCatalogStore, useDisabledKeys } from "../../state/catalogStore";
 import { useHostStore } from "../../state/hostStore";
 import { activeHost } from "../../state/runtime";
 import { useSettingsStore } from "../../state/settingsStore";
@@ -73,6 +77,37 @@ export interface ProviderDashboardCardData {
   costText: string;
   usageSharePercent: number;
   budgets: BudgetStatus[];
+  rateLimitModels: ModelCatalogEntry[];
+}
+
+export function rateLimitPercent(used: number, limit: number | undefined): number {
+  if (limit === undefined || !Number.isFinite(limit)) return 0;
+  if (limit <= 0) return used > 0 ? 100 : 100;
+  return Math.min(100, Math.round((Math.max(0, used) / limit) * 100));
+}
+
+function rateLimitMeterTone(used: number, limit: number | undefined, exhausted: boolean): "ok" | "warn" | "danger" {
+  if (exhausted) return "danger";
+  if (limit === undefined) return "ok";
+  if (limit === 0 || used >= limit) return "danger";
+  if (used / limit >= 0.8) return "warn";
+  return "ok";
+}
+
+function formatResetClock(resetAtMs: number): string {
+  return new Date(resetAtMs).toLocaleTimeString("vi-VN", {
+    hour: "2-digit",
+    minute: "2-digit",
+  });
+}
+
+function rateLimitSortScore(rl: ModelRateLimit): number {
+  let score = 0;
+  if (rl.daily_exhausted) score += 1_000_000;
+  if (rl.cooldown_until_ms !== undefined && rl.cooldown_until_ms > Date.now()) score += 500_000;
+  if (rl.source !== undefined) score += 100_000;
+  score += Number(rl.rpd_used) * 100 + Number(rl.rpm_used) * 10;
+  return score;
 }
 
 export function budgetUsagePercent(status: Pick<BudgetStatus, "spent_usd" | "reserved_usd" | "limit_usd">): number {
@@ -142,6 +177,9 @@ export function buildProviderDashboardCards({
     const providerBudgets = budgets.filter(
       (b) => b.scope === "provider" && b.provider_id === provider.id,
     );
+    const rateLimitModels = owned
+      .filter((m) => m.rate_limit !== undefined)
+      .sort((a, b) => rateLimitSortScore(b.rate_limit!) - rateLimitSortScore(a.rate_limit!));
 
     return {
       provider,
@@ -163,6 +201,7 @@ export function buildProviderDashboardCards({
       costText,
       usageSharePercent: 0,
       budgets: providerBudgets,
+      rateLimitModels,
     };
   });
 
@@ -273,6 +312,13 @@ export function ProviderDashboardPanel({
   const [limit, setLimit] = useState("");
   const [formError, setFormError] = useState<string | null>(null);
   const [savingBudget, setSavingBudget] = useState(false);
+  const [expandedRl, setExpandedRl] = useState<Record<string, boolean>>({});
+  const [editingRlKey, setEditingRlKey] = useState<string | null>(null);
+  const [rlRpm, setRlRpm] = useState("");
+  const [rlTpm, setRlTpm] = useState("");
+  const [rlRpd, setRlRpd] = useState("");
+  const [rlError, setRlError] = useState<string | null>(null);
+  const [savingRl, setSavingRl] = useState(false);
 
   const loadData = useCallback(async () => {
     setLoading(true);
@@ -280,11 +326,13 @@ export function ProviderDashboardPanel({
     const to = Date.now();
     const from = to - days * 24 * 60 * 60 * 1000;
     try {
-      const [usageResult] = await Promise.all([
+      const [usageResult, modelsResult] = await Promise.all([
         activeHost().call("usage/summary", { from, to, group_by: "provider" }),
+        activeHost().call("models/list", {}),
         loadBudgets(activeHost()),
       ]);
       setUsageGroups(usageResult.groups);
+      useCatalogStore.getState().setModels(modelsResult.models);
     } catch {
       setError(vi.models.dashboard.loadFailed);
     } finally {
@@ -370,6 +418,62 @@ export function ProviderDashboardPanel({
 
   async function removeBudget(id: string) {
     await mutateBudgets((existing) => existing.filter((b) => b.id !== id));
+  }
+
+  function parseOptionalInt(raw: string): number | undefined | null {
+    const trimmed = raw.trim();
+    if (trimmed.length === 0) return undefined;
+    if (!/^\d+$/.test(trimmed)) return null;
+    const value = Number(trimmed);
+    return Number.isSafeInteger(value) && value >= 0 ? value : null;
+  }
+
+  async function saveModelRateLimit(model: ModelCatalogEntry, clear = false) {
+    setSavingRl(true);
+    setRlError(null);
+    let nextEntry: ModelRateLimitConfig | null = null;
+    if (!clear) {
+      const rpm = parseOptionalInt(rlRpm);
+      const tpm = parseOptionalInt(rlTpm);
+      const rpd = parseOptionalInt(rlRpd);
+      if (rpm === null || tpm === null || rpd === null) {
+        setRlError(vi.models.rateLimits.invalidNumber);
+        setSavingRl(false);
+        return;
+      }
+      if (rpm !== undefined || tpm !== undefined || rpd !== undefined) {
+        nextEntry = {
+          provider_id: model.provider_id,
+          model_id: model.model_id,
+          ...(rpm === undefined ? {} : { rpm }),
+          ...(tpm === undefined ? {} : { tpm }),
+          ...(rpd === undefined ? {} : { rpd }),
+        };
+      }
+    }
+    try {
+      await saveSettings(activeHost(), (current) => {
+        const filtered = (current.rate_limits ?? []).filter(
+          (item) => !(item.provider_id === model.provider_id && item.model_id === model.model_id),
+        );
+        return {
+          ...current,
+          rate_limits: nextEntry === null ? filtered : [...filtered, nextEntry],
+        };
+      });
+      if (useSettingsStore.getState().error === undefined) {
+        const refreshed = await activeHost().call("models/list", {});
+        useCatalogStore.getState().setModels(refreshed.models);
+        setEditingRlKey(null);
+        setRlError(null);
+      } else {
+        setRlError(vi.models.rateLimits.saveFailed);
+      }
+    } catch {
+      setRlError(vi.models.rateLimits.saveFailed);
+    } finally {
+      setSavingRl(false);
+    }
   }
 
   const now = Date.now();
@@ -613,6 +717,220 @@ export function ProviderDashboardPanel({
                       : vi.models.dashboard.noUsageYet}
                   </span>
                 </div>
+
+                {card.rateLimitModels.length > 0 ? (() => {
+                  const firstRl = card.rateLimitModels[0]!.rate_limit!;
+                  const detectedTier = card.rateLimitModels.find((m) => m.rate_limit?.tier)?.rate_limit?.tier;
+                  const isExpanded = expandedRl[card.provider.id] === true;
+                  const visibleRl = isExpanded ? card.rateLimitModels : card.rateLimitModels.slice(0, 4);
+                  const hiddenCount = card.rateLimitModels.length - visibleRl.length;
+                  return (
+                    <div className="pd-ratelimit-section" data-testid="provider-ratelimit-section">
+                      <div className="pd-rl-head">
+                        <span className="pd-quota-heading">{vi.models.rateLimits.title}</span>
+                        <div className="pd-rl-head-meta">
+                          {detectedTier ? <span className="pd-rl-tier">{detectedTier}</span> : null}
+                          {firstRl.rpd_reset_at_ms !== undefined ? (
+                            <span className="pd-rl-reset">
+                              <Clock size={11} aria-hidden="true" />
+                              <span>{vi.models.rateLimits.resetAt(formatResetClock(Number(firstRl.rpd_reset_at_ms)))}</span>
+                            </span>
+                          ) : null}
+                        </div>
+                      </div>
+                      <div className="pd-rl-list">
+                        {visibleRl.map((model) => {
+                          const rl = model.rate_limit!;
+                          const rowKey = modelRefKey(model);
+                          const isEditing = editingRlKey === rowKey;
+                          const cooldownSecs =
+                            rl.cooldown_until_ms !== undefined && Number(rl.cooldown_until_ms) > now
+                              ? Math.ceil((Number(rl.cooldown_until_ms) - now) / 1000)
+                              : 0;
+                          const statusTone = rl.daily_exhausted
+                            ? "danger"
+                            : cooldownSecs > 0
+                              ? "warn"
+                              : "ok";
+                          const statusLabel = rl.daily_exhausted
+                            ? vi.models.rateLimits.dailyExhausted
+                            : cooldownSecs > 0
+                              ? vi.models.rateLimits.coolingDown(cooldownSecs)
+                              : vi.models.rateLimits.ready;
+                          const sourceLabel =
+                            rl.source === "api"
+                              ? vi.models.rateLimits.sourceApi
+                              : rl.source === "manual"
+                                ? vi.models.rateLimits.sourceManual
+                                : vi.models.rateLimits.sourceLiveOnly;
+                          const meters = [
+                            {
+                              id: "rpm",
+                              label: vi.models.rateLimits.rpm,
+                              used: Number(rl.rpm_used),
+                              limit: rl.rpm_limit === undefined ? undefined : Number(rl.rpm_limit),
+                              usedText: Number(rl.rpm_used).toLocaleString("vi-VN"),
+                              limitText: rl.rpm_limit === undefined ? undefined : Number(rl.rpm_limit).toLocaleString("vi-VN"),
+                              exhausted: rl.rpm_limit === 0,
+                            },
+                            {
+                              id: "tpm",
+                              label: vi.models.rateLimits.tpm,
+                              used: Number(rl.tpm_used),
+                              limit: rl.tpm_limit === undefined ? undefined : Number(rl.tpm_limit),
+                              usedText: formatTokenCount(Number(rl.tpm_used)),
+                              limitText: rl.tpm_limit === undefined ? undefined : formatTokenCount(Number(rl.tpm_limit)),
+                              exhausted: rl.tpm_limit === 0,
+                            },
+                            {
+                              id: "rpd",
+                              label: vi.models.rateLimits.rpd,
+                              used: Number(rl.rpd_used),
+                              limit: rl.rpd_limit === undefined ? undefined : Number(rl.rpd_limit),
+                              usedText: Number(rl.rpd_used).toLocaleString("vi-VN"),
+                              limitText: rl.rpd_limit === undefined ? undefined : Number(rl.rpd_limit).toLocaleString("vi-VN"),
+                              exhausted: rl.daily_exhausted || rl.rpd_limit === 0,
+                            },
+                          ];
+                          return (
+                            <div
+                              key={rowKey}
+                              className={`pd-rl-row pd-rl-${statusTone}`}
+                              data-testid="provider-ratelimit-row"
+                              data-model-id={model.model_id}
+                            >
+                              <div className="pd-rl-row-top">
+                                <strong className="pd-rl-model" title={model.model_id}>
+                                  {model.display_name}
+                                </strong>
+                                <span className={`pd-state-pill pd-pill-${statusTone}`}>
+                                  {statusLabel}
+                                </span>
+                                <span className="pd-rl-source">{sourceLabel}</span>
+                                <button
+                                  type="button"
+                                  className="ghost small pd-rl-edit-btn"
+                                  data-testid="provider-ratelimit-edit"
+                                  onClick={() => {
+                                    if (isEditing) {
+                                      setEditingRlKey(null);
+                                      setRlError(null);
+                                    } else {
+                                      setEditingRlKey(rowKey);
+                                      setRlRpm(rl.rpm_limit === undefined ? "" : String(rl.rpm_limit));
+                                      setRlTpm(rl.tpm_limit === undefined ? "" : String(rl.tpm_limit));
+                                      setRlRpd(rl.rpd_limit === undefined ? "" : String(rl.rpd_limit));
+                                      setRlError(null);
+                                    }
+                                  }}
+                                >
+                                  <SlidersHorizontal size={11} aria-hidden="true" />
+                                  <span>{vi.models.rateLimits.edit}</span>
+                                </button>
+                              </div>
+                              <div className="pd-rl-meters">
+                                {meters.map((meter) => {
+                                  const pct = rateLimitPercent(meter.used, meter.limit);
+                                  const tone = rateLimitMeterTone(meter.used, meter.limit, meter.exhausted);
+                                  return (
+                                    <div key={meter.id} className="pd-rl-meter">
+                                      <div className="pd-rl-meter-top">
+                                        <span className="pd-rl-meter-label">{meter.label}</span>
+                                        <span className="pd-rl-meter-val">
+                                          {meter.limitText !== undefined
+                                            ? vi.models.rateLimits.usedOf(meter.usedText, meter.limitText)
+                                            : vi.models.rateLimits.usedOnly(meter.usedText)}
+                                        </span>
+                                      </div>
+                                      <div className="pd-progress-track">
+                                        <span
+                                          className={`pd-progress-fill pd-fill-${tone}`}
+                                          style={{ width: `${meter.limit !== undefined ? pct : meter.used > 0 ? 12 : 0}%` }}
+                                        />
+                                      </div>
+                                    </div>
+                                  );
+                                })}
+                              </div>
+                              {isEditing ? (
+                                <form
+                                  className="pd-rl-form"
+                                  data-testid="provider-ratelimit-form"
+                                  onSubmit={(event) => {
+                                    event.preventDefault();
+                                    void saveModelRateLimit(model);
+                                  }}
+                                >
+                                  <input
+                                    inputMode="numeric"
+                                    value={rlRpm}
+                                    placeholder={vi.models.rateLimits.rpmPlaceholder}
+                                    aria-label={vi.models.rateLimits.rpm}
+                                    onChange={(e) => {
+                                      setRlRpm(e.target.value);
+                                      setRlError(null);
+                                    }}
+                                  />
+                                  <input
+                                    inputMode="numeric"
+                                    value={rlTpm}
+                                    placeholder={vi.models.rateLimits.tpmPlaceholder}
+                                    aria-label={vi.models.rateLimits.tpm}
+                                    onChange={(e) => {
+                                      setRlTpm(e.target.value);
+                                      setRlError(null);
+                                    }}
+                                  />
+                                  <input
+                                    inputMode="numeric"
+                                    value={rlRpd}
+                                    placeholder={vi.models.rateLimits.rpdPlaceholder}
+                                    aria-label={vi.models.rateLimits.rpd}
+                                    onChange={(e) => {
+                                      setRlRpd(e.target.value);
+                                      setRlError(null);
+                                    }}
+                                  />
+                                  <button type="submit" className="primary small" disabled={savingRl}>
+                                    {vi.models.rateLimits.save}
+                                  </button>
+                                  <button
+                                    type="button"
+                                    className="ghost small"
+                                    disabled={savingRl}
+                                    onClick={() => void saveModelRateLimit(model, true)}
+                                  >
+                                    {vi.models.rateLimits.clear}
+                                  </button>
+                                  {rlError ? (
+                                    <p className="error-text pd-inline-msg" role="alert">{rlError}</p>
+                                  ) : null}
+                                </form>
+                              ) : null}
+                            </div>
+                          );
+                        })}
+                      </div>
+                      {card.rateLimitModels.length > 4 ? (
+                        <button
+                          type="button"
+                          className="ghost small pd-rl-more"
+                          onClick={() =>
+                            setExpandedRl((prev) => ({
+                              ...prev,
+                              [card.provider.id]: !isExpanded,
+                            }))
+                          }
+                        >
+                          {isExpanded
+                            ? vi.models.rateLimits.showLess
+                            : vi.models.rateLimits.showMore(hiddenCount)}
+                        </button>
+                      ) : null}
+                      <p className="pd-rl-hint">{vi.models.rateLimits.hint}</p>
+                    </div>
+                  );
+                })() : null}
 
                 <div className="pd-quota-section">
                   <div className="pd-quota-head">

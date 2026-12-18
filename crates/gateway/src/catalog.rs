@@ -7,7 +7,7 @@ use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
 use windagent_protocol::v3::{
-    AuthKind, ModelHealth, ModelId, ModelPrice, ModelRef, Protocol, ProviderId,
+    AuthKind, ModelHealth, ModelId, ModelPrice, ModelRateLimit, ModelRef, Protocol, ProviderId,
 };
 
 use crate::budget::{format_usd, parse_usd_micros, usd_per_token_to_micros_per_mtok};
@@ -97,6 +97,7 @@ pub struct ModelCatalogEntry {
     pub price: Option<ModelPrice>,
     pub health: Option<ModelHealth>,
     pub vram_mib: Option<u64>,
+    pub rate_limit: Option<ModelRateLimit>,
 }
 
 #[derive(Debug, Clone)]
@@ -336,6 +337,7 @@ impl ModelCatalog {
                     price: model.price.clone(),
                     health: None,
                     vram_mib: None,
+                    rate_limit: None,
                 })
             })
             .collect()

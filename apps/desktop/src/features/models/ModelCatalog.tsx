@@ -300,6 +300,47 @@ export function ModelCatalog({ models, providers, reload, loading }: {
                   {model.supports_reasoning ? (
                     <span className="catalog-badge is-reasoning">{vi.models.reasoning}</span>
                   ) : null}
+                  {model.rate_limit &&
+                  (model.rate_limit.daily_exhausted ||
+                    (model.rate_limit.cooldown_until_ms !== undefined &&
+                      Number(model.rate_limit.cooldown_until_ms) > Date.now()) ||
+                    model.rate_limit.rpd_limit !== undefined ||
+                    model.rate_limit.rpm_limit !== undefined ||
+                    Number(model.rate_limit.rpd_used) > 0) ? (
+                    <span
+                      className={`catalog-badge${
+                        model.rate_limit.daily_exhausted
+                          ? " is-rate-danger"
+                          : model.rate_limit.cooldown_until_ms !== undefined &&
+                              Number(model.rate_limit.cooldown_until_ms) > Date.now()
+                            ? " is-rate-warn"
+                            : ""
+                      }`}
+                      data-testid="catalog-rate-badge"
+                    >
+                      {model.rate_limit.daily_exhausted
+                        ? vi.models.rateLimits.dailyExhausted
+                        : model.rate_limit.cooldown_until_ms !== undefined &&
+                            Number(model.rate_limit.cooldown_until_ms) > Date.now()
+                          ? vi.models.rateLimits.coolingDown(
+                              Math.ceil((Number(model.rate_limit.cooldown_until_ms) - Date.now()) / 1000),
+                            )
+                          : model.rate_limit.rpd_limit !== undefined ||
+                              Number(model.rate_limit.rpd_used) > 0
+                            ? vi.models.rateLimits.compactRpd(
+                                Number(model.rate_limit.rpd_used),
+                                model.rate_limit.rpd_limit === undefined
+                                  ? undefined
+                                  : Number(model.rate_limit.rpd_limit),
+                              )
+                            : vi.models.rateLimits.compactRpm(
+                                Number(model.rate_limit.rpm_used),
+                                model.rate_limit.rpm_limit === undefined
+                                  ? undefined
+                                  : Number(model.rate_limit.rpm_limit),
+                              )}
+                    </span>
+                  ) : null}
                 </span>
               </span>
               <input

@@ -18,7 +18,9 @@ use windagent_gateway::{
     Message, ModelEvent, ModelRequest, NoopUsageSink, Part, Provider, ReasoningEffort, Role,
     ToolChoice, ToolKindIr, ToolSpec,
 };
-use windagent_protocol::v3::{AuthKind, CallId, ModelId, ModelRef, Protocol, ProviderId};
+use windagent_protocol::v3::{
+    AuthKind, CallId, ModelId, ModelRef, Protocol, ProviderId, RateLimitSource, SafeU64,
+};
 
 #[derive(Clone, Default)]
 struct Capture {
@@ -1639,6 +1641,258 @@ async fn gemini_refresh_classifies_live_and_decisions_models_and_decisions_adapt
 
     let records = usage.records();
     assert_eq!(records[0].protocol, Some(Protocol::GeminiDecisions));
+
+    task.abort();
+}
+
+#[tokio::test]
+async fn google_429_quota_failure_learns_exact_limits_retries_minute_and_fails_fast_on_daily_exhaustion()
+ {
+    let flash_calls = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let pro_calls = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let fc = Arc::clone(&flash_calls);
+    let pc = Arc::clone(&pro_calls);
+
+    let app = Router::new()
+        .route(
+            "/v1beta/models",
+            get(|| async move {
+                Response::builder()
+                    .status(StatusCode::OK)
+                    .header(header::CONTENT_TYPE, "application/json")
+                    .body(Body::from(
+                        json!({
+                            "models": [
+                                {
+                                    "name": "models/gemini-2.5-flash",
+                                    "displayName": "Gemini 2.5 Flash",
+                                    "supportedGenerationMethods": ["generateContent"]
+                                },
+                                {
+                                    "name": "models/gemini-2.5-pro",
+                                    "displayName": "Gemini 2.5 Pro",
+                                    "supportedGenerationMethods": ["generateContent"]
+                                }
+                            ]
+                        })
+                        .to_string(),
+                    ))
+                    .unwrap()
+            }),
+        )
+        .route(
+            "/v1beta/models/{spec}",
+            post(move |axum::extract::Path(spec): axum::extract::Path<String>| {
+                let fc = Arc::clone(&fc);
+                let pc = Arc::clone(&pc);
+                async move {
+                    if spec.starts_with("gemini-2.5-flash") {
+                        let n = fc.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                        if n == 0 {
+                            return Response::builder()
+                                .status(StatusCode::TOO_MANY_REQUESTS)
+                                .header(header::CONTENT_TYPE, "application/json")
+                                .body(Body::from(
+                                    json!({
+                                        "error": {
+                                            "code": 429,
+                                            "message": "Quota exceeded. Please retry in 1s.",
+                                            "status": "RESOURCE_EXHAUSTED",
+                                            "details": [
+                                                {
+                                                    "@type": "type.googleapis.com/google.rpc.QuotaFailure",
+                                                    "violations": [{
+                                                        "quotaMetric": "generativelanguage.googleapis.com/generate_content_free_tier_requests",
+                                                        "quotaId": "GenerateRequestsPerMinutePerProjectPerModel-FreeTier",
+                                                        "quotaDimensions": { "model": "gemini-2.5-flash" },
+                                                        "quotaValue": "5"
+                                                    }]
+                                                },
+                                                {
+                                                    "@type": "type.googleapis.com/google.rpc.RetryInfo",
+                                                    "retryDelay": "1s"
+                                                }
+                                            ]
+                                        }
+                                    })
+                                    .to_string(),
+                                ))
+                                .unwrap();
+                        }
+                        return sse_response(&[
+                            json!({
+                                "responseId": "flash-retry-ok",
+                                "candidates": [{
+                                    "content": { "role": "model", "parts": [{ "text": "flash-recovered" }] },
+                                    "finishReason": "STOP"
+                                }],
+                                "usageMetadata": {
+                                    "promptTokenCount": 100,
+                                    "candidatesTokenCount": 50
+                                }
+                            })
+                            .to_string(),
+                        ]);
+                    }
+                    pc.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                    Response::builder()
+                        .status(StatusCode::TOO_MANY_REQUESTS)
+                        .header(header::CONTENT_TYPE, "application/json")
+                        .body(Body::from(
+                            json!({
+                                "error": {
+                                    "code": 429,
+                                    "message": "Daily quota exceeded",
+                                    "status": "RESOURCE_EXHAUSTED",
+                                    "details": [{
+                                        "@type": "type.googleapis.com/google.rpc.QuotaFailure",
+                                        "violations": [{
+                                            "quotaMetric": "generativelanguage.googleapis.com/generate_content_free_tier_requests",
+                                            "quotaId": "GenerateRequestsPerDayPerProjectPerModel-FreeTier",
+                                            "quotaDimensions": { "model": "gemini-2.5-pro" },
+                                            "quotaValue": "20"
+                                        }]
+                                    }]
+                                }
+                            })
+                            .to_string(),
+                        ))
+                        .unwrap()
+                }
+            }),
+        );
+
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    let task = tokio::spawn(async move {
+        axum::serve(listener, app).await.unwrap();
+    });
+
+    let temp = TempDir::new();
+    let catalog_path = temp.path.join("catalog").join("models.user.json");
+    let rate_limits_path = temp.path.join("usage").join("rate_limits.json");
+    let keys = Arc::new(MemoryCredentials::new());
+    let provider_id = ProviderId::new("gemini-rl");
+    keys.insert(&provider_id, "AIza-rl-test");
+
+    let gateway = Gateway::new(
+        GatewayConfig::new(catalog_path.clone(), windagent_protocol::Profile::Dev)
+            .with_rate_limits_path(rate_limits_path.clone())
+            .with_gpu_probe(false),
+        keys.clone(),
+        Arc::new(NoopUsageSink),
+    )
+    .unwrap();
+    gateway
+        .upsert_provider(Provider {
+            id: provider_id.clone(),
+            name: "Gemini RL".into(),
+            protocol: Protocol::GeminiGenerateContent,
+            protocols: vec![Protocol::GeminiGenerateContent],
+            base_url: format!("http://{addr}"),
+            auth: AuthKind::XGoogApiKey,
+            include_usage: true,
+        })
+        .unwrap();
+    assert_eq!(gateway.refresh(&provider_id).await.unwrap(), 2);
+
+    let make_req = |call_id: &str, model_id: &str| ModelRequest {
+        call_id: CallId::new(call_id),
+        model: ModelRef {
+            provider_id: provider_id.clone(),
+            model_id: ModelId::new(model_id),
+        },
+        system: String::new(),
+        messages: vec![Message {
+            role: Role::User,
+            parts: vec![Part::Text("ping".into())],
+        }],
+        tools: Vec::new(),
+        tool_choice: ToolChoice::Auto,
+        max_output_tokens: Some(64),
+        temperature: None,
+        reasoning_effort: None,
+        stop: Vec::new(),
+        background: false,
+        spend_scope: None,
+        budget_exemptions: Vec::new(),
+    };
+
+    // 1. Per-minute 429 retries after Google's exact 1s retryDelay and succeeds.
+    let (events, err) = collect(gateway.stream(
+        make_req("rl-flash-1", "gemini-2.5-flash"),
+        CancellationToken::new(),
+    ))
+    .await;
+    assert!(err.is_none(), "expected retry recovery, got {err:?}");
+    assert!(
+        events
+            .iter()
+            .any(|e| matches!(e, ModelEvent::TextDelta(t) if t == "flash-recovered"))
+    );
+    assert_eq!(flash_calls.load(std::sync::atomic::Ordering::SeqCst), 2);
+
+    // 2. Per-day 429 fails fast on attempt 1 (does NOT waste 3 retries!).
+    let (_events, err) = collect(gateway.stream(
+        make_req("rl-pro-1", "gemini-2.5-pro"),
+        CancellationToken::new(),
+    ))
+    .await;
+    assert!(matches!(err, Some(GatewayError::QuotaExceeded { .. })));
+    assert_eq!(pro_calls.load(std::sync::atomic::Ordering::SeqCst), 1);
+
+    // 3. Catalog exposes exact learned RPM/RPD, tier, usage, and daily exhaustion.
+    let listed = gateway.list();
+    let flash_rl = listed
+        .iter()
+        .find(|e| e.provider_id == provider_id && e.model_id.as_str() == "gemini-2.5-flash")
+        .and_then(|e| e.rate_limit.as_ref())
+        .expect("flash rate_limit");
+    assert_eq!(flash_rl.rpm_limit.map(SafeU64::get), Some(5));
+    assert_eq!(flash_rl.rpm_used.get(), 1);
+    assert_eq!(flash_rl.tpm_used.get(), 150);
+    assert_eq!(flash_rl.rpd_used.get(), 1);
+    assert_eq!(flash_rl.tier.as_deref(), Some("Free Tier"));
+    assert_eq!(flash_rl.source, Some(RateLimitSource::Api));
+    assert!(!flash_rl.daily_exhausted);
+
+    let pro_rl = listed
+        .iter()
+        .find(|e| e.provider_id == provider_id && e.model_id.as_str() == "gemini-2.5-pro")
+        .and_then(|e| e.rate_limit.as_ref())
+        .expect("pro rate_limit");
+    assert_eq!(pro_rl.rpd_limit.map(SafeU64::get), Some(20));
+    assert!(pro_rl.daily_exhausted);
+
+    // 4. Auto Model skips the daily-exhausted model.
+    let auto = gateway
+        .resolve_auto(AutoResolveInput {
+            user_prompt: "hello".into(),
+            context_summary: String::new(),
+            has_tools: false,
+            estimated_tokens: 100,
+        })
+        .await
+        .expect("auto chooses non-exhausted model");
+    assert_ne!(auto.chosen.model_id.as_str(), "gemini-2.5-pro");
+
+    // 5. Learned limits and daily exhaustion persist across Gateway restarts.
+    let restarted = Gateway::new(
+        GatewayConfig::new(catalog_path, windagent_protocol::Profile::Dev)
+            .with_rate_limits_path(rate_limits_path)
+            .with_gpu_probe(false),
+        keys,
+        Arc::new(NoopUsageSink),
+    )
+    .unwrap();
+    let persisted_pro = restarted
+        .list()
+        .into_iter()
+        .find(|e| e.provider_id == provider_id && e.model_id.as_str() == "gemini-2.5-pro")
+        .and_then(|e| e.rate_limit)
+        .expect("persisted pro rate_limit");
+    assert_eq!(persisted_pro.rpd_limit.map(SafeU64::get), Some(20));
+    assert!(persisted_pro.daily_exhausted);
 
     task.abort();
 }

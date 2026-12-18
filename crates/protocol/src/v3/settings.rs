@@ -121,6 +121,37 @@ pub struct AcpAgentConfig {
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
+pub struct ModelRateLimitConfig {
+    pub provider_id: ProviderId,
+    pub model_id: ModelId,
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "optional::deserialize"
+    )]
+    pub rpm: Option<SafeU64>,
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "optional::deserialize"
+    )]
+    pub tpm: Option<SafeU64>,
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "optional::deserialize"
+    )]
+    pub rpd: Option<SafeU64>,
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "optional::deserialize"
+    )]
+    pub tpd: Option<SafeU64>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
 pub struct Budget {
     pub id: String,
     pub scope: BudgetScope,
@@ -639,6 +670,9 @@ pub struct HostSettings {
     /// Empty means budgets are off.
     #[serde(default)]
     pub budgets: Vec<Budget>,
+    /// Optional per-model rate-limit ceilings (RPM/TPM/RPD/TPD) configured by the user.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub rate_limits: Vec<ModelRateLimitConfig>,
     #[serde(
         default,
         skip_serializing_if = "Option::is_none",

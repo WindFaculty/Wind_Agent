@@ -399,3 +399,35 @@ test("UsageView renders KPI strip, day/provider/model sections, and budget cards
   expect(markup).toContain('data-testid="budget-row"');
   expect(markup).toContain("50%");
 });
+
+test("ProviderDashboardPanel and ModelCatalog render live Google Gemini RPM/TPM/RPD rate limits", async () => {
+  const host = createMockHost();
+  const { providers } = await host.call("providers/list", {});
+  const credentials = await host.call("credentials/status", {});
+  const { models } = await host.call("models/list", {});
+
+  const dashboardMarkup = renderToStaticMarkup(
+    <ProviderDashboardPanel
+      providers={providers}
+      credentials={credentials}
+      models={models}
+      selectedProviderId="gemini"
+      onSelectProvider={() => {}}
+      budgetsOverride={[]}
+    />,
+  );
+  expect(dashboardMarkup).toContain('data-testid="provider-ratelimit-section"');
+  expect(dashboardMarkup).toContain('data-testid="provider-ratelimit-row"');
+  expect(dashboardMarkup).toContain("Free Tier");
+  expect(dashboardMarkup).toContain(vi.models.rateLimits.sourceApi);
+  expect(dashboardMarkup).toContain("3 / 15");
+  expect(dashboardMarkup).toContain("12 / 500");
+
+  useCatalogStore.setState({ models, loading: false, loaded: true });
+  useSettingsStore.setState({ settings: DEFAULT_HOST_SETTINGS, loaded: true });
+  const catalogMarkup = renderToStaticMarkup(
+    <ModelCatalog models={models} providers={providers} reload={() => {}} loading={false} />,
+  );
+  expect(catalogMarkup).toContain('data-testid="catalog-rate-badge"');
+  expect(catalogMarkup).toContain("RPD 12/500");
+});

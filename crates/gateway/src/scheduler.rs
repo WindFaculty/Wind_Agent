@@ -18,9 +18,9 @@ use windagent_protocol::Profile;
 use windagent_protocol::redaction::register_secret;
 use windagent_protocol::v3::{
     AuthKind, AutoModelSettings, BrowserSettings, Budget, BudgetStatus, CallId, DecisionBackend,
-    DecisionBackendRef, ErrorCode, HealthState, ModelHealth, ModelId, ModelPrice, ModelRef,
-    OllamaStatusResult, Protocol, ProviderId, ProvidersTestResult, RoutingSettings, SafeU64,
-    SessionId, TurnId,
+    DecisionBackendRef, ErrorCode, HealthState, ModelHealth, ModelId, ModelPrice,
+    ModelRateLimitConfig, ModelRef, OllamaStatusResult, Protocol, ProviderId, ProvidersTestResult,
+    RoutingSettings, SafeU64, SessionId, TurnId,
 };
 use zeroize::Zeroizing;
 
@@ -46,6 +46,7 @@ use crate::ollama::{
     effective_num_ctx, is_decision_model_name, same_ollama_model,
 };
 use crate::providers::{DEFAULT_IDLE_TIMEOUT, Provider};
+use crate::ratelimit::RateLimitTracker;
 use crate::types::{
     ModelEvent, ModelGateway, ModelRequest, Part, RerouteCause, Role, SpendScope, Usage,
 };
@@ -148,6 +149,8 @@ pub struct GatewayConfig {
     pub prices: PriceTable,
     /// Optional profile cache path for OpenRouter 24 h pricing cache.
     pub price_cache_path: Option<PathBuf>,
+    /// Optional profile path for persisted per-model rate-limit state.
+    pub rate_limits_path: Option<PathBuf>,
     /// OpenRouter models URL used for pricing sync (overridable for tests).
     pub openrouter_prices_url: String,
     /// Optional override for the built-in Ollama base URL (tests only).
@@ -177,6 +180,7 @@ impl GatewayConfig {
             ledger: Arc::new(MemoryBudgetLedger::default()),
             prices: PriceTable::bundled(),
             price_cache_path: None,
+            rate_limits_path: None,
             openrouter_prices_url: OPENROUTER_MODELS_URL.to_string(),
             ollama_base_url: None,
             decision_backend_override: None,
@@ -237,6 +241,12 @@ impl GatewayConfig {
     #[must_use]
     pub fn with_price_cache_path(mut self, path: impl Into<PathBuf>) -> Self {
         self.price_cache_path = Some(path.into());
+        self
+    }
+
+    #[must_use]
+    pub fn with_rate_limits_path(mut self, path: impl Into<PathBuf>) -> Self {
+        self.rate_limits_path = Some(path.into());
         self
     }
 
@@ -312,6 +322,7 @@ struct Inner {
     retry_backoff_cap: Duration,
     breakers: Mutex<HashMap<(ProviderId, ModelId), Breaker>>,
     learned_protocols: Mutex<HashMap<(ProviderId, ModelId), Protocol>>,
+    rate_limits: RateLimitTracker,
     routing: RwLock<RoutingConfig>,
     auto_model: RwLock<Option<AutoModelSettings>>,
     selection: RwLock<Option<ModelSelection>>,
@@ -405,6 +416,7 @@ impl Gateway {
                 retry_backoff_cap: config.retry_backoff_cap.max(config.retry_backoff_base),
                 breakers: Mutex::new(HashMap::new()),
                 learned_protocols: Mutex::new(HashMap::new()),
+                rate_limits: RateLimitTracker::new(config.rate_limits_path),
                 routing: RwLock::new(routing),
                 auto_model: RwLock::new(config.auto_model),
                 selection: RwLock::default(),
@@ -464,6 +476,20 @@ impl Gateway {
             disabled: keys(disabled),
             paid: keys(paid),
         });
+    }
+
+    /// Applies user-configured manual rate-limit ceilings (`HostSettings.rate_limits`).
+    pub fn configure_rate_limits(&self, configs: &[ModelRateLimitConfig]) {
+        self.inner.rate_limits.configure_manual(configs);
+    }
+
+    /// Reconciles persisted Pacific-day RPD/TPD counts with SQLite `model_calls` at startup.
+    pub fn seed_daily_rate_limit_usage(
+        &self,
+        day_key: &str,
+        rows: &[(ProviderId, ModelId, u64, u64)],
+    ) {
+        self.inner.rate_limits.seed_daily_usage(day_key, rows);
     }
 
     /// Applies `settings.auto_model` after an update and tracks any Ollama
@@ -535,12 +561,26 @@ impl Gateway {
                     price: None,
                     health: None,
                     vram_mib: model.vram_mib,
+                    rate_limit: None,
                 });
             }
         }
         let routing = self.routing();
         let now = monotonic_now();
         let now_ms = unix_ms();
+        let google_providers: HashSet<ProviderId> = {
+            let catalog = self
+                .inner
+                .catalog
+                .read()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            catalog
+                .providers()
+                .into_iter()
+                .filter(Provider::is_google)
+                .map(|provider| provider.id)
+                .collect()
+        };
         let mut breakers = self
             .inner
             .breakers
@@ -565,6 +605,13 @@ impl Gateway {
             entry.health = breakers
                 .get_mut(&key)
                 .and_then(|breaker| breaker.health(now, now_ms, &routing));
+            let is_google = google_providers.contains(&entry.provider_id);
+            entry.rate_limit = self.inner.rate_limits.snapshot(
+                &entry.provider_id,
+                &entry.model_id,
+                is_google,
+                now_ms,
+            );
         }
         entries
     }
@@ -1223,6 +1270,25 @@ impl Inner {
         let (outcome, actual) = self
             .call(&req, Some(&opencode_session), &mut context, &mut protocol)
             .await;
+        if outcome.is_ok() || context.usage.seen || context.first_byte_ms.is_some() {
+            let input = if context.usage.seen {
+                context.usage.usage.input
+            } else {
+                0
+            };
+            let output = if context.usage.seen {
+                context.usage.usage.output
+            } else {
+                0
+            };
+            self.rate_limits.record_call(
+                &actual.provider_id,
+                &actual.model_id,
+                started_ms,
+                input,
+                output,
+            );
+        }
         let record = UsageRecord {
             call_id: req.call_id.clone(),
             source: meta.source,
@@ -1680,6 +1746,30 @@ impl Inner {
                 }
                 Err(error) => {
                     let error = normalize_ollama_error_for_protocol(current_protocol, error);
+                    match &error {
+                        GatewayError::RateLimited { retry_after } => {
+                            self.rate_limits.record_429(
+                                &candidate.reference.provider_id,
+                                &candidate.reference.model_id,
+                                *retry_after,
+                                None,
+                                unix_ms(),
+                            );
+                        }
+                        GatewayError::QuotaExceeded {
+                            retry_after,
+                            detail,
+                        } => {
+                            self.rate_limits.record_429(
+                                &candidate.reference.provider_id,
+                                &candidate.reference.model_id,
+                                *retry_after,
+                                Some(detail),
+                                unix_ms(),
+                            );
+                        }
+                        _ => {}
+                    }
                     let after_first_byte = context.first_byte_ms.is_some();
                     if error == GatewayError::Cancelled {
                         self.record_neutral(&candidate.reference, probe);
@@ -1766,7 +1856,7 @@ impl Inner {
                         && !opened
                         && !ollama_down
                         && attempt < max_attempts
-                        && error.is_retryable_before_first_byte()
+                        && error.is_same_model_retryable()
                         && !cancel.is_cancelled()
                     {
                         let delay = retry_delay(&error, attempt);
@@ -1972,7 +2062,13 @@ impl Inner {
         {
             return None;
         }
-        if self.breaker_open(reference) {
+        if self.breaker_open(reference)
+            || self.rate_limits.is_daily_exhausted(
+                &reference.provider_id,
+                &reference.model_id,
+                unix_ms(),
+            )
+        {
             return None;
         }
         if !candidate.free {
@@ -2273,7 +2369,13 @@ impl Inner {
         if estimated_tokens > candidate.resolved.model.context_window_or_default() {
             return None;
         }
-        if self.breaker_open(reference) {
+        if self.breaker_open(reference)
+            || self.rate_limits.is_daily_exhausted(
+                &reference.provider_id,
+                &reference.model_id,
+                unix_ms(),
+            )
+        {
             return None;
         }
         if !candidate.free {
@@ -2931,7 +3033,7 @@ async fn send_probe(request: reqwest::RequestBuilder) -> Result<(), GatewayError
 fn probe_error_code(error: &GatewayError) -> &'static str {
     match error {
         GatewayError::Auth => "auth",
-        GatewayError::RateLimited { .. } => "rate_limited",
+        GatewayError::RateLimited { .. } | GatewayError::QuotaExceeded { .. } => "rate_limited",
         GatewayError::Timeout => "timeout",
         GatewayError::Network(_) => "network",
         GatewayError::Overloaded { .. } | GatewayError::Server { .. } => "server",
@@ -2958,7 +3060,8 @@ fn monotonic_now() -> tokio::time::Instant {
 
 fn retry_delay(error: &GatewayError, attempt: u32) -> Duration {
     match error {
-        GatewayError::RateLimited { retry_after } => *retry_after,
+        GatewayError::RateLimited { retry_after }
+        | GatewayError::QuotaExceeded { retry_after, .. } => *retry_after,
         GatewayError::Overloaded {
             retry_after: Some(delay),
         } => *delay,

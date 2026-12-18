@@ -3881,6 +3881,13 @@
         "memory": {
           "$ref": "#/$defs/MemorySettings"
         },
+        "rate_limits": {
+          "description": "Optional per-model rate-limit ceilings (RPM/TPM/RPD/TPD) configured by the user.",
+          "items": {
+            "$ref": "#/$defs/ModelRateLimitConfig"
+          },
+          "type": "array"
+        },
         "routing": {
           "$ref": "#/$defs/RoutingSettings"
         },
@@ -5133,6 +5140,9 @@
         "provider_id": {
           "type": "string"
         },
+        "rate_limit": {
+          "$ref": "#/$defs/ModelRateLimit"
+        },
         "supports_reasoning": {
           "type": "boolean"
         },
@@ -5225,6 +5235,94 @@
       "required": [
         "input_usd_per_mtok",
         "output_usd_per_mtok"
+      ],
+      "type": "object"
+    },
+    "ModelRateLimit": {
+      "additionalProperties": false,
+      "properties": {
+        "cooldown_until_ms": {
+          "$ref": "#/$defs/SafeU64"
+        },
+        "daily_exhausted": {
+          "default": false,
+          "description": "True when the upstream API reported daily quota exhaustion (or quota limit 0).",
+          "type": "boolean"
+        },
+        "last_quota_id": {
+          "description": "Most recent 429 quota metric / ID reported by the upstream API.",
+          "type": "string"
+        },
+        "rpd_limit": {
+          "$ref": "#/$defs/SafeU64"
+        },
+        "rpd_reset_at_ms": {
+          "$ref": "#/$defs/SafeU64"
+        },
+        "rpd_used": {
+          "$ref": "#/$defs/SafeU64",
+          "default": 0,
+          "description": "Requests sent in the current quota day (Pacific Time for Google Gemini)."
+        },
+        "rpm_limit": {
+          "$ref": "#/$defs/SafeU64"
+        },
+        "rpm_used": {
+          "$ref": "#/$defs/SafeU64",
+          "default": 0,
+          "description": "Requests sent in the rolling 60-second window."
+        },
+        "source": {
+          "$ref": "#/$defs/RateLimitSource"
+        },
+        "tier": {
+          "description": "Detected quota tier (e.g. \"Free Tier\", \"Paid Tier\") from Google `quotaId`.",
+          "type": "string"
+        },
+        "tpd_limit": {
+          "$ref": "#/$defs/SafeU64"
+        },
+        "tpd_used": {
+          "$ref": "#/$defs/SafeU64",
+          "default": 0,
+          "description": "Tokens consumed in the current quota day."
+        },
+        "tpm_limit": {
+          "$ref": "#/$defs/SafeU64"
+        },
+        "tpm_used": {
+          "$ref": "#/$defs/SafeU64",
+          "default": 0,
+          "description": "Tokens consumed in the rolling 60-second window."
+        }
+      },
+      "type": "object"
+    },
+    "ModelRateLimitConfig": {
+      "additionalProperties": false,
+      "properties": {
+        "model_id": {
+          "type": "string"
+        },
+        "provider_id": {
+          "type": "string"
+        },
+        "rpd": {
+          "$ref": "#/$defs/SafeU64"
+        },
+        "rpm": {
+          "$ref": "#/$defs/SafeU64"
+        },
+        "tpd": {
+          "$ref": "#/$defs/SafeU64"
+        },
+        "tpm": {
+          "$ref": "#/$defs/SafeU64"
+        }
+      },
+      "required": [
+        "provider_id",
+        "model_id"
       ],
       "type": "object"
     },
@@ -5774,6 +5872,20 @@
     "ProvidersUpsertResult": {
       "additionalProperties": false,
       "type": "object"
+    },
+    "RateLimitSource": {
+      "oneOf": [
+        {
+          "const": "api",
+          "description": "Learned directly from upstream API (`google.rpc.QuotaFailure` or rate-limit headers).",
+          "type": "string"
+        },
+        {
+          "const": "manual",
+          "description": "Manually configured by the user in settings.",
+          "type": "string"
+        }
+      ]
     },
     "RecoveryProgress": {
       "additionalProperties": false,

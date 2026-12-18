@@ -141,6 +141,7 @@ async fn models_list(ctx: Arc<HostContext>, params: Value) -> HandlerResult {
             price: entry.price,
             health: entry.health,
             vram_mib: entry.vram_mib.map(safe),
+            rate_limit: entry.rate_limit,
         })
         .collect();
     to_value(ModelsListResult { models })
@@ -764,6 +765,9 @@ async fn settings_update(ctx: Arc<HostContext>, params: Value) -> Result<Value, 
         params.settings.routing.clone(),
         params.settings.budgets.clone(),
     );
+    state
+        .gateway
+        .configure_rate_limits(&params.settings.rate_limits);
     state
         .gateway
         .configure_auto_model(params.settings.auto_model.clone());
