@@ -7,7 +7,7 @@ publish.workspace = true
 description = "WindAgent microVM layer: NVX (WHP) lifecycle, exec, network presets, quota (ADR-G6-001)"
 
 [dependencies]
-nvx = { path = "../../../../nvx-wt/w1-cpu/nvx", features = ["agent"] }
+nvx = { git = "https://github.com/WindFaculty/nvx", rev = "679d794bb6b7", features = ["agent"] }
 serde.workspace = true
 serde_json.workspace = true
 sha2.workspace = true

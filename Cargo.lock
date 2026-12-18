@@ -2920,6 +2920,7 @@ dependencies = [
 [[package]]
 name = "nvx"
 version = "0.2.0-alpha.1"
+source = "git+https://github.com/WindFaculty/nvx?rev=679d794bb6b7#679d794bb6b7f494e1e409ab1e87bf18b818c8dc"
 dependencies = [
  "getrandom 0.4.3",
  "nix",
