@@ -452,6 +452,537 @@
       ],
       "type": "object"
     },
+    "AssistantCaptureMode": {
+      "enum": [
+        "off",
+        "screen",
+        "window"
+      ],
+      "type": "string"
+    },
+    "AssistantListSourcesParams": {
+      "additionalProperties": false,
+      "type": "object"
+    },
+    "AssistantListSourcesResult": {
+      "additionalProperties": false,
+      "properties": {
+        "screens": {
+          "items": {
+            "$ref": "#/$defs/AssistantScreenSource"
+          },
+          "type": "array"
+        },
+        "windows": {
+          "items": {
+            "$ref": "#/$defs/AssistantWindowSource"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "screens",
+        "windows"
+      ],
+      "type": "object"
+    },
+    "AssistantScreenSource": {
+      "additionalProperties": false,
+      "properties": {
+        "height": {
+          "$ref": "#/$defs/SafeU64"
+        },
+        "id": {
+          "type": "string"
+        },
+        "is_primary": {
+          "type": "boolean"
+        },
+        "title": {
+          "type": "string"
+        },
+        "width": {
+          "$ref": "#/$defs/SafeU64"
+        }
+      },
+      "required": [
+        "id",
+        "title",
+        "width",
+        "height",
+        "is_primary"
+      ],
+      "type": "object"
+    },
+    "AssistantSendAudioParams": {
+      "additionalProperties": false,
+      "properties": {
+        "pcm16k_base64": {
+          "description": "Base64-encoded 16-bit signed little-endian mono PCM at 16 kHz.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "pcm16k_base64"
+      ],
+      "type": "object"
+    },
+    "AssistantSendAudioResult": {
+      "additionalProperties": false,
+      "type": "object"
+    },
+    "AssistantSendTextParams": {
+      "additionalProperties": false,
+      "properties": {
+        "text": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "text"
+      ],
+      "type": "object"
+    },
+    "AssistantSendTextResult": {
+      "additionalProperties": false,
+      "type": "object"
+    },
+    "AssistantSetCaptureParams": {
+      "additionalProperties": false,
+      "properties": {
+        "mode": {
+          "$ref": "#/$defs/AssistantCaptureMode"
+        },
+        "target_id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "mode"
+      ],
+      "type": "object"
+    },
+    "AssistantSetCaptureResult": {
+      "additionalProperties": false,
+      "properties": {
+        "capture_mode": {
+          "$ref": "#/$defs/AssistantCaptureMode"
+        },
+        "capture_target_id": {
+          "type": "string"
+        },
+        "capture_target_title": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "capture_mode"
+      ],
+      "type": "object"
+    },
+    "AssistantSetContextParams": {
+      "additionalProperties": false,
+      "properties": {
+        "session_id": {
+          "type": "string"
+        },
+        "workspace_id": {
+          "type": "string"
+        }
+      },
+      "type": "object"
+    },
+    "AssistantSetContextResult": {
+      "additionalProperties": false,
+      "type": "object"
+    },
+    "AssistantSource": {
+      "additionalProperties": false,
+      "properties": {
+        "title": {
+          "type": "string"
+        },
+        "url": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "title",
+        "url"
+      ],
+      "type": "object"
+    },
+    "AssistantStartParams": {
+      "additionalProperties": false,
+      "properties": {
+        "capture_mode": {
+          "$ref": "#/$defs/AssistantCaptureMode"
+        },
+        "capture_target_id": {
+          "type": "string"
+        },
+        "model_id": {
+          "type": "string"
+        },
+        "session_id": {
+          "type": "string"
+        },
+        "system_prompt": {
+          "type": "string"
+        },
+        "voice_name": {
+          "type": "string"
+        },
+        "workspace_id": {
+          "type": "string"
+        }
+      },
+      "type": "object"
+    },
+    "AssistantStartResult": {
+      "additionalProperties": false,
+      "properties": {
+        "model_id": {
+          "type": "string"
+        },
+        "state": {
+          "$ref": "#/$defs/AssistantState"
+        },
+        "voice_name": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "state",
+        "model_id",
+        "voice_name"
+      ],
+      "type": "object"
+    },
+    "AssistantState": {
+      "enum": [
+        "idle",
+        "connecting",
+        "connected",
+        "error"
+      ],
+      "type": "string"
+    },
+    "AssistantStatusParams": {
+      "additionalProperties": false,
+      "type": "object"
+    },
+    "AssistantStatusResult": {
+      "additionalProperties": false,
+      "properties": {
+        "capture_mode": {
+          "$ref": "#/$defs/AssistantCaptureMode"
+        },
+        "capture_target_id": {
+          "type": "string"
+        },
+        "capture_target_title": {
+          "type": "string"
+        },
+        "error": {
+          "type": "string"
+        },
+        "has_gemini_key": {
+          "type": "boolean"
+        },
+        "model_id": {
+          "type": "string"
+        },
+        "state": {
+          "$ref": "#/$defs/AssistantState"
+        },
+        "voice_name": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "state",
+        "model_id",
+        "voice_name",
+        "capture_mode",
+        "has_gemini_key"
+      ],
+      "type": "object"
+    },
+    "AssistantStopParams": {
+      "additionalProperties": false,
+      "type": "object"
+    },
+    "AssistantStopResult": {
+      "additionalProperties": false,
+      "properties": {
+        "state": {
+          "$ref": "#/$defs/AssistantState"
+        }
+      },
+      "required": [
+        "state"
+      ],
+      "type": "object"
+    },
+    "AssistantToolStatus": {
+      "enum": [
+        "running",
+        "completed",
+        "failed"
+      ],
+      "type": "string"
+    },
+    "AssistantUpdate": {
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "properties": {
+            "capture_mode": {
+              "$ref": "#/$defs/AssistantCaptureMode"
+            },
+            "capture_target_id": {
+              "type": "string"
+            },
+            "capture_target_title": {
+              "type": "string"
+            },
+            "error": {
+              "type": "string"
+            },
+            "model_id": {
+              "type": "string"
+            },
+            "state": {
+              "$ref": "#/$defs/AssistantState"
+            },
+            "type": {
+              "const": "state_changed",
+              "type": "string"
+            },
+            "voice_name": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "state",
+            "model_id",
+            "voice_name",
+            "capture_mode"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "pcm24k_base64": {
+              "description": "Base64-encoded 16-bit signed little-endian mono PCM at 24 kHz.",
+              "type": "string"
+            },
+            "type": {
+              "const": "audio_chunk",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "pcm24k_base64"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "type": {
+              "const": "interrupted",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "finished": {
+              "type": "boolean"
+            },
+            "text": {
+              "type": "string"
+            },
+            "type": {
+              "const": "input_transcript",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "text",
+            "finished"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "finished": {
+              "type": "boolean"
+            },
+            "text": {
+              "type": "string"
+            },
+            "type": {
+              "const": "output_transcript",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "text",
+            "finished"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "type": {
+              "const": "turn_complete",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "data_base64": {
+              "type": "string"
+            },
+            "height": {
+              "$ref": "#/$defs/SafeU64"
+            },
+            "mime_type": {
+              "type": "string"
+            },
+            "source_title": {
+              "type": "string"
+            },
+            "type": {
+              "const": "screen_frame",
+              "type": "string"
+            },
+            "width": {
+              "$ref": "#/$defs/SafeU64"
+            }
+          },
+          "required": [
+            "type",
+            "mime_type",
+            "data_base64",
+            "width",
+            "height",
+            "source_title"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "call_id": {
+              "type": "string"
+            },
+            "name": {
+              "type": "string"
+            },
+            "status": {
+              "$ref": "#/$defs/AssistantToolStatus"
+            },
+            "summary": {
+              "type": "string"
+            },
+            "type": {
+              "const": "tool_activity",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "call_id",
+            "name",
+            "status",
+            "summary"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "sources": {
+              "items": {
+                "$ref": "#/$defs/AssistantSource"
+              },
+              "type": "array"
+            },
+            "type": {
+              "const": "grounding_sources",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "sources"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "AssistantUpdateNotification": {
+      "additionalProperties": false,
+      "properties": {
+        "seq": {
+          "$ref": "#/$defs/SafeU64"
+        },
+        "update": {
+          "$ref": "#/$defs/AssistantUpdate"
+        }
+      },
+      "required": [
+        "seq",
+        "update"
+      ],
+      "type": "object"
+    },
+    "AssistantWindowSource": {
+      "additionalProperties": false,
+      "properties": {
+        "height": {
+          "$ref": "#/$defs/SafeU64"
+        },
+        "id": {
+          "type": "string"
+        },
+        "title": {
+          "type": "string"
+        },
+        "width": {
+          "$ref": "#/$defs/SafeU64"
+        }
+      },
+      "required": [
+        "id",
+        "title",
+        "width",
+        "height"
+      ],
+      "type": "object"
+    },
     "AuthKind": {
       "oneOf": [
         {
@@ -1499,7 +2030,15 @@
         "vm/console",
         "vm/changes",
         "vm/diff",
-        "vm/sync_log"
+        "vm/sync_log",
+        "assistant/status",
+        "assistant/list_sources",
+        "assistant/start",
+        "assistant/stop",
+        "assistant/send_audio",
+        "assistant/send_text",
+        "assistant/set_capture",
+        "assistant/set_context"
       ],
       "type": "string"
     },

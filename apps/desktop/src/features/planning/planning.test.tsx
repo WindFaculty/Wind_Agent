@@ -182,7 +182,7 @@ test("checkpoint confirmation calls restore once per submit for each scope", asy
 });
 
 test("planning and checkpoint controls use labeled native keyboard controls", () => {
-  const pane = renderToStaticMarkup(<InfoPane workspaceId="w1" />);
+  const pane = renderToStaticMarkup(<InfoPane workspaceId="w1" modeOverride="inspector" />);
   expect(pane).toMatch(/<button[^>]*type="button"[^>]*role="tab"[^>]*aria-label="Checkpoint"/);
   const radios = renderToStaticMarkup(<RadioGroup label={vi.planning.modeLabel} options={vi.planning.modes}
     value="plan" onChange={() => {}} />);

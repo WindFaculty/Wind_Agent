@@ -47,8 +47,7 @@ pub(crate) async fn stream(
         let headers = ws_req.headers_mut();
         match provider.auth_for(Protocol::GeminiLive) {
             AuthKind::XGoogApiKey => {
-                let value = HeaderValue::from_str(key.as_str())
-                    .map_err(|_| GatewayError::Auth)?;
+                let value = HeaderValue::from_str(key.as_str()).map_err(|_| GatewayError::Auth)?;
                 headers.insert(HeaderName::from_static("x-goog-api-key"), value);
             }
             AuthKind::Bearer => {
@@ -57,8 +56,7 @@ pub(crate) async fn stream(
                 headers.insert(AUTHORIZATION, value);
             }
             AuthKind::XApiKey => {
-                let value = HeaderValue::from_str(key.as_str())
-                    .map_err(|_| GatewayError::Auth)?;
+                let value = HeaderValue::from_str(key.as_str()).map_err(|_| GatewayError::Auth)?;
                 headers.insert(HeaderName::from_static("x-api-key"), value);
             }
             AuthKind::None => {}

@@ -392,6 +392,8 @@ pub struct HostState {
     pub usage_calls: Arc<Mutex<HashMap<CallId, SessionId>>>,
     /// Dịch vụ máy ảo agent (G6, ADR-G6-001).
     pub vm: Arc<crate::vm::VmService>,
+    /// Trợ lý ảo Gemini 4 Live.
+    pub assistant: Arc<crate::assistant::AssistantService>,
 }
 
 impl HostState {
@@ -628,6 +630,7 @@ impl HostState {
             recovery_started: AtomicBool::new(false),
             usage_calls: Arc::clone(&usage_calls),
             vm: vm_service,
+            assistant: Arc::new(crate::assistant::AssistantService::new()),
         });
         state.open_index_if_ready();
         state.seed_rate_limits_from_index();
@@ -1302,6 +1305,7 @@ impl HostState {
     pub async fn shutdown(&self) {
         self.log.log("shutdown_started", json!({}));
         self.shutdown.cancel();
+        self.assistant.stop(None).await;
         self.loopback.shutdown_all();
         let sessions: Vec<Arc<SessionActor>> = self
             .sessions

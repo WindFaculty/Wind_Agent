@@ -195,19 +195,21 @@ fn apply_google_error_value(value: &Value, notice: &mut RateLimitNotice) {
                         .get("quotaMetric")
                         .and_then(Value::as_str)
                         .map(str::to_string);
-                    let limit = item
-                        .get("quotaValue")
-                        .and_then(value_as_u64)
-                        .or_else(|| {
-                            item.get("description")
-                                .and_then(Value::as_str)
-                                .and_then(parse_message_limit)
-                        });
+                    let limit = item.get("quotaValue").and_then(value_as_u64).or_else(|| {
+                        item.get("description")
+                            .and_then(Value::as_str)
+                            .and_then(parse_message_limit)
+                    });
                     let model = item
                         .get("quotaDimensions")
                         .and_then(|d| d.get("model"))
                         .and_then(Value::as_str)
-                        .map(|m| m.trim().strip_prefix("models/").unwrap_or(m.trim()).to_string())
+                        .map(|m| {
+                            m.trim()
+                                .strip_prefix("models/")
+                                .unwrap_or(m.trim())
+                                .to_string()
+                        })
                         .filter(|m| !m.is_empty());
                     let dimension = classify_quota_dimension(
                         quota_id.as_deref(),
@@ -413,7 +415,10 @@ fn detect_tier(
         message
     )
     .to_ascii_lowercase();
-    if combined.contains("freetier") || combined.contains("free_tier") || combined.contains("free tier") {
+    if combined.contains("freetier")
+        || combined.contains("free_tier")
+        || combined.contains("free tier")
+    {
         return Some("Free Tier".to_string());
     }
     if combined.contains("tier3") || combined.contains("tier_3") || combined.contains("tier 3") {
@@ -630,11 +635,7 @@ impl RateLimitTracker {
 
     /// Reconciles persisted Pacific-day counts with SQLite `model_calls` totals
     /// at startup so previously recorded calls are immediately reflected in RPD/TPD.
-    pub fn seed_daily_usage(
-        &self,
-        day_key: &str,
-        rows: &[(ProviderId, ModelId, u64, u64)],
-    ) {
+    pub fn seed_daily_usage(&self, day_key: &str, rows: &[(ProviderId, ModelId, u64, u64)]) {
         let mut state = self
             .state
             .lock()
@@ -700,10 +701,7 @@ impl RateLimitTracker {
         entry.tpd_used = entry.tpd_used.saturating_add(total_tokens);
         // A successful call clears stale zero-quota/cooldown markers.
         entry.zero_quota = false;
-        if entry
-            .cooldown_until_ms
-            .is_some_and(|until| until <= now_ms)
-        {
+        if entry.cooldown_until_ms.is_some_and(|until| until <= now_ms) {
             entry.cooldown_until_ms = None;
         }
         self.save_locked(&state.persisted);
@@ -807,7 +805,9 @@ impl RateLimitTracker {
             Some(window) => {
                 prune_rolling(window, now_ms);
                 let rpm = window.len() as u64;
-                let tpm = window.iter().fold(0u64, |acc, s| acc.saturating_add(s.tokens));
+                let tpm = window
+                    .iter()
+                    .fold(0u64, |acc, s| acc.saturating_add(s.tokens));
                 (rpm, tpm)
             }
             None => (0, 0),
@@ -947,7 +947,8 @@ mod tests {
         );
 
         // 2026-12-18 05:30:00 UTC is still 2026-12-17 21:30:00 PST!
-        let prev_day_ms = ((days_from_civil(2026, 12, 18) * 86_400 + 5 * 3_600 + 1800) as u64) * 1000;
+        let prev_day_ms =
+            ((days_from_civil(2026, 12, 18) * 86_400 + 5 * 3_600 + 1800) as u64) * 1000;
         assert_eq!(pacific_day_key(prev_day_ms), "2026-12-17");
     }
 

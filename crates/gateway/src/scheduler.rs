@@ -1034,13 +1034,8 @@ impl Gateway {
         protocol: Option<Protocol>,
         catalog_price: Option<&ModelPrice>,
     ) -> (Option<Price>, bool, bool) {
-        self.inner.price_flags(
-            provider_id,
-            model_id,
-            display_name,
-            protocol,
-            catalog_price,
-        )
+        self.inner
+            .price_flags(provider_id, model_id, display_name, protocol, catalog_price)
     }
 
     async fn probe(&self, provider_id: &ProviderId) -> Result<(), GatewayError> {
@@ -1826,9 +1821,11 @@ impl Inner {
             return None;
         }
         if self.breaker_open(reference)
-            || self
-                .rate_limits
-                .is_daily_exhausted(&reference.provider_id, &reference.model_id, unix_ms())
+            || self.rate_limits.is_daily_exhausted(
+                &reference.provider_id,
+                &reference.model_id,
+                unix_ms(),
+            )
         {
             return None;
         }
@@ -2089,9 +2086,11 @@ impl Inner {
             return None;
         }
         if self.breaker_open(reference)
-            || self
-                .rate_limits
-                .is_daily_exhausted(&reference.provider_id, &reference.model_id, unix_ms())
+            || self.rate_limits.is_daily_exhausted(
+                &reference.provider_id,
+                &reference.model_id,
+                unix_ms(),
+            )
         {
             return None;
         }

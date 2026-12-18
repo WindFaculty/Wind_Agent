@@ -76,9 +76,15 @@ pub fn request_body(request: &ModelRequest) -> Value {
 
     if !request.tools.is_empty() {
         body.insert("tools".into(), encode_tools(&request.tools));
-        body.insert("toolConfig".into(), encode_tool_choice(&request.tool_choice));
+        body.insert(
+            "toolConfig".into(),
+            encode_tool_choice(&request.tool_choice),
+        );
     } else if request.tool_choice != ToolChoice::Auto {
-        body.insert("toolConfig".into(), encode_tool_choice(&request.tool_choice));
+        body.insert(
+            "toolConfig".into(),
+            encode_tool_choice(&request.tool_choice),
+        );
     }
 
     let mut generation = Map::new();
@@ -203,7 +209,11 @@ fn encode_image(source: &ImageSource, media_type: &str) -> Option<Value> {
             if let Some(rest) = url.strip_prefix("data:")
                 && let Some((header, b64)) = rest.split_once(";base64,")
             {
-                let mime = if header.is_empty() { media_type } else { header };
+                let mime = if header.is_empty() {
+                    media_type
+                } else {
+                    header
+                };
                 return Some(json!({
                     "inlineData": {
                         "mimeType": mime,
@@ -249,8 +259,10 @@ pub(crate) fn encode_tools(tools: &[ToolSpec]) -> Value {
             let parameters = match &tool.kind {
                 ToolKindIr::Function => sanitize_schema(&tool.parameters),
                 ToolKindIr::Custom { format } => {
-                    let wrapped =
-                        crate::translate::apply_patch::custom_tool_as_function(tool, format.clone());
+                    let wrapped = crate::translate::apply_patch::custom_tool_as_function(
+                        tool,
+                        format.clone(),
+                    );
                     wrapped
                         .pointer("/function/parameters")
                         .map(sanitize_schema)

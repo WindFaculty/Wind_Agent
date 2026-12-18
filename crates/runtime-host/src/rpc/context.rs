@@ -22,7 +22,8 @@ use tokio::{
 use windagent_protocol::{
     JSON_RPC, Profile,
     v3::{
-        BROWSER_UPDATE, BrowserUpdate, DEFAULT_MAX_FRAME_BYTES, ErrorCode, HOST_UPDATE, HostUpdate,
+        ASSISTANT_UPDATE, AssistantUpdate, AssistantUpdateNotification, BROWSER_UPDATE,
+        BrowserUpdate, DEFAULT_MAX_FRAME_BYTES, ErrorCode, HOST_UPDATE, HostUpdate,
         HostUpdateNotification, IMPLICIT_CAPABILITY, LSP_STATUS, LspStatusNotification, MCP_STATUS,
         McpStatusNotification, RUNS_CHANGED, RpcError, RunsChangedNotification, SCHEDULES_CHANGED,
         SESSION_UPDATE, SKILLS_CHANGED, SafeU64, SchedulesChangedNotification,
@@ -137,6 +138,7 @@ pub struct Notifier {
     sender: FrameSender,
     host_seq: Arc<AtomicU64>,
     host_order: Arc<tokio::sync::Mutex<()>>,
+    assistant_seq: Arc<AtomicU64>,
 }
 
 impl Notifier {
@@ -145,6 +147,7 @@ impl Notifier {
             sender,
             host_seq: Arc::new(AtomicU64::new(0)),
             host_order: Arc::new(tokio::sync::Mutex::new(())),
+            assistant_seq: Arc::new(AtomicU64::new(0)),
         }
     }
 
@@ -169,6 +172,15 @@ impl Notifier {
 
     pub async fn notify_browser(&self, update: BrowserUpdate) {
         self.send(BROWSER_UPDATE, update).await;
+    }
+
+    pub async fn notify_assistant(&self, update: AssistantUpdate) {
+        let seq = self.assistant_seq.fetch_add(1, Ordering::SeqCst) + 1;
+        let notification = AssistantUpdateNotification {
+            seq: SafeU64::saturating(seq),
+            update,
+        };
+        self.send(ASSISTANT_UPDATE, notification).await;
     }
 
     #[allow(dead_code)] // consumed by later M3a phases.

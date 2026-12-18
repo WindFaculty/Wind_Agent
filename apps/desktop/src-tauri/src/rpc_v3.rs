@@ -25,12 +25,15 @@ use windagent_platform::job::Job;
 use windagent_protocol::{
     JSON_RPC,
     v3::{
-        APPROVALS_CHANGED, AcpAgentsListParams, AcpAgentsProbeParams, AcpRegistryParams,
-        ApprovalsDecideParams, ApprovalsListParams, BROWSER_UPDATE, BackgroundSetEnabledParams,
-        BlobReadParams, BrowserOpenProfileParams, BrowserRunParams, BrowserStatusParams,
-        BudgetsStatusParams, CAPABILITIES, ChangesetGetParams, ChangesetListParams,
-        ChangesetReviewParams, CheckpointDiffParams, CheckpointListParams, CheckpointRestoreParams,
-        ClientMethod, CredentialsDeleteParams, CredentialsPromptParams, CredentialsStatusParams,
+        APPROVALS_CHANGED, ASSISTANT_UPDATE, AcpAgentsListParams, AcpAgentsProbeParams,
+        AcpRegistryParams, ApprovalsDecideParams, ApprovalsListParams, AssistantListSourcesParams,
+        AssistantSendAudioParams, AssistantSendTextParams, AssistantSetCaptureParams,
+        AssistantSetContextParams, AssistantStartParams, AssistantStatusParams,
+        AssistantStopParams, BROWSER_UPDATE, BackgroundSetEnabledParams, BlobReadParams,
+        BrowserOpenProfileParams, BrowserRunParams, BrowserStatusParams, BudgetsStatusParams,
+        CAPABILITIES, ChangesetGetParams, ChangesetListParams, ChangesetReviewParams,
+        CheckpointDiffParams, CheckpointListParams, CheckpointRestoreParams, ClientMethod,
+        CredentialsDeleteParams, CredentialsPromptParams, CredentialsStatusParams,
         DEFAULT_MAX_FRAME_BYTES, ErrorCode, FsReadParams, FsSearchParams, FsTreeParams,
         FsWriteParams, HOST_UPDATE, HealthParams, HooksApproveParams, HooksListParams,
         HooksSetEnabledParams, HostStatusParams, InitializeResult, LSP_STATUS, LspInstallParams,
@@ -303,6 +306,14 @@ pub fn prepare_params(
         ClientMethod::SessionSteer => {
             typed_params::<windagent_protocol::v3::SessionSteerParams>(params)
         }
+        ClientMethod::AssistantStatus => typed_params::<AssistantStatusParams>(params),
+        ClientMethod::AssistantListSources => typed_params::<AssistantListSourcesParams>(params),
+        ClientMethod::AssistantStart => typed_params::<AssistantStartParams>(params),
+        ClientMethod::AssistantStop => typed_params::<AssistantStopParams>(params),
+        ClientMethod::AssistantSendAudio => typed_params::<AssistantSendAudioParams>(params),
+        ClientMethod::AssistantSendText => typed_params::<AssistantSendTextParams>(params),
+        ClientMethod::AssistantSetCapture => typed_params::<AssistantSetCaptureParams>(params),
+        ClientMethod::AssistantSetContext => typed_params::<AssistantSetContextParams>(params),
     }
 }
 
@@ -441,6 +452,7 @@ fn handle_message(message: Value, pending: &PendingRequests, sink: &Notification
             | SCHEDULES_CHANGED
             | RUNS_CHANGED
             | APPROVALS_CHANGED
+            | ASSISTANT_UPDATE
     ) {
         let params = message.get("params").cloned().unwrap_or(Value::Null);
         sink(json!({ "method": method, "params": params }));

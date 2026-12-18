@@ -56,6 +56,78 @@ export type RunState =
   "queued" | "running" | "needs_approval" | "done" | "failed" | "cancelled" | "interrupted";
 /**
  * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "AssistantCaptureMode".
+ */
+export type AssistantCaptureMode = "off" | "screen" | "window";
+/**
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "AssistantState".
+ */
+export type AssistantState = "idle" | "connecting" | "connected" | "error";
+/**
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "AssistantToolStatus".
+ */
+export type AssistantToolStatus = "running" | "completed" | "failed";
+/**
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "AssistantUpdate".
+ */
+export type AssistantUpdate =
+  | {
+      capture_mode: AssistantCaptureMode;
+      capture_target_id?: string;
+      capture_target_title?: string;
+      error?: string;
+      model_id: string;
+      state: AssistantState;
+      type: "state_changed";
+      voice_name: string;
+    }
+  | {
+      /**
+       * Base64-encoded 16-bit signed little-endian mono PCM at 24 kHz.
+       */
+      pcm24k_base64: string;
+      type: "audio_chunk";
+    }
+  | {
+      type: "interrupted";
+    }
+  | {
+      finished: boolean;
+      text: string;
+      type: "input_transcript";
+    }
+  | {
+      finished: boolean;
+      text: string;
+      type: "output_transcript";
+    }
+  | {
+      type: "turn_complete";
+    }
+  | {
+      data_base64: string;
+      height: SafeU64;
+      mime_type: string;
+      source_title: string;
+      type: "screen_frame";
+      width: SafeU64;
+    }
+  | {
+      call_id: string;
+      name: string;
+      status: AssistantToolStatus;
+      summary: string;
+      type: "tool_activity";
+    }
+  | {
+      sources: AssistantSource[];
+      type: "grounding_sources";
+    };
+/**
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
  * via the `definition` "AuthKind".
  */
 export type AuthKind = ("bearer" | "x-api-key" | "x-goog-api-key") | "none";
@@ -249,7 +321,15 @@ export type ClientMethod =
   | "vm/console"
   | "vm/changes"
   | "vm/diff"
-  | "vm/sync_log";
+  | "vm/sync_log"
+  | "assistant/status"
+  | "assistant/list_sources"
+  | "assistant/start"
+  | "assistant/stop"
+  | "assistant/send_audio"
+  | "assistant/send_text"
+  | "assistant/set_capture"
+  | "assistant/set_context";
 /**
  * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
  * via the `definition` "ContentBlock".
@@ -1194,6 +1274,166 @@ export interface ApprovalsListResult {
 export interface ApprovedHook {
   hash: string;
   hook_id: string;
+}
+/**
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "AssistantListSourcesParams".
+ */
+export interface AssistantListSourcesParams {}
+/**
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "AssistantListSourcesResult".
+ */
+export interface AssistantListSourcesResult {
+  screens: AssistantScreenSource[];
+  windows: AssistantWindowSource[];
+}
+/**
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "AssistantScreenSource".
+ */
+export interface AssistantScreenSource {
+  height: SafeU64;
+  id: string;
+  is_primary: boolean;
+  title: string;
+  width: SafeU64;
+}
+/**
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "AssistantWindowSource".
+ */
+export interface AssistantWindowSource {
+  height: SafeU64;
+  id: string;
+  title: string;
+  width: SafeU64;
+}
+/**
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "AssistantSendAudioParams".
+ */
+export interface AssistantSendAudioParams {
+  /**
+   * Base64-encoded 16-bit signed little-endian mono PCM at 16 kHz.
+   */
+  pcm16k_base64: string;
+}
+/**
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "AssistantSendAudioResult".
+ */
+export interface AssistantSendAudioResult {}
+/**
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "AssistantSendTextParams".
+ */
+export interface AssistantSendTextParams {
+  text: string;
+}
+/**
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "AssistantSendTextResult".
+ */
+export interface AssistantSendTextResult {}
+/**
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "AssistantSetCaptureParams".
+ */
+export interface AssistantSetCaptureParams {
+  mode: AssistantCaptureMode;
+  target_id?: string;
+}
+/**
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "AssistantSetCaptureResult".
+ */
+export interface AssistantSetCaptureResult {
+  capture_mode: AssistantCaptureMode;
+  capture_target_id?: string;
+  capture_target_title?: string;
+}
+/**
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "AssistantSetContextParams".
+ */
+export interface AssistantSetContextParams {
+  session_id?: string;
+  workspace_id?: string;
+}
+/**
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "AssistantSetContextResult".
+ */
+export interface AssistantSetContextResult {}
+/**
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "AssistantSource".
+ */
+export interface AssistantSource {
+  title: string;
+  url: string;
+}
+/**
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "AssistantStartParams".
+ */
+export interface AssistantStartParams {
+  capture_mode?: AssistantCaptureMode;
+  capture_target_id?: string;
+  model_id?: string;
+  session_id?: string;
+  system_prompt?: string;
+  voice_name?: string;
+  workspace_id?: string;
+}
+/**
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "AssistantStartResult".
+ */
+export interface AssistantStartResult {
+  model_id: string;
+  state: AssistantState;
+  voice_name: string;
+}
+/**
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "AssistantStatusParams".
+ */
+export interface AssistantStatusParams {}
+/**
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "AssistantStatusResult".
+ */
+export interface AssistantStatusResult {
+  capture_mode: AssistantCaptureMode;
+  capture_target_id?: string;
+  capture_target_title?: string;
+  error?: string;
+  has_gemini_key: boolean;
+  model_id: string;
+  state: AssistantState;
+  voice_name: string;
+}
+/**
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "AssistantStopParams".
+ */
+export interface AssistantStopParams {}
+/**
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "AssistantStopResult".
+ */
+export interface AssistantStopResult {
+  state: AssistantState;
+}
+/**
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "AssistantUpdateNotification".
+ */
+export interface AssistantUpdateNotification {
+  seq: SafeU64;
+  update: AssistantUpdate;
 }
 /**
  * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema

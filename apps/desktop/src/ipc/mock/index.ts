@@ -2496,6 +2496,98 @@ export function createMockHost(): HostClient {
       resolved: true,
     }),
 
+    "assistant/status": () => ({
+      state: "idle" as const,
+      model_id: "gemini-4-live",
+      voice_name: "Fola",
+      capture_mode: "off" as const,
+      has_gemini_key: Boolean(state.credentials.gemini),
+    }),
+    "assistant/list_sources": () => ({
+      screens: [
+        {
+          id: "monitor:0",
+          title: "Màn hình 1 · Chính (1920×1080)",
+          width: 1920,
+          height: 1080,
+          is_primary: true,
+        },
+      ],
+      windows: [
+        {
+          id: "window:1001",
+          title: "WindAgent V2",
+          width: 1280,
+          height: 800,
+        },
+      ],
+    }),
+    "assistant/start": (params) => {
+      const model_id = params.model_id ?? "gemini-4-live";
+      const voice_name = params.voice_name ?? "Fola";
+      const capture_mode = params.capture_mode ?? "off";
+      notify(state, {
+        method: "assistant/update",
+        params: {
+          seq: 1,
+          update: {
+            type: "state_changed",
+            state: "connected",
+            model_id,
+            voice_name,
+            capture_mode,
+            ...(params.capture_target_id ? { capture_target_id: params.capture_target_id } : {}),
+          },
+        },
+      });
+      return { state: "connected" as const, model_id, voice_name };
+    },
+    "assistant/stop": () => {
+      notify(state, {
+        method: "assistant/update",
+        params: {
+          seq: 2,
+          update: {
+            type: "state_changed",
+            state: "idle",
+            model_id: "gemini-4-live",
+            voice_name: "Fola",
+            capture_mode: "off",
+          },
+        },
+      });
+      return { state: "idle" as const };
+    },
+    "assistant/send_audio": () => ({}),
+    "assistant/send_text": (params) => {
+      notify(state, {
+        method: "assistant/update",
+        params: {
+          seq: 3,
+          update: {
+            type: "output_transcript",
+            text: `Trợ lý Gemini 4 Live đã nhận: "${params.text}"`,
+            finished: true,
+          },
+        },
+      });
+      notify(state, {
+        method: "assistant/update",
+        params: { seq: 4, update: { type: "turn_complete" } },
+      });
+      return {};
+    },
+    "assistant/set_capture": (params) => ({
+      capture_mode: params.mode,
+      ...(params.target_id ? { capture_target_id: params.target_id } : {}),
+      ...(params.mode === "screen"
+        ? { capture_target_title: "Màn hình 1 · Chính (1920×1080)" }
+        : params.mode === "window"
+          ? { capture_target_title: "WindAgent V2" }
+          : {}),
+    }),
+    "assistant/set_context": () => ({}),
+
     "browser/status": () => {
       if (state.browserRuns.size === 0) {
         return {

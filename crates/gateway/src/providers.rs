@@ -168,7 +168,8 @@ impl Provider {
         if is_opencode_inference_subpath(path, "/inference/go") {
             return Some(format!("{origin}/inference/go"));
         }
-        let opencode_hint = self.id.as_str().starts_with("opencode") || is_opencode_host(&self.base_url);
+        let opencode_hint =
+            self.id.as_str().starts_with("opencode") || is_opencode_host(&self.base_url);
         if opencode_hint && is_opencode_inference_subpath(path, "/inference") {
             return Some(format!("{origin}/inference"));
         }
@@ -182,7 +183,8 @@ impl Provider {
         let url = reqwest::Url::parse(self.base_url.trim()).ok()?;
         let origin = url_origin(&url)?;
         let path = url.path().trim_end_matches('/');
-        let opencode_hint = self.id.as_str().starts_with("opencode") || is_opencode_host(&self.base_url);
+        let opencode_hint =
+            self.id.as_str().starts_with("opencode") || is_opencode_host(&self.base_url);
         if opencode_hint && matches!(path, "/zen" | "/zen/v1") {
             return Some(format!("{origin}/zen/v1"));
         }
@@ -467,9 +469,7 @@ impl Provider {
                     format!("{base}/v1/models")
                 }
             }
-            Protocol::GeminiGenerateContent
-            | Protocol::GeminiLive
-            | Protocol::GeminiDecisions => {
+            Protocol::GeminiGenerateContent | Protocol::GeminiLive | Protocol::GeminiDecisions => {
                 if base.ends_with("/v1beta") || base.ends_with("/v1") {
                     format!("{base}/models")
                 } else {
@@ -490,9 +490,7 @@ impl Provider {
     pub fn probe_url_for(&self, protocol: Protocol) -> String {
         match protocol {
             Protocol::Ollama => format!("{}/api/version", self.ollama_base_url()),
-            Protocol::GeminiGenerateContent
-            | Protocol::GeminiLive
-            | Protocol::GeminiDecisions => {
+            Protocol::GeminiGenerateContent | Protocol::GeminiLive | Protocol::GeminiDecisions => {
                 format!("{}?pageSize=1", self.models_url_for(protocol))
             }
             Protocol::OpenaiChat | Protocol::OpenaiResponses | Protocol::AnthropicMessages => {
@@ -518,9 +516,8 @@ fn is_google_genai_host(base_url: &str) -> bool {
     let Ok(url) = reqwest::Url::parse(base_url.trim()) else {
         return false;
     };
-    url.host_str().is_some_and(|host| {
-        host.eq_ignore_ascii_case("generativelanguage.googleapis.com")
-    })
+    url.host_str()
+        .is_some_and(|host| host.eq_ignore_ascii_case("generativelanguage.googleapis.com"))
 }
 
 fn is_opencode_host(base_url: &str) -> bool {

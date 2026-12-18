@@ -55,7 +55,9 @@ pub(crate) async fn stream(
         },
     };
     let parsed: Value = serde_json::from_str(&raw).map_err(|error| {
-        GatewayError::Network(format!("invalid Gemini Decisions response payload: {error}"))
+        GatewayError::Network(format!(
+            "invalid Gemini Decisions response payload: {error}"
+        ))
     })?;
     let formatted = serde_json::to_string_pretty(&parsed).unwrap_or(raw);
 

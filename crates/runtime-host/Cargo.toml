@@ -10,6 +10,7 @@ publish.workspace = true
 g2-test-directives = []
 
 [dependencies]
+async-tungstenite.workspace = true
 flate2.workspace = true
 futures-util.workspace = true
 jiff.workspace = true

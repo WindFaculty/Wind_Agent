@@ -4,6 +4,7 @@
 //! (`crates/protocol/schema/protocol.v3.schema.json`) and the generated
 //! TypeScript (`apps/desktop/src/generated/protocol.ts`).
 
+pub mod assistant;
 pub mod browser;
 pub mod budgets;
 pub mod changeset;
@@ -29,6 +30,7 @@ pub mod usage;
 pub mod vm;
 pub mod workspace;
 
+pub use assistant::*;
 pub use browser::*;
 pub use budgets::*;
 pub use changeset::*;
@@ -288,6 +290,22 @@ pub enum ClientMethod {
     VmDiff,
     #[serde(rename = "vm/sync_log")]
     VmSyncLog,
+    #[serde(rename = "assistant/status")]
+    AssistantStatus,
+    #[serde(rename = "assistant/list_sources")]
+    AssistantListSources,
+    #[serde(rename = "assistant/start")]
+    AssistantStart,
+    #[serde(rename = "assistant/stop")]
+    AssistantStop,
+    #[serde(rename = "assistant/send_audio")]
+    AssistantSendAudio,
+    #[serde(rename = "assistant/send_text")]
+    AssistantSendText,
+    #[serde(rename = "assistant/set_capture")]
+    AssistantSetCapture,
+    #[serde(rename = "assistant/set_context")]
+    AssistantSetContext,
 }
 
 impl ClientMethod {
@@ -408,6 +426,14 @@ impl ClientMethod {
             Self::VmChanges => VM_CHANGES,
             Self::VmDiff => VM_DIFF,
             Self::VmSyncLog => VM_SYNC_LOG,
+            Self::AssistantStatus => ASSISTANT_STATUS,
+            Self::AssistantListSources => ASSISTANT_LIST_SOURCES,
+            Self::AssistantStart => ASSISTANT_START,
+            Self::AssistantStop => ASSISTANT_STOP,
+            Self::AssistantSendAudio => ASSISTANT_SEND_AUDIO,
+            Self::AssistantSendText => ASSISTANT_SEND_TEXT,
+            Self::AssistantSetCapture => ASSISTANT_SET_CAPTURE,
+            Self::AssistantSetContext => ASSISTANT_SET_CONTEXT,
         }
     }
 
@@ -535,6 +561,14 @@ pub const fn capability_for(method: ClientMethod) -> &'static str {
         | ClientMethod::VmChanges
         | ClientMethod::VmDiff
         | ClientMethod::VmSyncLog => "vm",
+        ClientMethod::AssistantStatus
+        | ClientMethod::AssistantListSources
+        | ClientMethod::AssistantStart
+        | ClientMethod::AssistantStop
+        | ClientMethod::AssistantSendAudio
+        | ClientMethod::AssistantSendText
+        | ClientMethod::AssistantSetCapture
+        | ClientMethod::AssistantSetContext => "assistant",
     }
 }
 
@@ -659,6 +693,14 @@ mod tests {
             ClientMethod::VmChanges,
             ClientMethod::VmDiff,
             ClientMethod::VmSyncLog,
+            ClientMethod::AssistantStatus,
+            ClientMethod::AssistantListSources,
+            ClientMethod::AssistantStart,
+            ClientMethod::AssistantStop,
+            ClientMethod::AssistantSendAudio,
+            ClientMethod::AssistantSendText,
+            ClientMethod::AssistantSetCapture,
+            ClientMethod::AssistantSetContext,
         ];
         let mut names = std::collections::HashSet::new();
         for method in methods {
@@ -675,6 +717,6 @@ mod tests {
                 method.as_str()
             );
         }
-        assert_eq!(names.len(), 114);
+        assert_eq!(names.len(), 122);
     }
 }

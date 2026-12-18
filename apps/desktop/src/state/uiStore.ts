@@ -15,6 +15,8 @@ export type ActivityView =
 
 export type InfoTab = "changes" | "plan" | "subagents" | "browser" | "context" | "checkpoints" | "vm";
 
+export type InfoMode = "assistant" | "inspector";
+
 export type CentreTabKind =
   | "session"
   | "file"
@@ -65,6 +67,7 @@ export interface WorkspaceLayout {
   infoVisible: boolean;
   infoSize: number;
   autoSize?: boolean;
+  infoMode?: InfoMode;
   infoTab: InfoTab;
   groups: CentreGroup[];
   focusedGroup: number;
@@ -100,6 +103,7 @@ export interface UiStoreState extends WorkspaceLayout {
   toggleInfo(): void;
   setInfoVisible(visible: boolean): void;
   setInfoSize(size: number): void;
+  setInfoMode(mode: InfoMode): void;
   setInfoTab(tab: InfoTab): void;
   setTheme(theme: ThemeSetting): void;
   setDensity(density: DensitySetting): void;
@@ -153,6 +157,7 @@ const ACTIVITIES: ActivityView[] = [
   "settings",
 ];
 const INFO_TABS: InfoTab[] = ["changes", "plan", "subagents", "browser", "context", "checkpoints", "vm"];
+const INFO_MODES: InfoMode[] = ["assistant", "inspector"];
 const TAB_KINDS: CentreTabKind[] = [
   "session",
   "file",
@@ -183,6 +188,7 @@ export function defaultWorkspaceLayout(): WorkspaceLayout {
     infoVisible: true,
     infoSize: INFO_DEFAULT,
     autoSize: true,
+    infoMode: "assistant",
     infoTab: "changes",
     groups: [{ tabs: [] }],
     focusedGroup: 0,
@@ -261,6 +267,9 @@ export function normalizeWorkspaceLayout(value: unknown): WorkspaceLayout {
       typeof value.infoVisible === "boolean" ? value.infoVisible : base.infoVisible,
     infoSize: clampInfoSize(typeof value.infoSize === "number" ? value.infoSize : base.infoSize),
     autoSize: value.autoSize === true,
+    infoMode: INFO_MODES.includes(value.infoMode as InfoMode)
+      ? (value.infoMode as InfoMode)
+      : "assistant",
     infoTab: INFO_TABS.includes(value.infoTab as InfoTab)
       ? (value.infoTab as InfoTab)
       : base.infoTab,
@@ -331,6 +340,7 @@ function layoutOf(state: UiStoreState): WorkspaceLayout {
     infoVisible: state.infoVisible,
     infoSize: state.infoSize,
     autoSize: state.autoSize,
+    infoMode: state.infoMode ?? "assistant",
     infoTab: state.infoTab,
     groups: state.groups,
     focusedGroup: state.focusedGroup,
@@ -516,8 +526,12 @@ export const useUiStore = create<UiStoreState>()((set, get) => ({
     set(withLayout(get(), { infoSize: clampInfoSize(size), autoSize: false }));
   },
 
+  setInfoMode(mode) {
+    set(withLayout(get(), { infoMode: mode }));
+  },
+
   setInfoTab(tab) {
-    set(withLayout(get(), { infoTab: tab }));
+    set(withLayout(get(), { infoMode: "inspector", infoTab: tab }));
   },
 
   setTheme(theme) {

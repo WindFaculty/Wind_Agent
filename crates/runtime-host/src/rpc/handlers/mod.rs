@@ -3,12 +3,13 @@
 //! Every capability group is registered when it is implemented. Later phases
 //! extend [`router`] with their own handlers.
 
+mod assistant;
 mod changeset;
 mod files;
 mod m3a;
 mod m3b;
 mod misc;
-mod session;
+pub(crate) mod session;
 pub(crate) mod skills;
 mod vm;
 mod vm_live;
@@ -71,6 +72,7 @@ pub(crate) fn router() -> (Router, Vec<String>) {
     register_group(&mut router, vm::register);
     register_group(&mut router, vm_live::register);
     register_group(&mut router, vm_sync::register);
+    register_group(&mut router, assistant::register);
 
     #[cfg(feature = "g2-test-directives")]
     router.register(
