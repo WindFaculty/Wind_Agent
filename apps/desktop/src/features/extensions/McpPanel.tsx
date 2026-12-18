@@ -16,6 +16,7 @@ import type { McpServerState, McpServerView } from "../../generated/protocol";
 import { vi } from "../../i18n/vi";
 import { activeHost } from "../../state/runtime";
 import { useHostStore } from "../../state/hostStore";
+import { Select } from "../../ui/Select";
 import { activateOnEnter } from "../planning/RadioGroup";
 import { ModalDialog } from "./ModalDialog";
 import {
@@ -204,18 +205,14 @@ export function McpServerForm({
         </label>
         <label>
           <span>{vi.mcp.transportLabel}</span>
-          <select
+          <Select<"stdio" | "http">
             value={draft.transportType}
-            onChange={(event) =>
-              onChange({
-                ...draft,
-                transportType: event.target.value as "stdio" | "http",
-              })
-            }
-          >
-            <option value="stdio">{vi.mcp.transport.stdio}</option>
-            <option value="http">{vi.mcp.transport.http}</option>
-          </select>
+            options={[
+              { value: "stdio", label: vi.mcp.transport.stdio },
+              { value: "http", label: vi.mcp.transport.http },
+            ]}
+            onChange={(transportType) => onChange({ ...draft, transportType })}
+          />
         </label>
         {draft.transportType === "stdio" ? (
           <>

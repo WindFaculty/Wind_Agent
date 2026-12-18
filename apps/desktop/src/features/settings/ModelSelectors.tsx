@@ -3,6 +3,7 @@ import { vi } from "../../i18n/vi";
 import { activeHost } from "../../state/runtime";
 import { useEnabledModels, useDisabledKeys } from "../../state/catalogStore";
 import { useSettingsStore } from "../../state/settingsStore";
+import { Select } from "../../ui/Select";
 
 export function modelKey(model: ModelRef): string {
   return `${model.provider_id}|${model.model_id}`;
@@ -39,48 +40,55 @@ export function ModelSelectors() {
     <div className="model-selectors">
       <label>
         <span>{vi.settings.defaultModel}</span>
-        <select
+        <Select
           value={defaultValue}
-          onChange={(event) => {
-            const model = parseModelKey(event.target.value);
+          disabled={models.length === 0}
+          options={
+            models.length === 0
+              ? [{ value: "", label: vi.chat.noModel }]
+              : models.map((model) => ({
+                  value: modelKey(model),
+                  label: model.display_name,
+                  description: model.provider_id,
+                }))
+          }
+          onChange={(next) => {
+            const model = parseModelKey(next);
             if (model) update({ default_model: model });
           }}
-          disabled={models.length === 0}
-        >
-          {models.length === 0 ? <option value="">{vi.chat.noModel}</option> : null}
-          {models.map((model) => (
-            <option key={modelKey(model)} value={modelKey(model)}>
-              {model.display_name}
-            </option>
-          ))}
-        </select>
+        />
       </label>
       <label>
         <span>{vi.settings.summaryModel}</span>
-        <select
+        <Select
           value={settings.summary_model ? modelKey(settings.summary_model) : ""}
-          onChange={(event) => {
-            if (event.target.value === "") {
+          disabled={models.length === 0}
+          options={[
+            { value: "", label: vi.settings.summaryModelCurrent },
+            ...(settings.summary_model && disabled.has(modelKey(settings.summary_model))
+              ? [
+                  {
+                    value: modelKey(settings.summary_model),
+                    label: `${settings.summary_model.model_id} · ${vi.models.disabled}`,
+                    disabled: true,
+                  },
+                ]
+              : []),
+            ...models.map((model) => ({
+              value: modelKey(model),
+              label: model.display_name,
+              description: model.provider_id,
+            })),
+          ]}
+          onChange={(next) => {
+            if (next === "") {
               update({ summary_model: undefined });
               return;
             }
-            const model = parseModelKey(event.target.value);
+            const model = parseModelKey(next);
             if (model) update({ summary_model: model });
           }}
-          disabled={models.length === 0}
-        >
-          <option value="">{vi.settings.summaryModelCurrent}</option>
-          {settings.summary_model && disabled.has(modelKey(settings.summary_model)) && (
-            <option disabled value={modelKey(settings.summary_model)}>
-              {settings.summary_model.model_id} · {vi.models.disabled}
-            </option>
-          )}
-          {models.map((model) => (
-            <option key={modelKey(model)} value={modelKey(model)}>
-              {model.display_name}
-            </option>
-          ))}
-        </select>
+        />
       </label>
     </div>
   );

@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { activeHost } from "../../state/runtime";
+import { Select, type SelectOption } from "../../ui/Select";
 import { formatBytes, useVmStatus, type VmAction, type VmNetworkPreset } from "./useVmStatus";
 import { VmScreen } from "./VmScreen";
 import { vmScreenText } from "./vmScreenText";
@@ -29,6 +30,12 @@ function Sparkline({ values, max }: { values: number[]; max: number }) {
     </svg>
   );
 }
+
+const PRESET_OPTIONS: SelectOption<VmNetworkPreset>[] = [
+  { value: "default", label: vmText.presetDefault, tone: "accent" },
+  { value: "proxy_only", label: vmText.presetProxyOnly, tone: "warn" },
+  { value: "offline", label: vmText.presetOffline, tone: "muted" },
+];
 
 const STATE_LABEL: Record<string, string> = {
   creating: vmText.creating,
@@ -348,15 +355,11 @@ function VmOverview({ sessionId }: { sessionId: string }) {
             </button>
             <label className="vm-field">
               <span className="vm-field-label">{vmText.preset}</span>
-              <select
-                className="vm-select"
+              <Select<VmNetworkPreset>
                 value={preset}
-                onChange={(e) => setPreset(e.target.value as VmNetworkPreset)}
-              >
-                <option value="default">{vmText.presetDefault}</option>
-                <option value="proxy_only">{vmText.presetProxyOnly}</option>
-                <option value="offline">{vmText.presetOffline}</option>
-              </select>
+                options={PRESET_OPTIONS}
+                onChange={setPreset}
+              />
             </label>
             <button
               type="button"

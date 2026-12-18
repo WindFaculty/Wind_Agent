@@ -897,6 +897,7 @@ fn protocol_str(protocol: windagent_protocol::v3::Protocol) -> &'static str {
         Protocol::OpenaiChat => "openai_chat",
         Protocol::OpenaiResponses => "openai_responses",
         Protocol::AnthropicMessages => "anthropic_messages",
+        Protocol::GeminiGenerateContent => "gemini_generate_content",
         Protocol::Ollama => "ollama",
     }
 }

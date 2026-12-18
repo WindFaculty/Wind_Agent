@@ -47,10 +47,17 @@ export function focusExplorer(target: "filter" | "workspace") {
   useUiStore.getState().showActivity("explorer");
   requestAnimationFrame(() => {
     if (target === "workspace") {
-      const switcher = document.querySelector<HTMLSelectElement>(".workspace-switcher select");
+      const switcher = document.querySelector<HTMLButtonElement>(
+        '.workspace-switcher [data-testid="workspace-switcher"]',
+      );
       switcher?.focus();
-      if (switcher && !switcher.disabled && navigator.userActivation.isActive) {
-        switcher.showPicker?.();
+      if (
+        switcher &&
+        !switcher.disabled &&
+        switcher.getAttribute("aria-expanded") !== "true" &&
+        navigator.userActivation.isActive
+      ) {
+        switcher.click();
       }
     } else {
       const filter = document.querySelector<HTMLInputElement>(".file-tree input");

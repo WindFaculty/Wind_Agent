@@ -227,6 +227,9 @@ fn open_window(app: &AppHandle, destination: Option<ManagerDestination>) {
     let handle = app.clone();
     let _ = app.run_on_main_thread(move || {
         if let Some(window) = handle.get_webview_window("main") {
+            let should_maximize = handle
+                .try_state::<crate::window_state::WindowStateStore>()
+                .is_some_and(|store| store.take_pending_maximize());
             restore_window(
                 || {
                     let _ = window.show();
@@ -235,6 +238,9 @@ fn open_window(app: &AppHandle, destination: Option<ManagerDestination>) {
                     let _ = window.unminimize();
                 },
                 || {
+                    if should_maximize {
+                        let _ = window.maximize();
+                    }
                     let _ = window.set_focus();
                 },
             );

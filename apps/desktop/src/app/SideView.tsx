@@ -4,6 +4,7 @@ import { vi } from "../i18n/vi";
 import { activeHost, closeWorkspace, ensureTree, openWorkspace } from "../state/runtime";
 import { useUiStore, type ActivityView } from "../state/uiStore";
 import { useWorkspaceStore } from "../state/workspaceStore";
+import { Select, type SelectItem } from "../ui/Select";
 import { BrowserSideView } from "../features/browser/BrowserSideView";
 import { ManagerView } from "../features/manager/ManagerView";
 import { ReviewList } from "../features/review/ReviewList";
@@ -26,9 +27,36 @@ function WorkspaceSwitcher({ workspaceId }: { workspaceId: string }) {
   const recent = useWorkspaceStore((state) => state.recent);
   const explorer = useUiStore((state) => state.activity === "explorer");
   const [busy, setBusy] = useState(false);
+  const [menuOpen, setMenuOpen] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const openIds = new Set(order);
   const closedRecent = recent.filter((workspace) => !openIds.has(workspace.workspace_id));
+  const workspaceItems: SelectItem[] = [
+    ...order.map((id) => ({
+      value: `open:${id}`,
+      label: workspaces[id]?.name ?? id,
+      testId: "workspace-option",
+      dataAttrs: { "data-workspace-id": id },
+    })),
+    ...(closedRecent.length > 0
+      ? [
+          {
+            label: vi.shell.recentWorkspace,
+            options: closedRecent.map((workspace) => ({
+              value: `recent:${workspace.workspace_id}`,
+              label: workspace.name,
+              testId: "workspace-recent-option",
+            })),
+          },
+        ]
+      : []),
+    {
+      value: "__open__",
+      label: vi.shell.openWorkspace,
+      icon: <FolderPlus size={14} aria-hidden="true" />,
+      dividerBefore: true,
+    },
+  ];
 
   async function refresh() {
     setBusy(true);
@@ -89,38 +117,24 @@ function WorkspaceSwitcher({ workspaceId }: { workspaceId: string }) {
 
   return (
     <div className="workspace-switcher">
-      <select
+      <Select
         data-testid="workspace-switcher"
         aria-label={vi.shell.workspaceSwitcher}
+        variant="ghost"
+        size="sm"
         value={`open:${workspaceId}`}
         disabled={busy}
-        onChange={(event) => void choose(event.target.value)}
-      >
-        {order.map((id) => (
-          <option
-            key={id}
-            value={`open:${id}`}
-            data-testid="workspace-option"
-            data-workspace-id={id}
-          >
-            {workspaces[id]?.name ?? id}
-          </option>
-        ))}
-        {closedRecent.length > 0 ? (
-          <optgroup label={vi.shell.recentWorkspace}>
-            {closedRecent.map((workspace) => (
-              <option
-                key={workspace.workspace_id}
-                value={`recent:${workspace.workspace_id}`}
-                data-testid="workspace-recent-option"
-              >
-                {workspace.name}
-              </option>
-            ))}
-          </optgroup>
-        ) : null}
-        <option value="__open__">{vi.shell.openWorkspace}</option>
-      </select>
+        options={workspaceItems}
+        onOpenChange={setMenuOpen}
+        onChange={(next) => void choose(next)}
+      />
+      {!menuOpen ? (
+        <span hidden aria-hidden="true">
+          {order.map((id) => (
+            <span key={id} data-testid="workspace-option" data-workspace-id={id} />
+          ))}
+        </span>
+      ) : null}
       <button
         type="button"
         className="ghost icon-button"

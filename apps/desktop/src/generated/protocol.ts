@@ -58,7 +58,7 @@ export type RunState =
  * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
  * via the `definition` "AuthKind".
  */
-export type AuthKind = ("bearer" | "x-api-key") | "none";
+export type AuthKind = ("bearer" | "x-api-key" | "x-goog-api-key") | "none";
 /**
  * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
  * via the `definition` "DecisionBackend".
@@ -533,7 +533,10 @@ export type ModeSource = "user" | "approve" | "execute";
  * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
  * via the `definition` "Protocol".
  */
-export type Protocol = ("openai_chat" | "openai_responses" | "anthropic_messages") | "ollama";
+export type Protocol =
+  | ("openai_chat" | "openai_responses" | "anthropic_messages")
+  | "gemini_generate_content"
+  | "ollama";
 /**
  * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
  * via the `definition` "ModelEffective".
@@ -2632,6 +2635,10 @@ export interface ProviderInfo {
   id: string;
   name: string;
   protocol: Protocol;
+  /**
+   * Ordered list of all protocols supported by this provider (primary first).
+   */
+  protocols?: Protocol[];
 }
 /**
  * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
@@ -2683,6 +2690,10 @@ export interface ProvidersUpsertParams {
   id: string;
   name: string;
   protocol: Protocol;
+  /**
+   * Additional or ordered protocols supported by this provider; primary `protocol` is always kept first.
+   */
+  protocols?: Protocol[];
 }
 /**
  * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema

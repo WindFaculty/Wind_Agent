@@ -123,6 +123,9 @@ pub struct ProviderInfo {
     pub id: ProviderId,
     pub name: String,
     pub protocol: Protocol,
+    /// Ordered list of all protocols supported by this provider (primary first).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub protocols: Vec<Protocol>,
     pub base_url: String,
     pub auth: AuthKind,
     pub builtin: bool,
@@ -144,6 +147,9 @@ pub struct ProvidersUpsertParams {
     pub id: ProviderId,
     pub name: String,
     pub protocol: Protocol,
+    /// Additional or ordered protocols supported by this provider; primary `protocol` is always kept first.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub protocols: Vec<Protocol>,
     pub base_url: String,
     pub auth: AuthKind,
 }

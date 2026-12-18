@@ -4,6 +4,7 @@ import type {
   SessionLoadResult,
   SessionSummary,
   StorageMode,
+  WorkspaceSummary,
 } from "../generated/protocol";
 import type { HostClient } from "../ipc/host";
 import { getHost } from "../ipc/host";
@@ -16,11 +17,75 @@ import { useManagerStore } from "./managerStore";
 import { useReviewStore } from "./reviewStore";
 import { lastUserContent, useSessionStore } from "./sessionStore";
 import { useSettingsStore } from "./settingsStore";
-import { useUiStore } from "./uiStore";
+import {
+  parseUiLayout,
+  serializeUiLayout,
+  useUiStore,
+  workspacesToRestore,
+} from "./uiStore";
 import { useWorkspaceStore } from "./workspaceStore";
 
 let client: HostClient | null = null;
 let started = false;
+let lastPersistedLayout: string | null = null;
+let pendingLayoutTimer: ReturnType<typeof setTimeout> | undefined;
+
+export function flushUiLayout(): void {
+  if (pendingLayoutTimer !== undefined) {
+    clearTimeout(pendingLayoutTimer);
+    pendingLayoutTimer = undefined;
+  }
+  const host = client;
+  const ui = useUiStore.getState();
+  if (!host || !ui.hydrated) return;
+  const json = serializeUiLayout(ui);
+  if (json === lastPersistedLayout) return;
+  lastPersistedLayout = json;
+  void useSettingsStore
+    .getState()
+    .updateFresh(host, (settings) => ({ ...settings, ui_layout: json }))
+    .catch(() => {
+      if (lastPersistedLayout === json) lastPersistedLayout = null;
+    });
+}
+
+export function startUiLayoutPersistence(): () => void {
+  const schedule = (): void => {
+    const ui = useUiStore.getState();
+    if (!ui.hydrated) return;
+    const json = serializeUiLayout(ui);
+    if (json === lastPersistedLayout) return;
+    if (pendingLayoutTimer !== undefined) clearTimeout(pendingLayoutTimer);
+    pendingLayoutTimer = setTimeout(() => {
+      pendingLayoutTimer = undefined;
+      flushUiLayout();
+    }, 400);
+  };
+  const unsubscribe = useUiStore.subscribe(schedule);
+  const onVisibilityChange = (): void => {
+    if (typeof document !== "undefined" && document.visibilityState === "hidden") {
+      flushUiLayout();
+    }
+  };
+  if (typeof window !== "undefined") {
+    window.addEventListener("pagehide", flushUiLayout);
+    window.addEventListener("beforeunload", flushUiLayout);
+  }
+  if (typeof document !== "undefined") {
+    document.addEventListener("visibilitychange", onVisibilityChange);
+  }
+  return () => {
+    unsubscribe();
+    if (typeof window !== "undefined") {
+      window.removeEventListener("pagehide", flushUiLayout);
+      window.removeEventListener("beforeunload", flushUiLayout);
+    }
+    if (typeof document !== "undefined") {
+      document.removeEventListener("visibilitychange", onVisibilityChange);
+    }
+    flushUiLayout();
+  };
+}
 
 export function activeHost(): HostClient {
   if (!client) throw new Error("Runtime host chưa kết nối");
@@ -150,6 +215,66 @@ function handleEnvelope(host: HostClient, envelope: Parameters<Parameters<HostCl
   }
 }
 
+export async function restoreOpenWorkspaces(
+  host: HostClient,
+  workspaces: WorkspaceSummary[],
+  uiLayoutJson: string | undefined,
+): Promise<string[]> {
+  const uiBefore = useUiStore.getState();
+  const managerWasOpen = !uiBefore.hydrated && uiBefore.activity === "manager" && uiBefore.sideVisible;
+  if (!uiBefore.hydrated) {
+    uiBefore.hydrate(uiLayoutJson);
+    if (managerWasOpen) useUiStore.getState().showActivity("manager");
+  }
+
+  const parsed = parseUiLayout(uiLayoutJson);
+  const alreadyOpen = workspaces
+    .filter((workspace) => workspace.is_open)
+    .map((workspace) => workspace.workspace_id);
+
+  if (alreadyOpen.length > 0) {
+    const activeId =
+      parsed.activeWorkspaceId && alreadyOpen.includes(parsed.activeWorkspaceId)
+        ? parsed.activeWorkspaceId
+        : alreadyOpen[0];
+    if (activeId) {
+      useWorkspaceStore.getState().setActive(activeId);
+      useUiStore.getState().setOpenWorkspaces(alreadyOpen, activeId);
+      if (managerWasOpen) useUiStore.getState().showActivity("manager");
+    }
+    return alreadyOpen;
+  }
+
+  const targetIds = workspacesToRestore(parsed);
+  if (targetIds.length === 0) return [];
+
+  const recentById = new Map(workspaces.map((workspace) => [workspace.workspace_id, workspace]));
+  const restoredIds: string[] = [];
+  for (const id of targetIds) {
+    const summary = recentById.get(id);
+    if (!summary) continue;
+    try {
+      const openedId = await openWorkspaceWith(host, summary.root, { syncUi: false });
+      if (!restoredIds.includes(openedId)) restoredIds.push(openedId);
+    } catch {
+      // Folder may have been moved or removed since the last session; skip it.
+    }
+  }
+
+  if (restoredIds.length > 0) {
+    const activeId =
+      parsed.activeWorkspaceId && restoredIds.includes(parsed.activeWorkspaceId)
+        ? parsed.activeWorkspaceId
+        : restoredIds[0]!;
+    useWorkspaceStore.getState().setActive(activeId);
+    useUiStore.getState().setOpenWorkspaces(restoredIds, activeId);
+    if (managerWasOpen) useUiStore.getState().showActivity("manager");
+  } else {
+    useUiStore.getState().setOpenWorkspaces([], undefined);
+  }
+  return restoredIds;
+}
+
 export async function startRuntime(): Promise<void> {
   if (started && useHostStore.getState().phase !== "disconnected") return;
   started = true;
@@ -161,7 +286,6 @@ export async function startRuntime(): Promise<void> {
     hostStore.setMode(host.mode);
     host.subscribe((envelope) => handleEnvelope(host, envelope));
     const status = await host.call("host/status", {});
-    hostStore.applyStatus(status);
     void useManagerStore.getState().refreshSummary(host);
     await useSettingsStore.getState().load(host);
     const [workspaces, models] = await Promise.all([
@@ -170,12 +294,33 @@ export async function startRuntime(): Promise<void> {
     ]);
     useWorkspaceStore.getState().setRecent(workspaces.workspaces);
     useCatalogStore.getState().setModels(models.models);
+    const alreadyOpen = new Set(
+      workspaces.workspaces
+        .filter((workspace) => workspace.is_open)
+        .map((workspace) => workspace.workspace_id),
+    );
+    const savedLayout = useSettingsStore.getState().settings.ui_layout;
+    const savedOpenIds = parseUiLayout(savedLayout).openWorkspaceIds;
+    const restoredIds = await restoreOpenWorkspaces(host, workspaces.workspaces, savedLayout);
+    const unchanged =
+      savedOpenIds !== undefined &&
+      savedOpenIds.length === restoredIds.length &&
+      savedOpenIds.every((id, index) => id === restoredIds[index]);
+    if (unchanged || (savedLayout === undefined && restoredIds.length === 0)) {
+      lastPersistedLayout = useUiStore.getState().hydrated
+        ? serializeUiLayout(useUiStore.getState())
+        : null;
+    } else {
+      lastPersistedLayout = null;
+      flushUiLayout();
+    }
+    hostStore.applyStatus(status);
     void host
       .call("mcp/list", {})
       .then((mcp) => hostStore.setMcpServers(mcp.servers))
       .catch(() => {});
     for (const workspace of workspaces.workspaces) {
-      if (workspace.is_open) void hydrateWorkspace(host, workspace.workspace_id);
+      if (alreadyOpen.has(workspace.workspace_id)) void hydrateWorkspace(host, workspace.workspace_id);
     }
   } catch (error) {
     started = false;
@@ -183,9 +328,18 @@ export async function startRuntime(): Promise<void> {
   }
 }
 
-export async function openWorkspaceWith(host: HostClient, path: string): Promise<string> {
+export async function openWorkspaceWith(
+  host: HostClient,
+  path: string,
+  options?: { syncUi?: boolean },
+): Promise<string> {
   const result = await host.call("workspace/open", { path });
   useWorkspaceStore.getState().upsert({ ...result, is_open: true });
+  if (options?.syncUi !== false) {
+    const wsState = useWorkspaceStore.getState();
+    useUiStore.getState().setOpenWorkspaces(wsState.order, result.workspace_id);
+    flushUiLayout();
+  }
   void hydrateSessions(host, result.workspace_id);
   void useReviewStore.getState().refresh(host, result.workspace_id).catch(() => {});
   await hydrateTree(host, result.workspace_id);
@@ -200,6 +354,9 @@ export async function closeWorkspace(workspaceId: string): Promise<void> {
   const host = activeHost();
   await host.call("workspace/close", { workspace_id: workspaceId });
   useWorkspaceStore.getState().removeOpen(workspaceId);
+  const wsState = useWorkspaceStore.getState();
+  useUiStore.getState().setOpenWorkspaces(wsState.order, wsState.activeWorkspaceId);
+  flushUiLayout();
 }
 
 export async function ensureTree(workspaceId: string, path: string): Promise<void> {

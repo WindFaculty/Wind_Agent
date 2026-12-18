@@ -131,7 +131,7 @@ async fn refresh_merges_ids_and_context_sizes_and_persists() {
     let added = entry(&entries, "mock-refresh", "new-model");
     assert_eq!(added.context_window, Some(200_000));
     assert_eq!(added.max_output_tokens, Some(8_000));
-    assert!(!added.supports_tools);
+    assert!(added.supports_tools);
 
     // The refresh is user-file state: a fresh gateway sees the same ids.
     let keys = Arc::new(MemoryCredentials::new());
@@ -232,6 +232,11 @@ fn custom_provider_upsert_and_remove_are_persisted() {
         id: provider_id.clone(),
         name: "First".into(),
         protocol: Protocol::OpenaiChat,
+        protocols: vec![
+            Protocol::OpenaiChat,
+            Protocol::OpenaiResponses,
+            Protocol::AnthropicMessages,
+        ],
         base_url: "http://127.0.0.1:1234/v1".into(),
         auth: AuthKind::Bearer,
         include_usage: true,
@@ -266,4 +271,151 @@ fn custom_provider_upsert_and_remove_are_persisted() {
             .iter()
             .all(|provider| provider.id != provider_id)
     );
+}
+
+#[tokio::test]
+async fn refresh_parses_pricing_free_hints_and_capabilities_and_supports_auto_routing() {
+    use axum::Router;
+    use axum::http::{StatusCode, header};
+    use axum::response::Response;
+    use axum::routing::get;
+    use windagent_gateway::AutoResolveInput;
+
+    let app = Router::new().route(
+        "/v1/models",
+        get(|| async {
+            Response::builder()
+                .status(StatusCode::OK)
+                .header(header::CONTENT_TYPE, "application/json")
+                .body(axum::body::Body::from(
+                    json!({
+                        "data": [
+                            {
+                                "id": "priced-free",
+                                "name": "Priced Zero",
+                                "context_length": 131072,
+                                "pricing": { "prompt": "0", "completion": "0" },
+                                "supported_parameters": ["tools", "reasoning"]
+                            },
+                            {
+                                "id": "priced-paid",
+                                "name": "Priced Paid",
+                                "context_window": 200000,
+                                "max_output_tokens": 16384,
+                                "pricing": { "prompt": "0.0000025", "completion": "0.00001" },
+                                "capabilities": { "tools": false, "reasoning": true }
+                            },
+                            {
+                                "id": "glm-5.3-flash-free",
+                                "name": "GLM 5.3 Flash Free",
+                                "context_length": 128000
+                            },
+                            {
+                                "id": "glm-5.3-alias",
+                                "name": "GLM 5.3 Flash Free"
+                            },
+                            {
+                                "id": "paid-with-free-label",
+                                "name": "Promo Free",
+                                "pricing": { "prompt": "0.000001", "completion": "0.000002" }
+                            },
+                            {
+                                "id": "text-embedding-3-large",
+                                "name": "Embedding Large"
+                            }
+                        ]
+                    })
+                    .to_string(),
+                ))
+                .unwrap()
+        }),
+    );
+
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    let task = tokio::spawn(async move {
+        axum::serve(listener, app).await.unwrap();
+    });
+
+    let temp = TempDir::new();
+    let path = temp.path.join("catalog").join("models.user.json");
+    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+    let provider_id = ProviderId::new("kiraai");
+    std::fs::write(
+        &path,
+        json!({
+            "providers": [{
+                "id": provider_id.as_str(),
+                "name": "KiraAI",
+                "protocol": "openai_chat",
+                "base_url": format!("http://{addr}/v1"),
+                "auth": "bearer"
+            }],
+            "models": []
+        })
+        .to_string(),
+    )
+    .unwrap();
+
+    let keys = Arc::new(MemoryCredentials::new());
+    keys.insert(&provider_id, "test-key");
+    let gateway = build_gateway(path, keys);
+    let merged = gateway.refresh(&provider_id).await.expect("refresh");
+    assert_eq!(merged, 6);
+
+    let entries = gateway.list();
+
+    let priced_free = entry(&entries, "kiraai", "priced-free");
+    assert!(priced_free.free);
+    assert!(priced_free.supports_tools);
+    assert!(priced_free.supports_reasoning);
+    assert_eq!(
+        priced_free.price.as_ref().map(|p| (p.input_usd_per_mtok.as_str(), p.output_usd_per_mtok.as_str())),
+        Some(("0", "0"))
+    );
+
+    let priced_paid = entry(&entries, "kiraai", "priced-paid");
+    assert!(!priced_paid.free);
+    assert!(!priced_paid.supports_tools);
+    assert!(priced_paid.supports_reasoning);
+    assert_eq!(priced_paid.max_output_tokens, Some(16_384));
+    assert_eq!(
+        priced_paid.price.as_ref().map(|p| (p.input_usd_per_mtok.as_str(), p.output_usd_per_mtok.as_str())),
+        Some(("2.5", "10"))
+    );
+
+    let glm_free = entry(&entries, "kiraai", "glm-5.3-flash-free");
+    assert!(glm_free.free);
+    assert!(glm_free.supports_tools);
+    assert!(!glm_free.supports_reasoning);
+
+    let alias_free = entry(&entries, "kiraai", "glm-5.3-alias");
+    assert!(alias_free.free);
+    assert!(alias_free.supports_tools);
+
+    // Explicit non-zero price takes precedence over "Free" in display name.
+    let paid_with_free_label = entry(&entries, "kiraai", "paid-with-free-label");
+    assert!(!paid_with_free_label.free);
+    assert_eq!(
+        paid_with_free_label.price.as_ref().map(|p| p.input_usd_per_mtok.as_str()),
+        Some("1")
+    );
+
+    let embedding = entry(&entries, "kiraai", "text-embedding-3-large");
+    assert!(!embedding.supports_tools);
+
+    // Refreshed free chat models are immediately eligible for Auto Model with tools.
+    gateway.configure_model_selection(&[], &[]);
+    let resolved = gateway
+        .resolve_auto(AutoResolveInput {
+            user_prompt: "Sửa lỗi hàm tính tổng".to_string(),
+            context_summary: String::new(),
+            has_tools: true,
+            estimated_tokens: 1_000,
+        })
+        .await
+        .expect("refreshed custom model should be auto-eligible with tools");
+    assert_eq!(resolved.chosen.provider_id.as_str(), "kiraai");
+
+    task.abort();
 }

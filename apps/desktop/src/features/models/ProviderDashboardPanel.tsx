@@ -14,6 +14,7 @@ import {
   Zap,
 } from "lucide-react";
 import { useCallback, useEffect, useMemo, useState } from "react";
+import { Select } from "../../ui/Select";
 import type {
   Budget,
   BudgetPeriod,
@@ -42,7 +43,12 @@ import {
 } from "./budgets";
 import { healthDotClass } from "./picker";
 import { ProviderLogo } from "./ProviderLogo";
-import { isSearchProvider, providerHealth } from "./providers";
+import {
+  effectiveProviderHealth,
+  isSearchProvider,
+  normalizeProtocols,
+  providerHealth,
+} from "./providers";
 import { formatTokenCount, formatUsd } from "./usage";
 
 const RANGES = [1, 7, 30] as const;
@@ -97,6 +103,7 @@ export function buildProviderDashboardCards({
   disabled,
   usageGroups,
   budgets,
+  probeHealth,
 }: {
   providers: readonly ProviderInfo[];
   credentials: readonly CredentialStatus[];
@@ -104,6 +111,7 @@ export function buildProviderDashboardCards({
   disabled: ReadonlySet<string>;
   usageGroups: readonly UsageGroup[];
   budgets: readonly BudgetStatus[];
+  probeHealth?: Readonly<Record<string, HealthState>>;
 }): ProviderDashboardCardData[] {
   const aiProviders = providers.filter((p) => !isSearchProvider(p.id));
   const keyMap = new Map(credentials.map((c) => [c.provider_id, c.has_key]));
@@ -115,7 +123,7 @@ export function buildProviderDashboardCards({
     const freeCount = owned.filter(isFree).length;
     const noAuth = provider.auth === "none";
     const hasKey = keyMap.get(provider.id) ?? false;
-    const health = providerHealth(owned);
+    const health = effectiveProviderHealth(providerHealth(owned), probeHealth?.[provider.id]);
     const retryTimes = owned
       .map((m) => (m.health?.retry_at_ms === undefined ? 0 : Number(m.health.retry_at_ms)))
       .filter((t) => t > 0);
@@ -239,6 +247,7 @@ export function ProviderDashboardPanel({
   selectedProviderId,
   onSelectProvider,
   budgetsOverride,
+  probeHealth,
 }: {
   providers: ProviderInfo[];
   credentials: CredentialStatus[];
@@ -246,6 +255,7 @@ export function ProviderDashboardPanel({
   selectedProviderId: string | null;
   onSelectProvider: (id: string | null) => void;
   budgetsOverride?: readonly BudgetStatus[];
+  probeHealth?: Readonly<Record<string, HealthState>>;
 }) {
   const usageRevision = useHostStore((state) => state.usageRevision);
   const storeStatuses = useBudgetStore((state) => state.statuses);
@@ -295,8 +305,9 @@ export function ProviderDashboardPanel({
         disabled,
         usageGroups,
         budgets: statuses,
+        ...(probeHealth === undefined ? {} : { probeHealth }),
       }),
-    [providers, credentials, models, disabled, usageGroups, statuses],
+    [providers, credentials, models, disabled, usageGroups, statuses, probeHealth],
   );
 
   const globalBudgets = useMemo(
@@ -518,8 +529,16 @@ export function ProviderDashboardPanel({
                     <ProviderLogo id={card.provider.id} />
                     <div className="pd-card-title">
                       <strong>{card.provider.name}</strong>
-                      <span className="pd-card-protocol">
-                        {vi.models.protocols[card.provider.protocol] ?? card.provider.protocol}
+                      <span className="pd-card-protocols">
+                        {normalizeProtocols(card.provider.protocol, card.provider.protocols).map((proto, idx) => (
+                          <span
+                            key={proto}
+                            className={`pd-card-protocol${idx === 0 ? " is-primary" : ""}`}
+                            title={vi.models.protocols[proto]}
+                          >
+                            {vi.models.protocolsShort[proto]}
+                          </span>
+                        ))}
                       </span>
                     </div>
                   </div>
@@ -646,14 +665,16 @@ export function ProviderDashboardPanel({
                         void submitProviderQuota(card.provider.id);
                       }}
                     >
-                      <select
+                      <Select<BudgetPeriod>
+                        size="sm"
                         aria-label={vi.models.budgets.period}
                         value={period}
-                        onChange={(e) => setPeriod(e.target.value === "month" ? "month" : "day")}
-                      >
-                        <option value="day">{vi.models.dashboard.periodDay}</option>
-                        <option value="month">{vi.models.dashboard.periodMonth}</option>
-                      </select>
+                        options={[
+                          { value: "day", label: vi.models.dashboard.periodDay },
+                          { value: "month", label: vi.models.dashboard.periodMonth },
+                        ]}
+                        onChange={setPeriod}
+                      />
                       <input
                         value={limit}
                         inputMode="decimal"

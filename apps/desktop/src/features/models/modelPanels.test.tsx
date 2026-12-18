@@ -3,7 +3,13 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { vi } from "../../i18n/vi";
 import { createMockHost } from "../../ipc/mock";
 import { AutoModelPanel } from "./AutoModelPanel";
-import { ModelCatalog } from "./ModelCatalog";
+import {
+  ModelCatalog,
+  filterCatalogModels,
+  formatCompactPrice,
+  formatContextWindow,
+  modelPriceCategory,
+} from "./ModelCatalog";
 import {
   ProviderDashboardPanel,
   budgetUsagePercent,
@@ -71,10 +77,128 @@ test("ModelCatalog renders clickable select-all-free and deselect-all buttons wh
   );
   expect(markup).toContain('data-testid="select-all-free"');
   expect(markup).toContain('data-testid="deselect-all-models"');
+  expect(markup).toContain('data-testid="refresh-model-catalog"');
+  expect(markup).toContain('data-testid="catalog-price-filter"');
   expect(markup).not.toMatch(/disabled=""[^>]*data-testid="select-all-free"/);
   expect(markup).not.toMatch(/data-testid="select-all-free"[^>]*disabled=""/);
   expect(markup).not.toMatch(/disabled=""[^>]*data-testid="deselect-all-models"/);
   expect(markup).not.toMatch(/data-testid="deselect-all-models"[^>]*disabled=""/);
+});
+
+test("ModelCatalog filters by price category, scopes bulk selection, and renders model metadata", async () => {
+  const host = createMockHost();
+  const { models } = await host.call("models/list", {});
+  const { providers } = await host.call("providers/list", {});
+  const base = models[0]!;
+  const customFree = {
+    ...base,
+    provider_id: "kiraai",
+    model_id: "glm-5.3-flash-free",
+    display_name: "GLM 5.3 Flash Free",
+    free: true,
+    local: false,
+    price: { input_usd_per_mtok: "0", output_usd_per_mtok: "0" },
+    context_window: 128_000,
+    supports_tools: true,
+    supports_reasoning: true,
+  };
+  const customPaid = {
+    ...base,
+    provider_id: "kiraai",
+    model_id: "gpt-6-sol",
+    display_name: "GPT-6 Sol",
+    free: false,
+    local: false,
+    price: { input_usd_per_mtok: "2.5", output_usd_per_mtok: "10" },
+    context_window: 1_000_000,
+    supports_tools: true,
+    supports_reasoning: false,
+  };
+  const customUnknown = {
+    ...base,
+    provider_id: "kiraai",
+    model_id: "mystery-1",
+    display_name: "Mystery 1",
+    free: false,
+    local: false,
+    price: undefined,
+    context_window: undefined,
+    supports_tools: false,
+    supports_reasoning: false,
+  };
+  const otherFree = {
+    ...base,
+    provider_id: "openrouter",
+    model_id: "other:free",
+    display_name: "Other Free",
+    free: true,
+    local: false,
+    price: undefined,
+  };
+  const catalog = [customFree, customPaid, customUnknown, otherFree];
+  const names = new Map([
+    ["kiraai", "KiraAI"],
+    ["openrouter", "OpenRouter"],
+  ]);
+  const disabled = disabledKeys(catalog, DEFAULT_HOST_SETTINGS);
+
+  expect(modelPriceCategory(customFree)).toBe("free");
+  expect(modelPriceCategory(customPaid)).toBe("paid");
+  expect(modelPriceCategory(customUnknown)).toBe("unknown");
+  expect(formatContextWindow(128_000)).toBe("128K");
+  expect(formatContextWindow(1_000_000)).toBe("1M");
+  expect(formatContextWindow(1_500_000)).toBe("1.5M");
+  expect(formatContextWindow(undefined)).toBeNull();
+  expect(formatCompactPrice(customPaid.price)).toBe("$2.5 / $10 / 1M");
+
+  const kiraOnly = filterCatalogModels(catalog, names, disabled, {
+    query: "",
+    provider: "kiraai",
+    price: "",
+    status: "",
+  });
+  expect(kiraOnly).toHaveLength(3);
+  expect(
+    filterCatalogModels(catalog, names, disabled, {
+      query: "",
+      provider: "kiraai",
+      price: "paid",
+      status: "",
+    }).map((m) => m.model_id),
+  ).toEqual(["gpt-6-sol"]);
+  expect(
+    filterCatalogModels(catalog, names, disabled, {
+      query: "",
+      provider: "kiraai",
+      price: "unknown",
+      status: "",
+    }).map((m) => m.model_id),
+  ).toEqual(["mystery-1"]);
+
+  // Scoped deselect on kiraai must leave openrouter models enabled.
+  const afterScopedDisable = disableAllModels(DEFAULT_HOST_SETTINGS, kiraOnly);
+  const afterDisabled = disabledKeys(catalog, afterScopedDisable);
+  expect(afterDisabled.has(modelRefKey(customFree))).toBe(true);
+  expect(afterDisabled.has(modelRefKey(otherFree))).toBe(false);
+
+  // Scoped select-free on kiraai re-enables kiraai free models without touching paid/unknown.
+  const afterScopedEnable = selectFreeModels(afterScopedDisable, kiraOnly);
+  const afterEnabled = disabledKeys(catalog, afterScopedEnable);
+  expect(afterEnabled.has(modelRefKey(customFree))).toBe(false);
+  expect(afterEnabled.has(modelRefKey(customPaid))).toBe(true);
+  expect(afterEnabled.has(modelRefKey(customUnknown))).toBe(true);
+
+  useCatalogStore.setState({ models: catalog, loading: false, loaded: true });
+  useSettingsStore.setState({ settings: DEFAULT_HOST_SETTINGS, loaded: true });
+  const markup = renderToStaticMarkup(
+    <ModelCatalog models={catalog} providers={providers} reload={() => {}} loading={false} />,
+  );
+  expect(markup).toContain("glm-5.3-flash-free");
+  expect(markup).toContain("128K");
+  expect(markup).toContain("1M");
+  expect(markup).toContain("$2.5 / $10 / 1M");
+  expect(markup).toContain(vi.models.tools);
+  expect(markup).toContain(vi.models.reasoning);
 });
 
 test("provider and search rows show brand marks, with a generic symbol for custom providers", async () => {
@@ -93,7 +217,54 @@ test("provider and search rows show brand marks, with a generic symbol for custo
   expect(markup).toContain(vi.models.authKinds.none);
   expect(markup).toContain(vi.models.keyMissing);
   expect(markup).toContain(vi.models.keyPresent);
+  expect(markup).toContain(vi.models.testConnection);
+  expect(markup).toContain('data-testid="edit-provider"');
   expect(markup.match(/data-testid="provider-model-count"/g)).toHaveLength(providers.length);
+  // Ollama (noAuth) must not render a set-key button that the host always rejects.
+  const ollamaSection = markup.slice(markup.indexOf('data-provider-id="ollama"'));
+  const ollamaRow = ollamaSection.slice(0, ollamaSection.indexOf("</li>"));
+  expect(ollamaRow).not.toContain('data-testid="set-key"');
+  expect(ollamaRow).toContain(vi.models.testConnection);
+});
+
+test("ProvidersPanel renders custom provider protocol/host without duplicating identical name/id and propagates probe health", async () => {
+  const customProvider = {
+    id: "kiraai",
+    name: "kiraai",
+    protocol: "openai_chat" as const,
+    protocols: ["openai_chat", "openai_responses", "anthropic_messages", "gemini_generate_content", "ollama"] as const,
+    base_url: "https://api.kira.ai/v1",
+    auth: "bearer" as const,
+    builtin: false,
+  };
+  const credentials = [{ provider_id: "kiraai", has_key: true }];
+  const markup = renderToStaticMarkup(
+    <ProvidersPanel
+      providers={[{ ...customProvider, protocols: [...customProvider.protocols] }]}
+      credentials={credentials}
+      models={[]}
+      loading={true}
+      probeHealth={{ kiraai: "healthy" }}
+      onReload={() => {}}
+    />,
+  );
+  expect(markup).toContain('<span class="provider-count">OpenAI Chat +4 · api.kira.ai · ');
+  expect(markup).toContain('data-health="healthy"');
+  expect(markup).toContain("is-spinning");
+  expect(markup).toContain('data-testid="provider-protocols-picker"');
+  expect(markup).toContain('data-testid="protocol-chip-gemini_generate_content"');
+  expect(markup).toContain('data-testid="protocol-chip-ollama"');
+
+  const cards = buildProviderDashboardCards({
+    providers: [{ ...customProvider, protocols: [...customProvider.protocols] }],
+    credentials,
+    models: [],
+    disabled: new Set(),
+    usageGroups: [],
+    budgets: [],
+    probeHealth: { kiraai: "healthy" },
+  });
+  expect(cards[0]?.health).toBe("healthy");
 });
 
 test("empty automatic tiers explain defaults and offer independent pickers without rendering the catalogue", () => {

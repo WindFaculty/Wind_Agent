@@ -198,7 +198,8 @@ test("planning and checkpoint controls use labeled native keyboard controls", ()
     expect(specPanel).toContain(`aria-label="${vi.planning.openDocument(path)}"`);
   }
   expect(specPanel).toContain(`aria-label="${vi.planning.executeNamedTask(task.title)}"`);
-  expect(specPanel).toContain(`<select aria-label="${vi.planning.taskStatus(task.title)}"`);
+  expect(specPanel).toContain(`role="combobox"`);
+  expect(specPanel).toContain(`aria-label="${vi.planning.taskStatus(task.title)}"`);
   const entry = renderToStaticMarkup(<CheckpointEntry checkpoint={checkpoint} workspaceId="w1" revision={0}
     turnTitle="Lượt thử" running={false} onRestore={() => {}} />);
   for (const label of [vi.checkpoints.diffLabel("cp1"), vi.checkpoints.restoreLabel("cp1")]) {

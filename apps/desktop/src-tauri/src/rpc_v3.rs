@@ -62,6 +62,21 @@ const SHUTDOWN_DEADLINE: Duration = Duration::from_secs(3);
 /// The credential dialog is interactive, so it may stay open longer than a
 /// normal host call.
 const CREDENTIALS_PROMPT_TIMEOUT: Duration = Duration::from_secs(300);
+/// Refreshing one or all remote provider catalogs can exceed 30 s on slow
+/// upstreams or multi-provider refreshes.
+const MODELS_REFRESH_TIMEOUT: Duration = Duration::from_secs(120);
+/// Pulling multi-GB Ollama models can take many minutes; stream stalls are
+/// enforced by the gateway's own idle timeout.
+const OLLAMA_PULL_TIMEOUT: Duration = Duration::from_secs(3600);
+
+pub(crate) fn request_timeout(method: ClientMethod, default_timeout: Duration) -> Duration {
+    match method {
+        ClientMethod::CredentialsPrompt => CREDENTIALS_PROMPT_TIMEOUT,
+        ClientMethod::ModelsRefresh => MODELS_REFRESH_TIMEOUT,
+        ClientMethod::OllamaPull => OLLAMA_PULL_TIMEOUT,
+        _ => default_timeout,
+    }
+}
 
 pub const HOST_DISCONNECTED_CODE: i32 = -32099;
 
@@ -687,10 +702,7 @@ impl RpcV3Host {
                     .transport,
             )
         };
-        let timeout = match method {
-            ClientMethod::CredentialsPrompt => CREDENTIALS_PROMPT_TIMEOUT,
-            _ => self.default_timeout,
-        };
+        let timeout = request_timeout(method, self.default_timeout);
         let result = transport.call(method.as_str(), params, timeout).await;
         if !transport.is_connected() {
             let mut live = self.live.lock().await;
@@ -1137,6 +1149,26 @@ mod tests {
         assert_eq!(
             methods,
             vec![SCHEDULES_CHANGED, RUNS_CHANGED, APPROVALS_CHANGED]
+        );
+    }
+
+    #[test]
+    fn long_running_provider_and_ollama_calls_get_extended_timeouts() {
+        assert_eq!(
+            request_timeout(ClientMethod::CredentialsPrompt, DEFAULT_REQUEST_TIMEOUT),
+            CREDENTIALS_PROMPT_TIMEOUT
+        );
+        assert_eq!(
+            request_timeout(ClientMethod::ModelsRefresh, DEFAULT_REQUEST_TIMEOUT),
+            MODELS_REFRESH_TIMEOUT
+        );
+        assert_eq!(
+            request_timeout(ClientMethod::OllamaPull, DEFAULT_REQUEST_TIMEOUT),
+            OLLAMA_PULL_TIMEOUT
+        );
+        assert_eq!(
+            request_timeout(ClientMethod::ProvidersList, DEFAULT_REQUEST_TIMEOUT),
+            DEFAULT_REQUEST_TIMEOUT
         );
     }
 }

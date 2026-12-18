@@ -4,7 +4,7 @@ import { vi } from "../i18n/vi";
 import { ManagerView } from "../features/manager/ManagerView";
 import { useHostStore } from "../state/hostStore";
 import { useManagerStore } from "../state/managerStore";
-import { activeHost, startRuntime } from "../state/runtime";
+import { activeHost, startRuntime, startUiLayoutPersistence } from "../state/runtime";
 import { useSettingsStore } from "../state/settingsStore";
 import { useUiStore } from "../state/uiStore";
 import { useWorkspaceStore } from "../state/workspaceStore";
@@ -24,6 +24,8 @@ export default function App() {
   useEffect(() => {
     void startRuntime();
   }, []);
+
+  useEffect(() => startUiLayoutPersistence(), []);
 
   useEffect(() => {
     const ui = useUiStore.getState();

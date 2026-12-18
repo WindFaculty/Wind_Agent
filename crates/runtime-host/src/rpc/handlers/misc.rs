@@ -27,8 +27,9 @@ use windagent_store::{AuditKind, AuditRecord, Sha256Hex};
 use super::{HandlerResult, HostContext, catalog_error, parse, safe, to_value};
 use crate::rpc::Router;
 
-/// Keys that belong to search/decision backends, not model providers.
-const KEY_ONLY_CREDENTIALS: [&str; 2] = ["gemini", "exa"];
+/// Keys that belong to search-only backends, not model providers.
+/// (`gemini` is a built-in AI provider whose key also powers Gemini search.)
+const KEY_ONLY_CREDENTIALS: [&str; 1] = ["exa"];
 
 pub(crate) fn register_models(router: &mut Router) {
     router.register(MODELS_LIST, "models", |ctx, params| {
@@ -148,33 +149,35 @@ async fn models_list(ctx: Arc<HostContext>, params: Value) -> HandlerResult {
 async fn models_refresh(ctx: Arc<HostContext>, params: Value) -> HandlerResult {
     let params: ModelsRefreshParams = parse(params)?;
     let state = ctx.state();
-    match params.provider_id {
-        Some(provider_id) => {
-            state
-                .gateway
-                .refresh(&provider_id)
-                .await
-                .map_err(catalog_error)?;
-        }
+    let refreshed_count = match params.provider_id {
+        Some(provider_id) => state
+            .gateway
+            .refresh(&provider_id)
+            .await
+            .map_err(catalog_error)? as u64,
         None => {
+            let mut total = 0u64;
             for provider in state.gateway.providers() {
-                if let Err(error) = state.gateway.refresh(&provider.id).await {
-                    state.log.log(
-                        "models_refresh_failed",
-                        json!({ "provider": provider.id.as_str(), "error": error.to_string() }),
-                    );
+                match state.gateway.refresh(&provider.id).await {
+                    Ok(count) => total = total.saturating_add(count as u64),
+                    Err(error) => {
+                        state.log.log(
+                            "models_refresh_failed",
+                            json!({ "provider": provider.id.as_str(), "error": error.to_string() }),
+                        );
+                    }
                 }
             }
+            total
         }
-    }
-    let models = state.gateway.list().len() as u64;
+    };
     if let Some(notifier) = state.notifier() {
         notifier
             .notify_host(windagent_protocol::v3::HostUpdate::CatalogChanged)
             .await;
     }
     to_value(ModelsRefreshResult {
-        models: safe(models),
+        models: safe(refreshed_count),
     })
 }
 
@@ -189,13 +192,17 @@ async fn providers_list(ctx: Arc<HostContext>, params: Value) -> HandlerResult {
         .gateway
         .providers()
         .into_iter()
-        .map(|provider| ProviderInfo {
-            builtin: builtins.contains(provider.id.as_str()),
-            id: provider.id,
-            name: provider.name,
-            protocol: provider.protocol,
-            base_url: provider.base_url,
-            auth: provider.auth,
+        .map(|provider| {
+            let protocols = provider.supported_protocols();
+            ProviderInfo {
+                builtin: builtins.contains(provider.id.as_str()),
+                id: provider.id,
+                name: provider.name,
+                protocol: provider.protocol,
+                protocols,
+                base_url: provider.base_url,
+                auth: provider.auth,
+            }
         })
         .collect();
     to_value(ProvidersListResult { providers })
@@ -210,12 +217,14 @@ async fn providers_upsert(ctx: Arc<HostContext>, params: Value) -> HandlerResult
     if !crate::state::secure_base_url(&params.base_url) {
         return Err(ErrorCode::InvalidParams);
     }
+    let protocols = Provider::normalize_protocols(params.protocol, &params.protocols);
     state
         .gateway
         .upsert_provider(Provider {
             id: params.id,
             name: params.name,
             protocol: params.protocol,
+            protocols,
             base_url: params.base_url,
             auth: params.auth,
             include_usage: true,
@@ -232,11 +241,57 @@ async fn providers_upsert(ctx: Arc<HostContext>, params: Value) -> HandlerResult
 async fn providers_remove(ctx: Arc<HostContext>, params: Value) -> HandlerResult {
     let params: ProvidersRemoveParams = parse(params)?;
     let state = ctx.state();
+    let had_key = state.credentials.exists(&params.id);
     state
         .gateway
         .remove_provider(&params.id)
         .map_err(catalog_error)?;
+    // Clean up any credential stored for the removed custom provider so stale
+    // secrets are not left behind in Windows Credential Manager.
+    let key_cleaned = if let Some(memory) = &state.test_credentials {
+        memory.remove(&params.id);
+        had_key
+    } else if had_key {
+        let target = windagent_platform::cred::target(state.profile, params.id.as_str());
+        match tokio::task::spawn_blocking(move || windagent_platform::cred::delete(&target)).await {
+            Ok(Ok(())) => true,
+            Ok(Err(error)) => {
+                state.log.log(
+                    "provider_remove_credential_cleanup_failed",
+                    json!({ "provider": params.id.as_str(), "error": error.to_string() }),
+                );
+                false
+            }
+            Err(error) => {
+                state.log.log(
+                    "provider_remove_credential_cleanup_failed",
+                    json!({ "provider": params.id.as_str(), "error": error.to_string() }),
+                );
+                false
+            }
+        }
+    } else {
+        false
+    };
+    if key_cleaned {
+        let _ = state.audit.append(AuditRecord::new(
+            AuditKind::Credential,
+            json!({
+                "provider_id": params.id.as_str(),
+                "action": "delete",
+                "result": "deleted_with_provider",
+            }),
+        ));
+    }
     if let Some(notifier) = state.notifier() {
+        if key_cleaned {
+            notifier
+                .notify_host(windagent_protocol::v3::HostUpdate::CredentialChanged {
+                    provider_id: params.id.clone(),
+                    has_key: false,
+                })
+                .await;
+        }
         notifier
             .notify_host(windagent_protocol::v3::HostUpdate::CatalogChanged)
             .await;

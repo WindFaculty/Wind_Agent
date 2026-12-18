@@ -2,10 +2,23 @@ import { useEffect, useRef, useState } from "react";
 import type { SpecGetResult, SpecTask, SpecTaskStatus } from "../../generated/protocol";
 import { vi } from "../../i18n/vi";
 import { activeHost } from "../../state/runtime";
+import { Select, type SelectOption, type SelectTone } from "../../ui/Select";
 import { executePlan, openPlanningFile, updateSpecTask } from "./planningActions";
 
 const strings = vi.planning;
 const statuses = Object.keys(strings.status) as SpecTaskStatus[];
+const statusTone: Record<SpecTaskStatus, SelectTone> = {
+  pending: "muted",
+  running: "accent",
+  done: "success",
+  failed: "danger",
+  blocked: "warn",
+};
+const statusOptions: SelectOption<SpecTaskStatus>[] = statuses.map((status) => ({
+  value: status,
+  label: strings.status[status],
+  tone: statusTone[status],
+}));
 
 export function SpecTaskRow({
   task, tasks, disabled, running, error, onRun, onStatus,
@@ -32,14 +45,14 @@ export function SpecTaskRow({
           disabled={disabled || running || task.status === "running" || task.status === "done"} onClick={onRun}>
           {strings.executeTask}
         </button>
-        <select
+        <Select<SpecTaskStatus>
+          size="sm"
           aria-label={strings.taskStatus(task.title)}
           value={task.status}
           disabled={disabled}
-          onChange={(event) => onStatus(event.currentTarget.value as SpecTaskStatus)}
-        >
-          {statuses.map((status) => <option key={status} value={status}>{strings.status[status]}</option>)}
-        </select>
+          options={statusOptions}
+          onChange={onStatus}
+        />
       </div>
       {error ? <p className="error-text" role="alert">{error}</p> : null}
     </li>

@@ -4,6 +4,7 @@ import { vi } from "../../i18n/vi";
 import type { HostClient } from "../../ipc/host";
 import { useManagerStore } from "../../state/managerStore";
 import { useWorkspaceStore } from "../../state/workspaceStore";
+import { Select, type SelectOption, type SelectTone } from "../../ui/Select";
 import { ModalDialog } from "../extensions/ModalDialog";
 import { changeSchedule, rpcError } from "./managerActions";
 import { focusManagerRow, LoadState, managerTime, noParams, useManagerQuery } from "./managerQuery";
@@ -12,6 +13,23 @@ import { ScheduleEditor, ScheduleWarning } from "./ScheduleEditor";
 
 const strings = vi.manager;
 const runStates = Object.keys(strings.states) as RunState[];
+const runStateTone: Record<RunState, SelectTone> = {
+  queued: "muted",
+  running: "accent",
+  needs_approval: "warn",
+  done: "success",
+  failed: "danger",
+  cancelled: "muted",
+  interrupted: "warn",
+};
+const stateFilterOptions: SelectOption<RunState | "">[] = [
+  { value: "", label: strings.allStates },
+  ...runStates.map((state) => ({
+    value: state,
+    label: strings.states[state],
+    tone: runStateTone[state],
+  })),
+];
 const summaryStates = ["running", "queued", "needs_approval", "failed"] as const;
 
 export function SummaryStrip({ summary, error, retry }: {
@@ -252,18 +270,26 @@ export function ManagerView({ host }: { host: HostClient }) {
       <section aria-label={strings.runs}>
         <h3>{strings.runs}</h3>
         <div className="manager-field">
-          <select aria-label={strings.filterState} value={stateFilter}
-            onChange={(event) => setStateFilter(event.currentTarget.value as RunState | "")}>
-            <option value="">{strings.allStates}</option>
-            {runStates.map((state) => <option key={state} value={state}>{strings.states[state]}</option>)}
-          </select>
-          <select aria-label={strings.filterSchedule} value={scheduleFilter} onChange={(event) => setScheduleFilter(event.currentTarget.value)}>
-            <option value="">{strings.allSchedules}</option>
-            {scheduleFilter && !schedules.data?.schedules.some((schedule) => schedule.id === scheduleFilter)
-              ? <option value={scheduleFilter}>{scheduleFilter}</option> : null}
-            {schedules.data?.schedules.map((schedule) =>
-              schedule.id ? <option key={schedule.id} value={schedule.id}>{schedule.name}</option> : null)}
-          </select>
+          <Select<RunState | "">
+            aria-label={strings.filterState}
+            value={stateFilter}
+            options={stateFilterOptions}
+            onChange={setStateFilter}
+          />
+          <Select
+            aria-label={strings.filterSchedule}
+            value={scheduleFilter}
+            options={[
+              { value: "", label: strings.allSchedules },
+              ...(scheduleFilter && !schedules.data?.schedules.some((schedule) => schedule.id === scheduleFilter)
+                ? [{ value: scheduleFilter, label: scheduleFilter }]
+                : []),
+              ...(schedules.data?.schedules ?? [])
+                .filter((schedule): schedule is Schedule & { id: string } => Boolean(schedule.id))
+                .map((schedule) => ({ value: schedule.id, label: schedule.name })),
+            ]}
+            onChange={setScheduleFilter}
+          />
         </div>
         {!runs ? <LoadState label={strings.runs} error={runsFailed ? "internal" : undefined}
           reload={() => void useManagerStore.getState().refreshRuns(host)} /> :

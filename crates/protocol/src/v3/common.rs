@@ -215,7 +215,9 @@ pub enum Protocol {
     OpenaiChat,
     OpenaiResponses,
     AnthropicMessages,
-    /// Local Ollama runtime; models arrive through discovery.
+    /// Google Gemini native `streamGenerateContent` API.
+    GeminiGenerateContent,
+    /// Local or remote Ollama runtime (`/api/chat`, `/api/tags`).
     Ollama,
 }
 
@@ -321,6 +323,8 @@ pub enum AuthKind {
     Bearer,
     #[serde(rename = "x-api-key")]
     XApiKey,
+    #[serde(rename = "x-goog-api-key")]
+    XGoogApiKey,
     /// No key is read for this provider (local runtime).
     None,
 }

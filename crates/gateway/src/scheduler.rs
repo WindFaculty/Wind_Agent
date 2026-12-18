@@ -34,7 +34,8 @@ use crate::budget::{
     period_key,
 };
 use crate::catalog::{
-    CatalogError, CatalogModel, ModelCatalog, ModelCatalogEntry, ResolvedModel, fetch_remote_models,
+    CatalogError, CatalogModel, ModelCatalog, ModelCatalogEntry, ResolvedModel,
+    fetch_remote_models_for_protocol, is_free_model_hint, remote_from_ollama,
 };
 use crate::credentials::{CredentialSource, PlatformCredentials};
 use crate::decision::{DecisionClient, HttpDecisionClient};
@@ -58,7 +59,6 @@ const DEFAULT_BREAKER_COOLDOWN: Duration = Duration::from_secs(60);
 const CONSECUTIVE_TIMEOUTS: u32 = 3;
 const DEFAULT_MAX_OUTPUT_TOKENS: u64 = 4096;
 const PROBE_TIMEOUT: Duration = Duration::from_secs(10);
-const GEMINI_PROBE_BASE: &str = "https://generativelanguage.googleapis.com";
 const EXA_PROBE_BASE: &str = "https://api.exa.ai";
 
 /// Origin of a gateway call for usage accounting and audit (DES-G4-022).
@@ -493,6 +493,7 @@ impl Gateway {
             let (price, free, local) = self.price_flags(
                 &entry.provider_id,
                 &entry.model_id,
+                &entry.display_name,
                 Some(entry.protocol),
                 catalog_price.as_ref(),
             );
@@ -751,6 +752,8 @@ impl Gateway {
     }
 
     /// Refreshes one provider's model list. User action only; never automatic.
+    /// When a provider supports multiple protocols, tries the primary protocol
+    /// first and falls back to secondary protocols on 404/405/unsupported.
     pub async fn refresh(&self, provider_id: &ProviderId) -> Result<usize, CatalogError> {
         let provider = {
             let catalog = self
@@ -765,7 +768,7 @@ impl Gateway {
             .inner
             .client_for(&provider)
             .map_err(CatalogError::Provider)?;
-        if provider.protocol == Protocol::Ollama {
+        if provider_id.as_str() == OLLAMA_PROVIDER_ID && provider.protocol == Protocol::Ollama {
             let base_url = self
                 .inner
                 .ollama_base_override
@@ -789,14 +792,47 @@ impl Gateway {
         if let Some(key) = &key {
             register_secret(key);
         }
-        let remote = fetch_remote_models(
-            &client,
-            &provider,
-            key.as_ref().map(|key| key.as_str()),
-            self.inner.idle_timeout,
-        )
-        .await
-        .map_err(CatalogError::Provider)?;
+        let protocols = provider.supported_protocols();
+        let mut last_error: Option<GatewayError> = None;
+        let mut remote_models = None;
+        for (idx, protocol) in protocols.iter().copied().enumerate() {
+            let outcome = if protocol == Protocol::Ollama {
+                ollama::discover_models(&client, provider.ollama_base_url())
+                    .await
+                    .map(|models| remote_from_ollama(&models))
+            } else {
+                fetch_remote_models_for_protocol(
+                    &client,
+                    &provider,
+                    protocol,
+                    key.as_ref().map(|key| key.as_str()),
+                    self.inner.idle_timeout,
+                )
+                .await
+            };
+            match outcome {
+                Ok(remote) => {
+                    remote_models = Some(remote);
+                    break;
+                }
+                Err(error) => {
+                    let has_next = idx + 1 < protocols.len();
+                    if has_next && is_protocol_unsupported_error(&error) {
+                        last_error = Some(error);
+                        continue;
+                    }
+                    return Err(CatalogError::Provider(error));
+                }
+            }
+        }
+        let remote = match remote_models {
+            Some(remote) => remote,
+            None => {
+                return Err(CatalogError::Provider(last_error.unwrap_or(
+                    GatewayError::Network("no supported protocol succeeded".into()),
+                )));
+            }
+        };
         let merged = {
             let mut catalog = self
                 .inner
@@ -838,7 +874,7 @@ impl Gateway {
             provider_id: provider_id.clone(),
             model_id: model_id.clone(),
         };
-        let (catalog_price, protocol) = {
+        let (catalog_price, display_name, protocol) = {
             let catalog = self
                 .inner
                 .catalog
@@ -847,18 +883,25 @@ impl Gateway {
             match catalog.resolve(&reference) {
                 Ok(resolved) => (
                     resolved.model.price.clone(),
+                    resolved.model.display_name,
                     Some(resolved.provider.protocol),
                 ),
                 Err(_) => (
                     None,
+                    String::new(),
                     catalog
                         .provider(provider_id)
                         .map(|provider| provider.protocol),
                 ),
             }
         };
-        let (price, free, _local) =
-            self.price_flags(provider_id, model_id, protocol, catalog_price.as_ref());
+        let (price, free, _local) = self.price_flags(
+            provider_id,
+            model_id,
+            &display_name,
+            protocol,
+            catalog_price.as_ref(),
+        );
         if free {
             return Some(format_usd(0));
         }
@@ -923,11 +966,17 @@ impl Gateway {
         &self,
         provider_id: &ProviderId,
         model_id: &ModelId,
+        display_name: &str,
         protocol: Option<Protocol>,
         catalog_price: Option<&ModelPrice>,
     ) -> (Option<Price>, bool, bool) {
-        self.inner
-            .price_flags(provider_id, model_id, protocol, catalog_price)
+        self.inner.price_flags(
+            provider_id,
+            model_id,
+            display_name,
+            protocol,
+            catalog_price,
+        )
     }
 
     async fn probe(&self, provider_id: &ProviderId) -> Result<(), GatewayError> {
@@ -939,83 +988,85 @@ impl Gateway {
                 .unwrap_or_else(std::sync::PoisonError::into_inner);
             catalog.provider(provider_id).cloned()
         };
-        let request = match provider_id.as_str() {
-            "gemini" => {
-                let key = self
-                    .inner
-                    .credentials
-                    .read(provider_id)?
-                    .ok_or(GatewayError::Auth)?;
-                register_secret(key.as_str());
-                let base = self
-                    .inner
-                    .probe_bases
-                    .get("gemini")
-                    .map_or(GEMINI_PROBE_BASE, String::as_str);
-                probe_client()?
-                    .get(format!(
-                        "{}/v1beta/models?pageSize=1",
-                        base.trim_end_matches('/')
-                    ))
-                    .header("x-goog-api-key", key.as_str())
-            }
-            "exa" => {
-                let key = self
-                    .inner
-                    .credentials
-                    .read(provider_id)?
-                    .ok_or(GatewayError::Auth)?;
-                register_secret(key.as_str());
-                let base = self
-                    .inner
-                    .probe_bases
-                    .get("exa")
-                    .map_or(EXA_PROBE_BASE, String::as_str);
-                probe_client()?
-                    .post(format!("{}/search", base.trim_end_matches('/')))
-                    .header("x-api-key", key.as_str())
-                    .json(&serde_json::json!({ "query": "test", "numResults": 1 }))
-            }
-            _ => {
-                let provider = provider.ok_or_else(|| GatewayError::Client {
-                    status: 404,
-                    body: format!("unknown provider {provider_id}"),
-                })?;
-                let key = if provider.auth == AuthKind::None {
-                    None
-                } else {
-                    let key = self
-                        .inner
-                        .credentials
-                        .read(provider_id)?
-                        .ok_or(GatewayError::Auth)?;
-                    register_secret(key.as_str());
-                    Some(key)
-                };
-                let mut request = provider.http_client()?.get(provider.probe_url());
-                if let Some(key) = &key {
-                    request = match provider.auth {
-                        AuthKind::Bearer => request.bearer_auth(key.as_str()),
-                        AuthKind::XApiKey => request.header("x-api-key", key.as_str()),
-                        AuthKind::None => request,
-                    };
-                    if provider.protocol == Protocol::AnthropicMessages {
-                        request = request.header("anthropic-version", "2023-06-01");
-                    }
-                }
-                request
-            }
-        };
-        let response = tokio::time::timeout(PROBE_TIMEOUT, request.send())
-            .await
-            .map_err(|_| GatewayError::Timeout)?
-            .map_err(|error| GatewayError::from_reqwest(&error))?;
-        let status = response.status().as_u16();
-        if !(200..300).contains(&status) {
-            let headers = response.headers().clone();
-            return Err(GatewayError::from_response(status, &headers, ""));
+        if provider_id.as_str() == "exa" {
+            let key = self
+                .inner
+                .credentials
+                .read(provider_id)?
+                .ok_or(GatewayError::Auth)?;
+            register_secret(key.as_str());
+            let base = self
+                .inner
+                .probe_bases
+                .get("exa")
+                .map_or(EXA_PROBE_BASE, String::as_str);
+            let request = probe_client()?
+                .post(format!("{}/search", base.trim_end_matches('/')))
+                .header("x-api-key", key.as_str())
+                .json(&serde_json::json!({ "query": "test", "numResults": 1 }));
+            return send_probe(request).await;
         }
-        Ok(())
+        if provider_id.as_str() == "gemini"
+            && let Some(base) = self.inner.probe_bases.get("gemini")
+        {
+            let key = self
+                .inner
+                .credentials
+                .read(provider_id)?
+                .ok_or(GatewayError::Auth)?;
+            register_secret(key.as_str());
+            let request = probe_client()?
+                .get(format!(
+                    "{}/v1beta/models?pageSize=1",
+                    base.trim_end_matches('/')
+                ))
+                .header("x-goog-api-key", key.as_str());
+            return send_probe(request).await;
+        }
+        let provider = provider.ok_or_else(|| GatewayError::Client {
+            status: 404,
+            body: format!("unknown provider {provider_id}"),
+        })?;
+        let key = if provider.auth == AuthKind::None {
+            None
+        } else {
+            let key = self
+                .inner
+                .credentials
+                .read(provider_id)?
+                .ok_or(GatewayError::Auth)?;
+            register_secret(key.as_str());
+            Some(key)
+        };
+        let client = provider.http_client()?;
+        let protocols = provider.supported_protocols();
+        let mut last_error: Option<GatewayError> = None;
+        for (idx, protocol) in protocols.iter().copied().enumerate() {
+            let mut request = client.get(provider.probe_url_for(protocol));
+            if let Some(key) = &key {
+                request = match provider.auth {
+                    AuthKind::Bearer => request.bearer_auth(key.as_str()),
+                    AuthKind::XApiKey => request.header("x-api-key", key.as_str()),
+                    AuthKind::XGoogApiKey => request.header("x-goog-api-key", key.as_str()),
+                    AuthKind::None => request,
+                };
+                if protocol == Protocol::AnthropicMessages {
+                    request = request.header("anthropic-version", "2023-06-01");
+                }
+            }
+            match send_probe(request).await {
+                Ok(()) => return Ok(()),
+                Err(error) => {
+                    let has_next = idx + 1 < protocols.len();
+                    if has_next && is_protocol_unsupported_error(&error) {
+                        last_error = Some(error);
+                        continue;
+                    }
+                    return Err(error);
+                }
+            }
+        }
+        Err(last_error.unwrap_or_else(|| GatewayError::Network("probe failed".into())))
     }
 }
 
@@ -1213,7 +1264,7 @@ impl Inner {
 
             let probe = matches!(permit, Permit::Probe);
             let reservation = self.reserve(candidate, input_tokens, max_output, req.background);
-            let outcome = self.attempts(candidate, req, context, probe).await;
+            let outcome = self.attempts(candidate, req, context, probe, protocol).await;
             if outcome.is_ok() {
                 let actual = if context.usage.seen {
                     candidate.price.map_or(0, |price| {
@@ -1244,20 +1295,27 @@ impl Inner {
         )
     }
 
-    /// One candidate's bounded attempts. The breaker is updated per attempt.
+    /// One candidate's bounded attempts across the provider's supported
+    /// protocols (primary first; falls back to secondary protocols on
+    /// 404/405/501/unsupported before the first byte).
     async fn attempts(
         &self,
         candidate: &Candidate,
         req: &ModelRequest,
         context: &mut CallContext<'_>,
         probe: bool,
+        active_protocol: &mut Option<Protocol>,
     ) -> Result<(), GatewayError> {
         let resolved = &candidate.resolved;
         let client = self.client_for(&resolved.provider)?;
         let cancel = context.cancel;
         let max_attempts = if probe { 1 } else { MAX_ATTEMPTS };
+        let protocols = resolved.provider.supported_protocols();
+        let mut protocol_index = 0usize;
         let mut attempt = 0u32;
         loop {
+            let current_protocol = protocols[protocol_index];
+            *active_protocol = Some(current_protocol);
             attempt += 1;
             let key = if resolved.provider.auth == AuthKind::None {
                 Zeroizing::new(String::new())
@@ -1274,7 +1332,7 @@ impl Inner {
                 context.usage.observe(&event);
                 let _ = context.sender.send(Ok(event));
             };
-            let result = match resolved.provider.protocol {
+            let result = match current_protocol {
                 Protocol::OpenaiChat => {
                     adapters::openai_chat::stream(
                         &client,
@@ -1311,15 +1369,31 @@ impl Inner {
                     )
                     .await
                 }
+                Protocol::GeminiGenerateContent => {
+                    let mut gemini_req = req.clone();
+                    gemini_req.model = candidate.reference.clone();
+                    adapters::gemini_generate_content::stream(
+                        &client,
+                        &resolved.provider,
+                        &gemini_req,
+                        key,
+                        self.idle_timeout,
+                        cancel,
+                        &mut emit,
+                    )
+                    .await
+                }
                 Protocol::Ollama => {
                     let known = self.known_decision_models();
                     let mut ollama_provider = resolved.provider.clone();
-                    if let Some(override_base) = &self.ollama_base_override {
+                    if let Some(override_base) = &self.ollama_base_override
+                        && resolved.provider.id.as_str() == OLLAMA_PROVIDER_ID
+                    {
                         ollama_provider.base_url = override_base.clone();
                     }
                     let _ = ollama::unload_resident_decision_models(
                         &client,
-                        &ollama_provider.base_url,
+                        ollama_provider.ollama_base_url(),
                         Some(resolved.model.model_id.as_str()),
                         &known,
                     )
@@ -1348,14 +1422,24 @@ impl Inner {
                     return Ok(());
                 }
                 Err(error) => {
-                    let error = normalize_ollama_error(&resolved.provider, error);
+                    let error = normalize_ollama_error_for_protocol(current_protocol, error);
                     let after_first_byte = context.first_byte_ms.is_some();
                     if error == GatewayError::Cancelled {
                         self.record_neutral(&candidate.reference, probe);
                         return Err(error);
                     }
+                    if !after_first_byte
+                        && protocol_index + 1 < protocols.len()
+                        && is_protocol_unsupported_error(&error)
+                        && !cancel.is_cancelled()
+                    {
+                        self.record_neutral(&candidate.reference, probe);
+                        protocol_index += 1;
+                        attempt = 0;
+                        continue;
+                    }
                     let counts = error.is_provider_failure()
-                        && !is_ollama_loading(&resolved.provider, &error);
+                        && !is_ollama_loading_for_protocol(current_protocol, &error);
                     let opened = if counts {
                         self.record_failure(
                             &candidate.reference,
@@ -1366,7 +1450,7 @@ impl Inner {
                         self.record_neutral(&candidate.reference, probe);
                         false
                     };
-                    let ollama_down = resolved.provider.protocol == Protocol::Ollama
+                    let ollama_down = current_protocol == Protocol::Ollama
                         && matches!(&error, GatewayError::Network(message) if message.contains("Ollama chưa chạy"));
                     if !after_first_byte
                         && !opened
@@ -1477,6 +1561,7 @@ impl Inner {
         let (price, free, local) = self.price_flags(
             &resolved.provider.id,
             &resolved.model.model_id,
+            &resolved.model.display_name,
             Some(resolved.provider.protocol),
             resolved.model.price.as_ref(),
         );
@@ -1724,6 +1809,7 @@ impl Inner {
         &self,
         provider_id: &ProviderId,
         model_id: &ModelId,
+        display_name: &str,
         protocol: Option<Protocol>,
         catalog_price: Option<&ModelPrice>,
     ) -> (Option<Price>, bool, bool) {
@@ -1750,8 +1836,14 @@ impl Inner {
                     .then(|| self.openrouter_prices.get(model_id.as_str()))
                     .flatten()
             });
-        let free = price.is_some_and(|price| price == Price::ZERO);
-        (price, free, false)
+        if let Some(price) = price {
+            let free = price == Price::ZERO;
+            return (Some(price), free, false);
+        }
+        if is_free_model_hint(model_id.as_str(), display_name) {
+            return (Some(Price::ZERO), true, false);
+        }
+        (None, false, false)
     }
 
     fn known_decision_models(&self) -> HashSet<String> {
@@ -2248,24 +2340,69 @@ fn auto_input_from_request(req: &ModelRequest) -> AutoResolveInput {
     }
 }
 
-fn is_ollama_loading(provider: &Provider, error: &GatewayError) -> bool {
-    provider.protocol == Protocol::Ollama
+fn is_ollama_loading_for_protocol(protocol: Protocol, error: &GatewayError) -> bool {
+    protocol == Protocol::Ollama
         && matches!(
             error,
             GatewayError::Overloaded { .. } | GatewayError::Server { status: 500 }
         )
 }
 
+#[cfg(test)]
+fn is_ollama_loading(provider: &Provider, error: &GatewayError) -> bool {
+    is_ollama_loading_for_protocol(provider.protocol, error)
+}
+
 /// Ollama answers 500 while loading a model; expose it as the overloaded class
 /// so retry and UI copy match the design.
-fn normalize_ollama_error(provider: &Provider, error: GatewayError) -> GatewayError {
-    if provider.protocol == Protocol::Ollama
-        && matches!(error, GatewayError::Server { status: 500 })
-    {
+fn normalize_ollama_error_for_protocol(protocol: Protocol, error: GatewayError) -> GatewayError {
+    if protocol == Protocol::Ollama && matches!(error, GatewayError::Server { status: 500 }) {
         GatewayError::Overloaded { retry_after: None }
     } else {
         error
     }
+}
+
+/// Returns `true` when an upstream error indicates the tried protocol/endpoint
+/// is not supported by this provider (so a multi-protocol provider should fall
+/// back to its next enabled protocol).
+fn is_protocol_unsupported_error(error: &GatewayError) -> bool {
+    match error {
+        GatewayError::Client { status, body } => {
+            if matches!(*status, 404 | 405 | 501) {
+                return true;
+            }
+            if *status == 400 {
+                let lower = body.to_ascii_lowercase();
+                return lower.contains("unsupported")
+                    || lower.contains("not supported")
+                    || lower.contains("unknown endpoint")
+                    || lower.contains("invalid endpoint")
+                    || lower.contains("unknown url")
+                    || lower.contains("use the responses api")
+                    || lower.contains("use /v1/responses")
+                    || lower.contains("use /v1/chat/completions")
+                    || lower.contains("only supported in v1/responses")
+                    || lower.contains("not a chat model");
+            }
+            false
+        }
+        GatewayError::Server { status: 501 } => true,
+        _ => false,
+    }
+}
+
+async fn send_probe(request: reqwest::RequestBuilder) -> Result<(), GatewayError> {
+    let response = tokio::time::timeout(PROBE_TIMEOUT, request.send())
+        .await
+        .map_err(|_| GatewayError::Timeout)?
+        .map_err(|error| GatewayError::from_reqwest(&error))?;
+    let status = response.status().as_u16();
+    if !(200..300).contains(&status) {
+        let headers = response.headers().clone();
+        return Err(GatewayError::from_response(status, &headers, ""));
+    }
+    Ok(())
 }
 
 fn probe_error_code(error: &GatewayError) -> &'static str {

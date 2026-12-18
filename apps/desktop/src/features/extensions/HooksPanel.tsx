@@ -4,6 +4,7 @@ import type { HookDecl, HookOnFailure, HookView } from "../../generated/protocol
 import { vi } from "../../i18n/vi";
 import { activeHost } from "../../state/runtime";
 import { useSettingsStore } from "../../state/settingsStore";
+import { Select } from "../../ui/Select";
 import { activateOnEnter } from "../planning/RadioGroup";
 import { ModalDialog } from "./ModalDialog";
 import {
@@ -443,14 +444,14 @@ export function HooksPanel({ workspaceId }: { workspaceId?: string }) {
         <form className="settings-fields" onSubmit={(event) => void addProfileHook(event)}>
           <label>
             <span>{vi.hooks.eventLabel}</span>
-            <select
+            <Select
               value={newHook.event}
-              onChange={(event) => setNewHook({ ...newHook, event: event.target.value })}
-            >
-              {HOOK_EVENT_ORDER.map((eventName) => (
-                <option key={eventName} value={eventName}>{eventName}</option>
-              ))}
-            </select>
+              options={HOOK_EVENT_ORDER.map((eventName) => ({
+                value: eventName,
+                label: eventName,
+              }))}
+              onChange={(eventName) => setNewHook({ ...newHook, event: eventName })}
+            />
           </label>
           <label>
             <span>{vi.hooks.matcherLabel}</span>
@@ -493,15 +494,14 @@ export function HooksPanel({ workspaceId }: { workspaceId?: string }) {
           </label>
           <label>
             <span>{vi.hooks.profileOnFailureLabel}</span>
-            <select
+            <Select<HookOnFailure>
               value={newHook.on_failure ?? "ignore"}
-              onChange={(event) =>
-                setNewHook({ ...newHook, on_failure: event.target.value as HookOnFailure })
-              }
-            >
-              <option value="ignore">{vi.hooks.profileOnFailureIgnore}</option>
-              <option value="block">{vi.hooks.profileOnFailureBlock}</option>
-            </select>
+              options={[
+                { value: "ignore", label: vi.hooks.profileOnFailureIgnore },
+                { value: "block", label: vi.hooks.profileOnFailureBlock, tone: "warn" },
+              ]}
+              onChange={(onFailure) => setNewHook({ ...newHook, on_failure: onFailure })}
+            />
           </label>
           <div className="ext-dialog-actions ext-full-span">
             {editingProfileHook !== null ? (

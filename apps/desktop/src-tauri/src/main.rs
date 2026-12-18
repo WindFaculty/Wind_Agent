@@ -5,6 +5,7 @@ mod probe;
 mod profile;
 mod rpc_v3;
 mod tray;
+mod window_state;
 
 use probe::RuntimeProbe;
 use profile::ProfilePaths;
@@ -151,9 +152,15 @@ fn main() {
         }))
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_notification::init())
-        .on_window_event(tray::on_window_event)
+        .on_window_event(|window, event| {
+            window_state::on_window_event(window, event);
+            tray::on_window_event(window, event);
+        })
         .setup(|app| {
             let paths = ProfilePaths::initialize(app.handle())?;
+            let window_state_store = window_state::WindowStateStore::new(&paths.config_dir);
+            window_state_store.restore_main_window(app.handle());
+            app.manage(window_state_store);
             logging::initialize(&paths.log_dir, paths.profile == Profile::Dev)?;
             tracing::info!(
                 event = "app_started",
@@ -235,6 +242,9 @@ fn main() {
         match event {
             RunEvent::ExitRequested { api, .. } if !shell.quitting() => api.prevent_exit(),
             RunEvent::Exit if shell.quitting() => {
+                if let Some(store) = handle.try_state::<window_state::WindowStateStore>() {
+                    store.flush();
+                }
                 tauri::async_runtime::block_on(async {
                     shell.stop_worker().await;
                     // GAP-22: the v3 host gets 3 s before its Job is terminated.

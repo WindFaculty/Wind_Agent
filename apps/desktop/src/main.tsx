@@ -6,6 +6,7 @@ import "./style.css";
 import "./styles/shell.css";
 import "./styles/welcome.css";
 import "./styles/models.css";
+import "./styles/select.css";
 
 createRoot(document.getElementById("root")!).render(
   <AppErrorBoundary><App /></AppErrorBoundary>,

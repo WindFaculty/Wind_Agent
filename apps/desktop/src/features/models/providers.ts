@@ -13,6 +13,7 @@ export interface ProviderFormValues {
   id: string;
   name: string;
   protocol: Protocol;
+  protocols?: Protocol[];
   base_url: string;
   auth: AuthKind;
 }
@@ -21,8 +22,26 @@ export type ProviderFormErrors = Partial<Record<keyof ProviderFormValues, string
 
 export const PROVIDER_ID_PATTERN = /^[a-z0-9._-]{1,64}$/;
 
-const PROTOCOLS: readonly Protocol[] = ["openai_chat", "openai_responses", "anthropic_messages"];
-const AUTH_KINDS: readonly AuthKind[] = ["bearer", "x-api-key"];
+export const ALL_PROTOCOLS: readonly Protocol[] = [
+  "openai_chat",
+  "openai_responses",
+  "anthropic_messages",
+  "gemini_generate_content",
+  "ollama",
+];
+const AUTH_KINDS: readonly AuthKind[] = ["bearer", "x-api-key", "x-goog-api-key", "none"];
+
+/** Keeps the primary protocol first and deduplicates all enabled protocols. */
+export function normalizeProtocols(
+  primary: Protocol,
+  protocols?: readonly Protocol[],
+): Protocol[] {
+  const list: Protocol[] = [primary];
+  for (const protocol of protocols ?? []) {
+    if (!list.includes(protocol)) list.push(protocol);
+  }
+  return list;
+}
 
 function isLoopback(hostname: string): boolean {
   const host = hostname.replace(/^\[|\]$/g, "").toLowerCase();
@@ -45,14 +64,20 @@ export function validateProviderForm(values: ProviderFormValues): ProviderFormEr
   const errors: ProviderFormErrors = {};
   if (!PROVIDER_ID_PATTERN.test(values.id)) errors.id = "formInvalidId";
   if (values.name.trim().length === 0) errors.name = "formInvalidName";
-  if (!PROTOCOLS.includes(values.protocol)) errors.protocol = "formInvalidProtocol";
+  if (
+    !ALL_PROTOCOLS.includes(values.protocol) ||
+    (values.protocols !== undefined &&
+      values.protocols.some((protocol) => !ALL_PROTOCOLS.includes(protocol)))
+  ) {
+    errors.protocol = "formInvalidProtocol";
+  }
   if (!isAllowedBaseUrl(values.base_url)) errors.base_url = "formInvalidUrl";
   if (!AUTH_KINDS.includes(values.auth)) errors.auth = "formInvalidProtocol";
   return errors;
 }
 
-/** Search backends live outside the chat provider catalogue; no model list. */
-export const SEARCH_PROVIDER_IDS = ["gemini", "exa"] as const;
+/** Search-only backends live outside the AI provider catalogue; Gemini is now a full AI provider too. */
+export const SEARCH_PROVIDER_IDS = ["exa"] as const;
 export type SearchProviderId = (typeof SEARCH_PROVIDER_IDS)[number];
 
 export function isSearchProvider(id: string): boolean {
@@ -62,13 +87,33 @@ export function isSearchProvider(id: string): boolean {
 export interface ProviderRow {
   id: string;
   name: string;
+  protocol: Protocol;
+  protocols: Protocol[];
   baseUrl: string;
+  auth: AuthKind;
   builtin: boolean;
   hasKey: boolean;
   /** Local providers such as Ollama use auth "none" and never need a key. */
   noAuth: boolean;
   modelCount: number;
   health: HealthState;
+}
+
+export function formatProviderHost(baseUrl: string): string | null {
+  try {
+    return new URL(baseUrl).host || null;
+  } catch {
+    return null;
+  }
+}
+
+export function effectiveProviderHealth(
+  modelHealth: HealthState,
+  probeHealth: HealthState | undefined,
+): HealthState {
+  if (modelHealth === "open") return "open";
+  if (probeHealth !== undefined) return probeHealth;
+  return modelHealth;
 }
 
 const HEALTH_RANK: Record<HealthState, number> = {
@@ -92,6 +137,7 @@ export function providerRows(
   providers: readonly ProviderInfo[],
   credentials: readonly CredentialStatus[],
   models: readonly ModelCatalogEntry[],
+  probeHealth?: Readonly<Record<string, HealthState>>,
 ): ProviderRow[] {
   const keys = new Map(credentials.map((entry) => [entry.provider_id, entry.has_key]));
   return providers.map((provider) => {
@@ -99,12 +145,15 @@ export function providerRows(
     return {
       id: provider.id,
       name: provider.name,
+      protocol: provider.protocol,
+      protocols: normalizeProtocols(provider.protocol, provider.protocols),
       baseUrl: provider.base_url,
+      auth: provider.auth,
       builtin: provider.builtin,
       hasKey: keys.get(provider.id) ?? false,
       noAuth: provider.auth === "none",
       modelCount: owned.length,
-      health: providerHealth(owned),
+      health: effectiveProviderHealth(providerHealth(owned), probeHealth?.[provider.id]),
     };
   });
 }

@@ -17,6 +17,7 @@ import {
 } from "../../state/settingsStore";
 import { useUiStore, type SettingsSection } from "../../state/uiStore";
 import { useWorkspaceStore } from "../../state/workspaceStore";
+import { Select } from "../../ui/Select";
 import { HooksPanel } from "../extensions/HooksPanel";
 import { LspSettingsPanel } from "../extensions/LspSettingsPanel";
 import { McpPanel } from "../extensions/McpPanel";
@@ -327,33 +328,27 @@ export function SettingsView({ workspaceId }: { workspaceId?: string }) {
         <div className="settings-fields">
           <label>
             <span>{vi.appearance.theme}</span>
-            <select
+            <Select<"system" | "dark" | "light">
               value={theme}
-              onChange={(event) =>
-                useUiStore
-                  .getState()
-                  .setTheme(event.target.value as "system" | "dark" | "light")
-              }
-            >
-              <option value="system">{vi.appearance.themeSystem}</option>
-              <option value="dark">{vi.appearance.themeDark}</option>
-              <option value="light">{vi.appearance.themeLight}</option>
-            </select>
+              options={[
+                { value: "system", label: vi.appearance.themeSystem },
+                { value: "dark", label: vi.appearance.themeDark },
+                { value: "light", label: vi.appearance.themeLight },
+              ]}
+              onChange={(next) => useUiStore.getState().setTheme(next)}
+            />
             <span className="muted">{vi.appearance.themeHint}</span>
           </label>
           <label>
             <span>{vi.appearance.density}</span>
-            <select
+            <Select<"compact" | "comfortable">
               value={density}
-              onChange={(event) =>
-                useUiStore
-                  .getState()
-                  .setDensity(event.target.value as "compact" | "comfortable")
-              }
-            >
-              <option value="compact">{vi.appearance.densityCompact}</option>
-              <option value="comfortable">{vi.appearance.densityComfortable}</option>
-            </select>
+              options={[
+                { value: "compact", label: vi.appearance.densityCompact },
+                { value: "comfortable", label: vi.appearance.densityComfortable },
+              ]}
+              onChange={(next) => useUiStore.getState().setDensity(next)}
+            />
           </label>
         </div>
       </section>
@@ -364,14 +359,15 @@ export function SettingsView({ workspaceId }: { workspaceId?: string }) {
             <h2>{vi.history.storage}</h2>
             <label className="storage-field">
               <span>{vi.history.storage}</span>
-              <select
+              <Select<StorageMode>
                 value={storageMode ?? "app_data"}
-                onChange={(event) => void changeStorage(event.target.value as StorageMode)}
                 disabled={storageBusy}
-              >
-                <option value="app_data">{vi.history.storageAppData}</option>
-                <option value="workspace">{vi.history.storageWorkspace}</option>
-              </select>
+                options={[
+                  { value: "app_data", label: vi.history.storageAppData },
+                  { value: "workspace", label: vi.history.storageWorkspace },
+                ]}
+                onChange={(next) => void changeStorage(next)}
+              />
             </label>
             {storageMessage ? <p className="muted">{storageMessage}</p> : null}
           </section>
@@ -421,9 +417,12 @@ export function SettingsView({ workspaceId }: { workspaceId?: string }) {
           </label>
           <label>
             <span>{vi.settings.language}</span>
-            <select value="vi" disabled>
-              <option value="vi">{vi.settings.languageVi}</option>
-            </select>
+            <Select
+              value="vi"
+              disabled
+              options={[{ value: "vi", label: vi.settings.languageVi }]}
+              onChange={() => {}}
+            />
             <span className="muted">{vi.settings.languageDisabled}</span>
           </label>
         </div>

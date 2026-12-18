@@ -457,7 +457,8 @@
         {
           "enum": [
             "bearer",
-            "x-api-key"
+            "x-api-key",
+            "x-goog-api-key"
           ],
           "type": "string"
         },
@@ -4396,8 +4397,13 @@
           "type": "string"
         },
         {
+          "const": "gemini_generate_content",
+          "description": "Google Gemini native `streamGenerateContent` API.",
+          "type": "string"
+        },
+        {
           "const": "ollama",
-          "description": "Local Ollama runtime; models arrive through discovery.",
+          "description": "Local or remote Ollama runtime (`/api/chat`, `/api/tags`).",
           "type": "string"
         }
       ]
@@ -4422,6 +4428,13 @@
         },
         "protocol": {
           "$ref": "#/$defs/Protocol"
+        },
+        "protocols": {
+          "description": "Ordered list of all protocols supported by this provider (primary first).",
+          "items": {
+            "$ref": "#/$defs/Protocol"
+          },
+          "type": "array"
         }
       },
       "required": [
@@ -4516,6 +4529,13 @@
         },
         "protocol": {
           "$ref": "#/$defs/Protocol"
+        },
+        "protocols": {
+          "description": "Additional or ordered protocols supported by this provider; primary `protocol` is always kept first.",
+          "items": {
+            "$ref": "#/$defs/Protocol"
+          },
+          "type": "array"
         }
       },
       "required": [

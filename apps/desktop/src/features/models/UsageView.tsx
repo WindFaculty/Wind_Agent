@@ -23,6 +23,7 @@ import type {
 import { vi } from "../../i18n/vi";
 import { useBudgetStore } from "../../state/budgetStore";
 import { useHostStore } from "../../state/hostStore";
+import { Select } from "../../ui/Select";
 import { activeHost } from "../../state/runtime";
 import { useSettingsStore } from "../../state/settingsStore";
 import {
@@ -473,57 +474,47 @@ export function UsageView({
             >
               <label className="budget-field">
                 <span>{vi.models.budgets.scope}</span>
-                <select
-                  value={form.scope}
+                <Select<"total" | "provider">
+                  value={form.scope === "provider" ? "provider" : "total"}
                   data-testid="budget-scope"
-                  onChange={(event) =>
-                    setForm((current) => ({
-                      ...current,
-                      scope: event.target.value === "provider" ? "provider" : "total",
-                    }))
-                  }
-                >
-                  <option value="total">{vi.models.budgets.total}</option>
-                  <option value="provider">{vi.models.budgets.provider}</option>
-                </select>
+                  options={[
+                    { value: "total", label: vi.models.budgets.total },
+                    { value: "provider", label: vi.models.budgets.provider },
+                  ]}
+                  onChange={(scope) => setForm((current) => ({ ...current, scope }))}
+                />
               </label>
 
               {form.scope === "provider" ? (
                 <label className="budget-field">
                   <span>{vi.models.budgets.provider}</span>
-                  <select
+                  <Select
                     value={form.providerId}
                     data-testid="budget-provider"
-                    onChange={(event) =>
-                      setForm((current) => ({ ...current, providerId: event.target.value }))
-                    }
-                  >
-                    <option value="">{vi.models.budgets.provider}</option>
-                    {providers.map((provider) => (
-                      <option key={provider.id} value={provider.id}>
-                        {provider.name}
-                      </option>
-                    ))}
-                  </select>
+                    options={[
+                      { value: "", label: vi.models.budgets.provider },
+                      ...providers.map((provider) => ({
+                        value: provider.id,
+                        label: provider.name,
+                      })),
+                    ]}
+                    onChange={(providerId) => setForm((current) => ({ ...current, providerId }))}
+                  />
                 </label>
               ) : null}
 
               <div className="budget-form-row">
                 <label className="budget-field">
                   <span>{vi.models.budgets.period}</span>
-                  <select
+                  <Select<"day" | "month">
                     value={form.period}
                     data-testid="budget-period"
-                    onChange={(event) =>
-                      setForm((current) => ({
-                        ...current,
-                        period: event.target.value === "month" ? "month" : "day",
-                      }))
-                    }
-                  >
-                    <option value="day">{vi.models.budgets.periods.day}</option>
-                    <option value="month">{vi.models.budgets.periods.month}</option>
-                  </select>
+                    options={[
+                      { value: "day", label: vi.models.budgets.periods.day },
+                      { value: "month", label: vi.models.budgets.periods.month },
+                    ]}
+                    onChange={(period) => setForm((current) => ({ ...current, period }))}
+                  />
                 </label>
 
                 <label className="budget-field">

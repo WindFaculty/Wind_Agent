@@ -15,6 +15,8 @@ pub struct Provider {
     pub id: ProviderId,
     pub name: String,
     pub protocol: Protocol,
+    /// Ordered list of protocols supported by this provider (primary first).
+    pub protocols: Vec<Protocol>,
     pub base_url: String,
     pub auth: AuthKind,
     /// Send `stream_options.include_usage` on Chat Completions.
@@ -22,15 +24,42 @@ pub struct Provider {
 }
 
 impl Provider {
-    fn builtin(id: &str, name: &str, protocol: Protocol, base_url: &str, auth: AuthKind) -> Self {
+    /// Normalizes a provider's protocol list so `primary` is always first and
+    /// every entry is unique.
+    #[must_use]
+    pub fn normalize_protocols(primary: Protocol, extra: &[Protocol]) -> Vec<Protocol> {
+        let mut list = Vec::with_capacity(1 + extra.len());
+        list.push(primary);
+        for &protocol in extra {
+            if !list.contains(&protocol) {
+                list.push(protocol);
+            }
+        }
+        list
+    }
+
+    fn builtin(
+        id: &str,
+        name: &str,
+        protocol: Protocol,
+        extra_protocols: &[Protocol],
+        base_url: &str,
+        auth: AuthKind,
+    ) -> Self {
         Self {
             id: ProviderId::from(id),
             name: name.to_string(),
             protocol,
+            protocols: Self::normalize_protocols(protocol, extra_protocols),
             base_url: base_url.to_string(),
             auth,
             include_usage: true,
         }
+    }
+
+    #[must_use]
+    pub fn supported_protocols(&self) -> Vec<Protocol> {
+        Self::normalize_protocols(self.protocol, &self.protocols)
     }
 
     #[must_use]
@@ -40,6 +69,7 @@ impl Provider {
                 "nvidia",
                 "NVIDIA",
                 Protocol::OpenaiChat,
+                &[],
                 "https://integrate.api.nvidia.com/v1",
                 AuthKind::Bearer,
             ),
@@ -47,6 +77,7 @@ impl Provider {
                 "openrouter",
                 "OpenRouter",
                 Protocol::OpenaiChat,
+                &[Protocol::OpenaiResponses, Protocol::AnthropicMessages],
                 "https://openrouter.ai/api/v1",
                 AuthKind::Bearer,
             ),
@@ -54,6 +85,7 @@ impl Provider {
                 "openai",
                 "OpenAI",
                 Protocol::OpenaiResponses,
+                &[Protocol::OpenaiChat],
                 "https://api.openai.com/v1",
                 AuthKind::Bearer,
             ),
@@ -61,14 +93,24 @@ impl Provider {
                 "anthropic",
                 "Anthropic",
                 Protocol::AnthropicMessages,
+                &[],
                 "https://api.anthropic.com",
                 AuthKind::XApiKey,
+            ),
+            Self::builtin(
+                "gemini",
+                "Gemini",
+                Protocol::GeminiGenerateContent,
+                &[],
+                "https://generativelanguage.googleapis.com",
+                AuthKind::XGoogApiKey,
             ),
             // Local runtime; models arrive through discovery in a later phase.
             Self::builtin(
                 "ollama",
                 "Ollama",
                 Protocol::Ollama,
+                &[],
                 "http://127.0.0.1:11434",
                 AuthKind::None,
             ),
@@ -102,28 +144,82 @@ impl Provider {
 
     #[must_use]
     pub fn messages_url(&self) -> String {
-        format!("{}/v1/messages", self.base_url.trim_end_matches('/'))
+        let base = self.base_url.trim_end_matches('/');
+        if base.ends_with("/v1") {
+            format!("{base}/messages")
+        } else {
+            format!("{base}/v1/messages")
+        }
+    }
+
+    #[must_use]
+    pub fn gemini_stream_url(&self, model_id: &str) -> String {
+        let base = self.base_url.trim_end_matches('/');
+        let model = model_id.trim().strip_prefix("models/").unwrap_or(model_id.trim());
+        if base.ends_with("/v1beta") || base.ends_with("/v1") {
+            format!("{base}/models/{model}:streamGenerateContent?alt=sse")
+        } else {
+            format!("{base}/v1beta/models/{model}:streamGenerateContent?alt=sse")
+        }
+    }
+
+    #[must_use]
+    pub fn ollama_base_url(&self) -> &str {
+        let base = self.base_url.trim_end_matches('/');
+        base.strip_suffix("/v1").unwrap_or(base)
+    }
+
+    #[must_use]
+    pub fn ollama_chat_url(&self) -> String {
+        format!("{}/api/chat", self.ollama_base_url())
+    }
+
+    #[must_use]
+    pub fn models_url_for(&self, protocol: Protocol) -> String {
+        let base = self.base_url.trim_end_matches('/');
+        match protocol {
+            Protocol::OpenaiChat | Protocol::OpenaiResponses => format!("{base}/models"),
+            Protocol::AnthropicMessages => {
+                if base.ends_with("/v1") {
+                    format!("{base}/models")
+                } else {
+                    format!("{base}/v1/models")
+                }
+            }
+            Protocol::GeminiGenerateContent => {
+                if base.ends_with("/v1beta") || base.ends_with("/v1") {
+                    format!("{base}/models")
+                } else {
+                    format!("{base}/v1beta/models")
+                }
+            }
+            Protocol::Ollama => format!("{}/api/tags", self.ollama_base_url()),
+        }
     }
 
     #[must_use]
     pub fn models_url(&self) -> String {
-        let base = self.base_url.trim_end_matches('/');
-        match self.protocol {
-            Protocol::OpenaiChat | Protocol::OpenaiResponses => format!("{base}/models"),
-            Protocol::AnthropicMessages => format!("{base}/v1/models"),
-            Protocol::Ollama => format!("{base}/api/tags"),
+        self.models_url_for(self.protocol)
+    }
+
+    /// Minimal authenticated endpoint used by `providers/test` for `protocol`.
+    #[must_use]
+    pub fn probe_url_for(&self, protocol: Protocol) -> String {
+        match protocol {
+            Protocol::Ollama => format!("{}/api/version", self.ollama_base_url()),
+            Protocol::GeminiGenerateContent => {
+                format!("{}?pageSize=1", self.models_url_for(Protocol::GeminiGenerateContent))
+            }
+            Protocol::OpenaiChat | Protocol::OpenaiResponses | Protocol::AnthropicMessages => {
+                self.models_url_for(protocol)
+            }
         }
     }
 
     /// Minimal authenticated endpoint used by `providers/test`.
     #[must_use]
     pub fn probe_url(&self) -> String {
-        match self.protocol {
-            Protocol::Ollama => format!("{}/api/version", self.base_url.trim_end_matches('/')),
-            Protocol::OpenaiChat | Protocol::OpenaiResponses | Protocol::AnthropicMessages => {
-                self.models_url()
-            }
-        }
+        self.probe_url_for(self.protocol)
     }
 
     /// Local runtime models cost nothing and are marked `local` in the catalog.
@@ -185,9 +281,19 @@ mod tests {
             "https://api.anthropic.com/v1/messages"
         );
         assert_eq!(find("anthropic").auth, AuthKind::XApiKey);
+        assert_eq!(find("gemini").protocol, Protocol::GeminiGenerateContent);
+        assert_eq!(find("gemini").auth, AuthKind::XGoogApiKey);
+        assert_eq!(
+            find("gemini").gemini_stream_url("gemini-2.5-flash"),
+            "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:streamGenerateContent?alt=sse"
+        );
         assert_eq!(find("ollama").protocol, Protocol::Ollama);
         assert_eq!(find("ollama").base_url, "http://127.0.0.1:11434");
         assert_eq!(find("ollama").auth, AuthKind::None);
+        assert_eq!(
+            find("openai").supported_protocols(),
+            vec![Protocol::OpenaiResponses, Protocol::OpenaiChat]
+        );
         assert!(providers.iter().all(|provider| provider.include_usage));
     }
 

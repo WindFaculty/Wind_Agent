@@ -1,8 +1,15 @@
 import { ShieldAlert } from "lucide-react";
 import { useState } from "react";
+import { Select, type SelectOption } from "../../ui/Select";
 import type { VmNetworkPreset } from "./useVmStatus";
 import { vmText } from "./vmText";
 import "./vm.css";
+
+const PRESET_OPTIONS: SelectOption<VmNetworkPreset>[] = [
+  { value: "default", label: vmText.presetDefault, tone: "accent" },
+  { value: "proxy_only", label: vmText.presetProxyOnly, tone: "warn" },
+  { value: "offline", label: vmText.presetOffline, tone: "muted" },
+];
 
 export interface VmSessionChoice {
   execution: "host" | "vm";
@@ -72,17 +79,11 @@ export function VmSpecFields({
     <div className="vm-fields-body">
       <label className="vm-field">
         <span className="vm-field-label">{vmText.preset}</span>
-        <select
-          className="vm-select"
+        <Select<VmNetworkPreset>
           value={value.preset}
-          onChange={(e) =>
-            onChange({ ...value, preset: e.target.value as VmNetworkPreset })
-          }
-        >
-          <option value="default">{vmText.presetDefault}</option>
-          <option value="proxy_only">{vmText.presetProxyOnly}</option>
-          <option value="offline">{vmText.presetOffline}</option>
-        </select>
+          options={PRESET_OPTIONS}
+          onChange={(preset) => onChange({ ...value, preset })}
+        />
       </label>
 
       <div className="vm-resource-grid">

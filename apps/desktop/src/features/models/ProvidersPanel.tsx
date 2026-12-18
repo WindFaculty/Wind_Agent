@@ -1,22 +1,27 @@
 import {
-  Check, ChevronDown, Globe, HardDrive, KeyRound, MoreHorizontal, Plus, RefreshCw, Server,
+  Check, ChevronDown, Globe, HardDrive, KeyRound, MoreHorizontal, Pencil, Plus, RefreshCw, Server,
 } from "lucide-react";
-import { useState, type MouseEvent } from "react";
+import { useRef, useState, type MouseEvent } from "react";
 import type {
   AuthKind,
   CredentialStatus,
+  HealthState,
   ModelCatalogEntry,
   Protocol,
   ProviderInfo,
 } from "../../generated/protocol";
 import { vi } from "../../i18n/vi";
 import { activeHost } from "../../state/runtime";
+import { Select } from "../../ui/Select";
 import { healthDotClass } from "./picker";
 import { ProviderLogo } from "./ProviderLogo";
 import {
+  ALL_PROTOCOLS,
   SEARCH_PROVIDER_IDS,
   credentialErrorLabel,
+  formatProviderHost,
   isSearchProvider,
+  normalizeProtocols,
   providerRows,
   providerTestText,
   validateProviderForm,
@@ -27,21 +32,23 @@ import {
 
 const WAIT_TIMEOUT_MS = 300_000;
 
-const PROTOCOL_OPTIONS: { value: Protocol; label: string }[] = [
-  { value: "openai_chat", label: vi.models.protocols.openai_chat },
-  { value: "openai_responses", label: vi.models.protocols.openai_responses },
-  { value: "anthropic_messages", label: vi.models.protocols.anthropic_messages },
-];
+const PROTOCOL_OPTIONS: { value: Protocol; label: string }[] = ALL_PROTOCOLS.map((value) => ({
+  value,
+  label: vi.models.protocols[value],
+}));
 
 const AUTH_OPTIONS: { value: AuthKind; label: string }[] = [
   { value: "bearer", label: vi.models.authKinds.bearer },
   { value: "x-api-key", label: vi.models.authKinds["x-api-key"] },
+  { value: "x-goog-api-key", label: vi.models.authKinds["x-goog-api-key"] },
+  { value: "none", label: vi.models.authKinds.none },
 ];
 
 const EMPTY_FORM: ProviderFormValues = {
   id: "",
   name: "",
   protocol: "openai_chat",
+  protocols: ["openai_chat"],
   base_url: "",
   auth: "bearer",
 };
@@ -69,49 +76,86 @@ export function ProvidersPanel({
   providers,
   credentials,
   models,
+  loading = false,
   onReload,
   selectedProviderId = null,
   onSelectProvider,
+  probeHealth,
+  onProbeHealth,
 }: {
   providers: ProviderInfo[];
   credentials: CredentialStatus[];
   models: ModelCatalogEntry[];
-  onReload: () => void;
+  loading?: boolean;
+  onReload: () => unknown;
   selectedProviderId?: string | null;
   onSelectProvider?: (id: string | null) => void;
+  probeHealth?: Readonly<Record<string, HealthState>>;
+  onProbeHealth?: (id: string, health: HealthState | null) => void;
 }) {
+  const formDetailsRef = useRef<HTMLDetailsElement>(null);
   const [pendingKey, setPendingKey] = useState<string | null>(null);
   const [message, setMessage] = useState<
     Record<string, { text: string; tone: "ok" | "error" } | undefined>
   >({});
-  const [testHealth, setTestHealth] = useState<Record<string, ProviderRow["health"]>>({});
+  const [localProbeHealth, setLocalProbeHealth] = useState<Record<string, HealthState>>({});
   const [confirmDelete, setConfirmDelete] = useState<string | null>(null);
   const [confirmRemove, setConfirmRemove] = useState<string | null>(null);
   const [refreshing, setRefreshing] = useState<string | null>(null);
+  const [formOpen, setFormOpen] = useState(false);
+  const [editingId, setEditingId] = useState<string | null>(null);
   const [form, setForm] = useState<ProviderFormValues>(EMPTY_FORM);
   const [formErrors, setFormErrors] = useState<ProviderFormErrors>({});
   const [formBusy, setFormBusy] = useState(false);
   const [formMessage, setFormMessage] = useState<string | null>(null);
 
+  const activeProbeHealth = probeHealth ?? localProbeHealth;
+
+  function recordProbeHealth(id: string, health: HealthState | null): void {
+    if (onProbeHealth) {
+      onProbeHealth(id, health);
+      return;
+    }
+    setLocalProbeHealth((current) => {
+      if (health === null) {
+        const { [id]: _removed, ...rest } = current;
+        return rest;
+      }
+      return { ...current, [id]: health };
+    });
+  }
+
   const mainRows = providerRows(
     providers.filter((provider) => !isSearchProvider(provider.id)),
     credentials,
     models,
+    activeProbeHealth,
   );
   const keyStatus = new Map(credentials.map((entry) => [entry.provider_id, entry.has_key]));
   const searchRows: ProviderRow[] = SEARCH_PROVIDER_IDS.map((id) => ({
     id,
     name: vi.models.searchProviders[id],
+    protocol: "openai_chat",
+    protocols: ["openai_chat"],
     baseUrl: "",
+    auth: "bearer",
     builtin: true,
     hasKey: keyStatus.get(id) ?? false,
     noAuth: false,
     modelCount: 0,
-    health: testHealth[id] ?? "unknown",
+    health: activeProbeHealth[id] ?? "unknown",
   }));
 
   function setRowMessage(id: string, text: string, tone: "ok" | "error"): void {
     setMessage((current) => ({ ...current, [id]: { text, tone } }));
+  }
+
+  function clearRowMessage(id: string): void {
+    setMessage((current) => {
+      if (!(id in current)) return current;
+      const { [id]: _removed, ...rest } = current;
+      return rest;
+    });
   }
 
   async function promptKey(event: MouseEvent<HTMLButtonElement>, id: string) {
@@ -124,6 +168,7 @@ export function ProvidersPanel({
     try {
       const result = await activeHost().call("credentials/prompt", { provider_id: id });
       if (result.stored) {
+        recordProbeHealth(id, null);
         await onReload();
         setRowMessage(id, vi.models.keyStored, "ok");
       } else {
@@ -147,14 +192,10 @@ export function ProvidersPanel({
     try {
       const result = await activeHost().call("providers/test", { provider_id: row.id });
       setRowMessage(row.id, providerTestText(result), result.ok ? "ok" : "error");
-      if (isSearchProvider(row.id)) {
-        setTestHealth((current) => ({
-          ...current,
-          [row.id]: result.ok ? "healthy" : "open",
-        }));
-      }
+      recordProbeHealth(row.id, result.ok ? "healthy" : "open");
     } catch {
       setRowMessage(row.id, vi.models.testFailed, "error");
+      recordProbeHealth(row.id, "open");
     }
   }
 
@@ -162,6 +203,7 @@ export function ProvidersPanel({
     setConfirmDelete(null);
     try {
       await activeHost().call("credentials/delete", { provider_id: id });
+      recordProbeHealth(id, null);
       await onReload();
       setRowMessage(id, vi.models.keyDeleted, "ok");
     } catch {
@@ -182,10 +224,74 @@ export function ProvidersPanel({
     }
   }
 
+  function startEditProvider(event: MouseEvent<HTMLButtonElement>, row: ProviderRow) {
+    closeMenu(event);
+    setEditingId(row.id);
+    setForm({
+      id: row.id,
+      name: row.name,
+      protocol: row.protocol,
+      protocols: normalizeProtocols(row.protocol, row.protocols),
+      base_url: row.baseUrl,
+      auth: row.auth,
+    });
+    setFormErrors({});
+    setFormMessage(null);
+    setFormOpen(true);
+    requestAnimationFrame(() => {
+      formDetailsRef.current?.scrollIntoView({ behavior: "smooth", block: "nearest" });
+    });
+  }
+
+  function cancelEditProvider() {
+    setEditingId(null);
+    setForm(EMPTY_FORM);
+    setFormErrors({});
+    setFormMessage(null);
+    setFormOpen(false);
+  }
+
+  function setPrimaryProtocol(protocol: Protocol) {
+    setForm((current) => ({
+      ...current,
+      protocol,
+      protocols: normalizeProtocols(protocol, current.protocols),
+    }));
+    setFormErrors((current) => ({ ...current, protocol: undefined }));
+  }
+
+  function toggleSupportedProtocol(protocol: Protocol) {
+    if (protocol === form.protocol) return;
+    setForm((current) => {
+      const normalized = normalizeProtocols(current.protocol, current.protocols);
+      const next = normalized.includes(protocol)
+        ? normalized.filter((item) => item !== protocol)
+        : [...normalized, protocol];
+      return { ...current, protocols: next };
+    });
+    setFormErrors((current) => ({ ...current, protocol: undefined }));
+  }
+
+  function toggleAllProtocols() {
+    setForm((current) => {
+      const normalized = normalizeProtocols(current.protocol, current.protocols);
+      const allSelected = ALL_PROTOCOLS.every((p) => normalized.includes(p));
+      return {
+        ...current,
+        protocols: allSelected
+          ? [current.protocol]
+          : normalizeProtocols(current.protocol, ALL_PROTOCOLS),
+      };
+    });
+    setFormErrors((current) => ({ ...current, protocol: undefined }));
+  }
+
   async function saveProvider() {
-    const errors = validateProviderForm(form);
+    const protocols = normalizeProtocols(form.protocol, form.protocols);
+    const errors = validateProviderForm({ ...form, protocols });
     setFormErrors(errors);
     if (Object.keys(errors).length > 0) return;
+    const isEditing = editingId !== null;
     setFormBusy(true);
     setFormMessage(null);
     try {
@@ -193,13 +299,16 @@ export function ProvidersPanel({
         id: form.id,
         name: form.name.trim(),
         protocol: form.protocol,
+        protocols,
         base_url: form.base_url.trim(),
         auth: form.auth,
       });
+      recordProbeHealth(form.id, null);
       await onReload();
+      setEditingId(null);
       setForm(EMPTY_FORM);
       setFormErrors({});
-      setFormMessage(vi.models.providerSaved);
+      setFormMessage(isEditing ? vi.models.providerUpdated : vi.models.providerSaved);
     } catch {
       setFormMessage(vi.models.formSubmitFailed);
     } finally {
@@ -211,6 +320,14 @@ export function ProvidersPanel({
     setConfirmRemove(null);
     try {
       await activeHost().call("providers/remove", { id });
+      if (selectedProviderId === id) {
+        onSelectProvider?.(null);
+      }
+      if (editingId === id) {
+        cancelEditProvider();
+      }
+      clearRowMessage(id);
+      recordProbeHealth(id, null);
       await onReload();
     } catch {
       setRowMessage(id, vi.models.providerRemoveFailed, "error");
@@ -230,6 +347,22 @@ export function ProvidersPanel({
     const KeyIcon = row.noAuth ? HardDrive : row.hasKey ? Check : KeyRound;
     const selectable = !search && onSelectProvider !== undefined;
     const selected = selectable && selectedProviderId === row.id;
+    const customHost = !search && !row.builtin ? formatProviderHost(row.baseUrl) : null;
+    const extraProtocols = row.protocols.length - 1;
+    const protocolSummary = extraProtocols > 0
+      ? `${vi.models.protocolsShort[row.protocol]} ${vi.models.extraProtocolsCount(extraProtocols)}`
+      : vi.models.protocolsShort[row.protocol];
+    const allProtocolsTitle = row.protocols.map((p) => vi.models.protocols[p]).join(" → ");
+    const rowMeta = !search
+      ? [
+          !row.builtin && row.name !== row.id ? row.id : null,
+          !row.builtin || extraProtocols > 0 ? protocolSummary : null,
+          customHost,
+        ].filter((part): part is string => Boolean(part))
+      : [];
+    const rowTitle = [row.id, !search ? allProtocolsTitle : null, row.baseUrl]
+      .filter(Boolean)
+      .join(" · ");
     return (
       <li
         key={row.id}
@@ -255,11 +388,11 @@ export function ProvidersPanel({
             role="img"
           />
         </span>
-        <span className="provider-row-main" title={[row.id, row.baseUrl].filter(Boolean).join(" · ")}>
+        <span className="provider-row-main" title={rowTitle}>
           <strong>{row.name}</strong>
           {!search && (
             <span className="provider-count">
-              {!row.builtin && <>{row.id} · </>}
+              {rowMeta.length > 0 ? <>{rowMeta.join(" · ")} · </> : null}
               <span data-testid="provider-model-count">{vi.models.modelCount(row.modelCount)}</span>
             </span>
           )}
@@ -294,24 +427,26 @@ export function ProvidersPanel({
             <MoreHorizontal size={17} aria-hidden="true" />
           </summary>
           <div className="provider-menu-list">
-            <button
-              type="button"
-              className="ghost small"
-              data-testid="set-key"
-              disabled={pendingKey === row.id}
-              onClick={(event) => void promptKey(event, row.id)}
-            >
-              {pendingKey === row.id ? vi.models.waitingDialog : vi.models.enterKey}
-            </button>
+            {!row.noAuth ? (
+              <button
+                type="button"
+                className="ghost small"
+                data-testid="set-key"
+                disabled={pendingKey === row.id}
+                onClick={(event) => void promptKey(event, row.id)}
+              >
+                {pendingKey === row.id ? vi.models.waitingDialog : vi.models.enterKey}
+              </button>
+            ) : null}
             <button
               type="button"
               className="ghost small"
               data-testid="test-key"
               onClick={(event) => void testKey(event, row)}
             >
-              {vi.models.testKey}
+              {row.noAuth ? vi.models.testConnection : vi.models.testKey}
             </button>
-            {row.hasKey ? (
+            {!row.noAuth && row.hasKey ? (
               <button
                 type="button"
                 className="ghost small danger"
@@ -341,7 +476,18 @@ export function ProvidersPanel({
             {!row.builtin ? (
               <button
                 type="button"
+                className="ghost small"
+                data-testid="edit-provider"
+                onClick={(event) => startEditProvider(event, row)}
+              >
+                {vi.models.editProvider}
+              </button>
+            ) : null}
+            {!row.builtin ? (
+              <button
+                type="button"
                 className="ghost small danger"
+                data-testid="remove-provider"
                 onClick={(event) => {
                   closeMenu(event);
                   setConfirmRemove(row.id);
@@ -405,9 +551,10 @@ export function ProvidersPanel({
           data-testid="refresh-catalog"
           aria-label={vi.models.refresh}
           title={vi.models.refresh}
+          disabled={loading}
           onClick={() => void onReload()}
         >
-          <RefreshCw size={14} aria-hidden="true" />
+          <RefreshCw size={14} className={loading ? "is-spinning" : undefined} aria-hidden="true" />
         </button>
       </div>
       {mainRows.length === 0 ? (
@@ -420,9 +567,24 @@ export function ProvidersPanel({
         {searchRows.map((row) => providerItem(row, true))}
       </ul>
 
-      <details className="provider-add" data-testid="add-provider">
+      <details
+        ref={formDetailsRef}
+        className="provider-add"
+        data-testid="add-provider"
+        open={formOpen}
+        onToggle={(event) => {
+          const next = event.currentTarget.open;
+          setFormOpen(next);
+          if (!next && editingId !== null) {
+            setEditingId(null);
+            setForm(EMPTY_FORM);
+            setFormErrors({});
+          }
+        }}
+      >
         <summary>
-          <Plus size={16} aria-hidden="true" />{vi.models.addProvider}
+          {editingId ? <Pencil size={15} aria-hidden="true" /> : <Plus size={16} aria-hidden="true" />}
+          {editingId ? vi.models.editProviderTitle(editingId) : vi.models.addProvider}
           <ChevronDown size={14} aria-hidden="true" />
         </summary>
         <form
@@ -436,6 +598,7 @@ export function ProvidersPanel({
             <span>{vi.models.providerId}</span>
             <input
               value={form.id}
+              disabled={editingId !== null}
               onChange={(event) => updateForm("id", event.target.value)}
               placeholder="my-provider"
               aria-invalid={formErrors.id !== undefined}
@@ -452,17 +615,55 @@ export function ProvidersPanel({
           </label>
           <label>
             <span>{vi.models.protocol}</span>
-            <select
+            <Select<Protocol>
               value={form.protocol}
-              onChange={(event) => updateForm("protocol", event.target.value as Protocol)}
-            >
-              {PROTOCOL_OPTIONS.map((option) => (
-                <option key={option.value} value={option.value}>
-                  {option.label}
-                </option>
-              ))}
-            </select>
+              options={PROTOCOL_OPTIONS}
+              onChange={(protocol) => setPrimaryProtocol(protocol)}
+            />
           </label>
+          <div className="protocol-picker" data-testid="provider-protocols-picker">
+            <div className="protocol-picker-head">
+              <span>{vi.models.supportedProtocols}</span>
+              <button
+                type="button"
+                className="ghost small protocol-picker-all"
+                data-testid="toggle-all-protocols"
+                onClick={toggleAllProtocols}
+              >
+                {ALL_PROTOCOLS.every((p) =>
+                  normalizeProtocols(form.protocol, form.protocols).includes(p),
+                )
+                  ? vi.models.primaryOnlyProtocols
+                  : vi.models.selectAllProtocols}
+              </button>
+            </div>
+            <div className="protocol-chips" role="group" aria-label={vi.models.supportedProtocols}>
+              {ALL_PROTOCOLS.map((protocol) => {
+                const selectedList = normalizeProtocols(form.protocol, form.protocols);
+                const isPrimary = protocol === form.protocol;
+                const isChecked = selectedList.includes(protocol);
+                return (
+                  <button
+                    key={protocol}
+                    type="button"
+                    className={`protocol-chip${isChecked ? " is-active" : ""}${isPrimary ? " is-primary" : ""}`}
+                    data-testid={`protocol-chip-${protocol}`}
+                    aria-pressed={isChecked}
+                    disabled={isPrimary}
+                    title={vi.models.protocols[protocol]}
+                    onClick={() => toggleSupportedProtocol(protocol)}
+                  >
+                    {isChecked ? <Check size={12} aria-hidden="true" /> : null}
+                    <span>{vi.models.protocolsShort[protocol]}</span>
+                    {isPrimary ? (
+                      <span className="protocol-primary-tag">{vi.models.primaryBadge}</span>
+                    ) : null}
+                  </button>
+                );
+              })}
+            </div>
+            <span className="muted">{vi.models.supportedProtocolsHint}</span>
+          </div>
           <label>
             <span>{vi.models.baseUrl}</span>
             <input
@@ -475,16 +676,11 @@ export function ProvidersPanel({
           </label>
           <label>
             <span>{vi.models.auth}</span>
-            <select
+            <Select<AuthKind>
               value={form.auth}
-              onChange={(event) => updateForm("auth", event.target.value as AuthKind)}
-            >
-              {AUTH_OPTIONS.map((option) => (
-                <option key={option.value} value={option.value}>
-                  {option.label}
-                </option>
-              ))}
-            </select>
+              options={AUTH_OPTIONS}
+              onChange={(auth) => updateForm("auth", auth)}
+            />
           </label>
           <div className="form-errors">
             {Object.values(formErrors).map((errorKey) => {
@@ -496,9 +692,25 @@ export function ProvidersPanel({
               ) : null;
             })}
           </div>
-          <button type="submit" className="primary" disabled={formBusy}>
-            {formBusy ? vi.models.saving : vi.models.saveProvider}
-          </button>
+          <div className="provider-form-actions">
+            <button type="submit" className="primary" disabled={formBusy}>
+              {formBusy
+                ? vi.models.saving
+                : editingId
+                  ? vi.models.saveChanges
+                  : vi.models.saveProvider}
+            </button>
+            {editingId ? (
+              <button
+                type="button"
+                className="ghost"
+                disabled={formBusy}
+                onClick={cancelEditProvider}
+              >
+                {vi.models.cancel}
+              </button>
+            ) : null}
+          </div>
           {formMessage ? <p className="muted">{formMessage}</p> : null}
         </form>
       </details>

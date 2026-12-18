@@ -2,6 +2,7 @@ import { ChartColumn, SlidersHorizontal } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 import type {
   CredentialStatus,
+  HealthState,
   ModelCatalogEntry,
   OllamaStatusResult,
   ProviderInfo,
@@ -34,6 +35,18 @@ export function ModelsView({ page }: { page: "models" | "providers" }) {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [selectedProviderId, setSelectedProviderId] = useState<string | null>(null);
+  const [probeHealth, setProbeHealth] = useState<Record<string, HealthState>>({});
+
+  const updateProbeHealth = useCallback((id: string, health: HealthState | null) => {
+    setProbeHealth((current) => {
+      if (health === null) {
+        if (!(id in current)) return current;
+        const { [id]: _removed, ...rest } = current;
+        return rest;
+      }
+      return { ...current, [id]: health };
+    });
+  }, []);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -108,9 +121,12 @@ export function ModelsView({ page }: { page: "models" | "providers" }) {
               providers={providers}
               credentials={credentials}
               models={models}
+              loading={loading}
               onReload={load}
               selectedProviderId={selectedProviderId}
               onSelectProvider={setSelectedProviderId}
+              probeHealth={probeHealth}
+              onProbeHealth={updateProbeHealth}
             />
             <OllamaPanel
               status={ollama}
@@ -125,6 +141,7 @@ export function ModelsView({ page }: { page: "models" | "providers" }) {
             models={models}
             selectedProviderId={selectedProviderId}
             onSelectProvider={setSelectedProviderId}
+            probeHealth={probeHealth}
           />
         </> : <>
           <ModelCatalog models={models} providers={providers} loading={loading} reload={load} />

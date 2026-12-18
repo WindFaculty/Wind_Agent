@@ -5,6 +5,7 @@ import type { HostClient } from "../../ipc/host";
 import { useEnabledModels } from "../../state/catalogStore";
 import { DEFAULT_HOST_SETTINGS, useSettingsStore } from "../../state/settingsStore";
 import { useWorkspaceStore } from "../../state/workspaceStore";
+import { Select } from "../../ui/Select";
 import { ModalDialog } from "../extensions/ModalDialog";
 import { activateOnEnter, RadioGroup } from "../planning/RadioGroup";
 import { modelKey, parseModelKey } from "../settings/ModelSelectors";
@@ -72,23 +73,40 @@ export function ScheduleFields({ draft, setDraft, models, workspaces, defaults, 
         </>
       ) : null}
       {field("workspace_id", strings.workspace, (props) => (
-        <select {...props} value={draft.workspace_id} onChange={(event) => patch({ workspace_id: event.currentTarget.value })}>
-          <option value="">{strings.chooseWorkspace}</option>
-          {draft.workspace_id && !workspaces.some((workspace) => workspace.workspace_id === draft.workspace_id)
-            ? <option value={draft.workspace_id}>{draft.workspace_id}</option> : null}
-          {workspaces.map((workspace) => <option key={workspace.workspace_id} value={workspace.workspace_id}>{workspace.name}</option>)}
-        </select>
+        <Select
+          {...props}
+          value={draft.workspace_id}
+          options={[
+            { value: "", label: strings.chooseWorkspace },
+            ...(draft.workspace_id && !workspaces.some((workspace) => workspace.workspace_id === draft.workspace_id)
+              ? [{ value: draft.workspace_id, label: draft.workspace_id }]
+              : []),
+            ...workspaces.map((workspace) => ({
+              value: workspace.workspace_id,
+              label: workspace.name,
+            })),
+          ]}
+          onChange={(next) => patch({ workspace_id: next })}
+        />
       ))}
       {field("prompt", strings.prompt, (props) => <textarea {...props} rows={5} value={draft.prompt}
         onChange={(event) => patch({ prompt: event.currentTarget.value })} />)}
       <ScheduleWarning warnings={warnings} />
       {field("model_ref", strings.model, (props) => (
-        <select {...props} value={model}
-          onChange={(event) => patch({ model_ref: parseModelKey(event.currentTarget.value) ?? undefined })}>
-          <option value="">{strings.defaultModel}</option>
-          {missingModel ? <option value={model}>{model}</option> : null}
-          {models.map((entry) => <option key={modelKey(entry)} value={modelKey(entry)}>{entry.display_name} · {entry.provider_id}</option>)}
-        </select>
+        <Select
+          {...props}
+          value={model}
+          options={[
+            { value: "", label: strings.defaultModel },
+            ...(missingModel ? [{ value: model, label: model }] : []),
+            ...models.map((entry) => ({
+              value: modelKey(entry),
+              label: entry.display_name,
+              description: entry.provider_id,
+            })),
+          ]}
+          onChange={(next) => patch({ model_ref: parseModelKey(next) ?? undefined })}
+        />
       ))}
       <RadioGroup label={strings.mode} options={vi.planning.modes} value={draft.mode}
         prefix={<legend>{strings.mode}</legend>} onChange={(mode) => patch({ mode })} />

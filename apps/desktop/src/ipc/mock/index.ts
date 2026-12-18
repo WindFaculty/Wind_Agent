@@ -231,6 +231,7 @@ const BUILTIN_PROVIDERS: ProviderInfo[] = [
     id: "nvidia",
     name: "NVIDIA NIM",
     protocol: "openai_chat",
+    protocols: ["openai_chat"],
     base_url: "https://integrate.api.nvidia.com/v1",
     auth: "bearer",
     builtin: true,
@@ -239,6 +240,7 @@ const BUILTIN_PROVIDERS: ProviderInfo[] = [
     id: "openrouter",
     name: "OpenRouter",
     protocol: "openai_chat",
+    protocols: ["openai_chat", "openai_responses", "anthropic_messages"],
     base_url: "https://openrouter.ai/api/v1",
     auth: "bearer",
     builtin: true,
@@ -247,6 +249,7 @@ const BUILTIN_PROVIDERS: ProviderInfo[] = [
     id: "openai",
     name: "OpenAI",
     protocol: "openai_responses",
+    protocols: ["openai_responses", "openai_chat"],
     base_url: "https://api.openai.com/v1",
     auth: "bearer",
     builtin: true,
@@ -255,14 +258,25 @@ const BUILTIN_PROVIDERS: ProviderInfo[] = [
     id: "anthropic",
     name: "Anthropic",
     protocol: "anthropic_messages",
+    protocols: ["anthropic_messages"],
     base_url: "https://api.anthropic.com/v1",
     auth: "x-api-key",
+    builtin: true,
+  },
+  {
+    id: "gemini",
+    name: "Gemini",
+    protocol: "gemini_generate_content",
+    protocols: ["gemini_generate_content"],
+    base_url: "https://generativelanguage.googleapis.com",
+    auth: "x-goog-api-key",
     builtin: true,
   },
   {
     id: "ollama",
     name: "Ollama",
     protocol: "ollama",
+    protocols: ["ollama"],
     base_url: "http://127.0.0.1:11434",
     auth: "none",
     builtin: true,
@@ -273,6 +287,7 @@ const CUSTOM_PROVIDER: ProviderInfo = {
   id: "local-llm",
   name: "Ollama local",
   protocol: "openai_chat",
+  protocols: ["openai_chat", "openai_responses"],
   base_url: "http://127.0.0.1:11434/v1",
   auth: "bearer",
   builtin: false,
@@ -1976,10 +1991,15 @@ export function createMockHost(): HostClient {
       if (existing?.builtin) {
         throw mockError("Không thể sửa provider có sẵn", { code: "invalid_params" });
       }
+      const protocols = [
+        params.protocol,
+        ...(params.protocols ?? []).filter((p) => p !== params.protocol),
+      ];
       const provider: ProviderInfo = {
         id: params.id,
         name: params.name,
         protocol: params.protocol,
+        protocols,
         base_url: params.base_url,
         auth: params.auth,
         builtin: false,
@@ -2002,12 +2022,13 @@ export function createMockHost(): HostClient {
     },
 
     "providers/test": (params) => {
+      const provider = state.providers.find((entry) => entry.id === params.provider_id);
       const known =
-        state.providers.some((provider) => provider.id === params.provider_id) ||
+        provider !== undefined ||
         params.provider_id === "gemini" ||
         params.provider_id === "exa";
       if (!known) throw mockError("Provider không tồn tại", { code: "not_found" });
-      if (!(state.credentials[params.provider_id] ?? false)) {
+      if (provider?.auth !== "none" && !(state.credentials[params.provider_id] ?? false)) {
         return { ok: false, latency_ms: 12, error_code: "auth" };
       }
       return { ok: true, latency_ms: 180 };

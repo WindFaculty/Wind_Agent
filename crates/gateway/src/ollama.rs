@@ -203,7 +203,7 @@ pub(crate) async fn stream(
     cancel: &CancellationToken,
     emit: &mut (dyn FnMut(ModelEvent) + Send),
 ) -> Result<(), GatewayError> {
-    let url = format!("{}/api/chat", provider.base_url.trim_end_matches('/'));
+    let url = provider.ollama_chat_url();
     let body = request_body(request, num_ctx);
     let response = send_ollama(client.post(url).json(&body), idle, cancel).await?;
     let mut state = OllamaChatState::default();

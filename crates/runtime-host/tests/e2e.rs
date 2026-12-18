@@ -1023,6 +1023,42 @@ fn providers_upsert_and_remove_update_the_catalog() {
         }),
     );
     assert_eq!(error_code(&insecure), "invalid_params", "{insecure}");
+    host.request(
+        "debug/set_test_credential",
+        json!({ "provider_id": "local-test", "value": "wa-custom-key-123456" }),
+    );
+    let before_remove = host.request("credentials/status", json!({}));
+    assert!(
+        before_remove["result"]
+            .as_array()
+            .is_some_and(|rows| rows
+                .iter()
+                .any(|row| row["provider_id"] == "local-test" && row["has_key"] == true)),
+        "{before_remove}"
+    );
+    let removed = host.request("providers/remove", json!({ "id": "local-test" }));
+    assert!(removed.get("error").is_none(), "{removed}");
+    // Re-adding the same custom provider must not inherit the deleted provider's old key.
+    let readded = host.request(
+        "providers/upsert",
+        json!({
+            "id": "local-test",
+            "name": "Local test",
+            "protocol": "openai_chat",
+            "base_url": "http://127.0.0.1:9/v1",
+            "auth": "bearer",
+        }),
+    );
+    assert!(readded.get("error").is_none(), "{readded}");
+    let after_readd = host.request("credentials/status", json!({}));
+    assert!(
+        after_readd["result"]
+            .as_array()
+            .is_some_and(|rows| rows
+                .iter()
+                .any(|row| row["provider_id"] == "local-test" && row["has_key"] == false)),
+        "removed custom provider key must be cleaned up: {after_readd}"
+    );
     let removed = host.request("providers/remove", json!({ "id": "local-test" }));
     assert!(removed.get("error").is_none(), "{removed}");
     assert_eq!(host.shutdown().code(), Some(0));
@@ -1041,9 +1077,10 @@ fn models_refresh_merges_the_provider_list() {
     );
     let refreshed = host.request("models/refresh", json!({ "provider_id": "mock" }));
     assert!(refreshed.get("error").is_none(), "{refreshed}");
-    assert!(
-        refreshed["result"]["models"].as_u64().unwrap_or(0) >= 1,
-        "{refreshed}"
+    assert_eq!(
+        refreshed["result"]["models"].as_u64(),
+        Some(1),
+        "single-provider refresh must return only that provider's refreshed model count: {refreshed}"
     );
     let models = host.request("models/list", json!({}));
     assert!(

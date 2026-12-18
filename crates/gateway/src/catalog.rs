@@ -10,6 +10,7 @@ use windagent_protocol::v3::{
     AuthKind, ModelHealth, ModelId, ModelPrice, ModelRef, Protocol, ProviderId,
 };
 
+use crate::budget::{format_usd, parse_usd_micros, usd_per_token_to_micros_per_mtok};
 use crate::credentials::CredentialSource;
 use crate::error::GatewayError;
 use crate::providers::Provider;
@@ -127,6 +128,8 @@ struct UserProvider {
     id: ProviderId,
     name: String,
     protocol: Protocol,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    protocols: Vec<Protocol>,
     base_url: String,
     auth: AuthKind,
     #[serde(default = "default_true")]
@@ -135,10 +138,12 @@ struct UserProvider {
 
 impl UserProvider {
     fn into_provider(self) -> Provider {
+        let protocols = Provider::normalize_protocols(self.protocol, &self.protocols);
         Provider {
             id: self.id,
             name: self.name,
             protocol: self.protocol,
+            protocols,
             base_url: self.base_url,
             auth: self.auth,
             include_usage: self.include_usage,
@@ -148,10 +153,16 @@ impl UserProvider {
 
 impl From<&Provider> for UserProvider {
     fn from(provider: &Provider) -> Self {
+        let protocols = provider.supported_protocols();
         Self {
             id: provider.id.clone(),
             name: provider.name.clone(),
             protocol: provider.protocol,
+            protocols: if protocols.len() > 1 {
+                protocols
+            } else {
+                Vec::new()
+            },
             base_url: provider.base_url.clone(),
             auth: provider.auth,
             include_usage: provider.include_usage,
@@ -291,6 +302,16 @@ impl ModelCatalog {
             .iter()
             .filter_map(|((provider_id, model_id), model)| {
                 let provider = self.providers.get(provider_id)?;
+                let has_zero_price = model.price.as_ref().is_some_and(|price| {
+                    parse_usd_micros(&price.input_usd_per_mtok) == Some(0)
+                        && parse_usd_micros(&price.output_usd_per_mtok) == Some(0)
+                });
+                let free = provider.protocol == Protocol::Ollama
+                    || provider_id.as_str() == "nvidia"
+                    || model.model_id.as_str().ends_with(":free")
+                    || has_zero_price
+                    || (model.price.is_none()
+                        && is_free_model_hint(model.model_id.as_str(), &model.display_name));
                 Some(ModelCatalogEntry {
                     provider_id: provider_id.clone(),
                     model_id: model_id.clone(),
@@ -301,9 +322,7 @@ impl ModelCatalog {
                     supports_tools: model.supports_tools,
                     supports_reasoning: model.supports_reasoning,
                     has_key: provider.auth == AuthKind::None || credentials.exists(provider_id),
-                    free: provider.protocol == Protocol::Ollama
-                        || provider_id.as_str() == "nvidia"
-                        || model.model_id.as_str().ends_with(":free"),
+                    free,
                     local: provider.protocol == Protocol::Ollama,
                     price: model.price.clone(),
                     health: None,
@@ -314,7 +333,7 @@ impl ModelCatalog {
     }
 
     /// Inserts or updates a custom provider and persists the user file.
-    pub fn upsert_provider(&mut self, provider: Provider) -> Result<(), CatalogError> {
+    pub fn upsert_provider(&mut self, mut provider: Provider) -> Result<(), CatalogError> {
         if Provider::builtins()
             .iter()
             .any(|builtin| builtin.id == provider.id)
@@ -324,6 +343,7 @@ impl ModelCatalog {
                 provider.id
             )));
         }
+        provider.protocols = Provider::normalize_protocols(provider.protocol, &provider.protocols);
         self.custom_providers
             .insert(provider.id.clone(), provider.clone());
         self.providers.insert(provider.id.clone(), provider);
@@ -352,23 +372,31 @@ impl ModelCatalog {
     ) -> usize {
         let mut changed = 0usize;
         for model in remote {
-            let model_id = ModelId::from(model.id.trim());
-            if model_id.as_str().is_empty() {
+            if !model.supports_generation() {
                 continue;
             }
+            let Some(raw_id) = model.effective_id() else {
+                continue;
+            };
+            let model_id = ModelId::from(raw_id.as_str());
             let key = (provider_id.clone(), model_id.clone());
+            let inferred_tools = model
+                .explicit_supports_tools()
+                .unwrap_or_else(|| !is_non_tool_model_id(model_id.as_str()));
+            let explicit_tools = model.explicit_supports_tools();
+            let explicit_reasoning = model.explicit_supports_reasoning();
             let mut entry = self
                 .models
                 .get(&key)
                 .cloned()
                 .unwrap_or_else(|| CatalogModel {
                     provider_id: provider_id.clone(),
-                    model_id,
-                    display_name: model.display_name().unwrap_or_else(|| model.id.clone()),
+                    model_id: model_id.clone(),
+                    display_name: model.display_name().unwrap_or_else(|| raw_id.clone()),
                     context_window: None,
                     max_output_tokens: None,
-                    supports_tools: false,
-                    supports_reasoning: false,
+                    supports_tools: inferred_tools,
+                    supports_reasoning: explicit_reasoning.unwrap_or(false),
                     price: None,
                 });
             if let Some(context) = model.context_window() {
@@ -376,6 +404,17 @@ impl ModelCatalog {
             }
             if let Some(max_output) = model.max_output_tokens() {
                 entry.max_output_tokens = Some(max_output);
+            }
+            if let Some(tools) = explicit_tools {
+                entry.supports_tools = tools;
+            } else if inferred_tools {
+                entry.supports_tools = true;
+            }
+            if let Some(reasoning) = explicit_reasoning {
+                entry.supports_reasoning = reasoning;
+            }
+            if let Some(price) = model.price() {
+                entry.price = Some(price);
             }
             self.models.insert(key.clone(), entry.clone());
             self.user_models.insert(key, entry);
@@ -409,14 +448,17 @@ impl ModelCatalog {
 struct ModelsResponse {
     #[serde(default)]
     data: Vec<RemoteModel>,
+    #[serde(default)]
+    models: Vec<RemoteModel>,
 }
 
 #[derive(Debug, Deserialize)]
 pub(crate) struct RemoteModel {
+    #[serde(default)]
     id: String,
     #[serde(default)]
     name: Option<String>,
-    #[serde(default)]
+    #[serde(default, alias = "displayName")]
     display_name: Option<String>,
     #[serde(default)]
     context_length: Option<u64>,
@@ -424,10 +466,34 @@ pub(crate) struct RemoteModel {
     context_window: Option<u64>,
     #[serde(default)]
     max_context_length: Option<u64>,
+    #[serde(default, alias = "inputTokenLimit")]
+    input_token_limit: Option<u64>,
     #[serde(default)]
     max_completion_tokens: Option<u64>,
+    #[serde(default, alias = "outputTokenLimit")]
+    max_output_tokens: Option<u64>,
+    #[serde(default, alias = "supportedGenerationMethods")]
+    supported_generation_methods: Option<Vec<String>>,
     #[serde(default)]
     top_provider: Option<TopProvider>,
+    #[serde(default)]
+    pricing: Option<serde_json::Value>,
+    #[serde(default)]
+    free: Option<bool>,
+    #[serde(default)]
+    is_free: Option<bool>,
+    #[serde(default)]
+    supports_tools: Option<bool>,
+    #[serde(default)]
+    supports_function_calling: Option<bool>,
+    #[serde(default)]
+    supports_reasoning: Option<bool>,
+    #[serde(default)]
+    reasoning: Option<bool>,
+    #[serde(default)]
+    supported_parameters: Option<serde_json::Value>,
+    #[serde(default)]
+    capabilities: Option<serde_json::Value>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -438,11 +504,89 @@ struct TopProvider {
     max_completion_tokens: Option<u64>,
 }
 
+/// Returns `true` when a model id or display name clearly denotes a free tier
+/// (used only when no explicit non-zero price is known).
+#[must_use]
+pub(crate) fn is_free_model_hint(model_id: &str, display_name: &str) -> bool {
+    fn has_free_suffix(raw: &str) -> bool {
+        let lower = raw.trim().to_ascii_lowercase();
+        lower == "free"
+            || lower.ends_with(":free")
+            || lower.ends_with("-free")
+            || lower.ends_with("_free")
+            || lower.ends_with("/free")
+            || lower.ends_with(" free")
+            || lower.ends_with("(free)")
+            || lower.ends_with("[free]")
+    }
+    has_free_suffix(model_id) || has_free_suffix(display_name)
+}
+
+fn is_non_tool_model_id(model_id: &str) -> bool {
+    let lower = model_id.trim().to_ascii_lowercase();
+    const NON_TOOL_TOKENS: &[&str] = &[
+        "embedding",
+        "embed-",
+        "-embed",
+        "/embed",
+        "rerank",
+        "whisper",
+        "moderation",
+        "dall-e",
+        "tts-",
+        "bge-",
+        "e5-",
+    ];
+    NON_TOOL_TOKENS.iter().any(|token| lower.contains(token))
+}
+
+fn value_as_string(value: Option<&serde_json::Value>) -> Option<String> {
+    match value? {
+        serde_json::Value::String(text) => Some(text.clone()),
+        serde_json::Value::Number(number) => Some(number.to_string()),
+        _ => None,
+    }
+}
+
+fn zero_model_price() -> ModelPrice {
+    ModelPrice {
+        input_usd_per_mtok: format_usd(0),
+        output_usd_per_mtok: format_usd(0),
+    }
+}
+
 impl RemoteModel {
+    fn effective_id(&self) -> Option<String> {
+        let direct = self.id.trim();
+        if !direct.is_empty() {
+            return Some(direct.to_string());
+        }
+        let name = self.name.as_deref()?.trim();
+        if name.is_empty() {
+            return None;
+        }
+        Some(name.strip_prefix("models/").unwrap_or(name).to_string())
+    }
+
+    fn supports_generation(&self) -> bool {
+        match &self.supported_generation_methods {
+            Some(methods) if !methods.is_empty() => methods
+                .iter()
+                .any(|method| method.eq_ignore_ascii_case("generateContent")),
+            _ => true,
+        }
+    }
+
     fn display_name(&self) -> Option<String> {
         self.display_name
             .clone()
-            .or_else(|| self.name.clone())
+            .or_else(|| {
+                if self.id.trim().is_empty() {
+                    None
+                } else {
+                    self.name.clone()
+                }
+            })
             .filter(|name| !name.trim().is_empty())
     }
 
@@ -450,6 +594,7 @@ impl RemoteModel {
         self.context_length
             .or(self.context_window)
             .or(self.max_context_length)
+            .or(self.input_token_limit)
             .or_else(|| {
                 self.top_provider
                     .as_ref()
@@ -458,22 +603,129 @@ impl RemoteModel {
     }
 
     fn max_output_tokens(&self) -> Option<u64> {
-        self.max_completion_tokens.or_else(|| {
-            self.top_provider
-                .as_ref()
-                .and_then(|top| top.max_completion_tokens)
-        })
+        self.max_output_tokens
+            .or(self.max_completion_tokens)
+            .or_else(|| {
+                self.top_provider
+                    .as_ref()
+                    .and_then(|top| top.max_completion_tokens)
+            })
+    }
+
+    fn price(&self) -> Option<ModelPrice> {
+        if let Some(pricing) = self.pricing.as_ref() {
+            match pricing {
+                serde_json::Value::String(text) if text.trim().eq_ignore_ascii_case("free") => {
+                    return Some(zero_model_price());
+                }
+                serde_json::Value::Object(map) => {
+                    if let (Some(input_raw), Some(output_raw)) = (
+                        value_as_string(map.get("input_usd_per_mtok")),
+                        value_as_string(map.get("output_usd_per_mtok")),
+                    ) && let (Some(input), Some(output)) =
+                        (parse_usd_micros(&input_raw), parse_usd_micros(&output_raw))
+                    {
+                        return Some(ModelPrice {
+                            input_usd_per_mtok: format_usd(input),
+                            output_usd_per_mtok: format_usd(output),
+                        });
+                    }
+                    let (prompt_val, completion_val) =
+                        if map.contains_key("prompt") || map.contains_key("completion") {
+                            (map.get("prompt"), map.get("completion"))
+                        } else {
+                            (map.get("input"), map.get("output"))
+                        };
+                    if let (Some(prompt_raw), Some(completion_raw)) =
+                        (value_as_string(prompt_val), value_as_string(completion_val))
+                        && let (Some(input), Some(output)) = (
+                            usd_per_token_to_micros_per_mtok(&prompt_raw),
+                            usd_per_token_to_micros_per_mtok(&completion_raw),
+                        )
+                    {
+                        return Some(ModelPrice {
+                            input_usd_per_mtok: format_usd(input),
+                            output_usd_per_mtok: format_usd(output),
+                        });
+                    }
+                }
+                _ => {}
+            }
+        }
+        if self.free == Some(true) || self.is_free == Some(true) {
+            return Some(zero_model_price());
+        }
+        None
+    }
+
+    fn capability_flag(&self, keys: &[&str]) -> Option<bool> {
+        match self.capabilities.as_ref()? {
+            serde_json::Value::Object(map) => {
+                for key in keys {
+                    if let Some(value) = map.get(*key).and_then(serde_json::Value::as_bool) {
+                        return Some(value);
+                    }
+                }
+                None
+            }
+            serde_json::Value::Array(items) => {
+                let strings: Vec<&str> = items
+                    .iter()
+                    .filter_map(serde_json::Value::as_str)
+                    .collect();
+                if strings.is_empty() {
+                    return None;
+                }
+                Some(
+                    strings
+                        .iter()
+                        .any(|item| keys.iter().any(|key| item.eq_ignore_ascii_case(key))),
+                )
+            }
+            _ => None,
+        }
+    }
+
+    fn supported_param_flag(&self, names: &[&str]) -> Option<bool> {
+        let items = self.supported_parameters.as_ref()?.as_array()?;
+        let strings: Vec<&str> = items
+            .iter()
+            .filter_map(serde_json::Value::as_str)
+            .collect();
+        if strings.is_empty() {
+            return None;
+        }
+        Some(
+            strings
+                .iter()
+                .any(|item| names.iter().any(|name| item.eq_ignore_ascii_case(name))),
+        )
+    }
+
+    fn explicit_supports_tools(&self) -> Option<bool> {
+        self.supports_tools
+            .or(self.supports_function_calling)
+            .or_else(|| self.capability_flag(&["tools", "tool_use", "function_calling"]))
+            .or_else(|| self.supported_param_flag(&["tools", "tool_choice"]))
+    }
+
+    fn explicit_supports_reasoning(&self) -> Option<bool> {
+        self.supports_reasoning
+            .or(self.reasoning)
+            .or_else(|| self.capability_flag(&["reasoning", "thinking"]))
+            .or_else(|| self.supported_param_flag(&["reasoning", "include_reasoning"]))
     }
 }
 
-pub(crate) async fn fetch_remote_models(
+pub(crate) async fn fetch_remote_models_for_protocol(
     client: &reqwest::Client,
     provider: &Provider,
+    protocol: Protocol,
     key: Option<&str>,
     timeout: Duration,
 ) -> Result<Vec<RemoteModel>, GatewayError> {
-    let mut request = client.get(provider.models_url());
-    if provider.protocol == Protocol::AnthropicMessages {
+    let mut request = client.get(provider.models_url_for(protocol));
+    if protocol == Protocol::AnthropicMessages {
         request = request.query(&[("limit", "1000")]);
         request = request.header("anthropic-version", "2023-06-01");
     }
@@ -481,6 +733,7 @@ pub(crate) async fn fetch_remote_models(
         request = match provider.auth {
             AuthKind::Bearer => request.bearer_auth(key),
             AuthKind::XApiKey => request.header("x-api-key", key),
+            AuthKind::XGoogApiKey => request.header("x-goog-api-key", key),
             AuthKind::None => request,
         };
     }
@@ -509,5 +762,37 @@ pub(crate) async fn fetch_remote_models(
     }
     let parsed: ModelsResponse = serde_json::from_slice(&body)
         .map_err(|error| GatewayError::Network(format!("invalid model list: {error}")))?;
-    Ok(parsed.data)
+    if !parsed.data.is_empty() {
+        Ok(parsed.data)
+    } else {
+        Ok(parsed.models)
+    }
+}
+
+pub(crate) fn remote_from_ollama(models: &[crate::ollama::OllamaModelInfo]) -> Vec<RemoteModel> {
+    models
+        .iter()
+        .map(|model| RemoteModel {
+            id: model.name.clone(),
+            name: Some(model.name.clone()),
+            display_name: Some(model.name.clone()),
+            context_length: model.context_length,
+            context_window: None,
+            max_context_length: None,
+            input_token_limit: None,
+            max_completion_tokens: None,
+            max_output_tokens: None,
+            supported_generation_methods: None,
+            top_provider: None,
+            pricing: None,
+            free: Some(true),
+            is_free: Some(true),
+            supports_tools: Some(model.supports_tools),
+            supports_function_calling: None,
+            supports_reasoning: Some(model.supports_thinking),
+            reasoning: None,
+            supported_parameters: None,
+            capabilities: None,
+        })
+        .collect()
 }

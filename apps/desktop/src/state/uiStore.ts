@@ -76,6 +76,7 @@ export interface PersistedUiLayout {
   theme: ThemeSetting;
   density: DensitySetting;
   activeWorkspaceId?: string;
+  openWorkspaceIds?: string[];
   workspaces: Record<string, WorkspaceLayout>;
 }
 
@@ -84,6 +85,7 @@ export interface UiStoreState extends WorkspaceLayout {
   theme: ThemeSetting;
   density: DensitySetting;
   activeWorkspaceId?: string;
+  openWorkspaceIds?: string[];
   layouts: Record<string, WorkspaceLayout>;
   hydrated: boolean;
   reviewTarget: ReviewTarget | null;
@@ -102,6 +104,7 @@ export interface UiStoreState extends WorkspaceLayout {
   setTheme(theme: ThemeSetting): void;
   setDensity(density: DensitySetting): void;
   switchWorkspace(workspaceId: string): void;
+  setOpenWorkspaces(ids: string[], activeWorkspaceId?: string): void;
   focusGroup(index: number): void;
   openSessionTab(workspaceId: string, sessionId: string): void;
   openFileTab(workspaceId: string, path: string): void;
@@ -285,6 +288,15 @@ export function parseUiLayout(json: string | undefined): PersistedUiLayout {
       if (workspaceId.length > 0) workspaces[workspaceId] = normalizeWorkspaceLayout(layout);
     }
   }
+  const openWorkspaceIds = Array.isArray(parsed.openWorkspaceIds)
+    ? [
+        ...new Set(
+          parsed.openWorkspaceIds.filter(
+            (id): id is string => typeof id === "string" && id.length > 0,
+          ),
+        ),
+      ]
+    : undefined;
   return {
     version: UI_LAYOUT_VERSION,
     theme: THEMES.includes(parsed.theme as ThemeSetting)
@@ -296,8 +308,19 @@ export function parseUiLayout(json: string | undefined): PersistedUiLayout {
     ...(stringValue(parsed.activeWorkspaceId) === undefined
       ? {}
       : { activeWorkspaceId: stringValue(parsed.activeWorkspaceId) }),
+    ...(openWorkspaceIds === undefined ? {} : { openWorkspaceIds }),
     workspaces,
   };
+}
+
+/**
+ * Returns the workspace IDs to reopen automatically on startup.
+ * Respects an explicitly saved empty list (user closed all workspaces) and
+ * falls back to `activeWorkspaceId` for layouts saved before `openWorkspaceIds` existed.
+ */
+export function workspacesToRestore(layout: PersistedUiLayout): string[] {
+  if (layout.openWorkspaceIds !== undefined) return layout.openWorkspaceIds;
+  return layout.activeWorkspaceId ? [layout.activeWorkspaceId] : [];
 }
 
 function layoutOf(state: UiStoreState): WorkspaceLayout {
@@ -400,6 +423,9 @@ export function serializeUiLayout(state: UiStoreState): string {
     ...(state.activeWorkspaceId === undefined
       ? {}
       : { activeWorkspaceId: state.activeWorkspaceId }),
+    ...(state.openWorkspaceIds === undefined
+      ? {}
+      : { openWorkspaceIds: state.openWorkspaceIds }),
     workspaces,
   };
   const json = JSON.stringify(data);
@@ -518,6 +544,48 @@ export const useUiStore = create<UiStoreState>()((set, get) => ({
       layouts,
       reviewTarget: reviewTab?.ref ? { changesetId: reviewTab.ref } : null,
     });
+  },
+
+  setOpenWorkspaces(ids, activeWorkspaceId) {
+    const openWorkspaceIds = [...new Set(ids.filter((id) => id.length > 0))];
+    const state = get();
+    const layouts = { ...state.layouts };
+    if (state.activeWorkspaceId) layouts[state.activeWorkspaceId] = layoutOf(state);
+
+    if (openWorkspaceIds.length === 0) {
+      set({
+        openWorkspaceIds: [],
+        activeWorkspaceId: undefined,
+        layouts,
+        reviewTarget: null,
+      });
+      return;
+    }
+
+    const nextActive =
+      activeWorkspaceId && openWorkspaceIds.includes(activeWorkspaceId)
+        ? activeWorkspaceId
+        : state.activeWorkspaceId && openWorkspaceIds.includes(state.activeWorkspaceId)
+          ? state.activeWorkspaceId
+          : openWorkspaceIds[0];
+
+    if (nextActive && nextActive !== state.activeWorkspaceId) {
+      const next = layouts[nextActive] ?? defaultWorkspaceLayout();
+      const reviewTab = next.groups
+        .flatMap((group) => group.tabs)
+        .find((tab) => tab.kind === "review" && tab.ref);
+      set({
+        ...next,
+        foregroundPane: "side",
+        activeWorkspaceId: nextActive,
+        openWorkspaceIds,
+        layouts,
+        reviewTarget: reviewTab?.ref ? { changesetId: reviewTab.ref } : null,
+      });
+      return;
+    }
+
+    set({ openWorkspaceIds, layouts });
   },
 
   focusGroup(index) {
@@ -677,6 +745,7 @@ export const useUiStore = create<UiStoreState>()((set, get) => ({
       theme: parsed.theme,
       density: parsed.density,
       activeWorkspaceId: parsed.activeWorkspaceId,
+      openWorkspaceIds: parsed.openWorkspaceIds,
       layouts: parsed.workspaces,
       hydrated: true,
       reviewTarget:

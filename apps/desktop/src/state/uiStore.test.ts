@@ -8,7 +8,9 @@ import {
   SIDE_MIN,
   defaultWorkspaceLayout,
   isSessionTabVisible,
+  parseUiLayout,
   useUiStore,
+  workspacesToRestore,
 } from "./uiStore";
 
 function reset(): void {
@@ -17,6 +19,7 @@ function reset(): void {
     theme: "system",
     density: "compact",
     activeWorkspaceId: "ws-1",
+    openWorkspaceIds: undefined,
     layouts: {},
     hydrated: true,
     reviewTarget: null,
@@ -273,4 +276,38 @@ test("a session tab is visible only while it is the active tab of a group", () =
   store.openSessionTab("ws-1", "s2");
   expect(isSessionTabVisible(useUiStore.getState().groups, "s1")).toBe(false);
   expect(isSessionTabVisible(useUiStore.getState().groups, "s2")).toBe(true);
+});
+
+test("openWorkspaceIds persists open workspaces, respects explicit empty close, and migrates legacy layout", () => {
+  const store = useUiStore.getState();
+  store.openModelsTab();
+  store.openProvidersTab();
+  store.setActivity("vm");
+  store.setOpenWorkspaces(["ws-1", "ws-2"], "ws-1");
+  const saved = useUiStore.getState().serialize();
+
+  reset();
+  useUiStore.getState().hydrate(saved);
+  expect(useUiStore.getState().openWorkspaceIds).toEqual(["ws-1", "ws-2"]);
+  expect(workspacesToRestore(parseUiLayout(saved))).toEqual(["ws-1", "ws-2"]);
+
+  // Explicitly closing all workspaces keeps the saved per-workspace layout for later
+  // while recording an empty open list so next launch stays on StartScreen.
+  useUiStore.getState().setOpenWorkspaces([], undefined);
+  const closedJson = useUiStore.getState().serialize();
+  const parsedClosed = parseUiLayout(closedJson);
+  expect(parsedClosed.openWorkspaceIds).toEqual([]);
+  expect(parsedClosed.activeWorkspaceId).toBeUndefined();
+  expect(workspacesToRestore(parsedClosed)).toEqual([]);
+  expect(parsedClosed.workspaces["ws-1"]?.activity).toBe("vm");
+  expect(parsedClosed.workspaces["ws-1"]?.groups[0]?.tabs.map((t) => t.id)).toEqual([
+    "models",
+    "providers",
+  ]);
+
+  // Legacy layouts without openWorkspaceIds fall back to activeWorkspaceId.
+  const legacy = parseUiLayout(
+    JSON.stringify({ version: 1, activeWorkspaceId: "ws-legacy", workspaces: {} }),
+  );
+  expect(workspacesToRestore(legacy)).toEqual(["ws-legacy"]);
 });

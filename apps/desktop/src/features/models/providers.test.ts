@@ -1,8 +1,12 @@
 import { expect, test } from "bun:test";
 import type { CredentialStatus, ModelCatalogEntry, ProviderInfo } from "../../generated/protocol";
 import {
+  ALL_PROTOCOLS,
   credentialErrorLabel,
+  effectiveProviderHealth,
+  formatProviderHost,
   isAllowedBaseUrl,
+  normalizeProtocols,
   providerRows,
   providerTestErrorLabel,
   providerTestText,
@@ -109,6 +113,45 @@ test("provider rows fall back to unknown health and missing keys", () => {
   expect(rows[0]?.hasKey).toBe(false);
   expect(rows[0]?.modelCount).toBe(0);
   expect(rows[0]?.health).toBe("unknown");
+});
+
+test("validateProviderForm accepts all protocols, multi-protocol lists, and x-goog-api-key/none auth", () => {
+  expect(
+    validateProviderForm({
+      ...valid,
+      protocol: "gemini_generate_content",
+      protocols: [...ALL_PROTOCOLS],
+      base_url: "https://generativelanguage.googleapis.com",
+      auth: "x-goog-api-key",
+    }),
+  ).toEqual({});
+  expect(
+    validateProviderForm({
+      ...valid,
+      protocol: "ollama",
+      base_url: "http://127.0.0.1:8080/v1",
+      auth: "none",
+    }),
+  ).toEqual({});
+  expect(normalizeProtocols("anthropic_messages", ["openai_chat", "anthropic_messages", "ollama"])).toEqual([
+    "anthropic_messages",
+    "openai_chat",
+    "ollama",
+  ]);
+  expect(formatProviderHost("https://api.kira.ai/v1")).toBe("api.kira.ai");
+  expect(formatProviderHost("http://127.0.0.1:11434")).toBe("127.0.0.1:11434");
+  expect(formatProviderHost("not-a-url")).toBeNull();
+});
+
+test("effectiveProviderHealth reflects probe results while preserving open circuit breakers", () => {
+  expect(effectiveProviderHealth("unknown", "healthy")).toBe("healthy");
+  expect(effectiveProviderHealth("unknown", "open")).toBe("open");
+  expect(effectiveProviderHealth("open", "healthy")).toBe("open");
+  expect(effectiveProviderHealth("degraded", undefined)).toBe("degraded");
+
+  const rows = providerRows([provider, other], [], [], { nvidia: "healthy", local: "open" });
+  expect(rows[0]?.health).toBe("healthy");
+  expect(rows[1]?.health).toBe("open");
 });
 
 test("provider test and credential errors map to Vietnamese messages", () => {

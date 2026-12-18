@@ -1,17 +1,15 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { Group, Panel, Separator, usePanelRef } from "react-resizable-panels";
 import { vi } from "../i18n/vi";
 import { PermissionToast } from "../features/permissions/PermissionToast";
 import { StatusBar } from "../features/workspace/StatusBar";
 import { activeHost, createSession } from "../state/runtime";
 import { useReviewStore } from "../state/reviewStore";
-import { useSettingsStore } from "../state/settingsStore";
 import {
   INFO_MAX,
   INFO_MIN,
   SIDE_MAX,
   SIDE_MIN,
-  serializeUiLayout,
   useUiStore,
   type ActivityView,
 } from "../state/uiStore";
@@ -25,17 +23,6 @@ import { focusExplorer, shortcutAction } from "./shortcuts";
 import { closeCentreGroup, closeCentreTab, restoreWorkspaceTabs } from "./tabsActions";
 
 const SIDE_VIEWS: ActivityView[] = ["explorer", "sessions", "review", "browser", "manager", "vm"];
-
-function saveLayout(json: string): void {
-  let host: ReturnType<typeof activeHost>;
-  try {
-    host = activeHost();
-  } catch {
-    // Host is not ready yet; the next layout change retries.
-    return;
-  }
-  void useSettingsStore.getState().updateFresh(host, (settings) => ({ ...settings, ui_layout: json })).catch(() => {});
-}
 
 export function AppShell() {
   const workspaceId = useWorkspaceStore(
@@ -56,7 +43,6 @@ export function AppShell() {
   const autoSize = useUiStore((state) => state.autoSize);
   const foregroundPane = useUiStore((state) => state.foregroundPane);
   const [narrow, setNarrow] = useState(() => window.matchMedia("(max-width: 879px)").matches);
-  const savedRef = useRef<string | null>(null);
   const sidePanelRef = usePanelRef();
   const infoPanelRef = usePanelRef();
 
@@ -102,26 +88,6 @@ export function AppShell() {
   const toggleInfo = useCallback(() => {
     useUiStore.getState().setInfoVisible(!showInfo);
   }, [showInfo]);
-
-  useEffect(() => {
-    if (!hydrated) return;
-    savedRef.current = null;
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    const unsubscribe = useUiStore.subscribe((state) => {
-      if (!state.hydrated) return;
-      const json = serializeUiLayout(state);
-      if (json === savedRef.current) return;
-      savedRef.current = json;
-      if (timer !== undefined) clearTimeout(timer);
-      timer = setTimeout(() => saveLayout(json), 500);
-    });
-    return () => {
-      unsubscribe();
-      if (timer !== undefined) clearTimeout(timer);
-      const json = serializeUiLayout(useUiStore.getState());
-      if (json !== savedRef.current) saveLayout(json);
-    };
-  }, [hydrated]);
 
   useEffect(() => {
     if (!workspaceId) return;

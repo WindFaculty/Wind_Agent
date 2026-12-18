@@ -59,6 +59,7 @@ fn provider() -> Provider {
         id: ProviderId::new("translate-test"),
         name: "Translate Test".into(),
         protocol: Protocol::OpenaiChat,
+        protocols: vec![Protocol::OpenaiChat],
         base_url: "http://127.0.0.1:1".into(),
         auth: AuthKind::Bearer,
         include_usage: true,
