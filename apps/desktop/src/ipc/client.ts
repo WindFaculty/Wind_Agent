@@ -37,6 +37,24 @@ import type {
   CheckpointListResult,
   CheckpointRestoreParams,
   CheckpointRestoreResult,
+  CompanyEmployeeSetEnabledParams,
+  CompanyEmployeeSetEnabledResult,
+  CompanyEmployeeUpsertParams,
+  CompanyEmployeeUpsertResult,
+  CompanyOrgGetParams,
+  CompanyOrgGetResult,
+  CompanyOrgUpsertParams,
+  CompanyOrgUpsertResult,
+  CompanyPauseParams,
+  CompanyPauseResult,
+  CompanyProjectListParams,
+  CompanyProjectListResult,
+  CompanyProjectUpsertParams,
+  CompanyProjectUpsertResult,
+  CompanyStartParams,
+  CompanyStartResult,
+  CompanyTaskListParams,
+  CompanyTaskListResult,
   AgentsListParams,
   CredentialsDeleteParams,
   CredentialsDeleteResult,
@@ -455,6 +473,15 @@ export interface MethodTypes {
   "vm/terminal_resize": { params: VmTerminalResizeParams; result: VmTerminalResizeResult };
   "vm/terminal_close": { params: VmTerminalCloseParams; result: VmTerminalCloseResult };
   "session/steer": { params: SessionSteerParams; result: SessionSteerResult };
+  "company/start": { params: CompanyStartParams; result: CompanyStartResult };
+  "company/pause": { params: CompanyPauseParams; result: CompanyPauseResult };
+  "company/org/get": { params: CompanyOrgGetParams; result: CompanyOrgGetResult };
+  "company/org/upsert": { params: CompanyOrgUpsertParams; result: CompanyOrgUpsertResult };
+  "company/employee/upsert": { params: CompanyEmployeeUpsertParams; result: CompanyEmployeeUpsertResult };
+  "company/employee/set_enabled": { params: CompanyEmployeeSetEnabledParams; result: CompanyEmployeeSetEnabledResult };
+  "company/project/upsert": { params: CompanyProjectUpsertParams; result: CompanyProjectUpsertResult };
+  "company/project/list": { params: CompanyProjectListParams; result: CompanyProjectListResult };
+  "company/task/list": { params: CompanyTaskListParams; result: CompanyTaskListResult };
 }
 
 export type Method = keyof MethodTypes;

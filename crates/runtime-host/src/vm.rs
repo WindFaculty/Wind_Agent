@@ -9865,6 +9865,7 @@ mod tests {
         assert!(uuid::Uuid::parse_str(&second).is_ok(), "{second}");
     }
 
+    #[allow(clippy::too_many_arguments)]
     fn sample_record(
         exec_id: &str,
         request_id: &str,

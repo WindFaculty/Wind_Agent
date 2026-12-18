@@ -319,6 +319,60 @@ pub fn prepare_params(
         ClientMethod::VmGuiTemplate => {
             typed_params::<windagent_protocol::v3::VmGuiTemplateParams>(params)
         }
+        ClientMethod::VmDisplayTicket => {
+            typed_params::<windagent_protocol::v3::VmDisplayTicketParams>(params)
+        }
+        ClientMethod::VmDisplayLease => {
+            typed_params::<windagent_protocol::v3::VmDisplayLeaseParams>(params)
+        }
+        ClientMethod::VmExecOutput => {
+            typed_params::<windagent_protocol::v3::VmExecOutputParams>(params)
+        }
+        ClientMethod::VmExecForget => {
+            typed_params::<windagent_protocol::v3::VmExecForgetParams>(params)
+        }
+        ClientMethod::VmTerminalOpen => {
+            typed_params::<windagent_protocol::v3::VmTerminalOpenParams>(params)
+        }
+        ClientMethod::VmTerminalRead => {
+            typed_params::<windagent_protocol::v3::VmTerminalReadParams>(params)
+        }
+        ClientMethod::VmTerminalWrite => {
+            typed_params::<windagent_protocol::v3::VmTerminalWriteParams>(params)
+        }
+        ClientMethod::VmTerminalResize => {
+            typed_params::<windagent_protocol::v3::VmTerminalResizeParams>(params)
+        }
+        ClientMethod::VmTerminalClose => {
+            typed_params::<windagent_protocol::v3::VmTerminalCloseParams>(params)
+        }
+        ClientMethod::CompanyStart => {
+            typed_params::<windagent_protocol::v3::CompanyStartParams>(params)
+        }
+        ClientMethod::CompanyOrgGet => {
+            typed_params::<windagent_protocol::v3::CompanyOrgGetParams>(params)
+        }
+        ClientMethod::CompanyTaskList => {
+            typed_params::<windagent_protocol::v3::CompanyTaskListParams>(params)
+        }
+        ClientMethod::CompanyPause => {
+            typed_params::<windagent_protocol::v3::CompanyPauseParams>(params)
+        }
+        ClientMethod::CompanyOrgUpsert => {
+            typed_params::<windagent_protocol::v3::CompanyOrgUpsertParams>(params)
+        }
+        ClientMethod::CompanyEmployeeUpsert => {
+            typed_params::<windagent_protocol::v3::CompanyEmployeeUpsertParams>(params)
+        }
+        ClientMethod::CompanyEmployeeSetEnabled => {
+            typed_params::<windagent_protocol::v3::CompanyEmployeeSetEnabledParams>(params)
+        }
+        ClientMethod::CompanyProjectUpsert => {
+            typed_params::<windagent_protocol::v3::CompanyProjectUpsertParams>(params)
+        }
+        ClientMethod::CompanyProjectList => {
+            typed_params::<windagent_protocol::v3::CompanyProjectListParams>(params)
+        }
         ClientMethod::SessionSteer => {
             typed_params::<windagent_protocol::v3::SessionSteerParams>(params)
         }

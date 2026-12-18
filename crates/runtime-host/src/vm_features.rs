@@ -213,7 +213,7 @@ mod tests {
         }
     }
 
-    fn find<'a>(features: &'a [VmFeature], name: VmFeatureName) -> &'a VmFeature {
+    fn find(features: &[VmFeature], name: VmFeatureName) -> &VmFeature {
         features
             .iter()
             .find(|feature| feature.name == name)

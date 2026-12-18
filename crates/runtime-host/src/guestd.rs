@@ -1760,10 +1760,10 @@ pub(crate) mod tests {
 
         pub(crate) async fn expect_closed(&mut self, wait: Duration) -> bool {
             let mut buf = [0u8; 64];
-            match tokio::time::timeout(wait, self.stream.read(&mut buf)).await {
-                Ok(Ok(0)) | Ok(Err(_)) => true,
-                _ => false,
-            }
+            matches!(
+                tokio::time::timeout(wait, self.stream.read(&mut buf)).await,
+                Ok(Ok(0) | Err(_))
+            )
         }
     }
 
@@ -3032,22 +3032,23 @@ pub(crate) mod tests {
             },
             Vec::new(),
         );
-        let state = session.lock_state();
-        let buffered = state
-            .buffered_events
-            .get("e-pending")
-            .expect("có event đệm");
-        assert!(buffered.bytes <= MAX_BUFFERED_EVENT_BYTES);
-        assert!(buffered.overflowed, "phải đánh dấu tràn");
-        assert!(buffered.dropped_bytes > 0);
-        assert!(
-            buffered
-                .events
-                .iter()
-                .any(|(event, _)| matches!(event, Event::Exit { .. })),
-            "Exit phải được giữ lại"
-        );
-        drop(state);
+        {
+            let state = session.lock_state();
+            let buffered = state
+                .buffered_events
+                .get("e-pending")
+                .expect("có event đệm");
+            assert!(buffered.bytes <= MAX_BUFFERED_EVENT_BYTES);
+            assert!(buffered.overflowed, "phải đánh dấu tràn");
+            assert!(buffered.dropped_bytes > 0);
+            assert!(
+                buffered
+                    .events
+                    .iter()
+                    .any(|(event, _)| matches!(event, Event::Exit { .. })),
+                "Exit phải được giữ lại"
+            );
+        }
         hub.unregister_session("s1").await;
     }
 
