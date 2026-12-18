@@ -37,7 +37,7 @@ pub fn encode(protocol: ErrorProtocol, error: &GatewayError) -> ClientError {
 pub fn status(error: &GatewayError) -> u16 {
     match error {
         GatewayError::Auth => 401,
-        GatewayError::RateLimited { .. } => 429,
+        GatewayError::RateLimited { .. } | GatewayError::QuotaExceeded { .. } => 429,
         GatewayError::Overloaded { .. } => 503,
         GatewayError::Server { status: 0 } => 500,
         GatewayError::Server { status } | GatewayError::Client { status, .. } => *status,
@@ -50,7 +50,8 @@ pub fn status(error: &GatewayError) -> u16 {
 
 fn retry_after(error: &GatewayError) -> Option<u64> {
     match error {
-        GatewayError::RateLimited { retry_after } => Some(retry_after.as_secs()),
+        GatewayError::RateLimited { retry_after }
+        | GatewayError::QuotaExceeded { retry_after, .. } => Some(retry_after.as_secs()),
         GatewayError::Overloaded { retry_after } => retry_after.map(|delay| delay.as_secs()),
         _ => None,
     }
@@ -87,7 +88,7 @@ pub(crate) fn messages_payload(error: &GatewayError) -> Value {
 fn openai_type(error: &GatewayError) -> &'static str {
     match error {
         GatewayError::Auth => "authentication_error",
-        GatewayError::RateLimited { .. } => "rate_limit_error",
+        GatewayError::RateLimited { .. } | GatewayError::QuotaExceeded { .. } => "rate_limit_error",
         GatewayError::Overloaded { .. } => "overloaded_error",
         GatewayError::Server { .. } => "server_error",
         GatewayError::Client { .. } => "invalid_request_error",
@@ -101,7 +102,7 @@ fn openai_type(error: &GatewayError) -> &'static str {
 fn anthropic_type(error: &GatewayError) -> &'static str {
     match error {
         GatewayError::Auth => "authentication_error",
-        GatewayError::RateLimited { .. } => "rate_limit_error",
+        GatewayError::RateLimited { .. } | GatewayError::QuotaExceeded { .. } => "rate_limit_error",
         GatewayError::Overloaded { .. } => "overloaded_error",
         GatewayError::Server { .. } | GatewayError::Network(_) => "api_error",
         GatewayError::Client { .. } => "invalid_request_error",

@@ -455,7 +455,8 @@ impl HostState {
         .with_routing(settings.routing.clone())
         .with_auto_model(settings.auto_model.clone())
         .with_budgets(settings.budgets.clone())
-        .with_price_cache_path(profile_root.cache_dir().join("openrouter-prices.json"));
+        .with_price_cache_path(profile_root.cache_dir().join("openrouter-prices.json"))
+        .with_rate_limits_path(profile_root.root().join("usage").join("rate_limits.json"));
         #[cfg(debug_assertions)]
         {
             if let Ok(base) = std::env::var("WINDAGENT_TEST_OLLAMA_BASE")
@@ -483,8 +484,9 @@ impl HostState {
             Arc::new(HostUsageSink { tx: usage_tx }),
         )
         .map_err(|error| io::Error::other(error.to_string()))?;
-        // Apply persisted exclusions before any session can start.
+        // Apply persisted exclusions and manual rate limits before any session can start.
         gateway.configure_model_selection(&settings.disabled_models, &settings.enabled_paid_models);
+        gateway.configure_rate_limits(&settings.rate_limits);
         if let Some(driver) = settings
             .browser
             .as_ref()
@@ -628,6 +630,7 @@ impl HostState {
             vm: vm_service,
         });
         state.open_index_if_ready();
+        state.seed_rate_limits_from_index();
         // Wire the real background executor (H2) and reconcile worktrees
         // left by a previous host against the registry (DES-G5-307).
         background_executor.attach(&state);
@@ -815,6 +818,47 @@ impl HostState {
                 );
             }
         });
+    }
+
+    pub fn seed_rate_limits_from_index(&self) {
+        let index_path = self.profile_root.index_path();
+        if !index_path.exists() {
+            return;
+        }
+        let Ok(reader) = windagent_store::IndexReader::open(&index_path) else {
+            return;
+        };
+        let now_ms = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_millis() as u64)
+            .unwrap_or(0);
+        let day_key = windagent_gateway::pacific_day_key(now_ms);
+        let day_start = windagent_gateway::pacific_day_start_ms(now_ms) as i64;
+        let Ok(rows) = reader.usage_cost_rows(day_start, i64::MAX) else {
+            return;
+        };
+        let mut by_model: HashMap<(String, String), (u64, u64)> = HashMap::new();
+        for row in rows {
+            let entry = by_model
+                .entry((row.provider_id, row.model_id))
+                .or_insert((0, 0));
+            entry.0 = entry.0.saturating_add(row.calls);
+            entry.1 = entry
+                .1
+                .saturating_add(row.input_tokens.saturating_add(row.output_tokens));
+        }
+        let seeded: Vec<_> = by_model
+            .into_iter()
+            .map(|((p, m), (calls, tokens))| {
+                (
+                    windagent_protocol::v3::ProviderId::from(p),
+                    windagent_protocol::v3::ModelId::from(m),
+                    calls,
+                    tokens,
+                )
+            })
+            .collect();
+        self.gateway.seed_daily_rate_limit_usage(&day_key, &seeded);
     }
 
     pub fn settings_snapshot(&self) -> HostSettings {
@@ -1343,6 +1387,7 @@ pub fn default_settings() -> HostSettings {
         external_agents: Vec::new(),
         acp_agents: Vec::new(),
         budgets: Vec::new(),
+        rate_limits: Vec::new(),
         routing: None,
         auto_model: None,
         web_search: None,

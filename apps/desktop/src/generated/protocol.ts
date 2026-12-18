@@ -541,6 +541,11 @@ export type Protocol =
   | "ollama";
 /**
  * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "RateLimitSource".
+ */
+export type RateLimitSource = "api" | "manual";
+/**
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
  * via the `definition` "ModelEffective".
  */
 export type ModelEffective = "next_call";
@@ -1951,6 +1956,10 @@ export interface HostSettings {
   max_steps: SafeU64;
   mcp_servers?: McpServerConfig[];
   memory?: MemorySettings;
+  /**
+   * Optional per-model rate-limit ceilings (RPM/TPM/RPD/TPD) configured by the user.
+   */
+  rate_limits?: ModelRateLimitConfig[];
   routing?: RoutingSettings;
   sandbox?: SandboxSettings;
   skills?: SkillsSettings;
@@ -2032,6 +2041,18 @@ export interface MemorySettings {
   fallback_model?: ModelRef;
   idle_after_s?: number;
   model?: ModelRef;
+}
+/**
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "ModelRateLimitConfig".
+ */
+export interface ModelRateLimitConfig {
+  model_id: string;
+  provider_id: string;
+  rpd?: SafeU64;
+  rpm?: SafeU64;
+  tpd?: SafeU64;
+  tpm?: SafeU64;
 }
 /**
  * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
@@ -2482,6 +2503,7 @@ export interface ModelCatalogEntry {
   price?: ModelPrice;
   protocol: Protocol;
   provider_id: string;
+  rate_limit?: ModelRateLimit;
   supports_reasoning: boolean;
   supports_tools: boolean;
   vram_mib?: SafeU64;
@@ -2503,6 +2525,47 @@ export interface ModelHealth {
 export interface ModelPrice {
   input_usd_per_mtok: string;
   output_usd_per_mtok: string;
+}
+/**
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "ModelRateLimit".
+ */
+export interface ModelRateLimit {
+  cooldown_until_ms?: SafeU64;
+  /**
+   * True when the upstream API reported daily quota exhaustion (or quota limit 0).
+   */
+  daily_exhausted?: boolean;
+  /**
+   * Most recent 429 quota metric / ID reported by the upstream API.
+   */
+  last_quota_id?: string;
+  rpd_limit?: SafeU64;
+  rpd_reset_at_ms?: SafeU64;
+  /**
+   * Requests sent in the current quota day (Pacific Time for Google Gemini).
+   */
+  rpd_used?: number;
+  rpm_limit?: SafeU64;
+  /**
+   * Requests sent in the rolling 60-second window.
+   */
+  rpm_used?: number;
+  source?: RateLimitSource;
+  /**
+   * Detected quota tier (e.g. "Free Tier", "Paid Tier") from Google `quotaId`.
+   */
+  tier?: string;
+  tpd_limit?: SafeU64;
+  /**
+   * Tokens consumed in the current quota day.
+   */
+  tpd_used?: number;
+  tpm_limit?: SafeU64;
+  /**
+   * Tokens consumed in the rolling 60-second window.
+   */
+  tpm_used?: number;
 }
 /**
  * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema

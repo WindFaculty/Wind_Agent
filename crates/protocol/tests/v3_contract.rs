@@ -298,6 +298,22 @@ fn m2_protocol_types_round_trip_through_serde() {
             retry_at_ms: Some(SafeU64::new(1_700_000_000_000)),
         }),
         vram_mib: Some(SafeU64::new(3_200)),
+        rate_limit: Some(ModelRateLimit {
+            rpm_used: SafeU64::new(2),
+            rpm_limit: Some(SafeU64::new(15)),
+            tpm_used: SafeU64::new(4_200),
+            tpm_limit: Some(SafeU64::new(250_000)),
+            rpd_used: SafeU64::new(10),
+            rpd_limit: Some(SafeU64::new(500)),
+            tpd_used: SafeU64::new(18_000),
+            tpd_limit: None,
+            rpd_reset_at_ms: Some(SafeU64::new(1_700_050_000_000)),
+            cooldown_until_ms: None,
+            daily_exhausted: false,
+            tier: Some("Free Tier".to_string()),
+            source: Some(RateLimitSource::Api),
+            last_quota_id: Some("GenerateRequestsPerMinutePerProjectPerModel-FreeTier".to_string()),
+        }),
     });
 
     round_trip(&BudgetsStatusResult {
@@ -453,6 +469,14 @@ fn m2_host_settings_round_trip_all_new_fields() {
             provider_id: Some(ProviderId::from("openrouter")),
             period: BudgetPeriod::Month,
             limit_usd: "20.50".to_string(),
+        }],
+        rate_limits: vec![ModelRateLimitConfig {
+            provider_id: ProviderId::from("gemini"),
+            model_id: ModelId::from("gemini-2.5-flash"),
+            rpm: Some(SafeU64::new(15)),
+            tpm: Some(SafeU64::new(250_000)),
+            rpd: Some(SafeU64::new(500)),
+            tpd: None,
         }],
         routing: Some(RoutingSettings {
             free_first: true,
@@ -1047,6 +1071,7 @@ fn m3a_host_settings_defaults_round_trip_and_backward_compat() {
         external_agents: Vec::new(),
         acp_agents: Vec::new(),
         budgets: Vec::new(),
+        rate_limits: Vec::new(),
         routing: None,
         auto_model: None,
         web_search: None,

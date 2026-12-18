@@ -6,6 +6,8 @@ use reqwest::header::{HeaderMap, RETRY_AFTER};
 use windagent_protocol::redaction::redact_secrets;
 use windagent_protocol::v3::{ErrorCode, SafeU64};
 
+use crate::ratelimit::{RateLimitNotice, parse_rate_limit_response};
+
 const MAX_BODY_CHARS: usize = 300;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -14,6 +16,12 @@ pub enum GatewayError {
     Auth,
     /// 429. `retry_after` is already clamped to 5..=300 s.
     RateLimited { retry_after: Duration },
+    /// 429 with structured quota details (e.g. Google `QuotaFailure`/`RetryInfo`
+    /// or `x-ratelimit-*` headers).
+    QuotaExceeded {
+        retry_after: Duration,
+        detail: Box<RateLimitNotice>,
+    },
     /// 503/529 (or a provider error event while streaming).
     Overloaded { retry_after: Option<Duration> },
     /// A 5xx response. Adapters use status 0 for a provider error delivered
@@ -37,11 +45,23 @@ impl GatewayError {
         matches!(
             self,
             Self::RateLimited { .. }
+                | Self::QuotaExceeded { .. }
                 | Self::Overloaded { .. }
                 | Self::Network(_)
                 | Self::Timeout
                 | Self::Server { status: 500..=599 }
         )
+    }
+
+    /// True when retrying the *same* model before the first byte makes sense.
+    /// Daily quota exhaustion (e.g. Google RPD) or zero-quota models fail fast
+    /// so the scheduler can fail over immediately without wasting retries.
+    #[must_use]
+    pub fn is_same_model_retryable(&self) -> bool {
+        match self {
+            Self::QuotaExceeded { detail, .. } => !detail.daily_exhausted && !detail.zero_quota,
+            _ => self.is_retryable_before_first_byte(),
+        }
     }
 
     /// Only provider faults count towards the circuit breaker; a bad key or a
@@ -51,6 +71,7 @@ impl GatewayError {
         matches!(
             self,
             Self::RateLimited { .. }
+                | Self::QuotaExceeded { .. }
                 | Self::Overloaded { .. }
                 | Self::Server { status: 500..=599 }
                 | Self::Timeout
@@ -62,9 +83,11 @@ impl GatewayError {
     pub fn error_code(&self) -> ErrorCode {
         match self {
             Self::Auth => ErrorCode::ProviderAuth,
-            Self::RateLimited { retry_after } => ErrorCode::ProviderRateLimited {
-                retry_after_s: SafeU64::saturating(retry_after.as_secs()),
-            },
+            Self::RateLimited { retry_after } | Self::QuotaExceeded { retry_after, .. } => {
+                ErrorCode::ProviderRateLimited {
+                    retry_after_s: SafeU64::saturating(retry_after.as_secs()),
+                }
+            }
             Self::Overloaded { .. } => ErrorCode::ProviderOverloaded,
             Self::Server { status } | Self::Client { status, .. } => ErrorCode::ProviderError {
                 status: SafeU64::saturating(u64::from(*status)),
@@ -96,9 +119,22 @@ impl GatewayError {
         match status {
             401 | 403 => Self::Auth,
             408 => Self::Timeout,
-            429 => Self::RateLimited {
-                retry_after: retry_after(headers).unwrap_or(Duration::from_secs(60)),
-            },
+            429 => {
+                let notice = parse_rate_limit_response(headers, body);
+                let retry = notice
+                    .as_ref()
+                    .and_then(|n| n.retry_delay)
+                    .or_else(|| retry_after(headers))
+                    .unwrap_or(Duration::from_secs(60));
+                if let Some(detail) = notice {
+                    Self::QuotaExceeded {
+                        retry_after: retry,
+                        detail: Box::new(detail),
+                    }
+                } else {
+                    Self::RateLimited { retry_after: retry }
+                }
+            }
             503 | 529 => Self::Overloaded {
                 retry_after: retry_after(headers),
             },
@@ -126,6 +162,9 @@ impl std::fmt::Display for GatewayError {
                     "provider rate limited, retry after {}s",
                     retry_after.as_secs()
                 )
+            }
+            Self::QuotaExceeded { detail, .. } => {
+                write!(formatter, "provider rate limited: {}", detail.summary_vi())
             }
             Self::Overloaded { retry_after } => match retry_after {
                 Some(delay) => write!(

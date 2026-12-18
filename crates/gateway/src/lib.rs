@@ -14,6 +14,7 @@ pub mod error;
 pub mod loopback;
 pub mod ollama;
 pub mod providers;
+pub mod ratelimit;
 pub mod scheduler;
 pub mod search;
 pub mod sse;
@@ -43,6 +44,10 @@ pub use loopback::{
 };
 pub use ollama::{OllamaModelInfo, OllamaPullProgress};
 pub use providers::{DEFAULT_IDLE_TIMEOUT, Provider};
+pub use ratelimit::{
+    QuotaDimension, QuotaViolation, RateLimitNotice, RateLimitTracker, next_pacific_midnight_ms,
+    pacific_day_key, pacific_day_start_ms, parse_google_retry_delay, parse_rate_limit_response,
+};
 pub use scheduler::{
     CallMeta, Gateway, GatewayConfig, NoopUsageSink, UsageRecord, UsageSink, UsageSource,
 };

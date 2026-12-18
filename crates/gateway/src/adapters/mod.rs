@@ -102,19 +102,32 @@ pub(crate) fn provider_error(value: &Value) -> GatewayError {
     let error = value.get("error").unwrap_or(value);
     let kind = error
         .get("type")
+        .or_else(|| error.get("status"))
         .or_else(|| error.get("code"))
         .and_then(Value::as_str)
         .unwrap_or_default()
         .to_ascii_lowercase();
+    let numeric_code = error.get("code").and_then(Value::as_u64);
     let message = error
         .get("message")
         .and_then(Value::as_str)
         .unwrap_or_default()
         .to_string();
-    if kind.contains("rate_limit") || kind.contains("rate-limit") {
-        GatewayError::RateLimited {
-            retry_after: Duration::from_secs(60),
+    if numeric_code == Some(429)
+        || kind.contains("rate_limit")
+        || kind.contains("rate-limit")
+        || kind.contains("resource_exhausted")
+    {
+        if let Some(detail) = crate::ratelimit::parse_google_error_value(value) {
+            let retry_after = detail.retry_delay.unwrap_or(Duration::from_secs(60));
+            return GatewayError::QuotaExceeded {
+                retry_after,
+                detail: Box::new(detail),
+            };
         }
+        return GatewayError::RateLimited {
+            retry_after: Duration::from_secs(60),
+        };
     } else if kind.contains("overloaded") {
         GatewayError::Overloaded { retry_after: None }
     } else if kind.contains("auth")

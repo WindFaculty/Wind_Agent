@@ -31,6 +31,98 @@ pub struct ModelPrice {
     pub output_usd_per_mtok: String,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum RateLimitSource {
+    /// Learned directly from upstream API (`google.rpc.QuotaFailure` or rate-limit headers).
+    Api,
+    /// Manually configured by the user in settings.
+    Manual,
+}
+
+const fn default_zero() -> SafeU64 {
+    SafeU64::new(0)
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct ModelRateLimit {
+    /// Requests sent in the rolling 60-second window.
+    #[serde(default = "default_zero")]
+    pub rpm_used: SafeU64,
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "optional::deserialize"
+    )]
+    pub rpm_limit: Option<SafeU64>,
+    /// Tokens consumed in the rolling 60-second window.
+    #[serde(default = "default_zero")]
+    pub tpm_used: SafeU64,
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "optional::deserialize"
+    )]
+    pub tpm_limit: Option<SafeU64>,
+    /// Requests sent in the current quota day (Pacific Time for Google Gemini).
+    #[serde(default = "default_zero")]
+    pub rpd_used: SafeU64,
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "optional::deserialize"
+    )]
+    pub rpd_limit: Option<SafeU64>,
+    /// Tokens consumed in the current quota day.
+    #[serde(default = "default_zero")]
+    pub tpd_used: SafeU64,
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "optional::deserialize"
+    )]
+    pub tpd_limit: Option<SafeU64>,
+    /// Epoch milliseconds when the daily quota resets (midnight America/Los_Angeles for Google).
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "optional::deserialize"
+    )]
+    pub rpd_reset_at_ms: Option<SafeU64>,
+    /// Epoch milliseconds until the active 429 cooldown expires (if any).
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "optional::deserialize"
+    )]
+    pub cooldown_until_ms: Option<SafeU64>,
+    /// True when the upstream API reported daily quota exhaustion (or quota limit 0).
+    #[serde(default)]
+    pub daily_exhausted: bool,
+    /// Detected quota tier (e.g. "Free Tier", "Paid Tier") from Google `quotaId`.
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "optional::deserialize"
+    )]
+    pub tier: Option<String>,
+    /// Source of the active limit ceilings (`api` or `manual`).
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "optional::deserialize"
+    )]
+    pub source: Option<RateLimitSource>,
+    /// Most recent 429 quota metric / ID reported by the upstream API.
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "optional::deserialize"
+    )]
+    pub last_quota_id: Option<String>,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct ModelHealth {
@@ -88,6 +180,12 @@ pub struct ModelCatalogEntry {
         deserialize_with = "optional::deserialize"
     )]
     pub vram_mib: Option<SafeU64>,
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "optional::deserialize"
+    )]
+    pub rate_limit: Option<ModelRateLimit>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
