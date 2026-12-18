@@ -5036,13 +5036,17 @@ impl VmService {
         lock_wait: Duration,
     ) -> Result<ImportReport, String> {
         let _guard = self.lock_vm_waiting(session_id, lock_wait).await?;
-        let pulled = if self.guestd_connected(session_id) {
-            self.sync_vm_to_work_guestd(session_id, VmSyncTrigger::User)
-                .await
+        // Kéo guest → work không ghi mục VmToWork riêng: bên gọi ghi đúng một
+        // mục `Import` cho cả lần nhập (lỗi kéo cũng thành lỗi của Import).
+        if self.guestd_connected(session_id) {
+            self.pull_guest_changes_guestd(session_id).await?;
         } else {
-            self.sync_vm_to_work(session_id, VmSyncTrigger::User).await
-        };
-        pulled?;
+            let manager = Arc::clone(&self.manager);
+            let sid = session_id.to_string();
+            tokio::task::spawn_blocking(move || sync_guest_to_work_with_counts(&manager, &sid))
+                .await
+                .map_err(|e| format!("tác vụ đồng bộ từ VM bị hủy: {e}"))??;
+        }
         self.import_locked(session_id, workspace, None).await
     }
 
