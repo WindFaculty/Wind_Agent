@@ -628,6 +628,15 @@ impl HostState {
             vm: vm_service,
         });
         state.open_index_if_ready();
+        // Quét máy ảo mồ côi một lần khi khởi động (chỉ liệt kê + ghi log,
+        // không xóa gì tự động — dọn phải do người dùng xác nhận).
+        {
+            let sweep_state = Arc::clone(&state);
+            tokio::spawn(async move {
+                let live = crate::vm::live_session_ids(&sweep_state).await;
+                sweep_state.vm.sweep_orphans_dry_run(&live).await;
+            });
+        }
         // Wire the real background executor (H2) and reconcile worktrees
         // left by a previous host against the registry (DES-G5-307).
         background_executor.attach(&state);
@@ -1299,6 +1308,13 @@ impl HostState {
         let _ = tokio::time::timeout(
             Duration::from_millis(500),
             futures_util::future::join_all(flushes),
+        )
+        .await;
+        // Terminal PTY của mọi phiên phải được đóng trước khi host thoát (tổng
+        // hạn ngắn, best-effort; terminal sót trong guest sẽ bị dọn khi nối lại).
+        let _ = tokio::time::timeout(
+            Duration::from_millis(1000),
+            self.vm.close_all_terminals_all_sessions(),
         )
         .await;
         let _ = tokio::time::timeout(Duration::from_millis(500), self.browser.shutdown()).await;

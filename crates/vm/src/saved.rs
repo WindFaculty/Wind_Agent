@@ -11,6 +11,8 @@
 
 use std::io::Write;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::time::{SystemTime, UNIX_EPOCH};
 
 use serde::{Deserialize, Serialize};
 
@@ -38,6 +40,12 @@ pub struct OutputsFile {
     pub outcome: PathBuf,
     pub endpoint: String,
     pub console: Option<String>,
+    /// Socket quản lý ttrpc của OpenVMM (fork) khi VM boot có capacity RAM.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub management: Option<PathBuf>,
+    /// Đường dẫn gốc relay virtio-vsock khi VM bật vsock.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub vsock: Option<PathBuf>,
 }
 
 impl From<&VmOutputs> for OutputsFile {
@@ -47,6 +55,8 @@ impl From<&VmOutputs> for OutputsFile {
             outcome: o.outcome.clone(),
             endpoint: o.endpoint.clone(),
             console: o.console.clone(),
+            management: o.management.clone(),
+            vsock: o.vsock.clone(),
         }
     }
 }
@@ -58,6 +68,8 @@ impl From<&OutputsFile> for VmOutputs {
             outcome: o.outcome.clone(),
             endpoint: o.endpoint.clone(),
             console: o.console.clone(),
+            management: o.management.clone(),
+            vsock: o.vsock.clone(),
         }
     }
 }
@@ -315,17 +327,32 @@ pub fn load_saved_vm(paths: &SessionPaths) -> VmResult<(SavedFile, SavedVm)> {
         capability,
         process: file.process.clone(),
         runtime: file.runtime.clone(),
+        management: file.outputs.management.clone(),
+        vsock: file.outputs.vsock.clone(),
     };
     Ok((file, saved))
 }
 
 /// Ghi nguyên tử: tệp tạm cùng thư mục → fsync → rename (thắng cả khi
-/// tiến trình chết giữa chừng, như vmctl P4).
+/// tiến trình chết giữa chừng, như vmctl P4). Tên tệp tạm duy nhất theo
+/// tiến trình + bộ đếm + nano thời gian để nhiều luồng ghi cùng tệp không
+/// truncate/rename trùng nhau.
 pub fn write_atomic(path: &Path, bytes: &[u8]) -> VmResult<()> {
+    static NEXT_TEMP: AtomicU64 = AtomicU64::new(0);
     if let Some(parent) = path.parent() {
         std::fs::create_dir_all(parent)?;
     }
-    let tmp = path.with_extension("json.tmp");
+    let seq = NEXT_TEMP.fetch_add(1, Ordering::Relaxed);
+    let nanos = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|duration| duration.as_nanos())
+        .unwrap_or(0);
+    let tmp = match path.file_name().and_then(|name| name.to_str()) {
+        Some(name) => {
+            path.with_file_name(format!(".{name}.{}.{seq}.{nanos}.tmp", std::process::id()))
+        }
+        None => path.with_extension(format!("{}.{seq}.{nanos}.tmp", std::process::id())),
+    };
     let mut fh = std::fs::File::create(&tmp)?;
     fh.write_all(bytes)?;
     fh.sync_all()?;

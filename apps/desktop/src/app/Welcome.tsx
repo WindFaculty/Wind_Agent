@@ -109,7 +109,9 @@ export function NewSessionButton({ workspaceId, placement }: {
               root_workload: vmChoice.rootWorkload,
               processors: vmChoice.processors,
               ram_mib: vmChoice.ramMib,
+              ...(vmChoice.ramMaxMib > 0 ? { ram_max_mib: vmChoice.ramMaxMib } : {}),
               scratch_gib: vmChoice.scratchGib,
+              ...(vmChoice.gui ? { gui: true } : {}),
             }
           : undefined,
       );

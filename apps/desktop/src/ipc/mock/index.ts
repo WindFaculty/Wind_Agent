@@ -28,6 +28,9 @@ import type {
   SessionUpdate,
   TurnState,
   VersionToken,
+  VmDisplayLeaseHolder,
+  VmFeature,
+  VmFeatureName,
 } from "../../generated/protocol";
 import { RpcCallError, type Method, type MethodTypes, type UpdateEnvelope } from "../client";
 import type { HostClient } from "../host";
@@ -76,6 +79,16 @@ interface MockSession {
   nextSeq: number;
   activeTurnId?: string;
   execution?: "host" | "vm";
+  vmProcessors?: number;
+  vmRamMib?: number;
+  vmRamMaxMib?: number;
+  vmMemoryMib?: number;
+  vmRootWorkload?: boolean;
+  vmOnlineVcpu?: number;
+  vmAutoscaleCpu?: boolean;
+  vmAutoscaleMemory?: boolean;
+  vmGui?: boolean;
+  vmNetwork?: "default" | "proxy_only" | "offline";
 }
 
 interface MockStream {
@@ -110,6 +123,18 @@ interface MockState {
   changesets: Map<string, MockChangeSet>;
   blobs: Map<string, string | Uint8Array>;
   browserRuns: Map<string, MockBrowserRun>;
+  vmDisplays: Map<
+    string,
+    {
+      wsUrl: string;
+      guestConnected: boolean;
+      viewerConnected: boolean;
+      holder: VmDisplayLeaseHolder;
+    }
+  >;
+  vmTerminals: Map<string, { sessionId: string; buffer: string }>;
+  terminalCounter: number;
+  vmGuiTemplate: "missing" | "building" | "ready";
   settings: HostSettings;
   providers: ProviderInfo[];
   credentials: Record<string, boolean>;
@@ -337,6 +362,22 @@ function emitBrowserUpdate(state: MockState, run: MockBrowserRun): void {
 
 function mockError(message: string, data: ErrorCode, code = -32010): RpcCallError {
   return new RpcCallError({ code, message, data });
+}
+
+function encodeBase64Text(text: string): string {
+  const bytes = new TextEncoder().encode(text);
+  let binary = "";
+  for (const byte of bytes) binary += String.fromCharCode(byte);
+  return btoa(binary);
+}
+
+function decodeBase64Text(data: string): string {
+  const binary = atob(data);
+  const bytes = new Uint8Array(binary.length);
+  for (let index = 0; index < binary.length; index += 1) {
+    bytes[index] = binary.charCodeAt(index);
+  }
+  return new TextDecoder().decode(bytes);
 }
 
 function slug(text: string): string {
@@ -1306,6 +1347,86 @@ function budgetSpent(
   return spent;
 }
 
+interface MockVmFeatureInput {
+  running: boolean;
+  root: boolean;
+  processors: number;
+  memoryMib: number;
+  capacityMib: number;
+  gui: boolean;
+  guiTemplateReady: boolean;
+  displayConnected: boolean;
+  network: "default" | "proxy_only" | "offline";
+}
+
+function mockVmFeature(
+  name: VmFeatureName,
+  supported: boolean,
+  active: boolean,
+  limitation?: string,
+): VmFeature {
+  return limitation === undefined
+    ? { name, supported, active }
+    : { name, supported, active, limitation };
+}
+
+function mockVmFeatures(input: MockVmFeatureInput): VmFeature[] {
+  const networkBlocksGuestd = input.network === "offline" || input.network === "proxy_only";
+  // Bản này chưa bật daemon guest nên guestd/concurrent_exec chưa hỗ trợ.
+  const guestdSupported = false;
+  const growSupported = input.capacityMib > input.memoryMib;
+  const hotplugSupported = input.processors > 1;
+  const guiSupported = input.gui && input.guiTemplateReady;
+  const guiLimitation = !input.gui
+    ? "Phiên chưa bật GUI"
+    : !input.guiTemplateReady
+      ? "Chưa build template GUI (vm/gui_template)"
+      : "Công cụ GUI cho agent chưa được bật trong bản này";
+  return [
+    mockVmFeature(
+      "guestd",
+      guestdSupported,
+      false,
+      networkBlocksGuestd
+        ? "Preset mạng này chặn kênh daemon guest"
+        : "Daemon guest chưa được bật trong bản này",
+    ),
+    mockVmFeature(
+      "concurrent_exec",
+      guestdSupported,
+      false,
+      "Lệnh trong VM chạy tuần tự (chưa có daemon guest)",
+    ),
+    mockVmFeature(
+      "memory_grow",
+      growSupported,
+      growSupported && input.running,
+      growSupported ? undefined : "Phiên không dự trữ RAM mở rộng (ram_max_mib)",
+    ),
+    mockVmFeature(
+      "memory_shrink",
+      false,
+      false,
+      "Kernel guest chưa bật CONFIG_MEMORY_HOTREMOVE nên chưa giảm được RAM khi đang chạy",
+    ),
+    mockVmFeature(
+      "cpu_hotplug",
+      hotplugSupported,
+      hotplugSupported && input.running,
+      hotplugSupported ? undefined : "Máy ảo chỉ có 1 vCPU nên không bật/tắt nóng được",
+    ),
+    mockVmFeature(
+      "display",
+      input.root,
+      input.root && input.displayConnected && input.running,
+      input.root ? undefined : "Màn hình cần root trong guest",
+    ),
+    mockVmFeature("gui_tools", guiSupported, false, guiLimitation),
+    mockVmFeature("vsock", false, false, "Kernel guest chưa bật CONFIG_VSOCKETS"),
+    mockVmFeature("root", true, input.root && input.running),
+  ];
+}
+
 export function createMockHost(): HostClient {
   const state: MockState = {
     workspaces: new Map(),
@@ -1314,6 +1435,10 @@ export function createMockHost(): HostClient {
     changesets: new Map(),
     blobs: new Map(),
     browserRuns: new Map(),
+    vmDisplays: new Map(),
+    vmTerminals: new Map(),
+    terminalCounter: 0,
+    vmGuiTemplate: "missing",
     settings: {
       default_model: MODEL_REF,
       summary_model: MODEL_REF,
@@ -1505,6 +1630,60 @@ export function createMockHost(): HostClient {
     });
   }
 
+  function vmResourcesView(sessionId: string): {
+    session_id: string;
+    running: boolean;
+    online_vcpu?: number;
+    max_vcpu: number;
+    mem_total_mib?: number;
+    mem_available_mib?: number;
+    mem_target_mib: number;
+    mem_min_mib: number;
+    mem_capacity_mib: number;
+    autoscale_cpu: boolean;
+    autoscale_memory: boolean;
+  } {
+    const session = state.sessions.get(sessionId);
+    if (!session || session.execution !== "vm") {
+      return {
+        session_id: sessionId,
+        running: false,
+        max_vcpu: 2,
+        mem_target_mib: 0,
+        mem_min_mib: 0,
+        mem_capacity_mib: 0,
+        autoscale_cpu: true,
+        autoscale_memory: false,
+      };
+    }
+    const max = session.vmProcessors ?? 2;
+    const min = session.vmRamMib ?? 4096;
+    const capacity = Math.max(
+      min,
+      session.vmRamMaxMib ?? Math.min(Math.max(min * 4, min), 16_384),
+    );
+    const target = session.vmMemoryMib ?? min;
+    return {
+      session_id: sessionId,
+      running: true,
+      online_vcpu: session.vmOnlineVcpu ?? max,
+      max_vcpu: max,
+      mem_total_mib: target,
+      mem_available_mib: Math.max(1, target - Math.round(target * 0.38)),
+      mem_target_mib: target,
+      mem_min_mib: min,
+      mem_capacity_mib: capacity,
+      autoscale_cpu: session.vmAutoscaleCpu ?? true,
+      autoscale_memory: session.vmAutoscaleMemory ?? true,
+    };
+  }
+
+  let displayTicket = 0;
+  const nextDisplayTicket = (): string => {
+    displayTicket += 1;
+    return "b".repeat(60) + displayTicket.toString(16).padStart(4, "0").slice(-4);
+  };
+
   const handlers: {
     [M in Method]?: (
       params: MethodTypes[M]["params"],
@@ -1687,6 +1866,22 @@ export function createMockHost(): HostClient {
         events: [],
         nextSeq: 1,
         ...(params.execution === "vm" ? { execution: "vm" as const } : {}),
+        ...(params.execution === "vm" && params.vm
+          ? {
+              vmProcessors: Number(params.vm.processors),
+              vmRamMib: Number(params.vm.ram_mib),
+              ...(params.vm.ram_max_mib === undefined
+                ? {}
+                : { vmRamMaxMib: Number(params.vm.ram_max_mib) }),
+              vmMemoryMib: Number(params.vm.ram_mib),
+              vmRootWorkload: params.vm.root_workload ?? true,
+              vmOnlineVcpu: Number(params.vm.processors),
+              vmAutoscaleCpu: true,
+              vmAutoscaleMemory: true,
+              vmGui: params.vm.gui ?? false,
+              vmNetwork: params.vm.network ?? "default",
+            }
+          : {}),
       });
       return { session_id: sessionId };
     },
@@ -2099,28 +2294,65 @@ export function createMockHost(): HostClient {
       }),
     }),
 
-    "vm/status": ({ session_id }) => ({
-      session_id,
-      state: "not_created" as const,
-      preset: "default" as const,
-      root: false,
-    }),
+    "vm/status": ({ session_id }) => {
+      const session = state.sessions.get(session_id);
+      const root = session?.vmRootWorkload ?? false;
+      const running = session?.execution === "vm" && session.activeTurnId !== undefined;
+      const memoryMib = session?.vmMemoryMib ?? session?.vmRamMib ?? 4096;
+      const capacityMib = Math.max(memoryMib, session?.vmRamMaxMib ?? memoryMib * 4);
+      const features = mockVmFeatures({
+        running,
+        root,
+        processors: session?.vmProcessors ?? 2,
+        memoryMib,
+        capacityMib,
+        gui: false,
+        guiTemplateReady: false,
+        displayConnected: state.vmDisplays.get(session_id)?.guestConnected ?? false,
+        network: "default",
+      });
+      return {
+        session_id,
+        state: "not_created" as const,
+        preset: "default" as const,
+        root,
+        features,
+      };
+    },
     "vm/list": ({ workspace_id }) => {
       workspaceById(workspace_id);
       const sessions = [...state.sessions.values()]
         .filter((session) => session.workspaceId === workspace_id && session.execution === "vm")
         .sort((left, right) => right.updatedMs - left.updatedMs)
-        .map((session) => ({
-          session_id: session.sessionId,
-          ...(session.title === undefined ? {} : { title: session.title }),
-          updated_ms: session.updatedMs,
-          status: {
+        .map((session) => {
+          const root = session.vmRootWorkload ?? false;
+          const running = session.activeTurnId !== undefined;
+          const memoryMib = session.vmMemoryMib ?? session.vmRamMib ?? 4096;
+          const capacityMib = Math.max(memoryMib, session.vmRamMaxMib ?? memoryMib * 4);
+          const features = mockVmFeatures({
+            running,
+            root,
+            processors: session.vmProcessors ?? 2,
+            memoryMib,
+            capacityMib,
+            gui: false,
+            guiTemplateReady: false,
+            displayConnected: state.vmDisplays.get(session.sessionId)?.guestConnected ?? false,
+            network: "default",
+          });
+          return {
             session_id: session.sessionId,
-            state: session.activeTurnId ? ("running" as const) : ("stopped" as const),
-            preset: "default" as const,
-            root: false,
-          },
-        }));
+            ...(session.title === undefined ? {} : { title: session.title }),
+            updated_ms: session.updatedMs,
+            status: {
+              session_id: session.sessionId,
+              state: running ? ("running" as const) : ("stopped" as const),
+              preset: "default" as const,
+              root,
+              features,
+            },
+          };
+        });
       return { sessions };
     },
     // --- G6 V6-A (màn hình, can thiệp lệnh): dữ liệu giả lập đầy đủ.
@@ -2166,9 +2398,70 @@ export function createMockHost(): HostClient {
             cwd_guest: "/work",
             started_ms: startedMs,
             stdin_open: !(store.vmStdinClosed?.has(execId) ?? false),
+            state: "running" as const,
+            detached: false,
           },
         ],
       };
+    },
+    "vm/exec_output": ({ exec_id }) => ({
+      text: `output giả lập của ${exec_id}\n`,
+      truncated: false,
+      state: "exited" as const,
+      exit_code: 0,
+    }),
+    "vm/exec_forget": () => ({ forgotten: true }),
+    "vm/terminal_open": ({ session_id, cols, rows }) => {
+      const session = state.sessions.get(session_id);
+      if (!session || session.execution !== "vm") {
+        throw mockError("Phiên này không chạy trong máy ảo nên không mở được terminal.", {
+          code: "invalid_params",
+        });
+      }
+      if (!session.vmRootWorkload) {
+        throw mockError("Terminal cần daemon guest (phiên root, mạng Default)", {
+          code: "invalid_params",
+        });
+      }
+      if (state.vmTerminals.size >= 4) {
+        throw mockError("Mỗi phiên chỉ mở được tối đa 4 terminal.", { code: "invalid_params" });
+      }
+      const terminalId = `term-mock-${++state.terminalCounter}`;
+      const buffer = `Máy ảo giả lập (${cols}x${rows})\r\n$ `;
+      state.vmTerminals.set(terminalId, { sessionId: session_id, buffer });
+      return { terminal_id: terminalId };
+    },
+    "vm/terminal_read": ({ terminal_id, offset }) => {
+      const terminal = state.vmTerminals.get(terminal_id);
+      if (!terminal) {
+        throw mockError("Không tìm thấy terminal.", { code: "not_found" });
+      }
+      const start = Math.max(0, Math.min(Number(offset), terminal.buffer.length));
+      const chunk = terminal.buffer.slice(start);
+      return {
+        data_base64: encodeBase64Text(chunk),
+        next_offset: terminal.buffer.length,
+        exited: false,
+      };
+    },
+    "vm/terminal_write": ({ terminal_id, data_base64 }) => {
+      const terminal = state.vmTerminals.get(terminal_id);
+      if (!terminal) {
+        throw mockError("Không tìm thấy terminal.", { code: "not_found" });
+      }
+      const text = decodeBase64Text(data_base64);
+      terminal.buffer += text.replace(/\r/g, "");
+      return { accepted_bytes: new TextEncoder().encode(text).length };
+    },
+    "vm/terminal_resize": ({ terminal_id, cols, rows }) => {
+      if (!state.vmTerminals.has(terminal_id)) {
+        throw mockError("Không tìm thấy terminal.", { code: "not_found" });
+      }
+      return { cols, rows };
+    },
+    "vm/terminal_close": ({ terminal_id }) => {
+      state.vmTerminals.delete(terminal_id);
+      return { terminal_id };
     },
     "vm/exec_cancel": ({ session_id, exec_id }) => {
       const session = state.sessions.get(session_id);
@@ -2429,10 +2722,216 @@ export function createMockHost(): HostClient {
       return { accepted: true };
     },
     // --- hết V6-B.
-    "vm/stop": ({ session_id }) => ({ session_id, state: "stopped" as const }),
-    "vm/kill": ({ session_id }) => ({ session_id, state: "stopped" as const }),
+    "vm/stop": ({ session_id }) => {
+      const display = state.vmDisplays.get(session_id);
+      if (display) display.holder = "agent";
+      return { session_id, state: "stopped" as const };
+    },
+    "vm/kill": ({ session_id }) => {
+      const display = state.vmDisplays.get(session_id);
+      if (display) display.holder = "agent";
+      return { session_id, state: "stopped" as const };
+    },
     "vm/resize": ({ session_id }) => ({ session_id, state: "stopped" as const }),
-    "vm/set_network": ({ session_id }) => ({ session_id, state: "stopped" as const }),
+    "vm/resources": ({ session_id }) => vmResourcesView(session_id),
+    "vm/resources_set": ({
+      session_id,
+      vcpu,
+      memory_mib,
+      autoscale_cpu,
+      autoscale_memory,
+    }) => {
+      const session = state.sessions.get(session_id);
+      if (session && session.execution === "vm") {
+        if (vcpu !== undefined) {
+          const next = Number(vcpu);
+          const max = session.vmProcessors ?? 2;
+          if (next < 1 || next > max) {
+            throw mockError("Số vCPU vượt quá mức tối đa của máy ảo", {
+              code: "invalid_params",
+            });
+          }
+          session.vmOnlineVcpu = next;
+        }
+        if (memory_mib !== undefined) {
+          const next = Number(memory_mib);
+          const min = session.vmRamMib ?? 4096;
+          const capacity = Math.max(
+            min,
+            session.vmRamMaxMib ?? Math.min(Math.max(min * 4, min), 16_384),
+          );
+          if (next < min) {
+            throw mockError(
+              "guest chưa nhả được RAM: Kernel cần MEMORY_HOTREMOVE để giảm RAM khi đang chạy (hiện chỉ tăng được).",
+              { code: "invalid_params" },
+            );
+          }
+          if (next > capacity || next % 128 !== 0) {
+            throw mockError(
+              `RAM ${next} MiB không hợp lệ: phải là bội 128 MiB trong [${min}, ${capacity}] MiB`,
+              { code: "invalid_params" },
+            );
+          }
+          session.vmMemoryMib = next;
+          if (autoscale_memory === undefined) session.vmAutoscaleMemory = false;
+        }
+        if (autoscale_cpu !== undefined) session.vmAutoscaleCpu = autoscale_cpu;
+        if (autoscale_memory !== undefined) session.vmAutoscaleMemory = autoscale_memory;
+      }
+      return vmResourcesView(session_id);
+    },
+    "vm/set_network": ({ session_id, preset }) => {
+      const session = state.sessions.get(session_id);
+      if (session) session.vmNetwork = preset;
+      return { session_id, state: "stopped" as const };
+    },
+    // --- G6 D2 (màn hình trực tiếp): giả lập relay đã có guest nối sẵn.
+    "vm/display_open": ({ session_id }) => {
+      const session = state.sessions.get(session_id);
+      if (!session) {
+        throw mockError("Không tìm thấy phiên.", { code: "not_found" });
+      }
+      if (session.execution !== "vm") {
+        throw mockError("Phiên này không chạy trong máy ảo nên không mở được màn hình.", {
+          code: "invalid_params",
+        });
+      }
+      if (!session.vmRootWorkload) {
+        throw mockError(
+          "Màn hình máy ảo cần phiên chạy root trong guest (bật root_workload khi tạo phiên) để cài xvfb, openbox, x11vnc.",
+          { code: "invalid_params" },
+        );
+      }
+      if ((session.vmNetwork ?? "default") !== "default") {
+        throw mockError(
+          "Không mở được màn hình máy ảo: preset mạng hiện tại không phải Default nên guest không nối ngược về cổng màn hình được. Hãy đổi sang preset Default (Internet mở, chặn LAN).",
+          { code: "invalid_params" },
+        );
+      }
+      const existing = state.vmDisplays.get(session_id);
+      if (existing) {
+        return {
+          session_id,
+          ws_url: existing.wsUrl,
+          state: existing.guestConnected ? ("connected" as const) : ("starting" as const),
+          holder: existing.holder,
+        };
+      }
+      const display = {
+        wsUrl: `ws://127.0.0.1:5901/?token=${nextDisplayTicket()}`,
+        guestConnected: true,
+        viewerConnected: true,
+        holder: "agent" as VmDisplayLeaseHolder,
+      };
+      state.vmDisplays.set(session_id, display);
+      return {
+        session_id,
+        ws_url: display.wsUrl,
+        state: "connected" as const,
+        holder: display.holder,
+      };
+    },
+    "vm/display_close": ({ session_id }) => {
+      state.vmDisplays.delete(session_id);
+      return { session_id };
+    },
+    "vm/display_status": ({ session_id }) => {
+      const display = state.vmDisplays.get(session_id);
+      return {
+        session_id,
+        guest_connected: display?.guestConnected ?? false,
+        viewer_connected: display?.viewerConnected ?? false,
+        holder: display?.holder ?? "agent",
+      };
+    },
+    "vm/display_ticket": ({ session_id }) => {
+      const display = state.vmDisplays.get(session_id);
+      if (!display) {
+        throw mockError("Màn hình máy ảo chưa mở.", { code: "invalid_params" });
+      }
+      display.wsUrl = `ws://127.0.0.1:5901/?token=${nextDisplayTicket()}`;
+      return { ws_url: display.wsUrl };
+    },
+    "vm/display_lease": ({ session_id, holder }) => {
+      const display = state.vmDisplays.get(session_id);
+      if (!display) {
+        throw mockError("Phiên này không có màn hình máy ảo đang gắn.", {
+          code: "invalid_params",
+        });
+      }
+      display.holder = holder;
+      return { session_id, holder };
+    },
+    // --- hết G6 D2.
+    // --- G6 agent-vm: P3 vm/orphans, P4 vm/gui_template (Missing → Building → Ready).
+    "vm/orphans": ({ apply }) => {
+      const store = state as MockState & {
+        vmOrphans?: {
+          kind: "process" | "session_dir" | "temp_dir";
+          session_id?: string;
+          pid?: number;
+          path?: string;
+          bytes?: number;
+          reason: string;
+          cleaned: boolean;
+        }[];
+      };
+      const current = (store.vmOrphans ??= [
+        {
+          kind: "process" as const,
+          session_id: "old-session-remote",
+          pid: 4242,
+          path: "D:\\Root_Agent\\sessions\\old-session-remote",
+          reason: "Tiến trình OpenVMM của phiên old-session-remote không còn trong danh sách phiên sống",
+          cleaned: false,
+        },
+        {
+          kind: "session_dir" as const,
+          session_id: "dead-session-0001",
+          path: "D:\\Root_Agent\\sessions\\dead-session-0001",
+          bytes: 73_400_320,
+          reason: "Thư mục phiên không có phiên sống, không có tiến trình dùng và cũ hơn 10 phút",
+          cleaned: false,
+        },
+        {
+          kind: "temp_dir" as const,
+          path: "C:\\Users\\user\\AppData\\Local\\Temp\\windagent-vm-poc",
+          bytes: 1_048_576,
+          reason: "Thư mục tạm windagent-vm- cũ hơn 1 giờ và không có tiến trình dùng",
+          cleaned: false,
+        },
+      ]);
+      const orphans = current.map((orphan) => ({
+        ...orphan,
+        cleaned: apply ? true : orphan.cleaned,
+      }));
+      const freed_bytes = apply
+        ? current.reduce((sum, orphan) => sum + Number(orphan.bytes ?? 0), 0)
+        : 0;
+      if (apply) store.vmOrphans = [];
+      return { orphans, freed_bytes };
+    },
+    "vm/gui_template": ({ build }) => {
+      if (build && state.vmGuiTemplate === "missing") {
+        state.vmGuiTemplate = "building";
+        setTimeout(() => {
+          state.vmGuiTemplate = "ready";
+        }, 50);
+      }
+      if (state.vmGuiTemplate === "building") {
+        return { state: "building" as const, message: "đang cài gói trong máy ảo tạm…" };
+      }
+      if (state.vmGuiTemplate === "ready") {
+        return {
+          state: "ready" as const,
+          version: "gui-1+cua-driver-0.76.7",
+          path: "mock/templates/gui-1+cua-driver-0.76.7.ext4",
+          size_bytes: 16 * 1024 * 1024 * 1024,
+        };
+      }
+      return { state: "missing" as const };
+    },
+    // --- hết G6 agent-vm.
     "vm/import": ({ session_id }) => ({
       session_id,
       files_changed: 0,
@@ -2440,7 +2939,10 @@ export function createMockHost(): HostClient {
       conflicts: [],
     }),
     "vm/export": ({ session_id }) => ({ session_id, files_changed: 0 }),
-    "vm/delete": () => ({ ok: true, state: "not_created" as const }),
+    "vm/delete": ({ session_id }) => {
+      state.vmDisplays.delete(session_id);
+      return { ok: true, state: "not_created" as const };
+    },
     "vm/log": () => ({ lines: [] }),
     "vm/resolve_conflict": ({ session_id, path }) => ({
       session_id,

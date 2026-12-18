@@ -1485,6 +1485,8 @@
         "vm/stop",
         "vm/kill",
         "vm/resize",
+        "vm/resources",
+        "vm/resources_set",
         "vm/set_network",
         "vm/import",
         "vm/export",
@@ -1499,7 +1501,21 @@
         "vm/console",
         "vm/changes",
         "vm/diff",
-        "vm/sync_log"
+        "vm/sync_log",
+        "vm/display_open",
+        "vm/display_close",
+        "vm/display_status",
+        "vm/display_ticket",
+        "vm/display_lease",
+        "vm/orphans",
+        "vm/gui_template",
+        "vm/exec_output",
+        "vm/exec_forget",
+        "vm/terminal_open",
+        "vm/terminal_read",
+        "vm/terminal_write",
+        "vm/terminal_resize",
+        "vm/terminal_close"
       ],
       "type": "string"
     },
@@ -7585,6 +7601,203 @@
       ],
       "type": "object"
     },
+    "VmDisplayCloseParams": {
+      "additionalProperties": false,
+      "properties": {
+        "session_id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "session_id"
+      ],
+      "type": "object"
+    },
+    "VmDisplayCloseResult": {
+      "additionalProperties": false,
+      "properties": {
+        "session_id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "session_id"
+      ],
+      "type": "object"
+    },
+    "VmDisplayLeaseHolder": {
+      "description": "Bên đang giữ quyền điều khiển (nhập liệu) màn hình máy ảo.",
+      "oneOf": [
+        {
+          "const": "agent",
+          "description": "Agent giữ quyền điều khiển (mặc định): relay bỏ thông điệp nhập của viewer.",
+          "type": "string"
+        },
+        {
+          "const": "human",
+          "description": "Người dùng giữ quyền điều khiển: viewer nhập được, agent bị từ chối `gui_act`.",
+          "type": "string"
+        }
+      ]
+    },
+    "VmDisplayLeaseParams": {
+      "additionalProperties": false,
+      "description": "Đổi bên giữ quyền điều khiển màn hình (người ↔ agent).",
+      "properties": {
+        "holder": {
+          "$ref": "#/$defs/VmDisplayLeaseHolder"
+        },
+        "session_id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "session_id",
+        "holder"
+      ],
+      "type": "object"
+    },
+    "VmDisplayLeaseResult": {
+      "additionalProperties": false,
+      "properties": {
+        "holder": {
+          "$ref": "#/$defs/VmDisplayLeaseHolder"
+        },
+        "session_id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "session_id",
+        "holder"
+      ],
+      "type": "object"
+    },
+    "VmDisplayOpenParams": {
+      "additionalProperties": false,
+      "description": "Mở màn hình trực tiếp của máy ảo: host bắt đầu dịch vụ Xvfb + x11vnc\nreverse trong guest và trả URL WebSocket loopback kèm token cho viewer.",
+      "properties": {
+        "height": {
+          "$ref": "#/$defs/SafeU64"
+        },
+        "session_id": {
+          "type": "string"
+        },
+        "width": {
+          "$ref": "#/$defs/SafeU64"
+        }
+      },
+      "required": [
+        "session_id"
+      ],
+      "type": "object"
+    },
+    "VmDisplayOpenResult": {
+      "additionalProperties": false,
+      "properties": {
+        "holder": {
+          "$ref": "#/$defs/VmDisplayLeaseHolder",
+          "default": "agent",
+          "description": "Bên đang giữ quyền điều khiển màn hình của phiên."
+        },
+        "session_id": {
+          "type": "string"
+        },
+        "state": {
+          "$ref": "#/$defs/VmDisplayState"
+        },
+        "ws_url": {
+          "description": "`ws://127.0.0.1:<port>/?token=<hex>` — chỉ loopback, vé một lần dùng\n(TTL 30 giây); cần vé mới qua [`VM_DISPLAY_TICKET`] khi kết nối lại.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "session_id",
+        "ws_url",
+        "state"
+      ],
+      "type": "object"
+    },
+    "VmDisplayState": {
+      "description": "Trạng thái kết nối màn hình ngay lúc mở.",
+      "oneOf": [
+        {
+          "const": "starting",
+          "description": "Relay đã sẵn sàng, đang chờ x11vnc trong guest nối ngược.",
+          "type": "string"
+        },
+        {
+          "const": "connected",
+          "description": "Guest đã nối tới relay.",
+          "type": "string"
+        }
+      ]
+    },
+    "VmDisplayStatusParams": {
+      "additionalProperties": false,
+      "properties": {
+        "session_id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "session_id"
+      ],
+      "type": "object"
+    },
+    "VmDisplayStatusResult": {
+      "additionalProperties": false,
+      "properties": {
+        "guest_connected": {
+          "description": "x11vnc trong guest đang nối reverse tới listener màn hình của phiên.",
+          "type": "boolean"
+        },
+        "holder": {
+          "$ref": "#/$defs/VmDisplayLeaseHolder",
+          "default": "agent",
+          "description": "Bên đang giữ quyền điều khiển màn hình của phiên."
+        },
+        "session_id": {
+          "type": "string"
+        },
+        "viewer_connected": {
+          "description": "Có viewer WebSocket (noVNC) đang nối qua relay.",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "session_id",
+        "guest_connected",
+        "viewer_connected"
+      ],
+      "type": "object"
+    },
+    "VmDisplayTicketParams": {
+      "additionalProperties": false,
+      "description": "Xin vé WebSocket mới cho lần (tái) kết nối viewer của relay đang mở.",
+      "properties": {
+        "session_id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "session_id"
+      ],
+      "type": "object"
+    },
+    "VmDisplayTicketResult": {
+      "additionalProperties": false,
+      "properties": {
+        "ws_url": {
+          "description": "`ws://127.0.0.1:<port>/?token=<hex>` — vé một lần dùng, TTL 30 giây.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "ws_url"
+      ],
+      "type": "object"
+    },
     "VmExecCancelParams": {
       "additionalProperties": false,
       "description": "Hủy riêng một lệnh: agent nhận kết quả \"người dùng đã hủy lệnh\" và lượt\nvẫn tiếp tục (khác `session/cancel` hủy cả lượt).",
@@ -7615,6 +7828,35 @@
       ],
       "type": "object"
     },
+    "VmExecForgetParams": {
+      "additionalProperties": false,
+      "description": "Bỏ một lệnh đã kết thúc khỏi sổ của guestd.",
+      "properties": {
+        "exec_id": {
+          "type": "string"
+        },
+        "session_id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "session_id",
+        "exec_id"
+      ],
+      "type": "object"
+    },
+    "VmExecForgetResult": {
+      "additionalProperties": false,
+      "properties": {
+        "forgotten": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "forgotten"
+      ],
+      "type": "object"
+    },
     "VmExecInfo": {
       "additionalProperties": false,
       "description": "Một lệnh đang chạy trong guest.",
@@ -7626,9 +7868,19 @@
           "description": "Thư mục làm việc phía guest.",
           "type": "string"
         },
+        "detached": {
+          "default": false,
+          "description": "`true` khi lệnh được phát hiện lại từ sổ của guestd sau khi host khởi\nđộng lại (host hiện tại không có kênh điều khiển lệnh này).",
+          "type": "boolean"
+        },
         "exec_id": {
           "description": "Mã do host cấp, duy nhất trong vòng đời host.",
           "type": "string"
+        },
+        "exit_code": {
+          "description": "Mã thoát khi lệnh đã kết thúc; vắng nếu còn chạy hoặc chết vì tín hiệu.",
+          "format": "int32",
+          "type": "integer"
         },
         "session_id": {
           "description": "Phiên đã chạy lệnh (phiên gốc hoặc sub-agent của nó).",
@@ -7636,6 +7888,11 @@
         },
         "started_ms": {
           "$ref": "#/$defs/SafeU64"
+        },
+        "state": {
+          "$ref": "#/$defs/VmExecState",
+          "default": "running",
+          "description": "Trạng thái lệnh (mặc định đang chạy khi vắng — tương thích bản cũ)."
         },
         "stdin_open": {
           "description": "Stdin của lệnh còn mở (chưa gửi EOF).",
@@ -7683,6 +7940,60 @@
         "execs"
       ],
       "type": "object"
+    },
+    "VmExecOutputParams": {
+      "additionalProperties": false,
+      "description": "Đọc đuôi output của một lệnh guestd (dùng cho lệnh mồ côi sau nối lại).",
+      "properties": {
+        "exec_id": {
+          "type": "string"
+        },
+        "max_bytes": {
+          "$ref": "#/$defs/SafeU64"
+        },
+        "session_id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "session_id",
+        "exec_id"
+      ],
+      "type": "object"
+    },
+    "VmExecOutputResult": {
+      "additionalProperties": false,
+      "properties": {
+        "exit_code": {
+          "format": "int32",
+          "type": "integer"
+        },
+        "state": {
+          "$ref": "#/$defs/VmExecState"
+        },
+        "text": {
+          "description": "Đuôi output (stdout + stderr theo thứ tự tới, giải mã UTF-8 thay thế).",
+          "type": "string"
+        },
+        "truncated": {
+          "description": "Output dài hơn `max_bytes` nên chỉ trả phần cuối.",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "text",
+        "truncated",
+        "state"
+      ],
+      "type": "object"
+    },
+    "VmExecState": {
+      "description": "Trạng thái một lệnh trong guest.",
+      "enum": [
+        "running",
+        "exited"
+      ],
+      "type": "string"
     },
     "VmExecStdinParams": {
       "additionalProperties": false,
@@ -7756,6 +8067,83 @@
       ],
       "type": "object"
     },
+    "VmFeature": {
+      "additionalProperties": false,
+      "description": "Một dòng khả năng: có hỗ trợ không, đang hoạt động không, và vì sao không.",
+      "properties": {
+        "active": {
+          "description": "Tính năng đang chạy/đang dùng được ngay lúc này (vd. guestd đã nối).",
+          "type": "boolean"
+        },
+        "limitation": {
+          "description": "Lý do tiếng Việt khi `supported = false` hoặc `active = false`.",
+          "type": "string"
+        },
+        "name": {
+          "$ref": "#/$defs/VmFeatureName"
+        },
+        "supported": {
+          "description": "Máy/gói runtime/cấu hình hiện tại hỗ trợ tính năng này.",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "name",
+        "supported",
+        "active"
+      ],
+      "type": "object"
+    },
+    "VmFeatureName": {
+      "description": "Tên tính năng máy ảo được báo trong `VmStatusResult.features`.",
+      "oneOf": [
+        {
+          "const": "guestd",
+          "description": "Daemon dài hạn trong guest (`windagent-guestd`) đã nối về host.",
+          "type": "string"
+        },
+        {
+          "const": "concurrent_exec",
+          "description": "Nhiều lệnh chạy đồng thời trong một VM (cần guestd).",
+          "type": "string"
+        },
+        {
+          "const": "memory_grow",
+          "description": "Tăng RAM khi đang chạy.",
+          "type": "string"
+        },
+        {
+          "const": "memory_shrink",
+          "description": "Giảm RAM khi đang chạy (cần kernel có MEMORY_HOTREMOVE).",
+          "type": "string"
+        },
+        {
+          "const": "cpu_hotplug",
+          "description": "Bật/tắt vCPU khi đang chạy.",
+          "type": "string"
+        },
+        {
+          "const": "display",
+          "description": "Màn hình trực tiếp (reverse VNC).",
+          "type": "string"
+        },
+        {
+          "const": "gui_tools",
+          "description": "Công cụ GUI cho agent (cua-driver + AT-SPI trong guest).",
+          "type": "string"
+        },
+        {
+          "const": "vsock",
+          "description": "Kênh virtio-vsock host↔guest.",
+          "type": "string"
+        },
+        {
+          "const": "root",
+          "description": "Root trong guest.",
+          "type": "string"
+        }
+      ]
+    },
     "VmFileChange": {
       "additionalProperties": false,
       "description": "Một tệp agent đã đổi trong máy ảo mà workspace thật chưa có.",
@@ -7788,6 +8176,52 @@
         "added",
         "modified",
         "deleted"
+      ],
+      "type": "string"
+    },
+    "VmGuiTemplateParams": {
+      "additionalProperties": false,
+      "description": "Xem trạng thái hoặc bắt đầu build template scratch GUI (một lần: boot VM\nroot, apt cài Xvfb/openbox/D-Bus/AT-SPI/thư viện X11, đặt binary cua-driver\nđã kiểm SHA256, rồi lưu scratch làm template cho phiên `gui`).\n`build = true` khi đang `building` thì không khởi động thêm lần nữa.",
+      "properties": {
+        "build": {
+          "default": false,
+          "type": "boolean"
+        }
+      },
+      "type": "object"
+    },
+    "VmGuiTemplateResult": {
+      "additionalProperties": false,
+      "properties": {
+        "message": {
+          "description": "Tiến độ/lỗi gần nhất (tiếng Việt).",
+          "type": "string"
+        },
+        "path": {
+          "type": "string"
+        },
+        "size_bytes": {
+          "$ref": "#/$defs/SafeU64"
+        },
+        "state": {
+          "$ref": "#/$defs/VmGuiTemplateState"
+        },
+        "version": {
+          "description": "Phiên bản template (gồm phiên bản cua-driver), vd. `gui-1+cua-driver-0.76.7`.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "state"
+      ],
+      "type": "object"
+    },
+    "VmGuiTemplateState": {
+      "enum": [
+        "missing",
+        "building",
+        "ready",
+        "failed"
       ],
       "type": "string"
     },
@@ -7939,6 +8373,89 @@
         }
       ]
     },
+    "VmOrphan": {
+      "additionalProperties": false,
+      "properties": {
+        "bytes": {
+          "$ref": "#/$defs/SafeU64"
+        },
+        "cleaned": {
+          "description": "`true` nếu lần gọi này (apply) đã dọn mục này.",
+          "type": "boolean"
+        },
+        "kind": {
+          "$ref": "#/$defs/VmOrphanKind"
+        },
+        "path": {
+          "type": "string"
+        },
+        "pid": {
+          "$ref": "#/$defs/SafeU64"
+        },
+        "reason": {
+          "description": "Vì sao coi là mồ côi (tiếng Việt).",
+          "type": "string"
+        },
+        "session_id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "kind",
+        "reason",
+        "cleaned"
+      ],
+      "type": "object"
+    },
+    "VmOrphanKind": {
+      "oneOf": [
+        {
+          "const": "process",
+          "description": "Tiến trình OpenVMM của data root này nhưng phiên không còn gắn/không còn.",
+          "type": "string"
+        },
+        {
+          "const": "session_dir",
+          "description": "Thư mục `sessions/<id>` không có phiên tương ứng.",
+          "type": "string"
+        },
+        {
+          "const": "temp_dir",
+          "description": "Thư mục tạm của PoC/test VM còn sót.",
+          "type": "string"
+        }
+      ]
+    },
+    "VmOrphansParams": {
+      "additionalProperties": false,
+      "description": "Quét (và tùy chọn dọn) máy ảo mồ côi: tiến trình OpenVMM không còn phiên\nsở hữu, thư mục phiên không có bản ghi hợp lệ. Mặc định chỉ liệt kê\n(dry-run); `apply = true` mới dừng/xóa, và chỉ những mục có bằng chứng sở\nhữu (pid + dòng lệnh + bản ghi) và đã quá thời gian ân hạn.",
+      "properties": {
+        "apply": {
+          "default": false,
+          "type": "boolean"
+        }
+      },
+      "type": "object"
+    },
+    "VmOrphansResult": {
+      "additionalProperties": false,
+      "properties": {
+        "freed_bytes": {
+          "$ref": "#/$defs/SafeU64"
+        },
+        "orphans": {
+          "items": {
+            "$ref": "#/$defs/VmOrphan"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "orphans",
+        "freed_bytes"
+      ],
+      "type": "object"
+    },
     "VmProcess": {
       "additionalProperties": false,
       "properties": {
@@ -8084,6 +8601,99 @@
       ],
       "type": "object"
     },
+    "VmResourcesParams": {
+      "additionalProperties": false,
+      "description": "Đọc tài nguyên trực tiếp của guest (vCPU online, RAM tổng/còn trống).",
+      "properties": {
+        "session_id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "session_id"
+      ],
+      "type": "object"
+    },
+    "VmResourcesResult": {
+      "additionalProperties": false,
+      "properties": {
+        "autoscale_cpu": {
+          "type": "boolean"
+        },
+        "autoscale_memory": {
+          "type": "boolean"
+        },
+        "max_vcpu": {
+          "$ref": "#/$defs/SafeU64",
+          "description": "Số vCPU tối đa của máy ảo (possible CPUs)."
+        },
+        "mem_available_mib": {
+          "$ref": "#/$defs/SafeU64"
+        },
+        "mem_capacity_mib": {
+          "$ref": "#/$defs/SafeU64",
+          "description": "Dung lượng RAM tối đa (capacity) của máy ảo (MiB)."
+        },
+        "mem_min_mib": {
+          "$ref": "#/$defs/SafeU64",
+          "description": "RAM boot tối thiểu của máy ảo (MiB)."
+        },
+        "mem_target_mib": {
+          "$ref": "#/$defs/SafeU64",
+          "description": "Tổng RAM mục tiêu hiện tại (RAM boot + phần đã cắm, MiB)."
+        },
+        "mem_total_mib": {
+          "$ref": "#/$defs/SafeU64"
+        },
+        "online_vcpu": {
+          "$ref": "#/$defs/SafeU64"
+        },
+        "running": {
+          "type": "boolean"
+        },
+        "session_id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "session_id",
+        "running",
+        "max_vcpu",
+        "mem_target_mib",
+        "mem_min_mib",
+        "mem_capacity_mib",
+        "autoscale_cpu",
+        "autoscale_memory"
+      ],
+      "type": "object"
+    },
+    "VmResourcesSetParams": {
+      "additionalProperties": false,
+      "description": "Đổi số vCPU online/RAM ngay khi máy ảo đang chạy và/hoặc bật tắt tự co giãn.",
+      "properties": {
+        "autoscale_cpu": {
+          "description": "Bật/tắt tự co giãn vCPU cho phiên.",
+          "type": "boolean"
+        },
+        "autoscale_memory": {
+          "description": "Bật/tắt tự co giãn RAM cho phiên.",
+          "type": "boolean"
+        },
+        "memory_mib": {
+          "$ref": "#/$defs/SafeU64"
+        },
+        "session_id": {
+          "type": "string"
+        },
+        "vcpu": {
+          "$ref": "#/$defs/SafeU64"
+        }
+      },
+      "required": [
+        "session_id"
+      ],
+      "type": "object"
+    },
     "VmSessionSummary": {
       "additionalProperties": false,
       "description": "Một phiên chạy trong máy ảo cùng trạng thái máy ảo hiện tại.",
@@ -8151,6 +8761,11 @@
           "description": "Gốc dữ liệu máy ảo (chứa `sessions/` và `runtime/`). Vắng =\n`WINDAGENT_VM_DATA_ROOT` hoặc mặc định trong profile của host.",
           "type": "string"
         },
+        "gui": {
+          "default": false,
+          "description": "Bật desktop GUI trong guest (Xvfb + openbox + D-Bus + AT-SPI +\ncua-driver) và công cụ GUI cho agent. Cần template GUI đã build\n(`vm/gui_template`); chưa có thì phiên vẫn chạy, tính năng `gui_tools`\nbáo `supported = false` kèm lý do. Mặc định tắt.",
+          "type": "boolean"
+        },
         "network": {
           "$ref": "#/$defs/VmNetworkPreset",
           "default": "default"
@@ -8159,13 +8774,16 @@
           "$ref": "#/$defs/SafeU64",
           "description": "Số vCPU (mặc định 2)."
         },
+        "ram_max_mib": {
+          "$ref": "#/$defs/SafeU64"
+        },
         "ram_mib": {
           "$ref": "#/$defs/SafeU64",
           "description": "RAM guest tính bằng MiB (mặc định 4096)."
         },
         "root_workload": {
-          "default": false,
-          "description": "Bật root trong guest bằng bản vá nvx (mặc định tắt).",
+          "default": true,
+          "description": "Bật root trong guest bằng bản vá nvx (mặc định bật).",
           "type": "boolean"
         },
         "runtime_root": {
@@ -8228,6 +8846,14 @@
         },
         "cpu_percent_x100": {
           "$ref": "#/$defs/SafeU64"
+        },
+        "features": {
+          "default": [],
+          "description": "Khả năng/giới hạn của từng tính năng máy ảo cho phiên này (học từ\n`Feature{supported, limitation}` của cua). UI hiện lý do thay vì lỗi chung.",
+          "items": {
+            "$ref": "#/$defs/VmFeature"
+          },
+          "type": "array"
         },
         "message": {
           "type": "string"
@@ -8410,6 +9036,184 @@
         "user"
       ],
       "type": "string"
+    },
+    "VmTerminalCloseParams": {
+      "additionalProperties": false,
+      "properties": {
+        "session_id": {
+          "type": "string"
+        },
+        "terminal_id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "session_id",
+        "terminal_id"
+      ],
+      "type": "object"
+    },
+    "VmTerminalCloseResult": {
+      "additionalProperties": false,
+      "properties": {
+        "terminal_id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "terminal_id"
+      ],
+      "type": "object"
+    },
+    "VmTerminalOpenParams": {
+      "additionalProperties": false,
+      "description": "Mở một terminal PTY trong guest (tối đa 4 terminal mỗi phiên).",
+      "properties": {
+        "cols": {
+          "$ref": "#/$defs/SafeU64"
+        },
+        "rows": {
+          "$ref": "#/$defs/SafeU64"
+        },
+        "session_id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "session_id",
+        "cols",
+        "rows"
+      ],
+      "type": "object"
+    },
+    "VmTerminalOpenResult": {
+      "additionalProperties": false,
+      "properties": {
+        "terminal_id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "terminal_id"
+      ],
+      "type": "object"
+    },
+    "VmTerminalReadParams": {
+      "additionalProperties": false,
+      "description": "Đọc từ bộ đệm vòng của terminal từ offset tuyệt đối.",
+      "properties": {
+        "offset": {
+          "$ref": "#/$defs/SafeU64"
+        },
+        "session_id": {
+          "type": "string"
+        },
+        "terminal_id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "session_id",
+        "terminal_id",
+        "offset"
+      ],
+      "type": "object"
+    },
+    "VmTerminalReadResult": {
+      "additionalProperties": false,
+      "properties": {
+        "data_base64": {
+          "type": "string"
+        },
+        "exit_code": {
+          "format": "int32",
+          "type": "integer"
+        },
+        "exited": {
+          "type": "boolean"
+        },
+        "next_offset": {
+          "$ref": "#/$defs/SafeU64"
+        }
+      },
+      "required": [
+        "data_base64",
+        "next_offset",
+        "exited"
+      ],
+      "type": "object"
+    },
+    "VmTerminalResizeParams": {
+      "additionalProperties": false,
+      "properties": {
+        "cols": {
+          "$ref": "#/$defs/SafeU64"
+        },
+        "rows": {
+          "$ref": "#/$defs/SafeU64"
+        },
+        "session_id": {
+          "type": "string"
+        },
+        "terminal_id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "session_id",
+        "terminal_id",
+        "cols",
+        "rows"
+      ],
+      "type": "object"
+    },
+    "VmTerminalResizeResult": {
+      "additionalProperties": false,
+      "properties": {
+        "cols": {
+          "$ref": "#/$defs/SafeU64"
+        },
+        "rows": {
+          "$ref": "#/$defs/SafeU64"
+        }
+      },
+      "required": [
+        "cols",
+        "rows"
+      ],
+      "type": "object"
+    },
+    "VmTerminalWriteParams": {
+      "additionalProperties": false,
+      "properties": {
+        "data_base64": {
+          "type": "string"
+        },
+        "session_id": {
+          "type": "string"
+        },
+        "terminal_id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "session_id",
+        "terminal_id",
+        "data_base64"
+      ],
+      "type": "object"
+    },
+    "VmTerminalWriteResult": {
+      "additionalProperties": false,
+      "properties": {
+        "accepted_bytes": {
+          "$ref": "#/$defs/SafeU64"
+        }
+      },
+      "required": [
+        "accepted_bytes"
+      ],
+      "type": "object"
     },
     "WebSearchSettings": {
       "additionalProperties": false,

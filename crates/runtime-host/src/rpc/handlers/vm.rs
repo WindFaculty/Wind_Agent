@@ -6,13 +6,14 @@ use std::time::Duration;
 
 use serde_json::Value;
 use windagent_protocol::v3::{
-    ErrorCode, SessionId, VM_DELETE, VM_EXPORT, VM_IMPORT, VM_KILL, VM_LIST, VM_LOG, VM_RESIZE,
-    VM_RESOLVE_CONFLICT, VM_SET_NETWORK, VM_STATUS, VM_STOP, VmConflictChoice, VmDeleteParams,
-    VmDeleteResult, VmExportParams, VmExportResult, VmImportParams, VmImportResult, VmKillParams,
-    VmKillResult, VmListParams, VmListResult, VmLogParams, VmLogResult, VmResizeParams,
-    VmResizeResult, VmResolveConflictParams, VmResolveConflictResult, VmSessionSummary,
-    VmSetNetworkParams, VmSetNetworkResult, VmStatusParams, VmStatusResult, VmStopParams,
-    VmStopResult,
+    ErrorCode, RpcError, SessionId, VM_DELETE, VM_EXPORT, VM_IMPORT, VM_KILL, VM_LIST, VM_LOG,
+    VM_RESIZE, VM_RESOLVE_CONFLICT, VM_RESOURCES, VM_RESOURCES_SET, VM_SET_NETWORK, VM_STATUS,
+    VM_STOP, VmConflictChoice, VmDeleteParams, VmDeleteResult, VmExportParams, VmExportResult,
+    VmFeature, VmImportParams, VmImportResult, VmKillParams, VmKillResult, VmListParams,
+    VmListResult, VmLogParams, VmLogResult, VmResizeParams, VmResizeResult,
+    VmResolveConflictParams, VmResolveConflictResult, VmResourcesParams, VmResourcesResult,
+    VmResourcesSetParams, VmSessionSummary, VmSetNetworkParams, VmSetNetworkResult, VmStatusParams,
+    VmStatusResult, VmStopParams, VmStopResult,
 };
 use windagent_vm::{VmManager, VmStatus};
 
@@ -22,7 +23,7 @@ use super::{
 use crate::actors::SessionActor;
 use crate::rpc::Router;
 use crate::state::HostState;
-use crate::vm::{protocol_preset, protocol_state};
+use crate::vm::{VmOperationError, protocol_preset, protocol_state};
 use windagent_store::index::IndexReader;
 
 pub(crate) fn register(router: &mut Router) {
@@ -30,6 +31,12 @@ pub(crate) fn register(router: &mut Router) {
     router.register(VM_STOP, "vm", |ctx, params| Box::pin(stop(ctx, params)));
     router.register(VM_KILL, "vm", |ctx, params| Box::pin(kill(ctx, params)));
     router.register(VM_RESIZE, "vm", |ctx, params| Box::pin(resize(ctx, params)));
+    router.register(VM_RESOURCES, "vm", |ctx, params| {
+        Box::pin(resources(ctx, params))
+    });
+    router.register_detailed(VM_RESOURCES_SET, "vm", |ctx, params| {
+        Box::pin(resources_set(ctx, params))
+    });
     router.register(VM_SET_NETWORK, "vm", |ctx, params| {
         Box::pin(set_network(ctx, params))
     });
@@ -47,7 +54,11 @@ fn manager(state: &HostState) -> Arc<VmManager> {
     Arc::clone(state.vm.manager())
 }
 
-fn status_result(session_id: &windagent_protocol::v3::SessionId, st: &VmStatus) -> VmStatusResult {
+fn status_result(
+    session_id: &windagent_protocol::v3::SessionId,
+    st: &VmStatus,
+    features: Vec<VmFeature>,
+) -> VmStatusResult {
     VmStatusResult {
         session_id: session_id.clone(),
         state: protocol_state(st.state),
@@ -60,6 +71,7 @@ fn status_result(session_id: &windagent_protocol::v3::SessionId, st: &VmStatus) 
         root: st.root,
         message: st.message.clone(),
         conflicts: Vec::new(),
+        features,
     }
 }
 
@@ -69,6 +81,26 @@ fn vm_error(e: windagent_vm::VmError) -> ErrorCode {
         windagent_vm::VmError::NotFound(_) => ErrorCode::NotFound,
         windagent_vm::VmError::InvalidConfig(_) => ErrorCode::InvalidParams,
         _ => ErrorCode::Internal,
+    }
+}
+
+/// Đóng màn hình máy ảo và gỡ chặn điều khiển GUI khi VM dừng/bị kill/đổi
+/// mạng: relay và lease không được sống tiếp với một VM đã ngừng.
+async fn close_display_and_unblock(state: &HostState, actor: &SessionActor, session_id: &str) {
+    state.vm.close_display(session_id).await;
+    actor.session.set_gui_input_blocked(None);
+}
+
+fn vm_operation_rpc_error(error: VmOperationError) -> RpcError {
+    eprintln!(
+        "windagent-runtime-host: thao tác tài nguyên VM lỗi ({}): {}",
+        error.code.as_str(),
+        error.message
+    );
+    RpcError {
+        code: error.code.rpc_code(),
+        message: error.message,
+        data: error.code,
     }
 }
 
@@ -87,7 +119,8 @@ async fn status(ctx: Arc<HostContext>, params: Value) -> HandlerResult {
     .await
     .map_err(|_| ErrorCode::Internal)?
     .map_err(vm_error)?;
-    let mut result = status_result(&params.session_id, &st);
+    let features = state.vm.session_features(&sid, &st);
+    let mut result = status_result(&params.session_id, &st, features);
     result.conflicts = conflicts;
     if let Some(notice) = state.vm.notice(params.session_id.as_str()).await {
         result.message = Some(match result.message {
@@ -101,7 +134,11 @@ async fn status(ctx: Arc<HostContext>, params: Value) -> HandlerResult {
 async fn stop(ctx: Arc<HostContext>, params: Value) -> HandlerResult {
     let params: VmStopParams = parse(params)?;
     let state = ctx.state();
-    let _actor = require_session(state, &params.session_id).await?;
+    let actor = require_session(state, &params.session_id).await?;
+    let _resources = state
+        .vm
+        .stop_autoscale_and_lock(params.session_id.as_str())
+        .await;
     let mgr = manager(state);
     let sid = params.session_id.as_str().to_string();
     let force = params.force;
@@ -115,6 +152,7 @@ async fn stop(ctx: Arc<HostContext>, params: Value) -> HandlerResult {
     .await
     .map_err(|_| ErrorCode::Internal)?
     .map_err(vm_error)?;
+    close_display_and_unblock(state, &actor, params.session_id.as_str()).await;
     to_value(VmStopResult {
         session_id: params.session_id,
         state: protocol_state(st.state),
@@ -124,13 +162,18 @@ async fn stop(ctx: Arc<HostContext>, params: Value) -> HandlerResult {
 async fn kill(ctx: Arc<HostContext>, params: Value) -> HandlerResult {
     let params: VmKillParams = parse(params)?;
     let state = ctx.state();
-    let _actor = require_session(state, &params.session_id).await?;
+    let actor = require_session(state, &params.session_id).await?;
+    let _resources = state
+        .vm
+        .stop_autoscale_and_lock(params.session_id.as_str())
+        .await;
     let mgr = manager(state);
     let sid = params.session_id.as_str().to_string();
     let st = tokio::task::spawn_blocking(move || mgr.kill(&sid))
         .await
         .map_err(|_| ErrorCode::Internal)?
         .map_err(vm_error)?;
+    close_display_and_unblock(state, &actor, params.session_id.as_str()).await;
     to_value(VmKillResult {
         session_id: params.session_id,
         state: protocol_state(st.state),
@@ -145,28 +188,166 @@ async fn resize(ctx: Arc<HostContext>, params: Value) -> HandlerResult {
     let sid = params.session_id.as_str().to_string();
     let vcpu = params.vcpu.get();
     let ram_mib = params.ram_mib.get();
-    let st = tokio::task::spawn_blocking(move || {
-        let record = mgr
-            .record(&sid)?
-            .ok_or_else(|| windagent_vm::VmError::NotFound(std::path::PathBuf::from("vm.json")))?;
-        let mut spec = record.spec;
-        spec.processors = u32::try_from(vcpu).unwrap_or(2);
-        spec.memory_mib = ram_mib;
-        mgr.resize(&sid, &spec)
-    })
-    .await
-    .map_err(|_| ErrorCode::Internal)?
-    .map_err(vm_error)?;
+    let st = {
+        let _resources = state
+            .vm
+            .stop_autoscale_and_lock(params.session_id.as_str())
+            .await;
+        tokio::task::spawn_blocking(move || {
+            let record = mgr.record(&sid)?.ok_or_else(|| {
+                windagent_vm::VmError::NotFound(std::path::PathBuf::from("vm.json"))
+            })?;
+            let mut spec = record.spec;
+            spec.processors = u32::try_from(vcpu).unwrap_or(2);
+            spec.memory_mib = ram_mib;
+            // Đổi cấu hình khởi động lại với đủ một lượt vCPU mới online.
+            spec.online_processors = None;
+            mgr.resize(&sid, &spec)
+        })
+        .await
+        .map_err(|_| ErrorCode::Internal)?
+        .map_err(vm_error)?
+    };
+    if st.state == windagent_vm::VmState::Running {
+        state
+            .vm
+            .start_autoscale_watch(params.session_id.as_str())
+            .await;
+    }
     to_value(VmResizeResult {
         session_id: params.session_id,
         state: protocol_state(st.state),
     })
 }
 
+/// Đọc trạng thái tài nguyên trực tiếp: spec phiên cho max/autoscale và guest
+/// agent cho vCPU online/RAM khi máy ảo đang chạy.
+async fn resources_view(
+    state: &Arc<HostState>,
+    session_id: &SessionId,
+) -> Result<VmResourcesResult, ErrorCode> {
+    let mgr = manager(state);
+    let sid = session_id.as_str().to_string();
+    let (status, record) = tokio::task::spawn_blocking(move || {
+        let status = mgr.status(&sid)?;
+        let record = mgr.record(&sid)?;
+        Ok::<_, windagent_vm::VmError>((status, record))
+    })
+    .await
+    .map_err(|_| ErrorCode::Internal)?
+    .map_err(vm_error)?;
+    let spec = record.map(|record| record.spec).unwrap_or_default();
+    let running = status.state == windagent_vm::VmState::Running;
+    let mem_min_mib = spec.memory_mib;
+    let mem_capacity_mib = spec
+        .memory_capacity_mib
+        .unwrap_or(mem_min_mib)
+        .max(mem_min_mib);
+    let mut result = VmResourcesResult {
+        session_id: session_id.clone(),
+        running,
+        online_vcpu: None,
+        max_vcpu: safe(u64::from(spec.processors)),
+        mem_total_mib: None,
+        mem_available_mib: None,
+        mem_target_mib: safe(mem_min_mib),
+        mem_min_mib: safe(mem_min_mib),
+        mem_capacity_mib: safe(mem_capacity_mib),
+        autoscale_cpu: spec.autoscale_cpu,
+        autoscale_memory: spec.autoscale_memory,
+    };
+    if running {
+        let live = state.vm.set_resources(session_id.as_str(), None).await?;
+        result.online_vcpu = Some(safe(u64::from(live.online_cpus)));
+        result.mem_total_mib = Some(safe(live.mem_total_kib / 1024));
+        result.mem_available_mib = Some(safe(live.mem_available_kib / 1024));
+        if mem_capacity_mib > mem_min_mib {
+            let mgr = manager(state);
+            let sid = session_id.as_str().to_string();
+            if let Ok(Ok(memory)) =
+                tokio::task::spawn_blocking(move || mgr.query_memory(&sid, Duration::from_secs(5)))
+                    .await
+            {
+                result.mem_target_mib = safe((memory.active_bytes + memory.plugged_bytes) >> 20);
+            }
+        }
+    }
+    Ok(result)
+}
+
+async fn resources(ctx: Arc<HostContext>, params: Value) -> HandlerResult {
+    let params: VmResourcesParams = parse(params)?;
+    let state = ctx.state();
+    let _actor = require_session(state, &params.session_id).await?;
+    let result = resources_view(state, &params.session_id).await?;
+    to_value(result)
+}
+
+async fn resources_set(ctx: Arc<HostContext>, params: Value) -> Result<Value, RpcError> {
+    let params: VmResourcesSetParams = parse(params).map_err(RpcError::from_code)?;
+    let state = ctx.state();
+    let _actor = require_session(state, &params.session_id)
+        .await
+        .map_err(RpcError::from_code)?;
+    let sid = params.session_id.as_str();
+    let mgr = manager(state);
+    let sid_owned = sid.to_string();
+    let record = tokio::task::spawn_blocking(move || mgr.record(&sid_owned))
+        .await
+        .map_err(|_| RpcError::from_code(ErrorCode::Internal))?
+        .map_err(|error| RpcError::from_code(vm_error(error)))?;
+    let spec = record.map(|record| record.spec).unwrap_or_default();
+    if let Some(vcpu) = params.vcpu {
+        let value = vcpu.get();
+        if value == 0 || value > u64::from(spec.processors) {
+            return Err(RpcError::from_code(ErrorCode::InvalidParams));
+        }
+        let vcpu =
+            u32::try_from(value).map_err(|_| RpcError::from_code(ErrorCode::InvalidParams))?;
+        state
+            .vm
+            .set_resources(sid, Some(vcpu))
+            .await
+            .map_err(RpcError::from_code)?;
+    }
+    let mut autoscale_memory = params.autoscale_memory;
+    if let Some(memory_mib) = params.memory_mib {
+        state
+            .vm
+            .set_memory(sid, memory_mib.get())
+            .await
+            .map_err(vm_operation_rpc_error)?;
+        // Đổi RAM bằng tay là ghi đè có chủ đích: tắt tự co giãn RAM như vCPU.
+        if autoscale_memory.is_none() {
+            autoscale_memory = Some(false);
+        }
+    }
+    if let Some(enabled) = autoscale_memory {
+        let mgr = manager(state);
+        let sid = sid.to_string();
+        tokio::task::spawn_blocking(move || mgr.set_autoscale_memory(&sid, enabled))
+            .await
+            .map_err(|_| RpcError::from_code(ErrorCode::Internal))?
+            .map_err(|error| RpcError::from_code(vm_error(error)))?;
+    }
+    if let Some(enabled) = params.autoscale_cpu {
+        let mgr = manager(state);
+        let sid = sid.to_string();
+        tokio::task::spawn_blocking(move || mgr.set_autoscale_cpu(&sid, enabled))
+            .await
+            .map_err(|_| RpcError::from_code(ErrorCode::Internal))?
+            .map_err(|error| RpcError::from_code(vm_error(error)))?;
+    }
+    let result = resources_view(state, &params.session_id)
+        .await
+        .map_err(RpcError::from_code)?;
+    to_value(result).map_err(RpcError::from_code)
+}
+
 async fn set_network(ctx: Arc<HostContext>, params: Value) -> HandlerResult {
     let params: VmSetNetworkParams = parse(params)?;
     let state = ctx.state();
-    let _actor = require_session(state, &params.session_id).await?;
+    let actor = require_session(state, &params.session_id).await?;
     let mgr = manager(state);
     let sid = params.session_id.as_str().to_string();
     let preset = match params.preset {
@@ -188,10 +369,27 @@ async fn set_network(ctx: Arc<HostContext>, params: Value) -> HandlerResult {
         }
         None => None,
     };
-    let st = tokio::task::spawn_blocking(move || mgr.set_network(&sid, preset, None, proxy_port))
-        .await
-        .map_err(|_| ErrorCode::Internal)?
-        .map_err(vm_error)?;
+    let st = {
+        let _resources = state
+            .vm
+            .stop_autoscale_and_lock(params.session_id.as_str())
+            .await;
+        tokio::task::spawn_blocking(move || mgr.set_network(&sid, preset, None, proxy_port))
+            .await
+            .map_err(|_| ErrorCode::Internal)?
+            .map_err(vm_error)?
+    };
+    state
+        .vm
+        .display()
+        .set_network(params.session_id.as_str(), preset);
+    close_display_and_unblock(state, &actor, params.session_id.as_str()).await;
+    if st.state == windagent_vm::VmState::Running {
+        state
+            .vm
+            .start_autoscale_watch(params.session_id.as_str())
+            .await;
+    }
     to_value(VmSetNetworkResult {
         session_id: params.session_id,
         state: protocol_state(st.state),
@@ -267,8 +465,9 @@ async fn resolve_conflict(ctx: Arc<HostContext>, params: Value) -> HandlerResult
 async fn delete(ctx: Arc<HostContext>, params: Value) -> HandlerResult {
     let params: VmDeleteParams = parse(params)?;
     let state = ctx.state();
-    let _actor = require_session(state, &params.session_id).await?;
+    let actor = require_session(state, &params.session_id).await?;
     state.vm.cleanup_session(params.session_id.as_str()).await;
+    actor.session.set_gui_input_blocked(None);
     let mgr = manager(state);
     let sid = params.session_id.as_str().to_string();
     let delete_data = params.delete_data;
@@ -350,7 +549,11 @@ async fn list(ctx: Arc<HostContext>, params: Value) -> HandlerResult {
                 session_id: session_id.clone(),
                 title: title.clone(),
                 updated_ms: safe(*updated),
-                status: status_result(session_id, st),
+                status: status_result(
+                    session_id,
+                    st,
+                    state.vm.session_features(st.session_id.as_str(), st),
+                ),
             })
         })
         .collect();

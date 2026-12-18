@@ -64,13 +64,56 @@ export function VmExecCard({ sessionId, exec, output, now = Date.now() }: {
   const [stdinBusy, setStdinBusy] = useState(false);
   const [stdinError, setStdinError] = useState<string | null>(null);
   const [stdinOpen, setStdinOpen] = useState(exec.stdin_open);
+  const [fetchedOutput, setFetchedOutput] = useState<string | undefined>(undefined);
+  const [outputLoading, setOutputLoading] = useState(false);
+  const [outputError, setOutputError] = useState<string | null>(null);
+  const [forgetting, setForgetting] = useState(false);
+  const [forgetError, setForgetError] = useState<string | null>(null);
+  const [forgotten, setForgotten] = useState(false);
 
   useEffect(() => {
     setStdinOpen(exec.stdin_open);
   }, [exec.stdin_open]);
 
+  const detached = exec.detached === true;
+  const exited = (exec.state ?? "running") === "exited";
   const subagent = exec.session_id !== sessionId;
   const stdinDisabled = stdinBusy || !stdinOpen;
+
+  async function loadOutput() {
+    if (outputLoading) return;
+    setOutputLoading(true);
+    setOutputError(null);
+    try {
+      const result = await activeHost().call("vm/exec_output", {
+        session_id: sessionId,
+        exec_id: exec.exec_id,
+        max_bytes: 65536,
+      });
+      setFetchedOutput(result.text);
+    } catch (e) {
+      setOutputError(errorMessage(e));
+    } finally {
+      setOutputLoading(false);
+    }
+  }
+
+  async function forget() {
+    if (forgetting) return;
+    setForgetting(true);
+    setForgetError(null);
+    try {
+      await activeHost().call("vm/exec_forget", {
+        session_id: sessionId,
+        exec_id: exec.exec_id,
+      });
+      setForgotten(true);
+    } catch (e) {
+      setForgetError(errorMessage(e));
+    } finally {
+      setForgetting(false);
+    }
+  }
 
   async function cancel() {
     if (cancelling) return;
@@ -118,11 +161,18 @@ export function VmExecCard({ sessionId, exec, output, now = Date.now() }: {
     void sendStdin(data, false);
   }
 
+  if (forgotten) return null;
+
   return (
     <article className="vm-screen-exec" data-testid="vm-exec" data-exec-id={exec.exec_id}>
       <div className="vm-screen-exec-head">
         <code className="vm-screen-command">{exec.command}</code>
         {subagent ? <span className="vm-screen-badge">{vmScreenText.subagent}</span> : null}
+        {detached ? (
+          <span className="vm-screen-badge vm-screen-badge-detached" data-testid="vm-exec-detached">
+            {vmScreenText.detachedBadge}
+          </span>
+        ) : null}
       </div>
 
       <p className="vm-screen-exec-meta">
@@ -135,9 +185,51 @@ export function VmExecCard({ sessionId, exec, output, now = Date.now() }: {
             subagent ? vmScreenText.subagent : vmScreenText.mainSession
           }`}
         </span>
+        {detached ? (
+          <span className="vm-screen-detached-chip" data-testid="vm-exec-detached-state">
+            {exited ? vmScreenText.detachedExited(exec.exit_code) : vmScreenText.detachedRunning}
+          </span>
+        ) : null}
       </p>
 
-      <VmExecOutput output={output} />
+      {detached ? <p className="muted vm-screen-note">{vmScreenText.detachedNote}</p> : null}
+
+      <VmExecOutput output={detached ? fetchedOutput : output} />
+
+      {detached ? (
+        <div className="vm-screen-detached-actions">
+          <button
+            type="button"
+            className="small"
+            data-testid="vm-exec-output-load"
+            onClick={() => void loadOutput()}
+            disabled={outputLoading}
+          >
+            {outputLoading ? vmScreenText.loadingOutput : vmScreenText.viewOutput}
+          </button>
+          {exited ? (
+            <button
+              type="button"
+              className="small"
+              data-testid="vm-exec-forget"
+              onClick={() => void forget()}
+              disabled={forgetting}
+            >
+              {forgetting ? vmScreenText.forgetting : vmScreenText.forgetExec}
+            </button>
+          ) : null}
+        </div>
+      ) : null}
+      {outputError ? (
+        <p className="error-text vm-screen-error" role="alert">
+          {`${vmScreenText.outputFailed}: ${outputError}`}
+        </p>
+      ) : null}
+      {forgetError ? (
+        <p className="error-text vm-screen-error" role="alert">
+          {`${vmScreenText.forgetFailed}: ${forgetError}`}
+        </p>
+      ) : null}
 
       <div className="vm-screen-intervene">
         <div className="vm-screen-cancel-row">
@@ -146,7 +238,7 @@ export function VmExecCard({ sessionId, exec, output, now = Date.now() }: {
             className="small vm-screen-cancel"
             data-testid="vm-exec-cancel"
             onClick={() => void cancel()}
-            disabled={cancelling}
+            disabled={cancelling || (detached && exited)}
           >
             {cancelling ? vmScreenText.cancelling : vmScreenText.cancelExec}
           </button>
@@ -158,31 +250,35 @@ export function VmExecCard({ sessionId, exec, output, now = Date.now() }: {
           ) : null}
         </div>
 
-        <form className="vm-screen-stdin" onSubmit={submitLine}>
-          <label className="vm-field vm-screen-stdin-field">
-            <span className="vm-field-label">{vmScreenText.stdinLabel}</span>
-            <input
-              className="vm-input"
-              data-testid="vm-stdin-input"
-              value={line}
-              onChange={(event) => setLine(event.target.value)}
-              placeholder={stdinOpen ? vmScreenText.stdinPlaceholder : vmScreenText.stdinClosed}
-              disabled={stdinDisabled}
-            />
-          </label>
-          <button
-            type="button"
-            className="small"
-            data-testid="vm-stdin-eof"
-            onClick={() => void sendStdin("", true)}
-            disabled={stdinDisabled}
-          >
-            {vmScreenText.sendEof}
-          </button>
-        </form>
-        {stdinError ? (
-          <p className="error-text vm-screen-error" role="alert">{stdinError}</p>
-        ) : null}
+        {detached ? null : (
+          <>
+            <form className="vm-screen-stdin" onSubmit={submitLine}>
+              <label className="vm-field vm-screen-stdin-field">
+                <span className="vm-field-label">{vmScreenText.stdinLabel}</span>
+                <input
+                  className="vm-input"
+                  data-testid="vm-stdin-input"
+                  value={line}
+                  onChange={(event) => setLine(event.target.value)}
+                  placeholder={stdinOpen ? vmScreenText.stdinPlaceholder : vmScreenText.stdinClosed}
+                  disabled={stdinDisabled}
+                />
+              </label>
+              <button
+                type="button"
+                className="small"
+                data-testid="vm-stdin-eof"
+                onClick={() => void sendStdin("", true)}
+                disabled={stdinDisabled}
+              >
+                {vmScreenText.sendEof}
+              </button>
+            </form>
+            {stdinError ? (
+              <p className="error-text vm-screen-error" role="alert">{stdinError}</p>
+            ) : null}
+          </>
+        )}
       </div>
     </article>
   );

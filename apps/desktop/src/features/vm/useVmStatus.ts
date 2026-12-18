@@ -11,6 +11,24 @@ export type VmState =
 
 export type VmNetworkPreset = "default" | "proxy_only" | "offline";
 
+export type VmFeatureName =
+  | "guestd"
+  | "concurrent_exec"
+  | "memory_grow"
+  | "memory_shrink"
+  | "cpu_hotplug"
+  | "display"
+  | "gui_tools"
+  | "vsock"
+  | "root";
+
+export interface VmFeatureView {
+  name: VmFeatureName;
+  supported: boolean;
+  active: boolean;
+  limitation?: string;
+}
+
 /** Một thao tác bất đồng bộ của bảng máy ảo. */
 export type VmAction = () => Promise<void>;
 
@@ -27,6 +45,7 @@ export interface VmStatusView {
   root: boolean;
   message?: string;
   conflicts?: string[];
+  features?: VmFeatureView[];
 }
 
 export interface VmStatusHook {

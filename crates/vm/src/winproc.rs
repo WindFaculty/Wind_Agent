@@ -1,10 +1,28 @@
 //! Đo tiến trình OpenVMM từ host bằng Win32 (P6 R3): thời gian CPU từ
 //! `GetProcessTimes`, working-set/private/peak từ `GetProcessMemoryInfo`.
 //! Không cần crate ngoài; chi phí đo ~0,03% một lõi (đã đo ở PoC).
+//!
+//! G6 agent-vm bổ sung: liệt kê tiến trình kèm dòng lệnh (dọn máy ảo mồ
+//! côi), đo RAM host khả dụng (kiểm soát nạp), dung lượng thật trên đĩa của
+//! tệp thưa và xóa cây thư mục không đi theo junction/symlink.
+
+/// Một tiến trình host đọc được từ bảng tiến trình hệ điều hành.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct HostProcess {
+    pub pid: u32,
+    /// Tên tệp thực thi (vd. `openvmm.exe`).
+    pub name: String,
+    /// Dòng lệnh đầy đủ; rỗng nếu không đọc được.
+    pub command_line: String,
+}
 
 #[cfg(windows)]
 mod imp {
     use std::ffi::c_void;
+
+    use crate::admission::HostMemory;
+
+    use super::HostProcess;
 
     type Handle = *mut c_void;
 
@@ -113,10 +131,222 @@ mod imp {
     // SAFETY: handle Win32 không có thread affinity; Drop đóng đúng một lần.
     unsafe impl Send for ProcHandle {}
     unsafe impl Sync for ProcHandle {}
+
+    #[repr(C)]
+    struct ProcessEntry32W {
+        dw_size: u32,
+        cnt_usage: u32,
+        th32_process_id: u32,
+        th32_default_heap_id: usize,
+        th32_module_id: u32,
+        cnt_threads: u32,
+        th32_parent_process_id: u32,
+        pc_pri_class_base: i32,
+        dw_flags: u32,
+        sz_exe_file: [u16; 260],
+    }
+
+    #[repr(C)]
+    struct UnicodeString {
+        length: u16,
+        maximum_length: u16,
+        buffer: *const u16,
+    }
+
+    #[link(name = "kernel32")]
+    unsafe extern "system" {
+        fn CreateToolhelp32Snapshot(flags: u32, pid: u32) -> Handle;
+        fn Process32FirstW(snapshot: Handle, entry: *mut ProcessEntry32W) -> i32;
+        fn Process32NextW(snapshot: Handle, entry: *mut ProcessEntry32W) -> i32;
+        fn TerminateProcess(process: Handle, exit_code: u32) -> i32;
+        fn GetCompressedFileSizeW(path: *const u16, high: *mut u32) -> u32;
+        fn SetLastError(code: u32);
+    }
+
+    #[link(name = "ntdll")]
+    unsafe extern "system" {
+        fn NtQueryInformationProcess(
+            process: Handle,
+            info_class: u32,
+            info: *mut c_void,
+            length: u32,
+            return_length: *mut u32,
+        ) -> i32;
+    }
+
+    const TH32CS_SNAPPROCESS: u32 = 0x2;
+    const PROCESS_TERMINATE: u32 = 0x0001;
+    const PROCESS_QUERY_LIMITED_INFORMATION: u32 = 0x1000;
+    const PROCESS_COMMAND_LINE_INFORMATION: u32 = 60;
+
+    fn invalid_handle() -> Handle {
+        (-1isize) as Handle
+    }
+
+    /// Đọc dòng lệnh đầy đủ của tiến trình qua `NtQueryInformationProcess`.
+    fn command_line(pid: u32) -> String {
+        let handle = unsafe { OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid) };
+        if handle.is_null() {
+            return String::new();
+        }
+        let mut needed: u32 = 0;
+        // Lần đầu với bộ đệm rỗng trả độ dài cần (STATUS_INFO_LENGTH_MISMATCH).
+        unsafe {
+            NtQueryInformationProcess(
+                handle,
+                PROCESS_COMMAND_LINE_INFORMATION,
+                std::ptr::null_mut(),
+                0,
+                &mut needed,
+            );
+        }
+        if needed == 0 {
+            unsafe {
+                CloseHandle(handle);
+            }
+            return String::new();
+        }
+        let mut buffer = vec![0u8; needed as usize];
+        let mut written: u32 = 0;
+        let status = unsafe {
+            NtQueryInformationProcess(
+                handle,
+                PROCESS_COMMAND_LINE_INFORMATION,
+                buffer.as_mut_ptr().cast(),
+                needed,
+                &mut written,
+            )
+        };
+        unsafe {
+            CloseHandle(handle);
+        }
+        if status < 0 {
+            return String::new();
+        }
+        // SAFETY: buffer đã được API ghi đúng cấu trúc UNICODE_STRING.
+        let unicode = unsafe { std::ptr::read_unaligned(buffer.as_ptr().cast::<UnicodeString>()) };
+        if unicode.buffer.is_null() || unicode.length == 0 {
+            return String::new();
+        }
+        let words =
+            unsafe { std::slice::from_raw_parts(unicode.buffer, unicode.length as usize / 2) };
+        String::from_utf16_lossy(words)
+    }
+
+    /// Liệt kê tiến trình đang chạy kèm dòng lệnh (không đọc được thì rỗng).
+    pub fn list_processes() -> Vec<HostProcess> {
+        let snapshot = unsafe { CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0) };
+        if snapshot.is_null() || snapshot == invalid_handle() {
+            return Vec::new();
+        }
+        let mut out = Vec::new();
+        let mut entry = ProcessEntry32W {
+            dw_size: std::mem::size_of::<ProcessEntry32W>() as u32,
+            cnt_usage: 0,
+            th32_process_id: 0,
+            th32_default_heap_id: 0,
+            th32_module_id: 0,
+            cnt_threads: 0,
+            th32_parent_process_id: 0,
+            pc_pri_class_base: 0,
+            dw_flags: 0,
+            sz_exe_file: [0; 260],
+        };
+        if unsafe { Process32FirstW(snapshot, &mut entry) } != 0 {
+            loop {
+                let pid = entry.th32_process_id;
+                if pid != 0 {
+                    let end = entry
+                        .sz_exe_file
+                        .iter()
+                        .position(|&code| code == 0)
+                        .unwrap_or(entry.sz_exe_file.len());
+                    let name = String::from_utf16_lossy(&entry.sz_exe_file[..end]);
+                    out.push(HostProcess {
+                        pid,
+                        name,
+                        command_line: command_line(pid),
+                    });
+                }
+                if unsafe { Process32NextW(snapshot, &mut entry) } == 0 {
+                    break;
+                }
+            }
+        }
+        unsafe {
+            CloseHandle(snapshot);
+        }
+        out
+    }
+
+    /// Kết thúc tiến trình bằng `TerminateProcess`; `false` nếu không mở được.
+    pub fn terminate_process(pid: u32) -> bool {
+        let handle = unsafe { OpenProcess(PROCESS_TERMINATE, 0, pid) };
+        if handle.is_null() {
+            return false;
+        }
+        let ok = unsafe { TerminateProcess(handle, 1) } != 0;
+        unsafe {
+            CloseHandle(handle);
+        }
+        ok
+    }
+
+    /// Dung lượng tệp chiếm trên đĩa (`GetCompressedFileSizeW` xử lý tệp
+    /// thưa/compressed đúng; lỗi thì lùi về kích thước logic).
+    pub fn file_disk_bytes(path: &std::path::Path) -> u64 {
+        use std::os::windows::ffi::OsStrExt;
+        let wide: Vec<u16> = path
+            .as_os_str()
+            .encode_wide()
+            .chain(std::iter::once(0))
+            .collect();
+        let mut high: u32 = 0;
+        unsafe {
+            SetLastError(0);
+        }
+        let low = unsafe { GetCompressedFileSizeW(wide.as_ptr(), &mut high) };
+        if low != u32::MAX || std::io::Error::last_os_error().raw_os_error() == Some(0) {
+            return (u64::from(high) << 32) | u64::from(low);
+        }
+        std::fs::metadata(path).map(|meta| meta.len()).unwrap_or(0)
+    }
+
+    pub fn is_reparse(meta: &std::fs::Metadata) -> bool {
+        use std::os::windows::fs::MetadataExt;
+        meta.file_attributes() & 0x400 != 0
+    }
+
+    /// Đo RAM host (MiB) và số lõi logic.
+    pub fn host_memory() -> HostMemory {
+        use std::mem::size_of;
+        use windows_sys::Win32::System::SystemInformation::{GlobalMemoryStatusEx, MEMORYSTATUSEX};
+        let mut status: MEMORYSTATUSEX = unsafe { std::mem::zeroed() };
+        status.dwLength = size_of::<MEMORYSTATUSEX>() as u32;
+        let ok = unsafe { GlobalMemoryStatusEx(&mut status) };
+        let (total_mib, available_mib) = if ok != 0 {
+            (
+                status.ullTotalPhys / (1024 * 1024),
+                status.ullAvailPhys / (1024 * 1024),
+            )
+        } else {
+            (0, 0)
+        };
+        let logical_cpus = std::thread::available_parallelism()
+            .map(|count| u32::try_from(count.get()).unwrap_or(u32::MAX))
+            .unwrap_or(0);
+        HostMemory {
+            total_mib,
+            available_mib,
+            logical_cpus,
+        }
+    }
 }
 
 #[cfg(windows)]
-pub use imp::{ProcHandle, Sample};
+pub use imp::{
+    ProcHandle, Sample, file_disk_bytes, host_memory, is_reparse, list_processes, terminate_process,
+};
 
 #[cfg(not(windows))]
 pub struct ProcHandle;
@@ -137,6 +367,133 @@ impl ProcHandle {
     }
     pub fn sample(&self) -> Option<Sample> {
         None
+    }
+}
+
+#[cfg(not(windows))]
+pub fn file_disk_bytes(path: &std::path::Path) -> u64 {
+    std::fs::metadata(path).map(|meta| meta.len()).unwrap_or(0)
+}
+
+#[cfg(not(windows))]
+pub fn is_reparse(_meta: &std::fs::Metadata) -> bool {
+    false
+}
+
+#[cfg(not(windows))]
+pub fn list_processes() -> Vec<HostProcess> {
+    Vec::new()
+}
+
+#[cfg(not(windows))]
+pub fn terminate_process(_pid: u32) -> bool {
+    false
+}
+
+/// Không phải Windows: trả giá trị không chặn kiểm soát nạp.
+#[cfg(not(windows))]
+pub fn host_memory() -> HostMemory {
+    HostMemory {
+        total_mib: 0,
+        available_mib: u64::MAX / 4,
+        logical_cpus: u32::MAX / 4,
+    }
+}
+
+/// Liên kết tượng trưng hoặc reparse point (junction): không đi theo khi đo
+/// hay xóa để không chạm ra ngoài cây thư mục được phán xét.
+#[must_use]
+pub fn is_link_or_reparse(meta: &std::fs::Metadata) -> bool {
+    meta.file_type().is_symlink() || is_reparse(meta)
+}
+
+/// Dung lượng thật chiếm trên đĩa của một tệp (tệp thưa dùng
+/// `GetCompressedFileSizeW`; không đo được thì kích thước logic).
+#[must_use]
+pub fn file_size_on_disk(path: &std::path::Path) -> u64 {
+    file_disk_bytes(path)
+}
+
+/// Dung lượng trên đĩa của cả cây thư mục, KHÔNG đi theo junction/symlink.
+#[must_use]
+pub fn dir_disk_bytes(root: &std::path::Path) -> u64 {
+    let mut total: u64 = 0;
+    let mut stack: Vec<std::path::PathBuf> = vec![root.to_path_buf()];
+    while let Some(dir) = stack.pop() {
+        let read = match std::fs::read_dir(&dir) {
+            Ok(read) => read,
+            Err(_) => continue,
+        };
+        for entry in read.flatten() {
+            let path = entry.path();
+            match std::fs::symlink_metadata(&path) {
+                Ok(meta) if is_link_or_reparse(&meta) => {}
+                Ok(meta) if meta.is_dir() => stack.push(path),
+                Ok(meta) if meta.is_file() => {
+                    total = total.saturating_add(file_size_on_disk(&path))
+                }
+                _ => {}
+            }
+        }
+    }
+    total
+}
+
+/// Xóa cả cây thư mục mà không đi theo junction/symlink: liên kết bị gỡ
+/// riêng, đích của nó không bị chạm.
+pub fn remove_dir_no_follow(root: &std::path::Path) -> std::io::Result<()> {
+    #[cfg(not(windows))]
+    {
+        match std::fs::symlink_metadata(root) {
+            Ok(meta) if is_link_or_reparse(&meta) => std::fs::remove_file(root),
+            _ => std::fs::remove_dir_all(root),
+        }
+    }
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::MetadataExt;
+        const FILE_ATTRIBUTE_DIRECTORY: u32 = 0x10;
+        let is_dir_entry =
+            |meta: &std::fs::Metadata| meta.file_attributes() & FILE_ATTRIBUTE_DIRECTORY != 0;
+        let meta = std::fs::symlink_metadata(root)?;
+        if is_link_or_reparse(&meta) {
+            return if is_dir_entry(&meta) {
+                std::fs::remove_dir(root)
+            } else {
+                std::fs::remove_file(root)
+            };
+        }
+        let mut dirs: Vec<std::path::PathBuf> = Vec::new();
+        let mut stack: Vec<std::path::PathBuf> = vec![root.to_path_buf()];
+        while let Some(dir) = stack.pop() {
+            dirs.push(dir.clone());
+            let read = match std::fs::read_dir(&dir) {
+                Ok(read) => read,
+                Err(_) => continue,
+            };
+            for entry in read.flatten() {
+                let path = entry.path();
+                let meta = match std::fs::symlink_metadata(&path) {
+                    Ok(meta) => meta,
+                    Err(_) => continue,
+                };
+                if is_link_or_reparse(&meta) {
+                    let _ = if is_dir_entry(&meta) {
+                        std::fs::remove_dir(&path)
+                    } else {
+                        std::fs::remove_file(&path)
+                    };
+                } else if meta.is_dir() {
+                    stack.push(path);
+                } else {
+                    let _ = std::fs::remove_file(&path);
+                }
+            }
+        }
+        for dir in dirs.into_iter().rev() {
+            std::fs::remove_dir(&dir)?;
+        }
+        Ok(())
     }
 }
 

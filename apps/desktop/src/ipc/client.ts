@@ -194,12 +194,40 @@ import type {
   VmExecCancelResult,
   VmExecStdinParams,
   VmExecStdinResult,
+  VmExecOutputParams,
+  VmExecOutputResult,
+  VmExecForgetParams,
+  VmExecForgetResult,
+  VmTerminalOpenParams,
+  VmTerminalOpenResult,
+  VmTerminalReadParams,
+  VmTerminalReadResult,
+  VmTerminalWriteParams,
+  VmTerminalWriteResult,
+  VmTerminalResizeParams,
+  VmTerminalResizeResult,
+  VmTerminalCloseParams,
+  VmTerminalCloseResult,
   VmProcessesParams,
   VmProcessesResult,
   VmConsoleParams,
   VmConsoleResult,
   VmChangesParams,
   VmChangesResult,
+  VmDisplayCloseParams,
+  VmDisplayCloseResult,
+  VmDisplayLeaseParams,
+  VmDisplayLeaseResult,
+  VmDisplayOpenParams,
+  VmDisplayOpenResult,
+  VmDisplayStatusParams,
+  VmDisplayStatusResult,
+  VmDisplayTicketParams,
+  VmDisplayTicketResult,
+  VmOrphansParams,
+  VmOrphansResult,
+  VmGuiTemplateParams,
+  VmGuiTemplateResult,
   VmDiffParams,
   VmDiffResult,
   VmSyncLogParams,
@@ -210,6 +238,9 @@ import type {
   VmLogResult,
   VmResizeParams,
   VmResizeResult,
+  VmResourcesParams,
+  VmResourcesResult,
+  VmResourcesSetParams,
   VmResolveConflictParams,
   VmResolveConflictResult,
   VmSetNetworkParams,
@@ -389,6 +420,8 @@ export interface MethodTypes {
   "vm/stop": { params: VmStopParams; result: VmStopResult };
   "vm/kill": { params: VmKillParams; result: VmKillResult };
   "vm/resize": { params: VmResizeParams; result: VmResizeResult };
+  "vm/resources": { params: VmResourcesParams; result: VmResourcesResult };
+  "vm/resources_set": { params: VmResourcesSetParams; result: VmResourcesResult };
   "vm/set_network": { params: VmSetNetworkParams; result: VmSetNetworkResult };
   "vm/import": { params: VmImportParams; result: VmImportResult };
   "vm/export": { params: VmExportParams; result: VmExportResult };
@@ -407,6 +440,20 @@ export interface MethodTypes {
   "vm/changes": { params: VmChangesParams; result: VmChangesResult };
   "vm/diff": { params: VmDiffParams; result: VmDiffResult };
   "vm/sync_log": { params: VmSyncLogParams; result: VmSyncLogResult };
+  "vm/display_open": { params: VmDisplayOpenParams; result: VmDisplayOpenResult };
+  "vm/display_close": { params: VmDisplayCloseParams; result: VmDisplayCloseResult };
+  "vm/display_status": { params: VmDisplayStatusParams; result: VmDisplayStatusResult };
+  "vm/display_ticket": { params: VmDisplayTicketParams; result: VmDisplayTicketResult };
+  "vm/display_lease": { params: VmDisplayLeaseParams; result: VmDisplayLeaseResult };
+  "vm/orphans": { params: VmOrphansParams; result: VmOrphansResult };
+  "vm/gui_template": { params: VmGuiTemplateParams; result: VmGuiTemplateResult };
+  "vm/exec_output": { params: VmExecOutputParams; result: VmExecOutputResult };
+  "vm/exec_forget": { params: VmExecForgetParams; result: VmExecForgetResult };
+  "vm/terminal_open": { params: VmTerminalOpenParams; result: VmTerminalOpenResult };
+  "vm/terminal_read": { params: VmTerminalReadParams; result: VmTerminalReadResult };
+  "vm/terminal_write": { params: VmTerminalWriteParams; result: VmTerminalWriteResult };
+  "vm/terminal_resize": { params: VmTerminalResizeParams; result: VmTerminalResizeResult };
+  "vm/terminal_close": { params: VmTerminalCloseParams; result: VmTerminalCloseResult };
   "session/steer": { params: SessionSteerParams; result: SessionSteerResult };
 }
 

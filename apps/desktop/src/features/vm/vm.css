@@ -91,7 +91,7 @@
 
 .vm-resource-grid {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 8px;
   width: 100%;
 }
@@ -145,6 +145,39 @@
 .vm-root-hint svg {
   flex-shrink: 0;
   margin-top: 1px;
+}
+
+/* G6 agent-vm: GUI cho agent + template scratch GUI. */
+.vm-gui-template {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 7px;
+  width: 100%;
+}
+
+.vm-gui-template-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 6px;
+}
+
+.vm-gui-template-status {
+  font-size: var(--font-12, 12px);
+  color: var(--text-muted);
+  overflow-wrap: anywhere;
+}
+
+.vm-gui-confirm {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  padding: 8px 10px;
+  border: 1px solid var(--warn-border);
+  border-radius: 7px;
+  background: color-mix(in srgb, var(--warn-bg) 55%, transparent);
+  width: 100%;
 }
 
 /* ───────── Welcome Screen VM Toggle ───────── */
@@ -696,6 +729,24 @@
   gap: 8px;
 }
 
+.vm-vcpu-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.vm-memory-pick {
+  min-width: 64px;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+.vm-range {
+  flex: 1;
+  min-width: 0;
+  accent-color: var(--accent);
+}
+
 .vm-log {
   max-height: 240px;
   overflow: auto;
@@ -1231,4 +1282,259 @@
 .vm-sync-notice {
   margin: 0;
   font-size: var(--font-12, 12px);
+}
+
+/* G6 D2: khu màn hình trực tiếp (noVNC) trong bảng máy ảo. */
+.vm-display {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--panel-alt);
+  min-width: 0;
+}
+
+.vm-display h5 {
+  margin: 0;
+  font-size: var(--font-12, 12px);
+  font-weight: 600;
+  color: var(--text);
+}
+
+.vm-display-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.vm-display-status {
+  font-size: 11.5px;
+  font-weight: 500;
+  color: var(--text-muted);
+}
+
+.vm-display-status-connected {
+  color: var(--success, #67df95);
+}
+
+.vm-display-status-connected::before {
+  content: "";
+  display: inline-block;
+  width: 6px;
+  height: 6px;
+  margin-right: 5px;
+  border-radius: 999px;
+  background: currentColor;
+}
+
+.vm-display-status-error {
+  color: var(--danger, #ff9b90);
+}
+
+.vm-display-modes {
+  display: inline-flex;
+  gap: 4px;
+  margin-left: auto;
+}
+
+.vm-display-modes button[aria-pressed="true"] {
+  border-color: var(--accent);
+  color: var(--text);
+  background: color-mix(in srgb, var(--accent) 14%, transparent);
+}
+
+.vm-display-error {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 6px;
+}
+
+.vm-display-error p {
+  margin: 0;
+}
+
+.vm-display-viewer {
+  width: 100%;
+  height: 360px;
+  min-height: 240px;
+  overflow: hidden;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: #282828;
+}
+
+/* G6 agent-vm: danh sách khả năng máy ảo. */
+.vm-features {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+
+.vm-features h5 {
+  margin: 0;
+  font-size: var(--font-12, 12px);
+  font-weight: 600;
+  color: var(--text);
+}
+
+.vm-feature-list {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.vm-feature {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 8px;
+  padding: 5px 8px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  font-size: 11.5px;
+}
+
+.vm-feature-name {
+  font-weight: 600;
+  color: var(--text);
+}
+
+.vm-feature-chip {
+  padding: 1px 6px;
+  border-radius: 999px;
+  font-size: 10.5px;
+  font-weight: 600;
+  background: color-mix(in srgb, var(--text-muted) 18%, transparent);
+  color: var(--text-muted);
+}
+
+.vm-feature-chip-active {
+  background: color-mix(in srgb, var(--success, #67df95) 20%, transparent);
+  color: var(--success, #67df95);
+}
+
+.vm-feature-chip-ready {
+  background: color-mix(in srgb, var(--accent) 16%, transparent);
+  color: var(--text);
+}
+
+.vm-feature-chip-unsupported {
+  background: color-mix(in srgb, var(--danger, #f87171) 14%, transparent);
+  color: var(--text-muted);
+}
+
+.vm-feature-limitation {
+  flex-basis: 100%;
+  color: var(--text-muted);
+  line-height: 1.4;
+}
+
+/* G6 agent-vm: quét/dọn máy ảo mồ côi. */
+.vm-orphans {
+  gap: 8px;
+}
+
+.vm-orphans-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 11.5px;
+}
+
+.vm-orphans-table th,
+.vm-orphans-table td {
+  padding: 4px 6px;
+  border-bottom: 1px solid var(--border);
+  text-align: left;
+  vertical-align: top;
+}
+
+.vm-orphans-table th {
+  color: var(--text-muted);
+  font-weight: 600;
+}
+
+.vm-orphans-table tr.is-cleaned {
+  opacity: 0.65;
+}
+
+/* G6 agent-vm · P9: terminal PTY trong panel máy ảo. */
+.vm-terminal {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.vm-terminal h5 {
+  margin: 0;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.vm-terminal-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.vm-terminal-status {
+  font-size: 11.5px;
+  color: var(--text-muted);
+}
+
+.vm-terminal-status-open {
+  color: var(--success, #67df95);
+}
+
+.vm-terminal-status-error {
+  color: var(--danger, #f87171);
+}
+
+.vm-terminal-error {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  align-items: flex-start;
+}
+
+.vm-terminal-error p {
+  margin: 0;
+}
+
+.vm-terminal-screen {
+  width: 100%;
+  min-height: 320px;
+  height: 48vh;
+  padding: 6px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: #101418;
+  overflow: hidden;
+}
+
+.vm-screen-badge-detached {
+  background: color-mix(in srgb, var(--accent) 18%, transparent);
+  color: var(--text);
+}
+
+.vm-screen-detached-chip {
+  padding: 1px 6px;
+  border-radius: 999px;
+  font-size: 10.5px;
+  background: color-mix(in srgb, var(--text-muted) 16%, transparent);
+  color: var(--text-muted);
+}
+
+.vm-screen-detached-actions {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
 }

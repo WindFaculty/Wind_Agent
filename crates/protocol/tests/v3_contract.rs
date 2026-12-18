@@ -1566,3 +1566,83 @@ fn m3b_host_settings_defaults_and_backward_compat() {
     let scope: BudgetScope = serde_json::from_value(json!("background")).expect("background scope");
     assert_eq!(scope, BudgetScope::Background);
 }
+
+#[test]
+fn g6_d2_display_methods_and_types_round_trip() {
+    for (method, name) in [
+        (ClientMethod::VmDisplayOpen, "vm/display_open"),
+        (ClientMethod::VmDisplayClose, "vm/display_close"),
+        (ClientMethod::VmDisplayStatus, "vm/display_status"),
+        (ClientMethod::VmDisplayTicket, "vm/display_ticket"),
+        (ClientMethod::VmDisplayLease, "vm/display_lease"),
+    ] {
+        assert_eq!(method.as_str(), name);
+        assert_eq!(method.capability(), "vm");
+        assert_eq!(
+            serde_json::to_value(method).expect("serialize"),
+            json!(name)
+        );
+    }
+
+    let minimal: VmDisplayOpenParams =
+        serde_json::from_value(json!({ "session_id": "s1" })).expect("params tối thiểu");
+    assert!(minimal.width.is_none());
+    assert!(minimal.height.is_none());
+    let sized: VmDisplayOpenParams =
+        serde_json::from_value(json!({ "session_id": "s1", "width": 1024, "height": 768 }))
+            .expect("params có kích thước");
+    assert_eq!(sized.width, Some(SafeU64::new(1024)));
+    assert_eq!(sized.height, Some(SafeU64::new(768)));
+    assert!(
+        serde_json::from_value::<VmDisplayOpenParams>(json!({ "session_id": "s1", "bogus": 1 }))
+            .is_err()
+    );
+
+    let opened = VmDisplayOpenResult {
+        session_id: SessionId::from("s1"),
+        ws_url: "ws://127.0.0.1:1234/?token=ab".to_string(),
+        state: VmDisplayState::Starting,
+        holder: VmDisplayLeaseHolder::Agent,
+    };
+    let value = serde_json::to_value(&opened).expect("serialize open");
+    assert_eq!(value["state"], "starting");
+    assert_eq!(value["holder"], "agent");
+    let back: VmDisplayOpenResult = serde_json::from_value(value).expect("deserialize open");
+    assert_eq!(back, opened);
+    let connected: VmDisplayState =
+        serde_json::from_value(json!("connected")).expect("state connected");
+    assert_eq!(connected, VmDisplayState::Connected);
+
+    let status = VmDisplayStatusResult {
+        session_id: SessionId::from("s1"),
+        guest_connected: true,
+        viewer_connected: false,
+        holder: VmDisplayLeaseHolder::Human,
+    };
+    let back: VmDisplayStatusResult =
+        serde_json::from_value(serde_json::to_value(&status).expect("serialize status"))
+            .expect("deserialize status");
+    assert_eq!(back, status);
+
+    let ticket: VmDisplayTicketResult =
+        serde_json::from_value(json!({ "ws_url": "ws://127.0.0.1:1234/?token=cd" }))
+            .expect("ticket result");
+    assert!(ticket.ws_url.contains("token=cd"));
+    let lease_params: VmDisplayLeaseParams =
+        serde_json::from_value(json!({ "session_id": "s1", "holder": "human" }))
+            .expect("lease params");
+    assert_eq!(lease_params.holder, VmDisplayLeaseHolder::Human);
+    let lease: VmDisplayLeaseResult = serde_json::from_value(
+        serde_json::to_value(VmDisplayLeaseResult {
+            session_id: SessionId::from("s1"),
+            holder: VmDisplayLeaseHolder::Human,
+        })
+        .expect("serialize lease"),
+    )
+    .expect("lease result");
+    assert_eq!(lease.holder, VmDisplayLeaseHolder::Human);
+
+    let closed: VmDisplayCloseResult =
+        serde_json::from_value(json!({ "session_id": "s1" })).expect("close result");
+    assert_eq!(closed.session_id, SessionId::from("s1"));
+}

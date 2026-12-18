@@ -33,7 +33,17 @@ test("both profiles enforce least-privilege capabilities, strict CSP, and isolat
   expect(config.app.security.csp).toContain("font-src 'self'");
   expect(config.app.security.csp).toContain("worker-src 'self'");
   expect(config.app.security.csp).not.toMatch(/script-src[^;]*unsafe-inline/);
-  expect(config.app.security.csp).not.toContain("127.0.0.1");
+  // Màn hình máy ảo (noVNC) chỉ được mở WebSocket loopback IPv4, không wildcard host.
+  const connectSrc = (csp: string) =>
+    csp
+      .split(";")
+      .map((part: string) => part.trim())
+      .find((part: string) => part.startsWith("connect-src"));
+  expect(connectSrc(config.app.security.csp)).toBe(
+    "connect-src ipc: http://ipc.localhost ws://127.0.0.1:*",
+  );
+  expect(config.app.security.csp).not.toMatch(/ws:\/\/\*/);
+  expect(connectSrc(dev.app.security.devCsp)).toContain("ws://127.0.0.1:*");
   expect(dev.app.security.devCsp).toContain("ws://127.0.0.1:1420");
   expect(dev.build.devUrl).toBe("http://127.0.0.1:1420");
   expect(config.build.devUrl).toBeUndefined();

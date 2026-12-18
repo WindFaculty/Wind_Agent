@@ -1,0 +1,383 @@
+<!doctype html>
+<html lang="vi">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="winddoc:id" content="DOC-G6-005">
+  <meta name="winddoc:type" content="implementation-report">
+  <meta name="winddoc:status" content="draft">
+  <meta name="winddoc:owner" content="project-owner">
+  <meta name="winddoc:revision" content="1">
+  <title>Báo cáo cắm nóng tài nguyên và màn hình trực tiếp · Tài liệu WindAgent V2</title>
+  <link rel="stylesheet" href="../assets/docs.css">
+</head>
+<body>
+  <a class="skip" href="#content">Chuyển đến nội dung chính</a>
+  <header class="topbar">
+    <a class="brand" href="../index.html"><span class="brand-mark" aria-hidden="true">W</span>WindAgent V2<small>Docs</small></a>
+    <!-- winddoc:sync crumbs -->
+    <nav class="crumbs" aria-label="Vị trí trang">
+      <ol>
+        <li><a href="../index.html">Tài liệu</a></li>
+        <li><a href="vm-poc-plan.html">G6 · Máy ảo agent</a></li>
+        <li aria-current="page">Báo cáo cắm nóng tài nguyên và màn hình trực tiếp</li>
+      </ol>
+    </nav>
+    <!-- /winddoc:sync crumbs -->
+    <a class="menu-link" href="#site-nav">Danh mục</a>
+  </header>
+  <div class="shell">
+    <!-- winddoc:sync nav -->
+    <nav id="site-nav" class="site-nav" aria-label="Danh mục tài liệu">
+      <h2>Bắt đầu</h2>
+      <ul>
+        <li><a href="../index.html">Trang chủ tài liệu</a></li>
+        <li><a href="../../README.html">Giới thiệu dự án</a></li>
+        <li><a href="../guides/getting-started.html">Cài đặt và chạy Dev</a></li>
+        <li><a href="../guides/build-and-release.html">Kiểm tra, build và cài đặt</a></li>
+        <li><a href="../guides/troubleshooting.html">Tra lỗi runtime probe</a></li>
+      </ul>
+      <h2>Bản đồ dự án</h2>
+      <ul>
+        <li><a href="../atlas/index.html">Tổng quan bằng sơ đồ</a></li>
+        <li><a href="../atlas/architecture.html">Kiến trúc qua sơ đồ</a></li>
+        <li><a href="../atlas/flows.html">Luồng chạy từng bước</a></li>
+        <li><a href="../atlas/traceability.html">Truy vết yêu cầu</a></li>
+        <li><a href="../atlas/tools.html">Bản tương tác và video</a></li>
+      </ul>
+      <h2>G0 · Nền tảng</h2>
+      <ul>
+        <li><a href="../G0/plan.html">Kế hoạch G0</a></li>
+        <li><a href="../G0/environment.html">Môi trường kiểm thử</a></li>
+        <li><a href="../G0/test-plan.html">Kế hoạch kiểm thử</a></li>
+        <li><a href="../G0/test-report.html">Kết quả kiểm thử</a></li>
+        <li><a href="../G0/implementation-report.html">Báo cáo triển khai</a></li>
+        <li><a href="../G0/gate.html">Quyết định exit gate</a></li>
+      </ul>
+      <h2>G1 · Kiến trúc</h2>
+      <ul>
+        <li><a href="../G1/index.html">Tổng quan G1</a></li>
+        <li><a href="../G1/system-architecture.html">Kiến trúc hệ thống</a></li>
+        <li><a href="../G1/module-charters.html">Charter 7 module</a></li>
+        <li><a href="../G1/contracts-and-ipc.html">Hợp đồng IPC và sự kiện</a></li>
+        <li><a href="../G1/security-and-requirements.html">Yêu cầu và bảo mật</a></li>
+      </ul>
+      <h2>G2 · Vertical slice</h2>
+      <ul>
+        <li><a href="../G2/implementation-report.html">Báo cáo triển khai G2</a></li>
+      </ul>
+      <h2>Sản phẩm</h2>
+      <ul>
+        <li><a href="../product/agent-workbench.html">Ứng dụng lập trình đa model</a></li>
+      </ul>
+      <h2>G3 · Kiến trúc M1</h2>
+      <ul>
+        <li><a href="../G3/index.html">Tổng quan kiến trúc M1</a></li>
+        <li><a href="../G3/system-architecture.html">Kiến trúc hệ thống M1</a></li>
+        <li><a href="../G3/modules.html">Crate và module M1</a></li>
+        <li><a href="../G3/protocol-v3.html">Protocol v3</a></li>
+        <li><a href="../G3/agent-runtime.html">Agent runtime</a></li>
+        <li><a href="../G3/workspace-and-storage.html">Workspace Engine và lưu trữ</a></li>
+        <li><a href="../G3/model-gateway.html">Model gateway</a></li>
+        <li><a href="../G3/desktop-ui.html">Giao diện desktop</a></li>
+        <li><a href="../G3/security.html">Bảo mật và quyền M1</a></li>
+        <li><a href="../G3/implementation-plan.html">Kế hoạch triển khai M1</a></li>
+        <li><a href="../G3/implementation-report.html">Báo cáo triển khai M1</a></li>
+        <li><a href="../G3/oss-research.html">Nghiên cứu OSS và câu hỏi</a></li>
+        <li><a href="../G3/poc-results.html">Kết quả PoC</a></li>
+      </ul>
+      <h2>G4 · Kiến trúc M2</h2>
+      <ul>
+        <li><a href="../G4/index.html">Tổng quan kiến trúc M2</a></li>
+        <li><a href="../G4/oss-research.html">Nghiên cứu OSS và câu hỏi M2</a></li>
+        <li><a href="../G4/poc-results.html">Kết quả PoC M2</a></li>
+        <li><a href="../G4/protocol-v3-m2.html">Bổ sung giao thức v3</a></li>
+        <li><a href="../G4/model-gateway-m2.html">Model gateway M2</a></li>
+        <li><a href="../G4/web-and-browser.html">Web search và trình duyệt</a></li>
+        <li><a href="../G4/sandbox-m2.html">Sandbox và bảo mật M2</a></li>
+        <li><a href="../G4/desktop-ui-m2.html">Giao diện desktop M2</a></li>
+        <li><a href="../G4/implementation-plan.html">Kế hoạch triển khai M2</a></li>
+        <li><a href="../G4/implementation-report.html">Báo cáo triển khai M2</a></li>
+      </ul>
+      <h2>G5 · Kiến trúc M3</h2>
+      <ul>
+        <li><a href="../G5/index.html">Tổng quan kiến trúc M3a</a></li>
+        <li><a href="../G5/oss-research.html">Nghiên cứu thị trường, OSS và câu hỏi M3</a></li>
+        <li><a href="../G5/poc-results.html">Kết quả PoC M3a</a></li>
+        <li><a href="../G5/protocol-v3-m3a.html">Bổ sung giao thức v3 cho M3a</a></li>
+        <li><a href="../G5/extensions-m3a.html">Tiến trình, skills, MCP và hooks</a></li>
+        <li><a href="../G5/agent-quality-m3a.html">Plan, memory, LSP và checkpoint</a></li>
+        <li><a href="../G5/security-m3a.html">Bảo mật M3a</a></li>
+        <li><a href="../G5/desktop-ui-m3a.html">Giao diện desktop M3a</a></li>
+        <li><a href="../G5/baseline-swebench.html">Baseline benchmark giữ năng lực</a></li>
+        <li><a href="../G5/implementation-plan.html">Kế hoạch triển khai M3a</a></li>
+        <li><a href="../G5/implementation-report.html">Báo cáo triển khai M3a</a></li>
+        <li><a href="../G5/manager-m3b.html">Agent manager, lịch chạy và ACP (M3b)</a></li>
+        <li><a href="../G5/security-ui-m3b.html">Bảo mật và giao diện M3b</a></li>
+        <li><a href="../G5/implementation-plan-m3b.html">Kế hoạch triển khai M3b</a></li>
+        <li><a href="../G5/implementation-report-m3b.html">Báo cáo triển khai M3b</a></li>
+      </ul>
+      <h2>G6 · Máy ảo agent</h2>
+      <ul>
+        <li><a href="vm-poc-plan.html">Kế hoạch PoC máy ảo agent (NVX)</a></li>
+        <li><a href="poc-results.html">Kết quả PoC máy ảo agent</a></li>
+        <li><a href="agent-in-vm-plan.html">Kế hoạch áp dụng agent trong máy ảo</a></li>
+        <li><a href="implementation-report.html">Báo cáo triển khai máy ảo agent (V1–V5)</a></li>
+        <li><a href="hotplug-display-report.html" aria-current="page">Báo cáo cắm nóng tài nguyên và màn hình trực tiếp</a></li>
+        <li><a href="agent-vm-report.html">Báo cáo hoàn thiện agent trong máy ảo</a></li>
+      </ul>
+      <h2>Quyết định kiến trúc</h2>
+      <ul>
+        <li><a href="../adr/index.html">Sổ ADR</a></li>
+        <li><a href="../adr/ADR-G0-001-stack-and-monorepo.html">G0-001 · Stack và monorepo</a></li>
+        <li><a href="../adr/ADR-G0-002-profile-isolation.html">G0-002 · Cô lập profile</a></li>
+        <li><a href="../adr/ADR-G0-003-ipc-sidecar.html">G0-003 · Probe và IPC v1</a></li>
+        <li><a href="../adr/ADR-G0-004-packaging.html">G0-004 · Installer NSIS</a></li>
+        <li><a href="../adr/ADR-DOC-001-html-canonical.html">DOC-001 · HTML chuẩn tắc</a></li>
+        <li><a href="../adr/ADR-DOC-002-id-and-relations.html">DOC-002 · ID và quan hệ</a></li>
+        <li><a href="../adr/ADR-DOC-003-workspace-and-ir.html">DOC-003 · Workspace và IR</a></li>
+        <li><a href="../adr/ADR-DOC-004-local-first-artifacts.html">DOC-004 · Artifact local-first</a></li>
+        <li><a href="../adr/ADR-DOC-005-readonly-context-mcp.html">DOC-005 · Context read-only</a></li>
+        <li><a href="../adr/ADR-DOC-006-quality-gates-lifecycle.html">DOC-006 · Quality gates</a></li>
+        <li><a href="../adr/ADR-DOC-007-facts-and-generated-regions.html">DOC-007 · Lớp sự thật</a></li>
+        <li><a href="../adr/ADR-DOC-008-code-doc-linking.html">DOC-008 · Nối mã và tài liệu</a></li>
+        <li><a href="../adr/ADR-DOC-009-ai-proposals.html">DOC-009 · Đề xuất do AI viết</a></li>
+        <li><a href="../adr/ADR-DOC-010-generated-diagrams.html">DOC-010 · Sơ đồ sinh tự động</a></li>
+        <li><a href="../adr/ADR-G1-001-ipc-transport-and-lifecycle.html">G1-001 · IPC v2</a></li>
+        <li><a href="../adr/ADR-G1-002-cancellation-and-state-ownership.html">G1-002 · Hủy và trạng thái</a></li>
+        <li><a href="../adr/ADR-G1-003-policy-approval-and-credential-boundary.html">G1-003 · Phê duyệt và credential</a></li>
+        <li><a href="../adr/ADR-G3-001-protocol-v3-acp.html">G3-001 · Protocol v3 (ACP)</a></li>
+        <li><a href="../adr/ADR-G3-002-session-turn-item.html">G3-002 · Session, Turn, Item</a></li>
+        <li><a href="../adr/ADR-G3-003-event-log-sqlite.html">G3-003 · Nhật ký và chỉ mục</a></li>
+        <li><a href="../adr/ADR-G3-004-rust-model-gateway.html">G3-004 · Model gateway Rust</a></li>
+        <li><a href="../adr/ADR-G3-005-auto-permission-policy.html">G3-005 · Quyền tự động</a></li>
+        <li><a href="../adr/ADR-G3-006-workspace-engine-changeset.html">G3-006 · Workspace Engine</a></li>
+        <li><a href="../adr/ADR-G3-007-monaco-editor-csp.html">G3-007 · Monaco và CSP</a></li>
+        <li><a href="../adr/ADR-G3-008-concurrency-and-locking.html">G3-008 · Đồng thời và khóa sửa</a></li>
+        <li><a href="../adr/ADR-G3-009-schema-and-ts-types.html">G3-009 · Schema và kiểu TS</a></li>
+        <li><a href="../adr/ADR-G4-001-loopback-gateway-translation.html">G4-001 · Cổng loopback và dịch giao thức</a></li>
+        <li><a href="../adr/ADR-G4-002-routing-failover-budgets.html">G4-002 · Định tuyến, failover, ngân sách</a></li>
+        <li><a href="../adr/ADR-G4-003-local-models-auto-model.html">G4-003 · Model cục bộ và auto model</a></li>
+        <li><a href="../adr/ADR-G4-004-web-search.html">G4-004 · Web search đa backend</a></li>
+        <li><a href="../adr/ADR-G4-005-browser-control-cdp.html">G4-005 · Trình duyệt qua CDP gốc</a></li>
+        <li><a href="../adr/ADR-G4-006-command-sandbox.html">G4-006 · Sandbox cho lệnh chạy</a></li>
+        <li><a href="../adr/ADR-G4-007-desktop-shell-m2.html">G4-007 · Giao diện M2</a></li>
+        <li><a href="../adr/ADR-G5-001-host-process-substrate.html">G5-001 · Nền tiến trình do Host sở hữu</a></li>
+        <li><a href="../adr/ADR-G5-002-agent-skills.html">G5-002 · Agent Skills</a></li>
+        <li><a href="../adr/ADR-G5-003-mcp-client.html">G5-003 · Client MCP</a></li>
+        <li><a href="../adr/ADR-G5-004-hooks.html">G5-004 · Hooks</a></li>
+        <li><a href="../adr/ADR-G5-005-plan-mode-specs.html">G5-005 · Plan mode và spec</a></li>
+        <li><a href="../adr/ADR-G5-006-memory.html">G5-006 · Memory</a></li>
+        <li><a href="../adr/ADR-G5-007-lsp.html">G5-007 · LSP cho agent</a></li>
+        <li><a href="../adr/ADR-G5-008-checkpoint-rewind.html">G5-008 · Checkpoint và tua lại</a></li>
+        <li><a href="../adr/ADR-G5-009-m2-leftovers.html">G5-009 · Vết còn lại của M2</a></li>
+        <li><a href="../adr/ADR-G5-010-background-runs-scheduler.html">G5-010 · Lần chạy nền và lịch</a></li>
+        <li><a href="../adr/ADR-G5-011-acp-client-registry.html">G5-011 · Client ACP và registry</a></li>
+        <li><a href="../adr/ADR-G5-012-background-permissions-tray-shell.html">G5-012 · Quyền chạy nền, khay hệ thống</a></li>
+        <li><a href="../adr/ADR-G6-001-agent-in-microvm.html">G6-001 · Agent chạy trong microVM NVX</a></li>
+      </ul>
+      <h2>WindDoc</h2>
+      <ul>
+        <li><a href="../winddoc/master-plan.html">Master plan</a></li>
+        <li><a href="../winddoc/project-intelligence.html">Nghiên cứu Project Intelligence</a></li>
+        <li><a href="../winddoc/index.html">Hồ sơ D0</a></li>
+        <li><a href="../winddoc/source-ledger.html">Source ledger</a></li>
+        <li><a href="../winddoc/candidate-lock.html">Candidate lock</a></li>
+        <li><a href="../winddoc/poc-and-fixtures.html">PoC và fixture</a></li>
+        <li><a href="../winddoc/poc-results.html">Kết quả PoC</a></li>
+        <li><a href="../winddoc/d0-review.html">Đánh giá D0</a></li>
+        <li><a href="../winddoc/d1-report.html">Báo cáo D1</a></li>
+        <li><a href="../winddoc/d1-review.html">Nghiệm thu D1</a></li>
+      </ul>
+      <h2>Đóng góp</h2>
+      <ul>
+        <li><a href="../contributing/agent-workflow.html">Quy trình agent</a></li>
+        <li><a href="../contributing/style-guide.html">Quy chuẩn tài liệu</a></li>
+        <li><a href="../contributing/template.html">Mẫu trang</a></li>
+        <li><a href="../records/index.html">Nhật ký công việc</a></li>
+        <li><a href="../records/git-local-branch.html">Tạo nhánh Git local</a></li>
+        <li><a href="../records/commit-agent-workflow.html">Commit quy trình agent</a></li>
+        <li><a href="../records/html-docs-migration.html">Chuyển tài liệu sang HTML</a></li>
+        <li><a href="../records/github-connection.html">Kết nối GitHub</a></li>
+      </ul>
+    </nav>
+    <!-- /winddoc:sync nav -->
+    <main id="content" class="main" tabindex="-1">
+      <article id="DOC-G6-005" data-type="document" data-status="draft">
+        <header class="page-head">
+          <p class="kicker">G6 · Máy ảo agent</p>
+          <h1>Báo cáo cắm nóng tài nguyên và màn hình trực tiếp</h1>
+          <p class="lede">Đợt G6 tiếp theo <a data-ref="DOC-G6-004" data-relation="references" href="implementation-report.html#DOC-G6-004">DOC-G6-004</a> bổ sung: đổi RAM/vCPU khi máy ảo đang chạy, quyền root mặc định kèm dịch vụ nền trong guest, và kênh xem màn hình trực tiếp (không chụp ảnh định kỳ). Trang ghi kiến trúc đã chọn, số liệu đo trên WHP thật, các giới hạn còn lại và cách kiểm chứng.</p>
+          <!-- winddoc:sync meta -->
+          <dl class="page-meta">
+            <div><dt>Document ID</dt><dd><code>DOC-G6-005</code></dd></div>
+            <div><dt>Loại</dt><dd>implementation-report</dd></div>
+            <div><dt>Trạng thái</dt><dd><span class="chip" data-state="draft">Draft</span></dd></div>
+            <div><dt>Owner</dt><dd>project-owner</dd></div>
+            <div><dt>Revision</dt><dd>1</dd></div>
+          </dl>
+          <!-- /winddoc:sync meta -->
+        </header>
+        <div class="prose">
+
+          <section id="tong-quan">
+            <h2>Tổng quan</h2>
+            <p>Nền tảng giữ nguyên như các đợt trước: OpenVMM microVM chạy trên WHP, guest Linux <code>7.3.7</code>, virtio-mmio, không ACPI/PCI (xem <a data-ref="ADR-G6-001" data-relation="references" href="../adr/ADR-G6-001-agent-in-microvm.html#ADR-G6-001">ADR-G6-001</a>). Công việc của đợt này nằm trên fork nvx (nhánh <code>windagent/hotplug</code>, chưa đẩy lên remote nào) và fork OpenVMM; WindAgent trỏ tới bản fork cục bộ.</p>
+            <dl class="kv">
+              <dt>RAM</dt><dd>Boot lạnh với <code>--memory A --memory-capacity C</code>; host cắm/rút trang qua cổng quản lý ttrpc, guest nạp/nhả từng khối 128 MiB qua APP_RESOURCES v2.</dd>
+              <dt>vCPU</dt><dd>Boot với số vCPU tối đa; guest online/offline qua APP_RESOURCES; tự co giãn vCPU theo tải đã có từ trước.</dd>
+              <dt>Root</dt><dd>Phiên máy ảo mới mặc định bật root; dịch vụ nền APP_SERVICE chạy trong guest và sống qua nhiều exec.</dd>
+              <dt>Màn hình</dt><dd>Stream từ trong guest (Xvfb + x11vnc nối ngược), không thêm thiết bị đồ họa vào VMM; bản P7 thay PoC bằng kênh có xác thực (xem <a href="agent-vm-report.html#DOC-G6-006">DOC-G6-006</a>).</dd>
+            </dl>
+          </section>
+
+          <section id="moi-nguoi-lam-the-nao">
+            <h2>Mọi người làm thế nào</h2>
+            <p>Tóm tắt từ khảo sát thị trường ngày 2026-12-17 về thay đổi tài nguyên khi đang chạy và hiển thị màn hình sandbox/VM cho agent.</p>
+            <ul>
+              <li><strong>RAM.</strong> Khi cần cả tăng lẫn giảm, thị trường gần như đồng thuận dùng <code>virtio-mem</code>: Cloud Hypervisor dùng làm mặc định, Firecracker có virtio-mem qua <code>/hotplug/memory</code>, QEMU có thiết bị virtio-mem, Kata Containers resize bằng virtio-mem trên QEMU. <code>virtio-balloon</code> (crosvm) chỉ thu hồi bộ nhớ guest đang rảnh, không làm tăng RAM cấp cho guest. Hyper-V Dynamic Memory điều chỉnh trong khoảng min/max kèm buffer %.</li>
+              <li><strong>vCPU.</strong> Firecracker chỉ đổi số vCPU trước boot; Cloud Hypervisor đổi vCPU khi chạy nhưng cần ACPI GED trong guest và chỉ trên x86; QEMU <code>microvm</code> không hỗ trợ hotplug nào. Với microVM không ACPI, cách duy nhất trong trần capacity là boot đủ vCPU rồi guest online/offline qua sysfs.</li>
+              <li><strong>Sandbox cho agent.</strong> Daytona chỉ tăng CPU/memory khi sandbox đang chạy, muốn giảm phải stop trước. E2B chọn kích thước CPU/RAM lúc tạo/resume, không resize khi đang chạy.</li>
+              <li><strong>Màn hình.</strong> Nhóm phổ biến đặt framebuffer trong guest rồi stream ra: Anthropic computer-use demo (Xvfb, x11vnc, noVNC 1.5.0 + websockify 0.12.0, điều khiển bằng xdotool/scrot), E2B Desktop (Xvfb, XFCE, x11vnc, noVNC fork + websockify), Daytona (Xvfb, XFCE, x11vnc, noVNC). KasmVNC là biến thể web-native (X server + VNC server trong một tiến trình, JPEG/WebP, WebCodecs H.264/H.265/AV1, WebRTC, tối đa 60 fps mặc định). Cua tách control plane (gRPC) khỏi media plane (QUIC, H.264). Nhóm còn lại đặt framebuffer ở VMM (QEMU VNC/SPICE, OpenVMM VNC worker, crosvm virtio-gpu).</li>
+            </ul>
+            <p>Khảo sát khuyến nghị chọn stream từ trong guest cho WindAgent: microVM hiện từ chối <code>--gfx</code>/<code>--vnc</code>, OpenVMM không có virtio-gpu, kernel guest tắt DRM/FB/VT/INPUT; kênh ngắn nhất là reverse VNC (<code>x11vnc -connect</code>) ra một cổng host-loopback, sau này có thể chuyển sang virtio-vsock.</p>
+            <p>Nguồn chính:</p>
+            <ul>
+              <li><a href="https://github.com/cloud-hypervisor/cloud-hypervisor/blob/main/docs/hotplug.md">Cloud Hypervisor · Hot Plug</a>, <a href="https://github.com/cloud-hypervisor/cloud-hypervisor/blob/main/docs/memory.md">Memory</a></li>
+              <li><a href="https://github.com/firecracker-microvm/firecracker/blob/main/docs/memory-hotplug.md">Firecracker · Memory Hotplugging with virtio-mem</a>, <a href="https://github.com/firecracker-microvm/firecracker/blob/main/docs/ballooning.md">Using the balloon device</a></li>
+              <li><a href="https://github.com/qemu/qemu/blob/master/docs/memory-hotplug.txt">QEMU · memory hotplug</a>, <a href="https://www.qemu.org/docs/master/system/i386/microvm.html">QEMU · microvm virtual platform</a></li>
+              <li><a href="https://github.com/kata-containers/kata-containers/blob/main/docs/how-to/how-to-use-virtio-mem-with-kata.md">Kata Containers · virtio-mem</a>, <a href="https://crosvm.dev/book/devices/balloon.html">Book of crosvm · Balloon</a></li>
+              <li><a href="https://learn.microsoft.com/en-us/windows-server/virtualization/hyper-v/dynamic-memory">Microsoft Learn · Hyper-V Dynamic Memory</a>, <a href="https://www.daytona.io/docs/en/sandboxes">Daytona · Sandboxes</a>, <a href="https://docs.e2b.dev/template/resizable">E2B · Resizable templates</a></li>
+              <li><a href="https://github.com/anthropics/claude-quickstarts/tree/main/computer-use-demo">Anthropic · computer-use demo</a>, <a href="https://github.com/e2b-dev/desktop">E2B · Desktop Sandbox</a>, <a href="https://www.daytona.io/docs/en/vnc-access">Daytona · VNC Access</a></li>
+              <li><a href="https://github.com/kasmtech/KasmVNC">Kasm Technologies · KasmVNC</a>, <a href="https://github.com/trycua/cua">Cua AI · Cua</a></li>
+            </ul>
+          </section>
+
+          <section id="cam-nong-ram">
+            <h2>Cắm nóng RAM khi đang chạy</h2>
+            <p>Boot lạnh với <code>--memory A --memory-capacity C</code>. Vùng mở rộng (C−A) là private memory chỉ được RESERVE, chưa commit cho tới khi cắm. Đo trên WHP: boot chỉ chiếm private 8–9 MiB với capacity None/4G/8G; cắm 1 GiB thì private lên ~1035 MiB.</p>
+            <ul>
+              <li><strong>Host cắm/rút trang</strong> qua cổng quản lý ttrpc <code>--microvm-management &lt;path&gt;</code> (<code>QueryMemory</code>, <code>SetExpansionPlugged</code>).</li>
+              <li><strong>Guest nạp/online khối 128 MiB</strong> qua APP_RESOURCES v2: ghi <code>/sys/devices/system/memory/probe</code>, đặt <code>online_movable</code> rồi <code>online</code>.</li>
+              <li><strong>Thứ tự an toàn</strong> (<code>memory_plan</code> trong <code>crates/vm/src/manager.rs</code>): tăng thì host cắm trước rồi guest nạp; giảm thì guest nhả theo thứ tự ngược trước, chỉ khi guest xong mới rút trang ở host. Khi tăng hoặc giữ nguyên, bước guest phủ toàn bộ vùng đã cắm để tự vá lần lỗi trước — guest bỏ qua khối đã online.</li>
+              <li><strong>Sửa fork OpenVMM:</strong> <code>max_addr</code> không gồm vùng mở rộng khiến VM không boot với capacity &gt; 4 GiB; dải DMA virtio không gồm vùng mở rộng khiến <code>virtio_blk</code> treo sau khi cắm RAM. Cả hai đã vá trong fork.</li>
+            </ul>
+            <p>Đo trên WHP thật (phiên không root): <code>set_memory</code> 2048→3072 MiB trong 37–46 ms (<code>MemTotal</code> 3093760 kB); 3072→3584 MiB trong 34 ms (<code>MemTotal</code> 3618048 kB). Thử ghi 2,4 GiB dữ liệu sau khi cắm: 0 lỗi. Rút 1 GiB chưa dùng: private về ~1035 MiB.</p>
+            <div class="callout warning">
+              <strong>Giảm RAM khi đang chạy chưa làm được</strong>
+              <p>Kernel guest thiếu <code>MEMORY_HOTREMOVE</code> nên lệnh offline trả EIO. WindAgent từ chối an toàn: host giữ nguyên dung lượng và thông báo lỗi tiếng Việt nêu rõ cần <code>MEMORY_HOTREMOVE</code>. Cần build lại kernel (qua Docker, chưa được duyệt).</p>
+            </div>
+          </section>
+
+          <section id="capacity-va-tu-co-gian-ram">
+            <h2>Capacity mặc định và tự co giãn RAM</h2>
+            <p>Capacity mặc định khi tạo phiên (<code>default_memory_capacity_mib</code> trong <code>crates/runtime-host/src/vm.rs</code>): <code>min(max(ram*4, ram), 16384, 75% RAM vật lý)</code>, làm tròn xuống bội 128 MiB, không dưới RAM boot. Người dùng cấu hình được qua trường "RAM tối đa" (<code>VmSettings.ram_max_mib</code>).</p>
+            <p>Tự co giãn RAM (<code>memory_autoscale_step</code>): <code>MemAvailable/MemTotal</code> &lt; 15% trong 3 mẫu liên tiếp (mẫu 10 s) thì tăng 512 MiB, không vượt capacity, cooldown 60 s, không tự giảm. Đặt RAM bằng tay sẽ tắt tự co giãn RAM của phiên.</p>
+          </section>
+
+          <section id="vcpu-va-quyen-root">
+            <h2>vCPU và quyền root</h2>
+            <ul>
+              <li><strong>vCPU:</strong> boot với số vCPU tối đa, guest online/offline CPU qua APP_RESOURCES. Đo trước đó: offline/online 8→1→8 lặp 10 lần dưới tải, 0 lỗi, tổng 4,4 s. Tự co giãn vCPU theo tải đã có từ trước.</li>
+              <li><strong>Root:</strong> bản vá root-workload gộp vào fork nvx. Phiên máy ảo mới mặc định bật root: <code>root_workload</code> mặc định <code>true</code>, kể cả settings cũ thiếu trường; tắt được trong UI. Đo trong guest: <code>id -u</code> = 0.</li>
+            </ul>
+          </section>
+
+          <section id="scratch-socket-va-dich-vu-nen">
+            <h2>Scratch, socket và dịch vụ nền trong guest</h2>
+            <ul>
+              <li><strong>Scratch:</strong> nvx-init tự giãn ext4 scratch online bằng <code>EXT4_IOC_RESIZE_FS</code>: <code>/</code> từ 56 MB lên 3964 MiB; bỏ bước <code>resize2fs</code> cũ. Tệp scratch trên host được đánh dấu thưa (<code>FSCTL_SET_SPARSE</code>).</li>
+              <li><strong>Socket:</strong> đường dẫn AF_UNIX giới hạn 108 byte; nvx có <code>VmConfig.socket_directory</code> và WindAgent tự chọn thư mục ngắn (<code>%LOCALAPPDATA%\WindAgent\vs</code>) khi thư mục VM quá sâu (<code>socket_directory_for</code>).</li>
+              <li><strong>Dịch vụ nền APP_SERVICE:</strong> start/stop/list/log, tối đa 8 dịch vụ, log vòng 1 MiB, cgroup riêng. Dịch vụ sống qua nhiều exec. Dừng bằng SIGTERM rồi SIGKILL sau 5 s. Wrapper PID 1 chuyển SIGTERM; lỗi đã sửa: dash chạy lại trap lồng nhau tới SIGSEGV, nay thoát mã 143.</li>
+              <li><strong>Định tuyến khi đang exec:</strong> yêu cầu RAM/dịch vụ đi qua kênh điều khiển của exec đó; mở kết nối điều khiển thứ hai sẽ giết exec.</li>
+            </ul>
+          </section>
+
+          <section id="man-hinh-truc-tiep">
+            <h2>Màn hình trực tiếp</h2>
+            <p>Không chụp ảnh định kỳ; người dùng xem đúng màn hình guest đang chạy. Bản PoC ban đầu sau đó được thay bằng kênh có xác thực (P7).</p>
+            <ul>
+              <li><strong>PoC:</strong> trong guest (root) cài <code>xvfb</code>, <code>openbox</code>, <code>x11vnc</code>, <code>xterm</code>, <code>xdotool</code> rồi chạy dịch vụ <code>display</code>; x11vnc nối NGƯỢC ra host <code>10.0.0.1:&lt;screen_port&gt;</code>, guest không mở cổng nghe. Host chuyển RFB thành WebSocket loopback có token; app hiển thị bằng noVNC 1.7.0 (MPL-2.0, dùng nguyên bản; chủ dự án đã chấp nhận). CSP có <code>ws://127.0.0.1:*</code> — giữ nguyên vì cổng relay đổi theo phiên.</li>
+              <li><strong>Hiện nay (P7):</strong> x11vnc chỉ nghe <code>127.0.0.1:5900</code> trong guest; <code>windagent-guestd tunnel</code> nối ngược về listener loopback của host và gửi preface <code>WAVNC1 &lt;token&gt;</code> (token truyền qua biến môi trường dịch vụ); URL viewer mang vé dùng một lần. Chi tiết kênh xác thực và quyền điều khiển ở <a data-ref="DOC-G6-006" data-relation="references" href="agent-vm-report.html#DOC-G6-006">DOC-G6-006</a>.</li>
+            </ul>
+          </section>
+
+          <section id="giao-thuc-v3">
+            <h2>Giao thức v3</h2>
+            <p><code>crates/protocol/src/v3/vm.rs</code> thêm các phương thức capability <code>vm</code>:</p>
+            <ul>
+              <li><code>vm/display_open {session_id,width?,height?}</code> → <code>{session_id, ws_url, state, holder}</code>; kèm <code>vm/display_close</code>, <code>vm/display_status</code>, <code>vm/display_ticket</code>, <code>vm/display_lease</code>.</li>
+              <li><code>vm/resources_set</code> thêm <code>memory_mib</code>, <code>autoscale_memory</code>.</li>
+              <li><code>VmResourcesResult</code> thêm <code>mem_target_mib</code>, <code>mem_min_mib</code>, <code>mem_capacity_mib</code>, <code>autoscale_memory</code>; <code>VmSettings</code> thêm <code>ram_max_mib</code>.</li>
+            </ul>
+          </section>
+
+          <section id="so-lieu-do-duoc">
+            <h2>Số liệu đo được</h2>
+            <ul>
+              <li><strong>PoC màn hình:</strong> 1280x720, ~38,9 cập nhật/giây (5,1 MiB/s, mã hóa Raw), độ trễ cập nhật đầu theo các lần [488, 54, 1, 5, 5] ms; con trỏ chuột tới guest đúng tọa độ.</li>
+              <li><strong>E2E runtime-host</strong> (phiên root, RAM 2→3 GiB, mở màn hình, nhận <code>RFB 003.008</code> qua WebSocket): đạt trong 59 s ở bản PoC; bản P7 đạt trong ~43 s kèm bắt tay RFB 3.8 đầy đủ.</li>
+            </ul>
+          </section>
+
+          <section id="giao-dien-desktop">
+            <h2>Giao diện desktop</h2>
+            <p>Tab Máy ảo (<code>apps/desktop/src/features/vm/</code>) có panel tài nguyên: RAM hiện tại/tối thiểu/tối đa, chọn bước 512 MiB, công tắc tự co giãn RAM; panel màn hình trực tiếp. Form tạo phiên có trường "RAM tối đa (GiB)" (trống = Tự động) và root bật sẵn.</p>
+          </section>
+
+          <section id="gioi-han-con-lai">
+            <h2>Giới hạn còn lại</h2>
+            <div class="callout warning">
+              <strong>Giới hạn còn lại</strong>
+              <ul>
+                <li>Giảm RAM cần kernel <code>MEMORY_HOTREMOVE</code>; bật thêm <code>VIRTIO_MEM</code>/<code>VSOCKETS</code> nếu chuyển sang virtio-mem/vsock — đều cần build lại kernel bằng Docker.</li>
+                <li>Phiên không bật GUI mà mở màn hình vẫn cài gói đồ họa lúc chạy (cần mạng, ~800 MB mỗi VM); phiên GUI dùng template scratch dựng sẵn (P4, xem <a href="agent-vm-report.html">DOC-G6-006</a>).</li>
+                <li>Fork nvx/OpenVMM chưa đẩy lên remote; gói runtime sản phẩm chưa build lại từ fork.</li>
+                <li>Snapshot/capture bị từ chối khi có dịch vụ nền đang chạy.</li>
+              </ul>
+            </div>
+          </section>
+
+          <section id="cach-kiem-chung">
+            <h2>Cách kiểm chứng</h2>
+            <p>Hai test WHP thật (đánh dấu <code>#[ignore]</code>) chạy toàn bộ luồng cắm nóng RAM, root, dịch vụ và màn hình. Đặt <code>WINDAGENT_VM_G6_PKG</code> tới gói runtime fork và <code>TMP</code> trên ổ có chỗ trống.</p>
+            <figure class="code">
+              <figcaption>PowerShell · thư mục gốc repo</figcaption>
+              <pre><code>cargo test -p windagent-vm --test hotplug_poc -- --ignored --nocapture
+cargo test -p windagent-runtime-host --test vm_g6_e2e -- --ignored --nocapture</code></pre>
+            </figure>
+            <p>Liên quan: <a href="implementation-report.html#DOC-G6-004">DOC-G6-004 · Báo cáo triển khai máy ảo agent (V1–V5)</a>, <a data-ref="DOC-G6-002" data-relation="references" href="poc-results.html#DOC-G6-002">DOC-G6-002 · Kết quả PoC máy ảo agent</a>, <a href="../adr/ADR-G6-001-agent-in-microvm.html#ADR-G6-001">ADR-G6-001 · Agent chạy trong microVM NVX</a>.</p>
+          </section>
+
+        </div>
+        <!-- winddoc:sync pager -->
+        <nav class="pager" aria-label="Trang trước và sau">
+          <a class="prev" href="implementation-report.html"><span>← Trước</span>Báo cáo triển khai máy ảo agent (V1–V5)</a>
+          <a class="next" href="agent-vm-report.html"><span>Tiếp →</span>Báo cáo hoàn thiện agent trong máy ảo</a>
+        </nav>
+        <footer class="doc-foot"><code>DOC-G6-005</code> · rev 1 · Nguồn: <code>docs/G6/hotplug-display-report.html</code> · Khung trang sinh bởi <code>winddoc sync</code></footer>
+        <!-- /winddoc:sync pager -->
+      </article>
+    </main>
+    <!-- winddoc:sync toc -->
+    <aside class="toc" aria-labelledby="toc-title">
+      <h2 id="toc-title">Trên trang này</h2>
+      <ul>
+        <li><a href="#tong-quan">Tổng quan</a></li>
+        <li><a href="#moi-nguoi-lam-the-nao">Mọi người làm thế nào</a></li>
+        <li><a href="#cam-nong-ram">Cắm nóng RAM khi đang chạy</a></li>
+        <li><a href="#capacity-va-tu-co-gian-ram">Capacity mặc định và tự co giãn RAM</a></li>
+        <li><a href="#vcpu-va-quyen-root">vCPU và quyền root</a></li>
+        <li><a href="#scratch-socket-va-dich-vu-nen">Scratch, socket và dịch vụ nền trong guest</a></li>
+        <li><a href="#man-hinh-truc-tiep">Màn hình trực tiếp</a></li>
+        <li><a href="#giao-thuc-v3">Giao thức v3</a></li>
+        <li><a href="#so-lieu-do-duoc">Số liệu đo được</a></li>
+        <li><a href="#giao-dien-desktop">Giao diện desktop</a></li>
+        <li><a href="#gioi-han-con-lai">Giới hạn còn lại</a></li>
+        <li><a href="#cach-kiem-chung">Cách kiểm chứng</a></li>
+      </ul>
+    </aside>
+    <!-- /winddoc:sync toc -->
+  </div>
+</body>
+</html>

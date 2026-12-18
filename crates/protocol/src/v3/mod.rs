@@ -258,6 +258,10 @@ pub enum ClientMethod {
     VmKill,
     #[serde(rename = "vm/resize")]
     VmResize,
+    #[serde(rename = "vm/resources")]
+    VmResources,
+    #[serde(rename = "vm/resources_set")]
+    VmResourcesSet,
     #[serde(rename = "vm/set_network")]
     VmSetNetwork,
     #[serde(rename = "vm/import")]
@@ -288,6 +292,34 @@ pub enum ClientMethod {
     VmDiff,
     #[serde(rename = "vm/sync_log")]
     VmSyncLog,
+    #[serde(rename = "vm/display_open")]
+    VmDisplayOpen,
+    #[serde(rename = "vm/display_close")]
+    VmDisplayClose,
+    #[serde(rename = "vm/display_status")]
+    VmDisplayStatus,
+    #[serde(rename = "vm/display_ticket")]
+    VmDisplayTicket,
+    #[serde(rename = "vm/display_lease")]
+    VmDisplayLease,
+    #[serde(rename = "vm/orphans")]
+    VmOrphans,
+    #[serde(rename = "vm/gui_template")]
+    VmGuiTemplate,
+    #[serde(rename = "vm/exec_output")]
+    VmExecOutput,
+    #[serde(rename = "vm/exec_forget")]
+    VmExecForget,
+    #[serde(rename = "vm/terminal_open")]
+    VmTerminalOpen,
+    #[serde(rename = "vm/terminal_read")]
+    VmTerminalRead,
+    #[serde(rename = "vm/terminal_write")]
+    VmTerminalWrite,
+    #[serde(rename = "vm/terminal_resize")]
+    VmTerminalResize,
+    #[serde(rename = "vm/terminal_close")]
+    VmTerminalClose,
 }
 
 impl ClientMethod {
@@ -393,6 +425,8 @@ impl ClientMethod {
             Self::VmStop => VM_STOP,
             Self::VmKill => VM_KILL,
             Self::VmResize => VM_RESIZE,
+            Self::VmResources => VM_RESOURCES,
+            Self::VmResourcesSet => VM_RESOURCES_SET,
             Self::VmSetNetwork => VM_SET_NETWORK,
             Self::VmImport => VM_IMPORT,
             Self::VmExport => VM_EXPORT,
@@ -408,6 +442,20 @@ impl ClientMethod {
             Self::VmChanges => VM_CHANGES,
             Self::VmDiff => VM_DIFF,
             Self::VmSyncLog => VM_SYNC_LOG,
+            Self::VmDisplayOpen => VM_DISPLAY_OPEN,
+            Self::VmDisplayClose => VM_DISPLAY_CLOSE,
+            Self::VmDisplayStatus => VM_DISPLAY_STATUS,
+            Self::VmDisplayTicket => VM_DISPLAY_TICKET,
+            Self::VmDisplayLease => VM_DISPLAY_LEASE,
+            Self::VmOrphans => VM_ORPHANS,
+            Self::VmGuiTemplate => VM_GUI_TEMPLATE,
+            Self::VmExecOutput => VM_EXEC_OUTPUT,
+            Self::VmExecForget => VM_EXEC_FORGET,
+            Self::VmTerminalOpen => VM_TERMINAL_OPEN,
+            Self::VmTerminalRead => VM_TERMINAL_READ,
+            Self::VmTerminalWrite => VM_TERMINAL_WRITE,
+            Self::VmTerminalResize => VM_TERMINAL_RESIZE,
+            Self::VmTerminalClose => VM_TERMINAL_CLOSE,
         }
     }
 
@@ -520,6 +568,8 @@ pub const fn capability_for(method: ClientMethod) -> &'static str {
         | ClientMethod::VmStop
         | ClientMethod::VmKill
         | ClientMethod::VmResize
+        | ClientMethod::VmResources
+        | ClientMethod::VmResourcesSet
         | ClientMethod::VmSetNetwork
         | ClientMethod::VmImport
         | ClientMethod::VmExport
@@ -534,7 +584,21 @@ pub const fn capability_for(method: ClientMethod) -> &'static str {
         | ClientMethod::VmConsole
         | ClientMethod::VmChanges
         | ClientMethod::VmDiff
-        | ClientMethod::VmSyncLog => "vm",
+        | ClientMethod::VmSyncLog
+        | ClientMethod::VmDisplayOpen
+        | ClientMethod::VmDisplayClose
+        | ClientMethod::VmDisplayStatus
+        | ClientMethod::VmDisplayTicket
+        | ClientMethod::VmDisplayLease
+        | ClientMethod::VmOrphans
+        | ClientMethod::VmGuiTemplate
+        | ClientMethod::VmExecOutput
+        | ClientMethod::VmExecForget
+        | ClientMethod::VmTerminalOpen
+        | ClientMethod::VmTerminalRead
+        | ClientMethod::VmTerminalWrite
+        | ClientMethod::VmTerminalResize
+        | ClientMethod::VmTerminalClose => "vm",
     }
 }
 
@@ -644,6 +708,8 @@ mod tests {
             ClientMethod::VmStop,
             ClientMethod::VmKill,
             ClientMethod::VmResize,
+            ClientMethod::VmResources,
+            ClientMethod::VmResourcesSet,
             ClientMethod::VmSetNetwork,
             ClientMethod::VmImport,
             ClientMethod::VmExport,
@@ -659,6 +725,20 @@ mod tests {
             ClientMethod::VmChanges,
             ClientMethod::VmDiff,
             ClientMethod::VmSyncLog,
+            ClientMethod::VmDisplayOpen,
+            ClientMethod::VmDisplayClose,
+            ClientMethod::VmDisplayStatus,
+            ClientMethod::VmDisplayTicket,
+            ClientMethod::VmDisplayLease,
+            ClientMethod::VmOrphans,
+            ClientMethod::VmGuiTemplate,
+            ClientMethod::VmExecOutput,
+            ClientMethod::VmExecForget,
+            ClientMethod::VmTerminalOpen,
+            ClientMethod::VmTerminalRead,
+            ClientMethod::VmTerminalWrite,
+            ClientMethod::VmTerminalResize,
+            ClientMethod::VmTerminalClose,
         ];
         let mut names = std::collections::HashSet::new();
         for method in methods {
@@ -675,6 +755,6 @@ mod tests {
                 method.as_str()
             );
         }
-        assert_eq!(names.len(), 114);
+        assert_eq!(names.len(), 130);
     }
 }

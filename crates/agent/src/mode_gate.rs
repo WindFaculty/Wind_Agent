@@ -86,6 +86,11 @@ pub fn mode_gate_hard_block(
             "Chế độ {mode_label} không cho phép chạy lệnh shell (run_command). Hãy dùng các công cụ đọc (read_file, glob, grep) để khảo sát."
         ));
     }
+    if tool_name == "gui_act" {
+        return Err(format!(
+            "Chế độ {mode_label} không cho phép điều khiển GUI (gui_act). Hãy dùng gui_observe để chỉ quan sát hoặc các công cụ đọc để khảo sát."
+        ));
+    }
     if tool_name == "spawn_agent" {
         return Err(format!(
             "Chế độ {mode_label} không cho phép gọi sub-agent (spawn_agent). Hãy dùng các công cụ đọc hoặc write_plan trong phiên hiện tại."
@@ -352,6 +357,15 @@ mod tests {
                 }],
                 &ws,
             ));
+            // gui_observe is read-only and allowed; gui_act is blocked below.
+            assert!(mode_gate_allows(
+                mode,
+                "gui_observe",
+                ToolKind::Read,
+                &json!({"pid": 148}),
+                &[Action::Other],
+                &ws,
+            ));
 
             // Future LSP tool: read actions allowed, lsp_rename blocked.
             assert!(mode_gate_allows(
@@ -435,6 +449,7 @@ mod tests {
                     vec![write_action(r"C:\workspace\src\lib.rs", true)],
                 ),
                 ("run_command", ToolKind::Exec, vec![Action::Other]),
+                ("gui_act", ToolKind::Other, vec![Action::Other]),
                 (
                     "spawn_agent",
                     ToolKind::Agent,

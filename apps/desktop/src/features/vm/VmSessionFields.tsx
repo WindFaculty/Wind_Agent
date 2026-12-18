@@ -2,6 +2,8 @@ import { ShieldAlert } from "lucide-react";
 import { useState } from "react";
 import { Select, type SelectOption } from "../../ui/Select";
 import type { VmNetworkPreset } from "./useVmStatus";
+import { useVmGuiTemplate } from "./useVmGuiTemplate";
+import { VmGuiTemplateField } from "./VmGuiTemplateField";
 import { vmText } from "./vmText";
 import "./vm.css";
 
@@ -17,16 +19,25 @@ export interface VmSessionChoice {
   rootWorkload: boolean;
   processors: number;
   ramMib: number;
+  /** RAM tối đa (MiB) cho hotplug; 0 = để host tự tính theo RAM vật lý. */
+  ramMaxMib: number;
   scratchGib: number;
+  /** Bật desktop GUI + công cụ GUI cho agent (cần template GUI). */
+  gui: boolean;
 }
+
+/** nvx chỉ nhận số vCPU tối đa 1/2/4/8; vCPU online có thể đổi trực tiếp sau. */
+export const VCPU_OPTIONS = [1, 2, 4, 8] as const;
 
 export const defaultVmSessionChoice: VmSessionChoice = {
   execution: "host",
   preset: "default",
-  rootWorkload: false,
+  rootWorkload: true,
   processors: 2,
   ramMib: 4096,
+  ramMaxMib: 0,
   scratchGib: 8,
+  gui: false,
 };
 
 /**
@@ -75,6 +86,7 @@ export function VmSpecFields({
   onChange: (next: VmSessionChoice) => void;
 }) {
   const ramGib = Math.max(1, Math.round(value.ramMib / 1024));
+  const guiTemplate = useVmGuiTemplate();
   return (
     <div className="vm-fields-body">
       <label className="vm-field">
@@ -88,17 +100,20 @@ export function VmSpecFields({
 
       <div className="vm-resource-grid">
         <label className="vm-field">
-          <span className="vm-field-label">{vmText.vcpu}</span>
-          <input
-            className="vm-input vm-input-num"
-            type="number"
-            min={1}
-            max={64}
+          <span className="vm-field-label">{vmText.vcpuMax}</span>
+          <select
+            className="vm-select"
             value={value.processors}
             onChange={(e) =>
               onChange({ ...value, processors: Number(e.target.value) })
             }
-          />
+          >
+            {VCPU_OPTIONS.map((option) => (
+              <option key={option} value={option}>
+                {option}
+              </option>
+            ))}
+          </select>
         </label>
         <label className="vm-field">
           <span className="vm-field-label">{vmText.ramGib}</span>
@@ -111,6 +126,24 @@ export function VmSpecFields({
             onChange={(e) =>
               onChange({ ...value, ramMib: Number(e.target.value) * 1024 })
             }
+          />
+        </label>
+        <label className="vm-field">
+          <span className="vm-field-label">{vmText.ramMaxGib}</span>
+          <input
+            className="vm-input vm-input-num"
+            type="number"
+            min={1}
+            max={256}
+            placeholder={vmText.ramMaxAuto}
+            value={value.ramMaxMib > 0 ? Math.round(value.ramMaxMib / 1024) : ""}
+            onChange={(e) => {
+              const gib = Number(e.target.value);
+              onChange({
+                ...value,
+                ramMaxMib: Number.isFinite(gib) && gib > 0 ? Math.round(gib * 1024) : 0,
+              });
+            }}
           />
         </label>
         <label className="vm-field">
@@ -145,6 +178,15 @@ export function VmSpecFields({
           <span>{vmText.rootWorkloadHint}</span>
         </p>
       ) : null}
+
+      <VmGuiTemplateField
+        gui={value.gui}
+        onGuiChange={(gui) => onChange({ ...value, gui })}
+        template={guiTemplate.template}
+        error={guiTemplate.error}
+        building={guiTemplate.busy}
+        onBuild={() => void guiTemplate.build()}
+      />
     </div>
   );
 }

@@ -138,6 +138,8 @@ impl HostSubagents {
         // dùng chung /tmp/work của cha (guest_cwd rơi về mặc định).
         if let Some(vm_exec) = parent.vm_exec() {
             actor.session.set_vm_exec(vm_exec);
+            // Con dùng chung máy ảo và lease màn hình với cha: chung cờ chặn gui_act.
+            parent.share_gui_input_blocked(&actor.session);
         }
         let mut registry = parent
             .tool_registry()

@@ -273,6 +273,12 @@ pub fn prepare_params(
         ClientMethod::VmStop => typed_params::<windagent_protocol::v3::VmStopParams>(params),
         ClientMethod::VmKill => typed_params::<windagent_protocol::v3::VmKillParams>(params),
         ClientMethod::VmResize => typed_params::<windagent_protocol::v3::VmResizeParams>(params),
+        ClientMethod::VmResources => {
+            typed_params::<windagent_protocol::v3::VmResourcesParams>(params)
+        }
+        ClientMethod::VmResourcesSet => {
+            typed_params::<windagent_protocol::v3::VmResourcesSetParams>(params)
+        }
         ClientMethod::VmSetNetwork => {
             typed_params::<windagent_protocol::v3::VmSetNetworkParams>(params)
         }
@@ -300,6 +306,19 @@ pub fn prepare_params(
         ClientMethod::VmChanges => typed_params::<windagent_protocol::v3::VmChangesParams>(params),
         ClientMethod::VmDiff => typed_params::<windagent_protocol::v3::VmDiffParams>(params),
         ClientMethod::VmSyncLog => typed_params::<windagent_protocol::v3::VmSyncLogParams>(params),
+        ClientMethod::VmDisplayOpen => {
+            typed_params::<windagent_protocol::v3::VmDisplayOpenParams>(params)
+        }
+        ClientMethod::VmDisplayClose => {
+            typed_params::<windagent_protocol::v3::VmDisplayCloseParams>(params)
+        }
+        ClientMethod::VmDisplayStatus => {
+            typed_params::<windagent_protocol::v3::VmDisplayStatusParams>(params)
+        }
+        ClientMethod::VmOrphans => typed_params::<windagent_protocol::v3::VmOrphansParams>(params),
+        ClientMethod::VmGuiTemplate => {
+            typed_params::<windagent_protocol::v3::VmGuiTemplateParams>(params)
+        }
         ClientMethod::SessionSteer => {
             typed_params::<windagent_protocol::v3::SessionSteerParams>(params)
         }

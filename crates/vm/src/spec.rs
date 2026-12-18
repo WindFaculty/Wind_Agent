@@ -40,8 +40,9 @@ impl VmNetworkPreset {
     }
 }
 
-/// Yêu cầu tài nguyên một máy ảo. Đổi vCPU/RAM chỉ áp dụng qua stop + boot
-/// lại trên cùng `scratch.img` và `work\` (nvx không có balloon/hot-resize).
+/// Yêu cầu tài nguyên một máy ảo. Đổi vCPU/RAM tối đa chỉ áp dụng qua stop +
+/// boot lại trên cùng `scratch.img` và `work\`; số vCPU online đổi trực tiếp
+/// qua hotplug của guest agent.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct VmSpec {
     pub processors: u32,
@@ -60,13 +61,46 @@ pub struct VmSpec {
     /// Cổng proxy của host cho preset `ProxyOnly`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub proxy_port: Option<u16>,
+    /// Cổng TCP host-loopback nhận reverse VNC từ guest (màn hình trực tiếp);
+    /// preset `Default` mở thêm đúng cổng này tới gateway.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub screen_port: Option<u16>,
     /// Hạn cứng dung lượng `work\` tính bằng MiB; vượt hạn → kill VM (V5).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub work_quota_mib: Option<u64>,
     /// Ảnh scratch mẫu đã bake toolchain (tùy chọn). Vắng mặt thì dùng
-    /// `ubuntu-smoke-scratch.ext4` của gói nvx rồi `resize2fs` trong guest.
+    /// `ubuntu-smoke-scratch.ext4` của gói nvx (nvx-init tự nới scratch lúc boot).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub scratch_template: Option<std::path::PathBuf>,
+    /// Số vCPU online mong muốn sau khi máy ảo boot lại (hotplug); `None` =
+    /// boot với toàn bộ `processors`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub online_processors: Option<u32>,
+    /// Tự co giãn số vCPU online theo tải CPU của tiến trình OpenVMM. Mặc định bật.
+    #[serde(default = "default_autoscale_cpu")]
+    pub autoscale_cpu: bool,
+    /// Tự co giãn RAM theo mẫu 10 s (tăng 512 MiB khi guest thiếu RAM). Mặc định bật.
+    #[serde(default = "default_autoscale_memory")]
+    pub autoscale_memory: bool,
+    /// Dung lượng RAM tối đa (MiB) dự trữ lúc boot để tăng/giảm RAM khi
+    /// đang chạy; `None` = không dự trữ (RAM cố định = `memory_mib`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub memory_capacity_mib: Option<u64>,
+    /// Cổng TCP host-loopback nhận kết nối ngược của `windagent-guestd`
+    /// (daemon dài hạn trong guest); preset `Default` mở thêm đúng cổng này.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub guestd_port: Option<u16>,
+    /// Phiên có desktop GUI + công cụ GUI cho agent (cần template GUI).
+    #[serde(default)]
+    pub gui: bool,
+}
+
+fn default_autoscale_cpu() -> bool {
+    true
+}
+
+fn default_autoscale_memory() -> bool {
+    true
 }
 
 impl Default for VmSpec {
@@ -81,6 +115,13 @@ impl Default for VmSpec {
             proxy_port: None,
             work_quota_mib: None,
             scratch_template: None,
+            online_processors: None,
+            autoscale_cpu: true,
+            autoscale_memory: true,
+            memory_capacity_mib: None,
+            screen_port: None,
+            guestd_port: None,
+            gui: false,
         }
     }
 }
@@ -88,15 +129,37 @@ impl Default for VmSpec {
 impl VmSpec {
     /// Kiểm tra cơ bản trước khi boot (phát hiện cấu hình vô lý sớm).
     pub fn validate(&self) -> Result<(), String> {
-        if self.processors == 0 || self.processors > 64 {
+        if !matches!(self.processors, 1 | 2 | 4 | 8) {
             return Err(format!(
-                "số vCPU không hợp lệ: {} (1..=64)",
+                "số vCPU không hợp lệ: {} (chỉ nhận 1, 2, 4 hoặc 8)",
+                self.processors
+            ));
+        }
+        if let Some(online) = self.online_processors
+            && (online == 0 || online > self.processors)
+        {
+            return Err(format!(
+                "số vCPU online không hợp lệ: {online} (phải từ 1 đến {})",
                 self.processors
             ));
         }
         if self.memory_mib < 512 || self.memory_mib > 262_144 {
             return Err(format!(
                 "RAM không hợp lệ: {} MiB (512..=262144)",
+                self.memory_mib
+            ));
+        }
+        if !self.memory_mib.is_multiple_of(128) {
+            return Err(format!(
+                "RAM không hợp lệ: {} MiB (phải là bội 128 MiB vì guest hotplug theo khối 128 MiB)",
+                self.memory_mib
+            ));
+        }
+        if let Some(capacity) = self.memory_capacity_mib
+            && (capacity < self.memory_mib || capacity > 262_144 || capacity % 128 != 0)
+        {
+            return Err(format!(
+                "dung lượng RAM tối đa không hợp lệ: {capacity} MiB (bội 128, từ {} đến 262144)",
                 self.memory_mib
             ));
         }
@@ -202,6 +265,78 @@ mod tests {
             ..proxy
         };
         assert!(proxy_ok.validate().is_ok());
+    }
+
+    #[test]
+    fn validate_chi_nhan_vcpu_1_2_4_8() {
+        for good in [1u32, 2, 4, 8] {
+            let spec = VmSpec {
+                processors: good,
+                ..VmSpec::default()
+            };
+            assert!(spec.validate().is_ok(), "{good} phải hợp lệ");
+        }
+        for bad in [0u32, 3, 5, 6, 7, 16, 64] {
+            let spec = VmSpec {
+                processors: bad,
+                ..VmSpec::default()
+            };
+            let error = spec.validate().expect_err("phải từ chối");
+            assert!(
+                error.contains("1, 2, 4 hoặc 8"),
+                "thông báo tiếng Việt rõ ràng: {error}"
+            );
+        }
+    }
+
+    #[test]
+    fn validate_online_processors_trong_khoang_1_den_processors() {
+        let ok = VmSpec {
+            processors: 4,
+            online_processors: Some(3),
+            ..VmSpec::default()
+        };
+        assert!(ok.validate().is_ok());
+        let zero = VmSpec {
+            processors: 4,
+            online_processors: Some(0),
+            ..VmSpec::default()
+        };
+        assert!(zero.validate().is_err());
+        let too_many = VmSpec {
+            processors: 4,
+            online_processors: Some(5),
+            ..VmSpec::default()
+        };
+        assert!(too_many.validate().is_err());
+    }
+
+    #[test]
+    fn validate_tu_choi_ram_khong_boi_128() {
+        let bad = VmSpec {
+            memory_mib: 1000,
+            ..VmSpec::default()
+        };
+        let error = bad.validate().expect_err("1000 MiB không phải bội 128");
+        assert!(error.contains("bội 128"), "thông báo rõ: {error}");
+        let ok = VmSpec {
+            memory_mib: 1024,
+            ..VmSpec::default()
+        };
+        assert!(ok.validate().is_ok());
+    }
+
+    #[test]
+    fn spec_cu_thieu_field_moi_dung_mac_dinh_autoscale_bat() {
+        let mut encoded = serde_json::to_value(VmSpec::default()).expect("serialize");
+        let object = encoded.as_object_mut().expect("object");
+        object.remove("online_processors");
+        object.remove("autoscale_cpu");
+        object.remove("autoscale_memory");
+        let loaded: VmSpec = serde_json::from_value(encoded).expect("deserialize old spec");
+        assert_eq!(loaded.online_processors, None);
+        assert!(loaded.autoscale_cpu);
+        assert!(loaded.autoscale_memory);
     }
 
     #[test]

@@ -7,25 +7,44 @@
 //! Desktop/runtime-host là khung điều khiển; crate này bọc vòng đời, thực
 //! thi, mạng và hạn mức của máy ảo.
 
+pub mod admission;
 pub mod error;
 pub mod export;
+pub mod gui_session;
+pub mod gui_template;
 pub mod manager;
 pub mod manifest;
 pub mod network;
+pub mod orphans;
 pub mod paths;
 pub mod runtime;
 pub mod saved;
+pub mod sparse;
 pub mod spec;
 pub mod winproc;
 
+pub use admission::{
+    ADMISSION_ENV, AdmissionPolicy, AdmissionRefusal, HostMemory, VmRequest, VmUsage,
+    admission_decision,
+};
 pub use error::{VmError, VmResult};
 pub use export::ShareSpec;
 pub use manager::{
-    ExecCommand, ExecCommandResult, ExecHooks, ExecOutcome, ProcessInfo, VmManager,
-    parse_process_probe,
+    ExecCommand, ExecCommandResult, ExecHooks, ExecOutcome, MEMORY_BLOCK_BYTES, MemoryPlanStep,
+    ProcessInfo, VmManager, VmResourceState, memory_plan, memory_plugged_target,
+    parse_process_probe, service_spec, service_spec_with_env,
 };
 pub use manifest::{FileSig, HostManifest, MergeReport, WorkChange, WorkChangeKind};
+pub use nvx::host::agent::{
+    MemoryAction, MemoryChange, ResourceRequest, ServiceReply, ServiceRequest, ServiceSpec,
+    ServiceState,
+};
+pub use nvx::host::vmm::{MemoryState, expansion_ranges};
+pub use orphans::{Orphan, OrphanHost, OrphanKind};
 pub use paths::{SessionPaths, VmRoot};
 pub use saved::{SavedFile, load_saved_vm, save_saved_vm};
 pub use spec::{VmNetworkPreset, VmSessionRecord, VmSpec, VmState, VmStatus};
-pub use winproc::{QuotaDecision, dir_size_bytes, disk_free_bytes, quota_decision};
+pub use winproc::{
+    HostProcess, QuotaDecision, dir_disk_bytes, dir_size_bytes, disk_free_bytes, host_memory,
+    list_processes, quota_decision, terminate_process,
+};
