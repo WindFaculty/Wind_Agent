@@ -588,14 +588,25 @@ fn budget_period_str(period: BudgetPeriod) -> &'static str {
 }
 
 /// Stable identity of a budget, used for approval action keys and one-shot
-/// exemption matching: `budget:{scope}:{scope_id|}|{period}|{limit_usd}`.
+/// exemption matching:
+/// `budget:{id}:{scope}:{scope_id|}|{provider_id|}|{period}|{period_key}|{limit_usd}`.
 #[must_use]
 pub fn budget_identity(budget: &Budget) -> String {
+    budget_identity_at(budget, &period_key(budget.period))
+}
+
+fn budget_identity_at(budget: &Budget, period_key: &str) -> String {
     format!(
-        "budget:{}:{}|{}|{}",
+        "budget:{}:{}:{}|{}|{}|{}|{}",
+        budget.id,
         budget_scope_str(budget.scope),
         budget.scope_id.as_deref().unwrap_or(""),
+        budget
+            .provider_id
+            .as_ref()
+            .map_or("", |provider| provider.as_str()),
         budget_period_str(budget.period),
+        period_key,
         budget.limit_usd
     )
 }
@@ -616,8 +627,9 @@ pub const fn budget_scope_rank(scope: BudgetScope) -> u8 {
 }
 
 fn scoped_budget_matches(scope_id: Option<&str>, target: Option<&str>) -> bool {
-    // No scope_id on a scoped budget means it applies to nothing (fail
-    // closed for that budget's intent: it never binds or charges a call).
+    // Settings validation rejects scoped budgets without `scope_id` and legacy
+    // settings are sanitized at load; a raw budget with none matches nothing
+    // instead of silently charging every call.
     matches!((scope_id, target), (Some(left), Some(right)) if left == right)
 }
 
@@ -986,6 +998,33 @@ mod tests {
             )
             .is_none()
         );
+        // A different budget id or a previous period bucket never exempts it.
+        let mut other_id = department.clone();
+        other_id.id = "dept-other".to_string();
+        assert!(
+            budget_denied(
+                std::slice::from_ref(&department),
+                &ledger,
+                &provider,
+                true,
+                Some(&scope),
+                0,
+                &[budget_identity(&other_id)]
+            )
+            .is_some()
+        );
+        assert!(
+            budget_denied(
+                std::slice::from_ref(&department),
+                &ledger,
+                &provider,
+                true,
+                Some(&scope),
+                0,
+                &[budget_identity_at(&department, "1999-01-01")]
+            )
+            .is_some()
+        );
 
         // Every applicable budget is checked; the reported denial is the
         // narrowest scope (Department over Total) regardless of list order.
@@ -1043,15 +1082,47 @@ mod tests {
     }
 
     #[test]
-    fn budget_identity_formats_scope_scope_id_period_and_limit() {
+    fn budget_identity_formats_id_scope_provider_period_bucket_and_limit() {
         let mut department = budget("dept", BudgetScope::Department, Some("eng"));
         department.period = BudgetPeriod::Day;
         department.limit_usd = "50".to_string();
-        assert_eq!(budget_identity(&department), "budget:department:eng|day|50");
+        assert_eq!(
+            budget_identity(&department),
+            format!(
+                "budget:dept:department:eng||day|{}|50",
+                period_key(BudgetPeriod::Day)
+            )
+        );
         let mut employee = budget("emp", BudgetScope::Employee, None);
         employee.period = BudgetPeriod::Month;
         employee.limit_usd = "5".to_string();
-        assert_eq!(budget_identity(&employee), "budget:employee:|month|5");
+        assert_eq!(
+            budget_identity(&employee),
+            format!(
+                "budget:emp:employee:||month|{}|5",
+                period_key(BudgetPeriod::Month)
+            )
+        );
+    }
+
+    #[test]
+    fn budget_identity_distinguishes_id_provider_and_period_bucket() {
+        let mut openai = budget("providers", BudgetScope::Provider, None);
+        openai.provider_id = Some(ProviderId::from("openai"));
+        let mut openrouter = openai.clone();
+        openrouter.provider_id = Some(ProviderId::from("openrouter"));
+        let mut renamed = openai.clone();
+        renamed.id = "providers-2".to_string();
+        assert_ne!(budget_identity(&openai), budget_identity(&openrouter));
+        assert_ne!(budget_identity(&openai), budget_identity(&renamed));
+        assert_ne!(
+            budget_identity(&openai),
+            budget_identity_at(&openai, "2099-01-02")
+        );
+        assert!(
+            budget_identity(&openai).contains(&period_key(BudgetPeriod::Day)),
+            "identity must pin the concrete period bucket"
+        );
     }
 
     #[test]

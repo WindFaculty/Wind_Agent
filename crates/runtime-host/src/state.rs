@@ -33,8 +33,8 @@ use windagent_protocol::{
     Profile,
     redaction::{redact_secrets, register_secret},
     v3::{
-        BrowserUpdate, CallId, ErrorCode, HostSettings, ModelRef, ProviderId, SafeU64, SessionId,
-        StorageMode, WorkspaceId,
+        BrowserUpdate, Budget, BudgetScope, CallId, ErrorCode, HostSettings, ModelRef, ProviderId,
+        SafeU64, SessionId, StorageMode, WorkspaceId,
     },
 };
 use windagent_store::{
@@ -1404,11 +1404,35 @@ fn workspaces_path(root: &ProfileRoot) -> PathBuf {
     root.config_dir().join(WORKSPACES_FILE)
 }
 
+/// A scoped budget without `scope_id` cannot match any spend scope.
+fn scoped_budget_without_scope_id(budget: &Budget) -> bool {
+    matches!(
+        budget.scope,
+        BudgetScope::Department | BudgetScope::Project | BudgetScope::Employee | BudgetScope::Task
+    ) && budget
+        .scope_id
+        .as_deref()
+        .is_none_or(|scope_id| scope_id.trim().is_empty())
+}
+
 pub fn load_settings(root: &ProfileRoot) -> HostSettings {
     let path = settings_path(root);
     match fs::read_to_string(&path) {
         Ok(raw) => match serde_json::from_str::<HostSettings>(&raw) {
-            Ok(settings) => settings,
+            Ok(mut settings) => {
+                settings.budgets.retain(|budget| {
+                    if scoped_budget_without_scope_id(budget) {
+                        eprintln!(
+                            "windagent-runtime-host: ignoring budget '{}': scope {:?} requires scope_id",
+                            budget.id, budget.scope
+                        );
+                        false
+                    } else {
+                        true
+                    }
+                });
+                settings
+            }
             Err(error) => {
                 eprintln!(
                     "windagent-runtime-host: settings file is invalid ({error}); using defaults"
@@ -1494,6 +1518,12 @@ pub fn validate_settings(settings: &HostSettings) -> Result<(), String> {
     for budget in &settings.budgets {
         if budget.id.trim().is_empty() {
             return Err("budget.id không được rỗng".to_string());
+        }
+        if scoped_budget_without_scope_id(budget) {
+            return Err(format!(
+                "budget {} thiếu scope_id cho phạm vi {:?}",
+                budget.id, budget.scope
+            ));
         }
         if !non_negative_decimal(&budget.limit_usd) {
             return Err(format!("budget {} limit_usd không hợp lệ", budget.id));
@@ -1779,6 +1809,66 @@ mod tests {
             .expect("web_search")
             .max_results = SafeU64::new(8);
         assert!(validate_settings(&settings).is_ok());
+    }
+
+    #[test]
+    fn settings_validation_rejects_scoped_budgets_without_scope_id() {
+        let mut settings = default_settings();
+        for scope in [
+            BudgetScope::Department,
+            BudgetScope::Project,
+            BudgetScope::Employee,
+            BudgetScope::Task,
+        ] {
+            settings.budgets = vec![Budget {
+                id: "scoped".to_string(),
+                scope,
+                provider_id: None,
+                scope_id: None,
+                period: BudgetPeriod::Day,
+                limit_usd: "5".to_string(),
+            }];
+            let error = validate_settings(&settings).expect_err("missing scope_id must reject");
+            assert!(error.contains("scope_id"), "{scope:?}: {error}");
+            settings.budgets[0].scope_id = Some("  ".to_string());
+            assert!(validate_settings(&settings).is_err(), "{scope:?}");
+            settings.budgets[0].scope_id = Some("eng".to_string());
+            assert!(validate_settings(&settings).is_ok(), "{scope:?}");
+        }
+    }
+
+    #[test]
+    fn load_settings_ignores_legacy_scoped_budgets_without_scope_id() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = ProfileRoot::new(dir.path().join("profile"));
+        fs::create_dir_all(root.config_dir()).unwrap();
+        let mut settings = default_settings();
+        settings.budgets = vec![
+            Budget {
+                id: "legacy".to_string(),
+                scope: BudgetScope::Department,
+                provider_id: None,
+                scope_id: None,
+                period: BudgetPeriod::Day,
+                limit_usd: "5".to_string(),
+            },
+            Budget {
+                id: "kept".to_string(),
+                scope: BudgetScope::Total,
+                provider_id: None,
+                scope_id: None,
+                period: BudgetPeriod::Day,
+                limit_usd: "10".to_string(),
+            },
+        ];
+        fs::write(
+            settings_path(&root),
+            serde_json::to_string(&settings).unwrap(),
+        )
+        .unwrap();
+        let loaded = load_settings(&root);
+        assert_eq!(loaded.budgets.len(), 1);
+        assert_eq!(loaded.budgets[0].id, "kept");
     }
 
     #[test]

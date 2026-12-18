@@ -100,8 +100,9 @@ fn sha256_hex(input: &str) -> String {
     hex
 }
 
-/// Stable action key for a budget-park approval:
-/// `sha256_hex("budget:{scope}:{scope_id|}|{period}|{limit_usd}")`.
+/// Stable action key for a budget-park approval: the SHA-256 of
+/// [`windagent_gateway::budget::budget_identity`] (budget id, scope,
+/// provider, and concrete period bucket).
 pub(crate) fn budget_action_key(budget: &Budget) -> String {
     sha256_hex(&windagent_gateway::budget::budget_identity(budget))
 }
@@ -802,6 +803,31 @@ impl BackgroundExecutor {
         if !owns_claim(&state, &run, &token) {
             return None;
         }
+        let settings = state.settings_snapshot();
+        // One approval exempts exactly one retried attempt: keep the keys for
+        // this attempt's guard, then consume them from the stored run so a
+        // later attempt parks again for a fresh approval.
+        let mut approved_budget_identities = Vec::new();
+        let mut consumed_budget_keys = Vec::new();
+        for budget in &settings.budgets {
+            let action_key = budget_action_key(budget);
+            if run.preapproved_keys.contains(&action_key) {
+                approved_budget_identities.push(windagent_gateway::budget::budget_identity(budget));
+                consumed_budget_keys.push(action_key);
+            }
+        }
+        if !consumed_budget_keys.is_empty()
+            && let Err(error) = state.scheduler.store().consume_preapproved_keys(
+                &run.id,
+                &token,
+                &consumed_budget_keys,
+            )
+        {
+            state.log.log(
+                "budget_approval_consume_failed",
+                json!({ "run_id": run.id.as_str(), "error": error.to_string() }),
+            );
+        }
         // Company runs: claim a task for the resolved employee BEFORE
         // any workspace/session work. Resolution order (Phase 4):
         // schedule `employee_id` column, then the legacy prompt
@@ -888,7 +914,6 @@ impl BackgroundExecutor {
                 })
             }
         };
-        let settings = state.settings_snapshot();
         let background = settings.background.clone().unwrap_or_default();
         let cap_turns = run
             .per_run_max_turns
@@ -1171,12 +1196,6 @@ impl BackgroundExecutor {
             None => run.mcp_servers.clone(),
         };
 
-        let approved_budget_identities = settings
-            .budgets
-            .iter()
-            .filter(|budget| run.preapproved_keys.contains(&budget_action_key(budget)))
-            .map(windagent_gateway::budget::budget_identity)
-            .collect();
         let guard = Arc::new(HostBackgroundGuard {
             state: Arc::downgrade(&state),
             run_id: run.id.clone(),
@@ -2995,19 +3014,33 @@ mod tests {
         let budget = budget_fixture();
         let pending = budget_pending(&budget, "hết ngân sách");
         assert_eq!(pending.category, PermissionCategory::Budget);
-        assert_eq!(
-            pending.action_key, "fdfe6790ba284bffb500ab604540e0d1f3629a13bf49c793280112e747b16ec1",
-            "sha256 of budget:department:eng|day|50"
+        assert_eq!(pending.action_key, budget_action_key(&budget));
+        let identity = windagent_gateway::budget::budget_identity(&budget);
+        assert!(
+            identity.starts_with("budget:dept:department:eng||day|"),
+            "{identity}"
+        );
+        assert!(
+            identity.contains(&windagent_gateway::budget::period_key(
+                windagent_protocol::v3::BudgetPeriod::Day
+            )),
+            "identity must pin the concrete period bucket: {identity}"
         );
         // Same inputs yield the same key regardless of the reason text.
         let repeated = budget_pending(&budget_fixture(), "ngân sách đã cạn");
         assert_eq!(pending.action_key, repeated.action_key);
-        // Changed limit yields a different key.
+        // Changed limit or budget id yields a different key.
         let mut changed = budget_fixture();
         changed.limit_usd = "51".to_string();
         assert_ne!(
             pending.action_key,
             budget_pending(&changed, "hết ngân sách").action_key
+        );
+        let mut renamed = budget_fixture();
+        renamed.id = "dept-2".to_string();
+        assert_ne!(
+            pending.action_key,
+            budget_pending(&renamed, "hết ngân sách").action_key
         );
     }
 

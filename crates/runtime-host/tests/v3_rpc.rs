@@ -471,6 +471,27 @@ fn m2_settings_validation_rejects_out_of_range_values() {
     let rejected = host.request(4, "settings/update", json!({ "settings": negative_budget }));
     assert_eq!(error_data_code(&rejected), "invalid_params", "{rejected}");
 
+    let mut scoped_without_scope_id = settings.clone();
+    scoped_without_scope_id["budgets"] = json!([{
+        "id": "eng",
+        "scope": "department",
+        "period": "day",
+        "limit_usd": "5"
+    }]);
+    let rejected = host.request(
+        8,
+        "settings/update",
+        json!({ "settings": scoped_without_scope_id }),
+    );
+    assert_eq!(error_data_code(&rejected), "invalid_params", "{rejected}");
+    assert!(
+        rejected
+            .pointer("/error/message")
+            .and_then(Value::as_str)
+            .is_some_and(|message| message.contains("scope_id")),
+        "{rejected}"
+    );
+
     let mut quick_deadline = settings.clone();
     quick_deadline["auto_model"] = json!({
         "deadline_ms": 49,

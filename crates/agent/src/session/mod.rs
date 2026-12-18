@@ -1766,6 +1766,11 @@ impl Session {
     {
         let model = self.summary_model()?;
         let policy = self.context_policy()?;
+        let spend_scope = self.spend_scope();
+        let budget_exemptions = self
+            .background_guard()
+            .map(|guard| guard.approved_budget_identities())
+            .unwrap_or_default();
         if policy.profile != crate::context::ContextProfile::Autonomous {
             let previous_summary = previous.map(|record| record.summary.as_str());
             return summary_with_overflow_retry(
@@ -1774,6 +1779,8 @@ impl Session {
                 previous_summary,
                 &plan.source_items,
                 self.is_background(),
+                spend_scope,
+                budget_exemptions,
                 cancel,
             )
             .await
@@ -1802,6 +1809,8 @@ impl Session {
             system,
             messages,
             self.is_background(),
+            spend_scope,
+            budget_exemptions,
             cancel,
             before_bytes,
             tail_bytes,
@@ -4183,12 +4192,15 @@ impl Session {
 /// rejects it as too long: drop the oldest 25% of the remaining source
 /// items (at least one) and retry, at most 4 attempts in total. Any other
 /// error returns immediately.
+#[allow(clippy::too_many_arguments)]
 async fn summary_with_overflow_retry<G>(
     gateway: &G,
     model: ModelRef,
     previous: Option<&str>,
     source_items: &[(u64, Item)],
     background: bool,
+    spend_scope: Option<windagent_gateway::SpendScope>,
+    budget_exemptions: Vec<String>,
     cancel: &CancellationToken,
 ) -> Result<String, GatewayError>
 where
@@ -4197,13 +4209,15 @@ where
     const MAX_ATTEMPTS: usize = 4;
     let mut source: Vec<(u64, Item)> = source_items.to_vec();
     for attempt in 0..MAX_ATTEMPTS {
-        let request = crate::context::summary_request(
+        let mut request = crate::context::summary_request(
             new_call_id(),
             model.clone(),
             previous,
             &source,
             background,
         );
+        request.spend_scope = spend_scope.clone();
+        request.budget_exemptions = budget_exemptions.clone();
         match crate::loop_::collect_summary_typed(gateway, request, cancel).await {
             Ok(summary) => return Ok(summary),
             Err(error)
@@ -4232,6 +4246,8 @@ async fn summary_with_validation_retry<G>(
     system: String,
     messages: Vec<Message>,
     background: bool,
+    spend_scope: Option<windagent_gateway::SpendScope>,
+    budget_exemptions: Vec<String>,
     cancel: &CancellationToken,
     before_bytes: u64,
     tail_bytes: u64,
@@ -4245,7 +4261,7 @@ where
     let mut validation_retried = false;
     let mut overflow_attempts = 0usize;
     loop {
-        let request = crate::context::summary_request_on_prefix(
+        let mut request = crate::context::summary_request_on_prefix(
             new_call_id(),
             model.clone(),
             system.clone(),
@@ -4253,6 +4269,8 @@ where
             &instruction,
             background,
         );
+        request.spend_scope = spend_scope.clone();
+        request.budget_exemptions = budget_exemptions.clone();
         match crate::loop_::collect_summary_typed(gateway, request, cancel).await {
             Ok(summary) => {
                 let headings_ok = crate::context::summary_has_required_headings(&summary);

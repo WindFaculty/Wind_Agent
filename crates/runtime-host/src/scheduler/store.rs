@@ -1736,6 +1736,48 @@ impl SchedulerStore {
         Ok(DecideOutcome::Approved)
     }
 
+    /// Removes consumed one-shot approval keys from a claimed running run.
+    /// Other pre-approved keys (tool permissions) stay intact.
+    pub fn consume_preapproved_keys(
+        &self,
+        run_id: &RunId,
+        claim_token: &str,
+        keys: &[String],
+    ) -> StoreResult<bool> {
+        if keys.is_empty() {
+            return Ok(false);
+        }
+        let mut conn = self.lock()?;
+        let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let keys_text: Option<String> = tx
+            .query_row(
+                "SELECT preapproved_keys FROM runs \
+                 WHERE id=?1 AND state='running' AND claim_token=?2",
+                params![run_id.as_str(), claim_token],
+                |row| row.get(0),
+            )
+            .optional()?;
+        let Some(keys_text) = keys_text else {
+            return Ok(false);
+        };
+        let existing: Vec<String> = serde_json::from_str(&keys_text).unwrap_or_default();
+        let remaining: Vec<String> = existing
+            .into_iter()
+            .filter(|key| !keys.contains(key))
+            .collect();
+        let changed = tx.execute(
+            "UPDATE runs SET preapproved_keys=?3 \
+             WHERE id=?1 AND state='running' AND claim_token=?2",
+            params![
+                run_id.as_str(),
+                claim_token,
+                serde_json::to_string(&remaining).unwrap_or_default(),
+            ],
+        )?;
+        tx.commit()?;
+        Ok(changed == 1)
+    }
+
     pub fn count_runs_by_state(&self) -> StoreResult<std::collections::BTreeMap<RunState, u64>> {
         let conn = self.lock()?;
         let mut stmt = conn.prepare("SELECT state, COUNT(*) FROM runs GROUP BY state")?;
@@ -4226,6 +4268,49 @@ mod company_tests {
             !store
                 .has_passing_eval_run(&EmployeeId::from("emp-1"), "v2")
                 .unwrap()
+        );
+    }
+
+    #[test]
+    fn consume_preapproved_keys_removes_only_consumed_keys_of_claimed_run() {
+        let (store, _dir) = open_store();
+        let schedule = sample_schedule("sched-budget");
+        store.insert_schedule(&schedule).unwrap();
+        let mut run =
+            RunRow::from_schedule(&schedule, RunId::new("run-budget"), 1_000, false, 1_000);
+        run.preapproved_keys = vec!["budget-key".to_string(), "perm-key".to_string()];
+        store.insert_run(&run).unwrap();
+        assert!(store.claim_run(&run.id, "tok", 1_000, 9_999).unwrap());
+
+        let consumed = vec!["budget-key".to_string()];
+        assert!(
+            !store
+                .consume_preapproved_keys(&run.id, "wrong", &consumed)
+                .unwrap()
+        );
+        assert_eq!(
+            store.get_run(&run.id).unwrap().unwrap().preapproved_keys,
+            vec!["budget-key", "perm-key"]
+        );
+
+        assert!(
+            store
+                .consume_preapproved_keys(&run.id, "tok", &consumed)
+                .unwrap()
+        );
+        assert_eq!(
+            store.get_run(&run.id).unwrap().unwrap().preapproved_keys,
+            vec!["perm-key"]
+        );
+        // A future attempt sees the permission approval but not the budget one.
+        assert!(
+            store
+                .consume_preapproved_keys(&run.id, "tok", &consumed)
+                .unwrap()
+        );
+        assert_eq!(
+            store.get_run(&run.id).unwrap().unwrap().preapproved_keys,
+            vec!["perm-key"]
         );
     }
 }

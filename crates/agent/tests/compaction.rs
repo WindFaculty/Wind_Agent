@@ -609,3 +609,104 @@ async fn failed_summary_continues_with_hard_projection() {
         "số lần thử tóm tắt có giới hạn, được {summary_calls}"
     );
 }
+
+struct BudgetExemptGuard;
+
+impl windagent_agent::BackgroundGuard for BudgetExemptGuard {
+    fn on_decision<'a>(
+        &'a self,
+        _session: &'a windagent_agent::Session,
+        _action: &'a windagent_policy::Action,
+        _decision: &'a windagent_policy::Decision,
+        _args: &'a serde_json::Value,
+        _tool: &'a str,
+    ) -> futures_util::future::BoxFuture<'a, windagent_agent::BackgroundVerdict> {
+        Box::pin(async { windagent_agent::BackgroundVerdict::Allow })
+    }
+
+    fn approved_budget_identities(&self) -> Vec<String> {
+        vec!["budget:exempt".to_string()]
+    }
+}
+
+fn company_context() -> windagent_agent::CompanyContext {
+    windagent_agent::CompanyContext {
+        text: "## Company\nGoal: ship it.".to_string(),
+        department_id: Some("eng".to_string()),
+        project_id: Some("proj-1".to_string()),
+        employee_id: Some("eng-1".to_string()),
+        task_id: Some("task-1".to_string()),
+        goal_id: Some("goal-1".to_string()),
+        mcp_servers: Vec::new(),
+        acp_agents: Vec::new(),
+    }
+}
+
+fn assert_company_summary_budget_context(request: &windagent_gateway::ModelRequest) {
+    let scope = request
+        .spend_scope
+        .as_ref()
+        .expect("summary request carries the company spend scope");
+    assert_eq!(scope.department_id.as_deref(), Some("eng"));
+    assert_eq!(scope.project_id.as_deref(), Some("proj-1"));
+    assert_eq!(scope.employee_id.as_deref(), Some("eng-1"));
+    assert_eq!(scope.task_id.as_deref(), Some("task-1"));
+    assert_eq!(scope.goal_id.as_deref(), Some("goal-1"));
+    assert_eq!(request.budget_exemptions, vec!["budget:exempt".to_string()]);
+}
+
+fn company_summary_session(session: &Arc<windagent_agent::Session>) {
+    session.set_company_context(company_context());
+    session.set_background_options(windagent_agent::BackgroundOptions {
+        guard: Arc::new(BudgetExemptGuard),
+        step_limit: 8,
+        token_limit: 0,
+        usage: Arc::default(),
+    });
+}
+
+#[tokio::test]
+async fn summary_request_of_company_session_carries_spend_scope_and_exemptions() {
+    let fixture = fixture(&[("note.txt", "hello\n")]);
+    let (session, _sink) = new_session(&fixture, "mock-1").await;
+    let gateway = ScriptedGateway::new();
+    seed_history(&session, &gateway).await;
+    company_summary_session(&session);
+
+    let before = gateway.call_count();
+    gateway.push(text_reply("TÓM TẮT"));
+    session
+        .compact_now(Arc::new(gateway.clone()))
+        .await
+        .expect("compact")
+        .expect("compaction");
+    let requests = gateway.requests();
+    assert_eq!(requests.len(), before + 1);
+    assert!(requests[before].tools.is_empty(), "summary request");
+    assert_company_summary_budget_context(&requests[before]);
+}
+
+#[tokio::test]
+async fn autonomous_summary_request_of_company_session_carries_spend_scope() {
+    let fixture = fixture(&[("note.txt", "hello\n")]);
+    let (session, _sink) = new_session(&fixture, "mock-1").await;
+    let gateway = ScriptedGateway::new();
+    seed_history(&session, &gateway).await;
+    company_summary_session(&session);
+    session
+        .set_mode(SessionMode::Autonomous, ModeSource::User)
+        .await
+        .expect("autonomous");
+
+    let before = gateway.call_count();
+    gateway.push(text_reply(&headed_summary("đọc tệp")));
+    session
+        .compact_now(Arc::new(gateway.clone()))
+        .await
+        .expect("compact")
+        .expect("compaction");
+    let requests = gateway.requests();
+    assert_eq!(requests.len(), before + 1);
+    assert!(requests[before].tools.is_empty(), "summary request");
+    assert_company_summary_budget_context(&requests[before]);
+}

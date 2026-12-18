@@ -18,9 +18,9 @@ use windagent_protocol::v3::{
     OllamaPullParams, OllamaPullResult, OllamaStatusParams, PROVIDERS_LIST, PROVIDERS_REMOVE,
     PROVIDERS_TEST, PROVIDERS_UPSERT, ProviderId, ProviderInfo, ProvidersListParams,
     ProvidersListResult, ProvidersRemoveParams, ProvidersRemoveResult, ProvidersTestParams,
-    ProvidersUpsertParams, ProvidersUpsertResult, SETTINGS_GET, SETTINGS_UPDATE, SettingsGetParams,
-    SettingsGetResult, SettingsUpdateParams, SettingsUpdateResult, USAGE_SUMMARY, UsageGroup,
-    UsageSummaryParams, UsageSummaryResult,
+    ProvidersUpsertParams, ProvidersUpsertResult, RpcError, SETTINGS_GET, SETTINGS_UPDATE,
+    SettingsGetParams, SettingsGetResult, SettingsUpdateParams, SettingsUpdateResult,
+    USAGE_SUMMARY, UsageGroup, UsageSummaryParams, UsageSummaryResult,
 };
 use windagent_store::{AuditKind, AuditRecord, Sha256Hex};
 
@@ -101,7 +101,7 @@ pub(crate) fn register_settings(router: &mut Router) {
     router.register(SETTINGS_GET, "settings", |ctx, params| {
         Box::pin(settings_get(ctx, params))
     });
-    router.register(SETTINGS_UPDATE, "settings", |ctx, params| {
+    router.register_detailed(SETTINGS_UPDATE, "settings", |ctx, params| {
         Box::pin(settings_update(ctx, params))
     });
 }
@@ -716,11 +716,15 @@ async fn settings_get(ctx: Arc<HostContext>, params: Value) -> HandlerResult {
     })
 }
 
-async fn settings_update(ctx: Arc<HostContext>, params: Value) -> HandlerResult {
-    let params: SettingsUpdateParams = parse(params)?;
+async fn settings_update(ctx: Arc<HostContext>, params: Value) -> Result<Value, RpcError> {
+    let params: SettingsUpdateParams = parse(params).map_err(RpcError::from_code)?;
     let state = ctx.state();
     let _guard = state.settings_lock.lock().await;
-    crate::state::validate_settings(&params.settings).map_err(|_| ErrorCode::InvalidParams)?;
+    crate::state::validate_settings(&params.settings).map_err(|message| {
+        let mut error = RpcError::from_code(ErrorCode::InvalidParams);
+        error.message = message;
+        error
+    })?;
     for model in [
         params.settings.default_model.as_ref(),
         params.settings.summary_model.as_ref(),
@@ -746,10 +750,12 @@ async fn settings_update(ctx: Arc<HostContext>, params: Value) -> HandlerResult 
                     .flatten()
             }),
     ) {
-        super::validate_model(state, model).await?;
+        super::validate_model(state, model)
+            .await
+            .map_err(RpcError::from_code)?;
     }
     crate::state::save_settings(&state.profile_root, &params.settings)
-        .map_err(|_| ErrorCode::Internal)?;
+        .map_err(|_| RpcError::from_code(ErrorCode::Internal))?;
     state.gateway.configure_model_selection(
         &params.settings.disabled_models,
         &params.settings.enabled_paid_models,
@@ -833,6 +839,7 @@ async fn settings_update(ctx: Arc<HostContext>, params: Value) -> HandlerResult 
     to_value(SettingsUpdateResult {
         settings: params.settings,
     })
+    .map_err(RpcError::from_code)
 }
 
 async fn agents_list(ctx: Arc<HostContext>, params: Value) -> HandlerResult {
