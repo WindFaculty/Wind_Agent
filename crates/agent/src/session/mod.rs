@@ -9,19 +9,21 @@ use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use futures_util::FutureExt as _;
 use futures_util::future::{BoxFuture, Shared};
-use windagent_gateway::{CredentialSource, DecisionClient, Gateway, ModelGateway, ToolSpec};
+use windagent_gateway::{
+    CredentialSource, DecisionClient, Gateway, GatewayError, Message, ModelGateway, ToolSpec,
+};
 use windagent_policy::{Decision, Rules, action_hash, evaluate};
 use windagent_protocol::v3::{
     BrowserSettings, CallId, ChangeSetFileChange, ChangeSource, CheckpointKind, ContentBlock,
-    ErrorCode, HunkId, ItemId, ModeSource, ModelRef, PermissionCategory, PermissionDecision,
-    PermissionExpiry, PermissionResolvedBy, PlanExecutePlace, Protocol, RequestId, RewindScope,
-    SafeU64, SessionId, SessionItem, SessionMode, SessionUpdate, SessionUpdateNotification,
-    SkillsSettings, ToolCallId, TurnId, TurnState, VersionToken, WebSearchSettings, WorkspaceId,
-    WorkspaceUpdate,
+    ContextSettings, ErrorCode, HunkId, ItemId, ModeSource, ModelRef, PermissionCategory,
+    PermissionDecision, PermissionExpiry, PermissionResolvedBy, PlanExecutePlace, Protocol,
+    RequestId, RewindScope, SafeU64, SessionId, SessionItem, SessionMode, SessionUpdate,
+    SessionUpdateNotification, SkillsSettings, ToolCallId, TurnId, TurnState, VersionToken,
+    WebSearchSettings, WorkspaceId, WorkspaceUpdate,
 };
 use windagent_store::eventlog::{
     BrowserStep as StoredBrowserStep, ChangeSetFileEntry,
@@ -42,7 +44,9 @@ use windagent_workspace::registry::Workspace;
 use windagent_workspace::{ChangeSet, WorkspaceError};
 
 use crate::checkpoint::CheckpointService;
-use crate::context::{CompactionRecord, TokenState, apply_rewound};
+use crate::context::{
+    CompactionRecord, ContextPolicy, ProjectionLevel, ProjectionState, TokenState, apply_rewound,
+};
 use crate::hooks::{NoopToolHookRunner, ToolHookRunner};
 use crate::permission::PermissionBroker;
 use crate::plan::{ProposedPlanRecord, SpecRecord};
@@ -59,8 +63,98 @@ use tokio_util::sync::CancellationToken;
 pub const SNAPSHOT_PAGE_LIMIT: usize = 500;
 /// Default maximum model steps per turn.
 pub const DEFAULT_MAX_STEPS: usize = 200;
+/// Default per-step retry budget for transient agent stream errors: zero, so
+/// an interactive turn fails immediately and the user decides. Hosts opt in
+/// with `set_stream_retry_budget` (runtime-host reads
+/// `WINDAGENT_AGENT_STREAM_RETRY_BUDGET_SECS`; the benchmark sets 900 s).
+pub const DEFAULT_STREAM_RETRY_BUDGET: Duration = Duration::ZERO;
+/// Default exponential backoff base for agent stream retries (10 s).
+pub const DEFAULT_STREAM_RETRY_BASE: Duration = Duration::from_secs(10);
+/// Default exponential backoff cap for agent stream retries (300 s).
+pub const DEFAULT_STREAM_RETRY_CAP: Duration = Duration::from_secs(300);
 /// Resume note required by DES-G3-035.
 pub const RESUME_NOTE: &str = "Lượt trước bị gián đoạn; kiểm tra trạng thái tệp trước khi tiếp tục";
+/// Env var enabling the autonomous finish gate + budget block for sessions
+/// created/loaded while it is set (Brief I); `1`/`true`/`yes`/`on` count.
+/// In-process callers use [`Session::set_finish_gate`] instead.
+pub const FINISH_GATE_ENV: &str = "WINDAGENT_FINISH_GATE";
+/// Env var with the per-turn wall-clock budget in seconds for sessions
+/// created/loaded while it is set (Brief I); shown as minutes left in the
+/// budget block. In-process callers use [`Session::set_turn_deadline_secs`].
+pub const TURN_DEADLINE_ENV: &str = "WINDAGENT_TURN_DEADLINE_SECS";
+
+fn finish_gate_from_env() -> bool {
+    std::env::var(FINISH_GATE_ENV).is_ok_and(|value| {
+        matches!(
+            value.trim().to_ascii_lowercase().as_str(),
+            "1" | "true" | "yes" | "on"
+        )
+    })
+}
+
+fn turn_deadline_from_env() -> u64 {
+    std::env::var(TURN_DEADLINE_ENV)
+        .ok()
+        .and_then(|value| value.trim().parse::<u64>().ok())
+        .unwrap_or(0)
+}
+
+/// How the parent turn ended, for the continuation note (Brief K):
+/// `failed` / `interrupted` / `step-limit`. The persisted turn record does
+/// not keep the failure message, so step-limit is detected from the
+/// stop reason and from Error items of the parent turn; anything else
+/// `Failed` falls back to `failed`.
+fn resume_ended_label(
+    parent: &TurnId,
+    record: Option<&TurnRecord>,
+    items: &[(u64, Item)],
+) -> &'static str {
+    fn is_step_limit(text: &str) -> bool {
+        let lowered = text.to_ascii_lowercase();
+        lowered.contains("step limit")
+            || lowered.contains("step_limit")
+            || lowered.contains("số bước tối đa")
+            || lowered.contains(crate::loop_::BACKGROUND_TURN_CAP_MARKER)
+    }
+    let stop_reason = record.and_then(|turn| turn.stop_reason.as_deref());
+    if stop_reason.is_some_and(is_step_limit)
+        || items.iter().any(|(_, item)| {
+            item.turn_id() == parent
+                && matches!(item, Item::Error { message, .. } if is_step_limit(message))
+        })
+    {
+        return "step-limit";
+    }
+    match record.map(|turn| turn.state) {
+        Some(TurnState::Failed) => "failed",
+        // Interrupted/Cancelled/unknown parent: legacy wording ("bị gián đoạn").
+        _ => "interrupted",
+    }
+}
+
+/// Continuation note for `resume_from` (Brief K): the rendered pinned block
+/// framed by the ended label and the first action. An empty item list (or a
+/// block with nothing pinned) keeps the legacy [`RESUME_NOTE`] behaviour.
+fn continuation_note_text(
+    parent: &TurnId,
+    record: Option<&TurnRecord>,
+    items: &[(u64, Item)],
+) -> String {
+    if items.is_empty() {
+        return RESUME_NOTE.to_string();
+    }
+    let pinned = crate::context::pinned_state(items).render();
+    if pinned.is_empty() {
+        return RESUME_NOTE.to_string();
+    }
+    format!(
+        "[continuation] Previous turn ended: {}. Do not restart exploration.\n\n{}\n\n\
+         First action: if STALE is non-empty, re-run those checks; otherwise continue \
+         the first unfinished checklist item.",
+        resume_ended_label(parent, record, items),
+        pinned
+    )
+}
 
 /// Result of a per-action policy evaluation (web_fetch hops, ACP fs calls).
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -162,6 +256,9 @@ pub struct SessionParams {
     pub summary_model: Option<ModelRef>,
     /// Initial session mode (`session/new` optional `mode`, defaults to `Normal`).
     pub mode: Option<SessionMode>,
+    /// Host context settings (`HostSettings.context`, M4 P1.1); `None` =
+    /// mặc định suy từ mode của phiên (env `WINDAGENT_CONTEXT_*` vẫn thắng).
+    pub context: Option<ContextSettings>,
 }
 
 /// Parameters for [`Session::load`].
@@ -282,7 +379,13 @@ pub struct Session {
     versions: Mutex<HashMap<String, VersionToken>>,
     permissions: Arc<PermissionBroker>,
     prepared: Mutex<Option<PreparedSummary>>,
-    prepare_task: Mutex<Option<tokio::task::JoinHandle<()>>>,
+    prepare_task: Mutex<Option<(u64, tokio::task::JoinHandle<()>)>>,
+    prepare_task_seq: AtomicU64,
+    /// Measured fixed request overhead in bytes: system prompt without the
+    /// compaction summary, plus serialized tool specs. Recorded by the loop
+    /// each step; added to post-compaction/reload token estimates, which
+    /// otherwise undercount the real request size.
+    request_overhead_bytes: AtomicU64,
     rules: Mutex<Rules>,
     tools: Mutex<ToolRegistry>,
     tool_hook_runner: Mutex<Option<Arc<dyn ToolHookRunner>>>,
@@ -314,9 +417,37 @@ pub struct Session {
     turn_checkpoint: Mutex<TurnCheckpointState>,
     checkpoint_shutdown: CancellationToken,
     context_window: AtomicU64,
+    /// Chính sách ngữ cảnh đã resolve cho mode/cửa sổ hiện tại (M4 P1.1);
+    /// tính lại khi mode, cửa sổ hoặc settings ngữ cảnh đổi.
+    context_policy: Mutex<ContextPolicy>,
+    /// Settings ngữ cảnh thô từ host (`HostSettings.context`) để resolve lại
+    /// khi mode/cửa sổ đổi; `None` = mặc định theo mode + env.
+    context_settings: Mutex<Option<ContextSettings>>,
+    /// Trạng thái chiếu lịch sử (M4 P1.2): tập đã che/rơi đơn điệu theo
+    /// tranche của phiên; chỉ áp khi profile đã resolve là Autonomous.
+    projection: Mutex<ProjectionState>,
+    /// Ảnh chụp system prompt của lượt hiện tại (M4 P1.3): đọc đúng một lần
+    /// ở đầu lượt, dùng lại mọi step; vô hiệu hoá ở lượt mới/resume, đổi
+    /// mode/model/settings ngữ cảnh.
+    turn_snapshot: Mutex<Option<crate::prompt::PromptSnapshot>>,
+    /// Repo map của snapshot lượt hiện tại, mirror của
+    /// `turn_snapshot.repo_map` để tool/loops đọc nhanh mà không cần clone cả
+    /// snapshot. Tool `repo_map` tính lại tươi và không đụng vào đây.
+    turn_repo_map: Mutex<Option<String>>,
     max_steps: AtomicUsize,
     command_timeout_s: AtomicU64,
+    stream_retry_budget_ms: AtomicU64,
+    stream_retry_base_ms: AtomicU64,
+    stream_retry_cap_ms: AtomicU64,
     memory_enabled: AtomicBool,
+    /// Autonomous finish gate + budget block (Brief I); off for interactive
+    /// sessions. Set via [`Session::set_finish_gate`] or `WINDAGENT_FINISH_GATE`.
+    finish_gate: AtomicBool,
+    /// Per-turn wall-clock budget in seconds (Brief I); 0 = no deadline.
+    turn_deadline_secs: AtomicU64,
+    /// Mẫu nhiệt cho model call (P5.4); `None` = mặc định của provider
+    /// (hành vi hiện tại). Host đặt từ `WINDAGENT_TEMPERATURE`.
+    temperature: Mutex<Option<f32>>,
     /// Background-run options (DES-G5-306); `None` for interactive sessions.
     background: Mutex<Option<crate::permission::BackgroundOptions>>,
     /// First background `NeedsApproval` verdict of the current turn.
@@ -338,6 +469,15 @@ impl Session {
         let writer = BatchWriter::open(&log_path)?;
         let title = params.title.unwrap_or_else(|| "Phiên mới".to_string());
         let initial_mode = params.mode.unwrap_or_default();
+        let context_window = params
+            .context_window
+            .unwrap_or(crate::context::DEFAULT_CONTEXT_WINDOW);
+        let context_policy = ContextPolicy::from_settings_with_env(
+            params.context.as_ref(),
+            initial_mode,
+            context_window,
+        );
+        let context_settings = params.context.clone();
         let session = Arc::new(Self {
             id: id.clone(),
             workspace: params.workspace,
@@ -364,6 +504,8 @@ impl Session {
             permissions: Arc::new(PermissionBroker::new()),
             prepared: Mutex::new(None),
             prepare_task: Mutex::new(None),
+            prepare_task_seq: AtomicU64::new(0),
+            request_overhead_bytes: AtomicU64::new(0),
             rules: Mutex::new(Rules::default()),
             tools: Mutex::new(ToolRegistry::m1()),
             tool_hook_runner: Mutex::new(None),
@@ -390,14 +532,21 @@ impl Session {
             gui_input_blocked: Mutex::new(Arc::new(Mutex::new(None))),
             turn_checkpoint: Mutex::new(TurnCheckpointState::default()),
             checkpoint_shutdown: CancellationToken::new(),
-            context_window: AtomicU64::new(
-                params
-                    .context_window
-                    .unwrap_or(crate::context::DEFAULT_CONTEXT_WINDOW),
-            ),
+            context_window: AtomicU64::new(context_window),
+            context_policy: Mutex::new(context_policy),
+            context_settings: Mutex::new(context_settings),
+            projection: Mutex::new(ProjectionState::default()),
+            turn_snapshot: Mutex::new(None),
+            turn_repo_map: Mutex::new(None),
             max_steps: AtomicUsize::new(params.max_steps.unwrap_or(DEFAULT_MAX_STEPS)),
             command_timeout_s: AtomicU64::new(crate::exec::DEFAULT_TIMEOUT.as_secs()),
+            stream_retry_budget_ms: AtomicU64::new(DEFAULT_STREAM_RETRY_BUDGET.as_millis() as u64),
+            stream_retry_base_ms: AtomicU64::new(DEFAULT_STREAM_RETRY_BASE.as_millis() as u64),
+            stream_retry_cap_ms: AtomicU64::new(DEFAULT_STREAM_RETRY_CAP.as_millis() as u64),
             memory_enabled: AtomicBool::new(true),
+            finish_gate: AtomicBool::new(finish_gate_from_env()),
+            turn_deadline_secs: AtomicU64::new(turn_deadline_from_env()),
+            temperature: Mutex::new(None),
             background: Mutex::new(None),
             background_pending: Mutex::new(None),
             usage_input_total: AtomicU64::new(0),
@@ -581,7 +730,18 @@ impl Session {
                 _ => {}
             }
         }
-        let token_state = token_state_for(&inner.items, inner.compaction.as_ref());
+        // No request has been measured yet in a loaded session; fall back to
+        // the base system prompt as the fixed overhead.
+        let token_state = token_state_for(
+            &inner.items,
+            inner.compaction.as_ref(),
+            SYSTEM_PROMPT.len() as u64,
+        );
+        let context_policy = ContextPolicy::from_settings_with_env(
+            None,
+            current_mode,
+            crate::context::DEFAULT_CONTEXT_WINDOW,
+        );
         let writer = BatchWriter::open(&params.log_path)?;
         let session = Arc::new(Self {
             id: session_id,
@@ -605,6 +765,8 @@ impl Session {
             permissions: Arc::new(PermissionBroker::new()),
             prepared: Mutex::new(None),
             prepare_task: Mutex::new(None),
+            prepare_task_seq: AtomicU64::new(0),
+            request_overhead_bytes: AtomicU64::new(0),
             rules: Mutex::new(Rules::default()),
             tools: Mutex::new(ToolRegistry::m1()),
             tool_hook_runner: Mutex::new(None),
@@ -632,9 +794,20 @@ impl Session {
             turn_checkpoint: Mutex::new(TurnCheckpointState::default()),
             checkpoint_shutdown: CancellationToken::new(),
             context_window: AtomicU64::new(crate::context::DEFAULT_CONTEXT_WINDOW),
+            context_policy: Mutex::new(context_policy),
+            context_settings: Mutex::new(None),
+            projection: Mutex::new(ProjectionState::default()),
+            turn_snapshot: Mutex::new(None),
+            turn_repo_map: Mutex::new(None),
             max_steps: AtomicUsize::new(DEFAULT_MAX_STEPS),
             command_timeout_s: AtomicU64::new(crate::exec::DEFAULT_TIMEOUT.as_secs()),
+            stream_retry_budget_ms: AtomicU64::new(DEFAULT_STREAM_RETRY_BUDGET.as_millis() as u64),
+            stream_retry_base_ms: AtomicU64::new(DEFAULT_STREAM_RETRY_BASE.as_millis() as u64),
+            stream_retry_cap_ms: AtomicU64::new(DEFAULT_STREAM_RETRY_CAP.as_millis() as u64),
             memory_enabled: AtomicBool::new(true),
+            finish_gate: AtomicBool::new(finish_gate_from_env()),
+            turn_deadline_secs: AtomicU64::new(turn_deadline_from_env()),
+            temperature: Mutex::new(None),
             background: Mutex::new(None),
             background_pending: Mutex::new(None),
             usage_input_total: AtomicU64::new(0),
@@ -708,6 +881,8 @@ impl Session {
             previous
         };
         if mode != previous_mode {
+            // `ContextProfile::Auto` suy từ mode hiện tại (M4 P1.1).
+            self.refresh_context_policy();
             self.emit_internal(
                 SessionUpdate::ModeChanged {
                     mode,
@@ -1180,6 +1355,375 @@ impl Session {
 
     pub fn set_context_window(&self, window: u64) {
         self.context_window.store(window, Ordering::SeqCst);
+        self.refresh_context_policy();
+    }
+
+    /// Chính sách ngữ cảnh đã resolve cho mode/cửa sổ hiện tại (M4 P1.1).
+    pub fn context_policy(&self) -> Result<ContextPolicy, SessionError> {
+        Ok(*self.lock(&self.context_policy)?)
+    }
+
+    /// Áp `HostSettings.context` mới (host gọi lúc load và khi model/settings
+    /// đổi); resolve lại ngay theo mode/cửa sổ hiện tại.
+    pub fn set_context_settings(
+        &self,
+        settings: Option<ContextSettings>,
+    ) -> Result<(), SessionError> {
+        {
+            *self.lock(&self.context_settings)? = settings;
+        }
+        self.refresh_context_policy();
+        Ok(())
+    }
+
+    fn refresh_context_policy(&self) {
+        let settings = self
+            .context_settings
+            .lock()
+            .ok()
+            .and_then(|slot| slot.clone());
+        let mode = self.mode().unwrap_or_default();
+        let resolved =
+            ContextPolicy::from_settings_with_env(settings.as_ref(), mode, self.context_window());
+        if let Ok(mut slot) = self.context_policy.lock() {
+            *slot = resolved;
+        }
+        // Policy quyết repo_map_tokens/system_budget_bytes trong snapshot:
+        // đổi policy (mode/cửa sổ/settings) là đổi snapshot.
+        self.invalidate_prompt_snapshot();
+    }
+
+    /// Vô hiệu hoá ảnh chụp system prompt của lượt (M4 P1.3): lượt kế tiếp
+    /// (hoặc model/mode mới) chụp lại từ workspace/memory/skills hiện tại.
+    pub(crate) fn invalidate_prompt_snapshot(&self) {
+        if let Ok(mut slot) = self.turn_snapshot.lock() {
+            *slot = None;
+        }
+        self.invalidate_repo_map();
+    }
+
+    /// Vô hiệu hoá repo map của lượt (M4 P1.3): chỉ gọi ở ranh giới lượt/
+    /// mode/model cùng với [`Self::invalidate_prompt_snapshot`]; không gọi
+    /// giữa lượt vì đoạn system phải ổn định trong lượt.
+    pub(crate) fn invalidate_repo_map(&self) {
+        // Thứ tự khoá luôn snapshot trước repo_map (như đường lưu snapshot)
+        // và không giữ cả hai cùng lúc ở đây.
+        if let Ok(mut slot) = self.turn_snapshot.lock()
+            && let Some(snapshot) = slot.as_mut()
+        {
+            snapshot.repo_map = None;
+        }
+        if let Ok(mut slot) = self.turn_repo_map.lock() {
+            *slot = None;
+        }
+    }
+
+    /// Repo map đã chụp cho lượt hiện tại (`None` ngoài Autonomous hoặc khi
+    /// chưa chụp). Tool `repo_map` không dùng hàm này: nó tính lại tươi.
+    pub(crate) fn repo_map_for_turn(&self) -> Option<String> {
+        self.turn_repo_map.lock().ok().and_then(|slot| slot.clone())
+    }
+
+    /// Trạng thái chiếu hiện tại của phiên (M4 P1.2).
+    pub fn projection_state(&self) -> Result<ProjectionState, SessionError> {
+        Ok(self.lock(&self.projection)?.clone())
+    }
+
+    /// Buộc chiếu L3 ở lần dựng request kế tiếp (M4 P1.2): dùng khi tóm tắt
+    /// thất bại để request vẫn vừa ngân sách cứng mà không cần loop sửa.
+    pub(crate) fn force_projection_l3(&self) {
+        if let Ok(mut state) = self.projection.lock() {
+            state.level = ProjectionLevel::L3;
+            state.turn_id = None;
+            state.tranche_bytes = 0;
+        }
+    }
+
+    /// Đặt lại trạng thái chiếu sau một lần nén thành công (M4 P1.2): mức
+    /// về L1, tập đã che của tiền tố đã phủ bị bỏ (các item đó không còn
+    /// trong phần nhìn thấy), turn_id trống để lần dựng kế tiếp tính lại.
+    fn reset_projection_after_compaction(&self) {
+        if let Ok(mut state) = self.projection.lock() {
+            *state = ProjectionState {
+                level: ProjectionLevel::L1,
+                ..ProjectionState::default()
+            };
+        }
+    }
+
+    /// Messages đã chiếu cho request chính (M4 P1.2): profile interactive
+    /// trả về đúng `build_messages` hôm nay; autonomous áp tranche/masking
+    /// và hậu tố pinned. Trạng thái được giữ trong phiên qua các bước.
+    pub(crate) fn projected_messages(
+        &self,
+        items: &[(u64, Item)],
+        compaction: Option<&CompactionRecord>,
+        turn_id: &TurnId,
+    ) -> Result<Vec<Message>, SessionError> {
+        let policy = self.context_policy()?;
+        let estimated = self.estimated_request_tokens()?;
+        let mut state = self.lock(&self.projection)?;
+        Ok(crate::context::build_messages_projected(
+            self.workspace(),
+            items,
+            compaction,
+            &policy,
+            &mut state,
+            estimated,
+            turn_id,
+        ))
+    }
+
+    /// Đường dẫn đã đọc/đã sửa suy từ các tool call đã lưu, làm marker
+    /// `[R]`/`[E]` cho repo map (M4 P1.3). Chuẩn hoá `/` và bỏ `./`; thứ tự
+    /// theo lần xuất hiện đầu, không trùng.
+    pub(crate) fn repo_map_marker_paths(items: &[(u64, Item)]) -> (Vec<String>, Vec<String>) {
+        fn push_path(target: &mut Vec<String>, raw: &str) {
+            let path = raw.trim().trim_start_matches("./").replace('\\', "/");
+            if !path.is_empty() && path != "." && !target.iter().any(|seen| seen == &path) {
+                target.push(path);
+            }
+        }
+        let mut read = Vec::new();
+        let mut edited = Vec::new();
+        for (_, item) in items {
+            let Item::AssistantMessage { tool_calls, .. } = item else {
+                continue;
+            };
+            for call in tool_calls {
+                let Ok(args) = serde_json::from_str::<serde_json::Value>(&call.arguments) else {
+                    continue;
+                };
+                match call.tool.as_str() {
+                    "read_file" => {
+                        if let Some(path) = args.get("path").and_then(serde_json::Value::as_str) {
+                            push_path(&mut read, path);
+                        }
+                    }
+                    "read_many" => {
+                        if let Some(paths) = args.get("paths").and_then(serde_json::Value::as_array)
+                        {
+                            for path in paths.iter().filter_map(serde_json::Value::as_str) {
+                                push_path(&mut read, path);
+                            }
+                        }
+                    }
+                    "edit" | "write_file" => {
+                        if let Some(path) = args.get("path").and_then(serde_json::Value::as_str) {
+                            push_path(&mut edited, path);
+                        }
+                    }
+                    "apply_patch" => {
+                        if let Some(patch) = args.get("patch").and_then(serde_json::Value::as_str) {
+                            for line in patch.lines() {
+                                for header in
+                                    ["*** Add File: ", "*** Update File: ", "*** Delete File: "]
+                                {
+                                    if let Some(rest) = line.strip_prefix(header) {
+                                        push_path(&mut edited, rest.trim());
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    _ => {}
+                }
+            }
+        }
+        (read, edited)
+    }
+
+    /// Chụp snapshot system prompt cho lượt (M4 P1.3): đọc workspace
+    /// instructions, memory, skills catalog một lần; repo map chỉ khi policy
+    /// đã resolve là Autonomous và `repo_map_tokens > 0` (interactive giữ
+    /// nguyên byte cũ). Lỗi dựng repo map thì bỏ đoạn (đường cũ), không hỏng lượt.
+    fn capture_prompt_snapshot(
+        &self,
+        turn_id: &TurnId,
+        items: &[(u64, Item)],
+        mode: SessionMode,
+        model_id: String,
+    ) -> Result<crate::prompt::PromptSnapshot, SessionError> {
+        let policy = self.context_policy()?;
+        let memory_segment = if self.memory_enabled() {
+            crate::memory::build_prompt_memory_segment(self.workspace())
+        } else {
+            None
+        };
+        let skills_catalog = self.skills_catalog()?.text;
+        let is_reviewer = mode == SessionMode::Plan
+            && matches!(self.kind(), Ok(windagent_store::SessionKind::Subagent))
+            && matches!(self.parent_session_id(), Ok(Some(_)));
+        let repo_map = if policy.profile == crate::context::ContextProfile::Autonomous
+            && policy.repo_map_tokens > 0
+        {
+            let query = crate::context::pinned_state(items).task.unwrap_or_default();
+            let (already_read, edited) = Self::repo_map_marker_paths(items);
+            windagent_workspace::build_repo_map(
+                self.workspace(),
+                &windagent_workspace::RepoMapOptions {
+                    query: &query,
+                    budget_tokens: policy.repo_map_tokens,
+                    path_prefix: None,
+                    already_read: &already_read,
+                    edited: &edited,
+                },
+            )
+            .ok()
+            .map(|map| map.text)
+        } else {
+            None
+        };
+        Ok(crate::prompt::PromptSnapshot {
+            turn_id: Some(turn_id.clone()),
+            mode,
+            model_id,
+            workspace_instructions: crate::prompt::workspace_instructions(self.workspace()),
+            memory_segment,
+            skills_catalog,
+            mode_instructions: crate::prompt::mode_instructions(
+                mode,
+                self.vm_exec().is_some(),
+                is_reviewer,
+            )
+            .map(str::to_string),
+            repo_map,
+            system_budget_bytes: policy.system_budget_bytes,
+        })
+    }
+
+    /// Snapshot của lượt, chụp lại khi chưa có hoặc lệch `turn_id`/mode/model
+    /// (M4 P1.3). Trong lượt, mọi caller (loop từng step và summary request)
+    /// dùng lại đúng một snapshot nên tiền tố không đổi byte; sửa
+    /// `AGENTS.md`/memory giữa lượt chỉ hiện từ lượt kế.
+    pub(crate) fn prompt_snapshot_for_turn(
+        &self,
+        turn_id: &TurnId,
+        items: &[(u64, Item)],
+    ) -> Result<crate::prompt::PromptSnapshot, SessionError> {
+        let mode = self.mode()?;
+        let model_id = self.model_ref()?.model_id.as_str().to_string();
+        let matches_key = |snapshot: &crate::prompt::PromptSnapshot| {
+            snapshot.turn_id.as_ref() == Some(turn_id)
+                && snapshot.mode == mode
+                && snapshot.model_id == model_id
+        };
+        let cached = {
+            if let Ok(slot) = self.turn_snapshot.lock() {
+                slot.as_ref()
+                    .filter(|snapshot| matches_key(snapshot))
+                    .cloned()
+            } else {
+                None
+            }
+        };
+        if let Some(snapshot) = cached {
+            // Tự chữa mirror `turn_repo_map` nếu nó bị xoá lẻ ở ranh giới
+            // lượt trong khi snapshot vẫn còn dùng được.
+            if self.repo_map_for_turn().is_none()
+                && let Some(repo_map) = snapshot.repo_map.clone()
+                && let Ok(mut mirror) = self.turn_repo_map.lock()
+            {
+                *mirror = Some(repo_map);
+            }
+            return Ok(snapshot);
+        }
+        let captured = self.capture_prompt_snapshot(turn_id, items, mode, model_id.clone())?;
+        let mut slot = self.lock(&self.turn_snapshot)?;
+        // Một capture song song (prepare nền) có thể đã chốt snapshot cùng
+        // khoá: giữ cái đầu tiên để tiền tố không nhảy giữa lượt.
+        if let Some(existing) = slot.as_ref()
+            && matches_key(existing)
+        {
+            return Ok(existing.clone());
+        }
+        *slot = Some(captured.clone());
+        if let Ok(mut repo_map) = self.turn_repo_map.lock() {
+            *repo_map = captured.repo_map.clone();
+        }
+        Ok(captured)
+    }
+
+    /// Tiền tố request chính (system + messages đã chiếu) dùng chung cho
+    /// loop và cho summary request (M4 P1.2/P1.3): system lấy từ snapshot của
+    /// lượt để summary gửi lại đúng tiền tố chính và tận dụng prompt cache.
+    pub(crate) fn main_request_prefix(
+        &self,
+        items: &[(u64, Item)],
+        compaction: Option<&CompactionRecord>,
+        turn_id: &TurnId,
+    ) -> Result<(String, Vec<Message>), SessionError> {
+        let policy = self.context_policy()?;
+        let snapshot = self.prompt_snapshot_for_turn(turn_id, items)?;
+        let system = crate::context::build_system_snapshot(
+            &snapshot,
+            items,
+            compaction,
+            policy.profile != crate::context::ContextProfile::Autonomous,
+        );
+        let messages = self.projected_messages(items, compaction, turn_id)?;
+        Ok((system, messages))
+    }
+
+    /// Một lần tóm tắt cho `plan` (M4 P1.2): autonomous gửi lại tiền tố
+    /// chính kèm validation heading + tiến triển tối thiểu; interactive giữ
+    /// đường transcript cũ nguyên vẹn (không validation).
+    async fn run_summary<G>(
+        &self,
+        gateway: &G,
+        plan: &crate::context::CompactionPlan,
+        items: &[(u64, Item)],
+        previous: Option<&CompactionRecord>,
+        turn_id: &TurnId,
+        cancel: &CancellationToken,
+    ) -> Result<String, SessionError>
+    where
+        G: ModelGateway + ?Sized,
+    {
+        let model = self.summary_model()?;
+        let policy = self.context_policy()?;
+        if policy.profile != crate::context::ContextProfile::Autonomous {
+            let previous_summary = previous.map(|record| record.summary.as_str());
+            return summary_with_overflow_retry(
+                gateway,
+                model,
+                previous_summary,
+                &plan.source_items,
+                self.is_background(),
+                cancel,
+            )
+            .await
+            .map_err(|error| SessionError::Internal(error.to_string()));
+        }
+        let (system, messages) = self.main_request_prefix(items, previous, turn_id)?;
+        let item_bytes = |item: &Item| item.context_bytes_with_workspace(self.workspace());
+        let tail_bytes: u64 = items
+            .iter()
+            .filter(|(seq, item)| {
+                *seq > plan.covers_until_seq && !matches!(item, Item::Compaction { .. })
+            })
+            .map(|(_, item)| item_bytes(item))
+            .sum();
+        let source_bytes: u64 = plan
+            .source_items
+            .iter()
+            .map(|(_, item)| item_bytes(item))
+            .sum();
+        let before_bytes = source_bytes
+            .saturating_add(tail_bytes)
+            .saturating_add(previous.map_or(0, |record| record.summary.len() as u64));
+        summary_with_validation_retry(
+            gateway,
+            model,
+            system,
+            messages,
+            self.is_background(),
+            cancel,
+            before_bytes,
+            tail_bytes,
+        )
+        .await
+        .map_err(|error| SessionError::Internal(error.to_string()))
     }
 
     pub fn max_steps(&self) -> usize {
@@ -1190,6 +1734,66 @@ impl Session {
     pub fn set_max_steps(&self, max_steps: usize) {
         if max_steps > 0 {
             self.max_steps.store(max_steps, Ordering::SeqCst);
+        }
+    }
+
+    /// Autonomous finish gate + budget block (Brief I). Off by default;
+    /// benchmark/autonomous harnesses enable it via [`Self::set_finish_gate`]
+    /// or the `WINDAGENT_FINISH_GATE` env var at session create/load.
+    #[must_use]
+    pub fn finish_gate(&self) -> bool {
+        self.finish_gate.load(Ordering::SeqCst)
+    }
+
+    pub fn set_finish_gate(&self, on: bool) {
+        self.finish_gate.store(on, Ordering::SeqCst);
+    }
+
+    /// Cổng kiểm chứng của lượt (M4 P4.3): session `Autonomous` luôn bật
+    /// (workflow/finish/review/budget pipeline), session tương tác chỉ khi
+    /// `finish_gate` được đặt như cũ. Loop dùng để quyết định đường legacy
+    /// hay đường autonomous mà không đổi hành vi interactive.
+    #[must_use]
+    pub fn verification_gate(&self) -> bool {
+        self.finish_gate() || matches!(self.mode(), Ok(SessionMode::Autonomous))
+    }
+
+    /// `submit` có bị buộc không (M4 P4.3 đọc qua P2.5): env
+    /// `WINDAGENT_SUBMIT_REQUIRED` thắng, mặc định chỉ Autonomous.
+    #[must_use]
+    pub fn submit_required(&self) -> bool {
+        self.mode()
+            .map(crate::tools::submit::submit_required)
+            .unwrap_or(false)
+    }
+
+    /// Per-turn wall-clock budget (Brief I); `None` means no deadline.
+    /// Set via [`Self::set_turn_deadline_secs`] or `WINDAGENT_TURN_DEADLINE_SECS`.
+    #[must_use]
+    pub fn turn_deadline_secs(&self) -> Option<u64> {
+        let secs = self.turn_deadline_secs.load(Ordering::SeqCst);
+        (secs > 0).then_some(secs)
+    }
+
+    pub fn set_turn_deadline_secs(&self, secs: Option<u64>) {
+        self.turn_deadline_secs
+            .store(secs.unwrap_or(0), Ordering::SeqCst);
+    }
+
+    /// Mẫu nhiệt cho model call (P5.4); `None` = mặc định của provider,
+    /// hành vi hiện tại. Host đặt qua [`Self::set_temperature`] từ
+    /// `WINDAGENT_TEMPERATURE`; giá trị ngoài `0..=2` bị bỏ qua cả ở đây
+    /// (giữ giá trị cũ) lẫn ở host (ghi log rồi bỏ qua).
+    #[must_use]
+    pub fn temperature(&self) -> Option<f32> {
+        self.temperature.lock().ok().and_then(|slot| *slot)
+    }
+
+    pub fn set_temperature(&self, temperature: Option<f32>) {
+        let valid =
+            temperature.is_none_or(|value| value.is_finite() && (0.0..=2.0).contains(&value));
+        if valid && let Ok(mut slot) = self.temperature.lock() {
+            *slot = temperature;
         }
     }
 
@@ -1204,8 +1808,49 @@ impl Session {
             .store(seconds.clamp(1, 1800), Ordering::SeqCst);
     }
 
+    /// Per-step retry budget for transient model stream errors. Defaults to
+    /// 600 s; an explicit setting wins and zero (`None`) restores the legacy
+    /// fail-immediately behavior.
+    #[must_use]
+    pub fn stream_retry_budget(&self) -> Option<Duration> {
+        let ms = self.stream_retry_budget_ms.load(Ordering::SeqCst);
+        (ms > 0).then(|| Duration::from_millis(ms))
+    }
+
+    /// Configures the per-step stream retry budget (`Duration::ZERO`
+    /// restores legacy fail-immediately behavior).
+    pub fn set_stream_retry_budget(&self, budget: Duration) {
+        let ms = if budget.is_zero() {
+            0
+        } else {
+            u64::try_from(budget.as_millis()).unwrap_or(u64::MAX).max(1)
+        };
+        self.stream_retry_budget_ms.store(ms, Ordering::SeqCst);
+    }
+
+    /// Exponential backoff `(base, cap)` for stream retries.
+    #[must_use]
+    pub fn stream_retry_backoff(&self) -> (Duration, Duration) {
+        let base = Duration::from_millis(self.stream_retry_base_ms.load(Ordering::SeqCst));
+        let cap = Duration::from_millis(self.stream_retry_cap_ms.load(Ordering::SeqCst));
+        (base, cap.max(base))
+    }
+
+    /// Overrides the exponential backoff `(base, cap)` for stream retries
+    /// (defaults to 10 s base, 300 s cap).
+    pub fn set_stream_retry_backoff(&self, base: Duration, cap: Duration) {
+        let base_ms = u64::try_from(base.as_millis()).unwrap_or(u64::MAX);
+        let cap_ms = u64::try_from(cap.as_millis()).unwrap_or(u64::MAX);
+        self.stream_retry_base_ms.store(base_ms, Ordering::SeqCst);
+        self.stream_retry_cap_ms
+            .store(cap_ms.max(base_ms), Ordering::SeqCst);
+    }
+
     pub fn thresholds(&self) -> crate::context::Thresholds {
-        crate::context::Thresholds::for_window(self.context_window())
+        crate::context::Thresholds::for_policy(
+            self.context_window(),
+            Some(&self.context_policy().unwrap_or_default()),
+        )
     }
 
     pub fn set_rules(&self, rules: Rules) -> Result<(), SessionError> {
@@ -1605,7 +2250,7 @@ impl Session {
             )
             .await?;
         if let Some(cutoff) = cutoff_seq {
-            if let Some(task) = self.lock(&self.prepare_task)?.take() {
+            if let Some((_, task)) = self.lock(&self.prepare_task)?.take() {
                 task.abort();
             }
             let token_state = {
@@ -1614,7 +2259,11 @@ impl Session {
                 apply_rewound(&mut inner.items, &mut inner.compaction, cutoff);
                 inner.last_rewind_seq = Some(seq);
                 self.store_prepared(None);
-                token_state_for(&inner.items, inner.compaction.as_ref())
+                token_state_for(
+                    &inner.items,
+                    inner.compaction.as_ref(),
+                    self.fixed_overhead_bytes(),
+                )
             };
             if let Ok(mut tokens) = self.tokens.lock() {
                 *tokens = token_state;
@@ -2034,11 +2683,20 @@ impl Session {
     }
 
     pub fn tool_specs(&self) -> Result<Vec<ToolSpec>, SessionError> {
-        Ok(self.lock(&self.tools)?.specs())
+        let mode = self.mode()?;
+        let tools = self.lock(&self.tools)?;
+        Ok(tools.specs_for(tools.effective_profile(mode)))
     }
 
+    /// Công cụ theo tên; ngoài hồ sơ hiệu lực của phiên thì coi như không
+    /// tồn tại (model không gọi được công cụ không được quảng bá).
     pub fn tool(&self, name: &str) -> Result<Option<Arc<dyn Tool>>, SessionError> {
-        Ok(self.lock(&self.tools)?.get(name))
+        let mode = self.mode()?;
+        let tools = self.lock(&self.tools)?;
+        if !tools.effective_profile(mode).allows(name) {
+            return Ok(None);
+        }
+        Ok(tools.get(name))
     }
 
     pub fn items(&self) -> Result<Vec<(u64, Item)>, SessionError> {
@@ -2158,6 +2816,28 @@ impl Session {
         Ok(self.lock(&self.tokens)?.tokens())
     }
 
+    /// Kích thước request kế tiếp (M4 P1.1): [`Self::estimated_tokens`] khi
+    /// ước lượng đã gồm overhead cố định (provider/post-compaction), cộng
+    /// overhead đo được khi chỉ là ước lượng thuần item (sau tải lại).
+    pub fn estimated_request_tokens(&self) -> Result<u64, SessionError> {
+        let overhead = self.fixed_overhead_bytes();
+        Ok(self.lock(&self.tokens)?.tokens_with_overhead(overhead))
+    }
+
+    /// Số item kể từ lần nén gần nhất (ngưỡng phụ ≥150 ở P1.1 trigger).
+    pub(crate) fn items_since_compaction(&self) -> Result<u64, SessionError> {
+        let inner = self.inner()?;
+        let covers = inner
+            .compaction
+            .as_ref()
+            .map_or(0, |record| record.covers_until_seq);
+        Ok(inner
+            .items
+            .iter()
+            .filter(|(seq, item)| *seq > covers && !matches!(item, Item::Compaction { .. }))
+            .count() as u64)
+    }
+
     pub(crate) fn observe_usage(&self, input_tokens: u64) -> Result<(), SessionError> {
         self.lock(&self.tokens)?.observe_usage(input_tokens);
         Ok(())
@@ -2172,6 +2852,30 @@ impl Session {
     pub(crate) fn reset_token_estimate(&self, bytes: u64) -> Result<(), SessionError> {
         *self.lock(&self.tokens)? = TokenState::from_bytes(bytes);
         Ok(())
+    }
+
+    /// Records the measured fixed request overhead (system prompt without
+    /// the compaction summary, plus serialized tool specs) from the request
+    /// the loop just built. Post-compaction/reload estimates add it so the
+    /// threshold check sees the real request size.
+    pub(crate) fn record_request_overhead(&self, bytes: u64) {
+        self.request_overhead_bytes.store(bytes, Ordering::SeqCst);
+    }
+
+    #[must_use]
+    pub(crate) fn request_overhead_bytes(&self) -> u64 {
+        self.request_overhead_bytes.load(Ordering::SeqCst)
+    }
+
+    /// Measured overhead, or the base system prompt before the first request
+    /// built in this session has been measured.
+    pub(crate) fn fixed_overhead_bytes(&self) -> u64 {
+        let measured = self.request_overhead_bytes();
+        if measured > 0 {
+            measured
+        } else {
+            SYSTEM_PROMPT.len() as u64
+        }
     }
 
     pub fn remember_version(&self, display: &str, version: &windagent_protocol::v3::VersionToken) {
@@ -2249,6 +2953,8 @@ impl Session {
         };
         let recorded_model = model.clone();
         let turn_id = new_turn_id();
+        // M4 P1.3: lượt mới chụp snapshot (kèm repo map) lại từ đầu.
+        self.invalidate_prompt_snapshot();
         let cancel = CancellationToken::new();
         {
             let mut active = self.lock(&self.active)?;
@@ -2298,7 +3004,8 @@ impl Session {
     }
 
     /// Starts a new turn continuing the last interrupted or failed turn. No
-    /// tool call is replayed; the context gets a Vietnamese resume note.
+    /// tool call is replayed; the context gets a continuation note carrying
+    /// the pinned state (Brief K; legacy [`RESUME_NOTE`] when empty).
     pub async fn resume(self: &Arc<Self>) -> Result<TurnId, SessionError> {
         let parent = {
             let inner = self.inner()?;
@@ -2326,8 +3033,14 @@ impl Session {
                 return Err(SessionError::Busy(turn_id));
             }
         }
+        // Brief K: snapshot parent + items before the new turn exists so the
+        // continuation note pins the state the previous turn ended with.
+        let parent_record = self.turn(&parent)?;
+        let note_text = continuation_note_text(&parent, parent_record.as_ref(), &self.items()?);
         let model = self.model_ref()?;
         let turn_id = new_turn_id();
+        // M4 P1.3: resume là lượt mới, snapshot/repo map chụp lại.
+        self.invalidate_prompt_snapshot();
         let cancel = CancellationToken::new();
         {
             let mut active = self.lock(&self.active)?;
@@ -2363,7 +3076,7 @@ impl Session {
         self.complete_item(Item::Note {
             item_id: new_item_id(),
             turn_id: turn_id.clone(),
-            text: RESUME_NOTE.to_string(),
+            text: note_text,
         })
         .await?;
         self.maybe_fire_session_start_hook(&turn_id).await;
@@ -2573,7 +3286,7 @@ impl Session {
         // DES-G5-109: `Stop` fires on normal or error turn completion (not cancel/interrupt).
         if matches!(state, TurnState::Completed | TurnState::Failed) {
             let runner = self.tool_hook_runner();
-            let _ = runner
+            let outcome = runner
                 .on_stop(
                     crate::hooks::StopHookInput {
                         session_id: self.id(),
@@ -2584,6 +3297,12 @@ impl Session {
                     &CancellationToken::new(),
                 )
                 .await;
+            // Brief I: keep hook context as a Note; it never blocks completion.
+            if let Some(ctx) = outcome.additional_context
+                && !ctx.trim().is_empty()
+            {
+                let _ = self.record_hook_context(turn_id, ctx).await;
+            }
         }
         // DES-G5-203: if a spec task launched for this turn is still `running`
         // when the turn ends, reset it to `pending` and emit `SpecUpdated`.
@@ -2711,7 +3430,7 @@ impl Session {
         let context_bytes = if matches!(item, Item::Error { .. }) {
             0
         } else {
-            item.context_bytes()
+            item.context_bytes_with_workspace(self.workspace())
         };
         let _guard = self.emit_lock.lock().await;
         let seq = self
@@ -2776,7 +3495,7 @@ impl Session {
             content: content.clone(),
             system,
         };
-        let bytes = item.context_bytes();
+        let bytes = item.context_bytes_with_workspace(self.workspace());
         let _guard = self.emit_lock.lock().await;
         let seq = self
             .append_locked(
@@ -2932,30 +3651,36 @@ impl Session {
             let inner = self.inner()?;
             (
                 inner.items.clone(),
-                inner
-                    .compaction
-                    .as_ref()
-                    .map(|record| record.summary.clone()),
+                inner.compaction.clone(),
                 inner.last_rewind_seq,
                 self.last_seq(),
                 self.estimated_tokens()?,
             )
         };
-        let Some(plan) = crate::context::plan_compaction(&items, estimated) else {
+        let tail_cap = self.context_policy()?.tail_verbatim_tokens;
+        let Some(plan) =
+            crate::context::plan_compaction(&items, estimated, previous.as_ref(), tail_cap)
+        else {
             return Ok(None);
         };
-        let request = crate::context::summary_request(
-            new_call_id(),
-            self.summary_model()?,
-            previous.as_deref(),
-            &plan.source_items,
-            self.is_background(),
-        );
-        let summary = match crate::loop_::collect_summary(gateway.as_ref(), request, &cancel).await
+        let summary_turn = items
+            .last()
+            .map(|(_, item)| item.turn_id().clone())
+            .unwrap_or_else(|| TurnId::from("prepare"));
+        let summary = match self
+            .run_summary(
+                gateway.as_ref(),
+                &plan,
+                &items,
+                previous.as_ref(),
+                &summary_turn,
+                &cancel,
+            )
+            .await
         {
             Ok(summary) => summary,
             Err(_) if cancel.is_cancelled() => return Ok(None),
-            Err(error) => return Err(SessionError::Internal(error)),
+            Err(error) => return Err(error),
         };
         let prepared = PreparedSummary {
             summary,
@@ -2999,29 +3724,52 @@ impl Session {
         let (summary, covers_until_seq) = match prepared {
             Some(prepared) => (prepared.summary, prepared.covers_until_seq),
             None => {
-                let Some(plan) = crate::context::plan_compaction(&items, tokens_before) else {
+                let previous = self.compaction()?;
+                let tail_cap = self.context_policy()?.tail_verbatim_tokens;
+                let Some(plan) = crate::context::plan_compaction(
+                    &items,
+                    tokens_before,
+                    previous.as_ref(),
+                    tail_cap,
+                ) else {
                     return Ok(None);
                 };
                 self.emit_compaction_started(turn_id, tokens_before).await?;
-                let previous = self.compaction()?.map(|record| record.summary);
-                let request = crate::context::summary_request(
-                    new_call_id(),
-                    self.summary_model()?,
-                    previous.as_deref(),
-                    &plan.source_items,
-                    self.is_background(),
-                );
-                let summary = crate::loop_::collect_summary(gateway.as_ref(), request, &cancel)
+                let summary = match self
+                    .run_summary(
+                        gateway.as_ref(),
+                        &plan,
+                        &items,
+                        previous.as_ref(),
+                        turn_id,
+                        &cancel,
+                    )
                     .await
-                    .map_err(SessionError::Internal)?;
+                {
+                    Ok(summary) => summary,
+                    Err(error) => {
+                        // Mọi lần nén thất bại (kể cả bị validation từ chối)
+                        // ở autonomous đều buộc chiếu L3 cho request kế
+                        // tiếp để vẫn vừa ngân sách cứng (M4 P1.2).
+                        if self.context_policy().is_ok_and(|policy| {
+                            policy.profile == crate::context::ContextProfile::Autonomous
+                        }) {
+                            self.force_projection_l3();
+                        }
+                        return Err(error);
+                    }
+                };
                 (summary, plan.covers_until_seq)
             }
         };
         if prepared_reused {
             self.emit_compaction_started(turn_id, tokens_before).await?;
         }
-        let mut bytes =
-            crate::prompt::compose_system(&self.workspace).len() as u64 + summary.len() as u64;
+        // Fixed overhead (system extras + tool specs) on top of the summary:
+        // the measured value recorded by the loop, base prompt before that.
+        let mut bytes = self
+            .fixed_overhead_bytes()
+            .saturating_add(summary.len() as u64);
         for (seq, item) in &items {
             if *seq > covers_until_seq && !matches!(item, Item::Compaction { .. }) {
                 bytes = bytes.saturating_add(item.context_bytes());
@@ -3039,6 +3787,33 @@ impl Session {
         )
         .await
         .map(Some)
+    }
+
+    /// Kiểm tra ngưỡng ngay sau một đợt tool (M4 P1.1): gọi trước model call
+    /// kế tiếp. Vượt `compact` thì nén ngay; đạt `prepare` kèm ≥150 item kể
+    /// từ lần nén gần nhất thì chỉ prepare nền (bản tóm tắt chỉ được hoán đổi
+    /// ở `compact`). P4.3 cắm lệnh gọi này vào loop sau `execute_tool_calls`.
+    pub async fn compact_after_tool_batch<G>(
+        self: &Arc<Self>,
+        gateway: Arc<G>,
+        turn_id: &TurnId,
+        cancel: CancellationToken,
+    ) -> Result<Option<CompactionRecord>, SessionError>
+    where
+        G: ModelGateway + Send + Sync + 'static,
+    {
+        let estimated = self.estimated_request_tokens()?;
+        let thresholds = self.thresholds();
+        if estimated >= thresholds.compact {
+            // Ép nén: `compact_if_needed` không ép sẽ so theo
+            // `estimated_tokens()` thuần item, có thể chậm hơn một nhịp vì
+            // overhead cố định chưa vào ước lượng đó.
+            return self.compact_if_needed(gateway, turn_id, true, cancel).await;
+        }
+        if estimated >= thresholds.prepare && self.items_since_compaction()? >= 150 {
+            self.spawn_prepare(gateway, cancel);
+        }
+        Ok(None)
     }
 
     /// `session/compact` entry point: summarise now and emit events.
@@ -3163,6 +3938,8 @@ impl Session {
     /// Applies `model_changed`; the next model call reads this value.
     pub async fn set_model(&self, model_ref: ModelRef) -> Result<(), SessionError> {
         *self.lock(&self.current_model)? = model_ref.clone();
+        // M4 P1.3: model đổi thì model adaptation trong snapshot phải đổi theo.
+        self.invalidate_prompt_snapshot();
         if let Ok(mut prepared) = self.prepared.lock() {
             *prepared = None;
         }
@@ -3243,14 +4020,154 @@ impl Session {
             Ok(task) => task,
             Err(_) => return,
         };
-        if task.is_some() {
-            return;
+        // A finished handle (summary consumed or failed) must not block the
+        // next cycle: treat it as absent and clear the slot.
+        match &*task {
+            Some((_, handle)) if !handle.is_finished() => return,
+            Some(_) => *task = None,
+            None => {}
         }
+        let generation = self.prepare_task_seq.fetch_add(1, Ordering::SeqCst) + 1;
         let session = Arc::clone(self);
         let handle = tokio::spawn(async move {
             let _ = session.prepare_summary_now(gateway, cancel).await;
+            // Clear the slot when the work ends (only our own generation, so
+            // a rewind-abort + respawn is never clobbered).
+            session.clear_prepare_task(generation);
         });
-        *task = Some(handle);
+        *task = Some((generation, handle));
+    }
+
+    fn clear_prepare_task(&self, generation: u64) {
+        if let Ok(mut slot) = self.prepare_task.lock()
+            && slot
+                .as_ref()
+                .is_some_and(|(task_gen, _)| *task_gen == generation)
+        {
+            *slot = None;
+        }
+    }
+}
+
+/// Collects a summary, shrinking the source transcript when the provider
+/// rejects it as too long: drop the oldest 25% of the remaining source
+/// items (at least one) and retry, at most 4 attempts in total. Any other
+/// error returns immediately.
+async fn summary_with_overflow_retry<G>(
+    gateway: &G,
+    model: ModelRef,
+    previous: Option<&str>,
+    source_items: &[(u64, Item)],
+    background: bool,
+    cancel: &CancellationToken,
+) -> Result<String, GatewayError>
+where
+    G: ModelGateway + ?Sized,
+{
+    const MAX_ATTEMPTS: usize = 4;
+    let mut source: Vec<(u64, Item)> = source_items.to_vec();
+    for attempt in 0..MAX_ATTEMPTS {
+        let request = crate::context::summary_request(
+            new_call_id(),
+            model.clone(),
+            previous,
+            &source,
+            background,
+        );
+        match crate::loop_::collect_summary_typed(gateway, request, cancel).await {
+            Ok(summary) => return Ok(summary),
+            Err(error)
+                if attempt + 1 < MAX_ATTEMPTS
+                    && !source.is_empty()
+                    && crate::loop_::is_context_overflow(&error) =>
+            {
+                let drop_count = (source.len() / 4).max(1).min(source.len());
+                source.drain(..drop_count);
+            }
+            Err(error) => return Err(error),
+        }
+    }
+    unreachable!("the last attempt always returns")
+}
+
+/// Summary dùng lại tiền tố chính kèm validation (M4 P1.2, chỉ autonomous):
+/// bản tóm tắt phải có đủ heading theo thứ tự và đạt tiến triển tối thiểu
+/// (sau nén ≤ 85% trước nén); vi phạm thì thử lại đúng một lần với chỉ thị
+/// siết chặt hơn rồi mới từ chối. Provider báo quá dài thì rút message cũ
+/// nhất 25% mỗi lần, tối đa 4 lần như đường cũ.
+#[allow(clippy::too_many_arguments)]
+async fn summary_with_validation_retry<G>(
+    gateway: &G,
+    model: ModelRef,
+    system: String,
+    messages: Vec<Message>,
+    background: bool,
+    cancel: &CancellationToken,
+    before_bytes: u64,
+    tail_bytes: u64,
+) -> Result<String, GatewayError>
+where
+    G: ModelGateway + ?Sized,
+{
+    let base_instruction = crate::context::summary_instruction();
+    let mut instruction = base_instruction.clone();
+    let mut current_messages = messages;
+    let mut validation_retried = false;
+    let mut overflow_attempts = 0usize;
+    loop {
+        let request = crate::context::summary_request_on_prefix(
+            new_call_id(),
+            model.clone(),
+            system.clone(),
+            current_messages.clone(),
+            &instruction,
+            background,
+        );
+        match crate::loop_::collect_summary_typed(gateway, request, cancel).await {
+            Ok(summary) => {
+                let headings_ok = crate::context::summary_has_required_headings(&summary);
+                let progress_ok = crate::context::summary_progress_ok(
+                    summary.len() as u64,
+                    tail_bytes,
+                    before_bytes,
+                );
+                if headings_ok && progress_ok {
+                    return Ok(summary);
+                }
+                if validation_retried {
+                    return Err(GatewayError::Client {
+                        status: 422,
+                        body: format!(
+                            "summary rejected after retry: headings_ok={headings_ok} progress_ok={progress_ok}"
+                        ),
+                    });
+                }
+                validation_retried = true;
+                let reason = if !headings_ok {
+                    "it missed required headings or they are out of order"
+                } else {
+                    "it is not at least 15% smaller than the history it replaces"
+                };
+                instruction = format!(
+                    "{base_instruction}\n\nYour previous summary was rejected: {reason}. \
+                     Return ONLY the eight headings in order with short lines. \
+                     Aggressively drop detail that can be recovered from the files; \
+                     keep the summary under 85% of the size of the history it replaces."
+                );
+            }
+            Err(error)
+                if crate::loop_::is_context_overflow(&error)
+                    && overflow_attempts < 3
+                    && !current_messages.is_empty() =>
+            {
+                overflow_attempts += 1;
+                let drop_count = (current_messages.len() / 4)
+                    .max(1)
+                    .min(current_messages.len());
+                current_messages.drain(..drop_count);
+            }
+            Err(error) => return Err(error),
+        }
     }
 }
 
@@ -3966,6 +4883,9 @@ pub(crate) async fn persist_compaction(
             },
         ));
     }
+    // Nén xong đặt lại chiếu về L1 (M4 P1.2) rồi ước lượng lại theo byte
+    // đã chiếu của request kế tiếp chứ không phải byte thô của cả lịch sử.
+    session.reset_projection_after_compaction();
     let bytes = context_bytes_for_compaction(session, &summary, covers_until_seq)?;
     session.reset_token_estimate(bytes)?;
     drop(_guard);
@@ -3978,10 +4898,16 @@ pub(crate) async fn persist_compaction(
     })
 }
 
-fn token_state_for(items: &[(u64, Item)], compaction: Option<&CompactionRecord>) -> TokenState {
+fn token_state_for(
+    items: &[(u64, Item)],
+    compaction: Option<&CompactionRecord>,
+    overhead_bytes: u64,
+) -> TokenState {
     match compaction {
         Some(compaction) => {
-            let mut state = TokenState::from_bytes(compaction.summary.len() as u64);
+            let mut state = TokenState::from_bytes(
+                overhead_bytes.saturating_add(compaction.summary.len() as u64),
+            );
             for (seq, item) in items {
                 if *seq > compaction.covers_until_seq && !matches!(item, Item::Compaction { .. }) {
                     state.add_bytes(item.context_bytes());
@@ -3989,6 +4915,10 @@ fn token_state_for(items: &[(u64, Item)], compaction: Option<&CompactionRecord>)
             }
             state
         }
+        // No compaction: keep the estimate item-bytes only. `estimated_tokens`
+        // doubles as the history-size input to `plan_compaction`, so folding
+        // the fixed overhead in here would shrink the summarized prefix
+        // (it already enters via provider usage and post-compaction resets).
         None => TokenState::from_items(items),
     }
 }
@@ -3999,7 +4929,42 @@ fn context_bytes_for_compaction(
     covers_until_seq: u64,
 ) -> Result<u64, SessionError> {
     let inner = session.inner()?;
-    let mut bytes = SYSTEM_PROMPT.len() as u64 + summary.len() as u64;
+    // Measured fixed overhead (system extras + tool specs) when available,
+    // base system prompt otherwise; the summary is added separately.
+    let overhead = session.fixed_overhead_bytes();
+    let policy = session.context_policy().unwrap_or_default();
+    if policy.profile == crate::context::ContextProfile::Autonomous {
+        // Autonomous (M4 P1.2): ước lượng theo byte của request đã chiếu
+        // (đuôi verbatim + hậu tố pinned) thay vì byte thô của đuôi.
+        let record = CompactionRecord {
+            summary: summary.to_string(),
+            covers_until_seq,
+            tokens_before: 0,
+            tokens_after: 0,
+        };
+        let turn_id = inner
+            .items
+            .last()
+            .map(|(_, item)| item.turn_id().clone())
+            .unwrap_or_else(|| TurnId::from("compaction"));
+        let mut state = ProjectionState {
+            level: ProjectionLevel::L1,
+            ..ProjectionState::default()
+        };
+        let messages = crate::context::build_messages_projected(
+            session.workspace(),
+            &inner.items,
+            Some(&record),
+            &policy,
+            &mut state,
+            0,
+            &turn_id,
+        );
+        return Ok(overhead
+            .saturating_add(summary.len() as u64)
+            .saturating_add(crate::context::projected_messages_bytes(&messages)));
+    }
+    let mut bytes = overhead + summary.len() as u64;
     for (seq, item) in &inner.items {
         if *seq > covers_until_seq && !matches!(item, Item::Compaction { .. }) {
             bytes = bytes.saturating_add(item.context_bytes());
@@ -4266,6 +5231,7 @@ mod tests {
             max_steps: None,
             summary_model: None,
             mode,
+            context: None,
         })
         .await
         .expect("create session");
@@ -4279,7 +5245,7 @@ mod tests {
             create_test_session(workspace, dir.path().join("rewind.jsonl"), None).await;
         let task = tokio::spawn(std::future::pending::<()>());
         let abort = task.abort_handle();
-        *session.prepare_task.lock().expect("prepare task") = Some(task);
+        *session.prepare_task.lock().expect("prepare task") = Some((1, task));
 
         session
             .record_rewound("cp-1", RewindScope::Conversation, Some(1), None)
@@ -4293,6 +5259,217 @@ mod tests {
         })
         .await
         .expect("in-flight prepare must stop");
+    }
+
+    struct FlakySummaryGateway {
+        calls: std::sync::atomic::AtomicUsize,
+        fail: std::sync::atomic::AtomicBool,
+        text: String,
+    }
+
+    impl ModelGateway for FlakySummaryGateway {
+        fn stream(
+            &self,
+            _req: windagent_gateway::ModelRequest,
+            _cancel: CancellationToken,
+        ) -> impl futures_util::Stream<
+            Item = Result<windagent_gateway::ModelEvent, GatewayError>,
+        > + Send
+        + 'static {
+            use std::sync::atomic::Ordering;
+            self.calls.fetch_add(1, Ordering::SeqCst);
+            if self.fail.load(Ordering::SeqCst) {
+                futures_util::stream::iter(vec![Err(GatewayError::Server { status: 500 })])
+            } else {
+                futures_util::stream::iter(vec![
+                    Ok(windagent_gateway::ModelEvent::TextDelta(self.text.clone())),
+                    Ok(windagent_gateway::ModelEvent::Finish {
+                        reason: windagent_gateway::FinishReason::Stop,
+                    }),
+                ])
+            }
+        }
+    }
+
+    #[tokio::test]
+    async fn spawn_prepare_rearms_after_a_failed_prepare() {
+        use std::sync::atomic::Ordering;
+        let (dir, workspace) = test_workspace();
+        let (session, _) =
+            create_test_session(workspace, dir.path().join("prepare.jsonl"), None).await;
+        {
+            let mut inner = session.inner().expect("inner");
+            inner.items.push((
+                1,
+                Item::UserMessage {
+                    item_id: new_item_id(),
+                    turn_id: TurnId::from("turn-1"),
+                    content: vec![ContentBlock::Text {
+                        text: "oldest marker".to_string(),
+                    }],
+                    system: false,
+                },
+            ));
+            inner.items.push((
+                2,
+                Item::AssistantMessage {
+                    item_id: new_item_id(),
+                    turn_id: TurnId::from("turn-1"),
+                    text: "newest marker".to_string(),
+                    reasoning: None,
+                    tool_calls: Vec::new(),
+                },
+            ));
+        }
+        let gateway = Arc::new(FlakySummaryGateway {
+            calls: std::sync::atomic::AtomicUsize::new(0),
+            fail: std::sync::atomic::AtomicBool::new(true),
+            text: "prepared again".to_string(),
+        });
+        session.spawn_prepare(gateway.clone(), CancellationToken::new());
+        // The failed prepare runs, ends, and clears its slot.
+        tokio::time::timeout(std::time::Duration::from_secs(5), async {
+            loop {
+                let cleared = session.prepare_task.lock().expect("prepare task").is_none();
+                if cleared && gateway.calls.load(Ordering::SeqCst) > 0 {
+                    break;
+                }
+                tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+            }
+        })
+        .await
+        .expect("failed prepare must finish and clear the slot");
+        assert!(session.prepared_summary().is_none());
+
+        // The next spawn must not be blocked by the finished handle.
+        gateway.fail.store(false, Ordering::SeqCst);
+        session.spawn_prepare(gateway.clone(), CancellationToken::new());
+        tokio::time::timeout(std::time::Duration::from_secs(5), async {
+            loop {
+                if session.prepared_summary().is_some() {
+                    break;
+                }
+                tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+            }
+        })
+        .await
+        .expect("second prepare must run after the first finished");
+        assert_eq!(
+            session.prepared_summary().expect("prepared").summary,
+            "prepared again"
+        );
+    }
+
+    #[tokio::test]
+    async fn post_batch_compaction_fires_before_the_next_call() {
+        use std::sync::atomic::Ordering;
+        let (dir, workspace) = test_workspace();
+        let (session, _) = create_test_session(
+            workspace,
+            dir.path().join("post-batch.jsonl"),
+            Some(SessionMode::Autonomous),
+        )
+        .await;
+        session.set_context_window(1_048_576);
+        assert_eq!(
+            session.thresholds(),
+            crate::context::Thresholds {
+                prepare: 90_000,
+                compact: 130_000,
+                hard: 150_000,
+            },
+            "Auto theo mode Autonomous cho ngân sách tuyệt đối"
+        );
+        // Phiên mới: ước lượng thuần item cộng overhead cố định.
+        assert!(
+            session
+                .estimated_request_tokens()
+                .expect("request estimate")
+                > session.estimated_tokens().expect("estimate"),
+            "post-reload estimate must add fixed overhead"
+        );
+
+        let turn_id = TurnId::from("turn-1");
+        {
+            let mut inner = session.inner().expect("inner");
+            inner.items.push((
+                1,
+                Item::UserMessage {
+                    item_id: new_item_id(),
+                    turn_id: turn_id.clone(),
+                    content: vec![ContentBlock::Text {
+                        text: "đọc tệp".to_string(),
+                    }],
+                    system: false,
+                },
+            ));
+            inner.items.push((
+                2,
+                Item::AssistantMessage {
+                    item_id: new_item_id(),
+                    turn_id: turn_id.clone(),
+                    text: String::new(),
+                    reasoning: None,
+                    tool_calls: vec![PersistedToolCall {
+                        tool_call_id: ToolCallId::from("call-1"),
+                        tool: "read_file".to_string(),
+                        arguments: "{}".to_string(),
+                    }],
+                },
+            ));
+            inner.items.push((
+                3,
+                Item::ToolResult {
+                    item_id: new_item_id(),
+                    turn_id: turn_id.clone(),
+                    tool_call_id: ToolCallId::from("call-1"),
+                    tool: "read_file".to_string(),
+                    text: "nội dung tệp".to_string(),
+                    is_error: false,
+                    content_ref: None,
+                    citations: None,
+                },
+            ));
+        }
+        session.seq.store(3, Ordering::SeqCst);
+
+        // Đợt tool vừa xong báo usage 140k: provider đã gồm overhead nên
+        // request estimate không cộng trùng.
+        session.observe_usage(140_000).expect("usage");
+        assert_eq!(
+            session
+                .estimated_request_tokens()
+                .expect("request estimate"),
+            140_000
+        );
+
+        let gateway = Arc::new(FlakySummaryGateway {
+            calls: std::sync::atomic::AtomicUsize::new(0),
+            fail: std::sync::atomic::AtomicBool::new(false),
+            // Autonomous (M4 P1.2): summary phải đủ heading để qua validation
+            // ngay lần đầu (test này đếm đúng 1 summary call).
+            text: "## Objective\nđọc tệp\n## Spec checklist\n- [ ] đọc tệp\n\
+                   ## Decisions and constraints\nkhông có\n## Changed files\nkhông có\n\
+                   ## Verification ledger\nkhông có\n## Open hypotheses\nkhông có\n\
+                   ## Blockers\nkhông có\n## Next steps\ntiếp tục"
+                .to_string(),
+        });
+        let record = session
+            .compact_after_tool_batch(gateway.clone(), &turn_id, CancellationToken::new())
+            .await
+            .expect("post-batch check")
+            .expect("compaction must fire at the autonomous compact threshold");
+        assert!(
+            record.tokens_before >= 130_000,
+            "tokens before: {}",
+            record.tokens_before
+        );
+        assert_eq!(
+            gateway.calls.load(Ordering::SeqCst),
+            1,
+            "summary call must run inside the check, before the next main call"
+        );
+        assert!(session.compaction().expect("compaction").is_some());
     }
 
     #[tokio::test]
@@ -4597,5 +5774,28 @@ mod tests {
             assert_eq!(items[0].update, expected);
             loaded.close().await.expect("close");
         }
+    }
+
+    #[tokio::test]
+    async fn temperature_round_trip() {
+        let (dir, workspace) = test_workspace();
+        let (session, _) =
+            create_test_session(workspace, dir.path().join("temperature.jsonl"), None).await;
+        // Mặc định `None` = hành vi cũ (model request không gửi temperature).
+        assert_eq!(session.temperature(), None);
+        session.set_temperature(Some(0.7));
+        assert_eq!(session.temperature(), Some(0.7));
+        // Ngoài khoảng 0..=2 (kể cả NaN/vô cực) bị bỏ qua, giữ giá trị cũ.
+        for invalid in [Some(2.5), Some(-0.1), Some(f32::NAN), Some(f32::INFINITY)] {
+            session.set_temperature(invalid);
+            assert_eq!(session.temperature(), Some(0.7), "invalid {invalid:?}");
+        }
+        session.set_temperature(Some(0.0));
+        assert_eq!(session.temperature(), Some(0.0));
+        session.set_temperature(Some(2.0));
+        assert_eq!(session.temperature(), Some(2.0));
+        session.set_temperature(None);
+        assert_eq!(session.temperature(), None);
+        session.close().await.expect("close");
     }
 }

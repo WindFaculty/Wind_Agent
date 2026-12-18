@@ -8,6 +8,7 @@
 //! command runner (DES-G3-032).
 
 pub mod browser_agent;
+pub mod bundled_skills;
 pub mod checkpoint;
 pub mod context;
 pub mod exec;
@@ -20,13 +21,18 @@ pub mod mode_gate;
 pub mod permission;
 pub mod plan;
 pub mod prompt;
+pub mod repeat_guard;
+pub mod review;
+pub mod selection;
 pub mod session;
 pub mod sink;
 pub mod skills;
 pub mod subagent;
 pub mod tools;
 pub mod turn;
+pub mod verification;
 pub mod vm_exec;
+pub mod workflow;
 
 pub use checkpoint::{CapturedCheckpoint, CheckpointService};
 pub use context::{
@@ -66,6 +72,9 @@ pub use session::{
 pub use sink::{
     MemorySink, MemoryWorkspaceSink, NoopSink, NoopWorkspaceSink, UpdateSink, WorkspaceSink,
 };
-pub use subagent::{AgentTarget, Isolation, SpawnOutcome, SpawnRequest, SubagentService};
+pub use subagent::{
+    AgentTarget, Isolation, SpawnLimits, SpawnOutcome, SpawnRequest, SubagentService,
+};
 pub use tools::{DefaultPolicy, Tool, ToolContext, ToolManifest, ToolOutcome, ToolRegistry};
 pub use turn::{ActiveTurn, TurnOutcome, TurnRecord};
+pub use verification::{TurnVerification, VerificationEntry};

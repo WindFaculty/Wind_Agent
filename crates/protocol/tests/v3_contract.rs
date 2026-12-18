@@ -500,6 +500,7 @@ fn m2_host_settings_round_trip_all_new_fields() {
         checkpoints: None,
         background: None,
         tray: None,
+        context: None,
     };
     round_trip(&settings);
 }
@@ -1132,6 +1133,17 @@ fn m3a_host_settings_defaults_round_trip_and_backward_compat() {
             notify_failed: true,
             notify_done: false,
         }),
+        context: Some(ContextSettings {
+            profile: ContextProfile::Autonomous,
+            prepare: Some(SafeU64::new(90_000)),
+            compact: Some(SafeU64::new(130_000)),
+            hard: Some(SafeU64::new(150_000)),
+            keep_recent_results: Some(SafeU64::new(8)),
+            mask_tranche_bytes: Some(SafeU64::new(65_536)),
+            repo_map_tokens: Some(SafeU64::new(2_000)),
+            tail_verbatim_tokens: Some(SafeU64::new(24_000)),
+            system_budget_bytes: Some(SafeU64::new(65_536)),
+        }),
     };
     round_trip_strict(&full);
     // Verify HookDecl wire field name `commandWindows` is preserved.
@@ -1645,4 +1657,57 @@ fn g6_d2_display_methods_and_types_round_trip() {
     let closed: VmDisplayCloseResult =
         serde_json::from_value(json!({ "session_id": "s1" })).expect("close result");
     assert_eq!(closed.session_id, SessionId::from("s1"));
+}
+
+#[test]
+fn session_mode_round_trips_autonomous() {
+    let encoded = serde_json::to_value(SessionMode::Autonomous).expect("serialize mode");
+    assert_eq!(encoded, json!("autonomous"));
+    let decoded: SessionMode =
+        serde_json::from_value(json!("autonomous")).expect("deserialize mode");
+    assert_eq!(decoded, SessionMode::Autonomous);
+
+    round_trip_strict(&SessionNewParams {
+        workspace_id: WorkspaceId::from("ws-1"),
+        model_ref: model("openrouter", "flint"),
+        title: None,
+        mode: Some(SessionMode::Autonomous),
+        execution: None,
+        vm: None,
+    });
+}
+
+#[test]
+fn context_settings_round_trip() {
+    let settings = ContextSettings {
+        profile: ContextProfile::Autonomous,
+        prepare: Some(SafeU64::new(90_000)),
+        compact: Some(SafeU64::new(130_000)),
+        hard: Some(SafeU64::new(150_000)),
+        keep_recent_results: Some(SafeU64::new(8)),
+        mask_tranche_bytes: Some(SafeU64::new(65_536)),
+        repo_map_tokens: Some(SafeU64::new(2_000)),
+        tail_verbatim_tokens: Some(SafeU64::new(24_000)),
+        system_budget_bytes: Some(SafeU64::new(65_536)),
+    };
+    round_trip_strict(&settings);
+
+    // Vắng toàn bộ mục `context` (settings cũ) vẫn đọc được.
+    let empty: ContextSettings = serde_json::from_value(json!({})).expect("empty context settings");
+    assert_eq!(empty, ContextSettings::default());
+    assert_eq!(empty.profile, ContextProfile::Auto);
+
+    // `Auto` chỉ resolve thành Autonomous trong phiên Autonomous (CT-1).
+    assert_eq!(
+        ContextProfile::Auto.resolve(SessionMode::Autonomous),
+        ContextProfile::Autonomous
+    );
+    assert_eq!(
+        ContextProfile::Auto.resolve(SessionMode::Normal),
+        ContextProfile::Interactive
+    );
+    assert_eq!(
+        ContextProfile::Interactive.resolve(SessionMode::Autonomous),
+        ContextProfile::Interactive
+    );
 }

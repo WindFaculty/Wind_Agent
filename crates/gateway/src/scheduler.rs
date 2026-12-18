@@ -1,5 +1,6 @@
 //! Call scheduling: provider resolution, credentials, retries before the first
-//! byte, failover, the `provider::model` circuit breaker, USD budgets and usage
+//! byte, failover (including mid-stream when no text/tool delta has been
+//! emitted yet), the `provider::model` circuit breaker, USD budgets and usage
 //! accounting (DES-G4-023..025).
 
 use std::collections::{HashMap, HashSet};
@@ -23,7 +24,7 @@ use windagent_protocol::v3::{
 };
 use zeroize::Zeroizing;
 
-use crate::adapters;
+use crate::adapters::{self, StreamTimeouts};
 use crate::auto::{
     AutoResolution, AutoResolveInput, DEFAULT_AUTO_DEADLINE_MS, EligibleModel, TierPools,
     default_classifier, resolve_with_classifier,
@@ -53,6 +54,8 @@ const RETRY_DELAYS: [Duration; 3] = [
     Duration::from_secs(15),
     Duration::from_secs(45),
 ];
+const DEFAULT_RETRY_BACKOFF_BASE: Duration = Duration::from_secs(5);
+const DEFAULT_RETRY_BACKOFF_CAP: Duration = Duration::from_secs(300);
 const DEFAULT_BREAKER_FAILURES: u32 = 5;
 const DEFAULT_BREAKER_WINDOW: Duration = Duration::from_secs(60);
 const DEFAULT_BREAKER_COOLDOWN: Duration = Duration::from_secs(60);
@@ -126,6 +129,16 @@ pub struct GatewayConfig {
     pub catalog_path: PathBuf,
     pub profile: Profile,
     pub idle_timeout: Duration,
+    /// Optional separate timeout for the first byte of a streamed response.
+    /// When `None`, the first byte uses `idle_timeout` (legacy).
+    pub first_byte_timeout: Option<Duration>,
+    /// Opt-in total retry budget for pre-first-byte retryable errors.
+    /// When `None` (or zero), the legacy 3-attempt schedule is used.
+    pub retry_budget: Option<Duration>,
+    /// Base delay for exponential full-jitter backoff when `retry_budget` is set.
+    pub retry_backoff_base: Duration,
+    /// Maximum delay for exponential full-jitter backoff when `retry_budget` is set.
+    pub retry_backoff_cap: Duration,
     pub routing: Option<RoutingSettings>,
     pub auto_model: Option<AutoModelSettings>,
     pub budgets: Vec<Budget>,
@@ -152,6 +165,10 @@ impl GatewayConfig {
             catalog_path: catalog_path.into(),
             profile,
             idle_timeout: DEFAULT_IDLE_TIMEOUT,
+            first_byte_timeout: None,
+            retry_budget: None,
+            retry_backoff_base: DEFAULT_RETRY_BACKOFF_BASE,
+            retry_backoff_cap: DEFAULT_RETRY_BACKOFF_CAP,
             routing: None,
             auto_model: None,
             budgets: Vec::new(),
@@ -169,6 +186,25 @@ impl GatewayConfig {
     #[must_use]
     pub fn with_idle_timeout(mut self, idle_timeout: Duration) -> Self {
         self.idle_timeout = idle_timeout;
+        self
+    }
+
+    #[must_use]
+    pub fn with_first_byte_timeout(mut self, first_byte_timeout: Duration) -> Self {
+        self.first_byte_timeout = Some(first_byte_timeout);
+        self
+    }
+
+    #[must_use]
+    pub fn with_retry_budget(mut self, retry_budget: Duration) -> Self {
+        self.retry_budget = (!retry_budget.is_zero()).then_some(retry_budget);
+        self
+    }
+
+    #[must_use]
+    pub fn with_retry_backoff(mut self, base: Duration, cap: Duration) -> Self {
+        self.retry_backoff_base = base;
+        self.retry_backoff_cap = cap.max(base);
         self
     }
 
@@ -243,6 +279,8 @@ impl std::fmt::Debug for GatewayConfig {
             .field("catalog_path", &self.catalog_path)
             .field("profile", &self.profile)
             .field("idle_timeout", &self.idle_timeout)
+            .field("first_byte_timeout", &self.first_byte_timeout)
+            .field("retry_budget", &self.retry_budget)
             .field("routing", &self.routing)
             .field("budgets", &self.budgets)
             .finish_non_exhaustive()
@@ -265,6 +303,11 @@ struct Inner {
     credentials: Arc<dyn CredentialSource>,
     usage: Arc<dyn UsageSink>,
     idle_timeout: Duration,
+    first_byte_timeout: Duration,
+    first_byte_configured: bool,
+    retry_budget: Option<Duration>,
+    retry_backoff_base: Duration,
+    retry_backoff_cap: Duration,
     breakers: Mutex<HashMap<(ProviderId, ModelId), Breaker>>,
     routing: RwLock<RoutingConfig>,
     auto_model: RwLock<Option<AutoModelSettings>>,
@@ -347,6 +390,11 @@ impl Gateway {
                 credentials,
                 usage,
                 idle_timeout: config.idle_timeout,
+                first_byte_timeout: config.first_byte_timeout.unwrap_or(config.idle_timeout),
+                first_byte_configured: config.first_byte_timeout.is_some(),
+                retry_budget: config.retry_budget.filter(|budget| !budget.is_zero()),
+                retry_backoff_base: config.retry_backoff_base,
+                retry_backoff_cap: config.retry_backoff_cap.max(config.retry_backoff_base),
                 breakers: Mutex::new(HashMap::new()),
                 routing: RwLock::new(routing),
                 auto_model: RwLock::new(config.auto_model),
@@ -481,7 +529,7 @@ impl Gateway {
             }
         }
         let routing = self.routing();
-        let now = Instant::now();
+        let now = monotonic_now();
         let now_ms = unix_ms();
         let mut breakers = self
             .inner
@@ -922,7 +970,9 @@ impl Gateway {
     }
 
     /// Starts one model call and returns its event stream. Retries and failover
-    /// happen inside the returned stream, never after the first event.
+    /// happen inside the returned stream; a candidate switch after the first
+    /// byte is only allowed while nothing but metadata/usage/reasoning has
+    /// been emitted (see `CallContext::can_failover_after_error`).
     pub fn stream(
         &self,
         req: ModelRequest,
@@ -970,13 +1020,8 @@ impl Gateway {
         protocol: Option<Protocol>,
         catalog_price: Option<&ModelPrice>,
     ) -> (Option<Price>, bool, bool) {
-        self.inner.price_flags(
-            provider_id,
-            model_id,
-            display_name,
-            protocol,
-            catalog_price,
-        )
+        self.inner
+            .price_flags(provider_id, model_id, display_name, protocol, catalog_price)
     }
 
     async fn probe(&self, provider_id: &ProviderId) -> Result<(), GatewayError> {
@@ -1135,7 +1180,9 @@ impl Inner {
             sender: &sender,
             usage: UsageAccumulator::default(),
             first_byte_ms: None,
+            emitted_text_tool_or_finish: false,
             started: Instant::now(),
+            budget_started: monotonic_now(),
         };
         let mut protocol = None;
         let (outcome, actual) = self.call(&req, &mut context, &mut protocol).await;
@@ -1232,61 +1279,109 @@ impl Inner {
         candidates.extend(self.failover_candidates(req, &requested, &first));
         let mut first_error = None;
         let mut previous = requested.reference.clone();
-        for (index, candidate) in candidates.iter().enumerate() {
-            if context.cancel.is_cancelled() {
-                return (Err(GatewayError::Cancelled), candidate.reference.clone());
-            }
-            let permit = match self.acquire_breaker(&candidate.reference, &self.routing()) {
-                Permit::Open(delay) => {
-                    if first_error.is_none() {
-                        first_error = Some(GatewayError::Overloaded {
-                            retry_after: Some(delay),
-                        });
-                    }
-                    continue;
+        // With a retry budget and a fallback chain, each candidate fails fast
+        // so a rate-limited or overloaded model hands the call to the next
+        // one at once; only when every candidate failed does the call wait
+        // (back-off / Retry-After / shortest breaker cooldown) and start a
+        // new round from the first, preferred candidate.
+        let cycle = self.retry_budget.is_some() && candidates.len() > 1;
+        let mut round = 0u32;
+        loop {
+            let mut last_retryable = None;
+            for (index, candidate) in candidates.iter().enumerate() {
+                if context.cancel.is_cancelled() {
+                    return (Err(GatewayError::Cancelled), candidate.reference.clone());
                 }
-                permit => permit,
-            };
-            if candidate.reference != previous {
-                let cause = if index == 0 {
-                    RerouteCause::BudgetDowngrade
-                } else {
-                    RerouteCause::Failover
+                let permit = match self
+                    .acquire_permit_for_call(&candidate.reference, context, cycle)
+                    .await
+                {
+                    Ok(permit) => permit,
+                    Err(GatewayError::Cancelled) => {
+                        return (Err(GatewayError::Cancelled), candidate.reference.clone());
+                    }
+                    Err(open_error) => {
+                        if first_error.is_none() {
+                            first_error = Some(open_error);
+                        }
+                        continue;
+                    }
                 };
-                let _ = context.sender.send(Ok(ModelEvent::Rerouted {
-                    from: previous.clone(),
-                    to: candidate.reference.clone(),
-                    cause,
-                }));
-            }
-            previous = candidate.reference.clone();
-            *protocol = Some(candidate.resolved.provider.protocol);
+                if candidate.reference != previous {
+                    let cause = if index == 0 && round == 0 {
+                        RerouteCause::BudgetDowngrade
+                    } else {
+                        RerouteCause::Failover
+                    };
+                    let _ = context.sender.send(Ok(ModelEvent::Rerouted {
+                        from: previous.clone(),
+                        to: candidate.reference.clone(),
+                        cause,
+                    }));
+                }
+                previous = candidate.reference.clone();
+                *protocol = Some(candidate.resolved.provider.protocol);
 
-            let probe = matches!(permit, Permit::Probe);
-            let reservation = self.reserve(candidate, input_tokens, max_output, req.background);
-            let outcome = self.attempts(candidate, req, context, probe, protocol).await;
-            if outcome.is_ok() {
-                let actual = if context.usage.seen {
-                    candidate.price.map_or(0, |price| {
-                        price.cost_micros(context.usage.usage.input, context.usage.usage.output)
-                    })
-                } else {
-                    reservation.micros()
-                };
-                reservation.settle(self.ledger.as_ref(), actual);
-                return (Ok(()), candidate.reference.clone());
+                let probe = matches!(permit, Permit::Probe);
+                let reservation = self.reserve(candidate, input_tokens, max_output, req.background);
+                let outcome = self
+                    .attempts(candidate, req, context, probe, cycle, protocol)
+                    .await;
+                if outcome.is_ok() {
+                    let actual = if context.usage.seen {
+                        candidate.price.map_or(0, |price| {
+                            price.cost_micros(context.usage.usage.input, context.usage.usage.output)
+                        })
+                    } else {
+                        reservation.micros()
+                    };
+                    reservation.settle(self.ledger.as_ref(), actual);
+                    return (Ok(()), candidate.reference.clone());
+                }
+                reservation.release(self.ledger.as_ref());
+                let error = outcome.err().unwrap_or(GatewayError::Cancelled);
+                let first_error_value = first_error.is_none();
+                if first_error_value {
+                    first_error = Some(error.clone());
+                }
+                // Lỗi transient được chuyển candidate kể cả sau byte đầu tiên,
+                // miễn là chưa emit text/tool-call delta (xem CallContext).
+                let can_failover = context.can_failover_after_error(&error);
+                if !can_failover {
+                    return (Err(error), candidate.reference.clone());
+                }
+                last_retryable = Some(error);
             }
-            reservation.release(self.ledger.as_ref());
-            let error = outcome.err().unwrap_or(GatewayError::Cancelled);
-            let first_error_value = first_error.is_none();
-            if first_error_value {
-                first_error = Some(error.clone());
+            let Some(budget) = self.retry_budget.filter(|_| cycle) else {
+                break;
+            };
+            round = round.saturating_add(1);
+            let mut delay = last_retryable
+                .as_ref()
+                .map_or(self.retry_backoff_base, |error| {
+                    retry_delay_with_budget(
+                        error,
+                        round,
+                        self.retry_backoff_base,
+                        self.retry_backoff_cap,
+                    )
+                });
+            let open: Vec<Duration> = candidates
+                .iter()
+                .filter_map(|candidate| self.breaker_open_remaining(&candidate.reference))
+                .collect();
+            if open.len() == candidates.len()
+                && let Some(shortest) = open.into_iter().min()
+            {
+                delay = delay.max(shortest);
             }
-            let can_failover = context.first_byte_ms.is_none()
-                && !context.cancel.is_cancelled()
-                && error.is_retryable_before_first_byte();
-            if !can_failover {
-                return (Err(error), candidate.reference.clone());
+            if context.budget_started.elapsed().saturating_add(delay) > budget {
+                break;
+            }
+            tokio::select! {
+                biased;
+                _ = context.cancel.cancelled() => return (Err(GatewayError::Cancelled), previous),
+                () = tokio::time::sleep(delay) => {}
             }
         }
         (
@@ -1295,23 +1390,77 @@ impl Inner {
         )
     }
 
+    /// Acquires a breaker permit for a candidate. When a retry budget is
+    /// configured and the breaker is open, waits out the cooldown while budget
+    /// remains (interruptible by cancellation) instead of failing fast.
+    async fn acquire_permit_for_call(
+        &self,
+        reference: &ModelRef,
+        context: &CallContext<'_>,
+        fail_fast: bool,
+    ) -> Result<Permit, GatewayError> {
+        let Some(budget) = self.retry_budget.filter(|_| !fail_fast) else {
+            return match self.acquire_breaker(reference, &self.routing()) {
+                Permit::Open(delay) => Err(GatewayError::Overloaded {
+                    retry_after: Some(delay),
+                }),
+                permit => Ok(permit),
+            };
+        };
+        loop {
+            match self.acquire_breaker(reference, &self.routing()) {
+                Permit::Open(delay) => {
+                    if context.budget_started.elapsed().saturating_add(delay) > budget {
+                        return Err(GatewayError::Overloaded {
+                            retry_after: Some(delay),
+                        });
+                    }
+                    tokio::select! {
+                        biased;
+                        _ = context.cancel.cancelled() => return Err(GatewayError::Cancelled),
+                        () = tokio::time::sleep(delay) => {}
+                    }
+                }
+                permit => return Ok(permit),
+            }
+        }
+    }
+
     /// One candidate's bounded attempts across the provider's supported
     /// protocols (primary first; falls back to secondary protocols on
-    /// 404/405/501/unsupported before the first byte).
+    /// 404/405/501/unsupported before the first byte). The breaker is updated
+    /// per attempt.
     async fn attempts(
         &self,
         candidate: &Candidate,
         req: &ModelRequest,
         context: &mut CallContext<'_>,
-        probe: bool,
+        mut probe: bool,
+        fail_fast: bool,
         active_protocol: &mut Option<Protocol>,
     ) -> Result<(), GatewayError> {
         let resolved = &candidate.resolved;
+        // The adapters send `request.model`; a failover or downgrade
+        // candidate must be asked for its own model id, not the requested one.
+        let rerouted;
+        let req = if req.model == candidate.reference {
+            req
+        } else {
+            let mut cloned = req.clone();
+            cloned.model = candidate.reference.clone();
+            rerouted = cloned;
+            &rerouted
+        };
         let client = self.client_for(&resolved.provider)?;
         let cancel = context.cancel;
-        let max_attempts = if probe { 1 } else { MAX_ATTEMPTS };
         let protocols = resolved.provider.supported_protocols();
         let mut protocol_index = 0usize;
+        let max_attempts = if probe || fail_fast { 1 } else { MAX_ATTEMPTS };
+        let timeouts = StreamTimeouts {
+            first_byte: self.first_byte_timeout,
+            idle: self.idle_timeout,
+            legacy_split: !self.first_byte_configured,
+        };
         let mut attempt = 0u32;
         loop {
             let current_protocol = protocols[protocol_index];
@@ -1329,6 +1478,9 @@ impl Inner {
                 if context.first_byte_ms.is_none() {
                     context.first_byte_ms = Some(elapsed_ms(context.started.elapsed()));
                 }
+                if event_blocks_failover(&event) {
+                    context.emitted_text_tool_or_finish = true;
+                }
                 context.usage.observe(&event);
                 let _ = context.sender.send(Ok(event));
             };
@@ -1339,7 +1491,7 @@ impl Inner {
                         &resolved.provider,
                         req,
                         key,
-                        self.idle_timeout,
+                        timeouts,
                         cancel,
                         &mut emit,
                     )
@@ -1351,7 +1503,7 @@ impl Inner {
                         &resolved.provider,
                         req,
                         key,
-                        self.idle_timeout,
+                        timeouts,
                         cancel,
                         &mut emit,
                     )
@@ -1363,7 +1515,7 @@ impl Inner {
                         &resolved.provider,
                         req,
                         key,
-                        self.idle_timeout,
+                        timeouts,
                         cancel,
                         &mut emit,
                     )
@@ -1377,7 +1529,7 @@ impl Inner {
                         &resolved.provider,
                         &gemini_req,
                         key,
-                        self.idle_timeout,
+                        timeouts,
                         cancel,
                         &mut emit,
                     )
@@ -1409,7 +1561,7 @@ impl Inner {
                         &ollama_provider,
                         &ollama_req,
                         num_ctx,
-                        self.idle_timeout,
+                        timeouts,
                         cancel,
                         &mut emit,
                     )
@@ -1452,6 +1604,59 @@ impl Inner {
                     };
                     let ollama_down = current_protocol == Protocol::Ollama
                         && matches!(&error, GatewayError::Network(message) if message.contains("Ollama chưa chạy"));
+                    if let Some(budget) = self.retry_budget.filter(|_| !fail_fast) {
+                        if !after_first_byte
+                            && !ollama_down
+                            && error.is_retryable_before_first_byte()
+                            && !cancel.is_cancelled()
+                        {
+                            let delay = retry_delay_with_budget(
+                                &error,
+                                attempt,
+                                self.retry_backoff_base,
+                                self.retry_backoff_cap,
+                            );
+                            let min_wait = self
+                                .breaker_open_remaining(&candidate.reference)
+                                .map_or(delay, |cooldown| delay.max(cooldown));
+                            if context.budget_started.elapsed().saturating_add(min_wait) > budget {
+                                return Err(error);
+                            }
+                            if !delay.is_zero() {
+                                tokio::select! {
+                                    biased;
+                                    _ = cancel.cancelled() => return Err(GatewayError::Cancelled),
+                                    () = tokio::time::sleep(delay) => {}
+                                }
+                            }
+                            loop {
+                                match self.acquire_breaker(&candidate.reference, &self.routing()) {
+                                    Permit::Call => {
+                                        probe = false;
+                                        break;
+                                    }
+                                    Permit::Probe => {
+                                        probe = true;
+                                        break;
+                                    }
+                                    Permit::Open(cooldown) => {
+                                        if context.budget_started.elapsed().saturating_add(cooldown)
+                                            > budget
+                                        {
+                                            return Err(error);
+                                        }
+                                        tokio::select! {
+                                            biased;
+                                            _ = cancel.cancelled() => return Err(GatewayError::Cancelled),
+                                            () = tokio::time::sleep(cooldown) => {}
+                                        }
+                                    }
+                                }
+                            }
+                            continue;
+                        }
+                        return Err(error);
+                    }
                     if !after_first_byte
                         && !opened
                         && !ollama_down
@@ -1734,13 +1939,25 @@ impl Inner {
         breakers
             .entry(key)
             .or_default()
-            .acquire(Instant::now(), routing)
+            .acquire(monotonic_now(), routing)
+    }
+
+    fn breaker_open_remaining(&self, reference: &ModelRef) -> Option<Duration> {
+        let key = (reference.provider_id.clone(), reference.model_id.clone());
+        let now = monotonic_now();
+        let breakers = self
+            .breakers
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        breakers
+            .get(&key)
+            .and_then(|breaker| breaker.open_remaining(now))
     }
 
     fn breaker_open(&self, reference: &ModelRef) -> bool {
         let key = (reference.provider_id.clone(), reference.model_id.clone());
         let routing = self.routing();
-        let now = Instant::now();
+        let now = monotonic_now();
         let mut breakers = self
             .breakers
             .lock()
@@ -1757,7 +1974,7 @@ impl Inner {
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
         if let Some(breaker) = breakers.get_mut(&key) {
-            breaker.success(probe, Instant::now(), routing);
+            breaker.success(probe, monotonic_now(), routing);
         }
     }
 
@@ -1771,7 +1988,7 @@ impl Inner {
         breakers
             .entry(key)
             .or_default()
-            .failure(timeout, Instant::now(), routing)
+            .failure(timeout, monotonic_now(), routing)
     }
 
     fn record_neutral(&self, reference: &ModelRef, probe: bool) {
@@ -2152,7 +2369,35 @@ struct CallContext<'a> {
     sender: &'a mpsc::UnboundedSender<Result<ModelEvent, GatewayError>>,
     usage: UsageAccumulator,
     first_byte_ms: Option<u64>,
+    /// TextDelta khác rỗng, tool-call delta, hoặc Finish đã được emit.
+    /// Các event này đã tới caller nên không rút lại được khi chuyển candidate.
+    emitted_text_tool_or_finish: bool,
     started: Instant,
+    budget_started: tokio::time::Instant,
+}
+
+impl CallContext<'_> {
+    /// Chuyển candidate sau lỗi transient kể cả khi byte đầu tiên đã tới,
+    /// nhưng chỉ khi mới emit metadata/usage/reasoning. Agent loop chỉ thực
+    /// thi tool sau khi stream kết thúc, song text đã stream thẳng ra UI và
+    /// tool-call delta đã được forward nên không thể discard an toàn.
+    fn can_failover_after_error(&self, error: &GatewayError) -> bool {
+        !self.emitted_text_tool_or_finish && !self.cancel.is_cancelled() && error.is_transient()
+    }
+}
+
+/// Event chặn failover giữa stream: text/tool-call đã forward tới caller (và
+/// Finish, tức nội dung coi như đã chốt) không thể bị thay bằng bản restart.
+fn event_blocks_failover(event: &ModelEvent) -> bool {
+    match event {
+        ModelEvent::TextDelta(text) => !text.is_empty(),
+        ModelEvent::ToolCallStart { .. } | ModelEvent::ToolCallArgsDelta { .. } => true,
+        ModelEvent::Finish { .. } => true,
+        ModelEvent::Rerouted { .. }
+        | ModelEvent::Started { .. }
+        | ModelEvent::ReasoningDelta { .. }
+        | ModelEvent::Usage(_) => false,
+    }
 }
 
 #[derive(Default)]
@@ -2172,9 +2417,9 @@ impl UsageAccumulator {
 
 #[derive(Default)]
 struct Breaker {
-    failures: Vec<std::time::Instant>,
+    failures: Vec<tokio::time::Instant>,
     consecutive_timeouts: u32,
-    open_until: Option<Instant>,
+    open_until: Option<tokio::time::Instant>,
     half_open_in_flight: bool,
 }
 
@@ -2185,7 +2430,18 @@ enum Permit {
 }
 
 impl Breaker {
-    fn acquire(&mut self, now: Instant, routing: &RoutingConfig) -> Permit {
+    fn open_remaining(&self, now: tokio::time::Instant) -> Option<Duration> {
+        let until = self.open_until?;
+        if now < until {
+            Some(until.saturating_duration_since(now))
+        } else if self.half_open_in_flight {
+            Some(Duration::from_millis(100))
+        } else {
+            None
+        }
+    }
+
+    fn acquire(&mut self, now: tokio::time::Instant, routing: &RoutingConfig) -> Permit {
         if let Some(until) = self.open_until {
             if now < until {
                 return Permit::Open(until.saturating_duration_since(now));
@@ -2204,7 +2460,7 @@ impl Breaker {
         Permit::Call
     }
 
-    fn is_open(&mut self, now: Instant, routing: &RoutingConfig) -> bool {
+    fn is_open(&mut self, now: tokio::time::Instant, routing: &RoutingConfig) -> bool {
         if let Some(until) = self.open_until {
             return now < until || self.half_open_in_flight;
         }
@@ -2213,7 +2469,7 @@ impl Breaker {
             || self.consecutive_timeouts >= CONSECUTIVE_TIMEOUTS
     }
 
-    fn success(&mut self, probe: bool, now: Instant, routing: &RoutingConfig) {
+    fn success(&mut self, probe: bool, now: tokio::time::Instant, routing: &RoutingConfig) {
         self.consecutive_timeouts = 0;
         self.half_open_in_flight = false;
         if probe {
@@ -2225,7 +2481,12 @@ impl Breaker {
     }
 
     /// Returns `true` when the breaker is now open.
-    fn failure(&mut self, timeout: bool, now: Instant, routing: &RoutingConfig) -> bool {
+    fn failure(
+        &mut self,
+        timeout: bool,
+        now: tokio::time::Instant,
+        routing: &RoutingConfig,
+    ) -> bool {
         self.half_open_in_flight = false;
         if timeout {
             self.consecutive_timeouts = self.consecutive_timeouts.saturating_add(1);
@@ -2252,7 +2513,7 @@ impl Breaker {
 
     fn health(
         &mut self,
-        now: Instant,
+        now: tokio::time::Instant,
         now_ms: u64,
         routing: &RoutingConfig,
     ) -> Option<ModelHealth> {
@@ -2280,7 +2541,7 @@ impl Breaker {
         })
     }
 
-    fn prune(&mut self, now: Instant, window: Duration) {
+    fn prune(&mut self, now: tokio::time::Instant, window: Duration) {
         while let Some(first) = self.failures.first() {
             if now.saturating_duration_since(*first) > window {
                 self.failures.remove(0);
@@ -2425,6 +2686,14 @@ fn probe_client() -> Result<reqwest::Client, GatewayError> {
         .map_err(|error| GatewayError::Network(error.to_string()))
 }
 
+fn monotonic_now() -> tokio::time::Instant {
+    if tokio::runtime::Handle::try_current().is_ok() {
+        tokio::time::Instant::now()
+    } else {
+        tokio::time::Instant::from_std(Instant::now())
+    }
+}
+
 fn retry_delay(error: &GatewayError, attempt: u32) -> Duration {
     match error {
         GatewayError::RateLimited { retry_after } => *retry_after,
@@ -2435,6 +2704,48 @@ fn retry_delay(error: &GatewayError, attempt: u32) -> Duration {
             .get(attempt.saturating_sub(1) as usize)
             .copied()
             .unwrap_or(Duration::from_secs(45)),
+    }
+}
+
+fn retry_delay_with_budget(
+    error: &GatewayError,
+    attempt: u32,
+    base: Duration,
+    cap: Duration,
+) -> Duration {
+    match error {
+        GatewayError::RateLimited { retry_after } => *retry_after,
+        GatewayError::Overloaded {
+            retry_after: Some(delay),
+        } => *delay,
+        _ => exponential_full_jitter(base, cap, attempt),
+    }
+}
+
+fn exponential_full_jitter(base: Duration, cap: Duration, attempt: u32) -> Duration {
+    let shift = attempt.saturating_sub(1).min(30);
+    let ceiling_ns = base
+        .as_nanos()
+        .saturating_mul(1u128 << shift)
+        .min(cap.as_nanos())
+        .min(u128::from(u64::MAX));
+    if ceiling_ns == 0 {
+        return Duration::ZERO;
+    }
+    let jitter_ns = u128::from(random_u64()) % ceiling_ns.saturating_add(1);
+    Duration::from_nanos(u64::try_from(jitter_ns).unwrap_or(u64::MAX))
+}
+
+fn random_u64() -> u64 {
+    let mut bytes = [0u8; 8];
+    if getrandom::fill(&mut bytes).is_ok() {
+        u64::from_le_bytes(bytes)
+    } else {
+        let nanos = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map(|duration| duration.as_nanos())
+            .unwrap_or(0);
+        (nanos as u64) ^ ((nanos >> 64) as u64)
     }
 }
 
@@ -2455,7 +2766,11 @@ mod tests {
 
     use super::*;
 
-    fn failure_until_open(breaker: &mut Breaker, routing: &RoutingConfig, now: Instant) {
+    fn failure_until_open(
+        breaker: &mut Breaker,
+        routing: &RoutingConfig,
+        now: tokio::time::Instant,
+    ) {
         for _ in 0..routing.failures {
             breaker.failure(false, now, routing);
         }
@@ -2464,7 +2779,7 @@ mod tests {
     #[test]
     fn breaker_opens_after_five_failures_in_the_window() {
         let routing = RoutingConfig::default();
-        let now = Instant::now();
+        let now = monotonic_now();
         let mut breaker = Breaker::default();
         failure_until_open(&mut breaker, &routing, now);
         assert!(matches!(breaker.acquire(now, &routing), Permit::Open(_)));
@@ -2476,7 +2791,7 @@ mod tests {
             failures: 100,
             ..RoutingConfig::default()
         };
-        let now = Instant::now();
+        let now = monotonic_now();
         let mut breaker = Breaker::default();
         breaker.failure(true, now, &routing);
         breaker.failure(true, now, &routing);
@@ -2494,7 +2809,7 @@ mod tests {
     #[test]
     fn half_open_allows_exactly_one_concurrent_probe() {
         let routing = RoutingConfig::default();
-        let now = Instant::now();
+        let now = monotonic_now();
         let mut breaker = Breaker::default();
         failure_until_open(&mut breaker, &routing, now);
         let breaker = Arc::new(Mutex::new(breaker));
@@ -2524,7 +2839,7 @@ mod tests {
     #[test]
     fn health_reports_degraded_then_open_with_retry_time() {
         let routing = RoutingConfig::default();
-        let now = Instant::now();
+        let now = monotonic_now();
         let mut breaker = Breaker::default();
         breaker.failure(false, now, &routing);
         let degraded = breaker.health(now, 1_000, &routing).unwrap();
@@ -2550,6 +2865,50 @@ mod tests {
             &GatewayError::Overloaded { retry_after: None }
         ));
         assert!(!is_ollama_loading(&provider, &GatewayError::Timeout));
+    }
+
+    #[test]
+    fn only_text_tool_call_and_finish_block_mid_stream_failover() {
+        let reference = ModelRef {
+            provider_id: ProviderId::from("p"),
+            model_id: ModelId::from("m"),
+        };
+        for allowed in [
+            ModelEvent::Rerouted {
+                from: reference.clone(),
+                to: reference.clone(),
+                cause: RerouteCause::Failover,
+            },
+            ModelEvent::Started {
+                provider_request_id: Some("r".to_string()),
+                model_actual: Some("m".to_string()),
+            },
+            ModelEvent::ReasoningDelta {
+                text: "think".to_string(),
+                signature: None,
+            },
+            ModelEvent::Usage(Usage::default()),
+            ModelEvent::TextDelta(String::new()),
+        ] {
+            assert!(!event_blocks_failover(&allowed), "{allowed:?}");
+        }
+        for blocked in [
+            ModelEvent::TextDelta("hi".to_string()),
+            ModelEvent::ToolCallStart {
+                index: 0,
+                id: "c".to_string(),
+                name: "read_file".to_string(),
+            },
+            ModelEvent::ToolCallArgsDelta {
+                index: 0,
+                delta: "{}".to_string(),
+            },
+            ModelEvent::Finish {
+                reason: crate::types::FinishReason::Stop,
+            },
+        ] {
+            assert!(event_blocks_failover(&blocked), "{blocked:?}");
+        }
     }
 
     #[test]

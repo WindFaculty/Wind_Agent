@@ -134,8 +134,9 @@ pub enum ToolKindIr {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ModelEvent {
-    /// The scheduler replaced the requested model before the first byte.
-    /// Always arrives before `Started`; a reroute after a byte is never emitted.
+    /// The scheduler switched to another candidate model. Usually arrives
+    /// before `Started`; a mid-stream switch can follow `Started`, reasoning
+    /// and usage events, but never text, a tool-call delta or `Finish`.
     Rerouted {
         from: ModelRef,
         to: ModelRef,

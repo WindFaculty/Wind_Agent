@@ -424,6 +424,17 @@ impl HostProcess {
         test_credentials: bool,
         extra: &[(&str, String)],
     ) -> Self {
+        Self::spawn_with_env_and_stderr(profile, test_credentials, extra, None)
+    }
+
+    /// Like [`Self::spawn_with_env`], but sends host stderr to `stderr_file`
+    /// when given (instead of discarding it via `Stdio::null()`).
+    pub fn spawn_with_env_and_stderr(
+        profile: &ProfileFixture,
+        test_credentials: bool,
+        extra: &[(&str, String)],
+        stderr_file: Option<&Path>,
+    ) -> Self {
         let mut command = Command::new(env!("CARGO_BIN_EXE_windagent-runtime-host"));
         #[cfg(windows)]
         std::os::windows::process::CommandExt::creation_flags(&mut command, 0x08000000);
@@ -436,7 +447,15 @@ impl HostProcess {
             ])
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
-            .stderr(Stdio::null());
+            .stderr(match stderr_file {
+                Some(path) => {
+                    if let Some(parent) = path.parent() {
+                        let _ = fs::create_dir_all(parent);
+                    }
+                    Stdio::from(fs::File::create(path).expect("create host stderr file"))
+                }
+                None => Stdio::null(),
+            });
         if test_credentials {
             command
                 .env("WINDAGENT_TEST_CREDENTIALS", "memory")
@@ -508,11 +527,30 @@ impl HostProcess {
     }
 
     pub fn request(&mut self, method: &str, params: Value) -> Value {
+        self.request_with_timeout(method, params, Duration::from_secs(60))
+            .unwrap_or_else(|| panic!("no response for {method}"))
+    }
+
+    /// Like [`Self::request`] but returns `None` on timeout instead of
+    /// panicking (for slow calls such as `vm/import` on large workspaces).
+    pub fn request_with_timeout(
+        &mut self,
+        method: &str,
+        params: Value,
+        timeout: Duration,
+    ) -> Option<Value> {
         let id = self.next_id;
         self.next_id += 1;
-        self.send(&json!({ "jsonrpc": "2.0", "id": id, "method": method, "params": params }));
-        self.receive_matching(id, Duration::from_secs(60))
-            .unwrap_or_else(|| panic!("no response for {method}"))
+        // Unlike send(), a dead host (broken stdin) yields None, not a panic.
+        let body = serde_json::to_vec(
+            &json!({ "jsonrpc": "2.0", "id": id, "method": method, "params": params }),
+        )
+        .ok()?;
+        let length = u32::try_from(body.len()).ok()?.to_le_bytes();
+        self.input.write_all(&length).ok()?;
+        self.input.write_all(&body).ok()?;
+        self.input.flush().ok()?;
+        self.receive_matching(id, timeout)
     }
 
     pub fn try_request(&mut self, method: &str, params: Value) -> Result<Value, Value> {
@@ -678,6 +716,39 @@ impl HostProcess {
         );
         self.wait_for_exit(Duration::from_secs(5))
             .expect("host exits after shutdown")
+    }
+
+    /// Sends `shutdown` (best effort, never panics) and waits up to `timeout`
+    /// for the host to exit. Returns `Some(status)` on a clean exit; when the
+    /// host does not exit in time the child is killed, waited for, and `None`
+    /// is returned so callers can record a timeout and keep going.
+    pub fn shutdown_with_timeout(&mut self, timeout: Duration) -> Option<std::process::ExitStatus> {
+        let id = self.next_id;
+        self.next_id += 1;
+        let body = serde_json::to_vec(
+            &json!({ "jsonrpc": "2.0", "id": id, "method": "shutdown", "params": {} }),
+        )
+        .ok();
+        if let Some(body) = body {
+            let _ = self.input.write_all(&(body.len() as u32).to_le_bytes());
+            let _ = self.input.write_all(&body);
+            let _ = self.input.flush();
+        }
+        let deadline = Instant::now() + timeout;
+        loop {
+            match self.child.try_wait() {
+                Ok(Some(status)) => return Some(status),
+                Ok(None) => {}
+                Err(_) => break,
+            }
+            if Instant::now() >= deadline {
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        let _ = self.child.kill();
+        let _ = self.child.wait();
+        None
     }
 
     pub fn wait_for_exit(&mut self, timeout: Duration) -> Option<std::process::ExitStatus> {

@@ -202,7 +202,7 @@ async fn delete_and_rename_commit() {
 }
 
 #[test]
-fn create_requires_a_free_path_and_an_existing_parent() {
+fn create_requires_a_free_path_and_a_directory_parent() {
     let fixture = fixture();
     fixture.write("a.txt", "a\n");
     let error = ChangeSetDraft::new(fixture.workspace.clone())
@@ -210,10 +210,17 @@ fn create_requires_a_free_path_and_an_existing_parent() {
         .unwrap_err();
     assert!(matches!(error, WorkspaceError::InvalidParams(_)));
 
+    // A file used as a parent component is still an error.
     let error = ChangeSetDraft::new(fixture.workspace.clone())
-        .create("missing/dir/new.txt", "b\n")
+        .create("a.txt/new.txt", "b\n")
         .unwrap_err();
     assert!(matches!(error, WorkspaceError::InvalidParams(_)));
+
+    // Missing parent directories are created at commit time (`mkdir -p`).
+    ChangeSetDraft::new(fixture.workspace.clone())
+        .create("missing/dir/new.txt", "b\n")
+        .unwrap();
+    assert!(!fixture.path("missing").exists());
 }
 
 #[test]

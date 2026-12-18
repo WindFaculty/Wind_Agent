@@ -72,7 +72,8 @@ impl WindowStateStore {
 
         if let Some(state) = restored_state {
             let _ = window.set_size(Size::Physical(PhysicalSize::new(state.width, state.height)));
-            let _ = window.set_position(Position::Physical(PhysicalPosition::new(state.x, state.y)));
+            let _ =
+                window.set_position(Position::Physical(PhysicalPosition::new(state.x, state.y)));
             let mut tracker = self.tracker.lock().unwrap();
             tracker.current = Some(state);
             tracker.last_saved = Some(state);
@@ -264,14 +265,11 @@ pub fn fit_within_monitors(state: WindowState, monitors: &[MonitorRect]) -> Opti
     if monitors.is_empty() {
         return None;
     }
-    let target = monitors
-        .iter()
-        .copied()
-        .max_by(|a, b| {
-            overlap_area(state, *a)
-                .cmp(&overlap_area(state, *b))
-                .then_with(|| center_distance_sq(state, *b).cmp(&center_distance_sq(state, *a)))
-        })?;
+    let target = monitors.iter().copied().max_by(|a, b| {
+        overlap_area(state, *a)
+            .cmp(&overlap_area(state, *b))
+            .then_with(|| center_distance_sq(state, *b).cmp(&center_distance_sq(state, *a)))
+    })?;
 
     if target.width == 0 || target.height == 0 {
         return None;
@@ -349,15 +347,21 @@ mod tests {
     fn corrupt_or_invalid_window_state_is_rejected() {
         assert_eq!(parse_window_state("not json"), None);
         assert_eq!(
-            parse_window_state(r#"{"version":2,"x":0,"y":0,"width":1000,"height":700,"maximized":false}"#),
+            parse_window_state(
+                r#"{"version":2,"x":0,"y":0,"width":1000,"height":700,"maximized":false}"#
+            ),
             None
         );
         assert_eq!(
-            parse_window_state(r#"{"version":1,"x":0,"y":0,"width":200,"height":700,"maximized":false}"#),
+            parse_window_state(
+                r#"{"version":1,"x":0,"y":0,"width":200,"height":700,"maximized":false}"#
+            ),
             None
         );
         assert_eq!(
-            parse_window_state(r#"{"version":1,"x":-32000,"y":-32000,"width":1000,"height":700,"maximized":false}"#),
+            parse_window_state(
+                r#"{"version":1,"x":-32000,"y":-32000,"width":1000,"height":700,"maximized":false}"#
+            ),
             None
         );
     }

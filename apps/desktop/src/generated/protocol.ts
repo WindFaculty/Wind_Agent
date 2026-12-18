@@ -281,6 +281,14 @@ export type ContentBlock =
       type: "file";
     };
 /**
+ * Cách suy chính sách ngữ cảnh của một phiên (M4 CT-1/CT-2). `Auto` theo
+ * `SessionMode` của phiên; hai biến thể còn lại là ghi đè tường minh.
+ *
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "ContextProfile".
+ */
+export type ContextProfile = "auto" | "interactive" | "autonomous";
+/**
  * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
  * via the `definition` "CredentialsStatusResult".
  */
@@ -458,7 +466,7 @@ export type SandboxMode = "restricted" | "job_only";
  * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
  * via the `definition` "SkillSource".
  */
-export type SkillSource = "workspace_agents" | "workspace_claude" | "profile";
+export type SkillSource = "workspace_agents" | "workspace_claude" | "profile" | "bundled";
 /**
  * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
  * via the `definition` "SearchBackend".
@@ -592,7 +600,7 @@ export type PlanTargetKind = "plan" | "spec";
  * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
  * via the `definition` "SessionMode".
  */
-export type SessionMode = "normal" | "plan" | "spec";
+export type SessionMode = "normal" | "plan" | "spec" | "autonomous";
 /**
  * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
  * via the `definition` "RoutingCause".
@@ -1699,6 +1707,28 @@ export interface LineRange {
   start_line: SafeU64;
 }
 /**
+ * Ghi đè ngưỡng ngữ cảnh phía host (M4 CT-2). Vắng trường nào thì tầng
+ * agent dùng mặc định của profile đã resolve.
+ *
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "ContextSettings".
+ */
+export interface ContextSettings {
+  compact?: SafeU64;
+  hard?: SafeU64;
+  keep_recent_results?: SafeU64;
+  mask_tranche_bytes?: SafeU64;
+  prepare?: SafeU64;
+  /**
+   * Cách suy chính sách ngữ cảnh của một phiên (M4 CT-1/CT-2). `Auto` theo
+   * `SessionMode` của phiên; hai biến thể còn lại là ghi đè tường minh.
+   */
+  profile?: "auto" | "interactive" | "autonomous";
+  repo_map_tokens?: SafeU64;
+  system_budget_bytes?: SafeU64;
+  tail_verbatim_tokens?: SafeU64;
+}
+/**
  * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
  * via the `definition` "CredentialStatus".
  */
@@ -1997,6 +2027,7 @@ export interface HostSettings {
   budgets?: Budget[];
   checkpoints?: CheckpointSettings;
   command_timeout_s: SafeU64;
+  context?: ContextSettings;
   default_model?: ModelRef;
   /**
    * Provider-scoped exclusions. Keep entries in the catalog for re-enabling.
@@ -2957,7 +2988,7 @@ export interface Schedule {
   last_outcome?: RunState;
   last_run_at_ms?: SafeU64;
   mcp_servers?: string[];
-  mode?: "normal" | "plan" | "spec";
+  mode?: "normal" | "plan" | "spec" | "autonomous";
   model_ref?: ModelRef;
   name: string;
   next_run_at_ms?: SafeU64;

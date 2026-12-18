@@ -418,20 +418,35 @@ async fn import(ctx: Arc<HostContext>, params: Value) -> HandlerResult {
     let ws = state
         .workspace(&actor.workspace_id)
         .ok_or(ErrorCode::NotFound)?;
-    let (changed, deleted, conflicts) = state
+    let report = state
         .vm
         .import_from_work(params.session_id.as_str(), &ws.workspace)
         .await
-        .map_err(|e| {
-            eprintln!("windagent-runtime-host: nhập VM lỗi: {e}");
-            ErrorCode::Internal
-        })?;
+        .map_err(|e| import_failed(&state.log, params.session_id.as_str(), &e))?;
+    for (path, reason) in report.reasons {
+        state.log.log(
+            "vm_import_conflict",
+            serde_json::json!({"session_id": params.session_id, "path": path, "reason": import_reason(&reason)}),
+        );
+    }
     to_value(VmImportResult {
         session_id: params.session_id,
-        files_changed: safe(changed),
-        files_deleted: safe(deleted),
-        conflicts,
+        files_changed: safe(report.copied),
+        files_deleted: safe(report.deleted),
+        conflicts: report.conflicts,
     })
+}
+
+fn import_failed(log: &crate::state::HostLog, session_id: &str, reason: &str) -> ErrorCode {
+    log.log(
+        "vm_import_failed",
+        serde_json::json!({"method": VM_IMPORT, "session_id": session_id, "reason": import_reason(reason)}),
+    );
+    ErrorCode::Internal
+}
+
+fn import_reason(reason: &str) -> &str {
+    &reason[..reason.floor_char_boundary(2048)]
 }
 
 async fn resolve_conflict(ctx: Arc<HostContext>, params: Value) -> HandlerResult {
@@ -558,4 +573,31 @@ async fn list(ctx: Arc<HostContext>, params: Value) -> HandlerResult {
         })
         .collect();
     to_value(VmListResult { sessions })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn import_loi_ghi_log_gioi_han_2_kib_giu_ma_internal() {
+        let tmp = tempfile::tempdir().expect("tmp");
+        let log = crate::state::HostLog::new(tmp.path().to_owned());
+        let prefix = "import_plan: host-manifest.json";
+        let reason = format!("{prefix}{}ỗ", " ".repeat(2047 - prefix.len()));
+        assert!(matches!(
+            import_failed(&log, "s1", &reason),
+            ErrorCode::Internal
+        ));
+        let file = std::fs::read_dir(tmp.path())
+            .expect("logs")
+            .next()
+            .expect("log")
+            .expect("file");
+        let entry: Value =
+            serde_json::from_slice(&std::fs::read(file.path()).expect("read")).expect("json");
+        assert_eq!(entry["event"], "vm_import_failed");
+        assert_eq!(entry["method"], VM_IMPORT);
+        assert_eq!(entry["reason"], &reason[..2047]);
+    }
 }

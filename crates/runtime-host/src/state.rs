@@ -390,6 +390,9 @@ pub struct HostState {
     recovery_started: AtomicBool,
     /// `call_id → session_id`, filled from `model_call_started` notifications.
     pub usage_calls: Arc<Mutex<HashMap<CallId, SessionId>>>,
+    /// Opt-in per-step stream retry budget for agent sessions
+    /// (`WINDAGENT_AGENT_STREAM_RETRY_BUDGET_SECS`).
+    pub agent_stream_retry_budget: Option<Duration>,
     /// Dịch vụ máy ảo agent (G6, ADR-G6-001).
     pub vm: Arc<crate::vm::VmService>,
 }
@@ -456,6 +459,19 @@ impl HostState {
         .with_auto_model(settings.auto_model.clone())
         .with_budgets(settings.budgets.clone())
         .with_price_cache_path(profile_root.cache_dir().join("openrouter-prices.json"));
+        if let Some(idle_timeout) = read_env_duration_secs(ENV_GATEWAY_IDLE_TIMEOUT_SECS, false) {
+            gateway_config = gateway_config.with_idle_timeout(idle_timeout);
+        }
+        if let Some(first_byte_timeout) =
+            read_env_duration_secs(ENV_GATEWAY_FIRST_BYTE_TIMEOUT_SECS, false)
+        {
+            gateway_config = gateway_config.with_first_byte_timeout(first_byte_timeout);
+        }
+        if let Some(retry_budget) = read_env_duration_secs(ENV_GATEWAY_RETRY_BUDGET_SECS, true) {
+            gateway_config = gateway_config.with_retry_budget(retry_budget);
+        }
+        let agent_stream_retry_budget =
+            read_env_duration_secs(ENV_AGENT_STREAM_RETRY_BUDGET_SECS, true);
         #[cfg(debug_assertions)]
         {
             if let Ok(base) = std::env::var("WINDAGENT_TEST_OLLAMA_BASE")
@@ -625,6 +641,7 @@ impl HostState {
             recovery: RwLock::new(RecoveryView::default()),
             recovery_started: AtomicBool::new(false),
             usage_calls: Arc::clone(&usage_calls),
+            agent_stream_retry_budget,
             vm: vm_service,
         });
         state.open_index_if_ready();
@@ -1374,6 +1391,7 @@ pub fn default_settings() -> HostSettings {
         checkpoints: None,
         background: None,
         tray: None,
+        context: None,
     }
 }
 
@@ -1635,6 +1653,42 @@ pub fn secure_base_url(base_url: &str) -> bool {
     is_secure_base_url(base_url)
 }
 
+const ENV_GATEWAY_FIRST_BYTE_TIMEOUT_SECS: &str = "WINDAGENT_GATEWAY_FIRST_BYTE_TIMEOUT_SECS";
+const ENV_GATEWAY_IDLE_TIMEOUT_SECS: &str = "WINDAGENT_GATEWAY_IDLE_TIMEOUT_SECS";
+const ENV_GATEWAY_RETRY_BUDGET_SECS: &str = "WINDAGENT_GATEWAY_RETRY_BUDGET_SECS";
+const ENV_AGENT_STREAM_RETRY_BUDGET_SECS: &str = "WINDAGENT_AGENT_STREAM_RETRY_BUDGET_SECS";
+
+fn parse_env_duration_secs(name: &str, raw: &str, allow_zero: bool) -> Option<Duration> {
+    let trimmed = raw.trim();
+    match trimmed.parse::<u64>() {
+        Ok(0) if allow_zero => None,
+        // Cap at 7 days: larger values overflow Instant arithmetic.
+        Ok(secs) if secs > 0 && secs <= 7 * 86_400 => Some(Duration::from_secs(secs)),
+        _ => {
+            eprintln!(
+                "windagent-runtime-host: ignoring invalid {name}={raw:?} (expected {}integer seconds)",
+                if allow_zero {
+                    "non-negative "
+                } else {
+                    "positive "
+                }
+            );
+            None
+        }
+    }
+}
+
+fn read_env_duration_secs(name: &str, allow_zero: bool) -> Option<Duration> {
+    match std::env::var(name) {
+        Ok(raw) => parse_env_duration_secs(name, &raw, allow_zero),
+        Err(std::env::VarError::NotPresent) => None,
+        Err(std::env::VarError::NotUnicode(_)) => {
+            eprintln!("windagent-runtime-host: ignoring non-UTF-8 {name}");
+            None
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1771,5 +1825,29 @@ mod tests {
             bg.per_run_timeout_secs = SafeU64::new(1800);
         });
         assert!(validate_settings(&settings).is_ok());
+    }
+
+    #[test]
+    fn parses_resilience_env_durations() {
+        assert_eq!(
+            parse_env_duration_secs(ENV_GATEWAY_FIRST_BYTE_TIMEOUT_SECS, "120", false),
+            Some(Duration::from_secs(120))
+        );
+        assert_eq!(
+            parse_env_duration_secs(ENV_GATEWAY_FIRST_BYTE_TIMEOUT_SECS, "0", false),
+            None
+        );
+        assert_eq!(
+            parse_env_duration_secs(ENV_GATEWAY_RETRY_BUDGET_SECS, "0", true),
+            None
+        );
+        assert_eq!(
+            parse_env_duration_secs(ENV_GATEWAY_RETRY_BUDGET_SECS, " 3600 ", true),
+            Some(Duration::from_secs(3600))
+        );
+        assert_eq!(
+            parse_env_duration_secs(ENV_AGENT_STREAM_RETRY_BUDGET_SECS, "not-a-number", true),
+            None
+        );
     }
 }

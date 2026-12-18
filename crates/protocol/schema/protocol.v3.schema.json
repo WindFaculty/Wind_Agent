@@ -1560,6 +1560,50 @@
         }
       ]
     },
+    "ContextProfile": {
+      "description": "Cách suy chính sách ngữ cảnh của một phiên (M4 CT-1/CT-2). `Auto` theo\n`SessionMode` của phiên; hai biến thể còn lại là ghi đè tường minh.",
+      "enum": [
+        "auto",
+        "interactive",
+        "autonomous"
+      ],
+      "type": "string"
+    },
+    "ContextSettings": {
+      "additionalProperties": false,
+      "description": "Ghi đè ngưỡng ngữ cảnh phía host (M4 CT-2). Vắng trường nào thì tầng\nagent dùng mặc định của profile đã resolve.",
+      "properties": {
+        "compact": {
+          "$ref": "#/$defs/SafeU64"
+        },
+        "hard": {
+          "$ref": "#/$defs/SafeU64"
+        },
+        "keep_recent_results": {
+          "$ref": "#/$defs/SafeU64"
+        },
+        "mask_tranche_bytes": {
+          "$ref": "#/$defs/SafeU64"
+        },
+        "prepare": {
+          "$ref": "#/$defs/SafeU64"
+        },
+        "profile": {
+          "$ref": "#/$defs/ContextProfile",
+          "default": "auto"
+        },
+        "repo_map_tokens": {
+          "$ref": "#/$defs/SafeU64"
+        },
+        "system_budget_bytes": {
+          "$ref": "#/$defs/SafeU64"
+        },
+        "tail_verbatim_tokens": {
+          "$ref": "#/$defs/SafeU64"
+        }
+      },
+      "type": "object"
+    },
     "CredentialStatus": {
       "additionalProperties": false,
       "properties": {
@@ -2714,6 +2758,9 @@
         },
         "command_timeout_s": {
           "$ref": "#/$defs/SafeU64"
+        },
+        "context": {
+          "$ref": "#/$defs/ContextSettings"
         },
         "default_model": {
           "$ref": "#/$defs/ModelRef"
@@ -5628,7 +5675,8 @@
       "enum": [
         "normal",
         "plan",
-        "spec"
+        "spec",
+        "autonomous"
       ],
       "type": "string"
     },
@@ -6873,7 +6921,8 @@
       "enum": [
         "workspace_agents",
         "workspace_claude",
-        "profile"
+        "profile",
+        "bundled"
       ],
       "type": "string"
     },

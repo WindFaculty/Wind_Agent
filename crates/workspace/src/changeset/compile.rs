@@ -122,7 +122,7 @@ impl ChangeSetDraft {
                 "create target already exists: {path}"
             )));
         }
-        validate_parent(&resolved.absolute)?;
+        paths::validate_parent_chain(self.workspace.root(), &resolved.absolute)?;
         let bytes = text.into_bytes();
         let hunks = diff_hunks(
             &resolved.display,
@@ -211,7 +211,7 @@ impl ChangeSetDraft {
                     "move destination already exists: {move_to}"
                 )));
             }
-            validate_parent(&target.absolute)?;
+            paths::validate_parent_chain(self.workspace.root(), &target.absolute)?;
             op.to = Some(target.relative);
             op.kind = OpKind::Update;
         }
@@ -260,7 +260,7 @@ impl ChangeSetDraft {
                 "rename destination already exists: {to}"
             )));
         }
-        validate_parent(&target.absolute)?;
+        paths::validate_parent_chain(self.workspace.root(), &target.absolute)?;
         let hash = sha256_hex(&bytes);
         self.ops.push(ChangeSetOp {
             kind: OpKind::Rename,
@@ -357,7 +357,7 @@ impl ChangeSetDraft {
                                 "move destination already exists: {move_to}"
                             )));
                         }
-                        validate_parent(&target.absolute)?;
+                        paths::validate_parent_chain(self.workspace.root(), &target.absolute)?;
                         op.to = Some(target.relative);
                     }
                     self.ops.push(op);
@@ -387,22 +387,6 @@ impl ChangeSetDraft {
         validate_relative(&resolved.relative)?;
         Ok(resolved)
     }
-}
-
-fn validate_parent(path: &Path) -> Result<(), WorkspaceError> {
-    let Some(parent) = path.parent() else {
-        return Err(WorkspaceError::InvalidParams(format!(
-            "path has no parent: {}",
-            path.display()
-        )));
-    };
-    if !parent.is_dir() {
-        return Err(WorkspaceError::InvalidParams(format!(
-            "parent directory does not exist: {}",
-            parent.display()
-        )));
-    }
-    Ok(())
 }
 
 fn check_base(
@@ -486,16 +470,135 @@ fn str_replace(
     if replace_all {
         return Ok(text.replace(&old, &new));
     }
-    let occurrences = text.matches(&old).count();
-    match occurrences {
-        0 => Err(WorkspaceError::InvalidParams(
-            "str_replace old text not found".to_string(),
-        )),
+    let occurrences = occurrence_lines(text, &old);
+    match occurrences.len() {
+        0 => {
+            let lines: Vec<&str> = text.lines().collect();
+            let pattern: Vec<&str> = old.lines().collect();
+            let message = match closest_match(&lines, &pattern) {
+                Some(start) => {
+                    let hint = whitespace_hint(&lines, &pattern, start);
+                    format!(
+                        "str_replace old text not found.\nClosest matching lines (starting at line {}):\n{}\n{hint} Copy the exact text above into old_string; do not re-send the same call.",
+                        start + 1,
+                        render_numbered_lines(&lines, start, pattern.len().min(12))
+                    )
+                }
+                None => {
+                    "str_replace old text not found. No close match in the file; read_file the file first and copy the exact text (check whitespace and line endings).".to_string()
+                }
+            };
+            Err(WorkspaceError::InvalidParams(message))
+        }
         1 => Ok(text.replacen(&old, &new, 1)),
-        count => Err(WorkspaceError::InvalidParams(format!(
-            "str_replace old text occurs {count} times; pass replace_all"
-        ))),
+        count => {
+            let shown: Vec<String> = occurrences.iter().take(20).map(usize::to_string).collect();
+            let extra = if count > shown.len() {
+                format!(" ({} more)", count - shown.len())
+            } else {
+                String::new()
+            };
+            Err(WorkspaceError::InvalidParams(format!(
+                "str_replace old text occurs {count} times at lines {}{extra}. Add surrounding context or pass replace_all: true.",
+                shown.join(", ")
+            )))
+        }
     }
+}
+
+/// 1-based line numbers where `old` starts in LF-normalised `text`
+/// (non-overlapping matches, same boundaries as [`str::str::matches`]).
+fn occurrence_lines(text: &str, old: &str) -> Vec<usize> {
+    text.match_indices(old)
+        .map(|(start, _)| text[..start].bytes().filter(|byte| *byte == b'\n').count() + 1)
+        .collect()
+}
+
+fn normalize_ws(line: &str) -> String {
+    line.split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
+/// Best window start for `pattern` in `lines`: most lines equal after
+/// whitespace normalisation, falling back to the line sharing the most
+/// tokens with the pattern's first line. `None` when nothing is close.
+fn closest_match(lines: &[&str], pattern: &[&str]) -> Option<usize> {
+    if lines.is_empty() || pattern.is_empty() {
+        return None;
+    }
+    let normalized_lines: Vec<String> = lines.iter().map(|line| normalize_ws(line)).collect();
+    let normalized_pattern: Vec<String> = pattern.iter().map(|p| normalize_ws(p)).collect();
+    let mut best: Option<(usize, usize)> = None;
+    for start in 0..lines.len() {
+        let score = normalized_pattern
+            .iter()
+            .enumerate()
+            .filter(|(offset, expected)| normalized_lines.get(start + offset) == Some(*expected))
+            .count();
+        if best.is_none_or(|(best_score, _)| score > best_score) {
+            best = Some((score, start));
+        }
+    }
+    if let Some((score, start)) = best
+        && score > 0
+    {
+        return Some(start);
+    }
+    // No whitespace-insensitive line match: fall back to token overlap with
+    // the pattern's first line, which is usually the anchor the model meant.
+    let first_tokens: std::collections::HashSet<&str> = normalized_pattern[0].split(' ').collect();
+    let mut best_overlap: Option<(usize, usize)> = None;
+    for (index, line) in normalized_lines.iter().enumerate() {
+        let overlap = line
+            .split(' ')
+            .filter(|token| !token.is_empty() && first_tokens.contains(token))
+            .count();
+        if best_overlap.is_none_or(|(best, _)| overlap > best) {
+            best_overlap = Some((overlap, index));
+        }
+    }
+    match best_overlap {
+        Some((overlap, start)) if overlap > 0 => Some(start),
+        _ => None,
+    }
+}
+
+/// One-line hint when every compared line matches after trimming only.
+fn whitespace_hint(lines: &[&str], pattern: &[&str], start: usize) -> String {
+    let mut differs = false;
+    let mut leading_ok = true;
+    let mut trimmed_ok = true;
+    for (offset, expected) in pattern.iter().enumerate() {
+        let Some(actual) = lines.get(start + offset) else {
+            break;
+        };
+        if actual != expected {
+            differs = true;
+        }
+        if actual.trim_start() != expected.trim_start() {
+            leading_ok = false;
+        }
+        if actual.trim() != expected.trim() {
+            trimmed_ok = false;
+        }
+    }
+    if differs && leading_ok {
+        "The text differs only in leading whitespace.".to_string()
+    } else if differs && trimmed_ok {
+        "The text differs only in whitespace.".to_string()
+    } else {
+        "The closest lines are shown above; use them as old_string.".to_string()
+    }
+}
+
+fn render_numbered_lines(lines: &[&str], start: usize, count: usize) -> String {
+    lines
+        .iter()
+        .skip(start)
+        .take(count)
+        .enumerate()
+        .map(|(offset, line)| format!("{:>4}: {}", start + offset + 1, line.trim_end_matches('\r')))
+        .collect::<Vec<_>>()
+        .join("\n")
 }
 
 /// Computes line-based Myers hunks between two LF-normalised texts.
@@ -798,10 +901,23 @@ fn apply_hunks(text: &str, hunks: &[PatchHunk]) -> Result<String, WorkspaceError
                 Some(found) => found,
                 None => {
                     let hint = hunk.marker.as_deref().unwrap_or("");
-                    return Err(WorkspaceError::InvalidPatch(format!(
-                        "hunk {} (after {hint:?}) does not match the file",
-                        index + 1
-                    )));
+                    let lines_ref: Vec<&str> = lines.iter().map(String::as_str).collect();
+                    let message = match closest_match(&lines_ref, &pattern) {
+                        Some(start) => {
+                            let ws_hint = whitespace_hint(&lines_ref, &pattern, start);
+                            format!(
+                                "hunk {} (after {hint:?}) does not match the file.\nClosest matching lines (starting at line {}):\n{}\n{ws_hint} Copy the exact lines above into the hunk as context.",
+                                index + 1,
+                                start + 1,
+                                render_numbered_lines(&lines_ref, start, pattern.len().min(12))
+                            )
+                        }
+                        None => format!(
+                            "hunk {} (after {hint:?}) does not match the file. No close match in the file; read_file the file first and copy the exact lines (check whitespace and line endings).",
+                            index + 1
+                        ),
+                    };
+                    return Err(WorkspaceError::InvalidPatch(message));
                 }
             }
         };
@@ -935,6 +1051,44 @@ mod tests {
         assert!(str_replace("a b a", "a", "x", false).is_err());
         assert!(str_replace("a b", "c", "x", false).is_err());
         assert_eq!(str_replace("a b", "a", "x", false).unwrap(), "x b");
+    }
+
+    #[test]
+    fn str_replace_reports_occurrence_lines() {
+        let text = "one\nrepeat\nthree\nrepeat\nfive\n";
+        let error = str_replace(text, "repeat", "x", false)
+            .unwrap_err()
+            .to_string();
+        assert!(error.contains("occurs 2 times at lines 2, 4"), "{error}");
+        assert!(error.contains("pass replace_all: true"), "{error}");
+        assert!(error.contains("surrounding context"), "{error}");
+    }
+
+    #[test]
+    fn str_replace_not_found_shows_closest_lines_with_whitespace_hint() {
+        let text = "fn a() {\n    let x = 1;\n    check(x);\n}\n";
+        let error = str_replace(text, "  let x = 1;\n  check(x);", "y", false)
+            .unwrap_err()
+            .to_string();
+        assert!(error.contains("not found"), "{error}");
+        assert!(error.contains("let x = 1;"), "{error}");
+        assert!(error.contains("check(x);"), "{error}");
+        assert!(
+            error.contains("differs only in leading whitespace"),
+            "{error}"
+        );
+        // The excerpt is numbered with the actual (1-based) file lines.
+        assert!(error.contains("2:"), "{error}");
+        assert!(error.contains("3:"), "{error}");
+    }
+
+    #[test]
+    fn str_replace_not_found_without_close_match_says_so() {
+        let error = str_replace("alpha\nbeta\n", "zzz qqq", "y", false)
+            .unwrap_err()
+            .to_string();
+        assert!(error.contains("No close match"), "{error}");
+        assert!(error.contains("read_file"), "{error}");
     }
 
     #[test]

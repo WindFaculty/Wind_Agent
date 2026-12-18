@@ -1,5 +1,5 @@
 //! F4 (TASK-G5-005) agent-level integration tests:
-//! - Three-source discovery, precedence, deduplication, and invalid frontmatter handling
+//! - Source discovery (workspace, profile, bundled), precedence, deduplication, and invalid frontmatter handling
 //! - Catalog token budget (NFR-M3A-004) with 100 generated skills & system prompt injection
 //! - `activate_skill`: body + supporting file list (<= 100 + truncated), path traversal
 //!   (`..`, absolute, Windows junction), 32 KiB chunking with `next_offset`, binary refusal,
@@ -14,9 +14,10 @@ use std::sync::Arc;
 
 use common::*;
 use serde_json::{Value, json};
+use windagent_agent::bundled_skills::BUNDLED_SKILLS;
 use windagent_agent::skills::{
-    MAX_CATALOG_TOKENS, SKILL_CHUNK_BYTES, build_skills_catalog, catalog_budget_tokens,
-    discover_skills, render_skill_markdown,
+    MAX_CATALOG_TOKENS, SKILL_CHUNK_BYTES, SkillDiscovery, SkillEntry, build_skills_catalog,
+    catalog_budget_tokens, discover_skills, parse_skill_markdown, render_skill_markdown,
 };
 use windagent_agent::{Session, SessionParams};
 use windagent_protocol::v3::{
@@ -52,6 +53,7 @@ async fn new_session(
         max_steps: None,
         summary_model: None,
         mode: None,
+        context: None,
     })
     .await
     .expect("create session");
@@ -268,14 +270,15 @@ fn catalog_stays_within_nfr_m3a_004_budget_with_100_generated_skills() {
     }
 
     let discovery = discover_skills(Some(ws), Some(fixture.workspace.id()), profile, None);
-    assert_eq!(discovery.enabled_skills().count(), 100);
+    // 100 generated skills + the 9 bundled ones appended by discovery.
+    assert_eq!(discovery.enabled_skills().count(), 109);
     assert!(discovery.invalid.is_empty());
 
     // 1. Standard 128,000 context window: budget = min(2% * 128,000 = 2,560, 10,000) = 2,560 tokens.
     let ctx_128k = 128_000u64;
     let res_128k = build_skills_catalog(&discovery, ctx_128k);
     assert_eq!(res_128k.budget_tokens, 2_560);
-    assert_eq!(res_128k.included + res_128k.omitted, 100);
+    assert_eq!(res_128k.included + res_128k.omitted, 109);
     assert!(res_128k.included > 0, "must include some skills");
     assert!(
         res_128k.omitted > 0,
@@ -295,8 +298,12 @@ fn catalog_stays_within_nfr_m3a_004_budget_with_100_generated_skills() {
         )),
         "omission count missing from catalog: {text_128k}"
     );
-    // Verify no entry was cut mid-description: every included skill line ends with the full marker.
-    for line in text_128k.lines().filter(|l| l.starts_with("- **")) {
+    // Verify no entry was cut mid-description: every included generated-skill
+    // line ends with the full marker (bundled lines have their own text).
+    for line in text_128k
+        .lines()
+        .filter(|l| l.starts_with("- **gen-skill-"))
+    {
         assert!(
             line.ends_with("with strict invariants and deterministic output."),
             "entry was cut mid-description: {line}"
@@ -313,7 +320,7 @@ fn catalog_stays_within_nfr_m3a_004_budget_with_100_generated_skills() {
         "1M catalog exceeded 10,000 token hard cap: {}",
         res_1m.estimated_tokens
     );
-    assert_eq!(res_1m.included + res_1m.omitted, 100);
+    assert_eq!(res_1m.included + res_1m.omitted, 109);
 
     // Report raw measurements for NFR-M3A-004 exit verification.
     println!(
@@ -726,4 +733,364 @@ async fn activate_skill_reads_first_chunk_of_5mib_resource_without_reading_whole
         content1,
         &big_resource[SKILL_CHUNK_BYTES..SKILL_CHUNK_BYTES * 2]
     );
+}
+
+#[test]
+fn every_bundled_skill_parses_and_matches_its_folder_name() {
+    assert_eq!(BUNDLED_SKILLS.len(), 9);
+    let names: Vec<&str> = BUNDLED_SKILLS.iter().map(|(name, _)| *name).collect();
+    for expected in [
+        "repo-orientation",
+        "writing-spec",
+        "working-checklist",
+        "test-first-bugfix",
+        "systematic-debugging",
+        "scope-discipline",
+        "verification-before-completion",
+        "requesting-review",
+        "time-and-budget",
+    ] {
+        assert!(
+            names.contains(&expected),
+            "missing bundled skill {expected}"
+        );
+    }
+    for &(folder, raw) in BUNDLED_SKILLS {
+        let parsed = parse_skill_markdown(raw, Some(folder))
+            .unwrap_or_else(|error| panic!("bundled skill {folder} must parse: {error}"));
+        assert_eq!(parsed.frontmatter.name, folder);
+        assert!(
+            !parsed.body.trim().is_empty(),
+            "bundled {folder} body is empty"
+        );
+        assert!(
+            parsed.frontmatter.description.starts_with("Use when")
+                || parsed.frontmatter.description.starts_with("Use at")
+                || parsed.frontmatter.description.starts_with("Use throughout"),
+            "bundled {folder} description must say when to use it: {}",
+            parsed.frontmatter.description
+        );
+    }
+}
+
+#[test]
+fn bundled_skills_still_parse() {
+    // P4.4 acceptance: cả 9 bundled skill (gồm 5 file P4.4 viết lại) vẫn parse,
+    // khớp tên folder, description nói rõ khi dùng, body không rỗng.
+    assert_eq!(BUNDLED_SKILLS.len(), 9);
+    for &(folder, raw) in BUNDLED_SKILLS {
+        let parsed = parse_skill_markdown(raw, Some(folder))
+            .unwrap_or_else(|error| panic!("bundled skill {folder} must parse: {error}"));
+        assert_eq!(parsed.frontmatter.name, folder);
+        assert!(
+            !parsed.body.trim().is_empty(),
+            "bundled {folder} body is empty"
+        );
+        assert!(
+            parsed.frontmatter.description.starts_with("Use when")
+                || parsed.frontmatter.description.starts_with("Use at")
+                || parsed.frontmatter.description.starts_with("Use throughout"),
+            "bundled {folder} description must say when to use it: {}",
+            parsed.frontmatter.description
+        );
+    }
+}
+
+#[test]
+fn writing_spec_and_scope_discipline_agree_on_unnamed_callers() {
+    // P4.4 acceptance (A4 §3.7 reconciliation): cả hai skill cùng nói
+    //   named-by-spec nhận hành vi mới, unnamed giữ nguyên/raises.
+    let body_of = |folder: &str| {
+        let raw = BUNDLED_SKILLS
+            .iter()
+            .find(|(name, _)| *name == folder)
+            .map(|(_, raw)| *raw)
+            .unwrap_or_else(|| panic!("bundled {folder}"));
+        parse_skill_markdown(raw, Some(folder))
+            .expect("bundled skill must parse")
+            .body
+    };
+    let spec = body_of("writing-spec");
+    let scope = body_of("scope-discipline");
+    for (label, body) in [("writing-spec", &spec), ("scope-discipline", &scope)] {
+        assert!(
+            body.contains("unnamed"),
+            "{label} phải nói về caller unnamed:\n{body}"
+        );
+        assert!(
+            body.contains("named"),
+            "{label} phải nói về caller named:\n{body}"
+        );
+    }
+    // writing-spec không được ra lệnh "update every caller" trần trụi:
+    // cụm đó chỉ được xuất hiện trên dòng có kèm điều kiện named.
+    for line in spec.lines() {
+        if line.contains("update every caller") {
+            assert!(
+                line.contains("named"),
+                "dòng 'update every caller' thiếu điều kiện named: {line}"
+            );
+        }
+    }
+}
+
+#[test]
+fn requesting_review_skill_v2_describes_marker_and_rulings() {
+    // P5.2: requesting-review v2 phải mô tả đúng giao thức request_review —
+    // khi nào gọi, marker nghĩa là gì, và ngữ pháp REVIEW RULING (CT-5) —
+    // thay cho cách dispatch thủ công cũ qua spawn_agent.
+    let raw = BUNDLED_SKILLS
+        .iter()
+        .find(|(name, _)| *name == "requesting-review")
+        .map(|(_, raw)| *raw)
+        .expect("bundled requesting-review skill");
+    let parsed = parse_skill_markdown(raw, Some("requesting-review"))
+        .expect("requesting-review v2 must parse");
+    assert!(
+        parsed.frontmatter.description.starts_with("Use when"),
+        "{}",
+        parsed.frontmatter.description
+    );
+    let body = &parsed.body;
+    for needle in [
+        "`request_review`",
+        "REVIEW rev=",
+        "verdict=ready",
+        "verdict=fix-first",
+        "verdict=invalid",
+        "pre_existing=",
+        "raw=",
+        "REVIEW RULING F1: false-positive because \"<verbatim spec quote>\"",
+        "REVIEW RULING F2: fixed-by `<command>`",
+        "REVIEW RULING F3: deferred: <reason>",
+        "REVIEW SKIPPED: <reason>",
+        "at least 20 characters",
+    ] {
+        assert!(
+            body.contains(needle),
+            "skill body missing {needle:?}:\n{body}"
+        );
+    }
+    assert!(
+        !body.contains("spawn_agent"),
+        "v2 must not dispatch reviewers by hand:\n{body}"
+    );
+}
+
+#[test]
+fn catalog_at_128k_lists_all_bundled_skills_first_within_budget() {
+    let fixture = fixture(&[]);
+    let ws = fixture.workspace.display_root();
+    let profile = fixture.workspace.profile();
+    write_skill(
+        &ws.join(".agents/skills"),
+        "aaa-workspace",
+        &render_skill_markdown(
+            "aaa-workspace",
+            "Alphabetically first workspace skill",
+            "body",
+        ),
+    );
+
+    let discovery = discover_skills(Some(ws), Some(fixture.workspace.id()), profile, None);
+    let res = build_skills_catalog(&discovery, 128_000);
+    assert_eq!(res.included, 10, "9 bundled + 1 workspace skill: {res:?}");
+    assert_eq!(res.omitted, 0);
+    assert!(res.estimated_tokens <= res.budget_tokens);
+    let text = res.text.as_deref().expect("catalog text");
+    for (name, _) in BUNDLED_SKILLS {
+        assert!(
+            text.contains(&format!("**{name}**")),
+            "bundled skill {name} missing from 128k catalog: {text}"
+        );
+    }
+    let bundled_pos = text.find("**repo-orientation**").expect("bundled line");
+    let workspace_pos = text.find("**aaa-workspace**").expect("workspace line");
+    assert!(
+        bundled_pos < workspace_pos,
+        "bundled skills must be ordered before workspace skills: {text}"
+    );
+}
+
+#[test]
+fn workspace_skill_named_like_a_bundled_one_shadows_it() {
+    let fixture = fixture(&[]);
+    let ws = fixture.workspace.display_root();
+    let profile = fixture.workspace.profile();
+    write_skill(
+        &ws.join(".agents/skills"),
+        "writing-spec",
+        &render_skill_markdown(
+            "writing-spec",
+            "Workspace override of the bundled skill",
+            "workspace body",
+        ),
+    );
+
+    let discovery = discover_skills(Some(ws), Some(fixture.workspace.id()), profile, None);
+    let winner = discovery
+        .find_enabled("writing-spec")
+        .expect("shadow winner enabled");
+    assert_eq!(winner.source, SkillSource::WorkspaceAgents);
+    assert_eq!(
+        winner.description,
+        "Workspace override of the bundled skill"
+    );
+    assert!(
+        discovery.entries.iter().any(|entry| {
+            entry.name == "writing-spec" && entry.source == SkillSource::Bundled && entry.shadowed
+        }),
+        "bundled writing-spec must be shadowed: {:?}",
+        discovery.entries
+    );
+}
+
+#[test]
+fn long_first_description_no_longer_starves_later_catalog_entries() {
+    let entry = |name: &str, description: String| SkillEntry {
+        name: name.to_string(),
+        description,
+        source: SkillSource::Profile,
+        root: std::path::PathBuf::new(),
+        path: format!("skills/{name}/SKILL.md"),
+        enabled: true,
+        shadowed: false,
+    };
+    let discovery = SkillDiscovery {
+        entries: vec![
+            entry("long-skill", "x".repeat(1000)),
+            entry("short-skill", "Short later skill.".to_string()),
+        ],
+        invalid: Vec::new(),
+    };
+
+    // 2% of 10,000 = 200 tokens: header + long line overflows, header + short
+    // line + omission footer fits, so `continue` must reach the short entry.
+    let res = build_skills_catalog(&discovery, 10_000);
+    assert_eq!(res.budget_tokens, 200);
+    assert_eq!(
+        res.included, 1,
+        "later short entry must be included: {res:?}"
+    );
+    assert_eq!(res.omitted, 1);
+    assert!(res.estimated_tokens <= res.budget_tokens);
+    let text = res.text.as_deref().expect("catalog text");
+    assert!(
+        text.contains("**short-skill**"),
+        "short entry starved by long first entry: {text}"
+    );
+    assert!(
+        !text.contains("**long-skill**"),
+        "long entry must be skipped: {text}"
+    );
+    assert!(
+        text.contains("Omitted 1 additional enabled skill(s)"),
+        "omission footer missing: {text}"
+    );
+}
+
+#[tokio::test]
+async fn activate_bundled_and_profile_skills_return_unwrapped_bodies() {
+    let fixture = fixture(&[("README.md", "workspace\n")]);
+    let profile = fixture.workspace.profile();
+    write_skill(
+        &profile.skills_authored_dir(),
+        "profile-plain",
+        &render_skill_markdown(
+            "profile-plain",
+            "Plain profile skill",
+            "profile body marker",
+        ),
+    );
+
+    let (session, sink) = new_session(&fixture, 128_000).await;
+    let gateway = ScriptedGateway::new();
+    gateway.push(tool_calls(&[
+        ("activate_skill", json!({ "name": "writing-spec" })),
+        ("activate_skill", json!({ "name": "profile-plain" })),
+    ]));
+    gateway.push(text_reply("done"));
+
+    let turn = session
+        .prompt(prompt_blocks("Activate skills"), None)
+        .await
+        .expect("prompt");
+    let outcome = session
+        .run_turn(&turn, Arc::new(gateway.clone()))
+        .await
+        .expect("run turn");
+    assert_eq!(outcome.state, TurnState::Completed);
+
+    let tool_results: Vec<(String, bool, Option<_>)> = session
+        .items()
+        .expect("items")
+        .into_iter()
+        .filter_map(|(_, item)| match item {
+            windagent_agent::Item::ToolResult {
+                tool,
+                text,
+                is_error,
+                content_ref,
+                ..
+            } if tool == "activate_skill" => Some((text, is_error, content_ref)),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(tool_results.len(), 2, "expected 2 activate_skill results");
+
+    // Bundled: unwrapped JSON from the const body, no files, no CAS ref.
+    assert!(!tool_results[0].1, "{}", tool_results[0].0);
+    assert!(tool_results[0].2.is_none());
+    assert!(
+        !tool_results[0].0.starts_with("<untrusted"),
+        "bundled skill body must be unwrapped: {}",
+        tool_results[0].0
+    );
+    let bundled = serde_json::from_str::<Value>(&tool_results[0].0)
+        .expect("bundled payload is plain JSON outside any untrusted block");
+    assert_eq!(bundled["name"], "writing-spec");
+    assert!(
+        bundled["body"]
+            .as_str()
+            .is_some_and(|body| body.contains("# Writing Spec")),
+        "bundled body mismatch: {bundled}"
+    );
+    assert_eq!(bundled["files"], json!([]));
+    assert_eq!(bundled["truncated"], false);
+    assert_eq!(bundled["root"], "");
+
+    // Profile: also unwrapped.
+    assert!(!tool_results[1].1, "{}", tool_results[1].0);
+    assert!(
+        !tool_results[1].0.starts_with("<untrusted"),
+        "profile skill body must be unwrapped: {}",
+        tool_results[1].0
+    );
+    let profile_payload = serde_json::from_str::<Value>(&tool_results[1].0)
+        .expect("profile payload is plain JSON outside any untrusted block");
+    assert!(
+        profile_payload["body"]
+            .as_str()
+            .is_some_and(|body| body.contains("profile body marker")),
+        "profile body mismatch: {profile_payload}"
+    );
+
+    let activated: Vec<_> = sink
+        .updates()
+        .into_iter()
+        .filter_map(|n| match n.update {
+            SessionUpdate::SkillActivated {
+                skill_name,
+                source,
+                path,
+            } => Some((skill_name, source, path)),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(activated.len(), 2, "one SkillActivated per activation");
+    assert_eq!(activated[0].0, "writing-spec");
+    assert_eq!(activated[0].1, SkillSource::Bundled);
+    assert_eq!(activated[0].2, "bundled/writing-spec/SKILL.md");
+    assert_eq!(activated[1].0, "profile-plain");
+    assert_eq!(activated[1].1, SkillSource::Profile);
 }

@@ -222,21 +222,30 @@ async fn gemini_native_adapter_streams_reasoning_text_tools_and_usage_and_refres
     let params_schema = &sent_body["tools"][0]["functionDeclarations"][0]["parameters"];
     assert!(params_schema.get("additionalProperties").is_none());
     assert!(params_schema.get("$schema").is_none());
-    assert_eq!(sent_body["generationConfig"]["thinkingConfig"]["includeThoughts"], true);
+    assert_eq!(
+        sent_body["generationConfig"]["thinkingConfig"]["includeThoughts"],
+        true
+    );
 
     assert!(events.iter().any(|e| matches!(
         e,
         ModelEvent::ReasoningDelta { text, signature }
             if text == "Checking files" && signature.as_deref() == Some("sig-1")
     )));
-    assert!(events.iter().any(|e| matches!(e, ModelEvent::TextDelta(t) if t == "Opening file.")));
+    assert!(
+        events
+            .iter()
+            .any(|e| matches!(e, ModelEvent::TextDelta(t) if t == "Opening file."))
+    );
     assert!(events.iter().any(|e| matches!(
         e,
         ModelEvent::ToolCallStart { name, .. } if name == "read_file"
     )));
     assert!(events.iter().any(|e| matches!(
         e,
-        ModelEvent::Finish { reason: FinishReason::ToolCalls }
+        ModelEvent::Finish {
+            reason: FinishReason::ToolCalls
+        }
     )));
 
     let records = usage.records();

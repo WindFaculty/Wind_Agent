@@ -186,9 +186,21 @@ async fn skills_remove(ctx: Arc<HostContext>, params: Value) -> HandlerResult {
     let params: SkillsRemoveParams = parse(params)?;
     let state = ctx.state();
     let workspace_roots = all_known_workspace_roots(state);
-    state
+    // A bundled-only skill cannot be removed via RPC (it is not on disk);
+    // `NotFound` from the profile store becomes `InvalidParams` for it. A
+    // profile skill shadowing a bundled one is removed normally.
+    match state
         .skills
-        .remove_profile_skill(&params.name, &workspace_roots)?;
+        .remove_profile_skill(&params.name, &workspace_roots)
+    {
+        Ok(()) => {}
+        Err(ErrorCode::NotFound)
+            if windagent_agent::bundled_skills::bundled_skill_markdown(&params.name).is_some() =>
+        {
+            return Err(ErrorCode::InvalidParams);
+        }
+        Err(error) => return Err(error),
+    }
 
     {
         let _guard = state.settings_lock.lock().await;
@@ -237,7 +249,7 @@ async fn skills_set_enabled(ctx: Arc<HostContext>, params: Value) -> HandlerResu
             let root = workspace_root_for(state, ws_id).ok_or(ErrorCode::NotFound)?;
             Some(root)
         }
-        SkillSource::Profile => params
+        SkillSource::Profile | SkillSource::Bundled => params
             .workspace_id
             .as_ref()
             .and_then(|ws_id| workspace_root_for(state, ws_id)),

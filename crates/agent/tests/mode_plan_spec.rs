@@ -42,6 +42,7 @@ async fn new_session_with_mode(
         max_steps: None,
         summary_model: None,
         mode,
+        context: None,
     })
     .await
     .expect("create session");
@@ -672,6 +673,81 @@ fn extra_segments_smoke_order_memory_then_skills_then_mode() {
         memory: Some("MEMORY_SEG"),
         skills_catalog: Some("SKILLS_SEG"),
         mode_instructions: Some("MODE_SEG"),
+        repo_map: None,
     });
     assert_eq!(extra, "MEMORY_SEG\n\nSKILLS_SEG\n\nMODE_SEG");
+}
+
+/// M4 P2.1: phiên Autonomous tự nhận allowlist Autonomous (suy từ mode);
+/// công cụ ngoài allowlist không được quảng bá và cũng không gọi được.
+#[tokio::test]
+async fn autonomous_session_derives_its_tool_profile_from_mode() {
+    let fixture = fixture(&[]);
+    let (session, _sink) = new_session_with_mode(&fixture, "mock-1", None).await;
+    let names = |session: &Session| -> Vec<String> {
+        session
+            .tool_specs()
+            .expect("specs")
+            .into_iter()
+            .map(|spec| spec.name)
+            .collect()
+    };
+    let normal = names(&session);
+    assert!(normal.iter().any(|name| name == "write_plan"), "{normal:?}");
+    session
+        .set_mode(SessionMode::Autonomous, ModeSource::User)
+        .await
+        .expect("autonomous");
+    let autonomous = names(&session);
+    assert!(
+        autonomous.iter().any(|name| name == "read_file"),
+        "{autonomous:?}"
+    );
+    assert!(
+        autonomous.iter().any(|name| name == "todo_write"),
+        "{autonomous:?}"
+    );
+    for hidden in ["write_plan", "memory", "web_fetch", "web_search"] {
+        assert!(
+            !autonomous.iter().any(|name| name == hidden),
+            "{hidden}: {autonomous:?}"
+        );
+        assert!(session.tool(hidden).expect("tool").is_none(), "{hidden}");
+    }
+}
+
+/// P2.6 specs assertion: phiên Plan/Spec giữ nguyên catalogue `Interactive`
+/// ở tầng `tool_specs()` như Normal (hành vi hiện tại); kỷ luật chỉ-đọc nằm
+/// ở mode gate lúc thực thi (kiểm chứng trong test đầu tệp này và
+/// `tool_choice.rs::plan_mode_advertises_only_read_tools_and_write_plan`).
+#[tokio::test]
+async fn plan_and_spec_session_specs_match_normal_interactive_catalogue() {
+    let fixture = fixture(&[]);
+    let (session, _sink) = new_session_with_mode(&fixture, "mock-1", None).await;
+    let names = |session: &Session| -> Vec<String> {
+        session
+            .tool_specs()
+            .expect("specs")
+            .into_iter()
+            .map(|spec| spec.name)
+            .collect()
+    };
+    let normal = names(&session);
+    for mode in [SessionMode::Plan, SessionMode::Spec] {
+        session
+            .set_mode(mode, ModeSource::User)
+            .await
+            .expect("set mode");
+        let specs = names(&session);
+        assert_eq!(specs, normal, "specs của {mode:?} phải khớp Normal");
+        for present in ["read_file", "write_plan"] {
+            assert!(specs.iter().any(|name| name == present), "{present}");
+        }
+        for hidden in ["submit", "scratchpad_write", "candidate_select", "repo_map"] {
+            assert!(
+                !specs.iter().any(|name| name == hidden),
+                "{hidden} là autonomous-only: {specs:?}"
+            );
+        }
+    }
 }

@@ -166,6 +166,7 @@ async fn child(base: PathBuf) {
     let boot = vm
         .exec(
             VmExecRequest {
+                turn_id: windagent_protocol::v3::TurnId::from("turn-e2e"),
                 command: "echo boot-ok".to_string(),
                 cwd_host: cwd_host.clone(),
                 timeout: Duration::from_secs(120),
@@ -188,6 +189,7 @@ async fn child(base: PathBuf) {
         let _ = long_vm
             .exec(
                 VmExecRequest {
+                    turn_id: windagent_protocol::v3::TurnId::from("turn-e2e"),
                     command: LONG_COMMAND.to_string(),
                     cwd_host,
                     timeout: Duration::from_secs(120),

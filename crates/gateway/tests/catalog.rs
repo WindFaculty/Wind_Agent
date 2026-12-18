@@ -370,7 +370,10 @@ async fn refresh_parses_pricing_free_hints_and_capabilities_and_supports_auto_ro
     assert!(priced_free.supports_tools);
     assert!(priced_free.supports_reasoning);
     assert_eq!(
-        priced_free.price.as_ref().map(|p| (p.input_usd_per_mtok.as_str(), p.output_usd_per_mtok.as_str())),
+        priced_free.price.as_ref().map(|p| (
+            p.input_usd_per_mtok.as_str(),
+            p.output_usd_per_mtok.as_str()
+        )),
         Some(("0", "0"))
     );
 
@@ -380,7 +383,10 @@ async fn refresh_parses_pricing_free_hints_and_capabilities_and_supports_auto_ro
     assert!(priced_paid.supports_reasoning);
     assert_eq!(priced_paid.max_output_tokens, Some(16_384));
     assert_eq!(
-        priced_paid.price.as_ref().map(|p| (p.input_usd_per_mtok.as_str(), p.output_usd_per_mtok.as_str())),
+        priced_paid.price.as_ref().map(|p| (
+            p.input_usd_per_mtok.as_str(),
+            p.output_usd_per_mtok.as_str()
+        )),
         Some(("2.5", "10"))
     );
 
@@ -397,7 +403,10 @@ async fn refresh_parses_pricing_free_hints_and_capabilities_and_supports_auto_ro
     let paid_with_free_label = entry(&entries, "kiraai", "paid-with-free-label");
     assert!(!paid_with_free_label.free);
     assert_eq!(
-        paid_with_free_label.price.as_ref().map(|p| p.input_usd_per_mtok.as_str()),
+        paid_with_free_label
+            .price
+            .as_ref()
+            .map(|p| p.input_usd_per_mtok.as_str()),
         Some("1")
     );
 

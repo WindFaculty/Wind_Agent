@@ -155,7 +155,10 @@ impl Provider {
     #[must_use]
     pub fn gemini_stream_url(&self, model_id: &str) -> String {
         let base = self.base_url.trim_end_matches('/');
-        let model = model_id.trim().strip_prefix("models/").unwrap_or(model_id.trim());
+        let model = model_id
+            .trim()
+            .strip_prefix("models/")
+            .unwrap_or(model_id.trim());
         if base.ends_with("/v1beta") || base.ends_with("/v1") {
             format!("{base}/models/{model}:streamGenerateContent?alt=sse")
         } else {
@@ -208,7 +211,10 @@ impl Provider {
         match protocol {
             Protocol::Ollama => format!("{}/api/version", self.ollama_base_url()),
             Protocol::GeminiGenerateContent => {
-                format!("{}?pageSize=1", self.models_url_for(Protocol::GeminiGenerateContent))
+                format!(
+                    "{}?pageSize=1",
+                    self.models_url_for(Protocol::GeminiGenerateContent)
+                )
             }
             Protocol::OpenaiChat | Protocol::OpenaiResponses | Protocol::AnthropicMessages => {
                 self.models_url_for(protocol)

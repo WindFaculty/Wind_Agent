@@ -669,10 +669,8 @@ impl RemoteModel {
                 None
             }
             serde_json::Value::Array(items) => {
-                let strings: Vec<&str> = items
-                    .iter()
-                    .filter_map(serde_json::Value::as_str)
-                    .collect();
+                let strings: Vec<&str> =
+                    items.iter().filter_map(serde_json::Value::as_str).collect();
                 if strings.is_empty() {
                     return None;
                 }
@@ -688,10 +686,7 @@ impl RemoteModel {
 
     fn supported_param_flag(&self, names: &[&str]) -> Option<bool> {
         let items = self.supported_parameters.as_ref()?.as_array()?;
-        let strings: Vec<&str> = items
-            .iter()
-            .filter_map(serde_json::Value::as_str)
-            .collect();
+        let strings: Vec<&str> = items.iter().filter_map(serde_json::Value::as_str).collect();
         if strings.is_empty() {
             return None;
         }

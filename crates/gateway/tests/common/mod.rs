@@ -30,6 +30,8 @@ pub struct Mock {
     pub requests: Arc<AtomicUsize>,
     pub disconnects: Arc<AtomicUsize>,
     pub auth: Arc<Mutex<Vec<String>>>,
+    /// `model` field of each chat-completions request body.
+    pub models: Arc<Mutex<Vec<String>>>,
 }
 
 impl Mock {
@@ -95,15 +97,29 @@ async fn chat(
     Path(scenario): Path<String>,
     State(mock): State<Mock>,
     headers: HeaderMap,
+    body: axum::body::Bytes,
 ) -> Response {
     let count = mock.requests.fetch_add(1, Ordering::SeqCst);
     mock.capture(&headers);
+    if let Some(model) = serde_json::from_slice::<serde_json::Value>(&body)
+        .ok()
+        .and_then(|value| {
+            value
+                .get("model")
+                .and_then(|m| m.as_str())
+                .map(str::to_string)
+        })
+    {
+        mock.models.lock().unwrap().push(model);
+    }
     match scenario.as_str() {
         "text" => chat_text(),
         "tools" => chat_tools(),
         "reasoning" => chat_reasoning(),
         "double-finish" => chat_double_finish(),
         "stall" => chat_stall(),
+        "reasoning-stall" => chat_reasoning_stall(),
+        "tools-stall" => chat_tools_stall(),
         "stall-first" => {
             if count == 0 {
                 chat_stall_before_first_byte()
@@ -127,6 +143,15 @@ async fn chat(
             }
         }
         "503" => status(status_code(503)),
+        "503-six" => {
+            if count < 6 {
+                status(status_code(503))
+            } else {
+                chat_text()
+            }
+        }
+        "slow-first-byte" => chat_slow_first_byte(Duration::from_millis(160)),
+        "slow-first-then-stall" => chat_slow_first_then_stall(Duration::from_millis(160)),
         "401" => status(status_code(401)),
         "400" => status(status_code(400)),
         _ => status(status_code(404)),
@@ -249,9 +274,31 @@ fn chat_double_finish() -> Response {
 }
 
 fn chat_stall() -> Response {
-    let first = sse(&json!({
+    stall_after(sse(&json!({
         "choices": [{"index": 0, "delta": {"content": "first "}, "finish_reason": null}]
-    }));
+    })))
+}
+
+fn chat_reasoning_stall() -> Response {
+    stall_after(sse(&json!({
+        "id": "chatcmpl-mock",
+        "model": "test-model",
+        "choices": [{"index": 0, "delta": {"reasoning": "think "}, "finish_reason": null}]
+    })))
+}
+
+fn chat_tools_stall() -> Response {
+    stall_after(sse(&json!({
+        "id": "chatcmpl-mock",
+        "model": "test-model",
+        "choices": [{"index": 0, "delta": {"tool_calls": [{
+            "index": 0, "id": "call_abc", "type": "function",
+            "function": {"name": "read_file", "arguments": "{\"path\":"}
+        }]}, "finish_reason": null}]
+    })))
+}
+
+fn stall_after(first: String) -> Response {
     let (tx, mut rx) = mpsc::channel::<Result<Bytes, Infallible>>(1);
     tokio::spawn(async move {
         let _ = tx.send(Ok(Bytes::from(first))).await;
@@ -271,6 +318,50 @@ fn chat_stall_before_first_byte() -> Response {
     sse_response(Body::from_stream(futures_util::stream::pending::<
         Result<Bytes, Infallible>,
     >()))
+}
+
+fn chat_slow_first_byte(initial_delay: Duration) -> Response {
+    let mut chunks = Vec::new();
+    for index in 0..3 {
+        chunks.push(sse(&json!({
+            "id": "chatcmpl-slow-first",
+            "model": "test-model",
+            "choices": [{"index": 0, "delta": {"content": format!("tok{index} ")}, "finish_reason": null}]
+        })));
+    }
+    chunks.push(sse(&json!({
+        "choices": [{"index": 0, "delta": {}, "finish_reason": "stop"}]
+    })));
+    chunks.push("data: [DONE]\r\n\r\n".to_string());
+    let (tx, mut rx) = mpsc::channel::<Result<Bytes, Infallible>>(8);
+    tokio::spawn(async move {
+        tokio::time::sleep(initial_delay).await;
+        for chunk in chunks {
+            if tx.send(Ok(Bytes::from(chunk))).await.is_err() {
+                return;
+            }
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    });
+    sse_response(Body::from_stream(futures_util::stream::poll_fn(
+        move |cx| rx.poll_recv(cx),
+    )))
+}
+
+fn chat_slow_first_then_stall(initial_delay: Duration) -> Response {
+    let first = sse(&json!({
+        "choices": [{"index": 0, "delta": {"content": "first "}, "finish_reason": null}]
+    }));
+    let (tx, mut rx) = mpsc::channel::<Result<Bytes, Infallible>>(1);
+    tokio::spawn(async move {
+        tokio::time::sleep(initial_delay).await;
+        let _ = tx.send(Ok(Bytes::from(first))).await;
+        let _tx = tx;
+        futures_util::future::pending::<()>().await;
+    });
+    sse_response(Body::from_stream(futures_util::stream::poll_fn(
+        move |cx| rx.poll_recv(cx),
+    )))
 }
 
 fn chat_forever(mock: Mock) -> Response {
@@ -733,6 +824,17 @@ impl Drop for TempDir {
 }
 
 pub async fn fixture(adapter: Adapter, scenario: &str, idle_timeout: Duration) -> Fixture {
+    fixture_with_config(adapter, scenario, |config| {
+        config.with_idle_timeout(idle_timeout)
+    })
+    .await
+}
+
+pub async fn fixture_with_config(
+    adapter: Adapter,
+    scenario: &str,
+    configure: impl FnOnce(GatewayConfig) -> GatewayConfig,
+) -> Fixture {
     let server = start_mock().await;
     let (protocol, auth, base_url) = match adapter {
         Adapter::Chat => (
@@ -781,8 +883,10 @@ pub async fn fixture(adapter: Adapter, scenario: &str, idle_timeout: Duration) -
     let keys = Arc::new(MemoryCredentials::new());
     keys.insert(&provider_id, "test-key");
     let usage = Arc::new(RecordingSink::default());
-    let config = GatewayConfig::new(catalog_path.clone(), windagent_protocol::Profile::Dev)
-        .with_idle_timeout(idle_timeout);
+    let config = configure(GatewayConfig::new(
+        catalog_path.clone(),
+        windagent_protocol::Profile::Dev,
+    ));
     let gateway = Gateway::new(config, keys.clone(), usage.clone()).unwrap();
     Fixture {
         gateway,

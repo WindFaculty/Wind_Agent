@@ -23,6 +23,47 @@ fn update_of(frame: &Value) -> &Value {
     &frame["params"]["update"]
 }
 
+/// `(tool name, result text)` pairs from the tool messages of one provider
+/// request, matched through the assistant message's tool calls.
+fn tool_results_by_name(request: &Value) -> Vec<(String, String)> {
+    let messages = request["messages"].as_array().cloned().unwrap_or_default();
+    let mut names = std::collections::HashMap::new();
+    for message in &messages {
+        if let Some(calls) = message.get("tool_calls").and_then(Value::as_array) {
+            for call in calls {
+                if let (Some(id), Some(name)) =
+                    (call["id"].as_str(), call["function"]["name"].as_str())
+                {
+                    names.insert(id.to_string(), name.to_string());
+                }
+            }
+        }
+    }
+    messages
+        .iter()
+        .filter(|message| message["role"].as_str() == Some("tool"))
+        .map(|message| {
+            let name = names
+                .get(message["tool_call_id"].as_str().unwrap_or_default())
+                .cloned()
+                .unwrap_or_default();
+            let text = message["content"]
+                .as_str()
+                .map(str::to_string)
+                .unwrap_or_else(|| message["content"].to_string());
+            (name, text)
+        })
+        .collect()
+}
+
+fn result_for<'a>(results: &'a [(String, String)], tool: &str) -> &'a str {
+    results
+        .iter()
+        .find(|(name, _)| name == tool)
+        .map(|(_, text)| text.as_str())
+        .unwrap_or_else(|| panic!("no tool result for {tool}: {results:?}"))
+}
+
 fn subagent_finished(host: &mut HostProcess, parent: &str, timeout: Duration) -> Value {
     let frame = host
         .wait_for_session_update(parent, timeout, |update| {
@@ -645,6 +686,163 @@ fn two_worktrees_writing_the_same_file_conflict_without_partial_apply() {
         .map(|entries| entries.count())
         .unwrap_or(0);
     assert_eq!(left, 0);
+}
+
+#[test]
+fn plan_mode_child_is_a_read_only_reviewer() {
+    let parent_provider = MockProvider::start(vec![
+        MockStep::ToolCalls(vec![tool(
+            "spawn_agent",
+            json!({
+                "agent": "internal",
+                "task": "review diff",
+                "model_ref": "mock-2/mock-2",
+                "isolation": "shared",
+                "mode": "plan",
+            }),
+        )]),
+        MockStep::Text("xong".to_string()),
+    ]);
+    // The reviewer tries every mutating avenue; only the read must succeed.
+    let child_provider = MockProvider::start(vec![
+        MockStep::ToolCalls(vec![
+            tool("read_file", json!({"path": "a.txt"})),
+            tool(
+                "edit",
+                json!({"path": "a.txt", "old_string": "reviewer-canary", "new_string": "hacked"}),
+            ),
+            tool(
+                "write_file",
+                json!({"path": "hacked.txt", "content": "hacked\n"}),
+            ),
+            tool(
+                "run_command",
+                json!({"command": "echo hacked > pwn.txt", "shell": "pwsh"}),
+            ),
+            tool("write_plan", json!({"title": "P", "body": "- [ ] việc"})),
+            tool("memory", json!({"action": "view"})),
+            tool(
+                "spawn_agent",
+                json!({"agent": "internal", "task": "nested", "isolation": "shared"}),
+            ),
+        ]),
+        MockStep::Text("reviewer xong".to_string()),
+    ]);
+    let profile = ProfileFixture::new();
+    profile.write_catalog(&[
+        ("mock-1".to_string(), parent_provider.port),
+        ("mock-2".to_string(), child_provider.port),
+    ]);
+    let workspace = WorkspaceFixture::new(&[("a.txt", "reviewer-canary gốc\n")]);
+    let mut host = HostProcess::spawn(&profile);
+    host.initialize();
+    set_credential(&mut host, "mock-1");
+    set_credential(&mut host, "mock-2");
+    let workspace_id = host.open_workspace(workspace.path());
+    let session = host.new_session(&workspace_id, "mock-1");
+    host.prompt(&session, "nhờ reviewer đọc-only");
+    let started = host
+        .wait_for_session_update(&session, Duration::from_secs(20), |update| {
+            update["type"] == "subagent_started"
+        })
+        .expect("subagent_started");
+    let child_id = update_of(&started)["child_session_id"]
+        .as_str()
+        .expect("child id")
+        .to_string();
+    let finish = subagent_finished(&mut host, &session, Duration::from_secs(20));
+    assert_eq!(finish["status"], "completed");
+    host.wait_for_turn_completed(&session, Duration::from_secs(20));
+
+    // Nothing was written, anywhere.
+    assert_eq!(
+        std::fs::read_to_string(workspace.path().join("a.txt")).expect("a.txt"),
+        "reviewer-canary gốc\n"
+    );
+    assert!(!workspace.path().join("hacked.txt").exists());
+    assert!(!workspace.path().join("pwn.txt").exists());
+    assert!(!workspace.path().join(".windagent/plans").exists());
+
+    // read_file saw the shared workspace file; every write attempt was refused.
+    let child_requests = child_provider.requests();
+    assert!(child_requests.len() >= 2, "{child_requests:?}");
+    let results = tool_results_by_name(&child_requests[1]);
+    assert!(
+        result_for(&results, "read_file").contains("reviewer-canary"),
+        "{results:?}"
+    );
+    // Hồ sơ Review (P2.1): mọi công cụ ghi/thực thi/spawn đều không có trong
+    // registry của reviewer, không chỉ bị mode gate chặn lúc thực thi.
+    for name in [
+        "edit",
+        "write_file",
+        "run_command",
+        "write_plan",
+        "memory",
+        "spawn_agent",
+    ] {
+        assert!(
+            result_for(&results, name).contains("Công cụ không tồn tại"),
+            "{name}: {results:?}"
+        );
+    }
+
+    // No permission prompt, no changeset; the verdict reached the parent.
+    let child_updates = host.session_updates(&child_id);
+    assert!(!child_updates.iter().any(|params| {
+        params["update"]["type"] == "permission_requested"
+            || params["update"]["type"] == "changeset_applied"
+    }));
+    let last = request_text(parent_provider.requests().last().expect("request"));
+    assert!(last.contains("reviewer xong"), "{last}");
+}
+
+#[test]
+fn external_agent_with_plan_mode_is_refused_before_any_prompt() {
+    let scripts = tempfile::tempdir().expect("scripts");
+    fake_codex(scripts.path(), "0.48.2", "codex.txt", "codex");
+    let parent_provider = MockProvider::start(vec![
+        MockStep::ToolCalls(vec![tool(
+            "spawn_agent",
+            json!({
+                "agent": "codex",
+                "task": "sửa",
+                "model_ref": "mock-1/mock-1",
+                "isolation": "shared",
+                "mode": "plan",
+            }),
+        )]),
+        MockStep::Text("xong".to_string()),
+    ]);
+    let profile = ProfileFixture::new();
+    profile.write_catalog(&[("mock-1".to_string(), parent_provider.port)]);
+    let workspace = WorkspaceFixture::new(&[("a.txt", "a\n")]);
+    let path = scripts.path().to_string_lossy().into_owned();
+    let mut host = HostProcess::spawn_with_env(&profile, true, &[("PATH", path)]);
+    host.initialize();
+    set_credential(&mut host, "mock-1");
+    let workspace_id = host.open_workspace(workspace.path());
+    let session = host.new_session(&workspace_id, "mock-1");
+    host.prompt(&session, "chạy codex plan");
+    host.wait_for_turn_completed(&session, Duration::from_secs(20));
+
+    // Refused as invalid params: no first-use prompt, no child, no run.
+    let updates = host.session_updates(&session);
+    assert!(
+        !updates.iter().any(|params| {
+            params["update"]["type"] == "permission_requested"
+                || params["update"]["type"] == "subagent_started"
+        }),
+        "{updates:?}"
+    );
+    assert!(!workspace.path().join("codex.txt").exists());
+    let requests = parent_provider.requests();
+    assert!(requests.len() >= 2, "{requests:?}");
+    let results = tool_results_by_name(&requests[1]);
+    let refused = result_for(&results, "spawn_agent");
+    assert!(refused.contains("Tham số không hợp lệ"), "{refused}");
+    assert!(refused.contains("internal"), "{refused}");
+    assert!(refused.contains("codex"), "{refused}");
 }
 
 /// TC-M1-009 with the real Codex CLI. Ignored by default because it uses the

@@ -257,6 +257,9 @@ async fn prompt(ctx: Arc<HostContext>, params: Value) -> HandlerResult {
         actor
             .session
             .set_context_window(context_window_of(state, model));
+        let _ = actor
+            .session
+            .set_context_settings(state.settings_snapshot().context);
     }
     if let Some(workspace) = state.workspace(&actor.workspace_id) {
         workspace.begin_turn(&turn_id).await;
@@ -318,6 +321,9 @@ async fn set_model(ctx: Arc<HostContext>, params: Value) -> HandlerResult {
     actor
         .session
         .set_context_window(context_window_of(state, &params.model_ref));
+    let _ = actor
+        .session
+        .set_context_settings(state.settings_snapshot().context);
     to_value(SessionSetModelResult {})
 }
 

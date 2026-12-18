@@ -153,6 +153,7 @@ async fn search(ctx: Arc<HostContext>, params: Value) -> HandlerResult {
                 case_insensitive: false,
                 max_results,
                 include_secret: false,
+                path_prefix: None,
             },
         )
         .map_err(|error| error.error_code())

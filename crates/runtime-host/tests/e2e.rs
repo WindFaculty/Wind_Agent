@@ -1029,11 +1029,9 @@ fn providers_upsert_and_remove_update_the_catalog() {
     );
     let before_remove = host.request("credentials/status", json!({}));
     assert!(
-        before_remove["result"]
-            .as_array()
-            .is_some_and(|rows| rows
-                .iter()
-                .any(|row| row["provider_id"] == "local-test" && row["has_key"] == true)),
+        before_remove["result"].as_array().is_some_and(|rows| rows
+            .iter()
+            .any(|row| row["provider_id"] == "local-test" && row["has_key"] == true)),
         "{before_remove}"
     );
     let removed = host.request("providers/remove", json!({ "id": "local-test" }));
@@ -1052,11 +1050,9 @@ fn providers_upsert_and_remove_update_the_catalog() {
     assert!(readded.get("error").is_none(), "{readded}");
     let after_readd = host.request("credentials/status", json!({}));
     assert!(
-        after_readd["result"]
-            .as_array()
-            .is_some_and(|rows| rows
-                .iter()
-                .any(|row| row["provider_id"] == "local-test" && row["has_key"] == false)),
+        after_readd["result"].as_array().is_some_and(|rows| rows
+            .iter()
+            .any(|row| row["provider_id"] == "local-test" && row["has_key"] == false)),
         "removed custom provider key must be cleaned up: {after_readd}"
     );
     let removed = host.request("providers/remove", json!({ "id": "local-test" }));

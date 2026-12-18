@@ -17,7 +17,8 @@ use crate::exec::OutputPreview;
 /// Một yêu cầu chạy lệnh trong guest.
 #[derive(Debug, Clone)]
 pub struct VmExecRequest {
-    /// Chuỗi lệnh shell (chạy bằng `bash -c` trong guest).
+    pub turn_id: windagent_protocol::v3::TurnId,
+    /// Chuỗi lệnh shell (chạy bằng `/bin/sh -c` trong guest).
     pub command: String,
     /// Thư mục làm việc phía host (trong workspace); bản cài đặt tự ánh xạ
     /// sang đường dẫn guest tương ứng.
@@ -37,6 +38,7 @@ pub struct VmExecRequest {
 /// output và ghi audit như đường host).
 #[derive(Debug, Clone)]
 pub struct VmExecOutcome {
+    pub sync_note: Option<String>,
     pub exit_code: Option<i32>,
     pub stdout: Vec<u8>,
     pub stderr: Vec<u8>,

@@ -1179,3 +1179,47 @@ fn malformed_requests_are_errors_not_panics() {
         assert!(decoded.is_err(), "a non-object body must be rejected");
     }
 }
+
+/// api.meta.ai accepts only `tool_choice: "auto"`: a `none` choice must leave
+/// both `tools` and `tool_choice` out of the Chat body (with or without tools).
+#[test]
+fn chat_body_omits_tools_and_choice_for_tool_choice_none() {
+    let context = DecodeContext {
+        call_id: CallId::new("chat-none"),
+        model: ModelRef {
+            provider_id: ProviderId::new("p"),
+            model_id: ModelId::new("upstream"),
+        },
+        model_alias: "alias".into(),
+    };
+    let with_tools = json!({
+        "model": "alias",
+        "messages": [{"role": "user", "content": "hi"}],
+        "tools": [{
+            "type": "function",
+            "function": {"name": "get_time", "description": "", "parameters": {"type": "object"}},
+        }],
+        "tool_choice": "none",
+    });
+    let decoded = chat::decode_request(&with_tools, &context).expect("chat request");
+    let body = openai_chat::request_body(&provider(), &decoded.request);
+    assert!(body.get("tool_choice").is_none(), "{body}");
+    assert!(body.get("tools").is_none(), "{body}");
+
+    let without_tools = json!({
+        "model": "alias",
+        "messages": [{"role": "user", "content": "hi"}],
+        "tool_choice": "none",
+    });
+    let decoded = chat::decode_request(&without_tools, &context).expect("chat request");
+    let body = openai_chat::request_body(&provider(), &decoded.request);
+    assert!(body.get("tool_choice").is_none(), "{body}");
+
+    // `auto` with tools is unchanged.
+    let mut auto = with_tools.clone();
+    auto["tool_choice"] = json!("auto");
+    let decoded = chat::decode_request(&auto, &context).expect("chat request");
+    let body = openai_chat::request_body(&provider(), &decoded.request);
+    assert_eq!(body["tool_choice"], "auto");
+    assert_eq!(body["tools"][0]["function"]["name"], "get_time");
+}

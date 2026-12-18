@@ -182,6 +182,7 @@ async fn vm_guestd_dong_thoi_sync_va_huy_lenh() {
         .expect("attach_session VM");
     let vm = actor.session.vm_exec().expect("vm_exec");
     let make_request = |command: &str, call: &str| VmExecRequest {
+        turn_id: windagent_protocol::v3::TurnId::from("turn-e2e"),
         command: command.to_string(),
         cwd_host: workspace_dir.clone(),
         timeout: Duration::from_secs(120),
@@ -496,6 +497,7 @@ async fn vm_guestd_terminal_pty_echo_tra_42() {
     let boot = vm
         .exec(
             VmExecRequest {
+                turn_id: windagent_protocol::v3::TurnId::from("turn-e2e"),
                 command: "echo boot-ok".to_string(),
                 cwd_host: workspace_dir.clone(),
                 timeout: Duration::from_secs(120),

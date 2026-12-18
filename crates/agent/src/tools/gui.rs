@@ -391,6 +391,7 @@ async fn run_driver(
 ) -> Result<DriverRun, String> {
     let args = with_driver_session(tool, args, &driver_session_label(ctx.session.id().as_str()));
     let request = VmExecRequest {
+        turn_id: ctx.turn_id.clone(),
         command: driver_call_command(tool, &args),
         cwd_host: ctx.workspace.display_root().to_path_buf(),
         timeout: GUI_DRIVER_TIMEOUT,
@@ -1344,6 +1345,7 @@ mod tests {
                             stderr: Vec::new(),
                         });
                 Ok(VmExecOutcome {
+                    sync_note: None,
                     exit_code: reply.exit_code,
                     stdout: reply.stdout,
                     stderr: reply.stderr,
@@ -1389,6 +1391,7 @@ mod tests {
             max_steps: None,
             summary_model: None,
             mode: None,
+            context: None,
         })
         .await
         .expect("create session");
@@ -2147,6 +2150,7 @@ mod tests {
                 self.session
                     .set_gui_input_blocked(Some(RETRY_BLOCK_REASON.to_string()));
                 Ok(VmExecOutcome {
+                    sync_note: None,
                     exit_code: Some(1),
                     stdout: br#"{"code":"background_unavailable","escalation":{"recommended":"foreground"}}"#
                         .to_vec(),
@@ -2217,6 +2221,7 @@ mod tests {
             max_steps: None,
             summary_model: None,
             mode: None,
+            context: None,
         })
         .await
         .expect("tạo phiên con");

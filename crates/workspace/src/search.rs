@@ -47,6 +47,10 @@ pub struct GrepOptions<'a> {
     pub max_results: usize,
     /// Only pass `true` after the user approved reading secret files.
     pub include_secret: bool,
+    /// Workspace-relative path prefix (a directory or a file, `/` separators);
+    /// only matches at or below it count toward `max_results`. `None` (or
+    /// `""`/`"."`) searches the whole workspace.
+    pub path_prefix: Option<&'a str>,
 }
 
 impl Default for GrepOptions<'_> {
@@ -57,8 +61,30 @@ impl Default for GrepOptions<'_> {
             case_insensitive: false,
             max_results: 100,
             include_secret: false,
+            path_prefix: None,
         }
     }
+}
+
+/// Normalises a `path_prefix` to a lowercase workspace-relative prefix, or
+/// `None` when it scopes nothing (`None`, empty, `"."`).
+fn normalized_prefix(prefix: Option<&str>) -> Option<String> {
+    let prefix = prefix?.trim().replace('\\', "/");
+    let prefix = prefix.trim_start_matches("./").trim_end_matches('/');
+    if prefix.is_empty() || prefix == "." {
+        return None;
+    }
+    Some(prefix.to_lowercase())
+}
+
+/// Whether workspace-relative `display` is at or under `prefix`
+/// (case-insensitive, like the old post-filter in the agent grep tool).
+fn in_prefix_scope(display: &str, prefix: Option<&str>) -> bool {
+    let Some(prefix) = normalized_prefix(prefix) else {
+        return true;
+    };
+    let display = display.replace('\\', "/").to_lowercase();
+    display == prefix || display.starts_with(&format!("{prefix}/"))
 }
 
 /// Lists `dir` up to `depth` levels below it.
@@ -230,6 +256,12 @@ pub fn grep(
     let limit = options.max_results.max(1);
     let mut result = GrepResult::default();
     'files: for relative in walk_files(workspace, options.include_secret)? {
+        // Phạm vi đường dẫn áp trước khi đếm về phía `max_results`: nếu lọc
+        // sau, thư mục khác đã chiếm hết hạn mức thì tìm trong thư mục con
+        // không còn kết quả nào (bug đã xác nhận).
+        if !in_prefix_scope(&path_string(&relative), options.path_prefix) {
+            continue;
+        }
         let absolute = workspace.root().join(&relative);
         if let Some(glob) = &glob
             && !matches!(glob.matched(&absolute, false), Match::Whitelist(_))
@@ -271,7 +303,7 @@ pub fn grep(
     Ok(result)
 }
 
-fn truncate_preview(line: &str) -> String {
+pub fn truncate_preview(line: &str) -> String {
     const MAX: usize = 300;
     if line.chars().count() <= MAX {
         return line.to_string();
@@ -311,5 +343,18 @@ mod tests {
         assert!(is_internal_name(".a.txt.wa-tmp-123"));
         assert!(!is_internal_name("src"));
         assert!(!is_internal_name(".gitignore"));
+    }
+
+    #[test]
+    fn prefix_scope_matches_at_or_below_case_insensitively() {
+        assert!(in_prefix_scope("b/sub/x.txt", Some("b/sub")));
+        assert!(in_prefix_scope("B/Sub/x.txt", Some("b/sub")));
+        assert!(in_prefix_scope("b/sub", Some("b/sub")));
+        assert!(in_prefix_scope("b/sub/x.txt", Some("b/sub/")));
+        assert!(!in_prefix_scope("b/other/x.txt", Some("b/sub")));
+        assert!(!in_prefix_scope("b/subx/x.txt", Some("b/sub")));
+        assert!(in_prefix_scope("anything.txt", None));
+        assert!(in_prefix_scope("anything.txt", Some(".")));
+        assert!(in_prefix_scope("anything.txt", Some("")));
     }
 }

@@ -655,7 +655,7 @@ export const vi = {
   },
   planning: {
     modeLabel: "Chế độ phiên",
-    modes: { normal: "Thường", plan: "Plan", spec: "Spec" },
+    modes: { normal: "Thường", plan: "Plan", spec: "Spec", autonomous: "Autonomous" },
     readOnly: "Chỉ đọc",
     running: "Đang chạy lượt — đổi chế độ sau khi lượt dừng",
     placeholder: "Mô tả việc cần lập kế hoạch trong chế độ chỉ đọc…",
@@ -1231,6 +1231,7 @@ export const vi = {
       workspace_agents: "Workspace (.agents)",
       workspace_claude: "Workspace (.claude)",
       profile: "Kho riêng",
+      bundled: "Có sẵn trong WindAgent",
     },
     empty: "Chưa có skill nào.",
     loadFailed: "Không tải được danh sách skill.",

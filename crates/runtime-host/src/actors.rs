@@ -32,6 +32,41 @@ use windagent_workspace::{RestoredChangeSet, RestoredFile, Workspace, WorkspaceE
 
 use crate::state::{HostState, context_window_of, protocol_of};
 
+/// `WINDAGENT_TEMPERATURE` (P5.4): mẫu nhiệt sampling cho phiên tạo qua
+/// đường này; unset/không hợp lệ = `None` (mặc định của provider, hành vi
+/// hiện tại của phiên tương tác).
+const TEMPERATURE_ENV: &str = "WINDAGENT_TEMPERATURE";
+
+fn parse_temperature(raw: &str) -> Option<f32> {
+    let value: f32 = raw.trim().parse().ok()?;
+    (value.is_finite() && (0.0..=2.0).contains(&value)).then_some(value)
+}
+
+fn temperature_from_env() -> Option<f32> {
+    let raw = std::env::var(TEMPERATURE_ENV).ok()?;
+    match parse_temperature(&raw) {
+        Some(value) => Some(value),
+        None => {
+            eprintln!(
+                "windagent-runtime-host: ignoring invalid {TEMPERATURE_ENV}={raw:?} (expected 0..=2)"
+            );
+            None
+        }
+    }
+}
+
+/// Nhiệt độ của phiên sắp tạo: giá trị env, trừ con sub-agent mode Plan
+/// (reviewer/`spawn_agent(mode:"plan")`) bị ép 0.0 — chỉ khi env opt-in có
+/// mặt, để phiên tương tác giữ nguyên hành vi cũ khi env unset.
+fn temperature_for(kind: SessionKind, mode: Option<SessionMode>) -> Option<f32> {
+    let env_temp = temperature_from_env()?;
+    if kind == SessionKind::Subagent && mode == Some(SessionMode::Plan) {
+        Some(0.0)
+    } else {
+        Some(env_temp)
+    }
+}
+
 fn change_source_of(source: windagent_workspace::EventSource) -> Option<ChangeSource> {
     match source {
         windagent_workspace::EventSource::Agent => Some(ChangeSource::Agent),
@@ -390,6 +425,7 @@ impl SessionActor {
 
     /// Creates a sub-agent child session: own log, own notification stream and
     /// index rows, with `parent_session_id` set (DES-G3-033).
+    #[allow(clippy::too_many_arguments)]
     pub async fn create_child(
         state: Arc<HostState>,
         workspace: Arc<Workspace>,
@@ -398,6 +434,7 @@ impl SessionActor {
         parent_session_id: SessionId,
         log_dir: Option<PathBuf>,
         record_workspace_id: Option<windagent_protocol::v3::WorkspaceId>,
+        mode: Option<SessionMode>,
     ) -> Result<Arc<Self>, ErrorCode> {
         Self::create_in(
             state,
@@ -408,7 +445,7 @@ impl SessionActor {
             Some(parent_session_id),
             log_dir,
             record_workspace_id,
-            None,
+            mode,
         )
         .await
     }
@@ -471,6 +508,7 @@ impl SessionActor {
             max_steps: Some(settings.max_steps.get() as usize),
             summary_model: settings.summary_model.clone(),
             mode,
+            context: settings.context.clone(),
         })
         .await
         .map_err(|error| error.code())?;
@@ -480,6 +518,12 @@ impl SessionActor {
                 .map_err(|error| error.code())?;
         }
         session.set_command_timeout_s(settings.command_timeout_s.get());
+        if let Some(temperature) = temperature_for(kind, mode) {
+            session.set_temperature(Some(temperature));
+        }
+        if let Some(budget) = state.agent_stream_retry_budget {
+            session.set_stream_retry_budget(budget);
+        }
         session.set_credentials(Arc::clone(&state.credentials));
         session.set_web_search_settings(settings.web_search.clone());
         session.set_skills_settings(settings.skills.clone());
@@ -568,10 +612,14 @@ impl SessionActor {
                     .map_err(|error| error.code())?;
             }
             session.set_context_window(context_window_of(&state, &model));
+            let _ = session.set_context_settings(settings.context.clone());
             let _ = session.set_summary_model(settings.summary_model.clone());
         }
         session.set_command_timeout_s(settings.command_timeout_s.get());
         session.set_max_steps(settings.max_steps.get() as usize);
+        if let Some(budget) = state.agent_stream_retry_budget {
+            session.set_stream_retry_budget(budget);
+        }
         session.set_credentials(Arc::clone(&state.credentials));
         session.set_web_search_settings(settings.web_search.clone());
         session.set_skills_settings(settings.skills.clone());
@@ -823,4 +871,22 @@ pub async fn commit_user_changeset(
         .await
         .map_err(|error| error.error_code())?;
     Ok(committed.id)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::parse_temperature;
+
+    #[test]
+    fn temperature_parse_validates_range() {
+        assert_eq!(parse_temperature("0"), Some(0.0));
+        assert_eq!(parse_temperature("0.7"), Some(0.7));
+        assert_eq!(parse_temperature(" 2 "), Some(2.0));
+        assert_eq!(parse_temperature("2.5"), None);
+        assert_eq!(parse_temperature("-1"), None);
+        assert_eq!(parse_temperature("NaN"), None);
+        assert_eq!(parse_temperature("inf"), None);
+        assert_eq!(parse_temperature(""), None);
+        assert_eq!(parse_temperature("hot"), None);
+    }
 }

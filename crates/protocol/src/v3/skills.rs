@@ -19,6 +19,7 @@ pub enum SkillSource {
     WorkspaceAgents,
     WorkspaceClaude,
     Profile,
+    Bundled,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]

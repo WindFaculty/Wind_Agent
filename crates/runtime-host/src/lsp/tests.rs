@@ -91,6 +91,7 @@ impl Fixture {
             max_steps: None,
             summary_model: None,
             mode: None,
+            context: None,
         })
         .await
         .unwrap();

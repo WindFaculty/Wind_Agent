@@ -16,7 +16,9 @@ use windagent_workspace::error::WorkspaceError;
 use crate::exec::{
     self, ExecError, OutputPreview, OutputSink, RunSpec, RunStatus, SandboxBackend, SandboxSpec,
 };
-use crate::tools::{DefaultPolicy, Tool, ToolContext, ToolManifest, ToolOutcome, params_schema};
+use crate::tools::{
+    DefaultPolicy, Tool, ToolContext, ToolManifest, ToolOutcome, ToolSummary, params_schema,
+};
 use crate::vm_exec::{VmExec, VmExecRequest};
 
 #[derive(Debug, Clone, Copy, Deserialize, JsonSchema)]
@@ -72,9 +74,9 @@ impl Tool for RunCommand {
         MANIFEST.get_or_init(|| ToolManifest {
             name: "run_command".to_string(),
             description: if exec::default_shell() == Shell::Bash {
-                "Primary tool in Normal mode for workspace exploration, search, reading, Git, builds and tests. Defaults to Git Bash. Pass a direct command, e.g. rg -n TODO src | head -50. Each call starts fresh. Bash requires one-time approval to run outside restricted (job_only). Use read_file before editing and dedicated tools for edits. Output is capped. In a VM session this runs inside the session microVM with full guest access (bash only; pwsh/cmd are rejected) and needs no per-command approval.".to_string()
+                "Run a build, test, git or probe command in the workspace shell. Use it for work that must execute: `cargo test`, `pytest`, `go test`, `npm test`, `git status`/`git diff`, and reproduction scripts. Do NOT use it to read or search source when `read_file`, `grep`, `glob`, `list_dir` or `search_symbol` can answer. In a VM session every shell call pays a sync round-trip (measured ~10 s median overhead) while native tools run host-side (~0.2 s). It runs project tests and probes that native tools cannot execute, so execute the checks that matter here before finishing. Commands are non-interactive. Set `timeout_s` for long suites (1-1800; default from settings). The first line of the result is always `exit code: N`. Never pipe a test runner through `tail`/`head` without `set -o pipefail` or `PIPESTATUS`: a masked exit 0 is not a pass. Output is capped (head+tail); when truncated, narrow the command or redirect to a file and search it. Defaults to Git Bash; pass a direct command, do not wrap it in `bash -c`. Each call starts fresh. Bash requires one-time approval to run outside restricted (job_only). In a VM session this runs inside the session microVM as `/bin/sh` at `/tmp/work` (bash syntax; `pwsh`/`cmd` are rejected) with full guest access and needs no per-command approval. Paths under /tmp (outside /tmp/work) or /var/tmp in the VM are scratch files, never part of the change.".to_string()
             } else {
-                "Run a workspace command, build or test in Normal mode. Defaults to PowerShell. Git Bash is unavailable. Output is capped. Restricted by default. network: true requires approval. In a VM session this runs inside the session microVM with full guest access (bash only; pwsh/cmd are rejected) and needs no per-command approval.".to_string()
+                "Run a build, test, git or probe command in the workspace shell. Use it for work that must execute: `cargo test`, `pytest`, `go test`, `npm test`, `git status`/`git diff`, and reproduction scripts. Do NOT use it to read or search source when `read_file`, `grep`, `glob`, `list_dir` or `search_symbol` can answer. In a VM session every shell call pays a sync round-trip (measured ~10 s median overhead) while native tools run host-side (~0.2 s). It runs project tests and probes that native tools cannot execute, so execute the checks that matter here before finishing. Commands are non-interactive. Set `timeout_s` for long suites (1-1800; default from settings). The first line of the result is always `exit code: N`. Never pipe a test runner through `tail`/`head` without `set -o pipefail` or `PIPESTATUS`: a masked exit 0 is not a pass. Output is capped (head+tail); when truncated, narrow the command or redirect to a file and search it. Defaults to PowerShell; Git Bash is unavailable. Restricted by default; `network: true` requires approval. In a VM session this runs inside the session microVM as `/bin/sh` at `/tmp/work` (bash syntax; `pwsh`/`cmd` are rejected) with full guest access and needs no per-command approval. Paths under /tmp (outside /tmp/work) or /var/tmp in the VM are scratch files, never part of the change.".to_string()
             },
             parameters: params_schema::<RunCommandParams>(),
             kind: ToolKind::Exec,
@@ -256,55 +258,138 @@ impl Tool for RunCommand {
             match result {
                 Ok(result) => {
                     if result.status == RunStatus::Cancelled {
-                        return ToolOutcome::cancelled();
+                        let mut cancelled = ToolOutcome::cancelled();
+                        cancelled.summary = Some(ToolSummary {
+                            target: command_line.clone(),
+                            exit_code: None,
+                            total_bytes: result.total_bytes,
+                            omitted_bytes: result.total_bytes,
+                            artifact: result.content_ref.clone(),
+                        });
+                        return cancelled;
                     }
-                    let mut output = String::new();
-                    let status_line = match result.status {
-                        RunStatus::Exited { code } => format!("exit code: {code}"),
-                        RunStatus::TimedOut => "exit code: (hết thời gian)".to_string(),
-                        RunStatus::Cancelled => "exit code: (đã hủy)".to_string(),
-                    };
-                    output.push_str(&format!(
-                        "{status_line}; {:.1}s; {} byte\n",
-                        result.duration.as_secs_f64(),
-                        result.total_bytes
-                    ));
-                    output.push_str(&format!("shell: {}\n", result.shell.as_str()));
-                    output.push_str(&format!("sandbox: {}\n", result.backend.as_str()));
-                    if let Some(note) = &result.sandbox_note {
-                        output.push_str(&format!("sandbox note: {note}\n"));
-                    }
-                    if let Some(ms) = result.first_grant_ms.filter(|ms| *ms > 1000) {
-                        output.push_str(&format!(
-                            "Ghi chú: Lần đầu cấp quyền ghi sandbox cho workspace này mất {ms} ms; các lệnh sau dùng lại quyền đã cấp.\n"
-                        ));
-                    }
-                    output.push_str("--- output ---\n");
-                    if result.truncated && !result.head.is_empty() && !result.tail.is_empty() {
-                        output.push_str(&result.head);
-                        output.push_str("\n[... đã lược bớt phần giữa ...]\n");
-                        output.push_str(&result.tail);
-                    } else if !result.head.is_empty() {
-                        output.push_str(&result.head);
-                    } else {
-                        output.push_str(&result.tail);
-                    }
-                    if output.len() > 16 * 1024 {
-                        output = crate::tools::head_tail(&output, 16 * 1024);
-                    }
+                    let exit_code = result.exit_code;
+                    let total_bytes = result.total_bytes;
+                    let original_ref = result.content_ref.clone();
+                    // Ghi chú đi sau phần thân: tính trước để chừa chỗ trong
+                    // ngân sách 16 KiB cho chúng và cho khung <untrusted>.
+                    let mut trailing = String::new();
                     if network_blocked(&result) {
-                        output.push_str(
+                        trailing.push_str(
                             "\nGhi chú: HTTPS qua Schannel không chạy được trong sandbox restricted. \
                              Chạy lại đúng lệnh này với `network: true` (sẽ hỏi người dùng) để dùng backend job_only.\n",
                         );
                     }
-                    if result.status == RunStatus::TimedOut {
-                        return ToolOutcome::error(format!(
+                    if shell == Shell::Bash
+                        && result.status == (RunStatus::Exited { code: 0 })
+                        && let Some(note) = masked_pipeline_note(&command_line)
+                    {
+                        trailing.push_str(note);
+                    }
+                    let shape_limit = (16 * 1024usize)
+                        .saturating_sub(trailing.len() + 512)
+                        .max(1024);
+                    let mut header = format!(
+                        "shell: {}\nsandbox: {}\n",
+                        result.shell.as_str(),
+                        result.backend.as_str()
+                    );
+                    if let Some(note) = &result.sandbox_note {
+                        header.push_str(&format!("sandbox note: {note}\n"));
+                    }
+                    if let Some(ms) = result.first_grant_ms.filter(|ms| *ms > 1000) {
+                        header.push_str(&format!(
+                            "Ghi chú: Lần đầu cấp quyền ghi sandbox cho workspace này mất {ms} ms; các lệnh sau dùng lại quyền đã cấp.\n"
+                        ));
+                    }
+                    let status_suffix = format!(
+                        "; {:.1}s; {total_bytes} byte",
+                        result.duration.as_secs_f64()
+                    );
+                    // Nguồn định hình: output đầy đủ đã spill trong CAS khi
+                    // còn nguyên vẹn (để trích lỗi ở giữa và spill bản đã bỏ
+                    // ANSI); ngược lại dùng head+tail như trước.
+                    let mut source_missing = 0u64;
+                    let cas_raw = if result.truncated {
+                        cas_full_output(ctx, &result)
+                    } else {
+                        None
+                    };
+                    let (source, artifact_ref): (Vec<u8>, Option<ContentRef>) = match cas_raw {
+                        Some(raw) => {
+                            let cleaned =
+                                crate::tools::output::strip_ansi(&String::from_utf8_lossy(&raw))
+                                    .into_owned();
+                            let respilled = if cleaned.is_empty() {
+                                None
+                            } else {
+                                ctx.workspace
+                                    .objects()
+                                    .put_bytes(cleaned.as_bytes())
+                                    .ok()
+                                    .map(|hash| ContentRef::new(hash.as_str()))
+                            };
+                            (raw, respilled.or_else(|| original_ref.clone()))
+                        }
+                        None => {
+                            if result.truncated {
+                                source_missing = total_bytes
+                                    .saturating_sub((result.head.len() + result.tail.len()) as u64);
+                            }
+                            let mut fallback = Vec::new();
+                            if result.truncated
+                                && !result.head.is_empty()
+                                && !result.tail.is_empty()
+                            {
+                                // Giữ dấu lược phần giữa như trước: khi thân
+                                // vừa khít, model vẫn thấy output không liền mạch.
+                                fallback.extend_from_slice(result.head.as_bytes());
+                                fallback.extend_from_slice(
+                                    "\n[... đã lược bớt phần giữa ...]\n".as_bytes(),
+                                );
+                                fallback.extend_from_slice(result.tail.as_bytes());
+                            } else {
+                                if !result.head.is_empty() {
+                                    fallback.extend_from_slice(result.head.as_bytes());
+                                    if !result.tail.is_empty() && !result.head.ends_with('\n') {
+                                        fallback.push(b'\n');
+                                    }
+                                }
+                                fallback.extend_from_slice(result.tail.as_bytes());
+                            }
+                            (fallback, original_ref.clone())
+                        }
+                    };
+                    let shaped = crate::tools::output::shape_output(
+                        exit_code,
+                        result.status == RunStatus::TimedOut,
+                        &status_suffix,
+                        &header,
+                        &source,
+                        &[],
+                        total_bytes,
+                        artifact_ref.as_ref().map(|reference| reference.as_str()),
+                        shape_limit,
+                    );
+                    let mut output = shaped.text;
+                    output.push_str(&trailing);
+                    let omitted_bytes = shaped.omitted_bytes.saturating_add(source_missing);
+                    let mut outcome = if result.status == RunStatus::TimedOut {
+                        ToolOutcome::error(format!(
                             "Lệnh vượt quá thời gian cho phép và đã bị dừng.\n{output}"
                         ))
-                        .with_content_ref(result.content_ref);
-                    }
-                    ToolOutcome::ok(output).with_content_ref(result.content_ref)
+                    } else {
+                        ToolOutcome::ok(output)
+                    };
+                    outcome.content_ref = artifact_ref.clone();
+                    outcome.summary = Some(ToolSummary {
+                        target: command_line.clone(),
+                        exit_code: exit_code.map(i64::from),
+                        total_bytes,
+                        omitted_bytes,
+                        artifact: artifact_ref,
+                    });
+                    outcome
                 }
                 Err(error) => ToolOutcome::error(exec_error(error)),
             }
@@ -312,13 +397,55 @@ impl Tool for RunCommand {
     }
 }
 
+/// Ghi chú khi lệnh thoát 0 nhưng có pipeline không bật `pipefail`: exit code
+/// là của lệnh cuối (`tail`, `head`, `grep`...), lỗi của lệnh trước `|` (ví dụ
+/// test runner) bị che. Đã gặp trong benchmark: `npm test | tail` báo 0 trên
+/// một test hỏng và agent commit luôn.
+const MASKED_PIPELINE_NOTE: &str = "\nGhi chú: lệnh có pipeline nên exit code 0 là của lệnh cuối cùng; \
+lỗi của lệnh đứng trước `|` (ví dụ test runner) bị che. Muốn biết kết quả thật, chạy lại không qua pipe \
+hoặc thêm `set -o pipefail;` ở đầu lệnh.\n";
+
+fn masked_pipeline_note(command: &str) -> Option<&'static str> {
+    if command.contains("pipefail") || command.contains("PIPESTATUS") {
+        return None;
+    }
+    has_unquoted_pipe(command).then_some(MASKED_PIPELINE_NOTE)
+}
+
+/// Có `|` đơn (không phải `||`, `|&` vẫn tính) nằm ngoài nháy đơn/kép không.
+fn has_unquoted_pipe(command: &str) -> bool {
+    let bytes = command.as_bytes();
+    let (mut single, mut double, mut escaped) = (false, false, false);
+    let mut i = 0;
+    while i < bytes.len() {
+        let b = bytes[i];
+        if escaped {
+            escaped = false;
+        } else if b == b'\\' && !single {
+            escaped = true;
+        } else if b == b'\'' && !double {
+            single = !single;
+        } else if b == b'"' && !single {
+            double = !double;
+        } else if b == b'|' && !single && !double {
+            if bytes.get(i + 1) == Some(&b'|') {
+                i += 2;
+                continue;
+            }
+            return true;
+        }
+        i += 1;
+    }
+    false
+}
+
 struct CasSink {
     objects: ObjectStore,
 }
 
 /// Chạy lệnh trong máy ảo của phiên (G6 đợt V2). Định dạng output và ghi
-/// audit bám theo đường host; stdout/stderr của guest được nối tiếp nhau
-/// (stdout trước) rồi cắt head/tail như Capture phía host.
+/// audit bám theo đường host; output được định hình và spill vào CAS bởi
+/// `tools::output` (xem P3.2) như đường host.
 async fn execute_in_vm(
     ctx: &ToolContext,
     vm: std::sync::Arc<dyn VmExec>,
@@ -351,11 +478,12 @@ async fn execute_in_vm(
         }
     });
     let request = VmExecRequest {
+        turn_id: ctx.turn_id.clone(),
+        tool_call_id: ctx.tool_call_id.clone(),
         command: params.command,
         cwd_host: cwd,
         timeout,
         session_id: ctx.session.id().clone(),
-        tool_call_id: ctx.tool_call_id.clone(),
         progress: Some(progress_tx),
     };
     let _run_guard = ctx.workspace.enter_command_run();
@@ -377,7 +505,7 @@ async fn execute_in_vm(
             windagent_store::AuditKind::Command,
             serde_json::json!({
                 "command": command_line,
-                "shell": "bash",
+                "shell": "sh",
                 "cwd": cwd_display,
                 "exit_code": exit_code,
                 "duration_ms": outcome
@@ -396,51 +524,108 @@ async fn execute_in_vm(
             error_text.unwrap_or_default()
         ));
     };
-    if outcome.cancelled {
-        return ToolOutcome::cancelled();
-    }
-    if outcome.rejected {
-        return ToolOutcome::error(
-            "Máy ảo từ chối lệnh (guest agent không nhận workload này).".to_string(),
-        );
-    }
-    let mut combined = String::from_utf8_lossy(&outcome.stdout).into_owned();
-    if !outcome.stderr.is_empty() {
-        if !combined.is_empty() && !combined.ends_with('\n') {
-            combined.push('\n');
+    if outcome.cancelled || outcome.rejected {
+        let mut result = if outcome.cancelled {
+            ToolOutcome::cancelled()
+        } else {
+            ToolOutcome::error("Máy ảo từ chối lệnh (guest agent không nhận workload này).")
+        };
+        if let Some(note) = &outcome.sync_note {
+            result.text.push('\n');
+            result.text.push_str(note);
         }
-        combined.push_str(&String::from_utf8_lossy(&outcome.stderr));
+        let total_bytes = (outcome.stdout.len() + outcome.stderr.len()) as u64;
+        result.summary = Some(ToolSummary {
+            target: command_line.clone(),
+            exit_code: outcome.exit_code.map(i64::from),
+            total_bytes,
+            omitted_bytes: total_bytes,
+            artifact: None,
+        });
+        return result;
     }
     let total_bytes = (outcome.stdout.len() + outcome.stderr.len()) as u64;
-    let status_line = match outcome.exit_code {
-        Some(code) => format!("exit code: {code}"),
-        None if outcome.timed_out => "exit code: (hết thời gian)".to_string(),
-        None if outcome.user_cancelled => "exit code: (người dùng đã hủy)".to_string(),
-        None => "exit code: (không rõ)".to_string(),
+    // Spill output đầy đủ (đã bỏ ANSI) vào CAS trước khi định hình, để gợi ý
+    // ref= trong marker đọc lại được đúng bản sạch mà model nhìn thấy.
+    let mut full =
+        crate::tools::output::strip_ansi(&String::from_utf8_lossy(&outcome.stdout)).into_owned();
+    if !outcome.stderr.is_empty() {
+        let stderr_clean =
+            crate::tools::output::strip_ansi(&String::from_utf8_lossy(&outcome.stderr))
+                .into_owned();
+        if !stderr_clean.is_empty() {
+            if !full.is_empty() && !full.ends_with('\n') {
+                full.push('\n');
+            }
+            full.push_str("--- stderr ---\n");
+            full.push_str(&stderr_clean);
+        }
+    }
+    let artifact_ref: Option<ContentRef> = if full.is_empty() {
+        None
+    } else {
+        ctx.workspace
+            .objects()
+            .put_bytes(full.as_bytes())
+            .ok()
+            .map(|hash| ContentRef::new(hash.as_str()))
     };
-    let mut output = format!(
-        "{status_line}; {:.1}s; {total_bytes} byte\nshell: bash\nsandbox: vm\n",
-        outcome.duration.as_secs_f64()
-    );
+    // Ghi chú đi sau phần thân: tính trước để chừa chỗ trong ngân sách 16 KiB
+    // cho chúng và cho khung <untrusted> khi vòng lặp giới hạn lại.
+    let mut trailing = String::new();
+    if outcome.exit_code == Some(0)
+        && let Some(note) = masked_pipeline_note(&command_line)
+    {
+        trailing.push_str(note);
+    }
+    if let Some(note) = &outcome.sync_note {
+        trailing.push('\n');
+        trailing.push_str(note);
+    }
+    let shape_limit = (16 * 1024usize)
+        .saturating_sub(trailing.len() + 512)
+        .max(1024);
+    let mut header = String::from("shell: sh\nsandbox: vm\n");
     if outcome.truncated {
-        output.push_str(
+        header.push_str(
             "sandbox note: output vượt trần thu thập 50 MiB trong máy ảo, phần cuối bị lược.\n",
         );
     }
-    output.push_str("--- output ---\n");
-    output.push_str(&combined);
-    if output.len() > 16 * 1024 {
-        output = crate::tools::head_tail(&output, 16 * 1024);
-    }
-    if outcome.user_cancelled {
-        return ToolOutcome::error(format!("Lệnh trong máy ảo đã bị người dùng hủy.\n{output}"));
-    }
-    if outcome.timed_out {
-        return ToolOutcome::error(format!(
+    let status_suffix = format!(
+        "; {:.1}s; {total_bytes} byte",
+        outcome.duration.as_secs_f64()
+    );
+    let shaped = crate::tools::output::shape_output(
+        outcome.exit_code,
+        outcome.timed_out,
+        &status_suffix,
+        &header,
+        &outcome.stdout,
+        &outcome.stderr,
+        total_bytes,
+        artifact_ref.as_ref().map(|reference| reference.as_str()),
+        shape_limit,
+    );
+    let mut output = shaped.text;
+    output.push_str(&trailing);
+    let mut result = if outcome.user_cancelled {
+        ToolOutcome::error(format!("Lệnh trong máy ảo đã bị người dùng hủy.\n{output}"))
+    } else if outcome.timed_out {
+        ToolOutcome::error(format!(
             "Lệnh trong máy ảo vượt quá thời gian cho phép và đã bị dừng.\n{output}"
-        ));
-    }
-    ToolOutcome::ok(output)
+        ))
+    } else {
+        ToolOutcome::ok(output)
+    };
+    result.content_ref = artifact_ref.clone();
+    result.summary = Some(ToolSummary {
+        target: command_line.clone(),
+        exit_code: outcome.exit_code.map(i64::from),
+        total_bytes,
+        omitted_bytes: shaped.omitted_bytes,
+        artifact: artifact_ref,
+    });
+    result
 }
 
 impl OutputSink for CasSink {
@@ -531,6 +716,20 @@ fn sandbox_mode(ctx: &ToolContext) -> SandboxMode {
         .unwrap_or(SandboxMode::Restricted)
 }
 
+/// Output đầy đủ đã spill vào CAS khi còn nguyên vẹn so với tổng byte; `None`
+/// khi không có ref, đọc lỗi hoặc sink đã cắt ở 50 MiB (khi đó head+tail của
+/// `CommandResult` vẫn giữ phần đuôi thật).
+fn cas_full_output(ctx: &ToolContext, result: &exec::CommandResult) -> Option<Vec<u8>> {
+    // Sink đã cắt ở trần 50 MiB thì bản CAS không còn nguyên vẹn; khỏi đọc nó.
+    if result.total_bytes > exec::SINK_MAX_BYTES as u64 {
+        return None;
+    }
+    let reference = result.content_ref.as_ref()?;
+    let hash = windagent_store::Sha256Hex::parse(reference.as_str()).ok()?;
+    let raw = ctx.workspace.objects().get(&hash).ok()?;
+    (raw.len() as u64 == result.total_bytes).then_some(raw)
+}
+
 /// A restricted run failed with the Schannel credential error: tell the agent
 /// it can re-run with `network: true`.
 fn network_blocked(result: &exec::CommandResult) -> bool {
@@ -544,4 +743,56 @@ fn network_blocked(result: &exec::CommandResult) -> bool {
     text.contains("sec_e_no_credentials")
         || text.contains("0x8009030e")
         || (text.contains("schannel") && text.contains("credential"))
+}
+
+#[cfg(test)]
+mod pipeline_note_tests {
+    use super::{has_unquoted_pipe, masked_pipeline_note};
+
+    #[test]
+    fn nhan_ra_pipe_che_exit_code() {
+        assert!(has_unquoted_pipe("npm test 2>&1 | tail -20"));
+        assert!(has_unquoted_pipe("cargo test |& tail"));
+        assert!(!has_unquoted_pipe("make || echo failed"));
+        assert!(!has_unquoted_pipe("grep -E 'a|b' file.txt"));
+        assert!(!has_unquoted_pipe("grep -E \"a|b\" file.txt"));
+        assert!(!has_unquoted_pipe("echo a\\|b"));
+        assert!(masked_pipeline_note("pytest -q | tail -5").is_some());
+        assert!(masked_pipeline_note("set -o pipefail; pytest -q | tail -5").is_none());
+        assert!(masked_pipeline_note("pytest -q; echo ${PIPESTATUS[0]}").is_none());
+        assert!(masked_pipeline_note("pytest -q").is_none());
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::RunCommand;
+    use crate::tools::Tool;
+
+    #[test]
+    fn run_command_is_not_primary_exploration() {
+        let description = RunCommand.manifest().description.clone();
+        assert!(
+            !description.contains("Primary tool"),
+            "run_command vẫn tự xưng là công cụ chính: {description}"
+        );
+        assert!(
+            !description.contains("for workspace exploration"),
+            "run_command vẫn được quảng cáo cho khảo sát: {description}"
+        );
+        assert!(
+            description.contains("Do NOT use it to read or search"),
+            "run_command phải cấm đọc/tìm qua shell khi tool native trả lời được: {description}"
+        );
+        for native in ["read_file", "grep", "glob", "list_dir", "search_symbol"] {
+            assert!(
+                description.contains(native),
+                "thiếu {native}: {description}"
+            );
+        }
+        // Shell vẫn sở hữu việc phải thực thi: build/test/git/probe.
+        assert!(description.contains("must execute"), "{description}");
+        assert!(description.contains("exit code: N"), "{description}");
+        assert!(description.contains("pipefail"), "{description}");
+    }
 }

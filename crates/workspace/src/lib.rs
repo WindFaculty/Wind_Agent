@@ -28,6 +28,7 @@ pub mod error;
 pub mod paths;
 pub mod read;
 pub mod registry;
+pub mod repomap;
 pub mod review;
 pub mod search;
 pub mod snapshot;
@@ -49,6 +50,7 @@ pub use read::{
 pub use registry::{
     Workspace, WorkspaceGuard, WorkspaceLockState, WorkspaceRegistry, workspace_id_for,
 };
+pub use repomap::{REPO_MAP_HEADER, RepoMap, RepoMapOptions, build_repo_map};
 pub use review::{
     FileReview, HunkReview, RestoredChangeSet, RestoredFile, ReviewRequest, ReviewState,
     ReviewStore, StoredChangeSet,

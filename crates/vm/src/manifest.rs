@@ -26,7 +26,34 @@ use crate::paths::SessionPaths;
 use crate::saved::write_atomic;
 
 /// Thư mục bỏ qua khi băm cây (khớp mirror/import phía host).
-pub const MANIFEST_SKIP_DIRS: &[&str] = &[".git", "target", "node_modules", ".windagent"];
+pub const MANIFEST_SKIP_DIRS: &[&str] = &[
+    ".git",
+    "target",
+    "node_modules",
+    ".windagent",
+    ".windagent-cache",
+];
+pub const IMPORT_MAX_FILE_BYTES: u64 = 16 * 1024 * 1024;
+
+/// Không dùng lại mục cũ trong manifest nếu thư mục đã bị loại khỏi đồng bộ.
+#[must_use]
+pub fn excluded_from_import(rel: &str) -> bool {
+    rel.split('/')
+        .any(|part| matches!(part, ".git" | ".windagent" | ".windagent-synced"))
+        || rel
+            .rsplit('/')
+            .skip(1)
+            .any(|part| MANIFEST_SKIP_DIRS.contains(&part) || generated_cache_dir(part))
+}
+
+/// Thư mục cache/metadata do công cụ build hoặc test sinh ra trong guest
+/// (pytest, Python, mypy, setuptools…): không đưa về workspace host.
+fn generated_cache_dir(part: &str) -> bool {
+    matches!(
+        part,
+        "__pycache__" | ".pytest_cache" | ".mypy_cache" | ".ruff_cache" | ".tox" | ".venv"
+    ) || part.ends_with(".egg-info")
+}
 
 /// Chữ ký một tệp: kích thước + mtime + sha256 (mtime/size khớp cache thì khỏi đọc lại).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -128,59 +155,143 @@ pub fn tree_sig(
     root: &Path,
     cache: Option<&BTreeMap<String, FileSig>>,
 ) -> BTreeMap<String, FileSig> {
-    let mut out: BTreeMap<String, FileSig> = BTreeMap::new();
-    if !root.is_dir() {
-        return out;
-    }
+    scan_tree(root, cache, None)
+}
+
+fn scan_tree(
+    root: &Path,
+    cache: Option<&BTreeMap<String, FileSig>>,
+    mut problems: Option<&mut BTreeMap<String, String>>,
+) -> BTreeMap<String, FileSig> {
+    let import = problems.is_some();
+    let mut out = BTreeMap::new();
     let mut stack: Vec<PathBuf> = vec![root.to_path_buf()];
     while let Some(dir) = stack.pop() {
+        let mut fail = |path: &Path, reason: String| {
+            if let Some(errors) = &mut problems {
+                let rel = path.strip_prefix(root).unwrap_or(path);
+                errors.insert(rel.to_string_lossy().replace('\\', "/"), reason);
+            }
+        };
         let read = match std::fs::read_dir(&dir) {
             Ok(r) => r,
-            Err(_) => continue,
-        };
-        for entry in read.flatten() {
-            let path = entry.path();
-            let name = entry.file_name().to_string_lossy().into_owned();
-            let Ok(meta) = std::fs::symlink_metadata(&path) else {
+            Err(e) => {
+                fail(&dir, e.to_string());
                 continue;
+            }
+        };
+        for entry in read {
+            let entry = match entry {
+                Ok(entry) => entry,
+                Err(e) => {
+                    fail(&dir, e.to_string());
+                    continue;
+                }
             };
+            let path = entry.path();
+            let name = entry.file_name();
+            let name = name.to_string_lossy();
+            if name == ".windagent-synced" {
+                continue;
+            }
+            // Windows có sẵn metadata trong kết quả liệt kê thư mục.
+            let meta = match entry.metadata() {
+                Ok(meta) => meta,
+                Err(e) => {
+                    fail(&path, e.to_string());
+                    continue;
+                }
+            };
+            if meta.is_dir() && MANIFEST_SKIP_DIRS.contains(&name.as_ref()) {
+                continue;
+            }
             if meta.file_type().is_symlink() || is_reparse(&meta) {
+                fail(&path, "liên kết hoặc reparse point".into());
                 continue;
             }
             if meta.is_dir() {
-                if !MANIFEST_SKIP_DIRS.contains(&name.as_str()) {
-                    stack.push(path);
-                }
+                stack.push(path);
                 continue;
             }
-            if !meta.is_file() || name == ".windagent-synced" {
+            if !meta.is_file() {
+                fail(&path, "không phải tệp thường".into());
                 continue;
             }
-            let rel = match path.strip_prefix(root) {
-                Ok(r) => r
-                    .components()
-                    .map(|c| c.as_os_str().to_string_lossy().replace('\\', "/"))
-                    .collect::<Vec<_>>()
-                    .join("/"),
-                Err(_) => continue,
+            let Ok(rel) = path.strip_prefix(root) else {
+                continue;
             };
+            let rel = rel.to_string_lossy().replace('\\', "/");
+            let modified = mtime_ms(&meta);
+            // Như read_text của workspace, băm lại khi mtime còn trong cửa sổ 2 giây.
+            let stable = !import
+                || meta
+                    .modified()
+                    .ok()
+                    .and_then(|t| t.elapsed().ok())
+                    .is_some_and(|age| age.as_secs() >= 2);
             let sig = match cache.and_then(|c| c.get(&rel)) {
-                Some(cached) if cached.size == meta.len() && cached.mtime_ms == mtime_ms(&meta) => {
+                Some(cached)
+                    if stable
+                        && modified != 0
+                        && cached.size == meta.len()
+                        && cached.mtime_ms == modified =>
+                {
                     cached.clone()
+                }
+                _ if import && meta.len() > IMPORT_MAX_FILE_BYTES => {
+                    fail(&path, "tệp vượt 16 MiB".into());
+                    continue;
                 }
                 _ => match hash_file(&path) {
                     Ok(sha256) => FileSig {
                         size: meta.len(),
-                        mtime_ms: mtime_ms(&meta),
+                        mtime_ms: modified,
                         sha256,
                     },
-                    Err(_) => continue,
+                    Err(e) => {
+                        fail(&path, e.to_string());
+                        continue;
+                    }
                 },
             };
             out.insert(rel, sig);
         }
     }
     out
+}
+
+/// Không đi xuyên qua liên kết trong thư mục cha khi chỉ kiểm tra một tệp.
+fn import_sig(root: &Path, rel: &str) -> Result<Option<FileSig>, String> {
+    if !safe_rel_path(rel) || rel.contains(['\\', ':']) || excluded_from_import(rel) {
+        return Err("đường dẫn không an toàn".into());
+    }
+    let mut path = root.to_path_buf();
+    let mut parts = rel.split('/').peekable();
+    while let Some(part) = parts.next() {
+        path.push(part);
+        let meta = match path.symlink_metadata() {
+            Ok(meta) => meta,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+            Err(e) => return Err(format!("{}: {e}", path.display())),
+        };
+        if meta.is_symlink() || is_reparse(&meta) {
+            return Err(format!("liên kết hoặc reparse point: {}", path.display()));
+        }
+        if parts.peek().is_none() {
+            if !meta.is_file() {
+                return Err("không phải tệp thường".into());
+            }
+            if meta.len() > IMPORT_MAX_FILE_BYTES {
+                return Err("tệp vượt 16 MiB".into());
+            }
+            return Ok(Some(FileSig {
+                size: meta.len(),
+                mtime_ms: mtime_ms(&meta),
+                sha256: hash_file(&path).map_err(|e| e.to_string())?,
+            }));
+        }
+    }
+    Ok(None)
 }
 
 /// Nội dung bằng nhau khi size + sha256 khớp (mtime chỉ dùng cho cache,
@@ -218,6 +329,7 @@ pub struct ImportPlan {
     pub to_copy: Vec<String>,
     pub to_delete: Vec<String>,
     pub conflicts: Vec<String>,
+    pub conflict_reasons: BTreeMap<String, String>,
 }
 
 /// Khác biệt giữa hai ảnh chụp cây, theo thứ tự đường dẫn.
@@ -250,6 +362,100 @@ pub fn diff_trees(
     }
     out.sort_by(|a, b| a.path.cmp(&b.path));
     out
+}
+
+/// Thay đổi phía guest do scan envelope báo lại sau một exec: danh sách
+/// đường dẫn tương đối (`/`-phân cách) có nội dung/mtime đổi hoặc bị xóa kể
+/// từ exec trước. `complete=false` nghĩa là scan không chạy trọn (thiếu tệp
+/// danh sách, exec timeout/hủy…) và host phải quét toàn cây như trước.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct GuestChanges {
+    pub changed: Vec<String>,
+    pub deleted: Vec<String>,
+    pub complete: bool,
+}
+
+impl GuestChanges {
+    #[must_use]
+    pub fn unknown() -> Self {
+        Self::default()
+    }
+
+    #[must_use]
+    pub fn is_empty(&self) -> bool {
+        self.changed.is_empty() && self.deleted.is_empty()
+    }
+}
+
+/// Chuẩn hóa id một lần scan thành stem tên tệp an toàn (chỉ [A-Za-z0-9._-],
+/// không `..`, không dấu dẫn/đuôi). Guest dùng stem này trong tên tệp
+/// `<stem>.changed`/`.deleted` trong share `/work`, host đọc lại đúng stem —
+/// một hàm chung cho cả hai phía để không lệch nhau.
+#[must_use]
+pub fn sanitize_scan_id(id: &str) -> String {
+    let mut out: String = id
+        .chars()
+        .map(|c| {
+            if c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.') {
+                c
+            } else {
+                '-'
+            }
+        })
+        .collect();
+    while out.contains("..") {
+        out = out.replace("..", "-");
+    }
+    let out = out
+        .trim_start_matches(['-', '.'])
+        .trim_end_matches(['-', '.'])
+        .to_string();
+    let mut out = out;
+    out.truncate(64);
+    out.trim_end_matches(['-', '.']).to_string()
+}
+
+fn safe_guest_path(path: &str) -> bool {
+    safe_rel_path(path) && !path.contains(['\\', ':']) && !excluded_from_import(path)
+}
+
+/// Đọc `<id>.changed`/`<id>.deleted` guest đã ghi vào
+/// `work_dir/.windagent-cache/exec/` và loại mọi đường dẫn không an toàn
+/// (traversal, tuyệt đối, thư mục loại trừ) — guest là biên không tin cậy,
+/// danh sách chỉ là gợi ý để host kiểm tra lại từng đường dẫn. Thiếu một
+/// trong hai tệp → `unknown()` (không complete). Đọc thành công thì xóa hai
+/// tệp để thư mục tràn không phình theo thời gian.
+#[must_use]
+pub fn read_guest_changes(work_dir: &Path, id: &str) -> GuestChanges {
+    let stem = sanitize_scan_id(id);
+    if stem.is_empty() {
+        return GuestChanges::unknown();
+    }
+    let dir = work_dir.join(".windagent-cache").join("exec");
+    let read_list = |suffix: &str| -> Option<Vec<String>> {
+        let text = std::fs::read_to_string(dir.join(format!("{stem}.{suffix}"))).ok()?;
+        let mut seen = std::collections::HashSet::new();
+        let mut out = Vec::new();
+        for line in text.lines() {
+            let path = line.trim_end_matches('\r');
+            if safe_guest_path(path) && seen.insert(path.to_string()) {
+                out.push(path.to_string());
+            }
+        }
+        Some(out)
+    };
+    match (read_list("changed"), read_list("deleted")) {
+        (Some(changed), Some(deleted)) => {
+            let _ = std::fs::remove_file(dir.join(format!("{stem}.changed")));
+            let _ = std::fs::remove_file(dir.join(format!("{stem}.deleted")));
+            GuestChanges {
+                changed,
+                deleted,
+                complete: true,
+            }
+        }
+        _ => GuestChanges::unknown(),
+    }
 }
 
 fn safe_rel_path(path: &str) -> bool {
@@ -311,10 +517,20 @@ impl VmManager {
         }
     }
 
+    fn import_manifest(&self, paths: &SessionPaths) -> VmResult<HostManifest> {
+        let path = paths.host_manifest_json();
+        let bytes = std::fs::read(&path)
+            .map_err(|e| VmError::invalid(format!("{}: {e}", path.display())))?;
+        serde_json::from_slice(&bytes)
+            .map_err(|e| VmError::invalid(format!("{}: {e}", path.display())))
+    }
+
     fn save_manifest(&self, paths: &SessionPaths, manifest: &HostManifest) -> VmResult<()> {
         let bytes = serde_json::to_vec_pretty(manifest)
             .map_err(|e| VmError::invalid(format!("không tuần tự hóa manifest được: {e}")))?;
-        write_atomic(&paths.host_manifest_json(), &bytes)
+        let path = paths.host_manifest_json();
+        write_atomic(&path, &bytes)
+            .map_err(|e| VmError::invalid(format!("{}: {e}", path.display())))
     }
 
     /// Ghi cơ sở từ workspace thật (gọi ngay sau lần staged đầu tiên).
@@ -364,7 +580,22 @@ impl VmManager {
     /// mà host không đổi so với cơ sở; cả hai cùng đổi khác nhau (kể cả một
     /// phía xóa khi phía kia sửa) → xung đột, không ghi.
     pub fn import_plan(&self, session_id: &str, workspace_root: &Path) -> VmResult<ImportPlan> {
-        self.import_plan_with_changes(session_id, workspace_root)
+        self.import_plan_for(session_id, workspace_root, &GuestChanges::unknown())
+    }
+
+    /// Như [`Self::import_plan`] nhưng khi `changes.complete`, chỉ kiểm tra
+    /// (băm/ký tên) đúng các đường dẫn scan liệt kê ở cả hai phía thay vì
+    /// quét toàn cây `work\`; các thay đổi không được liệt kê bị bỏ qua cho
+    /// tới lần đồng bộ toàn phần kế tiếp. Kiểm tra ba chiều cho từng đường
+    /// dẫn vẫn giữ nguyên — scan chỉ thu hẹp tập ứng viên, không tin nội
+    /// dung guest tự khai.
+    pub fn import_plan_for(
+        &self,
+        session_id: &str,
+        workspace_root: &Path,
+        changes: &GuestChanges,
+    ) -> VmResult<ImportPlan> {
+        self.import_plan_inner(session_id, workspace_root, changes)
             .map(|(plan, _)| plan)
     }
 
@@ -376,32 +607,105 @@ impl VmManager {
         session_id: &str,
         workspace_root: &Path,
     ) -> VmResult<(ImportPlan, Vec<WorkChange>)> {
+        self.import_plan_inner(session_id, workspace_root, &GuestChanges::unknown())
+    }
+
+    /// Lõi chung của [`Self::import_plan_for`] và
+    /// [`Self::import_plan_with_changes`]. Danh sách thay đổi `work\` chỉ đầy
+    /// đủ khi quét toàn cây (`!changes.complete`); với scan của guest nó rỗng.
+    fn import_plan_inner(
+        &self,
+        session_id: &str,
+        workspace_root: &Path,
+        changes: &GuestChanges,
+    ) -> VmResult<(ImportPlan, Vec<WorkChange>)> {
         let paths = self.paths(session_id)?;
-        let manifest = self.load_manifest(&paths);
+        let manifest = self.import_manifest(&paths)?;
         let base = &manifest.base;
-        let work_now = tree_sig(&paths.work_dir(), Some(base));
-        let host_now = tree_sig(workspace_root, Some(base));
-        let work_changes = diff_trees(base, &work_now);
+        let work = paths.work_dir();
+        let meta = work
+            .symlink_metadata()
+            .map_err(|e| VmError::invalid(format!("{}: {e}", work.display())))?;
+        if !meta.is_dir() || is_reparse(&meta) || meta.is_symlink() {
+            return Err(VmError::invalid(format!(
+                "thư mục work không hợp lệ: {}",
+                work.display()
+            )));
+        }
+        // canonicalize trả đường dẫn verbatim trên Windows, kể cả khi cây sâu hơn MAX_PATH.
+        let work = work
+            .canonicalize()
+            .map_err(|e| VmError::invalid(format!("{}: {e}", work.display())))?;
+        let host = workspace_root
+            .canonicalize()
+            .map_err(|e| VmError::invalid(format!("{}: {e}", workspace_root.display())))?;
         let mut plan = ImportPlan::default();
-        let mut keys: std::collections::BTreeSet<&String> = base.keys().collect();
-        keys.extend(work_now.keys());
-        for path in keys {
-            let b = base.get(path);
-            let w = work_now.get(path);
-            let h = host_now.get(path);
-            let work_changed = !sig_eq_option(b, w);
-            if !work_changed {
+        let mut work_changes: Vec<WorkChange> = Vec::new();
+        let (work_now, candidates): (BTreeMap<String, FileSig>, Vec<String>) = if changes.complete {
+            let mut now = BTreeMap::new();
+            let mut listed: Vec<String> = Vec::new();
+            let mut seen = std::collections::HashSet::new();
+            for path in changes.changed.iter().chain(&changes.deleted) {
+                if excluded_from_import(path) || !seen.insert(path.clone()) {
+                    continue;
+                }
+                listed.push(path.clone());
+                // Đường dẫn vừa bị sửa vừa "bị xóa" trong listing (dòng
+                // cũ/mới khác size/mtime) vẫn nằm ở đây: còn tệp trên đĩa
+                // thì nó là thay đổi, vắng mặt thì là xóa — vòng kiểm tra
+                // ba chiều bên dưới quyết định theo `work_now`.
+                match import_sig(&work, path) {
+                    Ok(Some(sig)) => {
+                        now.insert(path.clone(), sig);
+                    }
+                    Ok(None) => {}
+                    Err(reason) => {
+                        plan.conflict_reasons.insert(path.clone(), reason);
+                    }
+                }
+            }
+            listed.sort();
+            (now, listed)
+        } else {
+            let now = scan_tree(&work, Some(base), Some(&mut plan.conflict_reasons));
+            if let Some(reason) = plan.conflict_reasons.remove("") {
+                return Err(VmError::invalid(format!("{}: {reason}", work.display())));
+            }
+            let changes = diff_trees(base, &now);
+            let candidates = changes.iter().map(|change| change.path.clone()).collect();
+            work_changes = changes;
+            (now, candidates)
+        };
+        // Chỉ kiểm tra phía host cho tệp guest đã đổi. Không suy ra xóa
+        // từ việc không đọc được một tệp hoặc thư mục cha.
+        for path in candidates {
+            if excluded_from_import(&path)
+                || plan.conflict_reasons.contains_key(&path)
+                || path
+                    .match_indices('/')
+                    .any(|(i, _)| plan.conflict_reasons.contains_key(&path[..i]))
+            {
                 continue;
             }
-            let host_changed = !sig_eq_option(b, h);
-            if host_changed && !sig_eq_option(h, w) {
-                plan.conflicts.push(path.clone());
+            // Kiểm tra cả đường dẫn cũ trong manifest trước khi đọc từ host.
+            let h = match import_sig(&host, &path) {
+                Ok(h) => h,
+                Err(e) => {
+                    plan.conflict_reasons.insert(path, e);
+                    continue;
+                }
+            };
+            let w = work_now.get(&path);
+            if !sig_eq_option(base.get(&path), h.as_ref()) && !sig_eq_option(h.as_ref(), w) {
+                plan.conflict_reasons
+                    .insert(path, "host và guest cùng thay đổi".into());
             } else if w.is_none() {
-                plan.to_delete.push(path.clone());
+                plan.to_delete.push(path);
             } else {
-                plan.to_copy.push(path.clone());
+                plan.to_copy.push(path);
             }
         }
+        plan.conflicts = plan.conflict_reasons.keys().cloned().collect();
         Ok((plan, work_changes))
     }
 
@@ -411,7 +715,7 @@ impl VmManager {
             return Ok(());
         }
         let paths = self.paths(session_id)?;
-        let mut manifest = self.load_manifest(&paths);
+        let mut manifest = self.import_manifest(&paths)?;
         for c in conflicts {
             if !manifest.conflicts.contains(c) {
                 manifest.conflicts.push(c.clone());
@@ -430,17 +734,19 @@ impl VmManager {
         deleted: &[String],
     ) -> VmResult<()> {
         let paths = self.paths(session_id)?;
-        let mut manifest = self.load_manifest(&paths);
-        let work_now = tree_sig(&paths.work_dir(), Some(&manifest.base));
+        if imported.is_empty() && deleted.is_empty() {
+            return Ok(());
+        }
+        let mut manifest = self.import_manifest(&paths)?;
+        let work = paths.work_dir();
+        let work = work
+            .canonicalize()
+            .map_err(|e| VmError::invalid(format!("{}: {e}", work.display())))?;
         for path in imported {
-            match work_now.get(path) {
-                Some(sig) => {
-                    manifest.base.insert(path.clone(), sig.clone());
-                }
-                None => {
-                    manifest.base.remove(path);
-                }
-            }
+            let sig = import_sig(&work, path)
+                .map_err(|e| VmError::invalid(format!("{path}: {e}")))?
+                .ok_or_else(|| VmError::NotFound(work.join(path)))?;
+            manifest.base.insert(path.clone(), sig);
         }
         for path in deleted {
             manifest.base.remove(path);
@@ -698,6 +1004,105 @@ mod tests {
             "mtime đổi sau copy không được thành thay đổi: {changes:?}"
         );
         let _ = std::fs::remove_dir_all(&tmp);
+    }
+
+    #[test]
+    fn guest_change_lists_parse_and_reject_path_traversal() {
+        let (_manager, _paths, tmp) = setup();
+        let work = tmp.join("work");
+        let dir = work.join(".windagent-cache/exec");
+        std::fs::create_dir_all(&dir).expect("mkdir");
+        std::fs::write(
+            dir.join("scan1.changed"),
+            "ok.rs\n../evil\n/abs/path\na/../b\na//b\ntarget/x\n.git/config\na\\b\nC:/win\ngood.rs\n\nok.rs\n",
+        )
+        .expect("write changed");
+        std::fs::write(dir.join("scan1.deleted"), "gone.rs\n../x\n").expect("write deleted");
+
+        let changes = read_guest_changes(&work, "scan1");
+        assert!(changes.complete, "{changes:?}");
+        assert_eq!(changes.changed, ["ok.rs", "good.rs"]);
+        assert_eq!(changes.deleted, ["gone.rs"]);
+        assert!(
+            !dir.join("scan1.changed").exists(),
+            "đọc xong phải dọn tệp scan"
+        );
+
+        // Thiếu một tệp → không complete, host quét toàn cây.
+        std::fs::write(dir.join("scan2.changed"), "ok.rs\n").expect("write");
+        let changes = read_guest_changes(&work, "scan2");
+        assert!(!changes.complete && changes.is_empty(), "{changes:?}");
+
+        // Id chứa traversal bị chuẩn hóa thành stem an toàn, không đọc ra ngoài.
+        let changes = read_guest_changes(&work, "../../etc/passwd");
+        assert!(!changes.complete, "{changes:?}");
+        let _ = std::fs::remove_dir_all(&tmp);
+    }
+
+    #[test]
+    fn import_plan_for_only_checks_listed_paths() {
+        let (manager, paths, tmp) = setup();
+        let ws = tmp.join("ws");
+        for name in ["a.rs", "b.rs", "c.rs"] {
+            write(&ws.join(name), "v1");
+            write(&paths.work_dir().join(name), "v1");
+        }
+        manager.stage_manifest("s1", &ws).expect("stage");
+        // Guest đổi cả a lẫn b và xóa c trong work; scan chỉ liệt kê a.
+        write(&paths.work_dir().join("a.rs"), "a-guest");
+        write(&paths.work_dir().join("b.rs"), "b-guest");
+        std::fs::remove_file(paths.work_dir().join("c.rs")).expect("guest xóa c");
+
+        let listed = GuestChanges {
+            changed: vec!["a.rs".to_string()],
+            deleted: Vec::new(),
+            complete: true,
+        };
+        let plan = manager.import_plan_for("s1", &ws, &listed).expect("plan");
+        assert_eq!(plan.to_copy, ["a.rs"], "chỉ đường dẫn được liệt kê");
+        assert!(plan.to_delete.is_empty(), "{plan:?}");
+        assert!(plan.conflicts.is_empty(), "{plan:?}");
+
+        // Không complete → quét toàn cây như import_plan cũ.
+        let plan = manager
+            .import_plan_for("s1", &ws, &GuestChanges::unknown())
+            .expect("plan");
+        assert_eq!(plan.to_copy, ["a.rs", "b.rs"]);
+        assert_eq!(plan.to_delete, ["c.rs"]);
+
+        // Đường dẫn liệt kê đã bị xóa thật → to_delete qua đường fast path.
+        let listed = GuestChanges {
+            changed: Vec::new(),
+            deleted: vec!["c.rs".to_string()],
+            complete: true,
+        };
+        let plan = manager.import_plan_for("s1", &ws, &listed).expect("plan");
+        assert_eq!(plan.to_delete, ["c.rs"]);
+        assert!(plan.to_copy.is_empty(), "{plan:?}");
+        let _ = std::fs::remove_dir_all(&tmp);
+    }
+
+    #[test]
+    fn scan_script_excludes_build_dirs_and_git() {
+        let script = crate::manager::change_scan_script("scan1");
+        for excluded in ["-name target", "-name node_modules", "-name .git"] {
+            assert!(script.contains(excluded), "{excluded}: {script}");
+        }
+        assert!(script.contains("-prune"), "{script}");
+        assert!(script.contains("-type f"), "{script}");
+        assert!(
+            script.contains("/work/.windagent-cache/exec/scan1.changed"),
+            "{script}"
+        );
+        assert!(
+            script.contains("comm -23"),
+            "xóa suy từ listing cũ: {script}"
+        );
+        assert!(
+            script.contains("comm -13"),
+            "thêm/sửa suy từ listing mới: {script}"
+        );
+        let _ = std::env::temp_dir();
     }
 
     #[test]

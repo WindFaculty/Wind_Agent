@@ -15,6 +15,33 @@ use tokio_util::sync::CancellationToken;
 use crate::error::GatewayError;
 use crate::sse::{SseEvent, SseParser};
 
+/// Timeouts for one streamed provider call: `first_byte` bounds sending the
+/// request and receiving the first non-empty response body chunk, while `idle`
+/// bounds the gap between subsequent chunks.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct StreamTimeouts {
+    pub first_byte: Duration,
+    pub idle: Duration,
+    /// No explicit first-byte timeout configured: keep the legacy behavior,
+    /// where sending the request and waiting for the first body chunk each
+    /// get their own `idle` window.
+    pub legacy_split: bool,
+}
+
+impl StreamTimeouts {
+    /// Deadline for the first body chunk once response headers arrived.
+    pub(crate) fn body_deadline(
+        &self,
+        first_byte_deadline: tokio::time::Instant,
+    ) -> tokio::time::Instant {
+        if self.legacy_split {
+            tokio::time::Instant::now() + self.idle
+        } else {
+            first_byte_deadline
+        }
+    }
+}
+
 /// Control flow of one upstream SSE frame; public so the translation
 /// conformance tests drive the same parser as `stream()`.
 #[doc(hidden)]
@@ -25,13 +52,14 @@ pub enum Flow {
 
 pub(crate) async fn send(
     builder: reqwest::RequestBuilder,
+    first_byte_deadline: tokio::time::Instant,
     idle: Duration,
     cancel: &CancellationToken,
 ) -> Result<reqwest::Response, GatewayError> {
     let response = tokio::select! {
         biased;
         _ = cancel.cancelled() => return Err(GatewayError::Cancelled),
-        result = tokio::time::timeout(idle, builder.send()) => match result {
+        result = tokio::time::timeout_at(first_byte_deadline, builder.send()) => match result {
             Err(_) => return Err(GatewayError::Timeout),
             Ok(Err(error)) => return Err(GatewayError::from_reqwest(&error)),
             Ok(Ok(response)) => response,
@@ -56,6 +84,7 @@ pub(crate) async fn send(
 
 pub(crate) async fn drive_sse(
     response: reqwest::Response,
+    first_byte_deadline: tokio::time::Instant,
     idle: Duration,
     cancel: &CancellationToken,
     on_event: &mut (dyn FnMut(&SseEvent) -> Result<Flow, GatewayError> + Send),
@@ -63,17 +92,34 @@ pub(crate) async fn drive_sse(
     let mut chunks = response.bytes_stream();
     let mut parser = SseParser::new();
     let mut events = Vec::new();
+    let mut saw_first_byte = false;
     loop {
-        let chunk = tokio::select! {
-            biased;
-            _ = cancel.cancelled() => return Err(GatewayError::Cancelled),
-            result = tokio::time::timeout(idle, chunks.next()) => match result {
-                Err(_) => return Err(GatewayError::Timeout),
-                Ok(None) => break,
-                Ok(Some(Err(error))) => return Err(GatewayError::from_reqwest(&error)),
-                Ok(Some(Ok(chunk))) => chunk,
-            },
+        let chunk = if saw_first_byte {
+            tokio::select! {
+                biased;
+                _ = cancel.cancelled() => return Err(GatewayError::Cancelled),
+                result = tokio::time::timeout(idle, chunks.next()) => match result {
+                    Err(_) => return Err(GatewayError::Timeout),
+                    Ok(None) => break,
+                    Ok(Some(Err(error))) => return Err(GatewayError::from_reqwest(&error)),
+                    Ok(Some(Ok(chunk))) => chunk,
+                },
+            }
+        } else {
+            tokio::select! {
+                biased;
+                _ = cancel.cancelled() => return Err(GatewayError::Cancelled),
+                result = tokio::time::timeout_at(first_byte_deadline, chunks.next()) => match result {
+                    Err(_) => return Err(GatewayError::Timeout),
+                    Ok(None) => break,
+                    Ok(Some(Err(error))) => return Err(GatewayError::from_reqwest(&error)),
+                    Ok(Some(Ok(chunk))) => chunk,
+                },
+            }
         };
+        // Any chunk (even an empty frame) ends the first-byte wait, so later
+        // waits get a fresh idle window as in the legacy per-chunk timeout.
+        saw_first_byte = true;
         parser.feed(&chunk, &mut events)?;
         for event in events.drain(..) {
             if matches!(on_event(&event)?, Flow::Done) {

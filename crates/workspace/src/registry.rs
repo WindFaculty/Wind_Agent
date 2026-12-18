@@ -80,6 +80,10 @@ pub struct Workspace {
     read_cache: Mutex<ReadCache>,
     review: RwLock<ReviewStore>,
     active_command_runs: AtomicU64,
+    /// Đếm lần ghi thành công qua ChangeSet (commit hoặc ghi nhận thay đổi
+    /// bên ngoài). VM fast path dùng mốc này để biết host có sửa đổi cần
+    /// đẩy xuống guest hay không mà không cần quét toàn cây.
+    revision: AtomicU64,
 }
 
 impl Workspace {
@@ -112,6 +116,7 @@ impl Workspace {
             read_cache: Mutex::new(ReadCache::new(256)),
             review: RwLock::new(ReviewStore::default()),
             active_command_runs: AtomicU64::new(0),
+            revision: AtomicU64::new(0),
         }
     }
 
@@ -157,6 +162,17 @@ impl Workspace {
             Some(relative) => path_string(&relative),
             None => path_string(path),
         }
+    }
+
+    /// Số lần ghi thành công vào workspace kể từ khi mở. Chỉ tăng ở
+    /// `record_changeset` (đường commit thành công và ghi nhận thay đổi
+    /// bên ngoài qua snapshot); commit thất bại không đổi mốc này.
+    pub fn revision(&self) -> u64 {
+        self.revision.load(Ordering::SeqCst)
+    }
+
+    pub fn bump_revision(&self) {
+        self.revision.fetch_add(1, Ordering::SeqCst);
     }
 
     pub fn active_command_runs(&self) -> u64 {
@@ -361,6 +377,47 @@ mod tests {
         assert_eq!(first.as_str().len(), 16);
         assert!(first.as_str().chars().all(|c| c.is_ascii_hexdigit()));
         assert_ne!(first, workspace_id_for(Path::new(r"C:\Work\Other")));
+    }
+
+    #[tokio::test]
+    async fn revision_bumps_only_on_successful_commit() {
+        use crate::changeset::{ChangeSetDraft, Edit};
+
+        let dir = tempfile::tempdir().expect("temp dir");
+        let root = dir.path().join("ws");
+        std::fs::create_dir_all(&root).expect("workspace root");
+        let profile = ProfileRoot::new(dir.path().join("profile"));
+        let registry = WorkspaceRegistry::new(profile);
+        let workspace = registry.open(&root).expect("open workspace");
+
+        assert_eq!(workspace.revision(), 0);
+        let changeset = ChangeSetDraft::new(workspace.clone())
+            .create("b.txt", "hello\n")
+            .expect("compile create")
+            .build()
+            .expect("build changeset");
+        workspace.commit(changeset).await.expect("commit");
+        assert_eq!(
+            workspace.revision(),
+            1,
+            "commit thành công bump đúng một lần"
+        );
+
+        // Commit thất bại ở prepare (nội dung gốc đã đổi sau khi dựng
+        // changeset) không được bump mốc.
+        let (_bytes, token) =
+            crate::read::read_file_with_version(&root.join("b.txt")).expect("read b");
+        let stale = ChangeSetDraft::new(workspace.clone())
+            .update("b.txt", &token, Edit::Text("v2\n".to_string()))
+            .expect("compile update")
+            .build()
+            .expect("build changeset");
+        std::fs::write(root.join("b.txt"), "external\n").expect("external change");
+        workspace
+            .commit(stale)
+            .await
+            .expect_err("base hash mismatch must fail the commit");
+        assert_eq!(workspace.revision(), 1, "commit hỏng không bump revision");
     }
 
     #[test]

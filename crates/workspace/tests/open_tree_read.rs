@@ -278,6 +278,7 @@ fn grep_and_glob_follow_ignore_and_secret_rules() {
             case_insensitive: false,
             max_results: 100,
             include_secret: false,
+            path_prefix: None,
         },
     )
     .unwrap();
@@ -295,6 +296,7 @@ fn grep_and_glob_follow_ignore_and_secret_rules() {
             case_insensitive: false,
             max_results: 100,
             include_secret: true,
+            path_prefix: None,
         },
     )
     .unwrap();
@@ -303,4 +305,50 @@ fn grep_and_glob_follow_ignore_and_secret_rules() {
 
     let globbed = windagent_workspace::glob(&fixture.workspace, "*.rs").unwrap();
     assert_eq!(globbed, vec!["src/a.rs".to_string()]);
+}
+
+/// Hồi quy: `path_prefix` phải áp trước khi đếm về phía `max_results`.
+/// Thư mục `a/` có 50 dòng khớp, `b/sub/x.txt` có đúng 1; tìm trong `b/sub`
+/// với hạn mức 10 vẫn phải thấy dòng khớp đó và không bị cắt.
+#[test]
+fn grep_path_prefix_applies_before_max_results() {
+    let fixture = fixture();
+    let mut a_lines = String::new();
+    for index in 0..50 {
+        a_lines.push_str(&format!("needle a{index}\n"));
+    }
+    fixture.write("a/many.txt", a_lines);
+    fixture.write("b/sub/x.txt", "the only needle here\n");
+
+    let result = windagent_workspace::grep(
+        &fixture.workspace,
+        &windagent_workspace::GrepOptions {
+            pattern: "needle",
+            glob: None,
+            case_insensitive: false,
+            max_results: 10,
+            include_secret: false,
+            path_prefix: Some("b/sub"),
+        },
+    )
+    .unwrap();
+    assert_eq!(result.matches.len(), 1, "{:?}", result.matches);
+    assert_eq!(result.matches[0].path, "b/sub/x.txt");
+    assert!(!result.truncated);
+
+    // Không có phạm vi thì hạn mức 10 vẫn cắt ở `a/` như trước.
+    let unscoped = windagent_workspace::grep(
+        &fixture.workspace,
+        &windagent_workspace::GrepOptions {
+            pattern: "needle",
+            glob: None,
+            case_insensitive: false,
+            max_results: 10,
+            include_secret: false,
+            path_prefix: None,
+        },
+    )
+    .unwrap();
+    assert_eq!(unscoped.matches.len(), 10);
+    assert!(unscoped.truncated);
 }

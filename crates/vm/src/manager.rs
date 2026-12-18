@@ -16,6 +16,7 @@ use std::collections::{HashMap, VecDeque};
 use std::io::{Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{Duration, Instant};
 
 use nvx::host::agent::{
@@ -165,6 +166,98 @@ pub fn memory_plan(
         steps.push(MemoryPlanStep::SetPlugged(want));
     }
     Ok(steps)
+}
+
+/// Ngưỡng tràn script của exec: nvx giới hạn mỗi phần tử argv ở 4096 byte
+/// (không ký tự NUL), nên script dài hơn ngưỡng an toàn này không inline
+/// qua `-c` mà tràn ra tệp trong share `/work` (xem [`exec_argv`]).
+const EXEC_INLINE_LIMIT_BYTES: usize = 3072;
+
+/// Thư mục tương đối trong share `work\` chứa script exec tràn. Thư mục
+/// `.windagent-cache` bị loại khỏi đồng bộ hai chiều (rsync lẫn tar dự
+/// phòng) và khỏi import về workspace nên script tràn không bao giờ lọt
+/// vào `/tmp/work` hay workspace host.
+const EXEC_SPILL_DIR: &str = ".windagent-cache/exec";
+
+/// PATH cho lệnh exec: thứ tự chuẩn của shell Linux (`/usr/local/bin` đứng
+/// trước `/usr/bin`) cộng các thư mục toolchain thường gặp. PATH mặc định của
+/// guest agent đặt `/usr/bin` trước, nên công cụ cài vào `/usr/local/bin`
+/// (wrapper venv, Node tải về) bị bản hệ thống che: benchmark ghi nhận
+/// `python3` trỏ vào Python 3.14 hệ thống thay cho venv của repo.
+const GUEST_EXEC_PATH: &str = "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin:\
+/usr/local/go/bin:/root/go/bin:/usr/local/cargo/bin:/root/.cargo/bin:/root/.local/bin";
+
+/// Biến môi trường đè lên mặc định của guest cho mọi lệnh exec. Mặc định
+/// của guest agent là `TERM=linux` (console kernel) và không có locale:
+/// công cụ coi đó là console không hỗ trợ Unicode (`is-unicode-supported`
+/// trả false, snapshot test của clack ra ASCII). Lệnh exec không có TTY, nên
+/// `TERM=dumb` (không màu, Unicode vẫn bật) và locale UTF-8 khớp với một
+/// container chạy không TTY.
+fn exec_environment() -> Vec<(String, String)> {
+    [
+        ("TERM", "dumb"),
+        ("LANG", "C.UTF-8"),
+        ("PATH", GUEST_EXEC_PATH),
+    ]
+    .into_iter()
+    .map(|(k, v)| (k.to_string(), v.to_string()))
+    .collect()
+}
+
+/// Script có cần tràn ra tệp không: độ dài theo byte vượt ngưỡng inline.
+#[must_use]
+fn exec_needs_spill(script: &str) -> bool {
+    script.len() > EXEC_INLINE_LIMIT_BYTES
+}
+
+/// Dựng argv cho một exec: script ngắn giữ nguyên đường inline
+/// `/bin/sh -c <script>`; script tràn (`spill` là tên tệp) chạy bằng
+/// `/bin/sh <đường dẫn trong /work>` — `/work` là share sống gắn ở boot
+/// nên tệp host ghi vào thấy ngay trong guest, không cần đồng bộ.
+#[must_use]
+fn exec_argv(script: &str, spill: Option<&str>) -> Vec<String> {
+    match spill {
+        Some(name) => vec![
+            "/bin/sh".to_string(),
+            format!("{GUEST_WORK_TARGET}/{EXEC_SPILL_DIR}/{name}"),
+        ],
+        None => vec!["/bin/sh".to_string(), "-c".to_string(), script.to_string()],
+    }
+}
+
+/// Tên tệp tràn duy nhất: bộ đếm tiến trình + PID (đủ để các exec song
+/// song và các tiến trình host khác nhau không đụng tên).
+fn unique_exec_name() -> String {
+    static COUNTER: AtomicU64 = AtomicU64::new(0);
+    let n = COUNTER.fetch_add(1, Ordering::Relaxed);
+    format!("exec-{}-{n}.sh", std::process::id())
+}
+
+/// Tệp script tràn của một exec; xóa tệp khi drop để mọi đường thoát của
+/// `VmManager::exec` (thành công, lỗi, timeout, hủy) đều dọn tệp.
+struct SpillGuard {
+    host_path: PathBuf,
+}
+
+impl SpillGuard {
+    /// Tạo thư mục tràn trong `work_dir` và ghi script đúng nguyên văn
+    /// (giữ LF), đóng tệp trước khi exec nên guest đọc đủ nội dung.
+    fn write(work_dir: &Path, name: &str, script: &str) -> VmResult<Self> {
+        let dir = work_dir.join(EXEC_SPILL_DIR);
+        std::fs::create_dir_all(&dir)?;
+        let host_path = dir.join(name);
+        if let Err(e) = std::fs::write(&host_path, script.as_bytes()) {
+            let _ = std::fs::remove_file(&host_path);
+            return Err(e.into());
+        }
+        Ok(Self { host_path })
+    }
+}
+
+impl Drop for SpillGuard {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_file(&self.host_path);
+    }
 }
 
 /// Kết quả một lần exec trong guest.
@@ -886,10 +979,11 @@ impl VmManager {
         self.status(session_id)
     }
 
-    /// Chạy một lệnh trong guest qua `/bin/sh -c`. `cwd_guest` trống = thư
-    /// mục làm việc của workload. Giới hạn và ngữ nghĩa: xem ADR-G6-001
-    /// (exec đang stream bị hủy khi host chết; job nền chạy dưới `setsid`
-    /// thì sống tiếp — đó là hành vi đã đo ở P4).
+    /// Chạy một lệnh trong guest qua `/bin/sh -c` (script dài hơn
+    /// `EXEC_INLINE_LIMIT_BYTES` tràn ra tệp trong `/work` và chạy bằng
+    /// `/bin/sh <tệp>`). `cwd_guest` trống = thư mục làm việc của workload.
+    /// Giới hạn và ngữ nghĩa: xem ADR-G6-001 (exec đang stream bị hủy khi
+    /// host chết; job nền chạy dưới `setsid` thì sống tiếp — hành vi đã đo ở P4).
     pub fn exec(
         &self,
         session_id: &str,
@@ -923,6 +1017,45 @@ impl VmManager {
         timeout: Duration,
         hooks: &mut ExecHooks<'_>,
     ) -> VmResult<ExecOutcome> {
+        self.exec_impl(session_id, command, cwd_guest, timeout, hooks, None)
+    }
+
+    /// Như [`Self::exec_with`] nhưng bọc lệnh trong scan envelope: sau khi
+    /// lệnh chạy (trong subshell để `exit` của người dùng không cắt scan),
+    /// liệt kê `/tmp/work`, so với listing của exec trước để suy ra changed/
+    /// deleted, chép đúng các tệp changed về share `/work` và ghi
+    /// `<scan_id>.changed`/`.deleted` vào `/work/.windagent-cache/exec/`
+    /// cho host đọc. Mã thoát trả về là của người dùng (`exit "$rc"` cuối
+    /// envelope). Timeout/hủy giữa chừng không ghi danh sách → host coi
+    /// như scan không complete và đồng bộ toàn phần.
+    pub fn exec_with_scan(
+        &self,
+        session_id: &str,
+        command: &str,
+        cwd_guest: &str,
+        timeout: Duration,
+        hooks: &mut ExecHooks<'_>,
+        scan_id: &str,
+    ) -> VmResult<ExecOutcome> {
+        self.exec_impl(
+            session_id,
+            command,
+            cwd_guest,
+            timeout,
+            hooks,
+            Some(scan_id),
+        )
+    }
+
+    fn exec_impl(
+        &self,
+        session_id: &str,
+        command: &str,
+        cwd_guest: &str,
+        timeout: Duration,
+        hooks: &mut ExecHooks<'_>,
+        scan_id: Option<&str>,
+    ) -> VmResult<ExecOutcome> {
         let paths = self.paths(session_id)?;
         if !paths.saved_vm_json().is_file() {
             return Err(VmError::NotFound(paths.saved_vm_json()));
@@ -935,18 +1068,34 @@ impl VmManager {
         let attached = vm::attach(&saved, &runtime, deadline)?;
         let mut agent = Agent::new(attached.connection);
         agent.ping(deadline)?;
+        let command = match scan_id {
+            Some(id) => scan_envelope(command, id),
+            None => command.to_string(),
+        };
         let script = if cwd_guest.is_empty() || cwd_guest == "/" {
-            command.to_string()
+            command
         } else {
             format!("cd {} || exit 126; {}", shell_quote(cwd_guest), command)
         };
-        let mut workload = Workload::new(["/bin/sh", "-c", script.as_str()]);
-        // PATH mặc định của agent nvx thiếu /usr/local/bin (nơi template GUI
-        // đặt cua-driver); dùng PATH chuẩn Debian như một shell đăng nhập.
-        // Phiên GUI nhận thêm DISPLAY/D-Bus/accessibility và tắt telemetry.
-        let mut env = vec![("PATH".to_owned(), GUEST_PATH.to_owned())];
+        // Script dài hơn ngưỡng inline của nvx thì tràn ra tệp trong share
+        // `/work` (gồm cả tiền tố `cd` ở trên) và chạy từ tệp đó; guard giữ
+        // tệp sống tới cuối hàm và xóa ở mọi đường thoát (success/lỗi/
+        // timeout/hủy đều qua drop khi return).
+        let spill_name = exec_needs_spill(&script).then(unique_exec_name);
+        let _spill_guard = spill_name
+            .as_deref()
+            .map(|name| SpillGuard::write(&paths.work_dir(), name, &script))
+            .transpose()?;
+        let mut workload = Workload::new(exec_argv(&script, spill_name.as_deref()));
+        // Môi trường exec chuẩn (PATH có /usr/local/bin, TERM=dumb, UTF-8).
+        // Phiên GUI nhận thêm DISPLAY/D-Bus/accessibility và tắt telemetry;
+        // biến GUI thay biến cùng tên.
+        let mut env = exec_environment();
         if spec.gui {
-            env.extend(crate::gui_session::gui_exec_env());
+            for (key, value) in crate::gui_session::gui_exec_env() {
+                env.retain(|(existing, _)| *existing != key);
+                env.push((key, value));
+            }
         }
         workload.environment = Environment::Layered(env);
         let mut execn = agent.exec(&workload, deadline)?;
@@ -1413,8 +1562,7 @@ impl VmManager {
     /// chiều này là an toàn (chỉ xóa trong `work\` phía host, workspace thật
     /// không bị đụng) và giúp lan truyền xóa từ guest. Thư mục build bị loại
     /// khỏi cả hai chiều (R2-2) để không chép `target`/`node_modules` nhiều
-    /// GB qua virtio-fs sau mỗi exec. Nhánh tar không lan truyền xóa — giới
-    /// hạn đã biết khi image thiếu rsync.
+    /// GB qua virtio-fs sau mỗi exec. Nhánh tar so danh sách tệp để lan truyền xóa.
     pub fn sync_guest_to_work(&self, session_id: &str) -> VmResult<ExecOutcome> {
         self.exec(
             session_id,
@@ -1988,22 +2136,123 @@ fn parse_elapsed(raw: &str) -> Option<u64> {
 /// này trong guest cũng được giữ nguyên khi đồng bộ ngược.
 const RSYNC_EXCLUDES: &str = "--exclude=/target/ --exclude=target/ --exclude=/node_modules/ --exclude=node_modules/ --exclude=.windagent-cache/ --exclude=/.windagent/";
 
-pub fn sync_guest_to_work_script() -> String {
+// Mốc nằm ngoài cả hai cây. Lấy thời điểm trước khi quét để không bỏ sót
+// thay đổi trong lúc chép, nhưng chỉ công bố mốc khi toàn bộ lệnh thành công.
+fn incremental_sync_script(src: &str, dst: &str, to_work: bool) -> String {
+    const FIND: &str = r"find . -mindepth 1 -type d \( -name target -o -name node_modules -o -name .windagent-cache \) -prune -o";
+    let direction = if to_work { "down" } else { "up" };
+    let scan = if to_work {
+        // So tên phân cách NUL. Chỉ xóa tên lấy từ chính cây đích, không
+        // dùng đường dẫn do guest ghi vào một manifest từ lần chạy trước.
+        format!(
+            r#"{FIND} -fprint0 "$tmp/current" "${{newer[@]}}" -print0 > "$tmp/changed"
+sort -z "$tmp/current" > "$tmp/guest"
+(
+    cd {dst}
+    {FIND} ! -type d -print0 | sort -z > "$tmp/work"
+    comm -z -23 "$tmp/work" "$tmp/guest" | xargs -0 -r rm -f --
+)"#
+        )
+    } else {
+        format!(r#"{FIND} "${{newer[@]}}" -print0 > "$tmp/changed""#)
+    };
+    let script = format!(
+        r#"export LC_ALL=C
+stamp=/tmp/.windagent-sync-{direction}
+tmp=$(mktemp -d /tmp/.windagent-sync.XXXXXXXX)
+trap 'rm -rf -- "$tmp"' EXIT
+# Lùi mốc 10 giây: mtime phía `work` do đồng hồ host ghi, mốc do guest ghi.
+touch -d "@$(( $(date +%s) - 10 ))" "$tmp/start"
+cd {src}
+newer=()
+if [ -f "$stamp" ]; then newer=(! -type d -newer "$stamp"); fi
+{scan}
+if [ -s "$tmp/changed" ]; then
+    tar --format=posix -cf - --no-recursion --null -T "$tmp/changed" | tar -xf - -C {dst} --no-same-owner
+fi
+mv -f "$tmp/start" "$stamp""#
+    );
+    format!("bash -eo pipefail -c {}", shell_quote(&script))
+}
+
+/// Liệt kê cây guest cho scan envelope: bỏ thư mục build/cache và `.git`
+/// đúng như import phía host loại trừ (`.windagent*` gồm cả cache tràn).
+/// `%P\t%s\t%T@` = đường dẫn tương đối, kích thước, mtime — `comm` trên
+/// hai listing đã sắp xếp cho ra changed/deleted; host băm lại từng đường
+/// dẫn được liệt kê nên mtime chạm nhẹ chỉ tốn một lần kiểm tra.
+const SCAN_FIND: &str = r"find /tmp/work -mindepth 1 \( -name target -o -name node_modules -o -name .windagent -o -name .windagent-cache -o -name .git \) -prune -o -type f -printf '%P\t%s\t%T@\n'";
+
+/// Bọc lệnh người dùng trong scan envelope (xem `exec_with_scan`). Chỉ khi
+/// chép thay đổi về `/work` thành công mới ghi hai tệp danh sách — host
+/// phân biệt "lệnh không đổi gì" với "scan chạy dở" bằng việc thiếu tệp.
+fn scan_envelope(command: &str, scan_id: &str) -> String {
+    let stem = crate::manifest::sanitize_scan_id(scan_id);
+    let stem = if stem.is_empty() {
+        "scan"
+    } else {
+        stem.as_str()
+    };
     format!(
-        "if command -v rsync >/dev/null 2>&1; then rsync -a --delete {RSYNC_EXCLUDES} {GUEST_SANDBOX_WORKDIR}/ {GUEST_WORK_TARGET}/; else (cd {GUEST_SANDBOX_WORKDIR} && cp -a . {GUEST_WORK_TARGET}/); fi"
+        r#"export LC_ALL=C
+scan=/tmp/.windagent-scan
+mkdir -p "$scan" {GUEST_WORK_TARGET}/.windagent-cache/exec
+listing="$scan/listing"
+(
+{command}
+)
+rc=$?
+{SCAN_FIND} | sort > "$scan/now"
+if [ -f "$listing" ]; then
+  comm -23 "$listing" "$scan/now" | cut -f1 > "$scan/deleted" || true
+  comm -13 "$listing" "$scan/now" | cut -f1 > "$scan/changed" || true
+else
+  cut -f1 "$scan/now" > "$scan/changed"
+  : > "$scan/deleted"
+fi
+cp "$scan/now" "$listing"
+while IFS= read -r p; do [ -n "$p" ] && rm -f -- "{GUEST_WORK_TARGET}/$p"; done < "$scan/deleted"
+scan_ok=1
+if [ -s "$scan/changed" ]; then
+  (cd {GUEST_SANDBOX_WORKDIR} && tar -cf - --no-recursion -T "$scan/changed") | tar -xf - -C {GUEST_WORK_TARGET} --no-same-owner || scan_ok=0
+fi
+if [ "$scan_ok" = 1 ]; then
+  cp "$scan/changed" "{GUEST_WORK_TARGET}/.windagent-cache/exec/{stem}.changed" && cp "$scan/deleted" "{GUEST_WORK_TARGET}/.windagent-cache/exec/{stem}.deleted"
+fi
+exit "$rc"
+"#
+    )
+}
+
+/// Toàn bộ envelope quét thay đổi cho một `scan_id` (lệnh mẫu `true`);
+/// `exec_with_scan` dùng [`scan_envelope`] với lệnh thật.
+#[must_use]
+pub fn change_scan_script(id: &str) -> String {
+    scan_envelope("true", id)
+}
+
+pub fn sync_guest_to_work_script() -> String {
+    let fallback = incremental_sync_script(GUEST_SANDBOX_WORKDIR, GUEST_WORK_TARGET, true);
+    format!(
+        "if command -v rsync >/dev/null 2>&1; then rsync -a --delete {RSYNC_EXCLUDES} {GUEST_SANDBOX_WORKDIR}/ {GUEST_WORK_TARGET}/; \
+         else {fallback}; fi"
     )
 }
 
 pub fn sync_work_to_guest_script() -> String {
+    let fallback = incremental_sync_script(GUEST_WORK_TARGET, GUEST_SANDBOX_WORKDIR, false);
     format!(
-        "mkdir -p {GUEST_SANDBOX_WORKDIR}; if command -v rsync >/dev/null 2>&1; then rsync -a {RSYNC_EXCLUDES} {GUEST_WORK_TARGET}/ {GUEST_SANDBOX_WORKDIR}/; else (cd {GUEST_WORK_TARGET} && cp -a . {GUEST_SANDBOX_WORKDIR}/); fi"
+        "mkdir -p {GUEST_SANDBOX_WORKDIR} && if command -v rsync >/dev/null 2>&1; then rsync -a {RSYNC_EXCLUDES} {GUEST_WORK_TARGET}/ {GUEST_SANDBOX_WORKDIR}/; else {fallback}; fi"
     )
 }
 
 /// Lưới guest dùng khi boot (khớp `network::GUEST_NETWORK_CIDR`).
 fn prepare_workdir_script() -> String {
     format!(
-        "mkdir -p {GUEST_SANDBOX_WORKDIR}; if command -v rsync >/dev/null 2>&1; then rsync -a {RSYNC_EXCLUDES} {GUEST_WORK_TARGET}/ {GUEST_SANDBOX_WORKDIR}/; else (cd {GUEST_WORK_TARGET} && cp -a . {GUEST_SANDBOX_WORKDIR}/); fi; true"
+        "rm -f /tmp/.windagent-sync-up /tmp/.windagent-sync-down && {} && \
+         if [ -f /tmp/.windagent-sync-up ]; then touch -r /tmp/.windagent-sync-up /tmp/.windagent-sync-down; fi; \
+         mkdir -p /tmp/.windagent-scan && ({} | sort > /tmp/.windagent-scan/listing) || true",
+        sync_work_to_guest_script(),
+        SCAN_FIND
     )
 }
 
@@ -2174,10 +2423,43 @@ mod tests {
     use super::*;
 
     #[test]
+    fn exec_khong_dung_term_linux_va_co_locale_utf8() {
+        let env = exec_environment();
+        let get = |k: &str| env.iter().find(|(n, _)| n == k).map(|(_, v)| v.as_str());
+        assert_eq!(get("TERM"), Some("dumb"));
+        assert_eq!(get("LANG"), Some("C.UTF-8"));
+        let path = get("PATH").expect("PATH");
+        let local = path.find("/usr/local/bin:").expect("/usr/local/bin");
+        let usr = path.find(":/usr/bin:").expect("/usr/bin");
+        assert!(local < usr, "{path}");
+    }
+
+    #[test]
     fn shell_quote_chuan() {
         assert_eq!(shell_quote("abc-1.txt"), "abc-1.txt");
         assert_eq!(shell_quote("a b"), "'a b'");
         assert_eq!(shell_quote("a'b"), "'a'\\''b'");
+    }
+
+    #[test]
+    fn script_khong_rsync_chi_cap_nhat_moc_sau_khi_chep_thanh_cong() {
+        let up = sync_work_to_guest_script();
+        let down = sync_guest_to_work_script();
+        for (script, direction) in [(&up, "up"), (&down, "down")] {
+            assert!(script.contains(&format!("stamp=/tmp/.windagent-sync-{direction}")));
+            assert!(script.contains("bash -eo pipefail"));
+            assert!(
+                script.contains("-name target -o -name node_modules -o -name .windagent-cache")
+            );
+            assert!(script.contains(r#"-newer "$stamp""#));
+            assert!(script.contains(r#"--no-recursion --null -T "$tmp/changed""#));
+            assert!(!script.contains("cp -a ."));
+            let publish = script.find(r#"mv -f "$tmp/start" "$stamp""#).expect("mốc");
+            assert!(publish > script.find("tar -xf").expect("giải nén"));
+        }
+        assert!(!up.contains("comm -z"));
+        assert!(down.contains("comm -z -23") && down.contains("xargs -0 -r rm -f --"));
+        assert!(prepare_workdir_script().contains("touch -r /tmp/.windagent-sync-up"));
     }
 
     #[test]
@@ -2194,6 +2476,14 @@ mod tests {
             assert!(script.contains("--exclude=/.windagent/"), "{script}");
         }
         assert!(down.contains("rsync -a --delete"), "{down}");
+        assert!(
+            down.contains("-name target -o -name node_modules -o -name .windagent-cache"),
+            "{down}"
+        );
+        assert!(
+            down.contains("-prune") && down.contains("--no-recursion"),
+            "{down}"
+        );
         assert!(!up.contains("--delete"), "{up}");
         assert!(prepare_workdir_script().contains("--exclude=/target/"));
     }
@@ -2646,5 +2936,60 @@ mod tests {
             !spec.command.contains("tok"),
             "token không nằm trong dòng lệnh"
         );
+    }
+
+    #[test]
+    fn exec_argv_ngan_giu_inline_dai_chay_tu_tep_trong_work() {
+        assert_eq!(
+            exec_argv("echo hi", None),
+            vec![
+                "/bin/sh".to_string(),
+                "-c".to_string(),
+                "echo hi".to_string()
+            ]
+        );
+        let long = "x".repeat(EXEC_INLINE_LIMIT_BYTES + 1);
+        assert_eq!(
+            exec_argv(&long, Some("exec-7-0.sh")),
+            vec![
+                "/bin/sh".to_string(),
+                format!("{GUEST_WORK_TARGET}/.windagent-cache/exec/exec-7-0.sh")
+            ]
+        );
+    }
+
+    #[test]
+    fn exec_needs_spill_dung_nguong_byte() {
+        let at = "a".repeat(EXEC_INLINE_LIMIT_BYTES);
+        assert!(!exec_needs_spill(&at), "đúng ngưỡng vẫn inline");
+        let over = "a".repeat(EXEC_INLINE_LIMIT_BYTES + 1);
+        assert!(exec_needs_spill(&over), "vượt một byte phải tràn");
+        // Đếm theo byte, không theo ký tự: 'é' là 2 byte UTF-8.
+        assert!(exec_needs_spill(&"é".repeat(EXEC_INLINE_LIMIT_BYTES)));
+    }
+
+    #[test]
+    fn unique_exec_name_khac_nhau_lien_tiep() {
+        assert_ne!(unique_exec_name(), unique_exec_name());
+    }
+
+    #[test]
+    fn spill_guard_xoa_tep_khi_drop_va_giu_nguyen_noi_dung() {
+        let base =
+            std::env::temp_dir().join(format!("windagent-vm-spill-test-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&base);
+        std::fs::create_dir_all(&base).expect("tạo thư mục thử");
+        let host_path = {
+            let guard =
+                SpillGuard::write(&base, "exec-x.sh", "echo hi\ncd /tmp\n").expect("ghi spill");
+            assert!(guard.host_path.is_file());
+            assert_eq!(
+                std::fs::read_to_string(&guard.host_path).expect("đọc lại spill"),
+                "echo hi\ncd /tmp\n"
+            );
+            guard.host_path.clone()
+        };
+        assert!(!host_path.exists(), "drop phải xóa tệp spill");
+        let _ = std::fs::remove_dir_all(&base);
     }
 }

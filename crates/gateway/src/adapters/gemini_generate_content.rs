@@ -1,7 +1,6 @@
 //! Google Gemini native `streamGenerateContent` adapter.
 
 use std::collections::HashMap;
-use std::time::Duration;
 
 use reqwest::Client;
 use serde_json::{Map, Value, json};
@@ -16,14 +15,14 @@ use crate::types::{
     ToolKindIr, ToolSpec, Usage,
 };
 
-use super::{Flow, drive_sse, parse_json, provider_error, send};
+use super::{Flow, StreamTimeouts, drive_sse, parse_json, provider_error, send};
 
 pub(crate) async fn stream(
     client: &Client,
     provider: &Provider,
     request: &ModelRequest,
     key: Zeroizing<String>,
-    idle: Duration,
+    timeouts: StreamTimeouts,
     cancel: &CancellationToken,
     emit: &mut (dyn FnMut(ModelEvent) + Send),
 ) -> Result<(), GatewayError> {
@@ -39,7 +38,9 @@ pub(crate) async fn stream(
         };
     }
     drop(key);
-    let response = send(builder, idle, cancel).await?;
+    let first_byte_deadline = tokio::time::Instant::now() + timeouts.first_byte;
+    let response = send(builder, first_byte_deadline, timeouts.idle, cancel).await?;
+    let first_byte_deadline = timeouts.body_deadline(first_byte_deadline);
     let mut state = GeminiState::default();
     let mut on_event = |event: &crate::sse::SseEvent| -> Result<Flow, GatewayError> {
         let data = event.data.trim();
@@ -49,7 +50,14 @@ pub(crate) async fn stream(
         let value = parse_json(data)?;
         state.dispatch(&value, &mut *emit)
     };
-    drive_sse(response, idle, cancel, &mut on_event).await?;
+    drive_sse(
+        response,
+        first_byte_deadline,
+        timeouts.idle,
+        cancel,
+        &mut on_event,
+    )
+    .await?;
     if !state.finish_emitted {
         emit(ModelEvent::Finish {
             reason: if state.saw_tool_calls {
@@ -77,9 +85,15 @@ pub fn request_body(request: &ModelRequest) -> Value {
 
     if !request.tools.is_empty() {
         body.insert("tools".into(), encode_tools(&request.tools));
-        body.insert("toolConfig".into(), encode_tool_choice(&request.tool_choice));
+        body.insert(
+            "toolConfig".into(),
+            encode_tool_choice(&request.tool_choice),
+        );
     } else if request.tool_choice != ToolChoice::Auto {
-        body.insert("toolConfig".into(), encode_tool_choice(&request.tool_choice));
+        body.insert(
+            "toolConfig".into(),
+            encode_tool_choice(&request.tool_choice),
+        );
     }
 
     let mut generation = Map::new();
@@ -204,7 +218,11 @@ fn encode_image(source: &ImageSource, media_type: &str) -> Option<Value> {
             if let Some(rest) = url.strip_prefix("data:")
                 && let Some((header, b64)) = rest.split_once(";base64,")
             {
-                let mime = if header.is_empty() { media_type } else { header };
+                let mime = if header.is_empty() {
+                    media_type
+                } else {
+                    header
+                };
                 return Some(json!({
                     "inlineData": {
                         "mimeType": mime,
@@ -250,8 +268,10 @@ fn encode_tools(tools: &[ToolSpec]) -> Value {
             let parameters = match &tool.kind {
                 ToolKindIr::Function => sanitize_schema(&tool.parameters),
                 ToolKindIr::Custom { format } => {
-                    let wrapped =
-                        crate::translate::apply_patch::custom_tool_as_function(tool, format.clone());
+                    let wrapped = crate::translate::apply_patch::custom_tool_as_function(
+                        tool,
+                        format.clone(),
+                    );
                     wrapped
                         .pointer("/function/parameters")
                         .map(sanitize_schema)

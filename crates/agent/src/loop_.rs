@@ -8,11 +8,14 @@ use std::time::Duration;
 use futures_util::StreamExt;
 use serde_json::Value;
 use tokio_util::sync::CancellationToken;
-use windagent_gateway::{FinishReason, ModelEvent, ModelGateway, ModelRequest, ToolChoice, Usage};
+use windagent_gateway::{
+    FinishReason, GatewayError, Message, ModelEvent, ModelGateway, ModelRequest, Part, Role,
+    ToolChoice, Usage,
+};
 use windagent_policy::{Decision, action_hash, evaluate};
 use windagent_protocol::v3::{
-    CallId, PermissionCategory, PermissionDecision, PermissionResolvedBy, SafeU64, SessionUpdate,
-    ToolKind, ToolStatus, TurnId, TurnState,
+    CallId, ItemId, PermissionCategory, PermissionDecision, PermissionResolvedBy, SafeU64,
+    SessionUpdate, ToolKind, ToolStatus, TurnId, TurnState,
 };
 use windagent_workspace::paths::PathError;
 
@@ -29,6 +32,9 @@ const INLINE_TOOL_LIMIT: usize = 16 * 1024;
 const CLEANUP_TIMEOUT: Duration = Duration::from_secs(5);
 const MAX_CONSECUTIVE_EMPTY_NUDGES: usize = 3;
 const CONTINUE_NUDGE_TEXT: &str = "Your last reply was empty or cut off. Continue the task: call a tool or give your final answer.";
+/// M4 P4.3 (A2 §3.8 qua P2.5): bare-text final answer đầu tiên ở Autonomous
+/// được nhắc đúng một lần để gọi `submit`; sau đó finish gate thường áp dụng.
+const SUBMIT_NUDGE_TEXT: &str = "Submit gate (autonomous): finish with the `submit` tool instead of a bare-text reply. Call submit with `summary`, one `checklist` entry per spec row (S1, ...), `known_failures` (exact commands of failing/masked/unrun checks after your last edit; empty claims none) and `diff_reviewed` (true only after you ran `git diff` post-edit and read it). A rejection names every problem and does not finish the turn; fix it and submit again.";
 
 /// Marker in the turn error when a background run's per-run turn cap stops
 /// the loop (DES-G5-309); the host executor maps it to the run stop reason.
@@ -46,6 +52,11 @@ pub struct ModelCallReport {
     pub started: i64,
     pub ended: i64,
     pub first_byte_ms: Option<u64>,
+    /// Ước lượng token của request đã gửi tại call này (M4 P1.5, chỉ
+    /// trong bộ nhớ: không đổi store schema).
+    pub context_tokens: u64,
+    /// Số tool result đang bị projection che tại call này (M4 P1.5).
+    pub masked_results: u64,
 }
 
 enum LoopEnd {
@@ -57,9 +68,10 @@ enum LoopEnd {
     EmptyResponseLimit(String),
 }
 
-enum ModelFailure {
-    Error(String),
-    BudgetExhausted(String),
+struct ModelFailure {
+    error: GatewayError,
+    message: String,
+    partial_item_id: Option<ItemId>,
 }
 
 struct StreamModelOutcome {
@@ -95,6 +107,26 @@ struct CallRuntime {
     call: PersistedToolCall,
     tool: Option<Arc<dyn crate::tools::Tool>>,
     args: Result<Value, String>,
+}
+
+/// Ngữ cảnh submit gate tại một step (M4 P4.3): drive_turn chụp từ state
+/// finish pipeline của lượt để `execute_one` kiểm tra submit qua cùng pipeline.
+struct SubmitGateContext {
+    budget_final: bool,
+    budget_low: bool,
+    bounces: BTreeMap<String, u8>,
+    review_bounces: u8,
+    review_fired_key: Option<String>,
+    /// Các lần submit bị pipeline từ chối trong đợt tool này; drive_turn cộng
+    /// chúng vào cùng trần bounce với bare text (CT-9) để submit lặp lại
+    /// không thể bị từ chối mãi.
+    consumed: std::sync::Mutex<Vec<SubmitBounce>>,
+}
+
+/// Một lần submit bị từ chối: khóa workflow (hard/soft) hoặc khóa review.
+enum SubmitBounce {
+    Block { key: String, hard: bool },
+    Review { key: String },
 }
 
 struct ToolRunResult {
@@ -218,6 +250,27 @@ impl Session {
     {
         let mut step = 1usize;
         let mut empty_or_truncated_streak = 0usize;
+        // Brief I: stale set the finish gate already fired for in this turn;
+        // a second final answer for the same set always completes.
+        let mut finish_gate_fired_for: Option<Vec<String>> = None;
+        // M4 P4.3: trạng thái finish pipeline autonomous (một pipeline duy
+        // nhất cho bare text và submit, trần theo khóa CT-9) + repetition
+        // guard của lượt. Chỉ Autonomous mới dùng; đường legacy giữ nguyên.
+        let autonomous = matches!(
+            self.mode(),
+            Ok(windagent_protocol::v3::SessionMode::Autonomous)
+        );
+        let mut finish_gate_state = crate::workflow::FinishGateState::default();
+        let mut review_fired_key: Option<String> = None;
+        let mut submit_nudged = false;
+        let mut hard_bounce_total: u8 = 0;
+        let mut soft_bounce_total: u8 = 0;
+        let mut repeat_guard = crate::repeat_guard::RepeatGuard::from_env();
+        // Đã thử nén ngay sau đợt tool gần nhất (P4.3): đầu step kế tiếp bỏ
+        // qua lượt nén lặp lại với cùng ngưỡng để không nén hai lần khi lần
+        // thử sau đợt tool thất bại (luồng cũ chỉ thử một lần ở đầu step).
+        let mut post_batch_compact_tried = false;
+        let turn_started = tokio::time::Instant::now();
         let mut pinned_model: Option<windagent_protocol::v3::ModelRef> = None;
         let mut pinned_protocol: Option<windagent_protocol::v3::Protocol> = None;
         self.reset_turn_plan(turn_id);
@@ -300,18 +353,45 @@ impl Session {
                 self.persist_user_message(new_item_id(), turn_id, content)
                     .await?;
             }
+            // Brief I graceful cap: the last allowed step goes out without
+            // tools and completes with the model's text instead of failing.
+            let max_steps = self.max_steps();
+            let is_last_step = max_steps > 0 && step >= max_steps;
             let tokens = self.estimated_tokens()?;
             let thresholds = self.thresholds();
             if tokens >= thresholds.prepare && tokens < thresholds.compact {
                 self.spawn_prepare(gateway.clone(), cancel.child_token());
             }
-            if tokens >= thresholds.compact {
-                self.compact_if_needed(gateway.clone(), turn_id, false, cancel.child_token())
-                    .await?;
+            if tokens >= thresholds.compact && !(autonomous && post_batch_compact_tried) {
+                // A failed compaction must not kill the turn: note it and
+                // continue uncompacted (the next step retries compaction).
+                // Autonomous đã thử ngay sau đợt tool thì bỏ qua lượt lặp ở
+                // đây (P4.3) — cờ được tiêu thụ ngay bên dưới.
+                match self
+                    .compact_if_needed(gateway.clone(), turn_id, false, cancel.child_token())
+                    .await
+                {
+                    Ok(_) => {}
+                    Err(error) => {
+                        if cancel.is_cancelled() {
+                            return Ok(LoopEnd::Cancelled);
+                        }
+                        self.complete_item(Item::Note {
+                            item_id: new_item_id(),
+                            turn_id: turn_id.clone(),
+                            text: format!(
+                                "Compaction failed (nén ngữ cảnh thất bại): {error}. \
+                                 Continuing uncompacted."
+                            ),
+                        })
+                        .await?;
+                    }
+                }
                 if cancel.is_cancelled() {
                     return Ok(LoopEnd::Cancelled);
                 }
             }
+            post_batch_compact_tried = false;
 
             let mut model = match &pinned_model {
                 Some(model) => model.clone(),
@@ -323,20 +403,86 @@ impl Session {
             };
             let compaction = self.compaction()?;
             let items = self.items()?;
-            let memory_segment = if self.memory_enabled() {
-                crate::memory::build_prompt_memory_segment(self.workspace())
+            // M4 P1.3: snapshot system prompt của lượt (workspace instructions,
+            // memory, skills catalog, repo map, model adaptation) chụp đúng
+            // một lần và dùng lại mọi step; sửa AGENTS.md/memory giữa lượt
+            // không đổi tiền tố cho tới lượt kế. Capture tính reviewer mode
+            // (phiên con chỉ đọc của `spawn_agent` trong Plan mode) như cũ.
+            let snapshot = self.prompt_snapshot_for_turn(turn_id, &items)?;
+            // M4 P1.2: tiền tố qua session để autonomous chiếu lịch sử và đặt
+            // pinned ở hậu tố ephemeral; interactive giữ nguyên từng byte.
+            let (system, mut messages) =
+                self.main_request_prefix(&items, compaction.as_ref(), turn_id)?;
+            // Brief I: ephemeral suffixes built per request, never persisted,
+            // so history and the prompt-cache prefix stay unchanged.
+            // M4 P4.3/CT-7: thứ tự hậu tố ephemeral cố định — pinned (đã nằm
+            // cuối `messages` từ `main_request_prefix` ở autonomous) →
+            // `<workflow>` → budget block → final-step message.
+            let mut ephemeral: Vec<Message> = Vec::new();
+            if autonomous {
+                let task_prompt = latest_user_prompt(&items);
+                let workflow = crate::workflow::workflow_state(
+                    &items,
+                    (!task_prompt.trim().is_empty()).then_some(task_prompt.as_str()),
+                );
+                ephemeral.push(Message {
+                    role: Role::User,
+                    parts: vec![Part::Text(workflow.render_block())],
+                });
+            }
+            if self.verification_gate() {
+                let stale_count = crate::verification::stale_paths(&items, turn_id).len();
+                let minutes_left = self
+                    .turn_deadline_secs()
+                    .map(|secs| secs.saturating_sub(turn_started.elapsed().as_secs()) / 60);
+                let block = if autonomous {
+                    let masked_count = self
+                        .projection_state()
+                        .map(|state| state.masked_seqs.len())
+                        .unwrap_or(0);
+                    crate::verification::budget_block_full(&crate::verification::BudgetBlockInput {
+                        step,
+                        max_steps,
+                        stale_count,
+                        minutes_left,
+                        context_tokens: Some(tokens),
+                        compact_tokens: Some(thresholds.compact),
+                        masked_count,
+                        hard_bounces: hard_bounce_total,
+                        soft_bounces: soft_bounce_total,
+                    })
+                } else {
+                    // Đường interactive giữ nguyên từng byte của budget cũ.
+                    crate::verification::budget_block(step, max_steps, stale_count, minutes_left)
+                };
+                if let Some(block) = block {
+                    ephemeral.push(Message {
+                        role: Role::User,
+                        parts: vec![Part::Text(block)],
+                    });
+                }
+            }
+            if is_last_step {
+                ephemeral.push(Message {
+                    role: Role::User,
+                    parts: vec![Part::Text(
+                        crate::verification::FINAL_STEP_MESSAGE.to_string(),
+                    )],
+                });
+            }
+            messages.extend(ephemeral.clone());
+            let tools = if is_last_step {
+                Vec::new()
             } else {
-                None
+                self.tool_specs()?
             };
-            let skills_catalog = self.skills_catalog()?.text;
-            let extra = context::build_system_extra(&context::SystemExtraSegments {
-                memory: memory_segment.as_deref(), // F7 plugs persistent memory summary here.
-                skills_catalog: skills_catalog.as_deref(),
-                mode_instructions: crate::prompt::mode_instructions(self.mode()?),
-            });
-            let system = context::build_system(self.workspace(), compaction.as_ref(), &extra);
-            let messages = context::build_messages(self.workspace(), &items, compaction.as_ref());
-            let tools = self.tool_specs()?;
+            // Measure the fixed request overhead (system without the
+            // compaction summary, plus serialized tool specs) so
+            // post-compaction estimates include it; estimates add the
+            // summary itself separately.
+            let tools_bytes = tool_specs_bytes(&tools);
+            let fixed_system = snapshot.compose();
+            self.record_request_overhead(fixed_system.len() as u64 + tools_bytes);
 
             if model.is_auto() {
                 let auto_input = windagent_gateway::AutoResolveInput {
@@ -391,22 +537,6 @@ impl Session {
                 }
             }
 
-            let call_id = new_call_id();
-            self.emit_model_call_started(&call_id, &model, protocol, turn_id)
-                .await?;
-            let request = ModelRequest {
-                call_id: call_id.clone(),
-                model: model.clone(),
-                system,
-                messages,
-                tools,
-                tool_choice: ToolChoice::Auto,
-                max_output_tokens: None,
-                temperature: None,
-                reasoning_effort: None,
-                stop: Vec::new(),
-                background: self.is_background(),
-            };
             if let Some(options) = self.background_options()
                 && options
                     .usage
@@ -423,79 +553,471 @@ impl Session {
                     options.step_limit
                 )));
             }
-            let stream = self
-                .stream_model_call(
-                    gateway.as_ref(),
-                    &call_id,
-                    &model,
-                    protocol,
-                    request,
+            let mut base_request = ModelRequest {
+                call_id: CallId::new(String::new()),
+                model: model.clone(),
+                system,
+                messages,
+                tools,
+                tool_choice: if is_last_step {
+                    ToolChoice::None
+                } else {
+                    ToolChoice::Auto
+                },
+                max_output_tokens: None,
+                temperature: self.temperature(),
+                reasoning_effort: None,
+                stop: Vec::new(),
+                background: self.is_background(),
+            };
+            let retry_budget = self.stream_retry_budget();
+            let (retry_base, retry_cap) = self.stream_retry_backoff();
+            let step_retry_started = tokio::time::Instant::now();
+            let mut failed_attempts = 0u32;
+            // Forced compactions spent recovering this step from a provider
+            // context-overflow rejection; separate from the transient
+            // retry budget above so overflow never starves it (or vice versa).
+            let mut forced_compactions = 0u32;
+            let outcome = loop {
+                let call_id = new_call_id();
+                self.emit_model_call_started(&call_id, &model, protocol, turn_id)
+                    .await?;
+                let mut request = base_request.clone();
+                request.call_id = call_id.clone();
+                match self
+                    .stream_model_call(
+                        gateway.as_ref(),
+                        &call_id,
+                        &model,
+                        protocol,
+                        request,
+                        turn_id,
+                        cancel,
+                    )
+                    .await?
+                {
+                    Ok(outcome) => break outcome,
+                    Err(failure) => {
+                        // Provider says the request itself is too large:
+                        // force-compact and retry the same step (at most 2
+                        // per step), without touching the transient budget.
+                        if is_context_overflow(&failure.error)
+                            && forced_compactions < 2
+                            && !cancel.is_cancelled()
+                        {
+                            if let Some(item_id) = failure.partial_item_id {
+                                self.emit_internal(
+                                    SessionUpdate::ItemCompleted {
+                                        item_id,
+                                        kind: crate::session::item::KIND_AGENT_MESSAGE.to_string(),
+                                    },
+                                    Some(turn_id),
+                                )
+                                .await?;
+                            }
+                            forced_compactions = forced_compactions.saturating_add(1);
+                            match self
+                                .compact_if_needed(
+                                    gateway.clone(),
+                                    turn_id,
+                                    true,
+                                    cancel.child_token(),
+                                )
+                                .await
+                            {
+                                Ok(_) => {
+                                    let fresh_compaction = self.compaction()?;
+                                    let fresh_items = self.items()?;
+                                    base_request.system = context::build_system_snapshot(
+                                        &snapshot,
+                                        &fresh_items,
+                                        fresh_compaction.as_ref(),
+                                        true,
+                                    );
+                                    base_request.messages = context::build_messages(
+                                        self.workspace(),
+                                        &fresh_items,
+                                        fresh_compaction.as_ref(),
+                                    );
+                                    base_request.messages.extend(ephemeral.clone());
+                                    let fixed_system = snapshot.compose();
+                                    self.record_request_overhead(
+                                        fixed_system.len() as u64 + tools_bytes,
+                                    );
+                                }
+                                Err(error) => {
+                                    self.complete_item(Item::Note {
+                                        item_id: new_item_id(),
+                                        turn_id: turn_id.clone(),
+                                        text: format!(
+                                            "Compaction failed (nén ngữ cảnh thất bại): {error}. \
+                                             Continuing uncompacted."
+                                        ),
+                                    })
+                                    .await?;
+                                }
+                            }
+                            if cancel.is_cancelled() {
+                                return Ok(LoopEnd::Cancelled);
+                            }
+                            continue;
+                        }
+                        if let Some(budget) = retry_budget
+                            && failure.error.is_transient()
+                            && !cancel.is_cancelled()
+                        {
+                            if let Some(item_id) = failure.partial_item_id {
+                                self.emit_internal(
+                                    SessionUpdate::ItemCompleted {
+                                        item_id,
+                                        kind: crate::session::item::KIND_AGENT_MESSAGE.to_string(),
+                                    },
+                                    Some(turn_id),
+                                )
+                                .await?;
+                            }
+                            failed_attempts = failed_attempts.saturating_add(1);
+                            // Like the gateway, a provider Retry-After wins over
+                            // a shorter jittered back-off.
+                            let retry_after = match &failure.error {
+                                GatewayError::RateLimited { retry_after } => Some(*retry_after),
+                                GatewayError::Overloaded { retry_after } => *retry_after,
+                                _ => None,
+                            };
+                            let delay =
+                                stream_retry_backoff(retry_base, retry_cap, failed_attempts)
+                                    .max(retry_after.unwrap_or_default());
+                            if step_retry_started.elapsed().saturating_add(delay) <= budget {
+                                if !delay.is_zero() {
+                                    tokio::select! {
+                                        biased;
+                                        _ = cancel.cancelled() => return Ok(LoopEnd::Cancelled),
+                                        () = tokio::time::sleep(delay) => {}
+                                    }
+                                }
+                                if cancel.is_cancelled() {
+                                    return Ok(LoopEnd::Cancelled);
+                                }
+                                continue;
+                            }
+                        }
+                        self.complete_item(Item::Error {
+                            item_id: new_item_id(),
+                            turn_id: turn_id.clone(),
+                            message: failure.message.clone(),
+                        })
+                        .await?;
+                        if matches!(failure.error, GatewayError::BudgetExhausted) {
+                            return Ok(LoopEnd::BudgetExhausted(failure.message));
+                        }
+                        return Ok(LoopEnd::Failed(failure.message));
+                    }
+                }
+            };
+            let StreamModelOutcome { end, model: actual } = outcome;
+            if actual != model {
+                pinned_model = Some(actual);
+            }
+            if cancel.is_cancelled() {
+                return Ok(LoopEnd::Cancelled);
+            }
+            if let Some(options) = self.background_options()
+                && self.total_tokens_used() > options.token_limit
+            {
+                return Ok(LoopEnd::Failed(format!(
+                    "{BACKGROUND_TOKEN_CAP_MARKER} ({})",
+                    options.token_limit
+                )));
+            }
+            if end.tool_calls.is_empty() {
+                if !end.text_empty && !end.truncated {
+                    if self.steers_pending_or_close(turn_id)? {
+                        // G6 V6-B: có chỉ dẫn chờ đọc: chưa kết thúc lượt, ghi
+                        // lại và gọi model thêm một bước như bình thường.
+                        empty_or_truncated_streak = 0;
+                        step += 1;
+                        continue;
+                    }
+                    // M4 P4.3: finish pipeline autonomous — MỘT pipeline cho
+                    // bare text và submit (submit chặn ở `execute_one`):
+                    // submit nudge (một lần) → hard workflow → soft workflow
+                    // → review; mọi đường bounce đều có trần theo khóa
+                    // (hard 2, soft 1, review 2 tổng) và budget-final hạ cấp
+                    // xuống note rồi hoàn tất. Đường legacy bên dưới giữ
+                    // nguyên từng byte cho phiên không phải autonomous.
+                    if autonomous && max_steps.saturating_sub(step) >= 3 {
+                        let items_now = self.items()?;
+                        let task_prompt = latest_user_prompt(&items_now);
+                        let workflow = crate::workflow::workflow_state(
+                            &items_now,
+                            (!task_prompt.trim().is_empty()).then_some(task_prompt.as_str()),
+                        );
+                        let minutes_left = self
+                            .turn_deadline_secs()
+                            .map(|secs| secs.saturating_sub(turn_started.elapsed().as_secs()) / 60);
+                        let phase = crate::verification::budget_phase(step, max_steps);
+                        let budget_final = phase == Some(crate::verification::BudgetPhase::Final)
+                            || minutes_left.is_some_and(|mins| mins < 5);
+                        let budget_low = crate::verification::is_budget_low(minutes_left, phase);
+                        // Pipeline chỉ chốt khi đã có việc cần chốt trong
+                        // phiên (matrix hoặc production edit): lượt chỉ-đọc
+                        // autonomous không có gì để submit/review nên hoàn
+                        // tất như cũ, không bị bounce vì matrix chưa có.
+                        if !workflow.rows.is_empty() || workflow.first_edit_seq.is_some() {
+                            if crate::tools::submit::submit_nudge_due(
+                                self.submit_required(),
+                                submit_nudged,
+                            ) {
+                                submit_nudged = true;
+                                self.complete_item(Item::Note {
+                                    item_id: new_item_id(),
+                                    turn_id: turn_id.clone(),
+                                    text: SUBMIT_NUDGE_TEXT.to_string(),
+                                })
+                                .await?;
+                                step += 1;
+                                continue;
+                            }
+                            let blocks = workflow.finish_blocks(budget_final);
+                            let fired = blocks.iter().find(|block| {
+                                let cap = if block.hard {
+                                    crate::workflow::MAX_HARD_BOUNCES
+                                } else {
+                                    crate::workflow::MAX_SOFT_BOUNCES
+                                };
+                                finish_gate_state
+                                    .bounces
+                                    .get(&block.key)
+                                    .copied()
+                                    .unwrap_or(0)
+                                    < cap
+                            });
+                            if let Some(block) = fired {
+                                let (key, hard) = (block.key.clone(), block.hard);
+                                let note = workflow.finish_note(std::slice::from_ref(block));
+                                *finish_gate_state.bounces.entry(key).or_default() += 1;
+                                if hard {
+                                    hard_bounce_total = hard_bounce_total.saturating_add(1);
+                                } else {
+                                    soft_bounce_total = soft_bounce_total.saturating_add(1);
+                                }
+                                self.complete_item(Item::Note {
+                                    item_id: new_item_id(),
+                                    turn_id: turn_id.clone(),
+                                    text: note,
+                                })
+                                .await?;
+                                step += 1;
+                                continue;
+                            }
+                            // Rulings nằm trong final text chưa persist lúc gate
+                            // chạy ở các phase trước; items đã chứa assistant
+                            // message của lần trả lời này nên đọc từ đó.
+                            let final_text = last_assistant_text(&items_now, turn_id);
+                            let review_state = crate::verification::analyze_review_with_text(
+                                &items_now,
+                                turn_id,
+                                &final_text,
+                            );
+                            if let Some(note) = crate::verification::review_gate_block(
+                                &review_state,
+                                budget_low,
+                                review_fired_key.as_deref(),
+                                finish_gate_state.review_bounces,
+                            ) {
+                                review_fired_key = Some(review_state.key(budget_low));
+                                finish_gate_state.review_bounces =
+                                    finish_gate_state.review_bounces.saturating_add(1);
+                                self.complete_item(Item::Note {
+                                    item_id: new_item_id(),
+                                    turn_id: turn_id.clone(),
+                                    text: note,
+                                })
+                                .await?;
+                                step += 1;
+                                continue;
+                            }
+                            if budget_final {
+                                // Hạ cấp budget-final: chỉ hàng mở và test hỏng
+                                // mới còn chặn (đã tính ở `blocks`); mọi thứ bị
+                                // bỏ qua được ghi một note rồi hoàn tất.
+                                let kept: std::collections::BTreeSet<&str> =
+                                    blocks.iter().map(|block| block.key.as_str()).collect();
+                                let skipped: Vec<crate::workflow::FinishBlock> = workflow
+                                    .finish_blocks(false)
+                                    .into_iter()
+                                    .filter(|block| !kept.contains(block.key.as_str()))
+                                    .collect();
+                                let review_open = crate::verification::review_gate_note(
+                                    &review_state,
+                                    budget_low,
+                                )
+                                .is_some();
+                                if !skipped.is_empty() || review_open {
+                                    let mut text = String::from(
+                                        "Workflow gate (autonomous, budget-final downgrade): \
+                                     the following checks are skipped because the budget \
+                                     is final:\n",
+                                    );
+                                    if !skipped.is_empty() {
+                                        text.push_str(&workflow.finish_note(&skipped));
+                                    }
+                                    if review_open {
+                                        text.push_str(
+                                            "- Review gate not satisfied (budget-final).\n",
+                                        );
+                                    }
+                                    text.push_str("Do not describe skipped checks as passing.");
+                                    self.complete_item(Item::Note {
+                                        item_id: new_item_id(),
+                                        turn_id: turn_id.clone(),
+                                        text,
+                                    })
+                                    .await?;
+                                }
+                            }
+                        }
+                    }
+                    // Brief I finish gate: edits without a passing check
+                    // after them (or a masked last check) bounce the final
+                    // answer back once per exact stale set.
+                    else if self.finish_gate() && max_steps.saturating_sub(step) >= 3 {
+                        let analysis = crate::verification::analyze_turn(&self.items()?, turn_id);
+                        if analysis.has_edits
+                            && (!analysis.stale.is_empty() || analysis.last_masked)
+                            && finish_gate_fired_for.as_deref() != Some(analysis.stale.as_slice())
+                        {
+                            finish_gate_fired_for = Some(analysis.stale.clone());
+                            self.complete_item(Item::Note {
+                                item_id: new_item_id(),
+                                turn_id: turn_id.clone(),
+                                text: crate::verification::gate_note_text(
+                                    &analysis.stale,
+                                    analysis.last_masked,
+                                ),
+                            })
+                            .await?;
+                            step += 1;
+                            continue;
+                        }
+                    }
+                    if let Some(plan) = self.take_turn_plan(turn_id) {
+                        self.record_plan_proposed(plan, Some(turn_id)).await?;
+                    }
+                    return Ok(LoopEnd::Completed);
+                }
+                empty_or_truncated_streak += 1;
+                if empty_or_truncated_streak > MAX_CONSECUTIVE_EMPTY_NUDGES {
+                    return Ok(LoopEnd::EmptyResponseLimit(
+                        "Model vẫn trả lời rỗng hoặc bị cắt sau 3 lần nhắc tiếp.".to_string(),
+                    ));
+                }
+                self.persist_continue_nudge(turn_id, CONTINUE_NUDGE_TEXT.to_string())
+                    .await?;
+                step += 1;
+                continue;
+            }
+            empty_or_truncated_streak = 0;
+            // Brief I graceful cap: tool calls from the last step are ignored
+            // and the turn completes with the reply text instead of failing.
+            if is_last_step {
+                if let Some(plan) = self.take_turn_plan(turn_id) {
+                    self.record_plan_proposed(plan, Some(turn_id)).await?;
+                }
+                return Ok(LoopEnd::Completed);
+            }
+            let gate_ctx = {
+                let minutes_left = self
+                    .turn_deadline_secs()
+                    .map(|secs| secs.saturating_sub(turn_started.elapsed().as_secs()) / 60);
+                let phase = crate::verification::budget_phase(step, max_steps);
+                SubmitGateContext {
+                    budget_final: phase == Some(crate::verification::BudgetPhase::Final)
+                        || minutes_left.is_some_and(|mins| mins < 5),
+                    budget_low: crate::verification::is_budget_low(minutes_left, phase),
+                    bounces: finish_gate_state.bounces.clone(),
+                    review_bounces: finish_gate_state.review_bounces,
+                    review_fired_key: review_fired_key.clone(),
+                    consumed: std::sync::Mutex::new(Vec::new()),
+                }
+            };
+            let batch_end = self
+                .execute_tool_calls(
                     turn_id,
+                    &end.tool_calls,
                     cancel,
+                    &mut repeat_guard,
+                    autonomous,
+                    &gate_ctx,
                 )
                 .await?;
-            match stream {
-                Err(ModelFailure::Error(message)) => return Ok(LoopEnd::Failed(message)),
-                Err(ModelFailure::BudgetExhausted(message)) => {
-                    return Ok(LoopEnd::BudgetExhausted(message));
+            let consumed = std::mem::take(
+                &mut *gate_ctx
+                    .consumed
+                    .lock()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner),
+            );
+            for bounce in consumed {
+                match bounce {
+                    SubmitBounce::Block { key, hard } => {
+                        *finish_gate_state.bounces.entry(key).or_default() += 1;
+                        if hard {
+                            hard_bounce_total = hard_bounce_total.saturating_add(1);
+                        } else {
+                            soft_bounce_total = soft_bounce_total.saturating_add(1);
+                        }
+                    }
+                    SubmitBounce::Review { key } => {
+                        review_fired_key = Some(key);
+                        finish_gate_state.review_bounces =
+                            finish_gate_state.review_bounces.saturating_add(1);
+                    }
                 }
-                Ok(StreamModelOutcome { end, model: actual }) => {
-                    if actual != model {
-                        pinned_model = Some(actual);
+            }
+            match batch_end {
+                ToolBatchEnd::Continue => {
+                    if let Some(stop_reason) = self.take_hook_stop(turn_id) {
+                        if !stop_reason.trim().is_empty() {
+                            self.record_hook_context(turn_id, stop_reason).await?;
+                        }
+                        return Ok(LoopEnd::HookStopped);
+                    }
+                    // M4 P1.1/P4.3: kiểm tra ngưỡng nén ngay sau đợt tool,
+                    // trước model call kế tiếp; hỏng thì note và đi tiếp
+                    // không nén như đường cũ ở đầu step. Chỉ Autonomous
+                    // (L5): interactive giữ đúng nhịp nén cũ ở đầu step.
+                    if autonomous {
+                        post_batch_compact_tried = true;
+                        match self
+                            .compact_after_tool_batch(
+                                gateway.clone(),
+                                turn_id,
+                                cancel.child_token(),
+                            )
+                            .await
+                        {
+                            Ok(_) => {}
+                            Err(error) => {
+                                if cancel.is_cancelled() {
+                                    return Ok(LoopEnd::Cancelled);
+                                }
+                                self.complete_item(Item::Note {
+                                    item_id: new_item_id(),
+                                    turn_id: turn_id.clone(),
+                                    text: format!(
+                                        "Compaction failed (nén ngữ cảnh thất bại): {error}. \
+                                     Continuing uncompacted."
+                                    ),
+                                })
+                                .await?;
+                            }
+                        }
                     }
                     if cancel.is_cancelled() {
                         return Ok(LoopEnd::Cancelled);
                     }
-                    if let Some(options) = self.background_options()
-                        && self.total_tokens_used() > options.token_limit
-                    {
-                        return Ok(LoopEnd::Failed(format!(
-                            "{BACKGROUND_TOKEN_CAP_MARKER} ({})",
-                            options.token_limit
-                        )));
-                    }
-                    if end.tool_calls.is_empty() {
-                        if !end.text_empty && !end.truncated {
-                            if self.steers_pending_or_close(turn_id)? {
-                                // Có chỉ dẫn chờ đọc: chưa kết thúc lượt, ghi lại
-                                // và gọi model thêm một bước như bình thường.
-                                empty_or_truncated_streak = 0;
-                                step += 1;
-                                continue;
-                            }
-                            if let Some(plan) = self.take_turn_plan(turn_id) {
-                                self.record_plan_proposed(plan, Some(turn_id)).await?;
-                            }
-                            return Ok(LoopEnd::Completed);
-                        }
-                        empty_or_truncated_streak += 1;
-                        if empty_or_truncated_streak > MAX_CONSECUTIVE_EMPTY_NUDGES {
-                            return Ok(LoopEnd::EmptyResponseLimit(
-                                "Model vẫn trả lời rỗng hoặc bị cắt sau 3 lần nhắc tiếp."
-                                    .to_string(),
-                            ));
-                        }
-                        self.persist_continue_nudge(turn_id, CONTINUE_NUDGE_TEXT.to_string())
-                            .await?;
-                        step += 1;
-                        continue;
-                    }
-                    empty_or_truncated_streak = 0;
-                    match self
-                        .execute_tool_calls(turn_id, &end.tool_calls, cancel)
-                        .await?
-                    {
-                        ToolBatchEnd::Continue => {
-                            if let Some(stop_reason) = self.take_hook_stop(turn_id) {
-                                if !stop_reason.trim().is_empty() {
-                                    self.record_hook_context(turn_id, stop_reason).await?;
-                                }
-                                return Ok(LoopEnd::HookStopped);
-                            }
-                        }
-                        ToolBatchEnd::Cancelled => return Ok(LoopEnd::Cancelled),
-                    }
                 }
+                ToolBatchEnd::Cancelled => return Ok(LoopEnd::Cancelled),
             }
             step += 1;
         }
@@ -516,9 +1038,18 @@ impl Session {
         G: ModelGateway + Send + Sync + 'static,
     {
         let started = windagent_store::now_ms();
+        // M4 P1.5: chụp kích thước request + số result đã che của call này
+        // trước khi stream (projection state đã được cập nhật lúc dựng
+        // messages ở drive_turn).
+        let context_tokens = self.estimated_request_tokens().unwrap_or(0);
+        let masked_results = self
+            .projection_state()
+            .map(|state| u64::try_from(state.masked_seqs.len()).unwrap_or(u64::MAX))
+            .unwrap_or(0);
         let mut first_byte_ms = None;
         let mut effective_model = model.clone();
         let assistant_item_id = new_item_id();
+        let mut streamed_ui_item = false;
         let mut text = String::new();
         let mut reasoning = String::new();
         let mut signature = None;
@@ -580,6 +1111,7 @@ impl Session {
                                 None => delta,
                             };
                             if !visible.is_empty() {
+                                streamed_ui_item = true;
                                 self.emit_internal(
                                     SessionUpdate::AgentMessageChunk {
                                         item_id: assistant_item_id.clone(),
@@ -595,6 +1127,7 @@ impl Session {
                             if sig.is_some() {
                                 signature = sig;
                             }
+                            streamed_ui_item = true;
                             self.emit_internal(
                                 SessionUpdate::AgentReasoningChunk {
                                     item_id: assistant_item_id.clone(),
@@ -637,19 +1170,17 @@ impl Session {
                         }
                     },
                     Some(Err(error)) => {
-                        let budget_exhausted =
-                            matches!(error, windagent_gateway::GatewayError::BudgetExhausted);
+                        let budget_exhausted = matches!(error, GatewayError::BudgetExhausted);
+                        // Tokens billed by a failed attempt still count toward the
+                        // session totals (and background token caps) when retried.
+                        if let Some(seen) = usage {
+                            self.record_model_usage(seen.input, seen.output);
+                        }
                         let message = if budget_exhausted {
                             error.to_string()
                         } else {
                             format!("Provider trả lỗi: {error}")
                         };
-                        self.complete_item(Item::Error {
-                            item_id: new_item_id(),
-                            turn_id: turn_id.clone(),
-                            message: message.clone(),
-                        })
-                        .await?;
                         self.persist_model_call_finished(
                             call_id,
                             &effective_model,
@@ -661,14 +1192,16 @@ impl Session {
                                 started,
                                 ended: windagent_store::now_ms(),
                                 first_byte_ms,
+                                context_tokens,
+                                masked_results,
                             },
                             turn_id,
                         )
                         .await?;
-                        return Ok(Err(if budget_exhausted {
-                            ModelFailure::BudgetExhausted(message)
-                        } else {
-                            ModelFailure::Error(message)
+                        return Ok(Err(ModelFailure {
+                            error,
+                            message,
+                            partial_item_id: streamed_ui_item.then_some(assistant_item_id),
                         }));
                     }
                 },
@@ -782,6 +1315,8 @@ impl Session {
             started,
             ended: windagent_store::now_ms(),
             first_byte_ms,
+            context_tokens,
+            masked_results,
         };
         self.persist_model_call_finished(call_id, &effective_model, protocol, &report, turn_id)
             .await?;
@@ -795,11 +1330,83 @@ impl Session {
         }))
     }
 
+    /// Kiểm tra `submit` qua MỘT finish pipeline dùng chung với bare text
+    /// (M4 P4.3/L4): trả rejection text khi còn blocker chưa hết trần, `None`
+    /// khi submit được thực thi tiếp (validation riêng của tool — diff,
+    /// known_failures — vẫn chạy ở `tools::submit`). Rulings đọc từ
+    /// `summary` vì đó là text cuối lúc submit. Mỗi lần từ chối được ghi vào
+    /// `gate_ctx.consumed` để tính chung trần bounce với bare text.
+    fn autonomous_submit_rejection(
+        &self,
+        turn_id: &TurnId,
+        args: &Value,
+        gate_ctx: &SubmitGateContext,
+    ) -> Result<Option<String>, SessionError> {
+        let items = self.items()?;
+        let task_prompt = latest_user_prompt(&items);
+        let workflow = crate::workflow::workflow_state(
+            &items,
+            (!task_prompt.trim().is_empty()).then_some(task_prompt.as_str()),
+        );
+        // Chưa có matrix lẫn production edit: để validation riêng của tool
+        // submit từ chối (checklist không khớp) thay vì chặn ở pipeline.
+        if workflow.rows.is_empty() && workflow.first_edit_seq.is_none() {
+            return Ok(None);
+        }
+        for block in workflow.finish_blocks(gate_ctx.budget_final) {
+            let cap = if block.hard {
+                crate::workflow::MAX_HARD_BOUNCES
+            } else {
+                crate::workflow::MAX_SOFT_BOUNCES
+            };
+            if gate_ctx.bounces.get(&block.key).copied().unwrap_or(0) < cap {
+                gate_ctx
+                    .consumed
+                    .lock()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner)
+                    .push(SubmitBounce::Block {
+                        key: block.key.clone(),
+                        hard: block.hard,
+                    });
+                return Ok(Some(format!(
+                    "Submit rejected (the turn is not finished). Fix this, then call submit again:\n{}",
+                    workflow.finish_note(std::slice::from_ref(&block))
+                )));
+            }
+        }
+        let summary = args
+            .get("summary")
+            .and_then(Value::as_str)
+            .unwrap_or_default();
+        let review_state = crate::verification::analyze_review_with_text(&items, turn_id, summary);
+        if let Some(note) = crate::verification::review_gate_block(
+            &review_state,
+            gate_ctx.budget_low,
+            gate_ctx.review_fired_key.as_deref(),
+            gate_ctx.review_bounces,
+        ) {
+            gate_ctx
+                .consumed
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .push(SubmitBounce::Review {
+                    key: review_state.key(gate_ctx.budget_low),
+                });
+            return Ok(Some(format!(
+                "Submit rejected (the turn is not finished). Fix this, then call submit again:\n{note}"
+            )));
+        }
+        Ok(None)
+    }
+
     async fn execute_tool_calls(
         self: &Arc<Self>,
         turn_id: &TurnId,
         calls: &[(PersistedToolCall, Option<String>)],
         cancel: &CancellationToken,
+        repeat_guard: &mut crate::repeat_guard::RepeatGuard,
+        autonomous: bool,
+        gate_ctx: &SubmitGateContext,
     ) -> Result<ToolBatchEnd, SessionError> {
         let mut runtimes = Vec::with_capacity(calls.len());
         for (call, raw_memory_args) in calls {
@@ -854,22 +1461,68 @@ impl Session {
                 self.request_hook_stop(turn_id, reason);
                 return Ok(ToolBatchEnd::Continue);
             }
-            let (end, parallel) = tool_group_end(&runtimes, index);
-            let results = if parallel {
-                let futures = runtimes[index..end]
-                    .iter()
-                    .map(|runtime| self.execute_one(turn_id, runtime, cancel));
-                futures_util::future::join_all(futures).await
-            } else {
-                vec![self.execute_one(turn_id, &runtimes[index], cancel).await]
-            };
-            for result in results {
+            let (end, _parallel) = tool_group_end(&runtimes, index);
+            // M4 P4.3: repetition guard (chỉ Autonomous, L5) quan sát theo
+            // thứ tự model ngay trước khi nhóm chạy; lời gọi bị block trả
+            // error tool result thay vì thực thi, warn để lại Note sau đó.
+            let decisions: Vec<crate::repeat_guard::RepeatDecision> = runtimes[index..end]
+                .iter()
+                .map(|runtime| {
+                    if autonomous && runtime.tool.is_some() {
+                        match &runtime.args {
+                            Ok(args) => repeat_guard.observe(&runtime.call.tool, args),
+                            Err(_) => crate::repeat_guard::RepeatDecision::Allow,
+                        }
+                    } else {
+                        crate::repeat_guard::RepeatDecision::Allow
+                    }
+                })
+                .collect();
+            type BoxedResult<'a> =
+                futures_util::future::BoxFuture<'a, Result<ToolRunResult, SessionError>>;
+            let mut futures: Vec<BoxedResult<'_>> = Vec::with_capacity(end - index);
+            for (runtime, decision) in runtimes[index..end].iter().zip(&decisions) {
+                if decision.is_block() {
+                    let blocked = ToolRunResult {
+                        call: runtime.call.clone(),
+                        tool_name: runtime.call.tool.clone(),
+                        outcome: ToolOutcome::error(decision.message()),
+                    };
+                    futures.push(Box::pin(async { Ok(blocked) }));
+                } else {
+                    futures.push(Box::pin(
+                        self.execute_one(turn_id, runtime, cancel, gate_ctx),
+                    ));
+                }
+            }
+            let results = futures_util::future::join_all(futures).await;
+            let mut edit_succeeded = false;
+            for (result, decision) in results.into_iter().zip(&decisions) {
                 let result = result?;
                 if result.outcome.cancelled {
                     self.emit_tool_cancelled(turn_id, &result.call).await?;
                     return Ok(ToolBatchEnd::Cancelled);
                 }
+                if matches!(
+                    result.tool_name.as_str(),
+                    "edit" | "write_file" | "apply_patch"
+                ) && !result.outcome.is_error
+                {
+                    edit_succeeded = true;
+                }
                 self.append_tool_result(turn_id, &result).await?;
+                if matches!(decision, crate::repeat_guard::RepeatDecision::Warn { .. }) {
+                    self.complete_item(Item::Note {
+                        item_id: new_item_id(),
+                        turn_id: turn_id.clone(),
+                        text: decision.message(),
+                    })
+                    .await?;
+                }
+            }
+            // Reset-on-edit: sửa thành công mở đường mới cho guard (P2.5).
+            if edit_succeeded {
+                repeat_guard.reset();
             }
             index = end;
         }
@@ -900,6 +1553,7 @@ impl Session {
         turn_id: &TurnId,
         runtime: &CallRuntime,
         cancel: &CancellationToken,
+        gate_ctx: &SubmitGateContext,
     ) -> Result<ToolRunResult, SessionError> {
         let args = match &runtime.args {
             Ok(args) => args,
@@ -931,6 +1585,11 @@ impl Session {
             bash_job_only_approved: false,
             vm: self.vm_exec(),
         };
+        let workspace_args = match base_ctx.workspace_args(&runtime.call.tool, args) {
+            Ok(args) => args,
+            Err(error) => return Ok(tool_result(runtime, ToolOutcome::error(error))),
+        };
+        let args = workspace_args.as_ref();
         let actions = match tool.actions(args, &base_ctx) {
             Ok(actions) => actions,
             Err(error) => {
@@ -960,6 +1619,29 @@ impl Session {
         ) {
             release_spawn_claim(self, &runtime.call.tool, args);
             return Ok(tool_result(runtime, ToolOutcome::error(reason)));
+        }
+        // M4 P4.3 gates (chỉ Autonomous, ngay sau mode gate): pre-edit chặn
+        // production edit khi chưa có matrix; submit đi qua cùng finish
+        // pipeline như bare text (rejection là tool result và tính vào
+        // cùng trần bounce theo khóa, nên submit lặp lại luôn kết thúc).
+        if session_mode == windagent_protocol::v3::SessionMode::Autonomous {
+            if crate::workflow::is_production_edit(&runtime.call.tool, args) {
+                let items_now = self.items()?;
+                let task_prompt = latest_user_prompt(&items_now);
+                let workflow = crate::workflow::workflow_state(
+                    &items_now,
+                    (!task_prompt.trim().is_empty()).then_some(task_prompt.as_str()),
+                );
+                if let Some(message) = workflow.edit_gate() {
+                    return Ok(tool_result(runtime, ToolOutcome::error(message)));
+                }
+            }
+            if runtime.call.tool == "submit"
+                && let Some(rejection) =
+                    self.autonomous_submit_rejection(turn_id, args, gate_ctx)?
+            {
+                return Ok(tool_result(runtime, ToolOutcome::error(rejection)));
+            }
         }
         let configured_hook = self.configured_tool_hook_runner();
         // A configured hook can write even when the tool itself is read-only.
@@ -1540,12 +2222,75 @@ fn safe(value: u64) -> SafeU64 {
     SafeU64::saturating(value)
 }
 
+/// True when the provider rejected the request as too large for the model
+/// context window: an HTTP 400 (or 413) client error whose body says the
+/// context/prompt is too long. This class is recoverable by compaction;
+/// every other client error is not.
+pub(crate) fn is_context_overflow(error: &GatewayError) -> bool {
+    let GatewayError::Client { status, body } = error else {
+        return false;
+    };
+    if *status != 400 && *status != 413 {
+        return false;
+    }
+    let body = body.to_ascii_lowercase();
+    [
+        "context length",
+        "context_length",
+        "context window",
+        "maximum context",
+        "max context",
+        "too long",
+        "too many tokens",
+        "maximum tokens",
+        "max_tokens",
+        "max tokens",
+    ]
+    .iter()
+    .any(|needle| body.contains(needle))
+}
+
+/// Serialized size of tool specs in bytes (name + description + JSON schema),
+/// used as part of the fixed request overhead.
+fn tool_specs_bytes(tools: &[windagent_gateway::ToolSpec]) -> u64 {
+    tools
+        .iter()
+        .map(|tool| {
+            let parameters = serde_json::to_string(&tool.parameters)
+                .map(|serialized| serialized.len())
+                .unwrap_or(0);
+            tool.name.len() + tool.description.len() + parameters
+        })
+        .sum::<usize>() as u64
+}
+
 /// Collects a summary from a model call, ignoring non-text events.
 pub(crate) async fn collect_summary<G>(
     gateway: &G,
     request: ModelRequest,
     cancel: &CancellationToken,
 ) -> Result<String, String>
+where
+    G: ModelGateway + ?Sized,
+{
+    collect_summary_typed(gateway, request, cancel)
+        .await
+        .map_err(|error| {
+            if matches!(error, GatewayError::Cancelled) {
+                "cancelled".to_string()
+            } else {
+                error.to_string()
+            }
+        })
+}
+
+/// Typed variant of [`collect_summary`] so callers can tell a
+/// context-overflow rejection (recoverable by shrinking) from other errors.
+pub(crate) async fn collect_summary_typed<G>(
+    gateway: &G,
+    request: ModelRequest,
+    cancel: &CancellationToken,
+) -> Result<String, GatewayError>
 where
     G: ModelGateway + ?Sized,
 {
@@ -1557,9 +2302,9 @@ where
                 None => break,
                 Some(Ok(ModelEvent::TextDelta(delta))) => text.push_str(&delta),
                 Some(Ok(_)) => {}
-                Some(Err(error)) => return Err(error.to_string()),
+                Some(Err(error)) => return Err(error),
             },
-            () = cancel.cancelled() => return Err("cancelled".to_string()),
+            () = cancel.cancelled() => return Err(GatewayError::Cancelled),
         }
     }
     Ok(text)
@@ -1585,6 +2330,23 @@ fn turn_user_prompt(items: &[(u64, Item)], turn_id: &TurnId) -> Option<String> {
         }
         _ => None,
     })
+}
+
+/// Text của assistant message gần nhất của lượt (final text vừa persist sau
+/// model call, chứa rulings review khi có) cho review gate lúc finish.
+fn last_assistant_text(items: &[(u64, Item)], turn_id: &TurnId) -> String {
+    items
+        .iter()
+        .rev()
+        .find_map(|(_, item)| match item {
+            Item::AssistantMessage {
+                turn_id: item_turn,
+                text,
+                ..
+            } if item_turn == turn_id => Some(text.clone()),
+            _ => None,
+        })
+        .unwrap_or_default()
 }
 
 fn latest_user_prompt(items: &[(u64, Item)]) -> String {
@@ -1755,4 +2517,72 @@ fn partial_open_suffix_len(text: &str) -> usize {
         }
     }
     0
+}
+
+fn stream_retry_backoff(base: Duration, cap: Duration, attempt: u32) -> Duration {
+    let shift = attempt.saturating_sub(1).min(30);
+    let ceiling_ns = base
+        .as_nanos()
+        .saturating_mul(1u128 << shift)
+        .min(cap.as_nanos())
+        .min(u128::from(u64::MAX));
+    if ceiling_ns == 0 {
+        return Duration::ZERO;
+    }
+    let jitter_ns = u128::from(jitter_u64()) % ceiling_ns.saturating_add(1);
+    Duration::from_nanos(u64::try_from(jitter_ns).unwrap_or(u64::MAX))
+}
+
+fn jitter_u64() -> u64 {
+    static COUNTER: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+    let nanos = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|duration| duration.as_nanos())
+        .unwrap_or(0);
+    let seq = COUNTER.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    let mut z = (nanos as u64) ^ ((nanos >> 64) as u64) ^ seq.wrapping_mul(0x9E37_79B9_7F4A_7C15);
+    z = (z ^ (z >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
+    z = (z ^ (z >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
+    z ^ (z >> 31)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn client(status: u16, body: &str) -> GatewayError {
+        GatewayError::Client {
+            status,
+            body: body.to_string(),
+        }
+    }
+
+    #[test]
+    fn context_overflow_matches_only_400_client_errors_about_length() {
+        assert!(is_context_overflow(&client(
+            400,
+            "This model's maximum context length is 128000 tokens"
+        )));
+        assert!(is_context_overflow(&client(
+            400,
+            "prompt is too long: 152345 tokens > 128000 maximum tokens"
+        )));
+        assert!(is_context_overflow(&client(
+            413,
+            "request exceeds max_tokens for this model"
+        )));
+        assert!(!is_context_overflow(&client(
+            400,
+            "invalid argument: empty messages"
+        )));
+        assert!(!is_context_overflow(&client(
+            500,
+            "context length exceeded"
+        )));
+        assert!(!is_context_overflow(&GatewayError::Server { status: 500 }));
+        assert!(!is_context_overflow(&GatewayError::RateLimited {
+            retry_after: Duration::from_secs(5)
+        }));
+        assert!(!is_context_overflow(&GatewayError::Timeout));
+    }
 }
