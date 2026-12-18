@@ -6,7 +6,7 @@ use std::time::Duration;
 use reqwest::Client;
 use serde_json::{Map, Value, json};
 use tokio_util::sync::CancellationToken;
-use windagent_protocol::v3::AuthKind;
+use windagent_protocol::v3::Protocol;
 use zeroize::Zeroizing;
 
 use crate::error::GatewayError;
@@ -18,26 +18,25 @@ use crate::types::{
 
 use super::{Flow, drive_sse, parse_json, provider_error, send};
 
+#[allow(clippy::too_many_arguments)]
 pub(crate) async fn stream(
     client: &Client,
     provider: &Provider,
     request: &ModelRequest,
     key: Zeroizing<String>,
+    opencode_session: Option<&str>,
     idle: Duration,
     cancel: &CancellationToken,
     emit: &mut (dyn FnMut(ModelEvent) + Send),
 ) -> Result<(), GatewayError> {
     let body = request_body(request);
     let url = provider.gemini_stream_url(request.model.model_id.as_str());
-    let mut builder = client.post(url).json(&body);
-    if !key.is_empty() {
-        builder = match provider.auth {
-            AuthKind::Bearer => builder.bearer_auth(key.as_str()),
-            AuthKind::XApiKey => builder.header("x-api-key", key.as_str()),
-            AuthKind::XGoogApiKey => builder.header("x-goog-api-key", key.as_str()),
-            AuthKind::None => builder,
-        };
-    }
+    let builder = provider.apply_inference_headers(
+        client.post(url).json(&body),
+        Protocol::GeminiGenerateContent,
+        key.as_str(),
+        opencode_session,
+    );
     drop(key);
     let response = send(builder, idle, cancel).await?;
     let mut state = GeminiState::default();
@@ -105,7 +104,7 @@ pub fn request_body(request: &ModelRequest) -> Value {
     Value::Object(body)
 }
 
-fn encode_contents(messages: &[Message]) -> Vec<Value> {
+pub(crate) fn encode_contents(messages: &[Message]) -> Vec<Value> {
     let mut tool_names: HashMap<String, String> = HashMap::new();
     let mut converted: Vec<Value> = Vec::new();
     for message in messages {
@@ -243,7 +242,7 @@ fn parse_args_object(raw: &str) -> Value {
     }
 }
 
-fn encode_tools(tools: &[ToolSpec]) -> Value {
+pub(crate) fn encode_tools(tools: &[ToolSpec]) -> Value {
     let declarations: Vec<Value> = tools
         .iter()
         .map(|tool| {
@@ -424,10 +423,13 @@ impl GeminiState {
     }
 }
 
-fn parse_usage(value: Option<&Value>) -> Option<Usage> {
+pub(crate) fn parse_usage(value: Option<&Value>) -> Option<Usage> {
     let map = value?.as_object()?;
     let input = map.get("promptTokenCount").and_then(Value::as_u64);
-    let output = map.get("candidatesTokenCount").and_then(Value::as_u64);
+    let output = map
+        .get("candidatesTokenCount")
+        .or_else(|| map.get("responseTokenCount"))
+        .and_then(Value::as_u64);
     let reasoning = map.get("thoughtsTokenCount").and_then(Value::as_u64);
     let cache_read = map.get("cachedContentTokenCount").and_then(Value::as_u64);
     if input.is_none() && output.is_none() && reasoning.is_none() && cache_read.is_none() {

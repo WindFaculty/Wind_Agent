@@ -6,7 +6,7 @@ use std::time::Duration;
 use reqwest::Client;
 use serde_json::{Map, Value, json};
 use tokio_util::sync::CancellationToken;
-use windagent_protocol::v3::AuthKind;
+use windagent_protocol::v3::Protocol;
 use zeroize::Zeroizing;
 
 use crate::error::GatewayError;
@@ -18,25 +18,24 @@ use crate::types::{
 
 use super::{Flow, drive_sse, parse_json, provider_error, send};
 
+#[allow(clippy::too_many_arguments)]
 pub(crate) async fn stream(
     client: &Client,
     provider: &Provider,
     request: &ModelRequest,
     key: Zeroizing<String>,
+    opencode_session: Option<&str>,
     idle: Duration,
     cancel: &CancellationToken,
     emit: &mut (dyn FnMut(ModelEvent) + Send),
 ) -> Result<(), GatewayError> {
     let body = request_body(request);
-    let mut builder = client.post(provider.responses_url()).json(&body);
-    if !key.is_empty() {
-        builder = match provider.auth {
-            AuthKind::Bearer => builder.bearer_auth(key.as_str()),
-            AuthKind::XApiKey => builder.header("x-api-key", key.as_str()),
-            AuthKind::XGoogApiKey => builder.header("x-goog-api-key", key.as_str()),
-            AuthKind::None => builder,
-        };
-    }
+    let builder = provider.apply_inference_headers(
+        client.post(provider.responses_url()).json(&body),
+        Protocol::OpenaiResponses,
+        key.as_str(),
+        opencode_session,
+    );
     drop(key);
     let response = send(builder, idle, cancel).await?;
     let mut state = ResponseState::default();

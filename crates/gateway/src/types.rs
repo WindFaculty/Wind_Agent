@@ -211,6 +211,17 @@ pub trait ModelGateway {
         cancel: CancellationToken,
     ) -> impl Stream<Item = Result<ModelEvent, GatewayError>> + Send + 'static;
 
+    /// Starts a model call with session/turn attribution metadata (used by the
+    /// agent loop for usage tracking and OpenCode `x-opencode-session` headers).
+    fn stream_with_meta(
+        &self,
+        req: ModelRequest,
+        _meta: crate::scheduler::CallMeta,
+        cancel: CancellationToken,
+    ) -> impl Stream<Item = Result<ModelEvent, GatewayError>> + Send + 'static {
+        self.stream(req, cancel)
+    }
+
     /// Resolves `ModelRef::auto()` before the first model call of a turn.
     fn resolve_auto(
         &self,

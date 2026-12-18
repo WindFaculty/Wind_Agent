@@ -24,6 +24,7 @@ rust-version = "1.97"
 publish = false
 
 [workspace.dependencies]
+async-tungstenite = { version = "=0.32.1", features = ["tokio-runtime", "tokio-rustls-webpki-roots"] }
 axum = "=0.8.9"
 chromiumoxide = "=0.9.1"
 encoding_rs = "=0.8.44"

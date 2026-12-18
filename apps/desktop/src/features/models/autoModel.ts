@@ -14,9 +14,10 @@ export const DEFAULT_AUTO_DEADLINE_MS = 400;
 export const AUTO_DEADLINE_MIN_MS = 50;
 export const AUTO_DEADLINE_MAX_MS = 5000;
 
-/** Gateway defaults; the protocol does not expose a decision-model catalogue yet. */
+/** Gateway defaults for decision backends. */
 export const OPENROUTER_DECISION_DEFAULT = "perplexity/pplx-decider-v1.3:free";
 export const GEMINI_DECISION_DEFAULT = "gemini-decision-1";
+export const GEMINI_DECISION_MODELS = [GEMINI_DECISION_DEFAULT, "gemini-decision-2"] as const;
 
 export const DEFAULT_ROUTING: RoutingSettings = {
   free_first: true,
@@ -101,9 +102,18 @@ export function classifierOptions(
   openrouter.set(OPENROUTER_DECISION_DEFAULT, OPENROUTER_DECISION_DEFAULT);
   const gemini = new Map<string, string>();
   for (const model of models) {
-    if (model.provider_id === "gemini") gemini.set(model.model_id, model.display_name);
+    if (model.protocol === "gemini_decisions") {
+      gemini.set(model.model_id, model.display_name);
+    }
   }
-  gemini.set(GEMINI_DECISION_DEFAULT, GEMINI_DECISION_DEFAULT);
+  for (const id of GEMINI_DECISION_MODELS) {
+    if (!gemini.has(id)) gemini.set(id, id);
+  }
+  for (const model of models) {
+    if (model.provider_id === "gemini" && !gemini.has(model.model_id)) {
+      gemini.set(model.model_id, model.display_name);
+    }
+  }
   const group = (
     backend: DecisionBackend,
     entries: Map<string, string>,
@@ -200,7 +210,7 @@ export function modelChoices(
 ): ModelChoice[] {
   const added = new Set(list.map(modelRefKey));
   return models
-    .filter((model) => !added.has(modelRefKey(model)))
+    .filter((model) => model.protocol !== "gemini_decisions" && !added.has(modelRefKey(model)))
     .map((model) => ({
       value: modelRefKey(model),
       label: model.display_name,

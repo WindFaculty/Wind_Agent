@@ -141,6 +141,10 @@
   --brand-color: light-dark(#244ae2, #75a2ff);
   --mark: url("../assets/providers/exa.svg");
 }
+.provider-logo[data-brand="opencode"] {
+  --brand-color: light-dark(#18181b, #f4f4f5);
+  --mark: url("../assets/providers/opencode.svg");
+}
 
 /* Provider and local model management */
 .provider-list { list-style: none; padding: 0; margin: 8px 0 0; }

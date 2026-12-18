@@ -1586,6 +1586,9 @@ pub fn protocol_of(
     state: &HostState,
     reference: &ModelRef,
 ) -> Option<windagent_protocol::v3::Protocol> {
+    if let Some(entry) = catalog_entry(state, reference) {
+        return Some(entry.protocol);
+    }
     state
         .gateway
         .providers()

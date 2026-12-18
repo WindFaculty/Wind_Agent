@@ -5,15 +5,18 @@ use std::sync::{Arc, Mutex};
 use axum::Router;
 use axum::body::{Body, Bytes};
 use axum::extract::State;
+use axum::extract::ws::{Message as WsMessage, WebSocket, WebSocketUpgrade};
 use axum::http::{HeaderMap, StatusCode, header};
 use axum::response::Response;
 use axum::routing::{get, post};
 use common::{RecordingSink, TempDir, collect};
+use futures_util::StreamExt;
 use serde_json::{Value, json};
 use tokio_util::sync::CancellationToken;
 use windagent_gateway::{
-    FinishReason, Gateway, GatewayConfig, MemoryCredentials, Message, ModelEvent, ModelRequest,
-    NoopUsageSink, Part, Provider, ReasoningEffort, Role, ToolChoice, ToolKindIr, ToolSpec,
+    AutoResolveInput, FinishReason, Gateway, GatewayConfig, GatewayError, MemoryCredentials,
+    Message, ModelEvent, ModelRequest, NoopUsageSink, Part, Provider, ReasoningEffort, Role,
+    ToolChoice, ToolKindIr, ToolSpec,
 };
 use windagent_protocol::v3::{AuthKind, CallId, ModelId, ModelRef, Protocol, ProviderId};
 
@@ -421,6 +424,1107 @@ async fn multi_protocol_provider_falls_back_on_404_405_and_persists_all_protocol
     let records = usage.records();
     assert_eq!(records.len(), 1);
     assert_eq!(records[0].protocol, Some(Protocol::AnthropicMessages));
+
+    task.abort();
+}
+
+#[derive(Clone, Default)]
+struct OpenCodeCapture {
+    hits: Arc<Mutex<Vec<(String, Option<String>, Option<String>, Option<String>)>>>,
+}
+
+impl OpenCodeCapture {
+    fn record(&self, label: String, headers: &HeaderMap) {
+        let auth = headers
+            .get(header::AUTHORIZATION)
+            .or_else(|| headers.get("x-api-key"))
+            .or_else(|| headers.get("x-goog-api-key"))
+            .and_then(|v| v.to_str().ok())
+            .map(str::to_string);
+        let session = headers
+            .get("x-opencode-session")
+            .and_then(|v| v.to_str().ok())
+            .map(str::to_string);
+        let ua = headers
+            .get(header::USER_AGENT)
+            .and_then(|v| v.to_str().ok())
+            .map(str::to_string);
+        self.hits.lock().unwrap().push((label, auth, session, ua));
+    }
+}
+
+fn chat_sse(text: &str) -> Response {
+    let payload = format!(
+        "data: {}\n\ndata: {}\n\ndata: [DONE]\n\n",
+        json!({
+            "id": "chatcmpl-oc",
+            "model": "kimi-k3",
+            "choices": [{ "index": 0, "delta": { "content": text } }]
+        }),
+        json!({
+            "id": "chatcmpl-oc",
+            "choices": [{ "index": 0, "delta": {}, "finish_reason": "stop" }],
+            "usage": { "prompt_tokens": 5, "completion_tokens": 2 }
+        }),
+    );
+    Response::builder()
+        .status(StatusCode::OK)
+        .header(header::CONTENT_TYPE, "text/event-stream")
+        .body(Body::from(payload))
+        .unwrap()
+}
+
+fn responses_sse(text: &str) -> Response {
+    let payload = format!(
+        "event: response.created\ndata: {}\n\nevent: response.output_text.delta\ndata: {}\n\nevent: response.completed\ndata: {}\n\n",
+        json!({ "type": "response.created", "response": { "id": "resp-oc", "model": "gpt-6-luna" } }),
+        json!({ "type": "response.output_text.delta", "delta": text }),
+        json!({
+            "type": "response.completed",
+            "response": {
+                "id": "resp-oc",
+                "status": "completed",
+                "output": [],
+                "usage": { "input_tokens": 6, "output_tokens": 3 }
+            }
+        }),
+    );
+    Response::builder()
+        .status(StatusCode::OK)
+        .header(header::CONTENT_TYPE, "text/event-stream")
+        .body(Body::from(payload))
+        .unwrap()
+}
+
+fn messages_sse(text: &str) -> Response {
+    let payload = format!(
+        "event: message_start\ndata: {}\n\nevent: content_block_delta\ndata: {}\n\nevent: message_delta\ndata: {}\n\nevent: message_stop\ndata: {}\n\n",
+        json!({ "type": "message_start", "message": { "id": "msg-oc", "model": "qwen4-max", "usage": { "input_tokens": 7, "output_tokens": 0 } } }),
+        json!({ "type": "content_block_delta", "index": 0, "delta": { "type": "text_delta", "text": text } }),
+        json!({ "type": "message_delta", "delta": { "stop_reason": "end_turn" }, "usage": { "output_tokens": 4 } }),
+        json!({ "type": "message_stop" }),
+    );
+    Response::builder()
+        .status(StatusCode::OK)
+        .header(header::CONTENT_TYPE, "text/event-stream")
+        .body(Body::from(payload))
+        .unwrap()
+}
+
+fn gemini_sse(text: &str) -> Response {
+    sse_response(&[
+        json!({
+            "responseId": "gem-oc",
+            "modelVersion": "gemini-4-argon",
+            "candidates": [{
+                "content": { "role": "model", "parts": [{ "text": text }] },
+                "finishReason": "STOP"
+            }],
+            "usageMetadata": { "promptTokenCount": 8, "candidatesTokenCount": 5 }
+        })
+        .to_string(),
+    ])
+}
+
+#[tokio::test]
+async fn opencode_go_routes_each_model_directly_to_native_protocol_with_headers() {
+    let capture = OpenCodeCapture::default();
+    let app = Router::new()
+        .route(
+            "/inference/go/v1/models",
+            get(|State(cap): State<OpenCodeCapture>, headers: HeaderMap| async move {
+                cap.record("GET /inference/go/v1/models".into(), &headers);
+                Response::builder()
+                    .status(StatusCode::OK)
+                    .header(header::CONTENT_TYPE, "application/json")
+                    .body(Body::from(
+                        json!({
+                            "data": [
+                                { "id": "kimi-k3", "name": "Kimi K3" },
+                                { "id": "gpt-6-luna", "name": "GPT-6 Luna" },
+                                { "id": "qwen4-max", "name": "Qwen4 Max" },
+                                { "id": "minimax-m3", "name": "MiniMax-M3" },
+                                { "id": "gemini-4-argon", "name": "Gemini 4 Argon" },
+                                { "id": "subq-savant-1.4-free", "name": "SubQ Savant 1.4 Free" }
+                            ]
+                        })
+                        .to_string(),
+                    ))
+                    .unwrap()
+            }),
+        )
+        .route(
+            "/inference/go/openai/v1/chat/completions",
+            post(|State(cap): State<OpenCodeCapture>, headers: HeaderMap| async move {
+                cap.record("POST /inference/go/openai/v1/chat/completions".into(), &headers);
+                chat_sse("go-chat-ok")
+            }),
+        )
+        .route(
+            "/inference/go/openai/v1/responses",
+            post(|State(cap): State<OpenCodeCapture>, headers: HeaderMap| async move {
+                cap.record("POST /inference/go/openai/v1/responses".into(), &headers);
+                responses_sse("go-responses-ok")
+            }),
+        )
+        .route(
+            "/inference/go/anthropic/v1/messages",
+            post(|State(cap): State<OpenCodeCapture>, headers: HeaderMap| async move {
+                cap.record("POST /inference/go/anthropic/v1/messages".into(), &headers);
+                messages_sse("go-anthropic-ok")
+            }),
+        )
+        .route(
+            "/inference/go/google/v1beta/models/{spec}",
+            post(
+                |State(cap): State<OpenCodeCapture>,
+                 axum::extract::Path(spec): axum::extract::Path<String>,
+                 headers: HeaderMap| async move {
+                    cap.record(
+                        format!("POST /inference/go/google/v1beta/models/{spec}"),
+                        &headers,
+                    );
+                    gemini_sse("go-gemini-ok")
+                },
+            ),
+        )
+        .with_state(capture.clone());
+
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    let task = tokio::spawn(async move {
+        axum::serve(listener, app).await.unwrap();
+    });
+
+    let temp = TempDir::new();
+    let path = temp.path.join("catalog").join("models.user.json");
+    let keys = Arc::new(MemoryCredentials::new());
+    let provider_id = ProviderId::new("opencode-go-local");
+    keys.insert(&provider_id, "oc_sk_test_go");
+
+    let gateway = Gateway::new(
+        GatewayConfig::new(path, windagent_protocol::Profile::Dev),
+        keys,
+        Arc::new(NoopUsageSink),
+    )
+    .unwrap();
+    gateway
+        .upsert_provider(Provider {
+            id: provider_id.clone(),
+            name: "OpenCode Go Local".into(),
+            protocol: Protocol::OpenaiChat,
+            protocols: vec![
+                Protocol::OpenaiChat,
+                Protocol::OpenaiResponses,
+                Protocol::AnthropicMessages,
+                Protocol::GeminiGenerateContent,
+            ],
+            base_url: format!("http://{addr}/inference/go"),
+            auth: AuthKind::Bearer,
+            include_usage: true,
+        })
+        .unwrap();
+
+    assert_eq!(gateway.refresh(&provider_id).await.unwrap(), 6);
+    let listed = gateway.list();
+    let proto_of = |model_id: &str| {
+        listed
+            .iter()
+            .find(|e| e.provider_id == provider_id && e.model_id.as_str() == model_id)
+            .expect(model_id)
+            .protocol
+    };
+    assert_eq!(proto_of("kimi-k3"), Protocol::OpenaiChat);
+    assert_eq!(proto_of("gpt-6-luna"), Protocol::OpenaiResponses);
+    assert_eq!(proto_of("qwen4-max"), Protocol::AnthropicMessages);
+    assert_eq!(proto_of("minimax-m3"), Protocol::AnthropicMessages);
+    assert_eq!(proto_of("gemini-4-argon"), Protocol::GeminiGenerateContent);
+    assert_eq!(proto_of("subq-savant-1.4-free"), Protocol::OpenaiResponses);
+
+    let meta = windagent_gateway::CallMeta {
+        source: windagent_gateway::UsageSource::Internal,
+        session_id: Some(windagent_protocol::v3::SessionId::new("sess-oc-1")),
+        turn_id: None,
+    };
+
+    for (model_id, expected_text) in [
+        ("kimi-k3", "go-chat-ok"),
+        ("gpt-6-luna", "go-responses-ok"),
+        ("qwen4-max", "go-anthropic-ok"),
+        ("gemini-4-argon", "go-gemini-ok"),
+    ] {
+        let req = ModelRequest {
+            call_id: CallId::new(format!("call-{model_id}")),
+            model: ModelRef {
+                provider_id: provider_id.clone(),
+                model_id: ModelId::new(model_id),
+            },
+            system: String::new(),
+            messages: vec![Message {
+                role: Role::User,
+                parts: vec![Part::Text("hi".into())],
+            }],
+            tools: Vec::new(),
+            tool_choice: ToolChoice::Auto,
+            max_output_tokens: Some(64),
+            temperature: None,
+            reasoning_effort: None,
+            stop: Vec::new(),
+            background: false,
+        };
+        let (events, err) = collect(gateway.stream_with_meta(
+            req,
+            meta.clone(),
+            CancellationToken::new(),
+        ))
+        .await;
+        assert!(err.is_none(), "{model_id}: {err:?}");
+        assert!(
+            events
+                .iter()
+                .any(|e| matches!(e, ModelEvent::TextDelta(t) if t == expected_text)),
+            "{model_id}: {events:?}"
+        );
+    }
+
+    let hits = capture.hits.lock().unwrap().clone();
+    assert_eq!(hits.len(), 5, "refresh + 4 direct calls with zero fallback retries: {hits:?}");
+    assert_eq!(hits[0].0, "GET /inference/go/v1/models");
+    assert_eq!(hits[0].1.as_deref(), Some("Bearer oc_sk_test_go"));
+
+    assert_eq!(hits[1].0, "POST /inference/go/openai/v1/chat/completions");
+    assert_eq!(hits[1].1.as_deref(), Some("Bearer oc_sk_test_go"));
+    assert_eq!(hits[1].2.as_deref(), Some("wa-sess-oc-1"));
+    assert!(hits[1].3.as_deref().unwrap_or_default().starts_with("windagent/"));
+
+    assert_eq!(hits[2].0, "POST /inference/go/openai/v1/responses");
+    assert_eq!(hits[2].1.as_deref(), Some("Bearer oc_sk_test_go"));
+    assert_eq!(hits[2].2.as_deref(), Some("wa-sess-oc-1"));
+
+    assert_eq!(hits[3].0, "POST /inference/go/anthropic/v1/messages");
+    assert_eq!(hits[3].1.as_deref(), Some("oc_sk_test_go"));
+    assert_eq!(hits[3].2.as_deref(), Some("wa-sess-oc-1"));
+
+    assert_eq!(
+        hits[4].0,
+        "POST /inference/go/google/v1beta/models/gemini-4-argon:streamGenerateContent"
+    );
+    assert_eq!(hits[4].1.as_deref(), Some("oc_sk_test_go"));
+    assert_eq!(hits[4].2.as_deref(), Some("wa-sess-oc-1"));
+
+    task.abort();
+}
+
+#[tokio::test]
+async fn opencode_zen_infers_protocols_and_caches_runtime_fallback() {
+    let capture = OpenCodeCapture::default();
+    let app = Router::new()
+        .route(
+            "/zen/v1/models",
+            get(|State(cap): State<OpenCodeCapture>, headers: HeaderMap| async move {
+                cap.record("GET /zen/v1/models".into(), &headers);
+                Response::builder()
+                    .status(StatusCode::OK)
+                    .header(header::CONTENT_TYPE, "application/json")
+                    .body(Body::from(
+                        json!({
+                            "data": [
+                                { "id": "claude-haiku-5-5", "name": "Claude Haiku 5.5" },
+                                { "id": "gemini-4-argon", "name": "Gemini 4 Argon" },
+                                { "id": "mystery-zen-model", "name": "Mystery Zen" }
+                            ]
+                        })
+                        .to_string(),
+                    ))
+                    .unwrap()
+            }),
+        )
+        .route(
+            "/zen/v1/chat/completions",
+            post(|State(cap): State<OpenCodeCapture>, headers: HeaderMap| async move {
+                cap.record("POST /zen/v1/chat/completions".into(), &headers);
+                Response::builder()
+                    .status(StatusCode::BAD_REQUEST)
+                    .body(Body::from("model not supported on this endpoint"))
+                    .unwrap()
+            }),
+        )
+        .route(
+            "/zen/v1/responses",
+            post(|State(cap): State<OpenCodeCapture>, headers: HeaderMap| async move {
+                cap.record("POST /zen/v1/responses".into(), &headers);
+                Response::builder()
+                    .status(StatusCode::NOT_FOUND)
+                    .body(Body::from("not found"))
+                    .unwrap()
+            }),
+        )
+        .route(
+            "/zen/v1/messages",
+            post(|State(cap): State<OpenCodeCapture>, headers: HeaderMap| async move {
+                cap.record("POST /zen/v1/messages".into(), &headers);
+                messages_sse("zen-messages-ok")
+            }),
+        )
+        .route(
+            "/zen/v1/models/{spec}",
+            post(
+                |State(cap): State<OpenCodeCapture>,
+                 axum::extract::Path(spec): axum::extract::Path<String>,
+                 headers: HeaderMap| async move {
+                    cap.record(format!("POST /zen/v1/models/{spec}"), &headers);
+                    gemini_sse("zen-gemini-ok")
+                },
+            ),
+        )
+        .with_state(capture.clone());
+
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    let task = tokio::spawn(async move {
+        axum::serve(listener, app).await.unwrap();
+    });
+
+    let temp = TempDir::new();
+    let path = temp.path.join("catalog").join("models.user.json");
+    let keys = Arc::new(MemoryCredentials::new());
+    let provider_id = ProviderId::new("opencode-zen-local");
+    keys.insert(&provider_id, "oc_sk_test_zen");
+
+    let gateway = Gateway::new(
+        GatewayConfig::new(path, windagent_protocol::Profile::Dev),
+        keys,
+        Arc::new(NoopUsageSink),
+    )
+    .unwrap();
+    gateway
+        .upsert_provider(Provider {
+            id: provider_id.clone(),
+            name: "OpenCode Zen Local".into(),
+            protocol: Protocol::OpenaiChat,
+            protocols: vec![
+                Protocol::OpenaiChat,
+                Protocol::OpenaiResponses,
+                Protocol::AnthropicMessages,
+                Protocol::GeminiGenerateContent,
+            ],
+            base_url: format!("http://{addr}/zen/v1"),
+            auth: AuthKind::Bearer,
+            include_usage: true,
+        })
+        .unwrap();
+
+    assert_eq!(gateway.refresh(&provider_id).await.unwrap(), 3);
+
+    let make_req = |call_id: &str, model_id: &str| ModelRequest {
+        call_id: CallId::new(call_id),
+        model: ModelRef {
+            provider_id: provider_id.clone(),
+            model_id: ModelId::new(model_id),
+        },
+        system: String::new(),
+        messages: vec![Message {
+            role: Role::User,
+            parts: vec![Part::Text("ping".into())],
+        }],
+        tools: Vec::new(),
+        tool_choice: ToolChoice::Auto,
+        max_output_tokens: Some(64),
+        temperature: None,
+        reasoning_effort: None,
+        stop: Vec::new(),
+        background: false,
+    };
+
+    // Known Zen families route directly.
+    let (events, err) = collect(gateway.stream(make_req("z1", "gemini-4-argon"), CancellationToken::new())).await;
+    assert!(err.is_none(), "{err:?}");
+    assert!(events.iter().any(|e| matches!(e, ModelEvent::TextDelta(t) if t == "zen-gemini-ok")));
+
+    // Unknown model falls back chat (400) -> responses (404) -> messages (200) and gets cached.
+    let (events, err) = collect(gateway.stream(make_req("z2", "mystery-zen-model"), CancellationToken::new())).await;
+    assert!(err.is_none(), "{err:?}");
+    assert!(events.iter().any(|e| matches!(e, ModelEvent::TextDelta(t) if t == "zen-messages-ok")));
+
+    // Second call to mystery-zen-model skips chat & responses and hits /zen/v1/messages directly.
+    let (events, err) = collect(gateway.stream(make_req("z3", "mystery-zen-model"), CancellationToken::new())).await;
+    assert!(err.is_none(), "{err:?}");
+    assert!(events.iter().any(|e| matches!(e, ModelEvent::TextDelta(t) if t == "zen-messages-ok")));
+
+    let paths: Vec<String> = capture.hits.lock().unwrap().iter().map(|h| h.0.clone()).collect();
+    assert_eq!(
+        paths,
+        vec![
+            "GET /zen/v1/models",
+            "POST /zen/v1/models/gemini-4-argon:streamGenerateContent",
+            "POST /zen/v1/chat/completions",
+            "POST /zen/v1/responses",
+            "POST /zen/v1/messages",
+            "POST /zen/v1/messages",
+        ]
+    );
+
+    task.abort();
+}
+
+#[test]
+fn static_catalog_ships_all_opencode_go_models_with_native_protocols() {
+    let temp = TempDir::new();
+    let path = temp.path.join("catalog").join("models.user.json");
+    let gateway = Gateway::new(
+        GatewayConfig::new(path, windagent_protocol::Profile::Dev),
+        Arc::new(MemoryCredentials::new()),
+        Arc::new(NoopUsageSink),
+    )
+    .unwrap();
+    let entries = gateway.list();
+    let go_models: Vec<_> = entries
+        .iter()
+        .filter(|e| e.provider_id.as_str() == "opencode-go")
+        .collect();
+    assert_eq!(go_models.len(), 30);
+    let find = |id: &str| {
+        go_models
+            .iter()
+            .find(|e| e.model_id.as_str() == id)
+            .unwrap_or_else(|| panic!("missing opencode-go/{id}"))
+    };
+    assert_eq!(find("kimi-k3").protocol, Protocol::OpenaiChat);
+    assert_eq!(find("gemini-4-argon").protocol, Protocol::GeminiGenerateContent);
+    assert_eq!(find("qwen3.8-max").protocol, Protocol::AnthropicMessages);
+    assert_eq!(find("qwen4-max").protocol, Protocol::AnthropicMessages);
+    assert_eq!(find("minimax-m3").protocol, Protocol::AnthropicMessages);
+    assert_eq!(find("claude-haiku-5-5").protocol, Protocol::AnthropicMessages);
+    assert_eq!(find("qwen3.7-plus").protocol, Protocol::AnthropicMessages);
+    assert_eq!(find("qwen3.8-flash").protocol, Protocol::AnthropicMessages);
+    assert_eq!(find("grok-4.7").protocol, Protocol::OpenaiResponses);
+    assert_eq!(find("gpt-5.6-luna").protocol, Protocol::OpenaiResponses);
+    assert_eq!(find("gpt-6-luna").protocol, Protocol::OpenaiResponses);
+    assert_eq!(find("muse-ember-1.1").protocol, Protocol::OpenaiResponses);
+    assert_eq!(find("subq-savant-1.4-free").protocol, Protocol::OpenaiResponses);
+    assert!(find("subq-savant-1.4-free").free);
+    assert!(find("iceman-contributor-free").free);
+}
+
+#[tokio::test]
+async fn google_provider_falls_back_between_native_gemini_and_openai_compat_with_native_auth() {
+    let capture = OpenCodeCapture::default();
+    let app = Router::new()
+        .route(
+            "/v1beta/models",
+            get(
+                |State(cap): State<OpenCodeCapture>,
+                 headers: HeaderMap,
+                 axum::extract::Query(params): axum::extract::Query<
+                    std::collections::HashMap<String, String>,
+                >| async move {
+                    let page = params.get("pageSize").cloned().unwrap_or_default();
+                    cap.record(format!("GET /v1beta/models?pageSize={page}"), &headers);
+                    Response::builder()
+                        .status(StatusCode::NOT_FOUND)
+                        .body(Body::from("not found"))
+                        .unwrap()
+                },
+            ),
+        )
+        .route(
+            "/v1beta/openai/models",
+            get(|State(cap): State<OpenCodeCapture>, headers: HeaderMap| async move {
+                cap.record("GET /v1beta/openai/models".into(), &headers);
+                Response::builder()
+                    .status(StatusCode::OK)
+                    .header(header::CONTENT_TYPE, "application/json")
+                    .body(Body::from(
+                        json!({
+                            "data": [
+                                {
+                                    "id": "models/gemini-2.5-flash",
+                                    "displayName": "Gemini 2.5 Flash",
+                                    "thinking": true
+                                }
+                            ]
+                        })
+                        .to_string(),
+                    ))
+                    .unwrap()
+            }),
+        )
+        .route(
+            "/v1beta/models/{spec}",
+            post(
+                |State(cap): State<OpenCodeCapture>,
+                 axum::extract::Path(spec): axum::extract::Path<String>,
+                 headers: HeaderMap| async move {
+                    cap.record(format!("POST /v1beta/models/{spec}"), &headers);
+                    Response::builder()
+                        .status(StatusCode::NOT_FOUND)
+                        .body(Body::from("native route unavailable"))
+                        .unwrap()
+                },
+            ),
+        )
+        .route(
+            "/v1beta/openai/chat/completions",
+            post(|State(cap): State<OpenCodeCapture>, headers: HeaderMap| async move {
+                cap.record("POST /v1beta/openai/chat/completions".into(), &headers);
+                chat_sse("google-openai-compat-ok")
+            }),
+        )
+        .with_state(capture.clone());
+
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    let task = tokio::spawn(async move {
+        axum::serve(listener, app).await.unwrap();
+    });
+
+    let temp = TempDir::new();
+    let path = temp.path.join("catalog").join("models.user.json");
+    let keys = Arc::new(MemoryCredentials::new());
+    let provider_id = ProviderId::new("gemini-multi");
+    keys.insert(&provider_id, "AIza-test-google-multi");
+
+    let usage = Arc::new(RecordingSink::default());
+    let gateway = Gateway::new(
+        GatewayConfig::new(path, windagent_protocol::Profile::Dev),
+        keys,
+        usage.clone(),
+    )
+    .unwrap();
+    gateway
+        .upsert_provider(Provider {
+            id: provider_id.clone(),
+            name: "Google Multi".into(),
+            protocol: Protocol::GeminiGenerateContent,
+            protocols: vec![Protocol::GeminiGenerateContent, Protocol::OpenaiChat],
+            base_url: format!("http://{addr}/v1beta/openai"),
+            auth: AuthKind::XGoogApiKey,
+            include_usage: true,
+        })
+        .unwrap();
+
+    // Refresh tries /v1beta/models?pageSize=1000 (x-goog-api-key) -> 404 -> falls back to
+    // /v1beta/openai/models (Bearer), strips `models/` prefix and detects `thinking: true`.
+    assert_eq!(gateway.refresh(&provider_id).await.unwrap(), 1);
+    let listed = gateway.list();
+    let entry = listed
+        .iter()
+        .find(|e| e.provider_id == provider_id && e.model_id.as_str() == "gemini-2.5-flash")
+        .expect("stripped gemini-2.5-flash model id");
+    assert!(entry.supports_reasoning);
+
+    let make_req = |call_id: &str| ModelRequest {
+        call_id: CallId::new(call_id),
+        model: ModelRef {
+            provider_id: provider_id.clone(),
+            model_id: ModelId::new("gemini-2.5-flash"),
+        },
+        system: String::new(),
+        messages: vec![Message {
+            role: Role::User,
+            parts: vec![Part::Text("Hello Gemini".into())],
+        }],
+        tools: Vec::new(),
+        tool_choice: ToolChoice::Auto,
+        max_output_tokens: Some(64),
+        temperature: None,
+        reasoning_effort: None,
+        stop: Vec::new(),
+        background: false,
+    };
+
+    // Call 1 falls back from native Gemini (x-goog-api-key) to OpenAI-compat (Bearer).
+    let (events, err) = collect(gateway.stream(make_req("g1"), CancellationToken::new())).await;
+    assert!(err.is_none(), "{err:?}");
+    assert!(events.iter().any(|e| matches!(e, ModelEvent::TextDelta(t) if t == "google-openai-compat-ok")));
+
+    // Call 2 uses the learned OpenAI-compat route directly with zero wasted calls.
+    let (events, err) = collect(gateway.stream(make_req("g2"), CancellationToken::new())).await;
+    assert!(err.is_none(), "{err:?}");
+    assert!(events.iter().any(|e| matches!(e, ModelEvent::TextDelta(t) if t == "google-openai-compat-ok")));
+
+    let hits = capture.hits.lock().unwrap().clone();
+    assert_eq!(hits.len(), 5, "{hits:?}");
+    assert_eq!(hits[0].0, "GET /v1beta/models?pageSize=1000");
+    assert_eq!(hits[0].1.as_deref(), Some("AIza-test-google-multi"));
+    assert_eq!(hits[1].0, "GET /v1beta/openai/models");
+    assert_eq!(hits[1].1.as_deref(), Some("Bearer AIza-test-google-multi"));
+    assert_eq!(hits[2].0, "POST /v1beta/models/gemini-2.5-flash:streamGenerateContent");
+    assert_eq!(hits[2].1.as_deref(), Some("AIza-test-google-multi"));
+    assert_eq!(hits[3].0, "POST /v1beta/openai/chat/completions");
+    assert_eq!(hits[3].1.as_deref(), Some("Bearer AIza-test-google-multi"));
+    assert_eq!(hits[4].0, "POST /v1beta/openai/chat/completions");
+    assert_eq!(hits[4].1.as_deref(), Some("Bearer AIza-test-google-multi"));
+
+    let records = usage.records();
+    assert_eq!(records.len(), 2);
+    assert_eq!(records[0].protocol, Some(Protocol::OpenaiChat));
+    assert_eq!(records[1].protocol, Some(Protocol::OpenaiChat));
+
+    task.abort();
+}
+
+#[derive(Clone, Default)]
+struct LiveCapture {
+    upgrade_key: Arc<Mutex<Option<String>>>,
+    frames: Arc<Mutex<Vec<Value>>>,
+}
+
+async fn handle_live_ws(mut socket: WebSocket, cap: LiveCapture) {
+    // Expect setup frame first.
+    if let Some(Ok(WsMessage::Text(setup_raw))) = socket.next().await {
+        if let Ok(parsed) = serde_json::from_str::<Value>(&setup_raw) {
+            cap.frames.lock().unwrap().push(parsed);
+        }
+        let _ = socket
+            .send(WsMessage::Text(json!({ "setupComplete": {} }).to_string().into()))
+            .await;
+    } else {
+        return;
+    }
+
+    // Expect clientContent frame next.
+    if let Some(Ok(WsMessage::Text(client_raw))) = socket.next().await {
+        if let Ok(parsed) = serde_json::from_str::<Value>(&client_raw) {
+            cap.frames.lock().unwrap().push(parsed);
+        }
+        let _ = socket
+            .send(WsMessage::Text(
+                json!({
+                    "serverContent": {
+                        "modelTurn": {
+                            "parts": [
+                                { "thought": true, "text": "Inspecting live state", "thoughtSignature": "live-sig-1" },
+                                { "text": "Running live tool." }
+                            ]
+                        }
+                    }
+                })
+                .to_string()
+                .into(),
+            ))
+            .await;
+        let _ = socket
+            .send(WsMessage::Text(
+                json!({
+                    "toolCall": {
+                        "functionCalls": [
+                            { "id": "live-fc-1", "name": "read_file", "args": { "path": "Cargo.toml" } }
+                        ]
+                    },
+                    "usageMetadata": {
+                        "promptTokenCount": 40,
+                        "responseTokenCount": 15,
+                        "thoughtsTokenCount": 7
+                    }
+                })
+                .to_string()
+                .into(),
+            ))
+            .await;
+        let _ = socket
+            .send(WsMessage::Text(
+                json!({ "serverContent": { "turnComplete": true } })
+                    .to_string()
+                    .into(),
+            ))
+            .await;
+    }
+}
+
+#[tokio::test]
+async fn gemini_live_websocket_adapter_handles_setup_streaming_reasoning_tools_and_usage() {
+    let capture = LiveCapture::default();
+    let app = Router::new()
+        .route(
+            "/v1beta/models",
+            get(|| async move {
+                Response::builder()
+                    .status(StatusCode::OK)
+                    .header(header::CONTENT_TYPE, "application/json")
+                    .body(Body::from(
+                        json!({
+                            "models": [{
+                                "name": "models/gemini-2.5-flash-live-preview",
+                                "displayName": "Gemini 2.5 Flash Live",
+                                "inputTokenLimit": 128_000,
+                                "supportedGenerationMethods": ["bidiGenerateContent"]
+                            }]
+                        })
+                        .to_string(),
+                    ))
+                    .unwrap()
+            }),
+        )
+        .route(
+            "/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContent",
+            get(
+                |State(cap): State<LiveCapture>,
+                 headers: HeaderMap,
+                 ws: WebSocketUpgrade| async move {
+                    *cap.upgrade_key.lock().unwrap() = headers
+                        .get("x-goog-api-key")
+                        .and_then(|v| v.to_str().ok())
+                        .map(str::to_string);
+                    ws.on_upgrade(move |socket| handle_live_ws(socket, cap))
+                },
+            ),
+        )
+        .with_state(capture.clone());
+
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    let task = tokio::spawn(async move {
+        axum::serve(listener, app).await.unwrap();
+    });
+
+    let temp = TempDir::new();
+    let path = temp.path.join("catalog").join("models.user.json");
+    let keys = Arc::new(MemoryCredentials::new());
+    let provider_id = ProviderId::new("gemini-live-local");
+    keys.insert(&provider_id, "AIza-live-secret");
+
+    let usage = Arc::new(RecordingSink::default());
+    let gateway = Gateway::new(
+        GatewayConfig::new(path, windagent_protocol::Profile::Dev),
+        keys,
+        usage.clone(),
+    )
+    .unwrap();
+    gateway
+        .upsert_provider(Provider {
+            id: provider_id.clone(),
+            name: "Gemini Live Local".into(),
+            protocol: Protocol::GeminiGenerateContent,
+            protocols: vec![
+                Protocol::GeminiGenerateContent,
+                Protocol::GeminiLive,
+                Protocol::GeminiDecisions,
+            ],
+            base_url: format!("http://{addr}"),
+            auth: AuthKind::XGoogApiKey,
+            include_usage: true,
+        })
+        .unwrap();
+
+    assert_eq!(gateway.refresh(&provider_id).await.unwrap(), 1);
+    let listed = gateway.list();
+    let live_entry = listed
+        .iter()
+        .find(|e| {
+            e.provider_id == provider_id && e.model_id.as_str() == "gemini-2.5-flash-live-preview"
+        })
+        .expect("live model discovered");
+    assert_eq!(live_entry.protocol, Protocol::GeminiLive);
+
+    let request = ModelRequest {
+        call_id: CallId::new("live-call-1"),
+        model: ModelRef {
+            provider_id: provider_id.clone(),
+            model_id: ModelId::new("gemini-2.5-flash-live-preview"),
+        },
+        system: "Be brief.".into(),
+        messages: vec![Message {
+            role: Role::User,
+            parts: vec![Part::Text("Check Cargo.toml".into())],
+        }],
+        tools: vec![ToolSpec {
+            name: "read_file".into(),
+            description: "Read a file".into(),
+            parameters: json!({
+                "$schema": "https://json-schema.org/draft/2020-12/schema",
+                "type": "object",
+                "additionalProperties": false,
+                "properties": { "path": { "type": "string" } },
+                "required": ["path"]
+            }),
+            kind: ToolKindIr::Function,
+        }],
+        tool_choice: ToolChoice::Auto,
+        max_output_tokens: Some(512),
+        temperature: Some(0.1),
+        reasoning_effort: Some(ReasoningEffort::Low),
+        stop: Vec::new(),
+        background: false,
+    };
+
+    let (events, err) = collect(gateway.stream(request, CancellationToken::new())).await;
+    assert!(err.is_none(), "unexpected live error: {err:?}");
+    assert_eq!(
+        capture.upgrade_key.lock().unwrap().as_deref(),
+        Some("AIza-live-secret")
+    );
+
+    let frames = capture.frames.lock().unwrap().clone();
+    assert_eq!(frames.len(), 2, "expected setup + clientContent frames");
+    assert_eq!(
+        frames[0]["setup"]["model"],
+        "models/gemini-2.5-flash-live-preview"
+    );
+    assert_eq!(
+        frames[0]["setup"]["generationConfig"]["responseModalities"],
+        json!(["TEXT"])
+    );
+    assert!(
+        frames[0]["setup"]["tools"][0]["functionDeclarations"][0]["parameters"]
+            .get("additionalProperties")
+            .is_none()
+    );
+    assert_eq!(frames[1]["clientContent"]["turnComplete"], true);
+
+    assert!(events.iter().any(|e| matches!(
+        e,
+        ModelEvent::ReasoningDelta { text, signature }
+            if text == "Inspecting live state" && signature.as_deref() == Some("live-sig-1")
+    )));
+    assert!(
+        events
+            .iter()
+            .any(|e| matches!(e, ModelEvent::TextDelta(t) if t == "Running live tool."))
+    );
+    assert!(events.iter().any(|e| matches!(
+        e,
+        ModelEvent::ToolCallStart { id, name, .. } if id == "live-fc-1" && name == "read_file"
+    )));
+    assert!(events.iter().any(|e| matches!(
+        e,
+        ModelEvent::Finish {
+            reason: FinishReason::ToolCalls
+        }
+    )));
+
+    let records = usage.records();
+    assert_eq!(records.len(), 1);
+    assert_eq!(records[0].protocol, Some(Protocol::GeminiLive));
+    assert_eq!(records[0].input_tokens, Some(40));
+    assert_eq!(records[0].output_tokens, Some(15));
+    assert_eq!(records[0].reasoning_tokens, Some(7));
+
+    task.abort();
+}
+
+#[tokio::test]
+async fn gemini_refresh_classifies_live_and_decisions_models_and_decisions_adapter_executes_structured_json() {
+    let capture = Capture::default();
+    let app = Router::new()
+        .route(
+            "/v1beta/models",
+            get(|State(cap): State<Capture>| async move {
+                cap.paths.lock().unwrap().push("GET /v1beta/models".into());
+                Response::builder()
+                    .status(StatusCode::OK)
+                    .header(header::CONTENT_TYPE, "application/json")
+                    .body(Body::from(
+                        json!({
+                            "models": [
+                                {
+                                    "name": "models/gemini-2.5-flash",
+                                    "displayName": "Gemini 2.5 Flash",
+                                    "supportedGenerationMethods": ["generateContent"]
+                                },
+                                {
+                                    "name": "models/gemini-2.5-flash-native-audio-preview",
+                                    "displayName": "Gemini 2.5 Flash Native Audio",
+                                    "supportedGenerationMethods": ["bidiGenerateContent"]
+                                },
+                                {
+                                    "name": "models/gemini-decision-2",
+                                    "displayName": "Gemini Decision 2",
+                                    "supportedGenerationMethods": ["decide"]
+                                },
+                                {
+                                    "name": "models/text-embedding-004",
+                                    "displayName": "Text Embedding",
+                                    "supportedGenerationMethods": ["embedContent"]
+                                }
+                            ]
+                        })
+                        .to_string(),
+                    ))
+                    .unwrap()
+            }),
+        )
+        .route(
+            "/v1beta/decisions",
+            post(
+                |State(cap): State<Capture>, headers: HeaderMap, body: Bytes| async move {
+                    cap.paths.lock().unwrap().push("POST /v1beta/decisions".into());
+                    *cap.gemini_key.lock().unwrap() = headers
+                        .get("x-goog-api-key")
+                        .and_then(|v| v.to_str().ok())
+                        .map(str::to_string);
+                    *cap.gemini_body.lock().unwrap() = serde_json::from_slice(&body).ok();
+                    Response::builder()
+                        .status(StatusCode::OK)
+                        .header(header::CONTENT_TYPE, "application/json")
+                        .body(Body::from(
+                            json!({
+                                "results": {
+                                    "tier": { "choice": "light", "confidence": 0.97 }
+                                }
+                            })
+                            .to_string(),
+                        ))
+                        .unwrap()
+                },
+            ),
+        )
+        .with_state(capture.clone());
+
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    let task = tokio::spawn(async move {
+        axum::serve(listener, app).await.unwrap();
+    });
+
+    let temp = TempDir::new();
+    let path = temp.path.join("catalog").join("models.user.json");
+    let keys = Arc::new(MemoryCredentials::new());
+    let provider_id = ProviderId::new("google-all-apis");
+    keys.insert(&provider_id, "AIza-decisions-key");
+
+    let usage = Arc::new(RecordingSink::default());
+    let gateway = Gateway::new(
+        GatewayConfig::new(path, windagent_protocol::Profile::Dev).with_gpu_probe(false),
+        keys,
+        usage.clone(),
+    )
+    .unwrap();
+    gateway
+        .upsert_provider(Provider {
+            id: provider_id.clone(),
+            name: "Google All APIs".into(),
+            protocol: Protocol::GeminiGenerateContent,
+            protocols: vec![
+                Protocol::GeminiGenerateContent,
+                Protocol::OpenaiChat,
+                Protocol::GeminiLive,
+                Protocol::GeminiDecisions,
+            ],
+            base_url: format!("http://{addr}"),
+            auth: AuthKind::XGoogApiKey,
+            include_usage: true,
+        })
+        .unwrap();
+
+    // Built-in catalog ships gemini-decision-1 & gemini-decision-2 with gemini_decisions protocol.
+    let initial = gateway.list();
+    for builtin_id in ["gemini-decision-1", "gemini-decision-2"] {
+        let entry = initial
+            .iter()
+            .find(|e| e.provider_id.as_str() == "gemini" && e.model_id.as_str() == builtin_id)
+            .expect("builtin gemini decision model");
+        assert_eq!(entry.protocol, Protocol::GeminiDecisions);
+        assert!(!entry.supports_tools);
+    }
+
+    assert_eq!(gateway.refresh(&provider_id).await.unwrap(), 3);
+    let listed = gateway.list();
+    let find = |id: &str| {
+        listed
+            .iter()
+            .find(|e| e.provider_id == provider_id && e.model_id.as_str() == id)
+            .expect(id)
+    };
+    assert_eq!(find("gemini-2.5-flash").protocol, Protocol::GeminiGenerateContent);
+    assert!(find("gemini-2.5-flash").supports_tools);
+    assert_eq!(
+        find("gemini-2.5-flash-native-audio-preview").protocol,
+        Protocol::GeminiLive
+    );
+    assert_eq!(find("gemini-decision-2").protocol, Protocol::GeminiDecisions);
+    assert!(!find("gemini-decision-2").supports_tools);
+
+    // 1. Direct structured JSON request executes against POST /v1beta/decisions.
+    let structured_req = ModelRequest {
+        call_id: CallId::new("decision-ok-1"),
+        model: ModelRef {
+            provider_id: provider_id.clone(),
+            model_id: ModelId::new("gemini-decision-2"),
+        },
+        system: String::new(),
+        messages: vec![Message {
+            role: Role::User,
+            parts: vec![Part::Text(
+                json!({
+                    "state": "say hello",
+                    "questions": {
+                        "tier": {
+                            "type": "choice",
+                            "criteria": { "light": "greeting", "strong": "architecture" }
+                        }
+                    }
+                })
+                .to_string(),
+            )],
+        }],
+        tools: Vec::new(),
+        tool_choice: ToolChoice::None,
+        max_output_tokens: None,
+        temperature: None,
+        reasoning_effort: None,
+        stop: Vec::new(),
+        background: false,
+    };
+    let (events, err) = collect(gateway.stream(structured_req, CancellationToken::new())).await;
+    assert!(err.is_none(), "unexpected decisions error: {err:?}");
+    assert_eq!(
+        capture.gemini_key.lock().unwrap().as_deref(),
+        Some("AIza-decisions-key")
+    );
+    let sent = capture.gemini_body.lock().unwrap().clone().unwrap();
+    assert_eq!(sent["model"], "gemini-decision-2");
+    assert_eq!(sent["input"], "say hello");
+    assert!(
+        events
+            .iter()
+            .any(|e| matches!(e, ModelEvent::TextDelta(t) if t.contains("\"choice\": \"light\"")))
+    );
+
+    // 2. Plain unstructured chat prompt fails fast with actionable 400 error (no HTTP call).
+    let plain_req = ModelRequest {
+        call_id: CallId::new("decision-bad-1"),
+        model: ModelRef {
+            provider_id: provider_id.clone(),
+            model_id: ModelId::new("gemini-decision-2"),
+        },
+        system: String::new(),
+        messages: vec![Message {
+            role: Role::User,
+            parts: vec![Part::Text("Xin chào, giải thích Rust".into())],
+        }],
+        tools: Vec::new(),
+        tool_choice: ToolChoice::None,
+        max_output_tokens: None,
+        temperature: None,
+        reasoning_effort: None,
+        stop: Vec::new(),
+        background: false,
+    };
+    let (_events, err) = collect(gateway.stream(plain_req, CancellationToken::new())).await;
+    assert!(matches!(
+        err,
+        Some(GatewayError::Client { status: 400, ref body }) if body.contains("questions")
+    ));
+    assert_eq!(
+        capture.paths.lock().unwrap().clone(),
+        vec!["GET /v1beta/models", "POST /v1beta/decisions"]
+    );
+
+    // 3. Auto Model excludes gemini_decisions models from chat pools.
+    let resolved = gateway
+        .resolve_auto(AutoResolveInput {
+            user_prompt: "hello".into(),
+            context_summary: String::new(),
+            has_tools: false,
+            estimated_tokens: 100,
+        })
+        .await
+        .expect("auto model resolves non-decision chat model");
+    assert_ne!(resolved.chosen.model_id.as_str(), "gemini-decision-2");
+
+    let records = usage.records();
+    assert_eq!(records[0].protocol, Some(Protocol::GeminiDecisions));
 
     task.abort();
 }

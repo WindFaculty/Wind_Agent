@@ -911,6 +911,8 @@ export const vi = {
       openai_responses: "OpenAI Responses",
       anthropic_messages: "Anthropic Messages",
       gemini_generate_content: "Google Gemini (generateContent)",
+      gemini_live: "Google Gemini Live (WebSocket)",
+      gemini_decisions: "Google Gemini Decisions",
       ollama: "Ollama",
     },
     protocolsShort: {
@@ -918,6 +920,8 @@ export const vi = {
       openai_responses: "OpenAI Responses",
       anthropic_messages: "Anthropic",
       gemini_generate_content: "Gemini",
+      gemini_live: "Gemini Live",
+      gemini_decisions: "Decisions",
       ollama: "Ollama",
     },
     authKinds: {

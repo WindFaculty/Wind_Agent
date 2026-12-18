@@ -217,6 +217,10 @@ pub enum Protocol {
     AnthropicMessages,
     /// Google Gemini native `streamGenerateContent` API.
     GeminiGenerateContent,
+    /// Google Gemini Live API (`BidiGenerateContent` over WebSocket).
+    GeminiLive,
+    /// Google Gemini Decisions API (`POST /v1beta/decisions`).
+    GeminiDecisions,
     /// Local or remote Ollama runtime (`/api/chat`, `/api/tags`).
     Ollama,
 }
