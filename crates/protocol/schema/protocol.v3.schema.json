@@ -5757,6 +5757,10 @@
           },
           "type": "array"
         },
+        "employee_id": {
+          "description": "Company employee this schedule runs for (Phase 4); unset for\nplain schedules. Legacy marker-linked schedules resolve through\nthe prompt marker fallback in the executor.",
+          "type": "string"
+        },
         "enabled": {
           "type": "boolean"
         },
@@ -5805,6 +5809,10 @@
         "per_run_timeout_secs": {
           "$ref": "#/$defs/SafeU64"
         },
+        "policy": {
+          "$ref": "#/$defs/SchedulePolicy",
+          "default": {}
+        },
         "prompt": {
           "type": "string"
         },
@@ -5812,9 +5820,23 @@
           "$ref": "#/$defs/SafeU64",
           "default": 0
         },
+        "session_reuse": {
+          "$ref": "#/$defs/SessionReuse",
+          "default": "fresh"
+        },
         "skipped_count": {
           "$ref": "#/$defs/SafeU64",
           "default": 0
+        },
+        "task_kinds": {
+          "default": [
+            "work"
+          ],
+          "description": "Task kinds this employee may claim (default `[Work]`). Only\napplied when `employee_id` is set.",
+          "items": {
+            "$ref": "#/$defs/TaskKind"
+          },
+          "type": "array"
         },
         "trigger": {
           "$ref": "#/$defs/ScheduleTrigger"
@@ -5898,6 +5920,22 @@
         "schedule_id",
         "paused"
       ],
+      "type": "object"
+    },
+    "SchedulePolicy": {
+      "additionalProperties": false,
+      "description": "Bounds for heartbeat/routine schedules (Phase 4): a daily run cap,\na cooldown after the last materialized run, and an expiry after\nwhich the schedule disables itself. Host-enforced at materialize\ntime; every bound unset means unbounded (today's behaviour).",
+      "properties": {
+        "cooldown_secs": {
+          "$ref": "#/$defs/SafeU64"
+        },
+        "expires_at_ms": {
+          "$ref": "#/$defs/SafeU64"
+        },
+        "max_runs_per_day": {
+          "$ref": "#/$defs/SafeU64"
+        }
+      },
       "type": "object"
     },
     "ScheduleRemoveParams": {
@@ -6381,6 +6419,15 @@
         "turn_id"
       ],
       "type": "object"
+    },
+    "SessionReuse": {
+      "description": "Whether a schedule's runs may reuse one session across occurrences.\nThe field is persisted now; the executor honours `Fresh` (today's\nbehaviour) for every value until a per-schedule session mechanism\nexists.",
+      "enum": [
+        "fresh",
+        "pinned",
+        "thread"
+      ],
+      "type": "string"
     },
     "SessionSetModeParams": {
       "additionalProperties": false,

@@ -149,12 +149,22 @@ fn company_start_refuses_without_background_budget() {
     let schedules = scheduler.store().list_schedules(None).unwrap();
     assert_eq!(schedules.len(), 4);
     for schedule in &schedules {
-        let (employee_id, _) =
-            parse_employee_marker(&schedule.prompt).expect("company schedule has marker");
+        // Phase 4: the employee_id column carries the link, no marker.
+        let employee_id = schedule
+            .employee_id
+            .as_ref()
+            .expect("company schedule has employee_id");
         assert!(
-            employees.iter().any(|e| e.id.as_str() == employee_id),
-            "marker {employee_id} must name a demo employee"
+            employees.iter().any(|e| &e.id == employee_id),
+            "employee_id {employee_id} must name a demo employee"
         );
+        assert_eq!(parse_employee_marker(&schedule.prompt), None);
+        let expected_kinds = match employee_id.as_str() {
+            "ceo" => vec![TaskKind::Synthesis],
+            "reviewer" => vec![TaskKind::Review],
+            _ => vec![TaskKind::Work],
+        };
+        assert_eq!(schedule.task_kinds, expected_kinds, "{employee_id}");
     }
 }
 
@@ -255,7 +265,7 @@ fn company_start_creates_default_project_and_ceo_tasks_carry_its_id() {
 }
 
 #[test]
-fn set_employee_enabled_false_pauses_marker_schedules_cancels_queued_and_blocks_claim() {
+fn set_employee_enabled_false_pauses_employee_schedules_cancels_queued_and_blocks_claim() {
     let dir = tempfile::tempdir().unwrap();
     let scheduler = Scheduler::open(
         &dir.path().join("schedules.sqlite"),
@@ -288,7 +298,10 @@ fn set_employee_enabled_false_pauses_marker_schedules_cancels_queued_and_blocks_
         .unwrap()
         .into_iter()
         .find(|schedule| {
-            parse_employee_marker(&schedule.prompt).is_some_and(|(id, _)| id == "eng-1")
+            schedule
+                .employee_id
+                .as_ref()
+                .is_some_and(|id| id.as_str() == "eng-1")
         })
         .expect("eng-1 schedule");
     let queued_run = scheduler.run_now(&eng_schedule.id).unwrap();
@@ -297,8 +310,8 @@ fn set_employee_enabled_false_pauses_marker_schedules_cancels_queued_and_blocks_
         RunState::Queued
     );
 
-    // Disable: marker schedule pauses, its queued run cancels, other
-    // employees' schedules stay unpaused.
+    // Disable: the employee's schedule pauses, its queued run cancels,
+    // other employees' schedules stay unpaused.
     let eng_id = EmployeeId::from("eng-1");
     let disabled = scheduler
         .company_set_employee_enabled(&eng_id, false)
@@ -306,8 +319,8 @@ fn set_employee_enabled_false_pauses_marker_schedules_cancels_queued_and_blocks_
     assert!(!disabled.enabled);
     let schedules = scheduler.store().list_schedules(None).unwrap();
     for schedule in &schedules {
-        let (marker_id, _) = parse_employee_marker(&schedule.prompt).unwrap();
-        assert_eq!(schedule.paused, marker_id == "eng-1", "{marker_id}");
+        let owner = schedule.employee_id.as_ref().map(|id| id.as_str());
+        assert_eq!(schedule.paused, owner == Some("eng-1"), "{owner:?}");
     }
     assert_eq!(
         scheduler.run_row(&queued_run).unwrap().state,
@@ -321,6 +334,7 @@ fn set_employee_enabled_false_pauses_marker_schedules_cancels_queued_and_blocks_
         &RunId::from("run-x"),
         "tok-x",
         9_999_999,
+        None,
     )
     .unwrap();
     assert_eq!(claimed, None);
@@ -347,9 +361,125 @@ fn set_employee_enabled_false_pauses_marker_schedules_cancels_queued_and_blocks_
         &RunId::from("run-y"),
         "tok-y",
         9_999_999,
+        None,
     )
     .unwrap();
     assert_eq!(claimed.map(|task| task.id), Some(work.id));
+}
+
+fn started_scheduler() -> (Arc<Scheduler>, tempfile::TempDir, GoalId) {
+    let dir = tempfile::tempdir().unwrap();
+    let scheduler = Scheduler::open(
+        &dir.path().join("schedules.sqlite"),
+        Arc::new(FakeClock {
+            wall: AtomicI64::new(1_700_000_000_000),
+        }),
+    )
+    .unwrap();
+    let goal_id = scheduler
+        .company_start(
+            &WorkspaceId::from("ws-1"),
+            &CompanyStartParams {
+                goal_title: "Ship it".to_string(),
+                goal_statement: "Deliver the thing".to_string(),
+            },
+            &[background_budget()],
+            Some(&enabled_company()),
+        )
+        .unwrap();
+    (scheduler, dir, goal_id)
+}
+
+#[test]
+fn routing_no_eligible_settles_ceo_failed_and_inserts_nothing() {
+    let (scheduler, _dir, goal_id) = started_scheduler();
+    // eng has exactly one worker (eng-1); disabling it leaves the
+    // plan's eng task with no eligible employee.
+    scheduler
+        .company_set_employee_enabled(&EmployeeId::from("eng-1"), false)
+        .unwrap();
+    let ceo_task = scheduler
+        .company_tasks(Some(&goal_id), None)
+        .unwrap()
+        .into_iter()
+        .find(|task| task.kind == TaskKind::Synthesis)
+        .expect("CEO synthesis task");
+    assert!(
+        scheduler
+            .store()
+            .claim_task(
+                &ceo_task.id,
+                &EmployeeId::from("ceo"),
+                &RunId::from("run-ceo"),
+                "ceo-token",
+                9_999_999_999,
+            )
+            .unwrap()
+    );
+    let claimed_ceo = scheduler.store().get_task(&ceo_task.id).unwrap().unwrap();
+    let plan = format!(
+        "```json\n{{\"goal_id\":\"{}\",\"tasks\":[{{\"key\":\"t1\",\"title\":\"Build it\",\"department\":\"eng\",\"brief\":\"do it\",\"acceptance\":[\"works\"],\"depends_on\":[]}}]}}\n```",
+        goal_id.as_str()
+    );
+    let error = finalize_ceo_plan(
+        scheduler.store(),
+        &claimed_ceo,
+        "ceo-token",
+        &plan,
+        1_700_000_001_000,
+    )
+    .unwrap_err();
+    assert!(error.contains("no eligible"), "{error}");
+    let settled = scheduler.store().get_task(&ceo_task.id).unwrap().unwrap();
+    assert_eq!(settled.state, TaskState::Failed);
+    // Atomicity: the CEO task is the only task in the goal.
+    let tasks = scheduler.company_tasks(Some(&goal_id), None).unwrap();
+    assert_eq!(tasks.len(), 1);
+    assert_eq!(tasks[0].id, ceo_task.id);
+}
+
+#[test]
+fn claim_kind_filter_and_marker_fallback_semantics() {
+    let (scheduler, _dir, goal_id) = started_scheduler();
+    let employee = scheduler
+        .store()
+        .get_employee(&EmployeeId::from("eng-1"))
+        .unwrap()
+        .expect("eng-1 employee");
+    // Ids sort the Synthesis task first in Ready order, so the kind
+    // filter (not listing order) decides what gets claimed first.
+    let mut synthesis = task("a-synthesis", TaskKind::Synthesis, TaskState::Ready);
+    synthesis.goal_id = goal_id.clone();
+    synthesis.assignee = Some(employee.id.clone());
+    let mut work = task("b-work", TaskKind::Work, TaskState::Ready);
+    work.goal_id = goal_id.clone();
+    work.assignee = Some(employee.id.clone());
+    scheduler.store().insert_task(&synthesis).unwrap();
+    scheduler.store().insert_task(&work).unwrap();
+
+    // employee_id-linked schedule ([Work]): Synthesis is filtered out.
+    let claimed = claimable_task_for_employee(
+        scheduler.store(),
+        &employee,
+        &RunId::from("run-filter"),
+        "tok-filter",
+        9_999_999,
+        Some(&[TaskKind::Work]),
+    )
+    .unwrap();
+    assert_eq!(claimed.map(|task| task.id), Some(work.id.clone()));
+
+    // Marker-only schedule (no kinds): no filter, Synthesis claims.
+    let claimed = claimable_task_for_employee(
+        scheduler.store(),
+        &employee,
+        &RunId::from("run-marker"),
+        "tok-marker",
+        9_999_999,
+        None,
+    )
+    .unwrap();
+    assert_eq!(claimed.map(|task| task.id), Some(synthesis.id.clone()));
 }
 
 fn task(id: &str, kind: TaskKind, state: TaskState) -> CompanyTask {

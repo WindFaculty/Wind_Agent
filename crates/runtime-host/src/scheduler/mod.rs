@@ -455,6 +455,8 @@ impl Scheduler {
                     run_count: existing.run_count,
                     skipped_count: existing.skipped_count,
                     created_at_ms: existing.created_at_ms,
+                    runs_today: existing.runs_today,
+                    runs_day_key: existing.runs_day_key.clone(),
                     ..row_from_input(&input, id.clone(), next, now)
                 }
             }
@@ -1102,6 +1104,12 @@ fn row_from_input(
         skipped_count: 0,
         created_at_ms: now_ms,
         updated_at_ms: now_ms,
+        employee_id: input.employee_id.clone(),
+        task_kinds: input.task_kinds.clone(),
+        policy: input.policy.clone(),
+        session_reuse: input.session_reuse,
+        runs_today: 0,
+        runs_day_key: None,
     }
 }
 
@@ -1205,6 +1213,10 @@ mod tests {
             created_at_ms: V3SafeU64::saturating(0),
             updated_at_ms: V3SafeU64::saturating(0),
             warnings: Vec::new(),
+            employee_id: None,
+            task_kinds: vec![windagent_protocol::v3::TaskKind::Work],
+            policy: Default::default(),
+            session_reuse: Default::default(),
         }
     }
 

@@ -8,6 +8,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::v3::budgets::BudgetStatus;
 use crate::v3::common::*;
+use crate::v3::company::{EmployeeId, TaskKind};
 use crate::v3::notification::TokenUsage;
 use crate::v3::session::SessionMode;
 use crate::v3::settings::{AcpAgentSource, AcpInstallMethod};
@@ -35,6 +36,50 @@ pub const APPROVALS_CHANGED: &str = "approvals/changed";
 
 const fn zero_safe() -> SafeU64 {
     SafeU64::new(0)
+}
+
+fn default_task_kinds() -> Vec<TaskKind> {
+    vec![TaskKind::Work]
+}
+
+/// Bounds for heartbeat/routine schedules (Phase 4): a daily run cap,
+/// a cooldown after the last materialized run, and an expiry after
+/// which the schedule disables itself. Host-enforced at materialize
+/// time; every bound unset means unbounded (today's behaviour).
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct SchedulePolicy {
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "optional::deserialize"
+    )]
+    pub max_runs_per_day: Option<SafeU64>,
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "optional::deserialize"
+    )]
+    pub cooldown_secs: Option<SafeU64>,
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "optional::deserialize"
+    )]
+    pub expires_at_ms: Option<SafeU64>,
+}
+
+/// Whether a schedule's runs may reuse one session across occurrences.
+/// The field is persisted now; the executor honours `Fresh` (today's
+/// behaviour) for every value until a per-schedule session mechanism
+/// exists.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum SessionReuse {
+    #[default]
+    Fresh,
+    Pinned,
+    Thread,
 }
 
 #[derive(
@@ -170,6 +215,23 @@ pub struct Schedule {
     pub updated_at_ms: SafeU64,
     #[serde(default)]
     pub warnings: Vec<String>,
+    /// Company employee this schedule runs for (Phase 4); unset for
+    /// plain schedules. Legacy marker-linked schedules resolve through
+    /// the prompt marker fallback in the executor.
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "optional::deserialize"
+    )]
+    pub employee_id: Option<EmployeeId>,
+    /// Task kinds this employee may claim (default `[Work]`). Only
+    /// applied when `employee_id` is set.
+    #[serde(default = "default_task_kinds")]
+    pub task_kinds: Vec<TaskKind>,
+    #[serde(default)]
+    pub policy: SchedulePolicy,
+    #[serde(default)]
+    pub session_reuse: SessionReuse,
 }
 
 /// Action a background run stopped on, awaiting a human (DES-G5-303/314).

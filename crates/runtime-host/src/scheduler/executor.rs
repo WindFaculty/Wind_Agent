@@ -30,7 +30,7 @@ use windagent_policy::{
 use windagent_protocol::{
     redaction::redact_secrets,
     v3::{
-        ChangeSource, CompanyTask, CompanyTaskId, ContentBlock, EmployeeId, MergeState, ModelRef,
+        ChangeSource, CompanyTask, CompanyTaskId, ContentBlock, MergeState, ModelRef,
         PendingApproval, PermissionCategory, RunId, RunIsolation, RunState, ScheduleId, SessionId,
         SessionMode, TaskKind, TaskState, TurnState, WorkspaceId, WorktreeState,
     },
@@ -711,13 +711,24 @@ impl BackgroundExecutor {
         if !owns_claim(&state, &run, &token) {
             return None;
         }
-        // Company runs (Phase 1): claim a task for the marker employee
-        // BEFORE any workspace/session work. No claimable task settles
-        // the heartbeat run Done/no_work without a model call.
-        let company_attempt = match company::parse_employee_marker(&run.prompt) {
+        // Company runs: claim a task for the resolved employee BEFORE
+        // any workspace/session work. Resolution order (Phase 4):
+        // schedule `employee_id` column, then the legacy prompt
+        // marker, then none. No claimable task settles the heartbeat
+        // run Done/no_work without a model call.
+        let schedule_row = state.scheduler.schedule_row(&run.schedule_id).ok();
+        let resolved = company::resolve_run_employee(
+            schedule_row
+                .as_ref()
+                .and_then(|row| row.employee_id.clone()),
+            schedule_row.as_ref().map(|row| row.task_kinds.clone()),
+            &run.prompt,
+        );
+        let company_attempt = match resolved {
             None => None,
-            Some((employee_id, stripped_prompt)) => {
-                let employee_id = EmployeeId::new(employee_id);
+            Some(resolved) => {
+                let employee_id = resolved.employee_id;
+                let stripped_prompt = resolved.stripped_prompt;
                 let employee = state
                     .scheduler
                     .company_get_employee(&employee_id)
@@ -739,6 +750,7 @@ impl BackgroundExecutor {
                     &run.id,
                     &token,
                     now_ms() + 30 * 60 * 1_000,
+                    resolved.task_kinds.as_deref(),
                 ) {
                     Ok(task) => task,
                     Err(error) => {
@@ -942,6 +954,10 @@ impl BackgroundExecutor {
 
         // (2) Fresh session from the snapshot (model empty => auto preset).
         // Company CEO/review tasks always run in Plan mode (diff-only).
+        // SessionReuse is stored but not honoured yet: the schedules
+        // table persists no per-schedule session id (sessions live on
+        // run rows only), so Pinned/Thread behave exactly as Fresh
+        // until a later phase adds that persistence.
         let session_mode = match &company_attempt {
             Some(attempt)
                 if matches!(attempt.task.kind, TaskKind::Synthesis | TaskKind::Review) =>
@@ -950,15 +966,16 @@ impl BackgroundExecutor {
             }
             _ => run.mode,
         };
-        // Profile model default (Phase 2): fills the auto slot only —
-        // a model pinned by the schedule still wins, no restructuring.
+        // Profile model tiers (Phase 4): `pick_model` applies the
+        // same precedence as the Phase-2 default — a schedule-pinned
+        // model wins, then the per-kind tier, then the profile
+        // default; the auto slot below only fills what remains.
         let profile_model = company_attempt.as_ref().and_then(|attempt| {
-            attempt
-                .employee
-                .model_policy
-                .default_model
-                .clone()
-                .filter(|model| !model.is_auto())
+            company::pick_model(
+                &attempt.employee.model_policy,
+                attempt.task.kind,
+                run.model_ref.as_ref(),
+            )
         });
         let model = run
             .model_ref

@@ -3,9 +3,10 @@
 //! gate. Pure logic lives here for unit testing; the executor glue is
 //! in `executor.rs` and the RPC surface in `rpc/handlers/company.rs`.
 //!
-//! Phase-1-only mechanism: a company schedule links to an employee via
-//! a first-line prompt marker `COMPANY_EMPLOYEE:<employee_id>` that the
-//! executor parses and strips. Phase 4 replaces this with a column.
+//! Phase-4 mechanism: a company schedule links to an employee via the
+//! `employee_id` column. Schedules created by older (Phase-1) DBs carry
+//! a first-line prompt marker `COMPANY_EMPLOYEE:<employee_id>` instead;
+//! the executor still parses and strips that as a fallback.
 
 use std::collections::BTreeMap;
 
@@ -15,11 +16,11 @@ use windagent_protocol::v3::{
     CompanyStartParams, CompanyTask, CompanyTaskId, Department, DepartmentId, EmployeeHarness,
     EmployeeId, EmployeeProfile, Goal, GoalId, GoalState, ModelPolicy, ModelRef, Project,
     ProjectId, ProjectState, ReviewVerdict, ReviewedCriterion, RunId, RunIsolation, RunState,
-    SafeU64, Schedule, ScheduleId, ScheduleTrigger, SessionExecution, SessionMode, TaskKind,
-    TaskReview, TaskState, WorkspaceId,
+    SafeU64, Schedule, ScheduleId, ScheduleTrigger, SessionExecution, SessionMode, SessionReuse,
+    TaskKind, TaskReview, TaskState, WorkspaceId,
 };
 
-use super::store::SchedulerStore;
+use super::store::{ScheduleRow, SchedulerStore};
 use super::{Scheduler, SchedulerError};
 
 /// First-line schedule-prompt marker linking a schedule to an employee.
@@ -64,6 +65,49 @@ pub fn parse_employee_marker(prompt: &str) -> Option<(String, String)> {
 /// Builds a marker prompt for a schedule (marker line + body).
 pub fn marker_prompt(employee_id: &str, body: &str) -> String {
     format!("{EMPLOYEE_MARKER_PREFIX}{employee_id}\n{body}")
+}
+
+/// Employee resolved for one company run attempt (Phase 4): the
+/// schedule's `employee_id` column wins; the legacy prompt marker is
+/// the fallback for older DBs. `task_kinds` is `Some` only on the
+/// column path — marker-only schedules claim with no kind filter
+/// (today's behaviour). `stripped_prompt` has any marker line removed.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ResolvedEmployee {
+    pub employee_id: EmployeeId,
+    pub task_kinds: Option<Vec<TaskKind>>,
+    pub stripped_prompt: String,
+}
+
+pub fn resolve_run_employee(
+    schedule_employee_id: Option<EmployeeId>,
+    schedule_task_kinds: Option<Vec<TaskKind>>,
+    prompt: &str,
+) -> Option<ResolvedEmployee> {
+    let marker = parse_employee_marker(prompt);
+    if let Some(employee_id) = schedule_employee_id {
+        return Some(ResolvedEmployee {
+            employee_id,
+            task_kinds: schedule_task_kinds,
+            stripped_prompt: marker
+                .map(|(_, rest)| rest)
+                .unwrap_or_else(|| prompt.to_string()),
+        });
+    }
+    marker.map(|(id, rest)| ResolvedEmployee {
+        employee_id: EmployeeId::new(id),
+        task_kinds: None,
+        stripped_prompt: rest,
+    })
+}
+
+/// Employee a stored schedule belongs to: the `employee_id` column
+/// first, then the legacy prompt marker (older DBs).
+fn schedule_employee_id(row: &ScheduleRow) -> Option<String> {
+    row.employee_id
+        .as_ref()
+        .map(|id| id.as_str().to_string())
+        .or_else(|| parse_employee_marker(&row.prompt).map(|(id, _)| id))
 }
 
 // ---------------------------------------------------------------------------
@@ -369,14 +413,25 @@ pub fn demo_employees(now_ms: i64) -> Vec<EmployeeProfile> {
     ]
 }
 
-/// Heartbeat prompt used on worker/reviewer schedules (verbatim template).
+/// Task kinds a company schedule may claim: CEO (Synthesis),
+/// reviewer (Review), everyone else (Work).
+fn schedule_task_kinds(employee: &EmployeeProfile) -> Vec<TaskKind> {
+    if employee.id.as_str() == "ceo" || employee.role_template == "ceo" {
+        vec![TaskKind::Synthesis]
+    } else if employee.role_template == "reviewer" {
+        vec![TaskKind::Review]
+    } else {
+        vec![TaskKind::Work]
+    }
+}
+
+/// Heartbeat prompt used on worker/reviewer schedules (verbatim
+/// template). No employee marker: the schedule's `employee_id`
+/// column carries the link (Phase 4).
 pub fn heartbeat_prompt(employee: &EmployeeProfile) -> String {
-    marker_prompt(
-        employee.id.as_str(),
-        &format!(
-            "You are {} ({}). If no task is attached, reply exactly HEARTBEAT_OK and stop. Never create work for yourself.",
-            employee.name, employee.title
-        ),
+    format!(
+        "You are {} ({}). If no task is attached, reply exactly HEARTBEAT_OK and stop. Never create work for yourself.",
+        employee.name, employee.title
     )
 }
 
@@ -748,20 +803,22 @@ pub fn build_context_pack(input: &ContextPackInput<'_>) -> String {
 // Assignment helpers (pure over snapshots)
 // ---------------------------------------------------------------------------
 
+fn is_active_task(task: &CompanyTask) -> bool {
+    matches!(
+        task.state,
+        TaskState::Ready | TaskState::Claimed | TaskState::InProgress | TaskState::Review
+    )
+}
+
 /// Least-loaded enabled employee in `department_id`, excluding
 /// reviewer-template employees (CEO plan tasks are Work kind; the
-/// reviewer only takes Review tasks). Load counts active tasks.
+/// reviewer only takes Review tasks). Load counts active tasks;
+/// ties break on the smallest employee id.
 pub fn least_loaded_employee(
     employees: &[EmployeeProfile],
     tasks: &[CompanyTask],
     department_id: &DepartmentId,
 ) -> Option<EmployeeId> {
-    let active = |task: &CompanyTask| {
-        matches!(
-            task.state,
-            TaskState::Ready | TaskState::Claimed | TaskState::InProgress | TaskState::Review
-        )
-    };
     employees
         .iter()
         .filter(|employee| {
@@ -772,11 +829,123 @@ pub fn least_loaded_employee(
         .min_by_key(|employee| {
             let load = tasks
                 .iter()
-                .filter(|task| active(task) && task.assignee.as_ref() == Some(&employee.id))
+                .filter(|task| is_active_task(task) && task.assignee.as_ref() == Some(&employee.id))
                 .count();
             (load, employee.id.as_str().to_string())
         })
         .map(|employee| employee.id.clone())
+}
+
+/// One routed planned task: the employee the Manager assigns it to.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Assignment {
+    pub task_key: String,
+    pub employee_id: EmployeeId,
+}
+
+/// Routing failure: a planned task's department has no eligible
+/// employee. `validate_plan` has already proven the department
+/// exists and is enabled, so this means every employee in it is
+/// disabled or reviewer-template.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum RouteError {
+    NoEligible {
+        task_key: String,
+        department: String,
+    },
+}
+
+impl std::fmt::Display for RouteError {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::NoEligible {
+                task_key,
+                department,
+            } => write!(
+                formatter,
+                "no eligible employee for task {task_key} in department {department}"
+            ),
+        }
+    }
+}
+
+impl std::error::Error for RouteError {}
+
+/// Deterministic CEO routing (Phase 4): for each planned Work task in
+/// order, the least-loaded enabled employee in the task's department
+/// (reviewer-template employees excluded), tie-break smallest id.
+/// Loads start from active `existing_tasks` and grow as this batch
+/// assigns, so a batch balances across employees. Any task with no
+/// eligible employee fails the whole route (nothing is assigned).
+pub fn route_tasks(
+    employees: &[EmployeeProfile],
+    existing_tasks: &[CompanyTask],
+    planned: &[PlanTask],
+) -> Result<Vec<Assignment>, RouteError> {
+    let mut loads: BTreeMap<EmployeeId, usize> = BTreeMap::new();
+    for task in existing_tasks.iter().filter(|task| is_active_task(task)) {
+        if let Some(assignee) = &task.assignee {
+            *loads.entry(assignee.clone()).or_default() += 1;
+        }
+    }
+    let mut assignments = Vec::with_capacity(planned.len());
+    for plan_task in planned {
+        let department_id = DepartmentId::from(plan_task.department.clone());
+        let picked = employees
+            .iter()
+            .filter(|employee| {
+                employee.enabled
+                    && employee.department_id == department_id
+                    && employee.role_template != "reviewer"
+            })
+            .min_by_key(|employee| {
+                (
+                    loads.get(&employee.id).copied().unwrap_or(0),
+                    employee.id.as_str().to_string(),
+                )
+            })
+            .map(|employee| employee.id.clone());
+        let Some(employee_id) = picked else {
+            return Err(RouteError::NoEligible {
+                task_key: plan_task.key.clone(),
+                department: plan_task.department.clone(),
+            });
+        };
+        *loads.entry(employee_id.clone()).or_default() += 1;
+        assignments.push(Assignment {
+            task_key: plan_task.key.clone(),
+            employee_id,
+        });
+    }
+    Ok(assignments)
+}
+
+/// Per-employee model tier by task kind (Phase 4), deterministic
+/// first-entry pick (the gateway auto classifier is not consulted —
+/// it needs eligibility pools the profile does not carry):
+/// a non-auto schedule-pinned model wins, then Review→strong,
+/// Synthesis→light, Work→standard first entry, then the policy
+/// default model, else `None` (existing auto resolution).
+pub fn pick_model(
+    policy: &ModelPolicy,
+    kind: TaskKind,
+    schedule_model: Option<&ModelRef>,
+) -> Option<ModelRef> {
+    if let Some(model) = schedule_model.filter(|model| !model.is_auto()) {
+        return Some(model.clone());
+    }
+    let tier = match kind {
+        TaskKind::Review => &policy.strong,
+        TaskKind::Synthesis => &policy.light,
+        TaskKind::Work => &policy.standard,
+    };
+    if let Some(model) = tier.iter().find(|model| !model.is_auto()) {
+        return Some(model.clone());
+    }
+    policy
+        .default_model
+        .clone()
+        .filter(|model| !model.is_auto())
 }
 
 // ---------------------------------------------------------------------------
@@ -791,12 +960,16 @@ fn store_string<T>(result: Result<T, super::store::StoreError>) -> Result<T, Str
 /// or unassigned tasks in their department whose dependencies are all
 /// Done. Reviewer-template employees only claim Review tasks and other
 /// employees never claim Review tasks (maker != checker, Phase 1).
+/// `task_kinds` (from an `employee_id`-linked schedule, Phase 4)
+/// further restricts claimable kinds; `None` (marker-only schedules)
+/// applies no kind filter.
 pub fn claimable_task_for_employee(
     store: &SchedulerStore,
     employee: &EmployeeProfile,
     run_id: &RunId,
     claim_token: &str,
     lease_expires_at_ms: i64,
+    task_kinds: Option<&[TaskKind]>,
 ) -> Result<Option<CompanyTask>, String> {
     // A disabled employee never claims work (Phase 2): the executor
     // settles the heartbeat run Done/no_work on this None.
@@ -811,6 +984,11 @@ pub fn claimable_task_for_employee(
             candidate.kind != TaskKind::Review
         };
         if !kind_matches {
+            continue;
+        }
+        if let Some(kinds) = task_kinds
+            && !kinds.contains(&candidate.kind)
+        {
             continue;
         }
         let assigned = candidate.assignee.as_ref() == Some(&employee.id);
@@ -833,10 +1011,11 @@ pub fn claimable_task_for_employee(
     Ok(None)
 }
 
-/// Applies a validated CEO plan: creates the Work tasks (least-loaded
-/// assignee per department, dependencies mapped from plan keys) and
-/// settles the CEO task Done. On any validation failure the CEO task
-/// is settled Failed, no tasks are created and the error is returned.
+/// Applies a validated CEO plan: routes every task first
+/// (`route_tasks`), then creates the Work tasks (dependencies mapped
+/// from plan keys) and settles the CEO task Done. On any validation
+/// or routing failure the CEO task is settled Failed, no tasks are
+/// created and the error is returned.
 pub fn finalize_ceo_plan(
     store: &SchedulerStore,
     ceo_task: &CompanyTask,
@@ -860,13 +1039,33 @@ pub fn finalize_ceo_plan(
         }
     };
     let employees = store_string(store.list_employees())?;
-    let mut known_tasks = store_string(store.list_tasks(None, None))?;
+    let known_tasks = store_string(store.list_tasks(None, None))?;
+    // Route the whole plan before inserting anything (Phase 4): a
+    // routing error settles the CEO task Failed and inserts nothing.
+    let assignments = match route_tasks(&employees, &known_tasks, &doc.tasks) {
+        Ok(assignments) => assignments,
+        Err(error) => {
+            let _ = store.settle_task(
+                &ceo_task.id,
+                claim_token,
+                TaskState::Failed,
+                None,
+                None,
+                None,
+            );
+            return Err(error.to_string());
+        }
+    };
+    let assignee_by_key: BTreeMap<&str, EmployeeId> = assignments
+        .iter()
+        .map(|assignment| (assignment.task_key.as_str(), assignment.employee_id.clone()))
+        .collect();
     let mut key_to_id: BTreeMap<String, CompanyTaskId> = BTreeMap::new();
     let mut created_ids = Vec::new();
     for plan_task in &doc.tasks {
         let task_id = CompanyTaskId::new(format!("task-{}", uuid::Uuid::new_v4()));
         let department_id = DepartmentId::from(plan_task.department.clone());
-        let assignee = least_loaded_employee(&employees, &known_tasks, &department_id);
+        let assignee = assignee_by_key.get(plan_task.key.as_str()).cloned();
         let depends_on: Vec<CompanyTaskId> = plan_task
             .depends_on
             .iter()
@@ -898,7 +1097,6 @@ pub fn finalize_ceo_plan(
         store_string(store.insert_task(&task))?;
         key_to_id.insert(plan_task.key.clone(), task_id.clone());
         created_ids.push(task_id);
-        known_tasks.push(task);
     }
     let settled = store_string(store.settle_task(
         &ceo_task.id,
@@ -1202,13 +1400,14 @@ impl Scheduler {
         })?;
         // Idempotent schedules: reuse the id of an existing company
         // schedule for the same employee (upsert with an id updates).
+        // Older DBs link by prompt marker; new ones by `employee_id`.
         let existing_ids: BTreeMap<String, ScheduleId> = self
             .store
             .list_schedules(None)?
             .into_iter()
             .filter_map(|schedule| {
-                parse_employee_marker(&schedule.prompt)
-                    .map(|(employee_id, _)| (employee_id, schedule.id.clone()))
+                schedule_employee_id(&schedule)
+                    .map(|employee_id| (employee_id, schedule.id.clone()))
             })
             .collect();
         for employee in &employees {
@@ -1217,10 +1416,7 @@ impl Scheduler {
                     ScheduleTrigger::At {
                         at_ms: SafeU64::saturating(now_u64),
                     },
-                    marker_prompt(
-                        employee.id.as_str(),
-                        "Plan the goal in your company context.",
-                    ),
+                    "Plan the goal in your company context.".to_string(),
                     SessionMode::Plan,
                 )
             } else {
@@ -1260,6 +1456,10 @@ impl Scheduler {
                 created_at_ms: SafeU64::new(0),
                 updated_at_ms: SafeU64::new(0),
                 warnings: Vec::new(),
+                employee_id: Some(employee.id.clone()),
+                task_kinds: schedule_task_kinds(employee),
+                policy: Default::default(),
+                session_reuse: SessionReuse::Fresh,
             })?;
         }
         Ok(goal_id)
@@ -1315,8 +1515,10 @@ impl Scheduler {
     /// Pauses every company schedule and cancels queued company runs.
     /// Returns the number of runs actually cancelled.
     pub fn company_pause(&self) -> Result<u64, SchedulerError> {
+        let mut company_schedule_ids: Vec<ScheduleId> = Vec::new();
         for schedule in self.store.list_schedules(None)? {
-            if parse_employee_marker(&schedule.prompt).is_some() {
+            if schedule_employee_id(&schedule).is_some() {
+                company_schedule_ids.push(schedule.id.clone());
                 let _ = self.set_paused(&schedule.id, true);
             }
         }
@@ -1325,7 +1527,10 @@ impl Scheduler {
             .store
             .list_runs(None, None, Some(RunState::Queued), 10_000)?
         {
-            if parse_employee_marker(&run.prompt).is_some() && self.cancel_run(&run.id).is_ok() {
+            if (company_schedule_ids.contains(&run.schedule_id)
+                || parse_employee_marker(&run.prompt).is_some())
+                && self.cancel_run(&run.id).is_ok()
+            {
                 cancelled += 1;
             }
         }
@@ -1370,11 +1575,11 @@ impl Scheduler {
     }
 
     /// Enables/disables one employee (`company/employee/set_enabled`).
-    /// Disabling pauses every schedule whose prompt marker names this
-    /// employee and cancels its queued runs (running attempts settle
-    /// as disabled/no-claim on their next claim check). Re-enabling
-    /// only flips the flag: schedules stay paused until the owner
-    /// re-enables them explicitly.
+    /// Disabling pauses every schedule linked to this employee (by
+    /// `employee_id`, or by legacy prompt marker) and cancels its
+    /// queued runs (running attempts settle as disabled/no-claim on
+    /// their next claim check). Re-enabling only flips the flag:
+    /// schedules stay paused until the owner re-enables them explicitly.
     pub fn company_set_employee_enabled(
         &self,
         id: &EmployeeId,
@@ -1389,10 +1594,10 @@ impl Scheduler {
         employee.enabled = enabled;
         employee.updated_ms = SafeU64::saturating(u64::try_from(now.max(0)).unwrap_or(0));
         if !enabled {
+            let mut employee_schedule_ids: Vec<ScheduleId> = Vec::new();
             for schedule in self.store.list_schedules(None)? {
-                if parse_employee_marker(&schedule.prompt)
-                    .is_some_and(|(marker_id, _)| marker_id == id.as_str())
-                {
+                if schedule_employee_id(&schedule).as_deref() == Some(id.as_str()) {
+                    employee_schedule_ids.push(schedule.id.clone());
                     let _ = self.set_paused(&schedule.id, true);
                 }
             }
@@ -1400,8 +1605,9 @@ impl Scheduler {
                 .store
                 .list_runs(None, None, Some(RunState::Queued), 10_000)?
             {
-                if parse_employee_marker(&run.prompt)
-                    .is_some_and(|(marker_id, _)| marker_id == id.as_str())
+                if employee_schedule_ids.contains(&run.schedule_id)
+                    || parse_employee_marker(&run.prompt)
+                        .is_some_and(|(marker_id, _)| marker_id == id.as_str())
                 {
                     let _ = self.cancel_run(&run.id);
                 }
@@ -1482,7 +1688,7 @@ impl Scheduler {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use windagent_protocol::v3::BudgetPeriod;
+    use windagent_protocol::v3::{BudgetPeriod, ModelId, ProviderId};
 
     fn budget(scope: BudgetScope) -> Budget {
         Budget {
@@ -1523,11 +1729,36 @@ mod tests {
         assert_eq!(parse_employee_marker("COMPANY_EMPLOYEE:\nbody"), None);
         assert_eq!(parse_employee_marker("COMPANY_EMPLOYEE:a b\nbody"), None);
         assert_eq!(parse_employee_marker("x\nCOMPANY_EMPLOYEE:eng-1"), None);
-        // Round-trip through the builder.
+        // New heartbeat prompts carry no marker (the employee_id
+        // column links the schedule); the parser still reads markers
+        // from older DBs, covered by the raw-string cases above.
         let prompt = heartbeat_prompt(&demo_employees(0)[1]);
-        let (id, rest) = parse_employee_marker(&prompt).unwrap();
-        assert_eq!(id, "eng-1");
-        assert!(rest.contains("HEARTBEAT_OK"));
+        assert_eq!(parse_employee_marker(&prompt), None);
+        assert!(prompt.starts_with("You are Eng One (Engineer)."));
+        assert!(prompt.contains("HEARTBEAT_OK"));
+    }
+
+    #[test]
+    fn resolve_run_employee_column_wins_then_marker_fallback() {
+        // Column path: id and kinds come from the schedule, and a
+        // stray marker line is still stripped from the prompt.
+        let resolved = resolve_run_employee(
+            Some(EmployeeId::from("eng-1")),
+            Some(vec![TaskKind::Work]),
+            "COMPANY_EMPLOYEE:other\nReal prompt",
+        )
+        .unwrap();
+        assert_eq!(resolved.employee_id.as_str(), "eng-1");
+        assert_eq!(resolved.task_kinds, Some(vec![TaskKind::Work]));
+        assert_eq!(resolved.stripped_prompt, "Real prompt");
+
+        // Marker-only path (older DBs): no kind filter.
+        let resolved = resolve_run_employee(None, None, "COMPANY_EMPLOYEE:eng-2\nBody").unwrap();
+        assert_eq!(resolved.employee_id.as_str(), "eng-2");
+        assert_eq!(resolved.task_kinds, None);
+        assert_eq!(resolved.stripped_prompt, "Body");
+
+        assert_eq!(resolve_run_employee(None, None, "plain prompt"), None);
     }
 
     fn enabled_company() -> CompanySettings {
@@ -2119,7 +2350,7 @@ mod tests {
         assert!(prompt.contains(".windagent/review/task-7.diff"));
         assert!(prompt.contains(".windagent/review/task-7.json"));
         let heartbeat = heartbeat_prompt(by_id["qa-1"]);
-        assert!(heartbeat.starts_with("COMPANY_EMPLOYEE:qa-1\n"));
+        assert!(!heartbeat.starts_with("COMPANY_EMPLOYEE:"));
         assert!(heartbeat.contains("You are QA One (QA Engineer)."));
     }
 
@@ -2142,5 +2373,148 @@ mod tests {
             least_loaded_employee(&employees, &[], &DepartmentId::from("nope")),
             None
         );
+    }
+
+    fn plan_task(key: &str, department: &str) -> PlanTask {
+        PlanTask {
+            key: key.to_string(),
+            title: format!("Task {key}"),
+            department: department.to_string(),
+            brief: "brief".to_string(),
+            acceptance: vec!["done".to_string()],
+            depends_on: Vec::new(),
+        }
+    }
+
+    #[test]
+    fn route_tasks_least_loaded_tie_break_and_batch_balance() {
+        let mut b_emp = employee("b-emp", None);
+        b_emp.department_id = DepartmentId::from("eng");
+        let mut a_emp = employee("a-emp", None);
+        a_emp.department_id = DepartmentId::from("eng");
+        // Slice order is reversed on purpose: ties break on id.
+        let employees = vec![b_emp, a_emp];
+        let mut loaded = sample_task("loaded".to_string());
+        loaded.assignee = Some(EmployeeId::from("a-emp"));
+        loaded.state = TaskState::Ready;
+        let planned = vec![plan_task("t1", "eng"), plan_task("t2", "eng")];
+        let assignments = route_tasks(&employees, &[loaded], &planned).unwrap();
+        // a-emp starts loaded (1): t1 -> b-emp, t2 ties (1,1) -> a-emp.
+        assert_eq!(
+            assignments,
+            vec![
+                Assignment {
+                    task_key: "t1".to_string(),
+                    employee_id: EmployeeId::from("b-emp"),
+                },
+                Assignment {
+                    task_key: "t2".to_string(),
+                    employee_id: EmployeeId::from("a-emp"),
+                },
+            ]
+        );
+        // No existing load: the smaller id wins the first task.
+        let assignments = route_tasks(&employees, &[], &planned[..1]).unwrap();
+        assert_eq!(assignments[0].employee_id.as_str(), "a-emp");
+    }
+
+    #[test]
+    fn route_tasks_excludes_reviewer_and_disabled_and_errors() {
+        let mut reviewer = employee("rev-1", None);
+        reviewer.role_template = "reviewer".to_string();
+        reviewer.department_id = DepartmentId::from("qa");
+        let mut disabled = employee("qa-2", None);
+        disabled.department_id = DepartmentId::from("qa");
+        disabled.enabled = false;
+        let employees = vec![reviewer, disabled];
+        let planned = vec![plan_task("t1", "qa")];
+        assert_eq!(
+            route_tasks(&employees, &[], &planned).unwrap_err(),
+            RouteError::NoEligible {
+                task_key: "t1".to_string(),
+                department: "qa".to_string(),
+            }
+        );
+        // A heavily loaded worker still beats the reviewer template.
+        let mut worker = employee("qa-1", None);
+        worker.department_id = DepartmentId::from("qa");
+        let employees = vec![worker.clone(), employees[0].clone()];
+        let mut heavy = sample_task("heavy".to_string());
+        heavy.assignee = Some(EmployeeId::from("qa-1"));
+        heavy.state = TaskState::InProgress;
+        let assignments = route_tasks(&employees, &[heavy], &planned).unwrap();
+        assert_eq!(assignments[0].employee_id.as_str(), "qa-1");
+    }
+
+    fn model_ref(model: &str) -> ModelRef {
+        ModelRef {
+            provider_id: ProviderId::from("prov"),
+            model_id: ModelId::from(model),
+        }
+    }
+
+    #[test]
+    fn pick_model_tier_matrix() {
+        let policy = ModelPolicy {
+            free_first: false,
+            default_model: Some(model_ref("default-1")),
+            light: vec![model_ref("light-1"), model_ref("light-2")],
+            standard: vec![model_ref("standard-1")],
+            strong: vec![model_ref("strong-1"), model_ref("strong-2")],
+        };
+        // Tier first entry per kind.
+        assert_eq!(
+            pick_model(&policy, TaskKind::Review, None),
+            Some(model_ref("strong-1"))
+        );
+        assert_eq!(
+            pick_model(&policy, TaskKind::Synthesis, None),
+            Some(model_ref("light-1"))
+        );
+        assert_eq!(
+            pick_model(&policy, TaskKind::Work, None),
+            Some(model_ref("standard-1"))
+        );
+        // A concrete schedule-pinned model wins over every tier.
+        let pinned = model_ref("pinned-1");
+        for kind in [TaskKind::Work, TaskKind::Review, TaskKind::Synthesis] {
+            assert_eq!(
+                pick_model(&policy, kind, Some(&pinned)),
+                Some(pinned.clone())
+            );
+        }
+        // An auto schedule pin does not shadow the tiers.
+        assert_eq!(
+            pick_model(&policy, TaskKind::Work, Some(&ModelRef::auto())),
+            Some(model_ref("standard-1"))
+        );
+        // Empty tier falls back to the policy default; none anywhere
+        // falls back to None (existing auto resolution).
+        let empty = ModelPolicy {
+            default_model: Some(model_ref("default-1")),
+            ..policy.clone()
+        };
+        let mut no_tier = empty.clone();
+        no_tier.standard = Vec::new();
+        assert_eq!(
+            pick_model(&no_tier, TaskKind::Work, None),
+            Some(model_ref("default-1"))
+        );
+        let bare = ModelPolicy {
+            default_model: None,
+            ..empty
+        };
+        let mut bare = bare;
+        bare.light = Vec::new();
+        bare.standard = Vec::new();
+        bare.strong = Vec::new();
+        assert_eq!(pick_model(&bare, TaskKind::Review, None), None);
+        // An auto default model is treated as unset.
+        let auto_default = ModelPolicy {
+            default_model: Some(ModelRef::auto()),
+            standard: Vec::new(),
+            ..policy.clone()
+        };
+        assert_eq!(pick_model(&auto_default, TaskKind::Work, None), None);
     }
 }

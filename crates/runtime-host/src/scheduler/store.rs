@@ -14,9 +14,9 @@ use windagent_protocol::{
     v3::{
         ChangeSetId, CompanyTask, CompanyTaskId, Department, DepartmentId, EmployeeId,
         EmployeeProfile, Goal, GoalId, GoalState, MergeState, ModelRef, PendingApproval, Project,
-        ProjectId, RunDetail, RunId, RunIsolation, RunState, Schedule, ScheduleId, ScheduleTrigger,
-        SessionId, SessionMode, TaskCheckout, TaskReview, TaskState, WorkspaceId,
-        WorktreeRegistryEntry, WorktreeState,
+        ProjectId, RunDetail, RunId, RunIsolation, RunState, Schedule, ScheduleId, SchedulePolicy,
+        ScheduleTrigger, SessionId, SessionMode, SessionReuse, TaskCheckout, TaskKind, TaskReview,
+        TaskState, WorkspaceId, WorktreeRegistryEntry, WorktreeState,
     },
 };
 
@@ -47,7 +47,15 @@ CREATE TABLE IF NOT EXISTS schedules (
     run_count INTEGER NOT NULL,
     skipped_count INTEGER NOT NULL,
     created_at_ms INTEGER NOT NULL,
-    updated_at_ms INTEGER NOT NULL
+    updated_at_ms INTEGER NOT NULL,
+    employee_id TEXT,
+    task_kinds TEXT NOT NULL DEFAULT '[\"work\"]',
+    policy_max_runs_per_day INTEGER,
+    policy_cooldown_secs INTEGER,
+    policy_expires_at_ms INTEGER,
+    session_reuse TEXT NOT NULL DEFAULT 'fresh',
+    runs_today INTEGER NOT NULL DEFAULT 0,
+    runs_day_key TEXT
 );
 CREATE INDEX IF NOT EXISTS schedules_due ON schedules(enabled, paused, next_run_at_ms);
 CREATE TABLE IF NOT EXISTS runs (
@@ -193,7 +201,51 @@ CREATE INDEX IF NOT EXISTS company_task_deps_depends_on ON company_task_deps(dep
 const SCHEDULE_COLUMNS: &str = "id, name, enabled, paused, trigger_kind, trigger_params, \
     workspace_id, prompt, model_ref, mode, isolation, delegate_agents, mcp_servers, \
     per_run_max_turns, per_run_max_tokens, per_run_timeout_secs, next_run_at_ms, \
-    last_run_at_ms, last_outcome, run_count, skipped_count, created_at_ms, updated_at_ms";
+    last_run_at_ms, last_outcome, run_count, skipped_count, created_at_ms, updated_at_ms, \
+    employee_id, task_kinds, policy_max_runs_per_day, policy_cooldown_secs, \
+    policy_expires_at_ms, session_reuse, runs_today, runs_day_key";
+/// Phase-4 schedule columns added to pre-existing databases: guarded
+/// `ADD COLUMN` for any column missing from `PRAGMA table_info` (the
+/// store previously had no migration step, only `CREATE IF NOT EXISTS`).
+const PHASE4_SCHEDULE_COLUMNS: &[(&str, &str)] = &[
+    ("employee_id", "employee_id TEXT"),
+    (
+        "task_kinds",
+        "task_kinds TEXT NOT NULL DEFAULT '[\"work\"]'",
+    ),
+    ("policy_max_runs_per_day", "policy_max_runs_per_day INTEGER"),
+    ("policy_cooldown_secs", "policy_cooldown_secs INTEGER"),
+    ("policy_expires_at_ms", "policy_expires_at_ms INTEGER"),
+    (
+        "session_reuse",
+        "session_reuse TEXT NOT NULL DEFAULT 'fresh'",
+    ),
+    ("runs_today", "runs_today INTEGER NOT NULL DEFAULT 0"),
+    ("runs_day_key", "runs_day_key TEXT"),
+];
+
+fn ensure_schedule_columns(conn: &Connection) -> StoreResult<()> {
+    let mut stmt = conn.prepare("PRAGMA table_info(schedules)")?;
+    let columns: Vec<String> = stmt
+        .query_map([], |row| row.get::<_, String>(1))?
+        .collect::<Result<Vec<_>, _>>()?;
+    drop(stmt);
+    for (name, ddl) in PHASE4_SCHEDULE_COLUMNS {
+        if !columns.iter().any(|column| column == name) {
+            conn.execute(&format!("ALTER TABLE schedules ADD COLUMN {ddl}"), [])?;
+        }
+    }
+    Ok(())
+}
+
+/// UTC calendar-day key (`YYYY-MM-DD`) for a wall timestamp, used by the
+/// per-day run cap. Derived from the cron module's civil conversion.
+fn utc_day_key(now_ms: i64) -> String {
+    let days = now_ms.div_euclid(86_400_000);
+    let (year, month, day) = super::cron::civil_from_days(days);
+    format!("{year:04}-{month:02}-{day:02}")
+}
+
 const RUN_COLUMNS: &str = "id, schedule_id, state, due_at_ms, catch_up, session_id, attempt, \
     claim_token, pending_approval, preapproved_keys, queue_order_at_ms, prompt, model_ref, \
     workspace_id, mode, isolation, delegate_agents, mcp_servers, per_run_max_turns, \
@@ -298,6 +350,14 @@ pub struct ScheduleRow {
     pub skipped_count: u64,
     pub created_at_ms: i64,
     pub updated_at_ms: i64,
+    pub employee_id: Option<EmployeeId>,
+    pub task_kinds: Vec<TaskKind>,
+    pub policy: SchedulePolicy,
+    pub session_reuse: SessionReuse,
+    /// Host-owned daily-cap counters (never caller-written): runs
+    /// materialized on `runs_day_key` (UTC `YYYY-MM-DD`).
+    pub runs_today: u64,
+    pub runs_day_key: Option<String>,
 }
 
 impl ScheduleRow {
@@ -333,6 +393,10 @@ impl ScheduleRow {
             created_at_ms: num_i64(self.created_at_ms),
             updated_at_ms: num_i64(self.updated_at_ms),
             warnings,
+            employee_id: self.employee_id.clone(),
+            task_kinds: self.task_kinds.clone(),
+            policy: self.policy.clone(),
+            session_reuse: self.session_reuse,
         }
     }
 }
@@ -650,6 +714,23 @@ fn schedule_from_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<ScheduleRow> {
         skipped_count: to_u64(row.get::<_, i64>("skipped_count")?),
         created_at_ms: row.get("created_at_ms")?,
         updated_at_ms: row.get("updated_at_ms")?,
+        employee_id: row
+            .get::<_, Option<String>>("employee_id")?
+            .map(EmployeeId::new),
+        task_kinds: serde_json::from_str(&row.get::<_, String>("task_kinds")?)
+            .unwrap_or_else(|_| vec![TaskKind::Work]),
+        policy: SchedulePolicy {
+            max_runs_per_day: opt_u64(row.get("policy_max_runs_per_day")?).map(num),
+            cooldown_secs: opt_u64(row.get("policy_cooldown_secs")?).map(num),
+            expires_at_ms: opt_u64(row.get("policy_expires_at_ms")?).map(num),
+        },
+        session_reuse: serde_json::from_str(&format!(
+            "\"{}\"",
+            row.get::<_, String>("session_reuse")?
+        ))
+        .unwrap_or_default(),
+        runs_today: to_u64(row.get::<_, i64>("runs_today")?),
+        runs_day_key: row.get("runs_day_key")?,
     })
 }
 
@@ -878,6 +959,7 @@ impl SchedulerStore {
             "PRAGMA journal_mode=WAL; PRAGMA synchronous=NORMAL; PRAGMA foreign_keys=OFF;",
         )?;
         conn.execute_batch(SCHEMA_SQL)?;
+        ensure_schedule_columns(&conn)?;
         Ok(Self {
             conn: Mutex::new(conn),
         })
@@ -892,7 +974,7 @@ impl SchedulerStore {
     pub fn insert_schedule(&self, row: &ScheduleRow) -> StoreResult<()> {
         let conn = self.lock()?;
         conn.execute(
-            &format!("INSERT INTO schedules ({SCHEDULE_COLUMNS}) VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15,?16,?17,?18,?19,?20,?21,?22,?23)"),
+            &format!("INSERT INTO schedules ({SCHEDULE_COLUMNS}) VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15,?16,?17,?18,?19,?20,?21,?22,?23,?24,?25,?26,?27,?28,?29,?30,?31)"),
             params![
                 row.id.as_str(),
                 row.name.as_str(),
@@ -919,6 +1001,14 @@ impl SchedulerStore {
                 to_i64(row.skipped_count),
                 row.created_at_ms,
                 row.updated_at_ms,
+                row.employee_id.as_ref().map(EmployeeId::as_str),
+                serde_json::to_string(&row.task_kinds).unwrap_or_default(),
+                row.policy.max_runs_per_day.map(|value| to_i64(value.get())),
+                row.policy.cooldown_secs.map(|value| to_i64(value.get())),
+                row.policy.expires_at_ms.map(|value| to_i64(value.get())),
+                bare(&row.session_reuse),
+                to_i64(row.runs_today),
+                row.runs_day_key.as_deref(),
             ],
         )?;
         Ok(())
@@ -936,7 +1026,9 @@ impl SchedulerStore {
              isolation=?11, delegate_agents=?12, mcp_servers=?13, per_run_max_turns=?14, \
              per_run_max_tokens=?15, per_run_timeout_secs=?16, \
              next_run_at_ms=CASE WHEN ?18 THEN next_run_at_ms ELSE ?17 END, \
-             updated_at_ms=?19 WHERE id=?1",
+             updated_at_ms=?19, employee_id=?20, task_kinds=?21, \
+             policy_max_runs_per_day=?22, policy_cooldown_secs=?23, \
+             policy_expires_at_ms=?24, session_reuse=?25 WHERE id=?1",
             params![
                 row.id.as_str(),
                 row.name.as_str(),
@@ -959,6 +1051,12 @@ impl SchedulerStore {
                 row.next_run_at_ms,
                 preserve_next,
                 row.updated_at_ms,
+                row.employee_id.as_ref().map(EmployeeId::as_str),
+                serde_json::to_string(&row.task_kinds).unwrap_or_default(),
+                row.policy.max_runs_per_day.map(|value| to_i64(value.get())),
+                row.policy.cooldown_secs.map(|value| to_i64(value.get())),
+                row.policy.expires_at_ms.map(|value| to_i64(value.get())),
+                bare(&row.session_reuse),
             ],
         )? == 1)
     }
@@ -1053,10 +1151,72 @@ impl SchedulerStore {
         if fired > wall {
             return Ok(Ok(MaterializeOutcome::NotDue));
         }
+        // Policy bounds (Phase 4), enforced inside this transaction
+        // before any run is inserted; every block returns `Skipped`
+        // after its guarded schedule UPDATE.
+        if let Some(expires) = schedule.policy.expires_at_ms
+            && to_i64(expires.get()) <= wall
+        {
+            let changed = tx.execute(
+                "UPDATE schedules SET enabled=0, updated_at_ms=?2 \
+                 WHERE id=?1 AND next_run_at_ms=?3",
+                params![schedule_id.as_str(), wall, fired],
+            )?;
+            if changed != 1 {
+                return Ok(Ok(MaterializeOutcome::NotDue));
+            }
+            tx.commit()?;
+            return Ok(Ok(MaterializeOutcome::Skipped));
+        }
+        if let (Some(cooldown), Some(last)) =
+            (schedule.policy.cooldown_secs, schedule.last_run_at_ms)
+        {
+            let cooldown_end = last.saturating_add(to_i64(cooldown.get()).saturating_mul(1_000));
+            if wall < cooldown_end {
+                let next_slot = fired.max(cooldown_end);
+                let changed = tx.execute(
+                    "UPDATE schedules SET next_run_at_ms=?2, updated_at_ms=?3 \
+                     WHERE id=?1 AND next_run_at_ms=?4",
+                    params![schedule_id.as_str(), next_slot, wall, fired],
+                )?;
+                if changed != 1 {
+                    return Ok(Ok(MaterializeOutcome::NotDue));
+                }
+                tx.commit()?;
+                return Ok(Ok(MaterializeOutcome::Skipped));
+            }
+        }
         let (next, catch_up) = match compute(&schedule) {
             Ok(value) => value,
             Err(error) => return Ok(Err(error)),
         };
+        let today = utc_day_key(wall);
+        let runs_today = if schedule.runs_day_key.as_deref() == Some(today.as_str()) {
+            schedule.runs_today
+        } else {
+            0
+        };
+        if let Some(max_runs) = schedule.policy.max_runs_per_day
+            && runs_today >= max_runs.get()
+        {
+            let changed = tx.execute(
+                "UPDATE schedules SET next_run_at_ms=?2, runs_today=?3, \
+                 runs_day_key=?4, updated_at_ms=?5 WHERE id=?1 AND next_run_at_ms=?6",
+                params![
+                    schedule_id.as_str(),
+                    next,
+                    to_i64(runs_today),
+                    today,
+                    wall,
+                    fired,
+                ],
+            )?;
+            if changed != 1 {
+                return Ok(Ok(MaterializeOutcome::NotDue));
+            }
+            tx.commit()?;
+            return Ok(Ok(MaterializeOutcome::Skipped));
+        }
         if active_run_in(&tx, schedule_id)?.is_some() {
             let changed = tx.execute(
                 "UPDATE schedules SET next_run_at_ms=?2, skipped_count=?3, \
@@ -1078,13 +1238,16 @@ impl SchedulerStore {
         let run = RunRow::from_schedule(&schedule, run_id, fired, catch_up, wall);
         let changed = tx.execute(
             "UPDATE schedules SET next_run_at_ms=?2, run_count=?3, \
-             last_run_at_ms=?4, updated_at_ms=?4 WHERE id=?1 AND next_run_at_ms=?5",
+             last_run_at_ms=?4, updated_at_ms=?4, runs_today=?6, runs_day_key=?7 \
+             WHERE id=?1 AND next_run_at_ms=?5",
             params![
                 schedule_id.as_str(),
                 next,
                 to_i64(schedule.run_count + 1),
                 wall,
                 fired,
+                to_i64(runs_today + 1),
+                today,
             ],
         )?;
         if changed != 1 {
@@ -2566,6 +2729,12 @@ mod company_tests {
             skipped_count: 0,
             created_at_ms: 1_000,
             updated_at_ms: 1_000,
+            employee_id: None,
+            task_kinds: vec![TaskKind::Work],
+            policy: SchedulePolicy::default(),
+            session_reuse: SessionReuse::Fresh,
+            runs_today: 0,
+            runs_day_key: None,
         };
         let run = RunRow::from_schedule(&schedule, RunId::new("run-1"), 1_000, false, 1_000);
         store.insert_schedule(&schedule).unwrap();
@@ -2827,5 +2996,236 @@ mod company_tests {
                 .unwrap()
         );
         assert!(!store.renew_task_lease(&task.id, "good", 999).unwrap());
+    }
+
+    // -- Phase 4 schedules: employee/policy columns + materialize policy --
+
+    /// 2026-01-01T00:00:00Z.
+    const DAY0: i64 = 1_767_225_600_000;
+
+    fn sample_schedule(id: &str) -> ScheduleRow {
+        ScheduleRow {
+            id: ScheduleId::new(id),
+            name: "routine".to_string(),
+            enabled: true,
+            paused: false,
+            trigger: ScheduleTrigger::Every {
+                every_seconds: SafeU64::new(60),
+            },
+            workspace_id: WorkspaceId::new("ws-1"),
+            prompt: "do the work".to_string(),
+            model_ref: None,
+            mode: Default::default(),
+            isolation: RunIsolation::Worktree,
+            delegate_agents: Vec::new(),
+            mcp_servers: Vec::new(),
+            per_run_max_turns: None,
+            per_run_max_tokens: None,
+            per_run_timeout_secs: None,
+            next_run_at_ms: Some(DAY0),
+            last_run_at_ms: None,
+            last_outcome: None,
+            run_count: 0,
+            skipped_count: 0,
+            created_at_ms: DAY0,
+            updated_at_ms: DAY0,
+            employee_id: None,
+            task_kinds: vec![TaskKind::Work],
+            policy: SchedulePolicy::default(),
+            session_reuse: SessionReuse::Fresh,
+            runs_today: 0,
+            runs_day_key: None,
+        }
+    }
+
+    fn materialize(
+        store: &SchedulerStore,
+        schedule: &ScheduleRow,
+        wall: i64,
+    ) -> MaterializeOutcome {
+        store
+            .materialize_one(
+                &schedule.id,
+                wall,
+                RunId::new(format!("run-{}-{wall}", schedule.id.as_str())),
+                |fresh| Ok((fresh.next_run_at_ms.map(|fired| fired + 60_000), false)),
+            )
+            .unwrap()
+            .unwrap()
+    }
+
+    #[test]
+    fn schedule_phase4_fields_round_trip() {
+        let (store, _dir) = open_store();
+        let mut schedule = sample_schedule("sched-p4");
+        schedule.employee_id = Some(EmployeeId::from("eng-1"));
+        schedule.task_kinds = vec![TaskKind::Work, TaskKind::Review];
+        schedule.policy = SchedulePolicy {
+            max_runs_per_day: Some(SafeU64::new(3)),
+            cooldown_secs: Some(SafeU64::new(120)),
+            expires_at_ms: Some(SafeU64::new(1_900_000_000_000)),
+        };
+        schedule.session_reuse = SessionReuse::Thread;
+        schedule.runs_today = 2;
+        schedule.runs_day_key = Some("2026-01-01".to_string());
+        store.insert_schedule(&schedule).unwrap();
+        assert_eq!(
+            store.get_schedule(&schedule.id).unwrap(),
+            Some(schedule.clone())
+        );
+        let dto = schedule.to_dto();
+        assert_eq!(
+            dto.employee_id.as_ref().map(|id| id.as_str()),
+            Some("eng-1")
+        );
+        assert_eq!(dto.task_kinds, vec![TaskKind::Work, TaskKind::Review]);
+        assert_eq!(dto.policy, schedule.policy);
+        assert_eq!(dto.session_reuse, SessionReuse::Thread);
+    }
+
+    #[test]
+    fn schedule_columns_migrate_pre_phase4_database() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("old.sqlite");
+        {
+            let conn = rusqlite::Connection::open(&path).unwrap();
+            conn.execute_batch(
+                "CREATE TABLE schedules (
+                    id TEXT PRIMARY KEY, name TEXT NOT NULL, enabled INTEGER NOT NULL,
+                    paused INTEGER NOT NULL, trigger_kind TEXT NOT NULL,
+                    trigger_params TEXT NOT NULL, workspace_id TEXT NOT NULL,
+                    prompt TEXT NOT NULL, model_ref TEXT, mode TEXT NOT NULL,
+                    isolation TEXT NOT NULL, delegate_agents TEXT NOT NULL,
+                    mcp_servers TEXT NOT NULL, per_run_max_turns INTEGER,
+                    per_run_max_tokens INTEGER, per_run_timeout_secs INTEGER,
+                    next_run_at_ms INTEGER, last_run_at_ms INTEGER, last_outcome TEXT,
+                    run_count INTEGER NOT NULL, skipped_count INTEGER NOT NULL,
+                    created_at_ms INTEGER NOT NULL, updated_at_ms INTEGER NOT NULL
+                );",
+            )
+            .unwrap();
+            conn.execute(
+                "INSERT INTO schedules VALUES \
+                 ('sched-old','old',1,0,'every',\
+                 '{\"type\":\"every\",\"every_seconds\":60}','ws-1','legacy',NULL,\
+                 'normal','worktree','[]','[]',NULL,NULL,NULL,NULL,NULL,NULL,0,0,1,1)",
+                [],
+            )
+            .unwrap();
+        }
+        let store = SchedulerStore::open(&path).unwrap();
+        let migrated = store
+            .get_schedule(&ScheduleId::new("sched-old"))
+            .unwrap()
+            .expect("pre-phase4 row survives migration");
+        assert_eq!(migrated.employee_id, None);
+        assert_eq!(migrated.task_kinds, vec![TaskKind::Work]);
+        assert_eq!(migrated.policy, SchedulePolicy::default());
+        assert_eq!(migrated.session_reuse, SessionReuse::Fresh);
+        assert_eq!(migrated.runs_today, 0);
+        assert_eq!(migrated.runs_day_key, None);
+    }
+
+    #[test]
+    fn materialize_expiry_disables_and_skips() {
+        let (store, _dir) = open_store();
+        let mut schedule = sample_schedule("sched-exp");
+        schedule.policy.expires_at_ms = Some(SafeU64::new(DAY0 as u64));
+        store.insert_schedule(&schedule).unwrap();
+        // expires_at_ms == now counts as expired.
+        assert_eq!(
+            materialize(&store, &schedule, DAY0),
+            MaterializeOutcome::Skipped
+        );
+        let stored = store.get_schedule(&schedule.id).unwrap().unwrap();
+        assert!(!stored.enabled, "expired schedule disables itself");
+        assert!(store.list_runs(None, None, None, 10).unwrap().is_empty());
+    }
+
+    #[test]
+    fn materialize_cooldown_boundary_before_at_after() {
+        let (store, _dir) = open_store();
+        let mut schedule = sample_schedule("sched-cd");
+        schedule.policy.cooldown_secs = Some(SafeU64::new(180));
+        schedule.last_run_at_ms = Some(DAY0 - 120_000);
+        store.insert_schedule(&schedule).unwrap();
+        // Before the boundary (last + 180s = DAY0 + 60s): blocked, the
+        // slot moves to the cooldown end instead of being lost.
+        assert_eq!(
+            materialize(&store, &schedule, DAY0),
+            MaterializeOutcome::Skipped
+        );
+        let stored = store.get_schedule(&schedule.id).unwrap().unwrap();
+        assert_eq!(stored.next_run_at_ms, Some(DAY0 + 60_000));
+        assert!(store.list_runs(None, None, None, 10).unwrap().is_empty());
+        // At the boundary exactly: allowed.
+        let outcome = materialize(&store, &stored, DAY0 + 60_000);
+        assert!(matches!(outcome, MaterializeOutcome::Materialized(_)));
+        // After: a fresh schedule whose cooldown ended long ago runs.
+        let mut later = sample_schedule("sched-cd2");
+        later.policy.cooldown_secs = Some(SafeU64::new(180));
+        later.last_run_at_ms = Some(DAY0 - 3_600_000);
+        later.next_run_at_ms = Some(DAY0);
+        store.insert_schedule(&later).unwrap();
+        assert!(matches!(
+            materialize(&store, &later, DAY0),
+            MaterializeOutcome::Materialized(_)
+        ));
+    }
+
+    #[test]
+    fn materialize_daily_cap_blocks_and_day_rollover_resets() {
+        let (store, _dir) = open_store();
+        let mut schedule = sample_schedule("sched-cap");
+        schedule.policy.max_runs_per_day = Some(SafeU64::new(2));
+        schedule.runs_today = 2;
+        schedule.runs_day_key = Some("2026-01-01".to_string());
+        store.insert_schedule(&schedule).unwrap();
+        assert_eq!(
+            materialize(&store, &schedule, DAY0),
+            MaterializeOutcome::Skipped
+        );
+        let stored = store.get_schedule(&schedule.id).unwrap().unwrap();
+        assert_eq!(stored.next_run_at_ms, Some(DAY0 + 60_000), "cap advances");
+        assert_eq!(stored.runs_today, 2);
+        assert!(store.list_runs(None, None, None, 10).unwrap().is_empty());
+        // Next UTC day: the counter resets and the run materializes,
+        // counting as the first run of the new day.
+        let next_day = DAY0 + 86_400_000;
+        assert!(matches!(
+            materialize(&store, &stored, next_day),
+            MaterializeOutcome::Materialized(_)
+        ));
+        let stored = store.get_schedule(&schedule.id).unwrap().unwrap();
+        assert_eq!(stored.runs_today, 1);
+        assert_eq!(stored.runs_day_key.as_deref(), Some("2026-01-02"));
+    }
+
+    #[test]
+    fn materialize_allowed_path_still_collapses_catch_up() {
+        let (store, _dir) = open_store();
+        let schedule = sample_schedule("sched-cu");
+        store.insert_schedule(&schedule).unwrap();
+        // The caller-side advance logic collapses missed slots; the
+        // store trusts the computed next slot verbatim on the allowed
+        // path (here: an hour of missed minute slots at once).
+        let outcome = store
+            .materialize_one(
+                &schedule.id,
+                DAY0 + 3_600_000,
+                RunId::new("run-cu"),
+                |fresh| Ok((fresh.next_run_at_ms.map(|fired| fired + 3_600_000), true)),
+            )
+            .unwrap()
+            .unwrap();
+        let MaterializeOutcome::Materialized(run) = outcome else {
+            panic!("expected materialized, got {outcome:?}");
+        };
+        assert!(run.catch_up);
+        let stored = store.get_schedule(&schedule.id).unwrap().unwrap();
+        assert_eq!(stored.next_run_at_ms, Some(DAY0 + 3_600_000));
+        assert_eq!(stored.last_run_at_ms, Some(DAY0 + 3_600_000));
+        assert_eq!(stored.runs_today, 1);
+        assert_eq!(stored.runs_day_key.as_deref(), Some("2026-01-01"));
     }
 }

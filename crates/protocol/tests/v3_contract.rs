@@ -1202,6 +1202,14 @@ fn sample_schedule() -> Schedule {
         created_at_ms: SafeU64::new(1_600_000_000_000),
         updated_at_ms: SafeU64::new(1_700_000_000_000),
         warnings: vec!["prompt looks like it contains a secret".to_string()],
+        employee_id: Some(EmployeeId::from("eng-1")),
+        task_kinds: vec![TaskKind::Work, TaskKind::Review],
+        policy: SchedulePolicy {
+            max_runs_per_day: Some(SafeU64::new(3)),
+            cooldown_secs: Some(SafeU64::new(120)),
+            expires_at_ms: Some(SafeU64::new(1_900_000_000_000)),
+        },
+        session_reuse: SessionReuse::Pinned,
     }
 }
 
@@ -1224,6 +1232,23 @@ fn sample_run_summary() -> RunSummary {
         started_at_ms: Some(SafeU64::new(1_800_000_001_000)),
         finished_at_ms: None,
     }
+}
+
+#[test]
+fn schedule_old_json_without_phase4_fields_loads_with_defaults() {
+    // A pre-Phase-4 payload (no employee/task_kinds/policy/session_reuse)
+    // still loads: employee unset, kinds default [Work], policy unbounded,
+    // reuse Fresh.
+    let mut value = serde_json::to_value(sample_schedule()).expect("serializes");
+    let object = value.as_object_mut().expect("schedule object");
+    for key in ["employee_id", "task_kinds", "policy", "session_reuse"] {
+        object.remove(key);
+    }
+    let decoded: Schedule = serde_json::from_value(value).expect("old schedule loads");
+    assert_eq!(decoded.employee_id, None);
+    assert_eq!(decoded.task_kinds, vec![TaskKind::Work]);
+    assert_eq!(decoded.policy, SchedulePolicy::default());
+    assert_eq!(decoded.session_reuse, SessionReuse::Fresh);
 }
 
 #[test]

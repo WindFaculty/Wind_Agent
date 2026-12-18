@@ -920,6 +920,16 @@ export type TurnState =
  */
 export type SpecTaskStatus = "pending" | "running" | "done" | "failed" | "blocked";
 /**
+ * Whether a schedule's runs may reuse one session across occurrences.
+ * The field is persisted now; the executor honours `Fresh` (today's
+ * behaviour) for every value until a per-schedule session mechanism
+ * exists.
+ *
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "SessionReuse".
+ */
+export type SessionReuse = "fresh" | "pinned" | "thread";
+/**
  * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
  * via the `definition` "StorageMode".
  */
@@ -3171,6 +3181,12 @@ export interface RunsChangedNotification {
 export interface Schedule {
   created_at_ms?: number;
   delegate_agents?: string[];
+  /**
+   * Company employee this schedule runs for (Phase 4); unset for
+   * plain schedules. Legacy marker-linked schedules resolve through
+   * the prompt marker fallback in the executor.
+   */
+  employee_id?: string;
   enabled: boolean;
   id?: string;
   isolation?: "shared" | "worktree";
@@ -3185,13 +3201,37 @@ export interface Schedule {
   per_run_max_tokens?: SafeU64;
   per_run_max_turns?: SafeU64;
   per_run_timeout_secs?: SafeU64;
+  policy?: SchedulePolicy;
   prompt: string;
   run_count?: number;
+  /**
+   * Whether a schedule's runs may reuse one session across occurrences.
+   * The field is persisted now; the executor honours `Fresh` (today's
+   * behaviour) for every value until a per-schedule session mechanism
+   * exists.
+   */
+  session_reuse?: "fresh" | "pinned" | "thread";
   skipped_count?: number;
+  /**
+   * Task kinds this employee may claim (default `[Work]`). Only
+   * applied when `employee_id` is set.
+   */
+  task_kinds?: TaskKind[];
   trigger: ScheduleTrigger;
   updated_at_ms?: number;
   warnings?: string[];
   workspace_id: string;
+}
+/**
+ * Bounds for heartbeat/routine schedules (Phase 4): a daily run cap,
+ * a cooldown after the last materialized run, and an expiry after
+ * which the schedule disables itself. Host-enforced at materialize
+ * time; every bound unset means unbounded (today's behaviour).
+ */
+export interface SchedulePolicy {
+  cooldown_secs?: SafeU64;
+  expires_at_ms?: SafeU64;
+  max_runs_per_day?: SafeU64;
 }
 /**
  * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
@@ -3222,6 +3262,20 @@ export interface SchedulePauseParams {
 export interface SchedulePauseResult {
   paused: boolean;
   schedule_id: string;
+}
+/**
+ * Bounds for heartbeat/routine schedules (Phase 4): a daily run cap,
+ * a cooldown after the last materialized run, and an expiry after
+ * which the schedule disables itself. Host-enforced at materialize
+ * time; every bound unset means unbounded (today's behaviour).
+ *
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "SchedulePolicy".
+ */
+export interface SchedulePolicy1 {
+  cooldown_secs?: SafeU64;
+  expires_at_ms?: SafeU64;
+  max_runs_per_day?: SafeU64;
 }
 /**
  * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
