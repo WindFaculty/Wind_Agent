@@ -569,6 +569,7 @@ export const vi = {
       browser_submit: "Gửi biểu mẫu / mua / đăng",
       browser_credential: "Nhập mật khẩu hoặc OTP",
       browser_download: "Tải tệp từ trình duyệt",
+      budget: "Ngân sách công ty",
     },
   },
   todo: {

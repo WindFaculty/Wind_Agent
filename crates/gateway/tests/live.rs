@@ -47,6 +47,8 @@ async fn live_nvidia_and_openrouter_stream_one_short_prompt() {
             reasoning_effort: None,
             stop: Vec::new(),
             background: false,
+            spend_scope: None,
+            budget_exemptions: Vec::new(),
         };
         let mut stream = Box::pin(Gateway::stream(&gateway, request, CancellationToken::new()));
         let mut events = Vec::new();

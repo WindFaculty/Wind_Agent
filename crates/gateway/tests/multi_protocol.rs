@@ -209,6 +209,8 @@ async fn gemini_native_adapter_streams_reasoning_text_tools_and_usage_and_refres
         reasoning_effort: Some(ReasoningEffort::Medium),
         stop: vec!["END".into()],
         background: false,
+        spend_scope: None,
+        budget_exemptions: Vec::new(),
     };
 
     let (events, err) = collect(gateway.stream(request, CancellationToken::new())).await;
@@ -407,6 +409,8 @@ async fn multi_protocol_provider_falls_back_on_404_405_and_persists_all_protocol
         reasoning_effort: None,
         stop: Vec::new(),
         background: false,
+        spend_scope: None,
+        budget_exemptions: Vec::new(),
     };
     let (events, err) = collect(gateway.stream(request, CancellationToken::new())).await;
     assert!(err.is_none(), "expected fallback success, got: {err:?}");

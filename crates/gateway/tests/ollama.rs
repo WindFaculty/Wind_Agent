@@ -366,6 +366,8 @@ async fn ollama_ndjson_stream_maps_thinking_text_tool_calls_usage_and_caps_num_c
         reasoning_effort: Some(ReasoningEffort::Medium),
         stop: vec!["END".to_string()],
         background: false,
+        spend_scope: None,
+        budget_exemptions: Vec::new(),
     };
 
     let (events, error) = collect(gateway.stream(req, CancellationToken::new())).await;
@@ -447,6 +449,8 @@ async fn ollama_respects_owner_raised_context_window() {
         reasoning_effort: None,
         stop: Vec::new(),
         background: false,
+        spend_scope: None,
+        budget_exemptions: Vec::new(),
     };
     let (_, error) = collect(gateway.stream(req, CancellationToken::new())).await;
     assert!(error.is_none(), "{error:?}");
@@ -489,6 +493,8 @@ async fn ollama_loading_500_maps_to_overloaded_without_opening_breaker() {
             reasoning_effort: None,
             stop: Vec::new(),
             background: false,
+            spend_scope: None,
+            budget_exemptions: Vec::new(),
         };
         let (_, error) = collect(gateway.stream(req, CancellationToken::new())).await;
         assert_eq!(error, Some(GatewayError::Overloaded { retry_after: None }));
@@ -541,6 +547,8 @@ async fn ollama_connection_refused_returns_vietnamese_hint() {
         reasoning_effort: None,
         stop: Vec::new(),
         background: false,
+        spend_scope: None,
+        budget_exemptions: Vec::new(),
     };
     let (_, error) = collect(gateway.stream(req, CancellationToken::new())).await;
     match error {
@@ -627,6 +635,8 @@ async fn ollama_unloads_resident_decision_model_before_chat_model() {
         reasoning_effort: None,
         stop: Vec::new(),
         background: false,
+        spend_scope: None,
+        budget_exemptions: Vec::new(),
     };
     let (_, error) = collect(gateway.stream(req, CancellationToken::new())).await;
     assert!(error.is_none(), "{error:?}");

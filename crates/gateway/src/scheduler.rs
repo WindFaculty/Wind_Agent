@@ -31,8 +31,8 @@ use crate::auto::{
 };
 use crate::budget::{
     BudgetLedger, MemoryBudgetLedger, OPENROUTER_MODELS_URL, OpenRouterPriceCache, Price,
-    PriceTable, Reservation, budget_applies, budget_statuses, format_usd, parse_usd_micros,
-    period_key,
+    PriceTable, Reservation, budget_applies, budget_denied, budget_statuses, format_usd,
+    parse_usd_micros, period_key,
 };
 use crate::catalog::{
     CatalogError, CatalogModel, ModelCatalog, ModelCatalogEntry, ResolvedModel,
@@ -46,7 +46,9 @@ use crate::ollama::{
     effective_num_ctx, is_decision_model_name, same_ollama_model,
 };
 use crate::providers::{DEFAULT_IDLE_TIMEOUT, Provider};
-use crate::types::{ModelEvent, ModelGateway, ModelRequest, Part, RerouteCause, Role, Usage};
+use crate::types::{
+    ModelEvent, ModelGateway, ModelRequest, Part, RerouteCause, Role, SpendScope, Usage,
+};
 
 const MAX_ATTEMPTS: u32 = 3;
 const RETRY_DELAYS: [Duration; 3] = [
@@ -314,6 +316,11 @@ struct Inner {
     selection: RwLock<Option<ModelSelection>>,
     budgets: RwLock<Vec<Budget>>,
     ledger: Arc<dyn BudgetLedger>,
+    /// Serializes budget exceeded-check + reservation so concurrent calls can
+    /// never both pass the same remaining budget. Residual overshoot is
+    /// bounded by one in-flight reservation per budget (settlement uses the
+    /// actual cost).
+    admission: Mutex<()>,
     prices: PriceTable,
     openrouter_prices: OpenRouterPriceCache,
     ollama_cache: OllamaDiscoveryCache,
@@ -401,6 +408,7 @@ impl Gateway {
                 selection: RwLock::default(),
                 budgets: RwLock::new(config.budgets),
                 ledger: config.ledger,
+                admission: Mutex::new(()),
                 prices: config.prices,
                 openrouter_prices,
                 ollama_cache: OllamaDiscoveryCache::default(),
@@ -1256,16 +1264,20 @@ impl Inner {
         // A paid request that would exceed a budget is downgraded before any
         // paid call is reserved.
         let first = if !requested.free
-            && self.budget_exceeded(
+            && let Some(budget) = self.budget_exceeded(
                 &requested.reference.provider_id,
                 requested_estimate,
                 req.background,
+                req.spend_scope.as_ref(),
+                &req.budget_exemptions,
             ) {
             match self.downgrade_candidate(req, &requested) {
                 Some(candidate) => candidate,
                 None => {
                     return (
-                        Err(GatewayError::BudgetExhausted),
+                        Err(GatewayError::BudgetExhausted {
+                            budget: Some(Box::new(budget)),
+                        }),
                         requested.reference.clone(),
                     );
                 }
@@ -1278,6 +1290,7 @@ impl Inner {
         candidates.push(first.clone());
         candidates.extend(self.failover_candidates(req, &requested, &first));
         let mut first_error = None;
+        let mut denied_budget = None;
         let mut previous = requested.reference.clone();
         // With a retry budget and a fallback chain, each candidate fails fast
         // so a rate-limited or overloaded model hands the call to the next
@@ -1292,15 +1305,25 @@ impl Inner {
                 if context.cancel.is_cancelled() {
                     return (Err(GatewayError::Cancelled), candidate.reference.clone());
                 }
+                let reservation =
+                    match self.admit_and_reserve(candidate, req, input_tokens, max_output) {
+                        Ok(reservation) => reservation,
+                        Err(budget) => {
+                            denied_budget.get_or_insert(budget);
+                            continue;
+                        }
+                    };
                 let permit = match self
                     .acquire_permit_for_call(&candidate.reference, context, cycle)
                     .await
                 {
                     Ok(permit) => permit,
                     Err(GatewayError::Cancelled) => {
+                        reservation.release(self.ledger.as_ref());
                         return (Err(GatewayError::Cancelled), candidate.reference.clone());
                     }
                     Err(open_error) => {
+                        reservation.release(self.ledger.as_ref());
                         if first_error.is_none() {
                             first_error = Some(open_error);
                         }
@@ -1323,7 +1346,6 @@ impl Inner {
                 *protocol = Some(candidate.resolved.provider.protocol);
 
                 let probe = matches!(permit, Permit::Probe);
-                let reservation = self.reserve(candidate, input_tokens, max_output, req.background);
                 let outcome = self
                     .attempts(candidate, req, context, probe, cycle, protocol)
                     .await;
@@ -1385,7 +1407,11 @@ impl Inner {
             }
         }
         (
-            Err(first_error.unwrap_or(GatewayError::BudgetExhausted)),
+            Err(
+                first_error.unwrap_or_else(|| GatewayError::BudgetExhausted {
+                    budget: denied_budget.map(Box::new),
+                }),
+            ),
             previous,
         )
     }
@@ -1869,7 +1895,16 @@ impl Inner {
             let estimate = candidate
                 .price
                 .map_or(0, |price| price.estimate_micros(input_tokens, max_output));
-            if self.budget_exceeded(&reference.provider_id, estimate, req.background) {
+            if self
+                .budget_exceeded(
+                    &reference.provider_id,
+                    estimate,
+                    req.background,
+                    req.spend_scope.as_ref(),
+                    &req.budget_exemptions,
+                )
+                .is_some()
+            {
                 return None;
             }
         }
@@ -1881,53 +1916,74 @@ impl Inner {
         provider_id: &ProviderId,
         extra_micros: u64,
         background: bool,
-    ) -> bool {
+        spend_scope: Option<&SpendScope>,
+        exemptions: &[String],
+    ) -> Option<Budget> {
         let budgets = self
             .budgets
             .read()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
-        for budget in budgets.iter() {
-            if !budget_applies(budget, provider_id, background) {
-                continue;
-            }
-            let Some(limit) = parse_usd_micros(&budget.limit_usd) else {
-                continue;
-            };
-            let (spent, reserved) = self.ledger.totals(&budget.id, &period_key(budget.period));
-            if spent.saturating_add(reserved).saturating_add(extra_micros) >= limit {
-                return true;
-            }
-        }
-        false
+        budget_denied(
+            &budgets,
+            self.ledger.as_ref(),
+            provider_id,
+            background,
+            spend_scope,
+            extra_micros,
+            exemptions,
+        )
     }
 
-    fn reserve(
+    /// Atomically checks all applicable budgets and reserves the estimate on
+    /// each of them under one admission lock. Free/local models never touch
+    /// the budget ledger.
+    fn admit_and_reserve(
         &self,
         candidate: &Candidate,
+        req: &ModelRequest,
         input_tokens: u64,
         max_output: u64,
-        background: bool,
-    ) -> Reservation {
+    ) -> Result<Reservation, Budget> {
         let mut reservation = Reservation::default();
         if candidate.free {
-            return reservation;
+            return Ok(reservation);
         }
         let estimate = candidate
             .price
             .map_or(0, |price| price.estimate_micros(input_tokens, max_output));
-        reservation.set_micros(estimate);
+        let _admission = self
+            .admission
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         let budgets = self
             .budgets
             .read()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
+        if let Some(budget) = budget_denied(
+            &budgets,
+            self.ledger.as_ref(),
+            &candidate.reference.provider_id,
+            req.background,
+            req.spend_scope.as_ref(),
+            estimate,
+            &req.budget_exemptions,
+        ) {
+            return Err(budget);
+        }
+        reservation.set_micros(estimate);
         for budget in budgets.iter() {
-            if !budget_applies(budget, &candidate.reference.provider_id, background) {
+            if !budget_applies(
+                budget,
+                &candidate.reference.provider_id,
+                req.background,
+                req.spend_scope.as_ref(),
+            ) {
                 continue;
             }
             let key = period_key(budget.period);
             reservation.push(self.ledger.reserve(&budget.id, &key, estimate));
         }
-        reservation
+        Ok(reservation)
     }
 
     fn acquire_breaker(&self, reference: &ModelRef, routing: &RoutingConfig) -> Permit {
@@ -2130,7 +2186,10 @@ impl Inner {
             });
             // Auto resolution has no call context; Background budgets are
             // enforced on the tagged call itself, not while picking a model.
-            if self.budget_exceeded(&reference.provider_id, estimate, false) {
+            if self
+                .budget_exceeded(&reference.provider_id, estimate, false, None, &[])
+                .is_some()
+            {
                 return None;
             }
         }
@@ -2673,9 +2732,9 @@ fn probe_error_code(error: &GatewayError) -> &'static str {
         GatewayError::Timeout => "timeout",
         GatewayError::Network(_) => "network",
         GatewayError::Overloaded { .. } | GatewayError::Server { .. } => "server",
-        GatewayError::Client { .. } | GatewayError::Cancelled | GatewayError::BudgetExhausted => {
-            "unexpected"
-        }
+        GatewayError::Client { .. }
+        | GatewayError::Cancelled
+        | GatewayError::BudgetExhausted { .. } => "unexpected",
     }
 }
 
@@ -2928,6 +2987,8 @@ mod tests {
             reasoning_effort: None,
             stop: Vec::new(),
             background: false,
+            spend_scope: None,
+            budget_exemptions: Vec::new(),
         };
         assert_eq!(estimate_input_tokens(&request), 10);
     }

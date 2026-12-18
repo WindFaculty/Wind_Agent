@@ -2177,6 +2177,8 @@ pub fn summary_request_on_prefix(
         reasoning_effort: None,
         stop: Vec::new(),
         background,
+        spend_scope: None,
+        budget_exemptions: Vec::new(),
     }
 }
 
@@ -2280,6 +2282,8 @@ pub fn summary_request(
         reasoning_effort: None,
         stop: Vec::new(),
         background,
+        spend_scope: None,
+        budget_exemptions: Vec::new(),
     }
 }
 

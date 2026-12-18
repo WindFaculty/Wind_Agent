@@ -360,7 +360,11 @@ struct TurnCheckpointState {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CompanyContext {
     pub text: String,
+    pub department_id: Option<String>,
+    pub project_id: Option<String>,
     pub employee_id: Option<String>,
+    pub task_id: Option<String>,
+    pub goal_id: Option<String>,
     pub mcp_servers: Vec<String>,
     pub acp_agents: Vec<String>,
 }
@@ -1071,6 +1075,20 @@ impl Session {
             .lock()
             .ok()
             .and_then(|slot| slot.clone())
+    }
+
+    /// Spend scope sent on model requests from this session's company
+    /// context; `None` for ordinary interactive sessions.
+    #[must_use]
+    pub fn spend_scope(&self) -> Option<windagent_gateway::SpendScope> {
+        self.company_context()
+            .map(|ctx| windagent_gateway::SpendScope {
+                department_id: ctx.department_id.clone(),
+                project_id: ctx.project_id.clone(),
+                employee_id: ctx.employee_id.clone(),
+                task_id: ctx.task_id.clone(),
+                goal_id: ctx.goal_id.clone(),
+            })
     }
 
     /// Records the first background approval verdict of a turn.
@@ -5559,7 +5577,11 @@ mod tests {
 
         session.set_company_context(CompanyContext {
             text: "## Company\nGoal: ship it.".to_string(),
+            department_id: Some("eng".to_string()),
+            project_id: Some("proj-1".to_string()),
             employee_id: Some("eng-1".to_string()),
+            task_id: Some("task-1".to_string()),
+            goal_id: Some("goal-1".to_string()),
             mcp_servers: vec!["fs".to_string()],
             acp_agents: vec!["opencode".to_string()],
         });
@@ -5573,7 +5595,11 @@ mod tests {
         let previous = Arc::clone(&ctx);
         session.set_company_context(CompanyContext {
             text: "## Company\nGoal: revised.".to_string(),
+            department_id: None,
+            project_id: None,
             employee_id: Some("eng-2".to_string()),
+            task_id: None,
+            goal_id: None,
             mcp_servers: Vec::new(),
             acp_agents: Vec::new(),
         });

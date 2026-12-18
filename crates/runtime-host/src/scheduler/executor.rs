@@ -30,7 +30,7 @@ use windagent_policy::{
 use windagent_protocol::{
     redaction::redact_secrets,
     v3::{
-        ChangeSource, CompanyTask, CompanyTaskId, ContentBlock, MergeState, ModelRef,
+        Budget, ChangeSource, CompanyTask, CompanyTaskId, ContentBlock, MergeState, ModelRef,
         PendingApproval, PermissionCategory, RunId, RunIsolation, RunState, ScheduleId, SessionId,
         SessionMode, TaskKind, TaskState, TurnState, WorkspaceId, WorktreeState,
     },
@@ -88,6 +88,38 @@ fn action_key(category: PermissionCategory, details: &[String]) -> String {
         let _ = write!(hex, "{byte:02x}");
     }
     hex
+}
+
+fn sha256_hex(input: &str) -> String {
+    let digest = Sha256::digest(input.as_bytes());
+    let mut hex = String::with_capacity(64);
+    for byte in digest {
+        use std::fmt::Write as _;
+        let _ = write!(hex, "{byte:02x}");
+    }
+    hex
+}
+
+/// Stable action key for a budget-park approval:
+/// `sha256_hex("budget:{scope}:{scope_id|}|{period}|{limit_usd}")`.
+pub(crate) fn budget_action_key(budget: &Budget) -> String {
+    sha256_hex(&windagent_gateway::budget::budget_identity(budget))
+}
+
+pub(crate) fn budget_pending(budget: &Budget, reason: &str) -> PendingApproval {
+    PendingApproval {
+        category: PermissionCategory::Budget,
+        reason: redact_secrets(reason).0,
+        details: format!(
+            "budget_id={}\nscope={:?}\nscope_id={}\nperiod={:?}\nlimit_usd={}",
+            budget.id,
+            budget.scope,
+            budget.scope_id.as_deref().unwrap_or(""),
+            budget.period,
+            budget.limit_usd
+        ),
+        action_key: budget_action_key(budget),
+    }
 }
 
 fn normalize_detail(detail: &str, root: &CanonicalPath) -> String {
@@ -469,6 +501,7 @@ pub struct HostBackgroundGuard {
     run_id: RunId,
     schedule_id: ScheduleId,
     ctx: GuardContext,
+    approved_budget_identities: Vec<String>,
 }
 
 impl windagent_agent::BackgroundGuard for HostBackgroundGuard {
@@ -521,6 +554,27 @@ impl windagent_agent::BackgroundGuard for HostBackgroundGuard {
                     BackgroundVerdict::AutoAllow
                 }
             }
+        })
+    }
+
+    fn approved_budget_identities(&self) -> Vec<String> {
+        self.approved_budget_identities.clone()
+    }
+
+    fn on_budget_exhausted<'a>(
+        &'a self,
+        budget: Option<&'a Budget>,
+        reason: &'a str,
+    ) -> futures_util::future::BoxFuture<'a, BackgroundVerdict> {
+        Box::pin(async move {
+            let Some(budget) = budget else {
+                return BackgroundVerdict::Allow;
+            };
+            let pending = budget_pending(budget, reason);
+            if self.ctx.preapproved_keys.contains(&pending.action_key) {
+                return BackgroundVerdict::AutoAllow;
+            }
+            BackgroundVerdict::NeedsApproval(pending)
         })
     }
 }
@@ -1108,6 +1162,12 @@ impl BackgroundExecutor {
             None => run.mcp_servers.clone(),
         };
 
+        let approved_budget_identities = settings
+            .budgets
+            .iter()
+            .filter(|budget| run.preapproved_keys.contains(&budget_action_key(budget)))
+            .map(windagent_gateway::budget::budget_identity)
+            .collect();
         let guard = Arc::new(HostBackgroundGuard {
             state: Arc::downgrade(&state),
             run_id: run.id.clone(),
@@ -1120,6 +1180,7 @@ impl BackgroundExecutor {
                     &exec_workspace.display_root().to_string_lossy(),
                 ),
             },
+            approved_budget_identities,
         });
         actor.session.set_background_options(BackgroundOptions {
             guard,
@@ -1911,7 +1972,11 @@ fn company_context_pack(
             dependencies,
             budget_line: company::background_budget_line(&settings.budgets),
         }),
+        department_id: Some(department_id.as_str().to_string()),
+        project_id: task.project_id.as_ref().map(|id| id.as_str().to_string()),
         employee_id: Some(attempt.employee.id.as_str().to_string()),
+        task_id: Some(task.id.as_str().to_string()),
+        goal_id: Some(task.goal_id.as_str().to_string()),
         mcp_servers: attempt.employee.mcp_servers.clone(),
         acp_agents: attempt.employee.acp_agents.clone(),
     })
@@ -2822,5 +2887,83 @@ mod tests {
                 ));
             }
         }
+    }
+
+    fn budget_fixture() -> Budget {
+        Budget {
+            id: "dept".to_string(),
+            scope: windagent_protocol::v3::BudgetScope::Department,
+            provider_id: None,
+            scope_id: Some("eng".to_string()),
+            period: windagent_protocol::v3::BudgetPeriod::Day,
+            limit_usd: "50".to_string(),
+        }
+    }
+
+    #[test]
+    fn budget_pending_has_budget_category_and_stable_action_key() {
+        let budget = budget_fixture();
+        let pending = budget_pending(&budget, "hết ngân sách");
+        assert_eq!(pending.category, PermissionCategory::Budget);
+        assert_eq!(
+            pending.action_key, "fdfe6790ba284bffb500ab604540e0d1f3629a13bf49c793280112e747b16ec1",
+            "sha256 of budget:department:eng|day|50"
+        );
+        // Same inputs yield the same key regardless of the reason text.
+        let repeated = budget_pending(&budget_fixture(), "ngân sách đã cạn");
+        assert_eq!(pending.action_key, repeated.action_key);
+        // Changed limit yields a different key.
+        let mut changed = budget_fixture();
+        changed.limit_usd = "51".to_string();
+        assert_ne!(
+            pending.action_key,
+            budget_pending(&changed, "hết ngân sách").action_key
+        );
+    }
+
+    #[test]
+    fn host_guard_parks_budget_denial_as_budget_needs_approval() {
+        use futures_util::FutureExt as _;
+        let guard = HostBackgroundGuard {
+            state: Weak::new(),
+            run_id: RunId::from("run-1"),
+            schedule_id: ScheduleId::from("sched-1"),
+            ctx: ctx(),
+            approved_budget_identities: Vec::new(),
+        };
+        let budget = budget_fixture();
+        let verdict = windagent_agent::BackgroundGuard::on_budget_exhausted(
+            &guard,
+            Some(&budget),
+            "hết ngân sách",
+        )
+        .now_or_never()
+        .expect("budget verdict resolves");
+        match verdict {
+            BackgroundVerdict::NeedsApproval(pending) => {
+                assert_eq!(pending.category, PermissionCategory::Budget);
+                assert_eq!(pending.action_key, budget_action_key(&budget));
+            }
+            other => panic!("expected NeedsApproval, got {other:?}"),
+        }
+        let allowed =
+            windagent_agent::BackgroundGuard::on_budget_exhausted(&guard, None, "hết ngân sách")
+                .now_or_never()
+                .expect("budget verdict resolves");
+        assert_eq!(allowed, BackgroundVerdict::Allow);
+
+        let mut preapproved = guard;
+        preapproved
+            .ctx
+            .preapproved_keys
+            .push(budget_action_key(&budget));
+        let verdict = windagent_agent::BackgroundGuard::on_budget_exhausted(
+            &preapproved,
+            Some(&budget),
+            "hết ngân sách",
+        )
+        .now_or_never()
+        .expect("budget verdict resolves");
+        assert_eq!(verdict, BackgroundVerdict::AutoAllow);
     }
 }

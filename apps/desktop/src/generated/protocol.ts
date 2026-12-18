@@ -40,7 +40,8 @@ export type PermissionCategory =
   | "private_network"
   | "browser_submit"
   | "browser_credential"
-  | "browser_download";
+  | "browser_download"
+  | "budget";
 /**
  * `approvals/decide` decision (DES-G5-314): one-shot, never persistent.
  *
@@ -88,7 +89,8 @@ export type BudgetPeriod = "day" | "month";
  * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
  * via the `definition` "BudgetScope".
  */
-export type BudgetScope = ("total" | "provider") | "background";
+export type BudgetScope =
+  ("total" | "provider" | "project" | "employee" | "task") | "background" | "department";
 /**
  * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
  * via the `definition` "BudgetState".
@@ -1508,6 +1510,10 @@ export interface Budget {
   period: BudgetPeriod;
   provider_id?: string;
   scope: BudgetScope;
+  /**
+   * Company tier id targeted by Department/Project/Employee/Task scopes.
+   */
+  scope_id?: string;
 }
 /**
  * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
@@ -1523,6 +1529,10 @@ export interface BudgetStatus {
   provider_id?: string;
   reserved_usd: string;
   scope: BudgetScope;
+  /**
+   * Company tier id targeted by Department/Project/Employee/Task scopes.
+   */
+  scope_id?: string;
   spent_usd: string;
   state: BudgetState;
 }

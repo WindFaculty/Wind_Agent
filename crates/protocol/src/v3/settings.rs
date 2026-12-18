@@ -130,6 +130,13 @@ pub struct Budget {
         deserialize_with = "optional::deserialize"
     )]
     pub provider_id: Option<ProviderId>,
+    /// Company tier id targeted by Department/Project/Employee/Task scopes.
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "optional::deserialize"
+    )]
+    pub scope_id: Option<String>,
     pub period: BudgetPeriod,
     /// Decimal string, USD.
     pub limit_usd: String,

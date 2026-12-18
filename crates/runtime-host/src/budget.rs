@@ -43,12 +43,10 @@ impl BudgetLedger for HostBudgetLedger {
         }
     }
 
-    fn totals(&self, budget_id: &str, period_key: &str) -> (u64, u64) {
-        self.inner
-            .totals(budget_id, period_key)
-            .unwrap_or_else(|error| {
-                eprintln!("windagent-runtime-host: budget totals failed: {error}");
-                (0, 0)
-            })
+    fn totals(&self, budget_id: &str, period_key: &str) -> Result<(u64, u64), String> {
+        self.inner.totals(budget_id, period_key).map_err(|error| {
+            eprintln!("windagent-runtime-host: budget totals failed: {error}");
+            error.to_string()
+        })
     }
 }

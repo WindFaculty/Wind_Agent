@@ -171,6 +171,8 @@ pub fn decode_request(
             .and_then(reasoning_effort),
         stop: stop_sequences(value.get("stop")),
         background: false,
+        spend_scope: None,
+        budget_exemptions: Vec::new(),
     };
     Ok(DecodedRequest {
         request,

@@ -930,6 +930,8 @@ pub fn request(fixture: &Fixture) -> ModelRequest {
         reasoning_effort: None,
         stop: Vec::new(),
         background: false,
+        spend_scope: None,
+        budget_exemptions: Vec::new(),
     }
 }
 

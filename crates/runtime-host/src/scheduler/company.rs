@@ -1819,7 +1819,9 @@ impl Scheduler {
         Ok(self.store.list_tasks(goal_id, state)?)
     }
 
-    /// Pauses every company schedule and cancels queued company runs.
+    /// Pauses every company schedule and cancels all active company runs
+    /// (queued/running/needs_approval), including runs linked only through
+    /// the schedule's employee_id column or the legacy prompt marker.
     /// Returns the number of runs actually cancelled.
     pub fn company_pause(&self) -> Result<u64, SchedulerError> {
         let mut company_schedule_ids: Vec<ScheduleId> = Vec::new();
@@ -1830,15 +1832,14 @@ impl Scheduler {
             }
         }
         let mut cancelled = 0u64;
-        for run in self
-            .store
-            .list_runs(None, None, Some(RunState::Queued), 10_000)?
-        {
-            if (company_schedule_ids.contains(&run.schedule_id)
-                || parse_employee_marker(&run.prompt).is_some())
-                && self.cancel_run(&run.id).is_ok()
-            {
-                cancelled += 1;
+        for state in [RunState::Queued, RunState::Running, RunState::NeedsApproval] {
+            for run in self.store.runs_in_state(state)? {
+                if (company_schedule_ids.contains(&run.schedule_id)
+                    || parse_employee_marker(&run.prompt).is_some())
+                    && self.cancel_run(&run.id).is_ok()
+                {
+                    cancelled += 1;
+                }
             }
         }
         Ok(cancelled)
@@ -2002,6 +2003,7 @@ mod tests {
             id: "b1".to_string(),
             scope,
             provider_id: None,
+            scope_id: None,
             period: BudgetPeriod::Month,
             limit_usd: "50".to_string(),
         }

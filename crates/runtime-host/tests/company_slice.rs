@@ -13,8 +13,9 @@ use windagent_agent::SubmittedReview;
 use windagent_protocol::v3::{
     Budget, BudgetPeriod, BudgetScope, ChangeSetId, CompanySettings, CompanyStartParams,
     CompanyTask, CompanyTaskId, DepartmentId, EmployeeId, Goal, GoalId, GoalState, ModelId,
-    ModelRef, Project, ProjectId, ProjectState, ProviderId, ReviewVerdict, RunId, RunState,
-    SafeU64, TaskCheckout, TaskKind, TaskReview, TaskState, WorkspaceId,
+    ModelRef, PendingApproval, PermissionCategory, Project, ProjectId, ProjectState, ProviderId,
+    ReviewVerdict, RunId, RunState, SafeU64, Schedule, ScheduleTrigger, TaskCheckout, TaskKind,
+    TaskReview, TaskState, WorkspaceId,
 };
 use windagent_runtime_host::scheduler::company::{
     ReviewBinding, ReviewOutcome, apply_review, claimable_task_for_employee, demo_employees,
@@ -22,7 +23,7 @@ use windagent_runtime_host::scheduler::company::{
     submit_review, validate_company_start,
 };
 use windagent_runtime_host::scheduler::store::SchedulerStore;
-use windagent_runtime_host::scheduler::{Scheduler, SchedulerClock, SchedulerError};
+use windagent_runtime_host::scheduler::{RunRow, Scheduler, SchedulerClock, SchedulerError};
 
 struct FakeClock {
     wall: AtomicI64,
@@ -42,6 +43,7 @@ fn background_budget() -> Budget {
         id: "b1".to_string(),
         scope: BudgetScope::Background,
         provider_id: None,
+        scope_id: None,
         period: BudgetPeriod::Month,
         limit_usd: "50".to_string(),
     }
@@ -1054,4 +1056,172 @@ fn resolve_review_falls_back_to_json_only_when_tool_unused() {
     let from_tool =
         resolve_review_for_run(Some(recorded.clone()), false, &reviewer, None, approved, 10);
     assert_eq!(from_tool, recorded);
+}
+
+#[test]
+fn company_pause_cancels_active_company_runs_and_blocks_claims() {
+    let (scheduler, _dir, _goal_id) = started_scheduler();
+    let schedules = scheduler.store().list_schedules(None).unwrap();
+    assert_eq!(schedules.len(), 4);
+    let eng_schedule = schedules
+        .iter()
+        .find(|schedule| {
+            schedule
+                .employee_id
+                .as_ref()
+                .is_some_and(|id| id.as_str() == "eng-1")
+        })
+        .expect("eng-1 company schedule")
+        .clone();
+
+    let queued = RunRow::from_schedule(
+        &eng_schedule,
+        RunId::from("run-company-queued"),
+        1_000,
+        false,
+        1,
+    );
+    let mut running = queued.clone();
+    running.id = RunId::from("run-company-running");
+    running.state = RunState::Running;
+    running.claim_token = Some("token-running".to_string());
+    running.started_at_ms = Some(1_000);
+    let mut needs_approval = queued.clone();
+    needs_approval.id = RunId::from("run-company-approval");
+    needs_approval.state = RunState::NeedsApproval;
+    needs_approval.pending_approval = Some(PendingApproval {
+        category: PermissionCategory::Delete,
+        reason: "cần duyệt".to_string(),
+        details: "file".to_string(),
+        action_key: "key".to_string(),
+    });
+    let mut done = queued.clone();
+    done.id = RunId::from("run-company-done");
+    done.state = RunState::Done;
+    done.finished_at_ms = Some(1_500);
+    for run in [&queued, &running, &needs_approval, &done] {
+        scheduler.store().insert_run(run).unwrap();
+    }
+
+    // A non-company schedule with a plain queued run and a legacy
+    // prompt-marker company run.
+    let other_schedule = scheduler
+        .upsert_schedule(Schedule {
+            id: None,
+            name: "other".to_string(),
+            enabled: true,
+            paused: false,
+            trigger: ScheduleTrigger::Every {
+                every_seconds: SafeU64::new(3_600),
+            },
+            workspace_id: WorkspaceId::from("ws-1"),
+            prompt: "other work".to_string(),
+            model_ref: None,
+            mode: Default::default(),
+            isolation: Default::default(),
+            delegate_agents: Vec::new(),
+            mcp_servers: Vec::new(),
+            per_run_max_turns: None,
+            per_run_max_tokens: None,
+            per_run_timeout_secs: None,
+            next_run_at_ms: None,
+            last_run_at_ms: None,
+            last_outcome: None,
+            run_count: SafeU64::new(0),
+            skipped_count: SafeU64::new(0),
+            created_at_ms: SafeU64::new(0),
+            updated_at_ms: SafeU64::new(0),
+            warnings: Vec::new(),
+            employee_id: None,
+            task_kinds: vec![TaskKind::Work],
+            policy: Default::default(),
+            session_reuse: Default::default(),
+        })
+        .unwrap();
+    let other_row = scheduler
+        .store()
+        .get_schedule(&other_schedule.id.expect("schedule id"))
+        .unwrap()
+        .expect("other schedule row");
+    let plain_run =
+        RunRow::from_schedule(&other_row, RunId::from("run-plain-queued"), 1_000, false, 2);
+    let mut marker_run = RunRow::from_schedule(
+        &other_row,
+        RunId::from("run-marker-queued"),
+        1_000,
+        false,
+        3,
+    );
+    marker_run.prompt = "COMPANY_EMPLOYEE:eng-1
+legacy marker work"
+        .to_string();
+    scheduler.store().insert_run(&plain_run).unwrap();
+    scheduler.store().insert_run(&marker_run).unwrap();
+
+    let cancelled = scheduler.company_pause().unwrap();
+    assert_eq!(
+        cancelled, 4,
+        "queued, running, needs_approval and marker runs"
+    );
+
+    for schedule in scheduler.store().list_schedules(None).unwrap() {
+        let is_company = schedule.employee_id.is_some();
+        assert_eq!(
+            schedule.paused, is_company,
+            "company schedules pause, others keep their paused flag"
+        );
+    }
+    for id in [
+        "run-company-queued",
+        "run-company-running",
+        "run-company-approval",
+        "run-marker-queued",
+    ] {
+        let run = scheduler.run_row(&RunId::from(id)).unwrap();
+        assert_eq!(run.state, RunState::Cancelled, "{id}");
+    }
+    let approval = scheduler
+        .run_row(&RunId::from("run-company-approval"))
+        .unwrap();
+    assert!(approval.pending_approval.is_none());
+    assert_eq!(
+        scheduler
+            .run_row(&RunId::from("run-company-done"))
+            .unwrap()
+            .state,
+        RunState::Done
+    );
+    assert_eq!(
+        scheduler
+            .run_row(&RunId::from("run-plain-queued"))
+            .unwrap()
+            .state,
+        RunState::Queued
+    );
+
+    // While paused, a fresh queued company run is not claimable; the plain
+    // run on the unpaused schedule is.
+    let fresh = RunRow::from_schedule(
+        &eng_schedule,
+        RunId::from("run-company-fresh"),
+        2_000,
+        false,
+        4,
+    );
+    scheduler.store().insert_run(&fresh).unwrap();
+    let eligible: Vec<String> = scheduler
+        .store()
+        .eligible_queued()
+        .unwrap()
+        .into_iter()
+        .map(|run| run.id.as_str().to_string())
+        .collect();
+    assert!(
+        !eligible.contains(&"run-company-fresh".to_string()),
+        "{eligible:?}"
+    );
+    assert!(
+        eligible.contains(&"run-plain-queued".to_string()),
+        "{eligible:?}"
+    );
 }

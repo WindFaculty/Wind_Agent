@@ -305,6 +305,7 @@ fn m2_protocol_types_round_trip_through_serde() {
             id: "daily".to_string(),
             scope: BudgetScope::Total,
             provider_id: None,
+            scope_id: None,
             period: BudgetPeriod::Day,
             limit_usd: "5".to_string(),
             spent_usd: "0".to_string(),
@@ -451,6 +452,7 @@ fn m2_host_settings_round_trip_all_new_fields() {
             id: "monthly".to_string(),
             scope: BudgetScope::Provider,
             provider_id: Some(ProviderId::from("openrouter")),
+            scope_id: None,
             period: BudgetPeriod::Month,
             limit_usd: "20.50".to_string(),
         }],
@@ -1453,6 +1455,7 @@ fn m3b_protocol_types_round_trip_and_reject_unknown_fields() {
             id: "bg".to_string(),
             scope: BudgetScope::Background,
             provider_id: None,
+            scope_id: None,
             period: BudgetPeriod::Month,
             limit_usd: "10".to_string(),
             spent_usd: "1.5".to_string(),
@@ -1629,6 +1632,33 @@ fn m3b_host_settings_defaults_and_backward_compat() {
     // BudgetScope::Background is an additive wire value.
     let scope: BudgetScope = serde_json::from_value(json!("background")).expect("background scope");
     assert_eq!(scope, BudgetScope::Background);
+    // Phase 6 hierarchical scopes and scope_id are additive wire values.
+    for (wire, scope) in [
+        ("department", BudgetScope::Department),
+        ("project", BudgetScope::Project),
+        ("employee", BudgetScope::Employee),
+        ("task", BudgetScope::Task),
+    ] {
+        let parsed: BudgetScope = serde_json::from_value(json!(wire)).expect("scoped budget");
+        assert_eq!(parsed, scope);
+    }
+    let scoped: Budget = serde_json::from_value(json!({
+        "id": "eng",
+        "scope": "department",
+        "scope_id": "eng",
+        "period": "day",
+        "limit_usd": "5"
+    }))
+    .expect("scoped budget with scope_id");
+    assert_eq!(scoped.scope_id.as_deref(), Some("eng"));
+    let no_scope: Budget = serde_json::from_value(json!({
+        "id": "daily",
+        "scope": "total",
+        "period": "day",
+        "limit_usd": "5"
+    }))
+    .expect("budget without scope_id");
+    assert!(no_scope.scope_id.is_none());
 }
 
 #[test]

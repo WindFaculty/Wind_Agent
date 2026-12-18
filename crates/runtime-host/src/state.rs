@@ -1728,6 +1728,7 @@ mod tests {
             id: "daily".to_string(),
             scope: BudgetScope::Total,
             provider_id: None,
+            scope_id: None,
             period: BudgetPeriod::Day,
             limit_usd: "-0.01".to_string(),
         }];

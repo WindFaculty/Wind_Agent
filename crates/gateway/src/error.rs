@@ -4,7 +4,7 @@ use std::time::{Duration, SystemTime};
 
 use reqwest::header::{HeaderMap, RETRY_AFTER};
 use windagent_protocol::redaction::redact_secrets;
-use windagent_protocol::v3::{ErrorCode, SafeU64};
+use windagent_protocol::v3::{Budget, ErrorCode, SafeU64};
 
 const MAX_BODY_CHARS: usize = 300;
 
@@ -28,7 +28,8 @@ pub enum GatewayError {
     /// The caller cancelled the call.
     Cancelled,
     /// Every applicable budget is exhausted and no free/local model fits.
-    BudgetExhausted,
+    /// `budget` is the narrowest binding/denied budget when known.
+    BudgetExhausted { budget: Option<Box<Budget>> },
 }
 
 impl GatewayError {
@@ -80,7 +81,7 @@ impl GatewayError {
                 status: SafeU64::saturating(0),
             },
             Self::Cancelled => ErrorCode::Cancelled,
-            Self::BudgetExhausted => ErrorCode::ProviderError {
+            Self::BudgetExhausted { .. } => ErrorCode::ProviderError {
                 status: SafeU64::saturating(402),
             },
         }
@@ -146,7 +147,7 @@ impl std::fmt::Display for GatewayError {
             Self::Timeout => write!(formatter, "model stream idle timeout"),
             Self::Network(message) => write!(formatter, "model network error: {message}"),
             Self::Cancelled => write!(formatter, "model call cancelled"),
-            Self::BudgetExhausted => write!(
+            Self::BudgetExhausted { .. } => write!(
                 formatter,
                 "Đã hết ngân sách và không còn model miễn phí hoặc cục bộ phù hợp. Hãy nâng giới hạn hoặc đổi model."
             ),

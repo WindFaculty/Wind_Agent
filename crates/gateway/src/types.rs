@@ -13,6 +13,18 @@ use windagent_protocol::v3::{CallId, ModelRef};
 use crate::auto::{AutoResolution, AutoResolveInput};
 use crate::error::GatewayError;
 
+/// Company/department/project/employee/task identity carried by a session's
+/// company context (Phase 6); scoped budgets bind when `scope_id` equals the
+/// matching field.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct SpendScope {
+    pub department_id: Option<String>,
+    pub project_id: Option<String>,
+    pub employee_id: Option<String>,
+    pub task_id: Option<String>,
+    pub goal_id: Option<String>,
+}
+
 /// One model call requested by the agent loop.
 #[derive(Debug, Clone, PartialEq)]
 pub struct ModelRequest {
@@ -31,6 +43,12 @@ pub struct ModelRequest {
     /// (DES-G5-309): `Background`-scope budgets only charge tagged calls,
     /// while `Total` budgets charge every call.
     pub background: bool,
+    /// Company-tier spend scope from the session's company context; `None`
+    /// for ordinary interactive sessions.
+    pub spend_scope: Option<SpendScope>,
+    /// Raw stable identities of budget action keys already approved by the
+    /// owner for this background run (one-shot approval exemption).
+    pub budget_exemptions: Vec<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]

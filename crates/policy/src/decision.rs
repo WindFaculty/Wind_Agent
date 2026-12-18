@@ -415,6 +415,7 @@ fn category_rank(category: PermissionCategory) -> u8 {
         PermissionCategory::BrowserDownload => 8,
         PermissionCategory::BrowserCredential => 9,
         PermissionCategory::BashJobOnly => 10,
+        PermissionCategory::Budget => 11,
     }
 }
 
@@ -431,6 +432,7 @@ fn reason_for(category: PermissionCategory) -> &'static str {
         PermissionCategory::BrowserDownload => REASON_BROWSER_DOWNLOAD,
         PermissionCategory::BrowserCredential => REASON_BROWSER_CREDENTIAL,
         PermissionCategory::BashJobOnly => REASON_BASH,
+        PermissionCategory::Budget => "Ngân sách công ty đã hết; cần chủ sở hữu duyệt.",
     }
 }
 

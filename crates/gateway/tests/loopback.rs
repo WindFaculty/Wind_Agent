@@ -1479,6 +1479,7 @@ async fn loopback_calls_charge_budgets_and_record_external_agent_source() {
         id: "total-daily".to_string(),
         scope: BudgetScope::Total,
         provider_id: None,
+        scope_id: None,
         period: BudgetPeriod::Day,
         limit_usd: "10.00".to_string(),
     }];
@@ -1533,6 +1534,7 @@ async fn loopback_guest_lease_over_budget_never_charges_paid_model() {
         id: "total-zero".to_string(),
         scope: BudgetScope::Total,
         provider_id: None,
+        scope_id: None,
         period: BudgetPeriod::Day,
         limit_usd: "0".to_string(),
     }];

@@ -478,8 +478,9 @@ pub trait BudgetLedger: Send + Sync {
     fn reserve(&self, budget_id: &str, period_key: &str, micros: u64) -> Option<u64>;
     fn settle(&self, reservation: Option<u64>, micros: u64);
     fn release(&self, reservation: Option<u64>);
-    /// `(spent, reserved)` for one budget and period.
-    fn totals(&self, budget_id: &str, period_key: &str) -> (u64, u64);
+    /// `(spent, reserved)` for one budget and period; `Err` means the ledger
+    /// is unreadable (admission fails closed for background calls).
+    fn totals(&self, budget_id: &str, period_key: &str) -> Result<(u64, u64), String>;
 }
 
 #[derive(Debug, Default)]
@@ -536,10 +537,11 @@ impl BudgetLedger for MemoryBudgetLedger {
         }
     }
 
-    fn totals(&self, budget_id: &str, period_key: &str) -> (u64, u64) {
-        let Ok(state) = self.state.lock() else {
-            return (0, 0);
-        };
+    fn totals(&self, budget_id: &str, period_key: &str) -> Result<(u64, u64), String> {
+        let state = self
+            .state
+            .lock()
+            .map_err(|_| "budget ledger lock poisoned".to_string())?;
         let mut spent = 0u64;
         let mut reserved = 0u64;
         for entry in state.entries.values() {
@@ -552,7 +554,7 @@ impl BudgetLedger for MemoryBudgetLedger {
                 reserved = reserved.saturating_add(entry.micros);
             }
         }
-        (spent, reserved)
+        Ok((spent, reserved))
     }
 }
 
@@ -566,15 +568,148 @@ pub fn period_key(period: BudgetPeriod) -> String {
     }
 }
 
+fn budget_scope_str(scope: BudgetScope) -> &'static str {
+    match scope {
+        BudgetScope::Total => "total",
+        BudgetScope::Provider => "provider",
+        BudgetScope::Background => "background",
+        BudgetScope::Department => "department",
+        BudgetScope::Project => "project",
+        BudgetScope::Employee => "employee",
+        BudgetScope::Task => "task",
+    }
+}
+
+fn budget_period_str(period: BudgetPeriod) -> &'static str {
+    match period {
+        BudgetPeriod::Day => "day",
+        BudgetPeriod::Month => "month",
+    }
+}
+
+/// Stable identity of a budget, used for approval action keys and one-shot
+/// exemption matching: `budget:{scope}:{scope_id|}|{period}|{limit_usd}`.
 #[must_use]
-pub fn budget_applies(budget: &Budget, provider_id: &ProviderId, background: bool) -> bool {
+pub fn budget_identity(budget: &Budget) -> String {
+    format!(
+        "budget:{}:{}|{}|{}",
+        budget_scope_str(budget.scope),
+        budget.scope_id.as_deref().unwrap_or(""),
+        budget_period_str(budget.period),
+        budget.limit_usd
+    )
+}
+
+/// Narrowest first: Task > Employee > Project > Department > Background >
+/// Provider > Total.
+#[must_use]
+pub const fn budget_scope_rank(scope: BudgetScope) -> u8 {
+    match scope {
+        BudgetScope::Task => 0,
+        BudgetScope::Employee => 1,
+        BudgetScope::Project => 2,
+        BudgetScope::Department => 3,
+        BudgetScope::Background => 4,
+        BudgetScope::Provider => 5,
+        BudgetScope::Total => 6,
+    }
+}
+
+fn scoped_budget_matches(scope_id: Option<&str>, target: Option<&str>) -> bool {
+    // No scope_id on a scoped budget means it applies to nothing (fail
+    // closed for that budget's intent: it never binds or charges a call).
+    matches!((scope_id, target), (Some(left), Some(right)) if left == right)
+}
+
+#[must_use]
+pub fn budget_applies(
+    budget: &Budget,
+    provider_id: &ProviderId,
+    background: bool,
+    spend_scope: Option<&crate::types::SpendScope>,
+) -> bool {
     match budget.scope {
         BudgetScope::Total => true,
         BudgetScope::Provider => budget.provider_id.as_ref() == Some(provider_id),
         // DES-G5-309: only calls carrying the host's background call-context
         // tag charge a Background budget; interactive calls never do.
         BudgetScope::Background => background,
+        BudgetScope::Department => scoped_budget_matches(
+            budget.scope_id.as_deref(),
+            spend_scope.and_then(|scope| scope.department_id.as_deref()),
+        ),
+        BudgetScope::Project => scoped_budget_matches(
+            budget.scope_id.as_deref(),
+            spend_scope.and_then(|scope| scope.project_id.as_deref()),
+        ),
+        BudgetScope::Employee => scoped_budget_matches(
+            budget.scope_id.as_deref(),
+            spend_scope.and_then(|scope| scope.employee_id.as_deref()),
+        ),
+        BudgetScope::Task => scoped_budget_matches(
+            budget.scope_id.as_deref(),
+            spend_scope.and_then(|scope| scope.task_id.as_deref()),
+        ),
     }
+}
+
+/// Narrowest applicable budget (reported binding budget, Task first).
+#[must_use]
+pub fn binding_budget<'a>(
+    budgets: &'a [Budget],
+    provider_id: &ProviderId,
+    background: bool,
+    spend_scope: Option<&crate::types::SpendScope>,
+) -> Option<&'a Budget> {
+    budgets
+        .iter()
+        .filter(|budget| budget_applies(budget, provider_id, background, spend_scope))
+        .min_by_key(|budget| budget_scope_rank(budget.scope))
+}
+
+/// Checks every applicable budget (not first-match) and returns the narrowest
+/// denied budget, if any. A ledger that cannot be read denies a background
+/// call (fail closed); an interactive call proceeds (no warning UI exists).
+#[must_use]
+pub fn budget_denied(
+    budgets: &[Budget],
+    ledger: &dyn BudgetLedger,
+    provider_id: &ProviderId,
+    background: bool,
+    spend_scope: Option<&crate::types::SpendScope>,
+    extra_micros: u64,
+    exemptions: &[String],
+) -> Option<Budget> {
+    let mut denied: Option<&Budget> = None;
+    for budget in budgets {
+        if !budget_applies(budget, provider_id, background, spend_scope) {
+            continue;
+        }
+        if exemptions
+            .iter()
+            .any(|identity| identity == &budget_identity(budget))
+        {
+            continue;
+        }
+        let Some(limit) = parse_usd_micros(&budget.limit_usd) else {
+            continue;
+        };
+        let exceeded = match ledger.totals(&budget.id, &period_key(budget.period)) {
+            Ok((spent, reserved)) => {
+                spent.saturating_add(reserved).saturating_add(extra_micros) >= limit
+            }
+            Err(_) if background => true,
+            Err(_) => false,
+        };
+        if exceeded
+            && denied.is_none_or(|current| {
+                budget_scope_rank(budget.scope) < budget_scope_rank(current.scope)
+            })
+        {
+            denied = Some(budget);
+        }
+    }
+    denied.cloned()
 }
 
 #[must_use]
@@ -596,12 +731,15 @@ pub fn budget_statuses(budgets: &[Budget], ledger: &dyn BudgetLedger) -> Vec<Bud
         .iter()
         .map(|budget| {
             let key = period_key(budget.period);
-            let (spent, reserved) = ledger.totals(&budget.id, &key);
+            // Status is display-only; unreadable totals stay at zero here and
+            // admission itself fails closed for background calls.
+            let (spent, reserved) = ledger.totals(&budget.id, &key).unwrap_or((0, 0));
             let limit = parse_usd_micros(&budget.limit_usd).unwrap_or(0);
             BudgetStatus {
                 id: budget.id.clone(),
                 scope: budget.scope,
                 provider_id: budget.provider_id.clone(),
+                scope_id: budget.scope_id.clone(),
                 period: budget.period,
                 limit_usd: format_usd(limit),
                 spent_usd: format_usd(spent),
@@ -657,6 +795,7 @@ pub fn safe(value: u64) -> SafeU64 {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::types::SpendScope;
 
     #[test]
     fn decimal_money_round_trips_through_micros() {
@@ -687,11 +826,11 @@ mod tests {
         let ledger = MemoryBudgetLedger::default();
         let first = ledger.reserve("daily", "2026-12-08", 100);
         let second = ledger.reserve("daily", "2026-12-08", 50);
-        assert_eq!(ledger.totals("daily", "2026-12-08"), (0, 150));
+        assert_eq!(ledger.totals("daily", "2026-12-08").unwrap(), (0, 150));
         ledger.settle(first, 30);
         ledger.release(second);
-        assert_eq!(ledger.totals("daily", "2026-12-08"), (30, 0));
-        assert_eq!(ledger.totals("daily", "2026-12-09"), (0, 0));
+        assert_eq!(ledger.totals("daily", "2026-12-08").unwrap(), (30, 0));
+        assert_eq!(ledger.totals("daily", "2026-12-09").unwrap(), (0, 0));
     }
 
     #[test]
@@ -703,39 +842,222 @@ mod tests {
         assert_eq!(budget_state(0, 0, 0), BudgetState::Exceeded);
     }
 
+    fn budget(id: &str, scope: BudgetScope, scope_id: Option<&str>) -> Budget {
+        Budget {
+            id: id.to_string(),
+            scope,
+            provider_id: None,
+            scope_id: scope_id.map(str::to_string),
+            period: BudgetPeriod::Day,
+            limit_usd: "1".to_string(),
+        }
+    }
+
+    fn full_scope(department: &str, project: &str, employee: &str, task: &str) -> SpendScope {
+        SpendScope {
+            department_id: Some(department.to_string()),
+            project_id: Some(project.to_string()),
+            employee_id: Some(employee.to_string()),
+            task_id: Some(task.to_string()),
+            goal_id: Some("goal-1".to_string()),
+        }
+    }
+
     #[test]
     fn background_budget_only_applies_to_tagged_calls() {
         let provider = ProviderId::from("openai");
-        let background = Budget {
-            id: "bg".to_string(),
-            scope: BudgetScope::Background,
-            provider_id: None,
-            period: BudgetPeriod::Day,
-            limit_usd: "1".to_string(),
-        };
-        let total = Budget {
-            id: "all".to_string(),
-            scope: BudgetScope::Total,
-            provider_id: None,
-            period: BudgetPeriod::Day,
-            limit_usd: "1".to_string(),
-        };
-        assert!(budget_applies(&background, &provider, true));
-        assert!(!budget_applies(&background, &provider, false));
-        assert!(budget_applies(&total, &provider, true));
-        assert!(budget_applies(&total, &provider, false));
+        let background = budget("bg", BudgetScope::Background, None);
+        let total = budget("all", BudgetScope::Total, None);
+        assert!(budget_applies(&background, &provider, true, None));
+        assert!(!budget_applies(&background, &provider, false, None));
+        assert!(budget_applies(&total, &provider, true, None));
+        assert!(budget_applies(&total, &provider, false, None));
+    }
+
+    #[test]
+    fn scoped_budgets_bind_only_their_matching_id() {
+        let provider = ProviderId::from("openai");
+        let scope = full_scope("eng", "proj-1", "eng-1", "task-1");
+
+        let department = budget("dept", BudgetScope::Department, Some("eng"));
+        let other_department = budget("dept2", BudgetScope::Department, Some("qa"));
+        let project = budget("proj", BudgetScope::Project, Some("proj-1"));
+        let employee = budget("emp", BudgetScope::Employee, Some("eng-1"));
+        let task = budget("task", BudgetScope::Task, Some("task-1"));
+        let unscoped_department = budget("dept-none", BudgetScope::Department, None);
+
+        // Ancestor chain: an employee budget binds a task call carrying that
+        // employee_id, and a department budget does not bind another department.
+        assert!(budget_applies(&department, &provider, true, Some(&scope)));
+        assert!(budget_applies(&employee, &provider, true, Some(&scope)));
+        assert!(budget_applies(&project, &provider, true, Some(&scope)));
+        assert!(budget_applies(&task, &provider, true, Some(&scope)));
+        assert!(!budget_applies(
+            &other_department,
+            &provider,
+            true,
+            Some(&scope)
+        ));
+
+        // Wrong/missing scope or a scoped budget without scope_id binds nothing.
+        let other = full_scope("qa", "proj-2", "qa-1", "task-2");
+        for scoped in [&department, &project, &employee, &task] {
+            assert!(!budget_applies(scoped, &provider, true, Some(&other)));
+            assert!(!budget_applies(scoped, &provider, true, None));
+        }
+        assert!(!budget_applies(
+            &unscoped_department,
+            &provider,
+            true,
+            Some(&scope)
+        ));
+    }
+
+    #[test]
+    fn binding_budget_reports_narrowest_scope_first() {
+        let provider = ProviderId::from("provider-1");
+        let mut provider_budget = budget("provider", BudgetScope::Provider, None);
+        provider_budget.provider_id = Some(provider.clone());
+        let scope = full_scope("eng", "proj-1", "eng-1", "task-1");
+        let ordered = [
+            budget("total", BudgetScope::Total, None),
+            provider_budget,
+            budget("background", BudgetScope::Background, None),
+            budget("department", BudgetScope::Department, Some("eng")),
+            budget("project", BudgetScope::Project, Some("proj-1")),
+            budget("employee", BudgetScope::Employee, Some("eng-1")),
+            budget("task", BudgetScope::Task, Some("task-1")),
+        ];
+        for (count, expected) in [
+            (1, "total"),
+            (2, "provider"),
+            (3, "background"),
+            (4, "department"),
+            (5, "project"),
+            (6, "employee"),
+            (7, "task"),
+        ] {
+            let selected = binding_budget(&ordered[..count], &provider, true, Some(&scope))
+                .expect("binding budget");
+            assert_eq!(selected.id, expected, "count={count}");
+        }
+    }
+
+    #[test]
+    fn expired_scoped_budget_denies_matching_call_and_ignores_other_department() {
+        let provider = ProviderId::from("openai");
+        let ledger = MemoryBudgetLedger::default();
+        let mut department = budget("dept", BudgetScope::Department, Some("eng"));
+        department.limit_usd = "0".to_string();
+        let scope = full_scope("eng", "proj-1", "eng-1", "task-1");
+        let denied = budget_denied(
+            std::slice::from_ref(&department),
+            &ledger,
+            &provider,
+            true,
+            Some(&scope),
+            0,
+            &[],
+        );
+        assert_eq!(denied.as_ref().map(|b| b.id.as_str()), Some("dept"));
+        let other = full_scope("qa", "proj-2", "qa-1", "task-2");
+        assert!(
+            budget_denied(
+                std::slice::from_ref(&department),
+                &ledger,
+                &provider,
+                true,
+                Some(&other),
+                0,
+                &[]
+            )
+            .is_none()
+        );
+        // Exemption by stable identity bypasses the budget check.
+        assert!(
+            budget_denied(
+                std::slice::from_ref(&department),
+                &ledger,
+                &provider,
+                true,
+                Some(&scope),
+                0,
+                &[budget_identity(&department)]
+            )
+            .is_none()
+        );
+
+        // Every applicable budget is checked; the reported denial is the
+        // narrowest scope (Department over Total) regardless of list order.
+        let mut total = budget("total", BudgetScope::Total, None);
+        total.limit_usd = "0".to_string();
+        for ordered in [
+            [total.clone(), department.clone()],
+            [department.clone(), total.clone()],
+        ] {
+            let denied = budget_denied(&ordered, &ledger, &provider, true, Some(&scope), 0, &[]);
+            assert_eq!(denied.as_ref().map(|b| b.id.as_str()), Some("dept"));
+        }
+    }
+
+    struct UnreadableLedger;
+
+    impl BudgetLedger for UnreadableLedger {
+        fn reserve(&self, _budget_id: &str, _period_key: &str, _micros: u64) -> Option<u64> {
+            Some(1)
+        }
+        fn settle(&self, _reservation: Option<u64>, _micros: u64) {}
+        fn release(&self, _reservation: Option<u64>) {}
+        fn totals(&self, _budget_id: &str, _period_key: &str) -> Result<(u64, u64), String> {
+            Err("ledger unreadable".to_string())
+        }
+    }
+
+    #[test]
+    fn unreadable_ledger_denies_background_and_allows_interactive() {
+        let provider = ProviderId::from("openai");
+        let total = budget("total", BudgetScope::Total, None);
+        let ledger = UnreadableLedger;
+        let background = budget_denied(
+            std::slice::from_ref(&total),
+            &ledger,
+            &provider,
+            true,
+            None,
+            10,
+            &[],
+        );
+        assert_eq!(background.as_ref().map(|b| b.id.as_str()), Some("total"));
+        assert!(
+            budget_denied(
+                std::slice::from_ref(&total),
+                &ledger,
+                &provider,
+                false,
+                None,
+                10,
+                &[]
+            )
+            .is_none()
+        );
+    }
+
+    #[test]
+    fn budget_identity_formats_scope_scope_id_period_and_limit() {
+        let mut department = budget("dept", BudgetScope::Department, Some("eng"));
+        department.period = BudgetPeriod::Day;
+        department.limit_usd = "50".to_string();
+        assert_eq!(budget_identity(&department), "budget:department:eng|day|50");
+        let mut employee = budget("emp", BudgetScope::Employee, None);
+        employee.period = BudgetPeriod::Month;
+        employee.limit_usd = "5".to_string();
+        assert_eq!(budget_identity(&employee), "budget:employee:|month|5");
     }
 
     #[test]
     fn status_reports_spend_reservations_and_state() {
         let ledger = MemoryBudgetLedger::default();
-        let budget = Budget {
-            id: "daily".to_string(),
-            scope: BudgetScope::Total,
-            provider_id: None,
-            period: BudgetPeriod::Day,
-            limit_usd: "1".to_string(),
-        };
+        let budget = budget("daily", BudgetScope::Total, None);
         let key = period_key(BudgetPeriod::Day);
         ledger.settle(ledger.reserve("daily", &key, 800_000), 800_000);
         ledger.reserve("daily", &key, 100_000);

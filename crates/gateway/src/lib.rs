@@ -23,8 +23,8 @@ pub mod types;
 pub use auto::{AutoResolution, AutoResolveInput, classify_deterministic};
 pub use budget::{
     BudgetLedger, MemoryBudgetLedger, OPENROUTER_MODELS_URL, OpenRouterPriceCache, Price,
-    PriceTable, format_usd, parse_openrouter_models_prices, parse_usd_micros,
-    usd_per_token_to_micros_per_mtok,
+    PriceTable, binding_budget, budget_applies, budget_denied, budget_identity, budget_scope_rank,
+    format_usd, parse_openrouter_models_prices, parse_usd_micros, usd_per_token_to_micros_per_mtok,
 };
 pub use catalog::{CatalogError, CatalogModel, DEFAULT_CONTEXT_WINDOW, ModelCatalogEntry};
 pub use credentials::{
@@ -45,5 +45,5 @@ pub use scheduler::{
 };
 pub use types::{
     FinishReason, ImageSource, Message, ModelEvent, ModelGateway, ModelRequest, Part,
-    ReasoningEffort, RerouteCause, Role, ToolChoice, ToolKindIr, ToolSpec, Usage,
+    ReasoningEffort, RerouteCause, Role, SpendScope, ToolChoice, ToolKindIr, ToolSpec, Usage,
 };

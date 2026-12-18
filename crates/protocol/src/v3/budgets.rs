@@ -14,6 +14,11 @@ pub enum BudgetScope {
     Provider,
     /// Only calls carrying the background call-context tag count (DES-G5-309).
     Background,
+    /// Company-tier hierarchical scopes (Phase 6); match `scope_id`.
+    Department,
+    Project,
+    Employee,
+    Task,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
@@ -42,6 +47,13 @@ pub struct BudgetStatus {
         deserialize_with = "optional::deserialize"
     )]
     pub provider_id: Option<ProviderId>,
+    /// Company tier id targeted by Department/Project/Employee/Task scopes.
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "optional::deserialize"
+    )]
+    pub scope_id: Option<String>,
     pub period: BudgetPeriod,
     /// Decimal strings; the host never rounds money internally.
     pub limit_usd: String,

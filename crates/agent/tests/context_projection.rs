@@ -263,6 +263,8 @@ async fn artifact_tool_restores_masked_text_by_ref() {
         reasoning_effort: None,
         stop: Vec::new(),
         background: false,
+        spend_scope: None,
+        budget_exemptions: Vec::new(),
     });
     assert!(
         rendered.contains(&format!("ref={}", hash.as_str())),

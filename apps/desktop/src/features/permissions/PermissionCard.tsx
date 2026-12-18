@@ -10,6 +10,7 @@ import {
   Send,
   Terminal,
   Trash2,
+  Wallet,
 } from "lucide-react";
 import { useState } from "react";
 import type { PermissionCategory, PermissionDecision } from "../../generated/protocol";
@@ -39,6 +40,7 @@ const CATEGORY_ICONS: Record<PermissionCategory, typeof Trash2> = {
   browser_submit: Send,
   browser_credential: KeyRound,
   browser_download: Download,
+  budget: Wallet,
 };
 
 export function PermissionCard({ request }: { request: PermissionRequested }) {

@@ -600,7 +600,9 @@ async fn budget_exhausted_ends_the_turn_with_the_documented_stop_reason() {
     let fixture = fixture(&[("a.txt", "a\n")]);
     let (session, _sink) = new_session(&fixture, "mock-1").await;
     let gateway = ScriptedGateway::new();
-    gateway.push(vec![Err(windagent_gateway::GatewayError::BudgetExhausted)]);
+    gateway.push(vec![Err(
+        windagent_gateway::GatewayError::BudgetExhausted { budget: None },
+    )]);
     let turn = session
         .prompt(prompt_text(&session), None)
         .await
@@ -618,6 +620,140 @@ async fn budget_exhausted_ends_the_turn_with_the_documented_stop_reason() {
             .is_some_and(|error| error.contains("ngân sách")),
         "{outcome:?}"
     );
+}
+
+struct BudgetParkGuard {
+    key: String,
+}
+
+impl windagent_agent::BackgroundGuard for BudgetParkGuard {
+    fn on_decision<'a>(
+        &'a self,
+        _session: &'a windagent_agent::Session,
+        _action: &'a windagent_policy::Action,
+        _decision: &'a windagent_policy::Decision,
+        _args: &'a serde_json::Value,
+        _tool: &'a str,
+    ) -> futures_util::future::BoxFuture<'a, windagent_agent::BackgroundVerdict> {
+        Box::pin(async { windagent_agent::BackgroundVerdict::Allow })
+    }
+
+    fn on_budget_exhausted<'a>(
+        &'a self,
+        budget: Option<&'a windagent_protocol::v3::Budget>,
+        reason: &'a str,
+    ) -> futures_util::future::BoxFuture<'a, windagent_agent::BackgroundVerdict> {
+        Box::pin(async move {
+            let Some(budget) = budget else {
+                return windagent_agent::BackgroundVerdict::Allow;
+            };
+            windagent_agent::BackgroundVerdict::NeedsApproval(
+                windagent_protocol::v3::PendingApproval {
+                    category: windagent_protocol::v3::PermissionCategory::Budget,
+                    reason: reason.to_string(),
+                    details: budget.id.clone(),
+                    action_key: self.key.clone(),
+                },
+            )
+        })
+    }
+}
+
+#[tokio::test]
+async fn background_budget_denial_records_budget_pending_approval() {
+    let fixture = fixture(&[]);
+    let (session, _sink) = new_session(&fixture, "mock-1").await;
+    session.set_background_options(windagent_agent::BackgroundOptions {
+        guard: Arc::new(BudgetParkGuard {
+            key: "stable-budget-key".to_string(),
+        }),
+        step_limit: 8,
+        token_limit: 0,
+        usage: Arc::default(),
+    });
+    let budget = windagent_protocol::v3::Budget {
+        id: "eng".to_string(),
+        scope: windagent_protocol::v3::BudgetScope::Department,
+        provider_id: None,
+        scope_id: Some("eng".to_string()),
+        period: windagent_protocol::v3::BudgetPeriod::Day,
+        limit_usd: "50".to_string(),
+    };
+    let gateway = ScriptedGateway::new();
+    gateway.push(vec![Err(
+        windagent_gateway::GatewayError::BudgetExhausted {
+            budget: Some(Box::new(budget)),
+        },
+    )]);
+    let turn = session
+        .prompt(prompt_text(&session), None)
+        .await
+        .expect("prompt");
+    let outcome = session
+        .run_turn(&turn, Arc::new(gateway.clone()))
+        .await
+        .expect("run turn");
+    assert_eq!(outcome.state, TurnState::Failed);
+    assert_eq!(outcome.stop_reason, "budget_exhausted");
+    let pending = session
+        .take_background_pending()
+        .expect("budget pending recorded");
+    assert_eq!(
+        pending.category,
+        windagent_protocol::v3::PermissionCategory::Budget
+    );
+    assert_eq!(pending.action_key, "stable-budget-key");
+}
+
+#[tokio::test]
+async fn spend_scope_is_populated_for_company_context_and_none_for_chat() {
+    let chat_fixture = fixture(&[]);
+    let (chat, _sink) = new_session(&chat_fixture, "mock-1").await;
+    let chat_gateway = ScriptedGateway::new();
+    chat_gateway.push(text_reply("hi"));
+    let turn = chat.prompt(prompt_text(&chat), None).await.expect("prompt");
+    let outcome = chat
+        .run_turn(&turn, Arc::new(chat_gateway.clone()))
+        .await
+        .expect("run turn");
+    assert_eq!(outcome.state, TurnState::Completed);
+    assert!(
+        chat_gateway.requests()[0].spend_scope.is_none(),
+        "chat sessions carry no spend scope"
+    );
+
+    let company_fixture = fixture(&[]);
+    let (company, _sink) = new_session(&company_fixture, "mock-1").await;
+    company.set_company_context(windagent_agent::CompanyContext {
+        text: "## Company".to_string(),
+        department_id: Some("eng".to_string()),
+        project_id: Some("proj-1".to_string()),
+        employee_id: Some("eng-1".to_string()),
+        task_id: Some("task-1".to_string()),
+        goal_id: Some("goal-1".to_string()),
+        mcp_servers: Vec::new(),
+        acp_agents: Vec::new(),
+    });
+    let company_gateway = ScriptedGateway::new();
+    company_gateway.push(text_reply("hi"));
+    let turn = company
+        .prompt(prompt_text(&company), None)
+        .await
+        .expect("prompt");
+    let outcome = company
+        .run_turn(&turn, Arc::new(company_gateway.clone()))
+        .await
+        .expect("run turn");
+    assert_eq!(outcome.state, TurnState::Completed);
+    let scope = company_gateway.requests()[0]
+        .spend_scope
+        .clone()
+        .expect("company spend scope");
+    assert_eq!(scope.department_id.as_deref(), Some("eng"));
+    assert_eq!(scope.project_id.as_deref(), Some("proj-1"));
+    assert_eq!(scope.employee_id.as_deref(), Some("eng-1"));
+    assert_eq!(scope.task_id.as_deref(), Some("task-1"));
+    assert_eq!(scope.goal_id.as_deref(), Some("goal-1"));
 }
 
 #[tokio::test]

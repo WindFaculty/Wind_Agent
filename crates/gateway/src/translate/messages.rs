@@ -163,6 +163,8 @@ pub fn decode_request(
             .map(str::to_string)
             .collect(),
         background: false,
+        spend_scope: None,
+        budget_exemptions: Vec::new(),
     };
     Ok(DecodedRequest {
         request,

@@ -529,7 +529,10 @@ impl Session {
                             message: message.clone(),
                         })
                         .await?;
-                        if matches!(error, windagent_gateway::GatewayError::BudgetExhausted) {
+                        if let windagent_gateway::GatewayError::BudgetExhausted { budget } = &error
+                        {
+                            self.record_budget_pending(budget.as_deref(), &message)
+                                .await;
                             return Ok(LoopEnd::BudgetExhausted(message));
                         }
                         return Ok(LoopEnd::Failed(message));
@@ -569,6 +572,11 @@ impl Session {
                 reasoning_effort: None,
                 stop: Vec::new(),
                 background: self.is_background(),
+                spend_scope: self.spend_scope(),
+                budget_exemptions: self
+                    .background_guard()
+                    .map(|guard| guard.approved_budget_identities())
+                    .unwrap_or_default(),
             };
             let retry_budget = self.stream_retry_budget();
             let (retry_base, retry_cap) = self.stream_retry_backoff();
@@ -707,7 +715,9 @@ impl Session {
                             message: failure.message.clone(),
                         })
                         .await?;
-                        if matches!(failure.error, GatewayError::BudgetExhausted) {
+                        if let GatewayError::BudgetExhausted { budget } = &failure.error {
+                            self.record_budget_pending(budget.as_deref(), &failure.message)
+                                .await;
                             return Ok(LoopEnd::BudgetExhausted(failure.message));
                         }
                         return Ok(LoopEnd::Failed(failure.message));
@@ -1023,6 +1033,21 @@ impl Session {
         }
     }
 
+    async fn record_budget_pending(
+        &self,
+        budget: Option<&windagent_protocol::v3::Budget>,
+        reason: &str,
+    ) {
+        let Some(guard) = self.background_guard() else {
+            return;
+        };
+        if let crate::permission::BackgroundVerdict::NeedsApproval(pending) =
+            guard.on_budget_exhausted(budget, reason).await
+        {
+            self.record_background_pending(pending);
+        }
+    }
+
     #[allow(clippy::too_many_arguments)]
     async fn stream_model_call<G>(
         self: &Arc<Self>,
@@ -1170,7 +1195,7 @@ impl Session {
                         }
                     },
                     Some(Err(error)) => {
-                        let budget_exhausted = matches!(error, GatewayError::BudgetExhausted);
+                        let budget_exhausted = matches!(error, GatewayError::BudgetExhausted { .. });
                         // Tokens billed by a failed attempt still count toward the
                         // session totals (and background token caps) when retried.
                         if let Some(seen) = usage {
@@ -2068,6 +2093,7 @@ fn category_rank(category: PermissionCategory) -> u8 {
         PermissionCategory::BrowserDownload => 8,
         PermissionCategory::BrowserCredential => 9,
         PermissionCategory::BashJobOnly => 10,
+        PermissionCategory::Budget => 11,
     }
 }
 

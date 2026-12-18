@@ -782,6 +782,10 @@
         },
         "scope": {
           "$ref": "#/$defs/BudgetScope"
+        },
+        "scope_id": {
+          "description": "Company tier id targeted by Department/Project/Employee/Task scopes.",
+          "type": "string"
         }
       },
       "required": [
@@ -804,13 +808,21 @@
         {
           "enum": [
             "total",
-            "provider"
+            "provider",
+            "project",
+            "employee",
+            "task"
           ],
           "type": "string"
         },
         {
           "const": "background",
           "description": "Only calls carrying the background call-context tag count (DES-G5-309).",
+          "type": "string"
+        },
+        {
+          "const": "department",
+          "description": "Company-tier hierarchical scopes (Phase 6); match `scope_id`.",
           "type": "string"
         }
       ]
@@ -844,6 +856,10 @@
         },
         "scope": {
           "$ref": "#/$defs/BudgetScope"
+        },
+        "scope_id": {
+          "description": "Company tier id targeted by Department/Project/Employee/Task scopes.",
+          "type": "string"
         },
         "spent_usd": {
           "type": "string"
@@ -4943,7 +4959,8 @@
         "private_network",
         "browser_submit",
         "browser_credential",
-        "browser_download"
+        "browser_download",
+        "budget"
       ],
       "type": "string"
     },

@@ -1,6 +1,7 @@
 mod common;
 
-use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Arc, Barrier};
 use std::time::Duration;
 
 use common::{TempDir, collect, start_mock, text_of};
@@ -8,7 +9,7 @@ use serde_json::{Value, json};
 use tokio_util::sync::CancellationToken;
 use windagent_gateway::{
     BudgetLedger, Gateway, GatewayConfig, GatewayError, MemoryBudgetLedger, MemoryCredentials,
-    ModelEvent, ModelRequest, NoopUsageSink, RerouteCause, ToolChoice,
+    ModelEvent, ModelRequest, NoopUsageSink, RerouteCause, SpendScope, ToolChoice,
 };
 use windagent_protocol::v3::{
     BreakerSettings, Budget, BudgetPeriod, BudgetScope, CallId, ModelId, ModelRef, ProviderId,
@@ -44,6 +45,8 @@ fn request(model: ModelRef, tools: bool) -> ModelRequest {
         reasoning_effort: None,
         stop: Vec::new(),
         background: false,
+        spend_scope: None,
+        budget_exemptions: Vec::new(),
     }
 }
 
@@ -74,6 +77,7 @@ fn budget(id: &str, limit: &str) -> Budget {
         id: id.to_string(),
         scope: BudgetScope::Total,
         provider_id: None,
+        scope_id: None,
         period: BudgetPeriod::Day,
         limit_usd: limit.to_string(),
     }
@@ -81,7 +85,7 @@ fn budget(id: &str, limit: &str) -> Budget {
 
 struct TestGateway {
     gateway: Gateway,
-    ledger: Arc<MemoryBudgetLedger>,
+    ledger: Arc<dyn BudgetLedger>,
     _temp: TempDir,
 }
 
@@ -100,6 +104,38 @@ fn build(
         keys.insert(&ProviderId::from(provider), "key");
     }
     let ledger = Arc::new(MemoryBudgetLedger::default());
+    let gateway = Gateway::new(
+        GatewayConfig::new(path, windagent_protocol::Profile::Dev)
+            .with_idle_timeout(idle)
+            .with_routing(routing)
+            .with_budgets(budgets)
+            .with_ledger(ledger.clone()),
+        keys,
+        Arc::new(NoopUsageSink),
+    )
+    .expect("gateway");
+    TestGateway {
+        gateway,
+        ledger,
+        _temp: temp,
+    }
+}
+
+fn build_with_ledger(
+    catalog: Value,
+    routing: Option<RoutingSettings>,
+    budgets: Vec<Budget>,
+    idle: Duration,
+    ledger: Arc<dyn BudgetLedger>,
+) -> TestGateway {
+    let temp = TempDir::new();
+    let path = temp.path.join("catalog").join("models.user.json");
+    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+    std::fs::write(&path, catalog.to_string()).unwrap();
+    let keys = Arc::new(MemoryCredentials::new());
+    for provider in ["paid", "backup", "free"] {
+        keys.insert(&ProviderId::from(provider), "key");
+    }
     let gateway = Gateway::new(
         GatewayConfig::new(path, windagent_protocol::Profile::Dev)
             .with_idle_timeout(idle)
@@ -423,7 +459,7 @@ async fn budget_reserves_and_settles_actual_usage() {
     assert_eq!(status[0].state, windagent_protocol::v3::BudgetState::Ok);
     let key = windagent_gateway::budget::period_key(BudgetPeriod::Day);
     assert_eq!(
-        fixture.ledger.totals("daily", &key),
+        fixture.ledger.totals("daily", &key).unwrap(),
         (13, 0),
         "settled at actual usage"
     );
@@ -451,10 +487,13 @@ async fn gateway_charges_background_budget_only_for_tagged_calls() {
         let (_, error) = collect(fixture.gateway.stream(call, CancellationToken::new())).await;
         assert!(error.is_none(), "{error:?}");
         assert_eq!(
-            fixture.ledger.totals("background", &period),
+            fixture.ledger.totals("background", &period).unwrap(),
             (expected_background, 0)
         );
-        assert_eq!(fixture.ledger.totals("total", &period), (expected_total, 0));
+        assert_eq!(
+            fixture.ledger.totals("total", &period).unwrap(),
+            (expected_total, 0)
+        );
     }
 }
 
@@ -541,7 +580,10 @@ async fn nothing_eligible_ends_with_budget_exhausted() {
     ))
     .await;
     assert!(events.is_empty());
-    assert_eq!(error, Some(GatewayError::BudgetExhausted));
+    assert!(
+        matches!(error, Some(GatewayError::BudgetExhausted { budget: Some(ref budget) }) if budget.id == "daily"),
+        "{error:?}"
+    );
     assert_eq!(a.mock.request_count(), 0);
 }
 
@@ -566,8 +608,233 @@ async fn an_unknown_price_paid_model_is_ineligible_while_exceeded() {
         CancellationToken::new(),
     ))
     .await;
-    assert_eq!(error, Some(GatewayError::BudgetExhausted));
+    assert!(
+        matches!(error, Some(GatewayError::BudgetExhausted { budget: Some(ref budget) }) if budget.id == "daily"),
+        "{error:?}"
+    );
     assert_eq!(a.mock.request_count(), 0);
+}
+
+struct UnreadableLedger;
+
+impl BudgetLedger for UnreadableLedger {
+    fn reserve(&self, _budget_id: &str, _period_key: &str, _micros: u64) -> Option<u64> {
+        Some(1)
+    }
+    fn settle(&self, _reservation: Option<u64>, _micros: u64) {}
+    fn release(&self, _reservation: Option<u64>) {}
+    fn totals(&self, _budget_id: &str, _period_key: &str) -> Result<(u64, u64), String> {
+        Err("ledger unreadable".to_string())
+    }
+}
+
+struct TrackingLedger {
+    inner: MemoryBudgetLedger,
+    max_reserved: Arc<AtomicU64>,
+}
+
+impl BudgetLedger for TrackingLedger {
+    fn reserve(&self, budget_id: &str, period_key: &str, micros: u64) -> Option<u64> {
+        let id = self.inner.reserve(budget_id, period_key, micros)?;
+        if let Ok((_, reserved)) = self.inner.totals(budget_id, period_key) {
+            self.max_reserved.fetch_max(reserved, Ordering::SeqCst);
+        }
+        Some(id)
+    }
+    fn settle(&self, reservation: Option<u64>, micros: u64) {
+        self.inner.settle(reservation, micros);
+    }
+    fn release(&self, reservation: Option<u64>) {
+        self.inner.release(reservation);
+    }
+    fn totals(&self, budget_id: &str, period_key: &str) -> Result<(u64, u64), String> {
+        self.inner.totals(budget_id, period_key)
+    }
+}
+
+fn paid_only_catalog(a: &str) -> Value {
+    json!({
+        "providers": [
+            { "id": "paid", "name": "Paid", "protocol": "openai_chat", "base_url": format!("{a}/chat/text"), "auth": "bearer" }
+        ],
+        "models": [
+            { "provider_id": "paid", "model_id": "paid-model", "display_name": "Paid", "context_window": 100000, "supports_tools": true, "price": { "input_usd_per_mtok": "1", "output_usd_per_mtok": "2" } }
+        ]
+    })
+}
+
+#[tokio::test]
+async fn unreadable_ledger_denies_background_and_allows_interactive() {
+    let a = start_mock().await;
+    let fixture = build_with_ledger(
+        paid_only_catalog(&a.base_url),
+        None,
+        vec![budget("daily", "1")],
+        Duration::from_secs(2),
+        Arc::new(UnreadableLedger),
+    );
+    let mut background = request(model_ref("paid", "paid-model"), false);
+    background.background = true;
+    let (_, error) = collect(fixture.gateway.stream(background, CancellationToken::new())).await;
+    assert!(
+        matches!(
+            error,
+            Some(GatewayError::BudgetExhausted {
+                budget: Some(ref budget)
+            }) if budget.id == "daily"
+        ),
+        "{error:?}"
+    );
+    assert_eq!(a.mock.request_count(), 0);
+
+    let (_, error) = collect(fixture.gateway.stream(
+        request(model_ref("paid", "paid-model"), false),
+        CancellationToken::new(),
+    ))
+    .await;
+    assert!(error.is_none(), "{error:?}");
+    assert_eq!(a.mock.request_count(), 1);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn concurrent_admission_serializes_check_and_reserve() {
+    let a = start_mock().await;
+    let mut catalog = paid_only_catalog(&a.base_url);
+    catalog["providers"][0]["base_url"] = json!(format!("{}/chat/slow-first-byte", a.base_url));
+    let max_reserved = Arc::new(AtomicU64::new(0));
+    let ledger = Arc::new(TrackingLedger {
+        inner: MemoryBudgetLedger::default(),
+        max_reserved: Arc::clone(&max_reserved),
+    });
+    // Estimate is 3 input + 128 output tokens at $1/$2 per Mtok = 259
+    // micro-USD; a 300 micro-USD limit admits exactly one reservation.
+    let TestGateway {
+        gateway,
+        ledger,
+        _temp,
+    } = build_with_ledger(
+        catalog,
+        None,
+        vec![budget("daily", "0.0003")],
+        Duration::from_secs(5),
+        ledger,
+    );
+    let gateway = Arc::new(gateway);
+    let barrier = Arc::new(Barrier::new(8));
+    let mut handles = Vec::new();
+    for _ in 0..8 {
+        let gateway = Arc::clone(&gateway);
+        let barrier = Arc::clone(&barrier);
+        handles.push(std::thread::spawn(move || {
+            let runtime = tokio::runtime::Builder::new_current_thread()
+                .enable_all()
+                .build()
+                .expect("thread runtime");
+            barrier.wait();
+            runtime.block_on(async move {
+                let (_, error) = collect(gateway.stream(
+                    request(model_ref("paid", "paid-model"), false),
+                    CancellationToken::new(),
+                ))
+                .await;
+                error
+            })
+        }));
+    }
+    let results = tokio::task::spawn_blocking(move || {
+        handles
+            .into_iter()
+            .map(|handle| handle.join().expect("admission thread"))
+            .collect::<Vec<_>>()
+    })
+    .await
+    .expect("join threads");
+    let successes = results.iter().filter(|error| error.is_none()).count();
+    let denied = results
+        .iter()
+        .filter(|error| {
+            matches!(
+                error,
+                Some(GatewayError::BudgetExhausted {
+                    budget: Some(budget)
+                }) if budget.id == "daily"
+            )
+        })
+        .count();
+    assert_eq!(successes, 1, "{results:?}");
+    assert_eq!(denied, 7, "{results:?}");
+    assert!(
+        max_reserved.load(Ordering::SeqCst) <= 300,
+        "reserved peak {} exceeded the limit",
+        max_reserved.load(Ordering::SeqCst)
+    );
+    let key = windagent_gateway::budget::period_key(BudgetPeriod::Day);
+    let (spent, reserved) = ledger.totals("daily", &key).unwrap();
+    assert!(spent <= 300, "spent {spent}");
+    assert_eq!(reserved, 0);
+}
+
+#[tokio::test]
+async fn scoped_budget_denies_only_matching_company_scope() {
+    let a = start_mock().await;
+    let mut department = budget("eng", "0");
+    department.scope = BudgetScope::Department;
+    department.scope_id = Some("eng".to_string());
+    let fixture = build_with_ledger(
+        paid_only_catalog(&a.base_url),
+        None,
+        vec![department],
+        Duration::from_secs(2),
+        Arc::new(MemoryBudgetLedger::default()),
+    );
+    let scope = |department_id: &str| SpendScope {
+        department_id: Some(department_id.to_string()),
+        ..SpendScope::default()
+    };
+    let mut other = request(model_ref("paid", "paid-model"), false);
+    other.spend_scope = Some(scope("qa"));
+    let (_, error) = collect(fixture.gateway.stream(other, CancellationToken::new())).await;
+    assert!(error.is_none(), "{error:?}");
+    assert_eq!(a.mock.request_count(), 1);
+
+    let mut matching = request(model_ref("paid", "paid-model"), false);
+    matching.spend_scope = Some(scope("eng"));
+    let (_, error) = collect(fixture.gateway.stream(matching, CancellationToken::new())).await;
+    assert!(
+        matches!(
+            error,
+            Some(GatewayError::BudgetExhausted {
+                budget: Some(ref budget)
+            }) if budget.id == "eng"
+        ),
+        "{error:?}"
+    );
+    assert_eq!(a.mock.request_count(), 1);
+}
+
+#[tokio::test]
+async fn approved_budget_identity_exempts_one_shot_admission() {
+    let a = start_mock().await;
+    let mut department = budget("eng", "0");
+    department.scope = BudgetScope::Department;
+    department.scope_id = Some("eng".to_string());
+    let identity = windagent_gateway::budget::budget_identity(&department);
+    let fixture = build_with_ledger(
+        paid_only_catalog(&a.base_url),
+        None,
+        vec![department],
+        Duration::from_secs(2),
+        Arc::new(MemoryBudgetLedger::default()),
+    );
+    let mut call = request(model_ref("paid", "paid-model"), false);
+    call.spend_scope = Some(SpendScope {
+        department_id: Some("eng".to_string()),
+        ..SpendScope::default()
+    });
+    call.budget_exemptions = vec![identity];
+    let (_, error) = collect(fixture.gateway.stream(call, CancellationToken::new())).await;
+    assert!(error.is_none(), "{error:?}");
+    assert_eq!(a.mock.request_count(), 1);
 }
 
 #[tokio::test]

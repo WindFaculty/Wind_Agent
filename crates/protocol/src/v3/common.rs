@@ -269,6 +269,7 @@ pub enum PermissionCategory {
     BrowserSubmit,
     BrowserCredential,
     BrowserDownload,
+    Budget,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]

@@ -13,7 +13,8 @@ use tokio::sync::oneshot;
 use tokio_util::sync::CancellationToken;
 use windagent_policy::{Action, ApprovalTokens, Decision};
 use windagent_protocol::v3::{
-    ErrorCode, PendingApproval, PermissionDecision, RequestId, SessionId, ToolCallId, TurnId,
+    Budget, ErrorCode, PendingApproval, PermissionDecision, RequestId, SessionId, ToolCallId,
+    TurnId,
 };
 
 /// Verdict of the host's background permission evaluator for one action
@@ -45,6 +46,24 @@ pub trait BackgroundGuard: Send + Sync {
         args: &'a serde_json::Value,
         tool: &'a str,
     ) -> futures_util::future::BoxFuture<'a, BackgroundVerdict>;
+
+    /// Raw stable budget identities whose action keys the owner already
+    /// approved for this run (one-shot budget-park approvals). Forwarded on
+    /// each model request so the gateway exempts those budgets from admission.
+    fn approved_budget_identities(&self) -> Vec<String> {
+        Vec::new()
+    }
+
+    /// Evaluates a gateway budget denial for a background run. The host guard
+    /// returns `NeedsApproval` with a budget-category pending approval; the
+    /// default leaves the ordinary `budget_exhausted` failure untouched.
+    fn on_budget_exhausted<'a>(
+        &'a self,
+        _budget: Option<&'a Budget>,
+        _reason: &'a str,
+    ) -> futures_util::future::BoxFuture<'a, BackgroundVerdict> {
+        Box::pin(async { BackgroundVerdict::Allow })
+    }
 }
 
 /// Narrow per-session background options installed by the host session

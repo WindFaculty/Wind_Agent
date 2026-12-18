@@ -761,7 +761,11 @@ async fn company_context_set_on_session_reaches_system_prompt() {
 
     session.set_company_context(windagent_agent::CompanyContext {
         text: "COMPANY_CONTEXT_SEG\nGoal: ship it.".to_string(),
+        department_id: Some("eng".to_string()),
+        project_id: Some("proj-1".to_string()),
         employee_id: Some("eng-1".to_string()),
+        task_id: Some("task-1".to_string()),
+        goal_id: Some("goal-1".to_string()),
         mcp_servers: Vec::new(),
         acp_agents: Vec::new(),
     });
@@ -790,4 +794,13 @@ async fn company_context_set_on_session_reaches_system_prompt() {
         "company context must reach the system prompt: {}",
         requests[0].system
     );
+    let scope = requests[0]
+        .spend_scope
+        .clone()
+        .expect("company spend scope");
+    assert_eq!(scope.department_id.as_deref(), Some("eng"));
+    assert_eq!(scope.project_id.as_deref(), Some("proj-1"));
+    assert_eq!(scope.employee_id.as_deref(), Some("eng-1"));
+    assert_eq!(scope.task_id.as_deref(), Some("task-1"));
+    assert_eq!(scope.goal_id.as_deref(), Some("goal-1"));
 }

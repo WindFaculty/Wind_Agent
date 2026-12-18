@@ -1280,6 +1280,8 @@ fn phase1_request(model: ModelRef, redacted_transcript: &str, background: bool) 
         reasoning_effort: None,
         stop: Vec::new(),
         background,
+        spend_scope: None,
+        budget_exemptions: Vec::new(),
     }
 }
 
@@ -1329,6 +1331,8 @@ fn phase2_request(
         reasoning_effort: None,
         stop: Vec::new(),
         background,
+        spend_scope: None,
+        budget_exemptions: Vec::new(),
     }
 }
 
