@@ -10,7 +10,8 @@ use std::{
 
 use serde::de::DeserializeOwned;
 use windagent_protocol::v3::{
-    ConnectorAccount, Department, DepartmentId, EmployeeProfile, Schedule, ScheduleId, TeamInfo,
+    ConnectorAccount, Department, DepartmentId, EmployeeProfile, RunState, Schedule, ScheduleId,
+    TeamInfo,
 };
 
 use super::company::{
@@ -65,7 +66,20 @@ pub fn list_teams(catalog_dir: &Path) -> Vec<TeamInfo> {
         return teams;
     };
     for entry in entries.flatten() {
-        let path = entry.path().join(TEAM_FILE);
+        let name = entry.file_name();
+        let Some(key) = name.to_str() else {
+            continue;
+        };
+        let Ok(dir) = bundle_dir(catalog_dir, key) else {
+            continue;
+        };
+        let path = dir.join(TEAM_FILE);
+        let Ok(metadata) = fs::symlink_metadata(&path) else {
+            continue;
+        };
+        if !metadata.is_file() || metadata.file_type().is_symlink() || is_reparse(&metadata) {
+            continue;
+        }
         let Ok(bytes) = fs::read(&path) else {
             continue;
         };
@@ -78,13 +92,87 @@ pub fn list_teams(catalog_dir: &Path) -> Vec<TeamInfo> {
     teams
 }
 
-fn bundle_dir(catalog_dir: &Path, key: &str) -> Result<PathBuf, String> {
-    if key.trim().is_empty() || key == "." || key == ".." || key.contains(['/', '\\']) {
+fn validate_team_key(key: &str) -> Result<(), String> {
+    let mut components = Path::new(key).components();
+    let Some(Component::Normal(name)) = components.next() else {
+        return Err(format!("invalid team key '{key}'"));
+    };
+    if components.next().is_some()
+        || name.to_str() != Some(key)
+        || key.is_empty()
+        || key.starts_with('.')
+        || !key
+            .bytes()
+            .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'.' | b'_' | b'-'))
+    {
         return Err(format!("invalid team key '{key}'"));
     }
-    Ok(catalog_dir
-        .join(windagent_store::paths::TEAMS_CATALOG_DIR)
-        .join(key))
+    Ok(())
+}
+
+fn bundle_dir(catalog_dir: &Path, key: &str) -> Result<PathBuf, String> {
+    validate_team_key(key)?;
+    let teams_root = catalog_dir.join(windagent_store::paths::TEAMS_CATALOG_DIR);
+    let canonical_root =
+        fs::canonicalize(&teams_root).map_err(|_| format!("team bundle '{key}' not found"))?;
+    let resolved = fs::canonicalize(canonical_root.join(key))
+        .map_err(|_| format!("team bundle '{key}' not found"))?;
+    if !resolved.starts_with(&canonical_root) {
+        return Err(format!(
+            "team bundle '{key}' escapes the catalog teams directory"
+        ));
+    }
+    Ok(resolved)
+}
+
+fn is_reparse(metadata: &fs::Metadata) -> bool {
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::MetadataExt as _;
+        metadata.file_attributes() & 0x400 != 0
+    }
+    #[cfg(not(windows))]
+    {
+        metadata.file_type().is_symlink()
+    }
+}
+
+fn resolve_bundle_entry(root: &Path, relative: &str) -> Result<PathBuf, String> {
+    let path = safe_relative_path(root, relative)?;
+    let mut current = root.to_path_buf();
+    let Ok(relative_path) = path.strip_prefix(root) else {
+        return Err(format!("manifest path '{relative}' escapes the bundle"));
+    };
+    for component in relative_path.components() {
+        let Component::Normal(part) = component else {
+            return Err(format!(
+                "manifest path '{relative}' must not contain parent or root components"
+            ));
+        };
+        current.push(part);
+        let metadata = match fs::symlink_metadata(&current) {
+            Ok(metadata) => metadata,
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+                return Err(format!("manifest entry '{relative}' is missing"));
+            }
+            Err(error) => {
+                return Err(format!(
+                    "manifest entry '{relative}' is unreadable: {error}"
+                ));
+            }
+        };
+        if metadata.file_type().is_symlink() || is_reparse(&metadata) {
+            return Err(format!(
+                "manifest entry '{relative}' is a symbolic link or reparse point"
+            ));
+        }
+    }
+    let canonical = fs::canonicalize(&current)
+        .map_err(|error| format!("manifest entry '{relative}' is unreadable: {error}"))?;
+    if !canonical.starts_with(root) {
+        return Err(format!("manifest entry '{relative}' escapes the bundle"));
+    }
+    Ok(canonical)
 }
 
 fn safe_relative_path(base: &Path, relative: &str) -> Result<PathBuf, String> {
@@ -107,7 +195,17 @@ fn safe_relative_path(base: &Path, relative: &str) -> Result<PathBuf, String> {
 }
 
 fn verify_manifest(bundle_dir: &Path) -> Result<BTreeMap<String, Vec<u8>>, String> {
-    let manifest_path = bundle_dir.join(MANIFEST_FILE);
+    let root = fs::canonicalize(bundle_dir)
+        .map_err(|error| format!("cannot resolve bundle directory: {error}"))?;
+    let manifest_path = match resolve_bundle_entry(&root, MANIFEST_FILE) {
+        Ok(path) => path,
+        Err(reason) => return Err(format!("cannot read manifest.sha256: {reason}")),
+    };
+    let manifest_meta = fs::symlink_metadata(&manifest_path)
+        .map_err(|error| format!("cannot read manifest.sha256: {error}"))?;
+    if !manifest_meta.is_file() {
+        return Err("cannot read manifest.sha256: not a file".to_string());
+    }
     let text = fs::read_to_string(&manifest_path)
         .map_err(|error| format!("cannot read manifest.sha256: {error}"))?;
     let mut files = BTreeMap::new();
@@ -130,8 +228,10 @@ fn verify_manifest(bundle_dir: &Path) -> Result<BTreeMap<String, Vec<u8>>, Strin
         if hash.len() != 64 || !hash.bytes().all(|byte| byte.is_ascii_hexdigit()) {
             return Err(format!("invalid sha256 for '{relative}' in manifest"));
         }
-        let path = safe_relative_path(bundle_dir, relative)?;
-        if !path.is_file() {
+        let path = resolve_bundle_entry(&root, relative)?;
+        let metadata = fs::symlink_metadata(&path)
+            .map_err(|error| format!("manifest entry '{relative}' is missing: {error}"))?;
+        if !metadata.is_file() {
             return Err(format!("manifest entry '{relative}' is missing"));
         }
         let bytes = fs::read(&path)
@@ -500,10 +600,31 @@ impl Scheduler {
             return Err(SchedulerError::NotFound);
         };
         let _ = team;
+        let installed_schedules = self.store.catalog_schedules(key)?;
         for employee_id in self.store.catalog_members(key)? {
             match self.company_set_employee_enabled(&employee_id, false) {
                 Ok(_) | Err(SchedulerError::NotFound) => {}
                 Err(error) => return Err(error),
+            }
+        }
+        let schedule_ids: BTreeSet<String> = installed_schedules
+            .iter()
+            .map(|schedule_id| schedule_id.as_str().to_string())
+            .collect();
+        for schedule_id in &installed_schedules {
+            match self.set_paused(schedule_id, true) {
+                Ok(()) | Err(SchedulerError::NotFound) => {}
+                Err(error) => return Err(error),
+            }
+        }
+        if !schedule_ids.is_empty() {
+            for run in self
+                .store
+                .list_runs(None, None, Some(RunState::Queued), 10_000)?
+            {
+                if schedule_ids.contains(run.schedule_id.as_str()) {
+                    let _ = self.cancel_run(&run.id);
+                }
             }
         }
         if !self
@@ -1001,6 +1122,200 @@ mod tests {
             scheduler.store().list_employees().unwrap().len(),
             before_emps
         );
+    }
+
+    #[cfg(windows)]
+    fn make_dir_link(link: &Path, target: &Path) {
+        use std::os::windows::process::CommandExt as _;
+        let output = std::process::Command::new("cmd.exe")
+            .creation_flags(0x0800_0000)
+            .args(["/d", "/c", "mklink", "/J"])
+            .arg(link)
+            .arg(target)
+            .output()
+            .expect("run mklink");
+        assert!(output.status.success(), "mklink /J failed: {output:?}");
+    }
+
+    #[cfg(not(windows))]
+    fn make_dir_link(link: &Path, target: &Path) {
+        std::os::unix::fs::symlink(target, link).expect("symlink dir");
+    }
+
+    #[test]
+    fn uninstall_pauses_schedules_installed_for_preexisting_employees_and_cancels_queued_runs() {
+        let root = tempfile::tempdir().unwrap();
+        let catalog = catalog(&root);
+        let (scheduler, _db_dir) = scheduler();
+        scheduler
+            .store()
+            .upsert_department(&department("eng", None))
+            .unwrap();
+        scheduler
+            .store()
+            .upsert_employee(&employee("emp-existing", "eng", None))
+            .unwrap();
+        write_bundle(
+            &catalog,
+            "existing-routine",
+            "1.0.0",
+            &[],
+            &[],
+            &[],
+            &[routine("emp-existing")],
+            None,
+            None,
+        );
+        let (installed, departments) = scheduler
+            .company_team_install(&catalog, "existing-routine", "1.0.0", &[], &[], &[])
+            .unwrap();
+        assert_eq!((installed, departments), (0, 0));
+        let schedule = scheduler
+            .store()
+            .list_schedules(None)
+            .unwrap()
+            .into_iter()
+            .find(|schedule| {
+                schedule.employee_id.as_ref().map(EmployeeId::as_str) == Some("emp-existing")
+            })
+            .expect("installed routine");
+        assert!(!schedule.paused);
+        let queued = scheduler.run_now(&schedule.id).unwrap();
+        assert_eq!(scheduler.run_row(&queued).unwrap().state, RunState::Queued);
+        assert_eq!(
+            scheduler
+                .store()
+                .catalog_schedules("existing-routine")
+                .unwrap(),
+            vec![schedule.id.clone()]
+        );
+
+        scheduler
+            .company_team_uninstall("existing-routine")
+            .unwrap();
+        let paused = scheduler
+            .store()
+            .get_schedule(&schedule.id)
+            .unwrap()
+            .expect("schedule kept");
+        assert!(paused.paused, "installed pre-existing schedule must pause");
+        assert_eq!(
+            scheduler.run_row(&queued).unwrap().state,
+            RunState::Cancelled
+        );
+        let employee = scheduler
+            .store()
+            .get_employee(&EmployeeId::from("emp-existing"))
+            .unwrap()
+            .unwrap();
+        assert!(employee.enabled, "pre-existing employee is not disabled");
+    }
+
+    #[test]
+    fn manifest_rejects_junction_escape_and_does_not_echo_outside_actual_hash() {
+        let root = tempfile::tempdir().unwrap();
+        let outside = root.path().join("outside");
+        std::fs::create_dir_all(&outside).unwrap();
+        let outside_bytes = b"outside-secret-bytes";
+        std::fs::write(outside.join("secret.txt"), outside_bytes).unwrap();
+        let outside_hash = sha256_hex(outside_bytes);
+
+        let bundle = root.path().join("catalog").join("teams").join("escape");
+        std::fs::create_dir_all(&bundle).unwrap();
+        make_dir_link(&bundle.join("link"), &outside);
+        let wrong_hash = "0".repeat(64);
+        std::fs::write(
+            bundle.join(MANIFEST_FILE),
+            format!("{wrong_hash}  link/secret.txt\n"),
+        )
+        .unwrap();
+        let error = verify_manifest(&bundle).expect_err("junction entry must be refused");
+        assert!(
+            error.contains("reparse")
+                || error.contains("symbolic link")
+                || error.contains("escapes"),
+            "{error}"
+        );
+        assert!(
+            !error.contains(&outside_hash),
+            "outside file hash must not be echoed: {error}"
+        );
+        assert!(error.contains("link/secret.txt"), "{error}");
+
+        std::fs::write(
+            bundle.join(MANIFEST_FILE),
+            format!("{outside_hash}  link/secret.txt\n"),
+        )
+        .unwrap();
+        let error = verify_manifest(&bundle).expect_err("junction entry must stay refused");
+        assert!(
+            !error.contains(&outside_hash),
+            "outside file hash must not be echoed: {error}"
+        );
+        let _ = std::fs::remove_dir(bundle.join("link"));
+    }
+
+    #[test]
+    fn team_key_and_include_pins_reject_windows_prefix_and_escaped_bundle_dir() {
+        let root = tempfile::tempdir().unwrap();
+        let catalog = catalog(&root);
+        let (scheduler, _db_dir) = scheduler();
+        let teams_root =
+            std::fs::canonicalize(catalog.join(windagent_store::paths::TEAMS_CATALOG_DIR));
+        assert!(teams_root.is_err(), "teams dir does not exist yet");
+        for bad in ["C:escape", "C:foo", "../escape", ".hidden", "a/b"] {
+            let error = bundle_dir(&catalog, bad).unwrap_err();
+            assert!(error.contains("invalid team key"), "{bad}: {error}");
+        }
+
+        write_bundle(
+            &catalog,
+            "include-escape",
+            "1.0.0",
+            &["C:foo@1.0.0"],
+            &[department("eng", None)],
+            &[employee("emp-1", "eng", None)],
+            &[],
+            None,
+            None,
+        );
+        let error = scheduler
+            .company_team_install(&catalog, "include-escape", "1.0.0", &[], &[], &[])
+            .unwrap_err();
+        assert!(
+            matches!(error, SchedulerError::InvalidParams(ref message) if message.contains("invalid team key")),
+            "{error:?}"
+        );
+        assert!(scheduler.store().list_departments().unwrap().is_empty());
+
+        let outside_catalog = root.path().join("outside-catalog");
+        write_bundle(
+            &outside_catalog,
+            "escaped",
+            "1.0.0",
+            &[],
+            &[department("eng", None)],
+            &[employee("emp-1", "eng", None)],
+            &[],
+            None,
+            None,
+        );
+        let link = catalog
+            .join(windagent_store::paths::TEAMS_CATALOG_DIR)
+            .join("escaped");
+        let target = outside_catalog
+            .join(windagent_store::paths::TEAMS_CATALOG_DIR)
+            .join("escaped");
+        make_dir_link(&link, &target);
+        let error = scheduler
+            .company_team_install(&catalog, "escaped", "1.0.0", &[], &[], &[])
+            .unwrap_err();
+        assert!(
+            matches!(error, SchedulerError::InvalidParams(ref message) if message.contains("escapes")),
+            "{error:?}"
+        );
+        assert!(scheduler.store().list_departments().unwrap().is_empty());
+        let _ = std::fs::remove_dir(&link);
     }
 
     #[test]

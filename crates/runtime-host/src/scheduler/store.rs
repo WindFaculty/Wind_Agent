@@ -233,6 +233,11 @@ CREATE TABLE IF NOT EXISTS catalog_members (
     employee_id TEXT NOT NULL,
     PRIMARY KEY (team_key, employee_id)
 );
+CREATE TABLE IF NOT EXISTS catalog_schedules (
+    team_key TEXT NOT NULL,
+    schedule_id TEXT NOT NULL,
+    PRIMARY KEY (team_key, schedule_id)
+);
 CREATE TABLE IF NOT EXISTS skill_versions (
     name TEXT NOT NULL,
     version TEXT NOT NULL,
@@ -2056,6 +2061,16 @@ impl SchedulerStore {
                 params![team_key, employee.id.as_str()],
             )?;
         }
+        tx.execute(
+            "DELETE FROM catalog_schedules WHERE team_key=?1",
+            params![team_key],
+        )?;
+        for schedule in &rows.schedules {
+            tx.execute(
+                "INSERT OR IGNORE INTO catalog_schedules (team_key, schedule_id) VALUES (?1,?2)",
+                params![team_key, schedule.id.as_str()],
+            )?;
+        }
         tx.commit()?;
         Ok(())
     }
@@ -2087,6 +2102,16 @@ impl SchedulerStore {
         Ok(ids.into_iter().map(EmployeeId::new).collect())
     }
 
+    pub fn catalog_schedules(&self, key: &str) -> StoreResult<Vec<ScheduleId>> {
+        let conn = self.lock()?;
+        let mut stmt = conn.prepare(
+            "SELECT schedule_id FROM catalog_schedules WHERE team_key=?1 ORDER BY schedule_id",
+        )?;
+        let rows = stmt.query_map(params![key], |row| row.get::<_, String>(0))?;
+        let ids = rows.collect::<Result<Vec<_>, _>>()?;
+        Ok(ids.into_iter().map(ScheduleId::new).collect())
+    }
+
     pub fn mark_catalog_uninstalled(&self, key: &str, uninstalled_ms: i64) -> StoreResult<bool> {
         let mut conn = self.lock()?;
         let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
@@ -2097,6 +2122,10 @@ impl SchedulerStore {
         if changed == 1 {
             tx.execute(
                 "DELETE FROM catalog_members WHERE team_key=?1",
+                params![key],
+            )?;
+            tx.execute(
+                "DELETE FROM catalog_schedules WHERE team_key=?1",
                 params![key],
             )?;
         }
@@ -2125,28 +2154,24 @@ impl SchedulerStore {
 
     pub fn count_company_runs_by_state(
         &self,
-        company_schedule_ids: &[ScheduleId],
     ) -> StoreResult<std::collections::BTreeMap<String, u64>> {
         let conn = self.lock()?;
-        let schedule_ids: std::collections::HashSet<&str> = company_schedule_ids
-            .iter()
-            .map(ScheduleId::as_str)
-            .collect();
-        let mut stmt = conn.prepare("SELECT state, schedule_id, prompt FROM runs")?;
+        let mut stmt = conn.prepare(
+            "SELECT state, COUNT(*) FROM runs \
+             WHERE schedule_id IN ( \
+                 SELECT id FROM schedules \
+                 WHERE employee_id IS NOT NULL OR prompt LIKE 'COMPANY_EMPLOYEE:%' \
+             ) OR prompt LIKE 'COMPANY_EMPLOYEE:%' \
+             GROUP BY state ORDER BY state",
+        )?;
         let rows = stmt.query_map([], |row| {
-            Ok((
-                row.get::<_, String>(0)?,
-                row.get::<_, String>(1)?,
-                row.get::<_, String>(2)?,
-            ))
+            Ok((row.get::<_, String>(0)?, row.get::<_, i64>(1)?))
         })?;
         let mut counts = std::collections::BTreeMap::new();
         for row in rows {
-            let (state_text, schedule_id, prompt) = row?;
-            let company = schedule_ids.contains(schedule_id.as_str())
-                || super::company::parse_employee_marker(&prompt).is_some();
-            if company && serde_json::from_str::<RunState>(&format!("\"{state_text}\"")).is_ok() {
-                *counts.entry(state_text).or_insert(0) += 1;
+            let (state_text, count) = row?;
+            if serde_json::from_str::<RunState>(&format!("\"{state_text}\"")).is_ok() {
+                counts.insert(state_text, to_u64(count));
             }
         }
         Ok(counts)

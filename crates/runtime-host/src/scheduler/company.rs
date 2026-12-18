@@ -2088,13 +2088,6 @@ impl Scheduler {
         &self,
         budgets: Vec<BudgetStatus>,
     ) -> Result<CompanySummary, SchedulerError> {
-        let company_schedule_ids: Vec<ScheduleId> = self
-            .store
-            .list_schedules(None)?
-            .into_iter()
-            .filter(|schedule| schedule_employee_id(schedule).is_some())
-            .map(|schedule| schedule.id)
-            .collect();
         let to_safe = |counts: BTreeMap<String, u64>| {
             counts
                 .into_iter()
@@ -2104,10 +2097,7 @@ impl Scheduler {
         let (employees_total, employees_enabled) = self.store.count_employees()?;
         Ok(CompanySummary {
             tasks_by_state: to_safe(self.store.count_tasks_by_state()?),
-            runs_by_state: to_safe(
-                self.store
-                    .count_company_runs_by_state(&company_schedule_ids)?,
-            ),
+            runs_by_state: to_safe(self.store.count_company_runs_by_state()?),
             employees_total: SafeU64::saturating(employees_total),
             employees_enabled: SafeU64::saturating(employees_enabled),
             budgets,
@@ -2144,6 +2134,33 @@ impl crate::mcp::credentials::ConnectorAccountSource for HostConnectorAccountSou
             connector_ids: employee.connector_accounts,
             accounts,
         })
+    }
+
+    fn scoped_credential_targets_for_server(&self, server_id: &str) -> Vec<String> {
+        let Ok(employees) = self.scheduler.store().list_employees() else {
+            return Vec::new();
+        };
+        let mut targets = Vec::new();
+        for employee in employees {
+            let Some(scope) = self.scope_for_employee(employee.id.as_str()) else {
+                continue;
+            };
+            if !scope.has_employee_scoped_credential(server_id) {
+                continue;
+            }
+            let employee_id = scope.employee_id.trim();
+            targets.push(crate::mcp::credentials::scoped_connector_target(
+                employee_id,
+                server_id,
+                "oauth",
+            ));
+            targets.push(crate::mcp::credentials::scoped_connector_target(
+                employee_id,
+                server_id,
+                "pat",
+            ));
+        }
+        targets
     }
 }
 
@@ -3061,6 +3078,42 @@ mod tests {
         let saved = scheduler.company_connector_upsert(&account).unwrap();
         assert_eq!(saved, account);
         assert_eq!(scheduler.company_connector_list().unwrap(), vec![account]);
+    }
+
+    #[test]
+    fn host_connector_source_derives_scoped_oauth_pat_targets_for_server() {
+        use crate::mcp::credentials::{
+            ConnectorAccountSource as _, connector_account_scope_prefix, scoped_connector_target,
+        };
+        let dir = tempfile::tempdir().unwrap();
+        let scheduler = Arc::new(
+            Scheduler::open(
+                &dir.path().join("schedules.sqlite"),
+                Arc::new(crate::scheduler::SystemClock::new()),
+            )
+            .unwrap(),
+        );
+        let mut employee = demo_employees(0)[1].clone();
+        employee.connector_accounts = vec!["acct-github".to_string()];
+        scheduler.store().upsert_employee(&employee).unwrap();
+        let account = ConnectorAccount {
+            id: "acct-github".to_string(),
+            label: "GitHub".to_string(),
+            kind: "github".to_string(),
+            credential_target: connector_account_scope_prefix("eng-1", "github"),
+            owner_employee: Some(EmployeeId::from("eng-1")),
+            enabled: true,
+        };
+        scheduler.company_connector_upsert(&account).unwrap();
+        let source = HostConnectorAccountSource::new(Arc::clone(&scheduler));
+        let targets = source.scoped_credential_targets_for_server("github");
+        assert!(targets.contains(&scoped_connector_target("eng-1", "github", "oauth")));
+        assert!(targets.contains(&scoped_connector_target("eng-1", "github", "pat")));
+        assert!(
+            source
+                .scoped_credential_targets_for_server("other")
+                .is_empty()
+        );
     }
 
     #[test]

@@ -102,6 +102,10 @@ pub enum ProcessKey {
     Mcp {
         server_id: String,
     },
+    McpScoped {
+        server_id: String,
+        scope_key: String,
+    },
     Lsp {
         workspace_id: String,
         language: String,
@@ -121,7 +125,7 @@ impl ProcessKey {
     #[must_use]
     pub const fn kind(&self) -> ProcessKind {
         match self {
-            Self::Mcp { .. } => ProcessKind::Mcp,
+            Self::Mcp { .. } | Self::McpScoped { .. } => ProcessKind::Mcp,
             Self::Lsp { .. } => ProcessKind::Lsp,
             Self::Hook { .. } => ProcessKind::Hook,
         }
@@ -130,7 +134,7 @@ impl ProcessKey {
     #[must_use]
     pub fn default_owner(&self) -> OwnerScope {
         match self {
-            Self::Mcp { .. } => OwnerScope::Profile,
+            Self::Mcp { .. } | Self::McpScoped { .. } => OwnerScope::Profile,
             Self::Lsp { workspace_id, .. } => OwnerScope::Workspace(workspace_id.clone()),
             Self::Hook { session_id, .. } => OwnerScope::Session(session_id.clone()),
         }
@@ -140,6 +144,10 @@ impl ProcessKey {
     pub fn label(&self) -> String {
         match self {
             Self::Mcp { server_id } => format!("mcp:{server_id}"),
+            Self::McpScoped {
+                server_id,
+                scope_key,
+            } => format!("mcp:{server_id}:{scope_key}"),
             Self::Lsp {
                 workspace_id,
                 language,

@@ -424,6 +424,52 @@ impl SessionActor {
         .await
     }
 
+    /// Like [`Self::create`], installing the company context before MCP
+    /// session wiring so employee connector scopes resolve from the first
+    /// server connection (Phase 8, shared-isolation company runs).
+    pub async fn create_with_context(
+        state: Arc<HostState>,
+        workspace: Arc<WorkspaceActor>,
+        model_ref: windagent_protocol::v3::ModelRef,
+        title: Option<String>,
+        mode: Option<SessionMode>,
+        company_context: windagent_agent::CompanyContext,
+    ) -> Result<Arc<Self>, ErrorCode> {
+        let log_dir = workspace.session_log_dir()?;
+        Self::create_in(
+            state,
+            Arc::clone(&workspace.workspace),
+            model_ref,
+            title,
+            SessionKind::Main,
+            None,
+            log_dir,
+            None,
+            mode,
+            Some(company_context),
+        )
+        .await
+    }
+
+    /// Creates a session for the shared-isolation company path, installing
+    /// `company_context` before MCP wiring when present.
+    pub async fn create_with_optional_context(
+        state: Arc<HostState>,
+        workspace: Arc<WorkspaceActor>,
+        model_ref: windagent_protocol::v3::ModelRef,
+        title: Option<String>,
+        mode: Option<SessionMode>,
+        company_context: Option<windagent_agent::CompanyContext>,
+    ) -> Result<Arc<Self>, ErrorCode> {
+        match company_context {
+            Some(company_context) => {
+                Self::create_with_context(state, workspace, model_ref, title, mode, company_context)
+                    .await
+            }
+            None => Self::create(state, workspace, model_ref, title, mode).await,
+        }
+    }
+
     /// Creates a sub-agent child session: own log, own notification stream and
     /// index rows, with `parent_session_id` set (DES-G3-033).
     #[allow(clippy::too_many_arguments)]

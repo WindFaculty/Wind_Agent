@@ -1134,12 +1134,13 @@ impl BackgroundExecutor {
                 }
             }
         } else {
-            SessionActor::create(
+            SessionActor::create_with_optional_context(
                 Arc::clone(&state),
                 Arc::clone(&main_actor),
                 model.clone(),
                 title,
                 Some(session_mode),
+                company_context.clone(),
             )
             .await
         };
@@ -1165,11 +1166,6 @@ impl BackgroundExecutor {
         ) {
             abort_attempt(&state, &actor, worktree_id.as_deref()).await;
             return None;
-        }
-        if actor.session.company_context().is_none()
-            && let Some(company_context) = company_context
-        {
-            actor.session.set_company_context(company_context);
         }
         // Phase 5: bind the typed submit_review callback only on a company
         // Review task run; the tool stays hidden/unavailable elsewhere.

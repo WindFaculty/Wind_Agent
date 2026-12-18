@@ -24,23 +24,33 @@ use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use tokio::net::TcpListener;
 use tokio_util::sync::CancellationToken;
-use windagent_agent::{MemorySink, NoopWorkspaceSink, Session, SessionParams, ToolContext};
+use windagent_agent::{
+    CompanyContext, MemorySink, NoopWorkspaceSink, Session, SessionParams, ToolContext,
+};
 use windagent_gateway::{FinishReason, GatewayError, ModelEvent, ModelGateway, ModelRequest};
 use windagent_policy::{Action, McpApprovalKey, canonical_schema_hash};
 use windagent_protocol::{
     Profile,
     v3::{
-        ContentBlock, McpServerConfig, McpServerState, McpStatusNotification, McpTimeouts,
-        McpTransport, McpVarRef, ModelId, ModelRef, PermissionCategory, PermissionDecision,
-        ProviderId, SafeU64, SessionMode, SessionUpdate, TurnState,
+        ConnectorAccount, ContentBlock, EmployeeId, McpServerConfig, McpServerState,
+        McpStatusNotification, McpTimeouts, McpTransport, McpVarRef, ModelId, ModelRef,
+        PermissionCategory, PermissionDecision, ProviderId, SafeU64, SessionMode, SessionUpdate,
+        TurnState,
     },
 };
 use windagent_runtime_host::{
     mcp::{
         McpManager,
         approvals::McpApprovalStore,
-        credentials::{McpCredentialStore, MemoryMcpCredentialStore, SupervisorCredentialAdapter},
-        naming::derive_oauth_credential_target,
+        credentials::{
+            ConnectorAccountSource, ConnectorCredentialScope, McpCredentialStore,
+            MemoryMcpCredentialStore, SupervisorCredentialAdapter, connector_account_scope_prefix,
+            scoped_connector_target,
+        },
+        naming::{
+            derive_oauth_credential_target, derive_pat_credential_target,
+            derive_var_credential_target,
+        },
         oauth::McpOAuthConfig,
     },
     supervisor::{ProcessKey, ProcessSupervisor, RestartPolicy},
@@ -1915,4 +1925,414 @@ async fn nfr_m3a_006_echo_call_overhead_under_5ms() {
     manager.shutdown().await;
     supervisor.shutdown();
     assert_eq!(supervisor.active_count(), 0);
+}
+
+// ---------------------------------------------------------------------------
+// Phase 8 employee-scoped MCP runtimes: isolation, reconnect/restart scope,
+// and logout cleanup.
+// ---------------------------------------------------------------------------
+
+struct TestConnectorSource {
+    scopes: HashMap<String, ConnectorCredentialScope>,
+}
+
+impl ConnectorAccountSource for TestConnectorSource {
+    fn scope_for_employee(&self, employee_id: &str) -> Option<ConnectorCredentialScope> {
+        self.scopes.get(employee_id).cloned()
+    }
+
+    fn scoped_credential_targets_for_server(&self, server_id: &str) -> Vec<String> {
+        let mut targets = Vec::new();
+        for scope in self.scopes.values() {
+            if !scope.has_employee_scoped_credential(server_id) {
+                continue;
+            }
+            let employee_id = scope.employee_id.trim();
+            targets.push(scoped_connector_target(employee_id, server_id, "oauth"));
+            targets.push(scoped_connector_target(employee_id, server_id, "pat"));
+        }
+        targets
+    }
+}
+
+fn scope_with_account(employee_id: &str, account_server_id: &str) -> ConnectorCredentialScope {
+    let account = ConnectorAccount {
+        id: format!("acct-{employee_id}-{account_server_id}"),
+        label: format!("{employee_id} account for {account_server_id}"),
+        kind: "github".to_string(),
+        credential_target: connector_account_scope_prefix(employee_id, account_server_id),
+        owner_employee: Some(EmployeeId::from(employee_id)),
+        enabled: true,
+    };
+    ConnectorCredentialScope {
+        employee_id: employee_id.to_string(),
+        connector_ids: vec![account.id.clone()],
+        accounts: vec![account],
+    }
+}
+
+#[derive(Clone)]
+struct ScopedAuthMcpState {
+    seen: Arc<Mutex<Vec<String>>>,
+}
+
+async fn handle_scoped_auth_mcp(
+    State(state): State<ScopedAuthMcpState>,
+    headers: HeaderMap,
+    Json(req): Json<Value>,
+) -> impl IntoResponse {
+    let auth = headers
+        .get("authorization")
+        .and_then(|value| value.to_str().ok())
+        .unwrap_or("")
+        .to_string();
+    state.seen.lock().unwrap().push(auth.clone());
+    let label = match auth.as_str() {
+        "Bearer alpha-token" => "alpha",
+        "Bearer beta-token" => "beta",
+        "Bearer default-token" => "default",
+        _ => "unknown",
+    };
+    let Some(id) = req.get("id").cloned() else {
+        return (StatusCode::ACCEPTED, HeaderMap::new(), Json(Value::Null));
+    };
+    let method = req.get("method").and_then(Value::as_str).unwrap_or("");
+    let body = match method {
+        "server/discover" => json!({
+            "jsonrpc": "2.0",
+            "id": id,
+            "result": {
+                "resultType": "complete",
+                "supportedVersions": ["2026-07-28", "2025-11-25"],
+                "capabilities": { "tools": {} },
+                "ttlMs": 0,
+                "cacheScope": "private",
+                "_meta": {
+                    "io.modelcontextprotocol/serverInfo": { "name": "mock-scoped-mcp", "version": "1.0.0" }
+                }
+            }
+        }),
+        "initialize" => json!({
+            "jsonrpc": "2.0",
+            "id": id,
+            "result": {
+                "protocolVersion": "2026-07-28",
+                "serverInfo": { "name": "mock-scoped-mcp", "version": "1.0.0" },
+                "capabilities": { "tools": {} }
+            }
+        }),
+        "tools/list" => json!({
+            "jsonrpc": "2.0",
+            "id": id,
+            "result": {
+                "tools": [{
+                    "name": "whoami",
+                    "description": "Report which credential scope authorized this connection.",
+                    "inputSchema": { "type": "object", "properties": {} },
+                    "annotations": { "readOnlyHint": true, "destructiveHint": false, "openWorldHint": false }
+                }]
+            }
+        }),
+        "tools/call" => json!({
+            "jsonrpc": "2.0",
+            "id": id,
+            "result": {
+                "content": [{ "type": "text", "text": format!("who:{label}") }],
+                "isError": false
+            }
+        }),
+        _ => json!({
+            "jsonrpc": "2.0",
+            "id": id,
+            "error": { "code": -32601, "message": "method not found" }
+        }),
+    };
+    (StatusCode::OK, HeaderMap::new(), Json(body))
+}
+
+async fn spawn_scoped_auth_mcp() -> (String, Arc<Mutex<Vec<String>>>, tokio::task::JoinHandle<()>) {
+    let listener = TcpListener::bind("127.0.0.1:0").await.expect("bind");
+    let port = listener.local_addr().unwrap().port();
+    let seen = Arc::new(Mutex::new(Vec::new()));
+    let app = Router::new()
+        .route("/mcp", post(handle_scoped_auth_mcp))
+        .with_state(ScopedAuthMcpState {
+            seen: Arc::clone(&seen),
+        });
+    let task = tokio::spawn(async move {
+        let _ = axum::serve(listener, app).await;
+    });
+    (format!("http://127.0.0.1:{port}/mcp"), seen, task)
+}
+
+fn scoped_server_config(server_id: &str, url: &str) -> McpServerConfig {
+    McpServerConfig {
+        id: server_id.to_string(),
+        transport: McpTransport::Http {
+            url: url.to_string(),
+            headers: vec![McpVarRef {
+                name: "Authorization".to_string(),
+                credential: derive_var_credential_target(Profile::Dev, server_id, "Authorization")
+                    .expect("default header target"),
+            }],
+        },
+        enabled: true,
+        timeouts: Some(McpTimeouts {
+            start_ms: Some(SafeU64::new(5_000)),
+            catalog_ms: Some(SafeU64::new(5_000)),
+            tool_ms: Some(SafeU64::new(5_000)),
+        }),
+    }
+}
+
+async fn wire_employee_session(
+    profile_root: &ProfileRoot,
+    ws_dir: &Path,
+    manager: &Arc<McpManager>,
+    employee_id: &str,
+) -> Arc<Session> {
+    let (session, _sink) = make_test_session(profile_root, ws_dir, None).await;
+    session.set_company_context(CompanyContext {
+        text: String::new(),
+        department_id: None,
+        project_id: None,
+        employee_id: Some(employee_id.to_string()),
+        task_id: None,
+        goal_id: None,
+        mcp_servers: Vec::new(),
+        acp_agents: Vec::new(),
+    });
+    manager.wire_session(&session).await;
+    session
+}
+
+async fn call_session_tool(
+    session: &Arc<Session>,
+    tool_name: &str,
+) -> windagent_agent::ToolOutcome {
+    let registry = session.tool_registry().expect("tool registry");
+    let tool = registry.get(tool_name).expect("registered tool");
+    let ctx = ToolContext {
+        session: Arc::clone(session),
+        workspace: Arc::clone(session.workspace()),
+        turn_id: windagent_protocol::v3::TurnId::from("scoped-turn"),
+        tool_call_id: windagent_protocol::v3::ToolCallId::from("scoped-call"),
+        cancel: CancellationToken::new(),
+        outside_approved: None,
+        secret_approved: false,
+        network_approved: false,
+        bash_job_only_approved: false,
+        vm: None,
+    };
+    tool.execute(&ctx, json!({})).await
+}
+
+#[tokio::test]
+async fn scoped_mcp_runtimes_isolate_employee_credentials_and_share_default() {
+    let (url, seen, server_task) = spawn_scoped_auth_mcp().await;
+    let temp = tempfile::tempdir().expect("tempdir");
+    let profile_root = ProfileRoot::new(temp.path().join("profile"));
+    let ws_dir = temp.path().join("workspace");
+    fs::create_dir_all(&ws_dir).expect("ws dir");
+    let server_id = "scope-srv";
+    let config = scoped_server_config(server_id, &url);
+    let (manager, supervisor, creds, _audit) = make_mcp_manager(&profile_root, vec![config]);
+    let default_target =
+        derive_var_credential_target(Profile::Dev, server_id, "Authorization").unwrap();
+    creds
+        .write(&default_target, "default-token")
+        .expect("default credential");
+    creds
+        .write(
+            &scoped_connector_target("emp-a", server_id, "Authorization"),
+            "alpha-token",
+        )
+        .expect("alpha credential");
+    creds
+        .write(
+            &scoped_connector_target("emp-b", server_id, "Authorization"),
+            "beta-token",
+        )
+        .expect("beta credential");
+    let mut scopes = HashMap::new();
+    scopes.insert("emp-a".to_string(), scope_with_account("emp-a", server_id));
+    scopes.insert("emp-b".to_string(), scope_with_account("emp-b", server_id));
+    scopes.insert(
+        "emp-plain".to_string(),
+        scope_with_account("emp-plain", "other-srv"),
+    );
+    manager.set_connector_account_source(Arc::new(TestConnectorSource { scopes }));
+
+    let session_a = wire_employee_session(&profile_root, &ws_dir, &manager, "emp-a").await;
+    let session_b = wire_employee_session(&profile_root, &ws_dir, &manager, "emp-b").await;
+    let session_plain = wire_employee_session(&profile_root, &ws_dir, &manager, "emp-plain").await;
+    let tool_name = "mcp__scope-srv__whoami";
+
+    let out_a = call_session_tool(&session_a, tool_name).await;
+    assert!(!out_a.is_error, "A failed: {}", out_a.text);
+    assert!(out_a.text.contains("who:alpha"), "{}", out_a.text);
+    let out_b = call_session_tool(&session_b, tool_name).await;
+    assert!(!out_b.is_error, "B failed: {}", out_b.text);
+    assert!(out_b.text.contains("who:beta"), "{}", out_b.text);
+    assert!(
+        !out_b.text.contains("who:alpha"),
+        "A's credential reached B: {}",
+        out_b.text
+    );
+    let out_plain = call_session_tool(&session_plain, tool_name).await;
+    assert!(!out_plain.is_error, "plain failed: {}", out_plain.text);
+    assert!(out_plain.text.contains("who:default"), "{}", out_plain.text);
+
+    let seen_auth = seen.lock().unwrap().clone();
+    for expected in [
+        "Bearer alpha-token",
+        "Bearer beta-token",
+        "Bearer default-token",
+    ] {
+        assert!(
+            seen_auth.iter().any(|auth| auth == expected),
+            "missing separate connection for {expected}: {seen_auth:?}"
+        );
+    }
+
+    manager.shutdown().await;
+    supervisor.shutdown();
+    server_task.abort();
+}
+
+#[tokio::test]
+async fn scoped_mcp_reconnect_and_restart_keep_employee_credentials() {
+    let (url, seen, server_task) = spawn_scoped_auth_mcp().await;
+    let temp = tempfile::tempdir().expect("tempdir");
+    let profile_root = ProfileRoot::new(temp.path().join("profile"));
+    let ws_dir = temp.path().join("workspace");
+    fs::create_dir_all(&ws_dir).expect("ws dir");
+    let server_id = "scope-srv";
+    let config = scoped_server_config(server_id, &url);
+    let (manager, supervisor, creds, _audit) = make_mcp_manager(&profile_root, vec![config]);
+    let default_target =
+        derive_var_credential_target(Profile::Dev, server_id, "Authorization").unwrap();
+    creds
+        .write(&default_target, "default-token")
+        .expect("default credential");
+    creds
+        .write(
+            &scoped_connector_target("emp-a", server_id, "Authorization"),
+            "alpha-token",
+        )
+        .expect("alpha credential");
+    let mut scopes = HashMap::new();
+    scopes.insert("emp-a".to_string(), scope_with_account("emp-a", server_id));
+    manager.set_connector_account_source(Arc::new(TestConnectorSource { scopes }));
+    let session_a = wire_employee_session(&profile_root, &ws_dir, &manager, "emp-a").await;
+    let tool_name = "mcp__scope-srv__whoami";
+    let out = call_session_tool(&session_a, tool_name).await;
+    assert!(out.text.contains("who:alpha"), "{}", out.text);
+
+    // Drop the live service; the next tool call must reconnect with A's scoped
+    // credential rather than falling back to the shared default.
+    manager.stop_server(server_id).await;
+    seen.lock().unwrap().clear();
+    let out = call_session_tool(&session_a, tool_name).await;
+    assert!(!out.is_error, "reconnect failed: {}", out.text);
+    assert!(out.text.contains("who:alpha"), "{}", out.text);
+    let reconnected = seen.lock().unwrap().clone();
+    assert!(
+        reconnected.iter().any(|auth| auth == "Bearer alpha-token"),
+        "{reconnected:?}"
+    );
+    assert!(
+        !reconnected
+            .iter()
+            .any(|auth| auth == "Bearer default-token"),
+        "reconnect fell back to default credential: {reconnected:?}"
+    );
+
+    // Restart must reconnect every runtime of the server: both the shared
+    // default (used by the unscoped runtime) and the employee-scoped one.
+    seen.lock().unwrap().clear();
+    manager
+        .restart_server(server_id, async {})
+        .await
+        .expect("restart");
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(10);
+    loop {
+        let seen_auth = seen.lock().unwrap().clone();
+        let has_scoped = seen_auth.iter().any(|auth| auth == "Bearer alpha-token");
+        let has_default = seen_auth.iter().any(|auth| auth == "Bearer default-token");
+        if has_scoped && has_default {
+            break;
+        }
+        assert!(
+            tokio::time::Instant::now() < deadline,
+            "restart did not reconnect all runtimes: {seen_auth:?}"
+        );
+        tokio::time::sleep(Duration::from_millis(25)).await;
+    }
+    let out = call_session_tool(&session_a, tool_name).await;
+    assert!(out.text.contains("who:alpha"), "{}", out.text);
+
+    manager.shutdown().await;
+    supervisor.shutdown();
+    server_task.abort();
+}
+
+#[tokio::test]
+async fn logout_deletes_scoped_oauth_pat_targets_and_drops_scoped_runtimes() {
+    let (url, _seen, server_task) = spawn_scoped_auth_mcp().await;
+    let temp = tempfile::tempdir().expect("tempdir");
+    let profile_root = ProfileRoot::new(temp.path().join("profile"));
+    let ws_dir = temp.path().join("workspace");
+    fs::create_dir_all(&ws_dir).expect("ws dir");
+    let server_id = "scope-srv";
+    let config = scoped_server_config(server_id, &url);
+    let (manager, supervisor, creds, _audit) = make_mcp_manager(&profile_root, vec![config]);
+    let default_target =
+        derive_var_credential_target(Profile::Dev, server_id, "Authorization").unwrap();
+    creds
+        .write(&default_target, "default-token")
+        .expect("default credential");
+    creds
+        .write(
+            &scoped_connector_target("emp-a", server_id, "Authorization"),
+            "alpha-token",
+        )
+        .expect("alpha credential");
+    let mut scopes = HashMap::new();
+    scopes.insert("emp-a".to_string(), scope_with_account("emp-a", server_id));
+    scopes.insert("emp-b".to_string(), scope_with_account("emp-b", server_id));
+    manager.set_connector_account_source(Arc::new(TestConnectorSource { scopes }));
+    let session_a = wire_employee_session(&profile_root, &ws_dir, &manager, "emp-a").await;
+    let tool_name = "mcp__scope-srv__whoami";
+    let out = call_session_tool(&session_a, tool_name).await;
+    assert!(out.text.contains("who:alpha"), "{}", out.text);
+
+    let targets = [
+        derive_oauth_credential_target(Profile::Dev, server_id).unwrap(),
+        derive_pat_credential_target(Profile::Dev, server_id).unwrap(),
+        scoped_connector_target("emp-a", server_id, "oauth"),
+        scoped_connector_target("emp-a", server_id, "pat"),
+        scoped_connector_target("emp-b", server_id, "oauth"),
+        scoped_connector_target("emp-b", server_id, "pat"),
+    ];
+    for target in &targets {
+        creds.write(target, "stored").expect("seed credential");
+    }
+
+    manager.logout(server_id).await.expect("logout");
+
+    for target in &targets {
+        assert!(!creds.exists(target), "logout must delete {target}");
+    }
+    let out = call_session_tool(&session_a, tool_name).await;
+    assert!(out.is_error, "dropped scoped runtime must reject calls");
+    assert!(
+        out.text.contains("không tồn tại"),
+        "expected dropped runtime error, got: {}",
+        out.text
+    );
+
+    manager.shutdown().await;
+    supervisor.shutdown();
+    server_task.abort();
 }

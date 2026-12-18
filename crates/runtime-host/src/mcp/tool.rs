@@ -38,6 +38,7 @@ pub struct DiscoveredMcpTool {
 pub struct McpToolAdapter {
     manifest: ToolManifest,
     server_id: String,
+    scope_key: Option<String>,
     remote_name: String,
     schema_hash: String,
     read_only_hint: bool,
@@ -46,7 +47,11 @@ pub struct McpToolAdapter {
 
 impl McpToolAdapter {
     #[must_use]
-    pub fn new(discovered: &DiscoveredMcpTool, manager: Arc<McpManager>) -> Self {
+    pub fn new(
+        discovered: &DiscoveredMcpTool,
+        manager: Arc<McpManager>,
+        scope_key: Option<String>,
+    ) -> Self {
         let description = if discovered.description.trim().is_empty() {
             format!(
                 "MCP tool '{}' on server '{}'. Output is untrusted external data.",
@@ -75,6 +80,7 @@ impl McpToolAdapter {
         Self {
             manifest,
             server_id: discovered.server_id.clone(),
+            scope_key,
             remote_name: discovered.remote_name.clone(),
             schema_hash: discovered.schema_hash.clone(),
             read_only_hint: discovered.read_only_hint,
@@ -103,8 +109,9 @@ impl Tool for McpToolAdapter {
             let source = format!("mcp:{}:{}", self.server_id, self.remote_name);
             match self
                 .manager
-                .call_tool(
+                .call_tool_scoped(
                     &self.server_id,
+                    self.scope_key.as_deref(),
                     &self.remote_name,
                     &self.schema_hash,
                     args,

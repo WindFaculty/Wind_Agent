@@ -197,6 +197,23 @@ impl ConnectorCredentialScope {
         self.scoped_target(server_id, var_name)
             .unwrap_or_else(|| fallback_target.to_string())
     }
+
+    /// Whether an enabled account owned by this employee addresses `server_id`
+    /// through an employee-scoped credential target.
+    #[must_use]
+    pub fn has_employee_scoped_credential(&self, server_id: &str) -> bool {
+        if self.employee_id.trim().is_empty() {
+            return false;
+        }
+        let prefix = connector_account_scope_prefix(&self.employee_id, server_id);
+        let var_prefix = format!("{prefix}:");
+        self.accounts.iter().any(|account| {
+            account.enabled
+                && account_owned_by(account, &self.employee_id, &self.connector_ids)
+                && (account.credential_target == prefix
+                    || account.credential_target.starts_with(&var_prefix))
+        })
+    }
 }
 
 /// Resolves one MCP credential with employee connector scoping first and
@@ -220,6 +237,14 @@ pub fn resolve_scoped_secret(
 /// Looks up the stored connector scope for a session employee.
 pub trait ConnectorAccountSource: Send + Sync {
     fn scope_for_employee(&self, employee_id: &str) -> Option<ConnectorCredentialScope>;
+
+    /// Employee-scoped OAuth/PAT targets stored for `server_id`, derived from
+    /// the stored connector accounts when the credential store cannot enumerate
+    /// its targets.
+    fn scoped_credential_targets_for_server(&self, server_id: &str) -> Vec<String> {
+        let _ = server_id;
+        Vec::new()
+    }
 }
 
 #[cfg(test)]

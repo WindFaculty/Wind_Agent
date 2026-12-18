@@ -12,7 +12,7 @@ pub mod tool;
 pub mod transport;
 
 use std::{
-    collections::{HashMap, HashSet},
+    collections::{BTreeMap, HashMap, HashSet},
     io,
     path::PathBuf,
     sync::{Arc, RwLock},
@@ -46,7 +46,10 @@ use crate::supervisor::{
 
 use self::{
     approvals::McpApprovalStore,
-    credentials::{ConnectorAccountSource, ConnectorCredentialScope, McpCredentialStore},
+    credentials::{
+        ConnectorAccountSource, ConnectorCredentialScope, McpCredentialStore,
+        scoped_connector_target,
+    },
     naming::format_mcp_tool_name,
     net::sanitized_origin,
     oauth::{
@@ -76,7 +79,37 @@ pub fn is_tool_read_only(annotations: Option<&ToolAnnotations>) -> bool {
         && ann.open_world_hint != Some(true)
 }
 
-/// Live runtime state for one configured MCP server.
+/// Live runtime identity: one configured server, partitioned by the credential
+/// scope key (`None` is the shared default; `Some(employee_id)` is an employee
+/// with an owned, enabled connector account for that server).
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+struct RuntimeKey {
+    server_id: String,
+    scope_key: Option<String>,
+}
+
+fn runtime_key(server_id: &str, scope: Option<&ConnectorCredentialScope>) -> RuntimeKey {
+    RuntimeKey {
+        server_id: server_id.to_string(),
+        scope_key: scope
+            .filter(|scope| scope.has_employee_scoped_credential(server_id))
+            .map(|scope| scope.employee_id.trim().to_string()),
+    }
+}
+
+fn mcp_process_key(key: &RuntimeKey) -> ProcessKey {
+    match &key.scope_key {
+        None => ProcessKey::Mcp {
+            server_id: key.server_id.clone(),
+        },
+        Some(scope_key) => ProcessKey::McpScoped {
+            server_id: key.server_id.clone(),
+            scope_key: scope_key.clone(),
+        },
+    }
+}
+
+/// Live runtime state for one configured MCP server and credential scope.
 struct ServerRuntime {
     config: McpServerConfig,
     state: McpServerState,
@@ -99,6 +132,10 @@ struct ServerRuntime {
 
 impl ServerRuntime {
     fn new(config: McpServerConfig) -> Self {
+        Self::with_connect_lock(config, Arc::new(AsyncMutex::new(())))
+    }
+
+    fn with_connect_lock(config: McpServerConfig, connect_lock: Arc<AsyncMutex<()>>) -> Self {
         let initial_state = if config.enabled {
             McpServerState::Stopped
         } else {
@@ -115,7 +152,7 @@ impl ServerRuntime {
             service: None,
             managed: None,
             ready_notify: Arc::new(Notify::new()),
-            connect_lock: Arc::new(AsyncMutex::new(())),
+            connect_lock,
             degraded: false,
         }
     }
@@ -160,7 +197,7 @@ pub struct McpManager {
     restart_policy: RwLock<RestartPolicy>,
     default_cwd: RwLock<Option<PathBuf>>,
     status_tx: broadcast::Sender<McpStatusNotification>,
-    servers: AsyncRwLock<HashMap<String, ServerRuntime>>,
+    servers: AsyncRwLock<HashMap<RuntimeKey, ServerRuntime>>,
     connector_source: RwLock<Option<Arc<dyn ConnectorAccountSource>>>,
     shutdown: CancellationToken,
 }
@@ -179,7 +216,11 @@ impl McpManager {
         let (status_tx, _) = broadcast::channel(STATUS_CHANNEL_CAPACITY);
         let mut map = HashMap::new();
         for cfg in initial_configs {
-            map.insert(cfg.id.clone(), ServerRuntime::new(cfg));
+            let key = RuntimeKey {
+                server_id: cfg.id.clone(),
+                scope_key: None,
+            };
+            map.insert(key, ServerRuntime::new(cfg));
         }
         let manager = Arc::new(Self {
             profile,
@@ -301,14 +342,16 @@ impl McpManager {
     /// Stops any server that was removed, disabled, or whose transport config changed.
     pub async fn sync_configs(&self, configs: &[McpServerConfig]) {
         // Serialise with in-flight connects/restarts/logouts: take every
-        // existing server's connect lock, always in id order.
+        // existing server's connect lock, always in server-id order.
         let locks: Vec<Arc<AsyncMutex<()>>> = {
             let servers = self.servers.read().await;
-            let mut ids: Vec<&String> = servers.keys().collect();
-            ids.sort();
-            ids.into_iter()
-                .filter_map(|id| servers.get(id).map(|rt| Arc::clone(&rt.connect_lock)))
-                .collect()
+            let mut by_server: BTreeMap<String, Arc<AsyncMutex<()>>> = BTreeMap::new();
+            for (key, rt) in servers.iter() {
+                by_server
+                    .entry(key.server_id.clone())
+                    .or_insert_with(|| Arc::clone(&rt.connect_lock));
+            }
+            by_server.into_values().collect()
         };
         let mut _guards = Vec::with_capacity(locks.len());
         for lock in &locks {
@@ -316,77 +359,158 @@ impl McpManager {
         }
 
         let incoming_ids: HashSet<String> = configs.iter().map(|c| c.id.clone()).collect();
-        let mut to_stop: Vec<String> = Vec::new();
+        let mut to_close: Vec<RuntimeKey> = Vec::new();
         let mut notifications: Vec<McpStatusNotification> = Vec::new();
 
         {
             let mut servers = self.servers.write().await;
-            let existing_ids: Vec<String> = servers.keys().cloned().collect();
-            for id in existing_ids {
-                if !incoming_ids.contains(&id) {
-                    to_stop.push(id.clone());
-                    servers.remove(&id);
+            let existing_keys: Vec<RuntimeKey> = servers.keys().cloned().collect();
+            for key in existing_keys {
+                if !incoming_ids.contains(&key.server_id) {
+                    to_close.push(key.clone());
+                    servers.remove(&key);
                 }
             }
             for cfg in configs {
-                match servers.get_mut(&cfg.id) {
-                    Some(rt) => {
-                        let transport_changed = rt.config.transport != cfg.transport
-                            || rt.config.timeouts != cfg.timeouts;
-                        let was_enabled = rt.config.enabled;
-                        rt.config = cfg.clone();
-                        if !cfg.enabled {
-                            if was_enabled || rt.service.is_some() || rt.managed.is_some() {
-                                to_stop.push(cfg.id.clone());
-                            }
-                            rt.service = None;
-                            rt.managed = None;
-                            rt.tools.clear();
-                            rt.read_only_tools = 0;
-                            rt.ask_tools = 0;
-                            rt.error = None;
-                            rt.degraded = false;
-                            rt.state = McpServerState::Disabled;
-                            notifications.push(rt.status_notification());
-                        } else if !was_enabled || transport_changed {
-                            if transport_changed {
-                                to_stop.push(cfg.id.clone());
-                            }
-                            rt.service = None;
-                            rt.managed = None;
-                            rt.tools.clear();
-                            rt.read_only_tools = 0;
-                            rt.ask_tools = 0;
-                            rt.error = None;
-                            rt.degraded = false;
-                            rt.state = McpServerState::Stopped;
-                            if transport_changed {
-                                rt.protocol_version = None;
-                            }
+                let default_key = RuntimeKey {
+                    server_id: cfg.id.clone(),
+                    scope_key: None,
+                };
+                let mut created_default = false;
+                if !servers.contains_key(&default_key) {
+                    let template = servers.values().find(|rt| rt.config.id == cfg.id);
+                    let rt = match template {
+                        Some(template) => ServerRuntime::with_connect_lock(
+                            cfg.clone(),
+                            Arc::clone(&template.connect_lock),
+                        ),
+                        None => ServerRuntime::new(cfg.clone()),
+                    };
+                    notifications.push(rt.status_notification());
+                    servers.insert(default_key.clone(), rt);
+                    created_default = true;
+                }
+                let keys: Vec<RuntimeKey> = servers
+                    .keys()
+                    .filter(|key| key.server_id == cfg.id)
+                    .cloned()
+                    .collect();
+                for key in keys {
+                    if created_default && key == default_key {
+                        continue;
+                    }
+                    let Some(rt) = servers.get_mut(&key) else {
+                        continue;
+                    };
+                    let transport_changed =
+                        rt.config.transport != cfg.transport || rt.config.timeouts != cfg.timeouts;
+                    let was_enabled = rt.config.enabled;
+                    rt.config = cfg.clone();
+                    if !cfg.enabled {
+                        if was_enabled || rt.service.is_some() || rt.managed.is_some() {
+                            to_close.push(key.clone());
+                        }
+                        rt.service = None;
+                        rt.managed = None;
+                        rt.tools.clear();
+                        rt.read_only_tools = 0;
+                        rt.ask_tools = 0;
+                        rt.error = None;
+                        rt.degraded = false;
+                        rt.state = McpServerState::Disabled;
+                        if key.scope_key.is_none() {
                             notifications.push(rt.status_notification());
                         }
-                    }
-                    None => {
-                        let rt = ServerRuntime::new(cfg.clone());
-                        notifications.push(rt.status_notification());
-                        servers.insert(cfg.id.clone(), rt);
+                    } else if !was_enabled || transport_changed {
+                        if transport_changed {
+                            to_close.push(key.clone());
+                        }
+                        rt.service = None;
+                        rt.managed = None;
+                        rt.tools.clear();
+                        rt.read_only_tools = 0;
+                        rt.ask_tools = 0;
+                        rt.error = None;
+                        rt.degraded = false;
+                        rt.state = McpServerState::Stopped;
+                        if transport_changed {
+                            rt.protocol_version = None;
+                        }
+                        if key.scope_key.is_none() {
+                            notifications.push(rt.status_notification());
+                        }
                     }
                 }
             }
         }
 
-        for id in to_stop {
-            self.supervisor.close(&ProcessKey::Mcp { server_id: id });
+        for key in to_close {
+            self.supervisor.close(&mcp_process_key(&key));
         }
         for notif in notifications {
             self.emit_status(notif);
         }
     }
 
+    async fn ensure_runtime_entry(&self, key: &RuntimeKey) -> Result<(), String> {
+        if key.scope_key.is_none() {
+            return Ok(());
+        }
+        let mut servers = self.servers.write().await;
+        if servers.contains_key(key) {
+            return Ok(());
+        }
+        let (config, connect_lock) = {
+            let default_key = RuntimeKey {
+                server_id: key.server_id.clone(),
+                scope_key: None,
+            };
+            let Some(template) = servers
+                .get(&default_key)
+                .or_else(|| servers.values().find(|rt| rt.config.id == key.server_id))
+            else {
+                return Err(format!("Server MCP '{}' không tồn tại", key.server_id));
+            };
+            (template.config.clone(), Arc::clone(&template.connect_lock))
+        };
+        servers.insert(
+            key.clone(),
+            ServerRuntime::with_connect_lock(config, connect_lock),
+        );
+        Ok(())
+    }
+
+    fn scope_for_key(&self, key: &RuntimeKey) -> Option<ConnectorCredentialScope> {
+        key.scope_key
+            .as_deref()
+            .and_then(|employee_id| self.connector_scope_for(employee_id))
+    }
+
+    fn scope_for_session(
+        &self,
+        session: &windagent_agent::Session,
+    ) -> Option<ConnectorCredentialScope> {
+        session
+            .company_context()
+            .and_then(|ctx| ctx.employee_id.clone())
+            .and_then(|employee_id| self.connector_scope_for(&employee_id))
+    }
+
+    fn emit_runtime_status(&self, key: &RuntimeKey, notification: McpStatusNotification) {
+        if key.scope_key.is_none() {
+            self.emit_status(notification);
+        }
+    }
+
     /// Returns snapshots of all configured MCP servers for `mcp/list`.
+    /// Status and listing report the shared/default runtime for each server.
     pub async fn list_views(&self) -> Vec<McpServerView> {
         let servers = self.servers.read().await;
-        let mut views: Vec<McpServerView> = servers.values().map(ServerRuntime::view).collect();
+        let mut views: Vec<McpServerView> = servers
+            .iter()
+            .filter(|(key, _)| key.scope_key.is_none())
+            .map(|(_, rt)| rt.view())
+            .collect();
         views.sort_by(|a, b| a.id.cmp(&b.id));
         views
     }
@@ -413,18 +537,27 @@ impl McpManager {
     ) -> Vec<Arc<dyn Tool>> {
         let enabled_ids: Vec<String> = {
             let servers = self.servers.read().await;
-            servers
+            let mut ids: Vec<String> = servers
                 .values()
                 .filter(|rt| rt.config.enabled)
                 .map(|rt| rt.config.id.clone())
-                .collect()
+                .collect();
+            ids.sort();
+            ids.dedup();
+            ids
         };
 
         for server_id in &enabled_ids {
+            let key = runtime_key(server_id, scope);
+            if key.scope_key.is_some()
+                && let Err(_error) = self.ensure_runtime_entry(&key).await
+            {
+                continue;
+            }
             // Reset degraded flag on a new session wiring attempt per DES-G5-106.
             let should_connect = {
                 let mut servers = self.servers.write().await;
-                match servers.get_mut(server_id) {
+                match servers.get_mut(&key) {
                     Some(rt) if rt.config.enabled => {
                         rt.degraded = false;
                         rt.service.is_none()
@@ -433,29 +566,43 @@ impl McpManager {
                 }
             };
             if should_connect {
-                let _ = self.connect_server_scoped(server_id, scope).await;
+                let target_scope = if key.scope_key.is_some() { scope } else { None };
+                let _ = self.connect_runtime(&key, target_scope).await;
             }
         }
 
-        self.active_tool_adapters().await
+        self.active_tool_adapters_scoped(scope).await
     }
 
     /// Returns dynamic [`McpToolAdapter`] tools for all currently `Ready` enabled servers
     /// without triggering new connections.
     pub async fn active_tool_adapters(self: &Arc<Self>) -> Vec<Arc<dyn Tool>> {
+        self.active_tool_adapters_scoped(None).await
+    }
+
+    async fn active_tool_adapters_scoped(
+        self: &Arc<Self>,
+        scope: Option<&ConnectorCredentialScope>,
+    ) -> Vec<Arc<dyn Tool>> {
         let servers = self.servers.read().await;
+        let mut server_ids: Vec<String> = servers.keys().map(|key| key.server_id.clone()).collect();
+        server_ids.sort();
+        server_ids.dedup();
         let mut adapters: Vec<Arc<dyn Tool>> = Vec::new();
-        let mut ids: Vec<&String> = servers.keys().collect();
-        ids.sort();
-        for id in ids {
-            let Some(rt) = servers.get(id) else {
+        for server_id in server_ids {
+            let key = runtime_key(&server_id, scope);
+            let Some(rt) = servers.get(&key) else {
                 continue;
             };
             if !rt.config.enabled || rt.state != McpServerState::Ready {
                 continue;
             }
             for tool in &rt.tools {
-                adapters.push(Arc::new(McpToolAdapter::new(tool, Arc::clone(self))));
+                adapters.push(Arc::new(McpToolAdapter::new(
+                    tool,
+                    Arc::clone(self),
+                    key.scope_key.clone(),
+                )));
             }
         }
         adapters
@@ -464,10 +611,7 @@ impl McpManager {
     /// Wires live MCP tools and current policy rules (disabled servers +
     /// remembered approvals) onto a `Session`.
     pub async fn wire_session(self: &Arc<Self>, session: &windagent_agent::Session) {
-        let scope = session
-            .company_context()
-            .and_then(|ctx| ctx.employee_id.clone())
-            .and_then(|employee_id| self.connector_scope_for(&employee_id));
+        let scope = self.scope_for_session(session);
         let tools = self.tools_for_session_scoped(scope.as_ref()).await;
         let disabled = self.disabled_server_ids().await;
         let approved = self.approvals.snapshot();
@@ -487,7 +631,8 @@ impl McpManager {
     /// Refreshes active MCP tools & policy rules on an already-created session
     /// without starting disconnected servers.
     pub async fn refresh_session(self: &Arc<Self>, session: &windagent_agent::Session) {
-        let tools = self.active_tool_adapters().await;
+        let scope = self.scope_for_session(session);
+        let tools = self.active_tool_adapters_scoped(scope.as_ref()).await;
         let disabled = self.disabled_server_ids().await;
         let approved = self.approvals.snapshot();
         let _ = session.replace_mcp_tools(tools);
@@ -505,10 +650,21 @@ impl McpManager {
         server_id: &str,
         scope: Option<&ConnectorCredentialScope>,
     ) -> Result<Vec<DiscoveredMcpTool>, String> {
+        let key = runtime_key(server_id, scope);
+        let target_scope = if key.scope_key.is_some() { scope } else { None };
+        self.connect_runtime(&key, target_scope).await
+    }
+
+    async fn connect_runtime(
+        &self,
+        key: &RuntimeKey,
+        scope: Option<&ConnectorCredentialScope>,
+    ) -> Result<Vec<DiscoveredMcpTool>, String> {
+        let server_id = key.server_id.as_str();
         let (config, connect_lock) = {
             let servers = self.servers.read().await;
             let rt = servers
-                .get(server_id)
+                .get(key)
                 .ok_or_else(|| format!("Không tìm thấy server MCP '{server_id}'"))?;
             if !rt.config.enabled {
                 return Err(format!("Server MCP '{server_id}' đang tắt"));
@@ -521,18 +677,19 @@ impl McpManager {
         // Re-check after acquiring per-server lock.
         {
             let servers = self.servers.read().await;
-            if let Some(rt) = servers.get(server_id) {
-                if !rt.config.enabled {
-                    return Err(format!("Server MCP '{server_id}' đang tắt"));
-                }
-                if rt.state == McpServerState::Ready && rt.service.is_some() {
-                    return Ok(rt.tools.clone());
-                }
+            let Some(rt) = servers.get(key) else {
+                return Err(format!("Server MCP '{server_id}' đã bị xóa"));
+            };
+            if !rt.config.enabled {
+                return Err(format!("Server MCP '{server_id}' đang tắt"));
+            }
+            if rt.state == McpServerState::Ready && rt.service.is_some() {
+                return Ok(rt.tools.clone());
             }
         }
 
         // Transition to Starting.
-        self.set_state_and_emit(server_id, McpServerState::Starting, None, None)
+        self.set_state_and_emit(key, McpServerState::Starting, None, None)
             .await;
 
         let timeouts = resolve_timeouts(config.timeouts.as_ref());
@@ -551,6 +708,8 @@ impl McpManager {
                 let mut spec = LongLivedSpec::mcp(server_id, command.clone(), args.clone())
                     .with_env(managed_env)
                     .with_restart(restart_policy);
+                spec.key = mcp_process_key(key);
+                spec.owner = spec.key.default_owner();
                 if let Ok(cwd_slot) = self.default_cwd.read()
                     && let Some(cwd) = cwd_slot.as_ref()
                 {
@@ -561,17 +720,15 @@ impl McpManager {
                     Ok(proc) => proc,
                     Err(error) => {
                         let clean = redact_secrets(&error.to_string()).0;
-                        self.set_failed(server_id, clean.clone()).await;
+                        self.set_failed(key, clean.clone()).await;
                         return Err(clean);
                     }
                 };
                 let (Some(stdin), Some(stdout)) = (managed.take_stdin(), managed.take_stdout())
                 else {
-                    self.supervisor.close(&ProcessKey::Mcp {
-                        server_id: server_id.to_string(),
-                    });
+                    self.supervisor.close(&mcp_process_key(key));
                     let msg = "Supervisor không cấp được pipe stdio cho server MCP".to_string();
-                    self.set_failed(server_id, msg.clone()).await;
+                    self.set_failed(key, msg.clone()).await;
                     return Err(msg);
                 };
                 let managed = Arc::new(std::sync::Mutex::new(managed));
@@ -579,22 +736,20 @@ impl McpManager {
                 // Register `managed` before handshake so restart watcher can take `latest_io`.
                 {
                     let mut servers = self.servers.write().await;
-                    if let Some(rt) = servers.get_mut(server_id) {
+                    if let Some(rt) = servers.get_mut(key) {
                         rt.managed = Some(Arc::clone(&managed));
                     }
                 }
 
                 match connect_stdio_pipes(stdin, stdout, timeouts.start).await {
                     Ok((service, protocol_version)) => {
-                        self.finish_connect(server_id, service, protocol_version, timeouts.catalog)
+                        self.finish_connect(key, service, protocol_version, timeouts.catalog)
                             .await
                     }
                     Err(error) => {
-                        self.supervisor.close(&ProcessKey::Mcp {
-                            server_id: server_id.to_string(),
-                        });
+                        self.supervisor.close(&mcp_process_key(key));
                         let clean = redact_secrets(&error).0;
-                        self.set_failed(server_id, clean.clone()).await;
+                        self.set_failed(key, clean.clone()).await;
                         Err(clean)
                     }
                 }
@@ -620,7 +775,7 @@ impl McpManager {
                     Ok(token) => token,
                     Err(reason) => {
                         let clean = redact_secrets(&reason).0;
-                        self.set_needs_auth(server_id, Some(clean.clone())).await;
+                        self.set_needs_auth(key, Some(clean.clone())).await;
                         return Err(clean);
                     }
                 };
@@ -634,7 +789,7 @@ impl McpManager {
                     Ok(pair) => pair,
                     Err(error) => {
                         let clean = redact_secrets(&error).0;
-                        self.set_failed(server_id, clean.clone()).await;
+                        self.set_failed(key, clean.clone()).await;
                         return Err(clean);
                     }
                 };
@@ -643,17 +798,17 @@ impl McpManager {
                 match connect_streamable_http(url, effective_bearer, custom_headers, timeouts).await
                 {
                     Ok((service, protocol_version)) => {
-                        self.finish_connect(server_id, service, protocol_version, timeouts.catalog)
+                        self.finish_connect(key, service, protocol_version, timeouts.catalog)
                             .await
                     }
                     Err(HttpConnectError::AuthRequired { message, .. }) => {
                         let clean = redact_secrets(&message).0;
-                        self.set_needs_auth(server_id, Some(clean.clone())).await;
+                        self.set_needs_auth(key, Some(clean.clone())).await;
                         Err(clean)
                     }
                     Err(HttpConnectError::Failed(message)) => {
                         let clean = redact_secrets(&message).0;
-                        self.set_failed(server_id, clean.clone()).await;
+                        self.set_failed(key, clean.clone()).await;
                         Err(clean)
                     }
                 }
@@ -663,18 +818,19 @@ impl McpManager {
 
     async fn finish_connect(
         &self,
-        server_id: &str,
+        key: &RuntimeKey,
         service: RunningService<RoleClient, WindAgentMcpHandler>,
         protocol_version: String,
         catalog_timeout: Duration,
     ) -> Result<Vec<DiscoveredMcpTool>, String> {
+        let server_id = key.server_id.as_str();
         let raw_tools = match tokio::time::timeout(catalog_timeout, service.peer().list_all_tools())
             .await
         {
             Ok(Ok(tools)) => tools,
             Ok(Err(error)) => {
                 let clean = redact_secrets(&format!("Đọc danh mục tool MCP thất bại: {error}")).0;
-                self.set_failed(server_id, clean.clone()).await;
+                self.set_failed(key, clean.clone()).await;
                 return Err(clean);
             }
             Err(_) => {
@@ -682,7 +838,7 @@ impl McpManager {
                     "Đọc danh mục tool MCP quá thời hạn ({} ms)",
                     catalog_timeout.as_millis()
                 );
-                self.set_failed(server_id, msg.clone()).await;
+                self.set_failed(key, msg.clone()).await;
                 return Err(msg);
             }
         };
@@ -724,7 +880,7 @@ impl McpManager {
         let service = Arc::new(service);
         let notification = {
             let mut servers = self.servers.write().await;
-            let rejected = match servers.get(server_id) {
+            let rejected = match servers.get(key) {
                 None => Some(format!("Server MCP '{server_id}' đã bị xóa")),
                 Some(rt) if !rt.config.enabled => {
                     Some(format!("Server MCP '{server_id}' đã bị tắt"))
@@ -734,12 +890,10 @@ impl McpManager {
             if let Some(reason) = rejected {
                 drop(servers);
                 drop(service);
-                self.supervisor.close(&ProcessKey::Mcp {
-                    server_id: server_id.to_string(),
-                });
+                self.supervisor.close(&mcp_process_key(key));
                 return Err(reason);
             }
-            let Some(rt) = servers.get_mut(server_id) else {
+            let Some(rt) = servers.get_mut(key) else {
                 return Err(format!("Server MCP '{server_id}' đã bị xóa"));
             };
             rt.service = Some(service);
@@ -753,7 +907,7 @@ impl McpManager {
             rt.ready_notify.notify_waiters();
             rt.status_notification()
         };
-        self.emit_status(notification);
+        self.emit_runtime_status(key, notification);
         Ok(discovered)
     }
 
@@ -770,14 +924,41 @@ impl McpManager {
         args: Value,
         cancel: &CancellationToken,
     ) -> Result<(String, bool), McpCallError> {
+        self.call_tool_scoped(
+            server_id,
+            None,
+            remote_tool,
+            expected_schema_hash,
+            args,
+            cancel,
+        )
+        .await
+    }
+
+    /// Like [`Self::call_tool`], resolving the runtime for `scope_key`
+    /// (`Some(employee_id)` for an employee-scoped connection, `None` for the
+    /// shared default).
+    pub async fn call_tool_scoped(
+        &self,
+        server_id: &str,
+        scope_key: Option<&str>,
+        remote_tool: &str,
+        expected_schema_hash: &str,
+        args: Value,
+        cancel: &CancellationToken,
+    ) -> Result<(String, bool), McpCallError> {
         if cancel.is_cancelled() {
             return Err(McpCallError::Cancelled);
         }
+        let key = RuntimeKey {
+            server_id: server_id.to_string(),
+            scope_key: scope_key.map(str::to_string),
+        };
 
         // Hot path: read-lock, clone Arc<RunningService> + timeout, drop lock immediately.
         let (service_opt, tool_timeout, is_enabled, is_degraded) = {
             let servers = self.servers.read().await;
-            let Some(rt) = servers.get(server_id) else {
+            let Some(rt) = servers.get(&key) else {
                 return Err(McpCallError::Failed(format!(
                     "Server MCP '{server_id}' không tồn tại"
                 )));
@@ -804,7 +985,7 @@ impl McpManager {
                         "Server MCP '{server_id}' đang ở trạng thái suy biến; hãy khởi động lại bằng mcp/restart"
                     )));
                 }
-                self.reconnect_once_for_call(server_id, remote_tool, expected_schema_hash)
+                self.reconnect_once_for_call(&key, remote_tool, expected_schema_hash)
                     .await?
             }
         };
@@ -835,22 +1016,22 @@ impl McpManager {
                 // DES-G5-106: reconnect & reload catalog once, retry call once.
                 let already_degraded = {
                     let servers = self.servers.read().await;
-                    servers.get(server_id).map(|rt| rt.degraded).unwrap_or(true)
+                    servers.get(&key).map(|rt| rt.degraded).unwrap_or(true)
                 };
                 if already_degraded {
-                    self.mark_degraded(server_id, "Kết nối MCP đã đóng sau lần thử lại")
+                    self.mark_degraded(&key, "Kết nối MCP đã đóng sau lần thử lại")
                         .await;
                     return Err(McpCallError::Failed(format!(
                         "Server MCP '{server_id}' bị ngắt kết nối và đã suy biến"
                     )));
                 }
                 let recovered = match self
-                    .reconnect_once_for_call(server_id, remote_tool, expected_schema_hash)
+                    .reconnect_once_for_call(&key, remote_tool, expected_schema_hash)
                     .await
                 {
                     Ok(svc) => svc,
                     Err(err) => {
-                        self.mark_degraded(server_id, "Nối lại MCP thất bại").await;
+                        self.mark_degraded(&key, "Nối lại MCP thất bại").await;
                         return Err(err);
                     }
                 };
@@ -862,7 +1043,7 @@ impl McpManager {
                     Err(InvokeError::Cancelled) => Err(McpCallError::Cancelled),
                     Err(InvokeError::TransportClosed(msg)) | Err(InvokeError::Other(msg)) => {
                         let clean = redact_secrets(&msg).0;
-                        self.mark_degraded(server_id, &clean).await;
+                        self.mark_degraded(&key, &clean).await;
                         Err(McpCallError::Failed(clean))
                     }
                 }
@@ -911,15 +1092,16 @@ impl McpManager {
 
     async fn reconnect_once_for_call(
         &self,
-        server_id: &str,
+        key: &RuntimeKey,
         remote_tool: &str,
         expected_schema_hash: &str,
     ) -> Result<Arc<RunningService<RoleClient, WindAgentMcpHandler>>, McpCallError> {
+        let server_id = key.server_id.as_str();
         // First wait briefly in case the F2 supervisor auto-restart watcher already
         // re-attached a healthy client.
         let (ready_notify, is_stdio) = {
             let servers = self.servers.read().await;
-            let Some(rt) = servers.get(server_id) else {
+            let Some(rt) = servers.get(key) else {
                 return Err(McpCallError::Failed(format!(
                     "Server MCP '{server_id}' không tồn tại"
                 )));
@@ -936,14 +1118,14 @@ impl McpManager {
             loop {
                 {
                     let servers = self.servers.read().await;
-                    if let Some(rt) = servers.get(server_id)
+                    if let Some(rt) = servers.get(key)
                         && rt.state == McpServerState::Ready
                         && let Some(svc) = &rt.service
                         && !svc.peer().is_transport_closed()
                     {
                         break;
                     }
-                    if let Some(rt) = servers.get(server_id)
+                    if let Some(rt) = servers.get(key)
                         && rt.state == McpServerState::Failed
                     {
                         break;
@@ -964,7 +1146,7 @@ impl McpManager {
         // If still not ready, clear stale service and reconnect explicitly once.
         let need_explicit_connect = {
             let mut servers = self.servers.write().await;
-            match servers.get_mut(server_id) {
+            match servers.get_mut(key) {
                 Some(rt)
                     if rt.state == McpServerState::Ready
                         && rt
@@ -987,14 +1169,15 @@ impl McpManager {
         };
 
         if need_explicit_connect {
-            self.connect_server(server_id)
+            let scope = self.scope_for_key(key);
+            self.connect_runtime(key, scope.as_ref())
                 .await
                 .map_err(McpCallError::Failed)?;
         }
 
         // Verify the tool still exists with the same schema hash (SEC-G5-004).
         let servers = self.servers.read().await;
-        let Some(rt) = servers.get(server_id) else {
+        let Some(rt) = servers.get(key) else {
             return Err(McpCallError::Failed(format!(
                 "Server MCP '{server_id}' không tồn tại"
             )));
@@ -1014,13 +1197,11 @@ impl McpManager {
             .ok_or_else(|| McpCallError::Failed(format!("Server MCP '{server_id}' chưa sẵn sàng")))
     }
 
-    async fn mark_degraded(&self, server_id: &str, reason: &str) {
-        self.supervisor.close(&ProcessKey::Mcp {
-            server_id: server_id.to_string(),
-        });
+    async fn mark_degraded(&self, key: &RuntimeKey, reason: &str) {
+        self.supervisor.close(&mcp_process_key(key));
         let notification = {
             let mut servers = self.servers.write().await;
-            let Some(rt) = servers.get_mut(server_id) else {
+            let Some(rt) = servers.get_mut(key) else {
                 return;
             };
             rt.service = None;
@@ -1031,7 +1212,7 @@ impl McpManager {
             rt.ready_notify.notify_waiters();
             rt.status_notification()
         };
-        self.emit_status(notification);
+        self.emit_runtime_status(key, notification);
     }
 
     /// Stops an MCP server and starts reconnecting it in the background
@@ -1048,44 +1229,58 @@ impl McpManager {
     {
         let connect_lock = {
             let servers = self.servers.read().await;
-            let Some(rt) = servers.get(server_id) else {
+            let Some(rt) = servers.values().find(|rt| rt.config.id == server_id) else {
                 return Err(ErrorCode::NotFound);
             };
             Arc::clone(&rt.connect_lock)
         };
         let guard = connect_lock.lock().await;
-        let exists_and_enabled = {
+        let (keys, notifications) = {
             let mut servers = self.servers.write().await;
-            let Some(rt) = servers.get_mut(server_id) else {
+            let keys: Vec<RuntimeKey> = servers
+                .keys()
+                .filter(|key| key.server_id == server_id)
+                .cloned()
+                .collect();
+            let Some(first) = keys.first() else {
                 return Err(ErrorCode::NotFound);
             };
-            if !rt.config.enabled {
+            if servers.get(first).is_some_and(|rt| !rt.config.enabled) {
                 return Err(ErrorCode::InvalidParams);
             }
-            rt.service = None;
-            rt.managed = None;
-            rt.protocol_version = None;
-            rt.tools.clear();
-            rt.read_only_tools = 0;
-            rt.ask_tools = 0;
-            rt.error = None;
-            rt.degraded = false;
-            rt.state = McpServerState::Starting;
-            let notif = rt.status_notification();
-            self.emit_status(notif);
-            true
+            let mut notifications = Vec::new();
+            for key in &keys {
+                let Some(rt) = servers.get_mut(key) else {
+                    continue;
+                };
+                rt.service = None;
+                rt.managed = None;
+                rt.protocol_version = None;
+                rt.tools.clear();
+                rt.read_only_tools = 0;
+                rt.ask_tools = 0;
+                rt.error = None;
+                rt.degraded = false;
+                rt.state = McpServerState::Starting;
+                if key.scope_key.is_none() {
+                    notifications.push(rt.status_notification());
+                }
+            }
+            (keys, notifications)
         };
-        if !exists_and_enabled {
-            return Err(ErrorCode::NotFound);
+        for notif in notifications {
+            self.emit_status(notif);
         }
-        self.supervisor.close(&ProcessKey::Mcp {
-            server_id: server_id.to_string(),
-        });
+        for key in &keys {
+            self.supervisor.close(&mcp_process_key(key));
+        }
         drop(guard);
         let manager = Arc::clone(self);
-        let id = server_id.to_string();
         tokio::spawn(async move {
-            let _ = manager.connect_server(&id).await;
+            for key in keys {
+                let scope = manager.scope_for_key(&key);
+                let _ = manager.connect_runtime(&key, scope.as_ref()).await;
+            }
             on_done.await;
         });
         Ok(McpServerState::Starting)
@@ -1174,8 +1369,24 @@ impl McpManager {
         opener(&prepared.auth_url)?;
         prepared.wait_for_callback_and_exchange().await?;
         self.audit("oauth_login_ok", json!({ "server_id": server_id }));
-        let _ = self.connect_server(server_id).await;
+        self.connect_all_runtimes(server_id).await;
         Ok(())
+    }
+
+    async fn connect_all_runtimes(&self, server_id: &str) {
+        let mut keys: Vec<RuntimeKey> = {
+            let servers = self.servers.read().await;
+            servers
+                .keys()
+                .filter(|key| key.server_id == server_id)
+                .cloned()
+                .collect()
+        };
+        keys.sort_by_key(|key| key.scope_key.is_some());
+        for key in keys {
+            let scope = self.scope_for_key(&key);
+            let _ = self.connect_runtime(&key, scope.as_ref()).await;
+        }
     }
 
     async fn complete_oauth_login(&self, server_id: &str, prepared: PreparedOAuthLogin) {
@@ -1185,12 +1396,12 @@ impl McpManager {
                 let enabled = {
                     let servers = self.servers.read().await;
                     servers
-                        .get(server_id)
-                        .map(|rt| rt.config.enabled)
-                        .unwrap_or(false)
+                        .values()
+                        .find(|rt| rt.config.id == server_id)
+                        .is_some_and(|rt| rt.config.enabled)
                 };
                 if enabled {
-                    let _ = self.connect_server(server_id).await;
+                    self.connect_all_runtimes(server_id).await;
                 }
             }
             Err(error) => {
@@ -1199,14 +1410,18 @@ impl McpManager {
                     "oauth_login_failed",
                     json!({ "server_id": server_id, "error": clean }),
                 );
-                self.set_needs_auth(server_id, Some(clean)).await;
+                let default_key = RuntimeKey {
+                    server_id: server_id.to_string(),
+                    scope_key: None,
+                };
+                self.set_needs_auth(&default_key, Some(clean)).await;
             }
         }
     }
 
     async fn http_url_for_login(&self, server_id: &str) -> Result<String, ErrorCode> {
         let servers = self.servers.read().await;
-        let Some(rt) = servers.get(server_id) else {
+        let Some(rt) = servers.values().find(|rt| rt.config.id == server_id) else {
             return Err(ErrorCode::NotFound);
         };
         match &rt.config.transport {
@@ -1215,11 +1430,12 @@ impl McpManager {
         }
     }
 
-    /// Removes stored OAuth/PAT credentials and closes the server connection (`mcp/logout`).
+    /// Removes stored OAuth/PAT credentials (default and employee-scoped) and
+    /// closes/drops the server's runtimes (`mcp/logout`).
     pub async fn logout(&self, server_id: &str) -> Result<(), ErrorCode> {
         let connect_lock = {
             let servers = self.servers.read().await;
-            let Some(rt) = servers.get(server_id) else {
+            let Some(rt) = servers.values().find(|rt| rt.config.id == server_id) else {
                 return Err(ErrorCode::NotFound);
             };
             Arc::clone(&rt.connect_lock)
@@ -1227,12 +1443,46 @@ impl McpManager {
         let _guard = connect_lock.lock().await;
         clear_server_auth_credentials(self.profile, server_id, self.credentials.as_ref())
             .map_err(|_| ErrorCode::Internal)?;
-        self.supervisor.close(&ProcessKey::Mcp {
-            server_id: server_id.to_string(),
-        });
+        let mut scoped_targets: HashSet<String> = self
+            .connector_source
+            .read()
+            .ok()
+            .and_then(|slot| slot.as_ref().cloned())
+            .map(|source| source.scoped_credential_targets_for_server(server_id))
+            .unwrap_or_default()
+            .into_iter()
+            .collect();
+        let keys: Vec<RuntimeKey> = {
+            let servers = self.servers.read().await;
+            servers
+                .keys()
+                .filter(|key| key.server_id == server_id)
+                .cloned()
+                .collect()
+        };
+        for key in &keys {
+            if let Some(employee_id) = &key.scope_key {
+                scoped_targets.insert(scoped_connector_target(employee_id, server_id, "oauth"));
+                scoped_targets.insert(scoped_connector_target(employee_id, server_id, "pat"));
+            }
+        }
+        for target in scoped_targets {
+            self.credentials
+                .delete(&target)
+                .map_err(|_| ErrorCode::Internal)?;
+        }
+        for key in &keys {
+            self.supervisor.close(&mcp_process_key(key));
+        }
         let notification = {
             let mut servers = self.servers.write().await;
-            let Some(rt) = servers.get_mut(server_id) else {
+            // Drop every employee-scoped runtime for this server.
+            servers.retain(|key, _| key.server_id != server_id || key.scope_key.is_none());
+            let default_key = RuntimeKey {
+                server_id: server_id.to_string(),
+                scope_key: None,
+            };
+            let Some(rt) = servers.get_mut(&default_key) else {
                 return Err(ErrorCode::NotFound);
             };
             rt.service = None;
@@ -1254,58 +1504,74 @@ impl McpManager {
         Ok(())
     }
 
-    /// Stops one MCP server and closes its Job Object if stdio.
+    /// Stops one MCP server (all credential scopes) and closes its Job Objects.
     pub async fn stop_server(&self, server_id: &str) {
-        self.supervisor.close(&ProcessKey::Mcp {
-            server_id: server_id.to_string(),
-        });
+        let keys: Vec<RuntimeKey> = {
+            let servers = self.servers.read().await;
+            servers
+                .keys()
+                .filter(|key| key.server_id == server_id)
+                .cloned()
+                .collect()
+        };
+        for key in &keys {
+            self.supervisor.close(&mcp_process_key(key));
+        }
         let notification = {
             let mut servers = self.servers.write().await;
-            let Some(rt) = servers.get_mut(server_id) else {
-                return;
-            };
-            rt.service = None;
-            rt.managed = None;
-            rt.tools.clear();
-            rt.read_only_tools = 0;
-            rt.ask_tools = 0;
-            rt.state = if rt.config.enabled {
-                McpServerState::Stopped
-            } else {
-                McpServerState::Disabled
-            };
-            rt.status_notification()
+            let mut notification = None;
+            for key in &keys {
+                let Some(rt) = servers.get_mut(key) else {
+                    continue;
+                };
+                rt.service = None;
+                rt.managed = None;
+                rt.tools.clear();
+                rt.read_only_tools = 0;
+                rt.ask_tools = 0;
+                rt.state = if rt.config.enabled {
+                    McpServerState::Stopped
+                } else {
+                    McpServerState::Disabled
+                };
+                if key.scope_key.is_none() {
+                    notification = Some(rt.status_notification());
+                }
+            }
+            notification
         };
-        self.emit_status(notification);
+        if let Some(notification) = notification {
+            self.emit_status(notification);
+        }
     }
 
     /// Shuts down all MCP connections and stops the supervisor watcher.
     pub async fn shutdown(&self) {
         self.shutdown.cancel();
-        let ids: Vec<String> = {
+        let keys: Vec<RuntimeKey> = {
             let mut servers = self.servers.write().await;
-            let ids: Vec<String> = servers.keys().cloned().collect();
+            let keys: Vec<RuntimeKey> = servers.keys().cloned().collect();
             for rt in servers.values_mut() {
                 rt.service = None;
                 rt.managed = None;
             }
-            ids
+            keys
         };
-        for id in ids {
-            self.supervisor.close(&ProcessKey::Mcp { server_id: id });
+        for key in keys {
+            self.supervisor.close(&mcp_process_key(&key));
         }
     }
 
     async fn set_state_and_emit(
         &self,
-        server_id: &str,
+        key: &RuntimeKey,
         state: McpServerState,
         error: Option<String>,
         clear_service: Option<bool>,
     ) {
         let notification = {
             let mut servers = self.servers.write().await;
-            let Some(rt) = servers.get_mut(server_id) else {
+            let Some(rt) = servers.get_mut(key) else {
                 return;
             };
             rt.state = state;
@@ -1315,13 +1581,13 @@ impl McpManager {
             }
             rt.status_notification()
         };
-        self.emit_status(notification);
+        self.emit_runtime_status(key, notification);
     }
 
-    async fn set_failed(&self, server_id: &str, error: String) {
+    async fn set_failed(&self, key: &RuntimeKey, error: String) {
         let notification = {
             let mut servers = self.servers.write().await;
-            let Some(rt) = servers.get_mut(server_id) else {
+            let Some(rt) = servers.get_mut(key) else {
                 return;
             };
             rt.service = None;
@@ -1330,13 +1596,13 @@ impl McpManager {
             rt.ready_notify.notify_waiters();
             rt.status_notification()
         };
-        self.emit_status(notification);
+        self.emit_runtime_status(key, notification);
     }
 
-    async fn set_needs_auth(&self, server_id: &str, error: Option<String>) {
+    async fn set_needs_auth(&self, key: &RuntimeKey, error: Option<String>) {
         let notification = {
             let mut servers = self.servers.write().await;
-            let Some(rt) = servers.get_mut(server_id) else {
+            let Some(rt) = servers.get_mut(key) else {
                 return;
             };
             rt.service = None;
@@ -1345,7 +1611,7 @@ impl McpManager {
             rt.ready_notify.notify_waiters();
             rt.status_notification()
         };
-        self.emit_status(notification);
+        self.emit_runtime_status(key, notification);
     }
 
     fn spawn_supervisor_watcher(self: &Arc<Self>) {
@@ -1373,13 +1639,24 @@ impl McpManager {
     }
 
     async fn handle_supervisor_event(&self, event: ProcessStateEvent) {
-        let ProcessKey::Mcp { server_id } = event.key else {
-            return;
+        let key = match event.key {
+            ProcessKey::Mcp { server_id } => RuntimeKey {
+                server_id,
+                scope_key: None,
+            },
+            ProcessKey::McpScoped {
+                server_id,
+                scope_key,
+            } => RuntimeKey {
+                server_id,
+                scope_key: Some(scope_key),
+            },
+            _ => return,
         };
         match event.state {
             ProcessState::Restarting { attempt, .. } => {
                 self.set_state_and_emit(
-                    &server_id,
+                    &key,
                     McpServerState::Starting,
                     Some(format!("Đang khởi động lại (lần {attempt})")),
                     Some(true),
@@ -1392,7 +1669,7 @@ impl McpManager {
                 // take its fresh stdio pipes and re-attach an rmcp client.
                 let (io_opt, timeouts) = {
                     let servers = self.servers.read().await;
-                    let Some(rt) = servers.get(&server_id) else {
+                    let Some(rt) = servers.get(&key) else {
                         return;
                     };
                     if !rt.config.enabled || rt.degraded {
@@ -1410,28 +1687,23 @@ impl McpManager {
                     {
                         Ok((service, protocol_version)) => {
                             let _ = self
-                                .finish_connect(
-                                    &server_id,
-                                    service,
-                                    protocol_version,
-                                    timeouts.catalog,
-                                )
+                                .finish_connect(&key, service, protocol_version, timeouts.catalog)
                                 .await;
                         }
                         Err(error) => {
-                            self.set_failed(&server_id, error).await;
+                            self.set_failed(&key, error).await;
                         }
                     }
                 }
             }
             ProcessState::Running { .. } => {}
             ProcessState::Failed { reason, .. } => {
-                self.set_failed(&server_id, reason).await;
+                self.set_failed(&key, reason).await;
             }
             ProcessState::Stopped => {
                 let notification = {
                     let mut servers = self.servers.write().await;
-                    let Some(rt) = servers.get_mut(&server_id) else {
+                    let Some(rt) = servers.get_mut(&key) else {
                         return;
                     };
                     if rt.state == McpServerState::Disabled || rt.state == McpServerState::Failed {
@@ -1441,7 +1713,7 @@ impl McpManager {
                     rt.state = McpServerState::Stopped;
                     rt.status_notification()
                 };
-                self.emit_status(notification);
+                self.emit_runtime_status(&key, notification);
             }
         }
     }
