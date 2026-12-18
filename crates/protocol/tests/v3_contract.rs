@@ -1151,6 +1151,7 @@ fn m3a_host_settings_defaults_round_trip_and_backward_compat() {
             review_required: true,
             review_rounds_before_escalation: SafeU64::new(2),
             require_independent_reviewer: true,
+            allow_same_model_review: false,
             require_background_budget: true,
             default_task_budget_usd: Some("10.00".to_string()),
         }),
@@ -1349,7 +1350,23 @@ fn m3b_protocol_types_round_trip_and_reject_unknown_fields() {
         details: "C:/elsewhere/x.txt".to_string(),
         action_key: "def456".to_string(),
         since_at_ms: SafeU64::new(1_800_000_002_000),
+        task_id: Some(CompanyTaskId::from("task-1")),
+        review_of: Some(CompanyTaskId::from("task-0")),
+        requested_by: Some(EmployeeId::from("reviewer")),
     });
+    // Old payloads without the company review fields still load.
+    let old_approval: ApprovalEntry = serde_json::from_value(json!({
+        "run_id": "run-1",
+        "category": "outside_workspace",
+        "reason": "old",
+        "details": "old",
+        "action_key": "old",
+        "since_at_ms": 1
+    }))
+    .expect("old ApprovalEntry payload loads");
+    assert_eq!(old_approval.task_id, None);
+    assert_eq!(old_approval.review_of, None);
+    assert_eq!(old_approval.requested_by, None);
 
     // Params/results for every M3b RPC.
     round_trip_strict(&ScheduleListParams {

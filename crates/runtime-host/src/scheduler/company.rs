@@ -11,13 +11,14 @@
 use std::collections::BTreeMap;
 
 use serde::Deserialize;
+use windagent_agent::company_review::{ReviewOutcome as ReviewSubmissionOutcome, SubmittedReview};
 use windagent_protocol::v3::{
-    AutonomyLevel, Budget, BudgetPeriod, BudgetScope, ChangeSetId, CompanySettings,
+    ApprovalEntry, AutonomyLevel, Budget, BudgetPeriod, BudgetScope, ChangeSetId, CompanySettings,
     CompanyStartParams, CompanyTask, CompanyTaskId, Department, DepartmentId, EmployeeHarness,
-    EmployeeId, EmployeeProfile, Goal, GoalId, GoalState, ModelPolicy, ModelRef, Project,
-    ProjectId, ProjectState, ReviewVerdict, ReviewedCriterion, RunId, RunIsolation, RunState,
-    SafeU64, Schedule, ScheduleId, ScheduleTrigger, SessionExecution, SessionMode, SessionReuse,
-    TaskKind, TaskReview, TaskState, WorkspaceId,
+    EmployeeId, EmployeeProfile, Goal, GoalId, GoalState, ModelPolicy, ModelRef,
+    PermissionCategory, Project, ProjectId, ProjectState, ReviewVerdict, ReviewedCriterion, RunId,
+    RunIsolation, RunState, SafeU64, Schedule, ScheduleId, ScheduleTrigger, SessionExecution,
+    SessionMode, SessionReuse, TaskKind, TaskReview, TaskState, WorkspaceId,
 };
 
 use super::store::{ScheduleRow, SchedulerStore};
@@ -572,14 +573,13 @@ pub fn reviewer_prompt(reviewer_name: &str, task_id: &str) -> String {
     format!(
         "You are {reviewer_name}, the independent reviewer for task {task_id}. You did not do this work.\n\
 Read .windagent/review/{task_id}.diff and the acceptance criteria. For every criterion decide\n\
-met / not met / unverified from the artifact alone. Write exactly one JSON file to\n\
-.windagent/review/{task_id}.json: {{\"verdict\":\"approved\"|\"changes_requested\"|\"escalated\",\n\
-\"criteria\":[{{\"criterion\":\"...\",\"met\":true,\"evidence\":\"file:line or test output\"}}],\n\
-\"blocking\":[\"...\"],\"non_blocking\":[\"...\"]}}\n\
+met / not met / unverified from the artifact alone. When ready, call the submit_review tool with:\n\
+verdict = \"approved\" | \"changes_requested\" | \"escalated\",\n\
+criteria = [{{\"criterion\":\"...\",\"met\":true,\"evidence\":\"file:line or test output\"}}],\n\
+blocking = [\"...\"], non_blocking = [\"...\"].\n\
 Rules: you may not edit the work, run commands, or approve anything else. If you cannot decide\n\
 from the artifact, verdict is changes_requested or escalated, never approved. Approve only when\n\
-every acceptance criterion is met.\n\
-Use the write_plan tool with its body set to the JSON object above (no markdown fences, no commentary)."
+every acceptance criterion is met."
     )
 }
 
@@ -603,27 +603,42 @@ pub fn work_prompt(task_id: &str, stripped_schedule_prompt: &str) -> String {
 pub enum ReviewDecision {
     Merge,
     Requeue,
-    Fail,
+    Escalate,
 }
 
-/// `attempt` is the work task's current attempt counter (0-based).
-pub fn review_decision(verdict: ReviewVerdict, work_attempt: u64) -> ReviewDecision {
+/// `attempt` is the work task's current attempt counter (0-based). A
+/// `review_rounds_before_escalation` of 0 keeps the Phase-1 default of 2.
+pub fn review_decision(
+    verdict: ReviewVerdict,
+    work_attempt: u64,
+    rounds_before_escalation: u64,
+) -> ReviewDecision {
     match verdict {
         ReviewVerdict::Approved => ReviewDecision::Merge,
         ReviewVerdict::ChangesRequested => {
-            if work_attempt < 2 {
-                ReviewDecision::Requeue
+            let rounds = if rounds_before_escalation == 0 {
+                2
             } else {
-                ReviewDecision::Fail
+                rounds_before_escalation
+            };
+            if work_attempt >= rounds {
+                ReviewDecision::Escalate
+            } else {
+                ReviewDecision::Requeue
             }
         }
-        ReviewVerdict::Escalated => ReviewDecision::Fail,
+        ReviewVerdict::Escalated => ReviewDecision::Escalate,
     }
 }
 
-/// Maker != checker: the reviewer must never be the work task's assignee.
+/// Maker != checker: the reviewer must never be the work task's assignee or
+/// (when still present) the employee who checked it out.
 pub fn is_maker_checker_violation(reviewer: &EmployeeId, work_task: &CompanyTask) -> bool {
     work_task.assignee.as_ref() == Some(reviewer)
+        || work_task
+            .checkout
+            .as_ref()
+            .is_some_and(|checkout| &checkout.employee_id == reviewer)
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
@@ -1189,12 +1204,373 @@ pub enum ReviewOutcome {
     /// Merge future resolved; carries the changeset id when one was created.
     Merged(Option<ChangeSetId>),
     Requeued,
+    Escalated,
     Failed,
 }
 
-/// Finalizes a completed review. The `merge` future is only polled on
-/// the Merge decision, so a worktree can never merge without an
-/// Approved verdict (the Phase-1 gate invariant).
+/// Captured identity of a company review run, bound to its session when the
+/// executor starts the review task.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ReviewBinding {
+    pub review_task_id: CompanyTaskId,
+    pub run_id: RunId,
+    pub claim_token: String,
+    pub reviewer: EmployeeId,
+    pub reviewer_model: Option<ModelRef>,
+}
+
+// shortcut: no review-escalation PermissionCategory exists; ExternalAgent is
+// the closest generic approval bucket until the protocol adds one.
+pub const REVIEW_ESCALATION_CATEGORY: PermissionCategory = PermissionCategory::ExternalAgent;
+
+/// Author model for the maker!=checker model comparison: the work employee's
+/// model policy for the Work kind, with any schedule-pinned model from the
+/// work run's registry row. Unknown/auto models yield `None`.
+pub fn author_model_for_task(store: &SchedulerStore, work_task: &CompanyTask) -> Option<ModelRef> {
+    let author_id = work_task
+        .assignee
+        .as_ref()
+        .or_else(|| work_task.checkout.as_ref().map(|c| &c.employee_id))?;
+    let schedule_model = work_task
+        .worktree_id
+        .as_deref()
+        .and_then(|worktree_id| store.get_worktree(worktree_id).ok().flatten())
+        .and_then(|row| row.run_id)
+        .and_then(|run_id| store.get_run(&run_id).ok().flatten())
+        .and_then(|run| run.model_ref);
+    let profile_model = store
+        .get_employee(author_id)
+        .ok()
+        .flatten()
+        .and_then(|employee| {
+            pick_model(
+                &employee.model_policy,
+                TaskKind::Work,
+                schedule_model.as_ref(),
+            )
+        });
+    profile_model
+        .or(schedule_model)
+        .filter(|model| !model.is_auto())
+}
+
+fn not_applied(reason: &str) -> ReviewSubmissionOutcome {
+    ReviewSubmissionOutcome::not_applied(reason)
+}
+
+/// Host-side validation and recording of a typed `submit_review` verdict.
+/// All identity, claim, maker!=checker and model checks run here; the
+/// executor finalizes the recorded verdict after the reviewer turn ends.
+pub fn submit_review(
+    store: &SchedulerStore,
+    binding: &ReviewBinding,
+    submitted: &SubmittedReview,
+    settings: &CompanySettings,
+    decided_ms: u64,
+) -> Result<ReviewSubmissionOutcome, String> {
+    let Some(review_task) = store_string(store.get_task(&binding.review_task_id))? else {
+        return Ok(not_applied("review task not found"));
+    };
+    if review_task.review.is_some() {
+        return Ok(not_applied("already decided"));
+    }
+    let Some(work_id) = review_task.review_of.as_ref() else {
+        return Ok(not_applied("review task not found"));
+    };
+    let Some(work_task) = store_string(store.get_task(work_id))? else {
+        return Ok(not_applied("review task not found"));
+    };
+    if !matches!(
+        review_task.state,
+        TaskState::Claimed | TaskState::InProgress
+    ) {
+        return Ok(not_applied("review task is not claimed by this run"));
+    }
+    let Some(checkout) = review_task.checkout.as_ref() else {
+        return Ok(not_applied("review task is not claimed by this run"));
+    };
+    if checkout.claim_token != binding.claim_token {
+        return Ok(not_applied("stale claim token"));
+    }
+    if checkout.employee_id != binding.reviewer {
+        return Ok(not_applied("not claimant"));
+    }
+    if settings.require_independent_reviewer {
+        if is_maker_checker_violation(&binding.reviewer, &work_task) {
+            return Ok(not_applied("maker cannot review own work"));
+        }
+        if !settings.allow_same_model_review {
+            let author_model = author_model_for_task(store, &work_task);
+            if let (Some(reviewer_model), Some(author_model)) = (
+                binding
+                    .reviewer_model
+                    .as_ref()
+                    .filter(|model| !model.is_auto()),
+                author_model.as_ref(),
+            ) && reviewer_model == author_model
+            {
+                return Ok(not_applied(
+                    "same model review refused; escalate or enable allow_same_model_review",
+                ));
+            }
+        }
+    }
+    let task_review = TaskReview {
+        reviewer: binding.reviewer.clone(),
+        reviewer_model: binding.reviewer_model.clone(),
+        verdict: submitted.verdict,
+        criteria: submitted.criteria.clone(),
+        blocking: submitted.blocking.clone(),
+        non_blocking: submitted.non_blocking.clone(),
+        decided_ms: SafeU64::saturating(decided_ms),
+    };
+    let applied = store_string(store.record_task_review(
+        &review_task.id,
+        &binding.claim_token,
+        &binding.reviewer,
+        &task_review,
+    ))?;
+    if !applied {
+        let current = store_string(store.get_task(&review_task.id))?;
+        let reason = match current {
+            None => "review task not found",
+            Some(current) if current.review.is_some() => "already decided",
+            Some(current) => match current.checkout.as_ref() {
+                None => "review task is not claimed by this run",
+                Some(checkout) if checkout.claim_token != binding.claim_token => {
+                    "stale claim token"
+                }
+                Some(checkout) if checkout.employee_id != binding.reviewer => "not claimant",
+                Some(_) => "review task is not claimed by this run",
+            },
+        };
+        return Ok(not_applied(reason));
+    }
+    Ok(ReviewSubmissionOutcome::applied("review recorded"))
+}
+
+/// Picks the review source for a finished review run: a verdict recorded by
+/// `submit_review` wins; the Phase-1 JSON document is only parsed when the
+/// tool was never called for this run. Malformed/refused output becomes
+/// changes_requested (never approved).
+pub fn resolve_review_for_run(
+    recorded: Option<TaskReview>,
+    tool_called: bool,
+    reviewer: &EmployeeId,
+    reviewer_model: Option<ModelRef>,
+    artifact_text: &str,
+    decided_ms: u64,
+) -> TaskReview {
+    if let Some(review) = recorded {
+        return review;
+    }
+    let doc = if tool_called {
+        fallback_review_doc()
+    } else {
+        parse_review_doc(artifact_text).unwrap_or_else(|_| fallback_review_doc())
+    };
+    TaskReview {
+        reviewer: reviewer.clone(),
+        reviewer_model,
+        verdict: doc.verdict,
+        criteria: doc.criteria,
+        blocking: doc.blocking,
+        non_blocking: doc.non_blocking,
+        decided_ms: SafeU64::saturating(decided_ms),
+    }
+}
+
+/// Owner-facing approval entry created when a review escalates (reviewer
+/// verdict `escalated` or the round limit is reached).
+pub fn escalation_approval_entry(
+    review_task: &CompanyTask,
+    work_task: &CompanyTask,
+    review: &TaskReview,
+) -> ApprovalEntry {
+    let notes = review.blocking.join("\n");
+    let reason = match review.verdict {
+        ReviewVerdict::Escalated => format!("Review escalated for task {}", work_task.id),
+        _ => format!("Review rounds exhausted for task {}", work_task.id),
+    };
+    let details = if notes.trim().is_empty() {
+        if review.non_blocking.is_empty() {
+            "owner decision required".to_string()
+        } else {
+            review.non_blocking.join("\n")
+        }
+    } else {
+        notes
+    };
+    ApprovalEntry {
+        run_id: review_task
+            .checkout
+            .as_ref()
+            .map(|checkout| checkout.run_id.clone())
+            .unwrap_or_else(|| RunId::new(format!("company-review-{}", review_task.id.as_str()))),
+        session_id: None,
+        schedule_id: None,
+        category: REVIEW_ESCALATION_CATEGORY,
+        reason,
+        details,
+        action_key: format!("company-review-{}", review_task.id.as_str()),
+        since_at_ms: review.decided_ms,
+        task_id: Some(review_task.id.clone()),
+        review_of: Some(work_task.id.clone()),
+        requested_by: Some(review.reviewer.clone()),
+    }
+}
+
+fn already_finalized_outcome(work: &CompanyTask, review: Option<&TaskReview>) -> ReviewOutcome {
+    match work.state {
+        TaskState::Done => ReviewOutcome::Merged(work.changeset_id.clone()),
+        TaskState::Ready => ReviewOutcome::Requeued,
+        TaskState::Review => match review.map(|review| review.verdict) {
+            Some(ReviewVerdict::Escalated) | Some(ReviewVerdict::ChangesRequested) => {
+                ReviewOutcome::Escalated
+            }
+            _ => ReviewOutcome::Failed,
+        },
+        _ => ReviewOutcome::Failed,
+    }
+}
+
+/// Finalizes a recorded review verdict. The `merge` future is only polled on
+/// the Merge decision and after the review task Done transition wins, so a
+/// second finalize attempt performs no merge.
+#[allow(clippy::too_many_arguments)]
+pub async fn finalize_review<Fut>(
+    store: &SchedulerStore,
+    review_task: &CompanyTask,
+    review_token: &str,
+    work_task: &CompanyTask,
+    review: &TaskReview,
+    settings: Option<&CompanySettings>,
+    merge: Fut,
+) -> Result<ReviewOutcome, String>
+where
+    Fut: std::future::Future<Output = Result<Option<ChangeSetId>, String>>,
+{
+    let settings = settings.cloned().unwrap_or_default();
+    let stored_review = store_string(store.get_task(&review_task.id))?
+        .ok_or_else(|| "review task not found".to_string())?;
+    let stored_work = store_string(store.get_task(&work_task.id))?
+        .ok_or_else(|| "work task not found".to_string())?;
+    let owns_review = matches!(
+        stored_review.state,
+        TaskState::Claimed | TaskState::InProgress
+    ) && stored_review
+        .checkout
+        .as_ref()
+        .is_some_and(|checkout| checkout.claim_token == review_token);
+    if !owns_review || stored_work.state != TaskState::Review {
+        return Ok(already_finalized_outcome(
+            &stored_work,
+            stored_review.review.as_ref().or(Some(review)),
+        ));
+    }
+    if is_maker_checker_violation(&review.reviewer, &stored_work) {
+        let _ = store.settle_task(
+            &stored_review.id,
+            review_token,
+            TaskState::Failed,
+            None,
+            None,
+            Some(review),
+        );
+        let _ = store.settle_reviewed_task(&stored_work.id, TaskState::Failed, None, None);
+        return Ok(ReviewOutcome::Failed);
+    }
+    let decision = review_decision(
+        review.verdict,
+        stored_work.attempt.get(),
+        settings.review_rounds_before_escalation.get(),
+    );
+    match decision {
+        ReviewDecision::Merge => {
+            if !store_string(store.settle_task(
+                &stored_review.id,
+                review_token,
+                TaskState::Done,
+                None,
+                None,
+                Some(review),
+            ))? {
+                return Ok(already_finalized_outcome(
+                    &stored_work,
+                    stored_review.review.as_ref(),
+                ));
+            }
+            let current_work = store_string(store.get_task(&stored_work.id))?
+                .unwrap_or_else(|| stored_work.clone());
+            if current_work.state != TaskState::Review {
+                return Ok(already_finalized_outcome(&current_work, Some(review)));
+            }
+            match merge.await {
+                Ok(changeset_id) => {
+                    store_string(store.settle_reviewed_task(
+                        &stored_work.id,
+                        TaskState::Done,
+                        changeset_id.as_ref().map(ChangeSetId::as_str),
+                        None,
+                    ))?;
+                    Ok(ReviewOutcome::Merged(changeset_id))
+                }
+                Err(error) => {
+                    let _ =
+                        store.settle_reviewed_task(&stored_work.id, TaskState::Failed, None, None);
+                    Err(error)
+                }
+            }
+        }
+        ReviewDecision::Requeue => {
+            if !store_string(store.settle_task(
+                &stored_review.id,
+                review_token,
+                TaskState::Done,
+                None,
+                None,
+                Some(review),
+            ))? {
+                return Ok(already_finalized_outcome(
+                    &stored_work,
+                    stored_review.review.as_ref(),
+                ));
+            }
+            let notes = review
+                .blocking
+                .iter()
+                .map(|note| format!("- {note}"))
+                .collect::<Vec<_>>()
+                .join("\n");
+            let brief = format!("{}\n\nReviewer blocking notes:\n{notes}", stored_work.brief);
+            if !store_string(store.requeue_reviewed_task(&stored_work.id, &brief))? {
+                return Err("work task is no longer waiting in review".to_string());
+            }
+            Ok(ReviewOutcome::Requeued)
+        }
+        ReviewDecision::Escalate => {
+            if !store_string(store.settle_task(
+                &stored_review.id,
+                review_token,
+                TaskState::Done,
+                None,
+                None,
+                Some(review),
+            ))? {
+                return Ok(already_finalized_outcome(
+                    &stored_work,
+                    stored_review.review.as_ref(),
+                ));
+            }
+            let entry = escalation_approval_entry(&stored_review, &stored_work, review);
+            store_string(store.insert_company_approval(&entry))?;
+            Ok(ReviewOutcome::Escalated)
+        }
+    }
+}
+
+/// Phase-1 entry point kept for the JSON fallback path and existing callers;
+/// uses default company settings (round limit 2).
 #[allow(clippy::too_many_arguments)]
 pub async fn apply_review<Fut>(
     store: &SchedulerStore,
@@ -1219,85 +1595,16 @@ where
         non_blocking: doc.non_blocking.clone(),
         decided_ms: SafeU64::saturating(decided_ms),
     };
-    if is_maker_checker_violation(reviewer, work_task) {
-        let _ = store.settle_task(
-            &review_task.id,
-            review_token,
-            TaskState::Failed,
-            None,
-            None,
-            Some(&review),
-        );
-        let _ = store.settle_reviewed_task(&work_task.id, TaskState::Failed, None, None);
-        return Ok(ReviewOutcome::Failed);
-    }
-    match review_decision(doc.verdict, work_task.attempt.get()) {
-        ReviewDecision::Merge => match merge.await {
-            Ok(changeset_id) => {
-                store_string(store.settle_reviewed_task(
-                    &work_task.id,
-                    TaskState::Done,
-                    changeset_id.as_ref().map(ChangeSetId::as_str),
-                    None,
-                ))?;
-                store_string(store.settle_task(
-                    &review_task.id,
-                    review_token,
-                    TaskState::Done,
-                    None,
-                    None,
-                    Some(&review),
-                ))?;
-                Ok(ReviewOutcome::Merged(changeset_id))
-            }
-            Err(error) => {
-                let _ = store.settle_task(
-                    &review_task.id,
-                    review_token,
-                    TaskState::Done,
-                    None,
-                    None,
-                    Some(&review),
-                );
-                let _ = store.settle_reviewed_task(&work_task.id, TaskState::Failed, None, None);
-                Err(error)
-            }
-        },
-        ReviewDecision::Requeue => {
-            let notes = doc
-                .blocking
-                .iter()
-                .map(|note| format!("- {note}"))
-                .collect::<Vec<_>>()
-                .join("\n");
-            let brief = format!("{}\n\nReviewer blocking notes:\n{notes}", work_task.brief);
-            if !store_string(store.requeue_reviewed_task(&work_task.id, &brief))? {
-                return Err("work task is no longer waiting in review".to_string());
-            }
-            store_string(store.settle_task(
-                &review_task.id,
-                review_token,
-                TaskState::Done,
-                None,
-                None,
-                Some(&review),
-            ))?;
-            Ok(ReviewOutcome::Requeued)
-        }
-        ReviewDecision::Fail => {
-            store_string(store.settle_reviewed_task(&work_task.id, TaskState::Failed, None, None))?;
-            store_string(store.settle_task(
-                &review_task.id,
-                review_token,
-                TaskState::Done,
-                None,
-                None,
-                Some(&review),
-            ))?;
-            let _ = store.set_goal_state(&work_task.goal_id, GoalState::Paused);
-            Ok(ReviewOutcome::Failed)
-        }
-    }
+    finalize_review(
+        store,
+        review_task,
+        review_token,
+        work_task,
+        &review,
+        None,
+        merge,
+    )
+    .await
 }
 
 // ---------------------------------------------------------------------------
@@ -2266,32 +2573,37 @@ mod tests {
     #[test]
     fn review_decision_matrix() {
         assert_eq!(
-            review_decision(ReviewVerdict::Approved, 0),
+            review_decision(ReviewVerdict::Approved, 0, 0),
             ReviewDecision::Merge
         );
         assert_eq!(
-            review_decision(ReviewVerdict::Approved, 5),
+            review_decision(ReviewVerdict::Approved, 5, 3),
             ReviewDecision::Merge
         );
+        // 0 rounds keeps the Phase-1 threshold of 2.
         assert_eq!(
-            review_decision(ReviewVerdict::ChangesRequested, 0),
+            review_decision(ReviewVerdict::ChangesRequested, 0, 0),
             ReviewDecision::Requeue
         );
         assert_eq!(
-            review_decision(ReviewVerdict::ChangesRequested, 1),
+            review_decision(ReviewVerdict::ChangesRequested, 1, 0),
             ReviewDecision::Requeue
         );
         assert_eq!(
-            review_decision(ReviewVerdict::ChangesRequested, 2),
-            ReviewDecision::Fail
+            review_decision(ReviewVerdict::ChangesRequested, 2, 0),
+            ReviewDecision::Escalate
         );
         assert_eq!(
-            review_decision(ReviewVerdict::ChangesRequested, 9),
-            ReviewDecision::Fail
+            review_decision(ReviewVerdict::ChangesRequested, 2, 3),
+            ReviewDecision::Requeue
         );
         assert_eq!(
-            review_decision(ReviewVerdict::Escalated, 0),
-            ReviewDecision::Fail
+            review_decision(ReviewVerdict::ChangesRequested, 3, 3),
+            ReviewDecision::Escalate
+        );
+        assert_eq!(
+            review_decision(ReviewVerdict::Escalated, 0, 0),
+            ReviewDecision::Escalate
         );
     }
 
@@ -2348,7 +2660,7 @@ mod tests {
         let prompt = reviewer_prompt("Reviewer", "task-7");
         assert!(prompt.contains("task task-7"));
         assert!(prompt.contains(".windagent/review/task-7.diff"));
-        assert!(prompt.contains(".windagent/review/task-7.json"));
+        assert!(prompt.contains("submit_review"));
         let heartbeat = heartbeat_prompt(by_id["qa-1"]);
         assert!(!heartbeat.starts_with("COMPANY_EMPLOYEE:"));
         assert!(heartbeat.contains("You are QA One (QA Engineer)."));

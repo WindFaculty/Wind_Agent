@@ -512,6 +512,10 @@ pub struct CompanySettings {
     pub review_rounds_before_escalation: SafeU64,
     #[serde(default)]
     pub require_independent_reviewer: bool,
+    /// Allows a reviewer whose model equals the author's model. Only
+    /// consulted when `require_independent_reviewer` is true.
+    #[serde(default)]
+    pub allow_same_model_review: bool,
     #[serde(default = "default_true")]
     pub require_background_budget: bool,
     #[serde(
@@ -530,6 +534,7 @@ impl Default for CompanySettings {
             review_required: false,
             review_rounds_before_escalation: SafeU64::new(0),
             require_independent_reviewer: false,
+            allow_same_model_review: false,
             require_background_budget: true,
             default_task_budget_usd: None,
         }
@@ -786,6 +791,7 @@ mod tests {
         let company: CompanySettings = serde_json::from_value(json!({})).expect("empty loads");
         assert!(!company.enabled);
         assert!(company.require_background_budget);
+        assert!(!company.allow_same_model_review);
         assert_eq!(company, CompanySettings::default());
 
         let enabled: CompanySettings =

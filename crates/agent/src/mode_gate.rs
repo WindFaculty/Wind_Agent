@@ -99,6 +99,11 @@ pub fn mode_gate_hard_block(
             "Chế độ {mode_label} không cho phép gọi sub-agent (spawn_agent). Hãy dùng các công cụ đọc hoặc write_plan trong phiên hiện tại."
         ));
     }
+    if tool_name == "submit_review" && session_mode != SessionMode::Plan {
+        return Err(format!(
+            "Chế độ {mode_label} không cho phép submit_review; chỉ phiên review company ở chế độ plan mới dùng được."
+        ));
+    }
     if tool_name.starts_with("browser_") || tool_kind == ToolKind::Browser {
         return Err(format!(
             "Chế độ {mode_label} không cho phép điều khiển trình duyệt ({tool_name}). Hãy dùng web_search hoặc web_fetch nếu cần tra cứu."
@@ -158,6 +163,9 @@ fn mode_gate_allow_list(
                 ))
             }
         }
+        // Company reviewer verdict: only Plan (hard block rejects Spec) and
+        // the tool itself requires a bound CompanyReviewService.
+        "submit_review" => Ok(()),
         "web_search" => {
             if actions
                 .iter()
@@ -519,6 +527,20 @@ mod tests {
                     "{name} must be blocked in {mode:?}"
                 );
             }
+
+            // submit_review: Plan allows (service binding checked by the
+            // tool), Spec refuses.
+            assert_eq!(
+                mode_gate_allows(
+                    mode,
+                    "submit_review",
+                    ToolKind::Other,
+                    &json!({"verdict": "approved"}),
+                    &[Action::Other],
+                    &ws,
+                ),
+                mode == SessionMode::Plan
+            );
 
             // write_plan allowed only inside .windagent/plans or .windagent/specs.
             assert!(mode_gate_allows(

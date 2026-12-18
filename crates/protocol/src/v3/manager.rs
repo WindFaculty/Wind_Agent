@@ -8,7 +8,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::v3::budgets::BudgetStatus;
 use crate::v3::common::*;
-use crate::v3::company::{EmployeeId, TaskKind};
+use crate::v3::company::{CompanyTaskId, EmployeeId, TaskKind};
 use crate::v3::notification::TokenUsage;
 use crate::v3::session::SessionMode;
 use crate::v3::settings::{AcpAgentSource, AcpInstallMethod};
@@ -500,6 +500,24 @@ pub struct ApprovalEntry {
     pub details: String,
     pub action_key: String,
     pub since_at_ms: SafeU64,
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "optional::deserialize"
+    )]
+    pub task_id: Option<CompanyTaskId>,
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "optional::deserialize"
+    )]
+    pub review_of: Option<CompanyTaskId>,
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "optional::deserialize"
+    )]
+    pub requested_by: Option<EmployeeId>,
 }
 
 /// `approvals/decide` decision (DES-G5-314): one-shot, never persistent.

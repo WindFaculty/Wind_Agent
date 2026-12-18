@@ -340,6 +340,12 @@
         "reason": {
           "type": "string"
         },
+        "requested_by": {
+          "type": "string"
+        },
+        "review_of": {
+          "type": "string"
+        },
         "run_id": {
           "type": "string"
         },
@@ -351,6 +357,9 @@
         },
         "since_at_ms": {
           "$ref": "#/$defs/SafeU64"
+        },
+        "task_id": {
+          "type": "string"
         }
       },
       "required": [
@@ -1720,6 +1729,11 @@
       "additionalProperties": false,
       "description": "Company tier gate (Phase 2). Absent in `HostSettings` = company\ntier off; `enabled` defaults to false so old settings files load\nunchanged. `require_background_budget` defaults to true when the\nstruct is present (Phase-1 start required a Background budget).",
       "properties": {
+        "allow_same_model_review": {
+          "default": false,
+          "description": "Allows a reviewer whose model equals the author's model. Only\nconsulted when `require_independent_reviewer` is true.",
+          "type": "boolean"
+        },
         "default_task_budget_usd": {
           "type": "string"
         },

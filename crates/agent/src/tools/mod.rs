@@ -24,6 +24,7 @@ pub mod search_symbol;
 mod spawn_agent;
 pub mod spec;
 pub mod submit;
+pub mod submit_review;
 pub mod test_report;
 pub mod test_tool;
 pub(crate) mod todo;
@@ -544,6 +545,9 @@ impl ToolRegistry {
         registry.register(Arc::new(spawn_agent::SpawnAgent));
         registry.register(Arc::new(request_review::RequestReview));
         registry.register(Arc::new(submit::Submit));
+        // Phase 5 company review verdict tool; hidden from session tool lists
+        // unless a CompanyReviewService is bound and the session is in Plan.
+        registry.register(Arc::new(submit_review::SubmitReview));
         // P5.6: candidate_select chỉ hiện ở hồ sơ Autonomous
         // (AUTONOMOUS_ONLY_TOOL_NAMES), thực thi lại từ chối phiên host.
         registry.register(Arc::new(candidate_select::CandidateSelect));

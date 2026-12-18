@@ -408,6 +408,8 @@ pub struct Session {
     mcp_approval_sink: Mutex<Option<McpApprovalSink>>,
     active_spec_task: Mutex<Option<(TurnId, String, String)>>,
     subagent_service: Mutex<Option<Arc<dyn crate::subagent::SubagentService>>>,
+    company_review_service: Mutex<Option<Arc<dyn crate::company_review::CompanyReviewService>>>,
+    submit_review_called: AtomicBool,
     external_agents_used: Mutex<HashSet<String>>,
     credentials: Mutex<Option<Arc<dyn CredentialSource>>>,
     web_search_settings: Mutex<Option<WebSearchSettings>>,
@@ -532,6 +534,8 @@ impl Session {
             mcp_approval_sink: Mutex::new(None),
             active_spec_task: Mutex::new(None),
             subagent_service: Mutex::new(None),
+            company_review_service: Mutex::new(None),
+            submit_review_called: AtomicBool::new(false),
             external_agents_used: Mutex::new(HashSet::new()),
             credentials: Mutex::new(None),
             web_search_settings: Mutex::new(None),
@@ -794,6 +798,8 @@ impl Session {
             mcp_approval_sink: Mutex::new(None),
             active_spec_task: Mutex::new(None),
             subagent_service: Mutex::new(None),
+            company_review_service: Mutex::new(None),
+            submit_review_called: AtomicBool::new(false),
             external_agents_used: Mutex::new(HashSet::new()),
             credentials: Mutex::new(None),
             web_search_settings: Mutex::new(None),
@@ -1977,6 +1983,34 @@ impl Session {
         Ok(self.lock(&self.subagent_service)?.clone())
     }
 
+    /// Binds the host service that records company review verdicts. Only
+    /// company reviewer runs get one; ordinary sessions never see the tool.
+    pub fn set_company_review_service(
+        &self,
+        service: Arc<dyn crate::company_review::CompanyReviewService>,
+    ) -> Result<(), SessionError> {
+        *self.lock(&self.company_review_service)? = Some(service);
+        Ok(())
+    }
+
+    pub fn company_review_service(
+        &self,
+    ) -> Result<Option<Arc<dyn crate::company_review::CompanyReviewService>>, SessionError> {
+        Ok(self.lock(&self.company_review_service)?.clone())
+    }
+
+    /// Marks that `submit_review` was invoked in this session at least once,
+    /// even when the host refused it; the executor disables the JSON fallback
+    /// once the tool was called.
+    pub fn mark_submit_review_called(&self) {
+        self.submit_review_called.store(true, Ordering::SeqCst);
+    }
+
+    #[must_use]
+    pub fn submit_review_called(&self) -> bool {
+        self.submit_review_called.load(Ordering::SeqCst)
+    }
+
     pub fn set_credentials(&self, credentials: Arc<dyn CredentialSource>) {
         if let Ok(mut slot) = self.credentials.lock() {
             *slot = Some(credentials);
@@ -2721,8 +2755,14 @@ impl Session {
 
     pub fn tool_specs(&self) -> Result<Vec<ToolSpec>, SessionError> {
         let mode = self.mode()?;
+        let submit_review_visible =
+            mode == SessionMode::Plan && matches!(self.company_review_service(), Ok(Some(_)));
         let tools = self.lock(&self.tools)?;
-        Ok(tools.specs_for(tools.effective_profile(mode)))
+        Ok(tools
+            .specs_for(tools.effective_profile(mode))
+            .into_iter()
+            .filter(|spec| spec.name != "submit_review" || submit_review_visible)
+            .collect())
     }
 
     /// Công cụ theo tên; ngoài hồ sơ hiệu lực của phiên thì coi như không

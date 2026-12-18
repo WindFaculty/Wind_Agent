@@ -594,6 +594,34 @@ struct CompanyAttempt {
     stripped_prompt: String,
 }
 
+/// Host callback bound to one company review run: validates and records the
+/// `submit_review` verdict against the captured run identity.
+struct HostCompanyReviewService {
+    state: Weak<HostState>,
+    binding: company::ReviewBinding,
+}
+
+impl windagent_agent::CompanyReviewService for HostCompanyReviewService {
+    fn submit_review(
+        &self,
+        review: windagent_agent::SubmittedReview,
+    ) -> Result<windagent_agent::ReviewOutcome, String> {
+        let Some(state) = self.state.upgrade() else {
+            return Err("runtime host đã đóng".to_string());
+        };
+        let settings = state.settings_snapshot();
+        let company = settings.company.unwrap_or_default();
+        let now = u64::try_from(now_ms().max(0)).unwrap_or(0);
+        company::submit_review(
+            state.scheduler.store(),
+            &self.binding,
+            &review,
+            &company,
+            now,
+        )
+    }
+}
+
 fn owns_claim(state: &HostState, run: &RunRow, token: &str) -> bool {
     state.scheduler.run_row(&run.id).is_ok_and(|current| {
         current.state == RunState::Running && current.claim_token.as_deref() == Some(token)
@@ -1034,6 +1062,24 @@ impl BackgroundExecutor {
             && let Some(company_ctx) = company_context_pack(&state, attempt, &settings)
         {
             actor.session.set_company_context(company_ctx);
+        }
+        // Phase 5: bind the typed submit_review callback only on a company
+        // Review task run; the tool stays hidden/unavailable elsewhere.
+        let reviewer_model = (!model.is_auto()).then(|| model.clone());
+        if let Some(attempt) = &company_attempt
+            && attempt.task.kind == TaskKind::Review
+        {
+            let service = Arc::new(HostCompanyReviewService {
+                state: Arc::downgrade(&state),
+                binding: company::ReviewBinding {
+                    review_task_id: attempt.task.id.clone(),
+                    run_id: run.id.clone(),
+                    claim_token: token.clone(),
+                    reviewer: attempt.employee.id.clone(),
+                    reviewer_model: reviewer_model.clone(),
+                },
+            });
+            let _ = actor.session.set_company_review_service(service);
         }
         // MCP allowlist (Phase 2): company runs see only profile
         // servers that are also globally enabled. Known limit: the
@@ -1531,14 +1577,39 @@ impl BackgroundExecutor {
                         .review_of
                         .as_ref()
                         .and_then(|id| state.scheduler.company_get_task(id).ok().flatten());
-                    match (&work_task, state_marker) {
-                        (Some(work), RunState::Done) => {
-                            let doc_text = worktree
-                                .as_ref()
-                                .map(|created| read_review_output(&created.path, &work.id))
-                                .unwrap_or_default();
-                            let doc = company::parse_review_doc(&doc_text)
-                                .unwrap_or_else(|_| company::fallback_review_doc());
+                    let stored_review_task = state
+                        .scheduler
+                        .company_get_task(&attempt.task.id)
+                        .ok()
+                        .flatten()
+                        .unwrap_or_else(|| attempt.task.clone());
+                    let recorded = stored_review_task.review.clone();
+                    let tool_called = actor.session.submit_review_called();
+                    let review_to_apply = match &work_task {
+                        Some(work) => {
+                            if let Some(recorded) = recorded {
+                                Some(recorded)
+                            } else if state_marker == RunState::Done {
+                                let doc_text = worktree
+                                    .as_ref()
+                                    .map(|created| read_review_output(&created.path, &work.id))
+                                    .unwrap_or_default();
+                                Some(company::resolve_review_for_run(
+                                    None,
+                                    tool_called,
+                                    &attempt.employee.id,
+                                    reviewer_model.clone(),
+                                    &doc_text,
+                                    now_u64,
+                                ))
+                            } else {
+                                None
+                            }
+                        }
+                        None => None,
+                    };
+                    match (work_task.as_ref(), review_to_apply.as_ref()) {
+                        (Some(work), Some(review)) => {
                             let meta = windagent_workspace::ChangeSetMeta {
                                 source: ChangeSource::Agent,
                                 session_id: Some(session_id.clone()),
@@ -1558,15 +1629,13 @@ impl BackgroundExecutor {
                                     None => Err("company_requires_worktree".to_string()),
                                 }
                             };
-                            match company::apply_review(
+                            match company::finalize_review(
                                 store,
-                                &attempt.task,
+                                &stored_review_task,
                                 &token,
                                 work,
-                                &doc,
-                                &attempt.employee.id,
-                                run.model_ref.clone(),
-                                now_u64,
+                                review,
+                                settings.company.as_ref(),
                                 merge_fut,
                             )
                             .await
@@ -1589,6 +1658,10 @@ impl BackgroundExecutor {
                                     merge_note =
                                         "Review requested changes; work requeued.".to_string();
                                 }
+                                Ok(company::ReviewOutcome::Escalated) => {
+                                    merge_note = "Review escalated to owner.".to_string();
+                                    emit_approvals_changed(&state).await;
+                                }
                                 Ok(company::ReviewOutcome::Failed) => {
                                     merge_note = "Review failed the work.".to_string();
                                 }
@@ -1600,30 +1673,32 @@ impl BackgroundExecutor {
                                 }
                             }
                         }
-                        (Some(work), RunState::Cancelled) => {
-                            let _ = state.scheduler.company_settle_task(
-                                &attempt.task.id,
-                                &token,
-                                TaskState::Ready,
-                                None,
-                                None,
-                                None,
-                            );
-                            let _ = work;
-                        }
-                        (Some(work), _) => {
-                            let _ = state.scheduler.company_settle_task(
-                                &attempt.task.id,
-                                &token,
-                                TaskState::Failed,
-                                None,
-                                None,
-                                None,
-                            );
-                            let _ = state
-                                .scheduler
-                                .company_requeue_reviewed_task(&work.id, &work.brief.clone());
-                        }
+                        (Some(work), None) => match state_marker {
+                            RunState::Cancelled => {
+                                let _ = state.scheduler.company_settle_task(
+                                    &attempt.task.id,
+                                    &token,
+                                    TaskState::Ready,
+                                    None,
+                                    None,
+                                    None,
+                                );
+                                let _ = work;
+                            }
+                            _ => {
+                                let _ = state.scheduler.company_settle_task(
+                                    &attempt.task.id,
+                                    &token,
+                                    TaskState::Failed,
+                                    None,
+                                    None,
+                                    None,
+                                );
+                                let _ = state
+                                    .scheduler
+                                    .company_requeue_reviewed_task(&work.id, &work.brief.clone());
+                            }
+                        },
                         (None, _) => {
                             let _ = state.scheduler.company_settle_task(
                                 &attempt.task.id,
@@ -2048,7 +2123,15 @@ pub(crate) async fn emit_approvals_changed(state: &Arc<HostState>) {
         .list_runs(None, None, Some(RunState::NeedsApproval), 10_000)
         .map(|runs| runs.len() as u64)
         .unwrap_or(0);
-    notifier.notify_approvals_changed(count).await;
+    let company_count = state
+        .scheduler
+        .store()
+        .list_company_approvals()
+        .map(|entries| entries.len() as u64)
+        .unwrap_or(0);
+    notifier
+        .notify_approvals_changed(count.saturating_add(company_count))
+        .await;
 }
 
 /// Discards one registry worktree: git removal, directory deletion, and the

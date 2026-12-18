@@ -281,6 +281,7 @@ fn every_registered_tool_is_in_exactly_one_profile() {
         "spawn_agent",
         "spec_write",
         "submit",
+        "submit_review",
         "todo_write",
         "web_fetch",
         "web_search",

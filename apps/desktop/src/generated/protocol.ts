@@ -1278,10 +1278,13 @@ export interface ApprovalEntry {
   category: PermissionCategory;
   details: string;
   reason: string;
+  requested_by?: string;
+  review_of?: string;
   run_id: string;
   schedule_id?: string;
   session_id?: string;
   since_at_ms: SafeU64;
+  task_id?: string;
 }
 /**
  * Host-to-UI notification: the background approval inbox size changed
@@ -2002,6 +2005,11 @@ export interface CompanyProjectUpsertResult {
  * via the `definition` "CompanySettings".
  */
 export interface CompanySettings {
+  /**
+   * Allows a reviewer whose model equals the author's model. Only
+   * consulted when `require_independent_reviewer` is true.
+   */
+  allow_same_model_review?: boolean;
   default_task_budget_usd?: string;
   enabled?: boolean;
   max_parallel_department_runs?: SafeU64;

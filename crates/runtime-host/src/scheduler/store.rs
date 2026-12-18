@@ -12,11 +12,12 @@ use rusqlite::{Connection, OptionalExtension, TransactionBehavior, params};
 use windagent_protocol::{
     redaction::redact_secrets,
     v3::{
-        ChangeSetId, CompanyTask, CompanyTaskId, Department, DepartmentId, EmployeeId,
-        EmployeeProfile, Goal, GoalId, GoalState, MergeState, ModelRef, PendingApproval, Project,
-        ProjectId, RunDetail, RunId, RunIsolation, RunState, Schedule, ScheduleId, SchedulePolicy,
-        ScheduleTrigger, SessionId, SessionMode, SessionReuse, TaskCheckout, TaskKind, TaskReview,
-        TaskState, WorkspaceId, WorktreeRegistryEntry, WorktreeState,
+        ApprovalEntry, ChangeSetId, CompanyTask, CompanyTaskId, Department, DepartmentId,
+        EmployeeId, EmployeeProfile, Goal, GoalId, GoalState, MergeState, ModelRef,
+        PendingApproval, Project, ProjectId, RunDetail, RunId, RunIsolation, RunState, Schedule,
+        ScheduleId, SchedulePolicy, ScheduleTrigger, SessionId, SessionMode, SessionReuse,
+        TaskCheckout, TaskKind, TaskReview, TaskState, WorkspaceId, WorktreeRegistryEntry,
+        WorktreeState,
     },
 };
 
@@ -196,6 +197,20 @@ CREATE TABLE IF NOT EXISTS company_task_deps (
     PRIMARY KEY (task_id, depends_on_id)
 );
 CREATE INDEX IF NOT EXISTS company_task_deps_depends_on ON company_task_deps(depends_on_id);
+CREATE TABLE IF NOT EXISTS company_approvals (
+    action_key TEXT PRIMARY KEY,
+    run_id TEXT NOT NULL,
+    session_id TEXT,
+    schedule_id TEXT,
+    category TEXT NOT NULL,
+    reason TEXT NOT NULL,
+    details TEXT NOT NULL,
+    task_id TEXT,
+    review_of TEXT,
+    requested_by TEXT,
+    since_at_ms INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS company_approvals_since ON company_approvals(since_at_ms);
 ";
 
 const SCHEDULE_COLUMNS: &str = "id, name, enabled, paused, trigger_kind, trigger_params, \
@@ -2240,6 +2255,92 @@ impl SchedulerStore {
              WHERE id=?1 AND state='review'",
             params![task_id.as_str(), brief],
         )? == 1)
+    }
+
+    /// Guarded review recording for the claimed reviewer run: only when the
+    /// review task is still owned by `(claim_token, reviewer)` and no verdict
+    /// was recorded yet. A second submit matches zero rows.
+    pub fn record_task_review(
+        &self,
+        task_id: &CompanyTaskId,
+        claim_token: &str,
+        reviewer: &EmployeeId,
+        review: &TaskReview,
+    ) -> StoreResult<bool> {
+        let conn = self.lock()?;
+        Ok(conn.execute(
+            "UPDATE company_tasks SET review=?4 \
+             WHERE id=?1 AND state IN ('claimed','in_progress') \
+             AND checkout_claim_token=?2 AND checkout_employee_id=?3 \
+             AND review IS NULL",
+            params![
+                task_id.as_str(),
+                claim_token,
+                reviewer.as_str(),
+                json_text(review),
+            ],
+        )? == 1)
+    }
+
+    /// Stores one owner-facing company approval entry (review escalation).
+    pub fn insert_company_approval(&self, entry: &ApprovalEntry) -> StoreResult<()> {
+        let conn = self.lock()?;
+        conn.execute(
+            "INSERT OR REPLACE INTO company_approvals \
+             (action_key, run_id, session_id, schedule_id, category, reason, details, \
+              task_id, review_of, requested_by, since_at_ms) \
+             VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11)",
+            params![
+                entry.action_key.as_str(),
+                entry.run_id.as_str(),
+                entry.session_id.as_ref().map(SessionId::as_str),
+                entry.schedule_id.as_ref().map(ScheduleId::as_str),
+                enum_text(&entry.category)?,
+                entry.reason.as_str(),
+                entry.details.as_str(),
+                entry.task_id.as_ref().map(CompanyTaskId::as_str),
+                entry.review_of.as_ref().map(CompanyTaskId::as_str),
+                entry.requested_by.as_ref().map(EmployeeId::as_str),
+                to_i64(entry.since_at_ms.get()),
+            ],
+        )?;
+        Ok(())
+    }
+
+    pub fn list_company_approvals(&self) -> StoreResult<Vec<ApprovalEntry>> {
+        let conn = self.lock()?;
+        let mut stmt = conn.prepare(
+            "SELECT action_key, run_id, session_id, schedule_id, category, reason, details, \
+             task_id, review_of, requested_by, since_at_ms \
+             FROM company_approvals ORDER BY since_at_ms, action_key",
+        )?;
+        let rows = stmt.query_map([], |row| {
+            let category_text: String = row.get("category")?;
+            Ok(ApprovalEntry {
+                action_key: row.get("action_key")?,
+                run_id: RunId::new(row.get::<_, String>("run_id")?),
+                session_id: row
+                    .get::<_, Option<String>>("session_id")?
+                    .map(SessionId::new),
+                schedule_id: row
+                    .get::<_, Option<String>>("schedule_id")?
+                    .map(ScheduleId::new),
+                category: parse_company_enum(&category_text)?,
+                reason: row.get("reason")?,
+                details: row.get("details")?,
+                task_id: row
+                    .get::<_, Option<String>>("task_id")?
+                    .map(CompanyTaskId::new),
+                review_of: row
+                    .get::<_, Option<String>>("review_of")?
+                    .map(CompanyTaskId::new),
+                requested_by: row
+                    .get::<_, Option<String>>("requested_by")?
+                    .map(EmployeeId::new),
+                since_at_ms: num(to_u64(row.get::<_, i64>("since_at_ms")?)),
+            })
+        })?;
+        rows.collect::<Result<Vec<_>, _>>().map_err(Into::into)
     }
 
     /// Tasks in `claimed`/`in_progress` whose checkout run row is missing

@@ -335,7 +335,7 @@ async fn approvals_list(ctx: Arc<HostContext>, params: Value) -> HandlerResult {
             1000,
         )
         .map_err(scheduler_error)?;
-    let approvals: Vec<ApprovalEntry> = rows
+    let mut approvals: Vec<ApprovalEntry> = rows
         .iter()
         .filter_map(|row| {
             let pending = row.pending_approval.as_ref()?;
@@ -351,9 +351,22 @@ async fn approvals_list(ctx: Arc<HostContext>, params: Value) -> HandlerResult {
                     u64::try_from(row.started_at_ms.unwrap_or(row.due_at_ms).max(0))
                         .unwrap_or(u64::MAX),
                 ),
+                task_id: None,
+                review_of: None,
+                requested_by: None,
             })
         })
         .collect();
+    approvals.extend(
+        host.scheduler
+            .store()
+            .list_company_approvals()
+            .map_err(|error| {
+                scheduler_error(crate::scheduler::SchedulerError::Internal(
+                    error.to_string(),
+                ))
+            })?,
+    );
     to_value(ApprovalsListResult { approvals })
 }
 

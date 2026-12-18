@@ -10,6 +10,7 @@
 pub mod browser_agent;
 pub mod bundled_skills;
 pub mod checkpoint;
+pub mod company_review;
 pub mod context;
 pub mod exec;
 pub mod external;
@@ -35,6 +36,7 @@ pub mod vm_exec;
 pub mod workflow;
 
 pub use checkpoint::{CapturedCheckpoint, CheckpointService};
+pub use company_review::{CompanyReviewService, ReviewOutcome, SubmittedReview};
 pub use context::{
     CompactionRecord, ContextLogEntry, ReplayedContext, SystemExtraSegments, Thresholds,
     apply_rewound, build_messages, build_messages_from_log, build_system_extra, plan_compaction,

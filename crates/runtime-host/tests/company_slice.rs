@@ -9,15 +9,17 @@ use std::sync::{
     atomic::{AtomicI64, AtomicUsize, Ordering},
 };
 
+use windagent_agent::SubmittedReview;
 use windagent_protocol::v3::{
     Budget, BudgetPeriod, BudgetScope, ChangeSetId, CompanySettings, CompanyStartParams,
-    CompanyTask, CompanyTaskId, DepartmentId, EmployeeId, Goal, GoalId, GoalState, Project,
-    ProjectId, ProjectState, ReviewVerdict, RunId, RunState, SafeU64, TaskCheckout, TaskKind,
-    TaskReview, TaskState, WorkspaceId,
+    CompanyTask, CompanyTaskId, DepartmentId, EmployeeId, Goal, GoalId, GoalState, ModelId,
+    ModelRef, Project, ProjectId, ProjectState, ProviderId, ReviewVerdict, RunId, RunState,
+    SafeU64, TaskCheckout, TaskKind, TaskReview, TaskState, WorkspaceId,
 };
 use windagent_runtime_host::scheduler::company::{
-    ReviewOutcome, apply_review, claimable_task_for_employee, finalize_ceo_plan,
-    parse_employee_marker, validate_company_start,
+    ReviewBinding, ReviewOutcome, apply_review, claimable_task_for_employee, demo_employees,
+    finalize_ceo_plan, finalize_review, parse_employee_marker, resolve_review_for_run,
+    submit_review, validate_company_start,
 };
 use windagent_runtime_host::scheduler::store::SchedulerStore;
 use windagent_runtime_host::scheduler::{Scheduler, SchedulerClock, SchedulerError};
@@ -516,6 +518,10 @@ struct Fixture {
 }
 
 fn fixture(work_assignee: &str) -> Fixture {
+    fixture_with_attempt(work_assignee, 0)
+}
+
+fn fixture_with_attempt(work_assignee: &str, attempt: u64) -> Fixture {
     let dir = tempfile::tempdir().unwrap();
     let store = SchedulerStore::open(&dir.path().join("schedules.sqlite")).unwrap();
     store
@@ -534,6 +540,7 @@ fn fixture(work_assignee: &str) -> Fixture {
     let mut work = task("work-1", TaskKind::Work, TaskState::Review);
     work.assignee = Some(EmployeeId::from(work_assignee));
     work.worktree_id = Some("wt-1".to_string());
+    work.attempt = SafeU64::new(attempt);
     store.insert_task(&work).unwrap();
     let mut review_task = task("review-1", TaskKind::Review, TaskState::Claimed);
     review_task.assignee = Some(EmployeeId::from("reviewer"));
@@ -553,6 +560,56 @@ fn fixture(work_assignee: &str) -> Fixture {
         counter: Arc::new(AtomicUsize::new(0)),
         _dir: dir,
     }
+}
+
+fn model_ref(provider: &str, model: &str) -> ModelRef {
+    ModelRef {
+        provider_id: ProviderId::from(provider),
+        model_id: ModelId::from(model),
+    }
+}
+
+fn review_settings(
+    require_independent_reviewer: bool,
+    allow_same_model_review: bool,
+    rounds: u64,
+) -> CompanySettings {
+    CompanySettings {
+        enabled: true,
+        review_required: true,
+        review_rounds_before_escalation: SafeU64::new(rounds),
+        require_independent_reviewer,
+        allow_same_model_review,
+        ..CompanySettings::default()
+    }
+}
+
+fn binding(fixture: &Fixture, reviewer: &str, reviewer_model: Option<ModelRef>) -> ReviewBinding {
+    ReviewBinding {
+        review_task_id: fixture.review_task.id.clone(),
+        run_id: RunId::from("run-1"),
+        claim_token: "tok".to_string(),
+        reviewer: EmployeeId::from(reviewer),
+        reviewer_model,
+    }
+}
+
+fn submitted(verdict: ReviewVerdict) -> SubmittedReview {
+    SubmittedReview {
+        verdict,
+        criteria: Vec::new(),
+        blocking: vec!["blocking note".to_string()],
+        non_blocking: Vec::new(),
+    }
+}
+
+fn seed_author_model(store: &SchedulerStore, employee_id: &str, model: ModelRef) {
+    let mut profile = demo_employees(0)
+        .into_iter()
+        .find(|employee| employee.id.as_str() == employee_id)
+        .expect("demo employee");
+    profile.model_policy.standard = vec![model];
+    store.upsert_employee(&profile).unwrap();
 }
 
 async fn run_review(fixture: &Fixture, doc_json: &str) -> Result<ReviewOutcome, String> {
@@ -640,7 +697,7 @@ async fn changes_requested_never_merges_and_requeues_work() {
 }
 
 #[tokio::test]
-async fn escalated_review_fails_work_and_pauses_goal_without_merge() {
+async fn escalated_review_parks_work_and_creates_owner_approval_without_merge() {
     let fixture = fixture("eng-1");
     let outcome = run_review(
         &fixture,
@@ -648,20 +705,40 @@ async fn escalated_review_fails_work_and_pauses_goal_without_merge() {
     )
     .await
     .unwrap();
-    assert_eq!(outcome, ReviewOutcome::Failed);
+    assert_eq!(outcome, ReviewOutcome::Escalated);
     assert_eq!(
         fixture.counter.load(Ordering::SeqCst),
         0,
         "merge must not run"
     );
+    // Work stays parked in review for the owner; review task is Done.
     let work = fixture.store.get_task(&fixture.work.id).unwrap().unwrap();
-    assert_eq!(work.state, TaskState::Failed);
+    assert_eq!(work.state, TaskState::Review);
+    let review_task = fixture
+        .store
+        .get_task(&fixture.review_task.id)
+        .unwrap()
+        .unwrap();
+    assert_eq!(review_task.state, TaskState::Done);
+    assert_eq!(
+        review_task.review.expect("review recorded").verdict,
+        ReviewVerdict::Escalated
+    );
     let goal = fixture
         .store
         .get_goal(&GoalId::from("goal-1"))
         .unwrap()
         .unwrap();
-    assert_eq!(goal.state, GoalState::Paused);
+    assert_eq!(goal.state, GoalState::Active);
+    let approvals = fixture.store.list_company_approvals().unwrap();
+    assert_eq!(approvals.len(), 1);
+    let entry = &approvals[0];
+    assert_eq!(entry.task_id, Some(fixture.review_task.id.clone()));
+    assert_eq!(entry.review_of, Some(fixture.work.id.clone()));
+    assert_eq!(entry.requested_by, Some(EmployeeId::from("reviewer")));
+    assert_eq!(entry.run_id, RunId::from("run-1"));
+    assert!(!entry.action_key.is_empty());
+    assert!(entry.details.contains("stuck"), "{}", entry.details);
 }
 
 #[tokio::test]
@@ -687,4 +764,294 @@ async fn maker_cannot_be_own_reviewer() {
         .unwrap()
         .unwrap();
     assert_eq!(review_task.state, TaskState::Failed);
+}
+
+#[tokio::test]
+async fn approved_double_finalize_merges_exactly_once() {
+    let fixture = fixture("eng-1");
+    let approved = "{\"verdict\":\"approved\",\"criteria\":[],\"blocking\":[],\"non_blocking\":[]}";
+    let first = run_review(&fixture, approved).await.unwrap();
+    assert_eq!(
+        first,
+        ReviewOutcome::Merged(Some(ChangeSetId::from("cs-1")))
+    );
+    assert_eq!(fixture.counter.load(Ordering::SeqCst), 1);
+    let second = run_review(&fixture, approved).await.unwrap();
+    assert_eq!(
+        second,
+        ReviewOutcome::Merged(Some(ChangeSetId::from("cs-1")))
+    );
+    assert_eq!(
+        fixture.counter.load(Ordering::SeqCst),
+        1,
+        "second finalize must not merge again"
+    );
+    let work = fixture.store.get_task(&fixture.work.id).unwrap().unwrap();
+    assert_eq!(work.state, TaskState::Done);
+}
+
+async fn finalize_doc(
+    fixture: &Fixture,
+    doc_json: &str,
+    settings: Option<&CompanySettings>,
+) -> Result<ReviewOutcome, String> {
+    let doc = windagent_runtime_host::scheduler::company::parse_review_doc(doc_json)?;
+    let review = TaskReview {
+        reviewer: EmployeeId::from("reviewer"),
+        reviewer_model: None,
+        verdict: doc.verdict,
+        criteria: doc.criteria,
+        blocking: doc.blocking,
+        non_blocking: doc.non_blocking,
+        decided_ms: SafeU64::new(2_000),
+    };
+    let counter = Arc::clone(&fixture.counter);
+    let merge = async move {
+        counter.fetch_add(1, Ordering::SeqCst);
+        Ok(Some(ChangeSetId::from("cs-1")))
+    };
+    finalize_review(
+        &fixture.store,
+        &fixture.review_task,
+        "tok",
+        &fixture.work,
+        &review,
+        settings,
+        merge,
+    )
+    .await
+}
+
+#[tokio::test]
+async fn changes_requested_escalates_at_round_limit_and_custom_round() {
+    // Default 0 is treated as 2: attempt 2 escalates.
+    let fixture = fixture_with_attempt("eng-1", 2);
+    let outcome = finalize_doc(
+        &fixture,
+        "{\"verdict\":\"changes_requested\",\"criteria\":[],\"blocking\":[\"still broken\"],\"non_blocking\":[]}",
+        Some(&review_settings(false, false, 0)),
+    )
+    .await
+    .unwrap();
+    assert_eq!(outcome, ReviewOutcome::Escalated);
+    assert_eq!(fixture.counter.load(Ordering::SeqCst), 0);
+    let work = fixture.store.get_task(&fixture.work.id).unwrap().unwrap();
+    assert_eq!(work.state, TaskState::Review, "work parked in review");
+    let approvals = fixture.store.list_company_approvals().unwrap();
+    assert_eq!(approvals.len(), 1);
+    assert_eq!(
+        approvals[0].requested_by,
+        Some(EmployeeId::from("reviewer"))
+    );
+    assert_eq!(approvals[0].task_id, Some(fixture.review_task.id.clone()));
+    assert_eq!(approvals[0].review_of, Some(fixture.work.id.clone()));
+
+    // Explicit round limit N=1 escalates at attempt 1.
+    let fixture = fixture_with_attempt("eng-1", 1);
+    let outcome = finalize_doc(
+        &fixture,
+        "{\"verdict\":\"changes_requested\",\"criteria\":[],\"blocking\":[\"nope\"],\"non_blocking\":[]}",
+        Some(&review_settings(false, false, 1)),
+    )
+    .await
+    .unwrap();
+    assert_eq!(outcome, ReviewOutcome::Escalated);
+    let work = fixture.store.get_task(&fixture.work.id).unwrap().unwrap();
+    assert_eq!(work.state, TaskState::Review);
+}
+
+#[tokio::test]
+async fn changes_requested_below_round_limit_requeues_with_notes_and_attempt_plus_one() {
+    let fixture = fixture_with_attempt("eng-1", 1);
+    let outcome = finalize_doc(
+        &fixture,
+        "{\"verdict\":\"changes_requested\",\"criteria\":[],\"blocking\":[\"fix edge\"],\"non_blocking\":[]}",
+        Some(&review_settings(false, false, 2)),
+    )
+    .await
+    .unwrap();
+    assert_eq!(outcome, ReviewOutcome::Requeued);
+    assert_eq!(fixture.counter.load(Ordering::SeqCst), 0);
+    let work = fixture.store.get_task(&fixture.work.id).unwrap().unwrap();
+    assert_eq!(work.state, TaskState::Ready);
+    assert_eq!(work.attempt, SafeU64::new(2));
+    assert!(work.brief.contains("fix edge"), "{}", work.brief);
+}
+
+#[tokio::test]
+async fn submit_review_records_once_and_rejects_duplicate_and_stale() {
+    let first_fixture = fixture("eng-1");
+    let settings = review_settings(false, false, 0);
+    let first = submit_review(
+        &first_fixture.store,
+        &binding(&first_fixture, "reviewer", None),
+        &submitted(ReviewVerdict::Approved),
+        &settings,
+        2_000,
+    )
+    .unwrap();
+    assert!(first.applied, "{}", first.reason);
+    assert_eq!(
+        first_fixture
+            .store
+            .get_task(&first_fixture.review_task.id)
+            .unwrap()
+            .unwrap()
+            .review
+            .expect("review recorded")
+            .verdict,
+        ReviewVerdict::Approved
+    );
+    let second = submit_review(
+        &first_fixture.store,
+        &binding(&first_fixture, "reviewer", None),
+        &submitted(ReviewVerdict::Approved),
+        &settings,
+        2_001,
+    )
+    .unwrap();
+    assert!(!second.applied);
+    assert_eq!(second.reason, "already decided");
+
+    // Stale claim token refuses without recording a verdict.
+    let stale_fixture = fixture("eng-1");
+    let mut stale_binding = binding(&stale_fixture, "reviewer", None);
+    stale_binding.claim_token = "old-token".to_string();
+    let stale = submit_review(
+        &stale_fixture.store,
+        &stale_binding,
+        &submitted(ReviewVerdict::Approved),
+        &settings,
+        2_000,
+    )
+    .unwrap();
+    assert!(!stale.applied);
+    assert_eq!(stale.reason, "stale claim token");
+    assert!(
+        stale_fixture
+            .store
+            .get_task(&stale_fixture.review_task.id)
+            .unwrap()
+            .unwrap()
+            .review
+            .is_none()
+    );
+
+    // Non-claimant and missing review task refuse.
+    let not_claimant = submit_review(
+        &stale_fixture.store,
+        &binding(&stale_fixture, "other", None),
+        &submitted(ReviewVerdict::Approved),
+        &settings,
+        2_000,
+    )
+    .unwrap();
+    assert!(!not_claimant.applied);
+    assert_eq!(not_claimant.reason, "not claimant");
+
+    let mut missing_binding = binding(&stale_fixture, "reviewer", None);
+    missing_binding.review_task_id = CompanyTaskId::from("missing");
+    let missing = submit_review(
+        &stale_fixture.store,
+        &missing_binding,
+        &submitted(ReviewVerdict::Approved),
+        &settings,
+        2_000,
+    )
+    .unwrap();
+    assert!(!missing.applied);
+    assert_eq!(missing.reason, "review task not found");
+}
+
+#[test]
+fn submit_review_maker_checker_and_same_model_matrix() {
+    // Maker != checker: author == reviewer refused when independent review is required.
+    let maker_fixture = fixture("reviewer");
+    let independent = review_settings(true, false, 0);
+    let refused = submit_review(
+        &maker_fixture.store,
+        &binding(&maker_fixture, "reviewer", None),
+        &submitted(ReviewVerdict::Approved),
+        &independent,
+        2_000,
+    )
+    .unwrap();
+    assert!(!refused.applied);
+    assert_eq!(refused.reason, "maker cannot review own work");
+
+    // Same model: refused by default, allowed when allow_same_model_review is on.
+    let same_model = model_ref("mock", "same-model");
+    let same_fixture = fixture("eng-1");
+    seed_author_model(&same_fixture.store, "eng-1", same_model.clone());
+    let refused = submit_review(
+        &same_fixture.store,
+        &binding(&same_fixture, "reviewer", Some(same_model.clone())),
+        &submitted(ReviewVerdict::Approved),
+        &independent,
+        2_000,
+    )
+    .unwrap();
+    assert!(!refused.applied);
+    assert_eq!(
+        refused.reason,
+        "same model review refused; escalate or enable allow_same_model_review"
+    );
+
+    let allowed_fixture = fixture("eng-1");
+    seed_author_model(&allowed_fixture.store, "eng-1", same_model.clone());
+    let allowed = submit_review(
+        &allowed_fixture.store,
+        &binding(&allowed_fixture, "reviewer", Some(same_model.clone())),
+        &submitted(ReviewVerdict::Approved),
+        &review_settings(true, true, 0),
+        2_000,
+    )
+    .unwrap();
+    assert!(allowed.applied, "{}", allowed.reason);
+
+    // require_independent_reviewer=false disables both checks (Phase 1 behaviour).
+    let disabled_fixture = fixture("reviewer");
+    let disabled = submit_review(
+        &disabled_fixture.store,
+        &binding(
+            &disabled_fixture,
+            "reviewer",
+            Some(model_ref("mock", "same")),
+        ),
+        &submitted(ReviewVerdict::Approved),
+        &review_settings(false, false, 0),
+        2_000,
+    )
+    .unwrap();
+    assert!(disabled.applied, "{}", disabled.reason);
+}
+
+#[test]
+fn resolve_review_falls_back_to_json_only_when_tool_unused() {
+    let reviewer = EmployeeId::from("reviewer");
+    let approved = "{\"verdict\":\"approved\",\"criteria\":[],\"blocking\":[],\"non_blocking\":[]}";
+    let from_json = resolve_review_for_run(None, false, &reviewer, None, approved, 10);
+    assert_eq!(from_json.verdict, ReviewVerdict::Approved);
+
+    // Tool was called (even refused): valid JSON must not be trusted.
+    let tool_refused = resolve_review_for_run(None, true, &reviewer, None, approved, 10);
+    assert_eq!(tool_refused.verdict, ReviewVerdict::ChangesRequested);
+
+    // Malformed JSON still becomes changes_requested.
+    let malformed = resolve_review_for_run(None, false, &reviewer, None, "not json", 10);
+    assert_eq!(malformed.verdict, ReviewVerdict::ChangesRequested);
+
+    // Recorded tool verdict wins over the artifact.
+    let recorded = TaskReview {
+        reviewer: reviewer.clone(),
+        reviewer_model: None,
+        verdict: ReviewVerdict::Escalated,
+        criteria: Vec::new(),
+        blocking: vec!["stuck".to_string()],
+        non_blocking: Vec::new(),
+        decided_ms: SafeU64::new(55),
+    };
+    let from_tool =
+        resolve_review_for_run(Some(recorded.clone()), false, &reviewer, None, approved, 10);
+    assert_eq!(from_tool, recorded);
 }
