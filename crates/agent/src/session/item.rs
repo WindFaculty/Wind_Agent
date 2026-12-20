@@ -138,29 +138,38 @@ impl Item {
     }
 
     /// Bytes this item contributes to the model context with `File` blocks
-    /// counted at their rendered content size (M4 P1.2): a file attachment
-    /// renders the whole file (or range) into the request, so counting only
-    /// the path understates the request and delays compaction. Falls back to
-    /// the path length when the file cannot be read.
+    /// counted at their rendered content size and `Note` capped by the same
+    /// policy-aware CT1 limit used by `render_messages` (M4 P1.2): a file
+    /// attachment renders the whole file (or range) into the request, so
+    /// counting only the path understates the request and delays compaction;
+    /// a large note is stored verbatim but rendered head+tail, so counting the
+    /// full text overstates it. Falls back to the path length when the file
+    /// cannot be read.
     #[must_use]
     pub fn context_bytes_with_workspace(
         &self,
         workspace: &windagent_workspace::registry::Workspace,
         policy: &crate::context::ContextPolicy,
     ) -> u64 {
-        let Self::UserMessage { content, .. } = self else {
-            return self.context_bytes();
-        };
-        let rendered: usize = content
-            .iter()
-            .map(|block| match block {
-                ContentBlock::Text { text } => text.len(),
-                ContentBlock::File { path, range } => {
-                    rendered_file_bytes(workspace, path, *range, policy)
-                }
-            })
-            .sum();
-        u64::try_from(rendered).unwrap_or(u64::MAX)
+        match self {
+            Self::UserMessage { content, .. } => {
+                let rendered: usize = content
+                    .iter()
+                    .map(|block| match block {
+                        ContentBlock::Text { text } => text.len(),
+                        ContentBlock::File { path, range } => {
+                            rendered_file_bytes(workspace, path, *range, policy)
+                        }
+                    })
+                    .sum();
+                u64::try_from(rendered).unwrap_or(u64::MAX)
+            }
+            Self::Note { text, .. } => {
+                u64::try_from(crate::context::render_note_len(text, policy.max_note_bytes))
+                    .unwrap_or(u64::MAX)
+            }
+            _ => self.context_bytes(),
+        }
     }
 
     /// Bytes this item contributes to the model context, used by the token
@@ -224,8 +233,8 @@ fn user_preview(content: &[ContentBlock]) -> String {
 
 /// Rendered size of one `File` block: the text `render_file` in `context`
 /// would emit (content plus the `<untrusted>` wrapper, already capped by the
-/// CT1 attachment limit), or a path-sized placeholder for binary/unreadable
-/// files.
+/// CT1 attachment limit), or the placeholder text length for binary/unreadable
+/// files and for resolve errors.
 fn rendered_file_bytes(
     workspace: &windagent_workspace::registry::Workspace,
     path: &str,

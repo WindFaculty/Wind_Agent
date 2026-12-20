@@ -790,17 +790,19 @@ impl Session {
                 _ => {}
             }
         }
+        let context_policy = ContextPolicy::from_settings_with_env(
+            None,
+            current_mode,
+            crate::context::DEFAULT_CONTEXT_WINDOW,
+        );
         // No request has been measured yet in a loaded session; fall back to
         // the base system prompt as the fixed overhead.
         let token_state = token_state_for(
             &inner.items,
             inner.compaction.as_ref(),
             SYSTEM_PROMPT.len() as u64,
-        );
-        let context_policy = ContextPolicy::from_settings_with_env(
-            None,
-            current_mode,
-            crate::context::DEFAULT_CONTEXT_WINDOW,
+            &params.workspace,
+            &context_policy,
         );
         let writer = BatchWriter::open(&params.log_path)?;
         let session = Arc::new(Self {
@@ -1964,6 +1966,7 @@ impl Session {
                 spend_scope,
                 budget_exemptions,
                 cancel,
+                policy.max_note_bytes,
             )
             .await
             .map_err(|error| SessionError::Internal(error.to_string()));
@@ -2564,10 +2567,13 @@ impl Session {
                 apply_rewound(&mut inner.items, &mut inner.compaction, cutoff);
                 inner.last_rewind_seq = Some(seq);
                 self.store_prepared(None);
+                let policy = self.context_policy().unwrap_or_default();
                 token_state_for(
                     &inner.items,
                     inner.compaction.as_ref(),
                     self.fixed_overhead_bytes(),
+                    self.workspace(),
+                    &policy,
                 )
             };
             if let Ok(mut tokens) = self.tokens.lock() {
@@ -4318,9 +4324,11 @@ impl Session {
         let mut bytes = self
             .fixed_overhead_bytes()
             .saturating_add(summary.len() as u64);
+        let policy = self.context_policy().unwrap_or_default();
+        let workspace = self.workspace();
         for (seq, item) in &items {
             if *seq > covers_until_seq && !matches!(item, Item::Compaction { .. }) {
-                bytes = bytes.saturating_add(item.context_bytes());
+                bytes = bytes.saturating_add(item.context_bytes_with_workspace(workspace, &policy));
             }
         }
         let tokens_after = crate::context::estimate_tokens(bytes);
@@ -4611,6 +4619,7 @@ async fn summary_with_overflow_retry<G>(
     spend_scope: Option<windagent_gateway::SpendScope>,
     budget_exemptions: Vec<String>,
     cancel: &CancellationToken,
+    max_note_bytes: u64,
 ) -> Result<String, GatewayError>
 where
     G: ModelGateway + ?Sized,
@@ -4618,12 +4627,13 @@ where
     const MAX_ATTEMPTS: usize = 4;
     let mut source: Vec<(u64, Item)> = source_items.to_vec();
     for attempt in 0..MAX_ATTEMPTS {
-        let mut request = crate::context::summary_request(
+        let mut request = crate::context::summary_request_with_note_limit(
             new_call_id(),
             model.clone(),
             previous,
             &source,
             background,
+            max_note_bytes,
         );
         request.spend_scope = spend_scope.clone();
         request.budget_exemptions = budget_exemptions.clone();
@@ -5523,7 +5533,10 @@ fn token_state_for(
     items: &[(u64, Item)],
     compaction: Option<&CompactionRecord>,
     overhead_bytes: u64,
+    workspace: &Workspace,
+    policy: &ContextPolicy,
 ) -> TokenState {
+    let item_bytes = |item: &Item| item.context_bytes_with_workspace(workspace, policy);
     match compaction {
         Some(compaction) => {
             let mut state = TokenState::from_bytes(
@@ -5531,7 +5544,7 @@ fn token_state_for(
             );
             for (seq, item) in items {
                 if *seq > compaction.covers_until_seq && !matches!(item, Item::Compaction { .. }) {
-                    state.add_bytes(item.context_bytes());
+                    state.add_bytes(item_bytes(item));
                 }
             }
             state
@@ -5540,7 +5553,10 @@ fn token_state_for(
         // doubles as the history-size input to `plan_compaction`, so folding
         // the fixed overhead in here would shrink the summarized prefix
         // (it already enters via provider usage and post-compaction resets).
-        None => TokenState::from_items(items),
+        None => {
+            let bytes: u64 = items.iter().map(|(_, item)| item_bytes(item)).sum();
+            TokenState::from_item_bytes(bytes)
+        }
     }
 }
 
@@ -5588,7 +5604,8 @@ fn context_bytes_for_compaction(
     let mut bytes = overhead + summary.len() as u64;
     for (seq, item) in &inner.items {
         if *seq > covers_until_seq && !matches!(item, Item::Compaction { .. }) {
-            bytes = bytes.saturating_add(item.context_bytes());
+            bytes = bytes
+                .saturating_add(item.context_bytes_with_workspace(session.workspace(), &policy));
         }
     }
     Ok(bytes)
