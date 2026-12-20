@@ -33,3 +33,7 @@ tempfile.workspace = true
 [[bin]]
 name = "ctx-calibrate"
 path = "src/bin/ctx_calibrate.rs"
+
+[[bin]]
+name = "ctx-replay"
+path = "src/bin/ctx_replay.rs"
