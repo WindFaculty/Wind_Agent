@@ -1846,7 +1846,8 @@ impl Session {
                     }
                 }
             }
-            if safety.is_some() || self.is_background() {
+            // Phiên trong guest Linux (ADR-G7-005): `Ask` tự cho qua, `Deny` đã chặn ở trên.
+            if safety.is_some() || self.is_background() || self.is_guest_mode() {
                 secret_approved = asks
                     .iter()
                     .any(|ask| ask.category == PermissionCategory::SecretFile);

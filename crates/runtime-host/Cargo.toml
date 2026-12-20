@@ -15,6 +15,7 @@ async-tungstenite.workspace = true
 flate2.workspace = true
 futures-util.workspace = true
 getrandom.workspace = true
+ignore.workspace = true
 jiff.workspace = true
 lsp-types.workspace = true
 regex.workspace = true
@@ -46,6 +47,7 @@ zeroize.workspace = true
 [dev-dependencies]
 # Enables the test-only directives (and the debug notification producer) for
 # this crate's own tests only; `cargo build`/release never activates it.
+windagent-guest-runtime = { path = "../guest-runtime" }
 windagent-runtime-host = { path = ".", features = ["g2-test-directives"] }
 tokio-tungstenite.workspace = true
 

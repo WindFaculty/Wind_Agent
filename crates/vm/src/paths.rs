@@ -24,6 +24,11 @@ pub const NVX_PINNED_REV: &str = "e4854584a9a4";
 /// Tên thư mục gói nvx đã ghim dưới `<data_root>/runtime/`.
 pub const NVX_PACKAGE_DIRNAME: &str = "nvx-v0.1.0-dev.e4854584a9a4";
 
+/// Tệp đĩa của một phiên G6 (mỗi phiên một VM).
+pub const SESSION_DISK_FILE: &str = "scratch.img";
+/// Tệp đĩa cố định của máy ảo dùng chung (ADR-G7-004): `vms/<vm>/disk.img`.
+pub const AGENT_VM_DISK_FILE: &str = "disk.img";
+
 /// Gốc dữ liệu máy ảo + vị trí gói nvx đã ghim.
 #[derive(Debug, Clone)]
 pub struct VmRoot {
@@ -94,8 +99,26 @@ impl VmRoot {
         self.data_root.join("sessions")
     }
 
+    /// Thư mục dữ liệu các máy ảo dùng chung (ADR-G7-004): `vms/<tên>/`.
+    #[must_use]
+    pub fn vms_dir(&self) -> PathBuf {
+        self.data_root.join("vms")
+    }
+
     pub fn session_paths(&self, session_id: &str) -> VmResult<SessionPaths> {
         SessionPaths::new(self.clone(), session_id)
+    }
+
+    /// Đường dẫn máy ảo dùng chung tên `name` (`vms/<name>/`), cùng bố cục
+    /// thư mục với một phiên (`scratch.img`, `vm/`, `saved-vm.json`, ...).
+    pub fn agent_vm_paths(&self, name: &str) -> VmResult<SessionPaths> {
+        SessionPaths::with_base(
+            self.clone(),
+            self.vms_dir(),
+            name,
+            "tên máy ảo",
+            AGENT_VM_DISK_FILE,
+        )
     }
 
     /// Gói nvx có sẵn sàng trên đĩa không (kiểm tra tệp tối thiểu).
@@ -112,25 +135,49 @@ impl VmRoot {
 #[derive(Debug, Clone)]
 pub struct SessionPaths {
     root: VmRoot,
+    /// Thư mục cha chứa `<session_id>/` (`sessions/` hoặc `vms/`).
+    base: PathBuf,
     session_id: String,
+    /// Tên tệp đĩa trong thư mục này: `scratch.img` (G6) hoặc `disk.img` (G7).
+    disk_file: &'static str,
 }
 
 impl SessionPaths {
     pub fn new(root: VmRoot, session_id: &str) -> VmResult<Self> {
+        let base = root.sessions_dir();
+        Self::with_base(root, base, session_id, "mã phiên", SESSION_DISK_FILE)
+    }
+
+    /// Dựng đường dẫn dưới một thư mục cha bất kỳ (dùng cho `vms/<tên>/`).
+    pub fn with_base(
+        root: VmRoot,
+        base: PathBuf,
+        session_id: &str,
+        kind: &'static str,
+        disk_file: &'static str,
+    ) -> VmResult<Self> {
         if !valid_session_id(session_id) {
             return Err(VmError::invalid(format!(
-                "mã phiên không hợp lệ: {session_id:?} (chỉ chữ, số, '-' và '_', không chứa '..')"
+                "{kind} không hợp lệ: {session_id:?} (chỉ chữ, số, '-' và '_', không chứa '..')"
             )));
         }
         Ok(Self {
             root,
+            base,
             session_id: session_id.to_string(),
+            disk_file,
         })
     }
 
     #[must_use]
     pub fn root(&self) -> &VmRoot {
         &self.root
+    }
+
+    /// Thư mục cha chứa thư mục của máy/phiên này.
+    #[must_use]
+    pub fn base_dir(&self) -> &Path {
+        &self.base
     }
 
     #[must_use]
@@ -140,7 +187,7 @@ impl SessionPaths {
 
     #[must_use]
     pub fn dir(&self) -> PathBuf {
-        self.root.sessions_dir().join(&self.session_id)
+        self.base.join(&self.session_id)
     }
 
     /// Thư mục chia sẻ duy nhất ↔ guest `/work`.
@@ -149,9 +196,11 @@ impl SessionPaths {
         self.dir().join("work")
     }
 
+    /// Tệp đĩa của phiên/máy ảo (`scratch.img` với phiên G6, `disk.img` với
+    /// máy ảo dùng chung G7).
     #[must_use]
     pub fn scratch_img(&self) -> PathBuf {
-        self.dir().join("scratch.img")
+        self.dir().join(self.disk_file)
     }
 
     #[must_use]
@@ -184,7 +233,7 @@ impl SessionPaths {
     /// Tạo cây thư mục phiên với thư mục riêng tư (chỉ chủ sở hữu) để
     /// `saved-vm.json` thừa hưởng ACL khi bọc DPAPI không khả dụng.
     pub fn create_dirs(&self) -> VmResult<()> {
-        std::fs::create_dir_all(self.root.sessions_dir())?;
+        std::fs::create_dir_all(&self.base)?;
         nvx::host::vm::create_private_dir(&self.dir())?;
         std::fs::create_dir_all(self.work_dir())?;
         Ok(())
@@ -241,5 +290,25 @@ mod tests {
             PathBuf::from(r"D:\Root_Agent\sessions\s-1\work")
         );
         assert!(root.session_paths("../x").is_err());
+    }
+
+    #[test]
+    fn agent_vm_paths_nam_trong_vms_va_chan_ten_xau() {
+        let root = VmRoot::new(PathBuf::from(r"D:\Root_Agent"));
+        assert_eq!(root.vms_dir(), PathBuf::from(r"D:\Root_Agent\vms"));
+        let paths = root.agent_vm_paths("default").expect("valid");
+        assert_eq!(paths.dir(), PathBuf::from(r"D:\Root_Agent\vms\default"));
+        assert_eq!(
+            paths.scratch_img(),
+            PathBuf::from(r"D:\Root_Agent\vms\default\disk.img")
+        );
+        assert_eq!(
+            paths.saved_vm_json(),
+            PathBuf::from(r"D:\Root_Agent\vms\default\saved-vm.json")
+        );
+        assert_eq!(paths.base_dir(), root.vms_dir().as_path());
+        assert!(root.agent_vm_paths("../x").is_err());
+        assert!(root.agent_vm_paths("a/b").is_err());
+        assert!(root.agent_vm_paths("").is_err());
     }
 }

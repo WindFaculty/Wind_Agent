@@ -522,6 +522,11 @@ fn m2_host_settings_round_trip_all_new_fields() {
             mode: SandboxMode::JobOnly,
         }),
         vm: Some(windagent_protocol::v3::VmSettings::default()),
+        agent_vm: Some(AgentVmSettings {
+            processors: SafeU64::new(2),
+            memory_mib: SafeU64::new(4096),
+            disk_gib: SafeU64::new(32),
+        }),
         ui_layout: Some("{\"panels\":[1,2]}".to_string()),
         skills: None,
         mcp_servers: None,
@@ -1093,6 +1098,7 @@ fn m3a_host_settings_defaults_round_trip_and_backward_compat() {
             mode: SandboxMode::Restricted,
         }),
         vm: None,
+        agent_vm: None,
         ui_layout: None,
         skills: Some(SkillsSettings {
             states: vec![SkillStateEntry {

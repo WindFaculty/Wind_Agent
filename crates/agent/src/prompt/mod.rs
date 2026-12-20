@@ -35,6 +35,16 @@ Phiên này chạy trong một máy ảo Linux. `run_command` chạy bằng `/bi
 - Chạy test bằng `run_tests` theo tệp hoặc tên (`path`/`name`/`scope`) thay vì tự ghép lệnh; đọc dòng `TESTS:` và các dòng `FAILED` trong kết quả thay vì cả log.
 - Trước khi sửa, viết probe tái hiện dưới `/tmp` rồi chạy `run_probe` để thấy nó đỏ trên cây pristine; sau khi sửa chạy lại `run_probe` (kỳ vọng mặc định) để thấy đỏ trên pristine và xanh trên cây hiện tại trước khi kết luận.";
 
+const GUEST_LINUX_INSTRUCTIONS: &str = "\
+## Chế độ Normal · Runtime trong máy ảo Linux (root)
+
+Toàn bộ runtime agent đang chạy trực tiếp bên trong máy ảo Linux với quyền root tại thư mục workspace của phiên.
+- `run_command` chạy trực tiếp bằng `/bin/bash` với quyền root, không có sandbox Windows và không tốn vòng đồng bộ host↔VM; không hỗ trợ `pwsh`/`cmd`.
+- Ưu tiên tool tệp native (`read_file`, `edit`, `apply_patch`, `write_file`, `grep`, `glob`, `list_dir`, `search_symbol`) để đọc và sửa mã nguồn sạch sẽ, có kiểm soát phiên bản.
+- Tệp tạm/probe có thể ghi trực tiếp dưới `/tmp` hoặc `/var/tmp` bằng `write_file`/`read_file` hoặc `run_command`.
+- Luôn đọc dòng `exit code:` của `run_command`; không pipe qua `tail`/`head` mà thiếu `set -o pipefail`.
+- Các tính năng chỉ có trên Windows host (trình duyệt Edge thật, LSP Windows, Windows Credential Manager) đã được tắt trong guest; không gọi chúng.";
+
 const PLAN_MODE_INSTRUCTIONS: &str = "\
 ## Chế độ hiện tại: Plan mode (chỉ đọc)
 
@@ -88,8 +98,10 @@ Finish pipeline có thể trả: `Submit gate (autonomous)` một lần, `Workfl
 - Spec là mục tiêu, `todo_write` là bước đang làm: đổi trạng thái bằng bản vá ngắn, đúng một `in_progress`. Không nói PASS trước khi chạy xong và đọc exit code.
 - Không nhắc khối `<workflow>` hay `<budget>` cho người dùng.";
 
-fn environment_instructions(in_vm: bool) -> &'static str {
-    if in_vm {
+fn environment_instructions(in_vm: bool, in_guest: bool) -> &'static str {
+    if in_guest {
+        GUEST_LINUX_INSTRUCTIONS
+    } else if in_vm {
         VM_INSTRUCTIONS
     } else if crate::exec::default_shell() == crate::exec::Shell::Bash {
         BASH_INSTRUCTIONS
@@ -98,14 +110,17 @@ fn environment_instructions(in_vm: bool) -> &'static str {
     }
 }
 
-/// Autonomous vẫn nhận hướng dẫn môi trường như Normal (VM/Bash/Windows),
+/// Autonomous vẫn nhận hướng dẫn môi trường như Normal (Guest/VM/Bash/Windows),
 /// nối thêm [`AUTONOMOUS_INSTRUCTIONS`]. Mỗi biến thể môi trường dựng một
 /// lần trong `OnceLock` để giữ nguyên chữ ký `&'static str` của caller.
-fn autonomous_with_environment(in_vm: bool) -> &'static str {
+fn autonomous_with_environment(in_vm: bool, in_guest: bool) -> &'static str {
+    static GUEST_AUTONOMOUS: OnceLock<String> = OnceLock::new();
     static VM_AUTONOMOUS: OnceLock<String> = OnceLock::new();
     static BASH_AUTONOMOUS: OnceLock<String> = OnceLock::new();
     static WINDOWS_AUTONOMOUS: OnceLock<String> = OnceLock::new();
-    let (environment, slot) = if in_vm {
+    let (environment, slot) = if in_guest {
+        (GUEST_LINUX_INSTRUCTIONS, &GUEST_AUTONOMOUS)
+    } else if in_vm {
         (VM_INSTRUCTIONS, &VM_AUTONOMOUS)
     } else if crate::exec::default_shell() == crate::exec::Shell::Bash {
         (BASH_INSTRUCTIONS, &BASH_AUTONOMOUS)
@@ -118,20 +133,27 @@ fn autonomous_with_environment(in_vm: bool) -> &'static str {
 
 /// Mode-specific system prompt instructions injected into the `mode_instructions`
 /// segment of [`crate::context::build_system_extra`] (DES-G5-201).
-///
-/// `is_reviewer` chỉ đúng với phiên con chỉ đọc do `spawn_agent` tạo trong
-/// Plan mode (xem [`REVIEWER_INSTRUCTIONS`]); Plan mode thường giữ nguyên
-/// văn bản cũ. Autonomous nhận hướng dẫn môi trường cộng
-/// [`AUTONOMOUS_INSTRUCTIONS`]; Normal giữ nguyên văn bản cũ.
 #[must_use]
 pub fn mode_instructions(
     mode: SessionMode,
     in_vm: bool,
     is_reviewer: bool,
 ) -> Option<&'static str> {
+    mode_instructions_with_guest(mode, in_vm, false, is_reviewer)
+}
+
+/// Biến thể có thêm cờ `in_guest` khi runtime chạy trực tiếp trong máy ảo Linux
+/// qua `windagent-guest-runtime` (ADR-G7-005).
+#[must_use]
+pub fn mode_instructions_with_guest(
+    mode: SessionMode,
+    in_vm: bool,
+    in_guest: bool,
+    is_reviewer: bool,
+) -> Option<&'static str> {
     match mode {
-        SessionMode::Normal => Some(environment_instructions(in_vm)),
-        SessionMode::Autonomous => Some(autonomous_with_environment(in_vm)),
+        SessionMode::Normal => Some(environment_instructions(in_vm, in_guest)),
+        SessionMode::Autonomous => Some(autonomous_with_environment(in_vm, in_guest)),
         SessionMode::Plan => Some(if is_reviewer {
             REVIEWER_INSTRUCTIONS
         } else {

@@ -181,6 +181,58 @@ impl VmSpec {
     }
 }
 
+/// Tên mặc định của máy ảo dùng chung (ADR-G7-004).
+pub const AGENT_VM_DEFAULT_NAME: &str = "default";
+/// Kích thước đĩa mặc định của máy ảo dùng chung (GiB, tệp thưa).
+pub const AGENT_VM_DEFAULT_DISK_GIB: u64 = 32;
+
+/// Đặc tả máy ảo dùng chung nhiều agent (ADR-G7-004): 2 vCPU, 4 GiB RAM,
+/// đĩa cố định 32 GiB (tệp thưa), root trong guest, mạng mặc định.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AgentVmSpec {
+    pub processors: u32,
+    pub memory_mib: u64,
+    /// Dung lượng tệp đĩa cố định của máy ảo (GiB, tệp thưa). Không tự nới;
+    /// chỉ đổi qua thao tác `resize_disk` tường minh.
+    pub disk_gib: u64,
+}
+
+impl Default for AgentVmSpec {
+    fn default() -> Self {
+        Self {
+            processors: 2,
+            memory_mib: 4096,
+            disk_gib: AGENT_VM_DEFAULT_DISK_GIB,
+        }
+    }
+}
+
+impl AgentVmSpec {
+    /// Kiểm tra cơ bản (dùng chung luật với [`VmSpec::validate`]).
+    pub fn validate(&self) -> Result<(), String> {
+        self.vm_spec().validate()
+    }
+
+    /// Đặc tả máy ảo NVX dựng từ đặc tả AgentVm: root bật, mạng mặc định;
+    /// cổng guestd do tầng host cấp lúc boot (xem `AgentVmService`).
+    #[must_use]
+    pub fn vm_spec(&self) -> VmSpec {
+        VmSpec {
+            processors: self.processors,
+            memory_mib: self.memory_mib,
+            scratch_gib: self.disk_gib,
+            root_workload: true,
+            network: VmNetworkPreset::Default,
+            ..VmSpec::default()
+        }
+    }
+
+    #[must_use]
+    pub fn disk_bytes(&self) -> u64 {
+        self.disk_gib * 1024 * 1024 * 1024
+    }
+}
+
 /// Trạng thái một máy ảo nhìn từ host.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -337,6 +389,26 @@ mod tests {
         assert_eq!(loaded.online_processors, None);
         assert!(loaded.autoscale_cpu);
         assert!(loaded.autoscale_memory);
+    }
+
+    #[test]
+    fn agent_vm_spec_mac_dinh_dung_yeu_cau_g7() {
+        let spec = AgentVmSpec::default();
+        assert_eq!(spec.processors, 2);
+        assert_eq!(spec.memory_mib, 4096);
+        assert_eq!(spec.disk_gib, 32);
+        assert_eq!(spec.disk_bytes(), 32 * 1024 * 1024 * 1024);
+        assert!(spec.validate().is_ok());
+        let vm = spec.vm_spec();
+        assert_eq!(vm.scratch_gib, 32);
+        assert!(vm.root_workload);
+        assert_eq!(vm.network, VmNetworkPreset::Default);
+        assert!(vm.guestd_port.is_none());
+        let bad = AgentVmSpec {
+            disk_gib: 0,
+            ..AgentVmSpec::default()
+        };
+        assert!(bad.validate().is_err());
     }
 
     #[test]

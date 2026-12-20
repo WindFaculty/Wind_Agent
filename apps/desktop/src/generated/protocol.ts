@@ -21,6 +21,20 @@ export type AcpInstallMethod = "binary" | "npx" | "uvx";
  */
 export type AcpAgentSource = "preset" | "registry" | "user";
 /**
+ * Trạng thái máy ảo của một phiên.
+ *
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "VmState".
+ */
+export type VmState = "creating" | "running" | "stopped" | "attaching" | "error" | "not_created";
+/**
+ * Trạng thái build template nền "agent base".
+ *
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "AgentVmTemplateState".
+ */
+export type AgentVmTemplateState = "missing" | "building" | "ready" | "failed";
+/**
  * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
  * via the `definition` "AgentsListResult".
  */
@@ -364,6 +378,13 @@ export type ClientMethod =
   | "vm/terminal_write"
   | "vm/terminal_resize"
   | "vm/terminal_close"
+  | "agent_vm/status"
+  | "agent_vm/start"
+  | "agent_vm/stop"
+  | "agent_vm/set_resources"
+  | "agent_vm/resize_disk"
+  | "agent_vm/build_template"
+  | "agent_vm/cleanup"
   | "company/start"
   | "company/org/get"
   | "company/task/list"
@@ -1144,13 +1165,6 @@ export type VmFileChangeKind = "added" | "modified" | "deleted";
  */
 export type VmConflictChoice = "host" | "guest";
 /**
- * Trạng thái máy ảo của một phiên.
- *
- * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
- * via the `definition` "VmState".
- */
-export type VmState = "creating" | "running" | "stopped" | "attaching" | "error" | "not_created";
-/**
  * Bên đang giữ quyền điều khiển (nhập liệu) màn hình máy ảo.
  *
  * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
@@ -1412,6 +1426,164 @@ export interface AgentInfo {
   command: string;
   enabled: boolean;
   name: string;
+  version?: string;
+}
+/**
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "AgentVmBuildTemplateParams".
+ */
+export interface AgentVmBuildTemplateParams {}
+/**
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "AgentVmCleanupParams".
+ */
+export interface AgentVmCleanupParams {
+  name?: string;
+  older_than_s?: SafeU64;
+}
+/**
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "AgentVmCleanupResult".
+ */
+export interface AgentVmCleanupResult {
+  removed: SafeU64;
+}
+/**
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "AgentVmResizeDiskParams".
+ */
+export interface AgentVmResizeDiskParams {
+  /**
+   * Dung lượng mới (GiB); chỉ nới được, không thu nhỏ.
+   */
+  disk_gib: number;
+  name?: string;
+}
+/**
+ * Dung lượng một phiên đang nằm trong máy ảo dùng chung.
+ *
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "AgentVmSessionUsage".
+ */
+export interface AgentVmSessionUsage {
+  session_id: string;
+  used_bytes: SafeU64;
+}
+/**
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "AgentVmSetResourcesParams".
+ */
+export interface AgentVmSetResourcesParams {
+  memory_mib?: SafeU64;
+  name?: string;
+  processors?: SafeU64;
+}
+/**
+ * Cấu hình mặc định của máy ảo dùng chung trong `HostSettings`.
+ *
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "AgentVmSettings".
+ */
+export interface AgentVmSettings {
+  /**
+   * Dung lượng tệp đĩa cố định (GiB, mặc định 32, tệp thưa).
+   */
+  disk_gib: number;
+  /**
+   * RAM boot (MiB, mặc định 4096, bội 128).
+   */
+  memory_mib: number;
+  /**
+   * Số vCPU tối đa (mặc định 2; chọn 1, 2, 4 hoặc 8 như VM phiên).
+   */
+  processors: number;
+}
+/**
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "AgentVmStartParams".
+ */
+export interface AgentVmStartParams {
+  disk_gib?: SafeU64;
+  memory_mib?: SafeU64;
+  name?: string;
+  processors?: SafeU64;
+}
+/**
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "AgentVmStatusParams".
+ */
+export interface AgentVmStatusParams {
+  /**
+   * Tên máy ảo dùng chung; vắng = `default`.
+   */
+  name?: string;
+}
+/**
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "AgentVmStatusResult".
+ */
+export interface AgentVmStatusResult {
+  /**
+   * Boot id của guest (`/proc/sys/kernel/random/boot_id`) khi đã đọc được.
+   */
+  boot_id?: string;
+  disk_free_bytes?: SafeU64;
+  /**
+   * Dung lượng tệp đĩa cố định (GiB).
+   */
+  disk_gib: number;
+  disk_total_bytes?: SafeU64;
+  mem_available_mib?: SafeU64;
+  mem_total_mib?: SafeU64;
+  /**
+   * RAM boot (MiB).
+   */
+  memory_mib: number;
+  message?: string;
+  name: string;
+  online_processors?: SafeU64;
+  pid?: SafeU64;
+  /**
+   * Số vCPU tối đa đã cấu hình.
+   */
+  processors: number;
+  sessions?: AgentVmSessionUsage[];
+  state: VmState;
+  /**
+   * Chưa có template nền: AgentVm đang boot từ scratch mặc định.
+   */
+  template_missing: boolean;
+  /**
+   * Template nền đã sẵn sàng để boot AgentVm mới.
+   */
+  template_ready: boolean;
+  template_state: AgentVmTemplateState;
+  template_version?: string;
+  uptime_s?: SafeU64;
+}
+/**
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "AgentVmStopParams".
+ */
+export interface AgentVmStopParams {
+  /**
+   * true = kill cứng thay vì dừng êm.
+   */
+  force?: boolean;
+  name?: string;
+}
+/**
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "AgentVmTemplateResult".
+ */
+export interface AgentVmTemplateResult {
+  /**
+   * Tiến độ hoặc lý do lỗi (tiếng Việt).
+   */
+  message?: string;
+  path?: string;
+  size_bytes?: SafeU64;
+  state: AgentVmTemplateState;
   version?: string;
 }
 /**
@@ -3042,6 +3214,7 @@ export interface HostInfo {
  */
 export interface HostSettings {
   acp_agents: AcpAgentConfig[];
+  agent_vm?: AgentVmSettings;
   auto_model?: AutoModelSettings;
   background?: BackgroundSettings;
   browser?: BrowserSettings;

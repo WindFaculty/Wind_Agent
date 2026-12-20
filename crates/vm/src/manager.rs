@@ -428,6 +428,13 @@ fn flush_stdin(
 /// Quản lý mọi máy ảo của một gốc dữ liệu.
 pub struct VmManager {
     root: VmRoot,
+    /// Thư mục cha của các VM do manager này quản lý: `sessions/` cho phiên
+    /// (G6) hoặc `vms/` cho máy ảo dùng chung (G7).
+    base: PathBuf,
+    /// Nhãn tiếng Việt trong lỗi kiểm tra mã/tên.
+    id_label: &'static str,
+    /// Tên tệp đĩa trong thư mục mỗi VM (`scratch.img` hoặc `disk.img`).
+    disk_file: &'static str,
     cpu_samples: Mutex<HashMap<String, (Instant, u64)>>,
     /// Cache dung lượng `work\` cho vm/status (P2): status bị UI poll mỗi
     /// 1,5 giây, duyệt toàn cây mỗi lần là tốn I/O không cần thiết.
@@ -442,8 +449,29 @@ const WORK_SIZE_CACHE_TTL: Duration = Duration::from_secs(10);
 impl VmManager {
     #[must_use]
     pub fn new(root: VmRoot) -> Self {
+        let base = root.sessions_dir();
+        Self::with_base(root, base, "mã phiên", crate::paths::SESSION_DISK_FILE)
+    }
+
+    /// Manager cho các máy ảo dùng chung (ADR-G7-004): cùng `root`, nhưng
+    /// thư mục dữ liệu nằm ở `<data_root>/vms/<tên>/` với tệp đĩa `disk.img`.
+    #[must_use]
+    pub fn for_agent_vms(root: VmRoot) -> Self {
+        let base = root.vms_dir();
+        Self::with_base(root, base, "tên máy ảo", crate::paths::AGENT_VM_DISK_FILE)
+    }
+
+    fn with_base(
+        root: VmRoot,
+        base: PathBuf,
+        id_label: &'static str,
+        disk_file: &'static str,
+    ) -> Self {
         Self {
             root,
+            base,
+            id_label,
+            disk_file,
             cpu_samples: Mutex::new(HashMap::new()),
             work_size_cache: Mutex::new(HashMap::new()),
             record_lock: Mutex::new(()),
@@ -462,7 +490,40 @@ impl VmManager {
     }
 
     pub fn paths(&self, session_id: &str) -> VmResult<SessionPaths> {
-        self.root.session_paths(session_id)
+        SessionPaths::with_base(
+            self.root.clone(),
+            self.base.clone(),
+            session_id,
+            self.id_label,
+            self.disk_file,
+        )
+    }
+
+    /// Nới tệp scratch lên `gib` GiB (chỉ nới, không bao giờ thu nhỏ). Tệp
+    /// chưa có thì tạo tệp thưa đúng kích thước. Trả kích thước byte sau khi
+    /// nới. `nvx-init` tự nới ext4 tới hết tệp scratch lúc boot nên không cần
+    /// chạy `resize2fs` trong guest.
+    pub fn grow_scratch(&self, session_id: &str, gib: u64) -> VmResult<u64> {
+        let target = gib
+            .checked_mul(1024 * 1024 * 1024)
+            .ok_or_else(|| VmError::invalid(format!("kích thước đĩa không hợp lệ: {gib} GiB")))?;
+        let paths = self.paths(session_id)?;
+        std::fs::create_dir_all(paths.dir())?;
+        let scratch = paths.scratch_img();
+        if scratch.is_file() {
+            let len = std::fs::metadata(&scratch)?.len();
+            if len >= target {
+                return Ok(len);
+            }
+            let file = std::fs::OpenOptions::new().write(true).open(&scratch)?;
+            mark_sparse(&file, &scratch);
+            file.set_len(target)?;
+            return Ok(target);
+        }
+        let file = std::fs::File::create(&scratch)?;
+        mark_sparse(&file, &scratch);
+        file.set_len(target)?;
+        Ok(target)
     }
 
     /// Đọc bản ghi cấu hình phiên (`vm.json`) nếu có.
@@ -567,6 +628,56 @@ impl VmManager {
             return Ok(());
         }
         self.update_spec_locked(session_id, |spec| spec.guestd_port = Some(port))?;
+        Ok(())
+    }
+
+    /// Cập nhật dung lượng đĩa mong muốn (GiB) vào `vm.json` nếu bản ghi đã có
+    /// (dùng cho `resize_disk` của máy ảo dùng chung; không nới tệp đĩa).
+    pub fn set_scratch_gib(&self, session_id: &str, gib: u64) -> VmResult<()> {
+        let _guard = self
+            .record_lock
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        if self.read_record(session_id)?.is_none() {
+            return Ok(());
+        }
+        self.update_spec_locked(session_id, |spec| spec.scratch_gib = gib)?;
+        Ok(())
+    }
+
+    /// Cập nhật tài nguyên mong muốn của máy ảo dùng chung (vCPU, RAM, dung
+    /// lượng tối đa) vào `vm.json` nếu bản ghi đã có; ghi một lần để kiểm tra
+    /// quan hệ `memory_mib <= capacity` đúng trên kết quả cuối.
+    pub fn set_agent_resources(
+        &self,
+        session_id: &str,
+        processors: Option<u32>,
+        memory_mib: Option<u64>,
+        capacity_mib: Option<u64>,
+    ) -> VmResult<()> {
+        let _guard = self
+            .record_lock
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        if self.read_record(session_id)?.is_none() {
+            return Ok(());
+        }
+        self.update_spec_locked(session_id, |spec| {
+            if let Some(processors) = processors {
+                spec.processors = processors;
+            }
+            if let Some(memory_mib) = memory_mib {
+                spec.memory_mib = memory_mib;
+            }
+            if let Some(capacity_mib) = capacity_mib {
+                spec.memory_capacity_mib = Some(capacity_mib);
+            }
+            if let Some(online) = spec.online_processors
+                && online > spec.processors
+            {
+                spec.online_processors = Some(spec.processors);
+            }
+        })?;
         Ok(())
     }
 
@@ -1534,7 +1645,7 @@ impl VmManager {
         let _ = self.kill(session_id);
         if delete_data {
             let dir = paths.dir();
-            if paths.root().sessions_dir().join(session_id) != dir || !paths.contains(&dir) {
+            if self.base.join(session_id) != dir || !paths.contains(&dir) {
                 return Err(VmError::invalid(
                     "từ chối xóa: thư mục phiên nằm ngoài thư mục sessions đã cấu hình",
                 ));
@@ -1723,7 +1834,7 @@ impl VmManager {
     #[must_use]
     pub fn running_usages(&self, exclude: Option<&str>) -> Vec<VmUsage> {
         let mut usages = Vec::new();
-        let Ok(entries) = std::fs::read_dir(self.root.sessions_dir()) else {
+        let Ok(entries) = std::fs::read_dir(&self.base) else {
             return usages;
         };
         for entry in entries.flatten() {
@@ -2991,5 +3102,44 @@ mod tests {
         };
         assert!(!host_path.exists(), "drop phải xóa tệp spill");
         let _ = std::fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn manager_agent_vm_dung_vms_va_noid_tep_khong_thu_nho() {
+        let tmp = std::env::temp_dir().join(format!(
+            "windagent-vm-agent-vm-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map(|d| d.as_nanos())
+                .unwrap_or(0)
+        ));
+        let root = VmRoot::new(tmp.clone());
+        let manager = VmManager::for_agent_vms(root.clone());
+        let paths = manager.paths("default").expect("paths");
+        assert_eq!(paths.dir(), root.vms_dir().join("default"));
+        assert_eq!(
+            paths.scratch_img(),
+            root.vms_dir().join("default").join("disk.img")
+        );
+        assert!(manager.paths("../x").is_err());
+
+        let grown = manager.grow_scratch("default", 4).expect("nới");
+        assert_eq!(grown, 4 * 1024 * 1024 * 1024);
+        let len = std::fs::metadata(paths.scratch_img())
+            .expect("tệp đĩa")
+            .len();
+        assert_eq!(len, grown);
+        assert_eq!(
+            manager.grow_scratch("default", 2).expect("không thu nhỏ"),
+            grown
+        );
+        assert_eq!(
+            std::fs::metadata(paths.scratch_img())
+                .expect("tệp đĩa")
+                .len(),
+            grown
+        );
+        let _ = std::fs::remove_dir_all(&tmp);
     }
 }
