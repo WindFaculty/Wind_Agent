@@ -1635,11 +1635,10 @@ impl Session {
                     self.emit_tool_cancelled(turn_id, &result.call).await?;
                     return Ok(ToolBatchEnd::Cancelled);
                 }
-                if matches!(
-                    result.tool_name.as_str(),
-                    "edit" | "write_file" | "apply_patch"
-                ) && !result.outcome.is_error
-                {
+                if crate::progress::is_successful_edit_tool(
+                    &result.tool_name,
+                    result.outcome.is_error,
+                ) {
                     edit_succeeded = true;
                 }
                 self.append_tool_result(turn_id, &result).await?;

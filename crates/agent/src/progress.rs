@@ -4,6 +4,8 @@
 
 use std::collections::HashSet;
 
+use sha2::{Digest, Sha256};
+
 /// Tool sửa chỉ được tính là tiến triển khi kết quả thành công
 /// (`is_error == false`).
 #[must_use]
@@ -15,7 +17,9 @@ pub fn is_successful_edit_tool(tool: &str, is_error: bool) -> bool {
 /// mỗi đợt tool; trả text Note khi chạm ngưỡng (tối đa hai lần trong lượt).
 #[derive(Debug)]
 pub struct NoProgressDetector {
-    seen: HashSet<String>,
+    /// Băm cố định 16 byte mỗi fingerprint để không giữ args gốc (kể cả args
+    /// memory chưa redact) suốt lượt.
+    seen: HashSet<[u8; 16]>,
     streak: usize,
     triggers: u8,
     steps: usize,
@@ -43,12 +47,16 @@ impl NoProgressDetector {
     ) -> Option<String> {
         let mut new_evidence = false;
         for fingerprint in fingerprints {
-            if self.seen.insert(fingerprint) {
+            let digest = Sha256::digest(fingerprint.as_bytes());
+            let mut key = [0u8; 16];
+            key.copy_from_slice(&digest[..16]);
+            if self.seen.insert(key) {
                 new_evidence = true;
             }
         }
         if edit_succeeded || new_evidence {
             self.streak = 0;
+            self.triggers = 0;
             return None;
         }
         self.streak = self.streak.saturating_add(1);
