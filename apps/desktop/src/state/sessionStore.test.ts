@@ -260,6 +260,21 @@ test("subagent card is created once and finished with the child status", () => {
   expect(session?.turns[0]?.itemIds).toEqual(["subagent-child-1"]);
 });
 
+test("safety_verdict giữ thứ tự phán quyết trên đúng lượt khi phát lại", () => {
+  const store = createSessionStore();
+  const ingest = store.getState().ingest;
+  ingest("s1", 1, { type: "turn_started", turn_id: "t1", model_ref: MODEL });
+  const entry = {
+    type: "safety_verdict", turn_id: "t1", tool_call_id: "tc-1", tool: "run_command",
+    verdict: "allow", category: "dev", summary: "cargo test", reason: "Đúng phạm vi",
+    model: "test", backend: "local", latency_ms: 23, cached: false, fail_closed: false,
+  } as const;
+  ingest("s1", 2, entry);
+  ingest("s1", 2, entry);
+  ingest("s1", 3, { ...entry, verdict: "block", fail_closed: true });
+  expect(store.getState().sessions.s1?.turns[0]?.safetyVerdicts?.map((v) => v.verdict)).toEqual(["allow", "block"]);
+});
+
 test("routing_decided lands on its turn and browser_step is appended per session", () => {
   const store = createSessionStore();
   store.getState().ingest("s1", 1, {

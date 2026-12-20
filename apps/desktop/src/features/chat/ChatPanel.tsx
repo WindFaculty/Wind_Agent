@@ -630,6 +630,17 @@ function TurnView({
         ) : null}
       </header>
       <div className="turn-agent-body">
+        {turn.safetyVerdicts?.map((entry, index) => (
+          <div key={`${entry.tool_call_id}-${index}`} className="turn-safety" data-testid="safety-verdict">
+            <span className="turn-routing-note" data-verdict={entry.verdict}>
+              {entry.verdict === "allow" ? "Cho chạy" : "Đã chặn"}
+            </span>
+            <span title={`${entry.summary} · ${entry.reason}`}>
+              {entry.tool} · {entry.summary} · {entry.reason}
+            </span>
+            <small>{entry.model} · {entry.latency_ms} ms</small>
+          </div>
+        ))}
         {agentTimeline.map(renderTimelineNode)}
         {permissions
           .filter(([requestId]) => !rendered.has(requestId))

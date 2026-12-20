@@ -36,6 +36,7 @@ pub enum AuditKind {
     WebFetch,
     WebSearch,
     Permission,
+    SafetyVerdict,
     ExternalAgent,
     Credential,
     Skill,

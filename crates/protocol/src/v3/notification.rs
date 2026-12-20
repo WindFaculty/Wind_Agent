@@ -232,6 +232,20 @@ pub enum SessionUpdate {
     TodoUpdated {
         items: Vec<TodoItem>,
     },
+    SafetyVerdict {
+        turn_id: TurnId,
+        tool_call_id: ToolCallId,
+        tool: String,
+        summary: String,
+        verdict: VerdictKind,
+        category: String,
+        reason: String,
+        backend: super::SafetyBackend,
+        model: String,
+        latency_ms: SafeU64,
+        cached: bool,
+        fail_closed: bool,
+    },
     RoutingDecided {
         turn_id: TurnId,
         chosen: ModelRef,
@@ -497,4 +511,11 @@ pub enum HostUpdate {
 pub struct HostUpdateNotification {
     pub seq: SafeU64,
     pub update: HostUpdate,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum VerdictKind {
+    Allow,
+    Block,
 }

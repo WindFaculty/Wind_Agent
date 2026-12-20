@@ -17,6 +17,7 @@ pub mod loopback;
 pub mod ollama;
 pub mod providers;
 pub mod ratelimit;
+pub mod safety;
 pub mod scheduler;
 pub mod search;
 pub mod sse;
