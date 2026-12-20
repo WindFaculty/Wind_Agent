@@ -456,6 +456,8 @@ fn m1_host_settings_load_with_defaults_for_new_fields() {
 #[test]
 fn m2_host_settings_round_trip_all_new_fields() {
     let settings = HostSettings {
+        host_permission_mode: None,
+        safety_judge: None,
         disabled_models: vec![model("openrouter", "disabled")],
         enabled_paid_models: vec![model("openrouter", "paid")],
         default_model: Some(ModelRef::auto()),
@@ -1068,6 +1070,8 @@ fn m3a_host_settings_defaults_round_trip_and_backward_compat() {
 
     // Full M3a HostSettings round-trip and unknown-field rejection.
     let full = HostSettings {
+        host_permission_mode: None,
+        safety_judge: None,
         disabled_models: Vec::new(),
         enabled_paid_models: Vec::new(),
         default_model: Some(ModelRef::auto()),

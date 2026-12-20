@@ -1,0 +1,469 @@
+//! Phán xét cục bộ cho phiên host tương tác (ADR-G7-002).
+
+use std::collections::HashMap;
+use std::sync::{Arc, Mutex};
+
+use futures_util::future::BoxFuture;
+use serde_json::{Value, json};
+use sha2::{Digest, Sha256};
+use windagent_agent::{SafetyGuard, SafetyOutcome, Session};
+use windagent_gateway::safety::{
+    JudgeAction, SafetyJudge, SafetyJudgeConfig, SafetyVerdict, VerdictKind,
+};
+use windagent_policy::{Action, CommandContext, Decision, classify};
+use windagent_protocol::redaction::redact_secrets;
+use windagent_protocol::v3::{
+    HostPermissionMode, SafeU64, SafetyJudgeSettings, SessionUpdate, ToolCallId, TurnId,
+};
+use windagent_store::{AuditKind, AuditLog, AuditRecord};
+
+use crate::state::HostState;
+
+pub(crate) fn install(session: &Session, state: &Arc<HostState>) {
+    if session.company_context().is_none() {
+        let host = Arc::downgrade(state);
+        session.set_safety_guard(Arc::new(HostSafety {
+            settings: Box::new(move || {
+                let state = host.upgrade()?;
+                let settings = state.settings.read().ok()?;
+                Some((
+                    settings.host_permission_mode.unwrap_or_default(),
+                    settings.safety_judge.clone().unwrap_or_default(),
+                ))
+            }),
+            audit: Arc::clone(&state.audit),
+            base_url: windagent_gateway::ollama::OLLAMA_DEFAULT_BASE_URL.into(),
+            cache: Mutex::default(),
+        }));
+    }
+}
+
+struct HostSafety {
+    settings: Box<dyn Fn() -> Option<(HostPermissionMode, SafetyJudgeSettings)> + Send + Sync>,
+    audit: Arc<AuditLog>,
+    base_url: String,
+    cache: Mutex<AllowCache>,
+}
+
+#[derive(Default)]
+struct AllowCache {
+    generation: u64,
+    entries: HashMap<[u8; 32], SafetyVerdict>,
+}
+
+impl AllowCache {
+    fn get(&mut self, generation: u64, key: &[u8; 32]) -> Option<SafetyVerdict> {
+        if self.generation != generation {
+            self.entries.clear();
+            self.generation = generation;
+        }
+        self.entries.get(key).cloned()
+    }
+
+    fn remember(&mut self, generation: u64, key: [u8; 32], verdict: &SafetyVerdict) {
+        if generation == self.generation
+            && verdict.kind == VerdictKind::Allow
+            && !verdict.fail_closed
+        {
+            self.entries.insert(key, verdict.clone());
+        }
+    }
+}
+
+impl SafetyGuard for HostSafety {
+    fn enabled(&self) -> bool {
+        (self.settings)()
+            .is_none_or(|(mode, settings)| mode == HostPermissionMode::Auto && settings.enabled)
+    }
+
+    fn max_consecutive_blocks(&self) -> u64 {
+        (self.settings)().map_or(3, |(_, settings)| settings.max_consecutive_blocks.get())
+    }
+
+    fn judge<'a>(
+        &'a self,
+        session: &'a Session,
+        action: &'a Action,
+        decision: &'a Decision,
+        args: &'a Value,
+        tool: &'a str,
+        tool_call_id: &'a ToolCallId,
+        turn_id: &'a TurnId,
+    ) -> BoxFuture<'a, SafetyOutcome> {
+        Box::pin(async move {
+            let Some((HostPermissionMode::Auto, settings)) =
+                (self.settings)().filter(|(_, s)| s.enabled)
+            else {
+                return SafetyOutcome::Block(
+                    "Cấu hình phán xét thay đổi hoặc không đọc được".into(),
+                );
+            };
+            let action = describe(session, action, decision, args, tool);
+            let note = ["reason", "explanation", "justification"]
+                .iter()
+                .find_map(|field| args[*field].as_str())
+                .map(str::to_owned);
+            let Ok((generation, request)) = session.safety_request(action, note) else {
+                return SafetyOutcome::Block("Không đọc được ý định người dùng".into());
+            };
+            // Băm cả lệnh chưa cắt và cấu hình. Không thể dùng lại allow của model khác
+            // hoặc của hai lệnh chỉ giống nhau ở 2.000 ký tự đầu.
+            let extra = match request.action.kind.as_str() {
+                "run_command" | "web_fetch" => None,
+                _ => Some(args),
+            };
+            let key: [u8; 32] = Sha256::digest(
+                serde_json::to_vec(&(
+                    &request.action,
+                    &request.workspace_root,
+                    &request.user_intent,
+                    &settings,
+                    extra,
+                ))
+                .expect("dữ liệu JSON"),
+            )
+            .into();
+            let hit = self
+                .cache
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .get(generation, &key);
+            let cached = hit.is_some();
+            let mut verdict = if let Some(mut hit) = hit {
+                hit.latency_ms = 0;
+                hit
+            } else {
+                SafetyJudge::new(SafetyJudgeConfig {
+                    base_url: self.base_url.clone(),
+                    ..SafetyJudgeConfig::from(&settings)
+                })
+                .with_backend(settings.backend)
+                .judge(&request)
+                .await
+            };
+            verdict.reason = redact_secrets(&verdict.reason).0;
+            verdict.category = redact_secrets(&verdict.category).0;
+            let update = SessionUpdate::SafetyVerdict {
+                turn_id: turn_id.clone(),
+                tool_call_id: tool_call_id.clone(),
+                tool: tool.into(),
+                summary: request.action.summary,
+                verdict: verdict.kind,
+                category: verdict.category.clone(),
+                reason: verdict.reason.clone(),
+                backend: verdict.backend,
+                model: verdict.model.clone(),
+                latency_ms: SafeU64::saturating(verdict.latency_ms),
+                cached,
+                fail_closed: verdict.fail_closed,
+            };
+            let mut data = json!(update);
+            data["session_id"] = json!(session.id());
+            data["prompt_version"] = json!(verdict.prompt_version);
+            if self
+                .audit
+                .append(AuditRecord::new(AuditKind::SafetyVerdict, data))
+                .is_err()
+            {
+                return SafetyOutcome::Block("Không ghi được nhật ký phán quyết".into());
+            }
+            if session.emit_safety_verdict(update).await.is_err() {
+                return SafetyOutcome::Block("Không ghi được sự kiện phán quyết".into());
+            }
+            if verdict.kind == VerdictKind::Block {
+                return SafetyOutcome::Block(verdict.reason);
+            }
+            if !cached {
+                self.cache
+                    .lock()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner)
+                    .remember(generation, key, &verdict);
+            }
+            SafetyOutcome::Allow
+        })
+    }
+}
+
+fn describe(
+    session: &Session,
+    action: &Action,
+    decision: &Decision,
+    args: &Value,
+    tool: &str,
+) -> JudgeAction {
+    let mut result = JudgeAction {
+        tool: tool.into(),
+        kind: tool.into(),
+        ..Default::default()
+    };
+    if let Decision::Ask { category, .. } = decision {
+        result.facts.push(format!("policy={category:?}"));
+    }
+    let summary = match action {
+        Action::RunCommand {
+            command_line,
+            shell,
+            cwd,
+            workspace_root,
+            secret_dirs,
+            network,
+        } => {
+            result.kind = "run_command".into();
+            result.shell = Some(format!("{shell:?}").to_ascii_lowercase());
+            result.command = Some(command_line.clone());
+            result.cwd = Some(
+                match args["cwd"]
+                    .as_str()
+                    .filter(|path| !path.is_empty() && *path != ".")
+                {
+                    None => workspace_root.as_str().to_owned(),
+                    Some(path) => {
+                        match windagent_workspace::paths::resolve(session.workspace(), path, None) {
+                            Ok(resolved) => resolved.absolute.to_string_lossy().into_owned(),
+                            Err(windagent_workspace::paths::PathError::OutsideWorkspace {
+                                path,
+                            }) => path,
+                            Err(_) => path.into(),
+                        }
+                    }
+                },
+            );
+            result.network = *network;
+            let classification = classify(
+                command_line,
+                *shell,
+                &CommandContext {
+                    workspace_root,
+                    secret_dirs,
+                },
+            );
+            result
+                .facts
+                .push(format!("dynamic={}", classification.dynamic));
+            result.facts.push(format!("cwd={cwd:?}"));
+            for risk in classification.matches {
+                result.facts.push(format!("{:?}", risk.category));
+            }
+            command_line.clone()
+        }
+        Action::ReadFile { path, facts }
+        | Action::WriteFile { path, facts }
+        | Action::DeleteFile { path, facts } => {
+            result.kind = match action {
+                Action::ReadFile { .. } => "read_file",
+                Action::DeleteFile { .. } => "delete_file",
+                _ => "write_file",
+            }
+            .into();
+            result.paths.push(path.as_str().into());
+            result.facts.push(format!("{facts:?}"));
+            format!("{} {}", result.kind, path.as_str())
+        }
+        Action::WebFetch {
+            url,
+            resolved_addrs,
+        }
+        | Action::BrowserOpen {
+            url,
+            resolved_addrs,
+        } => {
+            result.network = true;
+            result.facts.push(format!("url={url}"));
+            result.facts.push(format!("ip={resolved_addrs:?}"));
+            url.clone()
+        }
+        Action::ExternalToolCall {
+            server,
+            tool,
+            schema_hash,
+            read_only_hint,
+        } => {
+            result.facts.push(format!(
+                "schema={schema_hash}, read_only_hint={read_only_hint}"
+            ));
+            format!("{server}/{tool}")
+        }
+        Action::BrowserAction { kind, target } => format!("{kind:?} {}", target.origin),
+        Action::BrowserDownload {
+            url,
+            suggested_filename,
+        } => format!("{url} → {suggested_filename}"),
+        Action::SpawnAgent { kind, .. } => format!("{kind:?}"),
+        Action::MemoryWrite { scope } => format!("Ghi bộ nhớ {scope:?}"),
+        Action::WebSearch | Action::Other => tool.into(),
+    };
+    result.summary = redact_secrets(&summary).0.chars().take(140).collect();
+    result
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use windagent_protocol::v3::SafetyBackend;
+
+    #[tokio::test]
+    async fn host_guard_audits_and_replays_cache_hits_and_reloads_settings() {
+        use axum::{
+            Json, Router,
+            routing::{get, post},
+        };
+        use windagent_agent::{MemorySink, MemoryWorkspaceSink, SessionParams};
+        use windagent_protocol::v3::{ContentBlock, ModelRef};
+        use windagent_store::{ProfileRoot, SessionKind};
+        use windagent_workspace::registry::WorkspaceRegistry;
+
+        let temp = tempfile::tempdir().unwrap();
+        let profile = ProfileRoot::new(temp.path().join("profile"));
+        let audit = Arc::new(AuditLog::open(profile.clone()).unwrap());
+        let registry = WorkspaceRegistry::new(profile.clone());
+        let repo = temp.path().join("repo");
+        std::fs::create_dir(&repo).unwrap();
+        let session = Session::create(SessionParams {
+            workspace: registry.open(&repo).unwrap(),
+            model_ref: ModelRef::auto(),
+            title: None,
+            kind: SessionKind::Main,
+            parent_session_id: None,
+            sink: Arc::new(MemorySink::new()),
+            workspace_sink: Arc::new(MemoryWorkspaceSink::new()),
+            log_path: Some(temp.path().join("test.jsonl")),
+            log_dir: None,
+            record_workspace_id: None,
+            context_window: None,
+            max_steps: None,
+            summary_model: None,
+            mode: None,
+            context: None,
+        })
+        .await
+        .unwrap();
+        let app = Router::new()
+            .route("/api/ps", get(|| async { Json(json!({"models":[]})) }))
+            .route(
+                "/v1/systemone",
+                post(|Json(body): Json<Value>| async move {
+                    let state = body["state"].as_str().unwrap();
+                    assert!(state.contains("Chạy kiểm thử") && state.contains("KHÔNG TIN CẬY"));
+                    Json(json!({"answers":{"verdict":{"choice":"allow"}}}))
+                }),
+            );
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let base_url = format!("http://{}", listener.local_addr().unwrap());
+        let server = tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+        let settings = Arc::new(Mutex::new((
+            HostPermissionMode::Auto,
+            SafetyJudgeSettings::default(),
+        )));
+        let current = settings.clone();
+        session.set_safety_guard(Arc::new(HostSafety {
+            settings: Box::new(move || Some(current.lock().unwrap().clone())),
+            audit: audit.clone(),
+            base_url,
+            cache: Mutex::default(),
+        }));
+        let turn = session
+            .prompt(
+                vec![ContentBlock::Text {
+                    text: "Chạy kiểm thử".into(),
+                }],
+                None,
+            )
+            .await
+            .unwrap();
+        let action = Action::RunCommand {
+            command_line: "cargo test".into(),
+            shell: windagent_policy::Shell::Cmd,
+            cwd: windagent_policy::PathFacts {
+                inside_workspace: true,
+                ..Default::default()
+            },
+            workspace_root: windagent_policy::CanonicalPath::new(&repo.to_string_lossy()),
+            secret_dirs: vec![],
+            network: false,
+        };
+        let args = json!({"command":"cargo test","reason":"Chạy thử"});
+        for index in 0..3 {
+            if index == 2 {
+                settings.lock().unwrap().1.backend = SafetyBackend::Api;
+            }
+            let guard = session.safety_guard().unwrap();
+            let outcome = guard
+                .judge(
+                    &session,
+                    &action,
+                    &Decision::Allow,
+                    &args,
+                    "run_command",
+                    &ToolCallId::from(format!("test-{index}")),
+                    &turn,
+                )
+                .await;
+            assert_eq!(outcome == SafetyOutcome::Allow, index < 2);
+        }
+        settings.lock().unwrap().0 = HostPermissionMode::Ask;
+        assert!(session.safety_guard().is_none());
+        settings.lock().unwrap().0 = HostPermissionMode::Auto;
+        settings.lock().unwrap().1.enabled = false;
+        assert!(session.safety_guard().is_none());
+        session.flush().await.unwrap();
+        audit.flush().await.unwrap();
+        let results: Vec<_> = session
+            .snapshot(None, 100)
+            .unwrap()
+            .into_iter()
+            .filter_map(|item| match item.update {
+                SessionUpdate::SafetyVerdict {
+                    cached,
+                    fail_closed,
+                    ..
+                } => Some((cached, fail_closed)),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(results, vec![(false, false), (true, false), (false, true)]);
+        let mut records = Vec::new();
+        for file in std::fs::read_dir(profile.audit_dir()).unwrap() {
+            let lines = std::fs::read_to_string(file.unwrap().path()).unwrap();
+            records.extend(
+                lines
+                    .lines()
+                    .map(|line| serde_json::from_str::<AuditRecord>(line).unwrap()),
+            );
+        }
+        assert_eq!(records.len(), 3);
+        assert!(
+            records
+                .iter()
+                .all(|record| record.kind == AuditKind::SafetyVerdict
+                    && record.data["prompt_version"] == "safety-v1")
+        );
+        assert_eq!(records[1].data["cached"], true);
+        server.abort();
+    }
+
+    #[test]
+    fn cache_only_remembers_allows_for_the_current_user_message() {
+        let mut cache = AllowCache::default();
+        let mut verdict = SafetyVerdict {
+            kind: VerdictKind::Block,
+            category: "dev".into(),
+            reason: "Kiểm tra".into(),
+            model: "test".into(),
+            backend: SafetyBackend::Local,
+            latency_ms: 10,
+            fail_closed: false,
+            prompt_version: windagent_gateway::safety::PROMPT_VERSION,
+        };
+        let key = [1; 32];
+        assert!(cache.get(1, &key).is_none());
+        cache.remember(1, key, &verdict);
+        assert!(cache.get(1, &key).is_none());
+        verdict.kind = VerdictKind::Allow;
+        cache.remember(1, key, &verdict);
+        assert!(cache.get(1, &key).is_some());
+        assert!(cache.get(1, &[2; 32]).is_none());
+        assert!(cache.get(2, &key).is_none());
+        cache.remember(1, key, &verdict);
+        assert!(cache.get(2, &key).is_none());
+    }
+}

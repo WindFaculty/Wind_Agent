@@ -4446,6 +4446,13 @@
       ],
       "type": "object"
     },
+    "HostPermissionMode": {
+      "enum": [
+        "auto",
+        "ask"
+      ],
+      "type": "string"
+    },
     "HostSettings": {
       "additionalProperties": false,
       "properties": {
@@ -4524,6 +4531,9 @@
         "hooks": {
           "$ref": "#/$defs/HooksSettings"
         },
+        "host_permission_mode": {
+          "$ref": "#/$defs/HostPermissionMode"
+        },
         "lsp": {
           "$ref": "#/$defs/LspSettings"
         },
@@ -4548,6 +4558,9 @@
         },
         "routing": {
           "$ref": "#/$defs/RoutingSettings"
+        },
+        "safety_judge": {
+          "$ref": "#/$defs/SafetyJudgeSettings"
         },
         "sandbox": {
           "$ref": "#/$defs/SandboxSettings"
@@ -7117,6 +7130,55 @@
       "minimum": 0,
       "type": "integer"
     },
+    "SafetyBackend": {
+      "enum": [
+        "local",
+        "api",
+        "local_then_api"
+      ],
+      "type": "string"
+    },
+    "SafetyJudgeMode": {
+      "enum": [
+        "decision",
+        "chat"
+      ],
+      "type": "string"
+    },
+    "SafetyJudgeSettings": {
+      "additionalProperties": false,
+      "properties": {
+        "backend": {
+          "$ref": "#/$defs/SafetyBackend",
+          "default": "local"
+        },
+        "deadline_ms": {
+          "$ref": "#/$defs/SafeU64",
+          "default": 1500
+        },
+        "enabled": {
+          "default": true,
+          "type": "boolean"
+        },
+        "load_timeout_ms": {
+          "$ref": "#/$defs/SafeU64",
+          "default": 20000
+        },
+        "max_consecutive_blocks": {
+          "$ref": "#/$defs/SafeU64",
+          "default": 3
+        },
+        "mode": {
+          "$ref": "#/$defs/SafetyJudgeMode",
+          "default": "decision"
+        },
+        "model": {
+          "default": "tev1:4b-q4_K_M",
+          "type": "string"
+        }
+      },
+      "type": "object"
+    },
     "SandboxMode": {
       "enum": [
         "restricted",
@@ -8401,6 +8463,67 @@
           "required": [
             "type",
             "items"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "backend": {
+              "$ref": "#/$defs/SafetyBackend"
+            },
+            "cached": {
+              "type": "boolean"
+            },
+            "category": {
+              "type": "string"
+            },
+            "fail_closed": {
+              "type": "boolean"
+            },
+            "latency_ms": {
+              "$ref": "#/$defs/SafeU64"
+            },
+            "model": {
+              "type": "string"
+            },
+            "reason": {
+              "type": "string"
+            },
+            "summary": {
+              "type": "string"
+            },
+            "tool": {
+              "type": "string"
+            },
+            "tool_call_id": {
+              "type": "string"
+            },
+            "turn_id": {
+              "type": "string"
+            },
+            "type": {
+              "const": "safety_verdict",
+              "type": "string"
+            },
+            "verdict": {
+              "$ref": "#/$defs/VerdictKind"
+            }
+          },
+          "required": [
+            "type",
+            "turn_id",
+            "tool_call_id",
+            "tool",
+            "summary",
+            "verdict",
+            "category",
+            "reason",
+            "backend",
+            "model",
+            "latency_ms",
+            "cached",
+            "fail_closed"
           ],
           "type": "object"
         },
@@ -9850,6 +9973,13 @@
         "groups"
       ],
       "type": "object"
+    },
+    "VerdictKind": {
+      "enum": [
+        "allow",
+        "block"
+      ],
+      "type": "string"
     },
     "VersionToken": {
       "additionalProperties": false,

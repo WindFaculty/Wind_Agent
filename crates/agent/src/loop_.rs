@@ -3,6 +3,7 @@
 use std::collections::BTreeMap;
 use std::pin::pin;
 use std::sync::Arc;
+use std::sync::atomic::Ordering;
 use std::time::Duration;
 
 use futures_util::StreamExt;
@@ -99,6 +100,7 @@ struct StreamEnd {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum ToolBatchEnd {
+    SafetyStopped(u64),
     Continue,
     Cancelled,
 }
@@ -248,6 +250,7 @@ impl Session {
     where
         G: ModelGateway + Send + Sync + 'static,
     {
+        self.safety_blocks.store(0, Ordering::SeqCst);
         let mut step = 1usize;
         let mut empty_or_truncated_streak = 0usize;
         // Brief I: stale set the finish gate already fired for in this turn;
@@ -1027,6 +1030,18 @@ impl Session {
                         return Ok(LoopEnd::Cancelled);
                     }
                 }
+                ToolBatchEnd::SafetyStopped(count) => {
+                    let message = format!(
+                        "Đã dừng lượt vì bị chặn liên tiếp {count} lần trong chế độ tự động."
+                    );
+                    self.complete_item(Item::Error {
+                        item_id: new_item_id(),
+                        turn_id: turn_id.clone(),
+                        message: message.clone(),
+                    })
+                    .await?;
+                    return Ok(LoopEnd::Failed(message));
+                }
                 ToolBatchEnd::Cancelled => return Ok(LoopEnd::Cancelled),
             }
             step += 1;
@@ -1517,6 +1532,18 @@ impl Session {
                 return Ok(ToolBatchEnd::Continue);
             }
             let (end, _parallel) = tool_group_end(&runtimes, index);
+            // Không khởi chạy trước công cụ có thể nằm sau ngưỡng dừng.
+            let limit = self
+                .safety_guard()
+                .map(|guard| guard.max_consecutive_blocks().max(1));
+            let end = if let Some(limit) = limit {
+                let remaining = limit
+                    .saturating_sub(self.safety_blocks.load(Ordering::SeqCst))
+                    .max(1);
+                end.min(index.saturating_add(usize::try_from(remaining).unwrap_or(usize::MAX)))
+            } else {
+                end
+            };
             // M4 P4.3: repetition guard (chỉ Autonomous, L5) quan sát theo
             // thứ tự model ngay trước khi nhóm chạy; lời gọi bị block trả
             // error tool result thay vì thực thi, warn để lại Note sau đó.
@@ -1574,6 +1601,13 @@ impl Session {
                     })
                     .await?;
                 }
+            }
+            let blocks = self.safety_blocks.load(Ordering::SeqCst);
+            if limit.is_some_and(|limit| blocks >= limit) {
+                for runtime in &runtimes[end..] {
+                    self.emit_tool_cancelled(turn_id, &runtime.call).await?;
+                }
+                return Ok(ToolBatchEnd::SafetyStopped(blocks));
             }
             // Reset-on-edit: sửa thành công mở đường mới cho guard (P2.5).
             if edit_succeeded {
@@ -1730,8 +1764,14 @@ impl Session {
         }
         let rules = self.rules()?;
         let mut asks: Vec<Ask> = Vec::new();
+        let safety = self.safety_guard();
+        let mut to_judge = Vec::new();
         for action in &actions {
-            match evaluate(action, &rules) {
+            let decision = evaluate(action, &rules);
+            if safety.is_some() && crate::permission::requires_judge(action, &decision) {
+                to_judge.push((action, decision.clone()));
+            }
+            match decision {
                 Decision::Allow => {
                     // Background guard may downgrade an Allow the policy
                     // grants interactively (private browser targets,
@@ -1776,6 +1816,26 @@ impl Session {
                 }),
             }
         }
+        // Mọi luật Deny của cả lời gọi phải qua trước lần phán xét đầu tiên.
+        if let Some(guard) = &safety {
+            for (action, decision) in to_judge {
+                if let Err(reason) = self
+                    .judge_action(
+                        guard.as_ref(),
+                        action,
+                        &decision,
+                        args,
+                        &runtime.call.tool,
+                        &runtime.call.tool_call_id,
+                        turn_id,
+                    )
+                    .await
+                {
+                    release_spawn_claim(self, &runtime.call.tool, args);
+                    return Ok(tool_result(runtime, ToolOutcome::error(reason)));
+                }
+            }
+        }
         let mut outside_approved = None;
         let mut secret_approved = false;
         let mut network_approved = false;
@@ -1815,7 +1875,7 @@ impl Session {
             // Background sessions never mint broker tokens: the host guard
             // auto-allows the DES-G5-308 table groups (audited host-side)
             // or stops the attempt at needs_approval.
-            let mut background_handled = false;
+            let mut guard_handled = safety.is_some();
             if let Some(guard) = self.background_guard() {
                 for ask in &asks {
                     let ask_decision = Decision::Ask {
@@ -1840,6 +1900,9 @@ impl Session {
                         }
                     }
                 }
+                guard_handled = true;
+            }
+            if guard_handled {
                 secret_approved = asks
                     .iter()
                     .any(|ask| ask.category == PermissionCategory::SecretFile);
@@ -1847,9 +1910,7 @@ impl Session {
                 network_approved = asks
                     .iter()
                     .any(|ask| ask.category == PermissionCategory::PrivateNetwork);
-                background_handled = true;
-            }
-            if !background_handled {
+            } else {
                 let request_id = new_request_id();
                 let hash = action_hash(&runtime.call.tool, args);
                 let pending = self.permissions().request(
@@ -1964,6 +2025,9 @@ impl Session {
             bash_job_only_approved: asks_for_bash,
             vm: self.vm_exec(),
         };
+        if safety.is_some() {
+            self.safety_blocks.store(0, Ordering::SeqCst);
+        }
         let mut outcome = tool.execute(&ctx, args.clone()).await;
         if cancel.is_cancelled() {
             outcome = ToolOutcome::cancelled();

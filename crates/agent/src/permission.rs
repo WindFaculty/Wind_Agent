@@ -17,6 +17,73 @@ use windagent_protocol::v3::{
     TurnId,
 };
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum SafetyOutcome {
+    Allow,
+    Block(String),
+}
+
+/// Chỉ dùng cho phiên host tương tác. Tắt chế độ tự động trả quyền về broker.
+pub trait SafetyGuard: Send + Sync {
+    fn enabled(&self) -> bool {
+        true
+    }
+
+    fn max_consecutive_blocks(&self) -> u64 {
+        3
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn judge<'a>(
+        &'a self,
+        session: &'a crate::Session,
+        action: &'a Action,
+        decision: &'a Decision,
+        args: &'a serde_json::Value,
+        tool: &'a str,
+        tool_call_id: &'a ToolCallId,
+        turn_id: &'a TurnId,
+    ) -> futures_util::future::BoxFuture<'a, SafetyOutcome>;
+}
+
+/// Chỉ bỏ qua Ask của Bash nếu lý do duy nhất là chạy job_only.
+pub(crate) fn requires_judge(action: &Action, decision: &Decision) -> bool {
+    use windagent_policy::{CommandContext, IpClass, classify_ip, is_read_only_command};
+    use windagent_protocol::v3::PermissionCategory;
+    match (action, decision) {
+        (_, Decision::Deny { .. }) => false,
+        (
+            Action::RunCommand {
+                command_line,
+                shell,
+                workspace_root,
+                secret_dirs,
+                ..
+            },
+            Decision::Allow
+            | Decision::Ask {
+                category: PermissionCategory::BashJobOnly,
+                ..
+            },
+        ) => !is_read_only_command(
+            command_line,
+            *shell,
+            &CommandContext {
+                workspace_root,
+                secret_dirs,
+            },
+        ),
+        (_, Decision::Ask { .. }) => true,
+        (Action::WriteFile { facts, .. } | Action::DeleteFile { facts, .. }, _) => {
+            !facts.inside_workspace
+        }
+        (Action::WebFetch { resolved_addrs, .. }, _) => resolved_addrs
+            .iter()
+            .any(|ip| classify_ip(*ip) != IpClass::Public),
+        _ => false,
+    }
+}
+
 /// Verdict of the host's background permission evaluator for one action
 /// (DES-G5-308). Interactive sessions never install a guard.
 #[derive(Debug, Clone, PartialEq, Eq)]

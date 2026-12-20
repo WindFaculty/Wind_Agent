@@ -1530,6 +1530,8 @@ fn test_index_delay_ms() -> Option<u64> {
 
 pub fn default_settings() -> HostSettings {
     HostSettings {
+        host_permission_mode: None,
+        safety_judge: None,
         disabled_models: Vec::new(),
         enabled_paid_models: Vec::new(),
         default_model: None,
