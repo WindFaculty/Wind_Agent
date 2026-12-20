@@ -56,7 +56,7 @@ interface AcpDraft {
 
 const safetyDefaults = {
   enabled: true,
-  model: "tev1:4b-q4_K_M",
+  model: "nimble:9b-q4_K_M",
   block_threshold: "0.05",
   deadline_ms: 1500,
 };

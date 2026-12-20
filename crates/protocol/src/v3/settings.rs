@@ -681,7 +681,7 @@ impl Default for SafetyJudgeSettings {
         Self {
             enabled: true,
             backend: SafetyBackend::Local,
-            model: "tev1:4b-q4_K_M".into(),
+            model: "nimble:9b-q4_K_M".into(),
             mode: SafetyJudgeMode::Decision,
             block_threshold: "0.05".into(),
             deadline_ms: SafeU64::new(1500),
@@ -914,7 +914,7 @@ mod tests {
         assert!(judge.enabled);
         assert_eq!(judge.backend, SafetyBackend::Local);
         assert_eq!(judge.mode, SafetyJudgeMode::Decision);
-        assert_eq!(judge.model, "tev1:4b-q4_K_M");
+        assert_eq!(judge.model, "nimble:9b-q4_K_M");
         assert_eq!(judge.block_threshold, "0.05");
         assert_eq!(judge.deadline_ms.get(), 1500);
         assert_eq!(judge.load_timeout_ms.get(), 20000);
