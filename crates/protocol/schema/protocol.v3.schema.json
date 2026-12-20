@@ -4786,6 +4786,9 @@
         "context": {
           "$ref": "#/$defs/ContextSettings"
         },
+        "default_execution": {
+          "$ref": "#/$defs/SessionExecution"
+        },
         "default_model": {
           "$ref": "#/$defs/ModelRef"
         },
@@ -8069,6 +8072,9 @@
         "execution": {
           "$ref": "#/$defs/SessionExecution"
         },
+        "host_permission_mode": {
+          "$ref": "#/$defs/HostPermissionMode"
+        },
         "mode": {
           "$ref": "#/$defs/SessionMode"
         },
@@ -8094,6 +8100,13 @@
     "SessionNewResult": {
       "additionalProperties": false,
       "properties": {
+        "execution": {
+          "$ref": "#/$defs/SessionExecution"
+        },
+        "fallback_reason": {
+          "description": "Lý do rơi về host auto (tiếng Việt) khi không dùng được máy ảo (REQ-G7-012).",
+          "type": "string"
+        },
         "session_id": {
           "type": "string"
         }

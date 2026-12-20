@@ -1987,6 +1987,7 @@ export function createMockHost(): HostClient {
       workspaceById(params.workspace_id);
       state.sessionCounter += 1;
       const sessionId = `sess-mock-${state.sessionCounter}`;
+      const execution = params.execution ?? state.settings.default_execution ?? "vm";
       state.sessions.set(sessionId, {
         sessionId,
         workspaceId: params.workspace_id,
@@ -1995,8 +1996,8 @@ export function createMockHost(): HostClient {
         updatedMs: Date.now(),
         events: [],
         nextSeq: 1,
-        ...(params.execution === "vm" ? { execution: "vm" as const } : {}),
-        ...(params.execution === "vm" && params.vm
+        execution,
+        ...(execution === "vm" && params.vm
           ? {
               vmProcessors: Number(params.vm.processors),
               vmRamMib: Number(params.vm.ram_mib),
@@ -2013,7 +2014,7 @@ export function createMockHost(): HostClient {
             }
           : {}),
       });
-      return { session_id: sessionId };
+      return { session_id: sessionId, execution };
     },
 
     "session/list": (params) => {

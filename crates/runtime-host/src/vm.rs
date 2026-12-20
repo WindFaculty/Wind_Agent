@@ -1168,6 +1168,9 @@ fn session_ids_from_logs(dir: &Path) -> Vec<String> {
     ids
 }
 
+#[cfg(test)]
+type ProbeOverride = Arc<dyn Fn(&VmRoot) -> windagent_vm::runtime::ProbeResult + Send + Sync>;
+
 /// Dịch vụ máy ảo dùng chung cho toàn host.
 pub struct VmService {
     manager: Arc<VmManager>,
@@ -1216,6 +1219,9 @@ pub struct VmService {
     /// Máy ảo dùng chung nhiều agent (G7, ADR-G7-004): độc lập với VM theo
     /// phiên của G6 nhưng dùng chung một `root` dữ liệu.
     agent_vm: Arc<crate::agent_vm::AgentVmService>,
+    /// Tiêm hàm probe WHP chỉ dùng cho kiểm thử (không dùng trong bản phát hành).
+    #[cfg(test)]
+    probe_override: StdMutex<Option<ProbeOverride>>,
 }
 
 /// Số mục tối đa của nhật ký đồng bộ mỗi phiên.
@@ -1551,7 +1557,45 @@ impl VmService {
             terminals: StdMutex::new(HashMap::new()),
             sync_states: Mutex::new(HashMap::new()),
             scan_seq: AtomicU64::new(0),
+            #[cfg(test)]
+            probe_override: StdMutex::new(None),
         }
+    }
+
+    /// Kiểm tra WHP và gói nvx đã ghim (`manager.probe()`). Ở bản kiểm thử /
+    /// debug có thể giả lập không có WHP bằng biến môi trường
+    /// `WINDAGENT_TEST_DISABLE_WHP=1` (không có tác dụng ở bản phát hành).
+    #[must_use]
+    pub fn probe(&self) -> windagent_vm::runtime::ProbeResult {
+        #[cfg(any(test, debug_assertions))]
+        if std::env::var("WINDAGENT_TEST_DISABLE_WHP")
+            .map(|value| value == "1" || value.eq_ignore_ascii_case("true"))
+            .unwrap_or(false)
+        {
+            return windagent_vm::runtime::ProbeResult::Unavailable(
+                "Hypervisor Platform (WHP) bị tắt bởi WINDAGENT_TEST_DISABLE_WHP (kiểm thử)."
+                    .to_string(),
+            );
+        }
+        #[cfg(test)]
+        if let Some(override_fn) = self
+            .probe_override
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .clone()
+        {
+            return override_fn(self.manager.root());
+        }
+        self.manager.probe()
+    }
+
+    /// Tiêm kết quả probe WHP giả cho unit test (TC-G7-013).
+    #[cfg(test)]
+    pub fn set_probe_override(&self, probe: Option<ProbeOverride>) {
+        *self
+            .probe_override
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner) = probe;
     }
 
     /// Trạng thái/ kích hoạt build template GUI. `build = true` chạy tác vụ

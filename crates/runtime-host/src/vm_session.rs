@@ -1633,10 +1633,17 @@ impl VmSessionProxy {
 // VmSessionManager (tích hợp với HostState)
 // ---------------------------------------------------------------------------
 
+/// Factory tiêm transport giả cho kiểm thử P7a (TC-G7-013) mà không cần WHP.
+#[cfg(test)]
+pub type TestTransportFactory =
+    Arc<dyn Fn(&SessionId, &str) -> Result<Arc<dyn GuestRuntimeTransport>, String> + Send + Sync>;
+
 /// Quản lý toàn bộ [`VmSessionProxy`] của các phiên đang mở trên host.
 #[derive(Default)]
 pub struct VmSessionManager {
     proxies: RwLock<HashMap<SessionId, Arc<VmSessionProxy>>>,
+    #[cfg(test)]
+    test_transport: StdMutex<Option<TestTransportFactory>>,
 }
 
 impl VmSessionManager {
@@ -1644,7 +1651,17 @@ impl VmSessionManager {
     pub fn new() -> Self {
         Self {
             proxies: RwLock::new(HashMap::new()),
+            #[cfg(test)]
+            test_transport: StdMutex::new(None),
         }
+    }
+
+    #[cfg(test)]
+    pub fn set_test_transport(&self, factory: Option<TestTransportFactory>) {
+        *self
+            .test_transport
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner) = factory;
     }
 
     /// Kiểm tra settings hiện tại có bật đường máy ảo dùng chung cho phiên mới không
@@ -1680,29 +1697,81 @@ impl VmSessionManager {
     /// `ensure_running` → `attach_session` → `ensure_guest_runtime_installed` →
     /// đóng gói + giải nén workspace vào `/agents/<sid>/work` → cấp lease gateway →
     /// spawn `windagent-guest-runtime serve` (stdin bật) → `initialize`.
+    /// Trả lỗi tiếng Việt chi tiết để `session/new` có thể rơi về host auto kèm lý do.
     pub async fn create_session(
         &self,
         state: &Arc<HostState>,
         actor: &Arc<SessionActor>,
         requested_model: &ModelRef,
-    ) -> Result<Arc<VmSessionProxy>, ErrorCode> {
+    ) -> Result<Arc<VmSessionProxy>, String> {
         let settings = state.settings_snapshot();
         let vm_name = Self::default_vm_name(&settings);
-        let agent_vm = Arc::clone(state.vm.agent_vm());
         let session_id = actor.session.id().clone();
         let workspace = Arc::clone(actor.session.workspace());
         let workspace_actor = state.workspace(&actor.workspace_id);
 
+        #[cfg(test)]
+        let test_factory = self
+            .test_transport
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .clone();
+        #[cfg(test)]
+        if let Some(factory) = test_factory {
+            let transport = factory(&session_id, &vm_name)?;
+            let concrete_model = resolve_concrete_model(state, requested_model)
+                .await
+                .unwrap_or_else(|_| requested_model.clone());
+            let guest_settings = guest_settings_from_host(state, &settings, &concrete_model);
+            let gateway_cfg = GuestGatewayConfig {
+                base_url: "http://127.0.0.1:0/v1".to_string(),
+                token: "test-token".to_string(),
+                protocol: map_gateway_protocol(protocol_of(state, &concrete_model)),
+            };
+            let title = actor.session.title().ok();
+            let mode = actor.session.mode().ok();
+            let proxy = VmSessionProxy::start_new(
+                transport,
+                VmSessionProxyInit {
+                    session: Arc::clone(&actor.session),
+                    workspace,
+                    workspace_actor,
+                    vm_name,
+                    model_ref: concrete_model,
+                    title,
+                    mode,
+                    settings: guest_settings,
+                    gateway: gateway_cfg,
+                    lease: None,
+                    context_files: Vec::new(),
+                    pack_manifest: PackManifest::default(),
+                    auto_import_on_turn_end: false,
+                },
+            )
+            .await?;
+            self.proxies
+                .write()
+                .await
+                .insert(session_id, Arc::clone(&proxy));
+            return Ok(proxy);
+        }
+
+        let agent_vm = Arc::clone(state.vm.agent_vm());
+
         if let Err(error) = agent_vm.ensure_running(&vm_name).await {
             eprintln!("windagent-runtime-host: khởi động AgentVm {vm_name} lỗi: {error}");
-            return Err(ErrorCode::Internal);
+            return Err(format!(
+                "Không khởi động được máy ảo dùng chung {vm_name}: {error}"
+            ));
         }
         state.vm.start_agent_vm_autoscale(&vm_name).await;
         if let Err(error) = agent_vm.attach_session(&vm_name, session_id.as_str()).await {
             eprintln!(
                 "windagent-runtime-host: nạp phiên {session_id} vào AgentVm {vm_name} lỗi: {error}"
             );
-            return Err(ErrorCode::Internal);
+            return Err(format!(
+                "Không nạp được phiên vào máy ảo dùng chung {vm_name}: {error}"
+            ));
         }
         if let Err(error) = ensure_guest_runtime_installed(&agent_vm, &vm_name).await {
             eprintln!(
@@ -1711,7 +1780,9 @@ impl VmSessionManager {
             let _ = agent_vm
                 .detach_session(&vm_name, session_id.as_str(), false)
                 .await;
-            return Err(ErrorCode::Internal);
+            return Err(format!(
+                "Không cài đặt được windagent-guest-runtime trong máy ảo {vm_name}: {error}"
+            ));
         }
 
         // Đóng gói workspace host và giải nén vào `/agents/<sid>/work` qua stdin.
@@ -1731,11 +1802,13 @@ impl VmSessionManager {
                 let _ = agent_vm
                     .detach_session(&vm_name, session_id.as_str(), false)
                     .await;
-                return Err(ErrorCode::Internal);
+                return Err(format!("Không đưa được workspace vào máy ảo: {error}"));
             }
         };
 
-        let concrete_model = resolve_concrete_model(state, requested_model).await?;
+        let concrete_model = resolve_concrete_model(state, requested_model)
+            .await
+            .map_err(|code| format!("Không xác định được model chạy trong máy ảo ({code:?})"))?;
         let (lease, gateway_cfg) = match acquire_guest_lease(
             state,
             &agent_vm,
@@ -1753,7 +1826,9 @@ impl VmSessionManager {
                 let _ = agent_vm
                     .detach_session(&vm_name, session_id.as_str(), false)
                     .await;
-                return Err(ErrorCode::Internal);
+                return Err(format!(
+                    "Không cấp được cổng gateway loopback cho máy ảo: {error}"
+                ));
             }
         };
 
@@ -1793,7 +1868,9 @@ impl VmSessionManager {
                 let _ = agent_vm
                     .detach_session(&vm_name, session_id.as_str(), false)
                     .await;
-                return Err(ErrorCode::Internal);
+                return Err(format!(
+                    "Không khởi chạy được runtime agent trong máy ảo: {error}"
+                ));
             }
         };
 

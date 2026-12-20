@@ -705,6 +705,13 @@ impl Default for SafetyJudgeSettings {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct HostSettings {
+    /// Chế độ thực thi mặc định khi tạo phiên mới (G7, Q-G7-09). Vắng = máy ảo dùng chung (`vm`).
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "optional::deserialize"
+    )]
+    pub default_execution: Option<super::vm::SessionExecution>,
     #[serde(
         default,
         skip_serializing_if = "Option::is_none",
@@ -875,6 +882,15 @@ pub struct HostSettings {
     pub company: Option<CompanySettings>,
 }
 
+impl HostSettings {
+    /// Chế độ thực thi mặc định hiệu lực khi tạo phiên mới (mặc định `vm`, Q-G7-09).
+    #[must_use]
+    pub fn effective_default_execution(&self) -> super::vm::SessionExecution {
+        self.default_execution
+            .unwrap_or(super::vm::SessionExecution::Vm)
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct SettingsGetParams {}
@@ -914,13 +930,27 @@ mod tests {
     fn host_auto_defaults_and_partial_safety_settings() {
         let mut raw: serde_json::Value = serde_json::from_str(MINIMAL_HOST_SETTINGS).unwrap();
         let settings: HostSettings = serde_json::from_value(raw.clone()).unwrap();
+        assert_eq!(settings.default_execution, None);
+        assert_eq!(
+            settings.effective_default_execution(),
+            super::super::vm::SessionExecution::Vm
+        );
         assert_eq!(
             settings.host_permission_mode.unwrap_or_default(),
             HostPermissionMode::Auto
         );
         assert!(settings.safety_judge.is_none());
+        raw["default_execution"] = json!("host");
         raw["safety_judge"] = json!({});
         let settings: HostSettings = serde_json::from_value(raw.clone()).unwrap();
+        assert_eq!(
+            settings.default_execution,
+            Some(super::super::vm::SessionExecution::Host)
+        );
+        assert_eq!(
+            settings.effective_default_execution(),
+            super::super::vm::SessionExecution::Host
+        );
         let judge = settings.safety_judge.unwrap();
         assert!(judge.enabled);
         assert_eq!(judge.backend, SafetyBackend::Local);

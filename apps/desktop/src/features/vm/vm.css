@@ -89,6 +89,80 @@
   width: 100%;
 }
 
+.vm-mode-picker {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+  width: 100%;
+  max-width: 520px;
+}
+
+.vm-mode-option {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 9px 11px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--panel) 60%, transparent);
+  cursor: pointer;
+  text-align: left;
+  transition: border-color 0.14s ease, background 0.14s ease;
+}
+
+.vm-mode-option.is-selected {
+  border-color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 10%, var(--panel));
+}
+
+.vm-mode-option input[type="radio"] {
+  margin-top: 2px;
+  accent-color: var(--accent);
+  flex-shrink: 0;
+}
+
+.vm-mode-option-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  font-size: var(--font-12, 12px);
+  color: var(--text-muted);
+  line-height: 1.35;
+}
+
+.vm-mode-option-copy strong {
+  color: var(--text);
+  font-size: var(--font-13, 13px);
+  font-weight: 600;
+}
+
+.vm-advanced-wrap {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+}
+
+.vm-fallback-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 8px 14px;
+  border-bottom: 1px solid color-mix(in srgb, var(--warn-border) 55%, var(--border));
+  background: color-mix(in srgb, var(--warn-bg) 75%, var(--panel));
+  color: var(--text);
+  font-size: var(--font-12, 12px);
+  line-height: 1.4;
+}
+
+.vm-fallback-banner-body {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
 .vm-resource-grid {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));

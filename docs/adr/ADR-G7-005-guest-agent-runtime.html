@@ -5,9 +5,9 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="winddoc:id" content="DOC-ADR-065">
   <meta name="winddoc:type" content="adr">
-  <meta name="winddoc:status" content="draft">
+  <meta name="winddoc:status" content="approved">
   <meta name="winddoc:owner" content="architecture">
-  <meta name="winddoc:revision" content="1">
+  <meta name="winddoc:revision" content="2">
   <title>ADR-G7-005 · Runtime agent chạy trong guest · WindAgent V2</title>
   <link rel="stylesheet" href="../assets/docs.css">
 </head>
@@ -130,6 +130,7 @@
       <ul>
         <li><a href="../G7/index.html">Tổng quan kiến trúc G7</a></li>
         <li><a href="../G7/implementation-plan.html">Kế hoạch triển khai G7</a></li>
+        <li><a href="../G7/implementation-report.html">Báo cáo triển khai G7</a></li>
       </ul>
       <h2>Agent tự chủ</h2>
       <ul>
@@ -217,7 +218,7 @@
     </nav>
     <!-- /winddoc:sync nav -->
     <main id="content" class="main" tabindex="-1">
-      <article id="DOC-ADR-065" data-type="document" data-status="draft">
+      <article id="DOC-ADR-065" data-type="document" data-status="approved">
         <header class="page-head">
           <p class="kicker">WindAgent · G7 Architecture Decision Record</p>
           <h1>ADR-G7-005 · Runtime agent chạy trong guest</h1>
@@ -226,19 +227,19 @@
           <dl class="page-meta">
             <div><dt>Document ID</dt><dd><code>DOC-ADR-065</code></dd></div>
             <div><dt>Loại</dt><dd>adr</dd></div>
-            <div><dt>Trạng thái</dt><dd><span class="chip" data-state="draft">Draft</span></dd></div>
+            <div><dt>Trạng thái</dt><dd><span class="chip" data-state="approved">Approved</span></dd></div>
             <div><dt>Owner</dt><dd>architecture</dd></div>
-            <div><dt>Revision</dt><dd>1</dd></div>
+            <div><dt>Revision</dt><dd>2</dd></div>
           </dl>
           <!-- /winddoc:sync meta -->
         </header>
         <div class="prose">
-          <section id="ADR-G7-005" data-type="adr" data-status="draft">
+          <section id="ADR-G7-005" data-type="adr" data-status="approved">
             <h2>Trạng thái và định danh quyết định</h2>
             <dl class="metadata">
               <div><dt>Decision ID</dt><dd><code>ADR-G7-005</code> (Document <code>DOC-ADR-065</code>)</dd></div>
-              <div><dt>Trạng thái</dt><dd><span class="chip" data-state="draft">Đề xuất</span> · chờ kết quả P0a (build cho Linux)</dd></div>
-              <div><dt>Phạm vi áp dụng</dt><dd>Crate mới <code>guest-runtime</code>, <code>windagent-agent</code> (đích Linux), <code>runtime-host</code> (tách thư viện phiên và lượt, thêm <code>VmSessionProxy</code>), <code>windagent-guestd</code> và <code>guestd-proto</code>, <code>windagent-store</code>, <code>windagent-workspace</code></dd></div>
+              <div><dt>Trạng thái</dt><dd><span class="chip" data-state="approved">Accepted (Approved)</span> · đã triển khai qua P0a, P4, P5, P6 và xác minh bằng E2E WHP <code>vm_session_e2e</code> (<a data-ref="DOC-G7-003" href="../G7/implementation-report.html#DOC-G7-003">DOC-G7-003</a>). Phần còn mở: P7b xóa đường G6 (vòng lặp trên host + đồng bộ từng lệnh).</dd></div>
+              <div><dt>Phạm vi áp dụng</dt><dd>Crate <code>guest-runtime</code>, <code>windagent-agent</code> (đích Linux musl), <code>runtime-host</code> (<code>vm_session.rs</code>, <code>guest_io.rs</code>), <code>windagent-guestd</code> và <code>guestd-proto</code>, <code>windagent-store</code>, <code>windagent-workspace</code></dd></div>
             </dl>
 
             <h3 id="context">Bối cảnh</h3>
@@ -260,7 +261,7 @@
             <h3 id="decision">Quyết định</h3>
             <ol>
               <li><strong>Binary <code>guest-runtime</code></strong> cho <code>x86_64-unknown-linux-musl</code>, build bằng <code>cargo-zigbuild</code> hoặc trong máy ảo build, tùy kết quả P0a. Binary dùng <code>windagent-agent</code> cho vòng lặp, mỗi phiên một tiến trình. Công cụ tệp làm trực tiếp trên <code>/agents/&lt;phiên&gt;/work</code>; lệnh chạy bằng bash với quyền root, không sandbox; store SQLite cục bộ làm journal.</li>
-              <li><strong>Một bản logic lượt duy nhất:</strong> phần quản lý phiên và lượt trong <code>runtime-host</code> được tách thành thư viện dùng chung cho host (phiên <code>host_auto</code>) và guest (phiên <code>vm</code>). Bộ test agent chạy cho cả hai đích.</li>
+              <li><strong>Một bản logic lượt duy nhất:</strong> cùng crate <code>windagent-agent</code> dùng chung cho host (<code>execution = Host</code> với <code>host_permission_mode = auto | ask</code>) và guest (<code>execution = Vm</code>). Bộ test agent chạy cho cả hai đích.</li>
               <li><strong>Kênh host ↔ guest:</strong> tập con protocol v3 (JSON-RPC) qua tunnel guestd có token theo phiên: <code>session/start</code>, <code>turn/start</code>, <code>turn/cancel</code>, <code>turn/steer</code>, luồng sự kiện có <code>seq</code> và ack, <code>changes/export</code>.</li>
               <li><strong>Sự kiện:</strong> guest ghi vào journal trước rồi mới đẩy lên host. Host ghi vào event log chuẩn theo <code>seq</code> và bỏ qua bản trùng. Khi gắn lại, host đọc tiếp từ seq đã ack cuối cùng. Lượt vẫn chạy khi app đóng.</li>
               <li><strong>Model:</strong> guest gọi gateway qua lease của phiên (G4-001, G6). Khóa provider, credential git và token khác không vào guest. Ngân sách được tính theo phiên như hiện tại.</li>
@@ -296,7 +297,7 @@
           <a class="prev" href="ADR-G7-004-shared-agent-vm.html"><span>← Trước</span>G7-004 · Máy ảo dùng chung</a>
           <a class="next" href="../winddoc/master-plan.html"><span>Tiếp →</span>Master plan</a>
         </nav>
-        <footer class="doc-foot"><code>DOC-ADR-065</code> · rev 1 · Nguồn: <code>docs/adr/ADR-G7-005-guest-agent-runtime.html</code> · Khung trang sinh bởi <code>winddoc sync</code></footer>
+        <footer class="doc-foot"><code>DOC-ADR-065</code> · rev 2 · Nguồn: <code>docs/adr/ADR-G7-005-guest-agent-runtime.html</code> · Khung trang sinh bởi <code>winddoc sync</code></footer>
         <!-- /winddoc:sync pager -->
       </article>
     </main>

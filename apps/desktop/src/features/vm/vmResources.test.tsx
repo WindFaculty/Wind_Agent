@@ -185,6 +185,7 @@ describe("vm/resources, vm/resources_set (host giả lập)", () => {
       workspace_id: workspace.workspace_id,
       model_ref: model,
       title: "Host",
+      execution: "host",
     });
     const hostResources = await host.call("vm/resources", {
       session_id: hostSession.session_id,

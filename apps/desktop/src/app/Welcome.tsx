@@ -1,14 +1,15 @@
 import { FolderOpen, History, Plus, Sparkles } from "lucide-react";
-import { useId, useState } from "react";
+import { useEffect, useId, useState } from "react";
 import { sessionTitle } from "../features/workspace/sessionGroups";
 import {
   VmSessionFields,
-  defaultVmSessionChoice,
+  defaultSessionChoiceFor,
   type VmSessionChoice,
 } from "../features/vm/VmSessionFields";
 import { vi } from "../i18n/vi";
 import { createSession, selectSession } from "../state/runtime";
 import { useSessionStore } from "../state/sessionStore";
+import { useSettingsStore } from "../state/settingsStore";
 import { useUiStore } from "../state/uiStore";
 import { useWorkspaceStore } from "../state/workspaceStore";
 import { focusExplorer } from "./shortcuts";
@@ -93,28 +94,44 @@ export function NewSessionButton({ workspaceId, placement }: {
   workspaceId: string;
   placement: "welcome" | "info" | "tab";
 }) {
+  const defaultExecution = useSettingsStore((state) => state.settings.default_execution);
   const [busy, setBusy] = useState(false);
   const [failed, setFailed] = useState(false);
-  const [vmChoice, setVmChoice] = useState<VmSessionChoice>(defaultVmSessionChoice);
+  const [choiceTouched, setChoiceTouched] = useState(false);
+  const [vmChoice, setVmChoice] = useState<VmSessionChoice>(() =>
+    defaultSessionChoiceFor(defaultExecution),
+  );
+
+  useEffect(() => {
+    if (!choiceTouched) {
+      setVmChoice(defaultSessionChoiceFor(defaultExecution));
+    }
+  }, [defaultExecution, choiceTouched]);
+
+  function updateChoice(next: VmSessionChoice) {
+    setChoiceTouched(true);
+    setVmChoice(next);
+  }
+
   async function start() {
     setBusy(true);
     setFailed(false);
     try {
-      await createSession(
-        workspaceId,
-        undefined,
-        vmChoice.execution === "vm"
-          ? {
-              preset: vmChoice.preset,
-              root_workload: vmChoice.rootWorkload,
-              processors: vmChoice.processors,
-              ram_mib: vmChoice.ramMib,
-              ...(vmChoice.ramMaxMib > 0 ? { ram_max_mib: vmChoice.ramMaxMib } : {}),
-              scratch_gib: vmChoice.scratchGib,
-              ...(vmChoice.gui ? { gui: true } : {}),
-            }
-          : undefined,
-      );
+      const options =
+        placement === "welcome"
+          ? vmChoice.execution === "vm"
+            ? {
+                preset: vmChoice.preset,
+                root_workload: vmChoice.rootWorkload,
+                processors: vmChoice.processors,
+                ram_mib: vmChoice.ramMib,
+                ...(vmChoice.ramMaxMib > 0 ? { ram_max_mib: vmChoice.ramMaxMib } : {}),
+                scratch_gib: vmChoice.scratchGib,
+                ...(vmChoice.gui ? { gui: true } : {}),
+              }
+            : { execution: "host" as const, host_permission_mode: "auto" as const }
+          : undefined;
+      await createSession(workspaceId, undefined, options);
     } catch {
       setFailed(true);
     } finally {
@@ -131,7 +148,7 @@ export function NewSessionButton({ workspaceId, placement }: {
         {primary ? <Sparkles size={18} aria-hidden="true" /> : <Plus size={16} aria-hidden="true" />}
         {primary ? vi.tabs.newSession : placement === "info" ? vi.info.startSession : vi.tabs.newTab}
       </button>
-      {primary ? <VmSessionFields value={vmChoice} onChange={setVmChoice} /> : null}
+      {primary ? <VmSessionFields value={vmChoice} onChange={updateChoice} /> : null}
       {failed ? <span role="alert" className="error-text">{vi.workspace.newSessionFailed}</span> : null}
     </>
   );

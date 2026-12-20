@@ -246,7 +246,12 @@ describe("vm/list (host giả lập)", () => {
       workspace_id: workspace.workspace_id, model_ref: model, title: "Agent VM", execution: "vm",
       vm: { processors: 2, ram_mib: 4096, scratch_gib: 8, root_workload: false, network: "default" },
     });
-    await host.call("session/new", { workspace_id: workspace.workspace_id, model_ref: model, title: "Host" });
+    await host.call("session/new", {
+      workspace_id: workspace.workspace_id,
+      model_ref: model,
+      title: "Host",
+      execution: "host",
+    });
     const listed = await host.call("vm/list", { workspace_id: workspace.workspace_id });
     expect(listed.sessions.map((s) => [s.session_id, s.title])).toEqual([[vmSession.session_id, "Agent VM"]]);
     expect(listed.sessions[0]?.status.session_id).toBe(vmSession.session_id);

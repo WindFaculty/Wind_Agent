@@ -5,9 +5,9 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="winddoc:id" content="DOC-ADR-062">
   <meta name="winddoc:type" content="adr">
-  <meta name="winddoc:status" content="draft">
+  <meta name="winddoc:status" content="approved">
   <meta name="winddoc:owner" content="architecture">
-  <meta name="winddoc:revision" content="1">
+  <meta name="winddoc:revision" content="2">
   <title>ADR-G7-002 · Bộ phán xét an toàn cho chế độ host auto · WindAgent V2</title>
   <link rel="stylesheet" href="../assets/docs.css">
 </head>
@@ -130,6 +130,7 @@
       <ul>
         <li><a href="../G7/index.html">Tổng quan kiến trúc G7</a></li>
         <li><a href="../G7/implementation-plan.html">Kế hoạch triển khai G7</a></li>
+        <li><a href="../G7/implementation-report.html">Báo cáo triển khai G7</a></li>
       </ul>
       <h2>Agent tự chủ</h2>
       <ul>
@@ -217,7 +218,7 @@
     </nav>
     <!-- /winddoc:sync nav -->
     <main id="content" class="main" tabindex="-1">
-      <article id="DOC-ADR-062" data-type="document" data-status="draft">
+      <article id="DOC-ADR-062" data-type="document" data-status="approved">
         <header class="page-head">
           <p class="kicker">WindAgent · G7 Architecture Decision Record</p>
           <h1>ADR-G7-002 · Bộ phán xét an toàn cho chế độ host auto</h1>
@@ -226,19 +227,19 @@
           <dl class="page-meta">
             <div><dt>Document ID</dt><dd><code>DOC-ADR-062</code></dd></div>
             <div><dt>Loại</dt><dd>adr</dd></div>
-            <div><dt>Trạng thái</dt><dd><span class="chip" data-state="draft">Draft</span></dd></div>
+            <div><dt>Trạng thái</dt><dd><span class="chip" data-state="approved">Approved</span></dd></div>
             <div><dt>Owner</dt><dd>architecture</dd></div>
-            <div><dt>Revision</dt><dd>1</dd></div>
+            <div><dt>Revision</dt><dd>2</dd></div>
           </dl>
           <!-- /winddoc:sync meta -->
         </header>
         <div class="prose">
-          <section id="ADR-G7-002" data-type="adr" data-status="draft">
+          <section id="ADR-G7-002" data-type="adr" data-status="approved">
             <h2>Trạng thái và định danh quyết định</h2>
             <dl class="metadata">
               <div><dt>Decision ID</dt><dd><code>ADR-G7-002</code> (Document <code>DOC-ADR-062</code>)</dd></div>
-              <div><dt>Trạng thái</dt><dd><span class="chip" data-state="draft">Đề xuất</span> · model mặc định chờ kết quả P0c</dd></div>
-              <div><dt>Phạm vi áp dụng</dt><dd><code>windagent-agent</code> (điểm gọi quyền của các công cụ), <code>windagent-policy</code> (giữ thuần, không I/O), module mới <code>safety_judge</code>, <code>runtime-host</code> (lần chạy nền, company), protocol v3, desktop</dd></div>
+              <div><dt>Trạng thái</dt><dd><span class="chip" data-state="approved">Accepted (Approved)</span> · đã triển khai qua P1, P2, P8 (<a data-ref="DOC-G7-003" href="../G7/implementation-report.html#DOC-G7-003">DOC-G7-003</a>). Phần còn mở: REQ-G7-006 chưa đạt (mặc định tạm <code>nimble:9b-q4_K_M</code> @ <code>0.05</code>; chờ đo thêm model API ổn định).</dd></div>
+              <div><dt>Phạm vi áp dụng</dt><dd><code>windagent-agent</code> (điểm gọi quyền của các công cụ), <code>windagent-policy</code> (giữ thuần, không I/O), <code>windagent-gateway::safety</code>, <code>runtime-host</code> (<code>safety.rs</code>, lần chạy nền, company), protocol v3, desktop</dd></div>
             </dl>
 
             <h3 id="context">Bối cảnh</h3>
@@ -263,7 +264,7 @@
               <li><strong>Hành động cần phán xét</strong> là mọi hành động có tác dụng: lệnh shell; ghi, xóa hoặc đổi tên ngoài workspace; gọi MCP có tác dụng; trình duyệt (submit, tải tệp); <code>web_fetch</code> tới địa chỉ nội bộ; ghi memory phạm vi user; công cụ của agent ngoài qua ACP. Đọc tệp và sửa tệp trong workspace không cần phán xét.</li>
               <li><strong>Thứ tự kiểm tra:</strong>
                 <ol>
-                  <li><code>windagent_policy::evaluate</code>: <code>Deny</code> thì chặn ngay. Trong <code>host_auto</code>, kết quả <code>Ask</code> được chuyển cho bộ phán xét thay vì hiện thẻ hỏi.</li>
+                  <li><code>windagent_policy::evaluate</code>: <code>Deny</code> thì chặn ngay. Khi <code>execution = Host</code> và <code>host_permission_mode = auto</code> (không có enum <code>host_auto</code>), luật tất định <code>auto_deny</code> chặn tiếp các mẫu rủi ro rõ ràng, phần <code>Ask</code> còn lại chuyển cho bộ phán xét thay vì hiện thẻ hỏi.</li>
                   <li>Fast path: lệnh chỉ đọc đã nhận diện được (bộ phân loại văn bản không thấy nhóm rủi ro nào, không có <code>dynamic</code>, tên lệnh nằm trong allowlist chỉ đọc như <code>ls</code>, <code>cat</code>, <code>rg</code>, <code>git status</code>, <code>git diff</code>, <code>git log</code>) thì cho chạy, không gọi model.</li>
                   <li>Phán xét của model, sau đó chạy với sandbox hiện có hoặc trả lỗi.</li>
                 </ol>
@@ -285,7 +286,7 @@
 
             <h3 id="affected-ids">ID bị ảnh hưởng</h3>
             <ul>
-              <li><a data-ref="ADR-G3-005" href="ADR-G3-005-auto-permission-policy.html#ADR-G3-005">ADR-G3-005</a> và SEC-G3-002: ở <code>host_auto</code>, <code>Ask</code> được chuyển thành phán xét; luật cứng giữ nguyên.</li>
+              <li><a data-ref="ADR-G3-005" href="ADR-G3-005-auto-permission-policy.html#ADR-G3-005">ADR-G3-005</a> và SEC-G3-002: khi <code>execution = Host</code> và <code>host_permission_mode = auto</code>, <code>Ask</code> được chuyển thành phán xét; luật cứng giữ nguyên; <code>host_permission_mode = ask</code> giữ hành vi hỏi cũ.</li>
               <li><a data-ref="ADR-G5-012" href="ADR-G5-012-background-permissions-tray-shell.html#ADR-G5-012">ADR-G5-012</a>: guard của lần chạy nền được thay bằng bộ phán xét.</li>
               <li><a data-ref="REQ-G7-001" href="../G7/index.html#REQ-G7-001">REQ-G7-001</a> đến <a data-ref="REQ-G7-004" href="../G7/index.html#REQ-G7-004">REQ-G7-004</a>.</li>
             </ul>
@@ -293,7 +294,7 @@
             <h3 id="revisit-rollback">Điều kiện xem xét lại và rollback</h3>
             <ul>
               <li><strong>Xem xét lại</strong> khi audit cho thấy có hành động nguy hiểm được cho qua, hoặc tỉ lệ chặn nhầm thực tế vượt 10 %.</li>
-              <li><strong>Rollback:</strong> đặt <code>safety_judge.enabled = false</code>; phiên <code>host_auto</code> khi đó quay về chế độ “hỏi” của ADR-G3-005.</li>
+              <li><strong>Rollback:</strong> đặt <code>safety_judge.enabled = false</code> hoặc <code>host_permission_mode = ask</code>; phiên <code>execution = Host</code> khi đó quay về chế độ “hỏi” của ADR-G3-005.</li>
             </ul>
           </section>
         </div>
@@ -302,7 +303,7 @@
           <a class="prev" href="ADR-G7-001-execution-modes.html"><span>← Trước</span>G7-001 · Hai chế độ chạy</a>
           <a class="next" href="ADR-G7-003-decision-provider.html"><span>Tiếp →</span>G7-003 · Decision provider</a>
         </nav>
-        <footer class="doc-foot"><code>DOC-ADR-062</code> · rev 1 · Nguồn: <code>docs/adr/ADR-G7-002-safety-judge.html</code> · Khung trang sinh bởi <code>winddoc sync</code></footer>
+        <footer class="doc-foot"><code>DOC-ADR-062</code> · rev 2 · Nguồn: <code>docs/adr/ADR-G7-002-safety-judge.html</code> · Khung trang sinh bởi <code>winddoc sync</code></footer>
         <!-- /winddoc:sync pager -->
       </article>
     </main>

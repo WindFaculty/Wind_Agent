@@ -124,7 +124,8 @@
       "title": "G7 · Hai chế độ chạy",
       "pages": [
         { "path": "docs/G7/index.html", "title": "Tổng quan kiến trúc G7" },
-        { "path": "docs/G7/implementation-plan.html", "title": "Kế hoạch triển khai G7" }
+        { "path": "docs/G7/implementation-plan.html", "title": "Kế hoạch triển khai G7" },
+        { "path": "docs/G7/implementation-report.html", "title": "Báo cáo triển khai G7" }
       ]
     },
     {

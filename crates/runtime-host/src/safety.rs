@@ -21,13 +21,21 @@ use windagent_store::{AuditKind, AuditLog, AuditRecord};
 use crate::state::HostState;
 
 pub(crate) fn install(session: &Session, state: &Arc<HostState>) {
+    install_with_mode(session, state, None);
+}
+
+pub(crate) fn install_with_mode(
+    session: &Session,
+    state: &Arc<HostState>,
+    mode_override: Option<HostPermissionMode>,
+) {
     let host = Arc::downgrade(state);
     session.set_safety_guard(Arc::new(HostSafety {
         settings: Box::new(move || {
             let state = host.upgrade()?;
             let settings = state.settings.read().ok()?;
             Some((
-                settings.host_permission_mode.unwrap_or_default(),
+                mode_override.unwrap_or_else(|| settings.host_permission_mode.unwrap_or_default()),
                 settings.safety_judge.clone().unwrap_or_default(),
             ))
         }),

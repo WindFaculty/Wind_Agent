@@ -456,6 +456,7 @@ fn m1_host_settings_load_with_defaults_for_new_fields() {
 #[test]
 fn m2_host_settings_round_trip_all_new_fields() {
     let settings = HostSettings {
+        default_execution: None,
         host_permission_mode: None,
         safety_judge: None,
         disabled_models: vec![model("openrouter", "disabled")],
@@ -608,7 +609,13 @@ fn m3a_protocol_types_round_trip_and_reject_unknown_fields() {
         title: Some("Plan".to_string()),
         mode: Some(SessionMode::Plan),
         execution: Some(windagent_protocol::v3::SessionExecution::Vm),
+        host_permission_mode: Some(HostPermissionMode::Auto),
         vm: None,
+    });
+    round_trip_strict(&SessionNewResult {
+        session_id: SessionId::from("ses-1"),
+        execution: Some(windagent_protocol::v3::SessionExecution::Host),
+        fallback_reason: Some("Không có WHP, đã chuyển về host auto.".to_string()),
     });
     round_trip_strict(&SessionSetModeParams {
         session_id: SessionId::from("ses-1"),
@@ -1081,6 +1088,7 @@ fn m3a_host_settings_defaults_round_trip_and_backward_compat() {
 
     // Full M3a HostSettings round-trip and unknown-field rejection.
     let full = HostSettings {
+        default_execution: Some(windagent_protocol::v3::SessionExecution::Vm),
         host_permission_mode: None,
         safety_judge: None,
         disabled_models: Vec::new(),
@@ -1801,6 +1809,7 @@ fn session_mode_round_trips_autonomous() {
         title: None,
         mode: Some(SessionMode::Autonomous),
         execution: None,
+        host_permission_mode: None,
         vm: None,
     });
 }

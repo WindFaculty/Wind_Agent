@@ -5,9 +5,9 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="winddoc:id" content="DOC-ADR-064">
   <meta name="winddoc:type" content="adr">
-  <meta name="winddoc:status" content="draft">
+  <meta name="winddoc:status" content="approved">
   <meta name="winddoc:owner" content="architecture">
-  <meta name="winddoc:revision" content="1">
+  <meta name="winddoc:revision" content="2">
   <title>ADR-G7-004 · Một máy ảo dùng chung trên tệp đĩa cố định · WindAgent V2</title>
   <link rel="stylesheet" href="../assets/docs.css">
 </head>
@@ -130,6 +130,7 @@
       <ul>
         <li><a href="../G7/index.html">Tổng quan kiến trúc G7</a></li>
         <li><a href="../G7/implementation-plan.html">Kế hoạch triển khai G7</a></li>
+        <li><a href="../G7/implementation-report.html">Báo cáo triển khai G7</a></li>
       </ul>
       <h2>Agent tự chủ</h2>
       <ul>
@@ -217,7 +218,7 @@
     </nav>
     <!-- /winddoc:sync nav -->
     <main id="content" class="main" tabindex="-1">
-      <article id="DOC-ADR-064" data-type="document" data-status="draft">
+      <article id="DOC-ADR-064" data-type="document" data-status="approved">
         <header class="page-head">
           <p class="kicker">WindAgent · G7 Architecture Decision Record</p>
           <h1>ADR-G7-004 · Một máy ảo dùng chung trên tệp đĩa cố định</h1>
@@ -226,19 +227,19 @@
           <dl class="page-meta">
             <div><dt>Document ID</dt><dd><code>DOC-ADR-064</code></dd></div>
             <div><dt>Loại</dt><dd>adr</dd></div>
-            <div><dt>Trạng thái</dt><dd><span class="chip" data-state="draft">Draft</span></dd></div>
+            <div><dt>Trạng thái</dt><dd><span class="chip" data-state="approved">Approved</span></dd></div>
             <div><dt>Owner</dt><dd>architecture</dd></div>
-            <div><dt>Revision</dt><dd>1</dd></div>
+            <div><dt>Revision</dt><dd>2</dd></div>
           </dl>
           <!-- /winddoc:sync meta -->
         </header>
         <div class="prose">
-          <section id="ADR-G7-004" data-type="adr" data-status="draft">
+          <section id="ADR-G7-004" data-type="adr" data-status="approved">
             <h2>Trạng thái và định danh quyết định</h2>
             <dl class="metadata">
               <div><dt>Decision ID</dt><dd><code>ADR-G7-004</code> (Document <code>DOC-ADR-064</code>)</dd></div>
-              <div><dt>Trạng thái</dt><dd><span class="chip" data-state="draft">Đề xuất</span> · chờ kết quả P0b</dd></div>
-              <div><dt>Phạm vi áp dụng</dt><dd><code>windagent-vm</code>, <code>windagent-guestd</code>, <code>runtime-host</code> (<code>vm.rs</code>), desktop (khung VM)</dd></div>
+              <div><dt>Trạng thái</dt><dd><span class="chip" data-state="approved">Accepted (Approved)</span> · đã triển khai qua P3 (<code>AgentVmService</code>, E2E WHP <code>agent_vm_e2e</code>) và P7a (lịch dọn Q-G7-18, xem <a data-ref="DOC-G7-003" href="../G7/implementation-report.html#DOC-G7-003">DOC-G7-003</a>). Phần còn mở: P7b xóa đường mỗi phiên một VM cũ (<code>vm.rs</code>) sau khi chủ dự án duyệt danh sách tệp.</dd></div>
+              <div><dt>Phạm vi áp dụng</dt><dd><code>windagent-vm</code>, <code>windagent-guestd</code>, <code>runtime-host</code> (<code>agent_vm.rs</code>, <code>vm_session.rs</code>), desktop (khung <code>AgentVmPanel</code>)</dd></div>
             </dl>
 
             <h3 id="context">Bối cảnh</h3>
@@ -293,7 +294,7 @@
           <a class="prev" href="ADR-G7-003-decision-provider.html"><span>← Trước</span>G7-003 · Decision provider</a>
           <a class="next" href="ADR-G7-005-guest-agent-runtime.html"><span>Tiếp →</span>G7-005 · Runtime agent trong guest</a>
         </nav>
-        <footer class="doc-foot"><code>DOC-ADR-064</code> · rev 1 · Nguồn: <code>docs/adr/ADR-G7-004-shared-agent-vm.html</code> · Khung trang sinh bởi <code>winddoc sync</code></footer>
+        <footer class="doc-foot"><code>DOC-ADR-064</code> · rev 2 · Nguồn: <code>docs/adr/ADR-G7-004-shared-agent-vm.html</code> · Khung trang sinh bởi <code>winddoc sync</code></footer>
         <!-- /winddoc:sync pager -->
       </article>
     </main>
