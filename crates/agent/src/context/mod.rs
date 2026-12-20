@@ -1502,62 +1502,46 @@ pub fn measure_request(
     }
     add("tools", tool_specs_bytes(&request.tools));
 
-    let mut call_names: HashMap<&str, &str> = HashMap::new();
-    for message in &request.messages {
-        for part in &message.parts {
-            if let Part::ToolCall { id, name, .. } = part {
-                call_names.insert(id.as_str(), name.as_str());
-            }
-        }
-    }
+    // Queues per call id: a provider can omit ids so `call-0` repeats across
+    // steps; a tool result belongs to the nearest preceding unmatched call
+    // with that id, in request order.
+    let mut call_names: HashMap<&str, std::collections::VecDeque<&str>> = HashMap::new();
     let mut tool_arguments: BTreeMap<String, (u64, u64)> = BTreeMap::new();
     let mut tool_results: BTreeMap<String, (u64, u64)> = BTreeMap::new();
     for message in &request.messages {
         for part in &message.parts {
-            let (key, bytes) = match part {
-                Part::Text(text) => (
-                    match message.role {
-                        Role::User => "user_text",
-                        Role::Assistant => "assistant_text",
-                        Role::Tool => "other",
-                    },
-                    text.len() as u64,
-                ),
-                Part::Reasoning { text, .. } => ("reasoning", text.len() as u64),
-                Part::ToolCall {
-                    name,
-                    arguments_json,
-                    ..
-                } => {
-                    let bytes = (name.len() + arguments_json.len()) as u64;
+            let bytes = part_bytes(part);
+            let key = match part {
+                Part::Text(_) => match message.role {
+                    Role::User => "user_text",
+                    Role::Assistant => "assistant_text",
+                    Role::Tool => "other",
+                },
+                Part::Reasoning { .. } => "reasoning",
+                Part::ToolCall { id, name, .. } => {
+                    call_names
+                        .entry(id.as_str())
+                        .or_default()
+                        .push_back(name.as_str());
                     let entry = tool_arguments.entry(name.clone()).or_insert((0, 0));
                     entry.0 += 1;
                     entry.1 = entry.1.saturating_add(bytes);
-                    ("tool_call_arguments", bytes)
+                    "tool_call_arguments"
                 }
-                Part::ToolResult {
-                    tool_call_id,
-                    content,
-                    ..
-                } => {
+                Part::ToolResult { tool_call_id, .. } => {
                     let name = call_names
-                        .get(tool_call_id.as_str())
-                        .copied()
+                        .get_mut(tool_call_id.as_str())
+                        .and_then(|queue| queue.pop_front())
                         .unwrap_or("unknown")
                         .to_string();
-                    let bytes = content.len() as u64;
                     let entry = tool_results.entry(name).or_insert((0, 0));
                     entry.0 += 1;
                     entry.1 = entry.1.saturating_add(bytes);
-                    ("tool_results", bytes)
+                    "tool_results"
                 }
-                Part::Image { source, .. } => {
-                    let bytes = match source {
-                        windagent_gateway::ImageSource::Base64(data) => data.len(),
-                        windagent_gateway::ImageSource::Url(url) => url.len(),
-                    } as u64;
-                    ("images", bytes)
-                }
+                // Ảnh không đi vào context (render_messages bỏ qua) và
+                // projected_messages_bytes tính 0; giữ 0 để hai phép đo khớp.
+                Part::Image { .. } => "images",
             };
             add(key, bytes);
         }
@@ -1603,6 +1587,22 @@ pub fn measure_request(
     }
 }
 
+/// Byte của một `Part` như nó chiếm trong request (CT0.1): dùng chung cho
+/// `measure_request` và `projected_messages_bytes`. Ảnh tính 0 vì
+/// `render_messages` không đưa ảnh vào context.
+fn part_bytes(part: &Part) -> u64 {
+    match part {
+        Part::Text(text) | Part::Reasoning { text, .. } => text.len() as u64,
+        Part::ToolCall {
+            name,
+            arguments_json,
+            ..
+        } => (name.len() + arguments_json.len()) as u64,
+        Part::ToolResult { content, .. } => content.len() as u64,
+        Part::Image { .. } => 0,
+    }
+}
+
 /// Byte của các phần message đã render (để reset ước lượng theo projected
 /// bytes sau nén, M4 P1.2).
 #[must_use]
@@ -1610,16 +1610,7 @@ pub fn projected_messages_bytes(messages: &[Message]) -> u64 {
     let mut total = 0u64;
     for message in messages {
         for part in &message.parts {
-            total = total.saturating_add(match part {
-                Part::Text(text) | Part::Reasoning { text, .. } => text.len() as u64,
-                Part::ToolCall {
-                    name,
-                    arguments_json,
-                    ..
-                } => (name.len() + arguments_json.len()) as u64,
-                Part::ToolResult { content, .. } => content.len() as u64,
-                Part::Image { .. } => 0,
-            });
+            total = total.saturating_add(part_bytes(part));
         }
     }
     total
@@ -3567,10 +3558,7 @@ mod spec_tests {
                     ..
                 } => (name.len() + arguments_json.len()) as u64,
                 Part::ToolResult { content, .. } => content.len() as u64,
-                Part::Image { source, .. } => match source {
-                    windagent_gateway::ImageSource::Base64(data) => data.len() as u64,
-                    windagent_gateway::ImageSource::Url(url) => url.len() as u64,
-                },
+                Part::Image { .. } => 0,
             })
             .sum();
         let expected_total = request.system.len() as u64 + tool_specs_bytes(&tools) + part_bytes;
@@ -3587,7 +3575,10 @@ mod spec_tests {
             tool_specs_bytes(&tools)
         );
         assert_eq!(breakdown.components["compaction_summary"].bytes, 0);
-        assert_eq!(breakdown.components["images"].bytes, 3);
+        assert_eq!(
+            breakdown.components["images"].bytes, 0,
+            "images are dropped from context and count 0 like projected_messages_bytes"
+        );
         let list_dir_args = &breakdown.tool_arguments["list_dir"];
         assert_eq!(list_dir_args.count, 1);
         assert_eq!(list_dir_args.bytes, 8 + "{\"path\":\".\"}".len() as u64);
@@ -3628,6 +3619,62 @@ mod spec_tests {
             breakdown.components["system_core"].bytes,
             crate::prompt::SYSTEM_PROMPT.len() as u64
         );
+    }
+
+    #[test]
+    fn measure_request_pairs_repeated_tool_call_ids_in_order() {
+        let turn_id = TurnId::new("turn-1".to_string());
+        let assistant = |name: &str, arguments: &str| Message {
+            role: Role::Assistant,
+            parts: vec![Part::ToolCall {
+                id: "call-0".to_string(),
+                name: name.to_string(),
+                arguments_json: arguments.to_string(),
+            }],
+        };
+        let result = |content: &str| Message {
+            role: Role::Tool,
+            parts: vec![Part::ToolResult {
+                tool_call_id: "call-0".to_string(),
+                content: content.to_string(),
+                is_error: false,
+            }],
+        };
+        let request = ModelRequest {
+            call_id: CallId::new("call-1".to_string()),
+            model: ModelRef {
+                provider_id: windagent_protocol::v3::ProviderId::from("mock"),
+                model_id: windagent_protocol::v3::ModelId::from("mock-1"),
+            },
+            system: String::new(),
+            messages: vec![
+                assistant("list_dir", "{}"),
+                result("first"),
+                assistant("grep", "{\"pattern\":\"x\"}"),
+                result("second-result"),
+            ],
+            tools: Vec::new(),
+            tool_choice: ToolChoice::Auto,
+            max_output_tokens: None,
+            temperature: None,
+            reasoning_effort: None,
+            stop: Vec::new(),
+            background: false,
+            spend_scope: None,
+            budget_exemptions: Vec::new(),
+        };
+        let breakdown = measure_request(&request, &turn_id, None, 0);
+        assert_eq!(breakdown.tool_results["list_dir"].count, 1);
+        assert_eq!(
+            breakdown.tool_results["list_dir"].bytes,
+            "first".len() as u64
+        );
+        assert_eq!(breakdown.tool_results["grep"].count, 1);
+        assert_eq!(
+            breakdown.tool_results["grep"].bytes,
+            "second-result".len() as u64
+        );
+        assert!(!breakdown.tool_results.contains_key("unknown"));
     }
 }
 
