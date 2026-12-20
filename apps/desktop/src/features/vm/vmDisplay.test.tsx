@@ -249,6 +249,47 @@ describe("VmDisplayView", () => {
 });
 
 describe("vm/display_open, vm/display_close, vm/display_status (host giả lập)", () => {
+  it("phiên máy ảo dùng chung (shared_vm) vẫn mở/đóng màn hình và hiện trong session/list", async () => {
+    const host = createMockHost();
+    const workspace = await host.call("workspace/open", { path: FIXTURE_ROOT });
+    const model = { provider_id: "mock", model_id: "mock-model" };
+    const shared = await host.call("session/new", {
+      workspace_id: workspace.workspace_id,
+      model_ref: model,
+      title: "Shared VM GUI",
+      execution: "vm",
+      vm: {
+        processors: 2,
+        ram_mib: 4096,
+        scratch_gib: 8,
+        root_workload: true,
+        network: "default",
+        gui: true,
+      },
+    });
+    const listed = await host.call("session/list", {
+      workspace_id: workspace.workspace_id,
+    });
+    const summary = listed.sessions.find(
+      (entry) => entry.session_id === shared.session_id,
+    );
+    expect(summary?.shared_vm).toBe(true);
+    expect(summary?.execution).toBe("vm");
+
+    const opened = await host.call("vm/display_open", {
+      session_id: shared.session_id,
+    });
+    expect(opened.ws_url).toMatch(/^ws:\/\/127\.0\.0\.1:\d+\/\?token=[0-9a-f]{64}$/);
+    expect(opened.state).toBe("connected");
+
+    const screen = await host.call("vm/exec_list", { session_id: shared.session_id });
+    expect(Array.isArray(screen.execs)).toBe(true);
+    const closed = await host.call("vm/display_close", {
+      session_id: shared.session_id,
+    });
+    expect(closed.session_id).toBe(shared.session_id);
+  });
+
   it("mở/đóng/trạng thái cho phiên máy ảo root và từ chối phiên không root", async () => {
     const host = createMockHost();
     const workspace = await host.call("workspace/open", { path: FIXTURE_ROOT });

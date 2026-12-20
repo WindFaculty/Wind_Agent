@@ -38,21 +38,22 @@ use windagent_protocol::v3::guest_runtime::{
     GUEST_RUNTIME_PROTOCOL_VERSION, GuestAgentSettings, GuestChangeChunk, GuestChangeEntry,
     GuestChangeKind, GuestChangesExportParams, GuestChangesExportResult, GuestContextFile,
     GuestEventsSinceParams, GuestEventsSinceResult, GuestGatewayConfig, GuestGatewayProtocol,
-    GuestGatewayRotateParams, GuestGatewayRotateResult, GuestInitializeParams,
-    GuestInitializeResult, GuestJournalEvent, GuestPingParams, GuestPingResult, GuestRuntimeNotice,
-    GuestSessionSetModeParams, GuestSessionSetModeResult, GuestSessionSetModelParams,
-    GuestSessionSetModelResult, GuestSessionUpdateNotification, GuestShutdownParams,
-    GuestShutdownResult, GuestTurnCancelParams, GuestTurnCancelResult, GuestTurnStartParams,
-    GuestTurnStartResult, GuestTurnSteerParams, GuestTurnSteerResult,
+    GuestGatewayRotateParams, GuestGatewayRotateResult, GuestGuiLeaseHolder, GuestGuiLeaseParams,
+    GuestGuiLeaseResult, GuestInitializeParams, GuestInitializeResult, GuestJournalEvent,
+    GuestPingParams, GuestPingResult, GuestRuntimeNotice, GuestSessionSetGuiParams,
+    GuestSessionSetGuiResult, GuestSessionSetModeParams, GuestSessionSetModeResult,
+    GuestSessionSetModelParams, GuestSessionSetModelResult, GuestSessionUpdateNotification,
+    GuestShutdownParams, GuestShutdownResult, GuestTurnCancelParams, GuestTurnCancelResult,
+    GuestTurnStartParams, GuestTurnStartResult, GuestTurnSteerParams, GuestTurnSteerResult,
     GuestWorkspaceUpdateNotification, METHOD_CHANGES_EXPORT, METHOD_EVENTS_SINCE,
-    METHOD_GATEWAY_ROTATE, METHOD_INITIALIZE, METHOD_PING, METHOD_SESSION_SET_MODE,
-    METHOD_SESSION_SET_MODEL, METHOD_SHUTDOWN, METHOD_TURN_CANCEL, METHOD_TURN_START,
-    METHOD_TURN_STEER, NOTIFY_CHANGES_CHUNK, NOTIFY_RUNTIME_NOTICE, NOTIFY_SESSION_UPDATE,
-    NOTIFY_WORKSPACE_UPDATE,
+    METHOD_GATEWAY_ROTATE, METHOD_GUI_LEASE, METHOD_INITIALIZE, METHOD_PING,
+    METHOD_SESSION_SET_GUI, METHOD_SESSION_SET_MODE, METHOD_SESSION_SET_MODEL, METHOD_SHUTDOWN,
+    METHOD_TURN_CANCEL, METHOD_TURN_START, METHOD_TURN_STEER, NOTIFY_CHANGES_CHUNK,
+    NOTIFY_RUNTIME_NOTICE, NOTIFY_SESSION_UPDATE, NOTIFY_WORKSPACE_UPDATE,
 };
 use windagent_protocol::v3::{
     ContentBlock, ErrorCode, HostSettings, ModelRef, Protocol, SafeU64, SessionId, SessionMode,
-    SessionUpdate, TurnId, TurnState, VmFileChange, VmFileChangeKind,
+    SessionUpdate, TurnId, TurnState, VmFileChange, VmFileChangeKind, VmSettings,
 };
 use windagent_vm::VmRoot;
 use windagent_workspace::Workspace;
@@ -66,6 +67,7 @@ use crate::guest_io::{
 use crate::guestd::ExecEvent;
 use crate::state::{HostState, context_window_of, protocol_of};
 use crate::vm::{MAX_GUESTD_INPUT_BYTES, sha256_hex};
+use crate::vm_display::DisplayLeaseHolder;
 
 /// Biến môi trường chỉ định đường dẫn binary Linux musl `windagent-guest-runtime`.
 pub const GUEST_RUNTIME_BIN_ENV: &str = "WINDAGENT_GUEST_RUNTIME_BIN";
@@ -112,6 +114,9 @@ pub struct VmProxyMetadata {
     pub pack_manifest: PackManifest,
     #[serde(default)]
     pub closed: bool,
+    /// Phiên có bật GUI (`params.vm.gui`) để gắn lại dịch vụ GUI sau khi host mở lại.
+    #[serde(default)]
+    pub gui_enabled: bool,
 }
 
 /// Đường dẫn tệp metadata proxy ứng với đường dẫn event log `<sid>.jsonl`.
@@ -858,6 +863,7 @@ pub struct VmSessionProxyInit {
     pub context_files: Vec<GuestContextFile>,
     pub pack_manifest: PackManifest,
     pub auto_import_on_turn_end: bool,
+    pub gui_enabled: bool,
 }
 
 /// Proxy phía host cho MỘT phiên chạy trong máy ảo dùng chung.
@@ -899,6 +905,7 @@ impl VmSessionProxy {
             exec_id: None,
             pack_manifest: init.pack_manifest,
             closed: false,
+            gui_enabled: init.gui_enabled,
         };
         save_proxy_metadata(&meta_path, &initial_meta)?;
 
@@ -1120,6 +1127,53 @@ impl VmSessionProxy {
     #[must_use]
     pub fn vm_name(&self) -> &str {
         &self.vm_name
+    }
+
+    #[must_use]
+    pub fn gui_enabled(&self) -> bool {
+        self.meta
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .gui_enabled
+    }
+
+    /// Bật/tắt công cụ GUI trong guest-runtime (`session/set_gui`).
+    pub async fn set_gui(
+        &self,
+        enabled: bool,
+        display: Option<String>,
+        socket: Option<String>,
+    ) -> Result<(), String> {
+        let client = self.active_rpc().await?;
+        let _res: GuestSessionSetGuiResult = client
+            .call(
+                METHOD_SESSION_SET_GUI,
+                &GuestSessionSetGuiParams {
+                    enabled,
+                    display,
+                    socket,
+                },
+                RPC_CALL_TIMEOUT,
+            )
+            .await?;
+        Ok(())
+    }
+
+    /// Báo bên giữ quyền điều khiển màn hình cho guest-runtime (`gui/lease`).
+    pub async fn set_gui_lease(&self, holder: DisplayLeaseHolder) -> Result<(), String> {
+        let client = self.active_rpc().await?;
+        let holder = match holder {
+            DisplayLeaseHolder::Agent => GuestGuiLeaseHolder::Agent,
+            DisplayLeaseHolder::Human => GuestGuiLeaseHolder::Human,
+        };
+        let _res: GuestGuiLeaseResult = client
+            .call(
+                METHOD_GUI_LEASE,
+                &GuestGuiLeaseParams { holder },
+                RPC_CALL_TIMEOUT,
+            )
+            .await?;
+        Ok(())
     }
 
     #[must_use]
@@ -1703,12 +1757,17 @@ impl VmSessionManager {
         state: &Arc<HostState>,
         actor: &Arc<SessionActor>,
         requested_model: &ModelRef,
+        session_vm: Option<&VmSettings>,
     ) -> Result<Arc<VmSessionProxy>, String> {
         let settings = state.settings_snapshot();
         let vm_name = Self::default_vm_name(&settings);
         let session_id = actor.session.id().clone();
         let workspace = Arc::clone(actor.session.workspace());
         let workspace_actor = state.workspace(&actor.workspace_id);
+        let gui_enabled = session_vm
+            .or(settings.vm.as_ref())
+            .map(|vm| vm.gui)
+            .unwrap_or(false);
 
         #[cfg(test)]
         let test_factory = self
@@ -1736,7 +1795,7 @@ impl VmSessionManager {
                     session: Arc::clone(&actor.session),
                     workspace,
                     workspace_actor,
-                    vm_name,
+                    vm_name: vm_name.clone(),
                     model_ref: concrete_model,
                     title,
                     mode,
@@ -1746,13 +1805,28 @@ impl VmSessionManager {
                     context_files: Vec::new(),
                     pack_manifest: PackManifest::default(),
                     auto_import_on_turn_end: false,
+                    gui_enabled,
                 },
             )
             .await?;
             self.proxies
                 .write()
                 .await
-                .insert(session_id, Arc::clone(&proxy));
+                .insert(session_id.clone(), Arc::clone(&proxy));
+            state
+                .vm
+                .agent_vm()
+                .display()
+                .bind_session(session_id.as_str(), None, true)
+                .await
+                .map_err(|error| format!("Không cấp được màn hình cho phiên: {error}"))?;
+            if gui_enabled {
+                state
+                    .vm
+                    .agent_vm()
+                    .start_gui_session(&vm_name, session_id.as_str(), Some(Arc::clone(&proxy)))
+                    .await;
+            }
             return Ok(proxy);
         }
 
@@ -1856,6 +1930,7 @@ impl VmSessionManager {
                 context_files: Vec::new(),
                 pack_manifest,
                 auto_import_on_turn_end: true,
+                gui_enabled,
             },
         )
         .await
@@ -1874,10 +1949,26 @@ impl VmSessionManager {
             }
         };
 
+        agent_vm
+            .display()
+            .bind_session(session_id.as_str(), None, true)
+            .await
+            .map_err(|error| format!("Không cấp được màn hình cho phiên: {error}"))?;
         self.proxies
             .write()
             .await
-            .insert(session_id, Arc::clone(&proxy));
+            .insert(session_id.clone(), Arc::clone(&proxy));
+        if gui_enabled {
+            agent_vm
+                .start_gui_session(&vm_name, session_id.as_str(), Some(Arc::clone(&proxy)))
+                .await;
+        }
+        let lease_holder = agent_vm.display().lease(session_id.as_str());
+        if let Err(error) = proxy.set_gui_lease(lease_holder).await {
+            eprintln!(
+                "windagent-runtime-host: gửi lease GUI ban đầu cho phiên {session_id} lỗi: {error}"
+            );
+        }
         Ok(proxy)
     }
 
@@ -1937,10 +2028,26 @@ impl VmSessionManager {
         )
         .await?;
 
+        agent_vm
+            .display()
+            .bind_session(session_id.as_str(), None, true)
+            .await
+            .map_err(|error| format!("Không cấp được màn hình cho phiên: {error}"))?;
         self.proxies
             .write()
             .await
-            .insert(session_id, Arc::clone(&proxy));
+            .insert(session_id.clone(), Arc::clone(&proxy));
+        if proxy.gui_enabled() {
+            agent_vm
+                .start_gui_session(&meta.vm_name, session_id.as_str(), Some(Arc::clone(&proxy)))
+                .await;
+        }
+        let lease_holder = agent_vm.display().lease(session_id.as_str());
+        if let Err(error) = proxy.set_gui_lease(lease_holder).await {
+            eprintln!(
+                "windagent-runtime-host: gửi lại lease GUI cho phiên {session_id} lỗi: {error}"
+            );
+        }
         Ok(Some(proxy))
     }
 
@@ -2737,6 +2844,7 @@ mod tests {
                 context_files: Vec::new(),
                 pack_manifest,
                 auto_import_on_turn_end: false,
+                gui_enabled: false,
             },
         )
         .await
@@ -2904,6 +3012,7 @@ mod tests {
             exec_id: Some("exec-7".to_string()),
             pack_manifest: PackManifest::default(),
             closed: false,
+            gui_enabled: false,
         };
         save_proxy_metadata(&meta_path, &meta).expect("save");
         assert!(has_proxy_metadata(&log));

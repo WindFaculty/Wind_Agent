@@ -493,7 +493,7 @@ async fn vm_session_ops_shared_terminal_processes_autoscale_steer_kill() {
         state.register_session(Arc::clone(&actor));
         state
             .vm_sessions
-            .create_session(state, &actor, model)
+            .create_session(state, &actor, model, None)
             .await
             .expect("create shared VM session");
         (actor, session_id, log_path)

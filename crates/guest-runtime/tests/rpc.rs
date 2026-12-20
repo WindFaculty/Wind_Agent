@@ -31,14 +31,16 @@ use windagent_protocol::v3::guest_runtime::{
     GUEST_RUNTIME_PROTOCOL_VERSION, GuestAgentSettings, GuestBaseFile, GuestChangeChunk,
     GuestChangeKind, GuestChangesExportParams, GuestChangesExportResult, GuestContextFile,
     GuestEventsSinceParams, GuestEventsSinceResult, GuestGatewayConfig, GuestGatewayProtocol,
-    GuestGatewayRotateParams, GuestGatewayRotateResult, GuestInitializeParams,
-    GuestInitializeResult, GuestJournalEvent, GuestPingResult, GuestSessionSetModeParams,
+    GuestGatewayRotateParams, GuestGatewayRotateResult, GuestGuiLeaseHolder, GuestGuiLeaseParams,
+    GuestGuiLeaseResult, GuestInitializeParams, GuestInitializeResult, GuestJournalEvent,
+    GuestPingResult, GuestSessionSetGuiParams, GuestSessionSetGuiResult, GuestSessionSetModeParams,
     GuestSessionSetModeResult, GuestSessionSetModelParams, GuestSessionSetModelResult,
     GuestSessionUpdateNotification, GuestShutdownParams, GuestShutdownResult, GuestTurnStartParams,
-    GuestTurnStartResult, GuestWorkspaceUpdateNotification, decode_base64,
+    GuestTurnStartResult, GuestWorkspaceUpdateNotification, HUMAN_CONTROLS_REASON, decode_base64,
 };
 use windagent_protocol::v3::{
-    ModelId, ModelRef, ProviderId, SafeU64, SessionId, SessionMode, SessionUpdate, TurnState,
+    ModelId, ModelRef, ProviderId, SafeU64, SessionId, SessionMode, SessionUpdate, ToolStatus,
+    TurnState,
 };
 
 struct MockProviderState {
@@ -172,15 +174,23 @@ struct RpcClient {
 
 impl RpcClient {
     fn spawn(session_id: &str, root: &Path) -> Self {
+        Self::spawn_with_env(session_id, root, &[])
+    }
+
+    fn spawn_with_env(session_id: &str, root: &Path, extra_env: &[(&str, &str)]) -> Self {
         let bin = env!("CARGO_BIN_EXE_windagent-guest-runtime");
-        let mut child = Command::new(bin)
-            .args([
-                "serve",
-                "--session",
-                session_id,
-                "--root",
-                &root.display().to_string(),
-            ])
+        let mut command = Command::new(bin);
+        command.args([
+            "serve",
+            "--session",
+            session_id,
+            "--root",
+            &root.display().to_string(),
+        ]);
+        for (key, value) in extra_env {
+            command.env(key, value);
+        }
+        let mut child = command
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::inherit())
@@ -550,6 +560,195 @@ async fn rpc_serve_full_turn_write_file_and_events_since() {
     let status2 = client2.wait_exit().await;
     assert!(status2.success());
 
+    server_task.abort();
+}
+
+#[tokio::test]
+async fn rpc_gui_lease_human_rejects_gui_act_cua_driver_gia() {
+    let temp = tempfile::tempdir().expect("tempdir");
+    let root = temp.path().join("agent-gui-lease");
+    let session_id = "sess-gui-lease";
+    let token = "lease-gui-lease";
+    let fake_driver = temp.path().join(if cfg!(windows) {
+        "fake-cua-driver.cmd"
+    } else {
+        "fake-cua-driver.sh"
+    });
+    let script = if cfg!(windows) {
+        "@echo off\r\necho {\"windows\":[]}\r\nexit /b 0\r\n"
+    } else {
+        "#!/bin/sh\nprintf '%s\\n' '{\"windows\":[]}'\n"
+    };
+    std::fs::write(&fake_driver, script).expect("write fake cua-driver");
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let mut perms = std::fs::metadata(&fake_driver).expect("meta").permissions();
+        perms.set_mode(0o755);
+        std::fs::set_permissions(&fake_driver, perms).expect("chmod fake cua-driver");
+    }
+    let observe_args = "{}".to_string();
+    let act_args = serde_json::to_string(&json!({
+        "action": "click",
+        "pid": 123,
+        "window_id": 1,
+        "x": 10,
+        "y": 20,
+    }))
+    .expect("args");
+    let (base_url, _mock_state, server_task) = start_mock_provider(
+        token,
+        vec![
+            sse_tool_call("call_gui_observe", "gui_observe", &observe_args),
+            sse_text_reply("gui_observe chạy với cua-driver giả."),
+            sse_tool_call("call_gui_blocked", "gui_act", &act_args),
+            sse_text_reply("gui_act bị từ chối khi người dùng giữ quyền điều khiển."),
+        ],
+    )
+    .await;
+    let driver_env = fake_driver.to_string_lossy().into_owned();
+    let mut client = RpcClient::spawn_with_env(
+        session_id,
+        &root,
+        &[("WINDAGENT_CUA_DRIVER_BIN", driver_env.as_str())],
+    );
+    let _init: GuestInitializeResult = client
+        .call(
+            "initialize",
+            &GuestInitializeParams {
+                protocol_version: GUEST_RUNTIME_PROTOCOL_VERSION,
+                session_id: SessionId::from(session_id),
+                model_ref: ModelRef {
+                    provider_id: ProviderId::from("openai"),
+                    model_id: ModelId::from("mock-gpt"),
+                },
+                title: None,
+                mode: None,
+                settings: GuestAgentSettings::default(),
+                gateway: GuestGatewayConfig {
+                    base_url,
+                    token: token.to_string(),
+                    protocol: GuestGatewayProtocol::OpenaiChat,
+                },
+                context_files: Vec::new(),
+                resume: false,
+            },
+        )
+        .await;
+    let gui: GuestSessionSetGuiResult = client
+        .call(
+            "session/set_gui",
+            &GuestSessionSetGuiParams {
+                enabled: true,
+                display: Some(":1".to_string()),
+                socket: Some("/agents/sess-gui-lease/run/cua-driver.sock".to_string()),
+            },
+        )
+        .await;
+    assert!(gui.enabled);
+    let observe_started: GuestTurnStartResult = client
+        .call(
+            "turn/start",
+            &GuestTurnStartParams {
+                prompt: "Quan sát GUI với cua-driver giả".to_string(),
+                attachments: Vec::new(),
+            },
+        )
+        .await;
+    assert_eq!(
+        client
+            .wait_turn_completed(observe_started.turn_id.as_str())
+            .await,
+        TurnState::Completed
+    );
+    let observed = client.received_events.iter().find_map(|ev| {
+        if let GuestJournalEvent::SessionUpdate(su) = ev
+            && let SessionUpdate::ToolCallUpdate {
+                tool_call_id,
+                status,
+                output_preview,
+                ..
+            } = &su.notification.update
+            && tool_call_id.as_str() == "call_gui_observe"
+        {
+            return Some((*status, output_preview.clone()));
+        }
+        None
+    });
+    assert_eq!(
+        observed.as_ref().map(|(status, _)| *status),
+        Some(ToolStatus::Completed),
+        "gui_observe phải chạy qua cua-driver giả: {observed:?}"
+    );
+    assert!(
+        observed
+            .and_then(|(_, preview)| preview)
+            .is_some_and(|preview| preview.contains("windows")),
+        "kết quả gui_observe phải có danh sách cửa sổ"
+    );
+
+    let lease: GuestGuiLeaseResult = client
+        .call(
+            "gui/lease",
+            &GuestGuiLeaseParams {
+                holder: GuestGuiLeaseHolder::Human,
+            },
+        )
+        .await;
+    assert_eq!(lease.holder, GuestGuiLeaseHolder::Human);
+
+    let started: GuestTurnStartResult = client
+        .call(
+            "turn/start",
+            &GuestTurnStartParams {
+                prompt: "Thử click khi người dùng đang điều khiển".to_string(),
+                attachments: Vec::new(),
+            },
+        )
+        .await;
+    let state = client.wait_turn_completed(started.turn_id.as_str()).await;
+    assert_eq!(state, TurnState::Completed);
+
+    let mut saw_blocked = false;
+    for ev in &client.received_events {
+        if let GuestJournalEvent::SessionUpdate(su) = ev
+            && let SessionUpdate::ToolCallUpdate {
+                tool_call_id,
+                status,
+                output_preview,
+                ..
+            } = &su.notification.update
+            && tool_call_id.as_str() == "call_gui_blocked"
+            && *status == ToolStatus::Failed
+            && output_preview
+                .as_deref()
+                .is_some_and(|preview| preview.contains(HUMAN_CONTROLS_REASON))
+        {
+            saw_blocked = true;
+        }
+    }
+    assert!(
+        saw_blocked,
+        "gui_act phải bị từ chối với HUMAN_CONTROLS_REASON khi lease human: {:?}",
+        client.received_events
+    );
+
+    let released: GuestGuiLeaseResult = client
+        .call(
+            "gui/lease",
+            &GuestGuiLeaseParams {
+                holder: GuestGuiLeaseHolder::Agent,
+            },
+        )
+        .await;
+    assert_eq!(released.holder, GuestGuiLeaseHolder::Agent);
+
+    let shut: GuestShutdownResult = client
+        .call("shutdown", &GuestShutdownParams { graceful: true })
+        .await;
+    assert!(shut.ok);
+    let status = client.wait_exit().await;
+    assert!(status.success());
     server_task.abort();
 }
 

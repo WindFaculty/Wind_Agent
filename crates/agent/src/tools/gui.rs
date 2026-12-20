@@ -9,6 +9,7 @@ use futures_util::future::BoxFuture;
 use schemars::JsonSchema;
 use serde::Deserialize;
 use serde_json::{Map, Value, json};
+use tokio::io::AsyncReadExt;
 use windagent_policy::Action;
 use windagent_protocol::v3::ToolKind;
 
@@ -146,15 +147,20 @@ fn base64_encode(bytes: &[u8]) -> String {
     out
 }
 
-/// Dựng lệnh shell gọi một tool cua-driver. JSON truyền qua base64 để không
-/// phải trích dẫn shell thủ công; tên tool chỉ nhận từ danh sách cố định.
-#[must_use]
-pub fn driver_call_command(tool: &str, args: &Value) -> String {
+/// Kiểm tra tên tool nằm trong allow-list và tuần tự hóa JSON tham số.
+fn driver_payload(tool: &str, args: &Value) -> String {
     assert!(
         DRIVER_TOOL_NAMES.contains(&tool),
         "tool cua-driver không hợp lệ: {tool}"
     );
-    let payload = serde_json::to_string(args).unwrap_or_else(|_| "{}".to_string());
+    serde_json::to_string(args).unwrap_or_else(|_| "{}".to_string())
+}
+
+/// Dựng lệnh shell gọi một tool cua-driver. JSON truyền qua base64 để không
+/// phải trích dẫn shell thủ công; tên tool chỉ nhận từ danh sách cố định.
+#[must_use]
+pub fn driver_call_command(tool: &str, args: &Value) -> String {
+    let payload = driver_payload(tool, args);
     let encoded = base64_encode(payload.as_bytes());
     format!(
         "cua-driver call {tool} \"$(printf %s '{encoded}' | base64 -d)\" --socket {GUI_DRIVER_SOCKET}"
@@ -383,13 +389,149 @@ struct DriverRun {
     rejected: bool,
 }
 
+async fn read_driver_stream<R: tokio::io::AsyncRead + Unpin>(mut reader: R) -> Vec<u8> {
+    let mut bytes = Vec::new();
+    let _ = reader.read_to_end(&mut bytes).await;
+    bytes
+}
+
+/// Chạy `cua-driver` trực tiếp trong guest-runtime (không qua `VmExec` của host).
+async fn run_driver_local(
+    ctx: &ToolContext,
+    tool: &str,
+    args: &Value,
+    socket: &str,
+) -> Result<DriverRun, String> {
+    let payload = driver_payload(tool, args);
+    let bin =
+        std::env::var("WINDAGENT_CUA_DRIVER_BIN").unwrap_or_else(|_| "cua-driver".to_string());
+    let is_windows_script = cfg!(windows)
+        && std::path::Path::new(&bin)
+            .extension()
+            .and_then(|ext| ext.to_str())
+            .is_some_and(|ext| ext.eq_ignore_ascii_case("cmd") || ext.eq_ignore_ascii_case("bat"));
+    let mut command = if is_windows_script {
+        let mut cmd = tokio::process::Command::new("cmd");
+        cmd.arg("/C").arg(&bin);
+        cmd
+    } else {
+        tokio::process::Command::new(&bin)
+    };
+    command
+        .arg("call")
+        .arg(tool)
+        .arg(payload)
+        .arg("--socket")
+        .arg(socket)
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::piped());
+    if let Some((display, _)) = ctx.session.gui_driver() {
+        let runtime_dir = std::path::Path::new(socket)
+            .parent()
+            .map(|path| path.to_string_lossy().into_owned())
+            .unwrap_or_else(|| "/run/user/0".to_string());
+        command
+            .env("DISPLAY", display)
+            .env("LANG", "C.UTF-8")
+            .env("LC_ALL", "C.UTF-8")
+            .env("XDG_RUNTIME_DIR", &runtime_dir)
+            .env(
+                "DBUS_SESSION_BUS_ADDRESS",
+                format!("unix:path={runtime_dir}/bus"),
+            )
+            .env("GTK_MODULES", "gail:atk-bridge")
+            .env("NO_AT_BRIDGE", "0")
+            .env("ACCESSIBILITY_ENABLED", "1")
+            .env("QT_ACCESSIBILITY", "1")
+            .env("QT_LINUX_ACCESSIBILITY_ALWAYS_ON", "1")
+            .env("DO_NOT_TRACK", "1")
+            .env("CUA_DRIVER_RS_TELEMETRY_ENABLED", "false")
+            .env("CUA_TELEMETRY_ENABLED", "false")
+            .env("CUA_DRIVER_RS_UPDATE_CHECK", "false");
+    }
+    let mut child = command
+        .spawn()
+        .map_err(|error| format!("Không chạy được lệnh cua-driver trong máy ảo: {error}"))?;
+    let stdout_pipe = child.stdout.take();
+    let stderr_pipe = child.stderr.take();
+    let stdout_task = tokio::spawn(async move {
+        match stdout_pipe {
+            Some(pipe) => read_driver_stream(pipe).await,
+            None => Vec::new(),
+        }
+    });
+    let stderr_task = tokio::spawn(async move {
+        match stderr_pipe {
+            Some(pipe) => read_driver_stream(pipe).await,
+            None => Vec::new(),
+        }
+    });
+    enum WaitEnd {
+        Done(std::io::Result<std::process::ExitStatus>),
+        Cancelled,
+        TimedOut,
+    }
+    let end = {
+        let wait = child.wait();
+        tokio::pin!(wait);
+        tokio::select! {
+            () = ctx.cancel.cancelled() => WaitEnd::Cancelled,
+            result = tokio::time::timeout(GUI_DRIVER_TIMEOUT, &mut wait) => match result {
+                Ok(done) => WaitEnd::Done(done),
+                Err(_) => WaitEnd::TimedOut,
+            }
+        }
+    };
+    let mut cancelled = false;
+    let mut timed_out = false;
+    let status = match end {
+        WaitEnd::Done(done) => done.ok(),
+        WaitEnd::Cancelled => {
+            cancelled = true;
+            None
+        }
+        WaitEnd::TimedOut => {
+            timed_out = true;
+            None
+        }
+    };
+    if cancelled || timed_out {
+        let _ = child.start_kill();
+        let _ = child.wait().await;
+    }
+    let stdout = stdout_task.await.unwrap_or_default();
+    let stderr = stderr_task.await.unwrap_or_default();
+    Ok(DriverRun {
+        exit_code: if cancelled || timed_out {
+            None
+        } else {
+            status.and_then(|status| status.code())
+        },
+        stdout: String::from_utf8_lossy(&stdout).into_owned(),
+        stderr: String::from_utf8_lossy(&stderr).into_owned(),
+        timed_out,
+        cancelled,
+        user_cancelled: false,
+        rejected: false,
+    })
+}
+
 async fn run_driver(
     ctx: &ToolContext,
-    vm: &Arc<dyn VmExec>,
+    vm: Option<&Arc<dyn VmExec>>,
     tool: &str,
     args: &Value,
 ) -> Result<DriverRun, String> {
     let args = with_driver_session(tool, args, &driver_session_label(ctx.session.id().as_str()));
+    let Some(vm) = vm else {
+        let socket = ctx
+            .session
+            .gui_driver()
+            .map(|(_, socket)| socket)
+            .unwrap_or_else(|| GUI_DRIVER_SOCKET.to_string());
+        return run_driver_local(ctx, tool, &args, &socket).await;
+    };
     let request = VmExecRequest {
         turn_id: ctx.turn_id.clone(),
         command: driver_call_command(tool, &args),
@@ -599,12 +741,13 @@ async fn execute_observe(ctx: &ToolContext, args: Value) -> ToolOutcome {
     {
         return ToolOutcome::error("`max_elements` phải trong khoảng 1..=250.".to_string());
     }
-    let Some(vm) = ctx.vm.clone() else {
+    let vm = ctx.vm.clone();
+    if vm.is_none() && !ctx.session.is_guest_mode() {
         return ToolOutcome::error(HOST_ONLY_MESSAGE);
-    };
+    }
 
     let Some(pid) = params.pid else {
-        let run = match run_driver(ctx, &vm, "list_windows", &json!({})).await {
+        let run = match run_driver(ctx, vm.as_ref(), "list_windows", &json!({})).await {
             Ok(run) => run,
             Err(message) => return ToolOutcome::error(message),
         };
@@ -649,7 +792,7 @@ async fn execute_observe(ctx: &ToolContext, args: Value) -> ToolOutcome {
     if let Some(max_elements) = params.max_elements {
         call_args["max_elements"] = json!(max_elements);
     }
-    let run = match run_driver(ctx, &vm, "get_window_state", &call_args).await {
+    let run = match run_driver(ctx, vm.as_ref(), "get_window_state", &call_args).await {
         Ok(run) => run,
         Err(message) => return ToolOutcome::error(message),
     };
@@ -1045,7 +1188,11 @@ fn verify_failed(message: String) -> VerifyOutcome {
     }
 }
 
-async fn verify_act(ctx: &ToolContext, vm: &Arc<dyn VmExec>, call: &ActCall) -> VerifyOutcome {
+async fn verify_act(
+    ctx: &ToolContext,
+    vm: Option<&Arc<dyn VmExec>>,
+    call: &ActCall,
+) -> VerifyOutcome {
     if call.launch_app {
         let run = match run_driver(ctx, vm, "list_windows", &json!({})).await {
             Ok(run) => run,
@@ -1167,16 +1314,17 @@ async fn execute_act(ctx: &ToolContext, args: Value) -> ToolOutcome {
         Ok(call) => call,
         Err(message) => return ToolOutcome::error(message),
     };
-    let Some(vm) = ctx.vm.clone() else {
+    let vm = ctx.vm.clone();
+    if vm.is_none() && !ctx.session.is_guest_mode() {
         return ToolOutcome::error(HOST_ONLY_MESSAGE);
-    };
+    }
 
     // Kiểm lại quyền điều khiển ngay trước mỗi lần gọi driver thực hiện hành
     // động (kể cả lần thử lại foreground): người dùng có thể giành quyền giữa chừng.
     if let Err(reason) = gui_input_allowed(ctx) {
         return ToolOutcome::error(reason);
     }
-    let mut run = match run_driver(ctx, &vm, call.tool, &call.args).await {
+    let mut run = match run_driver(ctx, vm.as_ref(), call.tool, &call.args).await {
         Ok(run) => run,
         Err(message) => return ToolOutcome::error(message),
     };
@@ -1193,7 +1341,7 @@ async fn execute_act(ctx: &ToolContext, args: Value) -> ToolOutcome {
         // Xvfb không có đường nhập nền (đã đo: press_key trả
         // `background_unavailable`); máy ảo là màn hình riêng của phiên nên
         // thử lại một lần ở chế độ foreground như driver khuyên.
-        run = match run_driver(ctx, &vm, call.tool, &args).await {
+        run = match run_driver(ctx, vm.as_ref(), call.tool, &args).await {
             Ok(run) => run,
             Err(message) => return ToolOutcome::error(message),
         };
@@ -1240,7 +1388,7 @@ async fn execute_act(ctx: &ToolContext, args: Value) -> ToolOutcome {
         payload["delivery"]["mode"] = json!("foreground");
     }
     if call.verify {
-        match verify_act(ctx, &vm, &call).await {
+        match verify_act(ctx, vm.as_ref(), &call).await {
             VerifyOutcome::Cancelled => return ToolOutcome::cancelled(),
             VerifyOutcome::Done {
                 effect,
