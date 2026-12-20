@@ -75,21 +75,32 @@ function CodeBlock({ code, language }: { code: string; language: string }) {
     }
   }
 
+  const copyButton = (
+    <button
+      type="button"
+      className="ghost icon-button code-copy"
+      data-testid="copy-code"
+      aria-label={vi.markdown.copy}
+      title={vi.markdown.copy}
+      onClick={() => void copy()}
+    >
+      {copied ? <Check size={13} aria-hidden="true" /> : <Copy size={13} aria-hidden="true" />}
+    </button>
+  );
+
   return (
     <div className="code-block-wrap">
+      {language ? (
+        <div className="code-block-header">
+          <span>{language}</span>
+          {copyButton}
+        </div>
+      ) : (
+        copyButton
+      )}
       <pre className="code-block" data-language={language || undefined}>
         <code>{code}</code>
       </pre>
-      <button
-        type="button"
-        className="ghost icon-button code-copy"
-        data-testid="copy-code"
-        aria-label={vi.markdown.copy}
-        title={vi.markdown.copy}
-        onClick={() => void copy()}
-      >
-        {copied ? <Check size={13} aria-hidden="true" /> : <Copy size={13} aria-hidden="true" />}
-      </button>
     </div>
   );
 }

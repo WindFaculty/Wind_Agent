@@ -5,6 +5,7 @@
 //! frames (1 FPS), forwards 24 kHz PCM voice output and live transcripts to the Desktop UI,
 //! enables native Google Search grounding, and executes workspace/agent collaboration tools.
 
+use std::collections::HashSet;
 use std::io::Write as _;
 use std::sync::{Arc, RwLock};
 use std::time::Duration;
@@ -15,7 +16,7 @@ use async_tungstenite::tungstenite::http::header::{AUTHORIZATION, HeaderName, He
 use flate2::{Compression, write::ZlibEncoder};
 use futures_util::StreamExt;
 use serde_json::{Map, Value, json};
-use tokio::sync::{Mutex as AsyncMutex, mpsc, watch};
+use tokio::sync::{Mutex as AsyncMutex, mpsc, oneshot, watch};
 use tokio::task::JoinHandle;
 use tokio_util::sync::CancellationToken;
 use windagent_gateway::providers::{Provider, is_secure_base_url};
@@ -308,6 +309,7 @@ impl AssistantService {
 
         let (cmd_tx, cmd_rx) = mpsc::channel::<LiveCommand>(COMMAND_QUEUE_CAPACITY);
         let (capture_tx, capture_rx) = watch::channel(capture_config);
+        let (ready_tx, ready_rx) = oneshot::channel::<Result<(), String>>();
         let cancel = CancellationToken::new();
 
         let service_ws = Arc::clone(self);
@@ -317,6 +319,7 @@ impl AssistantService {
         let model_ws = model_id.clone();
         let voice_ws = voice_name.clone();
         let ws_task = tokio::spawn(async move {
+            let mut ready_slot = Some(ready_tx);
             let outcome = run_live_websocket(
                 Arc::clone(&service_ws),
                 Arc::clone(&state_ws),
@@ -327,12 +330,16 @@ impl AssistantService {
                 system_prompt,
                 cmd_tx_ws,
                 cmd_rx,
+                &mut ready_slot,
                 cancel_ws.clone(),
             )
             .await;
             cancel_ws.cancel();
             match outcome {
                 Ok(()) => {
+                    if let Some(tx) = ready_slot.take() {
+                        let _ = tx.send(Err("Kết nối Gemini Live đã đóng sớm.".to_string()));
+                    }
                     if let Ok(mut snap) = service_ws.snapshot.write()
                         && snap.state != AssistantState::Error
                     {
@@ -344,6 +351,9 @@ impl AssistantService {
                     state_ws
                         .log
                         .log("assistant_session_error", json!({ "error": message }));
+                    if let Some(tx) = ready_slot.take() {
+                        let _ = tx.send(Err(message.clone()));
+                    }
                     if let Ok(mut snap) = service_ws.snapshot.write() {
                         snap.state = AssistantState::Error;
                         snap.error = Some(message);
@@ -352,6 +362,52 @@ impl AssistantService {
             }
             service_ws.emit_state(&state_ws).await;
         });
+
+        let ready_res =
+            tokio::time::timeout(CONNECT_TIMEOUT + Duration::from_secs(2), ready_rx).await;
+        match ready_res {
+            Ok(Ok(Ok(()))) => {}
+            Ok(Ok(Err(message))) => {
+                cancel.cancel();
+                ws_task.abort();
+                if let Ok(mut snap) = self.snapshot.write() {
+                    snap.state = AssistantState::Error;
+                    snap.error = Some(message.clone());
+                }
+                self.emit_state(&state).await;
+                return Err(message);
+            }
+            Ok(Err(_)) => {
+                cancel.cancel();
+                ws_task.abort();
+                let message =
+                    "Tác vụ kết nối Gemini Live dừng đột ngột trước khi hoàn tất thiết lập."
+                        .to_string();
+                state
+                    .log
+                    .log("assistant_session_error", json!({ "error": message }));
+                if let Ok(mut snap) = self.snapshot.write() {
+                    snap.state = AssistantState::Error;
+                    snap.error = Some(message.clone());
+                }
+                self.emit_state(&state).await;
+                return Err(message);
+            }
+            Err(_) => {
+                cancel.cancel();
+                ws_task.abort();
+                let message = "Quá thời gian kết nối tới Google Gemini Live API.".to_string();
+                state
+                    .log
+                    .log("assistant_session_error", json!({ "error": message }));
+                if let Ok(mut snap) = self.snapshot.write() {
+                    snap.state = AssistantState::Error;
+                    snap.error = Some(message.clone());
+                }
+                self.emit_state(&state).await;
+                return Err(message);
+            }
+        }
 
         let state_cap = Arc::clone(&state);
         let cancel_cap = cancel.clone();
@@ -372,7 +428,7 @@ impl AssistantService {
         }
 
         Ok(AssistantStartResult {
-            state: AssistantState::Connecting,
+            state: AssistantState::Connected,
             model_id,
             voice_name,
         })
@@ -665,6 +721,49 @@ async fn run_capture_loop(
     }
 }
 
+/// Ensures a single default rustls `CryptoProvider` (`aws-lc-rs`) is installed before
+/// opening TLS WebSocket connections (required when both `ring` and `aws-lc-rs`
+/// are present in the dependency graph).
+pub(crate) fn ensure_rustls_crypto_provider() {
+    let _ = rustls::crypto::aws_lc_rs::default_provider().install_default();
+}
+
+fn build_ws_request(
+    provider: &Provider,
+    key: &str,
+) -> Result<async_tungstenite::tungstenite::http::Request<()>, String> {
+    let mut ws_req = provider
+        .gemini_live_ws_url()
+        .into_client_request()
+        .map_err(|error| format!("URL Gemini Live không hợp lệ: {error}"))?;
+    let headers = ws_req.headers_mut();
+    match provider.auth_for(Protocol::GeminiLive) {
+        AuthKind::XGoogApiKey => {
+            let value = HeaderValue::from_str(key)
+                .map_err(|_| "API key Gemini chứa ký tự không hợp lệ.".to_string())?;
+            headers.insert(HeaderName::from_static("x-goog-api-key"), value);
+        }
+        AuthKind::Bearer => {
+            let value = HeaderValue::from_str(&format!("Bearer {key}"))
+                .map_err(|_| "API key không hợp lệ.".to_string())?;
+            headers.insert(AUTHORIZATION, value);
+        }
+        AuthKind::XApiKey => {
+            let value =
+                HeaderValue::from_str(key).map_err(|_| "API key không hợp lệ.".to_string())?;
+            headers.insert(HeaderName::from_static("x-api-key"), value);
+        }
+        AuthKind::None => {}
+    }
+    Ok(ws_req)
+}
+
+/// True when Gemini rejected the session because of quota / billing limits.
+fn is_quota_error(message: &str) -> bool {
+    let lower = message.to_ascii_lowercase();
+    lower.contains("quota") || lower.contains("exhausted") || lower.contains("billing")
+}
+
 #[allow(clippy::too_many_arguments)]
 async fn run_live_websocket(
     service: Arc<AssistantService>,
@@ -676,101 +775,105 @@ async fn run_live_websocket(
     system_prompt: String,
     cmd_tx: mpsc::Sender<LiveCommand>,
     mut cmd_rx: mpsc::Receiver<LiveCommand>,
+    ready_slot: &mut Option<oneshot::Sender<Result<(), String>>>,
     cancel: CancellationToken,
 ) -> Result<(), String> {
-    let ws_url = provider.gemini_live_ws_url();
-    let mut ws_req = ws_url
-        .into_client_request()
-        .map_err(|error| format!("URL Gemini Live không hợp lệ: {error}"))?;
-    {
-        let headers = ws_req.headers_mut();
-        match provider.auth_for(Protocol::GeminiLive) {
-            AuthKind::XGoogApiKey => {
-                let value = HeaderValue::from_str(key.as_str())
-                    .map_err(|_| "API key Gemini chứa ký tự không hợp lệ.".to_string())?;
-                headers.insert(HeaderName::from_static("x-goog-api-key"), value);
-            }
-            AuthKind::Bearer => {
-                let value = HeaderValue::from_str(&format!("Bearer {}", key.as_str()))
-                    .map_err(|_| "API key không hợp lệ.".to_string())?;
-                headers.insert(AUTHORIZATION, value);
-            }
-            AuthKind::XApiKey => {
-                let value = HeaderValue::from_str(key.as_str())
-                    .map_err(|_| "API key không hợp lệ.".to_string())?;
-                headers.insert(HeaderName::from_static("x-api-key"), value);
-            }
-            AuthKind::None => {}
-        }
-    }
-    drop(key);
-
-    let (mut socket, _resp) = tokio::select! {
-        biased;
-        () = cancel.cancelled() => return Ok(()),
-        res = tokio::time::timeout(CONNECT_TIMEOUT, async_tungstenite::tokio::connect_async(ws_req)) => {
-            match res {
-                Err(_) => return Err("Quá thời gian kết nối tới Google Gemini Live API.".to_string()),
-                Ok(Err(error)) => return Err(format!("Không thể kết nối Gemini Live API: {error}")),
-                Ok(Ok(pair)) => pair,
-            }
-        }
-    };
-
-    // 1. Send `BidiGenerateContentSetup`.
-    let setup = build_setup_frame(&model_id, &voice_name, &system_prompt);
-    let setup_text = serde_json::to_string(&setup)
-        .map_err(|error| format!("Không mã hóa được cấu hình setup: {error}"))?;
-    socket
-        .send(WsMessage::Text(setup_text.into()))
-        .await
-        .map_err(|error| format!("Gửi cấu hình Gemini Live thất bại: {error}"))?;
-
-    // 2. Await `setupComplete`.
-    loop {
-        let next = tokio::select! {
+    ensure_rustls_crypto_provider();
+    // Gemini closes the socket with a quota error at setup when the key has no Search-grounding
+    // quota for the model. Retry once without `googleSearch` so the voice assistant still works.
+    let mut use_google_search = true;
+    let mut socket = 'attempt: loop {
+        let ws_req = build_ws_request(&provider, key.as_str())?;
+        let (mut socket, _resp) = tokio::select! {
             biased;
             () = cancel.cancelled() => return Ok(()),
-            msg = tokio::time::timeout(CONNECT_TIMEOUT, socket.next()) => match msg {
-                Err(_) => return Err("Quá thời gian chờ setupComplete từ Gemini Live.".to_string()),
-                Ok(None) => return Err("Kết nối Gemini Live đã đóng trước khi hoàn tất thiết lập.".to_string()),
-                Ok(Some(Err(error))) => return Err(format!("Lỗi WebSocket Gemini Live: {error}")),
-                Ok(Some(Ok(message))) => message,
+            res = tokio::time::timeout(CONNECT_TIMEOUT, async_tungstenite::tokio::connect_async(ws_req)) => {
+                match res {
+                    Err(_) => return Err("Quá thời gian kết nối tới Google Gemini Live API.".to_string()),
+                    Ok(Err(error)) => return Err(format!("Không thể kết nối Gemini Live API: {error}")),
+                    Ok(Ok(pair)) => pair,
+                }
             }
         };
-        match next {
-            WsMessage::Text(text) => {
-                let value: Value = serde_json::from_str(text.as_str())
-                    .map_err(|error| format!("Khung JSON không hợp lệ từ Gemini Live: {error}"))?;
-                if let Some(error) = value.get("error").filter(|v| !v.is_null()) {
-                    return Err(extract_error_message(error));
+
+        // 1. Send `BidiGenerateContentSetup`.
+        let setup = build_setup_frame(&model_id, &voice_name, &system_prompt, use_google_search);
+        let setup_text = serde_json::to_string(&setup)
+            .map_err(|error| format!("Không mã hóa được cấu hình setup: {error}"))?;
+        socket
+            .send(WsMessage::Text(setup_text.into()))
+            .await
+            .map_err(|error| format!("Gửi cấu hình Gemini Live thất bại: {error}"))?;
+
+        // 2. Await `setupComplete`; a server-side rejection breaks out with its message.
+        let failure: String = loop {
+            let next = tokio::select! {
+                biased;
+                () = cancel.cancelled() => return Ok(()),
+                msg = tokio::time::timeout(CONNECT_TIMEOUT, socket.next()) => match msg {
+                    Err(_) => return Err("Quá thời gian chờ setupComplete từ Gemini Live.".to_string()),
+                    Ok(None) => return Err("Kết nối Gemini Live đã đóng trước khi hoàn tất thiết lập.".to_string()),
+                    Ok(Some(Err(error))) => return Err(format!("Lỗi WebSocket Gemini Live: {error}")),
+                    Ok(Some(Ok(message))) => message,
                 }
-                if value.get("setupComplete").is_some() {
-                    break;
+            };
+            match next {
+                WsMessage::Text(text) => {
+                    let value: Value = serde_json::from_str(text.as_str()).map_err(|error| {
+                        format!("Khung JSON không hợp lệ từ Gemini Live: {error}")
+                    })?;
+                    if let Some(error) = value.get("error").filter(|v| !v.is_null()) {
+                        break extract_error_message(error);
+                    }
+                    if value.get("setupComplete").is_some() {
+                        break 'attempt socket;
+                    }
                 }
-            }
-            WsMessage::Binary(bytes) => {
-                let value: Value = serde_json::from_slice(&bytes)
-                    .map_err(|error| format!("Khung binary JSON không hợp lệ: {error}"))?;
-                if let Some(error) = value.get("error").filter(|v| !v.is_null()) {
-                    return Err(extract_error_message(error));
+                WsMessage::Binary(bytes) => {
+                    let value: Value = serde_json::from_slice(&bytes)
+                        .map_err(|error| format!("Khung binary JSON không hợp lệ: {error}"))?;
+                    if let Some(error) = value.get("error").filter(|v| !v.is_null()) {
+                        break extract_error_message(error);
+                    }
+                    if value.get("setupComplete").is_some() {
+                        break 'attempt socket;
+                    }
                 }
-                if value.get("setupComplete").is_some() {
-                    break;
+                WsMessage::Ping(payload) => {
+                    let _ = socket.send(WsMessage::Pong(payload)).await;
                 }
+                WsMessage::Close(frame) => {
+                    let reason = frame
+                        .map(|f| format!("({}) {}", u16::from(f.code), f.reason))
+                        .unwrap_or_else(|| "không rõ lý do".to_string());
+                    break format!("Gemini Live từ chối kết nối: {reason}");
+                }
+                WsMessage::Pong(_) | WsMessage::Frame(_) => {}
             }
-            WsMessage::Ping(payload) => {
-                let _ = socket.send(WsMessage::Pong(payload)).await;
+        };
+
+        if use_google_search && is_quota_error(&failure) {
+            use_google_search = false;
+            state.log.log(
+                "assistant_google_search_disabled",
+                json!({ "model": model_id, "reason": failure }),
+            );
+            if let Some(notifier) = state.notifier() {
+                notifier
+                    .notify_assistant(AssistantUpdate::ToolActivity {
+                        call_id: "setup-google-search".to_string(),
+                        name: "google_search".to_string(),
+                        status: AssistantToolStatus::Failed,
+                        summary: "Google Search không khả dụng với API key này (hết quota); trợ lý chạy không có tra cứu web."
+                            .to_string(),
+                    })
+                    .await;
             }
-            WsMessage::Close(frame) => {
-                let reason = frame
-                    .map(|f| format!("({}) {}", u16::from(f.code), f.reason))
-                    .unwrap_or_else(|| "không rõ lý do".to_string());
-                return Err(format!("Gemini Live từ chối kết nối: {reason}"));
-            }
-            WsMessage::Pong(_) | WsMessage::Frame(_) => {}
+            continue 'attempt;
         }
-    }
+        return Err(failure);
+    };
+    drop(key);
 
     {
         if let Ok(mut snap) = service.snapshot.write() {
@@ -778,9 +881,17 @@ async fn run_live_websocket(
             snap.error = None;
         }
     }
+    state.log.log(
+        "assistant_connected",
+        json!({ "model": model_id, "voice": voice_name }),
+    );
     service.emit_state(&state).await;
+    if let Some(tx) = ready_slot.take() {
+        let _ = tx.send(Ok(()));
+    }
 
     let mut saw_output_transcription = false;
+    let mut pending_tool_calls = HashSet::<String>::new();
 
     // 3. Full-duplex bidirectional event loop.
     loop {
@@ -792,6 +903,10 @@ async fn run_live_websocket(
                 match cmd {
                     LiveCommand::Stop => break,
                     LiveCommand::SendAudio(data) => {
+                        // Gemini Live closes with 1008 if `realtimeInput` arrives while a toolCall is pending.
+                        if !pending_tool_calls.is_empty() {
+                            continue;
+                        }
                         let payload = json!({
                             "realtimeInput": {
                                 "audio": {
@@ -807,6 +922,9 @@ async fn run_live_websocket(
                         }
                     }
                     LiveCommand::SendVideo { mime_type, data_base64 } => {
+                        if !pending_tool_calls.is_empty() {
+                            continue;
+                        }
                         let payload = json!({
                             "realtimeInput": {
                                 "video": {
@@ -838,6 +956,7 @@ async fn run_live_websocket(
                         }
                     }
                     LiveCommand::SendToolResponse { call_id, name, response } => {
+                        pending_tool_calls.remove(&call_id);
                         let payload = json!({
                             "toolResponse": {
                                 "functionResponses": [{
@@ -886,6 +1005,15 @@ async fn run_live_websocket(
                 if let Some(error) = value.get("error").filter(|v| !v.is_null()) {
                     return Err(extract_error_message(error));
                 }
+                if let Some(ids) = value
+                    .get("toolCallCancellation")
+                    .and_then(|c| c.get("ids"))
+                    .and_then(Value::as_array)
+                {
+                    for id in ids.iter().filter_map(Value::as_str) {
+                        pending_tool_calls.remove(id);
+                    }
+                }
 
                 let parsed = parse_server_frame(&value, &mut saw_output_transcription);
                 if let Some(notifier) = state.notifier() {
@@ -894,6 +1022,7 @@ async fn run_live_websocket(
                     }
                 }
                 for call in parsed.tool_calls {
+                    pending_tool_calls.insert(call.id.clone());
                     let svc = Arc::clone(&service);
                     let st = Arc::clone(&state);
                     let tx = cmd_tx.clone();
@@ -910,13 +1039,28 @@ async fn run_live_websocket(
 }
 
 /// Builds the initial `BidiGenerateContentSetup` payload for Gemini 4 Live.
-pub(crate) fn build_setup_frame(model_id: &str, voice_name: &str, system_prompt: &str) -> Value {
+pub(crate) fn build_setup_frame(
+    model_id: &str,
+    voice_name: &str,
+    system_prompt: &str,
+    google_search: bool,
+) -> Value {
     let trimmed = model_id.trim();
     let model = if trimmed.starts_with("models/") {
         trimmed.to_string()
     } else {
         format!("models/{trimmed}")
     };
+    let mut tools = Vec::new();
+    let mut prompt = system_prompt.to_string();
+    if google_search {
+        tools.push(json!({ "googleSearch": {} }));
+    } else {
+        prompt.push_str(
+            "\nLưu ý: Google Search hiện không khả dụng. Nếu cần thông tin trên web, hãy nói rõ bạn không tra cứu được thay vì đoán.",
+        );
+    }
+    tools.push(json!({ "functionDeclarations": assistant_tool_declarations() }));
 
     json!({
         "setup": {
@@ -932,14 +1076,11 @@ pub(crate) fn build_setup_frame(model_id: &str, voice_name: &str, system_prompt:
                 }
             },
             "systemInstruction": {
-                "parts": [{ "text": system_prompt }]
+                "parts": [{ "text": prompt }]
             },
             "inputAudioTranscription": {},
             "outputAudioTranscription": {},
-            "tools": [
-                { "googleSearch": {} },
-                { "functionDeclarations": assistant_tool_declarations() }
-            ]
+            "tools": tools
         }
     })
 }
@@ -1687,6 +1828,12 @@ mod tests {
     use super::*;
 
     #[test]
+    fn rustls_crypto_provider_installs_without_panicking() {
+        ensure_rustls_crypto_provider();
+        let _builder = rustls::ClientConfig::builder();
+    }
+
+    #[test]
     fn base64_encodes_rfc_vectors() {
         assert_eq!(encode_base64(b""), "");
         assert_eq!(encode_base64(b"f"), "Zg==");
@@ -1707,7 +1854,7 @@ mod tests {
 
     #[test]
     fn setup_frame_uses_gemini_4_live_audio_google_search_and_tools() {
-        let frame = build_setup_frame("gemini-4-live", "Fola", "Xin chào");
+        let frame = build_setup_frame("gemini-4-live", "Fola", "Xin chào", true);
         assert_eq!(frame["setup"]["model"], "models/gemini-4-live");
         assert_eq!(
             frame["setup"]["generationConfig"]["responseModalities"][0],
@@ -1728,6 +1875,32 @@ mod tests {
             .expect("functionDeclarations");
         assert!(decls.iter().any(|d| d["name"] == "delegate_to_agent"));
         assert!(decls.iter().any(|d| d["name"] == "workspace_read_file"));
+    }
+
+    #[test]
+    fn setup_frame_without_google_search_keeps_function_tools() {
+        let frame = build_setup_frame("gemini-4-live", "Fola", "Xin chào", false);
+        let tools = frame["setup"]["tools"].as_array().expect("tools array");
+        assert!(tools.iter().all(|t| t.get("googleSearch").is_none()));
+        assert!(
+            tools
+                .iter()
+                .any(|t| t.get("functionDeclarations").is_some())
+        );
+        let prompt = frame["setup"]["systemInstruction"]["parts"][0]["text"]
+            .as_str()
+            .expect("prompt");
+        assert!(prompt.starts_with("Xin chào"));
+        assert!(prompt.contains("Google Search hiện không khả dụng"));
+    }
+
+    #[test]
+    fn quota_errors_are_detected() {
+        assert!(is_quota_error(
+            "Gemini Live từ chối kết nối: (1011) You exceeded your current quota, please check your plan"
+        ));
+        assert!(is_quota_error("RESOURCE_EXHAUSTED"));
+        assert!(!is_quota_error("API key not valid"));
     }
 
     #[test]

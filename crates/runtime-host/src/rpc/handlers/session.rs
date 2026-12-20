@@ -706,23 +706,22 @@ async fn respond(ctx: Arc<HostContext>, params: Value) -> HandlerResult {
         .map(|sessions| sessions.values().cloned().collect())
         .unwrap_or_default();
     let decision: PermissionDecision = params.decision;
-    let mut outcome = Err(ErrorCode::ApprovalInvalid);
     for actor in actors {
-        match actor.session.permissions().respond_with(
-            &params.request_id,
-            decision,
-            &params.approval_token,
-            params.remember.unwrap_or(false),
-        ) {
-            Ok(()) => return to_value(PermissionRespondResult {}),
-            Err(code) => {
-                if code != ErrorCode::ApprovalInvalid {
-                    outcome = Err(code);
-                }
-            }
+        if !actor.session.permissions().has_pending(&params.request_id) {
+            continue;
         }
+        return actor
+            .session
+            .permissions()
+            .respond_with(
+                &params.request_id,
+                decision,
+                &params.approval_token,
+                params.remember.unwrap_or(false),
+            )
+            .and_then(|()| to_value(PermissionRespondResult {}));
     }
-    outcome.and_then(|()| to_value(PermissionRespondResult {}))
+    Err(ErrorCode::ApprovalInvalid)
 }
 
 fn parse_turn_state(value: &str) -> Option<TurnState> {

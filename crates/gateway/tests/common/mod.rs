@@ -780,6 +780,7 @@ pub struct Fixture {
 #[derive(Default)]
 pub struct RecordingSink {
     records: Mutex<Vec<UsageRecord>>,
+    attempts: Mutex<Vec<UsageRecord>>,
 }
 
 impl RecordingSink {
@@ -789,11 +790,25 @@ impl RecordingSink {
             .unwrap_or_else(std::sync::PoisonError::into_inner)
             .clone()
     }
+
+    pub fn attempts(&self) -> Vec<UsageRecord> {
+        self.attempts
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .clone()
+    }
 }
 
 impl UsageSink for RecordingSink {
     fn record(&self, record: UsageRecord) {
         self.records
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .push(record);
+    }
+
+    fn record_attempt(&self, record: UsageRecord) {
+        self.attempts
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
             .push(record);

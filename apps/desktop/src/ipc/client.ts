@@ -235,6 +235,8 @@ import type {
   SpecGetResult,
   SpecUpdateTaskParams,
   SpecUpdateTaskResult,
+  UsageCallsParams,
+  UsageCallsResult,
   UsageSummaryParams,
   UsageSummaryResult,
   VmDeleteParams,
@@ -425,6 +427,7 @@ export interface MethodTypes {
   "credentials/delete": { params: CredentialsDeleteParams; result: CredentialsDeleteResult };
   "credentials/status": { params: CredentialsStatusParams; result: CredentialsStatusResult };
   "usage/summary": { params: UsageSummaryParams; result: UsageSummaryResult };
+  "usage/calls": { params: UsageCallsParams; result: UsageCallsResult };
   "settings/get": { params: SettingsGetParams; result: SettingsGetResult };
   "settings/update": { params: SettingsUpdateParams; result: SettingsUpdateResult };
   "agents/list": { params: AgentsListParams; result: AgentsListResult };

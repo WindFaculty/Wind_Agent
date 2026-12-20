@@ -107,7 +107,11 @@ async fn unauthorized_response_is_an_auth_error() {
     let fixture = fixture(Adapter::Chat, "401", Duration::from_secs(5)).await;
     let (events, error) =
         common::collect(fixture.gateway.stream(common::request(&fixture), token())).await;
-    assert!(events.is_empty());
+    assert!(
+        events
+            .iter()
+            .all(|e| matches!(e, ModelEvent::Retrying { .. }))
+    );
     assert_eq!(error, Some(GatewayError::Auth));
     assert_eq!(fixture.server.mock.request_count(), 1);
 }
@@ -144,7 +148,12 @@ async fn three_overloaded_attempts_fail_with_exactly_three_requests() {
     let started = tokio::time::Instant::now();
     let (events, error) =
         common::collect(fixture.gateway.stream(common::request(&fixture), token())).await;
-    assert!(events.is_empty());
+    let retrying: Vec<_> = events
+        .iter()
+        .filter(|e| matches!(e, ModelEvent::Retrying { .. }))
+        .collect();
+    assert_eq!(retrying.len(), 2);
+    assert_eq!(events.len(), retrying.len());
     assert_eq!(error, Some(GatewayError::Overloaded { retry_after: None }));
     assert_eq!(fixture.server.mock.request_count(), 3);
     assert!(started.elapsed() >= Duration::from_secs(20));
@@ -169,9 +178,55 @@ async fn a_stall_before_the_first_byte_retries_once_then_succeeds() {
         started.elapsed() >= Duration::from_secs(5),
         "a retry waits the first backoff"
     );
+    assert!(events.iter().any(|e| matches!(
+        e,
+        ModelEvent::Retrying {
+            attempt: 2,
+            max_attempts: Some(3),
+            delay_ms: 5000,
+            ..
+        }
+    )));
+    let attempts = fixture.usage.attempts();
+    assert_eq!(attempts.len(), 1);
+    assert_eq!(
+        attempts[0].error,
+        Some(windagent_protocol::v3::ErrorCode::Timeout)
+    );
     let records = fixture.usage.records();
     assert_eq!(records.len(), 1);
     assert!(records[0].error.is_none());
+}
+
+#[tokio::test(start_paused = true)]
+async fn configured_max_attempts_and_first_byte_timeout_bound_stalled_calls() {
+    let fixture = common::fixture_with_config(Adapter::Chat, "503", |config| {
+        config
+            .with_idle_timeout(Duration::from_secs(5))
+            .with_first_byte_timeout(Duration::from_secs(2))
+            .with_max_attempts(2)
+    })
+    .await;
+    let (events, error) =
+        common::collect(fixture.gateway.stream(common::request(&fixture), token())).await;
+    assert_eq!(error, Some(GatewayError::Overloaded { retry_after: None }));
+    assert_eq!(fixture.server.mock.request_count(), 2);
+    assert_eq!(
+        events
+            .iter()
+            .filter(|e| matches!(
+                e,
+                ModelEvent::Retrying {
+                    attempt: 2,
+                    max_attempts: Some(2),
+                    ..
+                }
+            ))
+            .count(),
+        1
+    );
+    assert_eq!(fixture.usage.attempts().len(), 1);
+    assert_eq!(fixture.usage.records().len(), 1);
 }
 
 #[tokio::test(start_paused = true)]
@@ -247,7 +302,11 @@ async fn circuit_breaker_opens_after_five_failures() {
 
     let (events, error) =
         common::collect(fixture.gateway.stream(common::request(&fixture), token())).await;
-    assert!(events.is_empty());
+    assert!(
+        events
+            .iter()
+            .all(|e| matches!(e, ModelEvent::Retrying { .. }))
+    );
     assert!(matches!(
         error,
         Some(GatewayError::Overloaded {
@@ -326,7 +385,11 @@ async fn retry_budget_exhausted_returns_original_error_class() {
     .await;
     let (events, error) =
         common::collect(fixture.gateway.stream(common::request(&fixture), token())).await;
-    assert!(events.is_empty());
+    assert!(
+        events
+            .iter()
+            .all(|e| matches!(e, ModelEvent::Retrying { .. }))
+    );
     assert_eq!(error, Some(GatewayError::Overloaded { retry_after: None }));
     assert!(
         fixture.server.mock.request_count() >= 1,

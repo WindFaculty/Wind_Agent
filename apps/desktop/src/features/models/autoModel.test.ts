@@ -139,6 +139,10 @@ test("model search combines provider, id and display name in any case or order",
   expect(choices[0]?.free).toBe(true);
 });
 
+test("Codex quota is reserved for direct choices outside Auto and fallback lists", () => {
+  expect(modelChoices([model({ provider_id: "openai-codex", model_id: "gpt" })], [])).toEqual([]);
+});
+
 test("only exact provider/model pairs in the current list are omitted", () => {
   const models = [model({}), model({ provider_id: "custom", model_id: "m", local: true })];
   const choices = modelChoices(models, [{ provider_id: "openrouter", model_id: "m" }]);

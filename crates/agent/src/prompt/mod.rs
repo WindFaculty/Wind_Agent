@@ -173,7 +173,10 @@ pub fn compose_system(workspace: &Workspace) -> String {
     system.push_str(SYSTEM_PROMPT);
     if let Some(instructions) = workspace_instructions(workspace) {
         system.push_str("\n\n## Hướng dẫn riêng của workspace\n\n");
-        system.push_str(&instructions);
+        system.push_str(&crate::context::wrap_untrusted_segment(
+            "workspace_instructions",
+            &instructions,
+        ));
     }
     system
 }
@@ -253,7 +256,10 @@ impl PromptSnapshot {
         system.push_str(SYSTEM_PROMPT);
         if let Some(instructions) = self.workspace_instructions.as_deref() {
             system.push_str("\n\n## Hướng dẫn riêng của workspace\n\n");
-            system.push_str(instructions);
+            system.push_str(&crate::context::wrap_untrusted_segment(
+                "workspace_instructions",
+                instructions,
+            ));
         }
         system
     }
@@ -274,11 +280,29 @@ impl PromptSnapshot {
             }
         };
         push_segment("company_context", self.company_context.as_deref());
-        push_segment("memory", self.memory_segment.as_deref());
-        push_segment("skills_catalog", self.skills_catalog.as_deref());
+        let memory = self
+            .memory_segment
+            .as_deref()
+            .map(str::trim)
+            .filter(|text| !text.is_empty())
+            .map(|text| crate::context::wrap_untrusted_segment("memory", text));
+        push_segment("memory", memory.as_deref());
+        let skills = self
+            .skills_catalog
+            .as_deref()
+            .map(str::trim)
+            .filter(|text| !text.is_empty())
+            .map(|text| crate::context::wrap_untrusted_segment("skills_catalog", text));
+        push_segment("skills_catalog", skills.as_deref());
         push_segment("mode_instructions", self.mode_instructions.as_deref());
         if autonomous {
-            push_segment("repo_map", self.repo_map.as_deref());
+            let repo_map = self
+                .repo_map
+                .as_deref()
+                .map(str::trim)
+                .filter(|text| !text.is_empty())
+                .map(|text| crate::context::wrap_untrusted_segment("repo_map", text));
+            push_segment("repo_map", repo_map.as_deref());
             push_segment("model_adaptation", model_adaptation(&self.model_id));
         }
 

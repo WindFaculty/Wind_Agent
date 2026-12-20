@@ -11,11 +11,12 @@ use windagent_browser::{
     DownloadRetrigger, FrameStore, TabCommand,
 };
 use windagent_gateway::search::UNTRUSTED_HEADER;
-use windagent_policy::{Action, BrowserActionKind, Decision, Rules, evaluate};
+use windagent_policy::{Action, BrowserActionKind, Decision, evaluate};
 use windagent_protocol::v3::{ContentRef, SafeU64, SessionUpdate, ToolKind};
 use windagent_store::{ObjectStore, Sha256Hex};
 
 use crate::session::ApproveOutcome;
+use crate::tools::web_fetch::{HostResolver, SystemResolver};
 use crate::tools::{DefaultPolicy, Tool, ToolContext, ToolManifest, ToolOutcome, params_schema};
 
 const BROWSER_INLINE_LIMIT: usize = 28 * 1024;
@@ -326,7 +327,8 @@ async fn check_browser_policy(
     tool_args: &Value,
     action: &Action,
 ) -> PolicyCheck {
-    let decision = evaluate(action, &Rules::default());
+    let rules = ctx.session.rules().unwrap_or_default();
+    let decision = evaluate(action, &rules);
     let waiting = matches!(decision, Decision::Ask { .. }) && !ctx.session.is_background();
     match decision {
         Decision::Allow if !ctx.session.is_background() => PolicyCheck::Proceed,
@@ -372,6 +374,35 @@ pub(crate) enum BrowserExecOutcome {
     Error(String),
 }
 
+fn browser_open_action(raw: &str) -> Result<Action, String> {
+    let trimmed = raw.trim();
+    let scheme = trimmed
+        .split_once("://")
+        .map(|(scheme, _)| scheme.to_ascii_lowercase());
+    if !matches!(scheme.as_deref(), Some("http" | "https")) {
+        return Ok(Action::BrowserOpen {
+            url: trimmed.to_string(),
+            resolved_addrs: Vec::new(),
+        });
+    }
+    validate_http_url(trimmed)?;
+    let parsed = url::Url::parse(trimmed).map_err(|error| format!("URL không hợp lệ: {error}"))?;
+    let port = parsed.port_or_known_default().unwrap_or(80);
+    let addresses = match parsed.host() {
+        Some(url::Host::Ipv4(ip)) => vec![std::net::IpAddr::V4(ip)],
+        Some(url::Host::Ipv6(ip)) => vec![std::net::IpAddr::V6(ip)],
+        Some(url::Host::Domain(host)) => {
+            let host = host.to_string();
+            SystemResolver.resolve(&host, port)?
+        }
+        None => return Err("URL thiếu tên miền hoặc địa chỉ.".to_string()),
+    };
+    Ok(Action::BrowserOpen {
+        url: trimmed.to_string(),
+        resolved_addrs: addresses,
+    })
+}
+
 pub(crate) async fn open_checked(
     ctx: &ToolContext,
     manager: &Arc<BrowserManager>,
@@ -383,8 +414,9 @@ pub(crate) async fn open_checked(
         return BrowserExecOutcome::Error(reason);
     }
     let trimmed = url.trim();
-    let action = Action::BrowserOpen {
-        url: trimmed.to_string(),
+    let action = match browser_open_action(trimmed) {
+        Ok(action) => action,
+        Err(reason) => return BrowserExecOutcome::Error(reason),
     };
     match check_browser_policy(ctx, manager, tool_name, tool_args, &action).await {
         PolicyCheck::Proceed => {}
@@ -770,7 +802,7 @@ impl Tool for BrowserOpen {
     fn actions(&self, args: &Value, _ctx: &ToolContext) -> Result<Vec<Action>, String> {
         let params: BrowserOpenParams =
             serde_json::from_value(args.clone()).map_err(|error| error.to_string())?;
-        Ok(vec![Action::BrowserOpen { url: params.url }])
+        Ok(vec![browser_open_action(&params.url)?])
     }
 
     fn execute<'a>(&'a self, ctx: &'a ToolContext, args: Value) -> BoxFuture<'a, ToolOutcome> {
@@ -1285,7 +1317,7 @@ impl Tool for BrowserSelect {
 
     fn execute<'a>(&'a self, ctx: &'a ToolContext, args: Value) -> BoxFuture<'a, ToolOutcome> {
         Box::pin(async move {
-            let params: BrowserSelectParams = match serde_json::from_value(args) {
+            let params: BrowserSelectParams = match serde_json::from_value(args.clone()) {
                 Ok(params) => params,
                 Err(error) => return ToolOutcome::error(format!("Tham số không hợp lệ: {error}")),
             };
@@ -1293,6 +1325,39 @@ impl Tool for BrowserSelect {
                 Ok(m) => m,
                 Err(out) => return *out,
             };
+            let (_, facts) = match manager
+                .classify_ref(ctx.session.id(), &params.element_ref, &ctx.cancel)
+                .await
+            {
+                Ok(res) => res,
+                Err(error) => {
+                    return fail_step(ctx, &manager, "select", Some(params.element_ref), "", error)
+                        .await;
+                }
+            };
+            let origin = facts.origin.clone();
+            let action = Action::BrowserAction {
+                kind: BrowserActionKind::Select,
+                target: facts,
+            };
+            if let Some(outcome) = policy_check_to_outcome(
+                check_browser_policy(ctx, &manager, "browser_select", &args, &action).await,
+            ) {
+                emit_step(
+                    ctx,
+                    &manager,
+                    StepInfo {
+                        run_id_hint: None,
+                        action: "select",
+                        target: Some(params.element_ref),
+                        url: &origin,
+                        ok: false,
+                        note: Some(outcome.text.clone()),
+                    },
+                )
+                .await;
+                return outcome;
+            }
             let res = match manager
                 .select(
                     ctx.session.id(),
@@ -1342,7 +1407,10 @@ impl Tool for BrowserScroll {
     fn actions(&self, args: &Value, _ctx: &ToolContext) -> Result<Vec<Action>, String> {
         let _: BrowserScrollParams =
             serde_json::from_value(args.clone()).map_err(|error| error.to_string())?;
-        Ok(vec![Action::Other])
+        Ok(vec![Action::BrowserAction {
+            kind: BrowserActionKind::Scroll,
+            target: windagent_policy::BrowserTargetFacts::default(),
+        }])
     }
 
     fn execute<'a>(&'a self, ctx: &'a ToolContext, args: Value) -> BoxFuture<'a, ToolOutcome> {
@@ -1529,7 +1597,10 @@ impl Tool for BrowserTabs {
         if matches!(params.action, TabAction::Switch) && params.index.is_none() {
             return Err("action=switch cần index.".to_string());
         }
-        Ok(vec![Action::Other])
+        Ok(vec![Action::BrowserAction {
+            kind: BrowserActionKind::Tabs,
+            target: windagent_policy::BrowserTargetFacts::default(),
+        }])
     }
 
     fn execute<'a>(&'a self, ctx: &'a ToolContext, args: Value) -> BoxFuture<'a, ToolOutcome> {

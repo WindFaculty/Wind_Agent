@@ -1064,6 +1064,14 @@ impl Session {
         self.background.lock().is_ok_and(|slot| slot.is_some())
     }
 
+    /// Whether the background schedule declared this external agent in its
+    /// `delegate_agents` list.
+    #[must_use]
+    pub fn background_agent_declared(&self, agent: &str) -> bool {
+        self.background_guard()
+            .is_some_and(|guard| guard.delegate_declared(agent))
+    }
+
     /// Installs the host-assembled company context for this session's
     /// runs, replacing any previous snapshot. Reference data with its
     /// own framing from the host; the text is injected verbatim before
@@ -1640,7 +1648,9 @@ impl Session {
         let repo_map = if policy.profile == crate::context::ContextProfile::Autonomous
             && policy.repo_map_tokens > 0
         {
-            let query = crate::context::pinned_state(items).task.unwrap_or_default();
+            let query = crate::context::pinned_task(items)
+                .map(|(_, task)| task)
+                .unwrap_or_default();
             let (already_read, edited) = Self::repo_map_marker_paths(items);
             windagent_workspace::build_repo_map(
                 self.workspace(),
@@ -2670,6 +2680,7 @@ impl Session {
     pub(crate) async fn ask_user(
         &self,
         tool: &str,
+        action: &windagent_policy::Action,
         args: &serde_json::Value,
         tool_call_id: &ToolCallId,
         turn_id: &TurnId,
@@ -2689,13 +2700,7 @@ impl Session {
             };
             return Ok(
                 match guard
-                    .on_decision(
-                        self,
-                        &windagent_policy::Action::Other,
-                        &decision,
-                        args,
-                        tool,
-                    )
+                    .on_decision(self, action, &decision, args, tool)
                     .await
                 {
                     crate::permission::BackgroundVerdict::Allow
@@ -2786,6 +2791,7 @@ impl Session {
             } => match self
                 .ask_user(
                     tool,
+                    action,
                     args,
                     tool_call_id,
                     turn_id,
@@ -4504,6 +4510,26 @@ fn event_for_update(update: &SessionUpdate) -> Result<StoredEvent, SessionError>
             model_id: model_id.clone(),
             protocol: *protocol,
         }),
+        SessionUpdate::ModelCallRetrying {
+            call_id,
+            provider_id,
+            model_id,
+            attempt,
+            max_attempts,
+            delay_ms,
+            reason,
+        } => StoredEvent::Raw(windagent_store::eventlog::RawEvent {
+            type_name: "model_call_retrying".to_string(),
+            payload: serde_json::json!({
+                "call_id": call_id,
+                "provider_id": provider_id,
+                "model_id": model_id,
+                "attempt": attempt,
+                "max_attempts": max_attempts,
+                "delay_ms": delay_ms,
+                "reason": reason,
+            }),
+        }),
         SessionUpdate::ModelCallFinished {
             call_id,
             usage,
@@ -5286,7 +5312,10 @@ impl Session {
         } else {
             "end_turn".to_string()
         };
-        let error = record.error.as_ref().map(|code| code.as_str().to_string());
+        let error = record
+            .error_detail
+            .clone()
+            .or_else(|| record.error.as_ref().map(|code| code.as_str().to_string()));
         let event = StoredEvent::ModelCallFinished(StoredModelCallFinished {
             call_id: record.call_id.clone(),
             turn_id: turn_id.clone(),

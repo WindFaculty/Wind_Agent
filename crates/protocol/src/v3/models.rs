@@ -36,7 +36,9 @@ pub struct ModelPrice {
 pub enum RateLimitSource {
     /// Learned directly from upstream API (`google.rpc.QuotaFailure` or rate-limit headers).
     Api,
-    /// Manually configured by the user in settings.
+    /// Inferred from the live sliding-window counter when an HTTP 429 occurred.
+    Observed,
+    /// Legacy manual setting kept only for backwards protocol compatibility.
     Manual,
 }
 
@@ -107,7 +109,7 @@ pub struct ModelRateLimit {
         deserialize_with = "optional::deserialize"
     )]
     pub tier: Option<String>,
-    /// Source of the active limit ceilings (`api` or `manual`).
+    /// Source of the active limit ceilings (`api` or `observed`).
     #[serde(
         default,
         skip_serializing_if = "Option::is_none",
@@ -276,6 +278,9 @@ pub struct ProvidersTestParams {
 #[serde(deny_unknown_fields)]
 pub struct ProvidersTestResult {
     pub ok: bool,
+    /// Only for the ChatGPT-backed Codex provider. No account or token data.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub codex_limits: Vec<CodexLimitWindow>,
     #[serde(
         default,
         skip_serializing_if = "Option::is_none",
@@ -288,6 +293,16 @@ pub struct ProvidersTestResult {
         deserialize_with = "optional::deserialize"
     )]
     pub error_code: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct CodexLimitWindow {
+    pub used_percent: u8,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub window_minutes: Option<u32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub resets_at_s: Option<SafeU64>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]

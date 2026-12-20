@@ -482,6 +482,7 @@ impl SessionActor {
         log_dir: Option<PathBuf>,
         record_workspace_id: Option<windagent_protocol::v3::WorkspaceId>,
         mode: Option<SessionMode>,
+        company_context: Option<windagent_agent::CompanyContext>,
     ) -> Result<Arc<Self>, ErrorCode> {
         Self::create_in(
             state,
@@ -493,7 +494,7 @@ impl SessionActor {
             log_dir,
             record_workspace_id,
             mode,
-            None,
+            company_context,
         )
         .await
     }
@@ -648,6 +649,7 @@ impl SessionActor {
         if let Some(company_context) = company_context {
             session.set_company_context(company_context);
         }
+        apply_user_rules(&session, &settings);
         state.mcp.wire_session(&session).await;
         if kind == SessionKind::Main {
             session.set_checkpoint_service(Arc::new(crate::checkpoints::HostCheckpointService {
@@ -743,6 +745,7 @@ impl SessionActor {
                 })
                 .await;
         }
+        apply_user_rules(&session, &settings);
         state.mcp.wire_session(&session).await;
         if session.kind().is_ok_and(|kind| kind == SessionKind::Main) {
             session.set_checkpoint_service(Arc::new(crate::checkpoints::HostCheckpointService {
@@ -929,6 +932,19 @@ impl Drop for SessionActor {
     }
 }
 
+/// Applies user-configured deny rules from settings onto a session while
+/// preserving the MCP-specific fields already synced by the host.
+pub(crate) fn apply_user_rules(
+    session: &windagent_agent::Session,
+    settings: &windagent_protocol::v3::HostSettings,
+) {
+    if let Ok(mut rules) = session.rules() {
+        rules.deny_path_globs = settings.deny_path_globs.clone();
+        rules.deny_command_prefixes = settings.deny_command_prefixes.clone();
+        let _ = session.set_rules(rules);
+    }
+}
+
 /// Commits a ChangeSet on behalf of a user `fs/write` request.
 pub async fn commit_user_changeset(
     workspace: &Arc<Workspace>,
@@ -937,9 +953,19 @@ pub async fn commit_user_changeset(
     content: &str,
 ) -> Result<ChangeSetId, ErrorCode> {
     use windagent_workspace::{ChangeSetDraft, Edit};
-    let exists = windagent_workspace::paths::resolve(workspace, path, None)
-        .map(|resolved| resolved.absolute.exists())
-        .unwrap_or(false);
+    let resolved = windagent_workspace::paths::resolve(workspace, path, None)
+        .map_err(|error| error.error_code())?;
+    let absolute = resolved.absolute.to_string_lossy();
+    if resolved.secret
+        || windagent_policy::is_protected_path(
+            absolute.as_ref(),
+            &workspace.profile().root().to_string_lossy(),
+            &workspace.display_root().to_string_lossy(),
+        )
+    {
+        return Err(ErrorCode::PolicyDenied);
+    }
+    let exists = resolved.absolute.exists();
     let draft = ChangeSetDraft::new(Arc::clone(workspace)).source(ChangeSource::User);
     let draft = if exists {
         draft.update(path, base, Edit::Text(content.to_string()))

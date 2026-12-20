@@ -83,9 +83,9 @@ pub use eventlog::{
     coalesce_item_deltas, now_ms, read_log, repair_tail,
 };
 pub use index::{
-    ChangeSetRow, IndexReader, IndexWriter, ItemRow, RebuildJob, RebuildProgress, SCHEMA_VERSION,
-    SearchHit, SessionRow, TurnRow, UsageDetailRow, UsageRow, WorkspaceInfo, needs_rebuild,
-    rebuild,
+    ChangeSetRow, IndexReader, IndexWriter, ItemRow, ModelCallRow, RebuildJob, RebuildProgress,
+    SCHEMA_VERSION, SearchHit, SessionRow, TurnRow, UsageDetailRow, UsageRow, WorkspaceInfo,
+    needs_rebuild, rebuild,
 };
 pub use paths::{ProfileRoot, ensure_workspace_gitignore};
 pub use retention::{DEFAULT_MAX_AGE_DAYS, DEFAULT_MAX_BYTES, GcReport, delete_session, gc};

@@ -1,7 +1,9 @@
 import {
   Activity,
   AlertTriangle,
+  ArrowLeft,
   Check,
+  ChevronRight,
   Clock,
   Coins,
   Cpu,
@@ -10,22 +12,23 @@ import {
   KeyRound,
   Plus,
   RefreshCw,
+  Search,
   ShieldAlert,
-  SlidersHorizontal,
   Trash2,
   Zap,
 } from "lucide-react";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { Select } from "../../ui/Select";
 import type {
+  ApiCallLogEntry,
   Budget,
   BudgetPeriod,
+  BudgetScope,
   BudgetStatus,
   CredentialStatus,
   HealthState,
   ModelCatalogEntry,
   ModelRateLimit,
-  ModelRateLimitConfig,
   ProviderInfo,
   UsageGroup,
 } from "../../generated/protocol";
@@ -46,8 +49,11 @@ import {
   validateBudgetForm,
 } from "./budgets";
 import { healthDotClass } from "./picker";
+import { ProviderApiLog } from "./ProviderApiLog";
 import { ProviderLogo } from "./ProviderLogo";
 import {
+  CODEX_ID,
+  codexLimitText,
   effectiveProviderHealth,
   isSearchProvider,
   normalizeProtocols,
@@ -56,6 +62,58 @@ import {
 import { formatTokenCount, formatUsd } from "./usage";
 
 const RANGES = [1, 7, 30] as const;
+const DEFAULT_VISIBLE_RL = 6;
+const SCOPE_TOTAL_VALUE = "__total__";
+
+function CodexQuota() {
+  const [loading, setLoading] = useState(false);
+  const [summary, setSummary] = useState<string | null>(null);
+  const [windows, setWindows] = useState<{ label: string; remaining: number }[]>([]);
+
+  async function refresh() {
+    setLoading(true);
+    try {
+      const result = await activeHost().call("providers/test", { provider_id: CODEX_ID });
+      const limits = result.ok ? result.codex_limits ?? [] : [];
+      setSummary(limits.length ? null : codexLimitText(result));
+      setWindows(limits.map((limit) => ({
+        label: codexLimitText({ ok: true, codex_limits: [limit] }),
+        remaining: Math.max(0, 100 - limit.used_percent),
+      })));
+    } catch {
+      setWindows([]);
+      setSummary(vi.models.codex.checkFailed);
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  return (
+    <div className="pd-section-card pd-quota-section" data-testid="codex-quota-section">
+      <div className="pd-quota-head">
+        <span className="pd-quota-heading">{vi.models.codex.quota}</span>
+        <button type="button" className="ghost small" disabled={loading} onClick={() => void refresh()}>
+          <RefreshCw size={12} className={loading ? "is-spinning" : undefined} aria-hidden="true" />
+          {vi.models.codex.check}
+        </button>
+      </div>
+      <div className="pd-quota-list" aria-live="polite">
+        {summary && <p className="pd-quota-empty">{summary}</p>}
+        {windows.map(({ label, remaining }) => (
+          <div key={label}>
+            <p className="pd-quota-empty">{label}</p>
+            <div className="pd-progress-track" aria-hidden="true">
+              <span
+                className={`pd-progress-fill pd-fill-${remaining <= 10 ? "danger" : remaining <= 25 ? "warn" : "ok"}`}
+                style={{ width: `${remaining}%` }}
+              />
+            </div>
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}
 
 export interface ProviderDashboardCardData {
   provider: ProviderInfo;
@@ -78,6 +136,55 @@ export interface ProviderDashboardCardData {
   usageSharePercent: number;
   budgets: BudgetStatus[];
   rateLimitModels: ModelCatalogEntry[];
+}
+
+export interface ProviderRateLimitOverview {
+  trackedModels: number;
+  readyModels: number;
+  coolingModels: number;
+  exhaustedModels: number;
+  modelsWithCeiling: number;
+  rpmUsed: number;
+  tpmUsed: number;
+  rpdUsed: number;
+  earliestResetAtMs?: number;
+  providers: {
+    id: string;
+    name: string;
+    count: number;
+    cooling: number;
+    exhausted: number;
+  }[];
+  hotModels: {
+    providerId: string;
+    providerName: string;
+    model: ModelCatalogEntry;
+    statusTone: "ok" | "warn" | "danger";
+    statusLabel: string;
+  }[];
+}
+
+export interface ProviderDashboardOverviewData {
+  spend: number;
+  inputTokens: number;
+  outputTokens: number;
+  cacheTokens: number;
+  reasoningTokens: number;
+  totalTokens: number;
+  calls: number;
+  activeProviders: number;
+  readyProviders: number;
+  configuredProviders: number;
+  localProviders: number;
+  missingKeyProviders: number;
+  attentionProviders: number;
+  totalProviders: number;
+  totalModels: number;
+  enabledModels: number;
+  freeModels: number;
+  enabledPercent: number;
+  usageLeaders: ProviderDashboardCardData[];
+  rateLimit: ProviderRateLimitOverview;
 }
 
 export function rateLimitPercent(used: number, limit: number | undefined): number {
@@ -219,27 +326,196 @@ export function buildProviderDashboardCards({
   });
 }
 
+export function buildProviderDashboardOverview(
+  cards: readonly ProviderDashboardCardData[],
+  now = Date.now(),
+): ProviderDashboardOverviewData {
+  let spend = 0;
+  let inputTokens = 0;
+  let outputTokens = 0;
+  let cacheTokens = 0;
+  let reasoningTokens = 0;
+  let calls = 0;
+  let activeProviders = 0;
+  let readyProviders = 0;
+  let configuredProviders = 0;
+  let localProviders = 0;
+  let missingKeyProviders = 0;
+  let attentionProviders = 0;
+  let totalModels = 0;
+  let enabledModels = 0;
+  let freeModels = 0;
+
+  let trackedModels = 0;
+  let readyModels = 0;
+  let coolingModels = 0;
+  let exhaustedModels = 0;
+  let modelsWithCeiling = 0;
+  let rpmUsed = 0;
+  let tpmUsed = 0;
+  let rpdUsed = 0;
+  let earliestResetAtMs: number | undefined;
+  const rlProviders: ProviderRateLimitOverview["providers"] = [];
+  const hotCandidates: {
+    score: number;
+    item: ProviderRateLimitOverview["hotModels"][number];
+  }[] = [];
+
+  for (const card of cards) {
+    spend += card.costUsd;
+    inputTokens += card.inputTokens;
+    outputTokens += card.outputTokens;
+    cacheTokens += card.cacheTokens;
+    reasoningTokens += card.reasoningTokens;
+    calls += card.calls;
+    if (card.calls > 0 || card.totalTokens > 0 || card.costUsd > 0) activeProviders += 1;
+    if (card.ready) readyProviders += 1;
+    if (card.noAuth) {
+      localProviders += 1;
+    } else if (card.hasKey) {
+      configuredProviders += 1;
+    } else {
+      missingKeyProviders += 1;
+    }
+    if (card.health === "open" || card.health === "degraded") attentionProviders += 1;
+
+    totalModels += card.totalModels;
+    enabledModels += card.enabledModels;
+    freeModels += card.freeModels;
+
+    if (card.provider.id !== CODEX_ID && card.rateLimitModels.length > 0) {
+      let provCooling = 0;
+      let provExhausted = 0;
+      for (const model of card.rateLimitModels) {
+        const rl = model.rate_limit!;
+        trackedModels += 1;
+        const rpm = Number(rl.rpm_used);
+        const tpm = Number(rl.tpm_used);
+        const rpd = Number(rl.rpd_used);
+        rpmUsed += rpm;
+        tpmUsed += tpm;
+        rpdUsed += rpd;
+        if (rl.rpm_limit !== undefined || rl.tpm_limit !== undefined || rl.rpd_limit !== undefined) {
+          modelsWithCeiling += 1;
+        }
+        if (rl.rpd_reset_at_ms !== undefined) {
+          const resetMs = Number(rl.rpd_reset_at_ms);
+          if (Number.isFinite(resetMs) && (earliestResetAtMs === undefined || resetMs < earliestResetAtMs)) {
+            earliestResetAtMs = resetMs;
+          }
+        }
+        const cooldownSecs =
+          rl.cooldown_until_ms !== undefined && Number(rl.cooldown_until_ms) > now
+            ? Math.ceil((Number(rl.cooldown_until_ms) - now) / 1000)
+            : 0;
+        let statusTone: "ok" | "warn" | "danger" = "ok";
+        let statusLabel: string = vi.models.rateLimits.ready;
+        if (rl.daily_exhausted) {
+          exhaustedModels += 1;
+          provExhausted += 1;
+          statusTone = "danger";
+          statusLabel = vi.models.rateLimits.dailyExhausted;
+        } else if (cooldownSecs > 0) {
+          coolingModels += 1;
+          provCooling += 1;
+          statusTone = "warn";
+          statusLabel = vi.models.rateLimits.coolingDown(cooldownSecs);
+        } else {
+          readyModels += 1;
+        }
+
+        if (rl.daily_exhausted || cooldownSecs > 0 || rpm > 0 || tpm > 0 || rpd > 0) {
+          hotCandidates.push({
+            score: rateLimitSortScore(rl),
+            item: {
+              providerId: card.provider.id,
+              providerName: card.provider.name,
+              model,
+              statusTone,
+              statusLabel,
+            },
+          });
+        }
+      }
+      rlProviders.push({
+        id: card.provider.id,
+        name: card.provider.name,
+        count: card.rateLimitModels.length,
+        cooling: provCooling,
+        exhausted: provExhausted,
+      });
+    }
+  }
+
+  const usageLeaders = cards
+    .filter((c) => c.calls > 0 || c.totalTokens > 0 || c.costUsd > 0)
+    .sort((a, b) => (b.totalTokens - a.totalTokens) || (b.costUsd - a.costUsd) || (b.calls - a.calls));
+
+  hotCandidates.sort((a, b) => b.score - a.score);
+
+  return {
+    spend,
+    inputTokens,
+    outputTokens,
+    cacheTokens,
+    reasoningTokens,
+    totalTokens: inputTokens + outputTokens,
+    calls,
+    activeProviders,
+    readyProviders,
+    configuredProviders,
+    localProviders,
+    missingKeyProviders,
+    attentionProviders,
+    totalProviders: cards.length,
+    totalModels,
+    enabledModels,
+    freeModels,
+    enabledPercent: totalModels > 0 ? Math.round((enabledModels / totalModels) * 100) : 0,
+    usageLeaders,
+    rateLimit: {
+      trackedModels,
+      readyModels,
+      coolingModels,
+      exhaustedModels,
+      modelsWithCeiling,
+      rpmUsed,
+      tpmUsed,
+      rpdUsed,
+      ...(earliestResetAtMs === undefined ? {} : { earliestResetAtMs }),
+      providers: rlProviders,
+      hotModels: hotCandidates.slice(0, 4).map((entry) => entry.item),
+    },
+  };
+}
+
 function QuotaProgressItem({
   status,
   busy,
   onRemove,
   showScope = false,
+  providerNames,
 }: {
   status: BudgetStatus;
   busy: boolean;
   onRemove: (id: string) => void;
   showScope?: boolean;
+  providerNames?: ReadonlyMap<string, string>;
 }) {
   const pct = budgetUsagePercent(status);
   const stateCls = budgetStateClass(status.state);
   const reserved = Number(status.reserved_usd);
   const periodTitle =
     status.period === "day" ? vi.models.dashboard.periodDay : vi.models.dashboard.periodMonth;
+  const displayProvider =
+    status.provider_id === undefined
+      ? undefined
+      : (providerNames?.get(status.provider_id) ?? status.provider_id);
   const title = showScope
     ? budgetLabel({
         scope: status.scope,
         period: status.period,
-        ...(status.provider_id === undefined ? {} : { provider_id: status.provider_id }),
+        ...(displayProvider === undefined ? {} : { provider_id: displayProvider }),
       })
     : periodTitle;
 
@@ -286,6 +562,7 @@ export function ProviderDashboardPanel({
   selectedProviderId,
   onSelectProvider,
   budgetsOverride,
+  callsOverride,
   probeHealth,
 }: {
   providers: ProviderInfo[];
@@ -294,6 +571,7 @@ export function ProviderDashboardPanel({
   selectedProviderId: string | null;
   onSelectProvider: (id: string | null) => void;
   budgetsOverride?: readonly BudgetStatus[];
+  callsOverride?: readonly ApiCallLogEntry[];
   probeHealth?: Readonly<Record<string, HealthState>>;
 }) {
   const usageRevision = useHostStore((state) => state.usageRevision);
@@ -307,18 +585,20 @@ export function ProviderDashboardPanel({
   const [usageGroups, setUsageGroups] = useState<UsageGroup[]>([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [addingFor, setAddingFor] = useState<string | null>(null);
+  const [addingBudget, setAddingBudget] = useState(false);
+  const [budgetTarget, setBudgetTarget] = useState<string>(SCOPE_TOTAL_VALUE);
   const [period, setPeriod] = useState<BudgetPeriod>("day");
   const [limit, setLimit] = useState("");
   const [formError, setFormError] = useState<string | null>(null);
   const [savingBudget, setSavingBudget] = useState(false);
   const [expandedRl, setExpandedRl] = useState<Record<string, boolean>>({});
-  const [editingRlKey, setEditingRlKey] = useState<string | null>(null);
-  const [rlRpm, setRlRpm] = useState("");
-  const [rlTpm, setRlTpm] = useState("");
-  const [rlRpd, setRlRpd] = useState("");
-  const [rlError, setRlError] = useState<string | null>(null);
-  const [savingRl, setSavingRl] = useState(false);
+  const [rlQuery, setRlQuery] = useState("");
+  const [apiCalls, setApiCalls] = useState<ApiCallLogEntry[]>([]);
+  const [apiCallsTotal, setApiCallsTotal] = useState(0);
+  const [apiCallsErrors, setApiCallsErrors] = useState(0);
+  const [apiCallsLoading, setApiCallsLoading] = useState(false);
+  const [apiCallsError, setApiCallsError] = useState<string | null>(null);
+  const [onlyErrorsCalls, setOnlyErrorsCalls] = useState(false);
 
   const loadData = useCallback(async () => {
     setLoading(true);
@@ -358,26 +638,130 @@ export function ProviderDashboardPanel({
     [providers, credentials, models, disabled, usageGroups, statuses, probeHealth],
   );
 
-  const globalBudgets = useMemo(
-    () => statuses.filter((b) => b.scope !== "provider"),
+  const selectedCard = useMemo(
+    () => (selectedProviderId ? (cards.find((c) => c.provider.id === selectedProviderId) ?? null) : null),
+    [cards, selectedProviderId],
+  );
+
+  const activeProviderKey = selectedCard?.provider.id ?? null;
+
+  const loadCalls = useCallback(async () => {
+    if (callsOverride !== undefined) return;
+    setApiCallsLoading(true);
+    setApiCallsError(null);
+    const to = Date.now();
+    const from = to - days * 24 * 60 * 60 * 1000;
+    try {
+      const result = await activeHost().call("usage/calls", {
+        from,
+        to,
+        ...(activeProviderKey === null ? {} : { provider_id: activeProviderKey }),
+        only_errors: onlyErrorsCalls,
+        limit: 100,
+      });
+      setApiCalls(result.calls);
+      setApiCallsTotal(Number(result.total));
+      setApiCallsErrors(Number(result.error_count));
+    } catch {
+      setApiCallsError(vi.models.dashboard.callLog.loadFailed);
+    } finally {
+      setApiCallsLoading(false);
+    }
+  }, [days, activeProviderKey, onlyErrorsCalls, callsOverride]);
+
+  useEffect(() => {
+    void loadCalls();
+  }, [loadCalls, usageRevision]);
+
+  const effectiveCalls = useMemo(() => {
+    if (callsOverride === undefined) {
+      return {
+        calls: apiCalls,
+        total: apiCallsTotal,
+        errorCount: apiCallsErrors,
+      };
+    }
+    const scoped =
+      activeProviderKey === null
+        ? callsOverride
+        : callsOverride.filter((entry) => entry.provider_id === activeProviderKey);
+    const errorCount = scoped.filter((entry) => !entry.ok).length;
+    const filtered = onlyErrorsCalls ? scoped.filter((entry) => !entry.ok) : scoped;
+    return {
+      calls: filtered,
+      total: scoped.length,
+      errorCount,
+    };
+  }, [callsOverride, apiCalls, apiCallsTotal, apiCallsErrors, activeProviderKey, onlyErrorsCalls]);
+
+  const modelNames = useMemo(
+    () => new Map(models.map((model) => [`${model.provider_id}::${model.model_id}`, model.display_name])),
+    [models],
+  );
+
+  const hasActiveRateLimitWindow = useMemo(
+    () =>
+      models.some(
+        (m) =>
+          m.rate_limit !== undefined &&
+          (Number(m.rate_limit.rpm_used) > 0 ||
+            (m.rate_limit.cooldown_until_ms !== undefined &&
+              Number(m.rate_limit.cooldown_until_ms) > Date.now())),
+      ),
+    [models],
+  );
+
+  useEffect(() => {
+    if (!hasActiveRateLimitWindow) return;
+    let cancelled = false;
+    const timer = setInterval(() => {
+      void activeHost()
+        .call("models/list", {})
+        .then((result) => {
+          if (!cancelled) useCatalogStore.getState().setModels(result.models);
+        })
+        .catch(() => {});
+    }, 5_000);
+    return () => {
+      cancelled = true;
+      clearInterval(timer);
+    };
+  }, [hasActiveRateLimitWindow]);
+
+  useEffect(() => {
+    setAddingBudget(false);
+    setFormError(null);
+    setLimit("");
+    setRlQuery("");
+  }, [activeProviderKey]);
+
+  const providerNames = useMemo(
+    () => new Map(cards.map((card) => [card.provider.id, card.provider.name])),
+    [cards],
+  );
+
+  const orderedAllBudgets = useMemo(
+    () => [
+      ...statuses.filter((b) => b.scope !== "provider"),
+      ...statuses.filter((b) => b.scope === "provider"),
+    ],
     [statuses],
   );
+
   const warnings = useMemo(() => budgetWarnings(statuses), [statuses]);
 
-  const visibleCards = useMemo(() => {
-    if (!selectedProviderId) return cards;
-    const match = cards.filter((c) => c.provider.id === selectedProviderId);
-    return match.length > 0 ? match : cards;
-  }, [cards, selectedProviderId]);
+  const now = Date.now();
+  const overview = useMemo(() => buildProviderDashboardOverview(cards, now), [cards, now]);
 
-  const totals = useMemo(() => {
-    const spend = cards.reduce((acc, c) => acc + c.costUsd, 0);
-    const input = cards.reduce((acc, c) => acc + c.inputTokens, 0);
-    const output = cards.reduce((acc, c) => acc + c.outputTokens, 0);
-    const calls = cards.reduce((acc, c) => acc + c.calls, 0);
-    const ready = cards.filter((c) => c.ready).length;
-    return { spend, input, output, tokens: input + output, calls, ready, total: cards.length };
-  }, [cards]);
+  const scopeSelectOptions = useMemo(
+    () => [
+      { value: SCOPE_TOTAL_VALUE, label: vi.models.dashboard.scopeTotal },
+      ...cards
+        .filter((c) => c.provider.id !== CODEX_ID)
+        .map((c) => ({ value: c.provider.id, label: c.provider.name })),
+    ],
+    [cards],
+  );
 
   async function mutateBudgets(update: (budgets: Budget[]) => Budget[]) {
     setSavingBudget(true);
@@ -401,8 +785,12 @@ export function ProviderDashboardPanel({
     }
   }
 
-  async function submitProviderQuota(providerId: string) {
-    const values = { scope: "provider" as const, providerId, period, limit };
+  async function submitQuota(fixedProviderId?: string) {
+    const scope: BudgetScope =
+      fixedProviderId !== undefined || budgetTarget !== SCOPE_TOTAL_VALUE ? "provider" : "total";
+    const providerId =
+      fixedProviderId ?? (budgetTarget === SCOPE_TOTAL_VALUE ? "" : budgetTarget);
+    const values = { scope, providerId, period, limit };
     const err = validateBudgetForm(values);
     if (err !== null) {
       setFormError(budgetFormErrorLabel(err));
@@ -410,7 +798,7 @@ export function ProviderDashboardPanel({
     }
     const ok = await mutateBudgets((existing) => [...existing, budgetFromForm(values, existing)]);
     if (ok) {
-      setAddingFor(null);
+      setAddingBudget(false);
       setLimit("");
       setFormError(null);
     }
@@ -420,63 +808,7 @@ export function ProviderDashboardPanel({
     await mutateBudgets((existing) => existing.filter((b) => b.id !== id));
   }
 
-  function parseOptionalInt(raw: string): number | undefined | null {
-    const trimmed = raw.trim();
-    if (trimmed.length === 0) return undefined;
-    if (!/^\d+$/.test(trimmed)) return null;
-    const value = Number(trimmed);
-    return Number.isSafeInteger(value) && value >= 0 ? value : null;
-  }
-
-  async function saveModelRateLimit(model: ModelCatalogEntry, clear = false) {
-    setSavingRl(true);
-    setRlError(null);
-    let nextEntry: ModelRateLimitConfig | null = null;
-    if (!clear) {
-      const rpm = parseOptionalInt(rlRpm);
-      const tpm = parseOptionalInt(rlTpm);
-      const rpd = parseOptionalInt(rlRpd);
-      if (rpm === null || tpm === null || rpd === null) {
-        setRlError(vi.models.rateLimits.invalidNumber);
-        setSavingRl(false);
-        return;
-      }
-      if (rpm !== undefined || tpm !== undefined || rpd !== undefined) {
-        nextEntry = {
-          provider_id: model.provider_id,
-          model_id: model.model_id,
-          ...(rpm === undefined ? {} : { rpm }),
-          ...(tpm === undefined ? {} : { tpm }),
-          ...(rpd === undefined ? {} : { rpd }),
-        };
-      }
-    }
-    try {
-      await saveSettings(activeHost(), (current) => {
-        const filtered = (current.rate_limits ?? []).filter(
-          (item) => !(item.provider_id === model.provider_id && item.model_id === model.model_id),
-        );
-        return {
-          ...current,
-          rate_limits: nextEntry === null ? filtered : [...filtered, nextEntry],
-        };
-      });
-      if (useSettingsStore.getState().error === undefined) {
-        const refreshed = await activeHost().call("models/list", {});
-        useCatalogStore.getState().setModels(refreshed.models);
-        setEditingRlKey(null);
-        setRlError(null);
-      } else {
-        setRlError(vi.models.rateLimits.saveFailed);
-      }
-    } catch {
-      setRlError(vi.models.rateLimits.saveFailed);
-    } finally {
-      setSavingRl(false);
-    }
-  }
-
-  const now = Date.now();
+  const rangeText = days === 1 ? vi.models.dashboard.today : vi.usage.range(days);
 
   return (
     <section className="panel provider-dashboard" data-testid="provider-dashboard">
@@ -507,530 +839,842 @@ export function ProviderDashboardPanel({
             className="ghost icon-button"
             aria-label={vi.models.dashboard.refresh}
             title={vi.models.dashboard.refresh}
-            disabled={loading}
-            onClick={() => void loadData()}
+            disabled={loading || apiCallsLoading}
+            onClick={() => {
+              void loadData();
+              void loadCalls();
+            }}
           >
-            <RefreshCw size={14} aria-hidden="true" />
+            <RefreshCw size={14} className={loading || apiCallsLoading ? "is-spinning" : undefined} aria-hidden="true" />
           </button>
         </div>
       </header>
 
-      <div className="pd-kpis" data-testid="provider-dashboard-kpis">
-        <div className="pd-kpi">
-          <span className="pd-kpi-label">
-            <Coins size={13} aria-hidden="true" />
-            <span>{vi.models.dashboard.totalSpend}</span>
-          </span>
-          <strong className="pd-kpi-value">{formatUsd(String(totals.spend))}</strong>
-          {warnings.length > 0 ? (
-            <span className="pd-kpi-sub pd-kpi-warn">
-              <AlertTriangle size={12} aria-hidden="true" />
-              <span>{vi.status.budgetWarning(warnings.length)}</span>
-            </span>
-          ) : (
-            <span className="pd-kpi-sub">{days === 1 ? vi.models.dashboard.today : vi.usage.range(days)}</span>
-          )}
-        </div>
-
-        <div className="pd-kpi">
-          <span className="pd-kpi-label">
-            <Zap size={13} aria-hidden="true" />
-            <span>{vi.models.dashboard.totalTokens}</span>
-          </span>
-          <strong className="pd-kpi-value">{formatTokenCount(totals.tokens)}</strong>
-          <span className="pd-kpi-sub">
-            {vi.models.dashboard.tokenBreakdown(
-              formatTokenCount(totals.input),
-              formatTokenCount(totals.output),
-            )}
-          </span>
-        </div>
-
-        <div className="pd-kpi">
-          <span className="pd-kpi-label">
-            <Activity size={13} aria-hidden="true" />
-            <span>{vi.models.dashboard.totalCalls}</span>
-          </span>
-          <strong className="pd-kpi-value">{totals.calls.toLocaleString("vi-VN")}</strong>
-          <span className="pd-kpi-sub">{vi.models.dashboard.callsCount(totals.calls)}</span>
-        </div>
-
-        <div className="pd-kpi">
-          <span className="pd-kpi-label">
-            <Cpu size={13} aria-hidden="true" />
-            <span>{vi.models.dashboard.readyProviders}</span>
-          </span>
-          <strong className="pd-kpi-value">
-            {vi.models.dashboard.readyValue(totals.ready, totals.total)}
-          </strong>
-          <span className="pd-kpi-sub">{vi.models.modelCount(models.length)}</span>
-        </div>
-      </div>
-
-      {globalBudgets.length > 0 ? (
-        <div className="pd-global-quotas" data-testid="provider-global-quotas">
-          <h3>{vi.models.dashboard.globalQuotas}</h3>
-          <div className="pd-quota-list">
-            {globalBudgets.map((status) => (
-              <QuotaProgressItem
-                key={status.id}
-                status={status}
-                busy={savingBudget}
-                onRemove={(id) => void removeBudget(id)}
-                showScope
-              />
-            ))}
-          </div>
-        </div>
-      ) : null}
-
-      {cards.length > 1 ? (
-        <div className="pd-filters" role="group" aria-label={vi.models.dashboard.filterByProvider}>
-          <button
-            type="button"
-            className={`pd-filter-pill${selectedProviderId === null ? " is-active" : ""}`}
-            aria-pressed={selectedProviderId === null}
-            onClick={() => onSelectProvider(null)}
-          >
-            {vi.models.dashboard.allProviders}
-          </button>
-          {cards.map((card) => (
-            <button
-              key={card.provider.id}
-              type="button"
-              className={`pd-filter-pill${selectedProviderId === card.provider.id ? " is-active" : ""}`}
-              aria-pressed={selectedProviderId === card.provider.id}
-              onClick={() =>
-                onSelectProvider(selectedProviderId === card.provider.id ? null : card.provider.id)
-              }
-            >
-              <span className={`health-dot ${healthDotClass(card.health)}`} aria-hidden="true" />
-              <span>{card.provider.name}</span>
-            </button>
-          ))}
-        </div>
-      ) : null}
-
       {error ? <p className="error-text pd-inline-msg" role="alert">{error}</p> : null}
 
-      {visibleCards.length === 0 ? (
+      {cards.length === 0 ? (
         <p className="muted pd-empty">{vi.models.dashboard.emptyProviders}</p>
-      ) : (
-        <div className="pd-grid" data-testid="provider-dashboard-grid">
-          {visibleCards.map((card) => {
-            const KeyIcon = card.noAuth ? HardDrive : card.hasKey ? Check : KeyRound;
-            const isAdding = addingFor === card.provider.id;
-            const coolingDown = card.health === "open" && card.retryAtMs !== undefined && card.retryAtMs > now;
-            return (
-              <article
-                key={card.provider.id}
-                className={`pd-card${selectedProviderId === card.provider.id ? " is-selected" : ""}`}
-                data-testid="provider-dashboard-card"
-                data-provider-id={card.provider.id}
-              >
-                <div className="pd-card-head">
-                  <div className="pd-card-identity">
-                    <ProviderLogo id={card.provider.id} />
-                    <div className="pd-card-title">
-                      <strong>{card.provider.name}</strong>
-                      <span className="pd-card-protocols">
-                        {normalizeProtocols(card.provider.protocol, card.provider.protocols).map((proto, idx) => (
-                          <span
-                            key={proto}
-                            className={`pd-card-protocol${idx === 0 ? " is-primary" : ""}`}
-                            title={vi.models.protocols[proto]}
-                          >
-                            {vi.models.protocolsShort[proto]}
-                          </span>
-                        ))}
+      ) : selectedCard === null ? (
+        <div className="pd-overview" data-testid="provider-dashboard-overview">
+          <div className="pd-kpis" data-testid="provider-dashboard-kpis">
+            <div className="pd-kpi">
+              <span className="pd-kpi-label">
+                <Coins size={13} aria-hidden="true" />
+                <span>{vi.models.dashboard.totalSpend}</span>
+              </span>
+              <strong className="pd-kpi-value">{formatUsd(String(overview.spend))}</strong>
+              {warnings.length > 0 ? (
+                <span className="pd-kpi-sub pd-kpi-warn">
+                  <AlertTriangle size={12} aria-hidden="true" />
+                  <span>{vi.status.budgetWarning(warnings.length)}</span>
+                </span>
+              ) : (
+                <span className="pd-kpi-sub">{rangeText}</span>
+              )}
+            </div>
+
+            <div className="pd-kpi">
+              <span className="pd-kpi-label">
+                <Zap size={13} aria-hidden="true" />
+                <span>{vi.models.dashboard.totalTokens}</span>
+              </span>
+              <strong className="pd-kpi-value">{formatTokenCount(overview.totalTokens)}</strong>
+              <span className="pd-kpi-sub">
+                {vi.models.dashboard.tokenBreakdown(
+                  formatTokenCount(overview.inputTokens),
+                  formatTokenCount(overview.outputTokens),
+                )}
+              </span>
+            </div>
+
+            <div className="pd-kpi">
+              <span className="pd-kpi-label">
+                <Activity size={13} aria-hidden="true" />
+                <span>{vi.models.dashboard.totalCalls}</span>
+              </span>
+              <strong className="pd-kpi-value">{overview.calls.toLocaleString("vi-VN")}</strong>
+              <span className="pd-kpi-sub">
+                {overview.activeProviders > 0
+                  ? vi.models.dashboard.activeProvidersCount(overview.activeProviders, overview.totalProviders)
+                  : vi.models.dashboard.callsCount(0)}
+              </span>
+            </div>
+
+            <div className="pd-kpi">
+              <span className="pd-kpi-label">
+                <Cpu size={13} aria-hidden="true" />
+                <span>{vi.models.dashboard.readyProviders}</span>
+              </span>
+              <strong className="pd-kpi-value">
+                {vi.models.dashboard.readyValue(overview.readyProviders, overview.totalProviders)}
+              </strong>
+              <span className="pd-kpi-sub">
+                {vi.models.dashboard.enabledModelsSub(overview.enabledModels, overview.totalModels)}
+              </span>
+            </div>
+          </div>
+
+          {overview.cacheTokens > 0 || overview.reasoningTokens > 0 ? (
+            <div className="pd-extra-tokens">
+              {overview.cacheTokens > 0 ? (
+                <span>{vi.models.dashboard.cacheTokens(formatTokenCount(overview.cacheTokens))}</span>
+              ) : null}
+              {overview.reasoningTokens > 0 ? (
+                <span>{vi.models.dashboard.reasoningTokens(formatTokenCount(overview.reasoningTokens))}</span>
+              ) : null}
+            </div>
+          ) : null}
+
+          <div className="pd-section-card pd-overview-status" data-testid="provider-overview-status">
+            <div className="pd-section-head">
+              <span className="pd-quota-heading">{vi.models.dashboard.overviewStatusTitle}</span>
+              <span className="pd-section-meta">
+                {vi.models.dashboard.enabledModelsSub(overview.enabledModels, overview.totalModels)}
+              </span>
+            </div>
+
+            <div className="pd-status-summary">
+              <div className="pd-status-chips">
+                <span className="pd-stat-chip pd-stat-ok">
+                  <Check size={12} aria-hidden="true" />
+                  <span>{vi.models.dashboard.statusReady}</span>
+                  <strong>{overview.readyProviders}</strong>
+                </span>
+                <span className="pd-stat-chip">
+                  <KeyRound size={12} aria-hidden="true" />
+                  <span>{vi.models.dashboard.statusConfigured}</span>
+                  <strong>{overview.configuredProviders}</strong>
+                </span>
+                {overview.localProviders > 0 ? (
+                  <span className="pd-stat-chip pd-stat-accent">
+                    <HardDrive size={12} aria-hidden="true" />
+                    <span>{vi.models.dashboard.statusLocal}</span>
+                    <strong>{overview.localProviders}</strong>
+                  </span>
+                ) : null}
+                <span className="pd-stat-chip">
+                  <span>{vi.models.dashboard.statusMissingKey}</span>
+                  <strong>{overview.missingKeyProviders}</strong>
+                </span>
+                {overview.attentionProviders > 0 ? (
+                  <span className="pd-stat-chip pd-stat-warn">
+                    <AlertTriangle size={12} aria-hidden="true" />
+                    <span>{vi.models.dashboard.statusAttention}</span>
+                    <strong>{overview.attentionProviders}</strong>
+                  </span>
+                ) : null}
+              </div>
+
+              <div className="pd-models-bar">
+                <div className="pd-models-bar-head">
+                  <span>
+                    {vi.models.dashboard.modelsSummaryLabel}:{" "}
+                    <strong>{vi.models.dashboard.modelsEnabled(overview.enabledModels, overview.totalModels)}</strong>
+                    {overview.freeModels > 0 ? (
+                      <> · {vi.models.dashboard.freeModels(overview.freeModels)}</>
+                    ) : null}
+                  </span>
+                  <span className="pd-models-bar-pct">{overview.enabledPercent}%</span>
+                </div>
+                <div
+                  className="pd-progress-track"
+                  role="progressbar"
+                  aria-valuenow={overview.enabledPercent}
+                  aria-valuemin={0}
+                  aria-valuemax={100}
+                >
+                  <span className="pd-progress-fill pd-fill-accent" style={{ width: `${overview.enabledPercent}%` }} />
+                </div>
+              </div>
+            </div>
+
+            {overview.usageLeaders.length > 0 ? (
+              <div className="pd-usage-leaders" data-testid="provider-usage-leaders">
+                <span className="pd-sub-heading">{vi.models.dashboard.usageDistributionTitle}</span>
+                <div className="pd-leader-list">
+                  {overview.usageLeaders.map((card) => (
+                    <button
+                      key={card.provider.id}
+                      type="button"
+                      className="pd-leader-row"
+                      onClick={() => onSelectProvider(card.provider.id)}
+                    >
+                      <span className="pd-leader-id">
+                        <ProviderLogo id={card.provider.id} />
+                        <strong>{card.provider.name}</strong>
                       </span>
+                      <span className="pd-progress-track pd-leader-track" aria-hidden="true">
+                        <span
+                          className="pd-progress-fill pd-fill-accent"
+                          style={{ width: `${Math.max(card.usageSharePercent, 3)}%` }}
+                        />
+                      </span>
+                      <span className="pd-leader-stats">
+                        <span>{formatTokenCount(card.totalTokens)}</span>
+                        <span>{card.provider.id === CODEX_ID ? "ChatGPT" : card.costText}</span>
+                        <span className="pd-leader-pct">{card.usageSharePercent}%</span>
+                      </span>
+                      <ChevronRight size={14} className="pd-leader-chevron" aria-hidden="true" />
+                    </button>
+                  ))}
+                </div>
+              </div>
+            ) : (
+              <p className="pd-overview-hint">
+                {vi.models.dashboard.noUsageYet} {vi.models.dashboard.overviewSelectHint}
+              </p>
+            )}
+          </div>
+
+          {overview.rateLimit.trackedModels > 0 ? (
+            <div className="pd-section-card pd-overview-rl" data-testid="provider-overview-ratelimits">
+              <div className="pd-rl-head">
+                <span className="pd-quota-heading">{vi.models.dashboard.overviewRateLimitTitle}</span>
+                <div className="pd-rl-head-meta">
+                  <span className="pd-rl-tier">
+                    {vi.models.dashboard.trackedModelsCount(overview.rateLimit.trackedModels)}
+                  </span>
+                  {overview.rateLimit.earliestResetAtMs !== undefined ? (
+                    <span className="pd-rl-reset">
+                      <Clock size={11} aria-hidden="true" />
+                      <span>{vi.models.rateLimits.resetAt(formatResetClock(overview.rateLimit.earliestResetAtMs))}</span>
+                    </span>
+                  ) : null}
+                </div>
+              </div>
+
+              <div className="pd-overview-rl-grid">
+                <div className="pd-metric">
+                  <span className="pd-metric-label">{vi.models.rateLimits.rpm}</span>
+                  <strong>{overview.rateLimit.rpmUsed.toLocaleString("vi-VN")}</strong>
+                  <span className="pd-metric-sub">
+                    {vi.models.dashboard.rlUsedTotal(overview.rateLimit.rpmUsed.toLocaleString("vi-VN"))}
+                  </span>
+                </div>
+                <div className="pd-metric">
+                  <span className="pd-metric-label">{vi.models.rateLimits.tpm}</span>
+                  <strong>{formatTokenCount(overview.rateLimit.tpmUsed)}</strong>
+                  <span className="pd-metric-sub">
+                    {vi.models.dashboard.rlUsedTotal(formatTokenCount(overview.rateLimit.tpmUsed))}
+                  </span>
+                </div>
+                <div className="pd-metric">
+                  <span className="pd-metric-label">{vi.models.rateLimits.rpd}</span>
+                  <strong>{overview.rateLimit.rpdUsed.toLocaleString("vi-VN")}</strong>
+                  <span className="pd-metric-sub">
+                    {overview.rateLimit.modelsWithCeiling > 0
+                      ? vi.models.dashboard.rlWithCeiling(overview.rateLimit.modelsWithCeiling)
+                      : vi.models.rateLimits.sourceLiveOnly}
+                  </span>
+                </div>
+              </div>
+
+              {overview.rateLimit.hotModels.length > 0 ? (
+                <div className="pd-hot-rl-list">
+                  {overview.rateLimit.hotModels.map(({ providerId, providerName, model, statusTone, statusLabel }) => {
+                    const rl = model.rate_limit!;
+                    return (
+                      <button
+                        key={modelRefKey(model)}
+                        type="button"
+                        className={`pd-hot-rl-row pd-rl-${statusTone}`}
+                        onClick={() => onSelectProvider(providerId)}
+                      >
+                        <strong className="pd-hot-rl-name" title={model.model_id}>{model.display_name}</strong>
+                        <span className="pd-rl-source">{providerName}</span>
+                        <span className={`pd-state-pill pd-pill-${statusTone}`}>{statusLabel}</span>
+                        <span className="pd-hot-rl-nums">
+                          {vi.models.rateLimits.compactRpm(
+                            Number(rl.rpm_used),
+                            rl.rpm_limit === undefined ? undefined : Number(rl.rpm_limit),
+                          )}
+                          {" · "}
+                          {vi.models.rateLimits.compactRpd(
+                            Number(rl.rpd_used),
+                            rl.rpd_limit === undefined ? undefined : Number(rl.rpd_limit),
+                          )}
+                        </span>
+                        <ChevronRight size={13} aria-hidden="true" />
+                      </button>
+                    );
+                  })}
+                </div>
+              ) : null}
+
+              <div className="pd-overview-rl-foot">
+                <div className="pd-status-chips">
+                  <span className="pd-state-pill pd-pill-ok">
+                    {vi.models.dashboard.rlSummaryReady(overview.rateLimit.readyModels)}
+                  </span>
+                  {overview.rateLimit.coolingModels > 0 ? (
+                    <span className="pd-state-pill pd-pill-warn">
+                      {vi.models.dashboard.rlSummaryCooling(overview.rateLimit.coolingModels)}
+                    </span>
+                  ) : null}
+                  {overview.rateLimit.exhaustedModels > 0 ? (
+                    <span className="pd-state-pill pd-pill-danger">
+                      {vi.models.dashboard.rlSummaryExhausted(overview.rateLimit.exhaustedModels)}
+                    </span>
+                  ) : null}
+                </div>
+                <div className="pd-overview-rl-links">
+                  {overview.rateLimit.providers.map((item) => (
+                    <button
+                      key={item.id}
+                      type="button"
+                      className="ghost small pd-jump-btn"
+                      onClick={() => onSelectProvider(item.id)}
+                    >
+                      <span>{vi.models.dashboard.rlOpenProvider(item.name, item.count)}</span>
+                      <ChevronRight size={13} aria-hidden="true" />
+                    </button>
+                  ))}
+                </div>
+              </div>
+            </div>
+          ) : null}
+
+          <div className="pd-section-card pd-quota-section" data-testid="provider-all-quotas">
+            <div className="pd-quota-head">
+              <span className="pd-quota-heading">{vi.models.dashboard.allQuotasTitle}</span>
+              {!addingBudget ? (
+                <button
+                  type="button"
+                  className="ghost small pd-quota-add-btn"
+                  data-testid="provider-add-global-quota"
+                  onClick={() => {
+                    setAddingBudget(true);
+                    setBudgetTarget(SCOPE_TOTAL_VALUE);
+                    setPeriod("day");
+                    setLimit("");
+                    setFormError(null);
+                  }}
+                >
+                  <Plus size={12} aria-hidden="true" />
+                  <span>
+                    {orderedAllBudgets.length > 0
+                      ? vi.models.dashboard.addQuota
+                      : vi.models.dashboard.setQuota}
+                  </span>
+                </button>
+              ) : null}
+            </div>
+
+            {orderedAllBudgets.length === 0 && !addingBudget ? (
+              <p className="pd-quota-empty">{vi.models.dashboard.noQuota}</p>
+            ) : null}
+
+            {orderedAllBudgets.length > 0 ? (
+              <div className="pd-quota-list">
+                {orderedAllBudgets.map((status) => (
+                  <QuotaProgressItem
+                    key={status.id}
+                    status={status}
+                    busy={savingBudget}
+                    onRemove={(id) => void removeBudget(id)}
+                    showScope
+                    providerNames={providerNames}
+                  />
+                ))}
+              </div>
+            ) : null}
+
+            {addingBudget ? (
+              <form
+                className="pd-quota-form"
+                data-testid="provider-quota-form"
+                onSubmit={(event) => {
+                  event.preventDefault();
+                  void submitQuota();
+                }}
+              >
+                <Select<string>
+                  size="sm"
+                  aria-label={vi.models.budgets.scope}
+                  value={budgetTarget}
+                  options={scopeSelectOptions}
+                  onChange={setBudgetTarget}
+                />
+                <Select<BudgetPeriod>
+                  size="sm"
+                  aria-label={vi.models.budgets.period}
+                  value={period}
+                  options={[
+                    { value: "day", label: vi.models.dashboard.periodDay },
+                    { value: "month", label: vi.models.dashboard.periodMonth },
+                  ]}
+                  onChange={setPeriod}
+                />
+                <input
+                  value={limit}
+                  inputMode="decimal"
+                  placeholder="5.00"
+                  aria-label={vi.models.budgets.limit}
+                  onChange={(e) => {
+                    setLimit(e.target.value);
+                    setFormError(null);
+                  }}
+                />
+                <button type="submit" className="primary small" disabled={savingBudget}>
+                  {vi.models.dashboard.saveQuota}
+                </button>
+                <button
+                  type="button"
+                  className="ghost small"
+                  disabled={savingBudget}
+                  onClick={() => {
+                    setAddingBudget(false);
+                    setFormError(null);
+                  }}
+                >
+                  {vi.models.cancel}
+                </button>
+              </form>
+            ) : null}
+            {addingBudget && formError ? (
+              <p className="error-text pd-inline-msg" role="alert">
+                <ShieldAlert size={12} aria-hidden="true" />
+                <span>{formError}</span>
+              </p>
+            ) : null}
+          </div>
+        </div>
+      ) : (() => {
+        const card = selectedCard;
+        const codex = card.provider.id === CODEX_ID;
+        const KeyIcon = card.noAuth ? HardDrive : card.hasKey ? Check : KeyRound;
+        const coolingDown = card.health === "open" && card.retryAtMs !== undefined && card.retryAtMs > now;
+        const cardWarnings = budgetWarnings(card.budgets);
+
+        return (
+          <article
+            className="pd-detail"
+            data-testid="provider-dashboard-detail"
+            data-provider-id={card.provider.id}
+          >
+            <div className="pd-detail-head">
+              <div className="pd-card-identity">
+                <ProviderLogo id={card.provider.id} />
+                <div className="pd-card-title">
+                  <strong>{card.provider.name}</strong>
+                  <span className="pd-card-protocols">
+                    {normalizeProtocols(card.provider.protocol, card.provider.protocols).map((proto, idx) => (
+                      <span
+                        key={proto}
+                        className={`pd-card-protocol${idx === 0 ? " is-primary" : ""}`}
+                        title={vi.models.protocols[proto]}
+                      >
+                        {vi.models.protocolsShort[proto]}
+                      </span>
+                    ))}
+                  </span>
+                </div>
+              </div>
+              <div className="pd-card-badges">
+                <span className={`pd-health-badge pd-health-${card.health}`}>
+                  <span className={`health-dot ${healthDotClass(card.health)}`} aria-hidden="true" />
+                  <span>
+                    {coolingDown && card.retryAtMs
+                      ? vi.models.dashboard.cooldownUntil(formatRetryClock(card.retryAtMs))
+                      : vi.chat.health[card.health]}
+                  </span>
+                </span>
+                <span
+                  className="key-state"
+                  data-auth={card.noAuth ? "none" : card.hasKey ? "stored" : "missing"}
+                >
+                  <KeyIcon size={12} aria-hidden="true" />
+                  {codex
+                    ? (card.hasKey ? vi.models.codex.signedIn : vi.models.codex.signedOut)
+                    : card.noAuth
+                      ? vi.models.authKinds.none
+                      : card.hasKey
+                        ? vi.models.keyPresent
+                        : vi.models.keyMissing}
+                </span>
+                <button
+                  type="button"
+                  className="ghost small pd-back-btn"
+                  data-testid="provider-detail-back"
+                  onClick={() => onSelectProvider(null)}
+                >
+                  <ArrowLeft size={12} aria-hidden="true" />
+                  <span>{vi.models.dashboard.backToOverview}</span>
+                </button>
+              </div>
+            </div>
+
+            <div className="pd-kpis" data-testid="provider-dashboard-kpis">
+              <div className="pd-kpi">
+                <span className="pd-kpi-label">
+                  <Coins size={13} aria-hidden="true" />
+                  <span>{codex ? vi.models.codex.quota : vi.models.dashboard.spendLabel}</span>
+                </span>
+                <strong className="pd-kpi-value">{codex ? "ChatGPT" : card.costText}</strong>
+                {cardWarnings.length > 0 ? (
+                  <span className="pd-kpi-sub pd-kpi-warn">
+                    <AlertTriangle size={12} aria-hidden="true" />
+                    <span>{vi.status.budgetWarning(cardWarnings.length)}</span>
+                  </span>
+                ) : (
+                  <span className="pd-kpi-sub">{rangeText}</span>
+                )}
+              </div>
+
+              <div className="pd-kpi">
+                <span className="pd-kpi-label">
+                  <Zap size={13} aria-hidden="true" />
+                  <span>{vi.models.dashboard.tokensLabel}</span>
+                </span>
+                <strong className="pd-kpi-value">{formatTokenCount(card.totalTokens)}</strong>
+                <span className="pd-kpi-sub">
+                  {vi.models.dashboard.tokenBreakdown(
+                    formatTokenCount(card.inputTokens),
+                    formatTokenCount(card.outputTokens),
+                  )}
+                </span>
+              </div>
+
+              <div className="pd-kpi">
+                <span className="pd-kpi-label">
+                  <Activity size={13} aria-hidden="true" />
+                  <span>{vi.models.dashboard.totalCalls}</span>
+                </span>
+                <strong className="pd-kpi-value">{card.calls.toLocaleString("vi-VN")}</strong>
+                <span className="pd-kpi-sub">
+                  {card.calls > 0
+                    ? vi.models.dashboard.usageShare(card.usageSharePercent)
+                    : vi.models.dashboard.callsCount(0)}
+                </span>
+              </div>
+
+              <div className="pd-kpi">
+                <span className="pd-kpi-label">
+                  <Cpu size={13} aria-hidden="true" />
+                  <span>{vi.models.dashboard.modelsLabel}</span>
+                </span>
+                <strong className="pd-kpi-value">
+                  {vi.models.dashboard.modelsEnabled(card.enabledModels, card.totalModels)}
+                </strong>
+                <span className="pd-kpi-sub">
+                  {card.freeModels > 0
+                    ? vi.models.dashboard.freeModels(card.freeModels)
+                    : vi.models.modelCount(card.totalModels)}
+                </span>
+              </div>
+            </div>
+
+            {card.cacheTokens > 0 || card.reasoningTokens > 0 ? (
+              <div className="pd-extra-tokens">
+                {card.cacheTokens > 0 ? (
+                  <span>{vi.models.dashboard.cacheTokens(formatTokenCount(card.cacheTokens))}</span>
+                ) : null}
+                {card.reasoningTokens > 0 ? (
+                  <span>{vi.models.dashboard.reasoningTokens(formatTokenCount(card.reasoningTokens))}</span>
+                ) : null}
+              </div>
+            ) : null}
+
+            <div className="pd-share-row">
+              <div className="pd-progress-track pd-share-track">
+                <span className="pd-progress-fill pd-fill-accent" style={{ width: `${card.usageSharePercent}%` }} />
+              </div>
+              <span className="pd-share-label">
+                {card.calls > 0
+                  ? vi.models.dashboard.usageShare(card.usageSharePercent)
+                  : vi.models.dashboard.noUsageYet}
+              </span>
+            </div>
+
+            {!codex && card.rateLimitModels.length > 0 ? (() => {
+              const firstRl = card.rateLimitModels[0]!.rate_limit!;
+              const detectedTier = card.rateLimitModels.find((m) => m.rate_limit?.tier)?.rate_limit?.tier;
+              const needle = rlQuery.trim().toLowerCase();
+              const filteredRl = needle
+                ? card.rateLimitModels.filter(
+                    (m) =>
+                      m.display_name.toLowerCase().includes(needle) ||
+                      m.model_id.toLowerCase().includes(needle),
+                  )
+                : card.rateLimitModels;
+              const isExpanded = expandedRl[card.provider.id] === true || needle.length > 0;
+              const visibleRl = isExpanded ? filteredRl : filteredRl.slice(0, DEFAULT_VISIBLE_RL);
+              const hiddenCount = filteredRl.length - visibleRl.length;
+
+              return (
+                <div className="pd-section-card pd-ratelimit-section" data-testid="provider-ratelimit-section">
+                  <div className="pd-rl-head">
+                    <span className="pd-quota-heading">{vi.models.rateLimits.title}</span>
+                    <div className="pd-rl-head-meta">
+                      {detectedTier ? <span className="pd-rl-tier">{detectedTier}</span> : null}
+                      {firstRl.rpd_reset_at_ms !== undefined ? (
+                        <span className="pd-rl-reset">
+                          <Clock size={11} aria-hidden="true" />
+                          <span>{vi.models.rateLimits.resetAt(formatResetClock(Number(firstRl.rpd_reset_at_ms)))}</span>
+                        </span>
+                      ) : null}
                     </div>
                   </div>
-                  <div className="pd-card-badges">
-                    <span className={`pd-health-badge pd-health-${card.health}`}>
-                      <span className={`health-dot ${healthDotClass(card.health)}`} aria-hidden="true" />
-                      <span>
-                        {coolingDown && card.retryAtMs
-                          ? vi.models.dashboard.cooldownUntil(formatRetryClock(card.retryAtMs))
-                          : vi.chat.health[card.health]}
-                      </span>
-                    </span>
-                    <span
-                      className="key-state"
-                      data-auth={card.noAuth ? "none" : card.hasKey ? "stored" : "missing"}
+
+                  {card.rateLimitModels.length > DEFAULT_VISIBLE_RL ? (
+                    <label className="pd-rl-search">
+                      <Search size={13} aria-hidden="true" />
+                      <input
+                        type="search"
+                        value={rlQuery}
+                        placeholder={vi.models.dashboard.rlSearchPlaceholder}
+                        aria-label={vi.models.dashboard.rlSearchPlaceholder}
+                        onChange={(e) => setRlQuery(e.target.value)}
+                      />
+                    </label>
+                  ) : null}
+
+                  {visibleRl.length === 0 ? (
+                    <p className="pd-quota-empty">{vi.models.dashboard.rlNoMatch}</p>
+                  ) : (
+                    <div className="pd-rl-list">
+                      {visibleRl.map((model) => {
+                        const rl = model.rate_limit!;
+                        const rowKey = modelRefKey(model);
+                        const cooldownSecs =
+                          rl.cooldown_until_ms !== undefined && Number(rl.cooldown_until_ms) > now
+                            ? Math.ceil((Number(rl.cooldown_until_ms) - now) / 1000)
+                            : 0;
+                        const statusTone = rl.daily_exhausted
+                          ? "danger"
+                          : cooldownSecs > 0
+                            ? "warn"
+                            : "ok";
+                        const statusLabel = rl.daily_exhausted
+                          ? vi.models.rateLimits.dailyExhausted
+                          : cooldownSecs > 0
+                            ? vi.models.rateLimits.coolingDown(cooldownSecs)
+                            : vi.models.rateLimits.ready;
+                        const sourceLabel =
+                          rl.source === "api"
+                            ? vi.models.rateLimits.sourceApi
+                            : rl.source === "observed"
+                              ? vi.models.rateLimits.sourceObserved
+                              : vi.models.rateLimits.sourceLiveOnly;
+                        const meters = [
+                          {
+                            id: "rpm",
+                            label: vi.models.rateLimits.rpm,
+                            used: Number(rl.rpm_used),
+                            limit: rl.rpm_limit === undefined ? undefined : Number(rl.rpm_limit),
+                            usedText: Number(rl.rpm_used).toLocaleString("vi-VN"),
+                            limitText: rl.rpm_limit === undefined ? undefined : Number(rl.rpm_limit).toLocaleString("vi-VN"),
+                            exhausted: rl.rpm_limit === 0,
+                          },
+                          {
+                            id: "tpm",
+                            label: vi.models.rateLimits.tpm,
+                            used: Number(rl.tpm_used),
+                            limit: rl.tpm_limit === undefined ? undefined : Number(rl.tpm_limit),
+                            usedText: formatTokenCount(Number(rl.tpm_used)),
+                            limitText: rl.tpm_limit === undefined ? undefined : formatTokenCount(Number(rl.tpm_limit)),
+                            exhausted: rl.tpm_limit === 0,
+                          },
+                          {
+                            id: "rpd",
+                            label: vi.models.rateLimits.rpd,
+                            used: Number(rl.rpd_used),
+                            limit: rl.rpd_limit === undefined ? undefined : Number(rl.rpd_limit),
+                            usedText: Number(rl.rpd_used).toLocaleString("vi-VN"),
+                            limitText: rl.rpd_limit === undefined ? undefined : Number(rl.rpd_limit).toLocaleString("vi-VN"),
+                            exhausted: rl.daily_exhausted || rl.rpd_limit === 0,
+                          },
+                        ];
+                        return (
+                          <div
+                            key={rowKey}
+                            className={`pd-rl-row pd-rl-${statusTone}`}
+                            data-testid="provider-ratelimit-row"
+                            data-model-id={model.model_id}
+                          >
+                            <div className="pd-rl-row-top">
+                              <strong className="pd-rl-model" title={model.model_id}>
+                                {model.display_name}
+                              </strong>
+                              <span className={`pd-state-pill pd-pill-${statusTone}`}>
+                                {statusLabel}
+                              </span>
+                              <span className="pd-rl-source">{sourceLabel}</span>
+                            </div>
+                            <div className="pd-rl-meters">
+                              {meters.map((meter) => {
+                                const pct = rateLimitPercent(meter.used, meter.limit);
+                                const tone = rateLimitMeterTone(meter.used, meter.limit, meter.exhausted);
+                                return (
+                                  <div key={meter.id} className="pd-rl-meter">
+                                    <div className="pd-rl-meter-top">
+                                      <span className="pd-rl-meter-label">{meter.label}</span>
+                                      <span className="pd-rl-meter-val">
+                                        {meter.limitText !== undefined
+                                          ? vi.models.rateLimits.usedOf(meter.usedText, meter.limitText)
+                                          : vi.models.rateLimits.usedOnly(meter.usedText)}
+                                      </span>
+                                    </div>
+                                    <div className="pd-progress-track">
+                                      <span
+                                        className={`pd-progress-fill pd-fill-${tone}`}
+                                        style={{ width: `${meter.limit !== undefined ? pct : meter.used > 0 ? 12 : 0}%` }}
+                                      />
+                                    </div>
+                                  </div>
+                                );
+                              })}
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  )}
+
+                  {needle.length === 0 && filteredRl.length > DEFAULT_VISIBLE_RL ? (
+                    <button
+                      type="button"
+                      className="ghost small pd-rl-more"
+                      onClick={() =>
+                        setExpandedRl((prev) => ({
+                          ...prev,
+                          [card.provider.id]: !(prev[card.provider.id] === true),
+                        }))
+                      }
                     >
-                      <KeyIcon size={12} aria-hidden="true" />
-                      {card.noAuth
-                        ? vi.models.authKinds.none
-                        : card.hasKey
-                          ? vi.models.keyPresent
-                          : vi.models.keyMissing}
-                    </span>
-                  </div>
+                      {expandedRl[card.provider.id] === true
+                        ? vi.models.rateLimits.showLess
+                        : vi.models.rateLimits.showMore(hiddenCount)}
+                    </button>
+                  ) : null}
+                  <p className="pd-rl-hint">{vi.models.rateLimits.hint}</p>
+                </div>
+              );
+            })() : null}
+
+            {codex ? (
+              card.hasKey ? (
+                <CodexQuota />
+              ) : (
+                <div className="pd-section-card">
+                  <p className="pd-quota-empty">{vi.models.dashboard.codexNotSignedIn}</p>
+                </div>
+              )
+            ) : (
+              <div className="pd-section-card pd-quota-section">
+                <div className="pd-quota-head">
+                  <span className="pd-quota-heading">{vi.models.dashboard.quotaTitle}</span>
+                  {!addingBudget ? (
+                    <button
+                      type="button"
+                      className="ghost small pd-quota-add-btn"
+                      data-testid="provider-add-quota"
+                      onClick={() => {
+                        setAddingBudget(true);
+                        setPeriod("day");
+                        setLimit("");
+                        setFormError(null);
+                      }}
+                    >
+                      <Plus size={12} aria-hidden="true" />
+                      <span>
+                        {card.budgets.length > 0
+                          ? vi.models.dashboard.addQuota
+                          : vi.models.dashboard.setQuota}
+                      </span>
+                    </button>
+                  ) : null}
                 </div>
 
-                <div className="pd-card-metrics">
-                  <div className="pd-metric">
-                    <span className="pd-metric-label">{vi.models.dashboard.modelsLabel}</span>
-                    <strong>{vi.models.dashboard.modelsEnabled(card.enabledModels, card.totalModels)}</strong>
-                    {card.freeModels > 0 ? (
-                      <span className="pd-metric-sub">{vi.models.dashboard.freeModels(card.freeModels)}</span>
-                    ) : null}
-                  </div>
-                  <div className="pd-metric">
-                    <span className="pd-metric-label">{vi.models.dashboard.tokensLabel}</span>
-                    <strong>{formatTokenCount(card.totalTokens)}</strong>
-                    <span className="pd-metric-sub">
-                      {card.calls > 0
-                        ? vi.models.dashboard.tokenBreakdown(
-                            formatTokenCount(card.inputTokens),
-                            formatTokenCount(card.outputTokens),
-                          )
-                        : vi.models.dashboard.callsCount(0)}
-                    </span>
-                  </div>
-                  <div className="pd-metric">
-                    <span className="pd-metric-label">{vi.models.dashboard.spendLabel}</span>
-                    <strong>{card.costText}</strong>
-                    <span className="pd-metric-sub">{vi.models.dashboard.callsCount(card.calls)}</span>
-                  </div>
-                </div>
+                {card.budgets.length === 0 && !addingBudget ? (
+                  <p className="pd-quota-empty">{vi.models.dashboard.noQuota}</p>
+                ) : null}
 
-                {card.cacheTokens > 0 || card.reasoningTokens > 0 ? (
-                  <div className="pd-extra-tokens">
-                    {card.cacheTokens > 0 ? (
-                      <span>{vi.models.dashboard.cacheTokens(formatTokenCount(card.cacheTokens))}</span>
-                    ) : null}
-                    {card.reasoningTokens > 0 ? (
-                      <span>{vi.models.dashboard.reasoningTokens(formatTokenCount(card.reasoningTokens))}</span>
-                    ) : null}
+                {card.budgets.length > 0 ? (
+                  <div className="pd-quota-list">
+                    {card.budgets.map((status) => (
+                      <QuotaProgressItem
+                        key={status.id}
+                        status={status}
+                        busy={savingBudget}
+                        onRemove={(id) => void removeBudget(id)}
+                      />
+                    ))}
                   </div>
                 ) : null}
 
-                <div className="pd-share-row">
-                  <div className="pd-progress-track pd-share-track">
-                    <span className="pd-progress-fill pd-fill-accent" style={{ width: `${card.usageSharePercent}%` }} />
-                  </div>
-                  <span className="pd-share-label">
-                    {card.calls > 0
-                      ? vi.models.dashboard.usageShare(card.usageSharePercent)
-                      : vi.models.dashboard.noUsageYet}
-                  </span>
-                </div>
-
-                {card.rateLimitModels.length > 0 ? (() => {
-                  const firstRl = card.rateLimitModels[0]!.rate_limit!;
-                  const detectedTier = card.rateLimitModels.find((m) => m.rate_limit?.tier)?.rate_limit?.tier;
-                  const isExpanded = expandedRl[card.provider.id] === true;
-                  const visibleRl = isExpanded ? card.rateLimitModels : card.rateLimitModels.slice(0, 4);
-                  const hiddenCount = card.rateLimitModels.length - visibleRl.length;
-                  return (
-                    <div className="pd-ratelimit-section" data-testid="provider-ratelimit-section">
-                      <div className="pd-rl-head">
-                        <span className="pd-quota-heading">{vi.models.rateLimits.title}</span>
-                        <div className="pd-rl-head-meta">
-                          {detectedTier ? <span className="pd-rl-tier">{detectedTier}</span> : null}
-                          {firstRl.rpd_reset_at_ms !== undefined ? (
-                            <span className="pd-rl-reset">
-                              <Clock size={11} aria-hidden="true" />
-                              <span>{vi.models.rateLimits.resetAt(formatResetClock(Number(firstRl.rpd_reset_at_ms)))}</span>
-                            </span>
-                          ) : null}
-                        </div>
-                      </div>
-                      <div className="pd-rl-list">
-                        {visibleRl.map((model) => {
-                          const rl = model.rate_limit!;
-                          const rowKey = modelRefKey(model);
-                          const isEditing = editingRlKey === rowKey;
-                          const cooldownSecs =
-                            rl.cooldown_until_ms !== undefined && Number(rl.cooldown_until_ms) > now
-                              ? Math.ceil((Number(rl.cooldown_until_ms) - now) / 1000)
-                              : 0;
-                          const statusTone = rl.daily_exhausted
-                            ? "danger"
-                            : cooldownSecs > 0
-                              ? "warn"
-                              : "ok";
-                          const statusLabel = rl.daily_exhausted
-                            ? vi.models.rateLimits.dailyExhausted
-                            : cooldownSecs > 0
-                              ? vi.models.rateLimits.coolingDown(cooldownSecs)
-                              : vi.models.rateLimits.ready;
-                          const sourceLabel =
-                            rl.source === "api"
-                              ? vi.models.rateLimits.sourceApi
-                              : rl.source === "manual"
-                                ? vi.models.rateLimits.sourceManual
-                                : vi.models.rateLimits.sourceLiveOnly;
-                          const meters = [
-                            {
-                              id: "rpm",
-                              label: vi.models.rateLimits.rpm,
-                              used: Number(rl.rpm_used),
-                              limit: rl.rpm_limit === undefined ? undefined : Number(rl.rpm_limit),
-                              usedText: Number(rl.rpm_used).toLocaleString("vi-VN"),
-                              limitText: rl.rpm_limit === undefined ? undefined : Number(rl.rpm_limit).toLocaleString("vi-VN"),
-                              exhausted: rl.rpm_limit === 0,
-                            },
-                            {
-                              id: "tpm",
-                              label: vi.models.rateLimits.tpm,
-                              used: Number(rl.tpm_used),
-                              limit: rl.tpm_limit === undefined ? undefined : Number(rl.tpm_limit),
-                              usedText: formatTokenCount(Number(rl.tpm_used)),
-                              limitText: rl.tpm_limit === undefined ? undefined : formatTokenCount(Number(rl.tpm_limit)),
-                              exhausted: rl.tpm_limit === 0,
-                            },
-                            {
-                              id: "rpd",
-                              label: vi.models.rateLimits.rpd,
-                              used: Number(rl.rpd_used),
-                              limit: rl.rpd_limit === undefined ? undefined : Number(rl.rpd_limit),
-                              usedText: Number(rl.rpd_used).toLocaleString("vi-VN"),
-                              limitText: rl.rpd_limit === undefined ? undefined : Number(rl.rpd_limit).toLocaleString("vi-VN"),
-                              exhausted: rl.daily_exhausted || rl.rpd_limit === 0,
-                            },
-                          ];
-                          return (
-                            <div
-                              key={rowKey}
-                              className={`pd-rl-row pd-rl-${statusTone}`}
-                              data-testid="provider-ratelimit-row"
-                              data-model-id={model.model_id}
-                            >
-                              <div className="pd-rl-row-top">
-                                <strong className="pd-rl-model" title={model.model_id}>
-                                  {model.display_name}
-                                </strong>
-                                <span className={`pd-state-pill pd-pill-${statusTone}`}>
-                                  {statusLabel}
-                                </span>
-                                <span className="pd-rl-source">{sourceLabel}</span>
-                                <button
-                                  type="button"
-                                  className="ghost small pd-rl-edit-btn"
-                                  data-testid="provider-ratelimit-edit"
-                                  onClick={() => {
-                                    if (isEditing) {
-                                      setEditingRlKey(null);
-                                      setRlError(null);
-                                    } else {
-                                      setEditingRlKey(rowKey);
-                                      setRlRpm(rl.rpm_limit === undefined ? "" : String(rl.rpm_limit));
-                                      setRlTpm(rl.tpm_limit === undefined ? "" : String(rl.tpm_limit));
-                                      setRlRpd(rl.rpd_limit === undefined ? "" : String(rl.rpd_limit));
-                                      setRlError(null);
-                                    }
-                                  }}
-                                >
-                                  <SlidersHorizontal size={11} aria-hidden="true" />
-                                  <span>{vi.models.rateLimits.edit}</span>
-                                </button>
-                              </div>
-                              <div className="pd-rl-meters">
-                                {meters.map((meter) => {
-                                  const pct = rateLimitPercent(meter.used, meter.limit);
-                                  const tone = rateLimitMeterTone(meter.used, meter.limit, meter.exhausted);
-                                  return (
-                                    <div key={meter.id} className="pd-rl-meter">
-                                      <div className="pd-rl-meter-top">
-                                        <span className="pd-rl-meter-label">{meter.label}</span>
-                                        <span className="pd-rl-meter-val">
-                                          {meter.limitText !== undefined
-                                            ? vi.models.rateLimits.usedOf(meter.usedText, meter.limitText)
-                                            : vi.models.rateLimits.usedOnly(meter.usedText)}
-                                        </span>
-                                      </div>
-                                      <div className="pd-progress-track">
-                                        <span
-                                          className={`pd-progress-fill pd-fill-${tone}`}
-                                          style={{ width: `${meter.limit !== undefined ? pct : meter.used > 0 ? 12 : 0}%` }}
-                                        />
-                                      </div>
-                                    </div>
-                                  );
-                                })}
-                              </div>
-                              {isEditing ? (
-                                <form
-                                  className="pd-rl-form"
-                                  data-testid="provider-ratelimit-form"
-                                  onSubmit={(event) => {
-                                    event.preventDefault();
-                                    void saveModelRateLimit(model);
-                                  }}
-                                >
-                                  <input
-                                    inputMode="numeric"
-                                    value={rlRpm}
-                                    placeholder={vi.models.rateLimits.rpmPlaceholder}
-                                    aria-label={vi.models.rateLimits.rpm}
-                                    onChange={(e) => {
-                                      setRlRpm(e.target.value);
-                                      setRlError(null);
-                                    }}
-                                  />
-                                  <input
-                                    inputMode="numeric"
-                                    value={rlTpm}
-                                    placeholder={vi.models.rateLimits.tpmPlaceholder}
-                                    aria-label={vi.models.rateLimits.tpm}
-                                    onChange={(e) => {
-                                      setRlTpm(e.target.value);
-                                      setRlError(null);
-                                    }}
-                                  />
-                                  <input
-                                    inputMode="numeric"
-                                    value={rlRpd}
-                                    placeholder={vi.models.rateLimits.rpdPlaceholder}
-                                    aria-label={vi.models.rateLimits.rpd}
-                                    onChange={(e) => {
-                                      setRlRpd(e.target.value);
-                                      setRlError(null);
-                                    }}
-                                  />
-                                  <button type="submit" className="primary small" disabled={savingRl}>
-                                    {vi.models.rateLimits.save}
-                                  </button>
-                                  <button
-                                    type="button"
-                                    className="ghost small"
-                                    disabled={savingRl}
-                                    onClick={() => void saveModelRateLimit(model, true)}
-                                  >
-                                    {vi.models.rateLimits.clear}
-                                  </button>
-                                  {rlError ? (
-                                    <p className="error-text pd-inline-msg" role="alert">{rlError}</p>
-                                  ) : null}
-                                </form>
-                              ) : null}
-                            </div>
-                          );
-                        })}
-                      </div>
-                      {card.rateLimitModels.length > 4 ? (
-                        <button
-                          type="button"
-                          className="ghost small pd-rl-more"
-                          onClick={() =>
-                            setExpandedRl((prev) => ({
-                              ...prev,
-                              [card.provider.id]: !isExpanded,
-                            }))
-                          }
-                        >
-                          {isExpanded
-                            ? vi.models.rateLimits.showLess
-                            : vi.models.rateLimits.showMore(hiddenCount)}
-                        </button>
-                      ) : null}
-                      <p className="pd-rl-hint">{vi.models.rateLimits.hint}</p>
-                    </div>
-                  );
-                })() : null}
-
-                <div className="pd-quota-section">
-                  <div className="pd-quota-head">
-                    <span className="pd-quota-heading">{vi.models.dashboard.quotaTitle}</span>
-                    {!isAdding ? (
-                      <button
-                        type="button"
-                        className="ghost small pd-quota-add-btn"
-                        data-testid="provider-add-quota"
-                        onClick={() => {
-                          setAddingFor(card.provider.id);
-                          setPeriod("day");
-                          setLimit("");
-                          setFormError(null);
-                        }}
-                      >
-                        <Plus size={12} aria-hidden="true" />
-                        <span>
-                          {card.budgets.length > 0
-                            ? vi.models.dashboard.addQuota
-                            : vi.models.dashboard.setQuota}
-                        </span>
-                      </button>
-                    ) : null}
-                  </div>
-
-                  {card.budgets.length === 0 && !isAdding ? (
-                    <p className="pd-quota-empty">{vi.models.dashboard.noQuota}</p>
-                  ) : null}
-
-                  {card.budgets.length > 0 ? (
-                    <div className="pd-quota-list">
-                      {card.budgets.map((status) => (
-                        <QuotaProgressItem
-                          key={status.id}
-                          status={status}
-                          busy={savingBudget}
-                          onRemove={(id) => void removeBudget(id)}
-                        />
-                      ))}
-                    </div>
-                  ) : null}
-
-                  {isAdding ? (
-                    <form
-                      className="pd-quota-form"
-                      data-testid="provider-quota-form"
-                      onSubmit={(event) => {
-                        event.preventDefault();
-                        void submitProviderQuota(card.provider.id);
+                {addingBudget ? (
+                  <form
+                    className="pd-quota-form"
+                    data-testid="provider-quota-form"
+                    onSubmit={(event) => {
+                      event.preventDefault();
+                      void submitQuota(card.provider.id);
+                    }}
+                  >
+                    <Select<BudgetPeriod>
+                      size="sm"
+                      aria-label={vi.models.budgets.period}
+                      value={period}
+                      options={[
+                        { value: "day", label: vi.models.dashboard.periodDay },
+                        { value: "month", label: vi.models.dashboard.periodMonth },
+                      ]}
+                      onChange={setPeriod}
+                    />
+                    <input
+                      value={limit}
+                      inputMode="decimal"
+                      placeholder="5.00"
+                      aria-label={vi.models.budgets.limit}
+                      onChange={(e) => {
+                        setLimit(e.target.value);
+                        setFormError(null);
+                      }}
+                    />
+                    <button type="submit" className="primary small" disabled={savingBudget}>
+                      {vi.models.dashboard.saveQuota}
+                    </button>
+                    <button
+                      type="button"
+                      className="ghost small"
+                      disabled={savingBudget}
+                      onClick={() => {
+                        setAddingBudget(false);
+                        setFormError(null);
                       }}
                     >
-                      <Select<BudgetPeriod>
-                        size="sm"
-                        aria-label={vi.models.budgets.period}
-                        value={period}
-                        options={[
-                          { value: "day", label: vi.models.dashboard.periodDay },
-                          { value: "month", label: vi.models.dashboard.periodMonth },
-                        ]}
-                        onChange={setPeriod}
-                      />
-                      <input
-                        value={limit}
-                        inputMode="decimal"
-                        placeholder="5.00"
-                        aria-label={vi.models.budgets.limit}
-                        onChange={(e) => {
-                          setLimit(e.target.value);
-                          setFormError(null);
-                        }}
-                      />
-                      <button type="submit" className="primary small" disabled={savingBudget}>
-                        {vi.models.dashboard.saveQuota}
-                      </button>
-                      <button
-                        type="button"
-                        className="ghost small"
-                        disabled={savingBudget}
-                        onClick={() => {
-                          setAddingFor(null);
-                          setFormError(null);
-                        }}
-                      >
-                        {vi.models.cancel}
-                      </button>
-                    </form>
-                  ) : null}
-                  {isAdding && formError ? (
-                    <p className="error-text pd-inline-msg" role="alert">
-                      <ShieldAlert size={12} aria-hidden="true" />
-                      <span>{formError}</span>
-                    </p>
-                  ) : null}
-                </div>
-              </article>
-            );
-          })}
-        </div>
-      )}
+                      {vi.models.cancel}
+                    </button>
+                  </form>
+                ) : null}
+                {addingBudget && formError ? (
+                  <p className="error-text pd-inline-msg" role="alert">
+                    <ShieldAlert size={12} aria-hidden="true" />
+                    <span>{formError}</span>
+                  </p>
+                ) : null}
+              </div>
+            )}
+          </article>
+        );
+      })()}
+
+      {cards.length > 0 ? (
+        <ProviderApiLog
+          calls={effectiveCalls.calls}
+          total={effectiveCalls.total}
+          errorCount={effectiveCalls.errorCount}
+          loading={apiCallsLoading}
+          error={apiCallsError}
+          showProvider={selectedCard === null}
+          providerNames={providerNames}
+          modelNames={modelNames}
+          onlyErrors={onlyErrorsCalls}
+          onOnlyErrorsChange={setOnlyErrorsCalls}
+          onSelectProvider={onSelectProvider}
+        />
+      ) : null}
 
       <footer className="pd-footer">
         <p className="muted">{vi.models.budgets.overBudget}</p>

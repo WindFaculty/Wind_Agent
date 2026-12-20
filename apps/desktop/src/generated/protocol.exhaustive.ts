@@ -30,6 +30,8 @@ export function describeSessionUpdate(update: SessionUpdate): string {
       return `changeset ${update.changeset_id} (${update.files.length} files)`;
     case "model_call_started":
       return `call ${update.call_id} (${update.protocol})`;
+    case "model_call_retrying":
+      return `call ${update.call_id} retry #${update.attempt}`;
     case "model_call_finished":
       return `call ${update.call_id} ${update.stop_reason}`;
     case "model_changed":

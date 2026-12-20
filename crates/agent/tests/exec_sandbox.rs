@@ -127,7 +127,7 @@ async fn restricted_backend_runs_cmd_echo_and_git_version() {
 }
 
 #[tokio::test]
-async fn restricted_setup_failure_falls_back_to_job_only_with_a_note() {
+async fn restricted_setup_failure_fails_closed_with_a_note() {
     let fixture = fixture(&[("README.md", "demo\n")]);
     let mut run = spec(
         "echo fallback",
@@ -139,14 +139,11 @@ async fn restricted_setup_failure_falls_back_to_job_only_with_a_note() {
         .as_mut()
         .expect("sandbox")
         .fail_restricted_for_test = true;
-    let result = run_command(run, None, CancellationToken::new(), |_| {})
+    let error = run_command(run, None, CancellationToken::new(), |_| {})
         .await
-        .expect("run");
-    assert_eq!(result.status, RunStatus::Exited { code: 0 });
-    assert_eq!(result.backend, SandboxBackend::JobOnly);
-    let note = result.sandbox_note.unwrap_or_default();
-    assert!(note.contains("test hook"), "note: {note}");
-    assert!(result.head.contains("fallback"), "head: {:?}", result.head);
+        .expect_err("restricted setup failure must fail closed");
+    let message = error.to_string();
+    assert!(message.contains("test hook"), "message: {message}");
 }
 
 fn write_settings(fixture: &Fixture, mode: &str) {

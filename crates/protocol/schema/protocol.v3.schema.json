@@ -324,6 +324,87 @@
       },
       "type": "array"
     },
+    "ApiCallLogEntry": {
+      "additionalProperties": false,
+      "properties": {
+        "cache_tokens": {
+          "$ref": "#/$defs/SafeU64"
+        },
+        "call_id": {
+          "type": "string"
+        },
+        "cost_usd": {
+          "type": "string"
+        },
+        "duration_ms": {
+          "$ref": "#/$defs/SafeU64"
+        },
+        "ended_ms": {
+          "$ref": "#/$defs/SafeU64"
+        },
+        "error": {
+          "type": "string"
+        },
+        "error_code": {
+          "type": "string"
+        },
+        "first_byte_ms": {
+          "$ref": "#/$defs/SafeU64"
+        },
+        "input_tokens": {
+          "$ref": "#/$defs/SafeU64"
+        },
+        "model_id": {
+          "type": "string"
+        },
+        "ok": {
+          "type": "boolean"
+        },
+        "output_tokens": {
+          "$ref": "#/$defs/SafeU64"
+        },
+        "protocol": {
+          "$ref": "#/$defs/Protocol"
+        },
+        "provider_id": {
+          "type": "string"
+        },
+        "reasoning_tokens": {
+          "$ref": "#/$defs/SafeU64"
+        },
+        "session_id": {
+          "type": "string"
+        },
+        "source": {
+          "$ref": "#/$defs/ApiCallSource"
+        },
+        "started_ms": {
+          "$ref": "#/$defs/SafeU64"
+        },
+        "turn_id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "call_id",
+        "provider_id",
+        "model_id",
+        "source",
+        "started_ms",
+        "ok"
+      ],
+      "type": "object"
+    },
+    "ApiCallSource": {
+      "enum": [
+        "internal",
+        "external_agent",
+        "probe",
+        "catalog",
+        "system"
+      ],
+      "type": "string"
+    },
     "ApprovalEntry": {
       "additionalProperties": false,
       "description": "One background-approval inbox entry (DES-G5-314): either a projection of\na run row in `needs_approval` or a company review escalation approval,\nnever an interactive-session approval.",
@@ -2001,6 +2082,7 @@
         "credentials/delete",
         "credentials/status",
         "usage/summary",
+        "usage/calls",
         "settings/get",
         "settings/update",
         "agents/list",
@@ -2111,6 +2193,29 @@
         "assistant/set_context"
       ],
       "type": "string"
+    },
+    "CodexLimitWindow": {
+      "additionalProperties": false,
+      "properties": {
+        "resets_at_s": {
+          "$ref": "#/$defs/SafeU64"
+        },
+        "used_percent": {
+          "format": "uint8",
+          "maximum": 255,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "window_minutes": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "used_percent"
+      ],
+      "type": "object"
     },
     "CompanyConnectorListParams": {
       "additionalProperties": false,
@@ -4382,6 +4487,20 @@
         "default_model": {
           "$ref": "#/$defs/ModelRef"
         },
+        "deny_command_prefixes": {
+          "description": "Case-insensitive command prefixes the user denies.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "deny_path_globs": {
+          "description": "Glob patterns over normalised workspace paths the user denies.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
         "disabled_models": {
           "description": "Provider-scoped exclusions. Keep entries in the catalog for re-enabling.",
           "items": {
@@ -4421,7 +4540,7 @@
           "$ref": "#/$defs/MemorySettings"
         },
         "rate_limits": {
-          "description": "Optional per-model rate-limit ceilings (RPM/TPM/RPD/TPD) configured by the user.",
+          "description": "Legacy manual per-model rate-limit overrides kept for settings.json backwards compatibility.\nRuntime rate limits are measured automatically via sliding-window counters and 429 responses.",
           "items": {
             "$ref": "#/$defs/ModelRateLimitConfig"
           },
@@ -6358,6 +6477,13 @@
     "ProvidersTestResult": {
       "additionalProperties": false,
       "properties": {
+        "codex_limits": {
+          "description": "Only for the ChatGPT-backed Codex provider. No account or token data.",
+          "items": {
+            "$ref": "#/$defs/CodexLimitWindow"
+          },
+          "type": "array"
+        },
         "error_code": {
           "type": "string"
         },
@@ -6420,8 +6546,13 @@
           "type": "string"
         },
         {
+          "const": "observed",
+          "description": "Inferred from the live sliding-window counter when an HTTP 429 occurred.",
+          "type": "string"
+        },
+        {
           "const": "manual",
-          "description": "Manually configured by the user in settings.",
+          "description": "Legacy manual setting kept only for backwards protocol compatibility.",
           "type": "string"
         }
       ]
@@ -8126,6 +8257,46 @@
         {
           "additionalProperties": false,
           "properties": {
+            "attempt": {
+              "$ref": "#/$defs/SafeU64"
+            },
+            "call_id": {
+              "type": "string"
+            },
+            "delay_ms": {
+              "$ref": "#/$defs/SafeU64"
+            },
+            "max_attempts": {
+              "$ref": "#/$defs/SafeU64"
+            },
+            "model_id": {
+              "type": "string"
+            },
+            "provider_id": {
+              "type": "string"
+            },
+            "reason": {
+              "type": "string"
+            },
+            "type": {
+              "const": "model_call_retrying",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "call_id",
+            "provider_id",
+            "model_id",
+            "attempt",
+            "delay_ms",
+            "reason"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
             "call_id": {
               "type": "string"
             },
@@ -9551,6 +9722,55 @@
         "failed_cleanup"
       ],
       "type": "string"
+    },
+    "UsageCallsParams": {
+      "additionalProperties": false,
+      "properties": {
+        "from": {
+          "$ref": "#/$defs/SafeU64"
+        },
+        "limit": {
+          "$ref": "#/$defs/SafeU64"
+        },
+        "only_errors": {
+          "default": false,
+          "type": "boolean"
+        },
+        "provider_id": {
+          "type": "string"
+        },
+        "to": {
+          "$ref": "#/$defs/SafeU64"
+        }
+      },
+      "required": [
+        "from",
+        "to"
+      ],
+      "type": "object"
+    },
+    "UsageCallsResult": {
+      "additionalProperties": false,
+      "properties": {
+        "calls": {
+          "items": {
+            "$ref": "#/$defs/ApiCallLogEntry"
+          },
+          "type": "array"
+        },
+        "error_count": {
+          "$ref": "#/$defs/SafeU64"
+        },
+        "total": {
+          "$ref": "#/$defs/SafeU64"
+        }
+      },
+      "required": [
+        "calls",
+        "total",
+        "error_count"
+      ],
+      "type": "object"
     },
     "UsageGroup": {
       "additionalProperties": false,

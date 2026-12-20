@@ -21,6 +21,7 @@ export interface ProviderFormValues {
 export type ProviderFormErrors = Partial<Record<keyof ProviderFormValues, string>>;
 
 export const PROVIDER_ID_PATTERN = /^[a-z0-9._-]{1,64}$/;
+export const CODEX_ID = "openai-codex";
 
 export const ALL_PROTOCOLS: readonly Protocol[] = [
   "openai_chat",
@@ -183,7 +184,34 @@ export function providerTestText(result: ProvidersTestResult): string {
 }
 
 export function credentialErrorLabel(code: string | undefined): string | null {
+  const codex = vi.models.codex;
+  switch (code) {
+    case "codex_login": return codex.failed;
+    case "codex_start": return codex.start;
+    case "codex_missing": return codex.missing;
+    case "codex_timeout": return codex.timeout;
+    case "codex_busy": return codex.busy;
+    case "codex_browser": return codex.browser;
+    case "codex_catalog": return codex.catalog;
+  }
   if (code === "doubled_paste") return vi.models.credentialDoubled;
   if (code === "bad_format") return vi.models.credentialBadFormat;
   return null;
+}
+
+export function codexLimitText(result: ProvidersTestResult): string {
+  const labels = vi.models.codex;
+  if (!result.ok) return labels.checkFailed;
+  if (!result.codex_limits?.length) return labels.unavailable;
+  return result.codex_limits.map(({ window_minutes: minutes, used_percent, resets_at_s }) => {
+    const period = !minutes ? labels.quota
+      : minutes % 1440 === 0 ? `${minutes / 1440} ngày`
+      : minutes % 60 === 0 ? `${minutes / 60} giờ` : `${minutes} phút`;
+    const remaining = labels.window(period, Math.max(0, 100 - used_percent));
+    if (!resets_at_s) return remaining;
+    const reset = new Date(Number(resets_at_s) * 1000).toLocaleString("vi-VN", {
+      day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit",
+    });
+    return `${remaining}, ${labels.reset(reset)}`;
+  }).join(" · ");
 }

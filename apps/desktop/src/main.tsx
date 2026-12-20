@@ -4,6 +4,7 @@ import { AppErrorBoundary } from "./app/AppErrorBoundary";
 import "./styles/tokens.css";
 import "./style.css";
 import "./styles/shell.css";
+import "./styles/session.css";
 import "./styles/welcome.css";
 import "./styles/models.css";
 import "./styles/select.css";

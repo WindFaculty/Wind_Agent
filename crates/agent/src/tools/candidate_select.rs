@@ -1254,8 +1254,7 @@ impl Tool for CandidateSelect {
                 ToolOutcome::error(text.clone())
             } else {
                 ToolOutcome::ok(text.clone())
-            }
-            .without_untrusted();
+            };
             outcome.summary = Some(ToolSummary {
                 target: "candidate_select".to_string(),
                 exit_code: Some(i64::from(is_error)),

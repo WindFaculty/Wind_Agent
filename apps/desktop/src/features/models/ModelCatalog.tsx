@@ -7,6 +7,7 @@ import { useSettingsStore } from "../../state/settingsStore";
 import { Select } from "../../ui/Select";
 import { modelRefKey } from "./autoModel";
 import { ProviderLogo } from "./ProviderLogo";
+import { CODEX_ID } from "./providers";
 import {
   disableAllModels,
   isFree,
@@ -17,7 +18,7 @@ import {
 
 const PAGE_SIZE = 12;
 
-export type PriceFilter = "" | "free" | "paid" | "unknown";
+export type PriceFilter = "" | "free" | "paid" | "unknown" | "codex";
 export type StatusFilter = "" | "on" | "off";
 
 export interface CatalogFilterState {
@@ -33,6 +34,7 @@ type SelectionAction =
   | { kind: "toggle"; model: ModelCatalogEntry; enabled: boolean };
 
 export function modelPriceCategory(model: ModelCatalogEntry): Exclude<PriceFilter, ""> {
+  if (model.provider_id === CODEX_ID) return "codex";
   if (isFree(model)) return "free";
   if (model.price) return "paid";
   return "unknown";
@@ -225,6 +227,7 @@ export function ModelCatalog({ models, providers, reload, loading }: {
             { value: "", label: vi.models.allPrices },
             { value: "free", label: vi.models.freeOrLocal, tone: "success" },
             { value: "paid", label: vi.models.paid, tone: "accent" },
+            { value: "codex", label: vi.models.codex.quota, tone: "accent" },
             { value: "unknown", label: vi.models.unknownPrice, tone: "muted" },
           ]}
           onChange={(next) => {
@@ -269,7 +272,7 @@ export function ModelCatalog({ models, providers, reload, loading }: {
             : model.price
               ? "is-paid"
               : "is-unknown";
-          const priceLabel = model.local
+          const priceLabel = model.provider_id === CODEX_ID ? vi.models.codex.quota : model.local
             ? vi.chat.modelLocal
             : model.free
               ? vi.chat.modelFree

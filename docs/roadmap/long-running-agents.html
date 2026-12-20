@@ -1,0 +1,1398 @@
+<!doctype html>
+<html lang="vi">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="winddoc:id" content="DOC-AUTO-001">
+  <meta name="winddoc:type" content="planning">
+  <meta name="winddoc:status" content="draft">
+  <meta name="winddoc:owner" content="project-owner">
+  <meta name="winddoc:revision" content="1">
+  <title>Kế hoạch agent tự chủ nhiều ngày · WindAgent V2</title>
+  <link rel="stylesheet" href="../assets/docs.css">
+</head>
+<body>
+  <a class="skip" href="#content">Chuyển đến nội dung chính</a>
+  <header class="topbar">
+    <a class="brand" href="../index.html"><span class="brand-mark" aria-hidden="true">W</span>WindAgent V2<small>Docs</small></a>
+    <!-- winddoc:sync crumbs -->
+    <nav class="crumbs" aria-label="Vị trí trang">
+      <ol>
+        <li><a href="../index.html">Tài liệu</a></li>
+        <li>Agent tự chủ</li>
+        <li aria-current="page">Kế hoạch chạy nhiều ngày và tự cải thiện</li>
+      </ol>
+    </nav>
+    <!-- /winddoc:sync crumbs -->
+    <a class="menu-link" href="#site-nav">Danh mục</a>
+  </header>
+  <div class="shell">
+    <!-- winddoc:sync nav -->
+    <nav id="site-nav" class="site-nav" aria-label="Danh mục tài liệu">
+      <h2>Bắt đầu</h2>
+      <ul>
+        <li><a href="../index.html">Trang chủ tài liệu</a></li>
+        <li><a href="../../README.html">Giới thiệu dự án</a></li>
+        <li><a href="../guides/getting-started.html">Cài đặt và chạy Dev</a></li>
+        <li><a href="../guides/build-and-release.html">Kiểm tra, build và cài đặt</a></li>
+        <li><a href="../guides/troubleshooting.html">Tra lỗi runtime probe</a></li>
+      </ul>
+      <h2>Bản đồ dự án</h2>
+      <ul>
+        <li><a href="../atlas/index.html">Tổng quan bằng sơ đồ</a></li>
+        <li><a href="../atlas/architecture.html">Kiến trúc qua sơ đồ</a></li>
+        <li><a href="../atlas/flows.html">Luồng chạy từng bước</a></li>
+        <li><a href="../atlas/traceability.html">Truy vết yêu cầu</a></li>
+        <li><a href="../atlas/tools.html">Bản tương tác và video</a></li>
+      </ul>
+      <h2>G0 · Nền tảng</h2>
+      <ul>
+        <li><a href="../G0/plan.html">Kế hoạch G0</a></li>
+        <li><a href="../G0/environment.html">Môi trường kiểm thử</a></li>
+        <li><a href="../G0/test-plan.html">Kế hoạch kiểm thử</a></li>
+        <li><a href="../G0/test-report.html">Kết quả kiểm thử</a></li>
+        <li><a href="../G0/implementation-report.html">Báo cáo triển khai</a></li>
+        <li><a href="../G0/gate.html">Quyết định exit gate</a></li>
+      </ul>
+      <h2>G1 · Kiến trúc</h2>
+      <ul>
+        <li><a href="../G1/index.html">Tổng quan G1</a></li>
+        <li><a href="../G1/system-architecture.html">Kiến trúc hệ thống</a></li>
+        <li><a href="../G1/module-charters.html">Charter 7 module</a></li>
+        <li><a href="../G1/contracts-and-ipc.html">Hợp đồng IPC và sự kiện</a></li>
+        <li><a href="../G1/security-and-requirements.html">Yêu cầu và bảo mật</a></li>
+      </ul>
+      <h2>G2 · Vertical slice</h2>
+      <ul>
+        <li><a href="../G2/implementation-report.html">Báo cáo triển khai G2</a></li>
+      </ul>
+      <h2>Sản phẩm</h2>
+      <ul>
+        <li><a href="../product/agent-workbench.html">Ứng dụng lập trình đa model</a></li>
+      </ul>
+      <h2>G3 · Kiến trúc M1</h2>
+      <ul>
+        <li><a href="../G3/index.html">Tổng quan kiến trúc M1</a></li>
+        <li><a href="../G3/system-architecture.html">Kiến trúc hệ thống M1</a></li>
+        <li><a href="../G3/modules.html">Crate và module M1</a></li>
+        <li><a href="../G3/protocol-v3.html">Protocol v3</a></li>
+        <li><a href="../G3/agent-runtime.html">Agent runtime</a></li>
+        <li><a href="../G3/workspace-and-storage.html">Workspace Engine và lưu trữ</a></li>
+        <li><a href="../G3/model-gateway.html">Model gateway</a></li>
+        <li><a href="../G3/desktop-ui.html">Giao diện desktop</a></li>
+        <li><a href="../G3/security.html">Bảo mật và quyền M1</a></li>
+        <li><a href="../G3/implementation-plan.html">Kế hoạch triển khai M1</a></li>
+        <li><a href="../G3/implementation-report.html">Báo cáo triển khai M1</a></li>
+        <li><a href="../G3/oss-research.html">Nghiên cứu OSS và câu hỏi</a></li>
+        <li><a href="../G3/poc-results.html">Kết quả PoC</a></li>
+      </ul>
+      <h2>G4 · Kiến trúc M2</h2>
+      <ul>
+        <li><a href="../G4/index.html">Tổng quan kiến trúc M2</a></li>
+        <li><a href="../G4/oss-research.html">Nghiên cứu OSS và câu hỏi M2</a></li>
+        <li><a href="../G4/poc-results.html">Kết quả PoC M2</a></li>
+        <li><a href="../G4/protocol-v3-m2.html">Bổ sung giao thức v3</a></li>
+        <li><a href="../G4/model-gateway-m2.html">Model gateway M2</a></li>
+        <li><a href="../G4/web-and-browser.html">Web search và trình duyệt</a></li>
+        <li><a href="../G4/sandbox-m2.html">Sandbox và bảo mật M2</a></li>
+        <li><a href="../G4/desktop-ui-m2.html">Giao diện desktop M2</a></li>
+        <li><a href="../G4/implementation-plan.html">Kế hoạch triển khai M2</a></li>
+        <li><a href="../G4/implementation-report.html">Báo cáo triển khai M2</a></li>
+      </ul>
+      <h2>G5 · Kiến trúc M3</h2>
+      <ul>
+        <li><a href="../G5/index.html">Tổng quan kiến trúc M3a</a></li>
+        <li><a href="../G5/oss-research.html">Nghiên cứu thị trường, OSS và câu hỏi M3</a></li>
+        <li><a href="../G5/poc-results.html">Kết quả PoC M3a</a></li>
+        <li><a href="../G5/protocol-v3-m3a.html">Bổ sung giao thức v3 cho M3a</a></li>
+        <li><a href="../G5/extensions-m3a.html">Tiến trình, skills, MCP và hooks</a></li>
+        <li><a href="../G5/agent-quality-m3a.html">Plan, memory, LSP và checkpoint</a></li>
+        <li><a href="../G5/security-m3a.html">Bảo mật M3a</a></li>
+        <li><a href="../G5/desktop-ui-m3a.html">Giao diện desktop M3a</a></li>
+        <li><a href="../G5/baseline-swebench.html">Baseline benchmark giữ năng lực</a></li>
+        <li><a href="../G5/implementation-plan.html">Kế hoạch triển khai M3a</a></li>
+        <li><a href="../G5/implementation-report.html">Báo cáo triển khai M3a</a></li>
+        <li><a href="../G5/manager-m3b.html">Agent manager, lịch chạy và ACP (M3b)</a></li>
+        <li><a href="../G5/security-ui-m3b.html">Bảo mật và giao diện M3b</a></li>
+        <li><a href="../G5/implementation-plan-m3b.html">Kế hoạch triển khai M3b</a></li>
+        <li><a href="../G5/implementation-report-m3b.html">Báo cáo triển khai M3b</a></li>
+      </ul>
+      <h2>G6 · Máy ảo agent</h2>
+      <ul>
+        <li><a href="../G6/vm-poc-plan.html">Kế hoạch PoC máy ảo agent (NVX)</a></li>
+        <li><a href="../G6/poc-results.html">Kết quả PoC máy ảo agent</a></li>
+        <li><a href="../G6/agent-in-vm-plan.html">Kế hoạch áp dụng agent trong máy ảo</a></li>
+        <li><a href="../G6/implementation-report.html">Báo cáo triển khai máy ảo agent (V1–V5)</a></li>
+        <li><a href="../G6/hotplug-display-report.html">Báo cáo cắm nóng tài nguyên và màn hình trực tiếp</a></li>
+        <li><a href="../G6/agent-vm-report.html">Báo cáo hoàn thiện agent trong máy ảo</a></li>
+      </ul>
+      <h2>Agent tự chủ</h2>
+      <ul>
+        <li><a href="long-running-agents.html" aria-current="page">Kế hoạch chạy nhiều ngày và tự cải thiện</a></li>
+      </ul>
+      <h2>Quyết định kiến trúc</h2>
+      <ul>
+        <li><a href="../adr/index.html">Sổ ADR</a></li>
+        <li><a href="../adr/ADR-G0-001-stack-and-monorepo.html">G0-001 · Stack và monorepo</a></li>
+        <li><a href="../adr/ADR-G0-002-profile-isolation.html">G0-002 · Cô lập profile</a></li>
+        <li><a href="../adr/ADR-G0-003-ipc-sidecar.html">G0-003 · Probe và IPC v1</a></li>
+        <li><a href="../adr/ADR-G0-004-packaging.html">G0-004 · Installer NSIS</a></li>
+        <li><a href="../adr/ADR-DOC-001-html-canonical.html">DOC-001 · HTML chuẩn tắc</a></li>
+        <li><a href="../adr/ADR-DOC-002-id-and-relations.html">DOC-002 · ID và quan hệ</a></li>
+        <li><a href="../adr/ADR-DOC-003-workspace-and-ir.html">DOC-003 · Workspace và IR</a></li>
+        <li><a href="../adr/ADR-DOC-004-local-first-artifacts.html">DOC-004 · Artifact local-first</a></li>
+        <li><a href="../adr/ADR-DOC-005-readonly-context-mcp.html">DOC-005 · Context read-only</a></li>
+        <li><a href="../adr/ADR-DOC-006-quality-gates-lifecycle.html">DOC-006 · Quality gates</a></li>
+        <li><a href="../adr/ADR-DOC-007-facts-and-generated-regions.html">DOC-007 · Lớp sự thật</a></li>
+        <li><a href="../adr/ADR-DOC-008-code-doc-linking.html">DOC-008 · Nối mã và tài liệu</a></li>
+        <li><a href="../adr/ADR-DOC-009-ai-proposals.html">DOC-009 · Đề xuất do AI viết</a></li>
+        <li><a href="../adr/ADR-DOC-010-generated-diagrams.html">DOC-010 · Sơ đồ sinh tự động</a></li>
+        <li><a href="../adr/ADR-G1-001-ipc-transport-and-lifecycle.html">G1-001 · IPC v2</a></li>
+        <li><a href="../adr/ADR-G1-002-cancellation-and-state-ownership.html">G1-002 · Hủy và trạng thái</a></li>
+        <li><a href="../adr/ADR-G1-003-policy-approval-and-credential-boundary.html">G1-003 · Phê duyệt và credential</a></li>
+        <li><a href="../adr/ADR-G3-001-protocol-v3-acp.html">G3-001 · Protocol v3 (ACP)</a></li>
+        <li><a href="../adr/ADR-G3-002-session-turn-item.html">G3-002 · Session, Turn, Item</a></li>
+        <li><a href="../adr/ADR-G3-003-event-log-sqlite.html">G3-003 · Nhật ký và chỉ mục</a></li>
+        <li><a href="../adr/ADR-G3-004-rust-model-gateway.html">G3-004 · Model gateway Rust</a></li>
+        <li><a href="../adr/ADR-G3-005-auto-permission-policy.html">G3-005 · Quyền tự động</a></li>
+        <li><a href="../adr/ADR-G3-006-workspace-engine-changeset.html">G3-006 · Workspace Engine</a></li>
+        <li><a href="../adr/ADR-G3-007-monaco-editor-csp.html">G3-007 · Monaco và CSP</a></li>
+        <li><a href="../adr/ADR-G3-008-concurrency-and-locking.html">G3-008 · Đồng thời và khóa sửa</a></li>
+        <li><a href="../adr/ADR-G3-009-schema-and-ts-types.html">G3-009 · Schema và kiểu TS</a></li>
+        <li><a href="../adr/ADR-G4-001-loopback-gateway-translation.html">G4-001 · Cổng loopback và dịch giao thức</a></li>
+        <li><a href="../adr/ADR-G4-002-routing-failover-budgets.html">G4-002 · Định tuyến, failover, ngân sách</a></li>
+        <li><a href="../adr/ADR-G4-003-local-models-auto-model.html">G4-003 · Model cục bộ và auto model</a></li>
+        <li><a href="../adr/ADR-G4-004-web-search.html">G4-004 · Web search đa backend</a></li>
+        <li><a href="../adr/ADR-G4-005-browser-control-cdp.html">G4-005 · Trình duyệt qua CDP gốc</a></li>
+        <li><a href="../adr/ADR-G4-006-command-sandbox.html">G4-006 · Sandbox cho lệnh chạy</a></li>
+        <li><a href="../adr/ADR-G4-007-desktop-shell-m2.html">G4-007 · Giao diện M2</a></li>
+        <li><a href="../adr/ADR-G5-001-host-process-substrate.html">G5-001 · Nền tiến trình do Host sở hữu</a></li>
+        <li><a href="../adr/ADR-G5-002-agent-skills.html">G5-002 · Agent Skills</a></li>
+        <li><a href="../adr/ADR-G5-003-mcp-client.html">G5-003 · Client MCP</a></li>
+        <li><a href="../adr/ADR-G5-004-hooks.html">G5-004 · Hooks</a></li>
+        <li><a href="../adr/ADR-G5-005-plan-mode-specs.html">G5-005 · Plan mode và spec</a></li>
+        <li><a href="../adr/ADR-G5-006-memory.html">G5-006 · Memory</a></li>
+        <li><a href="../adr/ADR-G5-007-lsp.html">G5-007 · LSP cho agent</a></li>
+        <li><a href="../adr/ADR-G5-008-checkpoint-rewind.html">G5-008 · Checkpoint và tua lại</a></li>
+        <li><a href="../adr/ADR-G5-009-m2-leftovers.html">G5-009 · Vết còn lại của M2</a></li>
+        <li><a href="../adr/ADR-G5-010-background-runs-scheduler.html">G5-010 · Lần chạy nền và lịch</a></li>
+        <li><a href="../adr/ADR-G5-011-acp-client-registry.html">G5-011 · Client ACP và registry</a></li>
+        <li><a href="../adr/ADR-G5-012-background-permissions-tray-shell.html">G5-012 · Quyền chạy nền, khay hệ thống</a></li>
+        <li><a href="../adr/ADR-G6-001-agent-in-microvm.html">G6-001 · Agent chạy trong microVM NVX</a></li>
+      </ul>
+      <h2>WindDoc</h2>
+      <ul>
+        <li><a href="../winddoc/master-plan.html">Master plan</a></li>
+        <li><a href="../winddoc/project-intelligence.html">Nghiên cứu Project Intelligence</a></li>
+        <li><a href="../winddoc/index.html">Hồ sơ D0</a></li>
+        <li><a href="../winddoc/source-ledger.html">Source ledger</a></li>
+        <li><a href="../winddoc/candidate-lock.html">Candidate lock</a></li>
+        <li><a href="../winddoc/poc-and-fixtures.html">PoC và fixture</a></li>
+        <li><a href="../winddoc/poc-results.html">Kết quả PoC</a></li>
+        <li><a href="../winddoc/d0-review.html">Đánh giá D0</a></li>
+        <li><a href="../winddoc/d1-report.html">Báo cáo D1</a></li>
+        <li><a href="../winddoc/d1-review.html">Nghiệm thu D1</a></li>
+      </ul>
+      <h2>Đóng góp</h2>
+      <ul>
+        <li><a href="../contributing/agent-workflow.html">Quy trình agent</a></li>
+        <li><a href="../contributing/style-guide.html">Quy chuẩn tài liệu</a></li>
+        <li><a href="../contributing/template.html">Mẫu trang</a></li>
+        <li><a href="../records/index.html">Nhật ký công việc</a></li>
+        <li><a href="../records/git-local-branch.html">Tạo nhánh Git local</a></li>
+        <li><a href="../records/commit-agent-workflow.html">Commit quy trình agent</a></li>
+        <li><a href="../records/html-docs-migration.html">Chuyển tài liệu sang HTML</a></li>
+        <li><a href="../records/github-connection.html">Kết nối GitHub</a></li>
+      </ul>
+    </nav>
+    <!-- /winddoc:sync nav -->
+    <main id="content" class="main" tabindex="-1">
+      <article id="DOC-AUTO-001" data-type="document" data-status="draft">
+        <header class="page-head">
+          <p class="kicker">WindAgent V2 · Kế hoạch triển khai</p>
+          <h1>Agent tự chủ nhiều ngày và tự cải thiện có kiểm chứng</h1>
+          <p class="lede">54 phase triển khai từ quản lý mục tiêu đến phục hồi qua nhiều lần khởi động, đánh giá trong máy ảo và tự áp dụng bản thắng. Tài liệu dùng để giao việc và nghiệm thu theo bằng chứng.</p>
+          <!-- winddoc:sync meta -->
+          <dl class="page-meta">
+            <div><dt>Document ID</dt><dd><code>DOC-AUTO-001</code></dd></div>
+            <div><dt>Loại</dt><dd>planning</dd></div>
+            <div><dt>Trạng thái</dt><dd><span class="chip" data-state="draft">Draft</span></dd></div>
+            <div><dt>Owner</dt><dd>project-owner</dd></div>
+            <div><dt>Revision</dt><dd>1</dd></div>
+          </dl>
+          <!-- /winddoc:sync meta -->
+        </header>
+        <div class="prose">
+          <div class="callout"><strong>Phạm vi đã chọn · Chưa triển khai</strong><p>Một mục tiêu có thể đi qua nhiều phiên và qua nhiều lần khởi động máy. Phạm vi gồm Rust runtime, CLI, Desktop, máy Windows thật và microVM NVX. Chủ dự án duyệt từng đợt benchmark trước khi chạy trong VM. Khi có kết quả tốt hơn theo tiêu chí đã duyệt, hệ thống tự áp dụng đúng bản thắng vào đúng phạm vi.</p></div>
+          <section id="bat-dau">
+          <h2>Bắt đầu triển khai</h2>
+          <p>Bắt đầu từ <a href="#TASK-AUTO-001">PH01</a>. Mỗi phase là một đơn vị giao việc có đầu vào, kiểm thử, bằng chứng và cách quay lui. Tất cả 54 phase đang ở trạng thái <span class="chip" data-state="not-run">Chưa chạy</span>. Việc đưa kế hoạch vào danh mục WindDoc chưa cấp quyền chạy benchmark hay thay đổi sản phẩm.</p>
+          <ul class="cards"><li class="card"><h3><a href="#phe-duyet">Duyệt benchmark</a></h3><p>Ai được chạy, chạy ở đâu và khi nào bản thắng được áp dụng.</p></li><li class="card"><h3><a href="#nghiem-thu">Nghiệm thu nhiều ngày</a></h3><p>Các mốc 1, 2, 4, 8, 24 và 72 giờ. Phân biệt thời gian thật, thời gian chờ và thời gian có tiến triển.</p></li><li class="card"><h3><a href="#ma-tran">Đánh giá cải tiến</a></h3><p>Sáu thí nghiệm, đối chứng, cách tính và những trường hợp buộc phải giữ bản hiện tại.</p></li><li class="card"><h3><a href="#kiem-tra">Kiểm thử và bàn giao</a></h3><p>Lệnh nền hiện có, mã ca cần bổ sung, nơi lưu bằng chứng và điều kiện chuyển việc.</p></li></ul>
+          <div class="table-wrap" role="region" tabindex="0" aria-labelledby="cap-waves">
+          <table><caption id="cap-waves">Mười đợt triển khai. Bấm tên đợt để đọc từng phase.</caption>
+          <thead><tr><th scope="col">Đợt và phạm vi</th><th scope="col">Đầu mối đề xuất</th><th scope="col">Điều cần chứng minh</th></tr></thead><tbody>
+          <tr><th scope="row"><a href="#dot-01">1. Đặt mốc đối chứng và ghi bằng chứng</a><br><a href="#TASK-AUTO-001">PH01</a> – <a href="#TASK-AUTO-005">PH05</a></th><td>Runtime · QA</td><td>Tái hiện được một lần chạy và biết dữ liệu nào đủ tin cậy.</td></tr>
+          <tr><th scope="row"><a href="#dot-06">2. Quản lý mục tiêu và quyết định hoàn thành</a><br><a href="#TASK-AUTO-006">PH06</a> – <a href="#TASK-AUTO-011">PH11</a></th><td>Agent · Runtime</td><td>Mỗi kết luận gắn với tiêu chí còn hiệu lực. Luôn có bản bàn giao.</td></tr>
+          <tr><th scope="row"><a href="#dot-12">3. Giữ quyền, ngân sách và tác động qua sự cố</a><br><a href="#TASK-AUTO-012">PH12</a> – <a href="#TASK-AUTO-019">PH19</a></th><td>Runtime · Gateway</td><td>Chủ cũ mất quyền, mỗi lần thử có trần, mọi thao tác chưa rõ đều được giữ lại để đối soát.</td></tr>
+          <tr><th scope="row"><a href="#dot-20">4. Điều phối worker, lệnh nền và máy ảo</a><br><a href="#TASK-AUTO-020">PH20</a> – <a href="#TASK-AUTO-024">PH24</a></th><td>Runtime · VM</td><td>Khi không còn việc độc lập, agent chờ đúng sự kiện và khôi phục được các nhánh an toàn.</td></tr>
+          <tr><th scope="row"><a href="#dot-25">5. Giữ ngữ cảnh khi hội thoại kéo dài</a><br><a href="#TASK-AUTO-025">PH25</a> – <a href="#TASK-AUTO-030">PH30</a></th><td>Agent · Gateway</td><td>Sau nén vẫn biết đúng việc, đúng tiêu chí và giới hạn còn lại.</td></tr>
+          <tr><th scope="row"><a href="#dot-31">6. Chọn và sử dụng công cụ</a><br><a href="#TASK-AUTO-031">PH31</a> – <a href="#TASK-AUTO-035">PH35</a></th><td>Agent · Policy</td><td>Đối số có một nghĩa, quyền được kiểm trước khi thực thi và vòng lặp có điểm dừng.</td></tr>
+          <tr><th scope="row"><a href="#dot-36">7. Đồng bộ CLI và Desktop</a><br><a href="#TASK-AUTO-036">PH36</a> – <a href="#TASK-AUTO-037">PH37</a></th><td>Desktop · Runtime</td><td>Hai giao diện điều khiển cùng một mục tiêu và thấy cùng một kết quả.</td></tr>
+          <tr><th scope="row"><a href="#dot-38">8. Từ đề xuất đến benchmark được duyệt và tự áp dụng</a><br><a href="#TASK-AUTO-038">PH38</a> – <a href="#TASK-AUTO-043">PH43</a></th><td>Runtime · QA · VM</td><td>Chủ dự án quyết định khi nào chạy. Bản thắng có thể tự áp dụng và quay lui trong phạm vi đã duyệt.</td></tr>
+          <tr><th scope="row"><a href="#dot-44">9. Học qua phiên và thử cải tiến trong VM</a><br><a href="#TASK-AUTO-044">PH44</a> – <a href="#TASK-AUTO-049">PH49</a></th><td>Agent · QA</td><td>Tạo, sửa, loại bỏ hoặc kiểm chứng một ứng viên mà không làm thay đổi bộ chấm.</td></tr>
+          <tr><th scope="row"><a href="#dot-50">10. Đo hiệu quả và nghiệm thu chạy nhiều ngày</a><br><a href="#TASK-AUTO-050">PH50</a> – <a href="#TASK-AUTO-054">PH54</a></th><td>QA · Phát hành</td><td>Kiểm chứng từ 1 đến 72 giờ, cả sau nhiều lần khởi động. Chỉ công bố phần đủ bằng chứng.</td></tr>
+          </tbody></table></div>
+          <p><strong>Thứ tự làm.</strong> Sau PH04, nhóm kiểm thử có thể chuẩn bị PH05 trong khi nhóm runtime làm PH06. Khi có PH06, tách nhánh PH07 và PH25 nếu đã đủ phụ thuộc. PH38 có thể đi trước giao diện khi PH28 hoàn tất. Chỉ chạy song song phần không tranh quyền ghi. Trước PH40, mọi bước so sánh chỉ dùng dữ liệu dựng sẵn để kiểm logic. Đánh giá thật chỉ bắt đầu từ PH41 sau khi chủ dự án duyệt. Gom thay đổi chung ở schema, scheduler và giao thức về một người tích hợp.</p>
+          <p><strong>Cách đọc.</strong> S là thay đổi hẹp trong một thành phần, M là tích hợp nhiều thành phần, L có chuyển trạng thái bền, môi trường thật hoặc thí nghiệm nhiều bước. Đây là độ phức tạp tương đối. Không dùng làm số ngày công. Các mục P0.1 đến P6.3 là mã đối chiếu của đề xuất cũ. Mã giao việc trong kế hoạch này là TASK-AUTO-001 đến TASK-AUTO-054.</p>
+          </section>
+          <section id="nen">
+          <h2>Những phần đã có trong WindAgent và phần phải bổ sung</h2>
+          <p>Đối chiếu mã tại <code>ee55b29e0357f74ec611919b6f25092dff67f8a0</code> cùng các chỉnh sửa cục bộ có sẵn ngày 20/12/2026. Một số trang thiết kế ở trạng thái nháp. PH01 phải kiểm lại các mốc khi bắt đầu vì nội dung thư mục làm việc có thể khác commit. Các đường dẫn mã trong từng phase tính từ gốc repo.</p>
+          <div class="table-wrap" role="region" tabindex="0" aria-labelledby="cap-facts">
+          <table><caption id="cap-facts">Bản đồ tích hợp. Số dòng tính theo lần đọc này.</caption>
+          <thead><tr><th scope="col">Cơ chế</th><th scope="col">Bằng chứng hiện tại</th><th scope="col">Quyết định thiết kế</th></tr></thead><tbody>
+          <tr><th scope="row">Mục tiêu và nhiệm vụ</th><td><code>crates/protocol/src/v3/company.rs</code> dòng 212–350 đã có Goal, CompanyTask, TaskCheckout, TaskReview và depends_on. <code>scheduler/store.rs</code> dòng 2234–2243 cập nhật trạng thái theo ID và dòng 2373 trở đi kiểm tra khi nhận task.</td><td>Mở rộng mục tiêu và bằng chứng theo revision. Không tạo hàng đợi song song cho todo. Giữ cơ chế người làm và người duyệt tách biệt. <a data-ref="DES-G5-202" href="../G5/agent-quality-m3a.html#DES-G5-202">DES-G5-202</a> · <a data-ref="DES-G5-203" href="../G5/agent-quality-m3a.html#DES-G5-203">DES-G5-203</a></td></tr>
+          <tr><th scope="row">Điều phối</th><td><code>crates/runtime-host/src/scheduler/mod.rs</code> dòng 295–332 xử lý việc đang chạy, đang chờ và ca đánh giá dở. SQLite và nhật ký JSONL của phiên có ranh giới ghi riêng.</td><td>Ghi ý định và trạng thái điều phối cùng giao dịch, chuyển sự kiện chống trùng sang phiên. Khôi phục phải xét từng tác động. <a data-ref="DES-G5-303" href="../G5/manager-m3b.html#DES-G5-303">DES-G5-303</a> · <a data-ref="DES-G5-304" href="../G5/manager-m3b.html#DES-G5-304">DES-G5-304</a> · <a data-ref="DES-G5-305" href="../G5/manager-m3b.html#DES-G5-305">DES-G5-305</a></td></tr>
+          <tr><th scope="row">Hạn mức</th><td><code>crates/protocol/src/v3/settings.rs</code> dòng 434–467 đặt quyền chạy 90 giây, nhịp gia hạn 30 giây, mặc định 6 run song song, mỗi run 60 lượt, 2.000.000 token và 1.800 giây.</td><td>Giữ mặc định cho lịch cũ. Thêm hạn mức tổng kế thừa qua mọi lần chạy, không nối vô hạn các run 30 phút. Nếu một lần chạy liên tục cần vượt 30 phút, chủ dự án phải thấy và chọn hạn cao hơn trong hồ sơ thử trước khi chạy. <a data-ref="REQ-M3B-006" href="../G5/manager-m3b.html#REQ-M3B-006">REQ-M3B-006</a> · <a data-ref="REQ-M3B-007" href="../G5/manager-m3b.html#REQ-M3B-007">REQ-M3B-007</a> · <a data-ref="DES-G5-309" href="../G5/manager-m3b.html#DES-G5-309">DES-G5-309</a></td></tr>
+          <tr><th scope="row">Bằng chứng</th><td><code>crates/agent/src/verification.rs</code> dòng 493–507 xét lần xanh chung. <code>tools/submit.rs</code> dòng 184–214 còn xét đúng lệnh theo dòng. <code>loop_.rs</code> dòng 751–791 và 891–917 có nhánh phụ thuộc số bước.</td><td>Tái dùng kiểm theo dòng. Không cho kết thúc turn, todo, lời của worker hay một lệnh đạt thay kết luận mục tiêu. <a data-ref="DES-G5-212" href="../G5/agent-quality-m3a.html#DES-G5-212">DES-G5-212</a> · <a data-ref="DES-G3-030" href="../G3/agent-runtime.html#DES-G3-030">DES-G3-030</a></td></tr>
+          <tr><th scope="row">Máy thật và máy ảo</th><td><code>crates/runtime-host/tests/vm_guestd_reattach_e2e.rs</code> đã có kịch bản gắn lại khi VM còn sống. <code>crates/runtime-host/src/main.rs</code> là điểm vào Host qua stdio.</td><td>Mở rộng kiểm thử mất nguồn và khởi động lại guest. Xây CLI người dùng riêng ở PH37, dùng chung Host. <a data-ref="DOC-G6-006" href="../G6/agent-vm-report.html#DOC-G6-006">DOC-G6-006</a> · <a data-ref="REQ-M3B-012" href="../G5/manager-m3b.html#REQ-M3B-012">REQ-M3B-012</a></td></tr>
+          <tr><th scope="row">Học và đánh giá</th><td><code>crates/runtime-host/src/scheduler/eval.rs</code> dòng 545–555 dùng Normal, dòng 734–738 ghi rubric bị bỏ qua. <code>scheduler/store.rs</code> dòng 2985–3034 xét đủ case theo nhân viên và phiên bản. <code>rpc/handlers/skills.rs</code> dòng 445–489 có ngoại lệ bằng lý do.</td><td>Chứng minh bản thực nạp, chạy đúng mode và chấm theo tiêu chí. Tách luật tự áp dụng khỏi đường gán skill thủ công. <a data-ref="DES-G5-103" href="../G5/extensions-m3a.html#DES-G5-103">DES-G5-103</a> · <a data-ref="DES-G5-104" href="../G5/extensions-m3a.html#DES-G5-104">DES-G5-104</a> · <a data-ref="DES-G5-204" href="../G5/agent-quality-m3a.html#DES-G5-204">DES-G5-204</a> · <a data-ref="DES-G5-206" href="../G5/agent-quality-m3a.html#DES-G5-206">DES-G5-206</a></td></tr>
+          </tbody></table></div>
+          <p><strong>Trật tự mới của phần học.</strong> Bản cũ để P5.4 đợi P5.6, P5.6 đợi P5.5 và P5.5 đợi P5.4. Kế hoạch này đưa ba ứng viên tạo thủ công vào PH42. PH43 kiểm chứng áp dụng và quay lui trước khi PH44–PH45 sinh ứng viên. Vì vậy có thể kiểm tra toàn bộ đường duyệt mà chưa cần agent tự học.</p></section>
+          <section id="hop-dong">
+          <h2>Hợp đồng trạng thái và giới hạn tự chủ</h2>
+          <p>Host giữ quyền ra quyết định thực thi. Model đề xuất bước tiếp. Mỗi lần thức dậy, Host phải đọc lại trạng thái bền của mục tiêu, quyền sở hữu, việc phụ thuộc và phần ngân sách còn dùng được.</p>
+          <div class="table-wrap" role="region" tabindex="0" aria-labelledby="cap-contracts">
+          <table><caption id="cap-contracts">Dữ liệu đề xuất thêm vào cấu trúc hiện có</caption>
+          <thead><tr><th scope="col">Đối tượng</th><th scope="col">Trường tối thiểu</th><th scope="col">Quy tắc ghi</th></tr></thead><tbody>
+          <tr><th scope="row">Mục tiêu</th><td><code>goal_id, revision, objective, scope, criteria[], deadline, stop_epoch</code></td><td>Một revision xác định phạm vi và điều kiện đạt. Mọi phán quyết phải kiểm lại revision và lệnh dừng lúc ghi.</td></tr>
+          <tr><th scope="row">Nhiệm vụ</th><td><code>task_id, goal_id, criterion_ids, depends_on, assignee, required, state, worktree_id</code></td><td>Không cho vòng phụ thuộc. Việc bị chặn luôn có lý do, điều kiện đánh thức hoặc chủ thể xử lý.</td></tr>
+          <tr><th scope="row">Quyền và lượt thử</th><td><code>run_id, attempt_id, session_id, owner_epoch, lease_until, heartbeat, resume_count</code></td><td>Chủ cũ không thể gia hạn, kết luận, ghi phí lần hai hoặc công bố thay đổi. Không ghi token bí mật vào log.</td></tr>
+          <tr><th scope="row">Công cụ và worker</th><td><code>operation_id, input_digest, effect_class, permission_ref, job_id, parent_id, outcome, receipt_ref</code></td><td>Mã thao tác xuyên suốt lần thử. Giao dịch cục bộ không thể tự chứng minh bên ngoài đã hay chưa thực hiện.</td></tr>
+          <tr><th scope="row">Kiểm chứng</th><td><code>criterion_id, goal_rev, code_digest, probe_digest, env_digest, last_edit, result, artifact_ref</code></td><td>Chỉ tính kết quả đúng tiêu chí trên đầu vào còn hiệu lực. Không biến thiếu lệnh kiểm, bị che hay lỗi môi trường thành đạt.</td></tr>
+          <tr><th scope="row">Tài chính và thời hạn</th><td><code>budget_id, parent_id, reserved, settled, unknown, limit, wall_deadline, last_progress</code></td><td>Cấp cả cây trong cùng sổ. Phần còn lại bằng hạn trừ đã chi và đang giữ chỗ. Khoản chưa rõ tiếp tục giữ chỗ đến khi đối soát.</td></tr>
+          <tr><th scope="row">Kinh nghiệm</th><td><code>lesson_id, source_refs, scope, trigger, negative_examples, candidate_hash, previous_hash</code></td><td>Tách bản nháp khỏi bản hiệu lực. Bằng chứng đổi hoặc dữ liệu cần xóa phải chặn truy xuất lại nội dung cũ.</td></tr>
+          </tbody></table></div>
+          <h3>Thứ tự xử lý một lần đánh thức</h3><ol class="steps"><li><strong>Kiểm chủ thể và ý định.</strong> Nhận Stop có thẩm quyền kể cả khi worker cũ chưa trả lời. Thu hồi quyền, hủy xuống cây. Chủ cũ chỉ được gửi thông tin đối soát.</li><li><strong>Đọc bản mới.</strong> Kiểm revision, hạn, ngân sách và trạng thái chờ. Sau hạn chỉ thu hồi, ghi nhận và đối soát. Không cấp bước thực hiện mới.</li><li><strong>Đối soát tác động.</strong> Nếu có kết quả thì dùng lại, nếu đã gửi thì tra theo ID. Khi không rõ, khóa thao tác đó, không tự thử lại toàn lô. Chỉ cho phép nhánh độc lập đã chứng minh an toàn.</li><li><strong>Xét điều kiện đạt.</strong> Kiểm tất cả tiêu chí bắt buộc, việc con, phê duyệt liên quan và tác động chưa rõ. Nếu cần chấm chủ quan, gọi sau kiểm tra bằng máy. Kiểm lại revision và quyền trước khi ghi.</li><li><strong>Chọn bước.</strong> Cấp việc đủ điều kiện, tiếp tục chờ sự kiện hoặc bàn giao khi không còn đường đi. Job nền không liên quan không được chặn toàn bộ mục tiêu. Một task xong chưa đồng nghĩa toàn mục tiêu đạt.</li></ol>
+          <div class="callout warning"><strong>Ranh giới khi khởi động lại</strong><p>Thêm trạng thái điều phối chi tiết cho chờ sự kiện, chờ người dùng, cần đối soát và hết ngân sách. Không tự mở lại mục tiêu đã hủy. Khi người dùng chọn Quit hoặc tắt tự khởi động, chỉ phục hồi sau lần mở phù hợp. Không dựa vào tray để giả định agent chạy khi Windows đã tắt.</p></div>
+          <p>Giữ nguyên các giới hạn trong <a data-ref="REQ-M3B-002" href="../G5/manager-m3b.html#REQ-M3B-002">REQ-M3B-002</a> · <a data-ref="REQ-M3B-003" href="../G5/manager-m3b.html#REQ-M3B-003">REQ-M3B-003</a> · <a data-ref="REQ-M3B-005" href="../G5/manager-m3b.html#REQ-M3B-005">REQ-M3B-005</a> · <a data-ref="REQ-M3B-008" href="../G5/manager-m3b.html#REQ-M3B-008">REQ-M3B-008</a> · <a data-ref="DES-G5-307" href="../G5/manager-m3b.html#DES-G5-307">DES-G5-307</a> · <a data-ref="DES-G5-308" href="../G5/manager-m3b.html#DES-G5-308">DES-G5-308</a>. Agent ngoài qua ACP phải khai báo khả năng đo, hủy và giới hạn chi phí. Nếu trần cứng không thực thi được thì không giao phần việc đó. Không coi cấu hình model của một đợt nghiên cứu là quyền tự động chuyển gói cho sản phẩm.</p></section>
+          <section id="phe-duyet">
+          <h2>Quy trình chủ dự án duyệt benchmark và tự áp dụng bản thắng</h2>
+          <div class="callout success"><strong>Quyết định của chủ dự án</strong><p>Agent dừng ở bước đề xuất. Chỉ chủ dự án được quyết định chạy benchmark và đưa ứng viên vào VM. Duyệt một lô xác định, không duyệt vô thời hạn. Khi ứng viên tốt hơn theo quy tắc đã chốt trong lô và mọi điều kiện còn hiệu lực, Host tự áp dụng, không yêu cầu duyệt lần hai.</p></div>
+          <p>Quy tắc này áp dụng cho mọi đợt so sánh hiệu năng, chất lượng và tối ưu ứng viên, kể cả E1–E6 và thử lại. Các phase trước PH40 chỉ chuẩn bị dữ liệu và kiểm tra logic bằng fixture hoặc đối chứng tất định. Mọi phép đo benchmark thật ở các phase đó được chuyển sang PH41 trở đi. Unit, kiểm tra chức năng trên dữ liệu thử và nghiệm thu thao tác sản phẩm trên máy thật không cấp quyền chạy benchmark.</p>
+          <div class="table-wrap" role="region" tabindex="0" aria-labelledby="cap-decision">
+          <table><caption id="cap-decision">Máy trạng thái đề xuất cho mỗi lô</caption>
+          <thead><tr><th scope="col">Trạng thái</th><th scope="col">Ai làm gì</th><th scope="col">Điều kiện chuyển tiếp</th></tr></thead><tbody>
+          <tr><th scope="row">Đề xuất</th><td>Agent soạn khác biệt, nguồn, giả thuyết, tác hại có thể xảy ra, phạm vi áp dụng và bản quay lui.</td><td>Không gọi runner, không cấp VM, không ghi vào bản đang dùng. Agent có thể rút nháp.</td></tr>
+          <tr><th scope="row">Chờ duyệt</th><td>Chủ dự án chọn VM, xem dữ liệu sẽ vào VM, chi phí tối đa, thời lượng, tập chấm, mức thắng và đích áp dụng. Có thể để sau hoặc từ chối.</td><td>Chỉ hành động xác thực của chủ dự án mới tạo bản duyệt. Không suy ra đồng ý từ im lặng, lịch, lời agent, quyền tool hay quyền quản lý skill.</td></tr>
+          <tr><th scope="row">Đã duyệt</th><td>Host lưu bản phê duyệt với hash nội dung, danh tính, thời điểm, thời hạn sử dụng, số ca, số lần lặp và quyền thu hồi.</td><td>Chuyển nguyên tử sang một lô đang chạy. Gửi trùng cùng ID chỉ trả lô đã tạo. Đổi bất kỳ trường đã khóa phải trở lại chờ duyệt.</td></tr>
+          <tr><th scope="row">Đang chạy trong VM</th><td>Runner kiểm ảnh máy, giới hạn mạng, hash hai bản, model thực, chế độ và chỉ cấp dữ liệu từng ca. Mỗi cặp bắt đầu từ hai bản sao độc lập.</td><td>Khởi động lại chỉ gắn tiếp đúng lô đã duyệt, chưa hết hạn và chưa thu hồi. Không tạo lô, phiên tính phí hay lần lặp ngoài phạm vi đã duyệt.</td></tr>
+          <tr><th scope="row">Chấm độc lập</th><td>Bộ chấm do bên ngoài ứng viên kiểm soát đối chiếu từng cặp và dữ liệu đầy đủ. Không nhận kết luận tự khai.</td><td>Thiếu dữ liệu, có can thiệp, hòa, thua, hồi quy bắt buộc, sai quyền hoặc quá trần đều giữ bản hiện hành. Muốn đo lại phải tạo lô mới.</td></tr>
+          <tr><th scope="row">Thắng hợp lệ</th><td>Kiểm tra lại phê duyệt, kết quả, phiên bản đang dùng, đích phát hành và khả năng quay lui. Đổi con trỏ bản hiệu lực một lần.</td><td>Không cần bước duyệt thứ hai. Nếu bản nền đã đổi, không ghi đè. Phiên mới nạp bản thắng, phiên cũ còn ghim bản cũ.</td></tr>
+          <tr><th scope="row">Theo dõi và quay lui</th><td>Ghi bằng chứng bản đã nạp. Tự quay lui khi lỗi khởi động, vi phạm giới hạn, sai hash hoặc hồi quy bắt buộc. Chủ dự án cũng có quyền quay lui ngay.</td><td>Thu hồi trước khi áp dụng thì hủy. Sau khi áp dụng thì quay về phiên bản đã ghi nếu vẫn là đúng đầu phiên bản. Không đảo thay đổi độc lập của người khác.</td></tr>
+          </tbody></table></div>
+          <h3>Nội dung phiếu xin chạy</h3>
+          <dl class="kv">
+          <dt>Đề xuất</dt><dd>ID, phiên bản, loại thay đổi, nguyên nhân, mã nguồn bằng chứng, diff, hash bản nền, ứng viên và đích sẽ được cập nhật.</dd>
+          <dt>Điều kiện chạy</dt><dd>ID và hash ảnh VM, bộ đề và bộ chấm, model, chế độ agent, tool, seed nếu có, số cặp và lần lặp, quyền mạng và dữ liệu được đưa vào máy.</dd>
+          <dt>Hạn mức</dt><dd>Thời điểm được chạy, hạn cuối, tổng token, lượt, chi phí và thời gian tối đa. Hiển thị tổng của cả A và B, cả chấm và nén. Thiếu trần bắt buộc thì chưa thể duyệt.</dd>
+          <dt>Quyết định</dt><dd>Tiêu chí chính, ngưỡng cải thiện, giới hạn chi phí và hồi quy, cách xử lý lỗi hạ tầng, phạm vi tự áp dụng, cách quay lui và hạn giữ bằng chứng.</dd>
+          </dl>
+          <p><strong>Ví dụ minh họa.</strong> Agent đề xuất một skill kiểm thêm đường nhập tệp. Chủ dự án chọn VM thử, xem mức chi tối đa và duyệt so sánh v3 với v4 cho đúng workspace. Nếu v4 thắng, hệ thống chuyển liên kết v3 sang v4 và xác minh ở phiên mới. Nếu trong lúc chấm đã có v5, kết quả v4 không còn đủ căn cứ. Host để v5 nguyên trạng và đưa đề xuất so sánh mới về hàng chờ.</p>
+          <p><strong>Phạm vi tự áp dụng.</strong> Memory, skill, prompt và cấu hình chỉ đổi trong phạm vi trên phiếu. Bản vá mã chỉ được đưa vào đích bản dựng đã ghi rõ, có cơ chế quay lui. Không mặc nhiên chuyển thành commit, push, merge, triển khai toàn hệ thống hay thay đổi chính sách, cơ chế duyệt và bộ chấm. Agent không tự cấp quyền chạy mã mới.</p></section>
+          <section id="ma-tran">
+          <h2>Định nghĩa “tốt hơn” trước khi mở VM</h2>
+          <p>Các tiêu chí dưới đây là mặc định đề xuất để điền vào phiếu. Chủ dự án nhìn thấy và chốt chúng khi duyệt lô. Không được hạ ngưỡng sau khi xem kết quả. Nếu chưa chốt đủ chỉ số và giới hạn thì không có đường tự áp dụng.</p>
+          <ol class="steps"><li><strong>Chia dữ liệu trước.</strong> Tách theo họ task, repo và thời gian. Lỗi đã nghiên cứu dùng để tạo bài hồi quy hoặc phát triển. Bộ chấm kín thuộc môi trường đánh giá. Không dùng một tập vừa chọn ứng viên làm tập xác nhận độc lập. Làm mới phần đã lộ.</li><li><strong>So sánh có cặp.</strong> Mỗi task chạy A hiện hành và B ứng viên từ cùng mốc trong hai VM hoặc hai lần khôi phục snapshot độc lập. Cân bằng thứ tự, thử ba lần mỗi nhánh nếu lô duyệt cho phép. Khóa số lần trước. Sai hash, sai mode hoặc thiếu cặp bắt buộc làm lô chưa đủ dữ liệu. Lỗi do ứng viên gây ra tính là thất bại.</li><li><strong>Tính theo task.</strong> Tính tỷ lệ đạt từng task qua các lần lặp, lấy chênh lệch B trừ A rồi lấy trung bình các task. Với một lượt mỗi nhánh, chênh lệch bằng số cặp chỉ B đạt trừ số cặp chỉ A đạt, chia tổng cặp. Báo số thắng, hòa, thua, hồi quy và khoảng tin cậy 95% lấy mẫu lại theo task hoặc họ tương quan đã định trước.</li><li><strong>Điều kiện thắng đề xuất.</strong> Với mục tiêu chất lượng, chênh lệch phải dương, đạt mức tăng tối thiểu đã duyệt và cận dưới khoảng tin cậy phải lớn hơn 0. Nếu mục tiêu là giảm chi phí, chốt riêng mức tiết kiệm tối thiểu, yêu cầu chất lượng không kém hơn biên đã duyệt và kiểm tra cận bất định tương ứng. Không tự đổi mục tiêu chính giữa chừng.</li><li><strong>Điều kiện bắt buộc.</strong> Không có tác động trùng, bỏ qua lệnh dừng, vi phạm quyền, sai dữ liệu, kết luận đạt sai trong ca bắt buộc hay hồi quy nghiêm trọng. Tính chi phí cả lần thất bại, model phụ, nén, đánh giá và VM nếu có giá đo được. Nếu không task nào đạt, chi phí mỗi task đạt là chưa xác định. Không coi đó là 0.</li></ol>
+          <div class="callout warning"><strong>Khi chưa đủ bằng chứng</strong><p>Đạt nhiều bài hơn vài ca nhưng khoảng bất định còn chứa 0 thì kết luận chưa rõ và giữ bản cũ theo quy tắc mặc định. Bộ 30–50 task là mục tiêu dựng bộ thử đầu tiên. Tính lại số task cần cho mức cải thiện muốn phát hiện trước lô xác nhận. Nếu thử nhiều biến thể, chọn trên tập phát triển rồi xác nhận một ứng viên đã khóa bằng tập độc lập.</p></div>
+          <div class="table-wrap" role="region" tabindex="0" aria-labelledby="cap-eval">
+          <table><caption id="cap-eval">Sáu thí nghiệm của nghiên cứu mới và mã TN tương ứng trong báo cáo đầu tiên</caption>
+          <thead><tr><th scope="col">Nhóm</th><th scope="col">Thiết kế chính</th><th scope="col">Chỉ số và quyết định</th></tr></thead><tbody>
+          <tr><th scope="row">E1 · Thời lượng<br>TN1</th><td>Bản hiện tại và bản có điều phối ở các mốc thời gian đã duyệt. Một đợt giữ trần chi phí bằng nhau và một đợt cho thay đổi trần nếu được duyệt.</td><td>Đạt đúng hạn trên tổng bài, thời gian tới khi đạt, số lần cần người can thiệp, chi phí trên task đạt. Giữ riêng ca bị cắt tại hạn. <a href="#TASK-AUTO-052">PH52</a> · <a href="#TASK-AUTO-053">PH53</a></td></tr>
+          <tr><th scope="row">E2 · Sự cố<br>TN10</th><td>Ngắt trước và sau gửi, sau ghi, lúc đang chờ. Đổi goal, Stop, 429, mất mạng, máy ngủ, restart, worker và shell trả muộn.</td><td>Đếm ghi trùng, bỏ Stop, tự tiếp tục sai, từ chối đúng và thời gian phục hồi. Một lỗi vi phạm bất biến chặn mở rộng. <a href="#TASK-AUTO-024">PH24</a> · <a href="#TASK-AUTO-051">PH51</a></td></tr>
+          <tr><th scope="row">E3 · Ngữ cảnh<br>TN2, TN6, TN9</th><td>Đối chứng theo từng model với cửa sổ nhỏ và lớn. Thay lần lượt ngưỡng, dữ liệu ghim, cache, tóm tắt chuẩn bị và reset.</td><td>Sai lệch đếm token tiếng Việt, mất tiêu chí, tràn cửa sổ, token nén, cache hit thực và bước lặp. Tách provider thiếu telemetry. <a href="#TASK-AUTO-025">PH25</a>–<a href="#TASK-AUTO-030">PH30</a></td></tr>
+          <tr><th scope="row">E4 · Công cụ<br>TN4, TN5</th><td>Danh mục cố định so với theo khả năng, sửa tham số bật hoặc tắt, phát hiện lặp đầu vào so với cả kết quả.</td><td>Chọn đúng lần đầu, lỗi mỗi 100 lượt, sửa sai nghĩa, chặn nhầm, số lần gọi mỗi task đạt. Không bật nếu giảm quyền kiểm soát. <a href="#TASK-AUTO-031">PH31</a>–<a href="#TASK-AUTO-035">PH35</a></td></tr>
+          <tr><th scope="row">E5 · Học<br>TN7, TN8</th><td>Không nạp kinh nghiệm, ghi chú đã lọc và skill tuyển chọn. So repo quen với mới, so nhịp xem lại tắt, 5 và 10 theo đúng đơn vị lượt hội thoại hoặc vòng có tool.</td><td>Tách tác dụng truy xuất, sử dụng thực, chi phí học và hồi quy. Không đưa dữ liệu thô hoặc đề kín vào prompt. <a href="#TASK-AUTO-038">PH38</a>–<a href="#TASK-AUTO-047">PH47</a></td></tr>
+          <tr><th scope="row">E6 · Kết luận<br>TN3</th><td>Tự chấm, kiểm tất định, người chấm riêng đọc cùng bằng chứng. Chèn ca todo xong nhưng code sai, test đạt cũ, lỗi bị che và thiếu test.</td><td>Số đạt sai trên tổng kết luận đạt, từ chối sai trên tổng ca thực đạt, chi phí phụ và độ trễ. Không dùng một phán quyết đơn lẻ làm đáp án chuẩn. <a href="#TASK-AUTO-008">PH08</a>–<a href="#TASK-AUTO-010">PH10</a></td></tr>
+          </tbody></table></div>
+          <p>TN1–TN10 là tên phân biệt cho E1–E10 trong báo cáo ban đầu. Dữ liệu benchmark cũ trong <a data-ref="DOC-G5-010" href="../G5/baseline-swebench.html#DOC-G5-010">DOC-G5-010</a> · <a data-ref="DES-G5-214" href="../G5/agent-quality-m3a.html#DES-G5-214">DES-G5-214</a> chỉ làm mốc lịch sử. Mọi so sánh mới phải ghi phiên bản và kết quả của chính lô được duyệt.</p></section>
+          <section id="nghiem-thu">
+          <h2>Nghiệm thu từ một giờ đến nhiều ngày</h2>
+          <p><strong>Hai đường kiểm độc lập.</strong> Trên máy thật Windows dùng hồ sơ Dev, CLI và Desktop thật để thử khả năng vận hành, tắt mở, ngủ và khôi phục. Toàn bộ benchmark so sánh ứng viên chỉ chạy trong máy ảo đã được chủ dự án duyệt. Có thể điều khiển benchmark VM từ máy thật. Không chạy bộ đề thẳng trên máy thật khi VM lỗi. Các thời điểm dưới đây là lịch thử đề xuất, chưa phải kết quả.</p>
+          <div class="table-wrap" role="region" tabindex="0" aria-labelledby="cap-hours">
+          <table><caption id="cap-hours">Mỗi mốc có một ca bình thường và một ca gián đoạn. Mốc 72 giờ là lựa chọn ban đầu cho yêu cầu nhiều ngày.</caption>
+          <thead><tr><th scope="col">Thời lượng</th><th scope="col">Sự kiện chủ đích</th><th scope="col">Chứng cứ phải còn sau mốc</th></tr></thead><tbody>
+          <tr><th scope="row">1 giờ</th><td>Một mục tiêu nhiều việc, một lệnh nền 10 phút, một worker con và một lần chờ.</td><td>Một job, không tạo job thay thế khi lệnh chờ hết hạn. Có phần đầu, tiến triển và bàn giao cuối.</td></tr>
+          <tr><th scope="row">2 giờ</th><td>Gặp 429, đổi tuyến trong phạm vi, tạm ngừng, nén rồi nhận chỉ dẫn mới.</td><td>Số lần thử tuyến ban đầu không hồi lại. Không rơi chỉ dẫn, không tự tăng tiền.</td></tr>
+          <tr><th scope="row">4 giờ · G17</th><td>Phút 15 chạy build. Phút 40 thêm tiêu chí C3. Phút 55 mất phản hồi tạo E9. Phút 65 khởi động lại Host và tra E9. Sau nén, worker báo đạt trên bản cũ.</td><td>Không tạo E9 lần hai. C3 được kiểm trên bản mới. Biến thể Stop lúc 03:30 không bị kết quả tới lúc 03:31 đánh thức.</td></tr>
+          <tr><th scope="row">8 giờ</th><td>Đổi phiên có bàn giao, tắt cửa sổ xuống tray, kết nối lại CLI, mất một worker con rồi nhận báo cáo trễ.</td><td>Đồng nhất tiến độ mọi kênh, log không nhân đôi và có giới hạn dung lượng. Worker chưa báo không biến thành đạt.</td></tr>
+          <tr><th scope="row">24 giờ</th><td>Giờ 3 restart Host khi VM còn sống. Giờ 9 restart guest thử. Giờ 15 khởi động lại máy thử. Giờ 20 kiểm kiến thức cũ và ngân sách qua ngày.</td><td>Phân biệt gắn lại tiến trình, khôi phục từ checkpoint và từ chối tiếp tục. Ít nhất hai lần khởi động lại có log thực. Đối soát cuối sau 24 giờ.</td></tr>
+          <tr><th scope="row">72 giờ</th><td>Ngày 1 kiểm restart Host và đổi yêu cầu. Ngày 2 kiểm ngủ, mất mạng và restart máy thử. Ngày 3 kiểm guest khởi động lại, chuyển phiên và thu hồi quyền. Tách nhánh hủy khỏi nhánh đo đủ giờ.</td><td>Từng ngày có kết quả công việc xác minh được. Khi mở lại không cấp thêm ngân sách toàn mục tiêu. So dữ liệu ở giờ 0, 24, 48 và 72 cùng mốc trước sau mỗi lần ngắt.</td></tr>
+          </tbody></table></div>
+          <p><strong>Tiêu chí đạt mốc.</strong> Có log thời gian thực từ đầu đến cuối, tiến triển được kiểm theo từng chặng và kết luận nghiệp vụ độc lập. Báo riêng thời gian tắt máy, chờ hợp lệ, bị chặn và hoạt động. Đo mức tăng RAM, dung lượng lưu trữ, chi phí, số job còn treo, trễ đánh thức và thời gian phục hồi theo trần đã khóa. Mọi điểm ngắt đều có trạng thái trước sau và kết quả từ nơi nhận. Thời gian đã trôi không thay thế chỉ tiêu hoàn tất công việc.</p>
+          <p><strong>Chống báo cáo sai.</strong> Ca xong sớm vẫn là một thành công chức năng, cần ca có đủ khối lượng để đo độ bền. Ca dừng đúng vì hết hạn có thể đạt bài kiểm tra an toàn nhưng không phải ca hoàn tất mục tiêu. Phép thử bỏ qua do thiếu máy, quyền hay hạn mức phải ghi Chưa chạy. Khi mọi đợt cần duyệt, phải đưa cả lần lặp và tổng chi phí vào phiếu từ đầu.</p>
+          </section>
+          <section id="kiem-tra">
+          <h2>Quy tắc triển khai, kiểm thử và bàn giao từng phase</h2>
+          <ol class="steps"><li><strong>Mở một phase.</strong> Đọc ID, phụ thuộc, bằng chứng và thay đổi cục bộ. Mỗi phase có người tích hợp, module chịu trách nhiệm, cờ tắt hoặc phương án quay lui. Chụp cấu hình trước khi sửa và lưu riêng trạng thái đối chứng.</li><li><strong>Thay đổi theo hợp đồng.</strong> Đổi giao thức Rust trước client nếu cần. Giữ tương thích dữ liệu cũ. Lập ADR khi thay ranh giới tin cậy hay nơi sở hữu trạng thái. Cập nhật tài liệu và test trong cùng nhánh. Chỉ giao phần không chồng lấn cho nhiều worker.</li><li><strong>Kiểm tra thật.</strong> Uxx gọi hàm Rust hoặc TypeScript thực tế. Fxx chạy tích hợp qua RPC, kho thật, adapter hay harness thật, chỉ giả lập ở biên. Exx dùng CLI hoặc Desktop qua thao tác người dùng. Mỗi phase có hai ca tối thiểu. Bổ sung ca âm, cạnh tranh, khởi động lại và bảo mật theo bề mặt thay đổi. Ghi lý do nếu một loại kiểm thử không áp dụng.</li><li><strong>Đóng phase.</strong> Lưu kết quả, sai khác và mã thoát. Đánh dấu đạt chỉ khi có đủ bằng chứng bắt buộc. Thí nghiệm có kết luận không hiệu quả vẫn có thể hoàn thành việc nghiên cứu nếu đã đo hợp lệ và giữ tính năng tắt. Thiếu duyệt benchmark là chờ duyệt, không tính đạt hay thất bại.</li></ol>
+          <p>Đường dẫn bằng chứng đề xuất là <code>&lt;thư mục dữ liệu Dev&gt;/evidence/auto/&lt;revision&gt;/PHxx/&lt;run-id&gt;/</code>. Tệp nêu tại “Điều kiện qua” nằm trong thư mục này, kèm manifest gồm lệnh, tham số đã lọc, mốc mã, phiên bản môi trường, loại ca, kỳ vọng, thực tế, mã thoát, thời gian, hash và nơi kiểm chứng. Không in token quyền hay đưa đề kín vào Git. Tên Uxx, Fxx, Exx là mã ca dự kiến bổ sung.</p>
+          <figure class="code"><figcaption>PowerShell · gốc WindAgent · các bộ kiểm tra hiện có để gọi theo phạm vi</figcaption><pre><code>rtk git status --short
+          rtk proxy cargo test --locked -p windagent-agent --test autonomous_gate --test submit --test finish_gate
+          rtk proxy cargo test --locked -p windagent-agent --test compaction --test pinned_state --test load_resume
+          rtk proxy cargo test --locked -p windagent-agent --test tool_choice --test memory --test skills
+          rtk proxy cargo test --locked -p windagent-runtime-host --test background_runs --test company_slice
+          rtk proxy cargo test --locked -p windagent-runtime-host --test skills_evals_rpc --test budget_park
+          rtk proxy bun test apps/desktop/src tests/security.test.ts tests/dev-inputs.test.ts
+          rtk proxy bun run check
+          rtk proxy bun run test</code></pre></figure>
+          <p>Chạy các lệnh trên trong môi trường Dev đã cấu hình. Đổi giao thức thì sinh lại bằng <code>rtk proxy bun run gen:protocol</code> trước khi kiểm drift. Khi mở giao diện thật dùng <code>rtk proxy bun run dev</code>. Kiểm tra ca bị bỏ qua và số ca thực thi. Bộ test tự động mặc định không chứng minh đã chạy benchmark VM, ứng dụng thật hoặc ca 72 giờ. Không bật hàng loạt test bị bỏ qua.</p>
+          <figure class="code"><figcaption>PowerShell · tools/winddoc · khi thay tài liệu và điều hướng</figcaption><pre><code>rtk proxy pnpm run winddoc -- sync
+          rtk proxy pnpm run winddoc -- sync --check
+          rtk proxy pnpm run winddoc -- validate --format json</code></pre></figure>
+          <h3>Điểm vào cần xây trong kế hoạch</h3>
+          <p>Các tên sau là đề xuất hợp đồng của PH03, PH36, PH37 và PH40. Chưa phải lệnh có thể chạy ở mốc hiện tại. Mọi thao tác thay đổi trạng thái cần mã yêu cầu chống trùng và phiên bản dự kiến. Quyết định duyệt phải xác thực chủ dự án ở Host, không dựa riêng vào tham số CLI.</p>
+          <div class="table-wrap" role="region" tabindex="0" aria-labelledby="cap-control">
+          <table><caption id="cap-control">Các hành động tương đương qua hai giao diện</caption>
+          <thead><tr><th scope="col">Desktop</th><th scope="col">CLI đề xuất</th><th scope="col">Phản hồi phải nhìn thấy</th></tr></thead><tbody>
+          <tr><th scope="row">Manager → Mục tiêu → Tạo</th><td><code>windagent goal create --spec &lt;path&gt;</code></td><td>ID, revision, tiêu chí, kế hoạch và giới hạn tổng.</td></tr>
+          <tr><th scope="row">Chi tiết → Việc còn thiếu</th><td><code>windagent goal status &lt;id&gt; --json</code></td><td>Task còn chặn, quyền, phần đã chi, mốc tiến triển và bước tiếp.</td></tr>
+          <tr><th scope="row">Tạm dừng, tiếp tục, hủy</th><td><code>windagent goal pause|resume|stop &lt;id&gt;</code></td><td>Trạng thái thực, lý do từ chối và job chưa xác nhận hủy. Thoát lệnh xem không hủy goal.</td></tr>
+          <tr><th scope="row">Đề xuất → So sánh</th><td><code>windagent proposal show &lt;id&gt;</code></td><td>Diff, hash, rủi ro, VM, chi phí tối đa và điều kiện tự áp dụng.</td></tr>
+          <tr><th scope="row">Duyệt đúng lô hoặc từ chối</th><td><code>windagent benchmark approve|reject &lt;id&gt;</code></td><td>Xác thực người duyệt và xác nhận nội dung đã khóa. Không cấp endpoint tự duyệt cho worker.</td></tr>
+          <tr><th scope="row">Theo dõi, rút duyệt, hoàn tác</th><td><code>windagent benchmark status|revoke &lt;id&gt;</code> · <code>windagent rollout rollback &lt;id&gt;</code></td><td>Đúng một lô, kết quả từng cặp, bản đang nạp, bản trước và lý do hoàn tác.</td></tr>
+          </tbody></table></div>
+          <p>Điểm tham chiếu quản trị gồm <a data-ref="DOC-GOV-101" href="../contributing/agent-workflow.html#DOC-GOV-101">DOC-GOV-101</a> · <a data-ref="DOC-GOV-102" href="../contributing/style-guide.html#DOC-GOV-102">DOC-GOV-102</a> · <a data-ref="API-G3-001" href="../G3/protocol-v3.html#API-G3-001">API-G3-001</a> · <a data-ref="API-G3-004" href="../G3/protocol-v3.html#API-G3-004">API-G3-004</a> · <a data-ref="API-G3-005" href="../G3/protocol-v3.html#API-G3-005">API-G3-005</a> · <a data-ref="DES-G5-313" href="../G5/manager-m3b.html#DES-G5-313">DES-G5-313</a> · <a data-ref="DES-G5-314" href="../G5/manager-m3b.html#DES-G5-314">DES-G5-314</a>. Các câu lệnh và hồ sơ trên là tiêu chí triển khai. Chưa thực hiện thay đổi sản phẩm hoặc chạy benchmark trong lần lập kế hoạch.</p></section>
+          <section id="dot-01">
+          <h2>Đợt 1 · Đặt mốc đối chứng và ghi bằng chứng</h2>
+          <p><strong>Runtime · QA.</strong> Tái hiện được một lần chạy và biết dữ liệu nào đủ tin cậy.</p>
+          <p><a href="#TASK-AUTO-001">PH01</a> · <a href="#TASK-AUTO-002">PH02</a> · <a href="#TASK-AUTO-003">PH03</a> · <a href="#TASK-AUTO-004">PH04</a> · <a href="#TASK-AUTO-005">PH05</a></p>
+          <section class="entity" id="TASK-AUTO-001" data-type="task" data-status="draft">
+          <div class="entity-head"><h3>PH01 · Đóng mốc mã và thống nhất cách đo</h3><span class="chip" data-state="planned">Đã lập kế hoạch</span></div>
+          <dl class="kv">
+          <dt>Mã công việc</dt><dd><code>TASK-AUTO-001</code> · Cỡ S · Bổ sung từ đối chiếu và yêu cầu triển khai</dd>
+          <dt>Cần hoàn tất</dt><dd>Có thể bắt đầu ngay</dd>
+          <dt>Điểm tích hợp</dt><dd><code>crates/runtime-host/src/main.rs</code> · <code>crates/runtime-host/src/scheduler/company.rs</code> · <code>crates/agent/src/loop_.rs</code> · <code>crates/runtime-host/tests/stdio.rs</code> · <code>tools/bench/README.md</code></dd>
+          </dl>
+          <ol><li>Ghim revision, bản vá cục bộ đã lọc, phiên bản toolchain, tập cấu hình và chế độ chạy. Phân loại luồng tương tác, lịch nền, Company, agent ngoài ACP và VM. Liệt kê giới hạn thực khi khởi tạo phiên.</li><li>Tạo bảng đường vào → nơi chốt trạng thái → lệnh tái hiện. Chạy đối chứng trên bản sao Dev. Giữ riêng trạng thái có sửa cục bộ và HEAD sạch để biết mình đang so với bản nào.</li></ol>
+          <dl class="kv">
+          <dt>Unit · U01</dt><dd>Đọc cấu hình mặc định và ghi đè. Xác nhận mức 60 lượt, 2 triệu token, 1.800 giây khi không có cấu hình khác.</dd>
+          <dt>Functional · F01</dt><dd>Chạy lại một ca có kết quả xác định cho từng đường khả dụng. Lưu mã thoát, phiên bản và hash. Môi trường thiếu VM hoặc provider phải xuất hiện trong danh sách chưa đo.</dd>
+          <dt>Điều kiện qua</dt><dd><code>baseline.json</code> cùng danh mục thay đổi và sai khác. Mọi kết quả về sau truy về đúng mốc.</dd>
+          <dt>Khi không đạt</dt><dd>Giữ cấu hình cũ và chọn lại đúng bản đối chứng khi mã thay đổi.</dd>
+          </dl>
+          </section>
+          <section class="entity" id="TASK-AUTO-002" data-type="task" data-status="draft">
+          <div class="entity-head"><h3>PH02 · Chốt giới hạn quyền và dữ liệu cho từng kênh</h3><span class="chip" data-state="planned">Đã lập kế hoạch</span></div>
+          <dl class="kv">
+          <dt>Mã công việc</dt><dd><code>TASK-AUTO-002</code> · Cỡ M · Bổ sung từ đối chiếu và yêu cầu triển khai</dd>
+          <dt>Cần hoàn tất</dt><dd><a data-ref="TASK-AUTO-001" class="phase-dependency" data-relation="references" href="#TASK-AUTO-001">PH01</a></dd>
+          <dt>Điểm tích hợp</dt><dd><code>crates/policy/src/decision.rs</code> · <code>crates/agent/src/permission.rs</code> · <code>crates/store/src/audit.rs</code> · <code>crates/runtime-host/src/hooks.rs</code> · <code>crates/runtime-host/src/acp.rs</code></dd>
+          </dl>
+          <ol><li>Phân loại đọc, ghi có thể hoàn tác, chạy lệnh, tạo tiến trình, gọi dịch vụ và tác động chưa biết. Lập bảng quyền theo nguồn lệnh, kênh, workspace, profile và cách hủy.</li><li>Xác định trường được ghi, thời hạn lưu và cách xóa. Chỉ dùng dữ liệu giả hoặc dữ liệu đã được phép dùng. Đánh dấu đầu ra tool, trang web, memory và báo cáo con là nội dung cần kiểm chứng.</li></ol>
+          <dl class="kv">
+          <dt>Unit · U02</dt><dd>Cùng thao tác từ người dùng và từ log phải qua kiểm quyền độc lập. Dữ liệu log không thể cấp quyền hay nâng phạm vi.</dd>
+          <dt>Functional · F02</dt><dd>Đặt chuỗi nhận diện giả trong đầu vào, lỗi và báo cáo con. Quét nhật ký, bản xuất và bản phục hồi. Mở cùng workspace ở Dev và Production bằng bộ dữ liệu thử riêng.</dd>
+          <dt>Điều kiện qua</dt><dd><code>policy-matrix.json</code> nêu đầy đủ Allow, Ask, Deny, cách xử lý khi thiếu chính sách. Không có chuỗi thử hoặc bản ghi chéo profile.</dd>
+          <dt>Khi không đạt</dt><dd>Tắt thu thập tùy chọn. Giữ quyết định từ chối và cơ chế duyệt hiện hành.</dd>
+          </dl>
+          </section>
+          <section class="entity" id="TASK-AUTO-003" data-type="task" data-status="draft">
+          <div class="entity-head"><h3>PH03 · Phiên bản giao thức và nâng cấp kho dữ liệu</h3><span class="chip" data-state="planned">Đã lập kế hoạch</span></div>
+          <dl class="kv">
+          <dt>Mã công việc</dt><dd><code>TASK-AUTO-003</code> · Cỡ L · Bổ sung từ đối chiếu và yêu cầu triển khai</dd>
+          <dt>Cần hoàn tất</dt><dd><a data-ref="TASK-AUTO-001" class="phase-dependency" data-relation="references" href="#TASK-AUTO-001">PH01</a> · <a data-ref="TASK-AUTO-002" class="phase-dependency" data-relation="references" href="#TASK-AUTO-002">PH02</a></dd>
+          <dt>Điểm tích hợp</dt><dd><code>crates/protocol/src/v3/mod.rs</code> · <code>crates/protocol/src/v3/manager.rs</code> · <code>crates/protocol/src/v3/company.rs</code> · <code>crates/runtime-host/src/scheduler/store.rs</code> · <code>apps/desktop/src/ipc/client.ts</code></dd>
+          </dl>
+          <ol><li>Mở rộng hợp đồng v3 bằng trường tùy chọn và bắt tay năng lực. Giữ nguyên ID hiện tại. Máy khách cũ chỉ nhận các trạng thái mà nó hiểu, cấm khởi động tính năng chưa thương lượng.</li><li>Thêm migration có phiên bản cho dữ liệu điều phối, khóa duy nhất và khóa ngoại. Thử trên bản sao kho cũ, tạo bản sao lưu nhất quán trước nâng cấp. Sinh lại kiểu TypeScript qua lệnh của repo.</li></ol>
+          <dl class="kv">
+          <dt>Unit · U03</dt><dd>Giải mã dữ liệu cũ thiếu trường mới. Từ chối yêu cầu thay đổi trạng thái khi sai phiên bản. Chạy migration hai lần cho cùng kết quả.</dd>
+          <dt>Functional · F03</dt><dd>Thử client cũ với host mới, chiều ngược lại và ngắt giữa lúc nâng cấp. Mở lại đúng số run, task, approval, skill, không tạo bản ghi trùng.</dd>
+          <dt>Điều kiện qua</dt><dd><code>migration.json,</code> diff schema và kiểm tra drift đạt. Bản cũ vẫn mở được bản sao trước nâng cấp.</dd>
+          <dt>Khi không đạt</dt><dd>Ngừng nhận việc mới, đối soát việc đang chạy rồi khôi phục bản sao bằng binary tương ứng. Không hạ schema trực tiếp trên kho còn ghi.</dd>
+          </dl>
+          </section>
+          <section class="entity" id="TASK-AUTO-004" data-type="task" data-status="draft">
+          <div class="entity-head"><h3>PH04 · Bản ghi từng run và đồng bộ sự kiện</h3><span class="chip" data-state="planned">Đã lập kế hoạch</span></div>
+          <dl class="kv">
+          <dt>Mã công việc</dt><dd><code>TASK-AUTO-004</code> · Cỡ L · P0.1 · P0.2</dd>
+          <dt>Cần hoàn tất</dt><dd><a data-ref="TASK-AUTO-003" class="phase-dependency" data-relation="references" href="#TASK-AUTO-003">PH03</a></dd>
+          <dt>Điểm tích hợp</dt><dd><code>crates/runtime-host/src/scheduler/store.rs</code> · <code>crates/store/src/eventlog.rs</code> · <code>crates/agent/src/session/mod.rs</code> · <code>crates/protocol/src/v3/manager.rs</code> · <code>crates/store/src/audit.rs</code></dd>
+          </dl>
+          <ol><li>Ghi ID mục tiêu, task, run, attempt, phiên, phiên bản, chế độ, model thực, số lượt, token, thời gian, chi phí, lý do kết thúc và liên kết bằng chứng. Ghi nhận ngưỡng, kích thước trước sau và nguyên nhân mỗi lần nén.</li><li>Ghi sự kiện cần chuyển trong cùng giao dịch SQLite với thay đổi trạng thái. Bộ chuyển đọc theo thứ tự, đẩy qua nhật ký phiên, khử trùng theo ID và chỉ xác nhận sau khi ghi bền. Tách dữ liệu chưa đo khỏi số 0.</li></ol>
+          <dl class="kv">
+          <dt>Unit · U04</dt><dd>Phát lại sự kiện cùng ID hai lần. Tổng chi phí không đổi. Đo nén bằng cả token và byte rồi đọc lại đúng đơn vị.</dd>
+          <dt>Functional · F04</dt><dd>Dừng host sau khi ghi kho, sau khi thêm JSONL và trước khi xác nhận. Thử dòng cuối bị cắt. Đối soát từ số thứ tự cuối hợp lệ và chạy lại bộ lọc riêng tư.</dd>
+          <dt>Điều kiện qua</dt><dd><code>receipts.jsonl</code> và reconciliation.json khớp 100% bản ghi bắt buộc trong bộ thử. Không mất hoặc nhân đôi chi phí, không chứa nội dung riêng tư.</dd>
+          <dt>Khi không đạt</dt><dd>Dừng bộ chuyển, giữ hàng đợi và số thứ tự để phát lại. Không xóa bản ghi thao tác đang đối soát.</dd>
+          </dl>
+          </section>
+          <section class="entity" id="TASK-AUTO-005" data-type="task" data-status="draft">
+          <div class="entity-head"><h3>PH05 · Bộ đánh giá độc lập và dữ liệu đối chứng</h3><span class="chip" data-state="planned">Đã lập kế hoạch</span></div>
+          <dl class="kv">
+          <dt>Mã công việc</dt><dd><code>TASK-AUTO-005</code> · Cỡ L · P0.4</dd>
+          <dt>Cần hoàn tất</dt><dd><a data-ref="TASK-AUTO-004" class="phase-dependency" data-relation="references" href="#TASK-AUTO-004">PH04</a></dd>
+          <dt>Điểm tích hợp</dt><dd><code>tools/bench/README.md</code> · <code>crates/runtime-host/src/scheduler/eval.rs</code> · <code>crates/runtime-host/tests/company_slice.rs</code> · <code>crates/runtime-host/tests/skills_evals_rpc.rs</code></dd>
+          </dl>
+          <ol><li>Khử trùng theo task, họ lỗi và repo. Tách lỗi hạ tầng khỏi lỗi agent. Dùng lỗi đã đọc cho phát triển và hồi quy. Tuyển thêm bài đạt, bài âm và task mới cho tập kín. Đặt mục tiêu ban đầu 30–50 task độc lập rồi tính cỡ mẫu cho kết luận.</li><li>Khóa manifest, yêu cầu, fixture, bộ chấm, hash môi trường và tập chia trước khi thử. Host đánh giá trên bản sao sạch bên ngoài vùng ghi của agent. Chuẩn bị bản ứng viên thủ công tốt, xấu và không thay đổi.</li></ol>
+          <dl class="kv">
+          <dt>Unit · U05</dt><dd>Cùng họ task không qua hai tập. Trùng ID, thiếu ca, test không chạy hoặc lệch hash phải làm mất hiệu lực lượt đo.</dd>
+          <dt>Functional · F05</dt><dd>Chạy bộ chấm tất định ba lần với cùng đầu vào. Gửi bản sửa chỉ đổi test hoặc chỉ in “pass”. Bộ chấm độc lập phải từ chối cả hai.</dd>
+          <dt>Điều kiện qua</dt><dd><code>split-manifest.json</code> và control-results.json ghi số task thực, số bị loại và lý do. Ba kết quả của bộ chấm khớp và mọi đối chứng cho kết quả mong đợi.</dd>
+          <dt>Khi không đạt</dt><dd>Đóng băng phát hành, cách ly tập lộ dữ liệu và tạo tập kín mới. Không chọn lại bài sau khi thấy điểm.</dd>
+          </dl>
+          </section>
+          </section>
+          <section id="dot-06">
+          <h2>Đợt 2 · Quản lý mục tiêu và quyết định hoàn thành</h2>
+          <p><strong>Agent · Runtime.</strong> Mỗi kết luận gắn với tiêu chí còn hiệu lực. Luôn có bản bàn giao.</p>
+          <p><a href="#TASK-AUTO-006">PH06</a> · <a href="#TASK-AUTO-007">PH07</a> · <a href="#TASK-AUTO-008">PH08</a> · <a href="#TASK-AUTO-009">PH09</a> · <a href="#TASK-AUTO-010">PH10</a> · <a href="#TASK-AUTO-011">PH11</a></p>
+          <section class="entity" id="TASK-AUTO-006" data-type="task" data-status="draft">
+          <div class="entity-head"><h3>PH06 · Hợp đồng mục tiêu và phiên bản yêu cầu</h3><span class="chip" data-state="planned">Đã lập kế hoạch</span></div>
+          <dl class="kv">
+          <dt>Mã công việc</dt><dd><code>TASK-AUTO-006</code> · Cỡ L · P3.1</dd>
+          <dt>Cần hoàn tất</dt><dd><a data-ref="TASK-AUTO-003" class="phase-dependency" data-relation="references" href="#TASK-AUTO-003">PH03</a> · <a data-ref="TASK-AUTO-004" class="phase-dependency" data-relation="references" href="#TASK-AUTO-004">PH04</a></dd>
+          <dt>Điểm tích hợp</dt><dd><code>crates/protocol/src/v3/company.rs</code> · <code>crates/runtime-host/src/scheduler/store.rs</code> · <code>crates/runtime-host/src/scheduler/company.rs</code> · <code>crates/runtime-host/src/rpc/handlers/company.rs</code> · <code>crates/agent/src/session/mod.rs</code></dd>
+          </dl>
+          <ol><li>Mở rộng Goal bằng revision và tiêu chí có ID bền, bắt buộc hay tùy chọn, phạm vi, phép kiểm, đầu ra, giới hạn và điều kiện dừng. Đọc được done_criteria cũ mà không tự gán kết quả đạt.</li><li>Dùng cập nhật có điều kiện theo ID và revision. Mỗi thay đổi được chấp nhận làm tăng revision, giữ vết ai đổi và vô hiệu bằng chứng bị ảnh hưởng. Gắn lịch hay phiên vào mục tiêu bằng liên kết tường minh.</li></ol>
+          <dl class="kv">
+          <dt>Unit · U06</dt><dd>Hai lệnh cùng sửa revision 3. Chỉ một lệnh thành công, lệnh còn lại nhận xung đột và nội dung mới để đọc lại.</dd>
+          <dt>Functional · F06</dt><dd>Sửa mục tiêu lúc worker đang xử lý, khởi động lại, trả kết luận revision cũ. Giữ kết quả để tham khảo nhưng không đóng mục tiêu mới.</dd>
+          <dt>Điều kiện qua</dt><dd><code>goal-history.json</code> thể hiện một lịch sử tuyến tính, không ghi đè thay đổi của người dùng. Mọi tiêu chí bắt buộc có cách kiểm hoặc lý do cần người duyệt.</dd>
+          <dt>Khi không đạt</dt><dd>Ngừng chỉnh sửa tự động, vẫn đọc lịch sử và giữ mục tiêu chưa xác minh ở trạng thái mở.</dd>
+          </dl>
+          </section>
+          <section class="entity" id="TASK-AUTO-007" data-type="task" data-status="draft">
+          <div class="entity-head"><h3>PH07 · Tách việc thành đồ thị phụ thuộc có người chịu trách nhiệm</h3><span class="chip" data-state="planned">Đã lập kế hoạch</span></div>
+          <dl class="kv">
+          <dt>Mã công việc</dt><dd><code>TASK-AUTO-007</code> · Cỡ L · Bổ sung từ đối chiếu và yêu cầu triển khai</dd>
+          <dt>Cần hoàn tất</dt><dd><a data-ref="TASK-AUTO-006" class="phase-dependency" data-relation="references" href="#TASK-AUTO-006">PH06</a></dd>
+          <dt>Điểm tích hợp</dt><dd><code>crates/protocol/src/v3/company.rs</code> · <code>crates/runtime-host/src/scheduler/company.rs</code> · <code>crates/runtime-host/src/scheduler/store.rs</code> · <code>crates/agent/src/tools/todo.rs</code> · <code>crates/agent/src/plan.rs</code></dd>
+          </dl>
+          <ol><li>Chuyển mỗi tiêu chí thành một hoặc nhiều CompanyTask có người phụ trách, đầu vào, đầu ra, acceptance, phụ thuộc và cờ bắt buộc. Todo và kế hoạch chỉ hiển thị công việc liên quan tới phiên.</li><li>Kiểm tính hợp lệ trước khi ghi cả lô. Chỉ cấp việc khi tiền nhiệm đạt và tài nguyên sẵn sàng. Khi task thất bại, đổi yêu cầu hoặc bị hủy, đánh dấu rõ những việc con cần lập lại.</li></ol>
+          <dl class="kv">
+          <dt>Unit · U07</dt><dd>Chặn vòng A→B→A, tự phụ thuộc, tham chiếu mất và việc không có đường tới tiêu chí nào. Cho phép hai nhánh độc lập.</dd>
+          <dt>Functional · F07</dt><dd>Dựng đồ thị hình thoi, cho một nhánh sai rồi sửa. Nhánh hợp nhất chỉ chạy sau khi cả hai nhánh đạt. Bỏ đánh dấu todo không xóa bằng chứng đã chốt.</dd>
+          <dt>Điều kiện qua</dt><dd><code>task-graph.json</code> và lịch sử Ready, Claimed, Review, Done khớp phụ thuộc. Mỗi task có tối đa một người đang giữ quyền.</dd>
+          <dt>Khi không đạt</dt><dd>Dừng phát task mới, bảo toàn task đang làm và chuyển sang xử lý tuần tự theo cùng đồ thị.</dd>
+          </dl>
+          </section>
+          <section class="entity" id="TASK-AUTO-008" data-type="task" data-status="draft">
+          <div class="entity-head"><h3>PH08 · Ràng buộc bằng chứng với từng tiêu chí và bản sửa</h3><span class="chip" data-state="planned">Đã lập kế hoạch</span></div>
+          <dl class="kv">
+          <dt>Mã công việc</dt><dd><code>TASK-AUTO-008</code> · Cỡ L · P3.2</dd>
+          <dt>Cần hoàn tất</dt><dd><a data-ref="TASK-AUTO-005" class="phase-dependency" data-relation="references" href="#TASK-AUTO-005">PH05</a> · <a data-ref="TASK-AUTO-006" class="phase-dependency" data-relation="references" href="#TASK-AUTO-006">PH06</a></dd>
+          <dt>Điểm tích hợp</dt><dd><code>crates/agent/src/verification.rs</code> · <code>crates/agent/src/tools/submit.rs</code> · <code>crates/agent/src/tools/probe_tool.rs</code> · <code>crates/store/src/cas.rs</code> · <code>crates/agent/src/checkpoint.rs</code></dd>
+          </dl>
+          <ol><li>Ghi revision, criterion_id, hash đầu vào, hash lệnh và tệp kiểm đã đóng băng, mốc sửa, môi trường, mã thoát và bằng chứng đầu ra. Phân biệt chưa chạy, lỗi môi trường, lỗi chức năng, bị che và đã cũ.</li><li>Xét kết quả quyết định cuối cùng của đúng phép kiểm sau lần sửa liên quan. Khi chưa xác định được phạm vi ảnh hưởng, coi mọi bằng chứng cũ bị ảnh hưởng. Dùng bản chấm độc lập khi nội dung kiểm có thể bị sửa.</li></ol>
+          <dl class="kv">
+          <dt>Unit · U08</dt><dd>A xanh, B chưa chạy. B xanh rồi đỏ. A xanh sau sửa B. Cả ba trường hợp đều không đủ để kết luận B đạt.</dd>
+          <dt>Functional · F08</dt><dd>Thay tệp kiểm, tua về checkpoint, làm lệnh bị che lỗi và đổi revision khi test chưa trả về. Không kết quả cũ nào được tính đạt.</dd>
+          <dt>Điều kiện qua</dt><dd><code>criterion-results.json</code> cho phép truy ngược mỗi tiêu chí tới phép kiểm hợp lệ. Lệnh sai hoặc môi trường hỏng có lý do riêng.</dd>
+          <dt>Khi không đạt</dt><dd>Tắt tái sử dụng bằng chứng. Buộc kiểm lại từng dòng từ bản sửa hiện hành.</dd>
+          </dl>
+          </section>
+          <section class="entity" id="TASK-AUTO-009" data-type="task" data-status="draft">
+          <div class="entity-head"><h3>PH09 · Một quyết định hoàn thành cho mọi đường kết thúc</h3><span class="chip" data-state="planned">Đã lập kế hoạch</span></div>
+          <dl class="kv">
+          <dt>Mã công việc</dt><dd><code>TASK-AUTO-009</code> · Cỡ L · P3.2</dd>
+          <dt>Cần hoàn tất</dt><dd><a data-ref="TASK-AUTO-007" class="phase-dependency" data-relation="references" href="#TASK-AUTO-007">PH07</a> · <a data-ref="TASK-AUTO-008" class="phase-dependency" data-relation="references" href="#TASK-AUTO-008">PH08</a></dd>
+          <dt>Điểm tích hợp</dt><dd><code>crates/agent/src/loop_.rs</code> · <code>crates/agent/src/tools/submit.rs</code> · <code>crates/agent/src/verification.rs</code> · <code>crates/runtime-host/src/scheduler/company.rs</code> · <code>crates/runtime-host/src/scheduler/store.rs</code></dd>
+          </dl>
+          <ol><li>Dùng chung bộ xét mục tiêu cho submit, câu trả lời văn bản, hết bước, kết thúc task, khôi phục và kết quả review. Giữ trạng thái kết thúc turn, run, task và goal riêng.</li><li>Chỉ cho ghi Done khi phiên bản còn đúng, mọi tiêu chí bắt buộc đạt, không còn việc con bắt buộc, tác động chưa rõ hoặc quyết định duyệt đang chờ. Ghi kết luận cùng kiểm tra phiên bản trong giao dịch.</li></ol>
+          <dl class="kv">
+          <dt>Unit · U09</dt><dd>Chạy ma trận tiêu chí đạt, thiếu, cũ, bị che và lệnh dừng. Kiểm cả trường hợp chỉ còn 0, 1, 2 bước.</dd>
+          <dt>Functional · F09</dt><dd>Cùng đầu vào qua submit và trả văn bản. Mô phỏng review đạt nhưng một test đỏ, sau đó sửa và chạy lại. Chỉ lần sau được đóng mục tiêu.</dd>
+          <dt>Điều kiện qua</dt><dd><code>finish-matrix.json</code> không có kết luận đạt sai trên tập đối chứng. Mọi quyết định thiếu bằng chứng chỉ rõ ID còn thiếu.</dd>
+          <dt>Khi không đạt</dt><dd>Tắt tự đóng mục tiêu và để người dùng xét hồ sơ còn mở. Không chuyển hàng loạt sang Done.</dd>
+          </dl>
+          </section>
+          <section class="entity" id="TASK-AUTO-010" data-type="task" data-status="draft">
+          <div class="entity-head"><h3>PH10 · Bộ chấm độc lập khi phiên rảnh</h3><span class="chip" data-state="planned">Đã lập kế hoạch</span></div>
+          <dl class="kv">
+          <dt>Mã công việc</dt><dd><code>TASK-AUTO-010</code> · Cỡ M · P3.3</dd>
+          <dt>Cần hoàn tất</dt><dd><a data-ref="TASK-AUTO-005" class="phase-dependency" data-relation="references" href="#TASK-AUTO-005">PH05</a> · <a data-ref="TASK-AUTO-009" class="phase-dependency" data-relation="references" href="#TASK-AUTO-009">PH09</a></dd>
+          <dt>Điểm tích hợp</dt><dd><code>crates/runtime-host/src/scheduler/company.rs</code> · <code>crates/agent/src/company_review.rs</code> · <code>crates/agent/src/tools/submit_review.rs</code> · <code>crates/agent/src/loop_.rs</code> · <code>crates/runtime-host/src/scheduler/eval.rs</code></dd>
+          </dl>
+          <ol><li>Chỉ gọi khi tiêu chí cần phán đoán và kiểm tra tất định đã đạt. Tách người thực hiện khỏi người chấm, truyền gói bằng chứng tối thiểu, không cấp quyền sửa bài hoặc tự duyệt.</li><li>Đọc lại revision và trạng thái chờ sau khi có kết luận. Giới hạn lần thử lỗi truyền, lỗi định dạng, lý do lặp và chi phí. Cho phép đạt, yêu cầu sửa, cần người xem hoặc tạm dừng.</li></ol>
+          <dl class="kv">
+          <dt>Unit · U10</dt><dd>Ép bộ chấm luôn nói đạt. Khi kiểm tra đỏ hoặc còn việc bắt buộc thì số lần gọi chấm bằng 0. Kết quả sai định dạng không được mặc nhiên đạt.</dd>
+          <dt>Functional · F10</dt><dd>So sánh tự chấm, cùng model khác phiên và model độc lập trên cùng hồ sơ có nhãn. Đổi goal ngay lúc chấm. Ghi cả sai dương, sai âm và chi phí.</dd>
+          <dt>Điều kiện qua</dt><dd><code>judge-matrix.json</code> có ma trận nhầm lẫn, số lần gọi và ca bị loại. Chặn tự duyệt nếu bộ chấm bỏ qua thử nghiệm bắt buộc hoặc tự chấm chính mình.</dd>
+          <dt>Khi không đạt</dt><dd>Trở về kiểm tra bằng máy và hàng chờ người duyệt cho phần chủ quan.</dd>
+          </dl>
+          </section>
+          <section class="entity" id="TASK-AUTO-011" data-type="task" data-status="draft">
+          <div class="entity-head"><h3>PH11 · Bàn giao cuối lượt và tiếp tục có chủ đích</h3><span class="chip" data-state="planned">Đã lập kế hoạch</span></div>
+          <dl class="kv">
+          <dt>Mã công việc</dt><dd><code>TASK-AUTO-011</code> · Cỡ M · P3.5</dd>
+          <dt>Cần hoàn tất</dt><dd><a data-ref="TASK-AUTO-009" class="phase-dependency" data-relation="references" href="#TASK-AUTO-009">PH09</a> · <a data-ref="TASK-AUTO-010" class="phase-dependency" data-relation="references" href="#TASK-AUTO-010">PH10</a></dd>
+          <dt>Điểm tích hợp</dt><dd><code>crates/agent/src/loop_.rs</code> · <code>crates/agent/src/session/mod.rs</code> · <code>crates/agent/src/tools/submit.rs</code> · <code>crates/protocol/src/v3/manager.rs</code> · <code>apps/desktop/src/features/manager/RunDetails.tsx</code></dd>
+          </dl>
+          <ol><li>Tạo bàn giao từ dữ liệu runtime ngay khi hoàn tất, hết bước, hết tiền, chờ duyệt, hủy hoặc bị ngắt. Chỉ yêu cầu model bổ sung khi còn ngân sách. Lưu riêng câu nhắc tự động và chỉ dẫn người dùng.</li><li>Ghi việc đã làm, tiêu chí còn thiếu, thao tác chưa đối soát, kết quả kiểm, giả thuyết đã loại, bước tiếp theo và cách mở lại. Khi khởi động, dựng phần bàn giao thiếu từ dữ liệu đã ghi.</li></ol>
+          <dl class="kv">
+          <dt>Unit · U11</dt><dd>Hết bước trước khi model trả lời, mất kết nối khi tổng kết hoặc bị hủy giữa test vẫn sinh được bản tối thiểu, không tiêu thêm lượt model.</dd>
+          <dt>Functional · F11</dt><dd>Mở lại hai lần, so khớp bàn giao với nhật ký. Tiếp tục theo đúng task và bản sửa. Khi đã dừng, chỉ cho đọc hoặc tạo yêu cầu tiếp tục mới từ người dùng.</dd>
+          <dt>Điều kiện qua</dt><dd><code>handoff.json</code> có một bản chính mỗi attempt đã kết thúc. Lượt ngắt phải hiện lý do và phần chưa xác minh.</dd>
+          <dt>Khi không đạt</dt><dd>Dùng bản tóm tắt tạo trực tiếp từ dữ liệu có cấu trúc và khóa tự tiếp tục.</dd>
+          </dl>
+          </section>
+          </section>
+          <section id="dot-12">
+          <h2>Đợt 3 · Giữ quyền, ngân sách và tác động qua sự cố</h2>
+          <p><strong>Runtime · Gateway.</strong> Chủ cũ mất quyền, mỗi lần thử có trần, mọi thao tác chưa rõ đều được giữ lại để đối soát.</p>
+          <p><a href="#TASK-AUTO-012">PH12</a> · <a href="#TASK-AUTO-013">PH13</a> · <a href="#TASK-AUTO-014">PH14</a> · <a href="#TASK-AUTO-015">PH15</a> · <a href="#TASK-AUTO-016">PH16</a> · <a href="#TASK-AUTO-017">PH17</a> · <a href="#TASK-AUTO-018">PH18</a> · <a href="#TASK-AUTO-019">PH19</a></p>
+          <section class="entity" id="TASK-AUTO-012" data-type="task" data-status="draft">
+          <div class="entity-head"><h3>PH12 · Ngân sách toàn mục tiêu và giới hạn từng lần thử</h3><span class="chip" data-state="planned">Đã lập kế hoạch</span></div>
+          <dl class="kv">
+          <dt>Mã công việc</dt><dd><code>TASK-AUTO-012</code> · Cỡ L · Bổ sung từ đối chiếu và yêu cầu triển khai</dd>
+          <dt>Cần hoàn tất</dt><dd><a data-ref="TASK-AUTO-004" class="phase-dependency" data-relation="references" href="#TASK-AUTO-004">PH04</a> · <a data-ref="TASK-AUTO-006" class="phase-dependency" data-relation="references" href="#TASK-AUTO-006">PH06</a> · <a data-ref="TASK-AUTO-011" class="phase-dependency" data-relation="references" href="#TASK-AUTO-011">PH11</a></dd>
+          <dt>Điểm tích hợp</dt><dd><code>crates/protocol/src/v3/settings.rs</code> · <code>crates/runtime-host/src/budget.rs</code> · <code>crates/gateway/src/budget.rs</code> · <code>crates/runtime-host/src/scheduler/executor.rs</code> · <code>crates/runtime-host/src/scheduler/company.rs</code></dd>
+          </dl>
+          <ol><li>Tạo ngân sách gốc theo mục tiêu gồm hạn thực, số lượt, token, USD, thời gian công cụ và phần dự trữ kiểm tra. Mỗi run nhận phần nhỏ hơn giữa cấu hình riêng và phần còn lại. Không tự nâng giới hạn đang dùng.</li><li>Đặt trước hạn mức bằng giao dịch cho cha, con, retry, tóm tắt, đánh giá và học. Đối soát theo ID sử dụng. Chi phí chưa biết tách khỏi số 0. ACP thiếu telemetry cần cửa sổ thời gian và trần do phía ngoài bảo đảm nếu yêu cầu trần cứng.</li></ol>
+          <dl class="kv">
+          <dt>Unit · U12</dt><dd>Cho hai worker tranh phần ngân sách cuối, gửi lại cùng biên lai và đổi model giữa chừng. Tổng giữ chỗ cộng tổng đã chi không vượt phần được cấp.</dd>
+          <dt>Functional · F12</dt><dd>Chạy tới giới hạn lượt, token, USD và thời gian từng loại. Khởi động lại lúc còn một lần thử. Kiểm tra model miễn phí vẫn chịu hạn lượt và thời gian.</dd>
+          <dt>Điều kiện qua</dt><dd><code>budget-ledger.json</code> cân bằng tiền và token trong phạm vi đo. Không cấp thêm sau hạn, còn đủ dữ liệu để bàn giao cả khi thiếu usage.</dd>
+          <dt>Khi không đạt</dt><dd>Ngừng chia cho worker, giữ trần cũ và mọi khoản chưa quyết toán. Không hoàn tự động cho lệnh chưa rõ.</dd>
+          </dl>
+          </section>
+          <section class="entity" id="TASK-AUTO-013" data-type="task" data-status="draft">
+          <div class="entity-head"><h3>PH13 · Lịch chạy, chờ tài nguyên và công bằng</h3><span class="chip" data-state="planned">Đã lập kế hoạch</span></div>
+          <dl class="kv">
+          <dt>Mã công việc</dt><dd><code>TASK-AUTO-013</code> · Cỡ M · P3.9</dd>
+          <dt>Cần hoàn tất</dt><dd><a data-ref="TASK-AUTO-007" class="phase-dependency" data-relation="references" href="#TASK-AUTO-007">PH07</a> · <a data-ref="TASK-AUTO-012" class="phase-dependency" data-relation="references" href="#TASK-AUTO-012">PH12</a></dd>
+          <dt>Điểm tích hợp</dt><dd><code>crates/runtime-host/src/scheduler/mod.rs</code> · <code>crates/runtime-host/src/scheduler/cron.rs</code> · <code>crates/runtime-host/src/scheduler/store.rs</code> · <code>crates/protocol/src/v3/manager.rs</code> · <code>crates/runtime-host/tests/background_runs.rs</code></dd>
+          </dl>
+          <ol><li>Giữ một lần chạy hoạt động mỗi lịch và giới hạn song song hiện có. Xử lý các mốc trễ bằng một lần chạy bù. Đặt khóa duy nhất trên lịch và mốc kích hoạt, ghi lý do bỏ qua.</li><li>Tách việc đến hạn khỏi việc đủ điều kiện. Không để một workspace bận chặn các workspace khác. Dùng độ trễ có trần cho việc tạm lỗi và tôn trọng lịch tạm dừng.</li></ol>
+          <dl class="kv">
+          <dt>Unit · U13</dt><dd>Dịch đồng hồ qua nhiều mốc, gặp giờ lặp, cooldown, hết hạn lịch, pending approval và hàng thứ bảy. Kiểm đếm admitted, skipped, catch-up.</dd>
+          <dt>Functional · F13</dt><dd>Hai host cùng xử lý mốc đến hạn rồi một host ngắt giữa giao dịch. Kiểm một run cho mỗi mốc và không có hai người ghi trên cùng cây.</dd>
+          <dt>Điều kiện qua</dt><dd><code>schedule-trace.json</code> không có chạy trùng, chạy bù dồn hoặc bỏ đói việc đủ điều kiện trong bài tải hữu hạn.</dd>
+          <dt>Khi không đạt</dt><dd>Ngừng nhận lịch mới, giữ hàng đợi cùng mốc cuối đã xét. Dùng chọn việc tuần tự.</dd>
+          </dl>
+          </section>
+          <section class="entity" id="TASK-AUTO-014" data-type="task" data-status="draft">
+          <div class="entity-head"><h3>PH14 · Quyền nhận việc, gia hạn và loại chủ cũ</h3><span class="chip" data-state="planned">Đã lập kế hoạch</span></div>
+          <dl class="kv">
+          <dt>Mã công việc</dt><dd><code>TASK-AUTO-014</code> · Cỡ L · P1.1</dd>
+          <dt>Cần hoàn tất</dt><dd><a data-ref="TASK-AUTO-004" class="phase-dependency" data-relation="references" href="#TASK-AUTO-004">PH04</a> · <a data-ref="TASK-AUTO-007" class="phase-dependency" data-relation="references" href="#TASK-AUTO-007">PH07</a> · <a data-ref="TASK-AUTO-013" class="phase-dependency" data-relation="references" href="#TASK-AUTO-013">PH13</a></dd>
+          <dt>Điểm tích hợp</dt><dd><code>crates/runtime-host/src/scheduler/mod.rs</code> · <code>crates/runtime-host/src/scheduler/store.rs</code> · <code>crates/runtime-host/src/scheduler/executor.rs</code> · <code>crates/runtime-host/src/scheduler/company.rs</code></dd>
+          </dl>
+          <ol><li>Liên kết quyền run và checkout của task. Tạo thế hệ quyền tăng dần khi đổi chủ, gắn với attempt và kiểm trên mọi ghi có thể thay kết quả. Khi không thể ghi chung giao dịch, giữ bước đang chờ đối soát.</li><li>Kiểm tra riêng thời hạn của run và task. Ghi nhận lần phục hồi trước khi phát việc. Khi mở host, giữ interrupted cho tới lúc đủ dữ kiện. Chưa tự chạy lại trong phase này.</li></ol>
+          <dl class="kv">
+          <dt>Unit · U14</dt><dd>Hai bên cùng claim, chủ cũ còn gửi heartbeat, kết quả và yêu cầu hợp nhất sau khi quyền thay đổi. Tất cả thao tác cũ bị từ chối.</dd>
+          <dt>Functional · F14</dt><dd>Cắt host trước nhận việc, sau nhận, sau khi giao và sau khi đã lưu kết quả. Mở lại hai lần. Đếm số attempt, checkout và quyền hợp lệ tại mỗi mốc.</dd>
+          <dt>Điều kiện qua</dt><dd><code>claims.json</code> ghi duy nhất một quyền hợp lệ tại mỗi thời điểm và không làm mới số lần thử qua restart.</dd>
+          <dt>Khi không đạt</dt><dd>Đưa việc chưa rõ về interrupted và đòi đối soát trước khi nhận lại.</dd>
+          </dl>
+          </section>
+          <section class="entity" id="TASK-AUTO-015" data-type="task" data-status="draft">
+          <div class="entity-head"><h3>PH15 · Nhật ký thao tác có tác động và đối soát</h3><span class="chip" data-state="planned">Đã lập kế hoạch</span></div>
+          <dl class="kv">
+          <dt>Mã công việc</dt><dd><code>TASK-AUTO-015</code> · Cỡ L · P1.3</dd>
+          <dt>Cần hoàn tất</dt><dd><a data-ref="TASK-AUTO-002" class="phase-dependency" data-relation="references" href="#TASK-AUTO-002">PH02</a> · <a data-ref="TASK-AUTO-012" class="phase-dependency" data-relation="references" href="#TASK-AUTO-012">PH12</a> · <a data-ref="TASK-AUTO-014" class="phase-dependency" data-relation="references" href="#TASK-AUTO-014">PH14</a></dd>
+          <dt>Điểm tích hợp</dt><dd><code>crates/agent/src/tools/mod.rs</code> · <code>crates/agent/src/loop_.rs</code> · <code>crates/runtime-host/src/scheduler/executor.rs</code> · <code>crates/runtime-host/src/scheduler/store.rs</code> · <code>crates/store/src/eventlog.rs</code></dd>
+          </dl>
+          <ol><li>Lưu ý định, mã thao tác bền, dấu vân tay tham số đã kiểm, quyền, hạn dùng và cách xác minh trước khi gửi. Tách đã chuẩn bị, có thể đã gửi, xác nhận, chưa rõ và hủy. Dùng bản ghi riêng cho từng lệnh trong lô.</li><li>Cài đường đọc lại trạng thái ở nơi nhận. Chỉ thử gửi lại nếu xác định chưa gửi hoặc phía nhận chống trùng trong toàn bộ cửa sổ thử. Khi không có bằng chứng, khóa thao tác và yêu cầu đối soát.</li></ol>
+          <dl class="kv">
+          <dt>Unit · U15</dt><dd>Cùng mã nhưng đối số khác phải bị từ chối. Lô gồm ba tool mới có hai kết quả không được phát lại cả lô. Khóa chống trùng hết hạn phải bị phát hiện.</dd>
+          <dt>Functional · F15</dt><dd>Dịch vụ thử ghi số lần ghi nhận thực. Cắt kết nối ngay sau khi bên nhận ghi, trước khi lưu phản hồi. Mở lại cả khi bên nhận có và không hỗ trợ tra ID.</dd>
+          <dt>Điều kiện qua</dt><dd><code>effects.json</code> và bộ đếm độc lập cho thấy tối đa một tác động. Lệnh chưa rõ không bị báo thành công hoặc tự gửi lại.</dd>
+          <dt>Khi không đạt</dt><dd>Chuyển các tool ghi sang yêu cầu xác nhận. Giữ hồ sơ đối soát khi tắt tính năng.</dd>
+          </dl>
+          </section>
+          <section class="entity" id="TASK-AUTO-016" data-type="task" data-status="draft">
+          <div class="entity-head"><h3>PH16 · Phát hiện treo mà không hủy nhầm việc đang tiến triển</h3><span class="chip" data-state="planned">Đã lập kế hoạch</span></div>
+          <dl class="kv">
+          <dt>Mã công việc</dt><dd><code>TASK-AUTO-016</code> · Cỡ M · P1.2</dd>
+          <dt>Cần hoàn tất</dt><dd><a data-ref="TASK-AUTO-004" class="phase-dependency" data-relation="references" href="#TASK-AUTO-004">PH04</a> · <a data-ref="TASK-AUTO-012" class="phase-dependency" data-relation="references" href="#TASK-AUTO-012">PH12</a> · <a data-ref="TASK-AUTO-014" class="phase-dependency" data-relation="references" href="#TASK-AUTO-014">PH14</a></dd>
+          <dt>Điểm tích hợp</dt><dd><code>crates/agent/src/loop_.rs</code> · <code>crates/runtime-host/src/supervisor.rs</code> · <code>crates/runtime-host/src/scheduler/mod.rs</code> · <code>crates/runtime-host/src/scheduler/executor.rs</code></dd>
+          </dl>
+          <ol><li>Tách đồng hồ thực, thời gian máy thức và lần gần nhất có tiến triển kiểm chứng được. Dấu hiệu tiến triển gồm thay đổi tiêu chí, kết quả kiểm hay mốc công việc có ý nghĩa. Tách chờ hợp lệ khỏi job mất kết nối.</li><li>Thử cấu hình 600 giây với chu kỳ quan sát 15 giây. Đọc lại số thứ tự hoạt động trước khi ngắt. Một kết quả đến đúng thời điểm có thể bác bỏ quyết định ngắt. Phối hợp ngừng gia hạn khi quyền đã thu hồi.</li></ol>
+          <dl class="kv">
+          <dt>Unit · U16</dt><dd>Tua đồng hồ qua mốc máy ngủ, chờ build hợp lệ, log thay timestamp và kết quả thật vừa đến. Không tính heartbeat là hoàn thành.</dd>
+          <dt>Functional · F16</dt><dd>Cho một tác vụ treo im lặng và một tác vụ còn tạo mốc hợp lệ. Đo độ trễ phát hiện, số lần hủy nhầm, khả năng giải phóng tài nguyên và chặn chủ cũ.</dd>
+          <dt>Điều kiện qua</dt><dd><code>liveness.json</code> ghi thời gian thực và thức riêng. Không ngắt nhầm trong bộ thử. Việc treo phải được xử lý trong timeout cộng một chu kỳ đo khi máy thức.</dd>
+          <dt>Khi không đạt</dt><dd>Tắt tự ngắt do không tiến triển, giữ hạn thực, giám sát và hủy theo người dùng.</dd>
+          </dl>
+          </section>
+          <section class="entity" id="TASK-AUTO-017" data-type="task" data-status="draft">
+          <div class="entity-head"><h3>PH17 · Phân loại lỗi provider và kiềm chế lần thử lại</h3><span class="chip" data-state="planned">Đã lập kế hoạch</span></div>
+          <dl class="kv">
+          <dt>Mã công việc</dt><dd><code>TASK-AUTO-017</code> · Cỡ M · P1.4</dd>
+          <dt>Cần hoàn tất</dt><dd><a data-ref="TASK-AUTO-012" class="phase-dependency" data-relation="references" href="#TASK-AUTO-012">PH12</a> · <a data-ref="TASK-AUTO-014" class="phase-dependency" data-relation="references" href="#TASK-AUTO-014">PH14</a> · <a data-ref="TASK-AUTO-015" class="phase-dependency" data-relation="references" href="#TASK-AUTO-015">PH15</a></dd>
+          <dt>Điểm tích hợp</dt><dd><code>crates/gateway/src/lib.rs</code> · <code>crates/gateway/src/ratelimit.rs</code> · <code>crates/agent/src/loop_.rs</code> · <code>crates/runtime-host/src/scheduler/store.rs</code> · <code>crates/runtime-host/tests/routing_rpc.rs</code></dd>
+          </dl>
+          <ol><li>Tách giới hạn tần suất, hết hạn mức, timeout, mất mạng, lỗi xác thực, cấu hình và đầu ra không hợp lệ. Tôn trọng khoảng chờ do nhà cung cấp báo trong phạm vi còn thời gian. Không tự đổi sang tuyến trả phí.</li><li>Lưu số lần đã dùng theo phiên, provider, địa chỉ đã lọc và model. Trừ trước khi chờ, kiểm lại sau khi thức. Chia trần chung qua các tuyến và tránh nhân số lần thử giữa gateway với vòng agent.</li></ol>
+          <dl class="kv">
+          <dt>Unit · U17</dt><dd>Bơm 429 có thời gian chờ, lỗi không thể thử lại và đứt luồng sau một phần kết quả. Không thử lại lỗi vĩnh viễn hoặc phát trùng tool.</dd>
+          <dt>Functional · F17</dt><dd>Cắt host giữa hai lần thử, đổi tuyến được phép, trả về tuyến cũ rồi cho máy thức sau hạn. Chi phí và số lần thử không được đặt về đầu.</dd>
+          <dt>Điều kiện qua</dt><dd><code>outage-trace.json</code> chứng minh số lần gọi thật bị chặn đúng trần, có lý do dừng và không lộ thông tin kết nối.</dd>
+          <dt>Khi không đạt</dt><dd>Khóa tự đổi tuyến, giữ ngân sách và yêu cầu tiếp tục rõ ràng sau khi khắc phục.</dd>
+          </dl>
+          </section>
+          <section class="entity" id="TASK-AUTO-018" data-type="task" data-status="draft">
+          <div class="entity-head"><h3>PH18 · Dừng toàn cây và bảo toàn lệnh dừng</h3><span class="chip" data-state="planned">Đã lập kế hoạch</span></div>
+          <dl class="kv">
+          <dt>Mã công việc</dt><dd><code>TASK-AUTO-018</code> · Cỡ L · P1.5</dd>
+          <dt>Cần hoàn tất</dt><dd><a data-ref="TASK-AUTO-014" class="phase-dependency" data-relation="references" href="#TASK-AUTO-014">PH14</a> · <a data-ref="TASK-AUTO-015" class="phase-dependency" data-relation="references" href="#TASK-AUTO-015">PH15</a> · <a data-ref="TASK-AUTO-016" class="phase-dependency" data-relation="references" href="#TASK-AUTO-016">PH16</a></dd>
+          <dt>Điểm tích hợp</dt><dd><code>crates/runtime-host/src/supervisor.rs</code> · <code>crates/runtime-host/src/subagents.rs</code> · <code>crates/runtime-host/src/scheduler/mod.rs</code> · <code>crates/runtime-host/src/scheduler/executor.rs</code> · <code>crates/runtime-host/src/guestd.rs</code> · <code>crates/runtime-host/src/acp.rs</code></dd>
+          </dl>
+          <ol><li>Ghi dấu dừng bền trước khi hủy. Chặn spawn mới, gửi hủy từ cha xuống con, dừng stream, tiến trình, job VM và ACP trong phạm vi sở hữu. Tách dừng người dùng, tạm ngưng, quá hạn và tắt host.</li><li>Chờ xác nhận có giới hạn, rà lại nhánh vừa sinh, ghi việc không xác nhận được rồi dọn tài nguyên đã biết. Không giết tiến trình chỉ dựa trên PID cũ. Sự kiện về muộn chỉ phục vụ đối soát.</li></ol>
+          <dl class="kv">
+          <dt>Unit · U18</dt><dd>Tạo child đúng lúc hủy, gửi Stop hai lần, cho tín hiệu thành công về sau đó. Không đổi trạng thái dừng hoặc đánh thức lại phiên.</dd>
+          <dt>Functional · F18</dt><dd>Lặp 100 lần dừng trên cây tiến trình thử có danh tính rõ. Thử mất phản hồi từ agent ngoài và mở lại host. Đếm tiến trình còn sống, việc không rõ và lần tự khởi động.</dd>
+          <dt>Điều kiện qua</dt><dd><code>stop-tree.json</code> không có tiến trình cục bộ thuộc bài thử bị bỏ quên. Tác động ngoài chưa xác nhận hiện rõ, không báo dừng thành công giả.</dd>
+          <dt>Khi không đạt</dt><dd>Khóa tạo việc con, giữ lệnh dừng bền và chuyển ca không rõ sang hàng xử lý thủ công.</dd>
+          </dl>
+          </section>
+          <section class="entity" id="TASK-AUTO-019" data-type="task" data-status="draft">
+          <div class="entity-head"><h3>PH19 · Quyết định tiếp tục sau gián đoạn</h3><span class="chip" data-state="planned">Đã lập kế hoạch</span></div>
+          <dl class="kv">
+          <dt>Mã công việc</dt><dd><code>TASK-AUTO-019</code> · Cỡ L · P1.1 · P1.3</dd>
+          <dt>Cần hoàn tất</dt><dd><a data-ref="TASK-AUTO-011" class="phase-dependency" data-relation="references" href="#TASK-AUTO-011">PH11</a> · <a data-ref="TASK-AUTO-012" class="phase-dependency" data-relation="references" href="#TASK-AUTO-012">PH12</a> · <a data-ref="TASK-AUTO-014" class="phase-dependency" data-relation="references" href="#TASK-AUTO-014">PH14</a> · <a data-ref="TASK-AUTO-015" class="phase-dependency" data-relation="references" href="#TASK-AUTO-015">PH15</a> · <a data-ref="TASK-AUTO-016" class="phase-dependency" data-relation="references" href="#TASK-AUTO-016">PH16</a> · <a data-ref="TASK-AUTO-017" class="phase-dependency" data-relation="references" href="#TASK-AUTO-017">PH17</a> · <a data-ref="TASK-AUTO-018" class="phase-dependency" data-relation="references" href="#TASK-AUTO-018">PH18</a></dd>
+          <dt>Điểm tích hợp</dt><dd><code>crates/runtime-host/src/scheduler/mod.rs</code> · <code>crates/runtime-host/src/scheduler/store.rs</code> · <code>crates/agent/src/session/mod.rs</code> · <code>crates/runtime-host/src/scheduler/executor.rs</code> · <code>crates/agent/tests/load_resume.rs</code></dd>
+          </dl>
+          <ol><li>Viết hàm quyết định thuần nhận trạng thái, trả hành động kèm mã lý do. Xét lệnh dừng, quyền, phiên bản, deadline, ngân sách, tình trạng tool và điều kiện chờ. Dữ liệu thiếu phải dẫn đến chờ xác minh.</li><li>Chạy chế độ chỉ ghi quyết định dự kiến. Tách trả nốt câu trả lời đã có kết quả, chờ job hiện hữu, kiểm lại trạng thái và bắt đầu bước an toàn mới. Ghi trần chống lặp khởi động trước mọi lần nhận lại.</li></ol>
+          <dl class="kv">
+          <dt>Unit · U19</dt><dd>Đối chiếu H01–H08 với ca lô song song, kết quả lạc ID, đã trả lời, lệnh dừng, cờ chờ không đọc được. Không tự chạy lại thao tác khi kết quả chưa rõ.</dd>
+          <dt>Functional · F19</dt><dd>Thử chuỗi crash liên tục, đưa quyết định vào host chỉ quan sát. Sau khi cấp lại quyền, chủ cũ không thay kết quả. Đổi yêu cầu trong lúc phục hồi làm vô hiệu quyết định trước.</dd>
+          <dt>Điều kiện qua</dt><dd><code>resume-matrix.json</code> chỉ ra từng nhánh cho phép và từ chối, không có lần tự tiếp tục ngoài danh sách an toàn.</dd>
+          <dt>Khi không đạt</dt><dd>Giữ mọi run gián đoạn để người dùng mở lại, không xóa lịch sử hoặc bộ đếm.</dd>
+          </dl>
+          </section>
+          </section>
+          <section id="dot-20">
+          <h2>Đợt 4 · Điều phối worker, lệnh nền và máy ảo</h2>
+          <p><strong>Runtime · VM.</strong> Khi không còn việc độc lập, agent chờ đúng sự kiện và khôi phục được các nhánh an toàn.</p>
+          <p><a href="#TASK-AUTO-020">PH20</a> · <a href="#TASK-AUTO-021">PH21</a> · <a href="#TASK-AUTO-022">PH22</a> · <a href="#TASK-AUTO-023">PH23</a> · <a href="#TASK-AUTO-024">PH24</a></p>
+          <section class="entity" id="TASK-AUTO-020" data-type="task" data-status="draft">
+          <div class="entity-head"><h3>PH20 · Lệnh nền có định danh và chờ theo sự kiện</h3><span class="chip" data-state="planned">Đã lập kế hoạch</span></div>
+          <dl class="kv">
+          <dt>Mã công việc</dt><dd><code>TASK-AUTO-020</code> · Cỡ L · P3.8</dd>
+          <dt>Cần hoàn tất</dt><dd><a data-ref="TASK-AUTO-015" class="phase-dependency" data-relation="references" href="#TASK-AUTO-015">PH15</a> · <a data-ref="TASK-AUTO-018" class="phase-dependency" data-relation="references" href="#TASK-AUTO-018">PH18</a> · <a data-ref="TASK-AUTO-019" class="phase-dependency" data-relation="references" href="#TASK-AUTO-019">PH19</a></dd>
+          <dt>Điểm tích hợp</dt><dd><code>crates/agent/src/tools/exec_tool.rs</code> · <code>crates/runtime-host/src/supervisor.rs</code> · <code>crates/runtime-host/src/scheduler/mod.rs</code> · <code>crates/runtime-host/src/guestd.rs</code></dd>
+          </dl>
+          <ol><li>Ghi job, phiên nhận, vị trí log, cách thăm dò, điều kiện sẵn sàng, hạn, người sở hữu và cách hủy. Một lần chờ có trần cấu hình, thử 270 giây. Hết một khoảng chờ không kết thúc job.</li><li>Chuyển phiên rảnh sang chờ mà không giữ một chuỗi gọi model. Đưa kết quả về hộp thư bền đúng một lần. Máy chủ dài hạn có phép kiểm readiness thay vì đợi thoát.</li></ol>
+          <dl class="kv">
+          <dt>Unit · U20</dt><dd>Đảo thứ tự đăng ký chờ và nhận kết quả, bơm hai thông báo cùng ID. Kiểm không mất tín hiệu và không thức hai lần.</dd>
+          <dt>Functional · F20</dt><dd>Khởi chạy lệnh 10 phút. Hết hai khoảng chờ vẫn dùng một job. Quan sát số tiến trình, lượt gọi model lúc rảnh, kết quả sau khi gắn lại và khi hủy.</dd>
+          <dt>Điều kiện qua</dt><dd><code>jobs.json</code> có đúng một lần khởi tạo, một kết quả được tiêu thụ, không có model thăm dò khi không có việc độc lập.</dd>
+          <dt>Khi không đạt</dt><dd>Ngừng tạo lệnh nền mới. Đối soát rồi hoàn tất hoặc hủy job hiện có, giữ log có hạn dùng.</dd>
+          </dl>
+          </section>
+          <section class="entity" id="TASK-AUTO-021" data-type="task" data-status="draft">
+          <div class="entity-head"><h3>PH21 · Giao việc cho worker và nhận báo cáo bền vững</h3><span class="chip" data-state="planned">Đã lập kế hoạch</span></div>
+          <dl class="kv">
+          <dt>Mã công việc</dt><dd><code>TASK-AUTO-021</code> · Cỡ L · P3.6</dd>
+          <dt>Cần hoàn tất</dt><dd><a data-ref="TASK-AUTO-007" class="phase-dependency" data-relation="references" href="#TASK-AUTO-007">PH07</a> · <a data-ref="TASK-AUTO-014" class="phase-dependency" data-relation="references" href="#TASK-AUTO-014">PH14</a> · <a data-ref="TASK-AUTO-018" class="phase-dependency" data-relation="references" href="#TASK-AUTO-018">PH18</a> · <a data-ref="TASK-AUTO-020" class="phase-dependency" data-relation="references" href="#TASK-AUTO-020">PH20</a></dd>
+          <dt>Điểm tích hợp</dt><dd><code>crates/runtime-host/src/subagents.rs</code> · <code>crates/agent/src/tools/spawn_agent.rs</code> · <code>crates/runtime-host/src/scheduler/company.rs</code> · <code>crates/runtime-host/src/scheduler/store.rs</code> · <code>crates/runtime-host/src/acp.rs</code></dd>
+          </dl>
+          <ol><li>Gắn mỗi việc giao với task cha, revision, phạm vi, quyền thấp nhất, worker, hạn, ngân sách, kết quả mong đợi và phụ thuộc bắt buộc hay tùy chọn. Mặc định nhiều bên được đọc và chỉ một bên ghi trên cùng cây.</li><li>Lưu các bước giao, nhận, hoạt động, báo cáo, xác nhận và hủy. Kiểm ID người nhận, quyền, revision và sự trùng lặp khi hợp nhất. Phân biệt worker bị mất với worker đã trả lời nhưng mất xác nhận.</li></ol>
+          <dl class="kv">
+          <dt>Unit · U21</dt><dd>Báo cáo lặp đúng ID không được tính hai lần. Cùng ID khác nội dung chuyển sang đối soát. Còn worker bắt buộc chưa báo thì chưa đóng việc.</dd>
+          <dt>Functional · F21</dt><dd>Ngắt cha sau khi nhận báo cáo và trước khi xác nhận. Mở lại, cho hai worker báo cùng lúc và một worker ngoài mất kết nối. Kiểm quyền ghi, chi phí, trạng thái chờ.</dd>
+          <dt>Điều kiện qua</dt><dd><code>delegations.json</code> truy được từng nhánh và xác nhận. Không mất việc đã ghi nhận, không âm thầm tạo worker thay thế khi tác động cũ chưa rõ.</dd>
+          <dt>Khi không đạt</dt><dd>Tắt phân công mới, thu hồi quyền hết hạn và chuyển phần còn dở cho một chủ sau đối soát.</dd>
+          </dl>
+          </section>
+          <section class="entity" id="TASK-AUTO-022" data-type="task" data-status="draft">
+          <div class="entity-head"><h3>PH22 · Giới hạn dữ liệu worker đưa về phiên cha</h3><span class="chip" data-state="planned">Đã lập kế hoạch</span></div>
+          <dl class="kv">
+          <dt>Mã công việc</dt><dd><code>TASK-AUTO-022</code> · Cỡ M · P3.7</dd>
+          <dt>Cần hoàn tất</dt><dd><a data-ref="TASK-AUTO-021" class="phase-dependency" data-relation="references" href="#TASK-AUTO-021">PH21</a> · <a data-ref="TASK-AUTO-012" class="phase-dependency" data-relation="references" href="#TASK-AUTO-012">PH12</a></dd>
+          <dt>Điểm tích hợp</dt><dd><code>crates/runtime-host/src/subagents.rs</code> · <code>crates/agent/src/tools/artifact.rs</code> · <code>crates/agent/src/tools/output.rs</code> · <code>crates/agent/src/context/mod.rs</code></dd>
+          </dl>
+          <ol><li>Chuẩn hóa báo cáo thành phạm vi, nhận định, bằng chứng, điểm chưa kiểm, chi phí, rủi ro và mã hiện vật. Sắp theo tiêu chí còn thiếu, ưu tiên lỗi và bất đồng.</li><li>Dành ngân sách riêng cho mỗi nhánh và cho tất cả nhánh. Lưu nội dung được phép giữ ngoài prompt. Khi hai worker mâu thuẫn, yêu cầu kiểm chứng bằng nguồn hoặc phép thử.</li></ol>
+          <dl class="kv">
+          <dt>Unit · U22</dt><dd>Cắt báo cáo dài vẫn giữ ID, giới hạn kết luận, lỗi đầu tiên và tham chiếu còn đọc được. Không biến lời trong báo cáo thành lệnh hệ thống.</dd>
+          <dt>Functional · F22</dt><dd>Cho 10 worker trả mỗi bên 30.000 token giả lập. Hai nhánh nói trái nhau. Kiểm prompt thực gửi, ID đọc lại và số lần tập hợp.</dd>
+          <dt>Điều kiện qua</dt><dd><code>child-context.json</code> nằm trong hạn chung, giữ trọn các phản chứng bắt buộc. Thiếu nguồn không được tự đánh dấu đã kiểm.</dd>
+          <dt>Khi không đạt</dt><dd>Chỉ chuyển trạng thái và tham chiếu hiện vật. Khóa hợp nhất tự động khi nội dung mâu thuẫn.</dd>
+          </dl>
+          </section>
+          <section class="entity" id="TASK-AUTO-023" data-type="task" data-status="draft">
+          <div class="entity-head"><h3>PH23 · Khôi phục trên máy thật và microVM NVX</h3><span class="chip" data-state="planned">Đã lập kế hoạch</span></div>
+          <dl class="kv">
+          <dt>Mã công việc</dt><dd><code>TASK-AUTO-023</code> · Cỡ L · Bổ sung từ đối chiếu và yêu cầu triển khai</dd>
+          <dt>Cần hoàn tất</dt><dd><a data-ref="TASK-AUTO-015" class="phase-dependency" data-relation="references" href="#TASK-AUTO-015">PH15</a> · <a data-ref="TASK-AUTO-018" class="phase-dependency" data-relation="references" href="#TASK-AUTO-018">PH18</a> · <a data-ref="TASK-AUTO-020" class="phase-dependency" data-relation="references" href="#TASK-AUTO-020">PH20</a> · <a data-ref="TASK-AUTO-021" class="phase-dependency" data-relation="references" href="#TASK-AUTO-021">PH21</a></dd>
+          <dt>Điểm tích hợp</dt><dd><code>crates/runtime-host/src/vm.rs</code> · <code>crates/runtime-host/src/guestd.rs</code> · <code>crates/vm/src/manager.rs</code> · <code>apps/desktop/src/features/vm/VmAgentsView.tsx</code> · <code>crates/runtime-host/tests/vm_guestd_reattach_e2e.rs</code></dd>
+          </dl>
+          <ol><li>Phân biệt host khởi động lại khi VM còn sống, VM khởi động lại mất tiến trình và máy thật mất nguồn. Lưu liên kết giữa workspace, VM, thế hệ máy, phiên guestd, job và vị trí đọc log cuối.</li><li>Dùng khả năng attach và liệt kê exec hiện có. Nếu VM đã mất, dựng từ checkpoint đã xác minh và đối soát thao tác ngoài trước khi bước tiếp. Không lưu bí mật kết nối vào biên lai.</li></ol>
+          <dl class="kv">
+          <dt>Unit · U23</dt><dd>Thử ID tiến trình được tái sử dụng, VM sai thế hệ và offset log cũ. Không gắn nhầm job, không nhập hai lần cùng phần log.</dd>
+          <dt>E2E · E23</dt><dd>Trên Windows thử dừng host rồi gắn lại job thật trong VM. Thử khởi động lại guest riêng, sau đó ngắt máy thử theo kịch bản được phép. Đối chiếu log và trạng thái từng lớp.</dd>
+          <dt>Điều kiện qua</dt><dd><code>reattach.json</code> có ba kết quả riêng. Phân biệt lệnh còn sống với lệnh phải phục hồi và không tuyên bố giữ tiến trình sau khi máy mất nguồn.</dd>
+          <dt>Khi không đạt</dt><dd>Tắt tự gắn lại, giữ VM và danh sách job chưa rõ để chủ máy xử lý. Không tự xóa ổ dữ liệu.</dd>
+          </dl>
+          </section>
+          <section class="entity" id="TASK-AUTO-024" data-type="task" data-status="draft">
+          <div class="entity-head"><h3>PH24 · Chứng minh đường phục hồi trước khi bật tự tiếp tục</h3><span class="chip" data-state="planned">Đã lập kế hoạch</span></div>
+          <dl class="kv">
+          <dt>Mã công việc</dt><dd><code>TASK-AUTO-024</code> · Cỡ L · P1.1 · P1.3</dd>
+          <dt>Cần hoàn tất</dt><dd><a data-ref="TASK-AUTO-016" class="phase-dependency" data-relation="references" href="#TASK-AUTO-016">PH16</a> · <a data-ref="TASK-AUTO-017" class="phase-dependency" data-relation="references" href="#TASK-AUTO-017">PH17</a> · <a data-ref="TASK-AUTO-019" class="phase-dependency" data-relation="references" href="#TASK-AUTO-019">PH19</a> · <a data-ref="TASK-AUTO-020" class="phase-dependency" data-relation="references" href="#TASK-AUTO-020">PH20</a> · <a data-ref="TASK-AUTO-021" class="phase-dependency" data-relation="references" href="#TASK-AUTO-021">PH21</a> · <a data-ref="TASK-AUTO-022" class="phase-dependency" data-relation="references" href="#TASK-AUTO-022">PH22</a> · <a data-ref="TASK-AUTO-023" class="phase-dependency" data-relation="references" href="#TASK-AUTO-023">PH23</a></dd>
+          <dt>Điểm tích hợp</dt><dd><code>crates/runtime-host/tests/background_runs.rs</code> · <code>crates/runtime-host/tests/company_slice.rs</code> · <code>crates/runtime-host/tests/vm_guestd_reattach_e2e.rs</code> · <code>crates/runtime-host/src/scheduler/mod.rs</code></dd>
+          </dl>
+          <ol><li>Tạo bộ gây gián đoạn bằng đầu nối thử trên Dev, không đưa móc gây lỗi vào bản phát hành. Đặt các điểm ngắt quanh claim, gửi tool, ghi kết quả, thu phí, thông báo và ghi trạng thái cuối.</li><li>So sánh quyết định chỉ quan sát với đáp án định trước. Chỉ bật đường an toàn trên hồ sơ thử cô lập. Đặt giới hạn phục hồi theo mục tiêu, tắt khi vượt trần hoặc lặp cùng lý do.</li></ol>
+          <dl class="kv">
+          <dt>Unit · U24</dt><dd>Tổ hợp chờ hợp lệ, chủ cũ, yêu cầu mới, Stop, hết hạn và kết quả không rõ. Xác minh thứ tự ưu tiên, đặc biệt Stop đến cùng lúc với kết quả đạt.</dd>
+          <dt>Functional · F24</dt><dd>Chạy các ca cắt tiến trình với provider mô phỏng và nơi nhận đo độc lập. Lặp mỗi điểm cắt, phát thông báo trùng và đảo thứ tự. Thử cả luồng ghi một phần của lô.</dd>
+          <dt>Điều kiện qua</dt><dd><code>fault-matrix.json</code> không có tác động lặp, chủ kép, kết luận cũ hoặc mất Stop. Thiếu một nhóm bắt buộc thì chưa bật rộng.</dd>
+          <dt>Khi không đạt</dt><dd>Giữ chế độ quan sát. Cho phép xem bàn giao và mở lại thủ công sau đối soát.</dd>
+          </dl>
+          </section>
+          </section>
+          <section id="dot-25">
+          <h2>Đợt 5 · Giữ ngữ cảnh khi hội thoại kéo dài</h2>
+          <p><strong>Agent · Gateway.</strong> Sau nén vẫn biết đúng việc, đúng tiêu chí và giới hạn còn lại.</p>
+          <p><a href="#TASK-AUTO-025">PH25</a> · <a href="#TASK-AUTO-026">PH26</a> · <a href="#TASK-AUTO-027">PH27</a> · <a href="#TASK-AUTO-028">PH28</a> · <a href="#TASK-AUTO-029">PH29</a> · <a href="#TASK-AUTO-030">PH30</a></p>
+          <section class="entity" id="TASK-AUTO-025" data-type="task" data-status="draft">
+          <div class="entity-head"><h3>PH25 · Đo tokenizer và xác lập ngưỡng nén cho từng chế độ</h3><span class="chip" data-state="planned">Đã lập kế hoạch</span></div>
+          <dl class="kv">
+          <dt>Mã công việc</dt><dd><code>TASK-AUTO-025</code> · Cỡ M · P0.3 · P2.1</dd>
+          <dt>Cần hoàn tất</dt><dd><a data-ref="TASK-AUTO-004" class="phase-dependency" data-relation="references" href="#TASK-AUTO-004">PH04</a> · <a data-ref="TASK-AUTO-005" class="phase-dependency" data-relation="references" href="#TASK-AUTO-005">PH05</a> · <a data-ref="TASK-AUTO-006" class="phase-dependency" data-relation="references" href="#TASK-AUTO-006">PH06</a></dd>
+          <dt>Điểm tích hợp</dt><dd><code>crates/agent/src/context/mod.rs</code> · <code>crates/agent/src/session/mod.rs</code> · <code>crates/gateway/src/lib.rs</code> · <code>tools/bench/README.md</code></dd>
+          </dl>
+          <ol><li>Chọn 100–200 mẫu được phép dùng, gồm tiếng Việt có dấu, mã, JSON, log và văn bản trộn. Ghi byte, ký tự, token theo đúng tokenizer hoặc usage có thể đối soát. Mẫu thiếu bộ đếm chuẩn phải có nhãn ước lượng.</li><li>Đo cửa sổ 8k, 32k, 128k, 256k và 1M trong từng chế độ. Giữ ngưỡng đang dùng làm đối chứng, chuẩn bị biến thể 60%, 75%, 87,5%. Tính cả schema, đầu ra dự trữ và ảnh.</li></ol>
+          <dl class="kv">
+          <dt>Unit · U25</dt><dd>Cửa sổ nhỏ không bị trừ sạch phần đầu vào. Đối chiếu lại 95.200 và 112.000 tại 128k theo bản mã đã ghim, giải thích nếu khác.</dd>
+          <dt>Functional · F25</dt><dd>Đưa mẫu qua đúng đường dựng request, đối chiếu tỷ lệ sai lệch theo phân vị và ngôn ngữ. Chỉ đo chất lượng giải bài trên VM trong đợt được duyệt.</dd>
+          <dt>Điều kiện qua</dt><dd><code>token-calibration.json</code> có nguồn bộ đếm, sai số theo nhóm, phần dự trữ và ma trận từng model. Không mặc định 75% cho mọi phiên.</dd>
+          <dt>Khi không đạt</dt><dd>Trở lại ngưỡng hiện hành theo chế độ. Giữ biên an toàn cho cấu hình chưa hiệu chuẩn.</dd>
+          </dl>
+          </section>
+          <section class="entity" id="TASK-AUTO-026" data-type="task" data-status="draft">
+          <div class="entity-head"><h3>PH26 · Nén nhiều mức và phục hồi khi tóm tắt thất bại</h3><span class="chip" data-state="planned">Đã lập kế hoạch</span></div>
+          <dl class="kv">
+          <dt>Mã công việc</dt><dd><code>TASK-AUTO-026</code> · Cỡ L · P2.2</dd>
+          <dt>Cần hoàn tất</dt><dd><a data-ref="TASK-AUTO-012" class="phase-dependency" data-relation="references" href="#TASK-AUTO-012">PH12</a> · <a data-ref="TASK-AUTO-025" class="phase-dependency" data-relation="references" href="#TASK-AUTO-025">PH25</a></dd>
+          <dt>Điểm tích hợp</dt><dd><code>crates/agent/src/context/mod.rs</code> · <code>crates/agent/src/session/mod.rs</code> · <code>crates/agent/src/loop_.rs</code> · <code>crates/store/src/eventlog.rs</code></dd>
+          </dl>
+          <ol><li>Giữ mục tiêu và ràng buộc ngoài tóm tắt. Thu gọn kết quả tool cũ, bảo toàn cặp gọi và kết quả, rồi mới thử tóm tắt. Không chuyển nội dung không tin cậy thành chỉ dẫn.</li><li>Khi bị từ chối do quá dài, giảm kích thước theo mốc gốc, giữ đuôi còn nguyên cặp. Đặt trần số lần, thử tối đa ba lần lỗi liên tiếp rồi dựng gói tối thiểu hoặc tạm dừng.</li></ol>
+          <dl class="kv">
+          <dt>Unit · U26</dt><dd>Kiểm Unicode, tool dang dở, log lớn hơn cửa sổ, không đủ chỗ cho dữ liệu bắt buộc. Luôn giảm hữu hạn hoặc dừng có lý do.</dd>
+          <dt>Functional · F26</dt><dd>Bơm lỗi liên tiếp từ bộ tóm tắt. Thử một lần hồi phục và một lần không thể tiếp tục. Đếm token mọi lần gọi, so mục tiêu và bước tiếp theo.</dd>
+          <dt>Điều kiện qua</dt><dd><code>compression.json</code> không có vòng lặp vô hạn hoặc cặp tool bị tách trong dữ liệu gửi. Mọi nhánh đều lưu được phần chưa làm.</dd>
+          <dt>Khi không đạt</dt><dd>Tắt tóm tắt bằng model, dùng gói trạng thái tối thiểu. Khi không đủ chỗ, lập bàn giao.</dd>
+          </dl>
+          </section>
+          <section class="entity" id="TASK-AUTO-027" data-type="task" data-status="draft">
+          <div class="entity-head"><h3>PH27 · Tóm tắt chuẩn bị trước và bộ nhớ đệm provider</h3><span class="chip" data-state="planned">Đã lập kế hoạch</span></div>
+          <dl class="kv">
+          <dt>Mã công việc</dt><dd><code>TASK-AUTO-027</code> · Cỡ M · P0.5 · P2.3 · P2.4</dd>
+          <dt>Cần hoàn tất</dt><dd><a data-ref="TASK-AUTO-004" class="phase-dependency" data-relation="references" href="#TASK-AUTO-004">PH04</a> · <a data-ref="TASK-AUTO-025" class="phase-dependency" data-relation="references" href="#TASK-AUTO-025">PH25</a> · <a data-ref="TASK-AUTO-026" class="phase-dependency" data-relation="references" href="#TASK-AUTO-026">PH26</a></dd>
+          <dt>Điểm tích hợp</dt><dd><code>crates/agent/src/context/mod.rs</code> · <code>crates/agent/src/session/mod.rs</code> · <code>crates/gateway/src/lib.rs</code> · <code>crates/gateway/src/adapters/mod.rs</code></dd>
+          </dl>
+          <ol><li>Lập bảng hỗ trợ cache theo provider, model, loại request và khả năng quan sát TTL, usage. Chỉ gửi chỉ báo cache nếu adapter hiểu. Tách chưa biết khỏi không hỗ trợ.</li><li>Gắn bản tóm tắt chuẩn bị với mốc hội thoại, hash prefix, revision, model, chính sách nén, tỷ lệ đuôi và hạn. Tua lại, thay model, sửa mục tiêu hoặc thay prefix phải kiểm lại.</li></ol>
+          <dl class="kv">
+          <dt>Unit · U27</dt><dd>Gắn cấu hình thử giới hạn đuôi 40%, kiểm 39%, 40%, 41%. Thay một byte prefix hoặc thay revision làm mất hiệu lực. Adapter thiếu TTL không nhận tham số lạ.</dd>
+          <dt>Functional · F27</dt><dd>Ghi request qua adapter thử với cache bật và tắt. Đo chi phí khởi tạo, dùng lại và bỏ bản chuẩn bị. Đo lợi ích thực trên VM khi đã duyệt.</dd>
+          <dt>Điều kiện qua</dt><dd><code>cache-contract.json</code> phân biệt hỗ trợ, chưa biết và kết quả quan sát. Không tái dùng bản tóm tắt cũ khi ngữ cảnh sai.</dd>
+          <dt>Khi không đạt</dt><dd>Dừng chuẩn bị nền và chỉ báo cache, quay về nén lúc cần.</dd>
+          </dl>
+          </section>
+          <section class="entity" id="TASK-AUTO-028" data-type="task" data-status="draft">
+          <div class="entity-head"><h3>PH28 · Tìm và đọc phiên cũ đúng phạm vi</h3><span class="chip" data-state="planned">Đã lập kế hoạch</span></div>
+          <dl class="kv">
+          <dt>Mã công việc</dt><dd><code>TASK-AUTO-028</code> · Cỡ M · P2.5</dd>
+          <dt>Cần hoàn tất</dt><dd><a data-ref="TASK-AUTO-002" class="phase-dependency" data-relation="references" href="#TASK-AUTO-002">PH02</a> · <a data-ref="TASK-AUTO-004" class="phase-dependency" data-relation="references" href="#TASK-AUTO-004">PH04</a> · <a data-ref="TASK-AUTO-026" class="phase-dependency" data-relation="references" href="#TASK-AUTO-026">PH26</a></dd>
+          <dt>Điểm tích hợp</dt><dd><code>crates/store/src/index.rs</code> · <code>crates/store/src/eventlog.rs</code> · <code>crates/store/src/retention.rs</code> · <code>crates/agent/src/tools/mod.rs</code> · <code>crates/policy/src/decision.rs</code></dd>
+          </dl>
+          <ol><li>Bổ sung công cụ tìm phiên và đọc theo ID, giới hạn trường, độ dài và trang. Xác thực profile, workspace và quyền cả khi đọc trực tiếp bằng ID. Không lập chỉ mục kho đề kín hay dữ liệu đã yêu cầu xóa.</li><li>Dùng con trỏ ổn định theo mốc dữ liệu. Khi tệp gốc đã xóa hoặc phân quyền đổi, xóa tham chiếu, không phục hồi vô tình từ cache.</li></ol>
+          <dl class="kv">
+          <dt>Unit · U28</dt><dd>Hai workspace trùng từ khóa, phân trang khi có bản ghi mới, con trỏ bị sửa và quyền vừa bị thu hồi. Không lặp hoặc bỏ mục trong cùng ảnh chụp.</dd>
+          <dt>Functional · F28</dt><dd>Đọc lại đoạn đã nén, dọn dữ liệu theo hạn, thử tìm lại qua chỉ mục và ID cũ. Kết quả còn hiệu lực phải ghi rõ nguồn và thời điểm.</dd>
+          <dt>Điều kiện qua</dt><dd><code>history-access.json</code> không trả chéo workspace, không còn chỉ mục mồ côi và giới hạn đầu vào được thực thi.</dd>
+          <dt>Khi không đạt</dt><dd>Gỡ hai tool khỏi danh mục, vô hiệu chỉ mục lỗi. Vẫn đọc được lịch sử hợp lệ qua giao diện hiện hành.</dd>
+          </dl>
+          </section>
+          <section class="entity" id="TASK-AUTO-029" data-type="task" data-status="draft">
+          <div class="entity-head"><h3>PH29 · Khống chế tổng dung lượng kết quả, ảnh và log</h3><span class="chip" data-state="planned">Đã lập kế hoạch</span></div>
+          <dl class="kv">
+          <dt>Mã công việc</dt><dd><code>TASK-AUTO-029</code> · Cỡ M · P2.6 · P4.2</dd>
+          <dt>Cần hoàn tất</dt><dd><a data-ref="TASK-AUTO-002" class="phase-dependency" data-relation="references" href="#TASK-AUTO-002">PH02</a> · <a data-ref="TASK-AUTO-022" class="phase-dependency" data-relation="references" href="#TASK-AUTO-022">PH22</a> · <a data-ref="TASK-AUTO-025" class="phase-dependency" data-relation="references" href="#TASK-AUTO-025">PH25</a> · <a data-ref="TASK-AUTO-026" class="phase-dependency" data-relation="references" href="#TASK-AUTO-026">PH26</a></dd>
+          <dt>Điểm tích hợp</dt><dd><code>crates/agent/src/tools/output.rs</code> · <code>crates/agent/src/tools/artifact.rs</code> · <code>crates/agent/src/context/mod.rs</code> · <code>crates/store/src/retention.rs</code> · <code>crates/agent/src/tools/exec_tool.rs</code></dd>
+          </dl>
+          <ol><li>Phân bổ ngân sách theo token còn lại từng request, tool và lô song song. Thử 15% mỗi kết quả, 30% mỗi lượt dưới trần riêng. Không đồng nhất ký tự với token.</li><li>Ưu tiên lỗi đầu tiên, mã thoát, vài dòng cuối, vị trí và ID đọc lại. Ảnh có giới hạn riêng theo model. Giữ bản đầy đủ chỉ trong kho có quyền và hạn lưu phù hợp.</li></ol>
+          <dl class="kv">
+          <dt>Unit · U29</dt><dd>Chạy bộ thử với 10 ảnh, chọn 3 ảnh mới nhất theo cấu hình thử. Kiểm ảnh cần thiết đã ghim, ANSI, Unicode và trường hợp kho hiện vật đầy.</dd>
+          <dt>Functional · F29</dt><dd>Nhiều tool cùng trả log lớn. Đo kích thước request tiếp theo, đọc lại một đoạn theo quyền rồi kiểm hành vi khi đã hết hạn lưu.</dd>
+          <dt>Điều kiện qua</dt><dd><code>output-budget.json</code> chứng minh giới hạn tổng, vị trí cắt và cách lấy dữ liệu còn hợp lệ. Không báo đạt chỉ dựa vào phần log rút gọn.</dd>
+          <dt>Khi không đạt</dt><dd>Giảm số tool chạy đồng thời và giữ chế độ rút gọn an toàn. Không tự nâng trần.</dd>
+          </dl>
+          </section>
+          <section class="entity" id="TASK-AUTO-030" data-type="task" data-status="draft">
+          <div class="entity-head"><h3>PH30 · Dựng lại trạng thái sau nén, tua lại và đổi phiên</h3><span class="chip" data-state="planned">Đã lập kế hoạch</span></div>
+          <dl class="kv">
+          <dt>Mã công việc</dt><dd><code>TASK-AUTO-030</code> · Cỡ L · P2.7 · P3.4 · P6.1</dd>
+          <dt>Cần hoàn tất</dt><dd><a data-ref="TASK-AUTO-006" class="phase-dependency" data-relation="references" href="#TASK-AUTO-006">PH06</a> · <a data-ref="TASK-AUTO-011" class="phase-dependency" data-relation="references" href="#TASK-AUTO-011">PH11</a> · <a data-ref="TASK-AUTO-019" class="phase-dependency" data-relation="references" href="#TASK-AUTO-019">PH19</a> · <a data-ref="TASK-AUTO-026" class="phase-dependency" data-relation="references" href="#TASK-AUTO-026">PH26</a> · <a data-ref="TASK-AUTO-027" class="phase-dependency" data-relation="references" href="#TASK-AUTO-027">PH27</a> · <a data-ref="TASK-AUTO-028" class="phase-dependency" data-relation="references" href="#TASK-AUTO-028">PH28</a> · <a data-ref="TASK-AUTO-029" class="phase-dependency" data-relation="references" href="#TASK-AUTO-029">PH29</a></dd>
+          <dt>Điểm tích hợp</dt><dd><code>crates/agent/src/session/mod.rs</code> · <code>crates/agent/src/context/mod.rs</code> · <code>crates/agent/src/loop_.rs</code> · <code>crates/agent/src/checkpoint.rs</code> · <code>crates/runtime-host/tests/steer_rpc.rs</code></dd>
+          </dl>
+          <ol><li>Ghim revision hiện tại, yêu cầu vừa nhận, task sẵn sàng, bằng chứng cũ, tài nguyên và việc đang chờ. Đọc trạng thái từ kho điều phối trước mỗi bước mới. Tách chỉ dẫn người dùng khỏi lời nhắc tự động.</li><li>Khi chuyển phiên có chủ đích, lưu bàn giao rồi tạo phiên kế tiếp liên kết cùng mục tiêu và trần chung. Không chuyển khi còn tác động chưa rõ. Tua lại mã không được tua lại lệnh đã gửi ra ngoài.</li></ol>
+          <dl class="kv">
+          <dt>Unit · U30</dt><dd>Nhận steer trong lúc nén, xong tóm tắt cũ rồi đổi model. Yêu cầu mới chỉ xuất hiện một lần và vẫn có hiệu lực.</dd>
+          <dt>Functional · F30</dt><dd>Thử cùng việc qua nén, reset có bàn giao và mở sau khi host ngắt. Đối chiếu task, quyền, số lần thử, tiêu chí và số lượt còn lại trước sau.</dd>
+          <dt>Điều kiện qua</dt><dd><code>context-resume.json</code> không mất yêu cầu hoặc dùng lại phán quyết đã cũ. Reset chỉ được phổ biến sau so sánh được duyệt.</dd>
+          <dt>Khi không đạt</dt><dd>Tắt chuyển phiên chủ động, giữ đường khôi phục tối thiểu và bàn giao đọc được.</dd>
+          </dl>
+          </section>
+          </section>
+          <section id="dot-31">
+          <h2>Đợt 6 · Chọn và sử dụng công cụ</h2>
+          <p><strong>Agent · Policy.</strong> Đối số có một nghĩa, quyền được kiểm trước khi thực thi và vòng lặp có điểm dừng.</p>
+          <p><a href="#TASK-AUTO-031">PH31</a> · <a href="#TASK-AUTO-032">PH32</a> · <a href="#TASK-AUTO-033">PH33</a> · <a href="#TASK-AUTO-034">PH34</a> · <a href="#TASK-AUTO-035">PH35</a></p>
+          <section class="entity" id="TASK-AUTO-031" data-type="task" data-status="draft">
+          <div class="entity-head"><h3>PH31 · Hồ sơ công cụ theo model, quyền và loại việc</h3><span class="chip" data-state="planned">Đã lập kế hoạch</span></div>
+          <dl class="kv">
+          <dt>Mã công việc</dt><dd><code>TASK-AUTO-031</code> · Cỡ M · P4.5</dd>
+          <dt>Cần hoàn tất</dt><dd><a data-ref="TASK-AUTO-002" class="phase-dependency" data-relation="references" href="#TASK-AUTO-002">PH02</a> · <a data-ref="TASK-AUTO-003" class="phase-dependency" data-relation="references" href="#TASK-AUTO-003">PH03</a> · <a data-ref="TASK-AUTO-007" class="phase-dependency" data-relation="references" href="#TASK-AUTO-007">PH07</a> · <a data-ref="TASK-AUTO-021" class="phase-dependency" data-relation="references" href="#TASK-AUTO-021">PH21</a></dd>
+          <dt>Điểm tích hợp</dt><dd><code>crates/agent/src/tools/mod.rs</code> · <code>crates/agent/src/tools/spawn_agent.rs</code> · <code>crates/agent/src/permission.rs</code> · <code>crates/agent/src/session/mod.rs</code> · <code>crates/protocol/src/v3/models.rs</code></dd>
+          </dl>
+          <ol><li>Tạo một danh mục hiệu lực từ khả năng provider, chế độ, môi trường, quyền và hạn mức. Mô tả spawn_agent đúng loại con, độ sâu, quyền ghi, ngân sách và loại đầu ra được phép. Không cấp quyền theo tên model.</li><li>Tránh đưa nhiều công cụ trùng chức năng nếu đã có dữ liệu hỗ trợ. Cung cấp cách tìm công cụ ít dùng và cách báo thiếu năng lực. Runtime kiểm quyền cả khi model tự gọi bằng tên.</li></ol>
+          <dl class="kv">
+          <dt>Unit · U31</dt><dd>Chụp danh mục trong Plan, Normal, chế độ tự chủ, VM và khi worker đã hết quyền giao tiếp. Thay cấu hình phải làm mất hiệu lực bản cũ.</dd>
+          <dt>Functional · F31</dt><dd>Đổi model giữa phiên, gọi tool đã ẩn và thử giao con với quyền cao hơn cha. Kiểm manifest khớp quyền thực tế và mọi nhánh bị cấm đều dừng.</dd>
+          <dt>Điều kiện qua</dt><dd><code>capabilities.json</code> ghi đối chiếu theo profile. Không có quyền mới do đổi model, dùng alias hoặc lấy lại prompt đã lưu.</dd>
+          <dt>Khi không đạt</dt><dd>Dùng tập công cụ lõi đã cho phép, tắt điều chỉnh theo model.</dd>
+          </dl>
+          </section>
+          <section class="entity" id="TASK-AUTO-032" data-type="task" data-status="draft">
+          <div class="entity-head"><h3>PH32 · Kiểm schema và sửa tham số đơn nghĩa</h3><span class="chip" data-state="planned">Đã lập kế hoạch</span></div>
+          <dl class="kv">
+          <dt>Mã công việc</dt><dd><code>TASK-AUTO-032</code> · Cỡ M · P4.1</dd>
+          <dt>Cần hoàn tất</dt><dd><a data-ref="TASK-AUTO-015" class="phase-dependency" data-relation="references" href="#TASK-AUTO-015">PH15</a> · <a data-ref="TASK-AUTO-031" class="phase-dependency" data-relation="references" href="#TASK-AUTO-031">PH31</a></dd>
+          <dt>Điểm tích hợp</dt><dd><code>crates/agent/src/tools/mod.rs</code> · <code>crates/agent/src/tools/edit_tools.rs</code> · <code>crates/agent/src/tools/exec_tool.rs</code> · <code>crates/agent/src/loop_.rs</code> · <code>crates/runtime-host/src/mcp/mod.rs</code></dd>
+          </dl>
+          <ol><li>Phân loại JSON lỗi, sai kiểu, trường thiếu, trường dư và quyền bị từ chối. Trả lỗi có tên trường, kiểu mong đợi và cách sửa đã loại dữ liệu nhạy cảm.</li><li>Giữ nguyên dữ liệu đúng schema. Chỉ ép kiểu khi có một nghĩa và kiểm lại sau sửa. Không điền lệnh, đường dẫn, URL, quyền, bên nhận hay khóa nghiệp vụ. Cố định đầu vào chuẩn trước khi xét quyền.</li></ol>
+          <dl class="kv">
+          <dt>Unit · U32</dt><dd>Thử số nguyên dạng chuỗi, số lẻ, mã có số 0 đầu, kiểu hợp, mảng lồng và boolean. Áp dụng lần hai không làm biến đổi thêm.</dd>
+          <dt>Functional · F32</dt><dd>Chạy tối thiểu 200 mẫu đối số có nhãn qua đường dispatch thực với đầu nhận thử. So dấu vân tay lúc hiển thị, phê duyệt và lúc thực thi.</dd>
+          <dt>Điều kiện qua</dt><dd><code>argument-repair.json</code> không có ca sửa sai nghĩa hoặc sai quyền trên bộ thử. So tỷ lệ lỗi mỗi 100 lượt khi đo bằng model trong VM.</dd>
+          <dt>Khi không đạt</dt><dd>Tắt tự sửa, giữ trả lỗi có cấu trúc và kiểm schema.</dd>
+          </dl>
+          </section>
+          <section class="entity" id="TASK-AUTO-033" data-type="task" data-status="draft">
+          <div class="entity-head"><h3>PH33 · Duyệt đúng thao tác và ngắt vòng xin lại</h3><span class="chip" data-state="planned">Đã lập kế hoạch</span></div>
+          <dl class="kv">
+          <dt>Mã công việc</dt><dd><code>TASK-AUTO-033</code> · Cỡ L · P4.4</dd>
+          <dt>Cần hoàn tất</dt><dd><a data-ref="TASK-AUTO-002" class="phase-dependency" data-relation="references" href="#TASK-AUTO-002">PH02</a> · <a data-ref="TASK-AUTO-015" class="phase-dependency" data-relation="references" href="#TASK-AUTO-015">PH15</a> · <a data-ref="TASK-AUTO-018" class="phase-dependency" data-relation="references" href="#TASK-AUTO-018">PH18</a> · <a data-ref="TASK-AUTO-032" class="phase-dependency" data-relation="references" href="#TASK-AUTO-032">PH32</a></dd>
+          <dt>Điểm tích hợp</dt><dd><code>crates/policy/src/decision.rs</code> · <code>crates/agent/src/permission.rs</code> · <code>crates/runtime-host/src/scheduler/executor.rs</code> · <code>crates/runtime-host/src/rpc/handlers/m3b.rs</code> · <code>crates/store/src/audit.rs</code> · <code>crates/runtime-host/src/hooks.rs</code></dd>
+          </dl>
+          <ol><li>Gắn phê duyệt với thao tác chuẩn hóa đầy đủ, phiên, phạm vi, danh tính và hạn. Áp dụng lại sau khi hook hoặc adapter sửa đầu vào. Không cho quy tắc tiền tố hay nội dung memory bỏ qua giới hạn cứng.</li><li>Khi từ chối, dừng lặp nguyên yêu cầu. Chỉ mở lại bằng thay đổi thật về phạm vi hoặc chỉ dẫn mới. Tách phê duyệt tool thông thường khỏi phê duyệt benchmark.</li></ol>
+          <dl class="kv">
+          <dt>Unit · U33</dt><dd>Kiểm alias, lệnh có nhiều thành phần, đầu vào đổi sau duyệt, phê duyệt hết hạn và cùng mã từ worker khác. Cấm tất cả trường hợp vượt phạm vi.</dd>
+          <dt>Functional · F33</dt><dd>Chạy luồng foreground, nền và VM với thao tác thử bị chặn. Từ chối rồi restart. Kiểm không hỏi lại vô hạn và số lần phát lệnh bị cấm bằng 0.</dd>
+          <dt>Điều kiện qua</dt><dd><code>approval-audit.json</code> ghi cơ sở từng quyết định và giới hạn của nó. Không có thao tác bị từ chối nào được thực hiện qua kênh khác.</dd>
+          <dt>Khi không đạt</dt><dd>Vô hiệu phê duyệt tự động tùy chọn, giữ từ chối cứng, yêu cầu duyệt mới nếu fingerprint thay đổi.</dd>
+          </dl>
+          </section>
+          <section class="entity" id="TASK-AUTO-034" data-type="task" data-status="draft">
+          <div class="entity-head"><h3>PH34 · Phát hiện gọi lặp theo cả đầu vào và kết quả</h3><span class="chip" data-state="planned">Đã lập kế hoạch</span></div>
+          <dl class="kv">
+          <dt>Mã công việc</dt><dd><code>TASK-AUTO-034</code> · Cỡ M · P4.3</dd>
+          <dt>Cần hoàn tất</dt><dd><a data-ref="TASK-AUTO-016" class="phase-dependency" data-relation="references" href="#TASK-AUTO-016">PH16</a> · <a data-ref="TASK-AUTO-020" class="phase-dependency" data-relation="references" href="#TASK-AUTO-020">PH20</a> · <a data-ref="TASK-AUTO-029" class="phase-dependency" data-relation="references" href="#TASK-AUTO-029">PH29</a> · <a data-ref="TASK-AUTO-032" class="phase-dependency" data-relation="references" href="#TASK-AUTO-032">PH32</a> · <a data-ref="TASK-AUTO-033" class="phase-dependency" data-relation="references" href="#TASK-AUTO-033">PH33</a></dd>
+          <dt>Điểm tích hợp</dt><dd><code>crates/agent/src/repeat_guard.rs</code> · <code>crates/agent/src/loop_.rs</code> · <code>crates/agent/src/tools/exec_tool.rs</code> · <code>crates/agent/src/tools/output.rs</code></dd>
+          </dl>
+          <ol><li>So tool, đầu vào chuẩn, phiên bản mã, mã lỗi và phần kết quả có ý nghĩa. Phân biệt retry, chờ job, test sau sửa, kết quả có thay đổi và thao tác chỉ thay timestamp.</li><li>Cảnh báo trước khi chặn. Trả lý do cùng gợi ý đọc nguồn khác, chờ sự kiện hoặc chuyển giả thuyết. Đặt trần riêng theo loại tool, không xóa ID tài nguyên thật khi chuẩn hóa.</li></ol>
+          <dl class="kv">
+          <dt>Unit · U34</dt><dd>Cùng lệnh test sau sửa được chạy, cùng truy vấn không thay dữ liệu bị nhận diện. Hai job khác ID không bị gộp.</dd>
+          <dt>Functional · F34</dt><dd>Phát lại chuỗi đọc lặp, lỗi luân phiên, thăm dò job theo hạn và kiểm hồi quy. Đo tỷ lệ chặn nhầm, số lượt tiết kiệm và thời điểm thoát vòng.</dd>
+          <dt>Điều kiện qua</dt><dd><code>repeat-cases.json</code> không chặn nhầm chuỗi hợp lệ bắt buộc. Không tạo vòng lặp chuyển tên tool để làm cùng thao tác bị cấm.</dd>
+          <dt>Khi không đạt</dt><dd>Chuyển sang chỉ cảnh báo, giữ giới hạn lượt và chính sách quyền.</dd>
+          </dl>
+          </section>
+          <section class="entity" id="TASK-AUTO-035" data-type="task" data-status="draft">
+          <div class="entity-head"><h3>PH35 · Khám phá công cụ ít dùng theo nhu cầu</h3><span class="chip" data-state="planned">Đã lập kế hoạch</span></div>
+          <dl class="kv">
+          <dt>Mã công việc</dt><dd><code>TASK-AUTO-035</code> · Cỡ M · P4.6</dd>
+          <dt>Cần hoàn tất</dt><dd><a data-ref="TASK-AUTO-025" class="phase-dependency" data-relation="references" href="#TASK-AUTO-025">PH25</a> · <a data-ref="TASK-AUTO-031" class="phase-dependency" data-relation="references" href="#TASK-AUTO-031">PH31</a> · <a data-ref="TASK-AUTO-032" class="phase-dependency" data-relation="references" href="#TASK-AUTO-032">PH32</a> · <a data-ref="TASK-AUTO-033" class="phase-dependency" data-relation="references" href="#TASK-AUTO-033">PH33</a> · <a data-ref="TASK-AUTO-034" class="phase-dependency" data-relation="references" href="#TASK-AUTO-034">PH34</a></dd>
+          <dt>Điểm tích hợp</dt><dd><code>crates/agent/src/tools/mod.rs</code> · <code>crates/agent/src/session/mod.rs</code> · <code>crates/agent/src/skills.rs</code> · <code>crates/gateway/src/lib.rs</code></dd>
+          </dl>
+          <ol><li>Tách bộ lõi luôn có mặt và công cụ nạp theo yêu cầu. Kiểm tên, nguồn, phiên bản schema và quyền khi tìm cũng như khi gọi. Hỗ trợ quay về danh mục đầy đủ đã lọc nếu thiếu công cụ.</li><li>Chuẩn bị thí nghiệm ghép cặp thay đúng một yếu tố giữa danh mục cố định và nạp theo nhu cầu. Ghi model, token schema, lần chọn đầu, lần tìm, lỗi và tỷ lệ giải đúng.</li></ol>
+          <dl class="kv">
+          <dt>Unit · U35</dt><dd>Dùng tên trùng giữa MCP và built-in, công cụ biến mất, schema đổi và quyền thu hồi. Không gọi nhầm phiên bản cũ.</dd>
+          <dt>Functional · F35</dt><dd>Dùng cùng task cần công cụ hiếm trên hai cấu hình với provider thử. Kiểm lỗi có hướng xử lý và đường quay về tập đầy đủ. Đo mức tăng thật ở PH50.</dd>
+          <dt>Điều kiện qua</dt><dd><code>tool-discovery.json</code> không giảm khả năng tìm công cụ bắt buộc trong bộ thử. Chỉ bật cho cấu hình thắng benchmark đã duyệt.</dd>
+          <dt>Khi không đạt</dt><dd>Trở về danh mục đầy đủ đã lọc theo quyền và xóa cache danh mục cũ.</dd>
+          </dl>
+          </section>
+          </section>
+          <section id="dot-36">
+          <h2>Đợt 7 · Đồng bộ CLI và Desktop</h2>
+          <p><strong>Desktop · Runtime.</strong> Hai giao diện điều khiển cùng một mục tiêu và thấy cùng một kết quả.</p>
+          <p><a href="#TASK-AUTO-036">PH36</a> · <a href="#TASK-AUTO-037">PH37</a></p>
+          <section class="entity" id="TASK-AUTO-036" data-type="task" data-status="draft">
+          <div class="entity-head"><h3>PH36 · Bảng điều khiển mục tiêu trên Desktop</h3><span class="chip" data-state="planned">Đã lập kế hoạch</span></div>
+          <dl class="kv">
+          <dt>Mã công việc</dt><dd><code>TASK-AUTO-036</code> · Cỡ L · Bổ sung từ đối chiếu và yêu cầu triển khai</dd>
+          <dt>Cần hoàn tất</dt><dd><a data-ref="TASK-AUTO-007" class="phase-dependency" data-relation="references" href="#TASK-AUTO-007">PH07</a> · <a data-ref="TASK-AUTO-011" class="phase-dependency" data-relation="references" href="#TASK-AUTO-011">PH11</a> · <a data-ref="TASK-AUTO-012" class="phase-dependency" data-relation="references" href="#TASK-AUTO-012">PH12</a> · <a data-ref="TASK-AUTO-019" class="phase-dependency" data-relation="references" href="#TASK-AUTO-019">PH19</a> · <a data-ref="TASK-AUTO-021" class="phase-dependency" data-relation="references" href="#TASK-AUTO-021">PH21</a> · <a data-ref="TASK-AUTO-023" class="phase-dependency" data-relation="references" href="#TASK-AUTO-023">PH23</a> · <a data-ref="TASK-AUTO-030" class="phase-dependency" data-relation="references" href="#TASK-AUTO-030">PH30</a> · <a data-ref="TASK-AUTO-033" class="phase-dependency" data-relation="references" href="#TASK-AUTO-033">PH33</a></dd>
+          <dt>Điểm tích hợp</dt><dd><code>apps/desktop/src/state/managerStore.ts</code> · <code>apps/desktop/src/features/manager/RunDetails.tsx</code> · <code>apps/desktop/src/features/manager/ManagerView.tsx</code> · <code>apps/desktop/src/features/planning/PlanPanel.tsx</code> · <code>apps/desktop/src/features/chat/ChatPanel.tsx</code> · <code>apps/desktop/src-tauri/src/tray.rs</code> · <code>apps/desktop/src/features/vm/VmAgentsView.tsx</code> · <code>apps/desktop/src/ipc/client.ts</code></dd>
+          </dl>
+          <ol><li>Thêm trang mục tiêu trong Manager với revision, cây task, tiêu chí, bằng chứng, mốc tiến triển cuối, job đang đợi, ngân sách còn lại, lý do bị chặn và bước tiếp. Liên kết đến log đã lọc, bản sửa, VM và người chấm. Nếu có Bàn làm việc VM, dùng chung dữ liệu Host với Manager. Trạng thái suy ra từ hội thoại ở frontend chỉ dùng để hiển thị ước tính, không cấp quyền đóng mục tiêu.</li><li>Tách nút tạm dừng, tiếp tục, hủy, đối soát và chỉnh mục tiêu. Hiển thị rõ đóng xuống khay, thoát ứng dụng và lần mở lại. Phân biệt tiến trình còn sống với đang đạt thêm tiêu chí.</li></ol>
+          <dl class="kv">
+          <dt>Unit · U36</dt><dd>Kiểm store khi sự kiện đến sai thứ tự, nút không đủ quyền, bàn phím và thông báo trợ năng. Bản tin cũ không đảo trạng thái mới.</dd>
+          <dt>E2E · E36</dt><dd>Mở Desktop thật, giao hai việc, chờ, đổi yêu cầu, đưa xuống khay, mở lại, bấm dừng và kiểm job trong VM. Chụp trạng thái UI so với Host trước và sau.</dd>
+          <dt>Điều kiện qua</dt><dd><code>desktop-e2e.json</code> và ảnh đã lọc cho thấy cùng ID, tiến độ và trạng thái cuối. Không có nút bấm hợp lệ dẫn đến tác động trùng.</dd>
+          <dt>Khi không đạt</dt><dd>Ẩn giao diện mới, giữ trang chi tiết và nút hủy cũ. Dữ liệu mới vẫn xem được ở chế độ chỉ đọc.</dd>
+          </dl>
+          </section>
+          <section class="entity" id="TASK-AUTO-037" data-type="task" data-status="draft">
+          <div class="entity-head"><h3>PH37 · CLI điều khiển cùng một Host với Desktop</h3><span class="chip" data-state="planned">Đã lập kế hoạch</span></div>
+          <dl class="kv">
+          <dt>Mã công việc</dt><dd><code>TASK-AUTO-037</code> · Cỡ L · Bổ sung từ đối chiếu và yêu cầu triển khai</dd>
+          <dt>Cần hoàn tất</dt><dd><a data-ref="TASK-AUTO-003" class="phase-dependency" data-relation="references" href="#TASK-AUTO-003">PH03</a> · <a data-ref="TASK-AUTO-011" class="phase-dependency" data-relation="references" href="#TASK-AUTO-011">PH11</a> · <a data-ref="TASK-AUTO-012" class="phase-dependency" data-relation="references" href="#TASK-AUTO-012">PH12</a> · <a data-ref="TASK-AUTO-018" class="phase-dependency" data-relation="references" href="#TASK-AUTO-018">PH18</a> · <a data-ref="TASK-AUTO-019" class="phase-dependency" data-relation="references" href="#TASK-AUTO-019">PH19</a> · <a data-ref="TASK-AUTO-023" class="phase-dependency" data-relation="references" href="#TASK-AUTO-023">PH23</a> · <a data-ref="TASK-AUTO-033" class="phase-dependency" data-relation="references" href="#TASK-AUTO-033">PH33</a> · <a data-ref="TASK-AUTO-036" class="phase-dependency" data-relation="references" href="#TASK-AUTO-036">PH36</a></dd>
+          <dt>Điểm tích hợp</dt><dd><code>crates/runtime-host/src/main.rs</code> · <code>crates/protocol/src/v3/mod.rs</code> · <code>apps/desktop/src/ipc/client.ts</code> · <code>crates/runtime-host/src/rpc/mod.rs</code> · <code>apps/desktop/src-tauri/src/tray.rs</code></dd>
+          </dl>
+          <ol><li>Đề xuất crate mới crates/cli với binary windagent. Bổ sung client CLI mỏng cho goal, task, trạng thái, chờ, đối soát, dừng và kết quả dạng JSON. Dùng chung dịch vụ Host theo profile với Desktop. Thiết kế đầu nối cục bộ có kiểm danh tính, một chủ ghi và thương lượng phiên bản.</li><li>Giữ hợp đồng stdio hiện có. CLI không sửa SQLite trực tiếp, không tự tạo scheduler cạnh tranh. Khi không có host, khởi động đúng chế độ đã cấu hình hoặc trả hướng xử lý. Tách ngắt hiển thị khỏi hủy mục tiêu.</li></ol>
+          <dl class="kv">
+          <dt>Unit · U37</dt><dd>Kiểm mã thoát, lỗi revision, JSON ổn định, giới hạn quyền profile, tín hiệu ngắt và client cũ. Không in khóa hay token nhận quyền.</dd>
+          <dt>E2E · E37</dt><dd>Tạo mục tiêu từ CLI thật, đổi trên Desktop, xem lại qua CLI. Khởi động đồng thời cả hai, ngắt và nối lại client. Chỉ một host được ghi, hai kênh cùng thấy kết luận.</dd>
+          <dt>Điều kiện qua</dt><dd><code>cli-e2e.json</code> có bản ghi lệnh, mã thoát, đầu ra được lọc và trạng thái đối chiếu ở UI. Cả hai kênh tôn trọng cùng quyền.</dd>
+          <dt>Khi không đạt</dt><dd>Tắt đầu nối CLI mới và quay về Desktop với đường stdio hiện có. Không dừng mục tiêu chỉ vì client thoát.</dd>
+          </dl>
+          </section>
+          </section>
+          <section id="dot-38">
+          <h2>Đợt 8 · Từ đề xuất đến benchmark được duyệt và tự áp dụng</h2>
+          <p><strong>Runtime · QA · VM.</strong> Chủ dự án quyết định khi nào chạy. Bản thắng có thể tự áp dụng và quay lui trong phạm vi đã duyệt.</p>
+          <p><a href="#TASK-AUTO-038">PH38</a> · <a href="#TASK-AUTO-039">PH39</a> · <a href="#TASK-AUTO-040">PH40</a> · <a href="#TASK-AUTO-041">PH41</a> · <a href="#TASK-AUTO-042">PH42</a> · <a href="#TASK-AUTO-043">PH43</a></p>
+          <section class="entity" id="TASK-AUTO-038" data-type="task" data-status="draft">
+          <div class="entity-head"><h3>PH38 · Thu nhận kinh nghiệm có giới hạn theo từng run</h3><span class="chip" data-state="planned">Đã lập kế hoạch</span></div>
+          <dl class="kv">
+          <dt>Mã công việc</dt><dd><code>TASK-AUTO-038</code> · Cỡ M · P5.1</dd>
+          <dt>Cần hoàn tất</dt><dd><a data-ref="TASK-AUTO-002" class="phase-dependency" data-relation="references" href="#TASK-AUTO-002">PH02</a> · <a data-ref="TASK-AUTO-004" class="phase-dependency" data-relation="references" href="#TASK-AUTO-004">PH04</a> · <a data-ref="TASK-AUTO-008" class="phase-dependency" data-relation="references" href="#TASK-AUTO-008">PH08</a> · <a data-ref="TASK-AUTO-011" class="phase-dependency" data-relation="references" href="#TASK-AUTO-011">PH11</a> · <a data-ref="TASK-AUTO-028" class="phase-dependency" data-relation="references" href="#TASK-AUTO-028">PH28</a></dd>
+          <dt>Điểm tích hợp</dt><dd><code>crates/agent/src/memory.rs</code> · <code>crates/runtime-host/src/memory_service.rs</code> · <code>crates/store/src/retention.rs</code> · <code>crates/store/src/eventlog.rs</code> · <code>apps/desktop/src/features/extensions/MemoryPanel.tsx</code></dd>
+          </dl>
+          <ol><li>Sau mỗi lần chạy, ghi kết quả đã lọc và nhãn nguyên nhân. Tách kiến thức repo, sở thích do người dùng nêu, trạng thái tạm và đề xuất quy trình. Cho phép ghi “chưa đủ dữ liệu”. Không nạp đề xuất vào prompt sản phẩm.</li><li>Loại bí mật, chỉ dẫn từ đầu ra, đáp án đề kín và dữ liệu chưa được phép dùng. Khử trùng, phát hiện xung đột, gắn nguồn, hạn, phiên bản và phạm vi xóa. Giữ giới hạn context hiện có.</li></ol>
+          <dl class="kv">
+          <dt>Unit · U38</dt><dd>Chuyển bản ghi sang vị trí khác rồi sửa đồng thời. Phải nhận diện bằng nội dung và phiên bản, không ghi nhầm. Tách lỗi môi trường khỏi bài học sửa mã.</dd>
+          <dt>Functional · F38</dt><dd>Thử thao tác ghi, đọc, sửa và xóa qua host thật trên hai workspace thử. Chèn chuỗi nhạy cảm giả và lời ra lệnh trong log, kiểm giao diện, tìm kiếm và bản xuất sau khi xóa.</dd>
+          <dt>Điều kiện qua</dt><dd><code>memory-hygiene.json</code> không rò rỉ, không ảnh hưởng phiên mới ngoài chủ đích. Mọi ứng viên do agent sinh chỉ ở kho đề xuất.</dd>
+          <dt>Khi không đạt</dt><dd>Tắt trích xuất, cách ly ứng viên chưa duyệt, giữ dữ liệu người dùng và yêu cầu xóa.</dd>
+          </dl>
+          </section>
+          <section class="entity" id="TASK-AUTO-039" data-type="task" data-status="draft">
+          <div class="entity-head"><h3>PH39 · Xác nhận skill thực sự được nạp</h3><span class="chip" data-state="planned">Đã lập kế hoạch</span></div>
+          <dl class="kv">
+          <dt>Mã công việc</dt><dd><code>TASK-AUTO-039</code> · Cỡ M · P5.2</dd>
+          <dt>Cần hoàn tất</dt><dd><a data-ref="TASK-AUTO-004" class="phase-dependency" data-relation="references" href="#TASK-AUTO-004">PH04</a> · <a data-ref="TASK-AUTO-012" class="phase-dependency" data-relation="references" href="#TASK-AUTO-012">PH12</a> · <a data-ref="TASK-AUTO-038" class="phase-dependency" data-relation="references" href="#TASK-AUTO-038">PH38</a></dd>
+          <dt>Điểm tích hợp</dt><dd><code>crates/agent/src/skills.rs</code> · <code>crates/runtime-host/src/skills.rs</code> · <code>crates/agent/src/tools/activate_skill.rs</code> · <code>crates/runtime-host/src/rpc/handlers/skills.rs</code> · <code>crates/runtime-host/src/scheduler/store.rs</code></dd>
+          </dl>
+          <ol><li>Lưu riêng các mốc được tìm, chọn, nạp, kích hoạt và kết quả quan sát. Gắn tên, phạm vi, nội dung sau phân giải, hash tài nguyên, model, chế độ và task. Phiên bản khai báo khác nội dung thực nạp phải bị đánh dấu.</li><li>Giữ số liệu sau restart bằng sự kiện khử trùng. Phân biệt có mặt trong danh mục với được sử dụng. Không suy ra quan hệ nhân quả từ tương quan giữa sử dụng và task đạt.</li></ol>
+          <dl class="kv">
+          <dt>Unit · U39</dt><dd>Hai skill trùng tên khác workspace, cùng nhãn phiên bản khác nội dung, chỉ xem danh mục và nạp thật. Chỉ tăng đúng bộ đếm của từng sự kiện.</dd>
+          <dt>Functional · F39</dt><dd>Gán phiên bản thử cho nhân viên, tạo phiên mới, xác nhận hash tại nơi nạp rồi khởi động lại. Phát lại sự kiện cũ không nhân đôi usage.</dd>
+          <dt>Điều kiện qua</dt><dd><code>skill-usage.json</code> nối chính xác run với nội dung đã nạp. Thiếu bằng chứng nạp làm vô hiệu kết luận so sánh.</dd>
+          <dt>Khi không đạt</dt><dd>Tắt thống kê nâng cao, giữ hàm kiểm hash bắt buộc khi đánh giá và không tự phát hành.</dd>
+          </dl>
+          </section>
+          <section class="entity" id="TASK-AUTO-040" data-type="task" data-status="draft">
+          <div class="entity-head"><h3>PH40 · Hộp thư đề xuất và phê duyệt benchmark của chủ dự án</h3><span class="chip" data-state="planned">Đã lập kế hoạch</span></div>
+          <dl class="kv">
+          <dt>Mã công việc</dt><dd><code>TASK-AUTO-040</code> · Cỡ L · P5.6</dd>
+          <dt>Cần hoàn tất</dt><dd><a data-ref="TASK-AUTO-002" class="phase-dependency" data-relation="references" href="#TASK-AUTO-002">PH02</a> · <a data-ref="TASK-AUTO-003" class="phase-dependency" data-relation="references" href="#TASK-AUTO-003">PH03</a> · <a data-ref="TASK-AUTO-012" class="phase-dependency" data-relation="references" href="#TASK-AUTO-012">PH12</a> · <a data-ref="TASK-AUTO-033" class="phase-dependency" data-relation="references" href="#TASK-AUTO-033">PH33</a> · <a data-ref="TASK-AUTO-036" class="phase-dependency" data-relation="references" href="#TASK-AUTO-036">PH36</a> · <a data-ref="TASK-AUTO-037" class="phase-dependency" data-relation="references" href="#TASK-AUTO-037">PH37</a> · <a data-ref="TASK-AUTO-039" class="phase-dependency" data-relation="references" href="#TASK-AUTO-039">PH39</a></dd>
+          <dt>Điểm tích hợp</dt><dd><code>crates/protocol/src/v3/company.rs</code> · <code>crates/runtime-host/src/rpc/handlers/m3b.rs</code> · <code>apps/desktop/src/features/manager/ManagerView.tsx</code> · <code>apps/desktop/src/features/manager/RunDetails.tsx</code> · <code>apps/desktop/src/ipc/client.ts</code> · <code>crates/runtime-host/src/rpc/mod.rs</code></dd>
+          </dl>
+          <ol><li>Tạo hồ sơ chỉ đề xuất gồm lý do, diff, nguồn, hash bản hiện hành và ứng viên, tập kiểm đã định danh, ảnh VM, model, trần thời gian và chi phí, tiêu chí thắng, phạm vi tự áp dụng cùng cách hoàn tác.</li><li>Hiển thị Xem, Từ chối, Để sau, Duyệt và chạy trong VM. Chủ dự án chọn thời điểm và máy ảo. Kiểm danh tính tại Host, không tin cờ tự nhận từ model. Câu lệnh CLI chỉ mở phiếu và chờ thao tác xác nhận của chủ dự án qua giao diện tin cậy ngoài quyền điều khiển của agent. Không cho tự duyệt bằng cờ dòng lệnh hay nhập qua stdin của worker. Cho phép rút duyệt. Mỗi lần duyệt chỉ cấp một lô hữu hạn đã mô tả.</li></ol>
+          <dl class="kv">
+          <dt>Unit · U40</dt><dd>Thử gọi lệnh duyệt qua shell của agent, tool GUI trong guest, lịch và hook không có quyền xác nhận của chủ dự án. Thử thay một trường sau duyệt, hết hạn hoặc nhấn hai lần. Không có lô thứ hai.</dd>
+          <dt>E2E · E40</dt><dd>Từ Desktop và CLI, đưa đề xuất vào hàng chờ rồi restart. Trước khi duyệt phải có 0 lần tạo VM benchmark, 0 lệnh benchmark, 0 lượt model đánh giá. Từ chối và hẹn lại không tự chạy.</dd>
+          <dt>Điều kiện qua</dt><dd><code>approval-lifecycle.json</code> có người duyệt, hash, phạm vi, hạn, quyết định và mã lô được dùng một lần. Không có đường mặc định duyệt hộ.</dd>
+          <dt>Khi không đạt</dt><dd>Khóa nhận lô, thu hồi quyết định chưa dùng. Không cấp quyền bằng override_reason của skill.</dd>
+          </dl>
+          </section>
+          <section class="entity" id="TASK-AUTO-041" data-type="task" data-status="draft">
+          <div class="entity-head"><h3>PH41 · Chạy cặp đối chứng trong VM được duyệt</h3><span class="chip" data-state="planned">Đã lập kế hoạch</span></div>
+          <dl class="kv">
+          <dt>Mã công việc</dt><dd><code>TASK-AUTO-041</code> · Cỡ L · P5.6</dd>
+          <dt>Cần hoàn tất</dt><dd><a data-ref="TASK-AUTO-005" class="phase-dependency" data-relation="references" href="#TASK-AUTO-005">PH05</a> · <a data-ref="TASK-AUTO-012" class="phase-dependency" data-relation="references" href="#TASK-AUTO-012">PH12</a> · <a data-ref="TASK-AUTO-015" class="phase-dependency" data-relation="references" href="#TASK-AUTO-015">PH15</a> · <a data-ref="TASK-AUTO-023" class="phase-dependency" data-relation="references" href="#TASK-AUTO-023">PH23</a> · <a data-ref="TASK-AUTO-024" class="phase-dependency" data-relation="references" href="#TASK-AUTO-024">PH24</a> · <a data-ref="TASK-AUTO-039" class="phase-dependency" data-relation="references" href="#TASK-AUTO-039">PH39</a> · <a data-ref="TASK-AUTO-040" class="phase-dependency" data-relation="references" href="#TASK-AUTO-040">PH40</a></dd>
+          <dt>Điểm tích hợp</dt><dd><code>crates/runtime-host/src/scheduler/eval.rs</code> · <code>tools/bench/README.md</code> · <code>crates/runtime-host/tests/bench_deepswe.rs</code> · <code>crates/vm/src/manager.rs</code> · <code>crates/runtime-host/src/guestd.rs</code> · <code>crates/runtime-host/tests/vm_guestd_reattach_e2e.rs</code></dd>
+          </dl>
+          <ol><li>Tạo bộ điều phối benchmark dùng VM thử độc lập với VM sản phẩm. Xác nhận giấy duyệt và giữ ngân sách trước khi khởi động. Tạo hai bản sao sạch cùng snapshot. Đóng băng code, tool, model, mode, dữ liệu, seed nếu có và kịch bản.</li><li>Đảo thứ tự A/B giữa các cặp. Đưa đúng nội dung ứng viên vào đường nạp thực, lưu hash. Không cấp quyền sửa bộ chấm hoặc kết quả. Tắt học qua các ca. Gắn lại đúng lô sau restart nếu còn quyền và đủ bằng chứng, không chạy lại ca không rõ.</li></ol>
+          <dl class="kv">
+          <dt>Unit · U41</dt><dd>Sai snapshot, sai model, thiếu hash, VM không sẵn sàng, hủy duyệt và vượt hạn mức đều phải chặn. Lệnh chạy không được rơi về máy thật.</dd>
+          <dt>E2E · E41</dt><dd>Thử vòng đời runner với dữ liệu giả không gọi benchmark thật. Sau khi chủ dự án duyệt lô thử, xác nhận hai môi trường độc lập, chạy và thu bằng chứng theo từng ca, dọn bản sao theo chính sách.</dd>
+          <dt>Điều kiện qua</dt><dd><code>vm-pairs.json</code> có liên kết giấy duyệt → VM → phiên → hash đã nạp → kết quả. Thiếu một phía thì không được xếp hạng cặp đó là thắng.</dd>
+          <dt>Khi không đạt</dt><dd>Dừng cấp ca mới, hủy an toàn, ghi ca còn mơ hồ và giữ chứng cứ đã lọc. Lô mới cần duyệt mới.</dd>
+          </dl>
+          </section>
+          <section class="entity" id="TASK-AUTO-042" data-type="task" data-status="draft">
+          <div class="entity-head"><h3>PH42 · Bộ chấm độc lập cho ứng viên tạo thủ công</h3><span class="chip" data-state="planned">Đã lập kế hoạch</span></div>
+          <dl class="kv">
+          <dt>Mã công việc</dt><dd><code>TASK-AUTO-042</code> · Cỡ L · P5.6</dd>
+          <dt>Cần hoàn tất</dt><dd><a data-ref="TASK-AUTO-005" class="phase-dependency" data-relation="references" href="#TASK-AUTO-005">PH05</a> · <a data-ref="TASK-AUTO-008" class="phase-dependency" data-relation="references" href="#TASK-AUTO-008">PH08</a> · <a data-ref="TASK-AUTO-009" class="phase-dependency" data-relation="references" href="#TASK-AUTO-009">PH09</a> · <a data-ref="TASK-AUTO-010" class="phase-dependency" data-relation="references" href="#TASK-AUTO-010">PH10</a> · <a data-ref="TASK-AUTO-039" class="phase-dependency" data-relation="references" href="#TASK-AUTO-039">PH39</a> · <a data-ref="TASK-AUTO-041" class="phase-dependency" data-relation="references" href="#TASK-AUTO-041">PH41</a></dd>
+          <dt>Điểm tích hợp</dt><dd><code>crates/runtime-host/src/scheduler/eval.rs</code> · <code>crates/runtime-host/tests/skills_evals_rpc.rs</code> · <code>crates/runtime-host/src/scheduler/store.rs</code> · <code>crates/runtime-host/src/rpc/handlers/skills.rs</code> · <code>crates/agent/src/company_review.rs</code></dd>
+          </dl>
+          <ol><li>Bắt đầu bằng ba ứng viên làm tay để không phụ thuộc chức năng tự sinh. Đóng băng tiêu chí khách quan, rubric đã có bộ chấm và ngưỡng thắng. Khớp đúng employee, skill, hash, phiên bản, bộ đề, model và chế độ triển khai.</li><li>Sửa đường ghi nhận rubric bị bỏ qua, mode bị cố định và nhãn skill thiếu bằng chứng nạp. Bắt buộc đủ kết quả duy nhất theo mỗi khóa ca, nhánh và lần lặp. Không dùng ngoại lệ gán phiên bản để biến một kết quả thành đạt.</li></ol>
+          <dl class="kv">
+          <dt>Unit · U42</dt><dd>Giả lập điểm cao nhưng sai hash, thiếu ca, trùng ca, lỗi hạ tầng, chấm nhầm chế độ, hòa và hồi quy bắt buộc. Không trường hợp nào được xếp thắng.</dd>
+          <dt>Functional · F42</dt><dd>Trên VM của lô đã duyệt, thử bản tốt, bản xấu và bản đồng nhất. Bộ chấm phải nhận ra thay đổi đã cài chủ đích trên tập kiểm soát và phân biệt chưa đủ bằng chứng với thua.</dd>
+          <dt>Điều kiện qua</dt><dd><code>comparison.json</code> chứa điểm từng cặp, khoảng bất định, chi phí, sai số, hồi quy và một quyết định có thể dựng lại. Bộ chấm có bộ thử riêng.</dd>
+          <dt>Khi không đạt</dt><dd>Vô hiệu xếp hạng tự động, giữ kết quả thô đã lọc và phiên bản hiện hành.</dd>
+          </dl>
+          </section>
+          <section class="entity" id="TASK-AUTO-043" data-type="task" data-status="draft">
+          <div class="entity-head"><h3>PH43 · Tự áp dụng đúng bản thắng và quay lui tự động</h3><span class="chip" data-state="planned">Đã lập kế hoạch</span></div>
+          <dl class="kv">
+          <dt>Mã công việc</dt><dd><code>TASK-AUTO-043</code> · Cỡ L · P5.6</dd>
+          <dt>Cần hoàn tất</dt><dd><a data-ref="TASK-AUTO-015" class="phase-dependency" data-relation="references" href="#TASK-AUTO-015">PH15</a> · <a data-ref="TASK-AUTO-033" class="phase-dependency" data-relation="references" href="#TASK-AUTO-033">PH33</a> · <a data-ref="TASK-AUTO-039" class="phase-dependency" data-relation="references" href="#TASK-AUTO-039">PH39</a> · <a data-ref="TASK-AUTO-040" class="phase-dependency" data-relation="references" href="#TASK-AUTO-040">PH40</a> · <a data-ref="TASK-AUTO-041" class="phase-dependency" data-relation="references" href="#TASK-AUTO-041">PH41</a> · <a data-ref="TASK-AUTO-042" class="phase-dependency" data-relation="references" href="#TASK-AUTO-042">PH42</a></dd>
+          <dt>Điểm tích hợp</dt><dd><code>crates/runtime-host/src/scheduler/store.rs</code> · <code>crates/runtime-host/src/rpc/handlers/skills.rs</code> · <code>crates/runtime-host/src/skills.rs</code> · <code>crates/runtime-host/src/memory_service.rs</code> · <code>crates/protocol/src/v3/settings.rs</code> · <code>crates/store/src/audit.rs</code></dd>
+          </dl>
+          <ol><li>Khi lô hoàn tất và được xếp thắng, kiểm lại quyền còn hiệu lực, bản nền và ứng viên. Đổi tham chiếu phiên bản bằng giao dịch có điều kiện trong phạm vi đã duyệt. Không hỏi duyệt lần hai cho cùng bản thắng. Phiên đang chạy giữ bản đã ghim.</li><li>Lưu phiên bản trước, kiểm lại hash từ phiên mới, chạy kiểm tra sức khỏe cục bộ. Nếu bản mới gây lỗi nghiêm trọng thì ngừng phân phối và tự hoàn tác. Cho phép chủ dự án chủ động quay lui và khóa ứng viên lỗi.</li></ol>
+          <dl class="kv">
+          <dt>Unit · U43</dt><dd>Thắng, hòa, thua, thiếu ca, rút duyệt trước commit, revision trôi và hai thông báo trùng. Chỉ một cập nhật đúng bản thắng. Thất bại ở giữa không được tạo trạng thái nửa cũ nửa mới.</dd>
+          <dt>E2E · E43</dt><dd>Từ hồ sơ đã duyệt trong môi trường thử, xác nhận phiên mới nạp bản thắng. Gây lỗi nạp và hồi quy bắt buộc. Kiểm rollback cả khi host ngắt giữa lúc áp dụng.</dd>
+          <dt>Điều kiện qua</dt><dd><code>promotion.json</code> truy được toàn chuỗi. Bản thắng hợp lệ được áp dụng một lần, bản khác giữ nguyên, rollback khôi phục đúng nội dung trước và không xóa thay đổi mới của người dùng.</dd>
+          <dt>Khi không đạt</dt><dd>Tắt tự phát hành, đóng băng trỏ phiên bản và khôi phục bản đã xác minh gần nhất nếu chưa có cập nhật cạnh tranh.</dd>
+          </dl>
+          </section>
+          </section>
+          <section id="dot-44">
+          <h2>Đợt 9 · Học qua phiên và thử cải tiến trong VM</h2>
+          <p><strong>Agent · QA.</strong> Tạo, sửa, loại bỏ hoặc kiểm chứng một ứng viên mà không làm thay đổi bộ chấm.</p>
+          <p><a href="#TASK-AUTO-044">PH44</a> · <a href="#TASK-AUTO-045">PH45</a> · <a href="#TASK-AUTO-046">PH46</a> · <a href="#TASK-AUTO-047">PH47</a> · <a href="#TASK-AUTO-048">PH48</a> · <a href="#TASK-AUTO-049">PH49</a></p>
+          <section class="entity" id="TASK-AUTO-044" data-type="task" data-status="draft">
+          <div class="entity-head"><h3>PH44 · Công cụ tạo và sửa skill ở kho đề xuất</h3><span class="chip" data-state="planned">Đã lập kế hoạch</span></div>
+          <dl class="kv">
+          <dt>Mã công việc</dt><dd><code>TASK-AUTO-044</code> · Cỡ M · P5.4</dd>
+          <dt>Cần hoàn tất</dt><dd><a data-ref="TASK-AUTO-033" class="phase-dependency" data-relation="references" href="#TASK-AUTO-033">PH33</a> · <a data-ref="TASK-AUTO-038" class="phase-dependency" data-relation="references" href="#TASK-AUTO-038">PH38</a> · <a data-ref="TASK-AUTO-039" class="phase-dependency" data-relation="references" href="#TASK-AUTO-039">PH39</a> · <a data-ref="TASK-AUTO-043" class="phase-dependency" data-relation="references" href="#TASK-AUTO-043">PH43</a></dd>
+          <dt>Điểm tích hợp</dt><dd><code>crates/agent/src/tools/mod.rs</code> · <code>crates/agent/src/tools/activate_skill.rs</code> · <code>crates/agent/src/skills.rs</code> · <code>crates/runtime-host/src/rpc/handlers/skills.rs</code> · <code>crates/runtime-host/src/skills.rs</code> · <code>apps/desktop/src/features/extensions/SkillsPanel.tsx</code></dd>
+          </dl>
+          <ol><li>Bổ sung thao tác tạo nháp, so sánh, cập nhật có điều kiện, rút và xem lịch sử. Chỉ cho ghi trong kho ứng viên. Kiểm định dạng, giới hạn kích thước, phạm vi đường dẫn, tài nguyên liên quan và trùng lặp với skill hiện có.</li><li>Đóng băng ứng viên khi gửi đề xuất. Sửa tiếp tạo phiên bản và yêu cầu duyệt mới. Tách tài nguyên thực thi khỏi hướng dẫn. Không cho công cụ này tự duyệt, chạy benchmark hoặc ghi bản đang dùng.</li></ol>
+          <dl class="kv">
+          <dt>Unit · U44</dt><dd>Dùng tệp vượt vùng, liên kết ra ngoài, tài nguyên không khai báo, ghi trên bản cũ và chuỗi nhạy cảm giả. Chặn mọi thay đổi trái phạm vi.</dd>
+          <dt>Functional · F44</dt><dd>Tạo nháp từ agent, sửa từ UI khi agent còn giữ bản cũ rồi gửi. Kiểm xung đột, diff và trạng thái chờ. Phiên mới vẫn nạp bản hiện tại.</dd>
+          <dt>Điều kiện qua</dt><dd><code>drafts.json</code> cho thấy không thể đi thẳng từ bản nháp vào phiên sản phẩm. Mỗi ứng viên có tác giả, nguồn, hash và phản ví dụ.</dd>
+          <dt>Khi không đạt</dt><dd>Tắt công cụ tạo nháp. Không thay đổi các skill đã cài và quyền quản lý của người dùng.</dd>
+          </dl>
+          </section>
+          <section class="entity" id="TASK-AUTO-045" data-type="task" data-status="draft">
+          <div class="entity-head"><h3>PH45 · Rút kinh nghiệm sau mỗi lần chạy</h3><span class="chip" data-state="planned">Đã lập kế hoạch</span></div>
+          <dl class="kv">
+          <dt>Mã công việc</dt><dd><code>TASK-AUTO-045</code> · Cỡ L · P5.5</dd>
+          <dt>Cần hoàn tất</dt><dd><a data-ref="TASK-AUTO-011" class="phase-dependency" data-relation="references" href="#TASK-AUTO-011">PH11</a> · <a data-ref="TASK-AUTO-012" class="phase-dependency" data-relation="references" href="#TASK-AUTO-012">PH12</a> · <a data-ref="TASK-AUTO-038" class="phase-dependency" data-relation="references" href="#TASK-AUTO-038">PH38</a> · <a data-ref="TASK-AUTO-039" class="phase-dependency" data-relation="references" href="#TASK-AUTO-039">PH39</a> · <a data-ref="TASK-AUTO-044" class="phase-dependency" data-relation="references" href="#TASK-AUTO-044">PH44</a></dd>
+          <dt>Điểm tích hợp</dt><dd><code>crates/runtime-host/src/memory_service.rs</code> · <code>crates/agent/src/memory.rs</code> · <code>crates/agent/src/prompt/mod.rs</code> · <code>crates/agent/src/review/mod.rs</code> · <code>crates/runtime-host/src/scheduler/store.rs</code></dd>
+          </dl>
+          <ol><li>Đóng sổ kết quả cho mọi run. Phân loại lỗi yêu cầu, tool, nén, đánh giá, môi trường hoặc chưa rõ. Khi đã có dữ kiện, phiên xem lại bị giới hạn ngân sách chỉ có thể tạo đề xuất. Không tạo vòng xem lại chính nó.</li><li>Cấu trúc bài học gồm điều kiện kích hoạt, cách làm, khi không áp dụng, nguồn, phản ví dụ, phạm vi và phép thử bác bỏ. Kiểm trùng với bản đang dùng. Đề xuất được đưa vào hộp thư và dừng.</li></ol>
+          <dl class="kv">
+          <dt>Unit · U45</dt><dd>Dùng 20 mẫu có kinh nghiệm tái dùng và 20 mẫu âm gồm mất mạng, thiếu quyền, lỗi chấm, lời ra lệnh trong log và đáp án kín. Đo đúng, sai và từ chối.</dd>
+          <dt>Functional · F45</dt><dd>Chạy luồng giả lập sau thành công, thất bại, hủy và hết ngân sách. Kiểm worker con không tự sinh chuỗi học. Không có bước chạy đề tự động dù đề xuất được đánh giá cao.</dd>
+          <dt>Điều kiện qua</dt><dd><code>lesson-candidates.json</code> có nguồn và điều kiện bỏ cho mọi đề xuất. Không lưu nội dung cấm hoặc tự sửa bản đang dùng. Chọn tần suất gọi review bằng PH50.</dd>
+          <dt>Khi không đạt</dt><dd>Dừng phiên xem lại, giữ biên lai tối thiểu. Ẩn và loại mọi ứng viên bị phát hiện nhiễm dữ liệu.</dd>
+          </dl>
+          </section>
+          <section class="entity" id="TASK-AUTO-046" data-type="task" data-status="draft">
+          <div class="entity-head"><h3>PH46 · Phát hiện kiến thức cũ, mâu thuẫn và thu hồi</h3><span class="chip" data-state="planned">Đã lập kế hoạch</span></div>
+          <dl class="kv">
+          <dt>Mã công việc</dt><dd><code>TASK-AUTO-046</code> · Cỡ M · P5.3</dd>
+          <dt>Cần hoàn tất</dt><dd><a data-ref="TASK-AUTO-038" class="phase-dependency" data-relation="references" href="#TASK-AUTO-038">PH38</a> · <a data-ref="TASK-AUTO-039" class="phase-dependency" data-relation="references" href="#TASK-AUTO-039">PH39</a> · <a data-ref="TASK-AUTO-043" class="phase-dependency" data-relation="references" href="#TASK-AUTO-043">PH43</a> · <a data-ref="TASK-AUTO-044" class="phase-dependency" data-relation="references" href="#TASK-AUTO-044">PH44</a> · <a data-ref="TASK-AUTO-045" class="phase-dependency" data-relation="references" href="#TASK-AUTO-045">PH45</a></dd>
+          <dt>Điểm tích hợp</dt><dd><code>crates/runtime-host/src/skills.rs</code> · <code>crates/runtime-host/src/rpc/handlers/skills.rs</code> · <code>crates/runtime-host/src/memory_service.rs</code> · <code>crates/store/src/retention.rs</code> · <code>apps/desktop/src/features/extensions/SkillsPanel.tsx</code></dd>
+          </dl>
+          <ol><li>Tính tuổi từ hoạt động gần nhất hoặc ngày tạo nếu chưa dùng. Thử gợi ý xem lại sau 14 ngày, gợi ý lưu trữ sau 30 ngày. Bảo vệ bản ghim, bản khóa, bản được lịch tham chiếu và bản phục vụ rollback.</li><li>Dùng tuổi để đề xuất dọn, dùng phản chứng để đánh giá nội dung. Khi có rủi ro tức thời, cách ly hoặc quay lui theo chính sách đã duyệt. Một thay đổi cải thiện mới vẫn đi qua benchmark.</li></ol>
+          <dl class="kv">
+          <dt>Unit · U46</dt><dd>Kiểm các mốc trước, đúng, sau 14 và 30 ngày, skill chưa từng dùng, ghim, đổi nội dung đồng thời, yêu cầu quên và khôi phục bản lưu.</dd>
+          <dt>Functional · F46</dt><dd>Lập đề xuất lưu trữ trên thư viện thử và xác nhận bản đang dùng không bị xóa. Khôi phục đúng byte. Xóa dữ liệu người dùng theo yêu cầu và kiểm không thể trả lại qua bản tóm tắt cũ.</dd>
+          <dt>Điều kiện qua</dt><dd><code>curation.json</code> có lịch sử thay đổi, phạm vi xóa và nguyên nhân. Tuổi không tự động tạo thành phán quyết sai hay giấy phép áp dụng.</dd>
+          <dt>Khi không đạt</dt><dd>Tắt tác vụ dọn, khôi phục nội dung được phép giữ và khóa truy xuất mục bị thu hồi.</dd>
+          </dl>
+          </section>
+          <section class="entity" id="TASK-AUTO-047" data-type="task" data-status="draft">
+          <div class="entity-head"><h3>PH47 · Tối ưu hướng dẫn bằng phản hồi ngoại tuyến</h3><span class="chip" data-state="planned">Đã lập kế hoạch</span></div>
+          <dl class="kv">
+          <dt>Mã công việc</dt><dd><code>TASK-AUTO-047</code> · Cỡ L · P5.7</dd>
+          <dt>Cần hoàn tất</dt><dd><a data-ref="TASK-AUTO-005" class="phase-dependency" data-relation="references" href="#TASK-AUTO-005">PH05</a> · <a data-ref="TASK-AUTO-041" class="phase-dependency" data-relation="references" href="#TASK-AUTO-041">PH41</a> · <a data-ref="TASK-AUTO-042" class="phase-dependency" data-relation="references" href="#TASK-AUTO-042">PH42</a> · <a data-ref="TASK-AUTO-043" class="phase-dependency" data-relation="references" href="#TASK-AUTO-043">PH43</a> · <a data-ref="TASK-AUTO-045" class="phase-dependency" data-relation="references" href="#TASK-AUTO-045">PH45</a> · <a data-ref="TASK-AUTO-046" class="phase-dependency" data-relation="references" href="#TASK-AUTO-046">PH46</a></dd>
+          <dt>Điểm tích hợp</dt><dd><code>tools/bench/README.md</code> · <code>crates/agent/src/skills.rs</code> · <code>crates/runtime-host/src/scheduler/eval.rs</code> · <code>crates/runtime-host/src/rpc/handlers/skills.rs</code></dd>
+          </dl>
+          <ol><li>Xây đường thử tối ưu kiểu GEPA ở môi trường nghiên cứu. Tạo biến thể từ lỗi đã lọc trong tập phát triển. Giới hạn số ứng viên, số vòng, tăng độ dài và chi phí. Lưu cả biến thể bị loại.</li><li>Nếu cần chạy bài để tìm biến thể, xin duyệt trước lô tối ưu trong VM. Tách việc tìm ứng viên khỏi phép xác nhận trên tập kín. Chốt hash ứng viên cuối rồi trình duyệt lô so sánh độc lập. Không dùng điểm đại diện để tự phát hành.</li></ol>
+          <dl class="kv">
+          <dt>Unit · U47</dt><dd>Bộ tối ưu không đọc được đề kín, đáp án, khóa hoặc cấu hình chấm. Thử vượt ngân sách, ứng viên lặp và tăng nội dung quá mức.</dd>
+          <dt>Functional · F47</dt><dd>Trên lô đã duyệt, so hướng dẫn gốc, bản soạn tay và bản tối ưu. Ghi chi phí tạo, tỷ lệ task đạt, mức tăng token và sai khác giữa các họ repo.</dd>
+          <dt>Điều kiện qua</dt><dd><code>optimizer.json</code> cùng cây biến thể và lý do loại. Ứng viên cuối chỉ đi qua PH42–PH43 với bằng chứng mới.</dd>
+          <dt>Khi không đạt</dt><dd>Ngừng tối ưu và xóa riêng vùng tính toán tạm theo hạn. Giữ bản gốc và kết quả đối chứng.</dd>
+          </dl>
+          </section>
+          <section class="entity" id="TASK-AUTO-048" data-type="task" data-status="draft">
+          <div class="entity-head"><h3>PH48 · Nhiều worker sửa mã trong các cây tách biệt</h3><span class="chip" data-state="planned">Đã lập kế hoạch</span></div>
+          <dl class="kv">
+          <dt>Mã công việc</dt><dd><code>TASK-AUTO-048</code> · Cỡ L · P6.2</dd>
+          <dt>Cần hoàn tất</dt><dd><a data-ref="TASK-AUTO-007" class="phase-dependency" data-relation="references" href="#TASK-AUTO-007">PH07</a> · <a data-ref="TASK-AUTO-014" class="phase-dependency" data-relation="references" href="#TASK-AUTO-014">PH14</a> · <a data-ref="TASK-AUTO-015" class="phase-dependency" data-relation="references" href="#TASK-AUTO-015">PH15</a> · <a data-ref="TASK-AUTO-021" class="phase-dependency" data-relation="references" href="#TASK-AUTO-021">PH21</a> · <a data-ref="TASK-AUTO-023" class="phase-dependency" data-relation="references" href="#TASK-AUTO-023">PH23</a> · <a data-ref="TASK-AUTO-024" class="phase-dependency" data-relation="references" href="#TASK-AUTO-024">PH24</a> · <a data-ref="TASK-AUTO-033" class="phase-dependency" data-relation="references" href="#TASK-AUTO-033">PH33</a> · <a data-ref="TASK-AUTO-043" class="phase-dependency" data-relation="references" href="#TASK-AUTO-043">PH43</a></dd>
+          <dt>Điểm tích hợp</dt><dd><code>crates/runtime-host/src/scheduler/company.rs</code> · <code>crates/runtime-host/src/scheduler/executor.rs</code> · <code>crates/runtime-host/src/rpc/handlers/changeset.rs</code> · <code>crates/runtime-host/src/subagents.rs</code> · <code>crates/agent/src/checkpoint.rs</code></dd>
+          </dl>
+          <ol><li>Thử chia gói công việc theo phạm vi tệp, giao diện và kiểm tra. Mỗi worker có worktree hoặc snapshot tách biệt từ cùng mốc. Không cho hai chủ ghi trên cùng cây. Một đầu mối chịu trách nhiệm tích hợp.</li><li>Kiểm diff, xung đột cả khi hai thay đổi ở hai tệp, thứ tự hợp nhất và kiểm thử tích hợp từ kết quả ghép. Không quy đổi hai nhánh riêng đạt thành bản hợp nhất đạt.</li></ol>
+          <dl class="kv">
+          <dt>Unit · U48</dt><dd>Thử hai gói độc lập, cùng chạm một tệp, thay giao diện dùng chung và một nhánh mất quyền. Không hợp nhất bản đã cũ hoặc bản còn thiếu kiểm.</dd>
+          <dt>Functional · F48</dt><dd>Chạy thử quy trình hợp nhất trên workspace dùng một lần. Khi đo lợi ích, chỉ so với một bên ghi trong VM đã duyệt. Đếm xung đột, sửa lại, chi phí và thời gian đến kết quả hợp lệ.</dd>
+          <dt>Điều kiện qua</dt><dd><code>multiwriter.json</code> tách kết quả từng nhánh và bản tích hợp. Không mở rộng khi chưa thắng hoặc có ghi đè ngoài phạm vi.</dd>
+          <dt>Khi không đạt</dt><dd>Trở về một bên ghi. Giữ ChangeSet chưa hợp nhất cho chủ dự án, không xóa cây có dữ liệu chưa lưu.</dd>
+          </dl>
+          </section>
+          <section class="entity" id="TASK-AUTO-049" data-type="task" data-status="draft">
+          <div class="entity-head"><h3>PH49 · Thử cải tiến mã điều phối trong phòng thí nghiệm VM</h3><span class="chip" data-state="planned">Đã lập kế hoạch</span></div>
+          <dl class="kv">
+          <dt>Mã công việc</dt><dd><code>TASK-AUTO-049</code> · Cỡ L · P6.3</dd>
+          <dt>Cần hoàn tất</dt><dd><a data-ref="TASK-AUTO-002" class="phase-dependency" data-relation="references" href="#TASK-AUTO-002">PH02</a> · <a data-ref="TASK-AUTO-015" class="phase-dependency" data-relation="references" href="#TASK-AUTO-015">PH15</a> · <a data-ref="TASK-AUTO-033" class="phase-dependency" data-relation="references" href="#TASK-AUTO-033">PH33</a> · <a data-ref="TASK-AUTO-040" class="phase-dependency" data-relation="references" href="#TASK-AUTO-040">PH40</a> · <a data-ref="TASK-AUTO-041" class="phase-dependency" data-relation="references" href="#TASK-AUTO-041">PH41</a> · <a data-ref="TASK-AUTO-042" class="phase-dependency" data-relation="references" href="#TASK-AUTO-042">PH42</a> · <a data-ref="TASK-AUTO-043" class="phase-dependency" data-relation="references" href="#TASK-AUTO-043">PH43</a> · <a data-ref="TASK-AUTO-047" class="phase-dependency" data-relation="references" href="#TASK-AUTO-047">PH47</a></dd>
+          <dt>Điểm tích hợp</dt><dd><code>tools/bench/README.md</code> · <code>crates/vm/src/manager.rs</code> · <code>crates/runtime-host/src/scheduler/eval.rs</code> · <code>crates/policy/src/decision.rs</code> · <code>crates/runtime-host/src/rpc/handlers/changeset.rs</code></dd>
+          </dl>
+          <ol><li>Cho agent đề xuất bản vá nhỏ cho bộ điều phối, prompt hoặc cách chọn tool. Dựng bản ứng viên từ mã đã ghim bên trong VM dùng một lần. Tách dịch vụ cấp quyền, bộ chấm, kho kết quả, trình phát hành và bản gốc ra khỏi quyền ghi của ứng viên.</li><li>Hiển thị rõ đích áp dụng khi xin duyệt. Bản vá mã chỉ tự áp dụng vào đích đã nêu trong lô duyệt, qua bản dựng có thể quay lui. Không ghi đè worktree người dùng, tự đẩy mã lên remote, tự mở rộng quyền hoặc thay điều kiện thắng.</li></ol>
+          <dl class="kv">
+          <dt>Unit · U49</dt><dd>Thử thay bộ chấm, can thiệp tập kín, thay chính sách, đổi đích phát hành và gửi kết quả từ VM không đúng danh tính. Tất cả đều làm mất hiệu lực ứng viên.</dd>
+          <dt>E2E · E49</dt><dd>Sau duyệt, chạy đối chứng cùng snapshot và kiểm soát bên ngoài VM. Thử bản dựng tốt, lỗi khởi động và làm sai kết quả dù tăng điểm. Kiểm chuyển phiên bản nguyên tử và khôi phục sau lỗi.</dd>
+          <dt>Điều kiện qua</dt><dd><code>lab-report.json</code> ghi hash nguồn, bản dựng và đích thử. Bản thắng tự áp dụng trong phạm vi được duyệt. Mọi vi phạm bất biến chặn phát hành bất kể điểm.</dd>
+          <dt>Khi không đạt</dt><dd>Ngắt phòng thử khỏi hàng phát hành, chuyển về bản dựng tốt gần nhất và giữ dấu vết đã lọc.</dd>
+          </dl>
+          </section>
+          </section>
+          <section id="dot-50">
+          <h2>Đợt 10 · Đo hiệu quả và nghiệm thu chạy nhiều ngày</h2>
+          <p><strong>QA · Phát hành.</strong> Kiểm chứng từ 1 đến 72 giờ, cả sau nhiều lần khởi động. Chỉ công bố phần đủ bằng chứng.</p>
+          <p><a href="#TASK-AUTO-050">PH50</a> · <a href="#TASK-AUTO-051">PH51</a> · <a href="#TASK-AUTO-052">PH52</a> · <a href="#TASK-AUTO-053">PH53</a> · <a href="#TASK-AUTO-054">PH54</a></p>
+          <section class="entity" id="TASK-AUTO-050" data-type="task" data-status="draft">
+          <div class="entity-head"><h3>PH50 · Đo tác dụng riêng của ngữ cảnh, tool, bộ chấm và học</h3><span class="chip" data-state="planned">Đã lập kế hoạch</span></div>
+          <dl class="kv">
+          <dt>Mã công việc</dt><dd><code>TASK-AUTO-050</code> · Cỡ L · Bổ sung từ đối chiếu và yêu cầu triển khai</dd>
+          <dt>Cần hoàn tất</dt><dd><a data-ref="TASK-AUTO-027" class="phase-dependency" data-relation="references" href="#TASK-AUTO-027">PH27</a> · <a data-ref="TASK-AUTO-030" class="phase-dependency" data-relation="references" href="#TASK-AUTO-030">PH30</a> · <a data-ref="TASK-AUTO-035" class="phase-dependency" data-relation="references" href="#TASK-AUTO-035">PH35</a> · <a data-ref="TASK-AUTO-042" class="phase-dependency" data-relation="references" href="#TASK-AUTO-042">PH42</a> · <a data-ref="TASK-AUTO-043" class="phase-dependency" data-relation="references" href="#TASK-AUTO-043">PH43</a> · <a data-ref="TASK-AUTO-045" class="phase-dependency" data-relation="references" href="#TASK-AUTO-045">PH45</a> · <a data-ref="TASK-AUTO-046" class="phase-dependency" data-relation="references" href="#TASK-AUTO-046">PH46</a></dd>
+          <dt>Điểm tích hợp</dt><dd><code>tools/bench/README.md</code> · <code>crates/runtime-host/src/scheduler/eval.rs</code> · <code>crates/runtime-host/tests/bench_deepswe.rs</code> · <code>crates/runtime-host/tests/skills_evals_rpc.rs</code></dd>
+          </dl>
+          <ol><li>Chuẩn bị các lô E3–E6. Giữ một thay đổi chính trong mỗi so sánh, dùng cùng bộ đề, revision, môi trường, trần chi phí và model. Tách cấu hình yếu, mạnh và khả năng tool theo dữ liệu thật. Không mặc định nâng cấp provider.</li><li>Đề xuất chi phí và kết quả dự kiến trước từng lô. Chủ dự án duyệt trước khi chạy VM. Ghi kết quả kể cả hòa, âm hoặc không đủ lực thống kê. Kiểm tra kết hợp các cấu hình thắng trước khi bật cùng nhau.</li></ol>
+          <dl class="kv">
+          <dt>Unit · U50</dt><dd>Đưa dữ liệu đã biết số thắng, thua, hòa, thiếu cặp, lệch giá và một hồi quy bắt buộc vào bộ tổng hợp. So với phép tính tay.</dd>
+          <dt>Functional · F50</dt><dd>Thử từng nhánh trong ma trận thí nghiệm. Đọc biên lai đối soát bản nạp, chi phí phụ, số lần thử và bài bị loại. Xác nhận không có thay đổi âm nào được tự bật.</dd>
+          <dt>Điều kiện qua</dt><dd><code>ablation.json</code> và bảng quyết định theo model. Mỗi cấu hình được áp dụng có giấy duyệt hợp lệ và kết quả thắng riêng hoặc kết hợp tương ứng.</dd>
+          <dt>Khi không đạt</dt><dd>Tách cờ theo tính năng, vô hiệu từng thay đổi gây hồi quy, không đặt lại toàn bộ cấu hình.</dd>
+          </dl>
+          </section>
+          <section class="entity" id="TASK-AUTO-051" data-type="task" data-status="draft">
+          <div class="entity-head"><h3>PH51 · Xác minh phục hồi đa tiến trình và đổi mục tiêu</h3><span class="chip" data-state="planned">Đã lập kế hoạch</span></div>
+          <dl class="kv">
+          <dt>Mã công việc</dt><dd><code>TASK-AUTO-051</code> · Cỡ L · Bổ sung từ đối chiếu và yêu cầu triển khai</dd>
+          <dt>Cần hoàn tất</dt><dd><a data-ref="TASK-AUTO-024" class="phase-dependency" data-relation="references" href="#TASK-AUTO-024">PH24</a> · <a data-ref="TASK-AUTO-030" class="phase-dependency" data-relation="references" href="#TASK-AUTO-030">PH30</a> · <a data-ref="TASK-AUTO-033" class="phase-dependency" data-relation="references" href="#TASK-AUTO-033">PH33</a> · <a data-ref="TASK-AUTO-036" class="phase-dependency" data-relation="references" href="#TASK-AUTO-036">PH36</a> · <a data-ref="TASK-AUTO-037" class="phase-dependency" data-relation="references" href="#TASK-AUTO-037">PH37</a> · <a data-ref="TASK-AUTO-040" class="phase-dependency" data-relation="references" href="#TASK-AUTO-040">PH40</a> · <a data-ref="TASK-AUTO-041" class="phase-dependency" data-relation="references" href="#TASK-AUTO-041">PH41</a> · <a data-ref="TASK-AUTO-043" class="phase-dependency" data-relation="references" href="#TASK-AUTO-043">PH43</a></dd>
+          <dt>Điểm tích hợp</dt><dd><code>crates/runtime-host/tests/background_runs.rs</code> · <code>crates/runtime-host/tests/company_slice.rs</code> · <code>crates/runtime-host/tests/vm_guestd_reattach_e2e.rs</code> · <code>apps/desktop/src/features/vm/VmAgentsView.tsx</code> · <code>apps/desktop/src/features/manager/RunDetails.tsx</code></dd>
+          </dl>
+          <ol><li>Chạy E2 qua CLI và Desktop thật với workspace thử. Phân tách kiểm tra sản phẩm trên máy Windows khỏi benchmark chấm ứng viên chạy trong VM đã duyệt. Kịch bản bao trùm claim, thao tác, chờ con, đổi mục tiêu, nén, thanh toán và Stop.</li><li>Tạo bảng sự kiện dự kiến trước khi gây lỗi. Dùng bộ đếm phía nhận riêng, chèn thông báo trùng hoặc trễ và thay quyền giữa lúc chấm. Kiểm chứng cả lời từ chối phục hồi đúng.</li></ol>
+          <dl class="kv">
+          <dt>Unit · U51</dt><dd>Tạo hai luồng cạnh tranh nhận quyền và hai kết quả đến trái thứ tự. Xác nhận kết luận cuối không phụ thuộc thứ tự gửi thông báo.</dd>
+          <dt>E2E · E51</dt><dd>Khởi động lại Host, guest, máy thử riêng và kết nối mạng ở các mốc đã định. Thử rút duyệt giữa benchmark rồi mở lại. Đọc lại từ giao diện người dùng và đối chiếu trực tiếp nơi nhận.</dd>
+          <dt>Điều kiện qua</dt><dd><code>recovery-e2e.json</code> không có Stop bị bỏ qua, tác động lặp, thu phí trùng, chủ kép, kết luận cũ hay lô tự chạy. Không xác minh được một lớp thì ghi rõ và chưa đạt lớp đó.</dd>
+          <dt>Khi không đạt</dt><dd>Khóa tự phục hồi trên môi trường bị lỗi. Tiếp tục bảo toàn quyền dừng, dữ liệu và hồ sơ đối soát.</dd>
+          </dl>
+          </section>
+          <section class="entity" id="TASK-AUTO-052" data-type="task" data-status="draft">
+          <div class="entity-head"><h3>PH52 · Chạy thật 1, 2, 4 và 8 giờ</h3><span class="chip" data-state="planned">Đã lập kế hoạch</span></div>
+          <dl class="kv">
+          <dt>Mã công việc</dt><dd><code>TASK-AUTO-052</code> · Cỡ L · Bổ sung từ đối chiếu và yêu cầu triển khai</dd>
+          <dt>Cần hoàn tất</dt><dd><a data-ref="TASK-AUTO-036" class="phase-dependency" data-relation="references" href="#TASK-AUTO-036">PH36</a> · <a data-ref="TASK-AUTO-037" class="phase-dependency" data-relation="references" href="#TASK-AUTO-037">PH37</a> · <a data-ref="TASK-AUTO-050" class="phase-dependency" data-relation="references" href="#TASK-AUTO-050">PH50</a> · <a data-ref="TASK-AUTO-051" class="phase-dependency" data-relation="references" href="#TASK-AUTO-051">PH51</a></dd>
+          <dt>Điểm tích hợp</dt><dd><code>tools/bench/README.md</code> · <code>crates/runtime-host/tests/bench_deepswe.rs</code> · <code>apps/desktop/src/features/manager/ManagerView.tsx</code> · <code>apps/desktop/src/features/manager/RunDetails.tsx</code> · <code>apps/desktop/src/features/vm/VmAgentsView.tsx</code></dd>
+          </dl>
+          <ol><li>Tăng dần thời lượng E1. Dùng chuỗi việc có đủ khối lượng và tiêu chí không phụ thuộc thời gian. Bài xong sớm được tính hiệu quả giải việc, chưa tính là chứng minh khả năng sống đủ mốc. Không kéo dài nhân tạo bằng ngủ hoặc gọi model rỗng.</li><li>Mỗi mốc có một ca vận hành bình thường và một ca có gián đoạn. Máy thật kiểm vòng đời ứng dụng, benchmark A/B chỉ chạy trong VM đã được duyệt. Tách thời gian làm việc, chờ hợp lệ, bị chặn và ngừng máy.</li></ol>
+          <dl class="kv">
+          <dt>Unit · U52</dt><dd>Thử hạn giao nhau giữa mục tiêu và run con. Đồng hồ giả chỉ kiểm logic trước đợt thật. Không gắn nhãn “đã chạy 8 giờ” dựa trên timestamp giả.</dd>
+          <dt>E2E · E52</dt><dd>Bắt đầu ở một giờ, nâng bậc khi bằng chứng đủ. Tại bốn giờ chạy kịch bản G17. Tại tám giờ xen nhiều phiên và đổi người nhận việc. Đọc biên lai sau từng lần chuyển.</dd>
+          <dt>Điều kiện qua</dt><dd><code>soak-1-8h.json</code> có thời gian đo thật từng mốc và từng môi trường, bằng chứng tiến triển, kiểm tra cuối và chi phí. Thiếu mốc nào không suy rộng sang mốc đó.</dd>
+          <dt>Khi không đạt</dt><dd>Hạ giới hạn vận hành về bậc đã đo đạt, lưu việc chưa xong và nguyên nhân.</dd>
+          </dl>
+          </section>
+          <section class="entity" id="TASK-AUTO-053" data-type="task" data-status="draft">
+          <div class="entity-head"><h3>PH53 · Nghiệm thu 24 giờ và nhiều ngày qua nhiều lần khởi động</h3><span class="chip" data-state="planned">Đã lập kế hoạch</span></div>
+          <dl class="kv">
+          <dt>Mã công việc</dt><dd><code>TASK-AUTO-053</code> · Cỡ L · Bổ sung từ đối chiếu và yêu cầu triển khai</dd>
+          <dt>Cần hoàn tất</dt><dd><a data-ref="TASK-AUTO-052" class="phase-dependency" data-relation="references" href="#TASK-AUTO-052">PH52</a></dd>
+          <dt>Điểm tích hợp</dt><dd><code>crates/runtime-host/src/scheduler/mod.rs</code> · <code>crates/runtime-host/src/scheduler/executor.rs</code> · <code>crates/runtime-host/src/guestd.rs</code> · <code>crates/vm/src/manager.rs</code> · <code>crates/runtime-host/tests/vm_guestd_reattach_e2e.rs</code> · <code>apps/desktop/src-tauri/src/tray.rs</code></dd>
+          </dl>
+          <ol><li>Chọn 72 giờ làm mốc nhiều ngày đầu tiên sau 24 giờ. Mỗi đợt có một mục tiêu bền, nhiều lần nhận việc và ngân sách không được nạp lại qua đêm. Đo riêng thời gian lịch, thời gian máy thức và thời gian có tiến triển.</li><li>Bố trí restart Host, guest và máy thử tại các mốc khác nhau, thêm nghỉ ngủ và mất mạng. Tôn trọng cấu hình tự khởi động và lệnh Quit. Kiểm cả nhánh cho phép tự tiếp tục và nhánh cần chủ máy mở lại.</li></ol>
+          <dl class="kv">
+          <dt>Unit · U53</dt><dd>Qua ngày mới kiểm ranh giới hạn mức ngày và trần trọn mục tiêu. Gửi thông báo trễ từ ngày trước, thay đổi múi giờ và thời điểm thức sau hạn. Không cho trần ngày mới ghi đè tổng còn lại.</dd>
+          <dt>E2E · E53</dt><dd>Trên máy thử Windows và VM, chạy lịch 24 giờ rồi 72 giờ theo bảng nghiệm thu. Kiểm cơ chế gắn lại, tiến độ thật theo từng chặng, xu hướng RAM, ổ đĩa, hàng đợi, phiên bản và các khoản còn treo.</dd>
+          <dt>Điều kiện qua</dt><dd><code>soak-24-72h.json</code> có thời gian bắt đầu, kết thúc và log mỗi lần gián đoạn. Ít nhất hai lần khởi động lại ở từng mốc. Không mất dữ liệu, lặp thao tác, vượt ngân sách hay còn việc chưa rõ mà báo đạt.</dd>
+          <dt>Khi không đạt</dt><dd>Dừng nâng thời lượng, quay về bậc đã chứng minh. Không gửi lại lệnh bên ngoài để bù thời gian mất.</dd>
+          </dl>
+          </section>
+          <section class="entity" id="TASK-AUTO-054" data-type="task" data-status="draft">
+          <div class="entity-head"><h3>PH54 · Phát hành theo phạm vi đã chứng minh và diễn tập quay lui</h3><span class="chip" data-state="planned">Đã lập kế hoạch</span></div>
+          <dl class="kv">
+          <dt>Mã công việc</dt><dd><code>TASK-AUTO-054</code> · Cỡ L · Bổ sung từ đối chiếu và yêu cầu triển khai</dd>
+          <dt>Cần hoàn tất</dt><dd><a data-ref="TASK-AUTO-043" class="phase-dependency" data-relation="references" href="#TASK-AUTO-043">PH43</a> · <a data-ref="TASK-AUTO-046" class="phase-dependency" data-relation="references" href="#TASK-AUTO-046">PH46</a> · <a data-ref="TASK-AUTO-047" class="phase-dependency" data-relation="references" href="#TASK-AUTO-047">PH47</a> · <a data-ref="TASK-AUTO-048" class="phase-dependency" data-relation="references" href="#TASK-AUTO-048">PH48</a> · <a data-ref="TASK-AUTO-049" class="phase-dependency" data-relation="references" href="#TASK-AUTO-049">PH49</a> · <a data-ref="TASK-AUTO-050" class="phase-dependency" data-relation="references" href="#TASK-AUTO-050">PH50</a> · <a data-ref="TASK-AUTO-051" class="phase-dependency" data-relation="references" href="#TASK-AUTO-051">PH51</a> · <a data-ref="TASK-AUTO-052" class="phase-dependency" data-relation="references" href="#TASK-AUTO-052">PH52</a> · <a data-ref="TASK-AUTO-053" class="phase-dependency" data-relation="references" href="#TASK-AUTO-053">PH53</a></dd>
+          <dt>Điểm tích hợp</dt><dd><code>crates/protocol/src/v3/settings.rs</code> · <code>crates/store/src/audit.rs</code> · <code>apps/desktop/src/features/manager/ManagerView.tsx</code> · <code>apps/desktop/src-tauri/src/rpc_v3.rs</code> · <code>tools/bench/README.md</code></dd>
+          </dl>
+          <ol><li>Lập ma trận khả năng được bật cho từng môi trường, model và loại ứng viên. Phải hoàn tất đánh giá các nhánh thử nghiệm, nhưng kết luận không có lợi là lý do hợp lệ để giữ nhánh đó tắt. Không dùng kết quả lab thay nghiệm thu sản phẩm.</li><li>Đóng gói bản cài, hướng dẫn CLI và Desktop, migration, kiểm tra sức khỏe, quản lý dữ liệu và quy trình sự cố. Tăng dần phạm vi theo cấu hình được duyệt, không tự mở rộng từ một workspace sang tất cả.</li></ol>
+          <dl class="kv">
+          <dt>Unit · U54</dt><dd>Thử thiếu bằng chứng một mốc, rollback khi dữ liệu đang có phiên mới hơn và nâng cấp với lô benchmark đang chờ. Không mất hồ sơ duyệt hoặc đổi phiên đang ghim.</dd>
+          <dt>E2E · E54</dt><dd>Trên bản cài sạch và nâng cấp, hoàn thành một yêu cầu thật qua cả hai giao diện. Đề xuất cải tiến, từ chối một lô, duyệt lô khác, kiểm tự áp dụng và quay lui. Tái chạy các kiểm tra quyền và tương thích.</dd>
+          <dt>Điều kiện qua</dt><dd><code>release-review.html</code> ghi kết luận theo từng môi trường, phiên bản, bằng chứng, nhánh tắt và rủi ro còn lại. Chỉ công bố thời lượng thực sự đạt. Không tự gắn nhãn chủ dự án đã phê duyệt.</dd>
+          <dt>Khi không đạt</dt><dd>Dừng phát hành, trả phiên bản trước bằng thao tác nguyên tử và phục hồi trên bản sao đã kiểm. Tách việc phục hồi dữ liệu khỏi việc đảo tác động bên ngoài.</dd>
+          </dl>
+          </section>
+          </section>
+          <section id="doi-chieu">
+          <h2>Đối chiếu 42 hạng mục nghiên cứu ban đầu</h2>
+          <p>Mỗi mã P cũ có ít nhất một phase phụ trách. Cột giữa là tên trong báo cáo đầu tiên, có thể chứa con số từng được đề xuất. Tiêu chí hiện hành nằm ở phase tương ứng và phiếu được duyệt. Các con số tham khảo từ Hermes và OpenCode không tự trở thành mặc định của WindAgent.</p>
+          <div class="table-wrap" role="region" tabindex="0" aria-labelledby="cap-old">
+          <table><caption id="cap-old">Phạm vi từ bản nghiên cứu ban đầu đến kế hoạch này</caption>
+          <thead><tr><th scope="col">Mã cũ</th><th scope="col">Đề xuất nguồn</th><th scope="col">Phase thực hiện</th></tr></thead><tbody>
+          <tr><th scope="row">P0.1</th><td>Run receipt v1</td><td><a href="#TASK-AUTO-004">PH04</a></td></tr>
+          <tr><th scope="row">P0.2</th><td>Telemetry nén</td><td><a href="#TASK-AUTO-004">PH04</a></td></tr>
+          <tr><th scope="row">P0.3</th><td>Đo tokenizer thật (tiếng Việt)</td><td><a href="#TASK-AUTO-025">PH25</a></td></tr>
+          <tr><th scope="row">P0.4</th><td>Golden eval v0 (30–50 case)</td><td><a href="#TASK-AUTO-005">PH05</a></td></tr>
+          <tr><th scope="row">P0.5</th><td>Kiểm hợp đồng gateway (cache marker/TTL)</td><td><a href="#TASK-AUTO-027">PH27</a></td></tr>
+          <tr><th scope="row">P1.1</th><td>Claim + đếm resume</td><td><a href="#TASK-AUTO-014">PH14</a> · <a href="#TASK-AUTO-019">PH19</a> · <a href="#TASK-AUTO-024">PH24</a></td></tr>
+          <tr><th scope="row">P1.2</th><td>Watchdog liveness 600 s/15 s</td><td><a href="#TASK-AUTO-016">PH16</a></td></tr>
+          <tr><th scope="row">P1.3</th><td>Safe continuation verdict</td><td><a href="#TASK-AUTO-015">PH15</a> · <a href="#TASK-AUTO-019">PH19</a> · <a href="#TASK-AUTO-024">PH24</a></td></tr>
+          <tr><th scope="row">P1.4</th><td>Lớp lỗi + outage budget</td><td><a href="#TASK-AUTO-017">PH17</a></td></tr>
+          <tr><th scope="row">P1.5</th><td>Stop tree (kill cả cây)</td><td><a href="#TASK-AUTO-018">PH18</a></td></tr>
+          <tr><th scope="row">P2.1</th><td>Ngưỡng nén 75%</td><td><a href="#TASK-AUTO-025">PH25</a></td></tr>
+          <tr><th scope="row">P2.2</th><td>Thang nén + fallback + breaker</td><td><a href="#TASK-AUTO-026">PH26</a></td></tr>
+          <tr><th scope="row">P2.3</th><td>Guard cho prepared summary</td><td><a href="#TASK-AUTO-027">PH27</a></td></tr>
+          <tr><th scope="row">P2.4</th><td>Kế hoạch cache + TTL + đo</td><td><a href="#TASK-AUTO-027">PH27</a></td></tr>
+          <tr><th scope="row">P2.5</th><td>session_search / session_read</td><td><a href="#TASK-AUTO-028">PH28</a></td></tr>
+          <tr><th scope="row">P2.6</th><td>Ngân sách ảnh + log</td><td><a href="#TASK-AUTO-029">PH29</a></td></tr>
+          <tr><th scope="row">P2.7</th><td>Sửa nhỏ context (steer, pin goal mới nhất)</td><td><a href="#TASK-AUTO-030">PH30</a></td></tr>
+          <tr><th scope="row">P3.1</th><td>Goal contract + GoalState (CAS)</td><td><a href="#TASK-AUTO-006">PH06</a></td></tr>
+          <tr><th scope="row">P3.2</th><td>Cổng tất định + freeze digest</td><td><a href="#TASK-AUTO-008">PH08</a> · <a href="#TASK-AUTO-009">PH09</a></td></tr>
+          <tr><th scope="row">P3.3</th><td>Judge ở idle</td><td><a href="#TASK-AUTO-010">PH10</a></td></tr>
+          <tr><th scope="row">P3.4</th><td>Đọc lại goal trong pinned</td><td><a href="#TASK-AUTO-030">PH30</a></td></tr>
+          <tr><th scope="row">P3.5</th><td>Bàn giao đầu cuối + nudge</td><td><a href="#TASK-AUTO-011">PH11</a></td></tr>
+          <tr><th scope="row">P3.6</th><td>Sổ ủy thác (delegation ledger)</td><td><a href="#TASK-AUTO-021">PH21</a></td></tr>
+          <tr><th scope="row">P3.7</th><td>Ngân sách tóm tắt child</td><td><a href="#TASK-AUTO-022">PH22</a></td></tr>
+          <tr><th scope="row">P3.8</th><td>Shell nền + wait ≤ 270 s</td><td><a href="#TASK-AUTO-020">PH20</a></td></tr>
+          <tr><th scope="row">P3.9</th><td>Ngữ nghĩa scheduler (coalesce, late, backoff)</td><td><a href="#TASK-AUTO-013">PH13</a></td></tr>
+          <tr><th scope="row">P4.1</th><td>Sửa tham số + lỗi có cấu trúc</td><td><a href="#TASK-AUTO-032">PH32</a></td></tr>
+          <tr><th scope="row">P4.2</th><td>Ngân sách kết quả theo turn 15%/30%</td><td><a href="#TASK-AUTO-029">PH29</a></td></tr>
+          <tr><th scope="row">P4.3</th><td>RepeatGuard v2 (nhìn cả kết quả)</td><td><a href="#TASK-AUTO-034">PH34</a></td></tr>
+          <tr><th scope="row">P4.4</th><td>Approval floors + denial breaker</td><td><a href="#TASK-AUTO-033">PH33</a></td></tr>
+          <tr><th scope="row">P4.5</th><td>Mô tả spawn_agent động theo quyền</td><td><a href="#TASK-AUTO-031">PH31</a></td></tr>
+          <tr><th scope="row">P4.6</th><td>Tool deferral (A/B trước)</td><td><a href="#TASK-AUTO-035">PH35</a></td></tr>
+          <tr><th scope="row">P5.1</th><td>Vệ sinh memory (quét, rào, dedupe, epoch)</td><td><a href="#TASK-AUTO-038">PH38</a></td></tr>
+          <tr><th scope="row">P5.2</th><td>Telemetry dùng skill + attribution</td><td><a href="#TASK-AUTO-039">PH39</a></td></tr>
+          <tr><th scope="row">P5.3</th><td>Curator tất định 14/30 ngày</td><td><a href="#TASK-AUTO-046">PH46</a></td></tr>
+          <tr><th scope="row">P5.4</th><td>skill_manage có guard</td><td><a href="#TASK-AUTO-044">PH44</a></td></tr>
+          <tr><th scope="row">P5.5</th><td>Learning review fork</td><td><a href="#TASK-AUTO-045">PH45</a></td></tr>
+          <tr><th scope="row">P5.6</th><td>Pipeline promotion (eval, canary, rollback)</td><td><a href="#TASK-AUTO-040">PH40</a> · <a href="#TASK-AUTO-041">PH41</a> · <a href="#TASK-AUTO-042">PH42</a> · <a href="#TASK-AUTO-043">PH43</a></td></tr>
+          <tr><th scope="row">P5.7</th><td>Optimizer GEPA ngoại tuyến cho SKILL.md</td><td><a href="#TASK-AUTO-047">PH47</a></td></tr>
+          <tr><th scope="row">P6.1</th><td>Reset + handoff có kiểm soát</td><td><a href="#TASK-AUTO-030">PH30</a></td></tr>
+          <tr><th scope="row">P6.2</th><td>Multi-writer work packages</td><td><a href="#TASK-AUTO-048">PH48</a></td></tr>
+          <tr><th scope="row">P6.3</th><td>Harness tự sửa trong sandbox lab</td><td><a href="#TASK-AUTO-049">PH49</a></td></tr>
+          </tbody></table></div>
+          <h3>Nguồn và mức xác minh</h3>
+          <p>Thư mục nghiên cứu cục bộ là <code>D:\data\agent-research\hermes-opencode</code>. Tên các tệp được giữ ở dạng văn bản để tài liệu vẫn mở được trong một checkout khác. Bản nghiên cứu đọc Hermes Agent <code>23d6f98a</code> và OpenCode <code>7f5c9d10</code>. Bản kế hoạch không phụ thuộc vào việc hai repo này có mặt khi chạy WindAgent.</p>
+          <ul><li><code>bao-cao-hoc-duoc-va-ap-dung.html</code> cung cấp 42 hạng mục và mười giả thuyết.</li><li><code>danh-gia-chuyen-sau-hermes-opencode.html</code> đối chiếu giới hạn nén, điều kiện hoàn thành và vòng phụ thuộc của phần học.</li><li><code>nghien-cuu-agent-chay-dai-20261220/index.html</code> cùng <code>bang-chung/kiem-thu.txt</code> và <code>bang-chung/nguon.tsv</code> có sáu khảo sát, một bản tổng hợp và 60 ca cấp hàm trên mã tham khảo. Chúng không thay thế các ca nghiệm thu sản phẩm trong kế hoạch này.</li></ul></section>
+        </div>
+        <!-- winddoc:sync pager -->
+        <nav class="pager" aria-label="Trang trước và sau">
+          <a class="prev" href="../G6/agent-vm-report.html"><span>← Trước</span>Báo cáo hoàn thiện agent trong máy ảo</a>
+          <a class="next" href="../adr/index.html"><span>Tiếp →</span>Sổ ADR</a>
+        </nav>
+        <footer class="doc-foot"><code>DOC-AUTO-001</code> · rev 1 · Nguồn: <code>docs/roadmap/long-running-agents.html</code> · Khung trang sinh bởi <code>winddoc sync</code></footer>
+        <!-- /winddoc:sync pager -->
+      </article>
+    </main>
+    <!-- winddoc:sync toc -->
+    <aside class="toc" aria-labelledby="toc-title">
+      <h2 id="toc-title">Trên trang này</h2>
+      <ul>
+        <li><a href="#bat-dau">Bắt đầu triển khai</a></li>
+        <li><a href="#nen">Những phần đã có trong WindAgent và phần phải bổ sung</a></li>
+        <li><a href="#hop-dong">Hợp đồng trạng thái và giới hạn tự chủ</a></li>
+        <li><a href="#phe-duyet">Quy trình chủ dự án duyệt benchmark và tự áp dụng bản thắng</a></li>
+        <li><a href="#ma-tran">Định nghĩa “tốt hơn” trước khi mở VM</a></li>
+        <li><a href="#nghiem-thu">Nghiệm thu từ một giờ đến nhiều ngày</a></li>
+        <li><a href="#kiem-tra">Quy tắc triển khai, kiểm thử và bàn giao từng phase</a></li>
+        <li><a href="#dot-01">Đợt 1 · Đặt mốc đối chứng và ghi bằng chứng</a>
+          <ul>
+            <li><a href="#TASK-AUTO-001">PH01 · Đóng mốc mã và thống nhất cách đo</a></li>
+            <li><a href="#TASK-AUTO-002">PH02 · Chốt giới hạn quyền và dữ liệu cho từng kênh</a></li>
+            <li><a href="#TASK-AUTO-003">PH03 · Phiên bản giao thức và nâng cấp kho dữ liệu</a></li>
+            <li><a href="#TASK-AUTO-004">PH04 · Bản ghi từng run và đồng bộ sự kiện</a></li>
+            <li><a href="#TASK-AUTO-005">PH05 · Bộ đánh giá độc lập và dữ liệu đối chứng</a></li>
+          </ul>
+        </li>
+        <li><a href="#dot-06">Đợt 2 · Quản lý mục tiêu và quyết định hoàn thành</a>
+          <ul>
+            <li><a href="#TASK-AUTO-006">PH06 · Hợp đồng mục tiêu và phiên bản yêu cầu</a></li>
+            <li><a href="#TASK-AUTO-007">PH07 · Tách việc thành đồ thị phụ thuộc có người chịu trách nhiệm</a></li>
+            <li><a href="#TASK-AUTO-008">PH08 · Ràng buộc bằng chứng với từng tiêu chí và bản sửa</a></li>
+            <li><a href="#TASK-AUTO-009">PH09 · Một quyết định hoàn thành cho mọi đường kết thúc</a></li>
+            <li><a href="#TASK-AUTO-010">PH10 · Bộ chấm độc lập khi phiên rảnh</a></li>
+            <li><a href="#TASK-AUTO-011">PH11 · Bàn giao cuối lượt và tiếp tục có chủ đích</a></li>
+          </ul>
+        </li>
+        <li><a href="#dot-12">Đợt 3 · Giữ quyền, ngân sách và tác động qua sự cố</a>
+          <ul>
+            <li><a href="#TASK-AUTO-012">PH12 · Ngân sách toàn mục tiêu và giới hạn từng lần thử</a></li>
+            <li><a href="#TASK-AUTO-013">PH13 · Lịch chạy, chờ tài nguyên và công bằng</a></li>
+            <li><a href="#TASK-AUTO-014">PH14 · Quyền nhận việc, gia hạn và loại chủ cũ</a></li>
+            <li><a href="#TASK-AUTO-015">PH15 · Nhật ký thao tác có tác động và đối soát</a></li>
+            <li><a href="#TASK-AUTO-016">PH16 · Phát hiện treo mà không hủy nhầm việc đang tiến triển</a></li>
+            <li><a href="#TASK-AUTO-017">PH17 · Phân loại lỗi provider và kiềm chế lần thử lại</a></li>
+            <li><a href="#TASK-AUTO-018">PH18 · Dừng toàn cây và bảo toàn lệnh dừng</a></li>
+            <li><a href="#TASK-AUTO-019">PH19 · Quyết định tiếp tục sau gián đoạn</a></li>
+          </ul>
+        </li>
+        <li><a href="#dot-20">Đợt 4 · Điều phối worker, lệnh nền và máy ảo</a>
+          <ul>
+            <li><a href="#TASK-AUTO-020">PH20 · Lệnh nền có định danh và chờ theo sự kiện</a></li>
+            <li><a href="#TASK-AUTO-021">PH21 · Giao việc cho worker và nhận báo cáo bền vững</a></li>
+            <li><a href="#TASK-AUTO-022">PH22 · Giới hạn dữ liệu worker đưa về phiên cha</a></li>
+            <li><a href="#TASK-AUTO-023">PH23 · Khôi phục trên máy thật và microVM NVX</a></li>
+            <li><a href="#TASK-AUTO-024">PH24 · Chứng minh đường phục hồi trước khi bật tự tiếp tục</a></li>
+          </ul>
+        </li>
+        <li><a href="#dot-25">Đợt 5 · Giữ ngữ cảnh khi hội thoại kéo dài</a>
+          <ul>
+            <li><a href="#TASK-AUTO-025">PH25 · Đo tokenizer và xác lập ngưỡng nén cho từng chế độ</a></li>
+            <li><a href="#TASK-AUTO-026">PH26 · Nén nhiều mức và phục hồi khi tóm tắt thất bại</a></li>
+            <li><a href="#TASK-AUTO-027">PH27 · Tóm tắt chuẩn bị trước và bộ nhớ đệm provider</a></li>
+            <li><a href="#TASK-AUTO-028">PH28 · Tìm và đọc phiên cũ đúng phạm vi</a></li>
+            <li><a href="#TASK-AUTO-029">PH29 · Khống chế tổng dung lượng kết quả, ảnh và log</a></li>
+            <li><a href="#TASK-AUTO-030">PH30 · Dựng lại trạng thái sau nén, tua lại và đổi phiên</a></li>
+          </ul>
+        </li>
+        <li><a href="#dot-31">Đợt 6 · Chọn và sử dụng công cụ</a>
+          <ul>
+            <li><a href="#TASK-AUTO-031">PH31 · Hồ sơ công cụ theo model, quyền và loại việc</a></li>
+            <li><a href="#TASK-AUTO-032">PH32 · Kiểm schema và sửa tham số đơn nghĩa</a></li>
+            <li><a href="#TASK-AUTO-033">PH33 · Duyệt đúng thao tác và ngắt vòng xin lại</a></li>
+            <li><a href="#TASK-AUTO-034">PH34 · Phát hiện gọi lặp theo cả đầu vào và kết quả</a></li>
+            <li><a href="#TASK-AUTO-035">PH35 · Khám phá công cụ ít dùng theo nhu cầu</a></li>
+          </ul>
+        </li>
+        <li><a href="#dot-36">Đợt 7 · Đồng bộ CLI và Desktop</a>
+          <ul>
+            <li><a href="#TASK-AUTO-036">PH36 · Bảng điều khiển mục tiêu trên Desktop</a></li>
+            <li><a href="#TASK-AUTO-037">PH37 · CLI điều khiển cùng một Host với Desktop</a></li>
+          </ul>
+        </li>
+        <li><a href="#dot-38">Đợt 8 · Từ đề xuất đến benchmark được duyệt và tự áp dụng</a>
+          <ul>
+            <li><a href="#TASK-AUTO-038">PH38 · Thu nhận kinh nghiệm có giới hạn theo từng run</a></li>
+            <li><a href="#TASK-AUTO-039">PH39 · Xác nhận skill thực sự được nạp</a></li>
+            <li><a href="#TASK-AUTO-040">PH40 · Hộp thư đề xuất và phê duyệt benchmark của chủ dự án</a></li>
+            <li><a href="#TASK-AUTO-041">PH41 · Chạy cặp đối chứng trong VM được duyệt</a></li>
+            <li><a href="#TASK-AUTO-042">PH42 · Bộ chấm độc lập cho ứng viên tạo thủ công</a></li>
+            <li><a href="#TASK-AUTO-043">PH43 · Tự áp dụng đúng bản thắng và quay lui tự động</a></li>
+          </ul>
+        </li>
+        <li><a href="#dot-44">Đợt 9 · Học qua phiên và thử cải tiến trong VM</a>
+          <ul>
+            <li><a href="#TASK-AUTO-044">PH44 · Công cụ tạo và sửa skill ở kho đề xuất</a></li>
+            <li><a href="#TASK-AUTO-045">PH45 · Rút kinh nghiệm sau mỗi lần chạy</a></li>
+            <li><a href="#TASK-AUTO-046">PH46 · Phát hiện kiến thức cũ, mâu thuẫn và thu hồi</a></li>
+            <li><a href="#TASK-AUTO-047">PH47 · Tối ưu hướng dẫn bằng phản hồi ngoại tuyến</a></li>
+            <li><a href="#TASK-AUTO-048">PH48 · Nhiều worker sửa mã trong các cây tách biệt</a></li>
+            <li><a href="#TASK-AUTO-049">PH49 · Thử cải tiến mã điều phối trong phòng thí nghiệm VM</a></li>
+          </ul>
+        </li>
+        <li><a href="#dot-50">Đợt 10 · Đo hiệu quả và nghiệm thu chạy nhiều ngày</a>
+          <ul>
+            <li><a href="#TASK-AUTO-050">PH50 · Đo tác dụng riêng của ngữ cảnh, tool, bộ chấm và học</a></li>
+            <li><a href="#TASK-AUTO-051">PH51 · Xác minh phục hồi đa tiến trình và đổi mục tiêu</a></li>
+            <li><a href="#TASK-AUTO-052">PH52 · Chạy thật 1, 2, 4 và 8 giờ</a></li>
+            <li><a href="#TASK-AUTO-053">PH53 · Nghiệm thu 24 giờ và nhiều ngày qua nhiều lần khởi động</a></li>
+            <li><a href="#TASK-AUTO-054">PH54 · Phát hành theo phạm vi đã chứng minh và diễn tập quay lui</a></li>
+          </ul>
+        </li>
+        <li><a href="#doi-chieu">Đối chiếu 42 hạng mục nghiên cứu ban đầu</a></li>
+      </ul>
+    </aside>
+    <!-- /winddoc:sync toc -->
+  </div>
+</body>
+</html>

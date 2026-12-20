@@ -1853,9 +1853,93 @@ async fn apply(
     Ok(())
 }
 
+const EXTERNAL_CHANNEL_CAPACITY: usize = 512;
+const MAX_EXTERNAL_LINE_BYTES: usize = 256 * 1024;
+const MAX_EXTERNAL_TOTAL_BYTES: usize = 8 * 1024 * 1024;
+
 struct LineMessage {
     line: String,
     is_err: bool,
+}
+
+fn forward_lines<R: BufRead>(
+    mut reader: R,
+    tx: mpsc::SyncSender<LineMessage>,
+    is_err: bool,
+) {
+    let mut buf: Vec<u8> = Vec::new();
+    loop {
+        buf.clear();
+        let mut overflow = false;
+        let mut saw_any = false;
+        let mut done = false;
+        while !done {
+            let available = match reader.fill_buf() {
+                Ok(bytes) if !bytes.is_empty() => bytes,
+                _ => break,
+            };
+            saw_any = true;
+            let newline = available.iter().position(|byte| *byte == b'\n');
+            let take = newline.map_or(available.len(), |position| position + 1);
+            let room = MAX_EXTERNAL_LINE_BYTES.saturating_sub(buf.len());
+            if take > room {
+                buf.extend_from_slice(&available[..room]);
+                overflow = true;
+            } else {
+                buf.extend_from_slice(&available[..take]);
+            }
+            reader.consume(take);
+            done = newline.is_some();
+        }
+        if !saw_any && buf.is_empty() {
+            break;
+        }
+        let mut line = String::from_utf8_lossy(&buf).into_owned();
+        while line.ends_with(['\r', '\n']) {
+            line.pop();
+        }
+        if overflow {
+            line.push_str(" [dòng đã bị cắt]");
+        }
+        if tx.send(LineMessage { line, is_err }).is_err() {
+            break;
+        }
+        if !done {
+            break;
+        }
+    }
+}
+
+async fn process_line(
+    message: LineMessage,
+    sink: &mut ItemSink,
+    final_text: &mut String,
+    stderr_tail: &mut String,
+    unclassified_stderr: &mut String,
+    parser: fn(&str) -> Vec<Mapped>,
+) -> Result<(), ExternalError> {
+    if message.is_err {
+        stderr_tail.push_str(&message.line);
+        stderr_tail.push('\n');
+        if stderr_tail.len() > STDERR_TAIL_BYTES {
+            let (cut, _) = truncate_bytes(stderr_tail, STDERR_TAIL_BYTES);
+            *stderr_tail = cut;
+        }
+        if let Some(classified) = classify_stderr_line(&message.line) {
+            apply(sink, vec![classified], final_text).await?;
+        } else {
+            unclassified_stderr.push_str(&message.line);
+            unclassified_stderr.push('\n');
+            if unclassified_stderr.len() > STDERR_TAIL_BYTES {
+                let (cut, _) = truncate_bytes(unclassified_stderr, STDERR_TAIL_BYTES);
+                *unclassified_stderr = cut;
+            }
+        }
+    } else {
+        let mapped = parser(&message.line);
+        apply(sink, mapped, final_text).await?;
+    }
+    Ok(())
 }
 
 async fn run_lines_async(
@@ -1900,61 +1984,39 @@ async fn run_lines_async(
     let stderr = child
         .take_stderr()
         .ok_or_else(|| ExternalError("không đọc được stderr".to_string()))?;
-    let (tx, rx) = mpsc::channel::<LineMessage>();
+    let (tx, rx) = mpsc::sync_channel::<LineMessage>(EXTERNAL_CHANNEL_CAPACITY);
     let stdout_tx = tx.clone();
     std::thread::spawn(move || {
-        let reader = BufReader::new(stdout);
-        for line in reader.lines().map_while(Result::ok) {
-            if stdout_tx
-                .send(LineMessage {
-                    line,
-                    is_err: false,
-                })
-                .is_err()
-            {
-                break;
-            }
-        }
+        forward_lines(BufReader::new(stdout), stdout_tx, false);
     });
     std::thread::spawn(move || {
-        let reader = BufReader::new(stderr);
-        for line in reader.lines().map_while(Result::ok) {
-            if tx.send(LineMessage { line, is_err: true }).is_err() {
-                break;
-            }
-        }
+        forward_lines(BufReader::new(stderr), tx, true);
     });
 
     let mut sink = ItemSink::new(Arc::clone(&ctx.session), ctx.turn_id.clone());
     let mut stderr_tail = String::new();
     let mut unclassified_stderr = String::new();
     let mut final_text = String::new();
+    let mut line_budget = MAX_EXTERNAL_TOTAL_BYTES;
     let started = Instant::now();
     let mut cancelled = false;
     let mut timed_out = false;
     let exit_code = loop {
         while let Ok(message) = rx.try_recv() {
-            if message.is_err {
-                stderr_tail.push_str(&message.line);
-                stderr_tail.push('\n');
-                if stderr_tail.len() > STDERR_TAIL_BYTES {
-                    let (cut, _) = truncate_bytes(&stderr_tail, STDERR_TAIL_BYTES);
-                    stderr_tail = cut;
-                }
-                if let Some(classified) = classify_stderr_line(&message.line) {
-                    apply(&mut sink, vec![classified], &mut final_text).await?;
-                } else {
-                    unclassified_stderr.push_str(&message.line);
-                    unclassified_stderr.push('\n');
-                    if unclassified_stderr.len() > STDERR_TAIL_BYTES {
-                        let (cut, _) = truncate_bytes(&unclassified_stderr, STDERR_TAIL_BYTES);
-                        unclassified_stderr = cut;
-                    }
-                }
-            } else {
-                let mapped = parser(&message.line);
-                apply(&mut sink, mapped, &mut final_text).await?;
+            let cost = message.line.len().saturating_add(1);
+            if line_budget < cost {
+                continue;
             }
+            line_budget -= cost;
+            process_line(
+                message,
+                &mut sink,
+                &mut final_text,
+                &mut stderr_tail,
+                &mut unclassified_stderr,
+                parser,
+            )
+            .await?;
         }
         match child.try_wait() {
             Ok(Some(code)) => break Some(code as i32),
@@ -1978,19 +2040,20 @@ async fn run_lines_async(
     while Instant::now() < drain_deadline {
         match rx.try_recv() {
             Ok(message) => {
-                if message.is_err {
-                    stderr_tail.push_str(&message.line);
-                    stderr_tail.push('\n');
-                    if let Some(classified) = classify_stderr_line(&message.line) {
-                        apply(&mut sink, vec![classified], &mut final_text).await?;
-                    } else {
-                        unclassified_stderr.push_str(&message.line);
-                        unclassified_stderr.push('\n');
-                    }
-                } else {
-                    let mapped = parser(&message.line);
-                    apply(&mut sink, mapped, &mut final_text).await?;
+                let cost = message.line.len().saturating_add(1);
+                if line_budget < cost {
+                    continue;
                 }
+                line_budget -= cost;
+                process_line(
+                    message,
+                    &mut sink,
+                    &mut final_text,
+                    &mut stderr_tail,
+                    &mut unclassified_stderr,
+                    parser,
+                )
+                .await?;
             }
             Err(mpsc::TryRecvError::Empty) => {
                 if cancelled || timed_out {

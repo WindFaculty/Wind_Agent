@@ -2,6 +2,7 @@ import { create } from "zustand";
 import { useMemo } from "react";
 import type { HostSettings, ModelCatalogEntry, ModelRef } from "../generated/protocol";
 import { modelRefKey } from "../features/models/autoModel";
+import { CODEX_ID } from "../features/models/providers";
 import { useSettingsStore } from "./settingsStore";
 
 export function isFree(model: ModelCatalogEntry) {
@@ -10,11 +11,15 @@ export function isFree(model: ModelCatalogEntry) {
 
 type Selection = Pick<HostSettings, "disabled_models" | "enabled_paid_models">;
 
+function requiresApiOptIn(model: ModelCatalogEntry) {
+  return !isFree(model) && model.provider_id !== CODEX_ID;
+}
+
 export function disabledKeys(models: ModelCatalogEntry[], settings: Selection) {
   const paid = new Set(settings.enabled_paid_models?.map(modelRefKey));
   const disabled = new Set(settings.disabled_models?.map(modelRefKey));
   for (const model of models) {
-    if (!isFree(model) && !paid.has(modelRefKey(model))) disabled.add(modelRefKey(model));
+    if (requiresApiOptIn(model) && !paid.has(modelRefKey(model))) disabled.add(modelRefKey(model));
   }
   return disabled;
 }
@@ -25,7 +30,7 @@ export function setModelEnabled(settings: HostSettings, model: ModelCatalogEntry
   const paid = settings.enabled_paid_models?.filter(other) ?? [];
   const ref = { provider_id: model.provider_id, model_id: model.model_id };
   if (!enabled) disabled.push(ref);
-  else if (!isFree(model)) paid.push(ref);
+  else if (requiresApiOptIn(model)) paid.push(ref);
   return { ...settings, disabled_models: disabled, enabled_paid_models: paid };
 }
 
@@ -41,7 +46,7 @@ export function disableAllModels(settings: HostSettings, models: ModelCatalogEnt
     disabledByKey.set(modelRefKey(ref), ref);
   }
   for (const model of models) {
-    if (isFree(model)) {
+    if (!requiresApiOptIn(model)) {
       const key = modelRefKey(model);
       if (!disabledByKey.has(key)) {
         disabledByKey.set(key, { provider_id: model.provider_id, model_id: model.model_id });

@@ -583,7 +583,7 @@ async fn serve_stream_direct(
     // status code and Retry-After header rather than HTTP 200.
     let first_event = loop {
         match stream.next().await {
-            Some(Ok(ModelEvent::Rerouted { .. })) => continue,
+            Some(Ok(ModelEvent::Rerouted { .. } | ModelEvent::Retrying { .. })) => continue,
             Some(Ok(event)) => break Some(event),
             Some(Err(error)) => {
                 call_cancel.cancel();
@@ -1344,7 +1344,7 @@ async fn serve_stream_with_search(
     // Peek before HTTP 200 so pre-first-byte errors keep their HTTP status.
     let first_event = loop {
         match first_stream.next().await {
-            Some(Ok(ModelEvent::Rerouted { .. })) => continue,
+            Some(Ok(ModelEvent::Rerouted { .. } | ModelEvent::Retrying { .. })) => continue,
             Some(Ok(event)) => break Some(event),
             Some(Err(error)) => {
                 call_cancel.cancel();

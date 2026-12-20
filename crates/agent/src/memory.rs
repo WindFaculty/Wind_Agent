@@ -260,8 +260,10 @@ pub fn render_memory_markdown(entries: &[MemoryEntry]) -> String {
     if entries.is_empty() {
         return String::new();
     }
-    let mut ordered = entries.to_vec();
-    ordered.sort_by(|a, b| {
+    // Only order references. Evidence and the rest of each record stay in
+    // the store, even when a large history contributes just a few bullets.
+    let mut ordered: Vec<_> = entries.iter().collect();
+    ordered.sort_unstable_by(|a, b| {
         b.updated_ms
             .get()
             .cmp(&a.updated_ms.get())
@@ -275,6 +277,11 @@ pub fn render_memory_markdown(entries: &[MemoryEntry]) -> String {
             }
             out.push_str("- ");
             out.push_str(&clean.replace('\n', " "));
+            // Include the first overflowing line so truncate_to_tokens can
+            // choose a line boundary and mark the omitted suffix as before.
+            if estimate_tokens(out.len() as u64) > MAX_MEMORY_FILE_TOKENS {
+                break;
+            }
         }
     }
     filter_memory_markdown(&out)
@@ -935,28 +942,26 @@ where
 
         let now = SafeU64::saturating(u64::try_from(now_ms()).unwrap_or(0));
         let mut simulated_entries = existing_entries.clone();
+        let mut by_text = HashMap::with_capacity(existing_entries.len());
+        for (idx, entry) in existing_entries.iter().enumerate() {
+            by_text
+                .entry(normalize_memory_text(&entry.text))
+                .or_insert(idx);
+        }
         let mut touched = Vec::new();
         let mut scope_updates = Vec::new();
 
         for (_, text, evidence) in group {
             let norm = normalize_memory_text(&text);
-            if let Some(idx) = simulated_entries
-                .iter()
-                .position(|entry| normalize_memory_text(&entry.text) == norm)
-            {
+            if let Some(&idx) = by_text.get(&norm) {
                 let prev = simulated_entries[idx].clone();
-                if touched
-                    .iter()
-                    .all(|snap: &BatchEntrySnapshot| snap.memory_id != prev.id)
-                {
-                    touched.push(BatchEntrySnapshot {
-                        memory_id: prev.id.clone(),
-                        previous: Some(prev),
-                        applied_updated_ms: now.get(),
-                        applied_text: Some(text.clone()),
-                        applied_source: Some(MemorySource::Extraction),
-                    });
-                }
+                touched.push(BatchEntrySnapshot {
+                    memory_id: prev.id.clone(),
+                    previous: Some(prev),
+                    applied_updated_ms: now.get(),
+                    applied_text: Some(text.clone()),
+                    applied_source: Some(MemorySource::Extraction),
+                });
                 simulated_entries[idx].text = text;
                 if evidence.is_some() {
                     simulated_entries[idx].evidence = evidence;
@@ -1085,8 +1090,7 @@ where
                 conflicts.push(snap.memory_id.clone());
                 return false;
             }
-            // Extraction only adds or merges entries. Record the final version of each
-            // touched ID in case several candidates in the batch merged into it.
+            // Extraction only adds or merges entries. Record the applied version for undo.
             let applied = simulated_entries
                 .iter()
                 .find(|entry| entry.id == snap.memory_id)
@@ -1292,22 +1296,18 @@ fn phase2_request(
     entries: &[MemoryEntry],
     background: bool,
 ) -> ModelRequest {
-    let mut ordered = entries.to_vec();
-    ordered.sort_by_key(|b| std::cmp::Reverse(b.updated_ms.get()));
     let mut payload = String::new();
     if let Some(prev) = previous_md
         && !prev.trim().is_empty()
     {
         payload.push_str("Existing MEMORY.md:\n");
-        payload.push_str(prev.trim());
+        payload.push_str(&filter_memory_markdown(prev));
         payload.push_str("\n\n");
     }
-    payload.push_str("Current active entries (newest first):\n");
-    for entry in &ordered {
-        payload.push_str("- ");
-        payload.push_str(&redact_secrets(&entry.text).0);
-        payload.push('\n');
-    }
+    // Bound both inputs independently so the previous summary cannot crowd
+    // out new rules, and never send the unbounded entries.json to the model.
+    payload.push_str("Most recent active entries (newest first, limited):\n");
+    payload.push_str(&render_memory_markdown(entries));
     let scope_label = match scope {
         MemoryScope::User => "user (cross-workspace preferences)",
         MemoryScope::Workspace => "workspace (project conventions)",
@@ -1364,6 +1364,9 @@ fn parse_phase1_candidates(raw: &str, user_messages: &[String]) -> Vec<VerifiedC
         .map(|msg| normalize_whitespace_lower(&redact_secrets(msg).0))
         .collect();
 
+    // Different spellings in one extraction produce a single snapshot and
+    // notification per scope. Keep the last validated wording and evidence.
+    let mut positions = HashMap::new();
     let mut out = Vec::new();
     for item in items {
         let scope = match item.scope.trim().to_ascii_lowercase().as_str() {
@@ -1392,11 +1395,18 @@ fn parse_phase1_candidates(raw: &str, user_messages: &[String]) -> Vec<VerifiedC
             continue;
         };
         let clean_evidence = filter_memory_evidence(raw_evidence);
-        out.push(VerifiedCandidate {
+        let key = (scope, normalize_memory_text(&clean_text));
+        let candidate = VerifiedCandidate {
             scope,
             text: clean_text,
             evidence: clean_evidence,
-        });
+        };
+        if let Some(&idx) = positions.get(&key) {
+            out[idx] = candidate;
+        } else {
+            positions.insert(key, out.len());
+            out.push(candidate);
+        }
     }
     out
 }

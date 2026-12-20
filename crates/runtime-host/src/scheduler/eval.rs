@@ -28,7 +28,9 @@ use windagent_workspace::{
     FileChangeKind, Snapshot, Workspace, WorkspaceRegistry, diff, snapshot_with,
 };
 
-use super::executor::{GuardContext, InternalVerdict, budget_pending, evaluate_background};
+use super::executor::{
+    GuardContext, InternalVerdict, budget_pending, delegate_contains, evaluate_background,
+};
 use super::{Scheduler, SchedulerError};
 use crate::actors::SessionActor;
 use crate::state::HostState;
@@ -1039,6 +1041,10 @@ impl BackgroundGuard for EvalGuard {
             };
             BackgroundVerdict::NeedsApproval(budget_pending(budget, reason))
         })
+    }
+
+    fn delegate_declared(&self, agent: &str) -> bool {
+        delegate_contains(&self.ctx.delegate_agents, agent)
     }
 }
 

@@ -12,7 +12,7 @@ use serde::Deserialize;
 use serde_json::Value;
 use windagent_protocol::v3::ToolKind;
 
-use crate::tools::todo::task_text;
+use crate::context::pinned_task_item;
 use crate::tools::{
     DefaultPolicy, Tool, ToolContext, ToolManifest, ToolOutcome, inline_schema_refs, params_schema,
 };
@@ -162,7 +162,7 @@ impl Tool for SpecWrite {
                 return ToolOutcome::error(text.trim_end());
             }
 
-            let task = task_text(&items);
+            let task = pinned_task_item(&items).map(|(_, text)| text);
             let ledger = session_evidence_entries(&items);
             let last_edit_seq = session_edited_paths(&items).last().map(|(_, seq)| *seq);
             let entries: Vec<TodoEntry> = rows.iter().map(row_entry).collect();

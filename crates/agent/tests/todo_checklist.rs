@@ -487,6 +487,61 @@ async fn autonomous_checklist_update_flips_status_by_id() {
 }
 
 #[tokio::test]
+async fn checklist_links_survive_updates_without_granting_spec_coverage() {
+    let fixture = fixture(&[]);
+    let session = autonomous_session(&fixture).await;
+    let (text, error) = run_tool(&session, "Check the export", &[
+        ("spec_write", json!({"rows":[{"id":"S1","expected":"old output","probe":"cargo test export","kind":"regression"}]})),
+        ("spec_write", json!({"update":[{"id":"S1","expected":"new output","status":"completed"}]})),
+        ("todo_write", json!({"items":[
+            {"id":"T1","text":"Export","status":"blocked","reason":"waiting on fixture","covers":["S1"," S1 "]},
+            {"id":"T2","text":"Review","status":"blocked","reason":"cần dữ liệu","covers":["S9"]}
+        ]})),
+        ("todo_write", json!({"update":[{"id":"T1","status":"completed"}]})),
+    ]).await;
+    assert!(!error, "{text}");
+    assert!(text.contains("Spec: 0/1 rows covered"), "{text}");
+    assert!(text.contains("unknown spec ids: S9"), "{text}");
+    let pinned = context::pinned_state(&session.items().unwrap());
+    assert_eq!(pinned.checklist[0].covers, ["S1"]);
+    assert_eq!(pinned.checklist[0].reason, None);
+    let rendered = pinned.render();
+    assert!(rendered.contains("Export (T1) covers S1"), "{rendered}");
+    assert!(rendered.contains("blocked: cần dữ liệu"), "{rendered}");
+    assert!(!rendered.contains("old output"));
+    assert_eq!(rendered.matches("new output").count(), 1);
+}
+
+#[tokio::test]
+async fn invalid_replacement_preserves_last_usable_checklist() {
+    let fixture = fixture(&[]);
+    let session = autonomous_session(&fixture).await;
+    let (_, error) = run_todo(
+        &session,
+        "plan",
+        json!([{"id":"T1","text":"keep","status":"pending"}]),
+    )
+    .await;
+    assert!(!error);
+    for (rows, message) in [
+        (
+            json!([{"id":"T2","text":" ","status":"pending"}]),
+            "non-empty",
+        ),
+        (
+            json!([{"id":"T2","text":"a","status":"pending"},{"id":" T2 ","text":"b","status":"completed"}]),
+            "duplicate item id",
+        ),
+    ] {
+        let (text, error) = run_todo(&session, "plan", rows).await;
+        assert!(error && text.contains(message), "{text}");
+        let pinned = context::pinned_state(&session.items().unwrap());
+        assert_eq!(pinned.checklist.len(), 1);
+        assert_eq!(pinned.checklist[0].text, "keep");
+    }
+}
+
+#[tokio::test]
 async fn autonomous_checklist_points_legacy_fields_to_spec_write() {
     let fixture = fixture(&[("README.md", "hello\n")]);
     let session = autonomous_session(&fixture).await;

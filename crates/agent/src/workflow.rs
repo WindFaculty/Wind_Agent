@@ -7,7 +7,7 @@
 //! (M4 P4.2): `tools::todo` tiêu thụ trực tiếp các type này, interactive chỉ
 //! nới lỏng validation chứ không có schema riêng.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, HashSet};
 
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -81,6 +81,9 @@ pub struct ChecklistRow {
     pub id: String,
     pub text: String,
     pub status: TodoStatus,
+    /// Links to spec targets for navigation only. Never verification evidence.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub covers: Vec<String>,
     pub spec_ref: Option<String>,
     pub expected: Option<String>,
     pub probe: Option<String>,
@@ -413,6 +416,15 @@ fn spec_row_problems(row: &ChecklistRow) -> Vec<String> {
     problems
 }
 
+fn spec_title(row: &ChecklistRow) -> String {
+    let source = row
+        .spec_ref
+        .as_deref()
+        .or(row.expected.as_deref())
+        .unwrap_or(&row.id);
+    cut_field(source, MAX_TEXT_CHARS).0
+}
+
 /// Áp một bản vá `spec_write` lên `rows` (thuần, xác định: tool và phần
 /// dựng lại dùng chung để luôn ra cùng một spec). Trường quá trần bị cắt
 /// (probe thì không: cắt lệnh đổi nghĩa của nó); hàng có lỗi cứng bị từ
@@ -481,6 +493,7 @@ pub fn apply_spec_patch(rows: &mut Vec<ChecklistRow>, patch: &SpecWriteParams) -
                 id: id.to_string(),
                 text: String::new(),
                 status: TodoStatus::Pending,
+                covers: Vec::new(),
                 spec_ref: None,
                 expected: None,
                 probe: None,
@@ -491,7 +504,11 @@ pub fn apply_spec_patch(rows: &mut Vec<ChecklistRow>, patch: &SpecWriteParams) -
             |position| rows[position].clone(),
         );
         let mut truncated = Vec::new();
-        let mut text = (!row.text.is_empty()).then(|| row.text.clone());
+        // Recompute the generated label when its source changes. Preserve
+        // distinct free-text labels from older sessions.
+        let refresh =
+            (entry.spec_ref.is_some() || entry.expected.is_some()) && row.text == spec_title(&row);
+        let mut text = (!refresh && !row.text.is_empty()).then(|| std::mem::take(&mut row.text));
         patch_field(
             &mut text,
             entry.text.as_ref(),
@@ -540,16 +557,15 @@ pub fn apply_spec_patch(rows: &mut Vec<ChecklistRow>, patch: &SpecWriteParams) -
             row.kind = Some(kind);
         }
         if let Some(status) = entry.status {
+            if row.status == TodoStatus::Blocked
+                && status != TodoStatus::Blocked
+                && entry.reason.is_none()
+            {
+                row.reason = None;
+            }
             row.status = status;
         }
-        row.text = text.unwrap_or_else(|| {
-            let source = row
-                .spec_ref
-                .as_deref()
-                .or(row.expected.as_deref())
-                .unwrap_or(id);
-            cut_field(source, MAX_TEXT_CHARS).0
-        });
+        row.text = text.unwrap_or_else(|| spec_title(&row));
         let problems = spec_row_problems(&row);
         if !problems.is_empty() {
             report.rejected.extend(problems);
@@ -576,56 +592,95 @@ pub fn apply_spec_patch(rows: &mut Vec<ChecklistRow>, patch: &SpecWriteParams) -
     report
 }
 
-/// Map tool_call_id -> result có phải lỗi không (result chưa có: vắng).
-fn tool_error_map(items: &[(u64, Item)]) -> BTreeMap<String, bool> {
-    let mut error_by_call: BTreeMap<String, bool> = BTreeMap::new();
-    for (_, item) in items {
-        if let Item::ToolResult {
-            tool_call_id,
-            is_error,
-            ..
-        } = item
-        {
-            error_by_call.insert(tool_call_id.to_string(), *is_error);
-        }
-    }
-    error_by_call
+/// Borrow successful writes newest first. A result can only acknowledge
+/// a preceding call of the same tool in the same turn.
+#[derive(Default)]
+pub(crate) struct WorkflowCalls<'a> {
+    specs: Vec<&'a str>,
+    todos: Vec<&'a str>,
 }
 
-/// Arguments các lần gọi THÀNH CÔNG của `tool`, theo thứ tự phiên.
-fn successful_call_arguments(items: &[(u64, Item)], tool: &str) -> Vec<String> {
-    let errors = tool_error_map(items);
-    let mut out = Vec::new();
-    for (_, item) in items {
-        let Item::AssistantMessage { tool_calls, .. } = item else {
-            continue;
-        };
-        for call in tool_calls {
-            // Chỉ lời gọi đã có kết quả thành công: lời gọi đang chạy (chưa
-            // có result) không được tính, kẻo bản vá của nó bị áp hai lần.
-            if call.tool == tool && errors.get(&call.tool_call_id.to_string()) == Some(&false) {
-                out.push(call.arguments.clone());
+impl<'a> WorkflowCalls<'a> {
+    pub(crate) fn from_items(items: &'a [(u64, Item)]) -> Self {
+        let mut writes = Self::default();
+        let mut successful = HashSet::new();
+        for (_, item) in items.iter().rev() {
+            match item {
+                Item::ToolResult {
+                    turn_id,
+                    tool_call_id,
+                    tool,
+                    is_error: false,
+                    ..
+                } if matches!(tool.as_str(), "spec_write" | "todo_write") => {
+                    successful.insert((turn_id, tool_call_id, tool.as_str()));
+                }
+                Item::AssistantMessage {
+                    turn_id,
+                    tool_calls,
+                    ..
+                } => {
+                    for call in tool_calls.iter().rev() {
+                        let target = match call.tool.as_str() {
+                            "spec_write" => &mut writes.specs,
+                            "todo_write" => &mut writes.todos,
+                            _ => continue,
+                        };
+                        if successful.remove(&(turn_id, &call.tool_call_id, call.tool.as_str())) {
+                            target.push(&call.arguments);
+                        }
+                    }
+                }
+                _ => {}
             }
         }
+        writes
     }
-    out
+
+    pub(crate) fn spec_rows(&self) -> Option<Vec<ChecklistRow>> {
+        if self.specs.is_empty() {
+            return None;
+        }
+        let mut rows = Vec::new();
+        for arguments in self.specs.iter().rev() {
+            if let Ok(patch) = serde_json::from_str::<SpecWriteParams>(arguments) {
+                apply_spec_patch(&mut rows, &patch);
+            }
+        }
+        Some(rows)
+    }
+
+    pub(crate) fn todo_rows(&self) -> Option<Vec<ChecklistRow>> {
+        // Older full replacements are irrelevant. Decode each needed payload
+        // once, then apply its updates in chronological order.
+        let mut patches = Vec::new();
+        for arguments in &self.todos {
+            let mut value = serde_json::from_str::<Value>(arguments).ok()?;
+            if let Some(update) = value.get_mut("update")
+                && let Ok(updates) = serde_json::from_value::<Vec<TodoUpdate>>(update.take())
+            {
+                patches.push(updates);
+            }
+            if let Some(list) = value.get("items").filter(|v| !v.is_null()) {
+                let mut rows = parse_checklist_items(list.as_array()?)?;
+                for patch in patches.iter().rev() {
+                    apply_todo_updates(&mut rows, patch);
+                }
+                for row in &mut rows {
+                    cap_todo_text(row);
+                }
+                return Some(rows);
+            }
+        }
+        None
+    }
 }
 
 /// Spec hiện tại dựng lại từ mọi lần `spec_write` thành công (vá theo thứ
 /// tự). `None` khi phiên chưa có lần `spec_write` thành công nào.
 #[must_use]
 pub fn spec_rows(items: &[(u64, Item)]) -> Option<Vec<ChecklistRow>> {
-    let calls = successful_call_arguments(items, "spec_write");
-    if calls.is_empty() {
-        return None;
-    }
-    let mut rows = Vec::new();
-    for arguments in calls {
-        if let Ok(patch) = serde_json::from_str::<SpecWriteParams>(&arguments) {
-            apply_spec_patch(&mut rows, &patch);
-        }
-    }
-    Some(rows)
+    WorkflowCalls::from_items(items).spec_rows()
 }
 
 /// Một lần cập nhật ngắn của checklist (`todo_write` dạng `update`): đổi
@@ -652,6 +707,9 @@ pub fn apply_todo_updates(rows: &mut [ChecklistRow], updates: &[TodoUpdate]) -> 
             continue;
         };
         if let Some(status) = update.status {
+            if row.status == TodoStatus::Blocked && status != TodoStatus::Blocked {
+                row.reason = None;
+            }
             row.status = status;
         }
         if let Some(text) = update.text.as_deref().map(str::trim)
@@ -671,31 +729,13 @@ pub fn apply_todo_updates(rows: &mut [ChecklistRow], updates: &[TodoUpdate]) -> 
 /// [`MAX_TEXT_CHARS`] bị cắt khi dựng lại. `None` khi chưa có danh sách.
 #[must_use]
 pub fn current_todo_rows(items: &[(u64, Item)]) -> Option<Vec<ChecklistRow>> {
-    let mut rows: Option<Vec<ChecklistRow>> = None;
-    for arguments in successful_call_arguments(items, "todo_write") {
-        // Danh sách mới nhất không đọc được: bỏ hẳn, không đoán bằng danh
-        // sách cũ hơn.
-        let Ok(value) = serde_json::from_str::<Value>(&arguments) else {
-            rows = None;
-            continue;
-        };
-        if value.get("items").is_some() {
-            rows = parse_checklist(&arguments);
-        }
-        if let (Some(current), Some(updates)) = (rows.as_mut(), value.get("update"))
-            && let Ok(updates) = serde_json::from_value::<Vec<TodoUpdate>>(updates.clone())
-        {
-            apply_todo_updates(current, &updates);
-        }
+    WorkflowCalls::from_items(items).todo_rows()
+}
+
+pub(crate) fn cap_todo_text(row: &mut ChecklistRow) {
+    if row.text.chars().count() > MAX_TEXT_CHARS {
+        row.text = truncate_chars(&row.text, MAX_TEXT_CHARS);
     }
-    rows.map(|rows| {
-        rows.into_iter()
-            .map(|mut row| {
-                row.text = cut_field(&row.text, MAX_TEXT_CHARS).0;
-                row
-            })
-            .collect()
-    })
 }
 
 /// Hàng checklist kiểu cũ có mang trường kiểm chứng (spec_ref/expected/
@@ -709,10 +749,12 @@ fn carries_verification(row: &ChecklistRow) -> bool {
 /// (tương thích ngược); checklist việc ngắn thuần thì không phải spec.
 #[must_use]
 pub fn verified_rows(items: &[(u64, Item)]) -> Vec<ChecklistRow> {
-    if let Some(rows) = spec_rows(items) {
+    let calls = WorkflowCalls::from_items(items);
+    if let Some(rows) = calls.spec_rows() {
         return rows;
     }
-    current_todo_rows(items)
+    calls
+        .todo_rows()
         .filter(|rows| rows.iter().any(carries_verification))
         .unwrap_or_default()
 }
@@ -985,7 +1027,22 @@ fn opt_field(entry: &Value, key: &str) -> Option<String> {
 #[must_use]
 pub fn parse_checklist(arguments: &str) -> Option<Vec<ChecklistRow>> {
     let args: Value = serde_json::from_str(arguments).ok()?;
-    let raw = args.get("items")?.as_array()?;
+    parse_checklist_items(args.get("items")?.as_array()?)
+}
+
+pub(crate) fn normalize_covers<'a>(ids: impl Iterator<Item = &'a str>) -> Vec<String> {
+    let mut seen = HashSet::new();
+    ids.map(str::trim)
+        .filter(|id| {
+            !id.is_empty() && id.chars().count() <= MAX_ID_CHARS && !id.contains(char::is_control)
+        })
+        .filter(|id| seen.insert(*id))
+        .take(MAX_ROWS)
+        .map(str::to_owned)
+        .collect()
+}
+
+fn parse_checklist_items(raw: &[Value]) -> Option<Vec<ChecklistRow>> {
     let mut rows = Vec::with_capacity(raw.len());
     for (index, entry) in raw.iter().enumerate() {
         let text = entry.get("text")?.as_str()?.trim().to_string();
@@ -1026,6 +1083,14 @@ pub fn parse_checklist(arguments: &str) -> Option<Vec<ChecklistRow>> {
             id: opt_field(entry, "id").unwrap_or_else(|| format!("R{}", index + 1)),
             text,
             status,
+            covers: normalize_covers(
+                entry
+                    .get("covers")
+                    .and_then(Value::as_array)
+                    .into_iter()
+                    .flatten()
+                    .filter_map(Value::as_str),
+            ),
             spec_ref: opt_field(entry, "spec_ref"),
             expected: opt_field(entry, "expected"),
             probe: opt_field(entry, "probe").or_else(|| opt_field(entry, "verify")),
@@ -1057,6 +1122,7 @@ pub fn normalize_rows(entries: &[TodoEntry]) -> Vec<ChecklistRow> {
             id: trimmed_opt(&entry.id).unwrap_or_else(|| format!("R{}", index + 1)),
             text: entry.text.trim().to_string(),
             status: entry.status,
+            covers: Vec::new(),
             spec_ref: trimmed_opt(&entry.spec_ref),
             expected: trimmed_opt(&entry.expected),
             probe: trimmed_opt(&entry.probe),
@@ -1740,7 +1806,7 @@ pub fn row_evidence(row: &ChecklistRow, entries: &[VerificationEntry]) -> RowEvi
 
 /// Lần chạy quyết định (không masked) khớp probe gần nhất có xanh và nằm
 /// sau `after_seq` không: định nghĩa "covered" của hàng (M4 CT-4).
-fn covered_after(
+pub(crate) fn covered_after(
     row: &ChecklistRow,
     entries: &[VerificationEntry],
     after_seq: Option<u64>,
@@ -2449,6 +2515,7 @@ mod tests {
             id: id.to_string(),
             text: format!("WHEN x THEN y ({id})"),
             status,
+            covers: Vec::new(),
             spec_ref: Some("WHEN x THEN y".to_string()),
             expected: Some("y".to_string()),
             probe: Some("cargo test -q probe_case".to_string()),

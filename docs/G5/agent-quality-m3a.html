@@ -7,7 +7,7 @@
   <meta name="winddoc:type" content="design">
   <meta name="winddoc:status" content="draft">
   <meta name="winddoc:owner" content="architecture">
-  <meta name="winddoc:revision" content="1">
+  <meta name="winddoc:revision" content="2">
   <title>Chất lượng agent cho M3a · Tài liệu WindAgent V2</title>
   <link rel="stylesheet" href="../assets/docs.css">
 </head>
@@ -126,6 +126,10 @@
         <li><a href="../G6/hotplug-display-report.html">Báo cáo cắm nóng tài nguyên và màn hình trực tiếp</a></li>
         <li><a href="../G6/agent-vm-report.html">Báo cáo hoàn thiện agent trong máy ảo</a></li>
       </ul>
+      <h2>Agent tự chủ</h2>
+      <ul>
+        <li><a href="../roadmap/long-running-agents.html">Kế hoạch chạy nhiều ngày và tự cải thiện</a></li>
+      </ul>
       <h2>Quyết định kiến trúc</h2>
       <ul>
         <li><a href="../adr/index.html">Sổ ADR</a></li>
@@ -214,7 +218,7 @@
             <div><dt>Loại</dt><dd>design</dd></div>
             <div><dt>Trạng thái</dt><dd><span class="chip" data-state="draft">Draft</span></dd></div>
             <div><dt>Owner</dt><dd>architecture</dd></div>
-            <div><dt>Revision</dt><dd>1</dd></div>
+            <div><dt>Revision</dt><dd>2</dd></div>
           </dl>
           <!-- /winddoc:sync meta -->
         </header>
@@ -276,6 +280,7 @@
             <div class="entity-head">
               <h2>DES-G5-203 · Spec đầy đủ và bảng task</h2>
               <span class="chip" data-state="draft">Draft</span>
+            </div>
             <p>Spec gồm đúng ba tệp <code>requirements.md</code>, <code>design.md</code>, <code>tasks.md</code> dưới <code>.windagent/specs/&lt;spec_id&gt;/</code> và bảng task phân tích từ <code>tasks.md</code>. <code>spec_id</code> là slug do host suy từ tiêu đề của <code>requirements.md</code> lần ghi đầu (chữ thường, số, gạch nối, tối đa 48 ký tự, thêm hậu tố số khi trùng) và trả trong kết quả <code>write_plan</code>. Cả ba tệp do <code>write_plan</code> ghi theo đường nguyên tử như plan nhẹ; thư mục không có quyền ghi tùy ý vì tool từ chối mọi <code>file</code> ngoài bốn tên cho phép và mọi đường dẫn chứa <code>..</code> sau chuẩn hóa.</p>
             <figure class="code">
               <figcaption>Markdown · tasks.md (định dạng bảng task)</figcaption>
@@ -284,12 +289,16 @@
 - [ ] T3 Sửa B (depends: T1)
 - [ ] T4 Kiểm thử (depends: T2, T3)</code></pre>
             </figure>
+            <p>Khi đọc <code>tasks.md</code>, host đếm số phụ thuộc còn thiếu của từng task đã đánh dấu. Mỗi task đủ điều kiện hoàn thành chỉ cập nhật các task phụ thuộc trực tiếp vào nó. Chi phí trung bình tăng tuyến tính theo tổng số task và số liên kết phụ thuộc. Host giữ thứ tự trong tệp kể cả khi task được tham chiếu nằm ở dòng sau. Vòng phụ thuộc, ID thiếu và task chưa hoàn thành được liệt kê trong <code>depends_on</code> đều khiến task đã đánh dấu bị chặn.</p>
             <p>Host phân tích danh sách đánh dấu <code>- [ ]</code>/<code>- [x]</code> thành <code>SpecTask</code>: định danh <code>T</code> cộng thứ tự trong tệp, trạng thái <code>pending|done</code> từ dấu đánh dấu và được ghi đè bởi các lần <code>spec/update_task</code> và lần thực thi; <code>depends_on</code> từ hậu tố <code>(depends: …)</code>; <code>parent_id</code> khi một task lồng trong task khác hai khoảng trắng. Dòng không khớp định dạng bị bỏ qua kèm cảnh báo vào kết quả <code>write_plan</code>, không làm hỏng spec. Khi host phân tích <code>tasks.md</code> sau một lần sửa của agent, task đánh dấu <code>[x]</code> mà <code>depends_on</code> chưa xong hết bị ghi nhận là chưa xong kèm <code>blocked: true</code>, và kết quả của lần sửa đó mang cảnh báo nêu rõ các mã task bị chặn. Mỗi lần ghi lại <code>tasks.md</code> hoặc đổi trạng thái, host phát <code>SpecUpdated</code> với toàn bộ bảng. Chuyển một task thành xong bằng <code>spec/update_task</code> khi <code>depends_on</code> chưa xong hết trả lỗi có kiểu <code>dependency_unmet {task_ids: Vec&lt;String&gt;}</code> (dây <code>dependency_unmet</code>), nêu các mã task chưa xong. Thực thi một task qua <code>plan/execute</code> cũng từ chối task có phụ thuộc chưa xong bằng cùng mã lỗi đó; khi chạy được, nó đặt task <code>running</code>, lượt đầu mang ba tệp spec và nội dung task; agent kết thúc task bằng cách viết lại <code>tasks.md</code> đánh dấu <code>[x]</code> trước khi báo xong — lượt kết thúc mà task vẫn <code>running</code> thì host đặt lại <code>pending</code> và ghi chú trong <code>SpecUpdated</code> kế tiếp để phiên sau làm tiếp. Spec nằm trong <code>.windagent</code> nên theo workspace, quay lại phiên nào cũng đọc được qua <code>spec/get</code>.</p>
             <ul class="relations">
               <li>governed-by <a data-ref="ADR-G5-005" data-relation="governed-by" href="../adr/ADR-G5-005-plan-mode-specs.html#ADR-G5-005">ADR-G5-005 · Plan mode và spec đầy đủ</a></li>
               <li>references <a data-ref="REQ-M3A-007" data-relation="references" href="index.html#REQ-M3A-007">REQ-M3A-007 · Spec mode</a></li>
               <li>references <a data-ref="DES-G5-202" data-relation="references" href="#DES-G5-202">DES-G5-202 · Plan nhẹ và duyệt plan</a></li>
             </ul>
+            <p><strong>Tiếp tục một phiên Autonomous.</strong> Trong phiên, <code>spec_write</code> lưu tiêu chí cần kiểm chứng theo ID và <code>todo_write</code> theo dõi bước thực hiện. Các thao tác này dùng nhật ký phiên, độc lập với bộ ba tệp của Spec mode. Khi khôi phục, agent ghép lời gọi với kết quả thành công theo lượt, tên công cụ và ID lời gọi. Agent áp dụng lần lượt các bản vá spec, đọc danh sách việc đầy đủ gần nhất rồi áp dụng các thay đổi trạng thái tiếp theo.</p>
+            <p>Ví dụ, bước <code>T2</code> có <code>covers: ["S1", "S3"]</code> giúp agent tìm lại hai tiêu chí liên quan sau khi nén ngữ cảnh. Phần ghim giữ ID và lý do của bước đang bị chặn trong giới hạn dung lượng. Khi hết chặn, lý do cũ được gỡ. Nếu đề bài hoặc spec dài đến mức phải cắt phần ghim, agent rút gọn đề bài, ưu tiên việc đang làm và việc bị chặn, rồi mới hiển thị chi tiết spec. Nhật ký vẫn giữ nội dung đầy đủ. Agent cảnh báo nếu liên kết trỏ tới ID chưa có trong spec hiện tại. Chỉ lần chạy kiểm chứng thành công với mã thoát không bị che sau lần sửa cuối mới được tính vào độ bao phủ. Đánh dấu <code>T2</code> hoàn tất chỉ đổi tiến độ công việc.</p>
+            <p>Danh sách thay thế trong Autonomous cần ID duy nhất và nội dung khác rỗng sau khi bỏ khoảng trắng ở hai đầu. Nếu ID trùng hoặc nội dung trống, danh sách trước được giữ nguyên. Nội dung trên 120 ký tự nhận cảnh báo và trên 200 ký tự bị rút gọn. Trong phiên tương tác, công cụ vẫn nhận danh sách đầy đủ và gửi <code>TodoUpdated</code> với <code>text</code> và <code>done</code>.</p>
           </section>
 
           <section id="DES-G5-204" class="entity" data-type="design" data-status="draft">
@@ -327,7 +336,7 @@
               <li><strong>Kích hoạt.</strong> 60 giây sau khi lượt cuối của phiên kết thúc và phiên không còn lượt chạy, nếu có tin nhắn người dùng mới từ lần trích xuất trước (mốc <code>seq</code> lưu trong <code>entries.json</code> của phạm vi workspace).</li>
               <li><strong>Pha 1 — trích từng phiên.</strong> Bản ghi rút gọn (lời người dùng, câu trả lời cuối, tên tool và kết quả cắt 300 ký tự) qua <code>redact_secrets</code>, gửi cho model nền theo cấu hình <code>memory.model</code>, không có thì <code>summary_model</code>, không có nữa thì bỏ qua và ghi kiểm toán. Xin trả JSON các mục kèm phạm vi và trích dẫn; mục không có trích dẫn từ lời người dùng bị loại.</li>
               <li><strong>Dự phòng.</strong> Model nền lỗi hoặc hết hạn mức (kể cả 429 như PoC gặp) thì pha chạy lại đúng một lần bằng <code>memory.fallback_model</code>; vẫn lỗi thì bỏ qua mẻ đó, không chặn phiên.</li>
-              <li><strong>Pha 2 — hợp nhất.</strong> Gộp trùng theo văn bản chuẩn hóa, viết <code>MEMORY.md</code> tối đa 2.500 token (ưu tiên mục vừa cập nhật), lưu ảnh trước vào <code>batches/</code>, áp dụng ngay và phát <code>MemoryUpdated</code> với <code>is_new: true</code> và <code>batch_id</code>.</li>
+              <li><strong>Pha 2 — hợp nhất.</strong> Trong cùng một mẻ và phạm vi, mỗi nội dung chuẩn hóa chỉ tạo một thay đổi, một bản lưu để hoàn tác và một thông báo <code>MemoryUpdated</code>. Khi nhiều mục hợp lệ trùng nhau, agent giữ cách diễn đạt và trích dẫn hợp lệ cuối cùng. Model nhận tối đa 2.500 token ước tính cho bản tóm tắt cũ và 2.500 cho các mục gần nhất, cộng tiêu đề và chỉ dẫn. Bản ghi đầy đủ vẫn nằm trong <code>entries.json</code>. Khi tự dựng <code>MEMORY.md</code>, agent sắp xếp theo thời điểm cập nhật giảm dần và dừng khi đã đủ nội dung cho giới hạn 2.500 token. Ảnh trước lưu trong <code>batches/</code>. Thông báo mang <code>is_new: true</code> và <code>batch_id</code>.</li>
             </ol>
             <div class="table-wrap" role="region" tabindex="0" aria-labelledby="bang-memory-rpc">
               <table>
@@ -355,8 +364,8 @@
               <h2>DES-G5-206 · Chèn memory vào prompt</h2>
               <span class="chip" data-state="draft">Draft</span>
             </div>
-            <p>Mỗi lượt, vòng lặp chèn bản tóm tắt memory vào tham số <code>extra</code> của <code>build_system</code> (hiện truyền chuỗi rỗng ở <code>crates/agent/src/loop_.rs:226</code>), trước cả catalog skill để thứ tự ổn định giữa các lượt. Ngân sách chèn là tối đa 2.500 token tính chung cho cả phần memory trong prompt (NFR-M3A-005): khối workspace tối đa 1.500 token, khối người dùng tối đa 1.000 token; khối này dùng ít hơn thì phần còn lại nhường cho khối kia. Phần chèn gồm tối đa hai khối có nhãn rõ: quy ước của người dùng (phạm vi <code>user</code>) rồi quy ước của workspace, mỗi khối lấy từ <code>MEMORY.md</code> của phạm vi đó và bị cắt theo ngân sách trên bằng bộ ước lượng token sẵn có dùng cho ngưỡng nén ngữ cảnh — khác với trần 2.500 token trên đĩa theo từng tệp ở DES-G5-204. Chi tiết từng mục đọc qua tool <code>memory view</code> khi cần, không chèn toàn bộ <code>entries.json</code>.</p>
-            <p>Nếu cả hai khối rỗng thì <code>extra</code> giữ nguyên hành vi cũ (chỉ thêm khối chế độ khi plan/spec). Việc trích xuất nền không bao giờ nằm trên đường nóng: lượt chỉ đọc hai tệp <code>MEMORY.md</code> đã có sẵn từ đĩa. Mục sai hoặc bị đầu độc ảnh hưởng xuyên phiên; giảm thiểu bằng trích dẫn bằng chứng bắt buộc ở DES-G5-205, lọc bí mật và nút hoàn tác ở giao diện. Mã hiện liên quan: <code>crates/agent/src/loop_.rs</code>, <code>crates/agent/src/context/mod.rs</code> (<code>build_system</code>), <code>crates/agent/src/prompt/mod.rs</code>.</p>
+            <p>Khi bật memory, <code>capture_prompt_snapshot</code> trong <code>crates/agent/src/session/mod.rs</code> đọc hai tệp <code>MEMORY.md</code> một lần mỗi lượt, lọc bí mật và chèn phần còn lại trước danh mục skill. Nếu cả hai tệp trống hoặc không tồn tại, agent bỏ qua phần này. Quá trình trích xuất chạy nền, tách khỏi lượt trả lời.</p>
+            <p>Theo NFR-M3A-005, cả hai khối trong prompt dùng chung tối đa 2.500 token ước tính, gồm cả tiêu đề và dấu phân cách. Khối người dùng đứng trước với ngân sách ban đầu 1.000 token, tiếp theo là workspace với 1.500 token. Phần dư của mỗi bên được nhường cho bên còn lại. Người dùng có thể xem chi tiết từng mục và hoàn tác mẻ trích xuất trong giao diện Memory. Chỉ lưu các quy ước lâu dài ở đây. Tiến độ công việc thuộc về nhật ký phiên.</p>
             <ul class="relations">
               <li>governed-by <a data-ref="ADR-G5-006" data-relation="governed-by" href="../adr/ADR-G5-006-memory.html#ADR-G5-006">ADR-G5-006 · Memory bền</a></li>
               <li>references <a data-ref="REQ-M3A-008" data-relation="references" href="index.html#REQ-M3A-008">REQ-M3A-008 · Memory</a></li>
@@ -411,7 +420,7 @@
                 </tbody>
               </table>
             </div>
-            <p><code>lsp_rename</code> chạy hai bước trong <code>execute</code>: trước hết hỏi server lấy <code>WorkspaceEdit</code>, rồi kiểm tra từng tệp đích bằng policy (một <code>WriteFile</code> cho mỗi tệp; tệp nào ngoài workspace hay bị từ chối thì toàn bộ đổi tên bị từ chối), cuối cùng áp dụng qua đường ChangeSet như sửa thường. Kết quả trả dạng dòng <code>path:line:column</code> (và thông điệp cho <code>diagnostics</code>), là dữ liệu của mã trong workspace nên không bọc <code>&lt;untrusted&gt;</code> như kết quả web — vẫn qua cổng chế độ của DES-G5-201 (<code>lsp_rename</code> bị chặn trong plan/spec). Mã hiện liên quan: <code>crates/agent/src/tools/mod.rs</code>, <code>crates/policy/src/action.rs</code>, <code>crates/agent/src/loop_.rs</code>.</p>
+            <p><code>lsp_rename</code> chạy hai bước trong <code>execute</code>: trước hết hỏi server lấy <code>WorkspaceEdit</code>, rồi kiểm tra từng tệp đích bằng policy (một <code>WriteFile</code> cho mỗi tệp; tệp nào ngoài workspace hay bị từ chối thì toàn bộ đổi tên bị từ chối), cuối cùng áp dụng qua đường ChangeSet như sửa thường. Kết quả trả dạng dòng <code>path:line:column</code> (và thông điệp cho <code>diagnostics</code>), là dữ liệu của mã trong workspace và vẫn được vòng lặp bọc <code>&lt;untrusted&gt;</code> như mọi kết quả tool — vẫn qua cổng chế độ của DES-G5-201 (<code>lsp_rename</code> bị chặn trong plan/spec). Mã hiện liên quan: <code>crates/agent/src/tools/mod.rs</code>, <code>crates/policy/src/action.rs</code>, <code>crates/agent/src/loop_.rs</code>.</p>
             <ul class="relations">
               <li>governed-by <a data-ref="ADR-G5-007" data-relation="governed-by" href="../adr/ADR-G5-007-lsp.html#ADR-G5-007">ADR-G5-007 · LSP cho agent</a></li>
               <li>governed-by <a data-ref="ADR-G3-005" data-relation="governed-by" href="../adr/ADR-G3-005-auto-permission-policy.html#ADR-G3-005">ADR-G3-005 · Quyền tự động mặc định, phê duyệt có chọn lọc và cô lập credential</a></li>
@@ -545,7 +554,7 @@
           <a class="prev" href="extensions-m3a.html"><span>← Trước</span>Tiến trình, skills, MCP và hooks</a>
           <a class="next" href="security-m3a.html"><span>Tiếp →</span>Bảo mật M3a</a>
         </nav>
-        <footer class="doc-foot"><code>DOC-G5-006</code> · rev 1 · Nguồn: <code>docs/G5/agent-quality-m3a.html</code> · Khung trang sinh bởi <code>winddoc sync</code></footer>
+        <footer class="doc-foot"><code>DOC-G5-006</code> · rev 2 · Nguồn: <code>docs/G5/agent-quality-m3a.html</code> · Khung trang sinh bởi <code>winddoc sync</code></footer>
         <!-- /winddoc:sync pager -->
       </article>
     </main>

@@ -64,6 +64,8 @@ pub(crate) async fn stream(
     }
     drop(key);
 
+    let _ = rustls::crypto::aws_lc_rs::default_provider().install_default();
+
     let (mut socket, _response) = tokio::select! {
         biased;
         _ = cancel.cancelled() => return Err(GatewayError::Cancelled),

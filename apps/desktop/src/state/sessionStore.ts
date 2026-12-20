@@ -43,6 +43,13 @@ export interface AppliedChangeSet {
   seq: number;
 }
 
+export interface ModelCallRetryState {
+  attempt: number;
+  maxAttempts?: number;
+  delayMs: number;
+  reason: string;
+}
+
 export interface ModelCallState {
   callId: string;
   providerId: string;
@@ -52,6 +59,7 @@ export interface ModelCallState {
   stopReason?: string;
   error?: string;
   usage?: TokenUsage;
+  retry?: ModelCallRetryState;
 }
 
 export interface BrowserStepRecord {
@@ -281,6 +289,21 @@ function replaceTurn(session: SessionRecord, index: number, turn: TurnRecord): v
   session.turns[index] = turn;
 }
 
+function clearActiveCallRetry(session: SessionRecord): void {
+  const index = session.turns.findIndex((turn) => turn.turnId === session.currentTurnId);
+  if (index === -1) return;
+  const turn = session.turns[index] as TurnRecord;
+  if (!turn.calls.some((call) => !call.finished && call.retry !== undefined)) return;
+  replaceTurn(session, index, {
+    ...turn,
+    calls: turn.calls.map((call) => {
+      if (call.finished || call.retry === undefined) return call;
+      const { retry: _removed, ...rest } = call;
+      return rest;
+    }),
+  });
+}
+
 function addItemToTurn(session: SessionRecord, turnId: string | undefined, itemId: string, seq: number): void {
   const index = session.turns.findIndex((turn) => turn.turnId === turnId);
   if (index === -1) {
@@ -368,6 +391,7 @@ function applyUpdate(session: SessionRecord, seq: number, update: SessionUpdate)
       return;
     }
     case "agent_message_chunk": {
+      clearActiveCallRetry(session);
       const item = session.items[update.item_id];
       if (item) {
         session.items[update.item_id] = { ...item, text: item.text + update.text };
@@ -383,6 +407,7 @@ function applyUpdate(session: SessionRecord, seq: number, update: SessionUpdate)
       return;
     }
     case "agent_reasoning_chunk": {
+      clearActiveCallRetry(session);
       const item = session.items[update.item_id];
       if (item) {
         session.items[update.item_id] = { ...item, text: item.text + update.text };
@@ -403,6 +428,7 @@ function applyUpdate(session: SessionRecord, seq: number, update: SessionUpdate)
       return;
     }
     case "tool_call": {
+      clearActiveCallRetry(session);
       const startedAt = liveNow(session);
       setItem(session, seq, update.item_id, () => ({
         itemId: update.item_id,
@@ -489,6 +515,28 @@ function applyUpdate(session: SessionRecord, seq: number, update: SessionUpdate)
       }
       return;
     }
+    case "model_call_retrying": {
+      const retry: ModelCallRetryState = {
+        attempt: Number(update.attempt),
+        ...(update.max_attempts === undefined
+          ? {}
+          : { maxAttempts: Number(update.max_attempts) }),
+        delayMs: Number(update.delay_ms),
+        reason: update.reason,
+      };
+      const index = session.turns.findIndex((turn) =>
+        turn.calls.some((call) => call.callId === update.call_id),
+      );
+      if (index === -1) return;
+      const turn = session.turns[index] as TurnRecord;
+      replaceTurn(session, index, {
+        ...turn,
+        calls: turn.calls.map((call) =>
+          call.callId === update.call_id ? { ...call, retry } : call,
+        ),
+      });
+      return;
+    }
     case "model_call_finished": {
       const index = session.turns.findIndex((turn) =>
         turn.calls.some((call) => call.callId === update.call_id),
@@ -500,7 +548,10 @@ function applyUpdate(session: SessionRecord, seq: number, update: SessionUpdate)
         calls: turn.calls.map((call) =>
           call.callId === update.call_id
             ? {
-                ...call,
+                callId: call.callId,
+                providerId: call.providerId,
+                modelId: call.modelId,
+                protocol: call.protocol,
                 finished: true,
                 stopReason: update.stop_reason,
                 error: update.error,
@@ -1009,6 +1060,7 @@ export function createSessionStore() {
           for (const [id, chunks] of entries) {
             const current = sessions[id] ?? emptySession(id);
             const next = cloneSession(current);
+            clearActiveCallRetry(next);
             for (const chunk of chunks.values()) {
               const existing = next.items[chunk.itemId];
               if (existing) {

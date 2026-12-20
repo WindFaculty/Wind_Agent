@@ -11,15 +11,17 @@ use futures_util::future::BoxFuture;
 use schemars::JsonSchema;
 use serde::Deserialize;
 use serde_json::Value;
-use windagent_protocol::v3::{ContentBlock, SessionMode, SessionUpdate, TodoItem, ToolKind};
+use windagent_protocol::v3::{SessionMode, SessionUpdate, TodoItem, ToolKind};
 
 use crate::session::Item;
 use crate::tools::{
     DefaultPolicy, Tool, ToolContext, ToolManifest, ToolOutcome, ToolProfile, params_schema,
 };
+use crate::verification::{session_edited_paths, session_evidence_entries};
 use crate::workflow::{
     ChecklistRow, MAX_CHECKLIST_TEXT_CHARS, MAX_INTERACTIVE_ROWS, RowKind, TodoEntry, TodoStatus,
-    TodoUpdate, apply_todo_updates, current_todo_rows, normalize_rows, spec_rows, workflow_state,
+    TodoUpdate, WorkflowCalls, apply_todo_updates, cap_todo_text, covered_after, normalize_covers,
+    normalize_rows,
 };
 
 #[derive(Debug, Deserialize, JsonSchema)]
@@ -36,7 +38,7 @@ pub struct TodoWriteParams {
 pub struct ChecklistItem {
     /// Stable item id (T1, T2, ...); reuse it in `update`.
     pub id: String,
-    /// One short imperative work step (aim for <= 80 chars, max 120).
+    /// One short imperative step (aim for 80 characters, warning above 120, cut at 200).
     pub text: String,
     pub status: TodoStatus,
     /// Spec row ids this step serves (e.g. ["S1", "S3"]).
@@ -71,7 +73,6 @@ struct LenientItem {
     text: String,
     status: TodoStatus,
     #[serde(default)]
-    #[allow(dead_code)]
     covers: Vec<String>,
     #[serde(default)]
     reason: Option<String>,
@@ -98,7 +99,7 @@ struct LenientParams {
 
 pub struct TodoWrite;
 
-const AUTONOMOUS_DESCRIPTION: &str = "Your short work checklist: the next concrete steps, not the spec. Send `items` (the full list, replaces the previous one; 3-8 steps) or `update` (cheap status changes by id, e.g. [{\"id\":\"T2\",\"status\":\"completed\"}]). Each item: `id` (T1, T2, ...), `text` one short imperative step (aim for <= 80 chars, max 120; longer text is cut), `status` pending | in_progress | completed | blocked | cancelled (one in_progress at a time; blocked needs `reason`), optional `covers` the spec row ids it serves. Never put expected results, probes or spec quotes here: those belong in spec_write.";
+const AUTONOMOUS_DESCRIPTION: &str = "Track 3-8 short work steps. Send `items` to replace the checklist with unique IDs (T1, T2, ...), or `update` for changes, e.g. [{\"id\":\"T2\",\"status\":\"completed\"}]. Keep one step in_progress. Give a reason when blocked. Link steps to spec IDs via `covers`. Keep expected results, probes and quotes in spec_write. Completing a step does not verify the spec.";
 
 fn autonomous_manifest() -> &'static ToolManifest {
     static MANIFEST: std::sync::OnceLock<ToolManifest> = std::sync::OnceLock::new();
@@ -111,18 +112,22 @@ fn autonomous_manifest() -> &'static ToolManifest {
     })
 }
 
-fn lenient_entry(item: LenientItem) -> TodoEntry {
-    TodoEntry {
-        text: item.text,
-        status: item.status,
-        id: item.id,
-        spec_ref: item.spec_ref,
-        expected: item.expected,
-        probe: item.probe,
-        kind: item.kind,
-        exemption: item.exemption,
-        reason: item.reason,
-    }
+fn lenient_entry(item: LenientItem) -> (TodoEntry, Vec<String>) {
+    let covers = normalize_covers(item.covers.iter().map(String::as_str));
+    (
+        TodoEntry {
+            text: item.text,
+            status: item.status,
+            id: item.id,
+            spec_ref: item.spec_ref,
+            expected: item.expected,
+            probe: item.probe,
+            kind: item.kind,
+            exemption: item.exemption,
+            reason: item.reason,
+        },
+        covers,
+    )
 }
 
 /// Cảnh báo mềm của checklist Autonomous (không bao giờ từ chối vì độ dài).
@@ -159,56 +164,40 @@ fn checklist_warnings(rows: &[ChecklistRow], raw_lengths: &[(String, usize)]) ->
 }
 
 /// Dòng tóm tắt spec cho kết quả checklist (hướng model về `spec_write`).
-fn spec_line(items: &[(u64, Item)], task: Option<&str>) -> String {
-    if spec_rows(items).is_none() {
+fn spec_line(items: &[(u64, Item)], spec: Option<&[ChecklistRow]>) -> String {
+    let Some(rows) = spec else {
         return "Spec: none yet - write the verifiable target rows with spec_write before the first production edit.".to_string();
-    }
-    let state = workflow_state(items, task);
-    let covered = state
-        .rows
+    };
+    // A status update only needs coverage and open IDs. Skip the finish
+    // pipeline, and skip the ledger entirely until a row claims completion.
+    let mut completed = rows
         .iter()
-        .filter(|row| {
-            row.status == TodoStatus::Completed && !state.uncovered_rows.contains(&row.id)
-        })
-        .count();
+        .filter(|row| row.status == TodoStatus::Completed)
+        .peekable();
+    let covered = if completed.peek().is_some() {
+        let ledger = session_evidence_entries(items);
+        let last_edit = session_edited_paths(items).last().map(|(_, seq)| *seq);
+        completed
+            .filter(|row| covered_after(row, &ledger, last_edit))
+            .count()
+    } else {
+        0
+    };
+    let open: Vec<_> = rows
+        .iter()
+        .filter(|row| matches!(row.status, TodoStatus::Pending | TodoStatus::InProgress))
+        .map(|row| row.id.as_str())
+        .collect();
     format!(
         "Spec: {}/{} rows covered; open {}",
         covered,
-        state.rows.len(),
-        if state.open_rows.is_empty() {
+        rows.len(),
+        if open.is_empty() {
             "none".to_string()
         } else {
-            state.open_rows.join(", ")
+            open.join(", ")
         }
     )
-}
-
-/// Text của task đầu tiên không phải system (cùng quy tắc với pinned state
-/// trong `context`): caller của `validate_rows` cần đề bài để suy required
-/// kinds và kind violations.
-pub(crate) fn task_text(items: &[(u64, Item)]) -> Option<String> {
-    for (_, item) in items {
-        let Item::UserMessage {
-            content, system, ..
-        } = item
-        else {
-            continue;
-        };
-        if *system {
-            continue;
-        }
-        let text: String = content
-            .iter()
-            .filter_map(|block| match block {
-                ContentBlock::Text { text } => Some(text.as_str()),
-                ContentBlock::File { .. } => None,
-            })
-            .collect();
-        if !text.trim().is_empty() {
-            return Some(text);
-        }
-    }
-    None
 }
 
 impl Tool for TodoWrite {
@@ -216,7 +205,7 @@ impl Tool for TodoWrite {
         static MANIFEST: std::sync::OnceLock<ToolManifest> = std::sync::OnceLock::new();
         MANIFEST.get_or_init(|| ToolManifest {
             name: "todo_write".to_string(),
-            description: "Replace the visible task list. Send the full list every time. Each item: `id` stable row id (R1, R2, ...; reuse it when you update the row), `text` one spec sentence or acceptance criterion as WHEN <trigger> THEN <observable outcome>, one behaviour per row, `status` pending | in_progress | completed | blocked | cancelled (at most one in_progress; a blocked row needs `reason`), `spec_ref` the spec sentence or example this row comes from quoted verbatim, `expected` the exact observable result derived from the spec before you run the probe, `probe` (alias `verify`) the exact command that proves the row and can fail: unmasked and never print-only, `kind` spec | falsy | whitespace | namespace | error | api | entry | unsupported | interaction | regression, `exemption` only when a failing probe is impossible (say why in one line), `reason` required when blocked. A completed row needs both `probe` and `expected` and is only credited after that probe ran green and unmasked after the last edit; evidence is derived by the harness from run results, never write an `evidence` field. In an Autonomous session invalid rows are rejected with every problem and its exact fix, and nothing is updated; softer findings are appended to the result.".to_string(),
+            description: "Replace the visible task list with the full list of up to 100 items. Give each item a short action in `text` and its current `status`. Keep one step in_progress, give a reason when blocked and mark a step completed only after doing it. Use stable IDs when supplied.".to_string(),
             parameters: params_schema::<TodoWriteParams>(),
             kind: ToolKind::Other,
             default_policy: DefaultPolicy::Auto,
@@ -275,6 +264,7 @@ async fn execute_autonomous(ctx: &ToolContext, args: Value) -> ToolOutcome {
         );
     }
     let history = ctx.session.items().unwrap_or_default();
+    let calls = WorkflowCalls::from_items(&history);
     let mut legacy_fields = false;
     let mut raw_lengths: Vec<(String, usize)> = Vec::new();
     let mut rows: Vec<ChecklistRow> = match params.items {
@@ -284,21 +274,32 @@ async fn execute_autonomous(ctx: &ToolContext, args: Value) -> ToolOutcome {
                     "todo_write takes at most 100 items: keep 3-8 short steps.",
                 );
             }
-            let entries: Vec<TodoEntry> = list.into_iter().map(lenient_entry).collect();
+            let (entries, links): (Vec<_>, Vec<_>) = list.into_iter().map(lenient_entry).unzip();
             legacy_fields = entries.iter().any(|entry| {
                 entry.spec_ref.is_some()
                     || entry.expected.is_some()
                     || entry.probe.is_some()
                     || entry.kind.is_some()
             });
-            let rows = normalize_rows(&entries);
-            raw_lengths = rows
-                .iter()
-                .map(|row| (row.id.clone(), row.text.chars().count()))
-                .collect();
+            let mut rows = normalize_rows(&entries);
+            let mut ids = std::collections::HashSet::new();
+            for (row, covers) in rows.iter_mut().zip(links) {
+                if row.text.is_empty() {
+                    return ToolOutcome::error(format!("item {} needs non-empty `text`.", row.id));
+                }
+                if !ids.insert(row.id.clone()) {
+                    return ToolOutcome::error(format!(
+                        "duplicate item id `{}`: use a unique id for each step.",
+                        row.id
+                    ));
+                }
+                row.covers = covers;
+                raw_lengths.push((row.id.clone(), row.text.chars().count()));
+                cap_todo_text(row);
+            }
             rows
         }
-        None => match current_todo_rows(&history) {
+        None => match calls.todo_rows() {
             Some(rows) => rows,
             None => {
                 return ToolOutcome::error(
@@ -327,11 +328,29 @@ async fn execute_autonomous(ctx: &ToolContext, args: Value) -> ToolOutcome {
         }
     }
     warnings.extend(checklist_warnings(&rows, &raw_lengths));
-    if legacy_fields && spec_rows(&history).is_none() {
+    let spec = calls.spec_rows();
+    if legacy_fields && spec.is_none() {
         warnings.push(
             "spec_ref/expected/probe/kind belong in spec_write: call spec_write with those rows and keep todo_write for short steps."
                 .to_string(),
         );
+    }
+    if let Some(targets) = &spec {
+        for row in &rows {
+            let unknown: Vec<_> = row
+                .covers
+                .iter()
+                .filter(|id| !targets.iter().any(|target| &target.id == *id))
+                .map(String::as_str)
+                .collect();
+            if !unknown.is_empty() {
+                warnings.push(format!(
+                    "item {} references unknown spec ids: {}.",
+                    row.id,
+                    unknown.join(", ")
+                ));
+            }
+        }
     }
 
     let ui_items: Vec<TodoItem> = rows
@@ -352,11 +371,10 @@ async fn execute_autonomous(ctx: &ToolContext, args: Value) -> ToolOutcome {
         .iter()
         .find(|row| row.status == TodoStatus::InProgress)
         .map_or_else(|| "none".to_string(), |row| row.id.clone());
-    let task = task_text(&history);
     let mut text = format!(
         "Checklist updated: {} items, {done} done, in progress {current}.\n{}",
         rows.len(),
-        spec_line(&history, task.as_deref())
+        spec_line(&history, spec.as_deref())
     );
     for warning in warnings {
         text.push_str("\n- ");

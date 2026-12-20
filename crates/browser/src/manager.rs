@@ -1647,19 +1647,29 @@ impl BrowserManager {
                     guid = Some(first.guid.clone());
                     url = first.url.clone();
                     suggested = first.suggested_filename.clone();
-                    if let Some(latest) = downloads.get_guid(&first.guid)
-                        && (latest.state == "completed" || latest.state == "canceled")
-                    {
-                        let saved_path = plain_downloads.join(&suggested);
-                        return Ok(CompletedDownload {
-                            run_id: run.info().run_id,
-                            guid: latest.guid,
-                            url,
-                            suggested_filename: suggested,
-                            saved_path,
-                            state: latest.state,
-                            total_bytes: latest.total_bytes,
-                        });
+                    if let Some(latest) = downloads.get_guid(&first.guid) {
+                        match latest.state.as_str() {
+                            "completed" => {
+                                let safe_name = sanitize_download_filename(&suggested);
+                                let saved_path = plain_downloads.join(&safe_name);
+                                return Ok(CompletedDownload {
+                                    run_id: run.info().run_id,
+                                    guid: latest.guid,
+                                    url,
+                                    suggested_filename: safe_name,
+                                    saved_path,
+                                    state: latest.state,
+                                    total_bytes: latest.total_bytes,
+                                });
+                            }
+                            "canceled" => {
+                                return Err(BrowserError::Cdp(format!(
+                                    "Tải tệp '{}' đã bị hủy.",
+                                    sanitize_download_filename(&suggested)
+                                )));
+                            }
+                            _ => {}
+                        }
                     }
                 }
                 tokio::time::sleep(Duration::from_millis(50)).await;
@@ -1667,16 +1677,28 @@ impl BrowserManager {
             if let Some(guid) = guid
                 && let Some(latest) = downloads.get_guid(&guid)
             {
-                let saved_path = plain_downloads.join(&suggested);
-                return Ok(CompletedDownload {
-                    run_id: run.info().run_id,
-                    guid: latest.guid,
-                    url,
-                    suggested_filename: suggested,
-                    saved_path,
-                    state: latest.state,
-                    total_bytes: latest.total_bytes,
-                });
+                match latest.state.as_str() {
+                    "completed" => {
+                        let safe_name = sanitize_download_filename(&suggested);
+                        let saved_path = plain_downloads.join(&safe_name);
+                        return Ok(CompletedDownload {
+                            run_id: run.info().run_id,
+                            guid: latest.guid,
+                            url,
+                            suggested_filename: safe_name,
+                            saved_path,
+                            state: latest.state,
+                            total_bytes: latest.total_bytes,
+                        });
+                    }
+                    "canceled" => {
+                        return Err(BrowserError::Cdp(format!(
+                            "Tải tệp '{}' đã bị hủy.",
+                            sanitize_download_filename(&suggested)
+                        )));
+                    }
+                    _ => {}
+                }
             }
             Err(BrowserError::Timeout(
                 "tải tệp không hoàn tất trong 30 giây".into(),
@@ -1684,12 +1706,53 @@ impl BrowserManager {
         }
         .await;
 
-        {
-            let guard = browser.lock().await;
-            let _ = set_download_deny(&guard).await;
+        let deny_result = {
+            let mut guard = browser.lock().await;
+            match set_download_deny(&guard).await {
+                Ok(()) => Ok(()),
+                Err(error) => {
+                    let _ = guard.close().await;
+                    Err(error)
+                }
+            }
+        };
+        match (result, deny_result) {
+            (Ok(_), Err(error)) => Err(BrowserError::Cdp(format!(
+                "không đặt lại được chế độ chặn tải xuống: {error}"
+            ))),
+            (Err(error), _) => Err(error),
+            (Ok(completed), Ok(())) => Ok(completed),
         }
-        result
     }
+}
+
+fn sanitize_download_filename(suggested: &str) -> String {
+    let base = suggested
+        .rsplit(['/', '\\'])
+        .next()
+        .unwrap_or("")
+        .trim()
+        .trim_matches('"');
+    let mut clean: String = base
+        .chars()
+        .map(|ch| {
+            if ch.is_control()
+                || matches!(ch, '/' | '\\' | ':' | '<' | '>' | '"' | '|' | '?' | '*')
+            {
+                '_'
+            } else {
+                ch
+            }
+        })
+        .collect();
+    clean = clean.trim_matches([' ', '.']).to_string();
+    if clean.is_empty() {
+        return "download.bin".to_string();
+    }
+    if windagent_platform::fs::is_device_name(&clean) {
+        clean.insert(0, '_');
+    }
+    clean
 }
 
 fn resolve_tab_ref(tab: &TabEntry, element_ref: &str) -> Result<i64, BrowserError> {

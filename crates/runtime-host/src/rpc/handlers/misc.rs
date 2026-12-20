@@ -4,23 +4,24 @@
 use std::sync::Arc;
 
 use serde_json::{Value, json};
-use windagent_gateway::{CredentialSource, Provider};
+use windagent_gateway::{CODEX_PROVIDER_ID, CredentialSource, Provider};
 use windagent_protocol::v3::{
-    AGENTS_LIST, AgentInfo, AgentsListParams, AgentsListResult, AuthKind, BLOB_READ,
-    BROWSER_OPEN_PROFILE, BROWSER_RESUME, BROWSER_STATUS, BROWSER_STOP, BROWSER_TAKEOVER,
-    BUDGETS_STATUS, BlobEncoding, BlobReadParams, BlobReadResult, BrowserOpenProfileParams,
-    BrowserOpenProfileResult, BrowserRunParams, BrowserRunResult, BrowserStatusParams,
-    BudgetsStatusParams, BudgetsStatusResult, CREDENTIALS_DELETE, CREDENTIALS_PROMPT,
-    CREDENTIALS_STATUS, CredentialStatus, CredentialsDeleteParams, CredentialsDeleteResult,
-    CredentialsPromptParams, CredentialsPromptResult, CredentialsStatusParams,
-    CredentialsStatusResult, ErrorCode, MODELS_LIST, MODELS_REFRESH, ModelsListParams,
-    ModelsListResult, ModelsRefreshParams, ModelsRefreshResult, OLLAMA_PULL, OLLAMA_STATUS,
-    OllamaPullParams, OllamaPullResult, OllamaStatusParams, PROVIDERS_LIST, PROVIDERS_REMOVE,
-    PROVIDERS_TEST, PROVIDERS_UPSERT, ProviderId, ProviderInfo, ProvidersListParams,
-    ProvidersListResult, ProvidersRemoveParams, ProvidersRemoveResult, ProvidersTestParams,
-    ProvidersUpsertParams, ProvidersUpsertResult, RpcError, SETTINGS_GET, SETTINGS_UPDATE,
-    SettingsGetParams, SettingsGetResult, SettingsUpdateParams, SettingsUpdateResult,
-    USAGE_SUMMARY, UsageGroup, UsageSummaryParams, UsageSummaryResult,
+    AGENTS_LIST, AgentInfo, AgentsListParams, AgentsListResult, ApiCallLogEntry, ApiCallSource,
+    AuthKind, BLOB_READ, BROWSER_OPEN_PROFILE, BROWSER_RESUME, BROWSER_STATUS, BROWSER_STOP,
+    BROWSER_TAKEOVER, BUDGETS_STATUS, BlobEncoding, BlobReadParams, BlobReadResult,
+    BrowserOpenProfileParams, BrowserOpenProfileResult, BrowserRunParams, BrowserRunResult,
+    BrowserStatusParams, BudgetsStatusParams, BudgetsStatusResult, CREDENTIALS_DELETE,
+    CREDENTIALS_PROMPT, CREDENTIALS_STATUS, CallId, CredentialStatus, CredentialsDeleteParams,
+    CredentialsDeleteResult, CredentialsPromptParams, CredentialsPromptResult,
+    CredentialsStatusParams, CredentialsStatusResult, ErrorCode, MODELS_LIST, MODELS_REFRESH,
+    ModelId, ModelsListParams, ModelsListResult, ModelsRefreshParams, ModelsRefreshResult,
+    OLLAMA_PULL, OLLAMA_STATUS, OllamaPullParams, OllamaPullResult, OllamaStatusParams,
+    PROVIDERS_LIST, PROVIDERS_REMOVE, PROVIDERS_TEST, PROVIDERS_UPSERT, Protocol, ProviderId,
+    ProviderInfo, ProvidersListParams, ProvidersListResult, ProvidersRemoveParams,
+    ProvidersRemoveResult, ProvidersTestParams, ProvidersUpsertParams, ProvidersUpsertResult,
+    RpcError, SETTINGS_GET, SETTINGS_UPDATE, SessionId, SettingsGetParams, SettingsGetResult,
+    SettingsUpdateParams, SettingsUpdateResult, TurnId, USAGE_CALLS, USAGE_SUMMARY,
+    UsageCallsParams, UsageCallsResult, UsageGroup, UsageSummaryParams, UsageSummaryResult,
 };
 use windagent_store::{AuditKind, AuditRecord, Sha256Hex};
 
@@ -73,6 +74,9 @@ pub(crate) fn register_credentials(router: &mut Router) {
 pub(crate) fn register_usage(router: &mut Router) {
     router.register(USAGE_SUMMARY, "usage", |ctx, params| {
         Box::pin(usage_summary(ctx, params))
+    });
+    router.register(USAGE_CALLS, "usage", |ctx, params| {
+        Box::pin(usage_calls(ctx, params))
     });
     router.register(BUDGETS_STATUS, "usage", |ctx, params| {
         Box::pin(budgets_status(ctx, params))
@@ -151,15 +155,38 @@ async fn models_refresh(ctx: Arc<HostContext>, params: Value) -> HandlerResult {
     let params: ModelsRefreshParams = parse(params)?;
     let state = ctx.state();
     let refreshed_count = match params.provider_id {
-        Some(provider_id) => state
-            .gateway
-            .refresh(&provider_id)
-            .await
-            .map_err(catalog_error)? as u64,
+        Some(provider_id) => {
+            let protocol = provider_primary_protocol(&state, &provider_id);
+            let started_ms = windagent_store::now_ms().max(0) as u64;
+            let outcome = state.gateway.refresh(&provider_id).await;
+            let ended_ms = windagent_store::now_ms().max(0) as u64;
+            record_catalog_call(&state, &provider_id, protocol, started_ms, ended_ms, &outcome)
+                .await;
+            outcome.map_err(catalog_error)? as u64
+        }
         None => {
             let mut total = 0u64;
             for provider in state.gateway.providers() {
-                match state.gateway.refresh(&provider.id).await {
+                // A general catalog refresh must not initialize a new Codex
+                // profile or report an auth failure for an unused subscription.
+                if provider.id.as_str() == CODEX_PROVIDER_ID
+                    && !state.gateway.codex_signed_in().await
+                {
+                    continue;
+                }
+                let started_ms = windagent_store::now_ms().max(0) as u64;
+                let outcome = state.gateway.refresh(&provider.id).await;
+                let ended_ms = windagent_store::now_ms().max(0) as u64;
+                record_catalog_call(
+                    &state,
+                    &provider.id,
+                    Some(provider.protocol),
+                    started_ms,
+                    ended_ms,
+                    &outcome,
+                )
+                .await;
+                match outcome {
                     Ok(count) => total = total.saturating_add(count as u64),
                     Err(error) => {
                         state.log.log(
@@ -180,6 +207,69 @@ async fn models_refresh(ctx: Arc<HostContext>, params: Value) -> HandlerResult {
     to_value(ModelsRefreshResult {
         models: safe(refreshed_count),
     })
+}
+
+fn provider_primary_protocol(
+    state: &crate::state::HostState,
+    provider_id: &ProviderId,
+) -> Option<Protocol> {
+    state
+        .gateway
+        .providers()
+        .into_iter()
+        .find(|entry| &entry.id == provider_id)
+        .map(|entry| entry.protocol)
+}
+
+async fn record_catalog_call(
+    state: &crate::state::HostState,
+    provider_id: &ProviderId,
+    protocol: Option<Protocol>,
+    started_ms: u64,
+    ended_ms: u64,
+    outcome: &Result<usize, windagent_gateway::CatalogError>,
+) {
+    let call_id = CallId::from(format!("catalog-{}", uuid::Uuid::new_v4()));
+    let (ok, error_code, error) = match outcome {
+        Ok(_) => (true, None, None),
+        Err(windagent_gateway::CatalogError::Provider(err)) => (
+            false,
+            Some(err.error_code().as_str().to_string()),
+            Some(err.detailed_message_vi()),
+        ),
+        Err(windagent_gateway::CatalogError::Invalid(msg)) => {
+            (false, Some("invalid_params".to_string()), Some(msg.clone()))
+        }
+        Err(windagent_gateway::CatalogError::Io(msg)) => {
+            (false, Some("internal".to_string()), Some(msg.clone()))
+        }
+    };
+    state.record_api_call(ApiCallLogEntry {
+        call_id: call_id.clone(),
+        provider_id: provider_id.clone(),
+        model_id: ModelId::from(""),
+        protocol,
+        source: ApiCallSource::Catalog,
+        session_id: None,
+        turn_id: None,
+        started_ms: safe(started_ms),
+        ended_ms: Some(safe(ended_ms)),
+        duration_ms: Some(safe(ended_ms.saturating_sub(started_ms))),
+        first_byte_ms: None,
+        input_tokens: None,
+        output_tokens: None,
+        reasoning_tokens: None,
+        cache_tokens: None,
+        cost_usd: None,
+        ok,
+        error_code,
+        error,
+    });
+    if let Some(notifier) = state.notifier() {
+        notifier
+            .notify_host(windagent_protocol::v3::HostUpdate::UsageRecorded { call_id })
+            .await;
+    }
 }
 
 async fn providers_list(ctx: Arc<HostContext>, params: Value) -> HandlerResult {
@@ -305,7 +395,44 @@ async fn providers_test(ctx: Arc<HostContext>, params: Value) -> HandlerResult {
     if !credential_known(&ctx, &params.provider_id) {
         return Err(ErrorCode::NotFound);
     }
-    to_value(ctx.state().gateway.test_provider(&params.provider_id).await)
+    let state = ctx.state();
+    let started_ms = windagent_store::now_ms().max(0) as u64;
+    let protocol = provider_primary_protocol(&state, &params.provider_id);
+    let (result, error_detail) = state
+        .gateway
+        .test_provider_detailed(&params.provider_id)
+        .await;
+    let ended_ms = windagent_store::now_ms().max(0) as u64;
+    let call_id = CallId::from(format!("probe-{}", uuid::Uuid::new_v4()));
+    state.record_api_call(ApiCallLogEntry {
+        call_id: call_id.clone(),
+        provider_id: params.provider_id.clone(),
+        model_id: ModelId::from(""),
+        protocol,
+        source: ApiCallSource::Probe,
+        session_id: None,
+        turn_id: None,
+        started_ms: safe(started_ms),
+        ended_ms: Some(safe(ended_ms)),
+        duration_ms: result
+            .latency_ms
+            .or_else(|| Some(safe(ended_ms.saturating_sub(started_ms)))),
+        first_byte_ms: None,
+        input_tokens: None,
+        output_tokens: None,
+        reasoning_tokens: None,
+        cache_tokens: None,
+        cost_usd: None,
+        ok: result.ok,
+        error_code: result.error_code.clone(),
+        error: error_detail,
+    });
+    if let Some(notifier) = state.notifier() {
+        notifier
+            .notify_host(windagent_protocol::v3::HostUpdate::UsageRecorded { call_id })
+            .await;
+    }
+    to_value(result)
 }
 
 async fn ollama_status(ctx: Arc<HostContext>, params: Value) -> HandlerResult {
@@ -460,6 +587,38 @@ async fn credentials_prompt(ctx: Arc<HostContext>, params: Value) -> HandlerResu
     if provider_needs_no_key(&ctx, &params.provider_id) {
         return Err(ErrorCode::InvalidParams);
     }
+    if params.provider_id.as_str() == CODEX_PROVIDER_ID {
+        // Keep the headless test host free of GUI side effects. Only the
+        // app-server's matched completion and account/read can attest sign-in.
+        let open: crate::mcp::oauth::UrlOpener = if state.test_credentials.is_some() {
+            Arc::new(|_| Ok(()))
+        } else {
+            crate::mcp::oauth::default_url_opener()
+        };
+        let result = tokio::select! {
+            () = state.shutdown.cancelled() => return Err(ErrorCode::Cancelled),
+            result = state.gateway.codex_login(open.as_ref()) => result,
+        };
+        let stored = result.is_ok() || result == Err("codex_catalog");
+        audit_credential_prompt(
+            state.as_ref(),
+            &params.provider_id,
+            if stored { "stored" } else { "rejected" },
+            result.err(),
+        )?;
+        if stored {
+            notify_credential(state.as_ref(), &params.provider_id, true).await;
+            if let Some(notifier) = state.notifier() {
+                notifier
+                    .notify_host(windagent_protocol::v3::HostUpdate::CatalogChanged)
+                    .await;
+            }
+        }
+        return to_value(CredentialsPromptResult {
+            stored,
+            error_code: result.err().map(str::to_owned),
+        });
+    }
     let target = windagent_platform::cred::target(state.profile, params.provider_id.as_str());
     let stored = if let Some(memory) = &state.test_credentials {
         // The Windows dialog cannot run headless; tests seed the raw value with
@@ -574,7 +733,14 @@ async fn notify_credential(
 async fn credentials_delete(ctx: Arc<HostContext>, params: Value) -> HandlerResult {
     let params: CredentialsDeleteParams = parse(params)?;
     let state = ctx.state();
-    if let Some(memory) = &state.test_credentials {
+    if params.provider_id.as_str() == CODEX_PROVIDER_ID {
+        state.gateway.codex_logout().await.map_err(catalog_error)?;
+        if let Some(notifier) = state.notifier() {
+            notifier
+                .notify_host(windagent_protocol::v3::HostUpdate::CatalogChanged)
+                .await;
+        }
+    } else if let Some(memory) = &state.test_credentials {
         memory.remove(&params.provider_id);
     } else {
         let target = windagent_platform::cred::target(state.profile, params.provider_id.as_str());
@@ -608,12 +774,17 @@ async fn credentials_delete(ctx: Arc<HostContext>, params: Value) -> HandlerResu
 async fn credentials_status(ctx: Arc<HostContext>, params: Value) -> HandlerResult {
     let _: CredentialsStatusParams = parse(params)?;
     let state = ctx.state();
+    let codex_signed_in = state.gateway.codex_signed_in().await;
     let mut statuses: Vec<CredentialStatus> = state
         .gateway
         .providers()
         .into_iter()
         .map(|provider| CredentialStatus {
-            has_key: provider.auth == AuthKind::None || state.credentials.exists(&provider.id),
+            has_key: if provider.id.as_str() == CODEX_PROVIDER_ID {
+                codex_signed_in
+            } else {
+                provider.auth == AuthKind::None || state.credentials.exists(&provider.id)
+            },
             provider_id: provider.id,
         })
         .collect();
@@ -700,6 +871,178 @@ struct UsageAccumulator {
     calls: u64,
     cost_seen: bool,
     cost_micros: Option<u64>,
+}
+
+fn parse_stored_protocol(raw: &str) -> Option<Protocol> {
+    match raw {
+        "openai_chat" => Some(Protocol::OpenaiChat),
+        "openai_responses" => Some(Protocol::OpenaiResponses),
+        "anthropic_messages" => Some(Protocol::AnthropicMessages),
+        "gemini_generate_content" => Some(Protocol::GeminiGenerateContent),
+        "gemini_live" => Some(Protocol::GeminiLive),
+        "gemini_decisions" => Some(Protocol::GeminiDecisions),
+        "ollama" => Some(Protocol::Ollama),
+        _ => None,
+    }
+}
+
+fn parse_stored_source(raw: &str) -> ApiCallSource {
+    match raw {
+        "external_agent" => ApiCallSource::ExternalAgent,
+        "probe" => ApiCallSource::Probe,
+        "catalog" => ApiCallSource::Catalog,
+        "system" => ApiCallSource::System,
+        _ => ApiCallSource::Internal,
+    }
+}
+
+async fn usage_calls(ctx: Arc<HostContext>, params: Value) -> HandlerResult {
+    let params: UsageCallsParams = parse(params)?;
+    let state = ctx.state();
+    if params.to.get() < params.from.get() {
+        return Err(ErrorCode::InvalidParams);
+    }
+    let from = i64::try_from(params.from.get()).map_err(|_| ErrorCode::InvalidParams)?;
+    let to = i64::try_from(params.to.get()).map_err(|_| ErrorCode::InvalidParams)?;
+    let from_u64 = params.from.get();
+    let to_u64 = params.to.get();
+    let limit = params
+        .limit
+        .map(|value| value.get() as usize)
+        .unwrap_or(100)
+        .clamp(1, 500);
+    let provider_filter = params
+        .provider_id
+        .as_ref()
+        .map(|id| id.as_str().to_string());
+    let only_errors = params.only_errors;
+
+    let recent_in_window: Vec<ApiCallLogEntry> = state
+        .recent_api_calls_snapshot()
+        .into_iter()
+        .filter(|entry| {
+            let ts = entry.started_ms.get();
+            ts >= from_u64
+                && ts < to_u64
+                && provider_filter
+                    .as_deref()
+                    .is_none_or(|provider| entry.provider_id.as_str() == provider)
+        })
+        .collect();
+    let recent_ids: Vec<String> = recent_in_window
+        .iter()
+        .map(|entry| entry.call_id.as_str().to_string())
+        .collect();
+    let db_provider = provider_filter.clone();
+    let (db_rows, db_total, db_errors, existing_ids) = state
+        .index
+        .reader(move |reader| {
+            let (rows, total, errors) =
+                reader.model_calls(from, to, db_provider.as_deref(), only_errors, limit)?;
+            let existing = reader.existing_model_call_ids(&recent_ids)?;
+            Ok((rows, total, errors, existing))
+        })
+        .await?;
+
+    let mut by_id: std::collections::HashMap<String, ApiCallLogEntry> =
+        std::collections::HashMap::with_capacity(db_rows.len() + recent_in_window.len());
+
+    for row in db_rows {
+        let provider_id = ProviderId::from(row.provider_id);
+        let model_id = ModelId::from(row.model_id);
+        let cache_total = match (row.cache_read_tokens, row.cache_write_tokens) {
+            (Some(r), Some(w)) => Some(safe(r.saturating_add(w))),
+            (Some(r), None) => Some(safe(r)),
+            (None, Some(w)) => Some(safe(w)),
+            (None, None) => None,
+        };
+        let cost_usd = if row.input_tokens.is_some() || row.output_tokens.is_some() {
+            state.gateway.model_cost_usd(
+                &provider_id,
+                &model_id,
+                row.input_tokens.unwrap_or(0),
+                row.output_tokens.unwrap_or(0),
+            )
+        } else {
+            None
+        };
+        let started_u64 = row.started.max(0) as u64;
+        let ended_u64 = row.ended.map(|value| value.max(0) as u64);
+        let duration_ms = ended_u64.map(|ended| safe(ended.saturating_sub(started_u64)));
+        let error = row
+            .error
+            .map(|msg| msg.trim().to_string())
+            .filter(|msg| !msg.is_empty());
+        let ok = error.is_none();
+        let entry = ApiCallLogEntry {
+            call_id: CallId::from(row.call_id.clone()),
+            provider_id,
+            model_id,
+            protocol: parse_stored_protocol(&row.protocol),
+            source: parse_stored_source(&row.source),
+            session_id: (!row.session_id.is_empty()).then(|| SessionId::from(row.session_id)),
+            turn_id: row.turn_id.filter(|v| !v.is_empty()).map(TurnId::from),
+            started_ms: safe(started_u64),
+            ended_ms: ended_u64.map(safe),
+            duration_ms,
+            first_byte_ms: row.first_byte_ms.map(safe),
+            input_tokens: row.input_tokens.map(safe),
+            output_tokens: row.output_tokens.map(safe),
+            reasoning_tokens: row.reasoning_tokens.map(safe),
+            cache_tokens: cache_total,
+            cost_usd,
+            ok,
+            error_code: None,
+            error,
+        };
+        by_id.insert(row.call_id, entry);
+    }
+
+    let mut extra_total = 0u64;
+    let mut extra_errors = 0u64;
+    for recent in recent_in_window {
+        let key = recent.call_id.as_str().to_string();
+        let in_db = existing_ids.contains(&key);
+        if !in_db {
+            extra_total = extra_total.saturating_add(1);
+            if !recent.ok {
+                extra_errors = extra_errors.saturating_add(1);
+            }
+        }
+        if only_errors && recent.ok {
+            continue;
+        }
+        if let Some(existing) = by_id.get_mut(&key) {
+            if existing.error_code.is_none() && recent.error_code.is_some() {
+                existing.error_code = recent.error_code;
+            }
+            if let Some(detail) = recent.error {
+                existing.error = Some(detail);
+                existing.ok = false;
+            }
+            if existing.protocol.is_none() {
+                existing.protocol = recent.protocol;
+            }
+        } else {
+            by_id.insert(key, recent);
+        }
+    }
+
+    let mut calls: Vec<ApiCallLogEntry> = by_id.into_values().collect();
+    calls.sort_by(|left, right| {
+        right
+            .started_ms
+            .get()
+            .cmp(&left.started_ms.get())
+            .then_with(|| right.call_id.as_str().cmp(left.call_id.as_str()))
+    });
+    calls.truncate(limit);
+
+    to_value(UsageCallsResult {
+        calls,
+        total: safe(db_total.saturating_add(extra_total)),
+        error_count: safe(db_errors.saturating_add(extra_errors)),
+    })
 }
 
 async fn budgets_status(ctx: Arc<HostContext>, params: Value) -> HandlerResult {
@@ -834,6 +1177,7 @@ async fn settings_update(ctx: Arc<HostContext>, params: Value) -> Result<Value, 
             .map(|memory| memory.enabled)
             .unwrap_or(true);
         session.session.set_memory_enabled(memory_enabled);
+        crate::actors::apply_user_rules(&session.session, &params.settings);
     }
     let skills_changed = params.settings.skills != previous_skills;
     drop(_guard);

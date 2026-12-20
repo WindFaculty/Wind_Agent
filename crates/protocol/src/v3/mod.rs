@@ -166,6 +166,8 @@ pub enum ClientMethod {
     CredentialsStatus,
     #[serde(rename = "usage/summary")]
     UsageSummary,
+    #[serde(rename = "usage/calls")]
+    UsageCalls,
     #[serde(rename = "settings/get")]
     SettingsGet,
     #[serde(rename = "settings/update")]
@@ -439,6 +441,7 @@ impl ClientMethod {
             Self::CredentialsDelete => CREDENTIALS_DELETE,
             Self::CredentialsStatus => CREDENTIALS_STATUS,
             Self::UsageSummary => USAGE_SUMMARY,
+            Self::UsageCalls => USAGE_CALLS,
             Self::SettingsGet => SETTINGS_GET,
             Self::SettingsUpdate => SETTINGS_UPDATE,
             Self::AgentsList => AGENTS_LIST,
@@ -611,7 +614,7 @@ pub const fn capability_for(method: ClientMethod) -> &'static str {
         ClientMethod::CredentialsPrompt
         | ClientMethod::CredentialsDelete
         | ClientMethod::CredentialsStatus => "credentials",
-        ClientMethod::UsageSummary => "usage",
+        ClientMethod::UsageSummary | ClientMethod::UsageCalls => "usage",
         ClientMethod::SettingsGet | ClientMethod::SettingsUpdate => "settings",
         ClientMethod::AgentsList => "agents",
         ClientMethod::BlobRead => "blob",
@@ -780,6 +783,7 @@ mod tests {
             ClientMethod::CredentialsDelete,
             ClientMethod::CredentialsStatus,
             ClientMethod::UsageSummary,
+            ClientMethod::UsageCalls,
             ClientMethod::SettingsGet,
             ClientMethod::SettingsUpdate,
             ClientMethod::AgentsList,
@@ -904,6 +908,6 @@ mod tests {
                 method.as_str()
             );
         }
-        assert_eq!(names.len(), 159);
+        assert_eq!(names.len(), 160);
     }
 }

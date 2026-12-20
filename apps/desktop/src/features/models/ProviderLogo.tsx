@@ -1,4 +1,5 @@
 import { Blocks } from "lucide-react";
+import { CODEX_ID } from "./providers";
 
 const brands = new Set([
   "anthropic",
@@ -12,6 +13,7 @@ const brands = new Set([
 ]);
 
 function resolveBrand(id: string): string | undefined {
+  if (id === CODEX_ID) return "openai";
   if (brands.has(id)) return id;
   if (id === "opencode-go" || id === "opencode-zen") return "opencode";
   if (id === "google" || id.startsWith("google-") || id.startsWith("gemini-")) return "gemini";

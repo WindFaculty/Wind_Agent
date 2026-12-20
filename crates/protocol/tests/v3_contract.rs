@@ -136,7 +136,7 @@ fn fixtures(directory: &str) -> Vec<(String, Value)> {
 #[test]
 fn good_fixtures_validate_against_schema_and_deserialize() {
     let good = fixtures("tests/fixtures/v3/good");
-    assert_eq!(good.len(), 39, "expected 39 good fixtures");
+    assert_eq!(good.len(), 40, "expected 40 good fixtures");
 
     let mut session_updates = 0;
     for (name, value) in good {
@@ -153,7 +153,7 @@ fn good_fixtures_validate_against_schema_and_deserialize() {
             session_updates += 1;
         }
     }
-    assert_eq!(session_updates, 30, "one fixture per SessionUpdate variant");
+    assert_eq!(session_updates, 31, "one fixture per SessionUpdate variant");
 }
 
 #[test]
@@ -192,7 +192,7 @@ fn every_session_update_variant_round_trips_through_serde() {
         variants.insert(std::mem::discriminant(&notification.update));
     }
 
-    assert_eq!(variants.len(), 30);
+    assert_eq!(variants.len(), 31);
 }
 
 #[test]
@@ -246,6 +246,7 @@ fn m2_protocol_types_round_trip_through_serde() {
     });
     round_trip(&ProvidersTestResult {
         ok: false,
+        codex_limits: vec![],
         latency_ms: Some(SafeU64::new(42)),
         error_code: Some("not_implemented".to_string()),
     });
@@ -461,6 +462,8 @@ fn m2_host_settings_round_trip_all_new_fields() {
         summary_model: None,
         max_steps: SafeU64::new(200),
         command_timeout_s: SafeU64::new(120),
+        deny_path_globs: Vec::new(),
+        deny_command_prefixes: Vec::new(),
         worktree_check_command: None,
         external_agents: Vec::new(),
         acp_agents: Vec::new(),
@@ -1071,6 +1074,8 @@ fn m3a_host_settings_defaults_round_trip_and_backward_compat() {
         summary_model: None,
         max_steps: SafeU64::new(200),
         command_timeout_s: SafeU64::new(120),
+        deny_path_globs: Vec::new(),
+        deny_command_prefixes: Vec::new(),
         worktree_check_command: None,
         external_agents: Vec::new(),
         acp_agents: Vec::new(),

@@ -100,6 +100,77 @@ fn compaction(covers_until_seq: u64) -> CompactionRecord {
     }
 }
 
+/// Local microbenchmarks. Keep timings out of CI assertions.
+#[test]
+#[ignore = "run explicitly with --ignored --nocapture"]
+fn long_session_costs() {
+    use std::time::Instant;
+    use windagent_agent::{plan::parse_tasks_md, render_memory_markdown};
+    use windagent_protocol::v3::{MemoryEntry, MemoryScope, MemorySource, SafeU64};
+
+    fn measure(label: &str, mut run: impl FnMut()) {
+        run();
+        let mut samples = [0; 7];
+        for sample in &mut samples {
+            let start = Instant::now();
+            run();
+            *sample = start.elapsed().as_micros();
+        }
+        samples.sort_unstable();
+        println!("{label}: median {} us, samples {samples:?}", samples[3]);
+    }
+
+    let entries: Vec<_> = (1..=3000)
+        .map(|n| MemoryEntry {
+            id: n.to_string(),
+            scope: MemoryScope::Workspace,
+            text: format!("Use convention {n} for the matching module in this workspace."),
+            evidence: Some("user preference".repeat(20)),
+            source: MemorySource::User,
+            is_new: false,
+            created_ms: SafeU64::saturating(n),
+            updated_ms: SafeU64::saturating(n),
+        })
+        .collect();
+    measure("memory 3000 entries", || {
+        let md = render_memory_markdown(&entries);
+        assert!(md.starts_with("- Use convention 3000 "));
+        assert!(context::estimate_tokens(md.len() as u64) <= 2500);
+    });
+
+    let mut tasks = String::from("- [x] T1 Start\n");
+    for n in 2..=1000 {
+        tasks.push_str(&format!("- [x] T{n} Next (depends: T{})\n", n - 1));
+    }
+    measure("spec chain 1000 tasks", || {
+        let parsed = parse_tasks_md(&tasks);
+        assert_eq!(parsed.tasks.len(), 1000);
+        assert!(parsed.blocked_ids.is_empty());
+    });
+
+    let mut history = Vec::new();
+    for n in 0..500 {
+        let id = format!("call-{n}");
+        let seq = n * 2 + 1;
+        let (tool, args) = if n % 10 == 0 {
+            (
+                "spec_write",
+                json!({"rows":[{"id":format!("S{n}"),"expected":"success","probe":"cargo test case","kind":"spec"}]}),
+            )
+        } else {
+            let rows: Vec<_> = (0..8).map(|i| json!({"id":format!("T{i}"),"text":format!("Step {i} of list {n}"),"status":"pending"})).collect();
+            ("todo_write", json!({"items":rows}))
+        };
+        history.push(call_item(seq, "turn-1", &id, tool, args.to_string()));
+        history.push(result_item(seq + 1, "turn-1", &id, tool, "ok", false));
+    }
+    measure("pinned state 500 calls", || {
+        let pinned = context::pinned_state(&history);
+        assert_eq!(pinned.spec.len(), 50);
+        assert_eq!(pinned.checklist[0].text, "Step 0 of list 499");
+    });
+}
+
 const TASK: &str = "Fix the parser bug: `parse(input)` returns None for trailing commas.";
 
 #[test]
@@ -192,6 +263,96 @@ fn checklist_comes_from_the_latest_todo_write_only() {
         "{}",
         pinned.render()
     );
+}
+
+#[test]
+fn replay_keeps_only_successful_patches_and_separates_reused_call_ids_by_turn() {
+    let items = vec![
+        todo_call(
+            1,
+            "a",
+            "list",
+            json!([{"id":"T5","text":"read","status":"pending"}]),
+        ),
+        result_item(2, "a", "list", "todo_write", "ok", false),
+        call_item(
+            3,
+            "a",
+            "run",
+            "run_command",
+            json!({"command":"cargo test before"}).to_string(),
+        ),
+        result_item(4, "a", "run", "run_command", "exit code: 1", true),
+        todo_call(5, "b", "list", json!([{"text":"bad replacement"}])),
+        result_item(6, "b", "list", "todo_write", "error", true),
+        call_item(
+            7,
+            "b",
+            "run",
+            "run_command",
+            json!({"command":"cargo test after"}).to_string(),
+        ),
+        result_item(8, "b", "run", "run_command", "exit code: 0", false),
+        call_item(
+            9,
+            "b",
+            "patch",
+            "todo_write",
+            json!({"items":null,"update":[{"id":"T5","status":"in_progress"}]}).to_string(),
+        ),
+        result_item(10, "b", "patch", "todo_write", "ok", false),
+        todo_call(11, "c", "list", json!([{"text":"still pending"}])),
+    ];
+    let pinned = context::pinned_state(&items);
+    assert_eq!(pinned.checklist.len(), 1);
+    assert_eq!(pinned.checklist[0].id, "T5");
+    assert_eq!(pinned.checklist[0].status, "in_progress");
+    assert_eq!(pinned.last_checks.len(), 2);
+    assert_eq!(pinned.last_checks[0].exit_code, Some(1));
+    assert_eq!(pinned.last_checks[1].exit_code, Some(0));
+    for cap in [0, 1, 30, 80] {
+        assert!(pinned.render_capped(cap).chars().count() <= cap);
+    }
+}
+
+#[test]
+fn oversized_task_and_probe_leave_room_for_current_step_and_blocker() {
+    let task = format!("START{}END", "đ".repeat(9000));
+    let probe = format!("cargo test {}", "x".repeat(930));
+    let items = vec![
+        user_item(1, "a", &task, false),
+        call_item(
+            2,
+            "a",
+            "spec",
+            "spec_write",
+            json!({"rows":[{"id":"S1","kind":"spec","expected":"export works","probe":probe}]})
+                .to_string(),
+        ),
+        result_item(3, "a", "spec", "spec_write", "ok", false),
+        todo_call(
+            4,
+            "a",
+            "list",
+            json!([
+                {"id":"T1","text":"Later","status":"pending"},
+                {"id":"T2","text":"Review","status":"blocked","reason":"thiếu tệp"},
+                {"id":"T3","text":"Export","status":"in_progress","covers":["S1"]}
+            ]),
+        ),
+        result_item(5, "a", "list", "todo_write", "ok", false),
+    ];
+    let pinned = context::pinned_state(&items);
+    let text = pinned.render_capped(700);
+    assert!(text.chars().count() <= 700);
+    assert!(text.contains("START") && text.contains("END"));
+    assert!(text.find("Export (T3) covers S1").unwrap() < text.find("Review (T2)").unwrap());
+    assert!(text.contains("blocked: thiếu tệp"));
+    assert!(text.contains("export works"));
+    assert!(!text.contains("cargo test"), "partial probe: {text}");
+    assert!(text.contains("full state in history"));
+    assert_eq!(pinned.checklist[0].id, "T1");
+    assert_eq!(pinned.spec[0].probe.as_deref(), Some(probe.as_str()));
 }
 
 #[test]

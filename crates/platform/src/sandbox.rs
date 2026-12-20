@@ -43,6 +43,9 @@ mod imp {
             TOKEN_ADJUST_PRIVILEGES, TOKEN_ALL_ACCESS, TOKEN_DEFAULT_DACL, TOKEN_GROUPS,
             TOKEN_PRIVILEGES, TokenDefaultDacl, TokenLogonSid, WRITE_RESTRICTED, WinWorldSid,
         },
+        Security::Cryptography::{
+            BCryptGenRandom, BCRYPT_USE_SYSTEM_PREFERRED_RNG,
+        },
         Storage::FileSystem::FILE_ALL_ACCESS,
         System::Threading::{GetCurrentProcess, OpenProcessToken},
     };
@@ -234,15 +237,37 @@ mod imp {
     }
 
     fn random_capability_sid() -> String {
-        static COUNTER: AtomicU64 = AtomicU64::new(0);
-        let mut hasher = RandomState::new().build_hasher();
-        unix_ms().hash(&mut hasher);
-        std::process::id().hash(&mut hasher);
-        COUNTER.fetch_add(1, Ordering::Relaxed).hash(&mut hasher);
-        let seed = hasher.finish();
         let mut parts = [0u32; 4];
-        for (index, part) in parts.iter_mut().enumerate() {
-            *part = RandomState::new().hash_one((seed, index)) as u32;
+        let mut bytes = [0u8; 16];
+        // Prefer the OS CSPRNG so capability SIDs are unpredictable.
+        let ok = unsafe {
+            BCryptGenRandom(
+                ptr::null_mut(),
+                bytes.as_mut_ptr(),
+                bytes.len() as u32,
+                BCRYPT_USE_SYSTEM_PREFERRED_RNG,
+            )
+        } == 0;
+        if ok {
+            for (index, part) in parts.iter_mut().enumerate() {
+                let start = index * 4;
+                *part = u32::from_le_bytes([
+                    bytes[start],
+                    bytes[start + 1],
+                    bytes[start + 2],
+                    bytes[start + 3],
+                ]);
+            }
+        } else {
+            static COUNTER: AtomicU64 = AtomicU64::new(0);
+            let mut hasher = RandomState::new().build_hasher();
+            unix_ms().hash(&mut hasher);
+            std::process::id().hash(&mut hasher);
+            COUNTER.fetch_add(1, Ordering::Relaxed).hash(&mut hasher);
+            let seed = hasher.finish();
+            for (index, part) in parts.iter_mut().enumerate() {
+                *part = RandomState::new().hash_one((seed, index)) as u32;
+            }
         }
         format!(
             "S-1-5-21-{}-{}-{}-{}",
@@ -378,7 +403,13 @@ mod imp {
         // SAFETY: `text` came from the conversion call and is no longer used.
         unsafe { LocalFree(text.cast::<c_void>()) };
         drop(security);
-        Ok(sddl.contains(sid))
+        // SDDL ACEs look like `(A;;FA;;;S-1-5-21-...)`; compare the SID field
+        // exactly, not as a substring of a longer SID.
+        Ok(sddl.split('(').any(|ace| {
+            ace.strip_suffix(')')
+                .and_then(|body| body.rsplit(';').next())
+                .is_some_and(|ace_sid| ace_sid.eq_ignore_ascii_case(sid))
+        }))
     }
 
     fn grant_path(path: &Path, sid: PSID) -> Result<(), PlatformError> {

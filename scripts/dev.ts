@@ -1,5 +1,5 @@
-import { watch } from "node:fs";
 import { join } from "node:path";
+import { watchDevInputs } from "./dev-inputs";
 
 export async function dev(root: string, desktop: string, bun: string, env: NodeJS.ProcessEnv) {
   const children = new Set<Bun.Subprocess>();
@@ -9,7 +9,7 @@ export async function dev(root: string, desktop: string, bun: string, env: NodeJ
     void process.exited.finally(() => children.delete(process));
     return process;
   };
-  const watchers: ReturnType<typeof watch>[] = [];
+  let stopWatching: (() => void) | undefined;
   let done = false;
   let failed = false;
   let resolveClosed!: () => void;
@@ -17,7 +17,7 @@ export async function dev(root: string, desktop: string, bun: string, env: NodeJ
   function close() {
     if (done) return;
     done = true;
-    for (const watcher of watchers) watcher.close();
+    stopWatching?.();
     for (const child of children) child.kill();
     resolveClosed();
   }
@@ -27,7 +27,6 @@ export async function dev(root: string, desktop: string, bun: string, env: NodeJ
   let app: Bun.Subprocess | undefined;
   let dirty = true;
   let building = false;
-  let timer: ReturnType<typeof setTimeout> | undefined;
   async function rebuild() {
     if (building || done) return;
     building = true;
@@ -63,25 +62,12 @@ export async function dev(root: string, desktop: string, bun: string, env: NodeJ
       building = false;
     }
   }
-  function changed() {
-    dirty = true;
-    clearTimeout(timer);
-    timer = setTimeout(() => void rebuild(), 200);
-  }
-
   try {
-    for (const directory of ["apps/desktop/src-tauri/src", "apps/desktop/src-tauri/capabilities", "crates/protocol/src", "crates/runtime-host/src"]) {
-      watchers.push(watch(join(root, directory), { recursive: true }, changed));
-    }
-    for (const directory of [".", "apps/desktop/src-tauri", "crates/protocol", "crates/runtime-host"]) {
-      watchers.push(watch(join(root, directory), (_event, file) => {
-        if (file && /^(Cargo\.(toml|lock)|build\.rs|tauri(\.dev)?\.conf\.json)$/.test(file)) {
-          // Config supplied by the launcher is read fresh on the next dev session.
-          if (file === "tauri.dev.conf.json") console.log("Restart bun run dev to apply dev config changes.");
-          else changed();
-        }
-      }));
-    }
+    stopWatching = watchDevInputs(root, (path) => {
+      console.log(`[dev] Rebuilding after change to ${path}`);
+      dirty = true;
+      void rebuild();
+    });
     const vite = start([bun, "--bun", "vite"], desktop);
     void vite.exited.then((code) => {
       if (!done) {
@@ -102,7 +88,6 @@ export async function dev(root: string, desktop: string, bun: string, env: NodeJ
     if (failed) throw new Error("Dev session ended with an error.");
   } finally {
     close();
-    clearTimeout(timer);
     process.off("SIGINT", close);
     process.off("SIGTERM", close);
   }

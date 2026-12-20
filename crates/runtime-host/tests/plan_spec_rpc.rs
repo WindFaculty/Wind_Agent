@@ -17,6 +17,11 @@ fn set_mock_credential(host: &mut HostProcess) {
         json!({ "provider_id": "mock", "value": "wa-test-key" }),
     );
     assert!(res.get("error").is_none(), "{res}");
+    // The loopback fixture has no price metadata. Opt in only in this test profile.
+    let mut settings = host.request("settings/get", json!({}))["result"]["settings"].clone();
+    settings["enabled_paid_models"] = json!([{ "provider_id": "mock", "model_id": "mock" }]);
+    let saved = host.request("settings/update", json!({ "settings": settings }));
+    assert!(saved.get("error").is_none(), "{saved}");
 }
 
 fn new_session_with_mode(host: &mut HostProcess, workspace_id: &str, mode: Option<&str>) -> String {
@@ -69,7 +74,10 @@ fn session_new_plan_mode_gates_first_turn_and_plan_execute_here_and_twice() {
     let session_id = new_session_with_mode(&mut host, &workspace_id, Some("plan"));
     host.prompt(&session_id, "Lập kế hoạch cho tính năng mới.");
     let completed = host.wait_for_turn_completed(&session_id, Duration::from_secs(30));
-    assert_eq!(completed["params"]["update"]["state"], "completed");
+    assert_eq!(
+        completed["params"]["update"]["state"], "completed",
+        "{completed}"
+    );
 
     // write_file was blocked in plan mode from the very first turn.
     assert!(!workspace.path().join("blocked.txt").exists());
@@ -461,6 +469,61 @@ fn spec_get_update_task_dependency_unmet_and_plan_execute_task_lifecycle() {
     assert_eq!(updated_tasks[1]["blocked"], false);
 
     host.shutdown();
+}
+
+#[test]
+fn autonomous_todo_patch_emits_update_and_keeps_spec_link_in_next_request() {
+    let mock = MockProvider::start(vec![
+        MockStep::ToolCalls(vec![tool(
+            "spec_write",
+            json!({"rows":[{
+                "id":"S1", "expected":"export succeeds", "probe":"cargo test export",
+                "kind":"regression", "status":"blocked", "reason":"fixture missing"
+            }]}),
+        )]),
+        MockStep::ToolCalls(vec![tool(
+            "todo_write",
+            json!({"items":[{
+                "id":"T1", "text":"Check fixture", "status":"in_progress", "covers":["S1"]
+            }]}),
+        )]),
+        MockStep::ToolCalls(vec![tool(
+            "todo_write",
+            json!({"update":[{
+                "id":"T1", "status":"completed"
+            }]}),
+        )]),
+        MockStep::Text("Thiếu dữ liệu để kiểm chứng.".to_string()),
+    ]);
+    let profile = ProfileFixture::new();
+    profile.write_catalog(&[("mock".to_string(), mock.port)]);
+    let workspace = WorkspaceFixture::new(&[("README.md", "demo\n")]);
+    let mut host = HostProcess::spawn(&profile);
+    host.initialize();
+    set_mock_credential(&mut host);
+    let workspace_id = host.open_workspace(workspace.path());
+    let session_id = new_session_with_mode(&mut host, &workspace_id, Some("autonomous"));
+    host.prompt(&session_id, "Check the export fixture");
+    let completed = host.wait_for_turn_completed(&session_id, Duration::from_secs(30));
+    assert_eq!(
+        completed["params"]["update"]["state"], "completed",
+        "{completed}"
+    );
+    let updates = host.session_updates(&session_id);
+    let lists: Vec<_> = updates
+        .iter()
+        .filter(|event| event["update"]["type"] == "todo_updated")
+        .map(|event| &event["update"]["items"])
+        .collect();
+    assert_eq!(lists.len(), 2);
+    assert_eq!(lists[0][0]["done"], false);
+    assert_eq!(*lists[1], json!([{"text":"Check fixture","done":true}]));
+    let requests = mock.requests();
+    let messages = requests[3]["messages"].to_string();
+    assert!(messages.contains("[x] Check fixture (T1) covers S1"));
+    assert!(messages.contains("blocked: fixture missing"));
+    assert!(messages.contains("Spec: 0/1 rows covered"));
+    assert!(host.shutdown().success());
 }
 
 #[test]

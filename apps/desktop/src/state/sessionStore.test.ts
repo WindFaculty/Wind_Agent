@@ -298,3 +298,46 @@ test("routing_decided lands on its turn and browser_step is appended per session
   expect(session?.browserSteps[0]?.step.action).toBe("click");
 });
 
+test("model_call_retrying records retry metadata on the active call and clears once streaming resumes", () => {
+  const store = createSessionStore();
+  store.getState().ingest("s1", 1, {
+    type: "turn_started",
+    turn_id: "t1",
+    model_ref: MODEL,
+  });
+  store.getState().ingest("s1", 2, {
+    type: "model_call_started",
+    call_id: "c1",
+    provider_id: "nvidia",
+    model_id: "minimaxai/minimax-m3.1-flash",
+    protocol: "openai_chat",
+  });
+  store.getState().ingest("s1", 3, {
+    type: "model_call_retrying",
+    call_id: "c1",
+    provider_id: "nvidia",
+    model_id: "minimaxai/minimax-m3.1-flash",
+    attempt: 2,
+    max_attempts: 2,
+    delay_ms: 5000,
+    reason: "Hết thời gian chờ phản hồi",
+  });
+
+  expect(store.getState().sessions.s1?.turns[0]?.calls[0]?.retry).toEqual({
+    attempt: 2,
+    maxAttempts: 2,
+    delayMs: 5000,
+    reason: "Hết thời gian chờ phản hồi",
+  });
+
+  store.getState().ingest("s1", 4, {
+    type: "agent_message_chunk",
+    item_id: "m1",
+    text: "Xin chào",
+  });
+  store.getState().flushStreaming("s1");
+
+  expect(store.getState().sessions.s1?.turns[0]?.calls[0]?.retry).toBeUndefined();
+});
+
+

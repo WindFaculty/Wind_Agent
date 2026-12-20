@@ -97,6 +97,10 @@ fn parse_args() -> io::Result<CliArgs> {
 
 #[tokio::main]
 async fn main() -> io::Result<()> {
+    // Both `ring` and `aws-lc-rs` appear in the workspace dependency graph via
+    // transitive crates; install a single default CryptoProvider so rustls TLS
+    // (used by Gemini Live WebSockets) never panics on ambiguous providers.
+    let _ = rustls::crypto::aws_lc_rs::default_provider().install_default();
     let cli = parse_args()?;
     let paths = match (cli.config_dir, cli.data_dir, cli.log_dir, cli.profile_root) {
         (Some(config), Some(data), Some(log), None) => {

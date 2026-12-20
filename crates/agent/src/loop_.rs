@@ -24,7 +24,7 @@ use crate::session::{
     Item, PersistedToolCall, ReasoningData, Session, SessionError, new_call_id, new_item_id,
     new_request_id,
 };
-use crate::tools::{ToolContext, ToolOutcome, head_tail, truncate_bytes};
+use crate::tools::{ToolContext, ToolOutcome, head_tail};
 use crate::turn::TurnOutcome;
 
 const MAX_PARALLEL_READS: usize = 4;
@@ -1130,6 +1130,28 @@ impl Session {
                             )
                             .await?;
                         }
+                        ModelEvent::Retrying {
+                            model: retrying_model,
+                            attempt,
+                            max_attempts,
+                            delay_ms,
+                            reason,
+                        } => {
+                            self.emit_internal(
+                                SessionUpdate::ModelCallRetrying {
+                                    call_id: call_id.clone(),
+                                    provider_id: retrying_model.provider_id,
+                                    model_id: retrying_model.model_id,
+                                    attempt: SafeU64::saturating(u64::from(attempt)),
+                                    max_attempts: max_attempts
+                                        .map(|m| SafeU64::saturating(u64::from(m))),
+                                    delay_ms: SafeU64::saturating(delay_ms),
+                                    reason,
+                                },
+                                Some(turn_id),
+                            )
+                            .await?;
+                        }
                         ModelEvent::Started { .. } => {
                             if first_byte_ms.is_none() {
                                 first_byte_ms = Some(
@@ -2204,7 +2226,7 @@ pub(crate) fn wrap_untrusted(
     source: Option<&str>,
     url: Option<&str>,
 ) -> String {
-    let escaped = text.replace("</untrusted>", "&lt;/untrusted&gt;");
+    let escaped = crate::tools::escape_untrusted_close(text);
     let source = source.map_or_else(|| format!("tool:{tool}"), str::to_string);
     let mut attributes = format!("source=\"{}\"", source.replace('"', "&quot;"));
     if let Some(path) = path {
@@ -2234,10 +2256,10 @@ fn fit_inline(
             Some(windagent_protocol::v3::ContentRef::new(hash.as_str()))
         }
     };
-    let mut inline = head_tail(text, limit);
-    let (cut, _) = truncate_bytes(&inline, limit);
-    inline = cut;
-    inline.push_str("\n[đã cắt; xem content_ref để đọc đầy đủ]");
+    let note = "\n[đã cắt; xem content_ref để đọc đầy đủ]";
+    let budget = limit.saturating_sub(note.len());
+    let mut inline = head_tail(text, budget);
+    inline.push_str(note);
     Ok((inline, content_ref))
 }
 

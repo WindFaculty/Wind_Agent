@@ -12,11 +12,11 @@ checklist says what you do next, the spec says what must be true.
 ## Shape
 
 - 3-8 items. More means the steps are too small or belong in the spec.
-- `id`: `T1`, `T2`, ... ; `text`: one imperative step, aim for <= 80 chars
-  (max 120 - longer text is cut). Verb first: "Add alias lookup in
+- Give each step a unique `id` such as `T1` or `T2`. Use a short imperative
+  `text` (aim for 80 characters, warning above 120, cut at 200). Verb first, as in "Add alias lookup in
   `_resolve_name`", "Run S1-S4 probes after the edit".
 - `status`: one `in_progress` at a time; `blocked` needs `reason`.
-- `covers` (optional): the spec ids the step serves, e.g. `["S2","S3"]`.
+- Use `covers` to link a step to spec IDs such as `["S2","S3"]`. These links survive status updates. Only a successful probe can verify a target.
 
 Never write expected values, probe commands, spec quotes or findings into an
 item. If you catch yourself writing "expected:", "probe:" or a second

@@ -321,6 +321,25 @@ async fn browser_tools_end_to_end_policy_gates_and_persisted_steps() {
     let (base_url, login_submitted, _unused, server) = start_site().await;
     let fixture = fixture(&[("a.txt", "a\n")]);
     let (session, sink) = new_session(&fixture, "mock-1").await;
+    let auto_session = Arc::clone(&session);
+    let auto_sink = Arc::clone(&sink);
+    let auto_private = tokio::spawn(async move {
+        let mut handled = std::collections::HashSet::new();
+        loop {
+            for event in permission_events(&auto_sink) {
+                if event.category == "PrivateNetwork"
+                    && handled.insert(event.request_id.clone())
+                {
+                    let _ = auto_session.permissions().respond(
+                        &RequestId::from(event.request_id.as_str()),
+                        PermissionDecision::AllowOnce,
+                        &event.token,
+                    );
+                }
+            }
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+    });
 
     let temp_profile = tempdir().expect("temp profile");
     let manager = BrowserManager::new(LaunchOptions::headless(
@@ -444,12 +463,16 @@ async fn browser_tools_end_to_end_policy_gates_and_persisted_steps() {
 
     // 1. Wait for BrowserCredential ask -> Deny.
     assert!(
-        wait_for(Duration::from_secs(15), || !permission_events(&sink)
-            .is_empty())
+        wait_for(Duration::from_secs(15), || permission_events(&sink)
+            .iter()
+            .any(|event| event.category == "BrowserCredential"))
         .await,
         "missing BrowserCredential ask"
     );
-    let cred_evt = permission_events(&sink)[0].clone();
+    let cred_evt = permission_events(&sink)
+        .into_iter()
+        .find(|event| event.category == "BrowserCredential")
+        .expect("BrowserCredential event");
     assert_eq!(cred_evt.category, "BrowserCredential");
     session
         .permissions()
@@ -462,12 +485,16 @@ async fn browser_tools_end_to_end_policy_gates_and_persisted_steps() {
 
     // 2. Wait for BrowserSubmit ask -> Deny.
     assert!(
-        wait_for(Duration::from_secs(15), || permission_events(&sink).len()
-            >= 2)
+        wait_for(Duration::from_secs(15), || permission_events(&sink)
+            .iter()
+            .any(|event| event.category == "BrowserSubmit"))
         .await,
         "missing BrowserSubmit ask"
     );
-    let submit_evt = permission_events(&sink)[1].clone();
+    let submit_evt = permission_events(&sink)
+        .into_iter()
+        .find(|event| event.category == "BrowserSubmit")
+        .expect("BrowserSubmit event");
     assert_eq!(submit_evt.category, "BrowserSubmit");
     session
         .permissions()
@@ -480,12 +507,18 @@ async fn browser_tools_end_to_end_policy_gates_and_persisted_steps() {
 
     // 3. Wait for first BrowserDownload ask -> Deny.
     assert!(
-        wait_for(Duration::from_secs(15), || permission_events(&sink).len()
-            >= 3)
+        wait_for(Duration::from_secs(15), || permission_events(&sink)
+            .iter()
+            .filter(|event| event.category == "BrowserDownload")
+            .count()
+            >= 1)
         .await,
         "missing first BrowserDownload ask"
     );
-    let dl_deny_evt = permission_events(&sink)[2].clone();
+    let dl_deny_evt = permission_events(&sink)
+        .into_iter()
+        .find(|event| event.category == "BrowserDownload")
+        .expect("first BrowserDownload event");
     assert_eq!(dl_deny_evt.category, "BrowserDownload");
     session
         .permissions()
@@ -506,12 +539,19 @@ async fn browser_tools_end_to_end_policy_gates_and_persisted_steps() {
 
     // 4. Wait for second BrowserDownload ask -> AllowOnce.
     assert!(
-        wait_for(Duration::from_secs(15), || permission_events(&sink).len()
-            >= 4)
+        wait_for(Duration::from_secs(15), || permission_events(&sink)
+            .iter()
+            .filter(|event| event.category == "BrowserDownload")
+            .count()
+            >= 2)
         .await,
         "missing second BrowserDownload ask"
     );
-    let dl_allow_evt = permission_events(&sink)[3].clone();
+    let dl_allow_evt = permission_events(&sink)
+        .into_iter()
+        .filter(|event| event.category == "BrowserDownload")
+        .next_back()
+        .expect("second BrowserDownload event");
     assert_eq!(dl_allow_evt.category, "BrowserDownload");
     session
         .permissions()
@@ -523,6 +563,7 @@ async fn browser_tools_end_to_end_policy_gates_and_persisted_steps() {
         .expect("allow second download");
 
     let outcome = handle.await.expect("join").expect("run");
+    auto_private.abort();
     assert_eq!(outcome.state, TurnState::Completed);
     assert!(!*login_submitted.lock().expect("login_flag"));
 

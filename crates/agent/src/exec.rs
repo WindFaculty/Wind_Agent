@@ -427,14 +427,13 @@ pub async fn run_command(
         job_memory_limit_bytes: Some(spec.job_memory_limit_bytes),
         ui_restrictions: true,
     };
-    let mut job = Job::create(limits).map_err(platform_error)?;
+    let job = Job::create(limits).map_err(platform_error)?;
 
     let mut backend = SandboxBackend::JobOnly;
     let mut sandbox_note = None;
     let mut sandbox_run = None;
-    let mut is_revoked = false;
     if let Some(config) = &spec.sandbox {
-        is_revoked = if config.mode == SandboxMode::Restricted || spec.shell == Shell::Bash {
+        let is_revoked = if config.mode == SandboxMode::Restricted || spec.shell == Shell::Bash {
             match sandbox::is_workspace_write_revoked(&config.profile_root, &config.workspace_root)
             {
                 Ok(revoked) => revoked,
@@ -474,17 +473,7 @@ pub async fn run_command(
                         backend = SandboxBackend::Restricted;
                         sandbox_run = Some(run);
                     }
-                    Err(error) if is_revoked => {
-                        return Err(platform_error(error));
-                    }
-                    Err(error) => {
-                        sandbox_note = Some(format!(
-                            "restricted sandbox setup failed ({error}); ran with job_only"
-                        ));
-                        eprintln!(
-                            "windagent: restricted sandbox setup failed ({error}); falling back to job_only"
-                        );
-                    }
+                    Err(error) => return Err(platform_error(error)),
                 }
             }
         }
@@ -498,25 +487,6 @@ pub async fn run_command(
     };
     let mut child = match spawned {
         Ok(child) => child,
-        Err(error)
-            if sandbox_run.is_some() && !is_revoked && error.op() != "CreateProcessAsUserW" =>
-        {
-            eprintln!("windagent: restricted sandbox failed ({error}); falling back to job_only");
-            sandbox_note = Some(format!(
-                "restricted sandbox failed ({error}); ran with job_only"
-            ));
-            backend = SandboxBackend::JobOnly;
-            drop(sandbox_run.take());
-            job = Job::create(JobLimits {
-                kill_on_close: true,
-                active_process_limit: Some(ACTIVE_PROCESS_LIMIT),
-                job_memory_limit_bytes: Some(spec.job_memory_limit_bytes),
-                ui_restrictions: true,
-            })
-            .map_err(platform_error)?;
-            job::spawn_in_job_piped(&command, &job, environment.as_deref())
-                .map_err(platform_error)?
-        }
         Err(error) => return Err(platform_error(error)),
     };
     let root_pid = child.pid;
@@ -647,6 +617,7 @@ pub enum SandboxExecution<T> {
 /// When `revoked` is true in `SandboxMode::Restricted`, the command MUST
 /// prepare a read-only grant (without the workspace write ACE) and MUST fail
 /// closed if preparation fails or is disabled; it never falls back to `JobOnly`.
+/// Any non-revoked restricted setup failure is also refused.
 pub fn decide_sandbox_execution<T>(
     mode: SandboxMode,
     network: bool,
@@ -673,19 +644,14 @@ pub fn decide_sandbox_execution<T>(
     }
 
     if fail_for_test {
-        return Ok(SandboxExecution::JobOnly {
-            note: Some("restricted sandbox disabled by test hook".to_string()),
-        });
+        return Err(ExecError::Platform(
+            "restricted sandbox bị vô hiệu hóa bởi test hook".to_string(),
+        ));
     }
 
-    match prepare(false) {
-        Ok(grant) => Ok(SandboxExecution::Restricted(grant)),
-        Err(error) => Ok(SandboxExecution::JobOnly {
-            note: Some(format!(
-                "restricted sandbox setup failed ({error}); ran with job_only"
-            )),
-        }),
-    }
+    prepare(false)
+        .map(SandboxExecution::Restricted)
+        .map_err(|error| ExecError::Platform(format!("không chuẩn bị được restricted sandbox: {error}")))
 }
 
 /// Ensure the persistent profile grant (and workspace grant when not read-only),
@@ -952,16 +918,33 @@ mod tests {
             "{refused_hook}"
         );
 
-        // Non-revoked + prepare fails -> preserves existing job_only fallback note.
-        let fallback =
-            decide_sandbox_execution::<&str>(SandboxMode::Restricted, false, false, false, |ro| {
+        // Non-revoked + prepare fails -> refused (Err), never falls back to JobOnly.
+        let refused = decide_sandbox_execution::<&str>(
+            SandboxMode::Restricted,
+            false,
+            false,
+            false,
+            |ro| {
                 assert!(!ro);
                 Err("transient".to_string())
+            },
+        )
+        .expect_err("non-revoked prepare failure must fail closed");
+        assert!(refused.to_string().contains("transient"), "{refused}");
+
+        // Non-revoked + fail-for-test hook -> refused (Err), never JobOnly.
+        let refused_hook =
+            decide_sandbox_execution::<&str>(SandboxMode::Restricted, false, false, true, |_| {
+                Ok("unused")
             })
-            .expect("non-revoked falls back to job_only");
-        assert!(matches!(
-            fallback,
-            SandboxExecution::JobOnly { note: Some(_) }
-        ));
+            .expect_err("non-revoked test hook must fail closed");
+        assert!(refused_hook.to_string().contains("test hook"), "{refused_hook}");
+
+        // Unrestricted mode or an approved network job keeps the job_only path.
+        let job_only = decide_sandbox_execution::<&str>(SandboxMode::JobOnly, false, false, false, |_| {
+            Ok("unused")
+        })
+        .expect("job_only mode succeeds");
+        assert!(matches!(job_only, SandboxExecution::JobOnly { note: None }));
     }
 }

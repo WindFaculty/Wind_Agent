@@ -8,7 +8,11 @@
 use std::collections::HashMap;
 use std::net::{IpAddr, SocketAddr};
 use std::sync::{Arc, Mutex};
-use std::time::Duration;
+use std::time::{Duration, Instant};
+
+/// How long a resolved host stays pinned before it is looked up again.
+const DNS_CACHE_TTL: Duration = Duration::from_secs(60);
+const DNS_CACHE_MAX_ENTRIES: usize = 128;
 
 use futures_util::future::BoxFuture;
 use schemars::JsonSchema;
@@ -68,7 +72,7 @@ pub struct WebFetchParams {
 
 pub struct WebFetch {
     resolver: Arc<dyn HostResolver>,
-    resolved: Mutex<HashMap<String, Vec<IpAddr>>>,
+    resolved: Mutex<HashMap<String, (Vec<IpAddr>, Instant)>>,
 }
 
 impl WebFetch {
@@ -89,13 +93,13 @@ impl WebFetch {
         if let Some(host) = denied_host(url) {
             return Err(format!("Máy chủ {host} bị chặn bởi {DENY_HOSTS_ENV}."));
         }
-        if let Some(addresses) = self
-            .resolved
-            .lock()
-            .ok()
-            .and_then(|cache| cache.get(url).cloned())
-        {
-            return Ok(addresses);
+        if let Ok(mut cache) = self.resolved.lock() {
+            if let Some((addresses, at)) = cache.get(url) {
+                if at.elapsed() < DNS_CACHE_TTL {
+                    return Ok(addresses.clone());
+                }
+                cache.remove(url);
+            }
         }
         let parsed = parse_url(url)?;
         let addresses = if let Ok(address) = parsed.host.parse::<IpAddr>() {
@@ -104,7 +108,13 @@ impl WebFetch {
             self.resolver.resolve(&parsed.host, parsed.port)?
         };
         if let Ok(mut cache) = self.resolved.lock() {
-            cache.insert(url.to_string(), addresses.clone());
+            if cache.len() >= DNS_CACHE_MAX_ENTRIES {
+                cache.retain(|_, (_, at)| at.elapsed() < DNS_CACHE_TTL);
+                if cache.len() >= DNS_CACHE_MAX_ENTRIES {
+                    cache.clear();
+                }
+            }
+            cache.insert(url.to_string(), (addresses.clone(), Instant::now()));
         }
         Ok(addresses)
     }
@@ -402,6 +412,9 @@ fn parse_url(input: &str) -> Result<ParsedUrl, String> {
         .split_once("://")
         .ok_or_else(|| format!("URL không hợp lệ: {input}"))?;
     let scheme = scheme.to_ascii_lowercase();
+    if !matches!(scheme.as_str(), "http" | "https") {
+        return Err(format!("Chỉ cho phép tải bằng http hoặc https: {input}"));
+    }
     if scheme.is_empty()
         || !scheme.chars().all(|character| {
             character.is_ascii_alphanumeric() || matches!(character, '+' | '-' | '.')

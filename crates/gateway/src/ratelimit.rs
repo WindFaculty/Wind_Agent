@@ -1,6 +1,6 @@
-//! Per-model rate-limit tracking, Google Gemini `429 QuotaFailure`/`RetryInfo`
+//! Per-model sliding-window rate-limit tracking, Google Gemini `429 QuotaFailure`/`RetryInfo`
 //! parsing, exact Pacific Time (`America/Los_Angeles`) daily quota reset math,
-//! and persistent learned/manual RPM·TPM·RPD ceilings.
+//! and automatic RPM·TPM·RPD ceiling discovery when HTTP 429 occurs.
 
 use std::collections::{BTreeMap, VecDeque};
 use std::path::PathBuf;
@@ -553,6 +553,14 @@ struct PersistedModelState {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     tpd_limit: Option<u64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    observed_rpm_limit: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    observed_tpm_limit: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    observed_rpd_limit: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    observed_tpd_limit: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     tier: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     last_quota_id: Option<String>,
@@ -578,6 +586,7 @@ struct PersistedFile {
 
 #[derive(Debug, Clone, Copy)]
 struct CallSample {
+    id: u64,
     ts_ms: u64,
     tokens: u64,
 }
@@ -585,8 +594,8 @@ struct CallSample {
 #[derive(Default)]
 struct TrackerState {
     persisted: BTreeMap<String, PersistedModelState>,
-    manual: BTreeMap<String, ModelRateLimitConfig>,
     rolling: BTreeMap<String, VecDeque<CallSample>>,
+    next_sample_id: u64,
 }
 
 /// Thread-safe per-model rate-limit tracker with optional JSON persistence.
@@ -615,23 +624,15 @@ impl RateLimitTracker {
             path,
             state: Mutex::new(TrackerState {
                 persisted,
-                manual: BTreeMap::new(),
                 rolling: BTreeMap::new(),
+                next_sample_id: 1,
             }),
         }
     }
 
-    pub fn configure_manual(&self, configs: &[ModelRateLimitConfig]) {
-        let mut state = self
-            .state
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
-        state.manual.clear();
-        for cfg in configs {
-            let key = model_key(&cfg.provider_id, &cfg.model_id);
-            state.manual.insert(key, cfg.clone());
-        }
-    }
+    /// Kept for settings backwards compatibility; runtime rate limits are
+    /// measured solely via sliding-window counters and 429 responses.
+    pub fn configure_manual(&self, _configs: &[ModelRateLimitConfig]) {}
 
     /// Reconciles persisted Pacific-day counts with SQLite `model_calls` totals
     /// at startup so previously recorded calls are immediately reflected in RPD/TPD.
@@ -665,7 +666,88 @@ impl RateLimitTracker {
         }
     }
 
-    /// Records one completed/attempted call against rolling 60s RPM/TPM and
+    /// Records an accepted call into the 60s sliding window and daily request
+    /// counter as soon as the upstream accepts the request (first byte), returning
+    /// a sample ID so token usage can be attached when the stream finishes.
+    pub fn record_call_started(
+        &self,
+        provider_id: &ProviderId,
+        model_id: &ModelId,
+        now_ms: u64,
+    ) -> u64 {
+        let key = model_key(provider_id, model_id);
+        let day_key = pacific_day_key(now_ms);
+        let mut state = self
+            .state
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+
+        let sample_id = alloc_sample_id(&mut state.next_sample_id);
+        let (rpm_used, tpm_used) = {
+            let window = state.rolling.entry(key.clone()).or_default();
+            prune_rolling(window, now_ms);
+            window.push_back(CallSample {
+                id: sample_id,
+                ts_ms: now_ms,
+                tokens: 0,
+            });
+            rolling_totals(window)
+        };
+
+        let entry = state.persisted.entry(key).or_default();
+        roll_day_if_needed(entry, &day_key);
+        entry.rpd_used = entry.rpd_used.saturating_add(1);
+        entry.zero_quota = false;
+        if entry.cooldown_until_ms.is_some_and(|until| until <= now_ms) {
+            entry.cooldown_until_ms = None;
+        }
+        clear_stale_limits(entry, rpm_used, tpm_used, entry.rpd_used, entry.tpd_used);
+        self.save_locked(&state.persisted);
+        sample_id
+    }
+
+    /// Attaches token usage to a previously started call sample in the 60s
+    /// sliding window and current daily token counter without double-counting RPM/RPD.
+    pub fn record_call_tokens(
+        &self,
+        provider_id: &ProviderId,
+        model_id: &ModelId,
+        sample_id: u64,
+        now_ms: u64,
+        input_tokens: u64,
+        output_tokens: u64,
+    ) {
+        let total_tokens = input_tokens.saturating_add(output_tokens);
+        if total_tokens == 0 {
+            return;
+        }
+        let key = model_key(provider_id, model_id);
+        let day_key = pacific_day_key(now_ms);
+        let mut state = self
+            .state
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+
+        let (rpm_used, tpm_used) = match state.rolling.get_mut(&key) {
+            Some(window) => {
+                prune_rolling(window, now_ms);
+                if let Some(sample) = window.iter_mut().rev().find(|s| s.id == sample_id) {
+                    sample.tokens = sample.tokens.saturating_add(total_tokens);
+                }
+                rolling_totals(window)
+            }
+            None => (0, 0),
+        };
+
+        let entry = state.persisted.entry(key).or_default();
+        if entry.day_key == day_key {
+            entry.tpd_used = entry.tpd_used.saturating_add(total_tokens);
+        }
+        clear_stale_limits(entry, rpm_used, tpm_used, entry.rpd_used, entry.tpd_used);
+        self.save_locked(&state.persisted);
+    }
+
+    /// Records one completed call against rolling 60s RPM/TPM and
     /// current Pacific-day RPD/TPD counters.
     pub fn record_call(
         &self,
@@ -683,20 +765,20 @@ impl RateLimitTracker {
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
 
-        let window = state.rolling.entry(key.clone()).or_default();
-        prune_rolling(window, now_ms);
-        window.push_back(CallSample {
-            ts_ms: now_ms,
-            tokens: total_tokens,
-        });
+        let sample_id = alloc_sample_id(&mut state.next_sample_id);
+        let (rpm_used, tpm_used) = {
+            let window = state.rolling.entry(key.clone()).or_default();
+            prune_rolling(window, now_ms);
+            window.push_back(CallSample {
+                id: sample_id,
+                ts_ms: now_ms,
+                tokens: total_tokens,
+            });
+            rolling_totals(window)
+        };
 
         let entry = state.persisted.entry(key).or_default();
-        if entry.day_key != day_key {
-            entry.day_key = day_key;
-            entry.rpd_used = 0;
-            entry.tpd_used = 0;
-            entry.daily_exhausted_day = None;
-        }
+        roll_day_if_needed(entry, &day_key);
         entry.rpd_used = entry.rpd_used.saturating_add(1);
         entry.tpd_used = entry.tpd_used.saturating_add(total_tokens);
         // A successful call clears stale zero-quota/cooldown markers.
@@ -704,11 +786,13 @@ impl RateLimitTracker {
         if entry.cooldown_until_ms.is_some_and(|until| until <= now_ms) {
             entry.cooldown_until_ms = None;
         }
+        clear_stale_limits(entry, rpm_used, tpm_used, entry.rpd_used, entry.tpd_used);
         self.save_locked(&state.persisted);
     }
 
-    /// Records a 429 rate-limit response, learning any exact API-reported
-    /// ceilings (`quotaValue` / headers), tier, cooldown, and daily exhaustion.
+    /// Records a 429 rate-limit response, learning exact API-reported ceilings
+    /// (`quotaValue` / headers) when present, or inferring ceilings directly from
+    /// the live sliding-window and daily counters at the moment the 429 occurs.
     pub fn record_429(
         &self,
         provider_id: &ProviderId,
@@ -724,27 +808,48 @@ impl RateLimitTracker {
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
 
+        let (window_rpm, window_tpm) = match state.rolling.get_mut(&key) {
+            Some(window) => {
+                prune_rolling(window, now_ms);
+                rolling_totals(window)
+            }
+            None => (0, 0),
+        };
+
         let entry = state.persisted.entry(key).or_default();
-        if entry.day_key != day_key {
-            entry.day_key = day_key.clone();
-            entry.rpd_used = 0;
-            entry.tpd_used = 0;
-            entry.daily_exhausted_day = None;
-        }
+        roll_day_if_needed(entry, &day_key);
+        let was_cooling_down = entry.cooldown_until_ms.is_some_and(|until| until > now_ms);
+        let day_rpd = entry.rpd_used;
+        let day_tpd = entry.tpd_used;
 
         let mut cooldown_until = now_ms.saturating_add(retry_after.as_millis() as u64);
+        let mut learned_any_limit = false;
+        let mut had_specific_dimension = false;
+
         if let Some(notice) = notice {
             if let Some(rpm) = notice.rpm_limit {
                 entry.rpm_limit = Some(rpm);
+                entry.observed_rpm_limit = None;
+                learned_any_limit = true;
+                had_specific_dimension = true;
             }
             if let Some(tpm) = notice.tpm_limit {
                 entry.tpm_limit = Some(tpm);
+                entry.observed_tpm_limit = None;
+                learned_any_limit = true;
+                had_specific_dimension = true;
             }
             if let Some(rpd) = notice.rpd_limit {
                 entry.rpd_limit = Some(rpd);
+                entry.observed_rpd_limit = None;
+                learned_any_limit = true;
+                had_specific_dimension = true;
             }
             if let Some(tpd) = notice.tpd_limit {
                 entry.tpd_limit = Some(tpd);
+                entry.observed_tpd_limit = None;
+                learned_any_limit = true;
+                had_specific_dimension = true;
             }
             if let Some(tier) = &notice.tier {
                 entry.tier = Some(tier.clone());
@@ -754,12 +859,78 @@ impl RateLimitTracker {
             }
             if notice.zero_quota {
                 entry.zero_quota = true;
+                learned_any_limit = true;
             }
             if notice.daily_exhausted {
                 entry.daily_exhausted_day = Some(day_key);
                 cooldown_until = next_pacific_midnight_ms(now_ms);
+                had_specific_dimension = true;
+                if notice.rpd_limit.is_none() && !notice.zero_quota && day_rpd > 0 {
+                    update_observed(&mut entry.observed_rpd_limit, day_rpd, was_cooling_down);
+                    learned_any_limit = true;
+                }
+            }
+            for violation in &notice.violations {
+                match violation.dimension {
+                    QuotaDimension::Rpm => {
+                        had_specific_dimension = true;
+                        if notice.rpm_limit.is_none() && window_rpm > 0 {
+                            update_observed(
+                                &mut entry.observed_rpm_limit,
+                                window_rpm,
+                                was_cooling_down,
+                            );
+                            learned_any_limit = true;
+                        }
+                    }
+                    QuotaDimension::Tpm => {
+                        had_specific_dimension = true;
+                        if notice.tpm_limit.is_none() && window_tpm > 0 {
+                            update_observed(
+                                &mut entry.observed_tpm_limit,
+                                window_tpm,
+                                was_cooling_down,
+                            );
+                            learned_any_limit = true;
+                        }
+                    }
+                    QuotaDimension::Rpd => {
+                        had_specific_dimension = true;
+                        if notice.rpd_limit.is_none() && !notice.zero_quota && day_rpd > 0 {
+                            update_observed(
+                                &mut entry.observed_rpd_limit,
+                                day_rpd,
+                                was_cooling_down,
+                            );
+                            learned_any_limit = true;
+                        }
+                    }
+                    QuotaDimension::Tpd => {
+                        had_specific_dimension = true;
+                        if notice.tpd_limit.is_none() && !notice.zero_quota && day_tpd > 0 {
+                            update_observed(
+                                &mut entry.observed_tpd_limit,
+                                day_tpd,
+                                was_cooling_down,
+                            );
+                            learned_any_limit = true;
+                        }
+                    }
+                    QuotaDimension::Unknown => {}
+                }
             }
         }
+
+        // Opaque HTTP 429 (no explicit API ceiling or recognized dimension):
+        // infer the limit directly from the live sliding-window counter.
+        if !learned_any_limit && !had_specific_dimension {
+            if window_rpm > 0 {
+                update_observed(&mut entry.observed_rpm_limit, window_rpm, was_cooling_down);
+            } else if day_rpd > 0 {
+                update_observed(&mut entry.observed_rpd_limit, day_rpd, was_cooling_down);
+            }
+        }
+
         entry.cooldown_until_ms = Some(cooldown_until);
         self.save_locked(&state.persisted);
     }
@@ -785,7 +956,8 @@ impl RateLimitTracker {
     }
 
     /// Returns the live rate-limit snapshot for one model. Always returns `Some`
-    /// for Google models so the dashboard shows live RPM/TPM/RPD and reset time.
+    /// for Google models so the dashboard shows live RPM/TPM/RPD and reset time;
+    /// for other providers, returns `Some` once calls or 429s are observed.
     #[must_use]
     pub fn snapshot(
         &self,
@@ -804,19 +976,14 @@ impl RateLimitTracker {
         let (rpm_used, tpm_used) = match state.rolling.get_mut(&key) {
             Some(window) => {
                 prune_rolling(window, now_ms);
-                let rpm = window.len() as u64;
-                let tpm = window
-                    .iter()
-                    .fold(0u64, |acc, s| acc.saturating_add(s.tokens));
-                (rpm, tpm)
+                rolling_totals(window)
             }
             None => (0, 0),
         };
 
         let persisted = state.persisted.get(&key).cloned();
-        let manual = state.manual.get(&key).cloned();
 
-        if !is_google && persisted.is_none() && manual.is_none() && rpm_used == 0 {
+        if !is_google && persisted.is_none() && rpm_used == 0 {
             return None;
         }
 
@@ -838,24 +1005,24 @@ impl RateLimitTracker {
         let api_rpd = persisted.as_ref().and_then(|p| p.rpd_limit);
         let api_tpd = persisted.as_ref().and_then(|p| p.tpd_limit);
 
-        let man_rpm = manual.as_ref().and_then(|m| m.rpm.map(SafeU64::get));
-        let man_tpm = manual.as_ref().and_then(|m| m.tpm.map(SafeU64::get));
-        let man_rpd = manual.as_ref().and_then(|m| m.rpd.map(SafeU64::get));
-        let man_tpd = manual.as_ref().and_then(|m| m.tpd.map(SafeU64::get));
+        let obs_rpm = persisted.as_ref().and_then(|p| p.observed_rpm_limit);
+        let obs_tpm = persisted.as_ref().and_then(|p| p.observed_tpm_limit);
+        let obs_rpd = persisted.as_ref().and_then(|p| p.observed_rpd_limit);
+        let obs_tpd = persisted.as_ref().and_then(|p| p.observed_tpd_limit);
 
-        let rpm_limit = man_rpm.or(api_rpm);
-        let tpm_limit = man_tpm.or(api_tpm);
-        let rpd_limit = man_rpd.or(api_rpd);
-        let tpd_limit = man_tpd.or(api_tpd);
+        let rpm_limit = api_rpm.or(obs_rpm);
+        let tpm_limit = api_tpm.or(obs_tpm);
+        let rpd_limit = api_rpd.or(obs_rpd);
+        let tpd_limit = api_tpd.or(obs_tpd);
 
-        let has_manual =
-            man_rpm.is_some() || man_tpm.is_some() || man_rpd.is_some() || man_tpd.is_some();
         let has_api =
             api_rpm.is_some() || api_tpm.is_some() || api_rpd.is_some() || api_tpd.is_some();
-        let source = if has_manual {
-            Some(RateLimitSource::Manual)
-        } else if has_api {
+        let has_observed =
+            obs_rpm.is_some() || obs_tpm.is_some() || obs_rpd.is_some() || obs_tpd.is_some();
+        let source = if has_api {
             Some(RateLimitSource::Api)
+        } else if has_observed {
+            Some(RateLimitSource::Observed)
         } else {
             None
         };
@@ -869,7 +1036,7 @@ impl RateLimitTracker {
             rpd_limit: rpd_limit.map(SafeU64::saturating),
             tpd_used: SafeU64::saturating(tpd_used),
             tpd_limit: tpd_limit.map(SafeU64::saturating),
-            rpd_reset_at_ms: Some(SafeU64::saturating(next_pacific_midnight_ms(now_ms))),
+            rpd_reset_at_ms: is_google.then(|| SafeU64::saturating(next_pacific_midnight_ms(now_ms))),
             cooldown_until_ms: cooldown_until_ms.map(SafeU64::saturating),
             daily_exhausted,
             tier: persisted.as_ref().and_then(|p| p.tier.clone()),
@@ -894,6 +1061,79 @@ impl RateLimitTracker {
             let _ = std::fs::write(path, encoded);
         }
     }
+}
+
+fn alloc_sample_id(next: &mut u64) -> u64 {
+    if *next == 0 {
+        *next = 1;
+    }
+    let id = *next;
+    *next = next.wrapping_add(1);
+    if *next == 0 {
+        *next = 1;
+    }
+    id
+}
+
+fn roll_day_if_needed(entry: &mut PersistedModelState, day_key: &str) {
+    if entry.day_key != day_key {
+        entry.day_key = day_key.to_string();
+        entry.rpd_used = 0;
+        entry.tpd_used = 0;
+        entry.daily_exhausted_day = None;
+    }
+}
+
+fn update_observed(slot: &mut Option<u64>, observed: u64, was_cooling_down: bool) {
+    if observed == 0 {
+        return;
+    }
+    if was_cooling_down {
+        *slot = Some(slot.map_or(observed, |prev| prev.max(observed)));
+    } else {
+        *slot = Some(observed);
+    }
+}
+
+fn clear_stale_limits(
+    entry: &mut PersistedModelState,
+    rpm_used: u64,
+    tpm_used: u64,
+    rpd_used: u64,
+    tpd_used: u64,
+) {
+    if entry.observed_rpm_limit.is_some_and(|lim| rpm_used > lim) {
+        entry.observed_rpm_limit = None;
+    }
+    if entry.rpm_limit.is_some_and(|lim| rpm_used > lim) {
+        entry.rpm_limit = None;
+    }
+    if entry.observed_tpm_limit.is_some_and(|lim| tpm_used > lim) {
+        entry.observed_tpm_limit = None;
+    }
+    if entry.tpm_limit.is_some_and(|lim| tpm_used > lim) {
+        entry.tpm_limit = None;
+    }
+    if entry.observed_rpd_limit.is_some_and(|lim| rpd_used > lim) {
+        entry.observed_rpd_limit = None;
+    }
+    if entry.rpd_limit.is_some_and(|lim| rpd_used > lim) {
+        entry.rpd_limit = None;
+    }
+    if entry.observed_tpd_limit.is_some_and(|lim| tpd_used > lim) {
+        entry.observed_tpd_limit = None;
+    }
+    if entry.tpd_limit.is_some_and(|lim| tpd_used > lim) {
+        entry.tpd_limit = None;
+    }
+}
+
+fn rolling_totals(window: &VecDeque<CallSample>) -> (u64, u64) {
+    let rpm = window.len() as u64;
+    let tpm = window
+        .iter()
+        .fold(0u64, |acc, sample| acc.saturating_add(sample.tokens));
+    (rpm, tpm)
 }
 
 fn model_key(provider_id: &ProviderId, model_id: &ModelId) -> String {
@@ -1062,7 +1302,7 @@ mod tests {
         assert_eq!(later.rpd_used.get(), 1);
         assert!(later.cooldown_until_ms.is_none());
 
-        // Manual override takes precedence for explicitly set fields while keeping API fields.
+        // Legacy manual configuration no longer overrides runtime sliding-window / 429 ceilings.
         tracker.configure_manual(&[ModelRateLimitConfig {
             provider_id: p.clone(),
             model_id: m.clone(),
@@ -1071,10 +1311,107 @@ mod tests {
             rpd: Some(SafeU64::new(500)),
             tpd: None,
         }]);
-        let merged = tracker.snapshot(&p, &m, true, t0 + 61_000).expect("merged");
-        assert_eq!(merged.rpm_limit.map(SafeU64::get), Some(15));
-        assert_eq!(merged.tpm_limit.map(SafeU64::get), Some(250_000));
-        assert_eq!(merged.rpd_limit.map(SafeU64::get), Some(500));
-        assert_eq!(merged.source, Some(RateLimitSource::Manual));
+        let unchanged = tracker.snapshot(&p, &m, true, t0 + 61_000).expect("unchanged");
+        assert_eq!(unchanged.rpm_limit.map(SafeU64::get), Some(60));
+        assert_eq!(unchanged.tpm_limit.map(SafeU64::get), Some(250_000));
+        assert_eq!(unchanged.rpd_limit, None);
+        assert_eq!(unchanged.source, Some(RateLimitSource::Api));
+    }
+
+    #[test]
+    fn infers_limits_from_sliding_window_on_opaque_429_and_self_heals() {
+        let tracker = RateLimitTracker::default();
+        let p = ProviderId::new("openrouter");
+        let m = ModelId::new("deepseek/deepseek-r1:free");
+        let t0 = ((days_from_civil(2026, 12, 18) * 86_400 + 16 * 3_600) as u64) * 1000;
+
+        // 3 calls succeed within 60s (using two-phase start + token attachment).
+        for idx in 0..3u64 {
+            let sample_id = tracker.record_call_started(&p, &m, t0 + idx * 5_000);
+            tracker.record_call_tokens(&p, &m, sample_id, t0 + idx * 5_000 + 800, 400, 100);
+        }
+
+        // Before 429: live sliding window only, no ceiling yet, and non-Google omits PT reset.
+        let before = tracker.snapshot(&p, &m, false, t0 + 16_000).expect("before");
+        assert_eq!(before.rpm_used.get(), 3);
+        assert_eq!(before.tpm_used.get(), 1_500);
+        assert_eq!(before.rpd_used.get(), 3);
+        assert_eq!(before.rpm_limit, None);
+        assert_eq!(before.source, None);
+        assert_eq!(before.rpd_reset_at_ms, None);
+
+        // 4th call hits an opaque HTTP 429 (no headers, no structured body).
+        tracker.record_429(&p, &m, Duration::from_secs(30), None, t0 + 17_000);
+        let after_429 = tracker.snapshot(&p, &m, false, t0 + 18_000).expect("after 429");
+        assert_eq!(after_429.rpm_limit.map(SafeU64::get), Some(3));
+        assert_eq!(after_429.source, Some(RateLimitSource::Observed));
+        assert_eq!(
+            after_429.cooldown_until_ms.map(SafeU64::get),
+            Some(t0 + 47_000)
+        );
+
+        // Retry during cooldown after 1 old sample ages out does not shrink observed limit.
+        tracker.record_429(&p, &m, Duration::from_secs(20), None, t0 + 62_000);
+        // Note: t0 + 62_000 is after cooldown (t0 + 47_000), test during active cooldown at t0 + 40_000.
+        let tracker2 = RateLimitTracker::default();
+        tracker2.record_call(&p, &m, t0, 100, 50);
+        tracker2.record_call(&p, &m, t0 + 25_000, 100, 50);
+        tracker2.record_call(&p, &m, t0 + 30_000, 100, 50);
+        tracker2.record_429(&p, &m, Duration::from_secs(40), None, t0 + 35_000);
+        // At t0 + 65_000, still in cooldown (until t0 + 75_000), first sample fell out (window=2).
+        tracker2.record_429(&p, &m, Duration::from_secs(20), None, t0 + 65_000);
+        let during_cd = tracker2.snapshot(&p, &m, false, t0 + 66_000).expect("during_cd");
+        assert_eq!(during_cd.rpm_limit.map(SafeU64::get), Some(3));
+
+        // Self-healing: if 4 calls later succeed in a fresh 60s window, stale observed ceiling of 3 clears.
+        let t_next = t0 + 120_000;
+        for idx in 0..4u64 {
+            tracker2.record_call(&p, &m, t_next + idx * 1_000, 100, 50);
+        }
+        let healed = tracker2.snapshot(&p, &m, false, t_next + 5_000).expect("healed");
+        assert_eq!(healed.rpm_used.get(), 4);
+        assert_eq!(healed.rpm_limit, None);
+        assert_eq!(healed.source, None);
+
+        // Opaque 429 on first request of a new minute after daily calls infers RPD ceiling.
+        let t_later = t_next + 120_000;
+        tracker2.record_429(&p, &m, Duration::from_secs(60), None, t_later);
+        let rpd_inferred = tracker2.snapshot(&p, &m, false, t_later + 1_000).expect("rpd_inferred");
+        assert_eq!(rpd_inferred.rpm_used.get(), 0);
+        assert_eq!(rpd_inferred.rpd_used.get(), 7);
+        assert_eq!(rpd_inferred.rpd_limit.map(SafeU64::get), Some(7));
+        assert_eq!(rpd_inferred.source, Some(RateLimitSource::Observed));
+    }
+
+    #[test]
+    fn infers_specific_dimension_from_sliding_window_when_429_omits_numeric_limit() {
+        let tracker = RateLimitTracker::default();
+        let p = ProviderId::new("gemini");
+        let m = ModelId::new("gemini-2.5-pro");
+        let t0 = ((days_from_civil(2026, 12, 18) * 86_400 + 16 * 3_600) as u64) * 1000;
+
+        tracker.record_call(&p, &m, t0, 40_000, 10_000);
+        tracker.record_call(&p, &m, t0 + 2_000, 50_000, 25_000);
+
+        let notice = RateLimitNotice {
+            retry_delay: Some(Duration::from_secs(15)),
+            violations: vec![QuotaViolation {
+                dimension: QuotaDimension::Tpm,
+                limit: None,
+                model: Some("gemini-2.5-pro".to_string()),
+                tier: Some("Free Tier".to_string()),
+                quota_id: Some("GenerateContentInputTokensPerModelPerMinute-FreeTier".to_string()),
+                quota_metric: None,
+            }],
+            tier: Some("Free Tier".to_string()),
+            ..RateLimitNotice::default()
+        };
+
+        tracker.record_429(&p, &m, Duration::from_secs(15), Some(&notice), t0 + 3_000);
+        let snap = tracker.snapshot(&p, &m, true, t0 + 4_000).expect("snap");
+        assert_eq!(snap.tpm_limit.map(SafeU64::get), Some(125_000));
+        assert_eq!(snap.rpm_limit, None);
+        assert_eq!(snap.source, Some(RateLimitSource::Observed));
+        assert_eq!(snap.tier.as_deref(), Some("Free Tier"));
     }
 }

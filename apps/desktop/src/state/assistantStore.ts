@@ -229,6 +229,10 @@ export const useAssistantStore = create<AssistantStoreState>()((set, get) => ({
         error: null,
       });
 
+      if (result.state !== "connected") {
+        return;
+      }
+
       // Start microphone capture; if mic permission fails, keep session alive for text + screen + audio out.
       try {
         await liveAudioEngine.startMic({

@@ -41,12 +41,12 @@ const KIND_ICONS: Record<ToolKind, typeof FileText> = {
 };
 
 function StatusIcon({ tool, asking }: { tool: ToolCallState; asking: boolean }) {
-  if (asking) return <Pause size={14} aria-hidden="true" />;
+  if (asking) return <Pause size={12} aria-hidden="true" />;
   if (tool.status === "pending" || tool.status === "running") {
-    return <Loader2 size={14} className="tool-spin" aria-hidden="true" />;
+    return <Loader2 size={12} className="tool-spin" aria-hidden="true" />;
   }
-  if (tool.status === "completed") return <Check size={14} aria-hidden="true" />;
-  return <X size={14} aria-hidden="true" />;
+  if (tool.status === "completed") return <Check size={12} aria-hidden="true" />;
+  return <X size={12} aria-hidden="true" />;
 }
 
 export function ToolCallRow({

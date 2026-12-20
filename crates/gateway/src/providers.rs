@@ -92,6 +92,15 @@ impl Provider {
                 AuthKind::Bearer,
             ),
             Self::builtin(
+                crate::CODEX_PROVIDER_ID,
+                "OpenAI · Codex",
+                Protocol::OpenaiResponses,
+                &[],
+                // Informational only. Codex owns transport and bearer authentication.
+                "https://chatgpt.com",
+                AuthKind::Bearer,
+            ),
+            Self::builtin(
                 "anthropic",
                 "Anthropic",
                 Protocol::AnthropicMessages,

@@ -9,6 +9,7 @@ import type {
   RoutingSettings,
 } from "../../generated/protocol";
 import { vi } from "../../i18n/vi";
+import { CODEX_ID } from "./providers";
 
 export const DEFAULT_AUTO_DEADLINE_MS = 400;
 export const AUTO_DEADLINE_MIN_MS = 50;
@@ -210,7 +211,7 @@ export function modelChoices(
 ): ModelChoice[] {
   const added = new Set(list.map(modelRefKey));
   return models
-    .filter((model) => model.protocol !== "gemini_decisions" && !added.has(modelRefKey(model)))
+    .filter((model) => model.provider_id !== CODEX_ID && model.protocol !== "gemini_decisions" && !added.has(modelRefKey(model)))
     .map((model) => ({
       value: modelRefKey(model),
       label: model.display_name,

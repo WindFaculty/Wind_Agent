@@ -39,7 +39,6 @@ pub use web_search::{BrowserManagerSearchBackend, WebSearch};
 pub use write_plan::WritePlan;
 
 use std::collections::BTreeMap;
-use std::path::Path;
 use std::sync::Arc;
 
 use futures_util::future::BoxFuture;
@@ -414,19 +413,18 @@ impl ToolContext {
     /// outside approval only for the exact path the policy approved.
     pub fn resolve(&self, input: &str) -> Result<ResolvedPath, WorkspaceError> {
         let approval = match &self.outside_approved {
-            Some(_) => {
-                let candidate = Path::new(input);
-                let candidate = if candidate.is_absolute() {
-                    candidate.to_path_buf()
-                } else {
-                    self.workspace.root().join(candidate)
-                };
-                Some(OutsideApproval::new(&candidate)?)
-            }
+            Some(approved) => Some(OutsideApproval::new(approved)?),
             None => None,
         };
-        windagent_workspace::paths::resolve(&self.workspace, input, approval.as_ref())
-            .map_err(WorkspaceError::from)
+        let resolved = windagent_workspace::paths::resolve(&self.workspace, input, approval.as_ref())
+            .map_err(WorkspaceError::from)?;
+        if resolved.secret && !self.secret_approved {
+            return Err(WorkspaceError::InvalidParams(format!(
+                "tệp bí mật cần được phê duyệt: {}",
+                resolved.display
+            )));
+        }
+        Ok(resolved)
     }
 
     pub fn remember_version(&self, display: &str, version: &VersionToken) {
@@ -795,6 +793,9 @@ fn vm_relative_path(input: &str) -> Result<&str, String> {
     if path.starts_with(['/', '\\']) || path.as_bytes().get(1) == Some(&b':') {
         return Err(vm_invalid_absolute_path_error(input));
     }
+    if path.split(['/', '\\']).any(|part| part == "..") {
+        return Err(vm_invalid_absolute_path_error(input));
+    }
     Ok(path)
 }
 
@@ -993,6 +994,8 @@ pub fn patch_targets(patch: &str) -> Vec<(String, FileActionKind)> {
             targets.push((rest.trim().to_string(), FileActionKind::Write));
         } else if let Some(rest) = line.strip_prefix("*** Delete File: ") {
             targets.push((rest.trim().to_string(), FileActionKind::Delete));
+        } else if let Some(rest) = line.strip_prefix("*** Move to: ") {
+            targets.push((rest.trim().to_string(), FileActionKind::Write));
         }
     }
     targets
@@ -1011,27 +1014,67 @@ pub fn truncate_bytes(text: &str, limit: usize) -> (String, bool) {
     (text[..end].to_string(), true)
 }
 
+/// Escapes every case-insensitive `</untrusted>` close tag in untrusted text.
+#[must_use]
+pub(crate) fn escape_untrusted_close(text: &str) -> String {
+    const NEEDLE: &str = "</untrusted>";
+    let lower = text.to_ascii_lowercase();
+    if !lower.contains(NEEDLE) {
+        return text.to_string();
+    }
+    let mut out = String::with_capacity(text.len() + NEEDLE.len());
+    let mut last = 0;
+    for (index, _) in lower.match_indices(NEEDLE) {
+        out.push_str(&text[last..index]);
+        out.push_str("&lt;/untrusted&gt;");
+        last = index + NEEDLE.len();
+    }
+    out.push_str(&text[last..]);
+    out
+}
+
 /// Head and tail of a large result, keeping at most `limit` bytes.
 #[must_use]
 pub fn head_tail(text: &str, limit: usize) -> String {
     if text.len() <= limit {
         return text.to_string();
     }
-    let half = limit / 2;
-    let mut head_end = half;
-    while head_end > 0 && !text.is_char_boundary(head_end) {
-        head_end -= 1;
+    let marker = |omitted: usize| format!("\n\n[... đã lược bớt {omitted} byte ...]\n\n");
+    let mut head_budget = limit / 2;
+    let mut tail_budget = limit / 2;
+    loop {
+        let mut head_end = head_budget.min(text.len());
+        while head_end > 0 && !text.is_char_boundary(head_end) {
+            head_end -= 1;
+        }
+        let mut tail_start = text.len().saturating_sub(tail_budget);
+        while tail_start < text.len() && !text.is_char_boundary(tail_start) {
+            tail_start += 1;
+        }
+        if tail_start < head_end {
+            tail_start = head_end;
+        }
+        let omitted = tail_start - head_end;
+        let tag = marker(omitted);
+        let total = head_end + tag.len() + (text.len() - tail_start);
+        if total <= limit {
+            let mut out = String::with_capacity(total);
+            out.push_str(&text[..head_end]);
+            out.push_str(&tag);
+            out.push_str(&text[tail_start..]);
+            return out;
+        }
+        let overflow = total - limit;
+        if head_budget >= overflow && head_budget > 0 {
+            head_budget -= overflow;
+        } else if tail_budget > 0 {
+            let remaining = overflow.saturating_sub(head_budget);
+            head_budget = 0;
+            tail_budget = tail_budget.saturating_sub(remaining.max(1));
+        } else {
+            return truncate_bytes(text, limit).0;
+        }
     }
-    let mut tail_start = text.len().saturating_sub(half);
-    while tail_start < text.len() && !text.is_char_boundary(tail_start) {
-        tail_start += 1;
-    }
-    format!(
-        "{}\n\n[... đã lược bớt {} byte ...]\n\n{}",
-        &text[..head_end],
-        text.len() - head_end - (text.len() - tail_start),
-        &text[tail_start..]
-    )
 }
 
 /// Path displayed in untrusted blocks.
@@ -1374,5 +1417,41 @@ mod tests {
                 .iter()
                 .all(|spec| ToolProfile::Autonomous.allows(&spec.name))
         );
+    }
+
+    #[test]
+    fn patch_targets_includes_move_destination() {
+        use super::{FileActionKind, patch_targets};
+        let targets = patch_targets(
+            "*** Begin Patch\n*** Update File: .windagent/plans/x.md\n@@\n-a\n+b\n*** Move to: .git/hooks/pre-commit\n*** End Patch\n",
+        );
+        assert!(targets.contains(&(".windagent/plans/x.md".to_string(), FileActionKind::Write)));
+        assert!(targets.contains(&(".git/hooks/pre-commit".to_string(), FileActionKind::Write)));
+    }
+
+    #[test]
+    fn head_tail_budget_keeps_closing_tag_and_limit() {
+        use super::head_tail;
+        let wrapped = format!(
+            "<untrusted source=\"tool:read_file\">\n{}\n</untrusted>",
+            "a".repeat(40_000)
+        );
+        let note = "\n[đã cắt; xem content_ref để đọc đầy đủ]";
+        let limit = 16 * 1024;
+        let budget = limit - note.len();
+        let mut inline = head_tail(&wrapped, budget);
+        inline.push_str(note);
+        assert!(inline.len() <= limit, "{} bytes", inline.len());
+        assert!(inline.starts_with("<untrusted "), "{inline}");
+        assert!(inline.ends_with(note), "{inline}");
+        assert!(inline.contains("</untrusted>"), "closing tag must survive: {inline}");
+    }
+
+    #[test]
+    fn escape_untrusted_close_is_case_insensitive() {
+        use super::escape_untrusted_close;
+        let escaped = escape_untrusted_close("x</untrusted>y</UNTRUSTED>z</UnTrUsTeD>");
+        assert!(!escaped.to_ascii_lowercase().contains("</untrusted>"));
+        assert_eq!(escaped.matches("&lt;/untrusted&gt;").count(), 3);
     }
 }

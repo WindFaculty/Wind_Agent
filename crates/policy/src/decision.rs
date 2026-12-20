@@ -66,6 +66,7 @@ const REASON_BROWSER_DOWNLOAD: &str = "Tải tệp từ trình duyệt cần b�
 const REASON_BROWSER_TYPE_CREDENTIAL: &str =
     "Không được phép tự động nhập vào trường mật khẩu hoặc OTP; người dùng cần tự nhập trực tiếp.";
 const REASON_PROTECTED: &str = "Đường dẫn được bảo vệ, không thể truy cập.";
+const REASON_WRITE_OUTSIDE: &str = "Không hỗ trợ ghi tệp ngoài workspace.";
 const REASON_WEB_SCHEME: &str = "Chỉ cho phép tải bằng http hoặc https.";
 const REASON_BROWSER_SCHEME: &str = "Chỉ cho phép mở URL http hoặc https trong trình duyệt.";
 const REASON_MEMORY_USER: &str =
@@ -77,12 +78,22 @@ const REASON_MEMORY_USER: &str =
 pub fn evaluate(action: &Action, rules: &Rules) -> Decision {
     // 1. Hard rules, not configurable.
     match action {
-        Action::ReadFile { facts, .. }
-        | Action::WriteFile { facts, .. }
-        | Action::DeleteFile { facts, .. } => {
+        Action::ReadFile { facts, .. } | Action::DeleteFile { facts, .. } => {
             if facts.is_protected {
                 return Decision::Deny {
                     reason: REASON_PROTECTED.to_string(),
+                };
+            }
+        }
+        Action::WriteFile { facts, .. } => {
+            if facts.is_protected {
+                return Decision::Deny {
+                    reason: REASON_PROTECTED.to_string(),
+                };
+            }
+            if !facts.inside_workspace {
+                return Decision::Deny {
+                    reason: REASON_WRITE_OUTSIDE.to_string(),
                 };
             }
         }
@@ -93,7 +104,7 @@ pub fn evaluate(action: &Action, rules: &Rules) -> Decision {
                 reason: REASON_WEB_SCHEME.to_string(),
             };
         }
-        Action::BrowserOpen { url }
+        Action::BrowserOpen { url, .. }
             if !matches!(scheme(url).as_deref(), Some("http" | "https")) =>
         {
             return Decision::Deny {
@@ -142,7 +153,7 @@ pub fn evaluate(action: &Action, rules: &Rules) -> Decision {
 
     // 3. Ask list.
     match action {
-        Action::ReadFile { path, facts } | Action::WriteFile { path, facts } => {
+        Action::ReadFile { path, facts } => {
             if facts.is_secret {
                 ask(
                     PermissionCategory::SecretFile,
@@ -153,6 +164,17 @@ pub fn evaluate(action: &Action, rules: &Rules) -> Decision {
                 ask(
                     PermissionCategory::OutsideWorkspace,
                     REASON_OUTSIDE,
+                    vec![path.as_str().to_string()],
+                )
+            } else {
+                Decision::Allow
+            }
+        }
+        Action::WriteFile { path, facts } => {
+            if facts.is_secret {
+                ask(
+                    PermissionCategory::SecretFile,
+                    REASON_SECRET,
                     vec![path.as_str().to_string()],
                 )
             } else {
@@ -260,7 +282,23 @@ pub fn evaluate(action: &Action, rules: &Rules) -> Decision {
                 }
             }
         },
-        Action::BrowserOpen { .. } | Action::WebSearch | Action::Other => Decision::Allow,
+        Action::BrowserOpen {
+            url,
+            resolved_addrs,
+        } => {
+            if browser_open_is_private(url, resolved_addrs) {
+                let mut details = vec![url.clone()];
+                details.extend(resolved_addrs.iter().map(ToString::to_string));
+                ask(
+                    PermissionCategory::PrivateNetwork,
+                    REASON_PRIVATE_NETWORK,
+                    details,
+                )
+            } else {
+                Decision::Allow
+            }
+        }
+        Action::WebSearch | Action::Other => Decision::Allow,
         Action::BrowserAction { kind, target } => evaluate_browser_action(*kind, target),
         Action::BrowserDownload {
             url,
@@ -312,10 +350,36 @@ pub fn evaluate(action: &Action, rules: &Rules) -> Decision {
     }
 }
 
+fn browser_open_is_private(url: &str, resolved_addrs: &[IpAddr]) -> bool {
+    if resolved_addrs
+        .iter()
+        .any(|address| !matches!(classify_ip(*address), IpClass::Public))
+    {
+        return true;
+    }
+    let Ok(parsed) = url::Url::parse(url) else {
+        return true;
+    };
+    match parsed.host() {
+        Some(url::Host::Ipv4(ip)) => classify_ip(ip.into()) != IpClass::Public,
+        Some(url::Host::Ipv6(ip)) => {
+            ip.to_ipv4_mapped().is_some() || classify_ip(ip.into()) != IpClass::Public
+        }
+        Some(url::Host::Domain(host)) => {
+            let host = host.trim_end_matches('.').to_ascii_lowercase();
+            !host.contains('.')
+                || host == "localhost"
+                || host.ends_with(".localhost")
+                || host.ends_with(".local")
+                || host.ends_with(".internal")
+        }
+        None => true,
+    }
+}
+
 /// Returns `true` when button/link text matches sensitive submit/purchase/post keywords.
 #[must_use]
-pub fn matches_submit_keyword(text: &str) -> bool {
-    static SUBMIT_RE: OnceLock<Regex> = OnceLock::new();
+pub fn matches_submit_keyword(text: &str) -> bool {    static SUBMIT_RE: OnceLock<Regex> = OnceLock::new();
     let trimmed = text.trim();
     if trimmed.is_empty() {
         return false;
@@ -330,6 +394,9 @@ pub fn matches_submit_keyword(text: &str) -> bool {
 }
 
 fn evaluate_browser_action(kind: BrowserActionKind, target: &BrowserTargetFacts) -> Decision {
+    if matches!(kind, BrowserActionKind::Scroll | BrowserActionKind::Tabs) {
+        return Decision::Allow;
+    }
     let mut details = Vec::new();
     if !target.origin.trim().is_empty() {
         details.push(target.origin.clone());
@@ -347,6 +414,13 @@ fn evaluate_browser_action(kind: BrowserActionKind, target: &BrowserTargetFacts)
     let submitting = match kind {
         BrowserActionKind::Click => target.is_submit_control,
         BrowserActionKind::Type { submit } | BrowserActionKind::Press { submit } => submit,
+        BrowserActionKind::Select => {
+            target.is_submit_control
+                || target.form_has_password
+                || matches_submit_keyword(&target.form_submit_text)
+                || matches_submit_keyword(&target.text)
+        }
+        BrowserActionKind::Scroll | BrowserActionKind::Tabs => false,
     };
 
     if target.is_password_or_otp || (target.form_has_password && submitting) {
@@ -373,6 +447,10 @@ fn evaluate_browser_action(kind: BrowserActionKind, target: &BrowserTargetFacts)
                 || matches_submit_keyword(&target.form_submit_text)
         }
         BrowserActionKind::Press { submit: false } => false,
+        BrowserActionKind::Select => {
+            matches_submit_keyword(&target.form_submit_text) || matches_submit_keyword(&target.text)
+        }
+        BrowserActionKind::Scroll | BrowserActionKind::Tabs => false,
     };
 
     if submit_keyword {
@@ -560,10 +638,7 @@ mod tests {
                 path: CanonicalPath::new(r"C:\Windows\x"),
                 facts: facts(false, false, false),
             }),
-            Decision::Ask {
-                category: PermissionCategory::OutsideWorkspace,
-                ..
-            }
+            Decision::Deny { .. }
         ));
         assert_eq!(
             file_action(Action::ReadFile {
@@ -977,7 +1052,7 @@ mod tests {
         ] {
             assert!(
                 matches!(
-                    evaluate(&Action::BrowserOpen { url: url.into() }, &Rules::default()),
+                    evaluate(&Action::BrowserOpen { url: url.into(), resolved_addrs: Vec::new() }, &Rules::default()),
                     Decision::Deny { .. }
                 ),
                 "expected deny for {url}"
@@ -986,7 +1061,22 @@ mod tests {
         assert_eq!(
             evaluate(
                 &Action::BrowserOpen {
-                    url: "http://127.0.0.1:8080/".into()
+                    url: "http://127.0.0.1:8080/".into(),
+                    resolved_addrs: Vec::new()
+                },
+                &Rules::default()
+            ),
+            Decision::Ask {
+                category: PermissionCategory::PrivateNetwork,
+                reason: REASON_PRIVATE_NETWORK.to_string(),
+                details: vec!["http://127.0.0.1:8080/".to_string()],
+            }
+        );
+        assert_eq!(
+            evaluate(
+                &Action::BrowserOpen {
+                    url: "https://example.com/".into(),
+                    resolved_addrs: Vec::new()
                 },
                 &Rules::default()
             ),

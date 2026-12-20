@@ -323,6 +323,95 @@ async fn cancelling_phase_two_keeps_both_scopes_and_cursor_unchanged() {
 }
 
 #[tokio::test]
+async fn extraction_limits_consolidation_and_merges_duplicates_once_per_scope() {
+    let fx = fixture(&[]);
+    let workspace = scope_memory_dir(&fx.workspace, MemoryScope::Workspace);
+    let user = scope_memory_dir(&fx.workspace, MemoryScope::User);
+    let (seed, _) = add_entry(
+        &workspace,
+        MemoryScope::Workspace,
+        "Use bun.",
+        None,
+        MemorySource::User,
+        false,
+    )
+    .unwrap();
+    let mut entries = vec![seed.clone()];
+    for i in 1..=500 {
+        let mut entry = seed.clone();
+        entry.id = format!("old-{i}");
+        entry.text = format!("Quy ước {i} dành cho workspace cũ");
+        entry.updated_ms = windagent_protocol::v3::SafeU64::saturating(i);
+        entries.push(entry);
+    }
+    std::fs::write(
+        workspace.join("entries.json"),
+        serde_json::to_vec(&entries).unwrap(),
+    )
+    .unwrap();
+    std::fs::write(
+        workspace.join("MEMORY.md"),
+        "- Previous summary\n".repeat(900),
+    )
+    .unwrap();
+    let gateway = ScriptedGateway::new();
+    gateway.push(text_reply(
+        r#"[
+        {"scope":"workspace","text":"use bun","evidence":"project conventions"},
+        {"scope":"project","text":"Use Bun!","evidence":"my project conventions"},
+        {"scope":"user","text":"Use Bun!","evidence":"project conventions"},
+        {"scope":"user","text":"Use  bun","evidence":"project conventions"}
+    ]"#,
+    ));
+    gateway.push(text_reply("- Use Bun!"));
+    gateway.push(text_reply("- Use bun"));
+    let outcome = extract_session_memories(
+        &SessionId::from("memory-dedup"),
+        &user,
+        &workspace,
+        &extraction_items(),
+        &gateway,
+        &model_ref("mem"),
+        None,
+        &ScopeExtractionLocks::new(),
+        false,
+        &CancellationToken::new(),
+    )
+    .await
+    .unwrap();
+    let ExtractionOutcome::Applied(report) = outcome else {
+        panic!("expected extraction")
+    };
+    assert_eq!((report.added_count, report.merged_count), (1, 1));
+    assert_eq!(report.updates.len(), 2);
+    let requests = gateway.requests();
+    assert_eq!(requests.len(), 3);
+    let phase2 = request_text(&requests[1]);
+    assert!(phase2.contains("Previous summary") && phase2.contains("Use Bun!"));
+    assert!(phase2.contains("Quy ước 500 ") && !phase2.contains("Quy ước 1 "));
+    // Two 2500-token bodies and their short headings.
+    assert!(estimate_tokens(phase2.len() as u64) <= 5050);
+    let saved = list_scope_entries(&workspace).unwrap();
+    assert_eq!(saved.len(), entries.len());
+    assert_eq!(saved[0].evidence.as_deref(), Some("my project conventions"));
+    let SessionUpdate::MemoryUpdated {
+        batch_id: Some(batch_id),
+        scope: MemoryScope::Workspace,
+        ..
+    } = &report.updates[0]
+    else {
+        panic!("expected workspace batch")
+    };
+    assert!(
+        undo_batch(&workspace, MemoryScope::Workspace, batch_id)
+            .unwrap()
+            .undone
+    );
+    assert_eq!(list_scope_entries(&workspace).unwrap(), entries);
+    assert_eq!(list_scope_entries(&user).unwrap().len(), 1);
+}
+
+#[tokio::test]
 async fn phase_two_redacts_previous_markdown_and_entry_text() {
     let fx = fixture(&[]);
     let workspace = scope_memory_dir(&fx.workspace, MemoryScope::Workspace);

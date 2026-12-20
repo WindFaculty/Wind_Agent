@@ -1,5 +1,5 @@
 import {
-  Check, ChevronDown, Globe, HardDrive, KeyRound, MoreHorizontal, Pencil, Plus, RefreshCw, Server,
+  Check, ChevronDown, Globe, HardDrive, KeyRound, LogIn, MoreHorizontal, Pencil, Plus, RefreshCw, Server,
 } from "lucide-react";
 import { useRef, useState, type MouseEvent } from "react";
 import type {
@@ -17,7 +17,9 @@ import { healthDotClass } from "./picker";
 import { ProviderLogo } from "./ProviderLogo";
 import {
   ALL_PROTOCOLS,
+  CODEX_ID,
   SEARCH_PROVIDER_IDS,
+  codexLimitText,
   credentialErrorLabel,
   formatProviderHost,
   isSearchProvider,
@@ -160,8 +162,9 @@ export function ProvidersPanel({
 
   async function promptKey(event: MouseEvent<HTMLButtonElement>, id: string) {
     closeMenu(event);
+    const codex = id === CODEX_ID;
     setPendingKey(id);
-    setRowMessage(id, vi.models.waitingDialog, "ok");
+    setRowMessage(id, codex ? vi.models.codex.waiting : vi.models.waitingDialog, "ok");
     const timeout = setTimeout(() => {
       setRowMessage(id, vi.models.waitingTimeout, "error");
     }, WAIT_TIMEOUT_MS);
@@ -170,16 +173,20 @@ export function ProvidersPanel({
       if (result.stored) {
         recordProbeHealth(id, null);
         await onReload();
-        setRowMessage(id, vi.models.keyStored, "ok");
+        if (codex && result.error_code) {
+          setRowMessage(id, credentialErrorLabel(result.error_code) ?? vi.models.codex.failed, "error");
+        } else {
+          setRowMessage(id, codex ? vi.models.codex.connected : vi.models.keyStored, "ok");
+        }
       } else {
         setRowMessage(
           id,
-          credentialErrorLabel(result.error_code) ?? vi.models.keyNotStored,
+          credentialErrorLabel(result.error_code) ?? (codex ? vi.models.codex.failed : vi.models.keyNotStored),
           "error",
         );
       }
     } catch {
-      setRowMessage(id, vi.models.promptFailed, "error");
+      setRowMessage(id, codex ? vi.models.codex.failed : vi.models.promptFailed, "error");
     } finally {
       clearTimeout(timeout);
       setPendingKey(null);
@@ -191,7 +198,7 @@ export function ProvidersPanel({
     setRowMessage(row.id, vi.common.loading, "ok");
     try {
       const result = await activeHost().call("providers/test", { provider_id: row.id });
-      setRowMessage(row.id, providerTestText(result), result.ok ? "ok" : "error");
+      setRowMessage(row.id, row.id === CODEX_ID ? codexLimitText(result) : providerTestText(result), result.ok ? "ok" : "error");
       recordProbeHealth(row.id, result.ok ? "healthy" : "open");
     } catch {
       setRowMessage(row.id, vi.models.testFailed, "error");
@@ -205,9 +212,9 @@ export function ProvidersPanel({
       await activeHost().call("credentials/delete", { provider_id: id });
       recordProbeHealth(id, null);
       await onReload();
-      setRowMessage(id, vi.models.keyDeleted, "ok");
+      setRowMessage(id, id === CODEX_ID ? vi.models.codex.disconnected : vi.models.keyDeleted, "ok");
     } catch {
-      setRowMessage(id, vi.models.deleteFailed, "error");
+      setRowMessage(id, id === CODEX_ID ? vi.models.codex.logoutFailed : vi.models.deleteFailed, "error");
     }
   }
 
@@ -343,6 +350,8 @@ export function ProvidersPanel({
   }
 
   function providerItem(row: ProviderRow, search: boolean) {
+    const codex = row.id === CODEX_ID;
+    const api = row.id === "openai";
     const entry = message[row.id];
     const KeyIcon = row.noAuth ? HardDrive : row.hasKey ? Check : KeyRound;
     const selectable = !search && onSelectProvider !== undefined;
@@ -389,27 +398,38 @@ export function ProvidersPanel({
           />
         </span>
         <span className="provider-row-main" title={rowTitle}>
-          <strong>{row.name}</strong>
+          <strong>{row.name}{api && " · API key"}</strong>
           {!search && (
             <span className="provider-count">
+              {codex ? <>{vi.models.codex.quota} · </> : null}
               {rowMeta.length > 0 ? <>{rowMeta.join(" · ")} · </> : null}
               <span data-testid="provider-model-count">{vi.models.modelCount(row.modelCount)}</span>
             </span>
           )}
         </span>
-        <span
+        {codex && !row.hasKey ? (
+          <button
+            type="button"
+            className="key-state codex-sign-in small"
+            data-testid="codex-login"
+            disabled={pendingKey !== null}
+            onClick={(event) => void promptKey(event, CODEX_ID)}
+          >
+            <LogIn size={14} aria-hidden="true" />{vi.models.codex.signIn}
+          </button>
+        ) : <span
           className="key-state"
           data-testid="key-state"
           data-has-key={row.hasKey}
           data-auth={row.noAuth ? "none" : row.hasKey ? "stored" : "missing"}
         >
           <KeyIcon size={13} aria-hidden="true" />
-          {row.noAuth
+          {codex ? vi.models.codex.signedIn : row.noAuth
             ? vi.models.authKinds.none
             : row.hasKey
               ? vi.models.keyPresent
               : vi.models.keyMissing}
-        </span>
+        </span>}
         <details
           className="provider-menu"
           data-testid="provider-menu"
@@ -427,12 +447,22 @@ export function ProvidersPanel({
             <MoreHorizontal size={17} aria-hidden="true" />
           </summary>
           <div className="provider-menu-list">
-            {!row.noAuth ? (
+            {api && providers.some(p => p.id === CODEX_ID) && !keyStatus.get(CODEX_ID) ? (
+              <button
+                type="button"
+                className="ghost small"
+                disabled={pendingKey !== null}
+                onClick={(event) => void promptKey(event, CODEX_ID)}
+              >
+                {vi.models.codex.signInFromApi}
+              </button>
+            ) : null}
+            {!row.noAuth && !codex ? (
               <button
                 type="button"
                 className="ghost small"
                 data-testid="set-key"
-                disabled={pendingKey === row.id}
+                disabled={pendingKey !== null}
                 onClick={(event) => void promptKey(event, row.id)}
               >
                 {pendingKey === row.id ? vi.models.waitingDialog : vi.models.enterKey}
@@ -441,22 +471,23 @@ export function ProvidersPanel({
             <button
               type="button"
               className="ghost small"
-              data-testid="test-key"
+              data-testid={codex ? "codex-quota" : "test-key"}
+              disabled={codex && !row.hasKey}
               onClick={(event) => void testKey(event, row)}
             >
-              {row.noAuth ? vi.models.testConnection : vi.models.testKey}
+              {codex ? vi.models.codex.check : row.noAuth ? vi.models.testConnection : vi.models.testKey}
             </button>
             {!row.noAuth && row.hasKey ? (
               <button
                 type="button"
                 className="ghost small danger"
-                data-testid="delete-key"
+                data-testid={codex ? "codex-logout" : "delete-key"}
                 onClick={(event) => {
                   closeMenu(event);
                   setConfirmDelete(row.id);
                 }}
               >
-                {vi.models.deleteKey}
+                {codex ? vi.models.codex.signOut : vi.models.deleteKey}
               </button>
             ) : null}
             {!search ? (
@@ -464,7 +495,7 @@ export function ProvidersPanel({
                 type="button"
                 className="ghost small"
                 data-testid="refresh-provider-catalog"
-                disabled={refreshing === row.id}
+                disabled={refreshing === row.id || (codex && !row.hasKey)}
                 onClick={(event) => {
                   closeMenu(event);
                   void refreshCatalog(row.id);
@@ -500,7 +531,7 @@ export function ProvidersPanel({
         </details>
         {confirmDelete === row.id ? (
           <div className="confirm-row provider-confirm" data-testid="provider-confirm-delete">
-            <span>{vi.models.confirmDeleteKey}</span>
+            <span>{codex ? vi.models.codex.confirmSignOut : vi.models.confirmDeleteKey}</span>
             <button
               type="button"
               className="danger small"
@@ -532,6 +563,7 @@ export function ProvidersPanel({
           <p
             className={`provider-message${entry.tone === "error" ? " error-text" : " muted"}`}
             data-testid="provider-test-result"
+            role={entry.tone === "error" ? "alert" : "status"}
             data-tone={entry.tone}
           >
             {entry.text}

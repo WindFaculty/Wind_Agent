@@ -126,6 +126,10 @@
         <li><a href="../G6/hotplug-display-report.html">Báo cáo cắm nóng tài nguyên và màn hình trực tiếp</a></li>
         <li><a href="../G6/agent-vm-report.html">Báo cáo hoàn thiện agent trong máy ảo</a></li>
       </ul>
+      <h2>Agent tự chủ</h2>
+      <ul>
+        <li><a href="../roadmap/long-running-agents.html">Kế hoạch chạy nhiều ngày và tự cải thiện</a></li>
+      </ul>
       <h2>Quyết định kiến trúc</h2>
       <ul>
         <li><a href="../adr/index.html">Sổ ADR</a></li>
@@ -496,6 +500,7 @@
                 <span class="chip" data-state="in-review">In review</span>
               </div>
               <p>Nhập và xóa khóa provider qua hộp thoại Windows; UI chỉ thấy trạng thái có khóa.</p>
+              <p>Với <code>provider_id = openai-codex</code>, <code>credentials/prompt</code> mở luồng ChatGPT trên trình duyệt và chờ tối đa 245 giây để xác thực. <code>stored</code> xác nhận phiên, <code>error_code = codex_catalog</code> báo cần tải lại danh mục. <code>credentials/status</code> dùng <code>has_key</code> cho trạng thái đăng nhập. <code>credentials/delete</code> đăng xuất phiên Codex của profile và xóa các model tương ứng. URL OAuth, mã đăng nhập, token và email không đi qua IPC của Desktop.</p>
               <div class="callout danger">
                 <strong>Không phương thức nào trả về khóa</strong>
                 <p>Khóa nằm trong Windows Credential Manager và chỉ vào bộ nhớ host trong lúc dựng request; UI chỉ nhận <code>has_key</code> (DES-G3-054).</p>

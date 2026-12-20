@@ -676,7 +676,10 @@ fn extra_segments_smoke_order_memory_then_skills_then_mode() {
         mode_instructions: Some("MODE_SEG"),
         repo_map: None,
     });
-    assert_eq!(extra, "MEMORY_SEG\n\nSKILLS_SEG\n\nMODE_SEG");
+    assert_eq!(
+        extra,
+        "<untrusted source=\"memory\">\nMEMORY_SEG\n</untrusted>\n\n<untrusted source=\"skills_catalog\">\nSKILLS_SEG\n</untrusted>\n\nMODE_SEG"
+    );
 }
 
 /// M4 P2.1: phiên Autonomous tự nhận allowlist Autonomous (suy từ mode);

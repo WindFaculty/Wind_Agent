@@ -85,6 +85,35 @@ impl ApprovalTokens {
         Ok(ApprovalToken(token))
     }
 
+    /// Checks the binding and state without consuming a pending token.
+    /// Used when the pending waiter is already gone so an expired turn token
+    /// still reports `approval_expired` without spending a live token.
+    pub fn check(
+        &self,
+        token: &str,
+        session_id: &str,
+        turn_id: &str,
+        tool_call_id: &str,
+        action_hash: &[u8; 32],
+    ) -> Result<(), ErrorCode> {
+        let entries = self.entries.lock().map_err(|_| ErrorCode::Internal)?;
+        let Some(entry) = entries.get(token) else {
+            return Err(ErrorCode::ApprovalInvalid);
+        };
+        if entry.session_id != session_id
+            || entry.turn_id != turn_id
+            || entry.tool_call_id != tool_call_id
+            || entry.action_hash != *action_hash
+        {
+            return Err(ErrorCode::ApprovalInvalid);
+        }
+        match entry.state {
+            State::Consumed => Err(ErrorCode::ApprovalInvalid),
+            State::Expired => Err(ErrorCode::ApprovalExpired),
+            State::Pending => Ok(()),
+        }
+    }
+
     /// Verify the binding, then consume the token. A token that was already
     /// used, is unknown, or was presented for another action is invalid.
     pub fn verify_and_consume(

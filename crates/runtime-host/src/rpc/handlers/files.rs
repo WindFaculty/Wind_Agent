@@ -82,6 +82,16 @@ async fn read(ctx: Arc<HostContext>, params: Value) -> HandlerResult {
     let start = params.start_line.map(|value| value.get());
     let result = tokio::task::spawn_blocking(move || {
         let resolved = resolve(&workspace, &path, None).map_err(|error| error.error_code())?;
+        let absolute = resolved.absolute.to_string_lossy();
+        if resolved.secret
+            || windagent_policy::is_protected_path(
+                absolute.as_ref(),
+                &workspace.profile().root().to_string_lossy(),
+                &workspace.display_root().to_string_lossy(),
+            )
+        {
+            return Err(ErrorCode::PolicyDenied);
+        }
         read_text_range(&workspace, &resolved, start, Some(max_lines))
             .map_err(|error| error.error_code())
     })

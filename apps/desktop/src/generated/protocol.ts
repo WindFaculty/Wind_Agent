@@ -27,6 +27,21 @@ export type AcpAgentSource = "preset" | "registry" | "user";
 export type AgentsListResult = AgentInfo[];
 /**
  * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "Protocol".
+ */
+export type Protocol =
+  | ("openai_chat" | "openai_responses" | "anthropic_messages")
+  | "gemini_generate_content"
+  | "gemini_live"
+  | "gemini_decisions"
+  | "ollama";
+/**
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "ApiCallSource".
+ */
+export type ApiCallSource = "internal" | "external_agent" | "probe" | "catalog" | "system";
+/**
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
  * via the `definition` "PermissionCategory".
  */
 export type PermissionCategory =
@@ -266,6 +281,7 @@ export type ClientMethod =
   | "credentials/delete"
   | "credentials/status"
   | "usage/summary"
+  | "usage/calls"
   | "settings/get"
   | "settings/update"
   | "agents/list"
@@ -719,19 +735,9 @@ export type MergeState = "none" | "pending_review" | "merged" | "conflict" | "cl
 export type ModeSource = "user" | "approve" | "execute";
 /**
  * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
- * via the `definition` "Protocol".
- */
-export type Protocol =
-  | ("openai_chat" | "openai_responses" | "anthropic_messages")
-  | "gemini_generate_content"
-  | "gemini_live"
-  | "gemini_decisions"
-  | "ollama";
-/**
- * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
  * via the `definition` "RateLimitSource".
  */
-export type RateLimitSource = "api" | "manual";
+export type RateLimitSource = "api" | "observed" | "manual";
 /**
  * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
  * via the `definition` "ModelEffective".
@@ -890,6 +896,16 @@ export type SessionUpdate =
       protocol: Protocol;
       provider_id: string;
       type: "model_call_started";
+    }
+  | {
+      attempt: SafeU64;
+      call_id: string;
+      delay_ms: SafeU64;
+      max_attempts?: SafeU64;
+      model_id: string;
+      provider_id: string;
+      reason: string;
+      type: "model_call_retrying";
     }
   | {
       call_id: string;
@@ -1367,6 +1383,31 @@ export interface AgentInfo {
  * via the `definition` "AgentsListParams".
  */
 export interface AgentsListParams {}
+/**
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "ApiCallLogEntry".
+ */
+export interface ApiCallLogEntry {
+  cache_tokens?: SafeU64;
+  call_id: string;
+  cost_usd?: string;
+  duration_ms?: SafeU64;
+  ended_ms?: SafeU64;
+  error?: string;
+  error_code?: string;
+  first_byte_ms?: SafeU64;
+  input_tokens?: SafeU64;
+  model_id: string;
+  ok: boolean;
+  output_tokens?: SafeU64;
+  protocol?: Protocol;
+  provider_id: string;
+  reasoning_tokens?: SafeU64;
+  session_id?: string;
+  source: ApiCallSource;
+  started_ms: SafeU64;
+  turn_id?: string;
+}
 /**
  * One background-approval inbox entry (DES-G5-314): either a projection of
  * a run row in `needs_approval` or a company review escalation approval,
@@ -2043,6 +2084,15 @@ export interface CheckpointSettings {
 export interface ClientInfo {
   name: string;
   version: string;
+}
+/**
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "CodexLimitWindow".
+ */
+export interface CodexLimitWindow {
+  resets_at_s?: SafeU64;
+  used_percent: number;
+  window_minutes?: number;
 }
 /**
  * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
@@ -2969,6 +3019,14 @@ export interface HostSettings {
   context?: ContextSettings;
   default_model?: ModelRef;
   /**
+   * Case-insensitive command prefixes the user denies.
+   */
+  deny_command_prefixes?: string[];
+  /**
+   * Glob patterns over normalised workspace paths the user denies.
+   */
+  deny_path_globs?: string[];
+  /**
    * Provider-scoped exclusions. Keep entries in the catalog for re-enabling.
    */
   disabled_models?: ModelRef[];
@@ -2983,7 +3041,8 @@ export interface HostSettings {
   mcp_servers?: McpServerConfig[];
   memory?: MemorySettings;
   /**
-   * Optional per-model rate-limit ceilings (RPM/TPM/RPD/TPD) configured by the user.
+   * Legacy manual per-model rate-limit overrides kept for settings.json backwards compatibility.
+   * Runtime rate limits are measured automatically via sliding-window counters and 429 responses.
    */
   rate_limits?: ModelRateLimitConfig[];
   routing?: RoutingSettings;
@@ -3725,6 +3784,10 @@ export interface ProvidersTestParams {
  * via the `definition` "ProvidersTestResult".
  */
 export interface ProvidersTestResult {
+  /**
+   * Only for the ChatGPT-backed Codex provider. No account or token data.
+   */
+  codex_limits?: CodexLimitWindow[];
   error_code?: string;
   latency_ms?: SafeU64;
   ok: boolean;
@@ -4593,6 +4656,26 @@ export interface SpecUpdateTaskParams {
  */
 export interface SpecUpdateTaskResult {
   tasks: SpecTask[];
+}
+/**
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "UsageCallsParams".
+ */
+export interface UsageCallsParams {
+  from: SafeU64;
+  limit?: SafeU64;
+  only_errors?: boolean;
+  provider_id?: string;
+  to: SafeU64;
+}
+/**
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "UsageCallsResult".
+ */
+export interface UsageCallsResult {
+  calls: ApiCallLogEntry[];
+  error_count: SafeU64;
+  total: SafeU64;
 }
 /**
  * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema

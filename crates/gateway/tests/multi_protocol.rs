@@ -1896,3 +1896,164 @@ async fn google_429_quota_failure_learns_exact_limits_retries_minute_and_fails_f
 
     task.abort();
 }
+
+#[tokio::test]
+async fn opaque_429_learns_rpm_limit_from_live_sliding_window_and_persists() {
+    use std::time::Duration;
+
+    use axum::Json;
+    use axum::http::StatusCode;
+    use axum::response::IntoResponse;
+
+    let call_count = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let call_count_handler = Arc::clone(&call_count);
+
+    let app = Router::new()
+        .route(
+            "/v1/models",
+            get(|| async {
+                Json(json!({
+                    "data": [
+                        { "id": "window-model", "object": "model" }
+                    ]
+                }))
+            }),
+        )
+        .route(
+            "/v1/chat/completions",
+            post(move || {
+                let count = Arc::clone(&call_count_handler);
+                async move {
+                    let n = count.fetch_add(1, std::sync::atomic::Ordering::SeqCst) + 1;
+                    if n <= 2 {
+                        let body = concat!(
+                            "data: {\"id\":\"chatcmpl-1\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"ok\"},\"finish_reason\":\"stop\"}],\"usage\":{\"prompt_tokens\":60,\"completion_tokens\":40,\"total_tokens\":100}}\n\n",
+                            "data: [DONE]\n\n"
+                        );
+                        (
+                            StatusCode::OK,
+                            [("content-type", "text/event-stream")],
+                            body,
+                        )
+                            .into_response()
+                    } else {
+                        // Opaque 429: no x-ratelimit-* headers, no QuotaFailure body.
+                        (
+                            StatusCode::TOO_MANY_REQUESTS,
+                            [("retry-after", "1"), ("content-type", "application/json")],
+                            r#"{"error":{"message":"Too many requests"}}"#,
+                        )
+                            .into_response()
+                    }
+                }
+            }),
+        );
+
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    let task = tokio::spawn(async move {
+        axum::serve(listener, app).await.unwrap();
+    });
+
+    let temp = TempDir::new();
+    let catalog_path = temp.path.join("catalog").join("models.user.json");
+    let rate_limits_path = temp.path.join("usage").join("rate_limits.json");
+    let keys = Arc::new(MemoryCredentials::new());
+    let provider_id = ProviderId::new("custom-window");
+    keys.insert(&provider_id, "sk-window-test");
+
+    let gateway = Gateway::new(
+        GatewayConfig::new(catalog_path.clone(), windagent_protocol::Profile::Dev)
+            .with_rate_limits_path(rate_limits_path.clone())
+            .with_retry_budget(Duration::from_millis(50))
+            .with_gpu_probe(false),
+        keys.clone(),
+        Arc::new(NoopUsageSink),
+    )
+    .unwrap();
+    gateway
+        .upsert_provider(Provider {
+            id: provider_id.clone(),
+            name: "Custom Window".into(),
+            protocol: Protocol::OpenaiChat,
+            protocols: vec![Protocol::OpenaiChat],
+            base_url: format!("http://{addr}/v1"),
+            auth: AuthKind::Bearer,
+            include_usage: true,
+        })
+        .unwrap();
+    assert_eq!(gateway.refresh(&provider_id).await.unwrap(), 1);
+
+    let make_req = |call_id: &str| ModelRequest {
+        call_id: CallId::new(call_id),
+        model: ModelRef {
+            provider_id: provider_id.clone(),
+            model_id: ModelId::new("window-model"),
+        },
+        system: String::new(),
+        messages: vec![Message {
+            role: Role::User,
+            parts: vec![Part::Text("ping".into())],
+        }],
+        tools: Vec::new(),
+        tool_choice: ToolChoice::Auto,
+        max_output_tokens: Some(64),
+        temperature: None,
+        reasoning_effort: None,
+        stop: Vec::new(),
+        background: false,
+        spend_scope: None,
+        budget_exemptions: Vec::new(),
+    };
+
+    // 2 calls succeed -> tracked in live sliding window without any ceiling yet.
+    for id in ["win-1", "win-2"] {
+        let (_events, err) = collect(gateway.stream(make_req(id), CancellationToken::new())).await;
+        assert!(err.is_none(), "expected success for {id}, got {err:?}");
+    }
+    let before = gateway
+        .list()
+        .into_iter()
+        .find(|e| e.provider_id == provider_id && e.model_id.as_str() == "window-model")
+        .and_then(|e| e.rate_limit)
+        .expect("live sliding window snapshot");
+    assert_eq!(before.rpm_used.get(), 2);
+    assert_eq!(before.tpm_used.get(), 200);
+    assert_eq!(before.rpm_limit, None);
+    assert_eq!(before.source, None);
+    assert_eq!(before.rpd_reset_at_ms, None);
+
+    // 3rd call hits opaque 429 -> gateway infers rpm_limit = 2 from sliding window.
+    let (_events, err) = collect(gateway.stream(make_req("win-3"), CancellationToken::new())).await;
+    assert!(matches!(err, Some(GatewayError::RateLimited { .. })));
+
+    let after = gateway
+        .list()
+        .into_iter()
+        .find(|e| e.provider_id == provider_id && e.model_id.as_str() == "window-model")
+        .and_then(|e| e.rate_limit)
+        .expect("observed rate_limit after 429");
+    assert_eq!(after.rpm_used.get(), 2);
+    assert_eq!(after.rpm_limit.map(SafeU64::get), Some(2));
+    assert_eq!(after.source, Some(RateLimitSource::Observed));
+
+    // Observed ceiling persists across restarts.
+    let restarted = Gateway::new(
+        GatewayConfig::new(catalog_path, windagent_protocol::Profile::Dev)
+            .with_rate_limits_path(rate_limits_path)
+            .with_gpu_probe(false),
+        keys,
+        Arc::new(NoopUsageSink),
+    )
+    .unwrap();
+    let persisted = restarted
+        .list()
+        .into_iter()
+        .find(|e| e.provider_id == provider_id && e.model_id.as_str() == "window-model")
+        .and_then(|e| e.rate_limit)
+        .expect("persisted observed rate_limit");
+    assert_eq!(persisted.rpm_limit.map(SafeU64::get), Some(2));
+    assert_eq!(persisted.source, Some(RateLimitSource::Observed));
+
+    task.abort();
+}

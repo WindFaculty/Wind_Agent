@@ -6,7 +6,7 @@
 //! the one-time token before allowing the tool to run. Turn end or cancel
 //! expires every remaining token of that turn.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 use std::sync::Mutex;
 
 use tokio::sync::oneshot;
@@ -52,6 +52,12 @@ pub trait BackgroundGuard: Send + Sync {
     /// each model request so the gateway exempts those budgets from admission.
     fn approved_budget_identities(&self) -> Vec<String> {
         Vec::new()
+    }
+
+    /// Whether the schedule explicitly declared this external agent in
+    /// `delegate_agents` (SEC-G5-105 background ACP auto-allow gate).
+    fn delegate_declared(&self, _agent: &str) -> bool {
+        false
     }
 
     /// Evaluates a gateway budget denial for a background run. The host guard
@@ -119,8 +125,9 @@ pub struct PermissionBroker {
     tokens: ApprovalTokens,
     bindings: Mutex<HashMap<String, Binding>>,
     pending: Mutex<HashMap<String, Pending>>,
-    /// Request ids answered with "remember" (SEC-G5-004), taken by the loop.
-    remembered: Mutex<HashSet<String>>,
+    /// Request ids answered with "remember" (SEC-G5-004), mapped to their turn
+    /// so stale entries are dropped when the turn ends.
+    remembered: Mutex<HashMap<String, TurnId>>,
 }
 
 impl PermissionBroker {
@@ -189,6 +196,23 @@ impl PermissionBroker {
         self.respond_with(request_id, decision, token, false)
     }
 
+    fn binding_for(&self, request_id: &RequestId) -> Result<Binding, ErrorCode> {
+        let bindings = self.bindings.lock().map_err(|_| ErrorCode::Internal)?;
+        bindings
+            .get(request_id.as_str())
+            .cloned()
+            .ok_or(ErrorCode::ApprovalInvalid)
+    }
+
+    /// Whether this session currently has a live pending question for
+    /// `request_id`. Used by the RPC router to select the owning session.
+    #[must_use]
+    pub fn has_pending(&self, request_id: &RequestId) -> bool {
+        self.pending
+            .lock()
+            .map(|pending| pending.contains_key(request_id.as_str()))
+            .unwrap_or(false)
+    }
     /// Like [`Self::respond`], also recording whether the user asked to
     /// remember an `allow_once` answer (SEC-G5-004).
     pub fn respond_with(
@@ -198,13 +222,18 @@ impl PermissionBroker {
         token: &str,
         remember: bool,
     ) -> Result<(), ErrorCode> {
-        let binding = {
-            let bindings = self.bindings.lock().map_err(|_| ErrorCode::Internal)?;
-            bindings
-                .get(request_id.as_str())
-                .cloned()
-                .ok_or(ErrorCode::ApprovalInvalid)?
-        };
+        let binding = self.binding_for(request_id)?;
+        let mut pending = self.pending.lock().map_err(|_| ErrorCode::Internal)?;
+        if !pending.contains_key(request_id.as_str()) {
+            self.tokens.check(
+                token,
+                binding.session_id.as_str(),
+                binding.turn_id.as_str(),
+                binding.tool_call_id.as_str(),
+                &binding.action_hash,
+            )?;
+            return Err(ErrorCode::ApprovalInvalid);
+        }
         self.tokens.verify_and_consume(
             token,
             binding.session_id.as_str(),
@@ -212,15 +241,15 @@ impl PermissionBroker {
             binding.tool_call_id.as_str(),
             &binding.action_hash,
         )?;
-        let mut pending = self.pending.lock().map_err(|_| ErrorCode::Internal)?;
         let Some(entry) = pending.remove(request_id.as_str()) else {
             return Err(ErrorCode::ApprovalInvalid);
         };
+        drop(pending);
         if remember
             && decision == PermissionDecision::AllowOnce
             && let Ok(mut remembered) = self.remembered.lock()
         {
-            remembered.insert(request_id.as_str().to_string());
+            remembered.insert(request_id.as_str().to_string(), binding.turn_id);
         }
         let _ = entry.sender.send(decision);
         Ok(())
@@ -231,7 +260,7 @@ impl PermissionBroker {
     pub fn take_remember(&self, request_id: &RequestId) -> bool {
         self.remembered
             .lock()
-            .map(|mut remembered| remembered.remove(request_id.as_str()))
+            .map(|mut remembered| remembered.remove(request_id.as_str()).is_some())
             .unwrap_or(false)
     }
 
@@ -270,6 +299,9 @@ impl PermissionBroker {
         self.tokens.invalidate_turn(turn_id.as_str());
         if let Ok(mut pending) = self.pending.lock() {
             pending.retain(|_, entry| entry.turn_id != *turn_id);
+        }
+        if let Ok(mut remembered) = self.remembered.lock() {
+            remembered.retain(|_, turn| turn != turn_id);
         }
     }
 

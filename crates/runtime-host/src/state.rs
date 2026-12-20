@@ -6,7 +6,7 @@
 //! share the same profile layout.
 
 use std::{
-    collections::{HashMap, HashSet},
+    collections::{HashMap, HashSet, VecDeque},
     fs,
     io::{self, Write as _},
     path::{Path, PathBuf},
@@ -33,8 +33,8 @@ use windagent_protocol::{
     Profile,
     redaction::{redact_secrets, register_secret},
     v3::{
-        BrowserUpdate, Budget, BudgetScope, CallId, ErrorCode, HostSettings, ModelRef, ProviderId,
-        SafeU64, SessionId, StorageMode, WorkspaceId,
+        ApiCallLogEntry, ApiCallSource, BrowserUpdate, Budget, BudgetScope, CallId, ErrorCode,
+        HostSettings, ModelRef, ProviderId, SafeU64, SessionId, StorageMode, WorkspaceId,
     },
 };
 use windagent_store::{
@@ -64,6 +64,13 @@ const AUTO_MODEL_DEADLINE_MS_RANGE: std::ops::RangeInclusive<u64> = 50..=5000;
 const BROWSER_MAX_STEPS_RANGE: std::ops::RangeInclusive<u64> = 1..=200;
 const MAX_HOST_LOG_BYTES: u64 = 10 * 1024 * 1024;
 const HOST_LOG_BACKUPS: usize = 6;
+const MAX_RECENT_API_CALLS: usize = 500;
+/// Default first-byte timeout for interactive host model calls (headers + first
+/// stream chunk combined) so a stalled endpoint does not hang for 200+ seconds.
+const DEFAULT_HOST_FIRST_BYTE_TIMEOUT: Duration = Duration::from_secs(35);
+/// Per-candidate attempt cap aligned with ADR-G4-002 (2 attempts before failing
+/// or failing over to the next candidate).
+const DEFAULT_HOST_MAX_ATTEMPTS: u32 = 2;
 const SETTINGS_FILE: &str = "settings.json";
 const WORKSPACES_FILE: &str = "workspaces.json";
 
@@ -325,15 +332,26 @@ impl Default for RecoveryView {
     }
 }
 
+enum HostUsageEvent {
+    Final(UsageRecord),
+    Attempt(UsageRecord),
+}
+
 /// Gateway usage records are routed back to the owning session so the indexer
 /// wakes promptly; the agent loop already persists the event itself.
+/// Intermediate failed attempts are also forwarded so `Nhật ký gọi API`
+/// updates immediately when the circuit breaker transitions to degraded/open.
 struct HostUsageSink {
-    tx: mpsc::UnboundedSender<UsageRecord>,
+    tx: mpsc::UnboundedSender<HostUsageEvent>,
 }
 
 impl UsageSink for HostUsageSink {
     fn record(&self, record: UsageRecord) {
-        let _ = self.tx.send(record);
+        let _ = self.tx.send(HostUsageEvent::Final(record));
+    }
+
+    fn record_attempt(&self, record: UsageRecord) {
+        let _ = self.tx.send(HostUsageEvent::Attempt(record));
     }
 }
 
@@ -390,6 +408,9 @@ pub struct HostState {
     recovery_started: AtomicBool,
     /// `call_id → session_id`, filled from `model_call_started` notifications.
     pub usage_calls: Arc<Mutex<HashMap<CallId, SessionId>>>,
+    /// In-memory ring buffer of recent provider API calls (model calls, probes,
+    /// catalog refreshes and non-session calls) for real-time log inspection.
+    pub recent_api_calls: Mutex<VecDeque<ApiCallLogEntry>>,
     /// Opt-in per-step stream retry budget for agent sessions
     /// (`WINDAGENT_AGENT_STREAM_RETRY_BUDGET_SECS`).
     pub agent_stream_retry_budget: Option<Duration>,
@@ -462,14 +483,20 @@ impl HostState {
         .with_budgets(settings.budgets.clone())
         .with_price_cache_path(profile_root.cache_dir().join("openrouter-prices.json"))
         .with_rate_limits_path(profile_root.root().join("usage").join("rate_limits.json"));
-        if let Some(idle_timeout) = read_env_duration_secs(ENV_GATEWAY_IDLE_TIMEOUT_SECS, false) {
+        let idle_timeout_env = read_env_duration_secs(ENV_GATEWAY_IDLE_TIMEOUT_SECS, false);
+        if let Some(idle_timeout) = idle_timeout_env {
             gateway_config = gateway_config.with_idle_timeout(idle_timeout);
         }
-        if let Some(first_byte_timeout) =
+        let default_first_byte = idle_timeout_env
+            .map_or(DEFAULT_HOST_FIRST_BYTE_TIMEOUT, |idle| {
+                DEFAULT_HOST_FIRST_BYTE_TIMEOUT.min(idle)
+            });
+        let first_byte_timeout =
             read_env_duration_secs(ENV_GATEWAY_FIRST_BYTE_TIMEOUT_SECS, false)
-        {
-            gateway_config = gateway_config.with_first_byte_timeout(first_byte_timeout);
-        }
+                .unwrap_or(default_first_byte);
+        gateway_config = gateway_config
+            .with_first_byte_timeout(first_byte_timeout)
+            .with_max_attempts(DEFAULT_HOST_MAX_ATTEMPTS);
         if let Some(retry_budget) = read_env_duration_secs(ENV_GATEWAY_RETRY_BUDGET_SECS, true) {
             gateway_config = gateway_config.with_retry_budget(retry_budget);
         }
@@ -651,6 +678,7 @@ impl HostState {
             recovery: RwLock::new(RecoveryView::default()),
             recovery_started: AtomicBool::new(false),
             usage_calls: Arc::clone(&usage_calls),
+            recent_api_calls: Mutex::new(VecDeque::new()),
             agent_stream_retry_budget,
             vm: vm_service,
             assistant: Arc::new(crate::assistant::AssistantService::new()),
@@ -684,38 +712,94 @@ impl HostState {
         let routing_state = Arc::clone(&state);
         let routing_calls = Arc::clone(&usage_calls);
         tokio::spawn(async move {
-            while let Some(record) = usage_rx.recv().await {
-                if record.source == UsageSource::ExternalAgent {
-                    if let (Some(session_id), Some(turn_id)) = (&record.session_id, &record.turn_id)
-                        && let Some(actor) = routing_state.session(session_id)
+            while let Some(event) = usage_rx.recv().await {
+                let (record, is_final) = match event {
+                    HostUsageEvent::Final(record) => (record, true),
+                    HostUsageEvent::Attempt(record) => (record, false),
+                };
+                let mapped_session = record.session_id.clone().or_else(|| {
+                    routing_calls
+                        .lock()
+                        .ok()
+                        .and_then(|calls| calls.get(&record.call_id).cloned())
+                });
+                let cache_total = match (record.cache_read_tokens, record.cache_write_tokens) {
+                    (Some(r), Some(w)) => Some(SafeU64::saturating(r.saturating_add(w))),
+                    (Some(r), None) => Some(SafeU64::saturating(r)),
+                    (None, Some(w)) => Some(SafeU64::saturating(w)),
+                    (None, None) => None,
+                };
+                let cost_usd = if record.input_tokens.is_some() || record.output_tokens.is_some() {
+                    routing_state.gateway.model_cost_usd(
+                        &record.provider_id,
+                        &record.model_id,
+                        record.input_tokens.unwrap_or(0),
+                        record.output_tokens.unwrap_or(0),
+                    )
+                } else {
+                    None
+                };
+                let source = match record.source {
+                    UsageSource::ExternalAgent => ApiCallSource::ExternalAgent,
+                    UsageSource::Internal => {
+                        if mapped_session.is_some() {
+                            ApiCallSource::Internal
+                        } else {
+                            ApiCallSource::System
+                        }
+                    }
+                };
+                let error_code = record.error.as_ref().map(|code| code.as_str().to_string());
+                let error_message = record
+                    .error_detail
+                    .clone()
+                    .or_else(|| record.error.as_ref().map(|code| code.default_message().to_string()));
+                routing_state.record_api_call(ApiCallLogEntry {
+                    call_id: record.call_id.clone(),
+                    provider_id: record.provider_id.clone(),
+                    model_id: record.model_id.clone(),
+                    protocol: record.protocol,
+                    source,
+                    session_id: mapped_session.clone(),
+                    turn_id: record.turn_id.clone(),
+                    started_ms: SafeU64::saturating(record.started_ms),
+                    ended_ms: Some(SafeU64::saturating(record.ended_ms)),
+                    duration_ms: Some(SafeU64::saturating(
+                        record.ended_ms.saturating_sub(record.started_ms),
+                    )),
+                    first_byte_ms: record.first_byte_ms.map(SafeU64::saturating),
+                    input_tokens: record.input_tokens.map(SafeU64::saturating),
+                    output_tokens: record.output_tokens.map(SafeU64::saturating),
+                    reasoning_tokens: record.reasoning_tokens.map(SafeU64::saturating),
+                    cache_tokens: cache_total,
+                    cost_usd,
+                    ok: record.error.is_none(),
+                    error_code,
+                    error: error_message,
+                });
+                if is_final {
+                    if record.source == UsageSource::ExternalAgent {
+                        if let (Some(session_id), Some(turn_id)) =
+                            (&record.session_id, &record.turn_id)
+                            && let Some(actor) = routing_state.session(session_id)
+                        {
+                            let _ = actor
+                                .session
+                                .persist_external_model_call(&record, turn_id)
+                                .await;
+                            actor.notify_index();
+                        }
+                    } else if let Some(session_id) = mapped_session
+                        && let Some(actor) = routing_state.session(&session_id)
                     {
-                        let _ = actor
-                            .session
-                            .persist_external_model_call(&record, turn_id)
-                            .await;
                         actor.notify_index();
                     }
-                    if let Some(notifier) = routing_state.notifier() {
-                        notifier
-                            .notify_host(windagent_protocol::v3::HostUpdate::UsageRecorded {
-                                call_id: record.call_id.clone(),
-                            })
-                            .await;
-                    }
-                    continue;
                 }
-                let session = routing_calls
-                    .lock()
-                    .ok()
-                    .and_then(|calls| calls.get(&record.call_id).cloned());
-                let Some(session_id) = session else { continue };
-                if let Some(actor) = routing_state.session(&session_id) {
-                    actor.notify_index();
-                }
-                let call_id = record.call_id.clone();
                 if let Some(notifier) = routing_state.notifier() {
                     notifier
-                        .notify_host(windagent_protocol::v3::HostUpdate::UsageRecorded { call_id })
+                        .notify_host(windagent_protocol::v3::HostUpdate::UsageRecorded {
+                            call_id: record.call_id.clone(),
+                        })
                         .await;
                 }
             }
@@ -798,6 +882,27 @@ impl HostState {
             json!({ "profile": format!("{:?}", state.profile) }),
         );
         Ok(state)
+    }
+
+    pub fn record_api_call(&self, entry: ApiCallLogEntry) {
+        let Ok(mut calls) = self.recent_api_calls.lock() else {
+            return;
+        };
+        if let Some(existing) = calls.iter_mut().find(|item| item.call_id == entry.call_id) {
+            *existing = entry;
+            return;
+        }
+        calls.push_front(entry);
+        while calls.len() > MAX_RECENT_API_CALLS {
+            calls.pop_back();
+        }
+    }
+
+    pub fn recent_api_calls_snapshot(&self) -> Vec<ApiCallLogEntry> {
+        self.recent_api_calls
+            .lock()
+            .map(|calls| calls.iter().cloned().collect())
+            .unwrap_or_default()
     }
 
     fn open_index_if_ready(&self) {
@@ -1431,6 +1536,8 @@ pub fn default_settings() -> HostSettings {
         summary_model: None,
         max_steps: SafeU64::new(windagent_agent::DEFAULT_MAX_STEPS as u64),
         command_timeout_s: SafeU64::new(120),
+        deny_path_globs: Vec::new(),
+        deny_command_prefixes: Vec::new(),
         worktree_check_command: None,
         external_agents: Vec::new(),
         acp_agents: Vec::new(),

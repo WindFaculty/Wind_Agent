@@ -50,7 +50,8 @@ use windagent_protocol::{
         SessionPromptParams, SessionRenameParams, SessionResumeParams, SessionSetModeParams,
         SessionSetModelParams, SettingsGetParams, SettingsUpdateParams, SkillsConfirmInstallParams,
         SkillsInstallParams, SkillsListParams, SkillsRemoveParams, SkillsSetEnabledParams,
-        SkillsUpsertParams, SpecGetParams, SpecUpdateTaskParams, UsageSummaryParams,
+        SkillsUpsertParams, SpecGetParams, SpecUpdateTaskParams, UsageCallsParams,
+        UsageSummaryParams,
         WORKSPACE_UPDATE, WorkspaceCloseParams, WorkspaceGrantWriteParams, WorkspaceListParams,
         WorkspaceOpenParams, WorkspaceRevokeWriteParams, WorkspaceSetStorageParams, read_frame,
         write_frame,
@@ -226,6 +227,7 @@ pub fn prepare_params(
         ClientMethod::CredentialsDelete => typed_params::<CredentialsDeleteParams>(params),
         ClientMethod::CredentialsStatus => typed_params::<CredentialsStatusParams>(params),
         ClientMethod::UsageSummary => typed_params::<UsageSummaryParams>(params),
+        ClientMethod::UsageCalls => typed_params::<UsageCallsParams>(params),
         ClientMethod::SettingsGet => typed_params::<SettingsGetParams>(params),
         ClientMethod::SettingsUpdate => typed_params::<SettingsUpdateParams>(params),
         ClientMethod::AgentsList => {

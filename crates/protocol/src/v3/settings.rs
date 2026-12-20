@@ -659,6 +659,12 @@ pub struct HostSettings {
     pub summary_model: Option<ModelRef>,
     pub max_steps: SafeU64,
     pub command_timeout_s: SafeU64,
+    /// Glob patterns over normalised workspace paths the user denies.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub deny_path_globs: Vec<String>,
+    /// Case-insensitive command prefixes the user denies.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub deny_command_prefixes: Vec<String>,
     #[serde(
         default,
         skip_serializing_if = "Option::is_none",
@@ -670,7 +676,8 @@ pub struct HostSettings {
     /// Empty means budgets are off.
     #[serde(default)]
     pub budgets: Vec<Budget>,
-    /// Optional per-model rate-limit ceilings (RPM/TPM/RPD/TPD) configured by the user.
+    /// Legacy manual per-model rate-limit overrides kept for settings.json backwards compatibility.
+    /// Runtime rate limits are measured automatically via sliding-window counters and 429 responses.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub rate_limits: Vec<ModelRateLimitConfig>,
     #[serde(

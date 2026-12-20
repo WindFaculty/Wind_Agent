@@ -2,6 +2,7 @@ import type {
   AgentInfo,
   AcpAgentConfig,
   AcpAgentInfo,
+  ApiCallLogEntry,
   BrowserRunState,
   ChangeSetFile,
   ChangeSetSummary,
@@ -50,7 +51,7 @@ import {
   SECOND_FIXTURE_ROOT,
   isSecretPath,
 } from "./fixtures";
-import { aggregateUsage, buildUsageRecords, type UsageRecord } from "./usage";
+import { aggregateUsage, buildMockApiCalls, buildUsageRecords, type UsageRecord } from "./usage";
 
 interface MockFile {
   content: string;
@@ -141,6 +142,7 @@ interface MockState {
   pendingPermissions: Map<string, PendingPermission>;
   expiredPermissions: Set<string>;
   usage: UsageRecord[];
+  apiCalls: ApiCallLogEntry[];
   pulledModels: ModelCatalogEntry[];
   subscribers: Set<(update: UpdateEnvelope) => void>;
   opening: number;
@@ -292,6 +294,15 @@ const BUILTIN_PROVIDERS: ProviderInfo[] = [
     protocol: "openai_chat",
     protocols: ["openai_chat", "openai_responses", "anthropic_messages"],
     base_url: "https://openrouter.ai/api/v1",
+    auth: "bearer",
+    builtin: true,
+  },
+  {
+    id: "openai-codex",
+    name: "OpenAI · Codex",
+    protocol: "openai_responses",
+    protocols: ["openai_responses"],
+    base_url: "https://chatgpt.com",
     auth: "bearer",
     builtin: true,
   },
@@ -1535,6 +1546,7 @@ export function createMockHost(): HostClient {
       nvidia: true,
       openrouter: false,
       openai: false,
+      "openai-codex": false,
       anthropic: true,
       ollama: true,
       "local-llm": false,
@@ -1544,6 +1556,7 @@ export function createMockHost(): HostClient {
     pendingPermissions: new Map(),
     expiredPermissions: new Set(),
     usage: buildUsageRecords(Date.now()),
+    apiCalls: buildMockApiCalls(Date.now()),
     pulledModels: [],
     subscribers: new Set(),
     opening: 0,
@@ -2220,10 +2233,29 @@ export function createMockHost(): HostClient {
         const provider = state.providers.find((entry) => entry.id === params.provider_id);
         if (!provider) throw mockError("Provider không tồn tại", { code: "not_found" });
       }
+      const now = Date.now();
+      const targetProviders = params.provider_id
+        ? state.providers.filter((entry) => entry.id === params.provider_id)
+        : state.providers;
+      for (const provider of targetProviders) {
+        const callId = `catalog-mock-${now}-${provider.id}`;
+        state.apiCalls.unshift({
+          call_id: callId,
+          provider_id: provider.id,
+          model_id: "",
+          protocol: provider.protocol,
+          source: "catalog",
+          started_ms: now,
+          ended_ms: now + 95,
+          duration_ms: 95,
+          ok: true,
+        });
+      }
       const count = [...MODELS, ...state.pulledModels].filter(
         (model) => params.provider_id === undefined || model.provider_id === params.provider_id,
       ).length;
       emitHostUpdate(state, { type: "catalog_changed" });
+      emitHostUpdate(state, { type: "usage_recorded", call_id: `catalog-mock-${now}` });
       return { models: count };
     },
 
@@ -2271,8 +2303,39 @@ export function createMockHost(): HostClient {
         params.provider_id === "gemini" ||
         params.provider_id === "exa";
       if (!known) throw mockError("Provider không tồn tại", { code: "not_found" });
+      const now = Date.now();
+      const callId = `probe-mock-${now}-${params.provider_id}`;
       if (provider?.auth !== "none" && !(state.credentials[params.provider_id] ?? false)) {
+        state.apiCalls.unshift({
+          call_id: callId,
+          provider_id: params.provider_id,
+          model_id: "",
+          ...(provider?.protocol ? { protocol: provider.protocol } : {}),
+          source: "probe",
+          started_ms: now,
+          ended_ms: now + 12,
+          duration_ms: 12,
+          ok: false,
+          error_code: "auth",
+          error: "Lỗi xác thực (401/403): Khóa API thiếu, không hợp lệ hoặc bị từ chối.",
+        });
+        emitHostUpdate(state, { type: "usage_recorded", call_id: callId });
         return { ok: false, latency_ms: 12, error_code: "auth" };
+      }
+      state.apiCalls.unshift({
+        call_id: callId,
+        provider_id: params.provider_id,
+        model_id: "",
+        ...(provider?.protocol ? { protocol: provider.protocol } : {}),
+        source: "probe",
+        started_ms: now,
+        ended_ms: now + 180,
+        duration_ms: 180,
+        ok: true,
+      });
+      emitHostUpdate(state, { type: "usage_recorded", call_id: callId });
+      if (params.provider_id === "openai-codex") {
+        return { ok: true, codex_limits: [{ used_percent: 25, window_minutes: 300 }] };
       }
       return { ok: true, latency_ms: 180 };
     },
@@ -3151,6 +3214,12 @@ export function createMockHost(): HostClient {
     "credentials/prompt": async (params) => {
       await new Promise((resolve) => setTimeout(resolve, 800));
       state.credentials[params.provider_id] = true;
+      if (params.provider_id === "openai-codex" && !state.pulledModels.some(m => m.provider_id === params.provider_id)) {
+        state.pulledModels.push({
+          provider_id: params.provider_id, model_id: "mock-codex", display_name: "Demo · Codex",
+          protocol: "openai_responses", supports_tools: true, supports_reasoning: true, has_key: true,
+        });
+      }
       emitHostUpdate(state, {
         type: "credential_changed",
         provider_id: params.provider_id,
@@ -3162,6 +3231,9 @@ export function createMockHost(): HostClient {
 
     "credentials/delete": (params) => {
       state.credentials[params.provider_id] = false;
+      if (params.provider_id === "openai-codex") {
+        state.pulledModels = state.pulledModels.filter(m => m.provider_id !== params.provider_id);
+      }
       emitHostUpdate(state, {
         type: "credential_changed",
         provider_id: params.provider_id,
@@ -3180,6 +3252,32 @@ export function createMockHost(): HostClient {
     "usage/summary": (params) => ({
       groups: aggregateUsage(state.usage, Number(params.from), Number(params.to), params.group_by),
     }),
+
+    "usage/calls": (params) => {
+      const from = Number(params.from);
+      const to = Number(params.to);
+      const limit = Math.max(1, Math.min(500, Number(params.limit ?? 100)));
+      const inRange = state.apiCalls.filter((entry) => {
+        const ts = Number(entry.started_ms);
+        if (ts < from || ts >= to) return false;
+        if (params.provider_id !== undefined && entry.provider_id !== params.provider_id) {
+          return false;
+        }
+        return true;
+      });
+      const errorCount = inRange.filter((entry) => !entry.ok).length;
+      const filtered = params.only_errors ? inRange.filter((entry) => !entry.ok) : inRange;
+      const sorted = [...filtered].sort(
+        (left, right) =>
+          Number(right.started_ms) - Number(left.started_ms) ||
+          right.call_id.localeCompare(left.call_id),
+      );
+      return {
+        calls: sorted.slice(0, limit),
+        total: inRange.length,
+        error_count: errorCount,
+      };
+    },
 
     "settings/get": () => ({ settings: structuredClone(state.settings) }),
 

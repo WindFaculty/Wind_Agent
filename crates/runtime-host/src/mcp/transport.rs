@@ -5,6 +5,7 @@ use std::{
     collections::HashMap,
     fs::File,
     io::{self, Read as _, Write as _},
+    net::{IpAddr, SocketAddr},
     pin::Pin,
     task::{Context, Poll},
     time::Duration,
@@ -34,7 +35,7 @@ use windagent_protocol::{
 
 use super::{
     credentials::{ConnectorCredentialScope, McpCredentialStore},
-    net::validate_mcp_url_for_connect,
+    net::resolve_mcp_url_for_connect,
 };
 
 /// Default startup / handshake timeout (DES-G5-106, ADR-G5-003).
@@ -358,17 +359,27 @@ pub fn resolve_http_headers_scoped(
 /// (reqwest 0.12) client is not possible without a second reqwest version.
 async fn probe_no_cross_origin_redirect(
     url: &reqwest::Url,
+    resolved_addrs: &[IpAddr],
     auth_token: Option<&str>,
     custom_headers: &HashMap<HeaderName, HeaderValue>,
     timeout: Duration,
 ) -> Result<(), HttpConnectError> {
-    let client = reqwest::Client::builder()
+    let mut builder = reqwest::Client::builder()
         .redirect(reqwest::redirect::Policy::none())
-        .timeout(timeout.min(Duration::from_secs(10)))
-        .build()
-        .map_err(|error| {
-            HttpConnectError::Failed(format!("Không tạo được HTTP client: {error}"))
-        })?;
+        .timeout(timeout.min(Duration::from_secs(10)));
+    if let (Some(host), Some(port), Some(address)) = (
+        url.host_str(),
+        url.port_or_known_default(),
+        resolved_addrs.first(),
+    ) {
+        let bare = host.trim_start_matches('[').trim_end_matches(']');
+        if bare.parse::<IpAddr>().is_err() {
+            builder = builder.resolve(host, SocketAddr::new(*address, port));
+        }
+    }
+    let client = builder.build().map_err(|error| {
+        HttpConnectError::Failed(format!("Không tạo được HTTP client: {error}"))
+    })?;
     let mut req = client.head(url.clone());
     if let Some(token) = auth_token {
         req = req.bearer_auth(token);
@@ -419,9 +430,11 @@ pub async fn connect_streamable_http(
     custom_headers: HashMap<HeaderName, HeaderValue>,
     timeouts: ResolvedMcpTimeouts,
 ) -> Result<(RunningService<RoleClient, WindAgentMcpHandler>, String), HttpConnectError> {
-    let url = validate_mcp_url_for_connect(raw_url).map_err(HttpConnectError::Failed)?;
+    let (url, resolved_addrs) =
+        resolve_mcp_url_for_connect(raw_url).map_err(HttpConnectError::Failed)?;
     probe_no_cross_origin_redirect(
         &url,
+        &resolved_addrs,
         bearer_token.as_deref(),
         &custom_headers,
         timeouts.start,
@@ -437,7 +450,8 @@ pub async fn connect_streamable_http(
     if !custom_headers.is_empty() {
         config = config.custom_headers(custom_headers);
     }
-    let transport = StreamableHttpClientTransport::from_config(config);
+    let client = pinned_http_client(&url, &resolved_addrs)?;
+    let transport = StreamableHttpClientTransport::with_client(client, config);
     let connect =
         serve_client_with_lifecycle(WindAgentMcpHandler, transport, auto_lifecycle_mode());
     let service = tokio::time::timeout(timeouts.start, connect)
@@ -466,6 +480,31 @@ pub async fn connect_streamable_http(
         })?;
     let protocol_version = negotiated_protocol_version(&service);
     Ok((service, protocol_version))
+}
+
+/// Builds the rmcp transport's HTTP client pinned to the already-validated
+/// address, so a DNS rebind after `resolve_mcp_url_for_connect` cannot change
+/// the destination (SEC-G5-008).
+fn pinned_http_client(
+    url: &reqwest::Url,
+    resolved_addrs: &[IpAddr],
+) -> Result<reqwest13::Client, HttpConnectError> {
+    let mut builder = reqwest13::Client::builder()
+        .pool_max_idle_per_host(0)
+        .redirect(reqwest13::redirect::Policy::none());
+    if let (Some(host), Some(port), Some(address)) = (
+        url.host_str(),
+        url.port_or_known_default(),
+        resolved_addrs.first(),
+    ) {
+        let bare = host.trim_start_matches('[').trim_end_matches(']');
+        if bare.parse::<IpAddr>().is_err() {
+            builder = builder.resolve(host, SocketAddr::new(*address, port));
+        }
+    }
+    builder.build().map_err(|error| {
+        HttpConnectError::Failed(format!("Không tạo được HTTP client MCP: {error}"))
+    })
 }
 
 /// Converts an `rmcp` [`CallToolResult`] into plain text + `is_error` flag,

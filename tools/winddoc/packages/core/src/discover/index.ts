@@ -59,6 +59,20 @@ export function isPathWithinRoot(rootReal: string, candidateReal: string): boole
   return rel === '' || (!rel.startsWith('..') && !path.isAbsolute(rel));
 }
 
+/**
+ * Literal directory prefix an include glob can match under, or null when the
+ * glob only matches files at the root. A directory outside every prefix cannot
+ * contain an included file, so the walker prunes it.
+ */
+function includeDirPrefix(glob: string): string | null {
+  const normalized = glob.replace(/\\/g, '/').replace(/^\.\//, '');
+  if (!normalized.includes('/')) return null;
+  const firstWild = normalized.search(/[*?]/);
+  const literal = firstWild === -1 ? normalized : normalized.slice(0, firstWild);
+  const slash = literal.lastIndexOf('/');
+  return slash === -1 ? '' : literal.slice(0, slash + 1);
+}
+
 export function discoverHtmlFiles(config: WindDocConfig, configDir: string): DiscoverResult {
   const diagnostics: Diagnostic[] = [];
   const resolvedRoot = path.resolve(configDir, config.rootDir);
@@ -75,11 +89,19 @@ export function discoverHtmlFiles(config: WindDocConfig, configDir: string): Dis
 
   const rootRealPath = fs.realpathSync(resolvedRoot);
   const includeRegexes = config.include.map(globToRegExp);
+  const includePrefixes = config.include.map(includeDirPrefix);
   const excludeRegexes = config.exclude.map(globToRegExp);
 
   const collected: DiscoveredFile[] = [];
   const visitedDirs = new Set<string>();
   const lowerSeen = new Map<string, string>();
+
+  const couldContainInclude = (relDirPosix: string): boolean => {
+    const rel = relDirPosix + '/';
+    return includePrefixes.some(
+      (prefix) => prefix !== null && (prefix === '' || rel.startsWith(prefix) || prefix.startsWith(rel)),
+    );
+  };
 
   function walk(currentDir: string): void {
     let realDir: string;
@@ -148,7 +170,7 @@ export function discoverHtmlFiles(config: WindDocConfig, configDir: string): Dis
         }
         const stat = fs.statSync(targetReal);
         if (stat.isDirectory()) {
-          walk(fullPath);
+          if (couldContainInclude(relPosix)) walk(fullPath);
         } else if (stat.isFile() && relPosix.endsWith('.html')) {
           if (includeRegexes.some((rx) => rx.test(relPosix))) {
             collected.push({ relPath: relPosix, absPath: targetReal });
@@ -159,7 +181,7 @@ export function discoverHtmlFiles(config: WindDocConfig, configDir: string): Dis
 
       if (entry.isDirectory()) {
         if (entry.name === 'node_modules' || entry.name === '.git') continue;
-        walk(fullPath);
+        if (couldContainInclude(relPosix)) walk(fullPath);
       } else if (entry.isFile() && entry.name.endsWith('.html')) {
         if (!includeRegexes.some((rx) => rx.test(relPosix))) continue;
         const realFile = fs.realpathSync(fullPath);

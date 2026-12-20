@@ -425,6 +425,25 @@ async fn browser_agent_end_to_end_flows_policy_takeover_and_screencast() {
     let (base_url, buy_clicked, server) = start_site().await;
     let fixture = fixture(&[("a.txt", "a\n")]);
     let (session, sink) = new_session(&fixture, "mock-1").await;
+    let auto_session = Arc::clone(&session);
+    let auto_sink = Arc::clone(&sink);
+    let auto_private = tokio::spawn(async move {
+        let mut handled = std::collections::HashSet::new();
+        loop {
+            for event in permission_events(&auto_sink) {
+                if event.category == "PrivateNetwork"
+                    && handled.insert(event.request_id.clone())
+                {
+                    let _ = auto_session.permissions().respond(
+                        &RequestId::from(event.request_id.as_str()),
+                        PermissionDecision::AllowOnce,
+                        &event.token,
+                    );
+                }
+            }
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+    });
 
     let temp_profile = tempdir().expect("temp profile");
     let manager = BrowserManager::new(LaunchOptions::headless(
@@ -630,7 +649,10 @@ async fn browser_agent_end_to_end_flows_policy_takeover_and_screencast() {
         let buy_ref = find_ref_in_target_question(req, "button", "Thanh toán");
         choice_res(&[("action", "click", 0.95), ("target", &buy_ref, 0.95)])
     });
-    let prior_perms = permission_events(&sink).len();
+    let prior_submits = permission_events(&sink)
+        .iter()
+        .filter(|event| event.category == "BrowserSubmit")
+        .count();
     let run_session = Arc::clone(&session);
     let checkout_url = format!("{base_url}/checkout");
     let policy_task = tokio::spawn(async move {
@@ -645,8 +667,11 @@ async fn browser_agent_end_to_end_flows_policy_takeover_and_screencast() {
     });
 
     assert!(
-        wait_for(Duration::from_secs(10), || permission_events(&sink).len()
-            > prior_perms)
+        wait_for(Duration::from_secs(10), || permission_events(&sink)
+            .iter()
+            .filter(|event| event.category == "BrowserSubmit")
+            .count()
+            > prior_submits)
         .await,
         "expected BrowserSubmit permission ask"
     );
@@ -656,7 +681,11 @@ async fn browser_agent_end_to_end_flows_policy_takeover_and_screencast() {
             .contains(&BrowserRunState::WaitingOwner),
         "expected waiting_owner state update while policy ask is pending"
     );
-    let submit_evt = permission_events(&sink).last().unwrap().clone();
+    let submit_evt = permission_events(&sink)
+        .into_iter()
+        .filter(|event| event.category == "BrowserSubmit")
+        .next_back()
+        .expect("BrowserSubmit event");
     assert_eq!(submit_evt.category, "BrowserSubmit");
     session
         .permissions()
@@ -823,6 +852,7 @@ async fn browser_agent_end_to_end_flows_policy_takeover_and_screencast() {
     );
 
     manager.shutdown().await;
+    auto_private.abort();
     server.abort();
 }
 
@@ -838,9 +868,9 @@ impl windagent_agent::BackgroundGuard for PrivateNavigationGuard {
         _tool: &'a str,
     ) -> futures_util::future::BoxFuture<'a, windagent_agent::BackgroundVerdict> {
         use windagent_agent::BackgroundVerdict;
-        use windagent_policy::{Action, Decision};
+        use windagent_policy::Action;
         Box::pin(async move {
-            if let (Action::BrowserOpen { url }, Decision::Allow) = (action, decision) {
+            if let Action::BrowserOpen { url, .. } = action {
                 return BackgroundVerdict::NeedsApproval(windagent_protocol::v3::PendingApproval {
                     category: windagent_protocol::v3::PermissionCategory::PrivateNetwork,
                     reason: "fixture guard stopped navigation".to_string(),

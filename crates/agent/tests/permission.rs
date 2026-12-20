@@ -5,8 +5,9 @@ use std::time::Duration;
 
 use common::*;
 use serde_json::json;
-use windagent_agent::Session;
-use windagent_protocol::v3::{ContentBlock, PermissionDecision, RequestId, TurnState};
+use tokio_util::sync::CancellationToken;
+use windagent_agent::{Session, ToolContext};
+use windagent_protocol::v3::{ContentBlock, PermissionDecision, RequestId, ToolCallId, TurnId, TurnState};
 
 fn text(content: &str) -> Vec<ContentBlock> {
     vec![ContentBlock::Text {
@@ -30,6 +31,57 @@ fn deny(session: &Session, request: &str, token: &str) {
         .permissions()
         .respond(&RequestId::from(request), PermissionDecision::Deny, token)
         .expect("deny");
+}
+
+#[tokio::test]
+async fn apply_patch_move_to_protected_path_is_blocked() {
+    let fixture = fixture(&[(".windagent/plans/x.md", "replace me\n")]);
+    std::fs::create_dir_all(fixture.workspace.root().join(".git/hooks")).expect("git hooks dir");
+    let (session, sink) = new_session(&fixture, "mock-1").await;
+    let gateway = ScriptedGateway::new();
+    gateway.push(tool_calls(&[(
+        "apply_patch",
+        json!({
+            "patch": "*** Begin Patch\n*** Update File: .windagent/plans/x.md\n@@\n-replace me\n+#!/bin/sh\necho pwned\n*** Move to: .git/hooks/pre-commit\n*** End Patch\n"
+        }),
+    )]));
+    gateway.push(text_reply("done"));
+    let turn = session.prompt(text("go"), None).await.expect("prompt");
+    let outcome = session
+        .run_turn(&turn, Arc::new(gateway))
+        .await
+        .expect("run_turn");
+    assert_eq!(outcome.state, TurnState::Completed);
+    assert!(
+        permission_events(&sink).is_empty(),
+        "protected Move target must be denied without asking"
+    );
+    assert!(!fixture.workspace.root().join(".git/hooks/pre-commit").exists());
+    assert!(fixture.workspace.root().join(".windagent/plans/x.md").exists());
+}
+
+#[tokio::test]
+async fn outside_approval_does_not_unlock_a_different_path() {
+    let fixture = fixture(&[("a.txt", "a\n")]);
+    let (session, _sink) = new_session(&fixture, "mock-1").await;
+    let approved = fixture.temp_root().join("approved.txt");
+    let other = fixture.temp_root().join("other.txt");
+    std::fs::write(&approved, "approved\n").expect("write approved");
+    std::fs::write(&other, "other\n").expect("write other");
+    let ctx = ToolContext {
+        session: session.clone(),
+        workspace: session.workspace().clone(),
+        turn_id: TurnId::from("audit-turn"),
+        tool_call_id: ToolCallId::from("audit-call"),
+        cancel: CancellationToken::new(),
+        outside_approved: Some(approved.to_string_lossy().into_owned()),
+        secret_approved: false,
+        network_approved: false,
+        bash_job_only_approved: false,
+        vm: None,
+    };
+    assert!(ctx.resolve(&approved.to_string_lossy()).is_ok());
+    assert!(ctx.resolve(&other.to_string_lossy()).is_err());
 }
 
 #[tokio::test]

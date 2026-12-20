@@ -1,8 +1,23 @@
 import { useVirtualizer } from "@tanstack/react-virtual";
-import { AlertTriangle, ArrowDown, Check, Clock, FileText, Loader2, ShieldAlert, X } from "lucide-react";
+import {
+  AlertTriangle,
+  ArrowDown,
+  Check,
+  ChevronDown,
+  ChevronRight,
+  Clock,
+  FileText,
+  LayoutDashboard,
+  Loader2,
+  MessageSquare,
+  ShieldAlert,
+  Sparkles,
+  X,
+} from "lucide-react";
 import { useEffect, useRef, useState } from "react";
-import type { ContentBlock, HookOutcome } from "../../generated/protocol";
+import type { ContentBlock, HookOutcome, SessionSummary } from "../../generated/protocol";
 import { vi } from "../../i18n/vi";
+import { WindMark } from "../../app/Welcome";
 import {
   activeHost,
   historyLoader,
@@ -20,12 +35,19 @@ import {
   type TurnRecord,
 } from "../../state/sessionStore";
 import { useUiStore } from "../../state/uiStore";
+import { useWorkspaceStore } from "../../state/workspaceStore";
 import { PermissionCard } from "../permissions/PermissionCard";
+import { composerMode } from "../planning/ModeSwitcher";
+import { useVmStatus } from "../vm/useVmStatus";
+import { sessionStatus, sessionTitle, statusLabel } from "../workspace/sessionGroups";
 import { Composer } from "./Composer";
 import { Markdown } from "./Markdown";
+import { SessionWorkbench } from "./SessionWorkbench";
 import { SubagentCard } from "./SubagentCard";
 import { TodoList } from "./TodoList";
 import { ToolCallRow } from "./ToolCallRow";
+import { workbenchText } from "./workbenchText";
+import "./workbench.css";
 import {
   durationText,
   formatTokenCount,
@@ -196,7 +218,7 @@ function ItemBody({
   if (item.kind === "user") {
     return (
       <div className="message message-user">
-        <span className="message-author">{vi.chat.you}</span>
+        <span className="message-author visually-hidden">{vi.chat.you}</span>
         {item.content ? <UserContent content={item.content} /> : null}
       </div>
     );
@@ -211,7 +233,10 @@ function ItemBody({
   if (item.kind === "reasoning") {
     return (
       <details className="message message-reasoning">
-        <summary>{vi.chat.reasoning}</summary>
+        <summary>
+          <Sparkles size={12} aria-hidden="true" />
+          <span>{vi.chat.reasoning}</span>
+        </summary>
         <Markdown text={item.text} />
       </details>
     );
@@ -232,7 +257,7 @@ function ItemBody({
   }
   return (
     <div className="message message-assistant">
-      <span className="message-author">{vi.chat.assistant}</span>
+      <span className="message-author visually-hidden">{vi.chat.assistant}</span>
       <Markdown text={item.text} />
       {streaming && !item.complete ? (
         <span className="streaming-dot" aria-hidden="true" />
@@ -306,10 +331,19 @@ function LiveActivity({
         item?.tool !== undefined &&
         (item.tool.status === "pending" || item.tool.status === "running"),
     );
+  const activeCall = [...turn.calls].reverse().find((call) => !call.finished);
   let action: string = vi.chat.live.wait;
   if (running?.tool) {
     const summary = toolRowSummary(running.tool);
     action = vi.chat.live.actions[running.tool.kind](summary.target);
+  } else if (activeCall?.retry) {
+    const delaySecs = Math.max(1, Math.round(activeCall.retry.delayMs / 1000));
+    action = vi.chat.live.retrying(
+      activeCall.retry.reason,
+      activeCall.retry.attempt,
+      activeCall.retry.maxAttempts,
+      delaySecs,
+    );
   } else if (turn.itemIds.some((itemId) => items?.[itemId]?.kind === "assistant")) {
     action = vi.chat.live.respond;
   }
@@ -378,7 +412,10 @@ function TurnChanges({
 
   return (
     <div className="turn-changes" data-testid="turn-changes">
-      <span className="turn-changes-label">{vi.chat.turnChanges}</span>
+      <div className="turn-changes-head">
+        <span className="turn-changes-label">{vi.chat.turnChanges}</span>
+        <span className="muted">{vi.sessions.changes(files.length)}</span>
+      </div>
       <ul className="turn-change-files">
         {files.map((file) => (
           <li key={file.path} className="turn-change-file" data-path={file.path}>
@@ -505,9 +542,63 @@ function TurnView({
     ));
   }
 
+  let splitIndex = 0;
+  while (splitIndex < timeline.length) {
+    const node = timeline[splitIndex];
+    if (
+      node?.kind === "entry" &&
+      node.entry.kind === "single" &&
+      items?.[node.entry.itemId]?.kind === "user"
+    ) {
+      splitIndex += 1;
+      continue;
+    }
+    break;
+  }
+  const leadingUsers = timeline.slice(0, splitIndex);
+  const agentTimeline = timeline.slice(splitIndex);
+
+  function renderTimelineNode(node: (typeof timeline)[number]) {
+    if (node.kind === "hook") {
+      return <HookRanRow key={`hook-${node.seq}`} hook={node.hook} />;
+    }
+    const entry = node.entry;
+    if (entry.kind === "readGroup") {
+      return (
+        <ReadGroup
+          key={`group-${entry.itemIds[0]}`}
+          workspaceId={workspaceId}
+          sessionId={sessionId}
+          itemIds={entry.itemIds}
+        />
+      );
+    }
+    const isUser = items?.[entry.itemId]?.kind === "user";
+    return (
+      <div
+        key={entry.itemId}
+        className={`turn-item${isUser ? " turn-item-user" : ""}`}
+      >
+        <MessageItem
+          workspaceId={workspaceId}
+          sessionId={sessionId}
+          itemId={entry.itemId}
+          modelRef={turn?.modelRef}
+          streaming={entry.itemId === streamingItemId}
+        />
+        {permissionCards(entry.itemId)}
+      </div>
+    );
+  }
+
   return (
     <article className="turn" data-turn-id={turnId}>
+      {leadingUsers.map(renderTimelineNode)}
       <header className="turn-header" data-testid="turn-header">
+        <span className="turn-agent-badge" aria-hidden="true">
+          <Sparkles size={12} />
+        </span>
+        <span className="turn-agent-name">{vi.chat.assistant}</span>
         <span className="turn-model" title={header.title || undefined}>
           {header.label}
         </span>
@@ -522,57 +613,40 @@ function TurnView({
             {note.text}
           </span>
         ))}
-        {usage ? (
-          <span className="turn-tokens">
-            {vi.chat.tokensInOut(formatTokenCount(usage.input), formatTokenCount(usage.output))}
+        {usage || duration || stopReason ? (
+          <span className="turn-telemetry">
+            {usage ? (
+              <span className="turn-tokens">
+                {vi.chat.tokensInOut(formatTokenCount(usage.input), formatTokenCount(usage.output))}
+              </span>
+            ) : null}
+            {duration ? <span className="turn-duration">{duration}</span> : null}
+            {stopReason ? (
+              <span className="turn-stop" data-state={turn.state}>
+                {stopReason}
+              </span>
+            ) : null}
           </span>
         ) : null}
-        {duration ? <span className="turn-duration">{duration}</span> : null}
-        {stopReason ? <span className="turn-stop">{stopReason}</span> : null}
       </header>
-      {timeline.map((node) => {
-        if (node.kind === "hook") {
-          return <HookRanRow key={`hook-${node.seq}`} hook={node.hook} />;
-        }
-        const entry = node.entry;
-        if (entry.kind === "readGroup") {
-          return (
-            <ReadGroup
-              key={`group-${entry.itemIds[0]}`}
-              workspaceId={workspaceId}
-              sessionId={sessionId}
-              itemIds={entry.itemIds}
-            />
-          );
-        }
-        return (
-          <div key={entry.itemId} className="turn-item">
-            <MessageItem
-              workspaceId={workspaceId}
-              sessionId={sessionId}
-              itemId={entry.itemId}
-              modelRef={turn.modelRef}
-              streaming={entry.itemId === streamingItemId}
-            />
-            {permissionCards(entry.itemId)}
-          </div>
-        );
-      })}
-      {permissions
-        .filter(([requestId]) => !rendered.has(requestId))
-        .map(([requestId]) => (
-          <PendingPermissionCard key={requestId} sessionId={sessionId} requestId={requestId} />
-        ))}
-      {changesets.length > 0 ? (
-        <TurnChanges
-          workspaceId={workspaceId}
-          sessionId={sessionId}
-          turnId={turnId}
-          changesets={changesets}
-        />
-      ) : null}
-      {running ? <LiveActivity sessionId={sessionId} turn={turn} /> : null}
-      {showError ? <TurnError sessionId={sessionId} turn={turn} /> : null}
+      <div className="turn-agent-body">
+        {agentTimeline.map(renderTimelineNode)}
+        {permissions
+          .filter(([requestId]) => !rendered.has(requestId))
+          .map(([requestId]) => (
+            <PendingPermissionCard key={requestId} sessionId={sessionId} requestId={requestId} />
+          ))}
+        {changesets.length > 0 ? (
+          <TurnChanges
+            workspaceId={workspaceId}
+            sessionId={sessionId}
+            turnId={turnId}
+            changesets={changesets}
+          />
+        ) : null}
+        {running ? <LiveActivity sessionId={sessionId} turn={turn} /> : null}
+        {showError ? <TurnError sessionId={sessionId} turn={turn} /> : null}
+      </div>
     </article>
   );
 }
@@ -596,21 +670,107 @@ function ReadGroup({
         aria-expanded={expanded}
         onClick={() => setExpanded((value) => !value)}
       >
-        <FileText size={13} aria-hidden="true" />
-        <span>{vi.chat.readGroup(itemIds.length)}</span>
-        <ArrowDown size={13} aria-hidden="true" className={expanded ? "tool-caret is-open" : "tool-caret"} />
+        <span className="tool-status-icon tool-status-completed" aria-hidden="true">
+          <FileText size={12} />
+        </span>
+        <span className="tool-verb">{vi.chat.readGroup(itemIds.length)}</span>
+        {expanded ? (
+          <ChevronDown size={13} aria-hidden="true" className="tool-caret" />
+        ) : (
+          <ChevronRight size={13} aria-hidden="true" className="tool-caret" />
+        )}
       </button>
-      {expanded
-        ? itemIds.map((itemId) => (
+      {expanded ? (
+        <div className="tool-group-items">
+          {itemIds.map((itemId) => (
             <ReadGroupItem
               key={itemId}
               workspaceId={workspaceId}
               sessionId={sessionId}
               itemId={itemId}
             />
-          ))
-        : null}
+          ))}
+        </div>
+      ) : null}
     </div>
+  );
+}
+
+type SessionLayout = "workbench" | "chat";
+
+function ChatTopBar({
+  workspaceId,
+  sessionId,
+  turnCount,
+  layout,
+  onLayoutChange,
+}: {
+  workspaceId: string;
+  sessionId: string;
+  turnCount: number;
+  layout: SessionLayout;
+  onLayoutChange: (next: SessionLayout) => void;
+}) {
+  const summary = useWorkspaceStore((state) =>
+    state.workspaces[workspaceId]?.sessions.find((entry) => entry.session_id === sessionId),
+  );
+  const record = useSessionStore((state) => state.sessions[sessionId]);
+  const fallback: SessionSummary = {
+    session_id: sessionId,
+    workspace_id: workspaceId,
+    updated_ms: 0,
+  };
+  const title = sessionTitle(summary ?? fallback, record);
+  const status = sessionStatus(summary ?? fallback, record);
+  const mode = composerMode(record);
+  return (
+    <header className="chat-topbar" data-testid="chat-topbar">
+      <div className="chat-topbar-left">
+        <span
+          className={`session-status-dot session-status-${status}`}
+          title={statusLabel(status)}
+          aria-label={statusLabel(status)}
+          role="img"
+        />
+        <h2 className="chat-topbar-title" title={title}>
+          {title}
+        </h2>
+        {mode && mode !== "normal" ? (
+          <span className="chat-topbar-mode">{vi.planning.modes[mode]}</span>
+        ) : null}
+      </div>
+      <div className="chat-topbar-meta">
+        <div
+          className="chat-layout-switch"
+          role="group"
+          aria-label={workbenchText.layoutGroupLabel}
+        >
+          <button
+            type="button"
+            className={`chat-layout-btn${layout === "workbench" ? " is-active" : ""}`}
+            aria-pressed={layout === "workbench"}
+            data-testid="chat-layout-workbench"
+            onClick={() => onLayoutChange("workbench")}
+          >
+            <LayoutDashboard size={12} aria-hidden="true" />
+            <span>{workbenchText.layoutWorkbench}</span>
+          </button>
+          <button
+            type="button"
+            className={`chat-layout-btn${layout === "chat" ? " is-active" : ""}`}
+            aria-pressed={layout === "chat"}
+            data-testid="chat-layout-chat"
+            onClick={() => onLayoutChange("chat")}
+          >
+            <MessageSquare size={12} aria-hidden="true" />
+            <span>{workbenchText.layoutChat}</span>
+          </button>
+        </div>
+        {turnCount > 0 ? (
+          <span className="chat-topbar-pill">{vi.chat.turnCount(turnCount)}</span>
+        ) : null}
+      </div>
+    </header>
   );
 }
 
@@ -658,35 +818,25 @@ function ChatHistoryBar({
   );
 }
 
-export function ChatPanel({
+function ChatStream({
   workspaceId,
   sessionId,
+  turnKeys,
 }: {
   workspaceId: string;
   sessionId: string;
+  turnKeys: string;
 }) {
-  // A string selector keeps ChatPanel from re-rendering on every streamed chunk
-  // (turn records are cloned per update); only turn ids and start seqs matter here.
-  const turnKeys = useSessionStore(
-    (state) =>
-      state.sessions[sessionId]?.turns
-        .map((turn) => `${turn.turnId}\t${turn.startedSeq}`)
-        .join("\n") ?? "",
-  );
   const rewinds = useSessionStore((state) => state.sessions[sessionId]?.rewinds);
   const hookRuns = useSessionStore((state) => state.sessions[sessionId]?.hookRuns);
   const restoredFiles = useSessionStore((state) => state.sessions[sessionId]?.restoredFiles);
   const compacting = useSessionStore((state) => state.sessions[sessionId]?.compacting != null);
   const loadError = useSessionStore((state) => state.sessions[sessionId]?.loadError);
-  const todo = useSessionStore((state) => state.sessions[sessionId]?.todo);
   const hasMoreBefore = useSessionStore(
     (state) => state.sessions[sessionId]?.hasMoreBefore ?? false,
   );
   const loadingMore = useSessionStore(
     (state) => state.sessions[sessionId]?.loadingMore ?? false,
-  );
-  const streaming = useSessionStore(
-    (state) => state.sessions[sessionId]?.currentTurnId !== undefined,
   );
   const list = [
     ...(turnKeys.length === 0 ? [] : turnKeys.split("\n")).map((line) => {
@@ -710,17 +860,6 @@ export function ChatPanel({
   ].sort((left, right) => left.seq - right.seq);
   const scrollRef = useRef<HTMLDivElement | null>(null);
   const [following, setFollowing] = useState(true);
-
-  useEffect(() => {
-    try {
-      void useSessionStore
-        .getState()
-        .loadHistory(sessionId, historyLoader(activeHost(), sessionId), true)
-        .catch(() => {});
-    } catch {
-      // Runtime host is not ready yet; the tab is restored later.
-    }
-  }, [sessionId]);
 
   const virtualizer = useVirtualizer({
     count: list.length,
@@ -769,76 +908,169 @@ export function ChatPanel({
   }
 
   return (
-    <section className="chat-panel" aria-label={vi.chat.ariaLabel}>
+    <>
       <ChatHistoryBar
         sessionId={sessionId}
         hasMoreBefore={hasMoreBefore}
         loadingMore={loadingMore}
         loadError={loadError}
       />
-      <div className="chat-scroll" ref={scrollRef} onScroll={onScroll}>
-        {list.length === 0 ? (
-          <>
-            <p className="empty-state">{vi.chat.empty}</p>
-            {import.meta.env.DEV ? (
-              <button
-                type="button"
-                className="ghost small dev-stress"
-                data-testid="dev-stress"
-                onClick={() => void stress()}
-              >
-                {vi.chat.devStress}
-              </button>
-            ) : null}
-          </>
-        ) : (
-          <div className="chat-virtual" style={{ height: totalSize }}>
-            {virtualizer.getVirtualItems().map((row) => {
-              const entry = list[row.index];
-              if (!entry) return null;
-              return (
-                <div
-                  key={row.key}
-                  data-index={row.index}
-                  ref={virtualizer.measureElement}
-                  className="chat-virtual-row"
-                  style={{ transform: `translateY(${row.start}px)` }}
+      <div className="chat-stage">
+        <div className="chat-scroll" ref={scrollRef} onScroll={onScroll}>
+          {list.length === 0 ? (
+            <div className="chat-empty">
+              <WindMark className="chat-empty-mark" />
+              <h3>{vi.app.title}</h3>
+              <p className="empty-state">{vi.chat.empty}</p>
+              <span className="chat-empty-hint">{vi.chat.composerHint}</span>
+              {import.meta.env.DEV ? (
+                <button
+                  type="button"
+                  className="ghost small dev-stress"
+                  data-testid="dev-stress"
+                  onClick={() => void stress()}
                 >
-                  {entry.kind === "turn" ? (
-                    <TurnView workspaceId={workspaceId} sessionId={sessionId} turnId={entry.turnId} />
-                  ) : entry.kind === "hook" ? (
-                    <HookRanRow hook={entry.update} />
-                  ) : (
-                    <p className="checkpoint-notice" role="status">
-                      {vi.checkpoints.rewound(entry.update.checkpoint_id, vi.checkpoints.scope[entry.update.scope])}
-                      {entry.update.rescue_checkpoint_id ? ` ${vi.checkpoints.rescue(entry.update.rescue_checkpoint_id)}` : ""}
-                    </p>
-                  )}
-                </div>
-              );
-            })}
-          </div>
-        )}
-        {restoredFiles ? (
-          <p className="checkpoint-notice" role="status">
-            {vi.checkpoints.restored(restoredFiles.checkpointId)} {vi.checkpoints.rescue(restoredFiles.rescueId)}
-          </p>
+                  {vi.chat.devStress}
+                </button>
+              ) : null}
+            </div>
+          ) : (
+            <div className="chat-virtual" style={{ height: totalSize }}>
+              {virtualizer.getVirtualItems().map((row) => {
+                const entry = list[row.index];
+                if (!entry) return null;
+                return (
+                  <div
+                    key={row.key}
+                    data-index={row.index}
+                    ref={virtualizer.measureElement}
+                    className="chat-virtual-row"
+                    style={{ transform: `translateY(${row.start}px)` }}
+                  >
+                    {entry.kind === "turn" ? (
+                      <TurnView workspaceId={workspaceId} sessionId={sessionId} turnId={entry.turnId} />
+                    ) : entry.kind === "hook" ? (
+                      <HookRanRow hook={entry.update} />
+                    ) : (
+                      <p className="checkpoint-notice" role="status">
+                        {vi.checkpoints.rewound(entry.update.checkpoint_id, vi.checkpoints.scope[entry.update.scope])}
+                        {entry.update.rescue_checkpoint_id ? ` ${vi.checkpoints.rescue(entry.update.rescue_checkpoint_id)}` : ""}
+                      </p>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+          )}
+          {restoredFiles ? (
+            <p className="checkpoint-notice" role="status">
+              {vi.checkpoints.restored(restoredFiles.checkpointId)} {vi.checkpoints.rescue(restoredFiles.rescueId)}
+            </p>
+          ) : null}
+          {compacting ? <div className="compaction-indicator">{vi.chat.compaction}</div> : null}
+        </div>
+        {!following && list.length > 0 ? (
+          <button
+            type="button"
+            className="jump-bottom"
+            data-testid="jump-bottom"
+            onClick={jumpToBottom}
+          >
+            <ArrowDown size={14} aria-hidden="true" />
+            {vi.chat.scrollToBottom}
+          </button>
         ) : null}
-        {compacting ? <div className="compaction-indicator">{vi.chat.compaction}</div> : null}
       </div>
-      {!following && list.length > 0 ? (
-        <button
-          type="button"
-          className="jump-bottom"
-          data-testid="jump-bottom"
-          onClick={jumpToBottom}
-        >
-          <ArrowDown size={14} aria-hidden="true" />
-          {vi.chat.scrollToBottom}
-        </button>
-      ) : null}
-      {todo && todo.length > 0 && streaming ? <TodoList items={todo} /> : null}
-      <Composer sessionId={sessionId} workspaceId={workspaceId} />
+    </>
+  );
+}
+
+export function ChatPanel({
+  workspaceId,
+  sessionId,
+  active = true,
+}: {
+  workspaceId: string;
+  sessionId: string;
+  active?: boolean;
+}) {
+  // A string selector keeps ChatPanel from re-rendering on every streamed chunk
+  // (turn records are cloned per update); only turn ids and start seqs matter here.
+  const turnKeys = useSessionStore(
+    (state) =>
+      state.sessions[sessionId]?.turns
+        .map((turn) => `${turn.turnId}\t${turn.startedSeq}`)
+        .join("\n") ?? "",
+  );
+  const mode = useSessionStore((state) => composerMode(state.sessions[sessionId]));
+  const todo = useSessionStore((state) => state.sessions[sessionId]?.todo);
+  const streaming = useSessionStore(
+    (state) => state.sessions[sessionId]?.currentTurnId !== undefined,
+  );
+  const vmStatusHook = useVmStatus(active ? sessionId : null);
+  const hasVm =
+    vmStatusHook.status !== undefined && vmStatusHook.status.state !== "not_created";
+  const [layoutOverride, setLayoutOverride] = useState<SessionLayout | undefined>(undefined);
+
+  useEffect(() => {
+    setLayoutOverride(undefined);
+  }, [sessionId]);
+
+  useEffect(() => {
+    try {
+      void useSessionStore
+        .getState()
+        .loadHistory(sessionId, historyLoader(activeHost(), sessionId), true)
+        .catch(() => {});
+    } catch {
+      // Runtime host is not ready yet; the tab is restored later.
+    }
+  }, [sessionId]);
+
+  const layout: SessionLayout =
+    layoutOverride ?? (mode === "autonomous" || hasVm ? "workbench" : "chat");
+  const turnCount = turnKeys.length === 0 ? 0 : turnKeys.split("\n").length;
+
+  return (
+    <section
+      className={`chat-panel${layout === "workbench" ? " is-workbench" : ""}`}
+      aria-label={vi.chat.ariaLabel}
+    >
+      <ChatTopBar
+        workspaceId={workspaceId}
+        sessionId={sessionId}
+        turnCount={turnCount}
+        layout={layout}
+        onLayoutChange={setLayoutOverride}
+      />
+      {layout === "workbench" ? (
+        <SessionWorkbench
+          workspaceId={workspaceId}
+          sessionId={sessionId}
+          active={active}
+          turnCount={turnCount}
+          vmStatusHook={vmStatusHook}
+          renderChatStream={() => (
+            <ChatStream
+              workspaceId={workspaceId}
+              sessionId={sessionId}
+              turnKeys={turnKeys}
+            />
+          )}
+        />
+      ) : (
+        <>
+          <ChatStream
+            workspaceId={workspaceId}
+            sessionId={sessionId}
+            turnKeys={turnKeys}
+          />
+          <div className="chat-dock">
+            {todo && todo.length > 0 && streaming ? <TodoList items={todo} /> : null}
+            <Composer sessionId={sessionId} workspaceId={workspaceId} />
+          </div>
+        </>
+      )}
     </section>
   );
 }

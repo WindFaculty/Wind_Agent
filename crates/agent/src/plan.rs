@@ -646,29 +646,33 @@ pub fn parse_tasks_md(content: &str) -> ParsedTasks {
         });
     }
 
-    // Fixed-point dependency satisfaction: a checked task becomes Done only when
-    // every task ID in its `depends_on` is Done.
+    // Propagate completion only along outgoing edges. Missing dependencies
+    // and cycles never reach zero. Keep file order when emitting the result.
     let mut done_flags = vec![false; raw_tasks.len()];
-    let mut changed = true;
-    while changed {
-        changed = false;
-        let done_ids: HashSet<&str> = raw_tasks
-            .iter()
-            .enumerate()
-            .filter(|(idx, _)| done_flags[*idx])
-            .map(|(_, task)| task.id.as_str())
-            .collect();
-        for (idx, task) in raw_tasks.iter().enumerate() {
-            if !task.checked || done_flags[idx] {
-                continue;
-            }
-            if task
-                .depends_on
-                .iter()
-                .all(|dep| done_ids.contains(dep.as_str()))
-            {
-                done_flags[idx] = true;
-                changed = true;
+    let mut remaining = vec![0; raw_tasks.len()];
+    let mut dependents: HashMap<&str, Vec<usize>> = HashMap::new();
+    let mut ready = Vec::new();
+    for (idx, task) in raw_tasks.iter().enumerate() {
+        if !task.checked {
+            continue;
+        }
+        remaining[idx] = task.depends_on.len();
+        if remaining[idx] == 0 {
+            ready.push(idx);
+        }
+        for dep in &task.depends_on {
+            dependents.entry(dep).or_default().push(idx);
+        }
+    }
+    while let Some(idx) = ready.pop() {
+        done_flags[idx] = true;
+        // Each ID releases its edges only once, even in a file with repeated IDs.
+        if let Some(children) = dependents.remove(raw_tasks[idx].id.as_str()) {
+            for child in children {
+                remaining[child] -= 1;
+                if remaining[child] == 0 {
+                    ready.push(child);
+                }
             }
         }
     }
@@ -1023,6 +1027,33 @@ mod tests {
         fs::create_dir_all(ws.root().join(".windagent/specs").join(&first)).expect("mkdir");
         let second = derive_spec_id(&ws, "# Chế độ Plan & Spec\n\nChi tiết");
         assert_eq!(second, "che-do-plan-spec-2");
+    }
+
+    #[test]
+    fn checked_tasks_resolve_forward_edges_but_cycles_and_missing_ids_stay_blocked() {
+        let parsed = parse_tasks_md(
+            "- [x] T1 Join (depends: T2, T3, T3)\n\
+             - [x] T2 Left (depends: T4)\n\
+             - [x] T3 Right (depends: T4)\n\
+             - [x] T4 Root\n\
+             - [x] T5 Cycle (depends: T6)\n\
+             - [x] T6 Cycle (depends: T5)\n\
+             - [x] T7 Unknown (depends: T99)\n\
+             - [x] T8 Child (depends: T7)\n\
+             - [x] T9 Self (depends: T9)",
+        );
+        assert_eq!(parsed.tasks.len(), 9);
+        assert!(
+            parsed.tasks[..4]
+                .iter()
+                .all(|task| task.status == SpecTaskStatus::Done)
+        );
+        assert_eq!(parsed.blocked_ids, ["T5", "T6", "T7", "T8", "T9"]);
+        assert!(
+            parsed.tasks[4..]
+                .iter()
+                .all(|task| task.blocked && task.status == SpecTaskStatus::Pending)
+        );
     }
 
     #[test]

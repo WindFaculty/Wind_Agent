@@ -43,8 +43,10 @@ notify-debouncer-full = "=0.7.0"
 percent-encoding = "=2.3.2"
 regex = "=1.13.2"
 reqwest = { version = "=0.12.28", default-features = false, features = ["json", "rustls-tls", "stream"] }
+reqwest13 = { package = "reqwest", version = "=0.13.5", default-features = false, features = ["json", "rustls", "stream"] }
 rmcp = { version = "=3.12.1", default-features = false, features = ["client", "transport-async-rw", "transport-streamable-http-client-reqwest", "reqwest", "auth"] }
 rusqlite = { version = "=0.43.0", features = ["bundled"] }
+rustls = { version = "=0.23.48", default-features = false, features = ["aws_lc_rs"] }
 schemars = { version = "=1.2.3", features = ["derive"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"

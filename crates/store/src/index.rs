@@ -231,6 +231,27 @@ pub struct UsageDetailRow {
     pub calls: u64,
 }
 
+/// One persisted row from `model_calls`, ordered newest-first for API call logs.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ModelCallRow {
+    pub call_id: String,
+    pub session_id: String,
+    pub turn_id: Option<String>,
+    pub provider_id: String,
+    pub model_id: String,
+    pub protocol: String,
+    pub started: i64,
+    pub first_byte_ms: Option<u64>,
+    pub ended: Option<i64>,
+    pub input_tokens: Option<u64>,
+    pub output_tokens: Option<u64>,
+    pub reasoning_tokens: Option<u64>,
+    pub cache_read_tokens: Option<u64>,
+    pub cache_write_tokens: Option<u64>,
+    pub error: Option<String>,
+    pub source: String,
+}
+
 /// One file in a change set, as stored by the projection.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ChangeSetFileRow {
@@ -1170,6 +1191,93 @@ impl IndexReader {
         collect(rows)
     }
 
+    /// Recent rows from `model_calls` in `[from, to)`, optionally filtered by
+    /// `provider_id` and `only_errors`, ordered newest-first.
+    pub fn model_calls(
+        &self,
+        from: i64,
+        to: i64,
+        provider_id: Option<&str>,
+        only_errors: bool,
+        limit: usize,
+    ) -> Result<(Vec<ModelCallRow>, u64, u64)> {
+        let limit_i64 = i64::try_from(limit).unwrap_or(i64::MAX);
+        let (total, error_count): (i64, i64) = match provider_id {
+            Some(provider) => self.conn.query_row(
+                "SELECT COUNT(*), COALESCE(SUM(CASE WHEN error IS NOT NULL AND error != '' THEN 1 ELSE 0 END), 0) \
+                 FROM model_calls WHERE started >= ?1 AND started < ?2 AND provider_id = ?3",
+                params![from, to, provider],
+                |row| Ok((row.get(0)?, row.get(1)?)),
+            )?,
+            None => self.conn.query_row(
+                "SELECT COUNT(*), COALESCE(SUM(CASE WHEN error IS NOT NULL AND error != '' THEN 1 ELSE 0 END), 0) \
+                 FROM model_calls WHERE started >= ?1 AND started < ?2",
+                params![from, to],
+                |row| Ok((row.get(0)?, row.get(1)?)),
+            )?,
+        };
+        let error_filter = if only_errors {
+            " AND error IS NOT NULL AND error != ''"
+        } else {
+            ""
+        };
+        let rows = match provider_id {
+            Some(provider) => {
+                let sql = format!(
+                    "SELECT call_id, session_id, turn_id, provider_id, model_id, protocol, \
+                     started, first_byte_ms, ended, input_tokens, output_tokens, \
+                     reasoning_tokens, cache_read_tokens, cache_write_tokens, error, source \
+                     FROM model_calls WHERE started >= ?1 AND started < ?2 AND provider_id = ?3{error_filter} \
+                     ORDER BY started DESC, call_id DESC LIMIT ?4"
+                );
+                let mut statement = self.conn.prepare(&sql)?;
+                let mapped = statement.query_map(
+                    params![from, to, provider, limit_i64],
+                    model_call_from_row,
+                )?;
+                collect(mapped)?
+            }
+            None => {
+                let sql = format!(
+                    "SELECT call_id, session_id, turn_id, provider_id, model_id, protocol, \
+                     started, first_byte_ms, ended, input_tokens, output_tokens, \
+                     reasoning_tokens, cache_read_tokens, cache_write_tokens, error, source \
+                     FROM model_calls WHERE started >= ?1 AND started < ?2{error_filter} \
+                     ORDER BY started DESC, call_id DESC LIMIT ?3"
+                );
+                let mut statement = self.conn.prepare(&sql)?;
+                let mapped =
+                    statement.query_map(params![from, to, limit_i64], model_call_from_row)?;
+                collect(mapped)?
+            }
+        };
+        Ok((
+            rows,
+            total.max(0) as u64,
+            error_count.max(0) as u64,
+        ))
+    }
+
+    /// Returns the subset of `call_ids` that are already present in `model_calls`.
+    pub fn existing_model_call_ids(
+        &self,
+        call_ids: &[String],
+    ) -> Result<std::collections::HashSet<String>> {
+        let mut found = std::collections::HashSet::new();
+        if call_ids.is_empty() {
+            return Ok(found);
+        }
+        let mut statement = self
+            .conn
+            .prepare("SELECT 1 FROM model_calls WHERE call_id = ?1 LIMIT 1")?;
+        for id in call_ids {
+            if statement.exists([id.as_str()])? {
+                found.insert(id.clone());
+            }
+        }
+        Ok(found)
+    }
+
     pub fn workspaces(&self) -> Result<Vec<WorkspaceInfo>> {
         let mut statement = self.conn.prepare(
             "SELECT id, root, name, storage_mode, last_opened FROM workspaces \
@@ -1186,6 +1294,32 @@ impl IndexReader {
         })?;
         collect(rows)
     }
+}
+
+fn model_call_from_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<ModelCallRow> {
+    let opt_u64 = |idx: usize| -> rusqlite::Result<Option<u64>> {
+        Ok(row
+            .get::<_, Option<i64>>(idx)?
+            .map(|value| value.max(0) as u64))
+    };
+    Ok(ModelCallRow {
+        call_id: row.get(0)?,
+        session_id: row.get(1)?,
+        turn_id: row.get(2)?,
+        provider_id: row.get(3)?,
+        model_id: row.get(4)?,
+        protocol: row.get(5)?,
+        started: row.get(6)?,
+        first_byte_ms: opt_u64(7)?,
+        ended: row.get(8)?,
+        input_tokens: opt_u64(9)?,
+        output_tokens: opt_u64(10)?,
+        reasoning_tokens: opt_u64(11)?,
+        cache_read_tokens: opt_u64(12)?,
+        cache_write_tokens: opt_u64(13)?,
+        error: row.get(14)?,
+        source: row.get(15)?,
+    })
 }
 
 fn change_set_from_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<ChangeSetRow> {

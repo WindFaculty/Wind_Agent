@@ -187,6 +187,20 @@ pub enum SessionUpdate {
         model_id: ModelId,
         protocol: Protocol,
     },
+    ModelCallRetrying {
+        call_id: CallId,
+        provider_id: ProviderId,
+        model_id: ModelId,
+        attempt: SafeU64,
+        #[serde(
+            default,
+            skip_serializing_if = "Option::is_none",
+            deserialize_with = "optional::deserialize"
+        )]
+        max_attempts: Option<SafeU64>,
+        delay_ms: SafeU64,
+        reason: String,
+    },
     ModelCallFinished {
         call_id: CallId,
         #[serde(

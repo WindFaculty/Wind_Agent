@@ -62,7 +62,10 @@ pub fn validate_mcp_url_syntax(raw_url: &str) -> Result<reqwest::Url, String> {
 
 /// Validates URL syntax AND resolves the host to verify no private, link-local
 /// (including `169.254.0.0/16` metadata) or reserved IP is targeted (SEC-G5-008).
-pub fn validate_mcp_url_for_connect(raw_url: &str) -> Result<reqwest::Url, String> {
+/// Returns the resolved addresses so callers can pin the connection to them.
+pub fn resolve_mcp_url_for_connect(
+    raw_url: &str,
+) -> Result<(reqwest::Url, Vec<IpAddr>), String> {
     let url = validate_mcp_url_syntax(raw_url)?;
     let host = url
         .host_str()
@@ -74,7 +77,7 @@ pub fn validate_mcp_url_for_connect(raw_url: &str) -> Result<reqwest::Url, Strin
     let bare = host.trim_start_matches('[').trim_end_matches(']');
     if let Ok(ip) = bare.parse::<IpAddr>() {
         check_resolved_ip(ip, loopback)?;
-        return Ok(url);
+        return Ok((url, vec![ip]));
     }
     let addrs: Vec<IpAddr> = (bare, port)
         .to_socket_addrs()
@@ -86,10 +89,15 @@ pub fn validate_mcp_url_for_connect(raw_url: &str) -> Result<reqwest::Url, Strin
             "Không tìm thấy địa chỉ IP cho máy chủ MCP '{host}'"
         ));
     }
-    for ip in addrs {
-        check_resolved_ip(ip, loopback)?;
+    for ip in &addrs {
+        check_resolved_ip(*ip, loopback)?;
     }
-    Ok(url)
+    Ok((url, addrs))
+}
+
+/// Validates URL syntax and resolved addresses without returning them.
+pub fn validate_mcp_url_for_connect(raw_url: &str) -> Result<reqwest::Url, String> {
+    resolve_mcp_url_for_connect(raw_url).map(|(url, _)| url)
 }
 
 fn check_resolved_ip(ip: IpAddr, explicit_loopback: bool) -> Result<(), String> {

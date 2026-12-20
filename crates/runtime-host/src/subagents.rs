@@ -202,6 +202,7 @@ impl HostSubagents {
             log_dir,
             Some(main_workspace_id.clone()),
             request.mode,
+            parent.company_context().map(|ctx| ctx.as_ref().clone()),
         )
         .await
         {
@@ -216,14 +217,6 @@ impl HostSubagents {
         if let Some(options) = parent.background_options() {
             actor.session.set_background_options(options);
         }
-        // Company children run under the parent's profile snapshot
-        // (Phase 2): same pack, same ACP allowlist.
-        if let Some(company_ctx) = parent.company_context() {
-            actor
-                .session
-                .set_company_context(company_ctx.as_ref().clone());
-        }
-        state.register_session(Arc::clone(&actor));
         // G6: sub-agent chạy trong cùng máy ảo với phiên cha (ADR-G6-001).
         // Lưu ý đợt V2: isolation Worktree chưa có bản guest riêng — con vẫn
         // dùng chung /tmp/work của cha (guest_cwd rơi về mặc định). Chế độ Plan
@@ -263,6 +256,13 @@ impl HostSubagents {
             actor.session.set_max_steps(steps.max(1));
         }
         let _ = actor.session.set_tools(registry);
+        if let Ok(parent_rules) = parent.rules() {
+            let mut child_rules = actor.session.rules().unwrap_or_default();
+            child_rules.deny_path_globs = parent_rules.deny_path_globs;
+            child_rules.deny_command_prefixes = parent_rules.deny_command_prefixes;
+            let _ = actor.session.set_rules(child_rules);
+        }
+        state.register_session(Arc::clone(&actor));
         let child_id = actor.session.id().clone();
         let label = agent_label(&request.target);
         parent
@@ -577,7 +577,12 @@ impl HostSubagents {
                         .map(|reference| reference.model_id.as_str().to_string()),
                     None => None,
                 },
-                background: None,
+                background: actor.session.is_background().then(|| {
+                    windagent_agent::external::AcpBackground {
+                        agent_id: name.to_string(),
+                        declared: actor.session.background_agent_declared(name),
+                    }
+                }),
             },
             acp,
             loopback: loopback_config,

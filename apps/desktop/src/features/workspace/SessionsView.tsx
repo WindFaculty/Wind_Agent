@@ -1,4 +1,4 @@
-import { Pencil, Play, Trash2 } from "lucide-react";
+import { Pencil, Play, Plus, Search, Trash2 } from "lucide-react";
 import { useEffect, useState, type FormEvent } from "react";
 import type { SessionSummary } from "../../generated/protocol";
 import { vi } from "../../i18n/vi";
@@ -19,7 +19,7 @@ import {
 } from "./sessionGroups";
 import { useHostStore } from "../../state/hostStore";
 import { selectReviewSummaries, useReviewStore } from "../../state/reviewStore";
-import { selectSession } from "../../state/runtime";
+import { createSession, selectSession } from "../../state/runtime";
 import { useSessionStore } from "../../state/sessionStore";
 import { useWorkspaceStore } from "../../state/workspaceStore";
 
@@ -43,6 +43,7 @@ export function SessionsView({ workspaceId }: { workspaceId: string }) {
   const [renamingId, setRenamingId] = useState<string | null>(null);
   const [renameDraft, setRenameDraft] = useState("");
   const [deletingId, setDeletingId] = useState<string | null>(null);
+  const [creating, setCreating] = useState(false);
 
   useEffect(() => {
     if (search.trim().length === 0 && workspace?.sessions !== undefined) {
@@ -72,6 +73,18 @@ export function SessionsView({ workspaceId }: { workspaceId: string }) {
       summary.session_id,
       (changesBySession.get(summary.session_id) ?? 0) + 1,
     );
+  }
+
+  async function startNew() {
+    setCreating(true);
+    setError(null);
+    try {
+      await createSession(workspaceId);
+    } catch {
+      setError(vi.workspace.newSessionFailed);
+    } finally {
+      setCreating(false);
+    }
   }
 
   async function open(session: SessionSummary) {
@@ -152,15 +165,28 @@ export function SessionsView({ workspaceId }: { workspaceId: string }) {
       aria-label={vi.sessions.ariaLabel}
       data-testid="sessions-view"
     >
-      <label className="tree-filter">
-        <span className="visually-hidden">{vi.sessions.search}</span>
-        <input
-          type="search"
-          value={search}
-          placeholder={vi.sessions.searchPlaceholder}
-          onChange={(event) => setSearch(event.target.value)}
-        />
-      </label>
+      <div className="sessions-toolbar">
+        <button
+          type="button"
+          className="sessions-new-btn"
+          data-testid="sidebar-new-session"
+          disabled={creating}
+          onClick={() => void startNew()}
+        >
+          <Plus size={15} aria-hidden="true" />
+          <span>{vi.tabs.newSession}</span>
+        </button>
+        <label className="tree-filter">
+          <span className="visually-hidden">{vi.sessions.search}</span>
+          <Search size={14} aria-hidden="true" />
+          <input
+            type="search"
+            value={search}
+            placeholder={vi.sessions.searchPlaceholder}
+            onChange={(event) => setSearch(event.target.value)}
+          />
+        </label>
+      </div>
       {error ? <p className="error-text">{error}</p> : null}
       {sessions.length === 0 ? (
         (() => {
@@ -176,13 +202,13 @@ export function SessionsView({ workspaceId }: { workspaceId: string }) {
                 : null;
           if (loadingText) {
             return (
-              <p className="muted" data-testid="sessions-loading" role="status">
+              <p className="sessions-empty" data-testid="sessions-loading" role="status">
                 {loadingText}
               </p>
             );
           }
           return (
-            <p className="muted">
+            <p className="sessions-empty">
               {search.trim().length === 0 ? vi.sessions.noSessions : vi.sessions.noResults}
             </p>
           );
@@ -191,7 +217,10 @@ export function SessionsView({ workspaceId }: { workspaceId: string }) {
         <div role="tree" aria-label={vi.sessions.ariaLabel} className="session-tree">
           {groups.map((group) => (
             <div key={group.key} className="session-group">
-              <h4 className="session-group-title">{group.label}</h4>
+              <div className="session-group-head">
+                <h4 className="session-group-title">{group.label}</h4>
+                <span className="session-group-count">{group.rows.length}</span>
+              </div>
               {group.rows.map((row) => {
                 const session = row.session;
                 const status = sessionStatus(session, records[session.session_id]);
@@ -200,7 +229,7 @@ export function SessionsView({ workspaceId }: { workspaceId: string }) {
                   <div
                     key={session.session_id}
                     className={`session-row${session.session_id === activeSession ? " is-active" : ""}${deletingId === session.session_id ? " is-confirming" : ""}`}
-                    style={{ paddingLeft: `${row.depth * 14}px` }}
+                    style={row.depth > 0 ? { paddingLeft: `${row.depth * 14}px` } : undefined}
                   >
                     {renamingId === session.session_id ? (
                       <form
@@ -244,8 +273,12 @@ export function SessionsView({ workspaceId }: { workspaceId: string }) {
                             {sessionTitle(session, records[session.session_id])}
                           </span>
                           <span className="session-meta">
-                            {statusLabel(status)} · {relativeTime(Number(session.updated_ms), Date.now())}
-                            {changes > 0 ? ` · ${vi.sessions.changes(changes)}` : ""}
+                            <span className="session-meta-text">
+                              {statusLabel(status)} · {relativeTime(Number(session.updated_ms), Date.now())}
+                            </span>
+                            {changes > 0 ? (
+                              <span className="session-changes-pill">{vi.sessions.changes(changes)}</span>
+                            ) : null}
                           </span>
                         </button>
                         <span className="session-actions">

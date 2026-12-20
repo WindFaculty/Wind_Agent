@@ -289,7 +289,11 @@ function CentreGroupView({
             data-testid="centre-tab-panel"
             hidden={active?.id !== tab.id}
           >
-            <ChatPanel workspaceId={workspaceId} sessionId={tab.ref as string} />
+            <ChatPanel
+              workspaceId={workspaceId}
+              sessionId={tab.ref as string}
+              active={active?.id === tab.id}
+            />
           </div>
         ))}
         {editorOpen ? (

@@ -239,7 +239,7 @@ fn render_search(hash: &Sha256Hex, text: &str, term: &str, limit_bytes: u64) -> 
 fn wrap_untrusted(hash: &Sha256Hex, body: &str) -> String {
     // Same escaping as the loop's wrap_untrusted: content must not be able
     // to close its own untrusted block.
-    let escaped = body.replace("</untrusted>", "&lt;/untrusted&gt;");
+    let escaped = super::escape_untrusted_close(body);
     format!("<untrusted source=\"artifact\" ref=\"{hash}\">\n{escaped}\n</untrusted>")
 }
 

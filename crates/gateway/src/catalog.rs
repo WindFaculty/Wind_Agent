@@ -331,7 +331,9 @@ impl ModelCatalog {
                     max_output_tokens: model.max_output_tokens,
                     supports_tools: model.supports_tools,
                     supports_reasoning: model.supports_reasoning,
-                    has_key: provider.auth == AuthKind::None || credentials.exists(provider_id),
+                    has_key: provider_id.as_str() == crate::CODEX_PROVIDER_ID
+                        || provider.auth == AuthKind::None
+                        || credentials.exists(provider_id),
                     free,
                     local: provider.protocol == Protocol::Ollama,
                     price: model.price.clone(),
@@ -372,6 +374,25 @@ impl ModelCatalog {
         self.models.retain(|(id, _), _| id != provider_id);
         self.user_models.retain(|(id, _), _| id != provider_id);
         self.save()
+    }
+
+    /// Codex models belong to the current signed-in account only.
+    pub(crate) fn replace_codex(
+        &mut self,
+        models: Vec<CatalogModel>,
+    ) -> Result<usize, CatalogError> {
+        let count = models.len();
+        for table in [&mut self.models, &mut self.user_models] {
+            table.retain(|(id, _), _| id.as_str() != crate::CODEX_PROVIDER_ID);
+            for model in &models {
+                table.insert(
+                    (model.provider_id.clone(), model.model_id.clone()),
+                    model.clone(),
+                );
+            }
+        }
+        self.save()?;
+        Ok(count)
     }
 
     /// Refreshes one provider's model ids and readable context sizes. Only the

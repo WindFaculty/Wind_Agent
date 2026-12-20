@@ -749,6 +749,10 @@ impl Client {
             .session
             .ask_user(
                 "spawn_agent",
+                &windagent_policy::Action::SpawnAgent {
+                    kind: windagent_policy::AgentKind::External(ctx.agent.clone()),
+                    first_use_in_session: false,
+                },
                 params,
                 &ToolCallId::from(tool_call_id),
                 &ctx.turn_id,
@@ -775,15 +779,37 @@ impl Client {
         if !self.approve(&action, params, ctx).await? {
             return Err("Người dùng từ chối đọc tệp.".to_string());
         }
-        let resolved = windagent_workspace::paths::resolve(&ctx.workspace, path, None)
-            .map_err(|error| error.to_string())?;
+        let approval = match &action {
+            windagent_policy::Action::ReadFile { facts, .. } if !facts.inside_workspace => {
+                let candidate = std::path::Path::new(path);
+                let candidate = if candidate.is_absolute() {
+                    candidate.to_path_buf()
+                } else {
+                    ctx.workspace.root().join(candidate)
+                };
+                Some(
+                    windagent_workspace::paths::OutsideApproval::new(&candidate)
+                        .map_err(|error| error.to_string())?,
+                )
+            }
+            _ => None,
+        };
+        let resolved =
+            windagent_workspace::paths::resolve(&ctx.workspace, path, approval.as_ref())
+                .map_err(|error| error.to_string())?;
         let read = windagent_workspace::read::read_text(&ctx.workspace, &resolved)
             .map_err(|error| error.to_string())?;
         let windagent_workspace::read::ReadResult::Text(text) = read else {
             return Err("Tệp nhị phân không đọc được qua ACP.".to_string());
         };
         let lines: Vec<&str> = text.text.split('\n').collect();
-        let start = params.get("line").and_then(Value::as_u64).unwrap_or(0) as usize;
+        // ACP `line` is 1-based; default to the first line.
+        let start = params
+            .get("line")
+            .and_then(Value::as_u64)
+            .unwrap_or(1)
+            .max(1) as usize
+            - 1;
         let limit = params
             .get("limit")
             .and_then(Value::as_u64)
@@ -864,12 +890,13 @@ impl Client {
         params: &Value,
         ctx: &ExternalContext,
     ) -> Result<bool, String> {
+        let call_id = ToolCallId::from(format!("acp-fs-{}", uuid::Uuid::new_v4()));
         let outcome = ctx
             .session
             .approve_action(
                 "spawn_agent",
                 params,
-                &ToolCallId::from("acp-fs"),
+                &call_id,
                 &ctx.turn_id,
                 action,
                 &ctx.cancel,

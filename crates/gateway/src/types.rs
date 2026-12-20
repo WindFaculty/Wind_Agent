@@ -160,6 +160,15 @@ pub enum ModelEvent {
         to: ModelRef,
         cause: RerouteCause,
     },
+    /// The scheduler is waiting before retrying the same candidate after a
+    /// pre-first-byte transient failure (timeout, 429, 5xx, network).
+    Retrying {
+        model: ModelRef,
+        attempt: u32,
+        max_attempts: Option<u32>,
+        delay_ms: u64,
+        reason: String,
+    },
     Started {
         provider_request_id: Option<String>,
         model_actual: Option<String>,

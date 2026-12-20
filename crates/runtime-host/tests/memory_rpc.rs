@@ -213,6 +213,8 @@ fn update_memory_settings(host: &mut HostProcess, default_model: Value, memory: 
     let current = host.request("settings/get", json!({}));
     assert!(current.get("error").is_none(), "{current}");
     let mut settings = current["result"]["settings"].clone();
+    // Explicitly enable the two unpriced loopback fixtures for this test profile.
+    settings["enabled_paid_models"] = json!([default_model, memory["model"]]);
     settings["default_model"] = default_model;
     settings["memory"] = memory;
     let res = host.request("settings/update", json!({ "settings": settings }));

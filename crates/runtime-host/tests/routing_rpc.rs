@@ -170,6 +170,11 @@ fn usage_summary_prices_model_groups_from_the_price_table() {
     );
     let workspace_id = host.open_workspace(workspace.path());
     let session_id = host.new_session(&workspace_id, "mock");
+    // A priced fixture, like an API model, requires explicit opt-in.
+    let mut settings = host.request("settings/get", json!({}))["result"]["settings"].clone();
+    settings["enabled_paid_models"] = json!([{ "provider_id": "mock", "model_id": "mock" }]);
+    let saved = host.request("settings/update", json!({ "settings": settings }));
+    assert!(saved.get("error").is_none(), "{saved}");
     host.prompt(&session_id, "Chào.");
     host.wait_for_turn_completed(&session_id, Duration::from_secs(60));
 
@@ -386,6 +391,7 @@ fn ollama_status_pull_and_auto_model_work_over_rpc() {
     );
     let mut settings = host.request("settings/get", json!({}))["result"]["settings"].clone();
     settings["default_model"] = json!({ "provider_id": "auto", "model_id": "auto" });
+    settings["enabled_paid_models"] = json!([{ "provider_id": "mock", "model_id": "mock" }]);
     settings["auto_model"] = json!({
         "deadline_ms": 400,
         "tiers": {
@@ -436,4 +442,77 @@ fn ollama_status_pull_and_auto_model_work_over_rpc() {
 
     assert_eq!(host.shutdown().code(), Some(0));
     server_handle.abort();
+}
+
+#[test]
+fn usage_calls_lists_recent_api_calls_and_error_details() {
+    let mock = MockProvider::start(vec![MockStep::Text("ok".to_string())]);
+    let profile = ProfileFixture::new();
+    profile.write_catalog(&[("mock".to_string(), mock.port)]);
+    let mut host = HostProcess::spawn(&profile);
+    host.initialize();
+
+    // 1. Failing probe (missing/invalid key) must be logged with clear error details.
+    host.request(
+        "debug/set_test_credential",
+        json!({ "provider_id": "mock", "value": "bad-key" }),
+    );
+    let bad = host.request("providers/test", json!({ "provider_id": "mock" }));
+    assert_eq!(bad["result"]["ok"], false, "{bad}");
+
+    // 2. Successful probe must also be logged.
+    host.request(
+        "debug/set_test_credential",
+        json!({ "provider_id": "mock", "value": "good-key" }),
+    );
+    let ok = host.request("providers/test", json!({ "provider_id": "mock" }));
+    assert_eq!(ok["result"]["ok"], true, "{ok}");
+
+    // 3. Query all calls for mock provider.
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap()
+        .as_millis() as u64;
+    let all = host.request(
+        "usage/calls",
+        json!({
+            "from": now.saturating_sub(60_000),
+            "to": now + 60_000,
+            "provider_id": "mock",
+            "only_errors": false,
+            "limit": 20
+        }),
+    );
+    assert!(all.get("error").is_none(), "{all}");
+    assert_eq!(all["result"]["total"], 2, "{all}");
+    assert_eq!(all["result"]["error_count"], 1, "{all}");
+    let calls = all["result"]["calls"].as_array().expect("calls");
+    assert_eq!(calls.len(), 2, "{all}");
+    assert_eq!(calls[0]["ok"], true);
+    assert_eq!(calls[0]["source"], "probe");
+    assert_eq!(calls[1]["ok"], false);
+    assert_eq!(calls[1]["error_code"], "auth");
+    let err_text = calls[1]["error"].as_str().expect("detailed error text");
+    assert!(err_text.contains("401/403"), "{err_text}");
+
+    // 4. Filter only_errors=true returns only the failing call while preserving counts.
+    let only_err = host.request(
+        "usage/calls",
+        json!({
+            "from": now.saturating_sub(60_000),
+            "to": now + 60_000,
+            "provider_id": "mock",
+            "only_errors": true,
+            "limit": 20
+        }),
+    );
+    assert!(only_err.get("error").is_none(), "{only_err}");
+    assert_eq!(only_err["result"]["total"], 2, "{only_err}");
+    assert_eq!(only_err["result"]["error_count"], 1, "{only_err}");
+    let err_calls = only_err["result"]["calls"].as_array().expect("err calls");
+    assert_eq!(err_calls.len(), 1, "{only_err}");
+    assert_eq!(err_calls[0]["ok"], false);
+    assert_eq!(err_calls[0]["error_code"], "auth");
+
+    assert_eq!(host.shutdown().code(), Some(0));
 }

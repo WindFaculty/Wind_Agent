@@ -62,6 +62,9 @@ pub enum BrowserActionKind {
     Click,
     Type { submit: bool },
     Press { submit: bool },
+    Select,
+    Scroll,
+    Tabs,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
@@ -115,6 +118,9 @@ pub enum Action {
     },
     BrowserOpen {
         url: String,
+        /// Addresses resolved before the policy decision; empty when the URL
+        /// was not resolved (for example a denied scheme or a direct caller).
+        resolved_addrs: Vec<IpAddr>,
     },
     BrowserAction {
         kind: BrowserActionKind,

@@ -5974,6 +5974,7 @@ dependencies = [
  "getrandom 0.4.3",
  "httpdate",
  "reqwest 0.12.28",
+ "rustls",
  "serde",
  "serde_json",
  "tokio",
@@ -6019,6 +6020,7 @@ dependencies = [
  "regex",
  "serde_json",
  "sha2 0.10.9",
+ "url",
  "windagent-protocol",
 ]
 
@@ -6046,8 +6048,10 @@ dependencies = [
  "lsp-types",
  "regex",
  "reqwest 0.12.28",
+ "reqwest 0.13.5",
  "rmcp",
  "rusqlite",
+ "rustls",
  "serde",
  "serde_json",
  "sha2 0.10.9",

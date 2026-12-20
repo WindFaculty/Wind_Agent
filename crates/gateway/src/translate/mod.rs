@@ -223,7 +223,7 @@ impl Collected {
                 }
             }
             ModelEvent::Usage(usage) => self.usage.merge(usage),
-            ModelEvent::Rerouted { .. } => {}
+            ModelEvent::Rerouted { .. } | ModelEvent::Retrying { .. } => {}
             ModelEvent::Finish { reason } => {
                 if self.finish.is_none() {
                     self.finish = Some(*reason);

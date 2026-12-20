@@ -126,6 +126,10 @@
         <li><a href="../G6/hotplug-display-report.html">Báo cáo cắm nóng tài nguyên và màn hình trực tiếp</a></li>
         <li><a href="../G6/agent-vm-report.html">Báo cáo hoàn thiện agent trong máy ảo</a></li>
       </ul>
+      <h2>Agent tự chủ</h2>
+      <ul>
+        <li><a href="../roadmap/long-running-agents.html">Kế hoạch chạy nhiều ngày và tự cải thiện</a></li>
+      </ul>
       <h2>Quyết định kiến trúc</h2>
       <ul>
         <li><a href="../adr/index.html">Sổ ADR</a></li>
@@ -318,7 +322,7 @@
                   <tr><th scope="row"><code>price</code></th><td><code>Option&lt;ModelPrice&gt;</code></td><td>không có</td><td><code>ModelPrice { input_usd_per_mtok: String, output_usd_per_mtok: String }</code>, giá dạng chuỗi thập phân</td></tr>
                   <tr><th scope="row"><code>health</code></th><td><code>Option&lt;ModelHealth&gt;</code></td><td>không có</td><td><code>ModelHealth { state: healthy|degraded|open|unknown, retry_at_ms: Option&lt;SafeU64&gt; }</code></td></tr>
                   <tr><th scope="row"><code>vram_mib</code></th><td><code>Option&lt;SafeU64&gt;</code></td><td>không có</td><td>Chỉ dùng cho model cục bộ (local only)</td></tr>
-                  <tr><th scope="row"><code>rate_limit</code></th><td><code>Option&lt;ModelRateLimit&gt;</code></td><td>không có</td><td>Mức dùng và trần tần suất trực tiếp theo model: <code>rpm_used/rpm_limit</code>, <code>tpm_used/tpm_limit</code> (cửa sổ trượt 60 s), <code>rpd_used/rpd_limit</code>, <code>tpd_used/tpd_limit</code> (theo ngày giờ Thái Bình Dương <code>America/Los_Angeles</code>), <code>rpd_reset_at_ms</code>, <code>cooldown_until_ms</code>, <code>daily_exhausted</code>, <code>tier</code>, <code>source</code> (<code>api|manual</code>) và <code>last_quota_id</code>; cấu hình thủ công lưu tại <code>HostSettings.rate_limits: Vec&lt;ModelRateLimitConfig&gt;</code></td></tr>
+                  <tr><th scope="row"><code>rate_limit</code></th><td><code>Option&lt;ModelRateLimit&gt;</code></td><td>không có</td><td>Mức dùng và giới hạn tần suất đo trực tiếp theo model: <code>rpm_used/rpm_limit</code>, <code>tpm_used/tpm_limit</code> (bộ đếm cửa sổ trượt 60 s), <code>rpd_used/rpd_limit</code>, <code>tpd_used/tpd_limit</code> (theo ngày, với Google Gemini theo <code>America/Los_Angeles</code>), <code>rpd_reset_at_ms</code> (chỉ có cho Google Gemini), <code>cooldown_until_ms</code>, <code>daily_exhausted</code>, <code>tier</code>, <code>source</code> (<code>api|observed</code>; <code>manual</code> giữ lại tương thích ngược) và <code>last_quota_id</code>; <code>HostSettings.rate_limits</code> chỉ giữ lại để tương thích tệp cấu hình cũ</td></tr>
                 </tbody>
               </table>
             </div>
@@ -529,12 +533,13 @@
               <span class="chip" data-state="in-review">In review</span>
             </div>
             <p>Phương thức mới <code>providers/test</code> thử khóa trực tiếp với provider (live key test) và trả về kết quả kèm độ trễ. Đây là nền cho nút "Kiểm tra khóa" của REQ-M2-013.</p>
+            <p>Riêng <code>openai-codex</code>, host gọi <code>account/rateLimits/read</code> sau khi kiểm tra phiên ChatGPT. Trường tùy chọn <code>codex_limits</code> chứa các cửa sổ hạn mức gồm <code>used_percent</code>, <code>window_minutes?</code> và <code>resets_at_s?</code> theo giây Unix. Khi thiếu dữ liệu, UI báo chưa có số liệu. Host không gửi thông tin định danh tài khoản hay tự mua thêm lượt dùng.</p>
             <div class="table-wrap" role="region" tabindex="0" aria-labelledby="bang-providers-test">
               <table>
                 <caption id="bang-providers-test">Phương thức providers/test</caption>
                 <thead><tr><th scope="col">Phương thức</th><th scope="col">Tham số</th><th scope="col">Kết quả</th></tr></thead>
                 <tbody>
-                  <tr><th scope="row"><code>providers/test</code></th><td><code>{ provider_id }</code></td><td><code>{ ok, latency_ms, error_code? }</code> — thử khóa trực tiếp</td></tr>
+                  <tr><th scope="row"><code>providers/test</code></th><td><code>{ provider_id }</code></td><td><code>{ ok, latency_ms, error_code?, codex_limits? }</code></td></tr>
                 </tbody>
               </table>
             </div>

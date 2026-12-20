@@ -121,6 +121,12 @@
       ]
     },
     {
+      "title": "Agent tự chủ",
+      "pages": [
+        { "path": "docs/roadmap/long-running-agents.html", "title": "Kế hoạch chạy nhiều ngày và tự cải thiện" }
+      ]
+    },
+    {
       "title": "Quyết định kiến trúc",
       "pages": [
         { "path": "docs/adr/index.html", "title": "Sổ ADR" },

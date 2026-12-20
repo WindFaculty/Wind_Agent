@@ -11,6 +11,7 @@ import {
   isPathWithinRoot,
   loadConfig,
   loadProjectModel,
+  loadQueryProject,
   RefIndex,
   runDoctor,
   syncProject,
@@ -368,13 +369,13 @@ async function main(): Promise<number> {
   if (args.command === 'get') {
     const targetId = args.positionals[0];
     if (!targetId) throw new CliUsageError('Usage: winddoc get <ID>');
-    const val = validateProject(effectiveConfig, loaded.configDir);
-    const lookup = getByUid(val.resolved.snapshot, targetId);
+    const query = loadQueryProject(effectiveConfig, loaded.configDir, { cache: true });
+    const lookup = getByUid(query.snapshot, targetId);
     if (!lookup.found) {
       writeOut(args.format, lookup, [`Not found: ${targetId}`]);
       return 1;
     }
-    const backlinks = val.resolved.backlinks[targetId] ?? [];
+    const backlinks = query.backlinks[targetId] ?? [];
     writeOut(args.format, { ...lookup, backlinks }, [
       `${lookup.kind.toUpperCase()} ${lookup.item.id}: ${lookup.item.title}`,
       `  status: ${lookup.item.status}, backlinks: ${backlinks.length}`,
@@ -385,13 +386,13 @@ async function main(): Promise<number> {
   if (args.command === 'impact') {
     const targetId = args.positionals[0];
     if (!targetId) throw new CliUsageError('Usage: winddoc impact <ID>');
-    const val = validateProject(effectiveConfig, loaded.configDir);
-    const lookup = getByUid(val.resolved.snapshot, targetId);
+    const query = loadQueryProject(effectiveConfig, loaded.configDir, { cache: true });
+    const lookup = getByUid(query.snapshot, targetId);
     if (!lookup.found) {
       writeOut(args.format, { error: `Unknown ID: ${targetId}` }, [`Unknown ID: ${targetId}`]);
       return 1;
     }
-    const impact = analyzeImpact(val.resolved.snapshot, [targetId], {
+    const impact = analyzeImpact(query.snapshot, [targetId], {
       depth: args.depth,
       limit: args.limit,
     });
@@ -406,8 +407,8 @@ async function main(): Promise<number> {
     if (args.positionals.length === 0) {
       throw new CliUsageError('Usage: winddoc context <ID...>');
     }
-    const val = validateProject(effectiveConfig, loaded.configDir);
-    const ctx = buildContext(val.resolved.snapshot, {
+    const query = loadQueryProject(effectiveConfig, loaded.configDir, { cache: true });
+    const ctx = buildContext(query.snapshot, {
       ids: args.positionals,
       maxTokens: args.maxTokens,
       approvedOnly: args.approvedOnly,

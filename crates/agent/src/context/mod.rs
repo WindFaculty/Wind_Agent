@@ -455,6 +455,9 @@ pub struct PinnedChecklistItem {
     pub done: bool,
     /// Chuẩn hoá bởi `workflow::parse_checklist` (hàng thiếu id nhận R<n>).
     pub id: String,
+    /// Spec IDs mentioned by the checklist step, independent of evidence.
+    pub covers: Vec<String>,
+    pub reason: Option<String>,
     /// Loại yêu cầu của hàng (M4 P4.2), khi model ghi; render kèm id.
     pub kind: Option<crate::workflow::RowKind>,
     /// Lệnh probe asserting của hàng, khi model ghi (alias `verify` cũ).
@@ -504,34 +507,36 @@ impl PinnedState {
     /// Render với trần ký tự do policy quyết (M4 CT-7: 12k autonomous / 6k
     /// interactive). Giảm dung lượng theo thứ tự cố định: bỏ changed files →
     /// bỏ các hàng checklist đã completed cũ nhất → giữ ít checks hơn → cắt
-    /// scratchpad; cuối cùng mới cắt cứng kèm marker `[pinned truncated: …]`
+    /// scratchpad → ưu tiên bước đang làm khi đề bài hoặc spec quá dài.
+    /// Cuối cùng mới cắt cứng kèm marker `[pinned truncated: …]`
     /// ghi rõ số ký tự bị lược và cách lấy lại (state đầy đủ ở history).
     /// Thuần và xác định: cùng items luôn cho cùng khối.
     #[must_use]
     pub fn render_capped(&self, cap_chars: usize) -> String {
-        let fits = |state: &PinnedState, task: Option<&str>| {
-            render_pinned(state, task).chars().count() <= cap_chars
+        let fitting = |state: &PinnedState| {
+            let rendered = render_pinned(state, false);
+            (rendered.chars().count() <= cap_chars).then_some(rendered)
         };
-        if fits(self, self.task.as_deref()) {
-            return render_pinned(self, self.task.as_deref());
+        if let Some(rendered) = fitting(self) {
+            return rendered;
         }
         let mut view = self.clone();
         view.changed_files.clear();
-        if fits(&view, view.task.as_deref()) {
-            return render_pinned(&view, view.task.as_deref());
+        if let Some(rendered) = fitting(&view) {
+            return rendered;
         }
         // Bỏ dần hàng completed cũ nhất (hàng đang mở bao giờ cũng ở lại):
         // checklist việc trước, rồi tới spec.
         while let Some(pos) = view.checklist.iter().position(|item| item.done) {
             view.checklist.remove(pos);
-            if fits(&view, view.task.as_deref()) {
-                return render_pinned(&view, view.task.as_deref());
+            if let Some(rendered) = fitting(&view) {
+                return rendered;
             }
         }
         while let Some(pos) = view.spec.iter().position(|item| item.done) {
             view.spec.remove(pos);
-            if fits(&view, view.task.as_deref()) {
-                return render_pinned(&view, view.task.as_deref());
+            if let Some(rendered) = fitting(&view) {
+                return rendered;
             }
         }
         // Giữ lần lượt 4 rồi 2 checks cuối.
@@ -540,31 +545,57 @@ impl PinnedState {
                 let drop = view.last_checks.len() - keep;
                 view.last_checks.drain(..drop);
             }
-            if fits(&view, view.task.as_deref()) {
-                return render_pinned(&view, view.task.as_deref());
+            if let Some(rendered) = fitting(&view) {
+                return rendered;
             }
         }
         view.scratchpad = view
             .scratchpad
             .as_deref()
             .map(|text| head_tail_chars(text, 500));
-        if fits(&view, view.task.as_deref()) {
-            return render_pinned(&view, view.task.as_deref());
+        let shrunk = render_pinned(&view, false);
+        let total = shrunk.chars().count();
+        if total <= cap_chars {
+            return shrunk;
         }
         // Cắt cứng cuối cùng, kèm marker nêu số ký tự đã lược.
-        let shrunk = render_pinned(&view, view.task.as_deref());
-        let total = shrunk.chars().count();
         let marker = format!(
             "\n[pinned truncated: {} chars omitted; full state in history]",
             total
         );
         let marker_len = marker.chars().count();
         let budget = cap_chars.saturating_sub(marker_len);
-        let head: String = shrunk.chars().take(budget).collect();
+        // Under pressure a long task or a single large probe could hide all
+        // remaining steps. Only change the order in this last-resort view.
+        let compact = if view.checklist.is_empty() && view.spec.is_empty() {
+            shrunk
+        } else {
+            view.task = view
+                .task
+                .as_deref()
+                .map(|task| head_tail_chars(task, budget / 3));
+            let priority = |item: &PinnedChecklistItem| match item.status.as_str() {
+                "in_progress" => 0,
+                "blocked" => 1,
+                "pending" => 2,
+                _ => 3,
+            };
+            view.checklist.sort_by_key(priority);
+            view.spec.sort_by_key(priority);
+            render_pinned(&view, true)
+        };
+        let mut head: String = compact.chars().take(budget).collect();
+        // Never present a partial command as the exact probe to run.
+        if head.len() < compact.len()
+            && let Some((prefix, line)) = head.rsplit_once('\n')
+            && line.starts_with("  probe:")
+        {
+            head.truncate(prefix.len());
+        }
         let omitted = total - head.chars().count();
         let marker =
             format!("\n[pinned truncated: {omitted} chars omitted; full state in history]");
-        format!("{head}{marker}")
+        format!("{head}{marker}").chars().take(cap_chars).collect()
     }
 
     #[must_use]
@@ -596,15 +627,55 @@ fn status_mark(status: &str) -> &'static str {
     }
 }
 
-fn render_pinned(state: &PinnedState, task: Option<&str>) -> String {
+fn render_row_details(out: &mut String, item: &PinnedChecklistItem) {
+    if item.status == "blocked"
+        && let Some(reason) = &item.reason
+    {
+        out.push_str(&format!("  blocked: {reason}\n"));
+    }
+    if let Some(probe) = &item.probe {
+        out.push_str(&format!("  probe: `{probe}`\n"));
+    }
+    if let Some(expected) = &item.expected
+        && expected != &item.text
+    {
+        out.push_str(&format!("  expected: {expected}\n"));
+    }
+}
+
+fn render_checklist(out: &mut String, state: &PinnedState) {
+    if !state.checklist.is_empty() {
+        out.push_str("\n### Checklist\n");
+        for item in &state.checklist {
+            let mark = status_mark(&item.status);
+            out.push_str(&format!("- {mark} {}", item.text));
+            // Keep IDs available for short status patches after compaction.
+            if let Some(kind) = item.kind {
+                out.push_str(&format!(" ({}, {})", item.id, kind.label()));
+            } else {
+                out.push_str(&format!(" ({})", item.id));
+            }
+            if !item.covers.is_empty() {
+                out.push_str(&format!(" covers {}", item.covers.join(", ")));
+            }
+            out.push('\n');
+            render_row_details(out, item);
+        }
+    }
+}
+
+fn render_pinned(state: &PinnedState, checklist_first: bool) -> String {
     if state.is_empty() {
         return String::new();
     }
     let mut out = String::from("## Pinned state (survives compaction/continuation)\n");
-    if let Some(task) = task.filter(|task| !task.is_empty()) {
+    if let Some(task) = state.task.as_deref().filter(|task| !task.is_empty()) {
         out.push_str("\n### Task\n");
         out.push_str(task);
         out.push('\n');
+    }
+    if checklist_first {
+        render_checklist(&mut out, state);
     }
     if !state.spec.is_empty() {
         out.push_str("\n### Spec (verification targets)\n");
@@ -614,34 +685,11 @@ fn render_pinned(state: &PinnedState, task: Option<&str>) -> String {
                 out.push_str(&format!(" ({})", kind.label()));
             }
             out.push_str(&format!(": {}\n", item.text));
-            if let Some(probe) = &item.probe {
-                out.push_str(&format!("  probe: `{probe}`\n"));
-            }
-            if let Some(expected) = &item.expected {
-                out.push_str(&format!("  expected: {expected}\n"));
-            }
+            render_row_details(&mut out, item);
         }
     }
-    if !state.checklist.is_empty() {
-        out.push_str("\n### Checklist\n");
-        for item in &state.checklist {
-            let mark = status_mark(&item.status);
-            out.push_str(&format!("- {mark} {}", item.text));
-            // Hàng rich (có kind) hiện thêm id + kind dạng `(R3, falsy)`;
-            // hàng legacy không kind giữ nguyên dòng cũ từng byte.
-            if let Some(kind) = item.kind {
-                out.push_str(&format!(" ({}, {})", item.id, kind.label()));
-            } else if item.probe.is_some() || item.expected.is_some() {
-                out.push_str(&format!(" ({})", item.id));
-            }
-            out.push('\n');
-            if let Some(probe) = &item.probe {
-                out.push_str(&format!("  probe: `{probe}`\n"));
-            }
-            if let Some(expected) = &item.expected {
-                out.push_str(&format!("  expected: {expected}\n"));
-            }
-        }
+    if !checklist_first {
+        render_checklist(&mut out, state);
     }
     if let Some(scratchpad) = state.scratchpad.as_deref().filter(|text| !text.is_empty()) {
         out.push_str("\n### Scratchpad\n");
@@ -722,7 +770,7 @@ fn render_pinned(state: &PinnedState, task: Option<&str>) -> String {
 }
 
 /// First non-system user message with text: (seq, verbatim text).
-fn pinned_task_item(items: &[(u64, Item)]) -> Option<(u64, String)> {
+pub(crate) fn pinned_task_item(items: &[(u64, Item)]) -> Option<(u64, String)> {
     for (seq, item) in items {
         let Item::UserMessage {
             content, system, ..
@@ -747,16 +795,8 @@ fn pinned_task_item(items: &[(u64, Item)]) -> Option<(u64, String)> {
     None
 }
 
-/// Current `todo_write` checklist (latest successful full list plus later
-/// `update`s, via `workflow::current_todo_rows`). `None` (section omitted)
-/// when there is no such list - degrade, never guess.
-fn pinned_checklist(items: &[(u64, Item)]) -> Option<Vec<PinnedChecklistItem>> {
-    crate::workflow::current_todo_rows(items).map(pinned_items)
-}
-
-/// Target spec rebuilt from every successful `spec_write`.
-fn pinned_spec(items: &[(u64, Item)]) -> Option<Vec<PinnedChecklistItem>> {
-    crate::workflow::spec_rows(items).map(pinned_items)
+pub(crate) fn pinned_task(items: &[(u64, Item)]) -> Option<(u64, String)> {
+    pinned_task_item(items).map(|(seq, text)| (seq, head_tail_chars(&text, PINNED_TASK_MAX_CHARS)))
 }
 
 fn pinned_items(rows: Vec<crate::workflow::ChecklistRow>) -> Vec<PinnedChecklistItem> {
@@ -768,6 +808,8 @@ fn pinned_items(rows: Vec<crate::workflow::ChecklistRow>) -> Vec<PinnedChecklist
                 status: row.status.label().to_string(),
                 done,
                 id: row.id,
+                covers: row.covers,
+                reason: row.reason,
                 kind: row.kind,
                 probe: row.probe,
                 expected: row.expected,
@@ -879,15 +921,10 @@ pub fn parse_review_marker(text: &str) -> Option<crate::review::ReviewMarker> {
 /// checklist, a missing task omits the task, and so on.
 #[must_use]
 pub fn pinned_state(items: &[(u64, Item)]) -> PinnedState {
-    let (task_seq, task) = match pinned_task_item(items) {
-        Some((seq, text)) => (
-            Some(seq),
-            Some(head_tail_chars(&text, PINNED_TASK_MAX_CHARS)),
-        ),
-        None => (None, None),
-    };
-    let checklist = pinned_checklist(items).unwrap_or_default();
-    let spec = pinned_spec(items).unwrap_or_default();
+    let (task_seq, task) = pinned_task(items).unzip();
+    let calls = crate::workflow::WorkflowCalls::from_items(items);
+    let checklist = pinned_items(calls.todo_rows().unwrap_or_default());
+    let spec = pinned_items(calls.spec_rows().unwrap_or_default());
 
     // Stale is measured from the last green check of the whole session,
     // even when it falls outside the last-8 window kept for display.
@@ -1945,7 +1982,7 @@ fn render_file(
             format!(
                 "<untrusted source=\"user:file\" path=\"{}\">\n{}\n</untrusted>",
                 path.replace('"', "&quot;"),
-                read.text.replace("</untrusted>", "&lt;/untrusted&gt;")
+                crate::tools::escape_untrusted_close(&read.text)
             )
         }
         Ok(ReadResult::Binary(_)) => format!("[tệp nhị phân {path}]"),
@@ -1974,22 +2011,38 @@ pub struct SystemExtraSegments<'a> {
     pub repo_map: Option<&'a str>,
 }
 
+/// Wraps host-composed prompt data whose content can originate from files or
+/// tools (memory, skills catalog, repo map, workspace instructions) so the
+/// model sees it as untrusted reference data.
+#[must_use]
+pub(crate) fn wrap_untrusted_segment(source: &str, text: &str) -> String {
+    format!(
+        "<untrusted source=\"{source}\">\n{}\n</untrusted>",
+        crate::tools::escape_untrusted_close(text)
+    )
+}
+
 /// Builds the `extra` string passed to [`build_system`] from ordered segments:
 /// company context, then memory, then skills catalog, then mode instructions,
 /// then repo map. Empty or whitespace-only segments are omitted.
 #[must_use]
 pub fn build_system_extra(segments: &SystemExtraSegments<'_>) -> String {
-    let parts: Vec<&str> = [
-        segments.company_context,
-        segments.memory,
-        segments.skills_catalog,
-        segments.mode_instructions,
-        segments.repo_map,
+    let non_empty = |value: Option<&str>| {
+        value
+            .map(str::trim)
+            .filter(|text| !text.is_empty())
+            .map(str::to_string)
+    };
+    let parts: Vec<String> = [
+        non_empty(segments.company_context),
+        non_empty(segments.memory).map(|text| wrap_untrusted_segment("memory", &text)),
+        non_empty(segments.skills_catalog)
+            .map(|text| wrap_untrusted_segment("skills_catalog", &text)),
+        non_empty(segments.mode_instructions),
+        non_empty(segments.repo_map).map(|text| wrap_untrusted_segment("repo_map", &text)),
     ]
     .into_iter()
     .flatten()
-    .map(str::trim)
-    .filter(|part| !part.is_empty())
     .collect();
     parts.join("\n\n")
 }
@@ -2648,9 +2701,7 @@ mod spec_tests {
         assert!(mode_idx < map_idx, "mode must precede repo map: {full}");
         assert_eq!(
             full,
-            "## Company\nGoal: ship the thing.\n\n## Memory\nUser prefers Rust.\
-             \n\n## Skills\n- rust-style\n\n## Plan Mode\nUse write_plan.\
-             \n\n## Repository map\nsrc/lib.rs"
+            "## Company\nGoal: ship the thing.\n\n<untrusted source=\"memory\">\n## Memory\nUser prefers Rust.\n</untrusted>\n\n<untrusted source=\"skills_catalog\">\n## Skills\n- rust-style\n</untrusted>\n\n## Plan Mode\nUse write_plan.\n\n<untrusted source=\"repo_map\">\n## Repository map\nsrc/lib.rs\n</untrusted>"
         );
 
         let mode_only = build_system_extra(&SystemExtraSegments {
@@ -3633,7 +3684,7 @@ mod projection_tests {
         };
         assert_eq!(
             build_system_extra(&without),
-            "MEMORY_SEG\n\nSKILLS_SEG\n\nMODE_SEG"
+            "<untrusted source=\"memory\">\nMEMORY_SEG\n</untrusted>\n\n<untrusted source=\"skills_catalog\">\nSKILLS_SEG\n</untrusted>\n\nMODE_SEG"
         );
         assert_eq!(
             build_system_extra(&blank_company),

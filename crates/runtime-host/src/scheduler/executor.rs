@@ -166,7 +166,7 @@ fn make_pending(
     }
 }
 
-fn delegate_contains(list: &[String], name: &str) -> bool {
+pub(crate) fn delegate_contains(list: &[String], name: &str) -> bool {
     let bare = name.strip_prefix("acp:").unwrap_or(name);
     list.iter().any(|entry| {
         entry == name || entry == bare || entry.strip_prefix("acp:").unwrap_or(entry) == bare
@@ -342,7 +342,7 @@ pub(crate) fn evaluate_background(
 ) -> InternalVerdict {
     let (category, reason, details) = match (decision, action) {
         (Decision::Deny { reason }, _) => return InternalVerdict::Deny(reason.clone()),
-        (Decision::Allow, Action::BrowserOpen { url }) if is_private_browser_url(url) => (
+        (Decision::Allow, Action::BrowserOpen { url, .. }) if is_private_browser_url(url) => (
             PermissionCategory::PrivateNetwork,
             "Địa chỉ mạng nội bộ hoặc không công khai.",
             vec![url.clone()],
@@ -560,6 +560,10 @@ impl windagent_agent::BackgroundGuard for HostBackgroundGuard {
 
     fn approved_budget_identities(&self) -> Vec<String> {
         self.approved_budget_identities.clone()
+    }
+
+    fn delegate_declared(&self, agent: &str) -> bool {
+        delegate_contains(&self.ctx.delegate_agents, agent)
     }
 
     fn on_budget_exhausted<'a>(
@@ -2790,6 +2794,7 @@ mod tests {
     fn browser_private_and_mcp_allow_list_and_delegate_rules() {
         let loopback = Action::BrowserOpen {
             url: "http://127.0.0.1:8080/app".to_string(),
+            resolved_addrs: Vec::new(),
         };
         assert!(matches!(
             verdict(&loopback, &Decision::Allow),
@@ -2800,6 +2805,7 @@ mod tests {
         ));
         let public = Action::BrowserOpen {
             url: "https://example.com/app".to_string(),
+            resolved_addrs: Vec::new(),
         };
         assert_eq!(verdict(&public, &Decision::Allow), InternalVerdict::Allow);
 
@@ -2927,6 +2933,7 @@ mod tests {
         }
         let action = Action::BrowserOpen {
             url: "http://user-canary:password-canary@127.0.0.1/path".to_string(),
+            resolved_addrs: Vec::new(),
         };
         let InternalVerdict::NeedsApproval(pending) = verdict(&action, &Decision::Allow) else {
             panic!("expected private-network approval");
@@ -2939,6 +2946,7 @@ mod tests {
         let actions = [
             Action::BrowserOpen {
                 url: "http://localhost/".to_string(),
+                resolved_addrs: Vec::new(),
             },
             Action::ExternalToolCall {
                 server: "unlisted".to_string(),

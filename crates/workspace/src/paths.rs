@@ -497,6 +497,12 @@ pub fn validate_relative(path: &Path) -> Result<(), PathError> {
         match component {
             Component::Normal(name) => {
                 let text = name.to_string_lossy();
+                if text.eq_ignore_ascii_case(".git") {
+                    return Err(PathError::Invalid {
+                        path: path_string(path),
+                        reason: "protected .git path".to_string(),
+                    });
+                }
                 if text.contains(':') {
                     return Err(PathError::Invalid {
                         path: path_string(path),

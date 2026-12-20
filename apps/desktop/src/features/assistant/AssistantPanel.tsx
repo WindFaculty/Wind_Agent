@@ -189,7 +189,7 @@ export function AssistantPanel({
         workspaceId,
         ...(sessionId ? { sessionId } : {}),
       });
-      if (useAssistantStore.getState().state === "error") return;
+      if (useAssistantStore.getState().state !== "connected") return;
     }
     await store.sendText(host, trimmed);
   }
@@ -303,7 +303,6 @@ export function AssistantPanel({
             type="button"
             className={`assistant-call-btn ${isRunning ? "is-stop" : "is-start"}`}
             data-testid="assistant-call-toggle"
-            disabled={state === "connecting"}
             onClick={() => void toggleCall()}
           >
             {state === "connecting" ? (

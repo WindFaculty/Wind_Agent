@@ -12,6 +12,7 @@ futures-util.workspace = true
 getrandom.workspace = true
 httpdate.workspace = true
 reqwest.workspace = true
+rustls.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 tokio = { workspace = true, features = ["net"] }

@@ -14,7 +14,9 @@ import {
   ProviderDashboardPanel,
   budgetUsagePercent,
   buildProviderDashboardCards,
+  buildProviderDashboardOverview,
 } from "./ProviderDashboardPanel";
+import { filterApiCalls, formatCallDuration } from "./ProviderApiLog";
 import { ProvidersPanel } from "./ProvidersPanel";
 import { UsageView } from "./UsageView";
 import { useBudgetStore } from "../../state/budgetStore";
@@ -27,6 +29,53 @@ import {
 } from "../../state/catalogStore";
 import { DEFAULT_HOST_SETTINGS, useSettingsStore } from "../../state/settingsStore";
 import { modelRefKey } from "./autoModel";
+import { CODEX_ID, codexLimitText, credentialErrorLabel } from "./providers";
+
+test("Codex sign-in shows subscription models, quota and logout separately from API keys", async () => {
+  const host = createMockHost();
+  const { providers } = await host.call("providers/list", {});
+  const params = { provider_id: CODEX_ID };
+  async function row() {
+    const credentials = await host.call("credentials/status", {});
+    const { models } = await host.call("models/list", {});
+    const markup = renderToStaticMarkup(
+      <ProvidersPanel providers={providers} credentials={credentials} models={models} onReload={() => {}} />,
+    );
+    return markup.split(`data-provider-id="${CODEX_ID}"`)[1]!.split("</li>")[0]!;
+  }
+  const before = await row();
+  expect(before).toContain('data-testid="codex-login"');
+  expect(before).not.toContain('data-testid="set-key"');
+  expect(credentialErrorLabel("codex_missing")).toContain("Codex CLI");
+  await host.call("credentials/prompt", params);
+  const connected = await row();
+  expect(connected).toContain(vi.models.codex.signedIn);
+  expect(connected).toContain(vi.models.codex.signOut);
+  expect(connected).toContain(vi.models.codex.check);
+  const dashboard = renderToStaticMarkup(
+    <ProviderDashboardPanel providers={providers} credentials={await host.call("credentials/status", {})}
+      models={(await host.call("models/list", {})).models} selectedProviderId={CODEX_ID} onSelectProvider={() => {}} />,
+  );
+  expect(dashboard).toContain('data-testid="codex-quota-section"');
+  expect(dashboard).not.toContain('data-testid="provider-add-quota"');
+  const { models } = await host.call("models/list", {});
+  const model = models.find(m => m.provider_id === CODEX_ID)!;
+  expect(modelPriceCategory(model)).toBe("codex");
+  expect(disabledKeys([model], {}).size).toBe(0);
+  const off = disableAllModels(DEFAULT_HOST_SETTINGS, [model]);
+  expect(disabledKeys([model], off)).toContain(modelRefKey(model));
+  expect(disabledKeys([model], selectFreeModels(off, [model]))).toContain(modelRefKey(model));
+  const on = setModelEnabled(off, model, true);
+  expect(on.enabled_paid_models).toEqual([]);
+  expect(disabledKeys([model], on).size).toBe(0);
+  expect(codexLimitText(await host.call("providers/test", params))).toContain("5 giờ còn 75%");
+  expect(codexLimitText({ ok: true })).toBe(vi.models.codex.unavailable);
+  expect(codexLimitText({ ok: false })).toBe(vi.models.codex.checkFailed);
+  expect((await host.call("credentials/status", {})).find(c => c.provider_id === "openai")?.has_key).toBe(false);
+  await host.call("credentials/delete", params);
+  expect((await host.call("models/list", {})).models.some(m => m.provider_id === CODEX_ID)).toBe(false);
+  expect(await row()).toContain('data-testid="codex-login"');
+});
 
 test("paid and unknown models require opt-in, select free keeps manual paid choices", async () => {
   const { models } = await createMockHost().call("models/list", {});
@@ -366,9 +415,40 @@ test("ProviderDashboardPanel computes per-provider usage/quota percentages and r
     />,
   );
   expect(markup).toContain('data-testid="provider-dashboard"');
+  expect(markup).toContain('data-testid="provider-dashboard-overview"');
   expect(markup).toContain('data-testid="provider-dashboard-kpis"');
+  expect(markup).toContain('data-testid="provider-overview-status"');
+  expect(markup).toContain('data-testid="provider-all-quotas"');
+  expect(markup).toContain('data-testid="provider-add-global-quota"');
   expect(markup).toContain('data-testid="provider-quota-item"');
   expect(markup).toContain("25%");
+  expect(markup).not.toContain('data-testid="provider-dashboard-card"');
+  expect(markup).not.toContain('data-testid="provider-dashboard-detail"');
+  expect(markup).not.toContain('class="pd-filters"');
+
+  const overview = buildProviderDashboardOverview(cards);
+  expect(overview.totalProviders).toBe(cards.length);
+  expect(overview.calls).toBe(12);
+  expect(overview.totalTokens).toBe(50_000);
+  expect(overview.activeProviders).toBe(1);
+  expect(overview.usageLeaders.map((c) => c.provider.id)).toEqual([target.id]);
+  expect(overview.rateLimit.trackedModels).toBeGreaterThan(0);
+
+  const detailMarkup = renderToStaticMarkup(
+    <ProviderDashboardPanel
+      providers={providers}
+      credentials={credentials}
+      models={models}
+      selectedProviderId={target.id}
+      onSelectProvider={() => {}}
+      budgetsOverride={sampleBudgets}
+    />,
+  );
+  expect(detailMarkup).toContain('data-testid="provider-dashboard-detail"');
+  expect(detailMarkup).toContain(`data-provider-id="${target.id}"`);
+  expect(detailMarkup).toContain('data-testid="provider-detail-back"');
+  expect(detailMarkup).toContain('data-testid="provider-add-quota"');
+  expect(detailMarkup).not.toContain('data-testid="provider-dashboard-overview"');
 });
 
 test("UsageView renders KPI strip, day/provider/model sections, and budget cards with progress", async () => {
@@ -406,6 +486,20 @@ test("ProviderDashboardPanel and ModelCatalog render live Google Gemini RPM/TPM/
   const credentials = await host.call("credentials/status", {});
   const { models } = await host.call("models/list", {});
 
+  const overviewMarkup = renderToStaticMarkup(
+    <ProviderDashboardPanel
+      providers={providers}
+      credentials={credentials}
+      models={models}
+      selectedProviderId={null}
+      onSelectProvider={() => {}}
+      budgetsOverride={[]}
+    />,
+  );
+  expect(overviewMarkup).toContain('data-testid="provider-dashboard-overview"');
+  expect(overviewMarkup).toContain('data-testid="provider-overview-ratelimits"');
+  expect(overviewMarkup).not.toContain('data-testid="provider-ratelimit-section"');
+
   const dashboardMarkup = renderToStaticMarkup(
     <ProviderDashboardPanel
       providers={providers}
@@ -416,12 +510,48 @@ test("ProviderDashboardPanel and ModelCatalog render live Google Gemini RPM/TPM/
       budgetsOverride={[]}
     />,
   );
+  expect(dashboardMarkup).toContain('data-testid="provider-dashboard-detail"');
   expect(dashboardMarkup).toContain('data-testid="provider-ratelimit-section"');
   expect(dashboardMarkup).toContain('data-testid="provider-ratelimit-row"');
   expect(dashboardMarkup).toContain("Free Tier");
   expect(dashboardMarkup).toContain(vi.models.rateLimits.sourceApi);
   expect(dashboardMarkup).toContain("3 / 15");
   expect(dashboardMarkup).toContain("12 / 500");
+  expect(dashboardMarkup).not.toContain('data-testid="provider-ratelimit-edit"');
+  expect(dashboardMarkup).not.toContain('data-testid="provider-ratelimit-form"');
+
+  // Sliding-window observed ceiling (learned from an opaque 429 without manual input).
+  const observedModels = models.map((model) =>
+    model.provider_id === "openrouter"
+      ? {
+          ...model,
+          rate_limit: {
+            rpm_used: 4,
+            rpm_limit: 4,
+            tpm_used: 9_600,
+            rpd_used: 18,
+            tpd_used: 42_000,
+            daily_exhausted: false,
+            source: "observed" as const,
+          },
+        }
+      : model,
+  );
+  const openrouterMarkup = renderToStaticMarkup(
+    <ProviderDashboardPanel
+      providers={providers}
+      credentials={credentials}
+      models={observedModels}
+      selectedProviderId="openrouter"
+      onSelectProvider={() => {}}
+      budgetsOverride={[]}
+    />,
+  );
+  expect(openrouterMarkup).toContain('data-testid="provider-ratelimit-section"');
+  expect(openrouterMarkup).toContain(vi.models.rateLimits.sourceObserved);
+  expect(openrouterMarkup).toContain("4 / 4");
+  expect(openrouterMarkup).not.toContain('data-testid="provider-ratelimit-edit"');
+  expect(openrouterMarkup).not.toContain("00:00 PT");
 
   useCatalogStore.setState({ models, loading: false, loaded: true });
   useSettingsStore.setState({ settings: DEFAULT_HOST_SETTINGS, loaded: true });
@@ -430,4 +560,74 @@ test("ProviderDashboardPanel and ModelCatalog render live Google Gemini RPM/TPM/
   );
   expect(catalogMarkup).toContain('data-testid="catalog-rate-badge"');
   expect(catalogMarkup).toContain("RPD 12/500");
+});
+
+test("ProviderDashboardPanel renders API call log with detailed error messages and filters by provider", async () => {
+  const host = createMockHost();
+  const { providers } = await host.call("providers/list", {});
+  const credentials = await host.call("credentials/status", {});
+  const { models } = await host.call("models/list", {});
+
+  const now = Date.now();
+  const callsResult = await host.call("usage/calls", {
+    from: now - 7 * 24 * 60 * 60 * 1000,
+    to: now + 60_000,
+    only_errors: false,
+    limit: 50,
+  });
+  expect(callsResult.total).toBeGreaterThanOrEqual(4);
+  expect(callsResult.error_count).toBeGreaterThanOrEqual(2);
+  expect(callsResult.calls.some((entry) => !entry.ok && Boolean(entry.error))).toBe(true);
+
+  const errorsOnly = await host.call("usage/calls", {
+    from: now - 7 * 24 * 60 * 60 * 1000,
+    to: now + 60_000,
+    only_errors: true,
+    limit: 50,
+  });
+  expect(errorsOnly.calls.every((entry) => !entry.ok)).toBe(true);
+  expect(errorsOnly.total).toBe(callsResult.total);
+
+  expect(formatCallDuration(420)).toContain("420 ms");
+  expect(formatCallDuration(1500)).toContain("1,5 s");
+
+  const providerNames = new Map(providers.map((p) => [p.id, p.name]));
+  const modelNames = new Map(models.map((m) => [`${m.provider_id}::${m.model_id}`, m.display_name]));
+  const filteredByErr = filterApiCalls(callsResult.calls, "429", providerNames, modelNames);
+  expect(filteredByErr).toHaveLength(1);
+  expect(filteredByErr[0]?.provider_id).toBe("gemini");
+
+  const overviewMarkup = renderToStaticMarkup(
+    <ProviderDashboardPanel
+      providers={providers}
+      credentials={credentials}
+      models={models}
+      selectedProviderId={null}
+      onSelectProvider={() => {}}
+      budgetsOverride={[]}
+      callsOverride={callsResult.calls}
+    />,
+  );
+  expect(overviewMarkup).toContain('data-testid="provider-api-log"');
+  expect(overviewMarkup).toContain('data-testid="api-log-list"');
+  expect(overviewMarkup).toContain('data-testid="api-log-error"');
+  expect(overviewMarkup).toContain("provider_rate_limited");
+  expect(overviewMarkup).toContain("Giới hạn tần suất (HTTP 429)");
+
+  const geminiMarkup = renderToStaticMarkup(
+    <ProviderDashboardPanel
+      providers={providers}
+      credentials={credentials}
+      models={models}
+      selectedProviderId="gemini"
+      onSelectProvider={() => {}}
+      budgetsOverride={[]}
+      callsOverride={callsResult.calls}
+    />,
+  );
+  expect(geminiMarkup).toContain('data-testid="provider-api-log"');
+  expect(geminiMarkup).toContain('data-provider-id="gemini"');
+  expect(geminiMarkup).toContain("provider_rate_limited");
+  expect(geminiMarkup).not.toContain("call-mock-err-401");
+  expect(geminiMarkup).not.toContain("Lỗi xác thực (401/403)");
 });

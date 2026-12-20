@@ -8,6 +8,8 @@ pub mod adapters;
 pub mod auto;
 pub mod budget;
 pub mod catalog;
+mod codex;
+pub use codex::CODEX_PROVIDER_ID;
 pub mod credentials;
 pub mod decision;
 pub mod error;

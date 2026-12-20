@@ -126,6 +126,10 @@
         <li><a href="../G6/hotplug-display-report.html">Báo cáo cắm nóng tài nguyên và màn hình trực tiếp</a></li>
         <li><a href="../G6/agent-vm-report.html">Báo cáo hoàn thiện agent trong máy ảo</a></li>
       </ul>
+      <h2>Agent tự chủ</h2>
+      <ul>
+        <li><a href="../roadmap/long-running-agents.html">Kế hoạch chạy nhiều ngày và tự cải thiện</a></li>
+      </ul>
       <h2>Quyết định kiến trúc</h2>
       <ul>
         <li><a href="../adr/index.html">Sổ ADR</a></li>
@@ -375,6 +379,13 @@ ModelEvent = Started { provider_request_id?, model_actual? }
             </ul>
           </section>
 
+          <section id="codex-chatgpt">
+            <h2>OpenAI qua tài khoản ChatGPT</h2>
+            <p>Provider tích hợp <code>openai-codex</code> dùng <code>codex app-server --stdio</code> trong <code>catalog/codex</code> của profile. Codex quản lý OAuth và lưu phiên theo chế độ <code>keyring</code>. Host chỉ mở địa chỉ HTTPS của <code>auth.openai.com/oauth/authorize</code>, đối chiếu <code>loginId</code> rồi kiểm tra <code>account/read</code>. Chỉ phiên <code>chatgpt</code> mới được dùng. Mỗi lần làm mới, <code>model/list</code> thay toàn bộ danh mục Codex và loại các model ẩn. Xem <a href="../guides/getting-started.html#openai-codex">hướng dẫn đăng nhập</a>.</p>
+            <p>Mỗi bước gọi model kiểm tra lại tài khoản và mở một thread tạm thời, chỉ đọc, không gắn môi trường làm việc. Host đưa lịch sử vào <code>thread/inject_items</code>, gửi lượt mới qua <code>turn/start</code> và chuyển delta cùng số token sang sự kiện gateway. Khi nhận <code>item/tool/call</code> đầu tiên, gateway kết thúc bước model và chuyển yêu cầu cho vòng lặp WindAgent kiểm tra quyền, thực thi và gửi kết quả ở bước sau. Các trường động của App Server cần phiên bản CLI tương thích. Không bảo đảm có số token nếu CLI chưa gửi thông báo trước khi bước kết thúc.</p>
+            <p>Model Codex dùng hạn mức tài khoản, tách khỏi giá API, ngân sách USD và nhóm miễn phí. Gateway không nhận khóa OpenAI cho tuyến này, không tự động chuyển sang provider khác và không dùng Codex làm dự phòng. Tắt một model thủ công vẫn có hiệu lực.</p>
+          </section>
+
           <section id="DES-G3-054" class="entity" data-type="design" data-status="in-review">
             <div class="entity-head">
               <h2>DES-G3-054 · Credential và mức dùng</h2>
@@ -408,6 +419,7 @@ ModelEvent = Started { provider_request_id?, model_actual? }
         <li><a href="#DES-G3-051">DES-G3-051 · Ba adapter gọi ra</a></li>
         <li><a href="#DES-G3-052">DES-G3-052 · Lập lịch, lỗi và thử lại</a></li>
         <li><a href="#DES-G3-053">DES-G3-053 · Provider và danh mục model</a></li>
+        <li><a href="#codex-chatgpt">OpenAI qua tài khoản ChatGPT</a></li>
         <li><a href="#DES-G3-054">DES-G3-054 · Credential và mức dùng</a></li>
       </ul>
     </aside>

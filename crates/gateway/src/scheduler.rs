@@ -38,6 +38,7 @@ use crate::catalog::{
     CatalogError, CatalogModel, ModelCatalog, ModelCatalogEntry, ResolvedModel,
     fetch_remote_models_for_protocol, is_free_model_hint, remote_from_ollama,
 };
+use crate::codex::{self, CODEX_PROVIDER_ID};
 use crate::credentials::{CredentialSource, PlatformCredentials};
 use crate::decision::{DecisionClient, HttpDecisionClient};
 use crate::error::GatewayError;
@@ -113,11 +114,18 @@ pub struct UsageRecord {
     pub cache_read_tokens: Option<u64>,
     pub cache_write_tokens: Option<u64>,
     pub error: Option<ErrorCode>,
+    pub error_detail: Option<String>,
 }
 
 /// Receives exactly one record per gateway call, whatever its outcome.
 pub trait UsageSink: Send + Sync {
     fn record(&self, record: UsageRecord);
+
+    /// Called immediately when an intermediate attempt fails before the call
+    /// finishes (e.g. a pre-first-byte timeout or 429 that triggers a retry or
+    /// failover), so live API call logs stay consistent with circuit-breaker
+    /// health transitions without duplicating the final `UsageRecord`.
+    fn record_attempt(&self, _record: UsageRecord) {}
 }
 
 #[derive(Debug, Default)]
@@ -135,6 +143,8 @@ pub struct GatewayConfig {
     /// Optional separate timeout for the first byte of a streamed response.
     /// When `None`, the first byte uses `idle_timeout` (legacy).
     pub first_byte_timeout: Option<Duration>,
+    /// Maximum attempts per candidate when `retry_budget` is `None`.
+    pub max_attempts: u32,
     /// Opt-in total retry budget for pre-first-byte retryable errors.
     /// When `None` (or zero), the legacy 3-attempt schedule is used.
     pub retry_budget: Option<Duration>,
@@ -171,6 +181,7 @@ impl GatewayConfig {
             profile,
             idle_timeout: DEFAULT_IDLE_TIMEOUT,
             first_byte_timeout: None,
+            max_attempts: MAX_ATTEMPTS,
             retry_budget: None,
             retry_backoff_base: DEFAULT_RETRY_BACKOFF_BASE,
             retry_backoff_cap: DEFAULT_RETRY_BACKOFF_CAP,
@@ -198,6 +209,12 @@ impl GatewayConfig {
     #[must_use]
     pub fn with_first_byte_timeout(mut self, first_byte_timeout: Duration) -> Self {
         self.first_byte_timeout = Some(first_byte_timeout);
+        self
+    }
+
+    #[must_use]
+    pub fn with_max_attempts(mut self, max_attempts: u32) -> Self {
+        self.max_attempts = max_attempts.max(1);
         self
     }
 
@@ -311,12 +328,16 @@ struct ModelSelection {
 
 struct Inner {
     catalog: RwLock<ModelCatalog>,
+    codex_home: PathBuf,
+    codex_change: tokio::sync::Mutex<()>,
+    codex_status: tokio::sync::Mutex<Option<(Instant, bool)>>,
     clients: Mutex<HashMap<ProviderId, reqwest::Client>>,
     credentials: Arc<dyn CredentialSource>,
     usage: Arc<dyn UsageSink>,
     idle_timeout: Duration,
     first_byte_timeout: Duration,
     first_byte_configured: bool,
+    max_attempts: u32,
     retry_budget: Option<Duration>,
     retry_backoff_base: Duration,
     retry_backoff_cap: Duration,
@@ -389,6 +410,8 @@ impl Gateway {
         credentials: Arc<dyn CredentialSource>,
         usage: Arc<dyn UsageSink>,
     ) -> Result<Self, CatalogError> {
+        let codex_home =
+            windagent_platform::fs::strip_verbatim(&config.catalog_path.with_file_name("codex"));
         let catalog = ModelCatalog::load(config.catalog_path)?;
         let routing = RoutingConfig::from_settings(config.routing);
         let openrouter_prices =
@@ -405,12 +428,16 @@ impl Gateway {
         Ok(Self {
             inner: Arc::new(Inner {
                 catalog: RwLock::new(catalog),
+                codex_home,
+                codex_change: tokio::sync::Mutex::new(()),
+                codex_status: tokio::sync::Mutex::new(None),
                 clients: Mutex::new(HashMap::new()),
                 credentials,
                 usage,
                 idle_timeout: config.idle_timeout,
                 first_byte_timeout: config.first_byte_timeout.unwrap_or(config.idle_timeout),
                 first_byte_configured: config.first_byte_timeout.is_some(),
+                max_attempts: config.max_attempts.max(1),
                 retry_budget: config.retry_budget.filter(|budget| !budget.is_zero()),
                 retry_backoff_base: config.retry_backoff_base,
                 retry_backoff_cap: config.retry_backoff_cap.max(config.retry_backoff_base),
@@ -478,7 +505,8 @@ impl Gateway {
         });
     }
 
-    /// Applies user-configured manual rate-limit ceilings (`HostSettings.rate_limits`).
+    /// Kept for settings backwards compatibility; runtime rate limits are
+    /// measured automatically via sliding-window counters and 429 responses.
     pub fn configure_rate_limits(&self, configs: &[ModelRateLimitConfig]) {
         self.inner.rate_limits.configure_manual(configs);
     }
@@ -620,7 +648,77 @@ impl Gateway {
     /// when stale. Never errors when Ollama is not running.
     pub async fn list_async(&self) -> Vec<ModelCatalogEntry> {
         let _ = self.discover_ollama(false).await;
-        self.list()
+        let mut entries = self.list();
+        if entries
+            .iter()
+            .any(|e| e.provider_id.as_str() == CODEX_PROVIDER_ID)
+            && !self.codex_signed_in().await
+        {
+            entries.retain(|e| e.provider_id.as_str() != CODEX_PROVIDER_ID);
+        }
+        entries
+    }
+
+    pub async fn codex_signed_in(&self) -> bool {
+        // Multiple panels request credentials/status and models/list together.
+        // Share one short-lived UI snapshot. Inference always rechecks the CLI.
+        let mut status = self.inner.codex_status.lock().await;
+        if let Some((checked_at, connected)) = *status
+            && checked_at.elapsed() < Duration::from_secs(10)
+        {
+            return connected;
+        }
+        let connected = codex::signed_in(&self.inner.codex_home).await;
+        *status = Some((Instant::now(), connected));
+        connected
+    }
+
+    pub async fn codex_login(
+        &self,
+        open: &(dyn Fn(&str) -> Result<(), String> + Send + Sync),
+    ) -> Result<(), &'static str> {
+        let _guard = self
+            .inner
+            .codex_change
+            .try_lock()
+            .map_err(|_| "codex_busy")?;
+        codex::login(&self.inner.codex_home, open).await?;
+        *self.inner.codex_status.lock().await = Some((Instant::now(), true));
+        // A newly selected account must never inherit the previous catalog.
+        self.replace_codex(vec![]).map_err(|_| "codex_catalog")?;
+        match self.refresh_codex().await {
+            Ok(count) if count > 0 => Ok(()),
+            _ => Err("codex_catalog"),
+        }
+    }
+
+    pub async fn codex_logout(&self) -> Result<(), CatalogError> {
+        let _guard = self
+            .inner
+            .codex_change
+            .try_lock()
+            .map_err(|_| CatalogError::Invalid("Codex busy".into()))?;
+        codex::logout(&self.inner.codex_home)
+            .await
+            .map_err(CatalogError::Provider)?;
+        *self.inner.codex_status.lock().await = Some((Instant::now(), false));
+        self.replace_codex(vec![])?;
+        Ok(())
+    }
+
+    fn replace_codex(&self, models: Vec<CatalogModel>) -> Result<usize, CatalogError> {
+        self.inner
+            .catalog
+            .write()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .replace_codex(models)
+    }
+
+    async fn refresh_codex(&self) -> Result<usize, CatalogError> {
+        let models = codex::models(&self.inner.codex_home)
+            .await
+            .map_err(CatalogError::Provider)?;
+        self.replace_codex(models)
     }
 
     /// Discovers local Ollama models with a 30 s cache. Unreachable Ollama
@@ -870,6 +968,14 @@ impl Gateway {
     /// When a provider supports multiple protocols, tries the primary protocol
     /// first and falls back to secondary protocols on 404/405/unsupported.
     pub async fn refresh(&self, provider_id: &ProviderId) -> Result<usize, CatalogError> {
+        if provider_id.as_str() == CODEX_PROVIDER_ID {
+            let _guard = self
+                .inner
+                .codex_change
+                .try_lock()
+                .map_err(|_| CatalogError::Invalid("Codex busy".into()))?;
+            return self.refresh_codex().await;
+        }
         let provider = {
             let catalog = self
                 .inner
@@ -1030,14 +1136,44 @@ impl Gateway {
 
     /// Minimal authenticated key probe for `providers/test` (SEC-G4-013).
     pub async fn test_provider(&self, provider_id: &ProviderId) -> ProvidersTestResult {
+        self.test_provider_detailed(provider_id).await.0
+    }
+
+    /// Same as [`Self::test_provider`], also returning a detailed redacted
+    /// Vietnamese error description when the probe fails (for API call logs).
+    pub async fn test_provider_detailed(
+        &self,
+        provider_id: &ProviderId,
+    ) -> (ProvidersTestResult, Option<String>) {
         let started = Instant::now();
-        let outcome = self.probe(provider_id).await;
-        ProvidersTestResult {
-            ok: outcome.is_ok(),
-            latency_ms: Some(SafeU64::saturating(elapsed_ms(started.elapsed()))),
-            error_code: outcome
-                .err()
-                .map(|error| probe_error_code(&error).to_string()),
+        let outcome = if provider_id.as_str() == CODEX_PROVIDER_ID {
+            codex::limits(&self.inner.codex_home).await
+        } else {
+            self.probe(provider_id).await.map(|()| vec![])
+        };
+        let latency_ms = Some(SafeU64::saturating(elapsed_ms(started.elapsed())));
+        match outcome {
+            Ok(codex_limits) => (
+                ProvidersTestResult {
+                    ok: true,
+                    codex_limits,
+                    latency_ms,
+                    error_code: None,
+                },
+                None,
+            ),
+            Err(error) => {
+                let detail = error.detailed_message_vi();
+                (
+                    ProvidersTestResult {
+                        ok: false,
+                        codex_limits: Vec::new(),
+                        latency_ms,
+                        error_code: Some(probe_error_code(&error).to_string()),
+                    },
+                    Some(detail),
+                )
+            }
         }
     }
 
@@ -1259,8 +1395,11 @@ impl Inner {
         let mut context = CallContext {
             cancel: &cancel,
             sender: &sender,
+            meta: meta.clone(),
+            attempt_seq: 0,
             usage: UsageAccumulator::default(),
             first_byte_ms: None,
+            rate_limit_sample: None,
             emitted_text_tool_or_finish: false,
             started: Instant::now(),
             budget_started: monotonic_now(),
@@ -1270,21 +1409,30 @@ impl Inner {
         let (outcome, actual) = self
             .call(&req, Some(&opencode_session), &mut context, &mut protocol)
             .await;
-        if outcome.is_ok() || context.usage.seen || context.first_byte_ms.is_some() {
-            let input = if context.usage.seen {
-                context.usage.usage.input
-            } else {
-                0
-            };
-            let output = if context.usage.seen {
-                context.usage.usage.output
-            } else {
-                0
-            };
+        let input = if context.usage.seen {
+            context.usage.usage.input
+        } else {
+            0
+        };
+        let output = if context.usage.seen {
+            context.usage.usage.output
+        } else {
+            0
+        };
+        if let Some((provider_id, model_id, sample_id)) = context.rate_limit_sample.take() {
+            self.rate_limits.record_call_tokens(
+                &provider_id,
+                &model_id,
+                sample_id,
+                unix_ms(),
+                input,
+                output,
+            );
+        } else if outcome.is_ok() || context.usage.seen || context.first_byte_ms.is_some() {
             self.rate_limits.record_call(
                 &actual.provider_id,
                 &actual.model_id,
-                started_ms,
+                unix_ms(),
                 input,
                 output,
             );
@@ -1306,6 +1454,7 @@ impl Inner {
             cache_read_tokens: context.usage.usage.cache_read,
             cache_write_tokens: context.usage.usage.cache_write,
             error: outcome.as_ref().err().map(GatewayError::error_code),
+            error_detail: outcome.as_ref().err().map(GatewayError::detailed_message_vi),
         };
         self.usage.record(record);
         if let Err(error) = outcome {
@@ -1364,7 +1513,9 @@ impl Inner {
 
         // A paid request that would exceed a budget is downgraded before any
         // paid call is reserved.
-        let first = if !requested.free
+        let via_codex = req.model.provider_id.as_str() == CODEX_PROVIDER_ID;
+        let first = if !via_codex
+            && !requested.free
             && let Some(budget) = self.budget_exceeded(
                 &requested.reference.provider_id,
                 requested_estimate,
@@ -1389,7 +1540,10 @@ impl Inner {
 
         let mut candidates = Vec::new();
         candidates.push(first.clone());
-        candidates.extend(self.failover_candidates(req, &requested, &first));
+        // A subscription request must never turn into paid API traffic.
+        if !via_codex {
+            candidates.extend(self.failover_candidates(req, &requested, &first));
+        }
         let mut first_error = None;
         let mut denied_budget = None;
         let mut previous = requested.reference.clone();
@@ -1485,6 +1639,22 @@ impl Inner {
                 let can_failover = context.can_failover_after_error(&error);
                 if !can_failover {
                     return (Err(error), candidate.reference.clone());
+                }
+                if index + 1 < candidates.len() || cycle {
+                    let failed_protocol = protocol.unwrap_or_else(|| {
+                        candidate
+                            .resolved
+                            .model
+                            .effective_protocol(&candidate.resolved.provider)
+                    });
+                    self.record_failed_attempt(
+                        req,
+                        context,
+                        candidate,
+                        failed_protocol,
+                        unix_ms(),
+                        &error,
+                    );
                 }
                 last_retryable = Some(error);
             }
@@ -1599,7 +1769,11 @@ impl Inner {
         let mut attempt_req = req.clone();
         attempt_req.model = candidate.reference.clone();
         let mut protocol_index = 0usize;
-        let max_attempts = if probe || fail_fast { 1 } else { MAX_ATTEMPTS };
+        let max_attempts = if probe || fail_fast {
+            1
+        } else {
+            self.max_attempts
+        };
         let timeouts = StreamTimeouts {
             first_byte: self.first_byte_timeout,
             idle: self.idle_timeout,
@@ -1609,8 +1783,10 @@ impl Inner {
         loop {
             let current_protocol = protocols[protocol_index];
             *active_protocol = Some(current_protocol);
+            let attempt_started_ms = unix_ms();
             attempt += 1;
-            let key = if resolved.provider.auth == AuthKind::None {
+            let via_codex = resolved.provider.id.as_str() == CODEX_PROVIDER_ID;
+            let key = if via_codex || resolved.provider.auth == AuthKind::None {
                 Zeroizing::new(String::new())
             } else {
                 self.credentials
@@ -1622,6 +1798,20 @@ impl Inner {
                 if context.first_byte_ms.is_none() {
                     context.first_byte_ms = Some(elapsed_ms(context.started.elapsed()));
                 }
+                if context.rate_limit_sample.as_ref().is_none_or(|(p, m, _)| {
+                    p != &candidate.reference.provider_id || m != &candidate.reference.model_id
+                }) {
+                    let sample_id = self.rate_limits.record_call_started(
+                        &candidate.reference.provider_id,
+                        &candidate.reference.model_id,
+                        unix_ms(),
+                    );
+                    context.rate_limit_sample = Some((
+                        candidate.reference.provider_id.clone(),
+                        candidate.reference.model_id.clone(),
+                        sample_id,
+                    ));
+                }
                 if event_blocks_failover(&event) {
                     context.emitted_text_tool_or_finish = true;
                 }
@@ -1629,6 +1819,9 @@ impl Inner {
                 let _ = context.sender.send(Ok(event));
             };
             let result = match current_protocol {
+                _ if via_codex => {
+                    codex::stream(&self.codex_home, &attempt_req, timeouts, cancel, &mut emit).await
+                }
                 Protocol::OpenaiChat => {
                     adapters::openai_chat::stream(
                         &client,
@@ -1780,6 +1973,14 @@ impl Inner {
                         && is_protocol_unsupported_error(&error)
                         && !cancel.is_cancelled()
                     {
+                        self.record_failed_attempt(
+                            req,
+                            context,
+                            candidate,
+                            current_protocol,
+                            attempt_started_ms,
+                            &error,
+                        );
                         self.record_neutral(&candidate.reference, probe);
                         protocol_index += 1;
                         attempt = 0;
@@ -1797,6 +1998,9 @@ impl Inner {
                         self.record_neutral(&candidate.reference, probe);
                         false
                     };
+                    if via_codex {
+                        return Err(error);
+                    }
                     let ollama_down = current_protocol == Protocol::Ollama
                         && matches!(&error, GatewayError::Network(message) if message.contains("Ollama chưa chạy"));
                     if let Some(budget) = self.retry_budget.filter(|_| !fail_fast) {
@@ -1817,6 +2021,21 @@ impl Inner {
                             if context.budget_started.elapsed().saturating_add(min_wait) > budget {
                                 return Err(error);
                             }
+                            self.record_failed_attempt(
+                                req,
+                                context,
+                                candidate,
+                                current_protocol,
+                                attempt_started_ms,
+                                &error,
+                            );
+                            let _ = context.sender.send(Ok(ModelEvent::Retrying {
+                                model: candidate.reference.clone(),
+                                attempt: attempt.saturating_add(1),
+                                max_attempts: None,
+                                delay_ms: elapsed_ms(min_wait),
+                                reason: error.retry_reason_vi(),
+                            }));
                             if !delay.is_zero() {
                                 tokio::select! {
                                     biased;
@@ -1860,6 +2079,21 @@ impl Inner {
                         && !cancel.is_cancelled()
                     {
                         let delay = retry_delay(&error, attempt);
+                        self.record_failed_attempt(
+                            req,
+                            context,
+                            candidate,
+                            current_protocol,
+                            attempt_started_ms,
+                            &error,
+                        );
+                        let _ = context.sender.send(Ok(ModelEvent::Retrying {
+                            model: candidate.reference.clone(),
+                            attempt: attempt.saturating_add(1),
+                            max_attempts: Some(max_attempts),
+                            delay_ms: elapsed_ms(delay),
+                            reason: error.retry_reason_vi(),
+                        }));
                         tokio::select! {
                             biased;
                             _ = cancel.cancelled() => return Err(GatewayError::Cancelled),
@@ -1871,6 +2105,42 @@ impl Inner {
                 }
             }
         }
+    }
+
+    fn record_failed_attempt(
+        &self,
+        req: &ModelRequest,
+        context: &mut CallContext<'_>,
+        candidate: &Candidate,
+        protocol: Protocol,
+        attempt_started_ms: u64,
+        error: &GatewayError,
+    ) {
+        context.attempt_seq = context.attempt_seq.saturating_add(1);
+        let attempt_call_id = CallId::from(format!(
+            "{}#a{}",
+            req.call_id.as_str(),
+            context.attempt_seq
+        ));
+        self.usage.record_attempt(UsageRecord {
+            call_id: attempt_call_id,
+            source: context.meta.source,
+            session_id: context.meta.session_id.clone(),
+            turn_id: context.meta.turn_id.clone(),
+            provider_id: candidate.reference.provider_id.clone(),
+            model_id: candidate.reference.model_id.clone(),
+            protocol: Some(protocol),
+            started_ms: attempt_started_ms,
+            first_byte_ms: context.first_byte_ms,
+            ended_ms: unix_ms(),
+            input_tokens: None,
+            output_tokens: None,
+            reasoning_tokens: None,
+            cache_read_tokens: None,
+            cache_write_tokens: None,
+            error: Some(error.error_code()),
+            error_detail: Some(error.detailed_message_vi()),
+        });
     }
 
     fn disabled(&self, reference: &ModelRef, free: bool) -> bool {
@@ -1924,8 +2194,11 @@ impl Inner {
                         resolved.model.supports_reasoning =
                             resolved.model.supports_reasoning || discovered.supports_thinking;
                     }
-                    let has_key = resolved.provider.auth == AuthKind::None
-                        || self.credentials.exists(&resolved.provider.id);
+                    // Never spend a subscription implicitly via Auto or another
+                    // provider's fallback chain. Direct calls check account/read.
+                    let has_key = resolved.provider.id.as_str() != CODEX_PROVIDER_ID
+                        && (resolved.provider.auth == AuthKind::None
+                            || self.credentials.exists(&resolved.provider.id));
                     (resolved, has_key, owner_raised)
                 }
                 Err(error) => {
@@ -1966,7 +2239,10 @@ impl Inner {
             Some(resolved.provider.protocol),
             resolved.model.price.as_ref(),
         );
-        if self.disabled(reference, free || local) {
+        if self.disabled(
+            reference,
+            free || local || reference.provider_id.as_str() == CODEX_PROVIDER_ID,
+        ) {
             return Err(GatewayError::Client {
                 status: 403,
                 body: "Model đã tắt. Hãy chọn model khác hoặc bật lại trong trang Model."
@@ -2129,7 +2405,7 @@ impl Inner {
         max_output: u64,
     ) -> Result<Reservation, Budget> {
         let mut reservation = Reservation::default();
-        if candidate.free {
+        if candidate.free || candidate.reference.provider_id.as_str() == CODEX_PROVIDER_ID {
             return Ok(reservation);
         }
         let estimate = candidate
@@ -2270,6 +2546,9 @@ impl Inner {
         protocol: Option<Protocol>,
         catalog_price: Option<&ModelPrice>,
     ) -> (Option<Price>, bool, bool) {
+        if provider_id.as_str() == CODEX_PROVIDER_ID {
+            return (None, false, false);
+        }
         let local = protocol == Some(Protocol::Ollama);
         if local {
             return (None, true, true);
@@ -2682,8 +2961,11 @@ struct Candidate {
 struct CallContext<'a> {
     cancel: &'a CancellationToken,
     sender: &'a mpsc::UnboundedSender<Result<ModelEvent, GatewayError>>,
+    meta: CallMeta,
+    attempt_seq: u32,
     usage: UsageAccumulator,
     first_byte_ms: Option<u64>,
+    rate_limit_sample: Option<(ProviderId, ModelId, u64)>,
     /// TextDelta khác rỗng, tool-call delta, hoặc Finish đã được emit.
     /// Các event này đã tới caller nên không rút lại được khi chuyển candidate.
     emitted_text_tool_or_finish: bool,
@@ -2709,6 +2991,7 @@ fn event_blocks_failover(event: &ModelEvent) -> bool {
         ModelEvent::ToolCallStart { .. } | ModelEvent::ToolCallArgsDelta { .. } => true,
         ModelEvent::Finish { .. } => true,
         ModelEvent::Rerouted { .. }
+        | ModelEvent::Retrying { .. }
         | ModelEvent::Started { .. }
         | ModelEvent::ReasoningDelta { .. }
         | ModelEvent::Usage(_) => false,
@@ -3025,7 +3308,12 @@ async fn send_probe(request: reqwest::RequestBuilder) -> Result<(), GatewayError
     let status = response.status().as_u16();
     if !(200..300).contains(&status) {
         let headers = response.headers().clone();
-        return Err(GatewayError::from_response(status, &headers, ""));
+        let body = tokio::time::timeout(Duration::from_secs(2), response.text())
+            .await
+            .ok()
+            .and_then(Result::ok)
+            .unwrap_or_default();
+        return Err(GatewayError::from_response(status, &headers, &body));
     }
     Ok(())
 }

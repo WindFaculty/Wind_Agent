@@ -178,34 +178,43 @@ pub fn is_masked_command(command: &str) -> bool {
         .any(|stage| base.eq_ignore_ascii_case(stage))
 }
 
-struct CallOutcome {
-    text: String,
+struct CallOutcome<'a> {
+    text: &'a str,
     is_error: bool,
     seq: u64,
-    content_ref: Option<ContentRef>,
+    content_ref: &'a Option<ContentRef>,
 }
 
-/// Tool results by tool-call id; `None` collects every turn (session-wide).
-fn turn_results(items: &[(u64, Item)], turn_id: Option<&TurnId>) -> BTreeMap<String, CallOutcome> {
+type ResultKey<'a> = (&'a TurnId, &'a str, &'a str);
+
+/// Only index the tools consumed by this projection. Call IDs may repeat
+/// across turns, and large unrelated results need never be copied.
+fn turn_results<'a>(
+    items: &'a [(u64, Item)],
+    turn_id: Option<&TurnId>,
+    tools: &[&str],
+) -> BTreeMap<ResultKey<'a>, CallOutcome<'a>> {
     let mut results = BTreeMap::new();
     for (seq, item) in items {
         if let Item::ToolResult {
             turn_id: item_turn,
             tool_call_id,
+            tool,
             text,
             is_error,
             content_ref,
             ..
         } = item
             && turn_id.is_none_or(|turn| item_turn == turn)
+            && tools.contains(&tool.as_str())
         {
             results.insert(
-                tool_call_id.to_string(),
+                (item_turn, tool_call_id.as_str(), tool.as_str()),
                 CallOutcome {
-                    text: text.clone(),
+                    text,
                     is_error: *is_error,
                     seq: *seq,
-                    content_ref: content_ref.clone(),
+                    content_ref,
                 },
             );
         }
@@ -218,7 +227,7 @@ fn entries_for(
     turn_id: Option<&TurnId>,
     include_pristine: bool,
 ) -> Vec<VerificationEntry> {
-    let results = turn_results(items, turn_id);
+    let results = turn_results(items, turn_id, &["run_command", "run_tests", "run_probe"]);
     let mut entries = Vec::new();
     for (_, item) in items {
         let Item::AssistantMessage {
@@ -233,7 +242,9 @@ fn entries_for(
             continue;
         }
         for call in tool_calls {
-            let Some(outcome) = results.get(&call.tool_call_id.to_string()) else {
+            let Some(outcome) =
+                results.get(&(item_turn, call.tool_call_id.as_str(), call.tool.as_str()))
+            else {
                 continue;
             };
             match call.tool.as_str() {
@@ -243,7 +254,7 @@ fn entries_for(
                     entries.push(VerificationEntry {
                         seq: outcome.seq,
                         command,
-                        exit_code: parse_exit_code(&outcome.text),
+                        exit_code: parse_exit_code(outcome.text),
                         masked,
                         source: VerificationSource::RunCommand,
                         artifact: outcome.content_ref.clone(),
@@ -253,13 +264,13 @@ fn entries_for(
                 // `command:` và exit ở dòng `exit code:`; output đã được
                 // tool định hình nên không bao giờ masked.
                 "run_tests" => {
-                    let Some(command) = result_field(&outcome.text, "command:") else {
+                    let Some(command) = result_field(outcome.text, "command:") else {
                         continue;
                     };
                     entries.push(VerificationEntry {
                         seq: outcome.seq,
                         command,
-                        exit_code: parse_exit_code(&outcome.text),
+                        exit_code: parse_exit_code(outcome.text),
                         masked: false,
                         source: VerificationSource::RunTests,
                         artifact: outcome.content_ref.clone(),
@@ -279,13 +290,13 @@ fn entries_for(
                                 .map(str::to_string)
                         })
                         .unwrap_or_default();
-                    let current = result_field(&outcome.text, "current exit:");
+                    let current = result_field(outcome.text, "current exit:");
                     if probe.trim().is_empty() || current.is_none() {
                         continue;
                     }
                     let masked = is_masked_command(&probe);
                     if include_pristine
-                        && let Some(pristine) = result_field(&outcome.text, "pristine exit:")
+                        && let Some(pristine) = result_field(outcome.text, "pristine exit:")
                     {
                         entries.push(VerificationEntry {
                             seq: outcome.seq,
@@ -412,7 +423,11 @@ fn normalize_path(path: &str) -> String {
 /// (path, result seq) for every successful edit in scope, in seq order.
 /// `None` scope is the whole session (pinned state, Brief K).
 fn edits_for(items: &[(u64, Item)], turn_id: Option<&TurnId>) -> Vec<(String, u64)> {
-    let results = turn_results(items, turn_id);
+    let results = turn_results(
+        items,
+        turn_id,
+        &["candidate_select", "edit", "write_file", "apply_patch"],
+    );
     let mut edits = Vec::new();
     for (_, item) in items {
         let Item::AssistantMessage {
@@ -427,23 +442,20 @@ fn edits_for(items: &[(u64, Item)], turn_id: Option<&TurnId>) -> Vec<(String, u6
             continue;
         }
         for call in tool_calls {
+            let Some(outcome) =
+                results.get(&(item_turn, call.tool_call_id.as_str(), call.tool.as_str()))
+            else {
+                continue;
+            };
             // `candidate_select` với `apply: true` đổi tệp không qua edit
             // (P5.6): dòng `CANDIDATE_SELECT applied=<paths>` là edit, nên
             // mọi lần chạy xanh trước đó thành stale.
             if call.tool == "candidate_select" {
-                if let Some(outcome) = results.get(&call.tool_call_id.to_string()) {
-                    for path in candidate_applied_paths(&outcome.text) {
-                        edits.push((path, outcome.seq));
-                    }
+                for path in candidate_applied_paths(outcome.text) {
+                    edits.push((path, outcome.seq));
                 }
                 continue;
             }
-            if !matches!(call.tool.as_str(), "edit" | "write_file" | "apply_patch") {
-                continue;
-            }
-            let Some(outcome) = results.get(&call.tool_call_id.to_string()) else {
-                continue;
-            };
             if outcome.is_error {
                 continue;
             }
