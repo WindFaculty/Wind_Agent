@@ -314,6 +314,266 @@
       ],
       "type": "object"
     },
+    "AgentVmBuildTemplateParams": {
+      "additionalProperties": false,
+      "type": "object"
+    },
+    "AgentVmCleanupParams": {
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "older_than_s": {
+          "$ref": "#/$defs/SafeU64"
+        }
+      },
+      "type": "object"
+    },
+    "AgentVmCleanupResult": {
+      "additionalProperties": false,
+      "properties": {
+        "removed": {
+          "$ref": "#/$defs/SafeU64"
+        }
+      },
+      "required": [
+        "removed"
+      ],
+      "type": "object"
+    },
+    "AgentVmResizeDiskParams": {
+      "additionalProperties": false,
+      "properties": {
+        "disk_gib": {
+          "$ref": "#/$defs/SafeU64",
+          "description": "Dung lượng mới (GiB); chỉ nới được, không thu nhỏ."
+        },
+        "name": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "disk_gib"
+      ],
+      "type": "object"
+    },
+    "AgentVmSessionUsage": {
+      "additionalProperties": false,
+      "description": "Dung lượng một phiên đang nằm trong máy ảo dùng chung.",
+      "properties": {
+        "session_id": {
+          "type": "string"
+        },
+        "used_bytes": {
+          "$ref": "#/$defs/SafeU64"
+        }
+      },
+      "required": [
+        "session_id",
+        "used_bytes"
+      ],
+      "type": "object"
+    },
+    "AgentVmSetResourcesParams": {
+      "additionalProperties": false,
+      "properties": {
+        "memory_mib": {
+          "$ref": "#/$defs/SafeU64"
+        },
+        "name": {
+          "type": "string"
+        },
+        "processors": {
+          "$ref": "#/$defs/SafeU64"
+        }
+      },
+      "type": "object"
+    },
+    "AgentVmSettings": {
+      "additionalProperties": false,
+      "description": "Cấu hình mặc định của máy ảo dùng chung trong `HostSettings`.",
+      "properties": {
+        "disk_gib": {
+          "$ref": "#/$defs/SafeU64",
+          "description": "Dung lượng tệp đĩa cố định (GiB, mặc định 32, tệp thưa)."
+        },
+        "memory_mib": {
+          "$ref": "#/$defs/SafeU64",
+          "description": "RAM boot (MiB, mặc định 4096, bội 128)."
+        },
+        "processors": {
+          "$ref": "#/$defs/SafeU64",
+          "description": "Số vCPU tối đa (mặc định 2; chọn 1, 2, 4 hoặc 8 như VM phiên)."
+        }
+      },
+      "required": [
+        "processors",
+        "memory_mib",
+        "disk_gib"
+      ],
+      "type": "object"
+    },
+    "AgentVmStartParams": {
+      "additionalProperties": false,
+      "properties": {
+        "disk_gib": {
+          "$ref": "#/$defs/SafeU64"
+        },
+        "memory_mib": {
+          "$ref": "#/$defs/SafeU64"
+        },
+        "name": {
+          "type": "string"
+        },
+        "processors": {
+          "$ref": "#/$defs/SafeU64"
+        }
+      },
+      "type": "object"
+    },
+    "AgentVmStatusParams": {
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "description": "Tên máy ảo dùng chung; vắng = `default`.",
+          "type": "string"
+        }
+      },
+      "type": "object"
+    },
+    "AgentVmStatusResult": {
+      "additionalProperties": false,
+      "properties": {
+        "boot_id": {
+          "description": "Boot id của guest (`/proc/sys/kernel/random/boot_id`) khi đã đọc được.",
+          "type": "string"
+        },
+        "disk_free_bytes": {
+          "$ref": "#/$defs/SafeU64"
+        },
+        "disk_gib": {
+          "$ref": "#/$defs/SafeU64",
+          "description": "Dung lượng tệp đĩa cố định (GiB)."
+        },
+        "disk_total_bytes": {
+          "$ref": "#/$defs/SafeU64"
+        },
+        "mem_available_mib": {
+          "$ref": "#/$defs/SafeU64"
+        },
+        "mem_total_mib": {
+          "$ref": "#/$defs/SafeU64"
+        },
+        "memory_mib": {
+          "$ref": "#/$defs/SafeU64",
+          "description": "RAM boot (MiB)."
+        },
+        "message": {
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        },
+        "online_processors": {
+          "$ref": "#/$defs/SafeU64"
+        },
+        "pid": {
+          "$ref": "#/$defs/SafeU64"
+        },
+        "processors": {
+          "$ref": "#/$defs/SafeU64",
+          "description": "Số vCPU tối đa đã cấu hình."
+        },
+        "sessions": {
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/AgentVmSessionUsage"
+          },
+          "type": "array"
+        },
+        "state": {
+          "$ref": "#/$defs/VmState"
+        },
+        "template_missing": {
+          "description": "Chưa có template nền: AgentVm đang boot từ scratch mặc định.",
+          "type": "boolean"
+        },
+        "template_ready": {
+          "description": "Template nền đã sẵn sàng để boot AgentVm mới.",
+          "type": "boolean"
+        },
+        "template_state": {
+          "$ref": "#/$defs/AgentVmTemplateState"
+        },
+        "template_version": {
+          "type": "string"
+        },
+        "uptime_s": {
+          "$ref": "#/$defs/SafeU64"
+        }
+      },
+      "required": [
+        "name",
+        "state",
+        "processors",
+        "memory_mib",
+        "disk_gib",
+        "template_state",
+        "template_ready",
+        "template_missing"
+      ],
+      "type": "object"
+    },
+    "AgentVmStopParams": {
+      "additionalProperties": false,
+      "properties": {
+        "force": {
+          "default": false,
+          "description": "true = kill cứng thay vì dừng êm.",
+          "type": "boolean"
+        },
+        "name": {
+          "type": "string"
+        }
+      },
+      "type": "object"
+    },
+    "AgentVmTemplateResult": {
+      "additionalProperties": false,
+      "properties": {
+        "message": {
+          "description": "Tiến độ hoặc lý do lỗi (tiếng Việt).",
+          "type": "string"
+        },
+        "path": {
+          "type": "string"
+        },
+        "size_bytes": {
+          "$ref": "#/$defs/SafeU64"
+        },
+        "state": {
+          "$ref": "#/$defs/AgentVmTemplateState"
+        },
+        "version": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "state"
+      ],
+      "type": "object"
+    },
+    "AgentVmTemplateState": {
+      "description": "Trạng thái build template nền \"agent base\".",
+      "enum": [
+        "missing",
+        "building",
+        "ready",
+        "failed"
+      ],
+      "type": "string"
+    },
     "AgentsListParams": {
       "additionalProperties": false,
       "type": "object"
@@ -2165,6 +2425,13 @@
         "vm/terminal_write",
         "vm/terminal_resize",
         "vm/terminal_close",
+        "agent_vm/status",
+        "agent_vm/start",
+        "agent_vm/stop",
+        "agent_vm/set_resources",
+        "agent_vm/resize_disk",
+        "agent_vm/build_template",
+        "agent_vm/cleanup",
         "company/start",
         "company/org/get",
         "company/task/list",
@@ -4454,6 +4721,9 @@
             "$ref": "#/$defs/AcpAgentConfig"
           },
           "type": "array"
+        },
+        "agent_vm": {
+          "$ref": "#/$defs/AgentVmSettings"
         },
         "auto_model": {
           "$ref": "#/$defs/AutoModelSettings"

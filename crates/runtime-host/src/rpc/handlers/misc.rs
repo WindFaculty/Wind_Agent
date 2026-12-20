@@ -156,12 +156,19 @@ async fn models_refresh(ctx: Arc<HostContext>, params: Value) -> HandlerResult {
     let state = ctx.state();
     let refreshed_count = match params.provider_id {
         Some(provider_id) => {
-            let protocol = provider_primary_protocol(&state, &provider_id);
+            let protocol = provider_primary_protocol(state, &provider_id);
             let started_ms = windagent_store::now_ms().max(0) as u64;
             let outcome = state.gateway.refresh(&provider_id).await;
             let ended_ms = windagent_store::now_ms().max(0) as u64;
-            record_catalog_call(&state, &provider_id, protocol, started_ms, ended_ms, &outcome)
-                .await;
+            record_catalog_call(
+                state,
+                &provider_id,
+                protocol,
+                started_ms,
+                ended_ms,
+                &outcome,
+            )
+            .await;
             outcome.map_err(catalog_error)? as u64
         }
         None => {
@@ -178,7 +185,7 @@ async fn models_refresh(ctx: Arc<HostContext>, params: Value) -> HandlerResult {
                 let outcome = state.gateway.refresh(&provider.id).await;
                 let ended_ms = windagent_store::now_ms().max(0) as u64;
                 record_catalog_call(
-                    &state,
+                    state,
                     &provider.id,
                     Some(provider.protocol),
                     started_ms,
@@ -397,7 +404,7 @@ async fn providers_test(ctx: Arc<HostContext>, params: Value) -> HandlerResult {
     }
     let state = ctx.state();
     let started_ms = windagent_store::now_ms().max(0) as u64;
-    let protocol = provider_primary_protocol(&state, &params.provider_id);
+    let protocol = provider_primary_protocol(state, &params.provider_id);
     let (result, error_detail) = state
         .gateway
         .test_provider_detailed(&params.provider_id)

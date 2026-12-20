@@ -8,6 +8,7 @@
 //! thi, mạng và hạn mức của máy ảo.
 
 pub mod admission;
+pub mod agent_template;
 pub mod error;
 pub mod export;
 pub mod gui_session;
@@ -43,7 +44,10 @@ pub use nvx::host::vmm::{MemoryState, expansion_ranges};
 pub use orphans::{Orphan, OrphanHost, OrphanKind};
 pub use paths::{SessionPaths, VmRoot};
 pub use saved::{SavedFile, load_saved_vm, save_saved_vm};
-pub use spec::{VmNetworkPreset, VmSessionRecord, VmSpec, VmState, VmStatus};
+pub use spec::{
+    AGENT_VM_DEFAULT_DISK_GIB, AGENT_VM_DEFAULT_NAME, AgentVmSpec, VmNetworkPreset,
+    VmSessionRecord, VmSpec, VmState, VmStatus,
+};
 pub use winproc::{
     HostProcess, QuotaDecision, dir_disk_bytes, dir_size_bytes, disk_free_bytes, host_memory,
     list_processes, quota_decision, terminate_process,

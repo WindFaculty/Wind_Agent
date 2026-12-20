@@ -289,6 +289,16 @@ import type {
   VmOrphansResult,
   VmGuiTemplateParams,
   VmGuiTemplateResult,
+  AgentVmBuildTemplateParams,
+  AgentVmCleanupParams,
+  AgentVmCleanupResult,
+  AgentVmResizeDiskParams,
+  AgentVmSetResourcesParams,
+  AgentVmStartParams,
+  AgentVmStatusParams,
+  AgentVmStatusResult,
+  AgentVmStopParams,
+  AgentVmTemplateResult,
   VmDiffParams,
   VmDiffResult,
   VmSyncLogParams,
@@ -512,6 +522,16 @@ export interface MethodTypes {
   "vm/display_lease": { params: VmDisplayLeaseParams; result: VmDisplayLeaseResult };
   "vm/orphans": { params: VmOrphansParams; result: VmOrphansResult };
   "vm/gui_template": { params: VmGuiTemplateParams; result: VmGuiTemplateResult };
+  "agent_vm/status": { params: AgentVmStatusParams; result: AgentVmStatusResult };
+  "agent_vm/start": { params: AgentVmStartParams; result: AgentVmStatusResult };
+  "agent_vm/stop": { params: AgentVmStopParams; result: AgentVmStatusResult };
+  "agent_vm/set_resources": { params: AgentVmSetResourcesParams; result: AgentVmStatusResult };
+  "agent_vm/resize_disk": { params: AgentVmResizeDiskParams; result: AgentVmStatusResult };
+  "agent_vm/build_template": {
+    params: AgentVmBuildTemplateParams;
+    result: AgentVmTemplateResult;
+  };
+  "agent_vm/cleanup": { params: AgentVmCleanupParams; result: AgentVmCleanupResult };
   "vm/exec_output": { params: VmExecOutputParams; result: VmExecOutputResult };
   "vm/exec_forget": { params: VmExecForgetParams; result: VmExecForgetResult };
   "vm/terminal_open": { params: VmTerminalOpenParams; result: VmTerminalOpenResult };

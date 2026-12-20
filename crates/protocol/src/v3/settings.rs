@@ -3,6 +3,7 @@
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
+use crate::v3::agent_vm::AgentVmSettings;
 use crate::v3::budgets::{BudgetPeriod, BudgetScope};
 use crate::v3::common::*;
 use crate::v3::hooks::HookDecl;
@@ -717,6 +718,14 @@ pub struct HostSettings {
         deserialize_with = "optional::deserialize"
     )]
     pub vm: Option<super::vm::VmSettings>,
+    /// Cấu hình máy ảo dùng chung nhiều agent (G7, ADR-G7-004). Vắng = mặc
+    /// định 2 vCPU, 4096 MiB RAM, đĩa 32 GiB.
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "optional::deserialize"
+    )]
+    pub agent_vm: Option<AgentVmSettings>,
     /// Persisted Monaco layout; the host caps it at 64 KiB.
     #[serde(
         default,

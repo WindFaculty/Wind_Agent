@@ -32,6 +32,8 @@ import type {
   VmDisplayLeaseHolder,
   VmFeature,
   VmFeatureName,
+  AgentVmStatusResult,
+  AgentVmTemplateResult,
 } from "../../generated/protocol";
 import { RpcCallError, type Method, type MethodTypes, type UpdateEnvelope } from "../client";
 import type { HostClient } from "../host";
@@ -117,6 +119,22 @@ interface MockBrowserRun {
   state: BrowserRunState;
 }
 
+interface MockAgentVm {
+  state: "running" | "stopped" | "not_created";
+  processors: number;
+  onlineProcessors?: number;
+  memoryMib: number;
+  diskGib: number;
+  diskTotalBytes: number;
+  diskFreeBytes: number;
+  bootId?: string;
+  uptimeS?: number;
+  templateState: "missing" | "building" | "ready" | "failed";
+  templateVersion?: string;
+  templateMessage?: string;
+  sessions: { session_id: string; used_bytes: number }[];
+}
+
 interface MockState {
   workspaces: Map<string, MockWorkspace>;
   sessions: Map<string, MockSession>;
@@ -136,6 +154,7 @@ interface MockState {
   vmTerminals: Map<string, { sessionId: string; buffer: string }>;
   terminalCounter: number;
   vmGuiTemplate: "missing" | "building" | "ready";
+  agentVm: MockAgentVm;
   settings: HostSettings;
   providers: ProviderInfo[];
   credentials: Record<string, boolean>;
@@ -1486,6 +1505,43 @@ function mockVmFeatures(input: MockVmFeatureInput): VmFeature[] {
   ];
 }
 
+function mockAgentVmStatus(vm: MockAgentVm): AgentVmStatusResult {
+  const running = vm.state === "running";
+  return {
+    name: "default",
+    state: vm.state,
+    pid: running ? 4312 : undefined,
+    processors: vm.processors,
+    online_processors: running ? (vm.onlineProcessors ?? vm.processors) : undefined,
+    memory_mib: vm.memoryMib,
+    disk_gib: vm.diskGib,
+    boot_id: running ? vm.bootId : undefined,
+    uptime_s: running ? vm.uptimeS : undefined,
+    template_state: vm.templateState,
+    template_ready: vm.templateState === "ready",
+    template_missing: vm.templateState !== "ready",
+    template_version: vm.templateState === "ready" ? vm.templateVersion : undefined,
+    disk_total_bytes: vm.diskTotalBytes,
+    disk_free_bytes: vm.diskFreeBytes,
+    mem_total_mib: running ? vm.memoryMib : undefined,
+    mem_available_mib: running ? Math.floor(vm.memoryMib * 0.6) : undefined,
+    sessions: vm.sessions,
+  };
+}
+
+function mockAgentVmTemplate(vm: MockAgentVm): AgentVmTemplateResult {
+  return {
+    state: vm.templateState,
+    version: vm.templateState === "ready" ? vm.templateVersion : undefined,
+    path:
+      vm.templateState === "ready"
+        ? "mock/templates/agent-1.ext4"
+        : undefined,
+    size_bytes: vm.templateState === "ready" ? 6 * 1024 * 1024 * 1024 : undefined,
+    message: vm.templateMessage,
+  };
+}
+
 export function createMockHost(): HostClient {
   const state: MockState = {
     workspaces: new Map(),
@@ -1498,6 +1554,19 @@ export function createMockHost(): HostClient {
     vmTerminals: new Map(),
     terminalCounter: 0,
     vmGuiTemplate: "missing",
+    agentVm: {
+      state: "running",
+      processors: 2,
+      onlineProcessors: 2,
+      memoryMib: 4096,
+      diskGib: 32,
+      diskTotalBytes: 32 * 1024 * 1024 * 1024,
+      diskFreeBytes: 24 * 1024 * 1024 * 1024,
+      bootId: "6f1c2d3e-4a5b-6789-abcd-ef0123456789",
+      uptimeS: 86400,
+      templateState: "missing",
+      sessions: [{ session_id: "sess-demo-1", used_bytes: 2 * 1024 * 1024 * 1024 }],
+    },
     settings: {
       default_model: MODEL_REF,
       summary_model: MODEL_REF,
@@ -3041,6 +3110,64 @@ export function createMockHost(): HostClient {
         };
       }
       return { state: "missing" as const };
+    },
+    // --- G7 P3: máy ảo dùng chung nhiều agent (agent_vm/*).
+    "agent_vm/status": () => mockAgentVmStatus(state.agentVm),
+    "agent_vm/start": () => {
+      state.agentVm.state = "running";
+      if (state.agentVm.onlineProcessors === undefined) {
+        state.agentVm.onlineProcessors = state.agentVm.processors;
+      }
+      return mockAgentVmStatus(state.agentVm);
+    },
+    "agent_vm/stop": ({ force }) => {
+      state.agentVm.state = "stopped";
+      state.agentVm.onlineProcessors = undefined;
+      state.agentVm.bootId = undefined;
+      state.agentVm.uptimeS = undefined;
+      return { ...mockAgentVmStatus(state.agentVm), message: force ? "Đã kill máy ảo" : undefined };
+    },
+    "agent_vm/set_resources": ({ processors, memory_mib }) => {
+      if (processors !== undefined) {
+        state.agentVm.processors = processors;
+        state.agentVm.onlineProcessors = Math.min(
+          processors,
+          state.agentVm.onlineProcessors ?? processors,
+        );
+      }
+      if (memory_mib !== undefined) {
+        state.agentVm.memoryMib = memory_mib;
+      }
+      return mockAgentVmStatus(state.agentVm);
+    },
+    "agent_vm/resize_disk": ({ disk_gib }) => {
+      if (state.agentVm.diskGib > 0 && disk_gib < state.agentVm.diskGib) {
+        throw mockError("Không thu nhỏ được đĩa máy ảo dùng chung; chỉ nới được.", {
+          code: "invalid_params",
+        });
+      }
+      const delta = (disk_gib - state.agentVm.diskGib) * 1024 * 1024 * 1024;
+      state.agentVm.diskGib = disk_gib;
+      state.agentVm.diskTotalBytes += delta;
+      state.agentVm.diskFreeBytes = Math.max(0, state.agentVm.diskFreeBytes + delta);
+      return mockAgentVmStatus(state.agentVm);
+    },
+    "agent_vm/build_template": () => {
+      if (state.agentVm.templateState === "missing") {
+        state.agentVm.templateState = "building";
+        state.agentVm.templateMessage = "đang cài công cụ nền và toolchain trong máy ảo tạm…";
+        setTimeout(() => {
+          state.agentVm.templateState = "ready";
+          state.agentVm.templateVersion = "agent-1";
+          state.agentVm.templateMessage = undefined;
+        }, 80);
+      }
+      return mockAgentVmTemplate(state.agentVm);
+    },
+    "agent_vm/cleanup": () => {
+      const removed = state.agentVm.sessions.length;
+      state.agentVm.sessions = [];
+      return { removed };
     },
     // --- hết G6 agent-vm.
     "vm/import": ({ session_id }) => ({

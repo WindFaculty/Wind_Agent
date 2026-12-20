@@ -1549,6 +1549,7 @@ pub fn default_settings() -> HostSettings {
         browser: None,
         sandbox: None,
         vm: None,
+        agent_vm: None,
         ui_layout: None,
         skills: None,
         mcp_servers: None,
@@ -1762,6 +1763,17 @@ pub fn validate_settings(settings: &HostSettings) -> Result<(), String> {
         if background.per_run_timeout_secs.get() == 0 {
             return Err("background.per_run_timeout_secs phải dương".to_string());
         }
+    }
+    if let Some(agent_vm) = &settings.agent_vm {
+        let processors = u32::try_from(agent_vm.processors.get())
+            .map_err(|_| "agent_vm.processors quá lớn".to_string())?;
+        windagent_vm::AgentVmSpec {
+            processors,
+            memory_mib: agent_vm.memory_mib.get(),
+            disk_gib: agent_vm.disk_gib.get(),
+        }
+        .validate()
+        .map_err(|error| format!("agent_vm không hợp lệ: {error}"))?;
     }
     Ok(())
 }

@@ -2,6 +2,8 @@ import { useState } from "react";
 import { activeHost } from "../../state/runtime";
 import { Select, type SelectOption } from "../../ui/Select";
 import { formatBytes, useVmStatus, type VmAction, type VmNetworkPreset } from "./useVmStatus";
+import { AgentVmPanel } from "./AgentVmPanel";
+import { agentVmText } from "./agentVmText";
 import { VmDisplaySection } from "./VmDisplayPanel";
 import { VmFeaturesList } from "./VmFeaturesList";
 import { VmResourcesPanel } from "./VmResourcesPanel";
@@ -59,16 +61,17 @@ const PRESET_LABEL: Record<VmNetworkPreset, string> = {
   offline: vmText.presetOffline,
 };
 
-type VmPanelView = "overview" | "screen" | "terminal" | "sync";
+type VmPanelView = "overview" | "shared" | "screen" | "terminal" | "sync";
 
 const PANEL_VIEWS: { view: VmPanelView; label: string }[] = [
   { view: "overview", label: vmText.overviewTab },
+  { view: "shared", label: agentVmText.tab },
   { view: "screen", label: vmScreenText.tab },
   { view: "terminal", label: vmTerminalText.tab },
   { view: "sync", label: vmSyncText.tab },
 ];
 
-/** Bảng máy ảo của phiên, chia bốn tab con: Tổng quan, Màn hình, Terminal, Tệp đồng bộ. */
+/** Bảng máy ảo của phiên, chia năm tab con: Tổng quan, Dùng chung, Màn hình, Terminal, Tệp đồng bộ. */
 export function VmPanel({ sessionId }: { sessionId: string }) {
   const [view, setView] = useState<VmPanelView>("overview");
   return (
@@ -83,9 +86,10 @@ export function VmPanel({ sessionId }: { sessionId: string }) {
         ))}
       </div>
       {view === "overview" ? <VmOverview sessionId={sessionId} />
-        : view === "screen" ? <VmScreen sessionId={sessionId} />
-          : view === "terminal" ? <VmTerminal sessionId={sessionId} />
-            : <VmSyncView sessionId={sessionId} />}
+        : view === "shared" ? <AgentVmPanel />
+          : view === "screen" ? <VmScreen sessionId={sessionId} />
+            : view === "terminal" ? <VmTerminal sessionId={sessionId} />
+              : <VmSyncView sessionId={sessionId} />}
     </div>
   );
 }

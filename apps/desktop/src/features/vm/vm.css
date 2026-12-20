@@ -820,6 +820,49 @@
   border-bottom-color: var(--accent);
 }
 
+/* G7 P3: phần "Máy ảo dùng chung" trong khung VM. */
+.vm-disk-bar {
+  height: 8px;
+  border-radius: 4px;
+  background: var(--bg-inset, rgba(127, 127, 127, 0.18));
+  overflow: hidden;
+}
+
+.vm-disk-used {
+  display: block;
+  height: 100%;
+  background: var(--accent);
+}
+
+.vm-disk-used.is-low {
+  background: var(--danger, #d9534f);
+}
+
+.vm-shared-disk,
+.vm-shared-sessions {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.vm-sessions-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 12px;
+}
+
+.vm-sessions-table th,
+.vm-sessions-table td {
+  padding: 4px 6px;
+  text-align: left;
+  border-bottom: 1px solid var(--border);
+}
+
+.vm-sessions-table th {
+  color: var(--text-muted);
+  font-weight: 500;
+}
+
 /* V6-A: thêm quy tắc .vm-screen* bên dưới mốc này. */
 .vm-screen {
   display: flex;
