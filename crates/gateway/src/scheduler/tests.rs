@@ -1,6 +1,7 @@
 //! Unit test cho scheduler (giữ nguyên từ scheduler.rs cũ).
 
 use super::attempt::*;
+use super::call::*;
 use super::candidates::*;
 use super::health::*;
 use super::usage::*;
@@ -370,4 +371,61 @@ fn auto_fallback_models_keep_same_tier_then_next_tier_capped_at_four() {
             .collect::<Vec<_>>(),
         vec!["s1", "st1"]
     );
+}
+
+#[test]
+fn breaker_map_prunes_healthy_entries_above_cap() {
+    let routing = RoutingConfig {
+        failures: 10,
+        ..RoutingConfig::default()
+    };
+    let now = monotonic_now();
+    let mut breakers: HashMap<(ProviderId, ModelId), Breaker> = HashMap::new();
+    for index in 0..(MAX_BREAKERS + 88) {
+        breakers.insert(
+            (
+                ProviderId::from("p"),
+                ModelId::from(format!("healthy-{index}")),
+            ),
+            Breaker::default(),
+        );
+    }
+    let open_key = (ProviderId::from("p"), ModelId::from("open"));
+    let mut open = Breaker::default();
+    failure_until_open(&mut open, &routing, now);
+    breakers.insert(open_key.clone(), open);
+    let degraded_key = (ProviderId::from("p"), ModelId::from("degraded"));
+    let mut degraded = Breaker::default();
+    degraded.failure(false, false, now, &routing);
+    breakers.insert(degraded_key.clone(), degraded);
+    assert!(breakers.len() > MAX_BREAKERS);
+
+    prune_breakers(&mut breakers, now, &routing);
+    assert!(breakers.len() <= MAX_BREAKERS);
+    assert!(breakers.contains_key(&open_key), "breaker mở phải được giữ");
+    assert!(
+        breakers.contains_key(&degraded_key),
+        "breaker degraded phải được giữ"
+    );
+    assert!(
+        breakers
+            .keys()
+            .all(|(_, model_id)| !model_id.as_str().starts_with("healthy-")),
+        "entry healthy phải bị loại khi vượt trần"
+    );
+}
+
+#[test]
+fn pacing_next_prunes_stale_entries_above_cap() {
+    let now = monotonic_now();
+    let stale = now - Duration::from_secs(7_200);
+    let mut pacing: HashMap<ProviderId, tokio::time::Instant> = HashMap::new();
+    for index in 0..(PACING_NEXT_CAP + 10) {
+        pacing.insert(ProviderId::from(format!("p{index}")), stale);
+    }
+    let fresh_provider = ProviderId::from("fresh");
+    pacing.insert(fresh_provider.clone(), now + Duration::from_secs(60));
+    prune_pacing_next(&mut pacing, now);
+    assert_eq!(pacing.len(), 1);
+    assert!(pacing.contains_key(&fresh_provider));
 }

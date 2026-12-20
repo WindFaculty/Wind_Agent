@@ -14,7 +14,128 @@ pub(super) struct Candidate {
     pub(super) owner_raised_context: bool,
 }
 
+#[derive(Clone)]
+pub(super) struct DerivedModelRef {
+    pub(super) reference: ModelRef,
+    pub(super) free_or_local: bool,
+}
+
+/// Index dựng từ `catalog.list(credentials)` một lần cho tới khi catalog đổi
+/// generation hoặc bị invalidate, tránh clone toàn bộ catalog mỗi call.
+pub(super) struct DerivedCatalogIndex {
+    pub(super) version: u64,
+    pub(super) epoch: u64,
+    pub(super) same_model_by_id: HashMap<ModelId, Vec<DerivedModelRef>>,
+    pub(super) free_by_provider: Vec<(ProviderId, Vec<ModelRef>)>,
+    pub(super) paid_with_key: Vec<ModelRef>,
+}
+
+impl DerivedCatalogIndex {
+    pub(super) fn build(version: u64, epoch: u64, entries: Vec<ModelCatalogEntry>) -> Self {
+        let mut same_model_by_id: HashMap<ModelId, Vec<DerivedModelRef>> = HashMap::new();
+        let mut provider_order: Vec<ProviderId> = Vec::new();
+        let mut free_by_provider: HashMap<ProviderId, Vec<ModelRef>> = HashMap::new();
+        let mut paid_with_key: Vec<ModelRef> = Vec::new();
+        for entry in entries {
+            if entry.provider_id.as_str() == CODEX_PROVIDER_ID || !entry.has_key {
+                continue;
+            }
+            let reference = ModelRef {
+                provider_id: entry.provider_id.clone(),
+                model_id: entry.model_id.clone(),
+            };
+            let free_or_local = entry.free || entry.local;
+            same_model_by_id
+                .entry(entry.model_id.clone())
+                .or_default()
+                .push(DerivedModelRef {
+                    reference: reference.clone(),
+                    free_or_local,
+                });
+            if free_or_local {
+                if !free_by_provider.contains_key(&entry.provider_id) {
+                    provider_order.push(entry.provider_id.clone());
+                }
+                free_by_provider
+                    .entry(entry.provider_id.clone())
+                    .or_default()
+                    .push(reference);
+            } else {
+                paid_with_key.push(reference);
+            }
+        }
+        let free_by_provider = provider_order
+            .into_iter()
+            .filter_map(|provider| {
+                free_by_provider
+                    .remove(&provider)
+                    .map(|models| (provider, models))
+            })
+            .collect();
+        Self {
+            version,
+            epoch,
+            same_model_by_id,
+            free_by_provider,
+            paid_with_key,
+        }
+    }
+}
+
 impl Inner {
+    pub(super) fn derived_index(&self) -> Arc<DerivedCatalogIndex> {
+        let epoch = self
+            .derived_index_epoch
+            .load(std::sync::atomic::Ordering::Acquire);
+        let catalog_generation = self
+            .catalog
+            .read()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .generation();
+        if let Some(index) = self
+            .derived_index
+            .read()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .as_ref()
+            && index.version == catalog_generation
+            && index.epoch == epoch
+        {
+            return Arc::clone(index);
+        }
+        let (version, entries) = {
+            let catalog = self
+                .catalog
+                .read()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            (
+                catalog.generation(),
+                catalog.list(self.credentials.as_ref()),
+            )
+        };
+        let built = Arc::new(DerivedCatalogIndex::build(version, epoch, entries));
+        let mut slot = self
+            .derived_index
+            .write()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        if let Some(existing) = slot.as_ref()
+            && existing.version == version
+            && existing.epoch == epoch
+        {
+            return Arc::clone(existing);
+        }
+        *slot = Some(Arc::clone(&built));
+        built
+    }
+
+    pub(super) fn invalidate_derived_cache(&self) {
+        self.derived_index_epoch
+            .fetch_add(1, std::sync::atomic::Ordering::AcqRel);
+        *self
+            .derived_index
+            .write()
+            .unwrap_or_else(std::sync::PoisonError::into_inner) = None;
+    }
+
     pub(super) fn disabled(&self, reference: &ModelRef, free: bool) -> bool {
         self.selection
             .read()
@@ -212,13 +333,7 @@ impl Inner {
         _req: &ModelRequest,
         requested: &Candidate,
     ) -> Vec<ModelRef> {
-        let entries = {
-            let catalog = self
-                .catalog
-                .read()
-                .unwrap_or_else(std::sync::PoisonError::into_inner);
-            catalog.list(self.credentials.as_ref())
-        };
+        let index = self.derived_index();
         let requested_ref = &requested.reference;
         let has_budgets = !self
             .budgets
@@ -243,54 +358,30 @@ impl Inner {
                 });
             };
 
-        for entry in &entries {
-            if entry.has_key
-                && entry.provider_id != requested_ref.provider_id
-                && entry.model_id == requested_ref.model_id
-                && (entry.free || entry.local || has_budgets)
-            {
-                push(&mut references, &entry.provider_id, &entry.model_id);
+        if let Some(same_provider_models) = index.same_model_by_id.get(&requested_ref.model_id) {
+            for entry in same_provider_models {
+                if entry.reference.provider_id != requested_ref.provider_id
+                    && (entry.free_or_local || has_budgets)
+                {
+                    push(
+                        &mut references,
+                        &entry.reference.provider_id,
+                        &entry.reference.model_id,
+                    );
+                }
             }
         }
         // (b) free/local: gom theo provider rồi trộn round-robin; provider khác
         // provider của request trước (theo lần xuất hiện đầu trong catalog),
-        // provider của request sau cùng. Bỏ provider không có khóa vì không
-        // gọi được và không nên tính vào trần đa dạng.
-        let mut provider_order: Vec<ProviderId> = Vec::new();
-        let mut free_by_provider: HashMap<ProviderId, Vec<ModelRef>> = HashMap::new();
-        for entry in &entries {
-            if !(entry.free || entry.local) || !entry.has_key {
-                continue;
-            }
-            if !free_by_provider.contains_key(&entry.provider_id) {
-                provider_order.push(entry.provider_id.clone());
-            }
-            free_by_provider
-                .entry(entry.provider_id.clone())
-                .or_default()
-                .push(ModelRef {
-                    provider_id: entry.provider_id.clone(),
-                    model_id: entry.model_id.clone(),
-                });
-        }
-        provider_order.sort_by_key(|provider| provider == &requested_ref.provider_id);
-        let groups: Vec<(ProviderId, Vec<ModelRef>)> = provider_order
-            .into_iter()
-            .filter_map(|provider| {
-                free_by_provider
-                    .remove(&provider)
-                    .map(|models| (provider, models))
-            })
-            .collect();
+        // provider của request sau cùng.
+        let mut groups = index.free_by_provider.clone();
+        groups.sort_by_key(|(provider, _)| provider == &requested_ref.provider_id);
         for reference in interleave_by_provider(&groups) {
             push(&mut references, &reference.provider_id, &reference.model_id);
         }
         if has_budgets {
-            for entry in &entries {
-                if entry.free || entry.local || !entry.has_key {
-                    continue;
-                }
-                push(&mut references, &entry.provider_id, &entry.model_id);
+            for reference in &index.paid_with_key {
+                push(&mut references, &reference.provider_id, &reference.model_id);
             }
         }
         references

@@ -477,13 +477,19 @@ impl Inner {
     }
 
     pub(super) fn remember_protocol(&self, reference: &ModelRef, protocol: Protocol) {
-        self.learned_protocols
+        const MAX_LEARNED_PROTOCOLS: usize = 512;
+        let key = (reference.provider_id.clone(), reference.model_id.clone());
+        let mut learned = self
+            .learned_protocols
             .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .insert(
-                (reference.provider_id.clone(), reference.model_id.clone()),
-                protocol,
-            );
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        if learned.len() >= MAX_LEARNED_PROTOCOLS && !learned.contains_key(&key) {
+            // shortcut: không có timestamp nên loại một khóa bất kỳ khi đầy; nâng cấp nếu cần giữ protocol học gần đây.
+            if let Some(evicted) = learned.keys().next().cloned() {
+                learned.remove(&evicted);
+            }
+        }
+        learned.insert(key, protocol);
     }
 }
 

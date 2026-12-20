@@ -19,6 +19,8 @@ pub(super) struct Breaker {
     half_open_in_flight: bool,
 }
 
+pub(super) const MAX_BREAKERS: usize = 512;
+
 pub(super) enum Permit {
     Call,
     Probe,
@@ -180,19 +182,40 @@ impl Breaker {
             }
         }
     }
+
+    /// Entry không còn lỗi/khoá/mở thì có thể bỏ khi bản đồ vượt trần.
+    pub(super) fn is_healthy(&mut self, now: tokio::time::Instant, window: Duration) -> bool {
+        self.prune(now, window);
+        self.open_until.is_none()
+            && self.failures.is_empty()
+            && self.consecutive_timeouts == 0
+            && !self.half_open_in_flight
+    }
+}
+
+/// Khi bản đồ breaker vượt trần, chỉ giữ entry đang mở/degraded.
+pub(super) fn prune_breakers(
+    breakers: &mut HashMap<(ProviderId, ModelId), Breaker>,
+    now: tokio::time::Instant,
+    routing: &RoutingConfig,
+) {
+    if breakers.len() <= MAX_BREAKERS {
+        return;
+    }
+    breakers.retain(|_, breaker| !breaker.is_healthy(now, routing.window));
 }
 
 impl Inner {
     pub(super) fn acquire_breaker(&self, reference: &ModelRef, routing: &RoutingConfig) -> Permit {
         let key = (reference.provider_id.clone(), reference.model_id.clone());
+        let now = monotonic_now();
         let mut breakers = self
             .breakers
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
-        breakers
-            .entry(key)
-            .or_default()
-            .acquire(monotonic_now(), routing)
+        let permit = breakers.entry(key).or_default().acquire(now, routing);
+        prune_breakers(&mut breakers, now, routing);
+        permit
     }
 
     pub(super) fn breaker_open_remaining(&self, reference: &ModelRef) -> Option<Duration> {
@@ -227,13 +250,15 @@ impl Inner {
         routing: &RoutingConfig,
     ) {
         let key = (reference.provider_id.clone(), reference.model_id.clone());
+        let now = monotonic_now();
         let mut breakers = self
             .breakers
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
         if let Some(breaker) = breakers.get_mut(&key) {
-            breaker.success(probe, monotonic_now(), routing);
+            breaker.success(probe, now, routing);
         }
+        prune_breakers(&mut breakers, now, routing);
     }
 
     /// Returns `true` when the failure opened the breaker.
@@ -265,6 +290,7 @@ impl Inner {
                 format!("breaker mở sau {failures} lỗi"),
             );
         }
+        prune_breakers(&mut breakers, now, routing);
         opened
     }
 

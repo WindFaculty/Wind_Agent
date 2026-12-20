@@ -12,6 +12,7 @@ use std::collections::{HashMap, HashSet, VecDeque};
 use std::future::Future;
 use std::path::PathBuf;
 use std::pin::Pin;
+use std::sync::atomic::AtomicU64;
 use std::sync::{Arc, Mutex, RwLock};
 use std::task::{Context, Poll};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
@@ -110,8 +111,14 @@ struct Inner {
     diagnostic_events: Mutex<VecDeque<DiagnosticEvent>>,
     /// Semaphore giới hạn số request đồng thời tới mỗi provider (policy).
     provider_limits: Mutex<HashMap<ProviderId, Arc<Semaphore>>>,
+    /// Số call đang chạy trên mỗi provider (pacing chỉ áp khi có đồng thời).
+    provider_active: Arc<Mutex<HashMap<ProviderId, usize>>>,
     /// Mốc thời gian sớm nhất cho lần gọi kế tiếp của mỗi provider (pacing).
     pacing_next: Mutex<HashMap<ProviderId, tokio::time::Instant>>,
+    /// Index suy ra từ catalog (`derived_failover_references`), dựng lại khi
+    /// generation của catalog đổi hoặc epoch bị invalidate.
+    derived_index: RwLock<Option<Arc<DerivedCatalogIndex>>>,
+    derived_index_epoch: AtomicU64,
     learned_protocols: Mutex<HashMap<(ProviderId, ModelId), Protocol>>,
     rate_limits: RateLimitTracker,
     routing: RwLock<RoutingConfig>,
@@ -218,7 +225,10 @@ impl Gateway {
                 counters: DiagnosticCounters::default(),
                 diagnostic_events: Mutex::new(VecDeque::new()),
                 provider_limits: Mutex::new(HashMap::new()),
+                provider_active: Arc::new(Mutex::new(HashMap::new())),
                 pacing_next: Mutex::new(HashMap::new()),
+                derived_index: RwLock::new(None),
+                derived_index_epoch: AtomicU64::new(0),
                 learned_protocols: Mutex::new(HashMap::new()),
                 rate_limits: RateLimitTracker::new(config.rate_limits_path),
                 routing: RwLock::new(routing),
@@ -274,7 +284,10 @@ impl Gateway {
                 counters: DiagnosticCounters::default(),
                 diagnostic_events: Mutex::new(VecDeque::new()),
                 provider_limits: Mutex::new(HashMap::new()),
+                provider_active: Arc::new(Mutex::new(HashMap::new())),
                 pacing_next: Mutex::new(HashMap::new()),
+                derived_index: RwLock::new(None),
+                derived_index_epoch: AtomicU64::new(0),
                 learned_protocols: Mutex::new(HashMap::new()),
                 rate_limits: RateLimitTracker::new(None),
                 routing: RwLock::new(RoutingConfig::default()),
@@ -303,12 +316,19 @@ impl Gateway {
 
     /// Thêm hoặc cập nhật một model vào catalog đang chạy (dùng cho `session/set_model` trong guest).
     pub fn upsert_model(&self, model: CatalogModel) -> Result<(), CatalogError> {
-        let mut catalog = self
+        let result = self
             .inner
             .catalog
             .write()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
-        catalog.upsert_model(model)
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .upsert_model(model);
+        self.inner.invalidate_derived_cache();
+        result
+    }
+
+    /// Xoá cache chỉ mục catalog suy ra (gọi sau khi lưu/xoá khóa API).
+    pub fn invalidate_catalog_cache(&self) {
+        self.inner.invalidate_derived_cache();
     }
 
     /// Builds a gateway reading keys from Windows Credential Manager for the
@@ -557,11 +577,14 @@ impl Gateway {
     }
 
     fn replace_codex(&self, models: Vec<CatalogModel>) -> Result<usize, CatalogError> {
-        self.inner
+        let result = self
+            .inner
             .catalog
             .write()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .replace_codex(models)
+            .replace_codex(models);
+        self.inner.invalidate_derived_cache();
+        result
     }
 
     async fn refresh_codex(&self) -> Result<usize, CatalogError> {
@@ -796,6 +819,7 @@ impl Gateway {
     /// Clears a provider-wide quarantine (e.g. after the owner stores a new
     /// API key or signs in again).
     pub fn clear_provider_quarantine(&self, provider_id: &ProviderId) {
+        self.inner.invalidate_derived_cache();
         let removed = self
             .inner
             .provider_breakers
@@ -942,6 +966,7 @@ impl Gateway {
             catalog.save()?;
             merged
         };
+        self.inner.invalidate_derived_cache();
         if provider_id.as_str() == "openrouter" {
             let _ = self.refresh_openrouter_prices(false).await;
         }
@@ -1159,6 +1184,7 @@ pub use usage::{CallMeta, NoopUsageSink, UsageRecord, UsageSink, UsageSource};
 
 use self::attempt::is_protocol_unsupported_error;
 use self::call::{ChannelStream, PullGuard};
+use self::candidates::DerivedCatalogIndex;
 use self::diagnostics::DiagnosticCounters;
 use self::health::{Breaker, ProviderQuarantine, monotonic_now, probe_client, probe_error_code};
 use self::usage::{elapsed_ms, unix_ms};

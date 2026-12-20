@@ -266,8 +266,9 @@ impl Inner {
                         return (Err(error), candidate.reference.clone());
                     }
                 };
+                let pacing_shared = provider_slot.shared;
                 if let Err(error) = self
-                    .wait_for_pacing(&candidate.reference.provider_id, context)
+                    .wait_for_pacing(&candidate.reference.provider_id, pacing_shared, context)
                     .await
                 {
                     drop(provider_slot);
@@ -528,18 +529,17 @@ impl Inner {
             .min()
     }
 
-    /// Lấy permit semaphore giới hạn in-flight của provider (policy). Permit
-    /// được giữ tới cuối vòng candidate; `None` khi policy tắt giới hạn.
+    /// Lấy slot in-flight của provider (policy). Slot được giữ tới cuối vòng
+    /// candidate và ghi nhận call đang chạy để pacing chỉ áp khi có đồng thời.
     pub(super) async fn acquire_provider_slot(
         &self,
         provider: &ProviderId,
         context: &CallContext<'_>,
-    ) -> Result<Option<OwnedSemaphorePermit>, GatewayError> {
-        if self.policy.max_inflight_per_provider == 0 {
-            return Ok(None);
-        }
-        let semaphore =
-            {
+    ) -> Result<ProviderSlot, GatewayError> {
+        let permit = if self.policy.max_inflight_per_provider == 0 {
+            None
+        } else {
+            let semaphore = {
                 let mut limits = self
                     .provider_limits
                     .lock()
@@ -548,18 +548,37 @@ impl Inner {
                     Arc::new(Semaphore::new(self.policy.max_inflight_per_provider))
                 }))
             };
-        tokio::select! {
-            biased;
-            _ = context.cancel.cancelled() => Err(GatewayError::Cancelled),
-            permit = semaphore.acquire_owned() => Ok(permit.ok()),
-        }
+            tokio::select! {
+                biased;
+                _ = context.cancel.cancelled() => return Err(GatewayError::Cancelled),
+                permit = semaphore.acquire_owned() => permit.ok(),
+            }
+        };
+        let shared = {
+            let mut active = self
+                .provider_active
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            let count = active.entry(provider.clone()).or_insert(0);
+            let shared = *count > 0;
+            *count = count.saturating_add(1);
+            shared
+        };
+        Ok(ProviderSlot {
+            shared,
+            active: Arc::clone(&self.provider_active),
+            provider: provider.clone(),
+            _permit: permit,
+        })
     }
 
-    /// Giãn cách các lần gọi tới cùng provider theo `pacing_interval`; slot
-    /// được đặt trước khi nhả lock để các cuộc gọi đồng thời xếp hàng.
+    /// Giãn cách các lần gọi đồng thời tới cùng provider theo `pacing_interval`;
+    /// call tuần tự (không có call nào khác đang chạy) không bị trì hoãn nhưng
+    /// vẫn đặt mốc để call đồng thời tới ngay sau đó được giãn cách.
     pub(super) async fn wait_for_pacing(
         &self,
         provider: &ProviderId,
+        shared: bool,
         context: &CallContext<'_>,
     ) -> Result<(), GatewayError> {
         if !self.policy.adaptive_pacing || self.policy.pacing_interval.is_zero() {
@@ -572,9 +591,14 @@ impl Inner {
                 .lock()
                 .unwrap_or_else(std::sync::PoisonError::into_inner);
             let slot = pacing.get(provider).copied().unwrap_or(now);
-            let base = if slot > now { slot } else { now };
+            let base = if shared && slot > now { slot } else { now };
             pacing.insert(provider.clone(), base + self.policy.pacing_interval);
-            slot.saturating_duration_since(now)
+            prune_pacing_next(&mut pacing, now);
+            if shared {
+                slot.saturating_duration_since(now)
+            } else {
+                Duration::ZERO
+            }
         };
         if delay.is_zero() {
             return Ok(());
@@ -727,6 +751,43 @@ impl Inner {
             .unwrap_or_default();
         self.ollama_cache.update(models.clone(), Instant::now());
         models
+    }
+}
+
+/// Slot in-flight của provider; giảm bộ đếm call đang chạy khi drop kể cả
+/// nhánh lỗi/hủy.
+pub(super) struct ProviderSlot {
+    pub(super) shared: bool,
+    active: Arc<Mutex<HashMap<ProviderId, usize>>>,
+    provider: ProviderId,
+    _permit: Option<OwnedSemaphorePermit>,
+}
+
+impl Drop for ProviderSlot {
+    fn drop(&mut self) {
+        let mut active = self
+            .active
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        if let Some(count) = active.get_mut(&self.provider) {
+            *count = count.saturating_sub(1);
+            if *count == 0 {
+                active.remove(&self.provider);
+            }
+        }
+    }
+}
+
+pub(super) const PACING_NEXT_CAP: usize = 256;
+const PACING_NEXT_STALE: Duration = Duration::from_secs(3600);
+
+/// Giữ map pacing có trần: khi vượt 256 provider, bỏ mốc cũ hơn 1 giờ.
+pub(super) fn prune_pacing_next(
+    pacing: &mut HashMap<ProviderId, tokio::time::Instant>,
+    now: tokio::time::Instant,
+) {
+    if pacing.len() > PACING_NEXT_CAP {
+        pacing.retain(|_, next| now.saturating_duration_since(*next) <= PACING_NEXT_STALE);
     }
 }
 

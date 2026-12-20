@@ -1,7 +1,9 @@
 //! Benchmark mock của gateway (P0): đo overhead đường gọi model và chi phí
-//! suy chuỗi dự phòng từ catalog mà không gọi mạng ngoài.
+//! suy chuỗi dự phòng từ catalog mà không gọi mạng ngoài. Đo cả `default_policy`
+//! (pacing thông minh) và `unpaced` (tắt adaptive_pacing) cho configured_chain
+//! và auto_derived.
 //!
-//! Chạy: `cargo run -q -p windagent-gateway --example gw_bench -- --models 12 --calls 100`
+//! Chạy: `cargo run -q -p windagent-gateway --example gw_bench -- --models 12 --calls 200`
 //! Tùy chọn: `--warmup <n>` (20), `--out <path.json>`.
 
 use std::path::{Path, PathBuf};
@@ -21,8 +23,8 @@ use serde_json::{Value, json};
 use tokio_util::sync::CancellationToken;
 use windagent_gateway::credentials::CredentialSource;
 use windagent_gateway::{
-    CallMeta, Gateway, GatewayConfig, MemoryCredentials, Message, ModelEvent, ModelRequest,
-    NoopUsageSink, Part, Role, ToolChoice,
+    CallMeta, Gateway, GatewayConfig, GatewayPolicy, MemoryCredentials, Message, ModelEvent,
+    ModelRequest, NoopUsageSink, Part, Role, ToolChoice,
 };
 use windagent_protocol::Profile;
 use windagent_protocol::v3::{
@@ -236,12 +238,17 @@ fn routing(chain: Vec<ModelRef>) -> RoutingSettings {
     }
 }
 
-fn build_gateway(catalog_path: &Path, routing: RoutingSettings) -> Result<Gateway, String> {
+fn build_gateway(
+    catalog_path: &Path,
+    routing: RoutingSettings,
+    policy: GatewayPolicy,
+) -> Result<Gateway, String> {
     let credentials: Arc<dyn CredentialSource> = Arc::new(MemoryCredentials::new());
     Gateway::new(
         GatewayConfig::new(catalog_path.to_path_buf(), Profile::Dev)
             .with_allow_insecure_http(true)
-            .with_routing(Some(routing)),
+            .with_routing(Some(routing))
+            .with_policy(policy),
         credentials,
         Arc::new(NoopUsageSink),
     )
@@ -330,18 +337,50 @@ async fn run(options: &Options) -> Result<Value, String> {
     let result = async {
         let (catalog_path, target) = write_catalog(&work_dir, &base_url, options.models)?;
 
-        let configured = build_gateway(&catalog_path, routing(vec![target.clone()]))?;
-        let configured_chain = measure(&configured, &target, options.calls, options.warmup).await?;
+        let default_policy = GatewayPolicy::default();
+        let unpaced_policy = GatewayPolicy {
+            adaptive_pacing: false,
+            ..GatewayPolicy::default()
+        };
 
-        let auto = build_gateway(&catalog_path, routing(Vec::new()))?;
-        let auto_derived = measure(&auto, &target, options.calls, options.warmup).await?;
+        let configured = build_gateway(
+            &catalog_path,
+            routing(vec![target.clone()]),
+            default_policy.clone(),
+        )?;
+        let default_configured =
+            measure(&configured, &target, options.calls, options.warmup).await?;
+        let auto = build_gateway(&catalog_path, routing(Vec::new()), default_policy)?;
+        let default_auto = measure(&auto, &target, options.calls, options.warmup).await?;
         let list_ms_avg = measure_list(&auto).await;
+
+        let unpaced = build_gateway(
+            &catalog_path,
+            routing(vec![target.clone()]),
+            unpaced_policy.clone(),
+        )?;
+        let unpaced_configured = measure(&unpaced, &target, options.calls, options.warmup).await?;
+        let unpaced_auto_gateway =
+            build_gateway(&catalog_path, routing(Vec::new()), unpaced_policy)?;
+        let unpaced_auto = measure(
+            &unpaced_auto_gateway,
+            &target,
+            options.calls,
+            options.warmup,
+        )
+        .await?;
 
         Ok::<Value, String>(json!({
             "models": options.models,
             "calls": options.calls,
-            "configured_chain": configured_chain,
-            "auto_derived": auto_derived,
+            "default_policy": {
+                "configured_chain": default_configured,
+                "auto_derived": default_auto,
+            },
+            "unpaced": {
+                "configured_chain": unpaced_configured,
+                "auto_derived": unpaced_auto,
+            },
             "list_ms_avg": list_ms_avg,
             "mock_requests": mock_requests.load(Ordering::SeqCst),
         }))

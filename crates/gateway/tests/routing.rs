@@ -8,13 +8,13 @@ use common::{TempDir, collect, start_mock, text_of};
 use serde_json::{Value, json};
 use tokio_util::sync::CancellationToken;
 use windagent_gateway::{
-    BudgetLedger, Gateway, GatewayConfig, GatewayError, GatewayPolicy, MemoryBudgetLedger,
-    MemoryCredentials, ModelEvent, ModelRequest, NoopUsageSink, RerouteCause, SpendScope,
-    ToolChoice,
+    BudgetLedger, CatalogModel, Gateway, GatewayConfig, GatewayError, GatewayPolicy,
+    MemoryBudgetLedger, MemoryCredentials, ModelEvent, ModelRequest, NoopUsageSink, Provider,
+    RerouteCause, SpendScope, ToolChoice,
 };
 use windagent_protocol::v3::{
-    BreakerSettings, Budget, BudgetPeriod, BudgetScope, CallId, ModelId, ModelRef, ProviderId,
-    RoutingSettings, SafeU64,
+    AuthKind, BreakerSettings, Budget, BudgetPeriod, BudgetScope, CallId, ModelId, ModelRef,
+    Protocol, ProviderId, RoutingSettings, SafeU64,
 };
 
 fn model_ref(provider: &str, model: &str) -> ModelRef {
@@ -87,6 +87,7 @@ fn budget(id: &str, limit: &str) -> Budget {
 struct TestGateway {
     gateway: Gateway,
     ledger: Arc<dyn BudgetLedger>,
+    keys: Arc<MemoryCredentials>,
     _temp: TempDir,
 }
 
@@ -111,13 +112,14 @@ fn build(
             .with_routing(routing)
             .with_budgets(budgets)
             .with_ledger(ledger.clone()),
-        keys,
+        keys.clone(),
         Arc::new(NoopUsageSink),
     )
     .expect("gateway");
     TestGateway {
         gateway,
         ledger,
+        keys,
         _temp: temp,
     }
 }
@@ -145,13 +147,14 @@ fn build_with_policy(
             .with_budgets(budgets)
             .with_ledger(ledger.clone())
             .with_policy(policy),
-        keys,
+        keys.clone(),
         Arc::new(NoopUsageSink),
     )
     .expect("gateway");
     TestGateway {
         gateway,
         ledger,
+        keys,
         _temp: temp,
     }
 }
@@ -177,13 +180,14 @@ fn build_with_ledger(
             .with_routing(routing)
             .with_budgets(budgets)
             .with_ledger(ledger.clone()),
-        keys,
+        keys.clone(),
         Arc::new(NoopUsageSink),
     )
     .expect("gateway");
     TestGateway {
         gateway,
         ledger,
+        keys,
         _temp: temp,
     }
 }
@@ -876,6 +880,7 @@ async fn concurrent_admission_serializes_check_and_reserve() {
         gateway,
         ledger,
         _temp,
+        ..
     } = build_with_ledger(
         catalog,
         None,
@@ -1100,13 +1105,14 @@ fn build_with_budget(catalog: Value, routing: RoutingSettings, budget: Duration)
             .with_retry_backoff(Duration::from_millis(50), Duration::from_millis(200))
             .with_routing(Some(routing))
             .with_ledger(ledger.clone()),
-        keys,
+        keys.clone(),
         Arc::new(NoopUsageSink),
     )
     .expect("gateway");
     TestGateway {
         gateway,
         ledger,
+        keys,
         _temp: temp,
     }
 }
@@ -1987,35 +1993,268 @@ async fn all_blocked_remaining_above_wait_returns_overloaded_retry_after() {
 }
 
 #[tokio::test(start_paused = true)]
-async fn adaptive_pacing_spaces_sequential_calls_to_the_same_provider() {
+async fn adaptive_pacing_does_not_delay_sequential_calls() {
     let a = start_mock().await;
-    let catalog = flaky_single_catalog(&a.base_url, "text");
     let fixture = build_with_policy(
-        catalog,
+        flaky_single_catalog(&a.base_url, "text-fast"),
         None,
         Vec::new(),
         Duration::from_secs(1),
-        GatewayPolicy {
-            adaptive_pacing: true,
-            pacing_interval: Duration::from_millis(200),
-            ..GatewayPolicy::default()
-        },
+        GatewayPolicy::default(),
     );
-    let started = tokio::time::Instant::now();
-    for _ in 0..2 {
+    let started = std::time::Instant::now();
+    let mut durations = Vec::with_capacity(20);
+    for _ in 0..20 {
+        let call_started = std::time::Instant::now();
         let (_, error) = collect(fixture.gateway.stream(
             request(model_ref("paid", "paid-model"), false),
             CancellationToken::new(),
         ))
         .await;
         assert!(error.is_none(), "{error:?}");
+        durations.push(call_started.elapsed().as_secs_f64() * 1000.0);
     }
-    assert_eq!(a.mock.request_count(), 2);
+    durations.sort_by(|a, b| a.total_cmp(b));
+    let p50 = durations[durations.len() / 2];
+    let elapsed = started.elapsed();
+    assert_eq!(a.mock.request_count(), 20);
     assert!(
-        started.elapsed() >= Duration::from_millis(200),
-        "pacing phải giãn cách ít nhất 200ms: {:?}",
-        started.elapsed()
+        elapsed < Duration::from_millis(500),
+        "20 call tuần tự không bị pacing cộng dồn: {elapsed:?}"
     );
+    assert!(
+        p50 < 5.0,
+        "p50 call mock tuần tự phải < 5ms: p50={p50}ms, {durations:?}"
+    );
+}
+
+#[tokio::test(start_paused = true)]
+async fn adaptive_pacing_spaces_concurrent_calls_to_the_same_provider() {
+    let a = start_mock().await;
+    let fixture = build_with_policy(
+        flaky_single_catalog(&a.base_url, "slow-first-byte"),
+        None,
+        Vec::new(),
+        Duration::from_secs(2),
+        GatewayPolicy {
+            adaptive_pacing: true,
+            pacing_interval: Duration::from_millis(200),
+            ..GatewayPolicy::default()
+        },
+    );
+    let first = collect(fixture.gateway.stream(
+        request(model_ref("paid", "paid-model"), false),
+        CancellationToken::new(),
+    ));
+    let second = collect(fixture.gateway.stream(
+        request(model_ref("paid", "paid-model"), false),
+        CancellationToken::new(),
+    ));
+    let ((_, first_error), (_, second_error)) = tokio::join!(first, second);
+    assert!(first_error.is_none(), "{first_error:?}");
+    assert!(second_error.is_none(), "{second_error:?}");
+    let times = a.mock.request_times();
+    assert_eq!(times.len(), 2);
+    let gap = times[1].saturating_duration_since(times[0]);
+    assert!(
+        gap >= Duration::from_millis(200),
+        "call đồng thời phải được giãn cách >= 200ms: {gap:?}"
+    );
+}
+
+fn one_failure_routing() -> RoutingSettings {
+    RoutingSettings {
+        free_first: true,
+        fallback_chain: Vec::new(),
+        breaker: BreakerSettings {
+            failures: SafeU64::new(1),
+            window_s: SafeU64::new(60),
+            cooldown_s: SafeU64::new(60),
+        },
+    }
+}
+
+fn provider_text(id: &str, name: &str, base_url: &str) -> Provider {
+    Provider {
+        id: ProviderId::from(id),
+        name: name.to_string(),
+        protocol: Protocol::OpenaiChat,
+        protocols: vec![Protocol::OpenaiChat],
+        base_url: base_url.to_string(),
+        auth: AuthKind::Bearer,
+        include_usage: true,
+    }
+}
+
+fn free_catalog_model(provider_id: &str, model_id: &str) -> CatalogModel {
+    CatalogModel {
+        provider_id: ProviderId::from(provider_id),
+        model_id: ModelId::from(model_id),
+        display_name: model_id.to_string(),
+        context_window: Some(100_000),
+        max_output_tokens: None,
+        supports_tools: true,
+        supports_reasoning: false,
+        protocol: None,
+        price: None,
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn derived_chain_reflects_upserted_provider_and_removal_immediately() {
+    let failing = start_mock().await;
+    let healthy = start_mock().await;
+    let catalog = json!({
+        "providers": [
+            { "id": "paid", "name": "Paid", "protocol": "openai_chat",
+              "base_url": format!("{}/chat/503", failing.base_url), "auth": "bearer" }
+        ],
+        "models": [
+            { "provider_id": "paid", "model_id": "paid-model", "display_name": "Paid",
+              "context_window": 100000, "supports_tools": true,
+              "price": { "input_usd_per_mtok": "1", "output_usd_per_mtok": "2" } }
+        ]
+    });
+    let fixture = build_with_policy(
+        catalog,
+        Some(one_failure_routing()),
+        Vec::new(),
+        Duration::from_secs(1),
+        GatewayPolicy::default(),
+    );
+    let (_, error) = collect(fixture.gateway.stream(
+        request(model_ref("paid", "paid-model"), false),
+        CancellationToken::new(),
+    ))
+    .await;
+    assert!(error.is_some(), "paid 503 phải lỗi khi chưa có ứng viên");
+    assert_eq!(failing.mock.request_count(), 1);
+
+    let new_id = ProviderId::from("newprov");
+    fixture
+        .gateway
+        .upsert_provider(provider_text(
+            "newprov",
+            "New",
+            &format!("{}/chat/text", healthy.base_url),
+        ))
+        .expect("upsert provider");
+    fixture.keys.insert(&new_id, "key");
+    fixture
+        .gateway
+        .upsert_model(free_catalog_model("newprov", "new-free:free"))
+        .expect("upsert model");
+
+    let (events, error) = collect(fixture.gateway.stream(
+        request(model_ref("paid", "paid-model"), false),
+        CancellationToken::new(),
+    ))
+    .await;
+    assert!(error.is_none(), "{error:?}");
+    assert!(
+        events.iter().any(|event| matches!(
+            event,
+            ModelEvent::Rerouted { to, .. } if to.provider_id.as_str() == "newprov"
+        )),
+        "{events:?}"
+    );
+    assert_eq!(healthy.mock.request_count(), 1);
+
+    fixture
+        .gateway
+        .remove_provider(&new_id)
+        .expect("remove provider");
+    let (_, error) = collect(fixture.gateway.stream(
+        request(model_ref("paid", "paid-model"), false),
+        CancellationToken::new(),
+    ))
+    .await;
+    assert!(
+        error.is_some(),
+        "sau khi xoá provider, chuỗi derived không được dùng model cũ"
+    );
+    assert_eq!(healthy.mock.request_count(), 1);
+}
+
+fn missing_key_catalog(failing_url: &str, vault_url: &str) -> Value {
+    json!({
+        "providers": [
+            { "id": "paid", "name": "Paid", "protocol": "openai_chat",
+              "base_url": format!("{failing_url}/chat/503"), "auth": "bearer" },
+            { "id": "vault", "name": "Vault", "protocol": "openai_chat",
+              "base_url": format!("{vault_url}/chat/text"), "auth": "bearer" }
+        ],
+        "models": [
+            { "provider_id": "paid", "model_id": "paid-model", "display_name": "Paid",
+              "context_window": 100000, "supports_tools": true,
+              "price": { "input_usd_per_mtok": "1", "output_usd_per_mtok": "2" } },
+            { "provider_id": "vault", "model_id": "vault-free:free", "display_name": "Vault Free",
+              "context_window": 100000, "supports_tools": true }
+        ]
+    })
+}
+
+#[tokio::test(start_paused = true)]
+async fn derived_cache_rebuilds_after_key_added_and_quarantine_cleared() {
+    let failing = start_mock().await;
+    let vault = start_mock().await;
+    let fixture = build_with_policy(
+        missing_key_catalog(&failing.base_url, &vault.base_url),
+        Some(one_failure_routing()),
+        Vec::new(),
+        Duration::from_secs(1),
+        GatewayPolicy::default(),
+    );
+    let (_, error) = collect(fixture.gateway.stream(
+        request(model_ref("paid", "paid-model"), false),
+        CancellationToken::new(),
+    ))
+    .await;
+    assert!(error.is_some(), "thiếu khóa vault thì không được suy ra");
+    assert_eq!(vault.mock.request_count(), 0);
+
+    let vault_id = ProviderId::from("vault");
+    fixture.keys.insert(&vault_id, "key");
+    fixture.gateway.clear_provider_quarantine(&vault_id);
+
+    let (_, error) = collect(fixture.gateway.stream(
+        request(model_ref("paid", "paid-model"), false),
+        CancellationToken::new(),
+    ))
+    .await;
+    assert!(error.is_none(), "{error:?}");
+    assert_eq!(vault.mock.request_count(), 1);
+}
+
+#[tokio::test(start_paused = true)]
+async fn invalidate_catalog_cache_refreshes_derived_key_state() {
+    let failing = start_mock().await;
+    let vault = start_mock().await;
+    let fixture = build_with_policy(
+        missing_key_catalog(&failing.base_url, &vault.base_url),
+        Some(one_failure_routing()),
+        Vec::new(),
+        Duration::from_secs(1),
+        GatewayPolicy::default(),
+    );
+    let (_, error) = collect(fixture.gateway.stream(
+        request(model_ref("paid", "paid-model"), false),
+        CancellationToken::new(),
+    ))
+    .await;
+    assert!(error.is_some());
+    assert_eq!(vault.mock.request_count(), 0);
+
+    fixture.keys.insert(&ProviderId::from("vault"), "key");
+    fixture.gateway.invalidate_catalog_cache();
+
+    let (_, error) = collect(fixture.gateway.stream(
+        request(model_ref("paid", "paid-model"), false),
+        CancellationToken::new(),
+    ))
+    .await;
+    assert!(error.is_none(), "{error:?}");
+    assert_eq!(vault.mock.request_count(), 1);
 }
 
 #[tokio::test(start_paused = true)]
