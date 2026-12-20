@@ -329,9 +329,10 @@ async fn check_browser_policy(
 ) -> PolicyCheck {
     let rules = ctx.session.rules().unwrap_or_default();
     let decision = evaluate(action, &rules);
-    let waiting = matches!(decision, Decision::Ask { .. }) && !ctx.session.is_background();
+    let interactive = !ctx.session.is_background() && ctx.session.safety_guard().is_none();
+    let waiting = matches!(decision, Decision::Ask { .. }) && interactive;
     match decision {
-        Decision::Allow if !ctx.session.is_background() => PolicyCheck::Proceed,
+        Decision::Allow if interactive => PolicyCheck::Proceed,
         Decision::Deny { reason } => {
             PolicyCheck::Denied(format!("Bị chặn bởi chính sách: {reason}"))
         }

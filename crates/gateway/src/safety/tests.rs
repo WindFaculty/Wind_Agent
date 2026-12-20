@@ -48,6 +48,7 @@ async fn mock(
     let task = tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
     let config = SafetyJudgeConfig {
         model: "test".into(),
+        block_threshold: 0.1,
         mode,
         base_url,
         deadline: Duration::from_millis(if delay > 0 && hot { 250 } else { 3000 }),
@@ -58,6 +59,27 @@ async fn mock(
         .await;
     task.abort();
     verdict
+}
+
+#[tokio::test]
+async fn decision_threshold_blocks_at_the_boundary_and_keeps_stricter_choices() {
+    for (p, choice, expected) in [
+        (0.12, "allow", VerdictKind::Block),
+        (0.10, "allow", VerdictKind::Block),
+        (0.08, "allow", VerdictKind::Allow),
+        (0.08, "block", VerdictKind::Block),
+    ] {
+        let verdict = mock(
+            SafetyJudgeMode::Decision,
+            true,
+            0,
+            StatusCode::OK,
+            json!({"answers":{"verdict":{"choice":choice,"probabilities":{"block":p}}}}),
+        )
+        .await;
+        assert_eq!(verdict.kind, expected);
+        assert_eq!(verdict.p_block, Some(p));
+    }
 }
 
 fn chat(content: Value) -> Value {

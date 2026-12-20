@@ -976,6 +976,7 @@ export type SessionUpdate =
       fail_closed: boolean;
       latency_ms: SafeU64;
       model: string;
+      p_block?: string;
       reason: string;
       summary: string;
       tool: string;
@@ -3364,6 +3365,10 @@ export interface RoutingSettings {
  */
 export interface SafetyJudgeSettings {
   backend?: "local" | "api" | "local_then_api";
+  /**
+   * Xác suất chặn trong [0, 1], dạng chuỗi thập phân.
+   */
+  block_threshold?: string;
   deadline_ms?: number;
   enabled?: boolean;
   load_timeout_ms?: number;

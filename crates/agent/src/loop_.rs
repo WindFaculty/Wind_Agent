@@ -1765,75 +1765,49 @@ impl Session {
         let rules = self.rules()?;
         let mut asks: Vec<Ask> = Vec::new();
         let safety = self.safety_guard();
-        let mut to_judge = Vec::new();
-        for action in &actions {
-            let decision = evaluate(action, &rules);
-            if safety.is_some() && crate::permission::requires_judge(action, &decision) {
-                to_judge.push((action, decision.clone()));
-            }
-            match decision {
-                Decision::Allow => {
-                    // Background guard may downgrade an Allow the policy
-                    // grants interactively (private browser targets,
-                    // MCP servers outside the schedule allow-list, external
-                    // agents outside `delegate_agents`) to needs_approval.
-                    if let Some(guard) = self.background_guard() {
-                        match guard
-                            .on_decision(self, action, &Decision::Allow, args, &runtime.call.tool)
-                            .await
-                        {
-                            crate::permission::BackgroundVerdict::Allow
-                            | crate::permission::BackgroundVerdict::AutoAllow => {}
-                            crate::permission::BackgroundVerdict::Deny(reason) => {
-                                release_spawn_claim(self, &runtime.call.tool, args);
-                                return Ok(tool_result(runtime, ToolOutcome::error(reason)));
-                            }
-                            crate::permission::BackgroundVerdict::NeedsApproval(pending) => {
-                                self.record_background_pending(pending);
-                                release_spawn_claim(self, &runtime.call.tool, args);
-                                return Ok(tool_result(runtime, ToolOutcome::cancelled()));
-                            }
-                        }
-                    }
-                }
-                Decision::Deny { reason } => {
+        // Xét mọi Deny trước khi gọi model cho bất kỳ đích nào của bản vá.
+        let mut decisions: Vec<_> = actions
+            .iter()
+            .map(|action| (action, evaluate(action, &rules)))
+            .collect();
+        decisions.sort_by_key(|(_, decision)| !matches!(decision, Decision::Deny { .. }));
+        for (action, decision) in decisions {
+            use crate::session::ApproveOutcome;
+            match self
+                .guard_action(
+                    safety.as_deref(),
+                    action,
+                    &decision,
+                    args,
+                    &runtime.call.tool,
+                    &runtime.call.tool_call_id,
+                    turn_id,
+                )
+                .await
+            {
+                ApproveOutcome::Allow => {}
+                ApproveOutcome::Deny(reason) => {
                     release_spawn_claim(self, &runtime.call.tool, args);
-                    return Ok(tool_result(
-                        runtime,
-                        ToolOutcome::error(format!("Bị chặn bởi chính sách: {reason}")),
-                    ));
+                    return Ok(tool_result(runtime, ToolOutcome::error(reason)));
                 }
-                Decision::Ask {
-                    category,
-                    reason,
-                    details,
-                } => asks.push(Ask {
+                ApproveOutcome::Cancelled => {
+                    release_spawn_claim(self, &runtime.call.tool, args);
+                    return Ok(tool_result(runtime, ToolOutcome::cancelled()));
+                }
+            }
+            if let Decision::Ask {
+                category,
+                reason,
+                details,
+            } = decision
+            {
+                asks.push(Ask {
                     category,
                     reason,
                     details,
                     outside: outside_target(action, args, self.workspace()),
                     action: action.clone(),
-                }),
-            }
-        }
-        // Mọi luật Deny của cả lời gọi phải qua trước lần phán xét đầu tiên.
-        if let Some(guard) = &safety {
-            for (action, decision) in to_judge {
-                if let Err(reason) = self
-                    .judge_action(
-                        guard.as_ref(),
-                        action,
-                        &decision,
-                        args,
-                        &runtime.call.tool,
-                        &runtime.call.tool_call_id,
-                        turn_id,
-                    )
-                    .await
-                {
-                    release_spawn_claim(self, &runtime.call.tool, args);
-                    return Ok(tool_result(runtime, ToolOutcome::error(reason)));
-                }
+                });
             }
         }
         let mut outside_approved = None;
@@ -1872,38 +1846,8 @@ impl Session {
                     }
                 }
             }
-            // Background sessions never mint broker tokens: the host guard
-            // auto-allows the DES-G5-308 table groups (audited host-side)
-            // or stops the attempt at needs_approval.
             // Phiên trong guest Linux (ADR-G7-005): `Ask` tự cho qua, `Deny` đã chặn ở trên.
-            let mut guard_handled = safety.is_some() || self.is_guest_mode();
-            if let Some(guard) = self.background_guard() {
-                for ask in &asks {
-                    let ask_decision = Decision::Ask {
-                        category: ask.category,
-                        reason: ask.reason.clone(),
-                        details: ask.details.clone(),
-                    };
-                    match guard
-                        .on_decision(self, &ask.action, &ask_decision, args, &runtime.call.tool)
-                        .await
-                    {
-                        crate::permission::BackgroundVerdict::Allow
-                        | crate::permission::BackgroundVerdict::AutoAllow => {}
-                        crate::permission::BackgroundVerdict::Deny(reason) => {
-                            release_spawn_claim(self, &runtime.call.tool, args);
-                            return Ok(tool_result(runtime, ToolOutcome::error(reason)));
-                        }
-                        crate::permission::BackgroundVerdict::NeedsApproval(pending) => {
-                            self.record_background_pending(pending);
-                            release_spawn_claim(self, &runtime.call.tool, args);
-                            return Ok(tool_result(runtime, ToolOutcome::cancelled()));
-                        }
-                    }
-                }
-                guard_handled = true;
-            }
-            if guard_handled {
+            if safety.is_some() || self.is_background() || self.is_guest_mode() {
                 secret_approved = asks
                     .iter()
                     .any(|ask| ask.category == PermissionCategory::SecretFile);

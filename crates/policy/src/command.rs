@@ -693,7 +693,7 @@ fn take_group(chars: &[char], start: usize, shell: Shell) -> (String, usize) {
     (chars[inner_start..].iter().collect(), chars.len())
 }
 
-fn split_words(statement: &str, shell: Shell) -> Vec<String> {
+pub(crate) fn split_words(statement: &str, shell: Shell) -> Vec<String> {
     let chars: Vec<char> = statement.chars().collect();
     let mut words = Vec::new();
     let mut current = String::new();
@@ -1462,7 +1462,7 @@ fn scan_paths(
     }
 }
 
-fn canonical_command_name(word: &str, shell: Shell) -> String {
+pub(crate) fn canonical_command_name(word: &str, shell: Shell) -> String {
     let last = word.rsplit(['\\', '/']).next().unwrap_or(word);
     let mut name = last.to_ascii_lowercase();
     if let Some(stripped) = name.strip_suffix(".exe") {

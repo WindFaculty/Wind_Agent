@@ -65,6 +65,7 @@ function() {
 
   return {
     origin: location.origin || location.href || '',
+    urls: [location.href, el.formAction, form?.action, el.href],
     tag,
     role,
     text,
@@ -130,6 +131,7 @@ const CLASSIFY_ACTIVE_JS: &str = r#"
 
   return {
     origin: location.origin || location.href || '',
+    urls: [location.href, el.formAction, form?.action, el.href],
     tag,
     role,
     text,
@@ -144,6 +146,11 @@ const CLASSIFY_ACTIVE_JS: &str = r#"
 
 fn parse_target_facts(value: &Value) -> BrowserTargetFacts {
     BrowserTargetFacts {
+        payment_url: value["urls"].as_array().is_some_and(|urls| {
+            urls.iter()
+                .filter_map(Value::as_str)
+                .any(windagent_policy::payment_keyword)
+        }),
         origin: value
             .get("origin")
             .and_then(Value::as_str)

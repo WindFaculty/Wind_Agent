@@ -484,7 +484,9 @@ pub(crate) fn evaluate_background(
         Action::SpawnAgent {
             kind: AgentKind::External(name),
             ..
-        } if delegate_contains(&ctx.delegate_agents, name) => return InternalVerdict::Allow,
+        } if tool != "acp_permission" && delegate_contains(&ctx.delegate_agents, name) => {
+            return InternalVerdict::Allow;
+        }
         _ => None,
     };
     match audit_details {

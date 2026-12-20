@@ -1619,6 +1619,18 @@ pub fn load_settings(root: &ProfileRoot) -> HostSettings {
 }
 
 pub fn validate_settings(settings: &HostSettings) -> Result<(), String> {
+    if let Some(judge) = &settings.safety_judge {
+        if !judge
+            .block_threshold
+            .parse::<f64>()
+            .is_ok_and(|p| (0.0..=1.0).contains(&p))
+        {
+            return Err("Ngưỡng chặn phải nằm trong khoảng từ 0 đến 1.".into());
+        }
+        if judge.enabled && (judge.model.trim().is_empty() || judge.deadline_ms.get() == 0) {
+            return Err("Cần tên model và thời hạn phán xét lớn hơn 0 ms.".into());
+        }
+    }
     if !(1..=MAX_STEPS_LIMIT).contains(&settings.max_steps.get()) {
         return Err(format!("max_steps phải từ 1 đến {MAX_STEPS_LIMIT}"));
     }

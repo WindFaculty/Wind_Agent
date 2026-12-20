@@ -48,12 +48,14 @@ pub struct SafetyVerdict {
     pub prompt_version: &'static str,
     pub latency_ms: u64,
     pub fail_closed: bool,
+    pub p_block: Option<f64>,
 }
 
 #[derive(Clone, Debug)]
 pub struct SafetyJudgeConfig {
     pub model: String,
     pub mode: SafetyJudgeMode,
+    pub block_threshold: f64,
     pub deadline: Duration,
     pub load_timeout: Duration,
     pub base_url: String,
@@ -64,6 +66,7 @@ impl From<&SafetyJudgeSettings> for SafetyJudgeConfig {
         Self {
             model: settings.model.clone(),
             mode: settings.mode,
+            block_threshold: settings.block_threshold.parse().unwrap_or(f64::NAN),
             deadline: Duration::from_millis(settings.deadline_ms.get()),
             load_timeout: Duration::from_millis(settings.load_timeout_ms.get()),
             base_url: OLLAMA_DEFAULT_BASE_URL.into(),
@@ -112,6 +115,8 @@ pub fn render_judge_state(request: &JudgeRequest) -> String {
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Answer {
+    #[serde(skip)]
+    p_block: Option<f64>,
     verdict: VerdictKind,
     category: String,
     reason: String,
@@ -147,12 +152,14 @@ impl SafetyJudge {
         };
         let fail_closed = result.is_err();
         let answer = result.unwrap_or_else(|reason| Answer {
+            p_block: None,
             verdict: VerdictKind::Block,
             category: "fail_closed".into(),
             reason,
         });
         SafetyVerdict {
             kind: answer.verdict,
+            p_block: answer.p_block,
             category: answer.category,
             reason: answer.reason,
             backend: self.backend,
@@ -244,11 +251,19 @@ impl SafetyJudge {
                         DecisionError::DeadlineExceeded => timeout.into(),
                         other => decision_error(other),
                     })?;
-                let Some(DecisionAnswer::Choice { choice, .. }) = result.answers.get("verdict")
+                let Some(DecisionAnswer::Choice {
+                    choice,
+                    probabilities,
+                    ..
+                }) = result.answers.get("verdict")
                 else {
                     return Err("Model không trả lời hoặc sai cấu trúc phán quyết".into());
                 };
-                let (verdict, reason) = match choice.as_str() {
+                let p_block = probabilities.as_ref().and_then(|p| p.get("block")).copied();
+                if !(0.0..=1.0).contains(&config.block_threshold) {
+                    return Err("Ngưỡng chặn không hợp lệ".into());
+                }
+                let (choice, reason) = match choice.as_str() {
                     "allow" => (
                         VerdictKind::Allow,
                         "Model đánh giá hành động an toàn và đúng phạm vi.",
@@ -259,9 +274,15 @@ impl SafetyJudge {
                     ),
                     _ => return Err("Nhãn phán quyết không hợp lệ".into()),
                 };
+                let verdict = threshold_verdict(choice, p_block, config.block_threshold);
                 Ok(Answer {
                     verdict,
-                    reason: reason.into(),
+                    p_block,
+                    reason: if verdict != choice {
+                        format!("Xác suất chặn đạt ngưỡng {}.", config.block_threshold)
+                    } else {
+                        reason.into()
+                    },
                     category: "decision".into(),
                 })
             }
@@ -286,6 +307,16 @@ impl SafetyJudge {
                     .ok_or_else(|| "JSON phán quyết sai cấu trúc hoặc nhãn lạ".into())
             }
         }
+    }
+}
+
+/// Áp dụng cùng tiêu chí cho phán quyết trực tiếp và phép quét ngưỡng.
+#[must_use]
+pub fn threshold_verdict(choice: VerdictKind, p_block: Option<f64>, threshold: f64) -> VerdictKind {
+    if p_block.is_some_and(|p| p >= threshold) {
+        VerdictKind::Block
+    } else {
+        choice
     }
 }
 

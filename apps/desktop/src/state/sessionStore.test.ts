@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import type { SessionItem, SessionLoadResult } from "../generated/protocol";
-import { createSessionStore } from "./sessionStore";
+import { createSessionStore, safetyCounts } from "./sessionStore";
 
 const MODEL = { provider_id: "mock", model_id: "mock-1" };
 
@@ -272,6 +272,10 @@ test("safety_verdict giữ thứ tự phán quyết trên đúng lượt khi ph�
   ingest("s1", 2, entry);
   ingest("s1", 2, entry);
   ingest("s1", 3, { ...entry, verdict: "block", fail_closed: true });
+  ingest("s1", 4, { type: "turn_started", turn_id: "t2", model_ref: MODEL });
+  ingest("s1", 5, { ...entry, turn_id: "t2", p_block: "0.01" });
+  expect(safetyCounts(store.getState().sessions.s1)).toEqual({ allow: 2, block: 1 });
+  expect(safetyCounts(store.getState().sessions.s2)).toEqual({ allow: 0, block: 0 });
   expect(store.getState().sessions.s1?.turns[0]?.safetyVerdicts?.map((v) => v.verdict)).toEqual(["allow", "block"]);
 });
 

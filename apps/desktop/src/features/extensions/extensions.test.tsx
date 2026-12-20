@@ -875,6 +875,17 @@ test("StatusBar renders MCP and LSP segments when active, hides when empty, and 
   expect(call).toHaveBeenCalledWith("lsp/install", { language: "typescript" });
 });
 
+test("cài đặt quyền host giữ nguyên các trường phán xét chưa sửa", () => {
+  const current = { ...DEFAULT_HOST_SETTINGS, safety_judge: { load_timeout_ms: 12345, enabled: true } };
+  const next = buildGeneralSettingsUpdate(current, {
+    host_permission_mode: "ask", safety_judge: { block_threshold: "0.15", deadline_ms: 700, enabled: false },
+  }, "");
+  expect(next.host_permission_mode).toBe("ask");
+  expect(next.safety_judge).toEqual({
+    load_timeout_ms: 12345, enabled: false, block_threshold: "0.15", deadline_ms: 700,
+  });
+});
+
 test("general settings save preserves fields owned by other panels", () => {
   const current = {
     ...DEFAULT_HOST_SETTINGS,

@@ -259,6 +259,8 @@ pub struct SafetyVerdict {
     pub latency_ms: u64,
     pub cached: bool,
     pub fail_closed: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub p_block: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]

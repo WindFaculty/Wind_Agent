@@ -4,6 +4,8 @@ import type {
   AgentInfo,
   ExternalAgentSetting,
   HostSettings,
+  HostPermissionMode,
+  SafetyJudgeSettings,
   StorageMode,
 } from "../../generated/protocol";
 import { vi } from "../../i18n/vi";
@@ -52,7 +54,14 @@ interface AcpDraft {
   rows: AcpDraftRow[];
 }
 
-type GeneralDraft = Partial<Pick<HostSettings, "max_steps" | "command_timeout_s" | "worktree_check_command">> & {
+const safetyDefaults = {
+  enabled: true,
+  model: "tev1:4b-q4_K_M",
+  block_threshold: "0.05",
+  deadline_ms: 1500,
+};
+
+type GeneralDraft = Partial<Pick<HostSettings, "host_permission_mode" | "safety_judge" | "max_steps" | "command_timeout_s" | "worktree_check_command">> & {
   external_agents?: ExternalAgentSetting[];
   acp_agents?: AcpDraft;
 };
@@ -98,6 +107,7 @@ export function buildGeneralSettingsUpdate(
   return {
     ...current,
     ...fields,
+    ...(draft.safety_judge && { safety_judge: { ...current.safety_judge, ...draft.safety_judge } }),
     max_steps: draft.max_steps === undefined ? current.max_steps : clampMaxSteps(draft.max_steps),
     command_timeout_s: draft.command_timeout_s === undefined
       ? current.command_timeout_s : clampCommandTimeout(draft.command_timeout_s),
@@ -126,6 +136,8 @@ export function SettingsView({ workspaceId }: { workspaceId?: string }) {
   const [agentsLoading, setAgentsLoading] = useState(true);
   const [agentsError, setAgentsError] = useState<string | null>(null);
   const [draft, setDraft] = useState<GeneralDraft>({});
+  const judge = { ...safetyDefaults, ...settings.safety_judge, ...draft.safety_judge };
+  const permissionMode = draft.host_permission_mode ?? settings.host_permission_mode ?? "auto";
   const maxSteps = draft.max_steps ?? settings.max_steps;
   const commandTimeout = draft.command_timeout_s ?? settings.command_timeout_s;
   const worktreeCommand = "worktree_check_command" in draft ? draft.worktree_check_command : settings.worktree_check_command;
@@ -179,6 +191,10 @@ export function SettingsView({ workspaceId }: { workspaceId?: string }) {
     setFieldError(null);
   }
 
+  function patchJudge(change: SafetyJudgeSettings) {
+    patch({ safety_judge: { ...draft.safety_judge, ...change } });
+  }
+
   function setAgentEnabled(agent: AgentInfo, enabled: boolean) {
     setDraft((current) => {
       const entries = current.external_agents ?? [];
@@ -217,6 +233,15 @@ export function SettingsView({ workspaceId }: { workspaceId?: string }) {
   }
 
   async function submit() {
+    const threshold = Number(judge.block_threshold);
+    if (!judge.block_threshold.trim() || !Number.isFinite(threshold) || threshold < 0 || threshold > 1) {
+      setFieldError(vi.safety.invalidThreshold);
+      return;
+    }
+    if (!judge.model.trim() || !Number.isSafeInteger(judge.deadline_ms) || judge.deadline_ms < 1) {
+      setFieldError(vi.safety.invalidSettings);
+      return;
+    }
     if (maxSteps <= 0) {
       setFieldError(vi.settings.invalidMaxSteps);
       return;
@@ -280,6 +305,8 @@ export function SettingsView({ workspaceId }: { workspaceId?: string }) {
             className="ghost small"
             onClick={() => {
               setDraft({
+                host_permission_mode: "auto",
+                safety_judge: safetyDefaults,
                 max_steps: DEFAULT_HOST_SETTINGS.max_steps,
                 command_timeout_s: DEFAULT_HOST_SETTINGS.command_timeout_s,
                 worktree_check_command: undefined,
@@ -378,6 +405,45 @@ export function SettingsView({ workspaceId }: { workspaceId?: string }) {
       <section className="panel">
         <h2>{vi.settings.defaultModel}</h2>
         <ModelSelectors />
+      </section>
+
+      <section className="panel" data-testid="host-safety">
+        <h2>{vi.safety.title}</h2>
+        <div className="settings-fields">
+          <label>
+            <span>{vi.safety.mode}</span>
+            <Select<HostPermissionMode>
+              value={permissionMode}
+              options={[
+                { value: "auto", label: vi.safety.automatic },
+                { value: "ask", label: vi.safety.ask },
+              ]}
+              onChange={(next) => patch({ host_permission_mode: next })}
+            />
+          </label>
+          <label>
+            <span>{vi.safety.enabled}</span>
+            <input type="checkbox" checked={judge.enabled}
+              onChange={(event) => patchJudge({ enabled: event.target.checked })} />
+          </label>
+          <label>
+            <span>{vi.safety.model}</span>
+            <input value={judge.model} onChange={(event) => patchJudge({ model: event.target.value })} />
+          </label>
+          <label>
+            <span>{vi.safety.threshold}</span>
+            <input type="number" min={0} max={1} step="any" value={judge.block_threshold}
+              onChange={(event) => patchJudge({ block_threshold: event.target.value })} />
+          </label>
+          <label>
+            <span>{vi.safety.deadline}</span>
+            <input type="number" min={1} step={1} value={judge.deadline_ms}
+              onChange={(event) => patchJudge({ deadline_ms: Number(event.target.value) })} />
+          </label>
+        </div>
+        <p className="muted">{permissionMode === "auto" && judge.enabled
+          ? vi.safety.autoHint
+          : vi.safety.askHint}</p>
       </section>
 
       <section className="panel">
