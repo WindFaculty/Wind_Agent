@@ -993,6 +993,7 @@ async fn interactive_masking_masks_old_results_without_autonomous_suffix() {
     let policy = ContextPolicy {
         interactive_masking: true,
         keep_recent_results: 1,
+        mask_tranche_bytes: 65_536,
         prepare: Some(100),
         ..base
     };
@@ -1227,4 +1228,250 @@ async fn dedupe_unchanged_reads_marks_identical_repeats_only_when_enabled() {
         big,
         "kết quả đầu bị masked thì kết quả sau không dedupe theo nó"
     );
+}
+
+fn tool_call_arguments_all(messages: &[Message], id: &str) -> Vec<String> {
+    messages
+        .iter()
+        .flat_map(|message| &message.parts)
+        .filter_map(|part| match part {
+            Part::ToolCall {
+                id: call_id,
+                arguments_json,
+                ..
+            } if call_id == id => Some(arguments_json.clone()),
+            _ => None,
+        })
+        .collect()
+}
+
+#[tokio::test]
+async fn collapse_write_arguments_pairs_results_by_call_occurrence_not_id() {
+    let fixture = fixture(&[]);
+    let first_args = r#"{"path":"first.txt","content":"FIRST_BODY"}"#.to_string();
+    let second_args = r#"{"path":"second.txt","content":"SECOND_BODY"}"#.to_string();
+    let third_args = r#"{"path":"third.txt","content":"THIRD_BODY"}"#.to_string();
+    let mut items = vec![user_item(1, "task")];
+    items.extend(pair_with(
+        2,
+        "turn-1",
+        "call-0",
+        "write_file",
+        &first_args,
+        "ok",
+        false,
+    ));
+    items.extend(pair_with(
+        4,
+        "turn-1",
+        "call-0",
+        "write_file",
+        &second_args,
+        "denied",
+        true,
+    ));
+    items.push((
+        6,
+        Item::AssistantMessage {
+            item_id: ItemId::new("item-6"),
+            turn_id: TurnId::new("turn-1".to_string()),
+            text: String::new(),
+            reasoning: None,
+            tool_calls: vec![PersistedToolCall {
+                tool_call_id: ToolCallId::from("call-0"),
+                tool: "write_file".to_string(),
+                arguments: third_args.clone(),
+            }],
+        },
+    ));
+    let policy = ContextPolicy {
+        collapse_write_arguments: true,
+        ..autonomous_policy()
+    };
+    let mut state = ProjectionState::default();
+    let messages = context::build_messages_projected(
+        &fixture.workspace,
+        &items,
+        None,
+        &policy,
+        &mut state,
+        1_000,
+        &TurnId::new("turn-1".to_string()),
+    );
+    assert!(state.collapsed_write_seqs.contains(&2));
+    assert!(!state.collapsed_write_seqs.contains(&4));
+    assert!(!state.collapsed_write_seqs.contains(&6));
+    let calls = tool_call_arguments_all(&messages, "call-0");
+    assert_eq!(calls.len(), 3);
+    let first: serde_json::Value = serde_json::from_str(&calls[0]).expect("valid json");
+    assert_eq!(first["_collapsed"].as_str(), Some("write_args"));
+    assert_eq!(first["paths"], json!(["first.txt"]));
+    assert_eq!(
+        calls[1], second_args,
+        "lời gọi sau lỗi cùng id không được collapse"
+    );
+    assert_eq!(
+        calls[2], third_args,
+        "lời gọi sau chưa có result cùng id không được collapse"
+    );
+}
+
+#[tokio::test]
+async fn dedupe_unchanged_reads_pairs_reads_by_call_occurrence_not_id() {
+    let fixture = fixture(&[]);
+    let content = "same content";
+    let mut items = vec![user_item(1, "task")];
+    items.extend(pair_with(
+        2,
+        "turn-1",
+        "call-0",
+        "read_file",
+        r#"{"path":"a.txt"}"#,
+        content,
+        false,
+    ));
+    items.extend(pair_with(
+        4,
+        "turn-1",
+        "call-0",
+        "read_file",
+        r#"{"path":"b.txt"}"#,
+        content,
+        false,
+    ));
+    items.extend(pair_with(
+        6,
+        "turn-1",
+        "call-0",
+        "read_file",
+        r#"{"path":"a.txt"}"#,
+        content,
+        false,
+    ));
+    let policy = ContextPolicy {
+        dedupe_unchanged_reads: true,
+        ..ContextPolicy::default()
+    };
+    let messages = context::build_messages_with_policy(&fixture.workspace, &items, None, &policy);
+    let results: Vec<String> = messages
+        .iter()
+        .flat_map(|message| &message.parts)
+        .filter_map(|part| match part {
+            Part::ToolResult { content, .. } => Some(content.clone()),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(
+        results,
+        vec![
+            content.to_string(),
+            content.to_string(),
+            format!(
+                "[read_file a.txt unchanged: identical to earlier result ({} bytes); use that content]",
+                content.len()
+            ),
+        ],
+        "cùng id call-0 nhưng khác path không được dedupe nhầm; lần đọc lại a.txt mới là marker"
+    );
+}
+
+#[tokio::test]
+async fn interactive_masking_below_prepare_is_byte_identical_and_waits_for_tranche() {
+    let fixture = fixture(&[]);
+    let mut items = vec![user_item(1, "task")];
+    items.extend(pair_with(
+        2,
+        "turn-1",
+        "c1",
+        "run_command",
+        r#"{"command":"cmd1"}"#,
+        &format!("OLD1_MARK {}", "x".repeat(800)),
+        false,
+    ));
+    items.extend(pair_with(
+        4,
+        "turn-1",
+        "c2",
+        "run_command",
+        r#"{"command":"cmd2"}"#,
+        &format!("NEW2_MARK {}", "y".repeat(800)),
+        false,
+    ));
+    let base = ContextPolicy::from_settings(None, SessionMode::Normal, 1_048_576);
+    let below = ContextPolicy {
+        interactive_masking: true,
+        keep_recent_results: 1,
+        mask_tranche_bytes: 65_536,
+        prepare: Some(10_000),
+        ..base
+    };
+    let turn = TurnId::new("turn-1".to_string());
+    let mut state = ProjectionState::default();
+    let messages = context::build_messages_projected(
+        &fixture.workspace,
+        &items,
+        None,
+        &below,
+        &mut state,
+        1_000,
+        &turn,
+    );
+    assert_eq!(
+        messages,
+        context::build_messages_with_policy(&fixture.workspace, &items, None, &below),
+        "dưới prepare phải byte-identical với đường interactive cũ"
+    );
+    assert_eq!(state.level, context::ProjectionLevel::Full);
+    assert!(state.masked_seqs.is_empty());
+
+    // Qua prepare: tranche đầu tiên che kết quả cũ; tăng thêm dưới tranche
+    // thì không recompute (mask/prefix giữ nguyên).
+    let policy = ContextPolicy {
+        prepare: Some(100),
+        ..below
+    };
+    let mut state = ProjectionState::default();
+    let first = context::build_messages_projected(
+        &fixture.workspace,
+        &items,
+        None,
+        &policy,
+        &mut state,
+        1_000,
+        &turn,
+    );
+    assert_eq!(state.level, context::ProjectionLevel::L1);
+    assert!(tool_result_content(&first, "c1").starts_with("[masked: run_command"));
+    assert!(tool_result_content(&first, "c2").contains("NEW2_MARK"));
+    let masked_before = state.masked_seqs.clone();
+    let tranche_before = state.tranche_bytes;
+    let mut grown = items.clone();
+    grown.extend(pair_with(
+        6,
+        "turn-1",
+        "c3",
+        "run_command",
+        r#"{"command":"cmd3"}"#,
+        &format!("NEW3_MARK {}", "z".repeat(800)),
+        false,
+    ));
+    let second = context::build_messages_projected(
+        &fixture.workspace,
+        &grown,
+        None,
+        &policy,
+        &mut state,
+        1_000,
+        &turn,
+    );
+    assert_eq!(
+        state.masked_seqs, masked_before,
+        "tăng dưới tranche không được recompute"
+    );
+    assert_eq!(state.tranche_bytes, tranche_before);
+    assert!(
+        tool_result_content(&second, "c2").contains("NEW2_MARK"),
+        "chưa tới tranche thì kết quả cũ không bị che thêm"
+    );
+    assert!(tool_result_content(&second, "c3").contains("NEW3_MARK"));
 }
