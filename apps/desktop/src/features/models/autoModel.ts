@@ -174,6 +174,7 @@ export function serializeRouting(
     free_first: form.freeFirst,
     fallback_chain: [...form.fallbackChain],
     breaker: current?.breaker ?? DEFAULT_ROUTING.breaker,
+    ...(current?.policy === undefined ? {} : { policy: current.policy }),
   };
 }
 

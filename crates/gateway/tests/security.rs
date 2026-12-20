@@ -339,6 +339,7 @@ fn breaker_settings(failures: u64, cooldown_s: u64) -> RoutingSettings {
             window_s: SafeU64::new(60),
             cooldown_s: SafeU64::new(cooldown_s),
         },
+        policy: None,
     }
 }
 

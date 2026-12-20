@@ -322,6 +322,7 @@ fn configure(
                     window_s: SafeU64::new(60),
                     cooldown_s: SafeU64::new(60),
                 },
+                policy: None,
             };
             let config = base
                 .with_retry_budget(Duration::from_secs(90))
@@ -337,6 +338,7 @@ fn configure(
                     window_s: SafeU64::new(60),
                     cooldown_s: SafeU64::new(60),
                 },
+                policy: None,
             };
             // Mặc định runtime-host: 2 lần thử, không retry budget, chuỗi rỗng.
             (base.with_max_attempts(2), Some(routing))

@@ -330,10 +330,11 @@ ModelEvent = Started { provider_request_id?, model_actual? }
             <p>Adapter không bao giờ tự thử lại; mỗi lần gọi provider là đúng một request. Bộ lập lịch của gateway phân loại lỗi rồi quyết định thử lại theo hai bảng dưới.</p>
             <div class="table-wrap" role="region" tabindex="0" aria-labelledby="bang-loi">
               <table>
-                <caption id="bang-loi">Tám lớp lỗi của gateway</caption>
+                <caption id="bang-loi">Các lớp lỗi của gateway và quy tắc phân loại</caption>
                 <thead><tr><th scope="col">Lớp lỗi</th><th scope="col">Điều kiện phân loại</th></tr></thead>
                 <tbody>
-                  <tr><th scope="row"><code>auth</code></th><td>HTTP 401/403.</td></tr>
+                  <tr><th scope="row"><code>auth</code></th><td>HTTP 401/403 (trừ 403 có marker hạn mức tài khoản → <code>account_quota</code>). <code>Auth</code> có <code>is_failoverable()</code> và <code>same_model_retry_pointless()</code>, không thử lại cùng model.</td></tr>
+                  <tr><th scope="row"><code>account_quota</code></th><td>HTTP 402 hoặc 403 kèm dấu hiệu hết hạn mức/số dư tài khoản (<code>insufficient_user_quota</code>, <code>insufficient_quota</code>, <code>insufficient balance</code>, <code>billing</code>, <code>quota exceeded</code>, <code>out of credits</code>); ánh xạ protocol v3 thành <code>provider_error</code> với <code>status</code> 402/403. <code>is_failoverable()</code> đúng, <code>same_model_retry_pointless()</code> đúng, không phải lỗi provider cho breaker.</td></tr>
                   <tr><th scope="row"><code>rate_limited</code></th><td>HTTP 429; chờ theo <code>Retry-After</code> (giây hoặc HTTP date) đã kẹp vào 5–300 s; thiếu header thì 60 s.</td></tr>
                   <tr><th scope="row"><code>overloaded</code></th><td>HTTP 503/529.</td></tr>
                   <tr><th scope="row"><code>server</code></th><td>HTTP 5xx.</td></tr>
@@ -341,9 +342,13 @@ ModelEvent = Started { provider_request_id?, model_actual? }
                   <tr><th scope="row"><code>timeout</code></th><td>Hết 60 s idle giữa hai chunk, bao gồm chờ byte đầu (DES-G3-051); tách riêng khỏi lỗi hủy.</td></tr>
                   <tr><th scope="row"><code>network</code></th><td>Lỗi kết nối mạng.</td></tr>
                   <tr><th scope="row"><code>cancelled</code></th><td>Lượt bị hủy.</td></tr>
+                  <tr><th scope="row">Lỗi provider bọc trong 4xx</th><td>Thân JSON của provider aggregator (OpenRouter <code>Provider returned error</code> kèm <code>metadata.raw</code>/<code>provider_name</code>) nằm trong HTTP 4xx được mở ra lớp thật: <code>429</code>/“rate-limited” → <code>rate_limited</code>; <code>502/503/504/529</code> hoặc “overloaded/unavailable/degraded/timeout/temporarily” → <code>overloaded</code>; 5xx khác → <code>server</code>; <code>401/403</code> → <code>auth</code>; <code>402</code> → <code>account_quota</code>. Context overflow không bị mở.</td></tr>
+                  <tr><th scope="row"><code>client</code> · model-unavailable</th><td>HTTP 404 hoặc body 4xx chứa marker model không phục vụ được (ví dụ “requires a non-empty 'tools'”, “model not found”, “not a chat model”, “model_not_found”). <code>is_model_unavailable()</code> đúng nên <code>is_failoverable()</code> và <code>same_model_retry_pointless()</code> đều đúng; context overflow và <code>413</code> không thuộc lớp này.</td></tr>
+                  <tr><th scope="row">Phản hồi rỗng hoặc không phải SSE</th><td>HTTP 200 nhưng thân không có sự kiện SSE: nếu là JSON lỗi provider thì phân loại theo lỗi đó, còn lại thành <code>network</code> (“phản hồi 200 không phải SSE hợp lệ”). Stream 200 kết thúc mà chưa có text/tool-call và không phải <code>content_filter</code> thì <code>Finish</code> bị giữ lại và thành <code>server</code> status 0 (lỗi provider tạm thời), đủ điều kiện failover.</td></tr>
                 </tbody>
               </table>
             </div>
+            <p>Các vị từ phân loại dùng chung trong <code>GatewayError</code>: <code>is_transient()</code> (429/quota, overloaded, server 5xx hoặc stream error, timeout, network), <code>is_same_model_retryable()</code> (transient nhưng loại hạn mức ngày/quota bằng 0), <code>same_model_retry_pointless()</code> (auth, account_quota, model-unavailable, hạn mức ngày/quota bằng 0) và <code>is_failoverable()</code> (transient, auth, account_quota, model-unavailable). DES-G4-023 dùng các vị từ này để quyết định thử lại cùng model, chuyển ứng viên hay dừng ngay; <code>context overflow</code> giữ lớp <code>client</code> và không failover.</p>
             <div class="table-wrap" role="region" tabindex="0" aria-labelledby="bang-thu-lai">
               <table>
                 <caption id="bang-thu-lai">Chính sách thử lại của bộ lập lịch</caption>
@@ -360,6 +365,7 @@ ModelEvent = Started { provider_request_id?, model_actual? }
                 </tbody>
               </table>
             </div>
+            <p>Bảng thử lại trên là chính sách M1; từ M2, <a data-ref="DES-G4-023" data-relation="references" href="../G4/model-gateway-m2.html#DES-G4-023">DES-G4-023 · Lớp lỗi, thử lại và failover</a> thay breaker khóa sang <code>provider::model</code>, thêm failover theo chuỗi ứng viên, cách ly provider cho <code>auth</code>/<code>account_quota</code> và fail-fast khi còn ứng viên khác.</p>
             <ul class="relations">
               <li>governed-by <a data-ref="ADR-G3-004" data-relation="governed-by" href="../adr/ADR-G3-004-rust-model-gateway.html#ADR-G3-004">ADR-G3-004 · Model gateway Rust thay WindRouter</a></li>
             </ul>

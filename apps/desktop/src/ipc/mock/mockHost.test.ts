@@ -68,6 +68,20 @@ test("mock host streams a turn with strictly increasing per-scope seq", async ()
   expect(completed?.params.update).toMatchObject({ state: "completed", stop_reason: "end_turn" });
 });
 
+test("mock host exposes gateway diagnostics and clears provider quarantine", async () => {
+  const host = createMockHost();
+  const diagnostics = await host.gatewayDiagnostics?.();
+  expect(diagnostics?.policy.max_derived_candidates).toBe(12);
+  expect(diagnostics?.providers.some((provider) => provider.provider_id === "openai")).toBe(true);
+  expect(
+    diagnostics?.recent_events.some((event) => event.kind === "quarantine_open"),
+  ).toBe(true);
+
+  expect(await host.gatewayClearQuarantine?.("openai")).toEqual({ cleared: true });
+  const after = await host.gatewayDiagnostics?.();
+  expect(after?.providers.some((provider) => provider.provider_id === "openai")).toBe(false);
+});
+
 test("session/cancel stops the stream and completes the turn as cancelled", async () => {
   const host = createMockHost();
   const updates: UpdateEnvelope[] = [];

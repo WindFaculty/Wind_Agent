@@ -70,6 +70,7 @@ fn routing(chain: Vec<ModelRef>) -> RoutingSettings {
             window_s: SafeU64::new(60),
             cooldown_s: SafeU64::new(60),
         },
+        policy: None,
     }
 }
 
@@ -1448,6 +1449,7 @@ async fn policy_short_auth_quarantine_cooldown_recovers_before_default() {
                     window_s: SafeU64::new(1),
                     cooldown_s: SafeU64::new(1),
                 },
+                policy: None,
             }))
             .with_policy(GatewayPolicy {
                 auth_quarantine_cooldown: Duration::from_secs(5),
@@ -1906,6 +1908,7 @@ fn fast_breaker_routing(cooldown_s: u64) -> RoutingSettings {
             window_s: SafeU64::new(1),
             cooldown_s: SafeU64::new(cooldown_s),
         },
+        policy: None,
     }
 }
 
@@ -2071,6 +2074,7 @@ fn one_failure_routing() -> RoutingSettings {
             window_s: SafeU64::new(60),
             cooldown_s: SafeU64::new(60),
         },
+        policy: None,
     }
 }
 

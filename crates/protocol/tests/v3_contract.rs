@@ -494,6 +494,7 @@ fn m2_host_settings_round_trip_all_new_fields() {
                 window_s: SafeU64::new(60),
                 cooldown_s: SafeU64::new(60),
             },
+            policy: None,
         }),
         auto_model: Some(AutoModelSettings {
             classifier: Some(DecisionBackendRef {
@@ -1847,4 +1848,57 @@ fn context_settings_round_trip() {
         ContextProfile::Interactive.resolve(SessionMode::Autonomous),
         ContextProfile::Interactive
     );
+}
+
+#[test]
+fn routing_settings_policy_is_optional_and_backwards_compatible() {
+    let legacy = json!({
+        "free_first": true,
+        "fallback_chain": [],
+        "breaker": { "failures": 5, "window_s": 60, "cooldown_s": 60 }
+    });
+    let validator = validator("RoutingSettings");
+    assert!(
+        validator.is_valid(&legacy),
+        "RoutingSettings cũ không có policy phải hợp lệ với schema"
+    );
+    let parsed: RoutingSettings = serde_json::from_value(legacy).expect("settings cũ đọc được");
+    assert_eq!(parsed.policy, None);
+    let encoded = serde_json::to_value(&parsed).expect("serializes");
+    assert!(encoded.get("policy").is_none(), "{encoded}");
+
+    let partial = json!({
+        "free_first": false,
+        "fallback_chain": [{ "provider_id": "openrouter", "model_id": "flint" }],
+        "breaker": { "failures": 5, "window_s": 60, "cooldown_s": 60 },
+        "policy": {
+            "auth_quarantine_cooldown_s": 120,
+            "adaptive_pacing": false,
+            "max_inflight_per_provider": 2
+        }
+    });
+    assert!(validator.is_valid(&partial), "{partial}");
+    let parsed: RoutingSettings = serde_json::from_value(partial).expect("policy một phần");
+    assert_eq!(
+        parsed.policy,
+        Some(GatewayPolicySettings {
+            auth_quarantine_cooldown_s: Some(SafeU64::new(120)),
+            adaptive_pacing: Some(false),
+            max_inflight_per_provider: Some(SafeU64::new(2)),
+            ..GatewayPolicySettings::default()
+        })
+    );
+    round_trip(&parsed);
+
+    let unknown = json!({
+        "free_first": true,
+        "fallback_chain": [],
+        "breaker": { "failures": 5, "window_s": 60, "cooldown_s": 60 },
+        "policy": { "unknown_option": 1 }
+    });
+    assert!(
+        !validator.is_valid(&unknown),
+        "unknown field phải bị từ chối"
+    );
+    assert!(serde_json::from_value::<RoutingSettings>(unknown).is_err());
 }

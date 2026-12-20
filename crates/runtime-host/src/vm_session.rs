@@ -3130,6 +3130,7 @@ mod tests {
                 window_s: SafeU64::new(60),
                 cooldown_s: SafeU64::new(60),
             },
+            policy: None,
         });
         settings.auto_model = Some(AutoModelSettings {
             classifier: None,

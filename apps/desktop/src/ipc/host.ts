@@ -1,5 +1,11 @@
 import { invoke } from "@tauri-apps/api/core";
-import type { Method, MethodTypes, UpdateEnvelope } from "./client";
+import type {
+  GatewayClearQuarantineResult,
+  GatewayDiagnostics,
+  Method,
+  MethodTypes,
+  UpdateEnvelope,
+} from "./client";
 import * as bridge from "./client";
 
 /**
@@ -11,6 +17,8 @@ export interface HostClient {
   call<M extends Method>(method: M, params: MethodTypes[M]["params"]): Promise<MethodTypes[M]["result"]>;
   subscribe(onUpdate: (update: UpdateEnvelope) => void): () => void;
   pickFolder(): Promise<string | null>;
+  gatewayDiagnostics?(): Promise<GatewayDiagnostics>;
+  gatewayClearQuarantine?(provider_id: string): Promise<GatewayClearQuarantineResult>;
 }
 
 const tauriHost: HostClient = {
@@ -20,6 +28,8 @@ const tauriHost: HostClient = {
   async pickFolder() {
     return (await invoke<string | null>("pick_folder")) ?? null;
   },
+  gatewayDiagnostics: bridge.gatewayDiagnostics,
+  gatewayClearQuarantine: bridge.gatewayClearQuarantine,
 };
 
 function runningInTauri(): boolean {

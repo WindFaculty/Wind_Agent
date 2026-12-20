@@ -475,6 +475,7 @@ fn routing(chain: Vec<ModelRef>) -> RoutingSettings {
             window_s: SafeU64::new(60),
             cooldown_s: SafeU64::new(60),
         },
+        policy: None,
     }
 }
 

@@ -222,6 +222,7 @@ async fn auto_uses_mock_decision_classifier_and_prefers_free_first() {
                     window_s: SafeU64::new(60),
                     cooldown_s: SafeU64::new(60),
                 },
+                policy: None,
             }))
             .with_auto_model(Some(AutoModelSettings {
                 classifier: Some(DecisionBackendRef {
@@ -601,6 +602,7 @@ async fn quality_guard_tries_same_tier_auto_fallback_before_other_catalog_models
                     window_s: SafeU64::new(60),
                     cooldown_s: SafeU64::new(60),
                 },
+                policy: None,
             }))
             .with_auto_model(Some(AutoModelSettings {
                 classifier: None,

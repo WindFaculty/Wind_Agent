@@ -109,6 +109,7 @@ async fn interleaved_failures_and_successes_keep_snapshot_bounded() {
             window_s: SafeU64::new(60),
             cooldown_s: SafeU64::new(60),
         },
+        policy: None,
     };
     let (gateway, _temp) = build_gateway(
         catalog(&server.base_url, models, true, "alt"),

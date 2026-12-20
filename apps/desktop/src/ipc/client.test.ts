@@ -20,7 +20,8 @@ class FakeChannel {
 
 mock.module("@tauri-apps/api/core", () => ({ invoke, Channel: FakeChannel }));
 
-const { call, subscribe, RpcCallError } = await import("./client");
+const { call, subscribe, RpcCallError, gatewayDiagnostics, gatewayClearQuarantine } =
+  await import("./client");
 
 test("call forwards the method and validated params through rpc_call", async () => {
   handler = async () => ({
@@ -56,6 +57,51 @@ test("bridge errors become RpcCallError with the protocol code", async () => {
     expect(rpcError.code).toBe(-32002);
     expect(rpcError.data?.code).toBe("capability_not_negotiated");
   }
+});
+
+test("gateway diagnostics wrappers use rpc_call outside MethodTypes", async () => {
+  handler = async () => ({
+    policy: {
+      max_derived_candidates: 12,
+      all_blocked_wait_ms: 2000,
+      adaptive_pacing: true,
+      pacing_interval_ms: 50,
+      max_inflight_per_provider: 4,
+      quality_guard: true,
+      auth_quarantine_cooldown_ms: 300000,
+      quota_quarantine_cooldown_ms: 60000,
+    },
+    counters: {
+      calls_total: 0,
+      calls_ok: 0,
+      calls_error: 0,
+      attempts_total: 0,
+      retries_total: 0,
+      reroutes_failover: 0,
+      reroutes_budget_downgrade: 0,
+      breaker_opens_total: 0,
+      provider_quarantines_total: 0,
+      provider_quarantine_clears_total: 0,
+      all_blocked_total: 0,
+      all_blocked_waits_total: 0,
+    },
+    models: [],
+    providers: [],
+    rate_limits: [],
+    recent_events: [],
+  });
+  await gatewayDiagnostics();
+  expect(invocations.at(-1)).toEqual({
+    command: "rpc_call",
+    args: { method: "gateway/diagnostics", params: {} },
+  });
+
+  handler = async () => ({ cleared: true });
+  await gatewayClearQuarantine("openrouter");
+  expect(invocations.at(-1)).toEqual({
+    command: "rpc_call",
+    args: { method: "gateway/clear_quarantine", params: { provider_id: "openrouter" } },
+  });
 });
 
 test("subscribe routes channel messages and stops on unsubscribe", async () => {

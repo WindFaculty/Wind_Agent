@@ -4358,6 +4358,37 @@
       ],
       "type": "object"
     },
+    "GatewayPolicySettings": {
+      "additionalProperties": false,
+      "description": "Cấu hình policy gateway (định tuyến, cách ly, pacing). Mọi trường vắng mặt\ngiữ giá trị mặc định của `windagent_gateway::GatewayPolicy`.",
+      "properties": {
+        "adaptive_pacing": {
+          "type": "boolean"
+        },
+        "all_blocked_wait_ms": {
+          "$ref": "#/$defs/SafeU64"
+        },
+        "auth_quarantine_cooldown_s": {
+          "$ref": "#/$defs/SafeU64"
+        },
+        "max_derived_candidates": {
+          "$ref": "#/$defs/SafeU64"
+        },
+        "max_inflight_per_provider": {
+          "$ref": "#/$defs/SafeU64"
+        },
+        "pacing_interval_ms": {
+          "$ref": "#/$defs/SafeU64"
+        },
+        "quality_guard": {
+          "type": "boolean"
+        },
+        "quota_quarantine_cooldown_s": {
+          "$ref": "#/$defs/SafeU64"
+        }
+      },
+      "type": "object"
+    },
     "Goal": {
       "additionalProperties": false,
       "properties": {
@@ -7032,6 +7063,9 @@
         },
         "free_first": {
           "type": "boolean"
+        },
+        "policy": {
+          "$ref": "#/$defs/GatewayPolicySettings"
         }
       },
       "required": [
