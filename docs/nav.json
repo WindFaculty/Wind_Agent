@@ -131,7 +131,8 @@
     {
       "title": "Agent tự chủ",
       "pages": [
-        { "path": "docs/roadmap/long-running-agents.html", "title": "Kế hoạch chạy nhiều ngày và tự cải thiện" }
+        { "path": "docs/roadmap/long-running-agents.html", "title": "Kế hoạch chạy nhiều ngày và tự cải thiện" },
+        { "path": "docs/roadmap/context-token-budget.html", "title": "Kế hoạch thu gọn ngữ cảnh và kiểm soát token" }
       ]
     },
     {

@@ -1,0 +1,401 @@
+<!doctype html>
+<html lang="vi">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="winddoc:id" content="DOC-AUTO-002">
+  <meta name="winddoc:type" content="planning">
+  <meta name="winddoc:status" content="draft">
+  <meta name="winddoc:owner" content="project-owner">
+  <meta name="winddoc:revision" content="1">
+  <title>Kế hoạch thu gọn ngữ cảnh và kiểm soát token · WindAgent V2</title>
+  <link rel="stylesheet" href="../assets/docs.css">
+</head>
+<body>
+  <a class="skip" href="#content">Chuyển đến nội dung chính</a>
+  <header class="topbar">
+    <a class="brand" href="../index.html"><span class="brand-mark" aria-hidden="true">W</span>WindAgent V2<small>Docs</small></a>
+    <!-- winddoc:sync crumbs -->
+    <nav class="crumbs" aria-label="Vị trí trang">
+      <ol>
+        <li><a href="../index.html">Tài liệu</a></li>
+        <li><a href="long-running-agents.html">Agent tự chủ</a></li>
+        <li aria-current="page">Kế hoạch thu gọn ngữ cảnh và kiểm soát token</li>
+      </ol>
+    </nav>
+    <!-- /winddoc:sync crumbs -->
+    <a class="menu-link" href="#site-nav">Danh mục</a>
+  </header>
+  <div class="shell">
+    <!-- winddoc:sync nav -->
+    <nav id="site-nav" class="site-nav" aria-label="Danh mục tài liệu">
+      <h2>Bắt đầu</h2>
+      <ul>
+        <li><a href="../index.html">Trang chủ tài liệu</a></li>
+        <li><a href="../../README.html">Giới thiệu dự án</a></li>
+        <li><a href="../guides/getting-started.html">Cài đặt và chạy Dev</a></li>
+        <li><a href="../guides/build-and-release.html">Kiểm tra, build và cài đặt</a></li>
+        <li><a href="../guides/troubleshooting.html">Tra lỗi runtime probe</a></li>
+      </ul>
+      <h2>Bản đồ dự án</h2>
+      <ul>
+        <li><a href="../atlas/index.html">Tổng quan bằng sơ đồ</a></li>
+        <li><a href="../atlas/architecture.html">Kiến trúc qua sơ đồ</a></li>
+        <li><a href="../atlas/flows.html">Luồng chạy từng bước</a></li>
+        <li><a href="../atlas/traceability.html">Truy vết yêu cầu</a></li>
+        <li><a href="../atlas/tools.html">Bản tương tác và video</a></li>
+      </ul>
+      <h2>G0 · Nền tảng</h2>
+      <ul>
+        <li><a href="../G0/plan.html">Kế hoạch G0</a></li>
+        <li><a href="../G0/environment.html">Môi trường kiểm thử</a></li>
+        <li><a href="../G0/test-plan.html">Kế hoạch kiểm thử</a></li>
+        <li><a href="../G0/test-report.html">Kết quả kiểm thử</a></li>
+        <li><a href="../G0/implementation-report.html">Báo cáo triển khai</a></li>
+        <li><a href="../G0/gate.html">Quyết định exit gate</a></li>
+      </ul>
+      <h2>G1 · Kiến trúc</h2>
+      <ul>
+        <li><a href="../G1/index.html">Tổng quan G1</a></li>
+        <li><a href="../G1/system-architecture.html">Kiến trúc hệ thống</a></li>
+        <li><a href="../G1/module-charters.html">Charter 7 module</a></li>
+        <li><a href="../G1/contracts-and-ipc.html">Hợp đồng IPC và sự kiện</a></li>
+        <li><a href="../G1/security-and-requirements.html">Yêu cầu và bảo mật</a></li>
+      </ul>
+      <h2>G2 · Vertical slice</h2>
+      <ul>
+        <li><a href="../G2/implementation-report.html">Báo cáo triển khai G2</a></li>
+      </ul>
+      <h2>Sản phẩm</h2>
+      <ul>
+        <li><a href="../product/agent-workbench.html">Ứng dụng lập trình đa model</a></li>
+      </ul>
+      <h2>G3 · Kiến trúc M1</h2>
+      <ul>
+        <li><a href="../G3/index.html">Tổng quan kiến trúc M1</a></li>
+        <li><a href="../G3/system-architecture.html">Kiến trúc hệ thống M1</a></li>
+        <li><a href="../G3/modules.html">Crate và module M1</a></li>
+        <li><a href="../G3/protocol-v3.html">Protocol v3</a></li>
+        <li><a href="../G3/agent-runtime.html">Agent runtime</a></li>
+        <li><a href="../G3/workspace-and-storage.html">Workspace Engine và lưu trữ</a></li>
+        <li><a href="../G3/model-gateway.html">Model gateway</a></li>
+        <li><a href="../G3/desktop-ui.html">Giao diện desktop</a></li>
+        <li><a href="../G3/security.html">Bảo mật và quyền M1</a></li>
+        <li><a href="../G3/implementation-plan.html">Kế hoạch triển khai M1</a></li>
+        <li><a href="../G3/implementation-report.html">Báo cáo triển khai M1</a></li>
+        <li><a href="../G3/oss-research.html">Nghiên cứu OSS và câu hỏi</a></li>
+        <li><a href="../G3/poc-results.html">Kết quả PoC</a></li>
+      </ul>
+      <h2>G4 · Kiến trúc M2</h2>
+      <ul>
+        <li><a href="../G4/index.html">Tổng quan kiến trúc M2</a></li>
+        <li><a href="../G4/oss-research.html">Nghiên cứu OSS và câu hỏi M2</a></li>
+        <li><a href="../G4/poc-results.html">Kết quả PoC M2</a></li>
+        <li><a href="../G4/protocol-v3-m2.html">Bổ sung giao thức v3</a></li>
+        <li><a href="../G4/model-gateway-m2.html">Model gateway M2</a></li>
+        <li><a href="../G4/web-and-browser.html">Web search và trình duyệt</a></li>
+        <li><a href="../G4/sandbox-m2.html">Sandbox và bảo mật M2</a></li>
+        <li><a href="../G4/desktop-ui-m2.html">Giao diện desktop M2</a></li>
+        <li><a href="../G4/implementation-plan.html">Kế hoạch triển khai M2</a></li>
+        <li><a href="../G4/implementation-report.html">Báo cáo triển khai M2</a></li>
+      </ul>
+      <h2>G5 · Kiến trúc M3</h2>
+      <ul>
+        <li><a href="../G5/index.html">Tổng quan kiến trúc M3a</a></li>
+        <li><a href="../G5/oss-research.html">Nghiên cứu thị trường, OSS và câu hỏi M3</a></li>
+        <li><a href="../G5/poc-results.html">Kết quả PoC M3a</a></li>
+        <li><a href="../G5/protocol-v3-m3a.html">Bổ sung giao thức v3 cho M3a</a></li>
+        <li><a href="../G5/extensions-m3a.html">Tiến trình, skills, MCP và hooks</a></li>
+        <li><a href="../G5/agent-quality-m3a.html">Plan, memory, LSP và checkpoint</a></li>
+        <li><a href="../G5/security-m3a.html">Bảo mật M3a</a></li>
+        <li><a href="../G5/desktop-ui-m3a.html">Giao diện desktop M3a</a></li>
+        <li><a href="../G5/baseline-swebench.html">Baseline benchmark giữ năng lực</a></li>
+        <li><a href="../G5/implementation-plan.html">Kế hoạch triển khai M3a</a></li>
+        <li><a href="../G5/implementation-report.html">Báo cáo triển khai M3a</a></li>
+        <li><a href="../G5/manager-m3b.html">Agent manager, lịch chạy và ACP (M3b)</a></li>
+        <li><a href="../G5/security-ui-m3b.html">Bảo mật và giao diện M3b</a></li>
+        <li><a href="../G5/implementation-plan-m3b.html">Kế hoạch triển khai M3b</a></li>
+        <li><a href="../G5/implementation-report-m3b.html">Báo cáo triển khai M3b</a></li>
+      </ul>
+      <h2>G6 · Máy ảo agent</h2>
+      <ul>
+        <li><a href="../G6/vm-poc-plan.html">Kế hoạch PoC máy ảo agent (NVX)</a></li>
+        <li><a href="../G6/poc-results.html">Kết quả PoC máy ảo agent</a></li>
+        <li><a href="../G6/agent-in-vm-plan.html">Kế hoạch áp dụng agent trong máy ảo</a></li>
+        <li><a href="../G6/implementation-report.html">Báo cáo triển khai máy ảo agent (V1–V5)</a></li>
+        <li><a href="../G6/hotplug-display-report.html">Báo cáo cắm nóng tài nguyên và màn hình trực tiếp</a></li>
+        <li><a href="../G6/agent-vm-report.html">Báo cáo hoàn thiện agent trong máy ảo</a></li>
+      </ul>
+      <h2>G7 · Hai chế độ chạy</h2>
+      <ul>
+        <li><a href="../G7/index.html">Tổng quan kiến trúc G7</a></li>
+        <li><a href="../G7/implementation-plan.html">Kế hoạch triển khai G7</a></li>
+        <li><a href="../G7/implementation-report.html">Báo cáo triển khai G7</a></li>
+      </ul>
+      <h2>Agent tự chủ</h2>
+      <ul>
+        <li><a href="long-running-agents.html">Kế hoạch chạy nhiều ngày và tự cải thiện</a></li>
+        <li><a href="context-token-budget.html" aria-current="page">Kế hoạch thu gọn ngữ cảnh và kiểm soát token</a></li>
+      </ul>
+      <h2>Quyết định kiến trúc</h2>
+      <ul>
+        <li><a href="../adr/index.html">Sổ ADR</a></li>
+        <li><a href="../adr/ADR-G0-001-stack-and-monorepo.html">G0-001 · Stack và monorepo</a></li>
+        <li><a href="../adr/ADR-G0-002-profile-isolation.html">G0-002 · Cô lập profile</a></li>
+        <li><a href="../adr/ADR-G0-003-ipc-sidecar.html">G0-003 · Probe và IPC v1</a></li>
+        <li><a href="../adr/ADR-G0-004-packaging.html">G0-004 · Installer NSIS</a></li>
+        <li><a href="../adr/ADR-DOC-001-html-canonical.html">DOC-001 · HTML chuẩn tắc</a></li>
+        <li><a href="../adr/ADR-DOC-002-id-and-relations.html">DOC-002 · ID và quan hệ</a></li>
+        <li><a href="../adr/ADR-DOC-003-workspace-and-ir.html">DOC-003 · Workspace và IR</a></li>
+        <li><a href="../adr/ADR-DOC-004-local-first-artifacts.html">DOC-004 · Artifact local-first</a></li>
+        <li><a href="../adr/ADR-DOC-005-readonly-context-mcp.html">DOC-005 · Context read-only</a></li>
+        <li><a href="../adr/ADR-DOC-006-quality-gates-lifecycle.html">DOC-006 · Quality gates</a></li>
+        <li><a href="../adr/ADR-DOC-007-facts-and-generated-regions.html">DOC-007 · Lớp sự thật</a></li>
+        <li><a href="../adr/ADR-DOC-008-code-doc-linking.html">DOC-008 · Nối mã và tài liệu</a></li>
+        <li><a href="../adr/ADR-DOC-009-ai-proposals.html">DOC-009 · Đề xuất do AI viết</a></li>
+        <li><a href="../adr/ADR-DOC-010-generated-diagrams.html">DOC-010 · Sơ đồ sinh tự động</a></li>
+        <li><a href="../adr/ADR-G1-001-ipc-transport-and-lifecycle.html">G1-001 · IPC v2</a></li>
+        <li><a href="../adr/ADR-G1-002-cancellation-and-state-ownership.html">G1-002 · Hủy và trạng thái</a></li>
+        <li><a href="../adr/ADR-G1-003-policy-approval-and-credential-boundary.html">G1-003 · Phê duyệt và credential</a></li>
+        <li><a href="../adr/ADR-G3-001-protocol-v3-acp.html">G3-001 · Protocol v3 (ACP)</a></li>
+        <li><a href="../adr/ADR-G3-002-session-turn-item.html">G3-002 · Session, Turn, Item</a></li>
+        <li><a href="../adr/ADR-G3-003-event-log-sqlite.html">G3-003 · Nhật ký và chỉ mục</a></li>
+        <li><a href="../adr/ADR-G3-004-rust-model-gateway.html">G3-004 · Model gateway Rust</a></li>
+        <li><a href="../adr/ADR-G3-005-auto-permission-policy.html">G3-005 · Quyền tự động</a></li>
+        <li><a href="../adr/ADR-G3-006-workspace-engine-changeset.html">G3-006 · Workspace Engine</a></li>
+        <li><a href="../adr/ADR-G3-007-monaco-editor-csp.html">G3-007 · Monaco và CSP</a></li>
+        <li><a href="../adr/ADR-G3-008-concurrency-and-locking.html">G3-008 · Đồng thời và khóa sửa</a></li>
+        <li><a href="../adr/ADR-G3-009-schema-and-ts-types.html">G3-009 · Schema và kiểu TS</a></li>
+        <li><a href="../adr/ADR-G4-001-loopback-gateway-translation.html">G4-001 · Cổng loopback và dịch giao thức</a></li>
+        <li><a href="../adr/ADR-G4-002-routing-failover-budgets.html">G4-002 · Định tuyến, failover, ngân sách</a></li>
+        <li><a href="../adr/ADR-G4-003-local-models-auto-model.html">G4-003 · Model cục bộ và auto model</a></li>
+        <li><a href="../adr/ADR-G4-004-web-search.html">G4-004 · Web search đa backend</a></li>
+        <li><a href="../adr/ADR-G4-005-browser-control-cdp.html">G4-005 · Trình duyệt qua CDP gốc</a></li>
+        <li><a href="../adr/ADR-G4-006-command-sandbox.html">G4-006 · Sandbox cho lệnh chạy</a></li>
+        <li><a href="../adr/ADR-G4-007-desktop-shell-m2.html">G4-007 · Giao diện M2</a></li>
+        <li><a href="../adr/ADR-G5-001-host-process-substrate.html">G5-001 · Nền tiến trình do Host sở hữu</a></li>
+        <li><a href="../adr/ADR-G5-002-agent-skills.html">G5-002 · Agent Skills</a></li>
+        <li><a href="../adr/ADR-G5-003-mcp-client.html">G5-003 · Client MCP</a></li>
+        <li><a href="../adr/ADR-G5-004-hooks.html">G5-004 · Hooks</a></li>
+        <li><a href="../adr/ADR-G5-005-plan-mode-specs.html">G5-005 · Plan mode và spec</a></li>
+        <li><a href="../adr/ADR-G5-006-memory.html">G5-006 · Memory</a></li>
+        <li><a href="../adr/ADR-G5-007-lsp.html">G5-007 · LSP cho agent</a></li>
+        <li><a href="../adr/ADR-G5-008-checkpoint-rewind.html">G5-008 · Checkpoint và tua lại</a></li>
+        <li><a href="../adr/ADR-G5-009-m2-leftovers.html">G5-009 · Vết còn lại của M2</a></li>
+        <li><a href="../adr/ADR-G5-010-background-runs-scheduler.html">G5-010 · Lần chạy nền và lịch</a></li>
+        <li><a href="../adr/ADR-G5-011-acp-client-registry.html">G5-011 · Client ACP và registry</a></li>
+        <li><a href="../adr/ADR-G5-012-background-permissions-tray-shell.html">G5-012 · Quyền chạy nền, khay hệ thống</a></li>
+        <li><a href="../adr/ADR-G6-001-agent-in-microvm.html">G6-001 · Agent chạy trong microVM NVX</a></li>
+        <li><a href="../adr/ADR-G7-001-execution-modes.html">G7-001 · Hai chế độ chạy</a></li>
+        <li><a href="../adr/ADR-G7-002-safety-judge.html">G7-002 · Bộ phán xét an toàn</a></li>
+        <li><a href="../adr/ADR-G7-003-decision-provider.html">G7-003 · Decision provider</a></li>
+        <li><a href="../adr/ADR-G7-004-shared-agent-vm.html">G7-004 · Máy ảo dùng chung</a></li>
+        <li><a href="../adr/ADR-G7-005-guest-agent-runtime.html">G7-005 · Runtime agent trong guest</a></li>
+      </ul>
+      <h2>WindDoc</h2>
+      <ul>
+        <li><a href="../winddoc/master-plan.html">Master plan</a></li>
+        <li><a href="../winddoc/project-intelligence.html">Nghiên cứu Project Intelligence</a></li>
+        <li><a href="../winddoc/index.html">Hồ sơ D0</a></li>
+        <li><a href="../winddoc/source-ledger.html">Source ledger</a></li>
+        <li><a href="../winddoc/candidate-lock.html">Candidate lock</a></li>
+        <li><a href="../winddoc/poc-and-fixtures.html">PoC và fixture</a></li>
+        <li><a href="../winddoc/poc-results.html">Kết quả PoC</a></li>
+        <li><a href="../winddoc/d0-review.html">Đánh giá D0</a></li>
+        <li><a href="../winddoc/d1-report.html">Báo cáo D1</a></li>
+        <li><a href="../winddoc/d1-review.html">Nghiệm thu D1</a></li>
+      </ul>
+      <h2>Đóng góp</h2>
+      <ul>
+        <li><a href="../contributing/agent-workflow.html">Quy trình agent</a></li>
+        <li><a href="../contributing/style-guide.html">Quy chuẩn tài liệu</a></li>
+        <li><a href="../contributing/template.html">Mẫu trang</a></li>
+        <li><a href="../records/index.html">Nhật ký công việc</a></li>
+        <li><a href="../records/git-local-branch.html">Tạo nhánh Git local</a></li>
+        <li><a href="../records/commit-agent-workflow.html">Commit quy trình agent</a></li>
+        <li><a href="../records/html-docs-migration.html">Chuyển tài liệu sang HTML</a></li>
+        <li><a href="../records/github-connection.html">Kết nối GitHub</a></li>
+      </ul>
+    </nav>
+    <!-- /winddoc:sync nav -->
+    <main id="content" class="main" tabindex="-1">
+      <article id="DOC-AUTO-002" data-type="document" data-status="draft">
+        <header class="page-head">
+          <p class="kicker">Agent tự chủ</p>
+          <h1>Kế hoạch thu gọn ngữ cảnh và kiểm soát token</h1>
+          <p class="lede">Mục tiêu: agent làm được task dài hơn, khó hơn, và lượng token mỗi bước được đo và kiểm soát theo từng thành phần. Cách làm: chỉ đưa vào context phần model cần ở bước đó, phần còn lại để ngoài nhưng vẫn đọc lại được. Mọi thay đổi đi qua PoC lặp nhiều lần trước khi thành mặc định.</p>
+          <!-- winddoc:sync meta -->
+          <dl class="page-meta">
+            <div><dt>Document ID</dt><dd><code>DOC-AUTO-002</code></dd></div>
+            <div><dt>Loại</dt><dd>planning</dd></div>
+            <div><dt>Trạng thái</dt><dd><span class="chip" data-state="draft">Draft</span></dd></div>
+            <div><dt>Owner</dt><dd>project-owner</dd></div>
+            <div><dt>Revision</dt><dd>1</dd></div>
+          </dl>
+          <!-- /winddoc:sync meta -->
+        </header>
+        <div class="prose">
+          <div class="callout"><strong>Phạm vi · Chưa triển khai</strong><p>Trang này bổ sung cho <a href="long-running-agents.html">kế hoạch chạy nhiều ngày (DOC-AUTO-001)</a>. Phần chạy dài, mục tiêu, judge, watchdog và học đã nằm ở PH01–PH54 và không lặp lại ở đây. Trang này thêm phần còn thiếu: danh sách điểm lãng phí token đã tìm thấy trong mã, đo từng thành phần, mô phỏng offline và giao thức PoC lặp.</p></div>
+
+          <section aria-labelledby="nguyen-tac">
+            <h2 id="nguyen-tac">1. Mục tiêu và nguyên tắc</h2>
+            <ul>
+              <li><strong>Task dài hơn.</strong> Kích thước context mỗi lượt gọi model không tăng tuyến tính theo số bước; nén là biện pháp cuối, không phải biện pháp chính.</li>
+              <li><strong>Task khó hơn.</strong> Model yếu chỉ thấy thông tin liên quan, nên ít bị loãng. Yêu cầu, tiêu chí và bằng chứng quan trọng không bao giờ bị rút.</li>
+              <li><strong>Token kiểm soát được.</strong> Mọi thành phần của request có số đo và có trần. Không còn phần nào vào context mà không ai biết nặng bao nhiêu.</li>
+            </ul>
+            <p>Bốn tầng xử lý, áp theo thứ tự từ rẻ đến rủi ro:</p>
+            <ol class="steps">
+              <li><strong>Không đưa.</strong> Skill, memory, tool, repo map chỉ nạp khi bước hiện tại cần.</li>
+              <li><strong>Đưa tham chiếu thay nội dung.</strong> Nội dung lớn nằm ở CAS hoặc đĩa; context giữ đường dẫn, hash, kích thước và cách đọc lại.</li>
+              <li><strong>Rút khi hết giá trị.</strong> Đối số của lệnh ghi đã áp dụng, kết quả đọc cũ, reasoning cũ được thu gọn theo tranche để không phá bộ nhớ đệm quá thường xuyên.</li>
+              <li><strong>Không mất.</strong> Cái đã rút vẫn tìm và đọc lại được qua <code>read_file</code>, <code>read_artifact</code> hoặc tool tìm phiên (PH28).</li>
+            </ol>
+          </section>
+
+          <section aria-labelledby="hien-trang">
+            <h2 id="hien-trang">2. Hiện trạng đã đọc từ mã</h2>
+            <p>SubQ Savant đọc mã và trả 15 điểm lãng phí kèm đường dẫn. Cột cuối ghi điểm nào tôi đã mở lại để đối chiếu và điểm nào còn là kết luận của SubQ. Báo cáo gốc: <code>D:\data\agent-research\token-plan\out\s1-code-map.txt</code>.</p>
+            <div class="table-wrap" role="region" tabindex="0" aria-labelledby="cap-hien-trang">
+              <table>
+                <caption id="cap-hien-trang">Điểm lãng phí và khoảng trống trần, xếp theo tiềm năng</caption>
+                <thead><tr><th scope="col">Mã</th><th scope="col">Phát hiện</th><th scope="col">Vị trí</th><th scope="col">Kiểm chứng</th></tr></thead>
+                <tbody>
+                  <tr><th scope="row">W1</th><td><code>arguments</code> của tool call (nội dung <code>write_file</code>, <code>apply_patch</code>) nằm lại trong history vĩnh viễn; masking chỉ đụng kết quả tool và reasoning.</td><td><code>crates/agent/src/context/mod.rs:1348-1354</code></td><td>Đã mở lại, khớp</td></tr>
+                  <tr><th scope="row">W2</th><td>File đính kèm của người dùng được render toàn bộ ở mọi request, tầng đọc không giới hạn kích thước.</td><td><code>context/mod.rs:1302-1305</code>, <code>crates/workspace/src/read.rs</code></td><td>Một nửa: đã mở <code>context/mod.rs</code>, chưa mở <code>read.rs</code></td></tr>
+                  <tr><th scope="row">W3</th><td>Catalog skill tới 10.000 token (2% cửa sổ, trần 10.000) gửi lại ở mọi request.</td><td><code>crates/agent/src/skills.rs:16-20</code></td><td>Đã mở lại hằng số</td></tr>
+                  <tr><th scope="row">W4</th><td>Chế độ Interactive không có masking, chỉ có nén; <code>build_messages_projected</code> trả nguyên lịch sử khi profile khác Autonomous.</td><td><code>context/mod.rs:1786-1788</code></td><td>Đã mở lại, khớp</td></tr>
+                  <tr><th scope="row">W5</th><td>Reasoning cũ chỉ bị che từ mức L2.</td><td><code>context/mod.rs:1323-1343</code>, <code>1912-1916</code></td><td>SubQ</td></tr>
+                  <tr><th scope="row">W6–W8</th><td>Repo map 2.000 token, memory tới 2.500 token và pinned tới 12.000 ký tự đều gửi ở mọi bước; pinned trùng một phần với history.</td><td><code>session/mod.rs:1790-1820</code>, <code>context/mod.rs:672-693</code></td><td>SubQ</td></tr>
+                  <tr><th scope="row">W9</th><td>Request tóm tắt (Autonomous) gửi lại gần như toàn bộ prefix chính.</td><td><code>session/mod.rs:1951</code></td><td>SubQ</td></tr>
+                  <tr><th scope="row">W10–W15</th><td>Lặp dòng lỗi trong body <code>run_command</code>; diff edit trùng với arguments; đọc lặp cùng tệp không dedupe; <code>activate_skill</code> đổ tới 512 KiB; Note/hook không trần; tool specs gửi đủ mỗi bước.</td><td>nhiều tệp, xem báo cáo gốc §5</td><td>SubQ</td></tr>
+                  <tr><th scope="row">G1</th><td>Không có số đo theo thành phần: <code>ModelCallFinished</code> chỉ lưu usage tổng; <code>context_tokens</code> và <code>masked_results</code> chỉ nằm trong bộ nhớ.</td><td><code>crates/store/src/eventlog.rs:417</code></td><td>Đã mở lại tên struct; nội dung trường theo SubQ</td></tr>
+                  <tr><th scope="row">G2</th><td>Agent loop không có bộ phát hiện không tiến triển; chỉ có repeat guard, trần 3 lần trả lời rỗng và <code>max_steps</code> 200.</td><td><code>loop_.rs:34</code>, <code>repeat_guard.rs</code></td><td>SubQ</td></tr>
+                </tbody>
+              </table>
+            </div>
+            <div class="callout warning"><strong>Bộ nhớ đệm làm đổi cách tính lợi ích</strong><p>Lần chạy DeepSWE 50 task cũ (<code>D:\data\deepswe\analysis\first50-per-task.tsv</code>, nhiều task <code>provider_fail</code> nên chỉ lấy bậc độ lớn) cho thấy 98,7% token input là cache read, trung vị khoảng 2,8 triệu token input trên 55 lần gọi mỗi task, <code>ctx_max</code> trung vị khoảng 73k. Vì vậy giảm token thô không đồng nghĩa giảm chi phí. Thu gọn giữa lịch sử làm đổi prefix và mất cache. Mỗi thay đổi phải được đo bằng token chưa cache, tỉ lệ cache read, kích thước context mỗi lượt và lượng token mỗi phút so với giới hạn provider, không chỉ bằng tổng token.</p></div>
+          </section>
+
+          <section aria-labelledby="chi-so">
+            <h2 id="chi-so">3. Chỉ số</h2>
+            <div class="table-wrap" role="region" tabindex="0" aria-labelledby="cap-chi-so">
+              <table>
+                <caption id="cap-chi-so">Chỉ số chính và ràng buộc. Ngưỡng cụ thể chốt sau khi có baseline, trước khi xem kết quả nhánh thử.</caption>
+                <thead><tr><th scope="col">Chỉ số</th><th scope="col">Định nghĩa</th><th scope="col">Vai trò</th></tr></thead>
+                <tbody>
+                  <tr><th scope="row">Đường cong context</th><td>input_tokens mỗi lần gọi theo số thứ tự bước, p50 và p90 trên tập task</td><td>Chính. Cho biết context có phình theo số bước không</td></tr>
+                  <tr><th scope="row">Input chưa cache</th><td>input − cache_read, tổng mỗi task</td><td>Chính. Gần chi phí và độ trễ thật</td></tr>
+                  <tr><th scope="row">Tỉ lệ cache read</th><td>cache_read / input</td><td>Bảo vệ. Không được tụt mạnh vì thu gọn</td></tr>
+                  <tr><th scope="row">Token mỗi phút đỉnh</th><td>Cửa sổ trượt 1 phút của input + output</td><td>Bảo vệ. Giới hạn provider (ví dụ 3 triệu token mỗi phút của Meta)</td></tr>
+                  <tr><th scope="row">Cơ cấu thành phần</th><td>Tỉ trọng system, tool specs, skills, memory, pinned, user, assistant, reasoning, arguments, kết quả theo tool</td><td>Chẩn đoán. Chỉ ra nơi cắt tiếp theo</td></tr>
+                  <tr><th scope="row">Tỉ lệ giải được</th><td>resolved / tổng task, ghép cặp theo task</td><td>Ràng buộc. Không được thấp hơn baseline quá biên không kém hơn đã chốt</td></tr>
+                  <tr><th scope="row">Hành vi</th><td>Số bước đến lần sửa đầu, số lần đọc lặp cùng tệp, số lần nén, số lần overflow thử lại, số lần yêu cầu bị mất sau nén</td><td>Chẩn đoán. Phát hiện thu gọn gây hại trước khi tỉ lệ giải được kịp đổi</td></tr>
+                </tbody>
+              </table>
+            </div>
+          </section>
+
+          <section aria-labelledby="poc">
+            <h2 id="poc">4. Giao thức PoC lặp nhiều lần</h2>
+            <p>Chạy lại nhiều lần để loại nhiễu, nhưng không dùng lần chạy đắt cho câu hỏi mà phép tính offline trả lời được. Ba tầng, đi từ rẻ đến đắt:</p>
+            <ol class="steps">
+              <li><strong>Tầng A · Mô phỏng offline, tất định, lặp tùy ý.</strong> Đọc event log của các phiên đã ghi, dựng lại request bằng chính <code>build_messages_projected</code> dưới chính sách khác, đếm token từng thành phần và độ dài prefix chung giữa hai request liên tiếp để ước lượng tỉ lệ cache. Không gọi model. Trả lời được câu "cắt phần này tiết kiệm bao nhiêu, phá cache bao nhiêu". Công cụ này là CT0.2.</li>
+              <li><strong>Tầng B · A/B nhỏ có ghép cặp.</strong> Tập phát triển 20 task phân tầng theo ngôn ngữ và độ khó, mỗi nhánh 3 lần, cùng model, nhiệt độ 0,2, cùng ngân sách và cùng image VM. So theo cặp task. Quyết định dựa vào chỉ số liên tục (đường cong context, input chưa cache) vì phương sai thấp; tỉ lệ giải được chỉ làm cảnh báo sớm. Cỡ 20×3 không đủ để chứng minh tỉ lệ giải được không giảm.</li>
+              <li><strong>Tầng C · Xác nhận khóa cấu hình.</strong> Cấu hình đã đóng băng chạy toàn bộ 113 task DeepSWE, 2 lần mỗi nhánh, tách khỏi tập phát triển để tránh overfit. Quy tắc theo <a href="long-running-agents.html#ma-tran">tiêu chí đã chốt ở DOC-AUTO-001</a>: khoảng bất định của chênh lệch chứa ngưỡng thì giữ bản cũ.</li>
+            </ol>
+            <ul>
+              <li>Mỗi thay đổi nằm sau một cờ trong <code>ContextPolicy</code> để bật, tắt và ablation riêng. Không gộp nhiều thay đổi vào một nhánh trước khi từng thay đổi có số đo riêng.</li>
+              <li>Ghi digest cấu hình, commit, model và image vào mỗi kết quả. Không đổi ngưỡng sau khi xem kết quả.</li>
+              <li>Ước lượng chi phí tầng B: 3 nhánh × 20 task × 3 lần = 180 lần chạy, mỗi lần khoảng 25–40 phút; chạy song song theo số VM có thể mở. Tầng C: 113 × 2 × nhánh thắng.</li>
+            </ul>
+          </section>
+
+          <section aria-labelledby="cac-pha">
+            <h2 id="cac-pha">5. Các phase</h2>
+            <p>Mã phase <strong>CT</strong> là mã của trang này. Cột "Liên quan" trỏ về phase đã có ở DOC-AUTO-001 để tránh làm hai lần.</p>
+            <div class="table-wrap" role="region" tabindex="0" aria-labelledby="cap-pha">
+              <table>
+                <caption id="cap-pha">Sáu nhóm phase. CT0 là điều kiện của mọi nhóm sau.</caption>
+                <thead><tr><th scope="col">Phase</th><th scope="col">Nội dung</th><th scope="col">Liên quan</th><th scope="col">Thí nghiệm và nghiệm thu</th></tr></thead>
+                <tbody>
+                  <tr><th scope="row">CT0.1 · Ghi cơ cấu context</th><td>Persist event đo mỗi lần gọi model: byte và token ước lượng từng thành phần, byte arguments và kết quả theo tên tool, số kết quả đã che. Chỉ ghi số đếm, không ghi nội dung. Chạm <code>store/src/eventlog.rs</code>, <code>agent/src/loop_.rs</code>, <code>session/mod.rs</code>.</td><td>PH04</td><td>Tổng các thành phần khớp usage.input trong sai số đo được; test không có nội dung message trong event.</td></tr>
+                  <tr><th scope="row">CT0.2 · Mô phỏng offline</th><td>Công cụ đọc event log, dựng lại request theo chính sách tùy chọn, xuất bảng thành phần và độ dài prefix chung giữa hai request liên tiếp.</td><td>PH05</td><td>Chạy lại cùng log cho kết quả giống hệt; số token dựng lại khớp phiên gốc khi dùng chính sách gốc.</td></tr>
+                  <tr><th scope="row">CT0.3 · Hiệu chỉnh ước lượng token</th><td>Đối chiếu <code>estimate_tokens</code> (3,5 byte mỗi token) với <code>usage.input_tokens</code> thật có sẵn trong event log, tách mẫu tiếng Việt, mã và JSON. Không cần tokenizer riêng.</td><td>PH25</td><td>Sai số trung vị và p95 theo loại nội dung; quyết định hệ số trước khi tin mọi ngưỡng.</td></tr>
+                  <tr><th scope="row">CT0.4 · Corpus baseline</th><td>Chạy tập phát triển 20 task × 3 lần với CT0.1 bật, lưu toàn bộ phiên làm corpus cho tầng A.</td><td>PH05, PH50</td><td>Baseline có phương sai theo task; danh sách thành phần chiếm nhiều nhất làm căn cứ xếp lại CT1–CT3.</td></tr>
+                  <tr><th scope="row">CT1 · Đặt trần cho phần chưa có trần</th><td>Trần cho file đính kèm (spill CAS, giữ đầu và đuôi kèm cách đọc tiếp), <code>activate_skill</code> inline (hiện 512 KiB, chunk 32 KiB), Note và hook, company context; khử dòng lỗi lặp trong <code>run_command</code>; bỏ phần pinned trùng history.</td><td>PH29</td><td>Tầng A cho số tiết kiệm; test hiện có vẫn xanh; không đổi hành vi khi dưới trần.</td></tr>
+                  <tr><th scope="row">CT2 · Rút phần hết giá trị</th><td>Thu gọn arguments của lệnh ghi đã áp dụng thành đường dẫn, hash, kích thước và gợi ý đọc lại; che reasoning cũ từ L1; bật masking cho Interactive với <code>keep_recent</code> lớn hơn 0; trả marker khi đọc lại tệp không đổi. Áp theo tranche để giữ cache.</td><td>PH26, PH27</td><td>Tầng A đo cache phá; tầng B so đường cong context và input chưa cache; chỉ số hành vi: đọc lặp, lỗi tham chiếu nội dung cũ.</td></tr>
+                  <tr><th scope="row">CT3 · Nạp theo nhu cầu</th><td>Catalog skill chỉ tên và một câu, mô tả đầy đủ khi activate; repo map chỉ khi chưa orient; memory chọn theo liên quan; rút mô tả tool và thu hẹp bộ tool theo giai đoạn việc.</td><td>PH31, PH35</td><td>Tầng B trên model yếu. Rủi ro cao nhất ở đây: model yếu cần mô tả để chọn đúng tool, nên chỉ bật khi tỉ lệ chọn đúng không giảm.</td></tr>
+                  <tr><th scope="row">CT4 · Nén và tóm tắt</th><td>Request tóm tắt dùng đuôi cộng tóm tắt cũ thay vì cả prefix; kiểm tra lại ngưỡng nén 75% và 87,5% bằng dữ liệu thật.</td><td>PH25, PH26, PH27</td><td>Số lần overflow, số lần nén lại trong 2 lượt, tỉ lệ yêu cầu bị mất sau nén.</td></tr>
+                  <tr><th scope="row">CT5 · Chạy dài và việc khó</th><td>Bổ sung bộ phát hiện không tiến triển (N bước liên tiếp không có sửa hoặc bằng chứng mới thì buộc lập lại kế hoạch hoặc leo thang). Kéo lên trước các phase đã có: PH16 (watchdog), PH09–PH10 (quyết định hoàn thành và judge), PH20 (lệnh nền), PH28 (tìm phiên cũ), PH32 và PH34 (sửa tham số, phát hiện lặp).</td><td>PH09–PH20, PH28, PH32, PH34</td><td>Task có thời lượng vượt 60 phút: tỉ lệ hoàn thành và chi phí mỗi task giải được, trước và sau.</td></tr>
+                </tbody>
+              </table>
+            </div>
+            <p><strong>Thứ tự.</strong> CT0 trước. CT1 và CT3 chạm tệp khác nhau và có thể song song; CT2 chạm <code>context/mod.rs</code> nên đi sau CT1 hoặc tách theo hàm. CT4 sau CT2. CT5 độc lập với CT1–CT4 về mã nhưng cần CT0.4 để đo.</p>
+          </section>
+
+          <section aria-labelledby="phan-cong">
+            <h2 id="phan-cong">6. Phân công worker và quy trình</h2>
+            <ul>
+              <li><strong>Lead (Claude).</strong> Viết brief tự chứa cho từng phase, kiểm lại diff, chạy lại lệnh kiểm tra, quyết định gộp và commit. Worker không commit.</li>
+              <li><strong>DeepSeek (<code>worker</code>).</strong> Cài đặt một phase mỗi lần gọi trong worktree riêng (<code>wa-wt/ctx-*</code>), chạy test của phase. Cấu hình hiện tại dùng <code>opencode-go/deepseek-v4.1-flash</code>; xem câu hỏi về bản 1214 ở mục 8.</li>
+              <li><strong>SubQ Savant (<code>reviewer</code>, <code>analyst</code>).</strong> Review diff từng phase, phân tích kết quả PoC từng tầng và viết báo cáo. Kết luận số liệu của SubQ phải được lead đối chiếu với tệp kết quả gốc.</li>
+              <li>Giới hạn: không quá 2–3 worker song song vì hạn mức; mỗi worktree Rust tốn nhiều dung lượng trên ổ D (xem ghi chú dung lượng), nên dọn <code>target/</code> của phase đã gộp.</li>
+              <li>Cổng mỗi phase: <code>bun run check</code>, <code>bun run test</code>, kết quả mô phỏng offline, và cập nhật tài liệu cùng nhánh theo <a href="../contributing/agent-workflow.html">quy trình agent</a>.</li>
+            </ul>
+          </section>
+
+          <section aria-labelledby="rui-ro">
+            <h2 id="rui-ro">7. Rủi ro</h2>
+            <div class="table-wrap" role="region" tabindex="0" aria-labelledby="cap-rui-ro">
+              <table>
+                <caption id="cap-rui-ro">Rủi ro chính và cách chặn</caption>
+                <thead><tr><th scope="col">Rủi ro</th><th scope="col">Cách chặn</th></tr></thead>
+                <tbody>
+                  <tr><th scope="row">Thu gọn phá bộ nhớ đệm, chi phí tăng dù token thô giảm</th><td>Đo prefix chung ở tầng A trước khi viết mã; áp theo tranche; theo dõi tỉ lệ cache read như chỉ số bảo vệ.</td></tr>
+                  <tr><th scope="row">Rút nhầm thông tin model yếu cần</th><td>Mọi thứ bị rút đều đọc lại được; chỉ số hành vi (đọc lặp, tham chiếu nội dung cũ); cờ tắt từng thay đổi.</td></tr>
+                  <tr><th scope="row">Tối ưu lệch cho DeepSWE</th><td>Chọn trên tập phát triển, xác nhận trên toàn bộ 113 task và kiểm lại trên ít nhất một model khác.</td></tr>
+                  <tr><th scope="row">Nhiễu làm kết luận sai</th><td>Ghép cặp theo task, lặp nhiều lần, quyết định bằng chỉ số liên tục, giữ bản cũ khi khoảng bất định chứa ngưỡng.</td></tr>
+                  <tr><th scope="row">Worker làm vượt phạm vi</th><td>Mỗi lần giao đúng một phase, brief có danh sách tệp được chạm; lead đọc diff trước khi gộp.</td></tr>
+                </tbody>
+              </table>
+            </div>
+          </section>
+
+          <section aria-labelledby="cau-hoi">
+            <h2 id="cau-hoi">8. Điều cần chủ dự án xác nhận</h2>
+            <ol>
+              <li><strong>Model "DeepSeek V4.1 Flash 1214".</strong> Bản này chỉ có trên OpenRouter (<code>openrouter/deepseek/deepseek-v4.1-flash-1214</code>). Quy ước hiện tại chỉ cho worker dùng provider OpenCode và OpenCode Go, ngoại lệ duy nhất là muse-ember miễn phí. Mặc định của kế hoạch: dùng <code>opencode-go/deepseek-v4.1-flash</code>.</li>
+              <li><strong>Model chạy benchmark.</strong> Mặc định đề xuất: <code>meta/muse-ember-1.1</code> làm model yếu chính (khớp baseline cũ), thêm một lần kiểm trên DeepSeek để thấy kết quả có tổng quát không.</li>
+              <li><strong>Biên không kém hơn.</strong> Tỉ lệ giải được được phép giảm tối đa bao nhiêu điểm phần trăm để đổi lấy giảm token. Đề xuất ban đầu 0 điểm với bản mặc định và cho phép biên nhỏ cho chế độ tiết kiệm; chốt trước khi chạy tầng B.</li>
+              <li><strong>Thứ tự bắt đầu.</strong> Đề xuất: CT0 trước, sau đó CT1 và CT3 song song với CT0.4 đang chạy.</li>
+            </ol>
+          </section>
+        </div>
+        <!-- winddoc:sync pager -->
+        <nav class="pager" aria-label="Trang trước và sau">
+          <a class="prev" href="long-running-agents.html"><span>← Trước</span>Kế hoạch chạy nhiều ngày và tự cải thiện</a>
+          <a class="next" href="../adr/index.html"><span>Tiếp →</span>Sổ ADR</a>
+        </nav>
+        <footer class="doc-foot"><code>DOC-AUTO-002</code> · rev 1 · Nguồn: <code>docs/roadmap/context-token-budget.html</code> · Khung trang sinh bởi <code>winddoc sync</code></footer>
+        <!-- /winddoc:sync pager -->
+      </article>
+    </main>
+    <!-- winddoc:sync toc -->
+    <aside class="toc" aria-labelledby="toc-title">
+      <h2 id="toc-title">Trên trang này</h2>
+      <ul>
+        <li><a href="#nguyen-tac">1. Mục tiêu và nguyên tắc</a></li>
+        <li><a href="#hien-trang">2. Hiện trạng đã đọc từ mã</a></li>
+        <li><a href="#chi-so">3. Chỉ số</a></li>
+        <li><a href="#poc">4. Giao thức PoC lặp nhiều lần</a></li>
+        <li><a href="#cac-pha">5. Các phase</a></li>
+        <li><a href="#phan-cong">6. Phân công worker và quy trình</a></li>
+        <li><a href="#rui-ro">7. Rủi ro</a></li>
+        <li><a href="#cau-hoi">8. Điều cần chủ dự án xác nhận</a></li>
+      </ul>
+    </aside>
+    <!-- /winddoc:sync toc -->
+  </div>
+</body>
+</html>
