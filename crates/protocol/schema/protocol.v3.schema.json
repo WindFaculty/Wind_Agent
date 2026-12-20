@@ -7152,6 +7152,11 @@
           "$ref": "#/$defs/SafetyBackend",
           "default": "local"
         },
+        "block_threshold": {
+          "default": "0.05",
+          "description": "Xác suất chặn trong [0, 1], dạng chuỗi thập phân.",
+          "type": "string"
+        },
         "deadline_ms": {
           "$ref": "#/$defs/SafeU64",
           "default": 1500
@@ -8485,6 +8490,9 @@
               "$ref": "#/$defs/SafeU64"
             },
             "model": {
+              "type": "string"
+            },
+            "p_block": {
               "type": "string"
             },
             "reason": {

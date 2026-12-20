@@ -15,6 +15,25 @@ const stopReasons: Record<string, string> = {
 };
 
 export const vi = {
+  safety: {
+    title: "Quyền trên máy chủ",
+    mode: "Chế độ quyền",
+    enabled: "Bật bộ phán xét an toàn",
+    model: "Model Ollama",
+    threshold: "Ngưỡng xác suất chặn (0–1)",
+    deadline: "Thời hạn phán xét (ms)",
+    verdicts: "Phán quyết an toàn",
+    allow: "Cho chạy",
+    block: "Đã chặn",
+    rule: "Luật an toàn",
+    automatic: "Tự động",
+    ask: "Hỏi khi cần quyền",
+    invalidThreshold: "Ngưỡng chặn phải nằm trong khoảng từ 0 đến 1.",
+    invalidSettings: "Nhập tên model và thời hạn phán xét là số nguyên dương (ms).",
+    autoHint: "Model lỗi hoặc quá hạn sẽ chặn hành động. Ngưỡng càng thấp, càng nhiều hành động bị chặn.",
+    askHint: "Khi cần quyền, phiên tương tác sẽ hỏi bạn và lần chạy nền sẽ chờ duyệt.",
+    probability: (value: string) => "Xác suất chặn " + Number(value).toLocaleString("vi-VN", { style: "percent", maximumFractionDigits: 1 }),
+  },
   manager: {
     title: "Quản lý nền",
     badge: (count: number) => `${count} lượt cần duyệt`,

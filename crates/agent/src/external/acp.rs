@@ -709,13 +709,12 @@ impl Client {
         if let Some(background) = &ctx.acp_options.background {
             let tool_call = params.get("toolCall").cloned().unwrap_or(Value::Null);
             let class = classify_acp_permission(&tool_call, &ctx.workspace);
-            return Ok(
-                if background.declared && class == AcpPermissionClass::AutoAllowable {
-                    Some(true)
-                } else {
-                    None
-                },
-            );
+            if background.declared && class == AcpPermissionClass::AutoAllowable {
+                return Ok(Some(true));
+            }
+            if ctx.session.safety_guard().is_none() {
+                return Ok(None);
+            }
         }
         self.ask_permission(params, ctx).await
     }
@@ -748,7 +747,11 @@ impl Client {
         let outcome = ctx
             .session
             .ask_user(
-                "spawn_agent",
+                if ctx.session.safety_guard().is_some() {
+                    "acp_permission"
+                } else {
+                    "spawn_agent"
+                },
                 &windagent_policy::Action::SpawnAgent {
                     kind: windagent_policy::AgentKind::External(ctx.agent.clone()),
                     first_use_in_session: false,

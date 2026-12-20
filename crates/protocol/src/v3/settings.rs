@@ -668,6 +668,8 @@ pub struct SafetyJudgeSettings {
     pub backend: SafetyBackend,
     pub model: String,
     pub mode: SafetyJudgeMode,
+    /// Xác suất chặn trong [0, 1], dạng chuỗi thập phân.
+    pub block_threshold: String,
     pub deadline_ms: SafeU64,
     pub load_timeout_ms: SafeU64,
     pub max_consecutive_blocks: SafeU64,
@@ -680,6 +682,7 @@ impl Default for SafetyJudgeSettings {
             backend: SafetyBackend::Local,
             model: "tev1:4b-q4_K_M".into(),
             mode: SafetyJudgeMode::Decision,
+            block_threshold: "0.05".into(),
             deadline_ms: SafeU64::new(1500),
             load_timeout_ms: SafeU64::new(20000),
             max_consecutive_blocks: SafeU64::new(3),
@@ -903,6 +906,7 @@ mod tests {
         assert_eq!(judge.backend, SafetyBackend::Local);
         assert_eq!(judge.mode, SafetyJudgeMode::Decision);
         assert_eq!(judge.model, "tev1:4b-q4_K_M");
+        assert_eq!(judge.block_threshold, "0.05");
         assert_eq!(judge.deadline_ms.get(), 1500);
         assert_eq!(judge.load_timeout_ms.get(), 20000);
         assert_eq!(judge.max_consecutive_blocks.get(), 3);

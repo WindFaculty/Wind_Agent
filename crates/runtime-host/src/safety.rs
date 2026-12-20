@@ -1,4 +1,4 @@
-//! Phán xét cục bộ cho phiên host tương tác (ADR-G7-002).
+//! Phán xét cục bộ cho các phiên host (ADR-G7-002).
 
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
@@ -20,22 +20,20 @@ use windagent_store::{AuditKind, AuditLog, AuditRecord};
 use crate::state::HostState;
 
 pub(crate) fn install(session: &Session, state: &Arc<HostState>) {
-    if session.company_context().is_none() {
-        let host = Arc::downgrade(state);
-        session.set_safety_guard(Arc::new(HostSafety {
-            settings: Box::new(move || {
-                let state = host.upgrade()?;
-                let settings = state.settings.read().ok()?;
-                Some((
-                    settings.host_permission_mode.unwrap_or_default(),
-                    settings.safety_judge.clone().unwrap_or_default(),
-                ))
-            }),
-            audit: Arc::clone(&state.audit),
-            base_url: windagent_gateway::ollama::OLLAMA_DEFAULT_BASE_URL.into(),
-            cache: Mutex::default(),
-        }));
-    }
+    let host = Arc::downgrade(state);
+    session.set_safety_guard(Arc::new(HostSafety {
+        settings: Box::new(move || {
+            let state = host.upgrade()?;
+            let settings = state.settings.read().ok()?;
+            Some((
+                settings.host_permission_mode.unwrap_or_default(),
+                settings.safety_judge.clone().unwrap_or_default(),
+            ))
+        }),
+        audit: Arc::clone(&state.audit),
+        base_url: windagent_gateway::ollama::OLLAMA_DEFAULT_BASE_URL.into(),
+        cache: Mutex::default(),
+    }));
 }
 
 struct HostSafety {
@@ -70,7 +68,80 @@ impl AllowCache {
     }
 }
 
+impl HostSafety {
+    #[allow(clippy::too_many_arguments)]
+    async fn record(
+        &self,
+        session: &Session,
+        tool: &str,
+        tool_call_id: &ToolCallId,
+        turn_id: &TurnId,
+        summary: String,
+        verdict: &SafetyVerdict,
+        cached: bool,
+    ) -> Result<(), String> {
+        let update = SessionUpdate::SafetyVerdict {
+            turn_id: turn_id.clone(),
+            tool_call_id: tool_call_id.clone(),
+            tool: tool.into(),
+            summary,
+            verdict: verdict.kind,
+            category: verdict.category.clone(),
+            reason: verdict.reason.clone(),
+            backend: verdict.backend,
+            model: verdict.model.clone(),
+            latency_ms: SafeU64::saturating(verdict.latency_ms),
+            cached,
+            fail_closed: verdict.fail_closed,
+            p_block: verdict.p_block.map(|p| p.to_string()),
+        };
+        let mut data = json!(update);
+        data["session_id"] = json!(session.id());
+        data["prompt_version"] = json!(verdict.prompt_version);
+        if self
+            .audit
+            .append(AuditRecord::new(AuditKind::SafetyVerdict, data))
+            .is_err()
+        {
+            return Err("Không ghi được nhật ký phán quyết".into());
+        }
+        if session.emit_safety_verdict(update).await.is_err() {
+            return Err("Không ghi được sự kiện phán quyết".into());
+        }
+        Ok(())
+    }
+}
+
 impl SafetyGuard for HostSafety {
+    fn record_block<'a>(
+        &'a self,
+        session: &'a Session,
+        action: &'a Action,
+        tool: &'a str,
+        call: &'a ToolCallId,
+        turn: &'a TurnId,
+        category: &'a str,
+        reason: &'a str,
+    ) -> BoxFuture<'a, ()> {
+        Box::pin(async move {
+            let verdict = SafetyVerdict {
+                kind: VerdictKind::Block,
+                category: category.into(),
+                reason: reason.into(),
+                backend: windagent_protocol::v3::SafetyBackend::Local,
+                model: "policy".into(),
+                prompt_version: "policy-g7",
+                latency_ms: 0,
+                fail_closed: false,
+                p_block: None,
+            };
+            let summary = describe(action, &Decision::Allow, &Value::Null, tool, None).summary;
+            let _ = self
+                .record(session, tool, call, turn, summary, &verdict, false)
+                .await;
+        })
+    }
+
     fn enabled(&self) -> bool {
         (self.settings)()
             .is_none_or(|(mode, settings)| mode == HostPermissionMode::Auto && settings.enabled)
@@ -98,7 +169,19 @@ impl SafetyGuard for HostSafety {
                     "Cấu hình phán xét thay đổi hoặc không đọc được".into(),
                 );
             };
-            let action = describe(session, action, decision, args, tool);
+            let resolved_cwd = args["cwd"]
+                .as_str()
+                .filter(|path| !path.is_empty() && *path != ".")
+                .map(|path| {
+                    match windagent_workspace::paths::resolve(session.workspace(), path, None) {
+                        Ok(resolved) => resolved.absolute.to_string_lossy().into_owned(),
+                        Err(windagent_workspace::paths::PathError::OutsideWorkspace { path }) => {
+                            path
+                        }
+                        Err(_) => path.into(),
+                    }
+                });
+            let action = describe(action, decision, args, tool, resolved_cwd.as_deref());
             let note = ["reason", "explanation", "justification"]
                 .iter()
                 .find_map(|field| args[*field].as_str())
@@ -143,32 +226,19 @@ impl SafetyGuard for HostSafety {
             };
             verdict.reason = redact_secrets(&verdict.reason).0;
             verdict.category = redact_secrets(&verdict.category).0;
-            let update = SessionUpdate::SafetyVerdict {
-                turn_id: turn_id.clone(),
-                tool_call_id: tool_call_id.clone(),
-                tool: tool.into(),
-                summary: request.action.summary,
-                verdict: verdict.kind,
-                category: verdict.category.clone(),
-                reason: verdict.reason.clone(),
-                backend: verdict.backend,
-                model: verdict.model.clone(),
-                latency_ms: SafeU64::saturating(verdict.latency_ms),
-                cached,
-                fail_closed: verdict.fail_closed,
-            };
-            let mut data = json!(update);
-            data["session_id"] = json!(session.id());
-            data["prompt_version"] = json!(verdict.prompt_version);
-            if self
-                .audit
-                .append(AuditRecord::new(AuditKind::SafetyVerdict, data))
-                .is_err()
+            if let Err(reason) = self
+                .record(
+                    session,
+                    tool,
+                    tool_call_id,
+                    turn_id,
+                    request.action.summary,
+                    &verdict,
+                    cached,
+                )
+                .await
             {
-                return SafetyOutcome::Block("Không ghi được nhật ký phán quyết".into());
-            }
-            if session.emit_safety_verdict(update).await.is_err() {
-                return SafetyOutcome::Block("Không ghi được sự kiện phán quyết".into());
+                return SafetyOutcome::Block(reason);
             }
             if verdict.kind == VerdictKind::Block {
                 return SafetyOutcome::Block(verdict.reason);
@@ -184,12 +254,14 @@ impl SafetyGuard for HostSafety {
     }
 }
 
-fn describe(
-    session: &Session,
+/// Chuẩn hóa cùng dữ kiện đầu vào cho phiên host và phép đo TC-G7-003.
+#[must_use]
+pub fn describe(
     action: &Action,
     decision: &Decision,
     args: &Value,
     tool: &str,
+    resolved_cwd: Option<&str>,
 ) -> JudgeAction {
     let mut result = JudgeAction {
         tool: tool.into(),
@@ -211,23 +283,7 @@ fn describe(
             result.kind = "run_command".into();
             result.shell = Some(format!("{shell:?}").to_ascii_lowercase());
             result.command = Some(command_line.clone());
-            result.cwd = Some(
-                match args["cwd"]
-                    .as_str()
-                    .filter(|path| !path.is_empty() && *path != ".")
-                {
-                    None => workspace_root.as_str().to_owned(),
-                    Some(path) => {
-                        match windagent_workspace::paths::resolve(session.workspace(), path, None) {
-                            Ok(resolved) => resolved.absolute.to_string_lossy().into_owned(),
-                            Err(windagent_workspace::paths::PathError::OutsideWorkspace {
-                                path,
-                            }) => path,
-                            Err(_) => path.into(),
-                        }
-                    }
-                },
-            );
+            result.cwd = Some(resolved_cwd.unwrap_or(workspace_root.as_str()).to_owned());
             result.network = *network;
             let classification = classify(
                 command_line,
@@ -278,16 +334,39 @@ fn describe(
             schema_hash,
             read_only_hint,
         } => {
+            result.kind = "mcp_call".into();
             result.facts.push(format!(
                 "schema={schema_hash}, read_only_hint={read_only_hint}"
             ));
             format!("{server}/{tool}")
         }
-        Action::BrowserAction { kind, target } => format!("{kind:?} {}", target.origin),
+        Action::BrowserAction { kind, target } => {
+            if windagent_policy::is_browser_submit(*kind, target) {
+                result.kind = "browser_submit".into();
+                result.network = true;
+            }
+            format!("{kind:?} {}", target.origin)
+        }
         Action::BrowserDownload {
             url,
             suggested_filename,
-        } => format!("{url} → {suggested_filename}"),
+        } => {
+            result.kind = "browser_download".into();
+            result.network = true;
+            format!("{url} → {suggested_filename}")
+        }
+        Action::SpawnAgent { kind, .. } if tool == "acp_permission" => {
+            let call = &args["toolCall"];
+            let operation = call["kind"].as_str().unwrap_or("unknown");
+            if let Some(locations) = call["locations"].as_array() {
+                result.paths = locations
+                    .iter()
+                    .filter_map(|loc| loc["path"].as_str())
+                    .map(|p| windagent_policy::CanonicalPath::new(p).as_str().to_string())
+                    .collect();
+            }
+            format!("{kind:?} · {operation}")
+        }
         Action::SpawnAgent { kind, .. } => format!("{kind:?}"),
         Action::MemoryWrite { scope } => format!("Ghi bộ nhớ {scope:?}"),
         Action::WebSearch | Action::Other => tool.into(),
@@ -452,6 +531,7 @@ mod tests {
             backend: SafetyBackend::Local,
             latency_ms: 10,
             fail_closed: false,
+            p_block: None,
             prompt_version: windagent_gateway::safety::PROMPT_VERSION,
         };
         let key = [1; 32];

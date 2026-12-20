@@ -1119,6 +1119,14 @@ export function lastUserContent(session: SessionRecord, turnId: string): Content
   return null;
 }
 
+export function safetyCounts(session: SessionRecord | undefined) {
+  const counts = { allow: 0, block: 0 };
+  for (const turn of session?.turns ?? []) {
+    for (const entry of turn.safetyVerdicts ?? []) counts[entry.verdict]++;
+  }
+  return counts;
+}
+
 export function latestUsage(session: SessionRecord | undefined): TokenUsage | undefined {
   if (!session) return undefined;
   for (let turnIndex = session.turns.length - 1; turnIndex >= 0; turnIndex -= 1) {

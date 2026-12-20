@@ -22,7 +22,7 @@ import type { PlanExecutePlace } from "../../generated/protocol";
 import { vi } from "../../i18n/vi";
 import { useCatalogStore } from "../../state/catalogStore";
 import { activeHost } from "../../state/runtime";
-import { latestUsage, useSessionStore, type PlanProposal } from "../../state/sessionStore";
+import { latestUsage, safetyCounts, useSessionStore, type PlanProposal } from "../../state/sessionStore";
 import { useUiStore } from "../../state/uiStore";
 import { composerMode } from "../planning/ModeSwitcher";
 import { ProposedPlans } from "../planning/PlanPanel";
@@ -513,6 +513,7 @@ export function WorkbenchRightPane({
             candidate.model_id === model.model_id,
         );
   const latest = latestUsage(session);
+  const safety = safetyCounts(session);
   const contextPercent = contextUsagePercent(latest, modelEntry?.context_window);
   const thresholds = autonomousThresholds(modelEntry?.context_window);
 
@@ -855,6 +856,14 @@ export function WorkbenchRightPane({
                 <div>
                   <dt>{workbenchText.metricsCallsLabel}</dt>
                   <dd>{telemetry.sessionTokens.calls}</dd>
+                </div>
+                <div>
+                  <dt>{vi.safety.allow}</dt>
+                  <dd>{safety.allow}</dd>
+                </div>
+                <div>
+                  <dt>{vi.safety.block}</dt>
+                  <dd>{safety.block}</dd>
                 </div>
               </dl>
               {telemetry.latestRouting ? (

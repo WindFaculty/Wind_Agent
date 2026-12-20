@@ -319,6 +319,14 @@ impl HttpDecisionClient {
                     let raw = &payload["answers"][key];
                     let label = raw.as_str().or_else(|| raw["choice"].as_str());
                     if raw.get("error").is_some()
+                        || raw.get("probabilities").is_some_and(|values| {
+                            values.as_object().is_none_or(|map| {
+                                !map.contains_key("block")
+                                    || map.values().any(|p| {
+                                        !p.as_f64().is_some_and(|p| (0.0..=1.0).contains(&p))
+                                    })
+                            })
+                        })
                         || raw.get("type").is_some_and(|kind| kind != "choice")
                         || label.is_none_or(|label| !criteria.contains_key(label))
                     {

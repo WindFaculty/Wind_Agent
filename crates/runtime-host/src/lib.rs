@@ -13,7 +13,7 @@ pub mod memory;
 pub mod memory_service;
 pub mod model;
 pub mod rpc;
-mod safety;
+pub mod safety;
 pub mod scheduler;
 pub mod skills;
 pub mod state;

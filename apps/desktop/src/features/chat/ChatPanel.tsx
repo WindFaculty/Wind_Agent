@@ -633,12 +633,15 @@ function TurnView({
         {turn.safetyVerdicts?.map((entry, index) => (
           <div key={`${entry.tool_call_id}-${index}`} className="turn-safety" data-testid="safety-verdict">
             <span className="turn-routing-note" data-verdict={entry.verdict}>
-              {entry.verdict === "allow" ? "Cho chạy" : "Đã chặn"}
+              {entry.verdict === "allow" ? vi.safety.allow : vi.safety.block}
             </span>
             <span title={`${entry.summary} · ${entry.reason}`}>
               {entry.tool} · {entry.summary} · {entry.reason}
             </span>
-            <small>{entry.model} · {entry.latency_ms} ms</small>
+            <small>
+              {entry.model === "policy" ? vi.safety.rule : entry.model} · {entry.latency_ms} ms
+              {entry.p_block !== undefined ? " · " + vi.safety.probability(entry.p_block) : null}
+            </small>
           </div>
         ))}
         {agentTimeline.map(renderTimelineNode)}

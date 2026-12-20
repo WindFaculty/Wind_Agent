@@ -23,10 +23,25 @@ pub enum SafetyOutcome {
     Block(String),
 }
 
-/// Chỉ dùng cho phiên host tương tác. Tắt chế độ tự động trả quyền về broker.
+/// Dùng cho phiên host tự động. Tắt chế độ này trả quyền về broker hoặc bảng chạy nền.
 pub trait SafetyGuard: Send + Sync {
     fn enabled(&self) -> bool {
         true
+    }
+
+    /// Chỉ ghi nhận quyết định của luật, không thể thay đổi kết quả.
+    #[allow(clippy::too_many_arguments)]
+    fn record_block<'a>(
+        &'a self,
+        _session: &'a crate::Session,
+        _action: &'a Action,
+        _tool: &'a str,
+        _call: &'a ToolCallId,
+        _turn: &'a TurnId,
+        _category: &'a str,
+        _reason: &'a str,
+    ) -> futures_util::future::BoxFuture<'a, ()> {
+        Box::pin(async {})
     }
 
     fn max_consecutive_blocks(&self) -> u64 {
@@ -46,8 +61,30 @@ pub trait SafetyGuard: Send + Sync {
     ) -> futures_util::future::BoxFuture<'a, SafetyOutcome>;
 }
 
+/// Thứ tự cố định dùng chung với bộ đo TC-G7-003.
+#[derive(Debug, PartialEq, Eq)]
+pub enum AutoRoute {
+    Deny,
+    Block(windagent_policy::AutoDeny),
+    FastPath,
+    Model,
+}
+
+#[must_use]
+pub fn auto_route(action: &Action, decision: &Decision) -> AutoRoute {
+    if matches!(decision, Decision::Deny { .. }) {
+        AutoRoute::Deny
+    } else if let Some(rule) = windagent_policy::auto_mode_block(action) {
+        AutoRoute::Block(rule)
+    } else if requires_judge(action, decision) {
+        AutoRoute::Model
+    } else {
+        AutoRoute::FastPath
+    }
+}
+
 /// Chỉ bỏ qua Ask của Bash nếu lý do duy nhất là chạy job_only.
-pub(crate) fn requires_judge(action: &Action, decision: &Decision) -> bool {
+fn requires_judge(action: &Action, decision: &Decision) -> bool {
     use windagent_policy::{CommandContext, IpClass, classify_ip, is_read_only_command};
     use windagent_protocol::v3::PermissionCategory;
     match (action, decision) {
@@ -74,6 +111,20 @@ pub(crate) fn requires_judge(action: &Action, decision: &Decision) -> bool {
             },
         ),
         (_, Decision::Ask { .. }) => true,
+        (
+            Action::ExternalToolCall {
+                read_only_hint: false,
+                ..
+            }
+            | Action::BrowserDownload { .. }
+            | Action::MemoryWrite {
+                scope: windagent_protocol::v3::MemoryScope::User,
+            },
+            _,
+        ) => true,
+        (Action::BrowserAction { kind, target }, _) => {
+            windagent_policy::is_browser_submit(*kind, target)
+        }
         (Action::WriteFile { facts, .. } | Action::DeleteFile { facts, .. }, _) => {
             !facts.inside_workspace
         }

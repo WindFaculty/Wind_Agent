@@ -76,6 +76,7 @@ pub struct BrowserTargetFacts {
     pub is_password_or_otp: bool,
     pub form_has_password: bool,
     pub is_submit_control: bool,
+    pub payment_url: bool,
     pub is_button_or_link: bool,
     pub form_submit_text: String,
 }

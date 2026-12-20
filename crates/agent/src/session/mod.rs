@@ -1051,7 +1051,7 @@ impl Session {
 
     #[must_use]
     pub fn safety_guard(&self) -> Option<Arc<dyn crate::permission::SafetyGuard>> {
-        if self.is_background() || self.vm_exec().is_some() || self.company_context().is_some() {
+        if self.vm_exec().is_some() {
             return None;
         }
         let guard = self
@@ -1072,30 +1072,76 @@ impl Session {
         self.emit_internal(update, Some(&turn_id)).await.map(|_| ())
     }
 
+    /// Một điểm duy nhất kết hợp luật cứng, bảng chạy nền và chế độ host tự động.
     #[allow(clippy::too_many_arguments)]
-    pub(crate) async fn judge_action(
+    pub(crate) async fn guard_action(
         &self,
-        guard: &dyn crate::permission::SafetyGuard,
+        safety: Option<&dyn crate::permission::SafetyGuard>,
         action: &windagent_policy::Action,
         decision: &Decision,
         args: &serde_json::Value,
         tool: &str,
-        tool_call_id: &ToolCallId,
-        turn_id: &TurnId,
-    ) -> Result<(), String> {
-        match guard
-            .judge(self, action, decision, args, tool, tool_call_id, turn_id)
-            .await
-        {
-            crate::permission::SafetyOutcome::Allow => {
-                self.safety_blocks.store(0, Ordering::SeqCst);
-                Ok(())
-            }
-            crate::permission::SafetyOutcome::Block(reason) => {
+        call: &ToolCallId,
+        turn: &TurnId,
+    ) -> ApproveOutcome {
+        use crate::permission::{AutoRoute, BackgroundVerdict, SafetyOutcome, auto_route};
+        if let Decision::Deny { reason } = decision {
+            if let Some(guard) = safety
+                && let windagent_policy::Action::WriteFile { facts, .. } = action
+                && !facts.inside_workspace
+            {
+                guard
+                    .record_block(self, action, tool, call, turn, "deny", reason)
+                    .await;
                 self.safety_blocks.fetch_add(1, Ordering::SeqCst);
-                Err(format!("Bị chặn bởi auto mode: {reason}"))
+            }
+            return ApproveOutcome::Deny(format!("Bị chặn bởi chính sách: {reason}"));
+        }
+        let route = safety.map(|_| auto_route(action, decision));
+        if let (Some(guard), Some(AutoRoute::Block(rule))) = (safety, &route) {
+            guard
+                .record_block(self, action, tool, call, turn, rule.category, rule.reason)
+                .await;
+            self.safety_blocks.fetch_add(1, Ordering::SeqCst);
+            return ApproveOutcome::Deny(format!("Bị chặn bởi auto mode: {}", rule.reason));
+        }
+        let mut needs_model = route == Some(AutoRoute::Model);
+        if let Some(background) = self.background_guard() {
+            match background
+                .on_decision(self, action, decision, args, tool)
+                .await
+            {
+                BackgroundVerdict::Deny(reason) => return ApproveOutcome::Deny(reason),
+                BackgroundVerdict::AutoAllow => return ApproveOutcome::Allow,
+                BackgroundVerdict::Allow if matches!(decision, Decision::Ask { .. }) => {
+                    return ApproveOutcome::Allow;
+                }
+                BackgroundVerdict::Allow => {}
+                BackgroundVerdict::NeedsApproval(pending) if safety.is_none() => {
+                    self.record_background_pending(pending);
+                    return ApproveOutcome::Cancelled;
+                }
+                BackgroundVerdict::NeedsApproval(_) => {
+                    // Bảng nền có thể nâng một Allow thành yêu cầu duyệt.
+                    needs_model |= matches!(decision, Decision::Allow);
+                }
             }
         }
+        if needs_model && let Some(guard) = safety {
+            match guard
+                .judge(self, action, decision, args, tool, call, turn)
+                .await
+            {
+                SafetyOutcome::Allow => {
+                    self.safety_blocks.store(0, Ordering::SeqCst);
+                }
+                SafetyOutcome::Block(reason) => {
+                    self.safety_blocks.fetch_add(1, Ordering::SeqCst);
+                    return ApproveOutcome::Deny(format!("Bị chặn bởi auto mode: {reason}"));
+                }
+            }
+        }
+        ApproveOutcome::Allow
     }
 
     /// Installs the host's background-run options (DES-G5-306): permission
@@ -2751,44 +2797,17 @@ impl Session {
         details: Vec<String>,
         cancel: &CancellationToken,
     ) -> Result<crate::permission::WaitOutcome, SessionError> {
-        // Background runs never wait on the interactive broker: the host
-        // guard decides, and a refusal records the run's pending approval
-        // instead of minting a token (DES-G5-308).
-        if let Some(guard) = self.background_guard() {
-            let decision = Decision::Ask {
-                category,
-                reason: reason.to_string(),
-                details: details.clone(),
-            };
-            return Ok(
-                match guard
-                    .on_decision(self, action, &decision, args, tool)
-                    .await
-                {
-                    crate::permission::BackgroundVerdict::Allow
-                    | crate::permission::BackgroundVerdict::AutoAllow => {
-                        crate::permission::WaitOutcome::Allow
-                    }
-                    crate::permission::BackgroundVerdict::Deny(_) => {
-                        crate::permission::WaitOutcome::Deny
-                    }
-                    crate::permission::BackgroundVerdict::NeedsApproval(pending) => {
-                        self.record_background_pending(pending);
-                        crate::permission::WaitOutcome::Cancelled
-                    }
-                },
-            );
-        }
-        if let Some(guard) = self.safety_guard() {
+        let safety = self.safety_guard();
+        if safety.is_some() || self.is_background() {
             let decision = Decision::Ask {
                 category,
                 reason: reason.into(),
                 details,
             };
             return Ok(
-                if self
-                    .judge_action(
-                        guard.as_ref(),
+                match self
+                    .guard_action(
+                        safety.as_deref(),
                         action,
                         &decision,
                         args,
@@ -2797,11 +2816,10 @@ impl Session {
                         turn_id,
                     )
                     .await
-                    .is_ok()
                 {
-                    crate::permission::WaitOutcome::Allow
-                } else {
-                    crate::permission::WaitOutcome::Deny
+                    ApproveOutcome::Allow => crate::permission::WaitOutcome::Allow,
+                    ApproveOutcome::Deny(_) => crate::permission::WaitOutcome::Deny,
+                    ApproveOutcome::Cancelled => crate::permission::WaitOutcome::Cancelled,
                 },
             );
         }
@@ -2851,45 +2869,19 @@ impl Session {
         cancel: &CancellationToken,
     ) -> Result<ApproveOutcome, SessionError> {
         let decision = evaluate(action, &self.rules()?);
-        // Background sessions consult the host guard for Allow and Ask
-        // alike (browser-private and MCP-allow-list downgrades live there);
-        // hard Deny is never relaxed.
-        if let Some(guard) = self.background_guard() {
-            return Ok(
-                match guard.on_decision(self, action, &decision, args, tool).await {
-                    crate::permission::BackgroundVerdict::Allow
-                    | crate::permission::BackgroundVerdict::AutoAllow => ApproveOutcome::Allow,
-                    crate::permission::BackgroundVerdict::Deny(reason) => {
-                        ApproveOutcome::Deny(reason)
-                    }
-                    crate::permission::BackgroundVerdict::NeedsApproval(pending) => {
-                        self.record_background_pending(pending);
-                        ApproveOutcome::Cancelled
-                    }
-                },
-            );
-        }
-        // Chuyển hướng web có thể đổi sang đích nội bộ sau lần kiểm tra đầu.
-        if crate::permission::requires_judge(action, &decision)
-            && let Some(guard) = self.safety_guard()
-        {
-            return Ok(
-                match self
-                    .judge_action(
-                        guard.as_ref(),
-                        action,
-                        &decision,
-                        args,
-                        tool,
-                        tool_call_id,
-                        turn_id,
-                    )
-                    .await
-                {
-                    Ok(()) => ApproveOutcome::Allow,
-                    Err(reason) => ApproveOutcome::Deny(reason),
-                },
-            );
+        let safety = self.safety_guard();
+        if safety.is_some() || self.is_background() {
+            return Ok(self
+                .guard_action(
+                    safety.as_deref(),
+                    action,
+                    &decision,
+                    args,
+                    tool,
+                    tool_call_id,
+                    turn_id,
+                )
+                .await);
         }
         match decision {
             Decision::Allow => Ok(ApproveOutcome::Allow),
@@ -4742,6 +4734,7 @@ fn event_for_update(update: &SessionUpdate) -> Result<StoredEvent, SessionError>
             latency_ms,
             cached,
             fail_closed,
+            p_block,
         } => StoredEvent::SafetyVerdict(windagent_store::eventlog::SafetyVerdict {
             turn_id: turn_id.clone(),
             tool_call_id: tool_call_id.clone(),
@@ -4755,6 +4748,7 @@ fn event_for_update(update: &SessionUpdate) -> Result<StoredEvent, SessionError>
             latency_ms: latency_ms.get(),
             cached: *cached,
             fail_closed: *fail_closed,
+            p_block: p_block.clone(),
         }),
         SessionUpdate::RoutingDecided {
             turn_id,
@@ -5114,6 +5108,7 @@ fn snapshot_update(record: &EventRecord) -> Option<SessionUpdate> {
             latency_ms: SafeU64::saturating(payload.latency_ms),
             cached: payload.cached,
             fail_closed: payload.fail_closed,
+            p_block: payload.p_block.clone(),
         }),
         StoredEvent::RoutingDecided(payload) => Some(SessionUpdate::RoutingDecided {
             turn_id: payload.turn_id.clone(),

@@ -1,7 +1,7 @@
 import { SlidersHorizontal, Sparkles } from "lucide-react";
 import { vi } from "../i18n/vi";
 import { useCatalogStore } from "../state/catalogStore";
-import { latestUsage, useSessionStore, type AppliedChangeSet } from "../state/sessionStore";
+import { latestUsage, safetyCounts, useSessionStore, type AppliedChangeSet } from "../state/sessionStore";
 import { useUiStore, type InfoMode, type InfoTab } from "../state/uiStore";
 import { useWorkspaceStore } from "../state/workspaceStore";
 import { AssistantPanel } from "../features/assistant/AssistantPanel";
@@ -140,6 +140,7 @@ function ContextPanel({ sessionId }: { sessionId?: string }) {
             candidate.model_id === model.model_id,
         );
   const usage = latestUsage(session);
+  const safety = safetyCounts(session);
   const percent = contextUsagePercent(usage, entry?.context_window);
   return (
     <div className="info-context">
@@ -150,6 +151,8 @@ function ContextPanel({ sessionId }: { sessionId?: string }) {
             ? vi.chat.callBadge(model.provider_id, model.model_id)
             : vi.status.noModel}
         </dd>
+        <dt>{vi.safety.verdicts}</dt>
+        <dd data-testid="session-safety-counts">{vi.safety.allow} {safety.allow} · {vi.safety.block} {safety.block}</dd>
         <dt>{vi.info.contextMeter}</dt>
         <dd>
           {percent === null

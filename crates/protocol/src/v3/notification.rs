@@ -245,6 +245,8 @@ pub enum SessionUpdate {
         latency_ms: SafeU64,
         cached: bool,
         fail_closed: bool,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        p_block: Option<String>,
     },
     RoutingDecided {
         turn_id: TurnId,
