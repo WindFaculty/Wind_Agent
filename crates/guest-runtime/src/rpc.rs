@@ -11,10 +11,10 @@ use serde_json::Value;
 use tokio::io::{AsyncBufRead, AsyncBufReadExt, AsyncWrite, AsyncWriteExt};
 use tokio::sync::Mutex;
 use windagent_protocol::v3::guest_runtime::{
-    GuestNoticeLevel, GuestRuntimeNotice, METHOD_EVENTS_SINCE, METHOD_GATEWAY_ROTATE,
-    METHOD_INITIALIZE, METHOD_PING, METHOD_SESSION_SET_MODE, METHOD_SESSION_SET_MODEL,
-    METHOD_SHUTDOWN, METHOD_TURN_CANCEL, METHOD_TURN_START, METHOD_TURN_STEER,
-    NOTIFY_RUNTIME_NOTICE,
+    GuestNoticeLevel, GuestRuntimeNotice, METHOD_CHANGES_EXPORT, METHOD_EVENTS_SINCE,
+    METHOD_GATEWAY_ROTATE, METHOD_INITIALIZE, METHOD_PING, METHOD_SESSION_SET_MODE,
+    METHOD_SESSION_SET_MODEL, METHOD_SHUTDOWN, METHOD_TURN_CANCEL, METHOD_TURN_START,
+    METHOD_TURN_STEER, NOTIFY_RUNTIME_NOTICE,
 };
 
 use crate::runtime::GuestRuntime;
@@ -286,6 +286,11 @@ async fn dispatch(
         METHOD_EVENTS_SINCE => {
             let p = parse_params(params)?;
             let out = runtime.events_since(p).await?;
+            to_value(serde_json::to_value(out))
+        }
+        METHOD_CHANGES_EXPORT => {
+            let p = parse_params(params)?;
+            let out = runtime.changes_export(p).await?;
             to_value(serde_json::to_value(out))
         }
         METHOD_PING => {

@@ -7,10 +7,6 @@
 //! - `serve --session <sid> --root <dir>`: chạy server JSON-RPC 2.0 theo dòng trên
 //!   stdin/stdout cho đúng một phiên, không mở cổng mạng nào.
 
-mod journal;
-mod rpc;
-mod runtime;
-
 use std::path::PathBuf;
 use std::process::ExitCode;
 use std::sync::Arc;
@@ -19,12 +15,11 @@ use std::time::Duration;
 use serde::Serialize;
 use tokio::io::BufReader;
 use windagent_agent::{NoopSink, NoopWorkspaceSink, Session, SessionParams, ToolRegistry};
+use windagent_guest_runtime::rpc::{self, RpcWriter};
+use windagent_guest_runtime::runtime::GuestRuntime;
 use windagent_protocol::v3::{ModelId, ModelRef, ProviderId, SessionId, StorageMode, WorkspaceId};
 use windagent_store::{IndexReader, IndexWriter, ProfileRoot, SessionKind, WorkspaceInfo, now_ms};
 use windagent_workspace::registry::WorkspaceRegistry;
-
-use crate::rpc::RpcWriter;
-use crate::runtime::GuestRuntime;
 
 const PKG_NAME: &str = env!("CARGO_PKG_NAME");
 const PKG_VERSION: &str = env!("CARGO_PKG_VERSION");

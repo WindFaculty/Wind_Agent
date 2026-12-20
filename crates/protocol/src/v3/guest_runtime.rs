@@ -24,6 +24,7 @@ pub const METHOD_SESSION_SET_MODEL: &str = "session/set_model";
 pub const METHOD_SESSION_SET_MODE: &str = "session/set_mode";
 pub const METHOD_GATEWAY_ROTATE: &str = "gateway/rotate";
 pub const METHOD_EVENTS_SINCE: &str = "events/since";
+pub const METHOD_CHANGES_EXPORT: &str = "changes/export";
 pub const METHOD_PING: &str = "ping";
 pub const METHOD_SHUTDOWN: &str = "shutdown";
 
@@ -31,6 +32,12 @@ pub const METHOD_SHUTDOWN: &str = "shutdown";
 pub const NOTIFY_SESSION_UPDATE: &str = "session/update";
 pub const NOTIFY_WORKSPACE_UPDATE: &str = "workspace/update";
 pub const NOTIFY_RUNTIME_NOTICE: &str = "runtime/notice";
+pub const NOTIFY_CHANGES_CHUNK: &str = "changes/chunk";
+
+/// Giới hạn kích thước tối đa (16 MiB) của một tệp được gửi kèm nội dung qua `changes/export`.
+pub const GUEST_EXPORT_MAX_FILE_BYTES: u64 = 16 * 1024 * 1024;
+/// Kích thước khối byte thô mặc định (64 KiB) trước mã hóa base64 cho mỗi thông báo `changes/chunk`.
+pub const GUEST_EXPORT_CHUNK_BYTES: usize = 64 * 1024;
 
 /// Giao thức HTTP mà cổng lease loopback trên host phục vụ cho phiên guest.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, JsonSchema)]
@@ -312,6 +319,178 @@ pub struct GuestShutdownResult {
     pub ok: bool,
 }
 
+// ---------------------------------------------------------------------------
+// Xuất thay đổi từ guest về host (`changes/export`, ADR-G7-005 quyết định 7)
+//
+// Quy ước truyền tải trên kênh JSON-RPC 2.0 theo dòng:
+// 1. Host gửi yêu cầu `changes/export` kèm danh sách `base_files` (`rel`, `sha256`).
+// 2. Guest quét `<root>/work` (bỏ `target/`, `node_modules/`, `.git/`,
+//    `.windagent/`, `.windagent-cache/`, `.windagent-synced/`), KHÔNG đi theo
+//    symlink hay tệp đặc biệt.
+// 3. Với mỗi tệp thường `added` hoặc `modified` có `size <= 16 MiB`, guest gửi
+//    lần lượt các thông báo JSON-RPC `changes/chunk` (mỗi khối mặc định 64 KiB
+//    byte thô mã hóa base64 chuẩn RFC 4648, `chunk_index` tăng từ 0, khối cuối
+//    có `eof: true`). Tệp `deleted`, `symlink`, `special` và tệp > 16 MiB
+//    KHÔNG gửi chunk (`content_omitted: true`), chỉ báo metadata.
+// 4. Sau khi đẩy hết các chunk, guest trả phản hồi `GuestChangesExportResult`
+//    chứa toàn bộ danh sách `entries` đã sắp xếp theo `rel`.
+// ---------------------------------------------------------------------------
+
+/// Một tệp cơ sở mà host gửi sang guest trong `changes/export` để so sánh.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct GuestBaseFile {
+    pub rel: String,
+    pub sha256: String,
+}
+
+/// Tham số phương thức `changes/export`.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct GuestChangesExportParams {
+    #[serde(default)]
+    pub base_files: Vec<GuestBaseFile>,
+    /// Kích thước khối byte thô (trước base64) cho mỗi thông báo `changes/chunk`.
+    /// Bỏ trống dùng mặc định `GUEST_EXPORT_CHUNK_BYTES` (64 KiB).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub chunk_bytes: Option<SafeU64>,
+    /// Mã phiên xuất tùy chọn để ghép các thông báo `changes/chunk` với đúng lời gọi.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub export_id: Option<String>,
+}
+
+/// Phân loại thay đổi một mục trong `<root>/work` so với cơ sở.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum GuestChangeKind {
+    Added,
+    Modified,
+    Deleted,
+    Symlink,
+    Special,
+}
+
+/// Bản ghi metadata của một mục thay đổi trong kết quả `changes/export`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct GuestChangeEntry {
+    pub rel: String,
+    pub kind: GuestChangeKind,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sha256: Option<String>,
+    pub size: SafeU64,
+    /// Quyền POSIX của tệp (0 nếu đã xóa hoặc không có trên Windows).
+    pub mode: u32,
+    /// `true` khi nội dung không gửi qua `changes/chunk` (deleted, symlink,
+    /// special, hoặc tệp > 16 MiB).
+    #[serde(default)]
+    pub content_omitted: bool,
+}
+
+/// Thông báo `changes/chunk` mang một khối nội dung mã hóa base64 của tệp
+/// `added` hoặc `modified`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct GuestChangeChunk {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub export_id: Option<String>,
+    pub rel: String,
+    pub chunk_index: SafeU64,
+    pub data_base64: String,
+    pub eof: bool,
+}
+
+/// Kết quả phương thức `changes/export`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct GuestChangesExportResult {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub export_id: Option<String>,
+    pub entries: Vec<GuestChangeEntry>,
+}
+
+const BASE64_TABLE: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+
+/// Mã hóa lát byte sang chuỗi base64 chuẩn RFC 4648 (có padding `=`).
+#[must_use]
+pub fn encode_base64(input: &[u8]) -> String {
+    if input.is_empty() {
+        return String::new();
+    }
+    let mut out = String::with_capacity(input.len().div_ceil(3) * 4);
+    for chunk in input.chunks(3) {
+        let b0 = u32::from(chunk[0]);
+        let b1 = u32::from(*chunk.get(1).unwrap_or(&0));
+        let b2 = u32::from(*chunk.get(2).unwrap_or(&0));
+        let triple = (b0 << 16) | (b1 << 8) | b2;
+        out.push(BASE64_TABLE[((triple >> 18) & 0x3f) as usize] as char);
+        out.push(BASE64_TABLE[((triple >> 12) & 0x3f) as usize] as char);
+        if chunk.len() > 1 {
+            out.push(BASE64_TABLE[((triple >> 6) & 0x3f) as usize] as char);
+        } else {
+            out.push('=');
+        }
+        if chunk.len() > 2 {
+            out.push(BASE64_TABLE[(triple & 0x3f) as usize] as char);
+        } else {
+            out.push('=');
+        }
+    }
+    out
+}
+
+/// Giải mã chuỗi base64 chuẩn RFC 4648 (từ chối ký tự lạ hoặc padding sai).
+pub fn decode_base64(input: &str) -> Result<Vec<u8>, &'static str> {
+    let bytes = input.as_bytes();
+    if bytes.is_empty() {
+        return Ok(Vec::new());
+    }
+    if !bytes.len().is_multiple_of(4) {
+        return Err("độ dài chuỗi base64 không chia hết cho 4");
+    }
+    let mut out = Vec::with_capacity((bytes.len() / 4) * 3);
+    let mut seen_pad = false;
+    for chunk in bytes.chunks_exact(4) {
+        if seen_pad {
+            return Err("dữ liệu xuất hiện sau padding base64");
+        }
+        let mut vals = [0u8; 4];
+        let mut pad = 0usize;
+        for (idx, &b) in chunk.iter().enumerate() {
+            if b == b'=' {
+                if idx < 2 {
+                    return Err("vị trí padding base64 không hợp lệ");
+                }
+                pad += 1;
+                vals[idx] = 0;
+            } else {
+                if pad > 0 {
+                    return Err("ký tự dữ liệu xuất hiện sau padding base64");
+                }
+                vals[idx] = match b {
+                    b'A'..=b'Z' => b - b'A',
+                    b'a'..=b'z' => b - b'a' + 26,
+                    b'0'..=b'9' => b - b'0' + 52,
+                    b'+' => 62,
+                    b'/' => 63,
+                    _ => return Err("ký tự base64 không hợp lệ"),
+                };
+            }
+        }
+        if pad > 0 {
+            seen_pad = true;
+        }
+        out.push((vals[0] << 2) | (vals[1] >> 4));
+        if pad < 2 {
+            out.push((vals[1] << 4) | (vals[2] >> 2));
+        }
+        if pad < 1 {
+            out.push((vals[2] << 6) | vals[3]);
+        }
+    }
+    Ok(out)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -376,5 +555,86 @@ mod tests {
         let back: GuestJournalEvent = serde_json::from_str(&raw).expect("deserialize");
         assert_eq!(back.seq(), 7);
         assert_eq!(back, event);
+    }
+
+    #[test]
+    fn changes_export_types_round_trip_and_base64_works() {
+        let params = GuestChangesExportParams {
+            base_files: vec![GuestBaseFile {
+                rel: "src/lib.rs".to_string(),
+                sha256: "deadbeef".to_string(),
+            }],
+            chunk_bytes: Some(SafeU64::new(4096)),
+            export_id: Some("exp-1".to_string()),
+        };
+        let encoded = serde_json::to_string(&params).expect("serialize params");
+        let decoded: GuestChangesExportParams =
+            serde_json::from_str(&encoded).expect("deserialize params");
+        assert_eq!(decoded, params);
+
+        let chunk = GuestChangeChunk {
+            export_id: Some("exp-1".to_string()),
+            rel: "src/lib.rs".to_string(),
+            chunk_index: SafeU64::new(0),
+            data_base64: encode_base64(b"hello world"),
+            eof: true,
+        };
+        let chunk_raw = serde_json::to_string(&chunk).expect("serialize chunk");
+        let chunk_back: GuestChangeChunk =
+            serde_json::from_str(&chunk_raw).expect("deserialize chunk");
+        assert_eq!(chunk_back, chunk);
+        assert_eq!(
+            decode_base64(&chunk_back.data_base64).expect("decode"),
+            b"hello world"
+        );
+
+        let result = GuestChangesExportResult {
+            export_id: Some("exp-1".to_string()),
+            entries: vec![
+                GuestChangeEntry {
+                    rel: "src/lib.rs".to_string(),
+                    kind: GuestChangeKind::Modified,
+                    sha256: Some("cafebabe".to_string()),
+                    size: SafeU64::new(11),
+                    mode: 0o644,
+                    content_omitted: false,
+                },
+                GuestChangeEntry {
+                    rel: "evil-link".to_string(),
+                    kind: GuestChangeKind::Symlink,
+                    sha256: None,
+                    size: SafeU64::new(0),
+                    mode: 0o777,
+                    content_omitted: true,
+                },
+            ],
+        };
+        let res_raw = serde_json::to_string(&result).expect("serialize result");
+        let res_back: GuestChangesExportResult =
+            serde_json::from_str(&res_raw).expect("deserialize result");
+        assert_eq!(res_back, result);
+
+        // Kiểm tra biên base64 (0, 1, 2, 3, 256 byte) và chuỗi lỗi.
+        for sample in [
+            &b""[..],
+            &b"f"[..],
+            &b"fo"[..],
+            &b"foo"[..],
+            &b"foob"[..],
+            &b"fooba"[..],
+            &b"foobar"[..],
+        ] {
+            let b64 = encode_base64(sample);
+            assert_eq!(decode_base64(&b64).expect("valid"), sample);
+        }
+        let all_bytes: Vec<u8> = (0u8..=255).collect();
+        assert_eq!(
+            decode_base64(&encode_base64(&all_bytes)).expect("all bytes"),
+            all_bytes
+        );
+        assert!(decode_base64("abc").is_err());
+        assert!(decode_base64("Zm9v!").is_err());
+        assert!(decode_base64("Zg=a").is_err());
+        assert!(decode_base64("====").is_err());
     }
 }
