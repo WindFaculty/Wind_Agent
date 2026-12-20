@@ -352,3 +352,47 @@ async fn file_content_block_counts_toward_the_estimate() {
         "ước lượng phải gồm nội dung file, được {estimated}"
     );
 }
+
+#[tokio::test]
+async fn large_note_estimate_matches_capped_render_length() {
+    let fixture = fixture(&[]);
+    let (session, _sink) = new_session(&fixture, "mock-1").await;
+    let long = format!("HEAD_NOTE {} TAIL_NOTE", "n".repeat(50_000));
+    let turn_id = TurnId::new("turn-note".to_string());
+    session
+        .record_hook_context(&turn_id, long.clone())
+        .await
+        .expect("record large note");
+
+    let policy = ContextPolicy::default();
+    let note = Item::Note {
+        item_id: ItemId::new("item-note".to_string()),
+        turn_id,
+        text: long.clone(),
+    };
+    let messages = context::build_messages_with_policy(
+        &fixture.workspace,
+        &[(1, note.clone())],
+        None,
+        &policy,
+    );
+    let rendered_len = match &messages[0].parts[0] {
+        Part::Text(text) => text.len(),
+        other => panic!("unexpected part: {other:?}"),
+    };
+    assert!(
+        rendered_len < long.len(),
+        "Note lớn phải bị cap khi render: {rendered_len} < {}",
+        long.len()
+    );
+    assert_eq!(
+        note.context_bytes_with_workspace(&fixture.workspace, &policy),
+        rendered_len as u64,
+        "context_bytes của Note phải khớp render đã cap"
+    );
+    assert_eq!(
+        session.estimated_tokens().expect("estimate"),
+        context::estimate_tokens(rendered_len as u64),
+        "estimate token của phiên phải phản ánh Note đã cap, không tính full text"
+    );
+}

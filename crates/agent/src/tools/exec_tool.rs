@@ -418,11 +418,7 @@ impl Tool for RunCommand {
                             (fallback, original_ref.clone())
                         }
                     };
-                    let dedupe_failures = ctx
-                        .session
-                        .context_policy()
-                        .map(|policy| policy.dedupe_run_errors)
-                        .unwrap_or(true);
+                    let dedupe_failures = dedupe_run_errors(ctx);
                     let shaped = crate::tools::output::shape_output(
                         exit_code,
                         result.status == RunStatus::TimedOut,
@@ -659,11 +655,7 @@ async fn execute_in_vm(
         "; {:.1}s; {total_bytes} byte",
         outcome.duration.as_secs_f64()
     );
-    let dedupe_failures = ctx
-        .session
-        .context_policy()
-        .map(|policy| policy.dedupe_run_errors)
-        .unwrap_or(true);
+    let dedupe_failures = dedupe_run_errors(ctx);
     let shaped = crate::tools::output::shape_output(
         outcome.exit_code,
         outcome.timed_out,
@@ -706,6 +698,16 @@ impl OutputSink for CasSink {
             .map_err(|error| ExecError::Sink(error.to_string()))?;
         Ok(ContentRef::new(hash.as_str()))
     }
+}
+
+/// Cờ CT1 `ContextPolicy.dedupe_run_errors`, dùng chung cho đường host và VM.
+fn dedupe_run_errors_for(policy: Option<&crate::context::ContextPolicy>) -> bool {
+    policy.is_none_or(|policy| policy.dedupe_run_errors)
+}
+
+fn dedupe_run_errors(ctx: &ToolContext) -> bool {
+    let policy = ctx.session.context_policy().ok();
+    dedupe_run_errors_for(policy.as_ref())
 }
 
 fn cwd_facts(ctx: &ToolContext, cwd: Option<&str>) -> Result<(std::path::PathBuf, bool), String> {
@@ -836,8 +838,24 @@ mod pipeline_note_tests {
 
 #[cfg(test)]
 mod tests {
-    use super::RunCommand;
+    use super::{RunCommand, dedupe_run_errors_for};
+    use crate::context::ContextPolicy;
     use crate::tools::Tool;
+
+    #[test]
+    fn dedupe_run_errors_flag_is_read_from_policy_with_safe_default() {
+        let on = ContextPolicy::default();
+        assert!(dedupe_run_errors_for(Some(&on)));
+        let off = ContextPolicy {
+            dedupe_run_errors: false,
+            ..ContextPolicy::default()
+        };
+        assert!(!dedupe_run_errors_for(Some(&off)));
+        assert!(
+            dedupe_run_errors_for(None),
+            "không có policy thì mặc định bật như Default"
+        );
+    }
 
     #[test]
     fn run_command_is_not_primary_exploration() {

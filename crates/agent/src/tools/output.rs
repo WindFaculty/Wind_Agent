@@ -515,6 +515,21 @@ pub fn shape_output(
         body.push_str(&stderr_text);
     }
 
+    let exit_code = exit.map(i64::from);
+    let mut prefix = header_block(&failures);
+    let raw_uncut_len = prefix.len() + "--- output ---\n".len() + body.len();
+    if raw_uncut_len > limit {
+        // Chừng nào phần đầu còn chật chỗ tối thiểu cho body, bỏ dòng lỗi cuối
+        // (giữ các lỗi đầu) TRƯỚC khi dedupe body: chỉ được xoá khỏi body các
+        // dòng tương ứng với failures còn thực sự nằm trong header.
+        while !failures.is_empty()
+            && prefix.len() + "--- output ---\n".len() + MARKER_RESERVE + 512 > limit
+        {
+            failures.pop();
+            prefix = header_block(&failures);
+        }
+    }
+
     if dedupe_failures && !failures.is_empty() {
         let listed: std::collections::HashSet<&str> =
             failures.iter().map(|line| line.trim()).collect();
@@ -539,8 +554,6 @@ pub fn shape_output(
         body = deduped;
     }
 
-    let exit_code = exit.map(i64::from);
-    let mut prefix = header_block(&failures);
     let uncut_len = prefix.len() + "--- output ---\n".len() + body.len();
     if uncut_len <= limit {
         prefix.push_str("--- output ---\n");
@@ -552,15 +565,6 @@ pub fn shape_output(
             omitted_bytes: 0,
             truncated: false,
         };
-    }
-
-    // Chừng nào phần đầu còn chật chỗ tối thiểu cho body, bỏ dòng lỗi cuối
-    // (giữ các lỗi đầu).
-    while !failures.is_empty()
-        && prefix.len() + "--- output ---\n".len() + MARKER_RESERVE + 512 > limit
-    {
-        failures.pop();
-        prefix = header_block(&failures);
     }
 
     // Ngân sách body lặp lại vì độ dài dấu lược phụ thuộc số byte bị bỏ.
@@ -899,6 +903,49 @@ mod tests {
         );
         assert_eq!(shaped.exit_code, None);
         assert!(shaped.text.contains("partial"));
+    }
+
+    #[test]
+    fn popped_failure_lines_stay_in_body_after_dedupe() {
+        let mut stdout = String::new();
+        for index in 0..30 {
+            stdout.push_str(&format!("error: E{index:02}\n"));
+        }
+        stdout.push_str(&"noise ".repeat(5_000));
+        let shaped = vm_shape(Some(1), false, stdout.as_bytes(), b"", None, 1_000);
+        assert!(shaped.truncated, "{}", shaped.text);
+        let (header, body) = shaped
+            .text
+            .split_once("--- output ---\n")
+            .expect("sections");
+        assert!(header.contains("failures (showing "), "{header}");
+        let kept = (0..30)
+            .filter(|index| header.contains(&format!("error: E{index:02}")))
+            .count();
+        assert!(
+            kept > 0 && kept < 30,
+            "limit phải ép pop một phần failures, còn {kept}: {header}"
+        );
+        let mut popped_in_body = 0;
+        for index in 0..30 {
+            let label = format!("error: E{index:02}");
+            if header.contains(&label) {
+                assert!(
+                    !body.contains(&label),
+                    "dòng còn trong failures không được lặp trong body: {body}"
+                );
+            } else if body.contains(&label) {
+                popped_in_body += 1;
+            }
+        }
+        assert!(
+            popped_in_body > 0,
+            "dòng bị pop khỏi failures phải còn trong body:\n{body}"
+        );
+        assert!(
+            body.contains(DEDUPED_FAILURES_MARKER),
+            "marker chỉ cho các dòng còn trong header:\n{body}"
+        );
     }
 
     #[test]

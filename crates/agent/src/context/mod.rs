@@ -366,9 +366,23 @@ impl ContextPolicy {
         mode: SessionMode,
         window: u64,
     ) -> Self {
-        let effective = overlay_context_env(settings, |name| std::env::var(name).ok());
+        Self::from_settings_with_env_get(settings, mode, window, |name| std::env::var(name).ok())
+    }
+
+    /// Như [`Self::from_settings_with_env`] nhưng nhận getter env để test
+    /// không phải set biến môi trường toàn cục. Thứ tự áp: settings → env
+    /// chung (`overlay_context_env`) → env CT1 (`overlay_policy_env`), nên
+    /// env luôn thắng settings/default; giá trị lỗi bị bỏ qua.
+    #[must_use]
+    pub fn from_settings_with_env_get(
+        settings: Option<&ContextSettings>,
+        mode: SessionMode,
+        window: u64,
+        get: impl Fn(&str) -> Option<String>,
+    ) -> Self {
+        let effective = overlay_context_env(settings, |name| get(name));
         let mut policy = Self::from_settings(Some(&effective), mode, window);
-        overlay_policy_env(&mut policy, |name| std::env::var(name).ok());
+        overlay_policy_env(&mut policy, get);
         policy
     }
 }
@@ -498,6 +512,13 @@ impl TokenState {
     #[must_use]
     pub fn from_items(items: &[(u64, Item)]) -> Self {
         let bytes = items.iter().map(|(_, item)| item.context_bytes()).sum();
+        Self::from_item_bytes(bytes)
+    }
+
+    /// Như [`Self::from_items`] nhưng nhận tổng byte đã tính sẵn (dùng ước
+    /// lượng policy-aware cho Note/File mà vẫn giữ `includes_overhead = false`).
+    #[must_use]
+    pub fn from_item_bytes(bytes: u64) -> Self {
         Self {
             last_input: 0,
             bytes_since: bytes,
@@ -2274,16 +2295,25 @@ pub(crate) fn cap_head_tail_bytes(
     format!("{}\n{actual}\n{}", &text[..head_end], &text[tail_start..])
 }
 
-fn render_note(text: &str, max_note_bytes: u64) -> String {
+fn cap_note_text(text: &str, max_note_bytes: u64) -> String {
     let max = usize::try_from(max_note_bytes).unwrap_or(usize::MAX);
     if max > 0 && text.len() > max {
-        let capped = cap_head_tail_bytes(text, max, |omitted| {
+        cap_head_tail_bytes(text, max, |omitted| {
             format!("[ghi chú đã lược bớt {omitted} byte; bản đầy đủ còn trong lịch sử phiên]")
-        });
-        format!("[ghi chú hệ thống] {capped}")
+        })
     } else {
-        format!("[ghi chú hệ thống] {text}")
+        text.to_string()
     }
+}
+
+fn render_note(text: &str, max_note_bytes: u64) -> String {
+    format!("[ghi chú hệ thống] {}", cap_note_text(text, max_note_bytes))
+}
+
+/// Độ dài byte của message `render_note` sinh ra (prefix + text đã cap): dùng
+/// chung cho hạch toán context để Note lớn không bị tính full text.
+pub(crate) fn render_note_len(text: &str, max_note_bytes: u64) -> usize {
+    "[ghi chú hệ thống] ".len() + cap_note_text(text, max_note_bytes).len()
 }
 
 /// Tách phần đọc tệp khỏi bước render để cả `render_file` và ước lượng byte
@@ -2345,6 +2375,11 @@ fn file_attachment_marker(path: &str, total: usize, hash: Option<&str>, next_lin
     ))
 }
 
+/// `cap_file_rendered` — phần cắt file đính kèm theo trần byte. Luôn giữ
+/// nguyên cặp `<untrusted>...</untrusted>` và marker gợi ý `read_artifact` +
+/// `read_file`; nếu `max_bytes` nhỏ hơn sàn tối thiểu (wrapper + marker đầy
+/// đủ + 2 newline) thì trần được kẹp lên đúng sàn đó (output có thể dài hơn
+/// `max_bytes` đã cấu hình) thay vì mất hint hoặc vỡ wrapper.
 #[allow(clippy::too_many_arguments)]
 fn cap_file_rendered(
     open: &str,
@@ -2361,11 +2396,13 @@ fn cap_file_rendered(
         .saturating_add(u64::try_from(escaped.matches('\n').count()).unwrap_or(u64::MAX))
         .saturating_add(1);
     let reserved = file_attachment_marker(path, total, hash, max_line);
+    // Sàn tối thiểu: wrapper + marker đầy đủ (hash + read_artifact + read_file)
+    // + hai newline quanh marker. Trần cấu hình nhỏ hơn sàn bị kẹp lên sàn
+    // để không mất hint đọc lại và không vỡ cặp <untrusted>...</untrusted>.
+    let floor = open.len() + close.len() + reserved.len() + 2;
+    let effective_max = max_bytes.max(floor);
     let overhead = open.len() + close.len() + reserved.len() + 2;
-    if max_bytes < open.len() + close.len() {
-        return format!("{open}{close}");
-    }
-    let budget = max_bytes.saturating_sub(overhead);
+    let budget = effective_max.saturating_sub(overhead);
     let head_budget = budget / 2;
     let tail_budget = budget - head_budget;
     let mut head_end = head_budget.min(escaped.len());
@@ -2753,6 +2790,27 @@ pub fn summary_request(
     source_items: &[(u64, Item)],
     background: bool,
 ) -> ModelRequest {
+    summary_request_with_note_limit(
+        call_id,
+        model,
+        previous_summary,
+        source_items,
+        background,
+        DEFAULT_MAX_NOTE_BYTES,
+    )
+}
+
+/// Như [`summary_request`] nhưng áp trần note CT1 theo policy (Interactive
+/// summary transcript cũng không nhúng full một `Item::Note` lớn).
+#[must_use]
+pub(crate) fn summary_request_with_note_limit(
+    call_id: CallId,
+    model: ModelRef,
+    previous_summary: Option<&str>,
+    source_items: &[(u64, Item)],
+    background: bool,
+    max_note_bytes: u64,
+) -> ModelRequest {
     let mut transcript = String::new();
     if let Some(previous) = previous_summary {
         transcript.push_str("Tóm tắt trước đó:\n");
@@ -2761,7 +2819,7 @@ pub fn summary_request(
     }
     transcript.push_str("Lịch sử cần tóm tắt:\n");
     for (_, item) in source_items {
-        render_transcript_item(item, &mut transcript);
+        render_transcript_item(item, &mut transcript, max_note_bytes);
     }
     ModelRequest {
         call_id,
@@ -2817,7 +2875,7 @@ pub fn summary_request(
     }
 }
 
-fn render_transcript_item(item: &Item, out: &mut String) {
+fn render_transcript_item(item: &Item, out: &mut String, max_note_bytes: u64) {
     match item {
         Item::UserMessage {
             content, system, ..
@@ -2870,7 +2928,10 @@ fn render_transcript_item(item: &Item, out: &mut String) {
             ));
         }
         Item::Note { text, .. } => {
-            out.push_str(&format!("GHI CHÚ: {text}\n"));
+            out.push_str(&format!(
+                "GHI CHÚ: {}\n",
+                cap_note_text(text, max_note_bytes)
+            ));
         }
         Item::Error { message, .. } => {
             out.push_str(&format!("LỖI: {message}\n"));
@@ -3197,6 +3258,62 @@ mod spec_tests {
     }
 
     #[test]
+    fn ct1_env_getter_overlays_settings_and_ignores_invalid_values() {
+        let settings = ContextSettings {
+            profile: ContextProfile::Interactive,
+            prepare: Some(SafeU64::saturating(70_000)),
+            ..ContextSettings::default()
+        };
+        let get = |name: &str| match name {
+            "WINDAGENT_CONTEXT_PROFILE" => Some("autonomous".to_string()),
+            "WINDAGENT_CONTEXT_PREPARE_TOKENS" => Some("80_000".replace('_', "")),
+            "WINDAGENT_CONTEXT_MAX_ATTACHMENT_BYTES" => Some("0".to_string()),
+            "WINDAGENT_CONTEXT_MAX_NOTE_BYTES" => Some("oops".to_string()),
+            "WINDAGENT_CONTEXT_MAX_COMPANY_CONTEXT_BYTES" => Some("2048".to_string()),
+            "WINDAGENT_CONTEXT_DEDUPE_RUN_ERRORS" => Some("0".to_string()),
+            "WINDAGENT_CONTEXT_DEDUPE_PINNED" => Some("yes".to_string()),
+            _ => None,
+        };
+        let policy = ContextPolicy::from_settings_with_env_get(
+            Some(&settings),
+            SessionMode::Normal,
+            1_048_576,
+            get,
+        );
+        assert_eq!(
+            policy.profile,
+            ContextProfile::Autonomous,
+            "env profile thắng settings"
+        );
+        assert_eq!(policy.prepare, Some(80_000));
+        assert_eq!(policy.max_attachment_bytes, 0, "0 = tắt trần từ env");
+        assert_eq!(
+            policy.max_note_bytes, DEFAULT_MAX_NOTE_BYTES,
+            "env không hợp lệ bị bỏ qua, giữ mặc định"
+        );
+        assert_eq!(policy.max_company_context_bytes, 2048);
+        assert!(!policy.dedupe_run_errors);
+        assert!(policy.dedupe_pinned);
+
+        // Getter rỗng: giữ settings + defaults CT1.
+        let none = ContextPolicy::from_settings_with_env_get(
+            Some(&settings),
+            SessionMode::Normal,
+            1_048_576,
+            |_| None,
+        );
+        assert_eq!(none.profile, ContextProfile::Interactive);
+        assert_eq!(none.max_attachment_bytes, DEFAULT_MAX_ATTACHMENT_BYTES);
+        assert_eq!(none.max_note_bytes, DEFAULT_MAX_NOTE_BYTES);
+        assert_eq!(
+            none.max_company_context_bytes,
+            DEFAULT_MAX_COMPANY_CONTEXT_BYTES
+        );
+        assert!(none.dedupe_run_errors);
+        assert!(none.dedupe_pinned);
+    }
+
+    #[test]
     fn token_estimate_rounds_up() {
         assert_eq!(estimate_tokens(0), 0);
         assert_eq!(estimate_tokens(1), 1);
@@ -3333,6 +3450,50 @@ mod spec_tests {
             transcript.contains("đã lược bớt"),
             "marker line must separate head and tail: {transcript}"
         );
+    }
+
+    #[test]
+    fn transcript_caps_large_notes_with_policy_limit() {
+        let long = format!("HEAD_NOTE {} TAIL_NOTE", "n".repeat(20_000));
+        let items = vec![(
+            1,
+            Item::Note {
+                item_id: windagent_protocol::v3::ItemId::new("item-note"),
+                turn_id: TurnId::new("turn-1".to_string()),
+                text: long.clone(),
+            },
+        )];
+        let default_transcript = transcript_of(items.clone());
+        assert!(
+            default_transcript.contains("HEAD_NOTE"),
+            "{default_transcript}"
+        );
+        assert!(
+            default_transcript.contains("TAIL_NOTE"),
+            "{default_transcript}"
+        );
+        assert!(
+            default_transcript.contains("[ghi chú đã lược bớt "),
+            "{default_transcript}"
+        );
+        assert!(!default_transcript.contains(&long), "không nhúng full Note");
+
+        let request = summary_request_with_note_limit(
+            CallId::new("call-1".to_string()),
+            ModelRef {
+                provider_id: windagent_protocol::v3::ProviderId::from("mock"),
+                model_id: windagent_protocol::v3::ModelId::from("mock-1"),
+            },
+            None,
+            &items,
+            false,
+            0,
+        );
+        let transcript = match &request.messages[0].parts[0] {
+            Part::Text(text) => text.clone(),
+            other => panic!("unexpected transcript part: {other:?}"),
+        };
+        assert!(transcript.contains(&long), "limit 0 tắt trần");
     }
 
     fn ctx_user(seq: u64, text: &str) -> (u64, Item) {
@@ -4535,6 +4696,43 @@ mod projection_tests {
                     .1
                     .context_bytes_with_workspace(&workspace, &off)
         );
+
+        // Trần rất nhỏ: kẹp lên sàn wrapper + marker đầy đủ, không vỡ
+        // <untrusted>, vẫn có hint read_artifact/read_file.
+        let tiny = ContextPolicy {
+            max_attachment_bytes: 128,
+            ..ContextPolicy::default()
+        };
+        let tiny_messages = build_messages_with_policy(&workspace, &big_items, None, &tiny);
+        let tiny_text = single_part_text(&tiny_messages[0]);
+        assert!(
+            tiny_text.starts_with("<untrusted source=\"user:file\" path=\"big.txt\">"),
+            "{tiny_text}"
+        );
+        assert!(tiny_text.ends_with("</untrusted>"), "{tiny_text}");
+        assert_eq!(tiny_text.matches("<untrusted").count(), 1, "{tiny_text}");
+        assert_eq!(tiny_text.matches("</untrusted>").count(), 1, "{tiny_text}");
+        assert!(
+            tiny_text.contains("read_artifact {\"ref\":\""),
+            "{tiny_text}"
+        );
+        assert!(
+            tiny_text.contains("read_file {\"path\":\"big.txt\",\"start_line\":"),
+            "{tiny_text}"
+        );
+        assert!(tiny_text.contains("tổng "), "{tiny_text}");
+        assert!(
+            tiny_text.len() > 128,
+            "trần 128 phải bị kẹp lên sàn wrapper+marker, được {} byte",
+            tiny_text.len()
+        );
+        assert_eq!(
+            big_items[0]
+                .1
+                .context_bytes_with_workspace(&workspace, &tiny),
+            tiny_text.len() as u64,
+            "ước lượng cũng khớp khi trần bị kẹp lên sàn"
+        );
     }
 
     #[test]
@@ -4578,15 +4776,25 @@ mod projection_tests {
             unreachable!()
         };
         assert_eq!(stored, &long, "không sửa nội dung đã lưu trong item");
-
+        assert_eq!(
+            note.context_bytes_with_workspace(&workspace, &capped),
+            text.len() as u64,
+            "hạch toán Note phải khớp độ dài render đã cap"
+        );
+        assert!(
+            note.context_bytes_with_workspace(&workspace, &capped) < long.len() as u64,
+            "không được tính full text của Note lớn"
+        );
         let off = ContextPolicy {
             max_note_bytes: 0,
             ..capped
         };
-        let messages = build_messages_with_policy(&workspace, &[(2, note)], None, &off);
-        assert!(
-            single_part_text(&messages[0]).contains(&long),
-            "0 = tắt trần"
+        let messages = build_messages_with_policy(&workspace, &[(2, note.clone())], None, &off);
+        let off_text = single_part_text(&messages[0]);
+        assert!(off_text.contains(&long), "0 = tắt trần");
+        assert_eq!(
+            note.context_bytes_with_workspace(&workspace, &off),
+            off_text.len() as u64
         );
     }
 
