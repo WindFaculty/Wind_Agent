@@ -184,6 +184,15 @@ pub struct ContextPolicy {
     /// CT3b: ẩn nhóm tool giai đoạn cuối khỏi specs autonomous trước lần
     /// sửa đầu tiên. Mặc định tắt.
     pub narrow_tools_by_phase: bool,
+    /// CT2: thu gọn arguments của lời gọi ghi đã áp dụng. Mặc định tắt.
+    pub collapse_write_arguments: bool,
+    /// CT2: che reasoning lượt cũ từ L1 thay vì L2. Mặc định tắt.
+    pub reasoning_from_l1: bool,
+    /// CT2: áp chiếu/masking cho profile interactive khi `keep_recent_results`
+    /// > 0. Mặc định tắt.
+    pub interactive_masking: bool,
+    /// CT2: thay kết quả `read_file` lặp lại y hệt bằng marker. Mặc định tắt.
+    pub dedupe_unchanged_reads: bool,
 }
 
 impl Default for ContextPolicy {
@@ -208,6 +217,10 @@ impl Default for ContextPolicy {
             memory_relevance: false,
             compact_tool_descriptions: false,
             narrow_tools_by_phase: false,
+            collapse_write_arguments: false,
+            reasoning_from_l1: false,
+            interactive_masking: false,
+            dedupe_unchanged_reads: false,
         }
     }
 }
@@ -233,6 +246,10 @@ pub const CONTEXT_MEMORY_RELEVANCE_ENV: &str = "WINDAGENT_CONTEXT_MEMORY_RELEVAN
 pub const CONTEXT_COMPACT_TOOL_DESCRIPTIONS_ENV: &str =
     "WINDAGENT_CONTEXT_COMPACT_TOOL_DESCRIPTIONS";
 pub const CONTEXT_NARROW_TOOLS_ENV: &str = "WINDAGENT_CONTEXT_NARROW_TOOLS";
+pub const CONTEXT_COLLAPSE_WRITE_ARGS_ENV: &str = "WINDAGENT_CONTEXT_COLLAPSE_WRITE_ARGS";
+pub const CONTEXT_REASONING_FROM_L1_ENV: &str = "WINDAGENT_CONTEXT_REASONING_FROM_L1";
+pub const CONTEXT_INTERACTIVE_MASKING_ENV: &str = "WINDAGENT_CONTEXT_INTERACTIVE_MASKING";
+pub const CONTEXT_DEDUPE_READS_ENV: &str = "WINDAGENT_CONTEXT_DEDUPE_READS";
 
 fn env_flag(raw: &str) -> Option<bool> {
     match raw.trim().to_ascii_lowercase().as_str() {
@@ -292,6 +309,24 @@ fn overlay_policy_env(policy: &mut ContextPolicy, get: impl Fn(&str) -> Option<S
         && let Some(flag) = env_flag(&raw)
     {
         policy.narrow_tools_by_phase = flag;
+    }
+    for (name, slot) in [
+        (
+            CONTEXT_COLLAPSE_WRITE_ARGS_ENV,
+            &mut policy.collapse_write_arguments,
+        ),
+        (CONTEXT_REASONING_FROM_L1_ENV, &mut policy.reasoning_from_l1),
+        (
+            CONTEXT_INTERACTIVE_MASKING_ENV,
+            &mut policy.interactive_masking,
+        ),
+        (CONTEXT_DEDUPE_READS_ENV, &mut policy.dedupe_unchanged_reads),
+    ] {
+        if let Some(raw) = get(name)
+            && let Some(flag) = env_flag(&raw)
+        {
+            *slot = flag;
+        }
     }
 }
 
@@ -406,6 +441,10 @@ impl ContextPolicy {
             memory_relevance: false,
             compact_tool_descriptions: false,
             narrow_tools_by_phase: false,
+            collapse_write_arguments: false,
+            reasoning_from_l1: false,
+            interactive_masking: false,
+            dedupe_unchanged_reads: false,
         };
         let thresholds = Thresholds::for_policy(window, Some(&policy));
         policy.prepare = Some(thresholds.prepare);
@@ -474,6 +513,9 @@ pub struct ProjectionState {
     /// Seq của các cặp assistant/tool-result đã rơi ở L3 (gồm cả seq của
     /// assistant lẫn các result của nó; không bao giờ để lại mồ côi).
     pub dropped_seqs: std::collections::BTreeSet<u64>,
+    /// CT2: seq của AssistantMessage chứa lời gọi ghi đã áp dụng có arguments
+    /// được thu gọn (đơn điệu; chỉ dùng khi cờ bật).
+    pub collapsed_write_seqs: std::collections::BTreeSet<u64>,
 }
 
 impl ProjectionLevel {
@@ -1424,6 +1466,7 @@ pub fn build_messages_with_policy(
 struct RenderProjection<'a> {
     masked_seqs: &'a std::collections::BTreeSet<u64>,
     dropped_seqs: &'a std::collections::BTreeSet<u64>,
+    collapsed_write_seqs: &'a std::collections::BTreeSet<u64>,
     reasoning_masked_turns: std::collections::BTreeSet<TurnId>,
     call_arguments: std::collections::HashMap<String, String>,
 }
@@ -1439,6 +1482,45 @@ fn render_messages(
     // user message even when the summary covers its seq (once: when it is
     // past the cut it is included by the normal path below).
     let pinned_task_seq = pinned_task_item(items).map(|(seq, _)| seq);
+    // CT2: lời gọi ghi đã áp dụng trong history đã render (có result thành
+    // công, không bị rơi L3) → được thu gọn arguments khi cờ bật.
+    let mut applied_calls: std::collections::HashSet<String> = std::collections::HashSet::new();
+    if policy.collapse_write_arguments {
+        for (seq, item) in items {
+            if compaction.is_some_and(|record| {
+                *seq <= record.covers_until_seq && Some(*seq) != pinned_task_seq
+            }) || projection.is_some_and(|proj| proj.dropped_seqs.contains(seq))
+            {
+                continue;
+            }
+            if let Item::ToolResult {
+                tool_call_id,
+                is_error: false,
+                ..
+            } = item
+            {
+                applied_calls.insert(tool_call_id.to_string());
+            }
+        }
+    }
+    // CT2: arguments gốc của lời gọi read_file để lấy path khi dedupe kết quả.
+    let mut read_call_arguments: std::collections::HashMap<String, String> =
+        std::collections::HashMap::new();
+    if policy.dedupe_unchanged_reads {
+        for (_, item) in items {
+            if let Item::AssistantMessage { tool_calls, .. } = item {
+                for call in tool_calls {
+                    if call.tool == "read_file" {
+                        read_call_arguments
+                            .insert(call.tool_call_id.to_string(), call.arguments.clone());
+                    }
+                }
+            }
+        }
+    }
+    // CT2: nội dung đầy đủ đã render của lần đọc gần nhất theo path.
+    let mut rendered_reads: std::collections::HashMap<String, String> =
+        std::collections::HashMap::new();
     // Phòng thủ tầng hai: tool result chỉ được render khi lời gọi của nó
     // cũng còn trong danh sách đã render. `plan_compaction` không được cắt
     // giữa cặp call/result, nhưng compaction cũ/lỗi khác có thể đã cắt;
@@ -1523,10 +1605,20 @@ fn render_messages(
                     parts.push(Part::Text(text.clone()));
                 }
                 for call in tool_calls {
+                    let arguments_json = if policy.collapse_write_arguments
+                        && projection.is_some_and(|proj| proj.collapsed_write_seqs.contains(seq))
+                        && is_write_args_tool(&call.tool)
+                        && applied_calls.contains(call.tool_call_id.to_string().as_str())
+                    {
+                        collapsed_write_arguments(&call.tool, &call.arguments)
+                            .unwrap_or_else(|| sanitize_tool_arguments(&call.arguments))
+                    } else {
+                        sanitize_tool_arguments(&call.arguments)
+                    };
                     parts.push(Part::ToolCall {
                         id: call.tool_call_id.to_string(),
                         name: call.tool.clone(),
-                        arguments_json: sanitize_tool_arguments(&call.arguments),
+                        arguments_json,
                     });
                 }
                 if !parts.is_empty() {
@@ -1551,7 +1643,8 @@ fn render_messages(
                 if !rendered_call_ids.contains(tool_call_id.to_string().as_str()) {
                     continue;
                 }
-                let content = if projection.is_some_and(|proj| proj.masked_seqs.contains(seq)) {
+                let masked = projection.is_some_and(|proj| proj.masked_seqs.contains(seq));
+                let mut content = if masked {
                     let arguments = projection
                         .and_then(|proj| proj.call_arguments.get(tool_call_id.to_string().as_str()))
                         .map_or("", String::as_str);
@@ -1559,6 +1652,24 @@ fn render_messages(
                 } else {
                     text.clone()
                 };
+                if policy.dedupe_unchanged_reads && !masked && !*is_error && tool == "read_file" {
+                    let path = read_call_arguments
+                        .get(tool_call_id.to_string().as_str())
+                        .and_then(|arguments| read_file_path(arguments));
+                    if let Some(path) = path {
+                        if rendered_reads
+                            .get(&path)
+                            .is_some_and(|earlier| earlier == text)
+                        {
+                            content = format!(
+                                "[read_file {path} unchanged: identical to earlier result ({} bytes); use that content]",
+                                text.len()
+                            );
+                        } else {
+                            rendered_reads.insert(path, text.clone());
+                        }
+                    }
+                }
                 messages.push(Message {
                     role: Role::Tool,
                     parts: vec![Part::ToolResult {
@@ -1583,6 +1694,71 @@ fn sanitize_tool_arguments(raw: &str) -> String {
         Ok(value) if value.is_object() => raw.to_string(),
         _ => "{}".to_string(),
     }
+}
+
+/// CT2: các tool ghi có arguments bị thu gọn sau khi áp dụng thành công.
+fn is_write_args_tool(tool: &str) -> bool {
+    matches!(tool, "write_file" | "apply_patch" | "edit")
+}
+
+/// CT2: marker JSON một dòng thay cho arguments của lời gọi ghi đã áp dụng.
+/// `None` khi arguments không phải JSON object hợp lệ (giữ `sanitize_tool_arguments`).
+fn collapsed_write_arguments(tool: &str, raw: &str) -> Option<String> {
+    use sha2::Digest;
+    let value = serde_json::from_str::<serde_json::Value>(raw).ok()?;
+    if !value.is_object() {
+        return None;
+    }
+    let paths: Vec<String> = if tool == "apply_patch" {
+        value
+            .get("patch")
+            .and_then(serde_json::Value::as_str)
+            .map(|patch| {
+                patch
+                    .lines()
+                    .filter_map(|line| {
+                        [
+                            "*** Add File: ",
+                            "*** Update File: ",
+                            "*** Delete File: ",
+                            "*** Move to: ",
+                        ]
+                        .into_iter()
+                        .find_map(|prefix| line.strip_prefix(prefix))
+                        .map(|path| path.trim().to_string())
+                    })
+                    .collect()
+            })
+            .unwrap_or_default()
+    } else {
+        value
+            .get("path")
+            .and_then(serde_json::Value::as_str)
+            .filter(|path| !path.is_empty())
+            .map(|path| vec![path.to_string()])
+            .unwrap_or_default()
+    };
+    let mut sha = String::with_capacity(64);
+    for byte in sha2::Sha256::digest(raw.as_bytes()) {
+        use std::fmt::Write as _;
+        let _ = write!(sha, "{byte:02x}");
+    }
+    let tool_json = serde_json::to_string(tool).ok()?;
+    let paths_json = serde_json::to_string(&paths).ok()?;
+    Some(format!(
+        "{{\"_collapsed\":\"write_args\",\"tool\":{tool_json},\"paths\":{paths_json},\"sha256\":\"{sha}\",\"bytes\":{},\"hint\":\"arguments collapsed after successful apply; re-read with read_file or read_artifact if needed\"}}",
+        raw.len()
+    ))
+}
+
+/// CT2: `path` trong arguments của lời gọi `read_file`.
+fn read_file_path(arguments: &str) -> Option<String> {
+    let value = serde_json::from_str::<serde_json::Value>(arguments).ok()?;
+    value
+        .get("path")
+        .and_then(serde_json::Value::as_str)
+        .filter(|path| !path.is_empty())
+        .map(str::to_string)
 }
 
 /// Ngưỡng của policy đã resolve; chính sách thô (chưa resolve số) rơi về mặc
@@ -2147,7 +2323,9 @@ fn visible_item_bytes(
 /// Bản chiếu của [`build_messages`] cho profile autonomous (M4 P1.2):
 /// L1 che các tool result cũ ngoài tập bảo vệ, L2 thêm reasoning cũ, L3 rơi
 /// cả cặp cũ nhất cho tới khi vừa ngân sách cứng. Profile interactive trả
-/// về [`build_messages`] nguyên vẹn từng byte.
+/// về [`build_messages`] nguyên vẹn từng byte, trừ khi bật CT2
+/// `interactive_masking` (và `keep_recent_results > 0`) — khi đó áp cùng
+/// logic chiếu nhưng không thêm hậu tố pinned/marker của autonomous.
 ///
 /// Tính lại mức/tập che theo tranche: chỉ khi bắt đầu lượt mới, khi đã đạt
 /// `prepare` và phần nhìn thấy tăng ít nhất `mask_tranche_bytes` so với
@@ -2164,8 +2342,12 @@ pub fn build_messages_projected(
     estimated_tokens: u64,
     current_turn: &TurnId,
 ) -> Vec<Message> {
-    use std::collections::{BTreeSet, HashMap};
-    if policy.profile != ContextProfile::Autonomous {
+    use std::collections::{BTreeSet, HashMap, HashSet};
+    let autonomous = policy.profile == ContextProfile::Autonomous;
+    let interactive_projected = policy.profile == ContextProfile::Interactive
+        && policy.interactive_masking
+        && policy.keep_recent_results > 0;
+    if !autonomous && !interactive_projected {
         return render_messages(workspace, items, compaction, None, policy);
     }
     let thresholds = policy_thresholds(policy);
@@ -2279,6 +2461,40 @@ pub fn build_messages_projected(
                 }
             }
         }
+        if policy.collapse_write_arguments {
+            // CT2: chỉ thêm seq lời gọi ghi đã áp dụng ở history đã render;
+            // tập đơn điệu, không gỡ thu gọn.
+            let covers = compaction.map_or(0, |record| record.covers_until_seq);
+            let mut applied: HashSet<String> = HashSet::new();
+            for (seq, item) in items {
+                if *seq <= covers || state.dropped_seqs.contains(seq) {
+                    continue;
+                }
+                if let Item::ToolResult {
+                    tool_call_id,
+                    is_error: false,
+                    ..
+                } = item
+                {
+                    applied.insert(tool_call_id.to_string());
+                }
+            }
+            for (seq, item) in items {
+                if *seq <= covers || state.dropped_seqs.contains(seq) {
+                    continue;
+                }
+                let Item::AssistantMessage { tool_calls, .. } = item else {
+                    continue;
+                };
+                if tool_calls.iter().any(|call| {
+                    is_write_args_tool(&call.tool)
+                        && applied.contains(call.tool_call_id.to_string().as_str())
+                        && collapsed_write_arguments(&call.tool, &call.arguments).is_some()
+                }) {
+                    state.collapsed_write_seqs.insert(*seq);
+                }
+            }
+        }
     }
 
     let call_arguments: HashMap<String, String> = items
@@ -2291,7 +2507,12 @@ pub fn build_messages_projected(
             _ => Vec::new(),
         })
         .collect();
-    let reasoning_masked_turns = if state.level.rank() >= ProjectionLevel::L2.rank() {
+    let reasoning_rank = if policy.reasoning_from_l1 {
+        ProjectionLevel::L1.rank()
+    } else {
+        ProjectionLevel::L2.rank()
+    };
+    let reasoning_masked_turns = if state.level.rank() >= reasoning_rank {
         turns_before_last_two(items)
     } else {
         BTreeSet::new()
@@ -2299,10 +2520,14 @@ pub fn build_messages_projected(
     let projection = RenderProjection {
         masked_seqs: &state.masked_seqs,
         dropped_seqs: &state.dropped_seqs,
+        collapsed_write_seqs: &state.collapsed_write_seqs,
         reasoning_masked_turns,
         call_arguments,
     };
     let mut messages = render_messages(workspace, items, compaction, Some(&projection), policy);
+    if !autonomous {
+        return messages;
+    }
 
     // Hậu tố ephemeral CT-7: pinned state trước (budget/final-step do loop
     // thêm sau). Chỉ render khi có nội dung để phiên nhỏ giữ nguyên vẹn.
@@ -3150,6 +3375,10 @@ mod spec_tests {
             memory_relevance: false,
             compact_tool_descriptions: false,
             narrow_tools_by_phase: false,
+            collapse_write_arguments: false,
+            reasoning_from_l1: false,
+            interactive_masking: false,
+            dedupe_unchanged_reads: false,
         }
     }
 
@@ -3470,6 +3699,58 @@ mod spec_tests {
         let invalid = |name: &str| match name {
             "WINDAGENT_CONTEXT_COMPACT_TOOL_DESCRIPTIONS" => Some("maybe".to_string()),
             "WINDAGENT_CONTEXT_NARROW_TOOLS" => Some("2".to_string()),
+            _ => None,
+        };
+        let mut untouched = resolved;
+        overlay_policy_env(&mut untouched, invalid);
+        assert_eq!(untouched, resolved);
+    }
+
+    #[test]
+    fn ct2_flags_default_off_and_env_overlays() {
+        let defaults = ContextPolicy::default();
+        assert!(!defaults.collapse_write_arguments);
+        assert!(!defaults.reasoning_from_l1);
+        assert!(!defaults.interactive_masking);
+        assert!(!defaults.dedupe_unchanged_reads);
+        let resolved = ContextPolicy::from_settings(None, SessionMode::Autonomous, 1_048_576);
+        assert!(!resolved.collapse_write_arguments);
+        assert!(!resolved.reasoning_from_l1);
+        assert!(!resolved.interactive_masking);
+        assert!(!resolved.dedupe_unchanged_reads);
+
+        let get = |name: &str| match name {
+            "WINDAGENT_CONTEXT_COLLAPSE_WRITE_ARGS" => Some("1".to_string()),
+            "WINDAGENT_CONTEXT_REASONING_FROM_L1" => Some("true".to_string()),
+            "WINDAGENT_CONTEXT_INTERACTIVE_MASKING" => Some("yes".to_string()),
+            "WINDAGENT_CONTEXT_DEDUPE_READS" => Some("on".to_string()),
+            _ => None,
+        };
+        let mut policy = resolved;
+        overlay_policy_env(&mut policy, get);
+        assert!(policy.collapse_write_arguments);
+        assert!(policy.reasoning_from_l1);
+        assert!(policy.interactive_masking);
+        assert!(policy.dedupe_unchanged_reads);
+
+        let off = |name: &str| match name {
+            "WINDAGENT_CONTEXT_COLLAPSE_WRITE_ARGS" => Some("0".to_string()),
+            "WINDAGENT_CONTEXT_REASONING_FROM_L1" => Some("false".to_string()),
+            "WINDAGENT_CONTEXT_INTERACTIVE_MASKING" => Some("off".to_string()),
+            "WINDAGENT_CONTEXT_DEDUPE_READS" => Some("no".to_string()),
+            _ => None,
+        };
+        overlay_policy_env(&mut policy, off);
+        assert!(!policy.collapse_write_arguments);
+        assert!(!policy.reasoning_from_l1);
+        assert!(!policy.interactive_masking);
+        assert!(!policy.dedupe_unchanged_reads);
+
+        let invalid = |name: &str| match name {
+            "WINDAGENT_CONTEXT_COLLAPSE_WRITE_ARGS" => Some("maybe".to_string()),
+            "WINDAGENT_CONTEXT_REASONING_FROM_L1" => Some("2".to_string()),
+            "WINDAGENT_CONTEXT_INTERACTIVE_MASKING" => Some("".to_string()),
+            "WINDAGENT_CONTEXT_DEDUPE_READS" => Some("nah".to_string()),
             _ => None,
         };
         let mut untouched = resolved;
