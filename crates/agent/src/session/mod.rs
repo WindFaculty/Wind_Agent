@@ -2986,12 +2986,46 @@ impl Session {
         let mode = self.mode()?;
         let submit_review_visible =
             mode == SessionMode::Plan && matches!(self.company_review_service(), Ok(Some(_)));
-        let tools = self.lock(&self.tools)?;
-        Ok(tools
-            .specs_for(tools.effective_profile(mode))
+        let policy = self.context_policy()?;
+        let (profile, specs) = {
+            let tools = self.lock(&self.tools)?;
+            let profile = tools.effective_profile(mode);
+            (profile, tools.specs_for(profile))
+        };
+        let mut specs: Vec<ToolSpec> = specs
             .into_iter()
             .filter(|spec| spec.name != "submit_review" || submit_review_visible)
-            .collect())
+            .collect();
+        if policy.compact_tool_descriptions {
+            for spec in &mut specs {
+                spec.description = crate::context::compact_tool_description(&spec.description, 320);
+            }
+        }
+        // CT3b: thu hẹp quảng bá specs (không phải enforcement; `Session::tool`
+        // vẫn trả tool cũ). Chỉ áp cho hồ sơ Autonomous trước lần gọi sửa đầu.
+        if policy.narrow_tools_by_phase
+            && profile == crate::tools::ToolProfile::Autonomous
+            && !self.has_edit_call()?
+        {
+            specs.retain(|spec| {
+                !matches!(
+                    spec.name.as_str(),
+                    "submit" | "request_review" | "candidate_select" | "spawn_agent"
+                )
+            });
+        }
+        Ok(specs)
+    }
+
+    /// CT3b: đã có lời gọi sửa nào (`edit`/`apply_patch`/`write_file`) trong
+    /// history chưa — chỉ xét lời gọi, không xét kết quả.
+    fn has_edit_call(&self) -> Result<bool, SessionError> {
+        Ok(self.inner()?.items.iter().any(|(_, item)| match item {
+            Item::AssistantMessage { tool_calls, .. } => tool_calls
+                .iter()
+                .any(|call| matches!(call.tool.as_str(), "edit" | "apply_patch" | "write_file")),
+            _ => false,
+        }))
     }
 
     /// Công cụ theo tên; ngoài hồ sơ hiệu lực của phiên thì coi như không
@@ -5854,6 +5888,101 @@ mod tests {
         .await
         .expect("create session");
         (session, sink)
+    }
+
+    #[tokio::test]
+    async fn ct3b_tool_specs_compact_descriptions_and_narrow_by_phase() {
+        let (dir, workspace) = test_workspace();
+        let (session, _) = create_test_session(
+            workspace,
+            dir.path().join("ct3b.jsonl"),
+            Some(SessionMode::Autonomous),
+        )
+        .await;
+
+        let baseline = session.tool_specs().expect("baseline");
+        assert_eq!(baseline.len(), 22, "hồ sơ Autonomous có 22 tool");
+
+        // Cờ tắt: y hệt baseline.
+        let mut policy = session.context_policy().expect("policy");
+        policy.compact_tool_descriptions = false;
+        policy.narrow_tools_by_phase = false;
+        *session.context_policy.lock().expect("policy slot") = policy;
+        assert_eq!(session.tool_specs().expect("off"), baseline);
+
+        // Bật rút mô tả: tổng byte giảm, mọi mô tả ≤ 322 ký tự, tên/schema giữ nguyên.
+        policy.compact_tool_descriptions = true;
+        *session.context_policy.lock().expect("policy slot") = policy;
+        let compact = session.tool_specs().expect("compact");
+        assert!(
+            crate::context::tool_specs_bytes(&compact)
+                < crate::context::tool_specs_bytes(&baseline)
+        );
+        for spec in &compact {
+            assert!(
+                spec.description.chars().count() <= 322,
+                "{} quá dài: {}",
+                spec.name,
+                spec.description.chars().count()
+            );
+            let original = baseline
+                .iter()
+                .find(|item| item.name == spec.name)
+                .expect("cùng tên");
+            assert_eq!(spec.parameters, original.parameters);
+        }
+
+        // Bật thu hẹp theo giai đoạn, chưa có lời gọi sửa nào.
+        policy.narrow_tools_by_phase = true;
+        *session.context_policy.lock().expect("policy slot") = policy;
+        let narrow = session.tool_specs().expect("narrow");
+        assert_eq!(narrow.len(), 18, "ẩn 4 tool giai đoạn cuối");
+        for hidden in [
+            "submit",
+            "request_review",
+            "candidate_select",
+            "spawn_agent",
+        ] {
+            assert!(!narrow.iter().any(|spec| spec.name == hidden), "{hidden}");
+        }
+        for kept in ["read_file", "spec_write", "todo_write", "edit"] {
+            assert!(narrow.iter().any(|spec| spec.name == kept), "{kept}");
+        }
+        assert!(
+            crate::context::tool_specs_bytes(&narrow) < crate::context::tool_specs_bytes(&compact)
+        );
+
+        // Sau lời gọi sửa đầu tiên: trả lại đủ bộ.
+        {
+            let mut inner = session.inner().expect("inner");
+            inner.items.push((
+                1,
+                Item::AssistantMessage {
+                    item_id: new_item_id(),
+                    turn_id: TurnId::from("turn-1"),
+                    text: String::new(),
+                    reasoning: None,
+                    tool_calls: vec![PersistedToolCall {
+                        tool_call_id: ToolCallId::from("call-1"),
+                        tool: "edit".to_string(),
+                        arguments: "{}".to_string(),
+                    }],
+                },
+            ));
+        }
+        let after_edit = session.tool_specs().expect("after edit");
+        assert_eq!(after_edit.len(), 22);
+        for restored in [
+            "submit",
+            "request_review",
+            "candidate_select",
+            "spawn_agent",
+        ] {
+            assert!(
+                after_edit.iter().any(|spec| spec.name == restored),
+                "{restored}"
+            );
+        }
     }
 
     #[tokio::test]
