@@ -955,12 +955,12 @@ pub struct LogRead {
 }
 
 /// Reads complete batches only, validating the sync count, `last_seq` and
-/// sequence continuity across batches.
+/// strictly increasing sequence numbers across batches.
 ///
 /// A session log must start at sequence 1 (its first batch is
 /// `session_created`). Coalesced `item_delta` records keep the sequence number
 /// of their last merged delta, so sequence numbers are strictly increasing but
-/// not necessarily contiguous inside one batch.
+/// not necessarily contiguous, inside a batch or across the batch boundary.
 pub fn read_log(path: &Path) -> Result<LogRead> {
     let bytes = match fs::read(path) {
         Ok(bytes) => bytes,
@@ -1127,12 +1127,21 @@ fn validate_batch(
             sync.last_seq, last.seq
         ));
     }
-    let expected = last_good_seq.map_or(1, |seq| seq + 1);
-    if first.seq != expected {
-        return Some(format!(
-            "batch starts at seq {}, expected {expected}",
-            first.seq
-        ));
+    // Coalesced `item_delta` records keep the seq of their last merged delta,
+    // so a batch may legitimately start above `last_good_seq + 1` (real logs
+    // have gaps such as 264 -> 267). Sequence numbers must still start at 1 and
+    // strictly increase across batches.
+    match last_good_seq {
+        Some(previous) if first.seq <= previous => {
+            return Some(format!(
+                "batch starts at seq {}, expected greater than {previous}",
+                first.seq
+            ));
+        }
+        None if first.seq != 1 => {
+            return Some(format!("batch starts at seq {}, expected 1", first.seq));
+        }
+        _ => {}
     }
     None
 }
@@ -1542,6 +1551,61 @@ mod tests {
         let read = read_log(&old).unwrap();
         assert_eq!(read.events.len(), 1);
         assert_eq!(read.events[0].event.type_name(), "session_created");
+    }
+
+    #[test]
+    fn read_log_accepts_seq_gaps_after_coalesced_deltas() {
+        let dir = tempdir().unwrap();
+        let path = dir.path().join("gap.jsonl");
+        let session = SessionId::from("s1");
+        let batch1 = vec![
+            created(&session, 1, 1),
+            EventRecord::at(
+                session.clone(),
+                2,
+                StoredEvent::ItemDelta(ItemDelta {
+                    item_id: "item".into(),
+                    text: "a".to_string(),
+                    kind: None,
+                }),
+                2,
+            ),
+        ];
+        append_batch(&path, &batch1).unwrap();
+        // Batch 2 starts above seq 2 + 1, as coalesced deltas leave a gap.
+        let batch2 = vec![EventRecord::at(
+            session.clone(),
+            5,
+            StoredEvent::ItemDelta(ItemDelta {
+                item_id: "item".into(),
+                text: "b".to_string(),
+                kind: None,
+            }),
+            5,
+        )];
+        append_batch(&path, &batch2).unwrap();
+        let read = read_log(&path).unwrap();
+        assert!(read.warning.is_none(), "{:?}", read.warning);
+        assert_eq!(read.events.len(), 3);
+        assert_eq!(read.events.last().map(|record| record.seq), Some(5));
+
+        // Duplicate/non-increasing seq across batches is still rejected.
+        let dup = dir.path().join("dup.jsonl");
+        append_batch(&dup, &batch1).unwrap();
+        let repeat = vec![EventRecord::at(
+            session.clone(),
+            2,
+            StoredEvent::ItemDelta(ItemDelta {
+                item_id: "item".into(),
+                text: "c".to_string(),
+                kind: None,
+            }),
+            2,
+        )];
+        append_batch(&dup, &repeat).unwrap();
+        let read = read_log(&dup).unwrap();
+        assert!(read.warning.is_some());
+        assert_eq!(read.events.len(), 2);
     }
 
     #[test]
