@@ -394,9 +394,25 @@
       "additionalProperties": false,
       "description": "Cấu hình mặc định của máy ảo dùng chung trong `HostSettings`.",
       "properties": {
+        "autoscale_cpu": {
+          "default": true,
+          "description": "Tự co giãn vCPU online của AgentVm theo tổng tải (mặc định bật như đường cũ).",
+          "type": "boolean"
+        },
+        "autoscale_memory": {
+          "default": true,
+          "description": "Tự co giãn RAM hotplug của AgentVm theo tổng tải (mặc định bật như đường cũ).",
+          "type": "boolean"
+        },
         "disk_gib": {
           "$ref": "#/$defs/SafeU64",
           "description": "Dung lượng tệp đĩa cố định (GiB, mặc định 32, tệp thưa)."
+        },
+        "max_memory_mib": {
+          "$ref": "#/$defs/SafeU64"
+        },
+        "max_vcpu": {
+          "$ref": "#/$defs/SafeU64"
         },
         "memory_mib": {
           "$ref": "#/$defs/SafeU64",
@@ -11487,6 +11503,12 @@
         "autoscale_memory": {
           "type": "boolean"
         },
+        "disk_free_bytes": {
+          "$ref": "#/$defs/SafeU64"
+        },
+        "disk_total_bytes": {
+          "$ref": "#/$defs/SafeU64"
+        },
         "max_vcpu": {
           "$ref": "#/$defs/SafeU64",
           "description": "Số vCPU tối đa của máy ảo (possible CPUs)."
@@ -11517,6 +11539,9 @@
         },
         "session_id": {
           "type": "string"
+        },
+        "session_usage": {
+          "$ref": "#/$defs/VmSessionResourceUsage"
         }
       },
       "required": [
@@ -11546,8 +11571,14 @@
         "memory_mib": {
           "$ref": "#/$defs/SafeU64"
         },
+        "session_cpu_limit_percent": {
+          "$ref": "#/$defs/SafeU64"
+        },
         "session_id": {
           "type": "string"
+        },
+        "session_memory_limit_mib": {
+          "$ref": "#/$defs/SafeU64"
         },
         "vcpu": {
           "$ref": "#/$defs/SafeU64"
@@ -11555,6 +11586,36 @@
       },
       "required": [
         "session_id"
+      ],
+      "type": "object"
+    },
+    "VmSessionResourceUsage": {
+      "additionalProperties": false,
+      "description": "Mức dùng và giới hạn hiện tại của một phiên trong cgroup của nó\n(`/sys/fs/cgroup/windagent/<sid>`).",
+      "properties": {
+        "cpu_max_period_us": {
+          "$ref": "#/$defs/SafeU64",
+          "description": "Chu kỳ CPU của `cpu.max` (micro giây)."
+        },
+        "cpu_max_quota_us": {
+          "$ref": "#/$defs/SafeU64"
+        },
+        "cpu_usage_usec": {
+          "$ref": "#/$defs/SafeU64",
+          "description": "Tổng thời gian CPU đã dùng của cgroup (`cpu.stat usage_usec`)."
+        },
+        "memory_bytes": {
+          "$ref": "#/$defs/SafeU64",
+          "description": "RAM hiện dùng của cgroup (`memory.current`, byte)."
+        },
+        "memory_max_bytes": {
+          "$ref": "#/$defs/SafeU64"
+        }
+      },
+      "required": [
+        "cpu_usage_usec",
+        "memory_bytes",
+        "cpu_max_period_us"
       ],
       "type": "object"
     },

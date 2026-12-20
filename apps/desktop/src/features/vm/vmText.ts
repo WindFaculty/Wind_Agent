@@ -65,6 +65,15 @@ export const vmText = {
   liveMemoryPickValue: (mib: number) => formatMib(mib),
   liveMemoryApply: "Áp dụng RAM",
   liveRamNote: "Giảm RAM khi đang chạy cần kernel mới; hiện chỉ tăng được.",
+  liveDisk: "Đĩa máy ảo dùng chung",
+  liveDiskValue: (used: string, total: string, free: string) =>
+    `Đã dùng ${used} / ${total} (còn trống ${free})`,
+  liveSessionUsage: "Mức dùng của phiên",
+  liveSessionUsageValue: (cpuSeconds: string, memory: string) =>
+    `CPU ${cpuSeconds} s · RAM ${memory}`,
+  liveSessionLimits: "Giới hạn theo phiên",
+  liveSessionLimitsValue: (cpu: string, memory: string) => `CPU ${cpu} · RAM ${memory}`,
+  liveSessionUnlimited: "không giới hạn",
   autoscaleCpu: "Tự co giãn vCPU",
   autoscaleManualHint: "Đổi số vCPU bằng tay sẽ tắt tự co giãn.",
   autoscaleMemory: "Tự co giãn RAM",

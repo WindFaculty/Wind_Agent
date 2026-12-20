@@ -18,6 +18,7 @@ import { useUiStore } from "../../state/uiStore";
 import { relativeTime, statusLabel } from "../workspace/sessionGroups";
 import { formatBytes, type VmAction } from "./useVmStatus";
 import { useVmAgents } from "./useVmAgents";
+import { agentVmText } from "./agentVmText";
 import {
   agentDot,
   describeAgentActivity,
@@ -251,6 +252,11 @@ export function VmAgentCard({ workspaceId, session, record, now = Date.now() }: 
         >
           {vmStateLabel(status.state)}
         </span>
+        {record?.sharedVm ? (
+          <span className="vm-state-chip" title={agentVmText.sharedSessionBadge}>
+            {agentVmText.sharedSessionBadge}
+          </span>
+        ) : null}
       </button>
 
       <p className="vm-agent-activity" aria-live="polite">

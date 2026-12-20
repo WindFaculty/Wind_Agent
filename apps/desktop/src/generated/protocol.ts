@@ -1486,9 +1486,19 @@ export interface AgentVmSetResourcesParams {
  */
 export interface AgentVmSettings {
   /**
+   * Tự co giãn vCPU online của AgentVm theo tổng tải (mặc định bật như đường cũ).
+   */
+  autoscale_cpu?: boolean;
+  /**
+   * Tự co giãn RAM hotplug của AgentVm theo tổng tải (mặc định bật như đường cũ).
+   */
+  autoscale_memory?: boolean;
+  /**
    * Dung lượng tệp đĩa cố định (GiB, mặc định 32, tệp thưa).
    */
   disk_gib: number;
+  max_memory_mib?: SafeU64;
+  max_vcpu?: SafeU64;
   /**
    * RAM boot (MiB, mặc định 4096, bội 128).
    */
@@ -5629,6 +5639,8 @@ export interface VmResourcesParams {
 export interface VmResourcesResult {
   autoscale_cpu: boolean;
   autoscale_memory: boolean;
+  disk_free_bytes?: SafeU64;
+  disk_total_bytes?: SafeU64;
   /**
    * Số vCPU tối đa của máy ảo (possible CPUs).
    */
@@ -5650,6 +5662,30 @@ export interface VmResourcesResult {
   online_vcpu?: SafeU64;
   running: boolean;
   session_id: string;
+  session_usage?: VmSessionResourceUsage;
+}
+/**
+ * Mức dùng và giới hạn hiện tại của một phiên trong cgroup của nó
+ * (`/sys/fs/cgroup/windagent/<sid>`).
+ *
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "VmSessionResourceUsage".
+ */
+export interface VmSessionResourceUsage {
+  /**
+   * Chu kỳ CPU của `cpu.max` (micro giây).
+   */
+  cpu_max_period_us: number;
+  cpu_max_quota_us?: SafeU64;
+  /**
+   * Tổng thời gian CPU đã dùng của cgroup (`cpu.stat usage_usec`).
+   */
+  cpu_usage_usec: number;
+  /**
+   * RAM hiện dùng của cgroup (`memory.current`, byte).
+   */
+  memory_bytes: number;
+  memory_max_bytes?: SafeU64;
 }
 /**
  * Đổi số vCPU online/RAM ngay khi máy ảo đang chạy và/hoặc bật tắt tự co giãn.
@@ -5667,7 +5703,9 @@ export interface VmResourcesSetParams {
    */
   autoscale_memory?: boolean;
   memory_mib?: SafeU64;
+  session_cpu_limit_percent?: SafeU64;
   session_id: string;
+  session_memory_limit_mib?: SafeU64;
   vcpu?: SafeU64;
 }
 /**

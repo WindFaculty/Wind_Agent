@@ -382,75 +382,77 @@ function VmOverview({ sessionId }: { sessionId: string }) {
             }
           />
 
-          <div className="vm-resize">
-            <h5>{vmText.resize}</h5>
-            <div className="vm-resize-grid">
+          {isSharedVm ? null : (
+            <div className="vm-resize">
+              <h5>{vmText.resize}</h5>
+              <div className="vm-resize-grid">
+                <label className="vm-field">
+                  <span className="vm-field-label">{vmText.vcpuMax}</span>
+                  <select
+                    className="vm-select"
+                    value={vcpu}
+                    onChange={(e) => setVcpu(Number(e.target.value))}
+                  >
+                    {VCPU_OPTIONS.map((option) => (
+                      <option key={option} value={option}>
+                        {option}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                <label className="vm-field">
+                  <span className="vm-field-label">{vmText.ramGib}</span>
+                  <input
+                    className="vm-input vm-input-num"
+                    type="number"
+                    min={1}
+                    max={256}
+                    value={ramGib}
+                    onChange={(e) => setRamGib(Number(e.target.value))}
+                  />
+                </label>
+              </div>
+              <button
+                type="button"
+                className="small"
+                disabled={busy || !running}
+                onClick={() =>
+                  void act(async () => {
+                    await activeHost().call("vm/resize", {
+                      session_id: sessionId,
+                      vcpu,
+                      ram_mib: ramGib * 1024,
+                    });
+                  })
+                }
+              >
+                {vmText.applyResize}
+              </button>
               <label className="vm-field">
-                <span className="vm-field-label">{vmText.vcpuMax}</span>
-                <select
-                  className="vm-select"
-                  value={vcpu}
-                  onChange={(e) => setVcpu(Number(e.target.value))}
-                >
-                  {VCPU_OPTIONS.map((option) => (
-                    <option key={option} value={option}>
-                      {option}
-                    </option>
-                  ))}
-                </select>
-              </label>
-              <label className="vm-field">
-                <span className="vm-field-label">{vmText.ramGib}</span>
-                <input
-                  className="vm-input vm-input-num"
-                  type="number"
-                  min={1}
-                  max={256}
-                  value={ramGib}
-                  onChange={(e) => setRamGib(Number(e.target.value))}
+                <span className="vm-field-label">{vmText.preset}</span>
+                <Select<VmNetworkPreset>
+                  value={preset}
+                  options={PRESET_OPTIONS}
+                  onChange={setPreset}
                 />
               </label>
+              <button
+                type="button"
+                className="small"
+                disabled={busy || !running || preset === status.preset}
+                onClick={() =>
+                  void act(async () => {
+                    await activeHost().call("vm/set_network", {
+                      session_id: sessionId,
+                      preset,
+                    });
+                  })
+                }
+              >
+                {vmText.applyNetwork}
+              </button>
             </div>
-            <button
-              type="button"
-              className="small"
-              disabled={busy || !running}
-              onClick={() =>
-                void act(async () => {
-                  await activeHost().call("vm/resize", {
-                    session_id: sessionId,
-                    vcpu,
-                    ram_mib: ramGib * 1024,
-                  });
-                })
-              }
-            >
-              {vmText.applyResize}
-            </button>
-            <label className="vm-field">
-              <span className="vm-field-label">{vmText.preset}</span>
-              <Select<VmNetworkPreset>
-                value={preset}
-                options={PRESET_OPTIONS}
-                onChange={setPreset}
-              />
-            </label>
-            <button
-              type="button"
-              className="small"
-              disabled={busy || !running || preset === status.preset}
-              onClick={() =>
-                void act(async () => {
-                  await activeHost().call("vm/set_network", {
-                    session_id: sessionId,
-                    preset,
-                  });
-                })
-              }
-            >
-              {vmText.applyNetwork}
-            </button>
-          </div>
+          )}
 
           {showLog ? (
             <pre className="vm-log">{logLines.join("\n") || "…"}</pre>

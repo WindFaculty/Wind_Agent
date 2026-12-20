@@ -44,8 +44,10 @@ async fn orphans(ctx: Arc<HostContext>, params: Value) -> Result<Value, RpcError
     } else {
         Vec::new()
     };
+    let protected_for_shared = protected_prefixes.clone();
+    let live_for_old = live.clone();
     let found = tokio::task::spawn_blocking(move || {
-        manager.find_orphans(&live, &protected_prefixes, apply)
+        manager.find_orphans(&live_for_old, &protected_prefixes, apply)
     })
     .await
     .map_err(|_| RpcError::from_code(ErrorCode::Internal))?
@@ -58,12 +60,31 @@ async fn orphans(ctx: Arc<HostContext>, params: Value) -> Result<Value, RpcError
         };
         RpcError::from_code(code)
     })?;
+    let settings = state.settings_snapshot();
+    let shared_vm = crate::vm_session::VmSessionManager::default_vm_name(&settings);
+    let shared_orphans = state
+        .vm
+        .agent_vm()
+        .find_shared_orphans(&shared_vm, &live, &protected_for_shared, apply)
+        .await
+        .map_err(|error| {
+            eprintln!(
+                "windagent-runtime-host: quét thư mục phiên mồ côi trong AgentVm {shared_vm} lỗi: {error}"
+            );
+            RpcError::from_code(ErrorCode::Internal)
+        })?;
+    let shared_freed: u64 = shared_orphans
+        .iter()
+        .filter(|orphan| orphan.cleaned)
+        .map(|orphan| orphan.bytes)
+        .sum();
     let freed_bytes: u64 = found
         .iter()
         .filter(|orphan| orphan.cleaned)
         .filter_map(|orphan| orphan.bytes)
-        .sum();
-    let orphans = found
+        .sum::<u64>()
+        .saturating_add(shared_freed);
+    let mut orphans: Vec<VmOrphan> = found
         .into_iter()
         .map(|orphan| VmOrphan {
             kind: map_orphan_kind(orphan.kind),
@@ -75,6 +96,17 @@ async fn orphans(ctx: Arc<HostContext>, params: Value) -> Result<Value, RpcError
             cleaned: orphan.cleaned,
         })
         .collect();
+    for orphan in shared_orphans {
+        orphans.push(VmOrphan {
+            kind: VmOrphanKind::SessionDir,
+            session_id: Some(SessionId::from(orphan.session_id)),
+            pid: None,
+            path: Some(orphan.path),
+            bytes: Some(safe(orphan.bytes)),
+            reason: "Thư mục phiên trong máy ảo dùng chung không còn phiên host".to_string(),
+            cleaned: orphan.cleaned,
+        });
+    }
     to_value(VmOrphansResult {
         orphans,
         freed_bytes: safe(freed_bytes),

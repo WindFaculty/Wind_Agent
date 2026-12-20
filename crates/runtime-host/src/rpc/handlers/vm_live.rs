@@ -2,20 +2,24 @@
 //! `vm/exec_cancel`, `vm/exec_stdin`, `vm/processes`, `vm/console`.
 //! Khung do lead tạo; phần thân do đợt V6-A hiện thực.
 
+use std::collections::HashMap;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use serde_json::Value;
 use windagent_protocol::v3::{
-    ErrorCode, RpcError, SafeU64, SessionId, VM_CONSOLE, VM_EXEC_CANCEL, VM_EXEC_FORGET,
-    VM_EXEC_LIST, VM_EXEC_OUTPUT, VM_EXEC_STDIN, VM_PROCESSES, VM_TERMINAL_CLOSE, VM_TERMINAL_OPEN,
-    VM_TERMINAL_READ, VM_TERMINAL_RESIZE, VM_TERMINAL_WRITE, VmConsoleParams, VmConsoleResult,
-    VmExecCancelParams, VmExecCancelResult, VmExecForgetParams, VmExecForgetResult,
-    VmExecListParams, VmExecListResult, VmExecOutputParams, VmExecStdinParams, VmExecStdinResult,
-    VmProcess, VmProcessesParams, VmProcessesResult, VmTerminalCloseParams, VmTerminalCloseResult,
+    ErrorCode, RpcError, SafeU64, SessionId, ToolCallId, ToolKind, ToolStatus, VM_CONSOLE,
+    VM_EXEC_CANCEL, VM_EXEC_FORGET, VM_EXEC_LIST, VM_EXEC_OUTPUT, VM_EXEC_STDIN, VM_PROCESSES,
+    VM_TERMINAL_CLOSE, VM_TERMINAL_OPEN, VM_TERMINAL_READ, VM_TERMINAL_RESIZE, VM_TERMINAL_WRITE,
+    VmConsoleParams, VmConsoleResult, VmExecCancelParams, VmExecCancelResult, VmExecForgetParams,
+    VmExecForgetResult, VmExecInfo, VmExecListParams, VmExecListResult, VmExecOutputParams,
+    VmExecOutputResult, VmExecState, VmExecStdinParams, VmExecStdinResult, VmProcess,
+    VmProcessesParams, VmProcessesResult, VmTerminalCloseParams, VmTerminalCloseResult,
     VmTerminalOpenParams, VmTerminalOpenResult, VmTerminalReadParams, VmTerminalReadResult,
     VmTerminalResizeParams, VmTerminalResizeResult, VmTerminalWriteParams, VmTerminalWriteResult,
 };
+use windagent_store::eventlog::{StoredEvent, ToolCallRecorded, read_log};
 
 use super::{HandlerResult, HostContext, parse, require_session, safe, to_value};
 use crate::actors::SessionActor;
@@ -103,11 +107,190 @@ fn now_epoch_ms() -> u64 {
         .unwrap_or(0)
 }
 
+/// Nhật ký event của phiên gốc (dùng cho `vm/exec_*` của phiên dùng chung).
+fn owner_log_path(state: &HostState, actor: &SessionActor, owner: &SessionId) -> Option<PathBuf> {
+    if actor.session.id() == owner {
+        return Some(actor.session.log_path().to_path_buf());
+    }
+    state
+        .session(owner)
+        .map(|owner_actor| owner_actor.session.log_path().to_path_buf())
+}
+
+struct SharedToolExec {
+    tool_call_id: ToolCallId,
+    command: String,
+    started_ms: u64,
+    status: ToolStatus,
+    output_preview: Option<String>,
+}
+
+fn command_from_args_preview(preview: &str) -> String {
+    if let Ok(Value::Object(map)) = serde_json::from_str::<Value>(preview)
+        && let Some(Value::String(command)) = map.get("command")
+    {
+        return command.clone();
+    }
+    preview.to_string()
+}
+
+/// Dựng danh sách lệnh agent trong phiên dùng chung từ event log host:
+/// mỗi `ToolCall` kiểu Exec/`run_command` kèm trạng thái + output mới nhất từ
+/// `ToolCallUpdate` (delta output đã được gương trong `session/update`).
+fn shared_tool_execs(log_path: &Path) -> Vec<SharedToolExec> {
+    let Ok(read) = read_log(log_path) else {
+        return Vec::new();
+    };
+    let mut order: Vec<ToolCallId> = Vec::new();
+    let mut calls: HashMap<ToolCallId, SharedToolExec> = HashMap::new();
+    for record in read.events {
+        match record.event {
+            StoredEvent::ToolCall(ToolCallRecorded {
+                tool_call_id,
+                tool,
+                kind,
+                args_preview,
+                ..
+            }) => {
+                if kind != ToolKind::Exec && tool != "run_command" {
+                    continue;
+                }
+                if !calls.contains_key(&tool_call_id) {
+                    order.push(tool_call_id.clone());
+                }
+                calls.insert(
+                    tool_call_id.clone(),
+                    SharedToolExec {
+                        tool_call_id,
+                        command: command_from_args_preview(&args_preview),
+                        started_ms: u64::try_from(record.ts).unwrap_or(0),
+                        status: ToolStatus::Pending,
+                        output_preview: None,
+                    },
+                );
+            }
+            StoredEvent::ToolCallUpdate(update) => {
+                if let Some(exec) = calls.get_mut(&update.tool_call_id) {
+                    exec.status = update.status;
+                    if update.output_preview.is_some() {
+                        exec.output_preview = update.output_preview;
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+    let mut list: Vec<SharedToolExec> = order
+        .into_iter()
+        .filter_map(|id| calls.remove(&id))
+        .collect();
+    list.sort_by_key(|exec| exec.started_ms);
+    if list.len() > 32 {
+        list.drain(..list.len() - 32);
+    }
+    list
+}
+
+fn shared_exec_state(status: ToolStatus) -> (VmExecState, Option<i32>) {
+    match status {
+        ToolStatus::Pending | ToolStatus::Running => (VmExecState::Running, None),
+        ToolStatus::Completed => (VmExecState::Exited, Some(0)),
+        ToolStatus::Failed => (VmExecState::Exited, Some(1)),
+        ToolStatus::Denied | ToolStatus::Cancelled => (VmExecState::Exited, None),
+    }
+}
+
+fn shared_exec_info(exec: &SharedToolExec, owner: &SessionId) -> VmExecInfo {
+    let (state, exit_code) = shared_exec_state(exec.status);
+    VmExecInfo {
+        exec_id: exec.tool_call_id.as_str().to_string(),
+        session_id: owner.clone(),
+        tool_call_id: Some(exec.tool_call_id.clone()),
+        command: exec.command.clone(),
+        cwd_guest: format!("/agents/{}/work", owner.as_str()),
+        started_ms: SafeU64::saturating(exec.started_ms),
+        stdin_open: false,
+        state,
+        exit_code,
+        detached: false,
+    }
+}
+
+fn truncate_tail(text: &str, max_bytes: usize) -> (String, bool) {
+    if text.len() <= max_bytes {
+        return (text.to_string(), false);
+    }
+    let mut start = text.len().saturating_sub(max_bytes);
+    while start < text.len() && !text.is_char_boundary(start) {
+        start += 1;
+    }
+    (text[start..].to_string(), true)
+}
+
+fn shared_exec_output(
+    log_path: &Path,
+    exec_id: &str,
+    max_bytes: usize,
+) -> Result<VmExecOutputResult, ErrorCode> {
+    let Some(exec) = shared_tool_execs(log_path)
+        .into_iter()
+        .find(|exec| exec.tool_call_id.as_str() == exec_id)
+    else {
+        return Err(ErrorCode::NotFound);
+    };
+    let (state, exit_code) = shared_exec_state(exec.status);
+    let text = exec.output_preview.unwrap_or_default();
+    let (text, truncated) = truncate_tail(&text, max_bytes);
+    Ok(VmExecOutputResult {
+        text,
+        truncated,
+        state,
+        exit_code,
+    })
+}
+
+async fn shared_exec_known(
+    state: &Arc<HostState>,
+    actor: &SessionActor,
+    owner: &SessionId,
+    exec_id: &str,
+) -> Result<bool, ErrorCode> {
+    let Some(log_path) = owner_log_path(state, actor, owner) else {
+        return Ok(false);
+    };
+    let exec_id = exec_id.to_string();
+    let exists = tokio::task::spawn_blocking(move || {
+        shared_tool_execs(&log_path)
+            .iter()
+            .any(|exec| exec.tool_call_id.as_str() == exec_id)
+    })
+    .await
+    .map_err(|_| ErrorCode::Internal)?;
+    Ok(exists)
+}
+
 async fn exec_list(ctx: Arc<HostContext>, params: Value) -> HandlerResult {
     let params: VmExecListParams = parse(params)?;
     let state = ctx.state();
     let actor = require_session(state, &params.session_id).await?;
     let owner = vm_owner(state, &actor).await?;
+    if crate::vm_session::shared_vm_name_for_session(state, &owner)
+        .await
+        .is_some()
+    {
+        let Some(log_path) = owner_log_path(state, &actor, &owner) else {
+            return to_value(VmExecListResult { execs: Vec::new() });
+        };
+        let execs = tokio::task::spawn_blocking(move || {
+            shared_tool_execs(&log_path)
+                .iter()
+                .map(|exec| shared_exec_info(exec, &owner))
+                .collect::<Vec<_>>()
+        })
+        .await
+        .map_err(|_| ErrorCode::Internal)?;
+        return to_value(VmExecListResult { execs });
+    }
     let execs = state.vm.list_execs_all(owner.as_str()).await;
     to_value(VmExecListResult { execs })
 }
@@ -117,6 +300,16 @@ async fn exec_cancel(ctx: Arc<HostContext>, params: Value) -> HandlerResult {
     let state = ctx.state();
     let actor = require_session(state, &params.session_id).await?;
     let owner = vm_owner(state, &actor).await?;
+    if crate::vm_session::shared_vm_name_for_session(state, &owner)
+        .await
+        .is_some()
+    {
+        if !shared_exec_known(state, &actor, &owner, &params.exec_id).await? {
+            return Err(ErrorCode::NotFound);
+        }
+        // Guest-runtime chưa có RPC hủy riêng một tool; hủy cả lượt qua `session/cancel`.
+        return to_value(VmExecCancelResult { cancelled: false });
+    }
     let cancelled = state
         .vm
         .cancel_exec(owner.as_str(), &params.exec_id)
@@ -129,6 +322,18 @@ async fn exec_stdin(ctx: Arc<HostContext>, params: Value) -> HandlerResult {
     let state = ctx.state();
     let actor = require_session(state, &params.session_id).await?;
     let owner = vm_owner(state, &actor).await?;
+    if crate::vm_session::shared_vm_name_for_session(state, &owner)
+        .await
+        .is_some()
+    {
+        if !shared_exec_known(state, &actor, &owner, &params.exec_id).await? {
+            return Err(ErrorCode::NotFound);
+        }
+        return to_value(VmExecStdinResult {
+            accepted_bytes: SafeU64::new(0),
+            stdin_open: false,
+        });
+    }
     let (accepted_bytes, stdin_open) = state
         .vm
         .exec_stdin(owner.as_str(), &params.exec_id, params.data, params.close)
@@ -177,6 +382,21 @@ async fn exec_output(ctx: Arc<HostContext>, params: Value) -> Result<Value, RpcE
         .map(|value| value.get())
         .unwrap_or(EXEC_OUTPUT_DEFAULT_BYTES)
         .min(EXEC_OUTPUT_MAX_BYTES) as usize;
+    if crate::vm_session::shared_vm_name_for_session(state, &owner)
+        .await
+        .is_some()
+    {
+        let Some(log_path) = owner_log_path(state, &actor, &owner) else {
+            return Err(RpcError::from_code(ErrorCode::NotFound));
+        };
+        let exec_id = params.exec_id.clone();
+        let result =
+            tokio::task::spawn_blocking(move || shared_exec_output(&log_path, &exec_id, max_bytes))
+                .await
+                .map_err(|_| RpcError::from_code(ErrorCode::Internal))?
+                .map_err(RpcError::from_code)?;
+        return to_value(result).map_err(RpcError::from_code);
+    }
     let result = state
         .vm
         .exec_output(owner.as_str(), &params.exec_id, max_bytes)
@@ -192,6 +412,17 @@ async fn exec_forget(ctx: Arc<HostContext>, params: Value) -> Result<Value, RpcE
         .await
         .map_err(RpcError::from_code)?;
     let owner = vm_owner(state, &actor).await.map_err(RpcError::from_code)?;
+    if crate::vm_session::shared_vm_name_for_session(state, &owner)
+        .await
+        .is_some()
+    {
+        let forgotten = shared_exec_known(state, &actor, &owner, &params.exec_id)
+            .await
+            .map_err(RpcError::from_code)?;
+        // Sổ lệnh của phiên dùng chung là nhật ký event của host: bỏ chỉ là
+        // thao tác hiển thị phía UI, không có ledger guest để xóa.
+        return to_value(VmExecForgetResult { forgotten }).map_err(RpcError::from_code);
+    }
     let forgotten = state
         .vm
         .exec_forget(owner.as_str(), &params.exec_id)
@@ -209,11 +440,20 @@ async fn terminal_open(ctx: Arc<HostContext>, params: Value) -> Result<Value, Rp
         .await
         .map_err(RpcError::from_code)?;
     let owner = vm_owner(state, &actor).await.map_err(RpcError::from_code)?;
-    let terminal_id = state
-        .vm
-        .terminal_open(owner.as_str(), cols, rows)
-        .await
-        .map_err(vm_operation_rpc_error)?;
+    let terminal_id =
+        if let Some(vm_name) = crate::vm_session::shared_vm_name_for_session(state, &owner).await {
+            state
+                .vm
+                .shared_terminal_open(&vm_name, owner.as_str(), cols, rows)
+                .await
+                .map_err(vm_operation_rpc_error)?
+        } else {
+            state
+                .vm
+                .terminal_open(owner.as_str(), cols, rows)
+                .await
+                .map_err(vm_operation_rpc_error)?
+        };
     to_value(VmTerminalOpenResult { terminal_id }).map_err(RpcError::from_code)
 }
 
@@ -380,6 +620,24 @@ async fn processes(ctx: Arc<HostContext>, params: Value) -> HandlerResult {
     let actor = require_session(state, &params.session_id).await?;
     let owner = vm_owner(state, &actor).await?;
     let sampled_ms = now_epoch_ms();
+    if let Some(vm_name) = crate::vm_session::shared_vm_name_for_session(state, &owner).await {
+        let processes = state
+            .vm
+            .agent_vm()
+            .probe_session_processes(&vm_name, owner.as_str())
+            .await
+            .map_err(|error| {
+                eprintln!(
+                    "windagent-runtime-host: đọc tiến trình phiên {owner} trong {vm_name} lỗi: {error}"
+                );
+                ErrorCode::Internal
+            })?;
+        return to_value(VmProcessesResult {
+            processes,
+            sampled_ms: safe(sampled_ms),
+            busy: false,
+        });
+    }
     let Some(rows) = state
         .vm
         .probe_processes(owner.as_str())
@@ -416,13 +674,27 @@ async fn console(ctx: Arc<HostContext>, params: Value) -> HandlerResult {
     let state = ctx.state();
     let actor = require_session(state, &params.session_id).await?;
     let owner = vm_owner(state, &actor).await?;
-    let mgr = Arc::clone(state.vm.manager());
-    let sid = owner.as_str().to_string();
     let max_bytes = params
         .max_bytes
         .map(|value| value.get())
         .unwrap_or(CONSOLE_DEFAULT_BYTES)
         .min(CONSOLE_MAX_BYTES) as usize;
+    if let Some(vm_name) = crate::vm_session::shared_vm_name_for_session(state, &owner).await {
+        let (text, truncated) = state
+            .vm
+            .agent_vm()
+            .console_tail(&vm_name, max_bytes)
+            .await
+            .map_err(|error| {
+                eprintln!(
+                    "windagent-runtime-host: đọc console máy ảo dùng chung {vm_name} lỗi: {error}"
+                );
+                ErrorCode::Internal
+            })?;
+        return to_value(VmConsoleResult { text, truncated });
+    }
+    let mgr = Arc::clone(state.vm.manager());
+    let sid = owner.as_str().to_string();
     let (text, truncated) = tokio::task::spawn_blocking(move || mgr.console_tail(&sid, max_bytes))
         .await
         .map_err(|_| ErrorCode::Internal)?

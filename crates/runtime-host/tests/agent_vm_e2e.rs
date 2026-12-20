@@ -86,6 +86,7 @@ async fn open_host(base: &Path, pkg: &Path) -> Arc<HostState> {
         disk_gib: SafeU64::new(4),
         vm_name: None,
         shared_sessions: true,
+        ..AgentVmSettings::default()
     });
     std::fs::write(
         config_dir.join("settings.json"),

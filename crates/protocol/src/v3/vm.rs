@@ -343,6 +343,49 @@ pub struct VmResourcesSetParams {
         deserialize_with = "optional::deserialize"
     )]
     pub autoscale_memory: Option<bool>,
+    /// Giới hạn CPU theo phiên qua cgroup `cpu.max` (phần trăm của một vCPU,
+    /// 0 = bỏ giới hạn). Hiện hỗ trợ cho phiên dùng chung.
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "optional::deserialize"
+    )]
+    pub session_cpu_limit_percent: Option<SafeU64>,
+    /// Giới hạn RAM theo phiên qua cgroup `memory.max` (MiB, 0 = bỏ giới hạn).
+    /// Hiện hỗ trợ cho phiên dùng chung.
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "optional::deserialize"
+    )]
+    pub session_memory_limit_mib: Option<SafeU64>,
+}
+
+/// Mức dùng và giới hạn hiện tại của một phiên trong cgroup của nó
+/// (`/sys/fs/cgroup/windagent/<sid>`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct VmSessionResourceUsage {
+    /// Tổng thời gian CPU đã dùng của cgroup (`cpu.stat usage_usec`).
+    pub cpu_usage_usec: SafeU64,
+    /// RAM hiện dùng của cgroup (`memory.current`, byte).
+    pub memory_bytes: SafeU64,
+    /// Quota CPU hiện tại (`cpu.max`); vắng = không giới hạn (`max`).
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "optional::deserialize"
+    )]
+    pub cpu_max_quota_us: Option<SafeU64>,
+    /// Chu kỳ CPU của `cpu.max` (micro giây).
+    pub cpu_max_period_us: SafeU64,
+    /// Giới hạn RAM hiện tại (`memory.max`, byte); vắng = không giới hạn (`max`).
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "optional::deserialize"
+    )]
+    pub memory_max_bytes: Option<SafeU64>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
@@ -381,6 +424,27 @@ pub struct VmResourcesResult {
     pub mem_capacity_mib: SafeU64,
     pub autoscale_cpu: bool,
     pub autoscale_memory: bool,
+    /// Tổng dung lượng đĩa của AgentVm dùng chung (byte); vắng với đường cũ.
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "optional::deserialize"
+    )]
+    pub disk_total_bytes: Option<SafeU64>,
+    /// Dung lượng còn trống trên đĩa AgentVm dùng chung (byte).
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "optional::deserialize"
+    )]
+    pub disk_free_bytes: Option<SafeU64>,
+    /// Mức dùng/giới hạn của riêng phiên trong cgroup (phiên dùng chung).
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "optional::deserialize"
+    )]
+    pub session_usage: Option<VmSessionResourceUsage>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
@@ -1139,6 +1203,9 @@ mod tests {
             mem_capacity_mib: SafeU64::new(8192),
             autoscale_cpu: true,
             autoscale_memory: false,
+            disk_total_bytes: None,
+            disk_free_bytes: None,
+            session_usage: None,
         };
         let value = serde_json::to_value(&result).expect("serialize");
         assert_eq!(value["mem_target_mib"], 3072);
