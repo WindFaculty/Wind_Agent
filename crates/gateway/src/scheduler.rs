@@ -12,15 +12,15 @@ use std::task::{Context, Poll};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use futures_util::Stream;
-use tokio::sync::mpsc;
+use tokio::sync::{OwnedSemaphorePermit, Semaphore, mpsc};
 use tokio_util::sync::CancellationToken;
 use windagent_protocol::Profile;
 use windagent_protocol::redaction::register_secret;
 use windagent_protocol::v3::{
     AuthKind, AutoModelSettings, BrowserSettings, Budget, BudgetStatus, CallId, DecisionBackend,
     DecisionBackendRef, ErrorCode, HealthState, ModelHealth, ModelId, ModelPrice,
-    ModelRateLimitConfig, ModelRef, OllamaStatusResult, Protocol, ProviderId, ProvidersTestResult,
-    RoutingSettings, SafeU64, SessionId, TurnId,
+    ModelRateLimitConfig, ModelRef, ModelTier, OllamaStatusResult, Protocol, ProviderId,
+    ProvidersTestResult, RoutingSettings, SafeU64, SessionId, TurnId,
 };
 use zeroize::Zeroizing;
 
@@ -65,6 +65,12 @@ const DEFAULT_BREAKER_WINDOW: Duration = Duration::from_secs(60);
 const DEFAULT_BREAKER_COOLDOWN: Duration = Duration::from_secs(60);
 const CONSECUTIVE_TIMEOUTS: u32 = 3;
 const DEFAULT_MAX_OUTPUT_TOKENS: u64 = 4096;
+/// Trần ứng viên suy ra khi danh sách có dưới 3 provider khác nhau: không
+/// kéo dài chuỗi cùng provider để tránh tăng latency.
+const MULTI_PROVIDER_DERIVED_LIMIT: usize = 8;
+/// Từ số provider này trở lên mới nới trần lên `max_derived_candidates`.
+const EXTENDED_DERIVED_MIN_PROVIDERS: usize = 3;
+const MAX_AUTO_FALLBACK_MODELS: usize = 4;
 const PROBE_TIMEOUT: Duration = Duration::from_secs(10);
 const EXA_PROBE_BASE: &str = "https://api.exa.ai";
 
@@ -135,8 +141,9 @@ impl UsageSink for NoopUsageSink {
     fn record(&self, _record: UsageRecord) {}
 }
 
-/// Typed gateway policy. Defaults equal the previous constants, so behavior
-/// with `GatewayPolicy::default()` is unchanged.
+/// Typed gateway policy (P1 defaults tuned for burst load: diversity cap 12,
+/// adaptive pacing 50 ms, 4 in-flight per provider, 2 s all-blocked wait and
+/// the auto quality guard).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct GatewayPolicy {
     pub auth_quarantine_cooldown: Duration,
@@ -144,6 +151,7 @@ pub struct GatewayPolicy {
     pub max_derived_candidates: usize,
     pub all_blocked_wait: Duration,
     pub adaptive_pacing: bool,
+    pub pacing_interval: Duration,
     pub max_inflight_per_provider: usize,
     pub quality_guard: bool,
 }
@@ -153,11 +161,12 @@ impl Default for GatewayPolicy {
         Self {
             auth_quarantine_cooldown: Duration::from_secs(300),
             quota_quarantine_cooldown: Duration::from_secs(60),
-            max_derived_candidates: 8,
-            all_blocked_wait: Duration::ZERO,
-            adaptive_pacing: false,
-            max_inflight_per_provider: 0,
-            quality_guard: false,
+            max_derived_candidates: 12,
+            all_blocked_wait: Duration::from_secs(2),
+            adaptive_pacing: true,
+            pacing_interval: Duration::from_millis(50),
+            max_inflight_per_provider: 4,
+            quality_guard: true,
         }
     }
 }
@@ -401,6 +410,10 @@ struct Inner {
     retry_backoff_cap: Duration,
     breakers: Mutex<HashMap<(ProviderId, ModelId), Breaker>>,
     provider_breakers: Mutex<HashMap<ProviderId, ProviderQuarantine>>,
+    /// Semaphore giới hạn số request đồng thời tới mỗi provider (policy).
+    provider_limits: Mutex<HashMap<ProviderId, Arc<Semaphore>>>,
+    /// Mốc thời gian sớm nhất cho lần gọi kế tiếp của mỗi provider (pacing).
+    pacing_next: Mutex<HashMap<ProviderId, tokio::time::Instant>>,
     learned_protocols: Mutex<HashMap<(ProviderId, ModelId), Protocol>>,
     rate_limits: RateLimitTracker,
     routing: RwLock<RoutingConfig>,
@@ -504,6 +517,8 @@ impl Gateway {
                 retry_backoff_cap: config.retry_backoff_cap.max(config.retry_backoff_base),
                 breakers: Mutex::new(HashMap::new()),
                 provider_breakers: Mutex::new(HashMap::new()),
+                provider_limits: Mutex::new(HashMap::new()),
+                pacing_next: Mutex::new(HashMap::new()),
                 learned_protocols: Mutex::new(HashMap::new()),
                 rate_limits: RateLimitTracker::new(config.rate_limits_path),
                 routing: RwLock::new(routing),
@@ -556,6 +571,8 @@ impl Gateway {
                 retry_backoff_cap: DEFAULT_RETRY_BACKOFF_CAP,
                 breakers: Mutex::new(HashMap::new()),
                 provider_breakers: Mutex::new(HashMap::new()),
+                provider_limits: Mutex::new(HashMap::new()),
+                pacing_next: Mutex::new(HashMap::new()),
                 learned_protocols: Mutex::new(HashMap::new()),
                 rate_limits: RateLimitTracker::new(None),
                 routing: RwLock::new(RoutingConfig::default()),
@@ -1618,6 +1635,7 @@ impl Inner {
         if context.cancel.is_cancelled() {
             return (Err(GatewayError::Cancelled), req.model.clone());
         }
+        let mut auto_fallback_models: Vec<ModelRef> = Vec::new();
         let effective_req;
         let req = if req.model.is_auto() {
             let input = auto_input_from_request(req);
@@ -1625,6 +1643,7 @@ impl Inner {
                 Ok(resolved) => resolved,
                 Err(error) => return (Err(error), req.model.clone()),
             };
+            auto_fallback_models = resolved.fallback_models;
             let mut cloned = req.clone();
             cloned.model = resolved.chosen;
             effective_req = cloned;
@@ -1688,7 +1707,30 @@ impl Inner {
         candidates.push(first.clone());
         // A subscription request must never turn into paid API traffic.
         if !via_codex {
-            candidates.extend(self.failover_candidates(req, &requested, &first));
+            // Quality guard: model cùng tầng auto (đã lọc theo cấu hình và
+            // ngân sách) thử trước khi rơi xuống chuỗi suy ra từ catalog.
+            if self.policy.quality_guard {
+                for reference in &auto_fallback_models {
+                    if candidates
+                        .iter()
+                        .any(|candidate: &Candidate| &candidate.reference == reference)
+                    {
+                        continue;
+                    }
+                    if let Some(candidate) = self.eligible_candidate(req, reference) {
+                        candidates.push(candidate);
+                    }
+                }
+            }
+            for candidate in self.failover_candidates(req, &requested, &first) {
+                if candidates
+                    .iter()
+                    .any(|existing| existing.reference == candidate.reference)
+                {
+                    continue;
+                }
+                candidates.push(candidate);
+            }
         }
         let mut first_error = None;
         let mut denied_budget = None;
@@ -1704,7 +1746,10 @@ impl Inner {
         let routing = self.routing();
         let mut last_called_error: Option<GatewayError> = None;
         let mut round = 0u32;
+        let mut blocked_waits = 0u32;
+        let mut all_blocked_remaining: Option<Duration> = None;
         loop {
+            let mut round_attempted = false;
             let mut round_has_retryable = false;
             let mut round_delay: Option<Duration> = None;
             let mut cooldown_hint: Option<Duration> = None;
@@ -1740,6 +1785,27 @@ impl Inner {
                     Permit::Probe => true,
                     Permit::Call => false,
                 };
+                let provider_slot = match self
+                    .acquire_provider_slot(&candidate.reference.provider_id, context)
+                    .await
+                {
+                    Ok(slot) => slot,
+                    Err(error) => {
+                        self.record_provider_neutral(
+                            &candidate.reference.provider_id,
+                            provider_probe,
+                        );
+                        return (Err(error), candidate.reference.clone());
+                    }
+                };
+                if let Err(error) = self
+                    .wait_for_pacing(&candidate.reference.provider_id, context)
+                    .await
+                {
+                    drop(provider_slot);
+                    self.record_provider_neutral(&candidate.reference.provider_id, provider_probe);
+                    return (Err(error), candidate.reference.clone());
+                }
                 let reservation =
                     match self.admit_and_reserve(candidate, req, input_tokens, max_output) {
                         Ok(reservation) => reservation,
@@ -1798,6 +1864,7 @@ impl Inner {
                 );
 
                 let probe = matches!(permit, Permit::Probe);
+                round_attempted = true;
                 let outcome = self
                     .attempts(
                         candidate,
@@ -1875,6 +1942,25 @@ impl Inner {
                     round_delay = Some(round_delay.map_or(delay, |d| d.max(delay)));
                 }
             }
+            if !round_attempted {
+                let remaining = self.all_blocked_remaining(&candidates);
+                all_blocked_remaining = remaining;
+                if let Some(remaining) = remaining
+                    && self.policy.all_blocked_wait > Duration::ZERO
+                    && remaining <= self.policy.all_blocked_wait
+                    && blocked_waits == 0
+                {
+                    blocked_waits += 1;
+                    tokio::select! {
+                        biased;
+                        _ = context.cancel.cancelled() => {
+                            return (Err(GatewayError::Cancelled), previous);
+                        }
+                        () = tokio::time::sleep(remaining) => {}
+                    }
+                    continue;
+                }
+            }
             let Some(budget) = self.retry_budget.filter(|_| cycle) else {
                 break;
             };
@@ -1903,14 +1989,104 @@ impl Inner {
                 () = tokio::time::sleep(delay) => {}
             }
         }
-        (
-            Err(last_called_error.or(first_error).unwrap_or_else(|| {
-                GatewayError::BudgetExhausted {
+        let outcome = match last_called_error.or(first_error) {
+            Some(
+                error @ (GatewayError::Auth
+                | GatewayError::AccountQuota { .. }
+                | GatewayError::Cancelled),
+            ) => error,
+            other => match all_blocked_remaining {
+                Some(remaining) => GatewayError::Overloaded {
+                    retry_after: Some(remaining),
+                },
+                None => other.unwrap_or_else(|| GatewayError::BudgetExhausted {
                     budget: denied_budget.map(Box::new),
-                }
-            })),
-            previous,
-        )
+                }),
+            },
+        };
+        (Err(outcome), previous)
+    }
+
+    /// Thời gian ngắn nhất còn lại tới khi có ứng viên hết bị chặn (breaker
+    /// model/provider mở hoặc cooldown rate-limit), nếu có.
+    fn all_blocked_remaining(&self, candidates: &[Candidate]) -> Option<Duration> {
+        let now_ms = unix_ms();
+        candidates
+            .iter()
+            .filter_map(|candidate| {
+                [
+                    self.breaker_open_remaining(&candidate.reference),
+                    self.provider_open_remaining(&candidate.reference.provider_id),
+                    self.rate_limits.cooldown_remaining(
+                        &candidate.reference.provider_id,
+                        &candidate.reference.model_id,
+                        now_ms,
+                    ),
+                ]
+                .into_iter()
+                .flatten()
+                .filter(|remaining| !remaining.is_zero())
+                .min()
+            })
+            .min()
+    }
+
+    /// Lấy permit semaphore giới hạn in-flight của provider (policy). Permit
+    /// được giữ tới cuối vòng candidate; `None` khi policy tắt giới hạn.
+    async fn acquire_provider_slot(
+        &self,
+        provider: &ProviderId,
+        context: &CallContext<'_>,
+    ) -> Result<Option<OwnedSemaphorePermit>, GatewayError> {
+        if self.policy.max_inflight_per_provider == 0 {
+            return Ok(None);
+        }
+        let semaphore =
+            {
+                let mut limits = self
+                    .provider_limits
+                    .lock()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner);
+                Arc::clone(limits.entry(provider.clone()).or_insert_with(|| {
+                    Arc::new(Semaphore::new(self.policy.max_inflight_per_provider))
+                }))
+            };
+        tokio::select! {
+            biased;
+            _ = context.cancel.cancelled() => Err(GatewayError::Cancelled),
+            permit = semaphore.acquire_owned() => Ok(permit.ok()),
+        }
+    }
+
+    /// Giãn cách các lần gọi tới cùng provider theo `pacing_interval`; slot
+    /// được đặt trước khi nhả lock để các cuộc gọi đồng thời xếp hàng.
+    async fn wait_for_pacing(
+        &self,
+        provider: &ProviderId,
+        context: &CallContext<'_>,
+    ) -> Result<(), GatewayError> {
+        if !self.policy.adaptive_pacing || self.policy.pacing_interval.is_zero() {
+            return Ok(());
+        }
+        let delay = {
+            let now = monotonic_now();
+            let mut pacing = self
+                .pacing_next
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            let slot = pacing.get(provider).copied().unwrap_or(now);
+            let base = if slot > now { slot } else { now };
+            pacing.insert(provider.clone(), base + self.policy.pacing_interval);
+            slot.saturating_duration_since(now)
+        };
+        if delay.is_zero() {
+            return Ok(());
+        }
+        tokio::select! {
+            biased;
+            _ = context.cancel.cancelled() => Err(GatewayError::Cancelled),
+            () = tokio::time::sleep(delay) => Ok(()),
+        }
     }
 
     /// Acquires a breaker permit for a candidate. When a retry budget is
@@ -2517,10 +2693,9 @@ impl Inner {
     ) -> Vec<Candidate> {
         let routing = self.routing();
         let (references, limit) = if routing.fallback_chain.is_empty() {
-            (
-                self.derived_failover_references(req, requested),
-                Some(self.policy.max_derived_candidates),
-            )
+            let references = self.derived_failover_references(req, requested);
+            let limit = derived_candidate_limit(&references, self.policy.max_derived_candidates);
+            (references, Some(limit))
         } else {
             (routing.fallback_chain.clone(), None)
         };
@@ -2545,8 +2720,9 @@ impl Inner {
     }
 
     /// Ordered catalog fallbacks used only when `fallback_chain` is empty:
-    /// (a) the same model id on another provider, (b) free/local models with
-    /// other providers first, (c) paid models only when a budget is configured.
+    /// (a) the same model id on another provider, (b) free/local models
+    /// interleaved round-robin across providers with other providers first,
+    /// (c) paid models only when a budget is configured.
     fn derived_failover_references(
         &self,
         _req: &ModelRequest,
@@ -2584,28 +2760,50 @@ impl Inner {
             };
 
         for entry in &entries {
-            if entry.provider_id != requested_ref.provider_id
+            if entry.has_key
+                && entry.provider_id != requested_ref.provider_id
                 && entry.model_id == requested_ref.model_id
                 && (entry.free || entry.local || has_budgets)
             {
                 push(&mut references, &entry.provider_id, &entry.model_id);
             }
         }
-        for other_provider in [true, false] {
-            for entry in &entries {
-                if !(entry.free || entry.local) {
-                    continue;
-                }
-                let is_other = entry.provider_id != requested_ref.provider_id;
-                if is_other != other_provider {
-                    continue;
-                }
-                push(&mut references, &entry.provider_id, &entry.model_id);
+        // (b) free/local: gom theo provider rồi trộn round-robin; provider khác
+        // provider của request trước (theo lần xuất hiện đầu trong catalog),
+        // provider của request sau cùng. Bỏ provider không có khóa vì không
+        // gọi được và không nên tính vào trần đa dạng.
+        let mut provider_order: Vec<ProviderId> = Vec::new();
+        let mut free_by_provider: HashMap<ProviderId, Vec<ModelRef>> = HashMap::new();
+        for entry in &entries {
+            if !(entry.free || entry.local) || !entry.has_key {
+                continue;
             }
+            if !free_by_provider.contains_key(&entry.provider_id) {
+                provider_order.push(entry.provider_id.clone());
+            }
+            free_by_provider
+                .entry(entry.provider_id.clone())
+                .or_default()
+                .push(ModelRef {
+                    provider_id: entry.provider_id.clone(),
+                    model_id: entry.model_id.clone(),
+                });
+        }
+        provider_order.sort_by_key(|provider| provider == &requested_ref.provider_id);
+        let groups: Vec<(ProviderId, Vec<ModelRef>)> = provider_order
+            .into_iter()
+            .filter_map(|provider| {
+                free_by_provider
+                    .remove(&provider)
+                    .map(|models| (provider, models))
+            })
+            .collect();
+        for reference in interleave_by_provider(&groups) {
+            push(&mut references, &reference.provider_id, &reference.model_id);
         }
         if has_budgets {
             for entry in &entries {
-                if entry.free || entry.local {
+                if entry.free || entry.local || !entry.has_key {
                     continue;
                 }
                 push(&mut references, &entry.provider_id, &entry.model_id);
@@ -3350,7 +3548,7 @@ impl Inner {
             }
         };
 
-        resolve_with_classifier(
+        let mut resolution = resolve_with_classifier(
             &pools,
             &input,
             routing.free_first,
@@ -3358,7 +3556,14 @@ impl Inner {
             classifier,
             cold_note,
         )
-        .await
+        .await?;
+        resolution.fallback_models = auto_fallback_models(
+            &pools,
+            &resolution.chosen,
+            resolution.tier,
+            routing.free_first,
+        );
+        Ok(resolution)
     }
 }
 
@@ -3847,6 +4052,82 @@ fn elapsed_ms(duration: Duration) -> u64 {
     u64::try_from(duration.as_millis()).unwrap_or(u64::MAX)
 }
 
+/// Trần ứng viên suy ra: nới tới `max_derived` khi danh sách có từ 3 provider
+/// khác nhau trở lên, còn lại giữ trần 8 để không kéo dài chuỗi cùng provider.
+fn derived_candidate_limit(references: &[ModelRef], max_derived: usize) -> usize {
+    let mut providers: Vec<&ProviderId> = Vec::new();
+    for reference in references {
+        if !providers.contains(&&reference.provider_id) {
+            providers.push(&reference.provider_id);
+        }
+    }
+    if providers.len() >= EXTENDED_DERIVED_MIN_PROVIDERS {
+        max_derived
+    } else {
+        max_derived.min(MULTI_PROVIDER_DERIVED_LIMIT)
+    }
+}
+
+/// Trộn round-robin các model giữa các provider: mỗi vòng lấy một model của
+/// từng provider theo thứ tự nhóm, giữ nguyên thứ tự trong từng provider.
+fn interleave_by_provider(groups: &[(ProviderId, Vec<ModelRef>)]) -> Vec<ModelRef> {
+    let mut result = Vec::new();
+    let mut index = 0usize;
+    loop {
+        let mut pushed = false;
+        for (_, models) in groups {
+            if let Some(model) = models.get(index) {
+                result.push(model.clone());
+                pushed = true;
+            }
+        }
+        if !pushed {
+            break;
+        }
+        index += 1;
+    }
+    result
+}
+
+/// Ứng viên cùng tầng đã chọn cho quality guard: giữ ưu tiên free/local như
+/// `TierPools::pick`; nếu tầng đó có dưới 2 model thì nối thêm tầng kế tiến
+/// lên, tối đa 4 model.
+fn auto_fallback_models(
+    pools: &TierPools,
+    chosen: &ModelRef,
+    tier: ModelTier,
+    free_first: bool,
+) -> Vec<ModelRef> {
+    let mut result = Vec::new();
+    let append = |pool_tier: ModelTier, result: &mut Vec<ModelRef>| {
+        let mut models: Vec<&EligibleModel> = pools.for_tier(pool_tier).iter().collect();
+        if free_first {
+            models.sort_by_key(|model| !(model.free || model.local));
+        }
+        for model in models {
+            if result.len() >= MAX_AUTO_FALLBACK_MODELS {
+                break;
+            }
+            if &model.reference == chosen || result.contains(&model.reference) {
+                continue;
+            }
+            result.push(model.reference.clone());
+        }
+    };
+    append(tier, &mut result);
+    if pools.for_tier(tier).len() < 2 {
+        let next_tiers: &[ModelTier] = match tier {
+            ModelTier::Light => &[ModelTier::Standard, ModelTier::Strong],
+            ModelTier::Standard => &[ModelTier::Strong],
+            ModelTier::Strong => &[],
+        };
+        for next in next_tiers {
+            append(*next, &mut result);
+        }
+    }
+    result
+}
+
 #[cfg(test)]
 mod tests {
     use std::sync::{Arc, Barrier, Mutex};
@@ -3864,15 +4145,16 @@ mod tests {
     }
 
     #[test]
-    fn gateway_policy_defaults_match_previous_constants() {
+    fn gateway_policy_defaults_match_p1_values() {
         let policy = GatewayPolicy::default();
         assert_eq!(policy.auth_quarantine_cooldown, Duration::from_secs(300));
         assert_eq!(policy.quota_quarantine_cooldown, Duration::from_secs(60));
-        assert_eq!(policy.max_derived_candidates, 8);
-        assert_eq!(policy.all_blocked_wait, Duration::ZERO);
-        assert!(!policy.adaptive_pacing);
-        assert_eq!(policy.max_inflight_per_provider, 0);
-        assert!(!policy.quality_guard);
+        assert_eq!(policy.max_derived_candidates, 12);
+        assert_eq!(policy.all_blocked_wait, Duration::from_secs(2));
+        assert!(policy.adaptive_pacing);
+        assert_eq!(policy.pacing_interval, Duration::from_millis(50));
+        assert_eq!(policy.max_inflight_per_provider, 4);
+        assert!(policy.quality_guard);
     }
 
     #[test]
@@ -4083,5 +4365,140 @@ mod tests {
         assert!(matches!(breaker.acquire(later, &routing), Permit::Open(_)));
         breaker.success(true, later, &routing);
         assert!(matches!(breaker.acquire(later, &routing), Permit::Call));
+    }
+
+    fn test_model_ref(provider: &str, model: &str) -> ModelRef {
+        ModelRef {
+            provider_id: ProviderId::from(provider),
+            model_id: ModelId::from(model),
+        }
+    }
+
+    #[test]
+    fn interleave_by_provider_round_robins_across_providers() {
+        let group = |provider: &str, models: &[&str]| {
+            (
+                ProviderId::from(provider),
+                models
+                    .iter()
+                    .map(|model| test_model_ref(provider, model))
+                    .collect::<Vec<_>>(),
+            )
+        };
+        let three = interleave_by_provider(&[
+            group("p1", &["a1", "a2", "a3"]),
+            group("p2", &["b1", "b2"]),
+            group("p3", &["c1", "c2"]),
+        ]);
+        let names: Vec<(&str, &str)> = three
+            .iter()
+            .map(|model| (model.provider_id.as_str(), model.model_id.as_str()))
+            .collect();
+        assert_eq!(
+            names,
+            vec![
+                ("p1", "a1"),
+                ("p2", "b1"),
+                ("p3", "c1"),
+                ("p1", "a2"),
+                ("p2", "b2"),
+                ("p3", "c2"),
+                ("p1", "a3"),
+            ]
+        );
+        let one = interleave_by_provider(&[group("p1", &["a1", "a2"])]);
+        assert_eq!(
+            one.iter()
+                .map(|model| model.model_id.as_str())
+                .collect::<Vec<_>>(),
+            vec!["a1", "a2"]
+        );
+        let two = interleave_by_provider(&[group("p1", &["a1", "a2"]), group("p2", &["b1"])]);
+        assert_eq!(
+            two.iter()
+                .map(|model| model.model_id.as_str())
+                .collect::<Vec<_>>(),
+            vec!["a1", "b1", "a2"]
+        );
+    }
+
+    #[test]
+    fn derived_candidate_limit_extends_only_with_three_or_more_providers() {
+        let two_providers: Vec<ModelRef> = (0..10)
+            .map(|index| {
+                test_model_ref(
+                    if index % 2 == 0 { "p1" } else { "p2" },
+                    &format!("m{index}"),
+                )
+            })
+            .collect();
+        let three_providers: Vec<ModelRef> = (0..10)
+            .map(|index| {
+                let provider = match index % 3 {
+                    0 => "p1",
+                    1 => "p2",
+                    _ => "p3",
+                };
+                test_model_ref(provider, &format!("m{index}"))
+            })
+            .collect();
+        assert_eq!(derived_candidate_limit(&two_providers, 12), 8);
+        assert_eq!(derived_candidate_limit(&three_providers, 12), 12);
+        assert_eq!(derived_candidate_limit(&two_providers, 6), 6);
+        assert_eq!(derived_candidate_limit(&three_providers, 6), 6);
+        assert_eq!(derived_candidate_limit(&[], 12), 8);
+    }
+
+    #[test]
+    fn auto_fallback_models_keep_same_tier_then_next_tier_capped_at_four() {
+        let eligible = |model: &str, free: bool| EligibleModel {
+            reference: test_model_ref("p", model),
+            protocol: Protocol::OpenaiChat,
+            free,
+            local: false,
+        };
+        let pools = TierPools {
+            light: vec![
+                eligible("chosen", true),
+                eligible("l2", true),
+                eligible("l3", false),
+                eligible("l4", false),
+                eligible("l5", false),
+            ],
+            standard: vec![eligible("s1", true)],
+            strong: vec![eligible("st1", true)],
+        };
+        let fallbacks = auto_fallback_models(
+            &pools,
+            &test_model_ref("p", "chosen"),
+            ModelTier::Light,
+            true,
+        );
+        assert_eq!(
+            fallbacks
+                .iter()
+                .map(|model| model.model_id.as_str())
+                .collect::<Vec<_>>(),
+            vec!["l2", "l3", "l4", "l5"]
+        );
+
+        let sparse = TierPools {
+            light: vec![eligible("chosen", true)],
+            standard: vec![eligible("s1", true)],
+            strong: vec![eligible("st1", true)],
+        };
+        let fallbacks = auto_fallback_models(
+            &sparse,
+            &test_model_ref("p", "chosen"),
+            ModelTier::Light,
+            true,
+        );
+        assert_eq!(
+            fallbacks
+                .iter()
+                .map(|model| model.model_id.as_str())
+                .collect::<Vec<_>>(),
+            vec!["s1", "st1"]
+        );
     }
 }

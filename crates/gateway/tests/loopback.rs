@@ -22,8 +22,8 @@ use tokio::sync::{Notify, mpsc};
 use tokio_util::sync::CancellationToken;
 use windagent_gateway::search::{SearchClient, SearchClientConfig, UNTRUSTED_HEADER};
 use windagent_gateway::{
-    Gateway, GatewayConfig, LoopbackGateway, LoopbackRun, MemoryBudgetLedger, MemoryCredentials,
-    UsageRecord, UsageSink, UsageSource,
+    Gateway, GatewayConfig, GatewayPolicy, LoopbackGateway, LoopbackRun, MemoryBudgetLedger,
+    MemoryCredentials, UsageRecord, UsageSink, UsageSource,
 };
 use windagent_protocol::Profile;
 use windagent_protocol::v3::{
@@ -516,6 +516,14 @@ struct Harness {
 }
 
 async fn build_harness(with_search_key: bool, budgets: Vec<Budget>) -> Harness {
+    build_harness_with_policy(with_search_key, budgets, GatewayPolicy::default()).await
+}
+
+async fn build_harness_with_policy(
+    with_search_key: bool,
+    budgets: Vec<Budget>,
+    policy: GatewayPolicy,
+) -> Harness {
     let upstream = start_upstream().await;
     let temp = TempDir::new();
     let catalog_path = temp.path.join("catalog").join("models.user.json");
@@ -661,7 +669,8 @@ async fn build_harness(with_search_key: bool, budgets: Vec<Budget>) -> Harness {
         .with_idle_timeout(Duration::from_secs(10))
         .with_ledger(Arc::clone(&ledger) as Arc<dyn windagent_gateway::BudgetLedger>)
         .with_budgets(budgets)
-        .with_auto_model(Some(auto_settings));
+        .with_auto_model(Some(auto_settings))
+        .with_policy(policy);
     let gateway =
         Arc::new(Gateway::new(config, keys.clone(), usage.clone()).expect("create gateway"));
 
@@ -1585,7 +1594,17 @@ async fn loopback_guest_lease_over_budget_never_charges_paid_model() {
 
 #[tokio::test]
 async fn translation_overhead_p50_p95_within_budget() {
-    let harness = build_harness(false, Vec::new()).await;
+    // Đo overhead dịch giao thức (NFR-M2-001), không đo pacing có chủ đích
+    // 50 ms/lần gọi của policy mặc định P1.
+    let harness = build_harness_with_policy(
+        false,
+        Vec::new(),
+        GatewayPolicy {
+            adaptive_pacing: false,
+            ..GatewayPolicy::default()
+        },
+    )
+    .await;
     let lease = harness
         .loopback
         .acquire(run_for(

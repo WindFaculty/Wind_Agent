@@ -11,16 +11,17 @@ use axum::extract::State;
 use axum::http::{StatusCode, header};
 use axum::response::Response;
 use axum::routing::{get, post};
-use common::TempDir;
+use common::{TempDir, collect, start_mock, text_of};
 use serde_json::{Value, json};
+use tokio_util::sync::CancellationToken;
 use windagent_gateway::{
     AutoResolveInput, DecisionAnswer, DecisionClient, DecisionError, DecisionRequest,
-    DecisionResult, Gateway, GatewayConfig, MemoryCredentials, NoopUsageSink,
-    classify_deterministic,
+    DecisionResult, Gateway, GatewayConfig, MemoryCredentials, Message, ModelRequest,
+    NoopUsageSink, Part, Role, ToolChoice, classify_deterministic,
 };
 use windagent_protocol::v3::{
-    AutoModelSettings, BreakerSettings, DecisionBackend, DecisionBackendRef, ModelId, ModelRef,
-    ModelTier, ProviderId, RoutingSettings, RoutingSource, SafeU64,
+    AutoModelSettings, BreakerSettings, CallId, DecisionBackend, DecisionBackendRef, ModelId,
+    ModelRef, ModelTier, ModelTiers, ProviderId, RoutingSettings, RoutingSource, SafeU64,
 };
 
 fn model_ref(provider: &str, model: &str) -> ModelRef {
@@ -262,6 +263,11 @@ async fn auto_uses_mock_decision_classifier_and_prefers_free_first() {
     assert_eq!(
         decision.classifier,
         Some(model_ref("ollama", "tev1:4b-q4_K_M"))
+    );
+    assert_eq!(
+        decision.fallback_models,
+        vec![model_ref("p", "light-paid")],
+        "quality guard giữ model cùng tầng còn lại"
     );
 }
 
@@ -536,4 +542,97 @@ async fn cold_ollama_classifier_uses_deterministic_and_warms_in_background_respe
     }
 
     task.abort();
+}
+
+fn auto_chat_request() -> ModelRequest {
+    ModelRequest {
+        call_id: CallId::new("auto-quality-guard"),
+        model: ModelRef::auto(),
+        system: "Bạn trả lời ngắn.".to_string(),
+        messages: vec![Message {
+            role: Role::User,
+            parts: vec![Part::Text("Xin chào".to_string())],
+        }],
+        tools: Vec::new(),
+        tool_choice: ToolChoice::Auto,
+        max_output_tokens: Some(128),
+        temperature: None,
+        reasoning_effort: None,
+        stop: Vec::new(),
+        background: false,
+        spend_scope: None,
+        budget_exemptions: Vec::new(),
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn quality_guard_tries_same_tier_auto_fallback_before_other_catalog_models() {
+    let failing = start_mock().await;
+    let same_tier = start_mock().await;
+    let other_catalog = start_mock().await;
+    let temp = TempDir::new();
+    let path = temp.path.join("models.user.json");
+    // Catalog đặt p3 trước p2/p1 để chuỗi suy ra chọn p3 trước; quality guard
+    // phải thử p2/m2:free (cùng tầng light) trước p3/m3:free.
+    let catalog = json!({
+        "providers": [
+            { "id": "p1", "name": "P1", "protocol": "openai_chat", "base_url": format!("{}/chat/503", failing.base_url), "auth": "bearer" },
+            { "id": "p2", "name": "P2", "protocol": "openai_chat", "base_url": format!("{}/chat/text", same_tier.base_url), "auth": "bearer" },
+            { "id": "p3", "name": "P3", "protocol": "openai_chat", "base_url": format!("{}/chat/text", other_catalog.base_url), "auth": "bearer" }
+        ],
+        "models": [
+            { "provider_id": "p3", "model_id": "m3:free", "display_name": "M3", "context_window": 100000, "supports_tools": true },
+            { "provider_id": "p2", "model_id": "m2:free", "display_name": "M2", "context_window": 100000, "supports_tools": true },
+            { "provider_id": "p1", "model_id": "m1:free", "display_name": "M1", "context_window": 100000, "supports_tools": true }
+        ]
+    });
+    std::fs::write(&path, catalog.to_string()).unwrap();
+    let keys = Arc::new(MemoryCredentials::new());
+    for provider in ["p1", "p2", "p3"] {
+        keys.insert(&ProviderId::from(provider), "secret");
+    }
+    let gateway = Gateway::new(
+        GatewayConfig::new(path, windagent_protocol::Profile::Dev)
+            .with_routing(Some(RoutingSettings {
+                free_first: true,
+                fallback_chain: Vec::new(),
+                breaker: BreakerSettings {
+                    failures: SafeU64::new(5),
+                    window_s: SafeU64::new(60),
+                    cooldown_s: SafeU64::new(60),
+                },
+            }))
+            .with_auto_model(Some(AutoModelSettings {
+                classifier: None,
+                deadline_ms: SafeU64::new(400),
+                tiers: ModelTiers {
+                    light: vec![model_ref("p1", "m1:free"), model_ref("p2", "m2:free")],
+                    standard: Vec::new(),
+                    strong: Vec::new(),
+                },
+            })),
+        keys,
+        Arc::new(NoopUsageSink),
+    )
+    .unwrap();
+
+    let (events, error) =
+        collect(gateway.stream(auto_chat_request(), CancellationToken::new())).await;
+    assert!(error.is_none(), "{error:?}");
+    assert_eq!(text_of(&events), "tok0 tok1 tok2 tok3 tok4 ");
+    assert!(
+        matches!(
+            events.first(),
+            Some(windagent_gateway::ModelEvent::Rerouted { from, to, .. })
+                if from == &model_ref("p1", "m1:free") && to == &model_ref("p2", "m2:free")
+        ),
+        "phải thử model cùng tầng trước: {events:?}"
+    );
+    assert_eq!(failing.mock.request_count(), 1);
+    assert_eq!(same_tier.mock.request_count(), 1);
+    assert_eq!(
+        other_catalog.mock.request_count(),
+        0,
+        "model free khác catalog không được chọn trước fallback cùng tầng"
+    );
 }

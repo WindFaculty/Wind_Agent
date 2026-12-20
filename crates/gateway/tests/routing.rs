@@ -101,7 +101,7 @@ fn build(
     std::fs::create_dir_all(path.parent().unwrap()).unwrap();
     std::fs::write(&path, catalog.to_string()).unwrap();
     let keys = Arc::new(MemoryCredentials::new());
-    for provider in ["paid", "backup", "free", "f1", "f2"] {
+    for provider in ["paid", "backup", "free", "f1", "f2", "f3", "p1", "p2", "p3"] {
         keys.insert(&ProviderId::from(provider), "key");
     }
     let ledger = Arc::new(MemoryBudgetLedger::default());
@@ -111,6 +111,40 @@ fn build(
             .with_routing(routing)
             .with_budgets(budgets)
             .with_ledger(ledger.clone()),
+        keys,
+        Arc::new(NoopUsageSink),
+    )
+    .expect("gateway");
+    TestGateway {
+        gateway,
+        ledger,
+        _temp: temp,
+    }
+}
+
+fn build_with_policy(
+    catalog: Value,
+    routing: Option<RoutingSettings>,
+    budgets: Vec<Budget>,
+    idle: Duration,
+    policy: GatewayPolicy,
+) -> TestGateway {
+    let temp = TempDir::new();
+    let path = temp.path.join("catalog").join("models.user.json");
+    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+    std::fs::write(&path, catalog.to_string()).unwrap();
+    let keys = Arc::new(MemoryCredentials::new());
+    for provider in ["paid", "backup", "free", "f1", "f2", "f3", "p1", "p2", "p3"] {
+        keys.insert(&ProviderId::from(provider), "key");
+    }
+    let ledger = Arc::new(MemoryBudgetLedger::default());
+    let gateway = Gateway::new(
+        GatewayConfig::new(path, windagent_protocol::Profile::Dev)
+            .with_idle_timeout(idle)
+            .with_routing(routing)
+            .with_budgets(budgets)
+            .with_ledger(ledger.clone())
+            .with_policy(policy),
         keys,
         Arc::new(NoopUsageSink),
     )
@@ -1158,7 +1192,13 @@ async fn retry_budget_rounds_end_with_the_first_error_when_the_budget_runs_out()
     ))
     .await;
     assert!(text_of(&events).is_empty());
-    assert_eq!(error, Some(GatewayError::Overloaded { retry_after: None }));
+    // Nếu budget cạn khi breaker còn đóng thì trả lỗi 503 gốc
+    // (retry_after None); nếu breaker đã mở (tùy jitter) thì P1 trả
+    // retry_after bằng cooldown ngắn nhất còn lại.
+    assert!(
+        matches!(error, Some(GatewayError::Overloaded { .. })),
+        "{error:?}"
+    );
     assert!(
         a.mock.request_count() >= 2,
         "rounds must retry the first model"
@@ -1709,5 +1749,307 @@ async fn retry_budget_returns_immediately_for_non_retryable_auth_errors() {
     assert!(
         started.elapsed() < Duration::from_secs(1),
         "Auth must not spin until the retry budget is exhausted"
+    );
+}
+
+fn free_providers_catalog(base_url: &str, providers: &[(&str, usize)]) -> Value {
+    let mut provider_values = vec![json!({
+        "id": "paid", "name": "Paid", "protocol": "openai_chat",
+        "base_url": format!("{base_url}/chat/503"), "auth": "bearer"
+    })];
+    let mut model_values = vec![json!({
+        "provider_id": "paid", "model_id": "paid-model", "display_name": "Paid",
+        "context_window": 100000, "supports_tools": true,
+        "price": { "input_usd_per_mtok": "1", "output_usd_per_mtok": "2" }
+    })];
+    for (provider, count) in providers {
+        provider_values.push(json!({
+            "id": provider, "name": provider, "protocol": "openai_chat",
+            "base_url": format!("{base_url}/chat/503"), "auth": "bearer"
+        }));
+        for index in 0..*count {
+            model_values.push(json!({
+                "provider_id": provider,
+                "model_id": format!("{provider}-m{index}:free"),
+                "display_name": format!("{provider} {index}"),
+                "context_window": 100000,
+                "supports_tools": true
+            }));
+        }
+    }
+    json!({ "providers": provider_values, "models": model_values })
+}
+
+#[tokio::test(start_paused = true)]
+async fn derived_chain_interleaves_three_providers_round_robin() {
+    let a = start_mock().await;
+    let catalog = free_providers_catalog(&a.base_url, &[("f1", 2), ("f2", 2), ("f3", 2)]);
+    let fixture = build(catalog, None, Vec::new(), Duration::from_secs(1));
+    let (_, error) = collect(fixture.gateway.stream(
+        request(model_ref("paid", "paid-model"), false),
+        CancellationToken::new(),
+    ))
+    .await;
+    assert!(
+        matches!(error, Some(GatewayError::Overloaded { .. })),
+        "{error:?}"
+    );
+    let models = a.mock.models.lock().unwrap().clone();
+    assert_eq!(
+        models,
+        vec![
+            "paid-model",
+            "f1-m0:free",
+            "f2-m0:free",
+            "f3-m0:free",
+            "f1-m1:free",
+            "f2-m1:free",
+            "f3-m1:free",
+        ]
+    );
+}
+
+#[tokio::test(start_paused = true)]
+async fn derived_chain_limit_is_eight_below_three_providers() {
+    let a = start_mock().await;
+    let catalog = free_providers_catalog(&a.base_url, &[("f1", 5), ("f2", 5)]);
+    let fixture = build(catalog, None, Vec::new(), Duration::from_secs(1));
+    let (_, error) = collect(fixture.gateway.stream(
+        request(model_ref("paid", "paid-model"), false),
+        CancellationToken::new(),
+    ))
+    .await;
+    assert!(
+        matches!(error, Some(GatewayError::Overloaded { .. })),
+        "{error:?}"
+    );
+    let models = a.mock.models.lock().unwrap().clone();
+    assert_eq!(models.len(), 9, "{models:?}");
+    assert_eq!(
+        models,
+        vec![
+            "paid-model",
+            "f1-m0:free",
+            "f2-m0:free",
+            "f1-m1:free",
+            "f2-m1:free",
+            "f1-m2:free",
+            "f2-m2:free",
+            "f1-m3:free",
+            "f2-m3:free",
+        ]
+    );
+}
+
+#[tokio::test(start_paused = true)]
+async fn derived_chain_limit_extends_to_twelve_with_three_providers() {
+    let a = start_mock().await;
+    let catalog = free_providers_catalog(&a.base_url, &[("f1", 5), ("f2", 5), ("f3", 5)]);
+    let fixture = build(catalog, None, Vec::new(), Duration::from_secs(1));
+    let (_, error) = collect(fixture.gateway.stream(
+        request(model_ref("paid", "paid-model"), false),
+        CancellationToken::new(),
+    ))
+    .await;
+    assert!(
+        matches!(error, Some(GatewayError::Overloaded { .. })),
+        "{error:?}"
+    );
+    let models = a.mock.models.lock().unwrap().clone();
+    assert_eq!(models.len(), 13, "{models:?}");
+    assert_eq!(
+        models,
+        vec![
+            "paid-model",
+            "f1-m0:free",
+            "f2-m0:free",
+            "f3-m0:free",
+            "f1-m1:free",
+            "f2-m1:free",
+            "f3-m1:free",
+            "f1-m2:free",
+            "f2-m2:free",
+            "f3-m2:free",
+            "f1-m3:free",
+            "f2-m3:free",
+            "f3-m3:free",
+        ]
+    );
+}
+
+fn flaky_single_catalog(base_url: &str, scenario: &str) -> Value {
+    json!({
+        "providers": [
+            { "id": "paid", "name": "Paid", "protocol": "openai_chat",
+              "base_url": format!("{base_url}/chat/{scenario}"), "auth": "bearer" }
+        ],
+        "models": [
+            { "provider_id": "paid", "model_id": "paid-model", "display_name": "Paid",
+              "context_window": 100000, "supports_tools": true,
+              "price": { "input_usd_per_mtok": "1", "output_usd_per_mtok": "2" } }
+        ]
+    })
+}
+
+fn fast_breaker_routing(cooldown_s: u64) -> RoutingSettings {
+    RoutingSettings {
+        free_first: true,
+        fallback_chain: Vec::new(),
+        breaker: BreakerSettings {
+            failures: SafeU64::new(1),
+            window_s: SafeU64::new(1),
+            cooldown_s: SafeU64::new(cooldown_s),
+        },
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn all_blocked_wait_recovers_when_cooldown_fits_the_policy() {
+    let a = start_mock().await;
+    let fixture = build_with_policy(
+        flaky_single_catalog(&a.base_url, "flaky"),
+        Some(fast_breaker_routing(1)),
+        Vec::new(),
+        Duration::from_secs(1),
+        GatewayPolicy {
+            all_blocked_wait: Duration::from_secs(2),
+            ..GatewayPolicy::default()
+        },
+    );
+    let (_, error) = collect(fixture.gateway.stream(
+        request(model_ref("paid", "paid-model"), false),
+        CancellationToken::new(),
+    ))
+    .await;
+    assert!(
+        matches!(error, Some(GatewayError::Overloaded { .. })),
+        "{error:?}"
+    );
+    assert_eq!(a.mock.request_count(), 1);
+
+    let started = tokio::time::Instant::now();
+    let (events, error) = collect(fixture.gateway.stream(
+        request(model_ref("paid", "paid-model"), false),
+        CancellationToken::new(),
+    ))
+    .await;
+    assert!(error.is_none(), "{error:?}");
+    assert_eq!(text_of(&events), "tok0 tok1 tok2 tok3 tok4 ");
+    assert_eq!(a.mock.request_count(), 2);
+    assert!(
+        started.elapsed() >= Duration::from_secs(1),
+        "cuộc gọi phải chờ hết cooldown breaker: {:?}",
+        started.elapsed()
+    );
+}
+
+#[tokio::test(start_paused = true)]
+async fn all_blocked_remaining_above_wait_returns_overloaded_retry_after() {
+    let a = start_mock().await;
+    let fixture = build_with_policy(
+        flaky_single_catalog(&a.base_url, "flaky"),
+        Some(fast_breaker_routing(10)),
+        Vec::new(),
+        Duration::from_secs(1),
+        GatewayPolicy {
+            all_blocked_wait: Duration::from_secs(2),
+            ..GatewayPolicy::default()
+        },
+    );
+    let (_, error) = collect(fixture.gateway.stream(
+        request(model_ref("paid", "paid-model"), false),
+        CancellationToken::new(),
+    ))
+    .await;
+    assert!(
+        matches!(error, Some(GatewayError::Overloaded { .. })),
+        "{error:?}"
+    );
+    assert_eq!(a.mock.request_count(), 1);
+
+    let started = tokio::time::Instant::now();
+    let (_, error) = collect(fixture.gateway.stream(
+        request(model_ref("paid", "paid-model"), false),
+        CancellationToken::new(),
+    ))
+    .await;
+    match error {
+        Some(GatewayError::Overloaded {
+            retry_after: Some(remaining),
+        }) => assert!(
+            remaining > Duration::from_secs(2) && remaining <= Duration::from_secs(10),
+            "retry_after phải là cooldown còn lại: {remaining:?}"
+        ),
+        other => panic!("expected Overloaded with retry_after, got {other:?}"),
+    }
+    assert_eq!(a.mock.request_count(), 1);
+    assert!(started.elapsed() < Duration::from_secs(1));
+}
+
+#[tokio::test(start_paused = true)]
+async fn adaptive_pacing_spaces_sequential_calls_to_the_same_provider() {
+    let a = start_mock().await;
+    let catalog = flaky_single_catalog(&a.base_url, "text");
+    let fixture = build_with_policy(
+        catalog,
+        None,
+        Vec::new(),
+        Duration::from_secs(1),
+        GatewayPolicy {
+            adaptive_pacing: true,
+            pacing_interval: Duration::from_millis(200),
+            ..GatewayPolicy::default()
+        },
+    );
+    let started = tokio::time::Instant::now();
+    for _ in 0..2 {
+        let (_, error) = collect(fixture.gateway.stream(
+            request(model_ref("paid", "paid-model"), false),
+            CancellationToken::new(),
+        ))
+        .await;
+        assert!(error.is_none(), "{error:?}");
+    }
+    assert_eq!(a.mock.request_count(), 2);
+    assert!(
+        started.elapsed() >= Duration::from_millis(200),
+        "pacing phải giãn cách ít nhất 200ms: {:?}",
+        started.elapsed()
+    );
+}
+
+#[tokio::test(start_paused = true)]
+async fn provider_inflight_limit_serializes_concurrent_calls() {
+    let a = start_mock().await;
+    let catalog = flaky_single_catalog(&a.base_url, "slow-first-byte");
+    let fixture = build_with_policy(
+        catalog,
+        None,
+        Vec::new(),
+        Duration::from_secs(2),
+        GatewayPolicy {
+            adaptive_pacing: false,
+            max_inflight_per_provider: 1,
+            ..GatewayPolicy::default()
+        },
+    );
+    let started = tokio::time::Instant::now();
+    let first = collect(fixture.gateway.stream(
+        request(model_ref("paid", "paid-model"), false),
+        CancellationToken::new(),
+    ));
+    let second = collect(fixture.gateway.stream(
+        request(model_ref("paid", "paid-model"), false),
+        CancellationToken::new(),
+    ));
+    let ((_, first_error), (_, second_error)) = tokio::join!(first, second);
+    assert!(first_error.is_none(), "{first_error:?}");
+    assert!(second_error.is_none(), "{second_error:?}");
+    assert_eq!(a.mock.request_count(), 2);
+    // Mỗi cuộc gọi slow-first-byte mất ~160ms + 4*10ms; tuần tự phải >= 300ms.
+    assert!(
+        started.elapsed() >= Duration::from_millis(300),
+        "semaphore phải giới hạn 1 in-flight: {:?}",
+        started.elapsed()
     );
 }

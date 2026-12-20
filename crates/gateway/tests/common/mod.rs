@@ -144,6 +144,13 @@ async fn chat(
         }
         "429" => rate_limited(60),
         "503" => status(status_code(503)),
+        "flaky" => {
+            if count == 0 {
+                status(status_code(503))
+            } else {
+                chat_text()
+            }
+        }
         "503-six" => {
             if count < 6 {
                 status(status_code(503))
