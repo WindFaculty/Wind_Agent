@@ -3235,6 +3235,7 @@ export interface HostSettings {
   command_timeout_s: SafeU64;
   company?: CompanySettings;
   context?: ContextSettings;
+  default_execution?: SessionExecution;
   default_model?: ModelRef;
   /**
    * Case-insensitive command prefixes the user denies.
@@ -4522,6 +4523,7 @@ export interface SessionLoadResult {
  */
 export interface SessionNewParams {
   execution?: SessionExecution;
+  host_permission_mode?: HostPermissionMode;
   mode?: SessionMode;
   model_ref: ModelRef;
   title?: string;
@@ -4533,6 +4535,11 @@ export interface SessionNewParams {
  * via the `definition` "SessionNewResult".
  */
 export interface SessionNewResult {
+  execution?: SessionExecution;
+  /**
+   * Lý do rơi về host auto (tiếng Việt) khi không dùng được máy ảo (REQ-G7-012).
+   */
+  fallback_reason?: string;
   session_id: string;
 }
 /**

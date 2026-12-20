@@ -1,6 +1,8 @@
 import type {
   ContentBlock,
+  HostPermissionMode,
   ModelRef,
+  SessionExecution,
   SessionLoadResult,
   SessionSummary,
   StorageMode,
@@ -402,48 +404,88 @@ export interface CreateSessionVmOptions {
   gui?: boolean;
 }
 
-export async function createSession(
+export interface CreateSessionHostOptions {
+  execution: "host";
+  host_permission_mode?: HostPermissionMode;
+}
+
+export type CreateSessionOptions = CreateSessionVmOptions | CreateSessionHostOptions;
+
+function isHostSessionOptions(
+  options: CreateSessionOptions | undefined,
+): options is CreateSessionHostOptions {
+  return options !== undefined && "execution" in options && options.execution === "host";
+}
+
+export async function createSessionWith(
+  host: HostClient,
   workspaceId: string,
   title?: string,
-  vmOptions?: CreateSessionVmOptions,
+  options?: CreateSessionOptions,
 ): Promise<string> {
-  const host = activeHost();
   const modelRef = defaultModel();
   if (!modelRef) throw new Error("Chưa có model khả dụng");
+  const settings = useSettingsStore.getState().settings;
   const workspace = useWorkspaceStore.getState().workspaces[workspaceId];
   const resolvedTitle = title ?? vi.session.newTitle((workspace?.sessions.length ?? 0) + 1);
+  const defaultExecution: SessionExecution = settings.default_execution ?? "vm";
+  const requestedExecution: SessionExecution = isHostSessionOptions(options)
+    ? "host"
+    : options !== undefined
+      ? "vm"
+      : defaultExecution;
+  const hostPermissionMode: HostPermissionMode | undefined = isHostSessionOptions(options)
+    ? (options.host_permission_mode ?? "auto")
+    : undefined;
   const result = await host.call("session/new", {
     workspace_id: workspaceId,
     model_ref: modelRef,
     title: resolvedTitle,
-    ...(vmOptions
+    execution: requestedExecution,
+    ...(hostPermissionMode === undefined ? {} : { host_permission_mode: hostPermissionMode }),
+    ...(options !== undefined && !isHostSessionOptions(options)
       ? {
-          execution: "vm" as const,
           vm: {
-            processors: vmOptions.processors,
-            ram_mib: vmOptions.ram_mib,
-            ...(vmOptions.ram_max_mib === undefined
+            processors: options.processors,
+            ram_mib: options.ram_mib,
+            ...(options.ram_max_mib === undefined
               ? {}
-              : { ram_max_mib: vmOptions.ram_max_mib }),
-            scratch_gib: vmOptions.scratch_gib,
-            root_workload: vmOptions.root_workload,
-            network: vmOptions.preset,
-            gui: vmOptions.gui ?? false,
+              : { ram_max_mib: options.ram_max_mib }),
+            scratch_gib: options.scratch_gib,
+            root_workload: options.root_workload,
+            network: options.preset,
+            gui: options.gui ?? false,
           },
         }
       : {}),
   });
+  const effectiveExecution: SessionExecution = result.execution ?? requestedExecution;
+  const sharedVm =
+    effectiveExecution === "vm" && (settings.agent_vm?.shared_sessions ?? true);
   const summary: SessionSummary = {
     session_id: result.session_id,
     workspace_id: workspaceId,
     title: resolvedTitle,
     updated_ms: Date.now(),
+    execution: effectiveExecution,
+    ...(sharedVm ? { shared_vm: true } : {}),
   };
   useWorkspaceStore.getState().upsertSession(workspaceId, summary);
   useWorkspaceStore.getState().setActiveSession(workspaceId, result.session_id);
   useSessionStore.getState().markLoaded(result.session_id, modelRef);
+  if (result.fallback_reason) {
+    useSessionStore.getState().setFallbackNotice(result.session_id, result.fallback_reason);
+  }
   useUiStore.getState().openSessionTab(workspaceId, result.session_id);
   return result.session_id;
+}
+
+export async function createSession(
+  workspaceId: string,
+  title?: string,
+  vmOptions?: CreateSessionOptions,
+): Promise<string> {
+  return createSessionWith(activeHost(), workspaceId, title, vmOptions);
 }
 
 export async function selectSession(workspaceId: string, sessionId: string): Promise<void> {

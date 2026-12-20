@@ -1,5 +1,6 @@
 import { ShieldAlert } from "lucide-react";
-import { useState } from "react";
+import { useId, useState } from "react";
+import type { SessionExecution } from "../../generated/protocol";
 import { Select, type SelectOption } from "../../ui/Select";
 import type { VmNetworkPreset } from "./useVmStatus";
 import { useVmGuiTemplate } from "./useVmGuiTemplate";
@@ -14,7 +15,7 @@ const PRESET_OPTIONS: SelectOption<VmNetworkPreset>[] = [
 ];
 
 export interface VmSessionChoice {
-  execution: "host" | "vm";
+  execution: SessionExecution;
   preset: VmNetworkPreset;
   rootWorkload: boolean;
   processors: number;
@@ -30,7 +31,7 @@ export interface VmSessionChoice {
 export const VCPU_OPTIONS = [1, 2, 4, 8] as const;
 
 export const defaultVmSessionChoice: VmSessionChoice = {
-  execution: "host",
+  execution: "vm",
   preset: "default",
   rootWorkload: true,
   processors: 2,
@@ -40,9 +41,20 @@ export const defaultVmSessionChoice: VmSessionChoice = {
   gui: false,
 };
 
+/** Dựng giá trị mặc định của form tạo phiên theo `HostSettings.default_execution` (mặc định `vm`). */
+export function defaultSessionChoiceFor(
+  defaultExecution?: SessionExecution,
+): VmSessionChoice {
+  return {
+    ...defaultVmSessionChoice,
+    execution: defaultExecution ?? "vm",
+  };
+}
+
 /**
- * Trường chọn thực thi khi tạo phiên (G6 đợt V3). Gắn ở màn hình chào
- * (Welcome, placement="welcome"); các nút tạo nhanh khác giữ mặc định host.
+ * Trường chọn môi trường chạy khi tạo phiên (G7 P7a · Q-G7-09).
+ * Mặc định chọn Máy ảo dùng chung (`execution = vm`); có lựa chọn "Host tự động"
+ * (`execution = host`, `host_permission_mode = auto`) cho tác vụ cần Windows.
  */
 export function VmSessionFields({
   value,
@@ -51,26 +63,61 @@ export function VmSessionFields({
   value: VmSessionChoice;
   onChange: (next: VmSessionChoice) => void;
 }) {
-  const [open, setOpen] = useState(false);
+  const [showAdvanced, setShowAdvanced] = useState(false);
+  const groupName = useId();
+  const isVm = value.execution === "vm";
   return (
-    <div className={`vm-fields${open ? " is-open" : ""}`}>
-      <label className="vm-toggle-row">
-        <input
-          type="checkbox"
-          checked={open}
-          onChange={(e) => {
-            setOpen(e.target.checked);
-            onChange({
-              ...value,
-              execution: e.target.checked ? "vm" : "host",
-            });
-          }}
-        />
-        <span>{vmText.executionVm}</span>
-      </label>
-      {open ? (
-        <div className="vm-fields-card">
-          <VmSpecFields value={value} onChange={onChange} />
+    <div
+      className={`vm-fields${isVm ? " is-open" : ""}`}
+      role="radiogroup"
+      aria-label={vmText.executionLabel}
+      data-testid="session-execution-picker"
+    >
+      <div className="vm-mode-picker">
+        <label className={`vm-mode-option${isVm ? " is-selected" : ""}`}>
+          <input
+            type="radio"
+            name={groupName}
+            value="vm"
+            data-testid="session-execution-vm"
+            checked={isVm}
+            onChange={() => onChange({ ...value, execution: "vm" })}
+          />
+          <span className="vm-mode-option-copy">
+            <strong>{vmText.executionVmDefault}</strong>
+            <span>{vmText.executionVmHint}</span>
+          </span>
+        </label>
+        <label className={`vm-mode-option${!isVm ? " is-selected" : ""}`}>
+          <input
+            type="radio"
+            name={groupName}
+            value="host"
+            data-testid="session-execution-host"
+            checked={!isVm}
+            onChange={() => onChange({ ...value, execution: "host" })}
+          />
+          <span className="vm-mode-option-copy">
+            <strong>{vmText.executionHostAuto}</strong>
+            <span>{vmText.executionHostAutoHint}</span>
+          </span>
+        </label>
+      </div>
+      {isVm ? (
+        <div className="vm-advanced-wrap">
+          <button
+            type="button"
+            className="ghost small vm-advanced-toggle"
+            aria-expanded={showAdvanced}
+            onClick={() => setShowAdvanced((open) => !open)}
+          >
+            {vmText.vmAdvancedToggle}
+          </button>
+          {showAdvanced ? (
+            <div className="vm-fields-card">
+              <VmSpecFields value={value} onChange={onChange} />
+            </div>
+          ) : null}
         </div>
       ) : null}
     </div>

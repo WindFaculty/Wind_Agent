@@ -7,6 +7,7 @@ import type {
   HostPermissionMode,
   SafetyBackend,
   SafetyJudgeSettings,
+  SessionExecution,
   StorageMode,
 } from "../../generated/protocol";
 import { vi } from "../../i18n/vi";
@@ -65,7 +66,7 @@ const safetyDefaults = {
   api_deadline_ms: 8000,
 };
 
-type GeneralDraft = Partial<Pick<HostSettings, "host_permission_mode" | "safety_judge" | "max_steps" | "command_timeout_s" | "worktree_check_command">> & {
+type GeneralDraft = Partial<Pick<HostSettings, "default_execution" | "host_permission_mode" | "safety_judge" | "max_steps" | "command_timeout_s" | "worktree_check_command">> & {
   external_agents?: ExternalAgentSetting[];
   acp_agents?: AcpDraft;
 };
@@ -144,6 +145,7 @@ export function SettingsView({ workspaceId }: { workspaceId?: string }) {
   const disabled = useDisabledKeys();
   const judge = { ...safetyDefaults, ...settings.safety_judge, ...draft.safety_judge };
   const judgeBackend: SafetyBackend = judge.backend ?? "local";
+  const defaultExecution: SessionExecution = draft.default_execution ?? settings.default_execution ?? "vm";
   const permissionMode = draft.host_permission_mode ?? settings.host_permission_mode ?? "auto";
   const maxSteps = draft.max_steps ?? settings.max_steps;
   const commandTimeout = draft.command_timeout_s ?? settings.command_timeout_s;
@@ -323,6 +325,7 @@ export function SettingsView({ workspaceId }: { workspaceId?: string }) {
             className="ghost small"
             onClick={() => {
               setDraft({
+                default_execution: "vm",
                 host_permission_mode: "auto",
                 safety_judge: safetyDefaults,
                 max_steps: DEFAULT_HOST_SETTINGS.max_steps,
@@ -428,6 +431,18 @@ export function SettingsView({ workspaceId }: { workspaceId?: string }) {
       <section className="panel" data-testid="host-safety">
         <h2>{vi.safety.title}</h2>
         <div className="settings-fields">
+          <label>
+            <span>{vi.settings.defaultExecution}</span>
+            <Select<SessionExecution>
+              value={defaultExecution}
+              options={[
+                { value: "vm", label: vi.settings.defaultExecutionVm },
+                { value: "host", label: vi.settings.defaultExecutionHost },
+              ]}
+              onChange={(next) => patch({ default_execution: next })}
+            />
+            <span className="muted">{vi.settings.defaultExecutionHint}</span>
+          </label>
           <label>
             <span>{vi.safety.mode}</span>
             <Select<HostPermissionMode>

@@ -165,6 +165,8 @@ export interface SessionRecord {
   loadError?: string;
   /** `true` khi phiên chạy trong máy ảo dùng chung (G7 P5). */
   sharedVm?: boolean;
+  /** Thông báo tiếng Việt khi tạo phiên máy ảo bị rơi về host auto (REQ-G7-012). */
+  fallbackNotice?: string;
   /** True while a history page is replayed; timing fields stay unset then. */
   replaying?: boolean;
 }
@@ -175,6 +177,8 @@ export type HistoryLoader = (beforeSeq?: number) => Promise<SessionLoadResult>;
 export interface SessionStoreState {
   sessions: Record<string, SessionRecord>;
   markLoaded(sessionId: string, modelRef?: ModelRef): void;
+  setFallbackNotice(sessionId: string, notice: string): void;
+  clearFallbackNotice(sessionId: string): void;
   ingest(sessionId: string, seq: number, update: SessionUpdate, load?: SessionLoader): void;
   loadHistory(sessionId: string, load: HistoryLoader, includePlanning?: boolean): Promise<void>;
   loadMore(sessionId: string, load: HistoryLoader): Promise<void>;
@@ -1099,6 +1103,32 @@ export function createSessionStore() {
             sessions[id] = next;
           }
           return { sessions };
+        });
+      },
+
+      setFallbackNotice(sessionId, notice) {
+        set((state) => {
+          const current = state.sessions[sessionId] ?? emptySession(sessionId);
+          return {
+            sessions: {
+              ...state.sessions,
+              [sessionId]: { ...current, fallbackNotice: notice },
+            },
+          };
+        });
+      },
+
+      clearFallbackNotice(sessionId) {
+        set((state) => {
+          const current = state.sessions[sessionId];
+          if (!current || current.fallbackNotice === undefined) return {};
+          const { fallbackNotice: _removed, ...rest } = current;
+          return {
+            sessions: {
+              ...state.sessions,
+              [sessionId]: rest,
+            },
+          };
         });
       },
     };

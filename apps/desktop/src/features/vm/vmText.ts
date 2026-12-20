@@ -82,9 +82,16 @@ export const vmText = {
   conflictsTitle: "Xung đột đồng bộ — chọn bản giữ lại",
   guestNote:
     "Agent có toàn quyền trong máy ảo; thay đổi chỉ về workspace thật khi bạn bấm Nhập. Khóa API không nằm trong máy ảo.",
-  // Trường chọn khi tạo phiên
+  // Trường chọn khi tạo phiên (G7 P7a · Q-G7-09)
+  executionLabel: "Môi trường chạy phiên",
+  executionVmDefault: "Máy ảo dùng chung (mặc định)",
+  executionVmHint: "Toàn quyền trong guest Linux qua proxy dùng chung; thay đổi về workspace qua ChangeSet.",
   executionHost: "Chạy trên host (sandbox hiện tại)",
+  executionHostAuto: "Host tự động",
+  executionHostAutoHint: "Chạy trực tiếp trên Windows (Tauri, MSVC, PowerShell) với bộ phán xét an toàn tự động.",
   executionVm: "Chạy trong máy ảo (toàn quyền trong guest)",
+  vmAdvancedToggle: "Tùy chỉnh thông số máy ảo",
+  fallbackDismiss: "Đóng thông báo",
   rootWorkload: "Bật root trong guest cho phiên này",
   rootWorkloadHint:
     "Cần gói nvx biến thể đã vá (tools/vm-patch). Root vẫn bị giam trong máy ảo.",

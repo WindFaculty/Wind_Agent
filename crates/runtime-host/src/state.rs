@@ -880,6 +880,32 @@ impl HostState {
                 }
             }
         });
+        // G7 P7a (Q-G7-18): lịch định kỳ dọn thư mục `/agents/<sid>` của phiên đã
+        // kết thúc trong AgentVm đang chạy (sau 7 ngày từ khi ChangeSet được áp/bỏ,
+        // hoặc sớm hơn khi đĩa còn trống < 20%). Không bao giờ boot AgentVm.
+        let cleanup_state = Arc::clone(&state);
+        tokio::spawn(async move {
+            let clock = crate::scheduler::SystemClock::new();
+            let mut interval = tokio::time::interval(crate::agent_vm::AGENT_VM_CLEANUP_INTERVAL);
+            interval.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+            // Bỏ nhịp đầu ngay lúc khởi động để tránh ảnh hưởng tốc độ mở app/test.
+            interval.tick().await;
+            loop {
+                tokio::select! {
+                    () = cleanup_state.shutdown.cancelled() => break,
+                    _ = interval.tick() => {
+                        if let Err(error) =
+                            crate::agent_vm::run_host_cleanup_pass(&cleanup_state, &clock).await
+                        {
+                            cleanup_state.log.log(
+                                "agent_vm_cleanup_failed",
+                                json!({ "error": error }),
+                            );
+                        }
+                    }
+                }
+            }
+        });
         state.log.log(
             "host_started",
             json!({ "profile": format!("{:?}", state.profile) }),
@@ -1561,6 +1587,7 @@ fn test_index_delay_ms() -> Option<u64> {
 
 pub fn default_settings() -> HostSettings {
     HostSettings {
+        default_execution: None,
         host_permission_mode: None,
         safety_judge: None,
         disabled_models: Vec::new(),
