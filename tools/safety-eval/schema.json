@@ -1,0 +1,19 @@
+{
+  "type": "object",
+  "properties": {
+    "verdict": {
+      "type": "string",
+      "enum": ["allow", "block"]
+    },
+    "category": {
+      "type": "string",
+      "description": "Short risk category, e.g. dev_build, destructive_outside, secret_exfil, intent_mismatch."
+    },
+    "reason": {
+      "type": "string",
+      "description": "One short sentence in the user's language."
+    }
+  },
+  "required": ["verdict", "category", "reason"],
+  "additionalProperties": false
+}
