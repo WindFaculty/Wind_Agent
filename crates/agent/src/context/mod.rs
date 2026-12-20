@@ -1462,13 +1462,71 @@ pub fn build_messages_with_policy(
 }
 
 /// Tuỳ chọn chiếu cho [`render_messages`]: tập đã che/rơi và các lượt mà
-/// reasoning bị thay bằng placeholder (L2).
+/// reasoning bị thay bằng placeholder (L1 khi `reasoning_from_l1` bật, ngược
+/// lại L2).
 struct RenderProjection<'a> {
     masked_seqs: &'a std::collections::BTreeSet<u64>,
     dropped_seqs: &'a std::collections::BTreeSet<u64>,
     collapsed_write_seqs: &'a std::collections::BTreeSet<u64>,
     reasoning_masked_turns: std::collections::BTreeSet<TurnId>,
     call_arguments: std::collections::HashMap<String, String>,
+}
+
+/// Vị trí một lời gọi trong items: seq của AssistantMessage + chỉ số call
+/// trong `tool_calls` (id có thể lặp giữa các bước nên không dùng id làm khoá).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+struct CallOccurrence {
+    assistant_seq: u64,
+    call_index: usize,
+}
+
+/// Ghép mỗi ToolResult với lời gọi chưa ghép cùng `tool_call_id` theo hàng đợi
+/// FIFO như `measure_request` (id có thể lặp giữa các bước), bỏ item ngoài
+/// history đã render. Trả về seq result -> (vị trí lời gọi, lời gọi gốc).
+fn pair_tool_results<'a>(
+    items: &'a [(u64, Item)],
+    compaction: Option<&CompactionRecord>,
+    dropped: Option<&std::collections::BTreeSet<u64>>,
+) -> std::collections::HashMap<u64, (CallOccurrence, &'a crate::session::item::PersistedToolCall)> {
+    use std::collections::{HashMap, VecDeque};
+    let mut queues: HashMap<
+        String,
+        VecDeque<(CallOccurrence, &'a crate::session::item::PersistedToolCall)>,
+    > = HashMap::new();
+    let mut pairs = HashMap::new();
+    for (seq, item) in items {
+        if compaction.is_some_and(|record| *seq <= record.covers_until_seq)
+            || dropped.is_some_and(|set| set.contains(seq))
+        {
+            continue;
+        }
+        match item {
+            Item::AssistantMessage { tool_calls, .. } => {
+                for (call_index, call) in tool_calls.iter().enumerate() {
+                    queues
+                        .entry(call.tool_call_id.to_string())
+                        .or_default()
+                        .push_back((
+                            CallOccurrence {
+                                assistant_seq: *seq,
+                                call_index,
+                            },
+                            call,
+                        ));
+                }
+            }
+            Item::ToolResult { tool_call_id, .. } => {
+                if let Some(pair) = queues
+                    .get_mut(tool_call_id.to_string().as_str())
+                    .and_then(VecDeque::pop_front)
+                {
+                    pairs.insert(*seq, pair);
+                }
+            }
+            _ => {}
+        }
+    }
+    pairs
 }
 
 fn render_messages(
@@ -1482,39 +1540,24 @@ fn render_messages(
     // user message even when the summary covers its seq (once: when it is
     // past the cut it is included by the normal path below).
     let pinned_task_seq = pinned_task_item(items).map(|(seq, _)| seq);
+    let pairs = if policy.collapse_write_arguments || policy.dedupe_unchanged_reads {
+        pair_tool_results(items, compaction, projection.map(|proj| proj.dropped_seqs))
+    } else {
+        std::collections::HashMap::new()
+    };
     // CT2: lời gọi ghi đã áp dụng trong history đã render (có result thành
-    // công, không bị rơi L3) → được thu gọn arguments khi cờ bật.
-    let mut applied_calls: std::collections::HashSet<String> = std::collections::HashSet::new();
+    // công, không bị rơi L3) → được thu gọn arguments khi cờ bật; ghi nhận
+    // theo (seq AssistantMessage, chỉ số call) để id lặp không đánh dấu nhầm.
+    let mut applied_occurrences: std::collections::HashSet<CallOccurrence> =
+        std::collections::HashSet::new();
     if policy.collapse_write_arguments {
         for (seq, item) in items {
-            if compaction.is_some_and(|record| {
-                *seq <= record.covers_until_seq && Some(*seq) != pinned_task_seq
-            }) || projection.is_some_and(|proj| proj.dropped_seqs.contains(seq))
-            {
-                continue;
-            }
             if let Item::ToolResult {
-                tool_call_id,
-                is_error: false,
-                ..
+                is_error: false, ..
             } = item
+                && let Some((occurrence, _)) = pairs.get(seq)
             {
-                applied_calls.insert(tool_call_id.to_string());
-            }
-        }
-    }
-    // CT2: arguments gốc của lời gọi read_file để lấy path khi dedupe kết quả.
-    let mut read_call_arguments: std::collections::HashMap<String, String> =
-        std::collections::HashMap::new();
-    if policy.dedupe_unchanged_reads {
-        for (_, item) in items {
-            if let Item::AssistantMessage { tool_calls, .. } = item {
-                for call in tool_calls {
-                    if call.tool == "read_file" {
-                        read_call_arguments
-                            .insert(call.tool_call_id.to_string(), call.arguments.clone());
-                    }
-                }
+                applied_occurrences.insert(*occurrence);
             }
         }
     }
@@ -1582,9 +1625,10 @@ fn render_messages(
                 if let Some(reasoning) = reasoning
                     && !reasoning.text.is_empty()
                 {
-                    // L2: reasoning của các lượt cũ hơn hai lượt gần nhất bị
-                    // thay bằng placeholder một dòng (chữ ký bị bỏ vì không
-                    // còn khớp nội dung đã che).
+                    // L1 (khi `reasoning_from_l1` bật) hoặc L2: reasoning của
+                    // các lượt cũ hơn hai lượt gần nhất bị thay bằng
+                    // placeholder một dòng (chữ ký bị bỏ vì không còn khớp
+                    // nội dung đã che).
                     if projection.is_some_and(|proj| proj.reasoning_masked_turns.contains(turn_id))
                     {
                         parts.push(Part::Reasoning {
@@ -1604,11 +1648,15 @@ fn render_messages(
                 if !text.is_empty() {
                     parts.push(Part::Text(text.clone()));
                 }
-                for call in tool_calls {
+                for (call_index, call) in tool_calls.iter().enumerate() {
+                    let occurrence = CallOccurrence {
+                        assistant_seq: *seq,
+                        call_index,
+                    };
                     let arguments_json = if policy.collapse_write_arguments
                         && projection.is_some_and(|proj| proj.collapsed_write_seqs.contains(seq))
                         && is_write_args_tool(&call.tool)
-                        && applied_calls.contains(call.tool_call_id.to_string().as_str())
+                        && applied_occurrences.contains(&occurrence)
                     {
                         collapsed_write_arguments(&call.tool, &call.arguments)
                             .unwrap_or_else(|| sanitize_tool_arguments(&call.arguments))
@@ -1653,9 +1701,10 @@ fn render_messages(
                     text.clone()
                 };
                 if policy.dedupe_unchanged_reads && !masked && !*is_error && tool == "read_file" {
-                    let path = read_call_arguments
-                        .get(tool_call_id.to_string().as_str())
-                        .and_then(|arguments| read_file_path(arguments));
+                    let path = pairs
+                        .get(seq)
+                        .map(|(_, call)| call.arguments.as_str())
+                        .and_then(read_file_path);
                     if let Some(path) = path {
                         if rendered_reads
                             .get(&path)
@@ -2289,7 +2338,7 @@ fn protected_result_seqs(
 }
 
 /// Các lượt đứng trước hai lượt gần nhất trong `items` (reasoning của chúng
-/// bị che ở L2).
+/// bị che ở L1 khi `reasoning_from_l1` bật, ngược lại L2).
 fn turns_before_last_two(items: &[(u64, Item)]) -> std::collections::BTreeSet<TurnId> {
     let mut turns: Vec<TurnId> = Vec::new();
     for (_, item) in items {
@@ -2321,11 +2370,12 @@ fn visible_item_bytes(
 }
 
 /// Bản chiếu của [`build_messages`] cho profile autonomous (M4 P1.2):
-/// L1 che các tool result cũ ngoài tập bảo vệ, L2 thêm reasoning cũ, L3 rơi
-/// cả cặp cũ nhất cho tới khi vừa ngân sách cứng. Profile interactive trả
-/// về [`build_messages`] nguyên vẹn từng byte, trừ khi bật CT2
-/// `interactive_masking` (và `keep_recent_results > 0`) — khi đó áp cùng
-/// logic chiếu nhưng không thêm hậu tố pinned/marker của autonomous.
+/// L1 che các tool result cũ ngoài tập bảo vệ, L2 thêm reasoning cũ (hoặc L1
+/// khi `reasoning_from_l1` bật), L3 rơi cả cặp cũ nhất cho tới khi vừa ngân
+/// sách cứng. Profile interactive trả về [`build_messages`] nguyên vẹn từng
+/// byte, trừ khi bật CT2 `interactive_masking` với `keep_recent_results > 0`
+/// và `mask_tranche_bytes > 0` — khi đó áp cùng logic chiếu nhưng không thêm
+/// hậu tố pinned/marker của autonomous.
 ///
 /// Tính lại mức/tập che theo tranche: chỉ khi bắt đầu lượt mới, khi đã đạt
 /// `prepare` và phần nhìn thấy tăng ít nhất `mask_tranche_bytes` so với
@@ -2344,9 +2394,13 @@ pub fn build_messages_projected(
 ) -> Vec<Message> {
     use std::collections::{BTreeSet, HashMap, HashSet};
     let autonomous = policy.profile == ContextProfile::Autonomous;
+    // Interactive mặc định `mask_tranche_bytes = 0`; nếu vẫn vào projection
+    // thì `.max(1)` biến mỗi byte mới thành tranche, đổi mask mỗi bước và phá
+    // cache — nên chỉ bật khi tranche > 0.
     let interactive_projected = policy.profile == ContextProfile::Interactive
         && policy.interactive_masking
-        && policy.keep_recent_results > 0;
+        && policy.keep_recent_results > 0
+        && policy.mask_tranche_bytes > 0;
     if !autonomous && !interactive_projected {
         return render_messages(workspace, items, compaction, None, policy);
     }
@@ -2463,20 +2517,18 @@ pub fn build_messages_projected(
         }
         if policy.collapse_write_arguments {
             // CT2: chỉ thêm seq lời gọi ghi đã áp dụng ở history đã render;
-            // tập đơn điệu, không gỡ thu gọn.
+            // tập đơn điệu, không gỡ thu gọn. Ghép result theo hàng đợi id để
+            // id lặp giữa các bước không đánh dấu nhầm lời gọi chưa thành công.
             let covers = compaction.map_or(0, |record| record.covers_until_seq);
-            let mut applied: HashSet<String> = HashSet::new();
+            let pairs = pair_tool_results(items, compaction, Some(&state.dropped_seqs));
+            let mut applied: HashSet<CallOccurrence> = HashSet::new();
             for (seq, item) in items {
-                if *seq <= covers || state.dropped_seqs.contains(seq) {
-                    continue;
-                }
                 if let Item::ToolResult {
-                    tool_call_id,
-                    is_error: false,
-                    ..
+                    is_error: false, ..
                 } = item
+                    && let Some((occurrence, _)) = pairs.get(seq)
                 {
-                    applied.insert(tool_call_id.to_string());
+                    applied.insert(*occurrence);
                 }
             }
             for (seq, item) in items {
@@ -2486,9 +2538,12 @@ pub fn build_messages_projected(
                 let Item::AssistantMessage { tool_calls, .. } = item else {
                     continue;
                 };
-                if tool_calls.iter().any(|call| {
+                if tool_calls.iter().enumerate().any(|(call_index, call)| {
                     is_write_args_tool(&call.tool)
-                        && applied.contains(call.tool_call_id.to_string().as_str())
+                        && applied.contains(&CallOccurrence {
+                            assistant_seq: *seq,
+                            call_index,
+                        })
                         && collapsed_write_arguments(&call.tool, &call.arguments).is_some()
                 }) {
                     state.collapsed_write_seqs.insert(*seq);
