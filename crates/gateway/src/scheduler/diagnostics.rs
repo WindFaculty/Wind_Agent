@@ -147,12 +147,14 @@ impl Inner {
         model_id: Option<&ModelId>,
         detail: impl Into<String>,
     ) {
+        let raw_detail: String = detail.into();
+        let (detail, _) = windagent_protocol::redaction::redact_secrets(&raw_detail);
         let event = DiagnosticEvent {
             ts_ms: unix_ms(),
             kind: kind.to_string(),
             provider_id: provider_id.map(|id| id.as_str().to_string()),
             model_id: model_id.map(|id| id.as_str().to_string()),
-            detail: detail.into(),
+            detail,
         };
         let mut events = self
             .diagnostic_events

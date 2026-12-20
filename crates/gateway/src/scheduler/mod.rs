@@ -800,7 +800,11 @@ impl Gateway {
             .catalog
             .write()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
-        catalog.upsert_provider(provider)?;
+        if self.inner.allow_insecure_http {
+            catalog.upsert_provider_unchecked(provider)?;
+        } else {
+            catalog.upsert_provider(provider)?;
+        }
         drop(catalog);
         self.inner
             .clients

@@ -237,6 +237,12 @@ impl ModelCatalog {
                 // Built-in providers are fixed.
                 continue;
             }
+            if !crate::providers::is_secure_base_url(&provider.base_url) {
+                return Err(CatalogError::Invalid(format!(
+                    "provider {} has an insecure base URL",
+                    provider.id
+                )));
+            }
             custom_providers.insert(provider.id.clone(), provider.clone());
             providers.insert(provider.id.clone(), provider);
         }
@@ -408,7 +414,23 @@ impl ModelCatalog {
     }
 
     /// Inserts or updates a custom provider and persists the user file.
-    pub fn upsert_provider(&mut self, mut provider: Provider) -> Result<(), CatalogError> {
+    pub fn upsert_provider(&mut self, provider: Provider) -> Result<(), CatalogError> {
+        if !crate::providers::is_secure_base_url(&provider.base_url) {
+            return Err(CatalogError::Invalid(format!(
+                "provider {} has an insecure base URL",
+                provider.id
+            )));
+        }
+        self.upsert_provider_unchecked(provider)
+    }
+
+    /// Same as [`Self::upsert_provider`] without the HTTPS/loopback check; only
+    /// the gateway's explicit `allow_insecure_http` override (guest-runtime
+    /// lease) may call this.
+    pub(crate) fn upsert_provider_unchecked(
+        &mut self,
+        mut provider: Provider,
+    ) -> Result<(), CatalogError> {
         if Provider::builtins()
             .iter()
             .any(|builtin| builtin.id == provider.id)

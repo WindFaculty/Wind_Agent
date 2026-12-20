@@ -282,9 +282,10 @@ fn map_close_error(code: u16, reason: &str) -> GatewayError {
         return GatewayError::Auth;
     }
     if code == 1008 {
+        let (clean, _) = windagent_protocol::redaction::redact_secrets(reason);
         return GatewayError::Client {
             status: 400,
-            body: reason.to_string(),
+            body: clean,
         };
     }
     if code == 1011 || code == 1013 {
