@@ -649,6 +649,7 @@ impl SessionActor {
         if let Some(company_context) = company_context {
             session.set_company_context(company_context);
         }
+        crate::safety::install(&session, &state);
         apply_user_rules(&session, &settings);
         state.mcp.wire_session(&session).await;
         if kind == SessionKind::Main {
@@ -745,6 +746,7 @@ impl SessionActor {
                 })
                 .await;
         }
+        crate::safety::install(&session, &state);
         apply_user_rules(&session, &settings);
         state.mcp.wire_session(&session).await;
         if session.kind().is_ok_and(|kind| kind == SessionKind::Main) {

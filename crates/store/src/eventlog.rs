@@ -246,6 +246,22 @@ pub struct TodoUpdated {
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct SafetyVerdict {
+    pub turn_id: TurnId,
+    pub tool_call_id: ToolCallId,
+    pub tool: String,
+    pub summary: String,
+    pub verdict: windagent_protocol::v3::VerdictKind,
+    pub category: String,
+    pub reason: String,
+    pub backend: windagent_protocol::v3::SafetyBackend,
+    pub model: String,
+    pub latency_ms: u64,
+    pub cached: bool,
+    pub fail_closed: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct RoutingDecided {
     pub turn_id: TurnId,
     pub chosen: ModelRef,
@@ -457,6 +473,7 @@ pub enum StoredEvent {
     CompactionStarted(CompactionStarted),
     Compaction(Compaction),
     TodoUpdated(TodoUpdated),
+    SafetyVerdict(SafetyVerdict),
     RoutingDecided(RoutingDecided),
     BrowserStep(BrowserStep),
     ModeChanged(ModeChanged),
@@ -495,6 +512,7 @@ impl StoredEvent {
             Self::CompactionStarted(_) => "compaction_started",
             Self::Compaction(_) => "compaction",
             Self::TodoUpdated(_) => "todo_updated",
+            Self::SafetyVerdict(_) => "safety_verdict",
             Self::RoutingDecided(_) => "routing_decided",
             Self::BrowserStep(_) => "browser_step",
             Self::ModeChanged(_) => "mode_changed",
@@ -557,6 +575,7 @@ impl StoredEvent {
             }
             "compaction" => parse_payload::<Compaction>(&payload).map(Self::Compaction),
             "todo_updated" => parse_payload::<TodoUpdated>(&payload).map(Self::TodoUpdated),
+            "safety_verdict" => parse_payload::<SafetyVerdict>(&payload).map(Self::SafetyVerdict),
             "routing_decided" => {
                 parse_payload::<RoutingDecided>(&payload).map(Self::RoutingDecided)
             }
@@ -607,6 +626,7 @@ impl StoredEvent {
             Self::CompactionStarted(payload) => serde_json::to_value(payload)?,
             Self::Compaction(payload) => serde_json::to_value(payload)?,
             Self::TodoUpdated(payload) => serde_json::to_value(payload)?,
+            Self::SafetyVerdict(payload) => serde_json::to_value(payload)?,
             Self::RoutingDecided(payload) => serde_json::to_value(payload)?,
             Self::BrowserStep(payload) => serde_json::to_value(payload)?,
             Self::ModeChanged(payload) => serde_json::to_value(payload)?,
@@ -629,6 +649,7 @@ impl StoredEvent {
             Self::TurnState(payload) => Some(&payload.turn_id),
             Self::ChangeSetRecorded(payload) => payload.turn_id.as_ref(),
             Self::ModelCallFinished(payload) => Some(&payload.turn_id),
+            Self::SafetyVerdict(payload) => Some(&payload.turn_id),
             Self::RoutingDecided(payload) => Some(&payload.turn_id),
             Self::CheckpointCreated(payload) => Some(&payload.turn_id),
             _ => None,

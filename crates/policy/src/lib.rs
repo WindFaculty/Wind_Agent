@@ -33,7 +33,7 @@ pub use action::{
 };
 pub use command::{
     Classification, CommandContext, CommandMatch, DYNAMIC_COMMAND_REASON, SandboxBackend, classify,
-    expand_statements, sandbox_backend,
+    expand_statements, is_read_only_command, sandbox_backend,
 };
 pub use decision::{Decision, McpApprovalKey, Rules, evaluate, matches_submit_keyword};
 pub use net::{IpClass, classify_ip};
