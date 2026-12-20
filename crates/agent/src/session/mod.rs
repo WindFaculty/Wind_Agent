@@ -1824,6 +1824,7 @@ impl Session {
             model_id,
             workspace_instructions: crate::prompt::workspace_instructions(self.workspace()),
             company_context: self.company_context().map(|ctx| ctx.text.clone()),
+            max_company_context_bytes: policy.max_company_context_bytes,
             memory_segment,
             skills_catalog,
             mode_instructions: crate::prompt::mode_instructions_with_guest(
@@ -1949,7 +1950,7 @@ impl Session {
             .map_err(|error| SessionError::Internal(error.to_string()));
         }
         let (system, messages) = self.main_request_prefix(items, previous, turn_id)?;
-        let item_bytes = |item: &Item| item.context_bytes_with_workspace(self.workspace());
+        let item_bytes = |item: &Item| item.context_bytes_with_workspace(self.workspace(), &policy);
         let tail_bytes: u64 = items
             .iter()
             .filter(|(seq, item)| {
@@ -3952,7 +3953,8 @@ impl Session {
         let context_bytes = if matches!(item, Item::Error { .. }) {
             0
         } else {
-            item.context_bytes_with_workspace(self.workspace())
+            let policy = self.context_policy().unwrap_or_default();
+            item.context_bytes_with_workspace(self.workspace(), &policy)
         };
         let _guard = self.emit_lock.lock().await;
         let seq = self
@@ -4017,7 +4019,10 @@ impl Session {
             content: content.clone(),
             system,
         };
-        let bytes = item.context_bytes_with_workspace(self.workspace());
+        let bytes = {
+            let policy = self.context_policy().unwrap_or_default();
+            item.context_bytes_with_workspace(self.workspace(), &policy)
+        };
         let _guard = self.emit_lock.lock().await;
         let seq = self
             .append_locked(

@@ -63,14 +63,17 @@ fn pair(seq: u64, id: &str, tool: &str, args: &str, result: &str) -> Vec<(u64, I
     ]
 }
 
-/// Messages trước hậu tố ephemeral (pinned ở "## Pinned state", rồi
-/// `<workflow>` theo CT-7 từ M4 P4.3).
+/// Messages trước hậu tố ephemeral (pinned ở "## Pinned state", context
+/// marker "Context: ~…", rồi `<workflow>` theo CT-7 từ M4 P4.3).
 fn history_messages(request_messages: &[Message]) -> Vec<Message> {
     request_messages
         .iter()
         .filter(|message| {
             !message.parts.iter().any(|part| {
-                matches!(part, Part::Text(text) if text.starts_with("## Pinned state") || text.starts_with("<workflow"))
+                matches!(part, Part::Text(text)
+                    if text.starts_with("## Pinned state")
+                        || text.starts_with("Context: ~")
+                        || text.starts_with("<workflow"))
             })
         })
         .cloned()
@@ -319,7 +322,8 @@ async fn file_content_block_counts_toward_the_estimate() {
         }],
         system: false,
     };
-    let with_workspace = item.context_bytes_with_workspace(&fixture.workspace);
+    let with_workspace =
+        item.context_bytes_with_workspace(&fixture.workspace, &ContextPolicy::default());
     assert!(
         with_workspace >= 5_000,
         "File block phải tính nội dung đã render, được {with_workspace}"

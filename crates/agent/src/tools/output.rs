@@ -28,6 +28,9 @@ const FAILURE_PATTERNS: &[&str] = &[
 ];
 /// Chừa chỗ cho dòng dấu cắt khi tính ngân sách body.
 const MARKER_RESERVE: usize = 128;
+/// Marker một lần thay cho các dòng lỗi đã được nêu trong khối `failures:`
+/// (CT1, khi bật dedupe).
+const DEDUPED_FAILURES_MARKER: &str = "[... dòng lỗi đã nêu ở trên ...]";
 
 /// Kết quả định hình kèm số liệu cho `ToolOutcome.summary` (M4 CT-6).
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -417,6 +420,10 @@ fn artifact_hint(hash: &str, total_bytes: u64) -> String {
 ///
 /// `total_bytes` là tổng byte thô để ghi ở dòng trạng thái và dấu lược
 /// (đường host truyền tổng của tầng exec; đường VM truyền tổng hai luồng).
+///
+/// `dedupe_failures` (CT1, cờ `ContextPolicy.dedupe_run_errors`): khi có
+/// khối `failures:`, loại khỏi thân output các dòng trùng nguyên văn (sau
+/// trim) với dòng đã liệt kê, chèn một marker ngắn một lần thay chỗ đó.
 #[must_use]
 #[allow(clippy::too_many_arguments)]
 pub fn shape_output(
@@ -429,6 +436,7 @@ pub fn shape_output(
     total_bytes: u64,
     artifact: Option<&str>,
     limit: usize,
+    dedupe_failures: bool,
 ) -> ShapedOutput {
     let stdout_text = strip_ansi(&String::from_utf8_lossy(stdout)).into_owned();
     let stderr_text = strip_ansi(&String::from_utf8_lossy(stderr)).into_owned();
@@ -505,6 +513,30 @@ pub fn shape_output(
     } else {
         body.push_str(&stdout_text);
         body.push_str(&stderr_text);
+    }
+
+    if dedupe_failures && !failures.is_empty() {
+        let listed: std::collections::HashSet<&str> =
+            failures.iter().map(|line| line.trim()).collect();
+        let mut deduped = String::with_capacity(body.len());
+        let mut marker_written = false;
+        for line in body.split_inclusive('\n') {
+            let content = line.strip_suffix('\n').unwrap_or(line);
+            let content = content.strip_suffix('\r').unwrap_or(content);
+            if listed.contains(content.trim()) {
+                if !marker_written {
+                    if !deduped.is_empty() && !deduped.ends_with('\n') {
+                        deduped.push('\n');
+                    }
+                    deduped.push_str(DEDUPED_FAILURES_MARKER);
+                    deduped.push('\n');
+                    marker_written = true;
+                }
+                continue;
+            }
+            deduped.push_str(line);
+        }
+        body = deduped;
     }
 
     let exit_code = exit.map(i64::from);
@@ -606,6 +638,7 @@ mod tests {
             total,
             artifact,
             limit,
+            true,
         )
     }
 
@@ -653,6 +686,7 @@ mod tests {
             total,
             Some(HASH),
             DEFAULT_LIMIT,
+            true,
         );
         assert!(
             shaped.text.starts_with("exit code: 1; 42.3s; "),
@@ -759,6 +793,7 @@ mod tests {
             30,
             None,
             4096,
+            true,
         );
         let lines: Vec<&str> = shaped.text.lines().collect();
         assert_eq!(lines[0], "exit code: 2; 1.0s; 30 byte");
@@ -856,6 +891,7 @@ mod tests {
             8,
             None,
             4096,
+            true,
         );
         assert_eq!(
             shaped.text.lines().next(),
@@ -863,5 +899,69 @@ mod tests {
         );
         assert_eq!(shaped.exit_code, None);
         assert!(shaped.text.contains("partial"));
+    }
+
+    #[test]
+    fn dedupes_body_error_lines_listed_in_failures_block() {
+        let stdout = "start\n\
+                      error: alpha failed\n\
+                      keep this context line\n\
+                      error: beta failed\n\
+                      tail line\n";
+        let shaped = vm_shape(Some(1), false, stdout.as_bytes(), b"", None, 4096);
+        let (header, body) = shaped
+            .text
+            .split_once("--- output ---\n")
+            .expect("sections");
+        assert_eq!(
+            header.matches("error: alpha failed").count(),
+            1,
+            "khối failures: nêu lỗi đúng một lần:\n{header}"
+        );
+        assert_eq!(
+            header.matches("error: beta failed").count(),
+            1,
+            "khối failures: nêu lỗi đúng một lần:\n{header}"
+        );
+        assert!(
+            body.contains("start")
+                && body.contains("keep this context line")
+                && body.contains("tail line"),
+            "giữ nguyên các dòng khác:\n{body}"
+        );
+        assert!(
+            !body.contains("error: alpha failed") && !body.contains("error: beta failed"),
+            "thân output không lặp lại dòng đã nêu:\n{body}"
+        );
+        assert_eq!(
+            body.matches(DEDUPED_FAILURES_MARKER).count(),
+            1,
+            "marker một lần:\n{body}"
+        );
+
+        // Tắt cờ: thân output giữ nguyên dòng lỗi như trước.
+        let total = stdout.len() as u64;
+        let suffix = format!("; 0.0s; {total} byte");
+        let disabled = shape_output(
+            Some(1),
+            false,
+            &suffix,
+            "shell: sh\nsandbox: vm\n",
+            stdout.as_bytes(),
+            b"",
+            total,
+            None,
+            4096,
+            false,
+        );
+        let (_, body) = disabled
+            .text
+            .split_once("--- output ---\n")
+            .expect("sections");
+        assert!(
+            body.contains("error: alpha failed") && body.contains("error: beta failed"),
+            "{body}"
+        );
+        assert!(!body.contains(DEDUPED_FAILURES_MARKER), "{body}");
     }
 }

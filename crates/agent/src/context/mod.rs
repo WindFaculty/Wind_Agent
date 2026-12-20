@@ -133,6 +133,16 @@ impl Thresholds {
 /// (`HostSettings.context`), re-export để code agent dùng một đường.
 pub use windagent_protocol::v3::ContextProfile;
 
+/// Trần byte mặc định cho phần đính kèm tệp của người dùng sau khi render
+/// (`ContextPolicy.max_attachment_bytes`; 0 = tắt trần).
+pub const DEFAULT_MAX_ATTACHMENT_BYTES: u64 = 16 * 1024;
+/// Trần byte mặc định cho một ghi chú hệ thống (`Item::Note`) khi render
+/// (`ContextPolicy.max_note_bytes`; 0 = tắt trần).
+pub const DEFAULT_MAX_NOTE_BYTES: u64 = 8 * 1024;
+/// Trần byte mặc định cho `company_context` trong system prompt
+/// (`ContextPolicy.max_company_context_bytes`; 0 = tắt trần).
+pub const DEFAULT_MAX_COMPANY_CONTEXT_BYTES: u64 = 8 * 1024;
+
 /// Chính sách ngữ cảnh đã resolve cho một phiên (M4 CT-2, type-only ở P0.1;
 /// resolution thuộc P1.1).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -146,6 +156,21 @@ pub struct ContextPolicy {
     pub repo_map_tokens: u64,
     pub tail_verbatim_tokens: u64,
     pub system_budget_bytes: Option<u64>,
+    /// CT1: trần byte cho một file đính kèm của người dùng sau khi render;
+    /// 0 = tắt trần. Mặc định 16 KiB.
+    pub max_attachment_bytes: u64,
+    /// CT1: trần byte cho text một `Item::Note` khi render; 0 = tắt trần.
+    /// Mặc định 8 KiB.
+    pub max_note_bytes: u64,
+    /// CT1: trần byte cho `company_context` trong system prompt; 0 = tắt.
+    /// Mặc định 8 KiB.
+    pub max_company_context_bytes: u64,
+    /// CT1: bỏ các dòng lỗi trùng khối `failures:` khỏi thân output
+    /// `run_command`. Mặc định bật.
+    pub dedupe_run_errors: bool,
+    /// CT1: bỏ `### Task` khỏi pinned suffix autonomous khi task gốc vẫn
+    /// đang hiển thị trong history. Mặc định bật.
+    pub dedupe_pinned: bool,
 }
 
 impl Default for ContextPolicy {
@@ -160,6 +185,11 @@ impl Default for ContextPolicy {
             repo_map_tokens: 0,
             tail_verbatim_tokens: 0,
             system_budget_bytes: None,
+            max_attachment_bytes: DEFAULT_MAX_ATTACHMENT_BYTES,
+            max_note_bytes: DEFAULT_MAX_NOTE_BYTES,
+            max_company_context_bytes: DEFAULT_MAX_COMPANY_CONTEXT_BYTES,
+            dedupe_run_errors: true,
+            dedupe_pinned: true,
         }
     }
 }
@@ -173,6 +203,46 @@ pub const CONTEXT_KEEP_RESULTS_ENV: &str = "WINDAGENT_CONTEXT_KEEP_RESULTS";
 pub const CONTEXT_MASK_TRANCHE_BYTES_ENV: &str = "WINDAGENT_CONTEXT_MASK_TRANCHE_BYTES";
 pub const CONTEXT_REPO_MAP_TOKENS_ENV: &str = "WINDAGENT_CONTEXT_REPO_MAP_TOKENS";
 pub const CONTEXT_SYSTEM_BUDGET_BYTES_ENV: &str = "WINDAGENT_CONTEXT_SYSTEM_BUDGET_BYTES";
+pub const CONTEXT_MAX_ATTACHMENT_BYTES_ENV: &str = "WINDAGENT_CONTEXT_MAX_ATTACHMENT_BYTES";
+pub const CONTEXT_MAX_NOTE_BYTES_ENV: &str = "WINDAGENT_CONTEXT_MAX_NOTE_BYTES";
+pub const CONTEXT_MAX_COMPANY_CONTEXT_BYTES_ENV: &str =
+    "WINDAGENT_CONTEXT_MAX_COMPANY_CONTEXT_BYTES";
+pub const CONTEXT_DEDUPE_RUN_ERRORS_ENV: &str = "WINDAGENT_CONTEXT_DEDUPE_RUN_ERRORS";
+pub const CONTEXT_DEDUPE_PINNED_ENV: &str = "WINDAGENT_CONTEXT_DEDUPE_PINNED";
+
+fn env_flag(raw: &str) -> Option<bool> {
+    match raw.trim().to_ascii_lowercase().as_str() {
+        "1" | "true" | "yes" | "on" => Some(true),
+        "0" | "false" | "no" | "off" => Some(false),
+        _ => None,
+    }
+}
+
+/// Overlay các cờ CT1 của policy từ env. Tách khỏi [`overlay_context_env`]
+/// vì `ContextSettings` thuộc protocol (không đổi); các trần này chỉ sống ở
+/// policy nên env áp thẳng lên policy đã resolve.
+fn overlay_policy_env(policy: &mut ContextPolicy, get: impl Fn(&str) -> Option<String>) {
+    let number = |name: &str| get(name).and_then(|raw| raw.trim().parse::<u64>().ok());
+    if let Some(value) = number(CONTEXT_MAX_ATTACHMENT_BYTES_ENV) {
+        policy.max_attachment_bytes = value;
+    }
+    if let Some(value) = number(CONTEXT_MAX_NOTE_BYTES_ENV) {
+        policy.max_note_bytes = value;
+    }
+    if let Some(value) = number(CONTEXT_MAX_COMPANY_CONTEXT_BYTES_ENV) {
+        policy.max_company_context_bytes = value;
+    }
+    if let Some(raw) = get(CONTEXT_DEDUPE_RUN_ERRORS_ENV)
+        && let Some(flag) = env_flag(&raw)
+    {
+        policy.dedupe_run_errors = flag;
+    }
+    if let Some(raw) = get(CONTEXT_DEDUPE_PINNED_ENV)
+        && let Some(flag) = env_flag(&raw)
+    {
+        policy.dedupe_pinned = flag;
+    }
+}
 
 fn overlay_context_env(
     settings: Option<&ContextSettings>,
@@ -275,6 +345,11 @@ impl ContextPolicy {
             } else {
                 None
             }),
+            max_attachment_bytes: DEFAULT_MAX_ATTACHMENT_BYTES,
+            max_note_bytes: DEFAULT_MAX_NOTE_BYTES,
+            max_company_context_bytes: DEFAULT_MAX_COMPANY_CONTEXT_BYTES,
+            dedupe_run_errors: true,
+            dedupe_pinned: true,
         };
         let thresholds = Thresholds::for_policy(window, Some(&policy));
         policy.prepare = Some(thresholds.prepare);
@@ -292,7 +367,9 @@ impl ContextPolicy {
         window: u64,
     ) -> Self {
         let effective = overlay_context_env(settings, |name| std::env::var(name).ok());
-        Self::from_settings(Some(&effective), mode, window)
+        let mut policy = Self::from_settings(Some(&effective), mode, window);
+        overlay_policy_env(&mut policy, |name| std::env::var(name).ok());
+        policy
     }
 }
 
@@ -1244,7 +1321,25 @@ pub fn build_messages(
     items: &[(u64, Item)],
     compaction: Option<&CompactionRecord>,
 ) -> Vec<Message> {
-    render_messages(workspace, items, compaction, None)
+    render_messages(
+        workspace,
+        items,
+        compaction,
+        None,
+        &ContextPolicy::default(),
+    )
+}
+
+/// Như [`build_messages`] nhưng áp các trần CT1 theo policy của phiên (file
+/// đính kèm, ghi chú hệ thống) cho cả đường interactive.
+#[must_use]
+pub fn build_messages_with_policy(
+    workspace: &Workspace,
+    items: &[(u64, Item)],
+    compaction: Option<&CompactionRecord>,
+    policy: &ContextPolicy,
+) -> Vec<Message> {
+    render_messages(workspace, items, compaction, None, policy)
 }
 
 /// Tuỳ chọn chiếu cho [`render_messages`]: tập đã che/rơi và các lượt mà
@@ -1261,6 +1356,7 @@ fn render_messages(
     items: &[(u64, Item)],
     compaction: Option<&CompactionRecord>,
     projection: Option<&RenderProjection<'_>>,
+    policy: &ContextPolicy,
 ) -> Vec<Message> {
     // Brief K: the pinned task survives compaction — keep that exact first
     // user message even when the summary covers its seq (once: when it is
@@ -1300,9 +1396,12 @@ fn render_messages(
                     .iter()
                     .map(|block| match block {
                         ContentBlock::Text { text } => Part::Text(text.clone()),
-                        ContentBlock::File { path, range } => {
-                            Part::Text(render_file(workspace, path.as_str(), *range))
-                        }
+                        ContentBlock::File { path, range } => Part::Text(render_file(
+                            workspace,
+                            path.as_str(),
+                            *range,
+                            policy.max_attachment_bytes,
+                        )),
                     })
                     .collect();
                 messages.push(Message {
@@ -1394,7 +1493,7 @@ fn render_messages(
             }
             Item::Note { text, .. } => messages.push(Message {
                 role: Role::User,
-                parts: vec![Part::Text(format!("[ghi chú hệ thống] {text}"))],
+                parts: vec![Part::Text(render_note(text, policy.max_note_bytes))],
             }),
             Item::Compaction { .. } | Item::Error { .. } => {}
         }
@@ -1934,6 +2033,7 @@ fn visible_item_bytes(
     workspace: &Workspace,
     items: &[(u64, Item)],
     compaction: Option<&CompactionRecord>,
+    policy: &ContextPolicy,
 ) -> u64 {
     let pinned_task_seq = pinned_task_item(items).map(|(seq, _)| seq);
     items
@@ -1943,7 +2043,7 @@ fn visible_item_bytes(
                 && (!compaction.is_some_and(|record| *seq <= record.covers_until_seq)
                     || Some(*seq) == pinned_task_seq)
         })
-        .map(|(_, item)| item.context_bytes_with_workspace(workspace))
+        .map(|(_, item)| item.context_bytes_with_workspace(workspace, policy))
         .sum()
 }
 
@@ -1969,10 +2069,10 @@ pub fn build_messages_projected(
 ) -> Vec<Message> {
     use std::collections::{BTreeSet, HashMap};
     if policy.profile != ContextProfile::Autonomous {
-        return build_messages(workspace, items, compaction);
+        return render_messages(workspace, items, compaction, None, policy);
     }
     let thresholds = policy_thresholds(policy);
-    let approx_bytes = visible_item_bytes(workspace, items, compaction);
+    let approx_bytes = visible_item_bytes(workspace, items, compaction, policy);
     let new_turn = state.turn_id.as_ref() != Some(current_turn);
     let tranche_due = estimated_tokens >= thresholds.prepare
         && approx_bytes.saturating_sub(state.tranche_bytes) >= policy.mask_tranche_bytes.max(1);
@@ -2018,7 +2118,7 @@ pub fn build_messages_projected(
                 .masked_seqs
                 .iter()
                 .filter_map(|seq| items.iter().find(|(candidate, _)| candidate == seq))
-                .map(|(_, item)| item.context_bytes_with_workspace(workspace))
+                .map(|(_, item)| item.context_bytes_with_workspace(workspace, policy))
                 .sum();
             if state.level == ProjectionLevel::L3 {
                 // Rơi cả cặp cũ nhất trước (assistant không có text + mọi
@@ -2064,7 +2164,7 @@ pub fn build_messages_projected(
                     {
                         continue;
                     }
-                    let pair_bytes = item.context_bytes_with_workspace(workspace)
+                    let pair_bytes = item.context_bytes_with_workspace(workspace, policy)
                         + pair_results
                             .iter()
                             .filter_map(|result_seq| {
@@ -2072,7 +2172,7 @@ pub fn build_messages_projected(
                                     .iter()
                                     .find(|(candidate, _)| candidate == result_seq)
                                     .map(|(_, result_item)| {
-                                        result_item.context_bytes_with_workspace(workspace)
+                                        result_item.context_bytes_with_workspace(workspace, policy)
                                     })
                             })
                             .sum::<u64>();
@@ -2105,11 +2205,20 @@ pub fn build_messages_projected(
         reasoning_masked_turns,
         call_arguments,
     };
-    let mut messages = render_messages(workspace, items, compaction, Some(&projection));
+    let mut messages = render_messages(workspace, items, compaction, Some(&projection), policy);
 
     // Hậu tố ephemeral CT-7: pinned state trước (budget/final-step do loop
     // thêm sau). Chỉ render khi có nội dung để phiên nhỏ giữ nguyên vẹn.
-    let pinned = pinned_state(items);
+    let mut pinned = pinned_state(items);
+    // CT1: khi message task gốc vẫn hiển thị trong history (chưa bị
+    // compaction phủ), bỏ `### Task` khỏi suffix pinned để không lặp lại.
+    if policy.dedupe_pinned
+        && let Some(task_seq) = pinned.task_seq
+        && compaction.is_none_or(|record| task_seq > record.covers_until_seq)
+    {
+        pinned.task = None;
+        pinned.task_seq = None;
+    }
     let dropped_results = items
         .iter()
         .filter(|(seq, item)| {
@@ -2138,14 +2247,64 @@ pub fn build_messages_projected(
     messages
 }
 
-fn render_file(
+/// Cắt head+tail `text` trong ngân sách `max_bytes` byte, chèn một marker do
+/// caller cung cấp giữa hai đầu. Marker nhận số byte bị lược thật; độ dài
+/// marker được chừa chỗ theo số byte tối đa nên kết quả không vượt `max_bytes`
+/// (trừ khi `max_bytes` không đủ chỗ cho riêng marker, khi đó cắt cứng).
+pub(crate) fn cap_head_tail_bytes(
+    text: &str,
+    max_bytes: usize,
+    marker: impl Fn(usize) -> String,
+) -> String {
+    if text.len() <= max_bytes {
+        return text.to_string();
+    }
+    let reserved = marker(text.len());
+    let overhead = reserved.len().saturating_add(2);
+    if max_bytes <= overhead {
+        return crate::tools::truncate_bytes(text, max_bytes).0;
+    }
+    let budget = max_bytes - overhead;
+    let head_budget = budget / 2;
+    let tail_budget = budget - head_budget;
+    let mut head_end = head_budget.min(text.len());
+    while head_end > 0 && !text.is_char_boundary(head_end) {
+        head_end -= 1;
+    }
+    let mut tail_start = text.len().saturating_sub(tail_budget);
+    while tail_start < text.len() && !text.is_char_boundary(tail_start) {
+        tail_start += 1;
+    }
+    if tail_start < head_end {
+        tail_start = head_end;
+    }
+    let omitted = tail_start - head_end;
+    let actual = marker(omitted);
+    format!("{}\n{actual}\n{}", &text[..head_end], &text[tail_start..])
+}
+
+fn render_note(text: &str, max_note_bytes: u64) -> String {
+    let max = usize::try_from(max_note_bytes).unwrap_or(usize::MAX);
+    if max > 0 && text.len() > max {
+        let capped = cap_head_tail_bytes(text, max, |omitted| {
+            format!("[ghi chú đã lược bớt {omitted} byte; bản đầy đủ còn trong lịch sử phiên]")
+        });
+        format!("[ghi chú hệ thống] {capped}")
+    } else {
+        format!("[ghi chú hệ thống] {text}")
+    }
+}
+
+/// Tách phần đọc tệp khỏi bước render để cả `render_file` và ước lượng byte
+/// (`rendered_file_len`) dùng cùng một nguồn.
+fn read_file_text_or_placeholder(
     workspace: &Workspace,
     path: &str,
     range: Option<windagent_protocol::v3::LineRange>,
-) -> String {
+) -> Result<String, String> {
     let resolved = match paths::resolve(workspace, path, None) {
         Ok(resolved) => resolved,
-        Err(error) => return format!("[không đọc được tệp {path}: {error}]"),
+        Err(error) => return Err(format!("[không đọc được tệp {path}: {error}]")),
     };
     let result = match range {
         Some(range) => read_text_range(
@@ -2163,15 +2322,157 @@ fn render_file(
         None => read_text(workspace, &resolved),
     };
     match result {
-        Ok(ReadResult::Text(read)) => {
-            format!(
-                "<untrusted source=\"user:file\" path=\"{}\">\n{}\n</untrusted>",
-                path.replace('"', "&quot;"),
-                crate::tools::escape_untrusted_close(&read.text)
-            )
+        Ok(ReadResult::Text(read)) => Ok(read.text),
+        Ok(ReadResult::Binary(_)) => Err(format!("[tệp nhị phân {path}]")),
+        Err(error) => Err(format!("[không đọc được tệp {path}: {error}]")),
+    }
+}
+
+fn file_wrapper_open(path: &str) -> String {
+    format!(
+        "<untrusted source=\"user:file\" path=\"{}\">\n",
+        path.replace('"', "&quot;")
+    )
+}
+
+const FILE_WRAPPER_CLOSE: &str = "\n</untrusted>";
+
+fn file_attachment_marker(path: &str, total: usize, hash: Option<&str>, next_line: u64) -> String {
+    let path_json = serde_json::to_string(path)
+        .unwrap_or_else(|_| format!("\"{}\"", path.replace('"', "\\\"")));
+    let mut parts = vec![format!("tổng {total} byte")];
+    if let Some(hash) = hash {
+        parts.push(format!("ref={hash}"));
+        parts.push(format!("đọc đầy đủ: read_artifact {{\"ref\":\"{hash}\"}}"));
+    }
+    parts.push(format!(
+        "đọc tiếp theo dòng: read_file {{\"path\":{path_json},\"start_line\":{next_line},\"max_lines\":200}}"
+    ));
+    crate::tools::escape_untrusted_close(&format!(
+        "[... đính kèm đã lược bớt: {} ...]",
+        parts.join("; ")
+    ))
+}
+
+#[allow(clippy::too_many_arguments)]
+fn cap_file_rendered(
+    open: &str,
+    close: &str,
+    escaped: &str,
+    path: &str,
+    range: Option<windagent_protocol::v3::LineRange>,
+    total: usize,
+    hash: Option<&str>,
+    max_bytes: usize,
+) -> String {
+    let base_line = range.map_or(1, |range| range.start_line.get());
+    let max_line = base_line
+        .saturating_add(u64::try_from(escaped.matches('\n').count()).unwrap_or(u64::MAX))
+        .saturating_add(1);
+    let reserved = file_attachment_marker(path, total, hash, max_line);
+    let overhead = open.len() + close.len() + reserved.len() + 2;
+    if max_bytes < open.len() + close.len() {
+        return format!("{open}{close}");
+    }
+    let budget = max_bytes.saturating_sub(overhead);
+    let head_budget = budget / 2;
+    let tail_budget = budget - head_budget;
+    let mut head_end = head_budget.min(escaped.len());
+    while head_end > 0 && !escaped.is_char_boundary(head_end) {
+        head_end -= 1;
+    }
+    let mut tail_start = escaped.len().saturating_sub(tail_budget);
+    while tail_start < escaped.len() && !escaped.is_char_boundary(tail_start) {
+        tail_start += 1;
+    }
+    if tail_start < head_end {
+        tail_start = head_end;
+    }
+    let head = &escaped[..head_end];
+    let tail = &escaped[tail_start..];
+    let next_line =
+        base_line.saturating_add(u64::try_from(head.matches('\n').count()).unwrap_or(u64::MAX));
+    let marker = file_attachment_marker(path, total, hash, next_line);
+    format!("{open}{head}\n{marker}\n{tail}{close}")
+}
+
+fn render_file_text(
+    workspace: &Workspace,
+    path: &str,
+    range: Option<windagent_protocol::v3::LineRange>,
+    raw_text: &str,
+    max_attachment_bytes: u64,
+) -> String {
+    let open = file_wrapper_open(path);
+    let escaped = crate::tools::escape_untrusted_close(raw_text);
+    let rendered = format!("{open}{escaped}{FILE_WRAPPER_CLOSE}");
+    let max = usize::try_from(max_attachment_bytes).unwrap_or(usize::MAX);
+    if max == 0 || rendered.len() <= max {
+        return rendered;
+    }
+    let hash = workspace
+        .objects()
+        .put_bytes(rendered.as_bytes())
+        .ok()
+        .map(|hash| hash.as_str().to_string());
+    cap_file_rendered(
+        &open,
+        FILE_WRAPPER_CLOSE,
+        &escaped,
+        path,
+        range,
+        rendered.len(),
+        hash.as_deref(),
+        max,
+    )
+}
+
+fn render_file(
+    workspace: &Workspace,
+    path: &str,
+    range: Option<windagent_protocol::v3::LineRange>,
+    max_attachment_bytes: u64,
+) -> String {
+    match read_file_text_or_placeholder(workspace, path, range) {
+        Ok(raw_text) => render_file_text(workspace, path, range, &raw_text, max_attachment_bytes),
+        Err(rendered) => rendered,
+    }
+}
+
+/// Độ dài byte của nội dung `render_file` sẽ sinh ra (kể cả wrapper và trần
+/// CT1), không ghi CAS: dùng cho ước lượng `context_bytes_with_workspace`.
+pub(crate) fn rendered_file_len(
+    workspace: &Workspace,
+    path: &str,
+    range: Option<windagent_protocol::v3::LineRange>,
+    max_attachment_bytes: u64,
+) -> usize {
+    match read_file_text_or_placeholder(workspace, path, range) {
+        Ok(raw_text) => {
+            let open = file_wrapper_open(path);
+            let escaped = crate::tools::escape_untrusted_close(&raw_text);
+            let total = open.len() + escaped.len() + FILE_WRAPPER_CLOSE.len();
+            let max = usize::try_from(max_attachment_bytes).unwrap_or(usize::MAX);
+            if max == 0 || total <= max {
+                total
+            } else {
+                // Hash thật luôn dài 64 ký tự hex nên marker dựng với hash giả
+                // cùng độ dài cho kết quả đúng bằng độ dài thật.
+                let dummy = "0".repeat(64);
+                cap_file_rendered(
+                    &open,
+                    FILE_WRAPPER_CLOSE,
+                    &escaped,
+                    path,
+                    range,
+                    total,
+                    Some(&dummy),
+                    max,
+                )
+                .len()
+            }
         }
-        Ok(ReadResult::Binary(_)) => format!("[tệp nhị phân {path}]"),
-        Err(error) => format!("[không đọc được tệp {path}: {error}]"),
+        Err(rendered) => rendered.len(),
     }
 }
 
@@ -2702,6 +3003,11 @@ mod spec_tests {
             repo_map_tokens: 0,
             tail_verbatim_tokens: 0,
             system_budget_bytes: None,
+            max_attachment_bytes: DEFAULT_MAX_ATTACHMENT_BYTES,
+            max_note_bytes: DEFAULT_MAX_NOTE_BYTES,
+            max_company_context_bytes: DEFAULT_MAX_COMPANY_CONTEXT_BYTES,
+            dedupe_run_errors: true,
+            dedupe_pinned: true,
         }
     }
 
@@ -2857,6 +3163,49 @@ mod spec_tests {
     }
 
     #[test]
+    fn ct1_caps_default_well_and_env_overrides_the_policy() {
+        let defaults = ContextPolicy::default();
+        assert_eq!(defaults.max_attachment_bytes, 16 * 1024);
+        assert_eq!(defaults.max_note_bytes, 8 * 1024);
+        assert_eq!(defaults.max_company_context_bytes, 8 * 1024);
+        assert!(defaults.dedupe_run_errors);
+        assert!(defaults.dedupe_pinned);
+        assert_eq!(defaults, raw_policy(ContextProfile::Auto));
+
+        let resolved = ContextPolicy::from_settings(None, SessionMode::Normal, 1_048_576);
+        assert_eq!(resolved.max_attachment_bytes, 16 * 1024);
+        assert_eq!(resolved.max_note_bytes, 8 * 1024);
+        assert_eq!(resolved.max_company_context_bytes, 8 * 1024);
+        assert!(resolved.dedupe_run_errors);
+        assert!(resolved.dedupe_pinned);
+
+        let get = |name: &str| match name {
+            "WINDAGENT_CONTEXT_MAX_ATTACHMENT_BYTES" => Some("0".to_string()),
+            "WINDAGENT_CONTEXT_MAX_NOTE_BYTES" => Some("1024".to_string()),
+            "WINDAGENT_CONTEXT_MAX_COMPANY_CONTEXT_BYTES" => Some("2048".to_string()),
+            "WINDAGENT_CONTEXT_DEDUPE_RUN_ERRORS" => Some("0".to_string()),
+            "WINDAGENT_CONTEXT_DEDUPE_PINNED" => Some("false".to_string()),
+            _ => None,
+        };
+        let mut policy = resolved;
+        overlay_policy_env(&mut policy, get);
+        assert_eq!(policy.max_attachment_bytes, 0, "0 = tắt trần");
+        assert_eq!(policy.max_note_bytes, 1024);
+        assert_eq!(policy.max_company_context_bytes, 2048);
+        assert!(!policy.dedupe_run_errors);
+        assert!(!policy.dedupe_pinned);
+
+        let invalid = |name: &str| match name {
+            "WINDAGENT_CONTEXT_MAX_NOTE_BYTES" => Some("not-a-number".to_string()),
+            "WINDAGENT_CONTEXT_DEDUPE_PINNED" => Some("maybe".to_string()),
+            _ => None,
+        };
+        let mut untouched = resolved;
+        overlay_policy_env(&mut untouched, invalid);
+        assert_eq!(untouched, resolved);
+    }
+
+    #[test]
     fn token_estimate_rounds_up() {
         assert_eq!(estimate_tokens(0), 0);
         assert_eq!(estimate_tokens(1), 1);
@@ -2910,6 +3259,7 @@ mod spec_tests {
             model_id: "mock-1".to_string(),
             workspace_instructions: None,
             company_context: None,
+            max_company_context_bytes: crate::context::DEFAULT_MAX_COMPANY_CONTEXT_BYTES,
             memory_segment: Some("MEMORY_SEGMENT_TEXT".to_string()),
             skills_catalog: Some("SKILLS_SEGMENT_TEXT".to_string()),
             mode_instructions: Some("MODE_SEGMENT_TEXT".to_string()),
@@ -3604,6 +3954,7 @@ mod spec_tests {
             model_id: "mock-1".to_string(),
             workspace_instructions: Some("WS".to_string()),
             company_context: None,
+            max_company_context_bytes: crate::context::DEFAULT_MAX_COMPANY_CONTEXT_BYTES,
             memory_segment: Some("MEM".to_string()),
             skills_catalog: None,
             mode_instructions: Some("MODE".to_string()),
@@ -4034,5 +4385,233 @@ mod projection_tests {
             build_system_extra(&blank_company),
             build_system_extra(&without)
         );
+    }
+
+    fn single_part_text(message: &Message) -> String {
+        match &message.parts[0] {
+            Part::Text(text) => text.clone(),
+            other => panic!("unexpected part: {other:?}"),
+        }
+    }
+
+    fn file_user(seq: u64, path: &str) -> (u64, Item) {
+        (
+            seq,
+            Item::UserMessage {
+                item_id: windagent_protocol::v3::ItemId::new(format!("item-{seq}")),
+                turn_id: turn(),
+                content: vec![ContentBlock::File {
+                    path: path.to_string(),
+                    range: None,
+                }],
+                system: false,
+            },
+        )
+    }
+
+    #[test]
+    fn attachment_cap_is_byte_identical_below_and_spills_cas_above() {
+        let (_dir, workspace) = test_workspace();
+        let small = "dòng một\ndòng hai\n";
+        std::fs::write(workspace.root().join("small.txt"), small).expect("write small");
+        let small_items = vec![file_user(1, "small.txt")];
+        let expected_small =
+            format!("<untrusted source=\"user:file\" path=\"small.txt\">\n{small}\n</untrusted>");
+        let default_messages =
+            build_messages_with_policy(&workspace, &small_items, None, &ContextPolicy::default());
+        assert_eq!(single_part_text(&default_messages[0]), expected_small);
+        let off = ContextPolicy {
+            max_attachment_bytes: 0,
+            ..ContextPolicy::default()
+        };
+        let off_messages = build_messages_with_policy(&workspace, &small_items, None, &off);
+        assert_eq!(
+            single_part_text(&off_messages[0]),
+            expected_small,
+            "dưới trần phải byte-identical kể cả khi tắt trần"
+        );
+
+        let mut big = String::from("HEAD_LINE\n");
+        for index in 0..500 {
+            big.push_str(&format!("x{index:04} {}\n", "a".repeat(40)));
+        }
+        big.push_str("TAIL_LINE\n");
+        std::fs::write(workspace.root().join("big.txt"), &big).expect("write big");
+        let big_items = vec![file_user(1, "big.txt")];
+        let full_rendered =
+            format!("<untrusted source=\"user:file\" path=\"big.txt\">\n{big}\n</untrusted>");
+        let full_messages = build_messages_with_policy(&workspace, &big_items, None, &off);
+        assert_eq!(single_part_text(&full_messages[0]), full_rendered);
+
+        let capped = ContextPolicy {
+            max_attachment_bytes: 1024,
+            ..ContextPolicy::default()
+        };
+        let capped_messages = build_messages_with_policy(&workspace, &big_items, None, &capped);
+        let text = single_part_text(&capped_messages[0]);
+        assert!(
+            text.len() <= 1024,
+            "phải vừa trần, được {} byte",
+            text.len()
+        );
+        assert!(text.starts_with("<untrusted source=\"user:file\" path=\"big.txt\">"));
+        assert!(text.ends_with("</untrusted>"));
+        assert!(text.contains("HEAD_LINE"), "phải giữ đầu: {text}");
+        assert!(text.contains("TAIL_LINE"), "phải giữ đuôi: {text}");
+        assert!(text.contains("tổng "), "{text}");
+        assert!(text.contains("read_artifact {\"ref\":\""), "{text}");
+        assert!(
+            text.contains("read_file {\"path\":\"big.txt\",\"start_line\":"),
+            "{text}"
+        );
+        // Đọc lại đúng nội dung đầy đủ đã render từ CAS ref.
+        let ref_at = text.find("ref=").expect("ref") + "ref=".len();
+        let hash: String = text[ref_at..].chars().take(64).collect();
+        assert_eq!(hash.len(), 64);
+        let parsed = windagent_store::Sha256Hex::parse(&hash).expect("hash hợp lệ");
+        let stored = workspace.objects().get(&parsed).expect("CAS có nội dung");
+        assert_eq!(String::from_utf8(stored).expect("utf8"), full_rendered);
+        // Token ước lượng giảm.
+        assert!(estimate_tokens(text.len() as u64) < estimate_tokens(full_rendered.len() as u64));
+        // Ước lượng kích thước item tính đúng bằng bản đã render sau trần.
+        assert_eq!(
+            big_items[0]
+                .1
+                .context_bytes_with_workspace(&workspace, &capped),
+            text.len() as u64
+        );
+        assert!(
+            big_items[0]
+                .1
+                .context_bytes_with_workspace(&workspace, &capped)
+                < big_items[0]
+                    .1
+                    .context_bytes_with_workspace(&workspace, &off)
+        );
+    }
+
+    #[test]
+    fn note_render_is_capped_without_touching_the_stored_item() {
+        let (_dir, workspace) = test_workspace();
+        let short = Item::Note {
+            item_id: windagent_protocol::v3::ItemId::new("note-1"),
+            turn_id: turn(),
+            text: "xong".to_string(),
+        };
+        let messages =
+            build_messages_with_policy(&workspace, &[(1, short)], None, &ContextPolicy::default());
+        assert_eq!(single_part_text(&messages[0]), "[ghi chú hệ thống] xong");
+
+        let long = format!("HEAD_NOTE {} TAIL_NOTE", "n".repeat(20_000));
+        let note = Item::Note {
+            item_id: windagent_protocol::v3::ItemId::new("note-2"),
+            turn_id: turn(),
+            text: long.clone(),
+        };
+        let capped = ContextPolicy {
+            max_note_bytes: 1024,
+            ..ContextPolicy::default()
+        };
+        let messages = build_messages_with_policy(&workspace, &[(2, note.clone())], None, &capped);
+        let text = single_part_text(&messages[0]);
+        assert!(text.starts_with("[ghi chú hệ thống] "), "{text}");
+        assert!(text.contains("HEAD_NOTE"), "{text}");
+        assert!(text.contains("TAIL_NOTE"), "{text}");
+        assert!(
+            text.contains("[ghi chú đã lược bớt ")
+                && text.contains("byte; bản đầy đủ còn trong lịch sử phiên]"),
+            "{text}"
+        );
+        assert!(
+            text.len() <= "[ghi chú hệ thống] ".len() + 1024,
+            "phải vừa trần: {}",
+            text.len()
+        );
+        let Item::Note { text: stored, .. } = &note else {
+            unreachable!()
+        };
+        assert_eq!(stored, &long, "không sửa nội dung đã lưu trong item");
+
+        let off = ContextPolicy {
+            max_note_bytes: 0,
+            ..capped
+        };
+        let messages = build_messages_with_policy(&workspace, &[(2, note)], None, &off);
+        assert!(
+            single_part_text(&messages[0]).contains(&long),
+            "0 = tắt trần"
+        );
+    }
+
+    #[test]
+    fn pinned_suffix_omits_task_while_history_shows_it_and_keeps_it_after_compaction() {
+        let (_dir, workspace) = test_workspace();
+        let task = "TASK_MARKER làm gì đó";
+        let mut items = vec![p_user(1, task)];
+        items.extend(p_pair(
+            2,
+            "t1",
+            "todo_write",
+            "{\"items\":[{\"text\":\"bước một\",\"status\":\"in_progress\"}]}",
+            "ok",
+        ));
+        let mut state = ProjectionState::default();
+        let messages = build_messages_projected(
+            &workspace,
+            &items,
+            None,
+            &policy(),
+            &mut state,
+            1_000,
+            &turn(),
+        );
+        let suffix = single_part_text(messages.last().expect("pinned suffix"));
+        assert!(suffix.starts_with("## Pinned state"), "{suffix}");
+        assert!(suffix.contains("bước một"), "{suffix}");
+        assert!(
+            !suffix.contains("### Task") && !suffix.contains(task),
+            "task còn trong history thì không lặp ở pinned: {suffix}"
+        );
+        assert!(
+            rendered_text(&messages).contains(task),
+            "task gốc vẫn phải nằm trong history"
+        );
+
+        // Compaction đã phủ task: giữ lại ### Task trong pinned.
+        let record = CompactionRecord {
+            summary: "tóm tắt".to_string(),
+            covers_until_seq: 1,
+            tokens_before: 100,
+            tokens_after: 10,
+        };
+        let mut state = ProjectionState::default();
+        let messages = build_messages_projected(
+            &workspace,
+            &items,
+            Some(&record),
+            &policy(),
+            &mut state,
+            1_000,
+            &turn(),
+        );
+        let suffix = single_part_text(messages.last().expect("pinned suffix"));
+        assert!(suffix.contains("### Task"), "{suffix}");
+        assert!(suffix.contains(task), "{suffix}");
+
+        // Tắt cờ: hành vi cũ (task vẫn có trong pinned dù chưa compaction).
+        let mut no_dedupe = policy();
+        no_dedupe.dedupe_pinned = false;
+        let mut state = ProjectionState::default();
+        let messages = build_messages_projected(
+            &workspace,
+            &items,
+            None,
+            &no_dedupe,
+            &mut state,
+            1_000,
+            &turn(),
+        );
+        let suffix = single_part_text(messages.last().expect("pinned suffix"));
+        assert!(suffix.contains("### Task"), "{suffix}");
     }
 }
