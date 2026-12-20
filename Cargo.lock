@@ -5988,13 +5988,18 @@ dependencies = [
 name = "windagent-guest-runtime"
 version = "0.1.0"
 dependencies = [
+ "axum",
+ "futures-util",
  "reqwest 0.12.28",
  "rustls",
  "serde",
  "serde_json",
  "tempfile",
  "tokio",
+ "url",
  "windagent-agent",
+ "windagent-gateway",
+ "windagent-policy",
  "windagent-protocol",
  "windagent-store",
  "windagent-workspace",

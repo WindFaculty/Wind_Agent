@@ -227,15 +227,16 @@ impl Tool for WriteFile {
         let params: WriteFileParams =
             serde_json::from_value(args.clone()).map_err(|e| e.to_string())?;
         if vm_scratch_path(&params.path).is_some() {
-            // Trong VM, guest là ranh giới cô lập: giống run_command (Action::Other),
-            // không hỏi quyền từng tệp. Không có VM thì từ chối với hướng dẫn rõ ràng.
-            return if ctx.vm.is_some() {
+            // Trong VM hoặc guest-runtime, guest là ranh giới cô lập: giống
+            // run_command (Action::Other), không hỏi quyền từng tệp.
+            return if ctx.vm.is_some() || ctx.session.is_guest_mode() {
                 Ok(vec![Action::Other])
             } else {
                 Err(no_vm_absolute_path_error(&params.path))
             };
         }
-        if ctx.vm.is_none() && is_guest_absolute_path(&params.path) {
+        if ctx.vm.is_none() && !ctx.session.is_guest_mode() && is_guest_absolute_path(&params.path)
+        {
             return Err(no_vm_absolute_path_error(&params.path));
         }
         Ok(vec![file_action(
@@ -255,12 +256,18 @@ impl Tool for WriteFile {
                 return ToolOutcome::error(omission_error("content"));
             }
             if let Some(scratch) = vm_scratch_path(&params.path) {
+                if ctx.session.is_guest_mode() && ctx.vm.is_none() {
+                    return write_local_guest_scratch(&scratch, &params.content);
+                }
                 if ctx.vm.is_none() {
                     return ToolOutcome::error(no_vm_absolute_path_error(&params.path));
                 }
                 return write_vm_scratch(ctx, &scratch, &params.content).await;
             }
-            if ctx.vm.is_none() && is_guest_absolute_path(&params.path) {
+            if ctx.vm.is_none()
+                && !ctx.session.is_guest_mode()
+                && is_guest_absolute_path(&params.path)
+            {
                 return ToolOutcome::error(no_vm_absolute_path_error(&params.path));
             }
             if ctx.vm.is_some() && params.path.trim().starts_with('/') {
@@ -307,19 +314,38 @@ impl Tool for WriteFile {
 /// trong VM, tệp scratch chỉ ghi lại toàn bộ bằng `write_file`.
 fn check_edit_target(ctx: &ToolContext, path: &str) -> Result<(), String> {
     if vm_scratch_path(path).is_some() {
-        return if ctx.vm.is_some() {
+        return if ctx.vm.is_some() || ctx.session.is_guest_mode() {
             Err(vm_scratch_edit_error(path))
         } else {
             Err(no_vm_absolute_path_error(path))
         };
     }
-    if ctx.vm.is_none() && is_guest_absolute_path(path) {
+    if ctx.vm.is_none() && !ctx.session.is_guest_mode() && is_guest_absolute_path(path) {
         return Err(no_vm_absolute_path_error(path));
     }
     if ctx.vm.is_some() && path.trim().starts_with('/') && !path.trim().starts_with("/tmp/work") {
         return Err(vm_invalid_absolute_path_error(path.trim()));
     }
     Ok(())
+}
+
+/// Ghi tệp scratch trực tiếp trên đĩa Linux khi chạy trong guest-runtime.
+fn write_local_guest_scratch(path: &str, content: &str) -> ToolOutcome {
+    let target = std::path::Path::new(path);
+    if let Some(parent) = target.parent()
+        && let Err(error) = std::fs::create_dir_all(parent)
+    {
+        return ToolOutcome::error(format!(
+            "Không tạo được thư mục cho tệp scratch {path}: {error}"
+        ));
+    }
+    match std::fs::write(target, content) {
+        Ok(()) => ToolOutcome::ok(format!(
+            "Đã ghi tệp scratch trong máy ảo: {path} ({} byte).",
+            content.len()
+        )),
+        Err(error) => ToolOutcome::error(format!("Không ghi được tệp scratch {path}: {error}")),
+    }
 }
 
 /// Ghi tệp scratch trong guest qua backend VM; không chạm workspace/changeset.

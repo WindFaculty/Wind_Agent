@@ -1875,7 +1875,8 @@ impl Session {
             // Background sessions never mint broker tokens: the host guard
             // auto-allows the DES-G5-308 table groups (audited host-side)
             // or stops the attempt at needs_approval.
-            let mut guard_handled = safety.is_some();
+            // Phiên trong guest Linux (ADR-G7-005): `Ask` tự cho qua, `Deny` đã chặn ở trên.
+            let mut guard_handled = safety.is_some() || self.is_guest_mode();
             if let Some(guard) = self.background_guard() {
                 for ask in &asks {
                     let ask_decision = Decision::Ask {
