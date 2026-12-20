@@ -1,0 +1,319 @@
+<!doctype html>
+<html lang="vi">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="winddoc:id" content="DOC-ADR-064">
+  <meta name="winddoc:type" content="adr">
+  <meta name="winddoc:status" content="draft">
+  <meta name="winddoc:owner" content="architecture">
+  <meta name="winddoc:revision" content="1">
+  <title>ADR-G7-004 · Một máy ảo dùng chung trên tệp đĩa cố định · WindAgent V2</title>
+  <link rel="stylesheet" href="../assets/docs.css">
+</head>
+<body>
+  <a class="skip" href="#content">Chuyển đến nội dung chính</a>
+  <header class="topbar">
+    <a class="brand" href="../index.html"><span class="brand-mark" aria-hidden="true">W</span>WindAgent V2<small>Docs</small></a>
+    <!-- winddoc:sync crumbs -->
+    <nav class="crumbs" aria-label="Vị trí trang">
+      <ol>
+        <li><a href="../index.html">Tài liệu</a></li>
+        <li><a href="index.html">Quyết định kiến trúc</a></li>
+        <li aria-current="page">G7-004 · Máy ảo dùng chung</li>
+      </ol>
+    </nav>
+    <!-- /winddoc:sync crumbs -->
+    <a class="menu-link" href="#site-nav">Danh mục</a>
+  </header>
+  <div class="shell">
+    <!-- winddoc:sync nav -->
+    <nav id="site-nav" class="site-nav" aria-label="Danh mục tài liệu">
+      <h2>Bắt đầu</h2>
+      <ul>
+        <li><a href="../index.html">Trang chủ tài liệu</a></li>
+        <li><a href="../../README.html">Giới thiệu dự án</a></li>
+        <li><a href="../guides/getting-started.html">Cài đặt và chạy Dev</a></li>
+        <li><a href="../guides/build-and-release.html">Kiểm tra, build và cài đặt</a></li>
+        <li><a href="../guides/troubleshooting.html">Tra lỗi runtime probe</a></li>
+      </ul>
+      <h2>Bản đồ dự án</h2>
+      <ul>
+        <li><a href="../atlas/index.html">Tổng quan bằng sơ đồ</a></li>
+        <li><a href="../atlas/architecture.html">Kiến trúc qua sơ đồ</a></li>
+        <li><a href="../atlas/flows.html">Luồng chạy từng bước</a></li>
+        <li><a href="../atlas/traceability.html">Truy vết yêu cầu</a></li>
+        <li><a href="../atlas/tools.html">Bản tương tác và video</a></li>
+      </ul>
+      <h2>G0 · Nền tảng</h2>
+      <ul>
+        <li><a href="../G0/plan.html">Kế hoạch G0</a></li>
+        <li><a href="../G0/environment.html">Môi trường kiểm thử</a></li>
+        <li><a href="../G0/test-plan.html">Kế hoạch kiểm thử</a></li>
+        <li><a href="../G0/test-report.html">Kết quả kiểm thử</a></li>
+        <li><a href="../G0/implementation-report.html">Báo cáo triển khai</a></li>
+        <li><a href="../G0/gate.html">Quyết định exit gate</a></li>
+      </ul>
+      <h2>G1 · Kiến trúc</h2>
+      <ul>
+        <li><a href="../G1/index.html">Tổng quan G1</a></li>
+        <li><a href="../G1/system-architecture.html">Kiến trúc hệ thống</a></li>
+        <li><a href="../G1/module-charters.html">Charter 7 module</a></li>
+        <li><a href="../G1/contracts-and-ipc.html">Hợp đồng IPC và sự kiện</a></li>
+        <li><a href="../G1/security-and-requirements.html">Yêu cầu và bảo mật</a></li>
+      </ul>
+      <h2>G2 · Vertical slice</h2>
+      <ul>
+        <li><a href="../G2/implementation-report.html">Báo cáo triển khai G2</a></li>
+      </ul>
+      <h2>Sản phẩm</h2>
+      <ul>
+        <li><a href="../product/agent-workbench.html">Ứng dụng lập trình đa model</a></li>
+      </ul>
+      <h2>G3 · Kiến trúc M1</h2>
+      <ul>
+        <li><a href="../G3/index.html">Tổng quan kiến trúc M1</a></li>
+        <li><a href="../G3/system-architecture.html">Kiến trúc hệ thống M1</a></li>
+        <li><a href="../G3/modules.html">Crate và module M1</a></li>
+        <li><a href="../G3/protocol-v3.html">Protocol v3</a></li>
+        <li><a href="../G3/agent-runtime.html">Agent runtime</a></li>
+        <li><a href="../G3/workspace-and-storage.html">Workspace Engine và lưu trữ</a></li>
+        <li><a href="../G3/model-gateway.html">Model gateway</a></li>
+        <li><a href="../G3/desktop-ui.html">Giao diện desktop</a></li>
+        <li><a href="../G3/security.html">Bảo mật và quyền M1</a></li>
+        <li><a href="../G3/implementation-plan.html">Kế hoạch triển khai M1</a></li>
+        <li><a href="../G3/implementation-report.html">Báo cáo triển khai M1</a></li>
+        <li><a href="../G3/oss-research.html">Nghiên cứu OSS và câu hỏi</a></li>
+        <li><a href="../G3/poc-results.html">Kết quả PoC</a></li>
+      </ul>
+      <h2>G4 · Kiến trúc M2</h2>
+      <ul>
+        <li><a href="../G4/index.html">Tổng quan kiến trúc M2</a></li>
+        <li><a href="../G4/oss-research.html">Nghiên cứu OSS và câu hỏi M2</a></li>
+        <li><a href="../G4/poc-results.html">Kết quả PoC M2</a></li>
+        <li><a href="../G4/protocol-v3-m2.html">Bổ sung giao thức v3</a></li>
+        <li><a href="../G4/model-gateway-m2.html">Model gateway M2</a></li>
+        <li><a href="../G4/web-and-browser.html">Web search và trình duyệt</a></li>
+        <li><a href="../G4/sandbox-m2.html">Sandbox và bảo mật M2</a></li>
+        <li><a href="../G4/desktop-ui-m2.html">Giao diện desktop M2</a></li>
+        <li><a href="../G4/implementation-plan.html">Kế hoạch triển khai M2</a></li>
+        <li><a href="../G4/implementation-report.html">Báo cáo triển khai M2</a></li>
+      </ul>
+      <h2>G5 · Kiến trúc M3</h2>
+      <ul>
+        <li><a href="../G5/index.html">Tổng quan kiến trúc M3a</a></li>
+        <li><a href="../G5/oss-research.html">Nghiên cứu thị trường, OSS và câu hỏi M3</a></li>
+        <li><a href="../G5/poc-results.html">Kết quả PoC M3a</a></li>
+        <li><a href="../G5/protocol-v3-m3a.html">Bổ sung giao thức v3 cho M3a</a></li>
+        <li><a href="../G5/extensions-m3a.html">Tiến trình, skills, MCP và hooks</a></li>
+        <li><a href="../G5/agent-quality-m3a.html">Plan, memory, LSP và checkpoint</a></li>
+        <li><a href="../G5/security-m3a.html">Bảo mật M3a</a></li>
+        <li><a href="../G5/desktop-ui-m3a.html">Giao diện desktop M3a</a></li>
+        <li><a href="../G5/baseline-swebench.html">Baseline benchmark giữ năng lực</a></li>
+        <li><a href="../G5/implementation-plan.html">Kế hoạch triển khai M3a</a></li>
+        <li><a href="../G5/implementation-report.html">Báo cáo triển khai M3a</a></li>
+        <li><a href="../G5/manager-m3b.html">Agent manager, lịch chạy và ACP (M3b)</a></li>
+        <li><a href="../G5/security-ui-m3b.html">Bảo mật và giao diện M3b</a></li>
+        <li><a href="../G5/implementation-plan-m3b.html">Kế hoạch triển khai M3b</a></li>
+        <li><a href="../G5/implementation-report-m3b.html">Báo cáo triển khai M3b</a></li>
+      </ul>
+      <h2>G6 · Máy ảo agent</h2>
+      <ul>
+        <li><a href="../G6/vm-poc-plan.html">Kế hoạch PoC máy ảo agent (NVX)</a></li>
+        <li><a href="../G6/poc-results.html">Kết quả PoC máy ảo agent</a></li>
+        <li><a href="../G6/agent-in-vm-plan.html">Kế hoạch áp dụng agent trong máy ảo</a></li>
+        <li><a href="../G6/implementation-report.html">Báo cáo triển khai máy ảo agent (V1–V5)</a></li>
+        <li><a href="../G6/hotplug-display-report.html">Báo cáo cắm nóng tài nguyên và màn hình trực tiếp</a></li>
+        <li><a href="../G6/agent-vm-report.html">Báo cáo hoàn thiện agent trong máy ảo</a></li>
+      </ul>
+      <h2>G7 · Hai chế độ chạy</h2>
+      <ul>
+        <li><a href="../G7/index.html">Tổng quan kiến trúc G7</a></li>
+        <li><a href="../G7/implementation-plan.html">Kế hoạch triển khai G7</a></li>
+      </ul>
+      <h2>Agent tự chủ</h2>
+      <ul>
+        <li><a href="../roadmap/long-running-agents.html">Kế hoạch chạy nhiều ngày và tự cải thiện</a></li>
+      </ul>
+      <h2>Quyết định kiến trúc</h2>
+      <ul>
+        <li><a href="index.html">Sổ ADR</a></li>
+        <li><a href="ADR-G0-001-stack-and-monorepo.html">G0-001 · Stack và monorepo</a></li>
+        <li><a href="ADR-G0-002-profile-isolation.html">G0-002 · Cô lập profile</a></li>
+        <li><a href="ADR-G0-003-ipc-sidecar.html">G0-003 · Probe và IPC v1</a></li>
+        <li><a href="ADR-G0-004-packaging.html">G0-004 · Installer NSIS</a></li>
+        <li><a href="ADR-DOC-001-html-canonical.html">DOC-001 · HTML chuẩn tắc</a></li>
+        <li><a href="ADR-DOC-002-id-and-relations.html">DOC-002 · ID và quan hệ</a></li>
+        <li><a href="ADR-DOC-003-workspace-and-ir.html">DOC-003 · Workspace và IR</a></li>
+        <li><a href="ADR-DOC-004-local-first-artifacts.html">DOC-004 · Artifact local-first</a></li>
+        <li><a href="ADR-DOC-005-readonly-context-mcp.html">DOC-005 · Context read-only</a></li>
+        <li><a href="ADR-DOC-006-quality-gates-lifecycle.html">DOC-006 · Quality gates</a></li>
+        <li><a href="ADR-DOC-007-facts-and-generated-regions.html">DOC-007 · Lớp sự thật</a></li>
+        <li><a href="ADR-DOC-008-code-doc-linking.html">DOC-008 · Nối mã và tài liệu</a></li>
+        <li><a href="ADR-DOC-009-ai-proposals.html">DOC-009 · Đề xuất do AI viết</a></li>
+        <li><a href="ADR-DOC-010-generated-diagrams.html">DOC-010 · Sơ đồ sinh tự động</a></li>
+        <li><a href="ADR-G1-001-ipc-transport-and-lifecycle.html">G1-001 · IPC v2</a></li>
+        <li><a href="ADR-G1-002-cancellation-and-state-ownership.html">G1-002 · Hủy và trạng thái</a></li>
+        <li><a href="ADR-G1-003-policy-approval-and-credential-boundary.html">G1-003 · Phê duyệt và credential</a></li>
+        <li><a href="ADR-G3-001-protocol-v3-acp.html">G3-001 · Protocol v3 (ACP)</a></li>
+        <li><a href="ADR-G3-002-session-turn-item.html">G3-002 · Session, Turn, Item</a></li>
+        <li><a href="ADR-G3-003-event-log-sqlite.html">G3-003 · Nhật ký và chỉ mục</a></li>
+        <li><a href="ADR-G3-004-rust-model-gateway.html">G3-004 · Model gateway Rust</a></li>
+        <li><a href="ADR-G3-005-auto-permission-policy.html">G3-005 · Quyền tự động</a></li>
+        <li><a href="ADR-G3-006-workspace-engine-changeset.html">G3-006 · Workspace Engine</a></li>
+        <li><a href="ADR-G3-007-monaco-editor-csp.html">G3-007 · Monaco và CSP</a></li>
+        <li><a href="ADR-G3-008-concurrency-and-locking.html">G3-008 · Đồng thời và khóa sửa</a></li>
+        <li><a href="ADR-G3-009-schema-and-ts-types.html">G3-009 · Schema và kiểu TS</a></li>
+        <li><a href="ADR-G4-001-loopback-gateway-translation.html">G4-001 · Cổng loopback và dịch giao thức</a></li>
+        <li><a href="ADR-G4-002-routing-failover-budgets.html">G4-002 · Định tuyến, failover, ngân sách</a></li>
+        <li><a href="ADR-G4-003-local-models-auto-model.html">G4-003 · Model cục bộ và auto model</a></li>
+        <li><a href="ADR-G4-004-web-search.html">G4-004 · Web search đa backend</a></li>
+        <li><a href="ADR-G4-005-browser-control-cdp.html">G4-005 · Trình duyệt qua CDP gốc</a></li>
+        <li><a href="ADR-G4-006-command-sandbox.html">G4-006 · Sandbox cho lệnh chạy</a></li>
+        <li><a href="ADR-G4-007-desktop-shell-m2.html">G4-007 · Giao diện M2</a></li>
+        <li><a href="ADR-G5-001-host-process-substrate.html">G5-001 · Nền tiến trình do Host sở hữu</a></li>
+        <li><a href="ADR-G5-002-agent-skills.html">G5-002 · Agent Skills</a></li>
+        <li><a href="ADR-G5-003-mcp-client.html">G5-003 · Client MCP</a></li>
+        <li><a href="ADR-G5-004-hooks.html">G5-004 · Hooks</a></li>
+        <li><a href="ADR-G5-005-plan-mode-specs.html">G5-005 · Plan mode và spec</a></li>
+        <li><a href="ADR-G5-006-memory.html">G5-006 · Memory</a></li>
+        <li><a href="ADR-G5-007-lsp.html">G5-007 · LSP cho agent</a></li>
+        <li><a href="ADR-G5-008-checkpoint-rewind.html">G5-008 · Checkpoint và tua lại</a></li>
+        <li><a href="ADR-G5-009-m2-leftovers.html">G5-009 · Vết còn lại của M2</a></li>
+        <li><a href="ADR-G5-010-background-runs-scheduler.html">G5-010 · Lần chạy nền và lịch</a></li>
+        <li><a href="ADR-G5-011-acp-client-registry.html">G5-011 · Client ACP và registry</a></li>
+        <li><a href="ADR-G5-012-background-permissions-tray-shell.html">G5-012 · Quyền chạy nền, khay hệ thống</a></li>
+        <li><a href="ADR-G6-001-agent-in-microvm.html">G6-001 · Agent chạy trong microVM NVX</a></li>
+        <li><a href="ADR-G7-001-execution-modes.html">G7-001 · Hai chế độ chạy</a></li>
+        <li><a href="ADR-G7-002-safety-judge.html">G7-002 · Bộ phán xét an toàn</a></li>
+        <li><a href="ADR-G7-003-decision-provider.html">G7-003 · Decision provider</a></li>
+        <li><a href="ADR-G7-004-shared-agent-vm.html" aria-current="page">G7-004 · Máy ảo dùng chung</a></li>
+        <li><a href="ADR-G7-005-guest-agent-runtime.html">G7-005 · Runtime agent trong guest</a></li>
+      </ul>
+      <h2>WindDoc</h2>
+      <ul>
+        <li><a href="../winddoc/master-plan.html">Master plan</a></li>
+        <li><a href="../winddoc/project-intelligence.html">Nghiên cứu Project Intelligence</a></li>
+        <li><a href="../winddoc/index.html">Hồ sơ D0</a></li>
+        <li><a href="../winddoc/source-ledger.html">Source ledger</a></li>
+        <li><a href="../winddoc/candidate-lock.html">Candidate lock</a></li>
+        <li><a href="../winddoc/poc-and-fixtures.html">PoC và fixture</a></li>
+        <li><a href="../winddoc/poc-results.html">Kết quả PoC</a></li>
+        <li><a href="../winddoc/d0-review.html">Đánh giá D0</a></li>
+        <li><a href="../winddoc/d1-report.html">Báo cáo D1</a></li>
+        <li><a href="../winddoc/d1-review.html">Nghiệm thu D1</a></li>
+      </ul>
+      <h2>Đóng góp</h2>
+      <ul>
+        <li><a href="../contributing/agent-workflow.html">Quy trình agent</a></li>
+        <li><a href="../contributing/style-guide.html">Quy chuẩn tài liệu</a></li>
+        <li><a href="../contributing/template.html">Mẫu trang</a></li>
+        <li><a href="../records/index.html">Nhật ký công việc</a></li>
+        <li><a href="../records/git-local-branch.html">Tạo nhánh Git local</a></li>
+        <li><a href="../records/commit-agent-workflow.html">Commit quy trình agent</a></li>
+        <li><a href="../records/html-docs-migration.html">Chuyển tài liệu sang HTML</a></li>
+        <li><a href="../records/github-connection.html">Kết nối GitHub</a></li>
+      </ul>
+    </nav>
+    <!-- /winddoc:sync nav -->
+    <main id="content" class="main" tabindex="-1">
+      <article id="DOC-ADR-064" data-type="document" data-status="draft">
+        <header class="page-head">
+          <p class="kicker">WindAgent · G7 Architecture Decision Record</p>
+          <h1>ADR-G7-004 · Một máy ảo dùng chung trên tệp đĩa cố định</h1>
+          <p class="lede">Thay mô hình mỗi phiên một microVM bằng một AgentVm sống lâu, nằm trên một tệp đĩa ảo dung lượng cố định. Agent được nạp vào như tiến trình với quyền root, mỗi agent có thư mục và cgroup riêng. Máy ảo không khởi động lại khi nạp agent hay nâng cấp runtime.</p>
+          <!-- winddoc:sync meta -->
+          <dl class="page-meta">
+            <div><dt>Document ID</dt><dd><code>DOC-ADR-064</code></dd></div>
+            <div><dt>Loại</dt><dd>adr</dd></div>
+            <div><dt>Trạng thái</dt><dd><span class="chip" data-state="draft">Draft</span></dd></div>
+            <div><dt>Owner</dt><dd>architecture</dd></div>
+            <div><dt>Revision</dt><dd>1</dd></div>
+          </dl>
+          <!-- /winddoc:sync meta -->
+        </header>
+        <div class="prose">
+          <section id="ADR-G7-004" data-type="adr" data-status="draft">
+            <h2>Trạng thái và định danh quyết định</h2>
+            <dl class="metadata">
+              <div><dt>Decision ID</dt><dd><code>ADR-G7-004</code> (Document <code>DOC-ADR-064</code>)</dd></div>
+              <div><dt>Trạng thái</dt><dd><span class="chip" data-state="draft">Đề xuất</span> · chờ kết quả P0b</dd></div>
+              <div><dt>Phạm vi áp dụng</dt><dd><code>windagent-vm</code>, <code>windagent-guestd</code>, <code>runtime-host</code> (<code>vm.rs</code>), desktop (khung VM)</dd></div>
+            </dl>
+
+            <h3 id="context">Bối cảnh</h3>
+            <p>ADR-G6-001 cho mỗi phiên một microVM với scratch 8 GiB riêng. Chủ dự án muốn một máy ảo được cấu hình trên một khoảng đĩa xác định, trong đó agent được nạp vào và chạy mà không phải tắt bật máy ảo mỗi lần (Q-G7-02, Q-G7-03). Chủ dự án chấp nhận các agent chung quyền root và có thể ảnh hưởng nhau (Q-G7-06). G6 đã chứng minh được máy ảo sống qua lúc host khởi động lại, guestd gắn lại được, và cắm nóng RAM và vCPU.</p>
+
+            <h3 id="alternatives">Phương án đã cân nhắc</h3>
+            <div class="table-wrap" role="region" tabindex="0" aria-labelledby="cap-alt-4">
+              <table>
+                <caption id="cap-alt-4">Mô hình máy ảo</caption>
+                <thead><tr><th scope="col">Phương án</th><th scope="col">Đánh giá</th></tr></thead>
+                <tbody>
+                  <tr><th scope="row">A · Một AgentVm dùng chung, nhiều agent, root chung (chọn)</th><td>Không phải boot cho mỗi phiên. Toolchain và apt cache dùng chung. Một tệp đĩa dễ quản lý dung lượng. Cách ly giữa các agent kém hơn.</td></tr>
+                  <tr><th scope="row">B · Pool máy ảo nóng, mỗi phiên một máy</th><td>Cô lập bằng hypervisor nhưng tốn RAM và đĩa theo số phiên. Chủ dự án không chọn.</td></tr>
+                  <tr><th scope="row">C · Container cho mỗi agent trong máy ảo chung</th><td>Tách tốt hơn nhưng phức tạp hơn, và gói cài trong container không dùng chung được. Để mở nếu sau này cần.</td></tr>
+                </tbody>
+              </table>
+            </div>
+
+            <h3 id="decision">Quyết định</h3>
+            <ol>
+              <li><strong>AgentVm là đơn vị riêng</strong>, có <code>VmId</code> tách khỏi <code>SessionId</code>, và mỗi phiên được gán vào một máy ảo. Mặc định chỉ có một AgentVm tên <code>default</code>. Chủ dự án có thể tạo thêm máy ảo khi cần cô lập mạnh.</li>
+              <li><strong>Đĩa:</strong> <code>Root_Agent\vms\&lt;vm&gt;\disk.img</code> là ext4, kích thước cố định (mặc định 32 GiB), tạo dưới dạng tệp thưa. Kích thước chỉ đổi khi chủ dự án ra lệnh (dừng máy ảo, nới, boot lại). Không share thư mục nào của host vào guest.</li>
+              <li><strong>Bố cục guest:</strong> <code>/agents/&lt;phiên&gt;/{work,home,tmp,journal}</code> cho từng phiên; <code>/opt/windagent</code> chứa binary runtime theo phiên bản; toolchain và apt cache dùng chung. Image nền có root và toolchain theo Q-G7-17, kèm snapshot để khôi phục.</li>
+              <li><strong>Nạp agent:</strong> guestd khởi động <code>guest-runtime</code> cho phiên, chạy bằng root trong cgroup <code>/windagent/&lt;phiên&gt;</code> để đo CPU, RAM và I/O và để kill cả nhóm. Không giới hạn cứng theo phiên, trừ khi chủ dự án đặt.</li>
+              <li><strong>Admission và dung lượng:</strong> từ chối phiên mới khi đĩa còn trống dưới 15 % hoặc RAM guest không đủ. Báo dung lượng theo phiên. Dọn thư mục phiên theo Q-G7-18. Khi đầy đĩa (ENOSPC), các phiên đang chạy nhận lỗi rõ ràng và UI hiện cảnh báo.</li>
+              <li><strong>Tài nguyên mặc định:</strong> 2 vCPU, 4 GiB RAM; cắm nóng như G6, chỉnh trong UI.</li>
+              <li><strong>Vòng đời:</strong> máy ảo khởi động khi có phiên <code>vm</code> đầu tiên và sống qua lúc app hoặc runtime-host khởi động lại. Chỉ dừng khi chủ dự án ra lệnh, hoặc khi đã rảnh quá thời gian cấu hình (mặc định tắt). Mạng giữ mặc định G6: Internet mở, LAN chặn, host loopback chỉ mở cổng gateway.</li>
+            </ol>
+
+            <h3 id="consequences">Hệ quả</h3>
+            <ul>
+              <li><strong>Tích cực:</strong> phiên mới bắt đầu ngay, không phải boot. Gói đã cài dùng lại được. Dung lượng nằm gọn trong một tệp.</li>
+              <li><strong>Chi phí:</strong> phải viết lại phần quản lý theo phiên của <code>windagent-vm</code> và giữ khả năng đọc bản ghi cũ cho đến P7.</li>
+              <li><strong>Rủi ro:</strong> một agent root có thể làm hỏng toolchain chung, kill tiến trình của agent khác hoặc làm đầy đĩa. Giảm bằng snapshot image nền, cgroup, admission và máy ảo thứ hai.</li>
+            </ul>
+
+            <h3 id="affected-ids">ID bị ảnh hưởng</h3>
+            <ul>
+              <li><a data-ref="ADR-G6-001" href="ADR-G6-001-agent-in-microvm.html#ADR-G6-001">ADR-G6-001</a>: thay các quyết định 1 (mỗi phiên một VM), 2 (thư mục share) và 3 (scratch theo phiên). Giữ quyết định 4 (mạng), 5 (root) và 7 (giám sát).</li>
+              <li><a data-ref="REQ-G7-007" href="../G7/index.html#REQ-G7-007">REQ-G7-007</a>, <a data-ref="REQ-G7-008" href="../G7/index.html#REQ-G7-008">REQ-G7-008</a>, <a data-ref="REQ-G7-013" href="../G7/index.html#REQ-G7-013">REQ-G7-013</a>.</li>
+            </ul>
+
+            <h3 id="revisit-rollback">Điều kiện xem xét lại và rollback</h3>
+            <ul>
+              <li><strong>Xem xét lại</strong> nếu các agent thường xuyên phá nhau, khi đó chuyển sang phương án C hoặc B; hoặc nếu ext4 trên tệp thưa có vấn đề về độ bền khi máy ngủ.</li>
+              <li><strong>Rollback:</strong> đường mỗi phiên một VM của G6 vẫn còn cho đến P7.</li>
+            </ul>
+          </section>
+        </div>
+        <!-- winddoc:sync pager -->
+        <nav class="pager" aria-label="Trang trước và sau">
+          <a class="prev" href="ADR-G7-003-decision-provider.html"><span>← Trước</span>G7-003 · Decision provider</a>
+          <a class="next" href="ADR-G7-005-guest-agent-runtime.html"><span>Tiếp →</span>G7-005 · Runtime agent trong guest</a>
+        </nav>
+        <footer class="doc-foot"><code>DOC-ADR-064</code> · rev 1 · Nguồn: <code>docs/adr/ADR-G7-004-shared-agent-vm.html</code> · Khung trang sinh bởi <code>winddoc sync</code></footer>
+        <!-- /winddoc:sync pager -->
+      </article>
+    </main>
+    <!-- winddoc:sync toc -->
+    <aside class="toc" aria-labelledby="toc-title">
+      <h2 id="toc-title">Trên trang này</h2>
+      <ul>
+        <li><a href="#ADR-G7-004">Trạng thái và định danh quyết định</a>
+          <ul>
+            <li><a href="#context">Bối cảnh</a></li>
+            <li><a href="#alternatives">Phương án đã cân nhắc</a></li>
+            <li><a href="#decision">Quyết định</a></li>
+            <li><a href="#consequences">Hệ quả</a></li>
+            <li><a href="#affected-ids">ID bị ảnh hưởng</a></li>
+            <li><a href="#revisit-rollback">Điều kiện xem xét lại và rollback</a></li>
+          </ul>
+        </li>
+      </ul>
+    </aside>
+    <!-- /winddoc:sync toc -->
+  </div>
+</body>
+</html>

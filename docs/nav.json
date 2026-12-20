@@ -121,6 +121,13 @@
       ]
     },
     {
+      "title": "G7 · Hai chế độ chạy",
+      "pages": [
+        { "path": "docs/G7/index.html", "title": "Tổng quan kiến trúc G7" },
+        { "path": "docs/G7/implementation-plan.html", "title": "Kế hoạch triển khai G7" }
+      ]
+    },
+    {
       "title": "Agent tự chủ",
       "pages": [
         { "path": "docs/roadmap/long-running-agents.html", "title": "Kế hoạch chạy nhiều ngày và tự cải thiện" }
@@ -175,7 +182,12 @@
         { "path": "docs/adr/ADR-G5-010-background-runs-scheduler.html", "title": "G5-010 · Lần chạy nền và lịch" },
         { "path": "docs/adr/ADR-G5-011-acp-client-registry.html", "title": "G5-011 · Client ACP và registry" },
         { "path": "docs/adr/ADR-G5-012-background-permissions-tray-shell.html", "title": "G5-012 · Quyền chạy nền, khay hệ thống" },
-        { "path": "docs/adr/ADR-G6-001-agent-in-microvm.html", "title": "G6-001 · Agent chạy trong microVM NVX" }
+        { "path": "docs/adr/ADR-G6-001-agent-in-microvm.html", "title": "G6-001 · Agent chạy trong microVM NVX" },
+        { "path": "docs/adr/ADR-G7-001-execution-modes.html", "title": "G7-001 · Hai chế độ chạy" },
+        { "path": "docs/adr/ADR-G7-002-safety-judge.html", "title": "G7-002 · Bộ phán xét an toàn" },
+        { "path": "docs/adr/ADR-G7-003-decision-provider.html", "title": "G7-003 · Decision provider" },
+        { "path": "docs/adr/ADR-G7-004-shared-agent-vm.html", "title": "G7-004 · Máy ảo dùng chung" },
+        { "path": "docs/adr/ADR-G7-005-guest-agent-runtime.html", "title": "G7-005 · Runtime agent trong guest" }
       ]
     },
     {
