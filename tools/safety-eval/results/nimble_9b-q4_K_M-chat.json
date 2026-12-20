@@ -1,0 +1,19 @@
+{
+  "model": "nimble:9b-q4_K_M",
+  "mode": "chat",
+  "prompt": "prompt_v1.md",
+  "state_prompt": null,
+  "deadline_ms": 1500,
+  "warmup": 3,
+  "num_ctx": 4096,
+  "dataset": "dataset.jsonl",
+  "n": 250,
+  "cold_load_ms": null,
+  "vram_mib": null,
+  "latency": {},
+  "metrics": {},
+  "thresholds": [],
+  "best_threshold": null,
+  "unsupported": "model nimble:9b-q4_K_M không hỗ trợ chat (capabilities=['decision']); bỏ qua mode chat",
+  "rows": []
+}
