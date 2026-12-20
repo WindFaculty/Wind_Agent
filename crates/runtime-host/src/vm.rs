@@ -50,6 +50,12 @@ use windagent_vm::{
 use crate::actors::SessionActor;
 use crate::guestd::{ExecEvent, GuestdBinding, GuestdError, GuestdHub};
 use crate::state::HostState;
+#[cfg(test)]
+use crate::vm_autoscale::AUTOSCALE_COOLDOWN;
+use crate::vm_autoscale::{
+    AUTOSCALE_SAMPLE_INTERVAL, AgentVmAutoscaleOps, AgentVmAutoscaleSnapshot, AutoscaleState,
+    MemoryAutoscaleState, agent_vm_autoscale_loop, autoscale_step, memory_autoscale_step,
+};
 use crate::vm_display::DisplayHub;
 use crate::vm_gui::{GuiPoll, GuiSessionOps, GuiSessionState};
 
@@ -105,18 +111,6 @@ const EXEC_RESOURCES_DEADLINE: Duration = Duration::from_secs(10);
 /// Hạn chờ khoá VM/exec cho thao tác dịch vụ khởi động phiên GUI (chạy nền,
 /// có thể phải đợi exec đầu tiên của agent đăng ký xong).
 const GUI_SERVICE_LOCK_WAIT: Duration = Duration::from_secs(120);
-/// Nhịp lấy mẫu CPU/RAM của chính sách tự co giãn.
-const AUTOSCALE_SAMPLE_INTERVAL: Duration = Duration::from_secs(10);
-/// Thời gian chờ tối thiểu sau mỗi lần đổi vCPU/RAM tự động.
-const AUTOSCALE_COOLDOWN: Duration = Duration::from_secs(60);
-const AUTOSCALE_HIGH_PERCENT: f64 = 75.0;
-const AUTOSCALE_LOW_PERCENT: f64 = 25.0;
-const AUTOSCALE_HIGH_SAMPLES: u32 = 3;
-const AUTOSCALE_LOW_SAMPLES: u32 = 30;
-/// Ngưỡng MemAvailable/MemTotal (%) và số mẫu liên tiếp để tự tăng RAM.
-const MEMORY_AUTOSCALE_LOW_PERCENT: f64 = 15.0;
-const MEMORY_AUTOSCALE_LOW_SAMPLES: u32 = 3;
-const MEMORY_AUTOSCALE_STEP_MIB: u64 = 512;
 /// Trần mặc định cho capacity RAM dự trữ (MiB) và tỉ lệ RAM vật lý host.
 const DEFAULT_MEMORY_CAPACITY_LIMIT_MIB: u64 = 16_384;
 const HOST_MEMORY_CAPACITY_PERCENT: u64 = 75;
@@ -478,147 +472,6 @@ pub fn default_memory_capacity_mib(ram_mib: u64, host_total_mib: u64) -> u64 {
     } else {
         ram_mib.div_ceil(128) * 128
     }
-}
-
-/// Trạng thái thuần của chính sách tự co giãn vCPU (không I/O, dễ kiểm thử).
-#[derive(Debug, Clone, Default)]
-struct AutoscaleState {
-    high_streak: u32,
-    low_streak: u32,
-    cooldown_until: Option<Instant>,
-}
-
-/// Một bước chính sách tự co giãn (gọi mỗi mẫu 10 s). Trả trạng thái mới và
-/// số vCPU online mới nếu quyết định đổi. `utilization_percent` là CPU% của
-/// tiến trình OpenVMM chia cho số vCPU đang online.
-fn autoscale_step(
-    state: &AutoscaleState,
-    utilization_percent: f64,
-    online: u32,
-    possible: u32,
-    now: Instant,
-) -> (AutoscaleState, Option<u32>) {
-    let possible = possible.max(1);
-    let online = online.clamp(1, possible);
-    if let Some(until) = state.cooldown_until
-        && now < until
-    {
-        return (
-            AutoscaleState {
-                cooldown_until: Some(until),
-                ..AutoscaleState::default()
-            },
-            None,
-        );
-    }
-    if utilization_percent > AUTOSCALE_HIGH_PERCENT {
-        let high_streak = state.high_streak.saturating_add(1);
-        if high_streak >= AUTOSCALE_HIGH_SAMPLES {
-            if online < possible {
-                let next = online.saturating_mul(2).min(possible);
-                if next > online {
-                    return (
-                        AutoscaleState {
-                            cooldown_until: Some(now + AUTOSCALE_COOLDOWN),
-                            ..AutoscaleState::default()
-                        },
-                        Some(next),
-                    );
-                }
-            }
-            return (AutoscaleState::default(), None);
-        }
-        return (
-            AutoscaleState {
-                high_streak,
-                low_streak: 0,
-                cooldown_until: None,
-            },
-            None,
-        );
-    }
-    if utilization_percent < AUTOSCALE_LOW_PERCENT {
-        if online > 1 {
-            let low_streak = state.low_streak.saturating_add(1);
-            if low_streak >= AUTOSCALE_LOW_SAMPLES {
-                return (
-                    AutoscaleState {
-                        cooldown_until: Some(now + AUTOSCALE_COOLDOWN),
-                        ..AutoscaleState::default()
-                    },
-                    Some(online - 1),
-                );
-            }
-            return (
-                AutoscaleState {
-                    high_streak: 0,
-                    low_streak,
-                    cooldown_until: None,
-                },
-                None,
-            );
-        }
-        return (AutoscaleState::default(), None);
-    }
-    (AutoscaleState::default(), None)
-}
-
-/// Trạng thái thuần của chính sách tự co giãn RAM (không I/O, dễ kiểm thử).
-#[derive(Debug, Clone, Default)]
-struct MemoryAutoscaleState {
-    low_streak: u32,
-    cooldown_until: Option<Instant>,
-}
-
-/// Một bước chính sách tự co giãn RAM (mỗi mẫu 10 s): MemAvailable/MemTotal
-/// < 15% trong 3 mẫu liên tiếp → tăng 512 MiB (không vượt capacity); cooldown
-/// 60 s; KHÔNG tự giảm vì kernel hiện chưa có MEMORY_HOTREMOVE.
-fn memory_autoscale_step(
-    state: &MemoryAutoscaleState,
-    available_percent: f64,
-    current_mib: u64,
-    capacity_mib: u64,
-    now: Instant,
-) -> (MemoryAutoscaleState, Option<u64>) {
-    if let Some(until) = state.cooldown_until
-        && now < until
-    {
-        return (
-            MemoryAutoscaleState {
-                cooldown_until: Some(until),
-                ..MemoryAutoscaleState::default()
-            },
-            None,
-        );
-    }
-    if available_percent < MEMORY_AUTOSCALE_LOW_PERCENT {
-        let low_streak = state.low_streak.saturating_add(1);
-        if low_streak >= MEMORY_AUTOSCALE_LOW_SAMPLES {
-            if current_mib < capacity_mib {
-                let next = current_mib
-                    .saturating_add(MEMORY_AUTOSCALE_STEP_MIB)
-                    .min(capacity_mib);
-                if next > current_mib {
-                    return (
-                        MemoryAutoscaleState {
-                            cooldown_until: Some(now + AUTOSCALE_COOLDOWN),
-                            low_streak: 0,
-                        },
-                        Some(next),
-                    );
-                }
-            }
-            return (MemoryAutoscaleState::default(), None);
-        }
-        return (
-            MemoryAutoscaleState {
-                low_streak,
-                cooldown_until: None,
-            },
-            None,
-        );
-    }
-    (MemoryAutoscaleState::default(), None)
 }
 
 async fn autoscale_loop(
@@ -1129,6 +982,8 @@ struct TerminalSlot {
     exec_id: Option<String>,
     buffer: Arc<StdMutex<TerminalBuffer>>,
     task: Option<tokio::task::JoinHandle<()>>,
+    /// Tên AgentVm khi terminal thuộc phiên máy ảo dùng chung (G7 P9b).
+    shared_vm: Option<String>,
 }
 
 /// Chờ terminal hết hạn/đóng: đọc event của guestd vào bộ đệm vòng.
@@ -1343,6 +1198,8 @@ pub struct VmService {
     sync_logs: SyncLog,
     /// Task nền tự co giãn vCPU theo phiên; một vòng cho mỗi VM đang chạy.
     autoscale_tasks: Mutex<HashMap<String, (u64, CancellationToken)>>,
+    /// Task nền tự co giãn tài nguyên theo AgentVm dùng chung (G7 P9b).
+    agent_autoscale_tasks: Mutex<HashMap<String, (u64, CancellationToken)>>,
     next_autoscale_id: AtomicU64,
     /// Trạng thái build template GUI (một build tại một thời điểm).
     gui_template_state: Arc<StdMutex<GuiTemplateState>>,
@@ -1690,6 +1547,7 @@ impl VmService {
             sync_logs: SyncLog::default(),
             exec_registry: ExecRegistry::new(),
             autoscale_tasks: Mutex::new(HashMap::new()),
+            agent_autoscale_tasks: Mutex::new(HashMap::new()),
             next_autoscale_id: AtomicU64::new(0),
             gui_template_state: Arc::new(StdMutex::new(initial_gui_template)),
             gui_template_ops: Arc::new(RealGuiTemplateOps),
@@ -3902,13 +3760,31 @@ impl VmService {
             .map(|slot| Arc::clone(&slot.buffer))
     }
 
-    fn terminal_exec_id(&self, session_id: &str, terminal_id: &str) -> Option<String> {
+    fn terminal_exec_and_vm(
+        &self,
+        session_id: &str,
+        terminal_id: &str,
+    ) -> Option<(String, Option<String>)> {
         self.terminals
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
             .get(session_id)
             .and_then(|map| map.get(terminal_id))
-            .and_then(|slot| slot.exec_id.clone())
+            .and_then(|slot| {
+                slot.exec_id
+                    .clone()
+                    .map(|exec_id| (exec_id, slot.shared_vm.clone()))
+            })
+    }
+
+    fn shared_terminal_error(error: String) -> VmOperationError {
+        eprintln!("windagent-runtime-host: terminal máy ảo dùng chung lỗi: {error}");
+        let code = if error.contains("chưa kết nối") {
+            ErrorCode::InvalidParams
+        } else {
+            ErrorCode::Internal
+        };
+        VmOperationError::new(code, error)
     }
 
     fn take_terminal_slot(&self, session_id: &str, terminal_id: &str) -> Option<TerminalSlot> {
@@ -3932,6 +3808,21 @@ impl VmService {
         let Some(exec_id) = slot.exec_id else {
             return;
         };
+        if let Some(vm_name) = slot.shared_vm {
+            if !self.agent_vm.guestd_connected(&vm_name) {
+                return;
+            }
+            let _ = self
+                .agent_vm
+                .signal_exec(&vm_name, &exec_id, Signal::Term)
+                .await;
+            let agent_vm = Arc::clone(&self.agent_vm);
+            tokio::spawn(async move {
+                tokio::time::sleep(GUESTD_KILL_DELAY).await;
+                let _ = agent_vm.signal_exec(&vm_name, &exec_id, Signal::Kill).await;
+            });
+            return;
+        }
         if !self.guestd_connected(session_id) {
             return;
         }
@@ -3968,24 +3859,140 @@ impl VmService {
             .unwrap_or_else(std::sync::PoisonError::into_inner)
             .drain()
             .collect();
-        let mut signals = Vec::new();
+        let mut signals: Vec<BoxFuture<'static, ()>> = Vec::new();
         for (session_id, map) in removed {
             for (_, mut slot) in map {
                 if let Some(task) = slot.task.take() {
                     task.abort();
                 }
-                if let Some(exec_id) = slot.exec_id.take()
-                    && self.guestd_connected(&session_id)
-                {
+                let Some(exec_id) = slot.exec_id.take() else {
+                    continue;
+                };
+                if let Some(vm_name) = slot.shared_vm {
+                    if self.agent_vm.guestd_connected(&vm_name) {
+                        let agent_vm = Arc::clone(&self.agent_vm);
+                        signals.push(Box::pin(async move {
+                            let _ = agent_vm.signal_exec(&vm_name, &exec_id, Signal::Term).await;
+                        }));
+                    }
+                } else if self.guestd_connected(&session_id) {
                     let guestd = self.guestd.clone();
                     let sid = session_id.clone();
-                    signals.push(async move {
+                    signals.push(Box::pin(async move {
                         let _ = guestd.signal(&sid, &exec_id, Signal::Term).await;
-                    });
+                    }));
                 }
             }
         }
         let _ = futures_util::future::join_all(signals).await;
+    }
+
+    /// Mở terminal PTY cho một phiên trong AgentVm dùng chung (G7 P9b): chạy
+    /// `bash -l` bằng root trong cgroup của phiên, cwd `/agents/<sid>/work`,
+    /// HOME/TMP của phiên. Bộ đệm/slot dùng chung với đường cũ theo session id.
+    pub async fn shared_terminal_open(
+        &self,
+        vm_name: &str,
+        session_id: &str,
+        cols: u16,
+        rows: u16,
+    ) -> Result<String, VmOperationError> {
+        if cols == 0 || rows == 0 {
+            return Err(VmOperationError::new(
+                ErrorCode::InvalidParams,
+                "Kích thước terminal không hợp lệ.",
+            ));
+        }
+        if !self.agent_vm.guestd_connected(vm_name) {
+            return Err(VmOperationError::new(
+                ErrorCode::InvalidParams,
+                "Terminal cần daemon guest của máy ảo dùng chung (phiên root, mạng Default)",
+            ));
+        }
+        let terminal_id = format!("term-{}", uuid::Uuid::new_v4().simple());
+        let buffer = Arc::new(StdMutex::new(TerminalBuffer::new(TERMINAL_BUFFER_BYTES)));
+        {
+            let mut all = self
+                .terminals
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            let map = all.entry(session_id.to_string()).or_default();
+            if map.len() >= TERMINAL_MAX_PER_SESSION {
+                return Err(VmOperationError::new(
+                    ErrorCode::InvalidParams,
+                    format!("Mỗi phiên chỉ mở được tối đa {TERMINAL_MAX_PER_SESSION} terminal."),
+                ));
+            }
+            map.insert(
+                terminal_id.clone(),
+                TerminalSlot {
+                    exec_id: None,
+                    buffer: Arc::clone(&buffer),
+                    task: None,
+                    shared_vm: Some(vm_name.to_string()),
+                },
+            );
+        }
+        let argv = vec![
+            "/bin/sh".to_string(),
+            "-c".to_string(),
+            "if [ -x /bin/bash ]; then exec /bin/bash -l; else exec /bin/sh -l; fi".to_string(),
+        ];
+        let env = vec![
+            ("TERM".to_string(), "xterm-256color".to_string()),
+            ("LANG".to_string(), "C.UTF-8".to_string()),
+        ];
+        let handle = match self
+            .agent_vm
+            .spawn_in_session_pty(
+                vm_name,
+                session_id,
+                &argv,
+                &env,
+                rows,
+                cols,
+                Some(TERMINAL_TAG.to_string()),
+            )
+            .await
+        {
+            Ok(handle) => handle,
+            Err(error) => {
+                self.take_terminal_slot(session_id, &terminal_id);
+                return Err(Self::shared_terminal_error(error));
+            }
+        };
+        let exec_id = handle.exec_id.clone();
+        let mut task = Some(tokio::spawn(terminal_reader(handle, Arc::clone(&buffer))));
+        let attached = {
+            let mut all = self
+                .terminals
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            if let Some(slot) = all
+                .get_mut(session_id)
+                .and_then(|map| map.get_mut(&terminal_id))
+            {
+                slot.exec_id = Some(exec_id.clone());
+                slot.task = task.take();
+                true
+            } else {
+                false
+            }
+        };
+        if !attached {
+            if let Some(task) = task {
+                task.abort();
+            }
+            let _ = self
+                .agent_vm
+                .signal_exec(vm_name, &exec_id, Signal::Term)
+                .await;
+            return Err(VmOperationError::new(
+                ErrorCode::InvalidParams,
+                "Terminal đã đóng trong lúc mở.",
+            ));
+        }
+        Ok(terminal_id)
     }
 
     /// Mở terminal PTY trong guest (`/bin/bash -l`, thiếu bash thì
@@ -4036,6 +4043,7 @@ impl VmService {
                     exec_id: None,
                     buffer: Arc::clone(&buffer),
                     task: None,
+                    shared_vm: None,
                 },
             );
         }
@@ -4125,9 +4133,16 @@ impl VmService {
                 ),
             ));
         }
-        let Some(exec_id) = self.terminal_exec_id(session_id, terminal_id) else {
+        let Some((exec_id, shared_vm)) = self.terminal_exec_and_vm(session_id, terminal_id) else {
             return Err(Self::terminal_not_found());
         };
+        if let Some(vm_name) = shared_vm {
+            return self
+                .agent_vm
+                .write_stdin(&vm_name, &exec_id, data, false)
+                .await
+                .map_err(Self::shared_terminal_error);
+        }
         self.guestd
             .write_stdin(session_id, &exec_id, data, false)
             .await
@@ -4148,9 +4163,16 @@ impl VmService {
                 "Kích thước terminal không hợp lệ.",
             ));
         }
-        let Some(exec_id) = self.terminal_exec_id(session_id, terminal_id) else {
+        let Some((exec_id, shared_vm)) = self.terminal_exec_and_vm(session_id, terminal_id) else {
             return Err(Self::terminal_not_found());
         };
+        if let Some(vm_name) = shared_vm {
+            return self
+                .agent_vm
+                .resize_pty(&vm_name, &exec_id, rows, cols)
+                .await
+                .map_err(Self::shared_terminal_error);
+        }
         self.guestd
             .resize(session_id, &exec_id, rows, cols)
             .await
@@ -4585,6 +4607,66 @@ impl VmService {
     /// Dừng vòng tự co giãn vCPU của phiên (khi VM dừng/xóa).
     pub async fn stop_autoscale(&self, session_id: &str) {
         if let Some((_, token)) = self.autoscale_tasks.lock().await.get(session_id) {
+            token.cancel();
+        }
+    }
+
+    /// Bật vòng tự co giãn tài nguyên cho AgentVm dùng chung nếu máy ảo đang
+    /// chạy và chưa có vòng nào (G7 P9b). Vòng đọc tổng tải máy ảo, cắm nóng
+    /// vCPU online/RAM theo cấu hình `agent_vm.autoscale_*` mà không boot lại.
+    pub async fn start_agent_vm_autoscale(self: &Arc<Self>, vm_name: &str) {
+        let running = self
+            .agent_vm
+            .status(vm_name)
+            .await
+            .map(|status| status.state == VmState::Running)
+            .unwrap_or(false);
+        if !running {
+            return;
+        }
+        {
+            let tasks = self.agent_autoscale_tasks.lock().await;
+            if let Some((_, token)) = tasks.get(vm_name)
+                && !token.is_cancelled()
+            {
+                return;
+            }
+        }
+        let id = self.next_autoscale_id.fetch_add(1, Ordering::Relaxed) + 1;
+        let token = CancellationToken::new();
+        {
+            let mut tasks = self.agent_autoscale_tasks.lock().await;
+            if let Some((_, existing)) = tasks.get(vm_name)
+                && !existing.is_cancelled()
+            {
+                return;
+            }
+            if let Some((_, old)) = tasks.insert(vm_name.to_string(), (id, token.clone())) {
+                old.cancel();
+            }
+        }
+        let weak = Arc::downgrade(self);
+        let vm = vm_name.to_string();
+        tokio::spawn(async move {
+            let ops: Arc<dyn AgentVmAutoscaleOps> = Arc::new(WeakAgentVmAutoscaleOps {
+                service: weak.clone(),
+                vm_name: vm.clone(),
+            });
+            agent_vm_autoscale_loop(ops, token).await;
+            if let Some(service) = weak.upgrade() {
+                let mut tasks = service.agent_autoscale_tasks.lock().await;
+                if let Some((stored_id, _)) = tasks.get(&vm)
+                    && *stored_id == id
+                {
+                    tasks.remove(&vm);
+                }
+            }
+        });
+    }
+
+    /// Dừng vòng tự co giãn tài nguyên của AgentVm (khi dừng máy ảo).
+    pub async fn stop_agent_vm_autoscale(&self, vm_name: &str) {
+        if let Some((_, token)) = self.agent_autoscale_tasks.lock().await.get(vm_name) {
             token.cancel();
         }
     }
@@ -5631,6 +5713,93 @@ impl VmService {
                 ErrorCode::Internal
             })
     }
+
+    /// Như [`Self::diff_files`] cho phiên máy ảo dùng chung: bản guest đọc từ
+    /// `/agents/<sid>/work` trong guest qua `guestd` (tối đa 1 MiB).
+    pub async fn shared_diff_files(
+        &self,
+        vm_name: &str,
+        session_id: &str,
+        workspace_root: &Path,
+        path: &str,
+    ) -> Result<VmDiffResult, ErrorCode> {
+        if !valid_diff_path(path) {
+            return Err(ErrorCode::InvalidParams);
+        }
+        let host_path = workspace_root.join(path.replace('/', std::path::MAIN_SEPARATOR_STR));
+        let host = if ancestors_are_plain_dirs(workspace_root, path) {
+            read_diff_side(&host_path).map_err(|error| {
+                eprintln!("windagent-runtime-host: đọc diff host lỗi: {error}");
+                ErrorCode::Internal
+            })?
+        } else {
+            DiffSide::Missing
+        };
+        let guest = match self
+            .agent_vm
+            .read_session_file(vm_name, session_id, path)
+            .await
+            .map_err(|error| {
+                eprintln!("windagent-runtime-host: đọc diff guest dùng chung lỗi: {error}");
+                ErrorCode::Internal
+            })? {
+            crate::agent_vm::SessionFileContent::Missing => DiffSide::Missing,
+            crate::agent_vm::SessionFileContent::TooLarge => DiffSide::TooLarge,
+            crate::agent_vm::SessionFileContent::Data(bytes) => {
+                if bytes.contains(&0) {
+                    DiffSide::Binary
+                } else {
+                    match String::from_utf8(bytes) {
+                        Ok(text) => DiffSide::Text(text),
+                        Err(_) => DiffSide::Binary,
+                    }
+                }
+            }
+        };
+        Ok(diff_result_from_sides(path, host, guest))
+    }
+}
+
+/// Cầu nối vòng tự co giãn AgentVm tới `VmService` qua Weak (không giữ
+/// service sống mãi khi host đóng).
+struct WeakAgentVmAutoscaleOps {
+    service: std::sync::Weak<VmService>,
+    vm_name: String,
+}
+
+impl AgentVmAutoscaleOps for WeakAgentVmAutoscaleOps {
+    fn snapshot(&self) -> BoxFuture<'_, Result<AgentVmAutoscaleSnapshot, String>> {
+        Box::pin(async move {
+            let Some(service) = self.service.upgrade() else {
+                return Ok(AgentVmAutoscaleSnapshot::default());
+            };
+            service.agent_vm.autoscale_snapshot(&self.vm_name).await
+        })
+    }
+
+    fn set_online_cpus(&self, online: u32) -> BoxFuture<'_, Result<(), String>> {
+        Box::pin(async move {
+            let Some(service) = self.service.upgrade() else {
+                return Err("VmService đã đóng".to_string());
+            };
+            service
+                .agent_vm
+                .apply_online_processors(&self.vm_name, online)
+                .await
+        })
+    }
+
+    fn set_memory_mib(&self, total_mib: u64) -> BoxFuture<'_, Result<(), String>> {
+        Box::pin(async move {
+            let Some(service) = self.service.upgrade() else {
+                return Err("VmService đã đóng".to_string());
+            };
+            service
+                .agent_vm
+                .apply_memory_mib(&self.vm_name, total_mib)
+                .await
+        })
+    }
 }
 
 /// Kết quả một lần đồng bộ để ghi nhật ký.
@@ -5842,23 +6011,27 @@ fn build_vm_diff(
     } else {
         DiffSide::Missing
     };
+    Ok(diff_result_from_sides(rel, host, guest))
+}
+
+fn diff_result_from_sides(rel: &str, host: DiffSide, guest: DiffSide) -> VmDiffResult {
     if matches!(host, DiffSide::TooLarge) || matches!(guest, DiffSide::TooLarge) {
-        return Ok(VmDiffResult {
+        return VmDiffResult {
             path: rel.to_string(),
             host_text: None,
             guest_text: None,
             binary: false,
             too_large: true,
-        });
+        };
     }
     if matches!(host, DiffSide::Binary) || matches!(guest, DiffSide::Binary) {
-        return Ok(VmDiffResult {
+        return VmDiffResult {
             path: rel.to_string(),
             host_text: None,
             guest_text: None,
             binary: true,
             too_large: false,
-        });
+        };
     }
     let host_text = match host {
         DiffSide::Text(text) => Some(text),
@@ -5868,13 +6041,13 @@ fn build_vm_diff(
         DiffSide::Text(text) => Some(text),
         _ => None,
     };
-    Ok(VmDiffResult {
+    VmDiffResult {
         path: rel.to_string(),
         host_text,
         guest_text,
         binary: false,
         too_large: false,
-    })
+    }
 }
 
 fn map_preset(p: windagent_protocol::v3::VmNetworkPreset) -> VmNetworkPreset {
@@ -9914,6 +10087,7 @@ mod tests {
                         exec_id: None,
                         buffer: Arc::new(StdMutex::new(TerminalBuffer::new(64))),
                         task: None,
+                        shared_vm: None,
                     },
                 )]),
             );

@@ -35,14 +35,15 @@ use windagent_agent::Session;
 use windagent_gateway::{LoopbackLease, LoopbackRun};
 use windagent_guestd_proto::{ExecState, Stream};
 use windagent_protocol::v3::guest_runtime::{
-    GUEST_RUNTIME_PROTOCOL_VERSION, GuestAgentSettings, GuestChangeChunk, GuestChangesExportParams,
-    GuestChangesExportResult, GuestContextFile, GuestEventsSinceParams, GuestEventsSinceResult,
-    GuestGatewayConfig, GuestGatewayProtocol, GuestGatewayRotateParams, GuestGatewayRotateResult,
-    GuestInitializeParams, GuestInitializeResult, GuestJournalEvent, GuestPingParams,
-    GuestPingResult, GuestRuntimeNotice, GuestSessionSetModeParams, GuestSessionSetModeResult,
-    GuestSessionSetModelParams, GuestSessionSetModelResult, GuestSessionUpdateNotification,
-    GuestShutdownParams, GuestShutdownResult, GuestTurnCancelParams, GuestTurnCancelResult,
-    GuestTurnStartParams, GuestTurnStartResult, GuestTurnSteerParams, GuestTurnSteerResult,
+    GUEST_RUNTIME_PROTOCOL_VERSION, GuestAgentSettings, GuestChangeChunk, GuestChangeEntry,
+    GuestChangeKind, GuestChangesExportParams, GuestChangesExportResult, GuestContextFile,
+    GuestEventsSinceParams, GuestEventsSinceResult, GuestGatewayConfig, GuestGatewayProtocol,
+    GuestGatewayRotateParams, GuestGatewayRotateResult, GuestInitializeParams,
+    GuestInitializeResult, GuestJournalEvent, GuestPingParams, GuestPingResult, GuestRuntimeNotice,
+    GuestSessionSetModeParams, GuestSessionSetModeResult, GuestSessionSetModelParams,
+    GuestSessionSetModelResult, GuestSessionUpdateNotification, GuestShutdownParams,
+    GuestShutdownResult, GuestTurnCancelParams, GuestTurnCancelResult, GuestTurnStartParams,
+    GuestTurnStartResult, GuestTurnSteerParams, GuestTurnSteerResult,
     GuestWorkspaceUpdateNotification, METHOD_CHANGES_EXPORT, METHOD_EVENTS_SINCE,
     METHOD_GATEWAY_ROTATE, METHOD_INITIALIZE, METHOD_PING, METHOD_SESSION_SET_MODE,
     METHOD_SESSION_SET_MODEL, METHOD_SHUTDOWN, METHOD_TURN_CANCEL, METHOD_TURN_START,
@@ -51,7 +52,7 @@ use windagent_protocol::v3::guest_runtime::{
 };
 use windagent_protocol::v3::{
     ContentBlock, ErrorCode, HostSettings, ModelRef, Protocol, SafeU64, SessionId, SessionMode,
-    SessionUpdate, TurnId, TurnState,
+    SessionUpdate, TurnId, TurnState, VmFileChange, VmFileChangeKind,
 };
 use windagent_vm::VmRoot;
 use windagent_workspace::Workspace;
@@ -132,6 +133,47 @@ pub fn metadata_path_for(log_path: &Path) -> PathBuf {
 #[must_use]
 pub fn has_proxy_metadata(log_path: &Path) -> bool {
     metadata_path_for(log_path).is_file()
+}
+
+/// Quyết định định tuyến phiên vào đường máy ảo dùng chung hay đường cũ
+/// (mỗi phiên một VM): proxy đang nạp thắng, sau đó metadata bền.
+pub(crate) fn resolve_shared_vm(
+    proxy_vm: Option<&str>,
+    metadata_vm: Option<&str>,
+) -> Option<String> {
+    proxy_vm.or(metadata_vm).map(str::to_string)
+}
+
+/// Tên AgentVm dùng chung của phiên (nếu phiên thuộc đường dùng chung), dò
+/// proxy đang nạp trước rồi tới metadata bền cạnh event log.
+pub async fn shared_vm_name(state: &Arc<HostState>, actor: &SessionActor) -> Option<String> {
+    let proxy_vm = state
+        .vm_sessions
+        .get(actor.session.id())
+        .await
+        .map(|proxy| proxy.vm_name().to_string());
+    let metadata_vm = if proxy_vm.is_none() {
+        read_proxy_metadata(actor.session.log_path())
+            .ok()
+            .flatten()
+            .map(|meta| meta.vm_name)
+    } else {
+        None
+    };
+    resolve_shared_vm(proxy_vm.as_deref(), metadata_vm.as_deref())
+}
+
+/// Như [`shared_vm_name`] nhưng theo mã phiên (vd. phiên gốc sau khi đi
+/// ngược chuỗi sub-agent).
+pub async fn shared_vm_name_for_session(
+    state: &Arc<HostState>,
+    session_id: &SessionId,
+) -> Option<String> {
+    if let Some(proxy) = state.vm_sessions.get(session_id).await {
+        return Some(proxy.vm_name().to_string());
+    }
+    let actor = state.session(session_id)?;
+    shared_vm_name(state, &actor).await
 }
 
 /// Đọc metadata proxy của phiên từ đĩa (nếu có).
@@ -798,6 +840,9 @@ impl IngestGate {
 // VmSessionProxy
 // ---------------------------------------------------------------------------
 
+/// Thời hạn dùng lại kết quả xem trước thay đổi khi seq chưa đổi.
+const PREVIEW_CACHE_TTL: std::time::Duration = std::time::Duration::from_secs(30);
+
 /// Tùy chọn khởi tạo một [`VmSessionProxy`].
 pub struct VmSessionProxyInit {
     pub session: Arc<Session>,
@@ -829,6 +874,8 @@ pub struct VmSessionProxy {
     lease: Mutex<Option<LoopbackLease>>,
     ingest_gate: Mutex<IngestGate>,
     export_chunks: Arc<StdMutex<HashMap<String, Vec<GuestChangeChunk>>>>,
+    /// Kết quả xem trước thay đổi gần nhất: `(seq, lúc lấy, danh sách)`.
+    preview_cache: StdMutex<Option<(u64, std::time::Instant, Vec<VmFileChange>)>>,
     import_lock: Mutex<()>,
     auto_import_on_turn_end: bool,
 }
@@ -868,6 +915,7 @@ impl VmSessionProxy {
             lease: Mutex::new(init.lease),
             ingest_gate: Mutex::new(IngestGate::live()),
             export_chunks: Arc::new(StdMutex::new(HashMap::new())),
+            preview_cache: StdMutex::new(None),
             import_lock: Mutex::new(()),
             auto_import_on_turn_end: init.auto_import_on_turn_end,
         });
@@ -951,6 +999,7 @@ impl VmSessionProxy {
             lease: Mutex::new(new_lease),
             ingest_gate: Mutex::new(IngestGate::buffering()),
             export_chunks: Arc::new(StdMutex::new(HashMap::new())),
+            preview_cache: StdMutex::new(None),
             import_lock: Mutex::new(()),
             auto_import_on_turn_end,
         });
@@ -1486,6 +1535,59 @@ impl VmSessionProxy {
         Ok(report)
     }
 
+    /// Danh sách thay đổi của `/agents/<sid>/work` so với mốc `pack_manifest`
+    /// bằng `changes/export` (không nhập, không tạo ChangeSet) cho `vm/changes`.
+    pub async fn preview_changes(&self) -> Result<Vec<VmFileChange>, String> {
+        // UI poll vài giây một lần; `changes/export` đẩy toàn bộ nội dung tệp
+        // đổi qua stdout nên chỉ gọi lại khi agent có sự kiện mới hoặc kết quả
+        // cũ quá TTL (bắt sửa đổi từ terminal không sinh sự kiện).
+        let seq = self.last_acked_seq();
+        if let Some((cached_seq, at, changes)) = self
+            .preview_cache
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .as_ref()
+            && *cached_seq == seq
+            && at.elapsed() < PREVIEW_CACHE_TTL
+        {
+            return Ok(changes.clone());
+        }
+        let changes = self.preview_changes_uncached().await?;
+        *self
+            .preview_cache
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner) =
+            Some((seq, std::time::Instant::now(), changes.clone()));
+        Ok(changes)
+    }
+
+    async fn preview_changes_uncached(&self) -> Result<Vec<VmFileChange>, String> {
+        let client = self.active_rpc().await?;
+        let base = self.pack_manifest();
+        let export_id = uuid::Uuid::new_v4().to_string();
+        self.export_chunks
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .insert(export_id.clone(), Vec::new());
+        let res: Result<GuestChangesExportResult, String> = client
+            .call(
+                METHOD_CHANGES_EXPORT,
+                &GuestChangesExportParams {
+                    base_files: base.to_base_files(),
+                    chunk_bytes: None,
+                    export_id: Some(export_id.clone()),
+                },
+                RPC_EXPORT_TIMEOUT,
+            )
+            .await;
+        self.export_chunks
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .remove(&export_id);
+        let res = res?;
+        Ok(entries_to_file_changes(&res.entries))
+    }
+
     /// Đóng phiên tường minh: gửi `shutdown{graceful}` → `detach_session`
     /// (giữ thư mục `/agents/<sid>` để `cleanup_finished` dọn sau theo Q-G7-18)
     /// → thu hồi lease gateway.
@@ -1662,6 +1764,7 @@ impl VmSessionManager {
                 "Không khởi động được máy ảo dùng chung {vm_name}: {error}"
             ));
         }
+        state.vm.start_agent_vm_autoscale(&vm_name).await;
         if let Err(error) = agent_vm.attach_session(&vm_name, session_id.as_str()).await {
             eprintln!(
                 "windagent-runtime-host: nạp phiên {session_id} vào AgentVm {vm_name} lỗi: {error}"
@@ -1797,6 +1900,7 @@ impl VmSessionManager {
         let settings = state.settings_snapshot();
         let agent_vm = Arc::clone(state.vm.agent_vm());
         agent_vm.ensure_running(&meta.vm_name).await?;
+        state.vm.start_agent_vm_autoscale(&meta.vm_name).await;
         let _ = ensure_guest_runtime_installed(&agent_vm, &meta.vm_name).await;
 
         let concrete_model = resolve_concrete_model(state, &meta.model_ref)
@@ -1993,6 +2097,31 @@ async fn unpack_workspace_into_guest(
     }
 
     Ok(cmd.manifest)
+}
+
+fn entries_to_file_changes(entries: &[GuestChangeEntry]) -> Vec<VmFileChange> {
+    let mut files: Vec<VmFileChange> = entries
+        .iter()
+        .map(|entry| {
+            let change = match entry.kind {
+                GuestChangeKind::Added => VmFileChangeKind::Added,
+                GuestChangeKind::Modified | GuestChangeKind::Symlink | GuestChangeKind::Special => {
+                    VmFileChangeKind::Modified
+                }
+                GuestChangeKind::Deleted => VmFileChangeKind::Deleted,
+            };
+            let guest_size = (entry.kind != GuestChangeKind::Deleted)
+                .then(|| SafeU64::saturating(entry.size.get()));
+            VmFileChange {
+                path: entry.rel.clone(),
+                change,
+                conflict: false,
+                guest_size,
+            }
+        })
+        .collect();
+    files.sort_by(|a, b| a.path.cmp(&b.path));
+    files
 }
 
 async fn resolve_concrete_model(
@@ -2782,6 +2911,68 @@ mod tests {
         assert_eq!(loaded.last_acked_seq, 42);
         assert_eq!(loaded.exec_id.as_deref(), Some("exec-7"));
         assert_eq!(loaded.vm_name, "default");
+    }
+
+    #[test]
+    fn dinh_tuyen_theo_loai_phien_proxy_metadata_hay_duong_cu() {
+        assert_eq!(
+            resolve_shared_vm(Some("agent-a"), Some("agent-b")),
+            Some("agent-a".to_string()),
+            "proxy đang nạp thắng metadata"
+        );
+        assert_eq!(
+            resolve_shared_vm(None, Some("agent-b")),
+            Some("agent-b".to_string()),
+            "chỉ có metadata bền vẫn vào đường dùng chung"
+        );
+        assert_eq!(
+            resolve_shared_vm(None, None),
+            None,
+            "không có gì → đường cũ"
+        );
+    }
+
+    #[test]
+    fn changes_export_anh_xa_thanh_vm_file_change_da_sap_xep() {
+        let entries = vec![
+            GuestChangeEntry {
+                rel: "src/b.txt".to_string(),
+                kind: GuestChangeKind::Modified,
+                sha256: None,
+                size: SafeU64::new(12),
+                mode: 0o644,
+                content_omitted: false,
+            },
+            GuestChangeEntry {
+                rel: "a.txt".to_string(),
+                kind: GuestChangeKind::Added,
+                sha256: None,
+                size: SafeU64::new(3),
+                mode: 0o644,
+                content_omitted: false,
+            },
+            GuestChangeEntry {
+                rel: "old.txt".to_string(),
+                kind: GuestChangeKind::Deleted,
+                sha256: None,
+                size: SafeU64::new(0),
+                mode: 0,
+                content_omitted: true,
+            },
+        ];
+        let files = entries_to_file_changes(&entries);
+        assert_eq!(
+            files
+                .iter()
+                .map(|file| file.path.as_str())
+                .collect::<Vec<_>>(),
+            vec!["a.txt", "old.txt", "src/b.txt"]
+        );
+        assert_eq!(files[0].change, VmFileChangeKind::Added);
+        assert_eq!(files[0].guest_size.map(|v| v.get()), Some(3));
+        assert_eq!(files[1].change, VmFileChangeKind::Deleted);
+        assert_eq!(files[1].guest_size, None);
+        assert_eq!(files[2].change, VmFileChangeKind::Modified);
     }
 
     #[test]

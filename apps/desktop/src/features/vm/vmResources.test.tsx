@@ -50,6 +50,44 @@ describe("VmResourcesPanel", () => {
     expect(markup).toContain("checked");
   });
 
+  it("hiển thị đĩa máy ảo dùng chung và mức dùng/giới hạn cgroup của phiên", () => {
+    const markup = renderToStaticMarkup(
+      <VmResourcesPanel
+        resources={{
+          session_id: "s1",
+          running: true,
+          online_vcpu: 2,
+          max_vcpu: 4,
+          mem_total_mib: 4096,
+          mem_available_mib: 2048,
+          mem_target_mib: 2048,
+          mem_min_mib: 2048,
+          mem_capacity_mib: 4096,
+          autoscale_cpu: true,
+          autoscale_memory: true,
+          disk_total_bytes: 4 * 1024 * 1024 * 1024,
+          disk_free_bytes: 3 * 1024 * 1024 * 1024,
+          session_usage: {
+            cpu_usage_usec: 2_500_000,
+            memory_bytes: 128 * 1024 * 1024,
+            cpu_max_quota_us: 100_000,
+            cpu_max_period_us: 100_000,
+            memory_max_bytes: 512 * 1024 * 1024,
+          },
+        }}
+        busy={false}
+        onSetVcpu={() => {}}
+        onSetAutoscale={() => {}}
+        onSetMemory={() => {}}
+        onSetAutoscaleMemory={() => {}}
+      />,
+    );
+    expect(markup).toContain(vmText.liveDisk);
+    expect(markup).toContain(vmText.liveSessionUsage);
+    expect(markup).toContain(vmText.liveSessionUsageValue("2.5", "128 MiB"));
+    expect(markup).toContain(vmText.liveSessionLimitsValue("100%", "512 MiB"));
+  });
+
   it("hiện lỗi backend và khi máy ảo chưa chạy vẫn hiện tối đa và vô hiệu hoá điều khiển", () => {
     const markup = renderToStaticMarkup(
       <VmResourcesPanel

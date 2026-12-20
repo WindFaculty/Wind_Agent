@@ -152,6 +152,7 @@ async fn start(ctx: Arc<HostContext>, params: Value) -> Result<Value, RpcError> 
         .ensure_running_with_spec(&name, spec)
         .await
         .map_err(rpc_error)?;
+    state.vm.start_agent_vm_autoscale(&name).await;
     status_value(status).map_err(RpcError::from_code)
 }
 
@@ -159,6 +160,7 @@ async fn stop(ctx: Arc<HostContext>, params: Value) -> Result<Value, RpcError> {
     let params: AgentVmStopParams = parse(params).map_err(RpcError::from_code)?;
     let state = ctx.state();
     let name = AgentVmService::resolve_name(params.name.as_deref());
+    state.vm.stop_agent_vm_autoscale(&name).await;
     let status = state
         .vm
         .agent_vm()
@@ -242,6 +244,7 @@ mod tests {
             pid: Some(42),
             processors: 2,
             online_processors: Some(2),
+            cpu_percent: None,
             memory_mib: 4096,
             disk_gib: 32,
             boot_id: Some("boot-1".to_string()),

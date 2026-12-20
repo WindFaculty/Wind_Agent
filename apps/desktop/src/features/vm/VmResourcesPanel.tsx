@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { formatBytes } from "./useVmStatus";
 import { vmText } from "./vmText";
 import type { VmResourcesView } from "./useVmResources";
 import "./vm.css";
@@ -51,6 +52,26 @@ export function VmResourcesPanel({
   const canApplyMemory =
     !busy && running && memMax > memMin && clampedMemory !== memCurrent;
 
+  const sharedDiskTotal = resources?.disk_total_bytes;
+  const sharedDiskFree = resources?.disk_free_bytes;
+  const sharedDiskUsed =
+    sharedDiskTotal === undefined
+      ? undefined
+      : Math.max(0, sharedDiskTotal - (sharedDiskFree ?? 0));
+  const sessionUsage = resources?.session_usage;
+  const cpuLimit =
+    sessionUsage === undefined
+      ? undefined
+      : sessionUsage.cpu_max_quota_us === undefined || sessionUsage.cpu_max_period_us <= 0
+        ? vmText.liveSessionUnlimited
+        : `${Math.round((sessionUsage.cpu_max_quota_us / sessionUsage.cpu_max_period_us) * 100)}%`;
+  const memoryLimit =
+    sessionUsage === undefined
+      ? undefined
+      : sessionUsage.memory_max_bytes === undefined
+        ? vmText.liveSessionUnlimited
+        : formatBytes(sessionUsage.memory_max_bytes);
+
   return (
     <div className="vm-resize vm-live-resources" data-testid="vm-live-resources">
       <h5>{vmText.liveResources}</h5>
@@ -72,6 +93,37 @@ export function VmResourcesPanel({
           <dt>{vmText.liveMemory}</dt>
           <dd>{vmText.liveMemoryValue(memCurrent, memMin, memMax)}</dd>
         </div>
+        {sharedDiskTotal !== undefined ? (
+          <div>
+            <dt>{vmText.liveDisk}</dt>
+            <dd>
+              {vmText.liveDiskValue(
+                formatBytes(sharedDiskUsed),
+                formatBytes(sharedDiskTotal),
+                formatBytes(sharedDiskFree),
+              )}
+            </dd>
+          </div>
+        ) : null}
+        {sessionUsage !== undefined ? (
+          <>
+            <div>
+              <dt>{vmText.liveSessionUsage}</dt>
+              <dd>
+                {vmText.liveSessionUsageValue(
+                  (sessionUsage.cpu_usage_usec / 1_000_000).toFixed(1),
+                  formatBytes(sessionUsage.memory_bytes),
+                )}
+              </dd>
+            </div>
+            <div>
+              <dt>{vmText.liveSessionLimits}</dt>
+              <dd>
+                {vmText.liveSessionLimitsValue(cpuLimit ?? "", memoryLimit ?? "")}
+              </dd>
+            </div>
+          </>
+        ) : null}
       </dl>
       <div className="vm-vcpu-row">
         <button

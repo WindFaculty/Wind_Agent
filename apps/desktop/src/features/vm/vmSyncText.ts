@@ -6,7 +6,8 @@ export const vmSyncText = {
   filesLoading: "Đang tải danh sách tệp…",
   filesEmpty: "Chưa có thay đổi nào trong máy ảo so với workspace.",
   filesFailed: "Không tải được danh sách tệp đã thay đổi.",
-  changesHint: "Danh sách phản ánh trạng thái sau lần đồng bộ gần nhất (chưa đồng bộ thêm).",
+  changesHint:
+    "Danh sách phản ánh trạng thái sau lần đồng bộ gần nhất; với phiên dùng chung, danh sách lấy trực tiếp từ máy ảo.",
   kindAdded: "Thêm",
   kindModified: "Sửa",
   kindDeleted: "Xóa",
@@ -32,7 +33,7 @@ export const vmSyncText = {
   diffEmpty: "Nội dung giống nhau.",
   logTitle: "Nhật ký đồng bộ",
   logLoading: "Đang tải nhật ký đồng bộ…",
-  logEmpty: "Chưa có lần đồng bộ nào.",
+  logEmpty: "Chưa có lần đồng bộ nào (phiên dùng chung không đồng bộ từng lệnh).",
   logFailed: "Không tải được nhật ký đồng bộ.",
   dirHostToVm: "Workspace → máy ảo",
   dirVmToWork: "Máy ảo → work",
