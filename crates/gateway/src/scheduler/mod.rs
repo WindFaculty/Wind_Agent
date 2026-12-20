@@ -8,7 +8,7 @@
 //! `health` (breaker, quarantine, probe), `policy` (`GatewayPolicy`,
 //! `GatewayConfig`), `usage` (usage attribution, budget, tiện ích thời gian).
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{HashMap, HashSet, VecDeque};
 use std::future::Future;
 use std::path::PathBuf;
 use std::pin::Pin;
@@ -106,6 +106,8 @@ struct Inner {
     retry_backoff_cap: Duration,
     breakers: Mutex<HashMap<(ProviderId, ModelId), Breaker>>,
     provider_breakers: Mutex<HashMap<ProviderId, ProviderQuarantine>>,
+    counters: DiagnosticCounters,
+    diagnostic_events: Mutex<VecDeque<DiagnosticEvent>>,
     /// Semaphore giới hạn số request đồng thời tới mỗi provider (policy).
     provider_limits: Mutex<HashMap<ProviderId, Arc<Semaphore>>>,
     /// Mốc thời gian sớm nhất cho lần gọi kế tiếp của mỗi provider (pacing).
@@ -213,6 +215,8 @@ impl Gateway {
                 retry_backoff_cap: config.retry_backoff_cap.max(config.retry_backoff_base),
                 breakers: Mutex::new(HashMap::new()),
                 provider_breakers: Mutex::new(HashMap::new()),
+                counters: DiagnosticCounters::default(),
+                diagnostic_events: Mutex::new(VecDeque::new()),
                 provider_limits: Mutex::new(HashMap::new()),
                 pacing_next: Mutex::new(HashMap::new()),
                 learned_protocols: Mutex::new(HashMap::new()),
@@ -267,6 +271,8 @@ impl Gateway {
                 retry_backoff_cap: DEFAULT_RETRY_BACKOFF_CAP,
                 breakers: Mutex::new(HashMap::new()),
                 provider_breakers: Mutex::new(HashMap::new()),
+                counters: DiagnosticCounters::default(),
+                diagnostic_events: Mutex::new(VecDeque::new()),
                 provider_limits: Mutex::new(HashMap::new()),
                 pacing_next: Mutex::new(HashMap::new()),
                 learned_protocols: Mutex::new(HashMap::new()),
@@ -790,11 +796,22 @@ impl Gateway {
     /// Clears a provider-wide quarantine (e.g. after the owner stores a new
     /// API key or signs in again).
     pub fn clear_provider_quarantine(&self, provider_id: &ProviderId) {
-        self.inner
+        let removed = self
+            .inner
             .provider_breakers
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .remove(provider_id);
+            .remove(provider_id)
+            .is_some();
+        if removed {
+            DiagnosticCounters::bump(&self.inner.counters.provider_quarantine_clears_total);
+            self.inner.push_event(
+                "quarantine_clear",
+                Some(provider_id),
+                None,
+                "đã xóa cách ly provider",
+            );
+        }
     }
 
     /// Removes a custom provider and its models, then persists.
@@ -1125,6 +1142,7 @@ impl ModelGateway for Gateway {
 mod attempt;
 mod call;
 mod candidates;
+mod diagnostics;
 mod health;
 mod policy;
 mod usage;
@@ -1132,10 +1150,15 @@ mod usage;
 #[cfg(test)]
 mod tests;
 
+pub use diagnostics::{
+    DiagnosticEvent, GatewayCounters, GatewayDiagnostics, GatewayPolicySnapshot,
+    ModelBreakerSnapshot, ProviderQuarantineSnapshot, RateLimitSnapshot,
+};
 pub use policy::{GatewayConfig, GatewayPolicy};
 pub use usage::{CallMeta, NoopUsageSink, UsageRecord, UsageSink, UsageSource};
 
 use self::attempt::is_protocol_unsupported_error;
 use self::call::{ChannelStream, PullGuard};
+use self::diagnostics::DiagnosticCounters;
 use self::health::{Breaker, ProviderQuarantine, monotonic_now, probe_client, probe_error_code};
 use self::usage::{elapsed_ms, unix_ms};

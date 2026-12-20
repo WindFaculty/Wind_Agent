@@ -31,6 +31,12 @@ impl Inner {
         let (outcome, actual) = self
             .call(&req, Some(&opencode_session), &mut context, &mut protocol)
             .await;
+        DiagnosticCounters::bump(&self.counters.calls_total);
+        if outcome.is_ok() {
+            DiagnosticCounters::bump(&self.counters.calls_ok);
+        } else {
+            DiagnosticCounters::bump(&self.counters.calls_error);
+        }
         let input = if context.usage.seen {
             context.usage.usage.input
         } else {
@@ -316,6 +322,26 @@ impl Inner {
                         to: candidate.reference.clone(),
                         cause,
                     }));
+                    match cause {
+                        RerouteCause::Failover => {
+                            DiagnosticCounters::bump(&self.counters.reroutes_failover);
+                            self.push_event(
+                                "reroute",
+                                Some(&candidate.reference.provider_id),
+                                Some(&candidate.reference.model_id),
+                                "chuyển sang ứng viên dự phòng",
+                            );
+                        }
+                        RerouteCause::BudgetDowngrade => {
+                            DiagnosticCounters::bump(&self.counters.reroutes_budget_downgrade);
+                            self.push_event(
+                                "budget_downgrade",
+                                Some(&candidate.reference.provider_id),
+                                Some(&candidate.reference.model_id),
+                                "hạ cấp ứng viên do ngân sách",
+                            );
+                        }
+                    }
                 }
                 previous = candidate.reference.clone();
                 *protocol = Some(
@@ -407,12 +433,21 @@ impl Inner {
             if !round_attempted {
                 let remaining = self.all_blocked_remaining(&candidates);
                 all_blocked_remaining = remaining;
+                DiagnosticCounters::bump(&self.counters.all_blocked_total);
+                let detail = match remaining {
+                    Some(remaining) => {
+                        format!("tất cả ứng viên bị chặn, còn {} ms", elapsed_ms(remaining))
+                    }
+                    None => "tất cả ứng viên bị chặn".to_string(),
+                };
+                self.push_event("all_blocked", None, None, detail);
                 if let Some(remaining) = remaining
                     && self.policy.all_blocked_wait > Duration::ZERO
                     && remaining <= self.policy.all_blocked_wait
                     && blocked_waits == 0
                 {
                     blocked_waits += 1;
+                    DiagnosticCounters::bump(&self.counters.all_blocked_waits_total);
                     tokio::select! {
                         biased;
                         _ = context.cancel.cancelled() => {

@@ -57,6 +57,7 @@ impl Inner {
             *active_protocol = Some(current_protocol);
             let attempt_started_ms = unix_ms();
             attempt += 1;
+            DiagnosticCounters::bump(&self.counters.attempts_total);
             let via_codex = resolved.provider.id.as_str() == CODEX_PROVIDER_ID;
             let key = if via_codex || resolved.provider.auth == AuthKind::None {
                 Zeroizing::new(String::new())
@@ -305,6 +306,13 @@ impl Inner {
                                 attempt_started_ms,
                                 &error,
                             );
+                            DiagnosticCounters::bump(&self.counters.retries_total);
+                            self.push_event(
+                                "retry",
+                                Some(&candidate.reference.provider_id),
+                                Some(&candidate.reference.model_id),
+                                error.retry_reason_vi(),
+                            );
                             let _ = context.sender.send(Ok(ModelEvent::Retrying {
                                 model: candidate.reference.clone(),
                                 attempt: attempt.saturating_add(1),
@@ -362,6 +370,13 @@ impl Inner {
                             current_protocol,
                             attempt_started_ms,
                             &error,
+                        );
+                        DiagnosticCounters::bump(&self.counters.retries_total);
+                        self.push_event(
+                            "retry",
+                            Some(&candidate.reference.provider_id),
+                            Some(&candidate.reference.model_id),
+                            error.retry_reason_vi(),
                         );
                         let _ = context.sender.send(Ok(ModelEvent::Retrying {
                             model: candidate.reference.clone(),

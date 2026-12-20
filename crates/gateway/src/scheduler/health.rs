@@ -7,8 +7,8 @@ use super::*;
 
 #[derive(Default)]
 pub(super) struct ProviderQuarantine {
-    breaker: Breaker,
-    error: Option<GatewayError>,
+    pub(super) breaker: Breaker,
+    pub(super) error: Option<GatewayError>,
 }
 
 #[derive(Default)]
@@ -152,6 +152,25 @@ impl Breaker {
         })
     }
 
+    /// Snapshot cho chẩn đoán: `(state, failures, retry_after_ms)`.
+    pub(super) fn diagnostic(
+        &mut self,
+        now: tokio::time::Instant,
+        routing: &RoutingConfig,
+    ) -> (String, u32, Option<u64>) {
+        self.prune(now, routing.window);
+        let failures = u32::try_from(self.failures.len()).unwrap_or(u32::MAX);
+        if let Some(remaining) = self.open_remaining(now) {
+            let ms = u64::try_from(remaining.as_millis()).unwrap_or(u64::MAX);
+            return ("open".to_string(), failures, Some(ms));
+        }
+        if failures > 0 || self.consecutive_timeouts > 0 {
+            ("degraded".to_string(), failures, None)
+        } else {
+            ("healthy".to_string(), failures, None)
+        }
+    }
+
     pub(super) fn prune(&mut self, now: tokio::time::Instant, window: Duration) {
         while let Some(first) = self.failures.first() {
             if now.saturating_duration_since(*first) > window {
@@ -226,14 +245,27 @@ impl Inner {
         routing: &RoutingConfig,
     ) -> bool {
         let key = (reference.provider_id.clone(), reference.model_id.clone());
+        let now = monotonic_now();
         let mut breakers = self
             .breakers
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
-        breakers
-            .entry(key)
-            .or_default()
-            .failure(timeout, probe, monotonic_now(), routing)
+        let breaker = breakers.entry(key).or_default();
+        // Chỉ đếm/sự kiện khi chuyển từ đóng (hoặc probe) sang mở, không đếm
+        // lại mỗi lỗi trong lúc breaker đang mở.
+        let was_open = breaker.open_until.is_some_and(|until| now < until);
+        let opened = breaker.failure(timeout, probe, now, routing);
+        if opened && !was_open {
+            let failures = u32::try_from(breaker.failures.len()).unwrap_or(u32::MAX);
+            DiagnosticCounters::bump(&self.counters.breaker_opens_total);
+            self.push_event(
+                "breaker_open",
+                Some(&reference.provider_id),
+                Some(&reference.model_id),
+                format!("breaker mở sau {failures} lỗi"),
+            );
+        }
+        opened
     }
 
     pub(super) fn record_neutral(&self, reference: &ModelRef, probe: bool) {
@@ -315,11 +347,24 @@ impl Inner {
         let entry = breakers.entry(provider.clone()).or_default();
         entry.error = Some(error.clone());
         if error.is_immediate_provider_quarantine() {
-            let cooldown = match error {
-                GatewayError::Auth => routing.cooldown.max(self.policy.auth_quarantine_cooldown),
-                _ => routing.cooldown.max(self.policy.quota_quarantine_cooldown),
+            let (cooldown, class) = match error {
+                GatewayError::Auth => (
+                    routing.cooldown.max(self.policy.auth_quarantine_cooldown),
+                    "auth",
+                ),
+                _ => (
+                    routing.cooldown.max(self.policy.quota_quarantine_cooldown),
+                    "account_quota",
+                ),
             };
             entry.breaker.force_open(now, cooldown);
+            DiagnosticCounters::bump(&self.counters.provider_quarantines_total);
+            self.push_event(
+                "quarantine_open",
+                Some(provider),
+                None,
+                format!("cách ly provider ({class})"),
+            );
         } else {
             let _ = entry.breaker.failure(false, probe, now, routing);
         }
