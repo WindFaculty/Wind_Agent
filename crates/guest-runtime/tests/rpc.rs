@@ -28,13 +28,14 @@ use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 use tokio::process::{Child, ChildStdin, ChildStdout, Command};
 use tokio::sync::Mutex;
 use windagent_protocol::v3::guest_runtime::{
-    GUEST_RUNTIME_PROTOCOL_VERSION, GuestAgentSettings, GuestContextFile, GuestEventsSinceParams,
-    GuestEventsSinceResult, GuestGatewayConfig, GuestGatewayProtocol, GuestGatewayRotateParams,
-    GuestGatewayRotateResult, GuestInitializeParams, GuestInitializeResult, GuestJournalEvent,
-    GuestPingResult, GuestSessionSetModeParams, GuestSessionSetModeResult,
-    GuestSessionSetModelParams, GuestSessionSetModelResult, GuestSessionUpdateNotification,
-    GuestShutdownParams, GuestShutdownResult, GuestTurnStartParams, GuestTurnStartResult,
-    GuestWorkspaceUpdateNotification,
+    GUEST_RUNTIME_PROTOCOL_VERSION, GuestAgentSettings, GuestBaseFile, GuestChangeChunk,
+    GuestChangeKind, GuestChangesExportParams, GuestChangesExportResult, GuestContextFile,
+    GuestEventsSinceParams, GuestEventsSinceResult, GuestGatewayConfig, GuestGatewayProtocol,
+    GuestGatewayRotateParams, GuestGatewayRotateResult, GuestInitializeParams,
+    GuestInitializeResult, GuestJournalEvent, GuestPingResult, GuestSessionSetModeParams,
+    GuestSessionSetModeResult, GuestSessionSetModelParams, GuestSessionSetModelResult,
+    GuestSessionUpdateNotification, GuestShutdownParams, GuestShutdownResult, GuestTurnStartParams,
+    GuestTurnStartResult, GuestWorkspaceUpdateNotification, decode_base64,
 };
 use windagent_protocol::v3::{
     ModelId, ModelRef, ProviderId, SafeU64, SessionId, SessionMode, SessionUpdate, TurnState,
@@ -166,6 +167,7 @@ struct RpcClient {
     stdout: BufReader<ChildStdout>,
     next_id: u64,
     received_events: Vec<GuestJournalEvent>,
+    received_chunks: Vec<GuestChangeChunk>,
 }
 
 impl RpcClient {
@@ -192,6 +194,7 @@ impl RpcClient {
             stdout,
             next_id: 1,
             received_events: Vec::new(),
+            received_chunks: Vec::new(),
         }
     }
 
@@ -245,6 +248,11 @@ impl RpcClient {
             }
             "runtime/notice" => {
                 eprintln!("runtime/notice: {params}");
+            }
+            "changes/chunk" => {
+                let parsed: GuestChangeChunk =
+                    serde_json::from_value(params).expect("parse changes/chunk");
+                self.received_chunks.push(parsed);
             }
             other => panic!("thông báo lạ từ guest-runtime: {other}"),
         }
@@ -576,6 +584,61 @@ async fn rpc_initialize_rejects_auto_model_ref() {
         )
         .await;
     assert_eq!(frame["error"]["code"].as_i64(), Some(-32602));
+
+    let shut: GuestShutdownResult = client
+        .call("shutdown", &GuestShutdownParams { graceful: false })
+        .await;
+    assert!(shut.ok);
+    let status = client.wait_exit().await;
+    assert!(status.success());
+}
+
+#[tokio::test]
+async fn rpc_changes_export_streams_chunks_and_manifest() {
+    let temp = tempfile::tempdir().expect("tempdir");
+    let root = temp.path().join("agent-export");
+    let work = root.join("work");
+    std::fs::create_dir_all(work.join("src")).expect("work/src");
+    std::fs::create_dir_all(work.join("target/debug")).expect("work/target");
+    std::fs::create_dir_all(work.join(".git")).expect("work/.git");
+
+    std::fs::write(work.join("src/new.rs"), "fn hello() {}\n").expect("write new.rs");
+    std::fs::write(work.join("target/debug/out"), "ignored").expect("write target");
+    std::fs::write(work.join(".git/config"), "[core]\n").expect("write git");
+
+    let mut client = RpcClient::spawn("sess-export", &root);
+    let exported: GuestChangesExportResult = client
+        .call(
+            "changes/export",
+            &GuestChangesExportParams {
+                base_files: vec![GuestBaseFile {
+                    rel: "src/removed.rs".to_string(),
+                    sha256: "0000000000000000000000000000000000000000000000000000000000000000"
+                        .to_string(),
+                }],
+                chunk_bytes: Some(SafeU64::new(6)),
+                export_id: Some("exp-rpc-1".to_string()),
+            },
+        )
+        .await;
+
+    assert_eq!(exported.export_id.as_deref(), Some("exp-rpc-1"));
+    assert_eq!(exported.entries.len(), 2);
+    assert_eq!(exported.entries[0].rel, "src/new.rs");
+    assert_eq!(exported.entries[0].kind, GuestChangeKind::Added);
+    assert!(!exported.entries[0].content_omitted);
+    assert_eq!(exported.entries[1].rel, "src/removed.rs");
+    assert_eq!(exported.entries[1].kind, GuestChangeKind::Deleted);
+    assert!(exported.entries[1].content_omitted);
+
+    let mut content = Vec::new();
+    for chunk in &client.received_chunks {
+        assert_eq!(chunk.export_id.as_deref(), Some("exp-rpc-1"));
+        assert_eq!(chunk.rel, "src/new.rs");
+        content.extend(decode_base64(&chunk.data_base64).expect("decode chunk"));
+    }
+    assert_eq!(content, b"fn hello() {}\n");
+    assert!(client.received_chunks.last().expect("chunk").eof);
 
     let shut: GuestShutdownResult = client
         .call("shutdown", &GuestShutdownParams { graceful: false })

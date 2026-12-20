@@ -24,13 +24,14 @@ use windagent_gateway::{
 use windagent_policy::Rules;
 use windagent_protocol::redaction::register_secret;
 use windagent_protocol::v3::guest_runtime::{
-    GUEST_RUNTIME_PROTOCOL_VERSION, GuestAgentSettings, GuestContextFile, GuestEventsSinceParams,
-    GuestEventsSinceResult, GuestGatewayConfig, GuestGatewayProtocol, GuestGatewayRotateParams,
-    GuestGatewayRotateResult, GuestInitializeParams, GuestInitializeResult, GuestNoticeLevel,
-    GuestPingResult, GuestSessionSetModeParams, GuestSessionSetModeResult,
-    GuestSessionSetModelParams, GuestSessionSetModelResult, GuestShutdownResult,
-    GuestTurnCancelParams, GuestTurnCancelResult, GuestTurnStartParams, GuestTurnStartResult,
-    GuestTurnSteerParams, GuestTurnSteerResult, NOTIFY_SESSION_UPDATE, NOTIFY_WORKSPACE_UPDATE,
+    GUEST_RUNTIME_PROTOCOL_VERSION, GuestAgentSettings, GuestChangesExportParams,
+    GuestChangesExportResult, GuestContextFile, GuestEventsSinceParams, GuestEventsSinceResult,
+    GuestGatewayConfig, GuestGatewayProtocol, GuestGatewayRotateParams, GuestGatewayRotateResult,
+    GuestInitializeParams, GuestInitializeResult, GuestNoticeLevel, GuestPingResult,
+    GuestSessionSetModeParams, GuestSessionSetModeResult, GuestSessionSetModelParams,
+    GuestSessionSetModelResult, GuestShutdownResult, GuestTurnCancelParams, GuestTurnCancelResult,
+    GuestTurnStartParams, GuestTurnStartResult, GuestTurnSteerParams, GuestTurnSteerResult,
+    NOTIFY_CHANGES_CHUNK, NOTIFY_SESSION_UPDATE, NOTIFY_WORKSPACE_UPDATE,
 };
 use windagent_protocol::v3::{
     AuthKind, ContentBlock, ModeSource, ModelId, ModelRef, Protocol, ProviderId, SafeU64,
@@ -492,6 +493,56 @@ impl GuestRuntime {
             seq_head: SafeU64::saturating(seq_head),
             events,
         })
+    }
+
+    /// Quét `<root>/work` so với `params.base_files`, phát các thông báo
+    /// `changes/chunk` (base64 theo khối) ra stdout rồi trả bảng metadata
+    /// `GuestChangesExportResult`.
+    pub async fn changes_export(
+        &self,
+        params: GuestChangesExportParams,
+    ) -> Result<GuestChangesExportResult, RpcError> {
+        let work_dir = self.root.join("work");
+        if !work_dir.exists() {
+            return Err(RpcError::new(
+                ERR_NOT_FOUND,
+                format!("Thư mục làm việc chưa tồn tại: {}", work_dir.display()),
+            ));
+        }
+
+        let (tx, mut rx) = tokio::sync::mpsc::channel(32);
+        let export_task = tokio::task::spawn_blocking(move || {
+            crate::export::export_changes_streaming(&work_dir, &params, |chunk| {
+                tx.blocking_send(chunk).map_err(|_| {
+                    std::io::Error::new(
+                        std::io::ErrorKind::BrokenPipe,
+                        "kênh gửi changes/chunk đã đóng",
+                    )
+                })
+            })
+        });
+
+        let mut write_error: Option<std::io::Error> = None;
+        while let Some(chunk) = rx.recv().await {
+            if write_error.is_none()
+                && let Err(error) = self.writer.notify(NOTIFY_CHANGES_CHUNK, &chunk).await
+            {
+                write_error = Some(error);
+            }
+        }
+
+        let result = export_task
+            .await
+            .map_err(|error| RpcError::internal(format!("Tác vụ changes/export bị hủy: {error}")))?
+            .map_err(|error| RpcError::internal(format!("Lỗi xuất thay đổi: {error}")))?;
+
+        if let Some(error) = write_error {
+            return Err(RpcError::internal(format!(
+                "Không ghi được thông báo changes/chunk ra stdout: {error}"
+            )));
+        }
+
+        Ok(result)
     }
 
     pub async fn ping(&self) -> Result<GuestPingResult, RpcError> {
