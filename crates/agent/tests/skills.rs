@@ -529,6 +529,7 @@ async fn activate_skill_body_files_chunking_binary_and_path_traversal_with_junct
     );
     let r0 = unwrap_json(&tool_results[0].0);
     assert_eq!(r0["name"], "mega-skill");
+    assert_eq!(r0["description"], "Comprehensive skill for testing");
     assert!(
         r0["root"]
             .as_str()
@@ -582,6 +583,7 @@ async fn activate_skill_body_files_chunking_binary_and_path_traversal_with_junct
     assert!(!tool_results[6].1);
     assert!(tool_results[6].2.is_none());
     let r6 = unwrap_json(&tool_results[6].0);
+    assert_eq!(r6["description"], "Comprehensive skill for testing");
     assert_eq!(r6["next_offset"].as_u64(), Some(SKILL_CHUNK_BYTES as u64));
     assert!(!tool_results[8].1);
     assert!(tool_results[8].2.is_none());
@@ -1050,6 +1052,13 @@ async fn activate_bundled_and_profile_skills_return_unwrapped_bodies() {
     let bundled = serde_json::from_str::<Value>(&tool_results[0].0)
         .expect("bundled payload is plain JSON outside any untrusted block");
     assert_eq!(bundled["name"], "writing-spec");
+    let discovery = session.skills().expect("skills");
+    let bundled_desc = discovery
+        .find_enabled("writing-spec")
+        .expect("writing-spec")
+        .description
+        .clone();
+    assert_eq!(bundled["description"], json!(bundled_desc));
     assert!(
         bundled["body"]
             .as_str()
@@ -1069,6 +1078,7 @@ async fn activate_bundled_and_profile_skills_return_unwrapped_bodies() {
     );
     let profile_payload = serde_json::from_str::<Value>(&tool_results[1].0)
         .expect("profile payload is plain JSON outside any untrusted block");
+    assert_eq!(profile_payload["description"], "Plain profile skill");
     assert!(
         profile_payload["body"]
             .as_str()

@@ -109,6 +109,7 @@ impl Tool for ActivateSkill {
                 }
                 let mut payload = json!({
                     "name": skill.name,
+                    "description": parsed.frontmatter.description,
                     "root": "",
                     "body": body_chunk,
                     "files": [],
@@ -166,6 +167,7 @@ impl Tool for ActivateSkill {
                 };
                 let mut payload = json!({
                     "name": skill.name,
+                    "description": skill.description,
                     "path": rel_path.trim().replace('\\', "/"),
                     "content": chunk,
                 });
@@ -220,9 +222,15 @@ impl Tool for ActivateSkill {
                     ));
                 }
             };
-            if let Err(error) = parse_skill_markdown(&frontmatter_text, Some(&skill.name)) {
-                return ToolOutcome::error(format!("Skill '{}' is invalid: {error}", skill.name));
-            }
+            let parsed = match parse_skill_markdown(&frontmatter_text, Some(&skill.name)) {
+                Ok(parsed) => parsed,
+                Err(error) => {
+                    return ToolOutcome::error(format!(
+                        "Skill '{}' is invalid: {error}",
+                        skill.name
+                    ));
+                }
+            };
             let body_len = file_len.saturating_sub(body_start);
             let (body_chunk, next_offset) =
                 match read_text_chunk(&mut file, file_len, body_start.saturating_add(offset)) {
@@ -262,6 +270,7 @@ impl Tool for ActivateSkill {
 
             let mut payload = json!({
                 "name": skill.name,
+                "description": parsed.frontmatter.description,
                 "root": normalize_display_path(&skill.root),
                 "body": body_chunk,
                 "files": files,

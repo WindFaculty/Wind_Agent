@@ -1775,6 +1775,17 @@ impl Session {
         (read, edited)
     }
 
+    /// Đã có tool call `repo_map` của assistant trong history chưa (CT3a
+    /// `repo_map_on_demand`): có rồi thì không tiêm lại system repo map.
+    pub(crate) fn repo_map_called(items: &[(u64, Item)]) -> bool {
+        items.iter().any(|(_, item)| match item {
+            Item::AssistantMessage { tool_calls, .. } => {
+                tool_calls.iter().any(|call| call.tool == "repo_map")
+            }
+            _ => false,
+        })
+    }
+
     /// Chụp snapshot system prompt cho lượt (M4 P1.3): đọc workspace
     /// instructions, memory, skills catalog một lần; repo map chỉ khi policy
     /// đã resolve là Autonomous và `repo_map_tokens > 0` (interactive giữ
@@ -1788,7 +1799,14 @@ impl Session {
     ) -> Result<crate::prompt::PromptSnapshot, SessionError> {
         let policy = self.context_policy()?;
         let memory_segment = if self.memory_enabled() {
-            crate::memory::build_prompt_memory_segment(self.workspace())
+            if policy.memory_relevance {
+                let query = crate::context::pinned_task(items)
+                    .map(|(_, task)| task)
+                    .unwrap_or_default();
+                crate::memory::build_prompt_memory_segment_relevant(self.workspace(), &query)
+            } else {
+                crate::memory::build_prompt_memory_segment(self.workspace())
+            }
         } else {
             None
         };
@@ -1798,6 +1816,7 @@ impl Session {
             && matches!(self.parent_session_id(), Ok(Some(_)));
         let repo_map = if policy.profile == crate::context::ContextProfile::Autonomous
             && policy.repo_map_tokens > 0
+            && !(policy.repo_map_on_demand && Self::repo_map_called(items))
         {
             let query = crate::context::pinned_task(items)
                 .map(|(_, task)| task)
@@ -2290,9 +2309,11 @@ impl Session {
     /// session's current model context window.
     pub fn skills_catalog(&self) -> Result<crate::skills::CatalogBuildResult, SessionError> {
         let discovery = self.skills()?;
-        Ok(crate::skills::build_skills_catalog(
+        let lazy = self.context_policy()?.lazy_skills_catalog;
+        Ok(crate::skills::build_skills_catalog_with(
             &discovery,
             self.context_window(),
+            lazy,
         ))
     }
 
@@ -6507,5 +6528,172 @@ mod tests {
         session.set_temperature(None);
         assert_eq!(session.temperature(), None);
         session.close().await.expect("close");
+    }
+
+    fn user_item(seq: u64, text: &str) -> (u64, Item) {
+        (
+            seq,
+            Item::UserMessage {
+                item_id: ItemId::new(format!("item-{seq}")),
+                turn_id: TurnId::new("turn-1".to_string()),
+                content: vec![ContentBlock::Text {
+                    text: text.to_string(),
+                }],
+                system: false,
+            },
+        )
+    }
+
+    fn repo_map_call_item(seq: u64) -> (u64, Item) {
+        (
+            seq,
+            Item::AssistantMessage {
+                item_id: ItemId::new(format!("item-{seq}")),
+                turn_id: TurnId::new("turn-1".to_string()),
+                text: String::new(),
+                reasoning: None,
+                tool_calls: vec![PersistedToolCall {
+                    tool_call_id: ToolCallId::from("call-repo-map"),
+                    tool: "repo_map".to_string(),
+                    arguments: "{}".to_string(),
+                }],
+            },
+        )
+    }
+
+    fn set_session_policy(session: &Session, policy: ContextPolicy) {
+        *session.context_policy.lock().expect("policy") = policy;
+    }
+
+    #[tokio::test]
+    async fn repo_map_on_demand_drops_system_map_only_after_repo_map_call() {
+        let (dir, workspace) = test_workspace();
+        std::fs::create_dir_all(workspace.root().join("src")).expect("src dir");
+        std::fs::write(workspace.root().join("src/lib.rs"), "pub fn alpha() {}\n")
+            .expect("write lib");
+        let (session, _) = create_test_session(
+            workspace,
+            dir.path().join("repo-on-demand.jsonl"),
+            Some(SessionMode::Autonomous),
+        )
+        .await;
+        let turn = TurnId::new("turn-1".to_string());
+        let before: Vec<(u64, Item)> = vec![user_item(1, "Sửa alpha")];
+        let mut after = before.clone();
+        after.push(repo_map_call_item(2));
+
+        let base = ContextPolicy::from_settings(None, SessionMode::Autonomous, 128_000);
+        let policy_on = ContextPolicy {
+            repo_map_on_demand: true,
+            ..base
+        };
+        let policy_off = ContextPolicy {
+            repo_map_on_demand: false,
+            ..base
+        };
+
+        // Chưa orient (chưa có tool call repo_map): vẫn dựng map khi cờ bật.
+        set_session_policy(&session, policy_on);
+        let snapshot = session
+            .capture_prompt_snapshot(&turn, &before, SessionMode::Autonomous, "mock-1".into())
+            .expect("snapshot");
+        assert!(
+            snapshot.repo_map.is_some(),
+            "chưa orient phải có system repo map"
+        );
+
+        // Đã có repo_map call: cờ bật bỏ map, cờ tắt vẫn có.
+        let snapshot = session
+            .capture_prompt_snapshot(&turn, &after, SessionMode::Autonomous, "mock-1".into())
+            .expect("snapshot");
+        assert!(snapshot.repo_map.is_none(), "đã orient thì không tiêm lại");
+        set_session_policy(&session, policy_off);
+        let snapshot = session
+            .capture_prompt_snapshot(&turn, &after, SessionMode::Autonomous, "mock-1".into())
+            .expect("snapshot");
+        assert!(snapshot.repo_map.is_some(), "cờ tắt giữ nguyên hành vi cũ");
+        assert!(Session::repo_map_called(&after));
+        assert!(!Session::repo_map_called(&before));
+    }
+
+    #[tokio::test]
+    async fn memory_relevance_flag_and_lazy_skills_catalog_wiring() {
+        let (dir, workspace) = test_workspace();
+        let ws_mem = crate::memory::scope_memory_dir(&workspace, MemoryScope::Workspace);
+        std::fs::create_dir_all(&ws_mem).expect("mem dir");
+        std::fs::write(
+            ws_mem.join("MEMORY.md"),
+            "- Dùng cargo test --locked khi kiểm thử.\n- Luôn viết commit message bằng tiếng Anh.\n",
+        )
+        .expect("write memory");
+        let skill_dir = workspace.root().join(".agents/skills/lazy-test");
+        std::fs::create_dir_all(&skill_dir).expect("skill dir");
+        let long_desc = "Mô tả dài ".repeat(20);
+        std::fs::write(
+            skill_dir.join("SKILL.md"),
+            format!("---\nname: lazy-test\ndescription: {long_desc}\n---\n\nbody\n"),
+        )
+        .expect("write skill");
+        let (session, _) =
+            create_test_session(workspace, dir.path().join("ct3a-wiring.jsonl"), None).await;
+        let turn = TurnId::new("turn-1".to_string());
+        let items = vec![user_item(1, "Sửa lỗi cargo test bị fail")];
+        let base = ContextPolicy::from_settings(None, SessionMode::Normal, 128_000);
+
+        // Memory relevance bật: chỉ entry khớp task.
+        set_session_policy(
+            &session,
+            ContextPolicy {
+                memory_relevance: true,
+                ..base
+            },
+        );
+        let snapshot = session
+            .capture_prompt_snapshot(&turn, &items, SessionMode::Normal, "mock-1".into())
+            .expect("snapshot");
+        let segment = snapshot.memory_segment.expect("relevant memory");
+        assert!(segment.contains("cargo test --locked"), "{segment}");
+        assert!(!segment.contains("commit message"), "{segment}");
+        // Query rỗng → fallback bản đầy đủ.
+        let snapshot = session
+            .capture_prompt_snapshot(&turn, &[], SessionMode::Normal, "mock-1".into())
+            .expect("snapshot");
+        let fallback = snapshot.memory_segment.expect("fallback memory");
+        assert!(fallback.contains("commit message"), "{fallback}");
+        // Cờ tắt: cả hai như cũ.
+        set_session_policy(&session, base);
+        let snapshot = session
+            .capture_prompt_snapshot(&turn, &items, SessionMode::Normal, "mock-1".into())
+            .expect("snapshot");
+        let full = snapshot.memory_segment.expect("full memory");
+        assert!(full.contains("cargo test --locked") && full.contains("commit message"));
+
+        // Catalog lazy theo cờ policy.
+        let full_catalog = session
+            .skills_catalog()
+            .expect("catalog")
+            .text
+            .expect("text");
+        assert!(full_catalog.contains(long_desc.trim()));
+        set_session_policy(
+            &session,
+            ContextPolicy {
+                lazy_skills_catalog: true,
+                ..base
+            },
+        );
+        let lazy_catalog = session
+            .skills_catalog()
+            .expect("catalog")
+            .text
+            .expect("text");
+        assert!(lazy_catalog.contains("abbreviated"), "{lazy_catalog}");
+        assert!(
+            lazy_catalog.len() < full_catalog.len(),
+            "lazy catalog phải ngắn hơn: {} vs {}",
+            lazy_catalog.len(),
+            full_catalog.len()
+        );
+        assert!(!lazy_catalog.contains(long_desc.trim()));
     }
 }

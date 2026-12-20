@@ -677,6 +677,18 @@ pub fn catalog_budget_tokens(context_window: u64) -> u64 {
 /// how many enabled skills were omitted (DES-G5-103, NFR-M3A-004).
 #[must_use]
 pub fn build_skills_catalog(discovery: &SkillDiscovery, context_window: u64) -> CatalogBuildResult {
+    build_skills_catalog_with(discovery, context_window, false)
+}
+
+/// Như [`build_skills_catalog`] nhưng `lazy = true` (CT3a) chỉ ghi tên + câu
+/// đầu của description (≤ 160 ký tự) và nhắc gọi `activate_skill` để nạp
+/// đầy đủ; ngân sách token và footer omission giữ nguyên.
+#[must_use]
+pub fn build_skills_catalog_with(
+    discovery: &SkillDiscovery,
+    context_window: u64,
+    lazy: bool,
+) -> CatalogBuildResult {
     let budget_tokens = catalog_budget_tokens(context_window);
     let enabled: Vec<&SkillEntry> = discovery.enabled_skills().collect();
     if enabled.is_empty() || budget_tokens == 0 {
@@ -689,12 +701,20 @@ pub fn build_skills_catalog(discovery: &SkillDiscovery, context_window: u64) -> 
         };
     }
 
-    let header = "## Agent Skills\n\n\
-                  Skills: before acting, call activate_skill for every skill whose description matches. \
-                  Order: repo-orientation, then writing-spec (spec_write rows with expected+probe) and working-checklist (short todo_write steps) before writing code; \
-                  systematic-debugging / test-first-bugfix before a fix; scope-discipline throughout; \
-                  requesting-review then verification-before-completion before the final commit or final reply (in Autonomous mode, before submit); \
-                  time-and-budget at the start of long autonomous work and after a resumed turn.";
+    const USAGE: &str = "Skills: before acting, call activate_skill for every skill whose description matches. \
+                         Order: repo-orientation, then writing-spec (spec_write rows with expected+probe) and working-checklist (short todo_write steps) before writing code; \
+                         systematic-debugging / test-first-bugfix before a fix; scope-discipline throughout; \
+                         requesting-review then verification-before-completion before the final commit or final reply (in Autonomous mode, before submit); \
+                         time-and-budget at the start of long autonomous work and after a resumed turn.";
+    let header = if lazy {
+        format!(
+            "## Agent Skills\n\n\
+             Descriptions below are abbreviated to one short sentence; call activate_skill to load a skill's full instructions. \
+             {USAGE}"
+        )
+    } else {
+        format!("## Agent Skills\n\n{USAGE}")
+    };
     let total = enabled.len();
     // Bundled first (stable partition), then the rest in discovery order.
     let mut ordered: Vec<&SkillEntry> = Vec::with_capacity(total);
@@ -710,12 +730,16 @@ pub fn build_skills_catalog(discovery: &SkillDiscovery, context_window: u64) -> 
             .copied()
             .filter(|entry| entry.source != SkillSource::Bundled),
     );
-    let mut body = String::from(header);
+    let mut body = header;
     let mut included = 0usize;
     let mut skipped = 0usize;
 
     for (idx, skill) in ordered.iter().enumerate() {
-        let clean_desc = sanitize_single_line(&skill.description);
+        let clean_desc = if lazy {
+            lazy_description(&skill.description)
+        } else {
+            sanitize_single_line(&skill.description)
+        };
         let line = format!("\n- **{}**: {clean_desc}", skill.name);
         let remaining_after = total - (idx + 1);
         // Reserve room for the omission footer at its eventual size: entries
@@ -779,6 +803,23 @@ fn omission_footer(omitted: usize) -> String {
 
 fn sanitize_single_line(text: &str) -> String {
     text.split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
+/// Câu đầu của description (CT3a): phần trước `.`/`!`/`?` đầu tiên, một dòng,
+/// tối đa 160 ký tự kể cả `…` khi bị cắt.
+fn lazy_description(description: &str) -> String {
+    const MAX_CHARS: usize = 160;
+    let one_line = sanitize_single_line(description);
+    let sentence = one_line
+        .find(['.', '!', '?'])
+        .map_or(one_line.as_str(), |idx| &one_line[..idx]);
+    let trimmed = sentence.trim();
+    if trimmed.chars().count() <= MAX_CHARS {
+        return trimmed.to_string();
+    }
+    let mut out: String = trimmed.chars().take(MAX_CHARS - 1).collect();
+    out.push('…');
+    out
 }
 
 /// Returns true when bytes represent binary (non-UTF-8 or containing NUL).
@@ -1070,6 +1111,64 @@ mod tests {
             "Handles: \"quotes\", colons, and #hashes"
         );
         assert_eq!(parsed.body.trim(), "# Heading\n\nBody text.");
+    }
+
+    #[test]
+    fn lazy_catalog_uses_first_sentence_and_full_catalog_is_unchanged() {
+        let entry = |name: &str, description: String| SkillEntry {
+            name: name.to_string(),
+            description,
+            source: SkillSource::Profile,
+            root: PathBuf::new(),
+            path: format!("skills/{name}/SKILL.md"),
+            enabled: true,
+            shadowed: false,
+        };
+        let long = format!("{} {}", "Chi tiết dài dòng".repeat(30), "kết thúc.");
+        let discovery = SkillDiscovery {
+            entries: vec![
+                entry(
+                    "short-skill",
+                    "Short first sentence. Second sentence with many more details.".to_string(),
+                ),
+                entry("long-skill", long),
+            ],
+            invalid: Vec::new(),
+        };
+
+        let full = build_skills_catalog(&discovery, 128_000);
+        let off = build_skills_catalog_with(&discovery, 128_000, false);
+        assert_eq!(off, full, "cờ tắt phải y hệt catalog cũ");
+
+        let lazy = build_skills_catalog_with(&discovery, 128_000, true);
+        let text = lazy.text.as_deref().expect("lazy catalog");
+        assert!(
+            text.contains("Descriptions below are abbreviated") && text.contains("activate_skill"),
+            "header phải nói rõ mô tả rút gọn và cách nạp đầy đủ: {text}"
+        );
+        assert!(text.contains("- **short-skill**: Short first sentence\n"));
+        assert!(!text.contains("Second sentence"), "chỉ giữ câu đầu: {text}");
+        assert!(
+            lazy.estimated_tokens < full.estimated_tokens,
+            "catalog lazy phải ngắn hơn đáng kể: {} vs {}",
+            lazy.estimated_tokens,
+            full.estimated_tokens
+        );
+        let long_line = text
+            .lines()
+            .find(|line| line.contains("**long-skill**"))
+            .expect("long-skill line");
+        let desc = long_line.split_once(": ").expect("desc").1;
+        assert!(desc.ends_with('…'), "cắt phải thêm …: {desc}");
+        assert!(
+            desc.chars().count() <= 160,
+            "mô tả lazy vượt 160 ký tự: {}",
+            desc.chars().count()
+        );
+
+        // Ngân sách vẫn được áp dụng: cửa sổ rất nhỏ thì có footer omission.
+        let tiny = build_skills_catalog_with(&discovery, 1_000, true);
+        assert!(tiny.estimated_tokens <= tiny.budget_tokens);
     }
 
     #[test]
