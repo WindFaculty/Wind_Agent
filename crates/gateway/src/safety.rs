@@ -471,7 +471,9 @@ fn api_error(error: GatewayError) -> String {
         GatewayError::BudgetExhausted { .. } => {
             "Hết ngân sách gateway cho bộ phán xét an toàn".into()
         }
-        GatewayError::RateLimited { .. } | GatewayError::QuotaExceeded { .. } => {
+        GatewayError::RateLimited { .. }
+        | GatewayError::QuotaExceeded { .. }
+        | GatewayError::AccountQuota { .. } => {
             "Model API phán xét an toàn đã hết hạn mức hoặc bị giới hạn tần suất".into()
         }
         GatewayError::Overloaded { .. } => "Model API phán xét an toàn đang quá tải".into(),

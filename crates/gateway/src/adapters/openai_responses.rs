@@ -15,7 +15,7 @@ use crate::types::{
     Usage,
 };
 
-use super::{Flow, StreamTimeouts, drive_sse, parse_json, provider_error, send};
+use super::{ContentGuard, Flow, StreamTimeouts, drive_sse, parse_json, provider_error, send};
 
 #[allow(clippy::too_many_arguments)]
 pub(crate) async fn stream(
@@ -39,35 +39,33 @@ pub(crate) async fn stream(
     let first_byte_deadline = tokio::time::Instant::now() + timeouts.first_byte;
     let response = send(builder, first_byte_deadline, timeouts.idle, cancel).await?;
     let first_byte_deadline = timeouts.body_deadline(first_byte_deadline);
-    let mut state = ResponseState::default();
-    let mut on_event = |event: &crate::sse::SseEvent| -> Result<Flow, GatewayError> {
-        if event.data.trim() == "[DONE]" {
-            return Ok(Flow::Done);
-        }
-        let value = parse_json(&event.data)?;
-        let kind = value
-            .get("type")
-            .and_then(Value::as_str)
-            .or(event.event.as_deref())
-            .unwrap_or_default()
-            .to_string();
-        state.dispatch(&kind, &value, &mut *emit)?;
-        Ok(Flow::Continue)
-    };
-    drive_sse(
-        response,
-        first_byte_deadline,
-        timeouts.idle,
-        cancel,
-        &mut on_event,
-    )
-    .await?;
-    if !state.finish_emitted {
-        emit(ModelEvent::Finish {
-            reason: FinishReason::Other,
-        });
+    let mut guard = ContentGuard::default();
+    {
+        let mut state = ResponseState::default();
+        let mut on_event = |event: &crate::sse::SseEvent| -> Result<Flow, GatewayError> {
+            if event.data.trim() == "[DONE]" {
+                return Ok(Flow::Done);
+            }
+            let value = parse_json(&event.data)?;
+            let kind = value
+                .get("type")
+                .and_then(Value::as_str)
+                .or(event.event.as_deref())
+                .unwrap_or_default()
+                .to_string();
+            state.dispatch(&kind, &value, &mut |event| guard.forward(event, &mut *emit))?;
+            Ok(Flow::Continue)
+        };
+        drive_sse(
+            response,
+            first_byte_deadline,
+            timeouts.idle,
+            cancel,
+            &mut on_event,
+        )
+        .await?;
     }
-    Ok(())
+    guard.finish(FinishReason::Other, emit)
 }
 
 #[doc(hidden)]

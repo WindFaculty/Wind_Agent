@@ -955,6 +955,28 @@ impl RateLimitTracker {
         })
     }
 
+    /// Time remaining in a recorded 429 cooldown, or `None` when the model has
+    /// no active cooldown. Read-only: never creates a persisted entry.
+    #[must_use]
+    pub fn cooldown_remaining(
+        &self,
+        provider_id: &ProviderId,
+        model_id: &ModelId,
+        now_ms: u64,
+    ) -> Option<Duration> {
+        let key = model_key(provider_id, model_id);
+        let state = self
+            .state
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        state
+            .persisted
+            .get(&key)
+            .and_then(|entry| entry.cooldown_until_ms)
+            .filter(|until| *until > now_ms)
+            .map(|until| Duration::from_millis(until - now_ms))
+    }
+
     /// Returns the live rate-limit snapshot for one model. Always returns `Some`
     /// for Google models so the dashboard shows live RPM/TPM/RPD and reset time;
     /// for other providers, returns `Some` once calls or 429s are observed.
@@ -1036,7 +1058,8 @@ impl RateLimitTracker {
             rpd_limit: rpd_limit.map(SafeU64::saturating),
             tpd_used: SafeU64::saturating(tpd_used),
             tpd_limit: tpd_limit.map(SafeU64::saturating),
-            rpd_reset_at_ms: is_google.then(|| SafeU64::saturating(next_pacific_midnight_ms(now_ms))),
+            rpd_reset_at_ms: is_google
+                .then(|| SafeU64::saturating(next_pacific_midnight_ms(now_ms))),
             cooldown_until_ms: cooldown_until_ms.map(SafeU64::saturating),
             daily_exhausted,
             tier: persisted.as_ref().and_then(|p| p.tier.clone()),
@@ -1311,7 +1334,9 @@ mod tests {
             rpd: Some(SafeU64::new(500)),
             tpd: None,
         }]);
-        let unchanged = tracker.snapshot(&p, &m, true, t0 + 61_000).expect("unchanged");
+        let unchanged = tracker
+            .snapshot(&p, &m, true, t0 + 61_000)
+            .expect("unchanged");
         assert_eq!(unchanged.rpm_limit.map(SafeU64::get), Some(60));
         assert_eq!(unchanged.tpm_limit.map(SafeU64::get), Some(250_000));
         assert_eq!(unchanged.rpd_limit, None);
@@ -1332,7 +1357,9 @@ mod tests {
         }
 
         // Before 429: live sliding window only, no ceiling yet, and non-Google omits PT reset.
-        let before = tracker.snapshot(&p, &m, false, t0 + 16_000).expect("before");
+        let before = tracker
+            .snapshot(&p, &m, false, t0 + 16_000)
+            .expect("before");
         assert_eq!(before.rpm_used.get(), 3);
         assert_eq!(before.tpm_used.get(), 1_500);
         assert_eq!(before.rpd_used.get(), 3);
@@ -1342,7 +1369,9 @@ mod tests {
 
         // 4th call hits an opaque HTTP 429 (no headers, no structured body).
         tracker.record_429(&p, &m, Duration::from_secs(30), None, t0 + 17_000);
-        let after_429 = tracker.snapshot(&p, &m, false, t0 + 18_000).expect("after 429");
+        let after_429 = tracker
+            .snapshot(&p, &m, false, t0 + 18_000)
+            .expect("after 429");
         assert_eq!(after_429.rpm_limit.map(SafeU64::get), Some(3));
         assert_eq!(after_429.source, Some(RateLimitSource::Observed));
         assert_eq!(
@@ -1360,7 +1389,9 @@ mod tests {
         tracker2.record_429(&p, &m, Duration::from_secs(40), None, t0 + 35_000);
         // At t0 + 65_000, still in cooldown (until t0 + 75_000), first sample fell out (window=2).
         tracker2.record_429(&p, &m, Duration::from_secs(20), None, t0 + 65_000);
-        let during_cd = tracker2.snapshot(&p, &m, false, t0 + 66_000).expect("during_cd");
+        let during_cd = tracker2
+            .snapshot(&p, &m, false, t0 + 66_000)
+            .expect("during_cd");
         assert_eq!(during_cd.rpm_limit.map(SafeU64::get), Some(3));
 
         // Self-healing: if 4 calls later succeed in a fresh 60s window, stale observed ceiling of 3 clears.
@@ -1368,7 +1399,9 @@ mod tests {
         for idx in 0..4u64 {
             tracker2.record_call(&p, &m, t_next + idx * 1_000, 100, 50);
         }
-        let healed = tracker2.snapshot(&p, &m, false, t_next + 5_000).expect("healed");
+        let healed = tracker2
+            .snapshot(&p, &m, false, t_next + 5_000)
+            .expect("healed");
         assert_eq!(healed.rpm_used.get(), 4);
         assert_eq!(healed.rpm_limit, None);
         assert_eq!(healed.source, None);
@@ -1376,7 +1409,9 @@ mod tests {
         // Opaque 429 on first request of a new minute after daily calls infers RPD ceiling.
         let t_later = t_next + 120_000;
         tracker2.record_429(&p, &m, Duration::from_secs(60), None, t_later);
-        let rpd_inferred = tracker2.snapshot(&p, &m, false, t_later + 1_000).expect("rpd_inferred");
+        let rpd_inferred = tracker2
+            .snapshot(&p, &m, false, t_later + 1_000)
+            .expect("rpd_inferred");
         assert_eq!(rpd_inferred.rpm_used.get(), 0);
         assert_eq!(rpd_inferred.rpd_used.get(), 7);
         assert_eq!(rpd_inferred.rpd_limit.map(SafeU64::get), Some(7));
@@ -1413,5 +1448,30 @@ mod tests {
         assert_eq!(snap.rpm_limit, None);
         assert_eq!(snap.source, Some(RateLimitSource::Observed));
         assert_eq!(snap.tier.as_deref(), Some("Free Tier"));
+    }
+
+    #[test]
+    fn cooldown_remaining_reflects_recorded_429_until_expiry() {
+        let tracker = RateLimitTracker::default();
+        let p = ProviderId::new("openrouter");
+        let m = ModelId::new("deepseek/deepseek-r1:free");
+        let t0 = ((days_from_civil(2026, 12, 18) * 86_400 + 16 * 3_600) as u64) * 1000;
+
+        assert_eq!(tracker.cooldown_remaining(&p, &m, t0), None);
+        tracker.record_429(&p, &m, Duration::from_secs(30), None, t0);
+        assert_eq!(
+            tracker.cooldown_remaining(&p, &m, t0),
+            Some(Duration::from_secs(30))
+        );
+        assert_eq!(
+            tracker.cooldown_remaining(&p, &m, t0 + 10_000),
+            Some(Duration::from_secs(20))
+        );
+        assert_eq!(tracker.cooldown_remaining(&p, &m, t0 + 30_000), None);
+        assert_eq!(tracker.cooldown_remaining(&p, &m, t0 + 60_000), None);
+
+        // Unknown models are never persisted by a read.
+        let other = ModelId::new("other");
+        assert_eq!(tracker.cooldown_remaining(&p, &other, t0), None);
     }
 }

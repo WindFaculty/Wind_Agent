@@ -672,6 +672,7 @@ async fn credentials_prompt(ctx: Arc<HostContext>, params: Value) -> HandlerResu
                         .map_err(|_| ErrorCode::Internal)?;
                 }
             }
+            state.gateway.clear_provider_quarantine(&params.provider_id);
             crate::state::register_key(&trimmed);
             CredentialsPromptResult {
                 stored: true,
@@ -684,6 +685,7 @@ async fn credentials_prompt(ctx: Arc<HostContext>, params: Value) -> HandlerResu
             } else {
                 windagent_platform::cred::delete(&target).map_err(|_| ErrorCode::Internal)?;
             }
+            state.gateway.clear_provider_quarantine(&params.provider_id);
             audit_credential_prompt(
                 state.as_ref(),
                 &params.provider_id,
@@ -756,6 +758,9 @@ async fn credentials_delete(ctx: Arc<HostContext>, params: Value) -> HandlerResu
             .map_err(|_| ErrorCode::Internal)?
             .map_err(|_| ErrorCode::Internal)?;
     }
+    state
+        .gateway
+        .clear_provider_quarantine(&params.provider_id);
     state
         .audit
         .append(AuditRecord::new(
