@@ -49,17 +49,29 @@ pub enum ProfileChoice {
     Auto,
 }
 
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Config {
     pub profile: ProfileChoice,
+    pub context_window: u64,
     pub prepare: Option<u64>,
     pub compact: Option<u64>,
     pub hard: Option<u64>,
     pub keep_recent_results: Option<u64>,
     pub mask_tranche_bytes: Option<u64>,
-    pub repo_map_tokens: Option<u64>,
-    pub tail_verbatim_tokens: Option<u64>,
-    pub system_budget_bytes: Option<u64>,
+}
+
+impl Default for Config {
+    fn default() -> Self {
+        Self {
+            profile: ProfileChoice::default(),
+            context_window: DEFAULT_CONTEXT_WINDOW,
+            prepare: None,
+            compact: None,
+            hard: None,
+            keep_recent_results: None,
+            mask_tranche_bytes: None,
+        }
+    }
 }
 
 impl Config {
@@ -71,7 +83,7 @@ impl Config {
             ProfileChoice::Interactive => SessionMode::Normal,
             ProfileChoice::Auto => mode,
         };
-        let mut policy = ContextPolicy::from_settings_with_env(None, mode, DEFAULT_CONTEXT_WINDOW);
+        let mut policy = ContextPolicy::from_settings_with_env(None, mode, self.context_window);
         if let Some(value) = self.prepare {
             policy.prepare = Some(value);
         }
@@ -86,15 +98,6 @@ impl Config {
         }
         if let Some(value) = self.mask_tranche_bytes {
             policy.mask_tranche_bytes = value;
-        }
-        if let Some(value) = self.repo_map_tokens {
-            policy.repo_map_tokens = value;
-        }
-        if let Some(value) = self.tail_verbatim_tokens {
-            policy.tail_verbatim_tokens = value;
-        }
-        if let Some(value) = self.system_budget_bytes {
-            policy.system_budget_bytes = Some(value);
         }
         policy
     }
@@ -137,7 +140,9 @@ pub struct CallReport {
 pub struct SessionSummary {
     pub calls: usize,
     pub median_prefix_ratio: f64,
-    pub total_prefix_ratio: f64,
+    /// Tỉ lệ gộp trên các cặp call liên tiếp:
+    /// `sum(common_prefix_bytes) / sum(request_bytes của call trước)`.
+    pub aggregate_prefix_ratio: f64,
     pub total_msg_bytes: u64,
     pub total_tokens: u64,
     pub total_masked: u64,
@@ -202,14 +207,8 @@ where
             "--mask-tranche-bytes" => {
                 parsed.config.mask_tranche_bytes = Some(next_number(&mut iter, text)?);
             }
-            "--repo-map-tokens" => {
-                parsed.config.repo_map_tokens = Some(next_number(&mut iter, text)?);
-            }
-            "--tail-verbatim-tokens" => {
-                parsed.config.tail_verbatim_tokens = Some(next_number(&mut iter, text)?);
-            }
-            "--system-budget-bytes" => {
-                parsed.config.system_budget_bytes = Some(next_number(&mut iter, text)?);
+            "--context-window" => {
+                parsed.config.context_window = next_number(&mut iter, text)?;
             }
             _ if text.starts_with("--") => {
                 return Err(format!("tùy chọn không hỗ trợ: {text}"));
@@ -240,12 +239,15 @@ fn next_number(iter: &mut std::vec::IntoIter<OsString>, flag: &str) -> Result<u6
 
 pub fn print_usage() {
     eprintln!(
-        "usage: ctx-replay [--json] [--workspace <dir>] [--profile autonomous|interactive|auto] [--prepare N] [--compact N] [--hard N] [--keep-recent N] [--mask-tranche-bytes N] [--repo-map-tokens N] [--tail-verbatim-tokens N] [--system-budget-bytes N] <log.jsonl|dir>..."
+        "usage: ctx-replay [--json] [--workspace <dir>] [--profile autonomous|interactive|auto] [--context-window N] [--prepare N] [--compact N] [--hard N] [--keep-recent N] [--mask-tranche-bytes N] <log.jsonl|dir>..."
     );
     eprintln!(
-        "Mặc định --profile autonomous (replay autonomous); --profile auto theo ModeChanged trong log (bắt đầu Normal)."
+        "Mặc định --profile autonomous (replay autonomous), --context-window {DEFAULT_CONTEXT_WINDOW}; --profile auto theo ModeChanged trong log (bắt đầu Normal)."
     );
     eprintln!("Không có --workspace: file đính kèm không đọc được và được thay bằng placeholder.");
+    eprintln!(
+        "Giới hạn offline: chỉ thêm block <workflow> cho call autonomous; budget block theo bước và final-step message của loop không mô phỏng được."
+    );
 }
 
 /// Mã hoá tất định danh sách message thành mảng byte để tính prefix chung.
@@ -351,6 +353,13 @@ struct OpenCall {
     start_total_item_bytes: u64,
 }
 
+#[derive(Clone, Copy)]
+struct AssistantCheckpoint {
+    item_index: usize,
+    tokens_before: TokenState,
+    total_before: u64,
+}
+
 struct Replay<'a> {
     workspace: &'a Workspace,
     policy: ContextPolicy,
@@ -365,25 +374,87 @@ struct Replay<'a> {
     pending_breakdowns: HashMap<String, ContextBreakdown>,
     previous_encoded: Option<Vec<u8>>,
     total_item_bytes: u64,
+    last_assistant_checkpoint: Option<AssistantCheckpoint>,
     session_id: String,
 }
 
+fn latest_user_prompt(items: &[(u64, Item)]) -> String {
+    items
+        .iter()
+        .rev()
+        .find_map(|(_, item)| match item {
+            Item::UserMessage {
+                content,
+                system: false,
+                ..
+            } => {
+                let text = content
+                    .iter()
+                    .filter_map(|block| match block {
+                        ContentBlock::Text { text } => Some(text.as_str()),
+                        _ => None,
+                    })
+                    .collect::<Vec<_>>()
+                    .join("\n");
+                Some(text)
+            }
+            _ => None,
+        })
+        .unwrap_or_default()
+}
+
 impl Replay<'_> {
-    fn push_item(&mut self, seq: u64, item: Item) {
+    fn item_bytes(&self, item: &Item) -> u64 {
         // `Session::complete_item` không cộng byte cho item Error.
-        let bytes = if matches!(item, Item::Error { .. }) {
+        if matches!(item, Item::Error { .. }) {
             0
         } else {
             item.context_bytes_with_workspace(self.workspace, &self.policy)
-        };
+        }
+    }
+
+    fn push_item(&mut self, seq: u64, item: Item) {
+        if matches!(item, Item::AssistantMessage { .. }) {
+            self.last_assistant_checkpoint = Some(AssistantCheckpoint {
+                item_index: self.items.len(),
+                tokens_before: self.tokens,
+                total_before: self.total_item_bytes,
+            });
+        }
+        let bytes = self.item_bytes(&item);
         self.tokens.add_bytes(bytes);
         self.total_item_bytes = self.total_item_bytes.saturating_add(bytes);
         self.items.push((seq, item));
     }
 
+    fn rebuild_after_rewind(&mut self) {
+        // `token_state_for` (trừ fixed overhead offline chưa đo được): sau
+        // rewind ước lượng lại theo item còn lại + tóm tắt nén nếu có.
+        self.tokens = match self.compaction.as_ref() {
+            Some(compaction) => {
+                let mut state = TokenState::from_bytes(compaction.summary.len() as u64);
+                for (seq, item) in &self.items {
+                    if *seq > compaction.covers_until_seq
+                        && !matches!(item, Item::Compaction { .. })
+                    {
+                        state.add_bytes(item.context_bytes());
+                    }
+                }
+                state
+            }
+            None => TokenState::from_items(&self.items),
+        };
+        self.total_item_bytes = self
+            .items
+            .iter()
+            .map(|(_, item)| self.item_bytes(item))
+            .sum();
+        self.last_assistant_checkpoint = None;
+    }
+
     fn start_call(&mut self, seq: u64, call_id: String, turn_id: TurnId) {
         let estimated_tokens = self.tokens.tokens();
-        let messages = build_messages_projected(
+        let mut messages = build_messages_projected(
             self.workspace,
             &self.items,
             self.compaction.as_ref(),
@@ -392,6 +463,21 @@ impl Replay<'_> {
             estimated_tokens,
             &turn_id,
         );
+        // Loop thêm hậu tố ephemeral `<workflow>` ở mỗi call autonomous.
+        // Budget block theo bước và final-step message không mô phỏng được
+        // offline vì phụ thuộc thời gian/step của phiên chạy.
+        if self.mode == SessionMode::Autonomous || self.policy.profile == ContextProfile::Autonomous
+        {
+            let task_prompt = latest_user_prompt(&self.items);
+            let workflow = crate::workflow::workflow_state(
+                &self.items,
+                (!task_prompt.trim().is_empty()).then_some(task_prompt.as_str()),
+            );
+            messages.push(Message {
+                role: Role::User,
+                parts: vec![Part::Text(workflow.render_block())],
+            });
+        }
         let masked_results = u64::try_from(self.projection.masked_seqs.len()).unwrap_or(u64::MAX);
         let dropped_seqs = self.projection.dropped_seqs.len();
         let model = self.model.clone().unwrap_or_else(default_model);
@@ -471,6 +557,7 @@ impl Replay<'_> {
 
     fn finish_call(&mut self, seq: u64, payload: &ModelCallFinished) {
         let call_id = payload.call_id.as_str().to_string();
+        let mut fallback_tokens_without_usage = None;
         let (index, start_total) = match self.open.remove(&call_id) {
             Some(open) => (open.index, Some(open.start_total_item_bytes)),
             None => {
@@ -478,8 +565,30 @@ impl Replay<'_> {
                     (index, None)
                 } else {
                     // Log cũ không có `model_call_started`: mỗi finished là một
-                    // call dùng trạng thái item hiện có trước event này.
-                    self.start_call(seq, call_id.clone(), payload.turn_id.clone());
+                    // call dùng trạng thái trước assistant item cuối cùng của
+                    // chính call đó (item assistant đã được ghi trước finished).
+                    let checkpoint = self.last_assistant_checkpoint.filter(|checkpoint| {
+                        checkpoint.item_index < self.items.len()
+                            && matches!(
+                                self.items[checkpoint.item_index].1,
+                                Item::AssistantMessage { .. }
+                            )
+                    });
+                    if let Some(checkpoint) = checkpoint {
+                        let current_tokens = self.tokens;
+                        let current_total = self.total_item_bytes;
+                        let removed = self.items.remove(checkpoint.item_index);
+                        self.tokens = checkpoint.tokens_before;
+                        self.total_item_bytes = checkpoint.total_before;
+                        self.start_call(seq, call_id.clone(), payload.turn_id.clone());
+                        self.items.insert(checkpoint.item_index, removed);
+                        self.total_item_bytes = current_total;
+                        if payload.input_tokens.is_none() {
+                            fallback_tokens_without_usage = Some(current_tokens);
+                        }
+                    } else {
+                        self.start_call(seq, call_id.clone(), payload.turn_id.clone());
+                    }
                     let open = self
                         .open
                         .remove(&call_id)
@@ -491,13 +600,16 @@ impl Replay<'_> {
         if let Some(input_tokens) = payload.input_tokens {
             // `Session` gọi `observe_usage` trước khi persist assistant item của
             // call này, nên giữ lại byte item xuất hiện sau `model_call_started`
-            // để call kế tiếp ước lượng đúng như vòng loop.
+            // (hoặc sau assistant của call cũ khi fallback không có started).
             let bytes_during_call = start_total
                 .map(|start| self.total_item_bytes.saturating_sub(start))
                 .unwrap_or(0);
             self.tokens.observe_usage(input_tokens);
             self.tokens.add_bytes(bytes_during_call);
+        } else if let Some(tokens) = fallback_tokens_without_usage {
+            self.tokens = tokens;
         }
+        self.last_assistant_checkpoint = None;
         let call = &mut self.calls[index];
         if call.input_tokens.is_none() {
             call.input_tokens = payload.input_tokens;
@@ -548,10 +660,23 @@ fn summarize(calls: &[CallReport]) -> SessionSummary {
     } else {
         round4(ratios[ratios.len() / 2])
     };
+    let mut shared_prefix_bytes = 0u64;
+    let mut previous_request_bytes = 0u64;
+    for pair in calls.windows(2) {
+        shared_prefix_bytes = shared_prefix_bytes
+            .saturating_add(u64::try_from(pair[1].common_prefix_bytes).unwrap_or(u64::MAX));
+        previous_request_bytes = previous_request_bytes
+            .saturating_add(u64::try_from(pair[0].request_bytes).unwrap_or(u64::MAX));
+    }
+    let aggregate_prefix_ratio = if previous_request_bytes == 0 {
+        0.0
+    } else {
+        round4(shared_prefix_bytes as f64 / previous_request_bytes as f64)
+    };
     SessionSummary {
         calls: calls.len(),
         median_prefix_ratio,
-        total_prefix_ratio: round4(calls.iter().map(|call| call.prefix_ratio).sum()),
+        aggregate_prefix_ratio,
         total_msg_bytes: calls.iter().map(|call| call.msg_bytes).sum(),
         total_tokens: calls.iter().map(|call| call.total_tokens).sum(),
         total_masked: calls.iter().map(|call| call.masked_results).sum(),
@@ -611,6 +736,7 @@ pub fn replay_events(
         pending_breakdowns: HashMap::new(),
         previous_encoded: None,
         total_item_bytes: 0,
+        last_assistant_checkpoint: None,
         session_id,
     };
     for record in events {
@@ -695,6 +821,7 @@ pub fn replay_events(
                     level: ProjectionLevel::L1,
                     ..ProjectionState::default()
                 };
+                replay.last_assistant_checkpoint = None;
                 let turn_id = TurnId::from("compaction");
                 let mut state = replay.projection.clone();
                 let messages = build_messages_projected(
@@ -713,6 +840,7 @@ pub fn replay_events(
             StoredEvent::Rewound(payload) => {
                 if let Some(cutoff_seq) = payload.cutoff_seq {
                     apply_rewound(&mut replay.items, &mut replay.compaction, cutoff_seq);
+                    replay.rebuild_after_rewind();
                 }
             }
             StoredEvent::ModelCallStarted(payload) => {
@@ -976,10 +1104,10 @@ fn print_report_text(report: &SessionReport) {
     }
     let summary = &report.summary;
     println!(
-        "Tổng kết: calls={} median_prefix_ratio={:.4} total_prefix_ratio={:.4} msg_bytes={} tokens={} masked={} dropped={} breakdown_mismatch={}",
+        "Tổng kết: calls={} median_prefix_ratio={:.4} aggregate_prefix_ratio={:.4} (sum common_prefix_bytes / sum request_bytes của call trước) msg_bytes={} tokens={} masked={} dropped={} breakdown_mismatch={}",
         summary.calls,
         summary.median_prefix_ratio,
-        summary.total_prefix_ratio,
+        summary.aggregate_prefix_ratio,
         summary.total_msg_bytes,
         summary.total_tokens,
         summary.total_masked,
@@ -994,10 +1122,11 @@ mod tests {
     use std::sync::Arc;
 
     use tempfile::TempDir;
-    use windagent_protocol::v3::Protocol;
+    use windagent_protocol::v3::{Protocol, RewindScope};
     use windagent_store::ProfileRoot;
     use windagent_store::eventlog::{
-        ItemCompleted, ModelCallStarted, UserMessage as StoredUserMessage, append_batch,
+        ItemCompleted, ModelCallStarted, Rewound as StoredRewound,
+        UserMessage as StoredUserMessage, append_batch,
     };
     use windagent_workspace::registry::WorkspaceRegistry;
 
@@ -1189,7 +1318,20 @@ mod tests {
             autonomous_call.components["tool_results"].bytes
                 < interactive_call.components["tool_results"].bytes
         );
+        assert!(
+            autonomous_call.components["user_text"].bytes
+                > interactive_call.components["user_text"].bytes,
+            "autonomous phải có block <workflow> ephemeral"
+        );
         assert!(autonomous_call.msg_bytes < interactive_call.msg_bytes);
+        let expected_aggregate = round4(
+            autonomous_report.calls[1].common_prefix_bytes as f64
+                / autonomous_report.calls[0].request_bytes as f64,
+        );
+        assert_eq!(
+            autonomous_report.summary.aggregate_prefix_ratio,
+            expected_aggregate
+        );
 
         // Chạy lại cùng input + tham số phải giống hệt từng byte.
         let autonomous_again =
@@ -1262,17 +1404,141 @@ mod tests {
     }
 
     #[test]
+    fn legacy_log_without_model_call_started_measures_before_last_assistant() {
+        let (_dir, workspace) = test_workspace();
+        let log_dir = TempDir::new().expect("log dir");
+        let path = log_dir.path().join("legacy.jsonl");
+        let turn = test_turn();
+        let first_text = "trả lời một";
+        let second_text = "trả lời hai";
+        let first_assistant = Item::AssistantMessage {
+            item_id: "assistant-1".into(),
+            turn_id: turn.clone(),
+            text: first_text.to_string(),
+            reasoning: None,
+            tool_calls: Vec::new(),
+        };
+        let second_assistant = Item::AssistantMessage {
+            item_id: "assistant-2".into(),
+            turn_id: turn.clone(),
+            text: second_text.to_string(),
+            reasoning: None,
+            tool_calls: Vec::new(),
+        };
+        let events = vec![
+            user_event(1, &turn, "hỏi"),
+            item_event(2, &turn, &first_assistant),
+            finished_event(3, "call-1", &turn, 1_000),
+            item_event(4, &turn, &second_assistant),
+            finished_event(5, "call-2", &turn, 1_500),
+        ];
+        append_batch(&path, &events).expect("append batch");
+        let config = Config {
+            profile: ProfileChoice::Interactive,
+            ..Config::default()
+        };
+        let report = replay_log(&path, &config, workspace.as_ref()).expect("replay");
+        assert_eq!(report.calls.len(), 2);
+        assert_eq!(report.calls[0].components["assistant_text"].bytes, 0);
+        assert_eq!(
+            report.calls[0].estimated_tokens,
+            crate::context::estimate_tokens("hỏi".len() as u64)
+        );
+        assert_eq!(
+            report.calls[1].components["assistant_text"].bytes,
+            first_text.len() as u64,
+            "không được đo sau assistant của chính call"
+        );
+        assert_eq!(
+            report.calls[1].estimated_tokens,
+            1_000 + crate::context::estimate_tokens(first_text.len() as u64)
+        );
+    }
+
+    #[test]
+    fn rewind_rebuilds_token_state_and_drops_removed_items() {
+        let (_dir, workspace) = test_workspace();
+        let log_dir = TempDir::new().expect("log dir");
+        let path = log_dir.path().join("rewind.jsonl");
+        let turn = test_turn();
+        let user_text = "nhiệm vụ";
+        let kept_text = "câu trả lời một";
+        let dropped_text = "nội dung đã bị bỏ";
+        let kept = Item::AssistantMessage {
+            item_id: "assistant-1".into(),
+            turn_id: turn.clone(),
+            text: kept_text.to_string(),
+            reasoning: None,
+            tool_calls: Vec::new(),
+        };
+        let dropped = Item::AssistantMessage {
+            item_id: "assistant-2".into(),
+            turn_id: turn.clone(),
+            text: dropped_text.to_string(),
+            reasoning: None,
+            tool_calls: Vec::new(),
+        };
+        let events = vec![
+            user_event(1, &turn, user_text),
+            started_event(2, "call-1", &turn),
+            item_event(3, &turn, &kept),
+            finished_event(4, "call-1", &turn, 500),
+            item_event(5, &turn, &dropped),
+            EventRecord::new(
+                "test-session",
+                6,
+                StoredEvent::Rewound(StoredRewound {
+                    checkpoint_id: "cp-1".to_string(),
+                    scope: RewindScope::Conversation,
+                    cutoff_seq: Some(4),
+                    rescue_checkpoint_id: None,
+                }),
+            ),
+            started_event(7, "call-2", &turn),
+            finished_event(8, "call-2", &turn, 600),
+        ];
+        append_batch(&path, &events).expect("append batch");
+        let config = Config {
+            profile: ProfileChoice::Interactive,
+            ..Config::default()
+        };
+        let report = replay_log(&path, &config, workspace.as_ref()).expect("replay");
+        assert_eq!(report.calls.len(), 2);
+        let call2 = &report.calls[1];
+        assert_eq!(
+            call2.components["assistant_text"].bytes,
+            kept_text.len() as u64
+        );
+        assert_eq!(call2.components["user_text"].bytes, user_text.len() as u64);
+        assert_eq!(
+            call2.estimated_tokens,
+            crate::context::estimate_tokens((user_text.len() + kept_text.len()) as u64)
+        );
+    }
+
+    #[test]
     fn parse_args_requires_inputs_and_reads_options() {
         assert!(parse_args(Vec::<OsString>::new()).is_err());
         assert!(parse_args([OsString::from("--json")]).is_err());
+        assert_eq!(Config::default().context_window, DEFAULT_CONTEXT_WINDOW);
+        assert!(parse_args(["a.jsonl", "--repo-map-tokens", "10"].map(OsString::from)).is_err());
         let parsed = parse_args(
-            ["--profile", "interactive", "--prepare", "10", "a.jsonl"]
-                .into_iter()
-                .map(OsString::from),
+            [
+                "--profile",
+                "interactive",
+                "--prepare",
+                "10",
+                "--context-window",
+                "64000",
+                "a.jsonl",
+            ]
+            .into_iter()
+            .map(OsString::from),
         )
         .expect("parse args");
         assert_eq!(parsed.config.profile, ProfileChoice::Interactive);
         assert_eq!(parsed.config.prepare, Some(10));
+        assert_eq!(parsed.config.context_window, 64_000);
         assert_eq!(parsed.inputs, vec![PathBuf::from("a.jsonl")]);
     }
 }
