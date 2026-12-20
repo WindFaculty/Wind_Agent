@@ -121,6 +121,7 @@ export interface TurnRecord {
   state?: TurnState;
   stopReason?: string;
   error?: string;
+  safetyVerdicts?: Extract<SessionUpdate, { type: "safety_verdict" }>[];
   routing?: RoutingDecision;
   routingNotes?: RoutingDecision[];
   startedSeq: number;
@@ -574,6 +575,23 @@ function applyUpdate(session: SessionRecord, seq: number, update: SessionUpdate)
     case "todo_updated":
       session.todo = update.items;
       return;
+    case "safety_verdict": {
+      let index = session.turns.findIndex((turn) => turn.turnId === update.turn_id);
+      if (index === -1) index = adoptSyntheticTurn(session, update.turn_id, seq);
+      const turn = session.turns[index];
+      if (turn) {
+        replaceTurn(session, index, { ...turn, safetyVerdicts: [...(turn.safetyVerdicts ?? []), update] });
+      } else {
+        session.turns.push({
+          turnId: update.turn_id,
+          calls: [],
+          itemIds: [],
+          safetyVerdicts: [update],
+          startedSeq: seq,
+        });
+      }
+      return;
+    }
     case "routing_decided": {
       let index = session.turns.findIndex((turn) => turn.turnId === update.turn_id);
       if (index === -1) index = adoptSyntheticTurn(session, update.turn_id, seq);

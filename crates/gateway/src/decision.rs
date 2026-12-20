@@ -139,6 +139,7 @@ pub struct HttpDecisionClient {
     endpoint_url: String,
     credentials: Option<Arc<dyn CredentialSource>>,
     client: Client,
+    strict_choices: bool,
 }
 
 impl HttpDecisionClient {
@@ -231,7 +232,15 @@ impl HttpDecisionClient {
             endpoint_url,
             credentials,
             client,
+            strict_choices: false,
         })
+    }
+
+    /// Bộ phán xét chỉ chấp nhận nhãn chính xác, không suy diễn từ mô tả.
+    pub(crate) fn strict_choices(mut self, local_client: &Client) -> Self {
+        self.client = local_client.clone();
+        self.strict_choices = true;
+        self
     }
 
     async fn execute(&self, request: &DecisionRequest) -> Result<DecisionResult, DecisionError> {
@@ -301,6 +310,25 @@ impl HttpDecisionClient {
 
         let payload: Value = serde_json::from_str(&text)
             .map_err(|error| DecisionError::InvalidResponse(error.to_string()))?;
+        if self.strict_choices {
+            if payload.get("error").is_some() {
+                return Err(DecisionError::InvalidResponse("Ollama báo lỗi".into()));
+            }
+            for (key, question) in &request.questions {
+                if let DecisionQuestion::Choice { criteria, .. } = question {
+                    let raw = &payload["answers"][key];
+                    let label = raw.as_str().or_else(|| raw["choice"].as_str());
+                    if raw.get("error").is_some()
+                        || raw.get("type").is_some_and(|kind| kind != "choice")
+                        || label.is_none_or(|label| !criteria.contains_key(label))
+                    {
+                        return Err(DecisionError::InvalidResponse(
+                            "Nhãn phán quyết không hợp lệ".into(),
+                        ));
+                    }
+                }
+            }
+        }
         let answers = parse_answers(payload.get("answers"), &request.questions);
         Ok(DecisionResult {
             answers,

@@ -265,6 +265,45 @@ impl ModelCatalog {
         })
     }
 
+    /// Dựng catalog chỉ nằm trong bộ nhớ với duy nhất một provider và một model
+    /// (dùng cho `windagent-guest-runtime` trỏ tới cổng lease của host).
+    #[must_use]
+    pub fn single_provider(mut provider: Provider, model: CatalogModel) -> Self {
+        provider.protocols = Provider::normalize_protocols(provider.protocol, &provider.protocols);
+        let mut providers = BTreeMap::new();
+        let mut custom_providers = BTreeMap::new();
+        custom_providers.insert(provider.id.clone(), provider.clone());
+        providers.insert(provider.id.clone(), provider);
+
+        let key = (model.provider_id.clone(), model.model_id.clone());
+        let mut models = BTreeMap::new();
+        let mut user_models = BTreeMap::new();
+        models.insert(key.clone(), model.clone());
+        user_models.insert(key, model);
+
+        Self {
+            providers,
+            models,
+            user_models,
+            custom_providers,
+            user_path: PathBuf::new(),
+        }
+    }
+
+    /// Thêm hoặc cập nhật một model thuộc provider đã tồn tại trong catalog.
+    pub fn upsert_model(&mut self, model: CatalogModel) -> Result<(), CatalogError> {
+        if !self.providers.contains_key(&model.provider_id) {
+            return Err(CatalogError::Invalid(format!(
+                "unknown provider {}",
+                model.provider_id
+            )));
+        }
+        let key = (model.provider_id.clone(), model.model_id.clone());
+        self.models.insert(key.clone(), model.clone());
+        self.user_models.insert(key, model);
+        self.save()
+    }
+
     #[must_use]
     pub fn providers(&self) -> Vec<Provider> {
         self.providers.values().cloned().collect()
@@ -487,6 +526,9 @@ impl ModelCatalog {
     }
 
     pub(crate) fn save(&self) -> Result<(), CatalogError> {
+        if self.user_path.as_os_str().is_empty() {
+            return Ok(());
+        }
         let catalog = UserCatalog {
             providers: self
                 .custom_providers

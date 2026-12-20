@@ -639,6 +639,11 @@ export type HookOutcome = "ran" | "blocked" | "error" | "timeout" | "skipped_una
 export type HookSource = "workspace" | "profile";
 /**
  * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "HostPermissionMode".
+ */
+export type HostPermissionMode = "auto" | "ask";
+/**
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
  * via the `definition` "LspLanguage".
  */
 export type LspLanguage = "rust" | "typescript" | "python";
@@ -820,6 +825,16 @@ export type RunIsolation = "shared" | "worktree";
  */
 export type WorktreeState = "creating" | "ready" | "merging" | "discarded" | "leftover";
 /**
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "SafetyBackend".
+ */
+export type SafetyBackend = "local" | "api" | "local_then_api";
+/**
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "SafetyJudgeMode".
+ */
+export type SafetyJudgeMode = "decision" | "chat";
+/**
  * Schedule trigger (DES-G5-302): `at` once, `every` interval or 5-field cron.
  *
  * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
@@ -955,6 +970,21 @@ export type SessionUpdate =
       type: "todo_updated";
     }
   | {
+      backend: SafetyBackend;
+      cached: boolean;
+      category: string;
+      fail_closed: boolean;
+      latency_ms: SafeU64;
+      model: string;
+      reason: string;
+      summary: string;
+      tool: string;
+      tool_call_id: string;
+      turn_id: string;
+      type: "safety_verdict";
+      verdict: VerdictKind;
+    }
+  | {
       cause: RoutingCause;
       chosen: ModelRef;
       classifier?: ModelRef;
@@ -1075,6 +1105,11 @@ export type ToolKind = "read" | "edit" | "exec" | "net" | "agent" | "search" | "
  * via the `definition` "ToolStatus".
  */
 export type ToolStatus = "pending" | "running" | "completed" | "failed" | "denied" | "cancelled";
+/**
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "VerdictKind".
+ */
+export type VerdictKind = "allow" | "block";
 /**
  * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
  * via the `definition` "TurnState".
@@ -3209,6 +3244,7 @@ export interface HostSettings {
   enabled_paid_models?: ModelRef[];
   external_agents: ExternalAgentSetting[];
   hooks?: HooksSettings;
+  host_permission_mode?: HostPermissionMode;
   lsp?: LspSettings;
   max_steps: SafeU64;
   mcp_servers?: McpServerConfig[];
@@ -3219,6 +3255,7 @@ export interface HostSettings {
    */
   rate_limits?: ModelRateLimitConfig[];
   routing?: RoutingSettings;
+  safety_judge?: SafetyJudgeSettings;
   sandbox?: SandboxSettings;
   skills?: SkillsSettings;
   summary_model?: ModelRef;
@@ -3320,6 +3357,19 @@ export interface RoutingSettings {
   breaker: BreakerSettings;
   fallback_chain: ModelRef[];
   free_first: boolean;
+}
+/**
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "SafetyJudgeSettings".
+ */
+export interface SafetyJudgeSettings {
+  backend?: "local" | "api" | "local_then_api";
+  deadline_ms?: number;
+  enabled?: boolean;
+  load_timeout_ms?: number;
+  max_consecutive_blocks?: number;
+  mode?: "decision" | "chat";
+  model?: string;
 }
 /**
  * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema

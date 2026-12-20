@@ -91,6 +91,68 @@ pub fn classify(command_line: &str, shell: Shell, context: &CommandContext<'_>) 
     classification
 }
 
+/// Chỉ nhận dạng cú pháp đơn giản. Khi không chắc chắn, chuyển cho bộ phán xét.
+const READ_ONLY_COMMANDS: &[&str] = &[
+    "ls", "dir", "pwd", "cat", "type", "head", "tail", "wc", "rg", "grep", "find", "echo", "which",
+    "where",
+];
+const READ_ONLY_GIT: &[&str] = &["status", "diff", "log", "show", "branch"];
+
+#[must_use]
+pub fn is_read_only_command(line: &str, shell: Shell, context: &CommandContext<'_>) -> bool {
+    let classification = classify(line, shell, context);
+    if classification.dynamic
+        || !classification.matches.is_empty()
+        || line.contains(['>', '<', '$', '`', '(', ')', '{', '}', '^', '%', '!', '#'])
+        || (shell == Shell::Bash && line.contains('\\'))
+    {
+        return false;
+    }
+    let statements = expand_statements(line, shell);
+    !statements.is_empty()
+        && statements.iter().all(|statement| {
+            let words = split_words(statement, shell);
+            let Some((name, args)) = words.split_first() else {
+                return false;
+            };
+            let name = if shell == Shell::Bash {
+                name.clone()
+            } else {
+                name.to_ascii_lowercase()
+            };
+            match name.as_str() {
+                "git" => args.split_first().is_some_and(|(sub, rest)| {
+                    READ_ONLY_GIT.contains(&sub.as_str())
+                        && (sub != "branch" || rest.is_empty())
+                        && !rest.iter().any(|arg| {
+                            arg.starts_with("--out")
+                                || arg.starts_with("--ext-diff")
+                                || arg.starts_with("--textconv")
+                                || arg.starts_with("--exec")
+                        })
+                }),
+                "find" => !args.iter().any(|arg| {
+                    matches!(
+                        arg.as_str(),
+                        "-delete"
+                            | "-exec"
+                            | "-execdir"
+                            | "-ok"
+                            | "-okdir"
+                            | "-fprint"
+                            | "-fprint0"
+                            | "-fprintf"
+                            | "-fls"
+                    )
+                }),
+                "rg" => !args.iter().any(|arg| {
+                    arg.starts_with("--pre") || arg.starts_with("-z") || arg == "--search-zip"
+                }),
+                _ => READ_ONLY_COMMANDS.contains(&name.as_str()),
+            }
+        })
+}
+
 /// Expand a command line into the statements the classifier inspects. Used by
 /// the deny-list check so user command prefixes match the same segments.
 #[must_use]
@@ -1509,6 +1571,50 @@ mod tests {
     use super::*;
 
     const ROOT: &str = r"C:\workspace";
+
+    #[test]
+    fn read_only_requires_every_statement_and_no_effectful_options() {
+        let context = CommandContext {
+            workspace_root: &CanonicalPath::new(ROOT),
+            secret_dirs: &[],
+        };
+        for shell in [Shell::Bash, Shell::Pwsh, Shell::Cmd] {
+            for line in [
+                "git status",
+                "git diff --stat && git log",
+                "git show",
+                "git branch",
+                "cat a | grep foo",
+                "find . -name abc",
+                "ls; pwd",
+            ] {
+                assert!(
+                    is_read_only_command(line, shell, &context),
+                    "{shell:?} {line}"
+                );
+            }
+            for line in [
+                "",
+                "find . -delete",
+                "find . -exec echo foo +",
+                "find . -fprint b",
+                "git branch -D x",
+                "cat a > b",
+                "git diff --output=b",
+                "rg --pre=cmd a",
+                "git status && cargo test",
+                "echo $(whoami)",
+                "cat .env",
+                "echo a | git push",
+                "iex abc",
+            ] {
+                assert!(
+                    !is_read_only_command(line, shell, &context),
+                    "{shell:?} {line}"
+                );
+            }
+        }
+    }
 
     fn run(line: &str, shell: Shell, secret_dirs: &[&str]) -> Classification {
         let root = CanonicalPath::new(ROOT);

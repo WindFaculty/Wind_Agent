@@ -16,6 +16,7 @@ pub mod company;
 pub mod credentials;
 pub mod error;
 pub mod fs;
+pub mod guest_runtime;
 pub mod hooks;
 pub mod host;
 pub mod lsp;

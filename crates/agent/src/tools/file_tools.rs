@@ -72,15 +72,16 @@ impl Tool for ReadFile {
         let params: ReadFileParams =
             serde_json::from_value(args.clone()).map_err(|e| e.to_string())?;
         if vm_scratch_path(&params.path).is_some() {
-            // Trong VM, guest là ranh giới cô lập: giống run_command (Action::Other),
-            // không hỏi quyền từng tệp. Không có VM thì từ chối với hướng dẫn rõ ràng.
-            return if ctx.vm.is_some() {
+            // Trong VM hoặc guest-runtime, guest là ranh giới cô lập: giống
+            // run_command (Action::Other), không hỏi quyền từng tệp.
+            return if ctx.vm.is_some() || ctx.session.is_guest_mode() {
                 Ok(vec![Action::Other])
             } else {
                 Err(no_vm_absolute_path_error(&params.path))
             };
         }
-        if ctx.vm.is_none() && is_guest_absolute_path(&params.path) {
+        if ctx.vm.is_none() && !ctx.session.is_guest_mode() && is_guest_absolute_path(&params.path)
+        {
             return Err(no_vm_absolute_path_error(&params.path));
         }
         Ok(vec![file_action(
@@ -114,6 +115,15 @@ impl Tool for ReadFile {
                 .map(|max| max.clamp(1, MAX_READ_LINES))
                 .unwrap_or(MAX_READ_LINES);
             if let Some(scratch) = vm_scratch_path(&params.path) {
+                if ctx.session.is_guest_mode() && ctx.vm.is_none() {
+                    return read_local_guest_scratch(
+                        &scratch,
+                        params.start_line,
+                        Some(max_lines),
+                        mode,
+                        params.anchor_line,
+                    );
+                }
                 if ctx.vm.is_none() {
                     return ToolOutcome::error(no_vm_absolute_path_error(&params.path));
                 }
@@ -127,7 +137,10 @@ impl Tool for ReadFile {
                 )
                 .await;
             }
-            if ctx.vm.is_none() && is_guest_absolute_path(&params.path) {
+            if ctx.vm.is_none()
+                && !ctx.session.is_guest_mode()
+                && is_guest_absolute_path(&params.path)
+            {
                 return ToolOutcome::error(no_vm_absolute_path_error(&params.path));
             }
             if ctx.vm.is_some() && params.path.trim().starts_with('/') {
@@ -298,7 +311,44 @@ async fn read_vm_scratch(
             format!("Không đọc được tệp scratch {path} trong máy ảo: {stderr}")
         });
     }
-    let bytes = &outcome.stdout;
+    render_scratch_bytes(
+        path,
+        &outcome.stdout,
+        start_line,
+        max_lines,
+        mode,
+        anchor_line,
+    )
+}
+
+/// Đọc tệp scratch trực tiếp trên đĩa Linux khi agent chạy bên trong guest-runtime.
+fn read_local_guest_scratch(
+    path: &str,
+    start_line: Option<u64>,
+    max_lines: Option<u64>,
+    mode: ReadMode,
+    anchor_line: Option<u64>,
+) -> ToolOutcome {
+    let bytes = match std::fs::read(path) {
+        Ok(bytes) => bytes,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+            return ToolOutcome::error(format!("not found: {path} ({error})"));
+        }
+        Err(error) => {
+            return ToolOutcome::error(format!("Không đọc được tệp scratch {path}: {error}"));
+        }
+    };
+    render_scratch_bytes(path, &bytes, start_line, max_lines, mode, anchor_line)
+}
+
+fn render_scratch_bytes(
+    path: &str,
+    bytes: &[u8],
+    start_line: Option<u64>,
+    max_lines: Option<u64>,
+    mode: ReadMode,
+    anchor_line: Option<u64>,
+) -> ToolOutcome {
     if bytes[..bytes.len().min(8 * 1024)].contains(&0) {
         return ToolOutcome::error(format!(
             "Tệp nhị phân ({} byte), không trả nội dung.",

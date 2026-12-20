@@ -4,6 +4,7 @@ members = [
     "crates/agent",
     "crates/browser",
     "crates/gateway",
+    "crates/guest-runtime",
     "crates/guestd",
     "crates/guestd-proto",
     "crates/platform",

@@ -637,9 +637,72 @@ pub struct ContextSettings {
     pub system_budget_bytes: Option<SafeU64>,
 }
 
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum HostPermissionMode {
+    #[default]
+    Auto,
+    Ask,
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum SafetyBackend {
+    #[default]
+    Local,
+    Api,
+    LocalThenApi,
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum SafetyJudgeMode {
+    #[default]
+    Decision,
+    Chat,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(default, deny_unknown_fields)]
+pub struct SafetyJudgeSettings {
+    pub enabled: bool,
+    pub backend: SafetyBackend,
+    pub model: String,
+    pub mode: SafetyJudgeMode,
+    pub deadline_ms: SafeU64,
+    pub load_timeout_ms: SafeU64,
+    pub max_consecutive_blocks: SafeU64,
+}
+
+impl Default for SafetyJudgeSettings {
+    fn default() -> Self {
+        Self {
+            enabled: true,
+            backend: SafetyBackend::Local,
+            model: "tev1:4b-q4_K_M".into(),
+            mode: SafetyJudgeMode::Decision,
+            deadline_ms: SafeU64::new(1500),
+            load_timeout_ms: SafeU64::new(20000),
+            max_consecutive_blocks: SafeU64::new(3),
+        }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct HostSettings {
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "optional::deserialize"
+    )]
+    pub host_permission_mode: Option<HostPermissionMode>,
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "optional::deserialize"
+    )]
+    pub safety_judge: Option<SafetyJudgeSettings>,
     /// Provider-scoped exclusions. Keep entries in the catalog for re-enabling.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub disabled_models: Vec<ModelRef>,
@@ -832,6 +895,40 @@ mod tests {
         "external_agents": [],
         "acp_agents": []
     }"#;
+
+    #[test]
+    fn host_auto_defaults_and_partial_safety_settings() {
+        let mut raw: serde_json::Value = serde_json::from_str(MINIMAL_HOST_SETTINGS).unwrap();
+        let settings: HostSettings = serde_json::from_value(raw.clone()).unwrap();
+        assert_eq!(
+            settings.host_permission_mode.unwrap_or_default(),
+            HostPermissionMode::Auto
+        );
+        assert!(settings.safety_judge.is_none());
+        raw["safety_judge"] = json!({});
+        let settings: HostSettings = serde_json::from_value(raw.clone()).unwrap();
+        let judge = settings.safety_judge.unwrap();
+        assert!(judge.enabled);
+        assert_eq!(judge.backend, SafetyBackend::Local);
+        assert_eq!(judge.mode, SafetyJudgeMode::Decision);
+        assert_eq!(judge.model, "tev1:4b-q4_K_M");
+        assert_eq!(judge.deadline_ms.get(), 1500);
+        assert_eq!(judge.load_timeout_ms.get(), 20000);
+        assert_eq!(judge.max_consecutive_blocks.get(), 3);
+        raw["host_permission_mode"] = json!("ask");
+        raw["safety_judge"] = json!({"enabled":false,"mode":"chat","backend":"local_then_api"});
+        let settings: HostSettings = serde_json::from_value(raw).unwrap();
+        assert_eq!(settings.host_permission_mode, Some(HostPermissionMode::Ask));
+        assert_eq!(
+            settings.safety_judge,
+            Some(SafetyJudgeSettings {
+                enabled: false,
+                mode: SafetyJudgeMode::Chat,
+                backend: SafetyBackend::LocalThenApi,
+                ..judge
+            })
+        );
+    }
 
     #[test]
     fn old_settings_without_company_field_still_load_disabled() {

@@ -701,6 +701,7 @@ fn apply_record(conn: &Connection, log_path: &Path, record: &EventRecord) -> Res
         | StoredEvent::CompactionStarted(_)
         | StoredEvent::Compaction(_)
         | StoredEvent::TodoUpdated(_)
+        | StoredEvent::SafetyVerdict(_)
         | StoredEvent::RoutingDecided(_)
         | StoredEvent::BrowserStep(_)
         | StoredEvent::ModeChanged(_)

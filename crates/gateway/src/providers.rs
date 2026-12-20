@@ -301,6 +301,16 @@ impl Provider {
                 self.id
             )));
         }
+        self.http_client_unchecked()
+    }
+
+    /// Client HTTP cho kênh lease nội bộ trong máy ảo guest (vd. `http://10.0.0.1:<port>`).
+    /// Vẫn tắt redirect để yêu cầu chỉ đi đúng `base_url` đã cấu hình.
+    pub fn http_client_allowing_insecure(&self) -> Result<reqwest::Client, GatewayError> {
+        self.http_client_unchecked()
+    }
+
+    fn http_client_unchecked(&self) -> Result<reqwest::Client, GatewayError> {
         let mut builder = reqwest::Client::builder().redirect(Policy::none());
         if self.is_opencode() {
             builder = builder.user_agent(OPENCODE_USER_AGENT);

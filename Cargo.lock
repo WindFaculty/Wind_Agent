@@ -5985,6 +5985,28 @@ dependencies = [
 ]
 
 [[package]]
+name = "windagent-guest-runtime"
+version = "0.1.0"
+dependencies = [
+ "axum",
+ "futures-util",
+ "reqwest 0.12.28",
+ "rustls",
+ "serde",
+ "serde_json",
+ "sha2 0.10.9",
+ "tempfile",
+ "tokio",
+ "url",
+ "windagent-agent",
+ "windagent-gateway",
+ "windagent-policy",
+ "windagent-protocol",
+ "windagent-store",
+ "windagent-workspace",
+]
+
+[[package]]
 name = "windagent-guestd"
 version = "0.1.0"
 dependencies = [
@@ -6044,6 +6066,7 @@ dependencies = [
  "flate2",
  "futures-util",
  "getrandom 0.4.3",
+ "ignore",
  "jiff 1.1.0",
  "lsp-types",
  "regex",
@@ -6064,6 +6087,7 @@ dependencies = [
  "windagent-agent",
  "windagent-browser",
  "windagent-gateway",
+ "windagent-guest-runtime",
  "windagent-guestd-proto",
  "windagent-platform",
  "windagent-policy",

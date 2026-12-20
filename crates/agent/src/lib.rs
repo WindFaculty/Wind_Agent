@@ -64,7 +64,8 @@ pub use memory::{
 };
 pub use mode_gate::{mode_gate_allows, mode_gate_check};
 pub use permission::{
-    BackgroundGuard, BackgroundOptions, BackgroundVerdict, PermissionBroker, WaitOutcome,
+    BackgroundGuard, BackgroundOptions, BackgroundVerdict, PermissionBroker, SafetyGuard,
+    SafetyOutcome, WaitOutcome,
 };
 pub use plan::ProposedPlanRecord;
 pub use session::{
