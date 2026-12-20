@@ -39,6 +39,7 @@ import { useWorkspaceStore } from "../../state/workspaceStore";
 import { PermissionCard } from "../permissions/PermissionCard";
 import { composerMode } from "../planning/ModeSwitcher";
 import { useVmStatus } from "../vm/useVmStatus";
+import { agentVmText } from "../vm/agentVmText";
 import { sessionStatus, sessionTitle, statusLabel } from "../workspace/sessionGroups";
 import { Composer } from "./Composer";
 import { Markdown } from "./Markdown";
@@ -737,6 +738,7 @@ function ChatTopBar({
   const title = sessionTitle(summary ?? fallback, record);
   const status = sessionStatus(summary ?? fallback, record);
   const mode = composerMode(record);
+  const isSharedVm = Boolean(summary?.shared_vm || record?.sharedVm);
   return (
     <header className="chat-topbar" data-testid="chat-topbar">
       <div className="chat-topbar-left">
@@ -749,6 +751,11 @@ function ChatTopBar({
         <h2 className="chat-topbar-title" title={title}>
           {title}
         </h2>
+        {isSharedVm ? (
+          <span className="chat-topbar-mode" data-testid="shared-vm-badge">
+            {agentVmText.sharedSessionBadge}
+          </span>
+        ) : null}
         {mode && mode !== "normal" ? (
           <span className="chat-topbar-mode">{vi.planning.modes[mode]}</span>
         ) : null}
@@ -1021,9 +1028,17 @@ export function ChatPanel({
   const streaming = useSessionStore(
     (state) => state.sessions[sessionId]?.currentTurnId !== undefined,
   );
+  const isSharedVm = useSessionStore((state) => Boolean(state.sessions[sessionId]?.sharedVm));
+  const summarySharedVm = useWorkspaceStore((state) =>
+    Boolean(
+      state.workspaces[workspaceId]?.sessions.find((entry) => entry.session_id === sessionId)
+        ?.shared_vm,
+    ),
+  );
+  const sharedVm = isSharedVm || summarySharedVm;
   const vmStatusHook = useVmStatus(active ? sessionId : null);
   const hasVm =
-    vmStatusHook.status !== undefined && vmStatusHook.status.state !== "not_created";
+    sharedVm || (vmStatusHook.status !== undefined && vmStatusHook.status.state !== "not_created");
   const [layoutOverride, setLayoutOverride] = useState<SessionLayout | undefined>(undefined);
 
   useEffect(() => {
@@ -1064,6 +1079,7 @@ export function ChatPanel({
           active={active}
           turnCount={turnCount}
           vmStatusHook={vmStatusHook}
+          sharedVm={sharedVm}
           renderChatStream={() => (
             <ChatStream
               workspaceId={workspaceId}

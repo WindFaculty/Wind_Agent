@@ -22,6 +22,10 @@ pub const AGENT_VM_CLEANUP: &str = "agent_vm/cleanup";
 /// Tên mặc định của máy ảo dùng chung.
 pub const AGENT_VM_DEFAULT_NAME: &str = "default";
 
+fn default_shared_sessions() -> bool {
+    true
+}
+
 /// Cấu hình mặc định của máy ảo dùng chung trong `HostSettings`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
@@ -32,6 +36,17 @@ pub struct AgentVmSettings {
     pub memory_mib: SafeU64,
     /// Dung lượng tệp đĩa cố định (GiB, mặc định 32, tệp thưa).
     pub disk_gib: SafeU64,
+    /// Tên máy ảo dùng chung mặc định (vắng = `default`).
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "optional::deserialize"
+    )]
+    pub vm_name: Option<String>,
+    /// Dùng máy ảo dùng chung + `windagent-guest-runtime` cho phiên `execution=vm`
+    /// tạo mới (mặc định `true`; đặt `false` để quay lại đường mỗi phiên một VM cũ).
+    #[serde(default = "default_shared_sessions")]
+    pub shared_sessions: bool,
 }
 
 impl Default for AgentVmSettings {
@@ -40,6 +55,8 @@ impl Default for AgentVmSettings {
             processors: SafeU64::new(2),
             memory_mib: SafeU64::new(4096),
             disk_gib: SafeU64::new(32),
+            vm_name: None,
+            shared_sessions: true,
         }
     }
 }

@@ -9,11 +9,17 @@
 //! nguyên, không đổi hành vi.
 
 use std::collections::HashMap;
+use std::net::Ipv4Addr;
 use std::path::Path;
+use std::sync::atomic::{AtomicU16, Ordering};
 use std::sync::{Arc, Mutex as StdMutex};
 use std::time::{Duration, Instant};
 
-use windagent_guestd_proto::{SERVICE_NAME as GUESTD_SERVICE_NAME, SpawnRequest, Stream};
+use tokio::net::{TcpListener, TcpStream};
+use tokio_util::sync::CancellationToken;
+use windagent_guestd_proto::{
+    ExecRecord, SERVICE_NAME as GUESTD_SERVICE_NAME, Signal, SpawnRequest, Stream,
+};
 use windagent_protocol::v3::AgentVmSettings;
 use windagent_vm::manager::shell_quote;
 use windagent_vm::paths::valid_session_id;
@@ -107,6 +113,90 @@ struct GuestCommandOutput {
     stderr: Vec<u8>,
 }
 
+/// Cầu nối TCP loopback ổn định cho cổng gateway của một `AgentVm` (G7 P5):
+/// OpenVMM mở đúng `gateway_port` trong firewall lúc boot; cầu nối giữ cổng
+/// đó và chuyển tiếp sang cổng động hiện tại của `LoopbackGateway` (có thể
+/// đổi khi lease xoay hoặc sau khi host khởi động lại) mà không cần boot lại VM.
+struct GatewayBridge {
+    port: u16,
+    target_port: Arc<AtomicU16>,
+    cancel: CancellationToken,
+    task: StdMutex<Option<tokio::task::JoinHandle<()>>>,
+}
+
+impl GatewayBridge {
+    async fn bind(preferred_port: Option<u16>) -> std::io::Result<Arc<Self>> {
+        let listener = match preferred_port {
+            Some(port) => TcpListener::bind((Ipv4Addr::LOCALHOST, port)).await?,
+            None => TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).await?,
+        };
+        let port = listener.local_addr()?.port();
+        let target_port = Arc::new(AtomicU16::new(0));
+        let cancel = CancellationToken::new();
+        let target_bg = Arc::clone(&target_port);
+        let cancel_bg = cancel.clone();
+        let handle = tokio::spawn(async move {
+            loop {
+                let accepted = tokio::select! {
+                    () = cancel_bg.cancelled() => break,
+                    res = listener.accept() => res,
+                };
+                let Ok((mut inbound, _)) = accepted else {
+                    if cancel_bg.is_cancelled() {
+                        break;
+                    }
+                    tokio::time::sleep(Duration::from_millis(50)).await;
+                    continue;
+                };
+                let dst_port = target_bg.load(Ordering::SeqCst);
+                if dst_port == 0 {
+                    drop(inbound);
+                    continue;
+                }
+                tokio::spawn(async move {
+                    if let Ok(mut outbound) =
+                        TcpStream::connect((Ipv4Addr::LOCALHOST, dst_port)).await
+                    {
+                        let _ = tokio::io::copy_bidirectional(&mut inbound, &mut outbound).await;
+                    }
+                });
+            }
+        });
+        Ok(Arc::new(Self {
+            port,
+            target_port,
+            cancel,
+            task: StdMutex::new(Some(handle)),
+        }))
+    }
+
+    fn port(&self) -> u16 {
+        self.port
+    }
+
+    fn set_target_port(&self, port: u16) {
+        self.target_port.store(port, Ordering::SeqCst);
+    }
+
+    fn shutdown_sync(&self) {
+        self.cancel.cancel();
+        if let Some(task) = self
+            .task
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .take()
+        {
+            task.abort();
+        }
+    }
+}
+
+impl Drop for GatewayBridge {
+    fn drop(&mut self) {
+        self.shutdown_sync();
+    }
+}
+
 /// Dịch vụ quản lý các máy ảo dùng chung nhiều agent (ADR-G7-004).
 ///
 /// Dùng `VmManager::for_agent_vms` (thư mục `vms/<tên>/disk.img`) và một
@@ -120,6 +210,23 @@ pub struct AgentVmService {
     template_state: Arc<StdMutex<AgentTemplateState>>,
     disk_cache: StdMutex<HashMap<String, (Instant, AgentVmDiskUsage)>>,
     vm_locks: StdMutex<HashMap<String, Arc<tokio::sync::Mutex<()>>>>,
+    gateway_bridges: StdMutex<HashMap<String, Arc<GatewayBridge>>>,
+}
+
+impl Drop for AgentVmService {
+    fn drop(&mut self) {
+        self.guestd.cancel_all_sync();
+        let bridges: Vec<Arc<GatewayBridge>> = self
+            .gateway_bridges
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .drain()
+            .map(|(_, bridge)| bridge)
+            .collect();
+        for bridge in bridges {
+            bridge.shutdown_sync();
+        }
+    }
 }
 
 impl AgentVmService {
@@ -152,7 +259,96 @@ impl AgentVmService {
             template_state: Arc::new(StdMutex::new(initial_template)),
             disk_cache: StdMutex::new(HashMap::new()),
             vm_locks: StdMutex::new(HashMap::new()),
+            gateway_bridges: StdMutex::new(HashMap::new()),
         }
+    }
+
+    #[must_use]
+    pub fn vm_root(&self) -> &VmRoot {
+        &self.root
+    }
+
+    /// Đóng toàn bộ listener phía host (guestd + cầu gateway) khi host thoát
+    /// mà KHÔNG dừng tiến trình OpenVMM đang chạy (REQ-G7-011).
+    pub async fn disconnect_all(&self) {
+        self.guestd.unregister_all().await;
+        let bridges: Vec<Arc<GatewayBridge>> = self
+            .gateway_bridges
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .drain()
+            .map(|(_, bridge)| bridge)
+            .collect();
+        for bridge in bridges {
+            bridge.shutdown_sync();
+        }
+    }
+
+    async fn ensure_gateway_bridge(
+        &self,
+        name: &str,
+        preferred_port: Option<u16>,
+    ) -> Result<Arc<GatewayBridge>, String> {
+        if let Some(existing) = self
+            .gateway_bridges
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .get(name)
+            .cloned()
+        {
+            return Ok(existing);
+        }
+        let bridge = GatewayBridge::bind(preferred_port).await.map_err(|error| {
+            format!(
+                "Không bind được cầu gateway loopback cho máy ảo dùng chung {name} (cổng {:?}): {error}",
+                preferred_port
+            )
+        })?;
+        self.gateway_bridges
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .insert(name.to_string(), Arc::clone(&bridge));
+        Ok(bridge)
+    }
+
+    fn drop_gateway_bridge(&self, name: &str) {
+        if let Some(bridge) = self
+            .gateway_bridges
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .remove(name)
+        {
+            bridge.shutdown_sync();
+        }
+    }
+
+    /// Trỏ cầu gateway của `AgentVm` sang cổng `target_port` của `LoopbackGateway`
+    /// và trả về cổng `gateway_port` mà guest gọi tại `http://10.0.0.1:<port>/v1`.
+    pub async fn set_gateway_target(&self, vm: &str, target_port: u16) -> Result<u16, String> {
+        validate_vm_name(vm)?;
+        let bridge = self
+            .gateway_bridges
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .get(vm)
+            .cloned()
+            .ok_or_else(|| {
+                format!(
+                    "Máy ảo dùng chung {vm} chưa có cổng gateway loopback mở trong firewall; hãy dừng và khởi động lại máy ảo dùng chung"
+                )
+            })?;
+        bridge.set_target_port(target_port);
+        Ok(bridge.port())
+    }
+
+    /// Cổng gateway host-loopback đã mở trong firewall của `AgentVm` (nếu có).
+    #[must_use]
+    pub fn gateway_port(&self, vm: &str) -> Option<u16> {
+        self.gateway_bridges
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .get(vm)
+            .map(|bridge| bridge.port())
     }
 
     /// Tên mặc định `default` khi caller không truyền tên.
@@ -309,14 +505,17 @@ impl AgentVmService {
         spec.validate()
             .map_err(|error| format!("cấu hình máy ảo dùng chung {name} không hợp lệ: {error}"))?;
         self.guestd.unregister_session(name).await;
+        self.drop_gateway_bridge(name);
         self.clear_disk_cache(name);
         let binding = self.guestd.bind_session(name).await.map_err(|error| {
             format!("Không cấp được cổng daemon guest cho máy ảo {name}: {error}")
         })?;
+        let gateway_bridge = self.ensure_gateway_bridge(name, None).await?;
         write_guestd_token(&self.manager, name, &binding.token)?;
         let mut vm_spec = spec.vm_spec();
         vm_spec.memory_capacity_mib = Some(agent_memory_capacity_mib(spec.memory_mib));
         vm_spec.guestd_port = Some(binding.port);
+        vm_spec.gateway_port = Some(gateway_bridge.port());
         vm_spec.scratch_template = windagent_vm::agent_template::template_for(&self.root);
         let paths = self.manager.paths(name).map_err(|e| e.to_string())?;
         let shares = vec![ShareSpec::new(paths.work_dir(), GUEST_WORK_TARGET)];
@@ -374,9 +573,6 @@ impl AgentVmService {
     /// tự nối lại trong hạn thì chạy lại dịch vụ guestd — vẫn không boot lại
     /// máy ảo.
     async fn ensure_guestd_reattach(&self, name: &str) -> Result<(), String> {
-        if self.guestd.status(name).connected {
-            return Ok(());
-        }
         let manager = Arc::clone(&self.manager);
         let vm_name = name.to_string();
         let record = tokio::task::spawn_blocking(move || manager.record(&vm_name))
@@ -386,6 +582,12 @@ impl AgentVmService {
             .ok_or_else(|| {
                 format!("Máy ảo dùng chung {name} đang chạy nhưng chưa có bản ghi vm.json")
             })?;
+        if let Some(gw_port) = record.spec.gateway_port {
+            self.ensure_gateway_bridge(name, Some(gw_port)).await?;
+        }
+        if self.guestd.status(name).connected {
+            return Ok(());
+        }
         let port = record.spec.guestd_port.ok_or_else(|| {
             format!("Máy ảo dùng chung {name} đang chạy nhưng chưa lưu cổng guestd để gắn lại")
         })?;
@@ -488,6 +690,7 @@ impl AgentVmService {
             .map_err(|e| format!("Không dừng được máy ảo dùng chung {name}: {e}"))?;
         }
         self.guestd.unregister_session(name).await;
+        self.drop_gateway_bridge(name);
         remove_guestd_token(&self.manager, name);
         self.clear_disk_cache(name);
         self.status_unlocked(name).await
@@ -784,6 +987,22 @@ impl AgentVmService {
         argv: &[String],
         env: &[(String, String)],
     ) -> Result<ExecHandle, String> {
+        self.spawn_in_session_with_stdin(vm, session_id, argv, env, false, None)
+            .await
+    }
+
+    /// Như [`Self::spawn_in_session`] nhưng cho phép bật `stdin` và đặt `tag`
+    /// riêng (dùng bởi `VmSessionProxy` cho kênh JSON-RPC `guest-runtime` và
+    /// giải nén workspace tar qua stdin, G7 P5).
+    pub async fn spawn_in_session_with_stdin(
+        &self,
+        vm: &str,
+        session_id: &str,
+        argv: &[String],
+        env: &[(String, String)],
+        stdin: bool,
+        tag: Option<String>,
+    ) -> Result<ExecHandle, String> {
         validate_vm_name(vm)?;
         validate_session_id(session_id)?;
         if !self.guestd.status(vm).connected {
@@ -798,15 +1017,86 @@ impl AgentVmService {
             command,
             cwd: format!("/agents/{session_id}/work"),
             env,
-            stdin: false,
+            stdin,
             pty: None,
             timeout_ms: None,
-            tag: Some(format!("agent-vm:{session_id}")),
+            tag: Some(tag.unwrap_or_else(|| format!("agent-vm:{session_id}"))),
         };
         self.guestd
             .spawn(vm, request)
             .await
             .map_err(guestd_spawn_error)
+    }
+
+    /// Ghi dữ liệu vào stdin của một exec đang mở trong `AgentVm`.
+    pub async fn write_stdin(
+        &self,
+        vm: &str,
+        exec_id: &str,
+        data: &[u8],
+        close: bool,
+    ) -> Result<(), String> {
+        validate_vm_name(vm)?;
+        self.guestd
+            .write_stdin(vm, exec_id, data, close)
+            .await
+            .map_err(|error| format!("Ghi stdin cho exec {exec_id} trong {vm} thất bại: {error}"))
+    }
+
+    /// Liệt kê các exec còn trong sổ của guestd trên `AgentVm` (dùng để gắn lại).
+    pub async fn list_execs(&self, vm: &str) -> Result<Vec<ExecRecord>, String> {
+        validate_vm_name(vm)?;
+        self.guestd
+            .list_execs(vm)
+            .await
+            .map_err(|error| format!("Không đọc được danh sách exec của {vm}: {error}"))
+    }
+
+    /// Gắn lại một exec đang chạy trong `AgentVm` từ offset stdout/stderr chỉ định.
+    pub async fn attach_exec_from(
+        &self,
+        vm: &str,
+        exec_id: &str,
+        stdout_offset: u64,
+        stderr_offset: u64,
+    ) -> Result<ExecHandle, String> {
+        validate_vm_name(vm)?;
+        self.guestd
+            .attach_from(vm, exec_id, stdout_offset, stderr_offset)
+            .await
+            .map_err(|error| format!("Không gắn lại được exec {exec_id} trong {vm}: {error}"))
+    }
+
+    /// Gửi tín hiệu POSIX tới một exec đang chạy trong `AgentVm`.
+    pub async fn signal_exec(&self, vm: &str, exec_id: &str, signal: Signal) -> Result<(), String> {
+        validate_vm_name(vm)?;
+        self.guestd
+            .signal(vm, exec_id, signal)
+            .await
+            .map_err(|error| {
+                format!("Không gửi được tín hiệu tới exec {exec_id} trong {vm}: {error}")
+            })
+    }
+
+    /// Đọc mục tiêu symlink `/opt/windagent/bin/<name>` trong guest (trả `None`
+    /// nếu chưa cài hoặc chưa chạy được) để chỉ `upgrade_binary` khi khác phiên bản.
+    pub async fn installed_binary_target(
+        &self,
+        vm: &str,
+        name: &str,
+    ) -> Result<Option<String>, String> {
+        validate_vm_name(vm)?;
+        validate_binary_name(name)?;
+        let link = shell_quote(&format!("/opt/windagent/bin/{name}"));
+        let script = format!("if [ -x {link} ] && [ -L {link} ]; then readlink {link}; fi");
+        let output = self
+            .run_guest_command(vm, &script, Duration::from_secs(15))
+            .await?;
+        if output.exit_code != Some(0) {
+            return Ok(None);
+        }
+        let target = String::from_utf8_lossy(&output.stdout).trim().to_string();
+        Ok((!target.is_empty()).then_some(target))
     }
 
     /// Kill toàn bộ tiến trình của phiên `session_id` (cgroup.kill hoặc lặp
@@ -1612,6 +1902,8 @@ mod tests {
                 processors: windagent_protocol::v3::SafeU64::new(4),
                 memory_mib: windagent_protocol::v3::SafeU64::new(8192),
                 disk_gib: windagent_protocol::v3::SafeU64::new(64),
+                vm_name: None,
+                shared_sessions: true,
             }),
         );
         assert_eq!(

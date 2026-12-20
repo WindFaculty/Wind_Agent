@@ -104,10 +104,70 @@ fn vm_operation_rpc_error(error: VmOperationError) -> RpcError {
     }
 }
 
+async fn shared_vm_status_result(
+    state: &HostState,
+    session_id: &SessionId,
+    vm_name: &str,
+) -> Result<VmStatusResult, ErrorCode> {
+    let status = state
+        .vm
+        .agent_vm()
+        .status(vm_name)
+        .await
+        .map_err(|_| ErrorCode::Internal)?;
+    let work_used = status
+        .sessions
+        .iter()
+        .find(|entry| entry.session_id == session_id.as_str())
+        .map(|entry| safe(entry.used_bytes));
+    let running = status.state == windagent_vm::VmState::Running;
+    let features = vec![
+        VmFeature {
+            name: windagent_protocol::v3::VmFeatureName::Guestd,
+            supported: true,
+            active: running && status.boot_id.is_some(),
+            limitation: (!running).then(|| "Máy ảo dùng chung chưa chạy".to_string()),
+        },
+        VmFeature {
+            name: windagent_protocol::v3::VmFeatureName::Root,
+            supported: true,
+            active: running,
+            limitation: None,
+        },
+    ];
+    Ok(VmStatusResult {
+        session_id: session_id.clone(),
+        state: protocol_state(status.state),
+        pid: status.pid.map(|p| safe(u64::from(p))),
+        cpu_percent_x100: None,
+        ram_bytes: status
+            .mem_total_mib
+            .map(|mib| safe(mib.saturating_mul(1024 * 1024))),
+        scratch_used_bytes: status
+            .disk
+            .as_ref()
+            .map(|disk| safe(disk.total_bytes.saturating_sub(disk.free_bytes))),
+        work_used_bytes: work_used,
+        preset: windagent_protocol::v3::VmNetworkPreset::Default,
+        root: true,
+        message: status.message,
+        conflicts: Vec::new(),
+        features,
+    })
+}
+
 async fn status(ctx: Arc<HostContext>, params: Value) -> HandlerResult {
     let params: VmStatusParams = parse(params)?;
     let state = ctx.state();
-    let _actor = require_session(state, &params.session_id).await?;
+    let actor = require_session(state, &params.session_id).await?;
+    if let Some(proxy) = state.vm_sessions.get(&params.session_id).await {
+        return to_value(
+            shared_vm_status_result(state, &params.session_id, proxy.vm_name()).await?,
+        );
+    }
+    if let Ok(Some(meta)) = crate::vm_session::read_proxy_metadata(actor.session.log_path()) {
+        return to_value(shared_vm_status_result(state, &params.session_id, &meta.vm_name).await?);
+    }
     let mgr = manager(state);
     let sid = params.session_id.as_str().to_string();
     let sid2 = sid.clone();
@@ -415,6 +475,34 @@ async fn import(ctx: Arc<HostContext>, params: Value) -> HandlerResult {
     let params: VmImportParams = parse(params)?;
     let state = ctx.state();
     let actor = require_session(state, &params.session_id).await?;
+    if let Some(proxy) = state.vm_sessions.get(&params.session_id).await {
+        let report = proxy
+            .import_changes(None)
+            .await
+            .map_err(|e| import_failed(&state.log, params.session_id.as_str(), &e))?;
+        let mut conflicts: Vec<String> = Vec::new();
+        for (path, reason) in &report.conflicts {
+            state.log.log(
+                "vm_import_conflict",
+                serde_json::json!({"session_id": params.session_id, "path": path, "reason": import_reason(reason)}),
+            );
+            conflicts.push(path.clone());
+        }
+        for (path, reason) in &report.rejected {
+            state.log.log(
+                "vm_import_rejected",
+                serde_json::json!({"session_id": params.session_id, "path": path, "reason": import_reason(reason)}),
+            );
+            conflicts.push(path.clone());
+        }
+        actor.index_now().await;
+        return to_value(VmImportResult {
+            session_id: params.session_id,
+            files_changed: safe(report.applied.len() as u64),
+            files_deleted: safe(report.deleted.len() as u64),
+            conflicts,
+        });
+    }
     let ws = state
         .workspace(&actor.workspace_id)
         .ok_or(ErrorCode::NotFound)?;
@@ -540,10 +628,22 @@ async fn list(ctx: Arc<HostContext>, params: Value) -> HandlerResult {
             .iter()
             .any(|actor| actor.session.id() == id && actor.session.vm_exec().is_some())
     };
-    let mut entries: Vec<(SessionId, Option<String>, u64)> = Vec::new();
+    let mut entries: Vec<(SessionId, Option<String>, u64, String)> = Vec::new();
     let mut candidates = Vec::new();
+    let mut shared_rows: Vec<(SessionId, Option<String>, u64, String)> = Vec::new();
     for row in rows {
         if row.parent_session_id.is_some() {
+            continue;
+        }
+        if let Ok(Some(meta)) =
+            crate::vm_session::read_proxy_metadata(std::path::Path::new(&row.log_path))
+        {
+            shared_rows.push((
+                row.id,
+                (!row.title.is_empty()).then_some(row.title),
+                row.updated.max(0) as u64,
+                meta.vm_name,
+            ));
             continue;
         }
         candidates.push((row.id.as_str().to_string(), attached(&row.id)));
@@ -551,15 +651,16 @@ async fn list(ctx: Arc<HostContext>, params: Value) -> HandlerResult {
             row.id,
             (!row.title.is_empty()).then_some(row.title),
             row.updated.max(0) as u64,
+            row.log_path,
         ));
     }
     let statuses = state.vm.list_sessions(candidates).await;
-    let sessions = statuses
+    let mut sessions: Vec<VmSessionSummary> = statuses
         .iter()
         .filter_map(|st| {
-            let (session_id, title, updated) = entries
+            let (session_id, title, updated, _) = entries
                 .iter()
-                .find(|(id, _, _)| id.as_str() == st.session_id)?;
+                .find(|(id, _, _, _)| id.as_str() == st.session_id)?;
             Some(VmSessionSummary {
                 session_id: session_id.clone(),
                 title: title.clone(),
@@ -572,6 +673,17 @@ async fn list(ctx: Arc<HostContext>, params: Value) -> HandlerResult {
             })
         })
         .collect();
+    for (session_id, title, updated, vm_name) in shared_rows {
+        if let Ok(status) = shared_vm_status_result(state, &session_id, &vm_name).await {
+            sessions.push(VmSessionSummary {
+                session_id,
+                title,
+                updated_ms: safe(updated),
+                status,
+            });
+        }
+    }
+    sessions.sort_by_key(|b| std::cmp::Reverse(b.updated_ms.get()));
     to_value(VmListResult { sessions })
 }
 

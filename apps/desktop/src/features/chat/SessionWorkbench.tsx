@@ -13,6 +13,7 @@ export interface SessionWorkbenchProps {
   active: boolean;
   turnCount: number;
   vmStatusHook: VmStatusHook;
+  sharedVm?: boolean;
   renderChatStream: () => ReactNode;
 }
 
@@ -28,6 +29,7 @@ export function SessionWorkbench({
   active,
   turnCount,
   vmStatusHook,
+  sharedVm,
   renderChatStream,
 }: SessionWorkbenchProps) {
   const vmResources = useVmResources(active ? sessionId : null);
@@ -75,6 +77,7 @@ export function SessionWorkbench({
         ramHistory={vmStatusHook.ramHistory}
         resources={vmResources.resources}
         resourcesError={vmResources.error}
+        sharedVm={sharedVm}
         onReloadStatus={vmStatusHook.reload}
         onReloadResources={vmResources.reload}
       />

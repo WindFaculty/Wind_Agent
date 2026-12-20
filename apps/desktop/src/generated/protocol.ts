@@ -1497,6 +1497,15 @@ export interface AgentVmSettings {
    * Số vCPU tối đa (mặc định 2; chọn 1, 2, 4 hoặc 8 như VM phiên).
    */
   processors: number;
+  /**
+   * Dùng máy ảo dùng chung + `windagent-guest-runtime` cho phiên `execution=vm`
+   * tạo mới (mặc định `true`; đặt `false` để quay lại đường mỗi phiên một VM cũ).
+   */
+  shared_sessions?: boolean;
+  /**
+   * Tên máy ảo dùng chung mặc định (vắng = `default`).
+   */
+  vm_name?: string;
 }
 /**
  * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
@@ -4473,8 +4482,13 @@ export interface SessionListResult {
  * via the `definition` "SessionSummary".
  */
 export interface SessionSummary {
+  execution?: SessionExecution;
   last_turn_state?: TurnState;
   session_id: string;
+  /**
+   * `true` khi phiên chạy trong máy ảo dùng chung (G7 P5).
+   */
+  shared_vm?: boolean;
   title?: string;
   updated_ms: SafeU64;
   workspace_id: string;
@@ -4497,6 +4511,10 @@ export interface SessionLoadResult {
   has_more_before: boolean;
   items: SessionItem[];
   next_after_seq?: SafeU64;
+  /**
+   * `true` khi phiên chạy trong máy ảo dùng chung (G7 P5).
+   */
+  shared_vm?: boolean;
 }
 /**
  * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema

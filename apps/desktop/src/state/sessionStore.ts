@@ -163,6 +163,8 @@ export interface SessionRecord {
   oldestSeq?: number;
   loadingMore: boolean;
   loadError?: string;
+  /** `true` khi phiên chạy trong máy ảo dùng chung (G7 P5). */
+  sharedVm?: boolean;
   /** True while a history page is replayed; timing fields stay unset then. */
   replaying?: boolean;
 }
@@ -1018,6 +1020,7 @@ export function createSessionStore() {
             draft.loaded = true;
             draft.hasMoreBefore = page.has_more_before;
             draft.loadingPlanHistory = includePlanning && page.has_more_before;
+            if (page.shared_vm) draft.sharedVm = true;
           });
           drainPending(sessionId);
           if (includePlanning && page.has_more_before) void loadPlanHistory(sessionId, load, page);

@@ -84,6 +84,8 @@ async fn open_host(base: &Path, pkg: &Path) -> Arc<HostState> {
         processors: SafeU64::new(2),
         memory_mib: SafeU64::new(2048),
         disk_gib: SafeU64::new(4),
+        vm_name: None,
+        shared_sessions: true,
     });
     std::fs::write(
         config_dir.join("settings.json"),

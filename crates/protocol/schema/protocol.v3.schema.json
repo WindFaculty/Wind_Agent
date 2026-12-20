@@ -405,6 +405,15 @@
         "processors": {
           "$ref": "#/$defs/SafeU64",
           "description": "Số vCPU tối đa (mặc định 2; chọn 1, 2, 4 hoặc 8 như VM phiên)."
+        },
+        "shared_sessions": {
+          "default": true,
+          "description": "Dùng máy ảo dùng chung + `windagent-guest-runtime` cho phiên `execution=vm`\ntạo mới (mặc định `true`; đặt `false` để quay lại đường mỗi phiên một VM cũ).",
+          "type": "boolean"
+        },
+        "vm_name": {
+          "description": "Tên máy ảo dùng chung mặc định (vắng = `default`).",
+          "type": "string"
         }
       },
       "required": [
@@ -8017,6 +8026,10 @@
         },
         "next_after_seq": {
           "$ref": "#/$defs/SafeU64"
+        },
+        "shared_vm": {
+          "description": "`true` khi phiên chạy trong máy ảo dùng chung (G7 P5).",
+          "type": "boolean"
         }
       },
       "required": [
@@ -8261,11 +8274,18 @@
     "SessionSummary": {
       "additionalProperties": false,
       "properties": {
+        "execution": {
+          "$ref": "#/$defs/SessionExecution"
+        },
         "last_turn_state": {
           "$ref": "#/$defs/TurnState"
         },
         "session_id": {
           "type": "string"
+        },
+        "shared_vm": {
+          "description": "`true` khi phiên chạy trong máy ảo dùng chung (G7 P5).",
+          "type": "boolean"
         },
         "title": {
           "type": "string"
