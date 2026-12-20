@@ -1596,9 +1596,12 @@ fn policy_thresholds(policy: &ContextPolicy) -> Thresholds {
 }
 
 /// CT3b: rút mô tả tool xuống tối đa `max_chars` ký tự (cộng `" …"` khi phải
-/// cắt ở ranh giới từ). Dưới trần trả nguyên văn từng byte.
+/// cắt, ưu tiên ranh giới câu/từ). Dưới trần trả nguyên văn từng byte.
 #[must_use]
 pub fn compact_tool_description(description: &str, max_chars: usize) -> String {
+    if max_chars == 0 {
+        return String::new();
+    }
     if description.chars().count() <= max_chars {
         return description.to_string();
     }
@@ -3500,6 +3503,11 @@ mod spec_tests {
         let cut = compact_tool_description(utf8, 10);
         assert!(cut.chars().count() <= 12, "{cut}");
         assert!(utf8.starts_with(cut.trim_end_matches(" …")), "{cut}");
+
+        // Trần suy biến: 0 trả rỗng; 1 không panic và không vượt quá vài ký tự.
+        assert_eq!(compact_tool_description("abc", 0), "");
+        let one = compact_tool_description("abc", 1);
+        assert!(one.chars().count() <= 3, "{one}");
     }
 
     #[test]

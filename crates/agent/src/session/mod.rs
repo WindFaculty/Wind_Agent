@@ -5989,6 +5989,29 @@ mod tests {
         assert!(
             crate::context::tool_specs_bytes(&narrow) < crate::context::tool_specs_bytes(&compact)
         );
+        // Thu hẹp chỉ ở lớp quảng bá specs; Session::tool vẫn trả tool cũ.
+        assert!(session.tool("submit").expect("tool lookup").is_some());
+
+        // Hồ sơ Interactive/Normal không bị ảnh hưởng bởi cờ thu hẹp.
+        {
+            let (normal_dir, normal_ws) = test_workspace();
+            let (normal, _) = create_test_session(
+                normal_ws,
+                normal_dir.path().join("ct3b-normal.jsonl"),
+                Some(SessionMode::Normal),
+            )
+            .await;
+            let before = normal.tool_specs().expect("normal baseline");
+            let mut normal_policy = normal.context_policy().expect("policy");
+            normal_policy.narrow_tools_by_phase = true;
+            normal_policy.compact_tool_descriptions = false;
+            *normal.context_policy.lock().expect("policy slot") = normal_policy;
+            assert_eq!(
+                normal.tool_specs().expect("normal with narrow"),
+                before,
+                "cờ thu hẹp chỉ áp cho hồ sơ Autonomous"
+            );
+        }
 
         // Sau lời gọi sửa đầu tiên: trả lại đủ bộ.
         {

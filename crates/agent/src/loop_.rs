@@ -780,10 +780,18 @@ impl Session {
                         // autonomous không có gì để submit/review nên hoàn
                         // tất như cũ, không bị bounce vì matrix chưa có.
                         if !workflow.rows.is_empty() || workflow.first_edit_seq.is_some() {
-                            if crate::tools::submit::submit_nudge_due(
-                                self.submit_required(),
-                                submit_nudged,
-                            ) {
+                            // CT3b: khi narrow_tools_by_phase ẩn `submit` khỏi
+                            // specs thì không nhắc model gọi nó ở bước này.
+                            let submit_advertised = self
+                                .tool_specs()
+                                .map(|specs| specs.iter().any(|spec| spec.name == "submit"))
+                                .unwrap_or(true);
+                            if submit_advertised
+                                && crate::tools::submit::submit_nudge_due(
+                                    self.submit_required(),
+                                    submit_nudged,
+                                )
+                            {
                                 submit_nudged = true;
                                 self.complete_item(Item::Note {
                                     item_id: new_item_id(),
