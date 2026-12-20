@@ -27,6 +27,7 @@ import {
 import { VmFeaturesList } from "../vm/VmFeaturesList";
 import { VmResourcesPanel } from "../vm/VmResourcesPanel";
 import { VCPU_OPTIONS } from "../vm/VmSessionFields";
+import { agentVmText } from "../vm/agentVmText";
 import { vmText } from "../vm/vmText";
 import "../vm/vm.css";
 import { workbenchText } from "./workbenchText";
@@ -89,6 +90,7 @@ export interface WorkbenchVmDockProps {
   ramHistory: readonly number[];
   resources?: VmResourcesView;
   resourcesError?: string;
+  sharedVm?: boolean;
   onReloadStatus: () => void;
   onReloadResources: () => void;
 }
@@ -101,6 +103,7 @@ export function WorkbenchVmDock({
   ramHistory,
   resources,
   resourcesError,
+  sharedVm,
   onReloadStatus,
   onReloadResources,
 }: WorkbenchVmDockProps) {
@@ -383,7 +386,7 @@ export function WorkbenchVmDock({
                       })
                     }
                   >
-                    {vmText.importChanges}
+                    {sharedVm ? agentVmText.pullChanges : vmText.importChanges}
                   </button>
                   <button
                     type="button"
@@ -539,6 +542,11 @@ export function WorkbenchVmDock({
             <span className={`vm-state-chip vm-state-${vmState}`}>
               {STATE_LABEL[vmState] ?? vmState}
             </span>
+            {sharedVm ? (
+              <span className="wb-vm-auto-pill" data-testid="vm-dock-shared-badge">
+                {agentVmText.sharedSessionBadge}
+              </span>
+            ) : null}
             {status?.pid !== undefined ? (
               <span className="wb-vm-pid">{`PID ${status.pid}`}</span>
             ) : null}
@@ -627,7 +635,8 @@ export function WorkbenchVmDock({
                 type="button"
                 className="ghost small wb-vm-quick-btn"
                 disabled={busy}
-                title={vmText.importChanges}
+                title={sharedVm ? agentVmText.pullChanges : vmText.importChanges}
+                data-testid="vm-dock-import-btn"
                 onClick={() =>
                   void act(async () => {
                     const result = await activeHost().call("vm/import", {
@@ -643,7 +652,7 @@ export function WorkbenchVmDock({
                 }
               >
                 <Download size={12} aria-hidden="true" />
-                <span>{workbenchText.vmBarQuickImport}</span>
+                <span>{sharedVm ? agentVmText.pullChanges : workbenchText.vmBarQuickImport}</span>
               </button>
               <button
                 type="button"

@@ -123,16 +123,29 @@ async fn new_session(ctx: Arc<HostContext>, params: Value) -> HandlerResult {
     .await?;
     let session_id = actor.session.id().clone();
     state.register_session(Arc::clone(&actor));
-    // G6: phiên chạy trong máy ảo — gắn backend, cấp cổng gateway (V4).
-    // Máy ảo boot lười ở lần exec đầu; lỗi WHP/gói làm `session/new` lỗi rõ ràng.
-    if params.execution == Some(windagent_protocol::v3::SessionExecution::Vm)
-        && let Err(code) = state
-            .vm
-            .attach_session(state, &actor, params.vm.as_ref(), &model_ref)
-            .await
-    {
-        state.unregister_session(&session_id);
-        return Err(code);
+    // G7 P5 / G6: phiên chạy trong máy ảo. Mặc định dùng máy ảo dùng chung +
+    // guest-runtime (`agent_vm.shared_sessions = true`); đặt `false` để quay lại
+    // đường mỗi phiên một VM cũ (`vm.rs`).
+    if params.execution == Some(windagent_protocol::v3::SessionExecution::Vm) {
+        let use_shared = crate::vm_session::VmSessionManager::shared_sessions_enabled(
+            &state.settings_snapshot(),
+        );
+        let attach_res = if use_shared {
+            state
+                .vm_sessions
+                .create_session(state, &actor, &model_ref)
+                .await
+                .map(|_| ())
+        } else {
+            state
+                .vm
+                .attach_session(state, &actor, params.vm.as_ref(), &model_ref)
+                .await
+        };
+        if let Err(code) = attach_res {
+            state.unregister_session(&session_id);
+            return Err(code);
+        }
     }
     to_value(SessionNewResult { session_id })
 }
@@ -189,12 +202,16 @@ async fn list(ctx: Arc<HostContext>, params: Value) -> HandlerResult {
             .last()
             .map(|turn| parse_turn_state(&turn.state))
             .unwrap_or(None);
+        let is_shared_vm =
+            crate::vm_session::has_proxy_metadata(std::path::Path::new(&row.log_path));
         sessions.push(SessionSummary {
             session_id: row.id,
             workspace_id: row.workspace_id,
             title: (!row.title.is_empty()).then_some(row.title),
             updated_ms: safe(row.updated.max(0) as u64),
             last_turn_state,
+            execution: is_shared_vm.then_some(windagent_protocol::v3::SessionExecution::Vm),
+            shared_vm: is_shared_vm.then_some(true),
         });
     }
     let next_cursor = if sessions.len() > limit as usize {
@@ -227,10 +244,12 @@ async fn load(ctx: Arc<HostContext>, params: Value) -> HandlerResult {
         .session
         .snapshot_page(after, before, limit)
         .map_err(|error| error.code())?;
+    let is_shared_vm = crate::vm_session::has_proxy_metadata(actor.session.log_path());
     to_value(SessionLoadResult {
         items: page.items,
         next_after_seq: page.next_after_seq.map(safe),
         has_more_before: page.has_more_before,
+        shared_vm: is_shared_vm.then_some(true),
     })
 }
 
@@ -244,6 +263,30 @@ async fn prompt(ctx: Arc<HostContext>, params: Value) -> HandlerResult {
     state.memory_extractor.cancel_pending(actor.session.id());
     if let Some(model) = &params.model_ref {
         validate_model(state, model).await?;
+    }
+    if let Some(proxy) = state.vm_sessions.get(&params.session_id).await {
+        if let Some(model) = &params.model_ref {
+            state
+                .vm_sessions
+                .set_model(state, &params.session_id, model)
+                .await?;
+        }
+        let (prompt_text, attachments) = crate::vm_session::split_prompt_content(params.content);
+        let turn_id = proxy
+            .turn_start(prompt_text, attachments)
+            .await
+            .map_err(|error| {
+                eprintln!(
+                    "windagent-runtime-host: turn/start trên máy ảo dùng chung {} lỗi: {error}",
+                    params.session_id
+                );
+                ErrorCode::Internal
+            })?;
+        if let Some(workspace) = state.workspace(&actor.workspace_id) {
+            workspace.begin_turn(&turn_id).await;
+        }
+        actor.remember_prompt(params.client_request_id.as_str(), &turn_id);
+        return to_value(SessionPromptResult { turn_id });
     }
     let turn_id = actor
         .session
@@ -282,6 +325,21 @@ async fn steer(ctx: Arc<HostContext>, params: Value) -> HandlerResult {
         content,
         ..
     } = params;
+    if let Some(proxy) = state.vm_sessions.get(&params.session_id).await {
+        if let Some(accepted) = actor.remembered_steer(client_request_id.as_str()) {
+            return to_value(SessionSteerResult { accepted });
+        }
+        let (text, _) = crate::vm_session::split_prompt_content(content);
+        let accepted = proxy.turn_steer(&turn_id, text).await.map_err(|error| {
+            eprintln!(
+                "windagent-runtime-host: turn/steer trên máy ảo dùng chung {} lỗi: {error}",
+                params.session_id
+            );
+            ErrorCode::Internal
+        })?;
+        actor.remember_steer(client_request_id.as_str(), accepted);
+        return to_value(SessionSteerResult { accepted });
+    }
     let accepted = actor
         .steer_once(client_request_id.as_str(), || {
             actor.session.steer(&turn_id, content)
@@ -297,6 +355,16 @@ async fn cancel(ctx: Arc<HostContext>, params: Value) -> HandlerResult {
     let params: SessionCancelParams = parse(params)?;
     let state = ctx.state();
     let actor = require_session(state, &params.session_id).await?;
+    if let Some(proxy) = state.vm_sessions.get(&params.session_id).await {
+        proxy.turn_cancel(&params.turn_id).await.map_err(|error| {
+            eprintln!(
+                "windagent-runtime-host: turn/cancel trên máy ảo dùng chung {} lỗi: {error}",
+                params.session_id
+            );
+            ErrorCode::Internal
+        })?;
+        return to_value(SessionCancelResult {});
+    }
     actor
         .session
         .cancel(Some(&params.turn_id))
@@ -310,6 +378,19 @@ async fn set_model(ctx: Arc<HostContext>, params: Value) -> HandlerResult {
     let state = ctx.state();
     let actor = require_session(state, &params.session_id).await?;
     validate_model(state, &params.model_ref).await?;
+    if state.vm_sessions.is_loaded(&params.session_id).await {
+        state
+            .vm_sessions
+            .set_model(state, &params.session_id, &params.model_ref)
+            .await?;
+        if let Some(protocol) = crate::state::protocol_of(state, &params.model_ref) {
+            let _ = actor.session.set_protocol(protocol);
+        }
+        actor
+            .session
+            .set_context_window(context_window_of(state, &params.model_ref));
+        return to_value(SessionSetModelResult {});
+    }
     actor
         .session
         .set_model(params.model_ref.clone())
@@ -375,11 +456,19 @@ async fn delete(ctx: Arc<HostContext>, params: Value) -> HandlerResult {
     actor.cancel_running().await;
     let session_id = actor.session.id().clone();
     state.unregister_session(&session_id);
-    // G6: thu hồi token gateway + dừng quota watcher, đồng thời xóa hẳn máy
-    // ảo của phiên (kill tiến trình OpenVMM + gỡ thư mục phiên gồm scratch)
-    // — trước đây chỉ dọn tài nguyên trên host nên VM rò rỉ chạy mãi và thư
-    // mục VM nằm lại trên đĩa. Lỗi dọn VM chỉ ghi log, không làm hỏng xóa phiên.
-    state.vm.delete_session_vm(session_id.as_str()).await;
+    if state.vm_sessions.is_loaded(&session_id).await
+        || crate::vm_session::has_proxy_metadata(actor.session.log_path())
+    {
+        // G7 P5: shutdown{graceful} -> detach_session (giữ thư mục để cleanup_finished
+        // dọn sau theo Q-G7-18) -> thu hồi lease.
+        state.vm_sessions.close_session(&session_id, true).await;
+    } else {
+        // G6: thu hồi token gateway + dừng quota watcher, đồng thời xóa hẳn máy
+        // ảo của phiên (kill tiến trình OpenVMM + gỡ thư mục phiên gồm scratch)
+        // — trước đây chỉ dọn tài nguyên trên host nên VM rò rỉ chạy mãi và thư
+        // mục VM nằm lại trên đĩa. Lỗi dọn VM chỉ ghi log, không làm hỏng xóa phiên.
+        state.vm.delete_session_vm(session_id.as_str()).await;
+    }
     actor.close().await;
     let access = state.index.access().await?;
     windagent_store::retention::delete_session(&access.writer, &session_id)
@@ -404,6 +493,17 @@ async fn set_mode(ctx: Arc<HostContext>, params: Value) -> HandlerResult {
     let params: SessionSetModeParams = parse(params)?;
     let state = ctx.state();
     let actor = require_session(state, &params.session_id).await?;
+    if let Some(proxy) = state.vm_sessions.get(&params.session_id).await {
+        let mode = proxy.set_mode(params.mode).await.map_err(|error| {
+            eprintln!(
+                "windagent-runtime-host: session/set_mode trên máy ảo dùng chung {} lỗi: {error}",
+                params.session_id
+            );
+            ErrorCode::Internal
+        })?;
+        actor.index_now().await;
+        return to_value(SessionSetModeResult { mode });
+    }
     let mode = actor
         .session
         .set_mode(params.mode, ModeSource::User)

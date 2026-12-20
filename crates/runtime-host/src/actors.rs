@@ -678,16 +678,30 @@ impl SessionActor {
         workspace: Arc<WorkspaceActor>,
         row: SessionRow,
     ) -> Result<Arc<Self>, ErrorCode> {
+        Self::load_with_options(state, workspace, row, false).await
+    }
+
+    /// Như [`Self::load`], nhưng cho phép giữ nguyên lượt đang `Running` cho
+    /// phiên máy ảo dùng chung sắp gắn lại qua `VmSessionProxy` (G7 P5).
+    pub async fn load_with_options(
+        state: Arc<HostState>,
+        workspace: Arc<WorkspaceActor>,
+        row: SessionRow,
+        preserve_running_turns: bool,
+    ) -> Result<Arc<Self>, ErrorCode> {
         let settings = state.settings_snapshot();
         let sink = Arc::new(HostUpdateSink {
             state: Arc::clone(&state),
         });
-        let session = Session::load(SessionLoadParams {
-            log_path: PathBuf::from(&row.log_path),
-            workspace: Arc::clone(&workspace.workspace),
-            sink,
-            workspace_sink: Arc::new(NoopWorkspaceSink),
-        })
+        let session = Session::load_with_options(
+            SessionLoadParams {
+                log_path: PathBuf::from(&row.log_path),
+                workspace: Arc::clone(&workspace.workspace),
+                sink,
+                workspace_sink: Arc::new(NoopWorkspaceSink),
+            },
+            preserve_running_turns,
+        )
         .await
         .map_err(|error| error.code())?;
         if let Ok(model) = session.model_ref() {
@@ -925,6 +939,19 @@ impl SessionActor {
         let accepted = steer()?;
         ids.insert(client_request_id.to_string(), accepted);
         Ok(accepted)
+    }
+
+    pub fn remembered_steer(&self, client_request_id: &str) -> Option<bool> {
+        self.steer_ids
+            .lock()
+            .ok()
+            .and_then(|ids| ids.get(client_request_id).copied())
+    }
+
+    pub fn remember_steer(&self, client_request_id: &str, accepted: bool) {
+        if let Ok(mut ids) = self.steer_ids.lock() {
+            ids.insert(client_request_id.to_string(), accepted);
+        }
     }
 }
 

@@ -526,6 +526,8 @@ fn m2_host_settings_round_trip_all_new_fields() {
             processors: SafeU64::new(2),
             memory_mib: SafeU64::new(4096),
             disk_gib: SafeU64::new(32),
+            vm_name: None,
+            shared_sessions: true,
         }),
         ui_layout: Some("{\"panels\":[1,2]}".to_string()),
         skills: None,
