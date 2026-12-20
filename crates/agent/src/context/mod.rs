@@ -179,6 +179,11 @@ pub struct ContextPolicy {
     pub repo_map_on_demand: bool,
     /// CT3a: chỉ tiêm các khối memory liên quan tới task của phiên. Mặc định tắt.
     pub memory_relevance: bool,
+    /// CT3b: rút mô tả tool spec dài trước khi gửi model. Mặc định tắt.
+    pub compact_tool_descriptions: bool,
+    /// CT3b: ẩn nhóm tool giai đoạn cuối khỏi specs autonomous trước lần
+    /// sửa đầu tiên. Mặc định tắt.
+    pub narrow_tools_by_phase: bool,
 }
 
 impl Default for ContextPolicy {
@@ -201,6 +206,8 @@ impl Default for ContextPolicy {
             lazy_skills_catalog: false,
             repo_map_on_demand: false,
             memory_relevance: false,
+            compact_tool_descriptions: false,
+            narrow_tools_by_phase: false,
         }
     }
 }
@@ -223,6 +230,9 @@ pub const CONTEXT_DEDUPE_PINNED_ENV: &str = "WINDAGENT_CONTEXT_DEDUPE_PINNED";
 pub const CONTEXT_LAZY_SKILLS_CATALOG_ENV: &str = "WINDAGENT_CONTEXT_LAZY_SKILLS_CATALOG";
 pub const CONTEXT_REPO_MAP_ON_DEMAND_ENV: &str = "WINDAGENT_CONTEXT_REPO_MAP_ON_DEMAND";
 pub const CONTEXT_MEMORY_RELEVANCE_ENV: &str = "WINDAGENT_CONTEXT_MEMORY_RELEVANCE";
+pub const CONTEXT_COMPACT_TOOL_DESCRIPTIONS_ENV: &str =
+    "WINDAGENT_CONTEXT_COMPACT_TOOL_DESCRIPTIONS";
+pub const CONTEXT_NARROW_TOOLS_ENV: &str = "WINDAGENT_CONTEXT_NARROW_TOOLS";
 
 fn env_flag(raw: &str) -> Option<bool> {
     match raw.trim().to_ascii_lowercase().as_str() {
@@ -272,6 +282,16 @@ fn overlay_policy_env(policy: &mut ContextPolicy, get: impl Fn(&str) -> Option<S
         {
             *slot = flag;
         }
+    }
+    if let Some(raw) = get(CONTEXT_COMPACT_TOOL_DESCRIPTIONS_ENV)
+        && let Some(flag) = env_flag(&raw)
+    {
+        policy.compact_tool_descriptions = flag;
+    }
+    if let Some(raw) = get(CONTEXT_NARROW_TOOLS_ENV)
+        && let Some(flag) = env_flag(&raw)
+    {
+        policy.narrow_tools_by_phase = flag;
     }
 }
 
@@ -384,6 +404,8 @@ impl ContextPolicy {
             lazy_skills_catalog: false,
             repo_map_on_demand: false,
             memory_relevance: false,
+            compact_tool_descriptions: false,
+            narrow_tools_by_phase: false,
         };
         let thresholds = Thresholds::for_policy(window, Some(&policy));
         policy.prepare = Some(thresholds.prepare);
@@ -1571,6 +1593,32 @@ fn policy_thresholds(policy: &ContextPolicy) -> Thresholds {
         compact: policy.compact.unwrap_or(AUTONOMOUS_COMPACT_TOKENS),
         hard: policy.hard.unwrap_or(AUTONOMOUS_HARD_TOKENS),
     }
+}
+
+/// CT3b: rút mô tả tool xuống tối đa `max_chars` ký tự (cộng `" …"` khi phải
+/// cắt ở ranh giới từ). Dưới trần trả nguyên văn từng byte.
+#[must_use]
+pub fn compact_tool_description(description: &str, max_chars: usize) -> String {
+    if description.chars().count() <= max_chars {
+        return description.to_string();
+    }
+    let chars: Vec<char> = description.chars().collect();
+    let head = &chars[..max_chars];
+    let half = max_chars / 2;
+    // Ưu tiên ranh giới câu gần cuối nhất trong nửa sau; giữ dấu kết câu,
+    // bỏ dấu cách theo sau.
+    for index in (half..max_chars.saturating_sub(1)).rev() {
+        if matches!(head[index], '.' | '!' | '?' | ';') && head[index + 1] == ' ' {
+            return chars[..=index].iter().collect();
+        }
+    }
+    let end = (half..max_chars)
+        .rev()
+        .find(|&index| head[index] == ' ')
+        .unwrap_or(max_chars);
+    let mut out: String = chars[..end].iter().collect();
+    out.push_str(" …");
+    out
 }
 
 /// Serialized size of tool specs in bytes (name + description + JSON schema),
@@ -3097,6 +3145,8 @@ mod spec_tests {
             lazy_skills_catalog: false,
             repo_map_on_demand: false,
             memory_relevance: false,
+            compact_tool_descriptions: false,
+            narrow_tools_by_phase: false,
         }
     }
 
@@ -3393,6 +3443,63 @@ mod spec_tests {
         );
         assert!(none.dedupe_run_errors);
         assert!(none.dedupe_pinned);
+    }
+
+    #[test]
+    fn ct3b_flags_default_off_and_env_overlays() {
+        let defaults = ContextPolicy::default();
+        assert!(!defaults.compact_tool_descriptions);
+        assert!(!defaults.narrow_tools_by_phase);
+        let resolved = ContextPolicy::from_settings(None, SessionMode::Normal, 1_048_576);
+        assert!(!resolved.compact_tool_descriptions);
+        assert!(!resolved.narrow_tools_by_phase);
+
+        let get = |name: &str| match name {
+            "WINDAGENT_CONTEXT_COMPACT_TOOL_DESCRIPTIONS" => Some("yes".to_string()),
+            "WINDAGENT_CONTEXT_NARROW_TOOLS" => Some("on".to_string()),
+            _ => None,
+        };
+        let mut policy = resolved;
+        overlay_policy_env(&mut policy, get);
+        assert!(policy.compact_tool_descriptions);
+        assert!(policy.narrow_tools_by_phase);
+
+        let invalid = |name: &str| match name {
+            "WINDAGENT_CONTEXT_COMPACT_TOOL_DESCRIPTIONS" => Some("maybe".to_string()),
+            "WINDAGENT_CONTEXT_NARROW_TOOLS" => Some("2".to_string()),
+            _ => None,
+        };
+        let mut untouched = resolved;
+        overlay_policy_env(&mut untouched, invalid);
+        assert_eq!(untouched, resolved);
+    }
+
+    #[test]
+    fn ct3b_compact_tool_description_keeps_short_and_cuts_cleanly() {
+        let short = "Ngắn gọn.";
+        assert_eq!(compact_tool_description(short, 320), short);
+        let exact = "a".repeat(10);
+        assert_eq!(compact_tool_description(&exact, 10), exact);
+
+        let text = "Câu một ngắn. Câu hai cũng ngắn. Câu ba dài hơn nhiều để bị cắt bỏ.";
+        let cut = compact_tool_description(text, 40);
+        assert!(cut.ends_with('.'), "cắt ở ranh giới câu: {cut}");
+        assert!(text.starts_with(&cut), "{cut}");
+        assert!(cut.chars().count() <= 40, "{cut}");
+
+        let words = "một hai ba bốn năm sáu bảy tám chín mười mười một mười hai";
+        let cut = compact_tool_description(words, 20);
+        assert!(cut.ends_with(" …"), "cắt ở ranh giới từ: {cut}");
+        assert!(cut.chars().count() <= 22, "{cut}");
+        assert!(
+            words.starts_with(cut.trim_end_matches(" …")),
+            "giữ nguyên đầu: {cut}"
+        );
+
+        let utf8 = "đọc tệp tiếng Việt có dấu nhiều lần để vượt trần";
+        let cut = compact_tool_description(utf8, 10);
+        assert!(cut.chars().count() <= 12, "{cut}");
+        assert!(utf8.starts_with(cut.trim_end_matches(" …")), "{cut}");
     }
 
     #[test]
