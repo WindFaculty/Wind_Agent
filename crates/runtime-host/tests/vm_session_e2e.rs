@@ -283,6 +283,7 @@ async fn open_host(
         disk_gib: SafeU64::new(4),
         vm_name: Some(vm_name.to_string()),
         shared_sessions: true,
+        ..AgentVmSettings::default()
     });
     std::fs::write(
         config_dir.join("settings.json"),

@@ -231,6 +231,7 @@ fn definitions() -> Value {
         VmResourcesParams,
         VmResourcesResult,
         VmResourcesSetParams,
+        VmSessionResourceUsage,
         VmSetNetworkParams,
         VmSetNetworkResult,
         VmImportParams,

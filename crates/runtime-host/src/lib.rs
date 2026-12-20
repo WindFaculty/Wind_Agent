@@ -23,6 +23,7 @@ pub mod subagents;
 pub mod supervisor;
 pub mod tool;
 pub mod vm;
+pub mod vm_autoscale;
 pub mod vm_display;
 pub mod vm_features;
 pub mod vm_gui;

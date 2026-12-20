@@ -8,7 +8,7 @@
 //! tài nguyên dùng `VmManager` hiện có. Đường "mỗi phiên một VM" của G6 giữ
 //! nguyên, không đổi hành vi.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::net::Ipv4Addr;
 use std::path::Path;
 use std::sync::atomic::{AtomicU16, Ordering};
@@ -19,9 +19,10 @@ use serde::{Deserialize, Serialize};
 use tokio::net::{TcpListener, TcpStream};
 use tokio_util::sync::CancellationToken;
 use windagent_guestd_proto::{
-    ExecRecord, SERVICE_NAME as GUESTD_SERVICE_NAME, Signal, SpawnRequest, Stream,
+    ExecRecord, PtySize, SERVICE_NAME as GUESTD_SERVICE_NAME, Signal, SpawnRequest, Stream,
 };
-use windagent_protocol::v3::AgentVmSettings;
+use windagent_protocol::v3::guest_runtime::decode_base64;
+use windagent_protocol::v3::{AgentVmSettings, VmProcess, VmSessionResourceUsage};
 use windagent_vm::manager::shell_quote;
 use windagent_vm::paths::valid_session_id;
 use windagent_vm::saved::GUEST_WORK_TARGET;
@@ -36,6 +37,7 @@ use crate::vm::{
     guestd_spawn_error, host_total_memory_mib, install_guestd_binary, new_guestd_request_id,
     read_guestd_token, remove_guestd_token, sha256_hex, write_guestd_token,
 };
+use crate::vm_autoscale::AgentVmAutoscaleSnapshot;
 use crate::vm_display::{DisplayHub, DisplayInlet};
 use crate::vm_gui::{GuiPoll, GuiSessionOps, GuiSessionState};
 use futures_util::future::BoxFuture;
@@ -105,6 +107,8 @@ pub struct AgentVmStatus {
     pub pid: Option<u32>,
     pub processors: u32,
     pub online_processors: Option<u32>,
+    /// % CPU tiến trình OpenVMM so với một lõi (ước lượng từ hai mẫu).
+    pub cpu_percent: Option<f64>,
     pub memory_mib: u64,
     pub disk_gib: u64,
     pub boot_id: Option<String>,
@@ -208,6 +212,43 @@ impl Drop for GatewayBridge {
     }
 }
 
+/// Cấu hình tự co giãn/trần tài nguyên đọc từ `HostSettings.agent_vm`.
+#[derive(Debug, Clone)]
+struct AgentVmRuntimeConfig {
+    autoscale_cpu: bool,
+    autoscale_memory: bool,
+    max_vcpu: Option<u32>,
+    max_memory_mib: Option<u64>,
+}
+
+impl Default for AgentVmRuntimeConfig {
+    fn default() -> Self {
+        Self {
+            autoscale_cpu: true,
+            autoscale_memory: true,
+            max_vcpu: None,
+            max_memory_mib: None,
+        }
+    }
+}
+
+/// Một thư mục phiên trong `/agents/<sid>` không còn phiên host tương ứng.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SharedOrphan {
+    pub session_id: String,
+    pub bytes: u64,
+    pub path: String,
+    pub cleaned: bool,
+}
+
+/// Kết quả đọc nội dung một tệp trong `/agents/<sid>/work` cho `vm/diff`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum SessionFileContent {
+    Missing,
+    TooLarge,
+    Data(Vec<u8>),
+}
+
 /// Dịch vụ quản lý các máy ảo dùng chung nhiều agent (ADR-G7-004).
 ///
 /// Dùng `VmManager::for_agent_vms` (thư mục `vms/<tên>/disk.img`) và một
@@ -218,6 +259,7 @@ pub struct AgentVmService {
     manager: Arc<VmManager>,
     guestd: GuestdHub,
     default_spec: StdMutex<AgentVmSpec>,
+    runtime_config: StdMutex<AgentVmRuntimeConfig>,
     template_state: Arc<StdMutex<AgentTemplateState>>,
     disk_cache: StdMutex<HashMap<String, (Instant, AgentVmDiskUsage)>>,
     vm_locks: StdMutex<HashMap<String, Arc<tokio::sync::Mutex<()>>>>,
@@ -280,6 +322,16 @@ impl AgentVmService {
                 disk_gib: settings.disk_gib.get(),
             })
             .unwrap_or_default();
+        let runtime_config = settings
+            .map(|settings| AgentVmRuntimeConfig {
+                autoscale_cpu: settings.autoscale_cpu,
+                autoscale_memory: settings.autoscale_memory,
+                max_vcpu: settings
+                    .max_vcpu
+                    .map(|value| u32::try_from(value.get()).unwrap_or(u32::MAX)),
+                max_memory_mib: settings.max_memory_mib.map(|value| value.get()),
+            })
+            .unwrap_or_default();
         let initial_template = if windagent_vm::agent_template::template_ready(root) {
             AgentTemplateState::Ready
         } else {
@@ -290,6 +342,7 @@ impl AgentVmService {
             manager: Arc::new(VmManager::for_agent_vms(root.clone())),
             guestd: GuestdHub::new(),
             default_spec: StdMutex::new(default_spec),
+            runtime_config: StdMutex::new(runtime_config),
             template_state: Arc::new(StdMutex::new(initial_template)),
             disk_cache: StdMutex::new(HashMap::new()),
             vm_locks: StdMutex::new(HashMap::new()),
@@ -300,6 +353,56 @@ impl AgentVmService {
             gui_sessions: StdMutex::new(HashMap::new()),
             gui_templates: StdMutex::new(HashMap::new()),
             gui_install_lock: tokio::sync::Mutex::new(()),
+        }
+    }
+
+    /// Cờ tự co giãn CPU/RAM hiện hành (mặc định bật như đường cũ).
+    #[must_use]
+    pub fn autoscale_flags(&self) -> (bool, bool) {
+        let config = self
+            .runtime_config
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        (config.autoscale_cpu, config.autoscale_memory)
+    }
+
+    /// Bật/tắt cờ tự co giãn trong bộ nhớ (settings đã được handler lưu bền).
+    pub fn set_autoscale_flags(&self, cpu: Option<bool>, memory: Option<bool>) {
+        let mut config = self
+            .runtime_config
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        if let Some(value) = cpu {
+            config.autoscale_cpu = value;
+        }
+        if let Some(value) = memory {
+            config.autoscale_memory = value;
+        }
+    }
+
+    fn effective_max_vcpu(&self, boot_processors: u32) -> u32 {
+        let configured = self
+            .runtime_config
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .max_vcpu;
+        configured
+            .map(|max| max.max(boot_processors))
+            .unwrap_or(boot_processors)
+    }
+
+    fn effective_memory_capacity_mib(&self, memory_mib: u64) -> u64 {
+        let configured = self
+            .runtime_config
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .max_memory_mib;
+        match configured {
+            Some(max) => {
+                let target = max.max(memory_mib);
+                target.div_ceil(128).saturating_mul(128).min(262_144)
+            }
+            None => agent_memory_capacity_mib(memory_mib),
         }
     }
 
@@ -1031,6 +1134,7 @@ impl AgentVmService {
             pid: status.pid,
             processors: spec.processors,
             online_processors,
+            cpu_percent: status.cpu_percent,
             memory_mib: spec.memory_mib,
             disk_gib: spec.disk_gib,
             boot_id: guestd_status.boot_id,
@@ -1097,6 +1201,25 @@ impl AgentVmService {
         let preferred_screen = record.as_ref().and_then(|record| record.spec.screen_port);
         spec.validate()
             .map_err(|error| format!("cấu hình máy ảo dùng chung {name} không hợp lệ: {error}"))?;
+        // Trần vCPU có thể cắm nóng (`agent_vm.max_vcpu`): boot đủ possible,
+        // chỉ online số vCPU cấu hình để autoscale còn chỗ tăng không boot lại.
+        let possible = self.effective_max_vcpu(spec.processors);
+        if possible != spec.processors {
+            let candidate = AgentVmSpec {
+                processors: possible,
+                memory_mib: spec.memory_mib,
+                disk_gib: spec.disk_gib,
+            };
+            candidate.validate().map_err(|error| {
+                format!("cấu hình vCPU tối đa máy ảo dùng chung {name} không hợp lệ: {error}")
+            })?;
+        }
+        let recorded_online = record
+            .as_ref()
+            .and_then(|record| record.spec.online_processors);
+        let desired_online = recorded_online
+            .unwrap_or(spec.processors)
+            .clamp(1, possible);
         self.guestd.unregister_session(name).await;
         self.drop_gateway_bridge(name);
         self.drop_display_inlet(name);
@@ -1108,7 +1231,9 @@ impl AgentVmService {
         let display_inlet = self.ensure_display_inlet(name, preferred_screen).await?;
         write_guestd_token(&self.manager, name, &binding.token)?;
         let mut vm_spec = spec.vm_spec();
-        vm_spec.memory_capacity_mib = Some(agent_memory_capacity_mib(spec.memory_mib));
+        vm_spec.processors = possible;
+        vm_spec.online_processors = (desired_online < possible).then_some(desired_online);
+        vm_spec.memory_capacity_mib = Some(self.effective_memory_capacity_mib(spec.memory_mib));
         vm_spec.guestd_port = Some(binding.port);
         vm_spec.gateway_port = Some(gateway_bridge.port());
         vm_spec.screen_port = Some(display_inlet.port());
@@ -1678,6 +1803,458 @@ impl AgentVmService {
             })
     }
 
+    /// Chạy `argv` trong PTY của phiên `session_id`: cwd `/agents/<sid>/work`,
+    /// HOME/TMPDIR của phiên, quyền root, vào cgroup của phiên (như
+    /// [`Self::spawn_in_session`] nhưng có PTY). Dùng cho `vm/terminal_open`.
+    #[allow(clippy::too_many_arguments)]
+    pub async fn spawn_in_session_pty(
+        &self,
+        vm: &str,
+        session_id: &str,
+        argv: &[String],
+        env: &[(String, String)],
+        rows: u16,
+        cols: u16,
+        tag: Option<String>,
+    ) -> Result<ExecHandle, String> {
+        validate_vm_name(vm)?;
+        validate_session_id(session_id)?;
+        if rows == 0 || cols == 0 {
+            return Err("kích thước terminal không hợp lệ".to_string());
+        }
+        if !self.guestd.status(vm).connected {
+            return Err(format!(
+                "Daemon guest của máy ảo dùng chung {vm} chưa kết nối"
+            ));
+        }
+        let command = session_spawn_command(session_id, argv)?;
+        let env = session_spawn_env(session_id, env)?;
+        let request = SpawnRequest {
+            request_id: new_guestd_request_id(),
+            command,
+            cwd: format!("/agents/{session_id}/work"),
+            env,
+            stdin: true,
+            pty: Some(PtySize { rows, cols }),
+            timeout_ms: None,
+            tag: Some(tag.unwrap_or_else(|| format!("agent-vm-terminal:{session_id}"))),
+        };
+        self.guestd
+            .spawn(vm, request)
+            .await
+            .map_err(guestd_spawn_error)
+    }
+
+    /// Đổi kích thước PTY của một exec trong AgentVm.
+    pub async fn resize_pty(
+        &self,
+        vm: &str,
+        exec_id: &str,
+        rows: u16,
+        cols: u16,
+    ) -> Result<(), String> {
+        validate_vm_name(vm)?;
+        if rows == 0 || cols == 0 {
+            return Err("kích thước terminal không hợp lệ".to_string());
+        }
+        self.guestd
+            .resize(vm, exec_id, rows, cols)
+            .await
+            .map_err(|error| format!("Không đổi kích thước PTY {exec_id} trong {vm}: {error}"))
+    }
+
+    /// Liệt kê tiến trình trong cgroup của phiên `session_id`
+    /// (`/sys/fs/cgroup/windagent/<sid>/cgroup.procs` + `/proc`).
+    pub async fn probe_session_processes(
+        &self,
+        vm: &str,
+        session_id: &str,
+    ) -> Result<Vec<VmProcess>, String> {
+        validate_vm_name(vm)?;
+        validate_session_id(session_id)?;
+        if !self.guestd.status(vm).connected {
+            return Ok(Vec::new());
+        }
+        let script = session_processes_script(session_id)?;
+        let output = self
+            .run_guest_command_capped(vm, &script, AGENT_CMD_TIMEOUT, 512 * 1024)
+            .await?;
+        if output.exit_code != Some(0) {
+            return Err(format!(
+                "Không đọc được tiến trình phiên {session_id} trong máy ảo dùng chung {vm}: {}",
+                stderr_tail(&output.stderr)
+            ));
+        }
+        let text = String::from_utf8_lossy(&output.stdout);
+        Ok(parse_cgroup_processes(&text))
+    }
+
+    /// Đuôi nhật ký `guest-runtime` của phiên (`/agents/<sid>/journal`).
+    pub async fn journal_tail(
+        &self,
+        vm: &str,
+        session_id: &str,
+        tail_lines: usize,
+    ) -> Result<Vec<String>, String> {
+        validate_vm_name(vm)?;
+        validate_session_id(session_id)?;
+        if !self.guestd.status(vm).connected {
+            return Ok(Vec::new());
+        }
+        let lines = tail_lines.clamp(1, 5000);
+        let sid = shell_quote(session_id);
+        let script = format!(
+            "export LC_ALL=C
+for f in /agents/{sid}/journal/rpc_events.jsonl /agents/{sid}/journal/{sid}.jsonl; do
+  if [ -r \"$f\" ]; then
+    echo \"@@FILE $f\"
+    tail -n {lines} \"$f\" 2>/dev/null || true
+  fi
+done
+"
+        );
+        let output = self
+            .run_guest_command_capped(vm, &script, Duration::from_secs(30), 512 * 1024)
+            .await?;
+        if output.exit_code != Some(0) {
+            return Err(format!(
+                "Không đọc được nhật ký phiên {session_id} trong máy ảo dùng chung {vm}: {}",
+                stderr_tail(&output.stderr)
+            ));
+        }
+        Ok(String::from_utf8_lossy(&output.stdout)
+            .lines()
+            .map(str::to_string)
+            .collect())
+    }
+
+    /// Đuôi console OpenVMM của AgentVm (dùng cho `vm/console`).
+    pub async fn console_tail(&self, vm: &str, max_bytes: usize) -> Result<(String, bool), String> {
+        validate_vm_name(vm)?;
+        let manager = Arc::clone(&self.manager);
+        let vm_name = vm.to_string();
+        tokio::task::spawn_blocking(move || {
+            manager
+                .console_tail(&vm_name, max_bytes)
+                .map_err(|error| error.to_string())
+        })
+        .await
+        .map_err(|error| format!("tác vụ đọc console máy ảo dùng chung bị hủy: {error}"))?
+    }
+
+    /// Mức dùng/giới hạn cgroup hiện tại của phiên (`cpu.stat`, `memory.current`,
+    /// `cpu.max`, `memory.max`); `None` khi máy ảo chưa chạy hoặc không có cgroup.
+    pub async fn session_usage(
+        &self,
+        vm: &str,
+        session_id: &str,
+    ) -> Result<Option<VmSessionResourceUsage>, String> {
+        validate_vm_name(vm)?;
+        validate_session_id(session_id)?;
+        if !self.guestd.status(vm).connected {
+            return Ok(None);
+        }
+        let script = session_usage_script(session_id)?;
+        let output = self
+            .run_guest_command(vm, &script, Duration::from_secs(30))
+            .await?;
+        if output.exit_code != Some(0) {
+            return Ok(None);
+        }
+        Ok(parse_session_usage(&String::from_utf8_lossy(
+            &output.stdout,
+        )))
+    }
+
+    /// Đặt giới hạn CPU/RAM theo phiên qua cgroup (`cpu.max`, `memory.max`);
+    /// `Some(0)` nghĩa là bỏ giới hạn (`max`).
+    pub async fn set_session_limits(
+        &self,
+        vm: &str,
+        session_id: &str,
+        cpu_percent: Option<u64>,
+        memory_mib: Option<u64>,
+    ) -> Result<(), String> {
+        validate_vm_name(vm)?;
+        validate_session_id(session_id)?;
+        if cpu_percent.is_none() && memory_mib.is_none() {
+            return Ok(());
+        }
+        if !self.guestd.status(vm).connected {
+            return Err(format!(
+                "Daemon guest của máy ảo dùng chung {vm} chưa kết nối"
+            ));
+        }
+        let script = session_limits_script(session_id, cpu_percent, memory_mib)?;
+        let output = self
+            .run_guest_command(vm, &script, Duration::from_secs(30))
+            .await?;
+        if output.exit_code != Some(0) {
+            return Err(format!(
+                "Không đặt được giới hạn tài nguyên phiên {session_id} trong máy ảo dùng chung {vm}: {}",
+                stderr_tail(&output.stderr)
+            ));
+        }
+        Ok(())
+    }
+
+    /// Đọc tệp tương đối trong `/agents/<sid>/work` (tối đa 1 MiB) cho `vm/diff`.
+    pub async fn read_session_file(
+        &self,
+        vm: &str,
+        session_id: &str,
+        rel: &str,
+    ) -> Result<SessionFileContent, String> {
+        validate_vm_name(vm)?;
+        validate_session_id(session_id)?;
+        if !valid_guest_rel_path(rel) {
+            return Ok(SessionFileContent::Missing);
+        }
+        if !self.guestd.status(vm).connected {
+            return Ok(SessionFileContent::Missing);
+        }
+        let path = shell_quote(&format!("/agents/{session_id}/work/{rel}"));
+        let script = format!(
+            "export LC_ALL=C
+f={path}
+if [ ! -e \"$f\" ] && [ ! -L \"$f\" ]; then echo '@@MISSING'; exit 0; fi
+if [ -L \"$f\" ] || [ ! -f \"$f\" ]; then echo '@@MISSING'; exit 0; fi
+sz=$(stat -c %s \"$f\" 2>/dev/null || echo 0)
+if [ \"$sz\" -gt 1048576 ]; then echo '@@TOOLARGE'; exit 0; fi
+echo '@@DATA'
+base64 \"$f\" 2>/dev/null | tr -d '\\n'
+"
+        );
+        let output = self
+            .run_guest_command_capped(vm, &script, Duration::from_secs(30), 2 * 1024 * 1024)
+            .await?;
+        if output.exit_code != Some(0) {
+            return Err(format!(
+                "Không đọc được tệp {rel} trong máy ảo dùng chung {vm}: {}",
+                stderr_tail(&output.stderr)
+            ));
+        }
+        let text = String::from_utf8_lossy(&output.stdout);
+        let trimmed = text.trim();
+        if trimmed == "@@MISSING" {
+            return Ok(SessionFileContent::Missing);
+        }
+        if trimmed == "@@TOOLARGE" {
+            return Ok(SessionFileContent::TooLarge);
+        }
+        let Some(encoded) = trimmed.strip_prefix("@@DATA") else {
+            return Ok(SessionFileContent::Missing);
+        };
+        let bytes = decode_base64(encoded.trim()).map_err(|error| {
+            format!("Dữ liệu tệp {rel} từ máy ảo dùng chung {vm} lỗi base64: {error}")
+        })?;
+        Ok(SessionFileContent::Data(bytes))
+    }
+
+    /// Quét thư mục `/agents/<sid>` không còn phiên host tương ứng; `apply`
+    /// thì kill tiến trình còn sót và xóa thư mục qua [`Self::detach_session`].
+    pub async fn find_shared_orphans(
+        &self,
+        vm: &str,
+        live_session_ids: &HashSet<String>,
+        protected_prefixes: &[String],
+        apply: bool,
+    ) -> Result<Vec<SharedOrphan>, String> {
+        validate_vm_name(vm)?;
+        if !self.guestd.status(vm).connected {
+            return Ok(Vec::new());
+        }
+        let output = self
+            .run_guest_command_capped(vm, &orphan_dirs_script(), AGENT_CMD_TIMEOUT, 512 * 1024)
+            .await?;
+        if output.exit_code != Some(0) {
+            return Err(format!(
+                "Không quét được thư mục phiên trong máy ảo dùng chung {vm}: {}",
+                stderr_tail(&output.stderr)
+            ));
+        }
+        let listed = parse_shared_orphan_dirs(
+            &String::from_utf8_lossy(&output.stdout),
+            live_session_ids,
+            protected_prefixes,
+        );
+        let mut orphans = Vec::new();
+        for (session_id, bytes) in listed {
+            let mut cleaned = false;
+            if apply {
+                self.detach_session(vm, &session_id, true).await?;
+                cleaned = true;
+            }
+            orphans.push(SharedOrphan {
+                path: format!("/agents/{session_id}"),
+                session_id,
+                bytes,
+                cleaned,
+            });
+        }
+        Ok(orphans)
+    }
+
+    /// Một ảnh chụp tải/tài nguyên của AgentVm cho vòng tự co giãn.
+    pub(crate) async fn autoscale_snapshot(
+        &self,
+        vm: &str,
+    ) -> Result<AgentVmAutoscaleSnapshot, String> {
+        validate_vm_name(vm)?;
+        let manager = Arc::clone(&self.manager);
+        let vm_name = vm.to_string();
+        let (status, record) = tokio::task::spawn_blocking(
+            move || -> Result<(windagent_vm::VmStatus, Option<VmSessionRecord>), String> {
+                let status = manager.status(&vm_name).map_err(|e| e.to_string())?;
+                let record = manager.record(&vm_name).map_err(|e| e.to_string())?;
+                Ok((status, record))
+            },
+        )
+        .await
+        .map_err(|error| format!("tác vụ lấy mẫu AgentVm bị hủy: {error}"))??;
+        let running = status.state == VmState::Running;
+        let (autoscale_cpu, autoscale_memory) = self.autoscale_flags();
+        let configured = self.configured_spec();
+        let spec = record.as_ref().map(|record| &record.spec);
+        let possible = spec
+            .map(|spec| spec.processors)
+            .unwrap_or_else(|| self.effective_max_vcpu(configured.processors))
+            .max(1);
+        let boot_mib = spec
+            .map(|spec| spec.memory_mib)
+            .unwrap_or(configured.memory_mib);
+        let mut online = spec
+            .and_then(|spec| spec.online_processors)
+            .unwrap_or(possible)
+            .clamp(1, possible);
+        let mut mem_total_kib = None;
+        let mut mem_available_kib = None;
+        if running
+            && self.guestd.status(vm).connected
+            && let Ok(Ok(info)) =
+                tokio::time::timeout(Duration::from_secs(2), self.guestd.health(vm)).await
+        {
+            online = info.online_cpus.clamp(1, possible);
+            mem_total_kib = Some(info.mem_total_kib);
+            mem_available_kib = Some(info.mem_available_kib);
+        }
+        let (current_memory_mib, capacity_memory_mib) = match self.memory_state_mib(vm).await? {
+            Some((current, capacity, _boot)) => (current, capacity),
+            None => (boot_mib, self.effective_memory_capacity_mib(boot_mib)),
+        };
+        Ok(AgentVmAutoscaleSnapshot {
+            running,
+            autoscale_cpu,
+            autoscale_memory,
+            cpu_percent: status.cpu_percent,
+            online_processors: online,
+            possible_processors: possible,
+            mem_total_kib,
+            mem_available_kib,
+            current_memory_mib,
+            capacity_memory_mib,
+        })
+    }
+
+    /// Trạng thái RAM của AgentVm: `(hiện dùng MiB, capacity MiB, RAM boot MiB)`.
+    pub async fn memory_state_mib(&self, vm: &str) -> Result<Option<(u64, u64, u64)>, String> {
+        validate_vm_name(vm)?;
+        let manager = Arc::clone(&self.manager);
+        let vm_name = vm.to_string();
+        tokio::task::spawn_blocking(move || -> Result<Option<(u64, u64, u64)>, String> {
+            let Some(record) = manager.record(&vm_name).map_err(|e| e.to_string())? else {
+                return Ok(None);
+            };
+            let boot = record.spec.memory_mib;
+            let record_capacity = record.spec.memory_capacity_mib.unwrap_or(boot).max(boot);
+            let state = manager.query_memory(&vm_name, Duration::from_secs(5)).ok();
+            let (current, capacity) = match state {
+                Some(state) => (
+                    state.active_bytes.saturating_add(state.plugged_bytes) >> 20,
+                    (state.capacity_bytes >> 20).max(boot),
+                ),
+                None => (boot, record_capacity),
+            };
+            Ok(Some((current, capacity, boot)))
+        })
+        .await
+        .map_err(|error| format!("tác vụ đọc RAM AgentVm bị hủy: {error}"))?
+    }
+
+    /// Cắm nóng số vCPU online của AgentVm trong possible đã boot (không boot lại).
+    pub async fn apply_online_processors(&self, vm: &str, online: u32) -> Result<(), String> {
+        validate_vm_name(vm)?;
+        let lock = self.vm_lock(vm);
+        let _guard = lock.lock().await;
+        let manager = Arc::clone(&self.manager);
+        let vm_name = vm.to_string();
+        let (possible, running) =
+            tokio::task::spawn_blocking(move || -> Result<(u32, bool), String> {
+                let status = manager.status(&vm_name).map_err(|e| e.to_string())?;
+                let record = manager
+                    .record(&vm_name)
+                    .map_err(|e| e.to_string())?
+                    .ok_or_else(|| format!("Máy ảo dùng chung {vm_name} chưa có bản ghi"))?;
+                Ok((
+                    record.spec.processors.max(1),
+                    status.state == VmState::Running,
+                ))
+            })
+            .await
+            .map_err(|error| format!("tác vụ đọc possible vCPU AgentVm bị hủy: {error}"))??;
+        if !running {
+            return Err(format!(
+                "Máy ảo dùng chung {vm} chưa chạy nên không cắm nóng được vCPU"
+            ));
+        }
+        if online == 0 || online > possible {
+            return Err(format!(
+                "Số vCPU online {online} ngoài khoảng 1..={possible} của máy ảo dùng chung {vm}"
+            ));
+        }
+        let manager = Arc::clone(&self.manager);
+        let vm_name = vm.to_string();
+        tokio::task::spawn_blocking(move || -> Result<(), String> {
+            manager
+                .set_resources(&vm_name, Some(online), Duration::from_secs(10))
+                .map_err(|error| format!("Không đổi được vCPU online {vm_name}: {error}"))?;
+            let stored = (online < possible).then_some(online);
+            manager
+                .set_online_processors(&vm_name, stored)
+                .map_err(|error| format!("Không lưu được số vCPU online {vm_name}: {error}"))?;
+            Ok(())
+        })
+        .await
+        .map_err(|error| format!("tác vụ đổi vCPU online AgentVm bị hủy: {error}"))?
+    }
+
+    /// Đổi tổng RAM guest (MiB) của AgentVm khi đang chạy trong capacity (hotplug).
+    pub async fn apply_memory_mib(&self, vm: &str, total_mib: u64) -> Result<(), String> {
+        validate_vm_name(vm)?;
+        let lock = self.vm_lock(vm);
+        let _guard = lock.lock().await;
+        let manager = Arc::clone(&self.manager);
+        let vm_name = vm.to_string();
+        tokio::task::spawn_blocking(move || -> Result<(), String> {
+            let status = manager.status(&vm_name).map_err(|e| e.to_string())?;
+            if status.state != VmState::Running {
+                return Err(format!(
+                    "Máy ảo dùng chung {vm_name} chưa chạy nên không đổi được RAM"
+                ));
+            }
+            manager
+                .set_memory(&vm_name, total_mib, Duration::from_secs(120))
+                .map_err(|error| {
+                    format!(
+                        "Không đổi được RAM máy ảo dùng chung {vm_name} sang {total_mib} MiB: {error}"
+                    )
+                })?;
+            Ok(())
+        })
+        .await
+        .map_err(|error| format!("tác vụ đổi RAM AgentVm bị hủy: {error}"))?
+    }
+
     /// Đọc mục tiêu symlink `/opt/windagent/bin/<name>` trong guest (trả `None`
     /// nếu chưa cài hoặc chưa chạy được) để chỉ `upgrade_binary` khi khác phiên bản.
     pub async fn installed_binary_target(
@@ -2140,6 +2717,17 @@ impl AgentVmService {
         command: &str,
         timeout: Duration,
     ) -> Result<GuestCommandOutput, String> {
+        self.run_guest_command_capped(vm, command, timeout, 64 * 1024)
+            .await
+    }
+
+    async fn run_guest_command_capped(
+        &self,
+        vm: &str,
+        command: &str,
+        timeout: Duration,
+        stdout_cap: usize,
+    ) -> Result<GuestCommandOutput, String> {
         let request = SpawnRequest {
             request_id: new_guestd_request_id(),
             command: command.to_string(),
@@ -2161,7 +2749,7 @@ impl AgentVmService {
             loop {
                 match handle.next_event().await {
                     Some(ExecEvent::Output { stream, data, .. }) => match stream {
-                        Stream::Stdout => push_capped(&mut stdout, &data, 64 * 1024),
+                        Stream::Stdout => push_capped(&mut stdout, &data, stdout_cap),
                         Stream::Stderr => push_capped(&mut stderr, &data, 64 * 1024),
                     },
                     Some(ExecEvent::Exit(exit)) => {
@@ -2488,6 +3076,302 @@ done
 printf '%s\\n' \"$removed\"
 "
     )
+}
+
+// ----------------------------------------------------------- P9b: script mới
+
+fn session_processes_script(session_id: &str) -> Result<String, String> {
+    validate_session_id(session_id)?;
+    let sid = shell_quote(session_id);
+    Ok(format!(
+        "export LC_ALL=C
+sid={sid}
+cg=/sys/fs/cgroup/windagent/$sid
+echo '@@CGROUP'
+if [ -r \"$cg/cgroup.procs\" ]; then
+  cat \"$cg/cgroup.procs\" 2>/dev/null || true
+elif [ -r /agents/$sid/pids ]; then
+  while IFS= read -r p; do
+    [ -n \"$p\" ] || continue
+    kill -0 \"$p\" 2>/dev/null && printf '%s\\n' \"$p\"
+  done < /agents/$sid/pids
+fi
+echo '@@PROC'
+btime=$(awk '/^btime /{{print $2}}' /proc/stat 2>/dev/null)
+now=$(date +%s)
+for p in $( (cat \"$cg/cgroup.procs\" 2>/dev/null || true; cat /agents/$sid/pids 2>/dev/null || true) | sort -u ); do
+  [ -r \"/proc/$p/stat\" ] || continue
+  cmd=$(tr '\\0' ' ' < \"/proc/$p/cmdline\" 2>/dev/null | sed 's/[[:space:]]\\+/ /g')
+  [ -n \"$cmd\" ] || cmd=$(cat \"/proc/$p/comm\" 2>/dev/null || true)
+  [ -n \"$cmd\" ] || continue
+  rest=$(sed 's/^.*) //' \"/proc/$p/stat\" 2>/dev/null)
+  ppid=$(printf '%s\\n' \"$rest\" | awk '{{print $2}}')
+  start=$(printf '%s\\n' \"$rest\" | awk '{{print $20}}')
+  uid=$(awk '/^Uid:/{{print $2; exit}}' \"/proc/$p/status\" 2>/dev/null)
+  rss_pages=$(awk '{{print $2; exit}}' \"/proc/$p/statm\" 2>/dev/null)
+  rss_kb=$(( ${{rss_pages:-0}} * 4 ))
+  elapsed=0
+  if [ -n \"$btime\" ] && [ -n \"$start\" ]; then
+    elapsed=$(( now - btime - start / 100 ))
+  fi
+  [ \"$elapsed\" -ge 0 ] || elapsed=0
+  printf '%s\\t%s\\t%s\\t%s\\t%s\\t%s\\n' \"$p\" \"${{ppid:-0}}\" \"${{uid:-}}\" \"$rss_kb\" \"$elapsed\" \"$cmd\"
+done
+"
+    ))
+}
+
+fn session_usage_script(session_id: &str) -> Result<String, String> {
+    validate_session_id(session_id)?;
+    let sid = shell_quote(session_id);
+    Ok(format!(
+        "export LC_ALL=C
+cg=/sys/fs/cgroup/windagent/{sid}
+echo '@@CPU'
+cat \"$cg/cpu.stat\" 2>/dev/null || true
+echo '@@MEM'
+cat \"$cg/memory.current\" 2>/dev/null || true
+echo '@@CPUMAX'
+cat \"$cg/cpu.max\" 2>/dev/null || true
+echo '@@MEMMAX'
+cat \"$cg/memory.max\" 2>/dev/null || true
+"
+    ))
+}
+
+fn session_limits_script(
+    session_id: &str,
+    cpu_percent: Option<u64>,
+    memory_mib: Option<u64>,
+) -> Result<String, String> {
+    validate_session_id(session_id)?;
+    let sid = shell_quote(session_id);
+    let cpu = match cpu_percent {
+        Some(0) => "max 100000".to_string(),
+        Some(percent) => {
+            let quota = percent.saturating_mul(1000);
+            format!("{quota} 100000")
+        }
+        None => String::new(),
+    };
+    let mem = match memory_mib {
+        Some(0) => "max".to_string(),
+        Some(mib) => mib.saturating_mul(1024 * 1024).to_string(),
+        None => String::new(),
+    };
+    let mut script = format!(
+        "export LC_ALL=C
+cg=/sys/fs/cgroup/windagent/{sid}
+[ -d \"$cg\" ] || {{ echo 'cgroup không tồn tại' >&2; exit 1; }}
+"
+    );
+    if !cpu.is_empty() {
+        let value = shell_quote(&cpu);
+        script.push_str(&format!("echo {value} > \"$cg/cpu.max\" || exit 1\n"));
+    }
+    if !mem.is_empty() {
+        let value = shell_quote(&mem);
+        script.push_str(&format!("echo {value} > \"$cg/memory.max\" || exit 1\n"));
+    }
+    Ok(script)
+}
+
+fn orphan_dirs_script() -> String {
+    "export LC_ALL=C
+echo '@@DIRS'
+for d in /agents/*; do
+  [ -d \"$d\" ] || continue
+  sid=${d##*/}
+  case \"$sid\" in *[!A-Za-z0-9_-]*|\"\") continue;; esac
+  bytes=$(du -sb \"$d\" 2>/dev/null | awk '{print $1}')
+  printf '%s %s\\n' \"$sid\" \"${bytes:-0}\"
+done
+"
+    .to_string()
+}
+
+fn valid_guest_rel_path(rel: &str) -> bool {
+    !rel.is_empty()
+        && !rel.starts_with('/')
+        && !rel.contains('\0')
+        && !rel.contains('\\')
+        && rel
+            .split('/')
+            .all(|part| !part.is_empty() && part != "." && part != "..")
+}
+
+fn parse_cgroup_processes(text: &str) -> Vec<VmProcess> {
+    let mut cgroup_pids = HashSet::new();
+    let mut in_proc = false;
+    let mut processes = Vec::new();
+    for line in text.lines() {
+        let line = line.trim_end_matches('\r');
+        match line {
+            "@@CGROUP" => {
+                in_proc = false;
+                continue;
+            }
+            "@@PROC" => {
+                in_proc = true;
+                continue;
+            }
+            _ => {}
+        }
+        if !in_proc {
+            let trimmed = line.trim();
+            if let Ok(pid) = trimmed.parse::<u32>() {
+                cgroup_pids.insert(pid);
+            }
+            continue;
+        }
+        let mut parts = line.splitn(6, '\t');
+        let Some(pid) = parts.next().and_then(|v| v.trim().parse::<u32>().ok()) else {
+            continue;
+        };
+        if !cgroup_pids.contains(&pid) {
+            continue;
+        }
+        let ppid = parts.next().and_then(|v| v.trim().parse::<u32>().ok());
+        let uid = parts.next().map(str::trim).filter(|v| !v.is_empty());
+        let rss_kb = parts.next().and_then(|v| v.trim().parse::<u64>().ok());
+        let elapsed_s = parts.next().and_then(|v| v.trim().parse::<u64>().ok());
+        let command = parts.next().unwrap_or_default().trim().to_string();
+        if command.is_empty() {
+            continue;
+        }
+        let user = uid.map(|value| {
+            if value == "0" {
+                "root".to_string()
+            } else {
+                value.to_string()
+            }
+        });
+        processes.push(VmProcess {
+            pid: windagent_protocol::v3::SafeU64::saturating(u64::from(pid)),
+            ppid: ppid.map(|value| windagent_protocol::v3::SafeU64::saturating(u64::from(value))),
+            user,
+            cpu_percent_x100: None,
+            rss_bytes: rss_kb.map(|kb| windagent_protocol::v3::SafeU64::saturating(kb * 1024)),
+            elapsed_s: elapsed_s.map(windagent_protocol::v3::SafeU64::saturating),
+            command,
+        });
+    }
+    processes.sort_by_key(|process| process.pid.get());
+    processes
+}
+
+fn parse_session_usage(text: &str) -> Option<VmSessionResourceUsage> {
+    let mut section = "";
+    let mut cpu_usage_usec = None;
+    let mut memory_bytes = None;
+    let mut cpu_max_quota_us = None;
+    let mut cpu_max_period_us = 100_000u64;
+    let mut memory_max_bytes = None;
+    let mut saw_section = false;
+    for line in text.lines() {
+        let trimmed = line.trim();
+        match trimmed {
+            "@@CPU" => {
+                section = "cpu";
+                saw_section = true;
+                continue;
+            }
+            "@@MEM" => {
+                section = "mem";
+                continue;
+            }
+            "@@CPUMAX" => {
+                section = "cpumax";
+                continue;
+            }
+            "@@MEMMAX" => {
+                section = "memmax";
+                continue;
+            }
+            _ => {}
+        }
+        if trimmed.is_empty() {
+            continue;
+        }
+        match section {
+            "cpu" => {
+                let mut parts = trimmed.split_whitespace();
+                if parts.next() == Some("usage_usec") {
+                    cpu_usage_usec = parts.next().and_then(|v| v.parse::<u64>().ok());
+                }
+            }
+            "mem" => memory_bytes = trimmed.parse::<u64>().ok(),
+            "cpumax" => {
+                let mut parts = trimmed.split_whitespace();
+                if let Some(quota) = parts.next() {
+                    if quota == "max" {
+                        cpu_max_quota_us = None;
+                    } else if let Ok(value) = quota.parse::<u64>() {
+                        cpu_max_quota_us = Some(value);
+                    }
+                }
+                if let Some(period) = parts.next().and_then(|v| v.parse::<u64>().ok()) {
+                    cpu_max_period_us = period;
+                }
+            }
+            "memmax" => {
+                if trimmed == "max" {
+                    memory_max_bytes = None;
+                } else if let Ok(value) = trimmed.parse::<u64>() {
+                    memory_max_bytes = Some(value);
+                }
+            }
+            _ => {}
+        }
+    }
+    if !saw_section && cpu_usage_usec.is_none() && memory_bytes.is_none() {
+        return None;
+    }
+    if cpu_usage_usec.is_none() && memory_bytes.is_none() {
+        return None;
+    }
+    Some(VmSessionResourceUsage {
+        cpu_usage_usec: windagent_protocol::v3::SafeU64::saturating(cpu_usage_usec.unwrap_or(0)),
+        memory_bytes: windagent_protocol::v3::SafeU64::saturating(memory_bytes.unwrap_or(0)),
+        cpu_max_quota_us: cpu_max_quota_us.map(windagent_protocol::v3::SafeU64::saturating),
+        cpu_max_period_us: windagent_protocol::v3::SafeU64::saturating(cpu_max_period_us),
+        memory_max_bytes: memory_max_bytes.map(windagent_protocol::v3::SafeU64::saturating),
+    })
+}
+
+fn parse_shared_orphan_dirs(
+    text: &str,
+    live_session_ids: &HashSet<String>,
+    protected_prefixes: &[String],
+) -> Vec<(String, u64)> {
+    let mut orphans = Vec::new();
+    for line in text.lines() {
+        let line = line.trim();
+        if line.is_empty() || line.starts_with("@@") {
+            continue;
+        }
+        let mut parts = line.split_whitespace();
+        let Some(session_id) = parts.next() else {
+            continue;
+        };
+        if !valid_session_id(session_id) {
+            continue;
+        }
+        if live_session_ids.contains(session_id)
+            || protected_prefixes
+                .iter()
+                .any(|prefix| !prefix.is_empty() && session_id.starts_with(prefix))
+        {
+            continue;
+        }
+        let bytes = parts
+            .next()
+            .and_then(|v| v.parse::<u64>().ok())
+            .unwrap_or(0);
+        orphans.push((session_id.to_string(), bytes));
+    }
+    orphans.sort_by(|a, b| a.0.cmp(&b.0));
+    orphans
 }
 
 fn cleanup_selected_sessions_script(session_ids: &[String]) -> Result<String, String> {
@@ -3079,6 +3963,7 @@ mod tests {
                 disk_gib: windagent_protocol::v3::SafeU64::new(64),
                 vm_name: None,
                 shared_sessions: true,
+                ..AgentVmSettings::default()
             }),
         );
         assert_eq!(
@@ -3460,5 +4345,122 @@ mod tests {
             .await
             .expect("skip when stopped");
         assert_eq!(removed, 0);
+    }
+
+    #[test]
+    fn processes_chi_giu_pid_trong_cgroup_cua_phien() {
+        let stdout = "\
+@@CGROUP
+101
+102
+@@PROC
+101\t1\t0\t1024\t42\tbash -l
+102\t101\t0\t512\t7\t/tmp/busy
+103\t1\t1000\t2048\t3\ttien-trinh-phien-khac
+";
+        let rows = parse_cgroup_processes(stdout);
+        assert_eq!(rows.len(), 2, "{rows:?}");
+        assert_eq!(rows[0].pid.get(), 101);
+        assert_eq!(rows[0].user.as_deref(), Some("root"));
+        assert_eq!(rows[0].command, "bash -l");
+        assert_eq!(rows[1].pid.get(), 102);
+        assert_eq!(rows[1].rss_bytes.map(|v| v.get()), Some(512 * 1024));
+        assert!(
+            rows.iter().all(|row| row.pid.get() != 103),
+            "không được lẫn tiến trình cgroup khác: {rows:?}"
+        );
+    }
+
+    #[test]
+    fn orphans_bo_qua_phien_con_song_va_tien_to_duoc_bao_ve() {
+        let text = "\
+@@DIRS
+sess-live 100
+sess-orphan 2048
+guitpl-temp 4096
+sess-protect 50
+../evil 10
+";
+        let live: HashSet<String> = ["sess-live".to_string()].into_iter().collect();
+        let protected = vec!["guitpl-".to_string(), "sess-protect".to_string()];
+        let found = parse_shared_orphan_dirs(text, &live, &protected);
+        assert_eq!(found, vec![("sess-orphan".to_string(), 2048)]);
+    }
+
+    #[test]
+    fn parse_session_usage_doc_cpu_mem_va_gioi_han() {
+        let text = "\
+@@CPU
+usage_usec 123456
+nr_periods 10
+@@MEM
+4096
+@@CPUMAX
+max 100000
+@@MEMMAX
+max
+";
+        let usage = parse_session_usage(text).expect("usage");
+        assert_eq!(usage.cpu_usage_usec.get(), 123456);
+        assert_eq!(usage.memory_bytes.get(), 4096);
+        assert_eq!(usage.cpu_max_quota_us, None);
+        assert_eq!(usage.cpu_max_period_us.get(), 100_000);
+        assert_eq!(usage.memory_max_bytes, None);
+
+        let limited = "\
+@@CPU
+usage_usec 10
+@@MEM
+2048
+@@CPUMAX
+50000 100000
+@@MEMMAX
+536870912
+";
+        let usage = parse_session_usage(limited).expect("usage");
+        assert_eq!(usage.cpu_max_quota_us.map(|v| v.get()), Some(50000));
+        assert_eq!(usage.memory_max_bytes.map(|v| v.get()), Some(536_870_912));
+
+        let script = session_limits_script("sess-a", Some(150), Some(512)).expect("script");
+        assert!(
+            script.contains("echo '150000 100000' > \"$cg/cpu.max\""),
+            "{script}"
+        );
+        assert!(
+            script.contains("echo 536870912 > \"$cg/memory.max\""),
+            "{script}"
+        );
+        let unlimited = session_limits_script("sess-a", Some(0), Some(0)).expect("script");
+        assert!(unlimited.contains("'max 100000'"), "{unlimited}");
+        assert!(
+            unlimited.contains("echo max > \"$cg/memory.max\""),
+            "{unlimited}"
+        );
+    }
+
+    #[test]
+    fn tran_vcpu_va_ram_lay_tu_settings_agent_vm() {
+        let root = VmRoot::new(std::env::temp_dir().join("wa-agent-vm-ceiling"));
+        let service = AgentVmService::from_settings(
+            &root,
+            Some(&AgentVmSettings {
+                processors: windagent_protocol::v3::SafeU64::new(2),
+                memory_mib: windagent_protocol::v3::SafeU64::new(2048),
+                disk_gib: windagent_protocol::v3::SafeU64::new(4),
+                vm_name: None,
+                shared_sessions: true,
+                autoscale_cpu: true,
+                autoscale_memory: true,
+                max_vcpu: Some(windagent_protocol::v3::SafeU64::new(4)),
+                max_memory_mib: Some(windagent_protocol::v3::SafeU64::new(6144)),
+            }),
+        );
+        assert_eq!(service.effective_max_vcpu(2), 4);
+        assert_eq!(service.effective_max_vcpu(8), 8);
+        assert_eq!(service.effective_memory_capacity_mib(2048), 6144);
+        assert_eq!(service.effective_memory_capacity_mib(8192), 8192);
+        assert_eq!(service.autoscale_flags(), (true, true));
+        service.set_autoscale_flags(Some(false), None);
+        assert_eq!(service.autoscale_flags(), (false, true));
     }
 }

@@ -238,6 +238,10 @@ async fn open_host(
         disk_gib: SafeU64::new(8),
         vm_name: Some(vm_name.to_string()),
         shared_sessions: true,
+        autoscale_cpu: false,
+        autoscale_memory: false,
+        max_vcpu: None,
+        max_memory_mib: None,
     });
     std::fs::write(
         config_dir.join("settings.json"),
