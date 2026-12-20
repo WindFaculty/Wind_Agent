@@ -155,7 +155,7 @@ async fn create_session_for_request(
                 if use_shared {
                     state
                         .vm_sessions
-                        .create_session(state, &actor, &model_ref)
+                        .create_session(state, &actor, &model_ref, params.vm.as_ref())
                         .await
                         .err()
                 } else {

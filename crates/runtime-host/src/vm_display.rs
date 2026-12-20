@@ -151,6 +151,177 @@ done
     script
 }
 
+/// Script màn hình cho phiên trong máy ảo dùng chung: màn hình X `display`
+/// (`:N`) riêng, x11vnc chỉ nghe loopback trong guest trên `vnc_port` riêng,
+/// tunnel ngược về cổng inlet của AgentVm (`inlet_port`) với token trong env.
+#[must_use]
+pub fn display_guest_script_shared(
+    width: u32,
+    height: u32,
+    display: &str,
+    vnc_port: u16,
+    inlet_port: u16,
+    session_id: &str,
+    existing_x: bool,
+) -> String {
+    let runtime_dir = format!("/agents/{session_id}/run");
+    let log = format!("{runtime_dir}/display.log");
+    let pid_file = format!("{runtime_dir}/display.pid");
+    let guestd = format!(
+        "{}/{}",
+        windagent_vm::saved::GUEST_WORK_TARGET,
+        windagent_guestd_proto::SHARE_BINARY_REL
+    );
+    let mut script = String::with_capacity(3_500);
+    let _ = write!(
+        script,
+        r#"set -u
+export PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+mkdir -p {runtime_dir}
+echo $$ > {pid_file}
+exec >> {log} 2>&1
+trap 'trap "" TERM INT HUP; kill -TERM 0 2>/dev/null; exit 143' TERM INT HUP
+need=0
+for c in Xvfb x11vnc openbox xdpyinfo xterm xdotool; do
+  command -v "$c" >/dev/null 2>&1 || need=1
+done
+if [ "$need" = "1" ]; then
+  export DEBIAN_FRONTEND=noninteractive
+  apt-get -o APT::Sandbox::User=root -q update >/dev/null 2>&1 || true
+  apt-get -o APT::Sandbox::User=root -q install -y --no-install-recommends xvfb openbox x11vnc xterm xdotool x11-utils || {{
+    echo "Không cài được gói màn hình (xvfb, openbox, x11vnc) trong máy ảo." >&2
+    exit {no_packages}
+  }}
+fi
+export DISPLAY={display}
+export LANG=C.UTF-8
+export LC_ALL=C.UTF-8
+export XDG_RUNTIME_DIR={runtime_dir}
+export DBUS_SESSION_BUS_ADDRESS=unix:path={runtime_dir}/bus
+wait_x() {{
+  i=0
+  while [ "$i" -lt 60 ]; do
+    if xdpyinfo -display {display} >/dev/null 2>&1; then
+      return 0
+    fi
+    sleep 0.5
+    i=$((i + 1))
+  done
+  return 1
+}}
+"#,
+        no_packages = DISPLAY_SCRIPT_EXIT_PACKAGES,
+    );
+    if existing_x {
+        let _ = writeln!(script, "wait_x || true");
+    }
+    let _ = write!(
+        script,
+        r#"if ! xdpyinfo -display {display} >/dev/null 2>&1; then
+  Xvfb {display} -screen 0 {width}x{height}x24 -listen tcp -ac >>{runtime_dir}/xvfb.log 2>&1 &
+  sleep 1
+  openbox >>{runtime_dir}/openbox.log 2>&1 &
+  if ! wait_x; then
+    echo "Xvfb không khởi động được màn hình X {display}" >&2
+    exit {no_xvfb}
+  fi
+fi
+GUESTD="{guestd}"
+if [ ! -x "$GUESTD" ]; then
+  echo "Thiếu binary windagent-guestd trong thư mục chia sẻ của máy ảo ($GUESTD)." >&2
+  exit {no_guestd}
+fi
+x11vnc -display {display} -localhost -rfbport {vnc_port} -nopw -forever -shared -o {runtime_dir}/x11vnc.log &
+sleep 1
+while :; do
+  "$GUESTD" tunnel --connect {gateway}:{inlet_port} --target 127.0.0.1:{vnc_port}
+  sleep 1
+done
+"#,
+        no_xvfb = DISPLAY_SCRIPT_EXIT_NOT_ROOT,
+        no_guestd = DISPLAY_SCRIPT_EXIT_GUESTD,
+        gateway = GUEST_GATEWAY_HOST,
+    );
+    script
+}
+
+/// Listener loopback của một AgentVm dùng chung nhận kết nối tunnel reverse
+/// VNC từ các phiên và định tuyến theo token preface tới listener riêng của
+/// phiên trong [`DisplayHub`]. Giữ cổng ổn định trong firewall của VM.
+pub struct DisplayInlet {
+    port: u16,
+    cancel: CancellationToken,
+    task: Option<tokio::task::JoinHandle<()>>,
+}
+
+impl DisplayInlet {
+    /// Bind cổng inlet loopback (ưu tiên `preferred` để giữ đúng cổng đã mở
+    /// trong firewall sau khi host khởi động lại).
+    pub async fn bind(hub: Arc<DisplayHub>, preferred: Option<u16>) -> std::io::Result<Arc<Self>> {
+        let listener = match preferred.filter(|port| *port != 0) {
+            Some(port) => match TcpListener::bind((Ipv4Addr::LOCALHOST, port)).await {
+                Ok(listener) => listener,
+                Err(_) => TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).await?,
+            },
+            None => TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).await?,
+        };
+        let port = listener.local_addr()?.port();
+        let cancel = CancellationToken::new();
+        let cancel_bg = cancel.clone();
+        let pending = Arc::new(AtomicU64::new(0));
+        let task = tokio::spawn(async move {
+            loop {
+                let accepted = tokio::select! {
+                    () = cancel_bg.cancelled() => break,
+                    accepted = listener.accept() => accepted,
+                };
+                let (stream, peer) = match accepted {
+                    Ok(pair) => pair,
+                    Err(_) => {
+                        tokio::time::sleep(ACCEPT_RETRY_DELAY).await;
+                        continue;
+                    }
+                };
+                if peer.ip() != IpAddr::V4(Ipv4Addr::LOCALHOST) {
+                    continue;
+                }
+                let in_flight = pending.fetch_add(1, Ordering::AcqRel) + 1;
+                if in_flight > MAX_GUEST_AUTH_PENDING {
+                    pending.fetch_sub(1, Ordering::AcqRel);
+                    continue;
+                }
+                let _ = stream.set_nodelay(true);
+                let hub = Arc::clone(&hub);
+                let pending = Arc::clone(&pending);
+                let cancel_auth = cancel_bg.clone();
+                tokio::spawn(async move {
+                    hub.route_inlet_stream(stream, &cancel_auth).await;
+                    pending.fetch_sub(1, Ordering::AcqRel);
+                });
+            }
+        });
+        Ok(Arc::new(Self {
+            port,
+            cancel,
+            task: Some(task),
+        }))
+    }
+
+    #[must_use]
+    pub fn port(&self) -> u16 {
+        self.port
+    }
+}
+
+impl Drop for DisplayInlet {
+    fn drop(&mut self) {
+        self.cancel.cancel();
+        if let Some(task) = self.task.take() {
+            task.abort();
+        }
+    }
+}
+
 /// Relay đang mở nhưng guest chưa nối và dịch vụ màn hình không chạy: relay
 /// cũ đã hỏng, cần đóng để mở lại từ đầu (token guest mới, start dịch vụ).
 #[must_use]
@@ -542,6 +713,68 @@ impl DisplayHub {
             guest_connected: session.guest_id.load(Ordering::Acquire) != 0,
             viewer_connected: session.viewer_id.load(Ordering::Acquire) != 0,
         }
+    }
+
+    /// Định tuyến một kết nối reverse VNC từ tunnel của máy ảo dùng chung tới
+    /// listener của đúng phiên theo token preface (`WAVNC1 <token>\n`).
+    /// Token không khớp hoặc quá hạn thì đóng kết nối; listener của phiên vẫn
+    /// xác thực lại preface lần nữa.
+    pub async fn route_inlet_stream(&self, mut stream: TcpStream, cancel: &CancellationToken) {
+        let mut line = Vec::new();
+        let read = async {
+            loop {
+                if line.len() >= GUEST_PREFACE_MAX_BYTES {
+                    return false;
+                }
+                let mut byte = [0u8; 1];
+                match stream.read(&mut byte).await {
+                    Ok(0) | Err(_) => return false,
+                    Ok(_) => {}
+                }
+                line.push(byte[0]);
+                if byte[0] == b'\n' {
+                    return true;
+                }
+            }
+        };
+        let read_ok = tokio::select! {
+            () = cancel.cancelled() => false,
+            result = tokio::time::timeout(self.guest_preface_timeout.unwrap_or(DISPLAY_GUEST_PREFACE_TIMEOUT), read) => {
+                matches!(result, Ok(true))
+            }
+        };
+        if !read_ok {
+            return;
+        }
+        let trimmed = line.strip_suffix(b"\n").unwrap_or(&line);
+        let trimmed = trimmed.strip_suffix(b"\r").unwrap_or(trimmed);
+        let Ok(text) = std::str::from_utf8(trimmed) else {
+            return;
+        };
+        let Some(token) = text.strip_prefix(GUEST_PREFACE_PREFIX) else {
+            return;
+        };
+        let session = {
+            let sessions: Vec<Arc<DisplaySession>> =
+                self.lock_sessions().values().cloned().collect();
+            sessions.into_iter().find(|session| {
+                session
+                    .expected_guest_token()
+                    .is_some_and(|expected| token_matches(&expected, token))
+            })
+        };
+        let Some(session) = session else {
+            return;
+        };
+        let Ok(mut target) = TcpStream::connect((Ipv4Addr::LOCALHOST, session.screen_port)).await
+        else {
+            return;
+        };
+        let _ = target.set_nodelay(true);
+        if target.write_all(&line).await.is_err() {
+            return;
+        }
+        let _ = tokio::io::copy_bidirectional(&mut stream, &mut target).await;
     }
 
     fn same_session(&self, session_id: &str, session: &Arc<DisplaySession>) -> bool {
@@ -1268,6 +1501,62 @@ mod tests {
         assert!(!script.contains("Xvfb :1"), "{script}");
         assert!(!script.contains("openbox >"), "{script}");
         assert!(!script.contains(&format!("exit {DISPLAY_SCRIPT_EXIT_NOT_ROOT}")));
+    }
+
+    #[test]
+    fn script_man_hinh_dung_chung_dung_display_cong_vnc_va_inlet_rieng() {
+        let script = display_guest_script_shared(1024, 768, ":5", 5905, 45678, "sess-a", false);
+        for expected in [
+            "mkdir -p /agents/sess-a/run",
+            "echo $$ > /agents/sess-a/run/display.pid",
+            "exec >> /agents/sess-a/run/display.log 2>&1",
+            "export DISPLAY=:5",
+            "Xvfb :5 -screen 0 1024x768x24 -listen tcp",
+            "x11vnc -display :5 -localhost -rfbport 5905",
+            "\"$GUESTD\" tunnel --connect 10.0.0.1:45678 --target 127.0.0.1:5905",
+        ] {
+            assert!(
+                script.contains(expected),
+                "script thiếu {expected}: {script}"
+            );
+        }
+        let existing = display_guest_script_shared(1024, 768, ":5", 5905, 45678, "sess-a", true);
+        assert!(existing.contains("wait_x"), "{existing}");
+    }
+
+    #[tokio::test]
+    async fn inlet_dinh_tuyen_preface_token_toi_dung_listener_cua_phien() {
+        let hub = Arc::new(DisplayHub::new());
+        hub.bind_session("s1", None, true).await.expect("bind s1");
+        hub.bind_session("s2", None, true).await.expect("bind s2");
+        let opened1 = hub.open("s1").await.expect("open s1");
+        let opened2 = hub.open("s2").await.expect("open s2");
+        let inlet = DisplayInlet::bind(Arc::clone(&hub), None)
+            .await
+            .expect("bind inlet");
+
+        let mut wrong = TcpStream::connect((Ipv4Addr::LOCALHOST, inlet.port()))
+            .await
+            .expect("connect inlet");
+        wrong
+            .write_all(b"WAVNC1 token-sai\n")
+            .await
+            .expect("write wrong preface");
+        tokio::time::sleep(Duration::from_millis(80)).await;
+        assert!(!hub.status("s1").guest_connected);
+        assert!(!hub.status("s2").guest_connected);
+
+        let mut guest = TcpStream::connect((Ipv4Addr::LOCALHOST, inlet.port()))
+            .await
+            .expect("connect inlet");
+        guest
+            .write_all(format!("WAVNC1 {}\n", opened1.guest_token).as_bytes())
+            .await
+            .expect("write preface s1");
+        wait_status(&hub, "s1", |status| status.guest_connected).await;
+        assert!(!hub.status("s2").guest_connected);
+        assert_eq!(opened2.guest_token.len(), 64);
+        drop(inlet);
     }
 
     #[test]

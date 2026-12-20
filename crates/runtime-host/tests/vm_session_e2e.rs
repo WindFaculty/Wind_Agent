@@ -592,7 +592,7 @@ async fn vm_session_proxy_tc_g7_010_va_011_va_export_changeset() {
     let create_started = Instant::now();
     let proxy1 = state1
         .vm_sessions
-        .create_session(&state1, &actor1, &model)
+        .create_session(&state1, &actor1, &model, None)
         .await
         .expect("create shared VM session");
     let create_ms = create_started.elapsed().as_millis();

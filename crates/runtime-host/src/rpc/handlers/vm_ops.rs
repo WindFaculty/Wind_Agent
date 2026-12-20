@@ -85,6 +85,21 @@ async fn orphans(ctx: Arc<HostContext>, params: Value) -> Result<Value, RpcError
 async fn gui_template(ctx: Arc<HostContext>, params: Value) -> Result<Value, RpcError> {
     let params: VmGuiTemplateParams = parse(params).map_err(RpcError::from_code)?;
     let state = ctx.state();
+    if crate::vm_session::VmSessionManager::shared_sessions_enabled(&state.settings_snapshot()) {
+        let settings = state.settings_snapshot();
+        let vm = crate::agent_vm::AgentVmService::resolve_name(
+            settings
+                .agent_vm
+                .as_ref()
+                .and_then(|cfg| cfg.vm_name.as_deref()),
+        );
+        let info = state
+            .vm
+            .agent_vm()
+            .shared_gui_template(&vm, params.build)
+            .await;
+        return gui_template_result(info).map_err(RpcError::from_code);
+    }
     let info = state.vm.gui_template(params.build).await;
     gui_template_result(info).map_err(RpcError::from_code)
 }

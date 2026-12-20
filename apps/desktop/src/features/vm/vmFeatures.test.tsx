@@ -81,4 +81,35 @@ describe("vm/status, vm/list có features (host giả lập)", () => {
     const listed = await host.call("vm/list", { workspace_id: workspace.workspace_id });
     expect(listed.sessions[0]?.status.features).toHaveLength(9);
   });
+
+  it("phiên dùng chung bật GUI có gui_tools hỗ trợ khi template GUI sẵn sàng", async () => {
+    const host = createMockHost();
+    const workspace = await host.call("workspace/open", { path: FIXTURE_ROOT });
+    const model = { provider_id: "mock", model_id: "mock-model" };
+    const session = await host.call("session/new", {
+      workspace_id: workspace.workspace_id,
+      model_ref: model,
+      title: "Shared VM GUI features",
+      execution: "vm",
+      vm: {
+        processors: 2,
+        ram_mib: 4096,
+        scratch_gib: 8,
+        root_workload: true,
+        network: "default",
+        gui: true,
+      },
+    });
+    const before = await host.call("vm/status", { session_id: session.session_id });
+    const guiBefore = before.features?.find((feature) => feature.name === "gui_tools");
+    expect(guiBefore?.supported).toBe(false);
+    expect(guiBefore?.limitation).toContain("vm/gui_template");
+
+    await host.call("vm/gui_template", { build: true });
+    await new Promise((resolve) => setTimeout(resolve, 80));
+    const after = await host.call("vm/status", { session_id: session.session_id });
+    const guiAfter = after.features?.find((feature) => feature.name === "gui_tools");
+    expect(guiAfter?.supported).toBe(true);
+    expect(guiAfter?.limitation).toBeUndefined();
+  });
 });

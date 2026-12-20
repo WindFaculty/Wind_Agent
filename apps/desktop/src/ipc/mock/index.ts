@@ -82,6 +82,7 @@ interface MockSession {
   nextSeq: number;
   activeTurnId?: string;
   execution?: "host" | "vm";
+  sharedVm?: boolean;
   vmProcessors?: number;
   vmRamMib?: number;
   vmRamMaxMib?: number;
@@ -578,6 +579,7 @@ function sumWorkspace(
     workspace_id: session.workspaceId,
     ...(session.title === undefined ? {} : { title: session.title }),
     updated_ms: session.updatedMs,
+    ...(session.sharedVm ? { shared_vm: true, execution: "vm" as const } : {}),
     ...(lastTurnState(session) === undefined
       ? {}
       : { last_turn_state: lastTurnState(session) }),
@@ -1459,7 +1461,7 @@ function mockVmFeatures(input: MockVmFeatureInput): VmFeature[] {
     ? "Phiên chưa bật GUI"
     : !input.guiTemplateReady
       ? "Chưa build template GUI (vm/gui_template)"
-      : "Công cụ GUI cho agent chưa được bật trong bản này";
+      : undefined;
   return [
     mockVmFeature(
       "guestd",
@@ -1499,7 +1501,7 @@ function mockVmFeatures(input: MockVmFeatureInput): VmFeature[] {
       input.root && input.displayConnected && input.running,
       input.root ? undefined : "Màn hình cần root trong guest",
     ),
-    mockVmFeature("gui_tools", guiSupported, false, guiLimitation),
+    mockVmFeature("gui_tools", guiSupported, guiSupported && input.running, guiLimitation),
     mockVmFeature("vsock", false, false, "Kernel guest chưa bật CONFIG_VSOCKETS"),
     mockVmFeature("root", true, input.root && input.running),
   ];
@@ -1988,6 +1990,8 @@ export function createMockHost(): HostClient {
       state.sessionCounter += 1;
       const sessionId = `sess-mock-${state.sessionCounter}`;
       const execution = params.execution ?? state.settings.default_execution ?? "vm";
+      const sharedVm =
+        execution === "vm" && (state.settings.agent_vm?.shared_sessions ?? true);
       state.sessions.set(sessionId, {
         sessionId,
         workspaceId: params.workspace_id,
@@ -1997,6 +2001,7 @@ export function createMockHost(): HostClient {
         events: [],
         nextSeq: 1,
         execution,
+        ...(sharedVm ? { sharedVm: true } : {}),
         ...(execution === "vm" && params.vm
           ? {
               vmProcessors: Number(params.vm.processors),
@@ -2056,6 +2061,7 @@ export function createMockHost(): HostClient {
       return {
         items,
         has_more_before: session.events.length > items.length,
+        ...(session.sharedVm ? { shared_vm: true } : {}),
       };
     },
 
@@ -2487,14 +2493,14 @@ export function createMockHost(): HostClient {
         processors: session?.vmProcessors ?? 2,
         memoryMib,
         capacityMib,
-        gui: false,
-        guiTemplateReady: false,
+        gui: session?.vmGui === true,
+        guiTemplateReady: state.vmGuiTemplate === "ready",
         displayConnected: state.vmDisplays.get(session_id)?.guestConnected ?? false,
-        network: "default",
+        network: session?.vmNetwork ?? "default",
       });
       return {
         session_id,
-        state: "not_created" as const,
+        state: session?.sharedVm ? ("stopped" as const) : ("not_created" as const),
         preset: "default" as const,
         root,
         features,
@@ -2516,10 +2522,10 @@ export function createMockHost(): HostClient {
             processors: session.vmProcessors ?? 2,
             memoryMib,
             capacityMib,
-            gui: false,
-            guiTemplateReady: false,
+            gui: session.vmGui === true,
+            guiTemplateReady: state.vmGuiTemplate === "ready",
             displayConnected: state.vmDisplays.get(session.sessionId)?.guestConnected ?? false,
-            network: "default",
+            network: session.vmNetwork ?? "default",
           });
           return {
             session_id: session.sessionId,

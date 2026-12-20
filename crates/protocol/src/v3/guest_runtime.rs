@@ -22,6 +22,8 @@ pub const METHOD_TURN_CANCEL: &str = "turn/cancel";
 pub const METHOD_TURN_STEER: &str = "turn/steer";
 pub const METHOD_SESSION_SET_MODEL: &str = "session/set_model";
 pub const METHOD_SESSION_SET_MODE: &str = "session/set_mode";
+pub const METHOD_SESSION_SET_GUI: &str = "session/set_gui";
+pub const METHOD_GUI_LEASE: &str = "gui/lease";
 pub const METHOD_GATEWAY_ROTATE: &str = "gateway/rotate";
 pub const METHOD_EVENTS_SINCE: &str = "events/since";
 pub const METHOD_CHANGES_EXPORT: &str = "changes/export";
@@ -203,6 +205,54 @@ pub struct GuestSessionSetModeParams {
 #[serde(deny_unknown_fields)]
 pub struct GuestSessionSetModeResult {
     pub mode: SessionMode,
+}
+
+/// Bên đang giữ quyền điều khiển màn hình máy ảo (lease input GUI).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum GuestGuiLeaseHolder {
+    Agent,
+    Human,
+}
+
+/// Lý do chặn `gui_act` khi người dùng đang giữ quyền điều khiển màn hình.
+pub const HUMAN_CONTROLS_REASON: &str =
+    "Người dùng đang giữ quyền điều khiển màn hình máy ảo; chờ họ trả quyền";
+
+/// Tham số phương thức `session/set_gui`: bật/tắt công cụ GUI trong guest-runtime.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct GuestSessionSetGuiParams {
+    pub enabled: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub display: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub socket: Option<String>,
+}
+
+/// Kết quả phương thức `session/set_gui`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct GuestSessionSetGuiResult {
+    pub enabled: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub display: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub socket: Option<String>,
+}
+
+/// Tham số phương thức `gui/lease`: host báo bên giữ quyền điều khiển màn hình.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct GuestGuiLeaseParams {
+    pub holder: GuestGuiLeaseHolder,
+}
+
+/// Kết quả phương thức `gui/lease`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct GuestGuiLeaseResult {
+    pub holder: GuestGuiLeaseHolder,
 }
 
 /// Tham số phương thức `gateway/rotate`.

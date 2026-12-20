@@ -432,6 +432,9 @@ pub struct Session {
     /// điều khiển màn hình máy ảo); `None` = cho phép `gui_act`. Arc để
     /// sub-agent chạy chung máy ảo chia sẻ cờ với phiên cha.
     gui_input_blocked: Mutex<Arc<Mutex<Option<String>>>>,
+    /// Cấu hình GUI do host đẩy vào guest-runtime (`session/set_gui`):
+    /// màn hình X (`:N`) và socket cua-driver của phiên.
+    gui_driver: Mutex<Option<(String, String)>>,
     turn_checkpoint: Mutex<TurnCheckpointState>,
     checkpoint_shutdown: CancellationToken,
     context_window: AtomicU64,
@@ -571,6 +574,7 @@ impl Session {
             checkpoint_service: Mutex::new(None),
             vm_exec: Mutex::new(None),
             gui_input_blocked: Mutex::new(Arc::new(Mutex::new(None))),
+            gui_driver: Mutex::new(None),
             turn_checkpoint: Mutex::new(TurnCheckpointState::default()),
             checkpoint_shutdown: CancellationToken::new(),
             context_window: AtomicU64::new(context_window),
@@ -849,6 +853,7 @@ impl Session {
             checkpoint_service: Mutex::new(None),
             vm_exec: Mutex::new(None),
             gui_input_blocked: Mutex::new(Arc::new(Mutex::new(None))),
+            gui_driver: Mutex::new(None),
             turn_checkpoint: Mutex::new(TurnCheckpointState::default()),
             checkpoint_shutdown: CancellationToken::new(),
             context_window: AtomicU64::new(crate::context::DEFAULT_CONTEXT_WINDOW),
@@ -2591,6 +2596,31 @@ impl Session {
         *flag
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner) = reason;
+    }
+
+    /// Đặt cấu hình GUI (màn hình X, socket cua-driver) cho công cụ GUI chạy
+    /// trực tiếp trong guest-runtime.
+    pub fn set_gui_driver(&self, display: Option<String>, socket: Option<String>) {
+        let value = match (display, socket) {
+            (Some(display), Some(socket))
+                if !display.trim().is_empty() && !socket.trim().is_empty() =>
+            {
+                Some((display.trim().to_string(), socket.trim().to_string()))
+            }
+            _ => None,
+        };
+        *self
+            .gui_driver
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner) = value;
+    }
+
+    /// Cấu hình GUI hiện tại của phiên: `(DISPLAY, socket cua-driver)`.
+    pub fn gui_driver(&self) -> Option<(String, String)> {
+        self.gui_driver
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .clone()
     }
 
     /// Lý do đang chặn input GUI của agent, nếu có.

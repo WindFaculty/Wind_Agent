@@ -15,6 +15,7 @@ use std::sync::atomic::{AtomicU16, Ordering};
 use std::sync::{Arc, Mutex as StdMutex};
 use std::time::{Duration, Instant};
 
+use serde::{Deserialize, Serialize};
 use tokio::net::{TcpListener, TcpStream};
 use tokio_util::sync::CancellationToken;
 use windagent_guestd_proto::{
@@ -35,6 +36,9 @@ use crate::vm::{
     guestd_spawn_error, host_total_memory_mib, install_guestd_binary, new_guestd_request_id,
     read_guestd_token, remove_guestd_token, sha256_hex, write_guestd_token,
 };
+use crate::vm_display::{DisplayHub, DisplayInlet};
+use crate::vm_gui::{GuiPoll, GuiSessionOps, GuiSessionState};
+use futures_util::future::BoxFuture;
 
 /// Cache dung lượng đĩa (`df`/`du`) theo máy ảo dùng chung.
 const AGENT_DISK_CACHE_TTL: Duration = Duration::from_secs(10);
@@ -218,6 +222,19 @@ pub struct AgentVmService {
     disk_cache: StdMutex<HashMap<String, (Instant, AgentVmDiskUsage)>>,
     vm_locks: StdMutex<HashMap<String, Arc<tokio::sync::Mutex<()>>>>,
     gateway_bridges: StdMutex<HashMap<String, Arc<GatewayBridge>>>,
+    display: Arc<DisplayHub>,
+    display_inlets: StdMutex<HashMap<String, Arc<DisplayInlet>>>,
+    gui_displays: StdMutex<HashMap<String, GuiDisplayRegistry>>,
+    gui_sessions: StdMutex<HashMap<String, GuiSessionState>>,
+    gui_templates: StdMutex<HashMap<String, crate::vm::GuiTemplateState>>,
+    gui_install_lock: tokio::sync::Mutex<()>,
+}
+
+/// Trạng thái bền của việc cấp màn hình X `:N` theo phiên trong AgentVm.
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+struct GuiDisplayRegistry {
+    next_display: u32,
+    sessions: HashMap<String, u32>,
 }
 
 impl Drop for AgentVmService {
@@ -232,6 +249,16 @@ impl Drop for AgentVmService {
             .collect();
         for bridge in bridges {
             bridge.shutdown_sync();
+        }
+        let inlets: Vec<Arc<DisplayInlet>> = self
+            .display_inlets
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .drain()
+            .map(|(_, inlet)| inlet)
+            .collect();
+        for inlet in inlets {
+            drop(inlet);
         }
     }
 }
@@ -267,12 +294,562 @@ impl AgentVmService {
             disk_cache: StdMutex::new(HashMap::new()),
             vm_locks: StdMutex::new(HashMap::new()),
             gateway_bridges: StdMutex::new(HashMap::new()),
+            display: Arc::new(DisplayHub::new()),
+            display_inlets: StdMutex::new(HashMap::new()),
+            gui_displays: StdMutex::new(HashMap::new()),
+            gui_sessions: StdMutex::new(HashMap::new()),
+            gui_templates: StdMutex::new(HashMap::new()),
+            gui_install_lock: tokio::sync::Mutex::new(()),
         }
     }
 
     #[must_use]
     pub fn vm_root(&self) -> &VmRoot {
         &self.root
+    }
+
+    /// Relay màn hình riêng của các phiên trong máy ảo dùng chung.
+    #[must_use]
+    pub fn display(&self) -> &Arc<DisplayHub> {
+        &self.display
+    }
+
+    /// Guestd của máy ảo dùng chung đã nối về host chưa.
+    #[must_use]
+    pub fn guestd_connected(&self, vm: &str) -> bool {
+        self.guestd.status(vm).connected
+    }
+
+    fn display_registry_path(&self, vm: &str) -> Result<std::path::PathBuf, String> {
+        let paths = self.manager.paths(vm).map_err(|error| error.to_string())?;
+        Ok(paths.dir().join("gui-displays.json"))
+    }
+
+    /// Cấp màn hình X `:N` bền cho phiên trong AgentVm (mỗi phiên một số,
+    /// không trùng giữa các phiên đang sống; giữ nguyên qua lần host khởi
+    /// động lại). Trả `N` để dùng `DISPLAY=:N`.
+    pub fn ensure_display(&self, vm: &str, session_id: &str) -> Result<u32, String> {
+        validate_vm_name(vm)?;
+        validate_session_id(session_id)?;
+        let path = self.display_registry_path(vm)?;
+        let mut all = self
+            .gui_displays
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let registry = all.entry(vm.to_string()).or_insert_with(|| {
+            std::fs::read(&path)
+                .ok()
+                .and_then(|bytes| serde_json::from_slice::<GuiDisplayRegistry>(&bytes).ok())
+                .unwrap_or_default()
+        });
+        if let Some(display) = registry.sessions.get(session_id) {
+            return Ok(*display);
+        }
+        // Các phiên đang sống (đã nạp) không bao giờ trùng số.
+        let mut candidate = registry.next_display.max(1);
+        while candidate <= 59_000 {
+            if !registry.sessions.values().any(|used| *used == candidate) {
+                break;
+            }
+            candidate += 1;
+        }
+        if candidate > 59_000 {
+            return Err("Hết số hiển thị X trống cho máy ảo dùng chung".to_string());
+        }
+        registry.next_display = candidate + 1;
+        registry.sessions.insert(session_id.to_string(), candidate);
+        if let Some(parent) = path.parent() {
+            std::fs::create_dir_all(parent).map_err(|error| {
+                format!(
+                    "Không tạo được thư mục lưu số hiển thị {}: {error}",
+                    parent.display()
+                )
+            })?;
+        }
+        let encoded = serde_json::to_vec_pretty(registry)
+            .map_err(|error| format!("Không tuần tự hóa được số hiển thị: {error}"))?;
+        let tmp = path.with_extension(format!("tmp.{}", std::process::id()));
+        std::fs::write(&tmp, &encoded)
+            .map_err(|error| format!("Không ghi được {}: {error}", tmp.display()))?;
+        if let Err(rename_err) = std::fs::rename(&tmp, &path) {
+            let write = std::fs::write(&path, &encoded);
+            let _ = std::fs::remove_file(&tmp);
+            write.map_err(|error| {
+                format!(
+                    "Không lưu được số hiển thị vào {} (rename: {rename_err}): {error}",
+                    path.display()
+                )
+            })?;
+        }
+        Ok(candidate)
+    }
+
+    /// Cổng loopback listener của inlet màn hình dùng chung (firewall mở cổng này).
+    #[must_use]
+    pub fn screen_inlet_port(&self, vm: &str) -> Option<u16> {
+        self.display_inlets
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .get(vm)
+            .map(|inlet| inlet.port())
+    }
+
+    async fn ensure_display_inlet(
+        &self,
+        name: &str,
+        preferred: Option<u16>,
+    ) -> Result<Arc<DisplayInlet>, String> {
+        if let Some(existing) = self
+            .display_inlets
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .get(name)
+            .cloned()
+        {
+            return Ok(existing);
+        }
+        let inlet = DisplayInlet::bind(Arc::clone(&self.display), preferred)
+            .await
+            .map_err(|error| {
+                format!(
+                    "Không mở được cổng inlet màn hình cho máy ảo dùng chung {name} (cổng {preferred:?}): {error}"
+                )
+            })?;
+        self.display_inlets
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .insert(name.to_string(), Arc::clone(&inlet));
+        Ok(inlet)
+    }
+
+    fn drop_display_inlet(&self, name: &str) {
+        let inlet = self
+            .display_inlets
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .remove(name);
+        drop(inlet);
+    }
+
+    /// Trạng thái phiên GUI của một phiên trong máy ảo dùng chung.
+    #[must_use]
+    pub fn gui_session_state(&self, session_id: &str) -> GuiSessionState {
+        self.gui_sessions
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .get(session_id)
+            .cloned()
+            .unwrap_or(GuiSessionState::Off)
+    }
+
+    /// Chờ ngắn phiên GUI đang `Starting` chuyển sang trạng thái khác.
+    pub async fn wait_gui_session_ready(
+        &self,
+        session_id: &str,
+        timeout: Duration,
+    ) -> GuiSessionState {
+        let deadline = Instant::now() + timeout;
+        loop {
+            let state = self.gui_session_state(session_id);
+            if state != GuiSessionState::Starting || Instant::now() >= deadline {
+                return state;
+            }
+            tokio::time::sleep(Duration::from_millis(100)).await;
+        }
+    }
+
+    /// `true` khi đã biết máy ảo dùng chung đã cài gói GUI + cua-driver.
+    #[must_use]
+    pub fn gui_template_ready_known(&self, vm: &str) -> bool {
+        matches!(
+            self.gui_templates
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .get(vm),
+            Some(crate::vm::GuiTemplateState::Ready)
+        )
+    }
+
+    fn validate_service_name(name: &str) -> Result<(), String> {
+        if name.is_empty()
+            || name.len() > 32
+            || name == "."
+            || name == ".."
+            || !name
+                .bytes()
+                .all(|byte| byte.is_ascii_alphanumeric() || byte == b'_' || byte == b'-')
+        {
+            return Err(format!("tên dịch vụ phiên không hợp lệ: {name:?}"));
+        }
+        Ok(())
+    }
+
+    /// Chạy một dịch vụ nền dài hạn của phiên trong guestd (script tự ghi
+    /// pidfile/log trong `/agents/<sid>/run/`).
+    pub async fn start_service_with_env(
+        &self,
+        vm: &str,
+        session_id: &str,
+        name: &str,
+        script: &str,
+        env: &[(String, String)],
+    ) -> Result<(), String> {
+        validate_vm_name(vm)?;
+        validate_session_id(session_id)?;
+        Self::validate_service_name(name)?;
+        if !self.guestd.status(vm).connected {
+            return Err(format!(
+                "Daemon guest của máy ảo dùng chung {vm} chưa kết nối"
+            ));
+        }
+        let argv = vec!["/bin/sh".to_string(), "-c".to_string(), script.to_string()];
+        let command = session_spawn_command(session_id, &argv)?;
+        let env = session_spawn_env(session_id, env)?;
+        let request = SpawnRequest {
+            request_id: new_guestd_request_id(),
+            command,
+            cwd: format!("/agents/{session_id}/work"),
+            env,
+            stdin: false,
+            pty: None,
+            timeout_ms: None,
+            tag: Some(format!("agent-vm-service:{session_id}:{name}")),
+        };
+        let handle = self
+            .guestd
+            .spawn(vm, request)
+            .await
+            .map_err(guestd_spawn_error)?;
+        drop(handle);
+        Ok(())
+    }
+
+    /// Dịch vụ `name` của phiên có đang chạy trong guest không.
+    pub async fn service_running(
+        &self,
+        vm: &str,
+        session_id: &str,
+        name: &str,
+    ) -> Result<bool, String> {
+        validate_vm_name(vm)?;
+        validate_session_id(session_id)?;
+        Self::validate_service_name(name)?;
+        let script = format!(
+            "pidfile=/agents/{session_id}/run/{name}.pid; if [ -r \"$pidfile\" ]; then pid=$(cat \"$pidfile\" 2>/dev/null || true); if [ -n \"$pid\" ] && kill -0 \"$pid\" 2>/dev/null; then echo running; exit 0; fi; fi; echo stopped"
+        );
+        let output = self
+            .run_guest_command(vm, &script, Duration::from_secs(30))
+            .await?;
+        Ok(String::from_utf8_lossy(&output.stdout).trim() == "running")
+    }
+
+    /// Dừng dịch vụ `name` của phiên (SIGTERM nhóm tiến trình, sau 5 s SIGKILL).
+    pub async fn stop_service(&self, vm: &str, session_id: &str, name: &str) -> Result<(), String> {
+        validate_vm_name(vm)?;
+        validate_session_id(session_id)?;
+        Self::validate_service_name(name)?;
+        if !self.guestd.status(vm).connected {
+            return Ok(());
+        }
+        let script = format!(
+            "pidfile=/agents/{session_id}/run/{name}.pid; if [ -r \"$pidfile\" ]; then pid=$(cat \"$pidfile\" 2>/dev/null || true); if [ -n \"$pid\" ]; then kill -TERM -\"$pid\" 2>/dev/null || kill -TERM \"$pid\" 2>/dev/null || true; i=0; while kill -0 \"$pid\" 2>/dev/null && [ \"$i\" -lt 50 ]; do sleep 0.1; i=$((i+1)); done; kill -KILL -\"$pid\" 2>/dev/null || kill -KILL \"$pid\" 2>/dev/null || true; fi; rm -f \"$pidfile\"; fi; exit 0"
+        );
+        let output = self
+            .run_guest_command(vm, &script, Duration::from_secs(30))
+            .await?;
+        if output.exit_code != Some(0) {
+            return Err(format!(
+                "Không dừng được dịch vụ {name} của phiên {session_id}: {}",
+                stderr_tail(&output.stderr)
+            ));
+        }
+        Ok(())
+    }
+
+    /// Đọc `max_bytes` cuối nhật ký dịch vụ `name` của phiên.
+    pub async fn service_log(
+        &self,
+        vm: &str,
+        session_id: &str,
+        name: &str,
+        max_bytes: u32,
+    ) -> Result<Vec<u8>, String> {
+        validate_vm_name(vm)?;
+        validate_session_id(session_id)?;
+        Self::validate_service_name(name)?;
+        let script = format!(
+            "if [ -r /agents/{session_id}/run/{name}.log ]; then tail -c {max_bytes} /agents/{session_id}/run/{name}.log; fi"
+        );
+        let output = self
+            .run_guest_command(vm, &script, Duration::from_secs(30))
+            .await?;
+        Ok(output.stdout)
+    }
+
+    /// Cài gói GUI + cua-driver một lần vào máy ảo dùng chung (idempotent).
+    async fn install_shared_gui_on_vm(&self, vm: &str) -> Result<(), String> {
+        let output = self
+            .run_guest_command(
+                vm,
+                &windagent_vm::gui_session::shared_gui_install_script(),
+                Duration::from_secs(1800),
+            )
+            .await?;
+        if output.exit_code != Some(0) {
+            let detail = stderr_tail(&output.stderr);
+            let stdout = String::from_utf8_lossy(&output.stdout);
+            let tail: Vec<&str> = stdout.lines().rev().take(6).collect();
+            let tail = tail.into_iter().rev().collect::<Vec<_>>().join("\n");
+            return Err(format!(
+                "cài gói GUI trong máy ảo dùng chung lỗi (mã {:?}): {detail}{}",
+                output.exit_code,
+                if tail.is_empty() {
+                    String::new()
+                } else {
+                    format!(" | {tail}")
+                }
+            ));
+        }
+        Ok(())
+    }
+
+    /// Khởi động phiên GUI của một phiên trong máy ảo dùng chung (nền) và
+    /// báo guest-runtime bật công cụ GUI khi dịch vụ Ready.
+    pub async fn start_gui_session(
+        self: &Arc<Self>,
+        vm: &str,
+        session_id: &str,
+        proxy: Option<Arc<crate::vm_session::VmSessionProxy>>,
+    ) {
+        let display_number = match self.ensure_display(vm, session_id) {
+            Ok(display) => display,
+            Err(error) => {
+                self.set_gui_session_state(
+                    session_id,
+                    GuiSessionState::Failed {
+                        message: format!("không cấp được màn hình X cho phiên: {error}"),
+                    },
+                );
+                return;
+            }
+        };
+        let start = {
+            let mut states = self
+                .gui_sessions
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            match states.get(session_id) {
+                Some(GuiSessionState::Starting | GuiSessionState::Ready) => false,
+                _ => {
+                    states.insert(session_id.to_string(), GuiSessionState::Starting);
+                    true
+                }
+            }
+        };
+        if !start {
+            if self.gui_session_state(session_id) == GuiSessionState::Ready
+                && let Some(proxy) = proxy
+            {
+                self.notify_gui_ready(vm, session_id, display_number, &proxy)
+                    .await;
+            }
+            return;
+        }
+        let service = Arc::clone(self);
+        let vm = vm.to_string();
+        let sid = session_id.to_string();
+        tokio::spawn(async move {
+            {
+                let _install_guard = service.gui_install_lock.lock().await;
+                if let Err(message) = service.install_shared_gui_on_vm(&vm).await {
+                    eprintln!("windagent-runtime-host: phiên GUI của {sid} lỗi: {message}");
+                    service.set_gui_session_state(
+                        &sid,
+                        GuiSessionState::Failed {
+                            message: message.clone(),
+                        },
+                    );
+                    service
+                        .gui_templates
+                        .lock()
+                        .unwrap_or_else(std::sync::PoisonError::into_inner)
+                        .insert(vm.clone(), crate::vm::GuiTemplateState::Failed { message });
+                    return;
+                }
+                service
+                    .gui_templates
+                    .lock()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner)
+                    .insert(vm.clone(), crate::vm::GuiTemplateState::Ready);
+            }
+            let display = format!(":{display_number}");
+            let script = windagent_vm::gui_session::gui_service_script_shared(
+                &sid,
+                &display,
+                windagent_vm::gui_session::GUI_SESSION_WIDTH,
+                windagent_vm::gui_session::GUI_SESSION_HEIGHT,
+            );
+            let ops = SharedGuiOps {
+                service: Arc::clone(&service),
+                vm: vm.clone(),
+            };
+            let poll = GuiPoll {
+                timeout: Duration::from_secs(600),
+                interval: GuiPoll::default().interval,
+            };
+            let state = crate::vm_gui::run_gui_session_with_script(
+                &ops,
+                &sid,
+                windagent_vm::gui_session::GUI_SESSION_WIDTH,
+                windagent_vm::gui_session::GUI_SESSION_HEIGHT,
+                poll,
+                &script,
+            )
+            .await;
+            if let GuiSessionState::Failed { message } = &state {
+                eprintln!("windagent-runtime-host: phiên GUI của {sid} lỗi: {message}");
+            }
+            service.set_gui_session_state(&sid, state.clone());
+            if state == GuiSessionState::Ready
+                && let Some(proxy) = proxy
+            {
+                service
+                    .notify_gui_ready(&vm, &sid, display_number, &proxy)
+                    .await;
+            }
+        });
+    }
+
+    async fn notify_gui_ready(
+        &self,
+        vm: &str,
+        session_id: &str,
+        display_number: u32,
+        proxy: &Arc<crate::vm_session::VmSessionProxy>,
+    ) {
+        let display = format!(":{display_number}");
+        let socket = format!("/agents/{session_id}/run/cua-driver.sock");
+        if let Err(error) = proxy.set_gui(true, Some(display), Some(socket)).await {
+            eprintln!(
+                "windagent-runtime-host: báo bật công cụ GUI cho phiên {session_id} lỗi: {error}"
+            );
+            return;
+        }
+        let holder = self.display.lease(session_id);
+        if let Err(error) = proxy.set_gui_lease(holder).await {
+            eprintln!("windagent-runtime-host: gửi lease GUI cho phiên {session_id} lỗi: {error}");
+        }
+        let _ = vm;
+    }
+
+    pub(crate) fn set_gui_session_state(&self, session_id: &str, state: GuiSessionState) {
+        self.gui_sessions
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .insert(session_id.to_string(), state);
+    }
+
+    /// Trạng thái template GUI cho máy ảo dùng chung: kiểm tra marker trong
+    /// guest (`/opt/windagent/gui-template`); `build = true` cài nền.
+    pub async fn shared_gui_template(
+        self: &Arc<Self>,
+        vm: &str,
+        build: bool,
+    ) -> crate::vm::GuiTemplateInfo {
+        validate_vm_name(vm).ok();
+        let known = self
+            .gui_templates
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .get(vm)
+            .cloned();
+        if known.is_none() {
+            let mut ready = false;
+            if self.guestd.status(vm).connected {
+                let script = "if [ -r /opt/windagent/gui-template ]; then cat /opt/windagent/gui-template; fi";
+                if let Ok(Ok(output)) = tokio::time::timeout(
+                    Duration::from_secs(5),
+                    self.run_guest_command(vm, script, Duration::from_secs(5)),
+                )
+                .await
+                    && output.exit_code == Some(0)
+                    && String::from_utf8_lossy(&output.stdout).trim()
+                        == windagent_vm::gui_template::TEMPLATE_VERSION
+                {
+                    ready = true;
+                }
+            }
+            self.gui_templates
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .insert(
+                    vm.to_string(),
+                    if ready {
+                        crate::vm::GuiTemplateState::Ready
+                    } else {
+                        crate::vm::GuiTemplateState::Missing
+                    },
+                );
+        }
+        if build {
+            let mut states = self
+                .gui_templates
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            if matches!(
+                states.get(vm),
+                Some(crate::vm::GuiTemplateState::Missing)
+                    | Some(crate::vm::GuiTemplateState::Failed { .. })
+            ) {
+                states.insert(
+                    vm.to_string(),
+                    crate::vm::GuiTemplateState::Building {
+                        message: "đang cài gói GUI và cua-driver trong máy ảo dùng chung…"
+                            .to_string(),
+                    },
+                );
+                drop(states);
+                let service = Arc::clone(self);
+                let vm_name = vm.to_string();
+                tokio::spawn(async move {
+                    let _install_guard = service.gui_install_lock.lock().await;
+                    let result = async {
+                        service.ensure_running(&vm_name).await?;
+                        service.install_shared_gui_on_vm(&vm_name).await
+                    }
+                    .await;
+                    let next = match result {
+                        Ok(()) => crate::vm::GuiTemplateState::Ready,
+                        Err(message) => crate::vm::GuiTemplateState::Failed { message },
+                    };
+                    service
+                        .gui_templates
+                        .lock()
+                        .unwrap_or_else(std::sync::PoisonError::into_inner)
+                        .insert(vm_name, next);
+                });
+            }
+        }
+        let state = self
+            .gui_templates
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .get(vm)
+            .cloned()
+            .unwrap_or(crate::vm::GuiTemplateState::Missing);
+        let ready = state == crate::vm::GuiTemplateState::Ready;
+        let message = match &state {
+            crate::vm::GuiTemplateState::Building { message }
+            | crate::vm::GuiTemplateState::Failed { message } => Some(message.clone()),
+            _ => None,
+        };
+        crate::vm::GuiTemplateInfo {
+            state,
+            version: ready.then(|| windagent_vm::gui_template::TEMPLATE_VERSION.to_string()),
+            path: ready.then(|| "/opt/windagent/gui-template".to_string()),
+            size_bytes: None,
+            message,
+        }
     }
 
     /// Đóng toàn bộ listener phía host (guestd + cầu gateway) khi host thoát
@@ -289,6 +866,14 @@ impl AgentVmService {
         for bridge in bridges {
             bridge.shutdown_sync();
         }
+        let inlets: Vec<Arc<DisplayInlet>> = self
+            .display_inlets
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .drain()
+            .map(|(_, inlet)| inlet)
+            .collect();
+        drop(inlets);
     }
 
     async fn ensure_gateway_bridge(
@@ -509,20 +1094,24 @@ impl AgentVmService {
             Some(record) => agent_spec_from_record(record),
             None => explicit_spec.unwrap_or_else(|| self.configured_spec()),
         };
+        let preferred_screen = record.as_ref().and_then(|record| record.spec.screen_port);
         spec.validate()
             .map_err(|error| format!("cấu hình máy ảo dùng chung {name} không hợp lệ: {error}"))?;
         self.guestd.unregister_session(name).await;
         self.drop_gateway_bridge(name);
+        self.drop_display_inlet(name);
         self.clear_disk_cache(name);
         let binding = self.guestd.bind_session(name).await.map_err(|error| {
             format!("Không cấp được cổng daemon guest cho máy ảo {name}: {error}")
         })?;
         let gateway_bridge = self.ensure_gateway_bridge(name, None).await?;
+        let display_inlet = self.ensure_display_inlet(name, preferred_screen).await?;
         write_guestd_token(&self.manager, name, &binding.token)?;
         let mut vm_spec = spec.vm_spec();
         vm_spec.memory_capacity_mib = Some(agent_memory_capacity_mib(spec.memory_mib));
         vm_spec.guestd_port = Some(binding.port);
         vm_spec.gateway_port = Some(gateway_bridge.port());
+        vm_spec.screen_port = Some(display_inlet.port());
         vm_spec.scratch_template = windagent_vm::agent_template::template_for(&self.root);
         let paths = self.manager.paths(name).map_err(|e| e.to_string())?;
         let shares = vec![ShareSpec::new(paths.work_dir(), GUEST_WORK_TARGET)];
@@ -591,6 +1180,9 @@ impl AgentVmService {
             })?;
         if let Some(gw_port) = record.spec.gateway_port {
             self.ensure_gateway_bridge(name, Some(gw_port)).await?;
+        }
+        if let Some(screen_port) = record.spec.screen_port {
+            self.ensure_display_inlet(name, Some(screen_port)).await?;
         }
         if self.guestd.status(name).connected {
             return Ok(());
@@ -698,6 +1290,7 @@ impl AgentVmService {
         }
         self.guestd.unregister_session(name).await;
         self.drop_gateway_bridge(name);
+        self.drop_display_inlet(name);
         remove_guestd_token(&self.manager, name);
         self.clear_disk_cache(name);
         self.status_unlocked(name).await
@@ -1164,6 +1757,11 @@ impl AgentVmService {
                 stderr_tail(&output.stderr)
             ));
         }
+        self.gui_sessions
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .remove(session_id);
+        self.display.unregister_session(session_id).await;
         self.clear_disk_cache(vm);
         Ok(())
     }
@@ -1597,6 +2195,57 @@ impl AgentVmService {
     }
 }
 
+/// Cầu nối `GuiSessionOps` cho phiên GUI trong máy ảo dùng chung.
+struct SharedGuiOps {
+    service: Arc<AgentVmService>,
+    vm: String,
+}
+
+impl GuiSessionOps for SharedGuiOps {
+    fn service_running<'a>(
+        &'a self,
+        session_id: &'a str,
+        name: &'a str,
+    ) -> BoxFuture<'a, Result<bool, String>> {
+        Box::pin(async move {
+            self.service
+                .service_running(&self.vm, session_id, name)
+                .await
+        })
+    }
+
+    fn start_service<'a>(
+        &'a self,
+        session_id: &'a str,
+        name: &'a str,
+        script: &'a str,
+    ) -> BoxFuture<'a, Result<(), String>> {
+        Box::pin(async move {
+            self.service
+                .start_service_with_env(&self.vm, session_id, name, script, &[])
+                .await
+        })
+    }
+
+    fn service_log<'a>(
+        &'a self,
+        session_id: &'a str,
+        name: &'a str,
+        max_bytes: u32,
+    ) -> BoxFuture<'a, Result<Vec<u8>, String>> {
+        Box::pin(async move {
+            self.service
+                .service_log(&self.vm, session_id, name, max_bytes)
+                .await
+        })
+    }
+
+    fn install_script(&self, _session_id: &str, _width: u32, _height: u32) -> Result<(), String> {
+        // Script đầy đủ được truyền thẳng cho start_service.
+        Ok(())
+    }
+}
+
 fn agent_spec_from_record(record: &VmSessionRecord) -> AgentVmSpec {
     AgentVmSpec {
         processors: record.spec.processors,
@@ -1605,7 +2254,7 @@ fn agent_spec_from_record(record: &VmSessionRecord) -> AgentVmSpec {
     }
 }
 
-fn agent_memory_capacity_mib(memory_mib: u64) -> u64 {
+pub(crate) fn agent_memory_capacity_mib(memory_mib: u64) -> u64 {
     let capacity = default_memory_capacity_mib(memory_mib, host_total_memory_mib())
         .max(memory_mib)
         .div_ceil(128)
@@ -2364,6 +3013,53 @@ mod tests {
         assert_eq!(AgentVmService::resolve_name(None), "default");
         assert_eq!(AgentVmService::resolve_name(Some("  ")), "default");
         assert_eq!(AgentVmService::resolve_name(Some("g7test-1")), "g7test-1");
+    }
+
+    #[test]
+    fn cap_man_hinh_n_khong_trung_va_ben_qua_khoi_dong_lai() {
+        let dir = std::env::temp_dir().join(format!("wa-agent-vm-display-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let root = VmRoot::with_runtime_root(dir.join("data"), dir.join("runtime"));
+        let service = AgentVmService::new(root.clone());
+        assert_eq!(service.ensure_display("default", "sess-a").expect("a"), 1);
+        assert_eq!(service.ensure_display("default", "sess-b").expect("b"), 2);
+        assert_eq!(
+            service
+                .ensure_display("default", "sess-a")
+                .expect("a again"),
+            1,
+            "cùng phiên giữ đúng màn hình :N"
+        );
+        drop(service);
+        let restarted = AgentVmService::new(root);
+        assert_eq!(restarted.ensure_display("default", "sess-a").expect("a"), 1);
+        assert_eq!(restarted.ensure_display("default", "sess-c").expect("c"), 3);
+        assert_eq!(restarted.ensure_display("default", "sess-b").expect("b"), 2);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn script_gui_dung_chung_dung_man_hinh_va_thu_muc_rieng_cua_phien() {
+        let script = windagent_vm::gui_session::gui_service_script_shared(
+            "sess-a",
+            ":5",
+            windagent_vm::gui_session::GUI_SESSION_WIDTH,
+            windagent_vm::gui_session::GUI_SESSION_HEIGHT,
+        );
+        for expected in [
+            "export DISPLAY=:5",
+            "export XDG_RUNTIME_DIR=/agents/sess-a/run",
+            "export DBUS_SESSION_BUS_ADDRESS=unix:path=/agents/sess-a/run/bus",
+            "/agents/sess-a/run/cua-driver.sock",
+            "Xvfb :5 -screen 0",
+            "install_shared_gui",
+        ] {
+            assert!(
+                script.contains(expected),
+                "script thiếu {expected}: {script}"
+            );
+        }
+        assert!(!script.contains("DISPLAY=:1\n"), "{script}");
     }
 
     #[test]

@@ -108,6 +108,32 @@ pub async fn run_gui_session(
     height: u32,
     poll: GuiPoll,
 ) -> GuiSessionState {
+    let command = gui_service_command();
+    drive_gui_session(ops, session_id, width, height, poll, &command, true).await
+}
+
+/// Như [`run_gui_session`] nhưng dùng nguyên văn script dịch vụ do host dựng
+/// sẵn (phiên trong máy ảo dùng chung có màn hình X `:N` và thư mục riêng).
+pub async fn run_gui_session_with_script(
+    ops: &dyn GuiSessionOps,
+    session_id: &str,
+    width: u32,
+    height: u32,
+    poll: GuiPoll,
+    script: &str,
+) -> GuiSessionState {
+    drive_gui_session(ops, session_id, width, height, poll, script, false).await
+}
+
+async fn drive_gui_session(
+    ops: &dyn GuiSessionOps,
+    session_id: &str,
+    width: u32,
+    height: u32,
+    poll: GuiPoll,
+    service_arg: &str,
+    install_script: bool,
+) -> GuiSessionState {
     let running = match ops.service_running(session_id, GUI_SERVICE_NAME).await {
         Ok(running) => running,
         Err(error) => {
@@ -117,14 +143,13 @@ pub async fn run_gui_session(
         }
     };
     if !running {
-        if let Err(error) = ops.install_script(session_id, width, height) {
+        if install_script && let Err(error) = ops.install_script(session_id, width, height) {
             return GuiSessionState::Failed {
                 message: format!("không ghi được script phiên GUI: {error}"),
             };
         }
-        let script = gui_service_command();
         if let Err(error) = ops
-            .start_service(session_id, GUI_SERVICE_NAME, &script)
+            .start_service(session_id, GUI_SERVICE_NAME, service_arg)
             .await
         {
             return GuiSessionState::Failed {
@@ -304,6 +329,23 @@ mod tests {
             ops.start_calls.load(Ordering::SeqCst),
             0,
             "dịch vụ gui đã chạy thì giữ, không start lại"
+        );
+    }
+
+    #[tokio::test]
+    async fn script_truyen_thang_khong_goi_install_script_khi_dung_script_rieng() {
+        let ops = FakeOps::new(false, &["@@gui-ready\n"]);
+        let script = "set -u\nexport DISPLAY=:7\n";
+        let state = run_gui_session_with_script(&ops, "s1", 1280, 720, fast_poll(), script).await;
+        assert_eq!(state, GuiSessionState::Ready);
+        assert_eq!(ops.start_calls.load(Ordering::SeqCst), 1);
+        assert_eq!(
+            ops.started_script
+                .lock()
+                .expect("script")
+                .clone()
+                .unwrap_or_default(),
+            script
         );
     }
 

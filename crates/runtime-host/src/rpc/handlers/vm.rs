@@ -108,10 +108,10 @@ async fn shared_vm_status_result(
     state: &HostState,
     session_id: &SessionId,
     vm_name: &str,
+    gui_enabled: bool,
 ) -> Result<VmStatusResult, ErrorCode> {
-    let status = state
-        .vm
-        .agent_vm()
+    let agent_vm = state.vm.agent_vm();
+    let status = agent_vm
         .status(vm_name)
         .await
         .map_err(|_| ErrorCode::Internal)?;
@@ -121,20 +121,35 @@ async fn shared_vm_status_result(
         .find(|entry| entry.session_id == session_id.as_str())
         .map(|entry| safe(entry.used_bytes));
     let running = status.state == windagent_vm::VmState::Running;
-    let features = vec![
-        VmFeature {
-            name: windagent_protocol::v3::VmFeatureName::Guestd,
-            supported: true,
-            active: running && status.boot_id.is_some(),
-            limitation: (!running).then(|| "Máy ảo dùng chung chưa chạy".to_string()),
-        },
-        VmFeature {
-            name: windagent_protocol::v3::VmFeatureName::Root,
-            supported: true,
-            active: running,
-            limitation: None,
-        },
-    ];
+    let gui_session = if running {
+        agent_vm.gui_session_state(session_id.as_str())
+    } else {
+        crate::vm_gui::GuiSessionState::Off
+    };
+    let inputs = crate::vm_features::FeatureInputs {
+        state: status.state,
+        root: true,
+        processors: status.processors,
+        memory_mib: status.memory_mib,
+        memory_capacity_mib: Some(crate::agent_vm::agent_memory_capacity_mib(
+            status.memory_mib,
+        )),
+        gui: gui_enabled,
+        gui_template_ready: agent_vm.gui_template_ready_known(vm_name)
+            || matches!(
+                gui_session,
+                crate::vm_gui::GuiSessionState::Starting | crate::vm_gui::GuiSessionState::Ready
+            ),
+        gui_session,
+        display_connected: agent_vm
+            .display()
+            .status(session_id.as_str())
+            .guest_connected,
+        guestd: Some(agent_vm.guestd_connected(vm_name)),
+        guestd_limitation: None,
+        network: windagent_vm::VmNetworkPreset::Default,
+    };
+    let features = crate::vm_features::vm_features(&inputs);
     Ok(VmStatusResult {
         session_id: session_id.clone(),
         state: protocol_state(status.state),
@@ -162,11 +177,20 @@ async fn status(ctx: Arc<HostContext>, params: Value) -> HandlerResult {
     let actor = require_session(state, &params.session_id).await?;
     if let Some(proxy) = state.vm_sessions.get(&params.session_id).await {
         return to_value(
-            shared_vm_status_result(state, &params.session_id, proxy.vm_name()).await?,
+            shared_vm_status_result(
+                state,
+                &params.session_id,
+                proxy.vm_name(),
+                proxy.gui_enabled(),
+            )
+            .await?,
         );
     }
     if let Ok(Some(meta)) = crate::vm_session::read_proxy_metadata(actor.session.log_path()) {
-        return to_value(shared_vm_status_result(state, &params.session_id, &meta.vm_name).await?);
+        return to_value(
+            shared_vm_status_result(state, &params.session_id, &meta.vm_name, meta.gui_enabled)
+                .await?,
+        );
     }
     let mgr = manager(state);
     let sid = params.session_id.as_str().to_string();
@@ -630,7 +654,7 @@ async fn list(ctx: Arc<HostContext>, params: Value) -> HandlerResult {
     };
     let mut entries: Vec<(SessionId, Option<String>, u64, String)> = Vec::new();
     let mut candidates = Vec::new();
-    let mut shared_rows: Vec<(SessionId, Option<String>, u64, String)> = Vec::new();
+    let mut shared_rows: Vec<(SessionId, Option<String>, u64, String, bool)> = Vec::new();
     for row in rows {
         if row.parent_session_id.is_some() {
             continue;
@@ -643,6 +667,7 @@ async fn list(ctx: Arc<HostContext>, params: Value) -> HandlerResult {
                 (!row.title.is_empty()).then_some(row.title),
                 row.updated.max(0) as u64,
                 meta.vm_name,
+                meta.gui_enabled,
             ));
             continue;
         }
@@ -673,8 +698,9 @@ async fn list(ctx: Arc<HostContext>, params: Value) -> HandlerResult {
             })
         })
         .collect();
-    for (session_id, title, updated, vm_name) in shared_rows {
-        if let Ok(status) = shared_vm_status_result(state, &session_id, &vm_name).await {
+    for (session_id, title, updated, vm_name, gui_enabled) in shared_rows {
+        if let Ok(status) = shared_vm_status_result(state, &session_id, &vm_name, gui_enabled).await
+        {
             sessions.push(VmSessionSummary {
                 session_id,
                 title,

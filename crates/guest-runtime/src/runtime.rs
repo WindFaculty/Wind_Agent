@@ -27,11 +27,13 @@ use windagent_protocol::v3::guest_runtime::{
     GUEST_RUNTIME_PROTOCOL_VERSION, GuestAgentSettings, GuestChangesExportParams,
     GuestChangesExportResult, GuestContextFile, GuestEventsSinceParams, GuestEventsSinceResult,
     GuestGatewayConfig, GuestGatewayProtocol, GuestGatewayRotateParams, GuestGatewayRotateResult,
-    GuestInitializeParams, GuestInitializeResult, GuestNoticeLevel, GuestPingResult,
-    GuestSessionSetModeParams, GuestSessionSetModeResult, GuestSessionSetModelParams,
-    GuestSessionSetModelResult, GuestShutdownResult, GuestTurnCancelParams, GuestTurnCancelResult,
-    GuestTurnStartParams, GuestTurnStartResult, GuestTurnSteerParams, GuestTurnSteerResult,
-    NOTIFY_CHANGES_CHUNK, NOTIFY_SESSION_UPDATE, NOTIFY_WORKSPACE_UPDATE,
+    GuestGuiLeaseHolder, GuestGuiLeaseParams, GuestGuiLeaseResult, GuestInitializeParams,
+    GuestInitializeResult, GuestNoticeLevel, GuestPingResult, GuestSessionSetGuiParams,
+    GuestSessionSetGuiResult, GuestSessionSetModeParams, GuestSessionSetModeResult,
+    GuestSessionSetModelParams, GuestSessionSetModelResult, GuestShutdownResult,
+    GuestTurnCancelParams, GuestTurnCancelResult, GuestTurnStartParams, GuestTurnStartResult,
+    GuestTurnSteerParams, GuestTurnSteerResult, HUMAN_CONTROLS_REASON, NOTIFY_CHANGES_CHUNK,
+    NOTIFY_SESSION_UPDATE, NOTIFY_WORKSPACE_UPDATE,
 };
 use windagent_protocol::v3::{
     AuthKind, ContentBlock, ModeSource, ModelId, ModelRef, Protocol, ProviderId, SafeU64,
@@ -436,6 +438,74 @@ impl GuestRuntime {
             .await
             .map_err(map_session_error)?;
         Ok(GuestSessionSetModeResult { mode: params.mode })
+    }
+
+    /// Bật/tắt công cụ GUI trong guest-runtime và đặt màn hình X, socket
+    /// cua-driver của phiên (`session/set_gui`). Chỉ host gọi khi dịch vụ GUI
+    /// của phiên đã sẵn sàng.
+    pub async fn session_set_gui(
+        &self,
+        params: GuestSessionSetGuiParams,
+    ) -> Result<GuestSessionSetGuiResult, RpcError> {
+        let session = {
+            let guard = self.state.lock().await;
+            let active = guard
+                .as_ref()
+                .ok_or_else(|| RpcError::new(ERR_NOT_INITIALIZED, "Phiên chưa được khởi tạo."))?;
+            Arc::clone(&active.session)
+        };
+        if params.enabled {
+            let display = params
+                .display
+                .as_deref()
+                .map(str::trim)
+                .filter(|value| !value.is_empty())
+                .ok_or_else(|| {
+                    RpcError::invalid_params("session/set_gui cần `display` khi bật GUI.")
+                })?;
+            let socket = params
+                .socket
+                .as_deref()
+                .map(str::trim)
+                .filter(|value| !value.is_empty())
+                .ok_or_else(|| {
+                    RpcError::invalid_params("session/set_gui cần `socket` khi bật GUI.")
+                })?;
+            session.set_gui_driver(Some(display.to_string()), Some(socket.to_string()));
+        } else {
+            session.set_gui_driver(None, None);
+        }
+        session
+            .set_gui_enabled(params.enabled)
+            .map_err(map_session_error)?;
+        Ok(GuestSessionSetGuiResult {
+            enabled: params.enabled,
+            display: params.display,
+            socket: params.socket,
+        })
+    }
+
+    /// Cập nhật quyền điều khiển màn hình (`gui/lease`): người dùng giữ quyền
+    /// thì chặn `gui_act` bằng [`HUMAN_CONTROLS_REASON`].
+    pub async fn gui_lease(
+        &self,
+        params: GuestGuiLeaseParams,
+    ) -> Result<GuestGuiLeaseResult, RpcError> {
+        let session = {
+            let guard = self.state.lock().await;
+            let active = guard
+                .as_ref()
+                .ok_or_else(|| RpcError::new(ERR_NOT_INITIALIZED, "Phiên chưa được khởi tạo."))?;
+            Arc::clone(&active.session)
+        };
+        let reason = match params.holder {
+            GuestGuiLeaseHolder::Human => Some(HUMAN_CONTROLS_REASON.to_string()),
+            GuestGuiLeaseHolder::Agent => None,
+        };
+        session.set_gui_input_blocked(reason);
+        Ok(GuestGuiLeaseResult {
+            holder: params.holder,
+        })
     }
 
     pub async fn gateway_rotate(
