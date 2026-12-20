@@ -1,4 +1,4 @@
-//! Má»™t láº§n thá»­ á»©ng viÃªn: vÃ²ng attempt theo protocol, retry vÃ  helper lá»—i protocol.
+//! Một lần thử ứng viên: vòng attempt theo protocol, retry và helper lỗi protocol.
 
 use super::candidates::*;
 use super::health::*;
@@ -279,7 +279,7 @@ impl Inner {
                         return Err(error);
                     }
                     let ollama_down = current_protocol == Protocol::Ollama
-                        && matches!(&error, GatewayError::Network(message) if message.contains("Ollama chÆ°a cháº¡y"));
+                        && matches!(&error, GatewayError::Network(message) if message.contains("Ollama chưa chạy"));
                     if let Some(budget) = self.retry_budget.filter(|_| !fail_fast) {
                         if !after_first_byte
                             && !ollama_down

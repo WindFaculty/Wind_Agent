@@ -117,6 +117,14 @@ impl Inner {
             .derived_index
             .write()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
+        // Nếu có invalidation xen giữa lúc đọc epoch và lúc cài slot thì
+        // không được cài index cũ (có thể thiếu has_key mới).
+        let current_epoch = self
+            .derived_index_epoch
+            .load(std::sync::atomic::Ordering::Acquire);
+        if current_epoch != epoch {
+            return built;
+        }
         if let Some(existing) = slot.as_ref()
             && existing.version == version
             && existing.epoch == epoch

@@ -550,7 +550,13 @@ async fn ollama_connection_refused_returns_vietnamese_hint() {
         spend_scope: None,
         budget_exemptions: Vec::new(),
     };
+    let started = std::time::Instant::now();
     let (_, error) = collect(gateway.stream(req, CancellationToken::new())).await;
+    assert!(
+        started.elapsed() < Duration::from_secs(10),
+        "Ollama down phải fast-fail, không retry/backoff: {:?}",
+        started.elapsed()
+    );
     match error {
         Some(GatewayError::Network(message)) => {
             assert!(
