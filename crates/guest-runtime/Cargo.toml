@@ -1,0 +1,23 @@
+[package]
+name = "windagent-guest-runtime"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+description = "Runtime agent chạy trong máy ảo Linux guest (ADR-G7-005)"
+
+[[bin]]
+name = "windagent-guest-runtime"
+path = "src/main.rs"
+
+[dependencies]
+reqwest.workspace = true
+rustls.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+tempfile.workspace = true
+tokio.workspace = true
+windagent-agent.workspace = true
+windagent-protocol.workspace = true
+windagent-store.workspace = true
+windagent-workspace.workspace = true
