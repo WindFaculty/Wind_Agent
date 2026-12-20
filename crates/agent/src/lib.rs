@@ -21,6 +21,7 @@ pub mod memory;
 pub mod mode_gate;
 pub mod permission;
 pub mod plan;
+pub mod progress;
 pub mod prompt;
 pub mod repeat_guard;
 pub mod replay;

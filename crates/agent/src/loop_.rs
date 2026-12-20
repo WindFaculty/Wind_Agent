@@ -269,6 +269,10 @@ impl Session {
         let mut hard_bounce_total: u8 = 0;
         let mut soft_bounce_total: u8 = 0;
         let mut repeat_guard = crate::repeat_guard::RepeatGuard::from_env();
+        let no_progress_policy = self.context_policy().unwrap_or_default();
+        let mut no_progress = no_progress_policy.no_progress_detector.then(|| {
+            crate::progress::NoProgressDetector::new(no_progress_policy.no_progress_steps)
+        });
         // Đã thử nén ngay sau đợt tool gần nhất (P4.3): đầu step kế tiếp bỏ
         // qua lượt nén lặp lại với cùng ngưỡng để không nén hai lần khi lần
         // thử sau đợt tool thất bại (luồng cũ chỉ thử một lần ở đầu step).
@@ -965,6 +969,7 @@ impl Session {
                     consumed: std::sync::Mutex::new(Vec::new()),
                 }
             };
+            let progress_seq_before = self.last_seq();
             let batch_end = self
                 .execute_tool_calls(
                     turn_id,
@@ -1039,6 +1044,35 @@ impl Session {
                     }
                     if cancel.is_cancelled() {
                         return Ok(LoopEnd::Cancelled);
+                    }
+                    if let Some(detector) = no_progress.as_mut() {
+                        let new_items = self.items()?;
+                        let edit_succeeded = new_items.iter().any(|(seq, item)| {
+                            *seq > progress_seq_before
+                                && matches!(
+                                    item,
+                                    Item::ToolResult {
+                                        tool, is_error, ..
+                                    } if crate::progress::is_successful_edit_tool(tool, *is_error)
+                                )
+                        });
+                        let fingerprints =
+                            end.tool_calls.iter().filter_map(|(call, raw_memory_args)| {
+                                let args = raw_memory_args.as_deref().map_or_else(
+                                    || parse_tool_arguments(&call.arguments),
+                                    parse_tool_arguments,
+                                );
+                                let args = args.ok()?;
+                                Some(crate::repeat_guard::fingerprint(&call.tool, &args))
+                            });
+                        if let Some(text) = detector.observe_batch(fingerprints, edit_succeeded) {
+                            self.complete_item(Item::Note {
+                                item_id: new_item_id(),
+                                turn_id: turn_id.clone(),
+                                text,
+                            })
+                            .await?;
+                        }
                     }
                 }
                 ToolBatchEnd::SafetyStopped(count) => {
