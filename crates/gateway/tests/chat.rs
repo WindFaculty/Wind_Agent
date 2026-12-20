@@ -102,6 +102,103 @@ async fn only_the_first_finish_reason_is_emitted() {
     assert_eq!(finishes(&events), vec![FinishReason::Stop]);
 }
 
+#[tokio::test(start_paused = true)]
+async fn error_scenarios_classify_to_expected_gateway_classes() {
+    type Check = fn(&GatewayError) -> bool;
+    let cases: &[(&str, Check)] = &[
+        ("403-expired", |error| matches!(error, GatewayError::Auth)),
+        ("403-quota", |error| {
+            matches!(error, GatewayError::AccountQuota { status: 403 })
+        }),
+        ("402", |error| {
+            matches!(error, GatewayError::AccountQuota { status: 402 })
+        }),
+        ("404-model", |error| {
+            matches!(error, GatewayError::Client { status: 404, .. })
+                && error.is_model_unavailable()
+        }),
+        ("400-needs-tools", |error| {
+            matches!(error, GatewayError::Client { status: 400, .. })
+                && error.is_model_unavailable()
+        }),
+        ("400-context", |error| {
+            matches!(error, GatewayError::Client { status: 400, .. })
+                && !error.is_model_unavailable()
+                && !error.is_failoverable()
+        }),
+        ("400-provider-wrapped", |error| {
+            matches!(error, GatewayError::Overloaded { retry_after: None })
+        }),
+        ("429-wrapped", |error| {
+            matches!(
+                error,
+                GatewayError::RateLimited { retry_after }
+                    if *retry_after == Duration::from_secs(60)
+            )
+        }),
+        ("200-error-json", |error| {
+            matches!(error, GatewayError::Overloaded { retry_after: None })
+        }),
+        ("200-empty", |error| {
+            matches!(error, GatewayError::Server { status: 0 })
+        }),
+        ("200-finish-no-content", |error| {
+            matches!(error, GatewayError::Server { status: 0 })
+        }),
+        ("200-html", |error| {
+            matches!(
+                error,
+                GatewayError::Network(message) if message.contains("không phải SSE")
+            )
+        }),
+    ];
+    for (scenario, check) in cases {
+        let fixture = fixture(Adapter::Chat, scenario, Duration::from_secs(5)).await;
+        let (events, error) =
+            common::collect(fixture.gateway.stream(common::request(&fixture), token())).await;
+        let error = error.unwrap_or_else(|| panic!("{scenario}: expected an error"));
+        assert!(check(&error), "{scenario}: unexpected class {error:?}");
+        assert!(
+            finishes(&events).is_empty(),
+            "{scenario}: must not emit Finish: {events:?}"
+        );
+        let records = fixture.usage.records();
+        assert_eq!(records.len(), 1, "{scenario}");
+        assert!(
+            records[0].error.is_some(),
+            "{scenario}: recorded as success"
+        );
+        if scenario.starts_with("200-") {
+            let entry = fixture
+                .gateway
+                .list()
+                .into_iter()
+                .find(|entry| entry.provider_id == fixture.provider_id)
+                .expect("catalog entry");
+            assert_eq!(
+                entry.health.as_ref().map(|health| health.state),
+                Some(windagent_protocol::v3::HealthState::Degraded),
+                "{scenario}: empty/invalid 200 must not count as a breaker success"
+            );
+        }
+    }
+}
+
+#[tokio::test]
+async fn tool_call_only_200_stream_succeeds() {
+    let fixture = fixture(Adapter::Chat, "200-tools-only", Duration::from_secs(5)).await;
+    let (events, error) =
+        common::collect(fixture.gateway.stream(common::request(&fixture), token())).await;
+    assert!(error.is_none(), "{error:?}");
+    assert!(
+        events
+            .iter()
+            .any(|event| matches!(event, ModelEvent::ToolCallStart { .. })),
+        "{events:?}"
+    );
+    assert_eq!(finishes(&events), vec![FinishReason::ToolCalls]);
+}
+
 #[tokio::test]
 async fn unauthorized_response_is_an_auth_error() {
     let fixture = fixture(Adapter::Chat, "401", Duration::from_secs(5)).await;

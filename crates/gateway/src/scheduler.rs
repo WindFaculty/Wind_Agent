@@ -64,6 +64,8 @@ const DEFAULT_BREAKER_FAILURES: u32 = 5;
 const DEFAULT_BREAKER_WINDOW: Duration = Duration::from_secs(60);
 const DEFAULT_BREAKER_COOLDOWN: Duration = Duration::from_secs(60);
 const CONSECUTIVE_TIMEOUTS: u32 = 3;
+const AUTH_QUARANTINE_COOLDOWN: Duration = Duration::from_secs(300);
+const MAX_DERIVED_CANDIDATES: usize = 8;
 const DEFAULT_MAX_OUTPUT_TOKENS: u64 = 4096;
 const PROBE_TIMEOUT: Duration = Duration::from_secs(10);
 const EXA_PROBE_BASE: &str = "https://api.exa.ai";
@@ -352,6 +354,7 @@ struct Inner {
     retry_backoff_base: Duration,
     retry_backoff_cap: Duration,
     breakers: Mutex<HashMap<(ProviderId, ModelId), Breaker>>,
+    provider_breakers: Mutex<HashMap<ProviderId, ProviderQuarantine>>,
     learned_protocols: Mutex<HashMap<(ProviderId, ModelId), Protocol>>,
     rate_limits: RateLimitTracker,
     routing: RwLock<RoutingConfig>,
@@ -453,6 +456,7 @@ impl Gateway {
                 retry_backoff_base: config.retry_backoff_base,
                 retry_backoff_cap: config.retry_backoff_cap.max(config.retry_backoff_base),
                 breakers: Mutex::new(HashMap::new()),
+                provider_breakers: Mutex::new(HashMap::new()),
                 learned_protocols: Mutex::new(HashMap::new()),
                 rate_limits: RateLimitTracker::new(config.rate_limits_path),
                 routing: RwLock::new(routing),
@@ -503,6 +507,7 @@ impl Gateway {
                 retry_backoff_base: DEFAULT_RETRY_BACKOFF_BASE,
                 retry_backoff_cap: DEFAULT_RETRY_BACKOFF_CAP,
                 breakers: Mutex::new(HashMap::new()),
+                provider_breakers: Mutex::new(HashMap::new()),
                 learned_protocols: Mutex::new(HashMap::new()),
                 rate_limits: RateLimitTracker::new(None),
                 routing: RwLock::new(RoutingConfig::default()),
@@ -759,6 +764,7 @@ impl Gateway {
             .map_err(|_| "codex_busy")?;
         codex::login(&self.inner.codex_home, open).await?;
         *self.inner.codex_status.lock().await = Some((Instant::now(), true));
+        self.clear_provider_quarantine(&ProviderId::from(CODEX_PROVIDER_ID));
         // A newly selected account must never inherit the previous catalog.
         self.replace_codex(vec![]).map_err(|_| "codex_catalog")?;
         match self.refresh_codex().await {
@@ -777,6 +783,7 @@ impl Gateway {
             .await
             .map_err(CatalogError::Provider)?;
         *self.inner.codex_status.lock().await = Some((Instant::now(), false));
+        self.clear_provider_quarantine(&ProviderId::from(CODEX_PROVIDER_ID));
         self.replace_codex(vec![])?;
         Ok(())
     }
@@ -1014,7 +1021,18 @@ impl Gateway {
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
             .retain(|(id, _), _| id != &provider_id);
+        self.clear_provider_quarantine(&provider_id);
         Ok(())
+    }
+
+    /// Clears a provider-wide quarantine (e.g. after the owner stores a new
+    /// API key or signs in again).
+    pub fn clear_provider_quarantine(&self, provider_id: &ProviderId) {
+        self.inner
+            .provider_breakers
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .remove(provider_id);
     }
 
     /// Removes a custom provider and its models, then persists.
@@ -1036,6 +1054,7 @@ impl Gateway {
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
             .retain(|(id, _), _| id != provider_id);
+        self.clear_provider_quarantine(provider_id);
         Ok(())
     }
 
@@ -1630,18 +1649,56 @@ impl Inner {
         // one at once; only when every candidate failed does the call wait
         // (back-off / Retry-After / shortest breaker cooldown) and start a
         // new round from the first, preferred candidate.
-        let cycle = self.retry_budget.is_some() && candidates.len() > 1;
+        let has_alternatives = candidates.len() > 1;
+        let cycle = self.retry_budget.is_some() && has_alternatives;
+        let fail_fast = cycle || has_alternatives;
+        let routing = self.routing();
+        let mut last_called_error: Option<GatewayError> = None;
         let mut round = 0u32;
         loop {
-            let mut last_retryable = None;
+            let mut round_has_retryable = false;
+            let mut round_delay: Option<Duration> = None;
+            let mut cooldown_hint: Option<Duration> = None;
             for (index, candidate) in candidates.iter().enumerate() {
                 if context.cancel.is_cancelled() {
                     return (Err(GatewayError::Cancelled), candidate.reference.clone());
                 }
+                if round > 0
+                    && let Some(remaining) = self.rate_limits.cooldown_remaining(
+                        &candidate.reference.provider_id,
+                        &candidate.reference.model_id,
+                        unix_ms(),
+                    )
+                {
+                    round_has_retryable = true;
+                    cooldown_hint = Some(cooldown_hint.map_or(remaining, |d| d.min(remaining)));
+                    continue;
+                }
+                let provider_permit =
+                    self.acquire_provider(&candidate.reference.provider_id, &routing);
+                let provider_probe = match provider_permit {
+                    Permit::Open(remaining) => {
+                        if first_error.is_none() {
+                            first_error = Some(
+                                self.provider_quarantine_error(&candidate.reference.provider_id)
+                                    .unwrap_or(GatewayError::Overloaded {
+                                        retry_after: Some(remaining),
+                                    }),
+                            );
+                        }
+                        continue;
+                    }
+                    Permit::Probe => true,
+                    Permit::Call => false,
+                };
                 let reservation =
                     match self.admit_and_reserve(candidate, req, input_tokens, max_output) {
                         Ok(reservation) => reservation,
                         Err(budget) => {
+                            self.record_provider_neutral(
+                                &candidate.reference.provider_id,
+                                provider_probe,
+                            );
                             denied_budget.get_or_insert(budget);
                             continue;
                         }
@@ -1652,10 +1709,18 @@ impl Inner {
                 {
                     Ok(permit) => permit,
                     Err(GatewayError::Cancelled) => {
+                        self.record_provider_neutral(
+                            &candidate.reference.provider_id,
+                            provider_probe,
+                        );
                         reservation.release(self.ledger.as_ref());
                         return (Err(GatewayError::Cancelled), candidate.reference.clone());
                     }
                     Err(open_error) => {
+                        self.record_provider_neutral(
+                            &candidate.reference.provider_id,
+                            provider_probe,
+                        );
                         reservation.release(self.ledger.as_ref());
                         if first_error.is_none() {
                             first_error = Some(open_error);
@@ -1691,11 +1756,16 @@ impl Inner {
                         opencode_session,
                         context,
                         probe,
-                        cycle,
+                        fail_fast,
                         protocol,
                     )
                     .await;
                 if outcome.is_ok() {
+                    self.record_provider_success(
+                        &candidate.reference.provider_id,
+                        provider_probe,
+                        &routing,
+                    );
                     let actual = if context.usage.seen {
                         candidate.price.map_or(0, |price| {
                             price.cost_micros(context.usage.usage.input, context.usage.usage.output)
@@ -1708,6 +1778,17 @@ impl Inner {
                 }
                 reservation.release(self.ledger.as_ref());
                 let error = outcome.err().unwrap_or(GatewayError::Cancelled);
+                last_called_error = Some(error.clone());
+                if error.is_provider_wide() {
+                    self.record_provider_failure(
+                        &candidate.reference.provider_id,
+                        &error,
+                        provider_probe,
+                        &routing,
+                    );
+                } else {
+                    self.record_provider_neutral(&candidate.reference.provider_id, provider_probe);
+                }
                 let first_error_value = first_error.is_none();
                 if first_error_value {
                     first_error = Some(error.clone());
@@ -1734,26 +1815,31 @@ impl Inner {
                         &error,
                     );
                 }
-                last_retryable = Some(error);
+                if error.is_transient() {
+                    round_has_retryable = true;
+                    let delay = retry_delay_with_budget(
+                        &error,
+                        round.saturating_add(1),
+                        self.retry_backoff_base,
+                        self.retry_backoff_cap,
+                    );
+                    round_delay = Some(round_delay.map_or(delay, |d| d.max(delay)));
+                }
             }
             let Some(budget) = self.retry_budget.filter(|_| cycle) else {
                 break;
             };
-            round = round.saturating_add(1);
-            let mut delay = last_retryable
-                .as_ref()
-                .map_or(self.retry_backoff_base, |error| {
-                    retry_delay_with_budget(
-                        error,
-                        round,
-                        self.retry_backoff_base,
-                        self.retry_backoff_cap,
-                    )
-                });
             let open: Vec<Duration> = candidates
                 .iter()
                 .filter_map(|candidate| self.breaker_open_remaining(&candidate.reference))
                 .collect();
+            if !round_has_retryable && open.is_empty() {
+                break;
+            }
+            round = round.saturating_add(1);
+            let mut delay = round_delay
+                .or(cooldown_hint)
+                .unwrap_or(self.retry_backoff_base);
             if open.len() == candidates.len()
                 && let Some(shortest) = open.into_iter().min()
             {
@@ -1769,11 +1855,11 @@ impl Inner {
             }
         }
         (
-            Err(
-                first_error.unwrap_or_else(|| GatewayError::BudgetExhausted {
+            Err(last_called_error.or(first_error).unwrap_or_else(|| {
+                GatewayError::BudgetExhausted {
                     budget: denied_budget.map(Box::new),
-                }),
-            ),
+                }
+            })),
             previous,
         )
     }
@@ -1841,7 +1927,9 @@ impl Inner {
             rerouted = cloned;
             &rerouted
         };
-        let client = self.client_for(&resolved.provider)?;
+        let client = self
+            .client_for(&resolved.provider)
+            .map_err(|error| self.release_probe_on_early_error(candidate, probe, error))?;
         let cancel = context.cancel;
         let protocols = self.protocol_order(candidate);
         let mut attempt_req = req.clone();
@@ -1868,8 +1956,11 @@ impl Inner {
                 Zeroizing::new(String::new())
             } else {
                 self.credentials
-                    .read(&resolved.provider.id)?
-                    .ok_or(GatewayError::Auth)?
+                    .read(&resolved.provider.id)
+                    .map_err(|error| self.release_probe_on_early_error(candidate, probe, error))?
+                    .ok_or_else(|| {
+                        self.release_probe_on_early_error(candidate, probe, GatewayError::Auth)
+                    })?
             };
             register_secret(key.as_str());
             let mut emit = |event: ModelEvent| {
@@ -2070,6 +2161,7 @@ impl Inner {
                         self.record_failure(
                             &candidate.reference,
                             matches!(error, GatewayError::Timeout) && !after_first_byte,
+                            probe,
                             &self.routing(),
                         )
                     } else {
@@ -2366,7 +2458,8 @@ impl Inner {
     }
 
     /// `fallback_chain` candidates after the requested/selected model, filtered
-    /// by capability, key, breaker and budget.
+    /// by capability, key, breaker and budget. When the owner configured no
+    /// chain, candidates are derived from the catalog instead.
     fn failover_candidates(
         &self,
         req: &ModelRequest,
@@ -2374,8 +2467,19 @@ impl Inner {
         selected: &Candidate,
     ) -> Vec<Candidate> {
         let routing = self.routing();
+        let (references, limit) = if routing.fallback_chain.is_empty() {
+            (
+                self.derived_failover_references(req, requested),
+                Some(MAX_DERIVED_CANDIDATES),
+            )
+        } else {
+            (routing.fallback_chain.clone(), None)
+        };
         let mut candidates = Vec::new();
-        for reference in &routing.fallback_chain {
+        for reference in &references {
+            if limit.is_some_and(|limit| candidates.len() >= limit) {
+                break;
+            }
             if reference == &requested.reference
                 || reference == &selected.reference
                 || candidates
@@ -2389,6 +2493,76 @@ impl Inner {
             }
         }
         candidates
+    }
+
+    /// Ordered catalog fallbacks used only when `fallback_chain` is empty:
+    /// (a) the same model id on another provider, (b) free/local models with
+    /// other providers first, (c) paid models only when a budget is configured.
+    fn derived_failover_references(
+        &self,
+        _req: &ModelRequest,
+        requested: &Candidate,
+    ) -> Vec<ModelRef> {
+        let entries = {
+            let catalog = self
+                .catalog
+                .read()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            catalog.list(self.credentials.as_ref())
+        };
+        let requested_ref = &requested.reference;
+        let has_budgets = !self
+            .budgets
+            .read()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .is_empty();
+        let mut references: Vec<ModelRef> = Vec::new();
+        let push =
+            |references: &mut Vec<ModelRef>, provider_id: &ProviderId, model_id: &ModelId| {
+                if provider_id.as_str() == CODEX_PROVIDER_ID
+                    || (provider_id == &requested_ref.provider_id
+                        && model_id == &requested_ref.model_id)
+                    || references.iter().any(|existing| {
+                        &existing.provider_id == provider_id && &existing.model_id == model_id
+                    })
+                {
+                    return;
+                }
+                references.push(ModelRef {
+                    provider_id: provider_id.clone(),
+                    model_id: model_id.clone(),
+                });
+            };
+
+        for entry in &entries {
+            if entry.provider_id != requested_ref.provider_id
+                && entry.model_id == requested_ref.model_id
+                && (entry.free || entry.local || has_budgets)
+            {
+                push(&mut references, &entry.provider_id, &entry.model_id);
+            }
+        }
+        for other_provider in [true, false] {
+            for entry in &entries {
+                if !(entry.free || entry.local) {
+                    continue;
+                }
+                let is_other = entry.provider_id != requested_ref.provider_id;
+                if is_other != other_provider {
+                    continue;
+                }
+                push(&mut references, &entry.provider_id, &entry.model_id);
+            }
+        }
+        if has_budgets {
+            for entry in &entries {
+                if entry.free || entry.local {
+                    continue;
+                }
+                push(&mut references, &entry.provider_id, &entry.model_id);
+            }
+        }
+        references
     }
 
     fn eligible_candidate(&self, req: &ModelRequest, reference: &ModelRef) -> Option<Candidate> {
@@ -2414,11 +2588,18 @@ impl Inner {
             return None;
         }
         if self.breaker_open(reference)
+            || self
+                .provider_open_remaining(&reference.provider_id)
+                .is_some()
             || self.rate_limits.is_daily_exhausted(
                 &reference.provider_id,
                 &reference.model_id,
                 unix_ms(),
             )
+            || self
+                .rate_limits
+                .cooldown_remaining(&reference.provider_id, &reference.model_id, unix_ms())
+                .is_some()
         {
             return None;
         }
@@ -2570,7 +2751,13 @@ impl Inner {
     }
 
     /// Returns `true` when the failure opened the breaker.
-    fn record_failure(&self, reference: &ModelRef, timeout: bool, routing: &RoutingConfig) -> bool {
+    fn record_failure(
+        &self,
+        reference: &ModelRef,
+        timeout: bool,
+        probe: bool,
+        routing: &RoutingConfig,
+    ) -> bool {
         let key = (reference.provider_id.clone(), reference.model_id.clone());
         let mut breakers = self
             .breakers
@@ -2579,7 +2766,7 @@ impl Inner {
         breakers
             .entry(key)
             .or_default()
-            .failure(timeout, monotonic_now(), routing)
+            .failure(timeout, probe, monotonic_now(), routing)
     }
 
     fn record_neutral(&self, reference: &ModelRef, probe: bool) {
@@ -2591,6 +2778,99 @@ impl Inner {
         if let Some(breaker) = breakers.get_mut(&key) {
             breaker.neutral(probe);
         }
+    }
+
+    fn acquire_provider(&self, provider: &ProviderId, routing: &RoutingConfig) -> Permit {
+        let mut breakers = self
+            .provider_breakers
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        breakers
+            .entry(provider.clone())
+            .or_default()
+            .breaker
+            .acquire(monotonic_now(), routing)
+    }
+
+    fn provider_open_remaining(&self, provider: &ProviderId) -> Option<Duration> {
+        let now = monotonic_now();
+        let breakers = self
+            .provider_breakers
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        breakers
+            .get(provider)
+            .and_then(|entry| entry.breaker.open_remaining(now))
+    }
+
+    fn provider_quarantine_error(&self, provider: &ProviderId) -> Option<GatewayError> {
+        self.provider_breakers
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .get(provider)
+            .and_then(|entry| entry.error.clone())
+    }
+
+    fn record_provider_success(&self, provider: &ProviderId, probe: bool, routing: &RoutingConfig) {
+        let mut breakers = self
+            .provider_breakers
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        if let Some(entry) = breakers.get_mut(provider) {
+            entry.breaker.success(probe, monotonic_now(), routing);
+            if probe {
+                entry.error = None;
+            }
+        }
+    }
+
+    fn record_provider_failure(
+        &self,
+        provider: &ProviderId,
+        error: &GatewayError,
+        probe: bool,
+        routing: &RoutingConfig,
+    ) {
+        let now = monotonic_now();
+        let mut breakers = self
+            .provider_breakers
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let entry = breakers.entry(provider.clone()).or_default();
+        entry.error = Some(error.clone());
+        if error.is_immediate_provider_quarantine() {
+            let cooldown = match error {
+                GatewayError::Auth => routing.cooldown.max(AUTH_QUARANTINE_COOLDOWN),
+                _ => routing.cooldown.max(Duration::from_secs(60)),
+            };
+            entry.breaker.force_open(now, cooldown);
+        } else {
+            let _ = entry.breaker.failure(false, probe, now, routing);
+        }
+    }
+
+    fn record_provider_neutral(&self, provider: &ProviderId, probe: bool) {
+        let mut breakers = self
+            .provider_breakers
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        if let Some(entry) = breakers.get_mut(provider) {
+            entry.breaker.neutral(probe);
+        }
+    }
+
+    /// Releases the half-open probe slot when a candidate fails locally before
+    /// any provider attempt (client construction, credential read).
+    fn release_probe_on_early_error(
+        &self,
+        candidate: &Candidate,
+        probe: bool,
+        error: GatewayError,
+    ) -> GatewayError {
+        if probe {
+            self.record_neutral(&candidate.reference, true);
+        }
+        error
     }
 
     fn routing(&self) -> RoutingConfig {
@@ -2728,11 +3008,18 @@ impl Inner {
             return None;
         }
         if self.breaker_open(reference)
+            || self
+                .provider_open_remaining(&reference.provider_id)
+                .is_some()
             || self.rate_limits.is_daily_exhausted(
                 &reference.provider_id,
                 &reference.model_id,
                 unix_ms(),
             )
+            || self
+                .rate_limits
+                .cooldown_remaining(&reference.provider_id, &reference.model_id, unix_ms())
+                .is_some()
         {
             return None;
         }
@@ -3058,7 +3345,7 @@ impl CallContext<'_> {
     /// thi tool sau khi stream kết thúc, song text đã stream thẳng ra UI và
     /// tool-call delta đã được forward nên không thể discard an toàn.
     fn can_failover_after_error(&self, error: &GatewayError) -> bool {
-        !self.emitted_text_tool_or_finish && !self.cancel.is_cancelled() && error.is_transient()
+        !self.emitted_text_tool_or_finish && !self.cancel.is_cancelled() && error.is_failoverable()
     }
 }
 
@@ -3090,6 +3377,12 @@ impl UsageAccumulator {
             self.usage.merge(usage);
         }
     }
+}
+
+#[derive(Default)]
+struct ProviderQuarantine {
+    breaker: Breaker,
+    error: Option<GatewayError>,
 }
 
 #[derive(Default)]
@@ -3148,8 +3441,8 @@ impl Breaker {
 
     fn success(&mut self, probe: bool, now: tokio::time::Instant, routing: &RoutingConfig) {
         self.consecutive_timeouts = 0;
-        self.half_open_in_flight = false;
         if probe {
+            self.half_open_in_flight = false;
             self.open_until = None;
             self.failures.clear();
             return;
@@ -3161,10 +3454,13 @@ impl Breaker {
     fn failure(
         &mut self,
         timeout: bool,
+        probe: bool,
         now: tokio::time::Instant,
         routing: &RoutingConfig,
     ) -> bool {
-        self.half_open_in_flight = false;
+        if probe {
+            self.half_open_in_flight = false;
+        }
         if timeout {
             self.consecutive_timeouts = self.consecutive_timeouts.saturating_add(1);
         } else {
@@ -3179,6 +3475,13 @@ impl Breaker {
             return true;
         }
         false
+    }
+
+    fn force_open(&mut self, now: tokio::time::Instant, cooldown: Duration) {
+        self.open_until = Some(now + cooldown);
+        self.half_open_in_flight = false;
+        self.failures.clear();
+        self.consecutive_timeouts = 0;
     }
 
     fn neutral(&mut self, probe: bool) {
@@ -3400,7 +3703,9 @@ async fn send_probe(request: reqwest::RequestBuilder) -> Result<(), GatewayError
 fn probe_error_code(error: &GatewayError) -> &'static str {
     match error {
         GatewayError::Auth => "auth",
-        GatewayError::RateLimited { .. } | GatewayError::QuotaExceeded { .. } => "rate_limited",
+        GatewayError::AccountQuota { .. }
+        | GatewayError::RateLimited { .. }
+        | GatewayError::QuotaExceeded { .. } => "rate_limited",
         GatewayError::Timeout => "timeout",
         GatewayError::Network(_) => "network",
         GatewayError::Overloaded { .. } | GatewayError::Server { .. } => "server",
@@ -3446,7 +3751,8 @@ fn retry_delay_with_budget(
     cap: Duration,
 ) -> Duration {
     match error {
-        GatewayError::RateLimited { retry_after } => *retry_after,
+        GatewayError::RateLimited { retry_after }
+        | GatewayError::QuotaExceeded { retry_after, .. } => *retry_after,
         GatewayError::Overloaded {
             retry_after: Some(delay),
         } => *delay,
@@ -3504,7 +3810,7 @@ mod tests {
         now: tokio::time::Instant,
     ) {
         for _ in 0..routing.failures {
-            breaker.failure(false, now, routing);
+            breaker.failure(false, false, now, routing);
         }
     }
 
@@ -3525,13 +3831,13 @@ mod tests {
         };
         let now = monotonic_now();
         let mut breaker = Breaker::default();
-        breaker.failure(true, now, &routing);
-        breaker.failure(true, now, &routing);
-        breaker.failure(false, now, &routing);
-        assert!(!breaker.failure(true, now, &routing));
-        assert!(!breaker.failure(true, now, &routing));
+        breaker.failure(true, false, now, &routing);
+        breaker.failure(true, false, now, &routing);
+        breaker.failure(false, false, now, &routing);
+        assert!(!breaker.failure(true, false, now, &routing));
+        assert!(!breaker.failure(true, false, now, &routing));
         assert!(
-            breaker.failure(true, now, &routing),
+            breaker.failure(true, false, now, &routing),
             "the third timeout opens"
         );
         let later = now + routing.cooldown + Duration::from_secs(1);
@@ -3573,7 +3879,7 @@ mod tests {
         let routing = RoutingConfig::default();
         let now = monotonic_now();
         let mut breaker = Breaker::default();
-        breaker.failure(false, now, &routing);
+        breaker.failure(false, false, now, &routing);
         let degraded = breaker.health(now, 1_000, &routing).unwrap();
         assert_eq!(degraded.state, HealthState::Degraded);
         failure_until_open(&mut breaker, &routing, now);
@@ -3664,5 +3970,40 @@ mod tests {
             budget_exemptions: Vec::new(),
         };
         assert_eq!(estimate_input_tokens(&request), 10);
+    }
+
+    #[test]
+    fn retry_delay_with_budget_honours_quota_exceeded_retry_after() {
+        let error = GatewayError::QuotaExceeded {
+            retry_after: Duration::from_secs(42),
+            detail: Box::new(crate::ratelimit::RateLimitNotice::default()),
+        };
+        assert_eq!(
+            retry_delay_with_budget(
+                &error,
+                1,
+                Duration::from_millis(10),
+                Duration::from_millis(20)
+            ),
+            Duration::from_secs(42)
+        );
+    }
+
+    #[test]
+    fn stale_completion_does_not_clear_half_open_probe_flag() {
+        let routing = RoutingConfig::default();
+        let now = monotonic_now();
+        let mut breaker = Breaker::default();
+        failure_until_open(&mut breaker, &routing, now);
+        let later = now + routing.cooldown + Duration::from_secs(1);
+        assert!(matches!(breaker.acquire(later, &routing), Permit::Probe));
+        // A stale completion that does not hold the probe must not admit a
+        // second concurrent probe.
+        breaker.success(false, later, &routing);
+        assert!(matches!(breaker.acquire(later, &routing), Permit::Open(_)));
+        breaker.failure(false, false, later, &routing);
+        assert!(matches!(breaker.acquire(later, &routing), Permit::Open(_)));
+        breaker.success(true, later, &routing);
+        assert!(matches!(breaker.acquire(later, &routing), Permit::Call));
     }
 }

@@ -14,8 +14,9 @@ use futures_util::StreamExt;
 use serde_json::Value;
 use tokio_util::sync::CancellationToken;
 
-use crate::error::GatewayError;
+use crate::error::{GatewayError, classify_wrapped_provider_error};
 use crate::sse::{SseEvent, SseParser};
+use crate::types::{FinishReason, ModelEvent};
 
 /// Timeouts for one streamed provider call: `first_byte` bounds sending the
 /// request and receiving the first non-empty response body chunk, while `idle`
@@ -91,9 +92,12 @@ pub(crate) async fn drive_sse(
     cancel: &CancellationToken,
     on_event: &mut (dyn FnMut(&SseEvent) -> Result<Flow, GatewayError> + Send),
 ) -> Result<(), GatewayError> {
+    const RAW_CAP: usize = 8192;
     let mut chunks = response.bytes_stream();
     let mut parser = SseParser::new();
     let mut events = Vec::new();
+    let mut raw = Vec::new();
+    let mut saw_event = false;
     let mut saw_first_byte = false;
     loop {
         let chunk = if saw_first_byte {
@@ -122,8 +126,13 @@ pub(crate) async fn drive_sse(
         // Any chunk (even an empty frame) ends the first-byte wait, so later
         // waits get a fresh idle window as in the legacy per-chunk timeout.
         saw_first_byte = true;
+        if !saw_event && raw.len() < RAW_CAP {
+            let take = (RAW_CAP - raw.len()).min(chunk.len());
+            raw.extend_from_slice(&chunk[..take]);
+        }
         parser.feed(&chunk, &mut events)?;
         for event in events.drain(..) {
+            saw_event = true;
             if matches!(on_event(&event)?, Flow::Done) {
                 return Ok(());
             }
@@ -131,11 +140,90 @@ pub(crate) async fn drive_sse(
     }
     parser.finish(&mut events)?;
     for event in events.drain(..) {
+        saw_event = true;
         if matches!(on_event(&event)?, Flow::Done) {
             return Ok(());
         }
     }
+    if !saw_event && !raw.is_empty() {
+        return Err(non_sse_200_error(&raw));
+    }
     Ok(())
+}
+
+fn non_sse_200_error(raw: &[u8]) -> GatewayError {
+    if let Ok(text) = std::str::from_utf8(raw)
+        && let Ok(value) = serde_json::from_str::<serde_json::Value>(text.trim())
+        && value.get("error").is_some_and(|error| !error.is_null())
+    {
+        return provider_error(&value);
+    }
+    GatewayError::Network("phản hồi 200 không phải SSE hợp lệ".to_string())
+}
+
+/// Tracks whether a 200 stream delivered user-visible content and holds the
+/// `Finish` event back until it does, so an empty 200 response fails over
+/// instead of counting as success.
+#[derive(Default)]
+pub(crate) struct ContentGuard {
+    saw_content: bool,
+    finish_sent: bool,
+    held_finish: Option<FinishReason>,
+}
+
+impl ContentGuard {
+    pub(crate) fn forward(&mut self, event: ModelEvent, emit: &mut (dyn FnMut(ModelEvent) + Send)) {
+        match &event {
+            ModelEvent::Finish { reason } => {
+                if self.finish_sent {
+                    return;
+                }
+                self.finish_sent = true;
+                if self.saw_content {
+                    emit(event);
+                } else {
+                    self.held_finish = Some(*reason);
+                }
+            }
+            _ => {
+                if matches!(&event, ModelEvent::TextDelta(text) if !text.is_empty())
+                    || matches!(&event, ModelEvent::ToolCallStart { .. })
+                {
+                    self.saw_content = true;
+                }
+                emit(event);
+                if self.saw_content
+                    && let Some(reason) = self.held_finish.take()
+                {
+                    emit(ModelEvent::Finish { reason });
+                }
+            }
+        }
+    }
+
+    /// Ends the stream. Empty responses only pass with a `ContentFilter`
+    /// finish; otherwise they become a transient provider-stream error.
+    pub(crate) fn finish(
+        self,
+        fallback: FinishReason,
+        emit: &mut (dyn FnMut(ModelEvent) + Send),
+    ) -> Result<(), GatewayError> {
+        if self.saw_content {
+            if !self.finish_sent {
+                emit(ModelEvent::Finish { reason: fallback });
+            }
+            return Ok(());
+        }
+        match self.held_finish {
+            Some(FinishReason::ContentFilter) => {
+                emit(ModelEvent::Finish {
+                    reason: FinishReason::ContentFilter,
+                });
+                Ok(())
+            }
+            _ => Err(GatewayError::Server { status: 0 }),
+        }
+    }
 }
 
 pub(crate) fn parse_json(data: &str) -> Result<Value, GatewayError> {
@@ -145,6 +233,9 @@ pub(crate) fn parse_json(data: &str) -> Result<Value, GatewayError> {
 
 /// Maps a provider error payload (Responses/Messages style) to a gateway class.
 pub(crate) fn provider_error(value: &Value) -> GatewayError {
+    if let Some(error) = classify_wrapped_provider_error(None, value) {
+        return error;
+    }
     let error = value.get("error").unwrap_or(value);
     let kind = error
         .get("type")
@@ -153,7 +244,11 @@ pub(crate) fn provider_error(value: &Value) -> GatewayError {
         .and_then(Value::as_str)
         .unwrap_or_default()
         .to_ascii_lowercase();
-    let numeric_code = error.get("code").and_then(Value::as_u64);
+    let numeric_code = error.get("code").and_then(|code| match code {
+        Value::Number(number) => number.as_u64(),
+        Value::String(text) => text.trim().parse::<u64>().ok(),
+        _ => None,
+    });
     let message = error
         .get("message")
         .and_then(Value::as_str)
@@ -176,12 +271,19 @@ pub(crate) fn provider_error(value: &Value) -> GatewayError {
         }
     } else if kind.contains("overloaded") {
         GatewayError::Overloaded { retry_after: None }
-    } else if kind.contains("auth")
+    } else if matches!(numeric_code, Some(401 | 403))
+        || kind.contains("auth")
         || kind.contains("permission")
         || kind.contains("unauthorized")
         || kind.contains("invalid_api_key")
     {
         GatewayError::Auth
+    } else if numeric_code == Some(402)
+        || kind.contains("billing")
+        || kind.contains("insufficient_quota")
+        || kind.contains("insufficient_user_quota")
+    {
+        GatewayError::AccountQuota { status: 402 }
     } else if kind.contains("invalid_request") || kind.contains("invalid_params") {
         GatewayError::Client {
             status: 400,

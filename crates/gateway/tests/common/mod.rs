@@ -142,6 +142,7 @@ async fn chat(
                 chat_text()
             }
         }
+        "429" => rate_limited(60),
         "503" => status(status_code(503)),
         "503-six" => {
             if count < 6 {
@@ -153,9 +154,91 @@ async fn chat(
         "slow-first-byte" => chat_slow_first_byte(Duration::from_millis(160)),
         "slow-first-then-stall" => chat_slow_first_then_stall(Duration::from_millis(160)),
         "401" => status(status_code(401)),
+        "401-then-text" => {
+            if count == 0 {
+                status(status_code(401))
+            } else {
+                chat_text()
+            }
+        }
         "400" => status(status_code(400)),
+        "403-expired" => error_response(
+            403,
+            r#"{"error":{"message":"This API key has expired.","type":"invalid_request_error","code":"api_key_expired"}}"#,
+        ),
+        "403-quota" => error_response(
+            403,
+            r#"{"error":{"message":"Insufficient balance.","code":"insufficient_user_quota"}}"#,
+        ),
+        "402" => error_response(402, r#"{"error":{"message":"Payment required"}}"#),
+        "404-model" => error_response(404, r#"{"error":{"message":"Model does not exist"}}"#),
+        "400-provider-wrapped" => error_response(
+            400,
+            r#"{"error":{"message":"Provider returned error","code":400,"metadata":{"raw":"{\"status\":400,\"title\":\"Bad Request\",\"detail\":\"Function id 'x': DEGRADED function cannot be invoked\"}","provider_name":"NVIDIA"}}}"#,
+        ),
+        "400-needs-tools" => error_response(
+            400,
+            r#"{"error":{"message":"The toolcall model requires a non-empty 'tools' array"}}"#,
+        ),
+        "400-context" => error_response(
+            400,
+            r#"{"error":{"message":"This model's maximum context length is 131072 tokens"}}"#,
+        ),
+        "429-wrapped" => error_response(
+            429,
+            r#"{"error":{"message":"Provider returned error","code":429,"metadata":{"raw":"prime-intellect/intellect-4:free is temporarily rate-limited upstream. Please retry shortly.","provider_name":"OpenRouter"}}}"#,
+        ),
+        "200-error-json" => chat_error_json(),
+        "200-empty" => chat_empty(),
+        "200-finish-no-content" => chat_finish_no_content(),
+        "200-html" => html_200(),
+        "200-tools-only" => chat_tools(),
         _ => status(status_code(404)),
     }
+}
+
+fn error_response(status: u16, body: &'static str) -> Response {
+    Response::builder()
+        .status(status_code(status))
+        .header(header::CONTENT_TYPE, "application/json")
+        .body(Body::from(body))
+        .unwrap()
+}
+
+fn chat_error_json() -> Response {
+    let chunks = vec![
+        sse(&json!({
+            "error": {"code": 502, "message": "Provider returned error"}
+        })),
+        "data: [DONE]\r\n\r\n".to_string(),
+    ];
+    sse_response(sse_body(chunks, Duration::from_millis(1), None))
+}
+
+fn chat_empty() -> Response {
+    sse_response(sse_body(
+        vec!["data: [DONE]\r\n\r\n".to_string()],
+        Duration::from_millis(1),
+        None,
+    ))
+}
+
+fn chat_finish_no_content() -> Response {
+    let chunks = vec![
+        sse(&json!({
+            "choices": [{"index": 0, "delta": {}, "finish_reason": "stop"}]
+        })),
+        "data: [DONE]\r\n\r\n".to_string(),
+    ];
+    sse_response(sse_body(chunks, Duration::from_millis(1), None))
+}
+
+fn html_200() -> Response {
+    Response::builder()
+        .status(StatusCode::OK)
+        .header(header::CONTENT_TYPE, "text/html")
+        .body(Body::from("<html><body>upstream error</body></html>"))
+        .unwrap()
 }
 
 async fn responses(

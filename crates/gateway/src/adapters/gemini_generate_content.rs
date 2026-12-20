@@ -15,7 +15,7 @@ use crate::types::{
     ToolKindIr, ToolSpec, Usage,
 };
 
-use super::{Flow, StreamTimeouts, drive_sse, parse_json, provider_error, send};
+use super::{ContentGuard, Flow, StreamTimeouts, drive_sse, parse_json, provider_error, send};
 
 #[allow(clippy::too_many_arguments)]
 pub(crate) async fn stream(
@@ -40,33 +40,34 @@ pub(crate) async fn stream(
     let first_byte_deadline = tokio::time::Instant::now() + timeouts.first_byte;
     let response = send(builder, first_byte_deadline, timeouts.idle, cancel).await?;
     let first_byte_deadline = timeouts.body_deadline(first_byte_deadline);
+    let mut guard = ContentGuard::default();
     let mut state = GeminiState::default();
-    let mut on_event = |event: &crate::sse::SseEvent| -> Result<Flow, GatewayError> {
-        let data = event.data.trim();
-        if data.is_empty() || data == "[DONE]" {
-            return Ok(Flow::Done);
-        }
-        let value = parse_json(data)?;
-        state.dispatch(&value, &mut *emit)
-    };
-    drive_sse(
-        response,
-        first_byte_deadline,
-        timeouts.idle,
-        cancel,
-        &mut on_event,
-    )
-    .await?;
-    if !state.finish_emitted {
-        emit(ModelEvent::Finish {
-            reason: if state.saw_tool_calls {
-                FinishReason::ToolCalls
-            } else {
-                FinishReason::Other
-            },
-        });
+    {
+        let mut on_event = |event: &crate::sse::SseEvent| -> Result<Flow, GatewayError> {
+            let data = event.data.trim();
+            if data.is_empty() || data == "[DONE]" {
+                return Ok(Flow::Done);
+            }
+            let value = parse_json(data)?;
+            state.dispatch(&value, &mut |event| guard.forward(event, &mut *emit))
+        };
+        drive_sse(
+            response,
+            first_byte_deadline,
+            timeouts.idle,
+            cancel,
+            &mut on_event,
+        )
+        .await?;
     }
-    Ok(())
+    guard.finish(
+        if state.saw_tool_calls {
+            FinishReason::ToolCalls
+        } else {
+            FinishReason::Other
+        },
+        emit,
+    )
 }
 
 #[doc(hidden)]
