@@ -23,6 +23,7 @@ use windagent_agent::{Session, SessionParams};
 use windagent_protocol::v3::{
     ContentBlock, SessionUpdate, SkillSource, SkillStateEntry, SkillsSettings, TurnState,
 };
+use windagent_store::Sha256Hex;
 
 #[cfg(windows)]
 const CREATE_NO_WINDOW: u32 = 0x0800_0000;
@@ -1093,4 +1094,90 @@ async fn activate_bundled_and_profile_skills_return_unwrapped_bodies() {
     assert_eq!(activated[0].2, "bundled/writing-spec/SKILL.md");
     assert_eq!(activated[1].0, "profile-plain");
     assert_eq!(activated[1].1, SkillSource::Profile);
+}
+
+#[tokio::test]
+async fn activate_skill_payload_over_96k_spills_to_cas() {
+    let fixture = fixture(&[("README.md", "workspace\n")]);
+    let ws = fixture.workspace.display_root().to_path_buf();
+    // Control chars JSON-escape 6x: one 32 KiB chunk payload exceeds 96 KiB.
+    let mut body = String::new();
+    for _ in 0..SKILL_CHUNK_BYTES {
+        body.push('\u{1}');
+    }
+    body.push_str("END_OF_BODY");
+    write_skill(
+        &ws.join(".agents").join("skills"),
+        "heavy-escape",
+        &render_skill_markdown("heavy-escape", "Body escapes past 96 KiB", &body),
+    );
+
+    let (session, _sink) = new_session(&fixture, 128_000).await;
+    let gateway = ScriptedGateway::new();
+    gateway.push(tool_calls(&[(
+        "activate_skill",
+        json!({ "name": "heavy-escape" }),
+    )]));
+    gateway.push(text_reply("done"));
+    let turn = session
+        .prompt(prompt_blocks("Activate heavy-escape"), None)
+        .await
+        .expect("prompt");
+    let outcome = session
+        .run_turn(&turn, Arc::new(gateway.clone()))
+        .await
+        .expect("run turn");
+    assert_eq!(outcome.state, TurnState::Completed);
+
+    let tool_results: Vec<(String, bool, Option<_>)> = session
+        .items()
+        .expect("items")
+        .into_iter()
+        .filter_map(|(_, item)| match item {
+            windagent_agent::Item::ToolResult {
+                tool,
+                text,
+                is_error,
+                content_ref,
+                ..
+            } if tool == "activate_skill" => Some((text, is_error, content_ref)),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(tool_results.len(), 1);
+    assert!(!tool_results[0].1, "{}", tool_results[0].0);
+    let text = &tool_results[0].0;
+    assert!(
+        text.len() <= 96 * 1024,
+        "inline phải dưới trần 96 KiB: {} byte",
+        text.len()
+    );
+    assert!(
+        text.starts_with("<untrusted source=\"skill:heavy-escape\">"),
+        "{}",
+        text
+    );
+    assert!(
+        text.contains("[đã cắt; xem content_ref để đọc đầy đủ]"),
+        "phải để lại marker cắt + ref: {}",
+        &text[text.len().saturating_sub(200)..]
+    );
+    let content_ref = tool_results[0]
+        .2
+        .as_ref()
+        .expect("quá 96 KiB phải spill CAS + content_ref");
+    let hash = Sha256Hex::parse(content_ref.as_str()).expect("hash CAS hợp lệ");
+    let stored = String::from_utf8(
+        session
+            .workspace()
+            .objects()
+            .get(&hash)
+            .expect("CAS có bản đầy đủ"),
+    )
+    .expect("utf8");
+    assert!(stored.len() > 96 * 1024);
+    assert!(
+        stored.contains("next_offset"),
+        "bản đầy đủ vẫn giữ phân trang next_offset"
+    );
 }

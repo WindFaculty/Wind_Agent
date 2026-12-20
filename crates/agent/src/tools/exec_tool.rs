@@ -418,6 +418,11 @@ impl Tool for RunCommand {
                             (fallback, original_ref.clone())
                         }
                     };
+                    let dedupe_failures = ctx
+                        .session
+                        .context_policy()
+                        .map(|policy| policy.dedupe_run_errors)
+                        .unwrap_or(true);
                     let shaped = crate::tools::output::shape_output(
                         exit_code,
                         result.status == RunStatus::TimedOut,
@@ -428,6 +433,7 @@ impl Tool for RunCommand {
                         total_bytes,
                         artifact_ref.as_ref().map(|reference| reference.as_str()),
                         shape_limit,
+                        dedupe_failures,
                     );
                     let mut output = shaped.text;
                     output.push_str(&trailing);
@@ -653,6 +659,11 @@ async fn execute_in_vm(
         "; {:.1}s; {total_bytes} byte",
         outcome.duration.as_secs_f64()
     );
+    let dedupe_failures = ctx
+        .session
+        .context_policy()
+        .map(|policy| policy.dedupe_run_errors)
+        .unwrap_or(true);
     let shaped = crate::tools::output::shape_output(
         outcome.exit_code,
         outcome.timed_out,
@@ -663,6 +674,7 @@ async fn execute_in_vm(
         total_bytes,
         artifact_ref.as_ref().map(|reference| reference.as_str()),
         shape_limit,
+        dedupe_failures,
     );
     let mut output = shaped.text;
     output.push_str(&trailing);

@@ -264,6 +264,11 @@ pub struct PromptSnapshot {
     /// Ngữ cảnh company tier (mục tiêu, vai trò nhân viên) của phiên; không
     /// bị ngân sách system lược bỏ.
     pub company_context: Option<String>,
+    /// CT1: trần byte cho `company_context` khi compose (head+tail + marker
+    /// `[company context truncated: N bytes omitted]`); 0 = tắt trần. Mặc
+    /// định [`crate::context::DEFAULT_MAX_COMPANY_CONTEXT_BYTES`] cho test
+    /// dựng snapshot tay không có policy.
+    pub max_company_context_bytes: u64,
     pub memory_segment: Option<String>,
     pub skills_catalog: Option<String>,
     /// Output của [`mode_instructions`] lúc chụp.
@@ -298,7 +303,22 @@ impl PromptSnapshot {
                 segments.push((name, value.to_string()));
             }
         };
-        push_segment("company_context", self.company_context.as_deref());
+        let company_context = self
+            .company_context
+            .as_deref()
+            .map(str::trim)
+            .filter(|text| !text.is_empty())
+            .map(|text| {
+                let max = usize::try_from(self.max_company_context_bytes).unwrap_or(usize::MAX);
+                if max > 0 && text.len() > max {
+                    crate::context::cap_head_tail_bytes(text, max, |omitted| {
+                        format!("[company context truncated: {omitted} bytes omitted]")
+                    })
+                } else {
+                    text.to_string()
+                }
+            });
+        push_segment("company_context", company_context.as_deref());
         let memory = self
             .memory_segment
             .as_deref()
@@ -663,6 +683,7 @@ mod tests {
             model_id: model_id.to_string(),
             workspace_instructions: Some("WS_INSTRUCTIONS_SENTINEL\n".to_string()),
             company_context: None,
+            max_company_context_bytes: crate::context::DEFAULT_MAX_COMPANY_CONTEXT_BYTES,
             memory_segment: Some("## Memory\nMEM_SEG".to_string()),
             skills_catalog: Some("## Skills\nSKILLS_SEG".to_string()),
             mode_instructions: mode_instructions(mode, in_vm, false).map(str::to_string),
@@ -822,5 +843,39 @@ mod tests {
             );
             assert!(!composed.contains("MAP_SEG"), "{mode:?}: {composed}");
         }
+    }
+
+    #[test]
+    fn company_context_cap_is_unchanged_below_and_marks_above() {
+        let mut snapshot = snapshot_for(SessionMode::Normal, "mock-1", false);
+        let company = "## Company\nGoal: ship the thing.";
+        snapshot.company_context = Some(company.to_string());
+        let composed = snapshot.compose();
+        assert!(composed.contains(company), "{composed}");
+        assert!(
+            !composed.contains("company context truncated"),
+            "{composed}"
+        );
+
+        let long = format!("COMPANY_HEAD {} COMPANY_TAIL", "c".repeat(20_000));
+        let mut capped = snapshot.clone();
+        capped.company_context = Some(long.clone());
+        capped.max_company_context_bytes = 1024;
+        let composed = capped.compose();
+        assert!(composed.contains("COMPANY_HEAD"), "{composed}");
+        assert!(composed.contains("COMPANY_TAIL"), "{composed}");
+        assert!(
+            composed.contains("[company context truncated:"),
+            "{composed}"
+        );
+        assert!(composed.contains("bytes omitted]"), "{composed}");
+        assert!(!composed.contains(&long), "phải lược phần giữa");
+        let components = capped.component_bytes();
+        let sum: u64 = components.values().sum();
+        assert_eq!(sum, composed.len() as u64, "{components:?}");
+
+        let mut off = capped.clone();
+        off.max_company_context_bytes = 0;
+        assert!(off.compose().contains(&long), "0 = tắt trần");
     }
 }
