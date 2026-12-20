@@ -13,6 +13,7 @@ use std::time::Duration;
 use futures_util::StreamExt;
 use serde_json::Value;
 use tokio_util::sync::CancellationToken;
+use windagent_protocol::redaction::redact_secrets;
 
 use crate::error::{GatewayError, classify_wrapped_provider_error};
 use crate::sse::{SseEvent, SseParser};
@@ -285,9 +286,10 @@ pub(crate) fn provider_error(value: &Value) -> GatewayError {
     {
         GatewayError::AccountQuota { status: 402 }
     } else if kind.contains("invalid_request") || kind.contains("invalid_params") {
+        let (clean, _) = redact_secrets(&message);
         GatewayError::Client {
             status: 400,
-            body: message,
+            body: clean,
         }
     } else if kind.contains("server") || kind.contains("api_error") {
         GatewayError::Server { status: 500 }

@@ -22,7 +22,8 @@ use serde_json::json;
 use tokio::sync::{Notify, mpsc};
 use tokio_util::sync::CancellationToken;
 use windagent_gateway::{
-    Gateway, GatewayConfig, LoopbackGateway, MemoryCredentials, PlatformCredentials, UsageSource,
+    Gateway, GatewayConfig, GatewayPolicy, LoopbackGateway, MemoryCredentials, PlatformCredentials,
+    UsageSource,
     catalog::ModelCatalogEntry,
     credentials::CredentialSource,
     providers::is_secure_base_url,
@@ -481,6 +482,7 @@ impl HostState {
         )
         .with_ledger(ledger)
         .with_routing(settings.routing.clone())
+        .with_policy(gateway_policy(&settings))
         .with_auto_model(settings.auto_model.clone())
         .with_budgets(settings.budgets.clone())
         .with_price_cache_path(profile_root.cache_dir().join("openrouter-prices.json"))
@@ -1585,6 +1587,54 @@ fn test_index_delay_ms() -> Option<u64> {
         .filter(|ms| *ms > 0)
 }
 
+/// Ánh xạ `HostSettings.routing.policy` sang `GatewayPolicy`; trường vắng mặt
+/// giữ mặc định của gateway.
+fn gateway_policy(settings: &HostSettings) -> GatewayPolicy {
+    let Some(policy) = settings
+        .routing
+        .as_ref()
+        .and_then(|routing| routing.policy.as_ref())
+    else {
+        return GatewayPolicy::default();
+    };
+    let defaults = GatewayPolicy::default();
+    GatewayPolicy {
+        auth_quarantine_cooldown: policy
+            .auth_quarantine_cooldown_s
+            .map_or(defaults.auth_quarantine_cooldown, |seconds| {
+                Duration::from_secs(seconds.get())
+            }),
+        quota_quarantine_cooldown: policy
+            .quota_quarantine_cooldown_s
+            .map_or(defaults.quota_quarantine_cooldown, |seconds| {
+                Duration::from_secs(seconds.get())
+            }),
+        max_derived_candidates: policy
+            .max_derived_candidates
+            .map_or(defaults.max_derived_candidates, |value| {
+                usize::try_from(value.get()).unwrap_or(usize::MAX)
+            }),
+        all_blocked_wait: policy
+            .all_blocked_wait_ms
+            .map_or(defaults.all_blocked_wait, |millis| {
+                Duration::from_millis(millis.get())
+            }),
+        adaptive_pacing: policy.adaptive_pacing.unwrap_or(defaults.adaptive_pacing),
+        pacing_interval: policy
+            .pacing_interval_ms
+            .map_or(defaults.pacing_interval, |millis| {
+                Duration::from_millis(millis.get())
+            }),
+        max_inflight_per_provider: policy
+            .max_inflight_per_provider
+            .map_or(defaults.max_inflight_per_provider, |value| {
+                usize::try_from(value.get()).unwrap_or(usize::MAX)
+            }),
+        quality_guard: policy.quality_guard.unwrap_or(defaults.quality_guard),
+    }
+    .validated()
+}
+
 pub fn default_settings() -> HostSettings {
     HostSettings {
         default_execution: None,
@@ -1986,6 +2036,66 @@ mod tests {
         assert_eq!(civil_date(0), "1970-01-01");
         assert_eq!(civil_date(19_723), "2024-01-01");
         assert_eq!(civil_date(20_818), "2026-12-31");
+    }
+
+    #[test]
+    fn gateway_policy_maps_routing_settings_with_gateway_defaults() {
+        use windagent_protocol::v3::{BreakerSettings, GatewayPolicySettings, RoutingSettings};
+
+        // Không có routing hoặc không có policy: giữ mặc định của gateway.
+        let mut settings = default_settings();
+        assert_eq!(gateway_policy(&settings), GatewayPolicy::default());
+        settings.routing = Some(RoutingSettings {
+            free_first: true,
+            fallback_chain: Vec::new(),
+            breaker: BreakerSettings {
+                failures: SafeU64::new(5),
+                window_s: SafeU64::new(60),
+                cooldown_s: SafeU64::new(60),
+            },
+            policy: None,
+        });
+        assert_eq!(gateway_policy(&settings), GatewayPolicy::default());
+
+        // Policy một phần: trường vắng giữ mặc định, giây/mili giây đổi đúng đơn vị.
+        settings.routing.as_mut().expect("routing").policy = Some(GatewayPolicySettings {
+            auth_quarantine_cooldown_s: Some(SafeU64::new(120)),
+            all_blocked_wait_ms: Some(SafeU64::new(250)),
+            adaptive_pacing: Some(false),
+            pacing_interval_ms: Some(SafeU64::new(75)),
+            max_inflight_per_provider: Some(SafeU64::new(2)),
+            ..GatewayPolicySettings::default()
+        });
+        let policy = gateway_policy(&settings);
+        let defaults = GatewayPolicy::default();
+        assert_eq!(policy.auth_quarantine_cooldown, Duration::from_secs(120));
+        assert_eq!(
+            policy.quota_quarantine_cooldown,
+            defaults.quota_quarantine_cooldown
+        );
+        assert_eq!(
+            policy.max_derived_candidates,
+            defaults.max_derived_candidates
+        );
+        assert_eq!(policy.all_blocked_wait, Duration::from_millis(250));
+        assert!(!policy.adaptive_pacing);
+        assert_eq!(policy.pacing_interval, Duration::from_millis(75));
+        assert_eq!(policy.max_inflight_per_provider, 2);
+        assert!(policy.quality_guard);
+
+        // Giá trị 0 được `validated()` kẹp về miền hợp lệ.
+        settings.routing.as_mut().expect("routing").policy = Some(GatewayPolicySettings {
+            auth_quarantine_cooldown_s: Some(SafeU64::new(0)),
+            quota_quarantine_cooldown_s: Some(SafeU64::new(0)),
+            max_derived_candidates: Some(SafeU64::new(0)),
+            quality_guard: Some(false),
+            ..GatewayPolicySettings::default()
+        });
+        let policy = gateway_policy(&settings);
+        assert_eq!(policy.auth_quarantine_cooldown, Duration::from_millis(1));
+        assert_eq!(policy.quota_quarantine_cooldown, Duration::from_millis(1));
+        assert_eq!(policy.max_derived_candidates, 1);
+        assert!(!policy.quality_guard);
     }
 
     #[test]

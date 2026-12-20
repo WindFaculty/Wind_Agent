@@ -3371,6 +3371,23 @@ export interface ModelRateLimitConfig {
   tpm?: SafeU64;
 }
 /**
+ * Cấu hình policy gateway (định tuyến, cách ly, pacing). Mọi trường vắng mặt
+ * giữ giá trị mặc định của `windagent_gateway::GatewayPolicy`.
+ *
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "GatewayPolicySettings".
+ */
+export interface GatewayPolicySettings {
+  adaptive_pacing?: boolean;
+  all_blocked_wait_ms?: SafeU64;
+  auth_quarantine_cooldown_s?: SafeU64;
+  max_derived_candidates?: SafeU64;
+  max_inflight_per_provider?: SafeU64;
+  pacing_interval_ms?: SafeU64;
+  quality_guard?: boolean;
+  quota_quarantine_cooldown_s?: SafeU64;
+}
+/**
  * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
  * via the `definition` "RoutingSettings".
  */
@@ -3378,6 +3395,7 @@ export interface RoutingSettings {
   breaker: BreakerSettings;
   fallback_chain: ModelRef[];
   free_first: boolean;
+  policy?: GatewayPolicySettings;
 }
 /**
  * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema

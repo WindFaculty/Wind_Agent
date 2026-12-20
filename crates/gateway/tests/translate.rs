@@ -9,12 +9,16 @@
 use std::path::PathBuf;
 
 use serde_json::{Map, Value, json};
-use windagent_gateway::adapters::{anthropic_messages, openai_chat, openai_responses};
+use windagent_gateway::adapters::{
+    anthropic_messages, gemini_generate_content, openai_chat, openai_responses,
+};
 use windagent_gateway::translate::{
-    DecodeContext, Frame, ResponseContext, TranslateError, chat, errors, messages, responses,
+    DecodeContext, DecodedRequest, Frame, ResponseContext, TranslateError, chat, errors, messages,
+    responses,
 };
 use windagent_gateway::{
-    FinishReason, GatewayError, ModelEvent, Provider, ToolKindIr, ToolSpec, Usage,
+    FinishReason, GatewayError, ModelEvent, ModelRequest, Part, Provider, ToolKindIr, ToolSpec,
+    Usage,
 };
 use windagent_protocol::v3::{AuthKind, CallId, ModelId, ModelRef, Protocol, ProviderId};
 
@@ -1222,4 +1226,713 @@ fn chat_body_omits_tools_and_choice_for_tool_choice_none() {
     let body = openai_chat::request_body(&provider(), &decoded.request);
     assert_eq!(body["tool_choice"], "auto");
     assert_eq!(body["tools"][0]["function"]["name"], "get_time");
+}
+
+// ---------------------------------------------------------------------------
+// P6 translation robustness matrix
+// ---------------------------------------------------------------------------
+
+fn robustness_context() -> DecodeContext {
+    DecodeContext {
+        call_id: CallId::new("translate-robust"),
+        model: ModelRef {
+            provider_id: ProviderId::new("translate-test"),
+            model_id: ModelId::new("upstream-model"),
+        },
+        model_alias: "alias".into(),
+    }
+}
+
+fn nested_arguments() -> Value {
+    json!({
+        "truy_vấn": {
+            "món": ["phở", "bánh mì"],
+            "sâu": {"cờ": true}
+        },
+        "giới_hạn": 3
+    })
+}
+
+fn upstream_bodies(request: &ModelRequest) -> [(&'static str, Value); 4] {
+    [
+        ("chat", openai_chat::request_body(&provider(), request)),
+        ("responses", openai_responses::request_body(request)),
+        ("messages", anthropic_messages::request_body(request)),
+        ("gemini", gemini_generate_content::request_body(request)),
+    ]
+}
+
+fn assert_upstreams_contain(request: &ModelRequest, needles: &[&str]) {
+    for (name, body) in upstream_bodies(request) {
+        assert!(body.is_object(), "{name}: thân request phải là object");
+        let encoded = body.to_string();
+        for needle in needles {
+            assert!(
+                encoded.contains(needle),
+                "{name} mất nội dung {needle:?}: {encoded}"
+            );
+        }
+    }
+}
+
+fn assert_decoded_tool_arguments(request: &ModelRequest) {
+    let arguments = request
+        .messages
+        .iter()
+        .flat_map(|message| message.parts.iter())
+        .find_map(|part| match part {
+            Part::ToolCall { arguments_json, .. } => Some(arguments_json),
+            _ => None,
+        })
+        .expect("decoded request phải có tool call");
+    assert_eq!(
+        serde_json::from_str::<Value>(arguments).expect("arguments JSON"),
+        nested_arguments()
+    );
+}
+
+fn encode_stream(protocol: &str, events: &[ModelEvent]) -> Vec<Frame> {
+    let context = ResponseContext {
+        model: "client-model",
+        tools: &[],
+    };
+    match protocol {
+        "chat" => {
+            let mut encoder = chat::StreamEncoder::new(&context);
+            let mut frames = Vec::new();
+            for event in events {
+                frames.extend(encoder.encode(event));
+            }
+            frames.extend(encoder.finish());
+            frames
+        }
+        "messages" => {
+            let mut encoder = messages::StreamEncoder::new(&context);
+            let mut frames = Vec::new();
+            for event in events {
+                frames.extend(encoder.encode(event));
+            }
+            frames.extend(encoder.finish());
+            frames
+        }
+        _ => {
+            let mut encoder = responses::StreamEncoder::new(&context);
+            let mut frames = Vec::new();
+            for event in events {
+                frames.extend(encoder.encode(event));
+            }
+            frames.extend(encoder.finish());
+            frames
+        }
+    }
+}
+
+#[test]
+fn chat_request_matrix_preserves_unicode_empty_and_nested_tool_calls() {
+    let input = json!({
+        "model": "alias",
+        "max_tokens": 128,
+        "messages": [
+            {"role": "system", "content": "Hệ thống 🚀"},
+            {"role": "user", "content": ""},
+            {
+                "role": "user",
+                "content": [
+                    {"type": "text", "text": "Xin chào 👋"},
+                    {"type": "text", "text": ""}
+                ]
+            },
+            {
+                "role": "assistant",
+                "content": "Đang nghĩ",
+                "reasoning_content": "suy nghĩ 🤔",
+                "tool_calls": [{
+                    "id": "call_1",
+                    "type": "function",
+                    "function": {
+                        "name": "tra_cứu",
+                        "arguments": nested_arguments().to_string()
+                    }
+                }]
+            },
+            {"role": "tool", "tool_call_id": "call_1", "content": "kết quả ✅"}
+        ],
+        "tools": [{
+            "type": "function",
+            "function": {
+                "name": "tra_cứu",
+                "description": "Tìm kiếm 🔎",
+                "parameters": {"type": "object", "properties": {"truy_vấn": {"type": "object"}}}
+            }
+        }],
+        "tool_choice": "auto"
+    });
+    let decoded = chat::decode_request(&input, &robustness_context()).expect("chat decode");
+    assert_eq!(decoded.request.system, "Hệ thống 🚀");
+    assert!(decoded.request.messages.iter().any(|message| {
+        message
+            .parts
+            .iter()
+            .any(|part| matches!(part, Part::Text(text) if text == "Xin chào 👋"))
+    }));
+    assert!(decoded.request.messages.iter().any(|message| {
+        message
+            .parts
+            .iter()
+            .any(|part| matches!(part, Part::Reasoning { text, .. } if text == "suy nghĩ 🤔"))
+    }));
+    assert_decoded_tool_arguments(&decoded.request);
+    assert_upstreams_contain(
+        &decoded.request,
+        &[
+            "Hệ thống 🚀",
+            "Xin chào 👋",
+            "tra_cứu",
+            "Tìm kiếm 🔎",
+            "phở",
+            "bánh mì",
+            "kết quả ✅",
+        ],
+    );
+}
+
+#[test]
+fn messages_request_matrix_preserves_unicode_empty_and_nested_tool_calls() {
+    let input = json!({
+        "model": "alias",
+        "max_tokens": 256,
+        "system": [
+            {"type": "text", "text": "Hệ thống 🚀"},
+            {"type": "text", "text": ""}
+        ],
+        "messages": [
+            {
+                "role": "user",
+                "content": [
+                    {"type": "text", "text": "Xin chào 👋"},
+                    {"type": "text", "text": ""}
+                ]
+            },
+            {
+                "role": "assistant",
+                "content": [
+                    {"type": "thinking", "thinking": "suy nghĩ 🤔", "signature": "sig-🤔"},
+                    {"type": "text", "text": "Đang nghĩ"},
+                    {
+                        "type": "tool_use",
+                        "id": "call_1",
+                        "name": "tra_cứu",
+                        "input": nested_arguments()
+                    }
+                ]
+            },
+            {
+                "role": "user",
+                "content": [{
+                    "type": "tool_result",
+                    "tool_use_id": "call_1",
+                    "content": [{"type": "text", "text": "kết quả ✅"}]
+                }]
+            }
+        ],
+        "tools": [{
+            "name": "tra_cứu",
+            "description": "Tìm kiếm 🔎",
+            "input_schema": {"type": "object", "properties": {"truy_vấn": {"type": "object"}}}
+        }],
+        "tool_choice": {"type": "auto"}
+    });
+    let decoded = messages::decode_request(&input, &robustness_context()).expect("messages decode");
+    assert_eq!(decoded.request.system, "Hệ thống 🚀");
+    assert!(decoded.request.messages.iter().any(|message| {
+        message.parts.iter().any(|part| {
+            matches!(
+                part,
+                Part::Reasoning {
+                    text,
+                    signature: Some(signature)
+                } if text == "suy nghĩ 🤔" && signature == "sig-🤔"
+            )
+        })
+    }));
+    assert_decoded_tool_arguments(&decoded.request);
+    assert_upstreams_contain(
+        &decoded.request,
+        &[
+            "Hệ thống 🚀",
+            "Xin chào 👋",
+            "tra_cứu",
+            "Tìm kiếm 🔎",
+            "phở",
+            "bánh mì",
+            "kết quả ✅",
+        ],
+    );
+    let messages_body = anthropic_messages::request_body(&decoded.request).to_string();
+    assert!(messages_body.contains("suy nghĩ 🤔"), "{messages_body}");
+    assert!(messages_body.contains("sig-🤔"), "{messages_body}");
+}
+
+#[test]
+fn responses_request_matrix_preserves_unicode_empty_and_nested_tool_calls() {
+    let input = json!({
+        "model": "alias",
+        "max_output_tokens": 256,
+        "instructions": "Hệ thống 🚀",
+        "input": [
+            {
+                "role": "user",
+                "content": [
+                    {"type": "input_text", "text": "Xin chào 👋"},
+                    {"type": "input_text", "text": ""}
+                ]
+            },
+            {"type": "reasoning", "summary": [{"type": "summary_text", "text": "suy nghĩ 🤔"}]},
+            {
+                "role": "assistant",
+                "content": [{"type": "output_text", "text": "Đang nghĩ"}]
+            },
+            {
+                "type": "function_call",
+                "call_id": "call_1",
+                "name": "tra_cứu",
+                "arguments": nested_arguments().to_string()
+            },
+            {
+                "type": "function_call_output",
+                "call_id": "call_1",
+                "output": "kết quả ✅"
+            }
+        ],
+        "tools": [{
+            "type": "function",
+            "name": "tra_cứu",
+            "description": "Tìm kiếm 🔎",
+            "parameters": {"type": "object", "properties": {"truy_vấn": {"type": "object"}}}
+        }],
+        "tool_choice": "auto"
+    });
+    let decoded =
+        responses::decode_request(&input, &robustness_context()).expect("responses decode");
+    assert_eq!(decoded.request.system, "Hệ thống 🚀");
+    assert!(decoded.request.messages.iter().any(|message| {
+        message
+            .parts
+            .iter()
+            .any(|part| matches!(part, Part::Reasoning { text, .. } if text == "suy nghĩ 🤔"))
+    }));
+    assert_decoded_tool_arguments(&decoded.request);
+    assert_upstreams_contain(
+        &decoded.request,
+        &[
+            "Hệ thống 🚀",
+            "Xin chào 👋",
+            "tra_cứu",
+            "Tìm kiếm 🔎",
+            "phở",
+            "bánh mì",
+            "kết quả ✅",
+        ],
+    );
+}
+
+#[test]
+fn empty_string_content_requests_decode_without_panicking_for_all_clients() {
+    let cases: [(&str, Value); 3] = [
+        (
+            "chat",
+            json!({
+                "model": "alias",
+                "messages": [
+                    {"role": "user", "content": ""},
+                    {"role": "user", "content": [{"type": "text", "text": ""}]}
+                ]
+            }),
+        ),
+        (
+            "messages",
+            json!({
+                "model": "alias",
+                "system": "",
+                "messages": [
+                    {"role": "user", "content": ""},
+                    {"role": "user", "content": [{"type": "text", "text": ""}]}
+                ]
+            }),
+        ),
+        (
+            "responses",
+            json!({
+                "model": "alias",
+                "instructions": "",
+                "input": "",
+                "tools": []
+            }),
+        ),
+    ];
+    for (name, input) in cases {
+        let decoded = match name {
+            "chat" => chat::decode_request(&input, &robustness_context()),
+            "messages" => messages::decode_request(&input, &robustness_context()),
+            _ => responses::decode_request(&input, &robustness_context()),
+        }
+        .unwrap_or_else(|error| panic!("{name}: {error}"));
+        assert!(decoded.request.system.is_empty(), "{name}");
+        for (target, body) in upstream_bodies(&decoded.request) {
+            assert!(body.is_object(), "{name} -> {target}: {body}");
+        }
+    }
+}
+
+const LARGE_INPUT: u64 = 9_007_199_254_740_993;
+const LARGE_OUTPUT: u64 = 123_456_789_012_345;
+
+fn special_events() -> Vec<ModelEvent> {
+    let arguments = nested_arguments().to_string();
+    let split = arguments.len() / 2;
+    vec![
+        ModelEvent::Started {
+            provider_request_id: Some("up-vi".into()),
+            model_actual: Some("upstream-model".into()),
+        },
+        ModelEvent::ReasoningDelta {
+            text: "suy nghĩ 🤔".into(),
+            signature: Some("sig-🤔".into()),
+        },
+        ModelEvent::TextDelta("Xin chào ".into()),
+        ModelEvent::TextDelta("đây là câu trả lời 😀".into()),
+        ModelEvent::ToolCallStart {
+            index: 7,
+            id: "call_1".into(),
+            name: "tra_cứu".into(),
+        },
+        ModelEvent::ToolCallArgsDelta {
+            index: 7,
+            delta: arguments[..split].to_string(),
+        },
+        ModelEvent::ToolCallArgsDelta {
+            index: 7,
+            delta: arguments[split..].to_string(),
+        },
+        ModelEvent::Usage(Usage {
+            input: LARGE_INPUT,
+            output: LARGE_OUTPUT,
+            reasoning: Some(7),
+            cache_read: Some(1),
+            cache_write: Some(2),
+        }),
+        ModelEvent::Finish {
+            reason: FinishReason::Stop,
+        },
+    ]
+}
+
+#[test]
+fn response_matrix_preserves_unicode_tool_calls_reasoning_and_large_usage() {
+    let events = special_events();
+    let context = ResponseContext {
+        model: "client-model",
+        tools: &[],
+    };
+
+    let chat_response = chat::encode_response(&context, &events);
+    let message = &chat_response["choices"][0]["message"];
+    assert_eq!(message["content"], "Xin chào đây là câu trả lời 😀");
+    assert_eq!(message["reasoning_content"], "suy nghĩ 🤔");
+    assert_eq!(message["tool_calls"][0]["function"]["name"], "tra_cứu");
+    let chat_args: Value = serde_json::from_str(
+        message["tool_calls"][0]["function"]["arguments"]
+            .as_str()
+            .expect("chat arguments string"),
+    )
+    .expect("chat arguments JSON");
+    assert_eq!(chat_args, nested_arguments());
+    assert_eq!(chat_response["choices"][0]["finish_reason"], "tool_calls");
+    assert_eq!(
+        chat_response["usage"]["prompt_tokens"].as_u64(),
+        Some(LARGE_INPUT)
+    );
+    assert_eq!(
+        chat_response["usage"]["completion_tokens"].as_u64(),
+        Some(LARGE_OUTPUT)
+    );
+
+    let messages_response = messages::encode_response(&context, &events);
+    let content = messages_response["content"]
+        .as_array()
+        .expect("messages content");
+    assert_eq!(content[0]["type"], "thinking");
+    assert_eq!(content[0]["thinking"], "suy nghĩ 🤔");
+    assert_eq!(content[0]["signature"], "sig-🤔");
+    assert_eq!(content[1]["type"], "text");
+    assert_eq!(content[1]["text"], "Xin chào đây là câu trả lời 😀");
+    assert_eq!(content[2]["type"], "tool_use");
+    assert_eq!(content[2]["name"], "tra_cứu");
+    assert_eq!(content[2]["input"], nested_arguments());
+    assert_eq!(messages_response["stop_reason"], "tool_use");
+    assert_eq!(
+        messages_response["usage"]["input_tokens"].as_u64(),
+        Some(LARGE_INPUT)
+    );
+    assert_eq!(
+        messages_response["usage"]["output_tokens"].as_u64(),
+        Some(LARGE_OUTPUT)
+    );
+
+    let responses_response = responses::encode_response(&context, &events);
+    let output = responses_response["output"]
+        .as_array()
+        .expect("responses output");
+    assert_eq!(output[0]["type"], "reasoning");
+    assert_eq!(output[0]["summary"][0]["text"], "suy nghĩ 🤔");
+    assert_eq!(output[1]["type"], "message");
+    assert_eq!(
+        output[1]["content"][0]["text"],
+        "Xin chào đây là câu trả lời 😀"
+    );
+    assert_eq!(output[2]["type"], "function_call");
+    assert_eq!(output[2]["name"], "tra_cứu");
+    let responses_args: Value = serde_json::from_str(
+        output[2]["arguments"]
+            .as_str()
+            .expect("responses arguments"),
+    )
+    .expect("responses arguments JSON");
+    assert_eq!(responses_args, nested_arguments());
+    assert_eq!(
+        responses_response["usage"]["input_tokens"].as_u64(),
+        Some(LARGE_INPUT)
+    );
+    assert_eq!(
+        responses_response["usage"]["output_tokens"].as_u64(),
+        Some(LARGE_OUTPUT)
+    );
+}
+
+#[test]
+fn response_stream_matrix_preserves_unicode_reasoning_tools_and_large_usage() {
+    let events = special_events();
+    let chat_trip = decode_chat_frames(&encode_stream("chat", &events));
+    assert_eq!(chat_trip.text, "Xin chào đây là câu trả lời 😀");
+    assert_eq!(chat_trip.reasoning, "suy nghĩ 🤔");
+    assert_eq!(chat_trip.tool_name, "tra_cứu");
+    assert_eq!(
+        serde_json::from_str::<Value>(&chat_trip.tool_arguments).expect("chat trip args"),
+        nested_arguments()
+    );
+    assert_eq!(chat_trip.usage.input, LARGE_INPUT);
+    assert_eq!(chat_trip.usage.output, LARGE_OUTPUT);
+    assert_eq!(chat_trip.finish, Some(FinishReason::ToolCalls));
+
+    let messages_trip = decode_messages_frames(&encode_stream("messages", &events));
+    assert_eq!(messages_trip.text, "Xin chào đây là câu trả lời 😀");
+    assert_eq!(messages_trip.reasoning, "suy nghĩ 🤔");
+    assert_eq!(messages_trip.reasoning_signature.as_deref(), Some("sig-🤔"));
+    assert_eq!(messages_trip.tool_name, "tra_cứu");
+    assert_eq!(
+        serde_json::from_str::<Value>(&messages_trip.tool_arguments).expect("messages trip args"),
+        nested_arguments()
+    );
+    assert_eq!(messages_trip.usage.input, LARGE_INPUT);
+    assert_eq!(messages_trip.usage.output, LARGE_OUTPUT);
+    assert_eq!(messages_trip.finish, Some(FinishReason::ToolCalls));
+
+    let responses_trip = decode_responses_frames(&encode_stream("responses", &events));
+    assert_eq!(responses_trip.text, "Xin chào đây là câu trả lời 😀");
+    assert_eq!(responses_trip.reasoning, "suy nghĩ 🤔");
+    assert_eq!(responses_trip.tool_name, "tra_cứu");
+    assert_eq!(
+        serde_json::from_str::<Value>(&responses_trip.tool_arguments).expect("responses trip args"),
+        nested_arguments()
+    );
+    assert_eq!(responses_trip.usage.input, LARGE_INPUT);
+    assert_eq!(responses_trip.usage.output, LARGE_OUTPUT);
+    assert_eq!(responses_trip.finish, Some(FinishReason::Stop));
+}
+
+#[test]
+fn stream_encoders_preserve_arguments_split_across_many_unicode_chunks() {
+    let arguments = "{\"câu\":\"Xin chào 😀\",\"mảng\":[\"một\",\"hai\"],\"cờ\":true}";
+    let expected: Value = serde_json::from_str(arguments).expect("expected args");
+    let deltas: Vec<String> = arguments
+        .chars()
+        .collect::<Vec<_>>()
+        .chunks(3)
+        .map(|chunk| chunk.iter().collect())
+        .collect();
+    assert!(deltas.len() > 8, "arguments phải bị chia thành nhiều chunk");
+    let mut events = vec![
+        ModelEvent::TextDelta("Xin chào 😀".into()),
+        ModelEvent::ReasoningDelta {
+            text: "nghĩ 🤔".into(),
+            signature: Some("sig".into()),
+        },
+        ModelEvent::ToolCallStart {
+            index: 2,
+            id: "call_split".into(),
+            name: "tra_cứu".into(),
+        },
+    ];
+    for delta in deltas {
+        events.push(ModelEvent::ToolCallArgsDelta { index: 2, delta });
+    }
+    events.push(ModelEvent::Finish {
+        reason: FinishReason::ToolCalls,
+    });
+
+    let chat_trip = decode_chat_frames(&encode_stream("chat", &events));
+    assert_eq!(chat_trip.text, "Xin chào 😀");
+    assert_eq!(chat_trip.tool_arguments, arguments);
+    assert_eq!(
+        serde_json::from_str::<Value>(&chat_trip.tool_arguments).expect("chat split args"),
+        expected
+    );
+
+    let messages_trip = decode_messages_frames(&encode_stream("messages", &events));
+    assert_eq!(messages_trip.text, "Xin chào 😀");
+    assert_eq!(messages_trip.reasoning, "nghĩ 🤔");
+    assert_eq!(messages_trip.tool_arguments, arguments);
+    assert_eq!(
+        serde_json::from_str::<Value>(&messages_trip.tool_arguments).expect("messages split args"),
+        expected
+    );
+
+    let responses_trip = decode_responses_frames(&encode_stream("responses", &events));
+    assert_eq!(responses_trip.text, "Xin chào 😀");
+    assert_eq!(responses_trip.reasoning, "nghĩ 🤔");
+    assert_eq!(responses_trip.tool_arguments, arguments);
+    assert_eq!(
+        serde_json::from_str::<Value>(&responses_trip.tool_arguments)
+            .expect("responses split args"),
+        expected
+    );
+}
+
+#[test]
+fn invalid_json_and_malformed_bodies_return_typed_errors_for_all_decoders() {
+    assert!(
+        serde_json::from_str::<Value>("{không phải json").is_err(),
+        "serde phải từ chối JSON hỏng"
+    );
+    let context = robustness_context();
+    type Decoder = fn(&Value, &DecodeContext) -> Result<DecodedRequest, TranslateError>;
+    let decoders: [Decoder; 3] = [
+        chat::decode_request,
+        messages::decode_request,
+        responses::decode_request,
+    ];
+    for decode in decoders {
+        for bad in [json!([1, 2, 3]), json!("chuỗi"), json!(null), json!(true)] {
+            let error = decode(&bad, &context).expect_err("body không phải object phải lỗi");
+            assert!(
+                matches!(error, TranslateError::Invalid { field: "body", .. }),
+                "phải là lỗi typed: {error:?}"
+            );
+            assert!(error.to_string().contains("invalid"));
+        }
+        for malformed in [
+            json!({"messages": "nope", "tools": 123, "input": 5}),
+            json!({"messages": [{"role": "user", "content": [{"type": "text", "text": 5}]}]}),
+            json!({"messages": [{"role": "assistant", "tool_calls": [{"function": {}}]}]}),
+            json!({"input": [{"type": "function_call", "call_id": 7, "arguments": null}], "tools": [{"type": "function", "name": 9}]}),
+        ] {
+            let outcome = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                decode(&malformed, &context)
+            }));
+            assert!(outcome.is_ok(), "decoder panic trên {malformed}");
+            if let Ok(Err(error)) = outcome {
+                assert!(matches!(error, TranslateError::Invalid { .. }), "{error:?}");
+            }
+        }
+    }
+}
+
+#[test]
+fn usage_total_saturates_instead_of_overflowing_in_chat_and_responses() {
+    let events = vec![
+        ModelEvent::TextDelta("x".into()),
+        ModelEvent::Usage(Usage {
+            input: u64::MAX,
+            output: 10,
+            reasoning: None,
+            cache_read: None,
+            cache_write: None,
+        }),
+        ModelEvent::Finish {
+            reason: FinishReason::Stop,
+        },
+    ];
+    let context = ResponseContext {
+        model: "m",
+        tools: &[],
+    };
+    let chat_response = chat::encode_response(&context, &events);
+    assert_eq!(
+        chat_response["usage"]["total_tokens"].as_u64(),
+        Some(u64::MAX)
+    );
+    let responses_response = responses::encode_response(&context, &events);
+    assert_eq!(
+        responses_response["usage"]["total_tokens"].as_u64(),
+        Some(u64::MAX)
+    );
+    let messages_response = messages::encode_response(&context, &events);
+    assert_eq!(
+        messages_response["usage"]["input_tokens"].as_u64(),
+        Some(u64::MAX)
+    );
+    assert_eq!(
+        messages_response["usage"]["output_tokens"].as_u64(),
+        Some(10)
+    );
+
+    let chat_stream = encode_stream("chat", &events);
+    let chat_total = chat_stream.iter().find_map(|frame| match frame {
+        Frame::Data { data, .. } => data.pointer("/usage/total_tokens").and_then(Value::as_u64),
+        Frame::Done => None,
+    });
+    assert_eq!(chat_total, Some(u64::MAX));
+    let responses_stream = encode_stream("responses", &events);
+    let responses_total = responses_stream.iter().find_map(|frame| match frame {
+        Frame::Data { data, .. } => data
+            .pointer("/response/usage/total_tokens")
+            .and_then(Value::as_u64),
+        Frame::Done => None,
+    });
+    assert_eq!(responses_total, Some(u64::MAX));
+    let messages_stream = encode_stream("messages", &events);
+    let messages_input = messages_stream.iter().find_map(|frame| match frame {
+        Frame::Data { data, .. } => data.pointer("/usage/input_tokens").and_then(Value::as_u64),
+        Frame::Done => None,
+    });
+    assert_eq!(messages_input, Some(u64::MAX));
+}
+
+#[test]
+fn empty_response_events_encode_without_panicking_for_all_clients() {
+    let events = vec![
+        ModelEvent::Started {
+            provider_request_id: Some("empty".into()),
+            model_actual: Some("m".into()),
+        },
+        ModelEvent::Usage(Usage::default()),
+        ModelEvent::Finish {
+            reason: FinishReason::Stop,
+        },
+    ];
+    let context = ResponseContext {
+        model: "m",
+        tools: &[],
+    };
+    let chat_response = chat::encode_response(&context, &events);
+    assert_eq!(chat_response["choices"][0]["message"]["content"], "");
+    assert_eq!(chat_response["choices"][0]["finish_reason"], "stop");
+    let messages_response = messages::encode_response(&context, &events);
+    assert_eq!(messages_response["content"], json!([]));
+    let responses_response = responses::encode_response(&context, &events);
+    assert_eq!(responses_response["output"], json!([]));
+    for protocol in ["chat", "messages", "responses"] {
+        let frames = encode_stream(protocol, &events);
+        assert!(!frames.is_empty(), "{protocol}");
+    }
 }

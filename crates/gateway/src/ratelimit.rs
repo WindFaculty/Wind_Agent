@@ -598,6 +598,15 @@ struct TrackerState {
     next_sample_id: u64,
 }
 
+/// Persisted per-model rate-limit state for diagnostics (no token data).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RateLimitDiagnostic {
+    pub provider_id: ProviderId,
+    pub model_id: ModelId,
+    pub cooldown_remaining_ms: Option<u64>,
+    pub daily_exhausted: bool,
+}
+
 /// Thread-safe per-model rate-limit tracker with optional JSON persistence.
 pub struct RateLimitTracker {
     path: Option<PathBuf>,
@@ -975,6 +984,36 @@ impl RateLimitTracker {
             .and_then(|entry| entry.cooldown_until_ms)
             .filter(|until| *until > now_ms)
             .map(|until| Duration::from_millis(until - now_ms))
+    }
+
+    /// Read-only diagnostics for every persisted model entry, without creating
+    /// new entries: active 429 cooldown remaining and Pacific-day exhaustion.
+    #[must_use]
+    pub fn diagnostics(&self, now_ms: u64) -> Vec<RateLimitDiagnostic> {
+        let day_key = pacific_day_key(now_ms);
+        let state = self
+            .state
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        state
+            .persisted
+            .iter()
+            .filter_map(|(key, entry)| {
+                let (provider, model) = key.split_once("::")?;
+                let cooldown_remaining_ms = entry
+                    .cooldown_until_ms
+                    .filter(|until| *until > now_ms)
+                    .map(|until| until - now_ms);
+                let daily_exhausted = entry.zero_quota
+                    || entry.daily_exhausted_day.as_deref() == Some(day_key.as_str());
+                Some(RateLimitDiagnostic {
+                    provider_id: ProviderId::from(provider),
+                    model_id: ModelId::from(model),
+                    cooldown_remaining_ms,
+                    daily_exhausted,
+                })
+            })
+            .collect()
     }
 
     /// Returns the live rate-limit snapshot for one model. Always returns `Some`

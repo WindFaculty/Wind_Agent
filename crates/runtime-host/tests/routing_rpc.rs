@@ -516,3 +516,31 @@ fn usage_calls_lists_recent_api_calls_and_error_details() {
 
     assert_eq!(host.shutdown().code(), Some(0));
 }
+
+#[test]
+fn gateway_diagnostics_and_clear_quarantine_rpc() {
+    let profile = ProfileFixture::new();
+    let mut host = HostProcess::spawn(&profile);
+    host.initialize();
+
+    let diagnostics = host.request("gateway/diagnostics", json!({}));
+    assert!(diagnostics.get("error").is_none(), "{diagnostics}");
+    let result = &diagnostics["result"];
+    assert!(result["policy"].get("max_derived_candidates").is_some());
+    assert!(result["counters"].get("calls_total").is_some());
+    assert!(result["models"].is_array(), "{diagnostics}");
+    assert!(result["providers"].is_array(), "{diagnostics}");
+    assert!(result["rate_limits"].is_array(), "{diagnostics}");
+    assert!(result["recent_events"].is_array(), "{diagnostics}");
+
+    let cleared = host.request("gateway/clear_quarantine", json!({ "provider_id": "mock" }));
+    assert_eq!(cleared["result"]["cleared"], true, "{cleared}");
+    let idempotent = host.request(
+        "gateway/clear_quarantine",
+        json!({ "provider_id": "unknown-provider" }),
+    );
+    assert_eq!(idempotent["result"]["cleared"], true, "{idempotent}");
+    let bad = host.request("gateway/clear_quarantine", json!({}));
+    assert!(bad.get("error").is_some(), "{bad}");
+    assert_eq!(host.shutdown().code(), Some(0));
+}

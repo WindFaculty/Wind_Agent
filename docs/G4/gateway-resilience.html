@@ -1,0 +1,401 @@
+<!doctype html>
+<html lang="vi">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="winddoc:id" content="DOC-G4-011">
+  <meta name="winddoc:type" content="design">
+  <meta name="winddoc:status" content="in-review">
+  <meta name="winddoc:owner" content="project-owner">
+  <meta name="winddoc:revision" content="1">
+  <title>Chống lỗi và tự chuyển provider · Tài liệu WindAgent V2</title>
+  <link rel="stylesheet" href="../assets/docs.css">
+</head>
+<body>
+  <a class="skip" href="#content">Chuyển đến nội dung chính</a>
+  <header class="topbar">
+    <a class="brand" href="../index.html"><span class="brand-mark" aria-hidden="true">W</span>WindAgent V2<small>Docs</small></a>
+    <!-- winddoc:sync crumbs -->
+    <nav class="crumbs" aria-label="Vị trí trang">
+      <ol>
+        <li><a href="../index.html">Tài liệu</a></li>
+        <li><a href="index.html">G4 · Kiến trúc M2</a></li>
+        <li aria-current="page">Chống lỗi và tự chuyển provider</li>
+      </ol>
+    </nav>
+    <!-- /winddoc:sync crumbs -->
+    <a class="menu-link" href="#site-nav">Danh mục</a>
+  </header>
+  <div class="shell">
+    <!-- winddoc:sync nav -->
+    <nav id="site-nav" class="site-nav" aria-label="Danh mục tài liệu">
+      <h2>Bắt đầu</h2>
+      <ul>
+        <li><a href="../index.html">Trang chủ tài liệu</a></li>
+        <li><a href="../../README.html">Giới thiệu dự án</a></li>
+        <li><a href="../guides/getting-started.html">Cài đặt và chạy Dev</a></li>
+        <li><a href="../guides/build-and-release.html">Kiểm tra, build và cài đặt</a></li>
+        <li><a href="../guides/troubleshooting.html">Tra lỗi runtime probe</a></li>
+      </ul>
+      <h2>Bản đồ dự án</h2>
+      <ul>
+        <li><a href="../atlas/index.html">Tổng quan bằng sơ đồ</a></li>
+        <li><a href="../atlas/architecture.html">Kiến trúc qua sơ đồ</a></li>
+        <li><a href="../atlas/flows.html">Luồng chạy từng bước</a></li>
+        <li><a href="../atlas/traceability.html">Truy vết yêu cầu</a></li>
+        <li><a href="../atlas/tools.html">Bản tương tác và video</a></li>
+      </ul>
+      <h2>G0 · Nền tảng</h2>
+      <ul>
+        <li><a href="../G0/plan.html">Kế hoạch G0</a></li>
+        <li><a href="../G0/environment.html">Môi trường kiểm thử</a></li>
+        <li><a href="../G0/test-plan.html">Kế hoạch kiểm thử</a></li>
+        <li><a href="../G0/test-report.html">Kết quả kiểm thử</a></li>
+        <li><a href="../G0/implementation-report.html">Báo cáo triển khai</a></li>
+        <li><a href="../G0/gate.html">Quyết định exit gate</a></li>
+      </ul>
+      <h2>G1 · Kiến trúc</h2>
+      <ul>
+        <li><a href="../G1/index.html">Tổng quan G1</a></li>
+        <li><a href="../G1/system-architecture.html">Kiến trúc hệ thống</a></li>
+        <li><a href="../G1/module-charters.html">Charter 7 module</a></li>
+        <li><a href="../G1/contracts-and-ipc.html">Hợp đồng IPC và sự kiện</a></li>
+        <li><a href="../G1/security-and-requirements.html">Yêu cầu và bảo mật</a></li>
+      </ul>
+      <h2>G2 · Vertical slice</h2>
+      <ul>
+        <li><a href="../G2/implementation-report.html">Báo cáo triển khai G2</a></li>
+      </ul>
+      <h2>Sản phẩm</h2>
+      <ul>
+        <li><a href="../product/agent-workbench.html">Ứng dụng lập trình đa model</a></li>
+      </ul>
+      <h2>G3 · Kiến trúc M1</h2>
+      <ul>
+        <li><a href="../G3/index.html">Tổng quan kiến trúc M1</a></li>
+        <li><a href="../G3/system-architecture.html">Kiến trúc hệ thống M1</a></li>
+        <li><a href="../G3/modules.html">Crate và module M1</a></li>
+        <li><a href="../G3/protocol-v3.html">Protocol v3</a></li>
+        <li><a href="../G3/agent-runtime.html">Agent runtime</a></li>
+        <li><a href="../G3/workspace-and-storage.html">Workspace Engine và lưu trữ</a></li>
+        <li><a href="../G3/model-gateway.html">Model gateway</a></li>
+        <li><a href="../G3/desktop-ui.html">Giao diện desktop</a></li>
+        <li><a href="../G3/security.html">Bảo mật và quyền M1</a></li>
+        <li><a href="../G3/implementation-plan.html">Kế hoạch triển khai M1</a></li>
+        <li><a href="../G3/implementation-report.html">Báo cáo triển khai M1</a></li>
+        <li><a href="../G3/oss-research.html">Nghiên cứu OSS và câu hỏi</a></li>
+        <li><a href="../G3/poc-results.html">Kết quả PoC</a></li>
+      </ul>
+      <h2>G4 · Kiến trúc M2</h2>
+      <ul>
+        <li><a href="index.html">Tổng quan kiến trúc M2</a></li>
+        <li><a href="oss-research.html">Nghiên cứu OSS và câu hỏi M2</a></li>
+        <li><a href="poc-results.html">Kết quả PoC M2</a></li>
+        <li><a href="protocol-v3-m2.html">Bổ sung giao thức v3</a></li>
+        <li><a href="model-gateway-m2.html">Model gateway M2</a></li>
+        <li><a href="gateway-resilience.html" aria-current="page">Chống lỗi và tự chuyển provider</a></li>
+        <li><a href="web-and-browser.html">Web search và trình duyệt</a></li>
+        <li><a href="sandbox-m2.html">Sandbox và bảo mật M2</a></li>
+        <li><a href="desktop-ui-m2.html">Giao diện desktop M2</a></li>
+        <li><a href="implementation-plan.html">Kế hoạch triển khai M2</a></li>
+        <li><a href="implementation-report.html">Báo cáo triển khai M2</a></li>
+      </ul>
+      <h2>G5 · Kiến trúc M3</h2>
+      <ul>
+        <li><a href="../G5/index.html">Tổng quan kiến trúc M3a</a></li>
+        <li><a href="../G5/oss-research.html">Nghiên cứu thị trường, OSS và câu hỏi M3</a></li>
+        <li><a href="../G5/poc-results.html">Kết quả PoC M3a</a></li>
+        <li><a href="../G5/protocol-v3-m3a.html">Bổ sung giao thức v3 cho M3a</a></li>
+        <li><a href="../G5/extensions-m3a.html">Tiến trình, skills, MCP và hooks</a></li>
+        <li><a href="../G5/agent-quality-m3a.html">Plan, memory, LSP và checkpoint</a></li>
+        <li><a href="../G5/security-m3a.html">Bảo mật M3a</a></li>
+        <li><a href="../G5/desktop-ui-m3a.html">Giao diện desktop M3a</a></li>
+        <li><a href="../G5/baseline-swebench.html">Baseline benchmark giữ năng lực</a></li>
+        <li><a href="../G5/implementation-plan.html">Kế hoạch triển khai M3a</a></li>
+        <li><a href="../G5/implementation-report.html">Báo cáo triển khai M3a</a></li>
+        <li><a href="../G5/manager-m3b.html">Agent manager, lịch chạy và ACP (M3b)</a></li>
+        <li><a href="../G5/security-ui-m3b.html">Bảo mật và giao diện M3b</a></li>
+        <li><a href="../G5/implementation-plan-m3b.html">Kế hoạch triển khai M3b</a></li>
+        <li><a href="../G5/implementation-report-m3b.html">Báo cáo triển khai M3b</a></li>
+      </ul>
+      <h2>G6 · Máy ảo agent</h2>
+      <ul>
+        <li><a href="../G6/vm-poc-plan.html">Kế hoạch PoC máy ảo agent (NVX)</a></li>
+        <li><a href="../G6/poc-results.html">Kết quả PoC máy ảo agent</a></li>
+        <li><a href="../G6/agent-in-vm-plan.html">Kế hoạch áp dụng agent trong máy ảo</a></li>
+        <li><a href="../G6/implementation-report.html">Báo cáo triển khai máy ảo agent (V1–V5)</a></li>
+        <li><a href="../G6/hotplug-display-report.html">Báo cáo cắm nóng tài nguyên và màn hình trực tiếp</a></li>
+        <li><a href="../G6/agent-vm-report.html">Báo cáo hoàn thiện agent trong máy ảo</a></li>
+      </ul>
+      <h2>G7 · Hai chế độ chạy</h2>
+      <ul>
+        <li><a href="../G7/index.html">Tổng quan kiến trúc G7</a></li>
+        <li><a href="../G7/implementation-plan.html">Kế hoạch triển khai G7</a></li>
+        <li><a href="../G7/implementation-report.html">Báo cáo triển khai G7</a></li>
+      </ul>
+      <h2>Agent tự chủ</h2>
+      <ul>
+        <li><a href="../roadmap/long-running-agents.html">Kế hoạch chạy nhiều ngày và tự cải thiện</a></li>
+        <li><a href="../roadmap/context-token-budget.html">Kế hoạch thu gọn ngữ cảnh và kiểm soát token</a></li>
+      </ul>
+      <h2>Quyết định kiến trúc</h2>
+      <ul>
+        <li><a href="../adr/index.html">Sổ ADR</a></li>
+        <li><a href="../adr/ADR-G0-001-stack-and-monorepo.html">G0-001 · Stack và monorepo</a></li>
+        <li><a href="../adr/ADR-G0-002-profile-isolation.html">G0-002 · Cô lập profile</a></li>
+        <li><a href="../adr/ADR-G0-003-ipc-sidecar.html">G0-003 · Probe và IPC v1</a></li>
+        <li><a href="../adr/ADR-G0-004-packaging.html">G0-004 · Installer NSIS</a></li>
+        <li><a href="../adr/ADR-DOC-001-html-canonical.html">DOC-001 · HTML chuẩn tắc</a></li>
+        <li><a href="../adr/ADR-DOC-002-id-and-relations.html">DOC-002 · ID và quan hệ</a></li>
+        <li><a href="../adr/ADR-DOC-003-workspace-and-ir.html">DOC-003 · Workspace và IR</a></li>
+        <li><a href="../adr/ADR-DOC-004-local-first-artifacts.html">DOC-004 · Artifact local-first</a></li>
+        <li><a href="../adr/ADR-DOC-005-readonly-context-mcp.html">DOC-005 · Context read-only</a></li>
+        <li><a href="../adr/ADR-DOC-006-quality-gates-lifecycle.html">DOC-006 · Quality gates</a></li>
+        <li><a href="../adr/ADR-DOC-007-facts-and-generated-regions.html">DOC-007 · Lớp sự thật</a></li>
+        <li><a href="../adr/ADR-DOC-008-code-doc-linking.html">DOC-008 · Nối mã và tài liệu</a></li>
+        <li><a href="../adr/ADR-DOC-009-ai-proposals.html">DOC-009 · Đề xuất do AI viết</a></li>
+        <li><a href="../adr/ADR-DOC-010-generated-diagrams.html">DOC-010 · Sơ đồ sinh tự động</a></li>
+        <li><a href="../adr/ADR-G1-001-ipc-transport-and-lifecycle.html">G1-001 · IPC v2</a></li>
+        <li><a href="../adr/ADR-G1-002-cancellation-and-state-ownership.html">G1-002 · Hủy và trạng thái</a></li>
+        <li><a href="../adr/ADR-G1-003-policy-approval-and-credential-boundary.html">G1-003 · Phê duyệt và credential</a></li>
+        <li><a href="../adr/ADR-G3-001-protocol-v3-acp.html">G3-001 · Protocol v3 (ACP)</a></li>
+        <li><a href="../adr/ADR-G3-002-session-turn-item.html">G3-002 · Session, Turn, Item</a></li>
+        <li><a href="../adr/ADR-G3-003-event-log-sqlite.html">G3-003 · Nhật ký và chỉ mục</a></li>
+        <li><a href="../adr/ADR-G3-004-rust-model-gateway.html">G3-004 · Model gateway Rust</a></li>
+        <li><a href="../adr/ADR-G3-005-auto-permission-policy.html">G3-005 · Quyền tự động</a></li>
+        <li><a href="../adr/ADR-G3-006-workspace-engine-changeset.html">G3-006 · Workspace Engine</a></li>
+        <li><a href="../adr/ADR-G3-007-monaco-editor-csp.html">G3-007 · Monaco và CSP</a></li>
+        <li><a href="../adr/ADR-G3-008-concurrency-and-locking.html">G3-008 · Đồng thời và khóa sửa</a></li>
+        <li><a href="../adr/ADR-G3-009-schema-and-ts-types.html">G3-009 · Schema và kiểu TS</a></li>
+        <li><a href="../adr/ADR-G4-001-loopback-gateway-translation.html">G4-001 · Cổng loopback và dịch giao thức</a></li>
+        <li><a href="../adr/ADR-G4-002-routing-failover-budgets.html">G4-002 · Định tuyến, failover, ngân sách</a></li>
+        <li><a href="../adr/ADR-G4-003-local-models-auto-model.html">G4-003 · Model cục bộ và auto model</a></li>
+        <li><a href="../adr/ADR-G4-004-web-search.html">G4-004 · Web search đa backend</a></li>
+        <li><a href="../adr/ADR-G4-005-browser-control-cdp.html">G4-005 · Trình duyệt qua CDP gốc</a></li>
+        <li><a href="../adr/ADR-G4-006-command-sandbox.html">G4-006 · Sandbox cho lệnh chạy</a></li>
+        <li><a href="../adr/ADR-G4-007-desktop-shell-m2.html">G4-007 · Giao diện M2</a></li>
+        <li><a href="../adr/ADR-G5-001-host-process-substrate.html">G5-001 · Nền tiến trình do Host sở hữu</a></li>
+        <li><a href="../adr/ADR-G5-002-agent-skills.html">G5-002 · Agent Skills</a></li>
+        <li><a href="../adr/ADR-G5-003-mcp-client.html">G5-003 · Client MCP</a></li>
+        <li><a href="../adr/ADR-G5-004-hooks.html">G5-004 · Hooks</a></li>
+        <li><a href="../adr/ADR-G5-005-plan-mode-specs.html">G5-005 · Plan mode và spec</a></li>
+        <li><a href="../adr/ADR-G5-006-memory.html">G5-006 · Memory</a></li>
+        <li><a href="../adr/ADR-G5-007-lsp.html">G5-007 · LSP cho agent</a></li>
+        <li><a href="../adr/ADR-G5-008-checkpoint-rewind.html">G5-008 · Checkpoint và tua lại</a></li>
+        <li><a href="../adr/ADR-G5-009-m2-leftovers.html">G5-009 · Vết còn lại của M2</a></li>
+        <li><a href="../adr/ADR-G5-010-background-runs-scheduler.html">G5-010 · Lần chạy nền và lịch</a></li>
+        <li><a href="../adr/ADR-G5-011-acp-client-registry.html">G5-011 · Client ACP và registry</a></li>
+        <li><a href="../adr/ADR-G5-012-background-permissions-tray-shell.html">G5-012 · Quyền chạy nền, khay hệ thống</a></li>
+        <li><a href="../adr/ADR-G6-001-agent-in-microvm.html">G6-001 · Agent chạy trong microVM NVX</a></li>
+        <li><a href="../adr/ADR-G7-001-execution-modes.html">G7-001 · Hai chế độ chạy</a></li>
+        <li><a href="../adr/ADR-G7-002-safety-judge.html">G7-002 · Bộ phán xét an toàn</a></li>
+        <li><a href="../adr/ADR-G7-003-decision-provider.html">G7-003 · Decision provider</a></li>
+        <li><a href="../adr/ADR-G7-004-shared-agent-vm.html">G7-004 · Máy ảo dùng chung</a></li>
+        <li><a href="../adr/ADR-G7-005-guest-agent-runtime.html">G7-005 · Runtime agent trong guest</a></li>
+      </ul>
+      <h2>WindDoc</h2>
+      <ul>
+        <li><a href="../winddoc/master-plan.html">Master plan</a></li>
+        <li><a href="../winddoc/project-intelligence.html">Nghiên cứu Project Intelligence</a></li>
+        <li><a href="../winddoc/index.html">Hồ sơ D0</a></li>
+        <li><a href="../winddoc/source-ledger.html">Source ledger</a></li>
+        <li><a href="../winddoc/candidate-lock.html">Candidate lock</a></li>
+        <li><a href="../winddoc/poc-and-fixtures.html">PoC và fixture</a></li>
+        <li><a href="../winddoc/poc-results.html">Kết quả PoC</a></li>
+        <li><a href="../winddoc/d0-review.html">Đánh giá D0</a></li>
+        <li><a href="../winddoc/d1-report.html">Báo cáo D1</a></li>
+        <li><a href="../winddoc/d1-review.html">Nghiệm thu D1</a></li>
+      </ul>
+      <h2>Đóng góp</h2>
+      <ul>
+        <li><a href="../contributing/agent-workflow.html">Quy trình agent</a></li>
+        <li><a href="../contributing/style-guide.html">Quy chuẩn tài liệu</a></li>
+        <li><a href="../contributing/template.html">Mẫu trang</a></li>
+        <li><a href="../records/index.html">Nhật ký công việc</a></li>
+        <li><a href="../records/git-local-branch.html">Tạo nhánh Git local</a></li>
+        <li><a href="../records/commit-agent-workflow.html">Commit quy trình agent</a></li>
+        <li><a href="../records/html-docs-migration.html">Chuyển tài liệu sang HTML</a></li>
+        <li><a href="../records/github-connection.html">Kết nối GitHub</a></li>
+      </ul>
+    </nav>
+    <!-- /winddoc:sync nav -->
+    <main id="content" class="main" tabindex="-1">
+      <article id="DOC-G4-011" data-type="document" data-status="in-review">
+        <header class="page-head">
+          <p class="kicker">WindAgent · G4 · Thiết kế M2</p>
+          <h1>Chống lỗi và tự chuyển provider</h1>
+          <p class="lede">Thiết kế tầng chống lỗi của model gateway sau đợt hardening 9.5: phân loại lỗi thật quan sát từ ba provider, tự suy chuỗi ứng viên từ catalog, cách ly provider, quality guard, pacing/in-flight, chẩn đoán runtime và cấu hình policy. Trang ghi hành vi mã hiện tại, kết quả đo và các giới hạn còn lại.</p>
+          <!-- winddoc:sync meta -->
+          <dl class="page-meta">
+            <div><dt>Document ID</dt><dd><code>DOC-G4-011</code></dd></div>
+            <div><dt>Loại</dt><dd>design</dd></div>
+            <div><dt>Trạng thái</dt><dd><span class="chip" data-state="in-review">In review</span></dd></div>
+            <div><dt>Owner</dt><dd>project-owner</dd></div>
+            <div><dt>Revision</dt><dd>1</dd></div>
+          </dl>
+          <!-- /winddoc:sync meta -->
+        </header>
+        <div class="prose">
+          <p>Trang này mô tả thiết kế chống lỗi và tự chuyển provider của gateway sau các pha hardening P0–P7. Hành vi được mô tả đúng theo mã hiện tại trong <code>crates/gateway/src/scheduler/</code>, <code>crates/gateway/src/error.rs</code>, <code>crates/protocol/src/v3/settings.rs</code> và <code>crates/runtime-host/src/state.rs</code>; nền tảng khái niệm nằm ở <a href="../adr/ADR-G4-002-routing-failover-budgets.html#ADR-G4-002">ADR-G4-002</a> và <a href="model-gateway-m2.html#DES-G4-023">DES-G4-023</a>.</p>
+
+          <section id="DES-G4-030" class="entity" data-type="design" data-status="in-review">
+            <div class="entity-head">
+              <h2>DES-G4-030 · Chống lỗi và tự chuyển provider</h2>
+              <span class="chip" data-state="in-review">In review</span>
+            </div>
+            <p>Mục tiêu của thiết kế là giữ tỉ lệ thành công cao khi nhiều provider free/local chập chờn mà không nới lỏng an toàn chi phí: không gọi model trả phí khi không có ngân sách, không dùng <code>openai-codex</code> làm dự phòng, không lộ khóa API, và không biến một lỗi tạm thời của một model thành cách ly cả provider aggregator.</p>
+
+            <h3 id="boi-canh">Bối cảnh lỗi thật từ ba provider</h3>
+            <p>Khi thăm dò thực tế ba provider <code>kiraai</code>, <code>tokenrouter</code> và <code>openrouter</code> (một lượt stream <code>/chat/completions</code> mỗi model, không đọc khóa), các lỗi sau xuất hiện thường xuyên và buộc thiết kế phải phân loại lại:</p>
+            <div class="table-wrap" role="region" tabindex="0" aria-labelledby="bang-loi-that">
+              <table>
+                <caption id="bang-loi-that">Lỗi thật, cách phân loại và phản ứng của gateway</caption>
+                <thead><tr><th scope="col">Hiện tượng</th><th scope="col">Lớp lỗi</th><th scope="col">Phản ứng</th></tr></thead>
+                <tbody>
+                  <tr><th scope="row">kiraai HTTP 403 <code>api_key_expired</code></th><td><code>Auth</code></td><td>không thử lại cùng model; chuyển ứng viên; cách ly provider 300 s (policy)</td></tr>
+                  <tr><th scope="row">tokenrouter HTTP 403 <code>insufficient_user_quota</code></th><td><code>AccountQuota { status: 403 }</code></td><td>không thử lại cùng model; chuyển ứng viên; cách ly provider 60 s; protocol <code>provider_error</code> status 403</td></tr>
+                  <tr><th scope="row">tokenrouter HTTP 503 <code>cache_admission_unavailable</code></th><td><code>Overloaded</code></td><td>transient: thử lại/chuyển ứng viên; không cách ly provider</td></tr>
+                  <tr><th scope="row">openrouter HTTP 429 “temporarily rate-limited upstream”</th><td><code>RateLimited</code> (hoặc <code>QuotaExceeded</code> nếu có chi tiết quota)</td><td>ghi cooldown 429 cho model, lọc khỏi lượt sau, chuyển ứng viên</td></tr>
+                  <tr><th scope="row">openrouter HTTP 400 bọc lỗi provider (“DEGRADED function…”)</th><td>mở ra <code>Overloaded</code></td><td>chuyển ứng viên; không tính là lỗi request của người dùng</td></tr>
+                  <tr><th scope="row">openrouter HTTP 400 “requires a non-empty 'tools'”</th><td><code>Client</code> model-unavailable</td><td>chuyển ứng viên ngay; không thử lại cùng model</td></tr>
+                  <tr><th scope="row">HTTP 200 stream nhưng không có text; hoặc 200 không phải SSE</th><td><code>Server { status: 0 }</code> / <code>Network</code> / provider error</td><td>coi là lỗi tạm thời để chuyển ứng viên</td></tr>
+                </tbody>
+              </table>
+            </div>
+            <p>Trước khi sửa, lượt đo baseline mode single đạt 41/126 cuộc gọi thành công (32,5%), p95 119 s, 0 reroute; lỗi chủ yếu là auth 35, client 14, rate_limited 14, overloaded 12, timeout 2. Sau khi bật chuỗi tự suy và cách ly provider, cùng 126 cuộc gọi đạt 126/126; burst 150 cuộc gọi ở concurrency 4 đạt 150/150 và ở concurrency 12 đạt 392/400 = 98%.</p>
+
+            <h3 id="phan-loai-loi">Phân loại lỗi</h3>
+            <p><code>GatewayError</code> phân lớp lỗi và cung cấp các vị từ dùng chung: <code>is_transient()</code> (<code>RateLimited</code>, <code>QuotaExceeded</code>, <code>Overloaded</code>, <code>Network</code>, <code>Timeout</code>, <code>Server</code> 5xx hoặc status 0), <code>is_same_model_retryable()</code> (transient trừ hạn mức ngày/quota bằng 0), <code>same_model_retry_pointless()</code> (<code>Auth</code>, <code>AccountQuota</code>, model-unavailable, hạn mức ngày/quota bằng 0), <code>is_failoverable()</code> (transient, <code>Auth</code>, <code>AccountQuota</code>, model-unavailable) và <code>is_provider_wide()</code> (<code>Auth</code>, <code>AccountQuota</code>). Context overflow và HTTP 413 giữ lớp <code>Client</code>, không failover để agent tự thu gọn ngữ cảnh. Lỗi provider bọc trong HTTP 4xx của aggregator được mở theo status/nội dung bên trong (429 → <code>RateLimited</code>, 502/503/504/529 hoặc “overloaded|unavailable|degraded|timeout|temporarily” → <code>Overloaded</code>, 5xx → <code>Server</code>, 401/403 → <code>Auth</code>, 402 → <code>AccountQuota</code>). HTTP 200 rỗng hoặc không phải SSE trở thành lỗi thay vì “thành công rỗng”: <code>ContentGuard</code> giữ <code>Finish</code> cho tới khi có text/tool-call và stream kết thúc rỗng thành <code>Server { status: 0 }</code> (riêng <code>content_filter</code> được chấp nhận).</p>
+
+            <h3 id="luong-chon-ung-vien">Luồng chọn ứng viên, quarantine và pacing</h3>
+            <figure class="code">
+              <figcaption>Luồng một lời gọi model qua gateway</figcaption>
+              <pre><code>Yêu cầu model (cố định hoặc auto)
+  ├─ routing.fallback_chain có cấu hình? → dùng đúng thứ tự đó (KHÔNG nối derived)
+  └─ rỗng → tự suy từ catalog:
+        1) cùng model_id trên provider khác (free/local, hoặc có khóa khi có ngân sách)
+        2) free/local xen kẽ round-robin theo provider (provider khác trước)
+        3) paid chỉ khi có ngân sách cấu hình
+        loại openai-codex, gemini_decisions; lọc khóa/tools/context/breaker/quarantine/cooldown
+        trần: 8 khi &lt; 3 provider | max_derived_candidates (mặc định 12) khi ≥ 3 provider
+  + quality guard (auto): tối đa 4 model cùng tầng đứng trước chuỗi derived
+        │
+        ▼
+  semaphore in-flight theo provider (mặc định 4)
+        ▼
+  adaptive pacing 50 ms chỉ khi có ≥ 2 call đồng thời cùng provider
+        ▼
+  breaker model (5 lỗi/60 s hoặc 3 timeout liên tiếp) + quarantine provider
+  (Auth 300 s / AccountQuota 60 s; half-open probe đúng 1)
+        ▼
+  reserve ngân sách → gọi ứng viên → lỗi?
+        ├─ Auth/AccountQuota → cách ly provider, chuyển ứng viên ngay
+        ├─ transient/model-unavailable → breaker model nếu cần, chuyển ứng viên (fail-fast)
+        └─ đã phát TextDelta khác rỗng / tool-call / Finish → dừng, trả lỗi</code></pre>
+            </figure>
+            <p>Khi có nhiều ứng viên, mỗi model được thử một lần rồi chuyển ngay (fail-fast) để tránh dồn retry vào model vừa 429; chỉ khi chỉ còn một model thì dùng <code>max_attempts</code> (runtime-host mặc định 2) với backoff tôn trọng <code>Retry-After</code>. <code>retry_budget</code> (khi host bật) chạy vòng thử lại sau khi đã thử hết ứng viên, tôn trọng <code>Retry-After</code> và dừng ngay nếu lỗi không thử lại được. Failover giữa stream được phép sau metadata/usage/reasoning nhưng dừng khi đã phát text khác rỗng, tool-call hoặc <code>Finish</code>. Khi mọi ứng viên bị chặn, gateway trả <code>overloaded</code> kèm <code>retry_after</code> ngắn nhất, hoặc chờ có giới hạn theo <code>all_blocked_wait</code> rồi thử lại nếu thời gian còn lại nằm trong hạn mức.</p>
+
+            <h3 id="quality-guard">Quality guard cho auto</h3>
+            <p>Khi model yêu cầu là <code>auto</code>, bộ giải mã auto trả <code>AutoResolution.fallback_models</code>: tối đa 4 model cùng tầng đã chọn (free/local đứng trước nếu <code>free_first</code> bật; nếu tầng đó có dưới 2 model thì nối thêm tầng kế tiến lên). Với policy <code>quality_guard</code> bật, gateway thử danh sách này trước khi rơi xuống chuỗi ứng viên suy ra từ catalog, nên một model cùng tầng còn khỏe sẽ được ưu tiên hơn model free tầng thấp. Mọi lần đổi sang ứng viên khác phát <code>ModelEvent::Rerouted</code> với nguyên nhân <code>failover</code> hoặc <code>budget_downgrade</code>. Runtime-host dùng auto resolver cho cả VM session (lỗi G21 cũ biến <code>auto</code> thành <code>fallback_chain[0]</code> đã sửa).</p>
+
+            <h3 id="quarantine-pacing">Cách ly provider, breaker model và pacing</h3>
+            <ul>
+              <li><strong>Breaker model <code>provider::model</code>:</strong> mở sau 5 lỗi provider trong cửa sổ 60 s hoặc 3 timeout trước byte đầu liên tiếp; cooldown theo <code>routing.breaker</code> (mặc định 60 s); half-open cho đúng một probe. Chỉ 429/408/5xx/timeout/network được tính; <code>Auth</code> không bao giờ mở breaker model.</li>
+              <li><strong>Cách ly provider:</strong> chỉ <code>Auth</code> (cooldown mặc định 300 s) và <code>AccountQuota</code> (mặc định 60 s) mở ngay vì mọi model của provider sẽ lỗi giống nhau. Lỗi transient từ một model trên aggregator không cách ly provider. Cách ly được xóa khi upsert provider, lưu/xóa khóa API hoặc RPC <code>gateway/clear_quarantine</code>; trạng thái cách ly không phơi qua <code>ModelHealth</code> mà nằm trong <code>GatewayDiagnostics.providers</code>.</li>
+              <li><strong>Pacing và in-flight:</strong> mỗi provider có semaphore giới hạn <code>max_inflight_per_provider</code> (mặc định 4). Pacing <code>pacing_interval_ms</code> (mặc định 50 ms) chỉ giãn cách khi có từ hai cuộc gọi đồng thời cùng provider; gọi tuần tự không bị cộng độ trễ nhưng vẫn đặt mốc cho call đồng thời tới ngay sau.</li>
+              <li><strong>All-blocked:</strong> nếu không ứng viên nào thử được, chờ tối đa <code>all_blocked_wait_ms</code> (mặc định 2000 ms) khi thời gian hết chặn ngắn nhất nằm trong hạn mức, sau đó thử lại; quá hạn thì trả lỗi <code>overloaded</code> kèm <code>retry_after</code>.</li>
+            </ul>
+
+            <h3 id="observability">Quan sát và RPC</h3>
+            <p><code>Gateway::diagnostics()</code> trả <code>GatewayDiagnostics</code> gồm <code>policy</code> (ảnh chụp policy hiệu lực), <code>counters</code> (calls ok/error, attempts, retries, reroutes failover/budget, breaker opens, quarantines, clears, all-blocked), <code>models</code> (breaker đang mở/giảm), <code>providers</code> (provider bị cách ly và lý do), <code>rate_limits</code> và <code>recent_events</code> (50 sự kiện gần nhất trong ring 200: <code>retry</code>, <code>reroute</code>, <code>budget_downgrade</code>, <code>breaker_open</code>, <code>quarantine_open</code>, <code>quarantine_clear</code>, <code>all_blocked</code>). Runtime-host phơi qua RPC <code>gateway/diagnostics {}</code> và <code>gateway/clear_quarantine { provider_id } → { cleared }</code>; desktop đã có wrapper IPC, kiểu TypeScript và mock host mẫu (UI hiển thị là việc tiếp theo).</p>
+
+            <h3 id="bao-mat">Bảo mật</h3>
+            <ul>
+              <li>Chẩn đoán, sự kiện, lỗi và log không chứa khóa API hay body upstream đầy đủ: mọi chi tiết sự kiện và body lỗi đi qua <code>redact_secrets</code>; body lỗi bị cắt còn tối đa 500 ký tự; <code>GatewayDiagnostics</code> chỉ chứa id provider/model, số đếm, thời gian và lớp lỗi.</li>
+              <li>Khóa đọc từ Credential Manager đúng lúc gọi và đăng ký với bộ redactor; không đưa khóa vào snapshot hay phản hồi RPC.</li>
+              <li><code>base_url</code> chỉ nhận HTTPS, trừ loopback hoặc cờ <code>allow_insecure_http</code> dành riêng cho guest-runtime; redirect bị chặn; URL có userinfo bị từ chối.</li>
+              <li>Provider mới/khóa mới xóa cách ly và làm mới chỉ mục catalog; không có đường nào để lỗi từ một model tự bật lại model trả phí khi ngân sách tắt.</li>
+            </ul>
+
+            <h3 id="cau-hinh-policy">Cấu hình policy</h3>
+            <p><code>HostSettings.routing.policy</code> là trường tùy chọn kiểu <code>GatewayPolicySettings</code>; mọi trường con đều tùy chọn, vắng mặt giữ mặc định của gateway nên settings cũ không có <code>policy</code> vẫn hợp lệ và không đổi hành vi. Runtime-host ánh xạ giây sang <code>Duration::from_secs</code>, mili giây sang <code>Duration::from_millis</code>, rồi gọi <code>validated()</code> (cooldown &gt; 0, <code>max_derived_candidates ≥ 1</code>).</p>
+            <div class="table-wrap" role="region" tabindex="0" aria-labelledby="bang-policy">
+              <table>
+                <caption id="bang-policy">Trường GatewayPolicySettings và mặc định</caption>
+                <thead><tr><th scope="col">Trường</th><th scope="col">Mặc định</th><th scope="col">Ý nghĩa</th></tr></thead>
+                <tbody>
+                  <tr><th scope="row"><code>auth_quarantine_cooldown_s</code></th><td>300</td><td>thời gian cách ly provider sau lỗi <code>Auth</code></td></tr>
+                  <tr><th scope="row"><code>quota_quarantine_cooldown_s</code></th><td>60</td><td>thời gian cách ly provider sau <code>AccountQuota</code></td></tr>
+                  <tr><th scope="row"><code>max_derived_candidates</code></th><td>12</td><td>trần ứng viên suy ra khi có từ 3 provider trở lên (dưới 3 provider giữ trần 8)</td></tr>
+                  <tr><th scope="row"><code>all_blocked_wait_ms</code></th><td>2000</td><td>thời gian chờ tối đa khi mọi ứng viên bị chặn</td></tr>
+                  <tr><th scope="row"><code>adaptive_pacing</code></th><td>true</td><td>bật giãn cách khi có call đồng thời cùng provider</td></tr>
+                  <tr><th scope="row"><code>pacing_interval_ms</code></th><td>50</td><td>khoảng giãn cách giữa các call đồng thời cùng provider</td></tr>
+                  <tr><th scope="row"><code>max_inflight_per_provider</code></th><td>4</td><td>số request đồng thời tối đa tới một provider</td></tr>
+                  <tr><th scope="row"><code>quality_guard</code></th><td>true</td><td>thử model cùng tầng của auto trước chuỗi suy ra</td></tr>
+                </tbody>
+              </table>
+            </div>
+
+            <h3 id="ket-qua-do">Kết quả đo</h3>
+            <p><strong>Benchmark mock in-process</strong> (<code>examples/gw_bench.rs</code>, 12 model, 200 call, không gọi mạng ngoài): baseline P0 khoảng 0,45–0,55 ms/call ở chuỗi cấu hình; P1 với pacing luôn bật làm call tuần tự khoảng 46 ms; sau P4 pacing thông minh và cache catalog: <code>default_policy</code> configured_chain p50 0,420 ms / p95 0,517 ms, auto_derived p50 0,468 ms / p95 0,577 ms; <code>unpaced</code> tương đương (p50 0,428 / 0,467 ms); <code>list_ms_avg</code> 0,201 ms. Overhead mock nằm dưới ngưỡng 5 ms/call.</p>
+            <p><strong>Live ba provider:</strong> baseline single 41/126 (32,5%), p95 119 s, 0 reroute → auto 126/126 (100%, p50 1,3–1,4 s, p95 8,6–9,8 s); concurrency 4 đạt 150/150 (100%); concurrency 12 sau sửa đạt 392/400 = 98% với 0 timeout (trước sửa burst c=12 chỉ 118/150 = 78,7%). Số đo c=12 392/400 = 98% đạt ngưỡng ≥ 97% của kế hoạch 9.5.</p>
+
+            <h3 id="gotchas">Gotchas</h3>
+            <ul>
+              <li>Provider aggregator (OpenRouter) trả 429/5xx cho từng model con: chỉ breaker model bị mở, <em>không</em> cách ly cả provider; chỉ <code>Auth</code>/<code>AccountQuota</code> mới cách ly provider.</li>
+              <li>Pacing 50 ms chỉ tác dụng khi có call đồng thời; call tuần tự không bị trễ nhưng call thứ hai tới ngay trong lúc call trước đang chạy phải chờ đúng khoảng.</li>
+              <li>Trần chuỗi suy ra: 8 ứng viên khi dưới 3 provider, tối đa <code>max_derived_candidates</code> (12) khi có ≥ 3 provider; <code>fallback_chain</code> cấu hình được ưu tiên tuyệt đối và thay thế hoàn toàn derived, không nối thêm.</li>
+              <li>Failover sau text/tool-call/<code>Finish</code> bị chặn vì client đã nhận nội dung; chỉ metadata/usage/reasoning được phép chuyển tiếp.</li>
+              <li>Paid model chỉ xuất hiện khi có ngân sách cấu hình và model không bị loại; <code>enabled_paid_models</code>/<code>disabled_models</code> vẫn lọc trước chuỗi.</li>
+            </ul>
+
+            <h3 id="viec-con-lai">Việc còn lại</h3>
+            <ul>
+              <li>Desktop mới có wrapper IPC (<code>gatewayDiagnostics</code>, <code>gatewayClearQuarantine</code>), kiểu TypeScript và dữ liệu mẫu ở mock host; khối UI “Chẩn đoán gateway” trên trang Model/provider chưa làm và chưa chạy được test TypeScript trong worktree vì thiếu <code>node_modules</code>.</li>
+              <li>Chạy <code>winddoc sync --check</code> và <code>validate</code> sau khi merge khi <code>tools/winddoc/node_modules</code> có sẵn; sinh lại <code>apps/desktop/src/generated/protocol.ts</code> bằng <code>gen:protocol</code> để khớp chính xác thứ tự sinh.</li>
+              <li>Soak dài ≥ 2 giờ hoặc ≥ 5.000 lượt thật liên tục và live matrix đủ c=1/4/8/12/16 để đạt mức 10/10 theo kế hoạch 9.5.</li>
+            </ul>
+
+            <ul class="relations">
+              <li>governed-by <a data-ref="ADR-G4-002" data-relation="governed-by" href="../adr/ADR-G4-002-routing-failover-budgets.html#ADR-G4-002">ADR-G4-002 · Định tuyến, failover và ngân sách</a></li>
+              <li>references <a data-ref="DES-G4-023" data-relation="references" href="model-gateway-m2.html#DES-G4-023">DES-G4-023 · Lớp lỗi, thử lại và failover</a></li>
+              <li>references <a data-ref="DES-G4-024" data-relation="references" href="model-gateway-m2.html#DES-G4-024">DES-G4-024 · Circuit breaker theo provider::model</a></li>
+              <li>references <a data-ref="DES-G4-028" data-relation="references" href="model-gateway-m2.html#DES-G4-028">DES-G4-028 · Auto model</a></li>
+              <li>references <a data-ref="DES-G3-052" data-relation="references" href="../G3/model-gateway.html#DES-G3-052">DES-G3-052 · Lập lịch, lỗi và thử lại</a></li>
+            </ul>
+          </section>
+        </div>
+        <!-- winddoc:sync pager -->
+        <nav class="pager" aria-label="Trang trước và sau">
+          <a class="prev" href="model-gateway-m2.html"><span>← Trước</span>Model gateway M2</a>
+          <a class="next" href="web-and-browser.html"><span>Tiếp →</span>Web search và trình duyệt</a>
+        </nav>
+        <footer class="doc-foot"><code>DOC-G4-011</code> · rev 1 · Nguồn: <code>docs/G4/gateway-resilience.html</code> · Khung trang sinh bởi <code>winddoc sync</code></footer>
+        <!-- /winddoc:sync pager -->
+      </article>
+    </main>
+    <!-- winddoc:sync toc -->
+    <aside class="toc" aria-labelledby="toc-title">
+      <h2 id="toc-title">Trên trang này</h2>
+      <ul>
+        <li><a href="#DES-G4-030">DES-G4-030 · Chống lỗi và tự chuyển provider</a>
+          <ul>
+            <li><a href="#boi-canh">Bối cảnh lỗi thật từ ba provider</a></li>
+            <li><a href="#phan-loai-loi">Phân loại lỗi</a></li>
+            <li><a href="#luong-chon-ung-vien">Luồng chọn ứng viên, quarantine và pacing</a></li>
+            <li><a href="#quality-guard">Quality guard cho auto</a></li>
+            <li><a href="#quarantine-pacing">Cách ly provider, breaker model và pacing</a></li>
+            <li><a href="#observability">Quan sát và RPC</a></li>
+            <li><a href="#bao-mat">Bảo mật</a></li>
+            <li><a href="#cau-hinh-policy">Cấu hình policy</a></li>
+            <li><a href="#ket-qua-do">Kết quả đo</a></li>
+            <li><a href="#gotchas">Gotchas</a></li>
+            <li><a href="#viec-con-lai">Việc còn lại</a></li>
+          </ul>
+        </li>
+      </ul>
+    </aside>
+    <!-- /winddoc:sync toc -->
+  </div>
+</body>
+</html>

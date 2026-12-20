@@ -83,6 +83,13 @@ test("saving serialises classifier, deadline, ordered tiers and routing", () => 
   expect(routing.free_first).toBe(true);
   expect(routing.fallback_chain).toEqual([{ provider_id: "nvidia", model_id: "m" }]);
   expect(routing.breaker).toBe(DEFAULT_ROUTING.breaker);
+  expect(routing.policy).toBeUndefined();
+
+  const preserved = serializeRouting({ ...form, freeFirst: true }, {
+    ...settings.routing!,
+    policy: { adaptive_pacing: false, max_inflight_per_provider: 2 },
+  });
+  expect(preserved.policy).toEqual({ adaptive_pacing: false, max_inflight_per_provider: 2 });
 
   const none = serializeAutoModel({ ...form, classifier: "" });
   expect(none.classifier).toBeUndefined();

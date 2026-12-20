@@ -209,6 +209,7 @@ pub struct ModelCatalog {
     user_models: BTreeMap<(ProviderId, ModelId), CatalogModel>,
     custom_providers: BTreeMap<ProviderId, Provider>,
     user_path: PathBuf,
+    generation: u64,
 }
 
 impl ModelCatalog {
@@ -236,6 +237,12 @@ impl ModelCatalog {
                 // Built-in providers are fixed.
                 continue;
             }
+            if !crate::providers::is_secure_base_url(&provider.base_url) {
+                return Err(CatalogError::Invalid(format!(
+                    "provider {} has an insecure base URL",
+                    provider.id
+                )));
+            }
             custom_providers.insert(provider.id.clone(), provider.clone());
             providers.insert(provider.id.clone(), provider);
         }
@@ -262,6 +269,7 @@ impl ModelCatalog {
             user_models,
             custom_providers,
             user_path,
+            generation: 0,
         })
     }
 
@@ -287,7 +295,18 @@ impl ModelCatalog {
             user_models,
             custom_providers,
             user_path: PathBuf::new(),
+            generation: 0,
         }
+    }
+
+    /// Số hiệu phiên bản tăng mỗi khi providers/models trong catalog thay đổi.
+    #[must_use]
+    pub fn generation(&self) -> u64 {
+        self.generation
+    }
+
+    fn bump_generation(&mut self) {
+        self.generation = self.generation.wrapping_add(1);
     }
 
     /// Thêm hoặc cập nhật một model thuộc provider đã tồn tại trong catalog.
@@ -301,6 +320,7 @@ impl ModelCatalog {
         let key = (model.provider_id.clone(), model.model_id.clone());
         self.models.insert(key.clone(), model.clone());
         self.user_models.insert(key, model);
+        self.bump_generation();
         self.save()
     }
 
@@ -394,7 +414,23 @@ impl ModelCatalog {
     }
 
     /// Inserts or updates a custom provider and persists the user file.
-    pub fn upsert_provider(&mut self, mut provider: Provider) -> Result<(), CatalogError> {
+    pub fn upsert_provider(&mut self, provider: Provider) -> Result<(), CatalogError> {
+        if !crate::providers::is_secure_base_url(&provider.base_url) {
+            return Err(CatalogError::Invalid(format!(
+                "provider {} has an insecure base URL",
+                provider.id
+            )));
+        }
+        self.upsert_provider_unchecked(provider)
+    }
+
+    /// Same as [`Self::upsert_provider`] without the HTTPS/loopback check; only
+    /// the gateway's explicit `allow_insecure_http` override (guest-runtime
+    /// lease) may call this.
+    pub(crate) fn upsert_provider_unchecked(
+        &mut self,
+        mut provider: Provider,
+    ) -> Result<(), CatalogError> {
         if Provider::builtins()
             .iter()
             .any(|builtin| builtin.id == provider.id)
@@ -408,6 +444,7 @@ impl ModelCatalog {
         self.custom_providers
             .insert(provider.id.clone(), provider.clone());
         self.providers.insert(provider.id.clone(), provider);
+        self.bump_generation();
         self.save()
     }
 
@@ -421,6 +458,7 @@ impl ModelCatalog {
         self.providers.remove(provider_id);
         self.models.retain(|(id, _), _| id != provider_id);
         self.user_models.retain(|(id, _), _| id != provider_id);
+        self.bump_generation();
         self.save()
     }
 
@@ -439,6 +477,7 @@ impl ModelCatalog {
                 );
             }
         }
+        self.bump_generation();
         self.save()?;
         Ok(count)
     }
@@ -530,6 +569,9 @@ impl ModelCatalog {
             self.models.insert(key.clone(), entry.clone());
             self.user_models.insert(key, entry);
             changed += 1;
+        }
+        if changed > 0 {
+            self.bump_generation();
         }
         changed
     }
@@ -1094,4 +1136,59 @@ pub(crate) fn remote_from_ollama(models: &[crate::ollama::OllamaModelInfo]) -> V
             path: None,
         })
         .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn custom_provider(id: &str, name: &str) -> Provider {
+        Provider {
+            id: ProviderId::from(id),
+            name: name.to_string(),
+            protocol: Protocol::OpenaiChat,
+            protocols: vec![Protocol::OpenaiChat],
+            base_url: "http://127.0.0.1:1/v1".to_string(),
+            auth: AuthKind::Bearer,
+            include_usage: true,
+        }
+    }
+
+    fn model(provider_id: &str, model_id: &str) -> CatalogModel {
+        CatalogModel {
+            provider_id: ProviderId::from(provider_id),
+            model_id: ModelId::from(model_id),
+            display_name: model_id.to_string(),
+            context_window: Some(100_000),
+            max_output_tokens: None,
+            supports_tools: true,
+            supports_reasoning: false,
+            protocol: None,
+            price: None,
+        }
+    }
+
+    #[test]
+    fn generation_bumps_on_provider_and_model_mutations() {
+        let provider = custom_provider("custom-gen", "Custom");
+        let mut catalog =
+            ModelCatalog::single_provider(provider.clone(), model("custom-gen", "first"));
+        let initial = catalog.generation();
+        catalog
+            .upsert_model(model("custom-gen", "second"))
+            .expect("upsert model");
+        let after_model = catalog.generation();
+        assert!(after_model > initial);
+
+        catalog
+            .upsert_provider(custom_provider("custom-gen-2", "Second"))
+            .expect("upsert provider");
+        let after_provider = catalog.generation();
+        assert!(after_provider > after_model);
+
+        catalog
+            .remove_provider(&ProviderId::from("custom-gen-2"))
+            .expect("remove provider");
+        assert!(catalog.generation() > after_provider);
+    }
 }

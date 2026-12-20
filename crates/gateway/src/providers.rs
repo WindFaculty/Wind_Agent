@@ -577,15 +577,23 @@ fn is_opencode_inference_subpath(path: &str, root: &str) -> bool {
     )
 }
 
-/// HTTPS everywhere; plain HTTP only for loopback custom providers.
+/// HTTPS everywhere; plain HTTP only for loopback custom providers. Rejects
+/// embedded credentials (`https://user:pass@host`), fragments and empty hosts
+/// so a configured base URL can never smuggle credentials or target anchors.
 #[must_use]
 pub fn is_secure_base_url(base_url: &str) -> bool {
     let Ok(url) = reqwest::Url::parse(base_url) else {
         return false;
     };
+    if !url.username().is_empty() || url.password().is_some() || url.fragment().is_some() {
+        return false;
+    }
+    let Some(host) = url.host_str().filter(|host| !host.is_empty()) else {
+        return false;
+    };
     match url.scheme() {
         "https" | "wss" => true,
-        "http" | "ws" => url.host_str().is_some_and(|host| {
+        "http" | "ws" => {
             let host = host
                 .strip_prefix('[')
                 .and_then(|host| host.strip_suffix(']'))
@@ -594,7 +602,7 @@ pub fn is_secure_base_url(base_url: &str) -> bool {
                 || host
                     .parse::<std::net::IpAddr>()
                     .is_ok_and(|address| address.is_loopback())
-        }),
+        }
         _ => false,
     }
 }
@@ -885,5 +893,22 @@ mod tests {
         assert!(!is_secure_base_url("http://api.example.com/v1"));
         assert!(!is_secure_base_url("ftp://127.0.0.1/v1"));
         assert!(!is_secure_base_url("not a url"));
+    }
+
+    #[test]
+    fn rejects_userinfo_fragments_odd_schemes_and_missing_hosts() {
+        for bad in [
+            "https://user:pass@api.example.com/v1",
+            "https://user@api.example.com/v1",
+            "https://api.example.com/v1#fragment",
+            "https://",
+            "ftp://api.example.com/v1",
+            "file:///etc/passwd",
+            "data:text/plain,hello",
+            "javascript:alert(1)",
+            "http://user:pass@127.0.0.1:8080/v1",
+        ] {
+            assert!(!is_secure_base_url(bad), "should reject {bad}");
+        }
     }
 }

@@ -169,6 +169,7 @@ fn redact_bearer_tokens(input: &str) -> (String, bool) {
 fn redact_prefixed_tokens(input: &str) -> (String, bool) {
     let prefixes = [
         "sk-",
+        "nvapi-",
         "ghp_",
         "gho_",
         "ghu_",
@@ -422,12 +423,12 @@ mod tests {
 
     #[test]
     fn redacts_api_keys_bearer_pem_and_known_secrets() {
-        let raw =
-            "auth Bearer secret.jwt.token and sk-proj-1234567890abcdef and api_key=my_secret_99";
+        let raw = "auth Bearer secret.jwt.token and sk-proj-1234567890abcdef and nvapi-1234567890abcdef and api_key=my_secret_99";
         let (clean, changed) = redact_secrets(raw);
         assert!(changed);
         assert!(!clean.contains("secret.jwt.token"));
         assert!(!clean.contains("sk-proj-1234567890abcdef"));
+        assert!(!clean.contains("nvapi-1234567890abcdef"));
         assert!(!clean.contains("my_secret_99"));
         assert!(clean.contains(REDACTED));
 

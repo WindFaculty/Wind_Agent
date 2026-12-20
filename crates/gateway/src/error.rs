@@ -10,7 +10,7 @@ use crate::ratelimit::{RateLimitNotice, parse_rate_limit_response};
 
 const MAX_BODY_CHARS: usize = 500;
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Clone, PartialEq, Eq)]
 pub enum GatewayError {
     /// 401/403. Never retried.
     Auth,
@@ -500,44 +500,81 @@ fn extract_error_snippet(body: &str) -> String {
     trimmed.chars().take(MAX_BODY_CHARS).collect()
 }
 
+impl std::fmt::Debug for GatewayError {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let raw = match self {
+            Self::Auth => "Auth".to_string(),
+            Self::AccountQuota { status } => format!("AccountQuota {{ status: {status} }}"),
+            Self::RateLimited { retry_after } => {
+                format!("RateLimited {{ retry_after: {retry_after:?} }}")
+            }
+            Self::QuotaExceeded {
+                retry_after,
+                detail,
+            } => format!("QuotaExceeded {{ retry_after: {retry_after:?}, detail: {detail:?} }}"),
+            Self::Overloaded { retry_after } => {
+                format!("Overloaded {{ retry_after: {retry_after:?} }}")
+            }
+            Self::Server { status } => format!("Server {{ status: {status} }}"),
+            Self::Client { status, body } => {
+                let (clean, _) = redact_secrets(body);
+                format!("Client {{ status: {status}, body: {clean:?} }}")
+            }
+            Self::Timeout => "Timeout".to_string(),
+            Self::Network(message) => {
+                let (clean, _) = redact_secrets(message);
+                format!("Network({clean:?})")
+            }
+            Self::Cancelled => "Cancelled".to_string(),
+            Self::BudgetExhausted { budget } => {
+                format!("BudgetExhausted {{ budget: {budget:?} }}")
+            }
+        };
+        let (clean, _) = redact_secrets(&raw);
+        formatter.write_str(&clean)
+    }
+}
+
 impl std::fmt::Display for GatewayError {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        match self {
-            Self::Auth => write!(formatter, "provider authentication failed"),
+        let raw = match self {
+            Self::Auth => "provider authentication failed".to_string(),
             Self::AccountQuota { status } => {
-                write!(
-                    formatter,
-                    "provider account quota or balance exhausted (HTTP {status})"
-                )
+                format!("provider account quota or balance exhausted (HTTP {status})")
             }
             Self::RateLimited { retry_after } => {
-                write!(
-                    formatter,
+                format!(
                     "provider rate limited, retry after {}s",
                     retry_after.as_secs()
                 )
             }
             Self::QuotaExceeded { detail, .. } => {
-                write!(formatter, "provider rate limited: {}", detail.summary_vi())
+                format!("provider rate limited: {}", detail.summary_vi())
             }
             Self::Overloaded { retry_after } => match retry_after {
-                Some(delay) => write!(
-                    formatter,
+                Some(delay) => format!(
                     "provider overloaded, retry after {}s",
                     delay.as_secs()
                 ),
-                None => write!(formatter, "provider overloaded"),
+                None => "provider overloaded".to_string(),
             },
-            Self::Server { status } => write!(formatter, "provider server error {status}"),
-            Self::Client { status, body } => write!(formatter, "provider error {status}: {body}"),
-            Self::Timeout => write!(formatter, "model stream idle timeout"),
-            Self::Network(message) => write!(formatter, "model network error: {message}"),
-            Self::Cancelled => write!(formatter, "model call cancelled"),
-            Self::BudgetExhausted { .. } => write!(
-                formatter,
-                "Đã hết ngân sách và không còn model miễn phí hoặc cục bộ phù hợp. Hãy nâng giới hạn hoặc đổi model."
-            ),
-        }
+            Self::Server { status } => format!("provider server error {status}"),
+            Self::Client { status, body } => {
+                let (clean, _) = redact_secrets(body);
+                format!("provider error {status}: {clean}")
+            }
+            Self::Timeout => "model stream idle timeout".to_string(),
+            Self::Network(message) => {
+                let (clean, _) = redact_secrets(message);
+                format!("model network error: {clean}")
+            }
+            Self::Cancelled => "model call cancelled".to_string(),
+            Self::BudgetExhausted { .. } => {
+                "Đã hết ngân sách và không còn model miễn phí hoặc cục bộ phù hợp. Hãy nâng giới hạn hoặc đổi model.".to_string()
+            }
+        };
+        let (clean, _) = redact_secrets(&raw);
+        formatter.write_str(&clean)
     }
 }
 

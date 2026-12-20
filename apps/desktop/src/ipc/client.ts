@@ -354,6 +354,76 @@ export class RpcCallError extends Error {
   }
 }
 
+/** Snapshot chẩn đoán của gateway (`gateway/diagnostics`, P3). */
+export interface GatewayPolicySnapshot {
+  max_derived_candidates: number;
+  all_blocked_wait_ms: number;
+  adaptive_pacing: boolean;
+  pacing_interval_ms: number;
+  max_inflight_per_provider: number;
+  quality_guard: boolean;
+  auth_quarantine_cooldown_ms: number;
+  quota_quarantine_cooldown_ms: number;
+}
+
+export interface GatewayCounters {
+  calls_total: number;
+  calls_ok: number;
+  calls_error: number;
+  attempts_total: number;
+  retries_total: number;
+  reroutes_failover: number;
+  reroutes_budget_downgrade: number;
+  breaker_opens_total: number;
+  provider_quarantines_total: number;
+  provider_quarantine_clears_total: number;
+  all_blocked_total: number;
+  all_blocked_waits_total: number;
+}
+
+export interface ModelBreakerSnapshot {
+  provider_id: string;
+  model_id: string;
+  state: string;
+  failures: number;
+  retry_after_ms: number | null;
+}
+
+export interface ProviderQuarantineSnapshot {
+  provider_id: string;
+  quarantined: boolean;
+  error_class: string | null;
+  retry_after_ms: number | null;
+}
+
+export interface RateLimitSnapshot {
+  provider_id: string;
+  model_id: string;
+  cooldown_remaining_ms: number | null;
+  daily_exhausted: boolean;
+}
+
+export interface DiagnosticEvent {
+  ts_ms: number;
+  kind: string;
+  provider_id: string | null;
+  model_id: string | null;
+  detail: string;
+}
+
+export interface GatewayDiagnostics {
+  policy: GatewayPolicySnapshot;
+  counters: GatewayCounters;
+  models: ModelBreakerSnapshot[];
+  providers: ProviderQuarantineSnapshot[];
+  rate_limits: RateLimitSnapshot[];
+  recent_events: DiagnosticEvent[];
+}
+
+export interface GatewayClearQuarantineResult {
+  cleared: boolean;
+}
+
 function toRpcError(value: unknown): RpcError {
   if (typeof value === "object" && value !== null) {
     const record = value as Record<string, unknown>;
@@ -594,6 +664,31 @@ export async function call<M extends Method>(
 ): Promise<MethodTypes[M]["result"]> {
   try {
     return await invoke<MethodTypes[M]["result"]>("rpc_call", { method, params });
+  } catch (error) {
+    throw new RpcCallError(toRpcError(error));
+  }
+}
+
+/** Wrapper cho các RPC chẩn đoán ngoài schema protocol v3 (P3). */
+export async function gatewayDiagnostics(): Promise<GatewayDiagnostics> {
+  try {
+    return await invoke<GatewayDiagnostics>("rpc_call", {
+      method: "gateway/diagnostics",
+      params: {},
+    });
+  } catch (error) {
+    throw new RpcCallError(toRpcError(error));
+  }
+}
+
+export async function gatewayClearQuarantine(
+  provider_id: string,
+): Promise<GatewayClearQuarantineResult> {
+  try {
+    return await invoke<GatewayClearQuarantineResult>("rpc_call", {
+      method: "gateway/clear_quarantine",
+      params: { provider_id },
+    });
   } catch (error) {
     throw new RpcCallError(toRpcError(error));
   }

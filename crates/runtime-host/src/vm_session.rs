@@ -32,7 +32,7 @@ use serde_json::{Value, json};
 use tokio::sync::{Mutex, RwLock, mpsc, oneshot};
 use tokio::task::JoinHandle;
 use windagent_agent::Session;
-use windagent_gateway::{LoopbackLease, LoopbackRun};
+use windagent_gateway::{AutoResolveInput, LoopbackLease, LoopbackRun};
 use windagent_guestd_proto::{ExecState, Stream};
 use windagent_protocol::v3::guest_runtime::{
     GUEST_RUNTIME_PROTOCOL_VERSION, GuestAgentSettings, GuestChangeChunk, GuestChangeEntry,
@@ -2244,10 +2244,14 @@ async fn resolve_concrete_model(
     {
         return Ok(default_model);
     }
-    if let Some(routing) = settings.routing
-        && let Some(first) = routing.fallback_chain.into_iter().find(|m| !m.is_auto())
-    {
-        return Ok(first);
+    let input = AutoResolveInput {
+        user_prompt: String::new(),
+        context_summary: String::new(),
+        has_tools: true,
+        estimated_tokens: 0,
+    };
+    if let Ok(resolved) = state.gateway.resolve_auto(input).await {
+        return Ok(resolved.chosen);
     }
     if let Some(entry) = state.gateway.list_async().await.into_iter().next() {
         return Ok(ModelRef {
@@ -3082,6 +3086,69 @@ mod tests {
         assert_eq!(files[1].change, VmFileChangeKind::Deleted);
         assert_eq!(files[1].guest_size, None);
         assert_eq!(files[2].change, VmFileChangeKind::Modified);
+    }
+
+    #[tokio::test]
+    async fn resolve_concrete_model_auto_uses_auto_resolver_not_fallback_chain() {
+        use windagent_protocol::v3::{
+            AutoModelSettings, BreakerSettings, ModelTiers, RoutingSettings,
+        };
+
+        use crate::memory::HostPaths;
+
+        let dir = tempfile::tempdir().expect("tempdir");
+        let base = dir.path();
+        let app_dir = base.join(windagent_protocol::Profile::Dev.app_identifier());
+        let catalog_dir = app_dir.join("catalog");
+        let config_dir = app_dir.join("config");
+        std::fs::create_dir_all(&catalog_dir).expect("catalog dir");
+        std::fs::create_dir_all(&config_dir).expect("config dir");
+        let catalog = json!({
+            "providers": [
+                { "id": "mock", "name": "Mock", "protocol": "openai_chat", "base_url": "http://127.0.0.1:1/v1", "auth": "none" }
+            ],
+            "models": [
+                { "provider_id": "mock", "model_id": "catalog-model:free", "display_name": "Catalog", "context_window": 128000, "supports_tools": true }
+            ]
+        });
+        std::fs::write(catalog_dir.join("models.user.json"), catalog.to_string())
+            .expect("write catalog");
+        let catalog_model = ModelRef {
+            provider_id: ProviderId::from("mock"),
+            model_id: ModelId::from("catalog-model:free"),
+        };
+        let mut settings = crate::state::default_settings();
+        settings.default_model = Some(ModelRef::auto());
+        settings.routing = Some(RoutingSettings {
+            free_first: true,
+            fallback_chain: vec![ModelRef {
+                provider_id: ProviderId::from("chain"),
+                model_id: ModelId::from("chain-model"),
+            }],
+            breaker: BreakerSettings {
+                failures: SafeU64::new(5),
+                window_s: SafeU64::new(60),
+                cooldown_s: SafeU64::new(60),
+            },
+            policy: None,
+        });
+        settings.auto_model = Some(AutoModelSettings {
+            classifier: None,
+            deadline_ms: SafeU64::new(400),
+            tiers: ModelTiers {
+                light: vec![catalog_model.clone()],
+                standard: Vec::new(),
+                strong: Vec::new(),
+            },
+        });
+        let profile_root = ProfileRoot::new(app_dir);
+        crate::state::save_settings(&profile_root, &settings).expect("save settings");
+        let paths = HostPaths::from_root(windagent_protocol::Profile::Dev, base).expect("paths");
+        let state = HostState::new(paths).expect("HostState::new");
+        let resolved = resolve_concrete_model(&state, &ModelRef::auto())
+            .await
+            .expect("resolved auto model");
+        assert_eq!(resolved, catalog_model);
     }
 
     #[test]

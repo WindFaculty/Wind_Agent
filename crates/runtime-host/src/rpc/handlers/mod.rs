@@ -8,6 +8,7 @@ mod assistant;
 mod changeset;
 mod company;
 mod files;
+mod gateway;
 mod m3a;
 mod m3b;
 mod misc;
@@ -58,6 +59,7 @@ pub(crate) fn router() -> (Router, Vec<String>) {
     register_group(&mut router, session::register_permission);
     register_group(&mut router, changeset::register);
     register_group(&mut router, misc::register_models);
+    register_group(&mut router, gateway::register);
     register_group(&mut router, misc::register_credentials);
     register_group(&mut router, misc::register_usage);
     register_group(&mut router, misc::register_browser);

@@ -35,7 +35,13 @@ import type {
   AgentVmStatusResult,
   AgentVmTemplateResult,
 } from "../../generated/protocol";
-import { RpcCallError, type Method, type MethodTypes, type UpdateEnvelope } from "../client";
+import {
+  RpcCallError,
+  type GatewayDiagnostics,
+  type Method,
+  type MethodTypes,
+  type UpdateEnvelope,
+} from "../client";
 import type { HostClient } from "../host";
 import {
   buildDemoChangesets,
@@ -159,6 +165,7 @@ interface MockState {
   settings: HostSettings;
   providers: ProviderInfo[];
   credentials: Record<string, boolean>;
+  gatewayQuarantines: Map<string, { error_class: string; retry_after_ms: number | null }>;
   pendingPermissions: Map<string, PendingPermission>;
   expiredPermissions: Set<string>;
   usage: UsageRecord[];
@@ -1409,6 +1416,65 @@ function mockModelHealth(model: ModelCatalogEntry): ModelCatalogEntry["health"] 
   }
 }
 
+function mockGatewayDiagnostics(state: MockState): GatewayDiagnostics {
+  const now = Date.now();
+  const models = [...MODELS, ...state.pulledModels].flatMap((model) => {
+    const health = mockModelHealth(model);
+    if (health === undefined) return [];
+    return [{
+      provider_id: model.provider_id,
+      model_id: model.model_id,
+      state: health.state,
+      failures: health.state === "open" ? 5 : health.state === "degraded" ? 1 : 0,
+      retry_after_ms: health.retry_at_ms === undefined
+        ? null
+        : Math.max(0, Number(health.retry_at_ms) - now),
+    }];
+  });
+  const providers = [...state.gatewayQuarantines.entries()].map(([provider_id, entry]) => ({
+    provider_id,
+    quarantined: true,
+    error_class: entry.error_class,
+    retry_after_ms: entry.retry_after_ms,
+  }));
+  return {
+    policy: {
+      max_derived_candidates: 12,
+      all_blocked_wait_ms: 2_000,
+      adaptive_pacing: true,
+      pacing_interval_ms: 50,
+      max_inflight_per_provider: 4,
+      quality_guard: true,
+      auth_quarantine_cooldown_ms: 300_000,
+      quota_quarantine_cooldown_ms: 60_000,
+    },
+    counters: {
+      calls_total: state.apiCalls.length,
+      calls_ok: state.apiCalls.filter((call) => call.ok === true).length,
+      calls_error: state.apiCalls.filter((call) => call.ok === false).length,
+      attempts_total: state.apiCalls.length,
+      retries_total: 0,
+      reroutes_failover: 0,
+      reroutes_budget_downgrade: 0,
+      breaker_opens_total: models.filter((model) => model.state === "open").length,
+      provider_quarantines_total: providers.length,
+      provider_quarantine_clears_total: 0,
+      all_blocked_total: 0,
+      all_blocked_waits_total: 0,
+    },
+    models,
+    providers,
+    rate_limits: [],
+    recent_events: providers.map((provider) => ({
+      ts_ms: now - 5_000,
+      kind: "quarantine_open",
+      provider_id: provider.provider_id,
+      model_id: null,
+      detail: "cách ly provider (auth)",
+    })),
+  };
+}
+
 function budgetSpent(
   state: MockState,
   budget: NonNullable<HostSettings["budgets"]>[number],
@@ -1624,6 +1690,9 @@ export function createMockHost(): HostClient {
       gemini: false,
       exa: false,
     },
+    gatewayQuarantines: new Map([
+      ["openai", { error_class: "auth", retry_after_ms: Date.now() + 300_000 }],
+    ]),
     pendingPermissions: new Map(),
     expiredPermissions: new Set(),
     usage: buildUsageRecords(Date.now()),
@@ -3494,6 +3563,13 @@ export function createMockHost(): HostClient {
     },
     async pickFolder() {
       return FIXTURE_ROOT;
+    },
+    async gatewayDiagnostics() {
+      return mockGatewayDiagnostics(state);
+    },
+    async gatewayClearQuarantine(provider_id: string) {
+      state.gatewayQuarantines.delete(provider_id);
+      return { cleared: true };
     },
   };
 }

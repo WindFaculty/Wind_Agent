@@ -409,7 +409,7 @@ fn usage_value(usage: &Usage) -> Value {
     let mut value = json!({
         "input_tokens": usage.input,
         "output_tokens": usage.output,
-        "total_tokens": usage.input + usage.output,
+        "total_tokens": usage.input.saturating_add(usage.output),
     });
     if let Some(reasoning) = usage.reasoning {
         value["output_tokens_details"] = json!({"reasoning_tokens": reasoning});

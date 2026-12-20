@@ -32,6 +32,7 @@ pub struct Mock {
     pub auth: Arc<Mutex<Vec<String>>>,
     /// `model` field of each chat-completions request body.
     pub models: Arc<Mutex<Vec<String>>>,
+    pub request_times: Arc<Mutex<Vec<tokio::time::Instant>>>,
 }
 
 impl Mock {
@@ -41,6 +42,13 @@ impl Mock {
 
     pub fn disconnect_count(&self) -> usize {
         self.disconnects.load(Ordering::SeqCst)
+    }
+
+    pub fn request_times(&self) -> Vec<tokio::time::Instant> {
+        self.request_times
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .clone()
     }
 
     fn capture(&self, headers: &HeaderMap) {
@@ -100,6 +108,10 @@ async fn chat(
     body: axum::body::Bytes,
 ) -> Response {
     let count = mock.requests.fetch_add(1, Ordering::SeqCst);
+    mock.request_times
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .push(tokio::time::Instant::now());
     mock.capture(&headers);
     if let Some(model) = serde_json::from_slice::<serde_json::Value>(&body)
         .ok()
@@ -114,6 +126,14 @@ async fn chat(
     }
     match scenario.as_str() {
         "text" => chat_text(),
+        "text-fast" => chat_text_fast(),
+        "alt" => {
+            if count % 2 == 0 {
+                status(status_code(503))
+            } else {
+                chat_text_fast()
+            }
+        }
         "tools" => chat_tools(),
         "reasoning" => chat_reasoning(),
         "double-finish" => chat_double_finish(),
@@ -144,6 +164,13 @@ async fn chat(
         }
         "429" => rate_limited(60),
         "503" => status(status_code(503)),
+        "flaky" => {
+            if count == 0 {
+                status(status_code(503))
+            } else {
+                chat_text()
+            }
+        }
         "503-six" => {
             if count < 6 {
                 status(status_code(503))
@@ -276,7 +303,7 @@ async fn messages(
     }
 }
 
-fn chat_text() -> Response {
+fn chat_text_chunks() -> Vec<String> {
     let mut chunks = Vec::new();
     for index in 0..5 {
         chunks.push(sse(&json!({
@@ -293,7 +320,19 @@ fn chat_text() -> Response {
         "usage": {"prompt_tokens": 3, "completion_tokens": 5, "total_tokens": 8}
     })));
     chunks.push("data: [DONE]\r\n\r\n".to_string());
-    sse_response(sse_body(chunks, Duration::from_millis(40), None))
+    chunks
+}
+
+fn chat_text() -> Response {
+    sse_response(sse_body(
+        chat_text_chunks(),
+        Duration::from_millis(40),
+        None,
+    ))
+}
+
+fn chat_text_fast() -> Response {
+    sse_response(Body::from(chat_text_chunks().concat()))
 }
 
 fn chat_tools() -> Response {

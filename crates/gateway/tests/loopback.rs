@@ -22,8 +22,8 @@ use tokio::sync::{Notify, mpsc};
 use tokio_util::sync::CancellationToken;
 use windagent_gateway::search::{SearchClient, SearchClientConfig, UNTRUSTED_HEADER};
 use windagent_gateway::{
-    Gateway, GatewayConfig, LoopbackGateway, LoopbackRun, MemoryBudgetLedger, MemoryCredentials,
-    UsageRecord, UsageSink, UsageSource,
+    Gateway, GatewayConfig, GatewayPolicy, LoopbackGateway, LoopbackRun, MemoryBudgetLedger,
+    MemoryCredentials, UsageRecord, UsageSink, UsageSource,
 };
 use windagent_protocol::Profile;
 use windagent_protocol::v3::{
@@ -516,6 +516,14 @@ struct Harness {
 }
 
 async fn build_harness(with_search_key: bool, budgets: Vec<Budget>) -> Harness {
+    build_harness_with_policy(with_search_key, budgets, GatewayPolicy::default()).await
+}
+
+async fn build_harness_with_policy(
+    with_search_key: bool,
+    budgets: Vec<Budget>,
+    policy: GatewayPolicy,
+) -> Harness {
     let upstream = start_upstream().await;
     let temp = TempDir::new();
     let catalog_path = temp.path.join("catalog").join("models.user.json");
@@ -661,7 +669,8 @@ async fn build_harness(with_search_key: bool, budgets: Vec<Budget>) -> Harness {
         .with_idle_timeout(Duration::from_secs(10))
         .with_ledger(Arc::clone(&ledger) as Arc<dyn windagent_gateway::BudgetLedger>)
         .with_budgets(budgets)
-        .with_auto_model(Some(auto_settings));
+        .with_auto_model(Some(auto_settings))
+        .with_policy(policy);
     let gateway =
         Arc::new(Gateway::new(config, keys.clone(), usage.clone()).expect("create gateway"));
 
@@ -1585,7 +1594,17 @@ async fn loopback_guest_lease_over_budget_never_charges_paid_model() {
 
 #[tokio::test]
 async fn translation_overhead_p50_p95_within_budget() {
-    let harness = build_harness(false, Vec::new()).await;
+    // Đo overhead dịch giao thức (NFR-M2-001), không đo pacing có chủ đích
+    // 50 ms/lần gọi của policy mặc định P1.
+    let harness = build_harness_with_policy(
+        false,
+        Vec::new(),
+        GatewayPolicy {
+            adaptive_pacing: false,
+            ..GatewayPolicy::default()
+        },
+    )
+    .await;
     let lease = harness
         .loopback
         .acquire(run_for(
@@ -1679,6 +1698,400 @@ async fn translation_overhead_p50_p95_within_budget() {
     }
 
     lease.release().await;
+}
+
+// ---------------------------------------------------------------------------
+// Adversarial auth, body handling and disconnect cancellation (P5)
+// ---------------------------------------------------------------------------
+
+#[tokio::test]
+async fn auth_query_token_invalid_bodies_and_wrong_routes_fail_cleanly() {
+    let harness = build_harness(false, Vec::new()).await;
+    let lease = harness
+        .loopback
+        .acquire(run_for(
+            "s-sec",
+            "t-sec",
+            model_ref("up-chat", "chat-model"),
+        ))
+        .await
+        .expect("lease");
+    let lease2 = harness
+        .loopback
+        .acquire(run_for(
+            "s-keep",
+            "t-keep",
+            model_ref("up-chat", "chat-model"),
+        ))
+        .await
+        .expect("lease2");
+    let token = lease.token().to_string();
+    let provider_key = "provider-secret-up-chat";
+    let base = lease.base_url();
+    let http = reqwest::Client::new();
+
+    // A token in the query string is never accepted.
+    for url in [
+        format!("{base}/v1/models?token={token}"),
+        format!("{base}/v1/models?api_key={token}"),
+    ] {
+        let resp = http.get(&url).send().await.expect("query token");
+        assert_eq!(resp.status(), StatusCode::UNAUTHORIZED);
+        let text = resp.text().await.unwrap_or_default();
+        assert!(!text.contains(&token), "{text}");
+        assert!(!text.contains(provider_key), "{text}");
+    }
+
+    // Missing, empty and malformed Authorization headers are rejected.
+    for header_value in ["", "Bearer", "Bearer   ", "Basic abc"] {
+        let resp = http
+            .get(format!("{base}/v1/models"))
+            .header(header::AUTHORIZATION, header_value)
+            .send()
+            .await
+            .expect("header check");
+        assert_eq!(
+            resp.status(),
+            StatusCode::UNAUTHORIZED,
+            "value={header_value:?}"
+        );
+        let text = resp.text().await.unwrap_or_default();
+        assert!(!text.contains(&token), "{text}");
+    }
+
+    // Valid token but unknown path or wrong method.
+    let resp = http
+        .get(format!("{base}/v1/unknown"))
+        .bearer_auth(&token)
+        .send()
+        .await
+        .expect("unknown path");
+    assert_eq!(resp.status(), StatusCode::NOT_FOUND);
+    let resp = http
+        .get(format!("{base}/v1/chat/completions"))
+        .bearer_auth(&token)
+        .send()
+        .await
+        .expect("wrong method get");
+    assert_eq!(resp.status(), StatusCode::METHOD_NOT_ALLOWED);
+    let resp = http
+        .post(format!("{base}/v1/models"))
+        .bearer_auth(&token)
+        .send()
+        .await
+        .expect("wrong method post");
+    assert_eq!(resp.status(), StatusCode::METHOD_NOT_ALLOWED);
+
+    // Invalid JSON is a clean 400 that leaks neither the token nor keys.
+    let resp = http
+        .post(format!("{base}/v1/chat/completions"))
+        .bearer_auth(&token)
+        .header(header::CONTENT_TYPE, "application/json")
+        .body("{not-json")
+        .send()
+        .await
+        .expect("invalid json");
+    assert_eq!(resp.status(), StatusCode::BAD_REQUEST);
+    let text = resp.text().await.unwrap_or_default();
+    assert!(!text.contains(&token), "{text}");
+    assert!(!text.contains(provider_key), "{text}");
+
+    // Oversized bodies are rejected with a 4xx without panicking or leaking.
+    let oversized = vec![b'x'; windagent_gateway::MAX_REQUEST_BODY_BYTES + 16];
+    let resp = http
+        .post(format!("{base}/v1/chat/completions"))
+        .bearer_auth(&token)
+        .body(oversized)
+        .send()
+        .await
+        .expect("oversized body");
+    assert!(
+        resp.status().is_client_error(),
+        "unexpected status {}",
+        resp.status()
+    );
+    let text = resp.text().await.unwrap_or_default();
+    assert!(!text.contains(&token), "{text}");
+    assert!(!text.contains(provider_key), "{text}");
+
+    // The server is still healthy after the bad inputs.
+    let resp = http
+        .get(format!("{base}/v1/models"))
+        .bearer_auth(&token)
+        .send()
+        .await
+        .expect("models after bad inputs");
+    assert_eq!(resp.status(), StatusCode::OK);
+
+    // Dropping a lease revokes its token without affecting another lease.
+    drop(lease);
+    let revoked = http
+        .get(format!("{base}/v1/models"))
+        .bearer_auth(&token)
+        .send()
+        .await
+        .expect("dropped lease token");
+    assert_eq!(revoked.status(), StatusCode::UNAUTHORIZED);
+    let text = revoked.text().await.unwrap_or_default();
+    assert!(!text.contains(&token), "{text}");
+    let still_ok = http
+        .get(format!("{base}/v1/models"))
+        .bearer_auth(lease2.token())
+        .send()
+        .await
+        .expect("other lease");
+    assert_eq!(still_ok.status(), StatusCode::OK);
+    lease2.release().await;
+}
+
+#[tokio::test]
+async fn concurrent_leases_are_isolated_and_client_model_is_ignored() {
+    let harness = build_harness(false, Vec::new()).await;
+    let lease_a = harness
+        .loopback
+        .acquire(run_for("s-a", "t-a", model_ref("up-chat", "chat-model")))
+        .await
+        .expect("lease a");
+    let lease_b = harness
+        .loopback
+        .acquire(run_for("s-b", "t-b", model_ref("up-resp", "resp-model")))
+        .await
+        .expect("lease b");
+    let http = reqwest::Client::new();
+
+    // Client sends a spoofed model and routing headers through lease A.
+    let resp = http
+        .post(format!("{}/v1/chat/completions", lease_a.base_url()))
+        .bearer_auth(lease_a.token())
+        .header("x-route-model", "up-resp/resp-model")
+        .json(&json!({
+            "model": "up-resp/resp-model",
+            "stream": false,
+            "messages": [{"role": "user", "content": "hi"}]
+        }))
+        .send()
+        .await
+        .expect("lease a call");
+    assert_eq!(resp.status(), StatusCode::OK);
+
+    // Client sends a spoofed model through lease B.
+    let resp = http
+        .post(format!("{}/v1/responses", lease_b.base_url()))
+        .bearer_auth(lease_b.token())
+        .json(&json!({
+            "model": "chat-model",
+            "stream": false,
+            "input": "hi"
+        }))
+        .send()
+        .await
+        .expect("lease b call");
+    assert_eq!(resp.status(), StatusCode::OK);
+
+    let captured = harness.upstream.state.captured();
+    assert_eq!(captured.len(), 2);
+    assert_eq!(captured[0].path, "/chat/chat/completions");
+    assert_eq!(captured[0].body["model"], "chat-model");
+    assert_eq!(captured[0].auth, "Bearer provider-secret-up-chat");
+    assert_eq!(captured[1].path, "/resp/responses");
+    assert_eq!(captured[1].body["model"], "resp-model");
+    assert_eq!(captured[1].auth, "Bearer provider-secret-up-resp");
+
+    let records = harness.usage.records();
+    assert_eq!(records.len(), 2);
+    let sessions: Vec<Option<&str>> = records
+        .iter()
+        .map(|record| record.session_id.as_ref().map(|id| id.as_str()))
+        .collect();
+    assert!(sessions.contains(&Some("s-a")), "{sessions:?}");
+    assert!(sessions.contains(&Some("s-b")), "{sessions:?}");
+
+    // Revoking lease A must not make lease B usable with A's token or affect B.
+    let token_a = lease_a.token().to_string();
+    lease_a.release().await;
+    let rejected = http
+        .post(format!("{}/v1/chat/completions", lease_b.base_url()))
+        .bearer_auth(&token_a)
+        .json(&json!({
+            "model": "chat-model",
+            "stream": false,
+            "messages": [{"role": "user", "content": "hi"}]
+        }))
+        .send()
+        .await
+        .expect("revoked token on other lease");
+    assert_eq!(rejected.status(), StatusCode::UNAUTHORIZED);
+    let text = rejected.text().await.unwrap_or_default();
+    assert!(!text.contains(&token_a), "{text}");
+    let ok_b = http
+        .get(format!("{}/v1/models", lease_b.base_url()))
+        .bearer_auth(lease_b.token())
+        .send()
+        .await
+        .expect("lease b models");
+    assert_eq!(ok_b.status(), StatusCode::OK);
+    let body: Value = ok_b.json().await.expect("json");
+    assert_eq!(body["data"][0]["id"], "resp-model");
+    lease_b.release().await;
+}
+
+#[tokio::test]
+async fn client_disconnect_cancels_upstream_stream_and_finishes_cleanly() {
+    let disconnects = Arc::new(AtomicUsize::new(0));
+    let starts = Arc::new(AtomicUsize::new(0));
+    let state = (Arc::clone(&disconnects), Arc::clone(&starts));
+    let app = Router::new()
+        .route(
+            "/chat/chat/completions",
+            post(
+                |State(state): State<(Arc<AtomicUsize>, Arc<AtomicUsize>)>| async move {
+                    let (disconnects, starts) = state;
+                    starts.fetch_add(1, Ordering::SeqCst);
+                    let (tx, mut rx) = mpsc::channel::<Result<Bytes, Infallible>>(8);
+                    tokio::spawn(async move {
+                        for tick in 0.. {
+                            let chunk = sse_frame(&json!({
+                                "choices": [{"index": 0, "delta": {"content": format!("tick{tick} ")}, "finish_reason": null}]
+                            }));
+                            if tx.send(Ok(Bytes::from(chunk))).await.is_err() {
+                                disconnects.fetch_add(1, Ordering::SeqCst);
+                                return;
+                            }
+                            tokio::time::sleep(Duration::from_millis(5)).await;
+                        }
+                    });
+                    Response::builder()
+                        .status(StatusCode::OK)
+                        .header(header::CONTENT_TYPE, "text/event-stream")
+                        .header(header::CACHE_CONTROL, "no-cache")
+                        .body(Body::from_stream(futures_util::stream::poll_fn(
+                            move |cx| rx.poll_recv(cx),
+                        )))
+                        .unwrap()
+                },
+            ),
+        )
+        .with_state(state);
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
+        .await
+        .expect("bind forever upstream");
+    let address = listener.local_addr().expect("local addr");
+    let upstream_task = tokio::spawn(async move {
+        let _ = axum::serve(listener, app).await;
+    });
+
+    let temp = TempDir::new();
+    let catalog_path = temp.path.join("catalog").join("models.user.json");
+    std::fs::create_dir_all(catalog_path.parent().unwrap()).unwrap();
+    std::fs::write(
+        &catalog_path,
+        json!({
+            "providers": [{
+                "id": "up-forever",
+                "name": "Forever",
+                "protocol": "openai_chat",
+                "base_url": format!("http://{address}/chat"),
+                "auth": "bearer"
+            }],
+            "models": [{
+                "provider_id": "up-forever",
+                "model_id": "forever-model",
+                "display_name": "Forever",
+                "context_window": 100000,
+                "supports_tools": true
+            }]
+        })
+        .to_string(),
+    )
+    .unwrap();
+    let keys = Arc::new(MemoryCredentials::new());
+    keys.insert(&ProviderId::from("up-forever"), "provider-secret-forever");
+    let usage = Arc::new(RecordingSink::default());
+    let policy = GatewayPolicy {
+        adaptive_pacing: false,
+        ..GatewayPolicy::default()
+    };
+    let gateway = Arc::new(
+        Gateway::new(
+            GatewayConfig::new(catalog_path, Profile::Dev)
+                .with_idle_timeout(Duration::from_secs(5))
+                .with_max_attempts(1)
+                .with_policy(policy),
+            keys,
+            Arc::clone(&usage) as Arc<dyn UsageSink>,
+        )
+        .expect("gateway"),
+    );
+    let loopback = LoopbackGateway::new(Arc::clone(&gateway));
+    let lease = loopback
+        .acquire(run_for(
+            "s-disc",
+            "t-disc",
+            model_ref("up-forever", "forever-model"),
+        ))
+        .await
+        .expect("lease");
+
+    let http = reqwest::Client::new();
+    let response = http
+        .post(format!("{}/v1/chat/completions", lease.base_url()))
+        .bearer_auth(lease.token())
+        .json(&json!({
+            "model": "forever-model",
+            "stream": true,
+            "messages": [{"role": "user", "content": "hi"}]
+        }))
+        .send()
+        .await
+        .expect("stream request");
+    assert_eq!(response.status(), StatusCode::OK);
+    let mut bytes = response.bytes_stream();
+    let mut accumulated = String::new();
+    tokio::time::timeout(Duration::from_secs(3), async {
+        while let Some(chunk) = bytes.next().await {
+            let chunk = chunk.expect("chunk error");
+            accumulated.push_str(&String::from_utf8_lossy(&chunk));
+            if accumulated.contains("tick") {
+                break;
+            }
+        }
+    })
+    .await
+    .expect("first content chunk timed out");
+    assert!(
+        accumulated.contains("tick"),
+        "unexpected stream: {accumulated}"
+    );
+    drop(bytes);
+
+    tokio::time::timeout(Duration::from_secs(3), async {
+        loop {
+            if disconnects.load(Ordering::SeqCst) > 0 {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    })
+    .await
+    .expect("upstream stream was not cancelled after client disconnect");
+
+    tokio::time::timeout(Duration::from_secs(3), async {
+        loop {
+            let records = usage.records();
+            if records
+                .iter()
+                .any(|record| record.error == Some(windagent_protocol::v3::ErrorCode::Cancelled))
+            {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    })
+    .await
+    .expect("gateway task did not finish with a Cancelled usage record");
+
+    lease.release().await;
+    upstream_task.abort();
 }
 
 fn percentile(sorted: &[f64], pct: usize) -> f64 {

@@ -2143,8 +2143,12 @@ fn extract_token(headers: &HeaderMap) -> Option<&str> {
         .and_then(|value| value.to_str().ok())
     {
         let trimmed = auth.trim();
-        if trimmed.len() >= 7 && trimmed[..7].eq_ignore_ascii_case("bearer ") {
-            let token = trimmed[7..].trim();
+        if trimmed
+            .get(..7)
+            .is_some_and(|prefix| prefix.eq_ignore_ascii_case("bearer "))
+            && let Some(token) = trimmed.get(7..)
+        {
+            let token = token.trim();
             if !token.is_empty() {
                 return Some(token);
             }
@@ -2208,20 +2212,21 @@ fn gateway_error_response(protocol: ErrorProtocol, error: &GatewayError) -> Resp
 }
 
 fn protocol_error_response(protocol: ErrorProtocol, status: StatusCode, message: &str) -> Response {
+    let (clean, _) = windagent_protocol::redaction::redact_secrets(message);
     let error = match status {
         StatusCode::UNAUTHORIZED => GatewayError::Auth,
         _ => GatewayError::Client {
             status: status.as_u16(),
-            body: message.to_string(),
+            body: clean.clone(),
         },
     };
     let mut body = errors::encode(protocol, &error).body;
     match protocol {
         ErrorProtocol::Messages => {
-            body["error"]["message"] = Value::String(message.to_string());
+            body["error"]["message"] = Value::String(clean.clone());
         }
         ErrorProtocol::Chat | ErrorProtocol::Responses => {
-            body["error"]["message"] = Value::String(message.to_string());
+            body["error"]["message"] = Value::String(clean);
         }
     }
     json_response(status, None, &body)

@@ -61,6 +61,9 @@ pub struct AutoResolution {
     pub confidence: Option<String>,
     pub latency_ms: u64,
     pub note: Option<String>,
+    /// Model cùng tầng (và tầng kế khi tầng đó chỉ có một model) để thử trước
+    /// khi rơi xuống chuỗi dự phòng suy ra từ catalog (quality guard).
+    pub fallback_models: Vec<ModelRef>,
 }
 
 /// Stage-1 eligible model candidate in a tier.
@@ -358,6 +361,7 @@ pub async fn resolve_with_classifier(
             note: Some(
                 "Chỉ còn một tầng model khả dụng; chọn trực tiếp không cần phân loại.".to_string(),
             ),
+            fallback_models: Vec::new(),
         });
     }
 
@@ -380,6 +384,7 @@ pub async fn resolve_with_classifier(
             confidence: None,
             latency_ms: elapsed_ms(started.elapsed()),
             note: Some(note),
+            fallback_models: Vec::new(),
         });
     };
 
@@ -434,6 +439,7 @@ pub async fn resolve_with_classifier(
                     confidence: confidence.map(format_confidence),
                     latency_ms: result.latency_ms,
                     note,
+                    fallback_models: Vec::new(),
                 });
             }
             // Classifier did not produce a valid tier -> deterministic fallback.
@@ -456,6 +462,7 @@ pub async fn resolve_with_classifier(
                 note: Some(
                     "Model phân loại không trả nhãn hợp lệ; dùng phân loại nhanh.".to_string(),
                 ),
+                fallback_models: Vec::new(),
             })
         }
         Err(_) => {
@@ -476,6 +483,7 @@ pub async fn resolve_with_classifier(
                 confidence: None,
                 latency_ms: elapsed_ms(started.elapsed()),
                 note: Some("Model phân loại quá hạn hoặc lỗi; dùng phân loại nhanh.".to_string()),
+                fallback_models: Vec::new(),
             })
         }
     }
