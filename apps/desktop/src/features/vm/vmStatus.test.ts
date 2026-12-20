@@ -13,8 +13,8 @@ describe("formatBytes", () => {
 });
 
 describe("defaultVmSessionChoice", () => {
-  it("mặc định chạy trên host nhưng root trong máy ảo bật sẵn và RAM tối đa tự động", () => {
-    expect(defaultVmSessionChoice.execution).toBe("host");
+  it("mặc định chạy trong máy ảo với root bật sẵn và RAM tối đa tự động (Q-G7-09)", () => {
+    expect(defaultVmSessionChoice.execution).toBe("vm");
     expect(defaultVmSessionChoice.rootWorkload).toBe(true);
     expect(defaultVmSessionChoice.ramMaxMib).toBe(0);
   });

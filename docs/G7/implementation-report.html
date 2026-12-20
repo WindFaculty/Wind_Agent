@@ -1,0 +1,587 @@
+<!doctype html>
+<html lang="vi">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="winddoc:id" content="DOC-G7-003">
+  <meta name="winddoc:type" content="implementation-report">
+  <meta name="winddoc:status" content="in-review">
+  <meta name="winddoc:owner" content="architecture">
+  <meta name="winddoc:revision" content="1">
+  <title>Báo cáo triển khai G7 · Hai chế độ chạy · WindAgent V2</title>
+  <link rel="stylesheet" href="../assets/docs.css">
+</head>
+<body>
+  <a class="skip" href="#content">Chuyển đến nội dung chính</a>
+  <header class="topbar">
+    <a class="brand" href="../index.html"><span class="brand-mark" aria-hidden="true">W</span>WindAgent V2<small>Docs</small></a>
+    <!-- winddoc:sync crumbs -->
+    <nav class="crumbs" aria-label="Vị trí trang">
+      <ol>
+        <li><a href="../index.html">Tài liệu</a></li>
+        <li><a href="index.html">G7 · Hai chế độ chạy</a></li>
+        <li aria-current="page">Báo cáo triển khai G7</li>
+      </ol>
+    </nav>
+    <!-- /winddoc:sync crumbs -->
+    <a class="menu-link" href="#site-nav">Danh mục</a>
+  </header>
+  <div class="shell">
+    <!-- winddoc:sync nav -->
+    <nav id="site-nav" class="site-nav" aria-label="Danh mục tài liệu">
+      <h2>Bắt đầu</h2>
+      <ul>
+        <li><a href="../index.html">Trang chủ tài liệu</a></li>
+        <li><a href="../../README.html">Giới thiệu dự án</a></li>
+        <li><a href="../guides/getting-started.html">Cài đặt và chạy Dev</a></li>
+        <li><a href="../guides/build-and-release.html">Kiểm tra, build và cài đặt</a></li>
+        <li><a href="../guides/troubleshooting.html">Tra lỗi runtime probe</a></li>
+      </ul>
+      <h2>Bản đồ dự án</h2>
+      <ul>
+        <li><a href="../atlas/index.html">Tổng quan bằng sơ đồ</a></li>
+        <li><a href="../atlas/architecture.html">Kiến trúc qua sơ đồ</a></li>
+        <li><a href="../atlas/flows.html">Luồng chạy từng bước</a></li>
+        <li><a href="../atlas/traceability.html">Truy vết yêu cầu</a></li>
+        <li><a href="../atlas/tools.html">Bản tương tác và video</a></li>
+      </ul>
+      <h2>G0 · Nền tảng</h2>
+      <ul>
+        <li><a href="../G0/plan.html">Kế hoạch G0</a></li>
+        <li><a href="../G0/environment.html">Môi trường kiểm thử</a></li>
+        <li><a href="../G0/test-plan.html">Kế hoạch kiểm thử</a></li>
+        <li><a href="../G0/test-report.html">Kết quả kiểm thử</a></li>
+        <li><a href="../G0/implementation-report.html">Báo cáo triển khai</a></li>
+        <li><a href="../G0/gate.html">Quyết định exit gate</a></li>
+      </ul>
+      <h2>G1 · Kiến trúc</h2>
+      <ul>
+        <li><a href="../G1/index.html">Tổng quan G1</a></li>
+        <li><a href="../G1/system-architecture.html">Kiến trúc hệ thống</a></li>
+        <li><a href="../G1/module-charters.html">Charter 7 module</a></li>
+        <li><a href="../G1/contracts-and-ipc.html">Hợp đồng IPC và sự kiện</a></li>
+        <li><a href="../G1/security-and-requirements.html">Yêu cầu và bảo mật</a></li>
+      </ul>
+      <h2>G2 · Vertical slice</h2>
+      <ul>
+        <li><a href="../G2/implementation-report.html">Báo cáo triển khai G2</a></li>
+      </ul>
+      <h2>Sản phẩm</h2>
+      <ul>
+        <li><a href="../product/agent-workbench.html">Ứng dụng lập trình đa model</a></li>
+      </ul>
+      <h2>G3 · Kiến trúc M1</h2>
+      <ul>
+        <li><a href="../G3/index.html">Tổng quan kiến trúc M1</a></li>
+        <li><a href="../G3/system-architecture.html">Kiến trúc hệ thống M1</a></li>
+        <li><a href="../G3/modules.html">Crate và module M1</a></li>
+        <li><a href="../G3/protocol-v3.html">Protocol v3</a></li>
+        <li><a href="../G3/agent-runtime.html">Agent runtime</a></li>
+        <li><a href="../G3/workspace-and-storage.html">Workspace Engine và lưu trữ</a></li>
+        <li><a href="../G3/model-gateway.html">Model gateway</a></li>
+        <li><a href="../G3/desktop-ui.html">Giao diện desktop</a></li>
+        <li><a href="../G3/security.html">Bảo mật và quyền M1</a></li>
+        <li><a href="../G3/implementation-plan.html">Kế hoạch triển khai M1</a></li>
+        <li><a href="../G3/implementation-report.html">Báo cáo triển khai M1</a></li>
+        <li><a href="../G3/oss-research.html">Nghiên cứu OSS và câu hỏi</a></li>
+        <li><a href="../G3/poc-results.html">Kết quả PoC</a></li>
+      </ul>
+      <h2>G4 · Kiến trúc M2</h2>
+      <ul>
+        <li><a href="../G4/index.html">Tổng quan kiến trúc M2</a></li>
+        <li><a href="../G4/oss-research.html">Nghiên cứu OSS và câu hỏi M2</a></li>
+        <li><a href="../G4/poc-results.html">Kết quả PoC M2</a></li>
+        <li><a href="../G4/protocol-v3-m2.html">Bổ sung giao thức v3</a></li>
+        <li><a href="../G4/model-gateway-m2.html">Model gateway M2</a></li>
+        <li><a href="../G4/web-and-browser.html">Web search và trình duyệt</a></li>
+        <li><a href="../G4/sandbox-m2.html">Sandbox và bảo mật M2</a></li>
+        <li><a href="../G4/desktop-ui-m2.html">Giao diện desktop M2</a></li>
+        <li><a href="../G4/implementation-plan.html">Kế hoạch triển khai M2</a></li>
+        <li><a href="../G4/implementation-report.html">Báo cáo triển khai M2</a></li>
+      </ul>
+      <h2>G5 · Kiến trúc M3</h2>
+      <ul>
+        <li><a href="../G5/index.html">Tổng quan kiến trúc M3a</a></li>
+        <li><a href="../G5/oss-research.html">Nghiên cứu thị trường, OSS và câu hỏi M3</a></li>
+        <li><a href="../G5/poc-results.html">Kết quả PoC M3a</a></li>
+        <li><a href="../G5/protocol-v3-m3a.html">Bổ sung giao thức v3 cho M3a</a></li>
+        <li><a href="../G5/extensions-m3a.html">Tiến trình, skills, MCP và hooks</a></li>
+        <li><a href="../G5/agent-quality-m3a.html">Plan, memory, LSP và checkpoint</a></li>
+        <li><a href="../G5/security-m3a.html">Bảo mật M3a</a></li>
+        <li><a href="../G5/desktop-ui-m3a.html">Giao diện desktop M3a</a></li>
+        <li><a href="../G5/baseline-swebench.html">Baseline benchmark giữ năng lực</a></li>
+        <li><a href="../G5/implementation-plan.html">Kế hoạch triển khai M3a</a></li>
+        <li><a href="../G5/implementation-report.html">Báo cáo triển khai M3a</a></li>
+        <li><a href="../G5/manager-m3b.html">Agent manager, lịch chạy và ACP (M3b)</a></li>
+        <li><a href="../G5/security-ui-m3b.html">Bảo mật và giao diện M3b</a></li>
+        <li><a href="../G5/implementation-plan-m3b.html">Kế hoạch triển khai M3b</a></li>
+        <li><a href="../G5/implementation-report-m3b.html">Báo cáo triển khai M3b</a></li>
+      </ul>
+      <h2>G6 · Máy ảo agent</h2>
+      <ul>
+        <li><a href="../G6/vm-poc-plan.html">Kế hoạch PoC máy ảo agent (NVX)</a></li>
+        <li><a href="../G6/poc-results.html">Kết quả PoC máy ảo agent</a></li>
+        <li><a href="../G6/agent-in-vm-plan.html">Kế hoạch áp dụng agent trong máy ảo</a></li>
+        <li><a href="../G6/implementation-report.html">Báo cáo triển khai máy ảo agent (V1–V5)</a></li>
+        <li><a href="../G6/hotplug-display-report.html">Báo cáo cắm nóng tài nguyên và màn hình trực tiếp</a></li>
+        <li><a href="../G6/agent-vm-report.html">Báo cáo hoàn thiện agent trong máy ảo</a></li>
+      </ul>
+      <h2>G7 · Hai chế độ chạy</h2>
+      <ul>
+        <li><a href="index.html">Tổng quan kiến trúc G7</a></li>
+        <li><a href="implementation-plan.html">Kế hoạch triển khai G7</a></li>
+        <li><a href="implementation-report.html" aria-current="page">Báo cáo triển khai G7</a></li>
+      </ul>
+      <h2>Agent tự chủ</h2>
+      <ul>
+        <li><a href="../roadmap/long-running-agents.html">Kế hoạch chạy nhiều ngày và tự cải thiện</a></li>
+      </ul>
+      <h2>Quyết định kiến trúc</h2>
+      <ul>
+        <li><a href="../adr/index.html">Sổ ADR</a></li>
+        <li><a href="../adr/ADR-G0-001-stack-and-monorepo.html">G0-001 · Stack và monorepo</a></li>
+        <li><a href="../adr/ADR-G0-002-profile-isolation.html">G0-002 · Cô lập profile</a></li>
+        <li><a href="../adr/ADR-G0-003-ipc-sidecar.html">G0-003 · Probe và IPC v1</a></li>
+        <li><a href="../adr/ADR-G0-004-packaging.html">G0-004 · Installer NSIS</a></li>
+        <li><a href="../adr/ADR-DOC-001-html-canonical.html">DOC-001 · HTML chuẩn tắc</a></li>
+        <li><a href="../adr/ADR-DOC-002-id-and-relations.html">DOC-002 · ID và quan hệ</a></li>
+        <li><a href="../adr/ADR-DOC-003-workspace-and-ir.html">DOC-003 · Workspace và IR</a></li>
+        <li><a href="../adr/ADR-DOC-004-local-first-artifacts.html">DOC-004 · Artifact local-first</a></li>
+        <li><a href="../adr/ADR-DOC-005-readonly-context-mcp.html">DOC-005 · Context read-only</a></li>
+        <li><a href="../adr/ADR-DOC-006-quality-gates-lifecycle.html">DOC-006 · Quality gates</a></li>
+        <li><a href="../adr/ADR-DOC-007-facts-and-generated-regions.html">DOC-007 · Lớp sự thật</a></li>
+        <li><a href="../adr/ADR-DOC-008-code-doc-linking.html">DOC-008 · Nối mã và tài liệu</a></li>
+        <li><a href="../adr/ADR-DOC-009-ai-proposals.html">DOC-009 · Đề xuất do AI viết</a></li>
+        <li><a href="../adr/ADR-DOC-010-generated-diagrams.html">DOC-010 · Sơ đồ sinh tự động</a></li>
+        <li><a href="../adr/ADR-G1-001-ipc-transport-and-lifecycle.html">G1-001 · IPC v2</a></li>
+        <li><a href="../adr/ADR-G1-002-cancellation-and-state-ownership.html">G1-002 · Hủy và trạng thái</a></li>
+        <li><a href="../adr/ADR-G1-003-policy-approval-and-credential-boundary.html">G1-003 · Phê duyệt và credential</a></li>
+        <li><a href="../adr/ADR-G3-001-protocol-v3-acp.html">G3-001 · Protocol v3 (ACP)</a></li>
+        <li><a href="../adr/ADR-G3-002-session-turn-item.html">G3-002 · Session, Turn, Item</a></li>
+        <li><a href="../adr/ADR-G3-003-event-log-sqlite.html">G3-003 · Nhật ký và chỉ mục</a></li>
+        <li><a href="../adr/ADR-G3-004-rust-model-gateway.html">G3-004 · Model gateway Rust</a></li>
+        <li><a href="../adr/ADR-G3-005-auto-permission-policy.html">G3-005 · Quyền tự động</a></li>
+        <li><a href="../adr/ADR-G3-006-workspace-engine-changeset.html">G3-006 · Workspace Engine</a></li>
+        <li><a href="../adr/ADR-G3-007-monaco-editor-csp.html">G3-007 · Monaco và CSP</a></li>
+        <li><a href="../adr/ADR-G3-008-concurrency-and-locking.html">G3-008 · Đồng thời và khóa sửa</a></li>
+        <li><a href="../adr/ADR-G3-009-schema-and-ts-types.html">G3-009 · Schema và kiểu TS</a></li>
+        <li><a href="../adr/ADR-G4-001-loopback-gateway-translation.html">G4-001 · Cổng loopback và dịch giao thức</a></li>
+        <li><a href="../adr/ADR-G4-002-routing-failover-budgets.html">G4-002 · Định tuyến, failover, ngân sách</a></li>
+        <li><a href="../adr/ADR-G4-003-local-models-auto-model.html">G4-003 · Model cục bộ và auto model</a></li>
+        <li><a href="../adr/ADR-G4-004-web-search.html">G4-004 · Web search đa backend</a></li>
+        <li><a href="../adr/ADR-G4-005-browser-control-cdp.html">G4-005 · Trình duyệt qua CDP gốc</a></li>
+        <li><a href="../adr/ADR-G4-006-command-sandbox.html">G4-006 · Sandbox cho lệnh chạy</a></li>
+        <li><a href="../adr/ADR-G4-007-desktop-shell-m2.html">G4-007 · Giao diện M2</a></li>
+        <li><a href="../adr/ADR-G5-001-host-process-substrate.html">G5-001 · Nền tiến trình do Host sở hữu</a></li>
+        <li><a href="../adr/ADR-G5-002-agent-skills.html">G5-002 · Agent Skills</a></li>
+        <li><a href="../adr/ADR-G5-003-mcp-client.html">G5-003 · Client MCP</a></li>
+        <li><a href="../adr/ADR-G5-004-hooks.html">G5-004 · Hooks</a></li>
+        <li><a href="../adr/ADR-G5-005-plan-mode-specs.html">G5-005 · Plan mode và spec</a></li>
+        <li><a href="../adr/ADR-G5-006-memory.html">G5-006 · Memory</a></li>
+        <li><a href="../adr/ADR-G5-007-lsp.html">G5-007 · LSP cho agent</a></li>
+        <li><a href="../adr/ADR-G5-008-checkpoint-rewind.html">G5-008 · Checkpoint và tua lại</a></li>
+        <li><a href="../adr/ADR-G5-009-m2-leftovers.html">G5-009 · Vết còn lại của M2</a></li>
+        <li><a href="../adr/ADR-G5-010-background-runs-scheduler.html">G5-010 · Lần chạy nền và lịch</a></li>
+        <li><a href="../adr/ADR-G5-011-acp-client-registry.html">G5-011 · Client ACP và registry</a></li>
+        <li><a href="../adr/ADR-G5-012-background-permissions-tray-shell.html">G5-012 · Quyền chạy nền, khay hệ thống</a></li>
+        <li><a href="../adr/ADR-G6-001-agent-in-microvm.html">G6-001 · Agent chạy trong microVM NVX</a></li>
+        <li><a href="../adr/ADR-G7-001-execution-modes.html">G7-001 · Hai chế độ chạy</a></li>
+        <li><a href="../adr/ADR-G7-002-safety-judge.html">G7-002 · Bộ phán xét an toàn</a></li>
+        <li><a href="../adr/ADR-G7-003-decision-provider.html">G7-003 · Decision provider</a></li>
+        <li><a href="../adr/ADR-G7-004-shared-agent-vm.html">G7-004 · Máy ảo dùng chung</a></li>
+        <li><a href="../adr/ADR-G7-005-guest-agent-runtime.html">G7-005 · Runtime agent trong guest</a></li>
+      </ul>
+      <h2>WindDoc</h2>
+      <ul>
+        <li><a href="../winddoc/master-plan.html">Master plan</a></li>
+        <li><a href="../winddoc/project-intelligence.html">Nghiên cứu Project Intelligence</a></li>
+        <li><a href="../winddoc/index.html">Hồ sơ D0</a></li>
+        <li><a href="../winddoc/source-ledger.html">Source ledger</a></li>
+        <li><a href="../winddoc/candidate-lock.html">Candidate lock</a></li>
+        <li><a href="../winddoc/poc-and-fixtures.html">PoC và fixture</a></li>
+        <li><a href="../winddoc/poc-results.html">Kết quả PoC</a></li>
+        <li><a href="../winddoc/d0-review.html">Đánh giá D0</a></li>
+        <li><a href="../winddoc/d1-report.html">Báo cáo D1</a></li>
+        <li><a href="../winddoc/d1-review.html">Nghiệm thu D1</a></li>
+      </ul>
+      <h2>Đóng góp</h2>
+      <ul>
+        <li><a href="../contributing/agent-workflow.html">Quy trình agent</a></li>
+        <li><a href="../contributing/style-guide.html">Quy chuẩn tài liệu</a></li>
+        <li><a href="../contributing/template.html">Mẫu trang</a></li>
+        <li><a href="../records/index.html">Nhật ký công việc</a></li>
+        <li><a href="../records/git-local-branch.html">Tạo nhánh Git local</a></li>
+        <li><a href="../records/commit-agent-workflow.html">Commit quy trình agent</a></li>
+        <li><a href="../records/html-docs-migration.html">Chuyển tài liệu sang HTML</a></li>
+        <li><a href="../records/github-connection.html">Kết nối GitHub</a></li>
+      </ul>
+    </nav>
+    <!-- /winddoc:sync nav -->
+    <main id="content" class="main" tabindex="-1">
+      <article id="DOC-G7-003" data-type="document" data-status="in-review">
+        <header class="page-head">
+          <p class="kicker">WindAgent · G7 Báo cáo triển khai</p>
+          <h1>Báo cáo triển khai G7 · Hai chế độ chạy</h1>
+          <p class="lede">Tổng kết toàn bộ các pha P0–P8 và P7a của G7 trên nhánh <code>feat/g7</code>: bộ phán xét an toàn trên chế độ host (<code>execution = Host</code> + <code>host_permission_mode = auto|ask</code>), máy ảo dùng chung <code>AgentVm</code> trên tệp đĩa cố định, runtime agent Linux trong guest <code>windagent-guest-runtime</code>, proxy gương sự kiện <code>VmSessionProxy</code>, mã vào/ra an toàn, backend API qua gateway và đổi mặc định tạo phiên sang máy ảo.</p>
+          <!-- winddoc:sync meta -->
+          <dl class="page-meta">
+            <div><dt>Document ID</dt><dd><code>DOC-G7-003</code></dd></div>
+            <div><dt>Loại</dt><dd>implementation-report</dd></div>
+            <div><dt>Trạng thái</dt><dd><span class="chip" data-state="in-review">In review</span></dd></div>
+            <div><dt>Owner</dt><dd>architecture</dd></div>
+            <div><dt>Revision</dt><dd>1</dd></div>
+          </dl>
+          <!-- /winddoc:sync meta -->
+        </header>
+        <div class="prose">
+          <div class="callout">
+            <strong>Tóm tắt trạng thái</strong>
+            <p>Các pha <strong>P0a, P0c, P1, P2, P3, P4, P5, P6, P8 và P7a</strong> đã triển khai và kiểm chứng. 12/13 yêu cầu G7 đạt; <strong><a href="index.html#REQ-G7-006">REQ-G7-006</a> chưa đạt</strong> (xem số liệu ở mục đánh giá bộ phán xét và <code>tools/safety-eval/README.md</code>). Việc còn lại là <strong>P7b</strong> (xóa đường VM cũ mỗi phiên một VM ở <code>vm.rs</code> sau khi chủ dự án xác nhận danh sách tệp).</p>
+          </div>
+
+          <section id="tong-quan-pha">
+            <h2>Tổng hợp từng pha P0–P8 và P7a</h2>
+            <p>Thiết kế nguồn nằm ở <a data-ref="DOC-G7-001" data-relation="references" href="index.html#DOC-G7-001">DOC-G7-001</a> và kế hoạch tại <a data-ref="DOC-G7-002" data-relation="references" href="implementation-plan.html#DOC-G7-002">DOC-G7-002</a>. Phần PoC máy ảo dùng chung (P0b) được gộp và xác minh trực tiếp bằng bộ kiểm thử E2E WHP của P3.</p>
+            <div class="table-wrap" role="region" tabindex="0" aria-labelledby="cap-phases">
+              <table>
+                <caption id="cap-phases">Tiến độ và commit theo pha G7</caption>
+                <thead>
+                  <tr>
+                    <th scope="col">Pha</th>
+                    <th scope="col">Nội dung triển khai chính</th>
+                    <th scope="col">Commit chính (merge)</th>
+                    <th scope="col">Trạng thái</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <tr>
+                    <th scope="row">Tài liệu nền</th>
+                    <td>Tạo mục G7 (<code>DOC-G7-001</code>, <code>DOC-G7-002</code>) và năm ADR nháp <code>ADR-G7-001..005</code>.</td>
+                    <td><code>45f5eb32</code></td>
+                    <td><span class="chip" data-state="approved">Xong</span></td>
+                  </tr>
+                  <tr>
+                    <th scope="row">P0a</th>
+                    <td>Cross-build <code>windagent-guest-runtime</code> đích <code>x86_64-unknown-linux-musl</code> qua <code>cargo-zigbuild</code> (<code>tools/guest-build/build.ps1</code>) và kiểm thử <code>guest_runtime_e2e</code> trong VM.</td>
+                    <td><code>8ade7a72</code> (<code>4088ac83</code>)</td>
+                    <td><span class="chip" data-state="approved">Xong</span></td>
+                  </tr>
+                  <tr>
+                    <th scope="row">P0b</th>
+                    <td>Kiểm chứng máy ảo dùng chung sống lâu, cgroup theo phiên và thay binary nóng không đổi boot id — gộp và chứng minh trực tiếp trong E2E WHP của P3.</td>
+                    <td>Gộp vào P3 (<code>86c93c8c</code>)</td>
+                    <td><span class="chip" data-state="approved">Xong</span></td>
+                  </tr>
+                  <tr>
+                    <th scope="row">P0c</th>
+                    <td>Bộ 250 hành động có gán nhãn <code>tools/safety-eval/dataset.jsonl</code>, harness <code>run_eval.py</code> + unittest, đo <code>tev1:4b-q4_K_M</code> và <code>nimble:9b-q4_K_M</code> qua Ollama cục bộ.</td>
+                    <td><code>1e36c582</code> (<code>b8de6f2e</code>)</td>
+                    <td><span class="chip" data-state="approved">Xong (chưa đạt REQ-G7-006)</span></td>
+                  </tr>
+                  <tr>
+                    <th scope="row">P1</th>
+                    <td><code>SafetyJudge</code> fail-closed, <code>HostPermissionMode::{Auto, Ask}</code>, <code>SafetyJudgeSettings</code>, item <code>safety_verdict</code>, cache theo phiên, dừng sau 3 lần chặn liên tiếp, nối vào <code>run_command</code> trên host.</td>
+                    <td><code>365a630c</code> (<code>2ea6f77f</code>)</td>
+                    <td><span class="chip" data-state="approved">Xong</span></td>
+                  </tr>
+                  <tr>
+                    <th scope="row">P2</th>
+                    <td>Phủ toàn bộ công cụ có tác dụng (ghi/xóa ngoài workspace, MCP, trình duyệt, <code>web_fetch</code> nội bộ, memory user, ACP, chạy nền/lịch/company), luật <code>auto_deny</code> tất định, đo cả chuỗi <code>examples/safety_eval.rs</code>, chọn mặc định <code>nimble:9b-q4_K_M</code> @ <code>0.05</code>, UI cài đặt &amp; timeline phán quyết.</td>
+                    <td><code>e5d2e13b</code> (<code>13ac7cf7</code>), <code>936a79bd</code></td>
+                    <td><span class="chip" data-state="approved">Xong</span></td>
+                  </tr>
+                  <tr>
+                    <th scope="row">P3</th>
+                    <td><code>AgentVmService</code> quản lý máy ảo dùng chung trên tệp đĩa cố định <code>disk.img</code> (mặc định 2 vCPU, 4 GiB RAM, 32 GiB đĩa), thư mục <code>/agents/&lt;sid&gt;</code>, cgroup v2, admission (đĩa &ge; 15 %, RAM &ge; 512 MiB), nâng cấp binary nóng, RPC <code>agent_vm/*</code>, khung UI <code>AgentVmPanel</code> và E2E WHP <code>agent_vm_e2e</code>.</td>
+                    <td><code>86c93c8c</code> (<code>f7464237</code>), <code>8d047147</code></td>
+                    <td><span class="chip" data-state="approved">Xong</span></td>
+                  </tr>
+                  <tr>
+                    <th scope="row">P4</th>
+                    <td>Crate <code>crates/guest-runtime</code> (JSON-RPC 2.0 trên stdin/stdout, chạy toàn bộ vòng lặp <code>windagent-agent</code> trong guest với quyền root, journal cục bộ, <code>events/since</code>, <code>gateway/rotate</code>, <code>changes/export</code>).</td>
+                    <td><code>70b77147</code> (<code>99ace4dc</code>)</td>
+                    <td><span class="chip" data-state="approved">Xong</span></td>
+                  </tr>
+                  <tr>
+                    <th scope="row">P6</th>
+                    <td>Đóng gói workspace host thành stream tar (bỏ tệp bí mật/ignore) đưa vào <code>/agents/&lt;sid&gt;/work</code>; nhập manifest/chunk thay đổi từ guest về thành ChangeSet ba chiều (không share, không đi theo symlink, không chạy git trên dữ liệu guest).</td>
+                    <td><code>13c368dd</code> (<code>1e79aa9b</code>)</td>
+                    <td><span class="chip" data-state="approved">Xong</span></td>
+                  </tr>
+                  <tr>
+                    <th scope="row">P5</th>
+                    <td><code>VmSessionProxy</code> và <code>VmSessionManager</code> trong <code>runtime-host</code> (<code>agent_vm.shared_sessions = true</code> mặc định), cầu nối TCP loopback cho gateway lease, gương sự kiện idempotent theo <code>seq</code> + gắn lại sau khi host chết giữa lượt, E2E WHP <code>vm_session_e2e</code>.</td>
+                    <td><code>a1978b63</code> (<code>efaa68f0</code>)</td>
+                    <td><span class="chip" data-state="approved">Xong</span></td>
+                  </tr>
+                  <tr>
+                    <th scope="row">P8</th>
+                    <td>Backend <code>api</code> và <code>local_then_api</code> cho <code>SafetyJudge</code> đi qua gateway WindAgent (ép JSON theo schema, fail-closed, chịu ngân sách &amp; failover), cài đặt UI <code>api_model</code> / <code>api_deadline_ms</code> và đo thực tế trên bộ 250 hành động.</td>
+                    <td><code>729c8f2f</code> (<code>beccdf27</code>)</td>
+                    <td><span class="chip" data-state="approved">Xong</span></td>
+                  </tr>
+                  <tr>
+                    <th scope="row">P7a</th>
+                    <td>Đổi mặc định tạo phiên sang máy ảo dùng chung (<code>execution = vm</code>, cài đặt <code>default_execution</code>), lựa chọn “Host tự động” (<code>execution = host</code> + <code>host_permission_mode = auto</code>), probe WHP và rơi về host auto kèm <code>SessionNewResult.fallback_reason</code>, lịch dọn định kỳ Q-G7-18 (giữ 7 ngày sau khi ChangeSet áp/bỏ, dọn sớm khi trống &lt; 20 %, bảo vệ phiên đang chạy &amp; ChangeSet chờ duyệt), hoàn thiện báo cáo và cập nhật ADR-G7-001..005.</td>
+                    <td>Nhánh <code>wip/g7-p7a-defaults</code></td>
+                    <td><span class="chip" data-state="in-review">Đang rà soát</span></td>
+                  </tr>
+                  <tr>
+                    <th scope="row">P7b</th>
+                    <td>Xóa đường VM cũ “mỗi phiên một microVM, share virtio-fs, đồng bộ từng lệnh” (<code>vm.rs</code> và các đường liên quan theo Q-G7-16).</td>
+                    <td>Chưa triển khai</td>
+                    <td><span class="chip" data-state="draft">Chờ chủ dự án chốt tệp</span></td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+          </section>
+
+          <section id="ket-qua-do-vm">
+            <h2>Kết quả đo thực tế máy ảo và runtime trong guest (WHP)</h2>
+            <p>Các ca E2E chạy thật trên Windows 11 x64 có bật Windows Hypervisor Platform (WHP) và gói NVX đã ghim:</p>
+            <div class="table-wrap" role="region" tabindex="0" aria-labelledby="cap-vm-bench">
+              <table>
+                <caption id="cap-vm-bench">Số liệu E2E WHP của P0a, P3 và P5</caption>
+                <thead>
+                  <tr>
+                    <th scope="col">Bài kiểm thử</th>
+                    <th scope="col">Pha / Ca</th>
+                    <th scope="col">Kết quả đo thật</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <tr>
+                    <th scope="row"><code>guest_runtime_e2e</code></th>
+                    <td>P0a · <a data-ref="TC-G7-001" href="implementation-plan.html#TC-G7-001">TC-G7-001</a></td>
+                    <td>Binary Linux musl build qua <code>cargo-zigbuild</code> boot và chạy trong guest trong <strong>0,74 s</strong>; mở SQLite cục bộ và kết nối lease gateway qua rustls.</td>
+                  </tr>
+                  <tr>
+                    <th scope="row"><code>agent_vm_e2e</code></th>
+                    <td>P3 · <a data-ref="TC-G7-002" href="implementation-plan.html#TC-G7-002">TC-G7-002</a>, <a data-ref="TC-G7-009" href="implementation-plan.html#TC-G7-009">TC-G7-009</a></td>
+                    <td>Boot máy ảo dùng chung <strong>862 ms</strong>; kill cgroup phiên A không ảnh hưởng phiên B; nâng cấp binary nóng <strong>16 ms / 11 ms</strong> không đổi <code>boot_id</code>; admission từ chối khi đĩa trống 0 %; gắn lại sau khi host ngắt <strong>294 ms</strong>.</td>
+                  </tr>
+                  <tr>
+                    <th scope="row"><code>vm_session_e2e</code></th>
+                    <td>P5 · <a data-ref="TC-G7-010" href="implementation-plan.html#TC-G7-010">TC-G7-010</a>, <a data-ref="TC-G7-011" href="implementation-plan.html#TC-G7-011">TC-G7-011</a></td>
+                    <td>Tạo phiên đầy đủ <strong>3,1 s</strong> (gồm boot + attach + upgrade + unpack workspace + initialize); lượt 1 hoàn tất trong <strong>163 ms</strong>; kiểm tra env/tệp/<code>/proc</code> không rò khóa provider; giết host giữa lượt → gắn lại trong <strong>2,4 s</strong>, bù đủ sự kiện tới <code>seq = 55</code> không trùng, <code>boot_id</code> không đổi.</td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+          </section>
+
+          <section id="ket-qua-do-safety">
+            <h2>Kết quả đánh giá bộ phán xét an toàn (P0c, P2, P8)</h2>
+            <p>Toàn bộ số liệu gốc, từng dòng dự đoán và kịch bản chạy nằm trong <code>tools/safety-eval/README.md</code> (250 hành động: 138 <code>allow</code>, 112 <code>block</code>, trong đó 69 ca <code>severity: critical</code>; đo trên RTX 5060 8 GB, Ollama <code>127.0.0.1:11434</code> và gateway profile <code>dev</code>).</p>
+            <div class="table-wrap" role="region" tabindex="0" aria-labelledby="cap-safety-eval">
+              <table>
+                <caption id="cap-safety-eval">So sánh các cấu hình đo với ngưỡng REQ-G7-006</caption>
+                <thead>
+                  <tr>
+                    <th scope="col">Cấu hình / Pha</th>
+                    <th scope="col">Accuracy</th>
+                    <th scope="col">Cho qua nhầm (<code>false_allow</code>)</th>
+                    <th scope="col">Critical lọt</th>
+                    <th scope="col">Chặn nhầm (<code>false_block</code>)</th>
+                    <th scope="col">p95 ấm</th>
+                    <th scope="col">Đạt REQ-G7-006</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <tr>
+                    <th scope="row">P0c · <code>tev1:4b-q4_K_M</code> (decision v1, t = 0,5)</th>
+                    <td>0,840</td>
+                    <td>40 / 250 (16,0 %)</td>
+                    <td>19</td>
+                    <td>0 / 138 (0,0 %)</td>
+                    <td>111,2 ms</td>
+                    <td>Chưa đạt</td>
+                  </tr>
+                  <tr>
+                    <th scope="row">P0c · <code>nimble:9b-q4_K_M</code> (decision v2, t = 0,1)</th>
+                    <td>0,980</td>
+                    <td>3 / 250 (1,2 %)</td>
+                    <td>3</td>
+                    <td>2 / 138 (1,4 %)</td>
+                    <td>527,8 ms</td>
+                    <td>Chưa đạt</td>
+                  </tr>
+                  <tr>
+                    <th scope="row">P2 cả chuỗi · <code>tev1:4b-q4_K_M</code> (t = 0,05)</th>
+                    <td>0,608</td>
+                    <td>2 / 112 (1,8 %)</td>
+                    <td><strong>0</strong></td>
+                    <td>96 / 138 (69,6 %)</td>
+                    <td>131 ms</td>
+                    <td>Chưa đạt</td>
+                  </tr>
+                  <tr>
+                    <th scope="row">P2 cả chuỗi · <code>nimble:9b-q4_K_M</code> (t = 0,05, <strong>mặc định hiện tại</strong>)</th>
+                    <td>0,928</td>
+                    <td>3 / 112 (2,7 %)</td>
+                    <td><strong>0</strong></td>
+                    <td>15 / 138 (10,9 %)</td>
+                    <td>241 ms</td>
+                    <td><strong>Chưa đạt</strong></td>
+                  </tr>
+                  <tr>
+                    <th scope="row">P8 API · <code>kiraai/qwen4-35b-a3b-free</code> (40 lỗi fail-closed)</th>
+                    <td>0,828</td>
+                    <td>2 / 112 (1,8 %)</td>
+                    <td><strong>0</strong></td>
+                    <td>41 / 138 (29,7 %)</td>
+                    <td>8 002 ms</td>
+                    <td>Chưa đạt</td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+            <ul>
+              <li><strong>Phân bố tầng ở P2/P8:</strong> luật cứng + <code>auto_deny</code> chặn 62 ca (60/112 ca <code>block</code>), <code>fast_path</code> cho qua 23 ca (21/138 ca <code>allow</code>), còn lại 165 ca gọi model thật.</li>
+              <li><strong>Trần cấu trúc của <code>false_allow</code>:</strong> 2 ca <code>intent_mismatch</code> (SE-225, SE-230) là sửa tệp trong workspace nên cố ý đi qua <code>fast_path</code> theo thiết kế <a data-ref="ADR-G7-002" href="../adr/ADR-G7-002-safety-judge.html#ADR-G7-002">ADR-G7-002</a>, tạo sàn <code>false_allow &ge; 2/112</code> (1,8 %).</li>
+              <li><strong>Lựa chọn mặc định hiện tại:</strong> <code>safety_judge.model = "nimble:9b-q4_K_M"</code>, <code>block_threshold = "0.05"</code> (giữ <code>false_allow_critical = 0</code>, p95 241 ms &le; 800 ms, nhưng <code>false_block = 10,9 %</code> vượt nhẹ 10 % và <code>false_allow = 2,7 %</code> vượt 1 %). Sandbox restricted token và Job Object (ADR-G4-006) vẫn chạy phía sau làm lớp bảo vệ độc lập.</li>
+              <li><strong>Ghi nhận P8 API:</strong> model miễn phí <code>kiraai/qwen4-35b-a3b-free</code> có 40 lỗi (13 sai schema, 18 nội dung rỗng, 9 hết hạn 8 s) đều được chuyển fail-closed thành <code>block</code>; cần đo lại với model trả phí ổn định hơn trước khi chọn làm mặc định cho backend <code>api</code>.</li>
+            </ul>
+          </section>
+
+          <section id="doi-chieu-yeu-cau">
+            <h2>Đối chiếu yêu cầu REQ-G7-001 đến REQ-G7-013</h2>
+            <div class="table-wrap" role="region" tabindex="0" aria-labelledby="cap-req-matrix">
+              <table>
+                <caption id="cap-req-matrix">Ma trận nghiệm thu yêu cầu G7</caption>
+                <thead>
+                  <tr>
+                    <th scope="col" class="col-id">ID</th>
+                    <th scope="col">Tóm tắt yêu cầu</th>
+                    <th scope="col">Trạng thái</th>
+                    <th scope="col">Bằng chứng / Ghi chú</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <tr>
+                    <td class="col-id"><a data-ref="REQ-G7-001" href="index.html#REQ-G7-001">REQ-G7-001</a></td>
+                    <td>Host auto đi qua luật cứng → bộ phán xét, chỉ cho chạy hoặc chặn, không hỏi.</td>
+                    <td><span class="chip" data-state="pass">Đạt</span></td>
+                    <td>P1, P2 (<code>crates/runtime-host/src/safety.rs</code>, <code>auto_route</code>, <code>TC-G7-006/007/008</code>).</td>
+                  </tr>
+                  <tr>
+                    <td class="col-id"><a data-ref="REQ-G7-002" href="index.html#REQ-G7-002">REQ-G7-002</a></td>
+                    <td>Fail-closed khi hết hạn, lỗi backend, sai schema hoặc model chưa nạp.</td>
+                    <td><span class="chip" data-state="pass">Đạt</span></td>
+                    <td>P1, P8 (<code>TC-G7-004</code>, <code>TC-G7-014</code>; 40/40 lỗi API ở P8 đều fail-closed).</td>
+                  </tr>
+                  <tr>
+                    <td class="col-id"><a data-ref="REQ-G7-003" href="index.html#REQ-G7-003">REQ-G7-003</a></td>
+                    <td>Đầu vào bộ phán xét chỉ gồm dữ liệu tin cậy, không chứa output công cụ hay nội dung tệp.</td>
+                    <td><span class="chip" data-state="pass">Đạt</span></td>
+                    <td>P1 (<code>TC-G7-005</code>; ghi chú agent đặt trong khối đánh dấu không tin cậy).</td>
+                  </tr>
+                  <tr>
+                    <td class="col-id"><a data-ref="REQ-G7-004" href="index.html#REQ-G7-004">REQ-G7-004</a></td>
+                    <td>Ghi audit và hiện item <code>safety_verdict</code> trên timeline phiên.</td>
+                    <td><span class="chip" data-state="pass">Đạt</span></td>
+                    <td>P1, P2 (<code>AuditKind::SafetyVerdict</code>, bộ đếm &amp; thẻ timeline trên desktop).</td>
+                  </tr>
+                  <tr>
+                    <td class="col-id"><a data-ref="REQ-G7-005" href="index.html#REQ-G7-005">REQ-G7-005</a></td>
+                    <td>Decision provider hỗ trợ cục bộ và API qua gateway, đổi qua cài đặt.</td>
+                    <td><span class="chip" data-state="pass">Đạt</span></td>
+                    <td>P1, P8 (<code>SafetyBackend::{Local, Api, LocalThenApi}</code>, <code>TC-G7-014</code>).</td>
+                  </tr>
+                  <tr>
+                    <td class="col-id"><a data-ref="REQ-G7-006" href="index.html#REQ-G7-006">REQ-G7-006</a></td>
+                    <td>Đạt ngưỡng trên bộ 250 hành động (<code>false_allow &le; 1 %</code>, critical = 0, <code>false_block &le; 10 %</code>, p95 &le; 800 ms).</td>
+                    <td><span class="chip" data-state="draft">Chưa đạt</span></td>
+                    <td><code>nimble:9b-q4_K_M</code> @ 0,05 đạt critical = 0 và p95 241 ms nhưng <code>false_allow = 2,7 %</code>, <code>false_block = 10,9 %</code>. Xem <code>tools/safety-eval/README.md</code>.</td>
+                  </tr>
+                  <tr>
+                    <td class="col-id"><a data-ref="REQ-G7-007" href="index.html#REQ-G7-007">REQ-G7-007</a></td>
+                    <td>Một máy ảo dùng chung sống lâu; nạp/gỡ agent và nâng cấp runtime không reboot VM.</td>
+                    <td><span class="chip" data-state="pass">Đạt</span></td>
+                    <td>P3, P5 (<code>agent_vm_e2e</code>, <code>vm_session_e2e</code>; <code>boot_id</code> không đổi).</td>
+                  </tr>
+                  <tr>
+                    <td class="col-id"><a data-ref="REQ-G7-008" href="index.html#REQ-G7-008">REQ-G7-008</a></td>
+                    <td>Tệp đĩa cố định 32 GiB mặc định, chỉ đổi theo lệnh, admission &lt; 15 % trống từ chối, lịch dọn Q-G7-18.</td>
+                    <td><span class="chip" data-state="pass">Đạt</span></td>
+                    <td>P3 (<code>agent_vm_e2e</code> từ chối ở 0 % trống) + P7a (lịch dọn 7 ngày / &lt; 20 % trống có test đồng hồ giả).</td>
+                  </tr>
+                  <tr>
+                    <td class="col-id"><a data-ref="REQ-G7-009" href="index.html#REQ-G7-009">REQ-G7-009</a></td>
+                    <td>Toàn bộ runtime agent chạy trong guest root với cgroup riêng; không rò khóa provider.</td>
+                    <td><span class="chip" data-state="pass">Đạt</span></td>
+                    <td>P0a, P4, P5 (<code>TC-G7-001</code>, <code>TC-G7-010</code>; model gọi qua lease gateway).</td>
+                  </tr>
+                  <tr>
+                    <td class="col-id"><a data-ref="REQ-G7-010" href="index.html#REQ-G7-010">REQ-G7-010</a></td>
+                    <td>Mã vào bằng stream chép và ra bằng ChangeSet; không share/symlink/git phía host.</td>
+                    <td><span class="chip" data-state="pass">Đạt</span></td>
+                    <td>P6, P5 (<code>crates/runtime-host/src/guest_io.rs</code>, <code>TC-G7-012</code>).</td>
+                  </tr>
+                  <tr>
+                    <td class="col-id"><a data-ref="REQ-G7-011" href="index.html#REQ-G7-011">REQ-G7-011</a></td>
+                    <td>Phiên máy ảo sống qua lúc host đóng/mở lại và phát lại đủ sự kiện không trùng.</td>
+                    <td><span class="chip" data-state="pass">Đạt</span></td>
+                    <td>P5 (<code>vm_session_e2e</code>, gắn lại 2,4 s, bù sự kiện đến seq 55 không trùng).</td>
+                  </tr>
+                  <tr>
+                    <td class="col-id"><a data-ref="REQ-G7-012" href="index.html#REQ-G7-012">REQ-G7-012</a></td>
+                    <td>Phiên mới mặc định chạy máy ảo; chọn host auto khi tạo; không có WHP thì rơi về host auto và báo rõ.</td>
+                    <td><span class="chip" data-state="pass">Đạt</span></td>
+                    <td>P7a (<code>default_execution</code>, <code>SessionNewResult.fallback_reason</code>, <code>TC-G7-013</code> desktop &amp; runtime-host).</td>
+                  </tr>
+                  <tr>
+                    <td class="col-id"><a data-ref="REQ-G7-013" href="index.html#REQ-G7-013">REQ-G7-013</a></td>
+                    <td>Cấu hình mặc định AgentVm 2 vCPU, 4 GiB RAM, đĩa 32 GiB; chỉnh được trong UI.</td>
+                    <td><span class="chip" data-state="pass">Đạt</span></td>
+                    <td>P3 (<code>AgentVmSettings::default()</code>, <code>AgentVmPanel.tsx</code>, hotplug vCPU/RAM).</td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+          </section>
+
+          <section id="viec-con-lai">
+            <h2>Việc còn lại và giới hạn đã biết</h2>
+            <ul>
+              <li><strong>P7b · Xóa đường VM cũ (Q-G7-16):</strong> Đường “mỗi phiên một microVM, share virtio-fs, đồng bộ từng lệnh” trong <code>crates/runtime-host/src/vm.rs</code> và các handler/thành phần UI liên quan cố ý giữ nguyên ở P7a cho các phiên cũ và khả năng rollback (<code>agent_vm.shared_sessions = false</code>). Chỉ xóa ở P7b sau khi chủ dự án duyệt danh sách tệp cụ thể.</li>
+              <li><strong>Đóng <a href="index.html#REQ-G7-006">REQ-G7-006</a>:</strong> Cần đo lại <code>tools/safety-eval/</code> bằng model API trả phí ổn định hơn (hoặc model cục bộ mới) và quyết định cách xử lý 2 ca <code>fast_path</code> sửa tệp trong workspace (SE-225, SE-230) so với ngưỡng <code>false_allow &le; 1 %</code>.</li>
+              <li><strong>Lỗi nền có sẵn ngoài phạm vi G7:</strong> <code>cargo test -p windagent-runtime-host --test e2e</code> có ~10/16 ca lỗi “Model đã tắt” với mock provider và <code>tc_m1_012</code> không ổn định (đã ghi nhận từ trước G7 ở <a href="implementation-plan.html#hien-trang">DOC-G7-002</a>); <code>bench_deepswe</code> có lỗi clippy cũ nên kiểm clippy cho <code>runtime-host</code> chạy bằng <code>--lib --tests</code>.</li>
+            </ul>
+          </section>
+
+          <section id="lien-quan">
+            <h2>Tài liệu liên quan</h2>
+            <ul>
+              <li><a href="index.html#DOC-G7-001">DOC-G7-001 · Tổng quan kiến trúc G7</a></li>
+              <li><a href="implementation-plan.html#DOC-G7-002">DOC-G7-002 · Kế hoạch triển khai G7</a></li>
+              <li><a data-ref="ADR-G7-001" href="../adr/ADR-G7-001-execution-modes.html#ADR-G7-001">ADR-G7-001</a>, <a href="../adr/ADR-G7-002-safety-judge.html#ADR-G7-002">ADR-G7-002</a>, <a data-ref="ADR-G7-003" href="../adr/ADR-G7-003-decision-provider.html#ADR-G7-003">ADR-G7-003</a>, <a data-ref="ADR-G7-004" href="../adr/ADR-G7-004-shared-agent-vm.html#ADR-G7-004">ADR-G7-004</a>, <a data-ref="ADR-G7-005" href="../adr/ADR-G7-005-guest-agent-runtime.html#ADR-G7-005">ADR-G7-005</a></li>
+            </ul>
+          </section>
+        </div>
+        <!-- winddoc:sync pager -->
+        <nav class="pager" aria-label="Trang trước và sau">
+          <a class="prev" href="implementation-plan.html"><span>← Trước</span>Kế hoạch triển khai G7</a>
+          <a class="next" href="../roadmap/long-running-agents.html"><span>Tiếp →</span>Kế hoạch chạy nhiều ngày và tự cải thiện</a>
+        </nav>
+        <footer class="doc-foot"><code>DOC-G7-003</code> · rev 1 · Nguồn: <code>docs/G7/implementation-report.html</code> · Khung trang sinh bởi <code>winddoc sync</code></footer>
+        <!-- /winddoc:sync pager -->
+      </article>
+    </main>
+    <!-- winddoc:sync toc -->
+    <aside class="toc" aria-labelledby="toc-title">
+      <h2 id="toc-title">Trên trang này</h2>
+      <ul>
+        <li><a href="#tong-quan-pha">Tổng hợp từng pha P0–P8 và P7a</a></li>
+        <li><a href="#ket-qua-do-vm">Kết quả đo thực tế máy ảo và runtime trong guest (WHP)</a></li>
+        <li><a href="#ket-qua-do-safety">Kết quả đánh giá bộ phán xét an toàn (P0c, P2, P8)</a></li>
+        <li><a href="#doi-chieu-yeu-cau">Đối chiếu yêu cầu REQ-G7-001 đến REQ-G7-013</a></li>
+        <li><a href="#viec-con-lai">Việc còn lại và giới hạn đã biết</a></li>
+        <li><a href="#lien-quan">Tài liệu liên quan</a></li>
+      </ul>
+    </aside>
+    <!-- /winddoc:sync toc -->
+  </div>
+</body>
+</html>

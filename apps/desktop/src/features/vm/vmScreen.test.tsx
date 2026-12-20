@@ -379,6 +379,7 @@ describe("vm/exec_list, exec_cancel, exec_stdin, processes, console (host giả 
       workspace_id: workspace.workspace_id,
       model_ref: model,
       title: "Host",
+      execution: "host",
     });
     expect(
       (await host.call("vm/exec_list", { session_id: hostSession.session_id })).execs,

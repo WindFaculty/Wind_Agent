@@ -51,6 +51,13 @@ const AGENT_GUESTD_WAIT: Duration = Duration::from_secs(20);
 const AGENT_SESSION_PATH: &str = "/opt/windagent/bin:/usr/local/cargo/bin:/usr/local/bun/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin";
 /// Hạn mặc định cho `cleanup_finished` khi caller không truyền (24 giờ).
 pub const AGENT_VM_CLEANUP_DEFAULT_SECS: u64 = 24 * 60 * 60;
+/// Q-G7-18: giữ thư mục `/agents/<sid>` tối thiểu 7 ngày sau khi ChangeSet
+/// của phiên đã được áp dụng hoặc bỏ (hoặc sau khi phiên kết thúc nếu không có ChangeSet).
+pub const AGENT_VM_RETENTION_AFTER_SETTLED_SECS: u64 = 7 * 24 * 60 * 60;
+/// Q-G7-18: dọn sớm hơn khi dung lượng trống trên đĩa máy ảo dưới 20%.
+pub const AGENT_VM_CLEANUP_LOW_DISK_FREE_PERCENT: u64 = 20;
+/// Chu kỳ chạy lịch dọn thư mục phiên trong máy ảo dùng chung (15 phút).
+pub const AGENT_VM_CLEANUP_INTERVAL: Duration = Duration::from_secs(15 * 60);
 
 /// Trạng thái build template nền "agent base".
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -1323,7 +1330,7 @@ impl AgentVmService {
     }
 
     /// Dọn thư mục phiên đã rảnh (không còn tiến trình trong cgroup) lâu hơn
-    /// `older_than`; chính sách Q-G7-18 sẽ gọi hàm này ở P7. Trả số phiên đã dọn.
+    /// `older_than`; trả số phiên đã dọn.
     pub async fn cleanup_finished(&self, vm: &str, older_than: Duration) -> Result<u64, String> {
         validate_vm_name(vm)?;
         let lock = self.vm_lock(vm);
@@ -1352,6 +1359,75 @@ impl AgentVmService {
             })?;
         self.clear_disk_cache(vm);
         Ok(removed)
+    }
+
+    /// Dọn danh sách `/agents/<sid>` cụ thể đã được chính sách Q-G7-18 chọn.
+    /// Script trong guest kiểm tra lại cgroup/pids trước khi xóa từng thư mục
+    /// để không bao giờ xóa phiên đang chạy. Trả số thư mục thực sự đã xóa.
+    pub async fn cleanup_finished_sessions(
+        &self,
+        vm: &str,
+        session_ids: &[String],
+    ) -> Result<u64, String> {
+        validate_vm_name(vm)?;
+        if session_ids.is_empty() {
+            return Ok(0);
+        }
+        for sid in session_ids {
+            validate_session_id(sid)?;
+        }
+        let lock = self.vm_lock(vm);
+        let _guard = lock.lock().await;
+        if !self.guestd.status(vm).connected {
+            return Err(format!(
+                "Daemon guest của máy ảo dùng chung {vm} chưa kết nối"
+            ));
+        }
+        let script = cleanup_selected_sessions_script(session_ids)?;
+        let output = self
+            .run_guest_command(vm, &script, Duration::from_secs(300))
+            .await?;
+        if output.exit_code != Some(0) {
+            return Err(format!(
+                "Dọn thư mục phiên trong máy ảo dùng chung {vm} lỗi: {}",
+                stderr_tail(&output.stderr)
+            ));
+        }
+        let stdout = String::from_utf8_lossy(&output.stdout);
+        let removed = stdout
+            .lines()
+            .rev()
+            .find_map(|line| line.trim().parse::<u64>().ok())
+            .ok_or_else(|| {
+                format!(
+                    "Không đọc được số phiên đã dọn trong máy ảo dùng chung {vm}: {}",
+                    stdout.trim()
+                )
+            })?;
+        self.clear_disk_cache(vm);
+        Ok(removed)
+    }
+
+    /// Đọc `mtime` (epoch ms) của từng thư mục `/agents/<sid>` trong guest để
+    /// làm mốc thời gian dự phòng cho chính sách Q-G7-18 khi phiên đã xóa khỏi index.
+    pub async fn session_mtimes(&self, vm: &str) -> Result<HashMap<String, i64>, String> {
+        validate_vm_name(vm)?;
+        if !self.guestd.status(vm).connected {
+            return Ok(HashMap::new());
+        }
+        let output = self
+            .run_guest_command(
+                vm,
+                "for d in /agents/*; do [ -d \"$d\" ] || continue; stat -c '%Y %n' \"$d\" 2>/dev/null || true; done",
+                Duration::from_secs(30),
+            )
+            .await?;
+        if output.exit_code != Some(0) {
+            return Ok(HashMap::new());
+        }
+        Ok(parse_session_mtimes(&String::from_utf8_lossy(
+            &output.stdout,
+        )))
     }
 
     /// Trạng thái template nền "agent base"; tự cập nhật nếu ảnh đã có sẵn.
@@ -1765,6 +1841,409 @@ printf '%s\\n' \"$removed\"
     )
 }
 
+fn cleanup_selected_sessions_script(session_ids: &[String]) -> Result<String, String> {
+    let mut quoted = Vec::with_capacity(session_ids.len());
+    for sid in session_ids {
+        validate_session_id(sid)?;
+        quoted.push(shell_quote(sid));
+    }
+    let list = quoted.join(" ");
+    Ok(format!(
+        "set -eu
+removed=0
+for sid in {list}; do
+  d=/agents/$sid
+  [ -d \"$d\" ] || continue
+  cg=/sys/fs/cgroup/windagent/$sid
+  active=0
+  if [ -r \"$cg/cgroup.procs\" ]; then
+    if [ -s \"$cg/cgroup.procs\" ]; then active=1; fi
+  elif [ -s \"$d/pids\" ]; then
+    while IFS= read -r p; do
+      [ -n \"$p\" ] || continue
+      if kill -0 \"$p\" 2>/dev/null; then active=1; fi
+    done < \"$d/pids\"
+  fi
+  [ \"$active\" -eq 0 ] || continue
+  rm -rf \"$d\"
+  rmdir \"$cg\" 2>/dev/null || true
+  removed=$((removed + 1))
+done
+printf '%s\\n' \"$removed\"
+"
+    ))
+}
+
+fn parse_session_mtimes(text: &str) -> HashMap<String, i64> {
+    let mut map = HashMap::new();
+    for line in text.lines() {
+        let mut parts = line.split_whitespace();
+        let Some(secs_str) = parts.next() else {
+            continue;
+        };
+        let Some(path) = parts.next() else {
+            continue;
+        };
+        let Ok(secs) = secs_str.parse::<i64>() else {
+            continue;
+        };
+        let Some(sid) = path.strip_prefix("/agents/") else {
+            continue;
+        };
+        if !sid.is_empty() && !sid.contains('/') && valid_session_id(sid) {
+            map.insert(sid.to_string(), secs.saturating_mul(1000));
+        }
+    }
+    map
+}
+
+// ------------------------------------------------ chính sách dọn Q-G7-18
+
+/// Trạng thái ChangeSet của một phiên để quyết định giữ hay dọn `/agents/<sid>` (Q-G7-18).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SessionChangeSetState {
+    /// Phiên không sinh ChangeSet nào.
+    None,
+    /// Còn ít nhất một ChangeSet chờ duyệt (`unreviewed`, `partial`, `conflict`):
+    /// KHÔNG BAO GIỜ được xóa thư mục phiên.
+    PendingReview,
+    /// Mọi ChangeSet đã được áp dụng (`kept`) hoặc bỏ (`reverted`) tại mốc `settled_at_ms`.
+    Settled { settled_at_ms: i64 },
+}
+
+/// Thông tin một ứng viên `/agents/<sid>` cho lượt quét dọn Q-G7-18.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CleanupCandidate {
+    pub session_id: String,
+    /// `true` nếu phiên đang chạy (proxy đang mở hoặc có lượt chạy).
+    pub running: bool,
+    /// Mốc thời gian phiên kết thúc/cập nhật cuối (epoch ms).
+    pub finished_at_ms: Option<i64>,
+    pub changeset: SessionChangeSetState,
+    /// Dung lượng chiếm bởi `/agents/<sid>` (byte).
+    pub used_bytes: u64,
+}
+
+/// Kế hoạch dọn một lượt quét Q-G7-18.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct CleanupPlan {
+    pub to_remove: Vec<String>,
+    pub early_low_disk: bool,
+}
+
+/// Chọn các `/agents/<sid>` đủ điều kiện xóa theo Q-G7-18:
+/// - Không bao giờ xóa phiên đang chạy (`running == true`) hoặc có ChangeSet còn chờ duyệt.
+/// - Mức thường (đĩa trống ≥ 20%): chỉ xóa phiên đã kết thúc và quá 7 ngày sau khi
+///   ChangeSet được áp dụng/bỏ (hoặc sau khi phiên kết thúc nếu không có ChangeSet).
+/// - Mức thiếu đĩa (đĩa trống < 20%): dọn thêm các phiên đủ điều kiện cũ nhất trước
+///   cho tới khi dung lượng trống ước tính ≥ 20% (hoặc hết ứng viên hợp lệ).
+#[must_use]
+pub fn plan_session_cleanup(
+    candidates: &[CleanupCandidate],
+    disk_total_bytes: u64,
+    disk_free_bytes: u64,
+    now_ms: i64,
+) -> CleanupPlan {
+    let retention_ms = i64::try_from(AGENT_VM_RETENTION_AFTER_SETTLED_SECS.saturating_mul(1000))
+        .unwrap_or(i64::MAX);
+    let mut to_remove = Vec::new();
+    let mut early_pool: Vec<(i64, u64, &str)> = Vec::new();
+    let mut projected_free = disk_free_bytes;
+
+    for candidate in candidates {
+        if candidate.running || !valid_session_id(&candidate.session_id) {
+            continue;
+        }
+        let reference_ms = match candidate.changeset {
+            SessionChangeSetState::PendingReview => continue,
+            SessionChangeSetState::Settled { settled_at_ms } => candidate
+                .finished_at_ms
+                .map_or(settled_at_ms, |finished| finished.max(settled_at_ms)),
+            SessionChangeSetState::None => match candidate.finished_at_ms {
+                Some(finished) => finished,
+                None => continue,
+            },
+        };
+        if now_ms.saturating_sub(reference_ms) >= retention_ms {
+            to_remove.push(candidate.session_id.clone());
+            projected_free = projected_free.saturating_add(candidate.used_bytes);
+        } else {
+            early_pool.push((
+                reference_ms,
+                candidate.used_bytes,
+                candidate.session_id.as_str(),
+            ));
+        }
+    }
+
+    let mut early_low_disk = false;
+    if disk_total_bytes > 0
+        && projected_free.saturating_mul(100)
+            < disk_total_bytes.saturating_mul(AGENT_VM_CLEANUP_LOW_DISK_FREE_PERCENT)
+    {
+        early_low_disk = true;
+        // Ưu tiên dọn phiên cũ nhất trước; cùng mốc thì dọn phiên chiếm nhiều chỗ hơn.
+        early_pool.sort_by(|left, right| {
+            left.0
+                .cmp(&right.0)
+                .then_with(|| right.1.cmp(&left.1))
+                .then_with(|| left.2.cmp(right.2))
+        });
+        for (_, used_bytes, sid) in early_pool {
+            to_remove.push(sid.to_string());
+            projected_free = projected_free.saturating_add(used_bytes);
+            if projected_free.saturating_mul(100)
+                >= disk_total_bytes.saturating_mul(AGENT_VM_CLEANUP_LOW_DISK_FREE_PERCENT)
+            {
+                break;
+            }
+        }
+    }
+
+    CleanupPlan {
+        to_remove,
+        early_low_disk,
+    }
+}
+
+/// Giao diện kiểm thử cho lượt dọn định kỳ với đồng hồ giả (Q-G7-18).
+pub trait CleanupBackend: Send + Sync {
+    fn is_vm_running(&self, vm: &str) -> futures_util::future::BoxFuture<'_, Result<bool, String>>;
+    fn collect_state(
+        &self,
+        vm: &str,
+    ) -> futures_util::future::BoxFuture<
+        '_,
+        Result<(AgentVmDiskUsage, Vec<CleanupCandidate>), String>,
+    >;
+    fn cleanup_sessions<'a>(
+        &'a self,
+        vm: &'a str,
+        session_ids: &'a [String],
+    ) -> futures_util::future::BoxFuture<'a, Result<u64, String>>;
+}
+
+/// Chạy một lượt quét dọn định kỳ Q-G7-18 bằng đồng hồ tiêm vào (`SchedulerClock`).
+/// Không bao giờ khởi động AgentVm nếu máy ảo chưa chạy.
+pub async fn run_scheduled_cleanup_pass(
+    clock: &dyn crate::scheduler::SchedulerClock,
+    backend: &dyn CleanupBackend,
+    vm: &str,
+) -> Result<u64, String> {
+    if !backend.is_vm_running(vm).await? {
+        return Ok(0);
+    }
+    let (disk, candidates) = backend.collect_state(vm).await?;
+    let plan = plan_session_cleanup(
+        &candidates,
+        disk.total_bytes,
+        disk.free_bytes,
+        clock.wall_ms(),
+    );
+    if plan.to_remove.is_empty() {
+        return Ok(0);
+    }
+    backend.cleanup_sessions(vm, &plan.to_remove).await
+}
+
+/// Thực thi một lượt dọn Q-G7-18 trên `HostState` thật khi `AgentVm` đang chạy.
+pub async fn run_host_cleanup_pass(
+    state: &Arc<crate::state::HostState>,
+    clock: &dyn crate::scheduler::SchedulerClock,
+) -> Result<u64, String> {
+    let settings = state.settings_snapshot();
+    let vm_name = crate::vm_session::VmSessionManager::default_vm_name(&settings);
+    let agent_vm = Arc::clone(state.vm.agent_vm());
+    let status = agent_vm.status(&vm_name).await?;
+    if status.state != VmState::Running {
+        return Ok(0);
+    }
+    let disk = agent_vm.disk_usage(&vm_name).await?;
+    if disk.sessions.is_empty() {
+        return Ok(0);
+    }
+    let mtimes = agent_vm.session_mtimes(&vm_name).await.unwrap_or_default();
+    let candidates = collect_host_cleanup_candidates(state, &disk, &mtimes).await;
+    let plan = plan_session_cleanup(
+        &candidates,
+        disk.total_bytes,
+        disk.free_bytes,
+        clock.wall_ms(),
+    );
+    if plan.to_remove.is_empty() {
+        return Ok(0);
+    }
+    let removed = agent_vm
+        .cleanup_finished_sessions(&vm_name, &plan.to_remove)
+        .await?;
+    if removed > 0 {
+        state.log.log(
+            "agent_vm_cleanup",
+            serde_json::json!({
+                "vm": vm_name,
+                "removed": removed,
+                "early_low_disk": plan.early_low_disk,
+                "sessions": plan.to_remove,
+            }),
+        );
+    }
+    Ok(removed)
+}
+
+async fn collect_host_cleanup_candidates(
+    state: &Arc<crate::state::HostState>,
+    disk: &AgentVmDiskUsage,
+    mtimes: &HashMap<String, i64>,
+) -> Vec<CleanupCandidate> {
+    // 1. Gom trạng thái ChangeSet từ các workspace đang mở trong bộ nhớ.
+    let mut mem_pending: std::collections::HashSet<String> = std::collections::HashSet::new();
+    let mut mem_settled: HashMap<String, i64> = HashMap::new();
+    let workspaces: Vec<Arc<crate::actors::WorkspaceActor>> = state
+        .workspaces
+        .read()
+        .map(|map| map.values().cloned().collect())
+        .unwrap_or_default();
+    for ws in workspaces {
+        for stored in ws.workspace.changesets() {
+            let Some(sid) = stored.changeset.session_id.as_ref() else {
+                continue;
+            };
+            let key = sid.as_str().to_string();
+            let pending = stored.files.iter().any(|file| {
+                matches!(
+                    file.state,
+                    windagent_workspace::review::ReviewState::Unreviewed
+                        | windagent_workspace::review::ReviewState::Conflict
+                )
+            });
+            if pending {
+                mem_pending.insert(key);
+            } else {
+                let ts = i64::try_from(stored.changeset.created_ms).unwrap_or(0);
+                mem_settled
+                    .entry(key)
+                    .and_modify(|cur| *cur = (*cur).max(ts))
+                    .or_insert(ts);
+            }
+        }
+    }
+
+    // 2. Đọc SQLite index (nếu đã sẵn sàng) để lấy ChangeSet và mốc cập nhật phiên bền vững.
+    let sids: Vec<String> = disk
+        .sessions
+        .iter()
+        .map(|entry| entry.session_id.clone())
+        .collect();
+    let index_snapshot = if state.index.try_access().await.is_some() {
+        state
+            .index
+            .reader(move |reader| {
+                let mut pending = std::collections::HashSet::new();
+                for pending_state in ["unreviewed", "partial", "conflict"] {
+                    for row in reader.changesets_by_state(pending_state)? {
+                        if let Some(sid) = row.session_id {
+                            pending.insert(sid.as_str().to_string());
+                        }
+                    }
+                }
+                let mut settled: HashMap<String, i64> = HashMap::new();
+                for settled_state in ["kept", "reverted"] {
+                    for row in reader.changesets_by_state(settled_state)? {
+                        if let Some(sid) = row.session_id {
+                            let key = sid.as_str().to_string();
+                            settled
+                                .entry(key)
+                                .and_modify(|cur| *cur = (*cur).max(row.created))
+                                .or_insert(row.created);
+                        }
+                    }
+                }
+                let mut sessions_info: HashMap<String, (i64, bool)> = HashMap::new();
+                for sid in sids {
+                    let id = windagent_protocol::v3::SessionId::from(sid.clone());
+                    let session_row = reader.session(&id)?;
+                    let turns = reader.turns(&id)?;
+                    let turn_running = turns.iter().any(|turn| {
+                        matches!(turn.state.as_str(), "running" | "pending" | "queued")
+                    });
+                    if let Some(row) = session_row {
+                        sessions_info.insert(sid, (row.updated, turn_running));
+                    } else if turn_running {
+                        sessions_info.insert(sid, (0, true));
+                    }
+                }
+                Ok((pending, settled, sessions_info))
+            })
+            .await
+            .ok()
+    } else {
+        None
+    };
+
+    let mut candidates = Vec::with_capacity(disk.sessions.len());
+    for entry in &disk.sessions {
+        let sid = &entry.session_id;
+        let session_id = windagent_protocol::v3::SessionId::from(sid.clone());
+        let proxy_loaded = state.vm_sessions.is_loaded(&session_id).await;
+        let active_host_turn = state.session(&session_id).is_some_and(|actor| {
+            actor
+                .session
+                .active_turn()
+                .ok()
+                .flatten()
+                .and_then(|tid| actor.session.turn(&tid).ok().flatten())
+                .is_some_and(|turn| !turn.is_terminal())
+        });
+        let (idx_updated, idx_running) = index_snapshot
+            .as_ref()
+            .and_then(|(_, _, info)| info.get(sid).copied())
+            .unwrap_or((0, false));
+        let running = proxy_loaded || active_host_turn || idx_running;
+
+        let is_pending = mem_pending.contains(sid)
+            || index_snapshot
+                .as_ref()
+                .is_some_and(|(pending, _, _)| pending.contains(sid));
+        let settled_ts = match (
+            mem_settled.get(sid).copied(),
+            index_snapshot
+                .as_ref()
+                .and_then(|(_, settled, _)| settled.get(sid).copied()),
+        ) {
+            (Some(a), Some(b)) => Some(a.max(b)),
+            (Some(a), None) => Some(a),
+            (None, Some(b)) => Some(b),
+            (None, None) => None,
+        };
+        let finished_at_ms = match (
+            (idx_updated > 0).then_some(idx_updated),
+            mtimes.get(sid).copied(),
+        ) {
+            (Some(a), Some(b)) => Some(a.max(b)),
+            (Some(a), None) => Some(a),
+            (None, Some(b)) => Some(b),
+            (None, None) => None,
+        };
+        let changeset = if is_pending {
+            SessionChangeSetState::PendingReview
+        } else if let Some(cs_created) = settled_ts {
+            // `sessions.updated` được cập nhật khi `changeset/review` ghi sự kiện duyệt.
+            let settled_at_ms = finished_at_ms.map_or(cs_created, |upd| upd.max(cs_created));
+            SessionChangeSetState::Settled { settled_at_ms }
+        } else {
+            SessionChangeSetState::None
+        };
+        candidates.push(CleanupCandidate {
+            session_id: sid.clone(),
+            running,
+            finished_at_ms,
+            changeset,
+            used_bytes: entry.used_bytes,
+        });
+    }
+    candidates
+}
+
 // ---------------------------------------------------------------- admission + parse
 
 fn admission_refusal(
@@ -2056,5 +2535,234 @@ mod tests {
         ] {
             assert!(script.contains(needle), "thiếu {needle}: {script}");
         }
+        let selected =
+            cleanup_selected_sessions_script(&["sess-1".to_string(), "sess-2".to_string()])
+                .expect("selected script");
+        assert!(selected.contains("for sid in sess-1 sess-2;"));
+        assert!(selected.contains("cgroup.procs"));
+        assert!(selected.contains("rm -rf \"$d\""));
+        assert!(cleanup_selected_sessions_script(&["../bad".to_string()]).is_err());
+    }
+
+    struct FakeClock {
+        wall_ms: std::sync::atomic::AtomicI64,
+    }
+
+    impl FakeClock {
+        fn new(wall_ms: i64) -> Self {
+            Self {
+                wall_ms: std::sync::atomic::AtomicI64::new(wall_ms),
+            }
+        }
+
+        fn advance_ms(&self, delta_ms: i64) {
+            self.wall_ms.fetch_add(delta_ms, Ordering::SeqCst);
+        }
+    }
+
+    impl crate::scheduler::SchedulerClock for FakeClock {
+        fn wall_ms(&self) -> i64 {
+            self.wall_ms.load(Ordering::SeqCst)
+        }
+
+        fn mono_ms(&self) -> i64 {
+            self.wall_ms.load(Ordering::SeqCst)
+        }
+    }
+
+    struct FakeCleanupBackend {
+        running: bool,
+        disk: AgentVmDiskUsage,
+        candidates: Vec<CleanupCandidate>,
+        removed: StdMutex<Vec<String>>,
+    }
+
+    impl CleanupBackend for FakeCleanupBackend {
+        fn is_vm_running(
+            &self,
+            _vm: &str,
+        ) -> futures_util::future::BoxFuture<'_, Result<bool, String>> {
+            let running = self.running;
+            Box::pin(async move { Ok(running) })
+        }
+
+        fn collect_state(
+            &self,
+            _vm: &str,
+        ) -> futures_util::future::BoxFuture<
+            '_,
+            Result<(AgentVmDiskUsage, Vec<CleanupCandidate>), String>,
+        > {
+            let disk = self.disk.clone();
+            let candidates = self.candidates.clone();
+            Box::pin(async move { Ok((disk, candidates)) })
+        }
+
+        fn cleanup_sessions<'a>(
+            &'a self,
+            _vm: &'a str,
+            session_ids: &'a [String],
+        ) -> futures_util::future::BoxFuture<'a, Result<u64, String>> {
+            Box::pin(async move {
+                self.removed
+                    .lock()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner)
+                    .extend(session_ids.iter().cloned());
+                Ok(session_ids.len() as u64)
+            })
+        }
+    }
+
+    /// Q-G7-18 với đồng hồ giả: giữ đủ 7 ngày sau khi ChangeSet được áp dụng/bỏ;
+    /// không bao giờ xóa phiên đang chạy hoặc ChangeSet còn chờ duyệt.
+    #[tokio::test]
+    async fn cleanup_q_g7_18_respects_7_days_and_protects_running_and_pending() {
+        const DAY_MS: i64 = 24 * 60 * 60 * 1000;
+        let t0: i64 = 1_800_000_000_000;
+        let clock = FakeClock::new(t0 + 6 * DAY_MS + 23 * 3_600_000); // 6 ngày 23 giờ
+
+        let backend = FakeCleanupBackend {
+            running: true,
+            disk: AgentVmDiskUsage {
+                total_bytes: 1000,
+                free_bytes: 500, // 50% trống (không thiếu đĩa)
+                sessions: Vec::new(),
+            },
+            candidates: vec![
+                CleanupCandidate {
+                    session_id: "sess-settled".to_string(),
+                    running: false,
+                    finished_at_ms: Some(t0 - DAY_MS),
+                    changeset: SessionChangeSetState::Settled { settled_at_ms: t0 },
+                    used_bytes: 100,
+                },
+                CleanupCandidate {
+                    session_id: "sess-pending".to_string(),
+                    running: false,
+                    finished_at_ms: Some(t0 - 30 * DAY_MS),
+                    changeset: SessionChangeSetState::PendingReview,
+                    used_bytes: 100,
+                },
+                CleanupCandidate {
+                    session_id: "sess-running".to_string(),
+                    running: true,
+                    finished_at_ms: Some(t0 - 30 * DAY_MS),
+                    changeset: SessionChangeSetState::Settled {
+                        settled_at_ms: t0 - 30 * DAY_MS,
+                    },
+                    used_bytes: 100,
+                },
+                CleanupCandidate {
+                    session_id: "sess-no-cs".to_string(),
+                    running: false,
+                    finished_at_ms: Some(t0),
+                    changeset: SessionChangeSetState::None,
+                    used_bytes: 50,
+                },
+            ],
+            removed: StdMutex::new(Vec::new()),
+        };
+
+        // Trước mốc 7 ngày: không xóa phiên nào.
+        let removed_before = run_scheduled_cleanup_pass(&clock, &backend, "default")
+            .await
+            .expect("pass 1");
+        assert_eq!(removed_before, 0);
+        assert!(backend.removed.lock().unwrap().is_empty());
+
+        // Nhích đồng hồ qua mốc 7 ngày (+1 giờ): chỉ dọn sess-settled và sess-no-cs.
+        clock.advance_ms(3_600_000);
+        let removed_after = run_scheduled_cleanup_pass(&clock, &backend, "default")
+            .await
+            .expect("pass 2");
+        assert_eq!(removed_after, 2);
+        let removed = backend.removed.lock().unwrap().clone();
+        assert_eq!(removed, vec!["sess-settled", "sess-no-cs"]);
+    }
+
+    /// Q-G7-18: đĩa còn trống < 20% thì dọn sớm phiên đã kết thúc (cũ nhất trước)
+    /// cho tới khi trống ≥ 20%, vẫn không bao giờ xóa phiên đang chạy hoặc ChangeSet chờ duyệt.
+    #[tokio::test]
+    async fn cleanup_q_g7_18_evicts_early_under_20_percent_free_oldest_first() {
+        const HOUR_MS: i64 = 3_600_000;
+        let t0: i64 = 1_800_000_000_000;
+        let clock = FakeClock::new(t0 + 5 * HOUR_MS);
+
+        let backend = FakeCleanupBackend {
+            running: true,
+            disk: AgentVmDiskUsage {
+                total_bytes: 1000,
+                free_bytes: 100, // 10% trống (< 20%)
+                sessions: Vec::new(),
+            },
+            candidates: vec![
+                CleanupCandidate {
+                    session_id: "sess-running".to_string(),
+                    running: true,
+                    finished_at_ms: Some(t0),
+                    changeset: SessionChangeSetState::None,
+                    used_bytes: 300,
+                },
+                CleanupCandidate {
+                    session_id: "sess-pending".to_string(),
+                    running: false,
+                    finished_at_ms: Some(t0),
+                    changeset: SessionChangeSetState::PendingReview,
+                    used_bytes: 300,
+                },
+                CleanupCandidate {
+                    session_id: "sess-newer".to_string(),
+                    running: false,
+                    finished_at_ms: Some(t0 + 4 * HOUR_MS),
+                    changeset: SessionChangeSetState::Settled {
+                        settled_at_ms: t0 + 4 * HOUR_MS,
+                    },
+                    used_bytes: 120,
+                },
+                CleanupCandidate {
+                    session_id: "sess-oldest".to_string(),
+                    running: false,
+                    finished_at_ms: Some(t0 + HOUR_MS),
+                    changeset: SessionChangeSetState::Settled {
+                        settled_at_ms: t0 + HOUR_MS,
+                    },
+                    used_bytes: 60,
+                },
+                CleanupCandidate {
+                    session_id: "sess-middle".to_string(),
+                    running: false,
+                    finished_at_ms: Some(t0 + 2 * HOUR_MS),
+                    changeset: SessionChangeSetState::Settled {
+                        settled_at_ms: t0 + 2 * HOUR_MS,
+                    },
+                    used_bytes: 60,
+                },
+            ],
+            removed: StdMutex::new(Vec::new()),
+        };
+
+        // 100 + 60 (oldest) = 160 (< 200), + 60 (middle) = 220 (>= 200) → dừng, giữ lại sess-newer!
+        let removed_count = run_scheduled_cleanup_pass(&clock, &backend, "default")
+            .await
+            .expect("early cleanup");
+        assert_eq!(removed_count, 2);
+        let removed = backend.removed.lock().unwrap().clone();
+        assert_eq!(removed, vec!["sess-oldest", "sess-middle"]);
+    }
+
+    /// Khi AgentVm chưa chạy, lịch dọn bỏ qua mà không cố khởi động máy ảo.
+    #[tokio::test]
+    async fn cleanup_q_g7_18_skips_when_agent_vm_not_running() {
+        let clock = FakeClock::new(1_800_000_000_000);
+        let backend = FakeCleanupBackend {
+            running: false,
+            disk: AgentVmDiskUsage::default(),
+            candidates: Vec::new(),
+            removed: StdMutex::new(Vec::new()),
+        };
+        let removed = run_scheduled_cleanup_pass(&clock, &backend, "default")
+            .await
+            .expect("skip when stopped");
+        assert_eq!(removed, 0);
     }
 }

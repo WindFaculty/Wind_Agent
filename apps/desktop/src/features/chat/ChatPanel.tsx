@@ -40,6 +40,7 @@ import { PermissionCard } from "../permissions/PermissionCard";
 import { composerMode } from "../planning/ModeSwitcher";
 import { useVmStatus } from "../vm/useVmStatus";
 import { agentVmText } from "../vm/agentVmText";
+import { vmText } from "../vm/vmText";
 import { sessionStatus, sessionTitle, statusLabel } from "../workspace/sessionGroups";
 import { Composer } from "./Composer";
 import { Markdown } from "./Markdown";
@@ -1029,6 +1030,7 @@ export function ChatPanel({
     (state) => state.sessions[sessionId]?.currentTurnId !== undefined,
   );
   const isSharedVm = useSessionStore((state) => Boolean(state.sessions[sessionId]?.sharedVm));
+  const fallbackNotice = useSessionStore((state) => state.sessions[sessionId]?.fallbackNotice);
   const summarySharedVm = useWorkspaceStore((state) =>
     Boolean(
       state.workspaces[workspaceId]?.sessions.find((entry) => entry.session_id === sessionId)
@@ -1072,6 +1074,22 @@ export function ChatPanel({
         layout={layout}
         onLayoutChange={setLayoutOverride}
       />
+      {fallbackNotice ? (
+        <div className="vm-fallback-banner" role="status" data-testid="vm-fallback-notice">
+          <span className="vm-fallback-banner-body">
+            <AlertTriangle size={14} aria-hidden="true" />
+            <span>{fallbackNotice}</span>
+          </span>
+          <button
+            type="button"
+            className="ghost small"
+            aria-label={vmText.fallbackDismiss}
+            onClick={() => useSessionStore.getState().clearFallbackNotice(sessionId)}
+          >
+            <X size={13} aria-hidden="true" />
+          </button>
+        </div>
+      ) : null}
       {layout === "workbench" ? (
         <SessionWorkbench
           workspaceId={workspaceId}

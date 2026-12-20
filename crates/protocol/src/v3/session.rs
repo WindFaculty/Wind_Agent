@@ -128,13 +128,20 @@ pub struct SessionNewParams {
         deserialize_with = "optional::deserialize"
     )]
     pub mode: Option<SessionMode>,
-    /// Nơi thực thi lệnh của phiên: host (mặc định) hoặc máy ảo (G6).
+    /// Nơi thực thi của phiên: máy ảo (`vm`, mặc định theo cài đặt `default_execution`) hoặc máy chủ (`host`).
     #[serde(
         default,
         skip_serializing_if = "Option::is_none",
         deserialize_with = "optional::deserialize"
     )]
     pub execution: Option<super::vm::SessionExecution>,
+    /// Ghi đè chế độ quyền trên máy chủ cho phiên này (`auto` | `ask`), chỉ áp dụng khi chạy trên host.
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "optional::deserialize"
+    )]
+    pub host_permission_mode: Option<super::settings::HostPermissionMode>,
     /// Ghi đè cấu hình máy ảo cho phiên này (chỉ ý nghĩa khi `execution=vm`).
     #[serde(
         default,
@@ -148,6 +155,20 @@ pub struct SessionNewParams {
 #[serde(deny_unknown_fields)]
 pub struct SessionNewResult {
     pub session_id: SessionId,
+    /// Nơi thực thi thực tế của phiên vừa tạo (có thể là `host` khi yêu cầu `vm` rơi về host auto).
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "optional::deserialize"
+    )]
+    pub execution: Option<super::vm::SessionExecution>,
+    /// Lý do rơi về host auto (tiếng Việt) khi không dùng được máy ảo (REQ-G7-012).
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "optional::deserialize"
+    )]
+    pub fallback_reason: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]

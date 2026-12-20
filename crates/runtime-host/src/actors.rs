@@ -395,6 +395,8 @@ pub struct SessionActor {
     prompt_ids: Mutex<HashMap<String, TurnId>>,
     /// Kết quả đã trả cho từng `client_request_id` của `session/steer` (G6 V6-B).
     steer_ids: Mutex<HashMap<String, bool>>,
+    /// Ghi đè chế độ quyền trên host cho phiên này (ví dụ khi chọn host auto hoặc rơi từ VM về host auto).
+    host_permission_mode_override: Mutex<Option<windagent_protocol::v3::HostPermissionMode>>,
     index_notify: Arc<tokio::sync::Notify>,
     indexer: Mutex<Option<JoinHandle<()>>>,
     last_indexed: Arc<AtomicU64>,
@@ -664,6 +666,7 @@ impl SessionActor {
             workspace_id: workspace.id().clone(),
             prompt_ids: Mutex::new(HashMap::new()),
             steer_ids: Mutex::new(HashMap::new()),
+            host_permission_mode_override: Mutex::new(None),
             index_notify: Arc::new(tokio::sync::Notify::new()),
             indexer: Mutex::new(None),
             last_indexed: Arc::new(AtomicU64::new(0)),
@@ -775,12 +778,35 @@ impl SessionActor {
             workspace_id: workspace.workspace.id().clone(),
             prompt_ids: Mutex::new(HashMap::new()),
             steer_ids: Mutex::new(HashMap::new()),
+            host_permission_mode_override: Mutex::new(None),
             index_notify: Arc::new(tokio::sync::Notify::new()),
             indexer: Mutex::new(None),
             last_indexed: Arc::new(AtomicU64::new(0)),
         });
         actor.index_now().await;
         Ok(actor)
+    }
+
+    pub fn set_host_permission_mode_override(
+        &self,
+        mode: Option<windagent_protocol::v3::HostPermissionMode>,
+    ) {
+        if let Ok(mut slot) = self.host_permission_mode_override.lock() {
+            *slot = mode;
+        }
+    }
+
+    #[must_use]
+    pub fn effective_host_permission_mode(&self) -> windagent_protocol::v3::HostPermissionMode {
+        if let Ok(slot) = self.host_permission_mode_override.lock()
+            && let Some(mode) = *slot
+        {
+            return mode;
+        }
+        self.state
+            .settings_snapshot()
+            .host_permission_mode
+            .unwrap_or_default()
     }
 
     pub fn notify_index(&self) {

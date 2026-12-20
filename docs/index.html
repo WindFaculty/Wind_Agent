@@ -128,6 +128,7 @@
       <ul>
         <li><a href="G7/index.html">Tổng quan kiến trúc G7</a></li>
         <li><a href="G7/implementation-plan.html">Kế hoạch triển khai G7</a></li>
+        <li><a href="G7/implementation-report.html">Báo cáo triển khai G7</a></li>
       </ul>
       <h2>Agent tự chủ</h2>
       <ul>
@@ -276,11 +277,11 @@
                 <p>Mỗi phiên agent một microVM NVX: toàn quyền bên trong, thư mục Root_Agent riêng, sống lâu, mở Internet và chặn LAN. Kế hoạch PoC đã có, WHP đã bật, gói NVX đã ghim; chờ chạy P1.</p>
                 <span class="chip" data-state="draft">Kế hoạch PoC</span>
               </li>
-              <li data-state="draft">
+              <li data-state="in-review">
                 <span class="track-id">G7</span>
-                <h3><a href="G7/index.html">Hai chế độ chạy</a></h3>
-                <p>Host auto với bộ phán xét an toàn (decision model cục bộ, chỉ cho chạy hoặc chặn) và runtime agent toàn quyền trong một máy ảo dùng chung trên tệp đĩa cố định. Năm ADR nháp và kế hoạch P0–P8.</p>
-                <span class="chip" data-state="draft">Kế hoạch, chờ duyệt</span>
+                <h3><a href="G7/implementation-report.html">Hai chế độ chạy</a></h3>
+                <p>Đã triển khai P0–P8 và P7a: máy ảo dùng chung mặc định (<code>AgentVm</code> + <code>guest-runtime</code> + <code>VmSessionProxy</code>), rơi về Host tự động khi không có WHP, bộ phán xét an toàn (Ollama + gateway API) và lịch dọn Q-G7-18. 12/13 REQ đạt; còn mở REQ-G7-006 và P7b xóa đường VM cũ. Xem <a href="G7/index.html">kiến trúc</a>.</p>
+                <span class="chip" data-state="in-review">P0–P8 + P7a xong · chờ P7b</span>
               </li>
             </ol>
           </section>
