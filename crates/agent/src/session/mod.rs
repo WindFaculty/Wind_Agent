@@ -6865,4 +6865,237 @@ mod tests {
         );
         assert!(!lazy_catalog.contains(long_desc.trim()));
     }
+
+    fn ct5_tool_call(
+        id: &str,
+        tool: &str,
+        args: serde_json::Value,
+    ) -> Vec<Result<windagent_gateway::ModelEvent, GatewayError>> {
+        vec![
+            Ok(windagent_gateway::ModelEvent::ToolCallStart {
+                index: 0,
+                id: id.to_string(),
+                name: tool.to_string(),
+            }),
+            Ok(windagent_gateway::ModelEvent::ToolCallArgsDelta {
+                index: 0,
+                delta: args.to_string(),
+            }),
+            Ok(windagent_gateway::ModelEvent::Finish {
+                reason: windagent_gateway::FinishReason::ToolCalls,
+            }),
+        ]
+    }
+
+    fn ct5_text_reply(text: &str) -> Vec<Result<windagent_gateway::ModelEvent, GatewayError>> {
+        vec![
+            Ok(windagent_gateway::ModelEvent::TextDelta(text.to_string())),
+            Ok(windagent_gateway::ModelEvent::Finish {
+                reason: windagent_gateway::FinishReason::Stop,
+            }),
+        ]
+    }
+
+    struct Ct5Gateway {
+        scripts: std::sync::Mutex<
+            std::collections::VecDeque<Vec<Result<windagent_gateway::ModelEvent, GatewayError>>>,
+        >,
+    }
+
+    impl Ct5Gateway {
+        fn new() -> Self {
+            Self {
+                scripts: std::sync::Mutex::new(std::collections::VecDeque::new()),
+            }
+        }
+
+        fn push(&self, events: Vec<Result<windagent_gateway::ModelEvent, GatewayError>>) {
+            self.scripts.lock().expect("scripts").push_back(events);
+        }
+    }
+
+    impl ModelGateway for Ct5Gateway {
+        fn stream(
+            &self,
+            _req: windagent_gateway::ModelRequest,
+            _cancel: CancellationToken,
+        ) -> impl futures_util::Stream<
+            Item = Result<windagent_gateway::ModelEvent, GatewayError>,
+        > + Send
+        + 'static {
+            let events = self
+                .scripts
+                .lock()
+                .expect("scripts")
+                .pop_front()
+                .unwrap_or_else(|| ct5_text_reply("Hoàn tất."));
+            futures_util::stream::iter(events)
+        }
+    }
+
+    fn ct5_notes(session: &Session) -> Vec<String> {
+        session
+            .items()
+            .expect("items")
+            .into_iter()
+            .filter_map(|(_, item)| match item {
+                Item::Note { text, .. } if text.contains("[no-progress") => Some(text),
+                _ => None,
+            })
+            .collect()
+    }
+
+    fn ct5_policy(detector: bool, steps: u64) -> ContextPolicy {
+        ContextPolicy {
+            no_progress_detector: detector,
+            no_progress_steps: steps,
+            ..ContextPolicy::from_settings(None, SessionMode::Autonomous, 128_000)
+        }
+    }
+
+    async fn ct5_run(session: &Arc<Session>, gateway: Arc<Ct5Gateway>) -> TurnOutcome {
+        let turn = session
+            .prompt(
+                vec![ContentBlock::Text {
+                    text: "kiểm tra tệp".to_string(),
+                }],
+                None,
+            )
+            .await
+            .expect("prompt");
+        session.run_turn(&turn, gateway).await.expect("run turn")
+    }
+
+    #[tokio::test]
+    async fn ct5_no_progress_detector_emits_replan_then_escalation_once() {
+        let (dir, workspace) = test_workspace();
+        std::fs::write(workspace.root().join("a.txt"), "alpha\n").expect("write a");
+        let (session, _) = create_test_session(
+            workspace,
+            dir.path().join("ct5-repeat.jsonl"),
+            Some(SessionMode::Autonomous),
+        )
+        .await;
+        set_session_policy(&session, ct5_policy(true, 3));
+        let gateway = Arc::new(Ct5Gateway::new());
+        for index in 0..8 {
+            gateway.push(ct5_tool_call(
+                &format!("call-{index}"),
+                "read_file",
+                serde_json::json!({"path": "a.txt"}),
+            ));
+        }
+        gateway.push(ct5_text_reply("xong"));
+        let outcome = ct5_run(&session, gateway).await;
+        assert_eq!(outcome.state, TurnState::Completed);
+        let notes = ct5_notes(&session);
+        assert_eq!(notes.len(), 2, "{notes:?}");
+        assert!(
+            notes[0].contains("[no-progress] 3 consecutive steps"),
+            "{}",
+            notes[0]
+        );
+        assert!(
+            notes[1].contains("[no-progress escalation] Still no progress after 6 steps"),
+            "{}",
+            notes[1]
+        );
+    }
+
+    #[tokio::test]
+    async fn ct5_no_progress_detector_off_emits_no_note() {
+        let (dir, workspace) = test_workspace();
+        std::fs::write(workspace.root().join("a.txt"), "alpha\n").expect("write a");
+        let (session, _) = create_test_session(
+            workspace,
+            dir.path().join("ct5-off.jsonl"),
+            Some(SessionMode::Autonomous),
+        )
+        .await;
+        set_session_policy(&session, ct5_policy(false, 3));
+        let gateway = Arc::new(Ct5Gateway::new());
+        for index in 0..8 {
+            gateway.push(ct5_tool_call(
+                &format!("call-{index}"),
+                "read_file",
+                serde_json::json!({"path": "a.txt"}),
+            ));
+        }
+        gateway.push(ct5_text_reply("xong"));
+        let outcome = ct5_run(&session, gateway).await;
+        assert_eq!(outcome.state, TurnState::Completed);
+        assert!(ct5_notes(&session).is_empty());
+    }
+
+    #[tokio::test]
+    async fn ct5_no_progress_does_not_fire_for_distinct_calls() {
+        let (dir, workspace) = test_workspace();
+        let files = ["a.txt", "b.txt", "c.txt", "d.txt", "e.txt", "f.txt"];
+        for file in files {
+            std::fs::write(workspace.root().join(file), "x\n").expect("write file");
+        }
+        let (session, _) = create_test_session(
+            workspace,
+            dir.path().join("ct5-distinct.jsonl"),
+            Some(SessionMode::Autonomous),
+        )
+        .await;
+        set_session_policy(&session, ct5_policy(true, 3));
+        let gateway = Arc::new(Ct5Gateway::new());
+        for (index, file) in files.iter().enumerate() {
+            gateway.push(ct5_tool_call(
+                &format!("call-{index}"),
+                "read_file",
+                serde_json::json!({"path": file}),
+            ));
+        }
+        gateway.push(ct5_text_reply("xong"));
+        let outcome = ct5_run(&session, gateway).await;
+        assert_eq!(outcome.state, TurnState::Completed);
+        let notes = ct5_notes(&session);
+        assert!(notes.is_empty(), "{notes:?}");
+    }
+
+    #[tokio::test]
+    async fn ct5_no_progress_does_not_fire_when_successful_edit_interleaves() {
+        let (dir, workspace) = test_workspace();
+        std::fs::create_dir_all(workspace.root().join(".windagent")).expect(".windagent dir");
+        std::fs::write(workspace.root().join(".windagent/a.txt"), "alpha\n").expect("write a");
+        let (session, _) = create_test_session(
+            workspace,
+            dir.path().join("ct5-edit.jsonl"),
+            Some(SessionMode::Autonomous),
+        )
+        .await;
+        session.set_max_steps(6);
+        set_session_policy(&session, ct5_policy(true, 3));
+        let gateway = Arc::new(Ct5Gateway::new());
+        let read = || serde_json::json!({"path": ".windagent/a.txt"});
+        gateway.push(ct5_tool_call("call-0", "read_file", read()));
+        gateway.push(ct5_tool_call("call-1", "read_file", read()));
+        gateway.push(ct5_tool_call(
+            "call-2",
+            "edit",
+            serde_json::json!({"path": ".windagent/a.txt", "old_string": "alpha", "new_string": "beta"}),
+        ));
+        gateway.push(ct5_tool_call("call-3", "read_file", read()));
+        gateway.push(ct5_tool_call("call-4", "read_file", read()));
+        gateway.push(ct5_text_reply("xong"));
+        let outcome = ct5_run(&session, gateway).await;
+        assert_eq!(outcome.state, TurnState::Completed);
+        let items = session.items().expect("items");
+        assert!(
+            items.iter().any(|(_, item)| matches!(
+                item,
+                Item::ToolResult {
+                    tool,
+                    is_error: false,
+                    ..
+                } if tool == "edit"
+            )),
+            "edit phải thành công: {items:?}"
+        );
+        let notes = ct5_notes(&session);
+        assert!(notes.is_empty(), "{notes:?}");
+    }
 }

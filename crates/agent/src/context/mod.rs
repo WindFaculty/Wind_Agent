@@ -142,6 +142,8 @@ pub const DEFAULT_MAX_NOTE_BYTES: u64 = 8 * 1024;
 /// Trần byte mặc định cho `company_context` trong system prompt
 /// (`ContextPolicy.max_company_context_bytes`; 0 = tắt trần).
 pub const DEFAULT_MAX_COMPANY_CONTEXT_BYTES: u64 = 8 * 1024;
+/// Số bước không tiến triển mặc định trước khi nhắc lập lại kế hoạch (CT5).
+const DEFAULT_NO_PROGRESS_STEPS: u64 = 8;
 
 /// Chính sách ngữ cảnh đã resolve cho một phiên (M4 CT-2, type-only ở P0.1;
 /// resolution thuộc P1.1).
@@ -184,6 +186,11 @@ pub struct ContextPolicy {
     /// CT3b: ẩn nhóm tool giai đoạn cuối khỏi specs autonomous trước lần
     /// sửa đầu tiên. Mặc định tắt.
     pub narrow_tools_by_phase: bool,
+    /// CT5: bật phát hiện bước không tiến triển trong lượt. Mặc định tắt.
+    pub no_progress_detector: bool,
+    /// CT5: số bước liên tiếp không tiến triển trước khi nhắc (0/1 kẹp về 2).
+    /// Chỉ có tác dụng khi `no_progress_detector` bật.
+    pub no_progress_steps: u64,
 }
 
 impl Default for ContextPolicy {
@@ -208,6 +215,8 @@ impl Default for ContextPolicy {
             memory_relevance: false,
             compact_tool_descriptions: false,
             narrow_tools_by_phase: false,
+            no_progress_detector: false,
+            no_progress_steps: DEFAULT_NO_PROGRESS_STEPS,
         }
     }
 }
@@ -233,6 +242,8 @@ pub const CONTEXT_MEMORY_RELEVANCE_ENV: &str = "WINDAGENT_CONTEXT_MEMORY_RELEVAN
 pub const CONTEXT_COMPACT_TOOL_DESCRIPTIONS_ENV: &str =
     "WINDAGENT_CONTEXT_COMPACT_TOOL_DESCRIPTIONS";
 pub const CONTEXT_NARROW_TOOLS_ENV: &str = "WINDAGENT_CONTEXT_NARROW_TOOLS";
+pub const CONTEXT_NO_PROGRESS_DETECTOR_ENV: &str = "WINDAGENT_CONTEXT_NO_PROGRESS_DETECTOR";
+pub const CONTEXT_NO_PROGRESS_STEPS_ENV: &str = "WINDAGENT_CONTEXT_NO_PROGRESS_STEPS";
 
 fn env_flag(raw: &str) -> Option<bool> {
     match raw.trim().to_ascii_lowercase().as_str() {
@@ -292,6 +303,14 @@ fn overlay_policy_env(policy: &mut ContextPolicy, get: impl Fn(&str) -> Option<S
         && let Some(flag) = env_flag(&raw)
     {
         policy.narrow_tools_by_phase = flag;
+    }
+    if let Some(raw) = get(CONTEXT_NO_PROGRESS_DETECTOR_ENV)
+        && let Some(flag) = env_flag(&raw)
+    {
+        policy.no_progress_detector = flag;
+    }
+    if let Some(value) = number(CONTEXT_NO_PROGRESS_STEPS_ENV) {
+        policy.no_progress_steps = value.max(2);
     }
 }
 
@@ -406,6 +425,8 @@ impl ContextPolicy {
             memory_relevance: false,
             compact_tool_descriptions: false,
             narrow_tools_by_phase: false,
+            no_progress_detector: false,
+            no_progress_steps: DEFAULT_NO_PROGRESS_STEPS,
         };
         let thresholds = Thresholds::for_policy(window, Some(&policy));
         policy.prepare = Some(thresholds.prepare);
@@ -3150,6 +3171,8 @@ mod spec_tests {
             memory_relevance: false,
             compact_tool_descriptions: false,
             narrow_tools_by_phase: false,
+            no_progress_detector: false,
+            no_progress_steps: DEFAULT_NO_PROGRESS_STEPS,
         }
     }
 
@@ -3470,6 +3493,45 @@ mod spec_tests {
         let invalid = |name: &str| match name {
             "WINDAGENT_CONTEXT_COMPACT_TOOL_DESCRIPTIONS" => Some("maybe".to_string()),
             "WINDAGENT_CONTEXT_NARROW_TOOLS" => Some("2".to_string()),
+            _ => None,
+        };
+        let mut untouched = resolved;
+        overlay_policy_env(&mut untouched, invalid);
+        assert_eq!(untouched, resolved);
+    }
+
+    #[test]
+    fn ct5_no_progress_flags_default_off_and_env_overlays() {
+        let defaults = ContextPolicy::default();
+        assert!(!defaults.no_progress_detector);
+        assert_eq!(defaults.no_progress_steps, 8);
+        let resolved = ContextPolicy::from_settings(None, SessionMode::Normal, 1_048_576);
+        assert!(!resolved.no_progress_detector);
+        assert_eq!(resolved.no_progress_steps, 8);
+
+        let get = |name: &str| match name {
+            "WINDAGENT_CONTEXT_NO_PROGRESS_DETECTOR" => Some("yes".to_string()),
+            "WINDAGENT_CONTEXT_NO_PROGRESS_STEPS" => Some("5".to_string()),
+            _ => None,
+        };
+        let mut policy = resolved;
+        overlay_policy_env(&mut policy, get);
+        assert!(policy.no_progress_detector);
+        assert_eq!(policy.no_progress_steps, 5);
+
+        // 0/1 kẹp về 2; giá trị lỗi bị bỏ qua.
+        for raw in ["0", "1"] {
+            let get = |name: &str| match name {
+                "WINDAGENT_CONTEXT_NO_PROGRESS_STEPS" => Some(raw.to_string()),
+                _ => None,
+            };
+            let mut clamped = resolved;
+            overlay_policy_env(&mut clamped, get);
+            assert_eq!(clamped.no_progress_steps, 2, "{raw}");
+        }
+        let invalid = |name: &str| match name {
+            "WINDAGENT_CONTEXT_NO_PROGRESS_DETECTOR" => Some("maybe".to_string()),
+            "WINDAGENT_CONTEXT_NO_PROGRESS_STEPS" => Some("oops".to_string()),
             _ => None,
         };
         let mut untouched = resolved;
