@@ -1971,7 +1971,6 @@ impl Session {
             .await
             .map_err(|error| SessionError::Internal(error.to_string()));
         }
-        let (system, messages) = self.main_request_prefix(items, previous, turn_id)?;
         let item_bytes = |item: &Item| item.context_bytes_with_workspace(self.workspace(), &policy);
         let tail_bytes: u64 = items
             .iter()
@@ -1988,6 +1987,24 @@ impl Session {
         let before_bytes = source_bytes
             .saturating_add(tail_bytes)
             .saturating_add(previous.map_or(0, |record| record.summary.len() as u64));
+        if policy.summary_tail_only {
+            return summary_with_validation_retry_tail(
+                gateway,
+                model,
+                previous.map(|record| record.summary.as_str()),
+                &plan.source_items,
+                self.is_background(),
+                spend_scope,
+                budget_exemptions,
+                cancel,
+                before_bytes,
+                tail_bytes,
+                policy.max_note_bytes,
+            )
+            .await
+            .map_err(|error| SessionError::Internal(error.to_string()));
+        }
+        let (system, messages) = self.main_request_prefix(items, previous, turn_id)?;
         summary_with_validation_retry(
             gateway,
             model,
@@ -4772,6 +4789,90 @@ where
     }
 }
 
+/// Như [`summary_with_validation_retry`] nhưng dựng request gọn từ tóm tắt cũ
+/// cộng nguồn cần tóm tắt (CT4, chỉ autonomous khi `summary_tail_only` bật):
+/// cùng validation heading/tiến triển, thử lại một lần với chỉ thị siết, và
+/// overflow rút 25% nguồn mỗi lần tối đa 3 lần.
+#[allow(clippy::too_many_arguments)]
+async fn summary_with_validation_retry_tail<G>(
+    gateway: &G,
+    model: ModelRef,
+    previous: Option<&str>,
+    source_items: &[(u64, Item)],
+    background: bool,
+    spend_scope: Option<windagent_gateway::SpendScope>,
+    budget_exemptions: Vec<String>,
+    cancel: &CancellationToken,
+    before_bytes: u64,
+    tail_bytes: u64,
+    max_note_bytes: u64,
+) -> Result<String, GatewayError>
+where
+    G: ModelGateway + ?Sized,
+{
+    let base_instruction = crate::context::summary_instruction();
+    let mut instruction = base_instruction.clone();
+    let mut source: Vec<(u64, Item)> = source_items.to_vec();
+    let mut validation_retried = false;
+    let mut overflow_attempts = 0usize;
+    loop {
+        let mut request = crate::context::summary_request_tail(
+            new_call_id(),
+            model.clone(),
+            previous,
+            &source,
+            &instruction,
+            background,
+            max_note_bytes,
+        );
+        request.spend_scope = spend_scope.clone();
+        request.budget_exemptions = budget_exemptions.clone();
+        match crate::loop_::collect_summary_typed(gateway, request, cancel).await {
+            Ok(summary) => {
+                let headings_ok = crate::context::summary_has_required_headings(&summary);
+                let progress_ok = crate::context::summary_progress_ok(
+                    summary.len() as u64,
+                    tail_bytes,
+                    before_bytes,
+                );
+                if headings_ok && progress_ok {
+                    return Ok(summary);
+                }
+                if validation_retried {
+                    return Err(GatewayError::Client {
+                        status: 422,
+                        body: format!(
+                            "summary rejected after retry: headings_ok={headings_ok} progress_ok={progress_ok}"
+                        ),
+                    });
+                }
+                validation_retried = true;
+                let reason = if !headings_ok {
+                    "it missed required headings or they are out of order"
+                } else {
+                    "it is not at least 15% smaller than the history it replaces"
+                };
+                instruction = format!(
+                    "{base_instruction}\n\nYour previous summary was rejected: {reason}. \
+                     Return ONLY the eight headings in order with short lines. \
+                     Aggressively drop detail that can be recovered from the files; \
+                     keep the summary under 85% of the size of the history it replaces."
+                );
+            }
+            Err(error)
+                if crate::loop_::is_context_overflow(&error)
+                    && overflow_attempts < 3
+                    && !source.is_empty() =>
+            {
+                overflow_attempts += 1;
+                let drop_count = (source.len() / 4).max(1).min(source.len());
+                source.drain(..drop_count);
+            }
+            Err(error) => return Err(error),
+        }
+    }
+}
+
 fn new_session_id() -> SessionId {
     SessionId::new(uuid::Uuid::new_v4().to_string())
 }
@@ -6864,5 +6965,342 @@ mod tests {
             full_catalog.len()
         );
         assert!(!lazy_catalog.contains(long_desc.trim()));
+    }
+
+    #[derive(Clone, Default)]
+    struct RecordingSummaryGateway {
+        scripts: Arc<
+            Mutex<
+                std::collections::VecDeque<
+                    Vec<Result<windagent_gateway::ModelEvent, GatewayError>>,
+                >,
+            >,
+        >,
+        requests: Arc<Mutex<Vec<windagent_gateway::ModelRequest>>>,
+    }
+
+    impl RecordingSummaryGateway {
+        fn new() -> Self {
+            Self::default()
+        }
+
+        fn push_text(&self, text: &str) {
+            self.scripts.lock().expect("scripts").push_back(vec![
+                Ok(windagent_gateway::ModelEvent::TextDelta(text.to_string())),
+                Ok(windagent_gateway::ModelEvent::Finish {
+                    reason: windagent_gateway::FinishReason::Stop,
+                }),
+            ]);
+        }
+
+        fn push_overflow(&self) {
+            self.scripts
+                .lock()
+                .expect("scripts")
+                .push_back(vec![Err(GatewayError::Client {
+                    status: 400,
+                    body: "This model's maximum context length is 128000 tokens; \
+                           prompt is too long"
+                        .to_string(),
+                })]);
+        }
+
+        fn requests(&self) -> Vec<windagent_gateway::ModelRequest> {
+            self.requests.lock().expect("requests").clone()
+        }
+    }
+
+    impl ModelGateway for RecordingSummaryGateway {
+        fn stream(
+            &self,
+            req: windagent_gateway::ModelRequest,
+            _cancel: CancellationToken,
+        ) -> impl futures_util::Stream<
+            Item = Result<windagent_gateway::ModelEvent, GatewayError>,
+        > + Send
+        + 'static {
+            self.requests.lock().expect("requests").push(req);
+            let events = self
+                .scripts
+                .lock()
+                .expect("scripts")
+                .pop_front()
+                .unwrap_or_default();
+            futures_util::stream::iter(events)
+        }
+    }
+
+    fn request_all_text(request: &windagent_gateway::ModelRequest) -> String {
+        let mut out = String::new();
+        for message in &request.messages {
+            for part in &message.parts {
+                if let windagent_gateway::Part::Text(text) = part {
+                    out.push_str(text);
+                    out.push('\n');
+                }
+            }
+        }
+        out
+    }
+
+    fn ct4_headed_summary(objective: &str) -> String {
+        format!(
+            "## Objective\n{objective}\n## Spec checklist\n- [ ] việc\n\
+             ## Decisions and constraints\nkhông có\n## Changed files\nkhông có\n\
+             ## Verification ledger\nkhông có\n## Open hypotheses\nkhông có\n\
+             ## Blockers\nkhông có\n## Next steps\nlàm tiếp"
+        )
+    }
+
+    fn seed_ct4_tail_history(session: &Session, source_user_text: Option<&str>) {
+        let mut inner = session.inner().expect("inner");
+        inner.compaction = Some(CompactionRecord {
+            summary: "TÓM TẮT CŨ_CT4".to_string(),
+            covers_until_seq: 2,
+            tokens_before: 1_000,
+            tokens_after: 10,
+        });
+        let turn_two = TurnId::from("turn-2");
+        let turn_three = TurnId::from("turn-3");
+        let turn_four = TurnId::from("turn-4");
+        let user = |seq, turn: &TurnId, text: &str| {
+            (
+                seq,
+                Item::UserMessage {
+                    item_id: new_item_id(),
+                    turn_id: turn.clone(),
+                    content: vec![ContentBlock::Text {
+                        text: text.to_string(),
+                    }],
+                    system: false,
+                },
+            )
+        };
+        let assistant = |seq, turn: &TurnId, text: &str| {
+            (
+                seq,
+                Item::AssistantMessage {
+                    item_id: new_item_id(),
+                    turn_id: turn.clone(),
+                    text: text.to_string(),
+                    reasoning: None,
+                    tool_calls: Vec::new(),
+                },
+            )
+        };
+        inner.items.push(user(
+            3,
+            &turn_two,
+            source_user_text.unwrap_or("SOURCE_ITEM_MARKER nguồn cần tóm tắt"),
+        ));
+        inner
+            .items
+            .push(assistant(4, &turn_two, "SOURCE_REPLY_MARKER xử lý nguồn"));
+        inner
+            .items
+            .push(user(5, &turn_three, "MIDDLE_ITEM_MARKER giữa"));
+        inner
+            .items
+            .push(assistant(6, &turn_three, "MIDDLE_REPLY_MARKER giữa"));
+        inner
+            .items
+            .push(user(7, &turn_four, "TAIL_ITEM_MARKER việc đang làm"));
+        inner
+            .items
+            .push(assistant(8, &turn_four, "TAIL_REPLY_MARKER trả lời cuối"));
+    }
+
+    async fn ct4_autonomous_session(log_name: &str) -> (TempDir, Arc<Session>, ContextPolicy) {
+        let (dir, workspace) = test_workspace();
+        let (session, _) = create_test_session(
+            workspace,
+            dir.path().join(log_name),
+            Some(SessionMode::Autonomous),
+        )
+        .await;
+        let policy = session.context_policy().expect("policy");
+        assert_eq!(policy.profile, crate::context::ContextProfile::Autonomous);
+        (dir, session, policy)
+    }
+
+    #[tokio::test]
+    async fn ct4_summary_tail_only_request_sends_previous_and_source_without_tail() {
+        let (_dir, session, mut policy) = ct4_autonomous_session("ct4-tail.jsonl").await;
+        seed_ct4_tail_history(&session, None);
+        let items = session.items().expect("items");
+        let previous = session.compaction().expect("compaction");
+        let turn_id = items.last().expect("last").1.turn_id().clone();
+        let (main_system, _) = session
+            .main_request_prefix(&items, previous.as_ref(), &turn_id)
+            .expect("main prefix");
+        policy.summary_tail_only = true;
+        set_session_policy(&session, policy);
+
+        let gateway = RecordingSummaryGateway::new();
+        let summary = ct4_headed_summary("đọc tệp");
+        gateway.push_text(&summary);
+        let prepared = session
+            .prepare_summary_now(Arc::new(gateway.clone()), CancellationToken::new())
+            .await
+            .expect("prepare")
+            .expect("prepared");
+        assert_eq!(prepared.summary, summary);
+
+        let requests = gateway.requests();
+        assert_eq!(requests.len(), 1);
+        let request = &requests[0];
+        let text = request_all_text(request);
+        assert!(text.contains("TÓM TẮT CŨ_CT4"), "{text}");
+        assert!(text.contains("SOURCE_ITEM_MARKER"), "{text}");
+        assert!(text.contains("SOURCE_REPLY_MARKER"), "{text}");
+        assert!(!text.contains("TAIL_ITEM_MARKER"), "{text}");
+        assert!(!text.contains("TAIL_REPLY_MARKER"), "{text}");
+        assert!(!text.contains("MIDDLE_ITEM_MARKER"), "{text}");
+        assert!(request.tools.is_empty());
+        assert_eq!(request.tool_choice, windagent_gateway::ToolChoice::None);
+        assert!(
+            request
+                .system
+                .contains("You summarize programming conversation history"),
+            "{}",
+            request.system
+        );
+        assert_ne!(
+            request.system, main_system,
+            "không phải system chính đầy đủ"
+        );
+        assert_eq!(request.messages.len(), 2, "transcript + chỉ thị");
+        let instruction = &request.messages[1];
+        assert!(
+            instruction.parts.iter().any(|part| matches!(
+                part,
+                windagent_gateway::Part::Text(text)
+                    if *text == crate::context::summary_instruction()
+            )),
+            "{instruction:?}"
+        );
+    }
+
+    #[tokio::test]
+    async fn ct4_summary_tail_only_off_keeps_full_prefix_request() {
+        let (_dir, session, policy) = ct4_autonomous_session("ct4-tail-off.jsonl").await;
+        assert!(!policy.summary_tail_only, "cờ mặc định tắt");
+        seed_ct4_tail_history(&session, None);
+        let items = session.items().expect("items");
+        let previous = session.compaction().expect("compaction");
+        let turn_id = items.last().expect("last").1.turn_id().clone();
+        let (main_system, main_messages) = session
+            .main_request_prefix(&items, previous.as_ref(), &turn_id)
+            .expect("main prefix");
+
+        let gateway = RecordingSummaryGateway::new();
+        let summary = ct4_headed_summary("đọc tệp");
+        gateway.push_text(&summary);
+        session
+            .prepare_summary_now(Arc::new(gateway.clone()), CancellationToken::new())
+            .await
+            .expect("prepare")
+            .expect("prepared");
+        let requests = gateway.requests();
+        assert_eq!(requests.len(), 1);
+        let request = &requests[0];
+        assert_eq!(request.system, main_system);
+        assert_eq!(request.messages.len(), main_messages.len() + 1);
+        assert_eq!(&request.messages[..main_messages.len()], &main_messages[..]);
+        assert!(
+            request_all_text(request).contains("TAIL_ITEM_MARKER"),
+            "đường cũ gửi lại toàn bộ prefix kể cả đuôi"
+        );
+    }
+
+    #[tokio::test]
+    async fn ct4_summary_tail_only_rejects_missing_headings_and_retries_once() {
+        let (_dir, session, mut policy) = ct4_autonomous_session("ct4-tail-retry.jsonl").await;
+        seed_ct4_tail_history(&session, None);
+        policy.summary_tail_only = true;
+        set_session_policy(&session, policy);
+
+        let gateway = RecordingSummaryGateway::new();
+        gateway.push_text("## Objective\nthiếu heading");
+        let valid = ct4_headed_summary("đọc tệp");
+        gateway.push_text(&valid);
+        let prepared = session
+            .prepare_summary_now(Arc::new(gateway.clone()), CancellationToken::new())
+            .await
+            .expect("prepare")
+            .expect("prepared");
+        assert_eq!(prepared.summary, valid);
+        let requests = gateway.requests();
+        assert_eq!(requests.len(), 2, "thiếu heading thử lại đúng một lần");
+        assert!(
+            request_all_text(&requests[1])
+                .contains("Your previous summary was rejected: it missed required headings"),
+            "{}",
+            request_all_text(&requests[1])
+        );
+    }
+
+    #[tokio::test]
+    async fn ct4_summary_tail_only_overflow_shrinks_source_and_retries() {
+        let (_dir, session, mut policy) = ct4_autonomous_session("ct4-tail-overflow.jsonl").await;
+        seed_ct4_tail_history(&session, None);
+        policy.summary_tail_only = true;
+        set_session_policy(&session, policy);
+
+        let gateway = RecordingSummaryGateway::new();
+        gateway.push_overflow();
+        let valid = ct4_headed_summary("đọc tệp");
+        gateway.push_text(&valid);
+        let prepared = session
+            .prepare_summary_now(Arc::new(gateway.clone()), CancellationToken::new())
+            .await
+            .expect("prepare")
+            .expect("prepared");
+        assert_eq!(prepared.summary, valid);
+        let requests = gateway.requests();
+        assert_eq!(requests.len(), 2, "overflow cắt nguồn rồi thử lại");
+        let first = request_all_text(&requests[0]);
+        let second = request_all_text(&requests[1]);
+        assert!(second.len() < first.len(), "request sau phải nhỏ hơn");
+        assert!(first.contains("SOURCE_ITEM_MARKER"), "{first}");
+        assert!(
+            !second.contains("SOURCE_ITEM_MARKER"),
+            "phải rút item cũ nhất khỏi nguồn: {second}"
+        );
+        assert!(second.contains("SOURCE_REPLY_MARKER"), "{second}");
+        assert!(second.contains("TÓM TẮT CŨ_CT4"), "{second}");
+    }
+
+    #[tokio::test]
+    async fn ct4_summary_tail_only_enforces_progress_check() {
+        let (_dir, session, mut policy) = ct4_autonomous_session("ct4-tail-progress.jsonl").await;
+        let large = format!("SOURCE_ITEM_MARKER {}", "x".repeat(30_000));
+        seed_ct4_tail_history(&session, Some(&large));
+        policy.summary_tail_only = true;
+        set_session_policy(&session, policy);
+
+        let gateway = RecordingSummaryGateway::new();
+        let valid = ct4_headed_summary("đọc tệp");
+        let inflated = format!("{valid}\n{}", "x".repeat(30_000));
+        assert!(
+            crate::context::summary_has_required_headings(&inflated),
+            "bản phồng phải đủ heading để chỉ bị từ chối vì tiến triển"
+        );
+        gateway.push_text(&inflated);
+        gateway.push_text(&valid);
+        let prepared = session
+            .prepare_summary_now(Arc::new(gateway.clone()), CancellationToken::new())
+            .await
+            .expect("prepare")
+            .expect("prepared");
+        assert_eq!(prepared.summary, valid, "bản bị từ chối không được lưu");
+        let requests = gateway.requests();
+        assert_eq!(requests.len(), 2, "phồng thì thử lại đúng một lần");
+        assert!(
+            request_all_text(&requests[1])
+                .contains("it is not at least 15% smaller than the history it replaces"),
+            "{}",
+            request_all_text(&requests[1])
+        );
     }
 }

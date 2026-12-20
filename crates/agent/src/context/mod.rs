@@ -184,6 +184,10 @@ pub struct ContextPolicy {
     /// CT3b: ẩn nhóm tool giai đoạn cuối khỏi specs autonomous trước lần
     /// sửa đầu tiên. Mặc định tắt.
     pub narrow_tools_by_phase: bool,
+    /// CT4: request tóm tắt Autonomous chỉ gửi tóm tắt cũ + lịch sử cần tóm
+    /// tắt (`plan.source_items`) kèm chỉ thị, thay vì gửi lại toàn bộ tiền tố
+    /// chính (system đầy đủ + history đã chiếu). Mặc định tắt.
+    pub summary_tail_only: bool,
 }
 
 impl Default for ContextPolicy {
@@ -208,6 +212,7 @@ impl Default for ContextPolicy {
             memory_relevance: false,
             compact_tool_descriptions: false,
             narrow_tools_by_phase: false,
+            summary_tail_only: false,
         }
     }
 }
@@ -233,6 +238,7 @@ pub const CONTEXT_MEMORY_RELEVANCE_ENV: &str = "WINDAGENT_CONTEXT_MEMORY_RELEVAN
 pub const CONTEXT_COMPACT_TOOL_DESCRIPTIONS_ENV: &str =
     "WINDAGENT_CONTEXT_COMPACT_TOOL_DESCRIPTIONS";
 pub const CONTEXT_NARROW_TOOLS_ENV: &str = "WINDAGENT_CONTEXT_NARROW_TOOLS";
+pub const CONTEXT_SUMMARY_TAIL_ONLY_ENV: &str = "WINDAGENT_CONTEXT_SUMMARY_TAIL_ONLY";
 
 fn env_flag(raw: &str) -> Option<bool> {
     match raw.trim().to_ascii_lowercase().as_str() {
@@ -292,6 +298,11 @@ fn overlay_policy_env(policy: &mut ContextPolicy, get: impl Fn(&str) -> Option<S
         && let Some(flag) = env_flag(&raw)
     {
         policy.narrow_tools_by_phase = flag;
+    }
+    if let Some(raw) = get(CONTEXT_SUMMARY_TAIL_ONLY_ENV)
+        && let Some(flag) = env_flag(&raw)
+    {
+        policy.summary_tail_only = flag;
     }
 }
 
@@ -406,6 +417,7 @@ impl ContextPolicy {
             memory_relevance: false,
             compact_tool_descriptions: false,
             narrow_tools_by_phase: false,
+            summary_tail_only: false,
         };
         let thresholds = Thresholds::for_policy(window, Some(&policy));
         policy.prepare = Some(thresholds.prepare);
@@ -2960,6 +2972,35 @@ pub(crate) fn summary_request_with_note_limit(
     }
 }
 
+/// Như [`summary_request_with_note_limit`] nhưng kèm `instruction` là message
+/// user riêng ngay sau transcript (CT4): đường Autonomous gửi tóm tắt cũ +
+/// nguồn cần tóm tắt thay vì tái dùng tiền tố chính, để không gửi lại toàn bộ
+/// system + history đã chiếu cho mỗi lần tóm tắt.
+#[must_use]
+pub fn summary_request_tail(
+    call_id: CallId,
+    model: ModelRef,
+    previous_summary: Option<&str>,
+    source_items: &[(u64, Item)],
+    instruction: &str,
+    background: bool,
+    max_note_bytes: u64,
+) -> ModelRequest {
+    let mut request = summary_request_with_note_limit(
+        call_id,
+        model,
+        previous_summary,
+        source_items,
+        background,
+        max_note_bytes,
+    );
+    request.messages.push(Message {
+        role: Role::User,
+        parts: vec![Part::Text(instruction.to_string())],
+    });
+    request
+}
+
 fn render_transcript_item(item: &Item, out: &mut String, max_note_bytes: u64) {
     match item {
         Item::UserMessage {
@@ -3150,6 +3191,7 @@ mod spec_tests {
             memory_relevance: false,
             compact_tool_descriptions: false,
             narrow_tools_by_phase: false,
+            summary_tail_only: false,
         }
     }
 
@@ -3453,9 +3495,11 @@ mod spec_tests {
         let defaults = ContextPolicy::default();
         assert!(!defaults.compact_tool_descriptions);
         assert!(!defaults.narrow_tools_by_phase);
+        assert!(!defaults.summary_tail_only);
         let resolved = ContextPolicy::from_settings(None, SessionMode::Normal, 1_048_576);
         assert!(!resolved.compact_tool_descriptions);
         assert!(!resolved.narrow_tools_by_phase);
+        assert!(!resolved.summary_tail_only);
 
         let get = |name: &str| match name {
             "WINDAGENT_CONTEXT_COMPACT_TOOL_DESCRIPTIONS" => Some("yes".to_string()),
@@ -3470,6 +3514,30 @@ mod spec_tests {
         let invalid = |name: &str| match name {
             "WINDAGENT_CONTEXT_COMPACT_TOOL_DESCRIPTIONS" => Some("maybe".to_string()),
             "WINDAGENT_CONTEXT_NARROW_TOOLS" => Some("2".to_string()),
+            _ => None,
+        };
+        let mut untouched = resolved;
+        overlay_policy_env(&mut untouched, invalid);
+        assert_eq!(untouched, resolved);
+    }
+
+    #[test]
+    fn ct4_summary_tail_only_defaults_off_and_env_overlays() {
+        let defaults = ContextPolicy::default();
+        assert!(!defaults.summary_tail_only);
+        let resolved = ContextPolicy::from_settings(None, SessionMode::Autonomous, 1_048_576);
+        assert!(!resolved.summary_tail_only);
+
+        let get = |name: &str| match name {
+            "WINDAGENT_CONTEXT_SUMMARY_TAIL_ONLY" => Some("true".to_string()),
+            _ => None,
+        };
+        let mut policy = resolved;
+        overlay_policy_env(&mut policy, get);
+        assert!(policy.summary_tail_only);
+
+        let invalid = |name: &str| match name {
+            "WINDAGENT_CONTEXT_SUMMARY_TAIL_ONLY" => Some("2".to_string()),
             _ => None,
         };
         let mut untouched = resolved;

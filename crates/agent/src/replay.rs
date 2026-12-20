@@ -25,7 +25,8 @@ use windagent_workspace::registry::{Workspace, WorkspaceRegistry};
 
 use crate::context::{
     CompactionRecord, ContextPolicy, DEFAULT_CONTEXT_WINDOW, ProjectionLevel, ProjectionState,
-    TokenState, apply_rewound, build_messages_projected, measure_request, projected_messages_bytes,
+    Thresholds, TokenState, apply_rewound, build_messages_projected, measure_request,
+    projected_messages_bytes,
 };
 use crate::session::Item;
 
@@ -148,6 +149,23 @@ pub struct SessionSummary {
     pub total_masked: u64,
     pub total_dropped_seqs: u64,
     pub breakdown_mismatches: usize,
+    /// CT4: số call có `input_tokens` thật từ `model_call_finished`.
+    pub usage_calls: usize,
+    /// CT4: `input_tokens` lớn nhất trong các call có usage (0 nếu không có).
+    pub max_input_tokens: u64,
+    /// CT4: số call có `input_tokens` ≥ 60% cửa sổ (`input_tokens * 5 >= window * 3`).
+    pub calls_over_60pct: usize,
+    /// CT4: số call có `input_tokens` ≥ 75% cửa sổ (`input_tokens * 4 >= window * 3`).
+    pub calls_over_75pct: usize,
+    /// CT4: số call có `input_tokens` ≥ 87,5% cửa sổ (`input_tokens * 8 >= window * 7`).
+    pub calls_over_875pct: usize,
+    /// CT4: số call vượt ngưỡng `prepare` của policy: dùng `input_tokens` thật
+    /// khi có, không có thì dùng `estimated_tokens`; so `>=`.
+    pub calls_over_prepare: usize,
+    /// CT4: như `calls_over_prepare` với ngưỡng `compact`.
+    pub calls_over_compact: usize,
+    /// CT4: như `calls_over_prepare` với ngưỡng `hard`.
+    pub calls_over_hard: usize,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -649,7 +667,11 @@ impl Replay<'_> {
     }
 }
 
-fn summarize(calls: &[CallReport]) -> SessionSummary {
+fn pct_at_least(tokens: u64, window: u64, numerator: u64, denominator: u64) -> bool {
+    u128::from(tokens) * u128::from(denominator) >= u128::from(window) * u128::from(numerator)
+}
+
+fn summarize(calls: &[CallReport], window: u64, thresholds: Thresholds) -> SessionSummary {
     let mut ratios: Vec<f64> = calls.iter().map(|call| call.prefix_ratio).collect();
     ratios.sort_by(f64::total_cmp);
     let median_prefix_ratio = if ratios.is_empty() {
@@ -688,7 +710,57 @@ fn summarize(calls: &[CallReport]) -> SessionSummary {
             .iter()
             .filter(|call| call.delta_msg_bytes.is_some_and(|delta| delta != 0))
             .count(),
+        usage_calls: calls
+            .iter()
+            .filter(|call| call.input_tokens.is_some())
+            .count(),
+        max_input_tokens: calls
+            .iter()
+            .filter_map(|call| call.input_tokens)
+            .max()
+            .unwrap_or(0),
+        calls_over_60pct: calls
+            .iter()
+            .filter_map(|call| call.input_tokens)
+            .filter(|tokens| pct_at_least(*tokens, window, 3, 5))
+            .count(),
+        calls_over_75pct: calls
+            .iter()
+            .filter_map(|call| call.input_tokens)
+            .filter(|tokens| pct_at_least(*tokens, window, 3, 4))
+            .count(),
+        calls_over_875pct: calls
+            .iter()
+            .filter_map(|call| call.input_tokens)
+            .filter(|tokens| pct_at_least(*tokens, window, 7, 8))
+            .count(),
+        calls_over_prepare: calls
+            .iter()
+            .filter(|call| call.input_tokens.unwrap_or(call.estimated_tokens) >= thresholds.prepare)
+            .count(),
+        calls_over_compact: calls
+            .iter()
+            .filter(|call| call.input_tokens.unwrap_or(call.estimated_tokens) >= thresholds.compact)
+            .count(),
+        calls_over_hard: calls
+            .iter()
+            .filter(|call| call.input_tokens.unwrap_or(call.estimated_tokens) >= thresholds.hard)
+            .count(),
     }
+}
+
+fn threshold_summary_line(summary: &SessionSummary) -> String {
+    format!(
+        "Ngưỡng nén: usage_calls={} max_input_tokens={} over_60pct={} over_75pct={} over_875pct={} over_prepare={} over_compact={} over_hard={}",
+        summary.usage_calls,
+        summary.max_input_tokens,
+        summary.calls_over_60pct,
+        summary.calls_over_75pct,
+        summary.calls_over_875pct,
+        summary.calls_over_prepare,
+        summary.calls_over_compact,
+        summary.calls_over_hard
+    )
 }
 
 fn profile_name(profile: ContextProfile) -> String {
@@ -860,7 +932,8 @@ pub fn replay_events(
             _ => {}
         }
     }
-    let summary = summarize(&replay.calls);
+    let thresholds = Thresholds::for_policy(config.context_window, Some(&replay.policy));
+    let summary = summarize(&replay.calls, config.context_window, thresholds);
     SessionReport {
         file: file.to_string(),
         session_id: replay.session_id,
@@ -1114,6 +1187,7 @@ fn print_report_text(report: &SessionReport) {
         summary.total_dropped_seqs,
         summary.breakdown_mismatches
     );
+    println!("{}", threshold_summary_line(summary));
 }
 
 #[cfg(test)]
@@ -1514,6 +1588,89 @@ mod tests {
             call2.estimated_tokens,
             crate::context::estimate_tokens((user_text.len() + kept_text.len()) as u64)
         );
+    }
+
+    fn call_report(input_tokens: Option<u64>, estimated_tokens: u64) -> CallReport {
+        CallReport {
+            call_id: "call".to_string(),
+            turn_id: "turn".to_string(),
+            seq: 1,
+            estimated_tokens,
+            components: BTreeMap::new(),
+            msg_bytes: 0,
+            total_tokens: estimated_tokens,
+            masked_results: 0,
+            dropped_seqs: 0,
+            request_bytes: 0,
+            common_prefix_bytes: 0,
+            prefix_ratio: 0.0,
+            input_tokens,
+            orig_msg_bytes: None,
+            orig_total_bytes: None,
+            orig_total_tokens: None,
+            orig_masked_results: None,
+            delta_msg_bytes: None,
+        }
+    }
+
+    #[test]
+    fn summary_counts_usage_at_threshold_boundaries_for_128k_window() {
+        let window = 128_000;
+        let policy = ContextPolicy::from_settings(None, SessionMode::Autonomous, window);
+        let thresholds = Thresholds::for_policy(window, Some(&policy));
+        assert_eq!(
+            thresholds,
+            Thresholds {
+                prepare: 67_200,
+                compact: 95_200,
+                hard: 112_000,
+            }
+        );
+        let calls = vec![
+            call_report(None, 112_000),
+            call_report(Some(76_799), 10),
+            call_report(Some(76_800), 10),
+            call_report(Some(95_999), 10),
+            call_report(Some(96_000), 10),
+            call_report(Some(111_999), 10),
+            call_report(Some(112_000), 10),
+        ];
+        let summary = summarize(&calls, window, thresholds);
+        assert_eq!(summary.usage_calls, 6);
+        assert_eq!(summary.max_input_tokens, 112_000);
+        assert_eq!(summary.calls_over_60pct, 5);
+        assert_eq!(summary.calls_over_75pct, 3);
+        assert_eq!(summary.calls_over_875pct, 1);
+        assert_eq!(summary.calls_over_prepare, 7);
+        assert_eq!(summary.calls_over_compact, 5);
+        assert_eq!(summary.calls_over_hard, 2);
+
+        let json = serde_json::to_value(&summary).expect("json");
+        for key in [
+            "usage_calls",
+            "max_input_tokens",
+            "calls_over_60pct",
+            "calls_over_75pct",
+            "calls_over_875pct",
+            "calls_over_prepare",
+            "calls_over_compact",
+            "calls_over_hard",
+        ] {
+            assert!(json.get(key).is_some(), "thiếu trường JSON {key}");
+        }
+        let line = threshold_summary_line(&summary);
+        for key in [
+            "usage_calls=6",
+            "max_input_tokens=112000",
+            "over_60pct=5",
+            "over_75pct=3",
+            "over_875pct=1",
+            "over_prepare=7",
+            "over_compact=5",
+            "over_hard=2",
+        ] {
+            assert!(line.contains(key), "thiếu {key} trong dòng text: {line}");
+        }
     }
 
     #[test]
