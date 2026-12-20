@@ -193,6 +193,10 @@ pub struct ContextPolicy {
     pub interactive_masking: bool,
     /// CT2: thay kết quả `read_file` lặp lại y hệt bằng marker. Mặc định tắt.
     pub dedupe_unchanged_reads: bool,
+    /// CT4: request tóm tắt Autonomous chỉ gửi tóm tắt cũ + lịch sử cần tóm
+    /// tắt (`plan.source_items`) kèm chỉ thị, thay vì gửi lại toàn bộ tiền tố
+    /// chính (system đầy đủ + history đã chiếu). Mặc định tắt.
+    pub summary_tail_only: bool,
 }
 
 impl Default for ContextPolicy {
@@ -221,6 +225,7 @@ impl Default for ContextPolicy {
             reasoning_from_l1: false,
             interactive_masking: false,
             dedupe_unchanged_reads: false,
+            summary_tail_only: false,
         }
     }
 }
@@ -250,6 +255,7 @@ pub const CONTEXT_COLLAPSE_WRITE_ARGS_ENV: &str = "WINDAGENT_CONTEXT_COLLAPSE_WR
 pub const CONTEXT_REASONING_FROM_L1_ENV: &str = "WINDAGENT_CONTEXT_REASONING_FROM_L1";
 pub const CONTEXT_INTERACTIVE_MASKING_ENV: &str = "WINDAGENT_CONTEXT_INTERACTIVE_MASKING";
 pub const CONTEXT_DEDUPE_READS_ENV: &str = "WINDAGENT_CONTEXT_DEDUPE_READS";
+pub const CONTEXT_SUMMARY_TAIL_ONLY_ENV: &str = "WINDAGENT_CONTEXT_SUMMARY_TAIL_ONLY";
 
 fn env_flag(raw: &str) -> Option<bool> {
     match raw.trim().to_ascii_lowercase().as_str() {
@@ -327,6 +333,11 @@ fn overlay_policy_env(policy: &mut ContextPolicy, get: impl Fn(&str) -> Option<S
         {
             *slot = flag;
         }
+    }
+    if let Some(raw) = get(CONTEXT_SUMMARY_TAIL_ONLY_ENV)
+        && let Some(flag) = env_flag(&raw)
+    {
+        policy.summary_tail_only = flag;
     }
 }
 
@@ -445,6 +456,7 @@ impl ContextPolicy {
             reasoning_from_l1: false,
             interactive_masking: false,
             dedupe_unchanged_reads: false,
+            summary_tail_only: false,
         };
         let thresholds = Thresholds::for_policy(window, Some(&policy));
         policy.prepare = Some(thresholds.prepare);
@@ -3185,6 +3197,35 @@ pub(crate) fn summary_request_with_note_limit(
     }
 }
 
+/// Như [`summary_request_with_note_limit`] nhưng kèm `instruction` là message
+/// user riêng ngay sau transcript (CT4): đường Autonomous gửi tóm tắt cũ +
+/// nguồn cần tóm tắt thay vì tái dùng tiền tố chính, để không gửi lại toàn bộ
+/// system + history đã chiếu cho mỗi lần tóm tắt.
+#[must_use]
+pub fn summary_request_tail(
+    call_id: CallId,
+    model: ModelRef,
+    previous_summary: Option<&str>,
+    source_items: &[(u64, Item)],
+    instruction: &str,
+    background: bool,
+    max_note_bytes: u64,
+) -> ModelRequest {
+    let mut request = summary_request_with_note_limit(
+        call_id,
+        model,
+        previous_summary,
+        source_items,
+        background,
+        max_note_bytes,
+    );
+    request.messages.push(Message {
+        role: Role::User,
+        parts: vec![Part::Text(instruction.to_string())],
+    });
+    request
+}
+
 fn render_transcript_item(item: &Item, out: &mut String, max_note_bytes: u64) {
     match item {
         Item::UserMessage {
@@ -3379,6 +3420,7 @@ mod spec_tests {
             reasoning_from_l1: false,
             interactive_masking: false,
             dedupe_unchanged_reads: false,
+            summary_tail_only: false,
         }
     }
 
@@ -3751,6 +3793,30 @@ mod spec_tests {
             "WINDAGENT_CONTEXT_REASONING_FROM_L1" => Some("2".to_string()),
             "WINDAGENT_CONTEXT_INTERACTIVE_MASKING" => Some("".to_string()),
             "WINDAGENT_CONTEXT_DEDUPE_READS" => Some("nah".to_string()),
+            _ => None,
+        };
+        let mut untouched = resolved;
+        overlay_policy_env(&mut untouched, invalid);
+        assert_eq!(untouched, resolved);
+    }
+
+    #[test]
+    fn ct4_summary_tail_only_defaults_off_and_env_overlays() {
+        let defaults = ContextPolicy::default();
+        assert!(!defaults.summary_tail_only);
+        let resolved = ContextPolicy::from_settings(None, SessionMode::Autonomous, 1_048_576);
+        assert!(!resolved.summary_tail_only);
+
+        let get = |name: &str| match name {
+            "WINDAGENT_CONTEXT_SUMMARY_TAIL_ONLY" => Some("true".to_string()),
+            _ => None,
+        };
+        let mut policy = resolved;
+        overlay_policy_env(&mut policy, get);
+        assert!(policy.summary_tail_only);
+
+        let invalid = |name: &str| match name {
+            "WINDAGENT_CONTEXT_SUMMARY_TAIL_ONLY" => Some("2".to_string()),
             _ => None,
         };
         let mut untouched = resolved;
