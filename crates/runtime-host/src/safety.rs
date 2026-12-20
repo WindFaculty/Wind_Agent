@@ -7,6 +7,7 @@ use futures_util::future::BoxFuture;
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use windagent_agent::{SafetyGuard, SafetyOutcome, Session};
+use windagent_gateway::Gateway;
 use windagent_gateway::safety::{
     JudgeAction, SafetyJudge, SafetyJudgeConfig, SafetyVerdict, VerdictKind,
 };
@@ -31,6 +32,7 @@ pub(crate) fn install(session: &Session, state: &Arc<HostState>) {
             ))
         }),
         audit: Arc::clone(&state.audit),
+        gateway: Arc::clone(&state.gateway),
         base_url: windagent_gateway::ollama::OLLAMA_DEFAULT_BASE_URL.into(),
         cache: Mutex::default(),
     }));
@@ -39,6 +41,7 @@ pub(crate) fn install(session: &Session, state: &Arc<HostState>) {
 struct HostSafety {
     settings: Box<dyn Fn() -> Option<(HostPermissionMode, SafetyJudgeSettings)> + Send + Sync>,
     audit: Arc<AuditLog>,
+    gateway: Arc<Gateway>,
     base_url: String,
     cache: Mutex<AllowCache>,
 }
@@ -221,6 +224,7 @@ impl SafetyGuard for HostSafety {
                     ..SafetyJudgeConfig::from(&settings)
                 })
                 .with_backend(settings.backend)
+                .with_gateway(Arc::clone(&self.gateway))
                 .judge(&request)
                 .await
             };
@@ -437,6 +441,31 @@ mod tests {
         session.set_safety_guard(Arc::new(HostSafety {
             settings: Box::new(move || Some(current.lock().unwrap().clone())),
             audit: audit.clone(),
+            gateway: Arc::new(windagent_gateway::Gateway::single_provider(
+                windagent_gateway::Provider {
+                    id: windagent_protocol::v3::ProviderId::from("mock-api"),
+                    name: "Mock API".into(),
+                    protocol: windagent_protocol::v3::Protocol::OpenaiChat,
+                    protocols: vec![windagent_protocol::v3::Protocol::OpenaiChat],
+                    base_url: "http://127.0.0.1:0".into(),
+                    auth: windagent_protocol::v3::AuthKind::None,
+                    include_usage: false,
+                },
+                windagent_gateway::CatalogModel {
+                    provider_id: windagent_protocol::v3::ProviderId::from("mock-api"),
+                    model_id: windagent_protocol::v3::ModelId::from("test-model"),
+                    display_name: "Test Model".into(),
+                    context_window: Some(8192),
+                    max_output_tokens: None,
+                    supports_tools: false,
+                    supports_reasoning: false,
+                    protocol: Some(windagent_protocol::v3::Protocol::OpenaiChat),
+                    price: None,
+                },
+                Arc::new(windagent_gateway::MemoryCredentials::new()),
+                Arc::new(windagent_gateway::NoopUsageSink),
+                false,
+            )),
             base_url,
             cache: Mutex::default(),
         }));

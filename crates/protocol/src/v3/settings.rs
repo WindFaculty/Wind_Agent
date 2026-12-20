@@ -674,6 +674,15 @@ pub struct SafetyJudgeSettings {
     pub deadline_ms: SafeU64,
     pub load_timeout_ms: SafeU64,
     pub max_consecutive_blocks: SafeU64,
+    /// Model gateway cho backend `api`; `None` thì backend API fail-closed.
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "optional::deserialize"
+    )]
+    pub api_model: Option<ModelRef>,
+    /// Thời hạn một lời gọi model gateway của bộ phán xét (ms).
+    pub api_deadline_ms: SafeU64,
 }
 
 impl Default for SafetyJudgeSettings {
@@ -687,6 +696,8 @@ impl Default for SafetyJudgeSettings {
             deadline_ms: SafeU64::new(1500),
             load_timeout_ms: SafeU64::new(20000),
             max_consecutive_blocks: SafeU64::new(3),
+            api_model: None,
+            api_deadline_ms: SafeU64::new(8000),
         }
     }
 }
@@ -919,6 +930,8 @@ mod tests {
         assert_eq!(judge.deadline_ms.get(), 1500);
         assert_eq!(judge.load_timeout_ms.get(), 20000);
         assert_eq!(judge.max_consecutive_blocks.get(), 3);
+        assert_eq!(judge.api_model, None);
+        assert_eq!(judge.api_deadline_ms.get(), 8000);
         raw["host_permission_mode"] = json!("ask");
         raw["safety_judge"] = json!({"enabled":false,"mode":"chat","backend":"local_then_api"});
         let settings: HostSettings = serde_json::from_value(raw).unwrap();

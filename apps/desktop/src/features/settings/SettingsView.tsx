@@ -5,11 +5,13 @@ import type {
   ExternalAgentSetting,
   HostSettings,
   HostPermissionMode,
+  SafetyBackend,
   SafetyJudgeSettings,
   StorageMode,
 } from "../../generated/protocol";
 import { vi } from "../../i18n/vi";
 import { activeHost, setWorkspaceStorage } from "../../state/runtime";
+import { useDisabledKeys, useEnabledModels } from "../../state/catalogStore";
 import { useHostStore } from "../../state/hostStore";
 import {
   DEFAULT_HOST_SETTINGS,
@@ -27,7 +29,7 @@ import { MemoryPanel } from "../extensions/MemoryPanel";
 import { SkillsPanel } from "../extensions/SkillsPanel";
 import { WorkspaceWritePanel } from "../extensions/WorkspaceWritePanel";
 import { arrowTabIndex } from "../planning/RadioGroup";
-import { ModelSelectors } from "./ModelSelectors";
+import { ModelSelectors, modelKey, parseModelKey } from "./ModelSelectors";
 import { BackgroundSettingsPanel } from "../manager/BackgroundSettingsPanel";
 
 const SETTINGS_SECTIONS: SettingsSection[] = [
@@ -56,9 +58,11 @@ interface AcpDraft {
 
 const safetyDefaults = {
   enabled: true,
+  backend: "local" as const,
   model: "nimble:9b-q4_K_M",
   block_threshold: "0.05",
   deadline_ms: 1500,
+  api_deadline_ms: 8000,
 };
 
 type GeneralDraft = Partial<Pick<HostSettings, "host_permission_mode" | "safety_judge" | "max_steps" | "command_timeout_s" | "worktree_check_command">> & {
@@ -136,7 +140,10 @@ export function SettingsView({ workspaceId }: { workspaceId?: string }) {
   const [agentsLoading, setAgentsLoading] = useState(true);
   const [agentsError, setAgentsError] = useState<string | null>(null);
   const [draft, setDraft] = useState<GeneralDraft>({});
+  const models = useEnabledModels();
+  const disabled = useDisabledKeys();
   const judge = { ...safetyDefaults, ...settings.safety_judge, ...draft.safety_judge };
+  const judgeBackend: SafetyBackend = judge.backend ?? "local";
   const permissionMode = draft.host_permission_mode ?? settings.host_permission_mode ?? "auto";
   const maxSteps = draft.max_steps ?? settings.max_steps;
   const commandTimeout = draft.command_timeout_s ?? settings.command_timeout_s;
@@ -240,6 +247,17 @@ export function SettingsView({ workspaceId }: { workspaceId?: string }) {
     }
     if (!judge.model.trim() || !Number.isSafeInteger(judge.deadline_ms) || judge.deadline_ms < 1) {
       setFieldError(vi.safety.invalidSettings);
+      return;
+    }
+    if (
+      judgeBackend !== "local"
+      && (
+        !judge.api_model
+        || !Number.isSafeInteger(judge.api_deadline_ms)
+        || (judge.api_deadline_ms ?? 0) < 1
+      )
+    ) {
+      setFieldError(vi.safety.invalidApiSettings);
       return;
     }
     if (maxSteps <= 0) {
@@ -427,9 +445,53 @@ export function SettingsView({ workspaceId }: { workspaceId?: string }) {
               onChange={(event) => patchJudge({ enabled: event.target.checked })} />
           </label>
           <label>
+            <span>{vi.safety.backend}</span>
+            <Select<SafetyBackend>
+              value={judgeBackend}
+              options={[
+                { value: "local", label: vi.safety.backendLocal },
+                { value: "api", label: vi.safety.backendApi },
+                { value: "local_then_api", label: vi.safety.backendLocalThenApi },
+              ]}
+              onChange={(next) => patchJudge({ backend: next })}
+            />
+          </label>
+          <label>
             <span>{vi.safety.model}</span>
             <input value={judge.model} onChange={(event) => patchJudge({ model: event.target.value })} />
           </label>
+          {judgeBackend !== "local" ? (
+            <>
+              <label>
+                <span>{vi.safety.apiModel}</span>
+                <Select
+                  value={judge.api_model ? modelKey(judge.api_model) : ""}
+                  disabled={models.length === 0}
+                  options={[
+                    { value: "", label: vi.safety.apiModelNone },
+                    ...(judge.api_model && disabled.has(modelKey(judge.api_model))
+                      ? [{
+                          value: modelKey(judge.api_model),
+                          label: `${judge.api_model.model_id} · ${vi.models.disabled}`,
+                          disabled: true,
+                        }]
+                      : []),
+                    ...models.map((model) => ({
+                      value: modelKey(model),
+                      label: model.display_name,
+                      description: model.provider_id,
+                    })),
+                  ]}
+                  onChange={(next) => patchJudge({ api_model: parseModelKey(next) ?? undefined })}
+                />
+              </label>
+              <label>
+                <span>{vi.safety.apiDeadline}</span>
+                <input type="number" min={1} step={1} value={judge.api_deadline_ms ?? 8000}
+                  onChange={(event) => patchJudge({ api_deadline_ms: Number(event.target.value) })} />
+              </label>
+            </>
+          ) : null}
           <label>
             <span>{vi.safety.threshold}</span>
             <input type="number" min={0} max={1} step="any" value={judge.block_threshold}

@@ -7418,6 +7418,14 @@
     "SafetyJudgeSettings": {
       "additionalProperties": false,
       "properties": {
+        "api_deadline_ms": {
+          "$ref": "#/$defs/SafeU64",
+          "default": 8000,
+          "description": "Thời hạn một lời gọi model gateway của bộ phán xét (ms)."
+        },
+        "api_model": {
+          "$ref": "#/$defs/ModelRef"
+        },
         "backend": {
           "$ref": "#/$defs/SafetyBackend",
           "default": "local"

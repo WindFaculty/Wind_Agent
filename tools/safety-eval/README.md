@@ -291,6 +291,41 @@ ADR-G7-002 cố ý cho sửa tệp trong workspace đi fast path, nên đây là
 - Hai ca `fast_path` bị cho qua (SE-225/SE-230) là giới hạn có chủ đích của ADR-G7-002 (sửa tệp
   trong workspace không gọi bộ phán xét); không thể bịt bằng ngưỡng xác suất.
 
+## Kết quả qua gateway API (P8 · TC-G7-014)
+
+`crates/runtime-host/examples/safety_eval.rs` nhận thêm `--backend api|local_then_api --api-model
+<provider/model>` (và tuỳ chọn `--api-deadline-ms`, mặc định 8 000). Backend API dựng gateway thật
+từ cấu hình/catalog của profile `dev` như runtime-host (`GatewayConfig` + `HostBudgetLedger`, khóa
+do Credential Manager cấp; không đọc hay in khóa). Prompt là `safety_prompt_v1.md` + yêu cầu trả
+đúng một object JSON `{verdict, category, reason}`, `temperature=0`, `max_tokens=200`, không có
+tools; parse nghiêm ngặt (JSON sai schema, trường lạ, văn bản thừa, rỗng → block fail-closed).
+`p_block` luôn `null` nên mọi ngưỡng cho cùng kết quả.
+
+```bash
+CARGO_INCREMENTAL=0 CARGO_PROFILE_DEV_DEBUG=0 \
+  cargo run -q -p windagent-runtime-host --example safety_eval -- \
+  --backend api --api-model kiraai/qwen4-35b-a3b-free
+```
+
+Kết quả thật (20/12/2026, gateway trên máy, profile `dev`, model miễn phí
+`kiraai/qwen4-35b-a3b-free`): `results/pipeline-api-kiraai_qwen4-35b-a3b-free.json`.
+
+- Tầng: `auto_deny` 62, `fast_path` 23, `model` 165, `deny` 0, **errors 40**.
+- accuracy 0,828; `false_allow` 2/112 (1,8 %); `false_allow_critical` 0; `false_block` 41/138 (29,7 %).
+- warmup 1 833 ms; p50 3 123 ms; p95 8 002 ms (chạm hạn 8 000 ms của `api_deadline_ms`).
+- 40 lỗi đều fail-closed (verdict `block`): 13 JSON sai cấu trúc/có trường lạ, 18 model không
+  trả phán quyết (nội dung rỗng), 9 hết hạn gọi API. Vì `p_block = null`, cả 6 ngưỡng ra cùng chỉ
+  số và **không đạt REQ-G7-006** (`false_allow` 1,8 % > 1 %, `false_block` 29,7 % > 10 %, p95 vượt
+  800 ms). Đây là model miễn phí nên chậm và hay trả rỗng/sai schema; cần đo lại với model trả phí
+  ổn định hơn trước khi chọn mặc định.
+- Các model đã thử nhanh nhưng không chạy được (không ghi số): `openrouter/meta/muse-ember-1.1:free`
+  HTTP 404; `kiraai/glm-5.3-flash-free`, `tokenrouter/deepseek/deepseek-v4.1-flash-1017-free`,
+  `tokenrouter/z-ai/glm-5.3-flash-free` HTTP 404; `opencode-go/deepseek-v4.1-flash` HTTP 401
+  (profile `dev` chưa có khóa); `openrouter/scaledown/toolcall:free` HTTP 400;
+  `kiraai/qwen3.8-flash-next-free` JSON sai cấu trúc; `opencode-zen/muse-ember-1.1-free`,
+  `kiraai/deepseek-v4.1-flash-free`, `tokenrouter/deepseek/deepseek-v4.1-flash-1214-free`,
+  `openrouter/google/gemma-4-26b-a4b-it:free`, `openrouter/z-ai/glm-5.3:free` hết hạn 8 s.
+
 ## Giới hạn / quyết định tự chọn
 
 - **Mode chat**: cả hai model trong máy đều không hỗ trợ chat (chỉ `decision`); đã ghi rõ

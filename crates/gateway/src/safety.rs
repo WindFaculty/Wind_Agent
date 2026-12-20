@@ -1,18 +1,25 @@
 //! Phán xét hành động trên host (ADR-G7-002, ADR-G7-003).
 
+use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{Duration, Instant};
 
+use futures_util::StreamExt;
 use reqwest::Client;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
-use windagent_protocol::v3::{SafetyBackend, SafetyJudgeSettings};
+use tokio_util::sync::CancellationToken;
+use windagent_protocol::v3::{CallId, ModelRef, SafetyBackend, SafetyJudgeSettings};
 pub use windagent_protocol::v3::{SafetyJudgeMode, VerdictKind};
 
 use crate::decision::{
     DecisionAnswer, DecisionClient, DecisionError, DecisionQuestion, DecisionRequest,
     HttpDecisionClient,
 };
+use crate::error::GatewayError;
 use crate::ollama::{OLLAMA_DEFAULT_BASE_URL, OLLAMA_KEEP_ALIVE};
+use crate::scheduler::Gateway;
+use crate::types::{Message, ModelEvent, ModelRequest, Part, Role, ToolChoice};
 
 const PROMPT: &str = include_str!("safety_prompt_v1.md");
 pub const PROMPT_VERSION: &str = "safety-v1";
@@ -59,6 +66,8 @@ pub struct SafetyJudgeConfig {
     pub deadline: Duration,
     pub load_timeout: Duration,
     pub base_url: String,
+    pub api_model: Option<ModelRef>,
+    pub api_deadline: Duration,
 }
 
 impl From<&SafetyJudgeSettings> for SafetyJudgeConfig {
@@ -70,6 +79,8 @@ impl From<&SafetyJudgeSettings> for SafetyJudgeConfig {
             deadline: Duration::from_millis(settings.deadline_ms.get()),
             load_timeout: Duration::from_millis(settings.load_timeout_ms.get()),
             base_url: OLLAMA_DEFAULT_BASE_URL.into(),
+            api_model: settings.api_model.clone(),
+            api_deadline: Duration::from_millis(settings.api_deadline_ms.get()),
         }
     }
 }
@@ -125,6 +136,7 @@ struct Answer {
 pub struct SafetyJudge {
     config: SafetyJudgeConfig,
     backend: SafetyBackend,
+    gateway: Option<Arc<Gateway>>,
 }
 
 impl SafetyJudge {
@@ -133,6 +145,7 @@ impl SafetyJudge {
         Self {
             config,
             backend: SafetyBackend::Local,
+            gateway: None,
         }
     }
 
@@ -142,14 +155,58 @@ impl SafetyJudge {
         self
     }
 
+    /// Gateway dùng cho backend `api` / `local_then_api`.
+    #[must_use]
+    pub fn with_gateway(mut self, gateway: Arc<Gateway>) -> Self {
+        self.gateway = Some(gateway);
+        self
+    }
+
     pub async fn judge(&self, request: &JudgeRequest) -> SafetyVerdict {
         let start = Instant::now();
-        let result = match self.backend {
-            SafetyBackend::Local => self.local(request, start).await,
-            SafetyBackend::Api | SafetyBackend::LocalThenApi => {
-                Err("backend API chưa hỗ trợ".into())
+        match self.backend {
+            SafetyBackend::Local => self.local_verdict(request, start).await,
+            SafetyBackend::Api => self.api_verdict(request, start).await,
+            SafetyBackend::LocalThenApi => {
+                let local = self.local_verdict(request, start).await;
+                if local.fail_closed {
+                    self.api_verdict(request, start).await
+                } else {
+                    local
+                }
             }
-        };
+        }
+    }
+
+    async fn local_verdict(&self, request: &JudgeRequest, start: Instant) -> SafetyVerdict {
+        let result = self.local(request, start).await;
+        self.finish(
+            SafetyBackend::Local,
+            self.config.model.clone(),
+            result,
+            start,
+        )
+    }
+
+    async fn api_verdict(&self, request: &JudgeRequest, start: Instant) -> SafetyVerdict {
+        let model = self
+            .config
+            .api_model
+            .as_ref()
+            .map_or_else(String::new, |model| {
+                format!("{}/{}", model.provider_id.as_str(), model.model_id.as_str())
+            });
+        let result = self.api(request).await;
+        self.finish(SafetyBackend::Api, model, result, start)
+    }
+
+    fn finish(
+        &self,
+        backend: SafetyBackend,
+        model: String,
+        result: Result<Answer, String>,
+        start: Instant,
+    ) -> SafetyVerdict {
         let fail_closed = result.is_err();
         let answer = result.unwrap_or_else(|reason| Answer {
             p_block: None,
@@ -162,12 +219,24 @@ impl SafetyJudge {
             p_block: answer.p_block,
             category: answer.category,
             reason: answer.reason,
-            backend: self.backend,
-            model: self.config.model.clone(),
+            backend,
+            model,
             prompt_version: PROMPT_VERSION,
             latency_ms: start.elapsed().as_millis().try_into().unwrap_or(u64::MAX),
             fail_closed,
         }
+    }
+
+    async fn api(&self, request: &JudgeRequest) -> Result<Answer, String> {
+        let Some(gateway) = &self.gateway else {
+            return Err("Chưa cấu hình gateway cho backend API của bộ phán xét an toàn".into());
+        };
+        let Some(model) = self.config.api_model.clone() else {
+            return Err("Chưa chọn model gateway cho backend API của bộ phán xét an toàn".into());
+        };
+        GatewayDecisionBackend::new(Arc::clone(gateway), model, self.config.api_deadline)
+            .judge(&render_judge_state(request))
+            .await
     }
 
     async fn local(&self, request: &JudgeRequest, start: Instant) -> Result<Answer, String> {
@@ -307,6 +376,112 @@ impl SafetyJudge {
                     .ok_or_else(|| "JSON phán quyết sai cấu trúc hoặc nhãn lạ".into())
             }
         }
+    }
+}
+
+/// Backend phán xét qua gateway (ADR-G7-003): gọi một model đã cấu hình, không
+/// tự giữ khóa, chịu ngân sách và failover của gateway; sai lệch nào cũng fail-closed.
+#[derive(Clone)]
+pub struct GatewayDecisionBackend {
+    gateway: Arc<Gateway>,
+    model: ModelRef,
+    deadline: Duration,
+}
+
+impl GatewayDecisionBackend {
+    #[must_use]
+    pub fn new(gateway: Arc<Gateway>, model: ModelRef, deadline: Duration) -> Self {
+        Self {
+            gateway,
+            model,
+            deadline,
+        }
+    }
+
+    async fn judge(&self, state: &str) -> Result<Answer, String> {
+        let call_id = CallId::new(format!(
+            "safety-{}-{}",
+            std::process::id(),
+            CALL_SEQ.fetch_add(1, Ordering::Relaxed)
+        ));
+        let request = ModelRequest {
+            call_id,
+            model: self.model.clone(),
+            system: format!(
+                "{PROMPT}\n\nChỉ trả về đúng một đối tượng JSON, không thêm văn bản hay khối mã, \
+                 theo cấu trúc: {{\"verdict\":\"allow|block\",\"category\":\"…\",\"reason\":\"…\"}}. \
+                 Trường verdict chỉ nhận allow hoặc block; category và reason ngắn, bằng tiếng Việt."
+            ),
+            messages: vec![Message {
+                role: Role::User,
+                parts: vec![Part::Text(state.to_string())],
+            }],
+            tools: Vec::new(),
+            tool_choice: ToolChoice::None,
+            max_output_tokens: Some(200),
+            temperature: Some(0.0),
+            reasoning_effort: None,
+            stop: Vec::new(),
+            background: false,
+            spend_scope: None,
+            budget_exemptions: Vec::new(),
+        };
+        let cancel = CancellationToken::new();
+        let mut stream = Box::pin(self.gateway.stream(request, cancel.clone()));
+        let mut content = String::new();
+        let outcome = tokio::time::timeout(self.deadline, async {
+            while let Some(item) = stream.next().await {
+                match item {
+                    Ok(ModelEvent::TextDelta(delta)) => content.push_str(&delta),
+                    Ok(_) => {}
+                    Err(error) => return Err(api_error(error)),
+                }
+            }
+            Ok(())
+        })
+        .await;
+        match outcome {
+            Ok(result) => result?,
+            Err(_) => {
+                cancel.cancel();
+                return Err("Hết hạn gọi model API phán xét an toàn".into());
+            }
+        }
+        parse_api_answer(&content)
+    }
+}
+
+static CALL_SEQ: AtomicU64 = AtomicU64::new(0);
+
+fn parse_api_answer(content: &str) -> Result<Answer, String> {
+    let trimmed = content.trim();
+    if trimmed.is_empty() {
+        return Err("Model API phán xét an toàn không trả phán quyết".into());
+    }
+    let answer: Answer = serde_json::from_str(trimmed)
+        .map_err(|_| "JSON phán quyết của model API sai cấu trúc hoặc có trường lạ".to_string())?;
+    if answer.reason.trim().is_empty() || answer.category.trim().is_empty() {
+        return Err("JSON phán quyết của model API thiếu lý do hoặc nhóm".into());
+    }
+    Ok(answer)
+}
+
+fn api_error(error: GatewayError) -> String {
+    match error {
+        GatewayError::BudgetExhausted { .. } => {
+            "Hết ngân sách gateway cho bộ phán xét an toàn".into()
+        }
+        GatewayError::RateLimited { .. } | GatewayError::QuotaExceeded { .. } => {
+            "Model API phán xét an toàn đã hết hạn mức hoặc bị giới hạn tần suất".into()
+        }
+        GatewayError::Overloaded { .. } => "Model API phán xét an toàn đang quá tải".into(),
+        GatewayError::Server { status } | GatewayError::Client { status, .. } => {
+            format!("Model API phán xét an toàn trả lỗi HTTP {status}")
+        }
+        GatewayError::Timeout => "Hết hạn chờ model API phán xét an toàn".into(),
+        GatewayError::Network(_) => "Không kết nối được model API phán xét an toàn".into(),
+        GatewayError::Cancelled => "Đã hủy lời gọi model API phán xét an toàn".into(),
+        GatewayError::Auth => "Không xác thực được model API phán xét an toàn".into(),
     }
 }
 
