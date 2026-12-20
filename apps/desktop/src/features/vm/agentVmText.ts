@@ -15,6 +15,7 @@ export const agentVmText = {
   stop: "Dừng",
   vcpu: "vCPU tối đa",
   vcpuOptions: "1, 2, 4 hoặc 8",
+  ram: "RAM",
   ramGib: "RAM (GiB)",
   applyResources: "Áp dụng tài nguyên",
   disk: "Đĩa cố định",

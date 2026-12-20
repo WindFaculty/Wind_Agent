@@ -96,7 +96,7 @@ export function AgentVmPanel() {
           </dd>
         </div>
         <div>
-          <dt>RAM</dt>
+          <dt>{agentVmText.ram}</dt>
           <dd>
             {status.mem_total_mib !== undefined
               ? `${((status.mem_total_mib ?? 0) / 1024).toFixed(0)} GiB / còn ${(
