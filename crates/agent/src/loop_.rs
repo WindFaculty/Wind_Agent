@@ -646,10 +646,12 @@ impl Session {
                                         fresh_compaction.as_ref(),
                                         true,
                                     );
-                                    base_request.messages = context::build_messages(
+                                    let policy = self.context_policy().unwrap_or_default();
+                                    base_request.messages = context::build_messages_with_policy(
                                         self.workspace(),
                                         &fresh_items,
                                         fresh_compaction.as_ref(),
+                                        &policy,
                                     );
                                     base_request.messages.extend(ephemeral.clone());
                                     let fixed_system = snapshot.compose();

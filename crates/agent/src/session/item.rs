@@ -146,6 +146,7 @@ impl Item {
     pub fn context_bytes_with_workspace(
         &self,
         workspace: &windagent_workspace::registry::Workspace,
+        policy: &crate::context::ContextPolicy,
     ) -> u64 {
         let Self::UserMessage { content, .. } = self else {
             return self.context_bytes();
@@ -154,7 +155,9 @@ impl Item {
             .iter()
             .map(|block| match block {
                 ContentBlock::Text { text } => text.len(),
-                ContentBlock::File { path, range } => rendered_file_bytes(workspace, path, *range),
+                ContentBlock::File { path, range } => {
+                    rendered_file_bytes(workspace, path, *range, policy)
+                }
             })
             .sum();
         u64::try_from(rendered).unwrap_or(u64::MAX)
@@ -220,38 +223,16 @@ fn user_preview(content: &[ContentBlock]) -> String {
 }
 
 /// Rendered size of one `File` block: the text `render_file` in `context`
-/// would emit (content plus the `<untrusted>` wrapper), or a path-sized
-/// placeholder for binary/unreadable files.
+/// would emit (content plus the `<untrusted>` wrapper, already capped by the
+/// CT1 attachment limit), or a path-sized placeholder for binary/unreadable
+/// files.
 fn rendered_file_bytes(
     workspace: &windagent_workspace::registry::Workspace,
     path: &str,
     range: Option<windagent_protocol::v3::LineRange>,
+    policy: &crate::context::ContextPolicy,
 ) -> usize {
-    use windagent_workspace::paths;
-    use windagent_workspace::read::{ReadResult, read_text, read_text_range};
-    let resolved = match paths::resolve(workspace, path, None) {
-        Ok(resolved) => resolved,
-        Err(_) => return path.len() + 64,
-    };
-    let result = match range {
-        Some(range) => read_text_range(
-            workspace,
-            &resolved,
-            Some(range.start_line.get()),
-            Some(
-                range
-                    .end_line
-                    .get()
-                    .saturating_sub(range.start_line.get())
-                    .saturating_add(1),
-            ),
-        ),
-        None => read_text(workspace, &resolved),
-    };
-    match result {
-        Ok(ReadResult::Text(read)) => read.text.len() + 64,
-        _ => path.len() + 64,
-    }
+    crate::context::rendered_file_len(workspace, path, range, policy.max_attachment_bytes)
 }
 
 fn content_bytes(content: &[ContentBlock]) -> usize {

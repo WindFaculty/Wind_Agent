@@ -37,6 +37,7 @@ pub fn encode(protocol: ErrorProtocol, error: &GatewayError) -> ClientError {
 pub fn status(error: &GatewayError) -> u16 {
     match error {
         GatewayError::Auth => 401,
+        GatewayError::AccountQuota { .. } => 402,
         GatewayError::RateLimited { .. } | GatewayError::QuotaExceeded { .. } => 429,
         GatewayError::Overloaded { .. } => 503,
         GatewayError::Server { status: 0 } => 500,
@@ -88,6 +89,7 @@ pub(crate) fn messages_payload(error: &GatewayError) -> Value {
 fn openai_type(error: &GatewayError) -> &'static str {
     match error {
         GatewayError::Auth => "authentication_error",
+        GatewayError::AccountQuota { .. } => "insufficient_quota",
         GatewayError::RateLimited { .. } | GatewayError::QuotaExceeded { .. } => "rate_limit_error",
         GatewayError::Overloaded { .. } => "overloaded_error",
         GatewayError::Server { .. } => "server_error",
@@ -102,6 +104,7 @@ fn openai_type(error: &GatewayError) -> &'static str {
 fn anthropic_type(error: &GatewayError) -> &'static str {
     match error {
         GatewayError::Auth => "authentication_error",
+        GatewayError::AccountQuota { .. } => "billing_error",
         GatewayError::RateLimited { .. } | GatewayError::QuotaExceeded { .. } => "rate_limit_error",
         GatewayError::Overloaded { .. } => "overloaded_error",
         GatewayError::Server { .. } | GatewayError::Network(_) => "api_error",

@@ -24,8 +24,8 @@ use windagent_store::{ContextMeasure, ProfileRoot};
 use windagent_workspace::registry::{Workspace, WorkspaceRegistry};
 
 use crate::context::{
-    CompactionRecord, ContextPolicy, DEFAULT_CONTEXT_WINDOW, ProjectionState, TokenState,
-    apply_rewound, build_messages_projected, measure_request,
+    CompactionRecord, ContextPolicy, DEFAULT_CONTEXT_WINDOW, ProjectionLevel, ProjectionState,
+    TokenState, apply_rewound, build_messages_projected, measure_request, projected_messages_bytes,
 };
 use crate::session::Item;
 
@@ -374,7 +374,7 @@ impl Replay<'_> {
         let bytes = if matches!(item, Item::Error { .. }) {
             0
         } else {
-            item.context_bytes_with_workspace(self.workspace)
+            item.context_bytes_with_workspace(self.workspace, &self.policy)
         };
         self.tokens.add_bytes(bytes);
         self.total_item_bytes = self.total_item_bytes.saturating_add(bytes);
@@ -688,6 +688,27 @@ pub fn replay_events(
                     tokens_after: payload.tokens_after,
                 };
                 replay.push_item(record.seq, item);
+                // Same reset as Session::reset_projection_after_compaction and
+                // reset_token_estimate (projected bytes + summary; fixed
+                // system/tool overhead is not known offline).
+                replay.projection = ProjectionState {
+                    level: ProjectionLevel::L1,
+                    ..ProjectionState::default()
+                };
+                let turn_id = TurnId::from("compaction");
+                let mut state = replay.projection.clone();
+                let messages = build_messages_projected(
+                    workspace,
+                    &replay.items,
+                    replay.compaction.as_ref(),
+                    &replay.policy,
+                    &mut state,
+                    0,
+                    &turn_id,
+                );
+                let bytes = (payload.summary.len() as u64)
+                    .saturating_add(projected_messages_bytes(&messages));
+                replay.tokens = TokenState::from_bytes(bytes);
             }
             StoredEvent::Rewound(payload) => {
                 if let Some(cutoff_seq) = payload.cutoff_seq {

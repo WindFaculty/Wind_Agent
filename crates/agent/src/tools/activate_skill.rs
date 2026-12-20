@@ -17,8 +17,9 @@ use crate::skills::{
 use crate::tools::{DefaultPolicy, Tool, ToolContext, ToolManifest, ToolOutcome, params_schema};
 
 /// Large enough that a 32 KiB JSON-escaped chunk plus up to 100 file names and
-/// `<untrusted>` wrapper never spills into CAS `content_ref` (DES-G5-104).
-const ACTIVATE_SKILL_INLINE_LIMIT: usize = 512 * 1024;
+/// `<untrusted>` wrapper usually fit without spilling; anything above still
+/// spills through the loop's `fit_inline` CAS path like other tools (CT1).
+const ACTIVATE_SKILL_INLINE_LIMIT: usize = 96 * 1024;
 
 #[derive(Debug, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]

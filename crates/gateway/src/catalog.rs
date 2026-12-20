@@ -347,6 +347,17 @@ impl ModelCatalog {
 
     #[must_use]
     pub fn list(&self, credentials: &dyn CredentialSource) -> Vec<ModelCatalogEntry> {
+        // Probe the credential store once per provider, not once per model.
+        let has_keys: std::collections::HashMap<&ProviderId, bool> = self
+            .providers
+            .iter()
+            .map(|(provider_id, provider)| {
+                let has_key = provider_id.as_str() == crate::CODEX_PROVIDER_ID
+                    || provider.auth == AuthKind::None
+                    || credentials.exists(provider_id);
+                (provider_id, has_key)
+            })
+            .collect();
         self.models
             .iter()
             .filter_map(|((provider_id, model_id), model)| {
@@ -370,9 +381,7 @@ impl ModelCatalog {
                     max_output_tokens: model.max_output_tokens,
                     supports_tools: model.supports_tools,
                     supports_reasoning: model.supports_reasoning,
-                    has_key: provider_id.as_str() == crate::CODEX_PROVIDER_ID
-                        || provider.auth == AuthKind::None
-                        || credentials.exists(provider_id),
+                    has_key: has_keys.get(provider_id).copied().unwrap_or(false),
                     free,
                     local: provider.protocol == Protocol::Ollama,
                     price: model.price.clone(),
