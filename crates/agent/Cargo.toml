@@ -29,3 +29,7 @@ windagent-workspace.workspace = true
 [dev-dependencies]
 axum.workspace = true
 tempfile.workspace = true
+
+[[bin]]
+name = "ctx-calibrate"
+path = "src/bin/ctx_calibrate.rs"
