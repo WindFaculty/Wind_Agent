@@ -1,22 +1,30 @@
-//! Khung binary `windagent-guest-runtime` chạy trong máy ảo Linux guest
-//! (ADR-G7-005, TC-G7-001).
+//! Binary `windagent-guest-runtime` chạy một phiên agent trong máy ảo Linux
+//! guest (ADR-G7-005).
 //!
-//! Ở pha P0a, binary cung cấp hai lệnh:
+//! Các lệnh con:
 //! - `--version`: in tên và phiên bản gói.
-//! - `selftest [--gateway-url URL]`: tự kiểm tra mở SQLite (qua
-//!   `windagent-store`), khởi tạo `windagent-workspace` và `windagent-agent`
-//!   tối thiểu để chứng minh liên kết đầy đủ trên Linux musl, khởi tạo
-//!   `reqwest` (rustls) và (khi có `--gateway-url`) gọi GET tới URL đó.
+//! - `selftest [--gateway-url URL]`: tự kiểm tra SQLite, workspace, agent và HTTP/rustls.
+//! - `serve --session <sid> --root <dir>`: chạy server JSON-RPC 2.0 theo dòng trên
+//!   stdin/stdout cho đúng một phiên, không mở cổng mạng nào.
 
+mod journal;
+mod rpc;
+mod runtime;
+
+use std::path::PathBuf;
 use std::process::ExitCode;
 use std::sync::Arc;
 use std::time::Duration;
 
 use serde::Serialize;
+use tokio::io::BufReader;
 use windagent_agent::{NoopSink, NoopWorkspaceSink, Session, SessionParams, ToolRegistry};
-use windagent_protocol::v3::{ModelId, ModelRef, ProviderId, StorageMode, WorkspaceId};
+use windagent_protocol::v3::{ModelId, ModelRef, ProviderId, SessionId, StorageMode, WorkspaceId};
 use windagent_store::{IndexReader, IndexWriter, ProfileRoot, SessionKind, WorkspaceInfo, now_ms};
 use windagent_workspace::registry::WorkspaceRegistry;
+
+use crate::rpc::RpcWriter;
+use crate::runtime::GuestRuntime;
 
 const PKG_NAME: &str = env!("CARGO_PKG_NAME");
 const PKG_VERSION: &str = env!("CARGO_PKG_VERSION");
@@ -26,6 +34,7 @@ enum Command {
     Version,
     Help,
     Selftest { gateway_url: Option<String> },
+    Serve { session_id: String, root: PathBuf },
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -59,7 +68,10 @@ where
 {
     let mut iter = args.into_iter();
     let Some(first) = iter.next() else {
-        return Err("Thiếu lệnh con. Dùng `--version` hoặc `selftest [--gateway-url URL]`.".into());
+        return Err(
+            "Thiếu lệnh con. Dùng `--version`, `selftest [--gateway-url URL]`, hoặc `serve --session <sid> --root <dir>`."
+                .into(),
+        );
     };
     match first.as_str() {
         "--version" | "-V" => {
@@ -91,8 +103,47 @@ where
             }
             Ok(Command::Selftest { gateway_url })
         }
+        "serve" => {
+            let mut session_id: Option<String> = None;
+            let mut root: Option<PathBuf> = None;
+            while let Some(arg) = iter.next() {
+                if arg == "--session" {
+                    let Some(val) = iter.next() else {
+                        return Err("Thiếu giá trị sau `--session`.".into());
+                    };
+                    if val.trim().is_empty() {
+                        return Err("Giá trị `--session` không được để trống.".into());
+                    }
+                    session_id = Some(val);
+                } else if let Some(val) = arg.strip_prefix("--session=") {
+                    if val.trim().is_empty() {
+                        return Err("Giá trị `--session` không được để trống.".into());
+                    }
+                    session_id = Some(val.to_string());
+                } else if arg == "--root" {
+                    let Some(val) = iter.next() else {
+                        return Err("Thiếu giá trị sau `--root`.".into());
+                    };
+                    if val.trim().is_empty() {
+                        return Err("Giá trị `--root` không được để trống.".into());
+                    }
+                    root = Some(PathBuf::from(val));
+                } else if let Some(val) = arg.strip_prefix("--root=") {
+                    if val.trim().is_empty() {
+                        return Err("Giá trị `--root` không được để trống.".into());
+                    }
+                    root = Some(PathBuf::from(val));
+                } else {
+                    return Err(format!("Tham số không hợp lệ cho serve: {arg}"));
+                }
+            }
+            let session_id =
+                session_id.ok_or_else(|| "Lệnh `serve` yêu cầu `--session <sid>`.".to_string())?;
+            let root = root.ok_or_else(|| "Lệnh `serve` yêu cầu `--root <dir>`.".to_string())?;
+            Ok(Command::Serve { session_id, root })
+        }
         other => Err(format!(
-            "Lệnh không hợp lệ `{other}`. Dùng `--version` hoặc `selftest [--gateway-url URL]`."
+            "Lệnh không hợp lệ `{other}`. Dùng `--version`, `selftest [--gateway-url URL]`, hoặc `serve --session <sid> --root <dir>`."
         )),
     }
 }
@@ -102,7 +153,8 @@ fn print_usage() {
         "{PKG_NAME} {PKG_VERSION}\n\
          Cách dùng:\n  \
            {PKG_NAME} --version\n  \
-           {PKG_NAME} selftest [--gateway-url URL]"
+           {PKG_NAME} selftest [--gateway-url URL]\n  \
+           {PKG_NAME} serve --session <sid> --root <dir>"
     );
 }
 
@@ -217,8 +269,7 @@ async fn step_agent(
     let Some(workspace) = workspace else {
         return StepResult::err("agent", "bỏ qua vì bước workspace thất bại");
     };
-    let mut tools = ToolRegistry::m1();
-    tools.register_m3a_tools();
+    let tools = ToolRegistry::guest();
     let tool_count = tools.names().len();
     let system_prompt_len = windagent_agent::prompt::compose_system(&workspace).len();
     let session = Session::create(SessionParams {
@@ -323,8 +374,20 @@ async fn run_selftest(gateway_url: Option<&str>) -> Vec<StepResult> {
     results
 }
 
-#[tokio::main]
-async fn main() -> ExitCode {
+async fn run_serve(session_id: String, root: PathBuf) -> ExitCode {
+    let writer = RpcWriter::new(tokio::io::stdout());
+    let runtime = GuestRuntime::new(SessionId::from(session_id), root, Arc::clone(&writer));
+    let reader = BufReader::new(tokio::io::stdin());
+    match rpc::serve_loop(reader, runtime, writer).await {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(error) => {
+            eprintln!("windagent-guest-runtime: lỗi vòng lặp JSON-RPC: {error}");
+            ExitCode::from(1)
+        }
+    }
+}
+
+fn main() -> ExitCode {
     let command = match parse_args(std::env::args().skip(1)) {
         Ok(cmd) => cmd,
         Err(message) => {
@@ -332,6 +395,23 @@ async fn main() -> ExitCode {
             return ExitCode::from(2);
         }
     };
+
+    // Thiết lập HOME=<root>/home trước khi khởi tạo runtime đa luồng Tokio
+    // để lệnh bash con của phiên luôn dùng thư mục home riêng của phiên.
+    if let Command::Serve { ref root, .. } = command {
+        let home = root.join("home");
+        if let Err(error) = std::fs::create_dir_all(&home) {
+            eprintln!(
+                "Lỗi: không tạo được thư mục home {}: {error}",
+                home.display()
+            );
+            return ExitCode::from(1);
+        }
+        // SAFETY: gọi trên luồng main duy nhất trước khi sinh bất kỳ luồng nào.
+        unsafe {
+            std::env::set_var("HOME", &home);
+        }
+    }
 
     match command {
         Command::Version => {
@@ -343,7 +423,17 @@ async fn main() -> ExitCode {
             ExitCode::SUCCESS
         }
         Command::Selftest { gateway_url } => {
-            let results = run_selftest(gateway_url.as_deref()).await;
+            let rt = match tokio::runtime::Builder::new_multi_thread()
+                .enable_all()
+                .build()
+            {
+                Ok(rt) => rt,
+                Err(error) => {
+                    eprintln!("Lỗi khởi tạo Tokio runtime: {error}");
+                    return ExitCode::from(1);
+                }
+            };
+            let results = rt.block_on(run_selftest(gateway_url.as_deref()));
             let mut all_ok = true;
             for result in &results {
                 emit_step(result);
@@ -357,6 +447,19 @@ async fn main() -> ExitCode {
                 ExitCode::from(1)
             }
         }
+        Command::Serve { session_id, root } => {
+            let rt = match tokio::runtime::Builder::new_multi_thread()
+                .enable_all()
+                .build()
+            {
+                Ok(rt) => rt,
+                Err(error) => {
+                    eprintln!("Lỗi khởi tạo Tokio runtime: {error}");
+                    return ExitCode::from(1);
+                }
+            };
+            rt.block_on(run_serve(session_id, root))
+        }
     }
 }
 
@@ -365,7 +468,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn parse_args_handles_version_and_selftest_variants() {
+    fn parse_args_handles_version_selftest_and_serve_variants() {
         assert_eq!(parse_args(["--version".to_string()]), Ok(Command::Version));
         assert_eq!(
             parse_args(["selftest".to_string()]),
@@ -390,8 +493,40 @@ mod tests {
                 gateway_url: Some("https://10.0.0.1:8443/v1/models".to_string()),
             })
         );
+        assert_eq!(
+            parse_args([
+                "serve".to_string(),
+                "--session".to_string(),
+                "s1".to_string(),
+                "--root".to_string(),
+                "/agents/s1".to_string(),
+            ]),
+            Ok(Command::Serve {
+                session_id: "s1".to_string(),
+                root: PathBuf::from("/agents/s1"),
+            })
+        );
+        assert_eq!(
+            parse_args([
+                "serve".to_string(),
+                "--session=s2".to_string(),
+                "--root=/agents/s2".to_string(),
+            ]),
+            Ok(Command::Serve {
+                session_id: "s2".to_string(),
+                root: PathBuf::from("/agents/s2"),
+            })
+        );
         assert!(parse_args(Vec::<String>::new()).is_err());
         assert!(parse_args(["selftest".to_string(), "--gateway-url".to_string()]).is_err());
+        assert!(
+            parse_args([
+                "serve".to_string(),
+                "--session".to_string(),
+                "s1".to_string()
+            ])
+            .is_err()
+        );
     }
 
     #[tokio::test]

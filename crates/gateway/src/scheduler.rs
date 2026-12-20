@@ -171,6 +171,9 @@ pub struct GatewayConfig {
     pub probe_gpu: bool,
     /// Debug/test-only overrides for key-only providers (`gemini`, `exa`).
     pub probe_bases: HashMap<String, String>,
+    /// Cho phép `http://` không phải loopback (chỉ dùng cho guest-runtime gọi
+    /// lease loopback của host qua địa chỉ cổng ảo `10.0.0.1`). Mặc định `false`.
+    pub allow_insecure_http: bool,
 }
 
 impl GatewayConfig {
@@ -197,7 +200,14 @@ impl GatewayConfig {
             decision_backend_override: None,
             probe_gpu: true,
             probe_bases: HashMap::new(),
+            allow_insecure_http: false,
         }
+    }
+
+    #[must_use]
+    pub fn with_allow_insecure_http(mut self, allow: bool) -> Self {
+        self.allow_insecure_http = allow;
+        self
     }
 
     #[must_use]
@@ -363,6 +373,7 @@ struct Inner {
     decision_backend_override: Option<Arc<dyn DecisionClient>>,
     probe_gpu: bool,
     probe_bases: HashMap<String, String>,
+    allow_insecure_http: bool,
 }
 
 #[derive(Debug, Clone)]
@@ -459,8 +470,72 @@ impl Gateway {
                 decision_backend_override: config.decision_backend_override,
                 probe_gpu: config.probe_gpu,
                 probe_bases: config.probe_bases,
+                allow_insecure_http: config.allow_insecure_http,
             }),
         })
+    }
+
+    /// Dựng gateway chỉ gồm một provider và một model trong bộ nhớ cho
+    /// `windagent-guest-runtime` (không tải provider mặc định hay ghi catalog ra đĩa).
+    #[must_use]
+    pub fn single_provider(
+        provider: Provider,
+        model: CatalogModel,
+        credentials: Arc<dyn CredentialSource>,
+        usage: Arc<dyn UsageSink>,
+        allow_insecure_http: bool,
+    ) -> Self {
+        let catalog = ModelCatalog::single_provider(provider, model);
+        Self {
+            inner: Arc::new(Inner {
+                catalog: RwLock::new(catalog),
+                codex_home: PathBuf::new(),
+                codex_change: tokio::sync::Mutex::new(()),
+                codex_status: tokio::sync::Mutex::new(None),
+                clients: Mutex::new(HashMap::new()),
+                credentials,
+                usage,
+                idle_timeout: DEFAULT_IDLE_TIMEOUT,
+                first_byte_timeout: DEFAULT_IDLE_TIMEOUT,
+                first_byte_configured: false,
+                max_attempts: MAX_ATTEMPTS,
+                retry_budget: None,
+                retry_backoff_base: DEFAULT_RETRY_BACKOFF_BASE,
+                retry_backoff_cap: DEFAULT_RETRY_BACKOFF_CAP,
+                breakers: Mutex::new(HashMap::new()),
+                learned_protocols: Mutex::new(HashMap::new()),
+                rate_limits: RateLimitTracker::new(None),
+                routing: RwLock::new(RoutingConfig::default()),
+                auto_model: RwLock::new(None),
+                selection: RwLock::default(),
+                budgets: RwLock::new(Vec::new()),
+                ledger: Arc::new(MemoryBudgetLedger::default()),
+                admission: Mutex::new(()),
+                prices: PriceTable::bundled(),
+                openrouter_prices: OpenRouterPriceCache::load(
+                    None,
+                    OPENROUTER_MODELS_URL.to_string(),
+                ),
+                ollama_cache: OllamaDiscoveryCache::default(),
+                ollama_base_override: None,
+                active_ollama_pulls: Mutex::new(HashSet::new()),
+                decision_models: Mutex::new(HashSet::new()),
+                decision_backend_override: None,
+                probe_gpu: false,
+                probe_bases: HashMap::new(),
+                allow_insecure_http,
+            }),
+        }
+    }
+
+    /// Thêm hoặc cập nhật một model vào catalog đang chạy (dùng cho `session/set_model` trong guest).
+    pub fn upsert_model(&self, model: CatalogModel) -> Result<(), CatalogError> {
+        let mut catalog = self
+            .inner
+            .catalog
+            .write()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        catalog.upsert_model(model)
     }
 
     /// Builds a gateway reading keys from Windows Credential Manager for the
@@ -1454,7 +1529,10 @@ impl Inner {
             cache_read_tokens: context.usage.usage.cache_read,
             cache_write_tokens: context.usage.usage.cache_write,
             error: outcome.as_ref().err().map(GatewayError::error_code),
-            error_detail: outcome.as_ref().err().map(GatewayError::detailed_message_vi),
+            error_detail: outcome
+                .as_ref()
+                .err()
+                .map(GatewayError::detailed_message_vi),
         };
         self.usage.record(record);
         if let Err(error) = outcome {
@@ -2117,11 +2195,8 @@ impl Inner {
         error: &GatewayError,
     ) {
         context.attempt_seq = context.attempt_seq.saturating_add(1);
-        let attempt_call_id = CallId::from(format!(
-            "{}#a{}",
-            req.call_id.as_str(),
-            context.attempt_seq
-        ));
+        let attempt_call_id =
+            CallId::from(format!("{}#a{}", req.call_id.as_str(), context.attempt_seq));
         self.usage.record_attempt(UsageRecord {
             call_id: attempt_call_id,
             source: context.meta.source,
@@ -2533,7 +2608,11 @@ impl Inner {
         if let Some(client) = clients.get(&provider.id) {
             return Ok(client.clone());
         }
-        let client = provider.http_client()?;
+        let client = if self.allow_insecure_http {
+            provider.http_client_allowing_insecure()?
+        } else {
+            provider.http_client()?
+        };
         clients.insert(provider.id.clone(), client.clone());
         Ok(client)
     }

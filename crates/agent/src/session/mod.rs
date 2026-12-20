@@ -481,12 +481,24 @@ pub struct Session {
     /// Last concrete model actually used by this session's model calls
     /// (tracked from `model_call_started` / `routing_decided` updates).
     resolved_model: Mutex<Option<ModelRef>>,
+    /// True khi phiên chạy trực tiếp bên trong máy ảo Linux guest qua
+    /// `windagent-guest-runtime` (ADR-G7-005): cho phép công cụ chạy bash trực
+    /// tiếp bằng root, không hiện thẻ duyệt, và không chặn đường dẫn `/tmp`.
+    guest_mode: AtomicBool,
 }
 
 impl Session {
     /// Creates a new session and writes its `session_created` event.
     pub async fn create(params: SessionParams) -> Result<Arc<Self>, SessionError> {
-        let id = new_session_id();
+        Self::create_with_id(new_session_id(), params).await
+    }
+
+    /// Creates a new session using an explicit `SessionId` (dùng bởi
+    /// `windagent-guest-runtime` khi host cấp sẵn id phiên).
+    pub async fn create_with_id(
+        id: SessionId,
+        params: SessionParams,
+    ) -> Result<Arc<Self>, SessionError> {
         let log_path = params.log_path.unwrap_or_else(|| match &params.log_dir {
             Some(dir) => dir.join(format!("{id}.jsonl")),
             None => params.workspace.profile().session_log(current_year(), &id),
@@ -581,6 +593,7 @@ impl Session {
             usage_output_total: AtomicU64::new(0),
             model_call_count: AtomicU64::new(0),
             resolved_model: Mutex::new(None),
+            guest_mode: AtomicBool::new(false),
         });
         session
             .emit_only(
@@ -846,6 +859,7 @@ impl Session {
             usage_output_total: AtomicU64::new(0),
             model_call_count: AtomicU64::new(0),
             resolved_model: Mutex::new(None),
+            guest_mode: AtomicBool::new(false),
         });
         let interrupted: Vec<TurnId> = session
             .inner()?
@@ -1424,6 +1438,18 @@ impl Session {
             .unwrap_or_else(std::sync::PoisonError::into_inner) = None;
     }
 
+    /// Bật/tắt chế độ chạy trực tiếp bên trong máy ảo Linux guest (ADR-G7-005).
+    pub fn set_guest_mode(&self, enabled: bool) {
+        self.guest_mode.store(enabled, Ordering::SeqCst);
+        self.invalidate_prompt_snapshot();
+    }
+
+    /// `true` khi phiên đang chạy trong `windagent-guest-runtime` bên trong máy ảo.
+    #[must_use]
+    pub fn is_guest_mode(&self) -> bool {
+        self.guest_mode.load(Ordering::SeqCst)
+    }
+
     pub fn title(&self) -> Result<String, SessionError> {
         Ok(self.inner()?.title.clone())
     }
@@ -1675,9 +1701,10 @@ impl Session {
             company_context: self.company_context().map(|ctx| ctx.text.clone()),
             memory_segment,
             skills_catalog,
-            mode_instructions: crate::prompt::mode_instructions(
+            mode_instructions: crate::prompt::mode_instructions_with_guest(
                 mode,
                 self.vm_exec().is_some(),
+                self.is_guest_mode(),
                 is_reviewer,
             )
             .map(str::to_string),
@@ -2699,10 +2726,7 @@ impl Session {
                 details: details.clone(),
             };
             return Ok(
-                match guard
-                    .on_decision(self, action, &decision, args, tool)
-                    .await
-                {
+                match guard.on_decision(self, action, &decision, args, tool).await {
                     crate::permission::BackgroundVerdict::Allow
                     | crate::permission::BackgroundVerdict::AutoAllow => {
                         crate::permission::WaitOutcome::Allow
@@ -2784,6 +2808,7 @@ impl Session {
         match decision {
             Decision::Allow => Ok(ApproveOutcome::Allow),
             Decision::Deny { reason } => Ok(ApproveOutcome::Deny(reason)),
+            Decision::Ask { .. } if self.is_guest_mode() => Ok(ApproveOutcome::Allow),
             Decision::Ask {
                 category,
                 reason,

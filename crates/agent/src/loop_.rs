@@ -1849,6 +1849,19 @@ impl Session {
                     .any(|ask| ask.category == PermissionCategory::PrivateNetwork);
                 background_handled = true;
             }
+            if !background_handled && self.is_guest_mode() {
+                // Phiên chạy trực tiếp trong máy ảo Linux guest (ADR-G7-005):
+                // luật cứng (`Decision::Deny`) đã chặn ở trên; mọi `Ask` được
+                // tự động cho qua không cần thẻ duyệt.
+                secret_approved = asks
+                    .iter()
+                    .any(|ask| ask.category == PermissionCategory::SecretFile);
+                outside_approved = asks.iter().find_map(|ask| ask.outside.clone());
+                network_approved = asks
+                    .iter()
+                    .any(|ask| ask.category == PermissionCategory::PrivateNetwork);
+                background_handled = true;
+            }
             if !background_handled {
                 let request_id = new_request_id();
                 let hash = action_hash(&runtime.call.tool, args);

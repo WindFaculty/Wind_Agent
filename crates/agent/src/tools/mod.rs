@@ -416,8 +416,9 @@ impl ToolContext {
             Some(approved) => Some(OutsideApproval::new(approved)?),
             None => None,
         };
-        let resolved = windagent_workspace::paths::resolve(&self.workspace, input, approval.as_ref())
-            .map_err(WorkspaceError::from)?;
+        let resolved =
+            windagent_workspace::paths::resolve(&self.workspace, input, approval.as_ref())
+                .map_err(WorkspaceError::from)?;
         if resolved.secret && !self.secret_approved {
             return Err(WorkspaceError::InvalidParams(format!(
                 "tệp bí mật cần được phê duyệt: {}",
@@ -557,6 +558,27 @@ impl ToolRegistry {
         registry.register(Arc::new(artifact::ReadArtifact));
         registry.register(Arc::new(scratchpad::ScratchpadWrite));
         registry.register_m3a_tools();
+        registry
+    }
+
+    /// Bộ công cụ dành cho `windagent-guest-runtime` chạy trong máy ảo Linux
+    /// (ADR-G7-005): giữ công cụ tệp, chỉnh sửa, `run_command` (bash), test/probe,
+    /// web_fetch/web_search, plan/skills/memory/todo/artifact; tắt trình duyệt
+    /// Edge host, LSP Windows và các dịch vụ agent ngoài/sub-agent host-side.
+    #[must_use]
+    pub fn guest() -> Self {
+        let mut registry = Self::m1();
+        registry.unregister_browser_tools();
+        for disabled in [
+            "lsp",
+            "lsp_rename",
+            "spawn_agent",
+            "request_review",
+            "submit_review",
+            "candidate_select",
+        ] {
+            registry.tools.remove(disabled);
+        }
         registry
     }
 
@@ -1444,7 +1466,10 @@ mod tests {
         assert!(inline.len() <= limit, "{} bytes", inline.len());
         assert!(inline.starts_with("<untrusted "), "{inline}");
         assert!(inline.ends_with(note), "{inline}");
-        assert!(inline.contains("</untrusted>"), "closing tag must survive: {inline}");
+        assert!(
+            inline.contains("</untrusted>"),
+            "closing tag must survive: {inline}"
+        );
     }
 
     #[test]

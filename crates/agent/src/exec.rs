@@ -247,6 +247,7 @@ fn pump(mut stream: std::fs::File, capture: Arc<Mutex<Capture>>, done: Arc<Atomi
 
 /// Use Git for Windows' launcher, which puts its own Unix tools on PATH.
 /// A bare bash.exe on Windows can be a WSL launcher outside the job boundary.
+#[cfg_attr(not(windows), allow(dead_code))]
 fn git_bash() -> Option<&'static PathBuf> {
     // Keep the prompt, policy check and execution on the same interpreter,
     // even if a tool installs Git during this host's lifetime.
@@ -268,6 +269,7 @@ fn git_bash() -> Option<&'static PathBuf> {
     .as_ref()
 }
 
+#[cfg_attr(not(windows), allow(dead_code))]
 fn find_git_bash(roots: impl IntoIterator<Item = PathBuf>) -> Option<PathBuf> {
     roots
         .into_iter()
@@ -278,13 +280,51 @@ fn find_git_bash(roots: impl IntoIterator<Item = PathBuf>) -> Option<PathBuf> {
 
 #[must_use]
 pub fn default_shell() -> Shell {
-    if git_bash().is_some() {
+    #[cfg(not(windows))]
+    {
         Shell::Bash
-    } else {
-        Shell::Pwsh
+    }
+    #[cfg(windows)]
+    {
+        if git_bash().is_some() {
+            Shell::Bash
+        } else {
+            Shell::Pwsh
+        }
     }
 }
 
+#[cfg(not(windows))]
+fn resolve_shell(shell: Shell) -> Result<(PathBuf, ShellFlavor), ExecError> {
+    match shell {
+        Shell::Bash => {
+            for candidate in ["/bin/bash", "/usr/bin/bash"] {
+                let path = PathBuf::from(candidate);
+                if path.is_file() {
+                    return Ok((path, ShellFlavor::Bash));
+                }
+            }
+            if let Some(path) = find_on_path("bash") {
+                return Ok((path, ShellFlavor::Bash));
+            }
+            let fallback = PathBuf::from("/bin/sh");
+            if fallback.is_file() {
+                return Ok((fallback, ShellFlavor::Bash));
+            }
+            Err(ExecError::Spawn(
+                "Không tìm thấy /bin/bash hoặc /bin/sh trong môi trường Linux guest.".to_string(),
+            ))
+        }
+        Shell::Pwsh => Err(ExecError::Unsupported(
+            "Môi trường Linux guest chỉ hỗ trợ shell bash; không hỗ trợ pwsh.".to_string(),
+        )),
+        Shell::Cmd => Err(ExecError::Unsupported(
+            "Môi trường Linux guest chỉ hỗ trợ shell bash; không hỗ trợ cmd.".to_string(),
+        )),
+    }
+}
+
+#[cfg(windows)]
 fn resolve_shell(shell: Shell) -> Result<(PathBuf, ShellFlavor), ExecError> {
     match shell {
         Shell::Bash => git_bash()
@@ -327,6 +367,7 @@ fn find_on_path(program: &str) -> Option<PathBuf> {
         .find(|candidate| candidate.is_file())
 }
 
+#[cfg_attr(not(windows), allow(dead_code))]
 fn system_directory() -> Option<PathBuf> {
     std::env::var_os("SystemRoot")
         .or_else(|| std::env::var_os("WINDIR"))
@@ -334,8 +375,13 @@ fn system_directory() -> Option<PathBuf> {
 }
 
 fn command_spec(spec: &RunSpec, program: PathBuf) -> CommandSpec {
+    let is_posix_sh = program
+        .file_name()
+        .and_then(OsStr::to_str)
+        .is_some_and(|name| name == "sh");
     let command = CommandSpec::new(program).current_dir(&spec.cwd);
     match spec.shell {
+        Shell::Bash if is_posix_sh => command.args(["-c", spec.command.as_str()]),
         Shell::Bash => command.args(["--noprofile", "--norc", "-c", "--", spec.command.as_str()]),
         Shell::Pwsh => command.args([
             "-NoProfile",
@@ -651,7 +697,9 @@ pub fn decide_sandbox_execution<T>(
 
     prepare(false)
         .map(SandboxExecution::Restricted)
-        .map_err(|error| ExecError::Platform(format!("không chuẩn bị được restricted sandbox: {error}")))
+        .map_err(|error| {
+            ExecError::Platform(format!("không chuẩn bị được restricted sandbox: {error}"))
+        })
 }
 
 /// Ensure the persistent profile grant (and workspace grant when not read-only),
@@ -919,17 +967,12 @@ mod tests {
         );
 
         // Non-revoked + prepare fails -> refused (Err), never falls back to JobOnly.
-        let refused = decide_sandbox_execution::<&str>(
-            SandboxMode::Restricted,
-            false,
-            false,
-            false,
-            |ro| {
+        let refused =
+            decide_sandbox_execution::<&str>(SandboxMode::Restricted, false, false, false, |ro| {
                 assert!(!ro);
                 Err("transient".to_string())
-            },
-        )
-        .expect_err("non-revoked prepare failure must fail closed");
+            })
+            .expect_err("non-revoked prepare failure must fail closed");
         assert!(refused.to_string().contains("transient"), "{refused}");
 
         // Non-revoked + fail-for-test hook -> refused (Err), never JobOnly.
@@ -938,13 +981,17 @@ mod tests {
                 Ok("unused")
             })
             .expect_err("non-revoked test hook must fail closed");
-        assert!(refused_hook.to_string().contains("test hook"), "{refused_hook}");
+        assert!(
+            refused_hook.to_string().contains("test hook"),
+            "{refused_hook}"
+        );
 
         // Unrestricted mode or an approved network job keeps the job_only path.
-        let job_only = decide_sandbox_execution::<&str>(SandboxMode::JobOnly, false, false, false, |_| {
-            Ok("unused")
-        })
-        .expect("job_only mode succeeds");
+        let job_only =
+            decide_sandbox_execution::<&str>(SandboxMode::JobOnly, false, false, false, |_| {
+                Ok("unused")
+            })
+            .expect("job_only mode succeeds");
         assert!(matches!(job_only, SandboxExecution::JobOnly { note: None }));
     }
 }

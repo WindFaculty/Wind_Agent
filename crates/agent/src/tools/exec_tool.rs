@@ -73,7 +73,9 @@ impl Tool for RunCommand {
         static MANIFEST: std::sync::OnceLock<ToolManifest> = std::sync::OnceLock::new();
         MANIFEST.get_or_init(|| ToolManifest {
             name: "run_command".to_string(),
-            description: if exec::default_shell() == Shell::Bash {
+            description: if cfg!(not(windows)) {
+                "Run a build, test, git or probe command directly in the Linux guest shell (`/bin/bash`) as root inside the session workspace. Use it for work that must execute: `cargo test`, `pytest`, `go test`, `npm test`, `git status`/`git diff`, package installation, and reproduction scripts. Prefer native tools (`read_file`, `grep`, `glob`, `list_dir`, `search_symbol`) for reading and searching source. Only `bash` is supported; `pwsh` and `cmd` are rejected. Commands are non-interactive and run directly with root privileges without Windows sandbox or host-VM sync overhead. Set `timeout_s` for long suites (1-1800; default from settings). The first line of the result is always `exit code: N`. Never pipe a test runner through `tail`/`head` without `set -o pipefail` or `PIPESTATUS`. Output is capped (head+tail).".to_string()
+            } else if exec::default_shell() == Shell::Bash {
                 "Run a build, test, git or probe command in the workspace shell. Use it for work that must execute: `cargo test`, `pytest`, `go test`, `npm test`, `git status`/`git diff`, and reproduction scripts. Do NOT use it to read or search source when `read_file`, `grep`, `glob`, `list_dir` or `search_symbol` can answer. In a VM session every shell call pays a sync round-trip (measured ~10 s median overhead) while native tools run host-side (~0.2 s). It runs project tests and probes that native tools cannot execute, so execute the checks that matter here before finishing. Commands are non-interactive. Set `timeout_s` for long suites (1-1800; default from settings). The first line of the result is always `exit code: N`. Never pipe a test runner through `tail`/`head` without `set -o pipefail` or `PIPESTATUS`: a masked exit 0 is not a pass. Output is capped (head+tail); when truncated, narrow the command or redirect to a file and search it. Defaults to Git Bash; pass a direct command, do not wrap it in `bash -c`. Each call starts fresh. Bash requires one-time approval to run outside restricted (job_only). In a VM session this runs inside the session microVM as `/bin/sh` at `/tmp/work` (bash syntax; `pwsh`/`cmd` are rejected) with full guest access and needs no per-command approval. Paths under /tmp (outside /tmp/work) or /var/tmp in the VM are scratch files, never part of the change.".to_string()
             } else {
                 "Run a build, test, git or probe command in the workspace shell. Use it for work that must execute: `cargo test`, `pytest`, `go test`, `npm test`, `git status`/`git diff`, and reproduction scripts. Do NOT use it to read or search source when `read_file`, `grep`, `glob`, `list_dir` or `search_symbol` can answer. In a VM session every shell call pays a sync round-trip (measured ~10 s median overhead) while native tools run host-side (~0.2 s). It runs project tests and probes that native tools cannot execute, so execute the checks that matter here before finishing. Commands are non-interactive. Set `timeout_s` for long suites (1-1800; default from settings). The first line of the result is always `exit code: N`. Never pipe a test runner through `tail`/`head` without `set -o pipefail` or `PIPESTATUS`: a masked exit 0 is not a pass. Output is capped (head+tail); when truncated, narrow the command or redirect to a file and search it. Defaults to PowerShell; Git Bash is unavailable. Restricted by default; `network: true` requires approval. In a VM session this runs inside the session microVM as `/bin/sh` at `/tmp/work` (bash syntax; `pwsh`/`cmd` are rejected) with full guest access and needs no per-command approval. Paths under /tmp (outside /tmp/work) or /var/tmp in the VM are scratch files, never part of the change.".to_string()
@@ -106,6 +108,44 @@ impl Tool for RunCommand {
             // Plan/Spec vẫn chạy sau actions() như cũ; các ranh giới duyệt
             // còn lại (nhập ChangeSet, git push, tạo/xóa VM) nằm ở host.
             return Ok(vec![Action::Other]);
+        }
+        if ctx.session.is_guest_mode() {
+            match params.shell {
+                Some(CommandShell::Pwsh) => {
+                    return Err(
+                        "Runtime trong máy ảo Linux chỉ hỗ trợ shell bash; không hỗ trợ pwsh."
+                            .to_string(),
+                    );
+                }
+                Some(CommandShell::Cmd) => {
+                    return Err(
+                        "Runtime trong máy ảo Linux chỉ hỗ trợ shell bash; không hỗ trợ cmd."
+                            .to_string(),
+                    );
+                }
+                _ => {}
+            }
+            let (cwd, cwd_inside) = cwd_facts(ctx, params.cwd.as_deref())?;
+            let profile = ctx
+                .workspace
+                .profile()
+                .root()
+                .to_string_lossy()
+                .into_owned();
+            let root = ctx.workspace.display_root().to_string_lossy().into_owned();
+            let canonical_cwd = cwd.to_string_lossy().into_owned();
+            return Ok(vec![Action::RunCommand {
+                command_line: params.command,
+                shell: Shell::Bash,
+                cwd: PathFacts {
+                    inside_workspace: cwd_inside,
+                    is_secret: false,
+                    is_protected: is_protected_path(&canonical_cwd, &profile, &root),
+                },
+                workspace_root: CanonicalPath::new(&root),
+                secret_dirs: ctx.secret_dirs(),
+                network: params.network,
+            }]);
         }
         if shell == Shell::Bash {
             if exec::default_shell() != Shell::Bash {
@@ -149,7 +189,23 @@ impl Tool for RunCommand {
                 Ok(params) => params,
                 Err(error) => return ToolOutcome::error(format!("Tham số không hợp lệ: {error}")),
             };
-            let shell = params.effective_shell();
+            let shell = if ctx.session.is_guest_mode() {
+                match params.shell {
+                    Some(CommandShell::Pwsh) => {
+                        return ToolOutcome::error(
+                            "Runtime trong máy ảo Linux chỉ hỗ trợ shell bash; không hỗ trợ pwsh.",
+                        );
+                    }
+                    Some(CommandShell::Cmd) => {
+                        return ToolOutcome::error(
+                            "Runtime trong máy ảo Linux chỉ hỗ trợ shell bash; không hỗ trợ cmd.",
+                        );
+                    }
+                    _ => Shell::Bash,
+                }
+            } else {
+                params.effective_shell()
+            };
             if let Some(vm) = ctx.vm.clone() {
                 return execute_in_vm(ctx, vm, params).await;
             }
@@ -160,23 +216,25 @@ impl Tool for RunCommand {
             let cwd_display = cwd.to_string_lossy().into_owned();
             let command_line = params.command.clone();
             let mut spec = RunSpec::new(params.command, shell, cwd);
-            let mode = if shell == Shell::Bash {
-                if !ctx.bash_job_only_approved {
-                    return ToolOutcome::error(
-                        "Chưa duyệt chạy Git Bash ngoài sandbox restricted.",
-                    );
-                }
-                SandboxMode::JobOnly
-            } else {
-                windows_shell_mode(ctx, &command_line, shell, params.network)
-            };
-            spec.sandbox = Some(SandboxSpec {
-                profile_root: ctx.workspace.profile().root().to_path_buf(),
-                workspace_root: ctx.workspace.display_root().to_path_buf(),
-                mode,
-                network: params.network,
-                fail_restricted_for_test: false,
-            });
+            if !ctx.session.is_guest_mode() {
+                let mode = if shell == Shell::Bash {
+                    if !ctx.bash_job_only_approved {
+                        return ToolOutcome::error(
+                            "Chưa duyệt chạy Git Bash ngoài sandbox restricted.",
+                        );
+                    }
+                    SandboxMode::JobOnly
+                } else {
+                    windows_shell_mode(ctx, &command_line, shell, params.network)
+                };
+                spec.sandbox = Some(SandboxSpec {
+                    profile_root: ctx.workspace.profile().root().to_path_buf(),
+                    workspace_root: ctx.workspace.display_root().to_path_buf(),
+                    mode,
+                    network: params.network,
+                    fail_restricted_for_test: false,
+                });
+            }
             match params.timeout_s {
                 Some(seconds) => {
                     spec.timeout = std::time::Duration::from_secs(seconds.clamp(1, 1800))

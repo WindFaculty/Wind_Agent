@@ -998,16 +998,58 @@ mod imp {
 
 #[cfg(not(windows))]
 mod imp {
-    use std::{ffi::OsString, ffi::c_void, fs::File};
+    use std::ffi::{OsString, c_void};
+    use std::fs::File;
+    use std::process::{Child, Command, Stdio};
+    use std::sync::{Arc, Mutex};
+    use std::time::{Duration, Instant};
 
     use super::{CommandSpec, JobLimits};
     use crate::error::PlatformError;
 
-    pub struct Job;
+    #[cfg(unix)]
+    unsafe extern "C" {
+        fn kill(pid: std::ffi::c_int, sig: std::ffi::c_int) -> std::ffi::c_int;
+    }
 
-    /// Piped spawning is only implemented on Windows (DES-G3-032).
+    #[cfg(unix)]
+    const SIGKILL: std::ffi::c_int = 9;
+
+    #[cfg(unix)]
+    fn kill_process_group(pid: u32) {
+        if let Ok(raw_pid) = std::ffi::c_int::try_from(pid)
+            && raw_pid > 0
+        {
+            // Gửi SIGKILL tới cả process group (pgid == pid nhờ process_group(0))
+            // rồi tới chính tiến trình gốc để dọn sạch cây tiến trình con.
+            // SAFETY: lời gọi POSIX `kill` với pid dương hợp lệ.
+            unsafe {
+                let _ = kill(-raw_pid, SIGKILL);
+                let _ = kill(raw_pid, SIGKILL);
+            }
+        }
+    }
+
+    #[cfg(not(unix))]
+    fn kill_process_group(_pid: u32) {}
+
+    pub struct Job {
+        kill_on_close: bool,
+        pids: Arc<Mutex<Vec<u32>>>,
+    }
+
+    impl Drop for Job {
+        fn drop(&mut self) {
+            if self.kill_on_close {
+                let _ = self.terminate(1);
+            }
+        }
+    }
+
+    /// Tiến trình con với pipe stdin/stdout/stderr trên nền POSIX (Linux guest).
     pub struct ChildPipes {
         pub pid: u32,
+        child: Child,
         stdout: Option<File>,
         stderr: Option<File>,
         stdin: Option<File>,
@@ -1027,104 +1069,260 @@ mod imp {
         }
 
         pub fn try_wait(&mut self) -> Result<Option<u32>, PlatformError> {
-            Err(PlatformError::unsupported("GetExitCodeProcess"))
+            match self.child.try_wait() {
+                Ok(Some(status)) => Ok(Some(exit_status_code(status))),
+                Ok(None) => Ok(None),
+                Err(error) => Err(PlatformError::new("try_wait", None, error.to_string())),
+            }
         }
     }
 
+    fn exit_status_code(status: std::process::ExitStatus) -> u32 {
+        if let Some(code) = status.code() {
+            return code as u32;
+        }
+        #[cfg(unix)]
+        {
+            use std::os::unix::process::ExitStatusExt;
+            if let Some(signal) = status.signal() {
+                return (128 + signal) as u32;
+            }
+        }
+        1
+    }
+
     impl Job {
-        pub fn create(_limits: JobLimits) -> Result<Self, PlatformError> {
-            Ok(Self)
+        pub fn create(limits: JobLimits) -> Result<Self, PlatformError> {
+            Ok(Self {
+                kill_on_close: limits.kill_on_close,
+                pids: Arc::new(Mutex::new(Vec::new())),
+            })
         }
 
         pub fn assign_process_handle(&self, _process: *mut c_void) -> Result<(), PlatformError> {
             Ok(())
         }
 
-        pub fn assign_pid(&self, _pid: u32) -> Result<(), PlatformError> {
+        pub fn assign_pid(&self, pid: u32) -> Result<(), PlatformError> {
+            if let Ok(mut pids) = self.pids.lock()
+                && !pids.contains(&pid)
+            {
+                pids.push(pid);
+            }
             Ok(())
         }
 
         pub fn terminate(&self, _exit_code: u32) -> Result<(), PlatformError> {
+            let pids = self
+                .pids
+                .lock()
+                .map(|guard| guard.clone())
+                .unwrap_or_default();
+            for pid in pids {
+                kill_process_group(pid);
+            }
             Ok(())
         }
 
         pub fn set_process_memory_limit(&self, _bytes: u64) -> Result<(), PlatformError> {
-            Err(PlatformError::unsupported("SetInformationJobObject"))
+            // Giới hạn bộ nhớ trên Linux guest do cgroup của phiên đảm nhiệm (ADR-G7-004).
+            Ok(())
         }
 
         pub fn active_processes(&self) -> Result<u32, PlatformError> {
-            Ok(0)
+            let pids = self
+                .pids
+                .lock()
+                .map(|guard| guard.clone())
+                .unwrap_or_default();
+            let count = pids
+                .into_iter()
+                .filter(|&pid| is_process_alive(pid))
+                .count();
+            Ok(count as u32)
         }
 
-        pub fn is_member(&self, _pid: u32) -> Result<bool, PlatformError> {
-            Ok(false)
+        pub fn is_member(&self, pid: u32) -> Result<bool, PlatformError> {
+            let member = self
+                .pids
+                .lock()
+                .map(|guard| guard.contains(&pid))
+                .unwrap_or(false);
+            Ok(member)
         }
     }
 
     pub struct SpawnedProcess {
         pub pid: u32,
+        child: Mutex<Child>,
     }
 
     impl SpawnedProcess {
         pub fn try_wait(&self) -> Result<Option<u32>, PlatformError> {
-            Ok(None)
+            let mut child = self
+                .child
+                .lock()
+                .map_err(|_| PlatformError::new("try_wait", None, "mutex poisoned"))?;
+            match child.try_wait() {
+                Ok(Some(status)) => Ok(Some(exit_status_code(status))),
+                Ok(None) => Ok(None),
+                Err(error) => Err(PlatformError::new("try_wait", None, error.to_string())),
+            }
         }
 
         pub fn is_running(&self) -> bool {
-            false
+            matches!(self.try_wait(), Ok(None))
         }
 
         pub fn terminate(&self, _exit_code: u32) -> Result<(), PlatformError> {
+            kill_process_group(self.pid);
+            if let Ok(mut child) = self.child.lock() {
+                let _ = child.kill();
+                let _ = child.wait();
+            }
             Ok(())
         }
 
-        pub fn wait_timeout(&self, _timeout_ms: u32) -> Result<Option<u32>, PlatformError> {
-            Ok(None)
+        pub fn wait_timeout(&self, timeout_ms: u32) -> Result<Option<u32>, PlatformError> {
+            let deadline = Instant::now() + Duration::from_millis(u64::from(timeout_ms));
+            loop {
+                if let Some(code) = self.try_wait()? {
+                    return Ok(Some(code));
+                }
+                if Instant::now() >= deadline {
+                    return Ok(None);
+                }
+                std::thread::sleep(Duration::from_millis(10));
+            }
         }
+    }
+
+    fn build_command(spec: &CommandSpec, environment: Option<&[(OsString, OsString)]>) -> Command {
+        let mut command = Command::new(&spec.program);
+        command.args(&spec.args);
+        if let Some(directory) = &spec.current_dir {
+            command.current_dir(directory);
+        }
+        if let Some(vars) = environment {
+            command.env_clear();
+            for (key, value) in vars {
+                command.env(key, value);
+            }
+        }
+        #[cfg(unix)]
+        {
+            use std::os::unix::process::CommandExt;
+            command.process_group(0);
+        }
+        command
     }
 
     pub fn spawn_process_in_job(
         spec: &CommandSpec,
-        _job: &Job,
+        job: &Job,
     ) -> Result<SpawnedProcess, PlatformError> {
-        let pid = spawn_in_job(spec, _job)?;
-        Ok(SpawnedProcess { pid })
+        let mut command = build_command(spec, None);
+        let child = command
+            .spawn()
+            .map_err(|error| PlatformError::new("spawn", None, error.to_string()))?;
+        let pid = child.id();
+        let _ = job.assign_pid(pid);
+        Ok(SpawnedProcess {
+            pid,
+            child: Mutex::new(child),
+        })
     }
 
     pub fn descendant_pids(_root_pid: u32) -> Result<Vec<u32>, PlatformError> {
         Ok(Vec::new())
     }
 
-    pub fn spawn_in_job(spec: &CommandSpec, _job: &Job) -> Result<u32, PlatformError> {
-        let mut command = std::process::Command::new(&spec.program);
-        command.args(&spec.args);
-        if let Some(directory) = &spec.current_dir {
-            command.current_dir(directory);
-        }
+    pub fn spawn_in_job(spec: &CommandSpec, job: &Job) -> Result<u32, PlatformError> {
+        let mut command = build_command(spec, None);
         let child = command
             .spawn()
             .map_err(|error| PlatformError::new("spawn", None, error.to_string()))?;
-        Ok(child.id())
+        let pid = child.id();
+        let _ = job.assign_pid(pid);
+        Ok(pid)
+    }
+
+    fn spawn_piped_impl(
+        spec: &CommandSpec,
+        job: &Job,
+        environment: Option<&[(OsString, OsString)]>,
+        pipe_stdin: bool,
+    ) -> Result<ChildPipes, PlatformError> {
+        let mut command = build_command(spec, environment);
+        command
+            .stdin(if pipe_stdin {
+                Stdio::piped()
+            } else {
+                Stdio::null()
+            })
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped());
+        let mut child = command
+            .spawn()
+            .map_err(|error| PlatformError::new("spawn_piped", None, error.to_string()))?;
+        let pid = child.id();
+        let _ = job.assign_pid(pid);
+        #[cfg(unix)]
+        let (stdout, stderr, stdin) = {
+            use std::os::unix::io::OwnedFd;
+            (
+                child.stdout.take().map(|s| File::from(OwnedFd::from(s))),
+                child.stderr.take().map(|s| File::from(OwnedFd::from(s))),
+                child.stdin.take().map(|s| File::from(OwnedFd::from(s))),
+            )
+        };
+        #[cfg(not(unix))]
+        let (stdout, stderr, stdin) = (None, None, None);
+        Ok(ChildPipes {
+            pid,
+            child,
+            stdout,
+            stderr,
+            stdin,
+        })
     }
 
     pub fn spawn_in_job_piped(
-        _spec: &CommandSpec,
-        _job: &Job,
-        _environment: Option<&[(OsString, OsString)]>,
+        spec: &CommandSpec,
+        job: &Job,
+        environment: Option<&[(OsString, OsString)]>,
     ) -> Result<ChildPipes, PlatformError> {
-        Err(PlatformError::unsupported("spawn_in_job_piped"))
+        spawn_piped_impl(spec, job, environment, false)
     }
 
     pub fn spawn_in_job_piped_stdin(
-        _spec: &CommandSpec,
-        _job: &Job,
-        _environment: Option<&[(OsString, OsString)]>,
+        spec: &CommandSpec,
+        job: &Job,
+        environment: Option<&[(OsString, OsString)]>,
     ) -> Result<ChildPipes, PlatformError> {
-        Err(PlatformError::unsupported("spawn_in_job_piped_stdin"))
+        spawn_piped_impl(spec, job, environment, true)
     }
 
-    pub fn is_process_alive(_pid: u32) -> bool {
-        false
+    pub fn is_process_alive(pid: u32) -> bool {
+        #[cfg(unix)]
+        {
+            if let Ok(raw_pid) = std::ffi::c_int::try_from(pid)
+                && raw_pid > 0
+            {
+                // SAFETY: `kill(pid, 0)` chỉ kiểm tra sự tồn tại của tiến trình.
+                let rc = unsafe { kill(raw_pid, 0) };
+                if rc == 0 {
+                    return true;
+                }
+                return std::io::Error::last_os_error().raw_os_error() == Some(1);
+            }
+            false
+        }
+        #[cfg(not(unix))]
+        {
+            let _ = pid;
+            false
+        }
     }
 }
 

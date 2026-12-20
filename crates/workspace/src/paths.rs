@@ -227,7 +227,7 @@ fn normalize_absolute(path: &Path) -> PathBuf {
         out.push(prefix);
     }
     if rooted {
-        out.push(Path::new("\\"));
+        out.push(Component::RootDir.as_os_str());
     }
     for name in stack {
         out.push(name);
@@ -312,12 +312,19 @@ fn check_alternate_data_stream(input: &str) -> Result<(), String> {
     Ok(())
 }
 
-/// Case-insensitive component-wise prefix comparison.
+/// Component-wise comparison: case-insensitive on Windows, exact on POSIX.
 fn component_eq(left: Component<'_>, right: Component<'_>) -> bool {
-    left.as_os_str()
-        .to_string_lossy()
-        .to_lowercase()
-        .eq(&right.as_os_str().to_string_lossy().to_lowercase())
+    #[cfg(windows)]
+    {
+        left.as_os_str()
+            .to_string_lossy()
+            .to_lowercase()
+            .eq(&right.as_os_str().to_string_lossy().to_lowercase())
+    }
+    #[cfg(not(windows))]
+    {
+        left.as_os_str() == right.as_os_str()
+    }
 }
 
 /// Case-insensitive equality of two absolute paths.
