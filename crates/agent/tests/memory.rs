@@ -9,7 +9,8 @@ use tokio_util::sync::CancellationToken;
 use windagent_agent::Item;
 use windagent_agent::context::estimate_tokens;
 use windagent_agent::memory::{
-    ExtractionOutcome, ScopeExtractionLocks, add_entry, build_prompt_memory_segment_from_dirs,
+    ExtractionOutcome, MAX_INJECTED_MEMORY_TOKENS, ScopeExtractionLocks, add_entry,
+    build_prompt_memory_segment_from_dirs, build_prompt_memory_segment_relevant_from_dirs,
     delete_entry, extract_session_memories, has_new_user_messages, list_scope_entries,
     scope_memory_dir, undo_batch, update_entry,
 };
@@ -590,6 +591,84 @@ async fn prompt_budget_enforces_2500_cap_split_and_unused_budget_transfer() {
     assert!(
         sys.contains("Workspace convention: snake_case only."),
         "system prompt missing injected memory: {sys}"
+    );
+}
+
+#[test]
+fn memory_relevance_filters_blocks_falls_back_and_respects_budget() {
+    let dir = tempfile::tempdir().expect("temp dir");
+    let user_dir = dir.path().join("user");
+    let ws_dir = dir.path().join("workspace");
+    std::fs::create_dir_all(&user_dir).expect("user dir");
+    std::fs::create_dir_all(&ws_dir).expect("ws dir");
+
+    // Rendered MEMORY.md: các entry `- ` liền nhau, không dòng trống.
+    add_entry(
+        &ws_dir,
+        MemoryScope::Workspace,
+        "Dùng cargo test --locked trước khi commit.",
+        None,
+        MemorySource::User,
+        false,
+    )
+    .expect("entry 1");
+    add_entry(
+        &ws_dir,
+        MemoryScope::Workspace,
+        "Luôn viết commit message bằng tiếng Anh.",
+        None,
+        MemorySource::User,
+        false,
+    )
+    .expect("entry 2");
+
+    let relevant = build_prompt_memory_segment_relevant_from_dirs(
+        &user_dir,
+        &ws_dir,
+        "Sửa lỗi cargo test bị fail",
+    )
+    .expect("relevant segment");
+    assert!(relevant.contains("cargo test --locked"), "{relevant}");
+    assert!(!relevant.contains("commit message"), "{relevant}");
+
+    // Cờ tắt (hàm cũ) vẫn tiêm cả hai entry như cũ.
+    let full = build_prompt_memory_segment_from_dirs(&user_dir, &ws_dir).expect("full segment");
+    assert!(full.contains("cargo test --locked"));
+    assert!(full.contains("commit message"));
+
+    // Query rỗng → fallback bản đầy đủ.
+    assert_eq!(
+        build_prompt_memory_segment_relevant_from_dirs(&user_dir, &ws_dir, "   "),
+        Some(full.clone())
+    );
+    // Không khối nào khớp → None (không tiêm memory).
+    assert_eq!(
+        build_prompt_memory_segment_relevant_from_dirs(&user_dir, &ws_dir, "zzzqqq"),
+        None
+    );
+
+    // Điểm cao lên trước: khối khớp 2 từ xếp trước khối khớp 1 từ.
+    std::fs::write(
+        ws_dir.join("MEMORY.md"),
+        "- chỉ có alpha trong khối này.\n- có cả alpha và beta trong khối này.\n",
+    )
+    .expect("write ordered md");
+    let ordered = build_prompt_memory_segment_relevant_from_dirs(&user_dir, &ws_dir, "alpha beta")
+        .expect("ordered segment");
+    let alpha_pos = ordered.find("chỉ có alpha").expect("alpha block");
+    let both_pos = ordered.find("có cả alpha và beta").expect("both block");
+    assert!(both_pos < alpha_pos, "{ordered}");
+
+    // Tôn trọng ngân sách token: nhiều khối khớp vẫn bị cắt ≤ 2,500 token.
+    let big = "- budgetkeyword ".repeat(2_000);
+    std::fs::write(ws_dir.join("MEMORY.md"), big).expect("write big md");
+    let capped =
+        build_prompt_memory_segment_relevant_from_dirs(&user_dir, &ws_dir, "budgetkeyword")
+            .expect("capped segment");
+    assert!(
+        estimate_tokens(capped.len() as u64) <= MAX_INJECTED_MEMORY_TOKENS,
+        "relevant memory exceeded budget: {}",
+        estimate_tokens(capped.len() as u64)
     );
 }
 

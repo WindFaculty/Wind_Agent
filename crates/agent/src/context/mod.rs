@@ -171,6 +171,14 @@ pub struct ContextPolicy {
     /// CT1: bỏ `### Task` khỏi pinned suffix autonomous khi task gốc vẫn
     /// đang hiển thị trong history. Mặc định bật.
     pub dedupe_pinned: bool,
+    /// CT3a: catalog skill chỉ ghi tên + câu đầu của description; nạp đầy
+    /// đủ qua `activate_skill`. Mặc định tắt.
+    pub lazy_skills_catalog: bool,
+    /// CT3a: bỏ repo map khỏi system prompt khi history đã có tool call
+    /// `repo_map`. Mặc định tắt.
+    pub repo_map_on_demand: bool,
+    /// CT3a: chỉ tiêm các khối memory liên quan tới task của phiên. Mặc định tắt.
+    pub memory_relevance: bool,
 }
 
 impl Default for ContextPolicy {
@@ -190,6 +198,9 @@ impl Default for ContextPolicy {
             max_company_context_bytes: DEFAULT_MAX_COMPANY_CONTEXT_BYTES,
             dedupe_run_errors: true,
             dedupe_pinned: true,
+            lazy_skills_catalog: false,
+            repo_map_on_demand: false,
+            memory_relevance: false,
         }
     }
 }
@@ -209,6 +220,9 @@ pub const CONTEXT_MAX_COMPANY_CONTEXT_BYTES_ENV: &str =
     "WINDAGENT_CONTEXT_MAX_COMPANY_CONTEXT_BYTES";
 pub const CONTEXT_DEDUPE_RUN_ERRORS_ENV: &str = "WINDAGENT_CONTEXT_DEDUPE_RUN_ERRORS";
 pub const CONTEXT_DEDUPE_PINNED_ENV: &str = "WINDAGENT_CONTEXT_DEDUPE_PINNED";
+pub const CONTEXT_LAZY_SKILLS_CATALOG_ENV: &str = "WINDAGENT_CONTEXT_LAZY_SKILLS_CATALOG";
+pub const CONTEXT_REPO_MAP_ON_DEMAND_ENV: &str = "WINDAGENT_CONTEXT_REPO_MAP_ON_DEMAND";
+pub const CONTEXT_MEMORY_RELEVANCE_ENV: &str = "WINDAGENT_CONTEXT_MEMORY_RELEVANCE";
 
 fn env_flag(raw: &str) -> Option<bool> {
     match raw.trim().to_ascii_lowercase().as_str() {
@@ -241,6 +255,23 @@ fn overlay_policy_env(policy: &mut ContextPolicy, get: impl Fn(&str) -> Option<S
         && let Some(flag) = env_flag(&raw)
     {
         policy.dedupe_pinned = flag;
+    }
+    for (name, slot) in [
+        (
+            CONTEXT_LAZY_SKILLS_CATALOG_ENV,
+            &mut policy.lazy_skills_catalog,
+        ),
+        (
+            CONTEXT_REPO_MAP_ON_DEMAND_ENV,
+            &mut policy.repo_map_on_demand,
+        ),
+        (CONTEXT_MEMORY_RELEVANCE_ENV, &mut policy.memory_relevance),
+    ] {
+        if let Some(raw) = get(name)
+            && let Some(flag) = env_flag(&raw)
+        {
+            *slot = flag;
+        }
     }
 }
 
@@ -350,6 +381,9 @@ impl ContextPolicy {
             max_company_context_bytes: DEFAULT_MAX_COMPANY_CONTEXT_BYTES,
             dedupe_run_errors: true,
             dedupe_pinned: true,
+            lazy_skills_catalog: false,
+            repo_map_on_demand: false,
+            memory_relevance: false,
         };
         let thresholds = Thresholds::for_policy(window, Some(&policy));
         policy.prepare = Some(thresholds.prepare);
@@ -2999,6 +3033,9 @@ mod spec_tests {
             max_company_context_bytes: DEFAULT_MAX_COMPANY_CONTEXT_BYTES,
             dedupe_run_errors: true,
             dedupe_pinned: true,
+            lazy_skills_catalog: false,
+            repo_map_on_demand: false,
+            memory_relevance: false,
         }
     }
 
@@ -3189,6 +3226,51 @@ mod spec_tests {
         let invalid = |name: &str| match name {
             "WINDAGENT_CONTEXT_MAX_NOTE_BYTES" => Some("not-a-number".to_string()),
             "WINDAGENT_CONTEXT_DEDUPE_PINNED" => Some("maybe".to_string()),
+            _ => None,
+        };
+        let mut untouched = resolved;
+        overlay_policy_env(&mut untouched, invalid);
+        assert_eq!(untouched, resolved);
+    }
+
+    #[test]
+    fn ct3a_lazy_flags_default_off_and_env_overrides_the_policy() {
+        let defaults = ContextPolicy::default();
+        assert!(!defaults.lazy_skills_catalog);
+        assert!(!defaults.repo_map_on_demand);
+        assert!(!defaults.memory_relevance);
+        let resolved = ContextPolicy::from_settings(None, SessionMode::Autonomous, 1_048_576);
+        assert!(!resolved.lazy_skills_catalog);
+        assert!(!resolved.repo_map_on_demand);
+        assert!(!resolved.memory_relevance);
+
+        let get = |name: &str| match name {
+            "WINDAGENT_CONTEXT_LAZY_SKILLS_CATALOG" => Some("true".to_string()),
+            "WINDAGENT_CONTEXT_REPO_MAP_ON_DEMAND" => Some("1".to_string()),
+            "WINDAGENT_CONTEXT_MEMORY_RELEVANCE" => Some("on".to_string()),
+            _ => None,
+        };
+        let mut policy = resolved;
+        overlay_policy_env(&mut policy, get);
+        assert!(policy.lazy_skills_catalog);
+        assert!(policy.repo_map_on_demand);
+        assert!(policy.memory_relevance);
+
+        let off = |name: &str| match name {
+            "WINDAGENT_CONTEXT_LAZY_SKILLS_CATALOG" => Some("0".to_string()),
+            "WINDAGENT_CONTEXT_REPO_MAP_ON_DEMAND" => Some("no".to_string()),
+            "WINDAGENT_CONTEXT_MEMORY_RELEVANCE" => Some("off".to_string()),
+            _ => None,
+        };
+        overlay_policy_env(&mut policy, off);
+        assert!(!policy.lazy_skills_catalog);
+        assert!(!policy.repo_map_on_demand);
+        assert!(!policy.memory_relevance);
+
+        let invalid = |name: &str| match name {
+            "WINDAGENT_CONTEXT_LAZY_SKILLS_CATALOG" => Some("maybe".to_string()),
+            "WINDAGENT_CONTEXT_REPO_MAP_ON_DEMAND" => Some("2".to_string()),
+            "WINDAGENT_CONTEXT_MEMORY_RELEVANCE" => Some("".to_string()),
             _ => None,
         };
         let mut untouched = resolved;
