@@ -932,7 +932,7 @@ pub fn replay_events(
             _ => {}
         }
     }
-    let thresholds = Thresholds::for_policy(config.context_window, Some(&replay.policy));
+    let thresholds = crate::context::policy_thresholds(&replay.policy);
     let summary = summarize(&replay.calls, config.context_window, thresholds);
     SessionReport {
         file: file.to_string(),

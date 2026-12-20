@@ -1796,7 +1796,7 @@ fn read_file_path(arguments: &str) -> Option<String> {
 
 /// Ngưỡng của policy đã resolve; chính sách thô (chưa resolve số) rơi về mặc
 /// định autonomous cùng profile.
-fn policy_thresholds(policy: &ContextPolicy) -> Thresholds {
+pub(crate) fn policy_thresholds(policy: &ContextPolicy) -> Thresholds {
     Thresholds {
         prepare: policy.prepare.unwrap_or(AUTONOMOUS_PREPARE_TOKENS),
         compact: policy.compact.unwrap_or(AUTONOMOUS_COMPACT_TOKENS),
