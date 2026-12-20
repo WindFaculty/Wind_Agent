@@ -340,8 +340,13 @@ fn configure(
                 },
                 policy: None,
             };
-            // Mặc định runtime-host: 2 lần thử, không retry budget, chuỗi rỗng.
-            (base.with_max_attempts(2), Some(routing))
+            // Mặc định runtime-host: 2 lần thử, không retry budget, chuỗi rỗng,
+            // first-byte timeout 35 s.
+            (
+                base.with_max_attempts(2)
+                    .with_first_byte_timeout(Duration::from_secs(35)),
+                Some(routing),
+            )
         }
     }
 }
