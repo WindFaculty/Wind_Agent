@@ -8,8 +8,9 @@ use common::{TempDir, collect, start_mock, text_of};
 use serde_json::{Value, json};
 use tokio_util::sync::CancellationToken;
 use windagent_gateway::{
-    BudgetLedger, Gateway, GatewayConfig, GatewayError, MemoryBudgetLedger, MemoryCredentials,
-    ModelEvent, ModelRequest, NoopUsageSink, RerouteCause, SpendScope, ToolChoice,
+    BudgetLedger, Gateway, GatewayConfig, GatewayError, GatewayPolicy, MemoryBudgetLedger,
+    MemoryCredentials, ModelEvent, ModelRequest, NoopUsageSink, RerouteCause, SpendScope,
+    ToolChoice,
 };
 use windagent_protocol::v3::{
     BreakerSettings, Budget, BudgetPeriod, BudgetScope, CallId, ModelId, ModelRef, ProviderId,
@@ -1371,6 +1372,63 @@ async fn auth_quarantine_returns_auth_when_no_alternative_and_model_breaker_stay
         Some(windagent_protocol::v3::HealthState::Healthy),
         "Auth must never open the model breaker"
     );
+}
+
+#[tokio::test(start_paused = true)]
+async fn policy_short_auth_quarantine_cooldown_recovers_before_default() {
+    let a = start_mock().await;
+    let catalog = json!({
+        "providers": [
+            { "id": "paid", "name": "Paid", "protocol": "openai_chat", "base_url": format!("{}/chat/401-then-text", a.base_url), "auth": "bearer" }
+        ],
+        "models": [
+            { "provider_id": "paid", "model_id": "paid-model", "display_name": "Paid", "context_window": 100000, "supports_tools": true, "price": { "input_usd_per_mtok": "1", "output_usd_per_mtok": "2" } }
+        ]
+    });
+    let temp = TempDir::new();
+    let path = temp.path.join("catalog").join("models.user.json");
+    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+    std::fs::write(&path, catalog.to_string()).unwrap();
+    let keys = Arc::new(MemoryCredentials::new());
+    keys.insert(&ProviderId::from("paid"), "key");
+    let gateway = Gateway::new(
+        GatewayConfig::new(path, windagent_protocol::Profile::Dev)
+            .with_idle_timeout(Duration::from_secs(1))
+            .with_routing(Some(RoutingSettings {
+                free_first: true,
+                fallback_chain: Vec::new(),
+                breaker: BreakerSettings {
+                    failures: SafeU64::new(5),
+                    window_s: SafeU64::new(1),
+                    cooldown_s: SafeU64::new(1),
+                },
+            }))
+            .with_policy(GatewayPolicy {
+                auth_quarantine_cooldown: Duration::from_secs(5),
+                ..GatewayPolicy::default()
+            }),
+        keys,
+        Arc::new(NoopUsageSink),
+    )
+    .expect("gateway");
+    let (_, error) = collect(gateway.stream(
+        request(model_ref("paid", "paid-model"), false),
+        CancellationToken::new(),
+    ))
+    .await;
+    assert_eq!(error, Some(GatewayError::Auth));
+    assert_eq!(a.mock.request_count(), 1);
+
+    tokio::time::advance(Duration::from_secs(6)).await;
+
+    let (events, error) = collect(gateway.stream(
+        request(model_ref("paid", "paid-model"), false),
+        CancellationToken::new(),
+    ))
+    .await;
+    assert!(error.is_none(), "{error:?}");
+    assert_eq!(text_of(&events), "tok0 tok1 tok2 tok3 tok4 ");
+    assert_eq!(a.mock.request_count(), 2);
 }
 
 #[tokio::test(start_paused = true)]

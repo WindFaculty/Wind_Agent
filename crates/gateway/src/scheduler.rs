@@ -64,8 +64,6 @@ const DEFAULT_BREAKER_FAILURES: u32 = 5;
 const DEFAULT_BREAKER_WINDOW: Duration = Duration::from_secs(60);
 const DEFAULT_BREAKER_COOLDOWN: Duration = Duration::from_secs(60);
 const CONSECUTIVE_TIMEOUTS: u32 = 3;
-const AUTH_QUARANTINE_COOLDOWN: Duration = Duration::from_secs(300);
-const MAX_DERIVED_CANDIDATES: usize = 8;
 const DEFAULT_MAX_OUTPUT_TOKENS: u64 = 4096;
 const PROBE_TIMEOUT: Duration = Duration::from_secs(10);
 const EXA_PROBE_BASE: &str = "https://api.exa.ai";
@@ -137,6 +135,45 @@ impl UsageSink for NoopUsageSink {
     fn record(&self, _record: UsageRecord) {}
 }
 
+/// Typed gateway policy. Defaults equal the previous constants, so behavior
+/// with `GatewayPolicy::default()` is unchanged.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct GatewayPolicy {
+    pub auth_quarantine_cooldown: Duration,
+    pub quota_quarantine_cooldown: Duration,
+    pub max_derived_candidates: usize,
+    pub all_blocked_wait: Duration,
+    pub adaptive_pacing: bool,
+    pub max_inflight_per_provider: usize,
+    pub quality_guard: bool,
+}
+
+impl Default for GatewayPolicy {
+    fn default() -> Self {
+        Self {
+            auth_quarantine_cooldown: Duration::from_secs(300),
+            quota_quarantine_cooldown: Duration::from_secs(60),
+            max_derived_candidates: 8,
+            all_blocked_wait: Duration::ZERO,
+            adaptive_pacing: false,
+            max_inflight_per_provider: 0,
+            quality_guard: false,
+        }
+    }
+}
+
+impl GatewayPolicy {
+    /// Kẹp giá trị về miền hợp lệ: cooldown > 0 và `max_derived_candidates >= 1`.
+    #[must_use]
+    pub fn validated(mut self) -> Self {
+        self.auth_quarantine_cooldown = self.auth_quarantine_cooldown.max(Duration::from_millis(1));
+        self.quota_quarantine_cooldown =
+            self.quota_quarantine_cooldown.max(Duration::from_millis(1));
+        self.max_derived_candidates = self.max_derived_candidates.max(1);
+        self
+    }
+}
+
 #[derive(Clone)]
 pub struct GatewayConfig {
     pub catalog_path: PathBuf,
@@ -176,6 +213,7 @@ pub struct GatewayConfig {
     /// Cho phép `http://` không phải loopback (chỉ dùng cho guest-runtime gọi
     /// lease loopback của host qua địa chỉ cổng ảo `10.0.0.1`). Mặc định `false`.
     pub allow_insecure_http: bool,
+    pub policy: GatewayPolicy,
 }
 
 impl GatewayConfig {
@@ -203,12 +241,19 @@ impl GatewayConfig {
             probe_gpu: true,
             probe_bases: HashMap::new(),
             allow_insecure_http: false,
+            policy: GatewayPolicy::default(),
         }
     }
 
     #[must_use]
     pub fn with_allow_insecure_http(mut self, allow: bool) -> Self {
         self.allow_insecure_http = allow;
+        self
+    }
+
+    #[must_use]
+    pub fn with_policy(mut self, policy: GatewayPolicy) -> Self {
+        self.policy = policy.validated();
         self
     }
 
@@ -324,6 +369,7 @@ impl std::fmt::Debug for GatewayConfig {
             .field("retry_budget", &self.retry_budget)
             .field("routing", &self.routing)
             .field("budgets", &self.budgets)
+            .field("policy", &self.policy)
             .finish_non_exhaustive()
     }
 }
@@ -377,6 +423,7 @@ struct Inner {
     probe_gpu: bool,
     probe_bases: HashMap<String, String>,
     allow_insecure_http: bool,
+    policy: GatewayPolicy,
 }
 
 #[derive(Debug, Clone)]
@@ -475,6 +522,7 @@ impl Gateway {
                 probe_gpu: config.probe_gpu,
                 probe_bases: config.probe_bases,
                 allow_insecure_http: config.allow_insecure_http,
+                policy: config.policy.validated(),
             }),
         })
     }
@@ -529,6 +577,7 @@ impl Gateway {
                 probe_gpu: false,
                 probe_bases: HashMap::new(),
                 allow_insecure_http,
+                policy: GatewayPolicy::default(),
             }),
         }
     }
@@ -2470,7 +2519,7 @@ impl Inner {
         let (references, limit) = if routing.fallback_chain.is_empty() {
             (
                 self.derived_failover_references(req, requested),
-                Some(MAX_DERIVED_CANDIDATES),
+                Some(self.policy.max_derived_candidates),
             )
         } else {
             (routing.fallback_chain.clone(), None)
@@ -2840,8 +2889,8 @@ impl Inner {
         entry.error = Some(error.clone());
         if error.is_immediate_provider_quarantine() {
             let cooldown = match error {
-                GatewayError::Auth => routing.cooldown.max(AUTH_QUARANTINE_COOLDOWN),
-                _ => routing.cooldown.max(Duration::from_secs(60)),
+                GatewayError::Auth => routing.cooldown.max(self.policy.auth_quarantine_cooldown),
+                _ => routing.cooldown.max(self.policy.quota_quarantine_cooldown),
             };
             entry.breaker.force_open(now, cooldown);
         } else {
@@ -3812,6 +3861,35 @@ mod tests {
         for _ in 0..routing.failures {
             breaker.failure(false, false, now, routing);
         }
+    }
+
+    #[test]
+    fn gateway_policy_defaults_match_previous_constants() {
+        let policy = GatewayPolicy::default();
+        assert_eq!(policy.auth_quarantine_cooldown, Duration::from_secs(300));
+        assert_eq!(policy.quota_quarantine_cooldown, Duration::from_secs(60));
+        assert_eq!(policy.max_derived_candidates, 8);
+        assert_eq!(policy.all_blocked_wait, Duration::ZERO);
+        assert!(!policy.adaptive_pacing);
+        assert_eq!(policy.max_inflight_per_provider, 0);
+        assert!(!policy.quality_guard);
+    }
+
+    #[test]
+    fn gateway_config_records_custom_policy_and_clamps_invalid_values() {
+        let config = GatewayConfig::new("catalog.json", Profile::Dev);
+        assert_eq!(config.policy, GatewayPolicy::default());
+        let custom = GatewayPolicy {
+            auth_quarantine_cooldown: Duration::from_secs(5),
+            max_derived_candidates: 0,
+            ..GatewayPolicy::default()
+        };
+        let config = config.with_policy(custom);
+        assert_eq!(
+            config.policy.auth_quarantine_cooldown,
+            Duration::from_secs(5)
+        );
+        assert_eq!(config.policy.max_derived_candidates, 1);
     }
 
     #[test]
