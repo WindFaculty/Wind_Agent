@@ -77,10 +77,11 @@ pub use audit::{AuditKind, AuditLog, AuditRecord};
 pub use budget::BudgetLedger;
 pub use cas::{ObjectMeta, ObjectStore, Sha256Hex};
 pub use eventlog::{
-    BatchWriter, Compaction, CompactionStarted, EventRecord, ItemCompleted, ItemDelta, LogRead,
-    ModelCallStarted, ModelChanged, PermissionRequested, PermissionResolved, RawEvent, SessionKind,
-    StoredEvent, TodoUpdated, ToolCallRecorded, ToolCallUpdated, UserMessage, append_batch,
-    coalesce_item_deltas, now_ms, read_log, repair_tail,
+    BatchWriter, Compaction, CompactionStarted, ContextBreakdown, ContextMeasure, EventRecord,
+    ItemCompleted, ItemDelta, LogRead, ModelCallStarted, ModelChanged, PermissionRequested,
+    PermissionResolved, RawEvent, SessionKind, StoredEvent, TodoUpdated, ToolCallRecorded,
+    ToolCallUpdated, ToolMeasure, UserMessage, append_batch, coalesce_item_deltas, now_ms,
+    read_log, repair_tail,
 };
 pub use index::{
     ChangeSetRow, IndexReader, IndexWriter, ItemRow, ModelCallRow, RebuildJob, RebuildProgress,

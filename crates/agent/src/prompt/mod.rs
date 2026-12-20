@@ -238,6 +238,8 @@ pub fn model_adaptation(model_id: &str) -> Option<&'static str> {
         .then_some(MODEL_ADAPTATION_MUSE_EMBER)
 }
 
+type PromptSegment = (&'static str, String);
+
 /// Ảnh chụp system prompt của một lượt (M4 P1.3, A1 §3.7): mọi đoạn volatile
 /// (hướng dẫn workspace, memory, skills catalog, repo map) được đọc đúng một
 /// lần ở đầu lượt và dùng lại cho mọi step, để tiền tố prompt cache không
@@ -286,16 +288,11 @@ impl PromptSnapshot {
         system
     }
 
-    /// Ghép các đoạn thành system prompt, áp ngân sách khi có: đoạn ưu tiên
-    /// thấp nhất bị bỏ trước theo thứ tự repo_map → skills_catalog → memory,
-    /// mỗi đoạn bị bỏ để lại một footer nêu tên và số byte vượt ngân sách
-    /// (A1 §3.7). Core, mode instructions và model adaptation không bao giờ bị
-    /// bỏ; nếu riêng chúng vượt ngân sách thì đầu ra vẫn vượt (không cắt chữ
-    /// hệ thống một cách âm thầm).
-    #[must_use]
-    pub fn compose(&self) -> String {
+    /// Các đoạn system đã áp ngân sách và footer lược đoạn, tách riêng để
+    /// [`Self::compose`] và [`Self::component_bytes`] dùng chung một logic.
+    fn compose_parts(&self) -> (Vec<PromptSegment>, Vec<PromptSegment>) {
         let autonomous = autonomous_instructions(self.mode).is_some();
-        let mut segments: Vec<(&'static str, String)> = vec![("core", self.core_text())];
+        let mut segments: Vec<PromptSegment> = vec![("core", self.core_text())];
         let mut push_segment = |name: &'static str, value: Option<&str>| {
             if let Some(value) = value.map(str::trim).filter(|value| !value.is_empty()) {
                 segments.push((name, value.to_string()));
@@ -328,7 +325,7 @@ impl PromptSnapshot {
             push_segment("model_adaptation", model_adaptation(&self.model_id));
         }
 
-        let mut footers: Vec<String> = Vec::new();
+        let mut footers: Vec<PromptSegment> = Vec::new();
         if let Some(budget) = self.system_budget_bytes {
             // Đoạn bỏ được xếp theo độ ưu tiên thấp → cao; adaptation được giữ
             // vì nó là hướng dẫn hành vi cho model yếu, repo map lấy lại được
@@ -337,7 +334,7 @@ impl PromptSnapshot {
             loop {
                 let joined_len = segments.iter().map(|(_, text)| text.len()).sum::<usize>()
                     + 2 * segments.len().saturating_sub(1);
-                let footers_len: usize = footers.iter().map(|footer| footer.len() + 2).sum();
+                let footers_len: usize = footers.iter().map(|(_, footer)| footer.len() + 2).sum();
                 let total = joined_len + footers_len;
                 if total <= budget as usize {
                     break;
@@ -350,24 +347,85 @@ impl PromptSnapshot {
                     break;
                 };
                 let over = total - budget as usize;
-                footers.push(format!(
-                    "[system segment omitted: {name} ({over} B over budget); \
-                     raise context.system_budget_bytes or shorten AGENTS.md]"
+                footers.push((
+                    name,
+                    format!(
+                        "[system segment omitted: {name} ({over} B over budget); \
+                         raise context.system_budget_bytes or shorten AGENTS.md]"
+                    ),
                 ));
                 segments.retain(|(segment, _)| *segment != name);
             }
         }
+        (segments, footers)
+    }
 
+    /// Ghép các đoạn thành system prompt, áp ngân sách khi có: đoạn ưu tiên
+    /// thấp nhất bị bỏ trước theo thứ tự repo_map → skills_catalog → memory,
+    /// mỗi đoạn bị bỏ để lại một footer nêu tên và số byte vượt ngân sách
+    /// (A1 §3.7). Core, mode instructions và model adaptation không bao giờ bị
+    /// bỏ; nếu riêng chúng vượt ngân sách thì đầu ra vẫn vượt (không cắt chữ
+    /// hệ thống một cách âm thầm).
+    #[must_use]
+    pub fn compose(&self) -> String {
+        let (segments, footers) = self.compose_parts();
         let mut system = segments
             .iter()
             .map(|(_, text)| text.as_str())
             .collect::<Vec<_>>()
             .join("\n\n");
-        for footer in &footers {
+        for (_, footer) in &footers {
             system.push_str("\n\n");
             system.push_str(footer);
         }
         system
+    }
+
+    /// Byte của từng đoạn system trong [`Self::compose`], kể cả dấu phân cách
+    /// "\n\n" và footer lược đoạn (footer tính cho đúng đoạn bị lược), để tổng
+    /// khớp đúng `compose().len()`. Mọi khoá cố định luôn có mặt, kể cả 0 byte;
+    /// `compaction_summary` ở đây luôn 0 vì đoạn nén không thuộc snapshot.
+    #[must_use]
+    pub fn component_bytes(&self) -> std::collections::BTreeMap<String, u64> {
+        let (segments, footers) = self.compose_parts();
+        let mut map: std::collections::BTreeMap<String, u64> = [
+            "system_core",
+            "workspace_instructions",
+            "company_context",
+            "memory",
+            "skills_catalog",
+            "mode_instructions",
+            "repo_map",
+            "model_adaptation",
+            "compaction_summary",
+        ]
+        .into_iter()
+        .map(|name| (name.to_string(), 0u64))
+        .collect();
+        let mut add = |name: &str, bytes: usize| {
+            *map.entry(name.to_string()).or_insert(0) += bytes as u64;
+        };
+        let segment_count = segments.len();
+        for (index, (name, text)) in segments.iter().enumerate() {
+            // "\n\n" nối giữa các đoạn (đoạn cuối không có dấu nối này).
+            let separator = if index + 1 < segment_count { 2 } else { 0 };
+            if *name == "core" {
+                const PREFIX: &str = "\n\n## Hướng dẫn riêng của workspace\n\n";
+                if let Some(pos) = text.find(PREFIX) {
+                    add("system_core", pos);
+                    add("workspace_instructions", text.len() - pos + separator);
+                } else {
+                    add("system_core", text.len() + separator);
+                }
+            } else {
+                add(name, text.len() + separator);
+            }
+        }
+        for (name, footer) in &footers {
+            // Mỗi footer đứng sau "\n\n".
+            add(name, footer.len() + 2);
+        }
+        map
     }
 }
 
@@ -704,6 +762,42 @@ mod tests {
             autonomous_instructions(SessionMode::Autonomous),
             Some(AUTONOMOUS_INSTRUCTIONS)
         );
+    }
+
+    #[test]
+    fn component_bytes_match_compose_length() {
+        let fixed = [
+            "system_core",
+            "workspace_instructions",
+            "company_context",
+            "memory",
+            "skills_catalog",
+            "mode_instructions",
+            "repo_map",
+            "model_adaptation",
+            "compaction_summary",
+        ];
+        for snapshot in [
+            snapshot_for(SessionMode::Normal, "mock-1", false),
+            snapshot_for(SessionMode::Autonomous, "meta/muse-ember-1.1", false),
+        ] {
+            let composed = snapshot.compose();
+            let components = snapshot.component_bytes();
+            for key in fixed {
+                assert!(components.contains_key(key), "thiếu khoá {key}");
+            }
+            let sum: u64 = components.values().sum();
+            assert_eq!(sum, composed.len() as u64, "{components:?}");
+            assert!(components["workspace_instructions"] > 0);
+        }
+        let mut budgeted = snapshot_for(SessionMode::Autonomous, "meta/muse-ember-1.1", false);
+        budgeted.system_budget_bytes = Some(2_000);
+        let composed = budgeted.compose();
+        assert!(composed.contains("system segment omitted"));
+        let components = budgeted.component_bytes();
+        let sum: u64 = components.values().sum();
+        assert_eq!(sum, composed.len() as u64, "{components:?}");
+        assert!(components["repo_map"] > 0, "footer tính vào đoạn bị lược");
     }
 
     #[test]
