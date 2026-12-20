@@ -697,6 +697,7 @@ fn apply_record(conn: &Connection, log_path: &Path, record: &EventRecord) -> Res
         | StoredEvent::PermissionRequested(_)
         | StoredEvent::PermissionResolved(_)
         | StoredEvent::ModelCallStarted(_)
+        | StoredEvent::ContextBreakdown(_)
         | StoredEvent::ModelChanged(_)
         | StoredEvent::CompactionStarted(_)
         | StoredEvent::Compaction(_)

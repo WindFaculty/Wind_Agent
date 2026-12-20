@@ -483,7 +483,7 @@ impl Session {
             // compaction summary, plus serialized tool specs) so
             // post-compaction estimates include it; estimates add the
             // summary itself separately.
-            let tools_bytes = tool_specs_bytes(&tools);
+            let tools_bytes = context::tool_specs_bytes(&tools);
             let fixed_system = snapshot.compose();
             self.record_request_overhead(fixed_system.len() as u64 + tools_bytes);
 
@@ -602,6 +602,7 @@ impl Session {
                         &model,
                         protocol,
                         request,
+                        &snapshot,
                         turn_id,
                         cancel,
                     )
@@ -1071,6 +1072,7 @@ impl Session {
         model: &windagent_protocol::v3::ModelRef,
         protocol: windagent_protocol::v3::Protocol,
         request: ModelRequest,
+        snapshot: &crate::prompt::PromptSnapshot,
         turn_id: &TurnId,
         cancel: &CancellationToken,
     ) -> Result<Result<StreamModelOutcome, ModelFailure>, SessionError>
@@ -1086,6 +1088,10 @@ impl Session {
             .projection_state()
             .map(|state| u64::try_from(state.masked_seqs.len()).unwrap_or(u64::MAX))
             .unwrap_or(0);
+        // CT0.1: đo cơ cấu request thực trước khi đưa vào gateway và ghi
+        // đúng một event cho mọi nhánh (thành công lẫn lỗi).
+        let breakdown = context::measure_request(&request, turn_id, Some(snapshot), masked_results);
+        self.persist_context_breakdown(&breakdown, turn_id).await?;
         let mut first_byte_ms = None;
         let mut effective_model = model.clone();
         let assistant_item_id = new_item_id();
@@ -2313,20 +2319,6 @@ pub(crate) fn is_context_overflow(error: &GatewayError) -> bool {
     ]
     .iter()
     .any(|needle| body.contains(needle))
-}
-
-/// Serialized size of tool specs in bytes (name + description + JSON schema),
-/// used as part of the fixed request overhead.
-fn tool_specs_bytes(tools: &[windagent_gateway::ToolSpec]) -> u64 {
-    tools
-        .iter()
-        .map(|tool| {
-            let parameters = serde_json::to_string(&tool.parameters)
-                .map(|serialized| serialized.len())
-                .unwrap_or(0);
-            tool.name.len() + tool.description.len() + parameters
-        })
-        .sum::<usize>() as u64
 }
 
 /// Collects a summary from a model call, ignoring non-text events.
