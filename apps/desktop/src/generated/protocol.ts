@@ -3373,6 +3373,11 @@ export interface RoutingSettings {
  * via the `definition` "SafetyJudgeSettings".
  */
 export interface SafetyJudgeSettings {
+  /**
+   * Thời hạn một lời gọi model gateway của bộ phán xét (ms).
+   */
+  api_deadline_ms?: number;
+  api_model?: ModelRef;
   backend?: "local" | "api" | "local_then_api";
   /**
    * Xác suất chặn trong [0, 1], dạng chuỗi thập phân.

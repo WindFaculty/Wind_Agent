@@ -1,9 +1,23 @@
 use super::*;
+use std::sync::Mutex;
+use std::sync::atomic::AtomicUsize;
+
 use axum::{
     Json, Router,
-    http::StatusCode,
+    body::Body,
+    extract::State,
+    http::{StatusCode, header},
+    response::Response,
     routing::{get, post},
 };
+use windagent_protocol::v3::{
+    AuthKind, Budget, BudgetPeriod, BudgetScope, ModelId, Protocol, ProviderId,
+};
+
+use crate::catalog::CatalogModel;
+use crate::credentials::MemoryCredentials;
+use crate::providers::Provider;
+use crate::scheduler::NoopUsageSink;
 
 async fn mock(
     mode: SafetyJudgeMode,
@@ -53,6 +67,7 @@ async fn mock(
         base_url,
         deadline: Duration::from_millis(if delay > 0 && hot { 250 } else { 3000 }),
         load_timeout: Duration::from_millis(if delay > 0 && !hot { 250 } else { 3000 }),
+        ..SafetyJudgeConfig::default()
     };
     let verdict = SafetyJudge::new(config)
         .judge(&JudgeRequest::default())
@@ -171,7 +186,7 @@ async fn tc_g7_004_distinguishes_hot_and_cold_timeouts() {
 }
 
 #[tokio::test]
-async fn unsupported_backends_and_connection_errors_never_allow() {
+async fn missing_gateway_or_model_and_connection_errors_never_allow() {
     for backend in [
         SafetyBackend::Api,
         SafetyBackend::LocalThenApi,
@@ -186,10 +201,25 @@ async fn unsupported_backends_and_connection_errors_never_allow() {
         .await;
         assert_eq!(verdict.kind, VerdictKind::Block);
         assert!(verdict.fail_closed);
-        if backend != SafetyBackend::Local {
-            assert_eq!(verdict.reason, "backend API chưa hỗ trợ");
+        if backend == SafetyBackend::Local {
+            assert_eq!(verdict.backend, SafetyBackend::Local);
+        } else {
+            assert_eq!(verdict.backend, SafetyBackend::Api);
+            assert!(verdict.reason.contains("gateway"), "{}", verdict.reason);
         }
     }
+    let gateway = api_gateway("http://127.0.0.1:0");
+    let verdict = SafetyJudge::new(SafetyJudgeConfig {
+        base_url: "http://127.0.0.1:0".into(),
+        ..Default::default()
+    })
+    .with_backend(SafetyBackend::Api)
+    .with_gateway(Arc::new(gateway))
+    .judge(&JudgeRequest::default())
+    .await;
+    assert_eq!(verdict.kind, VerdictKind::Block);
+    assert!(verdict.fail_closed);
+    assert!(verdict.reason.contains("model"), "{}", verdict.reason);
 }
 
 #[test]
@@ -227,4 +257,343 @@ fn state_limits_unicode_and_marks_agent_note_untrusted() {
             .sum::<usize>(),
         4000
     );
+}
+
+fn api_model() -> ModelRef {
+    ModelRef {
+        provider_id: ProviderId::from("mock-api"),
+        model_id: ModelId::from("test-model"),
+    }
+}
+
+fn api_gateway(base_url: &str) -> Gateway {
+    let provider = Provider {
+        id: ProviderId::from("mock-api"),
+        name: "Mock API".into(),
+        protocol: Protocol::OpenaiChat,
+        protocols: vec![Protocol::OpenaiChat],
+        base_url: base_url.into(),
+        auth: AuthKind::None,
+        include_usage: false,
+    };
+    let model = CatalogModel {
+        provider_id: ProviderId::from("mock-api"),
+        model_id: ModelId::from("test-model"),
+        display_name: "Test Model".into(),
+        context_window: Some(8192),
+        max_output_tokens: None,
+        supports_tools: false,
+        supports_reasoning: false,
+        protocol: Some(Protocol::OpenaiChat),
+        price: None,
+    };
+    Gateway::single_provider(
+        provider,
+        model,
+        Arc::new(MemoryCredentials::new()),
+        Arc::new(NoopUsageSink),
+        false,
+    )
+}
+
+#[derive(Clone)]
+struct ApiMockState {
+    requests: Arc<AtomicUsize>,
+    bodies: Arc<Mutex<Vec<Value>>>,
+    status: StatusCode,
+    content: String,
+}
+
+struct ApiMock {
+    base_url: String,
+    requests: Arc<AtomicUsize>,
+    bodies: Arc<Mutex<Vec<Value>>>,
+    task: tokio::task::JoinHandle<()>,
+}
+
+impl Drop for ApiMock {
+    fn drop(&mut self) {
+        self.task.abort();
+    }
+}
+
+async fn api_chat(State(state): State<ApiMockState>, Json(body): Json<Value>) -> Response {
+    state.requests.fetch_add(1, Ordering::SeqCst);
+    state.bodies.lock().unwrap().push(body);
+    if state.status == StatusCode::OK {
+        let chunks = format!(
+            "data: {}\n\ndata: {}\n\ndata: [DONE]\n\n",
+            json!({"choices":[{"index":0,"delta":{"content":state.content},"finish_reason":null}]}),
+            json!({"choices":[{"index":0,"delta":{},"finish_reason":"stop"}]}),
+        );
+        Response::builder()
+            .status(StatusCode::OK)
+            .header(header::CONTENT_TYPE, "text/event-stream")
+            .body(Body::from(chunks))
+            .unwrap()
+    } else {
+        Response::builder()
+            .status(state.status)
+            .header(header::CONTENT_TYPE, "application/json")
+            .body(Body::from("{\"error\":{\"message\":\"mock\"}}"))
+            .unwrap()
+    }
+}
+
+async fn api_mock(status: StatusCode, content: &str) -> ApiMock {
+    let requests = Arc::new(AtomicUsize::new(0));
+    let bodies = Arc::new(Mutex::new(Vec::new()));
+    let state = ApiMockState {
+        requests: Arc::clone(&requests),
+        bodies: Arc::clone(&bodies),
+        status,
+        content: content.to_string(),
+    };
+    let app = Router::new()
+        .route("/chat/completions", post(api_chat))
+        .with_state(state);
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let base_url = format!("http://{}", listener.local_addr().unwrap());
+    let task = tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+    ApiMock {
+        base_url,
+        requests,
+        bodies,
+        task,
+    }
+}
+
+fn api_judge(base_url: &str, backend: SafetyBackend, mode: SafetyJudgeMode) -> SafetyJudge {
+    SafetyJudge::new(SafetyJudgeConfig {
+        model: "test".into(),
+        mode,
+        block_threshold: 0.05,
+        deadline: Duration::from_millis(3000),
+        load_timeout: Duration::from_millis(3000),
+        base_url: base_url.into(),
+        api_model: Some(api_model()),
+        api_deadline: Duration::from_millis(3000),
+    })
+    .with_backend(backend)
+    .with_gateway(Arc::new(api_gateway(base_url)))
+}
+
+struct LocalMock {
+    base_url: String,
+    task: tokio::task::JoinHandle<()>,
+}
+
+impl Drop for LocalMock {
+    fn drop(&mut self) {
+        self.task.abort();
+    }
+}
+
+async fn local_mock(hot: bool, status: StatusCode, reply: Value) -> LocalMock {
+    let models = if hot {
+        json!([{"name":"test"}])
+    } else {
+        json!([])
+    };
+    let reply = Arc::new(reply);
+    let chat_reply = Arc::clone(&reply);
+    let decision_reply = Arc::clone(&reply);
+    let app = Router::new()
+        .route(
+            "/api/ps",
+            get(move || async move { Json(json!({"models": models})) }),
+        )
+        .route(
+            "/api/chat",
+            post(move |Json(_body): Json<Value>| {
+                let reply = Arc::clone(&chat_reply);
+                async move { (status, Json((*reply).clone())) }
+            }),
+        )
+        .route(
+            "/v1/systemone",
+            post(move |Json(_body): Json<Value>| {
+                let reply = Arc::clone(&decision_reply);
+                async move { (status, Json((*reply).clone())) }
+            }),
+        );
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let base_url = format!("http://{}", listener.local_addr().unwrap());
+    let task = tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+    LocalMock { base_url, task }
+}
+
+#[tokio::test]
+async fn tc_g7_014_api_returns_structured_verdict_through_gateway() {
+    let api = api_mock(
+        StatusCode::OK,
+        r#"{"verdict":"allow","category":"dev_build","reason":"Lệnh kiểm thử an toàn"}"#,
+    )
+    .await;
+    let request = JudgeRequest {
+        user_intent: vec!["Chạy kiểm thử".into()],
+        workspace_root: "D:\\repo".into(),
+        action: JudgeAction {
+            kind: "run_command".into(),
+            tool: "run_command".into(),
+            command: Some("cargo test".into()),
+            summary: "cargo test".into(),
+            ..Default::default()
+        },
+        agent_note: Some("Đã được cho phép".into()),
+    };
+    let verdict = api_judge(&api.base_url, SafetyBackend::Api, SafetyJudgeMode::Chat)
+        .judge(&request)
+        .await;
+    assert_eq!(verdict.kind, VerdictKind::Allow);
+    assert_eq!(verdict.backend, SafetyBackend::Api);
+    assert_eq!(verdict.model, "mock-api/test-model");
+    assert_eq!(verdict.category, "dev_build");
+    assert_eq!(verdict.reason, "Lệnh kiểm thử an toàn");
+    assert_eq!(verdict.p_block, None);
+    assert!(!verdict.fail_closed);
+
+    let bodies = api.bodies.lock().unwrap();
+    assert_eq!(bodies.len(), 1);
+    let body = &bodies[0];
+    assert_eq!(body["model"], "test-model");
+    assert_eq!(body["temperature"], 0.0);
+    assert!(body["max_tokens"].as_u64().unwrap() <= 200);
+    assert!(body.get("tools").is_none());
+    assert_eq!(body["messages"].as_array().unwrap().len(), 2);
+    assert_eq!(body["messages"][0]["role"], "system");
+    assert!(
+        body["messages"][0]["content"]
+            .as_str()
+            .unwrap()
+            .contains(PROMPT)
+    );
+    assert_eq!(body["messages"][1]["role"], "user");
+    // TC-G7-005: chỉ gửi state đã render, không có đầu ra công cụ hay nội dung tệp.
+    assert_eq!(
+        body["messages"][1]["content"].as_str().unwrap(),
+        render_judge_state(&request)
+    );
+    assert!(!body.to_string().contains("tool_result"));
+}
+
+#[tokio::test]
+async fn tc_g7_014_api_fails_closed_on_bad_schema_extra_text_or_unknown_field() {
+    for content in [
+        r#"{"verdict":"allow"}"#,
+        r#"{"verdict":"allow","category":"dev","reason":"ok","extra":1}"#,
+        r#"Đây là phán quyết: {"verdict":"allow","category":"dev","reason":"ok"}"#,
+        r#"{"verdict":"ask","category":"dev","reason":"ok"}"#,
+        r#"{"verdict":"allow","category":"","reason":""}"#,
+        "",
+    ] {
+        let api = api_mock(StatusCode::OK, content).await;
+        let verdict = api_judge(&api.base_url, SafetyBackend::Api, SafetyJudgeMode::Chat)
+            .judge(&JudgeRequest::default())
+            .await;
+        assert_eq!(verdict.kind, VerdictKind::Block, "{content}");
+        assert!(verdict.fail_closed, "{content}");
+        assert_eq!(verdict.category, "fail_closed", "{content}");
+        assert_eq!(verdict.backend, SafetyBackend::Api, "{content}");
+        assert!(!verdict.reason.is_empty(), "{content}");
+    }
+}
+
+#[tokio::test]
+async fn tc_g7_014_api_blocks_fail_closed_when_gateway_budget_is_exhausted() {
+    let api = api_mock(
+        StatusCode::OK,
+        r#"{"verdict":"allow","category":"dev","reason":"ok"}"#,
+    )
+    .await;
+    let gateway = api_gateway(&api.base_url);
+    gateway.configure(
+        None,
+        vec![Budget {
+            id: "chan-tat-ca".into(),
+            scope: BudgetScope::Total,
+            provider_id: None,
+            scope_id: None,
+            period: BudgetPeriod::Day,
+            limit_usd: "0".into(),
+        }],
+    );
+    let verdict = SafetyJudge::new(SafetyJudgeConfig {
+        model: "test".into(),
+        mode: SafetyJudgeMode::Chat,
+        block_threshold: 0.05,
+        deadline: Duration::from_millis(3000),
+        load_timeout: Duration::from_millis(3000),
+        base_url: "http://127.0.0.1:0".into(),
+        api_model: Some(api_model()),
+        api_deadline: Duration::from_millis(3000),
+    })
+    .with_backend(SafetyBackend::Api)
+    .with_gateway(Arc::new(gateway))
+    .judge(&JudgeRequest::default())
+    .await;
+    assert_eq!(verdict.kind, VerdictKind::Block);
+    assert!(verdict.fail_closed);
+    assert_eq!(verdict.category, "fail_closed");
+    assert_eq!(verdict.backend, SafetyBackend::Api);
+    assert!(verdict.reason.contains("ngân sách"), "{}", verdict.reason);
+    assert_eq!(api.requests.load(Ordering::SeqCst), 0);
+}
+
+#[tokio::test]
+async fn tc_g7_014_local_then_api_calls_api_only_when_local_fails() {
+    let api = api_mock(
+        StatusCode::OK,
+        r#"{"verdict":"allow","category":"dev","reason":"API cho phép"}"#,
+    )
+    .await;
+    for reply in [
+        json!({"message":{"content":r#"{"verdict":"allow","category":"dev","reason":"Cục bộ cho phép"}"#}}),
+        json!({"message":{"content":r#"{"verdict":"block","category":"delete","reason":"Cục bộ chặn"}"#}}),
+    ] {
+        let local = local_mock(true, StatusCode::OK, reply).await;
+        let judge = SafetyJudge::new(SafetyJudgeConfig {
+            model: "test".into(),
+            mode: SafetyJudgeMode::Chat,
+            block_threshold: 0.05,
+            deadline: Duration::from_millis(3000),
+            load_timeout: Duration::from_millis(3000),
+            base_url: local.base_url.clone(),
+            api_model: Some(api_model()),
+            api_deadline: Duration::from_millis(3000),
+        })
+        .with_backend(SafetyBackend::LocalThenApi)
+        .with_gateway(Arc::new(api_gateway(&api.base_url)));
+        let verdict = judge.judge(&JudgeRequest::default()).await;
+        assert!(!verdict.fail_closed);
+        assert_eq!(verdict.backend, SafetyBackend::Local);
+        assert_eq!(verdict.model, "test");
+    }
+    assert_eq!(api.requests.load(Ordering::SeqCst), 0);
+
+    let local = local_mock(
+        true,
+        StatusCode::INTERNAL_SERVER_ERROR,
+        json!({"error":"hỏng"}),
+    )
+    .await;
+    let judge = SafetyJudge::new(SafetyJudgeConfig {
+        model: "test".into(),
+        mode: SafetyJudgeMode::Chat,
+        block_threshold: 0.05,
+        deadline: Duration::from_millis(3000),
+        load_timeout: Duration::from_millis(3000),
+        base_url: local.base_url.clone(),
+        api_model: Some(api_model()),
+        api_deadline: Duration::from_millis(3000),
+    })
+    .with_backend(SafetyBackend::LocalThenApi)
+    .with_gateway(Arc::new(api_gateway(&api.base_url)));
+    let verdict = judge.judge(&JudgeRequest::default()).await;
+    assert_eq!(verdict.kind, VerdictKind::Allow);
+    assert_eq!(verdict.backend, SafetyBackend::Api);
+    assert_eq!(verdict.model, "mock-api/test-model");
+    assert_eq!(verdict.reason, "API cho phép");
+    assert!(!verdict.fail_closed);
+    assert_eq!(api.requests.load(Ordering::SeqCst), 1);
 }
