@@ -1,0 +1,1768 @@
+//! G7 · Máy ảo dùng chung nhiều agent (ADR-G7-004, P3).
+//!
+//! Một `AgentVm` sống lâu trên tệp đĩa cố định `Root_Agent\vms\<tên>\disk.img`
+//! (mặc định 32 GiB, tệp thưa). Nhiều phiên được nạp vào cùng máy ảo bằng
+//! thư mục `/agents/<sid>/...` và cgroup v2 `/sys/fs/cgroup/windagent/<sid>`
+//! mà KHÔNG khởi động lại máy ảo. Toàn bộ lệnh của phiên đi qua daemon
+//! `windagent-guestd` (kênh ngược có token của G6), còn boot/dừng/hotplug
+//! tài nguyên dùng `VmManager` hiện có. Đường "mỗi phiên một VM" của G6 giữ
+//! nguyên, không đổi hành vi.
+
+use std::collections::HashMap;
+use std::path::Path;
+use std::sync::{Arc, Mutex as StdMutex};
+use std::time::{Duration, Instant};
+
+use windagent_guestd_proto::{SERVICE_NAME as GUESTD_SERVICE_NAME, SpawnRequest, Stream};
+use windagent_protocol::v3::AgentVmSettings;
+use windagent_vm::manager::shell_quote;
+use windagent_vm::paths::valid_session_id;
+use windagent_vm::saved::GUEST_WORK_TARGET;
+use windagent_vm::{
+    AGENT_VM_DEFAULT_NAME, AgentVmSpec, ShareSpec, VmManager, VmRoot, VmSessionRecord, VmState,
+};
+
+use crate::guestd::{ExecEvent, ExecHandle, GuestdHub};
+use crate::vm::{
+    GUESTD_CONNECT_TIMEOUT, GUESTD_REATTACH_TIMEOUT, MAX_GUESTD_INPUT_BYTES,
+    default_memory_capacity_mib, guestd_binary_path, guestd_service_command, guestd_spawn_env,
+    guestd_spawn_error, host_total_memory_mib, install_guestd_binary, new_guestd_request_id,
+    read_guestd_token, remove_guestd_token, sha256_hex, write_guestd_token,
+};
+
+/// Cache dung lượng đĩa (`df`/`du`) theo máy ảo dùng chung.
+const AGENT_DISK_CACHE_TTL: Duration = Duration::from_secs(10);
+/// Ngưỡng từ chối nạp phiên: đĩa còn trống dưới 15%.
+const AGENT_ADMISSION_MIN_FREE_PERCENT: u64 = 15;
+/// Ngưỡng từ chối nạp phiên: RAM khả dụng dưới 512 MiB.
+const AGENT_ADMISSION_MIN_MEM_AVAILABLE_KIB: u64 = 512 * 1024;
+/// Hạn một lệnh điều khiển ngắn trong guest (tạo thư mục, đọc `df`/`meminfo`…).
+const AGENT_CMD_TIMEOUT: Duration = Duration::from_secs(120);
+/// Hạn chờ guest boot xong và daemon guestd nối về.
+const AGENT_GUESTD_WAIT: Duration = Duration::from_secs(20);
+/// Đường dẫn tìm kiếm trong phiên agent: ưu tiên binary nâng cấp `/opt/windagent/bin`
+/// và toolchain cài trong template nền.
+const AGENT_SESSION_PATH: &str = "/opt/windagent/bin:/usr/local/cargo/bin:/usr/local/bun/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin";
+/// Hạn mặc định cho `cleanup_finished` khi caller không truyền (24 giờ).
+pub const AGENT_VM_CLEANUP_DEFAULT_SECS: u64 = 24 * 60 * 60;
+
+/// Trạng thái build template nền "agent base".
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum AgentTemplateState {
+    Missing,
+    Building { message: String },
+    Ready,
+    Failed { message: String },
+}
+
+/// Thông tin template nền cho status/UI.
+#[derive(Debug, Clone)]
+pub struct AgentTemplateInfo {
+    pub state: AgentTemplateState,
+    pub version: Option<String>,
+    pub path: Option<String>,
+    pub size_bytes: Option<u64>,
+    pub message: Option<String>,
+}
+
+/// Dung lượng một phiên trong máy ảo dùng chung.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AgentVmSessionUsage {
+    pub session_id: String,
+    pub used_bytes: u64,
+}
+
+/// Dung lượng đĩa của máy ảo dùng chung và từng phiên bên trong.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct AgentVmDiskUsage {
+    pub total_bytes: u64,
+    pub free_bytes: u64,
+    pub sessions: Vec<AgentVmSessionUsage>,
+}
+
+/// Ảnh chụp trạng thái `AgentVm` cho RPC/UI.
+#[derive(Debug, Clone)]
+pub struct AgentVmStatus {
+    pub name: String,
+    pub state: VmState,
+    pub pid: Option<u32>,
+    pub processors: u32,
+    pub online_processors: Option<u32>,
+    pub memory_mib: u64,
+    pub disk_gib: u64,
+    pub boot_id: Option<String>,
+    pub uptime_s: Option<u64>,
+    pub template: AgentTemplateInfo,
+    pub disk: Option<AgentVmDiskUsage>,
+    pub mem_total_mib: Option<u64>,
+    pub mem_available_mib: Option<u64>,
+    pub sessions: Vec<AgentVmSessionUsage>,
+    pub message: Option<String>,
+}
+
+/// Kết quả bắt một lệnh ngắn trong guest qua guestd.
+struct GuestCommandOutput {
+    exit_code: Option<i32>,
+    stdout: Vec<u8>,
+    stderr: Vec<u8>,
+}
+
+/// Dịch vụ quản lý các máy ảo dùng chung nhiều agent (ADR-G7-004).
+///
+/// Dùng `VmManager::for_agent_vms` (thư mục `vms/<tên>/disk.img`) và một
+/// `GuestdHub` riêng khóa theo tên máy ảo; token/cổng guestd lưu cạnh VM
+/// trong `vms/<tên>/` nên gắn lại được sau khi runtime-host khởi động lại.
+pub struct AgentVmService {
+    root: VmRoot,
+    manager: Arc<VmManager>,
+    guestd: GuestdHub,
+    default_spec: StdMutex<AgentVmSpec>,
+    template_state: Arc<StdMutex<AgentTemplateState>>,
+    disk_cache: StdMutex<HashMap<String, (Instant, AgentVmDiskUsage)>>,
+    vm_locks: StdMutex<HashMap<String, Arc<tokio::sync::Mutex<()>>>>,
+}
+
+impl AgentVmService {
+    #[must_use]
+    pub fn new(root: VmRoot) -> Self {
+        Self::from_settings(&root, None)
+    }
+
+    /// Dựng service với cấu hình mặc định `HostSettings.agent_vm` (2 vCPU,
+    /// 4096 MiB, 32 GiB nếu vắng).
+    #[must_use]
+    pub fn from_settings(root: &VmRoot, settings: Option<&AgentVmSettings>) -> Self {
+        let default_spec = settings
+            .map(|settings| AgentVmSpec {
+                processors: u32::try_from(settings.processors.get()).unwrap_or(2),
+                memory_mib: settings.memory_mib.get(),
+                disk_gib: settings.disk_gib.get(),
+            })
+            .unwrap_or_default();
+        let initial_template = if windagent_vm::agent_template::template_ready(root) {
+            AgentTemplateState::Ready
+        } else {
+            AgentTemplateState::Missing
+        };
+        Self {
+            root: root.clone(),
+            manager: Arc::new(VmManager::for_agent_vms(root.clone())),
+            guestd: GuestdHub::new(),
+            default_spec: StdMutex::new(default_spec),
+            template_state: Arc::new(StdMutex::new(initial_template)),
+            disk_cache: StdMutex::new(HashMap::new()),
+            vm_locks: StdMutex::new(HashMap::new()),
+        }
+    }
+
+    /// Tên mặc định `default` khi caller không truyền tên.
+    #[must_use]
+    pub fn resolve_name(name: Option<&str>) -> String {
+        name.map(str::trim)
+            .filter(|name| !name.is_empty())
+            .unwrap_or(AGENT_VM_DEFAULT_NAME)
+            .to_string()
+    }
+
+    #[must_use]
+    pub fn configured_spec(&self) -> AgentVmSpec {
+        self.default_spec
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .clone()
+    }
+
+    fn vm_lock(&self, name: &str) -> Arc<tokio::sync::Mutex<()>> {
+        let mut locks = self
+            .vm_locks
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        Arc::clone(
+            locks
+                .entry(name.to_string())
+                .or_insert_with(|| Arc::new(tokio::sync::Mutex::new(()))),
+        )
+    }
+
+    fn clear_disk_cache(&self, name: &str) {
+        self.disk_cache
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .remove(name);
+    }
+
+    /// Trạng thái hiện tại; không tự boot máy ảo.
+    pub async fn status(&self, name: &str) -> Result<AgentVmStatus, String> {
+        validate_vm_name(name)?;
+        self.status_unlocked(name).await
+    }
+
+    async fn status_unlocked(&self, name: &str) -> Result<AgentVmStatus, String> {
+        let manager = Arc::clone(&self.manager);
+        let vm_name = name.to_string();
+        let (status, record) = tokio::task::spawn_blocking(
+            move || -> Result<(windagent_vm::VmStatus, Option<VmSessionRecord>), String> {
+                let status = manager.status(&vm_name).map_err(|e| e.to_string())?;
+                let record = manager.record(&vm_name).map_err(|e| e.to_string())?;
+                Ok((status, record))
+            },
+        )
+        .await
+        .map_err(|e| format!("tác vụ đọc trạng thái máy ảo dùng chung bị hủy: {e}"))??;
+        let spec = record
+            .as_ref()
+            .map(agent_spec_from_record)
+            .unwrap_or_else(|| self.configured_spec());
+        let template = self.template_info();
+        let guestd_status = self.guestd.status(name);
+        let mut online_processors = None;
+        let mut uptime_s = None;
+        let mut mem_total_mib = None;
+        let mut mem_available_mib = None;
+        if guestd_status.connected
+            && let Ok(Ok(info)) =
+                tokio::time::timeout(Duration::from_secs(2), self.guestd.health(name)).await
+        {
+            online_processors = Some(info.online_cpus);
+            uptime_s = Some(info.uptime_ms / 1000);
+            mem_total_mib = Some(info.mem_total_kib / 1024);
+            mem_available_mib = Some(info.mem_available_kib / 1024);
+        }
+        let disk = if status.state == VmState::Running && guestd_status.connected {
+            self.disk_usage(name).await.ok()
+        } else {
+            None
+        };
+        let sessions = disk
+            .as_ref()
+            .map(|disk| disk.sessions.clone())
+            .unwrap_or_default();
+        Ok(AgentVmStatus {
+            name: name.to_string(),
+            state: status.state,
+            pid: status.pid,
+            processors: spec.processors,
+            online_processors,
+            memory_mib: spec.memory_mib,
+            disk_gib: spec.disk_gib,
+            boot_id: guestd_status.boot_id,
+            uptime_s,
+            template,
+            disk,
+            mem_total_mib,
+            mem_available_mib,
+            sessions,
+            message: status.message,
+        })
+    }
+
+    /// Boot hoặc gắn lại AgentVm `name` (mặc định dùng spec trong
+    /// `HostSettings.agent_vm` nếu chưa có bản ghi).
+    pub async fn ensure_running(&self, name: &str) -> Result<AgentVmStatus, String> {
+        self.ensure_running_inner(name, None).await
+    }
+
+    /// Như [`Self::ensure_running`] nhưng cho phép chỉ định spec khi tạo mới
+    /// (bản ghi đã có vẫn dùng spec đã lưu; đổi tài nguyên qua `set_resources`
+    /// / `resize_disk`).
+    pub async fn ensure_running_with_spec(
+        &self,
+        name: &str,
+        spec: AgentVmSpec,
+    ) -> Result<AgentVmStatus, String> {
+        self.ensure_running_inner(name, Some(spec)).await
+    }
+
+    async fn ensure_running_inner(
+        &self,
+        name: &str,
+        explicit_spec: Option<AgentVmSpec>,
+    ) -> Result<AgentVmStatus, String> {
+        validate_vm_name(name)?;
+        let lock = self.vm_lock(name);
+        let _guard = lock.lock().await;
+        let manager = Arc::clone(&self.manager);
+        let vm_name = name.to_string();
+        let status = tokio::task::spawn_blocking(move || manager.status(&vm_name))
+            .await
+            .map_err(|e| format!("tác vụ kiểm tra máy ảo dùng chung bị hủy: {e}"))?
+            .map_err(|e| e.to_string())?;
+        if status.state == VmState::Running {
+            self.ensure_guestd_reattach(name).await?;
+        } else {
+            self.boot_vm(name, explicit_spec).await?;
+        }
+        self.status_unlocked(name).await
+    }
+
+    async fn boot_vm(&self, name: &str, explicit_spec: Option<AgentVmSpec>) -> Result<(), String> {
+        let manager = Arc::clone(&self.manager);
+        let vm_name = name.to_string();
+        let record = tokio::task::spawn_blocking(move || manager.record(&vm_name))
+            .await
+            .map_err(|e| format!("tác vụ đọc bản ghi máy ảo dùng chung bị hủy: {e}"))?
+            .map_err(|e| e.to_string())?;
+        let spec = match record.as_ref() {
+            Some(record) => agent_spec_from_record(record),
+            None => explicit_spec.unwrap_or_else(|| self.configured_spec()),
+        };
+        spec.validate()
+            .map_err(|error| format!("cấu hình máy ảo dùng chung {name} không hợp lệ: {error}"))?;
+        self.guestd.unregister_session(name).await;
+        self.clear_disk_cache(name);
+        let binding = self.guestd.bind_session(name).await.map_err(|error| {
+            format!("Không cấp được cổng daemon guest cho máy ảo {name}: {error}")
+        })?;
+        write_guestd_token(&self.manager, name, &binding.token)?;
+        let mut vm_spec = spec.vm_spec();
+        vm_spec.memory_capacity_mib = Some(agent_memory_capacity_mib(spec.memory_mib));
+        vm_spec.guestd_port = Some(binding.port);
+        vm_spec.scratch_template = windagent_vm::agent_template::template_for(&self.root);
+        let paths = self.manager.paths(name).map_err(|e| e.to_string())?;
+        let shares = vec![ShareSpec::new(paths.work_dir(), GUEST_WORK_TARGET)];
+        let manager = Arc::clone(&self.manager);
+        let vm_name = name.to_string();
+        let boot_spec = vm_spec.clone();
+        tokio::task::spawn_blocking(move || manager.ensure_vm(&vm_name, &boot_spec, &shares))
+            .await
+            .map_err(|e| format!("tác vụ boot máy ảo dùng chung bị hủy: {e}"))?
+            .map_err(|e| format!("Không boot được máy ảo dùng chung {name}: {e}"))?;
+
+        // Chỉ binary guestd nằm trong share `.windagent/bin` (như G6); host
+        // không đọc nội dung nào khác guest ghi vào `work\`.
+        let manager = Arc::clone(&self.manager);
+        let root = self.root.clone();
+        let vm_name = name.to_string();
+        let installed = tokio::task::spawn_blocking(move || -> Result<(), String> {
+            let source = guestd_binary_path(&root)?;
+            let paths = manager.paths(&vm_name).map_err(|e| e.to_string())?;
+            install_guestd_binary(&paths.work_dir(), &source)
+        })
+        .await
+        .map_err(|e| format!("tác vụ chép binary guestd bị hủy: {e}"))?;
+        if let Err(error) = installed {
+            return Err(format!(
+                "Không chép được binary windagent-guestd vào máy ảo dùng chung {name}: {error}"
+            ));
+        }
+
+        let script = guestd_service_command(binding.port, &binding.token, name);
+        let manager = Arc::clone(&self.manager);
+        let vm_name = name.to_string();
+        tokio::task::spawn_blocking(move || {
+            manager.start_service(&vm_name, GUESTD_SERVICE_NAME, &script)
+        })
+        .await
+        .map_err(|e| format!("tác vụ khởi động dịch vụ guestd bị hủy: {e}"))?
+        .map_err(|e| {
+            format!("Không khởi động được dịch vụ guestd cho máy ảo dùng chung {name}: {e}")
+        })?;
+        self.guestd
+            .wait_connected(name, GUESTD_CONNECT_TIMEOUT.max(AGENT_GUESTD_WAIT))
+            .await
+            .map_err(|error| {
+                format!(
+                    "Daemon guest cho máy ảo dùng chung {name} chưa nối về host trong {} giây: {error}",
+                    GUESTD_CONNECT_TIMEOUT.max(AGENT_GUESTD_WAIT).as_secs()
+                )
+            })?;
+        Ok(())
+    }
+
+    /// Gắn lại daemon guestd của VM còn sống sau khi host khởi động lại
+    /// (dùng token/cổng đã lưu, không boot lại máy ảo). Nếu daemon cũ không
+    /// tự nối lại trong hạn thì chạy lại dịch vụ guestd — vẫn không boot lại
+    /// máy ảo.
+    async fn ensure_guestd_reattach(&self, name: &str) -> Result<(), String> {
+        if self.guestd.status(name).connected {
+            return Ok(());
+        }
+        let manager = Arc::clone(&self.manager);
+        let vm_name = name.to_string();
+        let record = tokio::task::spawn_blocking(move || manager.record(&vm_name))
+            .await
+            .map_err(|e| format!("tác vụ đọc bản ghi máy ảo dùng chung bị hủy: {e}"))?
+            .map_err(|e| e.to_string())?
+            .ok_or_else(|| {
+                format!("Máy ảo dùng chung {name} đang chạy nhưng chưa có bản ghi vm.json")
+            })?;
+        let port = record.spec.guestd_port.ok_or_else(|| {
+            format!("Máy ảo dùng chung {name} đang chạy nhưng chưa lưu cổng guestd để gắn lại")
+        })?;
+        if self.guestd.binding(name).is_none() {
+            let token = read_guestd_token(&self.manager, name).ok_or_else(|| {
+                format!("Máy ảo dùng chung {name} đang chạy nhưng thiếu token guestd đã lưu")
+            })?;
+            self.guestd
+                .bind_session_with(name, port, token)
+                .await
+                .map_err(|error| {
+                    format!(
+                        "Không bind lại được listener guestd cho máy ảo dùng chung {name} (cổng {port}): {error}"
+                    )
+                })?;
+        }
+        if self
+            .guestd
+            .wait_connected(name, GUESTD_REATTACH_TIMEOUT)
+            .await
+            .is_ok()
+        {
+            return Ok(());
+        }
+        eprintln!(
+            "windagent-runtime-host: guestd của máy ảo dùng chung {name} chưa tự nối lại trong {} giây; khởi động lại dịch vụ guestd (không boot lại máy ảo)",
+            GUESTD_REATTACH_TIMEOUT.as_secs()
+        );
+        let binding = self
+            .guestd
+            .binding(name)
+            .ok_or_else(|| format!("Chưa có binding guestd cho máy ảo dùng chung {name}"))?;
+        let manager = Arc::clone(&self.manager);
+        let vm_name = name.to_string();
+        let stopped = tokio::task::spawn_blocking(move || {
+            let _ = manager.stop_service(&vm_name, GUESTD_SERVICE_NAME);
+        })
+        .await;
+        if let Err(error) = stopped {
+            eprintln!(
+                "windagent-runtime-host: tác vụ dừng dịch vụ guestd cũ của {name} bị hủy: {error}"
+            );
+        }
+        let manager = Arc::clone(&self.manager);
+        let root = self.root.clone();
+        let vm_name = name.to_string();
+        let installed = tokio::task::spawn_blocking(move || -> Result<(), String> {
+            let source = guestd_binary_path(&root)?;
+            let paths = manager.paths(&vm_name).map_err(|e| e.to_string())?;
+            install_guestd_binary(&paths.work_dir(), &source)
+        })
+        .await
+        .map_err(|e| format!("tác vụ chép binary guestd bị hủy: {e}"))?;
+        installed?;
+        let script = guestd_service_command(binding.port, &binding.token, name);
+        let manager = Arc::clone(&self.manager);
+        let vm_name = name.to_string();
+        tokio::task::spawn_blocking(move || {
+            manager.start_service(&vm_name, GUESTD_SERVICE_NAME, &script)
+        })
+        .await
+        .map_err(|e| format!("tác vụ khởi động lại dịch vụ guestd bị hủy: {e}"))?
+        .map_err(|e| {
+            format!("Không khởi động lại được dịch vụ guestd cho máy ảo dùng chung {name}: {e}")
+        })?;
+        self.guestd
+            .wait_connected(name, GUESTD_CONNECT_TIMEOUT.max(AGENT_GUESTD_WAIT))
+            .await
+            .map_err(|error| {
+                format!(
+                    "Daemon guest cho máy ảo dùng chung {name} chưa nối lại sau khi chạy lại dịch vụ: {error}"
+                )
+            })?;
+        Ok(())
+    }
+
+    /// Dừng máy ảo dùng chung (êm hoặc kill cứng). Không xóa dữ liệu đĩa.
+    pub async fn stop(&self, name: &str, force: bool) -> Result<AgentVmStatus, String> {
+        validate_vm_name(name)?;
+        let lock = self.vm_lock(name);
+        let _guard = lock.lock().await;
+        let manager = Arc::clone(&self.manager);
+        let vm_name = name.to_string();
+        let running = tokio::task::spawn_blocking(move || manager.status(&vm_name))
+            .await
+            .map_err(|e| format!("tác vụ kiểm tra máy ảo dùng chung bị hủy: {e}"))?
+            .map_err(|e| e.to_string())?;
+        if running.state == VmState::Running {
+            let manager = Arc::clone(&self.manager);
+            let vm_name = name.to_string();
+            tokio::task::spawn_blocking(move || {
+                if force {
+                    manager.kill(&vm_name)
+                } else {
+                    manager.stop(&vm_name, Duration::from_secs(120))
+                }
+            })
+            .await
+            .map_err(|e| format!("tác vụ dừng máy ảo dùng chung bị hủy: {e}"))?
+            .map_err(|e| format!("Không dừng được máy ảo dùng chung {name}: {e}"))?;
+        }
+        self.guestd.unregister_session(name).await;
+        remove_guestd_token(&self.manager, name);
+        self.clear_disk_cache(name);
+        self.status_unlocked(name).await
+    }
+
+    /// Nới tệp đĩa cố định của AgentVm (dừng máy ảo → nới tệp → boot lại
+    /// nếu trước đó đang chạy). `nvx-init` tự nới filesystem ext4 tới hết tệp
+    /// scratch lúc boot nên không cần `resize2fs` trong guest.
+    pub async fn resize_disk(&self, name: &str, disk_gib: u64) -> Result<AgentVmStatus, String> {
+        validate_vm_name(name)?;
+        if disk_gib == 0 || disk_gib > 1024 {
+            return Err(format!(
+                "kích thước đĩa không hợp lệ: {disk_gib} GiB (chỉ nhận 1..=1024)"
+            ));
+        }
+        let lock = self.vm_lock(name);
+        let _guard = lock.lock().await;
+        let manager = Arc::clone(&self.manager);
+        let vm_name = name.to_string();
+        let (status, record) = tokio::task::spawn_blocking(
+            move || -> Result<(windagent_vm::VmStatus, Option<VmSessionRecord>), String> {
+                let status = manager.status(&vm_name).map_err(|e| e.to_string())?;
+                let record = manager.record(&vm_name).map_err(|e| e.to_string())?;
+                Ok((status, record))
+            },
+        )
+        .await
+        .map_err(|e| format!("tác vụ đọc trạng thái máy ảo dùng chung bị hủy: {e}"))??;
+        let record = record.ok_or_else(|| {
+            format!("Máy ảo dùng chung {name} chưa từng được tạo; hãy khởi động trước khi đổi dung lượng đĩa")
+        })?;
+        let current = record.spec.scratch_gib;
+        if disk_gib < current {
+            return Err(format!(
+                "Không thu nhỏ được đĩa máy ảo dùng chung {name}: hiện {current} GiB, yêu cầu {disk_gib} GiB (chỉ nới được)"
+            ));
+        }
+        if disk_gib == current {
+            return self.status_unlocked(name).await;
+        }
+        let paths = self.manager.paths(name).map_err(|e| e.to_string())?;
+        if !paths.scratch_img().is_file() {
+            return Err(format!(
+                "Không tìm thấy tệp đĩa {} của máy ảo dùng chung {name}",
+                paths.scratch_img().display()
+            ));
+        }
+        let was_running = status.state == VmState::Running;
+        if was_running {
+            let manager = Arc::clone(&self.manager);
+            let vm_name = name.to_string();
+            tokio::task::spawn_blocking(move || manager.stop(&vm_name, Duration::from_secs(120)))
+                .await
+                .map_err(|e| format!("tác vụ dừng máy ảo dùng chung bị hủy: {e}"))?
+                .map_err(|e| {
+                    format!("Không dừng được máy ảo dùng chung {name} trước khi nới đĩa: {e}")
+                })?;
+            self.guestd.unregister_session(name).await;
+            remove_guestd_token(&self.manager, name);
+        }
+        let manager = Arc::clone(&self.manager);
+        let vm_name = name.to_string();
+        tokio::task::spawn_blocking(move || -> Result<(), String> {
+            manager
+                .grow_scratch(&vm_name, disk_gib)
+                .map_err(|e| e.to_string())?;
+            manager
+                .set_scratch_gib(&vm_name, disk_gib)
+                .map_err(|e| e.to_string())?;
+            Ok(())
+        })
+        .await
+        .map_err(|e| format!("tác vụ nới đĩa máy ảo dùng chung bị hủy: {e}"))??;
+        self.clear_disk_cache(name);
+        if was_running {
+            self.boot_vm(name, None).await?;
+        }
+        self.status_unlocked(name).await
+    }
+
+    /// Đổi vCPU/RAM của AgentVm: hotplug khi máy ảo đang chạy (vCPU online
+    /// và RAM trong capacity đã trữ lúc boot); vượt giới hạn cần boot lại
+    /// (không làm mất dữ liệu đĩa).
+    pub async fn set_resources(
+        &self,
+        name: &str,
+        processors: Option<u32>,
+        memory_mib: Option<u64>,
+    ) -> Result<AgentVmStatus, String> {
+        validate_vm_name(name)?;
+        if processors.is_none() && memory_mib.is_none() {
+            return self.status_unlocked(name).await;
+        }
+        let lock = self.vm_lock(name);
+        let _guard = lock.lock().await;
+        let manager = Arc::clone(&self.manager);
+        let vm_name = name.to_string();
+        let (status, record) = tokio::task::spawn_blocking(
+            move || -> Result<(windagent_vm::VmStatus, Option<VmSessionRecord>), String> {
+                let status = manager.status(&vm_name).map_err(|e| e.to_string())?;
+                let record = manager.record(&vm_name).map_err(|e| e.to_string())?;
+                Ok((status, record))
+            },
+        )
+        .await
+        .map_err(|e| format!("tác vụ đọc trạng thái máy ảo dùng chung bị hủy: {e}"))??;
+        let record = record.ok_or_else(|| {
+            format!("Máy ảo dùng chung {name} chưa từng được tạo; hãy khởi động trước khi đổi tài nguyên")
+        })?;
+        let running = status.state == VmState::Running;
+        let mut spec = record.spec.clone();
+        let capacity = spec
+            .memory_capacity_mib
+            .unwrap_or(spec.memory_mib)
+            .max(spec.memory_mib);
+        let mut new_processors = None;
+        let mut new_memory = None;
+        let mut new_capacity = None;
+        let mut reboot = false;
+        if let Some(processors) = processors {
+            let candidate = AgentVmSpec {
+                processors,
+                memory_mib: spec.memory_mib,
+                disk_gib: spec.scratch_gib,
+            };
+            candidate
+                .validate()
+                .map_err(|error| format!("cấu hình vCPU không hợp lệ: {error}"))?;
+            if processors > spec.processors {
+                // Vượt số vCPU tối đa đã boot: cần boot lại để cấm nóng mức mới.
+                spec.processors = processors;
+                spec.online_processors = None;
+                new_processors = Some(processors);
+                reboot |= running;
+            } else if running {
+                let manager = Arc::clone(&self.manager);
+                let vm_name = name.to_string();
+                tokio::task::spawn_blocking(move || {
+                    manager.set_resources(&vm_name, Some(processors), Duration::from_secs(10))
+                })
+                .await
+                .map_err(|e| format!("tác vụ đổi vCPU máy ảo dùng chung bị hủy: {e}"))?
+                .map_err(|e| format!("Không đổi được vCPU máy ảo dùng chung {name}: {e}"))?;
+                let manager = Arc::clone(&self.manager);
+                let vm_name = name.to_string();
+                let online = if processors < spec.processors {
+                    Some(processors)
+                } else {
+                    None
+                };
+                tokio::task::spawn_blocking(move || {
+                    manager.set_online_processors(&vm_name, online)
+                })
+                .await
+                .map_err(|e| format!("tác vụ lưu số vCPU bị hủy: {e}"))?
+                .map_err(|e| e.to_string())?;
+                spec.online_processors = online;
+            } else {
+                let online = if processors < spec.processors {
+                    Some(processors)
+                } else {
+                    None
+                };
+                spec.online_processors = online;
+                let manager = Arc::clone(&self.manager);
+                let vm_name = name.to_string();
+                tokio::task::spawn_blocking(move || {
+                    manager.set_online_processors(&vm_name, online)
+                })
+                .await
+                .map_err(|e| format!("tác vụ lưu số vCPU bị hủy: {e}"))?
+                .map_err(|e| e.to_string())?;
+            }
+        }
+        if let Some(memory_mib) = memory_mib {
+            let candidate = AgentVmSpec {
+                processors: spec.processors,
+                memory_mib,
+                disk_gib: spec.scratch_gib,
+            };
+            candidate
+                .validate()
+                .map_err(|error| format!("cấu hình RAM không hợp lệ: {error}"))?;
+            if running && memory_mib <= capacity {
+                let manager = Arc::clone(&self.manager);
+                let vm_name = name.to_string();
+                tokio::task::spawn_blocking(move || {
+                    manager.set_memory(&vm_name, memory_mib, Duration::from_secs(120))
+                })
+                .await
+                .map_err(|e| format!("tác vụ đổi RAM máy ảo dùng chung bị hủy: {e}"))?
+                .map_err(|e| format!("Không đổi được RAM máy ảo dùng chung {name}: {e}"))?;
+            } else {
+                if memory_mib > capacity {
+                    let wanted = agent_memory_capacity_mib(memory_mib).max(memory_mib);
+                    spec.memory_capacity_mib = Some(wanted);
+                    new_capacity = Some(wanted);
+                    reboot |= running;
+                }
+            }
+            spec.memory_mib = memory_mib;
+            new_memory = Some(memory_mib);
+        }
+        if new_processors.is_some() || new_memory.is_some() || new_capacity.is_some() {
+            let manager = Arc::clone(&self.manager);
+            let vm_name = name.to_string();
+            tokio::task::spawn_blocking(move || {
+                manager.set_agent_resources(&vm_name, new_processors, new_memory, new_capacity)
+            })
+            .await
+            .map_err(|e| format!("tác vụ lưu tài nguyên máy ảo dùng chung bị hủy: {e}"))?
+            .map_err(|e| format!("Không lưu được tài nguyên máy ảo dùng chung {name}: {e}"))?;
+            if new_processors.is_some() {
+                let manager = Arc::clone(&self.manager);
+                let vm_name = name.to_string();
+                tokio::task::spawn_blocking(move || manager.set_online_processors(&vm_name, None))
+                    .await
+                    .map_err(|e| format!("tác vụ lưu số vCPU bị hủy: {e}"))?
+                    .map_err(|e| e.to_string())?;
+            }
+        }
+        if reboot && running {
+            let manager = Arc::clone(&self.manager);
+            let vm_name = name.to_string();
+            tokio::task::spawn_blocking(move || manager.stop(&vm_name, Duration::from_secs(120)))
+                .await
+                .map_err(|e| format!("tác vụ dừng máy ảo dùng chung bị hủy: {e}"))?
+                .map_err(|e| {
+                    format!(
+                        "Không dừng được máy ảo dùng chung {name} trước khi đổi tài nguyên: {e}"
+                    )
+                })?;
+            self.guestd.unregister_session(name).await;
+            remove_guestd_token(&self.manager, name);
+            self.boot_vm(name, None).await?;
+        }
+        self.status_unlocked(name).await
+    }
+
+    /// Nạp một phiên vào AgentVm đang chạy: kiểm tra admission (đĩa trống
+    /// từ 15% trở lên, MemAvailable từ 512 MiB trở lên), tạo
+    /// `/agents/<sid>/{work,home,tmp,journal}` và cgroup v2
+    /// `/sys/fs/cgroup/windagent/<sid>` (thiếu cgroup v2 thì chỉ tạo thư mục
+    /// và ghi pid). KHÔNG khởi động lại máy ảo.
+    pub async fn attach_session(&self, vm: &str, session_id: &str) -> Result<(), String> {
+        validate_vm_name(vm)?;
+        validate_session_id(session_id)?;
+        let lock = self.vm_lock(vm);
+        let _guard = lock.lock().await;
+        let manager = Arc::clone(&self.manager);
+        let vm_name = vm.to_string();
+        let status = tokio::task::spawn_blocking(move || manager.status(&vm_name))
+            .await
+            .map_err(|e| format!("tác vụ kiểm tra máy ảo dùng chung bị hủy: {e}"))?
+            .map_err(|e| e.to_string())?;
+        if status.state != VmState::Running {
+            return Err(format!(
+                "Máy ảo dùng chung {vm} chưa chạy ({}); hãy khởi động máy ảo trước khi nạp phiên {session_id}",
+                status.state.as_str()
+            ));
+        }
+        if !self.guestd.status(vm).connected {
+            self.ensure_guestd_reattach(vm).await?;
+        }
+        let disk = self.disk_usage_fresh(vm).await?;
+        let (_, mem_available_kib) = self.read_meminfo(vm).await?;
+        if let Some(message) =
+            admission_refusal(disk.total_bytes, disk.free_bytes, mem_available_kib)
+        {
+            return Err(message);
+        }
+        let script = attach_session_script(session_id)?;
+        let output = self
+            .run_guest_command(vm, &script, AGENT_CMD_TIMEOUT)
+            .await?;
+        if output.exit_code != Some(0) {
+            return Err(format!(
+                "Không tạo được thư mục/cgroup cho phiên {session_id} trong máy ảo dùng chung {vm}: {}",
+                stderr_tail(&output.stderr)
+            ));
+        }
+        self.clear_disk_cache(vm);
+        Ok(())
+    }
+
+    /// Chạy `argv` trong phiên `session_id` qua guestd: cwd `/agents/<sid>/work`,
+    /// `HOME=/agents/<sid>/home`, `TMPDIR=/agents/<sid>/tmp`, quyền root, và
+    /// đưa chính tiến trình vào cgroup của phiên (fallback ghi pid ra
+    /// `/agents/<sid>/pids` khi guest không có cgroup v2).
+    pub async fn spawn_in_session(
+        &self,
+        vm: &str,
+        session_id: &str,
+        argv: &[String],
+        env: &[(String, String)],
+    ) -> Result<ExecHandle, String> {
+        validate_vm_name(vm)?;
+        validate_session_id(session_id)?;
+        if !self.guestd.status(vm).connected {
+            return Err(format!(
+                "Daemon guest của máy ảo dùng chung {vm} chưa kết nối"
+            ));
+        }
+        let command = session_spawn_command(session_id, argv)?;
+        let env = session_spawn_env(session_id, env)?;
+        let request = SpawnRequest {
+            request_id: new_guestd_request_id(),
+            command,
+            cwd: format!("/agents/{session_id}/work"),
+            env,
+            stdin: false,
+            pty: None,
+            timeout_ms: None,
+            tag: Some(format!("agent-vm:{session_id}")),
+        };
+        self.guestd
+            .spawn(vm, request)
+            .await
+            .map_err(guestd_spawn_error)
+    }
+
+    /// Kill toàn bộ tiến trình của phiên `session_id` (cgroup.kill hoặc lặp
+    /// `cgroup.procs`; fallback danh sách pid). Không ảnh hưởng phiên khác.
+    pub async fn kill_session(&self, vm: &str, session_id: &str) -> Result<(), String> {
+        validate_vm_name(vm)?;
+        validate_session_id(session_id)?;
+        let lock = self.vm_lock(vm);
+        let _guard = lock.lock().await;
+        self.kill_session_unlocked(vm, session_id).await
+    }
+
+    async fn kill_session_unlocked(&self, vm: &str, session_id: &str) -> Result<(), String> {
+        if !self.guestd.status(vm).connected {
+            return Err(format!(
+                "Daemon guest của máy ảo dùng chung {vm} chưa kết nối"
+            ));
+        }
+        let script = kill_session_script(session_id)?;
+        let output = self
+            .run_guest_command(vm, &script, AGENT_CMD_TIMEOUT)
+            .await?;
+        if output.exit_code != Some(0) {
+            return Err(format!(
+                "Không kill được phiên {session_id} trong máy ảo dùng chung {vm}: {}",
+                stderr_tail(&output.stderr)
+            ));
+        }
+        Ok(())
+    }
+
+    /// Gỡ một phiên khỏi AgentVm: kill tiến trình, xóa cgroup; nếu
+    /// `remove_data` thì xóa luôn `/agents/<sid>`.
+    pub async fn detach_session(
+        &self,
+        vm: &str,
+        session_id: &str,
+        remove_data: bool,
+    ) -> Result<(), String> {
+        validate_vm_name(vm)?;
+        validate_session_id(session_id)?;
+        let lock = self.vm_lock(vm);
+        let _guard = lock.lock().await;
+        let connected = self.guestd.status(vm).connected;
+        if !connected {
+            return Err(format!(
+                "Daemon guest của máy ảo dùng chung {vm} chưa kết nối; không gỡ được phiên {session_id}"
+            ));
+        }
+        self.kill_session_unlocked(vm, session_id).await?;
+        let script = detach_session_script(session_id, remove_data)?;
+        let output = self
+            .run_guest_command(vm, &script, AGENT_CMD_TIMEOUT)
+            .await?;
+        if output.exit_code != Some(0) {
+            return Err(format!(
+                "Không gỡ được phiên {session_id} khỏi máy ảo dùng chung {vm}: {}",
+                stderr_tail(&output.stderr)
+            ));
+        }
+        self.clear_disk_cache(vm);
+        Ok(())
+    }
+
+    /// Tổng/còn trống của filesystem chứa `/agents` (`df -B1`) và dung lượng
+    /// từng phiên (`du -sb /agents/*`); cache 10 giây theo máy ảo.
+    pub async fn disk_usage(&self, vm: &str) -> Result<AgentVmDiskUsage, String> {
+        validate_vm_name(vm)?;
+        if let Some(usage) = self.cached_disk_usage(vm) {
+            return Ok(usage);
+        }
+        self.disk_usage_fresh(vm).await
+    }
+
+    fn cached_disk_usage(&self, vm: &str) -> Option<AgentVmDiskUsage> {
+        let cache = self
+            .disk_cache
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let (sampled_at, usage) = cache.get(vm)?;
+        (sampled_at.elapsed() < AGENT_DISK_CACHE_TTL).then(|| usage.clone())
+    }
+
+    async fn disk_usage_fresh(&self, vm: &str) -> Result<AgentVmDiskUsage, String> {
+        let output = self
+            .run_guest_command(vm, &disk_usage_script(), AGENT_CMD_TIMEOUT)
+            .await?;
+        if output.exit_code != Some(0) {
+            return Err(format!(
+                "Không đọc được dung lượng đĩa trong máy ảo dùng chung {vm}: {}",
+                stderr_tail(&output.stderr)
+            ));
+        }
+        let stdout = String::from_utf8_lossy(&output.stdout);
+        let usage = parse_disk_usage_output(&stdout)?;
+        self.disk_cache
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .insert(vm.to_string(), (Instant::now(), usage.clone()));
+        Ok(usage)
+    }
+
+    async fn read_meminfo(&self, vm: &str) -> Result<(Option<u64>, Option<u64>), String> {
+        let output = self
+            .run_guest_command(
+                vm,
+                "grep -E '^(MemTotal|MemAvailable):' /proc/meminfo",
+                Duration::from_secs(30),
+            )
+            .await?;
+        if output.exit_code != Some(0) {
+            return Err(format!(
+                "Không đọc được /proc/meminfo trong máy ảo dùng chung {vm}: {}",
+                stderr_tail(&output.stderr)
+            ));
+        }
+        let text = String::from_utf8_lossy(&output.stdout);
+        Ok((
+            parse_meminfo_field(&text, "MemTotal"),
+            parse_meminfo_field(&text, "MemAvailable"),
+        ))
+    }
+
+    /// Đưa binary mới vào `/opt/windagent/bin/<name>.<sha8>` bằng stream qua
+    /// stdin của một exec guestd rồi cập nhật symlink `/opt/windagent/bin/<name>`;
+    /// KHÔNG khởi động lại máy ảo. Trả đường dẫn symlink trong guest.
+    pub async fn upgrade_binary(
+        &self,
+        vm: &str,
+        name: &str,
+        host_path: &Path,
+    ) -> Result<String, String> {
+        validate_vm_name(vm)?;
+        validate_binary_name(name)?;
+        if !self.guestd.status(vm).connected {
+            return Err(format!(
+                "Daemon guest của máy ảo dùng chung {vm} chưa kết nối"
+            ));
+        }
+        let path = host_path.to_path_buf();
+        let bytes = tokio::task::spawn_blocking(move || std::fs::read(&path))
+            .await
+            .map_err(|e| format!("tác vụ đọc binary nguồn bị hủy: {e}"))?
+            .map_err(|e| format!("Không đọc được binary nguồn {}: {e}", host_path.display()))?;
+        let sha = sha256_hex(&bytes);
+        let sha8 = sha.get(..8).unwrap_or("00000000").to_string();
+        let version_file = format!("{name}.{sha8}");
+        let target = format!("/opt/windagent/bin/{version_file}");
+        let link = format!("/opt/windagent/bin/{name}");
+        let script = build_upgrade_script(&version_file, &target, &link);
+        let request = SpawnRequest {
+            request_id: new_guestd_request_id(),
+            command: script,
+            cwd: "/".to_string(),
+            env: guestd_spawn_env(false),
+            stdin: true,
+            pty: None,
+            timeout_ms: Some(600_000),
+            tag: Some(format!("agent-vm-upgrade:{name}")),
+        };
+        let mut handle = self
+            .guestd
+            .spawn(vm, request)
+            .await
+            .map_err(guestd_spawn_error)?;
+        let exec_id = handle.exec_id.clone();
+        if bytes.is_empty() {
+            self.guestd
+                .write_stdin(vm, &exec_id, &[], true)
+                .await
+                .map_err(|error| {
+                    format!("Ghi binary {name} vào máy ảo dùng chung thất bại: {error}")
+                })?;
+        } else {
+            let mut offset = 0usize;
+            while offset < bytes.len() {
+                let end = (offset + MAX_GUESTD_INPUT_BYTES).min(bytes.len());
+                let close = end == bytes.len();
+                self.guestd
+                    .write_stdin(vm, &exec_id, &bytes[offset..end], close)
+                    .await
+                    .map_err(|error| {
+                        format!("Ghi binary {name} vào máy ảo dùng chung thất bại: {error}")
+                    })?;
+                offset = end;
+            }
+        }
+        let mut stderr = Vec::new();
+        let exit = tokio::time::timeout(Duration::from_secs(60), async {
+            loop {
+                match handle.next_event().await {
+                    Some(ExecEvent::Output {
+                        stream: Stream::Stderr,
+                        data,
+                        ..
+                    }) => push_capped(&mut stderr, &data, 16 * 1024),
+                    Some(ExecEvent::Output { .. }) => {}
+                    Some(ExecEvent::Exit(exit)) => return Ok(exit),
+                    Some(ExecEvent::Lost { reason }) => {
+                        return Err(format!(
+                            "Mất kết nối daemon guest khi nâng cấp binary {name}: {reason}"
+                        ));
+                    }
+                    None => {
+                        return Err(format!(
+                            "Mất kết nối daemon guest khi nâng cấp binary {name}"
+                        ));
+                    }
+                }
+            }
+        })
+        .await
+        .map_err(|_| {
+            format!("Quá hạn chờ nâng cấp binary {name} trong máy ảo dùng chung {vm}")
+        })??;
+        if exit.code != Some(0) {
+            return Err(format!(
+                "Nâng cấp binary {name} trong máy ảo dùng chung {vm} lỗi (mã {:?}): {}",
+                exit.code,
+                stderr_tail(&stderr)
+            ));
+        }
+        Ok(link)
+    }
+
+    /// Dọn thư mục phiên đã rảnh (không còn tiến trình trong cgroup) lâu hơn
+    /// `older_than`; chính sách Q-G7-18 sẽ gọi hàm này ở P7. Trả số phiên đã dọn.
+    pub async fn cleanup_finished(&self, vm: &str, older_than: Duration) -> Result<u64, String> {
+        validate_vm_name(vm)?;
+        let lock = self.vm_lock(vm);
+        let _guard = lock.lock().await;
+        let seconds = older_than.as_secs();
+        let script = cleanup_finished_script(seconds);
+        let output = self
+            .run_guest_command(vm, &script, Duration::from_secs(300))
+            .await?;
+        if output.exit_code != Some(0) {
+            return Err(format!(
+                "Dọn phiên cũ trong máy ảo dùng chung {vm} lỗi: {}",
+                stderr_tail(&output.stderr)
+            ));
+        }
+        let stdout = String::from_utf8_lossy(&output.stdout);
+        let removed = stdout
+            .lines()
+            .rev()
+            .find_map(|line| line.trim().parse::<u64>().ok())
+            .ok_or_else(|| {
+                format!(
+                    "Không đọc được số phiên đã dọn trong máy ảo dùng chung {vm}: {}",
+                    stdout.trim()
+                )
+            })?;
+        self.clear_disk_cache(vm);
+        Ok(removed)
+    }
+
+    /// Trạng thái template nền "agent base"; tự cập nhật nếu ảnh đã có sẵn.
+    #[must_use]
+    pub fn template_info(&self) -> AgentTemplateInfo {
+        let mut state = self
+            .template_state
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        if matches!(*state, AgentTemplateState::Missing)
+            && windagent_vm::agent_template::template_ready(&self.root)
+        {
+            *state = AgentTemplateState::Ready;
+        }
+        match state.clone() {
+            AgentTemplateState::Missing => AgentTemplateInfo {
+                state: AgentTemplateState::Missing,
+                version: None,
+                path: None,
+                size_bytes: None,
+                message: None,
+            },
+            AgentTemplateState::Building { message } | AgentTemplateState::Failed { message } => {
+                AgentTemplateInfo {
+                    state: state.clone(),
+                    version: None,
+                    path: None,
+                    size_bytes: None,
+                    message: Some(message),
+                }
+            }
+            AgentTemplateState::Ready => {
+                let manifest = windagent_vm::agent_template::read_manifest(&self.root);
+                let path = windagent_vm::agent_template::template_path(&self.root);
+                let size_bytes = manifest
+                    .as_ref()
+                    .map(|manifest| manifest.size_bytes)
+                    .or_else(|| std::fs::metadata(&path).ok().map(|meta| meta.len()));
+                let version = manifest
+                    .map(|manifest| manifest.version)
+                    .unwrap_or_else(|| windagent_vm::agent_template::TEMPLATE_VERSION.to_string());
+                AgentTemplateInfo {
+                    state: AgentTemplateState::Ready,
+                    version: Some(version),
+                    path: Some(path.display().to_string()),
+                    size_bytes,
+                    message: None,
+                }
+            }
+        }
+    }
+
+    /// Bắt đầu build template nền "agent base" ở nền (một lần tại một thời
+    /// điểm). Không bao giờ tự chạy khi boot; chỉ qua thao tác tường minh này.
+    pub async fn build_template(self: &Arc<Self>) -> AgentTemplateInfo {
+        {
+            let mut state = self
+                .template_state
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            if windagent_vm::agent_template::template_ready(&self.root) {
+                *state = AgentTemplateState::Ready;
+            }
+            if matches!(
+                *state,
+                AgentTemplateState::Missing | AgentTemplateState::Failed { .. }
+            ) {
+                *state = AgentTemplateState::Building {
+                    message: "đang chuẩn bị máy ảo tạm…".to_string(),
+                };
+                drop(state);
+                let root = self.root.clone();
+                let state = Arc::clone(&self.template_state);
+                tokio::spawn(async move {
+                    let state_progress = Arc::clone(&state);
+                    let result = tokio::task::spawn_blocking(move || {
+                        let manager = VmManager::new(root);
+                        let progress = |message: &str| {
+                            let mut guard = state_progress
+                                .lock()
+                                .unwrap_or_else(std::sync::PoisonError::into_inner);
+                            if matches!(*guard, AgentTemplateState::Building { .. }) {
+                                *guard = AgentTemplateState::Building {
+                                    message: message.to_string(),
+                                };
+                            }
+                        };
+                        windagent_vm::agent_template::build_template(&manager, &progress)
+                            .map(|_| ())
+                            .map_err(|error| error.to_string())
+                    })
+                    .await;
+                    let next = match result {
+                        Ok(Ok(())) => AgentTemplateState::Ready,
+                        Ok(Err(message)) => AgentTemplateState::Failed { message },
+                        Err(error) => AgentTemplateState::Failed {
+                            message: format!("tác vụ build template nền bị hủy: {error}"),
+                        },
+                    };
+                    *state
+                        .lock()
+                        .unwrap_or_else(std::sync::PoisonError::into_inner) = next;
+                });
+            }
+        }
+        self.template_info()
+    }
+
+    async fn run_guest_command(
+        &self,
+        vm: &str,
+        command: &str,
+        timeout: Duration,
+    ) -> Result<GuestCommandOutput, String> {
+        let request = SpawnRequest {
+            request_id: new_guestd_request_id(),
+            command: command.to_string(),
+            cwd: "/".to_string(),
+            env: guestd_spawn_env(false),
+            stdin: false,
+            pty: None,
+            timeout_ms: Some(u64::try_from(timeout.as_millis()).unwrap_or(u64::MAX)),
+            tag: Some("agent-vm".to_string()),
+        };
+        let mut handle = self
+            .guestd
+            .spawn(vm, request)
+            .await
+            .map_err(guestd_spawn_error)?;
+        let collect = async {
+            let mut stdout = Vec::new();
+            let mut stderr = Vec::new();
+            loop {
+                match handle.next_event().await {
+                    Some(ExecEvent::Output { stream, data, .. }) => match stream {
+                        Stream::Stdout => push_capped(&mut stdout, &data, 64 * 1024),
+                        Stream::Stderr => push_capped(&mut stderr, &data, 64 * 1024),
+                    },
+                    Some(ExecEvent::Exit(exit)) => {
+                        return Ok(GuestCommandOutput {
+                            exit_code: exit.code,
+                            stdout,
+                            stderr,
+                        });
+                    }
+                    Some(ExecEvent::Lost { reason }) => {
+                        return Err(format!(
+                            "Mất kết nối daemon guest khi chạy lệnh trong máy ảo dùng chung {vm}: {reason}"
+                        ));
+                    }
+                    None => {
+                        return Err(format!(
+                            "Mất kết nối daemon guest khi chạy lệnh trong máy ảo dùng chung {vm}"
+                        ));
+                    }
+                }
+            }
+        };
+        tokio::time::timeout(timeout + Duration::from_secs(5), collect)
+            .await
+            .map_err(|_| {
+                format!(
+                    "Lệnh trong máy ảo dùng chung {vm} quá hạn {} giây",
+                    timeout.as_secs()
+                )
+            })?
+    }
+}
+
+fn agent_spec_from_record(record: &VmSessionRecord) -> AgentVmSpec {
+    AgentVmSpec {
+        processors: record.spec.processors,
+        memory_mib: record.spec.memory_mib,
+        disk_gib: record.spec.scratch_gib,
+    }
+}
+
+fn agent_memory_capacity_mib(memory_mib: u64) -> u64 {
+    let capacity = default_memory_capacity_mib(memory_mib, host_total_memory_mib())
+        .max(memory_mib)
+        .div_ceil(128)
+        .saturating_mul(128);
+    capacity.min(262_144)
+}
+
+fn validate_vm_name(name: &str) -> Result<(), String> {
+    valid_session_id(name).then_some(()).ok_or_else(|| {
+        format!("tên máy ảo dùng chung không hợp lệ: {name:?} (chỉ chữ, số, '-' và '_')")
+    })
+}
+
+fn validate_session_id(session_id: &str) -> Result<(), String> {
+    valid_session_id(session_id).then_some(()).ok_or_else(|| {
+        format!("mã phiên không hợp lệ: {session_id:?} (chỉ chữ, số, '-' và '_', không chứa '..')")
+    })
+}
+
+fn validate_binary_name(name: &str) -> Result<(), String> {
+    if name.is_empty()
+        || name.len() > 64
+        || name == "."
+        || name == ".."
+        || !name
+            .bytes()
+            .all(|byte| byte.is_ascii_alphanumeric() || b"_-.".contains(&byte))
+    {
+        return Err(format!(
+            "tên binary nâng cấp không hợp lệ: {name:?} (chỉ chữ, số, '-', '_' và '.', tối đa 64 ký tự)"
+        ));
+    }
+    Ok(())
+}
+
+fn push_capped(target: &mut Vec<u8>, data: &[u8], cap: usize) {
+    let room = cap.saturating_sub(target.len());
+    if room > 0 {
+        target.extend_from_slice(&data[..data.len().min(room)]);
+    }
+}
+
+fn stderr_tail(stderr: &[u8]) -> String {
+    let text = String::from_utf8_lossy(stderr);
+    let trimmed = text.trim();
+    if trimmed.is_empty() {
+        "không có thông báo lỗi".to_string()
+    } else {
+        trimmed
+            .chars()
+            .rev()
+            .take(1000)
+            .collect::<String>()
+            .chars()
+            .rev()
+            .collect()
+    }
+}
+
+// ------------------------------------------------------------ script trong guest
+
+fn attach_session_script(session_id: &str) -> Result<String, String> {
+    validate_session_id(session_id)?;
+    let root = format!("/agents/{session_id}");
+    let cg_parent = "/sys/fs/cgroup/windagent";
+    let cg = format!("{cg_parent}/{session_id}");
+    Ok(format!(
+        "set -eu
+mkdir -p {root}/work {root}/home {root}/tmp {root}/journal
+rm -f {root}/pids
+if [ -f /sys/fs/cgroup/cgroup.controllers ] && mkdir -p {cg_parent} 2>/dev/null && mkdir -p {cg} 2>/dev/null; then
+  echo '+cpu +memory +io' > /sys/fs/cgroup/cgroup.subtree_control 2>/dev/null || true
+  echo '+cpu +memory +io' > {cg_parent}/cgroup.subtree_control 2>/dev/null || true
+  rm -f {root}/cgroup-unavailable
+else
+  echo 'cgroup v2 không có trong guest: chỉ tạo thư mục và ghi pid' > {root}/cgroup-unavailable
+fi
+"
+    ))
+}
+
+fn kill_session_script(session_id: &str) -> Result<String, String> {
+    validate_session_id(session_id)?;
+    let sid = shell_quote(session_id);
+    Ok(format!(
+        "set -eu
+sid={sid}
+cg=/sys/fs/cgroup/windagent/$sid
+if [ -w \"$cg/cgroup.kill\" ]; then
+  echo 1 > \"$cg/cgroup.kill\" 2>/dev/null || true
+fi
+if [ -r \"$cg/cgroup.procs\" ]; then
+  while IFS= read -r p; do
+    [ -n \"$p\" ] || continue
+    kill -9 \"$p\" 2>/dev/null || true
+  done < \"$cg/cgroup.procs\"
+fi
+pids=/agents/$sid/pids
+if [ -r \"$pids\" ]; then
+  while IFS= read -r p; do
+    [ -n \"$p\" ] || continue
+    kill -9 -\"$p\" 2>/dev/null || kill -9 \"$p\" 2>/dev/null || true
+  done < \"$pids\"
+  rm -f \"$pids\"
+fi
+"
+    ))
+}
+
+fn detach_session_script(session_id: &str, remove_data: bool) -> Result<String, String> {
+    validate_session_id(session_id)?;
+    let sid = shell_quote(session_id);
+    let remove = if remove_data {
+        format!("rm -rf /agents/{session_id}\n")
+    } else {
+        format!("rm -f /agents/{session_id}/pids\n")
+    };
+    Ok(format!(
+        "set -eu
+sid={sid}
+rmdir /sys/fs/cgroup/windagent/$sid 2>/dev/null || true
+{remove}"
+    ))
+}
+
+fn session_spawn_command(session_id: &str, argv: &[String]) -> Result<String, String> {
+    validate_session_id(session_id)?;
+    if argv.is_empty() {
+        return Err("thiếu argv cho tiến trình của phiên".to_string());
+    }
+    for arg in argv {
+        if arg.contains('\0') {
+            return Err("argv chứa ký tự NUL không hợp lệ".to_string());
+        }
+    }
+    let args = argv
+        .iter()
+        .map(|arg| shell_quote(arg))
+        .collect::<Vec<_>>()
+        .join(" ");
+    let cgroup_procs = format!("/sys/fs/cgroup/windagent/{session_id}/cgroup.procs");
+    let pids_file = format!("/agents/{session_id}/pids");
+    Ok(format!(
+        "if [ -w {cgroup_procs} ]; then echo $$ > {cgroup_procs} 2>/dev/null || true; else echo $$ >> {pids_file} 2>/dev/null || true; fi; set -- {args}; exec \"$@\""
+    ))
+}
+
+fn session_spawn_env(
+    session_id: &str,
+    extra: &[(String, String)],
+) -> Result<Vec<(String, String)>, String> {
+    validate_session_id(session_id)?;
+    let mut merged: Vec<(String, String)> = vec![
+        ("PATH".to_string(), AGENT_SESSION_PATH.to_string()),
+        ("HOME".to_string(), format!("/agents/{session_id}/home")),
+        ("TMPDIR".to_string(), format!("/agents/{session_id}/tmp")),
+        ("LANG".to_string(), "C.UTF-8".to_string()),
+        ("TERM".to_string(), "dumb".to_string()),
+    ];
+    for (key, value) in extra {
+        if key.is_empty() || key.contains('=') || key.contains('\0') {
+            return Err(format!("tên biến môi trường không hợp lệ: {key:?}"));
+        }
+        if value.contains('\0') {
+            return Err(format!("giá trị biến môi trường {key} chứa NUL"));
+        }
+        if let Some(existing) = merged.iter_mut().find(|(name, _)| name == key) {
+            existing.1 = value.clone();
+        } else {
+            merged.push((key.clone(), value.clone()));
+        }
+    }
+    Ok(merged)
+}
+
+fn disk_usage_script() -> String {
+    "export LC_ALL=C
+mkdir -p /agents 2>/dev/null || true
+echo '@@DF'
+(df -B1 -P /agents 2>/dev/null || df -B1 -P /) || true
+echo '@@DU'
+du -sb /agents/* 2>/dev/null || true
+"
+    .to_string()
+}
+
+fn build_upgrade_script(version_file: &str, target: &str, link: &str) -> String {
+    let target = shell_quote(target);
+    let link = shell_quote(link);
+    let file = shell_quote(version_file);
+    format!(
+        "set -eu
+mkdir -p /opt/windagent/bin
+tmp=/opt/windagent/bin/.{version_file}.$$.tmp
+cat > \"$tmp\"
+chmod 755 \"$tmp\"
+mv -f \"$tmp\" {target}
+ln -sfn {file} {link}
+"
+    )
+}
+
+fn cleanup_finished_script(older_than_secs: u64) -> String {
+    format!(
+        "set -eu
+removed=0
+now=$(date +%s)
+for d in /agents/*; do
+  [ -d \"$d\" ] || continue
+  sid=${{d##*/}}
+  case \"$sid\" in *[!A-Za-z0-9_-]*|\"\") continue;; esac
+  cg=/sys/fs/cgroup/windagent/$sid
+  active=0
+  if [ -r \"$cg/cgroup.procs\" ]; then
+    if [ -s \"$cg/cgroup.procs\" ]; then active=1; fi
+  elif [ -s \"$d/pids\" ]; then
+    while IFS= read -r p; do
+      [ -n \"$p\" ] || continue
+      if kill -0 \"$p\" 2>/dev/null; then active=1; fi
+    done < \"$d/pids\"
+  fi
+  [ \"$active\" -eq 0 ] || continue
+  mtime=$(stat -c %Y \"$d\" 2>/dev/null || echo \"$now\")
+  age=$((now - mtime))
+  if [ \"$age\" -ge {older_than_secs} ]; then
+    rm -rf \"$d\"
+    rmdir \"$cg\" 2>/dev/null || true
+    removed=$((removed + 1))
+  fi
+done
+printf '%s\\n' \"$removed\"
+"
+    )
+}
+
+// ---------------------------------------------------------------- admission + parse
+
+fn admission_refusal(
+    disk_total: u64,
+    disk_free: u64,
+    mem_available_kib: Option<u64>,
+) -> Option<String> {
+    if disk_total == 0 {
+        return Some(
+            "Không đọc được dung lượng đĩa của máy ảo dùng chung để kiểm tra admission".to_string(),
+        );
+    }
+    if disk_free.saturating_mul(100) < disk_total.saturating_mul(AGENT_ADMISSION_MIN_FREE_PERCENT) {
+        let percent = disk_free as f64 * 100.0 / disk_total as f64;
+        return Some(format!(
+            "Không đủ chỗ trống trên máy ảo dùng chung để nạp phiên mới: đĩa còn {percent:.1}% trống ({} byte / {} byte), dưới ngưỡng {}%",
+            disk_free, disk_total, AGENT_ADMISSION_MIN_FREE_PERCENT
+        ));
+    }
+    match mem_available_kib {
+        Some(available) if available >= AGENT_ADMISSION_MIN_MEM_AVAILABLE_KIB => None,
+        Some(available) => Some(format!(
+            "Không đủ RAM trống trên máy ảo dùng chung để nạp phiên mới: MemAvailable còn {} MiB, dưới ngưỡng {} MiB",
+            available / 1024,
+            AGENT_ADMISSION_MIN_MEM_AVAILABLE_KIB / 1024
+        )),
+        None => Some(
+            "Không đọc được MemAvailable trong /proc/meminfo của máy ảo dùng chung để kiểm tra admission"
+                .to_string(),
+        ),
+    }
+}
+
+fn parse_df_bytes(text: &str) -> Option<(u64, u64)> {
+    for line in text.lines().rev() {
+        let tokens: Vec<&str> = line.split_whitespace().collect();
+        if tokens.len() < 4 {
+            continue;
+        }
+        let Ok(total) = tokens[1].parse::<u64>() else {
+            continue;
+        };
+        let Ok(free) = tokens[3].parse::<u64>() else {
+            continue;
+        };
+        return Some((total, free));
+    }
+    None
+}
+
+fn parse_du_bytes(text: &str) -> Vec<AgentVmSessionUsage> {
+    let mut sessions = Vec::new();
+    for line in text.lines() {
+        let line = line.trim();
+        let Some(index) = line.find(char::is_whitespace) else {
+            continue;
+        };
+        let Ok(bytes) = line[..index].trim().parse::<u64>() else {
+            continue;
+        };
+        let path = line[index..].trim();
+        let Some(session_id) = path.strip_prefix("/agents/") else {
+            continue;
+        };
+        if session_id.is_empty() || session_id.contains('/') || !valid_session_id(session_id) {
+            continue;
+        }
+        sessions.push(AgentVmSessionUsage {
+            session_id: session_id.to_string(),
+            used_bytes: bytes,
+        });
+    }
+    sessions
+}
+
+fn parse_disk_usage_output(text: &str) -> Result<AgentVmDiskUsage, String> {
+    let (df_part, du_part) = match text.split_once("@@DF") {
+        Some((_, rest)) => match rest.split_once("@@DU") {
+            Some((df, du)) => (df, du),
+            None => (rest, ""),
+        },
+        None => (text, ""),
+    };
+    let (total_bytes, free_bytes) = parse_df_bytes(df_part)
+        .ok_or_else(|| "Không đọc được dung lượng đĩa (df) trong máy ảo dùng chung".to_string())?;
+    let mut sessions = parse_du_bytes(du_part);
+    sessions.sort_by(|a, b| {
+        b.used_bytes
+            .cmp(&a.used_bytes)
+            .then_with(|| a.session_id.cmp(&b.session_id))
+    });
+    Ok(AgentVmDiskUsage {
+        total_bytes,
+        free_bytes,
+        sessions,
+    })
+}
+
+fn parse_meminfo_field(text: &str, field: &str) -> Option<u64> {
+    let prefix = format!("{field}:");
+    for line in text.lines() {
+        let Some(rest) = line.trim_start().strip_prefix(&prefix) else {
+            continue;
+        };
+        let mut parts = rest.split_whitespace();
+        let value = parts.next()?.parse::<u64>().ok()?;
+        return Some(value);
+    }
+    None
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn ten_may_ao_mac_dinh_la_default() {
+        assert_eq!(AgentVmService::resolve_name(None), "default");
+        assert_eq!(AgentVmService::resolve_name(Some("  ")), "default");
+        assert_eq!(AgentVmService::resolve_name(Some("g7test-1")), "g7test-1");
+    }
+
+    #[test]
+    fn spec_tu_host_settings_dung_mac_dinh_g7() {
+        let root = VmRoot::new(std::env::temp_dir().join("wa-agent-vm-spec"));
+        let service = AgentVmService::from_settings(&root, None);
+        let spec = service.configured_spec();
+        assert_eq!(spec.processors, 2);
+        assert_eq!(spec.memory_mib, 4096);
+        assert_eq!(spec.disk_gib, 32);
+        assert_eq!(spec.disk_bytes(), 32 * 1024 * 1024 * 1024);
+        let configured = AgentVmService::from_settings(
+            &root,
+            Some(&AgentVmSettings {
+                processors: windagent_protocol::v3::SafeU64::new(4),
+                memory_mib: windagent_protocol::v3::SafeU64::new(8192),
+                disk_gib: windagent_protocol::v3::SafeU64::new(64),
+            }),
+        );
+        assert_eq!(
+            configured.configured_spec(),
+            AgentVmSpec {
+                processors: 4,
+                memory_mib: 8192,
+                disk_gib: 64,
+            }
+        );
+    }
+
+    #[test]
+    fn script_attach_kill_detach_va_quote_an_toan() {
+        let attach = attach_session_script("sess-a").expect("script");
+        for needle in [
+            "/agents/sess-a/work",
+            "/agents/sess-a/home",
+            "/agents/sess-a/tmp",
+            "/agents/sess-a/journal",
+            "/sys/fs/cgroup/windagent/sess-a",
+            "/sys/fs/cgroup/cgroup.controllers",
+            "cgroup v2 không có trong guest",
+        ] {
+            assert!(attach.contains(needle), "thiếu {needle}: {attach}");
+        }
+        let kill = kill_session_script("sess-a").expect("script");
+        assert!(kill.contains("cgroup.kill"));
+        assert!(kill.contains("cgroup.procs"));
+        assert!(kill.contains("kill -9"));
+        let detach = detach_session_script("sess-a", true).expect("script");
+        assert!(detach.contains("rm -rf /agents/sess-a"));
+        assert!(detach.contains("rmdir /sys/fs/cgroup/windagent/$sid"));
+        let keep = detach_session_script("sess-a", false).expect("script");
+        assert!(!keep.contains("rm -rf"));
+        assert!(keep.contains("/agents/sess-a/pids"));
+
+        let cmd = session_spawn_command(
+            "sess-a",
+            &[
+                "/bin/echo".to_string(),
+                "a b; rm -rf /".to_string(),
+                "it's".to_string(),
+            ],
+        )
+        .expect("command");
+        assert!(cmd.contains("exec \"$@\""), "{cmd}");
+        assert!(
+            cmd.contains("set -- /bin/echo 'a b; rm -rf /' 'it'\\''s'"),
+            "{cmd}"
+        );
+        assert!(cmd.contains("/sys/fs/cgroup/windagent/sess-a/cgroup.procs"));
+        assert!(cmd.contains("else echo $$ >> /agents/sess-a/pids"));
+
+        let env = session_spawn_env(
+            "sess-a",
+            &[
+                ("HOME".to_string(), "/agents/sess-a/custom".to_string()),
+                ("FOO".to_string(), "bar".to_string()),
+            ],
+        )
+        .expect("env");
+        assert!(env.contains(&("HOME".to_string(), "/agents/sess-a/custom".to_string())));
+        assert!(env.contains(&("TMPDIR".to_string(), "/agents/sess-a/tmp".to_string())));
+        assert!(env.contains(&("FOO".to_string(), "bar".to_string())));
+        assert!(session_spawn_env("sess-a", &[("BAD=KEY".to_string(), "x".to_string())]).is_err());
+
+        for bad in ["", "..", "../x", "a/b", "a b", "a;rm -rf /"] {
+            assert!(attach_session_script(bad).is_err(), "phải từ chối {bad:?}");
+            assert!(kill_session_script(bad).is_err(), "phải từ chối {bad:?}");
+            assert!(
+                detach_session_script(bad, true).is_err(),
+                "phải từ chối {bad:?}"
+            );
+            assert!(
+                session_spawn_command(bad, &["true".to_string()]).is_err(),
+                "phải từ chối {bad:?}"
+            );
+        }
+        assert!(session_spawn_command("sess-a", &[]).is_err());
+        assert!(
+            attach_session_script("sess-a")
+                .unwrap()
+                .contains("/agents/sess-a")
+        );
+        assert!(validate_binary_name("windagent-runtime").is_ok());
+        assert!(validate_binary_name("a b").is_err());
+        assert!(validate_binary_name("../x").is_err());
+    }
+
+    #[test]
+    fn admission_nguong_dia_15_va_ram_512_mib() {
+        assert_eq!(admission_refusal(1000, 150, Some(1024 * 1024)), None);
+        let low_disk = admission_refusal(1000, 149, Some(1024 * 1024)).expect("từ chối");
+        assert!(low_disk.contains("15%"), "{low_disk}");
+        assert!(low_disk.contains("Không đủ chỗ trống"), "{low_disk}");
+        assert_eq!(admission_refusal(1000, 500, Some(512 * 1024)), None);
+        let low_mem = admission_refusal(1000, 500, Some(512 * 1024 - 1)).expect("từ chối");
+        assert!(low_mem.contains("512 MiB"), "{low_mem}");
+        assert!(low_mem.contains("Không đủ RAM trống"), "{low_mem}");
+        assert!(admission_refusal(0, 0, Some(1024 * 1024)).is_some());
+        assert!(admission_refusal(1000, 500, None).is_some());
+    }
+
+    #[test]
+    fn parse_df_du_va_meminfo() {
+        let df = "Filesystem     1B-blocks        Used   Available Capacity Mounted on\n/dev/root    42949672960 10737418240 32212254720      25% /agents\n";
+        assert_eq!(parse_df_bytes(df), Some((42_949_672_960, 32_212_254_720)));
+        let du = "1234\t/agents/sess-a\n56\t/agents/sess-b\nnot-a-number\t/agents/x\n7\t/agents/../bad\n";
+        let sessions = parse_du_bytes(du);
+        assert_eq!(
+            sessions,
+            vec![
+                AgentVmSessionUsage {
+                    session_id: "sess-a".to_string(),
+                    used_bytes: 1234
+                },
+                AgentVmSessionUsage {
+                    session_id: "sess-b".to_string(),
+                    used_bytes: 56
+                },
+            ]
+        );
+        let combined = format!("@@DF\n{df}@@DU\n{du}");
+        let usage = parse_disk_usage_output(&combined).expect("parse");
+        assert_eq!(usage.total_bytes, 42_949_672_960);
+        assert_eq!(usage.free_bytes, 32_212_254_720);
+        assert_eq!(usage.sessions[0].session_id, "sess-a");
+        assert_eq!(usage.sessions.len(), 2);
+        assert!(parse_disk_usage_output("@@DF\n@@DU\n").is_err());
+
+        let mem =
+            "MemTotal:       16777216 kB\nMemFree:         1234 kB\nMemAvailable:    4194304 kB\n";
+        assert_eq!(parse_meminfo_field(mem, "MemTotal"), Some(16_777_216));
+        assert_eq!(parse_meminfo_field(mem, "MemAvailable"), Some(4_194_304));
+        assert_eq!(parse_meminfo_field(mem, "MemMissing"), None);
+    }
+
+    #[test]
+    fn cleanup_script_chi_don_phien_ranh_qua_han() {
+        let script = cleanup_finished_script(3600);
+        for needle in [
+            "for d in /agents/*",
+            "/sys/fs/cgroup/windagent/$sid",
+            "cgroup.procs",
+            "age=$((now - mtime))",
+            "-ge 3600",
+            "rm -rf \"$d\"",
+            "case \"$sid\"",
+        ] {
+            assert!(script.contains(needle), "thiếu {needle}: {script}");
+        }
+    }
+}

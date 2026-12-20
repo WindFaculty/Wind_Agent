@@ -4,6 +4,7 @@
 //! (`crates/protocol/schema/protocol.v3.schema.json`) and the generated
 //! TypeScript (`apps/desktop/src/generated/protocol.ts`).
 
+pub mod agent_vm;
 pub mod assistant;
 pub mod browser;
 pub mod budgets;
@@ -32,6 +33,7 @@ pub mod usage;
 pub mod vm;
 pub mod workspace;
 
+pub use agent_vm::*;
 pub use assistant::*;
 pub use browser::*;
 pub use budgets::*;
@@ -333,6 +335,20 @@ pub enum ClientMethod {
     VmTerminalResize,
     #[serde(rename = "vm/terminal_close")]
     VmTerminalClose,
+    #[serde(rename = "agent_vm/status")]
+    AgentVmStatus,
+    #[serde(rename = "agent_vm/start")]
+    AgentVmStart,
+    #[serde(rename = "agent_vm/stop")]
+    AgentVmStop,
+    #[serde(rename = "agent_vm/set_resources")]
+    AgentVmSetResources,
+    #[serde(rename = "agent_vm/resize_disk")]
+    AgentVmResizeDisk,
+    #[serde(rename = "agent_vm/build_template")]
+    AgentVmBuildTemplate,
+    #[serde(rename = "agent_vm/cleanup")]
+    AgentVmCleanup,
     #[serde(rename = "company/start")]
     CompanyStart,
     #[serde(rename = "company/org/get")]
@@ -525,6 +541,13 @@ impl ClientMethod {
             Self::VmTerminalWrite => VM_TERMINAL_WRITE,
             Self::VmTerminalResize => VM_TERMINAL_RESIZE,
             Self::VmTerminalClose => VM_TERMINAL_CLOSE,
+            Self::AgentVmStatus => AGENT_VM_STATUS,
+            Self::AgentVmStart => AGENT_VM_START,
+            Self::AgentVmStop => AGENT_VM_STOP,
+            Self::AgentVmSetResources => AGENT_VM_SET_RESOURCES,
+            Self::AgentVmResizeDisk => AGENT_VM_RESIZE_DISK,
+            Self::AgentVmBuildTemplate => AGENT_VM_BUILD_TEMPLATE,
+            Self::AgentVmCleanup => AGENT_VM_CLEANUP,
             Self::CompanyStart => COMPANY_START,
             Self::CompanyOrgGet => COMPANY_ORG_GET,
             Self::CompanyTaskList => COMPANY_TASK_LIST,
@@ -714,7 +737,14 @@ pub const fn capability_for(method: ClientMethod) -> &'static str {
         | ClientMethod::VmTerminalRead
         | ClientMethod::VmTerminalWrite
         | ClientMethod::VmTerminalResize
-        | ClientMethod::VmTerminalClose => "vm",
+        | ClientMethod::VmTerminalClose
+        | ClientMethod::AgentVmStatus
+        | ClientMethod::AgentVmStart
+        | ClientMethod::AgentVmStop
+        | ClientMethod::AgentVmSetResources
+        | ClientMethod::AgentVmResizeDisk
+        | ClientMethod::AgentVmBuildTemplate
+        | ClientMethod::AgentVmCleanup => "vm",
         ClientMethod::AssistantStatus
         | ClientMethod::AssistantListSources
         | ClientMethod::AssistantStart
@@ -867,6 +897,13 @@ mod tests {
             ClientMethod::VmTerminalWrite,
             ClientMethod::VmTerminalResize,
             ClientMethod::VmTerminalClose,
+            ClientMethod::AgentVmStatus,
+            ClientMethod::AgentVmStart,
+            ClientMethod::AgentVmStop,
+            ClientMethod::AgentVmSetResources,
+            ClientMethod::AgentVmResizeDisk,
+            ClientMethod::AgentVmBuildTemplate,
+            ClientMethod::AgentVmCleanup,
             ClientMethod::CompanyStart,
             ClientMethod::CompanyOrgGet,
             ClientMethod::CompanyTaskList,
@@ -909,6 +946,6 @@ mod tests {
                 method.as_str()
             );
         }
-        assert_eq!(names.len(), 160);
+        assert_eq!(names.len(), 167);
     }
 }

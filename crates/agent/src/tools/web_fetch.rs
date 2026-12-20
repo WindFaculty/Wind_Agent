@@ -93,13 +93,13 @@ impl WebFetch {
         if let Some(host) = denied_host(url) {
             return Err(format!("Máy chủ {host} bị chặn bởi {DENY_HOSTS_ENV}."));
         }
-        if let Ok(mut cache) = self.resolved.lock() {
-            if let Some((addresses, at)) = cache.get(url) {
-                if at.elapsed() < DNS_CACHE_TTL {
-                    return Ok(addresses.clone());
-                }
-                cache.remove(url);
+        if let Ok(mut cache) = self.resolved.lock()
+            && let Some((addresses, at)) = cache.get(url)
+        {
+            if at.elapsed() < DNS_CACHE_TTL {
+                return Ok(addresses.clone());
             }
+            cache.remove(url);
         }
         let parsed = parse_url(url)?;
         let addresses = if let Ok(address) = parsed.host.parse::<IpAddr>() {

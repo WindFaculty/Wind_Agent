@@ -62,13 +62,13 @@ const MIRROR_SKIP_DIRS: &[&str] = &["target", "node_modules", ".windagent", ".wi
 /// Biến môi trường trỏ tệp binary guestd Linux dùng trong máy ảo.
 const GUESTD_BIN_ENV: &str = "WINDAGENT_GUESTD_BIN";
 /// Tên tệp binary guestd đặt cạnh tiến trình host (bản musl tĩnh).
-const GUESTD_BINARY_NAME: &str = "windagent-guestd-linux-x86_64";
+pub(crate) const GUESTD_BINARY_NAME: &str = "windagent-guestd-linux-x86_64";
 /// Hạn chờ daemon guestd nối về host sau khi khởi động dịch vụ.
-const GUESTD_CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
+pub(crate) const GUESTD_CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
 /// Hạn chờ daemon cũ tự nối lại khi gắn lại VM đang chạy bằng token đã lưu.
-const GUESTD_REATTACH_TIMEOUT: Duration = Duration::from_secs(15);
+pub(crate) const GUESTD_REATTACH_TIMEOUT: Duration = Duration::from_secs(15);
 /// Tên tệp token phiên guestd trong thư mục phiên (không nằm trong `work\`).
-const GUESTD_TOKEN_FILE: &str = "guestd.token";
+pub(crate) const GUESTD_TOKEN_FILE: &str = "guestd.token";
 /// Hạn lấy `ListExecs` từ guestd cho `vm/exec_list`.
 const GUESTD_LIST_TIMEOUT: Duration = Duration::from_secs(2);
 /// Giới hạn terminal theo phiên và kích thước bộ đệm vòng mỗi terminal.
@@ -76,7 +76,7 @@ const TERMINAL_MAX_PER_SESSION: usize = 4;
 const TERMINAL_BUFFER_BYTES: usize = 1024 * 1024;
 const TERMINAL_TAG: &str = "terminal";
 /// Dữ liệu tối đa một lần ghi stdin/terminal gửi xuống guestd (sau giải mã).
-const MAX_GUESTD_INPUT_BYTES: usize = 64 * 1024;
+pub(crate) const MAX_GUESTD_INPUT_BYTES: usize = 64 * 1024;
 /// Hạn chờ replay output khi lấy đuôi output của lệnh detached.
 const EXEC_OUTPUT_QUIET: Duration = Duration::from_millis(80);
 const EXEC_OUTPUT_LIMIT: Duration = Duration::from_millis(500);
@@ -86,7 +86,7 @@ const GUESTD_WATCH_EXCLUDES: &[&str] =
 /// Thời gian chờ giữa SIGTERM và SIGKILL khi hủy lệnh guestd.
 /// Lý do tắt guestd khi phiên không chạy root: dịch vụ cần ghi
 /// `/run/windagent` (người dùng workload không ghi được).
-const GUESTD_NEEDS_ROOT: &str = "Daemon guest cần root trong máy ảo";
+pub(crate) const GUESTD_NEEDS_ROOT: &str = "Daemon guest cần root trong máy ảo";
 const GUESTD_KILL_DELAY: Duration = Duration::from_secs(2);
 /// Hạn an toàn chờ exit sau khi đã gửi SIGKILL cho lệnh guestd.
 const GUESTD_GIVE_UP: Duration = Duration::from_secs(5);
@@ -440,7 +440,7 @@ impl VmOperationError {
 }
 
 /// Tổng RAM vật lý của host (MiB), 0 nếu không đọc được/không phải Windows.
-fn host_total_memory_mib() -> u64 {
+pub(crate) fn host_total_memory_mib() -> u64 {
     #[cfg(windows)]
     {
         use std::mem::size_of;
@@ -865,7 +865,7 @@ impl GuiTemplateOps for RealGuiTemplateOps {
     }
 }
 
-fn sha256_hex(bytes: &[u8]) -> String {
+pub(crate) fn sha256_hex(bytes: &[u8]) -> String {
     let digest = Sha256::digest(bytes);
     digest.iter().map(|byte| format!("{byte:02x}")).collect()
 }
@@ -903,7 +903,7 @@ fn guestd_binary_path_with(root: &VmRoot, env_path: Option<PathBuf>) -> Result<P
     ))
 }
 
-fn guestd_binary_path(root: &VmRoot) -> Result<PathBuf, String> {
+pub(crate) fn guestd_binary_path(root: &VmRoot) -> Result<PathBuf, String> {
     let env_path = std::env::var_os(GUESTD_BIN_ENV)
         .filter(|value| !value.is_empty())
         .map(PathBuf::from);
@@ -912,13 +912,13 @@ fn guestd_binary_path(root: &VmRoot) -> Result<PathBuf, String> {
 
 /// Lệnh dịch vụ nvx chạy daemon guestd trong guest (ngắn dưới 4096 byte).
 /// Token chỉ đi vào guest qua script này, không ghi tệp.
-fn guestd_service_command(port: u16, token: &str, session_id: &str) -> String {
+pub(crate) fn guestd_service_command(port: u16, token: &str, session_id: &str) -> String {
     format!(
         "mkdir -p /run/windagent && cp {GUEST_WORK_TARGET}/{SHARE_BINARY_REL} /run/windagent/guestd && chmod 755 /run/windagent/guestd && exec env {ENV_ADDR}=10.0.0.1:{port} {ENV_TOKEN}={token} {ENV_SESSION}={session_id} /run/windagent/guestd"
     )
 }
 
-fn redact_guestd_secret(text: &str, secret: &str) -> String {
+pub(crate) fn redact_guestd_secret(text: &str, secret: &str) -> String {
     if secret.is_empty() {
         return text.to_string();
     }
@@ -927,7 +927,7 @@ fn redact_guestd_secret(text: &str, secret: &str) -> String {
 
 /// Chép binary guestd vào `<work>/.windagent/bin/windagent-guestd` (bỏ qua
 /// nếu cùng kích thước + SHA256) để script dịch vụ dùng bản trong share.
-fn install_guestd_binary(work_dir: &Path, source: &Path) -> Result<(), String> {
+pub(crate) fn install_guestd_binary(work_dir: &Path, source: &Path) -> Result<(), String> {
     let dest = work_dir.join(SHARE_BINARY_REL);
     let src_meta = source
         .metadata()
@@ -959,7 +959,7 @@ fn install_guestd_binary(work_dir: &Path, source: &Path) -> Result<(), String> {
 
 /// Biến môi trường cho lệnh con của guestd giống `VmManager::exec_with`:
 /// `PATH` chuẩn Debian và env phiên GUI khi bật `gui`.
-fn guestd_spawn_env(gui: bool) -> Vec<(String, String)> {
+pub(crate) fn guestd_spawn_env(gui: bool) -> Vec<(String, String)> {
     let mut env = vec![("PATH".to_string(), GUEST_PATH.to_string())];
     if gui {
         env.extend(windagent_vm::gui_session::gui_exec_env());
@@ -967,11 +967,11 @@ fn guestd_spawn_env(gui: bool) -> Vec<(String, String)> {
     env
 }
 
-fn new_guestd_request_id() -> String {
+pub(crate) fn new_guestd_request_id() -> String {
     uuid::Uuid::new_v4().to_string()
 }
 
-fn guestd_spawn_error(error: GuestdError) -> String {
+pub(crate) fn guestd_spawn_error(error: GuestdError) -> String {
     match error {
         GuestdError::Rejected(ref op) if op.code == GuestdErrorCode::Busy => format!(
             "Máy ảo đang chạy quá nhiều lệnh đồng thời (tối đa {MAX_RUNNING_EXECS} lệnh): {}",
@@ -1001,7 +1001,7 @@ fn valid_guestd_token(token: &str) -> bool {
 }
 
 /// Đọc token phiên đã lưu; tệp hỏng/sai dạng trả `None` và không log nội dung.
-fn read_guestd_token(manager: &VmManager, session_id: &str) -> Option<String> {
+pub(crate) fn read_guestd_token(manager: &VmManager, session_id: &str) -> Option<String> {
     let paths = manager.paths(session_id).ok()?;
     let token = std::fs::read_to_string(paths.dir().join(GUESTD_TOKEN_FILE)).ok()?;
     let token = token.trim().to_string();
@@ -1015,7 +1015,11 @@ fn read_guestd_token(manager: &VmManager, session_id: &str) -> Option<String> {
 /// chỉ chủ sở hữu trên Windows), ngoài thư mục chia sẻ `work\` nên guest không
 /// đọc được. Mọi tiến trình chạy cùng tài khoản người dùng vẫn đọc được — đó
 /// là biên tin cậy của hồ sơ người dùng; tệp bị xóa khi xóa phiên VM.
-fn write_guestd_token(manager: &VmManager, session_id: &str, token: &str) -> Result<(), String> {
+pub(crate) fn write_guestd_token(
+    manager: &VmManager,
+    session_id: &str,
+    token: &str,
+) -> Result<(), String> {
     if !valid_guestd_token(token) {
         return Err("token guestd không hợp lệ".to_string());
     }
@@ -1034,7 +1038,7 @@ fn write_guestd_token(manager: &VmManager, session_id: &str, token: &str) -> Res
         .map_err(|error| format!("không ghi được tệp token guestd: {error}"))
 }
 
-fn remove_guestd_token(manager: &VmManager, session_id: &str) {
+pub(crate) fn remove_guestd_token(manager: &VmManager, session_id: &str) {
     if let Ok(paths) = manager.paths(session_id) {
         let _ = std::fs::remove_file(paths.dir().join(GUESTD_TOKEN_FILE));
     }
@@ -1352,6 +1356,9 @@ pub struct VmService {
     /// host đã đẩy, số exec kể từ lần đồng bộ toàn phần gần nhất.
     sync_states: Mutex<HashMap<String, SyncState>>,
     scan_seq: AtomicU64,
+    /// Máy ảo dùng chung nhiều agent (G7, ADR-G7-004): độc lập với VM theo
+    /// phiên của G6 nhưng dùng chung một `root` dữ liệu.
+    agent_vm: Arc<crate::agent_vm::AgentVmService>,
 }
 
 /// Số mục tối đa của nhật ký đồng bộ mỗi phiên.
@@ -1664,8 +1671,10 @@ impl VmService {
         } else {
             GuiTemplateState::Missing
         };
+        let agent_vm = Arc::new(crate::agent_vm::AgentVmService::new(root.clone()));
         Self {
             manager: Arc::new(VmManager::new(root)),
+            agent_vm,
             leases: Mutex::new(HashMap::new()),
             display: DisplayHub::new(),
             quota_tasks: Mutex::new(HashMap::new()),
@@ -1824,12 +1833,24 @@ impl VmService {
             Some(runtime_root) => VmRoot::with_runtime_root(data_root, runtime_root),
             None => VmRoot::new(data_root),
         };
-        Self::new(root)
+        let agent_vm = Arc::new(crate::agent_vm::AgentVmService::from_settings(
+            &root,
+            settings.agent_vm.as_ref(),
+        ));
+        let mut service = Self::new(root);
+        service.agent_vm = agent_vm;
+        service
     }
 
     #[must_use]
     pub fn manager(&self) -> &Arc<VmManager> {
         &self.manager
+    }
+
+    /// Dịch vụ máy ảo dùng chung nhiều agent (G7, ADR-G7-004).
+    #[must_use]
+    pub fn agent_vm(&self) -> &Arc<crate::agent_vm::AgentVmService> {
+        &self.agent_vm
     }
 
     #[must_use]

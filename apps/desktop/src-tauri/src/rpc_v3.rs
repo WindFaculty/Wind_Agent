@@ -51,10 +51,9 @@ use windagent_protocol::{
         SessionSetModelParams, SettingsGetParams, SettingsUpdateParams, SkillsConfirmInstallParams,
         SkillsInstallParams, SkillsListParams, SkillsRemoveParams, SkillsSetEnabledParams,
         SkillsUpsertParams, SpecGetParams, SpecUpdateTaskParams, UsageCallsParams,
-        UsageSummaryParams,
-        WORKSPACE_UPDATE, WorkspaceCloseParams, WorkspaceGrantWriteParams, WorkspaceListParams,
-        WorkspaceOpenParams, WorkspaceRevokeWriteParams, WorkspaceSetStorageParams, read_frame,
-        write_frame,
+        UsageSummaryParams, WORKSPACE_UPDATE, WorkspaceCloseParams, WorkspaceGrantWriteParams,
+        WorkspaceListParams, WorkspaceOpenParams, WorkspaceRevokeWriteParams,
+        WorkspaceSetStorageParams, read_frame, write_frame,
     },
 };
 
@@ -78,6 +77,7 @@ pub(crate) fn request_timeout(method: ClientMethod, default_timeout: Duration) -
         ClientMethod::CredentialsPrompt => CREDENTIALS_PROMPT_TIMEOUT,
         ClientMethod::ModelsRefresh => MODELS_REFRESH_TIMEOUT,
         ClientMethod::OllamaPull => OLLAMA_PULL_TIMEOUT,
+        ClientMethod::AgentVmStart | ClientMethod::AgentVmResizeDisk => Duration::from_secs(180),
         _ => default_timeout,
     }
 }
@@ -359,6 +359,27 @@ pub fn prepare_params(
         }
         ClientMethod::VmTerminalClose => {
             typed_params::<windagent_protocol::v3::VmTerminalCloseParams>(params)
+        }
+        ClientMethod::AgentVmStatus => {
+            typed_params::<windagent_protocol::v3::AgentVmStatusParams>(params)
+        }
+        ClientMethod::AgentVmStart => {
+            typed_params::<windagent_protocol::v3::AgentVmStartParams>(params)
+        }
+        ClientMethod::AgentVmStop => {
+            typed_params::<windagent_protocol::v3::AgentVmStopParams>(params)
+        }
+        ClientMethod::AgentVmSetResources => {
+            typed_params::<windagent_protocol::v3::AgentVmSetResourcesParams>(params)
+        }
+        ClientMethod::AgentVmResizeDisk => {
+            typed_params::<windagent_protocol::v3::AgentVmResizeDiskParams>(params)
+        }
+        ClientMethod::AgentVmBuildTemplate => {
+            typed_params::<windagent_protocol::v3::AgentVmBuildTemplateParams>(params)
+        }
+        ClientMethod::AgentVmCleanup => {
+            typed_params::<windagent_protocol::v3::AgentVmCleanupParams>(params)
         }
         ClientMethod::CompanyStart => {
             typed_params::<windagent_protocol::v3::CompanyStartParams>(params)

@@ -1,5 +1,6 @@
 pub mod acp;
 pub mod actors;
+pub mod agent_vm;
 pub mod assistant;
 pub mod budget;
 pub mod checkpoints;
