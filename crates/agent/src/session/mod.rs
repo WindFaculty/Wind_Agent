@@ -39,7 +39,7 @@ use windagent_store::eventlog::{
     TodoUpdated as StoredTodoUpdated, ToolCallRecorded, ToolCallUpdated as StoredToolCallUpdated,
     TurnCompleted, TurnStarted as StoredTurnStarted, TurnStateChanged, UserMessage,
 };
-use windagent_store::{BatchWriter, StoreError, read_log};
+use windagent_store::{BatchWriter, ContextBreakdown, StoreError, read_log};
 use windagent_workspace::registry::Workspace;
 use windagent_workspace::{ChangeSet, WorkspaceError};
 
@@ -5715,6 +5715,21 @@ impl Session {
             error: snapshot.error.clone(),
         };
         self.emit_update(event, update, Some(turn_id)).await?;
+        Ok(())
+    }
+
+    /// Ghi cơ cấu request của một lần gọi model (CT0.1). Chỉ ghi event log;
+    /// không có `SessionUpdate` giao thức nên không gửi notification UI.
+    pub(crate) async fn persist_context_breakdown(
+        &self,
+        breakdown: &ContextBreakdown,
+        turn_id: &TurnId,
+    ) -> Result<(), SessionError> {
+        self.emit_only(
+            StoredEvent::ContextBreakdown(breakdown.clone()),
+            Some(turn_id),
+        )
+        .await?;
         Ok(())
     }
 

@@ -4,6 +4,7 @@ use windagent_gateway::{Message, ModelRequest, Part, Role, ToolChoice};
 use windagent_protocol::v3::{
     CallId, ContentBlock, ContentRef, ContextSettings, ModelRef, SafeU64, SessionMode, TurnId,
 };
+use windagent_store::{ContextBreakdown, ContextMeasure, ToolMeasure};
 use windagent_workspace::paths;
 use windagent_workspace::read::{ReadResult, read_text, read_text_range};
 use windagent_workspace::registry::Workspace;
@@ -1415,6 +1416,190 @@ fn policy_thresholds(policy: &ContextPolicy) -> Thresholds {
         prepare: policy.prepare.unwrap_or(AUTONOMOUS_PREPARE_TOKENS),
         compact: policy.compact.unwrap_or(AUTONOMOUS_COMPACT_TOKENS),
         hard: policy.hard.unwrap_or(AUTONOMOUS_HARD_TOKENS),
+    }
+}
+
+/// Serialized size of tool specs in bytes (name + description + JSON schema),
+/// used both as part of the fixed request overhead and by [`measure_request`].
+#[must_use]
+pub fn tool_specs_bytes(tools: &[windagent_gateway::ToolSpec]) -> u64 {
+    tools
+        .iter()
+        .map(|tool| {
+            let parameters = serde_json::to_string(&tool.parameters)
+                .map(|serialized| serialized.len())
+                .unwrap_or(0);
+            tool.name.len() + tool.description.len() + parameters
+        })
+        .sum::<usize>() as u64
+}
+
+/// Các khoá cố định của `ContextBreakdown::components`, luôn có mặt kể cả 0 byte.
+const BREAKDOWN_SYSTEM_KEYS: [&str; 9] = [
+    "system_core",
+    "workspace_instructions",
+    "company_context",
+    "memory",
+    "skills_catalog",
+    "mode_instructions",
+    "repo_map",
+    "model_adaptation",
+    "compaction_summary",
+];
+const BREAKDOWN_MESSAGE_KEYS: [&str; 7] = [
+    "user_text",
+    "assistant_text",
+    "reasoning",
+    "tool_call_arguments",
+    "tool_results",
+    "images",
+    "other",
+];
+
+/// Đo cơ cấu request thực đã gửi (CT0.1): byte và token ước lượng theo từng
+/// thành phần, theo tên tool; chỉ số đếm và tên, không chứa nội dung message.
+///
+/// Bất biến: `sum(components.bytes) == total_bytes == request.system.len() +
+/// tool_specs_bytes(tools) + tổng byte các Part`, và `total_tokens ==
+/// estimate_tokens(total_bytes)`. Khi có `snapshot`, phần system vượt quá
+/// `snapshot.compose()` (tóm tắt nén, pinned trong system) tính vào
+/// `compaction_summary`; không có snapshot thì toàn bộ system vào `system_core`.
+#[must_use]
+pub fn measure_request(
+    request: &ModelRequest,
+    turn_id: &TurnId,
+    snapshot: Option<&crate::prompt::PromptSnapshot>,
+    masked_results: u64,
+) -> ContextBreakdown {
+    use std::collections::{BTreeMap, HashMap};
+
+    let mut bytes_by_key: BTreeMap<String, u64> = BREAKDOWN_SYSTEM_KEYS
+        .into_iter()
+        .chain(BREAKDOWN_MESSAGE_KEYS)
+        .chain(["tools"])
+        .map(|name| (name.to_string(), 0u64))
+        .collect();
+    let mut add = |key: &str, bytes: u64| {
+        *bytes_by_key.entry(key.to_string()).or_insert(0) += bytes;
+    };
+
+    let system_bytes = request.system.len() as u64;
+    if let Some(snapshot) = snapshot {
+        let snapshot_components = snapshot.component_bytes();
+        let composed_len: u64 = snapshot_components.values().sum();
+        if system_bytes >= composed_len {
+            for (name, bytes) in snapshot_components {
+                add(&name, bytes);
+            }
+            add("compaction_summary", system_bytes - composed_len);
+        } else {
+            // Snapshot không phải tiền tố của request (không xảy ra trên đường
+            // loop): quy toàn bộ system vào system_core để bất biến tổng giữ.
+            add("system_core", system_bytes);
+        }
+    } else {
+        add("system_core", system_bytes);
+    }
+    add("tools", tool_specs_bytes(&request.tools));
+
+    let mut call_names: HashMap<&str, &str> = HashMap::new();
+    for message in &request.messages {
+        for part in &message.parts {
+            if let Part::ToolCall { id, name, .. } = part {
+                call_names.insert(id.as_str(), name.as_str());
+            }
+        }
+    }
+    let mut tool_arguments: BTreeMap<String, (u64, u64)> = BTreeMap::new();
+    let mut tool_results: BTreeMap<String, (u64, u64)> = BTreeMap::new();
+    for message in &request.messages {
+        for part in &message.parts {
+            let (key, bytes) = match part {
+                Part::Text(text) => (
+                    match message.role {
+                        Role::User => "user_text",
+                        Role::Assistant => "assistant_text",
+                        Role::Tool => "other",
+                    },
+                    text.len() as u64,
+                ),
+                Part::Reasoning { text, .. } => ("reasoning", text.len() as u64),
+                Part::ToolCall {
+                    name,
+                    arguments_json,
+                    ..
+                } => {
+                    let bytes = (name.len() + arguments_json.len()) as u64;
+                    let entry = tool_arguments.entry(name.clone()).or_insert((0, 0));
+                    entry.0 += 1;
+                    entry.1 = entry.1.saturating_add(bytes);
+                    ("tool_call_arguments", bytes)
+                }
+                Part::ToolResult {
+                    tool_call_id,
+                    content,
+                    ..
+                } => {
+                    let name = call_names
+                        .get(tool_call_id.as_str())
+                        .copied()
+                        .unwrap_or("unknown")
+                        .to_string();
+                    let bytes = content.len() as u64;
+                    let entry = tool_results.entry(name).or_insert((0, 0));
+                    entry.0 += 1;
+                    entry.1 = entry.1.saturating_add(bytes);
+                    ("tool_results", bytes)
+                }
+                Part::Image { source, .. } => {
+                    let bytes = match source {
+                        windagent_gateway::ImageSource::Base64(data) => data.len(),
+                        windagent_gateway::ImageSource::Url(url) => url.len(),
+                    } as u64;
+                    ("images", bytes)
+                }
+            };
+            add(key, bytes);
+        }
+    }
+
+    let components: BTreeMap<String, ContextMeasure> = bytes_by_key
+        .into_iter()
+        .map(|(name, bytes)| {
+            (
+                name,
+                ContextMeasure {
+                    bytes,
+                    tokens: estimate_tokens(bytes),
+                },
+            )
+        })
+        .collect();
+    let total_bytes: u64 = components.values().map(|measure| measure.bytes).sum();
+    let total_tokens = estimate_tokens(total_bytes);
+    let tool_measures = |map: BTreeMap<String, (u64, u64)>| -> BTreeMap<String, ToolMeasure> {
+        map.into_iter()
+            .map(|(name, (count, bytes))| {
+                (
+                    name,
+                    ToolMeasure {
+                        count,
+                        bytes,
+                        tokens: estimate_tokens(bytes),
+                    },
+                )
+            })
+            .collect()
+    };
+    ContextBreakdown {
+        call_id: request.call_id.clone(),
+        turn_id: turn_id.clone(),
+        total_bytes,
+        total_tokens,
+        components,
+        tool_arguments: tool_measures(tool_arguments),
+        tool_results: tool_measures(tool_results),
+        masked_results,
     }
 }
 
@@ -3284,6 +3469,165 @@ mod spec_tests {
         assert!(tiny.chars().count() <= 500, "{}", tiny.chars().count());
         assert!(tiny.contains("[pinned truncated:"), "{tiny}");
         assert!(tiny.contains("full state in history"), "{tiny}");
+    }
+
+    #[test]
+    fn measure_request_accounts_for_every_component_and_masked_results() {
+        let turn_id = TurnId::new("turn-1".to_string());
+        let tools = vec![windagent_gateway::ToolSpec {
+            name: "list_dir".to_string(),
+            description: "Liệt kê thư mục".to_string(),
+            parameters: serde_json::json!({"type": "object"}),
+            kind: windagent_gateway::ToolKindIr::Function,
+        }];
+        let request = ModelRequest {
+            call_id: CallId::new("call-1".to_string()),
+            model: ModelRef {
+                provider_id: windagent_protocol::v3::ProviderId::from("mock"),
+                model_id: windagent_protocol::v3::ModelId::from("mock-1"),
+            },
+            system: "system".to_string(),
+            messages: vec![
+                Message {
+                    role: Role::User,
+                    parts: vec![
+                        Part::Text("chào".to_string()),
+                        Part::Image {
+                            media_type: "image/png".to_string(),
+                            source: windagent_gateway::ImageSource::Base64("abc".to_string()),
+                        },
+                    ],
+                },
+                Message {
+                    role: Role::Assistant,
+                    parts: vec![
+                        Part::Reasoning {
+                            text: "suy".to_string(),
+                            signature: None,
+                        },
+                        Part::Text("trả lời".to_string()),
+                        Part::ToolCall {
+                            id: "c1".to_string(),
+                            name: "list_dir".to_string(),
+                            arguments_json: "{\"path\":\".\"}".to_string(),
+                        },
+                        Part::ToolCall {
+                            id: "c2".to_string(),
+                            name: "grep".to_string(),
+                            arguments_json: "{}".to_string(),
+                        },
+                    ],
+                },
+                Message {
+                    role: Role::Tool,
+                    parts: vec![
+                        Part::ToolResult {
+                            tool_call_id: "c1".to_string(),
+                            content: "kết quả".to_string(),
+                            is_error: false,
+                        },
+                        Part::ToolResult {
+                            tool_call_id: "zzz".to_string(),
+                            content: "lạ".to_string(),
+                            is_error: false,
+                        },
+                    ],
+                },
+            ],
+            tools: tools.clone(),
+            tool_choice: ToolChoice::Auto,
+            max_output_tokens: None,
+            temperature: None,
+            reasoning_effort: None,
+            stop: Vec::new(),
+            background: false,
+            spend_scope: None,
+            budget_exemptions: Vec::new(),
+        };
+        let breakdown = measure_request(&request, &turn_id, None, 3);
+        assert_eq!(breakdown.call_id.as_str(), "call-1");
+        assert_eq!(breakdown.turn_id, turn_id);
+        assert_eq!(breakdown.masked_results, 3);
+        for key in BREAKDOWN_SYSTEM_KEYS
+            .into_iter()
+            .chain(BREAKDOWN_MESSAGE_KEYS)
+            .chain(["tools"])
+        {
+            assert!(breakdown.components.contains_key(key), "thiếu khoá {key}");
+        }
+        let part_bytes: u64 = request
+            .messages
+            .iter()
+            .flat_map(|message| &message.parts)
+            .map(|part| match part {
+                Part::Text(text) | Part::Reasoning { text, .. } => text.len() as u64,
+                Part::ToolCall {
+                    name,
+                    arguments_json,
+                    ..
+                } => (name.len() + arguments_json.len()) as u64,
+                Part::ToolResult { content, .. } => content.len() as u64,
+                Part::Image { source, .. } => match source {
+                    windagent_gateway::ImageSource::Base64(data) => data.len() as u64,
+                    windagent_gateway::ImageSource::Url(url) => url.len() as u64,
+                },
+            })
+            .sum();
+        let expected_total = request.system.len() as u64 + tool_specs_bytes(&tools) + part_bytes;
+        let sum: u64 = breakdown.components.values().map(|m| m.bytes).sum();
+        assert_eq!(sum, breakdown.total_bytes);
+        assert_eq!(breakdown.total_bytes, expected_total);
+        assert_eq!(
+            breakdown.total_tokens,
+            estimate_tokens(breakdown.total_bytes)
+        );
+        assert_eq!(breakdown.components["system_core"].bytes, 6);
+        assert_eq!(
+            breakdown.components["tools"].bytes,
+            tool_specs_bytes(&tools)
+        );
+        assert_eq!(breakdown.components["compaction_summary"].bytes, 0);
+        assert_eq!(breakdown.components["images"].bytes, 3);
+        let list_dir_args = &breakdown.tool_arguments["list_dir"];
+        assert_eq!(list_dir_args.count, 1);
+        assert_eq!(list_dir_args.bytes, 8 + "{\"path\":\".\"}".len() as u64);
+        assert_eq!(breakdown.tool_arguments["grep"].count, 1);
+        let list_dir_results = &breakdown.tool_results["list_dir"];
+        assert_eq!(list_dir_results.count, 1);
+        assert_eq!(list_dir_results.bytes, "kết quả".len() as u64);
+        assert_eq!(breakdown.tool_results["unknown"].count, 1);
+        assert_eq!(breakdown.tool_results["unknown"].bytes, "lạ".len() as u64);
+
+        let snapshot = crate::prompt::PromptSnapshot {
+            turn_id: Some(turn_id.clone()),
+            mode: SessionMode::Normal,
+            model_id: "mock-1".to_string(),
+            workspace_instructions: Some("WS".to_string()),
+            company_context: None,
+            memory_segment: Some("MEM".to_string()),
+            skills_catalog: None,
+            mode_instructions: Some("MODE".to_string()),
+            repo_map: None,
+            system_budget_bytes: None,
+        };
+        let mut with_snapshot = request;
+        with_snapshot.system = format!(
+            "{}\n\n## Tóm tắt hội thoại trước\n\nTÓM TẮT",
+            snapshot.compose()
+        );
+        let breakdown = measure_request(&with_snapshot, &turn_id, Some(&snapshot), 0);
+        let sum: u64 = breakdown.components.values().map(|m| m.bytes).sum();
+        assert_eq!(sum, breakdown.total_bytes);
+        assert_eq!(
+            breakdown.total_bytes,
+            with_snapshot.system.len() as u64 + tool_specs_bytes(&tools) + part_bytes
+        );
+        assert!(breakdown.components["workspace_instructions"].bytes > 0);
+        assert!(breakdown.components["compaction_summary"].bytes > 0);
+        assert_eq!(
+            breakdown.components["system_core"].bytes,
+            crate::prompt::SYSTEM_PROMPT.len() as u64
+        );
     }
 }
 

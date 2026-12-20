@@ -5,6 +5,7 @@
 //! final line of the batch is a `sync` line carrying its event count and last
 //! sequence number so torn batches are detectable after a crash.
 
+use std::collections::BTreeMap;
 use std::fs::{self, OpenOptions};
 use std::io::Write as _;
 use std::path::{Path, PathBuf};
@@ -442,6 +443,37 @@ pub struct ModelCallFinished {
     pub source: Option<String>,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ContextMeasure {
+    pub bytes: u64,
+    pub tokens: u64,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ToolMeasure {
+    pub count: u64,
+    pub bytes: u64,
+    pub tokens: u64,
+}
+
+/// Cơ cấu request thực đã gửi tại một lần gọi model (CT0.1): chỉ số đếm và
+/// tên thành phần/tool, tuyệt đối không chứa nội dung message.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ContextBreakdown {
+    pub call_id: CallId,
+    pub turn_id: TurnId,
+    pub total_bytes: u64,
+    pub total_tokens: u64,
+    /// Tên thành phần cố định -> byte/token ước lượng.
+    pub components: BTreeMap<String, ContextMeasure>,
+    /// Tên tool -> tổng byte/token/số lần của `arguments_json` tool call.
+    pub tool_arguments: BTreeMap<String, ToolMeasure>,
+    /// Tên tool -> tổng byte/token/số kết quả tool trong request.
+    pub tool_results: BTreeMap<String, ToolMeasure>,
+    /// Số tool result đang bị projection che tại call này.
+    pub masked_results: u64,
+}
+
 /// Any event type not understood by this build is preserved verbatim.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct RawEvent {
@@ -471,6 +503,7 @@ pub enum StoredEvent {
     ChangeSetReview(ChangeSetReview),
     ModelCallStarted(ModelCallStarted),
     ModelCallFinished(ModelCallFinished),
+    ContextBreakdown(ContextBreakdown),
     ModelChanged(ModelChanged),
     CompactionStarted(CompactionStarted),
     Compaction(Compaction),
@@ -510,6 +543,7 @@ impl StoredEvent {
             Self::ChangeSetReview(_) => "changeset_review",
             Self::ModelCallStarted(_) => "model_call_started",
             Self::ModelCallFinished(_) => "model_call_finished",
+            Self::ContextBreakdown(_) => "context_breakdown",
             Self::ModelChanged(_) => "model_changed",
             Self::CompactionStarted(_) => "compaction_started",
             Self::Compaction(_) => "compaction",
@@ -571,6 +605,9 @@ impl StoredEvent {
             "model_call_finished" => {
                 parse_payload::<ModelCallFinished>(&payload).map(Self::ModelCallFinished)
             }
+            "context_breakdown" => {
+                parse_payload::<ContextBreakdown>(&payload).map(Self::ContextBreakdown)
+            }
             "model_changed" => parse_payload::<ModelChanged>(&payload).map(Self::ModelChanged),
             "compaction_started" => {
                 parse_payload::<CompactionStarted>(&payload).map(Self::CompactionStarted)
@@ -624,6 +661,7 @@ impl StoredEvent {
             Self::ChangeSetReview(payload) => serde_json::to_value(payload)?,
             Self::ModelCallStarted(payload) => serde_json::to_value(payload)?,
             Self::ModelCallFinished(payload) => serde_json::to_value(payload)?,
+            Self::ContextBreakdown(payload) => serde_json::to_value(payload)?,
             Self::ModelChanged(payload) => serde_json::to_value(payload)?,
             Self::CompactionStarted(payload) => serde_json::to_value(payload)?,
             Self::Compaction(payload) => serde_json::to_value(payload)?,
@@ -651,6 +689,7 @@ impl StoredEvent {
             Self::TurnState(payload) => Some(&payload.turn_id),
             Self::ChangeSetRecorded(payload) => payload.turn_id.as_ref(),
             Self::ModelCallFinished(payload) => Some(&payload.turn_id),
+            Self::ContextBreakdown(payload) => Some(&payload.turn_id),
             Self::SafetyVerdict(payload) => Some(&payload.turn_id),
             Self::RoutingDecided(payload) => Some(&payload.turn_id),
             Self::CheckpointCreated(payload) => Some(&payload.turn_id),
@@ -916,12 +955,12 @@ pub struct LogRead {
 }
 
 /// Reads complete batches only, validating the sync count, `last_seq` and
-/// sequence continuity across batches.
+/// strictly increasing sequence numbers across batches.
 ///
 /// A session log must start at sequence 1 (its first batch is
 /// `session_created`). Coalesced `item_delta` records keep the sequence number
 /// of their last merged delta, so sequence numbers are strictly increasing but
-/// not necessarily contiguous inside one batch.
+/// not necessarily contiguous, inside a batch or across the batch boundary.
 pub fn read_log(path: &Path) -> Result<LogRead> {
     let bytes = match fs::read(path) {
         Ok(bytes) => bytes,
@@ -1088,12 +1127,21 @@ fn validate_batch(
             sync.last_seq, last.seq
         ));
     }
-    let expected = last_good_seq.map_or(1, |seq| seq + 1);
-    if first.seq != expected {
-        return Some(format!(
-            "batch starts at seq {}, expected {expected}",
-            first.seq
-        ));
+    // Coalesced `item_delta` records keep the seq of their last merged delta,
+    // so a batch may legitimately start above `last_good_seq + 1` (real logs
+    // have gaps such as 264 -> 267). Sequence numbers must still start at 1 and
+    // strictly increase across batches.
+    match last_good_seq {
+        Some(previous) if first.seq <= previous => {
+            return Some(format!(
+                "batch starts at seq {}, expected greater than {previous}",
+                first.seq
+            ));
+        }
+        None if first.seq != 1 => {
+            return Some(format!("batch starts at seq {}, expected 1", first.seq));
+        }
+        _ => {}
     }
     None
 }
@@ -1392,7 +1440,7 @@ fn set_failure_message(failure: &Arc<Mutex<Option<String>>>, message: String) {
 mod tests {
     use super::*;
     use tempfile::tempdir;
-    use windagent_protocol::v3::{ModelId, ProviderId};
+    use windagent_protocol::v3::{CallId, ModelId, ProviderId, TurnId};
 
     fn model_ref() -> ModelRef {
         ModelRef {
@@ -1441,6 +1489,123 @@ mod tests {
 
         let malformed = StoredEvent::from_parts("turn_completed", serde_json::json!({"bogus": 1}));
         assert!(matches!(malformed, StoredEvent::Raw(_)));
+    }
+
+    #[test]
+    fn context_breakdown_round_trips_and_reads_back() {
+        let session = SessionId::from("s1");
+        let breakdown = ContextBreakdown {
+            call_id: CallId::new("call-1".to_string()),
+            turn_id: TurnId::new("turn-1".to_string()),
+            total_bytes: 42,
+            total_tokens: 12,
+            components: BTreeMap::from([(
+                "system_core".to_string(),
+                ContextMeasure {
+                    bytes: 20,
+                    tokens: 6,
+                },
+            )]),
+            tool_arguments: BTreeMap::from([(
+                "list_dir".to_string(),
+                ToolMeasure {
+                    count: 1,
+                    bytes: 22,
+                    tokens: 6,
+                },
+            )]),
+            tool_results: BTreeMap::from([(
+                "list_dir".to_string(),
+                ToolMeasure {
+                    count: 1,
+                    bytes: 0,
+                    tokens: 0,
+                },
+            )]),
+            masked_results: 3,
+        };
+        let event = StoredEvent::ContextBreakdown(breakdown.clone());
+        assert_eq!(event.type_name(), "context_breakdown");
+        assert_eq!(event.turn_id().map(TurnId::as_str), Some("turn-1"));
+        let value = serde_json::to_value(&event).unwrap();
+        assert_eq!(value["type"], "context_breakdown");
+        let back: StoredEvent = serde_json::from_value(value).unwrap();
+        assert_eq!(back, event);
+        let parsed = StoredEvent::from_parts(
+            "context_breakdown",
+            serde_json::to_value(&breakdown).unwrap(),
+        );
+        assert_eq!(parsed, event);
+
+        let dir = tempdir().unwrap();
+        let path = dir.path().join("s1.jsonl");
+        let record = EventRecord::at(session.clone(), 2, event, 2);
+        assert_eq!(record.turn_id.as_ref().map(TurnId::as_str), Some("turn-1"));
+        append_batch(&path, &[created(&session, 1, 1), record.clone()]).unwrap();
+        let read = read_log(&path).unwrap();
+        assert_eq!(read.events, vec![created(&session, 1, 1), record]);
+
+        // Log cũ không có event này vẫn đọc bình thường.
+        let old = dir.path().join("old.jsonl");
+        append_batch(&old, &[created(&session, 1, 1)]).unwrap();
+        let read = read_log(&old).unwrap();
+        assert_eq!(read.events.len(), 1);
+        assert_eq!(read.events[0].event.type_name(), "session_created");
+    }
+
+    #[test]
+    fn read_log_accepts_seq_gaps_after_coalesced_deltas() {
+        let dir = tempdir().unwrap();
+        let path = dir.path().join("gap.jsonl");
+        let session = SessionId::from("s1");
+        let batch1 = vec![
+            created(&session, 1, 1),
+            EventRecord::at(
+                session.clone(),
+                2,
+                StoredEvent::ItemDelta(ItemDelta {
+                    item_id: "item".into(),
+                    text: "a".to_string(),
+                    kind: None,
+                }),
+                2,
+            ),
+        ];
+        append_batch(&path, &batch1).unwrap();
+        // Batch 2 starts above seq 2 + 1, as coalesced deltas leave a gap.
+        let batch2 = vec![EventRecord::at(
+            session.clone(),
+            5,
+            StoredEvent::ItemDelta(ItemDelta {
+                item_id: "item".into(),
+                text: "b".to_string(),
+                kind: None,
+            }),
+            5,
+        )];
+        append_batch(&path, &batch2).unwrap();
+        let read = read_log(&path).unwrap();
+        assert!(read.warning.is_none(), "{:?}", read.warning);
+        assert_eq!(read.events.len(), 3);
+        assert_eq!(read.events.last().map(|record| record.seq), Some(5));
+
+        // Duplicate/non-increasing seq across batches is still rejected.
+        let dup = dir.path().join("dup.jsonl");
+        append_batch(&dup, &batch1).unwrap();
+        let repeat = vec![EventRecord::at(
+            session.clone(),
+            2,
+            StoredEvent::ItemDelta(ItemDelta {
+                item_id: "item".into(),
+                text: "c".to_string(),
+                kind: None,
+            }),
+            2,
+        )];
+        append_batch(&dup, &repeat).unwrap();
+        let read = read_log(&dup).unwrap();
+        assert!(read.warning.is_some());
+        assert_eq!(read.events.len(), 2);
     }
 
     #[test]
