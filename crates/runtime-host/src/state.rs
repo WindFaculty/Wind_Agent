@@ -416,6 +416,8 @@ pub struct HostState {
     pub agent_stream_retry_budget: Option<Duration>,
     /// Dịch vụ máy ảo agent (G6, ADR-G6-001).
     pub vm: Arc<crate::vm::VmService>,
+    /// Proxy phía host cho các phiên chạy trong máy ảo dùng chung (G7 P5).
+    pub vm_sessions: Arc<crate::vm_session::VmSessionManager>,
     /// Trợ lý ảo Gemini 4 Live.
     pub assistant: Arc<crate::assistant::AssistantService>,
 }
@@ -487,13 +489,11 @@ impl HostState {
         if let Some(idle_timeout) = idle_timeout_env {
             gateway_config = gateway_config.with_idle_timeout(idle_timeout);
         }
-        let default_first_byte = idle_timeout_env
-            .map_or(DEFAULT_HOST_FIRST_BYTE_TIMEOUT, |idle| {
-                DEFAULT_HOST_FIRST_BYTE_TIMEOUT.min(idle)
-            });
-        let first_byte_timeout =
-            read_env_duration_secs(ENV_GATEWAY_FIRST_BYTE_TIMEOUT_SECS, false)
-                .unwrap_or(default_first_byte);
+        let default_first_byte = idle_timeout_env.map_or(DEFAULT_HOST_FIRST_BYTE_TIMEOUT, |idle| {
+            DEFAULT_HOST_FIRST_BYTE_TIMEOUT.min(idle)
+        });
+        let first_byte_timeout = read_env_duration_secs(ENV_GATEWAY_FIRST_BYTE_TIMEOUT_SECS, false)
+            .unwrap_or(default_first_byte);
         gateway_config = gateway_config
             .with_first_byte_timeout(first_byte_timeout)
             .with_max_attempts(DEFAULT_HOST_MAX_ATTEMPTS);
@@ -681,6 +681,7 @@ impl HostState {
             recent_api_calls: Mutex::new(VecDeque::new()),
             agent_stream_retry_budget,
             vm: vm_service,
+            vm_sessions: Arc::new(crate::vm_session::VmSessionManager::new()),
             assistant: Arc::new(crate::assistant::AssistantService::new()),
         });
         state.mcp.set_connector_account_source(Arc::new(
@@ -750,10 +751,12 @@ impl HostState {
                     }
                 };
                 let error_code = record.error.as_ref().map(|code| code.as_str().to_string());
-                let error_message = record
-                    .error_detail
-                    .clone()
-                    .or_else(|| record.error.as_ref().map(|code| code.default_message().to_string()));
+                let error_message = record.error_detail.clone().or_else(|| {
+                    record
+                        .error
+                        .as_ref()
+                        .map(|code| code.default_message().to_string())
+                });
                 routing_state.record_api_call(ApiCallLogEntry {
                     call_id: record.call_id.clone(),
                     provider_id: record.provider_id.clone(),
@@ -1167,7 +1170,9 @@ impl HostState {
                 .ok_or(ErrorCode::NotFound)?
         };
         let workspace = self.ensure_workspace(&row.workspace_id).await?;
-        let actor = SessionActor::load(Arc::clone(self), workspace, row).await?;
+        let is_shared_vm = crate::vm_session::has_proxy_metadata(Path::new(&row.log_path));
+        let actor =
+            SessionActor::load_with_options(Arc::clone(self), workspace, row, is_shared_vm).await?;
         let actor = {
             let mut sessions = self.sessions.write().map_err(|_| ErrorCode::Internal)?;
             match sessions.get(id) {
@@ -1179,8 +1184,18 @@ impl HostState {
             }
         };
         actor.start_indexer();
-        // G6: phiên cũ có máy ảo thì gắn lại backend (không boot lại VM).
-        self.vm.attach_loaded_session(self, &actor).await;
+        if is_shared_vm {
+            // G7 P5: phiên máy ảo dùng chung — gắn lại proxy + bù sự kiện (không hủy lượt).
+            if let Err(error) = self.vm_sessions.reattach_session(self, &actor).await {
+                eprintln!(
+                    "windagent-runtime-host: gắn lại proxy máy ảo dùng chung cho phiên {} lỗi: {error}",
+                    actor.session.id().as_str()
+                );
+            }
+        } else {
+            // G6: phiên cũ có máy ảo riêng thì gắn lại backend (không boot lại VM).
+            self.vm.attach_loaded_session(self, &actor).await;
+        }
         Ok(actor)
     }
 
@@ -1454,9 +1469,19 @@ impl HostState {
             .read()
             .map(|sessions| sessions.values().cloned().collect())
             .unwrap_or_default();
+        // G7 P5: ngắt proxy máy ảo dùng chung mà KHÔNG dừng lượt đang chạy trong guest.
+        let mut shared_ids = HashSet::new();
+        for session in &sessions {
+            if self.vm_sessions.is_loaded(session.session.id()).await {
+                shared_ids.insert(session.session.id().clone());
+            }
+        }
+        self.vm_sessions.detach_all_host_only().await;
         let mut cancels = Vec::new();
         for session in &sessions {
-            cancels.push(session.interrupt_running());
+            if !shared_ids.contains(session.session.id()) {
+                cancels.push(session.interrupt_running());
+            }
         }
         // DES-G3-002: turns get up to ~1.8 s to stop (killing child process
         // trees included) so they finish as interrupted; the rest of the 2 s
@@ -1496,6 +1521,12 @@ impl HostState {
         let _ = tokio::time::timeout(
             Duration::from_millis(1000),
             self.vm.close_all_terminals_all_sessions(),
+        )
+        .await;
+        // Nhả cổng listener guestd + cầu gateway của AgentVm mà không dừng OpenVMM.
+        let _ = tokio::time::timeout(
+            Duration::from_millis(1000),
+            self.vm.agent_vm().disconnect_all(),
         )
         .await;
         let _ = tokio::time::timeout(Duration::from_millis(500), self.browser.shutdown()).await;

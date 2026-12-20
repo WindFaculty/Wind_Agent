@@ -347,6 +347,40 @@ impl GuestdHub {
         }
     }
 
+    /// Gỡ toàn bộ phiên đang bind trên hub (dùng khi host tắt để nhả cổng TCP
+    /// mà không dừng tiến trình máy ảo).
+    pub async fn unregister_all(&self) {
+        let sessions: Vec<Arc<Session>> = self
+            .lock_sessions()
+            .drain()
+            .map(|(_, session)| session)
+            .collect();
+        for session in sessions {
+            session.shutdown().await;
+        }
+    }
+
+    /// Hủy đồng bộ toàn bộ listener/kết nối đang mở (dùng trong `Drop` để
+    /// tránh rò rỉ cổng TCP khi service bị drop trực tiếp trong test).
+    pub fn cancel_all_sync(&self) {
+        let sessions: Vec<Arc<Session>> = self
+            .lock_sessions()
+            .drain()
+            .map(|(_, session)| session)
+            .collect();
+        for session in sessions {
+            session.cancel.cancel();
+            if let Some(task) = session
+                .accept_task
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .take()
+            {
+                task.abort();
+            }
+        }
+    }
+
     #[cfg(test)]
     pub(crate) fn has_handle(&self, session_id: &str, exec_id: &str) -> bool {
         self.session_opt(session_id)

@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { activeHost } from "../../state/runtime";
+import { useSessionStore } from "../../state/sessionStore";
 import { Select, type SelectOption } from "../../ui/Select";
 import { formatBytes, useVmStatus, type VmAction, type VmNetworkPreset } from "./useVmStatus";
 import { AgentVmPanel } from "./AgentVmPanel";
@@ -95,6 +96,7 @@ export function VmPanel({ sessionId }: { sessionId: string }) {
 }
 
 function VmOverview({ sessionId }: { sessionId: string }) {
+  const isSharedVm = useSessionStore((state) => Boolean(state.sessions[sessionId]?.sharedVm));
   const { status, error, cpuHistory, ramHistory, reload } = useVmStatus(sessionId);
   const {
     resources,
@@ -155,6 +157,11 @@ function VmOverview({ sessionId }: { sessionId: string }) {
         <span className={`vm-state-chip vm-state-${status.state}`}>
           {STATE_LABEL[status.state] ?? status.state}
         </span>
+        {isSharedVm ? (
+          <span className="vm-state-chip" data-testid="vm-panel-shared-badge">
+            {agentVmText.sharedSessionBadge}
+          </span>
+        ) : null}
         {status.pid ? <span className="muted">pid {status.pid}</span> : null}
       </p>
       {status.message ? <p className="error-text" role="alert">{status.message}</p> : null}
@@ -305,7 +312,7 @@ function VmOverview({ sessionId }: { sessionId: string }) {
                 })
               }
             >
-              {vmText.importChanges}
+              {isSharedVm ? agentVmText.pullChanges : vmText.importChanges}
             </button>
             <button
               type="button"

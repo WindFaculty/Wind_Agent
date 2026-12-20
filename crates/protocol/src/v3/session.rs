@@ -192,6 +192,20 @@ pub struct SessionSummary {
         deserialize_with = "optional::deserialize"
     )]
     pub last_turn_state: Option<TurnState>,
+    /// Nơi thực thi phiên (host hoặc máy ảo); vắng ở phiên cũ.
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "optional::deserialize"
+    )]
+    pub execution: Option<super::vm::SessionExecution>,
+    /// `true` khi phiên chạy trong máy ảo dùng chung (G7 P5).
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "optional::deserialize"
+    )]
+    pub shared_vm: Option<bool>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
@@ -248,6 +262,13 @@ pub struct SessionLoadResult {
     )]
     pub next_after_seq: Option<SafeU64>,
     pub has_more_before: bool,
+    /// `true` khi phiên chạy trong máy ảo dùng chung (G7 P5).
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "optional::deserialize"
+    )]
+    pub shared_vm: Option<bool>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]

@@ -633,6 +633,16 @@ impl Session {
     /// model and compaction state. Turns left Running or CancelRequested become
     /// Interrupted by appending a terminal event.
     pub async fn load(params: SessionLoadParams) -> Result<Arc<Self>, SessionError> {
+        Self::load_with_options(params, false).await
+    }
+
+    /// Như [`Self::load`], nhưng cho phép giữ nguyên các lượt đang `Running`
+    /// (không tự chèn `TurnCompleted { Interrupted }`) khi phiên chạy trong
+    /// `guest-runtime` và host chuẩn bị gắn lại + bù sự kiện (G7 P5).
+    pub async fn load_with_options(
+        params: SessionLoadParams,
+        preserve_running_turns: bool,
+    ) -> Result<Arc<Self>, SessionError> {
         let read = read_log(&params.log_path)?;
         let first = read
             .events
@@ -867,22 +877,24 @@ impl Session {
             resolved_model: Mutex::new(None),
             guest_mode: AtomicBool::new(false),
         });
-        let interrupted: Vec<TurnId> = session
-            .inner()?
-            .turns
-            .iter()
-            .filter(|turn| {
-                matches!(
-                    turn.state,
-                    TurnState::Queued | TurnState::Running | TurnState::CancelRequested
-                )
-            })
-            .map(|turn| turn.turn_id.clone())
-            .collect();
-        for turn_id in interrupted {
-            session
-                .finish_turn(&turn_id, TurnState::Interrupted, "interrupted", None)
-                .await?;
+        if !preserve_running_turns {
+            let interrupted: Vec<TurnId> = session
+                .inner()?
+                .turns
+                .iter()
+                .filter(|turn| {
+                    matches!(
+                        turn.state,
+                        TurnState::Queued | TurnState::Running | TurnState::CancelRequested
+                    )
+                })
+                .map(|turn| turn.turn_id.clone())
+                .collect();
+            for turn_id in interrupted {
+                session
+                    .finish_turn(&turn_id, TurnState::Interrupted, "interrupted", None)
+                    .await?;
+            }
         }
         Ok(session)
     }
@@ -3682,6 +3694,163 @@ impl Session {
     ) -> Result<u64, SessionError> {
         let _guard = self.emit_lock.lock().await;
         self.append_locked(event, turn_id).await
+    }
+
+    /// Ghi một `SessionUpdate` sinh ra từ bên ngoài (ví dụ `guest-runtime`
+    /// trong máy ảo dùng chung, G7 P5) vào event log của phiên trên host và
+    /// phát tới sink desktop giống hệt phiên host. Không đổi hành vi phiên host.
+    pub async fn ingest_external_update(
+        &self,
+        update: SessionUpdate,
+        turn_id: Option<&TurnId>,
+    ) -> Result<u64, SessionError> {
+        let _guard = self.emit_lock.lock().await;
+        let effective_turn_id = turn_id.cloned().or_else(|| match &update {
+            SessionUpdate::TurnStarted { turn_id, .. }
+            | SessionUpdate::TurnCompleted { turn_id, .. }
+            | SessionUpdate::SafetyVerdict { turn_id, .. }
+            | SessionUpdate::RoutingDecided { turn_id, .. }
+            | SessionUpdate::CheckpointCreated { turn_id, .. } => Some(turn_id.clone()),
+            _ => self.inner().ok().and_then(|inner| {
+                inner
+                    .turns
+                    .iter()
+                    .rev()
+                    .find(|turn| !turn.is_terminal())
+                    .or_else(|| inner.turns.last())
+                    .map(|turn| turn.turn_id.clone())
+            }),
+        });
+
+        let event = match &update {
+            SessionUpdate::CompactionCompleted {
+                tokens_before,
+                tokens_after,
+                item_id,
+            } => StoredEvent::Compaction(StoredCompaction {
+                item_id: item_id.clone(),
+                summary: String::new(),
+                covers_until_seq: 0,
+                tokens_before: tokens_before.get(),
+                tokens_after: tokens_after.get(),
+            }),
+            SessionUpdate::ChangesetApplied {
+                changeset_id,
+                source,
+                files,
+            } => StoredEvent::Raw(windagent_store::eventlog::RawEvent {
+                type_name: "guest_changeset_applied".to_string(),
+                payload: serde_json::json!({
+                    "changeset_id": changeset_id,
+                    "source": source,
+                    "files": files,
+                }),
+            }),
+            _ => event_for_update(&update)?,
+        };
+
+        let seq = self
+            .append_locked(event, effective_turn_id.as_ref())
+            .await?;
+
+        match &update {
+            SessionUpdate::TurnStarted {
+                turn_id,
+                parent_turn_id,
+                model_ref,
+            } => {
+                let mut inner = self.inner()?;
+                if inner.turn(turn_id).is_none() {
+                    inner.turns.push(TurnRecord {
+                        turn_id: turn_id.clone(),
+                        parent_turn_id: parent_turn_id.clone(),
+                        state: TurnState::Running,
+                        stop_reason: None,
+                        model_ref: model_ref.clone(),
+                        started_seq: seq,
+                        ended_seq: None,
+                    });
+                }
+            }
+            SessionUpdate::TurnCompleted {
+                turn_id,
+                state,
+                stop_reason,
+                ..
+            } => {
+                let mut inner = self.inner()?;
+                if let Some(turn) = inner.turn_mut(turn_id) {
+                    turn.state = *state;
+                    turn.stop_reason = Some(stop_reason.clone());
+                    turn.ended_seq = Some(seq);
+                }
+            }
+            SessionUpdate::UserMessage {
+                item_id,
+                content,
+                system,
+            } => {
+                let tid = effective_turn_id
+                    .clone()
+                    .unwrap_or_else(|| TurnId::from("unknown"));
+                self.inner()?.items.push((
+                    seq,
+                    Item::UserMessage {
+                        item_id: item_id.clone(),
+                        turn_id: tid,
+                        content: content.clone(),
+                        system: system.unwrap_or(false),
+                    },
+                ));
+            }
+            SessionUpdate::ModelChanged { model_ref, .. } => {
+                if model_ref.provider_id.as_str() != "guest-gateway" {
+                    *self.lock(&self.current_model)? = model_ref.clone();
+                }
+            }
+            SessionUpdate::ModeChanged { mode, .. } => {
+                *self.lock(&self.current_mode)? = *mode;
+                self.refresh_context_policy();
+            }
+            SessionUpdate::RoutingDecided { chosen, .. } => {
+                self.record_resolved_model(chosen);
+            }
+            SessionUpdate::ModelCallStarted {
+                provider_id,
+                model_id,
+                ..
+            } => {
+                if provider_id.as_str() != "guest-gateway" {
+                    self.record_resolved_model(&ModelRef {
+                        provider_id: provider_id.clone(),
+                        model_id: model_id.clone(),
+                    });
+                }
+            }
+            SessionUpdate::PlanProposed {
+                plan_id,
+                path,
+                title,
+                text,
+            } => {
+                self.inner()?.proposed_plans.push(ProposedPlanRecord {
+                    plan_id: plan_id.clone(),
+                    path: path.clone(),
+                    title: title.clone(),
+                    text: text.clone(),
+                });
+            }
+            SessionUpdate::PlanExecuted { plan_id, .. } => {
+                self.inner()?.executed_plans.insert(plan_id.clone());
+            }
+            _ => {}
+        }
+
+        if let Some(writer) = self.writer.lock().await.as_ref() {
+            writer.flush().await?;
+        }
+        self.send_update(seq, update).await;
+        Ok(seq)
     }
 
     pub(crate) async fn emit_update(

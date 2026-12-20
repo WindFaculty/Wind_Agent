@@ -2,6 +2,8 @@
 export const agentVmText = {
   tab: "Dùng chung",
   title: "Máy ảo dùng chung",
+  sharedSessionBadge: "Máy ảo dùng chung",
+  pullChanges: "Lấy thay đổi từ máy ảo",
   name: "Tên máy ảo",
   state: "Trạng thái",
   running: "Đang chạy",
