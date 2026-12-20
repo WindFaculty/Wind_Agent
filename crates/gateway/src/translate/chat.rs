@@ -354,7 +354,7 @@ pub(crate) fn usage_value(usage: &Usage) -> Value {
     let mut value = json!({
         "prompt_tokens": usage.input,
         "completion_tokens": usage.output,
-        "total_tokens": usage.input + usage.output,
+        "total_tokens": usage.input.saturating_add(usage.output),
     });
     if let Some(cached) = usage.cache_read {
         value["prompt_tokens_details"] = json!({"cached_tokens": cached});
