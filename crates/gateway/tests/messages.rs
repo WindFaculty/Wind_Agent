@@ -76,7 +76,9 @@ async fn messages_thinking_deltas_and_signature_are_preserved() {
             .stream(common::request(&fixture), CancellationToken::new()),
     )
     .await;
-    assert!(error.is_none());
+    // Reasoning-only streams have no user-visible content, so they now fail
+    // with a transient provider error and emit no Finish event.
+    assert_eq!(error, Some(GatewayError::Server { status: 0 }));
     assert_eq!(common::reasoning_of(&events), "think-1 think-2");
     let signature = events.iter().find_map(|event| match event {
         ModelEvent::ReasoningDelta {
@@ -86,7 +88,8 @@ async fn messages_thinking_deltas_and_signature_are_preserved() {
         _ => None,
     });
     assert_eq!(signature, Some("sig-abc"));
-    assert_eq!(finishes(&events), vec![FinishReason::Stop]);
+    assert!(finishes(&events).is_empty(), "{events:?}");
+    assert_eq!(fixture.server.mock.request_count(), 1);
 }
 
 #[tokio::test]

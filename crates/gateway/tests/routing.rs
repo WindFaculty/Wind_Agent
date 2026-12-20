@@ -100,7 +100,7 @@ fn build(
     std::fs::create_dir_all(path.parent().unwrap()).unwrap();
     std::fs::write(&path, catalog.to_string()).unwrap();
     let keys = Arc::new(MemoryCredentials::new());
-    for provider in ["paid", "backup", "free"] {
+    for provider in ["paid", "backup", "free", "f1", "f2"] {
         keys.insert(&ProviderId::from(provider), "key");
     }
     let ledger = Arc::new(MemoryBudgetLedger::default());
@@ -133,7 +133,7 @@ fn build_with_ledger(
     std::fs::create_dir_all(path.parent().unwrap()).unwrap();
     std::fs::write(&path, catalog.to_string()).unwrap();
     let keys = Arc::new(MemoryCredentials::new());
-    for provider in ["paid", "backup", "free"] {
+    for provider in ["paid", "backup", "free", "f1", "f2"] {
         keys.insert(&ProviderId::from(provider), "key");
     }
     let gateway = Gateway::new(
@@ -201,6 +201,8 @@ async fn failover_tries_the_next_chain_model_and_emits_rerouted_first() {
     ))
     .await;
     assert!(error.is_none(), "{error:?}");
+    // With another candidate available the failing model fails fast: one
+    // request, then the reroute is the first event (no retry waits).
     assert!(
         matches!(
             events.first(),
@@ -211,10 +213,132 @@ async fn failover_tries_the_next_chain_model_and_emits_rerouted_first() {
         ),
         "first event must be the reroute: {events:?}"
     );
+    assert!(
+        !events
+            .iter()
+            .any(|event| matches!(event, ModelEvent::Retrying { .. })),
+        "fail-fast must not emit retries: {events:?}"
+    );
     assert_eq!(text_of(&events), "tok0 tok1 tok2 tok3 tok4 ");
-    assert_eq!(a.mock.request_count(), 3);
+    assert_eq!(a.mock.request_count(), 1);
     assert_eq!(b.mock.request_count(), 1);
     assert_eq!(f.mock.request_count(), 0);
+}
+
+#[tokio::test(start_paused = true)]
+async fn failoverable_error_classes_reroute_to_the_next_chain_model() {
+    for scenario in [
+        "403-expired",
+        "403-quota",
+        "402",
+        "404-model",
+        "400-provider-wrapped",
+        "400-needs-tools",
+    ] {
+        let a = start_mock().await;
+        let b = start_mock().await;
+        let fixture = build(
+            catalog_with(scenario, &a.base_url, "text", &b.base_url),
+            Some(routing(vec![
+                model_ref("paid", "paid-model"),
+                model_ref("backup", "backup-model"),
+            ])),
+            Vec::new(),
+            Duration::from_secs(1),
+        );
+        let (events, error) = collect(fixture.gateway.stream(
+            request(model_ref("paid", "paid-model"), false),
+            CancellationToken::new(),
+        ))
+        .await;
+        assert!(error.is_none(), "{scenario}: {error:?}");
+        assert!(
+            events.iter().any(|event| matches!(
+                event,
+                ModelEvent::Rerouted { from, to, cause }
+                    if from == &model_ref("paid", "paid-model")
+                        && to == &model_ref("backup", "backup-model")
+                        && *cause == RerouteCause::Failover
+            )),
+            "{scenario}: missing failover reroute: {events:?}"
+        );
+        assert_eq!(text_of(&events), "tok0 tok1 tok2 tok3 tok4 ", "{scenario}");
+        assert_eq!(a.mock.request_count(), 1, "{scenario}");
+        assert_eq!(b.mock.request_count(), 1, "{scenario}");
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn empty_or_invalid_200_responses_reroute_to_the_next_chain_model() {
+    for scenario in [
+        "200-empty",
+        "200-finish-no-content",
+        "200-html",
+        "200-error-json",
+    ] {
+        let a = start_mock().await;
+        let b = start_mock().await;
+        let fixture = build(
+            catalog_with(scenario, &a.base_url, "text", &b.base_url),
+            Some(routing(vec![
+                model_ref("paid", "paid-model"),
+                model_ref("backup", "backup-model"),
+            ])),
+            Vec::new(),
+            Duration::from_secs(1),
+        );
+        let (events, error) = collect(fixture.gateway.stream(
+            request(model_ref("paid", "paid-model"), false),
+            CancellationToken::new(),
+        ))
+        .await;
+        assert!(error.is_none(), "{scenario}: {error:?}");
+        assert!(
+            events.iter().any(|event| matches!(
+                event,
+                ModelEvent::Rerouted { from, to, cause }
+                    if from == &model_ref("paid", "paid-model")
+                        && to == &model_ref("backup", "backup-model")
+                        && *cause == RerouteCause::Failover
+            )),
+            "{scenario}: missing failover reroute: {events:?}"
+        );
+        assert_eq!(text_of(&events), "tok0 tok1 tok2 tok3 tok4 ", "{scenario}");
+        assert_eq!(a.mock.request_count(), 1, "{scenario}");
+        assert_eq!(b.mock.request_count(), 1, "{scenario}");
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn context_overflow_never_fails_over() {
+    let a = start_mock().await;
+    let b = start_mock().await;
+    let fixture = build(
+        catalog_with("400-context", &a.base_url, "text", &b.base_url),
+        Some(routing(vec![
+            model_ref("paid", "paid-model"),
+            model_ref("backup", "backup-model"),
+        ])),
+        Vec::new(),
+        Duration::from_secs(1),
+    );
+    let (events, error) = collect(fixture.gateway.stream(
+        request(model_ref("paid", "paid-model"), false),
+        CancellationToken::new(),
+    ))
+    .await;
+    assert!(
+        matches!(error, Some(GatewayError::Client { status: 400, .. })),
+        "{error:?}"
+    );
+    assert!(
+        !events
+            .iter()
+            .any(|event| matches!(event, ModelEvent::Rerouted { .. })),
+        "{events:?}"
+    );
+    assert_eq!(a.mock.request_count(), 1);
+    assert_eq!(b.mock.request_count(), 0);
 }
 
 #[tokio::test(start_paused = true)]
@@ -344,12 +468,12 @@ async fn breaker_opens_after_five_failures_and_list_reports_health() {
     let a = start_mock().await;
     let b = start_mock().await;
     let f = start_mock().await;
-    let fixture = build(
-        catalog(&a.base_url, &b.base_url, &f.base_url),
-        None,
-        Vec::new(),
-        Duration::from_secs(1),
-    );
+    let mut catalog = catalog(&a.base_url, &b.base_url, &f.base_url);
+    // No other eligible model: the derived chain must not add a fallback here.
+    catalog["models"] = json!([
+        { "provider_id": "paid", "model_id": "paid-model", "display_name": "Paid", "context_window": 100000, "supports_tools": true, "price": { "input_usd_per_mtok": "1", "output_usd_per_mtok": "2" } }
+    ]);
+    let fixture = build(catalog, None, Vec::new(), Duration::from_secs(1));
     let before = fixture.gateway.list();
     assert_eq!(entry(&before, "paid", "paid-model").health, None);
 
@@ -416,6 +540,11 @@ async fn unauthorized_errors_never_open_the_breaker() {
     let f = start_mock().await;
     let mut catalog = catalog(&a.base_url, &b.base_url, &f.base_url);
     catalog["providers"][0]["base_url"] = json!(format!("{}/chat/401", a.base_url));
+    // Only the paid model: no derived fallback, so Auth short-circuits after
+    // the first call quarantines the provider.
+    catalog["models"] = json!([
+        { "provider_id": "paid", "model_id": "paid-model", "display_name": "Paid", "context_window": 100000, "supports_tools": true, "price": { "input_usd_per_mtok": "1", "output_usd_per_mtok": "2" } }
+    ]);
     let fixture = build(catalog, None, Vec::new(), Duration::from_secs(1));
     for _ in 0..6 {
         let (_, error) = collect(fixture.gateway.stream(
@@ -425,7 +554,7 @@ async fn unauthorized_errors_never_open_the_breaker() {
         .await;
         assert_eq!(error, Some(GatewayError::Auth));
     }
-    assert_eq!(a.mock.request_count(), 6);
+    assert_eq!(a.mock.request_count(), 1);
     let health = entry(&fixture.gateway.list(), "paid", "paid-model")
         .health
         .clone()
@@ -1035,4 +1164,492 @@ async fn retry_budget_rounds_end_with_the_first_error_when_the_budget_runs_out()
     );
     assert!(b.mock.request_count() >= 2);
     let _ = fixture.ledger;
+}
+
+#[tokio::test(start_paused = true)]
+async fn auto_derived_chain_fails_over_to_free_model_when_chain_is_empty() {
+    let a = start_mock().await;
+    let b = start_mock().await;
+    let f = start_mock().await;
+    let fixture = build(
+        catalog(&a.base_url, &b.base_url, &f.base_url),
+        None,
+        Vec::new(),
+        Duration::from_secs(1),
+    );
+    let (events, error) = collect(fixture.gateway.stream(
+        request(model_ref("paid", "paid-model"), false),
+        CancellationToken::new(),
+    ))
+    .await;
+    assert!(error.is_none(), "{error:?}");
+    assert!(
+        matches!(
+            events.first(),
+            Some(ModelEvent::Rerouted { from, to, cause })
+                if from == &model_ref("paid", "paid-model")
+                    && to == &model_ref("free", "free-model:free")
+                    && *cause == RerouteCause::Failover
+        ),
+        "{events:?}"
+    );
+    assert_eq!(text_of(&events), "tok0 tok1 tok2 tok3 tok4 ");
+    assert_eq!(a.mock.request_count(), 1);
+    assert_eq!(
+        b.mock.request_count(),
+        0,
+        "paid backup must not be auto-added"
+    );
+    assert_eq!(f.mock.request_count(), 1);
+}
+
+#[tokio::test(start_paused = true)]
+async fn auto_chain_never_adds_paid_models_without_budgets() {
+    let a = start_mock().await;
+    let b = start_mock().await;
+    let f = start_mock().await;
+    let mut catalog = catalog(&a.base_url, &b.base_url, &f.base_url);
+    catalog["models"] = json!([
+        { "provider_id": "paid", "model_id": "paid-model", "display_name": "Paid", "context_window": 100000, "supports_tools": true, "price": { "input_usd_per_mtok": "1", "output_usd_per_mtok": "2" } },
+        { "provider_id": "backup", "model_id": "backup-model", "display_name": "Backup", "context_window": 100000, "supports_tools": true, "price": { "input_usd_per_mtok": "1", "output_usd_per_mtok": "2" } }
+    ]);
+    let fixture = build(catalog, None, Vec::new(), Duration::from_secs(1));
+    let (events, error) = collect(fixture.gateway.stream(
+        request(model_ref("paid", "paid-model"), false),
+        CancellationToken::new(),
+    ))
+    .await;
+    assert!(
+        matches!(error, Some(GatewayError::Overloaded { .. })),
+        "{error:?}"
+    );
+    assert_eq!(b.mock.request_count(), 0);
+    assert!(
+        !events
+            .iter()
+            .any(|event| matches!(event, ModelEvent::Rerouted { .. })),
+        "{events:?}"
+    );
+    assert_eq!(a.mock.request_count(), 3);
+}
+
+#[tokio::test(start_paused = true)]
+async fn auto_chain_adds_paid_model_when_budget_configured() {
+    let a = start_mock().await;
+    let b = start_mock().await;
+    let f = start_mock().await;
+    let mut catalog = catalog(&a.base_url, &b.base_url, &f.base_url);
+    catalog["models"] = json!([
+        { "provider_id": "paid", "model_id": "paid-model", "display_name": "Paid", "context_window": 100000, "supports_tools": true, "price": { "input_usd_per_mtok": "1", "output_usd_per_mtok": "2" } },
+        { "provider_id": "backup", "model_id": "backup-model", "display_name": "Backup", "context_window": 100000, "supports_tools": true, "price": { "input_usd_per_mtok": "1", "output_usd_per_mtok": "2" } }
+    ]);
+    let fixture = build(
+        catalog,
+        None,
+        vec![budget("daily", "100")],
+        Duration::from_secs(1),
+    );
+    let (events, error) = collect(fixture.gateway.stream(
+        request(model_ref("paid", "paid-model"), false),
+        CancellationToken::new(),
+    ))
+    .await;
+    assert!(error.is_none(), "{error:?}");
+    assert!(
+        events.iter().any(|event| matches!(
+            event,
+            ModelEvent::Rerouted { to, cause, .. }
+                if to == &model_ref("backup", "backup-model")
+                    && *cause == RerouteCause::Failover
+        )),
+        "{events:?}"
+    );
+    assert_eq!(text_of(&events), "tok0 tok1 tok2 tok3 tok4 ");
+    assert_eq!(a.mock.request_count(), 1);
+    assert_eq!(b.mock.request_count(), 1);
+    let period = windagent_gateway::budget::period_key(BudgetPeriod::Day);
+    let (spent, _) = fixture.ledger.totals("daily", &period).unwrap();
+    assert!(spent > 0, "paid fallback must spend the budget: {spent}");
+}
+
+#[tokio::test(start_paused = true)]
+async fn provider_quarantine_skips_dead_provider_on_next_call() {
+    let a = start_mock().await;
+    let b = start_mock().await;
+    let catalog = json!({
+        "providers": [
+            { "id": "paid", "name": "Paid", "protocol": "openai_chat", "base_url": format!("{}/chat/401", a.base_url), "auth": "bearer" },
+            { "id": "backup", "name": "Backup", "protocol": "openai_chat", "base_url": format!("{}/chat/text", b.base_url), "auth": "bearer" }
+        ],
+        "models": [
+            { "provider_id": "paid", "model_id": "paid-model", "display_name": "Paid", "context_window": 100000, "supports_tools": true, "price": { "input_usd_per_mtok": "1", "output_usd_per_mtok": "2" } },
+            { "provider_id": "backup", "model_id": "backup-model:free", "display_name": "Backup free", "context_window": 100000, "supports_tools": true }
+        ]
+    });
+    let fixture = build(catalog, None, Vec::new(), Duration::from_secs(1));
+    let (events, error) = collect(fixture.gateway.stream(
+        request(model_ref("paid", "paid-model"), false),
+        CancellationToken::new(),
+    ))
+    .await;
+    assert!(error.is_none(), "{error:?}");
+    assert!(
+        matches!(
+            events.first(),
+            Some(ModelEvent::Rerouted { to, cause, .. })
+                if to == &model_ref("backup", "backup-model:free")
+                    && *cause == RerouteCause::Failover
+        ),
+        "{events:?}"
+    );
+    assert_eq!(text_of(&events), "tok0 tok1 tok2 tok3 tok4 ");
+    assert_eq!(a.mock.request_count(), 1);
+    assert_eq!(b.mock.request_count(), 1);
+
+    let (events, error) = collect(fixture.gateway.stream(
+        request(model_ref("paid", "paid-model"), false),
+        CancellationToken::new(),
+    ))
+    .await;
+    assert!(error.is_none(), "{error:?}");
+    assert!(
+        matches!(
+            events.first(),
+            Some(ModelEvent::Rerouted { to, cause, .. })
+                if to == &model_ref("backup", "backup-model:free")
+                    && *cause == RerouteCause::Failover
+        ),
+        "{events:?}"
+    );
+    assert_eq!(text_of(&events), "tok0 tok1 tok2 tok3 tok4 ");
+    assert_eq!(
+        a.mock.request_count(),
+        1,
+        "quarantined provider must be skipped"
+    );
+    assert_eq!(b.mock.request_count(), 2);
+}
+
+#[tokio::test(start_paused = true)]
+async fn auth_quarantine_returns_auth_when_no_alternative_and_model_breaker_stays_healthy() {
+    let a = start_mock().await;
+    let catalog = json!({
+        "providers": [
+            { "id": "paid", "name": "Paid", "protocol": "openai_chat", "base_url": format!("{}/chat/401", a.base_url), "auth": "bearer" }
+        ],
+        "models": [
+            { "provider_id": "paid", "model_id": "paid-model", "display_name": "Paid", "context_window": 100000, "supports_tools": true, "price": { "input_usd_per_mtok": "1", "output_usd_per_mtok": "2" } }
+        ]
+    });
+    let fixture = build(catalog, None, Vec::new(), Duration::from_secs(1));
+    let (_, error) = collect(fixture.gateway.stream(
+        request(model_ref("paid", "paid-model"), false),
+        CancellationToken::new(),
+    ))
+    .await;
+    assert_eq!(error, Some(GatewayError::Auth));
+    assert_eq!(a.mock.request_count(), 1);
+
+    let (_, error) = collect(fixture.gateway.stream(
+        request(model_ref("paid", "paid-model"), false),
+        CancellationToken::new(),
+    ))
+    .await;
+    assert_eq!(error, Some(GatewayError::Auth));
+    assert_eq!(
+        a.mock.request_count(),
+        1,
+        "quarantined provider must not be called"
+    );
+
+    let entries = fixture.gateway.list();
+    assert_eq!(
+        entry(&entries, "paid", "paid-model")
+            .health
+            .as_ref()
+            .map(|health| health.state),
+        Some(windagent_protocol::v3::HealthState::Healthy),
+        "Auth must never open the model breaker"
+    );
+}
+
+#[tokio::test(start_paused = true)]
+async fn provider_quarantine_recovers_after_probe_succeeds() {
+    let a = start_mock().await;
+    let catalog = json!({
+        "providers": [
+            { "id": "paid", "name": "Paid", "protocol": "openai_chat", "base_url": format!("{}/chat/401-then-text", a.base_url), "auth": "bearer" }
+        ],
+        "models": [
+            { "provider_id": "paid", "model_id": "paid-model", "display_name": "Paid", "context_window": 100000, "supports_tools": true, "price": { "input_usd_per_mtok": "1", "output_usd_per_mtok": "2" } }
+        ]
+    });
+    let fixture = build(catalog, None, Vec::new(), Duration::from_secs(1));
+    let (_, error) = collect(fixture.gateway.stream(
+        request(model_ref("paid", "paid-model"), false),
+        CancellationToken::new(),
+    ))
+    .await;
+    assert_eq!(error, Some(GatewayError::Auth));
+    assert_eq!(a.mock.request_count(), 1);
+
+    tokio::time::advance(Duration::from_secs(301)).await;
+
+    let (events, error) = collect(fixture.gateway.stream(
+        request(model_ref("paid", "paid-model"), false),
+        CancellationToken::new(),
+    ))
+    .await;
+    assert!(error.is_none(), "{error:?}");
+    assert_eq!(text_of(&events), "tok0 tok1 tok2 tok3 tok4 ");
+    assert_eq!(a.mock.request_count(), 2);
+
+    let (events, error) = collect(fixture.gateway.stream(
+        request(model_ref("paid", "paid-model"), false),
+        CancellationToken::new(),
+    ))
+    .await;
+    assert!(error.is_none(), "{error:?}");
+    assert_eq!(text_of(&events), "tok0 tok1 tok2 tok3 tok4 ");
+    assert_eq!(a.mock.request_count(), 3);
+}
+
+#[tokio::test(start_paused = true)]
+async fn rate_limit_cooldown_skips_candidate_on_next_call() {
+    let a = start_mock().await;
+    let f1 = start_mock().await;
+    let f2 = start_mock().await;
+    let catalog = json!({
+        "providers": [
+            { "id": "paid", "name": "Paid", "protocol": "openai_chat", "base_url": format!("{}/chat/503", a.base_url), "auth": "bearer" },
+            { "id": "f1", "name": "F1", "protocol": "openai_chat", "base_url": format!("{}/chat/429", f1.base_url), "auth": "bearer" },
+            { "id": "f2", "name": "F2", "protocol": "openai_chat", "base_url": format!("{}/chat/text", f2.base_url), "auth": "bearer" }
+        ],
+        "models": [
+            { "provider_id": "paid", "model_id": "paid-model", "display_name": "Paid", "context_window": 100000, "supports_tools": true, "price": { "input_usd_per_mtok": "1", "output_usd_per_mtok": "2" } },
+            { "provider_id": "f1", "model_id": "a:free", "display_name": "A", "context_window": 100000, "supports_tools": true },
+            { "provider_id": "f2", "model_id": "b:free", "display_name": "B", "context_window": 100000, "supports_tools": true }
+        ]
+    });
+    let fixture = build(catalog, None, Vec::new(), Duration::from_secs(1));
+    let (events, error) = collect(fixture.gateway.stream(
+        request(model_ref("paid", "paid-model"), false),
+        CancellationToken::new(),
+    ))
+    .await;
+    assert!(error.is_none(), "{error:?}");
+    assert_eq!(text_of(&events), "tok0 tok1 tok2 tok3 tok4 ");
+    assert_eq!(a.mock.request_count(), 1);
+    assert_eq!(f1.mock.request_count(), 1);
+    assert_eq!(f2.mock.request_count(), 1);
+
+    let (events, error) = collect(fixture.gateway.stream(
+        request(model_ref("paid", "paid-model"), false),
+        CancellationToken::new(),
+    ))
+    .await;
+    assert!(error.is_none(), "{error:?}");
+    assert_eq!(text_of(&events), "tok0 tok1 tok2 tok3 tok4 ");
+    assert!(
+        events
+            .iter()
+            .any(|event| matches!(event, ModelEvent::Rerouted { .. })),
+        "{events:?}"
+    );
+    assert_eq!(
+        f1.mock.request_count(),
+        1,
+        "cooldown must skip the 429 model"
+    );
+    assert_eq!(f2.mock.request_count(), 2);
+}
+
+#[tokio::test(start_paused = true)]
+async fn missing_key_requested_fails_over_to_derived_candidate() {
+    let a = start_mock().await;
+    let f = start_mock().await;
+    let temp = TempDir::new();
+    let path = temp.path.join("catalog").join("models.user.json");
+    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+    let catalog = json!({
+        "providers": [
+            { "id": "paid", "name": "Paid", "protocol": "openai_chat", "base_url": format!("{}/chat/text", a.base_url), "auth": "bearer" },
+            { "id": "free", "name": "Free", "protocol": "openai_chat", "base_url": format!("{}/chat/text", f.base_url), "auth": "bearer" }
+        ],
+        "models": [
+            { "provider_id": "paid", "model_id": "paid-model", "display_name": "Paid", "context_window": 100000, "supports_tools": true, "price": { "input_usd_per_mtok": "1", "output_usd_per_mtok": "2" } },
+            { "provider_id": "free", "model_id": "free-model:free", "display_name": "Free", "context_window": 100000, "supports_tools": true }
+        ]
+    });
+    std::fs::write(&path, catalog.to_string()).unwrap();
+    let keys = Arc::new(MemoryCredentials::new());
+    keys.insert(&ProviderId::from("free"), "key");
+    let gateway = Gateway::new(
+        GatewayConfig::new(path, windagent_protocol::Profile::Dev)
+            .with_idle_timeout(Duration::from_secs(1)),
+        keys,
+        Arc::new(NoopUsageSink),
+    )
+    .expect("gateway");
+    let (events, error) = collect(gateway.stream(
+        request(model_ref("paid", "paid-model"), false),
+        CancellationToken::new(),
+    ))
+    .await;
+    assert!(error.is_none(), "{error:?}");
+    assert!(
+        events.iter().any(|event| matches!(
+            event,
+            ModelEvent::Rerouted { to, cause, .. }
+                if to == &model_ref("free", "free-model:free")
+                    && *cause == RerouteCause::Failover
+        )),
+        "{events:?}"
+    );
+    assert_eq!(text_of(&events), "tok0 tok1 tok2 tok3 tok4 ");
+    assert_eq!(a.mock.request_count(), 0);
+    assert_eq!(f.mock.request_count(), 1);
+}
+
+#[tokio::test(start_paused = true)]
+async fn configured_chain_is_not_extended_with_derived_candidates() {
+    let a = start_mock().await;
+    let b = start_mock().await;
+    let f = start_mock().await;
+    let fixture = build(
+        catalog(&a.base_url, &b.base_url, &f.base_url),
+        Some(routing(vec![
+            model_ref("paid", "paid-model"),
+            model_ref("backup", "backup-model"),
+        ])),
+        Vec::new(),
+        Duration::from_secs(1),
+    );
+    let (events, error) = collect(fixture.gateway.stream(
+        request(model_ref("paid", "paid-model"), false),
+        CancellationToken::new(),
+    ))
+    .await;
+    assert!(error.is_none(), "{error:?}");
+    assert!(
+        matches!(
+            events.first(),
+            Some(ModelEvent::Rerouted { to, cause, .. })
+                if to == &model_ref("backup", "backup-model")
+                    && *cause == RerouteCause::Failover
+        ),
+        "{events:?}"
+    );
+    assert_eq!(text_of(&events), "tok0 tok1 tok2 tok3 tok4 ");
+    assert_eq!(a.mock.request_count(), 1);
+    assert_eq!(b.mock.request_count(), 1);
+    assert_eq!(f.mock.request_count(), 0);
+}
+
+#[tokio::test(start_paused = true)]
+async fn same_model_on_paid_provider_is_not_derived_without_budgets() {
+    let a = start_mock().await;
+    let b = start_mock().await;
+    let f = start_mock().await;
+    let catalog = json!({
+        "providers": [
+            { "id": "paid", "name": "Paid", "protocol": "openai_chat", "base_url": format!("{}/chat/503", a.base_url), "auth": "bearer" },
+            { "id": "backup", "name": "Backup", "protocol": "openai_chat", "base_url": format!("{}/chat/text", b.base_url), "auth": "bearer" },
+            { "id": "free", "name": "Free", "protocol": "openai_chat", "base_url": format!("{}/chat/text", f.base_url), "auth": "bearer" }
+        ],
+        "models": [
+            { "provider_id": "paid", "model_id": "shared-model", "display_name": "Paid", "context_window": 100000, "supports_tools": true, "price": { "input_usd_per_mtok": "1", "output_usd_per_mtok": "2" } },
+            { "provider_id": "backup", "model_id": "shared-model", "display_name": "Backup paid", "context_window": 100000, "supports_tools": true, "price": { "input_usd_per_mtok": "1", "output_usd_per_mtok": "2" } }
+        ]
+    });
+    let fixture = build(catalog, None, Vec::new(), Duration::from_secs(1));
+    let (events, error) = collect(fixture.gateway.stream(
+        request(model_ref("paid", "shared-model"), false),
+        CancellationToken::new(),
+    ))
+    .await;
+    assert!(
+        matches!(error, Some(GatewayError::Overloaded { .. })),
+        "{error:?}"
+    );
+    assert_eq!(
+        b.mock.request_count(),
+        0,
+        "a same-id paid provider must not be derived without a budget"
+    );
+    assert!(
+        !events
+            .iter()
+            .any(|event| matches!(event, ModelEvent::Rerouted { .. })),
+        "{events:?}"
+    );
+}
+
+#[tokio::test(start_paused = true)]
+async fn same_model_on_paid_provider_is_derived_with_budget() {
+    let a = start_mock().await;
+    let b = start_mock().await;
+    let f = start_mock().await;
+    let catalog = json!({
+        "providers": [
+            { "id": "paid", "name": "Paid", "protocol": "openai_chat", "base_url": format!("{}/chat/503", a.base_url), "auth": "bearer" },
+            { "id": "backup", "name": "Backup", "protocol": "openai_chat", "base_url": format!("{}/chat/text", b.base_url), "auth": "bearer" },
+            { "id": "free", "name": "Free", "protocol": "openai_chat", "base_url": format!("{}/chat/text", f.base_url), "auth": "bearer" }
+        ],
+        "models": [
+            { "provider_id": "paid", "model_id": "shared-model", "display_name": "Paid", "context_window": 100000, "supports_tools": true, "price": { "input_usd_per_mtok": "1", "output_usd_per_mtok": "2" } },
+            { "provider_id": "backup", "model_id": "shared-model", "display_name": "Backup paid", "context_window": 100000, "supports_tools": true, "price": { "input_usd_per_mtok": "1", "output_usd_per_mtok": "2" } }
+        ]
+    });
+    let fixture = build(
+        catalog,
+        None,
+        vec![budget("daily", "100")],
+        Duration::from_secs(1),
+    );
+    let (events, error) = collect(fixture.gateway.stream(
+        request(model_ref("paid", "shared-model"), false),
+        CancellationToken::new(),
+    ))
+    .await;
+    assert!(error.is_none(), "{error:?}");
+    assert!(
+        matches!(
+            events.first(),
+            Some(ModelEvent::Rerouted { to, cause, .. })
+                if to == &model_ref("backup", "shared-model")
+                    && *cause == RerouteCause::Failover
+        ),
+        "{events:?}"
+    );
+    assert_eq!(text_of(&events), "tok0 tok1 tok2 tok3 tok4 ");
+    assert_eq!(a.mock.request_count(), 1);
+    assert_eq!(b.mock.request_count(), 1);
+}
+
+#[tokio::test(start_paused = true)]
+async fn retry_budget_returns_immediately_for_non_retryable_auth_errors() {
+    let a = start_mock().await;
+    let b = start_mock().await;
+    let fixture = build_with_budget(
+        catalog_with("401", &a.base_url, "401", &b.base_url),
+        routing(vec![
+            model_ref("paid", "paid-model"),
+            model_ref("backup", "backup-model"),
+        ]),
+        Duration::from_secs(600),
+    );
+    let started = tokio::time::Instant::now();
+    let (_, error) = collect(fixture.gateway.stream(
+        request(model_ref("paid", "paid-model"), false),
+        CancellationToken::new(),
+    ))
+    .await;
+    assert_eq!(error, Some(GatewayError::Auth));
+    assert_eq!(a.mock.request_count(), 1);
+    assert_eq!(b.mock.request_count(), 1);
+    assert!(
+        started.elapsed() < Duration::from_secs(1),
+        "Auth must not spin until the retry budget is exhausted"
+    );
 }

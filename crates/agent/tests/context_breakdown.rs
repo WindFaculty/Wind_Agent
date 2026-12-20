@@ -8,7 +8,7 @@ use serde_json::json;
 use tokio_util::sync::CancellationToken;
 use windagent_agent::context::{estimate_tokens, tool_specs_bytes};
 use windagent_gateway::{GatewayError, ModelEvent, ModelGateway, ModelRequest, Part, Usage};
-use windagent_protocol::v3::{ContentBlock, TurnState};
+use windagent_protocol::v3::{ContentBlock, ContextProfile, ContextSettings, SafeU64, TurnState};
 use windagent_store::eventlog::{ContextBreakdown, StoredEvent, read_log};
 
 const TEXT_MARKER: &str = "MARKER_CT01_SECRET_TEXT";
@@ -87,6 +87,7 @@ async fn context_breakdown_records_each_model_call_without_content() {
     let fixture = fixture(&[
         (format!("{TEXT_MARKER}.txt").as_str(), "nội dung\n"),
         ("README.md", "hello\n"),
+        ("AGENTS.md", "Hướng dẫn riêng của workspace cho test.\n"),
     ]);
     let (session, _) = new_session(&fixture, "mock-1").await;
     let inner = ScriptedGateway::new();
@@ -212,6 +213,13 @@ async fn context_breakdown_records_each_model_call_without_content() {
     assert!(first.tool_arguments.is_empty());
     assert!(first.tool_results.is_empty());
     assert_eq!(first.components["tool_call_arguments"].bytes, 0);
+    // Snapshot system được truyền thật vào call site: AGENTS.md nằm ở
+    // workspace_instructions thay vì bị gộp hết vào system_core.
+    assert!(
+        first.components["workspace_instructions"].bytes > 0,
+        "workspace_instructions = {}",
+        first.components["workspace_instructions"].bytes
+    );
 
     let second = breakdowns
         .get(&requests[1].call_id.to_string())
@@ -293,4 +301,69 @@ async fn context_breakdown_is_recorded_for_failed_model_call() {
     let sum: u64 = breakdowns[0].components.values().map(|m| m.bytes).sum();
     assert_eq!(sum, breakdowns[0].total_bytes);
     assert_eq!(breakdowns[0].turn_id, finished[0].turn_id);
+}
+
+#[tokio::test]
+async fn context_breakdown_reports_real_projection_mask_count() {
+    // File đủ lớn để vượt MIN_MASK_BYTES (512 B) của projection.
+    let big = "nội dung dài ".repeat(200);
+    let fixture = fixture(&[("note.txt", big.as_str())]);
+    let (session, _) = new_session(&fixture, "mock-1").await;
+    session
+        .set_context_settings(Some(ContextSettings {
+            profile: ContextProfile::Autonomous,
+            prepare: Some(SafeU64::saturating(1)),
+            compact: Some(SafeU64::saturating(100_000)),
+            hard: Some(SafeU64::saturating(100_000)),
+            keep_recent_results: Some(SafeU64::saturating(0)),
+            mask_tranche_bytes: Some(SafeU64::saturating(1)),
+            repo_map_tokens: Some(SafeU64::saturating(0)),
+            ..ContextSettings::default()
+        }))
+        .expect("context settings");
+    let gateway = ScriptedGateway::new();
+    gateway.push(tool_calls(&[("read_file", json!({"path": "note.txt"}))]));
+    gateway.push(tool_calls(&[("read_file", json!({"path": "note.txt"}))]));
+    gateway.push(text_reply("Xong."));
+
+    let turn = session
+        .prompt(
+            vec![ContentBlock::Text {
+                text: "đọc lại tệp".to_string(),
+            }],
+            None,
+        )
+        .await
+        .expect("prompt");
+    let outcome = session
+        .run_turn(&turn, std::sync::Arc::new(gateway))
+        .await
+        .expect("run turn");
+    assert_eq!(outcome.state, TurnState::Completed);
+    session.flush().await.expect("flush");
+
+    let read = read_log(&fixture.log_path).expect("read log");
+    let breakdowns: Vec<&ContextBreakdown> = read
+        .events
+        .iter()
+        .filter_map(|record| match &record.event {
+            StoredEvent::ContextBreakdown(payload) => Some(payload),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(breakdowns.len(), 3);
+    // Call 2 giữ kết quả read_file mới nhất theo path; call 3 che kết quả cũ
+    // của cùng path khi tranche tăng.
+    assert_eq!(breakdowns[0].masked_results, 0);
+    assert_eq!(breakdowns[1].masked_results, 0);
+    assert!(
+        breakdowns[2].masked_results >= 1,
+        "masked_results = {}",
+        breakdowns[2].masked_results
+    );
+    // Bất biến tổng vẫn giữ khi có kết quả đã che.
+    for breakdown in breakdowns {
+        let sum: u64 = breakdown.components.values().map(|m| m.bytes).sum();
+        assert_eq!(sum, breakdown.total_bytes);
+    }
 }

@@ -14,6 +14,8 @@ const MAX_BODY_CHARS: usize = 500;
 pub enum GatewayError {
     /// 401/403. Never retried.
     Auth,
+    /// 402/403: the API key is valid but the account is out of quota or balance.
+    AccountQuota { status: u16 },
     /// 429. `retry_after` is already clamped to 5..=300 s.
     RateLimited { retry_after: Duration },
     /// 429 with structured quota details (e.g. Google `QuotaFailure`/`RetryInfo`
@@ -51,7 +53,9 @@ impl GatewayError {
                 | Self::Overloaded { .. }
                 | Self::Network(_)
                 | Self::Timeout
-                | Self::Server { status: 500..=599 }
+                | Self::Server {
+                    status: 0 | 500..=599
+                }
         )
     }
 
@@ -71,6 +75,60 @@ impl GatewayError {
         }
     }
 
+    /// True when another model/provider may serve the request: transient
+    /// faults, invalid credentials, exhausted account quota, or a model that
+    /// cannot serve this request. Request errors and context overflow stay put.
+    #[must_use]
+    pub fn is_failoverable(&self) -> bool {
+        self.is_transient()
+            || matches!(self, Self::Auth | Self::AccountQuota { .. })
+            || self.is_model_unavailable()
+    }
+
+    /// True when retrying the same model is pointless even before failover:
+    /// invalid/out-of-quota credentials, unavailable models, and exhausted
+    /// daily/zero quota.
+    #[must_use]
+    pub fn same_model_retry_pointless(&self) -> bool {
+        match self {
+            Self::Auth | Self::AccountQuota { .. } => true,
+            Self::QuotaExceeded { detail, .. } => detail.daily_exhausted || detail.zero_quota,
+            _ => self.is_model_unavailable(),
+        }
+    }
+
+    /// A `Client` error whose body says the model cannot serve requests at all
+    /// (deleted, not a chat model, requires tools, ...). Context-overflow
+    /// errors are never model-unavailable: the agent compacts on those.
+    #[must_use]
+    pub fn is_model_unavailable(&self) -> bool {
+        let Self::Client { status, body } = self else {
+            return false;
+        };
+        if *status == 413 || is_context_overflow_body(body) {
+            return false;
+        }
+        *status == 404 || contains_any(body, MODEL_UNAVAILABLE_MARKERS)
+    }
+
+    /// True when the fault is account/key-wide and every model of the provider
+    /// would fail the same way: invalid/expired credentials or exhausted
+    /// account quota/balance. Transient upstream faults (5xx, timeout, network,
+    /// rate limit) stay per-model so one failing upstream on an aggregator like
+    /// OpenRouter never quarantines the whole provider.
+    #[must_use]
+    pub const fn is_provider_wide(&self) -> bool {
+        matches!(self, Self::Auth | Self::AccountQuota { .. })
+    }
+
+    /// True when the provider should be quarantined at once instead of waiting
+    /// for the breaker threshold: invalid/expired keys and an account out of
+    /// quota or balance.
+    #[must_use]
+    pub const fn is_immediate_provider_quarantine(&self) -> bool {
+        matches!(self, Self::Auth | Self::AccountQuota { .. })
+    }
+
     /// Only provider faults count towards the circuit breaker; a bad key or a
     /// local cancellation must not open it. 429 counts, 401/402/404 do not.
     #[must_use]
@@ -80,7 +138,9 @@ impl GatewayError {
             Self::RateLimited { .. }
                 | Self::QuotaExceeded { .. }
                 | Self::Overloaded { .. }
-                | Self::Server { status: 500..=599 }
+                | Self::Server {
+                    status: 0 | 500..=599
+                }
                 | Self::Timeout
                 | Self::Network(_)
         )
@@ -90,6 +150,9 @@ impl GatewayError {
     pub fn error_code(&self) -> ErrorCode {
         match self {
             Self::Auth => ErrorCode::ProviderAuth,
+            Self::AccountQuota { status } => ErrorCode::ProviderError {
+                status: SafeU64::saturating(u64::from(*status)),
+            },
             Self::RateLimited { retry_after } | Self::QuotaExceeded { retry_after, .. } => {
                 ErrorCode::ProviderRateLimited {
                     retry_after_s: SafeU64::saturating(retry_after.as_secs()),
@@ -116,6 +179,9 @@ impl GatewayError {
             Self::Auth => {
                 "Lỗi xác thực (401/403): Khóa API thiếu, không hợp lệ hoặc bị từ chối.".to_string()
             }
+            Self::AccountQuota { status } => format!(
+                "Provider hết hạn mức hoặc số dư (HTTP {status}): Khóa API hợp lệ nhưng tài khoản đã hết hạn mức hoặc số dư."
+            ),
             Self::RateLimited { retry_after } => format!(
                 "Giới hạn tần suất (HTTP 429): Provider yêu cầu thử lại sau {} giây.",
                 retry_after.as_secs()
@@ -142,9 +208,7 @@ impl GatewayError {
                     format!("Lỗi yêu cầu (HTTP {status}): {snippet}")
                 }
             }
-            Self::Timeout => {
-                "Quá thời gian chờ phản hồi từ provider (timeout).".to_string()
-            }
+            Self::Timeout => "Quá thời gian chờ phản hồi từ provider (timeout).".to_string(),
             Self::Network(message) => {
                 let trimmed = message.trim();
                 if trimmed.is_empty() {
@@ -167,6 +231,7 @@ impl GatewayError {
     pub fn retry_reason_vi(&self) -> String {
         match self {
             Self::Timeout => "Hết thời gian chờ phản hồi".to_string(),
+            Self::AccountQuota { .. } => "Provider hết hạn mức hoặc số dư".to_string(),
             Self::RateLimited { .. } | Self::QuotaExceeded { .. } => {
                 "Giới hạn tần suất (429)".to_string()
             }
@@ -191,10 +256,45 @@ impl GatewayError {
     /// is stored so an echoed key can never reach an event or log.
     #[must_use]
     pub fn from_response(status: u16, headers: &HeaderMap, body: &str) -> Self {
+        // Context overflow and 413 stay a client error so the agent compacts.
+        if (400..500).contains(&status) && (status == 413 || is_context_overflow_body(body)) {
+            return Self::Client {
+                status,
+                body: redacted_body(body),
+            };
+        }
         match status {
-            401 | 403 => Self::Auth,
+            401 => Self::Auth,
+            402 => Self::AccountQuota { status: 402 },
+            403 => {
+                if contains_any(body, ACCOUNT_QUOTA_MARKERS) {
+                    return Self::AccountQuota { status: 403 };
+                }
+                if let Some(value) = body_json(body)
+                    && let Some(error) = classify_wrapped_provider_error(Some(403), &value)
+                {
+                    return error;
+                }
+                Self::Auth
+            }
+            404 => Self::Client {
+                status,
+                body: redacted_body(body),
+            },
             408 => Self::Timeout,
             429 => {
+                if let Some(value) = body_json(body)
+                    && let Some(wrapped) = classify_wrapped_provider_error(Some(429), &value)
+                {
+                    return match wrapped {
+                        Self::RateLimited {
+                            retry_after: default,
+                        } => Self::RateLimited {
+                            retry_after: retry_after(headers).unwrap_or(default),
+                        },
+                        other => other,
+                    };
+                }
                 let notice = parse_rate_limit_response(headers, body);
                 let retry = notice
                     .as_ref()
@@ -214,11 +314,152 @@ impl GatewayError {
                 retry_after: retry_after(headers),
             },
             500..=599 => Self::Server { status },
-            _ => Self::Client {
-                status,
-                body: redacted_body(body),
-            },
+            _ => {
+                if (400..500).contains(&status)
+                    && let Some(value) = body_json(body)
+                    && let Some(error) = classify_wrapped_provider_error(Some(status), &value)
+                {
+                    return error;
+                }
+                Self::Client {
+                    status,
+                    body: redacted_body(body),
+                }
+            }
         }
+    }
+}
+
+const MODEL_UNAVAILABLE_MARKERS: &[&str] = &[
+    "requires a non-empty 'tools'",
+    "model not found",
+    "does not exist",
+    "no such model",
+    "not a chat model",
+    "model_not_found",
+    "unknown model",
+    "not available",
+    "has been deprecated",
+];
+
+const CONTEXT_OVERFLOW_MARKERS: &[&str] = &[
+    "context length",
+    "maximum context",
+    "too many tokens",
+    "context_length_exceeded",
+    "prompt is too long",
+];
+
+const ACCOUNT_QUOTA_MARKERS: &[&str] = &[
+    "insufficient_user_quota",
+    "insufficient_quota",
+    "insufficient balance",
+    "insufficient credits",
+    "billing",
+    "quota exceeded",
+    "out of credits",
+];
+
+fn contains_any(body: &str, markers: &[&str]) -> bool {
+    let lower = body.to_ascii_lowercase();
+    markers.iter().any(|marker| lower.contains(marker))
+}
+
+fn is_context_overflow_body(body: &str) -> bool {
+    contains_any(body, CONTEXT_OVERFLOW_MARKERS)
+}
+
+fn body_json(body: &str) -> Option<serde_json::Value> {
+    let trimmed = body.trim();
+    if !trimmed.starts_with('{') {
+        return None;
+    }
+    serde_json::from_str(trimmed).ok()
+}
+
+fn status_code(value: Option<&serde_json::Value>) -> Option<u16> {
+    match value? {
+        serde_json::Value::Number(number) => {
+            number.as_u64().and_then(|code| u16::try_from(code).ok())
+        }
+        serde_json::Value::String(text) => text.trim().parse::<u16>().ok(),
+        _ => None,
+    }
+}
+
+/// Recognises a provider (OpenRouter-style) error wrapped inside an HTTP 4xx
+/// body or an in-stream error payload, and maps it to the underlying class.
+/// Returns `None` when the payload is not a wrapped provider error.
+#[must_use]
+pub(crate) fn classify_wrapped_provider_error(
+    http_status: Option<u16>,
+    value: &serde_json::Value,
+) -> Option<GatewayError> {
+    let error = value
+        .get("error")
+        .filter(|error| !error.is_null())
+        .unwrap_or(value);
+    let metadata = error.get("metadata").filter(|m| !m.is_null());
+    let message = error
+        .get("message")
+        .and_then(serde_json::Value::as_str)
+        .unwrap_or_default();
+    let has_metadata = metadata.is_some_and(|metadata| {
+        metadata.get("raw").is_some_and(|raw| !raw.is_null())
+            || metadata
+                .get("provider_name")
+                .is_some_and(|name| !name.is_null())
+    });
+    if !message
+        .to_ascii_lowercase()
+        .contains("provider returned error")
+        && !has_metadata
+    {
+        return None;
+    }
+    let raw_text = match metadata.and_then(|metadata| metadata.get("raw")) {
+        Some(serde_json::Value::String(text)) => text.clone(),
+        Some(other) if !other.is_null() => other.to_string(),
+        _ => String::new(),
+    };
+    let raw_json = serde_json::from_str::<serde_json::Value>(raw_text.trim()).ok();
+    let inner_text = raw_json
+        .as_ref()
+        .and_then(|json| json.get("detail").or_else(|| json.get("message")))
+        .and_then(serde_json::Value::as_str)
+        .map(str::to_string)
+        .unwrap_or_else(|| raw_text.clone());
+    let inner_status = status_code(error.get("code"))
+        .or_else(|| {
+            raw_json
+                .as_ref()
+                .and_then(|json| status_code(json.get("status")))
+        })
+        .or(http_status);
+    let text = format!("{message} {inner_text}").to_ascii_lowercase();
+    if inner_status == Some(429) || text.contains("rate-limited") || text.contains("rate limit") {
+        return Some(GatewayError::RateLimited {
+            retry_after: Duration::from_secs(60),
+        });
+    }
+    if matches!(inner_status, Some(502 | 503 | 504 | 529))
+        || [
+            "overloaded",
+            "unavailable",
+            "degraded",
+            "timeout",
+            "temporarily",
+        ]
+        .iter()
+        .any(|marker| text.contains(marker))
+    {
+        return Some(GatewayError::Overloaded { retry_after: None });
+    }
+    match inner_status {
+        Some(status) if status >= 500 => Some(GatewayError::Server { status }),
+        Some(401 | 403) => Some(GatewayError::Auth),
+        Some(402) => Some(GatewayError::AccountQuota { status: 402 }),
+        _ => Some(GatewayError::Server { status: 502 }),
     }
 }
 
@@ -263,6 +504,12 @@ impl std::fmt::Display for GatewayError {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             Self::Auth => write!(formatter, "provider authentication failed"),
+            Self::AccountQuota { status } => {
+                write!(
+                    formatter,
+                    "provider account quota or balance exhausted (HTTP {status})"
+                )
+            }
             Self::RateLimited { retry_after } => {
                 write!(
                     formatter,
@@ -438,7 +685,10 @@ mod tests {
         let formatted = client_json.detailed_message_vi();
         assert!(formatted.contains("HTTP 400"), "{formatted}");
         assert!(formatted.contains("invalid_request_error"), "{formatted}");
-        assert!(formatted.contains("Model deepseek-x not found"), "{formatted}");
+        assert!(
+            formatted.contains("Model deepseek-x not found"),
+            "{formatted}"
+        );
 
         let leaked = GatewayError::Client {
             status: 400,
@@ -446,5 +696,243 @@ mod tests {
         }
         .detailed_message_vi();
         assert!(!leaked.contains("sk-secret-123456"), "{leaked}");
+    }
+
+    #[test]
+    fn classifies_account_quota_separately_from_auth() {
+        let empty = HeaderMap::new();
+        assert_eq!(
+            GatewayError::from_response(
+                403,
+                &empty,
+                r#"{"error":{"message":"Insufficient balance.","code":"insufficient_user_quota"}}"#
+            ),
+            GatewayError::AccountQuota { status: 403 }
+        );
+        assert_eq!(
+            GatewayError::from_response(
+                403,
+                &empty,
+                r#"{"error":{"message":"This API key has expired.","code":"api_key_expired"}}"#
+            ),
+            GatewayError::Auth
+        );
+        assert_eq!(
+            GatewayError::from_response(402, &empty, r#"{"error":{"message":"pay"}}"#),
+            GatewayError::AccountQuota { status: 402 }
+        );
+        let quota = GatewayError::AccountQuota { status: 403 };
+        assert!(!quota.is_transient());
+        assert!(!quota.is_provider_failure());
+        assert!(quota.is_failoverable());
+        assert!(quota.same_model_retry_pointless());
+        assert!(!quota.is_same_model_retryable());
+        assert_eq!(
+            quota.error_code(),
+            ErrorCode::ProviderError {
+                status: SafeU64::new(403)
+            }
+        );
+        assert!(quota.detailed_message_vi().contains("hết hạn mức"));
+        assert!(quota.detailed_message_vi().contains("403"));
+        assert!(quota.retry_reason_vi().contains("hạn mức"));
+        assert!(quota.to_string().contains("403"));
+    }
+
+    #[test]
+    fn classifies_wrapped_provider_errors_behind_4xx() {
+        let empty = HeaderMap::new();
+        // OpenRouter 400 wrapping a DEGRADED upstream function.
+        let wrapped_400 = r#"{"error":{"message":"Provider returned error","code":400,"metadata":{"raw":"{\"status\":400,\"title\":\"Bad Request\",\"detail\":\"Function id 'x': DEGRADED function cannot be invoked\"}","provider_name":"NVIDIA"}}}"#;
+        assert_eq!(
+            GatewayError::from_response(400, &empty, wrapped_400),
+            GatewayError::Overloaded { retry_after: None }
+        );
+        // OpenRouter 429 rate-limited upstream.
+        let wrapped_429 = r#"{"error":{"message":"Provider returned error","code":429,"metadata":{"raw":"temporarily rate-limited upstream","provider_name":"OpenRouter"}}}"#;
+        assert_eq!(
+            GatewayError::from_response(429, &empty, wrapped_429),
+            GatewayError::RateLimited {
+                retry_after: Duration::from_secs(60)
+            }
+        );
+        // Plain request error stays a client error.
+        assert!(matches!(
+            GatewayError::from_response(400, &empty, r#"{"error":{"message":"bad json"}}"#),
+            GatewayError::Client { status: 400, .. }
+        ));
+        let json = |raw: &str| serde_json::from_str::<serde_json::Value>(raw).unwrap();
+        assert_eq!(
+            classify_wrapped_provider_error(
+                None,
+                &json(r#"{"error":{"code":"429","message":"Provider returned error"}}"#)
+            ),
+            Some(GatewayError::RateLimited {
+                retry_after: Duration::from_secs(60)
+            })
+        );
+        assert_eq!(
+            classify_wrapped_provider_error(
+                None,
+                &json(
+                    r#"{"error":{"code":500,"message":"Provider returned error","metadata":{"provider_name":"X"}}}"#
+                )
+            ),
+            Some(GatewayError::Server { status: 500 })
+        );
+        assert_eq!(
+            classify_wrapped_provider_error(
+                None,
+                &json(
+                    r#"{"error":{"code":422,"message":"Provider returned error","metadata":{"provider_name":"X"}}}"#
+                )
+            ),
+            Some(GatewayError::Server { status: 502 })
+        );
+        assert_eq!(
+            classify_wrapped_provider_error(
+                None,
+                &json(
+                    r#"{"error":{"code":401,"message":"Provider returned error","metadata":{"provider_name":"X"}}}"#
+                )
+            ),
+            Some(GatewayError::Auth)
+        );
+        assert_eq!(
+            classify_wrapped_provider_error(
+                None,
+                &json(
+                    r#"{"error":{"code":402,"message":"Provider returned error","metadata":{"provider_name":"X"}}}"#
+                )
+            ),
+            Some(GatewayError::AccountQuota { status: 402 })
+        );
+        assert_eq!(
+            classify_wrapped_provider_error(None, &json(r#"{"error":{"message":"plain error"}}"#)),
+            None
+        );
+        // Wrapped payloads never override a context-overflow body.
+        let context_wrapped = r#"{"error":{"message":"Provider returned error","code":429,"metadata":{"raw":"maximum context length exceeded"}}}"#;
+        assert!(matches!(
+            GatewayError::from_response(400, &empty, context_wrapped),
+            GatewayError::Client { status: 400, .. }
+        ));
+    }
+
+    #[test]
+    fn model_unavailable_and_context_overflow_are_distinct() {
+        let unavailable = GatewayError::Client {
+            status: 400,
+            body:
+                r#"{"error":{"message":"The toolcall model requires a non-empty 'tools' array"}}"#
+                    .to_string(),
+        };
+        assert!(unavailable.is_model_unavailable());
+        assert!(unavailable.is_failoverable());
+        assert!(unavailable.same_model_retry_pointless());
+        assert!(!unavailable.is_transient());
+        let not_found = GatewayError::Client {
+            status: 404,
+            body: String::new(),
+        };
+        assert!(not_found.is_model_unavailable());
+        assert!(not_found.is_failoverable());
+
+        let empty = HeaderMap::new();
+        let context = GatewayError::from_response(
+            400,
+            &empty,
+            r#"{"error":{"message":"This model's maximum context length is 131072 tokens"}}"#,
+        );
+        assert!(matches!(context, GatewayError::Client { status: 400, .. }));
+        assert!(!context.is_model_unavailable());
+        assert!(!context.is_failoverable());
+        assert!(!context.same_model_retry_pointless());
+        let too_large = GatewayError::from_response(413, &empty, "too large");
+        assert!(matches!(
+            too_large,
+            GatewayError::Client { status: 413, .. }
+        ));
+        assert!(!too_large.is_model_unavailable());
+        assert!(!too_large.is_failoverable());
+        let bad_request = GatewayError::Client {
+            status: 400,
+            body: r#"{"error":{"message":"invalid tool schema"}}"#.to_string(),
+        };
+        assert!(!bad_request.is_model_unavailable());
+        assert!(!bad_request.is_failoverable());
+    }
+
+    #[test]
+    fn server_zero_in_stream_and_failover_table() {
+        let stream_error = GatewayError::Server { status: 0 };
+        assert!(stream_error.is_transient());
+        assert!(stream_error.is_provider_failure());
+        assert!(stream_error.is_retryable_before_first_byte());
+        assert!(stream_error.is_failoverable());
+        assert!(!stream_error.same_model_retry_pointless());
+
+        assert!(GatewayError::Auth.is_failoverable());
+        assert!(GatewayError::Auth.same_model_retry_pointless());
+        assert!(!GatewayError::Auth.is_same_model_retryable());
+        assert!(!GatewayError::Auth.is_transient());
+        assert!(!GatewayError::Auth.is_provider_failure());
+
+        assert!(!GatewayError::Cancelled.is_failoverable());
+        assert!(!GatewayError::BudgetExhausted { budget: None }.is_failoverable());
+        assert!(!GatewayError::Cancelled.same_model_retry_pointless());
+
+        for transient in [
+            GatewayError::RateLimited {
+                retry_after: Duration::from_secs(5),
+            },
+            GatewayError::Overloaded { retry_after: None },
+            GatewayError::Server { status: 503 },
+            GatewayError::Timeout,
+            GatewayError::Network("reset".into()),
+        ] {
+            assert!(transient.is_failoverable(), "{transient:?}");
+            assert!(!transient.same_model_retry_pointless(), "{transient:?}");
+        }
+    }
+
+    #[test]
+    fn provider_wide_and_immediate_quarantine_predicates() {
+        let wide = [
+            GatewayError::Auth,
+            GatewayError::AccountQuota { status: 403 },
+        ];
+        for error in &wide {
+            assert!(error.is_provider_wide(), "{error:?}");
+        }
+        let narrow = [
+            GatewayError::Overloaded { retry_after: None },
+            GatewayError::Server { status: 500 },
+            GatewayError::Server { status: 0 },
+            GatewayError::Network("reset".into()),
+            GatewayError::Timeout,
+            GatewayError::RateLimited {
+                retry_after: Duration::from_secs(5),
+            },
+            GatewayError::QuotaExceeded {
+                retry_after: Duration::from_secs(5),
+                detail: Box::new(RateLimitNotice::default()),
+            },
+            GatewayError::Client {
+                status: 400,
+                body: String::new(),
+            },
+            GatewayError::Cancelled,
+            GatewayError::BudgetExhausted { budget: None },
+        ];
+        for error in &narrow {
+            assert!(!error.is_provider_wide(), "{error:?}");
+        }
+
+        assert!(GatewayError::Auth.is_immediate_provider_quarantine());
+        assert!(GatewayError::AccountQuota { status: 403 }.is_immediate_provider_quarantine());
+        for error in &narrow {
+            assert!(!error.is_immediate_provider_quarantine(), "{error:?}");
+        }
     }
 }
