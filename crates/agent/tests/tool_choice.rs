@@ -27,6 +27,7 @@ use common::*;
 use serde_json::json;
 use windagent_agent::ToolRegistry;
 use windagent_agent::mode_gate::mode_gate_check;
+use windagent_agent::orchestration::ORCH_COORDINATOR_TOOL_NAMES;
 use windagent_agent::tools::{
     AUTONOMOUS_ONLY_TOOL_NAMES, AUTONOMOUS_TOOL_NAMES, DISABLE_WEB_TOOLS_ENV, REVIEW_TOOL_NAMES,
     TOOL_PROFILE_ENV, ToolProfile, browser, test_tool::TEST_TOOL_ENV,
@@ -268,6 +269,13 @@ fn every_registered_tool_is_in_exactly_one_profile() {
         "lsp",
         "lsp_rename",
         "memory",
+        "orch_gate",
+        "orch_plan",
+        "orch_reply",
+        "orch_retry",
+        "orch_start",
+        "orch_status",
+        "orch_stop",
         "read_artifact",
         "read_file",
         "read_many",
@@ -356,6 +364,33 @@ fn every_registered_tool_is_in_exactly_one_profile() {
             interactive.iter().any(|spec| spec == name),
             "interactive phải có {name}"
         );
+    }
+    // Công cụ coordinator orch_* (PH07) thuộc catalogue Interactive (phiên
+    // Orchestrate ẩn/hiện và mode gate kiểm ở tầng session); không hồ sơ
+    // allowlist nào khác (Autonomous/Review/ReadOnly/None) được chứa chúng.
+    for name in ORCH_COORDINATOR_TOOL_NAMES {
+        assert!(
+            registered.contains(name),
+            "orch tool phải đã đăng ký: {name}"
+        );
+        assert!(
+            interactive.iter().any(|spec| spec == name),
+            "interactive phải có {name}"
+        );
+        assert!(ToolProfile::Interactive.allows(name), "{name}");
+        assert!(
+            !ToolProfile::Autonomous.allows(name),
+            "autonomous không được có {name}"
+        );
+        assert!(
+            !ToolProfile::Review.allows(name),
+            "review không được có {name}"
+        );
+        assert!(
+            !ToolProfile::ReadOnly.allows(name),
+            "read_only không được có {name}"
+        );
+        assert!(!ToolProfile::None.allows(name), "none không được có {name}");
     }
 
     // Autonomous quảng bá đúng allowlist 21 (đều đã đăng ký ở trên).
