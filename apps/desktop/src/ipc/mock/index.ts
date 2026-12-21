@@ -17,6 +17,12 @@ import type {
   ManagerSummaryResult,
   ModelCatalogEntry,
   ModelRef,
+  OrchChange,
+  OrchDispatch,
+  OrchGate,
+  OrchMessage,
+  OrchRun,
+  OrchTask,
   ProviderInfo,
   ReviewConflict,
   ReviewNote,
@@ -176,6 +182,12 @@ interface MockState {
   usage: UsageRecord[];
   apiCalls: ApiCallLogEntry[];
   pulledModels: ModelCatalogEntry[];
+  orchRuns: Map<string, OrchRun>;
+  orchTasks: Map<string, OrchTask>;
+  orchDispatches: Map<string, OrchDispatch>;
+  orchGates: Map<string, OrchGate>;
+  orchMessages: Map<string, OrchMessage>;
+  orchCounter: number;
   subscribers: Set<(update: UpdateEnvelope) => void>;
   opening: number;
   turns: number;
@@ -1237,6 +1249,148 @@ function seedDemoSessions(
   ]);
 }
 
+function seedMockOrchestration(state: MockState, now: number): void {
+  const run: OrchRun = {
+    id: "run-mock-1",
+    objective: "Xây dựng API quản lý công việc",
+    coordinator_session_id: "sess-demo-1",
+    created_ms: now - 240_000,
+    updated_ms: now - 30_000,
+  };
+  state.orchRuns.set(run.id, run);
+  const makeTask = (
+    id: string,
+    title: string,
+    spec: string,
+    deps: string[],
+    taskState: OrchTask["state"],
+    attempt: number,
+    note?: string,
+  ): OrchTask => ({
+    id,
+    run_id: run.id,
+    title,
+    spec,
+    deps,
+    state: taskState,
+    attempt,
+    ...(note ? { note } : {}),
+    created_ms: now - 200_000 + state.orchTasks.size * 1_000,
+    updated_ms: now - 40_000,
+  });
+  const taskOne = makeTask(
+    "task-mock-1",
+    "Thiết kế lược đồ dữ liệu",
+    "Mô tả thực thể công việc, người dùng và quan hệ giữa chúng.",
+    [],
+    "completed",
+    1,
+    "Đã xong lược đồ.",
+  );
+  const taskTwo = makeTask(
+    "task-mock-2",
+    "Viết API công việc",
+    "CRUD công việc kèm xác thực.",
+    [taskOne.id],
+    "dispatched",
+    1,
+    "Đang viết route POST /tasks.",
+  );
+  const taskThree = makeTask(
+    "task-mock-3",
+    "Viết kiểm thử tích hợp",
+    "Kiểm thử CRUD và phân quyền.",
+    [taskTwo.id],
+    "blocked",
+    0,
+  );
+  const taskFour = makeTask(
+    "task-mock-4",
+    "Sửa lỗi kiểm thử",
+    "Sửa lỗi kiểm thử thất bại ở bước tạo công việc.",
+    [],
+    "ready",
+    1,
+    "Đang điều tra lỗi.",
+  );
+  for (const task of [taskOne, taskTwo, taskThree, taskFour]) state.orchTasks.set(task.id, task);
+  const dispatches: OrchDispatch[] = [
+    {
+      id: "disp-mock-1",
+      run_id: run.id,
+      task_id: taskOne.id,
+      state: "completed",
+      outcome: "succeeded",
+      summary: "Lược đồ dữ liệu đã hoàn tất.",
+      files_modified: ["docs/schema.md"],
+      worker: { agent: "internal", isolation: "shared", state: "succeeded", session_id: "sess-demo-2" },
+      depth: 1,
+      created_ms: now - 190_000,
+      updated_ms: now - 100_000,
+    },
+    {
+      id: "disp-mock-2",
+      run_id: run.id,
+      task_id: taskTwo.id,
+      state: "dispatched",
+      worker: {
+        agent: "codex",
+        model_ref: MODEL_REF,
+        effort: "high",
+        isolation: "worktree",
+        worktree_id: "wt-mock-2",
+        state: "ready",
+        session_id: "sess-demo-child",
+      },
+      depth: 1,
+      files_modified: ["src/tasks.ts"],
+      changeset_id: "cs-demo-1",
+      created_ms: now - 90_000,
+      updated_ms: now - 30_000,
+    },
+    {
+      id: "disp-mock-3",
+      run_id: run.id,
+      task_id: taskFour.id,
+      state: "failed",
+      outcome: "failed",
+      summary: "Kiểm thử thất bại: thiếu xác thực.",
+      files_modified: [],
+      worker: {
+        agent: "internal",
+        isolation: "shared",
+        state: "failed",
+        last_error: "Kiểm thử thất bại",
+        session_id: "sess-demo-3",
+      },
+      depth: 1,
+      created_ms: now - 60_000,
+      updated_ms: now - 50_000,
+    },
+  ];
+  for (const dispatch of dispatches) state.orchDispatches.set(dispatch.id, dispatch);
+  state.orchGates.set("gate-mock-1", {
+    id: "gate-mock-1",
+    run_id: run.id,
+    task_id: taskThree.id,
+    question: "Dùng PostgreSQL hay SQLite cho kiểm thử?",
+    options: ["PostgreSQL", "SQLite"],
+    state: "pending",
+    created_ms: now - 45_000,
+  });
+  state.orchMessages.set("msg-mock-1", {
+    id: "msg-mock-1",
+    run_id: run.id,
+    dispatch_id: "disp-mock-2",
+    kind: "question",
+    from: "agent:codex",
+    to: `run:${run.id}`,
+    subject: "Cần xác nhận định dạng lỗi",
+    body: "Trả lỗi 400 kèm mã lỗi hay chỉ thông điệp?",
+    created_ms: now - 35_000,
+  });
+}
+
 function noteSideLines(changeset: MockChangeSet, path: string, side: ReviewNoteSide): string[] {
   const file =
     changeset.files.find((candidate) => candidate.path === path) ??
@@ -1704,6 +1858,7 @@ export function createMockHost(): HostClient {
           strong: [{ provider_id: "anthropic", model_id: "claude-sonnet-4.5" }],
         },
       },
+      orchestration: { enabled: true, circuit_breaker_failures: 3 },
     },
     providers: [...BUILTIN_PROVIDERS, { ...CUSTOM_PROVIDER }],
     credentials: {
@@ -1725,6 +1880,12 @@ export function createMockHost(): HostClient {
     usage: buildUsageRecords(Date.now()),
     apiCalls: buildMockApiCalls(Date.now()),
     pulledModels: [],
+    orchRuns: new Map(),
+    orchTasks: new Map(),
+    orchDispatches: new Map(),
+    orchGates: new Map(),
+    orchMessages: new Map(),
+    orchCounter: 0,
     subscribers: new Set(),
     opening: 0,
     turns: 20,
@@ -1750,6 +1911,7 @@ export function createMockHost(): HostClient {
   }
   applyDemoWorkspace(state, demo, demoChangesets);
   seedDemoSessions(state, demo, demoChangesets);
+  seedMockOrchestration(state, Date.now());
 
   function workspaceById(id: string): MockWorkspace {
     const workspace = state.workspaces.get(id);
@@ -1912,19 +2074,35 @@ export function createMockHost(): HostClient {
     return "b".repeat(60) + displayTicket.toString(16).padStart(4, "0").slice(-4);
   };
 
-  const emptyOrchDispatch = (
-    dispatch_id: string,
-  ): MethodTypes["orch/worker.stop"]["result"]["dispatch"] => ({
-    id: dispatch_id,
-    run_id: "",
-    task_id: "",
-    state: "pending",
-    worker: { agent: "internal", isolation: "shared", state: "starting" },
-    depth: 0,
-    files_modified: [],
-    created_ms: 0,
-    updated_ms: 0,
-  });
+  const emitOrch = (run_id: string, change: OrchChange) =>
+    notify(state, { method: "orch/update", params: { run_id, change } });
+  const orchRun = (run_id: string): OrchRun => {
+    const run = state.orchRuns.get(run_id);
+    if (!run) throw mockError("Không tìm thấy run", { code: "not_found" });
+    return run;
+  };
+  const orchDispatchesOf = (run_id: string) =>
+    [...state.orchDispatches.values()]
+      .filter((dispatch) => dispatch.run_id === run_id)
+      .sort((left, right) => left.created_ms - right.created_ms || left.id.localeCompare(right.id));
+  const settleOrchDispatch = (
+    dispatch: OrchDispatch,
+    workerState: OrchDispatch["worker"]["state"],
+    summary: string,
+  ) => {
+    dispatch.worker.state = workerState;
+    dispatch.state = "failed";
+    dispatch.outcome = "failed";
+    dispatch.summary = summary;
+    dispatch.updated_ms = Date.now();
+    const task = state.orchTasks.get(dispatch.task_id);
+    if (task && task.state === "dispatched") {
+      task.state = "ready";
+      task.updated_ms = Date.now();
+      emitOrch(dispatch.run_id, { type: "task_upserted", task: structuredClone(task) });
+    }
+    emitOrch(dispatch.run_id, { type: "dispatch_upserted", dispatch: structuredClone(dispatch) });
+  };
 
   const handlers: {
     [M in Method]?: (
@@ -2017,24 +2195,95 @@ export function createMockHost(): HostClient {
       return { agent_id, reachable: true, protocol_version: 1, capabilities: [] };
     },
 
-    // TODO(PH05): thay các stub rỗng bằng store orchestration thật.
-    "orch/run.list": () => ({ runs: [] }),
-    "orch/run.get": ({ run_id }) => ({
-      run: {
-        id: run_id,
-        objective: "",
-        coordinator_session_id: "",
-        created_ms: 0,
-        updated_ms: 0,
-      },
-      tasks: [],
-      dispatches: [],
-      gates: [],
+    "orch/run.list": () => ({
+      runs: [...state.orchRuns.values()]
+        .sort((left, right) => left.created_ms - right.created_ms)
+        .map((run) => structuredClone(run)),
     }),
-    "orch/task.list": () => ({ tasks: [] }),
-    "orch/worker.stop": ({ dispatch_id }) => ({ dispatch: emptyOrchDispatch(dispatch_id) }),
-    "orch/worker.abandon": ({ dispatch_id }) => ({ dispatch: emptyOrchDispatch(dispatch_id) }),
-    "orch/worker.retry": ({ dispatch_id }) => ({ dispatch: emptyOrchDispatch(dispatch_id) }),
+    "orch/run.get": ({ run_id }) => ({
+      run: structuredClone(orchRun(run_id)),
+      tasks: [...state.orchTasks.values()]
+        .filter((task) => task.run_id === run_id)
+        .sort((left, right) => left.created_ms - right.created_ms)
+        .map((task) => structuredClone(task)),
+      dispatches: orchDispatchesOf(run_id).map((dispatch) => structuredClone(dispatch)),
+      gates: [...state.orchGates.values()]
+        .filter((gate) => gate.run_id === run_id)
+        .map((gate) => structuredClone(gate)),
+    }),
+    "orch/task.list": ({ run_id, state: taskState }) => {
+      orchRun(run_id);
+      return {
+        tasks: [...state.orchTasks.values()]
+          .filter(
+            (task) =>
+              task.run_id === run_id &&
+              (taskState === undefined || task.state === taskState),
+          )
+          .sort((left, right) => left.created_ms - right.created_ms)
+          .map((task) => structuredClone(task)),
+      };
+    },
+    "orch/worker.stop": ({ dispatch_id }) => {
+      const dispatch = state.orchDispatches.get(dispatch_id);
+      if (!dispatch) throw mockError("Không tìm thấy dispatch", { code: "not_found" });
+      if (!["completed", "failed", "circuit_broken"].includes(dispatch.state)) {
+        settleOrchDispatch(dispatch, "stopped", "stopped");
+      }
+      return { dispatch: structuredClone(dispatch) };
+    },
+    "orch/worker.abandon": ({ dispatch_id }) => {
+      const dispatch = state.orchDispatches.get(dispatch_id);
+      if (!dispatch) throw mockError("Không tìm thấy dispatch", { code: "not_found" });
+      if (dispatch.worker.state === "start_unknown" || dispatch.worker.state === "stop_unknown") {
+        settleOrchDispatch(dispatch, "abandoned", "worker abandoned");
+      }
+      return { dispatch: structuredClone(dispatch) };
+    },
+    "orch/worker.retry": ({ dispatch_id }) => {
+      const previous = state.orchDispatches.get(dispatch_id);
+      if (!previous) throw mockError("Không tìm thấy dispatch", { code: "not_found" });
+      const task = state.orchTasks.get(previous.task_id);
+      const current = orchDispatchesOf(previous.run_id)
+        .filter((dispatch) => dispatch.task_id === previous.task_id)
+        .at(-1);
+      if (
+        !task ||
+        current?.id !== previous.id ||
+        previous.state !== "failed" ||
+        task.state !== "ready"
+      ) {
+        throw mockError("Dispatch chưa thể thử lại", { code: "lifecycle_conflict" });
+      }
+      state.orchCounter += 1;
+      const now = Date.now();
+      const next: OrchDispatch = {
+        id: `disp-mock-retry-${state.orchCounter}`,
+        run_id: previous.run_id,
+        task_id: previous.task_id,
+        retry_of: previous.id,
+        state: "pending",
+        worker: {
+          agent: previous.worker.agent,
+          ...(previous.worker.model_ref ? { model_ref: previous.worker.model_ref } : {}),
+          ...(previous.worker.effort ? { effort: previous.worker.effort } : {}),
+          isolation: previous.worker.isolation,
+          ...(previous.worker.worktree_id ? { worktree_id: previous.worker.worktree_id } : {}),
+          state: "starting",
+        },
+        depth: previous.depth,
+        files_modified: [],
+        created_ms: now,
+        updated_ms: now,
+      };
+      state.orchDispatches.set(next.id, next);
+      task.state = "dispatched";
+      task.attempt += 1;
+      task.updated_ms = now;
+      emitOrch(next.run_id, { type: "dispatch_upserted", dispatch: structuredClone(next) });
+      emitOrch(next.run_id, { type: "task_upserted", task: structuredClone(task) });
+      return { dispatch: structuredClone(next) };
+    },
     "orch/gate.resolve": ({ gate_id, resolution }) => ({
       gate: {
         id: gate_id,
@@ -2059,7 +2308,18 @@ export function createMockHost(): HostClient {
         created_ms: 0,
       },
     }),
-    "orch/message.list": () => ({ messages: [] }),
+    "orch/message.list": ({ run_id, unread_only }) => {
+      orchRun(run_id);
+      return {
+        messages: [...state.orchMessages.values()]
+          .filter(
+            (message) =>
+              message.run_id === run_id &&
+              (!unread_only || message.delivered_ms === undefined),
+          )
+          .map((message) => structuredClone(message)),
+      };
+    },
 
     "host/status": () => ({
       version: "0.1.0-mock",

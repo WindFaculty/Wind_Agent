@@ -6,6 +6,7 @@ import { useManagerStore } from "../../state/managerStore";
 import { useWorkspaceStore } from "../../state/workspaceStore";
 import { Select, type SelectOption, type SelectTone } from "../../ui/Select";
 import { ModalDialog } from "../extensions/ModalDialog";
+import { OrchestrationSection } from "../orchestration/OrchestrationSection";
 import { changeSchedule, rpcError } from "./managerActions";
 import { focusManagerRow, LoadState, managerTime, noParams, useManagerQuery } from "./managerQuery";
 import { ApprovalContext, RunDetails, RunStateText } from "./RunDetails";
@@ -307,6 +308,7 @@ export function ManagerView({ host }: { host: HostClient }) {
             </div>
           )}
       </section>
+      <OrchestrationSection host={host} />
       <section aria-label={strings.schedules}>
         <h3>{strings.schedules}</h3>
         <button type="button" className="small primary" onClick={() => setEditor({})}>

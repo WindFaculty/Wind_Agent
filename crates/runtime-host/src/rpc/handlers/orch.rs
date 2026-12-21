@@ -1,8 +1,11 @@
-//! `orch/*` RPC handlers (DOC-AUTO-004 · TASK-ORCH-002/007).
+//! `orch/*` RPC handlers (DOC-AUTO-004 · TASK-ORCH-002/007/014).
 //!
 //! PH07 implements the read-only RPCs (`orch/run.list`, `orch/run.get`,
-//! `orch/task.list`, `orch/message.list`). The action RPCs stay stubs until
-//! PH05/PH09/PH14/PH15.
+//! `orch/task.list`, `orch/message.list`). PH14 adds the `orch/worker.retry`
+//! action (receipted retry of a failed dispatch) and flushes pending
+//! `orch/update` notifications before every read so the desktop snapshot and
+//! the live stream stay ordered. `orch/worker.stop`/`orch/worker.abandon`
+//! land with PH08/PH09; `orch/gate.resolve`/`orch/message.reply` with PH15.
 
 use std::sync::Arc;
 
@@ -11,10 +14,15 @@ use windagent_protocol::v3::{
     ErrorCode, ORCH_GATE_RESOLVE, ORCH_MESSAGE_LIST, ORCH_MESSAGE_REPLY, ORCH_RUN_GET,
     ORCH_RUN_LIST, ORCH_TASK_LIST, ORCH_WORKER_ABANDON, ORCH_WORKER_RETRY, ORCH_WORKER_STOP,
     OrchMessageListParams, OrchMessageListResult, OrchRunGetParams, OrchRunGetResult,
-    OrchRunListParams, OrchRunListResult, OrchTaskListParams, OrchTaskListResult, RpcError,
+    OrchRunListParams, OrchRunListResult, OrchTaskListParams, OrchTaskListResult,
+    OrchWorkerRetryParams, OrchWorkerRetryResult, RpcError, SafeU64,
 };
+use windagent_store::eventlog::now_ms;
 
 use super::{HandlerResult, HostContext, parse, to_value};
+use crate::orchestration::events::flush_orch_updates;
+use crate::orchestration::lifecycle::{self, LifecycleError, RetryDispatchRequest};
+use crate::orchestration::store::touch_orch_run_row;
 use crate::rpc::{DetailedFuture, Router};
 
 pub(crate) fn register(router: &mut Router) {
@@ -30,12 +38,29 @@ pub(crate) fn register(router: &mut Router) {
     router.register(ORCH_MESSAGE_LIST, "orch", |ctx, params| {
         Box::pin(message_list(ctx, params))
     });
-    // TODO(PH05/PH09/PH14/PH15): action RPCs stay stubs for now.
+    router.register_detailed(ORCH_WORKER_RETRY, "orch", worker_retry);
+    // TODO(PH08/PH09/PH15): remaining action RPCs stay stubs until their phase.
     router.register_detailed(ORCH_WORKER_STOP, "orch", not_implemented);
     router.register_detailed(ORCH_WORKER_ABANDON, "orch", not_implemented);
-    router.register_detailed(ORCH_WORKER_RETRY, "orch", not_implemented);
     router.register_detailed(ORCH_GATE_RESOLVE, "orch", not_implemented);
     router.register_detailed(ORCH_MESSAGE_REPLY, "orch", not_implemented);
+}
+
+fn detailed_error(code: ErrorCode, message: String) -> RpcError {
+    RpcError {
+        code: code.rpc_code(),
+        message,
+        data: code,
+    }
+}
+
+fn lifecycle_error(error: LifecycleError) -> RpcError {
+    let LifecycleError { code, message } = error;
+    RpcError {
+        code: code.rpc_code(),
+        message,
+        data: *code,
+    }
 }
 
 fn not_implemented(_ctx: Arc<HostContext>, _params: Value) -> DetailedFuture {
@@ -49,9 +74,50 @@ fn not_implemented(_ctx: Arc<HostContext>, _params: Value) -> DetailedFuture {
     })
 }
 
+fn worker_retry(ctx: Arc<HostContext>, params: Value) -> DetailedFuture {
+    Box::pin(worker_retry_inner(ctx, params))
+}
+
+/// `orch/worker.retry { dispatch_id, request_id }`: retries a `failed`
+/// dispatch whose task is `ready` through the PH05 `retry_dispatch` receipt
+/// path (method `orch/worker.retry`, keyed by the client `request_id`).
+async fn worker_retry_inner(ctx: Arc<HostContext>, params: Value) -> Result<Value, RpcError> {
+    let params: OrchWorkerRetryParams = serde_json::from_value(params)
+        .map_err(|_| RpcError::from_code(ErrorCode::InvalidParams))?;
+    let state = ctx.state();
+    if !state.settings_snapshot().effective_orchestration_enabled() {
+        return Err(detailed_error(
+            ErrorCode::PolicyDenied,
+            "orchestration đang tắt (orchestration.enabled=false)".to_string(),
+        ));
+    }
+    let store = state.scheduler.store();
+    let now = SafeU64::new(u64::try_from(now_ms().max(0)).unwrap_or(0));
+    let request = RetryDispatchRequest {
+        method: "orch/worker.retry".to_string(),
+        request_id: params.request_id.clone(),
+        dispatch_id: params.dispatch_id.clone(),
+        worktree_id: None,
+        isolation: None,
+    };
+    let outcome = lifecycle::retry_dispatch(store, &request, now).map_err(lifecycle_error)?;
+    // A replayed receipt changed nothing; skip the run touch so no extra
+    // `orch/update` is emitted for an idempotent retry.
+    if !outcome.replayed {
+        let _ =
+            store.with_conn(|conn| touch_orch_run_row(conn, &outcome.result.dispatch.run_id, now));
+    }
+    flush_orch_updates(state).await;
+    to_value(OrchWorkerRetryResult {
+        dispatch: outcome.result.dispatch,
+    })
+    .map_err(|_| RpcError::from_code(ErrorCode::Internal))
+}
+
 async fn run_list(ctx: Arc<HostContext>, params: Value) -> HandlerResult {
     let _: OrchRunListParams = parse(params)?;
     let state = ctx.state();
+    flush_orch_updates(state).await;
     let runs = state
         .scheduler
         .store()
@@ -63,6 +129,7 @@ async fn run_list(ctx: Arc<HostContext>, params: Value) -> HandlerResult {
 async fn run_get(ctx: Arc<HostContext>, params: Value) -> HandlerResult {
     let params: OrchRunGetParams = parse(params)?;
     let state = ctx.state();
+    flush_orch_updates(state).await;
     let store = state.scheduler.store();
     let run = store
         .get_orch_run(&params.run_id)
@@ -88,6 +155,7 @@ async fn run_get(ctx: Arc<HostContext>, params: Value) -> HandlerResult {
 async fn task_list(ctx: Arc<HostContext>, params: Value) -> HandlerResult {
     let params: OrchTaskListParams = parse(params)?;
     let state = ctx.state();
+    flush_orch_updates(state).await;
     let store = state.scheduler.store();
     if store
         .get_orch_run(&params.run_id)
@@ -105,6 +173,7 @@ async fn task_list(ctx: Arc<HostContext>, params: Value) -> HandlerResult {
 async fn message_list(ctx: Arc<HostContext>, params: Value) -> HandlerResult {
     let params: OrchMessageListParams = parse(params)?;
     let state = ctx.state();
+    flush_orch_updates(state).await;
     let store = state.scheduler.store();
     if store
         .get_orch_run(&params.run_id)

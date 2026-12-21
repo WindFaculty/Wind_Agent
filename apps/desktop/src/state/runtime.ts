@@ -17,6 +17,7 @@ import { disabledKeys, useCatalogStore } from "./catalogStore";
 import { modelRefKey } from "../features/models/autoModel";
 import { useHostStore } from "./hostStore";
 import { useManagerStore } from "./managerStore";
+import { useOrchestrationStore } from "./orchestrationStore";
 import { useReviewStore } from "./reviewStore";
 import { lastUserContent, useSessionStore } from "./sessionStore";
 import { useSettingsStore } from "./settingsStore";
@@ -198,7 +199,7 @@ function handleEnvelope(host: HostClient, envelope: Parameters<Parameters<HostCl
     return;
   }
   if (envelope.method === "orch/update") {
-    // TODO(PH14): đưa sự kiện vào store orchestration khi UI Điều phối có mặt.
+    useOrchestrationStore.getState().applyUpdate(host, envelope.params);
     return;
   }
   if (
@@ -291,6 +292,7 @@ export async function startRuntime(): Promise<void> {
   started = true;
   const hostStore = useHostStore.getState();
   hostStore.setPhase("starting");
+  useOrchestrationStore.getState().reset();
   try {
     const host = await getHost();
     client = host;

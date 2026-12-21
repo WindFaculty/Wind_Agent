@@ -1012,3 +1012,163 @@
   font-family: var(--font-mono);
   font-size: var(--font-12);
 }
+
+/* Orchestration (PH14): Run list, DAG and worker cards. */
+.orch-filter {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  font-size: var(--font-12);
+}
+.manager-field .orch-filter input[type="checkbox"] {
+  width: auto;
+  padding: 0;
+}
+.orch-dialog {
+  width: min(96vw, 78rem);
+  max-width: 96vw;
+}
+.orch-dialog-body {
+  display: grid;
+  gap: var(--space-2);
+  min-width: 0;
+}
+.orch-run-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+}
+.orch-run-header h4 {
+  margin: 0;
+}
+.orch-dag-scroll {
+  overflow-x: auto;
+  max-width: 100%;
+  padding-bottom: var(--space-1);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--panel-alt);
+}
+.orch-dag {
+  position: relative;
+  margin: var(--space-2);
+}
+.orch-dag-edges {
+  position: absolute;
+  inset: 0;
+  color: var(--text-muted);
+  pointer-events: none;
+}
+.orch-edge {
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.6;
+}
+.orch-edge-success { color: var(--success); }
+.orch-edge-danger { color: var(--danger); }
+.orch-edge-accent { color: var(--accent); }
+.orch-edge-warn { color: var(--warn-border); }
+.orch-node {
+  position: absolute;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: var(--space-2);
+  overflow: hidden;
+  text-align: start;
+  font: inherit;
+  color: var(--text);
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-left-width: 3px;
+  border-radius: var(--radius);
+  cursor: pointer;
+}
+.orch-node:hover { border-color: var(--accent); }
+.orch-node.selected { outline: 2px solid var(--accent); outline-offset: 1px; }
+.orch-node.orch-tone-success { border-left-color: var(--success); }
+.orch-node.orch-tone-danger { border-left-color: var(--danger); }
+.orch-node.orch-tone-accent { border-left-color: var(--accent); }
+.orch-node.orch-tone-warn { border-left-color: var(--warn-border); }
+.orch-node-title {
+  font-size: var(--font-13);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.orch-node-meta {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+}
+.orch-meta {
+  font-size: var(--font-12);
+  color: var(--text-muted);
+}
+.orch-note {
+  font-size: var(--font-12);
+  color: var(--text-muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.orch-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 0 var(--space-1);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  font-size: var(--font-12);
+  white-space: nowrap;
+}
+.orch-badge-success { color: var(--success); border-color: var(--success); }
+.orch-badge-danger { color: var(--danger); border-color: var(--danger); }
+.orch-badge-warn { color: var(--warn-border); border-color: var(--warn-border); }
+.orch-badge-accent { color: var(--accent); border-color: var(--accent); }
+.orch-badge-muted { color: var(--text-muted); }
+.orch-task-detail {
+  display: grid;
+  gap: var(--space-1);
+  min-width: 0;
+}
+.orch-task-detail h4 {
+  margin: 0;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-1);
+}
+.orch-spec {
+  white-space: pre-wrap;
+}
+.orch-worker {
+  margin-top: var(--space-1);
+  padding: var(--space-2);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--panel-alt);
+}
+.orch-worker-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-1);
+}
+.orch-worker-fields {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(12rem, 1fr));
+  gap: var(--space-1) var(--space-2);
+  margin: var(--space-1) 0;
+}
+.orch-worker-fields dt {
+  font-size: var(--font-12);
+  color: var(--text-muted);
+}
+.orch-worker-fields dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.orch-worker-actions {
+  margin-top: var(--space-1);
+}

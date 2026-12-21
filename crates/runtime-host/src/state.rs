@@ -395,6 +395,8 @@ pub struct HostState {
     pub skills: Arc<crate::skills::SkillManager>,
     pub checkpoints: Arc<crate::checkpoints::CheckpointManager>,
     pub scheduler: Arc<crate::scheduler::Scheduler>,
+    /// Change-log cursor and flush lock for `orch/update` notifications (PH14).
+    pub orchestration_events: Arc<crate::orchestration::events::OrchestrationEvents>,
     pub background_executor: Arc<crate::scheduler::executor::BackgroundExecutor>,
     pub supervisor: Arc<ProcessSupervisor>,
     pub hook_approvals: Arc<HookApprovalStore>,
@@ -640,6 +642,10 @@ impl HostState {
                 "windagent-runtime-host: removed {removed_eval_dirs} leftover eval case dir(s)"
             );
         }
+        let orchestration_events = Arc::new(
+            crate::orchestration::events::OrchestrationEvents::startup(scheduler.store())
+                .map_err(|error| io::Error::other(error.to_string()))?,
+        );
         let background_executor = Arc::new(crate::scheduler::executor::BackgroundExecutor::new());
         let state = Arc::new(Self {
             profile: paths.profile,
@@ -667,6 +673,7 @@ impl HostState {
             skills,
             checkpoints,
             scheduler: Arc::clone(&scheduler),
+            orchestration_events,
             background_executor: Arc::clone(&background_executor),
             supervisor,
             hook_approvals,

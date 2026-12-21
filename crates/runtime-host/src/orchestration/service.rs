@@ -33,6 +33,7 @@ use windagent_protocol::v3::{
 use windagent_store::eventlog::now_ms;
 
 use super::commands::{self, WorkerSpec};
+use super::events::flush_orch_updates;
 use super::lifecycle::{
     self, DependencyOrder, LifecycleError, NewOrchTask, RetryDispatchRequest,
     validate_dependency_graph, with_receipt,
@@ -581,7 +582,11 @@ pub(crate) fn retry_in_store(
         isolation: params.isolation,
     };
     let outcome = lifecycle::retry_dispatch(store, &request, now).map_err(lifecycle_error)?;
-    touch_run(store, &previous.run_id, now)?;
+    // A replayed receipt changed nothing; skip the run touch so no extra
+    // `orch/update` event is logged for an idempotent retry.
+    if !outcome.replayed {
+        touch_run(store, &previous.run_id, now)?;
+    }
     Ok(outcome.result.dispatch)
 }
 
@@ -625,12 +630,16 @@ impl OrchestrationService for HostOrchestrationService {
     ) -> BoxFuture<'a, Result<OrchPlanOutcome, String>> {
         Box::pin(async move {
             let state = self.enabled_state()?;
-            plan_in_store(
+            let outcome = plan_in_store(
                 state.scheduler.store(),
                 &caller.session_id,
                 params,
                 now_safe(),
-            )
+            );
+            if outcome.is_ok() {
+                flush_orch_updates(&state).await;
+            }
+            outcome
         })
     }
 
@@ -641,12 +650,16 @@ impl OrchestrationService for HostOrchestrationService {
     ) -> BoxFuture<'a, Result<OrchStartOutcome, String>> {
         Box::pin(async move {
             let state = self.enabled_state()?;
-            start_in_store(
+            let outcome = start_in_store(
                 state.scheduler.store(),
                 &caller.session_id,
                 params,
                 now_safe(),
-            )
+            );
+            if outcome.is_ok() {
+                flush_orch_updates(&state).await;
+            }
+            outcome
         })
     }
 
@@ -657,6 +670,7 @@ impl OrchestrationService for HostOrchestrationService {
     ) -> BoxFuture<'a, Result<Value, String>> {
         Box::pin(async move {
             let state = self.enabled_state()?;
+            flush_orch_updates(&state).await;
             status_in_store(state.scheduler.store(), &caller.session_id, params)
         })
     }
@@ -668,13 +682,17 @@ impl OrchestrationService for HostOrchestrationService {
     ) -> BoxFuture<'a, Result<OrchMessage, String>> {
         Box::pin(async move {
             let state = self.enabled_state()?;
-            reply_in_store(
+            let outcome = reply_in_store(
                 state.scheduler.store(),
                 &caller.session_id,
                 caller.tool_call_id.as_str(),
                 params,
                 now_safe(),
-            )
+            );
+            if outcome.is_ok() {
+                flush_orch_updates(&state).await;
+            }
+            outcome
         })
     }
 
@@ -685,13 +703,17 @@ impl OrchestrationService for HostOrchestrationService {
     ) -> BoxFuture<'a, Result<OrchGate, String>> {
         Box::pin(async move {
             let state = self.enabled_state()?;
-            gate_in_store(
+            let outcome = gate_in_store(
                 state.scheduler.store(),
                 &caller.session_id,
                 caller.tool_call_id.as_str(),
                 params,
                 now_safe(),
-            )
+            );
+            if outcome.is_ok() {
+                flush_orch_updates(&state).await;
+            }
+            outcome
         })
     }
 
@@ -705,14 +727,18 @@ impl OrchestrationService for HostOrchestrationService {
             let breaker_threshold = state
                 .settings_snapshot()
                 .effective_circuit_breaker_failures();
-            stop_in_store(
+            let outcome = stop_in_store(
                 state.scheduler.store(),
                 &caller.session_id,
                 caller.tool_call_id.as_str(),
                 params,
                 now_safe(),
                 breaker_threshold,
-            )
+            );
+            if outcome.is_ok() {
+                flush_orch_updates(&state).await;
+            }
+            outcome
         })
     }
 
@@ -723,13 +749,17 @@ impl OrchestrationService for HostOrchestrationService {
     ) -> BoxFuture<'a, Result<OrchDispatch, String>> {
         Box::pin(async move {
             let state = self.enabled_state()?;
-            retry_in_store(
+            let outcome = retry_in_store(
                 state.scheduler.store(),
                 &caller.session_id,
                 caller.tool_call_id.as_str(),
                 params,
                 now_safe(),
-            )
+            );
+            if outcome.is_ok() {
+                flush_orch_updates(&state).await;
+            }
+            outcome
         })
     }
 }

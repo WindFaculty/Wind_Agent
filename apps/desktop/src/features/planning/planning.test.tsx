@@ -10,7 +10,7 @@ import { RpcCallError, type Method, type MethodTypes } from "../../ipc/client";
 import type { HostClient } from "../../ipc/host";
 import { createSessionStore, type PlanProposal } from "../../state/sessionStore";
 import { CheckpointEntry, RestoreDialog, RestoreFileChoices } from "./CheckpointPanel";
-import { ModeControls, composerMode } from "./ModeSwitcher";
+import { ModeControls, composerMode, modeChangeError } from "./ModeSwitcher";
 import { pendingPlanCount, ProposedPlans } from "./PlanPanel";
 import { activateOnEnter, RadioGroup } from "./RadioGroup";
 import { SpecPanel, SpecTaskRow } from "./SpecPanel";
@@ -56,6 +56,25 @@ test("mode selector follows ModeChanged and disables all choices during a turn",
   expect(render()).toMatch(/<fieldset[^>]* disabled/);
   actions.ingest("s1", 3, { type: "turn_completed", turn_id: "t1", state: "completed", stop_reason: "end_turn" });
   expect(render()).not.toMatch(/<fieldset[^>]* disabled/);
+});
+
+test("orchestrate mode appears in the picker only when orchestration is enabled", () => {
+  const instance = createSessionStore();
+  instance.getState().markLoaded("s1");
+  const render = (orchestrationEnabled: boolean) => renderToStaticMarkup(
+    <ModeControls session={instance.getState().sessions.s1} sending={false}
+      orchestrationEnabled={orchestrationEnabled} onChange={() => {}} />,
+  );
+  const disabled = render(false);
+  expect(disabled.match(/type="radio"/g)).toHaveLength(4);
+  expect(disabled).not.toContain(vi.planning.modeNames.orchestrate);
+  const enabled = render(true);
+  expect(enabled.match(/type="radio"/g)).toHaveLength(5);
+  expect(enabled).toContain(vi.planning.modeNames.orchestrate);
+  expect(enabled).toContain('value="orchestrate"');
+  const invalid = new RpcCallError({ code: -32000, message: "", data: { code: "invalid_params" } as never });
+  expect(modeChangeError("orchestrate", invalid)).toBe(vi.planning.orchestrateHostOnly);
+  expect(modeChangeError("plan", invalid)).toBe(vi.planning.modeFailed);
 });
 
 test("plan execution resets only the origin with place=here and a ModeChanged event", async () => {

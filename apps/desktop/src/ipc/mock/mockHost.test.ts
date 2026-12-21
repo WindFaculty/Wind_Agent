@@ -120,31 +120,67 @@ test("session/cancel stops the stream and completes the turn as cancelled", asyn
   });
 });
 
-test("mock host returns valid empty orch data for orchestration RPCs", async () => {
+test("mock host serves the orchestration fixture and emits orch/update on retry", async () => {
   const host = createMockHost();
-  expect(await host.call("orch/run.list", {})).toEqual({ runs: [] });
-  const got = await host.call("orch/run.get", { run_id: "run_mock" });
-  expect(got.run.id).toBe("run_mock");
-  expect(got.tasks).toEqual([]);
-  expect(got.dispatches).toEqual([]);
-  expect(got.gates).toEqual([]);
-  expect(await host.call("orch/task.list", { run_id: "run_mock" })).toEqual({ tasks: [] });
-  const stopped = await host.call("orch/worker.stop", {
-    dispatch_id: "disp_mock",
-    request_id: "req-1",
+  const updates: Extract<UpdateEnvelope, { method: "orch/update" }>[] = [];
+  host.subscribe((envelope) => {
+    if (envelope.method === "orch/update") updates.push(envelope);
   });
-  expect(stopped.dispatch.id).toBe("disp_mock");
-  expect(stopped.dispatch.state).toBe("pending");
-  const abandoned = await host.call("orch/worker.abandon", {
-    dispatch_id: "disp_mock",
-    request_id: "req-5",
+  const list = await host.call("orch/run.list", {});
+  expect(list.runs.map((run) => run.id)).toEqual(["run-mock-1"]);
+  const got = await host.call("orch/run.get", { run_id: "run-mock-1" });
+  expect(got.run.objective).toBe("Xây dựng API quản lý công việc");
+  expect(got.tasks.map((task) => task.state)).toEqual([
+    "completed",
+    "dispatched",
+    "blocked",
+    "ready",
+  ]);
+  expect(got.dispatches.map((dispatch) => dispatch.id)).toEqual([
+    "disp-mock-1",
+    "disp-mock-2",
+    "disp-mock-3",
+  ]);
+  expect(got.gates[0]?.state).toBe("pending");
+  await expect(host.call("orch/run.get", { run_id: "run_mock" })).rejects.toMatchObject({
+    data: { code: "not_found" },
   });
-  expect(abandoned.dispatch.id).toBe("disp_mock");
+  const ready = await host.call("orch/task.list", { run_id: "run-mock-1", state: "ready" });
+  expect(ready.tasks.map((task) => task.id)).toEqual(["task-mock-4"]);
+
   const retried = await host.call("orch/worker.retry", {
-    dispatch_id: "disp_mock",
-    request_id: "req-2",
+    dispatch_id: "disp-mock-3",
+    request_id: "req-retry-1",
   });
-  expect(retried.dispatch.id).toBe("disp_mock");
+  expect(retried.dispatch.retry_of).toBe("disp-mock-3");
+  expect(retried.dispatch.state).toBe("pending");
+  expect(retried.dispatch.worker.state).toBe("starting");
+  expect(updates.map((update) => update.params.change.type)).toEqual([
+    "dispatch_upserted",
+    "task_upserted",
+  ]);
+  const after = await host.call("orch/run.get", { run_id: "run-mock-1" });
+  const taskFour = after.tasks.find((task) => task.id === "task-mock-4");
+  expect(taskFour?.state).toBe("dispatched");
+  expect(taskFour?.attempt).toBe(2);
+  const messages = await host.call("orch/message.list", { run_id: "run-mock-1" });
+  expect(messages.messages).toHaveLength(1);
+  await expect(
+    host.call("orch/worker.retry", { dispatch_id: "disp-mock-3", request_id: "req-retry-2" }),
+  ).rejects.toMatchObject({ data: { code: "lifecycle_conflict" } });
+
+  const stopped = await host.call("orch/worker.stop", {
+    dispatch_id: "disp-mock-2",
+    request_id: "req-stop-1",
+  });
+  expect(stopped.dispatch.state).toBe("failed");
+  expect(stopped.dispatch.worker.state).toBe("stopped");
+  const abandoned = await host.call("orch/worker.abandon", {
+    dispatch_id: "disp-mock-1",
+    request_id: "req-abandon-1",
+  });
+  expect(abandoned.dispatch.id).toBe("disp-mock-1");
+  expect(abandoned.dispatch.state).toBe("completed");
   const gate = await host.call("orch/gate.resolve", {
     gate_id: "gate_mock",
     resolution: "main",
@@ -160,9 +196,6 @@ test("mock host returns valid empty orch data for orchestration RPCs", async () 
   });
   expect(reply.message.id).toBe("msg_mock");
   expect(reply.message.body).toBe("hello");
-  expect(await host.call("orch/message.list", { run_id: "run_mock", unread_only: true })).toEqual({
-    messages: [],
-  });
 });
 
 test("mock host exposes budgets, Ollama state and provider probes", async () => {

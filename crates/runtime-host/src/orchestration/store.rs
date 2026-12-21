@@ -141,6 +141,36 @@ CREATE TABLE IF NOT EXISTS orch_receipts (
     PRIMARY KEY (run_id, method, request_id)
 );
 CREATE INDEX IF NOT EXISTS orch_receipts_run ON orch_receipts(run_id);
+CREATE TABLE IF NOT EXISTS orch_changes (
+    seq INTEGER PRIMARY KEY AUTOINCREMENT,
+    run_id TEXT NOT NULL,
+    kind TEXT NOT NULL,
+    row_id TEXT NOT NULL
+);
+CREATE TRIGGER IF NOT EXISTS orch_changes_runs_insert AFTER INSERT ON orch_runs
+BEGIN INSERT INTO orch_changes(run_id, kind, row_id) VALUES (NEW.id, 'run', NEW.id); END;
+CREATE TRIGGER IF NOT EXISTS orch_changes_runs_update AFTER UPDATE ON orch_runs
+BEGIN INSERT INTO orch_changes(run_id, kind, row_id) VALUES (NEW.id, 'run', NEW.id); END;
+CREATE TRIGGER IF NOT EXISTS orch_changes_tasks_insert AFTER INSERT ON orch_tasks
+BEGIN INSERT INTO orch_changes(run_id, kind, row_id) VALUES (NEW.run_id, 'task', NEW.id); END;
+CREATE TRIGGER IF NOT EXISTS orch_changes_tasks_update AFTER UPDATE ON orch_tasks
+BEGIN INSERT INTO orch_changes(run_id, kind, row_id) VALUES (NEW.run_id, 'task', NEW.id); END;
+CREATE TRIGGER IF NOT EXISTS orch_changes_dispatches_insert AFTER INSERT ON orch_dispatches
+BEGIN INSERT INTO orch_changes(run_id, kind, row_id) VALUES (NEW.run_id, 'dispatch', NEW.id); END;
+CREATE TRIGGER IF NOT EXISTS orch_changes_dispatches_update AFTER UPDATE ON orch_dispatches
+BEGIN INSERT INTO orch_changes(run_id, kind, row_id) VALUES (NEW.run_id, 'dispatch', NEW.id); END;
+CREATE TRIGGER IF NOT EXISTS orch_changes_workers_insert AFTER INSERT ON orch_workers
+BEGIN INSERT INTO orch_changes(run_id, kind, row_id) VALUES (NEW.run_id, 'dispatch', NEW.dispatch_id); END;
+CREATE TRIGGER IF NOT EXISTS orch_changes_workers_update AFTER UPDATE ON orch_workers
+BEGIN INSERT INTO orch_changes(run_id, kind, row_id) VALUES (NEW.run_id, 'dispatch', NEW.dispatch_id); END;
+CREATE TRIGGER IF NOT EXISTS orch_changes_messages_insert AFTER INSERT ON orch_messages
+BEGIN INSERT INTO orch_changes(run_id, kind, row_id) VALUES (NEW.run_id, 'message', NEW.id); END;
+CREATE TRIGGER IF NOT EXISTS orch_changes_messages_update AFTER UPDATE ON orch_messages
+BEGIN INSERT INTO orch_changes(run_id, kind, row_id) VALUES (NEW.run_id, 'message', NEW.id); END;
+CREATE TRIGGER IF NOT EXISTS orch_changes_gates_insert AFTER INSERT ON orch_gates
+BEGIN INSERT INTO orch_changes(run_id, kind, row_id) VALUES (NEW.run_id, 'gate', NEW.id); END;
+CREATE TRIGGER IF NOT EXISTS orch_changes_gates_update AFTER UPDATE ON orch_gates
+BEGIN INSERT INTO orch_changes(run_id, kind, row_id) VALUES (NEW.run_id, 'gate', NEW.id); END;
 ";
 
 /// Adds `stuck_reported` to pre-PH05 `orch_runs` tables (idempotent).
@@ -656,6 +686,57 @@ pub(crate) fn fetch_orch_gate(conn: &Connection, id: &OrchGateId) -> StoreResult
     stmt.query_row(params![id.as_str()], gate_from_row)
         .optional()
         .map_err(Into::into)
+}
+
+// -- orch/update change log (PH14, internal) --------------------------------
+
+/// Drops the whole change log (host startup: rows from a previous process are
+/// not replayed; the desktop resyncs with the read RPCs).
+pub(crate) fn clear_orch_changes(conn: &Connection) -> StoreResult<()> {
+    conn.execute("DELETE FROM orch_changes", [])?;
+    Ok(())
+}
+
+/// Rows appended after `after_seq`, in sequence order: `(seq, kind, row_id)`.
+pub(crate) fn fetch_orch_changes_after(
+    conn: &Connection,
+    after_seq: i64,
+) -> StoreResult<Vec<(i64, String, String)>> {
+    let mut stmt =
+        conn.prepare("SELECT seq, kind, row_id FROM orch_changes WHERE seq > ?1 ORDER BY seq")?;
+    let rows = stmt.query_map(params![after_seq], |row| {
+        Ok((
+            row.get::<_, i64>(0)?,
+            row.get::<_, String>(1)?,
+            row.get::<_, String>(2)?,
+        ))
+    })?;
+    rows.collect::<Result<Vec<_>, _>>().map_err(Into::into)
+}
+
+/// Deletes the emitted rows so the change log stays bounded.
+pub(crate) fn delete_orch_changes_through(conn: &Connection, seq: i64) -> StoreResult<()> {
+    conn.execute("DELETE FROM orch_changes WHERE seq <= ?1", params![seq])?;
+    Ok(())
+}
+
+#[cfg(test)]
+pub(crate) fn count_orch_changes(conn: &Connection) -> StoreResult<i64> {
+    conn.query_row("SELECT COUNT(*) FROM orch_changes", [], |row| row.get(0))
+        .map_err(Into::into)
+}
+
+/// Bumps `orch_runs.updated_ms` on `conn` (the caller owns the transaction).
+pub(crate) fn touch_orch_run_row(
+    conn: &Connection,
+    run_id: &OrchRunId,
+    now_ms: SafeU64,
+) -> StoreResult<()> {
+    conn.execute(
+        "UPDATE orch_runs SET updated_ms=?2 WHERE id=?1",
+        params![run_id.as_str(), to_i64(now_ms)],
+    )?;
+    Ok(())
 }
 
 pub(crate) fn insert_orch_message_row(conn: &Connection, message: &OrchMessage) -> StoreResult<()> {
@@ -1291,6 +1372,7 @@ mod tests {
         assert_eq!(
             table_names(&store),
             vec![
+                "orch_changes",
                 "orch_deliveries",
                 "orch_dispatches",
                 "orch_gates",
@@ -1329,7 +1411,8 @@ mod tests {
                 .unwrap()
                 .is_some()
         );
-        assert_eq!(table_names(&reopened).len(), 9);
+        // Nine documented orch_* tables plus the internal orch_changes log.
+        assert_eq!(table_names(&reopened).len(), 10);
     }
 
     #[test]

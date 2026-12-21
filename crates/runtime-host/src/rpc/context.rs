@@ -25,10 +25,10 @@ use windagent_protocol::{
         ASSISTANT_UPDATE, AssistantUpdate, AssistantUpdateNotification, BROWSER_UPDATE,
         BrowserUpdate, DEFAULT_MAX_FRAME_BYTES, ErrorCode, HOST_UPDATE, HostUpdate,
         HostUpdateNotification, IMPLICIT_CAPABILITY, LSP_STATUS, LspStatusNotification, MCP_STATUS,
-        McpStatusNotification, RUNS_CHANGED, RpcError, RunsChangedNotification, SCHEDULES_CHANGED,
-        SESSION_UPDATE, SKILLS_CHANGED, SafeU64, SchedulesChangedNotification,
-        SessionUpdateNotification, SkillsChangedNotification, WORKSPACE_UPDATE,
-        WorkspaceUpdateNotification, write_frame,
+        McpStatusNotification, ORCH_UPDATE, OrchUpdateNotification, RUNS_CHANGED, RpcError,
+        RunsChangedNotification, SCHEDULES_CHANGED, SESSION_UPDATE, SKILLS_CHANGED, SafeU64,
+        SchedulesChangedNotification, SessionUpdateNotification, SkillsChangedNotification,
+        WORKSPACE_UPDATE, WorkspaceUpdateNotification, write_frame,
     },
 };
 
@@ -203,6 +203,10 @@ impl Notifier {
 
     pub async fn notify_runs_changed(&self, changed: RunsChangedNotification) {
         self.send(RUNS_CHANGED, changed).await;
+    }
+
+    pub async fn notify_orch_update(&self, notification: OrchUpdateNotification) {
+        self.send(ORCH_UPDATE, notification).await;
     }
 
     pub async fn notify_approvals_changed(&self, pending_count: u64) {

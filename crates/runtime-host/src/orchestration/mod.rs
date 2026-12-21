@@ -3,6 +3,7 @@
 //! scheduler's SQLite store.
 
 pub mod commands;
+pub mod events;
 pub mod lifecycle;
 pub mod mailbox;
 pub mod service;
