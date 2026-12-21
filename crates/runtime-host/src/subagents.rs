@@ -1139,6 +1139,48 @@ pub(crate) async fn run_git(
         .map_err(|error| error.to_string())
 }
 
+/// Canonical key of the repository that owns a checkout/worktree: the
+/// canonicalized `--git-common-dir` (the same path from the main checkout and
+/// from any linked worktree of it). Used to serialize git worktree admin
+/// mutations per repository.
+pub(crate) async fn worktree_repo_key(path: &Path) -> PathBuf {
+    let output = run_git(
+        path,
+        &["rev-parse", "--git-common-dir"],
+        CancellationToken::new(),
+    )
+    .await;
+    if let Ok(output) = output
+        && output.exit_code == Some(0)
+    {
+        let raw = output.head.trim();
+        if !raw.is_empty() {
+            let candidate = PathBuf::from(raw);
+            let candidate = if candidate.is_absolute() {
+                candidate
+            } else {
+                path.join(candidate)
+            };
+            if let Ok(canonical) = candidate.canonicalize() {
+                return canonical;
+            }
+        }
+    }
+    path.canonicalize().unwrap_or_else(|_| path.to_path_buf())
+}
+
+/// Serializes git worktree admin commands (`add`/`remove`/`prune`/`list`)
+/// per repository. Git itself is not safe when several `git worktree add`
+/// run concurrently on one repository: one add can read another in-progress
+/// `.git/worktrees/<id>/commondir` and fail with `failed to read ... commondir`.
+pub(crate) async fn lock_worktree_repo(
+    state: &HostState,
+    path: &Path,
+) -> tokio::sync::OwnedMutexGuard<()> {
+    let key = worktree_repo_key(path).await;
+    state.git.lock_root(&key).await
+}
+
 async fn create_worktree(
     state: &Arc<HostState>,
     base: &Arc<Workspace>,
@@ -1193,6 +1235,9 @@ pub(crate) async fn create_worktree_from_head(
     let parent = state.profile_root.root().join("worktrees");
     std::fs::create_dir_all(&parent).map_err(|error| error.to_string())?;
     let path = parent.join(worktree_id);
+    // Serialize `git worktree add` per repository: concurrent adds on one
+    // repo race inside git on `.git/worktrees/<id>/commondir`.
+    let worktree_lock = lock_worktree_repo(state, &root).await;
     let added = run_git(
         &root,
         &[
@@ -1205,6 +1250,7 @@ pub(crate) async fn create_worktree_from_head(
         cancel.child_token(),
     )
     .await?;
+    drop(worktree_lock);
     if !matches!(added.status, RunStatus::Exited { code: 0 }) {
         return Err(format!(
             "git worktree add thất bại: {}{}",
@@ -1220,7 +1266,7 @@ pub(crate) async fn create_worktree_from_head(
             .await;
     if applied.setup_state == crate::worktree::SetupState::Failed {
         let tail = applied.setup_log_tail.unwrap_or_default();
-        let cleanup = crate::worktree::cleanup_failed_create(&root, &path).await;
+        let cleanup = crate::worktree::cleanup_failed_create(state, &root, &path).await;
         return Err(match cleanup {
             Ok(()) => format!("Worktree setup thất bại:\n{tail}"),
             Err(error) => {
@@ -1282,17 +1328,22 @@ pub(crate) async fn remove_worktree(
             // dừng ở đây để không bao giờ xóa xuyên qua junction vào checkout
             // chính.
             crate::worktree::prepare_removal(state, path).await?;
-            let _ = run_git(
-                path,
-                &[
-                    "worktree",
-                    "remove",
-                    "--force",
-                    path.to_string_lossy().as_ref(),
-                ],
-                CancellationToken::new(),
-            )
-            .await;
+            {
+                // Hold the per-repo worktree lock only around the git admin
+                // command; leftover directory deletion stays outside it.
+                let _worktree_lock = lock_worktree_repo(state, path).await;
+                let _ = run_git(
+                    path,
+                    &[
+                        "worktree",
+                        "remove",
+                        "--force",
+                        path.to_string_lossy().as_ref(),
+                    ],
+                    CancellationToken::new(),
+                )
+                .await;
+            }
             match std::fs::remove_dir_all(path) {
                 Ok(()) => {}
                 Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}

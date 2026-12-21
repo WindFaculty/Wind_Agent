@@ -1297,10 +1297,12 @@ pub(crate) fn finish_removal(worktree_root: &Path) {
 /// Dọn worktree vừa tạo khi script setup thất bại: gỡ liên kết trước, rồi
 /// `git worktree remove --force`, rồi xóa phần còn sót.
 pub(crate) async fn cleanup_failed_create(
+    state: &std::sync::Arc<crate::state::HostState>,
     main_root: &Path,
     worktree_root: &Path,
 ) -> Result<(), String> {
     unlink_manifest_links(worktree_root)?;
+    let _worktree_lock = crate::subagents::lock_worktree_repo(state, main_root).await;
     let _ = run_git(
         worktree_root,
         &[
@@ -2252,5 +2254,97 @@ copy = [".env", "ghost2"]
                 .expect("target still exists")
                 .is_dir()
         );
+    }
+
+    #[cfg(windows)]
+    #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+    async fn concurrent_worktree_creates_and_removes_are_serialized() {
+        let temp = tempfile::tempdir().expect("temp");
+        let repo = temp.path().join("repo");
+        std::fs::create_dir_all(&repo).expect("repo");
+        init_repo(&repo, &[("README.md", "base\n")]);
+        let state = open_state(temp.path());
+        let workspace = state.registry.open(&repo).expect("open workspace");
+        let cancel = CancellationToken::new();
+
+        // The main checkout and a linked worktree resolve to the same lock key.
+        let probe = create_worktree_from_head(&state, &workspace, "wt-key-probe", &cancel)
+            .await
+            .expect("probe worktree");
+        let repo_key = crate::subagents::worktree_repo_key(&repo).await;
+        assert_eq!(
+            repo_key,
+            crate::subagents::worktree_repo_key(&probe.path).await
+        );
+        // The worktree key is the common `.git` dir, distinct from the
+        // workspace-root key used by commit/push: holding the root lock must
+        // not block worktree creation (and there is no reentrant deadlock).
+        assert_ne!(repo_key, repo.canonicalize().expect("canonical repo root"));
+        let root_guard = state
+            .git
+            .lock_root(&repo.canonicalize().expect("canonical repo root"))
+            .await;
+        let unlocked = tokio::time::timeout(
+            std::time::Duration::from_secs(30),
+            create_worktree_from_head(&state, &workspace, "wt-root-lock", &cancel),
+        )
+        .await
+        .expect("root lock must not block worktree creation")
+        .expect("create with root lock held");
+        drop(root_guard);
+        remove_worktree(&state, &unlocked.path, &unlocked.workspace_id)
+            .await
+            .expect("remove root-lock probe");
+        remove_worktree(&state, &probe.path, &probe.workspace_id)
+            .await
+            .expect("remove probe");
+
+        // Concurrent worktree creation on one repo used to fail with git's
+        // `failed to read .git/worktrees/<id>/commondir` race; the per-repo
+        // lock serializes the admin commands.
+        let mut handles = Vec::new();
+        for index in 0..8 {
+            let state = Arc::clone(&state);
+            let workspace = Arc::clone(&workspace);
+            handles.push(tokio::spawn(async move {
+                let id = format!("wt-par-{index}");
+                let created =
+                    create_worktree_from_head(&state, &workspace, &id, &CancellationToken::new())
+                        .await;
+                (
+                    id,
+                    created.map(|worktree| (worktree.path, worktree.workspace_id)),
+                )
+            }));
+        }
+        let mut created = Vec::new();
+        for handle in handles {
+            let (id, result) = handle.await.expect("join create");
+            let (path, workspace_id) = result.unwrap_or_else(|error| panic!("{id}: {error}"));
+            created.push((path, workspace_id));
+        }
+        let list = worktree_list(&repo);
+        for index in 0..8 {
+            assert!(
+                list.contains(&format!("wt-par-{index}")),
+                "missing wt-par-{index} in {list}"
+            );
+        }
+
+        let mut removals = Vec::new();
+        for (path, workspace_id) in created {
+            let state = Arc::clone(&state);
+            removals.push(tokio::spawn(async move {
+                remove_worktree(&state, &path, &workspace_id).await
+            }));
+        }
+        for handle in removals {
+            handle
+                .await
+                .expect("join remove")
+                .expect("concurrent remove worktree");
+        }
+        let list = worktree_list(&repo);
+        assert!(!list.contains("wt-par-"), "worktrees remain: {list}");
     }
 }
