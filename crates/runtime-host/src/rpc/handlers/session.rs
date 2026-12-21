@@ -103,7 +103,10 @@ pub(crate) fn spawn_turn(
         }
         state
             .memory_extractor
-            .schedule_after_turn(Arc::clone(&state), actor);
+            .schedule_after_turn(Arc::clone(&state), actor.clone());
+        state
+            .orchestration_wake
+            .on_turn_finished(actor.session.id());
     });
 }
 

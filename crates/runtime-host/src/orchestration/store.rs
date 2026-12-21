@@ -70,6 +70,7 @@ CREATE TABLE IF NOT EXISTS orch_dispatches (
     summary TEXT,
     files_modified TEXT NOT NULL DEFAULT '[]',
     changeset_id TEXT,
+    parent_dispatch_id TEXT,
     created_ms INTEGER NOT NULL,
     updated_ms INTEGER NOT NULL
 );
@@ -189,11 +190,28 @@ fn ensure_orch_run_columns(conn: &Connection) -> StoreResult<()> {
     Ok(())
 }
 
+/// Adds `parent_dispatch_id` to pre-PH09 `orch_dispatches` tables (idempotent).
+fn ensure_orch_dispatch_columns(conn: &Connection) -> StoreResult<()> {
+    let mut stmt = conn.prepare("PRAGMA table_info(orch_dispatches)")?;
+    let existing: Vec<String> = stmt
+        .query_map([], |row| row.get::<_, String>(1))?
+        .collect::<Result<Vec<_>, _>>()?;
+    drop(stmt);
+    if !existing.iter().any(|column| column == "parent_dispatch_id") {
+        conn.execute(
+            "ALTER TABLE orch_dispatches ADD COLUMN parent_dispatch_id TEXT",
+            [],
+        )?;
+    }
+    Ok(())
+}
+
 /// Creates the `orch_*` tables and indexes when missing; idempotent.
 pub(crate) fn ensure_schema(conn: &Connection) -> StoreResult<()> {
     conn.execute_batch(ORCH_SCHEMA_SQL)?;
     ensure_orch_run_columns(conn)?;
     ensure_orch_columns(conn)?;
+    ensure_orch_dispatch_columns(conn)?;
     ensure_orch_receipts_key(conn)?;
     Ok(())
 }
@@ -657,6 +675,114 @@ pub(crate) fn fetch_orch_dispatches_for_task(
     ))?;
     let rows = stmt.query_map(params![task_id.as_str()], dispatch_from_row)?;
     rows.collect::<Result<Vec<_>, _>>().map_err(Into::into)
+}
+
+/// Stores the durable parent link of a dispatch (internal column, not part
+/// of the DTO): `Some(parent)` for helper workers started by a worker,
+/// `None` for coordinator-started dispatches (PH09).
+pub(crate) fn set_orch_dispatch_parent(
+    conn: &Connection,
+    dispatch_id: &OrchDispatchId,
+    parent: Option<&OrchDispatchId>,
+) -> StoreResult<()> {
+    conn.execute(
+        "UPDATE orch_dispatches SET parent_dispatch_id=?2 WHERE id=?1",
+        params![dispatch_id.as_str(), parent.map(OrchDispatchId::as_str)],
+    )?;
+    Ok(())
+}
+
+/// Durable parent link of one dispatch (`None` when the column is NULL or the
+/// dispatch does not exist).
+pub(crate) fn orch_dispatch_parent(
+    conn: &Connection,
+    dispatch_id: &OrchDispatchId,
+) -> StoreResult<Option<OrchDispatchId>> {
+    let parent: Option<Option<String>> = conn
+        .query_row(
+            "SELECT parent_dispatch_id FROM orch_dispatches WHERE id=?1",
+            params![dispatch_id.as_str()],
+            |row| row.get(0),
+        )
+        .optional()?;
+    Ok(parent.flatten().map(OrchDispatchId::from))
+}
+
+/// All durable parent links of one Run (dispatches without a parent are
+/// present with `None`).
+pub(crate) fn orch_dispatch_parents(
+    conn: &Connection,
+    run_id: &OrchRunId,
+) -> StoreResult<std::collections::HashMap<OrchDispatchId, Option<OrchDispatchId>>> {
+    let mut stmt = conn.prepare(
+        "SELECT id, parent_dispatch_id FROM orch_dispatches WHERE run_id=?1 ORDER BY rowid",
+    )?;
+    let rows = stmt.query_map(params![run_id.as_str()], |row| {
+        let id: String = row.get(0)?;
+        let parent: Option<String> = row.get(1)?;
+        Ok((OrchDispatchId::from(id), parent.map(OrchDispatchId::from)))
+    })?;
+    rows.collect::<Result<std::collections::HashMap<_, _>, _>>()
+        .map_err(Into::into)
+}
+
+/// Mailboxes that received `message_id` (expanded group targets were stored
+/// per recipient when the message was sent).
+pub(crate) fn list_orch_message_recipients(
+    conn: &Connection,
+    message_id: &OrchMessageId,
+) -> StoreResult<Vec<String>> {
+    let mut stmt = conn.prepare(
+        "SELECT mailbox FROM orch_message_recipients WHERE message_id=?1 ORDER BY rowid",
+    )?;
+    let rows = stmt.query_map(params![message_id.as_str()], |row| row.get(0))?;
+    rows.collect::<Result<Vec<String>, _>>().map_err(Into::into)
+}
+
+/// True when `mailbox` has at least one message that is not yet acknowledged
+/// (including messages of an open, unacknowledged batch).
+pub(crate) fn mailbox_has_pending(conn: &Connection, mailbox: &str) -> StoreResult<bool> {
+    let found: i64 = conn.query_row(
+        "SELECT EXISTS(SELECT 1 FROM orch_message_recipients r \
+         WHERE r.mailbox=?1 AND NOT EXISTS (SELECT 1 FROM orch_deliveries d \
+           WHERE d.message_id=r.message_id AND d.mailbox=r.mailbox \
+             AND d.acknowledged_ms IS NOT NULL))",
+        params![mailbox],
+        |row| row.get(0),
+    )?;
+    Ok(found != 0)
+}
+
+/// Coordinator session of a Run (`None` when the session owns no Run). When
+/// several Runs point at the same session the latest one wins, matching the
+/// `resolve_existing_run` rule used by the coordinator tools.
+pub(crate) fn find_orch_run_by_coordinator(
+    conn: &Connection,
+    session_id: &SessionId,
+) -> StoreResult<Option<OrchRun>> {
+    let mut stmt = conn.prepare(&format!(
+        "SELECT {RUN_COLUMNS} FROM orch_runs WHERE coordinator_session_id=?1 \
+         ORDER BY created_ms DESC, id DESC LIMIT 1"
+    ))?;
+    stmt.query_row(params![session_id.as_str()], run_from_row)
+        .optional()
+        .map_err(Into::into)
+}
+
+/// Dispatch bound to a worker session (`orch_workers.session_id`), used by
+/// the turn-end hook to wake the worker mailbox (PH09).
+pub(crate) fn fetch_orch_dispatch_by_worker_session(
+    conn: &Connection,
+    session_id: &SessionId,
+) -> StoreResult<Option<OrchDispatchId>> {
+    let found: Option<String> = conn
+        .query_row(
+            "SELECT dispatch_id FROM orch_workers WHERE session_id=?1",
+            params![session_id.as_str()],
+            |row| row.get(0),
+        )
+        .optional()?;
+    Ok(found.map(OrchDispatchId::from))
 }
 
 /// Inserts one gate row on `conn`; the caller owns the transaction.

@@ -28,7 +28,7 @@ use super::store::{
     OrchReceipt, bare, fetch_orch_dispatch, fetch_orch_dispatches, fetch_orch_dispatches_for_task,
     fetch_orch_receipt, fetch_orch_run, fetch_orch_task, fetch_orch_tasks, fetch_orch_worker,
     insert_orch_dispatch_row, insert_orch_receipt_row, insert_orch_task_row, new_orch_dispatch_id,
-    new_orch_task_id, to_i64,
+    new_orch_task_id, to_i64, touch_orch_run_row,
 };
 use crate::scheduler::store::{SchedulerStore, StoreError};
 
@@ -1223,6 +1223,8 @@ fn apply_retry_dispatch(
         updated_ms: now_ms,
     };
     insert_orch_dispatch_row(tx, &next)?;
+    let parent = super::store::orch_dispatch_parent(tx, &previous.id)?;
+    super::store::set_orch_dispatch_parent(tx, &next.id, parent.as_ref())?;
     let changed = tx.execute(
         "UPDATE orch_tasks SET state=?1, attempt=?2, updated_ms=?3 WHERE id=?4 AND state=?5",
         params![
@@ -1248,6 +1250,356 @@ fn apply_retry_dispatch(
     Ok(RetryOutcome {
         dispatch: next,
         task: updated_task,
+    })
+}
+
+// -- Host restart: unknown workers and fencing (PH09) ------------------------
+
+/// Marks a `dispatched` worker whose host process is gone as unknown
+/// (DES-ORCH-008): worker `starting|ready -> start_unknown`,
+/// `stopping -> stop_unknown`; dispatch and task stay untouched; exactly one
+/// `status` mail (`from=system`, `sender_dispatch_id=Some(dispatch)`) is
+/// inserted in the same transaction. Returns `Ok(None)` when the dispatch is
+/// not `dispatched` or the worker is already unknown/terminal (idempotent
+/// across repeated restarts).
+pub fn mark_worker_unknown(
+    store: &SchedulerStore,
+    dispatch_id: &OrchDispatchId,
+    reason: &str,
+    now_ms: SafeU64,
+) -> Result<Option<OrchMessage>, LifecycleError> {
+    store.with_conn(|conn| {
+        let tx = conn.unchecked_transaction()?;
+        let outcome = mark_worker_unknown_tx(&tx, dispatch_id, reason, now_ms);
+        if outcome.is_ok() {
+            tx.commit()?;
+        }
+        Ok(outcome)
+    })?
+}
+
+fn mark_worker_unknown_tx(
+    tx: &Transaction<'_>,
+    dispatch_id: &OrchDispatchId,
+    reason: &str,
+    now_ms: SafeU64,
+) -> Result<Option<OrchMessage>, LifecycleError> {
+    let dispatch = fetch_orch_dispatch(tx, dispatch_id)?
+        .ok_or_else(|| LifecycleError::not_found(format!("dispatch {dispatch_id} not found")))?;
+    if dispatch.state != OrchDispatchState::Dispatched {
+        return Ok(None);
+    }
+    let was = dispatch.worker.state;
+    let to = match was {
+        OrchWorkerState::Starting | OrchWorkerState::Ready => OrchWorkerState::StartUnknown,
+        OrchWorkerState::Stopping => OrchWorkerState::StopUnknown,
+        OrchWorkerState::StartUnknown
+        | OrchWorkerState::StopUnknown
+        | OrchWorkerState::Succeeded
+        | OrchWorkerState::Failed
+        | OrchWorkerState::Stopped
+        | OrchWorkerState::Abandoned => return Ok(None),
+    };
+    if !worker_transition_allowed(was, to) {
+        return Err(illegal_edge("worker", dispatch.id.as_str(), was, to));
+    }
+    let task = fetch_orch_task(tx, &dispatch.task_id)?
+        .ok_or_else(|| LifecycleError::not_found(format!("task {} not found", dispatch.task_id)))?;
+    let changed = tx.execute(
+        "UPDATE orch_workers SET state=?1, last_error=?2 WHERE dispatch_id=?3 AND state=?4",
+        params![bare(&to), reason, dispatch.id.as_str(), bare(&was),],
+    )?;
+    if changed != 1 {
+        return Err(LifecycleError::lifecycle_conflict(format!(
+            "worker {} changed while marking unknown",
+            dispatch.id
+        )));
+    }
+    let body = format!(
+        "task: {} ({})\ndispatch: {} (dispatched)\nworker: {} was {} before the host restarted; \
+         no live executor exists in this host, so the worker state is unknown ({}).\n\
+         reason: {reason}\nThe host did not retry and will not restart this worker. It may still \
+         be running if it was an external process. Use orch/worker.abandon to fence it, then \
+         orch_retry to run the task again.",
+        task.id,
+        bare(&task.state),
+        dispatch.id,
+        dispatch.worker.agent,
+        bare(&was),
+        bare(&to),
+    );
+    let draft = SendMessage {
+        run_id: dispatch.run_id.clone(),
+        from: HOST_SENDER.to_string(),
+        sender_dispatch_id: Some(dispatch.id.clone()),
+        to: format!("run:{}", dispatch.run_id.as_str()),
+        kind: OrchMessageKind::Status,
+        subject: "worker state unknown".to_string(),
+        body,
+        thread_id: None,
+    };
+    let message = send_message_tx(tx, &draft, &SendOptions::default(), now_ms)?;
+    touch_orch_run_row(tx, &dispatch.run_id, now_ms)?;
+    Ok(Some(message))
+}
+
+/// `orch/worker.abandon` request (DES-ORCH-008): fences an unknown worker.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AbandonDispatchRequest {
+    pub method: String,
+    pub request_id: String,
+    pub dispatch_id: OrchDispatchId,
+}
+
+/// Result stored in the `orch/worker.abandon` receipt.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, serde::Deserialize)]
+pub struct AbandonOutcome {
+    pub dispatch: OrchDispatch,
+    pub task: OrchTask,
+    pub status: OrchMessage,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub escalation: Option<OrchMessage>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub stuck: Option<OrchMessage>,
+}
+
+/// Fences a worker left in `start_unknown`/`stop_unknown` after a host
+/// restart (DES-ORCH-008): worker -> `abandoned`, dispatch -> `failed` (or
+/// `circuit_broken` when the circuit breaker trips), task -> `ready` (or
+/// `failed`), plus one `status` mail and an `escalation` mail on breaker trip,
+/// in one receipted transaction keyed by `(method, request_id)`.
+pub fn abandon_dispatch(
+    store: &SchedulerStore,
+    request: &AbandonDispatchRequest,
+    breaker_threshold: u32,
+    now_ms: SafeU64,
+) -> Result<ReceiptOutcome<AbandonOutcome>, LifecycleError> {
+    store.with_conn(|conn| {
+        Ok(abandon_dispatch_tx(
+            conn,
+            request,
+            breaker_threshold,
+            now_ms,
+        ))
+    })?
+}
+
+fn abandon_dispatch_tx(
+    conn: &Connection,
+    request: &AbandonDispatchRequest,
+    breaker_threshold: u32,
+    now_ms: SafeU64,
+) -> Result<ReceiptOutcome<AbandonOutcome>, LifecycleError> {
+    let tx = conn.unchecked_transaction()?;
+    let dispatch = fetch_orch_dispatch(&tx, &request.dispatch_id)?.ok_or_else(|| {
+        LifecycleError::not_found(format!("dispatch {} not found", request.dispatch_id))
+    })?;
+    let payload = serde_json::json!({
+        "dispatch_id": request.dispatch_id.as_str(),
+    });
+    let outcome = with_receipt(
+        &tx,
+        &request.method,
+        &request.request_id,
+        &dispatch.run_id,
+        &payload,
+        now_ms,
+        |tx| apply_abandon_dispatch(tx, &request.dispatch_id, breaker_threshold, now_ms),
+    )?;
+    tx.commit()?;
+    Ok(outcome)
+}
+
+fn apply_abandon_dispatch(
+    tx: &Transaction<'_>,
+    dispatch_id: &OrchDispatchId,
+    breaker_threshold: u32,
+    now_ms: SafeU64,
+) -> Result<AbandonOutcome, LifecycleError> {
+    let dispatch = fetch_orch_dispatch(tx, dispatch_id)?
+        .ok_or_else(|| LifecycleError::not_found(format!("dispatch {dispatch_id} not found")))?;
+    let task = fetch_orch_task(tx, &dispatch.task_id)?
+        .ok_or_else(|| LifecycleError::not_found(format!("task {} not found", dispatch.task_id)))?;
+    match dispatch.state {
+        OrchDispatchState::Dispatched => {}
+        OrchDispatchState::Pending => {
+            return Err(LifecycleError::lifecycle_conflict(format!(
+                "dispatch {} is pending; use orch_stop for a dispatch that has not started",
+                dispatch.id
+            )));
+        }
+        other => {
+            return Err(LifecycleError::stale_dispatch(format!(
+                "dispatch {} already ended ({other:?})",
+                dispatch.id
+            )));
+        }
+    }
+    let dispatches = fetch_orch_dispatches_for_task(tx, &dispatch.task_id)?;
+    if dispatches.last().map(|item| item.id.as_str()) != Some(dispatch.id.as_str()) {
+        return Err(LifecycleError::stale_dispatch(format!(
+            "dispatch {} was replaced by a newer dispatch",
+            dispatch.id
+        )));
+    }
+    let previous_unknown = match dispatch.worker.state {
+        OrchWorkerState::StartUnknown | OrchWorkerState::StopUnknown => dispatch.worker.state,
+        OrchWorkerState::Starting
+        | OrchWorkerState::Ready
+        | OrchWorkerState::Stopping
+        | OrchWorkerState::Succeeded
+        | OrchWorkerState::Failed
+        | OrchWorkerState::Stopped
+        | OrchWorkerState::Abandoned => {
+            return Err(LifecycleError::lifecycle_conflict(format!(
+                "worker {} is {:?}; only start_unknown or stop_unknown can be abandoned \
+                 (use orch_stop for a live worker)",
+                dispatch.id, dispatch.worker.state
+            )));
+        }
+    };
+    if task.state != OrchTaskState::Dispatched {
+        return Err(LifecycleError::lifecycle_conflict(format!(
+            "task {} is {:?}, expected dispatched",
+            task.id, task.state
+        )));
+    }
+    if !worker_transition_allowed(dispatch.worker.state, OrchWorkerState::Abandoned) {
+        return Err(illegal_edge(
+            "worker",
+            dispatch.id.as_str(),
+            dispatch.worker.state,
+            OrchWorkerState::Abandoned,
+        ));
+    }
+
+    let previous_failures: i64 = tx.query_row(
+        "SELECT COUNT(*) FROM orch_dispatches WHERE task_id=?1 \
+         AND state IN ('failed', 'circuit_broken')",
+        params![task.id.as_str()],
+        |row| row.get(0),
+    )?;
+    let previous_failures = u64::try_from(previous_failures.max(0)).unwrap_or(0);
+    let failure_total = previous_failures.saturating_add(1);
+    let tripped = u64::from(breaker_threshold) <= failure_total;
+    let (dispatch_to, task_to) = if tripped {
+        (OrchDispatchState::CircuitBroken, OrchTaskState::Failed)
+    } else {
+        (OrchDispatchState::Failed, OrchTaskState::Ready)
+    };
+    if !dispatch_transition_allowed(dispatch.state, dispatch_to)
+        || !task_transition_allowed(task.state, task_to)
+    {
+        return Err(LifecycleError::lifecycle_conflict(format!(
+            "abandon {:?}/{:?} is not a legal transition for dispatch {}",
+            dispatch_to, task_to, dispatch.id
+        )));
+    }
+    let summary = format!("worker abandoned ({})", bare(&previous_unknown));
+    let dispatch_changed = tx.execute(
+        "UPDATE orch_dispatches SET state=?1, outcome=?2, summary=?3, files_modified='[]', \
+         changeset_id=NULL, updated_ms=?4 WHERE id=?5 AND state=?6",
+        params![
+            bare(&dispatch_to),
+            bare(&OrchOutcome::Failed),
+            summary.as_str(),
+            to_i64(now_ms),
+            dispatch.id.as_str(),
+            bare(&dispatch.state),
+        ],
+    )?;
+    if dispatch_changed != 1 {
+        return Err(LifecycleError::lifecycle_conflict(format!(
+            "dispatch {} changed while abandoning",
+            dispatch.id
+        )));
+    }
+    let worker_changed = tx.execute(
+        "UPDATE orch_workers SET state=?1, last_error=?2 WHERE dispatch_id=?3 AND state=?4",
+        params![
+            bare(&OrchWorkerState::Abandoned),
+            summary.as_str(),
+            dispatch.id.as_str(),
+            bare(&previous_unknown),
+        ],
+    )?;
+    if worker_changed != 1 {
+        return Err(LifecycleError::lifecycle_conflict(format!(
+            "worker {} changed while abandoning",
+            dispatch.id
+        )));
+    }
+    let task_changed = tx.execute(
+        "UPDATE orch_tasks SET state=?1, updated_ms=?2 WHERE id=?3 AND state=?4",
+        params![
+            bare(&task_to),
+            to_i64(now_ms),
+            task.id.as_str(),
+            bare(&task.state),
+        ],
+    )?;
+    if task_changed != 1 {
+        return Err(LifecycleError::lifecycle_conflict(format!(
+            "task {} changed while abandoning a dispatch",
+            task.id
+        )));
+    }
+
+    let mut updated_dispatch = dispatch;
+    updated_dispatch.state = dispatch_to;
+    updated_dispatch.outcome = Some(OrchOutcome::Failed);
+    updated_dispatch.summary = Some(summary.clone());
+    updated_dispatch.files_modified = Vec::new();
+    updated_dispatch.changeset_id = None;
+    updated_dispatch.updated_ms = now_ms;
+    updated_dispatch.worker.state = OrchWorkerState::Abandoned;
+    updated_dispatch.worker.last_error = Some(summary.clone());
+    let mut updated_task = task;
+    updated_task.state = task_to;
+    updated_task.updated_ms = now_ms;
+
+    let escalation = if tripped {
+        let draft = escalation_draft(&updated_dispatch, &updated_task, failure_total);
+        Some(send_message_tx(
+            tx,
+            &draft,
+            &SendOptions::default(),
+            now_ms,
+        )?)
+    } else {
+        None
+    };
+    let body = format!(
+        "task: {} ({})\ndispatch: {} ({})\nworker: {} was {} after the host restarted and had \
+         no live executor; it is now abandoned.\nThe old worker process may still be running if \
+         it was an external process. The dispatch is failed, so orch_retry is now allowed to \
+         run the task again.",
+        updated_task.id,
+        bare(&updated_task.state),
+        updated_dispatch.id,
+        bare(&updated_dispatch.state),
+        updated_dispatch.worker.agent,
+        bare(&previous_unknown),
+    );
+    let draft = SendMessage {
+        run_id: updated_dispatch.run_id.clone(),
+        from: HOST_SENDER.to_string(),
+        sender_dispatch_id: Some(updated_dispatch.id.clone()),
+        to: format!("run:{}", updated_dispatch.run_id.as_str()),
+        kind: OrchMessageKind::Status,
+        subject: "worker abandoned".to_string(),
+        body,
+        thread_id: None,
+    };
+    let status = send_message_tx(tx, &draft, &SendOptions::default(), now_ms)?;
+    touch_orch_run_row(tx, &updated_dispatch.run_id, now_ms)?;
+    let stuck = stuck_step(tx, &updated_dispatch.run_id, now_ms)?;
+    Ok(AbandonOutcome {
+        dispatch: updated_dispatch,
+        task: updated_task,
+        status,
+        escalation,
+        stuck,
     })
 }
 
@@ -3232,5 +3584,269 @@ mod ph05_tests {
                 .is_some()
         );
         assert_eq!(stucks(&store, &run_id).len(), 3);
+    }
+}
+
+#[cfg(test)]
+mod abandon_tests {
+    use tempfile::tempdir;
+    use windagent_protocol::v3::{OrchIsolation, OrchRun, SessionId};
+
+    use super::*;
+    use crate::orchestration::commands::{self, WorkerSpec};
+    use crate::orchestration::mailbox::{receive_batch, run_mailbox};
+    use crate::orchestration::store::{new_orch_run_id, new_orch_task_id};
+    use crate::scheduler::store::SchedulerStore;
+
+    fn open_store() -> (SchedulerStore, tempfile::TempDir) {
+        let dir = tempdir().unwrap();
+        let store = SchedulerStore::open(&dir.path().join("scheduler.sqlite")).unwrap();
+        (store, dir)
+    }
+
+    fn setup(store: &SchedulerStore, title: &str) -> (OrchRun, OrchTask, OrchDispatch) {
+        let run = OrchRun {
+            id: new_orch_run_id(),
+            objective: "abandon test".to_string(),
+            coordinator_session_id: SessionId::from("sess_coord"),
+            created_ms: SafeU64::new(1_000),
+            updated_ms: SafeU64::new(1_000),
+        };
+        store.insert_orch_run(&run).unwrap();
+        let task = OrchTask {
+            id: new_orch_task_id(),
+            run_id: run.id.clone(),
+            parent_id: None,
+            title: title.to_string(),
+            spec: "spec".to_string(),
+            deps: Vec::new(),
+            state: OrchTaskState::Ready,
+            result: None,
+            note: None,
+            attempt: SafeU64::new(0),
+            created_ms: SafeU64::new(100),
+            updated_ms: SafeU64::new(100),
+        };
+        store.insert_orch_task(&task).unwrap();
+        let dispatch = commands::start_dispatch(
+            store,
+            &task.id,
+            WorkerSpec {
+                agent: "internal".to_string(),
+                model_ref: None,
+                effort: None,
+                isolation: OrchIsolation::Shared,
+                worktree_id: None,
+            },
+            1,
+            None,
+            SafeU64::new(2_000),
+        )
+        .unwrap();
+        (run, task, dispatch)
+    }
+
+    fn make_unknown(store: &SchedulerStore, dispatch_id: &OrchDispatchId, state: OrchWorkerState) {
+        transition_dispatch(
+            store,
+            dispatch_id,
+            OrchDispatchState::Dispatched,
+            SafeU64::new(2_500),
+        )
+        .unwrap();
+        transition_worker(store, dispatch_id, OrchWorkerState::Ready).unwrap();
+        if state == OrchWorkerState::StopUnknown {
+            transition_worker(store, dispatch_id, OrchWorkerState::Stopping).unwrap();
+            transition_worker(store, dispatch_id, OrchWorkerState::StopUnknown).unwrap();
+        } else {
+            transition_worker(store, dispatch_id, OrchWorkerState::StartUnknown).unwrap();
+        }
+    }
+
+    fn request(dispatch_id: &OrchDispatchId, request_id: &str) -> AbandonDispatchRequest {
+        AbandonDispatchRequest {
+            method: "orch/worker.abandon".to_string(),
+            request_id: request_id.to_string(),
+            dispatch_id: dispatch_id.clone(),
+        }
+    }
+
+    #[test]
+    fn abandon_start_unknown_fences_worker_fails_dispatch_and_sends_status() {
+        let (store, _dir) = open_store();
+        let (run, task, dispatch) = setup(&store, "Task A");
+        make_unknown(&store, &dispatch.id, OrchWorkerState::StartUnknown);
+        let outcome =
+            abandon_dispatch(&store, &request(&dispatch.id, "r1"), 3, SafeU64::new(3_000)).unwrap();
+        assert!(!outcome.replayed);
+        assert_eq!(outcome.result.dispatch.state, OrchDispatchState::Failed);
+        assert_eq!(outcome.result.dispatch.outcome, Some(OrchOutcome::Failed));
+        assert_eq!(
+            outcome.result.dispatch.worker.state,
+            OrchWorkerState::Abandoned
+        );
+        assert_eq!(outcome.result.task.state, OrchTaskState::Ready);
+        assert!(outcome.result.escalation.is_none());
+        assert_eq!(outcome.result.status.kind, OrchMessageKind::Status);
+        assert_eq!(outcome.result.status.r#from, "system");
+        assert_eq!(
+            outcome.result.status.dispatch_id.as_ref(),
+            Some(&dispatch.id)
+        );
+        assert_eq!(outcome.result.status.subject, "worker abandoned");
+        assert!(outcome.result.status.body.contains("start_unknown"));
+        assert!(
+            outcome
+                .result
+                .status
+                .body
+                .contains("orch_retry is now allowed")
+        );
+        let batch = receive_batch(&store, &run_mailbox(&run.id), None, SafeU64::new(3_100))
+            .unwrap()
+            .expect("status batch");
+        assert_eq!(batch.messages.len(), 1);
+        assert_eq!(batch.messages[0].kind, OrchMessageKind::Status);
+        // Worker/task/dispatch durable rows agree.
+        assert_eq!(
+            store.get_orch_task(&task.id).unwrap().unwrap().state,
+            OrchTaskState::Ready
+        );
+        assert_eq!(
+            store
+                .get_orch_dispatch(&dispatch.id)
+                .unwrap()
+                .unwrap()
+                .worker
+                .state,
+            OrchWorkerState::Abandoned
+        );
+    }
+
+    #[test]
+    fn abandon_stop_unknown_and_receipt_replay_and_conflict() {
+        let (store, _dir) = open_store();
+        let (_run, _task, dispatch) = setup(&store, "Task B");
+        make_unknown(&store, &dispatch.id, OrchWorkerState::StopUnknown);
+        let first =
+            abandon_dispatch(&store, &request(&dispatch.id, "r1"), 3, SafeU64::new(3_000)).unwrap();
+        assert_eq!(first.result.dispatch.state, OrchDispatchState::Failed);
+        assert!(first.result.status.body.contains("stop_unknown"));
+        // Same request_id + same payload replays without a second mail.
+        let replay =
+            abandon_dispatch(&store, &request(&dispatch.id, "r1"), 3, SafeU64::new(3_100)).unwrap();
+        assert!(replay.replayed);
+        assert_eq!(replay.result, first.result);
+        let messages = store
+            .list_orch_messages(&first.result.dispatch.run_id, false)
+            .unwrap();
+        assert_eq!(messages.len(), 1, "{messages:?}");
+        // Same request_id + different payload conflicts.
+        let (_run2, _task2, other) = setup(&store, "Other");
+        make_unknown(&store, &other.id, OrchWorkerState::StartUnknown);
+        let conflict = abandon_dispatch(&store, &request(&other.id, "r1"), 3, SafeU64::new(3_200));
+        // Different run -> its own receipt namespace, so use the same run:
+        assert!(conflict.is_ok());
+        let same_run_task = OrchTask {
+            id: new_orch_task_id(),
+            run_id: first.result.dispatch.run_id.clone(),
+            parent_id: None,
+            title: "Task C".to_string(),
+            spec: "spec".to_string(),
+            deps: Vec::new(),
+            state: OrchTaskState::Ready,
+            result: None,
+            note: None,
+            attempt: SafeU64::new(0),
+            created_ms: SafeU64::new(100),
+            updated_ms: SafeU64::new(100),
+        };
+        store.insert_orch_task(&same_run_task).unwrap();
+        let third = commands::start_dispatch(
+            &store,
+            &same_run_task.id,
+            WorkerSpec {
+                agent: "internal".to_string(),
+                model_ref: None,
+                effort: None,
+                isolation: OrchIsolation::Shared,
+                worktree_id: None,
+            },
+            1,
+            None,
+            SafeU64::new(3_300),
+        )
+        .unwrap();
+        make_unknown(&store, &third.id, OrchWorkerState::StartUnknown);
+        let error = abandon_dispatch(&store, &request(&third.id, "r1"), 3, SafeU64::new(3_400))
+            .unwrap_err();
+        assert_eq!(error.code(), &ErrorCode::RequestConflict);
+    }
+
+    #[test]
+    fn abandon_trips_breaker_at_threshold() {
+        let (store, _dir) = open_store();
+        let (run, _task, dispatch) = setup(&store, "Task breaker");
+        make_unknown(&store, &dispatch.id, OrchWorkerState::StartUnknown);
+        let outcome =
+            abandon_dispatch(&store, &request(&dispatch.id, "r1"), 1, SafeU64::new(3_000)).unwrap();
+        assert_eq!(
+            outcome.result.dispatch.state,
+            OrchDispatchState::CircuitBroken
+        );
+        assert_eq!(outcome.result.task.state, OrchTaskState::Failed);
+        let escalation = outcome.result.escalation.expect("escalation");
+        assert_eq!(escalation.kind, OrchMessageKind::Escalation);
+        assert_eq!(escalation.r#from, "system");
+        let batch = receive_batch(&store, &run_mailbox(&run.id), None, SafeU64::new(3_100))
+            .unwrap()
+            .expect("batch");
+        let kinds: Vec<_> = batch.messages.iter().map(|m| m.kind).collect();
+        assert!(kinds.contains(&OrchMessageKind::Escalation), "{kinds:?}");
+        assert!(kinds.contains(&OrchMessageKind::Status), "{kinds:?}");
+    }
+
+    #[test]
+    fn abandon_rejects_pending_terminal_and_live_workers_without_changes() {
+        let (store, _dir) = open_store();
+        let (_run, _task, pending) = setup(&store, "Pending");
+        let error = abandon_dispatch(&store, &request(&pending.id, "r1"), 3, SafeU64::new(3_000))
+            .unwrap_err();
+        assert_eq!(error.code(), &ErrorCode::LifecycleConflict);
+        assert_eq!(
+            store.get_orch_dispatch(&pending.id).unwrap().unwrap().state,
+            OrchDispatchState::Pending
+        );
+
+        let (_run2, _task2, live) = setup(&store, "Live");
+        transition_dispatch(
+            &store,
+            &live.id,
+            OrchDispatchState::Dispatched,
+            SafeU64::new(2_500),
+        )
+        .unwrap();
+        transition_worker(&store, &live.id, OrchWorkerState::Ready).unwrap();
+        let error =
+            abandon_dispatch(&store, &request(&live.id, "r1"), 3, SafeU64::new(3_000)).unwrap_err();
+        assert_eq!(error.code(), &ErrorCode::LifecycleConflict);
+        assert_eq!(
+            store
+                .get_orch_dispatch(&live.id)
+                .unwrap()
+                .unwrap()
+                .worker
+                .state,
+            OrchWorkerState::Ready
+        );
+
+        let (_run3, _task3, done) = setup(&store, "Done");
+        make_unknown(&store, &done.id, OrchWorkerState::StartUnknown);
+        abandon_dispatch(&store, &request(&done.id, "r1"), 3, SafeU64::new(3_000)).unwrap();
+        let error =
+            abandon_dispatch(&store, &request(&done.id, "r2"), 3, SafeU64::new(3_100)).unwrap_err();
+        assert_eq!(error.code(), &ErrorCode::StaleDispatch);
+        let messages = store.list_orch_messages(&done.run_id, false).unwrap();
+        assert_eq!(messages.len(), 1, "no extra mail for rejected abandon");
     }
 }

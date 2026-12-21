@@ -8,4 +8,5 @@ pub mod lifecycle;
 pub mod mailbox;
 pub mod service;
 pub mod store;
+pub mod wake;
 pub mod workers;

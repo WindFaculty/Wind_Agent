@@ -80,6 +80,7 @@ pub(crate) fn start_dispatch_tx(
     task_id: &OrchTaskId,
     worker: WorkerSpec,
     depth: u64,
+    parent_dispatch_id: Option<&OrchDispatchId>,
     now_ms: SafeU64,
 ) -> Result<OrchDispatch, LifecycleError> {
     let task = fetch_orch_task(tx, task_id)?
@@ -124,6 +125,7 @@ pub(crate) fn start_dispatch_tx(
         updated_ms: now_ms,
     };
     insert_orch_dispatch_row(tx, &dispatch)?;
+    super::store::set_orch_dispatch_parent(tx, &dispatch.id, parent_dispatch_id)?;
     let changed = tx.execute(
         "UPDATE orch_tasks SET state=?1, updated_ms=?2 WHERE id=?3 AND state=?4",
         params![
@@ -150,10 +152,11 @@ pub(crate) fn start_dispatch(
     task_id: &OrchTaskId,
     worker: WorkerSpec,
     depth: u64,
+    parent_dispatch_id: Option<&OrchDispatchId>,
     now_ms: SafeU64,
 ) -> Result<OrchDispatch, LifecycleError> {
     let dispatch = run_in_tx(store, |tx| {
-        start_dispatch_tx(tx, task_id, worker, depth, now_ms)
+        start_dispatch_tx(tx, task_id, worker, depth, parent_dispatch_id, now_ms)
     })?;
     let _ = detect_stuck(store, &dispatch.run_id, now_ms);
     Ok(dispatch)
@@ -572,6 +575,7 @@ mod tests {
             &task.id,
             worker_spec(OrchIsolation::Worktree),
             0,
+            None,
             SafeU64::new(2_000),
         )
         .unwrap();
@@ -589,6 +593,7 @@ mod tests {
             &task.id,
             worker_spec(OrchIsolation::Shared),
             0,
+            None,
             SafeU64::new(2_100),
         )
         .unwrap_err();
@@ -599,6 +604,7 @@ mod tests {
             &OrchTaskId::from("task_missing"),
             worker_spec(OrchIsolation::Shared),
             0,
+            None,
             SafeU64::new(2_100),
         )
         .unwrap_err();
@@ -666,6 +672,7 @@ mod tests {
             &task.id,
             worker_spec(OrchIsolation::Shared),
             0,
+            None,
             SafeU64::new(2_000),
         )
         .unwrap();
@@ -713,6 +720,7 @@ mod tests {
             &task.id,
             worker_spec(OrchIsolation::Shared),
             0,
+            None,
             SafeU64::new(2_000),
         )
         .unwrap();
@@ -743,6 +751,7 @@ mod tests {
             &task.id,
             worker_spec(OrchIsolation::Shared),
             0,
+            None,
             SafeU64::new(2_000),
         )
         .unwrap();

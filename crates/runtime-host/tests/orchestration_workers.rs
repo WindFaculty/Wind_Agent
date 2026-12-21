@@ -386,6 +386,10 @@ fn f08_2_exit_without_done_fails_dispatch_and_reports_host_mail_then_retry_succe
         "default threshold 3 must not trip: {messages:?}"
     );
 
+    // PH09: the host `worker_done` mail wakes the coordinator with the batch;
+    // wait for that wake turn to finish before prompting the retry.
+    host.wait_for_turn_completed(&coord, Duration::from_secs(30));
+
     // Retry the failed dispatch; the new worker calls orch_done.
     mock_worker.set_steps(vec![MockStep::ToolCalls(vec![tool(
         "orch_done",

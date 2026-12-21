@@ -233,6 +233,15 @@ pub(crate) struct WorkerWorktree {
     pub(crate) worktree: Worktree,
 }
 
+/// One mailbox batch handed to a waiting worker runner by the wake pump
+/// (PH09). The runner prompts the worker session and acknowledges the batch
+/// after `prompt` succeeds.
+#[derive(Debug, Clone)]
+pub(crate) struct WorkerWakeItem {
+    pub(crate) batch_id: String,
+    pub(crate) content: String,
+}
+
 pub(crate) struct WorkerExecutor {
     pub(crate) dispatch_id: OrchDispatchId,
     pub(crate) parent_dispatch_id: Option<OrchDispatchId>,
@@ -242,11 +251,14 @@ pub(crate) struct WorkerExecutor {
     phase: StdMutex<ExecutorPhase>,
     pub(crate) worktree: tokio::sync::Mutex<Option<WorkerWorktree>>,
     finished_tx: tokio::sync::watch::Sender<bool>,
+    wake_tx: tokio::sync::mpsc::UnboundedSender<WorkerWakeItem>,
+    wake_rx: StdMutex<Option<tokio::sync::mpsc::UnboundedReceiver<WorkerWakeItem>>>,
 }
 
 impl WorkerExecutor {
     fn new(dispatch: &OrchDispatch, parent_dispatch_id: Option<OrchDispatchId>) -> Self {
         let (finished_tx, _) = tokio::sync::watch::channel(false);
+        let (wake_tx, wake_rx) = tokio::sync::mpsc::unbounded_channel();
         Self {
             dispatch_id: dispatch.id.clone(),
             parent_dispatch_id,
@@ -256,7 +268,22 @@ impl WorkerExecutor {
             phase: StdMutex::new(ExecutorPhase::Starting),
             worktree: tokio::sync::Mutex::new(None),
             finished_tx,
+            wake_tx,
+            wake_rx: StdMutex::new(Some(wake_rx)),
         }
+    }
+
+    fn take_wake_rx(&self) -> Option<tokio::sync::mpsc::UnboundedReceiver<WorkerWakeItem>> {
+        self.wake_rx
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .take()
+    }
+
+    fn send_wake(&self, item: WorkerWakeItem) -> Result<(), String> {
+        self.wake_tx
+            .send(item)
+            .map_err(|_| "worker executor is gone".to_string())
     }
 
     pub(crate) fn set_phase(&self, phase: ExecutorPhase) {
@@ -357,6 +384,23 @@ impl WorkerPool {
         self.lock().executors.get(dispatch_id).cloned()
     }
 
+    /// Dispatches whose live executor is busy (`starting`, `running` or
+    /// `stopping`); waiting workers are idle for `@idle` addressing (PH09).
+    #[must_use]
+    pub fn busy_dispatches(&self) -> Vec<OrchDispatchId> {
+        self.lock()
+            .executors
+            .values()
+            .filter(|executor| {
+                matches!(
+                    executor.phase(),
+                    ExecutorPhase::Starting | ExecutorPhase::Running | ExecutorPhase::Stopping
+                )
+            })
+            .map(|executor| executor.dispatch_id.clone())
+            .collect()
+    }
+
     pub(crate) fn has_executor(&self, dispatch_id: &OrchDispatchId) -> bool {
         self.lock().executors.contains_key(dispatch_id)
     }
@@ -446,6 +490,35 @@ pub(crate) struct WorkerSettlement {
     pub(crate) worker_done: Option<OrchMessage>,
     #[allow(dead_code)]
     pub(crate) escalation: Option<OrchMessage>,
+}
+
+/// Notifies the wake pump for every message committed with a completion
+/// (`worker_done`, `escalation`, `stuck`).
+pub(crate) fn notify_completion_messages(state: &Arc<HostState>, completion: &WorkerCompletion) {
+    if let Some(message) = &completion.worker_done {
+        state.orchestration_wake.notify_message(message);
+    }
+    if let Some(message) = &completion.completion.escalation {
+        state.orchestration_wake.notify_message(message);
+    }
+    if let Some(message) = &completion.completion.stuck {
+        state.orchestration_wake.notify_message(message);
+    }
+}
+
+/// Notifies the wake pump for a stop/launch-failure settlement.
+pub(crate) fn notify_settlement_messages(state: &Arc<HostState>, settlement: &WorkerSettlement) {
+    if let Some(message) = &settlement.worker_done {
+        state.orchestration_wake.notify_message(message);
+    }
+    if let Some(message) = &settlement.escalation {
+        state.orchestration_wake.notify_message(message);
+    }
+    // `settle_worker_stopped`/`fail_worker_launch` run stuck detection after
+    // their transaction; re-checking the Run mailbox delivers a `stuck` mail.
+    state
+        .orchestration_wake
+        .notify_mailbox(&run_mailbox(&settlement.dispatch.run_id));
 }
 
 /// `pending -> dispatched` and worker `starting -> ready` in one transaction,
@@ -1212,13 +1285,17 @@ pub(crate) async fn worker_ask(
         body,
         thread_id: None,
     };
+    let busy = state.orchestration_workers.busy_dispatches();
     let sent = mailbox::send_message(
         state.scheduler.store(),
         &draft,
-        &SendOptions::default(),
+        &SendOptions {
+            busy_dispatches: &busy,
+        },
         now_safe(),
     )
     .map_err(mailbox_msg)?;
+    state.orchestration_wake.notify_message(&sent);
     flush_orch_updates(state).await;
     Ok(OrchAskOutcome {
         message_id: sent.id,
@@ -1325,6 +1402,7 @@ pub(crate) async fn worker_done(
     let outcome =
         complete_worker_dispatch(state.scheduler.store(), &request, &draft, threshold, now)
             .map_err(lifecycle_msg)?;
+    notify_completion_messages(state, &outcome.result);
     flush_orch_updates(state).await;
     let completion = outcome.result.completion;
     Ok(OrchWorkerDoneOutcome {
@@ -1489,7 +1567,7 @@ pub(crate) async fn launch(
         let threshold = state
             .settings_snapshot()
             .effective_circuit_breaker_failures();
-        let _ = fail_worker_launch(
+        if let Ok(Some(settlement)) = fail_worker_launch(
             state.scheduler.store(),
             &dispatch_id,
             &format!(
@@ -1499,7 +1577,9 @@ pub(crate) async fn launch(
             threshold,
             now_safe(),
             parent.as_ref(),
-        );
+        ) {
+            notify_settlement_messages(state, &settlement);
+        }
         flush_orch_updates(state).await;
         return;
     }
@@ -1515,6 +1595,47 @@ pub(crate) async fn launch(
         run_worker(task_state, executor).await;
     });
     flush_orch_updates(state).await;
+}
+
+/// Hands one open mailbox batch to a waiting worker runner (PH09). The batch
+/// stays unacknowledged until the runner's `prompt` succeeds; a missing or
+/// busy executor returns an error and the pump leaves the batch open.
+pub(crate) fn deliver_batch(
+    state: &Arc<HostState>,
+    dispatch_id: &OrchDispatchId,
+    batch_id: &str,
+    content: &str,
+) -> Result<(), String> {
+    let Some(executor) = state.orchestration_workers.lookup_dispatch(dispatch_id) else {
+        return Err(format!(
+            "not_found: worker executor {dispatch_id} is not running"
+        ));
+    };
+    if !matches!(
+        executor.phase(),
+        ExecutorPhase::WaitingAnswer | ExecutorPhase::WaitingHelpers
+    ) {
+        return Err(format!(
+            "lifecycle_conflict: worker {dispatch_id} is not waiting (phase {})",
+            executor.phase().label()
+        ));
+    }
+    executor.send_wake(WorkerWakeItem {
+        batch_id: batch_id.to_string(),
+        content: content.to_string(),
+    })
+}
+
+/// Re-queues `pending` dispatches after a host restart (PH09 reconcile) in
+/// the given FIFO order. Each entry carries the durable parent link so helper
+/// trees rebuild correctly.
+pub(crate) async fn resume_pending(
+    state: &Arc<HostState>,
+    pending: &[(OrchDispatchId, Option<OrchDispatchId>)],
+) {
+    for (dispatch_id, parent) in pending {
+        launch(state, dispatch_id.clone(), parent.clone()).await;
+    }
 }
 
 /// Transitions a dispatch for a subtree stop: a `pending` dispatch settles
@@ -1761,14 +1882,16 @@ async fn run_worker(state: Arc<HostState>, executor: Arc<WorkerExecutor>) {
             let threshold = state
                 .settings_snapshot()
                 .effective_circuit_breaker_failures();
-            let _ = fail_worker_launch(
+            if let Ok(Some(settlement)) = fail_worker_launch(
                 state.scheduler.store(),
                 &executor.dispatch_id,
                 &error,
                 threshold,
                 now_safe(),
                 executor.parent_dispatch_id.as_ref(),
-            );
+            ) {
+                notify_settlement_messages(&state, &settlement);
+            }
             flush_orch_updates(&state).await;
         }
         Ok(()) if !cleanup.finalized => {
@@ -1907,14 +2030,16 @@ async fn finalize_stopped(
         files_modified,
         changeset_id,
     };
-    let _ = settle_worker_stopped(
+    if let Ok(settlement) = settle_worker_stopped(
         state.scheduler.store(),
         &dispatch.id,
         &settlement,
         threshold,
         now,
         executor.parent_dispatch_id.as_ref(),
-    );
+    ) {
+        notify_settlement_messages(state, &settlement);
+    }
     flush_orch_updates(state).await;
     finish_worker(state, executor, Some(actor), Some(session_id)).await;
 }
@@ -2171,123 +2296,202 @@ async fn run_worker_inner(
     mark_worker_started(store, &dispatch.id, &session_id, now_safe()).map_err(lifecycle_msg)?;
     flush_orch_updates(state).await;
 
-    executor.set_phase(ExecutorPhase::Running);
-    let mut stop_unconfirmed = false;
-    let mut cancelled_by_stop = false;
-    let outcome: Result<windagent_agent::TurnOutcome, String> = if executor.cancel.is_cancelled() {
-        cancelled_by_stop = true;
-        Ok(windagent_agent::TurnOutcome::cancelled(turn.clone()))
-    } else {
-        let drive = actor.session.run_turn(&turn, Arc::clone(&state.gateway));
-        tokio::pin!(drive);
-        tokio::select! {
-            result = &mut drive => result.map_err(|error| error.to_string()),
-            () = executor.cancel.cancelled() => {
-                cancelled_by_stop = true;
-                let _ = actor.session.cancel(Some(&turn)).await;
-                match tokio::time::timeout(Duration::from_secs(5), &mut drive).await {
-                    Ok(result) => result.map_err(|error| error.to_string()),
-                    Err(_) => {
-                        state.supervisor.stop_session(session_id.as_str());
-                        stop_unconfirmed = true;
-                        Ok(windagent_agent::TurnOutcome::cancelled(turn.clone()))
+    let mut wake_rx = executor
+        .take_wake_rx()
+        .ok_or_else(|| "worker wake channel missing".to_string())?;
+    let mut turn = turn;
+    #[allow(unused_assignments)]
+    let mut outcome: Result<windagent_agent::TurnOutcome, String> =
+        Ok(windagent_agent::TurnOutcome::cancelled(turn.clone()));
+    let mut wake_prompt_error: Option<String> = None;
+
+    #[derive(Clone, Copy)]
+    enum WaitingKind {
+        Answer,
+        Helpers,
+    }
+
+    'worker: loop {
+        executor.set_phase(ExecutorPhase::Running);
+        let mut stop_unconfirmed = false;
+        let mut cancelled_by_stop = false;
+        outcome = if executor.cancel.is_cancelled() {
+            cancelled_by_stop = true;
+            Ok(windagent_agent::TurnOutcome::cancelled(turn.clone()))
+        } else {
+            let drive = actor.session.run_turn(&turn, Arc::clone(&state.gateway));
+            tokio::pin!(drive);
+            tokio::select! {
+                result = &mut drive => result.map_err(|error| error.to_string()),
+                () = executor.cancel.cancelled() => {
+                    cancelled_by_stop = true;
+                    let _ = actor.session.cancel(Some(&turn)).await;
+                    match tokio::time::timeout(Duration::from_secs(5), &mut drive).await {
+                        Ok(result) => result.map_err(|error| error.to_string()),
+                        Err(_) => {
+                            state.supervisor.stop_session(session_id.as_str());
+                            stop_unconfirmed = true;
+                            Ok(windagent_agent::TurnOutcome::cancelled(turn.clone()))
+                        }
                     }
                 }
             }
-        }
-    };
-    let _ = actor.session.flush().await;
-    actor.index_now().await;
+        };
+        let _ = actor.session.flush().await;
+        actor.index_now().await;
 
-    let stop_requested = cancelled_by_stop
-        || executor.cancel.is_cancelled()
-        || executor.phase() == ExecutorPhase::Stopping;
-    if stop_requested || stop_unconfirmed {
-        if stop_unconfirmed {
-            let _ = mark_worker_stop_unknown(
-                store,
-                &dispatch.id,
-                "stop not confirmed; worker may still be running",
-                now_safe(),
-            );
-            state.log.log(
-                "orch_worker_stop_unknown",
-                json!({ "dispatch_id": dispatch.id.as_str() }),
-            );
-            flush_orch_updates(state).await;
-            let actor = cleanup.actor.take();
-            cleanup.finalized = true;
-            finish_worker(state, executor, actor, Some(&session_id)).await;
+        let stop_requested = cancelled_by_stop
+            || executor.cancel.is_cancelled()
+            || executor.phase() == ExecutorPhase::Stopping;
+        if stop_requested || stop_unconfirmed {
+            if stop_unconfirmed {
+                if let Ok((_, Some(message))) = mark_worker_stop_unknown(
+                    store,
+                    &dispatch.id,
+                    "stop not confirmed; worker may still be running",
+                    now_safe(),
+                ) {
+                    state.orchestration_wake.notify_message(&message);
+                }
+                state.log.log(
+                    "orch_worker_stop_unknown",
+                    json!({ "dispatch_id": dispatch.id.as_str() }),
+                );
+                flush_orch_updates(state).await;
+                let actor = cleanup.actor.take();
+                cleanup.finalized = true;
+                finish_worker(state, executor, actor, Some(&session_id)).await;
+                cleanup.session_id = None;
+                return Ok(());
+            }
+            let actor = cleanup.actor.take().expect("worker actor bound");
             cleanup.session_id = None;
+            finalize_stopped(
+                state,
+                executor,
+                actor,
+                &session_id,
+                &run.id,
+                &dispatch,
+                Some(&turn),
+                "stopped by coordinator",
+            )
+            .await;
+            cleanup.finalized = true;
             return Ok(());
         }
-        let actor = cleanup.actor.take().expect("worker actor bound");
-        cleanup.session_id = None;
-        finalize_stopped(
-            state,
-            executor,
-            actor,
-            &session_id,
-            &run.id,
-            &dispatch,
-            Some(&turn),
-            "stopped by coordinator",
-        )
-        .await;
-        cleanup.finalized = true;
-        return Ok(());
-    }
 
-    if actor.session.worker_done_called() {
-        let actor = cleanup.actor.take();
-        cleanup.session_id = None;
-        cleanup.finalized = true;
-        finish_worker(state, executor, actor, Some(&session_id)).await;
-        return Ok(());
-    }
+        if actor.session.worker_done_called() {
+            let actor = cleanup.actor.take();
+            cleanup.session_id = None;
+            cleanup.finalized = true;
+            finish_worker(state, executor, actor, Some(&session_id)).await;
+            return Ok(());
+        }
 
-    let turn_completed = matches!(&outcome, Ok(turn) if turn.state == TurnState::Completed);
-    if turn_completed && actor.session.worker_waiting() {
-        executor.set_phase(ExecutorPhase::WaitingAnswer);
-        executor.cancel.cancelled().await;
-        let actor = cleanup.actor.take().expect("worker actor bound");
-        cleanup.session_id = None;
-        finalize_stopped(
-            state,
-            executor,
-            actor,
-            &session_id,
-            &run.id,
-            &dispatch,
-            Some(&turn),
-            "stopped by coordinator while waiting for an answer",
-        )
-        .await;
-        cleanup.finalized = true;
-        return Ok(());
-    }
-    if turn_completed
-        && state
-            .orchestration_workers
-            .has_active_children(&dispatch.id)
-    {
-        executor.set_phase(ExecutorPhase::WaitingHelpers);
-        executor.cancel.cancelled().await;
-        let actor = cleanup.actor.take().expect("worker actor bound");
-        cleanup.session_id = None;
-        finalize_stopped(
-            state,
-            executor,
-            actor,
-            &session_id,
-            &run.id,
-            &dispatch,
-            Some(&turn),
-            "stopped by coordinator while waiting for helper workers",
-        )
-        .await;
-        cleanup.finalized = true;
-        return Ok(());
+        let turn_completed = matches!(&outcome, Ok(turn) if turn.state == TurnState::Completed);
+        let waiting_kind = if turn_completed && actor.session.worker_waiting() {
+            Some(WaitingKind::Answer)
+        } else if turn_completed
+            && state
+                .orchestration_workers
+                .has_active_children(&dispatch.id)
+        {
+            Some(WaitingKind::Helpers)
+        } else {
+            None
+        };
+        let Some(kind) = waiting_kind else {
+            break 'worker;
+        };
+        match kind {
+            WaitingKind::Answer => executor.set_phase(ExecutorPhase::WaitingAnswer),
+            WaitingKind::Helpers => executor.set_phase(ExecutorPhase::WaitingHelpers),
+        }
+        // Turn ended and the worker is idle between turns: re-check the
+        // dispatch mailbox (mail that arrived before we entered Waiting).
+        state.orchestration_wake.on_turn_finished(&session_id);
+
+        'wait: loop {
+            if executor.cancel.is_cancelled() || executor.phase() == ExecutorPhase::Stopping {
+                let summary = match kind {
+                    WaitingKind::Answer => "stopped by coordinator while waiting for an answer",
+                    WaitingKind::Helpers => {
+                        "stopped by coordinator while waiting for helper workers"
+                    }
+                };
+                let actor_arc = cleanup.actor.take().expect("worker actor bound");
+                cleanup.session_id = None;
+                cleanup.finalized = true;
+                finalize_stopped(
+                    state,
+                    executor,
+                    actor_arc,
+                    &session_id,
+                    &run.id,
+                    &dispatch,
+                    Some(&turn),
+                    summary,
+                )
+                .await;
+                return Ok(());
+            }
+            let item = tokio::select! {
+                biased;
+                () = executor.cancel.cancelled() => continue 'wait,
+                maybe = wake_rx.recv() => maybe,
+            };
+            let Some(item) = item else {
+                wake_prompt_error = Some("worker wake channel closed".to_string());
+                break 'worker;
+            };
+            actor.session.reset_worker_turn_flags();
+            match actor
+                .session
+                .prompt_with_parent(vec![ContentBlock::Text { text: item.content }], None, None)
+                .await
+            {
+                Ok(next_turn) => {
+                    let mailbox = dispatch_mailbox(&dispatch.id);
+                    if let Err(error) =
+                        mailbox::ack_batch(store, &mailbox, &item.batch_id, now_safe())
+                    {
+                        state.log.log(
+                            "orch_wake_ack_failed",
+                            json!({
+                                "mailbox": mailbox,
+                                "batch_id": item.batch_id,
+                                "error": error.to_string(),
+                            }),
+                        );
+                    }
+                    actor.index_now().await;
+                    turn = next_turn;
+                    continue 'worker;
+                }
+                Err(windagent_agent::SessionError::Busy(_)) => {
+                    // Raced with another prompt on the same session: the
+                    // batch stays open and unacknowledged; when the other
+                    // turn finishes its hook re-notifies the mailbox.
+                    state.log.log(
+                        "orch_worker_wake_busy",
+                        json!({ "dispatch_id": dispatch.id.as_str() }),
+                    );
+                    continue 'wait;
+                }
+                Err(error) => {
+                    state.log.log(
+                        "orch_worker_wake_prompt_failed",
+                        json!({
+                            "dispatch_id": dispatch.id.as_str(),
+                            "error": error.to_string(),
+                        }),
+                    );
+                    wake_prompt_error = Some(format!("worker wake prompt failed: {error}"));
+                    break 'worker;
+                }
+            }
+        }
     }
 
     // Exit without orch_done: merge the worktree (if any), fail the dispatch
@@ -2312,10 +2516,13 @@ async fn run_worker_inner(
     } else {
         (merged.paths, merged.changeset_id)
     };
-    let mut summary = format!(
-        "worker ended turn without orch_done: {}",
-        exit_reason(&outcome, &actor)
-    );
+    let mut summary = match &wake_prompt_error {
+        Some(error) => error.clone(),
+        None => format!(
+            "worker ended turn without orch_done: {}",
+            exit_reason(&outcome, &actor)
+        ),
+    };
     if merged.failed || merged.reverted {
         summary.push_str(&merged.suffix);
     }
@@ -2339,14 +2546,17 @@ async fn run_worker_inner(
         changeset_id.as_ref(),
         &files_modified,
     );
-    if let Err(error) = complete_worker_dispatch(store, &request, &draft, threshold, now) {
-        state.log.log(
-            "orch_worker_exit_failed",
-            json!({
-                "dispatch_id": dispatch.id.as_str(),
-                "error": error.to_string(),
-            }),
-        );
+    match complete_worker_dispatch(store, &request, &draft, threshold, now) {
+        Ok(outcome) => notify_completion_messages(state, &outcome.result),
+        Err(error) => {
+            state.log.log(
+                "orch_worker_exit_failed",
+                json!({
+                    "dispatch_id": dispatch.id.as_str(),
+                    "error": error.to_string(),
+                }),
+            );
+        }
     }
     flush_orch_updates(state).await;
     let actor = cleanup.actor.take();
@@ -2422,6 +2632,7 @@ mod tests {
             &task.id,
             worker_spec(OrchIsolation::Shared),
             1,
+            None,
             SafeU64::new(2_000),
         )
         .unwrap()

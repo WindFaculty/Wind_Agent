@@ -40,7 +40,7 @@ use super::lifecycle::{
     self, DependencyOrder, LifecycleError, NewOrchTask, RetryDispatchRequest,
     validate_dependency_graph, with_receipt,
 };
-use super::mailbox::{SendMessage, SendOptions, dispatch_mailbox, send_message_tx};
+use super::mailbox::{SendMessage, SendOptions, dispatch_mailbox, run_mailbox, send_message_tx};
 use super::store::{bare, new_orch_run_id, to_i64};
 use crate::scheduler::store::{SchedulerStore, StoreError};
 use crate::state::HostState;
@@ -352,7 +352,7 @@ pub(crate) fn start_in_store(
     let task_id = OrchTaskId::from(params.task_id.clone());
     let task = load_owned_task(store, session_id, &task_id)?;
     let dispatch =
-        commands::start_dispatch(store, &task.id, worker, 1, now).map_err(lifecycle_error)?;
+        commands::start_dispatch(store, &task.id, worker, 1, None, now).map_err(lifecycle_error)?;
     Ok(OrchStartOutcome {
         dispatch_id: dispatch.id,
         task_id: dispatch.task_id,
@@ -387,7 +387,8 @@ pub(crate) fn start_helper_in_store(
     }
     let depth = u64::from(worker.depth).saturating_add(1);
     let dispatch =
-        commands::start_dispatch(store, &task.id, spec, depth, now).map_err(lifecycle_error)?;
+        commands::start_dispatch(store, &task.id, spec, depth, Some(&worker.dispatch_id), now)
+            .map_err(lifecycle_error)?;
     Ok(OrchStartOutcome {
         dispatch_id: dispatch.id,
         task_id: dispatch.task_id,
@@ -765,7 +766,8 @@ impl OrchestrationService for HostOrchestrationService {
                 params,
                 now_safe(),
             );
-            if outcome.is_ok() {
+            if let Ok(message) = &outcome {
+                state.orchestration_wake.notify_message(message);
                 flush_orch_updates(&state).await;
             }
             outcome
@@ -786,7 +788,10 @@ impl OrchestrationService for HostOrchestrationService {
                 params,
                 now_safe(),
             );
-            if outcome.is_ok() {
+            if let Ok(gate) = &outcome {
+                state
+                    .orchestration_wake
+                    .notify_mailbox(&run_mailbox(&gate.run_id));
                 flush_orch_updates(&state).await;
             }
             outcome
@@ -815,6 +820,11 @@ impl OrchestrationService for HostOrchestrationService {
             let outcome = super::workers::finish_stop(&state, dispatch, now, breaker_threshold)
                 .await
                 .map_err(|error| error.to_string());
+            if let Ok(dispatch) = &outcome {
+                state
+                    .orchestration_wake
+                    .notify_mailbox(&run_mailbox(&dispatch.run_id));
+            }
             flush_orch_updates(&state).await;
             outcome
         })
@@ -839,6 +849,9 @@ impl OrchestrationService for HostOrchestrationService {
                 .as_ref()
                 .and_then(|previous| state.orchestration_workers.parent_of(previous));
             super::workers::launch(&state, dispatch.id.clone(), parent).await;
+            state
+                .orchestration_wake
+                .notify_mailbox(&run_mailbox(&dispatch.run_id));
             flush_orch_updates(&state).await;
             Ok(dispatch)
         })

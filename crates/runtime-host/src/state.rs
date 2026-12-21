@@ -401,6 +401,8 @@ pub struct HostState {
     /// In-memory executors of orchestration workers (PH08); empty right after
     /// host startup (PH09 reconciles durable state against `live_executors`).
     pub orchestration_workers: Arc<crate::orchestration::workers::WorkerPool>,
+    /// Event-driven wake pump for orchestration mailboxes (PH09).
+    pub orchestration_wake: Arc<crate::orchestration::wake::OrchestrationWake>,
     pub supervisor: Arc<ProcessSupervisor>,
     pub hook_approvals: Arc<HookApprovalStore>,
     pub mcp_credentials: Arc<dyn crate::mcp::credentials::McpCredentialStore>,
@@ -679,6 +681,7 @@ impl HostState {
             orchestration_events,
             background_executor: Arc::clone(&background_executor),
             orchestration_workers: Arc::new(crate::orchestration::workers::WorkerPool::new()),
+            orchestration_wake: Arc::new(crate::orchestration::wake::OrchestrationWake::new()),
             supervisor,
             hook_approvals,
             mcp_credentials,
@@ -716,6 +719,13 @@ impl HostState {
         // Wire the real background executor (H2) and reconcile worktrees
         // left by a previous host against the registry (DES-G5-307).
         background_executor.attach(&state);
+        // PH09: attach the event-driven orchestration wake pump and start the
+        // restart reconciliation task (waits for journal recovery first).
+        state.orchestration_wake.attach(Arc::downgrade(&state));
+        let restart_state = Arc::clone(&state);
+        tokio::spawn(async move {
+            crate::orchestration::wake::reconcile_startup(restart_state).await;
+        });
         scheduler.set_executor(Some(
             Arc::clone(&background_executor) as Arc<dyn crate::scheduler::RunExecutor>
         ));

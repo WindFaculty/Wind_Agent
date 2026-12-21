@@ -16,15 +16,18 @@ use windagent_protocol::v3::{
     ORCH_RUN_LIST, ORCH_TASK_LIST, ORCH_WORKER_ABANDON, ORCH_WORKER_RETRY, ORCH_WORKER_STOP,
     OrchGateResolveParams, OrchGateResolveResult, OrchMessageListParams, OrchMessageListResult,
     OrchRunGetParams, OrchRunGetResult, OrchRunListParams, OrchRunListResult, OrchTaskListParams,
-    OrchTaskListResult, OrchWorkerRetryParams, OrchWorkerRetryResult, OrchWorkerStopParams,
-    OrchWorkerStopResult, RpcError, SafeU64,
+    OrchTaskListResult, OrchWorkerAbandonParams, OrchWorkerAbandonResult, OrchWorkerRetryParams,
+    OrchWorkerRetryResult, OrchWorkerStopParams, OrchWorkerStopResult, RpcError, SafeU64,
 };
 use windagent_store::eventlog::now_ms;
 
 use super::{HandlerResult, HostContext, parse, to_value};
 use crate::orchestration::commands;
 use crate::orchestration::events::flush_orch_updates;
-use crate::orchestration::lifecycle::{self, LifecycleError, RetryDispatchRequest, with_receipt};
+use crate::orchestration::lifecycle::{
+    self, AbandonDispatchRequest, LifecycleError, RetryDispatchRequest, with_receipt,
+};
+use crate::orchestration::mailbox::run_mailbox;
 use crate::orchestration::store::touch_orch_run_row;
 use crate::rpc::{DetailedFuture, Router};
 
@@ -44,8 +47,8 @@ pub(crate) fn register(router: &mut Router) {
     router.register_detailed(ORCH_WORKER_RETRY, "orch", worker_retry);
     router.register_detailed(ORCH_WORKER_STOP, "orch", worker_stop);
     router.register_detailed(ORCH_GATE_RESOLVE, "orch", gate_resolve);
-    // TODO(PH09/PH11): remaining action RPCs stay stubs until their phase.
-    router.register_detailed(ORCH_WORKER_ABANDON, "orch", not_implemented);
+    router.register_detailed(ORCH_WORKER_ABANDON, "orch", worker_abandon);
+    // TODO(PH11): orch/message.reply stays a stub until PH11.
     router.register_detailed(ORCH_MESSAGE_REPLY, "orch", not_implemented);
 }
 
@@ -87,10 +90,15 @@ fn worker_stop(ctx: Arc<HostContext>, params: Value) -> DetailedFuture {
         .await;
         flush_orch_updates(state).await;
         match result {
-            Ok(dispatch) => to_value(OrchWorkerStopResult { dispatch }).map_err(|code| {
-                let message = code.as_str().to_string();
-                detailed_error(code, message)
-            }),
+            Ok(dispatch) => {
+                state
+                    .orchestration_wake
+                    .notify_mailbox(&run_mailbox(&dispatch.run_id));
+                to_value(OrchWorkerStopResult { dispatch }).map_err(|code| {
+                    let message = code.as_str().to_string();
+                    detailed_error(code, message)
+                })
+            }
             Err(error) => Err(RpcError {
                 code: error.code().rpc_code(),
                 message: error.message,
@@ -113,6 +121,56 @@ fn not_implemented(_ctx: Arc<HostContext>, _params: Value) -> DetailedFuture {
 
 fn worker_retry(ctx: Arc<HostContext>, params: Value) -> DetailedFuture {
     Box::pin(worker_retry_inner(ctx, params))
+}
+
+fn worker_abandon(ctx: Arc<HostContext>, params: Value) -> DetailedFuture {
+    Box::pin(worker_abandon_inner(ctx, params))
+}
+
+/// `orch/worker.abandon { dispatch_id, request_id }`: fences a worker left in
+/// `start_unknown`/`stop_unknown` after a host restart (DES-ORCH-008) through
+/// the receipted `lifecycle::abandon_dispatch` path.
+async fn worker_abandon_inner(ctx: Arc<HostContext>, params: Value) -> Result<Value, RpcError> {
+    let params: OrchWorkerAbandonParams = serde_json::from_value(params)
+        .map_err(|_| RpcError::from_code(ErrorCode::InvalidParams))?;
+    if params.request_id.trim().is_empty() {
+        return Err(detailed_error(
+            ErrorCode::InvalidParams,
+            "request_id must not be empty",
+        ));
+    }
+    let state = ctx.state();
+    if !state.settings_snapshot().effective_orchestration_enabled() {
+        return Err(detailed_error(
+            ErrorCode::PolicyDenied,
+            "orchestration đang tắt (orchestration.enabled=false)".to_string(),
+        ));
+    }
+    let threshold = state
+        .settings_snapshot()
+        .effective_circuit_breaker_failures();
+    let now = SafeU64::new(u64::try_from(now_ms().max(0)).unwrap_or(0));
+    let request = AbandonDispatchRequest {
+        method: "orch/worker.abandon".to_string(),
+        request_id: params.request_id.clone(),
+        dispatch_id: params.dispatch_id.clone(),
+    };
+    let outcome = lifecycle::abandon_dispatch(state.scheduler.store(), &request, threshold, now)
+        .map_err(lifecycle_error)?;
+    state
+        .orchestration_wake
+        .notify_message(&outcome.result.status);
+    if let Some(message) = &outcome.result.escalation {
+        state.orchestration_wake.notify_message(message);
+    }
+    if let Some(message) = &outcome.result.stuck {
+        state.orchestration_wake.notify_message(message);
+    }
+    flush_orch_updates(state).await;
+    to_value(OrchWorkerAbandonResult {
+        dispatch: outcome.result.dispatch,
+    })
+    .map_err(|_| RpcError::from_code(ErrorCode::Internal))
 }
 
 /// `orch/worker.retry { dispatch_id, request_id }`: retries a `failed`
@@ -151,6 +209,9 @@ async fn worker_retry_inner(ctx: Arc<HostContext>, params: Value) -> Result<Valu
             .and_then(|previous| state.orchestration_workers.parent_of(previous));
         crate::orchestration::workers::launch(state, outcome.result.dispatch.id.clone(), parent)
             .await;
+        state
+            .orchestration_wake
+            .notify_mailbox(&run_mailbox(&outcome.result.dispatch.run_id));
     }
     flush_orch_updates(state).await;
     to_value(OrchWorkerRetryResult {
