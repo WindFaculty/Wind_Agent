@@ -425,6 +425,37 @@ fn mention_matches(text: &str, login: Option<&str>) -> bool {
 
 /// Maps a GitHub webhook payload to a normalized event. Returns `Ok(None)`
 /// for unsupported/filtered events.
+#[allow(clippy::too_many_arguments)]
+fn body_mention_event(
+    repo: &str,
+    kind: &str,
+    label: &str,
+    number: &str,
+    actor: String,
+    title_text: &str,
+    url: String,
+    updated_at: String,
+    text: String,
+) -> RawEvent {
+    let actor_display = if actor.is_empty() {
+        "unknown".to_string()
+    } else {
+        actor.clone()
+    };
+    RawEvent {
+        event_id: format!("mention:{repo}:{kind}:{number}:{updated_at}"),
+        event_type: "mention".to_string(),
+        actor,
+        repo: repo.to_string(),
+        title: format!("Mention by {actor_display} on {label} #{number}"),
+        url: url.clone(),
+        summary: format!("{label} #{number} {title_text} body mentions you ({url})"),
+        details: text,
+        dedup_key: None,
+        ci_run_id: None,
+    }
+}
+
 pub(crate) fn parse_webhook_event(
     trigger: &OrchTrigger,
     config: &WebhookConfig,
@@ -459,11 +490,18 @@ pub(crate) fn parse_webhook_event(
             let actor = if sender.is_empty() {
                 nested_string(&pr, "user", "login").unwrap_or_default()
             } else {
-                sender
+                sender.clone()
             };
             let title = string_field(&pr, "title").unwrap_or_default();
             let url = string_field(&pr, "html_url").unwrap_or_default();
             let body = string_field(&pr, "body").unwrap_or_default();
+            if mention_matches(&body, config.mention_login.as_deref()) {
+                let author = nested_string(&pr, "user", "login").unwrap_or_else(|| sender.clone());
+                let updated_at = string_field(&pr, "updated_at").unwrap_or_default();
+                return Ok(Some(body_mention_event(
+                    &repo, "pr", "PR", &number, author, &title, url, updated_at, body,
+                )));
+            }
             Some(RawEvent {
                 event_id: format!("pr_opened:{repo}:{number}:{sha}"),
                 event_type: "pr_opened".to_string(),
@@ -476,6 +514,57 @@ pub(crate) fn parse_webhook_event(
                 dedup_key: None,
                 ci_run_id: None,
             })
+        }
+        "issues" if action == "opened" || action == "edited" => {
+            let issue = payload.get("issue").cloned().unwrap_or(Value::Null);
+            let text = string_field(&issue, "body").unwrap_or_default();
+            if !mention_matches(&text, config.mention_login.as_deref()) {
+                return Ok(None);
+            }
+            let Some(number) = id_string(&issue, "number") else {
+                return Err("issues payload missing number".to_string());
+            };
+            let author = nested_string(&issue, "user", "login").unwrap_or_else(|| sender.clone());
+            let url = string_field(&issue, "html_url").unwrap_or_default();
+            let title_text = string_field(&issue, "title").unwrap_or_default();
+            let updated_at = string_field(&issue, "updated_at").unwrap_or_default();
+            Some(body_mention_event(
+                &repo,
+                "issue",
+                "Issue",
+                &number,
+                author,
+                &title_text,
+                url,
+                updated_at,
+                text,
+            ))
+        }
+        "pull_request" if action == "edited" => {
+            let pr = payload.get("pull_request").cloned().unwrap_or(Value::Null);
+            let text = string_field(&pr, "body").unwrap_or_default();
+            if !mention_matches(&text, config.mention_login.as_deref()) {
+                return Ok(None);
+            }
+            let number = id_string(&pr, "number").or_else(|| id_string(payload, "number"));
+            let Some(number) = number else {
+                return Err("pull_request payload missing number".to_string());
+            };
+            let author = nested_string(&pr, "user", "login").unwrap_or_else(|| sender.clone());
+            let url = string_field(&pr, "html_url").unwrap_or_default();
+            let title_text = string_field(&pr, "title").unwrap_or_default();
+            let updated_at = string_field(&pr, "updated_at").unwrap_or_default();
+            Some(body_mention_event(
+                &repo,
+                "pr",
+                "PR",
+                &number,
+                author,
+                &title_text,
+                url,
+                updated_at,
+                text,
+            ))
         }
         "workflow_run" if action == "completed" => {
             let run = payload.get("workflow_run").cloned().unwrap_or(Value::Null);
@@ -706,5 +795,128 @@ mod tests {
             "mention:owner/repo:comment:9:2026-01-01T00:00:00Z"
         );
         assert_eq!(event.actor, "carol");
+    }
+
+    #[test]
+    fn webhook_body_mentions_issue_and_pr_opened_edited() {
+        let trigger = sample_trigger();
+        let config = WebhookConfig {
+            event_filter: Vec::new(),
+            mention_login: Some("alice".to_string()),
+        };
+        let workspace = WorkspaceId::from("ws_1");
+        let issue = json!({
+            "action": "opened",
+            "repository": { "full_name": "owner/repo" },
+            "sender": { "login": "maintainer" },
+            "issue": {
+                "number": 31, "title": "Bug", "html_url": "https://example/i/31",
+                "body": "please @alice check", "user": { "login": "bob" },
+                "updated_at": "2026-01-03T00:00:00Z"
+            }
+        });
+        let event = parse_webhook_event(&trigger, &config, &workspace, "issues", &issue)
+            .unwrap()
+            .expect("issue mention");
+        assert_eq!(
+            event.event_id,
+            "mention:owner/repo:issue:31:2026-01-03T00:00:00Z"
+        );
+        assert_eq!(event.event_type, "mention");
+        // Actor is the issue author, not the sender/editor.
+        assert_eq!(event.actor, "bob");
+        assert_eq!(event.details, "please @alice check");
+
+        let edited = json!({
+            "action": "edited",
+            "repository": { "full_name": "owner/repo" },
+            "sender": { "login": "maintainer" },
+            "issue": {
+                "number": 31, "title": "Bug", "html_url": "https://example/i/31",
+                "body": "please @alice check again", "user": { "login": "bob" },
+                "updated_at": "2026-01-03T00:05:00Z"
+            }
+        });
+        let event = parse_webhook_event(&trigger, &config, &workspace, "issues", &edited)
+            .unwrap()
+            .expect("issue edit mention");
+        assert_eq!(
+            event.event_id,
+            "mention:owner/repo:issue:31:2026-01-03T00:05:00Z"
+        );
+        assert_eq!(event.actor, "bob");
+
+        let no_mention = json!({
+            "action": "edited",
+            "repository": { "full_name": "owner/repo" },
+            "sender": { "login": "bob" },
+            "issue": {
+                "number": 32, "title": "No", "body": "nothing", "user": { "login": "bob" },
+                "updated_at": "2026-01-03T00:00:00Z"
+            }
+        });
+        assert!(
+            parse_webhook_event(&trigger, &config, &workspace, "issues", &no_mention)
+                .unwrap()
+                .is_none()
+        );
+
+        let pr_edited = json!({
+            "action": "edited",
+            "repository": { "full_name": "owner/repo" },
+            "sender": { "login": "maintainer" },
+            "pull_request": {
+                "number": 41, "title": "Feature", "html_url": "https://example/p/41",
+                "body": "cc @alice", "user": { "login": "carol" },
+                "updated_at": "2026-01-03T00:10:00Z"
+            }
+        });
+        let event = parse_webhook_event(&trigger, &config, &workspace, "pull_request", &pr_edited)
+            .unwrap()
+            .expect("pr edit mention");
+        assert_eq!(
+            event.event_id,
+            "mention:owner/repo:pr:41:2026-01-03T00:10:00Z"
+        );
+        assert_eq!(event.actor, "carol");
+
+        let pr_opened_mention = json!({
+            "action": "opened",
+            "repository": { "full_name": "owner/repo" },
+            "sender": { "login": "carol" },
+            "pull_request": {
+                "number": 42, "title": "Feature", "html_url": "https://example/p/42",
+                "head": { "sha": "abc" }, "body": "ping @alice", "user": { "login": "carol" },
+                "updated_at": "2026-01-03T00:11:00Z"
+            }
+        });
+        let event = parse_webhook_event(
+            &trigger,
+            &config,
+            &workspace,
+            "pull_request",
+            &pr_opened_mention,
+        )
+        .unwrap()
+        .expect("pr opened mention");
+        assert_eq!(
+            event.event_id,
+            "mention:owner/repo:pr:42:2026-01-03T00:11:00Z"
+        );
+
+        let filtered = WebhookConfig {
+            event_filter: vec!["issues.opened".to_string()],
+            mention_login: Some("alice".to_string()),
+        };
+        assert!(
+            parse_webhook_event(&trigger, &filtered, &workspace, "issues", &edited)
+                .unwrap()
+                .is_none()
+        );
+        assert!(
+            parse_webhook_event(&trigger, &filtered, &workspace, "issues", &issue)
+                .unwrap()
+                .is_some()
+        );
     }
 }

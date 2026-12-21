@@ -31,6 +31,9 @@ export const GITHUB_POLL_EVENTS: readonly GithubPollEvent[] = [
 
 export const WEBHOOK_EVENTS: readonly string[] = [
   "pull_request.opened",
+  "pull_request.edited",
+  "issues.opened",
+  "issues.edited",
   "workflow_run.completed",
   "check_run.completed",
   "issue_comment.created",

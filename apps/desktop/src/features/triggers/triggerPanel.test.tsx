@@ -200,7 +200,7 @@ test("webhook validation enforces secret write-only, allowlist, event_filter and
   const invalid: TriggerDraft = {
     ...validWebhookDraft(),
     allowed_actors: "",
-    event_filter: ["issues.opened"],
+    event_filter: ["push"],
     mention_login: "bad login",
     webhook_bind: "0.0.0.0",
     webhook_port: "70000",
@@ -212,7 +212,7 @@ test("webhook validation enforces secret write-only, allowlist, event_filter and
     hasSecret: false,
     externalWorkersEnabled: false,
   });  expect(errors.allowed_actors).toBe(vi.triggers.errors.allowedActorsRequired);
-  expect(errors.event_filter).toContain("issues.opened");
+  expect(errors.event_filter).toContain("push");
   expect(errors.mention_login).toBe(vi.triggers.errors.mentionLoginInvalid);
   expect(errors.webhook_bind).toBe(vi.triggers.errors.webhookBindInvalid);
   expect(errors.webhook_port).toBe(vi.triggers.errors.webhookPortInvalid);

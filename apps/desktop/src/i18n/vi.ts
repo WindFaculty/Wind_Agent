@@ -1902,6 +1902,9 @@ export const vi = {
     },
     webhookEvents: {
       "pull_request.opened": "PR mở",
+      "pull_request.edited": "PR sửa",
+      "issues.opened": "Issue mở",
+      "issues.edited": "Issue sửa",
       "workflow_run.completed": "Workflow hoàn tất",
       "check_run.completed": "Check chạy xong",
       "issue_comment.created": "Bình luận issue",

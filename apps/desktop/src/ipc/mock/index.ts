@@ -488,6 +488,9 @@ function mockError(message: string, data: ErrorCode, code = -32010): RpcCallErro
 const MOCK_GITHUB_EVENTS = new Set(["pr_opened", "check_failed", "mention"]);
 const MOCK_WEBHOOK_EVENTS = new Set([
   "pull_request.opened",
+  "pull_request.edited",
+  "issues.opened",
+  "issues.edited",
   "workflow_run.completed",
   "check_run.completed",
   "issue_comment.created",

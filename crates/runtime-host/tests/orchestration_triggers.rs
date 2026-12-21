@@ -78,6 +78,7 @@ if exist "%PH20_FAKE_GH_DIR%\mode.txt" set /p MODE=<"%PH20_FAKE_GH_DIR%\mode.txt
 echo "%*" | findstr /C:"actions/runs" >nul && goto actions
 echo "%*" | findstr /C:"pulls/comments" >nul && goto comments
 echo "%*" | findstr /C:"issues/comments" >nul && goto comments
+echo "%*" | findstr /C:"repos/owner/repo/issues" >nul && goto issue_bodies
 echo "%*" | findstr /C:"repos/owner/repo/pulls" >nul && goto pulls
 exit /b 1
 :user
@@ -128,6 +129,12 @@ echo ETag: "c1"
 echo.
 echo []
 exit /b 0
+:issue_bodies
+echo HTTP/1.1 200 OK
+echo ETag: "i1"
+echo.
+type "%PH20_FAKE_GH_DIR%\issues.json"
+exit /b 0
 "#;
         fs::write(&script, content.replace('\n', "\r\n")).expect("write fake gh.cmd");
     }
@@ -156,6 +163,10 @@ case "$*" in
     esac
     exit 0 ;;
   *pulls/comments*|*issues/comments*) printf 'HTTP/1.1 200 OK\nETag: "c1"\n\n[]'; exit 0 ;;
+  *repos/owner/repo/issues*)
+    printf 'HTTP/1.1 200 OK\nETag: "i1"\n\n'
+    cat "$DIR/issues.json"
+    exit 0 ;;
   *repos/owner/repo/pulls*) printf 'HTTP/1.1 200 OK\nETag: "p1"\n\n[]'; exit 0 ;;
 esac
 exit 1
@@ -1058,5 +1069,355 @@ fn u20_gh_auth_required_is_reported_once_and_configs_are_validated() {
         "auth error must be logged once: {log_text}"
     );
 
+    assert_eq!(host.shutdown().code(), Some(0));
+}
+
+// ---------------------------------------------------------------------------
+// F20 follow-up: @mention in issue/PR body (poll + webhook), opened/edited
+// ---------------------------------------------------------------------------
+
+fn write_issues_payload(fake: &tempfile::TempDir, payload: &Value) {
+    fs::write(
+        fake.path().join("issues.json"),
+        serde_json::to_vec(payload).expect("encode issues"),
+    )
+    .expect("write issues.json");
+}
+
+#[test]
+fn f20_poll_issue_and_pr_body_mentions_dedup_and_edit() {
+    let mock = MockProvider::start(vec![
+        worker_done_step(),
+        worker_done_step(),
+        worker_done_step(),
+    ]);
+    let profile = ProfileFixture::new();
+    profile.write_catalog(&[("mock".to_string(), mock.port)]);
+    let repo = git_repo(&[("README.md", "hello\n")]);
+    let fake = fake_gh_dir();
+    set_mode(&fake, "200");
+    write_issues_payload(
+        &fake,
+        &json!([
+            {
+                "number": 11, "title": "Bug report", "state": "open",
+                "html_url": "https://example.invalid/issues/11",
+                "body": "Xin chào @alice xem giúp", "user": { "login": "alice" },
+                "updated_at": "2026-01-02T00:00:00Z"
+            },
+            {
+                "number": 12, "title": "No mention", "state": "open",
+                "html_url": "https://example.invalid/issues/12",
+                "body": "không có gì", "user": { "login": "alice" },
+                "updated_at": "2026-01-02T00:00:01Z"
+            },
+            {
+                "number": 21, "title": "PR body", "state": "open",
+                "html_url": "https://example.invalid/pr/21",
+                "body": "cc @alice", "user": { "login": "alice" },
+                "updated_at": "2026-01-02T00:00:02Z", "pull_request": {}
+            },
+            {
+                "number": 22, "title": "PR by outsider", "state": "open",
+                "html_url": "https://example.invalid/pr/22",
+                "body": "ping @alice", "user": { "login": "mallory" },
+                "updated_at": "2026-01-02T00:00:03Z", "pull_request": {}
+            }
+        ]),
+    );
+    let (mut host, workspace_id) = spawn_trigger_host(&profile, repo.path(), &fake, true, 0);
+    let upsert = host.request(
+        "orch/trigger.upsert",
+        json!({
+            "trigger": {
+                "id": "gh-mention",
+                "name": "GitHub mention",
+                "enabled": true,
+                "kind": "github_poll",
+                "workspace_id": workspace_id,
+                "github_poll": {
+                    "repo": "owner/repo",
+                    "events": ["mention"],
+                    "mention_login": "alice"
+                },
+                "template": template("mock/mock"),
+                "allowed_actors": ["alice"]
+            }
+        }),
+    );
+    assert!(upsert.get("error").is_none(), "{upsert}");
+
+    // First poll: issue #11 + PR #21 mention events create Runs; PR #22 by an
+    // actor outside the allowlist is denied; issue #12 has no mention.
+    let first = host.request("orch/trigger.poll", json!({ "trigger_id": "gh-mention" }));
+    assert!(first.get("error").is_none(), "{first}");
+    assert_eq!(first["result"]["status"], "polled", "{first}");
+    assert_eq!(first["result"]["runs_created"], 2, "{first}");
+    assert_eq!(first["result"]["events"], 3, "{first}");
+    let runs = wait_for_orch_runs(&mut host, 2, Duration::from_secs(30));
+    assert_eq!(runs.len(), 2, "{runs:?}");
+    for run in &runs {
+        let run_id = run["id"].as_str().expect("run id");
+        wait_for_task_completed(&mut host, run_id, Duration::from_secs(60));
+    }
+    let requests = mock.requests();
+    assert_eq!(requests.len(), 2, "{requests:?}");
+    let all_requests = requests
+        .iter()
+        .map(Value::to_string)
+        .collect::<Vec<_>>()
+        .join("\n");
+    assert!(
+        all_requests.contains("Xin chào @alice xem giúp"),
+        "{all_requests}"
+    );
+    assert!(all_requests.contains("cc @alice"), "{all_requests}");
+    assert!(
+        all_requests.contains("<<<UNTRUSTED_EVENT_CONTENT"),
+        "{all_requests}"
+    );
+    let log = calls_log(&fake);
+    assert!(log.contains("repos/owner/repo/issues"), "{log}");
+
+    // Same payload again: dedup by id + updated_at -> no new events/Runs, and
+    // the request carries If-None-Match + cursor since.
+    let second = host.request("orch/trigger.poll", json!({ "trigger_id": "gh-mention" }));
+    assert!(second.get("error").is_none(), "{second}");
+    assert_eq!(second["result"]["runs_created"], 0, "{second}");
+    assert_eq!(second["result"]["events"], 0, "{second}");
+    assert_eq!(orch_runs(&mut host).len(), 2);
+    let log = calls_log(&fake);
+    assert!(log.matches("repos/owner/repo/issues").count() >= 2, "{log}");
+    assert!(log.contains("If-None-Match") && log.contains("i1"), "{log}");
+    assert!(
+        log.contains("since=2026-01-02T00:00:03Z"),
+        "cursor since missing: {log}"
+    );
+
+    // Edited body: updated_at changes -> a new event/Run for that revision.
+    write_issues_payload(
+        &fake,
+        &json!([
+            {
+                "number": 11, "title": "Bug report", "state": "open",
+                "html_url": "https://example.invalid/issues/11",
+                "body": "Sửa lại: @alice xem lại nhé", "user": { "login": "alice" },
+                "updated_at": "2026-01-02T00:05:00Z"
+            }
+        ]),
+    );
+    let edited = host.request("orch/trigger.poll", json!({ "trigger_id": "gh-mention" }));
+    assert!(edited.get("error").is_none(), "{edited}");
+    assert_eq!(edited["result"]["runs_created"], 1, "{edited}");
+    assert_eq!(edited["result"]["events"], 1, "{edited}");
+    let runs = wait_for_orch_runs(&mut host, 3, Duration::from_secs(30));
+    assert_eq!(runs.len(), 3, "{runs:?}");
+    // Wait for the edited-run worker request and check the body + wrapper.
+    let deadline = Instant::now() + Duration::from_secs(60);
+    loop {
+        let all = mock
+            .requests()
+            .iter()
+            .map(Value::to_string)
+            .collect::<Vec<_>>()
+            .join("\n");
+        if all.contains("Sửa lại: @alice xem lại nhé") {
+            assert!(all.contains("<<<UNTRUSTED_EVENT_CONTENT"), "{all}");
+            break;
+        }
+        assert!(
+            Instant::now() < deadline,
+            "edited body never reached worker"
+        );
+        std::thread::sleep(Duration::from_millis(50));
+    }
+
+    // Polling the edited revision again is deduplicated.
+    let repeat = host.request("orch/trigger.poll", json!({ "trigger_id": "gh-mention" }));
+    assert!(repeat.get("error").is_none(), "{repeat}");
+    assert_eq!(repeat["result"]["runs_created"], 0, "{repeat}");
+    assert_eq!(repeat["result"]["events"], 0, "{repeat}");
+    assert_eq!(orch_runs(&mut host).len(), 3);
+    assert_eq!(host.shutdown().code(), Some(0));
+}
+
+#[test]
+fn f20_webhook_body_mentions_issue_and_pr_opened_edited() {
+    let mock = MockProvider::start(vec![
+        worker_done_step(),
+        worker_done_step(),
+        worker_done_step(),
+        worker_done_step(),
+    ]);
+    let profile = ProfileFixture::new();
+    profile.write_catalog(&[("mock".to_string(), mock.port)]);
+    let repo = git_repo(&[("README.md", "hello\n")]);
+    let fake = fake_gh_dir();
+    let port = free_loopback_port();
+    let (mut host, workspace_id) = spawn_trigger_host(&profile, repo.path(), &fake, true, port);
+
+    let upsert = host.request(
+        "orch/trigger.upsert",
+        json!({
+            "trigger": {
+                "id": "wh-body",
+                "name": "Webhook body mention",
+                "enabled": true,
+                "kind": "webhook",
+                "workspace_id": workspace_id,
+                "webhook": {
+                    "event_filter": [
+                        "issues.opened",
+                        "issues.edited",
+                        "pull_request.opened",
+                        "pull_request.edited"
+                    ],
+                    "mention_login": "alice"
+                },
+                "template": template("mock/mock"),
+                "allowed_actors": ["alice"]
+            },
+            "webhook_secret": SECRET
+        }),
+    );
+    assert!(upsert.get("error").is_none(), "{upsert}");
+    let url = format!("http://127.0.0.1:{port}/webhook/wh-body");
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .expect("runtime");
+    let client = reqwest::Client::builder()
+        .no_proxy()
+        .redirect(reqwest::redirect::Policy::none())
+        .build()
+        .expect("client");
+
+    // issues.opened: actor is the issue author (alice), not the sender
+    // (maintainer); body reaches the worker inside the untrusted block.
+    let issue_opened = json!({
+        "action": "opened",
+        "repository": { "full_name": "owner/repo" },
+        "sender": { "login": "maintainer" },
+        "issue": {
+            "number": 31, "title": "Bug", "html_url": "https://example.invalid/issues/31",
+            "body": "Nhờ @alice xem giúp", "user": { "login": "alice" },
+            "updated_at": "2026-01-03T00:00:00Z"
+        }
+    });
+    let response = runtime
+        .block_on(async { signed_post(&client, &url, "issues", SECRET, &issue_opened).await });
+    assert_eq!(response.status, 202, "{:?}", response.body);
+    assert_eq!(response.body["ok"], true, "{:?}", response.body);
+    let runs = wait_for_orch_runs(&mut host, 1, Duration::from_secs(30));
+    assert_eq!(runs.len(), 1, "{runs:?}");
+    let run_id = runs[0]["id"].as_str().expect("run id").to_string();
+    wait_for_task_completed(&mut host, &run_id, Duration::from_secs(60));
+    let first_request = mock.requests()[0].to_string();
+    assert!(
+        first_request.contains("Nhờ @alice xem giúp"),
+        "{first_request}"
+    );
+    assert!(
+        first_request.contains("<<<UNTRUSTED_EVENT_CONTENT"),
+        "{first_request}"
+    );
+
+    // Same delivery twice: duplicate, still one Run.
+    let duplicate = runtime
+        .block_on(async { signed_post(&client, &url, "issues", SECRET, &issue_opened).await });
+    assert_eq!(duplicate.status, 202, "{:?}", duplicate.body);
+    assert_eq!(duplicate.body["duplicate"], true, "{:?}", duplicate.body);
+    assert_eq!(orch_runs(&mut host).len(), 1);
+
+    // Author outside the allowlist: ignored even if the sender is allowed.
+    let outsider = json!({
+        "action": "opened",
+        "repository": { "full_name": "owner/repo" },
+        "sender": { "login": "alice" },
+        "issue": {
+            "number": 32, "title": "Outsider", "html_url": "https://example.invalid/issues/32",
+            "body": "ping @alice", "user": { "login": "mallory" },
+            "updated_at": "2026-01-03T00:00:01Z"
+        }
+    });
+    let denied =
+        runtime.block_on(async { signed_post(&client, &url, "issues", SECRET, &outsider).await });
+    assert_eq!(denied.status, 202, "{:?}", denied.body);
+    assert_eq!(
+        denied.body["ignored"], "actor_not_allowed",
+        "{:?}",
+        denied.body
+    );
+    assert_eq!(orch_runs(&mut host).len(), 1);
+
+    // issues.edited with a new updated_at creates a new Run.
+    let issue_edited = json!({
+        "action": "edited",
+        "repository": { "full_name": "owner/repo" },
+        "sender": { "login": "maintainer" },
+        "issue": {
+            "number": 31, "title": "Bug", "html_url": "https://example.invalid/issues/31",
+            "body": "Sửa: @alice xem lại", "user": { "login": "alice" },
+            "updated_at": "2026-01-03T00:05:00Z"
+        }
+    });
+    let edited = runtime
+        .block_on(async { signed_post(&client, &url, "issues", SECRET, &issue_edited).await });
+    assert_eq!(edited.status, 202, "{:?}", edited.body);
+    let runs = wait_for_orch_runs(&mut host, 2, Duration::from_secs(30));
+    assert_eq!(runs.len(), 2, "{runs:?}");
+    let edited_run = runs
+        .iter()
+        .find(|run| run["id"].as_str() != Some(run_id.as_str()))
+        .and_then(|run| run["id"].as_str())
+        .expect("edited run id")
+        .to_string();
+    wait_for_task_completed(&mut host, &edited_run, Duration::from_secs(60));
+
+    // pull_request.edited and pull_request.opened with a body mention.
+    let pr_edited = json!({
+        "action": "edited",
+        "repository": { "full_name": "owner/repo" },
+        "sender": { "login": "maintainer" },
+        "pull_request": {
+            "number": 41, "title": "Feature", "html_url": "https://example.invalid/pr/41",
+            "body": "cc @alice", "user": { "login": "alice" },
+            "updated_at": "2026-01-03T00:10:00Z"
+        }
+    });
+    let response = runtime
+        .block_on(async { signed_post(&client, &url, "pull_request", SECRET, &pr_edited).await });
+    assert_eq!(response.status, 202, "{:?}", response.body);
+    let runs = wait_for_orch_runs(&mut host, 3, Duration::from_secs(30));
+    assert_eq!(runs.len(), 3, "{runs:?}");
+
+    let pr_opened = json!({
+        "action": "opened",
+        "repository": { "full_name": "owner/repo" },
+        "sender": { "login": "alice" },
+        "pull_request": {
+            "number": 42, "title": "New PR", "html_url": "https://example.invalid/pr/42",
+            "head": { "sha": "abc123" }, "body": "ping @alice",
+            "user": { "login": "alice" }, "updated_at": "2026-01-03T00:11:00Z"
+        }
+    });
+    let response = runtime
+        .block_on(async { signed_post(&client, &url, "pull_request", SECRET, &pr_opened).await });
+    assert_eq!(response.status, 202, "{:?}", response.body);
+    let runs = wait_for_orch_runs(&mut host, 4, Duration::from_secs(30));
+    assert_eq!(runs.len(), 4, "{runs:?}");
+    for run in &runs {
+        let id = run["id"].as_str().expect("run id");
+        wait_for_task_completed(&mut host, id, Duration::from_secs(60));
+    }
+    let all = mock
+        .requests()
+        .iter()
+        .map(Value::to_string)
+        .collect::<Vec<_>>()
+        .join("\n");
+    assert!(all.contains("Sửa: @alice xem lại"), "{all}");
+    assert!(all.contains("cc @alice"), "{all}");
+    assert!(all.contains("ping @alice"), "{all}");
     assert_eq!(host.shutdown().code(), Some(0));
 }

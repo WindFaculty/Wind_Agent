@@ -60,6 +60,9 @@ const SPEC_VARIABLES: &[&str] = &[
 
 const SUPPORTED_WEBHOOK_EVENTS: &[&str] = &[
     "pull_request.opened",
+    "pull_request.edited",
+    "issues.opened",
+    "issues.edited",
     "workflow_run.completed",
     "check_run.completed",
     "issue_comment.created",

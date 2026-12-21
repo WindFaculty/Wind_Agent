@@ -429,6 +429,62 @@ fn parse_comments(
     Ok((events, max_timestamp(items)))
 }
 
+/// Parses `/repos/{repo}/issues` items (issues and pull requests share this
+/// endpoint) and emits a mention event for issue/PR bodies that mention the
+/// login. `event_id` includes `updated_at`, so polling the same revision is
+/// deduplicated while a body edit (new `updated_at`) is a new event.
+fn parse_issue_bodies(
+    body: &str,
+    repo: &str,
+    login: Option<&str>,
+) -> Result<(Vec<RawEvent>, Option<String>), String> {
+    let value: Value =
+        serde_json::from_str(body).map_err(|error| format!("gh api issues JSON: {error}"))?;
+    let Some(items) = value.as_array() else {
+        return Err("gh api issues không trả về mảng JSON".to_string());
+    };
+    let mut events = Vec::new();
+    for item in items {
+        let text = string_field(item, "body").unwrap_or_default();
+        if !contains_mention(&text, login) {
+            continue;
+        }
+        let Some(number) = id_string(item, "number") else {
+            continue;
+        };
+        let updated_at = string_field(item, "updated_at").unwrap_or_default();
+        let actor = nested_string(item, "user", "login").unwrap_or_default();
+        let url = string_field(item, "html_url").unwrap_or_default();
+        let title_text = string_field(item, "title").unwrap_or_default();
+        let is_pr = item
+            .get("pull_request")
+            .is_some_and(|value| !value.is_null());
+        let (kind, label) = if is_pr {
+            ("pr", "PR")
+        } else {
+            ("issue", "Issue")
+        };
+        let actor_display = if actor.is_empty() {
+            "unknown".to_string()
+        } else {
+            actor.clone()
+        };
+        events.push(RawEvent {
+            event_id: format!("mention:{repo}:{kind}:{number}:{updated_at}"),
+            event_type: "mention".to_string(),
+            actor,
+            repo: repo.to_string(),
+            title: format!("Mention by {actor_display} on {label} #{number}"),
+            url: url.clone(),
+            summary: format!("{label} #{number} {title_text} body mentions you ({url})"),
+            details: text,
+            dedup_key: None,
+            ci_run_id: None,
+        });
+    }
+    Ok((events, max_timestamp(items)))
+}
+
 async fn fetch_account_login(
     state: &HostState,
     config: &GithubPollConfig,
@@ -639,6 +695,21 @@ pub(crate) async fn poll_trigger(
             fields,
             Some(GithubPollEvent::Mention),
         ));
+        let mut fields = vec![
+            ("state".to_string(), "all".to_string()),
+            ("sort".to_string(), "updated".to_string()),
+            ("direction".to_string(), "desc".to_string()),
+            ("per_page".to_string(), "50".to_string()),
+        ];
+        if let Some(since) = cursors.get("issues_bodies") {
+            fields.push(("since".to_string(), since.clone()));
+        }
+        endpoints.push((
+            "issues_bodies".to_string(),
+            format!("repos/{repo}/issues"),
+            fields,
+            Some(GithubPollEvent::Mention),
+        ));
     }
 
     let mut mention_login: Option<String> = None;
@@ -698,17 +769,16 @@ pub(crate) async fn poll_trigger(
             etags.insert(key.clone(), etag.clone());
         }
         outcome.any_polled = true;
-        let parsed = match event_kind {
-            Some(GithubPollEvent::PrOpened) => {
-                parse_pulls(&http.body, &repo, config.branch.as_deref())
-            }
-            Some(GithubPollEvent::CheckFailed) => {
+        let parsed = match key.as_str() {
+            "pulls" => parse_pulls(&http.body, &repo, config.branch.as_deref()),
+            "runs" => {
                 parse_actions_runs(&http.body, &repo, &workspace_id, config.branch.as_deref())
             }
-            Some(GithubPollEvent::Mention) => {
+            "issue_comments" | "pull_comments" => {
                 parse_comments(&http.body, &repo, mention_login.as_deref())
             }
-            None => Ok((Vec::new(), None)),
+            "issues_bodies" => parse_issue_bodies(&http.body, &repo, mention_login.as_deref()),
+            _ => Ok((Vec::new(), None)),
         };
         let (events, cursor) = match parsed {
             Ok(parsed) => parsed,
@@ -943,6 +1013,41 @@ mod tests {
         assert_eq!(cursor.as_deref(), Some("2026-01-03T00:00:00Z"));
         assert!(contains_mention("ping @alice.", Some("alice")));
         assert!(!contains_mention("ping @alicex", Some("alice")));
+    }
+
+    #[test]
+    fn issue_and_pr_body_mentions_dedup_by_id_and_updated_at() {
+        let body = r#"[
+            {"number":11,"title":"Bug","html_url":"https://example/i/11","body":"hey @alice look","user":{"login":"bob"},"updated_at":"2026-01-02T00:00:00Z","state":"open"},
+            {"number":12,"title":"No mention","html_url":"https://example/i/12","body":"nothing here","user":{"login":"bob"},"updated_at":"2026-01-02T00:00:01Z"},
+            {"number":21,"title":"PR","html_url":"https://example/p/21","body":"cc @alice","user":{"login":"carol"},"updated_at":"2026-01-02T00:00:02Z","pull_request":{}}
+        ]"#;
+        let (events, cursor) = parse_issue_bodies(body, "owner/repo", Some("alice")).unwrap();
+        assert_eq!(events.len(), 2);
+        assert_eq!(
+            events[0].event_id,
+            "mention:owner/repo:issue:11:2026-01-02T00:00:00Z"
+        );
+        assert_eq!(events[0].event_type, "mention");
+        assert_eq!(events[0].actor, "bob");
+        assert_eq!(events[0].details, "hey @alice look");
+        assert_eq!(
+            events[1].event_id,
+            "mention:owner/repo:pr:21:2026-01-02T00:00:02Z"
+        );
+        assert_eq!(events[1].actor, "carol");
+        assert_eq!(cursor.as_deref(), Some("2026-01-02T00:00:02Z"));
+
+        // Edited body: updated_at changes -> new event id; same revision -> same id.
+        let edited = r#"[{"number":11,"title":"Bug","html_url":"https://example/i/11","body":"hey @alice look","user":{"login":"bob"},"updated_at":"2026-01-02T00:05:00Z"}]"#;
+        let (same, _) = parse_issue_bodies(body, "owner/repo", Some("alice")).unwrap();
+        let (changed, _) = parse_issue_bodies(edited, "owner/repo", Some("alice")).unwrap();
+        assert_eq!(same[0].event_id, events[0].event_id);
+        assert_ne!(changed[0].event_id, events[0].event_id);
+        // Body edited to remove the mention -> no event.
+        let removed = r#"[{"number":11,"title":"Bug","body":"edited without mention","user":{"login":"bob"},"updated_at":"2026-01-02T00:06:00Z"}]"#;
+        let (none, _) = parse_issue_bodies(removed, "owner/repo", Some("alice")).unwrap();
+        assert!(none.is_empty());
     }
 
     #[test]
