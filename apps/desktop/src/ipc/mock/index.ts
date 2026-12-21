@@ -44,6 +44,9 @@ import type {
   AgentVmStatusResult,
   AgentVmTemplateResult,
   ApprovalEntry,
+  WorktreeCleanupEntry,
+  WorktreeListEntry,
+  WorktreeState,
 } from "../../generated/protocol";
 import {
   RpcCallError,
@@ -1287,7 +1290,7 @@ function seedMockOrchestration(state: MockState, now: number): void {
     [],
     "completed",
     1,
-    "Đã xong lược đồ.",
+    "[status:completed] Đã xong lược đồ.",
   );
   const taskTwo = makeTask(
     "task-mock-2",
@@ -1296,7 +1299,7 @@ function seedMockOrchestration(state: MockState, now: number): void {
     [taskOne.id],
     "dispatched",
     1,
-    "Đang viết route POST /tasks.",
+    "[status:in-progress] Đang viết route POST /tasks.",
   );
   const taskThree = makeTask(
     "task-mock-3",
@@ -1313,7 +1316,7 @@ function seedMockOrchestration(state: MockState, now: number): void {
     [],
     "ready",
     1,
-    "Đang điều tra lỗi.",
+    "[status:todo] Đang điều tra lỗi.",
   );
   for (const task of [taskOne, taskTwo, taskThree, taskFour]) state.orchTasks.set(task.id, task);
   const dispatches: OrchDispatch[] = [
@@ -2121,6 +2124,110 @@ export function createMockHost(): HostClient {
     emitOrch(dispatch.run_id, { type: "dispatch_upserted", dispatch: structuredClone(dispatch) });
   };
 
+  const WT_DAY_MS = 86_400_000;
+  const mockWorktrees: WorktreeListEntry[] = [
+    {
+      worktree_id: "wt-mock-clean",
+      path: "worktrees/wt-mock-clean",
+      state: "leftover",
+      run_id: "run-bg-1",
+      created_at_ms: 1_700_000_000_000,
+      age_ms: 10 * WT_DAY_MS,
+      exists: true,
+      size_bytes: 12_345_678,
+      size_partial: false,
+      target_skipped: true,
+      in_use: false,
+      git: {
+        head_sha: "a1b2c3d4e5f60718293a4b5c6d7e8f9012345678",
+        dirty: false,
+        changed_files: 0,
+        untracked_files: 0,
+        unmerged_commits: 0,
+        unmerged_subjects: [],
+      },
+    },
+    {
+      worktree_id: "wt-mock-ahead",
+      path: "worktrees/wt-mock-ahead",
+      state: "leftover",
+      created_at_ms: 1_700_000_000_000,
+      age_ms: 12 * WT_DAY_MS,
+      exists: true,
+      size_bytes: 2_400_000,
+      size_partial: false,
+      target_skipped: false,
+      in_use: false,
+      git: {
+        head_sha: "b2c3d4e5f60718293a4b5c6d7e8f9012345678901",
+        dirty: false,
+        changed_files: 0,
+        untracked_files: 0,
+        unmerged_commits: 2,
+        unmerged_subjects: ["feat: thêm API", "fix: sửa kiểm thử"],
+      },
+    },
+    {
+      worktree_id: "wt-mock-dirty",
+      path: "worktrees/wt-mock-dirty",
+      state: "leftover",
+      created_at_ms: 1_700_000_000_000,
+      age_ms: 9 * WT_DAY_MS,
+      exists: true,
+      size_bytes: 1_000_000,
+      size_partial: false,
+      target_skipped: false,
+      in_use: false,
+      git: {
+        head_sha: "c3d4e5f60718293a4b5c6d7e8f90123456789012",
+        dirty: true,
+        changed_files: 1,
+        untracked_files: 1,
+        unmerged_commits: 0,
+        unmerged_subjects: [],
+      },
+    },
+    {
+      worktree_id: "wt-mock-active",
+      path: "worktrees/wt-mock-active",
+      state: "leftover",
+      orch_run_id: "run-mock-1",
+      orch_dispatch_id: "disp-mock-2",
+      orch_task_id: "task-mock-2",
+      created_at_ms: 1_700_000_000_000,
+      age_ms: 8 * WT_DAY_MS,
+      exists: true,
+      size_bytes: 800_000,
+      size_partial: false,
+      target_skipped: false,
+      in_use: true,
+      git: {
+        head_sha: "d4e5f60718293a4b5c6d7e8f901234567890123",
+        dirty: false,
+        changed_files: 0,
+        untracked_files: 0,
+        unmerged_commits: 0,
+        unmerged_subjects: [],
+      },
+    },
+    {
+      worktree_id: "wt-mock-gone",
+      path: "worktrees/wt-mock-gone",
+      state: "discarded",
+      created_at_ms: 1_700_000_000_000,
+      age_ms: 15 * WT_DAY_MS,
+      exists: false,
+      size_bytes: 0,
+      size_partial: false,
+      target_skipped: false,
+      in_use: false,
+    },
+  ];
+  let mockWorktreePreview:
+    | { token: string; eligible: string[]; includeDirty: boolean }
+    | undefined;
+  let mockWorktreeCounter = 0;
+
   const handlers: {
     [M in Method]?: (
       params: MethodTypes[M]["params"],
@@ -2383,6 +2490,116 @@ export function createMockHost(): HostClient {
           )
           .map((message) => structuredClone(message)),
       };
+    },
+
+    "worktree/list": () => ({
+      worktrees: structuredClone(mockWorktrees),
+      generated_at_ms: Date.now(),
+    }),
+    "worktree/cleanup_preview": (params) => {
+      const days = params.older_than_days ?? 0;
+      const states: WorktreeState[] = params.states ?? ["leftover", "discarded"];
+      const includeDirty = params.include_dirty ?? false;
+      const entries: WorktreeCleanupEntry[] = [];
+      const eligibleIds: string[] = [];
+      let total = 0;
+      for (const item of mockWorktrees) {
+        if (!states.includes(item.state)) continue;
+        if (days > 0 && item.age_ms <= days * WT_DAY_MS) continue;
+        let keep: string | undefined;
+        if (item.in_use) keep = "in_use";
+        else if (item.exists && !item.git) keep = "git_unknown";
+        else if (item.exists && item.git && item.git.unmerged_commits > 0) {
+          keep = "unmerged_commits";
+        } else if (item.exists && item.git?.dirty && !includeDirty) keep = "dirty";
+        const eligible = keep === undefined;
+        if (eligible) {
+          eligibleIds.push(item.worktree_id);
+          total += item.size_bytes;
+        }
+        entries.push({
+          worktree_id: item.worktree_id,
+          path: item.path,
+          state: item.state,
+          age_ms: item.age_ms,
+          size_bytes: item.size_bytes,
+          size_partial: item.size_partial,
+          target_skipped: item.target_skipped,
+          exists: item.exists,
+          in_use: item.in_use,
+          ...(item.workspace_id ? { workspace_id: item.workspace_id } : {}),
+          ...(item.run_id ? { run_id: item.run_id } : {}),
+          ...(item.orch_run_id ? { orch_run_id: item.orch_run_id } : {}),
+          ...(item.orch_dispatch_id ? { orch_dispatch_id: item.orch_dispatch_id } : {}),
+          ...(item.orch_task_id ? { orch_task_id: item.orch_task_id } : {}),
+          ...(item.git ? { git: item.git } : {}),
+          eligible,
+          ...(keep ? { keep_reason: keep } : {}),
+        });
+      }
+      mockWorktreeCounter += 1;
+      const token = `wt-preview-${mockWorktreeCounter}`;
+      mockWorktreePreview = { token, eligible: eligibleIds, includeDirty };
+      return {
+        preview_token: token,
+        generated_at_ms: Date.now(),
+        rules: {
+          older_than_days: days,
+          states,
+          ...(params.workspace_id ? { workspace_id: params.workspace_id } : {}),
+          include_dirty: includeDirty,
+        },
+        entries,
+        eligible_ids: eligibleIds,
+        total_eligible_bytes: total,
+      };
+    },
+    "worktree/cleanup_apply": (params) => {
+      const preview = mockWorktreePreview;
+      if (!preview || preview.token !== params.preview_token) {
+        throw mockError("Phiên xem trước không hợp lệ", { code: "lifecycle_conflict" }, -32031);
+      }
+      if (
+        params.worktree_ids.length === 0 ||
+        params.worktree_ids.some((id) => !preview.eligible.includes(id))
+      ) {
+        throw mockError("Danh sách worktree không hợp lệ", { code: "invalid_params" });
+      }
+      mockWorktreePreview = undefined;
+      const deleted: string[] = [];
+      const kept: {
+        worktree_id: string;
+        reason: string;
+        head_sha?: string;
+        unmerged_commits?: number;
+        unmerged_subjects?: string[];
+      }[] = [];
+      for (const id of params.worktree_ids) {
+        const index = mockWorktrees.findIndex((item) => item.worktree_id === id);
+        if (index === -1) {
+          kept.push({ worktree_id: id, reason: "not_found" });
+          continue;
+        }
+        const item = mockWorktrees[index]!;
+        const git = item.git;
+        if (git && git.unmerged_commits > 0) {
+          kept.push({
+            worktree_id: id,
+            reason: "unmerged_commits",
+            head_sha: git.head_sha,
+            unmerged_commits: git.unmerged_commits,
+            unmerged_subjects: git.unmerged_subjects,
+          });
+          continue;
+        }
+        if (git?.dirty && !preview.includeDirty) {
+          kept.push({ worktree_id: id, reason: "dirty", head_sha: git.head_sha });
+          continue;
+        }
+        mockWorktrees.splice(index, 1);
+        deleted.push(id);
+      }
+      return { applied_at_ms: Date.now(), deleted, kept, failed: [] };
     },
 
     "host/status": () => ({

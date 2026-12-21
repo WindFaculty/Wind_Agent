@@ -195,7 +195,7 @@ worker_orch_tool!(
 worker_orch_tool!(
     OrchNote,
     "orch_note",
-    "Record passive progress on your task (up to 500 characters; an empty note clears it). Does not create a message and does not wake the coordinator.",
+    "Record passive progress on your task (up to 500 characters; an empty note clears it). Does not create a message and does not wake the coordinator. Prefix the note with `[status:todo]`, `[status:in-progress]`, `[status:in-review]` or `[status:completed]` to set the task card status; keep the prefix on later notes to keep the status.",
     OrchNoteParams,
     validate_note,
     note

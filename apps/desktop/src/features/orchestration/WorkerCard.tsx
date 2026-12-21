@@ -4,6 +4,7 @@ import { vi } from "../../i18n/vi";
 import type { HostClient } from "../../ipc/host";
 import { ModalDialog } from "../extensions/ModalDialog";
 import { managerTime } from "../manager/managerQuery";
+import { cardStatusLabel, cardStatusTone, parseCardStatus } from "./cardStatus";
 import { dispatchStateLabel, dispatchTone, workerStateLabel, workerTone } from "./labels";
 import {
   loadWorkerTokens,
@@ -70,6 +71,7 @@ export function WorkerCard({
 }: WorkerCardProps) {
   const strings = vi.orchestration;
   const worker = dispatch.worker;
+  const card = parseCardStatus(task.note);
   const actions = workerActions(dispatch, task.state, current);
   const [confirmAbandon, setConfirmAbandon] = useState(false);
   const [tokens, setTokens] = useState<TokenSummary>();
@@ -138,6 +140,19 @@ export function WorkerCard({
           <dt>{strings.depth(dispatch.depth)}</dt>
           <dd>{strings.attempt(task.attempt)}</dd>
         </div>
+        {card.status ? (
+          <div>
+            <dt>{strings.cardStatusLabel}</dt>
+            <dd>
+              <span
+                className={`orch-badge orch-badge-${cardStatusTone(card.status)} orch-card-status`}
+              >
+                {cardStatusLabel(card.status)}
+              </span>
+              {card.text ? <span className="muted"> · {card.text}</span> : null}
+            </dd>
+          </div>
+        ) : null}
         {dispatch.retry_of ? (
           <div>
             <dt>{strings.retryOf(dispatch.retry_of)}</dt>

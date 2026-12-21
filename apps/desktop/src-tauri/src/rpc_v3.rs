@@ -57,7 +57,8 @@ use windagent_protocol::{
         SkillsUpsertParams, SpecGetParams, SpecUpdateTaskParams, UsageCallsParams,
         UsageSummaryParams, WORKSPACE_UPDATE, WorkspaceCloseParams, WorkspaceGrantWriteParams,
         WorkspaceListParams, WorkspaceOpenParams, WorkspaceRevokeWriteParams,
-        WorkspaceSetStorageParams, read_frame, write_frame,
+        WorkspaceSetStorageParams, WorktreeCleanupApplyParams, WorktreeCleanupPreviewParams,
+        WorktreeListParams, read_frame, write_frame,
     },
 };
 
@@ -464,6 +465,11 @@ pub fn prepare_params(
         ClientMethod::OrchGateResolve => typed_params::<OrchGateResolveParams>(params),
         ClientMethod::OrchMessageReply => typed_params::<OrchMessageReplyParams>(params),
         ClientMethod::OrchMessageList => typed_params::<OrchMessageListParams>(params),
+        ClientMethod::WorktreeList => typed_params::<WorktreeListParams>(params),
+        ClientMethod::WorktreeCleanupPreview => {
+            typed_params::<WorktreeCleanupPreviewParams>(params)
+        }
+        ClientMethod::WorktreeCleanupApply => typed_params::<WorktreeCleanupApplyParams>(params),
     }
 }
 

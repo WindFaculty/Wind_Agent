@@ -1,6 +1,7 @@
 import { type KeyboardEvent, useId, useMemo } from "react";
 import type { OrchTask } from "../../generated/protocol";
 import { vi } from "../../i18n/vi";
+import { cardStatusLabel, cardStatusTone, parseCardStatus } from "./cardStatus";
 import {
   DAG_NODE_HEIGHT,
   DAG_NODE_WIDTH,
@@ -107,6 +108,7 @@ export function TaskGraph({
         {layout.nodes.map((node) => {
           const task = node.task;
           const tone = taskTone(task.state);
+          const card = parseCardStatus(task.note);
           const selected = task.id === selectedTaskId;
           const label = vi.orchestration.taskLabel(
             task.title,
@@ -135,11 +137,18 @@ export function TaskGraph({
               <strong className="orch-node-title">{task.title}</strong>
               <span className="orch-node-meta">
                 <span className={`orch-badge orch-badge-${tone}`}>{taskStateLabel(task.state)}</span>
+                {card.status ? (
+                  <span
+                    className={`orch-badge orch-badge-${cardStatusTone(card.status)} orch-card-status`}
+                  >
+                    {cardStatusLabel(card.status)}
+                  </span>
+                ) : null}
                 {task.attempt > 0 ? (
                   <span className="orch-meta">{vi.orchestration.attempt(task.attempt)}</span>
                 ) : null}
               </span>
-              {task.note ? <span className="orch-note">{task.note}</span> : null}
+              {card.text ? <span className="orch-note">{card.text}</span> : null}
             </button>
           );
         })}

@@ -2496,7 +2496,10 @@
         "orch/worker.abandon",
         "orch/gate.resolve",
         "orch/message.reply",
-        "orch/message.list"
+        "orch/message.list",
+        "worktree/list",
+        "worktree/cleanup_preview",
+        "worktree/cleanup_apply"
       ],
       "type": "string"
     },
@@ -13575,6 +13578,420 @@
         "workspace_id",
         "seq",
         "update"
+      ],
+      "type": "object"
+    },
+    "WorktreeCleanupApplyParams": {
+      "additionalProperties": false,
+      "properties": {
+        "preview_token": {
+          "type": "string"
+        },
+        "worktree_ids": {
+          "description": "Must be a non-empty subset of the preview's `eligible_ids`.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "preview_token",
+        "worktree_ids"
+      ],
+      "type": "object"
+    },
+    "WorktreeCleanupApplyResult": {
+      "additionalProperties": false,
+      "properties": {
+        "applied_at_ms": {
+          "$ref": "#/$defs/SafeU64"
+        },
+        "deleted": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "failed": {
+          "items": {
+            "$ref": "#/$defs/WorktreeFailedEntry"
+          },
+          "type": "array"
+        },
+        "kept": {
+          "items": {
+            "$ref": "#/$defs/WorktreeKeptEntry"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "applied_at_ms",
+        "deleted",
+        "kept",
+        "failed"
+      ],
+      "type": "object"
+    },
+    "WorktreeCleanupEntry": {
+      "additionalProperties": false,
+      "properties": {
+        "age_ms": {
+          "$ref": "#/$defs/SafeU64"
+        },
+        "eligible": {
+          "type": "boolean"
+        },
+        "exists": {
+          "type": "boolean"
+        },
+        "git": {
+          "$ref": "#/$defs/WorktreeGitState"
+        },
+        "in_use": {
+          "type": "boolean"
+        },
+        "keep_reason": {
+          "description": "Why a rule-matched worktree is kept: `in_use`, `active_state`,\n`unmerged_commits`, `dirty` or `git_unknown`.",
+          "type": "string"
+        },
+        "orch_dispatch_id": {
+          "type": "string"
+        },
+        "orch_run_id": {
+          "type": "string"
+        },
+        "orch_task_id": {
+          "type": "string"
+        },
+        "path": {
+          "type": "string"
+        },
+        "run_id": {
+          "type": "string"
+        },
+        "size_bytes": {
+          "$ref": "#/$defs/SafeU64"
+        },
+        "size_partial": {
+          "type": "boolean"
+        },
+        "state": {
+          "$ref": "#/$defs/WorktreeState"
+        },
+        "target_skipped": {
+          "type": "boolean"
+        },
+        "workspace_id": {
+          "type": "string"
+        },
+        "worktree_id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "worktree_id",
+        "path",
+        "state",
+        "age_ms",
+        "size_bytes",
+        "size_partial",
+        "target_skipped",
+        "exists",
+        "in_use",
+        "eligible"
+      ],
+      "type": "object"
+    },
+    "WorktreeCleanupPreviewParams": {
+      "additionalProperties": false,
+      "properties": {
+        "include_dirty": {
+          "description": "Dirty worktrees are kept unless this is explicitly `true` (default false).",
+          "type": "boolean"
+        },
+        "older_than_days": {
+          "description": "Only worktrees older than this many days (`0` = no age filter).",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "states": {
+          "description": "Registry states to consider; defaults to `[\"leftover\", \"discarded\"]`.",
+          "items": {
+            "$ref": "#/$defs/WorktreeState"
+          },
+          "type": "array"
+        },
+        "workspace_id": {
+          "type": "string"
+        }
+      },
+      "type": "object"
+    },
+    "WorktreeCleanupPreviewResult": {
+      "additionalProperties": false,
+      "properties": {
+        "eligible_ids": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "entries": {
+          "items": {
+            "$ref": "#/$defs/WorktreeCleanupEntry"
+          },
+          "type": "array"
+        },
+        "generated_at_ms": {
+          "$ref": "#/$defs/SafeU64"
+        },
+        "preview_token": {
+          "type": "string"
+        },
+        "rules": {
+          "$ref": "#/$defs/WorktreeCleanupRules"
+        },
+        "total_eligible_bytes": {
+          "$ref": "#/$defs/SafeU64"
+        }
+      },
+      "required": [
+        "preview_token",
+        "generated_at_ms",
+        "rules",
+        "entries",
+        "eligible_ids",
+        "total_eligible_bytes"
+      ],
+      "type": "object"
+    },
+    "WorktreeCleanupRules": {
+      "additionalProperties": false,
+      "properties": {
+        "include_dirty": {
+          "type": "boolean"
+        },
+        "older_than_days": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "states": {
+          "items": {
+            "$ref": "#/$defs/WorktreeState"
+          },
+          "type": "array"
+        },
+        "workspace_id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "older_than_days",
+        "states",
+        "include_dirty"
+      ],
+      "type": "object"
+    },
+    "WorktreeFailedEntry": {
+      "additionalProperties": false,
+      "properties": {
+        "error": {
+          "type": "string"
+        },
+        "worktree_id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "worktree_id",
+        "error"
+      ],
+      "type": "object"
+    },
+    "WorktreeGitState": {
+      "additionalProperties": false,
+      "description": "Git facts of one existing worktree directory.",
+      "properties": {
+        "branch": {
+          "description": "Current branch; absent when HEAD is detached (PH08/PH16 worktrees).",
+          "type": "string"
+        },
+        "changed_files": {
+          "$ref": "#/$defs/SafeU64"
+        },
+        "dirty": {
+          "type": "boolean"
+        },
+        "head_sha": {
+          "type": "string"
+        },
+        "unmerged_commits": {
+          "$ref": "#/$defs/SafeU64",
+          "description": "Commits reachable from the worktree HEAD but not from the main checkout HEAD."
+        },
+        "unmerged_subjects": {
+          "default": [],
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "untracked_files": {
+          "$ref": "#/$defs/SafeU64"
+        }
+      },
+      "required": [
+        "head_sha",
+        "dirty",
+        "changed_files",
+        "untracked_files",
+        "unmerged_commits"
+      ],
+      "type": "object"
+    },
+    "WorktreeKeptEntry": {
+      "additionalProperties": false,
+      "properties": {
+        "branch": {
+          "type": "string"
+        },
+        "detail": {
+          "type": "string"
+        },
+        "head_sha": {
+          "type": "string"
+        },
+        "reason": {
+          "description": "`unmerged_commits`, `dirty`, `in_use`, `active_state`, `git_unknown` or `not_found`.",
+          "type": "string"
+        },
+        "unmerged_commits": {
+          "$ref": "#/$defs/SafeU64"
+        },
+        "unmerged_subjects": {
+          "default": [],
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "worktree_id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "worktree_id",
+        "reason"
+      ],
+      "type": "object"
+    },
+    "WorktreeListEntry": {
+      "additionalProperties": false,
+      "properties": {
+        "age_ms": {
+          "$ref": "#/$defs/SafeU64",
+          "description": "Age from the registry `created_at_ms`."
+        },
+        "changeset_id": {
+          "type": "string"
+        },
+        "created_at_ms": {
+          "$ref": "#/$defs/SafeU64"
+        },
+        "exists": {
+          "type": "boolean"
+        },
+        "finished_at_ms": {
+          "$ref": "#/$defs/SafeU64"
+        },
+        "git": {
+          "$ref": "#/$defs/WorktreeGitState"
+        },
+        "in_use": {
+          "description": "A background run or orchestration worker still uses this worktree.",
+          "type": "boolean"
+        },
+        "orch_dispatch_id": {
+          "type": "string"
+        },
+        "orch_run_id": {
+          "description": "Orchestration source (latest dispatch whose worker used this worktree).",
+          "type": "string"
+        },
+        "orch_task_id": {
+          "type": "string"
+        },
+        "path": {
+          "type": "string"
+        },
+        "run_id": {
+          "description": "Background run that owns the worktree, when any.",
+          "type": "string"
+        },
+        "size_bytes": {
+          "$ref": "#/$defs/SafeU64"
+        },
+        "size_partial": {
+          "description": "True when the size walk hit its entry/time cap.",
+          "type": "boolean"
+        },
+        "state": {
+          "$ref": "#/$defs/WorktreeState"
+        },
+        "target_skipped": {
+          "description": "True when the top-level `target/` directory was excluded from the size.",
+          "type": "boolean"
+        },
+        "workspace_id": {
+          "type": "string"
+        },
+        "worktree_id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "worktree_id",
+        "path",
+        "state",
+        "created_at_ms",
+        "age_ms",
+        "exists",
+        "size_bytes",
+        "size_partial",
+        "target_skipped",
+        "in_use"
+      ],
+      "type": "object"
+    },
+    "WorktreeListParams": {
+      "additionalProperties": false,
+      "properties": {
+        "workspace_id": {
+          "type": "string"
+        }
+      },
+      "type": "object"
+    },
+    "WorktreeListResult": {
+      "additionalProperties": false,
+      "properties": {
+        "generated_at_ms": {
+          "$ref": "#/$defs/SafeU64"
+        },
+        "worktrees": {
+          "items": {
+            "$ref": "#/$defs/WorktreeListEntry"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "worktrees",
+        "generated_at_ms"
       ],
       "type": "object"
     },

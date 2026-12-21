@@ -14,6 +14,7 @@ import { vi } from "../../i18n/vi";
 import { RpcCallError, type Method, type MethodTypes } from "../../ipc/client";
 import type { HostClient } from "../../ipc/host";
 import { useOrchestrationStore } from "../../state/orchestrationStore";
+import { cardStatusLabel, parseCardStatus } from "./cardStatus";
 import { layoutDag } from "./dagLayout";
 import {
   actionNeedsResync,
@@ -387,4 +388,63 @@ test("OrchestrationSection stays hidden by default; the Run list renders accessi
   expect(renderList(undefined, false)).toContain(vi.common.loading);
 
   useOrchestrationStore.getState().reset();
+});
+
+test("card status prefix renders a chip and hides the raw prefix from notes", () => {
+  const tasks = [
+    task("task-1", "dispatched", { note: "[status:in-review] chờ duyệt" }),
+    task("task-2", "ready", { note: "ghi chú thường" }),
+    task("task-3", "ready", { note: "[status:completed]" }),
+  ];
+  const markup = renderToStaticMarkup(<TaskGraph tasks={tasks} onSelect={noop} />);
+  expect(markup).toContain(vi.orchestration.cardStatus["in-review"]);
+  expect(markup).toContain("chờ duyệt");
+  expect(markup).not.toContain("[status:in-review]");
+  expect(markup).toContain("ghi chú thường");
+  expect(markup).toContain(vi.orchestration.cardStatus.completed);
+
+  const card = renderToStaticMarkup(
+    <WorkerCard
+      dispatch={dispatch("disp-1", "task-1", "dispatched", "ready")}
+      task={tasks[0]!}
+      current
+      host={host}
+      busy={false}
+      onAction={noop}
+      onTranscript={noop}
+      onChangeSet={noop}
+    />,
+  );
+  expect(card).toContain(strings.cardStatusLabel);
+  expect(card).toContain(vi.orchestration.cardStatus["in-review"]);
+  expect(card).toContain("chờ duyệt");
+  expect(card).not.toContain("[status:in-review]");
+
+  // Plain notes keep no card status chip.
+  const plainCard = renderToStaticMarkup(
+    <WorkerCard
+      dispatch={dispatch("disp-2", "task-2", "dispatched", "ready")}
+      task={tasks[1]!}
+      current
+      host={host}
+      busy={false}
+      onAction={noop}
+      onTranscript={noop}
+      onChangeSet={noop}
+    />,
+  );
+  expect(plainCard).not.toContain(strings.cardStatusLabel);
+  expect(plainCard).not.toContain("[status:");
+});
+
+test("parseCardStatus splits valid prefixes and leaves plain notes untouched", () => {
+  expect(parseCardStatus("[status:in-progress] đang làm")).toEqual({
+    status: "in-progress",
+    text: "đang làm",
+  });
+  expect(parseCardStatus("[status:todo]")).toEqual({ status: "todo", text: "" });
+  expect(parseCardStatus("[status:bogus] x")).toEqual({ text: "[status:bogus] x" });
+  expect(parseCardStatus("ghi chú")).toEqual({ text: "ghi chú" });
+  expect(parseCardStatus(undefined)).toEqual({ text: "" });
+  expect(cardStatusLabel("completed")).toBe(vi.orchestration.cardStatus.completed);
 });

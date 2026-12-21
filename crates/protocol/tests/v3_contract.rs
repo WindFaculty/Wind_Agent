@@ -2461,3 +2461,64 @@ fn review_note_rpcs_round_trip_and_are_registered() {
     }
     assert_eq!(REVIEW_NOTE_ADD, "review/note.add");
 }
+
+#[test]
+fn worktree_cleanup_methods_and_schema_definitions_are_registered() {
+    let schema: Value = serde_json::from_str(SCHEMA).expect("schema is JSON");
+    for definition in [
+        "WorktreeListParams",
+        "WorktreeListResult",
+        "WorktreeListEntry",
+        "WorktreeGitState",
+        "WorktreeCleanupPreviewParams",
+        "WorktreeCleanupRules",
+        "WorktreeCleanupEntry",
+        "WorktreeCleanupPreviewResult",
+        "WorktreeCleanupApplyParams",
+        "WorktreeCleanupApplyResult",
+        "WorktreeKeptEntry",
+        "WorktreeFailedEntry",
+    ] {
+        assert!(
+            schema["$defs"][definition].is_object(),
+            "missing definition {definition}"
+        );
+    }
+    let method_schema = validator("ClientMethod");
+    for (method, name) in [
+        (ClientMethod::WorktreeList, WORKTREE_LIST),
+        (
+            ClientMethod::WorktreeCleanupPreview,
+            WORKTREE_CLEANUP_PREVIEW,
+        ),
+        (ClientMethod::WorktreeCleanupApply, WORKTREE_CLEANUP_APPLY),
+    ] {
+        assert_eq!(method.as_str(), name);
+        assert_eq!(method.capability(), "runs");
+        assert_eq!(capability_for(method), "runs");
+        assert_eq!(
+            serde_json::to_value(method).expect("serializes"),
+            json!(name)
+        );
+        assert!(method_schema.is_valid(&json!(name)));
+    }
+    // Preview params accept the optional rule fields and reject unknown ones.
+    let params: WorktreeCleanupPreviewParams = serde_json::from_value(json!({
+        "older_than_days": 7,
+        "states": ["leftover", "discarded"],
+        "include_dirty": true
+    }))
+    .expect("preview params");
+    assert_eq!(params.older_than_days, Some(7));
+    assert_eq!(
+        params.states,
+        Some(vec![WorktreeState::Leftover, WorktreeState::Discarded])
+    );
+    assert_eq!(params.include_dirty, Some(true));
+    assert!(serde_json::from_value::<WorktreeCleanupPreviewParams>(json!({ "bogus": 1 })).is_err());
+    let empty: WorktreeCleanupPreviewParams =
+        serde_json::from_value(json!({})).expect("empty preview params");
+    assert_eq!(empty.older_than_days, None);
+    assert_eq!(empty.states, None);
+    assert_eq!(empty.include_dirty, None);
+}

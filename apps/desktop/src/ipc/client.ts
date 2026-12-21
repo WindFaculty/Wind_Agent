@@ -362,6 +362,12 @@ import type {
   WorkspaceSetStorageParams,
   WorkspaceSetStorageResult,
   WorkspaceUpdateNotification,
+  WorktreeCleanupApplyParams,
+  WorktreeCleanupApplyResult,
+  WorktreeCleanupPreviewParams,
+  WorktreeCleanupPreviewResult,
+  WorktreeListParams,
+  WorktreeListResult,
 } from "../generated/protocol";
 
 /** Error object returned by the `rpc_call` bridge command. */
@@ -680,6 +686,15 @@ export interface MethodTypes {
   "orch/gate.resolve": { params: OrchGateResolveParams; result: OrchGateResolveResult };
   "orch/message.reply": { params: OrchMessageReplyParams; result: OrchMessageReplyResult };
   "orch/message.list": { params: OrchMessageListParams; result: OrchMessageListResult };
+  "worktree/list": { params: WorktreeListParams; result: WorktreeListResult };
+  "worktree/cleanup_preview": {
+    params: WorktreeCleanupPreviewParams;
+    result: WorktreeCleanupPreviewResult;
+  };
+  "worktree/cleanup_apply": {
+    params: WorktreeCleanupApplyParams;
+    result: WorktreeCleanupApplyResult;
+  };
   "assistant/status": { params: AssistantStatusParams; result: AssistantStatusResult };
   "assistant/list_sources": {
     params: AssistantListSourcesParams;

@@ -558,6 +558,21 @@ fn set_task_note_tx(
             "progress note exceeds {MAX_NOTE_CHARS} characters"
         )));
     }
+    // PH17 card status: a leading `[status:<state>]` prefix is validated here
+    // and stored verbatim inside the note (no separate column/protocol field).
+    if let Some(rest) = note.strip_prefix("[status:") {
+        let Some(end) = rest.find(']') else {
+            return Err(MailboxError::invalid_params(
+                "card status prefix must be [status:<state>]",
+            ));
+        };
+        let value = &rest[..end];
+        if !matches!(value, "todo" | "in-progress" | "in-review" | "completed") {
+            return Err(MailboxError::invalid_params(format!(
+                "unknown card status {value:?}; use todo, in-progress, in-review or completed"
+            )));
+        }
+    }
     let tx = conn.unchecked_transaction()?;
     let Some(mut task) = fetch_orch_task(&tx, task_id)? else {
         return Err(MailboxError::not_found(format!("task {task_id} not found")));
@@ -1339,6 +1354,18 @@ mod tests {
 
         let cleared = set_task_note(&store, &task.id, "", SafeU64::new(3_000)).unwrap();
         assert_eq!(cleared.note, None);
+        // PH17 card status prefix is validated and stored verbatim in the note.
+        for status in ["todo", "in-progress", "in-review", "completed"] {
+            let prefixed = format!("[status:{status}] đang làm");
+            let updated = set_task_note(&store, &task.id, &prefixed, SafeU64::new(3_100)).unwrap();
+            assert_eq!(updated.note.as_deref(), Some(prefixed.as_str()));
+        }
+        for bad in ["[status:bogus] x", "[status:in_progress] x", "[status:todo"] {
+            let error = set_task_note(&store, &task.id, bad, SafeU64::new(3_200)).unwrap_err();
+            assert_eq!(error.code(), &ErrorCode::InvalidParams, "{bad}");
+        }
+        let stored = store.get_orch_task(&task.id).unwrap().unwrap();
+        assert_eq!(stored.note.as_deref(), Some("[status:completed] đang làm"));
         let error = set_task_note(
             &store,
             &OrchTaskId::from("task_missing"),

@@ -7,6 +7,7 @@ import { useOrchestrationStore } from "../../state/orchestrationStore";
 import { useUiStore } from "../../state/uiStore";
 import { ModalDialog } from "../extensions/ModalDialog";
 import { managerTime } from "../manager/managerQuery";
+import { cardStatusLabel, cardStatusTone, parseCardStatus } from "./cardStatus";
 import { sortTasks } from "./dagLayout";
 import {
   runStateLabel,
@@ -70,6 +71,7 @@ export function OrchestrationRunDialog({
   }, [detail, selectedTaskId, tasks]);
 
   const selectedTask = detail && selectedTaskId ? detail.tasks[selectedTaskId] : undefined;
+  const selectedCard = parseCardStatus(selectedTask?.note);
   const taskDispatches = useMemo(
     () =>
       detail && selectedTaskId
@@ -255,7 +257,15 @@ export function OrchestrationRunDialog({
                 ) : null}
                 <p>
                   <span className="muted">{strings.note}: </span>
-                  {selectedTask.note ?? strings.noNote}
+                  {selectedCard.status ? (
+                    <span
+                      className={`orch-badge orch-badge-${cardStatusTone(selectedCard.status)} orch-card-status`}
+                    >
+                      {cardStatusLabel(selectedCard.status)}
+                    </span>
+                  ) : null}
+                  {selectedCard.status && selectedCard.text ? " · " : null}
+                  {selectedCard.text || (selectedCard.status ? null : strings.noNote)}
                 </p>
                 {selectedTask.result ? (
                   <p>

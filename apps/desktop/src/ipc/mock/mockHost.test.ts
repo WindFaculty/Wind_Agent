@@ -317,3 +317,53 @@ test("mock Ollama pull streams progress and adds the model to the catalogue", as
   const pulled = models.models.find((model) => model.model_id === "llama3.2:1b");
   expect(pulled?.local).toBe(true);
 });
+
+test("mock host serves worktree list, preview and guarded cleanup apply", async () => {
+  const host = createMockHost();
+  const listed = await host.call("worktree/list", {});
+  expect(listed.worktrees.map((item) => item.worktree_id)).toEqual([
+    "wt-mock-clean",
+    "wt-mock-ahead",
+    "wt-mock-dirty",
+    "wt-mock-active",
+    "wt-mock-gone",
+  ]);
+  const preview = await host.call("worktree/cleanup_preview", { older_than_days: 7 });
+  expect(preview.eligible_ids).toEqual(["wt-mock-clean", "wt-mock-gone"]);
+  const byId = (id: string) => preview.entries.find((item) => item.worktree_id === id);
+  expect(byId("wt-mock-ahead")?.keep_reason).toBe("unmerged_commits");
+  expect(byId("wt-mock-dirty")?.keep_reason).toBe("dirty");
+  expect(byId("wt-mock-active")?.keep_reason).toBe("in_use");
+
+  const withDirty = await host.call("worktree/cleanup_preview", {
+    older_than_days: 7,
+    include_dirty: true,
+  });
+  expect(withDirty.eligible_ids).toEqual(["wt-mock-clean", "wt-mock-dirty", "wt-mock-gone"]);
+  await expect(
+    host.call("worktree/cleanup_apply", {
+      preview_token: "nope",
+      worktree_ids: ["wt-mock-clean"],
+    }),
+  ).rejects.toMatchObject({ data: { code: "lifecycle_conflict" } });
+  await expect(
+    host.call("worktree/cleanup_apply", {
+      preview_token: withDirty.preview_token,
+      worktree_ids: ["wt-mock-ahead"],
+    }),
+  ).rejects.toMatchObject({ data: { code: "invalid_params" } });
+  const applied = await host.call("worktree/cleanup_apply", {
+    preview_token: withDirty.preview_token,
+    worktree_ids: ["wt-mock-clean", "wt-mock-dirty"],
+  });
+  expect(applied.deleted).toEqual(["wt-mock-clean", "wt-mock-dirty"]);
+  expect(applied.kept).toEqual([]);
+  await expect(
+    host.call("worktree/cleanup_apply", {
+      preview_token: withDirty.preview_token,
+      worktree_ids: ["wt-mock-clean"],
+    }),
+  ).rejects.toMatchObject({ data: { code: "lifecycle_conflict" } });
+  const after = await host.call("worktree/list", {});
+  expect(after.worktrees.some((item) => item.worktree_id === "wt-mock-clean")).toBe(false);
+});

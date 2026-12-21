@@ -23,7 +23,9 @@ use windagent_protocol::v3::{
     SCHEDULE_LIST, SCHEDULE_PAUSE, SCHEDULE_REMOVE, SCHEDULE_RUN_NOW, SCHEDULE_UPSERT,
     ScheduleListParams, ScheduleListResult, SchedulePauseParams, SchedulePauseResult,
     ScheduleRemoveParams, ScheduleRemoveResult, ScheduleRunNowParams, ScheduleRunNowResult,
-    ScheduleUpsertParams, ScheduleUpsertResult, TaskState,
+    ScheduleUpsertParams, ScheduleUpsertResult, TaskState, WORKTREE_CLEANUP_APPLY,
+    WORKTREE_CLEANUP_PREVIEW, WORKTREE_LIST, WorktreeCleanupApplyParams,
+    WorktreeCleanupPreviewParams, WorktreeListParams,
 };
 
 use super::{HandlerResult, HostContext, parse, to_value, validate_model};
@@ -82,6 +84,33 @@ pub(crate) fn register_runs(router: &mut Router) {
     router.register(MANAGER_SUMMARY, "runs", |ctx, params| {
         Box::pin(manager_summary(ctx, params))
     });
+    router.register(WORKTREE_LIST, "runs", |ctx, params| {
+        Box::pin(worktree_list(ctx, params))
+    });
+    router.register(WORKTREE_CLEANUP_PREVIEW, "runs", |ctx, params| {
+        Box::pin(worktree_cleanup_preview(ctx, params))
+    });
+    router.register(WORKTREE_CLEANUP_APPLY, "runs", |ctx, params| {
+        Box::pin(worktree_cleanup_apply(ctx, params))
+    });
+}
+
+async fn worktree_list(ctx: Arc<HostContext>, params: Value) -> HandlerResult {
+    let params: WorktreeListParams = parse(params)?;
+    let result = crate::worktree_cleanup::list_worktrees(ctx.state(), params).await?;
+    to_value(result)
+}
+
+async fn worktree_cleanup_preview(ctx: Arc<HostContext>, params: Value) -> HandlerResult {
+    let params: WorktreeCleanupPreviewParams = parse(params)?;
+    let result = crate::worktree_cleanup::preview_cleanup(ctx.state(), params).await?;
+    to_value(result)
+}
+
+async fn worktree_cleanup_apply(ctx: Arc<HostContext>, params: Value) -> HandlerResult {
+    let params: WorktreeCleanupApplyParams = parse(params)?;
+    let result = crate::worktree_cleanup::apply_cleanup(ctx.state(), params).await?;
+    to_value(result)
 }
 
 pub(crate) fn register_acp(router: &mut Router) {

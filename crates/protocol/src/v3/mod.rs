@@ -34,6 +34,7 @@ pub mod skills;
 pub mod usage;
 pub mod vm;
 pub mod workspace;
+pub mod worktree;
 
 pub use agent_vm::*;
 pub use assistant::*;
@@ -64,6 +65,7 @@ pub use skills::*;
 pub use usage::*;
 pub use vm::*;
 pub use workspace::*;
+pub use worktree::*;
 
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -433,6 +435,12 @@ pub enum ClientMethod {
     OrchMessageReply,
     #[serde(rename = "orch/message.list")]
     OrchMessageList,
+    #[serde(rename = "worktree/list")]
+    WorktreeList,
+    #[serde(rename = "worktree/cleanup_preview")]
+    WorktreeCleanupPreview,
+    #[serde(rename = "worktree/cleanup_apply")]
+    WorktreeCleanupApply,
 }
 
 impl ClientMethod {
@@ -540,6 +548,9 @@ impl ClientMethod {
             Self::ApprovalsDecide => APPROVALS_DECIDE,
             Self::BackgroundSetEnabled => BACKGROUND_SET_ENABLED,
             Self::ManagerSummary => MANAGER_SUMMARY,
+            Self::WorktreeList => WORKTREE_LIST,
+            Self::WorktreeCleanupPreview => WORKTREE_CLEANUP_PREVIEW,
+            Self::WorktreeCleanupApply => WORKTREE_CLEANUP_APPLY,
             Self::AcpRegistry => ACP_REGISTRY,
             Self::AcpAgentsList => ACP_AGENTS_LIST,
             Self::AcpAgentsProbe => ACP_AGENTS_PROBE,
@@ -733,6 +744,9 @@ pub const fn capability_for(method: ClientMethod) -> &'static str {
         | ClientMethod::ApprovalsDecide
         | ClientMethod::BackgroundSetEnabled
         | ClientMethod::ManagerSummary
+        | ClientMethod::WorktreeList
+        | ClientMethod::WorktreeCleanupPreview
+        | ClientMethod::WorktreeCleanupApply
         | ClientMethod::CompanyStart
         | ClientMethod::CompanyOrgGet
         | ClientMethod::CompanyTaskList
@@ -924,6 +938,9 @@ mod tests {
             ClientMethod::ApprovalsDecide,
             ClientMethod::BackgroundSetEnabled,
             ClientMethod::ManagerSummary,
+            ClientMethod::WorktreeList,
+            ClientMethod::WorktreeCleanupPreview,
+            ClientMethod::WorktreeCleanupApply,
             ClientMethod::AcpRegistry,
             ClientMethod::AcpAgentsList,
             ClientMethod::AcpAgentsProbe,
@@ -1020,6 +1037,6 @@ mod tests {
                 method.as_str()
             );
         }
-        assert_eq!(names.len(), 181);
+        assert_eq!(names.len(), 184);
     }
 }

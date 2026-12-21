@@ -424,7 +424,10 @@ export type ClientMethod =
   | "orch/worker.abandon"
   | "orch/gate.resolve"
   | "orch/message.reply"
-  | "orch/message.list";
+  | "orch/message.list"
+  | "worktree/list"
+  | "worktree/cleanup_preview"
+  | "worktree/cleanup_apply";
 /**
  * Nơi một phiên thực thi công cụ chạy lệnh của agent.
  *
@@ -6528,4 +6531,195 @@ export interface WorkspaceUpdateNotification {
   seq: SafeU64;
   update: WorkspaceUpdate;
   workspace_id: string;
+}
+/**
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "WorktreeCleanupApplyParams".
+ */
+export interface WorktreeCleanupApplyParams {
+  preview_token: string;
+  /**
+   * Must be a non-empty subset of the preview's `eligible_ids`.
+   */
+  worktree_ids: string[];
+}
+/**
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "WorktreeCleanupApplyResult".
+ */
+export interface WorktreeCleanupApplyResult {
+  applied_at_ms: SafeU64;
+  deleted: string[];
+  failed: WorktreeFailedEntry[];
+  kept: WorktreeKeptEntry[];
+}
+/**
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "WorktreeFailedEntry".
+ */
+export interface WorktreeFailedEntry {
+  error: string;
+  worktree_id: string;
+}
+/**
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "WorktreeKeptEntry".
+ */
+export interface WorktreeKeptEntry {
+  branch?: string;
+  detail?: string;
+  head_sha?: string;
+  /**
+   * `unmerged_commits`, `dirty`, `in_use`, `active_state`, `git_unknown` or `not_found`.
+   */
+  reason: string;
+  unmerged_commits?: SafeU64;
+  unmerged_subjects?: string[];
+  worktree_id: string;
+}
+/**
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "WorktreeCleanupEntry".
+ */
+export interface WorktreeCleanupEntry {
+  age_ms: SafeU64;
+  eligible: boolean;
+  exists: boolean;
+  git?: WorktreeGitState;
+  in_use: boolean;
+  /**
+   * Why a rule-matched worktree is kept: `in_use`, `active_state`,
+   * `unmerged_commits`, `dirty` or `git_unknown`.
+   */
+  keep_reason?: string;
+  orch_dispatch_id?: string;
+  orch_run_id?: string;
+  orch_task_id?: string;
+  path: string;
+  run_id?: string;
+  size_bytes: SafeU64;
+  size_partial: boolean;
+  state: WorktreeState;
+  target_skipped: boolean;
+  workspace_id?: string;
+  worktree_id: string;
+}
+/**
+ * Git facts of one existing worktree directory.
+ *
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "WorktreeGitState".
+ */
+export interface WorktreeGitState {
+  /**
+   * Current branch; absent when HEAD is detached (PH08/PH16 worktrees).
+   */
+  branch?: string;
+  changed_files: SafeU64;
+  dirty: boolean;
+  head_sha: string;
+  /**
+   * Commits reachable from the worktree HEAD but not from the main checkout HEAD.
+   */
+  unmerged_commits: number;
+  unmerged_subjects?: string[];
+  untracked_files: SafeU64;
+}
+/**
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "WorktreeCleanupPreviewParams".
+ */
+export interface WorktreeCleanupPreviewParams {
+  /**
+   * Dirty worktrees are kept unless this is explicitly `true` (default false).
+   */
+  include_dirty?: boolean;
+  /**
+   * Only worktrees older than this many days (`0` = no age filter).
+   */
+  older_than_days?: number;
+  /**
+   * Registry states to consider; defaults to `["leftover", "discarded"]`.
+   */
+  states?: WorktreeState[];
+  workspace_id?: string;
+}
+/**
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "WorktreeCleanupPreviewResult".
+ */
+export interface WorktreeCleanupPreviewResult {
+  eligible_ids: string[];
+  entries: WorktreeCleanupEntry[];
+  generated_at_ms: SafeU64;
+  preview_token: string;
+  rules: WorktreeCleanupRules;
+  total_eligible_bytes: SafeU64;
+}
+/**
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "WorktreeCleanupRules".
+ */
+export interface WorktreeCleanupRules {
+  include_dirty: boolean;
+  older_than_days: number;
+  states: WorktreeState[];
+  workspace_id?: string;
+}
+/**
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "WorktreeListEntry".
+ */
+export interface WorktreeListEntry {
+  /**
+   * Age from the registry `created_at_ms`.
+   */
+  age_ms: number;
+  changeset_id?: string;
+  created_at_ms: SafeU64;
+  exists: boolean;
+  finished_at_ms?: SafeU64;
+  git?: WorktreeGitState;
+  /**
+   * A background run or orchestration worker still uses this worktree.
+   */
+  in_use: boolean;
+  orch_dispatch_id?: string;
+  /**
+   * Orchestration source (latest dispatch whose worker used this worktree).
+   */
+  orch_run_id?: string;
+  orch_task_id?: string;
+  path: string;
+  /**
+   * Background run that owns the worktree, when any.
+   */
+  run_id?: string;
+  size_bytes: SafeU64;
+  /**
+   * True when the size walk hit its entry/time cap.
+   */
+  size_partial: boolean;
+  state: WorktreeState;
+  /**
+   * True when the top-level `target/` directory was excluded from the size.
+   */
+  target_skipped: boolean;
+  workspace_id?: string;
+  worktree_id: string;
+}
+/**
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "WorktreeListParams".
+ */
+export interface WorktreeListParams {
+  workspace_id?: string;
+}
+/**
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "WorktreeListResult".
+ */
+export interface WorktreeListResult {
+  generated_at_ms: SafeU64;
+  worktrees: WorktreeListEntry[];
 }

@@ -1279,3 +1279,105 @@
 .attention-decision .attention-body {
   margin-block: var(--space-1);
 }
+
+/* Worktree registry and guarded cleanup (PH17). */
+.wt-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+}
+.wt-rules {
+  display: grid;
+  gap: var(--space-1);
+  margin-block: var(--space-2);
+  padding: var(--space-2);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--panel-alt);
+}
+.wt-rules h4 {
+  margin: 0;
+}
+.wt-field {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+.wt-field input {
+  width: 6rem;
+  padding: var(--space-1);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--panel);
+  color: var(--text);
+  font: inherit;
+}
+.wt-states {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  border: 0;
+  padding: 0;
+  margin: 0;
+}
+.wt-states legend {
+  font-size: var(--font-12);
+  color: var(--text-muted);
+}
+.wt-states label,
+.wt-dirty-option {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  font-size: var(--font-12);
+}
+.wt-states input,
+.wt-dirty-option input {
+  width: auto;
+}
+.wt-row {
+  display: grid;
+  gap: 2px;
+}
+.wt-row-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-1);
+}
+.wt-path {
+  overflow-wrap: anywhere;
+  font-size: var(--font-12);
+}
+.wt-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-1) var(--space-2);
+  margin: 0;
+  font-size: var(--font-12);
+}
+.wt-dialog {
+  width: min(96vw, 72rem);
+  max-width: 96vw;
+}
+.wt-dialog-body {
+  display: grid;
+  gap: var(--space-2);
+  min-width: 0;
+}
+.wt-list {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+  display: grid;
+  gap: var(--space-1);
+}
+.wt-item {
+  display: grid;
+  gap: 2px;
+  padding: var(--space-1);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+}

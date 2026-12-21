@@ -9,6 +9,7 @@ import { ModalDialog } from "../extensions/ModalDialog";
 import { AttentionSection } from "../attention/AttentionSection";
 import { isOrchApproval } from "../attention/attentionModel";
 import { OrchestrationSection } from "../orchestration/OrchestrationSection";
+import { WorktreeSection } from "../worktrees/WorktreeSection";
 import { changeSchedule, rpcError } from "./managerActions";
 import { focusManagerRow, LoadState, managerTime, noParams, useManagerQuery } from "./managerQuery";
 import { ApprovalContext, RunDetails, RunStateText } from "./RunDetails";
@@ -316,6 +317,7 @@ export function ManagerView({ host }: { host: HostClient }) {
           )}
       </section>
       <OrchestrationSection host={host} />
+      <WorktreeSection host={host} onOpenRun={openRun} />
       <section aria-label={strings.schedules}>
         <h3>{strings.schedules}</h3>
         <button type="button" className="small primary" onClick={() => setEditor({})}>

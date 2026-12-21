@@ -397,6 +397,8 @@ pub struct HostState {
     pub scheduler: Arc<crate::scheduler::Scheduler>,
     /// Change-log cursor and flush lock for `orch/update` notifications (PH14).
     pub orchestration_events: Arc<crate::orchestration::events::OrchestrationEvents>,
+    /// One-shot preview tokens for `worktree/cleanup_apply` (PH17).
+    pub worktree_cleanup: crate::worktree_cleanup::WorktreeCleanupState,
     pub background_executor: Arc<crate::scheduler::executor::BackgroundExecutor>,
     /// In-memory executors of orchestration workers (PH08); empty right after
     /// host startup (PH09 reconciles durable state against `live_executors`).
@@ -679,6 +681,7 @@ impl HostState {
             checkpoints,
             scheduler: Arc::clone(&scheduler),
             orchestration_events,
+            worktree_cleanup: crate::worktree_cleanup::WorktreeCleanupState::default(),
             background_executor: Arc::clone(&background_executor),
             orchestration_workers: Arc::new(crate::orchestration::workers::WorkerPool::new()),
             orchestration_wake: Arc::new(crate::orchestration::wake::OrchestrationWake::new()),

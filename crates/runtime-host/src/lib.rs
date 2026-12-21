@@ -31,3 +31,4 @@ pub mod vm_gui;
 pub mod vm_session;
 pub mod win32;
 pub mod worktree;
+pub mod worktree_cleanup;
