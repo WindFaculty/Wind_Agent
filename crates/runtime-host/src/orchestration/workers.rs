@@ -2274,6 +2274,8 @@ async fn run_worker_inner(
     {
         child_rules.deny_path_globs = rules.deny_path_globs;
         child_rules.deny_command_prefixes = rules.deny_command_prefixes;
+        child_rules.git_guard = rules.git_guard;
+        child_rules.git_guard_paths = rules.git_guard_paths.clone();
         let _ = actor.session.set_rules(child_rules);
     }
     if executor.cancel.is_cancelled() {

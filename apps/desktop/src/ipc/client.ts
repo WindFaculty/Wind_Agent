@@ -48,6 +48,27 @@ import type {
   ChangesetListResult,
   ChangesetReviewParams,
   ChangesetReviewResult,
+  GitAiSessionResult,
+  GitCiFailuresParams,
+  GitCiFailuresResult,
+  GitCiFixResult,
+  GitCiFixTaskParams,
+  GitCiLogParams,
+  GitCiLogResult,
+  GitCommitParams,
+  GitCommitResult,
+  GitFixCommitFailureParams,
+  GitContinueParams,
+  GitContinueResult,
+  GitGenerateCommitParams,
+  GitGenerateCommitResult,
+  GitGeneratePrParams,
+  GitGeneratePrResult,
+  GitPushParams,
+  GitPushResult,
+  GitResolveConflictsParams,
+  GitStatusParams,
+  GitStatusResult,
   ReviewNoteAddParams,
   ReviewNoteAddResult,
   ReviewNoteDeleteParams,
@@ -520,6 +541,17 @@ export interface MethodTypes {
   "changeset/list": { params: ChangesetListParams; result: ChangesetListResult };
   "changeset/get": { params: ChangesetGetParams; result: ChangesetGetResult };
   "changeset/review": { params: ChangesetReviewParams; result: ChangesetReviewResult };
+  "git/status": { params: GitStatusParams; result: GitStatusResult };
+  "git/commit": { params: GitCommitParams; result: GitCommitResult };
+  "git/push": { params: GitPushParams; result: GitPushResult };
+  "git/continue": { params: GitContinueParams; result: GitContinueResult };
+  "git/generate_commit": { params: GitGenerateCommitParams; result: GitGenerateCommitResult };
+  "git/generate_pr": { params: GitGeneratePrParams; result: GitGeneratePrResult };
+  "git/fix_commit_failure": { params: GitFixCommitFailureParams; result: GitAiSessionResult };
+  "git/resolve_conflicts": { params: GitResolveConflictsParams; result: GitAiSessionResult };
+  "git/ci_failures": { params: GitCiFailuresParams; result: GitCiFailuresResult };
+  "git/ci_log": { params: GitCiLogParams; result: GitCiLogResult };
+  "git/ci_fix_task": { params: GitCiFixTaskParams; result: GitCiFixResult };
   "review/note.add": { params: ReviewNoteAddParams; result: ReviewNoteAddResult };
   "review/note.update": { params: ReviewNoteUpdateParams; result: ReviewNoteUpdateResult };
   "review/note.resolve": { params: ReviewNoteResolveParams; result: ReviewNoteResolveResult };

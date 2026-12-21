@@ -2920,6 +2920,81 @@ export function createMockHost(): HostClient {
       return {};
     },
 
+    "git/status": ({ workspace_id }) => {
+      const workspace = workspaceById(workspace_id);
+      return {
+        workspace_id,
+        is_repo: true,
+        root: workspace.root,
+        branch: "main",
+        detached: false,
+        head_sha: "0000000",
+        ahead: 0,
+        behind: 0,
+        staged: [],
+        unstaged: [],
+        untracked: [],
+        conflicts: [],
+      };
+    },
+    "git/commit": ({ message }) => ({
+      ok: false,
+      message,
+      output: "Mock host: chưa cấu hình hook thật cho Git.",
+      output_truncated: false,
+      hook_failed: false,
+      staged_files: [],
+      failure_saved: false,
+    }),
+    "git/push": ({ mode }) => ({
+      ok: false,
+      rejected: true,
+      mode: mode ?? "normal",
+      output: "Mock host: [rejected] non-fast-forward (fetch first)",
+      output_truncated: false,
+    }),
+    "git/continue": () => ({
+      ok: false,
+      completed: true,
+      conflicts: [],
+      output: "Mock host: không có thao tác đang dừng.",
+      output_truncated: false,
+    }),
+    "git/generate_commit": () => ({
+      message: "chore: mock commit message",
+      prompt: "mock prompt",
+      model_ref: MODEL_REF,
+      warnings: [],
+    }),
+    "git/generate_pr": ({ current_title, current_body }) => ({
+      title: current_title || "Mock pull request",
+      body: current_body || "Mock pull request body",
+      prompt: "mock prompt",
+      model_ref: MODEL_REF,
+      warnings: [],
+    }),
+    "git/fix_commit_failure": () => ({
+      session_id: "session-1",
+      turn_id: "turn-1",
+      prompt: "mock hook fix prompt",
+      model_ref: MODEL_REF,
+      warnings: [],
+    }),
+    "git/resolve_conflicts": () => ({
+      session_id: "session-1",
+      turn_id: "turn-1",
+      prompt: "mock conflict prompt",
+      model_ref: MODEL_REF,
+      warnings: [],
+    }),
+    "git/ci_failures": () => ({ available: false, error: "Mock host không chạy gh.", runs: [] }),
+    "git/ci_log": () => ({ ok: true, output: "", output_truncated: false }),
+    "git/ci_fix_task": () => ({
+      session_id: "session-1",
+      run_id: "run_mock",
+      task_id: "task_mock",
+      dispatch_id: "disp_mock",
+    }),
     "changeset/list": (params) => ({ changesets: listChangesets(params) }),
 
     "changeset/get": (params) => {

@@ -2354,6 +2354,17 @@
         "review/note.resolve",
         "review/note.delete",
         "review/note.list",
+        "git/status",
+        "git/commit",
+        "git/push",
+        "git/continue",
+        "git/generate_commit",
+        "git/generate_pr",
+        "git/fix_commit_failure",
+        "git/resolve_conflicts",
+        "git/ci_failures",
+        "git/ci_log",
+        "git/ci_fix_task",
         "models/list",
         "models/refresh",
         "providers/list",
@@ -4458,6 +4469,674 @@
       },
       "type": "object"
     },
+    "GitAiSessionResult": {
+      "additionalProperties": false,
+      "properties": {
+        "model_ref": {
+          "$ref": "#/$defs/ModelRef"
+        },
+        "prompt": {
+          "type": "string"
+        },
+        "session_id": {
+          "type": "string"
+        },
+        "turn_id": {
+          "type": "string"
+        },
+        "warnings": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "session_id",
+        "turn_id",
+        "prompt",
+        "model_ref",
+        "warnings"
+      ],
+      "type": "object"
+    },
+    "GitAiSettings": {
+      "additionalProperties": false,
+      "description": "Git operations with AI assistance (TASK-ORCH-019). Absent in\n`HostSettings` = defaults (enabled, default model free/local, prompt\ntemplates `{basePrompt}`).",
+      "properties": {
+        "commit_message_template": {
+          "default": "{basePrompt}",
+          "description": "Mẫu prompt soạn commit; biến `{basePrompt}`, `{branch}`,\n`{stagedFiles}`, `{stagedPatch}`, `{linkedIssue}`.",
+          "type": "string"
+        },
+        "enabled": {
+          "default": true,
+          "description": "Bật các thao tác Git có AI hỗ trợ (\"Soạn bằng AI\", \"Sửa bằng AI\",\n\"Giải bằng AI\"). Mặc định bật.",
+          "type": "boolean"
+        },
+        "model_ref": {
+          "$ref": "#/$defs/ModelRef"
+        },
+        "pull_request_template": {
+          "default": "{basePrompt}",
+          "description": "Mẫu prompt soạn PR; biến như commit cộng `{baseBranch}`,\n`{currentTitle}`, `{currentBody}`, `{commitSummary}`, `{changedFiles}`,\n`{patch}`.",
+          "type": "string"
+        }
+      },
+      "type": "object"
+    },
+    "GitCiFailuresParams": {
+      "additionalProperties": false,
+      "properties": {
+        "limit": {
+          "$ref": "#/$defs/SafeU64"
+        },
+        "workspace_id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "workspace_id"
+      ],
+      "type": "object"
+    },
+    "GitCiFailuresResult": {
+      "additionalProperties": false,
+      "properties": {
+        "available": {
+          "type": "boolean"
+        },
+        "error": {
+          "type": "string"
+        },
+        "runs": {
+          "items": {
+            "$ref": "#/$defs/GitCiRun"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "available",
+        "runs"
+      ],
+      "type": "object"
+    },
+    "GitCiFixResult": {
+      "additionalProperties": false,
+      "properties": {
+        "dispatch_id": {
+          "type": "string"
+        },
+        "run_id": {
+          "type": "string"
+        },
+        "session_id": {
+          "type": "string"
+        },
+        "task_id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "session_id",
+        "run_id",
+        "task_id",
+        "dispatch_id"
+      ],
+      "type": "object"
+    },
+    "GitCiFixTaskParams": {
+      "additionalProperties": false,
+      "properties": {
+        "model_ref": {
+          "$ref": "#/$defs/ModelRef"
+        },
+        "run_id": {
+          "type": "string"
+        },
+        "title": {
+          "type": "string"
+        },
+        "workspace_id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "workspace_id",
+        "run_id"
+      ],
+      "type": "object"
+    },
+    "GitCiLogParams": {
+      "additionalProperties": false,
+      "properties": {
+        "run_id": {
+          "type": "string"
+        },
+        "workspace_id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "workspace_id",
+        "run_id"
+      ],
+      "type": "object"
+    },
+    "GitCiLogResult": {
+      "additionalProperties": false,
+      "properties": {
+        "ok": {
+          "type": "boolean"
+        },
+        "output": {
+          "type": "string"
+        },
+        "output_truncated": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "ok",
+        "output",
+        "output_truncated"
+      ],
+      "type": "object"
+    },
+    "GitCiRun": {
+      "additionalProperties": false,
+      "properties": {
+        "conclusion": {
+          "type": "string"
+        },
+        "created_at": {
+          "type": "string"
+        },
+        "display_title": {
+          "type": "string"
+        },
+        "head_branch": {
+          "type": "string"
+        },
+        "run_id": {
+          "type": "string"
+        },
+        "status": {
+          "type": "string"
+        },
+        "url": {
+          "type": "string"
+        },
+        "workflow_name": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "run_id"
+      ],
+      "type": "object"
+    },
+    "GitCommitFailureInfo": {
+      "additionalProperties": false,
+      "properties": {
+        "created_ms": {
+          "$ref": "#/$defs/SafeU64"
+        },
+        "message": {
+          "type": "string"
+        },
+        "staged_files": {
+          "$ref": "#/$defs/SafeU64"
+        }
+      },
+      "required": [
+        "message",
+        "staged_files",
+        "created_ms"
+      ],
+      "type": "object"
+    },
+    "GitCommitParams": {
+      "additionalProperties": false,
+      "properties": {
+        "message": {
+          "type": "string"
+        },
+        "workspace_id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "workspace_id",
+        "message"
+      ],
+      "type": "object"
+    },
+    "GitCommitResult": {
+      "additionalProperties": false,
+      "properties": {
+        "commit_sha": {
+          "type": "string"
+        },
+        "failure_saved": {
+          "type": "boolean"
+        },
+        "hook_failed": {
+          "type": "boolean"
+        },
+        "message": {
+          "type": "string"
+        },
+        "ok": {
+          "type": "boolean"
+        },
+        "output": {
+          "type": "string"
+        },
+        "output_truncated": {
+          "type": "boolean"
+        },
+        "staged_files": {
+          "items": {
+            "$ref": "#/$defs/GitFileEntry"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "ok",
+        "message",
+        "output",
+        "output_truncated",
+        "hook_failed",
+        "staged_files",
+        "failure_saved"
+      ],
+      "type": "object"
+    },
+    "GitConflictEntry": {
+      "additionalProperties": false,
+      "properties": {
+        "kind": {
+          "$ref": "#/$defs/GitConflictKind"
+        },
+        "path": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "path",
+        "kind"
+      ],
+      "type": "object"
+    },
+    "GitConflictKind": {
+      "enum": [
+        "both_modified",
+        "both_added",
+        "deleted_by_us",
+        "deleted_by_them",
+        "added_by_us",
+        "added_by_them",
+        "both_deleted",
+        "other"
+      ],
+      "type": "string"
+    },
+    "GitContinueParams": {
+      "additionalProperties": false,
+      "properties": {
+        "workspace_id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "workspace_id"
+      ],
+      "type": "object"
+    },
+    "GitContinueResult": {
+      "additionalProperties": false,
+      "properties": {
+        "completed": {
+          "type": "boolean"
+        },
+        "conflicts": {
+          "items": {
+            "$ref": "#/$defs/GitConflictEntry"
+          },
+          "type": "array"
+        },
+        "ok": {
+          "type": "boolean"
+        },
+        "operation": {
+          "$ref": "#/$defs/GitOperationKind"
+        },
+        "output": {
+          "type": "string"
+        },
+        "output_truncated": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "ok",
+        "completed",
+        "conflicts",
+        "output",
+        "output_truncated"
+      ],
+      "type": "object"
+    },
+    "GitFileEntry": {
+      "additionalProperties": false,
+      "properties": {
+        "orig_path": {
+          "type": "string"
+        },
+        "path": {
+          "type": "string"
+        },
+        "status": {
+          "description": "Short status: `M`, `A`, `D`, `R`, `C`, `U`, `?` or `!`.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "path",
+        "status"
+      ],
+      "type": "object"
+    },
+    "GitFixCommitFailureParams": {
+      "additionalProperties": false,
+      "properties": {
+        "model_ref": {
+          "$ref": "#/$defs/ModelRef"
+        },
+        "workspace_id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "workspace_id"
+      ],
+      "type": "object"
+    },
+    "GitGenerateCommitParams": {
+      "additionalProperties": false,
+      "properties": {
+        "model_ref": {
+          "$ref": "#/$defs/ModelRef"
+        },
+        "template": {
+          "type": "string"
+        },
+        "workspace_id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "workspace_id"
+      ],
+      "type": "object"
+    },
+    "GitGenerateCommitResult": {
+      "additionalProperties": false,
+      "properties": {
+        "message": {
+          "type": "string"
+        },
+        "model_ref": {
+          "$ref": "#/$defs/ModelRef"
+        },
+        "prompt": {
+          "type": "string"
+        },
+        "warnings": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "message",
+        "prompt",
+        "model_ref",
+        "warnings"
+      ],
+      "type": "object"
+    },
+    "GitGeneratePrParams": {
+      "additionalProperties": false,
+      "properties": {
+        "base": {
+          "type": "string"
+        },
+        "current_body": {
+          "type": "string"
+        },
+        "current_title": {
+          "type": "string"
+        },
+        "model_ref": {
+          "$ref": "#/$defs/ModelRef"
+        },
+        "template": {
+          "type": "string"
+        },
+        "workspace_id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "workspace_id",
+        "base"
+      ],
+      "type": "object"
+    },
+    "GitGeneratePrResult": {
+      "additionalProperties": false,
+      "properties": {
+        "body": {
+          "type": "string"
+        },
+        "model_ref": {
+          "$ref": "#/$defs/ModelRef"
+        },
+        "prompt": {
+          "type": "string"
+        },
+        "title": {
+          "type": "string"
+        },
+        "warnings": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "title",
+        "body",
+        "prompt",
+        "model_ref",
+        "warnings"
+      ],
+      "type": "object"
+    },
+    "GitOperationKind": {
+      "enum": [
+        "merge",
+        "rebase",
+        "cherry_pick",
+        "revert",
+        "am"
+      ],
+      "type": "string"
+    },
+    "GitPushMode": {
+      "enum": [
+        "normal",
+        "force_with_lease"
+      ],
+      "type": "string"
+    },
+    "GitPushParams": {
+      "additionalProperties": false,
+      "properties": {
+        "confirm": {
+          "default": false,
+          "description": "Required to be `true` when `mode` is `force_with_lease`.",
+          "type": "boolean"
+        },
+        "mode": {
+          "$ref": "#/$defs/GitPushMode",
+          "default": "normal"
+        },
+        "workspace_id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "workspace_id"
+      ],
+      "type": "object"
+    },
+    "GitPushResult": {
+      "additionalProperties": false,
+      "properties": {
+        "mode": {
+          "$ref": "#/$defs/GitPushMode"
+        },
+        "ok": {
+          "type": "boolean"
+        },
+        "output": {
+          "type": "string"
+        },
+        "output_truncated": {
+          "type": "boolean"
+        },
+        "rejected": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "ok",
+        "rejected",
+        "mode",
+        "output",
+        "output_truncated"
+      ],
+      "type": "object"
+    },
+    "GitResolveConflictsParams": {
+      "additionalProperties": false,
+      "properties": {
+        "model_ref": {
+          "$ref": "#/$defs/ModelRef"
+        },
+        "workspace_id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "workspace_id"
+      ],
+      "type": "object"
+    },
+    "GitStatusParams": {
+      "additionalProperties": false,
+      "properties": {
+        "workspace_id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "workspace_id"
+      ],
+      "type": "object"
+    },
+    "GitStatusResult": {
+      "additionalProperties": false,
+      "properties": {
+        "ahead": {
+          "$ref": "#/$defs/SafeU64"
+        },
+        "behind": {
+          "$ref": "#/$defs/SafeU64"
+        },
+        "branch": {
+          "type": "string"
+        },
+        "commit_failure": {
+          "$ref": "#/$defs/GitCommitFailureInfo"
+        },
+        "conflicts": {
+          "items": {
+            "$ref": "#/$defs/GitConflictEntry"
+          },
+          "type": "array"
+        },
+        "detached": {
+          "type": "boolean"
+        },
+        "head_sha": {
+          "type": "string"
+        },
+        "is_repo": {
+          "type": "boolean"
+        },
+        "operation": {
+          "$ref": "#/$defs/GitOperationKind"
+        },
+        "root": {
+          "type": "string"
+        },
+        "staged": {
+          "items": {
+            "$ref": "#/$defs/GitFileEntry"
+          },
+          "type": "array"
+        },
+        "unstaged": {
+          "items": {
+            "$ref": "#/$defs/GitFileEntry"
+          },
+          "type": "array"
+        },
+        "untracked": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "upstream": {
+          "type": "string"
+        },
+        "workspace_id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "workspace_id",
+        "is_repo",
+        "root",
+        "detached",
+        "ahead",
+        "behind",
+        "staged",
+        "unstaged",
+        "untracked",
+        "conflicts"
+      ],
+      "type": "object"
+    },
     "Goal": {
       "additionalProperties": false,
       "properties": {
@@ -4925,6 +5604,9 @@
             "$ref": "#/$defs/ExternalAgentSetting"
           },
           "type": "array"
+        },
+        "git_ai": {
+          "$ref": "#/$defs/GitAiSettings"
         },
         "hooks": {
           "$ref": "#/$defs/HooksSettings"

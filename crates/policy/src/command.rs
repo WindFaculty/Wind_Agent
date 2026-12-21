@@ -225,6 +225,54 @@ fn find_exec_commands(words: &[String]) -> Vec<String> {
 
 /// The command string a nested interpreter runs, for `bash -c`, `cmd /c` and
 /// `pwsh -Command`.
+/// One effective command after shell expansion: the leading Bash wrapper /
+/// assignment words (`prefix`) and the command words themselves.
+pub(crate) struct ParsedCommand {
+    pub(crate) prefix: Vec<String>,
+    pub(crate) words: Vec<String>,
+}
+
+/// Every effective command in `input`, descending through nested shells,
+/// command groups, command substitutions and `find -exec` bodies.
+pub(crate) fn parsed_commands(input: &str, shell: Shell) -> Vec<ParsedCommand> {
+    let mut out = Vec::new();
+    collect_parsed_commands(input, shell, 0, &mut out);
+    out
+}
+
+fn collect_parsed_commands(input: &str, shell: Shell, depth: usize, out: &mut Vec<ParsedCommand>) {
+    if depth > MAX_NESTING_DEPTH {
+        return;
+    }
+    let mut statements = Vec::new();
+    let mut too_deep = false;
+    expand(input, shell, depth, &mut statements, &mut too_deep);
+    for statement in statements {
+        let words = split_words(&statement, shell);
+        let (prefix, command) = if shell == Shell::Bash {
+            let bash = bash_command(&words);
+            (bash.prefix, bash.command)
+        } else {
+            (Vec::new(), words)
+        };
+        if command.is_empty() {
+            continue;
+        }
+        if let Some((inner_shell, inner)) = nested_shell_command(&command, shell) {
+            collect_parsed_commands(&inner, inner_shell, depth + 1, out);
+        }
+        if shell == Shell::Bash {
+            for inner in find_exec_commands(&command) {
+                collect_parsed_commands(&inner, shell, depth + 1, out);
+            }
+        }
+        out.push(ParsedCommand {
+            prefix,
+            words: command,
+        });
+    }
+}
+
 fn nested_shell_command(words: &[String], shell: Shell) -> Option<(Shell, String)> {
     let (first, rest) = words.split_first()?;
     match canonical_command_name(first, shell).as_str() {

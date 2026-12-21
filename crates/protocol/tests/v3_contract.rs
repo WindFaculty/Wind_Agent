@@ -547,6 +547,7 @@ fn m2_host_settings_round_trip_all_new_fields() {
         context: None,
         company: None,
         orchestration: None,
+        git_ai: None,
     };
     round_trip(&settings);
 }
@@ -1217,6 +1218,12 @@ fn m3a_host_settings_defaults_round_trip_and_backward_compat() {
             enabled: true,
             circuit_breaker_failures: 2,
             max_depth: 2,
+        }),
+        git_ai: Some(GitAiSettings {
+            enabled: true,
+            model_ref: None,
+            commit_message_template: "{basePrompt}".to_string(),
+            pull_request_template: "{branch} -> {baseBranch}".to_string(),
         }),
     };
     assert!(full.effective_orchestration_enabled());

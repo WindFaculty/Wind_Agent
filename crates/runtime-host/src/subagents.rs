@@ -260,6 +260,8 @@ impl HostSubagents {
             let mut child_rules = actor.session.rules().unwrap_or_default();
             child_rules.deny_path_globs = parent_rules.deny_path_globs;
             child_rules.deny_command_prefixes = parent_rules.deny_command_prefixes;
+            child_rules.git_guard = parent_rules.git_guard;
+            child_rules.git_guard_paths = parent_rules.git_guard_paths.clone();
             let _ = actor.session.set_rules(child_rules);
         }
         state.register_session(Arc::clone(&actor));

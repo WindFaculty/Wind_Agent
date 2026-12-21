@@ -706,6 +706,14 @@ const fn default_max_depth() -> u32 {
     2
 }
 
+fn default_git_commit_message_template() -> String {
+    "{basePrompt}".to_string()
+}
+
+fn default_git_pull_request_template() -> String {
+    "{basePrompt}".to_string()
+}
+
 /// Orchestration core settings (DOC-AUTO-005 · DES-ORCH-004). Absent in
 /// `HostSettings` = defaults.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
@@ -731,6 +739,45 @@ impl Default for OrchestrationSettings {
             enabled: false,
             circuit_breaker_failures: default_circuit_breaker_failures(),
             max_depth: default_max_depth(),
+        }
+    }
+}
+
+/// Git operations with AI assistance (TASK-ORCH-019). Absent in
+/// `HostSettings` = defaults (enabled, default model free/local, prompt
+/// templates `{basePrompt}`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct GitAiSettings {
+    /// Bật các thao tác Git có AI hỗ trợ ("Soạn bằng AI", "Sửa bằng AI",
+    /// "Giải bằng AI"). Mặc định bật.
+    #[serde(default = "default_true")]
+    pub enabled: bool,
+    /// Model cố định cho Git AI; vắng = tự chọn model miễn phí hoặc cục bộ.
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "optional::deserialize"
+    )]
+    pub model_ref: Option<ModelRef>,
+    /// Mẫu prompt soạn commit; biến `{basePrompt}`, `{branch}`,
+    /// `{stagedFiles}`, `{stagedPatch}`, `{linkedIssue}`.
+    #[serde(default = "default_git_commit_message_template")]
+    pub commit_message_template: String,
+    /// Mẫu prompt soạn PR; biến như commit cộng `{baseBranch}`,
+    /// `{currentTitle}`, `{currentBody}`, `{commitSummary}`, `{changedFiles}`,
+    /// `{patch}`.
+    #[serde(default = "default_git_pull_request_template")]
+    pub pull_request_template: String,
+}
+
+impl Default for GitAiSettings {
+    fn default() -> Self {
+        Self {
+            enabled: true,
+            model_ref: None,
+            commit_message_template: default_git_commit_message_template(),
+            pull_request_template: default_git_pull_request_template(),
         }
     }
 }
@@ -985,6 +1032,13 @@ pub struct HostSettings {
         deserialize_with = "optional::deserialize"
     )]
     pub orchestration: Option<OrchestrationSettings>,
+    /// Git operations with AI assistance (PH19). Absent = defaults.
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "optional::deserialize"
+    )]
+    pub git_ai: Option<GitAiSettings>,
 }
 
 impl HostSettings {
@@ -1019,6 +1073,12 @@ impl HostSettings {
             .map_or_else(default_circuit_breaker_failures, |settings| {
                 settings.circuit_breaker_failures
             })
+    }
+
+    /// Git AI settings hiệu lực (mặc định bật, template `{basePrompt}`).
+    #[must_use]
+    pub fn effective_git_ai_settings(&self) -> GitAiSettings {
+        self.git_ai.clone().unwrap_or_default()
     }
 }
 
@@ -1198,5 +1258,39 @@ mod tests {
         );
 
         assert!(serde_json::from_value::<OrchestrationSettings>(json!({ "bogus": 1 })).is_err());
+    }
+
+    #[test]
+    fn git_ai_settings_default_and_round_trip() {
+        let defaults: HostSettings =
+            serde_json::from_str(MINIMAL_HOST_SETTINGS).expect("old settings load");
+        assert_eq!(defaults.git_ai, None);
+        let effective = defaults.effective_git_ai_settings();
+        assert!(effective.enabled);
+        assert_eq!(effective.model_ref, None);
+        assert_eq!(effective.commit_message_template, "{basePrompt}");
+        assert_eq!(effective.pull_request_template, "{basePrompt}");
+        assert_eq!(effective, GitAiSettings::default());
+
+        let settings: HostSettings = serde_json::from_value(json!({
+            "max_steps": 200,
+            "command_timeout_s": 120,
+            "external_agents": [],
+            "acp_agents": [],
+            "git_ai": {
+                "enabled": true,
+                "commit_message_template": "{branch}: {stagedFiles}",
+                "pull_request_template": "PR {branch} <- {baseBranch}"
+            }
+        }))
+        .expect("git_ai settings load");
+        let git_ai = settings.effective_git_ai_settings();
+        assert!(git_ai.enabled);
+        assert_eq!(git_ai.commit_message_template, "{branch}: {stagedFiles}");
+        assert_eq!(git_ai.pull_request_template, "PR {branch} <- {baseBranch}");
+        let encoded = serde_json::to_value(&settings).expect("encode");
+        let decoded: HostSettings = serde_json::from_value(encoded).expect("decode");
+        assert_eq!(decoded.git_ai, settings.git_ai);
+        assert!(serde_json::from_value::<GitAiSettings>(json!({ "bogus": 1 })).is_err());
     }
 }

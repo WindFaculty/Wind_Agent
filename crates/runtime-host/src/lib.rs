@@ -5,6 +5,7 @@ pub mod assistant;
 pub mod budget;
 pub mod checkpoints;
 pub mod exec;
+pub mod git;
 pub mod guest_io;
 pub mod guestd;
 pub mod hooks;

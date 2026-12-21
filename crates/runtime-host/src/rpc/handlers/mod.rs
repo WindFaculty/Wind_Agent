@@ -9,6 +9,7 @@ mod changeset;
 mod company;
 mod files;
 mod gateway;
+mod git;
 mod m3a;
 mod m3b;
 mod misc;
@@ -56,6 +57,7 @@ pub(crate) fn router() -> (Router, Vec<String>) {
     });
 
     register_group(&mut router, workspace::register);
+    register_group(&mut router, git::register);
     register_group(&mut router, files::register);
     register_group(&mut router, session::register);
     register_group(&mut router, session::register_permission);

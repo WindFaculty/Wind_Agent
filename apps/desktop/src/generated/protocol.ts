@@ -282,6 +282,17 @@ export type ClientMethod =
   | "review/note.resolve"
   | "review/note.delete"
   | "review/note.list"
+  | "git/status"
+  | "git/commit"
+  | "git/push"
+  | "git/continue"
+  | "git/generate_commit"
+  | "git/generate_pr"
+  | "git/fix_commit_failure"
+  | "git/resolve_conflicts"
+  | "git/ci_failures"
+  | "git/ci_log"
+  | "git/ci_fix_task"
   | "models/list"
   | "models/refresh"
   | "providers/list"
@@ -641,6 +652,29 @@ export type PlanNotExecutableReason = "not_found" | "already_executed" | "supers
  * via the `definition` "TreeEntryKind".
  */
 export type TreeEntryKind = "file" | "directory";
+/**
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "GitConflictKind".
+ */
+export type GitConflictKind =
+  | "both_modified"
+  | "both_added"
+  | "deleted_by_us"
+  | "deleted_by_them"
+  | "added_by_us"
+  | "added_by_them"
+  | "both_deleted"
+  | "other";
+/**
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "GitOperationKind".
+ */
+export type GitOperationKind = "merge" | "rebase" | "cherry_pick" | "revert" | "am";
+/**
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "GitPushMode".
+ */
+export type GitPushMode = "normal" | "force_with_lease";
 /**
  * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
  * via the `definition` "HealthState".
@@ -3225,6 +3259,291 @@ export interface GatewayPolicySettings {
 }
 /**
  * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "GitAiSessionResult".
+ */
+export interface GitAiSessionResult {
+  model_ref: ModelRef;
+  prompt: string;
+  session_id: string;
+  turn_id: string;
+  warnings: string[];
+}
+/**
+ * Git operations with AI assistance (TASK-ORCH-019). Absent in
+ * `HostSettings` = defaults (enabled, default model free/local, prompt
+ * templates `{basePrompt}`).
+ *
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "GitAiSettings".
+ */
+export interface GitAiSettings {
+  /**
+   * Mẫu prompt soạn commit; biến `{basePrompt}`, `{branch}`,
+   * `{stagedFiles}`, `{stagedPatch}`, `{linkedIssue}`.
+   */
+  commit_message_template?: string;
+  /**
+   * Bật các thao tác Git có AI hỗ trợ ("Soạn bằng AI", "Sửa bằng AI",
+   * "Giải bằng AI"). Mặc định bật.
+   */
+  enabled?: boolean;
+  model_ref?: ModelRef;
+  /**
+   * Mẫu prompt soạn PR; biến như commit cộng `{baseBranch}`,
+   * `{currentTitle}`, `{currentBody}`, `{commitSummary}`, `{changedFiles}`,
+   * `{patch}`.
+   */
+  pull_request_template?: string;
+}
+/**
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "GitCiFailuresParams".
+ */
+export interface GitCiFailuresParams {
+  limit?: SafeU64;
+  workspace_id: string;
+}
+/**
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "GitCiFailuresResult".
+ */
+export interface GitCiFailuresResult {
+  available: boolean;
+  error?: string;
+  runs: GitCiRun[];
+}
+/**
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "GitCiRun".
+ */
+export interface GitCiRun {
+  conclusion?: string;
+  created_at?: string;
+  display_title?: string;
+  head_branch?: string;
+  run_id: string;
+  status?: string;
+  url?: string;
+  workflow_name?: string;
+}
+/**
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "GitCiFixResult".
+ */
+export interface GitCiFixResult {
+  dispatch_id: string;
+  run_id: string;
+  session_id: string;
+  task_id: string;
+}
+/**
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "GitCiFixTaskParams".
+ */
+export interface GitCiFixTaskParams {
+  model_ref?: ModelRef;
+  run_id: string;
+  title?: string;
+  workspace_id: string;
+}
+/**
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "GitCiLogParams".
+ */
+export interface GitCiLogParams {
+  run_id: string;
+  workspace_id: string;
+}
+/**
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "GitCiLogResult".
+ */
+export interface GitCiLogResult {
+  ok: boolean;
+  output: string;
+  output_truncated: boolean;
+}
+/**
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "GitCommitFailureInfo".
+ */
+export interface GitCommitFailureInfo {
+  created_ms: SafeU64;
+  message: string;
+  staged_files: SafeU64;
+}
+/**
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "GitCommitParams".
+ */
+export interface GitCommitParams {
+  message: string;
+  workspace_id: string;
+}
+/**
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "GitCommitResult".
+ */
+export interface GitCommitResult {
+  commit_sha?: string;
+  failure_saved: boolean;
+  hook_failed: boolean;
+  message: string;
+  ok: boolean;
+  output: string;
+  output_truncated: boolean;
+  staged_files: GitFileEntry[];
+}
+/**
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "GitFileEntry".
+ */
+export interface GitFileEntry {
+  orig_path?: string;
+  path: string;
+  /**
+   * Short status: `M`, `A`, `D`, `R`, `C`, `U`, `?` or `!`.
+   */
+  status: string;
+}
+/**
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "GitConflictEntry".
+ */
+export interface GitConflictEntry {
+  kind: GitConflictKind;
+  path: string;
+}
+/**
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "GitContinueParams".
+ */
+export interface GitContinueParams {
+  workspace_id: string;
+}
+/**
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "GitContinueResult".
+ */
+export interface GitContinueResult {
+  completed: boolean;
+  conflicts: GitConflictEntry[];
+  ok: boolean;
+  operation?: GitOperationKind;
+  output: string;
+  output_truncated: boolean;
+}
+/**
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "GitFixCommitFailureParams".
+ */
+export interface GitFixCommitFailureParams {
+  model_ref?: ModelRef;
+  workspace_id: string;
+}
+/**
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "GitGenerateCommitParams".
+ */
+export interface GitGenerateCommitParams {
+  model_ref?: ModelRef;
+  template?: string;
+  workspace_id: string;
+}
+/**
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "GitGenerateCommitResult".
+ */
+export interface GitGenerateCommitResult {
+  message: string;
+  model_ref: ModelRef;
+  prompt: string;
+  warnings: string[];
+}
+/**
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "GitGeneratePrParams".
+ */
+export interface GitGeneratePrParams {
+  base: string;
+  current_body?: string;
+  current_title?: string;
+  model_ref?: ModelRef;
+  template?: string;
+  workspace_id: string;
+}
+/**
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "GitGeneratePrResult".
+ */
+export interface GitGeneratePrResult {
+  body: string;
+  model_ref: ModelRef;
+  prompt: string;
+  title: string;
+  warnings: string[];
+}
+/**
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "GitPushParams".
+ */
+export interface GitPushParams {
+  /**
+   * Required to be `true` when `mode` is `force_with_lease`.
+   */
+  confirm?: boolean;
+  mode?: "normal" | "force_with_lease";
+  workspace_id: string;
+}
+/**
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "GitPushResult".
+ */
+export interface GitPushResult {
+  mode: GitPushMode;
+  ok: boolean;
+  output: string;
+  output_truncated: boolean;
+  rejected: boolean;
+}
+/**
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "GitResolveConflictsParams".
+ */
+export interface GitResolveConflictsParams {
+  model_ref?: ModelRef;
+  workspace_id: string;
+}
+/**
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "GitStatusParams".
+ */
+export interface GitStatusParams {
+  workspace_id: string;
+}
+/**
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "GitStatusResult".
+ */
+export interface GitStatusResult {
+  ahead: SafeU64;
+  behind: SafeU64;
+  branch?: string;
+  commit_failure?: GitCommitFailureInfo;
+  conflicts: GitConflictEntry[];
+  detached: boolean;
+  head_sha?: string;
+  is_repo: boolean;
+  operation?: GitOperationKind;
+  root: string;
+  staged: GitFileEntry[];
+  unstaged: GitFileEntry[];
+  untracked: string[];
+  upstream?: string;
+  workspace_id: string;
+}
+/**
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
  * via the `definition` "GpuInfo".
  */
 export interface GpuInfo {
@@ -3391,6 +3710,7 @@ export interface HostSettings {
    */
   enabled_paid_models?: ModelRef[];
   external_agents: ExternalAgentSetting[];
+  git_ai?: GitAiSettings;
   hooks?: HooksSettings;
   host_permission_mode?: HostPermissionMode;
   lsp?: LspSettings;

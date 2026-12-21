@@ -1,4 +1,4 @@
-import { Bot, Columns2, Cpu, File, GitPullRequest, Save, Server, Settings, Terminal, X } from "lucide-react";
+import { Bot, Columns2, Cpu, File, GitBranch, GitPullRequest, Save, Server, Settings, Terminal, X } from "lucide-react";
 import { lazy, Suspense } from "react";
 import type { SessionSummary } from "../generated/protocol";
 import { vi } from "../i18n/vi";
@@ -18,6 +18,9 @@ const EditorPane = lazy(() =>
 );
 const ReviewView = lazy(() =>
   import("../features/review/ReviewView").then((module) => ({ default: module.ReviewView })),
+);
+const GitPanel = lazy(() =>
+  import("../features/review/GitPanel").then((module) => ({ default: module.GitPanel })),
 );
 
 function SessionTabLabel({
@@ -113,6 +116,14 @@ function TabLabel({ workspaceId, tab }: { workspaceId: string; tab: CentreTab })
       <>
         <GitPullRequest size={14} aria-hidden="true" />
         <span className="centre-tab-text">{vi.tabs.review}</span>
+      </>
+    );
+  }
+  if (tab.kind === "git") {
+    return (
+      <>
+        <GitBranch size={14} aria-hidden="true" />
+        <span className="centre-tab-text">{vi.git.title}</span>
       </>
     );
   }
@@ -310,6 +321,13 @@ function CentreGroupView({
           <div className="centre-panel" data-testid="centre-tab-panel">
             <Suspense fallback={<p className="empty-state">{vi.common.loading}</p>}>
               <ReviewView workspaceId={workspaceId} />
+            </Suspense>
+          </div>
+        ) : null}
+        {active?.kind === "git" ? (
+          <div className="centre-panel" data-testid="centre-tab-panel">
+            <Suspense fallback={<p className="empty-state">{vi.common.loading}</p>}>
+              <GitPanel workspaceId={workspaceId} />
             </Suspense>
           </div>
         ) : null}

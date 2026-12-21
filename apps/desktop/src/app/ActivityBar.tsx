@@ -4,6 +4,7 @@ import {
   Server,
   CalendarClock,
   Files,
+  GitBranch,
   GitPullRequest,
   Globe,
   MessagesSquare,
@@ -18,6 +19,7 @@ const ITEMS: { view: ActivityView; label: string; icon: typeof Files }[] = [
   { view: "explorer", label: vi.shell.activity.explorer, icon: Files },
   { view: "sessions", label: vi.shell.activity.sessions, icon: MessagesSquare },
   { view: "review", label: vi.shell.activity.review, icon: GitPullRequest },
+  { view: "git", label: vi.git.title, icon: GitBranch },
   { view: "browser", label: vi.shell.activity.browser, icon: Globe },
   { view: "manager", label: vi.manager.title, icon: CalendarClock },
   { view: "vm", label: vi.shell.activity.vm, icon: Boxes },
@@ -39,6 +41,10 @@ export function ActivityBar({ workspaceId, visible }: { workspaceId?: string; vi
 
   function select(view: ActivityView) {
     const store = useUiStore.getState();
+    if (view === "git") {
+      store.openGitTab();
+      return;
+    }
     if (view === "models") {
       store.openModelsTab();
       return;

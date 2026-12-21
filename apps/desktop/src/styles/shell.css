@@ -1381,3 +1381,60 @@
   border: 1px solid var(--border);
   border-radius: var(--radius);
 }
+/* PH19 Git panel */
+.git-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 16px;
+  overflow: auto;
+  min-height: 0;
+}
+.git-panel-head,
+.git-ci-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 12px;
+}
+.git-section {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--panel);
+}
+.git-section h3 {
+  margin: 0;
+  font-size: 13px;
+}
+.git-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+}
+.git-section textarea,
+.git-section input {
+  width: 100%;
+}
+.git-section pre {
+  max-height: 240px;
+  overflow: auto;
+  margin: 0;
+  padding: 8px;
+  border-radius: 6px;
+  background: var(--panel-alt);
+  white-space: pre-wrap;
+}
+.git-warnings {
+  margin: 0;
+  padding-left: 18px;
+  color: var(--warning, #b7791f);
+}
+.git-force-confirm {
+  border: 1px solid var(--border);
+  padding: 10px;
+}

@@ -21,6 +21,19 @@ pub struct McpApprovalKey {
     pub schema_hash: String,
 }
 
+/// Session-scoped Git policy enforced by [`evaluate`] for AI Git sessions
+/// (TASK-ORCH-019). `None` keeps ordinary sessions unchanged.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum GitGuard {
+    #[default]
+    None,
+    /// Hook-fix sessions: no hook bypass, no commit/push, no destructive cleanup.
+    HookFix,
+    /// Conflict-resolution sessions: inspect and `git add`/`git rm` only; the
+    /// user clicks Continue themselves.
+    ConflictResolve,
+}
+
 /// User-configurable deny list plus remembered MCP tool approvals.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Rules {
@@ -32,6 +45,11 @@ pub struct Rules {
     pub disabled_mcp_servers: HashSet<String>,
     /// Remembered "always allow" MCP approvals keyed by `(server, tool, schema_hash)`.
     pub approved_mcp_tools: HashSet<McpApprovalKey>,
+    /// PH19 Git guard for AI Git sessions (default [`GitGuard::None`]).
+    pub git_guard: GitGuard,
+    /// Normalised/raw paths the Git guard protects from file tools and
+    /// obvious shell writes (`.git`, configured `core.hooksPath`, `.husky`).
+    pub git_guard_paths: Vec<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -76,6 +94,18 @@ const REASON_MEMORY_USER: &str =
 /// never on file contents, model output or web pages (SEC-G3-001).
 #[must_use]
 pub fn evaluate(action: &Action, rules: &Rules) -> Decision {
+    // 0. PH19 Git guard: session-scoped command and protected-hook-path rules
+    // (hard denial, independent of permission mode).
+    if rules.git_guard != GitGuard::None
+        && let Some(reason) = crate::git_guard::git_guard_action_violation(
+            action,
+            rules.git_guard,
+            &rules.git_guard_paths,
+        )
+    {
+        return Decision::Deny { reason };
+    }
+
     // 1. Hard rules, not configurable.
     match action {
         Action::ReadFile { facts, .. } | Action::DeleteFile { facts, .. } => {

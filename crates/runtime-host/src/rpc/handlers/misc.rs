@@ -1103,6 +1103,13 @@ async fn settings_update(ctx: Arc<HostContext>, params: Value) -> Result<Value, 
                     .into_iter()
                     .flatten()
             }),
+    )
+    .chain(
+        params
+            .settings
+            .git_ai
+            .as_ref()
+            .and_then(|git_ai| git_ai.model_ref.as_ref()),
     ) {
         super::validate_model(state, model)
             .await
@@ -1110,10 +1117,19 @@ async fn settings_update(ctx: Arc<HostContext>, params: Value) -> Result<Value, 
     }
     crate::state::save_settings(&state.profile_root, &params.settings)
         .map_err(|_| RpcError::from_code(ErrorCode::Internal))?;
-    state.gateway.configure_model_selection(
-        &params.settings.disabled_models,
-        &params.settings.enabled_paid_models,
-    );
+    let mut effective_paid = params.settings.enabled_paid_models.clone();
+    if let Some(model) = params
+        .settings
+        .git_ai
+        .as_ref()
+        .and_then(|git_ai| git_ai.model_ref.as_ref())
+        && !effective_paid.contains(model)
+    {
+        effective_paid.push(model.clone());
+    }
+    state
+        .gateway
+        .configure_model_selection(&params.settings.disabled_models, &effective_paid);
     state.gateway.configure(
         params.settings.routing.clone(),
         params.settings.budgets.clone(),

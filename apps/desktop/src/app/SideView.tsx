@@ -16,6 +16,7 @@ const TITLES: Partial<Record<ActivityView, string>> = {
   explorer: vi.shell.activity.explorer,
   sessions: vi.shell.activity.sessions,
   review: vi.shell.activity.review,
+  git: vi.git.title,
   browser: vi.shell.activity.browser,
   manager: vi.manager.title,
   vm: vi.shell.activity.vm,

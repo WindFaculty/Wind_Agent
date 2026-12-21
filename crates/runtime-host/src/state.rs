@@ -405,6 +405,9 @@ pub struct HostState {
     pub orchestration_workers: Arc<crate::orchestration::workers::WorkerPool>,
     /// Event-driven wake pump for orchestration mailboxes (PH09).
     pub orchestration_wake: Arc<crate::orchestration::wake::OrchestrationWake>,
+    /// Host-side Git coordination: per-root mutation locks and last commit
+    /// failure cache for Fix with AI (PH19).
+    pub git: Arc<crate::git::GitService>,
     pub supervisor: Arc<ProcessSupervisor>,
     pub hook_approvals: Arc<HookApprovalStore>,
     pub mcp_credentials: Arc<dyn crate::mcp::credentials::McpCredentialStore>,
@@ -541,7 +544,17 @@ impl HostState {
         )
         .map_err(|error| io::Error::other(error.to_string()))?;
         // Apply persisted exclusions and manual rate limits before any session can start.
-        gateway.configure_model_selection(&settings.disabled_models, &settings.enabled_paid_models);
+        // A model explicitly chosen for Git AI (git_ai.model_ref) is also an opt-in.
+        let mut effective_paid = settings.enabled_paid_models.clone();
+        if let Some(model) = settings
+            .git_ai
+            .as_ref()
+            .and_then(|git_ai| git_ai.model_ref.as_ref())
+            && !effective_paid.contains(model)
+        {
+            effective_paid.push(model.clone());
+        }
+        gateway.configure_model_selection(&settings.disabled_models, &effective_paid);
         gateway.configure_rate_limits(&settings.rate_limits);
         if let Some(driver) = settings
             .browser
@@ -685,6 +698,7 @@ impl HostState {
             background_executor: Arc::clone(&background_executor),
             orchestration_workers: Arc::new(crate::orchestration::workers::WorkerPool::new()),
             orchestration_wake: Arc::new(crate::orchestration::wake::OrchestrationWake::new()),
+            git: Arc::new(crate::git::GitService::new()),
             supervisor,
             hook_approvals,
             mcp_credentials,
@@ -1696,6 +1710,7 @@ pub fn default_settings() -> HostSettings {
         context: None,
         company: None,
         orchestration: None,
+        git_ai: None,
     }
 }
 
@@ -1829,6 +1844,16 @@ pub fn validate_settings(settings: &HostSettings) -> Result<(), String> {
         .is_some_and(|layout| layout.len() > UI_LAYOUT_LIMIT_BYTES)
     {
         return Err(format!("ui_layout vượt quá {UI_LAYOUT_LIMIT_BYTES} byte"));
+    }
+    if let Some(git_ai) = &settings.git_ai {
+        const GIT_AI_TEMPLATE_LIMIT_BYTES: usize = 16 * 1024;
+        if git_ai.commit_message_template.len() > GIT_AI_TEMPLATE_LIMIT_BYTES
+            || git_ai.pull_request_template.len() > GIT_AI_TEMPLATE_LIMIT_BYTES
+        {
+            return Err(format!(
+                "git_ai template vượt quá {GIT_AI_TEMPLATE_LIMIT_BYTES} byte"
+            ));
+        }
     }
     for budget in &settings.budgets {
         if budget.id.trim().is_empty() {

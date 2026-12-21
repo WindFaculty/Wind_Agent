@@ -6,6 +6,7 @@ export type ActivityView =
   | "explorer"
   | "sessions"
   | "review"
+  | "git"
   | "browser"
   | "manager"
   | "vm"
@@ -21,12 +22,13 @@ export type CentreTabKind =
   | "session"
   | "file"
   | "review"
+  | "git"
   | "output"
   | "models"
   | "providers"
   | "settings";
 
-export type SettingsSection = "general" | "skills" | "mcp" | "hooks" | "memory" | "lsp" | "background";
+export type SettingsSection = "general" | "git" | "skills" | "mcp" | "hooks" | "memory" | "lsp" | "background";
 
 export type ThemeSetting = "system" | "dark" | "light";
 export type DensitySetting = "compact" | "comfortable";
@@ -113,6 +115,7 @@ export interface UiStoreState extends WorkspaceLayout {
   openSessionTab(workspaceId: string, sessionId: string): void;
   openFileTab(workspaceId: string, path: string): void;
   openReview(target: ReviewTarget): void;
+  openGitTab(): void;
   openOutputTab(workspaceId: string, title: string, content: string): void;
   openModelsTab(): void;
   openProvidersTab(): void;
@@ -150,6 +153,7 @@ const ACTIVITIES: ActivityView[] = [
   "explorer",
   "sessions",
   "review",
+  "git",
   "browser",
   "vm",
   "models",
@@ -162,6 +166,7 @@ const TAB_KINDS: CentreTabKind[] = [
   "session",
   "file",
   "review",
+  "git",
   "output",
   "models",
   "providers",
@@ -618,6 +623,10 @@ export const useUiStore = create<UiStoreState>()((set, get) => ({
   openFileTab(workspaceId, path) {
     if (get().activeWorkspaceId !== workspaceId) get().switchWorkspace(workspaceId);
     set(withOpenTab(get(), { id: `file:${path}`, kind: "file", ref: path }));
+  },
+
+  openGitTab() {
+    set(withOpenTab(get(), { id: "git", kind: "git" }, { activity: "git" }));
   },
 
   openReview(target) {

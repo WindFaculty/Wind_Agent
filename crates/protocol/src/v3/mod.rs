@@ -16,6 +16,7 @@ pub mod company;
 pub mod credentials;
 pub mod error;
 pub mod fs;
+pub mod git;
 pub mod guest_runtime;
 pub mod hooks;
 pub mod host;
@@ -48,6 +49,7 @@ pub use company::*;
 pub use credentials::*;
 pub use error::*;
 pub use fs::*;
+pub use git::*;
 pub use hooks::*;
 pub use host::*;
 pub use lsp::*;
@@ -149,6 +151,28 @@ pub enum ClientMethod {
     ReviewNoteDelete,
     #[serde(rename = "review/note.list")]
     ReviewNoteList,
+    #[serde(rename = "git/status")]
+    GitStatus,
+    #[serde(rename = "git/commit")]
+    GitCommit,
+    #[serde(rename = "git/push")]
+    GitPush,
+    #[serde(rename = "git/continue")]
+    GitContinue,
+    #[serde(rename = "git/generate_commit")]
+    GitGenerateCommit,
+    #[serde(rename = "git/generate_pr")]
+    GitGeneratePr,
+    #[serde(rename = "git/fix_commit_failure")]
+    GitFixCommitFailure,
+    #[serde(rename = "git/resolve_conflicts")]
+    GitResolveConflicts,
+    #[serde(rename = "git/ci_failures")]
+    GitCiFailures,
+    #[serde(rename = "git/ci_log")]
+    GitCiLog,
+    #[serde(rename = "git/ci_fix_task")]
+    GitCiFixTask,
     #[serde(rename = "models/list")]
     ModelsList,
     #[serde(rename = "models/refresh")]
@@ -485,6 +509,17 @@ impl ClientMethod {
             Self::ReviewNoteResolve => REVIEW_NOTE_RESOLVE,
             Self::ReviewNoteDelete => REVIEW_NOTE_DELETE,
             Self::ReviewNoteList => REVIEW_NOTE_LIST,
+            Self::GitStatus => GIT_STATUS,
+            Self::GitCommit => GIT_COMMIT,
+            Self::GitPush => GIT_PUSH,
+            Self::GitContinue => GIT_CONTINUE,
+            Self::GitGenerateCommit => GIT_GENERATE_COMMIT,
+            Self::GitGeneratePr => GIT_GENERATE_PR,
+            Self::GitFixCommitFailure => GIT_FIX_COMMIT_FAILURE,
+            Self::GitResolveConflicts => GIT_RESOLVE_CONFLICTS,
+            Self::GitCiFailures => GIT_CI_FAILURES,
+            Self::GitCiLog => GIT_CI_LOG,
+            Self::GitCiFixTask => GIT_CI_FIX_TASK,
             Self::ModelsList => MODELS_LIST,
             Self::ModelsRefresh => MODELS_REFRESH,
             Self::ProvidersList => PROVIDERS_LIST,
@@ -683,6 +718,17 @@ pub const fn capability_for(method: ClientMethod) -> &'static str {
         | ClientMethod::ReviewNoteResolve
         | ClientMethod::ReviewNoteDelete
         | ClientMethod::ReviewNoteList => "changeset",
+        ClientMethod::GitStatus
+        | ClientMethod::GitCommit
+        | ClientMethod::GitPush
+        | ClientMethod::GitContinue
+        | ClientMethod::GitGenerateCommit
+        | ClientMethod::GitGeneratePr
+        | ClientMethod::GitFixCommitFailure
+        | ClientMethod::GitResolveConflicts
+        | ClientMethod::GitCiFailures
+        | ClientMethod::GitCiLog
+        | ClientMethod::GitCiFixTask => "workspace",
         ClientMethod::ModelsList
         | ClientMethod::ModelsRefresh
         | ClientMethod::ProvidersList
@@ -875,6 +921,17 @@ mod tests {
             ClientMethod::ReviewNoteResolve,
             ClientMethod::ReviewNoteDelete,
             ClientMethod::ReviewNoteList,
+            ClientMethod::GitStatus,
+            ClientMethod::GitCommit,
+            ClientMethod::GitPush,
+            ClientMethod::GitContinue,
+            ClientMethod::GitGenerateCommit,
+            ClientMethod::GitGeneratePr,
+            ClientMethod::GitFixCommitFailure,
+            ClientMethod::GitResolveConflicts,
+            ClientMethod::GitCiFailures,
+            ClientMethod::GitCiLog,
+            ClientMethod::GitCiFixTask,
             ClientMethod::ModelsList,
             ClientMethod::ModelsRefresh,
             ClientMethod::ProvidersList,
@@ -1037,6 +1094,6 @@ mod tests {
                 method.as_str()
             );
         }
-        assert_eq!(names.len(), 184);
+        assert_eq!(names.len(), 195);
     }
 }

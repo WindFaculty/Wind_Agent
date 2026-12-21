@@ -32,9 +32,11 @@ import { WorkspaceWritePanel } from "../extensions/WorkspaceWritePanel";
 import { arrowTabIndex } from "../planning/RadioGroup";
 import { ModelSelectors, modelKey, parseModelKey } from "./ModelSelectors";
 import { BackgroundSettingsPanel } from "../manager/BackgroundSettingsPanel";
+import { GitAiSettingsPanel } from "../review/GitAiSettingsPanel";
 
 const SETTINGS_SECTIONS: SettingsSection[] = [
   "general",
+  "git",
   "background",
   "skills",
   "mcp",
@@ -346,6 +348,8 @@ export function SettingsView({ workspaceId }: { workspaceId?: string }) {
 
       {section === "skills" ? (
         <SkillsPanel workspaceId={workspaceId} />
+      ) : section === "git" ? (
+        <GitAiSettingsPanel settings={settings} />
       ) : section === "background" ? (
         <BackgroundSettingsPanel host={activeHost()} />
       ) : section === "mcp" ? (
