@@ -1671,6 +1671,7 @@ pub fn default_settings() -> HostSettings {
         tray: None,
         context: None,
         company: None,
+        orchestration: None,
     }
 }
 

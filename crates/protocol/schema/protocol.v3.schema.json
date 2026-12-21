@@ -4944,6 +4944,9 @@
         "memory": {
           "$ref": "#/$defs/MemorySettings"
         },
+        "orchestration": {
+          "$ref": "#/$defs/OrchestrationSettings"
+        },
         "rate_limits": {
           "description": "Legacy manual per-model rate-limit overrides kept for settings.json backwards compatibility.\nRuntime rate limits are measured automatically via sliding-window counters and 429 responses.",
           "items": {
@@ -6824,7 +6827,7 @@
           "type": "string"
         },
         "from": {
-          "description": "Sender: `agent:<worker>`, `coordinator` or `human`.",
+          "description": "Sender: `agent:<worker>`, `coordinator`, `human` or `system`\n(host-generated only, e.g. escalation/stuck; never accepted from a tool).",
           "type": "string"
         },
         "id": {
@@ -7286,6 +7289,20 @@
       "required": [
         "dispatch"
       ],
+      "type": "object"
+    },
+    "OrchestrationSettings": {
+      "additionalProperties": false,
+      "description": "Orchestration core settings (DOC-AUTO-005 · DES-ORCH-004). Absent in\n`HostSettings` = defaults.",
+      "properties": {
+        "circuit_breaker_failures": {
+          "default": 3,
+          "description": "Số dispatch `failed`/`circuit_broken` liên tiếp của một task trước khi\ncircuit breaker ngắt task (mặc định 3).",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
       "type": "object"
     },
     "PendingApproval": {

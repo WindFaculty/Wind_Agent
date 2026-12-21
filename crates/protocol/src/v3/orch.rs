@@ -282,7 +282,8 @@ pub struct OrchMessage {
     )]
     pub dispatch_id: Option<OrchDispatchId>,
     pub kind: OrchMessageKind,
-    /// Sender: `agent:<worker>`, `coordinator` or `human`.
+    /// Sender: `agent:<worker>`, `coordinator`, `human` or `system`
+    /// (host-generated only, e.g. escalation/stuck; never accepted from a tool).
     #[serde(rename = "from")]
     pub r#from: String,
     /// Recipient: `run:<id>`, `dispatch:<id>`, `@all`, `@idle` or `@<agent>`.

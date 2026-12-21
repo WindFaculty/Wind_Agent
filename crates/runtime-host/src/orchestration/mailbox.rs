@@ -19,7 +19,7 @@
 
 use std::collections::HashSet;
 
-use rusqlite::Connection;
+use rusqlite::{Connection, Transaction};
 use windagent_protocol::v3::{
     ErrorCode, OrchDispatch, OrchDispatchId, OrchDispatchState, OrchMessage, OrchMessageId,
     OrchMessageKind, OrchRunId, OrchTask, OrchTaskId, OrchWorkerState, SafeU64,
@@ -114,13 +114,17 @@ pub fn dispatch_mailbox(dispatch_id: &OrchDispatchId) -> String {
     format!("dispatch:{}", dispatch_id.as_str())
 }
 
-/// A message to send. `from` is `agent:<worker>`, `coordinator` or `human`;
-/// `to` is `run:<id>`, `dispatch:<id>`, `@all`, `@idle` or `@<agent>`.
+/// A message to send. `from` is `agent:<worker>`, `coordinator`, `human` or
+/// `system` (host-generated only: escalation, stuck, ...; tool/RPC validators
+/// must never accept `system` from a caller). `to` is `run:<id>`,
+/// `dispatch:<id>`, `@all`, `@idle` or `@<agent>`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SendMessage {
     pub run_id: OrchRunId,
     pub from: String,
-    /// Sender's dispatch when `from` is `agent:<worker>`; must be `None` for
+    /// Sender's dispatch when `from` is `agent:<worker>` (required); for the
+    /// host `system` sender it optionally names the related dispatch (e.g.
+    /// the dispatch that tripped the circuit breaker); must be `None` for
     /// `coordinator` / `human` senders.
     pub sender_dispatch_id: Option<OrchDispatchId>,
     pub to: String,
@@ -201,17 +205,28 @@ pub fn send_message(
     options: &SendOptions<'_>,
     now_ms: SafeU64,
 ) -> Result<OrchMessage, MailboxError> {
-    store.with_conn(|conn| Ok(send_message_tx(conn, draft, options, now_ms)))?
+    store.with_conn(|conn| {
+        let tx = conn.unchecked_transaction()?;
+        let outcome = send_message_tx(&tx, draft, options, now_ms);
+        if outcome.is_ok() {
+            tx.commit()?;
+        }
+        Ok(outcome)
+    })?
 }
 
-fn send_message_tx(
-    conn: &Connection,
+/// Transaction-level body of [`send_message`] for callers that already own a
+/// transaction (e.g. lifecycle escalation/stuck messages sent in the same
+/// transaction as the state change). The caller commits `tx`; on error
+/// nothing is written.
+pub(crate) fn send_message_tx(
+    tx: &Transaction<'_>,
     draft: &SendMessage,
     options: &SendOptions<'_>,
     now_ms: SafeU64,
 ) -> Result<OrchMessage, MailboxError> {
-    let tx = conn.unchecked_transaction()?;
-    if fetch_orch_run(&tx, &draft.run_id)?.is_none() {
+    let conn: &Connection = tx;
+    if fetch_orch_run(conn, &draft.run_id)?.is_none() {
         return Err(MailboxError::not_found(format!(
             "run {} not found",
             draft.run_id
@@ -219,6 +234,7 @@ fn send_message_tx(
     }
     let from = draft.from.trim();
     let worker_sender = from.starts_with("agent:");
+    let system_sender = from == "system";
     let sender_dispatch = if worker_sender {
         if from.len() <= "agent:".len() {
             return Err(MailboxError::invalid_params(
@@ -230,7 +246,7 @@ fn send_message_tx(
                 "worker sender requires sender_dispatch_id",
             ));
         };
-        let Some(dispatch) = fetch_orch_dispatch(&tx, dispatch_id)? else {
+        let Some(dispatch) = fetch_orch_dispatch(conn, dispatch_id)? else {
             return Err(MailboxError::policy_denied(
                 "sender dispatch is not in this run",
             ));
@@ -248,14 +264,32 @@ fn send_message_tx(
             ));
         }
         None
+    } else if system_sender {
+        match draft.sender_dispatch_id.as_ref() {
+            None => None,
+            Some(dispatch_id) => {
+                let Some(dispatch) = fetch_orch_dispatch(conn, dispatch_id)? else {
+                    return Err(MailboxError::policy_denied(
+                        "sender dispatch is not in this run",
+                    ));
+                };
+                if dispatch.run_id != draft.run_id {
+                    return Err(MailboxError::policy_denied(
+                        "sender dispatch is not in this run",
+                    ));
+                }
+                Some(dispatch_id.clone())
+            }
+        }
     } else {
         return Err(MailboxError::invalid_params(
-            "from must be agent:<worker>, coordinator or human",
+            "from must be agent:<worker>, coordinator, human or system",
         ));
     };
 
     if let Some(thread_id) = &draft.thread_id {
-        let Some(thread) = fetch_orch_message(&tx, &OrchMessageId::from(thread_id.clone()))? else {
+        let Some(thread) = fetch_orch_message(conn, &OrchMessageId::from(thread_id.clone()))?
+        else {
             return Err(MailboxError::not_found(format!(
                 "thread message {thread_id} not found"
             )));
@@ -278,7 +312,7 @@ fn send_message_tx(
             (vec![run_mailbox(&draft.run_id)], None)
         }
         Target::Dispatch(id) => {
-            let Some(dispatch) = fetch_orch_dispatch(&tx, &id)? else {
+            let Some(dispatch) = fetch_orch_dispatch(conn, &id)? else {
                 return Err(MailboxError::not_found(format!("dispatch {id} not found")));
             };
             if dispatch.run_id != draft.run_id {
@@ -295,7 +329,7 @@ fn send_message_tx(
                     "worker_done cannot be sent to a group address",
                 ));
             }
-            let dispatches = fetch_orch_dispatches(&tx, &draft.run_id)?;
+            let dispatches = fetch_orch_dispatches(conn, &draft.run_id)?;
             let busy: HashSet<&OrchDispatchId> = options.busy_dispatches.iter().collect();
             let recipients = group_recipients(&dispatches, &kind, sender_dispatch.as_ref(), &busy);
             if recipients.is_empty() {
@@ -311,7 +345,7 @@ fn send_message_tx(
     let message_dispatch_id = if worker_sender {
         sender_dispatch
     } else {
-        target_dispatch
+        target_dispatch.or(sender_dispatch)
     };
     let message = OrchMessage {
         id: new_orch_message_id(),
@@ -327,11 +361,10 @@ fn send_message_tx(
         delivered_ms: None,
         acknowledged_ms: None,
     };
-    insert_orch_message_row(&tx, &message)?;
+    insert_orch_message_row(conn, &message)?;
     for mailbox in &recipients {
-        insert_orch_recipient_row(&tx, &message.id, mailbox)?;
+        insert_orch_recipient_row(conn, &message.id, mailbox)?;
     }
-    tx.commit()?;
     Ok(message)
 }
 
@@ -1452,5 +1485,50 @@ mod tests {
         let sent =
             send_message(&store, &human, &SendOptions::default(), SafeU64::new(1_800)).unwrap();
         assert_eq!(sent.dispatch_id, None);
+    }
+
+    #[test]
+    fn system_sender_is_accepted_for_host_messages_with_optional_dispatch() {
+        let (store, _dir) = open_store();
+        let run_id = insert_run(&store, "run_sys");
+        let a = insert_dispatch(
+            &store,
+            &run_id,
+            "disp_sys",
+            OrchDispatchState::Dispatched,
+            OrchWorkerState::Ready,
+            "internal",
+        );
+        let mut draft = coordinator_send(
+            &run_id,
+            &run_mailbox(&run_id),
+            OrchMessageKind::Escalation,
+            "circuit",
+        );
+        draft.from = "system".to_string();
+        let plain =
+            send_message(&store, &draft, &SendOptions::default(), SafeU64::new(2_000)).unwrap();
+        assert_eq!(plain.from, "system");
+        assert_eq!(plain.dispatch_id, None);
+
+        draft.sender_dispatch_id = Some(a.clone());
+        let related =
+            send_message(&store, &draft, &SendOptions::default(), SafeU64::new(2_100)).unwrap();
+        assert_eq!(related.dispatch_id, Some(a.clone()));
+
+        draft.sender_dispatch_id = Some(OrchDispatchId::from("disp_missing"));
+        assert_eq!(
+            send_message(&store, &draft, &SendOptions::default(), SafeU64::new(2_200))
+                .unwrap_err()
+                .code(),
+            &ErrorCode::PolicyDenied
+        );
+
+        let batch = receive_batch(&store, &run_mailbox(&run_id), None, SafeU64::new(2_300))
+            .unwrap()
+            .unwrap();
+        assert_eq!(batch.messages.len(), 2);
+        assert_eq!(batch.messages[0].id, plain.id);
+        assert_eq!(batch.messages[1].dispatch_id, Some(a));
     }
 }

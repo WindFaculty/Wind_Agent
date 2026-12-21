@@ -698,6 +698,29 @@ pub struct ContextSettings {
     pub system_budget_bytes: Option<SafeU64>,
 }
 
+const fn default_circuit_breaker_failures() -> u32 {
+    3
+}
+
+/// Orchestration core settings (DOC-AUTO-005 · DES-ORCH-004). Absent in
+/// `HostSettings` = defaults.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct OrchestrationSettings {
+    /// Số dispatch `failed`/`circuit_broken` liên tiếp của một task trước khi
+    /// circuit breaker ngắt task (mặc định 3).
+    #[serde(default = "default_circuit_breaker_failures")]
+    pub circuit_breaker_failures: u32,
+}
+
+impl Default for OrchestrationSettings {
+    fn default() -> Self {
+        Self {
+            circuit_breaker_failures: default_circuit_breaker_failures(),
+        }
+    }
+}
+
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum HostPermissionMode {
@@ -941,6 +964,13 @@ pub struct HostSettings {
         deserialize_with = "optional::deserialize"
     )]
     pub company: Option<CompanySettings>,
+    /// Orchestration core (DOC-AUTO-005). Absent = mặc định (circuit breaker 3).
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "optional::deserialize"
+    )]
+    pub orchestration: Option<OrchestrationSettings>,
 }
 
 impl HostSettings {
@@ -949,6 +979,16 @@ impl HostSettings {
     pub fn effective_default_execution(&self) -> super::vm::SessionExecution {
         self.default_execution
             .unwrap_or(super::vm::SessionExecution::Vm)
+    }
+
+    /// Ngưỡng circuit breaker hiệu lực (mặc định 3, DES-ORCH-004).
+    #[must_use]
+    pub fn effective_circuit_breaker_failures(&self) -> u32 {
+        self.orchestration
+            .as_ref()
+            .map_or_else(default_circuit_breaker_failures, |settings| {
+                settings.circuit_breaker_failures
+            })
     }
 }
 
@@ -1083,5 +1123,41 @@ mod tests {
                 ..CompanySettings::default()
             })
         );
+    }
+
+    #[test]
+    fn orchestration_settings_default_to_three_and_round_trip() {
+        let defaults: HostSettings =
+            serde_json::from_str(MINIMAL_HOST_SETTINGS).expect("old settings load");
+        assert_eq!(defaults.orchestration, None);
+        assert_eq!(defaults.effective_circuit_breaker_failures(), 3);
+
+        let orchestration: OrchestrationSettings =
+            serde_json::from_value(json!({})).expect("empty orchestration settings");
+        assert_eq!(orchestration, OrchestrationSettings::default());
+        assert_eq!(orchestration.circuit_breaker_failures, 3);
+
+        let custom: OrchestrationSettings =
+            serde_json::from_value(json!({ "circuit_breaker_failures": 2 }))
+                .expect("custom threshold");
+        assert_eq!(custom.circuit_breaker_failures, 2);
+
+        let mut value: serde_json::Value =
+            serde_json::from_str(MINIMAL_HOST_SETTINGS).expect("loads");
+        value.as_object_mut().expect("object").insert(
+            "orchestration".to_string(),
+            json!({ "circuit_breaker_failures": 5 }),
+        );
+        let settings: HostSettings =
+            serde_json::from_value(value).expect("loads with orchestration");
+        assert_eq!(settings.effective_circuit_breaker_failures(), 5);
+        assert_eq!(
+            settings.orchestration,
+            Some(OrchestrationSettings {
+                circuit_breaker_failures: 5
+            })
+        );
+
+        assert!(serde_json::from_value::<OrchestrationSettings>(json!({ "bogus": 1 })).is_err());
     }
 }

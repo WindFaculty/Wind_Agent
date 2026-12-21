@@ -40,7 +40,8 @@ CREATE TABLE IF NOT EXISTS orch_runs (
     objective TEXT NOT NULL,
     coordinator_session_id TEXT NOT NULL,
     created_ms INTEGER NOT NULL,
-    updated_ms INTEGER NOT NULL
+    updated_ms INTEGER NOT NULL,
+    stuck_reported INTEGER NOT NULL DEFAULT 0
 );
 CREATE INDEX IF NOT EXISTS orch_runs_coordinator ON orch_runs(coordinator_session_id);
 CREATE TABLE IF NOT EXISTS orch_tasks (
@@ -142,9 +143,26 @@ CREATE TABLE IF NOT EXISTS orch_receipts (
 CREATE INDEX IF NOT EXISTS orch_receipts_run ON orch_receipts(run_id);
 ";
 
+/// Adds `stuck_reported` to pre-PH05 `orch_runs` tables (idempotent).
+fn ensure_orch_run_columns(conn: &Connection) -> StoreResult<()> {
+    let mut stmt = conn.prepare("PRAGMA table_info(orch_runs)")?;
+    let existing: Vec<String> = stmt
+        .query_map([], |row| row.get::<_, String>(1))?
+        .collect::<Result<Vec<_>, _>>()?;
+    drop(stmt);
+    if !existing.iter().any(|column| column == "stuck_reported") {
+        conn.execute(
+            "ALTER TABLE orch_runs ADD COLUMN stuck_reported INTEGER NOT NULL DEFAULT 0",
+            [],
+        )?;
+    }
+    Ok(())
+}
+
 /// Creates the `orch_*` tables and indexes when missing; idempotent.
 pub(crate) fn ensure_schema(conn: &Connection) -> StoreResult<()> {
     conn.execute_batch(ORCH_SCHEMA_SQL)?;
+    ensure_orch_run_columns(conn)?;
     ensure_orch_columns(conn)?;
     Ok(())
 }
@@ -480,6 +498,53 @@ pub(crate) fn fetch_orch_worker(
 
 // -- connection-level mailbox helpers (used inside caller transactions) --
 
+/// Inserts the dispatch row and its worker row on `conn`; the caller owns
+/// the transaction (use [`SchedulerStore::insert_orch_dispatch`] for a
+/// standalone atomic insert).
+pub(crate) fn insert_orch_dispatch_row(
+    conn: &Connection,
+    dispatch: &OrchDispatch,
+) -> StoreResult<()> {
+    conn.execute(
+        "INSERT INTO orch_dispatches (id, run_id, task_id, retry_of, state, depth, \
+         outcome, summary, files_modified, changeset_id, created_ms, updated_ms) \
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12)",
+        params![
+            dispatch.id.as_str(),
+            dispatch.run_id.as_str(),
+            dispatch.task_id.as_str(),
+            dispatch.retry_of.as_ref().map(OrchDispatchId::as_str),
+            bare(&dispatch.state),
+            to_i64(dispatch.depth),
+            dispatch.outcome.as_ref().map(bare),
+            dispatch.summary.as_deref(),
+            serde_json::to_string(&dispatch.files_modified)?,
+            dispatch.changeset_id.as_ref().map(ChangeSetId::as_str),
+            to_i64(dispatch.created_ms),
+            to_i64(dispatch.updated_ms),
+        ],
+    )?;
+    let worker = &dispatch.worker;
+    conn.execute(
+        "INSERT INTO orch_workers (dispatch_id, run_id, agent, model_ref, effort, \
+         isolation, worktree_id, session_id, state, last_error) \
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)",
+        params![
+            dispatch.id.as_str(),
+            dispatch.run_id.as_str(),
+            worker.agent.as_str(),
+            opt_json(worker.model_ref.as_ref())?,
+            worker.effort.as_deref(),
+            bare(&worker.isolation),
+            worker.worktree_id.as_deref(),
+            worker.session_id.as_ref().map(SessionId::as_str),
+            bare(&worker.state),
+            worker.last_error.as_deref(),
+        ],
+    )?;
+    Ok(())
+}
+
 /// All dispatches of a run (with their joined worker), ordered by creation.
 pub(crate) fn fetch_orch_dispatches(
     conn: &Connection,
@@ -502,6 +567,19 @@ pub(crate) fn fetch_orch_message(
     stmt.query_row(params![id.as_str()], message_from_row)
         .optional()
         .map_err(Into::into)
+}
+
+/// All dispatches of one task ordered by `(created_ms, id)`; the last one is
+/// the task's current dispatch.
+pub(crate) fn fetch_orch_dispatches_for_task(
+    conn: &Connection,
+    task_id: &OrchTaskId,
+) -> StoreResult<Vec<OrchDispatch>> {
+    let mut stmt = conn.prepare(&format!(
+        "{DISPATCH_SELECT} WHERE d.task_id=?1 ORDER BY d.created_ms, d.id"
+    ))?;
+    let rows = stmt.query_map(params![task_id.as_str()], dispatch_from_row)?;
+    rows.collect::<Result<Vec<_>, _>>().map_err(Into::into)
 }
 
 pub(crate) fn insert_orch_message_row(conn: &Connection, message: &OrchMessage) -> StoreResult<()> {
@@ -552,6 +630,35 @@ pub(crate) fn insert_orch_delivery_row(
             delivery.mailbox.as_str(),
             to_i64(delivery.delivered_ms),
             delivery.acknowledged_ms.map(to_i64),
+        ],
+    )?;
+    Ok(())
+}
+
+pub(crate) fn fetch_orch_receipt(
+    conn: &Connection,
+    method: &str,
+    request_id: &str,
+) -> StoreResult<Option<OrchReceipt>> {
+    let mut stmt = conn.prepare(&format!(
+        "SELECT {RECEIPT_COLUMNS} FROM orch_receipts WHERE method=?1 AND request_id=?2"
+    ))?;
+    stmt.query_row(params![method, request_id], receipt_from_row)
+        .optional()
+        .map_err(Into::into)
+}
+
+pub(crate) fn insert_orch_receipt_row(conn: &Connection, receipt: &OrchReceipt) -> StoreResult<()> {
+    conn.execute(
+        "INSERT INTO orch_receipts (method, request_id, run_id, payload_hash, \
+         result_json, created_ms) VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+        params![
+            receipt.method.as_str(),
+            receipt.request_id.as_str(),
+            receipt.run_id.as_str(),
+            receipt.payload_hash.as_str(),
+            receipt.result_json.as_str(),
+            to_i64(receipt.created_ms),
         ],
     )?;
     Ok(())
@@ -741,43 +848,7 @@ impl SchedulerStore {
     pub fn insert_orch_dispatch(&self, dispatch: &OrchDispatch) -> StoreResult<()> {
         self.with_conn(|conn| {
             let tx = conn.unchecked_transaction()?;
-            tx.execute(
-                "INSERT INTO orch_dispatches (id, run_id, task_id, retry_of, state, depth, \
-                 outcome, summary, files_modified, changeset_id, created_ms, updated_ms) \
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12)",
-                params![
-                    dispatch.id.as_str(),
-                    dispatch.run_id.as_str(),
-                    dispatch.task_id.as_str(),
-                    dispatch.retry_of.as_ref().map(OrchDispatchId::as_str),
-                    bare(&dispatch.state),
-                    to_i64(dispatch.depth),
-                    dispatch.outcome.as_ref().map(bare),
-                    dispatch.summary.as_deref(),
-                    serde_json::to_string(&dispatch.files_modified)?,
-                    dispatch.changeset_id.as_ref().map(ChangeSetId::as_str),
-                    to_i64(dispatch.created_ms),
-                    to_i64(dispatch.updated_ms),
-                ],
-            )?;
-            let worker = &dispatch.worker;
-            tx.execute(
-                "INSERT INTO orch_workers (dispatch_id, run_id, agent, model_ref, effort, \
-                 isolation, worktree_id, session_id, state, last_error) \
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)",
-                params![
-                    dispatch.id.as_str(),
-                    dispatch.run_id.as_str(),
-                    worker.agent.as_str(),
-                    opt_json(worker.model_ref.as_ref())?,
-                    worker.effort.as_deref(),
-                    bare(&worker.isolation),
-                    worker.worktree_id.as_deref(),
-                    worker.session_id.as_ref().map(SessionId::as_str),
-                    bare(&worker.state),
-                    worker.last_error.as_deref(),
-                ],
-            )?;
+            insert_orch_dispatch_row(&tx, dispatch)?;
             tx.commit()?;
             Ok(())
         })
@@ -788,13 +859,7 @@ impl SchedulerStore {
     }
 
     pub fn list_orch_dispatches(&self, run_id: &OrchRunId) -> StoreResult<Vec<OrchDispatch>> {
-        self.with_conn(|conn| {
-            let mut stmt = conn.prepare(&format!(
-                "{DISPATCH_SELECT} WHERE d.run_id=?1 ORDER BY d.created_ms, d.id"
-            ))?;
-            let rows = stmt.query_map(params![run_id.as_str()], dispatch_from_row)?;
-            rows.collect::<Result<Vec<_>, _>>().map_err(Into::into)
-        })
+        self.with_conn(|conn| fetch_orch_dispatches(conn, run_id))
     }
 
     pub fn get_orch_worker(&self, dispatch_id: &OrchDispatchId) -> StoreResult<Option<OrchWorker>> {
@@ -804,28 +869,7 @@ impl SchedulerStore {
     // -- messages + deliveries --------------------------------------------
 
     pub fn insert_orch_message(&self, message: &OrchMessage) -> StoreResult<()> {
-        self.with_conn(|conn| {
-            conn.execute(
-                "INSERT INTO orch_messages (id, run_id, dispatch_id, kind, from_agent, \
-                 to_target, subject, body, thread_id, created_ms, delivered_ms, \
-                 acknowledged_ms) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12)",
-                params![
-                    message.id.as_str(),
-                    message.run_id.as_str(),
-                    message.dispatch_id.as_ref().map(OrchDispatchId::as_str),
-                    bare(&message.kind),
-                    message.r#from.as_str(),
-                    message.to.as_str(),
-                    message.subject.as_str(),
-                    message.body.as_str(),
-                    message.thread_id.as_deref(),
-                    to_i64(message.created_ms),
-                    message.delivered_ms.map(to_i64),
-                    message.acknowledged_ms.map(to_i64),
-                ],
-            )?;
-            Ok(())
-        })
+        self.with_conn(|conn| insert_orch_message_row(conn, message))
     }
 
     pub fn get_orch_message(&self, id: &OrchMessageId) -> StoreResult<Option<OrchMessage>> {
@@ -940,21 +984,7 @@ impl SchedulerStore {
     // -- receipts ----------------------------------------------------------
 
     pub fn insert_orch_receipt(&self, receipt: &OrchReceipt) -> StoreResult<()> {
-        self.with_conn(|conn| {
-            conn.execute(
-                "INSERT INTO orch_receipts (method, request_id, run_id, payload_hash, \
-                 result_json, created_ms) VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
-                params![
-                    receipt.method.as_str(),
-                    receipt.request_id.as_str(),
-                    receipt.run_id.as_str(),
-                    receipt.payload_hash.as_str(),
-                    receipt.result_json.as_str(),
-                    to_i64(receipt.created_ms),
-                ],
-            )?;
-            Ok(())
-        })
+        self.with_conn(|conn| insert_orch_receipt_row(conn, receipt))
     }
 
     pub fn get_orch_receipt(
@@ -962,14 +992,7 @@ impl SchedulerStore {
         method: &str,
         request_id: &str,
     ) -> StoreResult<Option<OrchReceipt>> {
-        self.with_conn(|conn| {
-            let mut stmt = conn.prepare(&format!(
-                "SELECT {RECEIPT_COLUMNS} FROM orch_receipts WHERE method=?1 AND request_id=?2"
-            ))?;
-            stmt.query_row(params![method, request_id], receipt_from_row)
-                .optional()
-                .map_err(Into::into)
-        })
+        self.with_conn(|conn| fetch_orch_receipt(conn, method, request_id))
     }
 
     pub fn list_orch_receipts(&self, run_id: &OrchRunId) -> StoreResult<Vec<OrchReceipt>> {

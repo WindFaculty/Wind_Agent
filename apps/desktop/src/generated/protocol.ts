@@ -3394,6 +3394,7 @@ export interface HostSettings {
   max_steps: SafeU64;
   mcp_servers?: McpServerConfig[];
   memory?: MemorySettings;
+  orchestration?: OrchestrationSettings;
   /**
    * Legacy manual per-model rate-limit overrides kept for settings.json backwards compatibility.
    * Runtime rate limits are measured automatically via sliding-window counters and 429 responses.
@@ -3481,6 +3482,20 @@ export interface MemorySettings {
   fallback_model?: ModelRef;
   idle_after_s?: number;
   model?: ModelRef;
+}
+/**
+ * Orchestration core settings (DOC-AUTO-005 · DES-ORCH-004). Absent in
+ * `HostSettings` = defaults.
+ *
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "OrchestrationSettings".
+ */
+export interface OrchestrationSettings {
+  /**
+   * Số dispatch `failed`/`circuit_broken` liên tiếp của một task trước khi
+   * circuit breaker ngắt task (mặc định 3).
+   */
+  circuit_breaker_failures?: number;
 }
 /**
  * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
@@ -4138,7 +4153,8 @@ export interface OrchMessage {
   delivered_ms?: SafeU64;
   dispatch_id?: string;
   /**
-   * Sender: `agent:<worker>`, `coordinator` or `human`.
+   * Sender: `agent:<worker>`, `coordinator`, `human` or `system`
+   * (host-generated only, e.g. escalation/stuck; never accepted from a tool).
    */
   from: string;
   id: string;

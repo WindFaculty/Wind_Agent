@@ -546,6 +546,7 @@ fn m2_host_settings_round_trip_all_new_fields() {
         tray: None,
         context: None,
         company: None,
+        orchestration: None,
     };
     round_trip(&settings);
 }
@@ -1212,7 +1213,11 @@ fn m3a_host_settings_defaults_round_trip_and_backward_compat() {
             require_background_budget: true,
             default_task_budget_usd: Some("10.00".to_string()),
         }),
+        orchestration: Some(OrchestrationSettings {
+            circuit_breaker_failures: 2,
+        }),
     };
+    assert_eq!(full.effective_circuit_breaker_failures(), 2);
     round_trip_strict(&full);
     // Verify HookDecl wire field name `commandWindows` is preserved.
     let encoded_hooks = serde_json::to_value(full.hooks.as_ref().unwrap()).expect("encode hooks");
