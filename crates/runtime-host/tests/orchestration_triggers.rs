@@ -923,7 +923,22 @@ fn u20_gh_auth_required_is_reported_once_and_configs_are_validated() {
                     "workspace_id": workspace_id,
                     "github_poll": { "repo": "owner/repo", "events": ["check_failed"] },
                     "template": { "objective_template": "o", "task_title_template": "t",
-                        "task_spec_template": "{untrusted_content}", "agent": "codex" },
+                        "task_spec_template": "{untrusted_content}", "agent": "bogus" },
+                    "allowed_actors": ["alice"]
+                }
+            }),
+            "invalid_params",
+        ),
+        (
+            // PH13: external agents require isolation=worktree.
+            json!({
+                "trigger": {
+                    "id": "bad-ext-shared", "name": "x", "kind": "github_poll",
+                    "workspace_id": workspace_id,
+                    "github_poll": { "repo": "owner/repo", "events": ["check_failed"] },
+                    "template": { "objective_template": "o", "task_title_template": "t",
+                        "task_spec_template": "{untrusted_content}", "agent": "codex",
+                        "isolation": "shared" },
                     "allowed_actors": ["alice"]
                 }
             }),
@@ -969,6 +984,31 @@ fn u20_gh_auth_required_is_reported_once_and_configs_are_validated() {
         let response = host.request("orch/trigger.upsert", body);
         assert_eq!(error_code(&response), expected, "{response}");
     }
+
+    // PH13: external_workers_enabled=false rejects external agents with
+    // policy_denied at upsert; internal stays allowed.
+    let mut settings = host.request("settings/get", json!({}))["result"]["settings"].clone();
+    settings["orchestration"]["external_workers_enabled"] = json!(false);
+    let saved = host.request("settings/update", json!({ "settings": settings }));
+    assert!(saved.get("error").is_none(), "{saved}");
+    let disabled = host.request(
+        "orch/trigger.upsert",
+        json!({
+            "trigger": {
+                "id": "ext-disabled", "name": "x", "kind": "github_poll",
+                "workspace_id": workspace_id,
+                "github_poll": { "repo": "owner/repo", "events": ["check_failed"] },
+                "template": { "objective_template": "o", "task_title_template": "t",
+                    "task_spec_template": "{untrusted_content}", "agent": "acp:opencode" },
+                "allowed_actors": ["alice"]
+            }
+        }),
+    );
+    assert_eq!(error_code(&disabled), "policy_denied", "{disabled}");
+    let mut settings = host.request("settings/get", json!({}))["result"]["settings"].clone();
+    settings["orchestration"]["external_workers_enabled"] = json!(true);
+    let saved = host.request("settings/update", json!({ "settings": settings }));
+    assert!(saved.get("error").is_none(), "{saved}");
 
     let upsert = host.request(
         "orch/trigger.upsert",

@@ -12,7 +12,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, mpsc};
 use std::time::{Duration, Instant};
 
-use serde_json::Value;
+use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use tokio_util::sync::CancellationToken;
 use windagent_platform::job::{
@@ -310,14 +310,74 @@ pub struct AcpBackground {
     pub declared: bool,
 }
 
+/// One stdio MCP server entry passed to an ACP `session/new` (`mcpServers`).
+/// PH13 uses it for `windagent-orch` (`command` + `args` + env URL/token).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AcpMcpServer {
+    pub name: String,
+    pub command: PathBuf,
+    pub args: Vec<String>,
+    pub env: Vec<(String, String)>,
+}
+
+impl AcpMcpServer {
+    /// ACP `McpServerStdio` JSON: `{ name, command, args, env: [{name, value}] }`.
+    #[must_use]
+    pub fn to_acp_json(&self) -> Value {
+        Value::Object(
+            [
+                ("name".to_string(), Value::String(self.name.clone())),
+                (
+                    "command".to_string(),
+                    Value::String(self.command.to_string_lossy().into_owned()),
+                ),
+                (
+                    "args".to_string(),
+                    Value::Array(
+                        self.args
+                            .iter()
+                            .map(|arg| Value::String(arg.clone()))
+                            .collect(),
+                    ),
+                ),
+                (
+                    "env".to_string(),
+                    Value::Array(
+                        self.env
+                            .iter()
+                            .map(|(name, value)| json!({ "name": name, "value": value }))
+                            .collect(),
+                    ),
+                ),
+            ]
+            .into_iter()
+            .collect(),
+        )
+    }
+}
+
 /// Per-run ACP session options the host supplies without an RPC (DES-G5-311).
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct AcpRunOptions {
     /// Model id to select through the agent's `model` config option when the
     /// agent advertises one; otherwise the agent keeps its own model.
     pub model: Option<String>,
+    /// Effort/reasoning level passed through the `effort`/`reasoning_effort`
+    /// config option when the agent advertises one (PH13).
+    pub effort: Option<String>,
     /// `Some` for a background (unattended) run.
     pub background: Option<AcpBackground>,
+    /// MCP stdio servers attached to the ACP session (PH13 `windagent-orch`).
+    pub mcp_servers: Vec<AcpMcpServer>,
+    /// Orchestration worker session (PH13): never auto-authenticate and route
+    /// permission asks through the worker approval guard.
+    pub worker: bool,
+    /// Extra environment entries merged after the scrubbed ACP environment
+    /// (PH10 `CARGO_TARGET_DIR`).
+    pub extra_env: Vec<(String, String)>,
+    /// Worker sessions skip the interactive `authenticate` call; a login
+    /// problem surfaces as a clear launch error from `session/new`/`prompt`.
+    pub skip_authenticate: bool,
 }
 
 /// Everything an adapter may use. The session is the child's own session; its
@@ -2116,9 +2176,9 @@ pub fn probe_acp_agent(config: &AcpAgentConfig, cwd: &Path) -> AcpProbeOutcome {
 /// Pure ACP helpers (capability negotiation, permission classification and
 /// selection, mode/config mapping) re-exported for the host and tests.
 pub use acp::{
-    AcpConfigOptionChoice, AcpNegotiated, AcpPermissionClass, classify_acp_permission,
-    negotiate_acp_initialize, resolve_acp_config_option, resolve_acp_mode_id,
-    select_permission_option,
+    AcpConfigOptionChoice, AcpNegotiated, AcpPermissionClass, AcpPromptOutcome, AcpSession,
+    classify_acp_permission, negotiate_acp_initialize, resolve_acp_config_option,
+    resolve_acp_mode_id, select_permission_option,
 };
 
 #[cfg(test)]

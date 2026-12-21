@@ -1232,6 +1232,7 @@ fn m3a_host_settings_defaults_round_trip_and_backward_compat() {
             min_free_disk_gb: SafeU64::new(40),
             coordinator_can_approve: true,
             triggers: TriggerSettings::default(),
+            external_workers_enabled: true,
         }),
         git_ai: Some(GitAiSettings {
             enabled: true,

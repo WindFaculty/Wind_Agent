@@ -28,9 +28,9 @@ use windagent_agent::orchestration::{
     OrchestrationWorkerService,
 };
 use windagent_protocol::v3::{
-    ErrorCode, ModelId, ModelRef, OrchDispatch, OrchDispatchId, OrchGate, OrchGateId, OrchMessage,
-    OrchMessageId, OrchMessageKind, OrchRun, OrchRunId, OrchTask, OrchTaskId, OrchTaskState,
-    ProviderId, SafeU64, SessionId,
+    ErrorCode, ModelId, ModelRef, OrchDispatch, OrchDispatchId, OrchGate, OrchGateId,
+    OrchIsolation, OrchMessage, OrchMessageId, OrchMessageKind, OrchRun, OrchRunId, OrchTask,
+    OrchTaskId, OrchTaskState, ProviderId, SafeU64, SessionId,
 };
 use windagent_store::eventlog::now_ms;
 
@@ -300,17 +300,32 @@ pub(crate) fn plan_in_store(
     })
 }
 
+fn valid_external_agent(agent: &str) -> bool {
+    matches!(agent, "codex" | "claude_code")
+        || agent
+            .strip_prefix("acp:")
+            .is_some_and(|name| !name.trim().is_empty())
+}
+
 /// Validates `orch_start` worker fields (shared by coordinator and worker
-/// callers at depth < `max_depth`).
+/// callers at depth < `max_depth`). External agents (`codex`, `claude_code`,
+/// `acp:<name>`, PH13) run through ACP and require `isolation=worktree`.
 fn worker_spec_from_params(agent: &str, params: &OrchStartParams) -> Result<WorkerSpec, String> {
     let agent = agent.trim();
     if agent.is_empty() {
         return Err("invalid_params: agent must not be empty".to_string());
     }
     if agent != "internal" {
-        return Err(format!(
-            "invalid_params: agent {agent} chưa hỗ trợ tới PH13; PH08 chỉ chạy worker nội bộ \"internal\""
-        ));
+        if !valid_external_agent(agent) {
+            return Err(format!(
+                "invalid_params: agent không hỗ trợ: {agent}; dùng internal, codex, claude_code hoặc acp:<name>"
+            ));
+        }
+        if params.isolation != OrchIsolation::Worktree {
+            return Err(format!(
+                "invalid_params: agent {agent} chỉ chạy với isolation=worktree"
+            ));
+        }
     }
     let model_ref = match params.model_ref.as_deref() {
         Some(raw) => Some(parse_model_ref(raw)?),
@@ -337,8 +352,8 @@ fn worker_spec_from_params(agent: &str, params: &OrchStartParams) -> Result<Work
 
 /// `orch_start` core: creates a `pending` dispatch + `starting` worker for a
 /// `ready` task of the session's Run. Coordinator dispatches start at depth 1
-/// (DES-ORCH-012); `max_depth == 0` disables workers, and PH08 only launches
-/// internal workers (external agents land in PH13).
+/// (DES-ORCH-012); `max_depth == 0` disables workers; external agents (PH13)
+/// are validated here and resolved/probed at launch by the runner.
 #[cfg(test)]
 pub(crate) fn start_in_store(
     store: &SchedulerStore,
@@ -810,9 +825,16 @@ impl OrchestrationService for HostOrchestrationService {
     ) -> BoxFuture<'a, Result<OrchStartOutcome, String>> {
         Box::pin(async move {
             let state = self.enabled_state()?;
-            let max_depth = state
-                .settings_snapshot()
-                .effective_orchestration_max_depth();
+            let settings = state.settings_snapshot();
+            if params.agent.trim() != "internal"
+                && !settings.effective_orchestration_external_workers_enabled()
+            {
+                return Err(
+                    "policy_denied: external workers are disabled (orchestration.external_workers_enabled=false)"
+                        .to_string(),
+                );
+            }
+            let max_depth = settings.effective_orchestration_max_depth();
             let now = now_safe();
             let caller_worker = state
                 .session(&caller.session_id)
@@ -1338,7 +1360,9 @@ mod tests {
         .unwrap_err();
         assert!(bad_model.starts_with("invalid_params:"), "{bad_model}");
 
-        let unsupported = start_in_store(
+        // External agents (PH13) require isolation=worktree; unknown agents
+        // are rejected by name.
+        let external_shared = start_in_store(
             &store,
             &owner,
             OrchStartParams {
@@ -1350,10 +1374,25 @@ mod tests {
         )
         .unwrap_err();
         assert!(
-            unsupported.starts_with("invalid_params:") && unsupported.contains("PH13"),
-            "{unsupported}"
+            external_shared.starts_with("invalid_params:") && external_shared.contains("worktree"),
+            "{external_shared}"
         );
-
+        let unknown_agent = start_in_store(
+            &store,
+            &owner,
+            OrchStartParams {
+                agent: "bogus".to_string(),
+                isolation: OrchIsolation::Worktree,
+                ..start_params(&ready_id)
+            },
+            SafeU64::new(1_160),
+            2,
+        )
+        .unwrap_err();
+        assert!(
+            unknown_agent.starts_with("invalid_params:"),
+            "{unknown_agent}"
+        );
         let started = start_in_store(
             &store,
             &owner,

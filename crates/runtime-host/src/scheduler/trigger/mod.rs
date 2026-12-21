@@ -289,7 +289,21 @@ pub async fn upsert(
 ) -> Result<OrchTriggerUpsertResult, String> {
     let mut input = params.trigger;
     template::validate_trigger_input(&mut input)?;
-    if let Some(model) = &input.template.model_ref {
+    if input.template.agent != "internal"
+        && !state
+            .settings_snapshot()
+            .effective_orchestration_external_workers_enabled()
+    {
+        return Err(
+            "policy_denied: external workers are disabled (orchestration.external_workers_enabled=false)"
+                .to_string(),
+        );
+    }
+    // External agents interpret model_ref as the agent's own model id (PH13);
+    // only internal workers use a WindAgent catalog model.
+    if input.template.agent == "internal"
+        && let Some(model) = &input.template.model_ref
+    {
         crate::rpc::handlers::validate_model(state, model)
             .await
             .map_err(|code| {

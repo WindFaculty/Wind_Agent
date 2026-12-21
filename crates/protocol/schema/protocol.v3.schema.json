@@ -8854,6 +8854,11 @@
           "description": "Cờ bật orchestration (DES-ORCH-011): mặc định `false` cho tới hết đợt C;\nkhi tắt, chế độ Điều phối và tool `orch_*` không khả dụng.",
           "type": "boolean"
         },
+        "external_workers_enabled": {
+          "default": true,
+          "description": "Cho phép `orch_start` dùng agent ngoài (codex/claude_code/acp:<name>)\nqua phiên ACP (PH13; mặc định true). Tắt → `orch_start` agent ngoài báo\nlỗi rõ; worker nội bộ không bị ảnh hưởng.",
+          "type": "boolean"
+        },
         "max_depth": {
           "default": 2,
           "description": "Độ sâu lồng tối đa của worker orchestration: coordinator là độ sâu 0,\nworker do coordinator giao là 1, worker phụ là 2 (mặc định 2).",

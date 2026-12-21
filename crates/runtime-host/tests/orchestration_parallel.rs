@@ -28,6 +28,7 @@ fn write_settings(profile: &ProfileFixture, mutate: impl FnOnce(&mut HostSetting
         min_free_disk_gb: windagent_protocol::v3::SafeU64::new(0),
         coordinator_can_approve: true,
         triggers: Default::default(),
+        external_workers_enabled: true,
     });
     mutate(&mut settings);
     let config = profile.root().join("config");

@@ -2,7 +2,7 @@
 //! (PH20 · TASK-ORCH-020).
 
 use windagent_protocol::v3::{
-    GithubPollConfig, OrchTrigger, OrchTriggerInput, TriggerKind, TriggerTemplate,
+    GithubPollConfig, OrchIsolation, OrchTrigger, OrchTriggerInput, TriggerKind, TriggerTemplate,
 };
 
 use crate::git::exec::truncate_middle;
@@ -284,11 +284,26 @@ fn validate_github_poll_config(config: &mut GithubPollConfig) -> Result<(), Stri
     Ok(())
 }
 
+fn valid_trigger_agent(agent: &str) -> bool {
+    agent == "internal"
+        || agent == "codex"
+        || agent == "claude_code"
+        || agent
+            .strip_prefix("acp:")
+            .is_some_and(|name| !name.trim().is_empty())
+}
+
 fn validate_template(template: &mut TriggerTemplate) -> Result<(), String> {
     template.agent = template.agent.trim().to_string();
-    if template.agent != "internal" {
+    if !valid_trigger_agent(&template.agent) {
         return Err(format!(
-            "invalid_params: agent {:?} chưa hỗ trợ trong PH20; chỉ dùng \"internal\" cho tới khi PH13 gộp",
+            "invalid_params: agent {:?} không hỗ trợ; dùng internal, codex, claude_code hoặc acp:<name>",
+            template.agent
+        ));
+    }
+    if template.agent != "internal" && template.isolation != OrchIsolation::Worktree {
+        return Err(format!(
+            "invalid_params: agent {:?} chỉ chạy với isolation=worktree",
             template.agent
         ));
     }
@@ -532,8 +547,24 @@ mod tests {
         assert!(validate_trigger_input(&mut bad_repo).is_err());
 
         let mut bad_agent = sample_input(TriggerKind::GithubPoll);
-        bad_agent.template.agent = "codex".to_string();
+        bad_agent.template.agent = "bogus".to_string();
         assert!(validate_trigger_input(&mut bad_agent).is_err());
+        // PH13: external agents are accepted with isolation=worktree only.
+        let mut codex_shared = sample_input(TriggerKind::GithubPoll);
+        codex_shared.template.agent = "codex".to_string();
+        codex_shared.template.isolation = OrchIsolation::Shared;
+        assert!(validate_trigger_input(&mut codex_shared).is_err());
+        let mut codex_worktree = sample_input(TriggerKind::GithubPoll);
+        codex_worktree.template.agent = "codex".to_string();
+        codex_worktree.template.isolation = OrchIsolation::Worktree;
+        assert!(validate_trigger_input(&mut codex_worktree).is_ok());
+        let mut acp_worktree = sample_input(TriggerKind::GithubPoll);
+        acp_worktree.template.agent = "acp:opencode".to_string();
+        acp_worktree.template.isolation = OrchIsolation::Worktree;
+        assert!(validate_trigger_input(&mut acp_worktree).is_ok());
+        let mut empty_acp = sample_input(TriggerKind::GithubPoll);
+        empty_acp.template.agent = "acp:".to_string();
+        assert!(validate_trigger_input(&mut empty_acp).is_err());
 
         let mut no_placeholder = sample_input(TriggerKind::GithubPoll);
         no_placeholder.template.task_spec_template = "Làm việc".to_string();

@@ -216,6 +216,8 @@ pub(crate) async fn create_run_with_spec(
     state: &Arc<HostState>,
     workspace_id: &WorkspaceId,
     model: windagent_protocol::v3::ModelRef,
+    agent: String,
+    worker_model: Option<windagent_protocol::v3::ModelRef>,
     objective: String,
     task_title: String,
     task_spec: String,
@@ -302,8 +304,8 @@ pub(crate) async fn create_run_with_spec(
                         &tx,
                         &task.id,
                         WorkerSpec {
-                            agent: "internal".to_string(),
-                            model_ref: Some(model.clone()),
+                            agent: agent.clone(),
+                            model_ref: worker_model.clone(),
                             effort: None,
                             isolation,
                             worktree_id: None,
@@ -392,16 +394,40 @@ pub(crate) async fn create_run_for_claimed(
     details: String,
 ) -> Result<OrchRunId, String> {
     let settings = state.settings_snapshot();
-    let model = resolve_git_ai_model(state, &settings, trigger.template.model_ref.as_ref())
-        .await
-        .map_err(|error| format!("{}: {}", error.code.as_str(), error.message))?;
+    let agent = trigger.template.agent.trim().to_string();
+    if agent != "internal" && !settings.effective_orchestration_external_workers_enabled() {
+        return Err(
+            "policy_denied: external workers are disabled (orchestration.external_workers_enabled=false)"
+                .to_string(),
+        );
+    }
+    // External agents interpret model_ref as the agent's own model id (PH13);
+    // the coordinator session only needs a catalog placeholder model.
+    let coordinator_model = resolve_git_ai_model(
+        state,
+        &settings,
+        if agent == "internal" {
+            trigger.template.model_ref.as_ref()
+        } else {
+            None
+        },
+    )
+    .await
+    .map_err(|error| format!("{}: {}", error.code.as_str(), error.message))?;
+    let worker_model = if agent == "internal" {
+        Some(coordinator_model.clone())
+    } else {
+        trigger.template.model_ref.clone()
+    };
     let mut event = raw.clone();
     event.details = details;
     let rendered = template::render_event(trigger, &event);
     let (run_id, _, _, _) = create_run_with_spec(
         state,
         &trigger.workspace_id,
-        model,
+        coordinator_model,
+        agent,
+        worker_model,
         rendered.objective,
         rendered.task_title,
         rendered.task_spec,

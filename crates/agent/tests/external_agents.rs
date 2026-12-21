@@ -1006,6 +1006,7 @@ async fn acp_negotiates_authenticates_and_applies_mode_config() {
         AcpRunOptions {
             model: Some("fake-model-1".to_string()),
             background: None,
+            ..Default::default()
         },
     );
     let result = tokio::time::timeout(Duration::from_secs(15), external::run(context))
@@ -1146,6 +1147,7 @@ async fn acp_background_classification_blocks_execute_and_outside_read_without_a
                 agent_id: "test".to_string(),
                 declared: true,
             }),
+            ..Default::default()
         },
     );
     let result = tokio::time::timeout(Duration::from_secs(15), external::run(context))

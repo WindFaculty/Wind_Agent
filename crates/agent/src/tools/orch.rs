@@ -297,14 +297,65 @@ orch_tool!(
     plan
 );
 
-orch_tool!(
-    OrchStart,
-    "orch_start",
-    "Start a `ready` task by creating a pending dispatch for one worker. `agent` is `internal`, `codex`, `claude_code` or `acp:<name>`; `model_ref` is optional `provider/model`; `isolation` is `shared` or `worktree`. Returns immediately with the dispatch id; the worker runs asynchronously and reports back by mail. The task moves `ready` -> `dispatched`.",
-    OrchStartParams,
-    validate_start,
-    start
-);
+/// `orch_start`: external agents (`codex`, `claude_code`, `acp:<name>`) go
+/// through the coordinator session's existing ExternalAgent policy (same as
+/// `spawn_agent`: first use per session asks the user / auto-mode judge);
+/// `internal` stays `Action::Other`.
+pub struct OrchStart;
+
+impl Tool for OrchStart {
+    fn manifest(&self) -> &ToolManifest {
+        static MANIFEST: std::sync::OnceLock<ToolManifest> = std::sync::OnceLock::new();
+        MANIFEST.get_or_init(|| ToolManifest {
+            name: "orch_start".to_string(),
+            description: "Start a `ready` task by creating a pending dispatch for one worker. `agent` is `internal`, `codex`, `claude_code` or `acp:<name>`; external agents run through an ACP session in a worktree (isolation must be `worktree`, the agent must be configured and probed, and the first external use per session asks the user). `model_ref` is optional `provider/model` (for external agents the model id is passed to the agent's model option when advertised); `isolation` is `shared` or `worktree`. Returns immediately with the dispatch id; the worker runs asynchronously and reports back by mail. The task moves `ready` -> `dispatched`.".to_string(),
+            parameters: params_schema::<OrchStartParams>(),
+            kind: ToolKind::Other,
+            default_policy: DefaultPolicy::Auto,
+        })
+    }
+
+    fn actions(&self, args: &Value, ctx: &ToolContext) -> Result<Vec<Action>, String> {
+        let params: OrchStartParams = parse_params(args.clone())?;
+        validate_start(&params)?;
+        let agent = params.agent.trim();
+        if agent == "internal" {
+            Ok(vec![Action::Other])
+        } else {
+            let first_use_in_session = ctx.session.claim_external_agent(agent);
+            Ok(vec![Action::SpawnAgent {
+                kind: windagent_policy::AgentKind::External(agent.to_string()),
+                first_use_in_session,
+            }])
+        }
+    }
+
+    fn execute<'a>(&'a self, ctx: &'a ToolContext, args: Value) -> BoxFuture<'a, ToolOutcome> {
+        Box::pin(async move {
+            let params: OrchStartParams = match parse_params(args) {
+                Ok(params) => params,
+                Err(error) => return ToolOutcome::error(error),
+            };
+            if let Err(error) = validate_start(&params) {
+                return ToolOutcome::error(error);
+            }
+            let agent = params.agent.trim().to_string();
+            if agent != "internal" {
+                // The first-use question already ran in actions(); later calls
+                // in this session must not ask again even if the run fails.
+                ctx.session.mark_external_agent_used(&agent);
+            }
+            let service = match bound_service(ctx, true) {
+                Ok(service) => service,
+                Err(error) => return ToolOutcome::error(error),
+            };
+            match service.start(caller(ctx), params).await {
+                Ok(outcome) => ToolOutcome::ok(json_text(&outcome)),
+                Err(error) => ToolOutcome::error(error),
+            }
+        })
+    }
+}
 
 orch_tool!(
     OrchStatus,
@@ -899,5 +950,83 @@ mod tests {
             .await;
         assert!(outcome.is_error);
         assert!(fake.calls().is_empty());
+    }
+    #[tokio::test]
+    async fn orch_start_external_agents_use_spawn_agent_policy_and_internal_stays_other() {
+        let (dir, workspace) = test_workspace();
+        let session = test_session(
+            Arc::clone(&workspace),
+            dir.path().join("session-start-actions.jsonl"),
+            Some(SessionMode::Orchestrate),
+        )
+        .await;
+        let ctx = tool_context(Arc::clone(&session), Arc::clone(&workspace));
+        let external = json!({
+            "task_id": "task_1",
+            "agent": "acp:opencode",
+            "isolation": "worktree"
+        });
+        let first = OrchStart.actions(&external, &ctx).expect("actions");
+        assert!(
+            matches!(
+                &first[0],
+                Action::SpawnAgent {
+                    kind: windagent_policy::AgentKind::External(name),
+                    first_use_in_session: true,
+                } if name == "acp:opencode"
+            ),
+            "{first:?}"
+        );
+        // Second call in the same session does not ask again.
+        let second = OrchStart.actions(&external, &ctx).expect("actions");
+        assert!(
+            matches!(
+                &second[0],
+                Action::SpawnAgent {
+                    first_use_in_session: false,
+                    ..
+                }
+            ),
+            "{second:?}"
+        );
+        // Releasing the claim (policy deny) makes the next call ask again.
+        session.release_external_agent("acp:opencode");
+        let third = OrchStart.actions(&external, &ctx).expect("actions");
+        assert!(
+            matches!(
+                &third[0],
+                Action::SpawnAgent {
+                    first_use_in_session: true,
+                    ..
+                }
+            ),
+            "{third:?}"
+        );
+        // codex / claude_code are external too; internal stays Action::Other.
+        for agent in ["codex", "claude_code", "acp:agy"] {
+            let actions = OrchStart
+                .actions(
+                    &json!({ "task_id": "task_1", "agent": agent, "isolation": "worktree" }),
+                    &ctx,
+                )
+                .expect("actions");
+            assert!(
+                matches!(
+                    &actions[0],
+                    Action::SpawnAgent {
+                        kind: windagent_policy::AgentKind::External(_),
+                        ..
+                    }
+                ),
+                "{agent}: {actions:?}"
+            );
+        }
+        let internal = OrchStart
+            .actions(
+                &json!({ "task_id": "task_1", "agent": "internal", "isolation": "shared" }),
+                &ctx,
+            )
+            .expect("actions");
+        assert!(matches!(internal[0], Action::Other), "{internal:?}");
     }
 }

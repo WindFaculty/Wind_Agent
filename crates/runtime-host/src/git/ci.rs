@@ -213,7 +213,9 @@ pub(crate) async fn create_ci_fix_task(
             match trigger_run::create_run_with_spec(
                 state,
                 &params.workspace_id,
-                model,
+                model.clone(),
+                "internal".to_string(),
+                Some(model),
                 format!("Sửa CI lỗi cho run {}", params.run_id),
                 title,
                 spec,

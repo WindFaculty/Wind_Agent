@@ -591,6 +591,7 @@ impl HostSubagents {
                         declared: actor.session.background_agent_declared(name),
                     }
                 }),
+                ..Default::default()
             },
             acp,
             loopback: loopback_config,

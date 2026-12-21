@@ -4013,6 +4013,12 @@ export interface OrchestrationSettings {
    */
   enabled?: boolean;
   /**
+   * Cho phép `orch_start` dùng agent ngoài (codex/claude_code/acp:<name>)
+   * qua phiên ACP (PH13; mặc định true). Tắt → `orch_start` agent ngoài báo
+   * lỗi rõ; worker nội bộ không bị ảnh hưởng.
+   */
+  external_workers_enabled?: boolean;
+  /**
    * Độ sâu lồng tối đa của worker orchestration: coordinator là độ sâu 0,
    * worker do coordinator giao là 1, worker phụ là 2 (mặc định 2).
    */

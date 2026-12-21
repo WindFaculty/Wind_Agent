@@ -911,6 +911,11 @@ pub struct OrchestrationSettings {
     /// Trigger GitHub poll / webhook cục bộ (PH20); mặc định tắt.
     #[serde(default)]
     pub triggers: TriggerSettings,
+    /// Cho phép `orch_start` dùng agent ngoài (codex/claude_code/acp:<name>)
+    /// qua phiên ACP (PH13; mặc định true). Tắt → `orch_start` agent ngoài báo
+    /// lỗi rõ; worker nội bộ không bị ảnh hưởng.
+    #[serde(default = "default_true")]
+    pub external_workers_enabled: bool,
 }
 
 fn default_coordinator_can_approve() -> bool {
@@ -927,6 +932,7 @@ impl Default for OrchestrationSettings {
             min_free_disk_gb: default_orch_min_free_disk_gb(),
             coordinator_can_approve: default_coordinator_can_approve(),
             triggers: TriggerSettings::default(),
+            external_workers_enabled: true,
         }
     }
 }
@@ -1332,6 +1338,15 @@ impl HostSettings {
     pub fn effective_triggers_enabled(&self) -> bool {
         self.effective_orchestration_enabled() && self.effective_trigger_settings().enabled
     }
+
+    /// Cho phép worker ngoài (ACP) hiệu lực (mặc định true, kể cả khi
+    /// `orchestration` vắng mặt).
+    #[must_use]
+    pub fn effective_orchestration_external_workers_enabled(&self) -> bool {
+        self.orchestration
+            .as_ref()
+            .is_none_or(|settings| settings.external_workers_enabled)
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
@@ -1486,6 +1501,8 @@ mod tests {
         assert_eq!(orchestration.max_parallel_workers.get(), 6);
         assert_eq!(orchestration.min_free_disk_gb.get(), 40);
         assert!(orchestration.coordinator_can_approve);
+        assert!(orchestration.external_workers_enabled);
+        assert!(defaults.effective_orchestration_external_workers_enabled());
 
         let custom: OrchestrationSettings =
             serde_json::from_value(json!({ "circuit_breaker_failures": 2, "max_depth": 1 }))
@@ -1494,6 +1511,7 @@ mod tests {
         assert_eq!(custom.max_depth, 1);
         assert_eq!(custom.max_parallel_workers.get(), 6);
         assert_eq!(custom.min_free_disk_gb.get(), 40);
+        assert!(custom.external_workers_enabled);
 
         let mut value: serde_json::Value =
             serde_json::from_str(MINIMAL_HOST_SETTINGS).expect("loads");
@@ -1524,6 +1542,7 @@ mod tests {
                 min_free_disk_gb: SafeU64::new(10),
                 coordinator_can_approve: true,
                 triggers: TriggerSettings::default(),
+                external_workers_enabled: true,
             })
         );
 

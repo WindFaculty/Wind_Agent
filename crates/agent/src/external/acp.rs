@@ -9,7 +9,7 @@ use std::time::{Duration, Instant};
 
 use serde_json::{Value, json};
 use windagent_platform::job::{Job, JobLimits};
-use windagent_protocol::v3::{PermissionCategory, SessionMode, ToolCallId, ToolKind};
+use windagent_protocol::v3::{PermissionCategory, SessionMode, ToolCallId, ToolKind, TurnId};
 
 use super::{
     ACP_PROTOCOL_VERSION, AcpActivity, AcpAgentConfig, AcpProbeOutcome, EXTERNAL_TIMEOUT,
@@ -152,6 +152,558 @@ fn option_outcome(option_id: Option<String>) -> Value {
     match option_id {
         Some(option_id) => json!({ "outcome": { "outcome": "selected", "optionId": option_id } }),
         None => json!({ "outcome": { "outcome": "cancelled" } }),
+    }
+}
+
+/// Result of one `session/prompt` on a persistent [`AcpSession`].
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum AcpPromptOutcome {
+    Ended {
+        stop_reason: String,
+        final_text: String,
+    },
+    /// A permission request became a PH11 approval request: the prompt was
+    /// soft-cancelled (`session/cancel`) and the runner must enter
+    /// `WaitingApproval`; a later `session/prompt` carries the answer.
+    ApprovalPaused {
+        stop_reason: String,
+        final_text: String,
+    },
+}
+
+/// One ACP permission request mapped to a PH11 policy action + approval
+/// parameters (PH13, DES-ORCH-015).
+#[derive(Debug, Clone)]
+pub struct AcpPermissionAsk {
+    pub action: windagent_policy::Action,
+    pub category: PermissionCategory,
+    pub reason: String,
+    pub details: Vec<String>,
+    pub identity: Value,
+    /// Set when policy hard-denies the request (protected path, write outside
+    /// the workspace): no approval is created.
+    pub hard_deny: Option<String>,
+}
+
+fn acp_locations(tool_call: &Value) -> Vec<String> {
+    tool_call
+        .get("locations")
+        .and_then(Value::as_array)
+        .map(|locations| {
+            locations
+                .iter()
+                .filter_map(|location| location.get("path").and_then(Value::as_str))
+                .map(str::to_string)
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+fn acp_path_protected(workspace: &Workspace, path: &str) -> bool {
+    let raw = std::path::Path::new(path);
+    let absolute = if raw.is_absolute() {
+        raw.to_path_buf()
+    } else {
+        workspace.root().join(raw)
+    };
+    windagent_policy::is_protected_path(
+        &absolute.to_string_lossy(),
+        &workspace.profile().root().to_string_lossy(),
+        &workspace.display_root().to_string_lossy(),
+    )
+}
+
+fn bounded_redacted(value: &str) -> String {
+    let (redacted, _) = windagent_protocol::redaction::redact_secrets(value);
+    let (cut, _) = crate::tools::truncate_bytes(&redacted, 1024);
+    cut
+}
+
+/// Maps an ACP `toolCall` to the PH11 approval table (out/ph13.md c.2):
+/// single-location `delete` inside the worktree -> `DeleteFile` + `Delete`
+/// (coordinator-approvable via G7); `read`/`search`/`edit` -> file action with
+/// the policy category (SecretFile/OutsideWorkspace -> human-only; hard deny
+/// from policy); everything else (`execute`, `fetch`, `move`, multi-location
+/// delete, unknown) -> `Action::Other` + `ExternalAgent` (human-only, never
+/// auto-allowed because `rawInput` is untrusted agent data).
+#[must_use]
+pub fn map_acp_permission(
+    tool_call: &Value,
+    workspace: &Workspace,
+    agent: &str,
+) -> AcpPermissionAsk {
+    let kind = tool_call
+        .get("kind")
+        .and_then(Value::as_str)
+        .unwrap_or("")
+        .to_ascii_lowercase();
+    let title = tool_call
+        .get("title")
+        .and_then(Value::as_str)
+        .unwrap_or("ACP tool")
+        .to_string();
+    let locations = acp_locations(tool_call);
+    let raw_input = tool_call.get("rawInput").cloned().unwrap_or(Value::Null);
+    let identity = json!({
+        "kind": kind,
+        "title": title,
+        "locations": locations,
+        "rawInput": raw_input,
+    });
+    let fallback_details = |title: &str, raw_input: &Value| -> Vec<String> {
+        let mut details = vec![title.to_string()];
+        if !raw_input.is_null() {
+            details.push(bounded_redacted(&raw_input.to_string()));
+        }
+        details
+    };
+    let other = |reason: String, details: Vec<String>| AcpPermissionAsk {
+        action: windagent_policy::Action::Other,
+        category: PermissionCategory::ExternalAgent,
+        reason,
+        details,
+        identity: identity.clone(),
+        hard_deny: None,
+    };
+    let hard_deny = |reason: String, details: Vec<String>| AcpPermissionAsk {
+        action: windagent_policy::Action::Other,
+        category: PermissionCategory::OutsideWorkspace,
+        reason: reason.clone(),
+        details,
+        identity: identity.clone(),
+        hard_deny: Some(reason),
+    };
+    // Protected locations (profile store, `.git` internals) are hard-denied
+    // before any filesystem resolution: worktree `.git` is a gitfile, so a
+    // path below it may not exist yet and must still never be approvable.
+    if let Some(protected) = locations
+        .iter()
+        .find(|path| acp_path_protected(workspace, path))
+    {
+        return hard_deny(
+            format!("protected path: {protected}"),
+            vec![protected.clone()],
+        );
+    }
+    match kind.as_str() {
+        "delete" if locations.len() == 1 => {
+            match crate::tools::file_action(workspace, &locations[0], FileActionKind::Delete) {
+                Ok(action) => AcpPermissionAsk {
+                    action,
+                    category: PermissionCategory::Delete,
+                    reason: format!("Agent ACP `{agent}` yêu cầu xóa tệp: {}", locations[0]),
+                    details: vec![locations[0].clone()],
+                    identity,
+                    hard_deny: None,
+                },
+                Err(error) => {
+                    if error.to_ascii_lowercase().contains("protected") {
+                        hard_deny(error, vec![locations[0].clone()])
+                    } else {
+                        other(
+                            format!("Agent ACP `{agent}` yêu cầu xóa: {title}"),
+                            fallback_details(&title, &raw_input),
+                        )
+                    }
+                }
+            }
+        }
+        "read" | "search" | "edit" if !locations.is_empty() => {
+            let file_kind = if kind == "edit" {
+                FileActionKind::Write
+            } else {
+                FileActionKind::Read
+            };
+            let mut actions = Vec::new();
+            for path in &locations {
+                match crate::tools::file_action(workspace, path, file_kind) {
+                    Ok(action) => actions.push(action),
+                    Err(error) => {
+                        if error.to_ascii_lowercase().contains("protected") {
+                            return hard_deny(error, locations.clone());
+                        }
+                        return other(
+                            format!("Agent ACP `{agent}` yêu cầu quyền: {title}"),
+                            fallback_details(&title, &raw_input),
+                        );
+                    }
+                }
+            }
+            let default_rules = windagent_policy::Rules::default();
+            let mut category = None;
+            let mut reason = format!("Agent ACP `{agent}` yêu cầu quyền: {title}");
+            for action in &actions {
+                match windagent_policy::evaluate(action, &default_rules) {
+                    windagent_policy::Decision::Deny { reason: deny } => {
+                        return AcpPermissionAsk {
+                            action: actions[0].clone(),
+                            category: PermissionCategory::OutsideWorkspace,
+                            reason: deny.clone(),
+                            details: locations.clone(),
+                            identity,
+                            hard_deny: Some(deny),
+                        };
+                    }
+                    windagent_policy::Decision::Ask {
+                        category: cat,
+                        reason: ask_reason,
+                        ..
+                    } => {
+                        category.get_or_insert(cat);
+                        reason = ask_reason;
+                    }
+                    windagent_policy::Decision::Allow => {}
+                }
+            }
+            AcpPermissionAsk {
+                action: actions.into_iter().next().expect("locations non-empty"),
+                category: category.unwrap_or(PermissionCategory::ExternalAgent),
+                reason,
+                details: locations.clone(),
+                identity,
+                hard_deny: None,
+            }
+        }
+        _ => other(
+            format!("Agent ACP `{agent}` yêu cầu quyền: {title}"),
+            fallback_details(&title, &raw_input),
+        ),
+    }
+}
+
+/// Persistent ACP session used by PH13 orchestration workers: one process in
+/// its Job Object (kill-on-close), `session/new` with `mcpServers`, then
+/// multiple sequential `session/prompt` calls (preamble, wake/answer mail).
+pub struct AcpSession {
+    client: Client,
+    /// Requested `model`/`effort` options the agent did not advertise.
+    pub unsupported_options: Vec<String>,
+}
+
+impl AcpSession {
+    /// Spawns the ACP process and opens one session: `initialize` (no
+    /// `authenticate` when `skip_authenticate` is set), `session/new` with
+    /// `mcpServers`, mode mapping and `model`/`effort` config options.
+    pub async fn open(ctx: &ExternalContext) -> Result<Self, String> {
+        let config = ctx
+            .acp
+            .as_ref()
+            .ok_or_else(|| "ACP agent chưa được cấu hình.".to_string())?;
+        if let Some(reason) = unpinned_package_spec_error(config) {
+            return Err(reason);
+        }
+        let launch = resolve_acp_command(config, &ctx.cwd).map_err(|error| error.0)?;
+        if let Some(pin) = &config.declaration_pin {
+            let current = resolve_acp_command_current(config, &ctx.cwd).map_err(|error| error.0)?;
+            if !pin_matches(pin, &current) {
+                return Err(
+                    "Lệnh ACP đã phân giải không còn khớp ghim khai báo: từ chối chạy \
+                     cho tới khi người dùng xác nhận lại ghim."
+                        .to_string(),
+                );
+            }
+        }
+        let mut environment = acp_environment(config).map_err(|error| error.0)?;
+        for (name, value) in &ctx.acp_options.extra_env {
+            environment
+                .retain(|(existing, _)| !existing.to_string_lossy().eq_ignore_ascii_case(name));
+            environment.push((
+                std::ffi::OsString::from(name),
+                std::ffi::OsString::from(value),
+            ));
+        }
+        let spec = command_spec(&launch.found, &launch.args, &ctx.cwd);
+        let job = Job::create(JobLimits {
+            kill_on_close: true,
+            active_process_limit: Some(64),
+            job_memory_limit_bytes: Some(4 * 1024 * 1024 * 1024),
+            ui_restrictions: true,
+        })
+        .map_err(|error| error.to_string())?;
+        let mut child = acp_spawn(&spec, &job, &environment).map_err(|error| error.0)?;
+        let stdin = child
+            .take_stdin()
+            .ok_or_else(|| "ACP: không mở được stdin.".to_string())?;
+        let stdout = child
+            .take_stdout()
+            .ok_or_else(|| "ACP: không mở được stdout.".to_string())?;
+        let stderr_pipe = child
+            .take_stderr()
+            .ok_or_else(|| "ACP: không mở được stderr.".to_string())?;
+        let (tx, rx) = mpsc::channel::<String>();
+        std::thread::spawn(move || {
+            let reader = BufReader::new(stdout);
+            for line in reader.lines().map_while(Result::ok) {
+                if tx.send(line).is_err() {
+                    break;
+                }
+            }
+        });
+        let stderr = Arc::new(Mutex::new(String::new()));
+        let stderr_writer = Arc::clone(&stderr);
+        std::thread::spawn(move || {
+            let reader = BufReader::new(stderr_pipe);
+            for line in reader.lines().map_while(Result::ok) {
+                if let Ok(mut tail) = stderr_writer.lock() {
+                    tail.push_str(&line);
+                    tail.push('\n');
+                    if tail.len() > super::STDERR_TAIL_BYTES {
+                        let (cut, _) =
+                            crate::tools::truncate_bytes(&tail, super::STDERR_TAIL_BYTES);
+                        *tail = cut;
+                    }
+                }
+            }
+        });
+        let mut client = Client {
+            job,
+            child,
+            stdin,
+            messages: rx,
+            stderr,
+            next_id: 1,
+            session_id: None,
+            activity: AcpActivity::default(),
+            approval_paused: false,
+        };
+        let mut sink = ItemSink::new(Arc::clone(&ctx.session), ctx.turn_id.clone());
+        let deadline = Instant::now() + EXTERNAL_TIMEOUT;
+        let init = client
+            .request(
+                "initialize",
+                json!({
+                    "protocolVersion": ACP_PROTOCOL_VERSION,
+                    "clientCapabilities": {
+                        "fs": { "readTextFile": true, "writeTextFile": true },
+                        "terminal": false,
+                    },
+                    "clientInfo": { "name": "WindAgent", "version": env!("CARGO_PKG_VERSION") },
+                }),
+                ctx,
+                &mut sink,
+                Instant::now() + PROBE_TIMEOUT,
+            )
+            .await
+            .map_err(|error| format!("initialize: {}", error.0))?;
+        let negotiated = negotiate_acp_initialize(&init);
+        if !ctx.acp_options.skip_authenticate
+            && let Some(method_id) = negotiated.auth_method_ids.first()
+        {
+            client
+                .request(
+                    "authenticate",
+                    json!({ "methodId": method_id }),
+                    ctx,
+                    &mut sink,
+                    Instant::now() + PROBE_TIMEOUT,
+                )
+                .await
+                .map_err(|error| format!("authenticate: {}", error.0))?;
+        }
+        let mcp_servers: Vec<Value> = ctx
+            .acp_options
+            .mcp_servers
+            .iter()
+            .map(super::AcpMcpServer::to_acp_json)
+            .collect();
+        let created = client
+            .request(
+                "session/new",
+                json!({
+                    "cwd": ctx.cwd.to_string_lossy(),
+                    "mcpServers": mcp_servers,
+                }),
+                ctx,
+                &mut sink,
+                deadline,
+            )
+            .await
+            .map_err(|error| format!("session/new: {}", error.0))?;
+        let session_id = created
+            .get("sessionId")
+            .and_then(Value::as_str)
+            .ok_or_else(|| "ACP: session/new không trả sessionId.".to_string())?
+            .to_string();
+        client.session_id = Some(session_id.clone());
+        if ctx.cancel.is_cancelled() {
+            return Err("Đã hủy.".to_string());
+        }
+        let agent_key = config.id.clone().unwrap_or_else(|| config.name.clone());
+        let available_modes: Vec<String> = created
+            .get("modes")
+            .and_then(|modes| modes.get("availableModes"))
+            .and_then(Value::as_array)
+            .map(|modes| {
+                modes
+                    .iter()
+                    .filter_map(|mode| mode.get("id").and_then(Value::as_str))
+                    .map(str::to_string)
+                    .collect()
+            })
+            .unwrap_or_default();
+        let current_mode = created
+            .get("modes")
+            .and_then(|modes| modes.get("currentModeId"))
+            .and_then(Value::as_str)
+            .map(str::to_string);
+        let session_mode = ctx.session.mode().unwrap_or_default();
+        if let Some(mode_id) = resolve_acp_mode_id(&agent_key, session_mode, &available_modes)
+            && current_mode.as_deref() != Some(mode_id.as_str())
+        {
+            let _ = client
+                .request(
+                    "session/set_mode",
+                    json!({ "sessionId": session_id, "modeId": mode_id }),
+                    ctx,
+                    &mut sink,
+                    deadline,
+                )
+                .await;
+        }
+        let config_options = created
+            .get("configOptions")
+            .and_then(Value::as_array)
+            .cloned()
+            .unwrap_or_default();
+        let mut unsupported_options = Vec::new();
+        if let Some(model) = ctx.acp_options.model.as_deref() {
+            if let Some(choice) = resolve_acp_config_option(&config_options, "model", model) {
+                let _ = client
+                    .request(
+                        "session/set_config_option",
+                        json!({
+                            "sessionId": session_id,
+                            "configId": choice.config_id,
+                            "value": choice.value,
+                        }),
+                        ctx,
+                        &mut sink,
+                        deadline,
+                    )
+                    .await;
+            } else {
+                unsupported_options.push("model".to_string());
+            }
+        }
+        if let Some(effort) = ctx.acp_options.effort.as_deref() {
+            let choice = resolve_acp_config_option(&config_options, "effort", effort)
+                .or_else(|| resolve_acp_config_option(&config_options, "reasoning_effort", effort));
+            if let Some(choice) = choice {
+                let _ = client
+                    .request(
+                        "session/set_config_option",
+                        json!({
+                            "sessionId": session_id,
+                            "configId": choice.config_id,
+                            "value": choice.value,
+                        }),
+                        ctx,
+                        &mut sink,
+                        deadline,
+                    )
+                    .await;
+            } else {
+                unsupported_options.push("effort".to_string());
+            }
+        }
+        Ok(Self {
+            client,
+            unsupported_options,
+        })
+    }
+
+    /// Sends one `session/prompt` on the open session and waits for its
+    /// result, streaming `session/update` items into `turn_id`.
+    pub async fn prompt(
+        &mut self,
+        ctx: &ExternalContext,
+        turn_id: &TurnId,
+        text: String,
+    ) -> Result<AcpPromptOutcome, String> {
+        let session_id = self
+            .client
+            .session_id
+            .clone()
+            .ok_or_else(|| "ACP session is not open.".to_string())?;
+        let mut turn_ctx = super::clone_context(ctx);
+        turn_ctx.turn_id = turn_id.clone();
+        let mut sink = ItemSink::new(Arc::clone(&turn_ctx.session), turn_id.clone());
+        let deadline = Instant::now() + EXTERNAL_TIMEOUT;
+        self.client.approval_paused = false;
+        let prompt = self
+            .client
+            .request(
+                "session/prompt",
+                json!({
+                    "sessionId": session_id,
+                    "prompt": [{ "type": "text", "text": text }],
+                }),
+                &turn_ctx,
+                &mut sink,
+                deadline,
+            )
+            .await
+            .map_err(|error| self.error_with_stderr(error.0))?;
+        let stop_reason = prompt
+            .get("stopReason")
+            .and_then(Value::as_str)
+            .unwrap_or("end_turn")
+            .to_string();
+        self.client.activity.on_stop_reason();
+        if std::mem::take(&mut self.client.approval_paused) {
+            return Ok(AcpPromptOutcome::ApprovalPaused {
+                stop_reason,
+                final_text: sink.final_text.clone(),
+            });
+        }
+        Ok(AcpPromptOutcome::Ended {
+            stop_reason,
+            final_text: sink.final_text.clone(),
+        })
+    }
+
+    /// Appends the redacted, bounded stderr tail to a prompt error (the
+    /// agent's own error message often omits why it exited).
+    fn error_with_stderr(&self, error: String) -> String {
+        let stderr_tail = self
+            .client
+            .stderr
+            .lock()
+            .map(|tail| tail.clone())
+            .unwrap_or_default();
+        let trimmed = stderr_tail.trim();
+        if trimmed.is_empty() {
+            return error;
+        }
+        let (redacted, _) = windagent_protocol::redaction::redact_secrets(trimmed);
+        let (cut, _) = crate::tools::truncate_bytes(&redacted, 2048);
+        format!("{error}\n[stderr]\n{cut}")
+    }
+
+    /// Sends the `session/cancel` notification without terminating the
+    /// process (the session stays usable for a later prompt).
+    pub fn cancel_soft(&mut self) {
+        if let Some(session_id) = &self.client.session_id {
+            let _ = self.client.send(&json!({
+                "jsonrpc": "2.0",
+                "method": "session/cancel",
+                "params": { "sessionId": session_id },
+            }));
+        }
+    }
+
+    /// Sends `session/cancel` (best effort), terminates the Job Object and
+    /// waits up to 5 s for the process to exit. Returns whether it exited.
+    pub async fn shutdown(&mut self) -> bool {
+        self.cancel_soft();
+        let _ = self.client.job.terminate(1);
+        for _ in 0..500 {
+            if matches!(self.client.child.try_wait(), Ok(Some(_))) {
+                return true;
+            }
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+        matches!(self.client.child.try_wait(), Ok(Some(_)))
     }
 }
 
@@ -445,6 +997,9 @@ struct Client {
     next_id: u64,
     session_id: Option<String>,
     activity: AcpActivity,
+    /// Set when a worker permission request became a pending PH11 approval
+    /// and the prompt was soft-cancelled (PH13).
+    approval_paused: bool,
 }
 
 impl Client {
@@ -523,6 +1078,12 @@ impl Client {
                         }
                         return Ok(value.get("result").cloned().unwrap_or(Value::Null));
                     }
+                    // A late response to an earlier (cancelled/abandoned)
+                    // request carries an id without a method: ignore it
+                    // instead of answering it as an unsupported method.
+                    if value.get("method").is_none() {
+                        continue;
+                    }
                     self.handle_incoming(&value, ctx, sink).await?;
                 }
                 Err(mpsc::TryRecvError::Empty) => {
@@ -566,6 +1127,16 @@ impl Client {
                 self.activity.on_permission_pending();
                 let decision = self.decide_permission(&params, ctx).await?;
                 self.activity.on_permission_answered();
+                if decision.is_none()
+                    && ctx.acp_options.worker
+                    && ctx.session.has_background_pending()
+                {
+                    // PH11: the permission ask became an approval request.
+                    // Answer `cancelled`, cancel the current prompt softly and
+                    // let the runner wait at WaitingApproval for the answer.
+                    self.approval_paused = true;
+                    self.cancel_soft_inner();
+                }
                 let options = params
                     .get("options")
                     .and_then(Value::as_array)
@@ -713,11 +1284,70 @@ impl Client {
             if background.declared && class == AcpPermissionClass::AutoAllowable {
                 return Ok(Some(true));
             }
+            if ctx.acp_options.worker {
+                return self.ask_permission_worker(params, ctx).await;
+            }
             if ctx.session.safety_guard().is_none() {
                 return Ok(None);
             }
         }
         self.ask_permission(params, ctx).await
+    }
+
+    /// PH13 worker permission: map the ACP toolCall to a policy action and
+    /// route it through PH11 (`ask_user` -> `WorkerApprovalGuard`). A pending
+    /// approval leaves `background_pending` set and returns `None` (the caller
+    /// answers `cancelled` + soft `session/cancel`).
+    async fn ask_permission_worker(
+        &mut self,
+        params: &Value,
+        ctx: &ExternalContext,
+    ) -> Result<Option<bool>, ExternalError> {
+        let tool_call = params.get("toolCall").cloned().unwrap_or(Value::Null);
+        let ask = map_acp_permission(&tool_call, &ctx.workspace, &ctx.agent);
+        if ask.hard_deny.is_some() {
+            return Ok(Some(false));
+        }
+        let rules = ctx.session.rules().unwrap_or_default();
+        if let windagent_policy::Decision::Deny { .. } =
+            windagent_policy::evaluate(&ask.action, &rules)
+        {
+            return Ok(Some(false));
+        }
+        let tool_call_id = tool_call
+            .get("toolCallId")
+            .and_then(Value::as_str)
+            .unwrap_or("acp-permission");
+        let outcome = ctx
+            .session
+            .ask_user(
+                "acp_permission",
+                &ask.action,
+                &ask.identity,
+                &ToolCallId::from(format!("acp-perm-{tool_call_id}")),
+                &ctx.turn_id,
+                ask.category,
+                &ask.reason,
+                ask.details,
+                &ctx.cancel,
+            )
+            .await
+            .map_err(|error| ExternalError(error.to_string()))?;
+        Ok(match outcome {
+            crate::permission::WaitOutcome::Allow => Some(true),
+            crate::permission::WaitOutcome::Deny => Some(false),
+            crate::permission::WaitOutcome::Cancelled => None,
+        })
+    }
+
+    fn cancel_soft_inner(&mut self) {
+        if let Some(session_id) = &self.session_id {
+            let _ = self.send(&json!({
+                "jsonrpc": "2.0",
+                "method": "session/cancel",
+                "params": { "sessionId": session_id },
+            }));
+        }
     }
 
     async fn ask_permission(
@@ -1035,6 +1665,7 @@ pub(super) async fn run(ctx: &ExternalContext) -> Result<ExternalRunResult, Stri
         next_id: 1,
         session_id: None,
         activity: AcpActivity::default(),
+        approval_paused: false,
     };
     let started = Instant::now();
     let outcome = run_client(&mut client, ctx, started).await;
@@ -1494,5 +2125,183 @@ mod tests {
         assert!(resolve_acp_config_option(&options, "temperature", "1").is_none());
         let free_form = vec![json!({ "id": "model", "name": "Model", "type": "string" })];
         assert!(resolve_acp_config_option(&free_form, "model", "anything").is_some());
+    }
+    #[test]
+    fn permission_mapping_follows_approval_scope_table() {
+        let (dir, workspace) = test_workspace();
+        let inside = workspace.root().join("tmp.txt");
+        let outside = dir.path().join("outside.txt");
+        let call = |kind: &str, title: &str, locations: Value, raw: Value| {
+            json!({
+                "toolCallId": "t1",
+                "title": title,
+                "kind": kind,
+                "status": "pending",
+                "locations": locations,
+                "rawInput": raw,
+            })
+        };
+        // delete single location inside -> DeleteFile + Delete (coordinator scope).
+        let ask = map_acp_permission(
+            &call(
+                "delete",
+                "Delete temp",
+                json!([{ "path": inside.to_string_lossy() }]),
+                json!({ "path": inside.to_string_lossy() }),
+            ),
+            &workspace,
+            "acp:opencode",
+        );
+        assert!(matches!(
+            ask.action,
+            windagent_policy::Action::DeleteFile { .. }
+        ));
+        assert_eq!(ask.category, PermissionCategory::Delete);
+        assert!(ask.hard_deny.is_none());
+        // Identity ignores the volatile toolCallId (retry gets a new one).
+        let mut retry = call(
+            "delete",
+            "Delete temp",
+            json!([{ "path": inside.to_string_lossy() }]),
+            json!({ "path": inside.to_string_lossy() }),
+        );
+        retry["toolCallId"] = json!("t2");
+        let ask_retry = map_acp_permission(&retry, &workspace, "acp:opencode");
+        assert_eq!(ask.identity, ask_retry.identity);
+        // delete outside the worktree -> DeleteFile (scope human-only).
+        let ask = map_acp_permission(
+            &call(
+                "delete",
+                "Delete outside",
+                json!([{ "path": outside.to_string_lossy() }]),
+                json!({}),
+            ),
+            &workspace,
+            "acp:opencode",
+        );
+        assert!(matches!(
+            ask.action,
+            windagent_policy::Action::DeleteFile { .. }
+        ));
+        assert!(ask.hard_deny.is_none());
+        // .git internals are hard-denied (relative or absolute, even when
+        // the path does not exist in the worktree).
+        for path in [
+            ".git/config".to_string(),
+            workspace
+                .root()
+                .join(".git")
+                .join("config")
+                .to_string_lossy()
+                .into_owned(),
+        ] {
+            let ask = map_acp_permission(
+                &call(
+                    "delete",
+                    "Delete git config",
+                    json!([{ "path": path }]),
+                    json!({}),
+                ),
+                &workspace,
+                "acp:opencode",
+            );
+            assert!(ask.hard_deny.is_some(), "{path}");
+        }
+        // read outside -> ReadFile + OutsideWorkspace (human-only).
+        let ask = map_acp_permission(
+            &call(
+                "read",
+                "Read outside",
+                json!([{ "path": outside.to_string_lossy() }]),
+                json!({}),
+            ),
+            &workspace,
+            "acp:opencode",
+        );
+        assert!(matches!(
+            ask.action,
+            windagent_policy::Action::ReadFile { .. }
+        ));
+        assert_eq!(ask.category, PermissionCategory::OutsideWorkspace);
+        assert!(ask.hard_deny.is_none());
+        // edit outside the workspace -> hard deny (write outside).
+        let ask = map_acp_permission(
+            &call(
+                "edit",
+                "Edit outside",
+                json!([{ "path": outside.to_string_lossy() }]),
+                json!({}),
+            ),
+            &workspace,
+            "acp:opencode",
+        );
+        assert!(ask.hard_deny.is_some());
+        // execute -> Other + ExternalAgent, never auto-allowed; rawInput is
+        // shown in details but does not change the category.
+        let ask = map_acp_permission(
+            &call(
+                "execute",
+                "Run tests",
+                json!([]),
+                json!({ "command": "cargo test" }),
+            ),
+            &workspace,
+            "acp:opencode",
+        );
+        assert!(matches!(ask.action, windagent_policy::Action::Other));
+        assert_eq!(ask.category, PermissionCategory::ExternalAgent);
+        assert!(ask.hard_deny.is_none());
+        assert!(
+            ask.details
+                .iter()
+                .any(|detail| detail.contains("cargo test")),
+            "{:?}",
+            ask.details
+        );
+        // Multi-location delete -> Other + ExternalAgent (human-only).
+        let ask = map_acp_permission(
+            &call(
+                "delete",
+                "Delete two",
+                json!([
+                    { "path": inside.to_string_lossy() },
+                    { "path": inside.to_string_lossy() },
+                ]),
+                json!({}),
+            ),
+            &workspace,
+            "acp:opencode",
+        );
+        assert!(matches!(ask.action, windagent_policy::Action::Other));
+        assert_eq!(ask.category, PermissionCategory::ExternalAgent);
+        // move/fetch/switch_mode/think/other/empty -> ExternalAgent.
+        for kind in ["move", "fetch", "switch_mode", "think", "other", ""] {
+            let ask = map_acp_permission(
+                &call(kind, "t", json!([]), json!({})),
+                &workspace,
+                "acp:opencode",
+            );
+            assert_eq!(ask.category, PermissionCategory::ExternalAgent, "{kind}");
+            assert!(ask.hard_deny.is_none(), "{kind}");
+        }
+    }
+
+    #[test]
+    fn mcp_server_entry_serializes_acp_stdio_shape() {
+        let server = crate::external::AcpMcpServer {
+            name: "windagent-orch".to_string(),
+            command: std::path::PathBuf::from(r"C:\host.exe"),
+            args: vec!["--mcp-orch".to_string()],
+            env: vec![(
+                "WINDAGENT_ORCH_URL".to_string(),
+                "http://127.0.0.1:1".to_string(),
+            )],
+        };
+        let value = server.to_acp_json();
+        assert_eq!(value["name"], "windagent-orch");
+        assert_eq!(value["command"], r"C:\host.exe");
+        assert_eq!(value["args"][0], "--mcp-orch");
+        assert_eq!(value["env"][0]["name"], "WINDAGENT_ORCH_URL");
+        assert_eq!(value["env"][0]["value"], "http://127.0.0.1:1");
     }
 }

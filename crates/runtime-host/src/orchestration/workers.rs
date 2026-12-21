@@ -51,6 +51,8 @@ use super::mailbox::{
 use super::store::{bare, fetch_orch_dispatch, to_i64};
 use super::tokens;
 use crate::actors::SessionActor;
+
+mod acp;
 use crate::scheduler::executor::discard_worktree_by_id;
 use crate::scheduler::store::SchedulerStore;
 use crate::scheduler::{SlotGuard, WorktreeRow};
@@ -150,7 +152,13 @@ pub fn worker_preamble(input: &WorkerPreambleInput<'_>) -> String {
     sections.push(format!(
         "{done} ends your turn for this task: return to an idle prompt. Do not start other work, do not run a sleep/poll loop, and do not keep checking for mail. A direct instruction from the user takes precedence over this idle rule."
     ));
-    if input.depth < input.max_depth {
+    if input.tools == PreambleTools::ExternalMcp {
+        sections.push(
+            "If a tool permission request is paused, end your turn; you will be woken with the decision. If it is granted, retry the same action; if it is denied, do not repeat it."
+                .to_string(),
+        );
+    }
+    if input.depth < input.max_depth && input.tools == PreambleTools::Internal {
         sections.push(format!(
             "If the task asks for helper workers, start them with {start}; they report to you. Wait until every helper has settled before reporting your own, and name any that failed. Nesting is capped at depth {}.",
             input.max_depth
@@ -269,6 +277,9 @@ pub(crate) struct WorkerExecutor {
     /// runner is waiting (e.g. WaitingApproval). Never fired in production.
     #[cfg(debug_assertions)]
     debug_timeout: tokio::sync::Notify,
+    /// Set when the dispatch completed through the MCP bridge (`done_binding`)
+    /// so an external ACP runner can stop its process (PH13).
+    terminal_tx: tokio::sync::watch::Sender<bool>,
 }
 
 impl WorkerExecutor {
@@ -279,6 +290,7 @@ impl WorkerExecutor {
         exclusive_holder: Option<crate::actors::ExclusiveHolderGuard>,
     ) -> Self {
         let (finished_tx, _) = tokio::sync::watch::channel(false);
+        let (terminal_tx, _) = tokio::sync::watch::channel(false);
         let (wake_tx, wake_rx) = tokio::sync::mpsc::unbounded_channel();
         Self {
             dispatch_id: dispatch.id.clone(),
@@ -296,6 +308,7 @@ impl WorkerExecutor {
             exclusive_holder: StdMutex::new(exclusive_holder),
             #[cfg(debug_assertions)]
             debug_timeout: tokio::sync::Notify::new(),
+            terminal_tx,
         }
     }
 
@@ -303,6 +316,19 @@ impl WorkerExecutor {
     #[cfg(debug_assertions)]
     fn trigger_debug_timeout(&self) {
         self.debug_timeout.notify_one();
+    }
+
+    /// Marks the dispatch as completed through the MCP bridge (PH13).
+    pub(crate) fn notify_terminal(&self) {
+        let _ = self.terminal_tx.send(true);
+    }
+
+    fn is_terminal(&self) -> bool {
+        *self.terminal_tx.borrow()
+    }
+
+    fn terminal_rx(&self) -> tokio::sync::watch::Receiver<bool> {
+        self.terminal_tx.subscribe()
     }
 
     fn set_write_guard(&self, guard: tokio::sync::OwnedRwLockWriteGuard<()>) {
@@ -1651,6 +1677,14 @@ pub(crate) async fn ask_binding(
         {
             state.orchestration_wake.notify_message(&sent);
         }
+        // PH13: an external (MCP) worker calling `ask` marks its session as
+        // waiting so the ACP runner enters WaitingAnswer after the turn.
+        if let Some(executor) = &binding.executor
+            && let Some(session_id) = executor.session_id()
+            && let Some(actor) = state.session(&session_id)
+        {
+            actor.session.mark_worker_waiting();
+        }
         flush_orch_updates(state).await;
     }
     Ok(outcome)
@@ -1797,6 +1831,11 @@ pub(crate) async fn done_binding(
     .map_err(lifecycle_msg)?;
     let replayed = outcome.replayed;
     let completion = outcome.result;
+    // PH13: wake the external ACP runner so it stops its process (the
+    // worktree was already merged above and the dispatch is terminal).
+    if let Some(executor) = &binding.executor {
+        executor.notify_terminal();
+    }
     if !replayed {
         approvals::cancel_pending_for_dispatch(state, &binding.dispatch.id, "worker finished", now)
             .await;
@@ -2080,7 +2119,6 @@ pub(crate) async fn launch_reserved(
     let pool = &state.orchestration_workers;
     let mut guard = Some(guard);
     let mut exclusive_holder = exclusive_holder;
-    let mut fail_reason: Option<String> = None;
     let mut executor_to_spawn: Option<Arc<WorkerExecutor>> = None;
     if state.orchestration_runtime_enabled()
         && !pool.has_executor(&dispatch_id)
@@ -2090,25 +2128,18 @@ pub(crate) async fn launch_reserved(
         && let Ok(Some(run)) = state.scheduler.store().get_orch_run(&dispatch.run_id)
         && state.session(&run.coordinator_session_id).is_some()
     {
-        if dispatch.worker.agent.trim() != "internal" {
-            fail_reason = Some(format!(
-                "agent {} chưa hỗ trợ tới PH13; PH08 chỉ chạy worker nội bộ \"internal\"",
-                dispatch.worker.agent
+        let parent = parent_dispatch_id
+            .clone()
+            .or_else(|| pool.parent_of(&dispatch_id));
+        if let Some(slot) = guard.take() {
+            let executor = Arc::new(WorkerExecutor::new(
+                &dispatch,
+                parent,
+                slot,
+                exclusive_holder.take(),
             ));
-        } else {
-            let parent = parent_dispatch_id
-                .clone()
-                .or_else(|| pool.parent_of(&dispatch_id));
-            if let Some(slot) = guard.take() {
-                let executor = Arc::new(WorkerExecutor::new(
-                    &dispatch,
-                    parent,
-                    slot,
-                    exclusive_holder.take(),
-                ));
-                pool.insert(Arc::clone(&executor));
-                executor_to_spawn = Some(executor);
-            }
+            pool.insert(Arc::clone(&executor));
+            executor_to_spawn = Some(executor);
         }
     }
     drop(exclusive_holder);
@@ -2128,25 +2159,6 @@ pub(crate) async fn launch_reserved(
     }
     pool.release_scheduled(&dispatch_id);
     drop(guard);
-    if let Some(reason) = fail_reason {
-        let threshold = state
-            .settings_snapshot()
-            .effective_circuit_breaker_failures();
-        let parent = parent_dispatch_id.or_else(|| pool.parent_of(&dispatch_id));
-        if let Ok(Some(settlement)) = fail_worker_launch(
-            state.scheduler.store(),
-            &dispatch_id,
-            &reason,
-            threshold,
-            now_safe(),
-            parent.as_ref(),
-        ) {
-            notify_settlement_messages(state, &settlement);
-        }
-        crate::scheduler::company_orch::sync_meta_after_settlement(state, &dispatch_id);
-        state.orchestration_tokens.remove(&dispatch_id);
-        flush_orch_updates(state).await;
-    }
 }
 
 /// Hands one open mailbox batch to a waiting worker runner (PH09). The batch
@@ -2985,6 +2997,31 @@ async fn run_worker_inner(
             },
         );
         let _ = actor.session.set_company_review_service(service);
+    }
+
+    if dispatch.worker.agent.trim() != "internal" {
+        return acp::run_external_worker(
+            state,
+            executor,
+            cleanup,
+            acp::ExternalWorkerArgs {
+                dispatch: dispatch.clone(),
+                task: task.clone(),
+                run: run.clone(),
+                coordinator: Arc::clone(&coordinator),
+                workspace: Arc::clone(&worker_workspace),
+                actor: Arc::clone(&actor),
+                session_id: session_id.clone(),
+                main_workspace_id: main_workspace_id.clone(),
+                base_behind,
+                deadline,
+                cap_turns,
+                cap_tokens,
+                cap_timeout_secs,
+                max_depth,
+            },
+        )
+        .await;
     }
 
     let worker_context = OrchestrationWorkerContext {
@@ -4257,7 +4294,8 @@ mod tests {
             .unwrap();
         assert_eq!(dispatch.depth, SafeU64::new(2));
 
-        // Coordinator start with max_depth 0 or external agent is rejected.
+        // Coordinator start with max_depth 0 is rejected; an external agent
+        // (PH13) requires isolation=worktree.
         let zero =
             start_in_store(&store, &owner, params.clone(), SafeU64::new(1_300), 0).unwrap_err();
         assert!(
@@ -4276,8 +4314,37 @@ mod tests {
         )
         .unwrap_err();
         assert!(
-            external.starts_with("invalid_params:") && external.contains("PH13"),
+            external.starts_with("invalid_params:") && external.contains("worktree"),
             "{external}"
         );
+    }
+    #[test]
+    fn external_mcp_preamble_uses_ask_note_done_without_helpers_and_mentions_approval() {
+        let task_id = OrchTaskId::from("task_ext");
+        let dispatch_id = OrchDispatchId::from("disp_ext");
+        let text = worker_preamble(&WorkerPreambleInput {
+            task_id: &task_id,
+            dispatch_id: &dispatch_id,
+            task_spec: "Do the external task.",
+            depth: 1,
+            max_depth: 2,
+            base_behind: None,
+            tools: PreambleTools::ExternalMcp,
+        });
+        for needle in [
+            "finish with one done",
+            "Use note for passive progress",
+            "Ask the coordinator with ask, then end your turn",
+            "Send done exactly once, even on failure",
+            "If a tool permission request is paused, end your turn; you will be woken with the decision. If it is granted, retry the same action; if it is denied, do not repeat it.",
+            "=== TASK ===\nDo the external task.",
+        ] {
+            assert!(text.contains(needle), "missing {needle:?} in:\n{text}");
+        }
+        assert!(
+            !text.contains("If the task asks for helper workers"),
+            "{text}"
+        );
+        assert!(!text.contains("orch_start"), "{text}");
     }
 }

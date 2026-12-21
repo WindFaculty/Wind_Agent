@@ -301,7 +301,7 @@ async fn worker_call(
         log_call(&state, tool, &dispatch.id, "invalid_params");
         return business_error("invalid_params", "arguments must be an object");
     }
-    if !state.settings_snapshot().effective_orchestration_enabled() {
+    if !state.orchestration_runtime_enabled() {
         log_call(&state, tool, &dispatch.id, "policy_denied");
         return business_error("policy_denied", "orchestration is disabled");
     }
@@ -527,7 +527,7 @@ pub async fn ensure_worker_token(
         .get_orch_dispatch(dispatch_id)
         .map_err(|error| format!("internal: {error}"))?
         .ok_or_else(|| format!("not_found: dispatch {dispatch_id} not found"))?;
-    if !state.settings_snapshot().effective_orchestration_enabled() {
+    if !state.orchestration_runtime_enabled() {
         return Err("policy_denied: orchestration is disabled".to_string());
     }
     if !dispatch_is_active(&dispatch) {
