@@ -136,7 +136,8 @@
         { "path": "docs/roadmap/context-token-budget.html", "title": "Kế hoạch thu gọn ngữ cảnh và kiểm soát token" },
         { "path": "docs/roadmap/orca-adoption.html", "title": "Nghiên cứu Orca và kế hoạch orchestration" },
         { "path": "docs/roadmap/orchestration-roadmap.html", "title": "Roadmap orchestration, worktree, review và triggers" },
-        { "path": "docs/roadmap/orchestration-design.html", "title": "Thiết kế orchestration, hộp thư và quyền coordinator" }
+        { "path": "docs/roadmap/orchestration-design.html", "title": "Thiết kế orchestration, hộp thư và quyền coordinator" },
+        { "path": "docs/roadmap/orchestration-report.html", "title": "Báo cáo triển khai orchestration (PH01–PH22)" }
       ]
     },
     {
