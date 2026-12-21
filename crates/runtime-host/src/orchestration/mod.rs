@@ -3,4 +3,5 @@
 //! scheduler's SQLite store.
 
 pub mod lifecycle;
+pub mod mailbox;
 pub mod store;

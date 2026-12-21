@@ -15,6 +15,9 @@
 //! - `orch_messages.from_agent` / `to_target` store the protocol `from` /
 //!   `to` columns (`from` is a SQL keyword); `orch_deliveries` links each
 //!   `message_id` to its recipient `mailbox` and delivery batch.
+//! - `orch_message_recipients(message_id, mailbox)` is the durable per-mailbox
+//!   recipient queue (group addresses expand at send time); `orch_deliveries`
+//!   only records created batches.
 //! - `orch_receipts` adds `run_id` (+ index) to the documented primary key
 //!   and columns so receipts can be removed together with a run
 //!   (DES-ORCH-005).
@@ -109,6 +112,12 @@ CREATE TABLE IF NOT EXISTS orch_deliveries (
     PRIMARY KEY (batch_id, message_id)
 );
 CREATE INDEX IF NOT EXISTS orch_deliveries_mailbox ON orch_deliveries(mailbox, acknowledged_ms);
+CREATE TABLE IF NOT EXISTS orch_message_recipients (
+    message_id TEXT NOT NULL REFERENCES orch_messages(id),
+    mailbox TEXT NOT NULL,
+    PRIMARY KEY (message_id, mailbox)
+);
+CREATE INDEX IF NOT EXISTS orch_message_recipients_mailbox ON orch_message_recipients(mailbox);
 CREATE TABLE IF NOT EXISTS orch_gates (
     id TEXT PRIMARY KEY,
     run_id TEXT NOT NULL REFERENCES orch_runs(id),
@@ -136,6 +145,25 @@ CREATE INDEX IF NOT EXISTS orch_receipts_run ON orch_receipts(run_id);
 /// Creates the `orch_*` tables and indexes when missing; idempotent.
 pub(crate) fn ensure_schema(conn: &Connection) -> StoreResult<()> {
     conn.execute_batch(ORCH_SCHEMA_SQL)?;
+    ensure_orch_columns(conn)?;
+    Ok(())
+}
+
+/// Adds columns introduced after a table first shipped, idempotently
+/// (`ensure_columns` pattern in the scheduler store).
+const ORCH_TASK_EXTRA_COLUMNS: &[(&str, &str)] = &[("note", "note TEXT")];
+
+fn ensure_orch_columns(conn: &Connection) -> StoreResult<()> {
+    let mut stmt = conn.prepare("PRAGMA table_info(orch_tasks)")?;
+    let existing: Vec<String> = stmt
+        .query_map([], |row| row.get::<_, String>(1))?
+        .collect::<Result<Vec<_>, _>>()?;
+    drop(stmt);
+    for (name, ddl) in ORCH_TASK_EXTRA_COLUMNS {
+        if !existing.iter().any(|column| column == name) {
+            conn.execute(&format!("ALTER TABLE orch_tasks ADD COLUMN {ddl}"), [])?;
+        }
+    }
     Ok(())
 }
 
@@ -448,6 +476,209 @@ pub(crate) fn fetch_orch_worker(
     stmt.query_row(params![dispatch_id.as_str()], worker_from_row)
         .optional()
         .map_err(Into::into)
+}
+
+// -- connection-level mailbox helpers (used inside caller transactions) --
+
+/// All dispatches of a run (with their joined worker), ordered by creation.
+pub(crate) fn fetch_orch_dispatches(
+    conn: &Connection,
+    run_id: &OrchRunId,
+) -> StoreResult<Vec<OrchDispatch>> {
+    let mut stmt = conn.prepare(&format!(
+        "{DISPATCH_SELECT} WHERE d.run_id=?1 ORDER BY d.created_ms, d.id"
+    ))?;
+    let rows = stmt.query_map(params![run_id.as_str()], dispatch_from_row)?;
+    rows.collect::<Result<Vec<_>, _>>().map_err(Into::into)
+}
+
+pub(crate) fn fetch_orch_message(
+    conn: &Connection,
+    id: &OrchMessageId,
+) -> StoreResult<Option<OrchMessage>> {
+    let mut stmt = conn.prepare(&format!(
+        "SELECT {MESSAGE_COLUMNS} FROM orch_messages WHERE id=?1"
+    ))?;
+    stmt.query_row(params![id.as_str()], message_from_row)
+        .optional()
+        .map_err(Into::into)
+}
+
+pub(crate) fn insert_orch_message_row(conn: &Connection, message: &OrchMessage) -> StoreResult<()> {
+    conn.execute(
+        "INSERT INTO orch_messages (id, run_id, dispatch_id, kind, from_agent, \
+         to_target, subject, body, thread_id, created_ms, delivered_ms, \
+         acknowledged_ms) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12)",
+        params![
+            message.id.as_str(),
+            message.run_id.as_str(),
+            message.dispatch_id.as_ref().map(OrchDispatchId::as_str),
+            bare(&message.kind),
+            message.r#from.as_str(),
+            message.to.as_str(),
+            message.subject.as_str(),
+            message.body.as_str(),
+            message.thread_id.as_deref(),
+            to_i64(message.created_ms),
+            message.delivered_ms.map(to_i64),
+            message.acknowledged_ms.map(to_i64),
+        ],
+    )?;
+    Ok(())
+}
+
+pub(crate) fn insert_orch_recipient_row(
+    conn: &Connection,
+    message_id: &OrchMessageId,
+    mailbox: &str,
+) -> StoreResult<()> {
+    conn.execute(
+        "INSERT INTO orch_message_recipients (message_id, mailbox) VALUES (?1, ?2)",
+        params![message_id.as_str(), mailbox],
+    )?;
+    Ok(())
+}
+
+pub(crate) fn insert_orch_delivery_row(
+    conn: &Connection,
+    delivery: &OrchDeliveryRow,
+) -> StoreResult<()> {
+    conn.execute(
+        "INSERT INTO orch_deliveries (batch_id, message_id, mailbox, delivered_ms, \
+         acknowledged_ms) VALUES (?1, ?2, ?3, ?4, ?5)",
+        params![
+            delivery.batch_id.as_str(),
+            delivery.message_id.as_str(),
+            delivery.mailbox.as_str(),
+            to_i64(delivery.delivered_ms),
+            delivery.acknowledged_ms.map(to_i64),
+        ],
+    )?;
+    Ok(())
+}
+
+/// Messages waiting for `mailbox`: recipients without an acknowledged
+/// delivery row, in monotonic insertion order (`orch_messages.rowid`), so
+/// two messages with the same `created_ms` keep their send order.
+pub(crate) fn pending_for_mailbox(
+    conn: &Connection,
+    mailbox: &str,
+    limit: Option<usize>,
+) -> StoreResult<Vec<OrchMessage>> {
+    let mut messages = Vec::new();
+    match limit {
+        Some(limit) => {
+            let sql = "SELECT m.* FROM orch_message_recipients r \
+                 JOIN orch_messages m ON m.id = r.message_id \
+                 WHERE r.mailbox = ?1 AND NOT EXISTS (SELECT 1 FROM orch_deliveries d \
+                   WHERE d.mailbox = ?1 AND d.message_id = r.message_id \
+                     AND d.acknowledged_ms IS NOT NULL) \
+                 ORDER BY m.rowid LIMIT ?2";
+            let mut stmt = conn.prepare(sql)?;
+            let limit = u64::try_from(limit).unwrap_or(u64::MAX);
+            let rows = stmt.query_map(
+                params![mailbox, to_i64(SafeU64::saturating(limit))],
+                message_from_row,
+            )?;
+            for row in rows {
+                messages.push(row?);
+            }
+        }
+        None => {
+            let sql = "SELECT m.* FROM orch_message_recipients r \
+                 JOIN orch_messages m ON m.id = r.message_id \
+                 WHERE r.mailbox = ?1 AND NOT EXISTS (SELECT 1 FROM orch_deliveries d \
+                   WHERE d.mailbox = ?1 AND d.message_id = r.message_id \
+                     AND d.acknowledged_ms IS NOT NULL) \
+                 ORDER BY m.rowid";
+            let mut stmt = conn.prepare(sql)?;
+            let rows = stmt.query_map(params![mailbox], message_from_row)?;
+            for row in rows {
+                messages.push(row?);
+            }
+        }
+    }
+    Ok(messages)
+}
+
+/// The mailbox's open (unacknowledged) batch, if any, with its messages in
+/// FIFO order.
+pub(crate) fn open_batch_for(
+    conn: &Connection,
+    mailbox: &str,
+) -> StoreResult<Option<(String, Vec<OrchMessage>)>> {
+    let batch_id: Option<String> = conn
+        .query_row(
+            "SELECT batch_id FROM orch_deliveries \
+             WHERE mailbox=?1 AND acknowledged_ms IS NULL ORDER BY rowid LIMIT 1",
+            params![mailbox],
+            |row| row.get(0),
+        )
+        .optional()?;
+    let Some(batch_id) = batch_id else {
+        return Ok(None);
+    };
+    let messages = batch_messages_for(conn, mailbox, &batch_id)?;
+    Ok(Some((batch_id, messages)))
+}
+
+pub(crate) fn batch_messages_for(
+    conn: &Connection,
+    mailbox: &str,
+    batch_id: &str,
+) -> StoreResult<Vec<OrchMessage>> {
+    let mut stmt = conn.prepare(
+        "SELECT m.* FROM orch_deliveries d JOIN orch_messages m ON m.id = d.message_id \
+         WHERE d.mailbox=?1 AND d.batch_id=?2 ORDER BY m.rowid",
+    )?;
+    let rows = stmt.query_map(params![mailbox, batch_id], message_from_row)?;
+    rows.collect::<Result<Vec<_>, _>>().map_err(Into::into)
+}
+
+/// Marks every row of `(mailbox, batch_id)` acknowledged, keeping the first
+/// acknowledgement timestamp; returns the number of rows in the batch.
+pub(crate) fn ack_batch_rows(
+    conn: &Connection,
+    mailbox: &str,
+    batch_id: &str,
+    acknowledged_ms: SafeU64,
+) -> StoreResult<usize> {
+    conn.execute(
+        "UPDATE orch_deliveries SET acknowledged_ms = COALESCE(acknowledged_ms, ?3) \
+         WHERE mailbox=?1 AND batch_id=?2",
+        params![mailbox, batch_id, to_i64(acknowledged_ms)],
+    )?;
+    let count: i64 = conn.query_row(
+        "SELECT COUNT(*) FROM orch_deliveries WHERE mailbox=?1 AND batch_id=?2",
+        params![mailbox, batch_id],
+        |row| row.get(0),
+    )?;
+    Ok(usize::try_from(to_u64(count)).unwrap_or(usize::MAX))
+}
+
+/// Recomputes the derived `delivered_ms` / `acknowledged_ms` on
+/// `orch_messages` from `orch_deliveries` (the single source of truth):
+/// `delivered_ms` is the first delivery and `acknowledged_ms` exists only
+/// once every recipient acknowledged.
+pub(crate) fn recompute_message_times(
+    conn: &Connection,
+    message_id: &OrchMessageId,
+) -> StoreResult<()> {
+    conn.execute(
+        "UPDATE orch_messages SET \
+           delivered_ms = (SELECT MIN(delivered_ms) FROM orch_deliveries WHERE message_id = ?1), \
+           acknowledged_ms = CASE \
+             WHEN EXISTS (SELECT 1 FROM orch_deliveries WHERE message_id = ?1) \
+              AND NOT EXISTS (SELECT 1 FROM orch_message_recipients r \
+                WHERE r.message_id = ?1 AND NOT EXISTS (SELECT 1 FROM orch_deliveries d \
+                  WHERE d.message_id = ?1 AND d.mailbox = r.mailbox \
+                    AND d.acknowledged_ms IS NOT NULL)) \
+             THEN (SELECT MAX(acknowledged_ms) FROM orch_deliveries WHERE message_id = ?1) \
+             ELSE NULL END \
+         WHERE id = ?1",
+        params![message_id.as_str()],
+    )?;
+    Ok(())
 }
 
 // -- CRUD ------------------------------------------------------------------
@@ -956,6 +1187,7 @@ mod tests {
                 "orch_deliveries",
                 "orch_dispatches",
                 "orch_gates",
+                "orch_message_recipients",
                 "orch_messages",
                 "orch_receipts",
                 "orch_runs",
@@ -990,7 +1222,7 @@ mod tests {
                 .unwrap()
                 .is_some()
         );
-        assert_eq!(table_names(&reopened).len(), 8);
+        assert_eq!(table_names(&reopened).len(), 9);
     }
 
     #[test]
