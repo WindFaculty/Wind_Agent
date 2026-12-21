@@ -1,0 +1,3010 @@
+//! Internal orchestration workers (DOC-AUTO-005 · DES-ORCH-004/007/008/009/
+//! 010/012/013, TASK-ORCH-008).
+//!
+//! `WorkerPool` consumes `pending` dispatches created by the coordinator tools
+//! (`orch_start`, `orch_retry`): it creates the worker session (a child
+//! `SessionActor` in `Normal` mode), the optional worktree from HEAD, binds the
+//! worker-only tools (`orch_ask`, `orch_note`, `orch_done`) and drives one
+//! worker turn. `orch_done` merges the worktree synchronously and completes
+//! the dispatch with a `worker_done` message in the same transaction; a turn
+//! that ends without `orch_done` fails the dispatch and reports a host
+//! `worker_done` instead. Stopping a dispatch stops its helper subtree first.
+//!
+//! Store-facing helpers (`mark_worker_started`, `complete_worker_dispatch`,
+//! `settle_worker_stopped`, `mark_worker_stop_unknown`,
+//! `fail_worker_launch`) live here and reuse the PH05 transition rules and
+//! receipt helper so `lifecycle.rs` stays untouched for parallel fixes.
+
+use std::collections::HashMap;
+use std::path::PathBuf;
+use std::sync::{Arc, Mutex as StdMutex};
+use std::time::Duration;
+
+use rusqlite::{Connection, OptionalExtension, Transaction, params};
+use serde::{Deserialize, Serialize};
+use serde_json::json;
+use tokio_util::sync::CancellationToken;
+use windagent_agent::ToolRegistry;
+use windagent_agent::orchestration::{
+    OrchAskOutcome, OrchAskParams, OrchDoneParams, OrchNoteParams, OrchWorkerCaller,
+    OrchWorkerDoneOutcome, OrchestrationWorkerContext, OrchestrationWorkerService,
+};
+use windagent_protocol::v3::{
+    ChangeSetId, ChangeSource, ContentBlock, ErrorCode, OrchDispatch, OrchDispatchId,
+    OrchDispatchState, OrchIsolation, OrchMessage, OrchMessageKind, OrchOutcome, OrchRun,
+    OrchRunId, OrchTask, OrchTaskId, OrchTaskState, OrchWorkerState, SafeU64, SessionId,
+    SessionMode, TurnId, TurnState, WorktreeState,
+};
+use windagent_store::eventlog::now_ms;
+use windagent_workspace::ChangeSetMeta;
+
+use super::commands;
+use super::events::flush_orch_updates;
+use super::lifecycle::{
+    self, CompleteDispatchRequest, DispatchCompletion, LifecycleError, ReceiptOutcome, with_receipt,
+};
+use super::mailbox::{
+    self, SendMessage, SendOptions, dispatch_mailbox, run_mailbox, send_message_tx,
+};
+use super::store::{bare, fetch_orch_dispatch, to_i64};
+use crate::actors::SessionActor;
+use crate::scheduler::WorktreeRow;
+use crate::scheduler::executor::discard_worktree_by_id;
+use crate::scheduler::store::SchedulerStore;
+use crate::state::HostState;
+use crate::subagents::{Worktree, create_worktree_from_head, merge_worktree_changes};
+
+fn now_safe() -> SafeU64 {
+    SafeU64::new(u64::try_from(now_ms().max(0)).unwrap_or(0))
+}
+
+fn store_msg(error: impl std::fmt::Display) -> String {
+    format!("internal: {error}")
+}
+
+fn lifecycle_msg(error: LifecycleError) -> String {
+    format!("{}: {}", error.code().as_str(), error.message)
+}
+
+fn mailbox_msg(error: mailbox::MailboxError) -> String {
+    format!("{}: {}", error.code().as_str(), error.message)
+}
+
+pub(crate) fn truncate_chars(value: &str, max: usize) -> String {
+    if value.chars().count() <= max {
+        return value.to_string();
+    }
+    let mut out: String = value.chars().take(max.saturating_sub(1)).collect();
+    out.push('…');
+    out
+}
+
+fn touch_run_tx(tx: &Connection, run_id: &OrchRunId, now: SafeU64) -> Result<(), LifecycleError> {
+    tx.execute(
+        "UPDATE orch_runs SET updated_ms=?2 WHERE id=?1",
+        params![run_id.as_str(), to_i64(now)],
+    )?;
+    Ok(())
+}
+
+// ---------------------------------------------------------------------------
+// Worker preamble (DES-ORCH-009)
+// ---------------------------------------------------------------------------
+
+/// Which names the preamble uses for the worker tools: internal sessions get
+/// `orch_ask`/`orch_note`/`orch_done`/`orch_start`; external MCP workers
+/// (PH12/13) get `ask`/`note`/`done`/`start`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PreambleTools {
+    Internal,
+    ExternalMcp,
+}
+
+pub struct WorkerPreambleInput<'a> {
+    pub task_id: &'a OrchTaskId,
+    pub dispatch_id: &'a OrchDispatchId,
+    pub task_spec: &'a str,
+    pub depth: u32,
+    pub max_depth: u32,
+    pub base_behind: Option<&'a crate::worktree::BaseBehind>,
+    pub tools: PreambleTools,
+}
+
+/// Pure builder of the fixed worker contract preamble (DES-ORCH-009): sections
+/// 1–10 and 13 always; section 11 only when `depth < max_depth`; section 12
+/// only when `base_behind` is a real warning (`behind > 0`).
+pub fn worker_preamble(input: &WorkerPreambleInput<'_>) -> String {
+    let (ask, note, done, start, tools_label) = match input.tools {
+        PreambleTools::Internal => (
+            "orch_ask",
+            "orch_note",
+            "orch_done",
+            "orch_start",
+            "orch tools",
+        ),
+        PreambleTools::ExternalMcp => ("ask", "note", "done", "start", "tools"),
+    };
+    let mut sections: Vec<String> = Vec::new();
+    sections.push(format!(
+        "You are a dispatched worker.\nYour task ID is: {}\nYour dispatch ID is: {}",
+        input.task_id, input.dispatch_id
+    ));
+    sections.push(format!(
+        "The coordinator cannot see this session. Reach it with the {tools_label} below: ask, report a blocker, and finish with one {done}; it needs no progress mail unless the task asks."
+    ));
+    sections.push(format!(
+        "Use {note} for passive progress (up to 500 characters); it does not wake the coordinator."
+    ));
+    sections.push(format!(
+        "Ask the coordinator with {ask}, then end your turn; you will be woken with the answer. Never use a local question prompt such as AskUserQuestion; the coordinator cannot see or answer it."
+    ));
+    sections.push(format!(
+        "Send {done} exactly once, even on failure: outcome succeeded means you finished the task even if results are bad (for example tests found bugs); failed means only that you could not finish (for example no access to the repository). List the problems in the summary. The summary is three sentences: what you did, what you found, what is left. Add files_modified only with real values."
+    ));
+    sections.push(format!(
+        "Unless the task asks you to keep waiting, if your work is waiting on CI or a review, send {done} now and say what is still pending; task waiting instructions override this rule."
+    ));
+    sections.push(
+        "Do only this task, yourself: no subagents or helper workers unless the task asks."
+            .to_string(),
+    );
+    sections.push(format!(
+        "{done} ends your turn for this task: return to an idle prompt. Do not start other work, do not run a sleep/poll loop, and do not keep checking for mail. A direct instruction from the user takes precedence over this idle rule."
+    ));
+    if input.depth < input.max_depth {
+        sections.push(format!(
+            "If the task asks for helper workers, start them with {start}; they report to you. Wait until every helper has settled before reporting your own, and name any that failed. Nesting is capped at depth {}.",
+            input.max_depth
+        ));
+    }
+    if let Some(info) = input.base_behind
+        && info.behind > 0
+        && let Some(warning) = crate::worktree::base_behind_warning(info)
+    {
+        sections.push(warning);
+    }
+    sections.push(format!("=== TASK ===\n{}", input.task_spec));
+    sections.join("\n\n")
+}
+
+/// Worker tool registry: m1 tools + the three worker tools, without the six
+/// coordinator management tools; `orch_start` is kept only below `max_depth`
+/// and workers at the depth cap also lose `spawn_agent`.
+pub(crate) fn worker_registry(depth: u32, max_depth: u32) -> ToolRegistry {
+    let mut registry = ToolRegistry::m1();
+    registry.register_worker_orch_tools();
+    for name in [
+        "orch_plan",
+        "orch_status",
+        "orch_reply",
+        "orch_gate",
+        "orch_stop",
+        "orch_retry",
+    ] {
+        registry = registry.without(name);
+    }
+    if depth >= max_depth {
+        registry = registry.without("orch_start").without("spawn_agent");
+    }
+    registry
+}
+
+// ---------------------------------------------------------------------------
+// In-memory executor map
+// ---------------------------------------------------------------------------
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ExecutorPhase {
+    Starting,
+    Running,
+    WaitingAnswer,
+    WaitingHelpers,
+    Stopping,
+    Done,
+}
+
+impl ExecutorPhase {
+    #[must_use]
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Starting => "starting",
+            Self::Running => "running",
+            Self::WaitingAnswer => "waiting_answer",
+            Self::WaitingHelpers => "waiting_helpers",
+            Self::Stopping => "stopping",
+            Self::Done => "done",
+        }
+    }
+}
+
+/// Snapshot of a live worker executor (PH09 compares these with durable state
+/// after a host restart; right after boot the list is empty).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveExecutor {
+    pub dispatch_id: OrchDispatchId,
+    pub session_id: Option<SessionId>,
+    pub parent_dispatch_id: Option<OrchDispatchId>,
+    pub depth: u32,
+    pub phase: &'static str,
+}
+
+pub(crate) struct WorkerWorktree {
+    pub(crate) worktree_id: String,
+    pub(crate) worktree: Worktree,
+}
+
+pub(crate) struct WorkerExecutor {
+    pub(crate) dispatch_id: OrchDispatchId,
+    pub(crate) parent_dispatch_id: Option<OrchDispatchId>,
+    pub(crate) depth: u32,
+    pub(crate) cancel: CancellationToken,
+    session_id: StdMutex<Option<SessionId>>,
+    phase: StdMutex<ExecutorPhase>,
+    pub(crate) worktree: tokio::sync::Mutex<Option<WorkerWorktree>>,
+    finished_tx: tokio::sync::watch::Sender<bool>,
+}
+
+impl WorkerExecutor {
+    fn new(dispatch: &OrchDispatch, parent_dispatch_id: Option<OrchDispatchId>) -> Self {
+        let (finished_tx, _) = tokio::sync::watch::channel(false);
+        Self {
+            dispatch_id: dispatch.id.clone(),
+            parent_dispatch_id,
+            depth: u32::try_from(dispatch.depth.get()).unwrap_or(u32::MAX),
+            cancel: CancellationToken::new(),
+            session_id: StdMutex::new(None),
+            phase: StdMutex::new(ExecutorPhase::Starting),
+            worktree: tokio::sync::Mutex::new(None),
+            finished_tx,
+        }
+    }
+
+    pub(crate) fn set_phase(&self, phase: ExecutorPhase) {
+        let mut guard = self
+            .phase
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        if *guard != ExecutorPhase::Done {
+            *guard = phase;
+        }
+    }
+
+    pub(crate) fn phase(&self) -> ExecutorPhase {
+        *self
+            .phase
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+    }
+
+    fn set_session(&self, session_id: SessionId) {
+        *self
+            .session_id
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(session_id);
+    }
+
+    pub(crate) fn session_id(&self) -> Option<SessionId> {
+        self.session_id
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .clone()
+    }
+
+    fn finish(&self) {
+        self.set_phase(ExecutorPhase::Done);
+        let _ = self.finished_tx.send(true);
+    }
+
+    async fn wait_finished(&self) {
+        let mut rx = self.finished_tx.subscribe();
+        if *rx.borrow() {
+            return;
+        }
+        let _ = rx.wait_for(|done| *done).await;
+    }
+}
+
+#[derive(Default)]
+struct PoolInner {
+    executors: HashMap<OrchDispatchId, Arc<WorkerExecutor>>,
+    by_session: HashMap<SessionId, OrchDispatchId>,
+    /// Parent link per dispatch, kept after the executor is gone so a retry
+    /// can still route its `worker_done` (helpers report to their parent).
+    parents: HashMap<OrchDispatchId, Option<OrchDispatchId>>,
+}
+
+/// In-memory registry of running/waiting internal workers. One instance lives
+/// on `HostState` (`orchestration_workers`).
+#[derive(Default)]
+pub struct WorkerPool {
+    inner: StdMutex<PoolInner>,
+}
+
+impl WorkerPool {
+    #[must_use]
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    fn lock(&self) -> std::sync::MutexGuard<'_, PoolInner> {
+        self.inner
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+    }
+
+    /// Snapshot of live executors for PH09 restart reconciliation (empty right
+    /// after host boot).
+    #[must_use]
+    pub fn live_executors(&self) -> Vec<LiveExecutor> {
+        let inner = self.lock();
+        inner
+            .executors
+            .values()
+            .map(|executor| LiveExecutor {
+                dispatch_id: executor.dispatch_id.clone(),
+                session_id: executor.session_id(),
+                parent_dispatch_id: executor.parent_dispatch_id.clone(),
+                depth: executor.depth,
+                phase: executor.phase().label(),
+            })
+            .collect()
+    }
+
+    pub(crate) fn lookup_dispatch(
+        &self,
+        dispatch_id: &OrchDispatchId,
+    ) -> Option<Arc<WorkerExecutor>> {
+        self.lock().executors.get(dispatch_id).cloned()
+    }
+
+    pub(crate) fn has_executor(&self, dispatch_id: &OrchDispatchId) -> bool {
+        self.lock().executors.contains_key(dispatch_id)
+    }
+
+    pub(crate) fn lookup_session(&self, session_id: &SessionId) -> Option<Arc<WorkerExecutor>> {
+        let inner = self.lock();
+        let dispatch_id = inner.by_session.get(session_id)?;
+        inner.executors.get(dispatch_id).cloned()
+    }
+
+    pub(crate) fn parent_of(&self, dispatch_id: &OrchDispatchId) -> Option<OrchDispatchId> {
+        self.lock().parents.get(dispatch_id).cloned().flatten()
+    }
+
+    fn insert(&self, executor: Arc<WorkerExecutor>) {
+        let mut inner = self.lock();
+        inner.parents.insert(
+            executor.dispatch_id.clone(),
+            executor.parent_dispatch_id.clone(),
+        );
+        inner
+            .executors
+            .insert(executor.dispatch_id.clone(), executor);
+    }
+
+    fn bind_session(&self, session_id: SessionId, dispatch_id: OrchDispatchId) {
+        self.lock().by_session.insert(session_id, dispatch_id);
+    }
+
+    fn unbind_session(&self, session_id: &SessionId) {
+        self.lock().by_session.remove(session_id);
+    }
+
+    fn remove(&self, dispatch_id: &OrchDispatchId) -> Option<Arc<WorkerExecutor>> {
+        let mut inner = self.lock();
+        let executor = inner.executors.remove(dispatch_id);
+        if let Some(executor) = &executor
+            && let Some(session_id) = executor.session_id()
+        {
+            inner.by_session.remove(&session_id);
+        }
+        executor
+    }
+
+    pub(crate) fn children_of(
+        &self,
+        parent_dispatch_id: &OrchDispatchId,
+    ) -> Vec<Arc<WorkerExecutor>> {
+        let inner = self.lock();
+        inner
+            .executors
+            .values()
+            .filter(|executor| executor.parent_dispatch_id.as_ref() == Some(parent_dispatch_id))
+            .cloned()
+            .collect()
+    }
+
+    fn has_active_children(&self, parent_dispatch_id: &OrchDispatchId) -> bool {
+        let inner = self.lock();
+        inner.executors.values().any(|executor| {
+            executor.parent_dispatch_id.as_ref() == Some(parent_dispatch_id)
+                && executor.phase() != ExecutorPhase::Done
+        })
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Durable worker lifecycle helpers (one transaction each)
+// ---------------------------------------------------------------------------
+
+/// Result stored in the `orch_done`/`orch_worker_exit` receipt: the dispatch
+/// completion plus the `worker_done` message created in the same transaction
+/// (replay never duplicates the message).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub(crate) struct WorkerCompletion {
+    pub(crate) completion: DispatchCompletion,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) worker_done: Option<OrchMessage>,
+}
+
+/// Result of settling a stopped/failed launch worker.
+#[derive(Debug, Clone)]
+pub(crate) struct WorkerSettlement {
+    pub(crate) dispatch: OrchDispatch,
+    #[allow(dead_code)]
+    pub(crate) task: Option<OrchTask>,
+    pub(crate) worker_done: Option<OrchMessage>,
+    #[allow(dead_code)]
+    pub(crate) escalation: Option<OrchMessage>,
+}
+
+/// `pending -> dispatched` and worker `starting -> ready` in one transaction,
+/// recording the worker `session_id`.
+pub(crate) fn mark_worker_started(
+    store: &SchedulerStore,
+    dispatch_id: &OrchDispatchId,
+    session_id: &SessionId,
+    now_ms: SafeU64,
+) -> Result<OrchDispatch, LifecycleError> {
+    store.with_conn(|conn| {
+        let tx = conn.unchecked_transaction()?;
+        let outcome = mark_worker_started_tx(&tx, dispatch_id, session_id, now_ms);
+        if outcome.is_ok() {
+            tx.commit()?;
+        }
+        Ok(outcome)
+    })?
+}
+
+fn mark_worker_started_tx(
+    tx: &Transaction<'_>,
+    dispatch_id: &OrchDispatchId,
+    session_id: &SessionId,
+    now_ms: SafeU64,
+) -> Result<OrchDispatch, LifecycleError> {
+    let mut dispatch = fetch_orch_dispatch(tx, dispatch_id)?
+        .ok_or_else(|| LifecycleError::not_found(format!("dispatch {dispatch_id} not found")))?;
+    if dispatch.state != OrchDispatchState::Pending {
+        return Err(LifecycleError::stale_dispatch(format!(
+            "dispatch {dispatch_id} is {:?}, expected pending",
+            dispatch.state
+        )));
+    }
+    if dispatch.worker.state != OrchWorkerState::Starting {
+        return Err(LifecycleError::lifecycle_conflict(format!(
+            "worker {dispatch_id} is {:?}, expected starting",
+            dispatch.worker.state
+        )));
+    }
+    if !lifecycle::dispatch_transition_allowed(dispatch.state, OrchDispatchState::Dispatched)
+        || !lifecycle::worker_transition_allowed(dispatch.worker.state, OrchWorkerState::Ready)
+    {
+        return Err(LifecycleError::lifecycle_conflict(format!(
+            "dispatch {dispatch_id} cannot move to dispatched/ready"
+        )));
+    }
+    let dispatch_changed = tx.execute(
+        "UPDATE orch_dispatches SET state=?1, updated_ms=?2 WHERE id=?3 AND state=?4",
+        params![
+            bare(&OrchDispatchState::Dispatched),
+            to_i64(now_ms),
+            dispatch.id.as_str(),
+            bare(&OrchDispatchState::Pending),
+        ],
+    )?;
+    if dispatch_changed != 1 {
+        return Err(LifecycleError::lifecycle_conflict(format!(
+            "dispatch {dispatch_id} changed while starting"
+        )));
+    }
+    let worker_changed = tx.execute(
+        "UPDATE orch_workers SET state=?1, session_id=?2 WHERE dispatch_id=?3 AND state=?4",
+        params![
+            bare(&OrchWorkerState::Ready),
+            session_id.as_str(),
+            dispatch.id.as_str(),
+            bare(&OrchWorkerState::Starting),
+        ],
+    )?;
+    if worker_changed != 1 {
+        return Err(LifecycleError::lifecycle_conflict(format!(
+            "worker {dispatch_id} changed while starting"
+        )));
+    }
+    touch_run_tx(tx, &dispatch.run_id, now_ms)?;
+    dispatch.state = OrchDispatchState::Dispatched;
+    dispatch.updated_ms = now_ms;
+    dispatch.worker.state = OrchWorkerState::Ready;
+    dispatch.worker.session_id = Some(session_id.clone());
+    Ok(dispatch)
+}
+
+/// Completes a dispatch and sends the `worker_done` message in one
+/// transaction wrapped in a receipt on `(request.method, request.request_id)`.
+/// Replaying the same key/payload returns the stored completion without
+/// duplicating the message.
+pub(crate) fn complete_worker_dispatch(
+    store: &SchedulerStore,
+    request: &CompleteDispatchRequest,
+    worker_done: &SendMessage,
+    breaker_threshold: u32,
+    now_ms: SafeU64,
+) -> Result<ReceiptOutcome<WorkerCompletion>, LifecycleError> {
+    store.with_conn(|conn| {
+        let tx = conn.unchecked_transaction()?;
+        let Some(dispatch) = fetch_orch_dispatch(&tx, &request.dispatch_id)? else {
+            return Ok(Err(LifecycleError::not_found(format!(
+                "dispatch {} not found",
+                request.dispatch_id
+            ))));
+        };
+        let payload = lifecycle::completion_payload(request);
+        let outcome = with_receipt(
+            &tx,
+            &request.method,
+            &request.request_id,
+            &dispatch.run_id,
+            &payload,
+            now_ms,
+            |tx| {
+                let completion =
+                    lifecycle::apply_complete_dispatch(tx, request, breaker_threshold, now_ms)?;
+                let message = send_message_tx(tx, worker_done, &SendOptions::default(), now_ms)?;
+                Ok(WorkerCompletion {
+                    completion,
+                    worker_done: Some(message),
+                })
+            },
+        );
+        match outcome {
+            Ok(receipt) => {
+                tx.commit()?;
+                Ok(Ok(receipt))
+            }
+            Err(error) => Ok(Err(error)),
+        }
+    })?
+}
+
+fn failure_count_tx(tx: &Connection, task_id: &OrchTaskId) -> Result<u64, LifecycleError> {
+    let failures: i64 = tx.query_row(
+        "SELECT COUNT(*) FROM orch_dispatches WHERE task_id=?1 \
+         AND state IN ('failed', 'circuit_broken')",
+        params![task_id.as_str()],
+        |row| row.get(0),
+    )?;
+    Ok(u64::try_from(failures.max(0)).unwrap_or(0))
+}
+
+#[allow(clippy::too_many_arguments)]
+fn worker_done_draft(
+    run_id: &OrchRunId,
+    dispatch: &OrchDispatch,
+    task_id: &OrchTaskId,
+    parent_dispatch_id: Option<&OrchDispatchId>,
+    from: String,
+    outcome: OrchOutcome,
+    summary: &str,
+    changeset_id: Option<&ChangeSetId>,
+    files_modified: &[String],
+) -> SendMessage {
+    let word = bare(&outcome);
+    let mut body = format!("outcome: {word}\n{summary}");
+    if let Some(id) = changeset_id {
+        body.push_str(&format!("\nchangeset: {}", id.as_str()));
+    }
+    if !files_modified.is_empty() {
+        body.push_str(&format!("\nfiles_modified: {}", files_modified.join(", ")));
+    }
+    SendMessage {
+        run_id: run_id.clone(),
+        from,
+        sender_dispatch_id: Some(dispatch.id.clone()),
+        to: match parent_dispatch_id {
+            Some(parent) => dispatch_mailbox(parent),
+            None => run_mailbox(run_id),
+        },
+        kind: OrchMessageKind::WorkerDone,
+        subject: format!("task {task_id} {word}"),
+        body,
+        thread_id: None,
+    }
+}
+
+fn escalation_draft(dispatch: &OrchDispatch, task: &OrchTask, failures: u64) -> SendMessage {
+    let last_error = dispatch
+        .summary
+        .clone()
+        .or_else(|| dispatch.worker.last_error.clone())
+        .unwrap_or_else(|| "unknown error".to_string());
+    SendMessage {
+        run_id: dispatch.run_id.clone(),
+        from: "system".to_string(),
+        sender_dispatch_id: Some(dispatch.id.clone()),
+        to: run_mailbox(&dispatch.run_id),
+        kind: OrchMessageKind::Escalation,
+        subject: format!("circuit breaker: task {} failed {failures} times", task.id),
+        body: format!(
+            "Task {} tripped the circuit breaker after {failures} consecutive dispatch \
+             failures (attempt {}); last error: {last_error}",
+            task.id,
+            task.attempt.get()
+        ),
+        thread_id: None,
+    }
+}
+
+/// Fields used when a `stopping` worker is confirmed stopped.
+pub(crate) struct WorkerStopSettlement {
+    pub(crate) summary: String,
+    pub(crate) files_modified: Vec<String>,
+    pub(crate) changeset_id: Option<ChangeSetId>,
+}
+
+/// Confirms a stop: worker `stopping -> stopped`, dispatch `dispatched ->
+/// failed|circuit_broken`, task `dispatched -> ready|failed`, plus the host
+/// `worker_done` (from `system`) and an `escalation` mail on breaker trip, all
+/// in one transaction. A dispatch that already ended is returned unchanged.
+pub(crate) fn settle_worker_stopped(
+    store: &SchedulerStore,
+    dispatch_id: &OrchDispatchId,
+    settlement: &WorkerStopSettlement,
+    breaker_threshold: u32,
+    now_ms: SafeU64,
+    parent_dispatch_id: Option<&OrchDispatchId>,
+) -> Result<WorkerSettlement, LifecycleError> {
+    let outcome = store.with_conn(|conn| {
+        let tx = conn.unchecked_transaction()?;
+        let outcome = settle_worker_stopped_tx(
+            &tx,
+            dispatch_id,
+            settlement,
+            breaker_threshold,
+            now_ms,
+            parent_dispatch_id,
+        );
+        if outcome.is_ok() {
+            tx.commit()?;
+        }
+        Ok(outcome)
+    })??;
+    if outcome.worker_done.is_some() {
+        let _ = lifecycle::detect_stuck(store, &outcome.dispatch.run_id, now_ms);
+    }
+    Ok(outcome)
+}
+
+fn settle_worker_stopped_tx(
+    tx: &Transaction<'_>,
+    dispatch_id: &OrchDispatchId,
+    settlement: &WorkerStopSettlement,
+    breaker_threshold: u32,
+    now_ms: SafeU64,
+    parent_dispatch_id: Option<&OrchDispatchId>,
+) -> Result<WorkerSettlement, LifecycleError> {
+    let mut dispatch = fetch_orch_dispatch(tx, dispatch_id)?
+        .ok_or_else(|| LifecycleError::not_found(format!("dispatch {dispatch_id} not found")))?;
+    let mut task = fetch_task_tx(tx, &dispatch.task_id)?;
+    if dispatch.state != OrchDispatchState::Dispatched {
+        // Already terminal (e.g. orch_done won the race): no-op.
+        return Ok(WorkerSettlement {
+            dispatch,
+            task: Some(task),
+            worker_done: None,
+            escalation: None,
+        });
+    }
+    if dispatch.worker.state != OrchWorkerState::Stopping {
+        return Err(LifecycleError::lifecycle_conflict(format!(
+            "worker {dispatch_id} is {:?}, expected stopping",
+            dispatch.worker.state
+        )));
+    }
+    let failures = failure_count_tx(tx, &task.id)?;
+    let failure_total = failures.saturating_add(1);
+    let tripped = u64::from(breaker_threshold) <= failure_total;
+    let dispatch_to = if tripped {
+        OrchDispatchState::CircuitBroken
+    } else {
+        OrchDispatchState::Failed
+    };
+    let task_to = if tripped {
+        OrchTaskState::Failed
+    } else {
+        OrchTaskState::Ready
+    };
+    if !lifecycle::dispatch_transition_allowed(dispatch.state, dispatch_to)
+        || !lifecycle::task_transition_allowed(task.state, task_to)
+        || !lifecycle::worker_transition_allowed(dispatch.worker.state, OrchWorkerState::Stopped)
+    {
+        return Err(LifecycleError::lifecycle_conflict(format!(
+            "stop settlement for {dispatch_id} is not a legal transition"
+        )));
+    }
+    let dispatch_changed = tx.execute(
+        "UPDATE orch_dispatches SET state=?1, outcome=?2, summary=?3, files_modified=?4, \
+         changeset_id=?5, updated_ms=?6 WHERE id=?7 AND state=?8",
+        params![
+            bare(&dispatch_to),
+            bare(&OrchOutcome::Failed),
+            settlement.summary.as_str(),
+            serde_json::to_string(&settlement.files_modified)?,
+            settlement.changeset_id.as_ref().map(ChangeSetId::as_str),
+            to_i64(now_ms),
+            dispatch.id.as_str(),
+            bare(&OrchDispatchState::Dispatched),
+        ],
+    )?;
+    if dispatch_changed != 1 {
+        return Err(LifecycleError::lifecycle_conflict(format!(
+            "dispatch {dispatch_id} changed while settling stop"
+        )));
+    }
+    let worker_changed = tx.execute(
+        "UPDATE orch_workers SET state=?1, last_error=?2 WHERE dispatch_id=?3 AND state=?4",
+        params![
+            bare(&OrchWorkerState::Stopped),
+            settlement.summary.as_str(),
+            dispatch.id.as_str(),
+            bare(&OrchWorkerState::Stopping),
+        ],
+    )?;
+    if worker_changed != 1 {
+        return Err(LifecycleError::lifecycle_conflict(format!(
+            "worker {dispatch_id} changed while settling stop"
+        )));
+    }
+    let task_changed = tx.execute(
+        "UPDATE orch_tasks SET state=?1, updated_ms=?2 WHERE id=?3 AND state=?4",
+        params![
+            bare(&task_to),
+            to_i64(now_ms),
+            task.id.as_str(),
+            bare(&OrchTaskState::Dispatched),
+        ],
+    )?;
+    if task_changed != 1 {
+        return Err(LifecycleError::lifecycle_conflict(format!(
+            "task {} changed while settling stop",
+            task.id
+        )));
+    }
+    dispatch.state = dispatch_to;
+    dispatch.outcome = Some(OrchOutcome::Failed);
+    dispatch.summary = Some(settlement.summary.clone());
+    dispatch.files_modified = settlement.files_modified.clone();
+    dispatch.changeset_id = settlement.changeset_id.clone();
+    dispatch.updated_ms = now_ms;
+    dispatch.worker.state = OrchWorkerState::Stopped;
+    dispatch.worker.last_error = Some(settlement.summary.clone());
+    task.state = task_to;
+    task.updated_ms = now_ms;
+    let escalation = if tripped {
+        Some(send_message_tx(
+            tx,
+            &escalation_draft(&dispatch, &task, failure_total),
+            &SendOptions::default(),
+            now_ms,
+        )?)
+    } else {
+        None
+    };
+    let draft = worker_done_draft(
+        &dispatch.run_id,
+        &dispatch,
+        &task.id,
+        parent_dispatch_id,
+        "system".to_string(),
+        OrchOutcome::Failed,
+        &settlement.summary,
+        settlement.changeset_id.as_ref(),
+        &settlement.files_modified,
+    );
+    let worker_done = Some(send_message_tx(
+        tx,
+        &draft,
+        &SendOptions::default(),
+        now_ms,
+    )?);
+    touch_run_tx(tx, &dispatch.run_id, now_ms)?;
+    Ok(WorkerSettlement {
+        dispatch,
+        task: Some(task),
+        worker_done,
+        escalation,
+    })
+}
+
+fn fetch_task_tx(conn: &Connection, task_id: &OrchTaskId) -> Result<OrchTask, LifecycleError> {
+    super::store::fetch_orch_task(conn, task_id)?
+        .ok_or_else(|| LifecycleError::not_found(format!("task {task_id} not found")))
+}
+
+/// Marks a `stopping` worker `stop_unknown` (dispatch/task stay as they are)
+/// and inserts one `status` mail into the Run mailbox.
+pub(crate) fn mark_worker_stop_unknown(
+    store: &SchedulerStore,
+    dispatch_id: &OrchDispatchId,
+    reason: &str,
+    now_ms: SafeU64,
+) -> Result<(OrchDispatch, Option<OrchMessage>), LifecycleError> {
+    store.with_conn(|conn| {
+        let tx = conn.unchecked_transaction()?;
+        let outcome = mark_worker_stop_unknown_tx(&tx, dispatch_id, reason, now_ms);
+        if outcome.is_ok() {
+            tx.commit()?;
+        }
+        Ok(outcome)
+    })?
+}
+
+fn mark_worker_stop_unknown_tx(
+    tx: &Transaction<'_>,
+    dispatch_id: &OrchDispatchId,
+    reason: &str,
+    now_ms: SafeU64,
+) -> Result<(OrchDispatch, Option<OrchMessage>), LifecycleError> {
+    let mut dispatch = fetch_orch_dispatch(tx, dispatch_id)?
+        .ok_or_else(|| LifecycleError::not_found(format!("dispatch {dispatch_id} not found")))?;
+    if dispatch.worker.state == OrchWorkerState::StopUnknown {
+        return Ok((dispatch, None));
+    }
+    if dispatch.state != OrchDispatchState::Dispatched
+        || dispatch.worker.state != OrchWorkerState::Stopping
+        || !lifecycle::worker_transition_allowed(
+            dispatch.worker.state,
+            OrchWorkerState::StopUnknown,
+        )
+    {
+        return Err(LifecycleError::lifecycle_conflict(format!(
+            "worker {dispatch_id} is {:?}/{:?} and cannot move to stop_unknown",
+            dispatch.state, dispatch.worker.state
+        )));
+    }
+    tx.execute(
+        "UPDATE orch_workers SET state=?2, last_error=?3 WHERE dispatch_id=?1",
+        params![
+            dispatch.id.as_str(),
+            bare(&OrchWorkerState::StopUnknown),
+            reason,
+        ],
+    )?;
+    let body = format!(
+        "Worker {} stop was not confirmed: {reason}. The worker may still be running; \
+         dispatch {} remains dispatched until it is fenced.",
+        dispatch.id, dispatch.id
+    );
+    let draft = SendMessage {
+        run_id: dispatch.run_id.clone(),
+        from: "system".to_string(),
+        sender_dispatch_id: Some(dispatch.id.clone()),
+        to: run_mailbox(&dispatch.run_id),
+        kind: OrchMessageKind::Status,
+        subject: format!("worker {} stop not confirmed", dispatch.id),
+        body,
+        thread_id: None,
+    };
+    let message = send_message_tx(tx, &draft, &SendOptions::default(), now_ms)?;
+    touch_run_tx(tx, &dispatch.run_id, now_ms)?;
+    dispatch.worker.state = OrchWorkerState::StopUnknown;
+    dispatch.worker.last_error = Some(reason.to_string());
+    Ok((dispatch, Some(message)))
+}
+
+/// Fails a `pending` dispatch whose worker could not be started: worker
+/// `starting -> failed`, dispatch `pending -> failed|circuit_broken`, task
+/// `dispatched -> ready|failed`, host `worker_done` from `system`, plus
+/// `escalation` on breaker trip, in one transaction. Returns `None` when the
+/// dispatch is no longer pending (e.g. it was stopped before launch).
+pub(crate) fn fail_worker_launch(
+    store: &SchedulerStore,
+    dispatch_id: &OrchDispatchId,
+    reason: &str,
+    breaker_threshold: u32,
+    now_ms: SafeU64,
+    parent_dispatch_id: Option<&OrchDispatchId>,
+) -> Result<Option<WorkerSettlement>, LifecycleError> {
+    let outcome = store.with_conn(|conn| {
+        let tx = conn.unchecked_transaction()?;
+        let outcome = fail_worker_launch_tx(
+            &tx,
+            dispatch_id,
+            reason,
+            breaker_threshold,
+            now_ms,
+            parent_dispatch_id,
+        );
+        if outcome.is_ok() {
+            tx.commit()?;
+        }
+        Ok(outcome)
+    })??;
+    if let Some(settlement) = &outcome
+        && settlement.worker_done.is_some()
+    {
+        let _ = lifecycle::detect_stuck(store, &settlement.dispatch.run_id, now_ms);
+    }
+    Ok(outcome)
+}
+
+fn fail_worker_launch_tx(
+    tx: &Transaction<'_>,
+    dispatch_id: &OrchDispatchId,
+    reason: &str,
+    breaker_threshold: u32,
+    now_ms: SafeU64,
+    parent_dispatch_id: Option<&OrchDispatchId>,
+) -> Result<Option<WorkerSettlement>, LifecycleError> {
+    let mut dispatch = fetch_orch_dispatch(tx, dispatch_id)?
+        .ok_or_else(|| LifecycleError::not_found(format!("dispatch {dispatch_id} not found")))?;
+    if dispatch.state != OrchDispatchState::Pending {
+        return Ok(None);
+    }
+    if dispatch.worker.state != OrchWorkerState::Starting
+        || !lifecycle::worker_transition_allowed(dispatch.worker.state, OrchWorkerState::Failed)
+    {
+        return Err(LifecycleError::lifecycle_conflict(format!(
+            "worker {dispatch_id} is {:?} and cannot fail a launch",
+            dispatch.worker.state
+        )));
+    }
+    let mut task = fetch_task_tx(tx, &dispatch.task_id)?;
+    let failures = failure_count_tx(tx, &task.id)?;
+    let failure_total = failures.saturating_add(1);
+    let tripped = u64::from(breaker_threshold) <= failure_total;
+    let dispatch_to = if tripped {
+        OrchDispatchState::CircuitBroken
+    } else {
+        OrchDispatchState::Failed
+    };
+    let task_to = if tripped {
+        OrchTaskState::Failed
+    } else {
+        OrchTaskState::Ready
+    };
+    if !lifecycle::dispatch_transition_allowed(dispatch.state, dispatch_to)
+        || !lifecycle::task_transition_allowed(task.state, task_to)
+    {
+        return Err(LifecycleError::lifecycle_conflict(format!(
+            "launch failure for {dispatch_id} is not a legal transition"
+        )));
+    }
+    let dispatch_changed = tx.execute(
+        "UPDATE orch_dispatches SET state=?1, outcome=?2, summary=?3, files_modified='[]', \
+         updated_ms=?4 WHERE id=?5 AND state=?6",
+        params![
+            bare(&dispatch_to),
+            bare(&OrchOutcome::Failed),
+            reason,
+            to_i64(now_ms),
+            dispatch.id.as_str(),
+            bare(&OrchDispatchState::Pending),
+        ],
+    )?;
+    if dispatch_changed != 1 {
+        return Err(LifecycleError::lifecycle_conflict(format!(
+            "dispatch {dispatch_id} changed while failing launch"
+        )));
+    }
+    let worker_changed = tx.execute(
+        "UPDATE orch_workers SET state=?1, last_error=?2 WHERE dispatch_id=?3 AND state=?4",
+        params![
+            bare(&OrchWorkerState::Failed),
+            reason,
+            dispatch.id.as_str(),
+            bare(&OrchWorkerState::Starting),
+        ],
+    )?;
+    if worker_changed != 1 {
+        return Err(LifecycleError::lifecycle_conflict(format!(
+            "worker {dispatch_id} changed while failing launch"
+        )));
+    }
+    let task_changed = tx.execute(
+        "UPDATE orch_tasks SET state=?1, updated_ms=?2 WHERE id=?3 AND state=?4",
+        params![
+            bare(&task_to),
+            to_i64(now_ms),
+            task.id.as_str(),
+            bare(&OrchTaskState::Dispatched),
+        ],
+    )?;
+    if task_changed != 1 {
+        return Err(LifecycleError::lifecycle_conflict(format!(
+            "task {} changed while failing launch",
+            task.id
+        )));
+    }
+    dispatch.state = dispatch_to;
+    dispatch.outcome = Some(OrchOutcome::Failed);
+    dispatch.summary = Some(reason.to_string());
+    dispatch.files_modified = Vec::new();
+    dispatch.updated_ms = now_ms;
+    dispatch.worker.state = OrchWorkerState::Failed;
+    dispatch.worker.last_error = Some(reason.to_string());
+    task.state = task_to;
+    task.updated_ms = now_ms;
+    let escalation = if tripped {
+        Some(send_message_tx(
+            tx,
+            &escalation_draft(&dispatch, &task, failure_total),
+            &SendOptions::default(),
+            now_ms,
+        )?)
+    } else {
+        None
+    };
+    let draft = worker_done_draft(
+        &dispatch.run_id,
+        &dispatch,
+        &task.id,
+        parent_dispatch_id,
+        "system".to_string(),
+        OrchOutcome::Failed,
+        reason,
+        None,
+        &[],
+    );
+    let worker_done = Some(send_message_tx(
+        tx,
+        &draft,
+        &SendOptions::default(),
+        now_ms,
+    )?);
+    touch_run_tx(tx, &dispatch.run_id, now_ms)?;
+    Ok(Some(WorkerSettlement {
+        dispatch,
+        task: Some(task),
+        worker_done,
+        escalation,
+    }))
+}
+
+// ---------------------------------------------------------------------------
+// Worker service (orch_ask / orch_note / orch_done host side)
+// ---------------------------------------------------------------------------
+
+struct WorkerBinding {
+    run: OrchRun,
+    task: OrchTask,
+    dispatch: OrchDispatch,
+    parent_dispatch_id: Option<OrchDispatchId>,
+    executor: Option<Arc<WorkerExecutor>>,
+}
+
+fn find_worker_dispatch_by_session(
+    store: &SchedulerStore,
+    session_id: &SessionId,
+) -> Result<OrchDispatchId, String> {
+    let found: Option<String> = store
+        .with_conn(|conn| {
+            Ok(conn
+                .query_row(
+                    "SELECT dispatch_id FROM orch_workers WHERE session_id=?1",
+                    params![session_id.as_str()],
+                    |row| row.get(0),
+                )
+                .optional()?)
+        })
+        .map_err(store_msg)?;
+    found
+        .map(OrchDispatchId::from)
+        .ok_or_else(|| "policy_denied: session is not bound to an orchestration worker".to_string())
+}
+
+fn resolve_binding(
+    state: &Arc<HostState>,
+    session_id: &SessionId,
+) -> Result<WorkerBinding, String> {
+    let pool = &state.orchestration_workers;
+    let executor = pool.lookup_session(session_id);
+    let store = state.scheduler.store();
+    let dispatch_id = match &executor {
+        Some(executor) => executor.dispatch_id.clone(),
+        None => find_worker_dispatch_by_session(store, session_id)?,
+    };
+    let dispatch = store
+        .get_orch_dispatch(&dispatch_id)
+        .map_err(store_msg)?
+        .ok_or_else(|| format!("not_found: dispatch {dispatch_id} not found"))?;
+    if dispatch
+        .worker
+        .session_id
+        .as_ref()
+        .is_some_and(|bound| bound != session_id)
+    {
+        return Err("policy_denied: worker session does not own this dispatch".to_string());
+    }
+    let task = store
+        .get_orch_task(&dispatch.task_id)
+        .map_err(store_msg)?
+        .ok_or_else(|| format!("not_found: task {} not found", dispatch.task_id))?;
+    let run = store
+        .get_orch_run(&dispatch.run_id)
+        .map_err(store_msg)?
+        .ok_or_else(|| format!("not_found: run {} not found", dispatch.run_id))?;
+    let parent_dispatch_id = executor
+        .as_ref()
+        .and_then(|executor| executor.parent_dispatch_id.clone())
+        .or_else(|| pool.parent_of(&dispatch_id));
+    Ok(WorkerBinding {
+        run,
+        task,
+        dispatch,
+        parent_dispatch_id,
+        executor,
+    })
+}
+
+fn precheck_completable(dispatch: &OrchDispatch) -> Result<(), String> {
+    match dispatch.state {
+        OrchDispatchState::Dispatched => {
+            if dispatch.worker.state == OrchWorkerState::Stopping {
+                return Err(format!(
+                    "lifecycle_conflict: worker {} is stopping",
+                    dispatch.id
+                ));
+            }
+            Ok(())
+        }
+        OrchDispatchState::Pending => Err(format!(
+            "lifecycle_conflict: dispatch {} is pending, not dispatched",
+            dispatch.id
+        )),
+        other => Err(format!(
+            "stale_dispatch: dispatch {} already ended ({other:?})",
+            dispatch.id
+        )),
+    }
+}
+
+/// `orch_ask`: sends a `question` mail to the Run mailbox from the bound
+/// worker (`agent:<worker>`, `sender_dispatch_id` = dispatch). Optional
+/// `options` are rendered into the body as an `Options:` list.
+pub(crate) async fn worker_ask(
+    state: &Arc<HostState>,
+    caller: &OrchWorkerCaller,
+    params: OrchAskParams,
+) -> Result<OrchAskOutcome, String> {
+    if params.question.trim().is_empty() {
+        return Err("invalid_params: question must not be empty".to_string());
+    }
+    if let Some(options) = &params.options
+        && (options.is_empty() || options.iter().any(|option| option.trim().is_empty()))
+    {
+        return Err("invalid_params: options must contain non-empty entries".to_string());
+    }
+    let binding = resolve_binding(state, &caller.session_id)?;
+    let mut body = params.question.clone();
+    if let Some(options) = &params.options {
+        body.push_str("\n\nOptions:");
+        for option in options {
+            body.push_str(&format!("\n- {option}"));
+        }
+    }
+    let one_line = params
+        .question
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ");
+    let subject = if one_line.is_empty() {
+        "question".to_string()
+    } else {
+        truncate_chars(&one_line, 80)
+    };
+    let draft = SendMessage {
+        run_id: binding.run.id.clone(),
+        from: format!("agent:{}", binding.dispatch.worker.agent),
+        sender_dispatch_id: Some(binding.dispatch.id.clone()),
+        to: run_mailbox(&binding.run.id),
+        kind: OrchMessageKind::Question,
+        subject,
+        body,
+        thread_id: None,
+    };
+    let sent = mailbox::send_message(
+        state.scheduler.store(),
+        &draft,
+        &SendOptions::default(),
+        now_safe(),
+    )
+    .map_err(mailbox_msg)?;
+    flush_orch_updates(state).await;
+    Ok(OrchAskOutcome {
+        message_id: sent.id,
+    })
+}
+
+/// `orch_note`: passive task note (≤500 chars, empty clears), no mail and no
+/// wake-up.
+pub(crate) async fn worker_note(
+    state: &Arc<HostState>,
+    caller: &OrchWorkerCaller,
+    params: OrchNoteParams,
+) -> Result<OrchTask, String> {
+    let binding = resolve_binding(state, &caller.session_id)?;
+    let task = mailbox::set_task_note(
+        state.scheduler.store(),
+        &binding.task.id,
+        &params.note,
+        now_safe(),
+    )
+    .map_err(mailbox_msg)?;
+    flush_orch_updates(state).await;
+    Ok(task)
+}
+
+/// `orch_done`: merges the worker worktree synchronously (when isolation is
+/// `worktree`), completes the dispatch and inserts the `worker_done` mail in
+/// one receipted transaction.
+pub(crate) async fn worker_done(
+    state: &Arc<HostState>,
+    caller: &OrchWorkerCaller,
+    params: OrchDoneParams,
+) -> Result<OrchWorkerDoneOutcome, String> {
+    if params.summary.trim().is_empty() {
+        return Err("invalid_params: summary must not be empty".to_string());
+    }
+    if params
+        .files_modified
+        .iter()
+        .any(|path| path.trim().is_empty())
+    {
+        return Err("invalid_params: files_modified entries must not be empty".to_string());
+    }
+    let binding = resolve_binding(state, &caller.session_id)?;
+    precheck_completable(&binding.dispatch)?;
+    let threshold = state
+        .settings_snapshot()
+        .effective_circuit_breaker_failures();
+    let now = now_safe();
+    let mut effective_outcome = params.outcome;
+    let mut summary = params.summary.trim().to_string();
+    let is_worktree = binding.dispatch.worker.isolation == OrchIsolation::Worktree;
+    let (files_modified, changeset_id) = if is_worktree {
+        let Some(executor) = binding.executor.clone() else {
+            return Err("internal: worker executor is missing".to_string());
+        };
+        let meta = ChangeSetMeta {
+            source: ChangeSource::Subagent,
+            session_id: Some(caller.session_id.clone()),
+            turn_id: Some(caller.turn_id.clone()),
+            tool_call_id: Some(caller.tool_call_id.clone()),
+        };
+        let merged = merge_worktree_slot(
+            state,
+            &binding.run,
+            &binding.dispatch.id,
+            &executor,
+            meta,
+            now,
+        )
+        .await;
+        if merged.failed || merged.reverted {
+            effective_outcome = OrchOutcome::Failed;
+            summary.push_str(&merged.suffix);
+        }
+        if merged.failed {
+            (Vec::new(), None)
+        } else {
+            (merged.paths, merged.changeset_id)
+        }
+    } else {
+        (params.files_modified, None)
+    };
+    let request = CompleteDispatchRequest {
+        method: "orch_done".to_string(),
+        request_id: format!("{}:{}", binding.dispatch.id, caller.tool_call_id),
+        dispatch_id: binding.dispatch.id.clone(),
+        outcome: effective_outcome,
+        summary: Some(summary.clone()),
+        files_modified: files_modified.clone(),
+        changeset_id: changeset_id.clone(),
+    };
+    let draft = worker_done_draft(
+        &binding.run.id,
+        &binding.dispatch,
+        &binding.task.id,
+        binding.parent_dispatch_id.as_ref(),
+        format!("agent:{}", binding.dispatch.worker.agent),
+        effective_outcome,
+        &summary,
+        changeset_id.as_ref(),
+        &files_modified,
+    );
+    let outcome =
+        complete_worker_dispatch(state.scheduler.store(), &request, &draft, threshold, now)
+            .map_err(lifecycle_msg)?;
+    flush_orch_updates(state).await;
+    let completion = outcome.result.completion;
+    Ok(OrchWorkerDoneOutcome {
+        dispatch_id: completion.dispatch.id.clone(),
+        outcome: completion.dispatch.outcome.unwrap_or(effective_outcome),
+        state: completion.dispatch.state,
+        files_modified: completion.dispatch.files_modified.clone(),
+        changeset_id: completion
+            .dispatch
+            .changeset_id
+            .as_ref()
+            .map(|id| id.as_str().to_string()),
+        summary: completion.dispatch.summary.clone().unwrap_or_default(),
+        message_id: outcome.result.worker_done.map(|message| message.id),
+    })
+}
+
+// ---------------------------------------------------------------------------
+// Worktree merge
+// ---------------------------------------------------------------------------
+
+#[derive(Default)]
+struct WorkerMerge {
+    changeset_id: Option<ChangeSetId>,
+    paths: Vec<String>,
+    reverted: bool,
+    failed: bool,
+    suffix: String,
+}
+
+/// Takes the executor's worktree slot and merges it into the coordinator
+/// workspace as one ChangeSet (recording it on the coordinator session),
+/// then discards the worktree. On merge conflict/error the worktree registry
+/// row becomes `Leftover` and the directory is kept for inspection.
+async fn merge_worktree_slot(
+    state: &Arc<HostState>,
+    run: &OrchRun,
+    dispatch_id: &OrchDispatchId,
+    executor: &Arc<WorkerExecutor>,
+    meta: ChangeSetMeta,
+    now: SafeU64,
+) -> WorkerMerge {
+    let slot = executor.worktree.lock().await.take();
+    let Some(slot) = slot else {
+        return WorkerMerge::default();
+    };
+    let worktree_id = slot.worktree_id;
+    let _ = state
+        .scheduler
+        .update_worktree_state(&worktree_id, WorktreeState::Merging, None, None);
+    let Some(coordinator) = state.session(&run.coordinator_session_id) else {
+        let _ = state.scheduler.update_worktree_state(
+            &worktree_id,
+            WorktreeState::Leftover,
+            None,
+            Some(to_i64(now)),
+        );
+        return WorkerMerge {
+            failed: true,
+            suffix: format!(
+                "\n[merge failed: coordinator session {} is not open]",
+                run.coordinator_session_id
+            ),
+            ..WorkerMerge::default()
+        };
+    };
+    let main_workspace = Arc::clone(coordinator.session.workspace());
+    match merge_worktree_changes(state, &main_workspace, &slot.worktree, meta).await {
+        Ok(merged) => {
+            let changeset_id = merged
+                .changeset
+                .as_ref()
+                .map(|changeset| changeset.id.clone());
+            if let Some(changeset) = &merged.changeset {
+                let _ = coordinator.session.record_changeset(changeset).await;
+                let _ = state.scheduler.update_worktree_state(
+                    &worktree_id,
+                    WorktreeState::Merging,
+                    Some(&changeset.id),
+                    None,
+                );
+            }
+            if let Err(error) = discard_worktree_by_id(state, &worktree_id).await {
+                state.log.log(
+                    "orch_worker_worktree_discard_failed",
+                    json!({
+                        "dispatch_id": dispatch_id.as_str(),
+                        "worktree_id": worktree_id,
+                        "error": error,
+                    }),
+                );
+            }
+            WorkerMerge {
+                changeset_id,
+                paths: merged.paths,
+                reverted: merged.reverted,
+                failed: false,
+                suffix: merged.report_suffix,
+            }
+        }
+        Err(error) => {
+            let _ = state.scheduler.update_worktree_state(
+                &worktree_id,
+                WorktreeState::Leftover,
+                None,
+                Some(to_i64(now)),
+            );
+            state.log.log(
+                "orch_worker_merge_failed",
+                json!({
+                    "dispatch_id": dispatch_id.as_str(),
+                    "worktree_id": worktree_id,
+                    "error": error,
+                }),
+            );
+            WorkerMerge {
+                failed: true,
+                suffix: format!("\n[merge failed: {error}]"),
+                ..WorkerMerge::default()
+            }
+        }
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Launch and worker runner
+// ---------------------------------------------------------------------------
+
+/// Consumes one `pending` dispatch by spawning its worker runner. Called by
+/// `HostOrchestrationService::start`/`retry` after the dispatch commits, and
+/// by PH09 for a re-queued pending dispatch after a host restart.
+pub(crate) async fn launch(
+    state: &Arc<HostState>,
+    dispatch_id: OrchDispatchId,
+    parent_dispatch_id: Option<OrchDispatchId>,
+) {
+    if !state.settings_snapshot().effective_orchestration_enabled() {
+        return;
+    }
+    let pool = &state.orchestration_workers;
+    if pool.has_executor(&dispatch_id) {
+        return;
+    }
+    let parent = parent_dispatch_id.or_else(|| pool.parent_of(&dispatch_id));
+    let Ok(Some(dispatch)) = state.scheduler.store().get_orch_dispatch(&dispatch_id) else {
+        return;
+    };
+    if dispatch.state != OrchDispatchState::Pending
+        || dispatch.worker.state != OrchWorkerState::Starting
+    {
+        return;
+    }
+    // A dispatch belongs to a coordinator session; when that session is not
+    // open (e.g. seeded rows, host still restoring) leave the dispatch pending.
+    let Ok(Some(run)) = state.scheduler.store().get_orch_run(&dispatch.run_id) else {
+        return;
+    };
+    if state.session(&run.coordinator_session_id).is_none() {
+        return;
+    }
+    if dispatch.worker.agent.trim() != "internal" {
+        let threshold = state
+            .settings_snapshot()
+            .effective_circuit_breaker_failures();
+        let _ = fail_worker_launch(
+            state.scheduler.store(),
+            &dispatch_id,
+            &format!(
+                "agent {} chưa hỗ trợ tới PH13; PH08 chỉ chạy worker nội bộ \"internal\"",
+                dispatch.worker.agent
+            ),
+            threshold,
+            now_safe(),
+            parent.as_ref(),
+        );
+        flush_orch_updates(state).await;
+        return;
+    }
+    let executor = Arc::new(WorkerExecutor::new(&dispatch, parent));
+    pool.insert(Arc::clone(&executor));
+    let Ok(handle) = tokio::runtime::Handle::try_current() else {
+        pool.remove(&dispatch_id);
+        executor.finish();
+        return;
+    };
+    let task_state = Arc::clone(state);
+    handle.spawn(async move {
+        run_worker(task_state, executor).await;
+    });
+    flush_orch_updates(state).await;
+}
+
+/// Transitions a dispatch for a subtree stop: a `pending` dispatch settles
+/// immediately (`stop_dispatch_tx`), a `dispatched` worker moves to
+/// `stopping`, terminal dispatches are no-ops.
+fn transition_child_stopping(
+    state: &Arc<HostState>,
+    dispatch_id: &OrchDispatchId,
+    now: SafeU64,
+    threshold: u32,
+) {
+    let store = state.scheduler.store();
+    let result = store.with_conn(|conn| {
+        let tx = conn.unchecked_transaction()?;
+        let outcome = commands::stop_dispatch_tx(&tx, dispatch_id, threshold, now);
+        if outcome.is_ok() {
+            tx.commit()?;
+        }
+        Ok(outcome)
+    });
+    match result {
+        Ok(Ok(_)) => {}
+        Ok(Err(error)) => state.log.log(
+            "orch_worker_child_stop_failed",
+            json!({
+                "dispatch_id": dispatch_id.as_str(),
+                "error": error.to_string(),
+            }),
+        ),
+        Err(error) => state.log.log(
+            "orch_worker_child_stop_failed",
+            json!({
+                "dispatch_id": dispatch_id.as_str(),
+                "error": store_msg(error),
+            }),
+        ),
+    }
+}
+
+/// Stops a dispatch subtree: helper workers (deepest first) are moved to
+/// `stopping` and cancelled before the dispatch itself. The worker runner
+/// settles each stop (`settle_worker_stopped` or `mark_worker_stop_unknown`).
+pub(crate) async fn stop_tree_and_wait(
+    state: &Arc<HostState>,
+    dispatch_id: &OrchDispatchId,
+    now: SafeU64,
+    threshold: u32,
+) -> Result<(), LifecycleError> {
+    let children = state.orchestration_workers.children_of(dispatch_id);
+    for child in children {
+        let child_id = child.dispatch_id.clone();
+        let dispatch = state
+            .scheduler
+            .store()
+            .get_orch_dispatch(&child_id)
+            .map_err(LifecycleError::from)?;
+        if let Some(dispatch) = dispatch
+            && matches!(
+                dispatch.state,
+                OrchDispatchState::Pending | OrchDispatchState::Dispatched
+            )
+            && dispatch.worker.state != OrchWorkerState::Stopping
+        {
+            transition_child_stopping(state, &child_id, now, threshold);
+        }
+        Box::pin(stop_tree_and_wait(state, &child_id, now, threshold)).await?;
+    }
+    if let Some(executor) = state.orchestration_workers.lookup_dispatch(dispatch_id) {
+        executor.set_phase(ExecutorPhase::Stopping);
+        executor.cancel.cancel();
+        if tokio::time::timeout(Duration::from_secs(30), executor.wait_finished())
+            .await
+            .is_err()
+        {
+            state.log.log(
+                "orch_worker_stop_timeout",
+                json!({ "dispatch_id": dispatch_id.as_str() }),
+            );
+        }
+    }
+    flush_orch_updates(state).await;
+    Ok(())
+}
+
+/// Finalizes a stop after the DB transition: waits for the in-process worker
+/// (if any) to confirm the stop and returns the current dispatch row. With no
+/// live executor the `stopping` dispatch is returned as-is (PH07 behaviour).
+pub(crate) async fn finish_stop(
+    state: &Arc<HostState>,
+    initial: OrchDispatch,
+    now: SafeU64,
+    threshold: u32,
+) -> Result<OrchDispatch, LifecycleError> {
+    let store = state.scheduler.store();
+    let current = store
+        .get_orch_dispatch(&initial.id)
+        .map_err(LifecycleError::from)?
+        .unwrap_or(initial);
+    if !state.orchestration_workers.has_executor(&current.id) {
+        return Ok(current);
+    }
+    if current.state == OrchDispatchState::Dispatched {
+        stop_tree_and_wait(state, &current.id, now, threshold).await?;
+        let updated = store
+            .get_orch_dispatch(&current.id)
+            .map_err(LifecycleError::from)?
+            .unwrap_or(current);
+        return Ok(updated);
+    }
+    // Terminal dispatch whose runner is still launching/cleaning up (e.g. a
+    // pending dispatch settled by stop just before launch finished): cancel
+    // and wait for the runner cleanup without touching the terminal state.
+    if let Some(executor) = state.orchestration_workers.lookup_dispatch(&current.id) {
+        executor.set_phase(ExecutorPhase::Stopping);
+        executor.cancel.cancel();
+        let _ = tokio::time::timeout(Duration::from_secs(30), executor.wait_finished()).await;
+    }
+    Ok(current)
+}
+
+/// RPC `orch/worker.stop`: same stop as `orch_stop` but without a coordinator
+/// session ownership check, wrapped in an `orch/worker.stop` receipt keyed by
+/// `request_id`.
+pub(crate) async fn stop_dispatch_rpc(
+    state: &Arc<HostState>,
+    dispatch_id: &OrchDispatchId,
+    request_id: &str,
+) -> Result<OrchDispatch, LifecycleError> {
+    if request_id.trim().is_empty() {
+        return Err(LifecycleError::invalid_params(
+            "request_id must not be empty",
+        ));
+    }
+    if !state.settings_snapshot().effective_orchestration_enabled() {
+        return Err(LifecycleError {
+            code: Box::new(ErrorCode::PolicyDenied),
+            message: "orchestration đang tắt (orchestration.enabled=false)".to_string(),
+        });
+    }
+    let store = state.scheduler.store();
+    let dispatch = store
+        .get_orch_dispatch(dispatch_id)
+        .map_err(LifecycleError::from)?
+        .ok_or_else(|| LifecycleError::not_found(format!("dispatch {dispatch_id} not found")))?;
+    let threshold = state
+        .settings_snapshot()
+        .effective_circuit_breaker_failures();
+    let now = now_safe();
+    let payload = json!({
+        "dispatch_id": dispatch_id.as_str(),
+        "request_id": request_id,
+    });
+    let outcome = store
+        .with_conn(|conn| {
+            let tx = conn.unchecked_transaction()?;
+            let outcome = with_receipt(
+                &tx,
+                "orch/worker.stop",
+                request_id,
+                &dispatch.run_id,
+                &payload,
+                now,
+                |tx| commands::stop_dispatch_tx(tx, dispatch_id, threshold, now),
+            );
+            match outcome {
+                Ok(receipt) => {
+                    tx.commit()?;
+                    Ok(Ok(receipt))
+                }
+                Err(error) => Ok(Err(error)),
+            }
+        })
+        .map_err(LifecycleError::from)??;
+    let initial = outcome.result;
+    let _ = lifecycle::detect_stuck(store, &initial.run_id, now);
+    flush_orch_updates(state).await;
+    let result = finish_stop(state, initial, now, threshold).await;
+    flush_orch_updates(state).await;
+    result
+}
+
+// -- worker runner ----------------------------------------------------------
+
+#[derive(Default)]
+struct WorkerCleanup {
+    actor: Option<Arc<SessionActor>>,
+    session_id: Option<SessionId>,
+    new_worktree_id: Option<String>,
+    finalized: bool,
+}
+
+async fn abort_launch(
+    state: &Arc<HostState>,
+    executor: &Arc<WorkerExecutor>,
+    cleanup: &mut WorkerCleanup,
+) {
+    if let Some(actor) = cleanup.actor.take() {
+        let _ = actor.session.flush().await;
+        actor.close().await;
+    }
+    if let Some(session_id) = cleanup.session_id.take() {
+        state.unregister_session(&session_id);
+        state.orchestration_workers.unbind_session(&session_id);
+    }
+    drop(executor.worktree.lock().await.take());
+    if let Some(worktree_id) = cleanup.new_worktree_id.take() {
+        let _ = discard_worktree_by_id(state, &worktree_id).await;
+    }
+    state.orchestration_workers.remove(&executor.dispatch_id);
+    executor.finish();
+}
+
+async fn finish_worker(
+    state: &Arc<HostState>,
+    executor: &Arc<WorkerExecutor>,
+    actor: Option<Arc<SessionActor>>,
+    session_id: Option<&SessionId>,
+) {
+    if let Some(actor) = actor {
+        let _ = actor.session.flush().await;
+        actor.close().await;
+    }
+    if let Some(session_id) = session_id {
+        state.unregister_session(session_id);
+        state.orchestration_workers.unbind_session(session_id);
+    }
+    state.orchestration_workers.remove(&executor.dispatch_id);
+    executor.finish();
+}
+
+async fn run_worker(state: Arc<HostState>, executor: Arc<WorkerExecutor>) {
+    let mut cleanup = WorkerCleanup::default();
+    let result = run_worker_inner(&state, &executor, &mut cleanup).await;
+    match result {
+        Err(error) => {
+            state.log.log(
+                "orch_worker_launch_failed",
+                json!({
+                    "dispatch_id": executor.dispatch_id.as_str(),
+                    "error": error,
+                }),
+            );
+            abort_launch(&state, &executor, &mut cleanup).await;
+            let threshold = state
+                .settings_snapshot()
+                .effective_circuit_breaker_failures();
+            let _ = fail_worker_launch(
+                state.scheduler.store(),
+                &executor.dispatch_id,
+                &error,
+                threshold,
+                now_safe(),
+                executor.parent_dispatch_id.as_ref(),
+            );
+            flush_orch_updates(&state).await;
+        }
+        Ok(()) if !cleanup.finalized => {
+            abort_launch(&state, &executor, &mut cleanup).await;
+        }
+        Ok(()) => {}
+    }
+}
+
+async fn existing_worktree_to_reuse(
+    state: &Arc<HostState>,
+    worktree_id: Option<&str>,
+) -> Option<(String, Worktree)> {
+    let worktree_id = worktree_id?;
+    let row = state.scheduler.get_worktree(worktree_id).ok()??;
+    if row.state != WorktreeState::Ready {
+        return None;
+    }
+    let path = PathBuf::from(&row.path);
+    if !path.is_dir() {
+        return None;
+    }
+    let workspace = state.registry.open(&path).ok()?;
+    let snapshot_workspace = Arc::clone(&workspace);
+    let before =
+        tokio::task::spawn_blocking(move || windagent_workspace::snapshot(&snapshot_workspace))
+            .await
+            .ok()?
+            .ok()?;
+    Some((
+        worktree_id.to_string(),
+        Worktree {
+            path,
+            workspace_id: workspace.id().clone(),
+            workspace,
+            before,
+            base_head_sha: row.base_head_sha,
+            setup_state: crate::worktree::SetupState::NotApplicable,
+            setup_log_tail: None,
+            config_warnings: Vec::new(),
+        },
+    ))
+}
+
+fn set_worker_worktree_id(
+    store: &SchedulerStore,
+    dispatch_id: &OrchDispatchId,
+    worktree_id: &str,
+) -> Result<(), LifecycleError> {
+    store
+        .with_conn(|conn| {
+            conn.execute(
+                "UPDATE orch_workers SET worktree_id=?2 WHERE dispatch_id=?1",
+                params![dispatch_id.as_str(), worktree_id],
+            )?;
+            Ok(())
+        })
+        .map_err(LifecycleError::from)
+}
+
+fn exit_reason(
+    outcome: &Result<windagent_agent::TurnOutcome, String>,
+    actor: &SessionActor,
+) -> String {
+    match outcome {
+        Err(error) => format!("turn error: {error}"),
+        Ok(turn) if turn.state == TurnState::Completed => {
+            let last = actor
+                .session
+                .final_assistant_message()
+                .ok()
+                .flatten()
+                .map(|(_, text)| text)
+                .unwrap_or_default();
+            let trimmed = last.trim();
+            if trimmed.is_empty() {
+                "turn completed".to_string()
+            } else {
+                format!(
+                    "turn completed; last message: {}",
+                    truncate_chars(trimmed, 200)
+                )
+            }
+        }
+        Ok(turn) => {
+            let detail = turn
+                .error
+                .clone()
+                .unwrap_or_else(|| turn.stop_reason.clone());
+            format!("turn ended {:?}: {detail}", turn.state)
+        }
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+async fn finalize_stopped(
+    state: &Arc<HostState>,
+    executor: &Arc<WorkerExecutor>,
+    actor: Arc<SessionActor>,
+    session_id: &SessionId,
+    run_id: &OrchRunId,
+    dispatch: &OrchDispatch,
+    turn_id: Option<&TurnId>,
+    summary_prefix: &str,
+) {
+    let now = now_safe();
+    let threshold = state
+        .settings_snapshot()
+        .effective_circuit_breaker_failures();
+    let merged = if dispatch.worker.isolation == OrchIsolation::Worktree {
+        let meta = ChangeSetMeta {
+            source: ChangeSource::Subagent,
+            session_id: Some(session_id.clone()),
+            turn_id: turn_id.cloned(),
+            tool_call_id: None,
+        };
+        let Some(run) = state.scheduler.store().get_orch_run(run_id).ok().flatten() else {
+            return;
+        };
+        merge_worktree_slot(state, &run, &dispatch.id, executor, meta, now).await
+    } else {
+        WorkerMerge::default()
+    };
+    let mut summary = summary_prefix.to_string();
+    let (files_modified, changeset_id) = if merged.failed {
+        summary.push_str(&merged.suffix);
+        (Vec::new(), None)
+    } else {
+        if merged.reverted {
+            summary.push_str(&merged.suffix);
+        }
+        (merged.paths, merged.changeset_id)
+    };
+    let settlement = WorkerStopSettlement {
+        summary,
+        files_modified,
+        changeset_id,
+    };
+    let _ = settle_worker_stopped(
+        state.scheduler.store(),
+        &dispatch.id,
+        &settlement,
+        threshold,
+        now,
+        executor.parent_dispatch_id.as_ref(),
+    );
+    flush_orch_updates(state).await;
+    finish_worker(state, executor, Some(actor), Some(session_id)).await;
+}
+
+async fn run_worker_inner(
+    state: &Arc<HostState>,
+    executor: &Arc<WorkerExecutor>,
+    cleanup: &mut WorkerCleanup,
+) -> Result<(), String> {
+    let store = state.scheduler.store();
+    let dispatch_id = executor.dispatch_id.clone();
+    let Some(dispatch) = store.get_orch_dispatch(&dispatch_id).map_err(store_msg)? else {
+        return Ok(());
+    };
+    if dispatch.state != OrchDispatchState::Pending
+        || dispatch.worker.state != OrchWorkerState::Starting
+    {
+        // Stopped before the runner got scheduled.
+        return Ok(());
+    }
+    let task = store
+        .get_orch_task(&dispatch.task_id)
+        .map_err(store_msg)?
+        .ok_or_else(|| format!("task {} not found", dispatch.task_id))?;
+    let run = store
+        .get_orch_run(&dispatch.run_id)
+        .map_err(store_msg)?
+        .ok_or_else(|| format!("run {} not found", dispatch.run_id))?;
+    let coordinator = state.session(&run.coordinator_session_id).ok_or_else(|| {
+        format!(
+            "coordinator session {} is not open",
+            run.coordinator_session_id
+        )
+    })?;
+    let main_workspace = Arc::clone(coordinator.session.workspace());
+    let main_workspace_id = main_workspace.id().clone();
+    let log_dir = state
+        .workspace(&main_workspace_id)
+        .and_then(|actor| actor.session_log_dir().ok().flatten());
+    let max_depth = state
+        .settings_snapshot()
+        .effective_orchestration_max_depth();
+    let depth = u32::try_from(dispatch.depth.get()).unwrap_or(u32::MAX);
+
+    // Worktree isolation: reuse a still-ready worktree (retry) or create a new
+    // one from HEAD, registering it before the worker runs.
+    let mut base_behind = None;
+    let worker_workspace = if dispatch.worker.isolation == OrchIsolation::Worktree {
+        let (worktree_id, worktree, created_new) =
+            match existing_worktree_to_reuse(state, dispatch.worker.worktree_id.as_deref()).await {
+                Some((worktree_id, worktree)) => (worktree_id, worktree, false),
+                None => {
+                    let worktree_id = uuid::Uuid::new_v4().to_string();
+                    let worktree_path = state
+                        .profile_root
+                        .root()
+                        .join("worktrees")
+                        .join(&worktree_id);
+                    state
+                        .scheduler
+                        .insert_worktree(&WorktreeRow {
+                            worktree_id: worktree_id.clone(),
+                            run_id: None,
+                            workspace_id: Some(main_workspace_id.clone()),
+                            path: worktree_path.to_string_lossy().into_owned(),
+                            base_head_sha: String::new(),
+                            state: WorktreeState::Creating,
+                            changeset_id: None,
+                            created_at_ms: now_ms(),
+                            finished_at_ms: None,
+                        })
+                        .map_err(|error| format!("worktree registry failed: {error}"))?;
+                    match create_worktree_from_head(
+                        state,
+                        &main_workspace,
+                        &worktree_id,
+                        &executor.cancel,
+                    )
+                    .await
+                    {
+                        Ok(created) => {
+                            cleanup.new_worktree_id = Some(worktree_id.clone());
+                            let _ = state
+                                .scheduler
+                                .set_worktree_base_sha(&worktree_id, &created.base_head_sha);
+                            let _ = state.scheduler.update_worktree_state(
+                                &worktree_id,
+                                WorktreeState::Ready,
+                                None,
+                                None,
+                            );
+                            state.log.log(
+                                "worktree_ready",
+                                json!({
+                                    "worktree_id": worktree_id,
+                                    "dispatch_id": dispatch.id.as_str(),
+                                    "setup_state": created.setup_state,
+                                    "setup_log_tail": created.setup_log_tail,
+                                    "warnings": created.config_warnings.len(),
+                                }),
+                            );
+                            set_worker_worktree_id(store, &dispatch.id, &worktree_id)
+                                .map_err(lifecycle_msg)?;
+                            (worktree_id, created, true)
+                        }
+                        Err(error) => {
+                            if matches!(worktree_path.try_exists(), Ok(false)) {
+                                let _ = state.scheduler.delete_worktree(&worktree_id);
+                            } else {
+                                let _ = discard_worktree_by_id(state, &worktree_id).await;
+                            }
+                            return Err(format!("worktree create failed: {error}"));
+                        }
+                    }
+                }
+            };
+        let worktree_workspace = Arc::clone(&worktree.workspace);
+        let worktree_path = worktree.path.clone();
+        *executor.worktree.lock().await = Some(WorkerWorktree {
+            worktree_id: worktree_id.clone(),
+            worktree,
+        });
+        if created_new {
+            cleanup.new_worktree_id = Some(worktree_id);
+        }
+        if executor.cancel.is_cancelled() {
+            return Ok(());
+        }
+        base_behind = crate::worktree::worktree_base_behind_configured(
+            main_workspace.display_root(),
+            &worktree_path,
+            &executor.cancel,
+        )
+        .await;
+        worktree_workspace
+    } else {
+        Arc::clone(&main_workspace)
+    };
+    if executor.cancel.is_cancelled() {
+        return Ok(());
+    }
+
+    // Parent session: coordinator for top-level workers, the parent worker's
+    // session for helpers.
+    let parent_session_id = match &executor.parent_dispatch_id {
+        Some(parent_dispatch) => {
+            let from_pool = state
+                .orchestration_workers
+                .lookup_dispatch(parent_dispatch)
+                .and_then(|parent| parent.session_id());
+            match from_pool {
+                Some(session_id) => session_id,
+                None => store
+                    .get_orch_worker(parent_dispatch)
+                    .map_err(store_msg)?
+                    .and_then(|worker| worker.session_id)
+                    .ok_or_else(|| {
+                        format!("parent worker session for {parent_dispatch} not found")
+                    })?,
+            }
+        }
+        None => coordinator.session.id().clone(),
+    };
+    let model = dispatch
+        .worker
+        .model_ref
+        .clone()
+        .or_else(|| coordinator.session.model_ref().ok())
+        .ok_or_else(|| "worker model is not set".to_string())?;
+    let title = format!(
+        "Worker {}: {}",
+        dispatch.id,
+        truncate_chars(&task.title, 60)
+    );
+    let actor = SessionActor::create_child(
+        Arc::clone(state),
+        Arc::clone(&worker_workspace),
+        model,
+        Some(title),
+        parent_session_id,
+        log_dir,
+        Some(main_workspace_id.clone()),
+        Some(SessionMode::Normal),
+        coordinator
+            .session
+            .company_context()
+            .map(|context| context.as_ref().clone()),
+    )
+    .await
+    .map_err(|code| format!("worker session create failed: {}", code.as_str()))?;
+    cleanup.actor = Some(Arc::clone(&actor));
+    let session_id = actor.session.id().clone();
+    cleanup.session_id = Some(session_id.clone());
+    state.register_session(Arc::clone(&actor));
+    state
+        .orchestration_workers
+        .bind_session(session_id.clone(), dispatch.id.clone());
+    executor.set_session(session_id.clone());
+
+    let worker_context = OrchestrationWorkerContext {
+        run_id: dispatch.run_id.clone(),
+        task_id: task.id.clone(),
+        dispatch_id: dispatch.id.clone(),
+        parent_dispatch_id: executor.parent_dispatch_id.clone(),
+        depth,
+        max_depth,
+        agent: dispatch.worker.agent.clone(),
+    };
+    actor
+        .session
+        .set_worker_context(worker_context)
+        .map_err(|error| format!("worker context bind failed: {error}"))?;
+    let service = crate::orchestration::service::HostOrchestrationService::new(state);
+    let worker_service: Arc<dyn OrchestrationWorkerService> = service.clone();
+    actor
+        .session
+        .set_worker_orchestration_service(worker_service)
+        .map_err(|error| format!("worker service bind failed: {error}"))?;
+    actor
+        .session
+        .set_orchestration_service(service)
+        .map_err(|error| format!("orchestration service bind failed: {error}"))?;
+    actor
+        .session
+        .set_tools(worker_registry(depth, max_depth))
+        .map_err(|error| format!("worker tools bind failed: {error}"))?;
+    if let Ok(rules) = coordinator.session.rules()
+        && let Ok(mut child_rules) = actor.session.rules()
+    {
+        child_rules.deny_path_globs = rules.deny_path_globs;
+        child_rules.deny_command_prefixes = rules.deny_command_prefixes;
+        let _ = actor.session.set_rules(child_rules);
+    }
+    if executor.cancel.is_cancelled() {
+        return Ok(());
+    }
+
+    let preamble = worker_preamble(&WorkerPreambleInput {
+        task_id: &task.id,
+        dispatch_id: &dispatch.id,
+        task_spec: &task.spec,
+        depth,
+        max_depth,
+        base_behind: base_behind.as_ref(),
+        tools: PreambleTools::Internal,
+    });
+    actor.session.reset_worker_turn_flags();
+    let turn = actor
+        .session
+        .prompt_with_parent(vec![ContentBlock::Text { text: preamble }], None, None)
+        .await
+        .map_err(|error| format!("worker prompt failed: {error}"))?;
+    actor.index_now().await;
+    mark_worker_started(store, &dispatch.id, &session_id, now_safe()).map_err(lifecycle_msg)?;
+    flush_orch_updates(state).await;
+
+    executor.set_phase(ExecutorPhase::Running);
+    let mut stop_unconfirmed = false;
+    let mut cancelled_by_stop = false;
+    let outcome: Result<windagent_agent::TurnOutcome, String> = if executor.cancel.is_cancelled() {
+        cancelled_by_stop = true;
+        Ok(windagent_agent::TurnOutcome::cancelled(turn.clone()))
+    } else {
+        let drive = actor.session.run_turn(&turn, Arc::clone(&state.gateway));
+        tokio::pin!(drive);
+        tokio::select! {
+            result = &mut drive => result.map_err(|error| error.to_string()),
+            () = executor.cancel.cancelled() => {
+                cancelled_by_stop = true;
+                let _ = actor.session.cancel(Some(&turn)).await;
+                match tokio::time::timeout(Duration::from_secs(5), &mut drive).await {
+                    Ok(result) => result.map_err(|error| error.to_string()),
+                    Err(_) => {
+                        state.supervisor.stop_session(session_id.as_str());
+                        stop_unconfirmed = true;
+                        Ok(windagent_agent::TurnOutcome::cancelled(turn.clone()))
+                    }
+                }
+            }
+        }
+    };
+    let _ = actor.session.flush().await;
+    actor.index_now().await;
+
+    let stop_requested = cancelled_by_stop
+        || executor.cancel.is_cancelled()
+        || executor.phase() == ExecutorPhase::Stopping;
+    if stop_requested || stop_unconfirmed {
+        if stop_unconfirmed {
+            let _ = mark_worker_stop_unknown(
+                store,
+                &dispatch.id,
+                "stop not confirmed; worker may still be running",
+                now_safe(),
+            );
+            state.log.log(
+                "orch_worker_stop_unknown",
+                json!({ "dispatch_id": dispatch.id.as_str() }),
+            );
+            flush_orch_updates(state).await;
+            let actor = cleanup.actor.take();
+            cleanup.finalized = true;
+            finish_worker(state, executor, actor, Some(&session_id)).await;
+            cleanup.session_id = None;
+            return Ok(());
+        }
+        let actor = cleanup.actor.take().expect("worker actor bound");
+        cleanup.session_id = None;
+        finalize_stopped(
+            state,
+            executor,
+            actor,
+            &session_id,
+            &run.id,
+            &dispatch,
+            Some(&turn),
+            "stopped by coordinator",
+        )
+        .await;
+        cleanup.finalized = true;
+        return Ok(());
+    }
+
+    if actor.session.worker_done_called() {
+        let actor = cleanup.actor.take();
+        cleanup.session_id = None;
+        cleanup.finalized = true;
+        finish_worker(state, executor, actor, Some(&session_id)).await;
+        return Ok(());
+    }
+
+    let turn_completed = matches!(&outcome, Ok(turn) if turn.state == TurnState::Completed);
+    if turn_completed && actor.session.worker_waiting() {
+        executor.set_phase(ExecutorPhase::WaitingAnswer);
+        executor.cancel.cancelled().await;
+        let actor = cleanup.actor.take().expect("worker actor bound");
+        cleanup.session_id = None;
+        finalize_stopped(
+            state,
+            executor,
+            actor,
+            &session_id,
+            &run.id,
+            &dispatch,
+            Some(&turn),
+            "stopped by coordinator while waiting for an answer",
+        )
+        .await;
+        cleanup.finalized = true;
+        return Ok(());
+    }
+    if turn_completed
+        && state
+            .orchestration_workers
+            .has_active_children(&dispatch.id)
+    {
+        executor.set_phase(ExecutorPhase::WaitingHelpers);
+        executor.cancel.cancelled().await;
+        let actor = cleanup.actor.take().expect("worker actor bound");
+        cleanup.session_id = None;
+        finalize_stopped(
+            state,
+            executor,
+            actor,
+            &session_id,
+            &run.id,
+            &dispatch,
+            Some(&turn),
+            "stopped by coordinator while waiting for helper workers",
+        )
+        .await;
+        cleanup.finalized = true;
+        return Ok(());
+    }
+
+    // Exit without orch_done: merge the worktree (if any), fail the dispatch
+    // and report a host worker_done in one receipted transaction.
+    let now = now_safe();
+    let threshold = state
+        .settings_snapshot()
+        .effective_circuit_breaker_failures();
+    let merged = if dispatch.worker.isolation == OrchIsolation::Worktree {
+        let meta = ChangeSetMeta {
+            source: ChangeSource::Subagent,
+            session_id: Some(session_id.clone()),
+            turn_id: Some(turn.clone()),
+            tool_call_id: None,
+        };
+        merge_worktree_slot(state, &run, &dispatch.id, executor, meta, now).await
+    } else {
+        WorkerMerge::default()
+    };
+    let (files_modified, changeset_id) = if merged.failed {
+        (Vec::new(), None)
+    } else {
+        (merged.paths, merged.changeset_id)
+    };
+    let mut summary = format!(
+        "worker ended turn without orch_done: {}",
+        exit_reason(&outcome, &actor)
+    );
+    if merged.failed || merged.reverted {
+        summary.push_str(&merged.suffix);
+    }
+    let request = CompleteDispatchRequest {
+        method: "orch_worker_exit".to_string(),
+        request_id: format!("{}:{}", dispatch.id, turn),
+        dispatch_id: dispatch.id.clone(),
+        outcome: OrchOutcome::Failed,
+        summary: Some(summary.clone()),
+        files_modified: files_modified.clone(),
+        changeset_id: changeset_id.clone(),
+    };
+    let draft = worker_done_draft(
+        &run.id,
+        &dispatch,
+        &task.id,
+        executor.parent_dispatch_id.as_ref(),
+        "system".to_string(),
+        OrchOutcome::Failed,
+        &summary,
+        changeset_id.as_ref(),
+        &files_modified,
+    );
+    if let Err(error) = complete_worker_dispatch(store, &request, &draft, threshold, now) {
+        state.log.log(
+            "orch_worker_exit_failed",
+            json!({
+                "dispatch_id": dispatch.id.as_str(),
+                "error": error.to_string(),
+            }),
+        );
+    }
+    flush_orch_updates(state).await;
+    let actor = cleanup.actor.take();
+    cleanup.session_id = None;
+    cleanup.finalized = true;
+    finish_worker(state, executor, actor, Some(&session_id)).await;
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use tempfile::tempdir;
+    use windagent_protocol::v3::SessionId;
+
+    use super::*;
+    use crate::orchestration::mailbox::{receive_batch, run_mailbox};
+    use crate::orchestration::service::{plan_in_store, start_helper_in_store, start_in_store};
+    use crate::orchestration::store::{new_orch_run_id, new_orch_task_id};
+    use crate::scheduler::store::SchedulerStore;
+    use windagent_agent::orchestration::{OrchPlanParams, OrchPlanTask, OrchStartParams};
+
+    fn open_store() -> (SchedulerStore, tempfile::TempDir) {
+        let dir = tempdir().unwrap();
+        let store = SchedulerStore::open(&dir.path().join("scheduler.sqlite")).unwrap();
+        (store, dir)
+    }
+
+    fn sample_run(session: &str) -> OrchRun {
+        OrchRun {
+            id: new_orch_run_id(),
+            objective: "worker test".to_string(),
+            coordinator_session_id: SessionId::from(session),
+            created_ms: SafeU64::new(1_000),
+            updated_ms: SafeU64::new(1_000),
+        }
+    }
+
+    fn sample_task(run_id: &OrchRunId, title: &str) -> OrchTask {
+        OrchTask {
+            id: new_orch_task_id(),
+            run_id: run_id.clone(),
+            parent_id: None,
+            title: title.to_string(),
+            spec: format!("Spec for {title}"),
+            deps: Vec::new(),
+            state: OrchTaskState::Ready,
+            result: None,
+            note: None,
+            attempt: SafeU64::new(0),
+            created_ms: SafeU64::new(100),
+            updated_ms: SafeU64::new(100),
+        }
+    }
+
+    fn worker_spec(isolation: OrchIsolation) -> commands::WorkerSpec {
+        commands::WorkerSpec {
+            agent: "internal".to_string(),
+            model_ref: None,
+            effort: None,
+            isolation,
+            worktree_id: None,
+        }
+    }
+
+    fn start_dispatch_on(store: &SchedulerStore, task: &OrchTask) -> OrchDispatch {
+        let run = sample_run("sess_coord");
+        store.insert_orch_run(&run).unwrap();
+        let mut task = task.clone();
+        task.run_id = run.id.clone();
+        store.insert_orch_task(&task).unwrap();
+        commands::start_dispatch(
+            store,
+            &task.id,
+            worker_spec(OrchIsolation::Shared),
+            1,
+            SafeU64::new(2_000),
+        )
+        .unwrap()
+    }
+
+    fn done_draft(
+        dispatch: &OrchDispatch,
+        from: &str,
+        outcome: OrchOutcome,
+        summary: &str,
+    ) -> SendMessage {
+        SendMessage {
+            run_id: dispatch.run_id.clone(),
+            from: from.to_string(),
+            sender_dispatch_id: Some(dispatch.id.clone()),
+            to: run_mailbox(&dispatch.run_id),
+            kind: OrchMessageKind::WorkerDone,
+            subject: "task done".to_string(),
+            body: format!("outcome: {}\n{summary}", bare(&outcome)),
+            thread_id: None,
+        }
+    }
+
+    fn stop_to_stopping(store: &SchedulerStore, dispatch_id: &OrchDispatchId, now: SafeU64) {
+        let outcome = store
+            .with_conn(|conn| {
+                let tx = conn.unchecked_transaction()?;
+                let outcome = commands::stop_dispatch_tx(&tx, dispatch_id, 3, now);
+                if outcome.is_ok() {
+                    tx.commit()?;
+                }
+                Ok(outcome)
+            })
+            .unwrap();
+        outcome.unwrap();
+    }
+
+    #[test]
+    fn preamble_contains_all_required_sections_and_task_last() {
+        let task_id = OrchTaskId::from("task_abc123");
+        let dispatch_id = OrchDispatchId::from("disp_xyz789");
+        let text = worker_preamble(&WorkerPreambleInput {
+            task_id: &task_id,
+            dispatch_id: &dispatch_id,
+            task_spec: "Edit the file and report back.",
+            depth: 1,
+            max_depth: 2,
+            base_behind: None,
+            tools: PreambleTools::Internal,
+        });
+        for needle in [
+            "You are a dispatched worker.",
+            "Your task ID is: task_abc123",
+            "Your dispatch ID is: disp_xyz789",
+            "The coordinator cannot see this session.",
+            "finish with one orch_done",
+            "Use orch_note for passive progress (up to 500 characters); it does not wake the coordinator.",
+            "Ask the coordinator with orch_ask, then end your turn; you will be woken with the answer.",
+            "Never use a local question prompt such as AskUserQuestion; the coordinator cannot see or answer it.",
+            "Send orch_done exactly once, even on failure",
+            "outcome succeeded means you finished the task even if results are bad (for example tests found bugs); failed means only that you could not finish (for example no access to the repository). List the problems in the summary.",
+            "The summary is three sentences: what you did, what you found, what is left. Add files_modified only with real values.",
+            "Unless the task asks you to keep waiting, if your work is waiting on CI or a review, send orch_done now and say what is still pending; task waiting instructions override this rule.",
+            "Do only this task, yourself: no subagents or helper workers unless the task asks.",
+            "orch_done ends your turn for this task: return to an idle prompt. Do not start other work, do not run a sleep/poll loop, and do not keep checking for mail. A direct instruction from the user takes precedence over this idle rule.",
+            "If the task asks for helper workers, start them with orch_start; they report to you. Wait until every helper has settled before reporting your own, and name any that failed. Nesting is capped at depth 2.",
+        ] {
+            assert!(text.contains(needle), "missing {needle:?} in:\n{text}");
+        }
+        assert!(
+            text.ends_with("=== TASK ===\nEdit the file and report back."),
+            "{text}"
+        );
+        assert!(!text.contains("worktree HEAD"), "{text}");
+    }
+
+    #[test]
+    fn preamble_omits_helper_section_at_max_depth_and_varies_cap() {
+        let task_id = OrchTaskId::from("task_a");
+        let dispatch_id = OrchDispatchId::from("disp_b");
+        let depth_two = worker_preamble(&WorkerPreambleInput {
+            task_id: &task_id,
+            dispatch_id: &dispatch_id,
+            task_spec: "spec",
+            depth: 2,
+            max_depth: 2,
+            base_behind: None,
+            tools: PreambleTools::Internal,
+        });
+        assert!(
+            !depth_two.contains("If the task asks for helper workers"),
+            "{depth_two}"
+        );
+        assert!(!depth_two.contains("orch_start"), "{depth_two}");
+        assert!(!depth_two.contains("Nesting is capped"), "{depth_two}");
+        assert!(depth_two.contains("orch_ask"));
+        assert!(depth_two.contains("orch_done"));
+
+        let custom_cap = worker_preamble(&WorkerPreambleInput {
+            task_id: &task_id,
+            dispatch_id: &dispatch_id,
+            task_spec: "spec",
+            depth: 1,
+            max_depth: 4,
+            base_behind: None,
+            tools: PreambleTools::Internal,
+        });
+        assert!(
+            custom_cap.contains("Nesting is capped at depth 4."),
+            "{custom_cap}"
+        );
+    }
+
+    #[test]
+    fn preamble_includes_base_behind_only_when_behind_is_positive() {
+        let task_id = OrchTaskId::from("task_a");
+        let dispatch_id = OrchDispatchId::from("disp_b");
+        let info = crate::worktree::BaseBehind {
+            base: "main".to_string(),
+            behind: 3,
+            subjects: vec![
+                "one".to_string(),
+                "two".to_string(),
+                "three".to_string(),
+                "four".to_string(),
+                "five".to_string(),
+            ],
+        };
+        let text = worker_preamble(&WorkerPreambleInput {
+            task_id: &task_id,
+            dispatch_id: &dispatch_id,
+            task_spec: "spec",
+            depth: 1,
+            max_depth: 2,
+            base_behind: Some(&info),
+            tools: PreambleTools::Internal,
+        });
+        assert!(
+            text.contains("Your worktree HEAD is 3 commits behind main."),
+            "{text}"
+        );
+        for subject in ["one", "two", "three", "four", "five"] {
+            assert!(text.contains(subject), "{text}");
+        }
+        assert!(
+            text.contains("If any look relevant to your task, either pull them in or escalate to the coordinator before starting."),
+            "{text}"
+        );
+
+        let zero = crate::worktree::BaseBehind {
+            base: "main".to_string(),
+            behind: 0,
+            subjects: Vec::new(),
+        };
+        let no_warning = worker_preamble(&WorkerPreambleInput {
+            task_id: &task_id,
+            dispatch_id: &dispatch_id,
+            task_spec: "spec",
+            depth: 1,
+            max_depth: 2,
+            base_behind: Some(&zero),
+            tools: PreambleTools::Internal,
+        });
+        assert!(!no_warning.contains("worktree HEAD"), "{no_warning}");
+    }
+
+    #[test]
+    fn worker_registry_exposes_worker_tools_and_depth_limits() {
+        let depth_one = worker_registry(1, 2);
+        let names = depth_one.names();
+        for name in [
+            "orch_ask",
+            "orch_note",
+            "orch_done",
+            "orch_start",
+            "spawn_agent",
+        ] {
+            assert!(
+                names.contains(&name.to_string()),
+                "depth1 missing {name}: {names:?}"
+            );
+        }
+        for name in [
+            "orch_plan",
+            "orch_status",
+            "orch_reply",
+            "orch_gate",
+            "orch_stop",
+            "orch_retry",
+        ] {
+            assert!(
+                !names.contains(&name.to_string()),
+                "depth1 must not have {name}: {names:?}"
+            );
+        }
+        let depth_two = worker_registry(2, 2);
+        let names = depth_two.names();
+        for name in ["orch_ask", "orch_note", "orch_done"] {
+            assert!(
+                names.contains(&name.to_string()),
+                "depth2 missing {name}: {names:?}"
+            );
+        }
+        for name in ["orch_start", "spawn_agent"] {
+            assert!(
+                !names.contains(&name.to_string()),
+                "depth2 must not have {name}: {names:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn mark_worker_started_moves_pending_to_dispatched_and_records_session() {
+        let (store, _dir) = open_store();
+        let task = sample_task(&OrchRunId::from("run_unused"), "Task");
+        let dispatch = start_dispatch_on(&store, &task);
+        assert_eq!(dispatch.depth, SafeU64::new(1));
+        let session_id = SessionId::from("sess_worker_1");
+        let started =
+            mark_worker_started(&store, &dispatch.id, &session_id, SafeU64::new(3_000)).unwrap();
+        assert_eq!(started.state, OrchDispatchState::Dispatched);
+        assert_eq!(started.worker.state, OrchWorkerState::Ready);
+        assert_eq!(started.worker.session_id.as_ref(), Some(&session_id));
+        let stored = store.get_orch_dispatch(&dispatch.id).unwrap().unwrap();
+        assert_eq!(stored.state, OrchDispatchState::Dispatched);
+        assert_eq!(stored.worker.session_id.as_ref(), Some(&session_id));
+
+        let again = mark_worker_started(&store, &dispatch.id, &session_id, SafeU64::new(3_100))
+            .unwrap_err();
+        assert_eq!(again.code(), &ErrorCode::StaleDispatch);
+    }
+
+    #[test]
+    fn complete_worker_dispatch_sends_once_and_rejects_second_done() {
+        let (store, _dir) = open_store();
+        let task = sample_task(&OrchRunId::from("run_unused"), "Task");
+        let dispatch = start_dispatch_on(&store, &task);
+        let session_id = SessionId::from("sess_worker_2");
+        mark_worker_started(&store, &dispatch.id, &session_id, SafeU64::new(3_000)).unwrap();
+        let request = CompleteDispatchRequest {
+            method: "orch_done".to_string(),
+            request_id: format!("{}:call-1", dispatch.id),
+            dispatch_id: dispatch.id.clone(),
+            outcome: OrchOutcome::Succeeded,
+            summary: Some("Did it. Found it. Done.".to_string()),
+            files_modified: vec!["a.txt".to_string()],
+            changeset_id: None,
+        };
+        let draft = done_draft(
+            &dispatch,
+            "agent:internal",
+            OrchOutcome::Succeeded,
+            "Did it. Found it. Done.",
+        );
+        let outcome =
+            complete_worker_dispatch(&store, &request, &draft, 3, SafeU64::new(3_500)).unwrap();
+        assert!(!outcome.replayed);
+        let completion = &outcome.result.completion;
+        assert_eq!(completion.dispatch.state, OrchDispatchState::Completed);
+        assert_eq!(completion.dispatch.worker.state, OrchWorkerState::Succeeded);
+        assert_eq!(completion.task.state, OrchTaskState::Completed);
+        let message = outcome.result.worker_done.as_ref().unwrap();
+        assert_eq!(message.kind, OrchMessageKind::WorkerDone);
+        assert_eq!(message.r#from, "agent:internal");
+        assert_eq!(message.dispatch_id.as_ref(), Some(&dispatch.id));
+        assert_eq!(message.to, run_mailbox(&dispatch.run_id));
+
+        let batch = receive_batch(
+            &store,
+            &run_mailbox(&dispatch.run_id),
+            None,
+            SafeU64::new(3_600),
+        )
+        .unwrap()
+        .expect("worker_done batch");
+        assert_eq!(batch.messages.len(), 1);
+        assert_eq!(batch.messages[0].id, message.id);
+
+        // Same (method, request_id) + same payload: replay, no duplicate mail.
+        let replayed =
+            complete_worker_dispatch(&store, &request, &draft, 3, SafeU64::new(3_700)).unwrap();
+        assert!(replayed.replayed);
+        assert_eq!(
+            replayed.result.completion.dispatch.id,
+            completion.dispatch.id
+        );
+        let all = store.list_orch_messages(&dispatch.run_id, false).unwrap();
+        assert_eq!(
+            all.iter()
+                .filter(|m| m.kind == OrchMessageKind::WorkerDone)
+                .count(),
+            1
+        );
+
+        // A second orch_done with a fresh request id is stale_dispatch.
+        let second = CompleteDispatchRequest {
+            request_id: format!("{}:call-2", dispatch.id),
+            ..request.clone()
+        };
+        let error =
+            complete_worker_dispatch(&store, &second, &draft, 3, SafeU64::new(3_800)).unwrap_err();
+        assert_eq!(error.code(), &ErrorCode::StaleDispatch);
+        assert_eq!(
+            store
+                .list_orch_messages(&dispatch.run_id, false)
+                .unwrap()
+                .iter()
+                .filter(|m| m.kind == OrchMessageKind::WorkerDone)
+                .count(),
+            1
+        );
+    }
+
+    #[test]
+    fn failed_completion_with_low_threshold_trips_breaker_and_escalates() {
+        let (store, _dir) = open_store();
+        let task = sample_task(&OrchRunId::from("run_unused"), "Task");
+        let dispatch = start_dispatch_on(&store, &task);
+        mark_worker_started(
+            &store,
+            &dispatch.id,
+            &SessionId::from("sess_w"),
+            SafeU64::new(3_000),
+        )
+        .unwrap();
+        let request = CompleteDispatchRequest {
+            method: "orch_worker_exit".to_string(),
+            request_id: format!("{}:turn_1", dispatch.id),
+            dispatch_id: dispatch.id.clone(),
+            outcome: OrchOutcome::Failed,
+            summary: Some("worker ended turn without orch_done: turn completed".to_string()),
+            files_modified: Vec::new(),
+            changeset_id: None,
+        };
+        let draft = done_draft(
+            &dispatch,
+            "system",
+            OrchOutcome::Failed,
+            "worker ended turn without orch_done: turn completed",
+        );
+        let outcome =
+            complete_worker_dispatch(&store, &request, &draft, 1, SafeU64::new(3_500)).unwrap();
+        let completion = &outcome.result.completion;
+        assert_eq!(completion.dispatch.state, OrchDispatchState::CircuitBroken);
+        assert_eq!(completion.task.state, OrchTaskState::Failed);
+        assert_eq!(completion.dispatch.worker.state, OrchWorkerState::Failed);
+        assert!(completion.escalation.is_some());
+        let message = outcome.result.worker_done.as_ref().unwrap();
+        assert_eq!(message.r#from, "system");
+        assert_eq!(message.kind, OrchMessageKind::WorkerDone);
+        let kinds: Vec<OrchMessageKind> = store
+            .list_orch_messages(&dispatch.run_id, false)
+            .unwrap()
+            .iter()
+            .map(|message| message.kind)
+            .collect();
+        assert!(kinds.contains(&OrchMessageKind::Escalation), "{kinds:?}");
+        assert_eq!(
+            kinds
+                .iter()
+                .filter(|kind| **kind == OrchMessageKind::WorkerDone)
+                .count(),
+            1
+        );
+    }
+
+    #[test]
+    fn settle_worker_stopped_and_stop_unknown_paths() {
+        let (store, _dir) = open_store();
+        // Settle stopped path.
+        let task = sample_task(&OrchRunId::from("run_unused"), "Task stop");
+        let dispatch = start_dispatch_on(&store, &task);
+        let session_id = SessionId::from("sess_stop");
+        mark_worker_started(&store, &dispatch.id, &session_id, SafeU64::new(3_000)).unwrap();
+        stop_to_stopping(&store, &dispatch.id, SafeU64::new(3_100));
+        let settlement = WorkerStopSettlement {
+            summary: "stopped by coordinator".to_string(),
+            files_modified: Vec::new(),
+            changeset_id: None,
+        };
+        let settled = settle_worker_stopped(
+            &store,
+            &dispatch.id,
+            &settlement,
+            3,
+            SafeU64::new(3_200),
+            None,
+        )
+        .unwrap();
+        assert_eq!(settled.dispatch.state, OrchDispatchState::Failed);
+        assert_eq!(settled.dispatch.worker.state, OrchWorkerState::Stopped);
+        assert_eq!(
+            settled.task.as_ref().map(|task| task.state),
+            Some(OrchTaskState::Ready)
+        );
+        let message = settled.worker_done.as_ref().unwrap();
+        assert_eq!(message.r#from, "system");
+        assert_eq!(message.kind, OrchMessageKind::WorkerDone);
+        assert!(message.body.contains("outcome: failed"));
+
+        // Stop unknown path.
+        let task2 = sample_task(&OrchRunId::from("run_unused"), "Task unknown");
+        let dispatch2 = start_dispatch_on(&store, &task2);
+        mark_worker_started(
+            &store,
+            &dispatch2.id,
+            &SessionId::from("sess_u"),
+            SafeU64::new(4_000),
+        )
+        .unwrap();
+        stop_to_stopping(&store, &dispatch2.id, SafeU64::new(4_100));
+        let (unknown, mail) = mark_worker_stop_unknown(
+            &store,
+            &dispatch2.id,
+            "stop not confirmed",
+            SafeU64::new(4_200),
+        )
+        .unwrap();
+        assert_eq!(unknown.state, OrchDispatchState::Dispatched);
+        assert_eq!(unknown.worker.state, OrchWorkerState::StopUnknown);
+        let mail = mail.expect("status mail");
+        assert_eq!(mail.kind, OrchMessageKind::Status);
+        assert_eq!(mail.r#from, "system");
+        assert!(mail.body.contains("stop not confirmed"), "{}", mail.body);
+        let (_, again) = mark_worker_stop_unknown(
+            &store,
+            &dispatch2.id,
+            "stop not confirmed",
+            SafeU64::new(4_300),
+        )
+        .unwrap();
+        assert!(again.is_none());
+        assert_eq!(
+            store
+                .list_orch_messages(&dispatch2.run_id, false)
+                .unwrap()
+                .iter()
+                .filter(|m| m.kind == OrchMessageKind::Status)
+                .count(),
+            1
+        );
+    }
+
+    #[test]
+    fn fail_worker_launch_settles_pending_dispatch_once_and_rearms_stuck() {
+        let (store, _dir) = open_store();
+        let task = sample_task(&OrchRunId::from("run_unused"), "Task fail");
+        let dispatch = start_dispatch_on(&store, &task);
+        let settled = fail_worker_launch(
+            &store,
+            &dispatch.id,
+            "worktree create failed",
+            3,
+            SafeU64::new(3_000),
+            None,
+        )
+        .unwrap()
+        .expect("settled");
+        assert_eq!(settled.dispatch.state, OrchDispatchState::Failed);
+        assert_eq!(settled.dispatch.worker.state, OrchWorkerState::Failed);
+        assert_eq!(
+            settled.task.as_ref().map(|task| task.state),
+            Some(OrchTaskState::Ready)
+        );
+        let message = settled.worker_done.as_ref().unwrap();
+        assert_eq!(message.r#from, "system");
+        assert!(message.body.contains("worktree create failed"));
+        let second =
+            fail_worker_launch(&store, &dispatch.id, "again", 3, SafeU64::new(3_100), None)
+                .unwrap();
+        assert!(second.is_none());
+        assert_eq!(
+            store
+                .list_orch_messages(&dispatch.run_id, false)
+                .unwrap()
+                .iter()
+                .filter(|m| m.kind == OrchMessageKind::WorkerDone)
+                .count(),
+            1
+        );
+    }
+
+    #[test]
+    fn helper_start_enforces_max_depth_and_run_ownership() {
+        let (store, _dir) = open_store();
+        let owner = SessionId::from("sess_coord");
+        let plan = plan_in_store(
+            &store,
+            &owner,
+            OrchPlanParams {
+                objective: Some("Ship".to_string()),
+                run_id: None,
+                tasks: vec![
+                    OrchPlanTask {
+                        key: "a".to_string(),
+                        title: "A".to_string(),
+                        spec: "A".to_string(),
+                        deps: Vec::new(),
+                        parent_key: None,
+                    },
+                    OrchPlanTask {
+                        key: "b".to_string(),
+                        title: "B".to_string(),
+                        spec: "B".to_string(),
+                        deps: Vec::new(),
+                        parent_key: None,
+                    },
+                ],
+            },
+            SafeU64::new(1_000),
+        )
+        .unwrap();
+        let task_b = plan.tasks[1].id.clone();
+        let params = OrchStartParams {
+            task_id: task_b.as_str().to_string(),
+            agent: "internal".to_string(),
+            model_ref: None,
+            effort: None,
+            isolation: OrchIsolation::Shared,
+            worktree_id: None,
+        };
+        let max_depth = 2;
+        let depth_two = OrchestrationWorkerContext {
+            run_id: plan.run_id.clone(),
+            task_id: plan.tasks[0].id.clone(),
+            dispatch_id: OrchDispatchId::from("disp_parent"),
+            parent_dispatch_id: None,
+            depth: 2,
+            max_depth,
+            agent: "internal".to_string(),
+        };
+        let error = start_helper_in_store(
+            &store,
+            &depth_two,
+            params.clone(),
+            SafeU64::new(1_100),
+            max_depth,
+        )
+        .unwrap_err();
+        assert!(
+            error.starts_with("invalid_params:") && error.contains("cannot start helper"),
+            "{error}"
+        );
+
+        let depth_one = OrchestrationWorkerContext {
+            depth: 1,
+            ..depth_two.clone()
+        };
+        let started = start_helper_in_store(
+            &store,
+            &depth_one,
+            params.clone(),
+            SafeU64::new(1_200),
+            max_depth,
+        )
+        .unwrap();
+        let dispatch = store
+            .get_orch_dispatch(&started.dispatch_id)
+            .unwrap()
+            .unwrap();
+        assert_eq!(dispatch.depth, SafeU64::new(2));
+
+        // Coordinator start with max_depth 0 or external agent is rejected.
+        let zero =
+            start_in_store(&store, &owner, params.clone(), SafeU64::new(1_300), 0).unwrap_err();
+        assert!(
+            zero.starts_with("invalid_params:") && zero.contains("max_depth"),
+            "{zero}"
+        );
+        let external = start_in_store(
+            &store,
+            &owner,
+            OrchStartParams {
+                agent: "codex".to_string(),
+                ..params.clone()
+            },
+            SafeU64::new(1_300),
+            2,
+        )
+        .unwrap_err();
+        assert!(
+            external.starts_with("invalid_params:") && external.contains("PH13"),
+            "{external}"
+        );
+    }
+}

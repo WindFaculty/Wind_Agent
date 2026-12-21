@@ -414,6 +414,11 @@ pub struct Session {
     subagent_service: Mutex<Option<Arc<dyn crate::subagent::SubagentService>>>,
     company_review_service: Mutex<Option<Arc<dyn crate::company_review::CompanyReviewService>>>,
     orchestration_service: Mutex<Option<Arc<dyn crate::orchestration::OrchestrationService>>>,
+    worker_context: Mutex<Option<crate::orchestration::OrchestrationWorkerContext>>,
+    worker_orchestration_service:
+        Mutex<Option<Arc<dyn crate::orchestration::OrchestrationWorkerService>>>,
+    worker_waiting_answer: AtomicBool,
+    worker_done_called: AtomicBool,
     submit_review_called: AtomicBool,
     external_agents_used: Mutex<HashSet<String>>,
     credentials: Mutex<Option<Arc<dyn CredentialSource>>>,
@@ -561,6 +566,10 @@ impl Session {
             subagent_service: Mutex::new(None),
             company_review_service: Mutex::new(None),
             orchestration_service: Mutex::new(None),
+            worker_context: Mutex::new(None),
+            worker_orchestration_service: Mutex::new(None),
+            worker_waiting_answer: AtomicBool::new(false),
+            worker_done_called: AtomicBool::new(false),
             submit_review_called: AtomicBool::new(false),
             external_agents_used: Mutex::new(HashSet::new()),
             credentials: Mutex::new(None),
@@ -843,6 +852,10 @@ impl Session {
             subagent_service: Mutex::new(None),
             company_review_service: Mutex::new(None),
             orchestration_service: Mutex::new(None),
+            worker_context: Mutex::new(None),
+            worker_orchestration_service: Mutex::new(None),
+            worker_waiting_answer: AtomicBool::new(false),
+            worker_done_called: AtomicBool::new(false),
             submit_review_called: AtomicBool::new(false),
             external_agents_used: Mutex::new(HashSet::new()),
             credentials: Mutex::new(None),
@@ -2277,6 +2290,79 @@ impl Session {
         mode == SessionMode::Orchestrate && matches!(self.orchestration_service(), Ok(Some(_)))
     }
 
+    /// Binds the host-filled worker identity and tool set (`orch_ask`,
+    /// `orch_note`, `orch_done`). Only orchestration worker sessions get one.
+    pub fn set_worker_context(
+        &self,
+        context: crate::orchestration::OrchestrationWorkerContext,
+    ) -> Result<(), SessionError> {
+        *self.lock(&self.worker_context)? = Some(context);
+        Ok(())
+    }
+
+    pub fn worker_context(
+        &self,
+    ) -> Result<Option<crate::orchestration::OrchestrationWorkerContext>, SessionError> {
+        Ok(self.lock(&self.worker_context)?.clone())
+    }
+
+    pub fn set_worker_orchestration_service(
+        &self,
+        service: Arc<dyn crate::orchestration::OrchestrationWorkerService>,
+    ) -> Result<(), SessionError> {
+        *self.lock(&self.worker_orchestration_service)? = Some(service);
+        Ok(())
+    }
+
+    pub fn worker_orchestration_service(
+        &self,
+    ) -> Result<Option<Arc<dyn crate::orchestration::OrchestrationWorkerService>>, SessionError>
+    {
+        Ok(self.lock(&self.worker_orchestration_service)?.clone())
+    }
+
+    /// Resets the per-turn worker flags before a worker turn starts.
+    pub fn reset_worker_turn_flags(&self) {
+        self.worker_waiting_answer.store(false, Ordering::SeqCst);
+        self.worker_done_called.store(false, Ordering::SeqCst);
+    }
+
+    /// Records that `orch_ask` accepted a question in the current worker turn.
+    pub fn mark_worker_waiting(&self) {
+        self.worker_waiting_answer.store(true, Ordering::SeqCst);
+    }
+
+    pub fn worker_waiting(&self) -> bool {
+        self.worker_waiting_answer.load(Ordering::SeqCst)
+    }
+
+    /// Records that `orch_done` was accepted in the current worker turn.
+    pub fn mark_worker_done_called(&self) {
+        self.worker_done_called.store(true, Ordering::SeqCst);
+    }
+
+    pub fn worker_done_called(&self) -> bool {
+        self.worker_done_called.load(Ordering::SeqCst)
+    }
+
+    /// Coordinator tool visibility for a session: orchestration worker
+    /// sessions only get `orch_start` (and only below `max_depth`); regular
+    /// coordinator sessions follow PH07 (Orchestrate mode + bound service).
+    fn coordinator_tool_visible(&self, name: &str, mode: SessionMode) -> bool {
+        if let Ok(Some(worker)) = self.worker_context() {
+            let service_bound = matches!(self.worker_orchestration_service(), Ok(Some(_)))
+                || matches!(self.orchestration_service(), Ok(Some(_)));
+            return name == "orch_start" && worker.can_start_helpers() && service_bound;
+        }
+        self.orchestration_tools_visible(mode)
+    }
+
+    /// Worker-only tools are visible only in a bound worker session.
+    fn worker_tools_visible(&self) -> bool {
+        matches!(self.worker_context(), Ok(Some(_)))
+            && matches!(self.worker_orchestration_service(), Ok(Some(_)))
+    }
+
     /// Marks that `submit_review` was invoked in this session at least once,
     /// even when the host refused it; the executor disables the JSON fallback
     /// once the tool was called.
@@ -3067,7 +3153,17 @@ impl Session {
             .into_iter()
             .filter(|spec| spec.name != "submit_review" || submit_review_visible)
             .filter(|spec| {
-                !crate::orchestration::is_orchestration_tool(&spec.name) || orchestration_visible
+                if crate::orchestration::is_worker_orchestration_tool(&spec.name) {
+                    return self.worker_tools_visible();
+                }
+                if crate::orchestration::is_orchestration_tool(&spec.name) {
+                    return if self.worker_context().ok().flatten().is_some() {
+                        self.coordinator_tool_visible(&spec.name, mode)
+                    } else {
+                        orchestration_visible
+                    };
+                }
+                true
             })
             .collect();
         if policy.compact_tool_descriptions {
@@ -3106,8 +3202,12 @@ impl Session {
     /// tồn tại (model không gọi được công cụ không được quảng bá).
     pub fn tool(&self, name: &str) -> Result<Option<Arc<dyn Tool>>, SessionError> {
         let mode = self.mode()?;
+        if crate::orchestration::is_worker_orchestration_tool(name) && !self.worker_tools_visible()
+        {
+            return Ok(None);
+        }
         if crate::orchestration::is_orchestration_tool(name)
-            && !self.orchestration_tools_visible(mode)
+            && !self.coordinator_tool_visible(name, mode)
         {
             return Ok(None);
         }

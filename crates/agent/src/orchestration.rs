@@ -12,7 +12,8 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use windagent_protocol::v3::{
     OrchDispatch, OrchDispatchId, OrchDispatchState, OrchGate, OrchIsolation, OrchMessage,
-    OrchTaskId, OrchTaskState, SessionId, ToolCallId,
+    OrchMessageId, OrchOutcome, OrchRunId, OrchTask, OrchTaskId, OrchTaskState, SessionId,
+    ToolCallId,
 };
 
 /// Coordinator tool names (DES-ORCH-010). Only registered for model calls in
@@ -27,10 +28,123 @@ pub const ORCH_COORDINATOR_TOOL_NAMES: &[&str] = &[
     "orch_retry",
 ];
 
+/// Worker-only tool names (DES-ORCH-010), attached only to orchestration
+/// worker sessions by the host.
+pub const ORCH_WORKER_TOOL_NAMES: &[&str] = &["orch_ask", "orch_note", "orch_done"];
+
 /// `true` when `name` is one of the coordinator tools.
 #[must_use]
 pub fn is_orchestration_tool(name: &str) -> bool {
     ORCH_COORDINATOR_TOOL_NAMES.contains(&name)
+}
+
+/// `true` when `name` is one of the internal worker tools.
+#[must_use]
+pub fn is_worker_orchestration_tool(name: &str) -> bool {
+    ORCH_WORKER_TOOL_NAMES.contains(&name)
+}
+
+/// Host-filled identity of an orchestration worker session (DES-ORCH-010:
+/// worker tools never take ids from the model). Set by the host before the
+/// worker's first turn; ordinary sessions and coordinators never have it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct OrchestrationWorkerContext {
+    pub run_id: OrchRunId,
+    pub task_id: OrchTaskId,
+    pub dispatch_id: OrchDispatchId,
+    pub parent_dispatch_id: Option<OrchDispatchId>,
+    pub depth: u32,
+    pub max_depth: u32,
+    pub agent: String,
+}
+
+impl OrchestrationWorkerContext {
+    /// `true` when this worker may start helper workers (depth below the cap).
+    #[must_use]
+    pub fn can_start_helpers(&self) -> bool {
+        self.depth < self.max_depth
+    }
+}
+
+/// Caller of one worker tool (`session_id` + `tool_call_id` are filled by the
+/// host from the worker session and the tool call; the host resolves the
+/// bound dispatch/task/run itself).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct OrchWorkerCaller {
+    pub session_id: SessionId,
+    pub turn_id: windagent_protocol::v3::TurnId,
+    pub tool_call_id: ToolCallId,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct OrchAskParams {
+    pub question: String,
+    /// Optional answer hints; rendered as an `Options:` list in the message
+    /// body (`OrchMessage` has no structured options field).
+    #[serde(default)]
+    pub options: Option<Vec<String>>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct OrchAskOutcome {
+    pub message_id: OrchMessageId,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct OrchNoteParams {
+    pub note: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct OrchDoneParams {
+    pub outcome: OrchOutcome,
+    pub summary: String,
+    #[serde(default)]
+    pub files_modified: Vec<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct OrchWorkerDoneOutcome {
+    pub dispatch_id: OrchDispatchId,
+    pub outcome: OrchOutcome,
+    pub state: OrchDispatchState,
+    #[serde(default)]
+    pub files_modified: Vec<String>,
+    #[serde(default)]
+    pub changeset_id: Option<String>,
+    #[serde(default)]
+    pub summary: String,
+    #[serde(default)]
+    pub message_id: Option<OrchMessageId>,
+}
+
+/// Host-side implementation of the internal worker tools (`orch_ask`,
+/// `orch_note`, `orch_done`). Only bound to orchestration worker sessions
+/// (`Session::set_worker_orchestration_service`); ids come from the bound
+/// dispatch, never from model parameters.
+pub trait OrchestrationWorkerService: Send + Sync {
+    fn ask<'a>(
+        &'a self,
+        caller: OrchWorkerCaller,
+        params: OrchAskParams,
+    ) -> BoxFuture<'a, Result<OrchAskOutcome, String>>;
+
+    fn note<'a>(
+        &'a self,
+        caller: OrchWorkerCaller,
+        params: OrchNoteParams,
+    ) -> BoxFuture<'a, Result<OrchTask, String>>;
+
+    fn done<'a>(
+        &'a self,
+        caller: OrchWorkerCaller,
+        params: OrchDoneParams,
+    ) -> BoxFuture<'a, Result<OrchWorkerDoneOutcome, String>>;
 }
 
 /// Who is calling a coordinator tool. `tool_call_id` doubles as the

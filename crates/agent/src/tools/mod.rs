@@ -31,6 +31,7 @@ pub mod test_tool;
 pub(crate) mod todo;
 mod web_fetch;
 mod web_search;
+pub mod worker_orch;
 mod write_plan;
 
 pub use activate_skill::ActivateSkill;
@@ -615,6 +616,17 @@ impl ToolRegistry {
         self.register(Arc::new(orch::OrchGate));
         self.register(Arc::new(orch::OrchStop));
         self.register(Arc::new(orch::OrchRetry));
+    }
+
+    /// Registers the three worker-only tools (`orch_ask`, `orch_note`,
+    /// `orch_done`, DES-ORCH-010). They are never part of
+    /// [`Self::m1`]: the host adds them only to orchestration worker
+    /// registries, and `Session::tool_specs`/`Session::tool` hide them outside
+    /// a worker session with a bound worker service.
+    pub fn register_worker_orch_tools(&mut self) {
+        self.register(Arc::new(worker_orch::OrchAsk));
+        self.register(Arc::new(worker_orch::OrchNote));
+        self.register(Arc::new(worker_orch::OrchDone));
     }
 
     /// Returns a copy without one tool (child sessions at the depth limit).

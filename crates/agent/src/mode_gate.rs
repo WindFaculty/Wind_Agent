@@ -32,15 +32,41 @@ pub fn mode_gate_check(
     actions: &[Action],
     workspace_root: &Path,
 ) -> Result<(), String> {
+    mode_gate_check_with_worker(
+        session_mode,
+        tool_name,
+        tool_kind,
+        parsed_args,
+        actions,
+        workspace_root,
+        false,
+    )
+}
+
+/// Like [`mode_gate_check`], with `worker_can_start` true for an orchestration
+/// worker below `max_depth` (such a worker may call `orch_start` for helpers
+/// even though its session mode is `Normal`; every other coordinator tool
+/// stays blocked outside `SessionMode::Orchestrate`).
+#[allow(clippy::too_many_arguments)]
+pub fn mode_gate_check_with_worker(
+    session_mode: SessionMode,
+    tool_name: &str,
+    tool_kind: ToolKind,
+    parsed_args: &Value,
+    actions: &[Action],
+    workspace_root: &Path,
+    worker_can_start: bool,
+) -> Result<(), String> {
     if crate::orchestration::is_orchestration_tool(tool_name)
         && session_mode != SessionMode::Orchestrate
+        && !(worker_can_start && tool_name == "orch_start")
     {
         return Err(orchestrate_only_message());
     }
     let Some(mode_label) = mode_label(session_mode) else {
         return Ok(());
     };
-    mode_gate_hard_block(session_mode, tool_name, tool_kind)?;
+    mode_gate_hard_block_with_worker(session_mode, tool_name, tool_kind, worker_can_start)?;
     mode_gate_allow_list(
         mode_label,
         tool_name,
@@ -77,8 +103,20 @@ pub fn mode_gate_hard_block(
     tool_name: &str,
     tool_kind: ToolKind,
 ) -> Result<(), String> {
+    mode_gate_hard_block_with_worker(session_mode, tool_name, tool_kind, false)
+}
+
+/// Like [`mode_gate_hard_block`], with the orchestration worker helper
+/// exemption for `orch_start` when `worker_can_start` is true.
+pub fn mode_gate_hard_block_with_worker(
+    session_mode: SessionMode,
+    tool_name: &str,
+    tool_kind: ToolKind,
+    worker_can_start: bool,
+) -> Result<(), String> {
     if crate::orchestration::is_orchestration_tool(tool_name)
         && session_mode != SessionMode::Orchestrate
+        && !(worker_can_start && tool_name == "orch_start")
     {
         return Err(orchestrate_only_message());
     }
@@ -648,5 +686,84 @@ mod tests {
             &[read_action(r"C:\workspace\a.txt")],
             &ws,
         ));
+    }
+
+    #[test]
+    fn worker_helper_orch_start_exemption_is_limited_to_orch_start() {
+        let ws = root();
+        // A worker session runs in Normal mode; below max_depth it may call
+        // orch_start and the worker-only tools, never the other coordinator
+        // tools.
+        assert!(
+            mode_gate_check_with_worker(
+                SessionMode::Normal,
+                "orch_start",
+                ToolKind::Other,
+                &json!({}),
+                &[Action::Other],
+                &ws,
+                true,
+            )
+            .is_ok()
+        );
+        assert!(
+            mode_gate_check_with_worker(
+                SessionMode::Normal,
+                "orch_start",
+                ToolKind::Other,
+                &json!({}),
+                &[Action::Other],
+                &ws,
+                false,
+            )
+            .is_err()
+        );
+        for tool in crate::orchestration::ORCH_COORDINATOR_TOOL_NAMES {
+            let allowed = mode_gate_check_with_worker(
+                SessionMode::Normal,
+                tool,
+                ToolKind::Other,
+                &json!({}),
+                &[Action::Other],
+                &ws,
+                true,
+            )
+            .is_ok();
+            assert_eq!(allowed, *tool == "orch_start", "{tool}");
+        }
+        for tool in crate::orchestration::ORCH_WORKER_TOOL_NAMES {
+            assert!(
+                mode_gate_check_with_worker(
+                    SessionMode::Normal,
+                    tool,
+                    ToolKind::Other,
+                    &json!({}),
+                    &[Action::Other],
+                    &ws,
+                    false,
+                )
+                .is_ok(),
+                "worker tool {tool} must pass in Normal mode"
+            );
+        }
+        // The hard-block helper follows the same rule.
+        assert!(
+            mode_gate_hard_block_with_worker(
+                SessionMode::Normal,
+                "orch_plan",
+                ToolKind::Other,
+                true,
+            )
+            .is_err()
+        );
+        assert!(
+            mode_gate_hard_block_with_worker(
+                SessionMode::Normal,
+                "orch_start",
+                ToolKind::Other,
+                true,
+            )
+            .is_ok()
+        );
     }
 }

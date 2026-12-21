@@ -1728,15 +1728,21 @@ impl Session {
             Err(error) => return Ok(tool_result(runtime, ToolOutcome::error(error))),
         };
         let args = workspace_args.as_ref();
+        let worker_can_start = self
+            .worker_context()
+            .ok()
+            .flatten()
+            .is_some_and(|context| context.can_start_helpers());
         let actions = match tool.actions(args, &base_ctx) {
             Ok(actions) => actions,
             Err(error) => {
                 // A tool the session mode blocks by name gets the mode reason,
                 // not an argument error such as a Bash precondition (DES-G5-102).
-                let reason = match crate::mode_gate::mode_gate_hard_block(
+                let reason = match crate::mode_gate::mode_gate_hard_block_with_worker(
                     self.mode()?,
                     &runtime.call.tool,
                     tool.manifest().kind,
+                    worker_can_start,
                 ) {
                     Err(reason) => reason,
                     Ok(()) => format!("Tham số không hợp lệ: {error}"),
@@ -1747,13 +1753,14 @@ impl Session {
         // Mode gate (DES-G5-102, DES-G5-201): runs after argument parsing and
         // tool.actions(), before hooks and policy evaluation.
         let session_mode = self.mode()?;
-        if let Err(reason) = crate::mode_gate::mode_gate_check(
+        if let Err(reason) = crate::mode_gate::mode_gate_check_with_worker(
             session_mode,
             &runtime.call.tool,
             tool.manifest().kind,
             args,
             &actions,
             self.workspace().root(),
+            worker_can_start,
         ) {
             release_spawn_claim(self, &runtime.call.tool, args);
             return Ok(tool_result(runtime, ToolOutcome::error(reason)));

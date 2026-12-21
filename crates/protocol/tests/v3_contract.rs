@@ -1216,6 +1216,7 @@ fn m3a_host_settings_defaults_round_trip_and_backward_compat() {
         orchestration: Some(OrchestrationSettings {
             enabled: true,
             circuit_breaker_failures: 2,
+            max_depth: 2,
         }),
     };
     assert!(full.effective_orchestration_enabled());

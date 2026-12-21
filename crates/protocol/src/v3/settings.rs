@@ -702,6 +702,10 @@ const fn default_circuit_breaker_failures() -> u32 {
     3
 }
 
+const fn default_max_depth() -> u32 {
+    2
+}
+
 /// Orchestration core settings (DOC-AUTO-005 · DES-ORCH-004). Absent in
 /// `HostSettings` = defaults.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
@@ -715,6 +719,10 @@ pub struct OrchestrationSettings {
     /// circuit breaker ngắt task (mặc định 3).
     #[serde(default = "default_circuit_breaker_failures")]
     pub circuit_breaker_failures: u32,
+    /// Độ sâu lồng tối đa của worker orchestration: coordinator là độ sâu 0,
+    /// worker do coordinator giao là 1, worker phụ là 2 (mặc định 2).
+    #[serde(default = "default_max_depth")]
+    pub max_depth: u32,
 }
 
 impl Default for OrchestrationSettings {
@@ -722,6 +730,7 @@ impl Default for OrchestrationSettings {
         Self {
             enabled: false,
             circuit_breaker_failures: default_circuit_breaker_failures(),
+            max_depth: default_max_depth(),
         }
     }
 }
@@ -994,6 +1003,14 @@ impl HostSettings {
             .is_some_and(|settings| settings.enabled)
     }
 
+    /// Độ sâu lồng tối đa hiệu lực (mặc định 2, DES-ORCH-012).
+    #[must_use]
+    pub fn effective_orchestration_max_depth(&self) -> u32 {
+        self.orchestration
+            .as_ref()
+            .map_or_else(default_max_depth, |settings| settings.max_depth)
+    }
+
     /// Ngưỡng circuit breaker hiệu lực (mặc định 3, DES-ORCH-004).
     #[must_use]
     pub fn effective_circuit_breaker_failures(&self) -> u32 {
@@ -1145,33 +1162,38 @@ mod tests {
         assert_eq!(defaults.orchestration, None);
         assert!(!defaults.effective_orchestration_enabled());
         assert_eq!(defaults.effective_circuit_breaker_failures(), 3);
+        assert_eq!(defaults.effective_orchestration_max_depth(), 2);
 
         let orchestration: OrchestrationSettings =
             serde_json::from_value(json!({})).expect("empty orchestration settings");
         assert_eq!(orchestration, OrchestrationSettings::default());
         assert!(!orchestration.enabled);
         assert_eq!(orchestration.circuit_breaker_failures, 3);
+        assert_eq!(orchestration.max_depth, 2);
 
         let custom: OrchestrationSettings =
-            serde_json::from_value(json!({ "circuit_breaker_failures": 2 }))
+            serde_json::from_value(json!({ "circuit_breaker_failures": 2, "max_depth": 1 }))
                 .expect("custom threshold");
         assert_eq!(custom.circuit_breaker_failures, 2);
+        assert_eq!(custom.max_depth, 1);
 
         let mut value: serde_json::Value =
             serde_json::from_str(MINIMAL_HOST_SETTINGS).expect("loads");
         value.as_object_mut().expect("object").insert(
             "orchestration".to_string(),
-            json!({ "enabled": true, "circuit_breaker_failures": 5 }),
+            json!({ "enabled": true, "circuit_breaker_failures": 5, "max_depth": 3 }),
         );
         let settings: HostSettings =
             serde_json::from_value(value).expect("loads with orchestration");
         assert!(settings.effective_orchestration_enabled());
         assert_eq!(settings.effective_circuit_breaker_failures(), 5);
+        assert_eq!(settings.effective_orchestration_max_depth(), 3);
         assert_eq!(
             settings.orchestration,
             Some(OrchestrationSettings {
                 enabled: true,
-                circuit_breaker_failures: 5
+                circuit_breaker_failures: 5,
+                max_depth: 3
             })
         );
 

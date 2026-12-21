@@ -860,7 +860,7 @@ pub struct RetryOutcome {
     pub task: OrchTask,
 }
 
-fn completion_payload(request: &CompleteDispatchRequest) -> Value {
+pub(crate) fn completion_payload(request: &CompleteDispatchRequest) -> Value {
     serde_json::json!({
         "dispatch_id": request.dispatch_id.as_str(),
         "outcome": request.outcome,
@@ -937,7 +937,7 @@ fn complete_dispatch_tx(
     Ok(outcome)
 }
 
-fn apply_complete_dispatch(
+pub(crate) fn apply_complete_dispatch(
     tx: &Transaction<'_>,
     request: &CompleteDispatchRequest,
     breaker_threshold: u32,

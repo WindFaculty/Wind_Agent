@@ -1,11 +1,12 @@
 //! `orch/*` RPC handlers (DOC-AUTO-004 · TASK-ORCH-002/007/014).
 //!
 //! PH07 implements the read-only RPCs (`orch/run.list`, `orch/run.get`,
-//! `orch/task.list`, `orch/message.list`). PH14 adds the `orch/worker.retry`
-//! action (receipted retry of a failed dispatch) and flushes pending
-//! `orch/update` notifications before every read so the desktop snapshot and
-//! the live stream stay ordered. `orch/worker.stop`/`orch/worker.abandon`
-//! land with PH08/PH09; `orch/gate.resolve`/`orch/message.reply` with PH15.
+//! `orch/task.list`, `orch/message.list`). PH08 adds `orch/worker.stop`;
+//! PH14 adds the `orch/worker.retry` action (receipted retry of a failed
+//! dispatch) and flushes pending `orch/update` notifications before every read
+//! so the desktop snapshot and the live stream stay ordered.
+//! `orch/worker.abandon` lands with PH09; `orch/gate.resolve`/
+//! `orch/message.reply` with PH15.
 
 use std::sync::Arc;
 
@@ -15,7 +16,8 @@ use windagent_protocol::v3::{
     ORCH_RUN_LIST, ORCH_TASK_LIST, ORCH_WORKER_ABANDON, ORCH_WORKER_RETRY, ORCH_WORKER_STOP,
     OrchMessageListParams, OrchMessageListResult, OrchRunGetParams, OrchRunGetResult,
     OrchRunListParams, OrchRunListResult, OrchTaskListParams, OrchTaskListResult,
-    OrchWorkerRetryParams, OrchWorkerRetryResult, RpcError, SafeU64,
+    OrchWorkerRetryParams, OrchWorkerRetryResult, OrchWorkerStopParams, OrchWorkerStopResult,
+    RpcError, SafeU64,
 };
 use windagent_store::eventlog::now_ms;
 
@@ -39,17 +41,17 @@ pub(crate) fn register(router: &mut Router) {
         Box::pin(message_list(ctx, params))
     });
     router.register_detailed(ORCH_WORKER_RETRY, "orch", worker_retry);
-    // TODO(PH08/PH09/PH15): remaining action RPCs stay stubs until their phase.
-    router.register_detailed(ORCH_WORKER_STOP, "orch", not_implemented);
+    router.register_detailed(ORCH_WORKER_STOP, "orch", worker_stop);
+    // TODO(PH09/PH15): remaining action RPCs stay stubs until their phase.
     router.register_detailed(ORCH_WORKER_ABANDON, "orch", not_implemented);
     router.register_detailed(ORCH_GATE_RESOLVE, "orch", not_implemented);
     router.register_detailed(ORCH_MESSAGE_REPLY, "orch", not_implemented);
 }
 
-fn detailed_error(code: ErrorCode, message: String) -> RpcError {
+fn detailed_error(code: ErrorCode, message: impl Into<String>) -> RpcError {
     RpcError {
         code: code.rpc_code(),
-        message,
+        message: message.into(),
         data: code,
     }
 }
@@ -61,6 +63,40 @@ fn lifecycle_error(error: LifecycleError) -> RpcError {
         message,
         data: *code,
     }
+}
+
+fn worker_stop(ctx: Arc<HostContext>, params: Value) -> DetailedFuture {
+    Box::pin(async move {
+        let params: OrchWorkerStopParams = parse(params).map_err(|code| {
+            let message = format!("invalid params: {code:?}");
+            detailed_error(code, message)
+        })?;
+        if params.request_id.trim().is_empty() {
+            return Err(detailed_error(
+                ErrorCode::InvalidParams,
+                "request_id must not be empty",
+            ));
+        }
+        let state = ctx.state();
+        let result = crate::orchestration::workers::stop_dispatch_rpc(
+            state,
+            &params.dispatch_id,
+            &params.request_id,
+        )
+        .await;
+        flush_orch_updates(state).await;
+        match result {
+            Ok(dispatch) => to_value(OrchWorkerStopResult { dispatch }).map_err(|code| {
+                let message = code.as_str().to_string();
+                detailed_error(code, message)
+            }),
+            Err(error) => Err(RpcError {
+                code: error.code().rpc_code(),
+                message: error.message,
+                data: *error.code,
+            }),
+        }
+    })
 }
 
 fn not_implemented(_ctx: Arc<HostContext>, _params: Value) -> DetailedFuture {
@@ -101,11 +137,19 @@ async fn worker_retry_inner(ctx: Arc<HostContext>, params: Value) -> Result<Valu
         isolation: None,
     };
     let outcome = lifecycle::retry_dispatch(store, &request, now).map_err(lifecycle_error)?;
-    // A replayed receipt changed nothing; skip the run touch so no extra
-    // `orch/update` is emitted for an idempotent retry.
+    // A replayed receipt changed nothing; skip the run touch and worker launch
+    // so no extra `orch/update` is emitted for an idempotent retry.
     if !outcome.replayed {
         let _ =
             store.with_conn(|conn| touch_orch_run_row(conn, &outcome.result.dispatch.run_id, now));
+        let parent = outcome
+            .result
+            .dispatch
+            .retry_of
+            .as_ref()
+            .and_then(|previous| state.orchestration_workers.parent_of(previous));
+        crate::orchestration::workers::launch(state, outcome.result.dispatch.id.clone(), parent)
+            .await;
     }
     flush_orch_updates(state).await;
     to_value(OrchWorkerRetryResult {

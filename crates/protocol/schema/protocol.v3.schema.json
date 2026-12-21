@@ -7306,6 +7306,13 @@
           "default": false,
           "description": "Cờ bật orchestration (DES-ORCH-011): mặc định `false` cho tới hết đợt C;\nkhi tắt, chế độ Điều phối và tool `orch_*` không khả dụng.",
           "type": "boolean"
+        },
+        "max_depth": {
+          "default": 2,
+          "description": "Độ sâu lồng tối đa của worker orchestration: coordinator là độ sâu 0,\nworker do coordinator giao là 1, worker phụ là 2 (mặc định 2).",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
         }
       },
       "type": "object"

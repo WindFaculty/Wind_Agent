@@ -21,9 +21,11 @@ use serde::Serialize;
 use serde::de::DeserializeOwned;
 use serde_json::{Value, json};
 use windagent_agent::orchestration::{
-    OrchCaller, OrchGateAction, OrchGateParams, OrchPlanOutcome, OrchPlanParams,
-    OrchPlanTaskOutcome, OrchReplyParams, OrchRetryParams, OrchStartOutcome, OrchStartParams,
-    OrchStatusParams, OrchStopParams, OrchestrationService,
+    OrchAskOutcome, OrchAskParams, OrchCaller, OrchDoneParams, OrchGateAction, OrchGateParams,
+    OrchNoteParams, OrchPlanOutcome, OrchPlanParams, OrchPlanTaskOutcome, OrchReplyParams,
+    OrchRetryParams, OrchStartOutcome, OrchStartParams, OrchStatusParams, OrchStopParams,
+    OrchWorkerCaller, OrchWorkerDoneOutcome, OrchestrationService, OrchestrationWorkerContext,
+    OrchestrationWorkerService,
 };
 use windagent_protocol::v3::{
     ErrorCode, ModelId, ModelRef, OrchDispatch, OrchDispatchId, OrchGate, OrchGateId, OrchMessage,
@@ -297,25 +299,23 @@ pub(crate) fn plan_in_store(
     })
 }
 
-/// `orch_start` core: creates a `pending` dispatch + `starting` worker for a
-/// `ready` task of the session's Run (no worker process is launched in PH07).
-pub(crate) fn start_in_store(
-    store: &SchedulerStore,
-    session_id: &SessionId,
-    params: OrchStartParams,
-    now: SafeU64,
-) -> Result<OrchStartOutcome, String> {
-    let agent = params.agent.trim();
+/// Validates `orch_start` worker fields (shared by coordinator and worker
+/// callers at depth < `max_depth`).
+fn worker_spec_from_params(agent: &str, params: &OrchStartParams) -> Result<WorkerSpec, String> {
+    let agent = agent.trim();
     if agent.is_empty() {
         return Err("invalid_params: agent must not be empty".to_string());
+    }
+    if agent != "internal" {
+        return Err(format!(
+            "invalid_params: agent {agent} chưa hỗ trợ tới PH13; PH08 chỉ chạy worker nội bộ \"internal\""
+        ));
     }
     let model_ref = match params.model_ref.as_deref() {
         Some(raw) => Some(parse_model_ref(raw)?),
         None => None,
     };
-    let task_id = OrchTaskId::from(params.task_id.clone());
-    let task = load_owned_task(store, session_id, &task_id)?;
-    let worker = WorkerSpec {
+    Ok(WorkerSpec {
         agent: agent.to_string(),
         model_ref,
         effort: params
@@ -331,9 +331,63 @@ pub(crate) fn start_in_store(
             .map(str::trim)
             .filter(|worktree| !worktree.is_empty())
             .map(str::to_string),
-    };
+    })
+}
+
+/// `orch_start` core: creates a `pending` dispatch + `starting` worker for a
+/// `ready` task of the session's Run. Coordinator dispatches start at depth 1
+/// (DES-ORCH-012); `max_depth == 0` disables workers, and PH08 only launches
+/// internal workers (external agents land in PH13).
+pub(crate) fn start_in_store(
+    store: &SchedulerStore,
+    session_id: &SessionId,
+    params: OrchStartParams,
+    now: SafeU64,
+    max_depth: u32,
+) -> Result<OrchStartOutcome, String> {
+    if max_depth == 0 {
+        return Err("invalid_params: max_depth is 0; no workers can be started".to_string());
+    }
+    let worker = worker_spec_from_params(&params.agent, &params)?;
+    let task_id = OrchTaskId::from(params.task_id.clone());
+    let task = load_owned_task(store, session_id, &task_id)?;
     let dispatch =
-        commands::start_dispatch(store, &task.id, worker, 0, now).map_err(lifecycle_error)?;
+        commands::start_dispatch(store, &task.id, worker, 1, now).map_err(lifecycle_error)?;
+    Ok(OrchStartOutcome {
+        dispatch_id: dispatch.id,
+        task_id: dispatch.task_id,
+        state: dispatch.state,
+    })
+}
+
+/// `orch_start` from a worker session: creates a helper dispatch for a `ready`
+/// task of the same Run at `depth + 1`, refusing when the caller is already at
+/// `max_depth` (`depth >= max_depth`).
+pub(crate) fn start_helper_in_store(
+    store: &SchedulerStore,
+    worker: &OrchestrationWorkerContext,
+    params: OrchStartParams,
+    now: SafeU64,
+    max_depth: u32,
+) -> Result<OrchStartOutcome, String> {
+    if worker.depth >= max_depth {
+        return Err(format!(
+            "invalid_params: worker at depth {} cannot start helper workers (max_depth {max_depth})",
+            worker.depth
+        ));
+    }
+    let spec = worker_spec_from_params(&params.agent, &params)?;
+    let task_id = OrchTaskId::from(params.task_id.clone());
+    let task = store
+        .get_orch_task(&task_id)
+        .map_err(store_error)?
+        .ok_or_else(|| format!("not_found: task {task_id} not found"))?;
+    if task.run_id != worker.run_id {
+        return Err("policy_denied: task belongs to another run".to_string());
+    }
+    let depth = u64::from(worker.depth).saturating_add(1);
+    let dispatch =
+        commands::start_dispatch(store, &task.id, spec, depth, now).map_err(lifecycle_error)?;
     Ok(OrchStartOutcome {
         dispatch_id: dispatch.id,
         task_id: dispatch.task_id,
@@ -650,16 +704,38 @@ impl OrchestrationService for HostOrchestrationService {
     ) -> BoxFuture<'a, Result<OrchStartOutcome, String>> {
         Box::pin(async move {
             let state = self.enabled_state()?;
-            let outcome = start_in_store(
-                state.scheduler.store(),
-                &caller.session_id,
-                params,
-                now_safe(),
-            );
-            if outcome.is_ok() {
-                flush_orch_updates(&state).await;
-            }
-            outcome
+            let max_depth = state
+                .settings_snapshot()
+                .effective_orchestration_max_depth();
+            let now = now_safe();
+            let caller_worker = state
+                .session(&caller.session_id)
+                .and_then(|actor| actor.session.worker_context().ok().flatten());
+            let (outcome, parent) = match caller_worker {
+                Some(worker) => (
+                    start_helper_in_store(
+                        state.scheduler.store(),
+                        &worker,
+                        params,
+                        now,
+                        max_depth,
+                    )?,
+                    Some(worker.dispatch_id),
+                ),
+                None => (
+                    start_in_store(
+                        state.scheduler.store(),
+                        &caller.session_id,
+                        params,
+                        now,
+                        max_depth,
+                    )?,
+                    None,
+                ),
+            };
+            super::workers::launch(&state, outcome.dispatch_id.clone(), parent).await;
+            flush_orch_updates(&state).await;
+            Ok(outcome)
         })
     }
 
@@ -727,17 +803,19 @@ impl OrchestrationService for HostOrchestrationService {
             let breaker_threshold = state
                 .settings_snapshot()
                 .effective_circuit_breaker_failures();
-            let outcome = stop_in_store(
+            let now = now_safe();
+            let dispatch = stop_in_store(
                 state.scheduler.store(),
                 &caller.session_id,
                 caller.tool_call_id.as_str(),
                 params,
-                now_safe(),
+                now,
                 breaker_threshold,
-            );
-            if outcome.is_ok() {
-                flush_orch_updates(&state).await;
-            }
+            )?;
+            let outcome = super::workers::finish_stop(&state, dispatch, now, breaker_threshold)
+                .await
+                .map_err(|error| error.to_string());
+            flush_orch_updates(&state).await;
             outcome
         })
     }
@@ -749,17 +827,57 @@ impl OrchestrationService for HostOrchestrationService {
     ) -> BoxFuture<'a, Result<OrchDispatch, String>> {
         Box::pin(async move {
             let state = self.enabled_state()?;
-            let outcome = retry_in_store(
+            let dispatch = retry_in_store(
                 state.scheduler.store(),
                 &caller.session_id,
                 caller.tool_call_id.as_str(),
                 params,
                 now_safe(),
-            );
-            if outcome.is_ok() {
-                flush_orch_updates(&state).await;
-            }
-            outcome
+            )?;
+            let parent = dispatch
+                .retry_of
+                .as_ref()
+                .and_then(|previous| state.orchestration_workers.parent_of(previous));
+            super::workers::launch(&state, dispatch.id.clone(), parent).await;
+            flush_orch_updates(&state).await;
+            Ok(dispatch)
+        })
+    }
+}
+
+impl OrchestrationWorkerService for HostOrchestrationService {
+    fn ask<'a>(
+        &'a self,
+        caller: OrchWorkerCaller,
+        params: OrchAskParams,
+    ) -> BoxFuture<'a, Result<OrchAskOutcome, String>> {
+        Box::pin(async move {
+            // A running worker finishes normally even if the flag was toggled
+            // off mid-run (PH10/PH11 handle mass stops).
+            let state = self.state()?;
+            super::workers::worker_ask(&state, &caller, params).await
+        })
+    }
+
+    fn note<'a>(
+        &'a self,
+        caller: OrchWorkerCaller,
+        params: OrchNoteParams,
+    ) -> BoxFuture<'a, Result<OrchTask, String>> {
+        Box::pin(async move {
+            let state = self.state()?;
+            super::workers::worker_note(&state, &caller, params).await
+        })
+    }
+
+    fn done<'a>(
+        &'a self,
+        caller: OrchWorkerCaller,
+        params: OrchDoneParams,
+    ) -> BoxFuture<'a, Result<OrchWorkerDoneOutcome, String>> {
+        Box::pin(async move {
+            let state = self.state()?;
+            super::workers::worker_done(&state, &caller, params).await
         })
     }
 }
@@ -1014,8 +1132,14 @@ mod tests {
         let ready_id = outcome.tasks[0].id.as_str().to_string();
         let pending_id = outcome.tasks[1].id.as_str().to_string();
 
-        let denied = start_in_store(&store, &other, start_params(&ready_id), SafeU64::new(1_100))
-            .unwrap_err();
+        let denied = start_in_store(
+            &store,
+            &other,
+            start_params(&ready_id),
+            SafeU64::new(1_100),
+            2,
+        )
+        .unwrap_err();
         assert!(denied.starts_with("policy_denied:"), "{denied}");
 
         let not_ready = start_in_store(
@@ -1023,6 +1147,7 @@ mod tests {
             &owner,
             start_params(&pending_id),
             SafeU64::new(1_100),
+            2,
         )
         .unwrap_err();
         assert!(not_ready.starts_with("lifecycle_conflict:"), "{not_ready}");
@@ -1032,6 +1157,7 @@ mod tests {
             &owner,
             start_params("task_missing"),
             SafeU64::new(1_100),
+            2,
         )
         .unwrap_err();
         assert!(missing.starts_with("not_found:"), "{missing}");
@@ -1044,15 +1170,32 @@ mod tests {
                 ..start_params(&ready_id)
             },
             SafeU64::new(1_100),
+            2,
         )
         .unwrap_err();
         assert!(bad_model.starts_with("invalid_params:"), "{bad_model}");
+
+        let unsupported = start_in_store(
+            &store,
+            &owner,
+            OrchStartParams {
+                agent: "codex".to_string(),
+                ..start_params(&ready_id)
+            },
+            SafeU64::new(1_150),
+            2,
+        )
+        .unwrap_err();
+        assert!(
+            unsupported.starts_with("invalid_params:") && unsupported.contains("PH13"),
+            "{unsupported}"
+        );
 
         let started = start_in_store(
             &store,
             &owner,
             OrchStartParams {
-                agent: "codex".to_string(),
+                agent: "internal".to_string(),
                 model_ref: Some("openai/gpt-5".to_string()),
                 effort: Some("high".to_string()),
                 isolation: OrchIsolation::Worktree,
@@ -1060,6 +1203,7 @@ mod tests {
                 ..start_params(&ready_id)
             },
             SafeU64::new(1_200),
+            2,
         )
         .unwrap();
         assert_eq!(started.state, OrchDispatchState::Pending);
@@ -1070,7 +1214,7 @@ mod tests {
             .unwrap();
         assert_eq!(dispatch.state, OrchDispatchState::Pending);
         assert_eq!(dispatch.worker.state, OrchWorkerState::Starting);
-        assert_eq!(dispatch.worker.agent, "codex");
+        assert_eq!(dispatch.worker.agent, "internal");
         assert_eq!(
             dispatch.worker.model_ref,
             Some(ModelRef {
@@ -1081,14 +1225,20 @@ mod tests {
         assert_eq!(dispatch.worker.effort.as_deref(), Some("high"));
         assert_eq!(dispatch.worker.isolation, OrchIsolation::Worktree);
         assert_eq!(dispatch.worker.worktree_id.as_deref(), Some("wt-1"));
-        assert_eq!(dispatch.depth, SafeU64::new(0));
+        assert_eq!(dispatch.depth, SafeU64::new(1));
         assert_eq!(dispatch.retry_of, None);
         let task = store.get_orch_task(&started.task_id).unwrap().unwrap();
         assert_eq!(task.state, OrchTaskState::Dispatched);
 
         // Starting the same task again conflicts.
-        let again = start_in_store(&store, &owner, start_params(&ready_id), SafeU64::new(1_300))
-            .unwrap_err();
+        let again = start_in_store(
+            &store,
+            &owner,
+            start_params(&ready_id),
+            SafeU64::new(1_300),
+            2,
+        )
+        .unwrap_err();
         assert!(again.starts_with("lifecycle_conflict:"), "{again}");
     }
 
@@ -1104,6 +1254,7 @@ mod tests {
             &owner,
             start_params(outcome.tasks[0].id.as_str()),
             SafeU64::new(1_100),
+            2,
         )
         .unwrap();
         let dispatch = store
@@ -1404,6 +1555,7 @@ mod tests {
             &owner,
             start_params(task_id.as_str()),
             SafeU64::new(1_100),
+            2,
         )
         .unwrap();
         let dispatch_id = started.dispatch_id.as_str().to_string();
@@ -1539,6 +1691,7 @@ mod tests {
             &owner,
             start_params(task_id.as_str()),
             SafeU64::new(1_100),
+            2,
         )
         .unwrap();
         let stopped = stop_in_store(

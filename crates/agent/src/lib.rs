@@ -66,7 +66,10 @@ pub use memory::{
     update_entry,
 };
 pub use mode_gate::{mode_gate_allows, mode_gate_check};
-pub use orchestration::{ORCH_COORDINATOR_TOOL_NAMES, OrchCaller, OrchestrationService};
+pub use orchestration::{
+    ORCH_COORDINATOR_TOOL_NAMES, ORCH_WORKER_TOOL_NAMES, OrchCaller, OrchWorkerCaller,
+    OrchestrationService, OrchestrationWorkerService,
+};
 pub use permission::{
     BackgroundGuard, BackgroundOptions, BackgroundVerdict, PermissionBroker, SafetyGuard,
     SafetyOutcome, WaitOutcome,

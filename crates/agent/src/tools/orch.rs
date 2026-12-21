@@ -199,7 +199,23 @@ fn validate_retry(params: &OrchRetryParams) -> Result<(), String> {
     require_prefix(&params.dispatch_id, "disp_", "dispatch_id")
 }
 
-fn bound_service(ctx: &ToolContext) -> Result<Arc<dyn OrchestrationService>, String> {
+fn bound_service(
+    ctx: &ToolContext,
+    allow_worker: bool,
+) -> Result<Arc<dyn OrchestrationService>, String> {
+    if allow_worker && let Ok(Some(worker)) = ctx.session.worker_context() {
+        if !worker.can_start_helpers() {
+            return Err(
+                "invalid_params: worker đã ở độ sâu tối đa nên không thể mở thêm worker phụ."
+                    .to_string(),
+            );
+        }
+        return match ctx.session.orchestration_service() {
+            Ok(Some(service)) => Ok(service),
+            Ok(None) => Err("Công cụ orch_start chưa khả dụng trong phiên worker này.".to_string()),
+            Err(error) => Err(format!("internal: {error}")),
+        };
+    }
     let mode = ctx
         .session
         .mode()
@@ -258,7 +274,7 @@ macro_rules! orch_tool {
                     if let Err(error) = $validate(&params) {
                         return ToolOutcome::error(error);
                     }
-                    let service = match bound_service(ctx) {
+                    let service = match bound_service(ctx, $name == "orch_start") {
                         Ok(service) => service,
                         Err(error) => return ToolOutcome::error(error),
                     };

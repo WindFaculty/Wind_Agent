@@ -3501,6 +3501,11 @@ export interface OrchestrationSettings {
    * khi tắt, chế độ Điều phối và tool `orch_*` không khả dụng.
    */
   enabled?: boolean;
+  /**
+   * Độ sâu lồng tối đa của worker orchestration: coordinator là độ sâu 0,
+   * worker do coordinator giao là 1, worker phụ là 2 (mặc định 2).
+   */
+  max_depth?: number;
 }
 /**
  * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema

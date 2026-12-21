@@ -398,6 +398,9 @@ pub struct HostState {
     /// Change-log cursor and flush lock for `orch/update` notifications (PH14).
     pub orchestration_events: Arc<crate::orchestration::events::OrchestrationEvents>,
     pub background_executor: Arc<crate::scheduler::executor::BackgroundExecutor>,
+    /// In-memory executors of orchestration workers (PH08); empty right after
+    /// host startup (PH09 reconciles durable state against `live_executors`).
+    pub orchestration_workers: Arc<crate::orchestration::workers::WorkerPool>,
     pub supervisor: Arc<ProcessSupervisor>,
     pub hook_approvals: Arc<HookApprovalStore>,
     pub mcp_credentials: Arc<dyn crate::mcp::credentials::McpCredentialStore>,
@@ -675,6 +678,7 @@ impl HostState {
             scheduler: Arc::clone(&scheduler),
             orchestration_events,
             background_executor: Arc::clone(&background_executor),
+            orchestration_workers: Arc::new(crate::orchestration::workers::WorkerPool::new()),
             supervisor,
             hook_approvals,
             mcp_credentials,
