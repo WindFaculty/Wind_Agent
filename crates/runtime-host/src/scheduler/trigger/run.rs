@@ -13,7 +13,7 @@ use windagent_store::eventlog::now_ms;
 use super::store::{self, TriggerEventRow};
 use super::template::{self, RawEvent};
 use crate::actors::SessionActor;
-use crate::git::ai::{git_guard_paths, resolve_git_ai_model};
+use crate::git::ai::{apply_git_guard, resolve_git_ai_model};
 use crate::git::git_timeout_s;
 use crate::orchestration::commands::{self, WorkerSpec};
 use crate::orchestration::events::flush_orch_updates;
@@ -248,21 +248,13 @@ pub(crate) async fn create_run_with_spec(
             code.as_str()
         )
     })?;
-    let guard_paths = git_guard_paths(&root, timeout_s).await;
-    if let Ok(mut rules) = coordinator.session.rules() {
-        rules.git_guard = windagent_policy::GitGuard::HookFix;
-        rules.git_guard_paths = guard_paths;
-        for prefix in ["git commit", "git push"] {
-            if !rules
-                .deny_command_prefixes
-                .iter()
-                .any(|existing| existing.eq_ignore_ascii_case(prefix))
-            {
-                rules.deny_command_prefixes.push(prefix.to_string());
-            }
-        }
-        let _ = coordinator.session.set_rules(rules);
-    }
+    apply_git_guard(
+        &coordinator.session,
+        &root,
+        timeout_s,
+        windagent_policy::GitGuard::HookFix,
+    )
+    .await;
     let session_id = coordinator.session.id().clone();
     state.register_session(Arc::clone(&coordinator));
     coordinator.index_now().await;

@@ -530,6 +530,14 @@ pub(crate) fn evaluate_background(
     }
 }
 
+/// Company legacy runs (DES-ORCH-020): employee autonomy and declared ACP
+/// agents drive the same policy as the orchestration core guard.
+struct CompanyGuardPolicy {
+    autonomy: windagent_protocol::v3::AutonomyLevel,
+    acp_agents: Vec<String>,
+    task_id: String,
+}
+
 /// Host guard installed on background sessions.
 pub struct HostBackgroundGuard {
     state: Weak<HostState>,
@@ -537,6 +545,119 @@ pub struct HostBackgroundGuard {
     schedule_id: ScheduleId,
     ctx: GuardContext,
     approved_budget_identities: Vec<String>,
+    /// Present only for company runs: replaces host auto-mode judging with
+    /// the employee autonomy policy (G7 judge fail-closed, audit, human
+    /// fallback; hard denies and human-only asks stay untouched).
+    company: Option<CompanyGuardPolicy>,
+}
+
+impl HostBackgroundGuard {
+    /// Company run policy (DES-ORCH-020). Mirrors the core
+    /// `WorkerApprovalGuard::on_company_decision` decision for decision.
+    async fn on_company_decision(
+        &self,
+        session: &windagent_agent::Session,
+        action: &Action,
+        decision: &Decision,
+        args: &serde_json::Value,
+        tool: &str,
+        company: &CompanyGuardPolicy,
+    ) -> BackgroundVerdict {
+        let Some(state) = self.state.upgrade() else {
+            return BackgroundVerdict::Deny("internal: runtime host đã đóng".to_string());
+        };
+        let root = CanonicalPath::new(&session.workspace().display_root().to_string_lossy());
+        let ask = match crate::company_policy::company_pending_ask(
+            action,
+            decision,
+            &root,
+            args,
+            tool,
+            &self.ctx.mcp_servers,
+            &company.acp_agents,
+        ) {
+            Ok(Some(ask)) => ask,
+            Ok(None) => return BackgroundVerdict::Allow,
+            Err(reason) => return BackgroundVerdict::Deny(reason),
+        };
+        // A human approval from an earlier attempt is one-shot and wins over
+        // autonomy/judge.
+        if self.ctx.preapproved_keys.contains(&ask.pending.action_key) {
+            return BackgroundVerdict::AutoAllow;
+        }
+        let mut pending = ask.pending;
+        let coordinator_can_approve = state
+            .settings_snapshot()
+            .effective_coordinator_can_approve();
+        match crate::company_policy::autonomy_route(
+            company.autonomy,
+            &ask.scope,
+            coordinator_can_approve,
+        ) {
+            crate::company_policy::AutonomyRoute::HardDeny(reason) => {
+                BackgroundVerdict::Deny(reason)
+            }
+            crate::company_policy::AutonomyRoute::HumanOnly { reason, converted } => {
+                if converted {
+                    pending.reason = format!("{} ({reason})", pending.reason);
+                }
+                BackgroundVerdict::NeedsApproval(pending)
+            }
+            crate::company_policy::AutonomyRoute::Judge => {
+                let (judge_action, judge_request) = crate::company_policy::prepare_judge(
+                    session,
+                    action,
+                    &ask.effective_decision,
+                    args,
+                    tool,
+                );
+                let verdict =
+                    crate::safety::judge_worker_approval(&state, judge_request.as_ref()).await;
+                let allowed = verdict.kind == windagent_gateway::safety::VerdictKind::Allow
+                    && !verdict.fail_closed;
+                let note = if allowed {
+                    let base = crate::company_policy::AutoAllowAudit {
+                        run_id: self.run_id.as_str(),
+                        task_id: Some(company.task_id.as_str()),
+                        dispatch_id: None,
+                        schedule_id: Some(self.schedule_id.as_str()),
+                        session_id: session.id().as_str(),
+                        tool,
+                        action_key: &pending.action_key,
+                        category: pending.category,
+                        action_summary: &judge_action.summary,
+                        details: &pending.details,
+                    };
+                    if crate::company_policy::audit_company_auto_allow(
+                        &state,
+                        &base,
+                        company.autonomy,
+                        &verdict,
+                    )
+                    .await
+                    {
+                        state.log.log(
+                            "company_worker_auto_approved",
+                            json!({
+                                "run_id": self.run_id.as_str(),
+                                "schedule_id": self.schedule_id.as_str(),
+                                "task_id": company.task_id,
+                                "autonomy": crate::company_policy::autonomy_label(company.autonomy),
+                                "action_key": pending.action_key,
+                                "category": crate::company_policy::category_label(pending.category),
+                            }),
+                        );
+                        return BackgroundVerdict::AutoAllow;
+                    }
+                    "không ghi được kiểm toán tự duyệt".to_string()
+                } else {
+                    format!("G7 judge: {}", verdict.reason)
+                };
+                pending.reason = format!("{} ({note})", pending.reason);
+                BackgroundVerdict::NeedsApproval(pending)
+            }
+        }
+    }
 }
 
 impl windagent_agent::BackgroundGuard for HostBackgroundGuard {
@@ -549,6 +670,11 @@ impl windagent_agent::BackgroundGuard for HostBackgroundGuard {
         tool: &'a str,
     ) -> futures_util::future::BoxFuture<'a, BackgroundVerdict> {
         Box::pin(async move {
+            if let Some(company) = &self.company {
+                return self
+                    .on_company_decision(session, action, decision, args, tool, company)
+                    .await;
+            }
             match evaluate_background(action, decision, &self.ctx, Some(session), args, tool) {
                 InternalVerdict::Allow => BackgroundVerdict::Allow,
                 InternalVerdict::Deny(reason) => BackgroundVerdict::Deny(reason),
@@ -1247,6 +1373,19 @@ impl BackgroundExecutor {
             }
         };
         state.register_session(Arc::clone(&actor));
+        if company_attempt.is_some() {
+            // DES-ORCH-020: company runs use the employee autonomy policy
+            // (G7 judge fail-closed, human fallback) instead of host auto
+            // mode, and carry the company GitGuard (same rule set as HookFix).
+            actor.session.clear_safety_guard();
+            crate::git::ai::apply_git_guard(
+                &actor.session,
+                main_workspace.display_root(),
+                crate::git::git_timeout_s(&state),
+                windagent_policy::GitGuard::CompanyWorker,
+            )
+            .await;
+        }
         let session_id = actor.session.id().clone();
         if !state.scheduler.record_attempt_session(
             &run.id,
@@ -1301,6 +1440,11 @@ impl BackgroundExecutor {
                 ),
             },
             approved_budget_identities,
+            company: company_attempt.as_ref().map(|attempt| CompanyGuardPolicy {
+                autonomy: attempt.employee.autonomy,
+                acp_agents: attempt.employee.acp_agents.clone(),
+                task_id: attempt.task.id.as_str().to_string(),
+            }),
         });
         actor.session.set_background_options(BackgroundOptions {
             guard,
@@ -3183,6 +3327,7 @@ mod tests {
             schedule_id: ScheduleId::from("sched-1"),
             ctx: ctx(),
             approved_budget_identities: Vec::new(),
+            company: None,
         };
         let budget = budget_fixture();
         let verdict = windagent_agent::BackgroundGuard::on_budget_exhausted(

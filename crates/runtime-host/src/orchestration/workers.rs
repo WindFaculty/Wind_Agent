@@ -3082,7 +3082,11 @@ async fn run_worker_inner(
         main_workspace_id.clone(),
     );
     let guard = if let Some(profile) = &company_profile {
-        guard.with_company_policy(profile.mcp_servers.clone(), profile.acp_agents.clone())
+        guard.with_company_policy(
+            profile.mcp_servers.clone(),
+            profile.acp_agents.clone(),
+            profile.employee.autonomy,
+        )
     } else {
         guard
     };

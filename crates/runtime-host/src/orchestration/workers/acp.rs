@@ -464,7 +464,11 @@ pub(super) async fn run_external_worker(
         main_workspace_id,
     );
     let guard = if let Some(profile) = &company_profile {
-        guard.with_company_policy(profile.mcp_servers.clone(), profile.acp_agents.clone())
+        guard.with_company_policy(
+            profile.mcp_servers.clone(),
+            profile.acp_agents.clone(),
+            profile.employee.autonomy,
+        )
     } else {
         guard
     };

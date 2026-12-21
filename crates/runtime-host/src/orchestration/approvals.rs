@@ -24,8 +24,8 @@ use windagent_policy::{
 };
 use windagent_protocol::redaction::redact_secrets;
 use windagent_protocol::v3::{
-    ApprovalEntry, ApprovalsDecideParams, ApprovalsDecideResult, ErrorCode, MemoryScope,
-    OrchApprovalDecision, OrchDispatchId, OrchMessage, OrchMessageId, OrchMessageKind,
+    ApprovalEntry, ApprovalsDecideParams, ApprovalsDecideResult, AutonomyLevel, ErrorCode,
+    MemoryScope, OrchApprovalDecision, OrchDispatchId, OrchMessage, OrchMessageId, OrchMessageKind,
     OrchMessageReplyParams, OrchRunId, OrchTaskId, PermissionCategory, RunApprovalDecision, RunId,
     RunState, SafeU64, SessionId, WorkspaceId,
 };
@@ -313,52 +313,6 @@ fn scope_strings(scope: &ApprovalScope) -> Result<(&'static str, Option<String>)
 // Pending synthesis for auto-mode blocked actions
 // ---------------------------------------------------------------------------
 
-fn auto_block_details(action: &Action) -> Vec<String> {
-    match action {
-        Action::ReadFile { path, .. }
-        | Action::WriteFile { path, .. }
-        | Action::DeleteFile { path, .. } => vec![path.as_str().to_string()],
-        Action::RunCommand { command_line, .. } => vec![command_line.clone()],
-        Action::BrowserAction { target, .. } => vec![target.origin.clone()],
-        Action::WebFetch { url, .. }
-        | Action::BrowserOpen { url, .. }
-        | Action::BrowserDownload { url, .. } => vec![url.clone()],
-        Action::ExternalToolCall { server, tool, .. } => vec![format!("{server}/{tool}")],
-        Action::SpawnAgent {
-            kind: AgentKind::External(name),
-            ..
-        } => vec![name.clone()],
-        _ => Vec::new(),
-    }
-}
-
-fn auto_block_category(rule: windagent_policy::AutoDeny) -> PermissionCategory {
-    match rule.category {
-        "secret_read" => PermissionCategory::SecretFile,
-        "payment_submit" => PermissionCategory::BrowserSubmit,
-        _ => PermissionCategory::OutsideWorkspace,
-    }
-}
-
-fn auto_block_pending(
-    action: &Action,
-    rule: windagent_policy::AutoDeny,
-    root: &CanonicalPath,
-    args: &Value,
-    tool: &str,
-) -> windagent_protocol::v3::PendingApproval {
-    let details = auto_block_details(action);
-    pending_for_action(
-        auto_block_category(rule),
-        rule.reason,
-        &details,
-        action,
-        root,
-        args,
-        tool,
-    )
-}
-
 // ---------------------------------------------------------------------------
 // Worker guard
 // ---------------------------------------------------------------------------
@@ -379,9 +333,10 @@ pub struct WorkerApprovalGuard {
     company_mcp_servers: Option<Vec<String>>,
     /// PH22 company workers: employee ACP agent allowlist.
     company_acp_agents: Option<Vec<String>>,
-    /// PH22 company workers: no coordinator LLM exists, so every approval is
-    /// human-only.
-    company_human_only: bool,
+    /// Company workers: employee autonomy level (None = ordinary orchestration
+    /// worker, PH11 behaviour unchanged). Drives auto-approval through the G7
+    /// judge, human-only downgrades and audit (DES-ORCH-020).
+    company_autonomy: Option<AutonomyLevel>,
 }
 
 impl WorkerApprovalGuard {
@@ -401,23 +356,167 @@ impl WorkerApprovalGuard {
             workspace_id,
             company_mcp_servers: None,
             company_acp_agents: None,
-            company_human_only: false,
+            company_autonomy: None,
         }
     }
 
-    /// Applies the company employee allowlists and human-only approval scope
-    /// (PH22): out-of-profile MCP servers / ACP agents become approval asks
-    /// and no request is approvable by a coordinator.
+    /// Applies the company employee allowlists and autonomy (PH22 + Q7):
+    /// out-of-profile MCP servers / ACP agents become human-only asks, while
+    /// declared ones and Coordinator-scope asks follow the employee autonomy
+    /// (G7 judge fail-closed, audit, human fallback).
     #[must_use]
     pub fn with_company_policy(
         mut self,
         mcp_servers: Vec<String>,
         acp_agents: Vec<String>,
+        autonomy: AutonomyLevel,
     ) -> Self {
         self.company_mcp_servers = Some(mcp_servers);
         self.company_acp_agents = Some(acp_agents);
-        self.company_human_only = true;
+        self.company_autonomy = Some(autonomy);
         self
+    }
+
+    /// Company worker decision path (DES-ORCH-020): shared allowlist/scope
+    /// classification plus employee autonomy. Auto-approval always runs the
+    /// G7 judge (fail-closed) and is audited; judge block/error/disabled falls
+    /// back to a human decision with the judge reason on the approval.
+    #[allow(clippy::too_many_arguments)]
+    async fn on_company_decision(
+        &self,
+        state: &Arc<HostState>,
+        session: &Session,
+        action: &Action,
+        decision: &Decision,
+        args: &Value,
+        tool: &str,
+        autonomy: AutonomyLevel,
+    ) -> BackgroundVerdict {
+        let root = CanonicalPath::new(&session.workspace().display_root().to_string_lossy());
+        let mcp = self.company_mcp_servers.as_deref().unwrap_or(&[]);
+        let acp = self.company_acp_agents.as_deref().unwrap_or(&[]);
+        let ask = match crate::company_policy::company_pending_ask(
+            action, decision, &root, args, tool, mcp, acp,
+        ) {
+            Ok(Some(ask)) => ask,
+            Ok(None) => return BackgroundVerdict::Allow,
+            Err(reason) => return BackgroundVerdict::Deny(reason),
+        };
+        let store = state.scheduler.store();
+        let now = now_safe();
+        match store.with_conn(|conn| {
+            consume_allowed_orch_approval(
+                conn,
+                self.dispatch_id.as_str(),
+                &ask.pending.action_key,
+                now,
+            )
+        }) {
+            Ok(true) => return BackgroundVerdict::AutoAllow,
+            Ok(false) => {}
+            Err(error) => {
+                return BackgroundVerdict::Deny(format!(
+                    "Không kiểm tra được phê duyệt đã có: {error}"
+                ));
+            }
+        }
+        let mut pending = ask.pending;
+        let mut scope = ask.scope;
+        let coordinator_can_approve = state
+            .settings_snapshot()
+            .effective_coordinator_can_approve();
+        match crate::company_policy::autonomy_route(autonomy, &scope, coordinator_can_approve) {
+            crate::company_policy::AutonomyRoute::HardDeny(reason) => {
+                return BackgroundVerdict::Deny(reason);
+            }
+            crate::company_policy::AutonomyRoute::HumanOnly { reason, converted } => {
+                if converted {
+                    pending.reason = format!("{} ({reason})", pending.reason);
+                }
+                scope = ApprovalScope::HumanOnly(reason);
+            }
+            crate::company_policy::AutonomyRoute::Judge => {
+                let (judge_action, judge_request) = crate::company_policy::prepare_judge(
+                    session,
+                    action,
+                    &ask.effective_decision,
+                    args,
+                    tool,
+                );
+                let verdict = judge_worker_approval(state, judge_request.as_ref()).await;
+                let judge_allowed = verdict.kind == VerdictKind::Allow && !verdict.fail_closed;
+                let note = if judge_allowed {
+                    let base = crate::company_policy::AutoAllowAudit {
+                        run_id: self.run_id.as_str(),
+                        task_id: Some(self.task_id.as_str()),
+                        dispatch_id: Some(self.dispatch_id.as_str()),
+                        schedule_id: None,
+                        session_id: session.id().as_str(),
+                        tool,
+                        action_key: &pending.action_key,
+                        category: pending.category,
+                        action_summary: &judge_action.summary,
+                        details: &pending.details,
+                    };
+                    if crate::company_policy::audit_company_auto_allow(
+                        state, &base, autonomy, &verdict,
+                    )
+                    .await
+                    {
+                        state.log.log(
+                            "company_worker_auto_approved",
+                            json!({
+                                "run_id": self.run_id.as_str(),
+                                "task_id": self.task_id.as_str(),
+                                "dispatch_id": self.dispatch_id.as_str(),
+                                "autonomy": crate::company_policy::autonomy_label(autonomy),
+                                "action_key": pending.action_key,
+                                "category": crate::company_policy::category_label(pending.category),
+                            }),
+                        );
+                        return BackgroundVerdict::AutoAllow;
+                    }
+                    "không ghi được kiểm toán tự duyệt".to_string()
+                } else {
+                    format!("G7 judge: {}", verdict.reason)
+                };
+                pending.reason = format!("{} ({note})", pending.reason);
+                scope = ApprovalScope::HumanOnly(note);
+            }
+        }
+        match ensure_approval(
+            state,
+            session,
+            &self.run_id,
+            &self.task_id,
+            &self.dispatch_id,
+            Some(self.workspace_id.clone()),
+            action,
+            &ask.effective_decision,
+            &pending,
+            &scope,
+            &root,
+            args,
+            tool,
+            now,
+        )
+        .await
+        {
+            Ok(()) => BackgroundVerdict::NeedsApproval(pending),
+            Err(error) => {
+                state.log.log(
+                    "orch_worker_policy_denied",
+                    json!({
+                        "dispatch_id": self.dispatch_id.as_str(),
+                        "reason": error.message,
+                    }),
+                );
+                BackgroundVerdict::Deny(format!(
+                    "Không tạo được yêu cầu phê duyệt: {}",
+                    error.message
+                ))
+            }
+        }
     }
 }
 
@@ -457,6 +556,11 @@ impl BackgroundGuard for WorkerApprovalGuard {
             let Some(state) = self.state.upgrade() else {
                 return BackgroundVerdict::Deny("internal: runtime host đã đóng".to_string());
             };
+            if let Some(autonomy) = self.company_autonomy {
+                return self
+                    .on_company_decision(&state, session, action, decision, args, tool, autonomy)
+                    .await;
+            }
             // PH22 company allowlists: out-of-profile MCP/ACP use becomes an
             // approval ask instead of silently running.
             let company_ask = match decision {
@@ -517,12 +621,6 @@ impl BackgroundGuard for WorkerApprovalGuard {
                     if let ApprovalScope::HardDeny(reason) = &scope {
                         return BackgroundVerdict::Deny(reason.clone());
                     }
-                    let scope =
-                        if self.company_human_only && matches!(scope, ApprovalScope::Coordinator) {
-                            ApprovalScope::HumanOnly("company run: chỉ người duyệt".to_string())
-                        } else {
-                            scope
-                        };
                     let pending =
                         pending_for_action(*category, reason, details, action, &root, args, tool);
                     (pending, scope)
@@ -533,7 +631,8 @@ impl BackgroundGuard for WorkerApprovalGuard {
                     };
                     let scope =
                         ApprovalScope::HumanOnly(format!("auto mode block: {}", rule.category));
-                    let pending = auto_block_pending(action, rule, &root, args, tool);
+                    let pending =
+                        crate::company_policy::auto_block_pending(action, rule, &root, args, tool);
                     (pending, scope)
                 }
                 Decision::Deny { .. } => unreachable!("handled above"),
@@ -809,23 +908,6 @@ pub(crate) struct ReplyContext {
     pub(crate) payload_hash: String,
 }
 
-fn judge_audit_value(verdict: &SafetyVerdict) -> Value {
-    json!({
-        "verdict": match verdict.kind {
-            VerdictKind::Allow => "allow",
-            VerdictKind::Block => "block",
-        },
-        "category": verdict.category,
-        "reason": verdict.reason,
-        "backend": verdict.backend,
-        "model": verdict.model,
-        "prompt_version": verdict.prompt_version,
-        "latency_ms": verdict.latency_ms,
-        "fail_closed": verdict.fail_closed,
-        "p_block": verdict.p_block,
-    })
-}
-
 fn build_answer_body(
     row: &OrchApprovalRow,
     outcome: &ApprovalOutcome,
@@ -883,7 +965,7 @@ async fn append_audit(
         "reason": outcome.reason(),
     });
     if let Some(verdict) = outcome.judge() {
-        data["judge"] = judge_audit_value(verdict);
+        data["judge"] = crate::company_policy::judge_audit_value(verdict);
     }
     state
         .audit
@@ -974,9 +1056,9 @@ pub(crate) async fn resolve_approval(
         ApprovalOutcome::Deny { .. } => "denied",
     };
     let reason = outcome.reason().to_string();
-    let judge_json = outcome
-        .judge()
-        .and_then(|verdict| serde_json::to_string(&judge_audit_value(verdict)).ok());
+    let judge_json = outcome.judge().and_then(|verdict| {
+        serde_json::to_string(&crate::company_policy::judge_audit_value(verdict)).ok()
+    });
     let answer = store.with_conn(|conn| {
         let tx = conn.unchecked_transaction()?;
         if !finalize_orch_approval(

@@ -595,6 +595,32 @@ fn resolve_git_path(root: &Path, raw: &str) -> PathBuf {
     }
 }
 
+/// Applies a session-scoped Git guard rule set (`HookFix` for PH19 AI Git
+/// sessions, `CompanyWorker` for company workers) plus the explicit
+/// `git commit` / `git push` deny prefixes (same rules as TASK-ORCH-019).
+pub(crate) async fn apply_git_guard(
+    session: &windagent_agent::Session,
+    root: &Path,
+    timeout_s: u64,
+    guard: GitGuard,
+) {
+    let guard_paths = git_guard_paths(root, timeout_s).await;
+    if let Ok(mut rules) = session.rules() {
+        rules.git_guard = guard;
+        rules.git_guard_paths = guard_paths;
+        for prefix in ["git commit", "git push"] {
+            if !rules
+                .deny_command_prefixes
+                .iter()
+                .any(|existing| existing.eq_ignore_ascii_case(prefix))
+            {
+                rules.deny_command_prefixes.push(prefix.to_string());
+            }
+        }
+        let _ = session.set_rules(rules);
+    }
+}
+
 /// Computes the paths that write/edit/delete tools must never modify in a
 /// `HookFix`/`ConflictResolve` session: the workspace `.git` (plus the actual
 /// git dir/common dir for linked worktrees), `.husky`, the effective

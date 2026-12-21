@@ -187,14 +187,44 @@ fn short_flag_cluster_has_n(flag: &str) -> bool {
         && flag[1..].chars().any(|ch| ch == 'n')
 }
 
+#[derive(Clone, Copy)]
+struct HookFixLabel {
+    actor: &'static str,
+    policy: &'static str,
+}
+
+const HOOK_FIX_LABEL: HookFixLabel = HookFixLabel {
+    actor: "Phiên sửa hook",
+    policy: "chính sách PH19",
+};
+
+const COMPANY_WORKER_LABEL: HookFixLabel = HookFixLabel {
+    actor: "Worker công ty",
+    policy: "chính sách worker công ty",
+};
+
 fn hook_fix_violation(command_line: &str, shell: Shell) -> Option<String> {
+    hook_fix_violation_labeled(command_line, shell, HOOK_FIX_LABEL)
+}
+
+fn company_worker_violation(command_line: &str, shell: Shell) -> Option<String> {
+    hook_fix_violation_labeled(command_line, shell, COMPANY_WORKER_LABEL)
+}
+
+fn hook_fix_violation_labeled(
+    command_line: &str,
+    shell: Shell,
+    label: HookFixLabel,
+) -> Option<String> {
+    let actor = label.actor;
+    let policy = label.policy;
     for parsed in parsed_commands(command_line, shell) {
         let Some(invocation) = parse_git_invocation(&parsed.words, shell) else {
             continue;
         };
         if let Some(prefix_hit) = hook_env_override(&parsed.prefix) {
             return Some(format!(
-                "Phiên sửa hook không được dùng biến môi trường `{prefix_hit}` để bỏ qua hoặc đổi hook (chính sách PH19)."
+                "{actor} không được dùng biến môi trường `{prefix_hit}` để bỏ qua hoặc đổi hook ({policy})."
             ));
         }
         if invocation
@@ -202,16 +232,14 @@ fn hook_fix_violation(command_line: &str, shell: Shell) -> Option<String> {
             .iter()
             .any(|entry| config_key_is_hooks_path(entry))
         {
-            return Some(
-                "Phiên sửa hook không được đổi core.hooksPath (chính sách PH19).".to_string(),
-            );
+            return Some(format!("{actor} không được đổi core.hooksPath ({policy})."));
         }
         let Some(subcommand) = invocation.subcommand.as_deref() else {
             continue;
         };
         if HOOK_FIX_DENIED_SUBCOMMANDS.contains(&subcommand) {
             return Some(format!(
-                "Phiên sửa hook không được chạy `git {subcommand}` (chính sách PH19: không bỏ qua hook, không commit, không push)."
+                "{actor} không được chạy `git {subcommand}` ({policy}: không bỏ qua hook, không commit, không push)."
             ));
         }
         if invocation
@@ -219,9 +247,7 @@ fn hook_fix_violation(command_line: &str, shell: Shell) -> Option<String> {
             .iter()
             .any(|arg| arg.eq_ignore_ascii_case("--no-verify"))
         {
-            return Some(
-                "Phiên sửa hook không được dùng --no-verify (chính sách PH19).".to_string(),
-            );
+            return Some(format!("{actor} không được dùng --no-verify ({policy})."));
         }
         if subcommand == "commit"
             && invocation
@@ -229,10 +255,9 @@ fn hook_fix_violation(command_line: &str, shell: Shell) -> Option<String> {
                 .iter()
                 .any(|arg| arg == "-n" || short_flag_cluster_has_n(arg))
         {
-            return Some(
-                "Phiên sửa hook không được dùng cờ -n của git để bỏ qua hook (chính sách PH19)."
-                    .to_string(),
-            );
+            return Some(format!(
+                "{actor} không được dùng cờ -n của git để bỏ qua hook ({policy})."
+            ));
         }
     }
     None
@@ -267,6 +292,7 @@ pub fn git_guard_violation(command_line: &str, shell: Shell, guard: GitGuard) ->
     match guard {
         GitGuard::None => None,
         GitGuard::HookFix => hook_fix_violation(command_line, shell),
+        GitGuard::CompanyWorker => company_worker_violation(command_line, shell),
         GitGuard::ConflictResolve => conflict_resolve_violation(command_line, shell),
     }
 }
@@ -315,6 +341,7 @@ pub fn git_guard_path_blocked(path: &str, forbidden_paths: &[String]) -> bool {
 fn guard_name(guard: GitGuard) -> &'static str {
     match guard {
         GitGuard::HookFix => "Phiên sửa hook",
+        GitGuard::CompanyWorker => "Worker công ty",
         GitGuard::ConflictResolve => "Phiên giải xung đột",
         GitGuard::None => "Phiên Git AI",
     }
@@ -652,7 +679,11 @@ mod tests {
 
     #[test]
     fn file_tools_cannot_write_or_delete_git_hooks_husky_or_hooks_path() {
-        for guard in [GitGuard::HookFix, GitGuard::ConflictResolve] {
+        for guard in [
+            GitGuard::HookFix,
+            GitGuard::CompanyWorker,
+            GitGuard::ConflictResolve,
+        ] {
             let rules = guarded_rules(guard);
             for path in [
                 r"C:\repo\.git\hooks\pre-commit",
@@ -716,6 +747,48 @@ mod tests {
         ] {
             let decision = crate::decision::evaluate(&run_action(command), &rules);
             assert!(!is_hook_path_deny(&decision), "{command}: {decision:?}");
+        }
+    }
+
+    #[test]
+    fn company_worker_reuses_hook_fix_rules_with_company_wording() {
+        for command in [
+            "git commit -m x",
+            "git push",
+            "git reset --hard",
+            "git checkout .",
+            "git config core.hooksPath x",
+            "HUSKY=0 git commit -m x",
+            "git commit --no-verify -m x",
+        ] {
+            for guard in [GitGuard::HookFix, GitGuard::CompanyWorker] {
+                assert!(
+                    git_guard_violation(command, Shell::Bash, guard).is_some(),
+                    "{guard:?}: {command}"
+                );
+            }
+        }
+        for command in ["git add a.txt", "git status", "git diff --cached"] {
+            assert!(
+                git_guard_violation(command, Shell::Bash, GitGuard::CompanyWorker).is_none(),
+                "{command}"
+            );
+        }
+        let company = git_guard_violation("git push", Shell::Bash, GitGuard::CompanyWorker)
+            .expect("company worker git push denied");
+        assert!(company.contains("Worker công ty"), "{company}");
+        assert!(!company.contains("Phiên sửa hook"), "{company}");
+        let hook = git_guard_violation("git push", Shell::Bash, GitGuard::HookFix)
+            .expect("hook fix git push denied");
+        assert!(hook.contains("Phiên sửa hook"), "{hook}");
+        // The protected path rules apply to CompanyWorker with its wording.
+        let rules = guarded_rules(GitGuard::CompanyWorker);
+        let decision = crate::decision::evaluate(&write_action(r"C:\repo\.git\config"), &rules);
+        match decision {
+            crate::decision::Decision::Deny { reason } => {
+                assert!(reason.contains("Worker công ty"), "{reason}");
+            }
+            other => panic!("expected deny, got {other:?}"),
         }
     }
 }

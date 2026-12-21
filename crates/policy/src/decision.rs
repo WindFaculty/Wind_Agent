@@ -29,6 +29,9 @@ pub enum GitGuard {
     None,
     /// Hook-fix sessions: no hook bypass, no commit/push, no destructive cleanup.
     HookFix,
+    /// Company workers: same rule set as [`GitGuard::HookFix`] (no hook bypass,
+    /// no commit/push, no protected hook path writes) with company wording.
+    CompanyWorker,
     /// Conflict-resolution sessions: inspect and `git add`/`git rm` only; the
     /// user clicks Continue themselves.
     ConflictResolve,

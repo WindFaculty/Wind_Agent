@@ -102,6 +102,7 @@ pub(crate) async fn ensure_company_coordinators(state: &Arc<HostState>) -> Resul
             .ensure_workspace(&workspace_id)
             .await
             .map_err(|code| format!("{}: cannot open company workspace", code.as_str()))?;
+        let workspace_root = workspace_actor.workspace.display_root().to_path_buf();
         let actor = SessionActor::create(
             Arc::clone(state),
             workspace_actor,
@@ -116,6 +117,16 @@ pub(crate) async fn ensure_company_coordinators(state: &Arc<HostState>) -> Resul
                 code.as_str()
             )
         })?;
+        // Company workers never commit/push or touch git hooks themselves
+        // (changes go through the review gate/ChangeSet): the coordinator
+        // carries the HookFix rule set and every worker inherits its rules.
+        crate::git::ai::apply_git_guard(
+            &actor.session,
+            &workspace_root,
+            crate::git::git_timeout_s(state),
+            windagent_policy::GitGuard::CompanyWorker,
+        )
+        .await;
         let session_id = actor.session.id().clone();
         state.register_session(Arc::clone(&actor));
         state
