@@ -636,9 +636,33 @@ fn write_manifest(worktree_path: &Path, manifest: &WorktreeManifest) -> Result<(
     })
 }
 
+/// Reads the manifest strictly: `Ok(None)` when the file does not exist,
+/// `Err` when it exists but cannot be read or parsed (FIX-3: a corrupt
+/// manifest must stop removal instead of skipping the unlink step).
+fn read_manifest_strict(worktree_path: &Path) -> Result<Option<WorktreeManifest>, String> {
+    let path = manifest_path(worktree_path);
+    let text = match std::fs::read_to_string(&path) {
+        Ok(text) => text,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+        Err(error) => {
+            return Err(format!(
+                "Không đọc được tệp trạng thái worktree {}: {error}",
+                path.display()
+            ));
+        }
+    };
+    serde_json::from_str::<WorktreeManifest>(&text)
+        .map(Some)
+        .map_err(|error| {
+            format!(
+                "Tệp trạng thái worktree {} bị hỏng: {error}",
+                path.display()
+            )
+        })
+}
+
 pub(crate) fn read_manifest(worktree_path: &Path) -> Option<WorktreeManifest> {
-    let text = std::fs::read_to_string(manifest_path(worktree_path)).ok()?;
-    serde_json::from_str::<WorktreeManifest>(&text).ok()
+    read_manifest_strict(worktree_path).ok().flatten()
 }
 
 /// Thông tin worktree đọc lại từ tệp trạng thái (cho `open_existing_worktree`).
@@ -708,7 +732,16 @@ fn create_dir_link(link: &Path, target: &Path) -> Result<(), String> {
     }
 
     std::fs::create_dir(link).map_err(|error| error.to_string())?;
-    let wide: Vec<u16> = link
+    // `canonicalize` returns the verbatim `\\?\` path, so CreateFileW works
+    // for worktree/profile paths longer than MAX_PATH (FIX-3).
+    let wide_path = match std::fs::canonicalize(link) {
+        Ok(path) => path,
+        Err(error) => {
+            let _ = std::fs::remove_dir(link);
+            return Err(format!("Không chuẩn hóa được đường dẫn liên kết: {error}"));
+        }
+    };
+    let wide: Vec<u16> = wide_path
         .as_os_str()
         .encode_wide()
         .chain(std::iter::once(0))
@@ -819,6 +852,18 @@ const MAX_COPY_DEPTH: u32 = 64;
 fn copy_entry(source: &Path, destination: &Path, depth: u32) -> Result<(), String> {
     if depth > MAX_COPY_DEPTH {
         return Err("cây sao chép quá sâu (có thể có vòng liên kết)".to_string());
+    }
+    let link_meta = std::fs::symlink_metadata(source).map_err(|error| error.to_string())?;
+    if is_link(&link_meta, source) {
+        let target = std::fs::metadata(source).map_err(|error| error.to_string())?;
+        if target.is_dir() {
+            // Never follow directory symlinks/junctions while copying: they
+            // could pull external trees in or loop (FIX-3).
+            return Err(format!(
+                "không sao chép thư mục liên kết (symlink/junction): {}",
+                source.display()
+            ));
+        }
     }
     let metadata = std::fs::metadata(source).map_err(|error| error.to_string())?;
     if metadata.is_dir() {
@@ -1182,7 +1227,7 @@ pub(crate) async fn apply_on_create(
 // ---------------------------------------------------------------------------
 
 fn unlink_manifest_links(worktree_root: &Path) -> Result<Vec<String>, String> {
-    let Some(manifest) = read_manifest(worktree_root) else {
+    let Some(manifest) = read_manifest_strict(worktree_root)? else {
         return Ok(Vec::new());
     };
     let mut removed = Vec::new();
@@ -1207,7 +1252,7 @@ fn unlink_manifest_links(worktree_root: &Path) -> Result<Vec<String>, String> {
 /// Archive lỗi chỉ ghi log cảnh báo; lỗi gỡ liên kết trả `Err` để bên gọi
 /// không xóa cây.
 pub(crate) async fn prepare_removal(state: &HostState, worktree_root: &Path) -> Result<(), String> {
-    let Some(manifest) = read_manifest(worktree_root) else {
+    let Some(manifest) = read_manifest_strict(worktree_root)? else {
         return Ok(());
     };
     let main_root = PathBuf::from(&manifest.main_root);
@@ -2075,5 +2120,137 @@ copy = [".env", "ghost2"]
             .await
             .expect("remove worktree");
         assert!(!created.path.exists());
+    }
+    #[cfg(windows)]
+    #[tokio::test]
+    async fn corrupt_manifest_stops_removal_and_keeps_worktree() {
+        let temp = tempfile::tempdir().expect("temp");
+        let repo = temp.path().join("repo");
+        std::fs::create_dir_all(&repo).expect("repo");
+        init_repo(
+            &repo,
+            &[
+                (".gitignore", "node_modules/\n"),
+                (WORKTREE_CONFIG_PATH, "shared = [\"node_modules\"]\n"),
+                ("node_modules/a.txt", "shared-content"),
+            ],
+        );
+        let state = open_state(temp.path());
+        let workspace = state.registry.open(&repo).expect("open workspace");
+        let created = create_worktree_from_head(
+            &state,
+            &workspace,
+            "wt-corrupt-manifest",
+            &CancellationToken::new(),
+        )
+        .await
+        .expect("create worktree");
+        let manifest_file = manifest_path(&created.path);
+        let good = std::fs::read_to_string(&manifest_file).expect("manifest");
+        std::fs::write(&manifest_file, "not-json").expect("corrupt manifest");
+
+        let error = remove_worktree(&state, &created.path, &created.workspace_id)
+            .await
+            .expect_err("corrupt manifest must stop removal");
+        assert!(
+            error.contains("hỏng") || error.contains("trạng thái"),
+            "{error}"
+        );
+        assert!(created.path.is_dir(), "worktree phải còn nguyên");
+        assert!(manifest_file.is_file(), "manifest hỏng phải được giữ lại");
+        assert_eq!(
+            std::fs::read_to_string(repo.join("node_modules/a.txt")).expect("main shared kept"),
+            "shared-content"
+        );
+
+        // Restoring a valid manifest lets the removal finish safely.
+        std::fs::write(&manifest_file, good).expect("restore manifest");
+        remove_worktree(&state, &created.path, &created.workspace_id)
+            .await
+            .expect("remove worktree after restore");
+        assert!(!created.path.exists());
+        assert_eq!(
+            std::fs::read_to_string(repo.join("node_modules/a.txt")).expect("main shared kept"),
+            "shared-content"
+        );
+    }
+
+    #[cfg(windows)]
+    #[tokio::test]
+    async fn copy_does_not_follow_directory_symlink() {
+        let temp = tempfile::tempdir().expect("temp");
+        let repo = temp.path().join("repo");
+        std::fs::create_dir_all(&repo).expect("repo");
+        init_repo(
+            &repo,
+            &[
+                (".gitignore", "linked-dir/\ntarget-dir/\n"),
+                (WORKTREE_CONFIG_PATH, "copy = [\"linked-dir\"]\n"),
+                ("target-dir/secret.txt", "external-content"),
+            ],
+        );
+        // A directory junction (symlink) in the copy list must not be followed.
+        create_dir_link(&repo.join("linked-dir"), &repo.join("target-dir"))
+            .expect("source junction");
+        let state = open_state(temp.path());
+        let workspace = state.registry.open(&repo).expect("open workspace");
+        let created = create_worktree_from_head(
+            &state,
+            &workspace,
+            "wt-copy-symlink",
+            &CancellationToken::new(),
+        )
+        .await
+        .expect("create worktree");
+        assert!(
+            created
+                .config_warnings
+                .iter()
+                .any(|warning| warning.code == "copy_failed" && warning.path == "linked-dir"),
+            "{:?}",
+            created.config_warnings
+        );
+        assert!(
+            std::fs::symlink_metadata(created.path.join("linked-dir")).is_err(),
+            "không được tạo bản sao từ thư mục liên kết"
+        );
+        assert!(
+            !created.path.join("target-dir").exists(),
+            "nội dung đích của liên kết không được sao chép"
+        );
+        remove_worktree(&state, &created.path, &created.workspace_id)
+            .await
+            .expect("remove worktree");
+        let _ = std::fs::remove_dir(repo.join("linked-dir"));
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn create_dir_link_supports_long_paths() {
+        let temp = tempfile::tempdir().expect("temp");
+        let mut deep = temp.path().to_path_buf();
+        for index in 0..18 {
+            deep.push(format!("segment-{index:02}-abcdefghij"));
+        }
+        let target = deep.join("target");
+        let link = deep.join("link");
+        std::fs::create_dir_all(&target).expect("long target dir");
+        assert!(link.to_string_lossy().len() > 260, "{}", link.display());
+        create_dir_link(&link, &target).expect("junction on long path");
+        // `windagent_platform::fs::is_reparse_point` uses a non-verbatim
+        // GetFileAttributesW call (fails past MAX_PATH); std's symlink_metadata
+        // handles long paths and reports the junction as a symlink.
+        assert!(
+            std::fs::symlink_metadata(&link)
+                .expect("link metadata")
+                .file_type()
+                .is_symlink()
+        );
+        assert!(std::fs::remove_dir(&link).is_ok());
+        assert!(
+            std::fs::metadata(&target)
+                .expect("target still exists")
+                .is_dir()
+        );
     }
 }

@@ -256,6 +256,13 @@ pub(crate) fn send_message_tx(
                 "sender dispatch is not in this run",
             ));
         }
+        let declared_agent = from.strip_prefix("agent:").unwrap_or_default();
+        if dispatch.worker.agent != declared_agent {
+            return Err(MailboxError::invalid_params(format!(
+                "agent sender `{from}` does not match dispatch worker `{}`",
+                dispatch.worker.agent
+            )));
+        }
         Some(dispatch_id.clone())
     } else if from == "coordinator" || from == "human" {
         if draft.sender_dispatch_id.is_some() {
@@ -286,6 +293,13 @@ pub(crate) fn send_message_tx(
             "from must be agent:<worker>, coordinator, human or system",
         ));
     };
+    // DES-ORCH-006: worker_done is only sent by a worker (`agent:<worker>`) or
+    // by the host on the worker's behalf (`system`).
+    if draft.kind == OrchMessageKind::WorkerDone && !(worker_sender || system_sender) {
+        return Err(MailboxError::invalid_params(
+            "worker_done must be sent by a worker (agent:<worker>) or the host (system)",
+        ));
+    }
 
     if let Some(thread_id) = &draft.thread_id {
         let Some(thread) = fetch_orch_message(conn, &OrchMessageId::from(thread_id.clone()))?
@@ -302,6 +316,7 @@ pub(crate) fn send_message_tx(
     }
 
     let target = parse_target(draft.to.trim())?;
+    let run_only_target = matches!(&target, Target::Run(_));
     let (recipients, target_dispatch) = match target {
         Target::Run(id) => {
             if id != draft.run_id {
@@ -347,6 +362,28 @@ pub(crate) fn send_message_tx(
     } else {
         target_dispatch.or(sender_dispatch)
     };
+    // DES-ORCH-006: these kinds must carry a dispatch_id (sender or target
+    // dispatch). The only exceptions are host `stuck` (not in this list) and
+    // messages that only go to the Run mailbox from coordinator/human.
+    const DISPATCH_REQUIRED_KINDS: &[OrchMessageKind] = &[
+        OrchMessageKind::WorkerDone,
+        OrchMessageKind::Question,
+        OrchMessageKind::Answer,
+        OrchMessageKind::Approval,
+        OrchMessageKind::Escalation,
+        OrchMessageKind::Status,
+        OrchMessageKind::Gate,
+    ];
+    if message_dispatch_id.is_none() && DISPATCH_REQUIRED_KINDS.contains(&draft.kind) {
+        let run_only_from_coordinator_or_human =
+            (from == "coordinator" || from == "human") && run_only_target;
+        if !run_only_from_coordinator_or_human {
+            return Err(MailboxError::invalid_params(format!(
+                "message kind {:?} requires a dispatch_id (sender or target dispatch)",
+                draft.kind
+            )));
+        }
+    }
     let message = OrchMessage {
         id: new_orch_message_id(),
         run_id: draft.run_id.clone(),
@@ -994,18 +1031,36 @@ mod tests {
             OrchWorkerState::Stopping,
             "codex",
         );
+        // Extra dispatch used only as the host sender of group broadcasts
+        // (DES-ORCH-006 requires a dispatch_id on status mail; the host
+        // `system` sender names the related dispatch).
+        let g = insert_dispatch(
+            &store,
+            &run_id,
+            "disp_g",
+            OrchDispatchState::Dispatched,
+            OrchWorkerState::Ready,
+            "internal",
+        );
         let boxes = [&a, &b, &c, &d, &e, &f].map(dispatch_mailbox);
+        let group_send = |to: &str, subject: &str| {
+            let mut draft = coordinator_send(&run_id, to, OrchMessageKind::Status, subject);
+            draft.from = "system".to_string();
+            draft.sender_dispatch_id = Some(g.clone());
+            draft
+        };
 
-        // @all from the coordinator: active dispatches A, B, C, E, F (not D).
+        // @all from the host: active dispatches A, B, C, E, F (not D, not the
+        // sender G).
         let all = send_message(
             &store,
-            &coordinator_send(&run_id, "@all", OrchMessageKind::Status, "all"),
+            &group_send("@all", "all"),
             &SendOptions::default(),
             SafeU64::new(1_000),
         )
         .unwrap();
         assert_eq!(all.to, "@all");
-        assert_eq!(all.dispatch_id, None);
+        assert_eq!(all.dispatch_id, Some(g.clone()));
         let got: Vec<bool> = boxes
             .iter()
             .map(|mailbox| {
@@ -1027,7 +1082,7 @@ mod tests {
         // @idle with E busy: only A and B (C starting, F stopping, D inactive).
         let idle = send_message(
             &store,
-            &coordinator_send(&run_id, "@idle", OrchMessageKind::Status, "idle"),
+            &group_send("@idle", "idle"),
             &SendOptions {
                 busy_dispatches: std::slice::from_ref(&e),
             },
@@ -1057,7 +1112,7 @@ mod tests {
         // @codex: active codex dispatches B, C, F.
         let codex = send_message(
             &store,
-            &coordinator_send(&run_id, "@codex", OrchMessageKind::Status, "codex"),
+            &group_send("@codex", "codex"),
             &SendOptions::default(),
             SafeU64::new(4_000),
         )
@@ -1199,9 +1254,24 @@ mod tests {
             OrchWorkerState::Ready,
             "codex",
         );
+        let sender = insert_dispatch(
+            &store,
+            &run_id,
+            "disp_sender",
+            OrchDispatchState::Dispatched,
+            OrchWorkerState::Ready,
+            "internal",
+        );
         let message = send_message(
             &store,
-            &coordinator_send(&run_id, "@all", OrchMessageKind::Status, "both"),
+            &worker_send(
+                &run_id,
+                &sender,
+                "internal",
+                "@all",
+                OrchMessageKind::Status,
+                "both",
+            ),
             &SendOptions::default(),
             SafeU64::new(1_000),
         )
@@ -1499,11 +1569,12 @@ mod tests {
             OrchWorkerState::Ready,
             "internal",
         );
+        // Host `stuck` is the one dispatch-less kind allowed from `system`.
         let mut draft = coordinator_send(
             &run_id,
             &run_mailbox(&run_id),
-            OrchMessageKind::Escalation,
-            "circuit",
+            OrchMessageKind::Stuck,
+            "stuck",
         );
         draft.from = "system".to_string();
         let plain =
@@ -1511,16 +1582,43 @@ mod tests {
         assert_eq!(plain.from, "system");
         assert_eq!(plain.dispatch_id, None);
 
-        draft.sender_dispatch_id = Some(a.clone());
-        let related =
-            send_message(&store, &draft, &SendOptions::default(), SafeU64::new(2_100)).unwrap();
+        // DES-ORCH-006: escalation/status/... from the host need a dispatch_id.
+        let mut escalation = coordinator_send(
+            &run_id,
+            &run_mailbox(&run_id),
+            OrchMessageKind::Escalation,
+            "circuit",
+        );
+        escalation.from = "system".to_string();
+        let error = send_message(
+            &store,
+            &escalation,
+            &SendOptions::default(),
+            SafeU64::new(2_050),
+        )
+        .unwrap_err();
+        assert_eq!(error.code(), &ErrorCode::InvalidParams);
+
+        escalation.sender_dispatch_id = Some(a.clone());
+        let related = send_message(
+            &store,
+            &escalation,
+            &SendOptions::default(),
+            SafeU64::new(2_100),
+        )
+        .unwrap();
         assert_eq!(related.dispatch_id, Some(a.clone()));
 
-        draft.sender_dispatch_id = Some(OrchDispatchId::from("disp_missing"));
+        escalation.sender_dispatch_id = Some(OrchDispatchId::from("disp_missing"));
         assert_eq!(
-            send_message(&store, &draft, &SendOptions::default(), SafeU64::new(2_200))
-                .unwrap_err()
-                .code(),
+            send_message(
+                &store,
+                &escalation,
+                &SendOptions::default(),
+                SafeU64::new(2_200)
+            )
+            .unwrap_err()
+            .code(),
             &ErrorCode::PolicyDenied
         );
 

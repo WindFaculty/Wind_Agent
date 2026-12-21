@@ -180,6 +180,7 @@ pub const WORKER_TRANSITIONS: &[(OrchWorkerState, OrchWorkerState)] = &[
     (OrchWorkerState::StartUnknown, OrchWorkerState::Failed),
     (OrchWorkerState::StartUnknown, OrchWorkerState::Stopped),
     (OrchWorkerState::StartUnknown, OrchWorkerState::Abandoned),
+    (OrchWorkerState::Ready, OrchWorkerState::StartUnknown),
     (OrchWorkerState::Ready, OrchWorkerState::Succeeded),
     (OrchWorkerState::Ready, OrchWorkerState::Stopping),
     (OrchWorkerState::Ready, OrchWorkerState::Failed),
@@ -437,6 +438,7 @@ fn create_orch_tasks_tx(
         insert_orch_task_row(&tx, &task)?;
         created.push(task);
     }
+    rearm_stuck_if_runnable(&tx, run_id)?;
     tx.commit()?;
     Ok(created)
 }
@@ -513,6 +515,7 @@ fn transition_task_tx(
     } else {
         Vec::new()
     };
+    rearm_stuck_if_runnable(&tx, &updated.run_id)?;
     tx.commit()?;
     Ok(TaskTransition {
         task: updated,
@@ -613,6 +616,7 @@ fn transition_dispatch_tx(
     let mut updated = current;
     updated.state = to;
     updated.updated_ms = now_ms;
+    rearm_stuck_if_runnable(&tx, &updated.run_id)?;
     tx.commit()?;
     Ok(updated)
 }
@@ -764,7 +768,7 @@ where
         ));
     }
     let payload_hash = receipt_payload_hash(payload);
-    if let Some(existing) = fetch_orch_receipt(tx, method, request_id)? {
+    if let Some(existing) = fetch_orch_receipt(tx, run_id, method, request_id)? {
         if existing.payload_hash != payload_hash {
             return Err(LifecycleError::request_conflict(format!(
                 "request_id {request_id} for {method} was already used with a different payload"
@@ -1337,6 +1341,38 @@ fn stuck_step(
     Ok(None)
 }
 
+/// Clears the stuck marker as soon as the Run has work that can run again
+/// (`ready`/`dispatched` task or active `pending`/`dispatched` dispatch), so a
+/// later stuck episode emits a fresh `stuck` message (DES-ORCH-004, FIX-3).
+/// Called inside every state-changing transaction that can make a Run
+/// runnable; `stuck_step` keeps the full emit/rearm logic.
+pub(crate) fn rearm_stuck_if_runnable(
+    conn: &Connection,
+    run_id: &OrchRunId,
+) -> Result<(), LifecycleError> {
+    let tasks = fetch_orch_tasks(conn, run_id, None)?;
+    let runnable_task = tasks
+        .iter()
+        .any(|task| matches!(task.state, OrchTaskState::Ready | OrchTaskState::Dispatched));
+    let runnable_dispatch = if runnable_task {
+        true
+    } else {
+        fetch_orch_dispatches(conn, run_id)?.iter().any(|dispatch| {
+            matches!(
+                dispatch.state,
+                OrchDispatchState::Pending | OrchDispatchState::Dispatched
+            )
+        })
+    };
+    if runnable_task || runnable_dispatch {
+        conn.execute(
+            "UPDATE orch_runs SET stuck_reported=0 WHERE id=?1 AND stuck_reported<>0",
+            params![run_id.as_str()],
+        )?;
+    }
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use tempfile::TempDir;
@@ -1381,6 +1417,7 @@ mod tests {
         (OrchWorkerState::StartUnknown, OrchWorkerState::Failed),
         (OrchWorkerState::StartUnknown, OrchWorkerState::Stopped),
         (OrchWorkerState::StartUnknown, OrchWorkerState::Abandoned),
+        (OrchWorkerState::Ready, OrchWorkerState::StartUnknown),
         (OrchWorkerState::Ready, OrchWorkerState::Succeeded),
         (OrchWorkerState::Ready, OrchWorkerState::Stopping),
         (OrchWorkerState::Ready, OrchWorkerState::Failed),
@@ -2340,7 +2377,7 @@ mod ph05_tests {
         );
         assert!(
             store
-                .get_orch_receipt(TASK_METHOD, "late-1")
+                .get_orch_receipt(&run_id, TASK_METHOD, "late-1")
                 .unwrap()
                 .is_none(),
             "stale completion must not write a receipt"
@@ -2899,7 +2936,7 @@ mod ph05_tests {
         .unwrap_err();
         assert_eq!(*conflict.code, ErrorCode::RequestConflict);
         let stored = store
-            .get_orch_receipt("orch/test", "req-1")
+            .get_orch_receipt(&run_id, "orch/test", "req-1")
             .unwrap()
             .unwrap();
         assert_eq!(stored.created_ms, SafeU64::new(100));
@@ -3050,5 +3087,150 @@ mod ph05_tests {
                 .is_none()
         );
         assert_eq!(stucks(&store, &run_id).len(), 1);
+    }
+    #[test]
+    fn receipts_are_scoped_by_run_for_the_same_tool_call_id() {
+        let (store, _dir) = open_store();
+        let r1 = insert_run(&store, "run_a");
+        let r2 = insert_run(&store, "run_b");
+        let t1 = seed_task(&store, &r1, "task_a", OrchTaskState::Dispatched, 1);
+        let t2 = seed_task(&store, &r2, "task_b", OrchTaskState::Dispatched, 1);
+        let d1 = seed_dispatch(&store, &r1, &t1.id, "disp_a", None, 3_000);
+        let d2 = seed_dispatch(&store, &r2, &t2.id, "disp_b", None, 3_000);
+        // Two Runs report done with the same provider tool_call_id.
+        let first = complete_dispatch(
+            &store,
+            &completion("call-0", &d1.id, OrchOutcome::Succeeded, Some("a")),
+            3,
+            SafeU64::new(4_000),
+        )
+        .unwrap();
+        assert!(!first.replayed);
+        let second = complete_dispatch(
+            &store,
+            &completion("call-0", &d2.id, OrchOutcome::Succeeded, Some("b")),
+            3,
+            SafeU64::new(4_100),
+        )
+        .unwrap();
+        assert!(
+            !second.replayed,
+            "same tool_call_id in another Run must be a fresh receipt"
+        );
+        assert_eq!(second.result.task.state, OrchTaskState::Completed);
+        // Replay within the same Run still returns the stored result.
+        let replay = complete_dispatch(
+            &store,
+            &completion("call-0", &d1.id, OrchOutcome::Succeeded, Some("a")),
+            3,
+            SafeU64::new(4_200),
+        )
+        .unwrap();
+        assert!(replay.replayed);
+        assert_eq!(replay.result.dispatch.id, d1.id);
+        // Different payload for the same key in the same Run conflicts.
+        let conflict = complete_dispatch(
+            &store,
+            &completion("call-0", &d1.id, OrchOutcome::Failed, Some("x")),
+            3,
+            SafeU64::new(4_300),
+        )
+        .unwrap_err();
+        assert_eq!(*conflict.code, ErrorCode::RequestConflict);
+    }
+
+    #[test]
+    fn same_ms_retry_keeps_new_dispatch_as_current_by_rowid() {
+        let (store, _dir) = open_store();
+        let run_id = insert_run(&store, "run_same_ms");
+        let task = seed_task(
+            &store,
+            &run_id,
+            "task_same_ms",
+            OrchTaskState::Dispatched,
+            1,
+        );
+        // Old id sorts AFTER any UUID id, so the old (created_ms, id) ordering
+        // would pick it as "current" when the retry shares created_ms.
+        let old = seed_dispatch(&store, &run_id, &task.id, "disp_zzzz-old", None, 5_000);
+        let failed = complete_dispatch(
+            &store,
+            &completion("fail-old", &old.id, OrchOutcome::Failed, Some("boom")),
+            3,
+            SafeU64::new(5_000),
+        )
+        .unwrap();
+        assert_eq!(failed.result.dispatch.state, OrchDispatchState::Failed);
+        let retried = retry_dispatch(
+            &store,
+            &retry_request("retry-same-ms", &old.id, None),
+            SafeU64::new(5_000),
+        )
+        .unwrap();
+        let new = &retried.result.dispatch;
+        assert_eq!(new.created_ms, SafeU64::new(5_000));
+        assert!(new.id.as_str() < old.id.as_str());
+        let active = activate(&store, new, 5_050);
+        let done = complete_dispatch(
+            &store,
+            &completion("done-new", &active.id, OrchOutcome::Succeeded, Some("ok")),
+            3,
+            SafeU64::new(5_100),
+        )
+        .unwrap();
+        assert_eq!(done.result.dispatch.state, OrchDispatchState::Completed);
+        assert_eq!(done.result.task.state, OrchTaskState::Completed);
+    }
+
+    #[test]
+    fn stuck_marker_rearms_when_a_new_ready_task_completes() {
+        let (store, _dir) = open_store();
+        let run_id = insert_run(&store, "run_rearm");
+        let created = create_orch_tasks(
+            &store,
+            &run_id,
+            &[plan_task("a", &[]), plan_task("b", &["a"])],
+            SafeU64::new(1_000),
+        )
+        .unwrap();
+        let a = &created[0];
+        transition_task(&store, &a.id, OrchTaskState::Blocked, SafeU64::new(2_000)).unwrap();
+        let first = detect_stuck(&store, &run_id, SafeU64::new(2_100))
+            .unwrap()
+            .expect("first stuck episode");
+        // Coordinator adds a new runnable task C; it runs and completes.
+        let added = create_orch_tasks(&store, &run_id, &[plan_task("c", &[])], SafeU64::new(3_000))
+            .unwrap();
+        assert_eq!(added[0].state, OrchTaskState::Ready);
+        transition_task(
+            &store,
+            &added[0].id,
+            OrchTaskState::Dispatched,
+            SafeU64::new(3_100),
+        )
+        .unwrap();
+        let d = seed_dispatch(&store, &run_id, &added[0].id, "disp_c", None, 3_100);
+        let done = complete_dispatch(
+            &store,
+            &completion("done-c", &d.id, OrchOutcome::Succeeded, Some("ok")),
+            3,
+            SafeU64::new(3_200),
+        )
+        .unwrap();
+        let second = done
+            .result
+            .stuck
+            .expect("stuck re-emitted after the Run had runnable work again");
+        assert_ne!(second.id, first.id);
+        assert_eq!(stucks(&store, &run_id).len(), 2);
+        // Unblocking A through transition_task re-arms the marker again.
+        transition_task(&store, &a.id, OrchTaskState::Ready, SafeU64::new(3_300)).unwrap();
+        transition_task(&store, &a.id, OrchTaskState::Blocked, SafeU64::new(3_400)).unwrap();
+        assert!(
+            detect_stuck(&store, &run_id, SafeU64::new(3_500))
+                .unwrap()
+                .is_some()
+        );
+        assert_eq!(stucks(&store, &run_id).len(), 3);
     }
 }

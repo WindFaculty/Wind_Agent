@@ -354,7 +354,7 @@ pub(crate) fn status_in_store(
     let dispatches = store.list_orch_dispatches(&run.id).map_err(store_error)?;
     let gates = store.list_orch_gates(&run.id).map_err(store_error)?;
     let unread_messages = store
-        .list_orch_messages_fifo(&run.id, true)
+        .list_orch_messages(&run.id, true)
         .map_err(store_error)?;
     let ready_tasks: Vec<OrchTaskId> = tasks
         .iter()
@@ -1164,9 +1164,7 @@ mod tests {
         .unwrap_err();
         assert!(second.starts_with("answer_conflict:"), "{second}");
 
-        let all = store
-            .list_orch_messages_fifo(&outcome.run_id, false)
-            .unwrap();
+        let all = store.list_orch_messages(&outcome.run_id, false).unwrap();
         assert_eq!(
             all.iter()
                 .filter(|message| message.kind == OrchMessageKind::Answer)

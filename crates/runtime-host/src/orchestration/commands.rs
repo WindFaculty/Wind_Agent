@@ -14,7 +14,9 @@ use windagent_protocol::v3::{
     OrchTaskState, OrchWorker, OrchWorkerState, SafeU64,
 };
 
-use super::lifecycle::{LifecycleError, detect_stuck, worker_transition_allowed};
+use super::lifecycle::{
+    LifecycleError, detect_stuck, rearm_stuck_if_runnable, worker_transition_allowed,
+};
 use super::mailbox::{SendMessage, SendOptions, run_mailbox, send_message_tx};
 use super::store::{
     bare, fetch_orch_dispatch, fetch_orch_dispatches_for_task, fetch_orch_gate, fetch_orch_run,
@@ -138,6 +140,7 @@ pub(crate) fn start_dispatch_tx(
         ));
     }
     touch_run_tx(tx, &task.run_id, now_ms)?;
+    rearm_stuck_if_runnable(tx, &task.run_id)?;
     Ok(dispatch)
 }
 
@@ -213,6 +216,7 @@ pub(crate) fn open_gate_tx(
         ));
     }
     touch_run_tx(tx, &task.run_id, now_ms)?;
+    rearm_stuck_if_runnable(tx, &task.run_id)?;
     Ok(gate)
 }
 
@@ -297,6 +301,7 @@ pub(crate) fn resolve_gate_tx(
         }
     }
     touch_run_tx(tx, &gate.run_id, now_ms)?;
+    rearm_stuck_if_runnable(tx, &gate.run_id)?;
     let mut resolved = gate;
     resolved.state = OrchGateState::Resolved;
     resolved.resolution = Some(resolution.to_string());
@@ -346,6 +351,7 @@ pub(crate) fn stop_dispatch_tx(
                 params![dispatch.id.as_str(), bare(&OrchWorkerState::Stopping)],
             )?;
             touch_run_tx(tx, &dispatch.run_id, now_ms)?;
+            rearm_stuck_if_runnable(tx, &dispatch.run_id)?;
             let mut updated = dispatch;
             updated.worker.state = OrchWorkerState::Stopping;
             updated.updated_ms = now_ms;
@@ -451,6 +457,7 @@ pub(crate) fn stop_dispatch_tx(
         })?;
     }
     touch_run_tx(tx, &dispatch.run_id, now_ms)?;
+    rearm_stuck_if_runnable(tx, &dispatch.run_id)?;
     let mut updated = dispatch;
     updated.state = next_dispatch_state;
     updated.outcome = Some(OrchOutcome::Failed);

@@ -132,13 +132,13 @@ CREATE TABLE IF NOT EXISTS orch_gates (
 );
 CREATE INDEX IF NOT EXISTS orch_gates_run_state ON orch_gates(run_id, state);
 CREATE TABLE IF NOT EXISTS orch_receipts (
+    run_id TEXT NOT NULL REFERENCES orch_runs(id),
     method TEXT NOT NULL,
     request_id TEXT NOT NULL,
-    run_id TEXT NOT NULL REFERENCES orch_runs(id),
     payload_hash TEXT NOT NULL,
     result_json TEXT NOT NULL,
     created_ms INTEGER NOT NULL,
-    PRIMARY KEY (method, request_id)
+    PRIMARY KEY (run_id, method, request_id)
 );
 CREATE INDEX IF NOT EXISTS orch_receipts_run ON orch_receipts(run_id);
 ";
@@ -164,6 +164,50 @@ pub(crate) fn ensure_schema(conn: &Connection) -> StoreResult<()> {
     conn.execute_batch(ORCH_SCHEMA_SQL)?;
     ensure_orch_run_columns(conn)?;
     ensure_orch_columns(conn)?;
+    ensure_orch_receipts_key(conn)?;
+    Ok(())
+}
+
+/// Rebuilds `orch_receipts` when it still has the pre-FIX-3 primary key
+/// `(method, request_id)`, so receipts are scoped per Run
+/// `(run_id, method, request_id)` (FIX-3). Idempotent: a table already keyed by
+/// `(run_id, method, request_id)` is left untouched.
+fn ensure_orch_receipts_key(conn: &Connection) -> StoreResult<()> {
+    let mut stmt = conn.prepare("PRAGMA table_info(orch_receipts)")?;
+    let mut pk: Vec<(i64, String)> = stmt
+        .query_map([], |row| {
+            Ok((row.get::<_, i64>(5)?, row.get::<_, String>(1)?))
+        })?
+        .collect::<Result<Vec<_>, _>>()?;
+    drop(stmt);
+    pk.sort_by_key(|(order, _)| *order);
+    let key: Vec<&str> = pk
+        .iter()
+        .filter(|(order, _)| *order > 0)
+        .map(|(_, name)| name.as_str())
+        .collect();
+    if key == ["run_id", "method", "request_id"] {
+        return Ok(());
+    }
+    let tx = conn.unchecked_transaction()?;
+    tx.execute_batch(
+        "ALTER TABLE orch_receipts RENAME TO orch_receipts_legacy;
+         CREATE TABLE orch_receipts (
+             run_id TEXT NOT NULL REFERENCES orch_runs(id),
+             method TEXT NOT NULL,
+             request_id TEXT NOT NULL,
+             payload_hash TEXT NOT NULL,
+             result_json TEXT NOT NULL,
+             created_ms INTEGER NOT NULL,
+             PRIMARY KEY (run_id, method, request_id)
+         );
+         INSERT INTO orch_receipts (run_id, method, request_id, payload_hash, result_json, created_ms)
+             SELECT run_id, method, request_id, payload_hash, result_json, created_ms
+             FROM orch_receipts_legacy;
+         DROP TABLE orch_receipts_legacy;
+         CREATE INDEX IF NOT EXISTS orch_receipts_run ON orch_receipts(run_id);",
+    )?;
+    tx.commit()?;
     Ok(())
 }
 
@@ -545,13 +589,14 @@ pub(crate) fn insert_orch_dispatch_row(
     Ok(())
 }
 
-/// All dispatches of a run (with their joined worker), ordered by creation.
+/// All dispatches of a run (with their joined worker), in insertion order
+/// (`rowid`), which is the FIFO/current-dispatch order (FIX-3).
 pub(crate) fn fetch_orch_dispatches(
     conn: &Connection,
     run_id: &OrchRunId,
 ) -> StoreResult<Vec<OrchDispatch>> {
     let mut stmt = conn.prepare(&format!(
-        "{DISPATCH_SELECT} WHERE d.run_id=?1 ORDER BY d.created_ms, d.id"
+        "{DISPATCH_SELECT} WHERE d.run_id=?1 ORDER BY d.rowid"
     ))?;
     let rows = stmt.query_map(params![run_id.as_str()], dispatch_from_row)?;
     rows.collect::<Result<Vec<_>, _>>().map_err(Into::into)
@@ -569,14 +614,16 @@ pub(crate) fn fetch_orch_message(
         .map_err(Into::into)
 }
 
-/// All dispatches of one task ordered by `(created_ms, id)`; the last one is
-/// the task's current dispatch.
+/// All dispatches of one task in insertion order (`rowid`); the last one is
+/// the task's current dispatch. `rowid` (not `(created_ms, id)`) keeps the
+/// order correct when a retry is created in the same millisecond as the
+/// previous dispatch (FIX-3).
 pub(crate) fn fetch_orch_dispatches_for_task(
     conn: &Connection,
     task_id: &OrchTaskId,
 ) -> StoreResult<Vec<OrchDispatch>> {
     let mut stmt = conn.prepare(&format!(
-        "{DISPATCH_SELECT} WHERE d.task_id=?1 ORDER BY d.created_ms, d.id"
+        "{DISPATCH_SELECT} WHERE d.task_id=?1 ORDER BY d.rowid"
     ))?;
     let rows = stmt.query_map(params![task_id.as_str()], dispatch_from_row)?;
     rows.collect::<Result<Vec<_>, _>>().map_err(Into::into)
@@ -666,15 +713,20 @@ pub(crate) fn insert_orch_delivery_row(
 
 pub(crate) fn fetch_orch_receipt(
     conn: &Connection,
+    run_id: &OrchRunId,
     method: &str,
     request_id: &str,
 ) -> StoreResult<Option<OrchReceipt>> {
     let mut stmt = conn.prepare(&format!(
-        "SELECT {RECEIPT_COLUMNS} FROM orch_receipts WHERE method=?1 AND request_id=?2"
+        "SELECT {RECEIPT_COLUMNS} FROM orch_receipts \
+         WHERE run_id=?1 AND method=?2 AND request_id=?3"
     ))?;
-    stmt.query_row(params![method, request_id], receipt_from_row)
-        .optional()
-        .map_err(Into::into)
+    stmt.query_row(
+        params![run_id.as_str(), method, request_id],
+        receipt_from_row,
+    )
+    .optional()
+    .map_err(Into::into)
 }
 
 pub(crate) fn insert_orch_receipt_row(conn: &Connection, receipt: &OrchReceipt) -> StoreResult<()> {
@@ -912,35 +964,11 @@ impl SchedulerStore {
         })
     }
 
-    /// FIFO by `(created_ms, id)` (DES-ORCH-006). `unread_only` keeps
-    /// messages not yet delivered or not yet acknowledged.
-    pub fn list_orch_messages(
-        &self,
-        run_id: &OrchRunId,
-        unread_only: bool,
-    ) -> StoreResult<Vec<OrchMessage>> {
-        self.with_conn(|conn| {
-            let sql = if unread_only {
-                format!(
-                    "SELECT {MESSAGE_COLUMNS} FROM orch_messages WHERE run_id=?1 \
-                     AND (delivered_ms IS NULL OR acknowledged_ms IS NULL) \
-                     ORDER BY created_ms, id"
-                )
-            } else {
-                format!(
-                    "SELECT {MESSAGE_COLUMNS} FROM orch_messages WHERE run_id=?1 \
-                     ORDER BY created_ms, id"
-                )
-            };
-            let mut stmt = conn.prepare(&sql)?;
-            let rows = stmt.query_map(params![run_id.as_str()], message_from_row)?;
-            rows.collect::<Result<Vec<_>, _>>().map_err(Into::into)
-        })
-    }
-
     /// FIFO by monotonic insertion order (`orch_messages.rowid`), matching
-    /// mailbox delivery order even when messages share `created_ms`.
-    pub fn list_orch_messages_fifo(
+    /// mailbox delivery order even when messages share `created_ms`
+    /// (DES-ORCH-006, FIX-3). `unread_only` keeps messages not yet delivered
+    /// or not yet acknowledged.
+    pub fn list_orch_messages(
         &self,
         run_id: &OrchRunId,
         unread_only: bool,
@@ -1044,10 +1072,11 @@ impl SchedulerStore {
 
     pub fn get_orch_receipt(
         &self,
+        run_id: &OrchRunId,
         method: &str,
         request_id: &str,
     ) -> StoreResult<Option<OrchReceipt>> {
-        self.with_conn(|conn| fetch_orch_receipt(conn, method, request_id))
+        self.with_conn(|conn| fetch_orch_receipt(conn, run_id, method, request_id))
     }
 
     pub fn list_orch_receipts(&self, run_id: &OrchRunId) -> StoreResult<Vec<OrchReceipt>> {
@@ -1643,7 +1672,7 @@ mod tests {
             Some(minimal.clone())
         );
 
-        // Same created_ms ties break on id; a later message sorts last.
+        // FIFO by insertion order (rowid), even when created_ms ties.
         let mut acked = sample_message();
         acked.id = OrchMessageId::from("msg_0");
         acked.delivered_ms = Some(SafeU64::new(1_700_000_000_500));
@@ -1661,9 +1690,9 @@ mod tests {
             .unwrap();
         assert_eq!(
             all.iter().map(|item| item.id.as_str()).collect::<Vec<_>>(),
-            vec!["msg_0", "msg_1", "msg_min", "msg_later"]
+            vec!["msg_1", "msg_min", "msg_0", "msg_later"]
         );
-        assert_eq!(all[1], message);
+        assert_eq!(all[0], message);
 
         // Unread = not delivered or not acknowledged.
         let unread = store
@@ -1771,16 +1800,20 @@ mod tests {
         let receipt = sample_receipt();
         store.insert_orch_receipt(&receipt).unwrap();
         assert_eq!(
-            store.get_orch_receipt("orch/worker.stop", "req-1").unwrap(),
+            store
+                .get_orch_receipt(&receipt.run_id, "orch/worker.stop", "req-1")
+                .unwrap(),
             Some(receipt.clone())
         );
         assert_eq!(
-            store.get_orch_receipt("orch/worker.stop", "req-2").unwrap(),
+            store
+                .get_orch_receipt(&receipt.run_id, "orch/worker.stop", "req-2")
+                .unwrap(),
             None
         );
         assert_eq!(
             store
-                .get_orch_receipt("orch/worker.retry", "req-1")
+                .get_orch_receipt(&receipt.run_id, "orch/worker.retry", "req-1")
                 .unwrap(),
             None
         );
@@ -1794,15 +1827,23 @@ mod tests {
             created_ms: SafeU64::new(1_700_000_000_100),
         };
         store.insert_orch_receipt(&other).unwrap();
-        let same_key = OrchReceipt {
+        // FIX-3: the receipt key is scoped by Run, so the same (method,
+        // request_id) in another Run is a distinct receipt.
+        let same_key_other_run = OrchReceipt {
             method: "orch/worker.stop".to_string(),
             request_id: "req-1".to_string(),
-            run_id: OrchRunId::from("run_1"),
+            run_id: OrchRunId::from("run_2"),
             payload_hash: "c".repeat(64),
             result_json: "{}".to_string(),
             created_ms: SafeU64::new(1_700_000_000_200),
         };
-        store.insert_orch_receipt(&same_key).unwrap_err();
+        store.insert_orch_receipt(&same_key_other_run).unwrap();
+        // A duplicate within the same Run is still rejected by the primary key.
+        let duplicate = OrchReceipt {
+            payload_hash: "d".repeat(64),
+            ..same_key_other_run.clone()
+        };
+        store.insert_orch_receipt(&duplicate).unwrap_err();
 
         assert_eq!(
             store.list_orch_receipts(&OrchRunId::from("run_1")).unwrap(),
@@ -1810,8 +1851,94 @@ mod tests {
         );
         assert_eq!(
             store.list_orch_receipts(&OrchRunId::from("run_2")).unwrap(),
-            vec![other]
+            vec![other, same_key_other_run]
         );
+    }
+
+    #[test]
+    fn pre_fix3_receipts_table_is_rebuilt_with_run_scoped_key() {
+        let dir = tempdir().unwrap();
+        let path = dir.path().join("scheduler.sqlite");
+        {
+            let conn = Connection::open(&path).unwrap();
+            conn.execute_batch(
+                "CREATE TABLE orch_runs (
+                    id TEXT PRIMARY KEY,
+                    objective TEXT NOT NULL,
+                    coordinator_session_id TEXT NOT NULL,
+                    created_ms INTEGER NOT NULL,
+                    updated_ms INTEGER NOT NULL
+                );
+                CREATE TABLE orch_receipts (
+                    method TEXT NOT NULL,
+                    request_id TEXT NOT NULL,
+                    run_id TEXT NOT NULL REFERENCES orch_runs(id),
+                    payload_hash TEXT NOT NULL,
+                    result_json TEXT NOT NULL,
+                    created_ms INTEGER NOT NULL,
+                    PRIMARY KEY (method, request_id)
+                );
+                INSERT INTO orch_runs VALUES ('run_1', 'o', 'sess-1', 1, 1);
+                INSERT INTO orch_runs VALUES ('run_2', 'o', 'sess-2', 1, 1);
+                INSERT INTO orch_receipts VALUES ('orch/test', 'req-1', 'run_1', 'aa', '1', 100);",
+            )
+            .unwrap();
+        }
+        let store = SchedulerStore::open(&path).unwrap();
+        let legacy = store
+            .get_orch_receipt(&OrchRunId::from("run_1"), "orch/test", "req-1")
+            .unwrap()
+            .expect("legacy receipt preserved");
+        assert_eq!(legacy.result_json, "1");
+        store
+            .insert_orch_receipt(&OrchReceipt {
+                method: "orch/test".to_string(),
+                request_id: "req-1".to_string(),
+                run_id: OrchRunId::from("run_2"),
+                payload_hash: "bb".to_string(),
+                result_json: "2".to_string(),
+                created_ms: SafeU64::new(200),
+            })
+            .unwrap();
+        assert_eq!(
+            store
+                .get_orch_receipt(&OrchRunId::from("run_2"), "orch/test", "req-1")
+                .unwrap()
+                .unwrap()
+                .result_json,
+            "2"
+        );
+        drop(store);
+
+        // Reopening is idempotent and keeps both rows.
+        let reopened = SchedulerStore::open(&path).unwrap();
+        assert!(
+            reopened
+                .get_orch_receipt(&OrchRunId::from("run_1"), "orch/test", "req-1")
+                .unwrap()
+                .is_some()
+        );
+        assert!(
+            reopened
+                .get_orch_receipt(&OrchRunId::from("run_2"), "orch/test", "req-1")
+                .unwrap()
+                .is_some()
+        );
+        let mut pk: Vec<(i64, String)> = reopened
+            .with_conn(|conn| {
+                let mut stmt = conn.prepare("PRAGMA table_info(orch_receipts)")?;
+                let rows = stmt
+                    .query_map([], |row| {
+                        Ok((row.get::<_, i64>(5)?, row.get::<_, String>(1)?))
+                    })?
+                    .collect::<Result<Vec<_>, _>>()?;
+                Ok(rows)
+            })
+            .unwrap();
+        pk.retain(|(order, _)| *order > 0);
+        pk.sort_by_key(|(order, _)| *order);
+        let names: Vec<&str> = pk.iter().map(|(_, name)| name.as_str()).collect();
+        assert_eq!(names, vec!["run_id", "method", "request_id"]);
     }
 
     #[test]
@@ -1869,7 +1996,7 @@ mod tests {
         );
         assert_eq!(
             reopened
-                .get_orch_receipt(&receipt.method, &receipt.request_id)
+                .get_orch_receipt(&receipt.run_id, &receipt.method, &receipt.request_id)
                 .unwrap(),
             Some(receipt)
         );

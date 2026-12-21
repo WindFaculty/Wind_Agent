@@ -115,7 +115,7 @@ async fn message_list(ctx: Arc<HostContext>, params: Value) -> HandlerResult {
     }
     // FIFO by insertion order (rowid), matching mailbox delivery order.
     let messages = store
-        .list_orch_messages_fifo(&params.run_id, params.unread_only.unwrap_or(false))
+        .list_orch_messages(&params.run_id, params.unread_only.unwrap_or(false))
         .map_err(|_| ErrorCode::Internal)?;
     to_value(OrchMessageListResult { messages })
 }
