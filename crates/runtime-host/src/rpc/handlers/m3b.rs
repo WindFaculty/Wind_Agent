@@ -505,6 +505,41 @@ async fn decide_company_approval(
     params: &ApprovalsDecideParams,
     entry: &ApprovalEntry,
 ) -> HandlerResult {
+    if host.company_core_enabled() {
+        let allow = matches!(params.decision, RunApprovalDecision::Allow);
+        return match crate::scheduler::company_orch::decide_company_approval_core(
+            host, entry, allow,
+        )
+        .await
+        {
+            Ok(state) => to_value(ApprovalsDecideResult {
+                run_id: params.run_id.clone(),
+                state,
+            }),
+            Err(crate::scheduler::company_orch::CompanyApprovalError::NotFound) => {
+                Err(ErrorCode::NotFound)
+            }
+            Err(crate::scheduler::company_orch::CompanyApprovalError::Conflict(state)) => {
+                Err(ErrorCode::RunStateConflict {
+                    run_id: params.run_id.as_str().to_string(),
+                    state,
+                })
+            }
+            Err(crate::scheduler::company_orch::CompanyApprovalError::MergeFailed(error)) => {
+                host.log.log(
+                    "company_approval_merge_failed",
+                    serde_json::json!({
+                        "action_key": params.action_key,
+                        "error": error,
+                    }),
+                );
+                Err(ErrorCode::Internal)
+            }
+            Err(crate::scheduler::company_orch::CompanyApprovalError::Internal(_)) => {
+                Err(ErrorCode::Internal)
+            }
+        };
+    }
     let work_id = entry.review_of.clone().ok_or(ErrorCode::Internal)?;
     let work = host
         .scheduler

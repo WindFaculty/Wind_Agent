@@ -1704,7 +1704,15 @@ pub(crate) async fn done_binding(
     let mut effective_outcome = params.outcome;
     let mut summary = params.summary.trim().to_string();
     let is_worktree = binding.dispatch.worker.isolation == OrchIsolation::Worktree;
-    let (files_modified, changeset_id) = if is_worktree {
+    let company_meta = state
+        .scheduler
+        .store()
+        .with_conn(|conn| {
+            crate::scheduler::company_orch::store::get_meta(conn, binding.task.id.as_str())
+        })
+        .ok()
+        .flatten();
+    let (files_modified, changeset_id) = if is_worktree && company_meta.is_none() {
         let Some(executor) = binding.executor.clone() else {
             return Err("internal: worker executor is missing".to_string());
         };
@@ -1771,6 +1779,17 @@ pub(crate) async fn done_binding(
             .await;
         notify_completion_messages(state, &completion);
         flush_orch_updates(state).await;
+        if company_meta.is_some() {
+            crate::scheduler::company_orch::after_dispatch(
+                state,
+                &binding.dispatch,
+                &binding.task,
+                effective_outcome,
+                binding.executor.as_ref(),
+                None,
+            )
+            .await;
+        }
     }
     let result = done_outcome_from_completion(completion, effective_outcome);
     Ok(ReceiptOutcome { result, replayed })
@@ -1966,7 +1985,7 @@ pub(crate) fn enqueue(
     dispatch_id: OrchDispatchId,
     parent_dispatch_id: Option<OrchDispatchId>,
 ) {
-    if !state.settings_snapshot().effective_orchestration_enabled() {
+    if !state.orchestration_runtime_enabled() {
         return;
     }
     state
@@ -2040,7 +2059,7 @@ pub(crate) async fn launch_reserved(
     let mut exclusive_holder = exclusive_holder;
     let mut fail_reason: Option<String> = None;
     let mut executor_to_spawn: Option<Arc<WorkerExecutor>> = None;
-    if state.settings_snapshot().effective_orchestration_enabled()
+    if state.orchestration_runtime_enabled()
         && !pool.has_executor(&dispatch_id)
         && let Ok(Some(dispatch)) = state.scheduler.store().get_orch_dispatch(&dispatch_id)
         && dispatch.state == OrchDispatchState::Pending
@@ -2101,6 +2120,7 @@ pub(crate) async fn launch_reserved(
         ) {
             notify_settlement_messages(state, &settlement);
         }
+        crate::scheduler::company_orch::sync_meta_after_settlement(state, &dispatch_id);
         state.orchestration_tokens.remove(&dispatch_id);
         flush_orch_updates(state).await;
     }
@@ -2284,7 +2304,7 @@ pub(crate) async fn stop_dispatch_rpc(
             "request_id must not be empty",
         ));
     }
-    if !state.settings_snapshot().effective_orchestration_enabled() {
+    if !state.orchestration_runtime_enabled() {
         return Err(LifecycleError {
             code: Box::new(ErrorCode::PolicyDenied),
             message: "orchestration đang tắt (orchestration.enabled=false)".to_string(),
@@ -2426,6 +2446,10 @@ async fn run_worker(state: Arc<HostState>, executor: Arc<WorkerExecutor>) {
             ) {
                 notify_settlement_messages(&state, &settlement);
             }
+            crate::scheduler::company_orch::sync_meta_after_settlement(
+                &state,
+                &executor.dispatch_id,
+            );
             approvals::cancel_pending_for_dispatch(
                 &state,
                 &executor.dispatch_id,
@@ -2437,6 +2461,10 @@ async fn run_worker(state: Arc<HostState>, executor: Arc<WorkerExecutor>) {
         }
         Ok(()) if !cleanup.finalized => {
             abort_launch(&state, &executor, &mut cleanup).await;
+            crate::scheduler::company_orch::sync_meta_after_settlement(
+                &state,
+                &executor.dispatch_id,
+            );
             // A cancelled launch may have committed orchestration rows (e.g.
             // the worktree id) before the runner flushed them.
             flush_orch_updates(&state).await;
@@ -2448,6 +2476,7 @@ async fn run_worker(state: Arc<HostState>, executor: Arc<WorkerExecutor>) {
 async fn existing_worktree_to_reuse(
     state: &Arc<HostState>,
     worktree_id: Option<&str>,
+    before_task_id: Option<&str>,
 ) -> Option<(String, Worktree)> {
     let worktree_id = worktree_id?;
     let row = state.scheduler.get_worktree(worktree_id).ok()??;
@@ -2459,12 +2488,43 @@ async fn existing_worktree_to_reuse(
         return None;
     }
     let workspace = state.registry.open(&path).ok()?;
-    let snapshot_workspace = Arc::clone(&workspace);
-    let before =
+    // Company revision/review reuse: keep the original clean-HEAD snapshot
+    // saved beside the review diff so the final merge diffs against HEAD.
+    let saved_before = before_task_id.and_then(|task_id| {
+        let file = path
+            .join(".windagent/review")
+            .join(format!("{task_id}.before.json"));
+        let text = std::fs::read_to_string(file).ok()?;
+        let saved =
+            serde_json::from_str::<std::collections::BTreeMap<String, (String, u64)>>(&text)
+                .ok()?;
+        let mut files = std::collections::BTreeMap::new();
+        for (path, (sha256, size)) in saved {
+            files.insert(
+                path,
+                windagent_workspace::FileFingerprint {
+                    size,
+                    mtime_ms: 0,
+                    mtime_ns: 0,
+                    sha256,
+                    racy: true,
+                },
+            );
+        }
+        Some(windagent_workspace::Snapshot {
+            workspace_id: workspace.id().clone(),
+            files,
+        })
+    });
+    let before = if let Some(before) = saved_before {
+        before
+    } else {
+        let snapshot_workspace = Arc::clone(&workspace);
         tokio::task::spawn_blocking(move || windagent_workspace::snapshot(&snapshot_workspace))
             .await
             .ok()?
-            .ok()?;
+            .ok()?
+    };
     Some((
         worktree_id.to_string(),
         Worktree {
@@ -2547,7 +2607,21 @@ async fn finalize_stopped(
         .settings_snapshot()
         .effective_circuit_breaker_failures();
     limits::cleanup_worker_target(state, dispatch.id.as_str());
-    let merged = if dispatch.worker.isolation == OrchIsolation::Worktree {
+    let company_meta = state
+        .scheduler
+        .store()
+        .with_conn(|conn| {
+            crate::scheduler::company_orch::store::get_meta(conn, dispatch.task_id.as_str())
+        })
+        .ok()
+        .flatten();
+    let company_task = state
+        .scheduler
+        .store()
+        .get_orch_task(&dispatch.task_id)
+        .ok()
+        .flatten();
+    let merged = if dispatch.worker.isolation == OrchIsolation::Worktree && company_meta.is_none() {
         let meta = ChangeSetMeta {
             source: ChangeSource::Subagent,
             session_id: Some(session_id.clone()),
@@ -2587,6 +2661,19 @@ async fn finalize_stopped(
         notify_settlement_messages(state, &settlement);
     }
     flush_orch_updates(state).await;
+    if company_meta.is_some()
+        && let Some(task) = company_task.as_ref()
+    {
+        crate::scheduler::company_orch::after_dispatch(
+            state,
+            dispatch,
+            task,
+            OrchOutcome::Failed,
+            Some(executor),
+            None,
+        )
+        .await;
+    }
     finish_worker(state, executor, Some(actor), Some(session_id)).await;
 }
 
@@ -2610,6 +2697,44 @@ async fn run_worker_inner(
         .get_orch_task(&dispatch.task_id)
         .map_err(store_msg)?
         .ok_or_else(|| format!("task {} not found", dispatch.task_id))?;
+    // PH22: company tasks carry metadata in orch_company_task_meta; their
+    // workers use the employee profile, company context and company prompts.
+    let company_meta = store
+        .with_conn(|conn| crate::scheduler::company_orch::store::get_meta(conn, task.id.as_str()))
+        .map_err(store_msg)?
+        .filter(|meta| meta.is_current);
+    let company_profile = match &company_meta {
+        Some(meta) => {
+            let runtime_settings = state.settings_snapshot();
+            let employee_id =
+                windagent_protocol::v3::EmployeeId::new(meta.assignee.clone().unwrap_or_default());
+            Some(crate::scheduler::company_orch::profile::worker_profile_for(
+                store,
+                &runtime_settings,
+                &employee_id,
+                meta.kind,
+                dispatch.worker.model_ref.as_ref(),
+            )?)
+        }
+        None => None,
+    };
+    let company_context = company_meta.as_ref().and_then(|meta| {
+        let runtime_settings = state.settings_snapshot();
+        crate::scheduler::company_orch::profile::company_context_for_task(
+            state,
+            meta,
+            &runtime_settings,
+        )
+    });
+    let company_before_task_id: Option<String> = company_meta.as_ref().map(|meta| {
+        if meta.kind == windagent_protocol::v3::TaskKind::Review {
+            meta.review_of_company_task_id
+                .clone()
+                .unwrap_or_else(|| meta.company_task_id.clone())
+        } else {
+            meta.company_task_id.clone()
+        }
+    });
     let run = store
         .get_orch_run(&dispatch.run_id)
         .map_err(store_msg)?
@@ -2645,74 +2770,79 @@ async fn run_worker_inner(
     // one from HEAD, registering it before the worker runs.
     let mut base_behind = None;
     let worker_workspace = if dispatch.worker.isolation == OrchIsolation::Worktree {
-        let (worktree_id, worktree, created_new) =
-            match existing_worktree_to_reuse(state, dispatch.worker.worktree_id.as_deref()).await {
-                Some((worktree_id, worktree)) => (worktree_id, worktree, false),
-                None => {
-                    let worktree_id = uuid::Uuid::new_v4().to_string();
-                    let worktree_path = state
-                        .profile_root
-                        .root()
-                        .join("worktrees")
-                        .join(&worktree_id);
-                    state
-                        .scheduler
-                        .insert_worktree(&WorktreeRow {
-                            worktree_id: worktree_id.clone(),
-                            run_id: None,
-                            workspace_id: Some(main_workspace_id.clone()),
-                            path: worktree_path.to_string_lossy().into_owned(),
-                            base_head_sha: String::new(),
-                            state: WorktreeState::Creating,
-                            changeset_id: None,
-                            created_at_ms: now_ms(),
-                            finished_at_ms: None,
-                        })
-                        .map_err(|error| format!("worktree registry failed: {error}"))?;
-                    match create_worktree_from_head(
-                        state,
-                        &main_workspace,
-                        &worktree_id,
-                        &executor.cancel,
-                    )
-                    .await
-                    {
-                        Ok(created) => {
-                            cleanup.new_worktree_id = Some(worktree_id.clone());
-                            let _ = state
-                                .scheduler
-                                .set_worktree_base_sha(&worktree_id, &created.base_head_sha);
-                            let _ = state.scheduler.update_worktree_state(
-                                &worktree_id,
-                                WorktreeState::Ready,
-                                None,
-                                None,
-                            );
-                            state.log.log(
-                                "worktree_ready",
-                                json!({
-                                    "worktree_id": worktree_id,
-                                    "dispatch_id": dispatch.id.as_str(),
-                                    "setup_state": created.setup_state,
-                                    "setup_log_tail": created.setup_log_tail,
-                                    "warnings": created.config_warnings.len(),
-                                }),
-                            );
-                            set_worker_worktree_id(store, &dispatch.id, &worktree_id)
-                                .map_err(lifecycle_msg)?;
-                            (worktree_id, created, true)
+        let (worktree_id, worktree, created_new) = match existing_worktree_to_reuse(
+            state,
+            dispatch.worker.worktree_id.as_deref(),
+            company_before_task_id.as_deref(),
+        )
+        .await
+        {
+            Some((worktree_id, worktree)) => (worktree_id, worktree, false),
+            None => {
+                let worktree_id = uuid::Uuid::new_v4().to_string();
+                let worktree_path = state
+                    .profile_root
+                    .root()
+                    .join("worktrees")
+                    .join(&worktree_id);
+                state
+                    .scheduler
+                    .insert_worktree(&WorktreeRow {
+                        worktree_id: worktree_id.clone(),
+                        run_id: None,
+                        workspace_id: Some(main_workspace_id.clone()),
+                        path: worktree_path.to_string_lossy().into_owned(),
+                        base_head_sha: String::new(),
+                        state: WorktreeState::Creating,
+                        changeset_id: None,
+                        created_at_ms: now_ms(),
+                        finished_at_ms: None,
+                    })
+                    .map_err(|error| format!("worktree registry failed: {error}"))?;
+                match create_worktree_from_head(
+                    state,
+                    &main_workspace,
+                    &worktree_id,
+                    &executor.cancel,
+                )
+                .await
+                {
+                    Ok(created) => {
+                        cleanup.new_worktree_id = Some(worktree_id.clone());
+                        let _ = state
+                            .scheduler
+                            .set_worktree_base_sha(&worktree_id, &created.base_head_sha);
+                        let _ = state.scheduler.update_worktree_state(
+                            &worktree_id,
+                            WorktreeState::Ready,
+                            None,
+                            None,
+                        );
+                        state.log.log(
+                            "worktree_ready",
+                            json!({
+                                "worktree_id": worktree_id,
+                                "dispatch_id": dispatch.id.as_str(),
+                                "setup_state": created.setup_state,
+                                "setup_log_tail": created.setup_log_tail,
+                                "warnings": created.config_warnings.len(),
+                            }),
+                        );
+                        set_worker_worktree_id(store, &dispatch.id, &worktree_id)
+                            .map_err(lifecycle_msg)?;
+                        (worktree_id, created, true)
+                    }
+                    Err(error) => {
+                        if matches!(worktree_path.try_exists(), Ok(false)) {
+                            let _ = state.scheduler.delete_worktree(&worktree_id);
+                        } else {
+                            let _ = discard_worktree_by_id(state, &worktree_id).await;
                         }
-                        Err(error) => {
-                            if matches!(worktree_path.try_exists(), Ok(false)) {
-                                let _ = state.scheduler.delete_worktree(&worktree_id);
-                            } else {
-                                let _ = discard_worktree_by_id(state, &worktree_id).await;
-                            }
-                            return Err(format!("worktree create failed: {error}"));
-                        }
+                        return Err(format!("worktree create failed: {error}"));
                     }
                 }
-            };
+            }
+        };
         let worktree_workspace = Arc::clone(&worktree.workspace);
         let worktree_path = worktree.path.clone();
         *executor.worktree.lock().await = Some(WorkerWorktree {
@@ -2771,19 +2901,33 @@ async fn run_worker_inner(
         dispatch.id,
         truncate_chars(&task.title, 60)
     );
+    let session_mode = match &company_meta {
+        Some(meta)
+            if matches!(
+                meta.kind,
+                windagent_protocol::v3::TaskKind::Synthesis
+                    | windagent_protocol::v3::TaskKind::Review
+            ) =>
+        {
+            SessionMode::Plan
+        }
+        _ => SessionMode::Normal,
+    };
     let actor = SessionActor::create_child(
         Arc::clone(state),
         Arc::clone(&worker_workspace),
-        model,
+        model.clone(),
         Some(title),
         parent_session_id,
         log_dir,
         Some(main_workspace_id.clone()),
-        Some(SessionMode::Normal),
-        coordinator
-            .session
-            .company_context()
-            .map(|context| context.as_ref().clone()),
+        Some(session_mode),
+        company_context.or_else(|| {
+            coordinator
+                .session
+                .company_context()
+                .map(|context| context.as_ref().clone())
+        }),
     )
     .await
     .map_err(|code| format!("worker session create failed: {}", code.as_str()))?;
@@ -2795,6 +2939,30 @@ async fn run_worker_inner(
         .orchestration_workers
         .bind_session(session_id.clone(), dispatch.id.clone());
     executor.set_session(session_id.clone());
+    // PH22: bind the typed submit_review callback on company Review tasks.
+    if let Some(meta) = &company_meta
+        && meta.kind == windagent_protocol::v3::TaskKind::Review
+    {
+        let service = Arc::new(
+            crate::scheduler::company_orch::flow::CoreCompanyReviewService {
+                state: Arc::downgrade(state),
+                company_task_id: windagent_protocol::v3::CompanyTaskId::new(
+                    meta.company_task_id.clone(),
+                ),
+                reviewer: windagent_protocol::v3::EmployeeId::new(
+                    meta.assignee.clone().unwrap_or_default(),
+                ),
+                claim_token: meta
+                    .checkout
+                    .as_ref()
+                    .map(|checkout| checkout.claim_token.clone())
+                    .unwrap_or_default(),
+                reviewer_model: (!model.is_auto()).then(|| model.clone()),
+                session_id: Some(session_id.clone()),
+            },
+        );
+        let _ = actor.session.set_company_review_service(service);
+    }
 
     let worker_context = OrchestrationWorkerContext {
         run_id: dispatch.run_id.clone(),
@@ -2846,13 +3014,19 @@ async fn run_worker_inner(
     // auto-mode safety judge; caps and budget come from PH10's background
     // settings (`BackgroundOptions`).
     actor.session.clear_safety_guard();
-    let guard = Arc::new(approvals::WorkerApprovalGuard::new(
+    let guard = approvals::WorkerApprovalGuard::new(
         Arc::downgrade(state),
         dispatch.run_id.clone(),
         task.id.clone(),
         dispatch.id.clone(),
         main_workspace_id.clone(),
-    ));
+    );
+    let guard = if let Some(profile) = &company_profile {
+        guard.with_company_policy(profile.mcp_servers.clone(), profile.acp_agents.clone())
+    } else {
+        guard
+    };
+    let guard = Arc::new(guard);
     actor.session.set_background_options(BackgroundOptions {
         guard,
         step_limit: usize::try_from(cap_turns).unwrap_or(usize::MAX),
@@ -2863,19 +3037,30 @@ async fn run_worker_inner(
         return Ok(());
     }
 
-    let preamble = worker_preamble(&WorkerPreambleInput {
-        task_id: &task.id,
-        dispatch_id: &dispatch.id,
-        task_spec: &task.spec,
-        depth,
-        max_depth,
-        base_behind: base_behind.as_ref(),
-        tools: PreambleTools::Internal,
-    });
+    let prompt_text = match (&company_meta, &company_profile) {
+        (Some(meta), Some(profile)) => {
+            let departments = store.list_departments().unwrap_or_default();
+            crate::scheduler::company_orch::profile::prompt_for_task(
+                meta,
+                &profile.employee,
+                &departments,
+                "",
+            )
+        }
+        _ => worker_preamble(&WorkerPreambleInput {
+            task_id: &task.id,
+            dispatch_id: &dispatch.id,
+            task_spec: &task.spec,
+            depth,
+            max_depth,
+            base_behind: base_behind.as_ref(),
+            tools: PreambleTools::Internal,
+        }),
+    };
     actor.session.reset_worker_turn_flags();
     let turn = actor
         .session
-        .prompt_with_parent(vec![ContentBlock::Text { text: preamble }], None, None)
+        .prompt_with_parent(vec![ContentBlock::Text { text: prompt_text }], None, None)
         .await
         .map_err(|error| format!("worker prompt failed: {error}"))?;
     actor.index_now().await;
@@ -3210,6 +3395,110 @@ async fn run_worker_inner(
         }
     }
 
+    // PH22 company tasks: a clean turn end counts as success (same contract
+    // as the legacy company background runs); the worktree is never merged
+    // here because the company review gate owns the merge.
+    if company_meta.is_some() {
+        let now = now_safe();
+        let cancel_reason = if forced_failure
+            .as_deref()
+            .is_some_and(|reason| reason.starts_with("timeout:"))
+        {
+            "worker timeout"
+        } else {
+            "worker finished"
+        };
+        approvals::cancel_pending_for_dispatch(state, &dispatch.id, cancel_reason, now).await;
+        let threshold = state
+            .settings_snapshot()
+            .effective_circuit_breaker_failures();
+        limits::cleanup_worker_target(state, dispatch.id.as_str());
+        let turn_completed = matches!(&outcome, Ok(turn) if turn.state == TurnState::Completed);
+        let succeeded = forced_failure.is_none() && wake_prompt_error.is_none() && turn_completed;
+        let dispatch_outcome = if succeeded {
+            OrchOutcome::Succeeded
+        } else {
+            OrchOutcome::Failed
+        };
+        let summary = if succeeded {
+            format!("turn completed: {}", exit_reason(&outcome, &actor))
+        } else {
+            match (&forced_failure, &wake_prompt_error) {
+                (Some(reason), _) => reason.clone(),
+                (None, Some(error)) => error.clone(),
+                (None, None) => format!("worker ended: {}", exit_reason(&outcome, &actor)),
+            }
+        };
+        let request = CompleteDispatchRequest {
+            method: "orch_worker_exit".to_string(),
+            request_id: format!("{}:{}", dispatch.id, turn),
+            dispatch_id: dispatch.id.clone(),
+            outcome: dispatch_outcome,
+            summary: Some(summary.clone()),
+            files_modified: Vec::new(),
+            changeset_id: None,
+        };
+        let draft = worker_done_draft(
+            &run.id,
+            &dispatch,
+            &task.id,
+            executor.parent_dispatch_id.as_ref(),
+            if succeeded {
+                format!("agent:{}", dispatch.worker.agent)
+            } else {
+                "system".to_string()
+            },
+            dispatch_outcome,
+            &summary,
+            None,
+            &[],
+        );
+        match complete_worker_dispatch(store, &request, &draft, threshold, now) {
+            Ok(completion) => {
+                if let Some(reason) = &forced_failure {
+                    let _ = store.with_conn(|conn| {
+                        conn.execute(
+                            "UPDATE orch_workers SET last_error=?2 WHERE dispatch_id=?1",
+                            params![dispatch.id.as_str(), reason.as_str()],
+                        )?;
+                        Ok(())
+                    });
+                }
+                notify_completion_messages(state, &completion.result);
+            }
+            Err(error) => {
+                state.log.log(
+                    "orch_worker_exit_failed",
+                    json!({
+                        "dispatch_id": dispatch.id.as_str(),
+                        "error": error.to_string(),
+                    }),
+                );
+            }
+        }
+        let final_text = actor
+            .session
+            .final_assistant_message()
+            .ok()
+            .flatten()
+            .map(|(_, text)| text);
+        crate::scheduler::company_orch::after_dispatch(
+            state,
+            &dispatch,
+            &task,
+            dispatch_outcome,
+            Some(executor),
+            final_text.as_deref(),
+        )
+        .await;
+        flush_orch_updates(state).await;
+        let actor = cleanup.actor.take();
+        cleanup.session_id = None;
+        cleanup.finalized = true;
+        finish_worker(state, executor, actor, Some(&session_id)).await;
+        return Ok(());
+    }
+
     // Exit without orch_done: merge the worktree (if any), fail the dispatch
     // and report a host worker_done in one receipted transaction.
     let now = now_safe();
@@ -3336,6 +3625,7 @@ mod tests {
         OrchTask {
             id: new_orch_task_id(),
             run_id: run_id.clone(),
+            kind: Default::default(),
             parent_id: None,
             title: title.to_string(),
             spec: format!("Spec for {title}"),

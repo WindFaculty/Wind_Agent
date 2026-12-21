@@ -255,6 +255,7 @@ fn worktree_list_preview_and_apply_keep_unmerged_dirty_and_active_worktrees() {
         .insert_orch_task(&OrchTask {
             id: task_id.clone(),
             run_id: run_id.clone(),
+            kind: Default::default(),
             parent_id: None,
             title: "active task".into(),
             spec: "spec".into(),
@@ -481,6 +482,7 @@ fn worktree_list_preview_and_apply_keep_unmerged_dirty_and_active_worktrees() {
             .insert_orch_task(&OrchTask {
                 id: task_id.clone(),
                 run_id: run_id.clone(),
+                kind: Default::default(),
                 parent_id: None,
                 title: "late".into(),
                 spec: "spec".into(),

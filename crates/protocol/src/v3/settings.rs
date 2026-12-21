@@ -727,6 +727,10 @@ pub struct CompanySettings {
         deserialize_with = "optional::deserialize"
     )]
     pub default_task_budget_usd: Option<String>,
+    /// PH22: run company tasks on the orchestration core (one-way migration
+    /// with backup when enabled). Default false keeps the legacy path.
+    #[serde(default)]
+    pub orchestration_core: bool,
 }
 
 impl Default for CompanySettings {
@@ -740,6 +744,7 @@ impl Default for CompanySettings {
             allow_same_model_review: false,
             require_background_budget: true,
             default_task_budget_usd: None,
+            orchestration_core: false,
         }
     }
 }

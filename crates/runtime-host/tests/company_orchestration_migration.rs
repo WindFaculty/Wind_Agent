@@ -1,0 +1,415 @@
+//! U22 (PH22): one-way migration of legacy company tasks into the
+//! orchestration core, with backup, idempotency, refusal on active claims,
+//! rollback on error and restore from backup.
+
+use std::fs;
+
+use windagent_protocol::v3::{
+    ChangeSetId, CompanyTask, CompanyTaskId, Department, DepartmentId, EmployeeId, Goal, GoalId,
+    GoalState, ModelId, ModelRef, OrchTaskKind, OrchTaskState, Project, ProjectId, ProjectState,
+    ProviderId, ReviewVerdict, ReviewedCriterion, SafeU64, TaskCheckout, TaskKind, TaskReview,
+    TaskState,
+};
+use windagent_runtime_host::scheduler::company_orch::{
+    MigrationOutcome, ensure_migrated, list_company_tasks,
+};
+use windagent_runtime_host::scheduler::store::SchedulerStore;
+use windagent_store::ProfileRoot;
+
+fn stamp(value: u64) -> SafeU64 {
+    SafeU64::new(value)
+}
+
+fn task(id: &str, kind: TaskKind, state: TaskState) -> CompanyTask {
+    CompanyTask {
+        id: CompanyTaskId::from(id),
+        project_id: Some(ProjectId::from("proj-1")),
+        goal_id: GoalId::from("goal-1"),
+        parent_id: None,
+        kind,
+        title: format!("Task {id}"),
+        brief: format!("brief {id}"),
+        acceptance: vec!["works".to_string()],
+        assignee: Some(EmployeeId::from("eng-1")),
+        department_id: Some(DepartmentId::from("eng")),
+        state,
+        depends_on: Vec::new(),
+        checkout: None,
+        review_of: None,
+        worktree_id: None,
+        changeset_id: None,
+        review: None,
+        attempt: SafeU64::new(0),
+        created_ms: stamp(100),
+        updated_ms: stamp(100),
+    }
+}
+
+fn review(verdict: ReviewVerdict) -> TaskReview {
+    TaskReview {
+        reviewer: EmployeeId::from("reviewer"),
+        reviewer_model: Some(ModelRef {
+            provider_id: ProviderId::from("mock"),
+            model_id: ModelId::from("mock"),
+        }),
+        verdict,
+        criteria: vec![ReviewedCriterion {
+            criterion: "works".to_string(),
+            met: verdict == ReviewVerdict::Approved,
+            evidence: "test".to_string(),
+        }],
+        blocking: if verdict == ReviewVerdict::Approved {
+            Vec::new()
+        } else {
+            vec!["fix it".to_string()]
+        },
+        non_blocking: Vec::new(),
+        decided_ms: stamp(200),
+    }
+}
+
+fn seed_org(store: &SchedulerStore) {
+    store
+        .upsert_department(&Department {
+            id: DepartmentId::from("eng"),
+            name: "Engineering".to_string(),
+            parent_id: None,
+            path: "eng".to_string(),
+            enabled: true,
+        })
+        .unwrap();
+    store
+        .upsert_department(&Department {
+            id: DepartmentId::from("review"),
+            name: "Review".to_string(),
+            parent_id: None,
+            path: "review".to_string(),
+            enabled: true,
+        })
+        .unwrap();
+    store
+        .insert_goal(&Goal {
+            id: GoalId::from("goal-1"),
+            parent_id: None,
+            title: "Ship it".to_string(),
+            statement: "Deliver".to_string(),
+            done_criteria: vec!["done".to_string()],
+            owner: "owner".to_string(),
+            state: GoalState::Active,
+            created_ms: stamp(1),
+            updated_ms: stamp(1),
+        })
+        .unwrap();
+    store
+        .upsert_project(&Project {
+            id: ProjectId::from("proj-1"),
+            goal_id: GoalId::from("goal-1"),
+            name: "Ship it".to_string(),
+            instructions_path: String::new(),
+            state: ProjectState::Active,
+        })
+        .unwrap();
+    store
+        .insert_schedule(&windagent_runtime_host::scheduler::ScheduleRow {
+            id: windagent_protocol::v3::ScheduleId::from("sched-company"),
+            name: "Company: eng-1".to_string(),
+            enabled: true,
+            paused: false,
+            trigger: windagent_protocol::v3::ScheduleTrigger::Every {
+                every_seconds: SafeU64::new(60),
+            },
+            workspace_id: windagent_protocol::v3::WorkspaceId::from("ws-1"),
+            prompt: "heartbeat".to_string(),
+            model_ref: None,
+            mode: windagent_protocol::v3::SessionMode::Normal,
+            isolation: windagent_protocol::v3::RunIsolation::Worktree,
+            delegate_agents: Vec::new(),
+            mcp_servers: Vec::new(),
+            per_run_max_turns: None,
+            per_run_max_tokens: None,
+            per_run_timeout_secs: None,
+            next_run_at_ms: None,
+            last_run_at_ms: None,
+            last_outcome: None,
+            run_count: 0,
+            skipped_count: 0,
+            created_at_ms: 1,
+            updated_at_ms: 1,
+            employee_id: Some(EmployeeId::from("eng-1")),
+            task_kinds: vec![TaskKind::Work],
+            policy: Default::default(),
+            session_reuse: windagent_protocol::v3::SessionReuse::Fresh,
+            runs_today: 0,
+            runs_day_key: None,
+        })
+        .unwrap();
+}
+
+fn sample_tasks() -> Vec<CompanyTask> {
+    let mut ceo = task("task-ceo", TaskKind::Synthesis, TaskState::Done);
+    ceo.assignee = Some(EmployeeId::from("ceo"));
+    ceo.department_id = Some(DepartmentId::from("eng"));
+
+    let mut ready = task("task-ready", TaskKind::Work, TaskState::Ready);
+    ready.parent_id = Some(CompanyTaskId::from("task-ceo"));
+
+    let backlog = task("task-backlog", TaskKind::Work, TaskState::Backlog);
+
+    let blocked = task("task-blocked", TaskKind::Work, TaskState::Blocked);
+
+    let mut done = task("task-done", TaskKind::Work, TaskState::Done);
+    done.depends_on = vec![CompanyTaskId::from("task-ready")];
+    done.changeset_id = Some(ChangeSetId::from("cs-1"));
+    done.attempt = stamp(1);
+
+    let mut failed = task("task-failed", TaskKind::Work, TaskState::Failed);
+    failed.depends_on = vec![CompanyTaskId::from("task-ready")];
+
+    let cancelled = task("task-cancelled", TaskKind::Work, TaskState::Cancelled);
+
+    let mut review_wait = task("task-review-wait", TaskKind::Work, TaskState::Review);
+    review_wait.depends_on = vec![CompanyTaskId::from("task-ready")];
+    review_wait.worktree_id = Some("wt-1".to_string());
+    review_wait.attempt = stamp(1);
+
+    let mut review_task = task("task-review", TaskKind::Review, TaskState::Done);
+    review_task.review_of = Some(CompanyTaskId::from("task-review-wait"));
+    review_task.assignee = Some(EmployeeId::from("reviewer"));
+    review_task.department_id = Some(DepartmentId::from("review"));
+    review_task.review = Some(review(ReviewVerdict::ChangesRequested));
+
+    let mut review_approved = task("task-review-approved", TaskKind::Review, TaskState::Done);
+    review_approved.review_of = Some(CompanyTaskId::from("task-done"));
+    review_approved.assignee = Some(EmployeeId::from("reviewer"));
+    review_approved.department_id = Some(DepartmentId::from("review"));
+    review_approved.review = Some(review(ReviewVerdict::Approved));
+
+    // Ready but with an unmet dependency: orchestration state must be pending
+    // while the company projection keeps `ready`.
+    let mut ready_waiting = task("task-ready-waiting", TaskKind::Work, TaskState::Ready);
+    ready_waiting.depends_on = vec![CompanyTaskId::from("task-blocked")];
+
+    vec![
+        ceo,
+        ready,
+        backlog,
+        blocked,
+        done,
+        failed,
+        cancelled,
+        review_wait,
+        review_task,
+        review_approved,
+        ready_waiting,
+    ]
+}
+
+fn seed_tasks(store: &SchedulerStore) -> Vec<CompanyTask> {
+    let tasks = sample_tasks();
+    for task in &tasks {
+        store.insert_task(task).unwrap();
+    }
+    tasks
+}
+
+fn open_store(root: &ProfileRoot) -> SchedulerStore {
+    SchedulerStore::open(&root.schedules_path()).unwrap()
+}
+
+#[test]
+fn migration_maps_tasks_deps_states_reviews_and_is_idempotent() {
+    let temp = tempfile::tempdir().unwrap();
+    let root = ProfileRoot::new(temp.path().to_path_buf());
+    let store = open_store(&root);
+    seed_org(&store);
+    let before = seed_tasks(&store);
+    let before_list = store.list_tasks(None, None).unwrap();
+
+    let outcome = ensure_migrated(&store, &root, None).unwrap();
+    let MigrationOutcome::Applied {
+        backup_path,
+        counts,
+    } = outcome
+    else {
+        panic!("expected first migration to apply");
+    };
+    assert!(std::path::Path::new(&backup_path).is_file());
+    assert_eq!(counts["tasks"], before.len());
+    assert_eq!(counts["goals"], 1);
+    assert_eq!(counts["reviews"], 2);
+
+    // Backup opens and contains the original company rows.
+    let backup_store = SchedulerStore::open(std::path::Path::new(&backup_path)).unwrap();
+    assert_eq!(
+        backup_store.list_tasks(None, None).unwrap().len(),
+        before.len()
+    );
+
+    // One Run per goal, with coordinator placeholder (host creates the real
+    // session at startup/ensure).
+    let runs = store.list_orch_runs().unwrap();
+    assert_eq!(runs.len(), 1);
+    assert!(runs[0].objective.contains("Ship it"));
+
+    // Company projection matches before/after.
+    let after = list_company_tasks(&store, None, None).unwrap();
+    assert_eq!(after.len(), before.len());
+    for original in &before_list {
+        let mapped = after
+            .iter()
+            .find(|task| task.id == original.id)
+            .unwrap_or_else(|| panic!("missing migrated task {}", original.id));
+        assert_eq!(mapped.kind, original.kind, "{}", original.id);
+        assert_eq!(mapped.state, original.state, "{}", original.id);
+        assert_eq!(mapped.depends_on, original.depends_on, "{}", original.id);
+        assert_eq!(mapped.review, original.review, "{}", original.id);
+        assert_eq!(mapped.review_of, original.review_of, "{}", original.id);
+        assert_eq!(mapped.worktree_id, original.worktree_id, "{}", original.id);
+        assert_eq!(
+            mapped.changeset_id, original.changeset_id,
+            "{}",
+            original.id
+        );
+        assert_eq!(mapped.attempt, original.attempt, "{}", original.id);
+        assert_eq!(mapped.title, original.title, "{}", original.id);
+        assert_eq!(mapped.brief, original.brief, "{}", original.id);
+        assert_eq!(mapped.assignee, original.assignee, "{}", original.id);
+        assert_eq!(
+            mapped.department_id, original.department_id,
+            "{}",
+            original.id
+        );
+        assert_eq!(mapped.project_id, original.project_id, "{}", original.id);
+        assert_eq!(mapped.goal_id, original.goal_id, "{}", original.id);
+        assert_eq!(mapped.parent_id, original.parent_id, "{}", original.id);
+        assert_eq!(mapped.acceptance, original.acceptance, "{}", original.id);
+    }
+
+    // Orchestration rows: count, kinds, mapped deps, review dependency edge,
+    // pending vs ready computation.
+    let orch_tasks = store.list_orch_tasks(&runs[0].id, None).unwrap();
+    assert_eq!(orch_tasks.len(), before.len());
+    let orch_by_title: std::collections::HashMap<&str, _> = orch_tasks
+        .iter()
+        .map(|task| (task.title.as_str(), task))
+        .collect();
+    let orch_ready = orch_by_title["Task task-ready"];
+    assert_eq!(orch_ready.kind, OrchTaskKind::Work);
+    assert_eq!(orch_ready.state, OrchTaskState::Ready);
+    let orch_done = orch_by_title["Task task-done"];
+    assert_eq!(orch_done.state, OrchTaskState::Completed);
+    assert_eq!(orch_done.deps.len(), 1);
+    assert_eq!(orch_done.deps[0], orch_ready.id);
+    let orch_backlog = orch_by_title["Task task-backlog"];
+    assert_eq!(orch_backlog.state, OrchTaskState::Blocked);
+    let orch_blocked = orch_by_title["Task task-blocked"];
+    assert_eq!(orch_blocked.state, OrchTaskState::Blocked);
+    let orch_failed = orch_by_title["Task task-failed"];
+    assert_eq!(orch_failed.state, OrchTaskState::Failed);
+    let orch_cancelled = orch_by_title["Task task-cancelled"];
+    assert_eq!(orch_cancelled.state, OrchTaskState::Failed);
+    let orch_review_wait = orch_by_title["Task task-review-wait"];
+    assert_eq!(orch_review_wait.state, OrchTaskState::Completed);
+    let orch_review = orch_by_title["Task task-review"];
+    assert_eq!(orch_review.kind, OrchTaskKind::Review);
+    assert!(
+        orch_review.deps.contains(&orch_review_wait.id),
+        "review task must depend on its work task"
+    );
+    let orch_review_approved = orch_by_title["Task task-review-approved"];
+    assert_eq!(orch_review_approved.kind, OrchTaskKind::Review);
+    let orch_ready_waiting = orch_by_title["Task task-ready-waiting"];
+    assert_eq!(orch_ready_waiting.state, OrchTaskState::Pending);
+
+    // Idempotent: a second run does nothing.
+    let second = ensure_migrated(&store, &root, None).unwrap();
+    assert_eq!(second, MigrationOutcome::AlreadyApplied);
+    assert_eq!(store.list_orch_runs().unwrap().len(), 1);
+    assert_eq!(
+        list_company_tasks(&store, None, None).unwrap().len(),
+        before.len()
+    );
+}
+
+#[test]
+fn migration_refuses_active_company_claims_and_runs() {
+    let temp = tempfile::tempdir().unwrap();
+    let root = ProfileRoot::new(temp.path().to_path_buf());
+    let store = open_store(&root);
+    seed_org(&store);
+    let mut claimed = task("task-claimed", TaskKind::Work, TaskState::Claimed);
+    claimed.checkout = Some(TaskCheckout {
+        run_id: windagent_protocol::v3::RunId::from("run-active"),
+        employee_id: EmployeeId::from("eng-1"),
+        claim_token: "tok".to_string(),
+        lease_expires_at_ms: stamp(9_999),
+    });
+    store.insert_task(&claimed).unwrap();
+
+    let error = ensure_migrated(&store, &root, None).unwrap_err();
+    assert!(error.contains("lifecycle_conflict"), "{error}");
+    assert!(error.contains("claimed/in_progress"), "{error}");
+    assert!(store.list_orch_runs().unwrap().is_empty());
+    // No backup was produced before the refusal.
+    let backups = root.backups_dir();
+    assert!(!backups.exists() || fs::read_dir(&backups).unwrap().next().is_none());
+    assert_eq!(store.list_tasks(None, None).unwrap().len(), 1);
+}
+
+#[test]
+fn migration_failure_rolls_back_and_keeps_old_tables() {
+    let temp = tempfile::tempdir().unwrap();
+    let root = ProfileRoot::new(temp.path().to_path_buf());
+    let store = open_store(&root);
+    seed_org(&store);
+    seed_tasks(&store);
+    // Orphan task pointing at a missing goal fails the transaction after the
+    // valid rows were inserted inside it.
+    let mut orphan = task("task-orphan", TaskKind::Work, TaskState::Ready);
+    orphan.goal_id = GoalId::from("goal-missing");
+    store.insert_task(&orphan).unwrap();
+
+    let error = ensure_migrated(&store, &root, None).unwrap_err();
+    assert!(error.contains("company_migration_orphan_task"), "{error}");
+    // Transaction rolled back: no orchestration rows and old tables intact.
+    assert!(store.list_orch_runs().unwrap().is_empty());
+    assert_eq!(
+        store.list_tasks(None, None).unwrap().len(),
+        sample_tasks().len() + 1
+    );
+    // A backup was taken before the failed attempt.
+    let backups: Vec<_> = fs::read_dir(root.backups_dir())
+        .unwrap()
+        .map(|entry| entry.unwrap().path())
+        .collect();
+    assert_eq!(backups.len(), 1);
+    assert!(SchedulerStore::open(&backups[0]).is_ok());
+}
+
+#[test]
+fn rollback_restores_backup_and_legacy_tables() {
+    let temp = tempfile::tempdir().unwrap();
+    let root = ProfileRoot::new(temp.path().to_path_buf());
+    let store = open_store(&root);
+    seed_org(&store);
+    let before = seed_tasks(&store);
+    let outcome = ensure_migrated(&store, &root, None).unwrap();
+    let MigrationOutcome::Applied { backup_path, .. } = outcome else {
+        panic!("expected migration");
+    };
+    drop(store);
+
+    // Restore procedure: copy the backup over schedules.sqlite and drop WAL.
+    let db = root.schedules_path();
+    fs::copy(&backup_path, &db).unwrap();
+    let _ = fs::remove_file(db.with_extension("sqlite-wal"));
+    let _ = fs::remove_file(db.with_extension("sqlite-shm"));
+
+    let restored = open_store(&root);
+    assert_eq!(restored.list_orch_runs().unwrap().len(), 0);
+    let tasks = restored.list_tasks(None, None).unwrap();
+    assert_eq!(tasks.len(), before.len());
+    // Marker is gone: the migration can run again on the restored DB.
+    let rerun = ensure_migrated(&restored, &root, None).unwrap();
+    assert!(matches!(rerun, MigrationOutcome::Applied { .. }));
+}

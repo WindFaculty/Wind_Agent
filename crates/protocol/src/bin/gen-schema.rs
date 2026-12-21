@@ -469,6 +469,7 @@ fn definitions() -> Value {
         OrchApprovalDecision,
         OrchOutcome,
         OrchIsolation,
+        OrchTaskKind,
         OrchRun,
         OrchTask,
         OrchDispatch,

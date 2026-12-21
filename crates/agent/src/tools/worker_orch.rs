@@ -250,6 +250,7 @@ mod tests {
         OrchTask {
             id: OrchTaskId::from("task_1"),
             run_id: OrchRunId::from("run_1"),
+            kind: Default::default(),
             parent_id: None,
             title: "t".to_string(),
             spec: "s".to_string(),

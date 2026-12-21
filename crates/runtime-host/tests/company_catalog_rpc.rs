@@ -12,8 +12,9 @@ use common::{HostProcess, ProfileFixture, error_code};
 use serde_json::{Value, json};
 use windagent_protocol::v3::{
     AutonomyLevel, CompanyTask, CompanyTaskId, ConnectorAccount, Department, DepartmentId,
-    EmployeeHarness, EmployeeId, EmployeeProfile, GoalId, ModelPolicy, RunId, RunState, SafeU64,
-    Schedule, ScheduleId, ScheduleTrigger, SessionExecution, TaskKind, TaskState, WorkspaceId,
+    EmployeeHarness, EmployeeId, EmployeeProfile, Goal, GoalId, GoalState, ModelPolicy, RunId,
+    RunState, SafeU64, Schedule, ScheduleId, ScheduleTrigger, SessionExecution, TaskKind,
+    TaskState, WorkspaceId,
 };
 use windagent_runtime_host::hooks::sha256_hex;
 use windagent_runtime_host::scheduler::RunRow;
@@ -183,11 +184,28 @@ fn spawn_host(profile: &ProfileFixture) -> HostProcess {
     host
 }
 
-#[test]
-fn catalog_install_connectors_summary_and_uninstall_over_rpc() {
+/// PH22: enables company.orchestration_core, running the one-way migration
+/// over the fixtures seeded so far.
+fn enable_core(host: &mut HostProcess) {
+    let mut settings = host.request("settings/get", json!({}))["result"]["settings"].clone();
+    let object = settings.as_object_mut().expect("settings object");
+    let company = object
+        .entry("company".to_string())
+        .or_insert_with(|| json!({}));
+    company["enabled"] = json!(true);
+    company["orchestration_core"] = json!(true);
+    let saved = host.request("settings/update", json!({ "settings": settings }));
+    assert!(saved.get("error").is_none(), "{saved}");
+}
+
+fn catalog_install_connectors_summary_and_uninstall_over_rpc_mode(core: bool) {
     let profile = ProfileFixture::new();
     write_bundle(&profile);
     let mut host = spawn_host(&profile);
+    let _ws_dir = tempfile::tempdir().expect("workspace temp");
+    if core {
+        host.open_workspace(_ws_dir.path());
+    }
 
     let listed = host.request("company/team/list", json!({}));
     assert!(listed.get("error").is_none(), "{listed}");
@@ -283,6 +301,24 @@ fn catalog_install_connectors_summary_and_uninstall_over_rpc() {
     store
         .insert_task(&task("task-active", TaskState::InProgress))
         .unwrap();
+    if core {
+        if store.get_goal(&GoalId::from("goal-1")).unwrap().is_none() {
+            store
+                .insert_goal(&Goal {
+                    id: GoalId::from("goal-1"),
+                    parent_id: None,
+                    title: "Goal".to_string(),
+                    statement: "Statement".to_string(),
+                    done_criteria: Vec::new(),
+                    owner: "owner".to_string(),
+                    state: GoalState::Active,
+                    created_ms: SafeU64::new(1),
+                    updated_ms: SafeU64::new(1),
+                })
+                .unwrap();
+        }
+        enable_core(&mut host);
+    }
     let schedule = store
         .list_schedules(None)
         .unwrap()
@@ -360,14 +396,16 @@ fn catalog_install_connectors_summary_and_uninstall_over_rpc() {
     assert_eq!(host.shutdown().code(), Some(0));
 }
 
-#[test]
-fn catalog_install_refuses_tampered_manifest_with_zero_rows() {
+fn catalog_install_refuses_tampered_manifest_with_zero_rows_mode(core: bool) {
     let profile = ProfileFixture::new();
     let dir = write_bundle(&profile);
     let mut employees = fs::read(dir.join("employees.json")).unwrap();
     employees.push(b'\n');
     fs::write(dir.join("employees.json"), employees).unwrap();
     let mut host = spawn_host(&profile);
+    if core {
+        enable_core(&mut host);
+    }
 
     let refused = host.request(
         "company/team/install",
@@ -392,4 +430,18 @@ fn catalog_install_refuses_tampered_manifest_with_zero_rows() {
     assert_eq!(summary["result"]["summary"]["employees_total"], 0);
 
     assert_eq!(host.shutdown().code(), Some(0));
+}
+
+#[test]
+fn catalog_install_connectors_summary_and_uninstall_over_rpc() {
+    for core in [false, true] {
+        catalog_install_connectors_summary_and_uninstall_over_rpc_mode(core);
+    }
+}
+
+#[test]
+fn catalog_install_refuses_tampered_manifest_with_zero_rows() {
+    for core in [false, true] {
+        catalog_install_refuses_tampered_manifest_with_zero_rows_mode(core);
+    }
 }

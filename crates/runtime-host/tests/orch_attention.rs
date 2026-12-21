@@ -61,6 +61,7 @@ fn seed_gate_fixture(profile: &ProfileFixture) -> (OrchRunId, OrchTaskId, OrchGa
         id: OrchTaskId::from(id),
         run_id: run_id.clone(),
         parent_id: None,
+        kind: Default::default(),
         title: format!("Task {id}"),
         spec: "spec".to_string(),
         deps: Vec::new(),

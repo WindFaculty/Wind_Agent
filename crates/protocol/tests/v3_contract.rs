@@ -1222,6 +1222,7 @@ fn m3a_host_settings_defaults_round_trip_and_backward_compat() {
             allow_same_model_review: false,
             require_background_budget: true,
             default_task_budget_usd: Some("10.00".to_string()),
+            orchestration_core: false,
         }),
         orchestration: Some(OrchestrationSettings {
             enabled: true,
@@ -1982,6 +1983,7 @@ fn orch_task() -> OrchTask {
     OrchTask {
         id: OrchTaskId::from("task_1"),
         run_id: OrchRunId::from("run_1"),
+        kind: Default::default(),
         parent_id: Some(OrchTaskId::from("task_0")),
         title: "Add protocol types".to_string(),
         spec: "Define the orch v3 surface".to_string(),

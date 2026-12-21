@@ -737,6 +737,7 @@ fn seed_task(store: &SchedulerStore, run: &OrchRun, title: &str, state: OrchTask
     let task = OrchTask {
         id: new_orch_task_id(),
         run_id: run.id.clone(),
+        kind: Default::default(),
         parent_id: None,
         title: title.to_string(),
         spec: format!("Spec {title}"),

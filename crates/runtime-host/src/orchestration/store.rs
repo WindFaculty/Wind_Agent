@@ -48,6 +48,7 @@ CREATE TABLE IF NOT EXISTS orch_tasks (
     id TEXT PRIMARY KEY,
     run_id TEXT NOT NULL REFERENCES orch_runs(id),
     parent_id TEXT,
+    kind TEXT NOT NULL DEFAULT 'work' CHECK (kind IN ('work', 'review', 'synthesis')),
     title TEXT NOT NULL,
     spec TEXT NOT NULL,
     deps_json TEXT NOT NULL DEFAULT '[]',
@@ -301,7 +302,10 @@ fn ensure_orch_receipts_key(conn: &Connection) -> StoreResult<()> {
 
 /// Adds columns introduced after a table first shipped, idempotently
 /// (`ensure_columns` pattern in the scheduler store).
-const ORCH_TASK_EXTRA_COLUMNS: &[(&str, &str)] = &[("note", "note TEXT")];
+const ORCH_TASK_EXTRA_COLUMNS: &[(&str, &str)] = &[
+    ("note", "note TEXT"),
+    ("kind", "kind TEXT NOT NULL DEFAULT 'work'"),
+];
 
 fn ensure_orch_columns(conn: &Connection) -> StoreResult<()> {
     let mut stmt = conn.prepare("PRAGMA table_info(orch_tasks)")?;
@@ -318,7 +322,7 @@ fn ensure_orch_columns(conn: &Connection) -> StoreResult<()> {
 }
 
 const RUN_COLUMNS: &str = "id, objective, coordinator_session_id, created_ms, updated_ms";
-const TASK_COLUMNS: &str = "id, run_id, parent_id, title, spec, deps_json, state, result, \
+const TASK_COLUMNS: &str = "id, run_id, parent_id, kind, title, spec, deps_json, state, result, \
     note, attempt, created_ms, updated_ms";
 const DISPATCH_SELECT: &str = "SELECT d.id, d.run_id, d.task_id, d.retry_of, d.state, \
     d.depth, d.outcome, d.summary, d.files_modified, d.changeset_id, d.created_ms, \
@@ -414,6 +418,10 @@ fn task_from_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<OrchTask> {
         parent_id: row
             .get::<_, Option<String>>("parent_id")?
             .map(OrchTaskId::new),
+        kind: match row.get::<_, Option<String>>("kind")? {
+            Some(text) => parse_bare(&text)?,
+            None => windagent_protocol::v3::OrchTaskKind::Work,
+        },
         title: row.get("title")?,
         spec: row.get("spec")?,
         deps: parse_json(&row.get::<_, String>("deps_json")?)?,
@@ -576,13 +584,14 @@ pub(crate) fn fetch_orch_run(conn: &Connection, id: &OrchRunId) -> StoreResult<O
 
 pub(crate) fn insert_orch_task_row(conn: &Connection, task: &OrchTask) -> StoreResult<()> {
     conn.execute(
-        "INSERT INTO orch_tasks (id, run_id, parent_id, title, spec, deps_json, \
+        "INSERT INTO orch_tasks (id, run_id, parent_id, kind, title, spec, deps_json, \
          state, result, note, attempt, created_ms, updated_ms) \
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12)",
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13)",
         params![
             task.id.as_str(),
             task.run_id.as_str(),
             task.parent_id.as_ref().map(OrchTaskId::as_str),
+            bare(&task.kind),
             task.title.as_str(),
             task.spec.as_str(),
             serde_json::to_string(&task.deps)?,
@@ -1730,6 +1739,7 @@ mod tests {
         OrchTask {
             id: OrchTaskId::from("task_1"),
             run_id: OrchRunId::from("run_1"),
+            kind: Default::default(),
             parent_id: Some(OrchTaskId::from("task_0")),
             title: "Add protocol types".to_string(),
             spec: "Define the orch v3 surface".to_string(),
@@ -1852,6 +1862,8 @@ mod tests {
             vec![
                 "orch_approvals",
                 "orch_changes",
+                "orch_company_runs",
+                "orch_company_task_meta",
                 "orch_deliveries",
                 "orch_dispatches",
                 "orch_gates",
@@ -1897,8 +1909,8 @@ mod tests {
         );
         // Thirteen orch_* tables from PH01–PH11 (the original nine,
         // orch_changes, orch_worker_tokens and orch_approvals) plus the four
-        // PH20 trigger tables.
-        assert_eq!(table_names(&reopened).len(), 16);
+        // PH20 trigger tables and PH22 company mapping tables.
+        assert_eq!(table_names(&reopened).len(), 18);
     }
 
     #[test]
@@ -2082,6 +2094,7 @@ mod tests {
         let minimal = OrchTask {
             id: OrchTaskId::from("task_min"),
             run_id: OrchRunId::from("run_1"),
+            kind: Default::default(),
             parent_id: None,
             title: "Minimal".to_string(),
             spec: "No optional fields".to_string(),

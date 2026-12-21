@@ -40,6 +40,33 @@ fn scheduler_error(error: SchedulerError) -> ErrorCode {
     }
 }
 
+/// PH22: refuses legacy company mutations/reads once the one-way migration
+/// marker exists (the owner must restore the backup before using the old
+/// path again).
+fn ensure_legacy_company_allowed(state: &HostState) -> Result<(), ErrorCode> {
+    if state.company_core_enabled() {
+        return Ok(());
+    }
+    if state.company_migration_applied() {
+        state.log.log(
+            "company_legacy_path_blocked",
+            serde_json::json!({ "reason": "migration_applied" }),
+        );
+        return Err(ErrorCode::PolicyDenied);
+    }
+    Ok(())
+}
+
+fn company_core_error(message: String) -> ErrorCode {
+    if message.starts_with("invalid_params:") || message.starts_with("not_found:") {
+        ErrorCode::InvalidParams
+    } else if message.starts_with("lifecycle_conflict:") {
+        ErrorCode::LifecycleConflict
+    } else {
+        ErrorCode::Internal
+    }
+}
+
 pub(crate) fn register(router: &mut Router) {
     router.register(COMPANY_START, "runs", |ctx, params| {
         Box::pin(company_start(ctx, params))
@@ -159,6 +186,20 @@ async fn company_start(ctx: Arc<HostContext>, params: Value) -> HandlerResult {
         return Err(ErrorCode::InvalidParams);
     };
     let settings = state.settings_snapshot();
+    if state.company_core_enabled() {
+        let goal_id = crate::scheduler::company_orch::company_start_core(
+            state,
+            &record.workspace_id,
+            &params,
+            &settings.budgets,
+            settings.company.as_ref(),
+        )
+        .await
+        .map_err(company_core_error)?;
+        state.drive_scheduler_tick();
+        return to_value(CompanyStartResult { goal_id });
+    }
+    ensure_legacy_company_allowed(state)?;
     let goal_id = state
         .scheduler
         .company_start(
@@ -195,8 +236,18 @@ async fn company_org_get(ctx: Arc<HostContext>, params: Value) -> HandlerResult 
 
 async fn company_task_list(ctx: Arc<HostContext>, params: Value) -> HandlerResult {
     let params: CompanyTaskListParams = parse(params)?;
-    let tasks = ctx
-        .state()
+    let state = ctx.state();
+    if state.company_core_enabled() {
+        let tasks = crate::scheduler::company_orch::list_company_tasks(
+            state.scheduler.store(),
+            params.goal_id.as_ref(),
+            params.state,
+        )
+        .map_err(|_| ErrorCode::Internal)?;
+        return to_value(CompanyTaskListResult { tasks });
+    }
+    ensure_legacy_company_allowed(state)?;
+    let tasks = state
         .scheduler
         .company_tasks(params.goal_id.as_ref(), params.state)
         .map_err(scheduler_error)?;
@@ -206,6 +257,16 @@ async fn company_task_list(ctx: Arc<HostContext>, params: Value) -> HandlerResul
 async fn company_pause(ctx: Arc<HostContext>, params: Value) -> HandlerResult {
     let _: CompanyPauseParams = parse(params)?;
     let state = ctx.state();
+    if state.company_core_enabled() {
+        let cancelled_runs = crate::scheduler::company_orch::pause_company(state)
+            .await
+            .map_err(|_| ErrorCode::Internal)?;
+        state.drive_scheduler_tick();
+        return to_value(CompanyPauseResult {
+            cancelled_runs: SafeU64::saturating(cancelled_runs),
+        });
+    }
+    ensure_legacy_company_allowed(state)?;
     let cancelled_runs = state.scheduler.company_pause().map_err(scheduler_error)?;
     state.drive_scheduler_tick();
     to_value(CompanyPauseResult {
@@ -307,6 +368,7 @@ async fn company_project_list(ctx: Arc<HostContext>, params: Value) -> HandlerRe
 async fn company_employee_set_enabled(ctx: Arc<HostContext>, params: Value) -> HandlerResult {
     let params: CompanyEmployeeSetEnabledParams = parse(params)?;
     let state = ctx.state();
+    ensure_legacy_company_allowed(state)?;
     let employee = state
         .scheduler
         .company_set_employee_enabled(&params.employee_id, params.enabled)
@@ -428,6 +490,32 @@ async fn company_summary(ctx: Arc<HostContext>, params: Value) -> HandlerResult 
     let _: CompanySummaryParams = parse(params)?;
     let state = ctx.state();
     let budgets = state.gateway.budget_status();
+    if state.company_core_enabled() {
+        let store = state.scheduler.store();
+        let tasks = crate::scheduler::company_orch::tasks_by_state_core(store)
+            .map_err(|_| ErrorCode::Internal)?;
+        let tasks_by_state = tasks
+            .into_iter()
+            .map(|(state, count)| (state, SafeU64::saturating(count)))
+            .collect();
+        let runs_by_state = store
+            .count_company_runs_by_state()
+            .map_err(|_| ErrorCode::Internal)?
+            .into_iter()
+            .map(|(state, count)| (state, SafeU64::saturating(count)))
+            .collect();
+        let (employees_total, employees_enabled) =
+            store.count_employees().map_err(|_| ErrorCode::Internal)?;
+        let summary = windagent_protocol::v3::CompanySummary {
+            tasks_by_state,
+            runs_by_state,
+            employees_total: SafeU64::saturating(employees_total),
+            employees_enabled: SafeU64::saturating(employees_enabled),
+            budgets,
+        };
+        return to_value(CompanySummaryResult { summary });
+    }
+    ensure_legacy_company_allowed(state)?;
     let summary = state
         .scheduler
         .company_summary(budgets)

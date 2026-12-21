@@ -11,6 +11,7 @@
 
 pub mod catalog;
 pub mod company;
+pub mod company_orch;
 pub mod cron;
 pub mod eval;
 pub mod executor;
@@ -414,7 +415,11 @@ pub fn effective_parallel_cap(settings: &HostSettings) -> usize {
         .background
         .as_ref()
         .map_or(6, |background| background.max_parallel_runs.get());
-    let cap = if settings.effective_orchestration_enabled() {
+    let company_core = settings
+        .company
+        .as_ref()
+        .is_some_and(|company| company.enabled && company.orchestration_core);
+    let cap = if settings.effective_orchestration_enabled() || company_core {
         background.min(settings.effective_orchestration_max_parallel_workers())
     } else {
         background

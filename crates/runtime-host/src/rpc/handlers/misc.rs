@@ -1185,6 +1185,47 @@ async fn settings_update(ctx: Arc<HostContext>, params: Value) -> Result<Value, 
     {
         state.gateway.track_decision_model(&driver.model);
     }
+    // PH22: enabling company.orchestration_core runs the one-way migration
+    // before the settings are stored; a refusal leaves the legacy path active.
+    let wants_company_core = params
+        .settings
+        .company
+        .as_ref()
+        .is_some_and(|company| company.orchestration_core);
+    if wants_company_core {
+        let migration_state = Arc::clone(state);
+        let fallback = state
+            .records()
+            .into_iter()
+            .next()
+            .map(|record| record.workspace_id);
+        let outcome = tokio::task::spawn_blocking(move || {
+            crate::scheduler::company_orch::ensure_migrated(
+                migration_state.scheduler.store(),
+                &migration_state.profile_root,
+                fallback.as_ref(),
+            )
+        })
+        .await
+        .map_err(|_| RpcError::from_code(ErrorCode::Internal))?;
+        match outcome {
+            Ok(_) => state.set_company_core_active(true),
+            Err(message) => {
+                let code = if message.starts_with("lifecycle_conflict:") {
+                    ErrorCode::LifecycleConflict
+                } else if message.starts_with("invalid_params:") {
+                    ErrorCode::InvalidParams
+                } else {
+                    ErrorCode::Internal
+                };
+                let mut error = RpcError::from_code(code);
+                error.message = message;
+                return Err(error);
+            }
+        }
+    } else {
+        state.set_company_core_active(false);
+    }
     let previous_skills = state.settings_snapshot().skills;
     if let Ok(mut settings) = state.settings.write() {
         *settings = params.settings.clone();
@@ -1247,6 +1288,13 @@ async fn settings_update(ctx: Arc<HostContext>, params: Value) -> Result<Value, 
     state.on_parallel_slot_freed();
     // PH20: apply the trigger kill switch / webhook bind+port immediately.
     state.triggers.reconfigure(state).await;
+    if wants_company_core
+        && let Err(error) = crate::scheduler::company_orch::ensure_company_coordinators(state).await
+    {
+        state
+            .log
+            .log("company_coordinator_failed", json!({ "error": error }));
+    }
     to_value(SettingsUpdateResult {
         settings: params.settings,
     })

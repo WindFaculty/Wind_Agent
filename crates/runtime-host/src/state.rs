@@ -418,6 +418,11 @@ pub struct HostState {
     /// In-memory raw worker tokens for the MCP bridge (PH12); DB stores only
     /// sha256 hashes.
     pub orchestration_tokens: Arc<crate::orchestration::tokens::OrchTokens>,
+    /// PH22: true when the company core migration marker is applied and
+    /// `company.orchestration_core` is enabled.
+    company_core_active: AtomicBool,
+    /// Serializes company coordinator creation / migration-related work.
+    pub company_lock: tokio::sync::Mutex<()>,
     /// Lazily started loopback HTTP bridge for `--mcp-orch` children (PH12).
     pub orch_bridge: tokio::sync::OnceCell<Arc<crate::orchestration::bridge::OrchBridge>>,
     pub supervisor: Arc<ProcessSupervisor>,
@@ -687,6 +692,43 @@ impl HostState {
             Arc::new(crate::scheduler::SystemClock::new()),
         )
         .map_err(|error| io::Error::other(error.to_string()))?;
+        // PH22: run the one-way company migration when the flag is on.
+        let company_core_active = if settings
+            .company
+            .as_ref()
+            .is_some_and(|company| company.orchestration_core)
+        {
+            let fallback = records.first().map(|record| record.workspace_id.clone());
+            match crate::scheduler::company_orch::ensure_migrated(
+                scheduler.store(),
+                &profile_root,
+                fallback.as_ref(),
+            ) {
+                Ok(crate::scheduler::company_orch::MigrationOutcome::Applied {
+                    backup_path,
+                    counts,
+                }) => {
+                    eprintln!(
+                        "windagent-runtime-host: company orchestration migration applied (backup {backup_path})"
+                    );
+                    host_log.log(
+                        "company_migration_applied",
+                        json!({ "backup_path": backup_path, "counts": counts }),
+                    );
+                    true
+                }
+                Ok(crate::scheduler::company_orch::MigrationOutcome::AlreadyApplied) => true,
+                Err(error) => {
+                    eprintln!(
+                        "windagent-runtime-host: company migration failed, legacy path stays active: {error}"
+                    );
+                    host_log.log("company_migration_failed", json!({ "error": error }));
+                    false
+                }
+            }
+        } else {
+            false
+        };
         let removed_eval_dirs = crate::scheduler::eval::cleanup_leftover_case_dirs(&profile_root);
         if removed_eval_dirs > 0 {
             eprintln!(
@@ -734,6 +776,8 @@ impl HostState {
             schedule_lock: tokio::sync::Mutex::new(()),
             parallel_pump_queued: AtomicBool::new(false),
             orchestration_tokens: Arc::new(crate::orchestration::tokens::OrchTokens::new()),
+            company_core_active: AtomicBool::new(company_core_active),
+            company_lock: tokio::sync::Mutex::new(()),
             orch_bridge: tokio::sync::OnceCell::new(),
             supervisor,
             hook_approvals,
@@ -778,6 +822,20 @@ impl HostState {
         state.orchestration_wake.attach(Arc::downgrade(&state));
         // PH20: GitHub poll loop + local loopback webhook listener.
         state.triggers.start(Arc::clone(&state));
+        // PH22: host-owned coordinator sessions for migrated company Runs.
+        if company_core_active {
+            let company_state = Arc::clone(&state);
+            tokio::spawn(async move {
+                if let Err(error) =
+                    crate::scheduler::company_orch::ensure_company_coordinators(&company_state)
+                        .await
+                {
+                    company_state
+                        .log
+                        .log("company_coordinator_failed", json!({ "error": error }));
+                }
+            });
+        }
         // PH10: a freed parallel slot (bound SlotGuard dropped) wakes the
         // global pump to refill the shared cap.
         let slot_state = Arc::downgrade(&state);
@@ -1086,7 +1144,7 @@ impl HostState {
                 json!({ "error": error.to_string() }),
             );
         }
-        let orchestration_enabled = settings.effective_orchestration_enabled();
+        let orchestration_enabled = self.orchestration_runtime_enabled();
         let min_free_gb = settings.effective_orchestration_min_free_disk_gb();
         loop {
             if slots.available() == 0 {
@@ -1399,6 +1457,38 @@ impl HostState {
             })
             .collect();
         self.gateway.seed_daily_rate_limit_usage(&day_key, &seeded);
+    }
+
+    /// PH22: `company.enabled && company.orchestration_core` and the
+    /// one-way migration marker is applied.
+    #[must_use]
+    pub fn company_core_enabled(&self) -> bool {
+        let enabled = self
+            .settings_snapshot()
+            .company
+            .as_ref()
+            .is_some_and(|company| company.enabled && company.orchestration_core);
+        enabled && self.company_core_active.load(Ordering::SeqCst)
+    }
+
+    /// PH22: true when the migration marker is applied (regardless of the
+    /// current flag); used to block the legacy path until a backup restore.
+    #[must_use]
+    pub fn company_migration_applied(&self) -> bool {
+        self.company_core_active.load(Ordering::SeqCst)
+            || crate::scheduler::company_orch::old_path_blocked(self.scheduler.store())
+                .unwrap_or(false)
+    }
+
+    pub fn set_company_core_active(&self, active: bool) {
+        self.company_core_active.store(active, Ordering::SeqCst);
+    }
+
+    /// Orchestration workers/pump/wake are active when either the
+    /// orchestration core is enabled or company runs on the core.
+    #[must_use]
+    pub fn orchestration_runtime_enabled(&self) -> bool {
+        self.settings_snapshot().effective_orchestration_enabled() || self.company_core_enabled()
     }
 
     pub fn settings_snapshot(&self) -> HostSettings {

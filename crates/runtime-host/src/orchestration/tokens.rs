@@ -266,6 +266,7 @@ mod tests {
                 let task = OrchTask {
                     id: task_id.clone(),
                     run_id: run_id.clone(),
+                    kind: Default::default(),
                     parent_id: None,
                     title: "t".to_string(),
                     spec: "s".to_string(),

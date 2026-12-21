@@ -395,17 +395,18 @@ const RUN_COLUMNS: &str = "id, schedule_id, state, due_at_ms, catch_up, session_
     per_run_max_tokens, per_run_timeout_secs, lease_expires_at_ms, heartbeat_at_ms, \
     checkpoint_id, summary_item_id, worktree_id, changeset_id, merge_state, turns_used, \
     tokens_used, spent_usd, stop_reason, error, started_at_ms, finished_at_ms";
-const DEPARTMENT_COLUMNS: &str = "id, name, parent_id, path, enabled";
-const EMPLOYEE_COLUMNS: &str = "id, name, title, department_id, reports_to, role_template, \
+pub(crate) const DEPARTMENT_COLUMNS: &str = "id, name, parent_id, path, enabled";
+pub(crate) const EMPLOYEE_COLUMNS: &str = "id, name, title, department_id, reports_to, role_template, \
     harness, model_policy, skills, mcp_servers, acp_agents, connector_accounts, execution, vm, \
     max_parallel_runs, autonomy, enabled, created_ms, updated_ms";
-const GOAL_COLUMNS: &str = "id, parent_id, title, statement, done_criteria, owner, state, \
+pub(crate) const GOAL_COLUMNS: &str = "id, parent_id, title, statement, done_criteria, owner, state, \
     created_ms, updated_ms";
-const COMPANY_TASK_COLUMNS: &str = "id, project_id, goal_id, parent_id, kind, title, brief, \
+pub(crate) const COMPANY_TASK_COLUMNS: &str = "id, project_id, goal_id, parent_id, kind, title, brief, \
     acceptance, assignee, department_id, state, depends_on, checkout_run_id, \
     checkout_employee_id, checkout_claim_token, checkout_lease_expires_at_ms, review_of, \
     worktree_id, changeset_id, review, attempt, created_ms, updated_ms";
-const PROJECT_COLUMNS: &str = "id, goal_id, name, instructions_path, state, created_ms, updated_ms";
+pub(crate) const PROJECT_COLUMNS: &str =
+    "id, goal_id, name, instructions_path, state, created_ms, updated_ms";
 const CONNECTOR_COLUMNS: &str = "id, label, kind, credential_target, owner_employee, enabled";
 
 #[derive(Debug)]
@@ -978,7 +979,7 @@ fn parse_company_enum<T: serde::de::DeserializeOwned>(text: &str) -> rusqlite::R
     parse_company_json(&format!("\"{text}\""))
 }
 
-fn department_from_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<Department> {
+pub(crate) fn department_from_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<Department> {
     Ok(Department {
         id: DepartmentId::new(row.get::<_, String>("id")?),
         name: row.get("name")?,
@@ -990,7 +991,7 @@ fn department_from_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<Department> 
     })
 }
 
-fn employee_from_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<EmployeeProfile> {
+pub(crate) fn employee_from_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<EmployeeProfile> {
     Ok(EmployeeProfile {
         id: EmployeeId::new(row.get::<_, String>("id")?),
         name: row.get("name")?,
@@ -1019,7 +1020,7 @@ fn employee_from_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<EmployeeProfil
     })
 }
 
-fn goal_from_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<Goal> {
+pub(crate) fn goal_from_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<Goal> {
     Ok(Goal {
         id: GoalId::new(row.get::<_, String>("id")?),
         parent_id: row.get::<_, Option<String>>("parent_id")?.map(GoalId::new),
@@ -1033,7 +1034,7 @@ fn goal_from_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<Goal> {
     })
 }
 
-fn project_from_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<Project> {
+pub(crate) fn project_from_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<Project> {
     Ok(Project {
         id: ProjectId::new(row.get::<_, String>("id")?),
         goal_id: GoalId::new(row.get::<_, String>("goal_id")?),
@@ -1043,7 +1044,7 @@ fn project_from_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<Project> {
     })
 }
 
-fn task_from_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<CompanyTask> {
+pub(crate) fn task_from_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<CompanyTask> {
     let checkout_run: Option<String> = row.get("checkout_run_id")?;
     let checkout_employee: Option<String> = row.get("checkout_employee_id")?;
     let checkout_token: Option<String> = row.get("checkout_claim_token")?;
@@ -1147,6 +1148,7 @@ impl SchedulerStore {
         ensure_company_columns(&conn)?;
         crate::orchestration::store::ensure_schema(&conn)?;
         crate::scheduler::trigger::ensure_schema(&conn)?;
+        crate::scheduler::company_orch::store::ensure_schema(&conn)?;
         Ok(Self {
             conn: Mutex::new(conn),
         })

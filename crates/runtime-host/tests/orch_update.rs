@@ -161,6 +161,7 @@ fn seed_failed_dispatch(
     let task = OrchTask {
         id: task_id.clone(),
         run_id: run_id.clone(),
+        kind: Default::default(),
         parent_id: None,
         title: format!("Task {task_id}"),
         spec: "spec".to_string(),

@@ -899,6 +899,43 @@ impl BackgroundExecutor {
                         ..Default::default()
                     });
                 };
+                // PH22: on the orchestration core the heartbeat run only
+                // dispatches a ready company task; the worker runs through the
+                // orchestration runner with the employee profile.
+                if state.company_core_enabled() {
+                    let outcome = crate::scheduler::company_orch::dispatch_from_heartbeat(
+                        &state,
+                        &run,
+                        &employee,
+                        resolved.task_kinds.as_deref(),
+                        &token,
+                    )
+                    .await;
+                    return Some(match outcome {
+                        Ok(crate::scheduler::company_orch::HeartbeatOutcome::Dispatched) => {
+                            SettleFields {
+                                state: RunState::Done,
+                                stop_reason: Some("dispatched".to_string()),
+                                ..Default::default()
+                            }
+                        }
+                        Ok(crate::scheduler::company_orch::HeartbeatOutcome::NoWork) => {
+                            SettleFields {
+                                state: RunState::Done,
+                                stop_reason: Some("no_work".to_string()),
+                                ..Default::default()
+                            }
+                        }
+                        Ok(
+                            crate::scheduler::company_orch::HeartbeatOutcome::MakerCheckerViolation,
+                        ) => SettleFields {
+                            state: RunState::Done,
+                            stop_reason: Some("maker_checker_violation".to_string()),
+                            ..Default::default()
+                        },
+                        Err(error) => failed_fields(error, "company_dispatch_failed"),
+                    });
+                }
                 let task = match company::claimable_task_for_employee(
                     state.scheduler.store(),
                     &employee,
@@ -2158,7 +2195,10 @@ fn load_before_snapshot(
 
 /// Writes the bounded, secret-redacted diff artifact the reviewer
 /// reads, plus the before-fingerprints the eventual merge needs.
-async fn write_review_diff(created: &Worktree, task_id: &CompanyTaskId) -> Result<(), String> {
+pub(crate) async fn write_review_diff(
+    created: &Worktree,
+    task_id: &CompanyTaskId,
+) -> Result<(), String> {
     let workspace = Arc::clone(&created.workspace);
     let before = created.before.clone();
     let after = tokio::task::spawn_blocking(move || {
@@ -2241,7 +2281,7 @@ fn latest_plan_text(worktree_root: &Path, require_fenced_json: bool) -> String {
     String::new()
 }
 
-fn read_ceo_plan(worktree_root: &Path) -> String {
+pub(crate) fn read_ceo_plan(worktree_root: &Path) -> String {
     let direct = worktree_root.join(".windagent/out/ceo-plan.md");
     if let Ok(text) = std::fs::read_to_string(&direct) {
         return text;
@@ -2249,7 +2289,7 @@ fn read_ceo_plan(worktree_root: &Path) -> String {
     latest_plan_text(worktree_root, true)
 }
 
-fn read_review_output(
+pub(crate) fn read_review_output(
     worktree_root: &Path,
     review_task_id: &CompanyTaskId,
     started_at_ms: i64,
@@ -2287,6 +2327,16 @@ pub(crate) async fn merge_escalated_worktree(
         .worktree_id
         .as_deref()
         .ok_or_else(|| "company_requires_worktree".to_string())?;
+    merge_company_worktree(state, worktree_id, &work_task.id).await
+}
+
+/// Merges a company worktree whose review diff/before snapshot was written
+/// under `before_task_id` (PH22 review gate and escalation approval).
+pub(crate) async fn merge_company_worktree(
+    state: &Arc<HostState>,
+    worktree_id: &str,
+    before_task_id: &CompanyTaskId,
+) -> Result<Option<windagent_protocol::v3::ChangeSetId>, String> {
     let row = state
         .scheduler
         .get_worktree(worktree_id)
@@ -2302,7 +2352,7 @@ pub(crate) async fn merge_escalated_worktree(
                 .map(|run| run.workspace_id)
         })
         .ok_or_else(|| "company_worktree_workspace_missing".to_string())?;
-    let created = open_existing_worktree(state, worktree_id, &work_task.id)
+    let created = open_existing_worktree(state, worktree_id, before_task_id)
         .ok_or_else(|| "company_worktree_missing".to_string())?;
     let main_actor = state
         .ensure_workspace(&workspace_id)

@@ -964,6 +964,15 @@ export type OrchMessageKind =
  */
 export type OrchGateState = "pending" | "resolved" | "timeout";
 /**
+ * Task kind (PH22): company tasks reuse the orchestration task table and
+ * distinguish work, independent review and CEO synthesis tasks. Older tasks
+ * deserialize as `work`.
+ *
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "OrchTaskKind".
+ */
+export type OrchTaskKind = "work" | "review" | "synthesis";
+/**
  * Trigger id slug: `[a-z0-9][a-z0-9_-]{0,47}`.
  *
  * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
@@ -2977,6 +2986,11 @@ export interface CompanySettings {
   default_task_budget_usd?: string;
   enabled?: boolean;
   max_parallel_department_runs?: SafeU64;
+  /**
+   * PH22: run company tasks on the orchestration core (one-way migration
+   * with backup when enabled). Default false keeps the legacy path.
+   */
+  orchestration_core?: boolean;
   require_background_budget?: boolean;
   require_independent_reviewer?: boolean;
   review_required?: boolean;
@@ -4781,6 +4795,12 @@ export interface OrchTask {
   created_ms: SafeU64;
   deps: string[];
   id: string;
+  /**
+   * Task kind (PH22): company tasks reuse the orchestration task table and
+   * distinguish work, independent review and CEO synthesis tasks. Older tasks
+   * deserialize as `work`.
+   */
+  kind?: "work" | "review" | "synthesis";
   note?: string;
   parent_id?: string;
   result?: string;

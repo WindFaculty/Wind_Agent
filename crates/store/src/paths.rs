@@ -61,6 +61,11 @@ impl ProfileRoot {
         self.root.join("usage").join("schedules.sqlite")
     }
 
+    /// Consistent SQLite backups (PH22 company migration).
+    pub fn backups_dir(&self) -> PathBuf {
+        self.root.join("backups")
+    }
+
     pub fn audit_dir(&self) -> PathBuf {
         self.root.join("audit")
     }

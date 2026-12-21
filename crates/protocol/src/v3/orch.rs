@@ -153,6 +153,18 @@ pub enum OrchIsolation {
     Worktree,
 }
 
+/// Task kind (PH22): company tasks reuse the orchestration task table and
+/// distinguish work, independent review and CEO synthesis tasks. Older tasks
+/// deserialize as `work`.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum OrchTaskKind {
+    #[default]
+    Work,
+    Review,
+    Synthesis,
+}
+
 /// One orchestration run (a coordinator session's DAG of tasks).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
@@ -176,6 +188,8 @@ pub struct OrchTask {
         deserialize_with = "optional::deserialize"
     )]
     pub parent_id: Option<OrchTaskId>,
+    #[serde(default)]
+    pub kind: OrchTaskKind,
     pub title: String,
     pub spec: String,
     pub deps: Vec<OrchTaskId>,
@@ -581,6 +595,7 @@ mod tests {
             id: OrchTaskId::from("task_1"),
             run_id: OrchRunId::from("run_1"),
             parent_id: Some(OrchTaskId::from("task_0")),
+            kind: OrchTaskKind::Review,
             title: "Add protocol types".to_string(),
             spec: "Define the orch v3 surface".to_string(),
             deps: vec![OrchTaskId::from("task_0")],

@@ -15,7 +15,7 @@ use std::{
 use common::{HostProcess, ProfileFixture, error_code, sha256_hex};
 use serde_json::json;
 use windagent_protocol::v3::{
-    ApprovalEntry, CompanyTask, CompanyTaskId, DepartmentId, EmployeeId, GoalId,
+    ApprovalEntry, CompanyTask, CompanyTaskId, DepartmentId, EmployeeId, Goal, GoalId, GoalState,
     PermissionCategory, RunId, SafeU64, TaskKind, TaskState, WorkspaceId, WorktreeState,
 };
 use windagent_runtime_host::scheduler::WorktreeRow;
@@ -61,6 +61,20 @@ fn spawn_host(profile: &ProfileFixture) -> HostProcess {
     let mut host = HostProcess::spawn(profile);
     host.initialize();
     host
+}
+
+/// PH22: enables company.orchestration_core, which runs the one-way migration
+/// on the fixtures seeded so far.
+fn enable_core(host: &mut HostProcess) {
+    let mut settings = host.request("settings/get", json!({}))["result"]["settings"].clone();
+    let object = settings.as_object_mut().expect("settings object");
+    let company = object
+        .entry("company".to_string())
+        .or_insert_with(|| json!({}));
+    company["enabled"] = json!(true);
+    company["orchestration_core"] = json!(true);
+    let saved = host.request("settings/update", json!({ "settings": settings }));
+    assert!(saved.get("error").is_none(), "{saved}");
 }
 
 fn work_task(id: &str, worktree_id: &str) -> CompanyTask {
@@ -165,6 +179,21 @@ fn seed_worktree(
         })
         .unwrap();
     store.insert_task(&work_task(work_id, worktree_id)).unwrap();
+    if store.get_goal(&GoalId::from("goal-1")).unwrap().is_none() {
+        store
+            .insert_goal(&Goal {
+                id: GoalId::from("goal-1"),
+                parent_id: None,
+                title: "Goal".to_string(),
+                statement: "Statement".to_string(),
+                done_criteria: Vec::new(),
+                owner: "owner".to_string(),
+                state: GoalState::Active,
+                created_ms: SafeU64::new(1),
+                updated_ms: SafeU64::new(1),
+            })
+            .unwrap();
+    }
     store
         .insert_company_approval(&escalation_entry(action_key, work_id), Some(&workspace))
         .unwrap();
@@ -185,8 +214,7 @@ fn task_state(host: &mut HostProcess, work_id: &str) -> String {
         .to_string()
 }
 
-#[test]
-fn company_approval_allow_merges_once_and_clears_entry() {
+fn company_approval_allow_merges_once_and_clears_entry_mode(core: bool) {
     let profile = ProfileFixture::new();
     let mut host = spawn_host(&profile);
     let repo = git_repo(&[("README.md", "base\n")]);
@@ -208,6 +236,9 @@ fn company_approval_allow_merges_once_and_clears_entry() {
         "work-1",
         "company-review-review-1",
     );
+    if core {
+        enable_core(&mut host);
+    }
     let listed = host.request("approvals/list", json!({ "workspace_id": workspace_id }));
     assert_eq!(
         listed["result"]["approvals"].as_array().map(Vec::len),
@@ -260,8 +291,7 @@ fn company_approval_allow_merges_once_and_clears_entry() {
     assert_eq!(host.shutdown().code(), Some(0));
 }
 
-#[test]
-fn company_approval_deny_fails_work_and_discards_worktree() {
+fn company_approval_deny_fails_work_and_discards_worktree_mode(core: bool) {
     let profile = ProfileFixture::new();
     let mut host = spawn_host(&profile);
     let repo = git_repo(&[("README.md", "base\n")]);
@@ -283,6 +313,9 @@ fn company_approval_deny_fails_work_and_discards_worktree() {
         "work-1",
         "company-review-review-1",
     );
+    if core {
+        enable_core(&mut host);
+    }
 
     let decided = host.request(
         "approvals/decide",
@@ -309,8 +342,7 @@ fn company_approval_deny_fails_work_and_discards_worktree() {
     assert_eq!(host.shutdown().code(), Some(0));
 }
 
-#[test]
-fn approvals_list_filters_company_approvals_by_workspace() {
+fn approvals_list_filters_company_approvals_by_workspace_mode(core: bool) {
     let profile = ProfileFixture::new();
     let mut host = spawn_host(&profile);
     let first_repo = git_repo(&[("one.txt", "one\n")]);
@@ -330,6 +362,9 @@ fn approvals_list_filters_company_approvals_by_workspace() {
     store
         .insert_company_approval(&escalation_entry("key-legacy", "work-legacy"), None)
         .unwrap();
+    if core {
+        enable_core(&mut host);
+    }
 
     let keys = |host: &mut HostProcess, workspace_id: Option<&str>| -> Vec<String> {
         let params = match workspace_id {
@@ -351,4 +386,25 @@ fn approvals_list_filters_company_approvals_by_workspace() {
     all.sort();
     assert_eq!(all, vec!["key-legacy", "key-ws-1", "key-ws-2"], "{all:?}");
     assert_eq!(host.shutdown().code(), Some(0));
+}
+
+#[test]
+fn company_approval_allow_merges_once_and_clears_entry() {
+    for core in [false, true] {
+        company_approval_allow_merges_once_and_clears_entry_mode(core);
+    }
+}
+
+#[test]
+fn company_approval_deny_fails_work_and_discards_worktree() {
+    for core in [false, true] {
+        company_approval_deny_fails_work_and_discards_worktree_mode(core);
+    }
+}
+
+#[test]
+fn approvals_list_filters_company_approvals_by_workspace() {
+    for core in [false, true] {
+        approvals_list_filters_company_approvals_by_workspace_mode(core);
+    }
 }

@@ -2972,6 +2972,11 @@
         "max_parallel_department_runs": {
           "$ref": "#/$defs/SafeU64"
         },
+        "orchestration_core": {
+          "default": false,
+          "description": "PH22: run company tasks on the orchestration core (one-way migration\nwith backup when enabled). Default false keeps the legacy path.",
+          "type": "boolean"
+        },
         "require_background_budget": {
           "default": true,
           "type": "boolean"
@@ -8320,6 +8325,10 @@
         "id": {
           "type": "string"
         },
+        "kind": {
+          "$ref": "#/$defs/OrchTaskKind",
+          "default": "work"
+        },
         "note": {
           "type": "string"
         },
@@ -8357,6 +8366,15 @@
         "updated_ms"
       ],
       "type": "object"
+    },
+    "OrchTaskKind": {
+      "description": "Task kind (PH22): company tasks reuse the orchestration task table and\ndistinguish work, independent review and CEO synthesis tasks. Older tasks\ndeserialize as `work`.",
+      "enum": [
+        "work",
+        "review",
+        "synthesis"
+      ],
+      "type": "string"
     },
     "OrchTaskListParams": {
       "additionalProperties": false,

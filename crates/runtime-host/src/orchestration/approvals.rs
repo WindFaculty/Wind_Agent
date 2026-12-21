@@ -374,6 +374,14 @@ pub struct WorkerApprovalGuard {
     task_id: OrchTaskId,
     dispatch_id: OrchDispatchId,
     workspace_id: WorkspaceId,
+    /// PH22 company workers: employee MCP allowlist (None = no company
+    /// policy; orchestration workers keep the previous behaviour).
+    company_mcp_servers: Option<Vec<String>>,
+    /// PH22 company workers: employee ACP agent allowlist.
+    company_acp_agents: Option<Vec<String>>,
+    /// PH22 company workers: no coordinator LLM exists, so every approval is
+    /// human-only.
+    company_human_only: bool,
 }
 
 impl WorkerApprovalGuard {
@@ -391,7 +399,25 @@ impl WorkerApprovalGuard {
             task_id,
             dispatch_id,
             workspace_id,
+            company_mcp_servers: None,
+            company_acp_agents: None,
+            company_human_only: false,
         }
+    }
+
+    /// Applies the company employee allowlists and human-only approval scope
+    /// (PH22): out-of-profile MCP servers / ACP agents become approval asks
+    /// and no request is approvable by a coordinator.
+    #[must_use]
+    pub fn with_company_policy(
+        mut self,
+        mcp_servers: Vec<String>,
+        acp_agents: Vec<String>,
+    ) -> Self {
+        self.company_mcp_servers = Some(mcp_servers);
+        self.company_acp_agents = Some(acp_agents);
+        self.company_human_only = true;
+        self
     }
 }
 
@@ -431,6 +457,54 @@ impl BackgroundGuard for WorkerApprovalGuard {
             let Some(state) = self.state.upgrade() else {
                 return BackgroundVerdict::Deny("internal: runtime host đã đóng".to_string());
             };
+            // PH22 company allowlists: out-of-profile MCP/ACP use becomes an
+            // approval ask instead of silently running.
+            let company_ask = match decision {
+                Decision::Allow => match action {
+                    Action::ExternalToolCall { server, tool, .. }
+                        if self
+                            .company_mcp_servers
+                            .as_ref()
+                            .is_some_and(|allowed| !allowed.contains(server)) =>
+                    {
+                        Some((
+                            PermissionCategory::ExternalAgent,
+                            "Máy chủ MCP nằm ngoài danh sách cho phép của nhân viên công ty."
+                                .to_string(),
+                            vec![format!("{server}/{tool}")],
+                        ))
+                    }
+                    Action::SpawnAgent {
+                        kind: AgentKind::External(name),
+                        ..
+                    } if self.company_acp_agents.as_ref().is_some_and(|allowed| {
+                        !allowed.iter().any(|entry| {
+                            entry == name
+                                || entry.strip_prefix("acp:").is_some_and(|bare| bare == name)
+                        })
+                    }) =>
+                    {
+                        Some((
+                            PermissionCategory::ExternalAgent,
+                            "Agent ngoài chưa được khai báo cho nhân viên công ty này.".to_string(),
+                            vec![name.clone()],
+                        ))
+                    }
+                    _ => None,
+                },
+                _ => None,
+            };
+            let effective_decision;
+            let decision = if let Some((category, reason, details)) = &company_ask {
+                effective_decision = Decision::Ask {
+                    category: *category,
+                    reason: reason.clone(),
+                    details: details.clone(),
+                };
+                &effective_decision
+            } else {
+                decision
+            };
             let root = CanonicalPath::new(&session.workspace().display_root().to_string_lossy());
             let root_path = Path::new(root.as_str());
             let (pending, scope) = match decision {
@@ -443,6 +517,12 @@ impl BackgroundGuard for WorkerApprovalGuard {
                     if let ApprovalScope::HardDeny(reason) = &scope {
                         return BackgroundVerdict::Deny(reason.clone());
                     }
+                    let scope =
+                        if self.company_human_only && matches!(scope, ApprovalScope::Coordinator) {
+                            ApprovalScope::HumanOnly("company run: chỉ người duyệt".to_string())
+                        } else {
+                            scope
+                        };
                     let pending =
                         pending_for_action(*category, reason, details, action, &root, args, tool);
                     (pending, scope)

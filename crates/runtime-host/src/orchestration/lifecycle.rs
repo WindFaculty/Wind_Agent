@@ -434,6 +434,7 @@ pub(crate) fn create_orch_tasks_in_tx(
         let task = OrchTask {
             id: id.clone(),
             run_id: run_id.clone(),
+            kind: Default::default(),
             parent_id,
             title: new_task.title.clone(),
             spec: new_task.spec.clone(),
@@ -1896,6 +1897,7 @@ mod tests {
         OrchTask {
             id: OrchTaskId::from(id),
             run_id: run_id.clone(),
+            kind: Default::default(),
             parent_id: None,
             title: format!("Task {id}"),
             spec: "spec".to_string(),
@@ -2564,6 +2566,7 @@ mod ph05_tests {
         let task = OrchTask {
             id: OrchTaskId::from(id),
             run_id: run_id.clone(),
+            kind: Default::default(),
             parent_id: None,
             title: format!("Task {id}"),
             spec: "spec".to_string(),
@@ -3677,6 +3680,7 @@ mod abandon_tests {
         let task = OrchTask {
             id: new_orch_task_id(),
             run_id: run.id.clone(),
+            kind: Default::default(),
             parent_id: None,
             title: title.to_string(),
             spec: "spec".to_string(),
@@ -3811,6 +3815,7 @@ mod abandon_tests {
         let same_run_task = OrchTask {
             id: new_orch_task_id(),
             run_id: first.result.dispatch.run_id.clone(),
+            kind: Default::default(),
             parent_id: None,
             title: "Task C".to_string(),
             spec: "spec".to_string(),

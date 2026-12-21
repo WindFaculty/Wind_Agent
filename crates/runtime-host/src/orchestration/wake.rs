@@ -129,7 +129,7 @@ impl OrchestrationWake {
         let Some(state) = self.state.get().and_then(Weak::upgrade) else {
             return;
         };
-        if !state.settings_snapshot().effective_orchestration_enabled() {
+        if !state.orchestration_runtime_enabled() {
             return;
         }
         let store = state.scheduler.store();
@@ -208,7 +208,7 @@ async fn pump_loop(wake: Arc<OrchestrationWake>, state: Weak<HostState>) {
 /// Pumps one mailbox once. Called by the pump task; returns `Ok(())` for
 /// expected no-ops (inactive mailbox, busy session, missing coordinator).
 pub(crate) async fn pump_mailbox(state: &Arc<HostState>, mailbox: &str) -> Result<(), String> {
-    if !state.settings_snapshot().effective_orchestration_enabled() {
+    if !state.orchestration_runtime_enabled() {
         return Ok(());
     }
     let store = state.scheduler.store();
@@ -237,6 +237,18 @@ async fn pump_run_mailbox(state: &Arc<HostState>, run_id: &OrchRunId) -> Result<
     // worker mail stays readable through the read RPCs / manager.
     if crate::scheduler::trigger::store::store_is_trigger_run(store, run.id.as_str())
         .unwrap_or(false)
+    {
+        return Ok(());
+    }
+    // Company Runs on the orchestration core (PH22) are host-driven too: no
+    // coordinator LLM turn is woken by worker mail.
+    if store
+        .with_conn(|conn| {
+            crate::scheduler::company_orch::store::get_company_run_by_run(conn, run.id.as_str())
+        })
+        .ok()
+        .flatten()
+        .is_some()
     {
         return Ok(());
     }
@@ -606,7 +618,7 @@ pub(crate) fn reconcile_store(
 /// unacknowledged batches are delivered again.
 pub async fn reconcile_startup(state: Arc<HostState>) {
     state.wait_journals().await;
-    if !state.settings_snapshot().effective_orchestration_enabled() {
+    if !state.orchestration_runtime_enabled() {
         state.log.log("orch_restart_skipped", json!({}));
         return;
     }
@@ -723,6 +735,7 @@ mod tests {
         let task = OrchTask {
             id: new_orch_task_id(),
             run_id: run.id.clone(),
+            kind: Default::default(),
             parent_id: None,
             title: title.to_string(),
             spec: format!("Spec {title}"),
