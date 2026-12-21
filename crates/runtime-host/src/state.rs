@@ -413,6 +413,11 @@ pub struct HostState {
     pub(crate) schedule_lock: tokio::sync::Mutex<()>,
     /// True while a parallel pump task is scheduled/running (coalesces events).
     parallel_pump_queued: AtomicBool,
+    /// In-memory raw worker tokens for the MCP bridge (PH12); DB stores only
+    /// sha256 hashes.
+    pub orchestration_tokens: Arc<crate::orchestration::tokens::OrchTokens>,
+    /// Lazily started loopback HTTP bridge for `--mcp-orch` children (PH12).
+    pub orch_bridge: tokio::sync::OnceCell<Arc<crate::orchestration::bridge::OrchBridge>>,
     pub supervisor: Arc<ProcessSupervisor>,
     pub hook_approvals: Arc<HookApprovalStore>,
     pub mcp_credentials: Arc<dyn crate::mcp::credentials::McpCredentialStore>,
@@ -706,6 +711,8 @@ impl HostState {
             git: Arc::new(crate::git::GitService::new()),
             schedule_lock: tokio::sync::Mutex::new(()),
             parallel_pump_queued: AtomicBool::new(false),
+            orchestration_tokens: Arc::new(crate::orchestration::tokens::OrchTokens::new()),
+            orch_bridge: tokio::sync::OnceCell::new(),
             supervisor,
             hook_approvals,
             mcp_credentials,
@@ -1137,16 +1144,35 @@ impl HostState {
                 // seeded rows): leave the dispatch pending.
                 continue;
             };
-            let parent = self.orchestration_workers.parent_of(&dispatch.id);
-            let shares_parent_lock = dispatch.worker.isolation == OrchIsolation::Shared
-                && crate::orchestration::workers::parent_holds_shared_lock(self, parent.as_ref());
-            if dispatch.worker.isolation == OrchIsolation::Shared
-                && !shares_parent_lock
-                && self
-                    .workspace(&coordinator.workspace_id)
-                    .is_some_and(|actor| actor.busy_for_shared())
-            {
-                continue;
+            // PH10 waiting rule: a shared worker keeps the exclusive
+            // workspace claim while waiting (holder stays set), but yields
+            // the write lock. Only the shared helper of the worker holding
+            // that claim may start while it is held; the helper waits for the
+            // write lock in the runner. A top-level shared worker starts only
+            // when the workspace is free and takes the claim itself.
+            let mut shared_holder_needed = false;
+            if dispatch.worker.isolation == OrchIsolation::Shared {
+                let Some(actor) = self.workspace(&coordinator.workspace_id) else {
+                    continue;
+                };
+                if actor.busy_turn().is_some() {
+                    continue;
+                }
+                match actor.exclusive_holder_owner() {
+                    Some(owner) => {
+                        let owned_by_ancestor = owner
+                            .strip_prefix("worker:")
+                            .map(OrchDispatchId::from)
+                            .is_some_and(|ancestor| {
+                                self.orchestration_workers
+                                    .has_ancestor(&dispatch.id, &ancestor)
+                            });
+                        if !owned_by_ancestor {
+                            continue;
+                        }
+                    }
+                    None => shared_holder_needed = true,
+                }
             }
             if min_free_disk_gb > 0 {
                 let workspace_root = coordinator.session.workspace().display_root().to_path_buf();
@@ -1169,9 +1195,7 @@ impl HostState {
                     json!({ "dispatch_id": dispatch.id.as_str() }),
                 );
             }
-            let holder = if dispatch.worker.isolation == OrchIsolation::Shared
-                && !shares_parent_lock
-            {
+            let holder = if shared_holder_needed {
                 self.workspace(&coordinator.workspace_id)
                     .map(|actor| actor.acquire_exclusive_holder(format!("worker:{}", dispatch.id)))
             } else {
@@ -1804,6 +1828,7 @@ impl HostState {
     pub async fn shutdown(&self) {
         self.log.log("shutdown_started", json!({}));
         self.shutdown.cancel();
+        self.orchestration_tokens.clear();
         self.assistant.stop(None).await;
         self.loopback.shutdown_all();
         let sessions: Vec<Arc<SessionActor>> = self

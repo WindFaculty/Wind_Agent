@@ -544,11 +544,20 @@ pub fn set_task_note(
     note: &str,
     now_ms: SafeU64,
 ) -> Result<OrchTask, MailboxError> {
-    store.with_conn(|conn| Ok(set_task_note_tx(conn, task_id, note, now_ms)))?
+    store.with_conn(|conn| {
+        let tx = conn.unchecked_transaction()?;
+        let outcome = set_task_note_tx(&tx, task_id, note, now_ms);
+        if outcome.is_ok() {
+            tx.commit()?;
+        }
+        Ok(outcome)
+    })?
 }
 
-fn set_task_note_tx(
-    conn: &Connection,
+/// Transaction-level body of [`set_task_note`] (callers that own a receipt
+/// transaction, e.g. the worker service `orch_note` receipt).
+pub(crate) fn set_task_note_tx(
+    tx: &Transaction<'_>,
     task_id: &OrchTaskId,
     note: &str,
     now_ms: SafeU64,
@@ -573,8 +582,7 @@ fn set_task_note_tx(
             )));
         }
     }
-    let tx = conn.unchecked_transaction()?;
-    let Some(mut task) = fetch_orch_task(&tx, task_id)? else {
+    let Some(mut task) = fetch_orch_task(tx, task_id)? else {
         return Err(MailboxError::not_found(format!("task {task_id} not found")));
     };
     let stored = if note.is_empty() { None } else { Some(note) };
@@ -584,7 +592,6 @@ fn set_task_note_tx(
     )?;
     task.note = stored.map(str::to_string);
     task.updated_ms = now_ms;
-    tx.commit()?;
     Ok(task)
 }
 

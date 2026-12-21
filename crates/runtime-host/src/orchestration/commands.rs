@@ -23,6 +23,7 @@ use super::store::{
     fetch_orch_task, insert_orch_dispatch_row, insert_orch_gate_row, new_orch_dispatch_id,
     new_orch_gate_id, to_i64,
 };
+use super::tokens::{self, WorkerToken};
 use crate::scheduler::store::SchedulerStore;
 
 fn lerr(code: ErrorCode, message: impl Into<String>) -> LifecycleError {
@@ -82,7 +83,7 @@ pub(crate) fn start_dispatch_tx(
     depth: u64,
     parent_dispatch_id: Option<&OrchDispatchId>,
     now_ms: SafeU64,
-) -> Result<OrchDispatch, LifecycleError> {
+) -> Result<(OrchDispatch, WorkerToken), LifecycleError> {
     let task = fetch_orch_task(tx, task_id)?
         .ok_or_else(|| lerr(ErrorCode::NotFound, format!("task {task_id} not found")))?;
     if task.state != OrchTaskState::Ready {
@@ -126,6 +127,9 @@ pub(crate) fn start_dispatch_tx(
     };
     insert_orch_dispatch_row(tx, &dispatch)?;
     super::store::set_orch_dispatch_parent(tx, &dispatch.id, parent_dispatch_id)?;
+    // One token per dispatch (PH12): the raw value goes back to the host's
+    // in-memory map; only its sha256 is persisted in the same transaction.
+    let token = tokens::issue_tx(tx, &dispatch.run_id, &dispatch.id, now_ms)?;
     let changed = tx.execute(
         "UPDATE orch_tasks SET state=?1, updated_ms=?2 WHERE id=?3 AND state=?4",
         params![
@@ -143,10 +147,11 @@ pub(crate) fn start_dispatch_tx(
     }
     touch_run_tx(tx, &task.run_id, now_ms)?;
     rearm_stuck_if_runnable(tx, &task.run_id)?;
-    Ok(dispatch)
+    Ok((dispatch, token))
 }
 
-/// Standalone wrapper around [`start_dispatch_tx`].
+/// Standalone wrapper around [`start_dispatch_tx`]; drops the raw worker token
+/// (callers that keep it in the host's token map use [`start_dispatch_issued`]).
 pub(crate) fn start_dispatch(
     store: &SchedulerStore,
     task_id: &OrchTaskId,
@@ -155,11 +160,25 @@ pub(crate) fn start_dispatch(
     parent_dispatch_id: Option<&OrchDispatchId>,
     now_ms: SafeU64,
 ) -> Result<OrchDispatch, LifecycleError> {
-    let dispatch = run_in_tx(store, |tx| {
+    let (dispatch, _token) =
+        start_dispatch_issued(store, task_id, worker, depth, parent_dispatch_id, now_ms)?;
+    Ok(dispatch)
+}
+
+/// Like [`start_dispatch`] but also returns the newly issued raw worker token.
+pub(crate) fn start_dispatch_issued(
+    store: &SchedulerStore,
+    task_id: &OrchTaskId,
+    worker: WorkerSpec,
+    depth: u64,
+    parent_dispatch_id: Option<&OrchDispatchId>,
+    now_ms: SafeU64,
+) -> Result<(OrchDispatch, WorkerToken), LifecycleError> {
+    let (dispatch, token) = run_in_tx(store, |tx| {
         start_dispatch_tx(tx, task_id, worker, depth, parent_dispatch_id, now_ms)
     })?;
     let _ = detect_stuck(store, &dispatch.run_id, now_ms);
-    Ok(dispatch)
+    Ok((dispatch, token))
 }
 
 /// Opens a decision gate on a `pending`/`ready` task and blocks the task, in
@@ -353,6 +372,8 @@ pub(crate) fn stop_dispatch_tx(
                 "UPDATE orch_workers SET state=?2 WHERE dispatch_id=?1",
                 params![dispatch.id.as_str(), bare(&OrchWorkerState::Stopping)],
             )?;
+            // A stopping worker can no longer use its MCP bridge token.
+            tokens::revoke_tx(tx, &dispatch.id, now_ms)?;
             touch_run_tx(tx, &dispatch.run_id, now_ms)?;
             rearm_stuck_if_runnable(tx, &dispatch.run_id)?;
             let mut updated = dispatch;
@@ -410,6 +431,7 @@ pub(crate) fn stop_dispatch_tx(
         "UPDATE orch_workers SET state=?2 WHERE dispatch_id=?1",
         params![dispatch.id.as_str(), bare(&OrchWorkerState::Stopped)],
     )?;
+    tokens::revoke_tx(tx, &dispatch.id, now_ms)?;
     let task = fetch_orch_task(tx, &dispatch.task_id)?;
     if let Some(task) = &task
         && task.state == OrchTaskState::Dispatched

@@ -35,7 +35,7 @@ use windagent_protocol::v3::{
     ChangeSetId, ChangeSource, ContentBlock, ErrorCode, OrchDispatch, OrchDispatchId,
     OrchDispatchState, OrchIsolation, OrchMessage, OrchMessageKind, OrchOutcome, OrchRun,
     OrchRunId, OrchTask, OrchTaskId, OrchTaskState, OrchWorkerState, SafeU64, SessionId,
-    SessionMode, TurnId, TurnState, WorktreeState,
+    SessionMode, ToolCallId, TurnId, TurnState, WorktreeState,
 };
 use windagent_store::eventlog::now_ms;
 use windagent_store::{AuditKind, AuditRecord};
@@ -51,6 +51,7 @@ use super::mailbox::{
     self, SendMessage, SendOptions, dispatch_mailbox, run_mailbox, send_message_tx,
 };
 use super::store::{bare, fetch_orch_dispatch, to_i64};
+use super::tokens;
 use crate::actors::SessionActor;
 use crate::scheduler::executor::discard_worktree_by_id;
 use crate::scheduler::executor::{GuardContext, InternalVerdict, evaluate_background};
@@ -68,10 +69,6 @@ fn store_msg(error: impl std::fmt::Display) -> String {
 }
 
 fn lifecycle_msg(error: LifecycleError) -> String {
-    format!("{}: {}", error.code().as_str(), error.message)
-}
-
-fn mailbox_msg(error: mailbox::MailboxError) -> String {
     format!("{}: {}", error.code().as_str(), error.message)
 }
 
@@ -251,7 +248,6 @@ pub(crate) struct WorkerExecutor {
     pub(crate) dispatch_id: OrchDispatchId,
     pub(crate) parent_dispatch_id: Option<OrchDispatchId>,
     pub(crate) depth: u32,
-    pub(crate) isolation: OrchIsolation,
     pub(crate) cancel: CancellationToken,
     session_id: StdMutex<Option<SessionId>>,
     phase: StdMutex<ExecutorPhase>,
@@ -262,9 +258,12 @@ pub(crate) struct WorkerExecutor {
     /// Parallel slot held for the whole worker lifetime (PH10); dropped in
     /// `release_resources` when the runner ends.
     slot: StdMutex<Option<SlotGuard>>,
-    /// Shared-workspace write lock + exclusive holder (PH10) for top-level
-    /// `isolation=shared` workers, held for the whole worker lifetime. Shared
-    /// helpers reuse the lock of their live shared parent instead.
+    /// Shared-workspace write lock (PH10) held only while a `isolation=shared`
+    /// worker is actively running a turn. The exclusive holder and the slot
+    /// stay held for the whole worker lifetime; the write lock is released
+    /// when the worker enters a waiting phase (WaitingAnswer/WaitingHelpers)
+    /// so the coordinator and other read-lock turns can run, and re-acquired
+    /// before the next turn.
     write_guard: StdMutex<Option<tokio::sync::OwnedRwLockWriteGuard<()>>>,
     exclusive_holder: StdMutex<Option<crate::actors::ExclusiveHolderGuard>>,
 }
@@ -282,7 +281,6 @@ impl WorkerExecutor {
             dispatch_id: dispatch.id.clone(),
             parent_dispatch_id,
             depth: u32::try_from(dispatch.depth.get()).unwrap_or(u32::MAX),
-            isolation: dispatch.worker.isolation,
             cancel: CancellationToken::new(),
             session_id: StdMutex::new(None),
             phase: StdMutex::new(ExecutorPhase::Starting),
@@ -296,14 +294,28 @@ impl WorkerExecutor {
         }
     }
 
-    pub(crate) fn isolation(&self) -> OrchIsolation {
-        self.isolation
-    }
-
     fn set_write_guard(&self, guard: tokio::sync::OwnedRwLockWriteGuard<()>) {
         if let Ok(mut slot) = self.write_guard.lock() {
             *slot = Some(guard);
         }
+    }
+
+    fn has_write_guard(&self) -> bool {
+        self.write_guard
+            .lock()
+            .map(|slot| slot.is_some())
+            .unwrap_or(false)
+    }
+
+    /// Yields the workspace write lock while keeping the exclusive holder and
+    /// the slot (PH10 waiting rule).
+    fn release_write_guard(&self) {
+        let guard = self
+            .write_guard
+            .lock()
+            .ok()
+            .and_then(|mut slot| slot.take());
+        drop(guard);
     }
 
     fn has_exclusive_holder(&self) -> bool {
@@ -485,6 +497,30 @@ impl WorkerPool {
 
     pub(crate) fn parent_of(&self, dispatch_id: &OrchDispatchId) -> Option<OrchDispatchId> {
         self.lock().parents.get(dispatch_id).cloned().flatten()
+    }
+
+    /// True when `ancestor` is a strict ancestor of `dispatch_id` in the
+    /// remembered parent chain (PH10 shared-workspace ownership: a shared
+    /// helper may start while its shared parent holds the exclusive claim).
+    pub(crate) fn has_ancestor(
+        &self,
+        dispatch_id: &OrchDispatchId,
+        ancestor: &OrchDispatchId,
+    ) -> bool {
+        let inner = self.lock();
+        let mut current = inner.parents.get(dispatch_id).cloned().flatten();
+        let mut hops = 0;
+        while let Some(parent) = current {
+            if &parent == ancestor {
+                return true;
+            }
+            hops += 1;
+            if hops > 16 {
+                break;
+            }
+            current = inner.parents.get(&parent).cloned().flatten();
+        }
+        false
     }
 
     /// Records the parent link before the dispatch is launched (PH10
@@ -735,6 +771,29 @@ pub(crate) fn complete_worker_dispatch(
     breaker_threshold: u32,
     now_ms: SafeU64,
 ) -> Result<ReceiptOutcome<WorkerCompletion>, LifecycleError> {
+    let payload = lifecycle::completion_payload(request);
+    complete_worker_dispatch_with_payload(
+        store,
+        request,
+        &payload,
+        worker_done,
+        breaker_threshold,
+        now_ms,
+    )
+}
+
+/// Like [`complete_worker_dispatch`] but with an explicit receipt payload
+/// (hashed by `with_receipt`). The MCP `done` path uses the raw client
+/// `OrchDoneParams` so a revoked-token replay in the bridge can recompute the
+/// same payload hash without knowing the effective merged worktree result.
+pub(crate) fn complete_worker_dispatch_with_payload(
+    store: &SchedulerStore,
+    request: &CompleteDispatchRequest,
+    payload: &serde_json::Value,
+    worker_done: &SendMessage,
+    breaker_threshold: u32,
+    now_ms: SafeU64,
+) -> Result<ReceiptOutcome<WorkerCompletion>, LifecycleError> {
     store.with_conn(|conn| {
         let tx = conn.unchecked_transaction()?;
         let Some(dispatch) = fetch_orch_dispatch(&tx, &request.dispatch_id)? else {
@@ -743,13 +802,12 @@ pub(crate) fn complete_worker_dispatch(
                 request.dispatch_id
             ))));
         };
-        let payload = lifecycle::completion_payload(request);
         let outcome = with_receipt(
             &tx,
             &request.method,
             &request.request_id,
             &dispatch.run_id,
-            &payload,
+            payload,
             now_ms,
             |tx| {
                 let completion =
@@ -1012,6 +1070,7 @@ fn settle_worker_stopped_tx(
         now_ms,
     )?);
     touch_run_tx(tx, &dispatch.run_id, now_ms)?;
+    tokens::revoke_tx(tx, dispatch_id, now_ms)?;
     Ok(WorkerSettlement {
         dispatch,
         task: Some(task),
@@ -1091,6 +1150,7 @@ fn mark_worker_stop_unknown_tx(
     };
     let message = send_message_tx(tx, &draft, &SendOptions::default(), now_ms)?;
     touch_run_tx(tx, &dispatch.run_id, now_ms)?;
+    tokens::revoke_tx(tx, dispatch_id, now_ms)?;
     dispatch.worker.state = OrchWorkerState::StopUnknown;
     dispatch.worker.last_error = Some(reason.to_string());
     Ok((dispatch, Some(message)))
@@ -1257,6 +1317,7 @@ fn fail_worker_launch_tx(
         now_ms,
     )?);
     touch_run_tx(tx, &dispatch.run_id, now_ms)?;
+    tokens::revoke_tx(tx, dispatch_id, now_ms)?;
     Ok(Some(WorkerSettlement {
         dispatch,
         task: Some(task),
@@ -1269,13 +1330,40 @@ fn fail_worker_launch_tx(
 // Worker service (orch_ask / orch_note / orch_done host side)
 // ---------------------------------------------------------------------------
 
-struct WorkerBinding {
+pub(crate) struct WorkerBinding {
     run: OrchRun,
     task: OrchTask,
     dispatch: OrchDispatch,
     parent_dispatch_id: Option<OrchDispatchId>,
     executor: Option<Arc<WorkerExecutor>>,
 }
+
+/// Session/turn/tool identity used for a worktree changeset on `done`. The
+/// internal worker tools supply all three; the MCP bridge (PH12) supplies the
+/// dispatch's worker session when one is recorded.
+pub(crate) struct DoneMeta {
+    pub(crate) session_id: Option<SessionId>,
+    pub(crate) turn_id: Option<TurnId>,
+    pub(crate) tool_call_id: Option<ToolCallId>,
+}
+
+impl DoneMeta {
+    fn from_caller(caller: &OrchWorkerCaller) -> Self {
+        Self {
+            session_id: Some(caller.session_id.clone()),
+            turn_id: Some(caller.turn_id.clone()),
+            tool_call_id: Some(caller.tool_call_id.clone()),
+        }
+    }
+}
+
+const MAX_QUESTION_CHARS: usize = 4000;
+const MAX_OPTIONS: usize = 20;
+const MAX_OPTION_CHARS: usize = 200;
+const MAX_NOTE_CHARS: usize = 500;
+const MAX_SUMMARY_CHARS: usize = 4000;
+const MAX_FILES_MODIFIED: usize = 200;
+const MAX_FILE_PATH_CHARS: usize = 500;
 
 fn find_worker_dispatch_by_session(
     store: &SchedulerStore,
@@ -1320,6 +1408,25 @@ fn resolve_binding(
     {
         return Err("policy_denied: worker session does not own this dispatch".to_string());
     }
+    binding_for_dispatch_with_executor(state, dispatch, executor)
+}
+
+/// Builds the worker binding for a dispatch resolved outside a session (the
+/// MCP bridge resolves the dispatch from its token hash).
+pub(crate) fn binding_for_dispatch(
+    state: &Arc<HostState>,
+    dispatch: OrchDispatch,
+) -> Result<WorkerBinding, String> {
+    let executor = state.orchestration_workers.lookup_dispatch(&dispatch.id);
+    binding_for_dispatch_with_executor(state, dispatch, executor)
+}
+
+fn binding_for_dispatch_with_executor(
+    state: &Arc<HostState>,
+    dispatch: OrchDispatch,
+    executor: Option<Arc<WorkerExecutor>>,
+) -> Result<WorkerBinding, String> {
+    let store = state.scheduler.store();
     let task = store
         .get_orch_task(&dispatch.task_id)
         .map_err(store_msg)?
@@ -1328,10 +1435,15 @@ fn resolve_binding(
         .get_orch_run(&dispatch.run_id)
         .map_err(store_msg)?
         .ok_or_else(|| format!("not_found: run {} not found", dispatch.run_id))?;
-    let parent_dispatch_id = executor
-        .as_ref()
-        .and_then(|executor| executor.parent_dispatch_id.clone())
-        .or_else(|| pool.parent_of(&dispatch_id));
+    let parent_dispatch_id = store
+        .with_conn(|conn| super::store::orch_dispatch_parent(conn, &dispatch.id))
+        .map_err(store_msg)?
+        .or_else(|| {
+            executor
+                .as_ref()
+                .and_then(|executor| executor.parent_dispatch_id.clone())
+        })
+        .or_else(|| state.orchestration_workers.parent_of(&dispatch.id));
     Ok(WorkerBinding {
         run,
         task,
@@ -1363,23 +1475,86 @@ fn precheck_completable(dispatch: &OrchDispatch) -> Result<(), String> {
     }
 }
 
-/// `orch_ask`: sends a `question` mail to the Run mailbox from the bound
-/// worker (`agent:<worker>`, `sender_dispatch_id` = dispatch). Optional
-/// `options` are rendered into the body as an `Options:` list.
-pub(crate) async fn worker_ask(
-    state: &Arc<HostState>,
-    caller: &OrchWorkerCaller,
-    params: OrchAskParams,
-) -> Result<OrchAskOutcome, String> {
+pub(crate) fn validate_ask_params(params: &OrchAskParams) -> Result<(), String> {
     if params.question.trim().is_empty() {
         return Err("invalid_params: question must not be empty".to_string());
     }
-    if let Some(options) = &params.options
-        && (options.is_empty() || options.iter().any(|option| option.trim().is_empty()))
-    {
-        return Err("invalid_params: options must contain non-empty entries".to_string());
+    if params.question.chars().count() > MAX_QUESTION_CHARS {
+        return Err(format!(
+            "invalid_params: question must be at most {MAX_QUESTION_CHARS} characters"
+        ));
     }
-    let binding = resolve_binding(state, &caller.session_id)?;
+    if let Some(options) = &params.options {
+        if options.is_empty() {
+            return Err("invalid_params: options must contain non-empty entries".to_string());
+        }
+        if options.len() > MAX_OPTIONS {
+            return Err(format!(
+                "invalid_params: options must contain at most {MAX_OPTIONS} entries"
+            ));
+        }
+        for option in options {
+            if option.trim().is_empty() {
+                return Err("invalid_params: options must contain non-empty entries".to_string());
+            }
+            if option.chars().count() > MAX_OPTION_CHARS {
+                return Err(format!(
+                    "invalid_params: each option must be at most {MAX_OPTION_CHARS} characters"
+                ));
+            }
+        }
+    }
+    Ok(())
+}
+
+pub(crate) fn validate_note_params(params: &OrchNoteParams) -> Result<(), String> {
+    if params.note.chars().count() > MAX_NOTE_CHARS {
+        return Err(format!(
+            "invalid_params: note must be at most {MAX_NOTE_CHARS} characters"
+        ));
+    }
+    Ok(())
+}
+
+pub(crate) fn validate_done_params(params: &OrchDoneParams) -> Result<(), String> {
+    if params.summary.trim().is_empty() {
+        return Err("invalid_params: summary must not be empty".to_string());
+    }
+    if params.summary.chars().count() > MAX_SUMMARY_CHARS {
+        return Err(format!(
+            "invalid_params: summary must be at most {MAX_SUMMARY_CHARS} characters"
+        ));
+    }
+    if params.files_modified.len() > MAX_FILES_MODIFIED {
+        return Err(format!(
+            "invalid_params: files_modified must contain at most {MAX_FILES_MODIFIED} entries"
+        ));
+    }
+    for path in &params.files_modified {
+        if path.trim().is_empty() {
+            return Err("invalid_params: files_modified entries must not be empty".to_string());
+        }
+        if path.chars().count() > MAX_FILE_PATH_CHARS {
+            return Err(format!(
+                "invalid_params: each files_modified entry must be at most {MAX_FILE_PATH_CHARS} characters"
+            ));
+        }
+    }
+    Ok(())
+}
+
+/// `ask` core shared by the internal `orch_ask` tool and the MCP bridge:
+/// sends a `question` mail to the Run mailbox from the bound worker
+/// (`agent:<worker>`, `sender_dispatch_id` = dispatch). Optional `options` are
+/// rendered into the body as an `Options:` list. Wrapped in an `orch_ask`
+/// receipt keyed by `request_id`.
+pub(crate) async fn ask_binding(
+    state: &Arc<HostState>,
+    binding: &WorkerBinding,
+    request_id: &str,
+    params: OrchAskParams,
+) -> Result<ReceiptOutcome<OrchAskOutcome>, String> {
+    validate_ask_params(&params)?;
     let mut body = params.question.clone();
     if let Some(options) = &params.options {
         body.push_str("\n\nOptions:");
@@ -1408,61 +1583,120 @@ pub(crate) async fn worker_ask(
         thread_id: None,
     };
     let busy = state.orchestration_workers.busy_dispatches();
-    let sent = mailbox::send_message(
-        state.scheduler.store(),
-        &draft,
-        &SendOptions {
-            busy_dispatches: &busy,
-        },
-        now_safe(),
-    )
-    .map_err(mailbox_msg)?;
-    state.orchestration_wake.notify_message(&sent);
-    flush_orch_updates(state).await;
-    Ok(OrchAskOutcome {
-        message_id: sent.id,
-    })
+    let payload = serde_json::to_value(&params).map_err(|error| format!("internal: {error}"))?;
+    let now = now_safe();
+    let outcome = state
+        .scheduler
+        .store()
+        .with_conn(|conn| {
+            let tx = conn.unchecked_transaction()?;
+            let outcome = with_receipt(
+                &tx,
+                "orch_ask",
+                request_id,
+                &binding.run.id,
+                &payload,
+                now,
+                |tx| {
+                    let sent = send_message_tx(
+                        tx,
+                        &draft,
+                        &SendOptions {
+                            busy_dispatches: &busy,
+                        },
+                        now,
+                    )?;
+                    Ok(OrchAskOutcome {
+                        message_id: sent.id,
+                    })
+                },
+            );
+            match outcome {
+                Ok(receipt) => {
+                    tx.commit()?;
+                    Ok(Ok(receipt))
+                }
+                Err(error) => Ok(Err(error)),
+            }
+        })
+        .map_err(store_msg)?
+        .map_err(lifecycle_msg)?;
+    if !outcome.replayed {
+        if let Ok(Some(sent)) = state
+            .scheduler
+            .store()
+            .get_orch_message(&outcome.result.message_id)
+        {
+            state.orchestration_wake.notify_message(&sent);
+        }
+        flush_orch_updates(state).await;
+    }
+    Ok(outcome)
 }
 
-/// `orch_note`: passive task note (≤500 chars, empty clears), no mail and no
-/// wake-up.
-pub(crate) async fn worker_note(
+/// `note` core shared by the internal `orch_note` tool and the MCP bridge:
+/// passive task note (≤500 chars, empty clears), no mail and no wake-up.
+/// Wrapped in an `orch_note` receipt keyed by `request_id`.
+pub(crate) async fn note_binding(
     state: &Arc<HostState>,
-    caller: &OrchWorkerCaller,
+    binding: &WorkerBinding,
+    request_id: &str,
     params: OrchNoteParams,
-) -> Result<OrchTask, String> {
-    let binding = resolve_binding(state, &caller.session_id)?;
-    let task = mailbox::set_task_note(
-        state.scheduler.store(),
-        &binding.task.id,
-        &params.note,
-        now_safe(),
-    )
-    .map_err(mailbox_msg)?;
-    flush_orch_updates(state).await;
-    Ok(task)
+) -> Result<ReceiptOutcome<OrchTask>, String> {
+    validate_note_params(&params)?;
+    let payload = serde_json::to_value(&params).map_err(|error| format!("internal: {error}"))?;
+    let now = now_safe();
+    let outcome = state
+        .scheduler
+        .store()
+        .with_conn(|conn| {
+            let tx = conn.unchecked_transaction()?;
+            let outcome = with_receipt(
+                &tx,
+                "orch_note",
+                request_id,
+                &binding.run.id,
+                &payload,
+                now,
+                |tx| {
+                    mailbox::set_task_note_tx(tx, &binding.task.id, &params.note, now)
+                        .map_err(LifecycleError::from)
+                },
+            );
+            match outcome {
+                Ok(receipt) => {
+                    tx.commit()?;
+                    Ok(Ok(receipt))
+                }
+                Err(error) => Ok(Err(error)),
+            }
+        })
+        .map_err(store_msg)?
+        .map_err(lifecycle_msg)?;
+    if !outcome.replayed {
+        flush_orch_updates(state).await;
+    }
+    Ok(outcome)
 }
 
-/// `orch_done`: merges the worker worktree synchronously (when isolation is
-/// `worktree`), completes the dispatch and inserts the `worker_done` mail in
-/// one receipted transaction.
-pub(crate) async fn worker_done(
+/// `done` core shared by the internal `orch_done` tool and the MCP bridge:
+/// merges the worker worktree synchronously (when isolation is `worktree`),
+/// completes the dispatch and inserts the `worker_done` mail in one receipted
+/// transaction (`orch_done`, `request_id`).
+pub(crate) async fn done_binding(
     state: &Arc<HostState>,
-    caller: &OrchWorkerCaller,
+    binding: &WorkerBinding,
+    request_id: &str,
+    meta: DoneMeta,
     params: OrchDoneParams,
-) -> Result<OrchWorkerDoneOutcome, String> {
-    if params.summary.trim().is_empty() {
-        return Err("invalid_params: summary must not be empty".to_string());
-    }
-    if params
-        .files_modified
-        .iter()
-        .any(|path| path.trim().is_empty())
-    {
-        return Err("invalid_params: files_modified entries must not be empty".to_string());
-    }
-    let binding = resolve_binding(state, &caller.session_id)?;
+) -> Result<ReceiptOutcome<OrchWorkerDoneOutcome>, String> {
+    validate_done_params(&params)?;
     precheck_completable(&binding.dispatch)?;
+    // Receipt payload = raw client parameters (stable across retries and
+    // independent of the effective merged worktree result, so the bridge's
+    // revoked-token replay can recompute the same hash).
+    let receipt_payload =
+        serde_json::to_value(&params).map_err(|error| format!("internal: {error}"))?;
     let threshold = state
         .settings_snapshot()
         .effective_circuit_breaker_failures();
@@ -1475,18 +1709,18 @@ pub(crate) async fn worker_done(
         let Some(executor) = binding.executor.clone() else {
             return Err("internal: worker executor is missing".to_string());
         };
-        let meta = ChangeSetMeta {
+        let change_meta = ChangeSetMeta {
             source: ChangeSource::Subagent,
-            session_id: Some(caller.session_id.clone()),
-            turn_id: Some(caller.turn_id.clone()),
-            tool_call_id: Some(caller.tool_call_id.clone()),
+            session_id: meta.session_id.clone(),
+            turn_id: meta.turn_id.clone(),
+            tool_call_id: meta.tool_call_id.clone(),
         };
         let merged = merge_worktree_slot(
             state,
             &binding.run,
             &binding.dispatch.id,
             &executor,
-            meta,
+            change_meta,
             now,
         )
         .await;
@@ -1504,7 +1738,7 @@ pub(crate) async fn worker_done(
     };
     let request = CompleteDispatchRequest {
         method: "orch_done".to_string(),
-        request_id: format!("{}:{}", binding.dispatch.id, caller.tool_call_id),
+        request_id: request_id.to_string(),
         dispatch_id: binding.dispatch.id.clone(),
         outcome: effective_outcome,
         summary: Some(summary.clone()),
@@ -1522,25 +1756,94 @@ pub(crate) async fn worker_done(
         changeset_id.as_ref(),
         &files_modified,
     );
-    let outcome =
-        complete_worker_dispatch(state.scheduler.store(), &request, &draft, threshold, now)
-            .map_err(lifecycle_msg)?;
-    notify_completion_messages(state, &outcome.result);
-    flush_orch_updates(state).await;
-    let completion = outcome.result.completion;
-    Ok(OrchWorkerDoneOutcome {
-        dispatch_id: completion.dispatch.id.clone(),
-        outcome: completion.dispatch.outcome.unwrap_or(effective_outcome),
-        state: completion.dispatch.state,
-        files_modified: completion.dispatch.files_modified.clone(),
-        changeset_id: completion
-            .dispatch
+    let outcome = complete_worker_dispatch_with_payload(
+        state.scheduler.store(),
+        &request,
+        &receipt_payload,
+        &draft,
+        threshold,
+        now,
+    )
+    .map_err(lifecycle_msg)?;
+    let replayed = outcome.replayed;
+    let completion = outcome.result;
+    if !replayed {
+        notify_completion_messages(state, &completion);
+        flush_orch_updates(state).await;
+    }
+    let result = done_outcome_from_completion(completion, effective_outcome);
+    Ok(ReceiptOutcome { result, replayed })
+}
+
+/// Builds the `done` tool outcome from a stored/replayed `WorkerCompletion`;
+/// shared by `done_binding` and the bridge's revoked-token receipt replay so
+/// both return the exact same result shape.
+pub(crate) fn done_outcome_from_completion(
+    completion: WorkerCompletion,
+    fallback_outcome: OrchOutcome,
+) -> OrchWorkerDoneOutcome {
+    let worker_done_id = completion.worker_done.map(|message| message.id);
+    let dispatch = completion.completion.dispatch;
+    OrchWorkerDoneOutcome {
+        dispatch_id: dispatch.id.clone(),
+        outcome: dispatch.outcome.unwrap_or(fallback_outcome),
+        state: dispatch.state,
+        files_modified: dispatch.files_modified.clone(),
+        changeset_id: dispatch
             .changeset_id
             .as_ref()
             .map(|id| id.as_str().to_string()),
-        summary: completion.dispatch.summary.clone().unwrap_or_default(),
-        message_id: outcome.result.worker_done.map(|message| message.id),
-    })
+        summary: dispatch.summary.clone().unwrap_or_default(),
+        message_id: worker_done_id,
+    }
+}
+
+/// `orch_ask` internal tool entry: resolves the worker session binding and
+/// calls [`ask_binding`] with the tool call's idempotency key.
+pub(crate) async fn worker_ask(
+    state: &Arc<HostState>,
+    caller: &OrchWorkerCaller,
+    params: OrchAskParams,
+) -> Result<OrchAskOutcome, String> {
+    validate_ask_params(&params)?;
+    let binding = resolve_binding(state, &caller.session_id)?;
+    let request_id = format!("{}:{}", binding.dispatch.id, caller.tool_call_id);
+    Ok(ask_binding(state, &binding, &request_id, params)
+        .await?
+        .result)
+}
+
+/// `orch_note` internal tool entry.
+pub(crate) async fn worker_note(
+    state: &Arc<HostState>,
+    caller: &OrchWorkerCaller,
+    params: OrchNoteParams,
+) -> Result<OrchTask, String> {
+    let binding = resolve_binding(state, &caller.session_id)?;
+    let request_id = format!("{}:{}", binding.dispatch.id, caller.tool_call_id);
+    Ok(note_binding(state, &binding, &request_id, params)
+        .await?
+        .result)
+}
+
+/// `orch_done` internal tool entry.
+pub(crate) async fn worker_done(
+    state: &Arc<HostState>,
+    caller: &OrchWorkerCaller,
+    params: OrchDoneParams,
+) -> Result<OrchWorkerDoneOutcome, String> {
+    validate_done_params(&params)?;
+    let binding = resolve_binding(state, &caller.session_id)?;
+    let request_id = format!("{}:{}", binding.dispatch.id, caller.tool_call_id);
+    Ok(done_binding(
+        state,
+        &binding,
+        &request_id,
+        DoneMeta::from_caller(caller),
+        params,
+    )
+    .await?
+    .result)
 }
 
 // ---------------------------------------------------------------------------
@@ -1738,19 +2041,54 @@ pub(crate) fn enqueue(
     state.on_parallel_slot_freed();
 }
 
-/// True when `parent` is a live shared-isolation worker that already holds
-/// the main workspace lock; its shared helper workers reuse that lock instead
-/// of deadlocking on a second write lock (PH10).
-pub(crate) fn parent_holds_shared_lock(state: &HostState, parent: Option<&OrchDispatchId>) -> bool {
-    let Some(parent) = parent else {
-        return false;
-    };
-    state
-        .orchestration_workers
-        .lookup_dispatch(parent)
-        .is_some_and(|executor| {
-            executor.phase() != ExecutorPhase::Done && executor.isolation() == OrchIsolation::Shared
-        })
+/// Outcome of waiting for the shared-workspace write lock before a turn.
+enum SharedLockOutcome {
+    Acquired(tokio::sync::OwnedRwLockWriteGuard<()>),
+    Stopped,
+    TimedOut,
+}
+
+/// Waits for the workspace write lock (shared worker about to run a turn)
+/// while staying cancellable and bounded by the PH10 deadline. When another
+/// turn holds a read lock (e.g. the coordinator wake turn replying to an
+/// answer) this waits for it to finish.
+async fn acquire_shared_write_lock(
+    executor: &WorkerExecutor,
+    workspace: &crate::actors::WorkspaceActor,
+    deadline: tokio::time::Instant,
+) -> SharedLockOutcome {
+    let deadline_sleep = tokio::time::sleep_until(deadline);
+    tokio::pin!(deadline_sleep);
+    tokio::select! {
+        biased;
+        () = executor.cancel.cancelled() => SharedLockOutcome::Stopped,
+        () = &mut deadline_sleep => SharedLockOutcome::TimedOut,
+        guard = workspace.execution_lock.clone().write_owned() => {
+            SharedLockOutcome::Acquired(guard)
+        }
+    }
+}
+
+/// Settles a worker that was stopped (or cancelled) while waiting for the
+/// shared write lock or between turns.
+#[allow(clippy::too_many_arguments)]
+async fn stop_worker_between_turns(
+    state: &Arc<HostState>,
+    executor: &Arc<WorkerExecutor>,
+    cleanup: &mut WorkerCleanup,
+    session_id: &SessionId,
+    run_id: &OrchRunId,
+    dispatch: &OrchDispatch,
+    turn_id: Option<&TurnId>,
+    summary: &str,
+) {
+    let actor = cleanup.actor.take().expect("worker actor bound");
+    cleanup.session_id = None;
+    cleanup.finalized = true;
+    finalize_stopped(
+        state, executor, actor, session_id, run_id, dispatch, turn_id, summary,
+    )
+    .await;
 }
 
 /// Launches a reserved dispatch that already owns a parallel slot (PH10).
@@ -1829,6 +2167,7 @@ pub(crate) async fn launch_reserved(
         ) {
             notify_settlement_messages(state, &settlement);
         }
+        state.orchestration_tokens.remove(&dispatch_id);
         flush_orch_updates(state).await;
     }
 }
@@ -2072,6 +2411,7 @@ async fn abort_launch(
     executor: &Arc<WorkerExecutor>,
     cleanup: &mut WorkerCleanup,
 ) {
+    state.orchestration_tokens.remove(&executor.dispatch_id);
     if let Some(actor) = cleanup.actor.take() {
         let _ = actor.session.flush().await;
         actor.close().await;
@@ -2096,6 +2436,7 @@ async fn finish_worker(
     actor: Option<Arc<SessionActor>>,
     session_id: Option<&SessionId>,
 ) {
+    state.orchestration_tokens.remove(&executor.dispatch_id);
     if let Some(actor) = actor {
         let _ = actor.session.flush().await;
         actor.close().await;
@@ -2341,23 +2682,6 @@ async fn run_worker_inner(
     // PH10: wall-clock budget from launch (the slot was granted before this
     // task started; queue time in `pending` does not count).
     let deadline = tokio::time::Instant::now() + Duration::from_secs(cap_timeout_secs.max(1));
-    if dispatch.worker.isolation == OrchIsolation::Shared
-        && !parent_holds_shared_lock(state, executor.parent_dispatch_id.as_ref())
-    {
-        let workspace_actor = state
-            .workspace(&main_workspace_id)
-            .ok_or_else(|| format!("workspace {main_workspace_id} is not open"))?;
-        let write = tokio::select! {
-            () = executor.cancel.cancelled() => return Ok(()),
-            guard = workspace_actor.execution_lock.clone().write_owned() => guard,
-        };
-        executor.set_write_guard(write);
-        if !executor.has_exclusive_holder() {
-            let holder =
-                workspace_actor.acquire_exclusive_holder(format!("worker:{}", dispatch.id));
-            executor.set_exclusive_holder(holder);
-        }
-    }
 
     // Worktree isolation: reuse a still-ready worktree (retry) or create a new
     // one from HEAD, registering it before the worker runs.
@@ -2617,10 +2941,52 @@ async fn run_worker_inner(
     }
 
     'worker: loop {
-        executor.set_phase(ExecutorPhase::Running);
         let mut stop_unconfirmed = false;
         let mut cancelled_by_stop = false;
         let mut timed_out = false;
+        // PH10 waiting rule: a shared worker holds the workspace write lock
+        // only while it is actively running a turn. It releases the lock on
+        // entering a waiting phase and re-acquires it here (waiting for the
+        // coordinator turn to finish) while keeping the exclusive holder and
+        // slot for the whole lifetime.
+        if dispatch.worker.isolation == OrchIsolation::Shared && !executor.has_write_guard() {
+            let workspace_actor = state
+                .workspace(&main_workspace_id)
+                .ok_or_else(|| format!("workspace {main_workspace_id} is not open"))?;
+            match acquire_shared_write_lock(executor, &workspace_actor, deadline).await {
+                SharedLockOutcome::Acquired(guard) => {
+                    executor.set_write_guard(guard);
+                    if !executor.has_exclusive_holder()
+                        && workspace_actor.exclusive_holder_owner().is_none()
+                    {
+                        let holder = workspace_actor
+                            .acquire_exclusive_holder(format!("worker:{}", dispatch.id));
+                        executor.set_exclusive_holder(holder);
+                    }
+                }
+                SharedLockOutcome::Stopped => {
+                    stop_worker_between_turns(
+                        state,
+                        executor,
+                        cleanup,
+                        &session_id,
+                        &run.id,
+                        &dispatch,
+                        Some(&turn),
+                        "stopped by coordinator while waiting for workspace lock",
+                    )
+                    .await;
+                    return Ok(());
+                }
+                SharedLockOutcome::TimedOut => {
+                    forced_failure = Some(format!(
+                        "timeout: per-run timeout {cap_timeout_secs}s exceeded"
+                    ));
+                    break 'worker;
+                }
+            }
+        }
+        executor.set_phase(ExecutorPhase::Running);
         outcome = if executor.cancel.is_cancelled() {
             cancelled_by_stop = true;
             Ok(windagent_agent::TurnOutcome::cancelled(turn.clone()))
@@ -2739,6 +3105,10 @@ async fn run_worker_inner(
             WaitingKind::Answer => executor.set_phase(ExecutorPhase::WaitingAnswer),
             WaitingKind::Helpers => executor.set_phase(ExecutorPhase::WaitingHelpers),
         }
+        // PH10 waiting rule: yield the workspace write lock while keeping the
+        // exclusive holder and slot, so the coordinator can be woken and run a
+        // turn (read lock) to answer this worker without deadlocking.
+        executor.release_write_guard();
         // Turn ended and the worker is idle between turns: re-check the
         // dispatch mailbox (mail that arrived before we entered Waiting).
         state.orchestration_wake.on_turn_finished(&session_id);
@@ -2751,13 +3121,10 @@ async fn run_worker_inner(
                         "stopped by coordinator while waiting for helper workers"
                     }
                 };
-                let actor_arc = cleanup.actor.take().expect("worker actor bound");
-                cleanup.session_id = None;
-                cleanup.finalized = true;
-                finalize_stopped(
+                stop_worker_between_turns(
                     state,
                     executor,
-                    actor_arc,
+                    cleanup,
                     &session_id,
                     &run.id,
                     &dispatch,

@@ -137,6 +137,8 @@ pub enum MockStep {
     Stall,
     /// Wait for a test to release the mock reply.
     WaitFor(Arc<AtomicBool>, String),
+    /// Wait until the test publishes a tool-call list, then return it.
+    ToolCallsWhen(Arc<std::sync::Mutex<Option<Vec<ToolCallSpec>>>>),
     /// Returns HTTP 500 with an error body.
     Error(String),
 }
@@ -281,6 +283,13 @@ async fn chat_handler(State(state): State<MockState>, headers: HeaderMap, body: 
     match step {
         MockStep::Text(text) => sse_response(text_events(&text)),
         MockStep::ToolCalls(calls) => sse_response(tool_events(&calls)),
+        MockStep::ToolCallsWhen(calls) => loop {
+            let calls = calls.lock().expect("dynamic tool calls").clone();
+            if let Some(calls) = calls {
+                return sse_response(tool_events(&calls));
+            }
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        },
         MockStep::ToolCallsWithUsage(calls) => {
             let mut events = tool_events(&calls);
             events.push(json!({

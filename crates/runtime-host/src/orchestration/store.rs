@@ -148,6 +148,16 @@ CREATE TABLE IF NOT EXISTS orch_changes (
     kind TEXT NOT NULL,
     row_id TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS orch_worker_tokens (
+    dispatch_id TEXT PRIMARY KEY REFERENCES orch_dispatches(id),
+    run_id TEXT NOT NULL REFERENCES orch_runs(id),
+    token_hash TEXT,
+    issued_ms INTEGER NOT NULL,
+    revoked_ms INTEGER
+);
+CREATE UNIQUE INDEX IF NOT EXISTS orch_worker_tokens_hash
+    ON orch_worker_tokens(token_hash) WHERE token_hash IS NOT NULL;
+CREATE INDEX IF NOT EXISTS orch_worker_tokens_run ON orch_worker_tokens(run_id);
 CREATE TRIGGER IF NOT EXISTS orch_changes_runs_insert AFTER INSERT ON orch_runs
 BEGIN INSERT INTO orch_changes(run_id, kind, row_id) VALUES (NEW.id, 'run', NEW.id); END;
 CREATE TRIGGER IF NOT EXISTS orch_changes_runs_update AFTER UPDATE ON orch_runs
@@ -1522,6 +1532,7 @@ mod tests {
                 "orch_receipts",
                 "orch_runs",
                 "orch_tasks",
+                "orch_worker_tokens",
                 "orch_workers",
             ]
         );
@@ -1552,8 +1563,8 @@ mod tests {
                 .unwrap()
                 .is_some()
         );
-        // Nine documented orch_* tables plus the internal orch_changes log.
-        assert_eq!(table_names(&reopened).len(), 10);
+        // Nine documented orch_* tables plus orch_changes and orch_worker_tokens.
+        assert_eq!(table_names(&reopened).len(), 11);
     }
 
     #[test]

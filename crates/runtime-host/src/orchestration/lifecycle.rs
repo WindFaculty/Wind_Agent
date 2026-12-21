@@ -30,6 +30,7 @@ use super::store::{
     insert_orch_dispatch_row, insert_orch_receipt_row, insert_orch_task_row, new_orch_dispatch_id,
     new_orch_task_id, to_i64, touch_orch_run_row,
 };
+use super::tokens::{self, WorkerToken};
 use crate::scheduler::store::{SchedulerStore, StoreError};
 
 /// `from` used on host-generated Run messages (escalation, stuck); `system`
@@ -613,6 +614,12 @@ fn transition_dispatch_tx(
             "dispatch {dispatch_id} changed while transitioning"
         )));
     }
+    if matches!(
+        to,
+        OrchDispatchState::Completed | OrchDispatchState::Failed | OrchDispatchState::CircuitBroken
+    ) {
+        tokens::revoke_tx(&tx, dispatch_id, now_ms)?;
+    }
     let mut updated = current;
     updated.state = to;
     updated.updated_ms = now_ms;
@@ -659,6 +666,20 @@ fn transition_worker_tx(
         return Err(LifecycleError::lifecycle_conflict(format!(
             "worker {dispatch_id} changed while transitioning"
         )));
+    }
+    if matches!(
+        to,
+        OrchWorkerState::Stopping
+            | OrchWorkerState::Stopped
+            | OrchWorkerState::Succeeded
+            | OrchWorkerState::Failed
+            | OrchWorkerState::Abandoned
+            | OrchWorkerState::StartUnknown
+            | OrchWorkerState::StopUnknown
+    ) {
+        let now =
+            SafeU64::new(u64::try_from(windagent_store::eventlog::now_ms().max(0)).unwrap_or(0));
+        tokens::revoke_tx(&tx, dispatch_id, now)?;
     }
     let mut updated = current;
     updated.state = to;
@@ -1091,6 +1112,8 @@ pub(crate) fn apply_complete_dispatch(
         None
     };
     let stuck = stuck_step(tx, &updated_dispatch.run_id, now_ms)?;
+    // Terminal dispatch: the worker token is no longer valid.
+    tokens::revoke_tx(tx, &updated_dispatch.id, now_ms)?;
     Ok(DispatchCompletion {
         dispatch: updated_dispatch,
         task: updated_task,
@@ -1136,6 +1159,18 @@ pub fn retry_dispatch(
     request: &RetryDispatchRequest,
     now_ms: SafeU64,
 ) -> Result<ReceiptOutcome<RetryOutcome>, LifecycleError> {
+    let (outcome, _token) = retry_dispatch_issued(store, request, now_ms)?;
+    Ok(outcome)
+}
+
+/// Like [`retry_dispatch`] but also returns the raw worker token issued for
+/// the new dispatch (PH12). A replayed receipt returns `None` and does not
+/// issue a new token.
+pub fn retry_dispatch_issued(
+    store: &SchedulerStore,
+    request: &RetryDispatchRequest,
+    now_ms: SafeU64,
+) -> Result<(ReceiptOutcome<RetryOutcome>, Option<WorkerToken>), LifecycleError> {
     store.with_conn(|conn| Ok(retry_dispatch_tx(conn, request, now_ms)))?
 }
 
@@ -1143,7 +1178,7 @@ fn retry_dispatch_tx(
     conn: &Connection,
     request: &RetryDispatchRequest,
     now_ms: SafeU64,
-) -> Result<ReceiptOutcome<RetryOutcome>, LifecycleError> {
+) -> Result<(ReceiptOutcome<RetryOutcome>, Option<WorkerToken>), LifecycleError> {
     let tx = conn.unchecked_transaction()?;
     let dispatch = fetch_orch_dispatch(&tx, &request.dispatch_id)?.ok_or_else(|| {
         LifecycleError::not_found(format!("dispatch {} not found", request.dispatch_id))
@@ -1159,8 +1194,20 @@ fn retry_dispatch_tx(
         now_ms,
         |tx| apply_retry_dispatch(tx, request, now_ms),
     )?;
+    // Issue the token for the new dispatch in the same transaction as its
+    // creation; a replayed receipt created nothing and issues nothing.
+    let token = if outcome.replayed {
+        None
+    } else {
+        Some(tokens::issue_tx(
+            &tx,
+            &run_id,
+            &outcome.result.dispatch.id,
+            now_ms,
+        )?)
+    };
     tx.commit()?;
-    Ok(outcome)
+    Ok((outcome, token))
 }
 
 fn apply_retry_dispatch(
@@ -1340,6 +1387,7 @@ fn mark_worker_unknown_tx(
     };
     let message = send_message_tx(tx, &draft, &SendOptions::default(), now_ms)?;
     touch_orch_run_row(tx, &dispatch.run_id, now_ms)?;
+    tokens::revoke_tx(tx, dispatch_id, now_ms)?;
     Ok(Some(message))
 }
 
@@ -1594,6 +1642,7 @@ fn apply_abandon_dispatch(
     let status = send_message_tx(tx, &draft, &SendOptions::default(), now_ms)?;
     touch_orch_run_row(tx, &updated_dispatch.run_id, now_ms)?;
     let stuck = stuck_step(tx, &updated_dispatch.run_id, now_ms)?;
+    tokens::revoke_tx(tx, dispatch_id, now_ms)?;
     Ok(AbandonOutcome {
         dispatch: updated_dispatch,
         task: updated_task,

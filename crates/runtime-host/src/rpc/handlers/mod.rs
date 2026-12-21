@@ -108,6 +108,12 @@ pub(crate) fn router() -> (Router, Vec<String>) {
         IMPLICIT_CAPABILITY,
         |ctx, params| Box::pin(set_test_free_disk_bytes(ctx, params)),
     );
+    #[cfg(debug_assertions)]
+    router.register_detailed(
+        "debug/orch_worker_token",
+        IMPLICIT_CAPABILITY,
+        |ctx, params| Box::pin(debug_orch_worker_token(ctx, params)),
+    );
 
     let capabilities = router.available_capabilities();
     debug_assert!(
@@ -247,6 +253,42 @@ async fn set_test_free_disk_bytes(_ctx: Arc<HostContext>, params: Value) -> Hand
     let params: SetFreeDiskParams = parse(params)?;
     crate::orchestration::limits::set_test_free_disk_bytes(params.bytes);
     Ok(serde_json::json!({}))
+}
+
+/// Debug-only seam for U12/F12: returns the loopback bridge endpoint and the
+/// raw worker token of an active dispatch (`debug/orch_worker_token`).
+/// Compiled only in debug builds; production launches get the token through
+/// `ensure_worker_token` when starting the external worker (PH13).
+#[cfg(debug_assertions)]
+async fn debug_orch_worker_token(
+    ctx: Arc<HostContext>,
+    params: Value,
+) -> Result<Value, windagent_protocol::v3::RpcError> {
+    #[derive(serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    struct TokenParams {
+        dispatch_id: windagent_protocol::v3::OrchDispatchId,
+    }
+
+    let params: TokenParams = serde_json::from_value(params)
+        .map_err(|_| windagent_protocol::v3::RpcError::from_code(ErrorCode::InvalidParams))?;
+    let state = ctx.state();
+    let (endpoint, token) =
+        crate::orchestration::bridge::debug_worker_token(state, &params.dispatch_id)
+            .await
+            .map_err(|error| {
+                let code = crate::orchestration::bridge::debug_error_code(&error);
+                let message = error
+                    .split_once(": ")
+                    .map(|(_, message)| message.to_string())
+                    .unwrap_or(error);
+                windagent_protocol::v3::RpcError {
+                    code: code.rpc_code(),
+                    message,
+                    data: code,
+                }
+            })?;
+    Ok(serde_json::json!({ "endpoint": endpoint, "token": token }))
 }
 
 // ---------------------------------------------------------------------------

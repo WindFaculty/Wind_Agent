@@ -294,9 +294,20 @@ impl WorkspaceActor {
                 .unwrap_or(false)
     }
 
-    /// Marks this workspace as exclusively held by `owner` until the returned
-    /// guard drops (or the holder is replaced). Callers must hold the write
-    /// side of [`Self::execution_lock`] for the same lifetime.
+    /// Owner string (`run:<id>` or `worker:<dispatch_id>`) of the exclusive
+    /// workspace holder, if any (PH10).
+    #[must_use]
+    pub fn exclusive_holder_owner(&self) -> Option<String> {
+        self.exclusive_holder
+            .lock()
+            .ok()
+            .and_then(|holder| holder.clone())
+    }
+
+    /// Marks this workspace as exclusively claimed by `owner` until the
+    /// returned guard drops (or the holder is replaced). A shared worker keeps
+    /// the claim while waiting between turns even though it yields the write
+    /// side of [`Self::execution_lock`] so the coordinator can run (PH10).
     #[must_use]
     pub fn acquire_exclusive_holder(self: &Arc<Self>, owner: String) -> ExclusiveHolderGuard {
         if let Ok(mut holder) = self.exclusive_holder.lock() {

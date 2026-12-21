@@ -88,6 +88,9 @@ fn worker_stop(ctx: Arc<HostContext>, params: Value) -> DetailedFuture {
             &params.request_id,
         )
         .await;
+        if result.is_ok() {
+            state.orchestration_tokens.remove(&params.dispatch_id);
+        }
         flush_orch_updates(state).await;
         match result {
             Ok(dispatch) => {
@@ -161,6 +164,7 @@ async fn worker_abandon_inner(ctx: Arc<HostContext>, params: Value) -> Result<Va
         state.as_ref(),
         params.dispatch_id.as_str(),
     );
+    state.orchestration_tokens.remove(&params.dispatch_id);
     state
         .orchestration_wake
         .notify_message(&outcome.result.status);
@@ -199,7 +203,13 @@ async fn worker_retry_inner(ctx: Arc<HostContext>, params: Value) -> Result<Valu
         worktree_id: None,
         isolation: None,
     };
-    let outcome = lifecycle::retry_dispatch(store, &request, now).map_err(lifecycle_error)?;
+    let (outcome, token) =
+        lifecycle::retry_dispatch_issued(store, &request, now).map_err(lifecycle_error)?;
+    if let Some(token) = token {
+        state
+            .orchestration_tokens
+            .store(outcome.result.dispatch.id.clone(), token);
+    }
     // A replayed receipt changed nothing; skip the run touch and worker launch
     // so no extra `orch/update` is emitted for an idempotent retry.
     if !outcome.replayed {

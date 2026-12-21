@@ -42,6 +42,7 @@ use super::lifecycle::{
 };
 use super::mailbox::{SendMessage, SendOptions, dispatch_mailbox, run_mailbox, send_message_tx};
 use super::store::{bare, new_orch_run_id, to_i64};
+use super::tokens::WorkerToken;
 use crate::scheduler::store::{SchedulerStore, StoreError};
 use crate::state::HostState;
 
@@ -338,6 +339,7 @@ fn worker_spec_from_params(agent: &str, params: &OrchStartParams) -> Result<Work
 /// `ready` task of the session's Run. Coordinator dispatches start at depth 1
 /// (DES-ORCH-012); `max_depth == 0` disables workers, and PH08 only launches
 /// internal workers (external agents land in PH13).
+#[cfg(test)]
 pub(crate) fn start_in_store(
     store: &SchedulerStore,
     session_id: &SessionId,
@@ -345,24 +347,41 @@ pub(crate) fn start_in_store(
     now: SafeU64,
     max_depth: u32,
 ) -> Result<OrchStartOutcome, String> {
+    let (outcome, _token) = start_in_store_issued(store, session_id, params, now, max_depth)?;
+    Ok(outcome)
+}
+
+/// Like [`start_in_store`] but also returns the raw worker token issued for
+/// the new dispatch (PH12; kept in `HostState.orchestration_tokens`).
+pub(crate) fn start_in_store_issued(
+    store: &SchedulerStore,
+    session_id: &SessionId,
+    params: OrchStartParams,
+    now: SafeU64,
+    max_depth: u32,
+) -> Result<(OrchStartOutcome, WorkerToken), String> {
     if max_depth == 0 {
         return Err("invalid_params: max_depth is 0; no workers can be started".to_string());
     }
     let worker = worker_spec_from_params(&params.agent, &params)?;
     let task_id = OrchTaskId::from(params.task_id.clone());
     let task = load_owned_task(store, session_id, &task_id)?;
-    let dispatch =
-        commands::start_dispatch(store, &task.id, worker, 1, None, now).map_err(lifecycle_error)?;
-    Ok(OrchStartOutcome {
-        dispatch_id: dispatch.id,
-        task_id: dispatch.task_id,
-        state: dispatch.state,
-    })
+    let (dispatch, token) = commands::start_dispatch_issued(store, &task.id, worker, 1, None, now)
+        .map_err(lifecycle_error)?;
+    Ok((
+        OrchStartOutcome {
+            dispatch_id: dispatch.id,
+            task_id: dispatch.task_id,
+            state: dispatch.state,
+        },
+        token,
+    ))
 }
 
 /// `orch_start` from a worker session: creates a helper dispatch for a `ready`
 /// task of the same Run at `depth + 1`, refusing when the caller is already at
 /// `max_depth` (`depth >= max_depth`).
+#[cfg(test)]
 pub(crate) fn start_helper_in_store(
     store: &SchedulerStore,
     worker: &OrchestrationWorkerContext,
@@ -370,6 +389,18 @@ pub(crate) fn start_helper_in_store(
     now: SafeU64,
     max_depth: u32,
 ) -> Result<OrchStartOutcome, String> {
+    let (outcome, _token) = start_helper_in_store_issued(store, worker, params, now, max_depth)?;
+    Ok(outcome)
+}
+
+/// Like [`start_helper_in_store`] but also returns the raw worker token.
+pub(crate) fn start_helper_in_store_issued(
+    store: &SchedulerStore,
+    worker: &OrchestrationWorkerContext,
+    params: OrchStartParams,
+    now: SafeU64,
+    max_depth: u32,
+) -> Result<(OrchStartOutcome, WorkerToken), String> {
     if worker.depth >= max_depth {
         return Err(format!(
             "invalid_params: worker at depth {} cannot start helper workers (max_depth {max_depth})",
@@ -386,14 +417,23 @@ pub(crate) fn start_helper_in_store(
         return Err("policy_denied: task belongs to another run".to_string());
     }
     let depth = u64::from(worker.depth).saturating_add(1);
-    let dispatch =
-        commands::start_dispatch(store, &task.id, spec, depth, Some(&worker.dispatch_id), now)
-            .map_err(lifecycle_error)?;
-    Ok(OrchStartOutcome {
-        dispatch_id: dispatch.id,
-        task_id: dispatch.task_id,
-        state: dispatch.state,
-    })
+    let (dispatch, token) = commands::start_dispatch_issued(
+        store,
+        &task.id,
+        spec,
+        depth,
+        Some(&worker.dispatch_id),
+        now,
+    )
+    .map_err(lifecycle_error)?;
+    Ok((
+        OrchStartOutcome {
+            dispatch_id: dispatch.id,
+            task_id: dispatch.task_id,
+            state: dispatch.state,
+        },
+        token,
+    ))
 }
 
 /// `orch_status` core: read-only snapshot of the session's current Run.
@@ -620,6 +660,7 @@ pub(crate) fn stop_in_store(
 /// `orch_retry` core: delegates to PH05 `lifecycle::retry_dispatch` (which
 /// already wraps the change in an `orch_retry` receipt keyed by the tool call
 /// id), optionally overriding the worker isolation, then touches the Run.
+#[cfg(test)]
 pub(crate) fn retry_in_store(
     store: &SchedulerStore,
     session_id: &SessionId,
@@ -627,6 +668,19 @@ pub(crate) fn retry_in_store(
     params: OrchRetryParams,
     now: SafeU64,
 ) -> Result<OrchDispatch, String> {
+    let (dispatch, _token) = retry_in_store_issued(store, session_id, request_id, params, now)?;
+    Ok(dispatch)
+}
+
+/// Like [`retry_in_store`] but also returns the raw worker token issued for
+/// the new dispatch (PH12); a replayed receipt returns `None`.
+pub(crate) fn retry_in_store_issued(
+    store: &SchedulerStore,
+    session_id: &SessionId,
+    request_id: &str,
+    params: OrchRetryParams,
+    now: SafeU64,
+) -> Result<(OrchDispatch, Option<WorkerToken>), String> {
     let dispatch_id = OrchDispatchId::from(params.dispatch_id.clone());
     let previous = load_owned_dispatch(store, session_id, &dispatch_id)?;
     let request = RetryDispatchRequest {
@@ -636,13 +690,14 @@ pub(crate) fn retry_in_store(
         worktree_id: None,
         isolation: params.isolation,
     };
-    let outcome = lifecycle::retry_dispatch(store, &request, now).map_err(lifecycle_error)?;
+    let (outcome, token) =
+        lifecycle::retry_dispatch_issued(store, &request, now).map_err(lifecycle_error)?;
     // A replayed receipt changed nothing; skip the run touch so no extra
     // `orch/update` event is logged for an idempotent retry.
     if !outcome.replayed {
         touch_run(store, &previous.run_id, now)?;
     }
-    Ok(outcome.result.dispatch)
+    Ok((outcome.result.dispatch, token))
 }
 
 /// Host service bound to sessions (`Session::set_orchestration_service`).
@@ -712,28 +767,31 @@ impl OrchestrationService for HostOrchestrationService {
             let caller_worker = state
                 .session(&caller.session_id)
                 .and_then(|actor| actor.session.worker_context().ok().flatten());
-            let (outcome, parent) = match caller_worker {
-                Some(worker) => (
-                    start_helper_in_store(
+            let (outcome, parent, token) = match caller_worker {
+                Some(worker) => {
+                    let (outcome, token) = start_helper_in_store_issued(
                         state.scheduler.store(),
                         &worker,
                         params,
                         now,
                         max_depth,
-                    )?,
-                    Some(worker.dispatch_id),
-                ),
-                None => (
-                    start_in_store(
+                    )?;
+                    (outcome, Some(worker.dispatch_id), token)
+                }
+                None => {
+                    let (outcome, token) = start_in_store_issued(
                         state.scheduler.store(),
                         &caller.session_id,
                         params,
                         now,
                         max_depth,
-                    )?,
-                    None,
-                ),
+                    )?;
+                    (outcome, None, token)
+                }
             };
+            state
+                .orchestration_tokens
+                .store(outcome.dispatch_id.clone(), token);
             super::workers::enqueue(&state, outcome.dispatch_id.clone(), parent);
             flush_orch_updates(&state).await;
             Ok(outcome)
@@ -821,6 +879,7 @@ impl OrchestrationService for HostOrchestrationService {
                 .await
                 .map_err(|error| error.to_string());
             if let Ok(dispatch) = &outcome {
+                state.orchestration_tokens.remove(&dispatch.id);
                 state
                     .orchestration_wake
                     .notify_mailbox(&run_mailbox(&dispatch.run_id));
@@ -837,13 +896,16 @@ impl OrchestrationService for HostOrchestrationService {
     ) -> BoxFuture<'a, Result<OrchDispatch, String>> {
         Box::pin(async move {
             let state = self.enabled_state()?;
-            let dispatch = retry_in_store(
+            let (dispatch, token) = retry_in_store_issued(
                 state.scheduler.store(),
                 &caller.session_id,
                 caller.tool_call_id.as_str(),
                 params,
                 now_safe(),
             )?;
+            if let Some(token) = token {
+                state.orchestration_tokens.store(dispatch.id.clone(), token);
+            }
             let parent = dispatch
                 .retry_of
                 .as_ref()

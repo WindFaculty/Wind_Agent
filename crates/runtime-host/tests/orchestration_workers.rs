@@ -7,13 +7,35 @@ mod common;
 use std::fs;
 use std::os::windows::process::CommandExt as _;
 use std::path::Path;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-use common::{HostProcess, MockProvider, MockStep, ProfileFixture, WorkspaceFixture, tool};
+use common::{
+    HostProcess, MockProvider, MockStep, ProfileFixture, ToolCallSpec, WorkspaceFixture, tool,
+};
 use serde_json::{Value, json};
 
+fn wait_until(timeout: Duration, mut predicate: impl FnMut() -> bool) -> bool {
+    let deadline = Instant::now() + timeout;
+    while Instant::now() < deadline {
+        if predicate() {
+            return true;
+        }
+        std::thread::sleep(Duration::from_millis(25));
+    }
+    predicate()
+}
+
 fn set_mock_credentials(host: &mut HostProcess) {
-    for provider in ["mock-coord", "mock-worker", "mock-helper"] {
+    for provider in [
+        "mock-coord",
+        "mock-worker",
+        "mock-helper",
+        "mock-parent",
+        "mock-a",
+        "mock-b",
+    ] {
         let res = host.request(
             "debug/set_test_credential",
             json!({ "provider_id": provider, "value": "wa-test-key" }),
@@ -660,6 +682,9 @@ fn f08_4_helper_at_max_depth_cannot_start_another_worker_or_spawn_agent() {
                 "isolation": "shared"
             }),
         )]),
+        // End the turn so the shared parent enters WaitingHelpers and yields
+        // the workspace write lock (PH10); the helper then acquires it.
+        MockStep::Text("waiting for helper".to_string()),
         MockStep::Stall,
     ]);
     start_task(
@@ -725,5 +750,421 @@ fn f08_4_helper_at_max_depth_cannot_start_another_worker_or_spawn_agent() {
         json!({ "dispatch_id": parent_dispatch, "request_id": "stop-depth-parent" }),
     );
     assert!(stopped.get("error").is_none(), "{stopped}");
+    assert_eq!(host.shutdown().code(), Some(0));
+}
+
+fn done_step(summary: &str) -> MockStep {
+    MockStep::ToolCalls(vec![tool(
+        "orch_done",
+        json!({
+            "outcome": "succeeded",
+            "summary": summary,
+            "files_modified": []
+        }),
+    )])
+}
+
+/// PH10 waiting rule: a shared worker in WaitingAnswer yields the workspace
+/// write lock (keeping the exclusive claim) so the coordinator wake turn can
+/// run and answer its `orch_ask`; the worker then resumes and finishes.
+#[test]
+fn f10_shared_worker_ask_releases_write_lock_for_coordinator_and_resumes() {
+    let mock_coord = MockProvider::start(vec![]);
+    let mock_worker = MockProvider::start(vec![
+        MockStep::ToolCalls(vec![tool(
+            "orch_ask",
+            json!({ "question": "A hay B?", "options": ["A", "B"] }),
+        )]),
+        done_step("Chose A. Nothing else to do. Done."),
+    ]);
+    let profile = ProfileFixture::new();
+    profile.write_catalog(&[
+        ("mock-coord".to_string(), mock_coord.port),
+        ("mock-worker".to_string(), mock_worker.port),
+    ]);
+    let workspace = WorkspaceFixture::new(&[("README.md", "hello\n")]);
+    let (mut host, coord, _workspace_id) = spawn_and_setup(&profile, workspace.path());
+    let (run_id, task_ids) = plan_tasks(
+        &mut host,
+        &coord,
+        &mock_coord,
+        json!([{ "key": "a", "title": "Ask", "spec": "Ask the coordinator and finish." }]),
+    );
+
+    let dynamic: Arc<Mutex<Option<Vec<ToolCallSpec>>>> = Arc::new(Mutex::new(None));
+    script_from(
+        &mock_coord,
+        vec![
+            MockStep::ToolCalls(vec![tool(
+                "orch_start",
+                json!({
+                    "task_id": task_ids[0],
+                    "agent": "internal",
+                    "model_ref": "mock-worker/mock-worker",
+                    "isolation": "shared"
+                }),
+            )]),
+            MockStep::Text("started".to_string()),
+            MockStep::ToolCallsWhen(Arc::clone(&dynamic)),
+            MockStep::Text("replied".to_string()),
+            MockStep::Text("noted".to_string()),
+        ],
+    );
+    host.prompt(&coord, "start");
+    host.wait_for_turn_completed(&coord, Duration::from_secs(30));
+
+    // The worker asked and entered WaitingAnswer; the coordinator wake turn
+    // must run even though the worker still owns the workspace exclusively.
+    assert!(
+        wait_until(Duration::from_secs(30), || mock_coord.requests().len() >= 5),
+        "coordinator was not woken while the shared worker waited: {}",
+        mock_coord.requests().len()
+    );
+    let messages = host.request("orch/message.list", json!({ "run_id": run_id }));
+    let question = messages["result"]["messages"]
+        .as_array()
+        .expect("messages")
+        .iter()
+        .find(|message| message["kind"] == "question")
+        .expect("question mail")
+        .clone();
+    assert_eq!(question["from"], "agent:internal", "{question}");
+    let question_id = question["id"].as_str().unwrap().to_string();
+    assert_eq!(
+        mock_worker.requests().len(),
+        1,
+        "worker must not run its second turn before the answer"
+    );
+    *dynamic.lock().unwrap() = Some(vec![tool(
+        "orch_reply",
+        json!({ "message_id": question_id, "body": "A" }),
+    )]);
+
+    let detail = wait_for_run(&mut host, &run_id, Duration::from_secs(60), |detail| {
+        detail["dispatches"][0]["state"] == "completed"
+    });
+    assert_eq!(
+        detail["dispatches"][0]["worker"]["state"], "succeeded",
+        "{detail}"
+    );
+    assert_eq!(detail["tasks"][0]["state"], "completed", "{detail}");
+    assert_eq!(
+        mock_worker.requests().len(),
+        2,
+        "worker must resume exactly once with the answer"
+    );
+    let resumed = mock_worker.requests()[1].to_string();
+    assert!(
+        resumed.contains("A"),
+        "answer missing from wake turn: {resumed}"
+    );
+    let messages = host.request("orch/message.list", json!({ "run_id": run_id }));
+    let answer = messages["result"]["messages"]
+        .as_array()
+        .expect("messages")
+        .iter()
+        .find(|message| message["kind"] == "answer")
+        .expect("answer mail")
+        .clone();
+    assert_eq!(answer["from"], "coordinator", "{answer}");
+    assert_eq!(
+        answer["to"],
+        format!(
+            "dispatch:{}",
+            detail["dispatches"][0]["id"].as_str().unwrap()
+        ),
+        "{answer}"
+    );
+    assert_eq!(host.shutdown().code(), Some(0));
+}
+
+/// PH10 waiting rule: a shared parent in WaitingHelpers yields the write lock
+/// so its shared helper can acquire it and run; the helper asks the
+/// coordinator (both wait), the answer wakes the helper, and the helper's
+/// `worker_done` wakes the parent which re-acquires the lock and finishes.
+#[test]
+fn f10_shared_parent_and_shared_helper_wait_and_resume_without_deadlock() {
+    let mock_coord = MockProvider::start(vec![]);
+    let mock_parent = MockProvider::start(vec![]);
+    let mock_helper = MockProvider::start(vec![]);
+    let profile = ProfileFixture::new();
+    profile.write_catalog(&[
+        ("mock-coord".to_string(), mock_coord.port),
+        ("mock-parent".to_string(), mock_parent.port),
+        ("mock-helper".to_string(), mock_helper.port),
+    ]);
+    let workspace = WorkspaceFixture::new(&[("README.md", "hello\n")]);
+    let (mut host, coord, _workspace_id) = spawn_and_setup(&profile, workspace.path());
+    let (run_id, task_ids) = plan_tasks(
+        &mut host,
+        &coord,
+        &mock_coord,
+        json!([
+            { "key": "parent", "title": "Parent", "spec": "Coordinate the helper." },
+            { "key": "child", "title": "Child", "spec": "Do the helper work." }
+        ]),
+    );
+    let parent_task = task_ids[0].clone();
+    let child_task = task_ids[1].clone();
+    let parent_gate = Arc::new(AtomicBool::new(false));
+    mock_parent.set_steps(vec![
+        MockStep::ToolCalls(vec![tool(
+            "orch_start",
+            json!({
+                "task_id": child_task,
+                "agent": "internal",
+                "model_ref": "mock-helper/mock-helper",
+                "isolation": "shared"
+            }),
+        )]),
+        MockStep::WaitFor(Arc::clone(&parent_gate), "waiting for helper".to_string()),
+        done_step("Helper done. Parent done. Nothing left."),
+    ]);
+    mock_helper.set_steps(vec![
+        MockStep::ToolCalls(vec![tool(
+            "orch_ask",
+            json!({ "question": "Helper làm tiếp chứ?" }),
+        )]),
+        done_step("Helper finished. Nothing left. Done."),
+    ]);
+    let dynamic: Arc<Mutex<Option<Vec<ToolCallSpec>>>> = Arc::new(Mutex::new(None));
+    script_from(
+        &mock_coord,
+        vec![
+            MockStep::ToolCalls(vec![tool(
+                "orch_start",
+                json!({
+                    "task_id": parent_task,
+                    "agent": "internal",
+                    "model_ref": "mock-parent/mock-parent",
+                    "isolation": "shared"
+                }),
+            )]),
+            MockStep::Text("started parent".to_string()),
+            MockStep::ToolCallsWhen(Arc::clone(&dynamic)),
+            MockStep::Text("replied helper".to_string()),
+            MockStep::Text("noted parent done".to_string()),
+            MockStep::Text("extra".to_string()),
+        ],
+    );
+    host.prompt(&coord, "start parent");
+    host.wait_for_turn_completed(&coord, Duration::from_secs(30));
+
+    // The parent created the shared helper and is still inside its turn; the
+    // helper is registered (`ready`) and waits for the write lock.
+    let detail = wait_for_run(&mut host, &run_id, Duration::from_secs(60), |detail| {
+        detail["dispatches"].as_array().is_some_and(|dispatches| {
+            dispatches.len() == 2
+                && dispatches.iter().any(|dispatch| {
+                    dispatch["task_id"] == child_task.as_str()
+                        && dispatch["state"] == "dispatched"
+                        && dispatch["worker"]["state"] == "ready"
+                })
+        })
+    });
+    let helper_dispatch_id = detail["dispatches"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|dispatch| dispatch["task_id"] == child_task.as_str())
+        .unwrap()["id"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    // Let the parent end its turn -> WaitingHelpers yields the write lock ->
+    // the helper acquires it, asks, yields it -> coordinator wakes.
+    parent_gate.store(true, Ordering::SeqCst);
+    assert!(
+        wait_until(Duration::from_secs(30), || mock_coord.requests().len() >= 5),
+        "coordinator was not woken while parent+helper waited: {}",
+        mock_coord.requests().len()
+    );
+    let messages = host.request("orch/message.list", json!({ "run_id": run_id }));
+    let question = messages["result"]["messages"]
+        .as_array()
+        .expect("messages")
+        .iter()
+        .find(|message| message["kind"] == "question")
+        .expect("helper question mail")
+        .clone();
+    assert_eq!(
+        question["dispatch_id"],
+        helper_dispatch_id.as_str(),
+        "{question}"
+    );
+    let question_id = question["id"].as_str().unwrap().to_string();
+    assert_eq!(mock_helper.requests().len(), 1);
+    assert_eq!(mock_parent.requests().len(), 2);
+    *dynamic.lock().unwrap() = Some(vec![tool(
+        "orch_reply",
+        json!({ "message_id": question_id, "body": "tiếp đi" }),
+    )]);
+
+    let detail = wait_for_run(&mut host, &run_id, Duration::from_secs(60), |detail| {
+        detail["dispatches"].as_array().is_some_and(|dispatches| {
+            dispatches.len() == 2
+                && dispatches
+                    .iter()
+                    .all(|dispatch| dispatch["state"] == "completed")
+        })
+    });
+    assert!(
+        detail["tasks"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|task| task["state"] == "completed"),
+        "{detail}"
+    );
+    assert_eq!(
+        mock_helper.requests().len(),
+        2,
+        "helper resumed with answer"
+    );
+    assert!(
+        mock_helper.requests()[1].to_string().contains("tiếp đi"),
+        "answer missing from helper wake turn"
+    );
+    assert_eq!(
+        mock_parent.requests().len(),
+        3,
+        "parent resumed after helper"
+    );
+    assert_eq!(host.shutdown().code(), Some(0));
+}
+
+/// PH10 waiting rule: while a shared worker waits for an answer it keeps the
+/// exclusive workspace claim (holder + slot), so a second shared worker stays
+/// pending and only runs after the first finishes.
+#[test]
+fn f10_shared_workers_stay_sequential_while_one_waits_for_answer() {
+    let mock_coord = MockProvider::start(vec![]);
+    let mock_a = MockProvider::start(vec![
+        MockStep::ToolCalls(vec![tool(
+            "orch_ask",
+            json!({ "question": "Worker A hỏi?" }),
+        )]),
+        done_step("Worker A done. Nothing left. Done."),
+    ]);
+    let mock_b = MockProvider::start(vec![done_step("Worker B done. Nothing left. Done.")]);
+    let profile = ProfileFixture::new();
+    profile.write_catalog(&[
+        ("mock-coord".to_string(), mock_coord.port),
+        ("mock-a".to_string(), mock_a.port),
+        ("mock-b".to_string(), mock_b.port),
+    ]);
+    let workspace = WorkspaceFixture::new(&[("README.md", "hello\n")]);
+    let (mut host, coord, _workspace_id) = spawn_and_setup(&profile, workspace.path());
+    let (run_id, task_ids) = plan_tasks(
+        &mut host,
+        &coord,
+        &mock_coord,
+        json!([
+            { "key": "a", "title": "Task A", "spec": "Ask then finish." },
+            { "key": "b", "title": "Task B", "spec": "Finish." }
+        ]),
+    );
+    let task_a = task_ids[0].clone();
+    let task_b = task_ids[1].clone();
+    let dynamic: Arc<Mutex<Option<Vec<ToolCallSpec>>>> = Arc::new(Mutex::new(None));
+    script_from(
+        &mock_coord,
+        vec![
+            MockStep::ToolCalls(vec![tool(
+                "orch_start",
+                json!({
+                    "task_id": task_a,
+                    "agent": "internal",
+                    "model_ref": "mock-a/mock-a",
+                    "isolation": "shared"
+                }),
+            )]),
+            MockStep::Text("started A".to_string()),
+            MockStep::ToolCallsWhen(Arc::clone(&dynamic)),
+            MockStep::Text("replied and started B".to_string()),
+            MockStep::Text("noted A done".to_string()),
+            MockStep::Text("noted B done".to_string()),
+            MockStep::Text("extra".to_string()),
+        ],
+    );
+    host.prompt(&coord, "start A");
+    host.wait_for_turn_completed(&coord, Duration::from_secs(30));
+
+    // Worker A asked and is waiting; the coordinator wake turn is blocked on
+    // the dynamic reply where it will answer A and start shared worker B.
+    assert!(
+        wait_until(Duration::from_secs(30), || mock_coord.requests().len() >= 5),
+        "coordinator was not woken while worker A waited: {}",
+        mock_coord.requests().len()
+    );
+    let messages = host.request("orch/message.list", json!({ "run_id": run_id }));
+    let question = messages["result"]["messages"]
+        .as_array()
+        .expect("messages")
+        .iter()
+        .find(|message| message["kind"] == "question")
+        .expect("worker A question mail")
+        .clone();
+    let question_id = question["id"].as_str().unwrap().to_string();
+    assert_eq!(
+        mock_b.requests().len(),
+        0,
+        "worker B must not start while worker A waits"
+    );
+    *dynamic.lock().unwrap() = Some(vec![
+        tool(
+            "orch_reply",
+            json!({ "message_id": question_id, "body": "A xong đi" }),
+        ),
+        tool(
+            "orch_start",
+            json!({
+                "task_id": task_b,
+                "agent": "internal",
+                "model_ref": "mock-b/mock-b",
+                "isolation": "shared"
+            }),
+        ),
+    ]);
+
+    // B is created while A is still waiting/resuming; A keeps the exclusive
+    // claim until it finishes, so B must make no model request before then.
+    let deadline = Instant::now() + Duration::from_secs(60);
+    loop {
+        let detail = host.request("orch/run.get", json!({ "run_id": run_id }));
+        let dispatches = detail["result"]["dispatches"]
+            .as_array()
+            .cloned()
+            .unwrap_or_default();
+        if dispatches.len() == 2 && dispatches[0]["state"] != "completed" {
+            assert_eq!(
+                mock_b.requests().len(),
+                0,
+                "worker B started before worker A finished: {detail}"
+            );
+        }
+        if dispatches.len() == 2 && dispatches[0]["state"] == "completed" {
+            break;
+        }
+        assert!(
+            Instant::now() < deadline,
+            "worker A did not finish: {detail}"
+        );
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    let detail = wait_for_run(&mut host, &run_id, Duration::from_secs(60), |detail| {
+        detail["dispatches"].as_array().is_some_and(|dispatches| {
+            dispatches.len() == 2
+                && dispatches
+                    .iter()
+                    .all(|dispatch| dispatch["state"] == "completed")
+        })
+    });
+    assert_eq!(mock_a.requests().len(), 2, "A asked once then finished");
+    assert_eq!(mock_b.requests().len(), 1, "B ran once after A finished");
+    assert_eq!(
+        detail["dispatches"][0]["id"], question["dispatch_id"],
+        "{detail}"
+    );
     assert_eq!(host.shutdown().code(), Some(0));
 }
