@@ -140,6 +140,59 @@ fn wait_run_state(host: &mut HostProcess, run_id: &str, want: &[&str]) -> Value 
     }
 }
 
+/// Waits for a cancelled worktree attempt to be discarded (`discarded` state
+/// and its directory removed). Cancelling first lets the turn watchdog stop
+/// the stalled model call (up to ~6 s); the discard path then runs git through
+/// PowerShell (`rev-parse`, `worktree remove`, `worktree prune`), whose
+/// start-up can stretch far past 20 s while the whole runtime-host suite
+/// competes for the machine. Wait on the registry state with a generous hang
+/// guard and fail fast when a discard failure is recorded (`leftover`).
+fn wait_worktree_discarded(
+    profile: &ProfileFixture,
+    register: &SchedulerStore,
+    worktree: &str,
+    timeout: Duration,
+) {
+    let started = Instant::now();
+    let deadline = started + timeout;
+    loop {
+        let row = register
+            .get_worktree(worktree)
+            .unwrap_or_else(|error| panic!("worktree registry read failed: {error}"))
+            .unwrap_or_else(|| panic!("worktree {worktree} missing from registry"));
+        let path = PathBuf::from(&row.path);
+        if row.state == WorktreeState::Discarded && !path.exists() {
+            return;
+        }
+        if row.state == WorktreeState::Leftover || Instant::now() >= deadline {
+            let mut logs = String::new();
+            if let Ok(entries) = fs::read_dir(profile.root().join("logs")) {
+                for entry in entries.flatten() {
+                    if let Ok(text) = fs::read_to_string(entry.path()) {
+                        logs.push_str(&text);
+                    }
+                }
+            }
+            let tail = logs
+                .lines()
+                .rev()
+                .take(20)
+                .collect::<Vec<_>>()
+                .into_iter()
+                .rev()
+                .collect::<Vec<_>>()
+                .join("\n");
+            panic!(
+                "worktree {worktree} not discarded: state={:?} path_exists={} elapsed={:?} logs_tail=\n{tail}",
+                row.state,
+                path.exists(),
+                started.elapsed(),
+            );
+        }
+        std::thread::sleep(Duration::from_millis(50));
+    }
+}
+
 fn audit_text(profile: &ProfileFixture) -> String {
     let mut stack = vec![profile.root().join("audit")];
     let mut text = String::new();
@@ -993,10 +1046,7 @@ fn cancelled_worktree_attempt_stops_model_and_discards_registry_entry() {
     let cancelled = host.request("run/cancel", json!({"run_id": id}));
     assert_eq!(cancelled["result"]["state"], "cancelled", "{cancelled}");
     let register = registry(&profile);
-    assert!(wait_until(Duration::from_secs(20), || {
-        let row = register.get_worktree(worktree).unwrap().unwrap();
-        row.state == WorktreeState::Discarded && !PathBuf::from(row.path).exists()
-    }));
+    wait_worktree_discarded(&profile, &register, worktree, Duration::from_secs(90));
     let current = run_detail(&mut host, &id);
     assert_eq!(current["state"], "cancelled");
     assert!(current.get("summary_item_id").is_none());

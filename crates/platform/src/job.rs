@@ -788,8 +788,11 @@ mod imp {
         };
 
         let child_handles: [HANDLE; 3] = [stdin_read.0, stdout_write.0, stderr_write.0];
-        let attach_job = restricted_token.is_some();
-        let attribute_count = if attach_job { 2 } else { 1 };
+        // Always attach the job through PROC_THREAD_ATTRIBUTE_JOB_LIST so the
+        // process is already in the job when CreateProcessW returns. With the
+        // old CREATE_SUSPENDED -> AssignProcessToJobObject window, a host that
+        // exited mid-spawn left a never-resumed orphan process behind.
+        let attribute_count = 2;
         let mut attribute_size = 0usize;
         // SAFETY: a null list with a valid size pointer queries the required size.
         unsafe {
@@ -842,23 +845,21 @@ mod imp {
         // The attribute list keeps a pointer to this array until the process
         // is created, so it lives for the rest of the function.
         let job_handles = [job.raw_handle()];
-        if attach_job {
-            // SAFETY: the attribute list accepts a one-element array of job
-            // handles; the array outlives the CreateProcess call below.
-            if unsafe {
-                UpdateProcThreadAttribute(
-                    attribute_list,
-                    0,
-                    PROC_THREAD_ATTRIBUTE_JOB_LIST as usize,
-                    job_handles.as_ptr().cast::<c_void>(),
-                    size_of::<[HANDLE; 1]>(),
-                    ptr::null_mut(),
-                    ptr::null(),
-                )
-            } != 0
-            {
-                job_attached = true;
-            }
+        // SAFETY: the attribute list accepts a one-element array of job
+        // handles; the array outlives the CreateProcess call below.
+        if unsafe {
+            UpdateProcThreadAttribute(
+                attribute_list,
+                0,
+                PROC_THREAD_ATTRIBUTE_JOB_LIST as usize,
+                job_handles.as_ptr().cast::<c_void>(),
+                size_of::<[HANDLE; 1]>(),
+                ptr::null_mut(),
+                ptr::null(),
+            )
+        } != 0
+        {
+            job_attached = true;
         }
 
         let environment_block = environment.map(environment_block);
