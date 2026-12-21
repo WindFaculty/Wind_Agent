@@ -24,7 +24,7 @@ use crate::types::{Message, ModelEvent, ModelRequest, Part, Role, ToolChoice};
 const PROMPT: &str = include_str!("safety_prompt_v1.md");
 pub const PROMPT_VERSION: &str = "safety-v1";
 
-#[derive(Clone, Debug, Default, Serialize)]
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
 pub struct JudgeAction {
     pub kind: String,
     pub tool: String,
@@ -37,7 +37,7 @@ pub struct JudgeAction {
     pub facts: Vec<String>,
 }
 
-#[derive(Clone, Debug, Default, Serialize)]
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
 pub struct JudgeRequest {
     pub user_intent: Vec<String>,
     pub workspace_root: String,

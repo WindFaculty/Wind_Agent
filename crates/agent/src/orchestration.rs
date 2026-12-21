@@ -11,9 +11,9 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use windagent_protocol::v3::{
-    OrchDispatch, OrchDispatchId, OrchDispatchState, OrchGate, OrchIsolation, OrchMessage,
-    OrchMessageId, OrchOutcome, OrchRunId, OrchTask, OrchTaskId, OrchTaskState, SessionId,
-    ToolCallId,
+    OrchApprovalDecision, OrchDispatch, OrchDispatchId, OrchDispatchState, OrchGate, OrchIsolation,
+    OrchMessage, OrchMessageId, OrchOutcome, OrchRunId, OrchTask, OrchTaskId, OrchTaskState,
+    SessionId, ToolCallId,
 };
 
 /// Coordinator tool names (DES-ORCH-010). Only registered for model calls in
@@ -233,7 +233,12 @@ pub struct OrchStatusParams {
 #[serde(deny_unknown_fields)]
 pub struct OrchReplyParams {
     pub message_id: String,
+    /// Reason / free text of the reply (never parsed for allow/deny).
     pub body: String,
+    /// Structured decision; required when the original message is a host
+    /// `approval`, and refused on `question` messages (PH11).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub decision: Option<OrchApprovalDecision>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]

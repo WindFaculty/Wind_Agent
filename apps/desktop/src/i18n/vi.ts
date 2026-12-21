@@ -300,6 +300,7 @@ export const vi = {
     stopDone: "Đã gửi yêu cầu dừng.",
     abandonDone: "Đã bỏ worker.",
     retryDone: "Đã thử lại task.",
+    timeline: "Dòng thời gian Run",
     cardStatusLabel: "Trạng thái thẻ",
     cardStatus: {
       todo: "Cần làm",
@@ -345,6 +346,14 @@ export const vi = {
       coordinatorDisabled: "Coordinator đang không được duyệt.",
       sentAllow: "Đã cho phép.",
       sentDeny: "Đã từ chối.",
+      action: (action: string) => `Hành động: ${action}`,
+      humanOnlyBadge: "Chỉ người duyệt",
+      scopeCoordinator: "Phạm vi: coordinator có thể duyệt (vẫn qua bộ phán xét G7).",
+      scopeHumanOnly: (reason?: string) =>
+        reason ? `Chỉ người duyệt (${reason}).` : "Chỉ người duyệt.",
+      reasonLabel: "Lý do (không bắt buộc)",
+      defaultAllowReason: "Cho phép từ hộp Cần bạn.",
+      defaultDenyReason: "Từ chối từ hộp Cần bạn.",
       actionLabel: (decision: string, category: string, run: string) =>
         `${decision} ${category} · ${run}`,
     },
@@ -354,21 +363,23 @@ export const vi = {
     decision: {
       approved: "Cho phép",
       denied: "Từ chối",
+      approvedAction: "cho phép",
+      deniedAction: "từ chối",
       decidedAt: (at: string) => `Quyết định lúc ${at}`,
     },
+    unknownCategory: "không rõ loại",
     openRun: "Mở run",
     openRunLabel: (objective: string) => `Mở run ${objective}`,
     toggle: {
       label: "Cho phép coordinator tự duyệt quyền của worker",
-      hint: "Coordinator chỉ duyệt được khi bật và mọi quyết định duyệt vẫn qua bộ phán xét an toàn G7. Khi tắt, chỉ bạn duyệt được; coordinator vẫn có thể từ chối kèm lý do.",
+      hint: "Coordinator chỉ duyệt được khi bật; mọi quyết định duyệt vẫn qua bộ phán xét an toàn G7. Không áp cho loại chỉ người duyệt (bí mật, ngoài workspace, mạng, MCP, Git remote, trình duyệt). Khi tắt, chỉ bạn duyệt được; coordinator vẫn có thể từ chối kèm lý do.",
       saveFailed: "Không lưu được cài đặt.",
       saved: "Đã lưu cài đặt duyệt quyền.",
     },
     sending: "Đang gửi…",
     actionFailed: "Thao tác thất bại.",
-    conflict: "Đã có câu trả lời khác trước đó; câu trả lời đầu tiên có hiệu lực.",
-    conflictBanner: (label: string) =>
-      `Mục “${label}” đã được trả lời bởi người khác; câu trả lời đầu tiên có hiệu lực.`,
+    conflict: "Đã được quyết định.",
+    conflictBanner: (label: string) => `Mục “${label}” đã được quyết định.`,
     expired: "Quyết định đã hết hạn hoặc không còn hiệu lực.",
     invalidOption: "Đáp án không nằm trong các lựa chọn.",
     invalidParams: "Tham số không hợp lệ.",
@@ -383,8 +394,8 @@ export const vi = {
     approvalLabel: (category: string, runObjective: string) =>
       `Phê duyệt ${category} · ${runObjective}`,
     stuckLabel: (objective: string) => `Run kẹt: ${objective}`,
-    decisionLabel: (decision: string, category: string) =>
-      `Coordinator đã ${decision} ${category}`,
+    decisionLabel: (action: string, category: string) =>
+      `Coordinator đã ${action} (${category})`,
   },
   worktrees: {
     title: "Worktree",

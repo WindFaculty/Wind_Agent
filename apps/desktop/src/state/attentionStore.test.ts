@@ -71,7 +71,7 @@ function question(overrides: Partial<OrchMessage> = {}): OrchMessage {
   };
 }
 
-function approval(overrides: Partial<ApprovalEntry & { dispatch_id?: string }> = {}): ApprovalEntry {
+function approval(overrides: Partial<ApprovalEntry> = {}): ApprovalEntry {
   return {
     run_id: run.id,
     category: "delete",
@@ -81,7 +81,19 @@ function approval(overrides: Partial<ApprovalEntry & { dispatch_id?: string }> =
     since_at_ms: 4_500,
     dispatch_id: dispatch.id,
     ...overrides,
-  } as ApprovalEntry;
+  };
+}
+
+function approvalMail(overrides: Partial<OrchMessage> = {}): OrchMessage {
+  return question({
+    id: "msg-appr",
+    kind: "approval",
+    from: "system",
+    subject: "approval needed: delete — Xóa tệp",
+    body: "task: task-1\ndispatch: disp-1\ncategory: delete\naction: Xóa tệp tmp/a.log\nreason: Xóa tệp\ndetails:\ntmp/a.log\nscope: coordinator\n",
+    created_ms: 4_500,
+    ...overrides,
+  });
 }
 
 function mockedHost(
@@ -135,7 +147,7 @@ test("refresh loads Run snapshots and orchestration approvals and derives the in
   const { host } = mockedHost(
     baseHandler({
       gates: [gate()],
-      messages: [question()],
+      messages: [question(), approvalMail()],
       approvals: [approval(), approval({ action_key: "other", dispatch_id: undefined })],
     }),
   );
@@ -242,17 +254,32 @@ test("orch/update upserts into loaded snapshots and refreshes for unknown Runs",
   expect(runListAfter - runListBefore).toBeLessThanOrEqual(2);
 });
 
-test("approvals/changed refreshes only approvals and decideApproval removes the entry", async () => {
+test("approvals/changed refreshes only approvals and decideApproval replies with a structured decision", async () => {
   const approvals: ApprovalEntry[] = [approval()];
+  const approvalMailMessage = approvalMail();
+  const answer: OrchMessage = {
+    id: "msg-approval-answer",
+    run_id: run.id,
+    dispatch_id: dispatch.id,
+    kind: "answer",
+    from: "human",
+    to: `dispatch:${dispatch.id}`,
+    subject: "Re: approval needed: delete — Xóa tệp",
+    body: "Approval granted (delete): Xóa tệp tmp/a.log. Approved by human.",
+    thread_id: approvalMailMessage.id,
+    created_ms: 9_000,
+  };
   const { host, call } = mockedHost((method, params) => {
     if (method === "approvals/list") return { approvals: [...approvals] };
-    if (method === "approvals/decide") {
-      const key = (params as { action_key: string }).action_key;
-      const index = approvals.findIndex((entry) => entry.action_key === key);
-      if (index !== -1) approvals.splice(index, 1);
-      return { run_id: run.id, state: "running" };
+    if (method === "orch/message.reply") {
+      const received = params as MethodTypes["orch/message.reply"]["params"];
+      expect(received.message_id).toBe(approvalMailMessage.id);
+      expect(received.decision).toBe("allow");
+      expect(received.body).toBe("Đã cho phép");
+      approvals.splice(0, approvals.length);
+      return { message: answer };
     }
-    return baseHandler({ approvals: [...approvals] })(method);
+    return baseHandler({ approvals: [...approvals], messages: [approvalMailMessage] })(method);
   });
   const store = createAttentionStore();
   await store.getState().refresh(host);
@@ -268,13 +295,21 @@ test("approvals/changed refreshes only approvals and decideApproval removes the 
   approvals.push(approval());
   await store.getState().refreshApprovals(host);
   expect(store.getState().items).toHaveLength(1);
-  const result = await store.getState().decideApproval(host, store.getState().approvals[0]!, "allow");
-  expect(result.state).toBe("running");
+  const result = await store
+    .getState()
+    .decideApproval(host, approvalMailMessage, "allow", "Đã cho phép", "req-approval-1");
+  expect(result.id).toBe(answer.id);
   expect(call.mock.calls).toContainEqual([
-    "approvals/decide",
-    { run_id: run.id, action_key: "disp-1:abc", decision: "allow" },
+    "orch/message.reply",
+    {
+      message_id: approvalMailMessage.id,
+      body: "Đã cho phép",
+      request_id: "req-approval-1",
+      decision: "allow",
+    },
   ]);
   expect(store.getState().approvals).toEqual([]);
+  expect(store.getState().items).toEqual([]);
   await settle();
 });
 

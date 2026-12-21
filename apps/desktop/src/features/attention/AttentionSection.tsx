@@ -1,5 +1,4 @@
 import { useEffect, useMemo, useRef, useState, type RefObject } from "react";
-import type { RunApprovalDecision } from "../../generated/protocol";
 import { vi } from "../../i18n/vi";
 import type { HostClient } from "../../ipc/host";
 import type { AttentionConflict } from "../../state/attentionStore";
@@ -283,13 +282,19 @@ export function AttentionSection({
 
   const onDecideApproval: ApprovalSubmit = async (
     item: ApprovalAttentionItem,
-    decision: RunApprovalDecision,
+    decision,
+    body,
+    requestId,
   ) => {
     try {
-      await useAttentionStore.getState().decideApproval(host, item.entry, decision);
+      await useAttentionStore
+        .getState()
+        .decideApproval(host, item.message, decision, body, requestId);
       return {};
     } catch (error) {
-      const category = vi.permissions.categories[item.entry.category] ?? item.entry.category;
+      const category =
+        vi.permissions.categories[item.category as keyof typeof vi.permissions.categories] ??
+        item.category;
       return handleOutcome(
         item.key,
         vi.attention.approvalLabel(category, item.runObjective),

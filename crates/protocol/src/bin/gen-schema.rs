@@ -441,6 +441,7 @@ fn definitions() -> Value {
         OrchWorkerState,
         OrchGateState,
         OrchMessageKind,
+        OrchApprovalDecision,
         OrchOutcome,
         OrchIsolation,
         OrchRun,

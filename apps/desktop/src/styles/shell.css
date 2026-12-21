@@ -1255,7 +1255,8 @@
   align-items: center;
   gap: var(--space-1);
 }
-.attention-form input {
+.attention-form input,
+.attention-reason {
   flex: 1 1 auto;
   min-width: 0;
   padding: var(--space-1);
@@ -1264,6 +1265,13 @@
   background: var(--panel);
   color: var(--text);
   font: inherit;
+}
+.attention-reason {
+  width: 100%;
+  box-sizing: border-box;
+}
+.orch-timeline {
+  margin-block: var(--space-2);
 }
 .attention-decisions {
   list-style: none;

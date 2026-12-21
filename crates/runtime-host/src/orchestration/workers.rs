@@ -17,10 +17,9 @@
 
 use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
-use std::sync::{Arc, Mutex as StdMutex, Weak};
+use std::sync::{Arc, Mutex as StdMutex};
 use std::time::Duration;
 
-use futures_util::future::BoxFuture;
 use rusqlite::{Connection, OptionalExtension, Transaction, params};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
@@ -29,8 +28,7 @@ use windagent_agent::orchestration::{
     OrchAskOutcome, OrchAskParams, OrchDoneParams, OrchNoteParams, OrchWorkerCaller,
     OrchWorkerDoneOutcome, OrchestrationWorkerContext, OrchestrationWorkerService,
 };
-use windagent_agent::{BackgroundGuard, BackgroundOptions, BackgroundVerdict, ToolRegistry};
-use windagent_policy::{Action, CanonicalPath, Decision};
+use windagent_agent::{BackgroundOptions, ToolRegistry};
 use windagent_protocol::v3::{
     ChangeSetId, ChangeSource, ContentBlock, ErrorCode, OrchDispatch, OrchDispatchId,
     OrchDispatchState, OrchIsolation, OrchMessage, OrchMessageKind, OrchOutcome, OrchRun,
@@ -38,9 +36,9 @@ use windagent_protocol::v3::{
     SessionMode, ToolCallId, TurnId, TurnState, WorktreeState,
 };
 use windagent_store::eventlog::now_ms;
-use windagent_store::{AuditKind, AuditRecord};
 use windagent_workspace::ChangeSetMeta;
 
+use super::approvals;
 use super::commands;
 use super::events::flush_orch_updates;
 use super::lifecycle::{
@@ -54,7 +52,6 @@ use super::store::{bare, fetch_orch_dispatch, to_i64};
 use super::tokens;
 use crate::actors::SessionActor;
 use crate::scheduler::executor::discard_worktree_by_id;
-use crate::scheduler::executor::{GuardContext, InternalVerdict, evaluate_background};
 use crate::scheduler::store::SchedulerStore;
 use crate::scheduler::{SlotGuard, WorktreeRow};
 use crate::state::HostState;
@@ -138,7 +135,7 @@ pub fn worker_preamble(input: &WorkerPreambleInput<'_>) -> String {
         "Use {note} for passive progress (up to 500 characters); it does not wake the coordinator."
     ));
     sections.push(format!(
-        "Ask the coordinator with {ask}, then end your turn; you will be woken with the answer. Never use a local question prompt such as AskUserQuestion; the coordinator cannot see or answer it."
+        "Ask the coordinator with {ask}, then end your turn; you will be woken with the answer. Never use a local question prompt such as AskUserQuestion; the coordinator cannot see or answer it. If a tool call pauses for permission approval, end your turn; when the answer arrives, retry the same call with the same arguments only if it was approved."
     ));
     sections.push(format!(
         "Send {done} exactly once, even on failure: outcome succeeded means you finished the task even if results are bad (for example tests found bugs); failed means only that you could not finish (for example no access to the repository). List the problems in the summary. The summary is three sentences: what you did, what you found, what is left. Add files_modified only with real values."
@@ -201,6 +198,7 @@ pub enum ExecutorPhase {
     Running,
     WaitingAnswer,
     WaitingHelpers,
+    WaitingApproval,
     Stopping,
     Done,
 }
@@ -213,6 +211,7 @@ impl ExecutorPhase {
             Self::Running => "running",
             Self::WaitingAnswer => "waiting_answer",
             Self::WaitingHelpers => "waiting_helpers",
+            Self::WaitingApproval => "waiting_approval",
             Self::Stopping => "stopping",
             Self::Done => "done",
         }
@@ -1768,6 +1767,8 @@ pub(crate) async fn done_binding(
     let replayed = outcome.replayed;
     let completion = outcome.result;
     if !replayed {
+        approvals::cancel_pending_for_dispatch(state, &binding.dispatch.id, "worker finished", now)
+            .await;
         notify_completion_messages(state, &completion);
         flush_orch_updates(state).await;
     }
@@ -1957,73 +1958,6 @@ async fn merge_worktree_slot(
 // Launch and worker runner
 // ---------------------------------------------------------------------------
 
-/// Background permission guard for worker sessions (PH10): reuses the
-/// background table for automatic allow/deny; PH11 replaces this with the
-/// coordinator approval guard. Budget exhaustion stays a turn failure
-/// (`on_budget_exhausted` default Allow).
-struct WorkerBackgroundGuard {
-    state: Weak<HostState>,
-    run_id: OrchRunId,
-    task_id: OrchTaskId,
-    dispatch_id: OrchDispatchId,
-    ctx: GuardContext,
-}
-
-impl BackgroundGuard for WorkerBackgroundGuard {
-    fn on_decision<'a>(
-        &'a self,
-        session: &'a windagent_agent::Session,
-        action: &'a Action,
-        decision: &'a Decision,
-        args: &'a serde_json::Value,
-        tool: &'a str,
-    ) -> BoxFuture<'a, BackgroundVerdict> {
-        Box::pin(async move {
-            match evaluate_background(action, decision, &self.ctx, Some(session), args, tool) {
-                InternalVerdict::Allow => BackgroundVerdict::Allow,
-                InternalVerdict::Deny(reason) => BackgroundVerdict::Deny(reason),
-                InternalVerdict::NeedsApproval(pending) => {
-                    BackgroundVerdict::NeedsApproval(pending)
-                }
-                InternalVerdict::AutoAllow {
-                    mut pending,
-                    audit_details,
-                } => {
-                    if let Some(details) = audit_details {
-                        let saved = if let Some(state) = self.state.upgrade() {
-                            state
-                                .audit
-                                .append(AuditRecord::new(
-                                    AuditKind::BackgroundAutoAllow,
-                                    json!({
-                                        "run_id": self.run_id.as_str(),
-                                        "task_id": self.task_id.as_str(),
-                                        "dispatch_id": self.dispatch_id.as_str(),
-                                        "session_id": session.id().as_str(),
-                                        "category": pending.category,
-                                        "reason": pending.reason,
-                                        "details": details,
-                                    }),
-                                ))
-                                .is_ok()
-                                && state.audit.flush().await.is_ok()
-                        } else {
-                            false
-                        };
-                        if !saved {
-                            pending
-                                .reason
-                                .push_str(" Không ghi được bản kiểm toán tự duyệt.");
-                            return BackgroundVerdict::NeedsApproval(pending);
-                        }
-                    }
-                    BackgroundVerdict::AutoAllow
-                }
-            }
-        })
-    }
-}
-
 /// Enqueues a `pending` dispatch for the parallel pump (PH10): records the
 /// parent link and wakes `HostState::pump_parallel`, which grants a slot in
 /// global FIFO order after workspace/disk checks. Never launches inline.
@@ -2188,7 +2122,9 @@ pub(crate) fn deliver_batch(
     };
     if !matches!(
         executor.phase(),
-        ExecutorPhase::WaitingAnswer | ExecutorPhase::WaitingHelpers
+        ExecutorPhase::WaitingAnswer
+            | ExecutorPhase::WaitingHelpers
+            | ExecutorPhase::WaitingApproval
     ) {
         return Err(format!(
             "lifecycle_conflict: worker {dispatch_id} is not waiting (phase {})",
@@ -2425,6 +2361,13 @@ async fn abort_launch(
         let _ = discard_worktree_by_id(state, &worktree_id).await;
     }
     limits::cleanup_worker_target(state, executor.dispatch_id.as_str());
+    approvals::cancel_pending_for_dispatch(
+        state,
+        &executor.dispatch_id,
+        "worker launch failed",
+        now_safe(),
+    )
+    .await;
     state.orchestration_workers.remove(&executor.dispatch_id);
     executor.release_resources();
     executor.finish();
@@ -2445,6 +2388,13 @@ async fn finish_worker(
         state.unregister_session(session_id);
         state.orchestration_workers.unbind_session(session_id);
     }
+    approvals::cancel_pending_for_dispatch(
+        state,
+        &executor.dispatch_id,
+        "worker finished",
+        now_safe(),
+    )
+    .await;
     state.orchestration_workers.remove(&executor.dispatch_id);
     executor.release_resources();
     executor.finish();
@@ -2476,6 +2426,13 @@ async fn run_worker(state: Arc<HostState>, executor: Arc<WorkerExecutor>) {
             ) {
                 notify_settlement_messages(&state, &settlement);
             }
+            approvals::cancel_pending_for_dispatch(
+                &state,
+                &executor.dispatch_id,
+                "worker launch failed",
+                now_safe(),
+            )
+            .await;
             flush_orch_updates(&state).await;
         }
         Ok(()) if !cleanup.finalized => {
@@ -2585,6 +2542,7 @@ async fn finalize_stopped(
     summary_prefix: &str,
 ) {
     let now = now_safe();
+    approvals::cancel_pending_for_dispatch(state, &dispatch.id, "worker stopped", now).await;
     let threshold = state
         .settings_snapshot()
         .effective_circuit_breaker_failures();
@@ -2883,18 +2841,18 @@ async fn run_worker_inner(
         "CARGO_TARGET_DIR".to_string(),
         target_dir.to_string_lossy().into_owned(),
     )]);
-    let guard = Arc::new(WorkerBackgroundGuard {
-        state: Arc::downgrade(state),
-        run_id: dispatch.run_id.clone(),
-        task_id: task.id.clone(),
-        dispatch_id: dispatch.id.clone(),
-        ctx: GuardContext {
-            delegate_agents: Vec::new(),
-            mcp_servers: Vec::new(),
-            preapproved_keys: Vec::new(),
-            workspace_root: CanonicalPath::new(&worker_workspace.display_root().to_string_lossy()),
-        },
-    });
+    // PH11: the single worker guard routes `Ask` (and auto-mode blocked
+    // actions) into the coordinator/human approval flow instead of the
+    // auto-mode safety judge; caps and budget come from PH10's background
+    // settings (`BackgroundOptions`).
+    actor.session.clear_safety_guard();
+    let guard = Arc::new(approvals::WorkerApprovalGuard::new(
+        Arc::downgrade(state),
+        dispatch.run_id.clone(),
+        task.id.clone(),
+        dispatch.id.clone(),
+        main_workspace_id.clone(),
+    ));
     actor.session.set_background_options(BackgroundOptions {
         guard,
         step_limit: usize::try_from(cap_turns).unwrap_or(usize::MAX),
@@ -2934,10 +2892,14 @@ async fn run_worker_inner(
     let mut wake_prompt_error: Option<String> = None;
     let mut forced_failure: Option<String> = None;
 
-    #[derive(Clone, Copy)]
+    #[derive(Clone)]
     enum WaitingKind {
         Answer,
         Helpers,
+        Approval {
+            action_key: String,
+            category: windagent_protocol::v3::PermissionCategory,
+        },
     }
 
     'worker: loop {
@@ -3025,6 +2987,7 @@ async fn run_worker_inner(
         };
         let _ = actor.session.flush().await;
         actor.index_now().await;
+        let pending_approval = actor.session.take_background_pending();
 
         let stop_requested = cancelled_by_stop
             || executor.cancel.is_cancelled()
@@ -3039,6 +3002,13 @@ async fn run_worker_inner(
                 ) {
                     state.orchestration_wake.notify_message(&message);
                 }
+                approvals::cancel_pending_for_dispatch(
+                    state,
+                    &dispatch.id,
+                    "worker state unknown",
+                    now_safe(),
+                )
+                .await;
                 state.log.log(
                     "orch_worker_stop_unknown",
                     json!({ "dispatch_id": dispatch.id.as_str() }),
@@ -3087,7 +3057,12 @@ async fn run_worker_inner(
         }
 
         let turn_completed = matches!(&outcome, Ok(turn) if turn.state == TurnState::Completed);
-        let waiting_kind = if turn_completed && actor.session.worker_waiting() {
+        let waiting_kind = if let Some(pending) = pending_approval {
+            Some(WaitingKind::Approval {
+                action_key: pending.action_key,
+                category: pending.category,
+            })
+        } else if turn_completed && actor.session.worker_waiting() {
             Some(WaitingKind::Answer)
         } else if turn_completed
             && state
@@ -3101,24 +3076,51 @@ async fn run_worker_inner(
         let Some(kind) = waiting_kind else {
             break 'worker;
         };
-        match kind {
+        match &kind {
             WaitingKind::Answer => executor.set_phase(ExecutorPhase::WaitingAnswer),
             WaitingKind::Helpers => executor.set_phase(ExecutorPhase::WaitingHelpers),
+            WaitingKind::Approval {
+                action_key,
+                category,
+            } => {
+                executor.set_phase(ExecutorPhase::WaitingApproval);
+                state.log.log(
+                    "orch_worker_waiting_approval",
+                    json!({
+                        "dispatch_id": dispatch.id.as_str(),
+                        "action_key": action_key,
+                        "category": category,
+                    }),
+                );
+            }
         }
         // PH10 waiting rule: yield the workspace write lock while keeping the
         // exclusive holder and slot, so the coordinator can be woken and run a
-        // turn (read lock) to answer this worker without deadlocking.
+        // turn (read lock) to answer this worker without deadlocking. PH11:
+        // WaitingApproval is one of the waiting phases that release the lock;
+        // the next loop iteration re-acquires it before running the next turn.
         executor.release_write_guard();
-        // Turn ended and the worker is idle between turns: re-check the
-        // dispatch mailbox (mail that arrived before we entered Waiting).
-        state.orchestration_wake.on_turn_finished(&session_id);
+        if matches!(kind, WaitingKind::Approval { .. }) {
+            // The worker is paused on an approval request: mail (the answer)
+            // may have arrived before we entered Waiting.
+            state
+                .orchestration_wake
+                .notify_mailbox(&dispatch_mailbox(&dispatch.id));
+        } else {
+            // Turn ended and the worker is idle between turns: re-check the
+            // dispatch mailbox (mail that arrived before we entered Waiting).
+            state.orchestration_wake.on_turn_finished(&session_id);
+        }
 
         'wait: loop {
             if executor.cancel.is_cancelled() || executor.phase() == ExecutorPhase::Stopping {
-                let summary = match kind {
+                let summary = match &kind {
                     WaitingKind::Answer => "stopped by coordinator while waiting for an answer",
                     WaitingKind::Helpers => {
                         "stopped by coordinator while waiting for helper workers"
+                    }
+                    WaitingKind::Approval { .. } => {
+                        "stopped by coordinator while waiting for approval"
                     }
                 };
                 stop_worker_between_turns(
@@ -3211,6 +3213,15 @@ async fn run_worker_inner(
     // Exit without orch_done: merge the worktree (if any), fail the dispatch
     // and report a host worker_done in one receipted transaction.
     let now = now_safe();
+    let cancel_reason = if forced_failure
+        .as_deref()
+        .is_some_and(|reason| reason.starts_with("timeout:"))
+    {
+        "worker timeout"
+    } else {
+        "worker finished"
+    };
+    approvals::cancel_pending_for_dispatch(state, &dispatch.id, cancel_reason, now).await;
     let threshold = state
         .settings_snapshot()
         .effective_circuit_breaker_failures();

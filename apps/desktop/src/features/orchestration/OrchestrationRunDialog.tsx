@@ -7,8 +7,10 @@ import { useOrchestrationStore } from "../../state/orchestrationStore";
 import { useUiStore } from "../../state/uiStore";
 import { ModalDialog } from "../extensions/ModalDialog";
 import { managerTime } from "../manager/managerQuery";
+import { coordinatorDecisions } from "../attention/attentionModel";
 import { cardStatusLabel, cardStatusTone, parseCardStatus } from "./cardStatus";
 import { sortTasks } from "./dagLayout";
+import { RunTimeline } from "./RunTimeline";
 import {
   runStateLabel,
   runSummaryState,
@@ -59,6 +61,21 @@ export function OrchestrationRunDialog({
 
   const tasks = useMemo(
     () => (detail ? sortTasks(Object.values(detail.tasks)) : []),
+    [detail],
+  );
+  const decisions = useMemo(
+    () =>
+      detail
+        ? coordinatorDecisions({
+            [detail.run.id]: {
+              run: detail.run,
+              tasks: detail.tasks,
+              dispatches: detail.dispatches,
+              gates: detail.gates,
+              messages: detail.messages,
+            },
+          })
+        : [],
     [detail],
   );
 
@@ -229,6 +246,7 @@ export function OrchestrationRunDialog({
               selectedTaskId={selectedTaskId}
               onSelect={setSelectedTaskId}
             />
+            <RunTimeline decisions={decisions} />
             {selectedTask ? (
               <section className="orch-task-detail" aria-label={strings.selectedTask}>
                 <h4>

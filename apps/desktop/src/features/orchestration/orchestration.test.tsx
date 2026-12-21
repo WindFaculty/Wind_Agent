@@ -3,6 +3,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import type {
   OrchDispatch,
   OrchDispatchState,
+  OrchMessage,
   OrchRun,
   OrchTask,
   OrchTaskState,
@@ -28,6 +29,7 @@ import {
   workspaceOfCoordinator,
 } from "./orchestrationActions";
 import { OrchestrationRunList, OrchestrationSection } from "./OrchestrationSection";
+import { RunTimeline } from "./RunTimeline";
 import { moveDagFocus, TaskGraph } from "./TaskGraph";
 import { AbandonDialog, WorkerCard } from "./WorkerCard";
 
@@ -307,6 +309,69 @@ test("worker action RPCs send the dispatch id and request id", async () => {
     ["orch/worker.abandon", { dispatch_id: "d1", request_id: "req-2" }],
     ["orch/worker.retry", { dispatch_id: "d1", request_id: "req-3" }],
   ]);
+});
+
+test("RunTimeline renders coordinator allow/deny decisions with category labels", () => {
+  const approval: OrchMessage = {
+    id: "msg-appr",
+    run_id: run.id,
+    dispatch_id: "disp-1",
+    kind: "approval",
+    from: "system",
+    to: `run:${run.id}`,
+    subject: "approval needed: delete",
+    body: "category: delete\naction: Xóa tệp tạm\nscope: coordinator\n",
+    created_ms: 3_000,
+  };
+  const answer = (id: string, verdict: "granted" | "denied", body: string): OrchMessage => ({
+    id,
+    run_id: run.id,
+    dispatch_id: "disp-1",
+    kind: "answer",
+    from: "coordinator",
+    to: "dispatch:disp-1",
+    subject: "Re: approval needed: delete",
+    body,
+    thread_id: approval.id,
+    created_ms: 4_000,
+  });
+  const decisions = [
+    {
+      key: "decision:msg-appr",
+      runId: run.id,
+      runObjective: run.objective,
+      dispatchId: "disp-1",
+      category: "delete",
+      action: "Xóa tệp tạm",
+      decision: "allow" as const,
+      approval,
+      answer: answer("msg-a1", "granted", "Approval granted (delete): Xóa tệp tạm."),
+      decidedAt: 4_000,
+    },
+    {
+      key: "decision:msg-appr-2",
+      runId: run.id,
+      runObjective: run.objective,
+      category: "secret_file",
+      decision: "deny" as const,
+      approval: { ...approval, id: "msg-appr-2" },
+      answer: answer("msg-a2", "denied", "Approval denied (secret_file): x. Reason: r"),
+      decidedAt: 5_000,
+    },
+  ];
+  const markup = renderToStaticMarkup(<RunTimeline decisions={decisions} />);
+  expect(markup).toContain(strings.timeline);
+  expect(markup).toContain('data-testid="orch-run-timeline"');
+  expect(markup).toContain(
+    vi.attention.decisionLabel("cho phép", vi.permissions.categories.delete),
+  );
+  expect(markup).toContain(
+    vi.attention.decisionLabel("từ chối", vi.permissions.categories.secret_file),
+  );
+  expect(markup).toContain("Coordinator đã cho phép (Xóa tệp)");
+  expect(markup).toContain("Coordinator đã từ chối (Tệp bí mật)");
+  expect(markup).toContain("Approval denied (secret_file)");
+  expect(renderToStaticMarkup(<RunTimeline decisions={[]} />)).toBe("");
 });
 
 test("orchestration errors map to Vietnamese messages and resync flags", () => {

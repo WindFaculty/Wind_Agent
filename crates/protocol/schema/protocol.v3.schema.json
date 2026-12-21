@@ -703,6 +703,10 @@
         "details": {
           "type": "string"
         },
+        "dispatch_id": {
+          "description": "Present for orchestration worker approvals (PH11); `None` for\nbackground-run and company approvals.",
+          "type": "string"
+        },
         "reason": {
           "type": "string"
         },
@@ -759,6 +763,10 @@
         },
         "decision": {
           "$ref": "#/$defs/RunApprovalDecision"
+        },
+        "dispatch_id": {
+          "description": "Orchestration dispatch id (PH11) to disambiguate two worker approvals\nsharing `(run_id, action_key)`; absent for background/company rows.",
+          "type": "string"
         },
         "run_id": {
           "type": "string"
@@ -7238,6 +7246,14 @@
       ],
       "type": "object"
     },
+    "OrchApprovalDecision": {
+      "description": "Structured decision for an orchestration worker approval (PH11). Sent as\n`decision` on `orch_reply` / `orch/message.reply`; never parsed from body.",
+      "enum": [
+        "allow",
+        "deny"
+      ],
+      "type": "string"
+    },
     "OrchChange": {
       "description": "One change pushed over `orch/update`. Tagged with `type`.",
       "oneOf": [
@@ -7596,6 +7612,9 @@
       "properties": {
         "body": {
           "type": "string"
+        },
+        "decision": {
+          "$ref": "#/$defs/OrchApprovalDecision"
         },
         "message_id": {
           "type": "string"
@@ -7986,6 +8005,11 @@
           "format": "uint32",
           "minimum": 0,
           "type": "integer"
+        },
+        "coordinator_can_approve": {
+          "default": true,
+          "description": "Nút tắt Q7 (PH11): coordinator được duyệt quyền cho worker (vẫn qua bộ\nphán xét an toàn G7). Mặc định `true`; khi `false` chỉ người duyệt,\ncoordinator vẫn được từ chối kèm lý do.",
+          "type": "boolean"
         },
         "enabled": {
           "default": false,

@@ -344,7 +344,9 @@ async fn pump_dispatch_mailbox(
     };
     if !matches!(
         executor.phase(),
-        ExecutorPhase::WaitingAnswer | ExecutorPhase::WaitingHelpers
+        ExecutorPhase::WaitingAnswer
+            | ExecutorPhase::WaitingHelpers
+            | ExecutorPhase::WaitingApproval
     ) {
         // Worker is busy (starting/running/stopping) or already done: leave
         // the mail pending; the runner re-notifies when it starts waiting.
@@ -481,6 +483,9 @@ pub(crate) struct RestartPlan {
     pub relaunch_runs: Vec<OrchRunId>,
     /// `status` mails created by `start_unknown`/`stop_unknown` transitions.
     pub status_messages: Vec<OrchMessage>,
+    /// Dispatches whose worker is (or becomes) unknown after this restart;
+    /// their pending approvals are cancelled (`host_restart`, PH11).
+    pub unknown_dispatches: Vec<OrchDispatchId>,
     /// Anomalies logged but not modified.
     pub anomalies: Vec<serde_json::Value>,
     /// Every Run whose mailbox should be re-checked after reconcile.
@@ -538,6 +543,7 @@ pub(crate) fn reconcile_store(
                         now_ms,
                     )? {
                         plan.status_messages.push(message);
+                        plan.unknown_dispatches.push(dispatch.id.clone());
                     }
                 }
                 (
@@ -551,13 +557,16 @@ pub(crate) fn reconcile_store(
                         now_ms,
                     )? {
                         plan.status_messages.push(message);
+                        plan.unknown_dispatches.push(dispatch.id.clone());
                     }
                 }
                 (
                     windagent_protocol::v3::OrchDispatchState::Dispatched,
                     windagent_protocol::v3::OrchWorkerState::StartUnknown
                     | windagent_protocol::v3::OrchWorkerState::StopUnknown,
-                ) => {}
+                ) => {
+                    plan.unknown_dispatches.push(dispatch.id.clone());
+                }
                 (
                     windagent_protocol::v3::OrchDispatchState::Dispatched,
                     windagent_protocol::v3::OrchWorkerState::Succeeded
@@ -619,6 +628,12 @@ pub async fn reconcile_startup(state: Arc<HostState>) {
     for message in &plan.status_messages {
         state.orchestration_wake.notify_message(message);
     }
+    // PH11: pending approvals of workers left unknown cannot be answered any
+    // more; cancel them (`host_restart`) before re-notifying the inbox.
+    for dispatch_id in &plan.unknown_dispatches {
+        super::approvals::cancel_pending_for_dispatch(&state, dispatch_id, "host_restart", now)
+            .await;
+    }
     // Pending dispatches need their coordinator session loaded (workspace +
     // log dir); reload it from the index when the host just booted.
     for run_id in &plan.relaunch_runs {
@@ -653,7 +668,8 @@ pub async fn reconcile_startup(state: Arc<HostState>) {
 
 /// Dispatches with a live executor that is busy (`starting`, `running` or
 /// `stopping`). Workers waiting between turns (`WaitingAnswer`/
-/// `WaitingHelpers`) are idle for `@idle` addressing (DES-ORCH-006).
+/// `WaitingHelpers`) or for an approval (`WaitingApproval`) are idle for
+/// `@idle` addressing (DES-ORCH-006).
 #[must_use]
 pub fn busy_dispatches(pool: &WorkerPool) -> Vec<OrchDispatchId> {
     pool.busy_dispatches()

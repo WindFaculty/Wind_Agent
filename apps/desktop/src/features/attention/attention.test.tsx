@@ -2,7 +2,6 @@ import { expect, test } from "bun:test";
 import { renderToStaticMarkup } from "react-dom/server";
 import type {
   ApprovalEntry,
-  HostSettings,
   OrchGate,
   OrchMessage,
   OrchRun,
@@ -79,7 +78,7 @@ function message(overrides: Partial<OrchMessage> = {}): OrchMessage {
   };
 }
 
-function approvalEntry(overrides: Partial<ApprovalEntry & { dispatch_id?: string }> = {}): ApprovalEntry {
+function approvalEntry(overrides: Partial<ApprovalEntry> = {}): ApprovalEntry {
   return {
     run_id: run.id,
     category: "delete",
@@ -89,7 +88,19 @@ function approvalEntry(overrides: Partial<ApprovalEntry & { dispatch_id?: string
     since_at_ms: 4_500,
     dispatch_id: "disp-1",
     ...overrides,
-  } as ApprovalEntry;
+  };
+}
+
+function approvalMessage(overrides: Partial<OrchMessage> = {}): OrchMessage {
+  return message({
+    id: "msg-appr",
+    kind: "approval",
+    from: "system",
+    subject: "approval needed: delete — Xóa tệp tạm",
+    body: "task: task-1\ndispatch: disp-1\ncategory: delete\naction: Xóa tệp tạm tmp/a.log\nreason: Xóa tệp tạm\ndetails:\ntmp/a.log\nscope: coordinator\n",
+    created_ms: 4_500,
+    ...overrides,
+  });
 }
 
 function snapshot(overrides: Partial<RunSnapshot> = {}): RunSnapshot {
@@ -165,28 +176,50 @@ test("QuestionItem shows worker, body without the options block, suggestions and
   expect(plainMarkup).toContain("<input");
 });
 
-test("ApprovalItem shows category, reason, details and human allow/deny actions", () => {
-  const item = buildAttentionItems({ [run.id]: snapshot() }, [approvalEntry()])[0]!;
+test("ApprovalItem shows the approval mail category, action, scope and human allow/deny actions", () => {
+  const item = buildAttentionItems(
+    { [run.id]: snapshot({ messages: [approvalMessage()] }) },
+    [approvalEntry()],
+  )[0]!;
   if (item.kind !== "approval") throw new Error("approval");
   const category = vi.permissions.categories.delete;
   const markup = renderToStaticMarkup(
     <ApprovalItem item={item} coordinatorEnabled onDecide={ok} />,
   );
   expect(markup).toContain(category);
+  expect(markup).toContain(strings.approval.action("Xóa tệp tạm tmp/a.log"));
   expect(markup).toContain("Xóa tệp tạm");
   expect(markup).toContain("tmp/a.log");
+  expect(markup).toContain(strings.approval.scopeCoordinator);
+  expect(markup).toContain(strings.approval.reasonLabel);
   expect(markup).toContain(strings.approval.allow);
   expect(markup).toContain(strings.approval.deny);
   expect(markup).toContain(strings.approval.actionLabel(strings.approval.allow, category, "Mục tiêu"));
   expect(markup).toContain(strings.approval.actionLabel(strings.approval.deny, category, "Mục tiêu"));
   expect(markup).toContain(strings.approval.hint);
   expect(markup).not.toContain(strings.approval.coordinatorDisabled);
+  expect(markup).not.toContain(strings.approval.humanOnlyBadge);
   expect(markup).toContain(strings.worker("codex"));
 
-  const disabled = renderToStaticMarkup(
-    <ApprovalItem item={item} coordinatorEnabled={false} onDecide={ok} />,
+  const humanOnly = buildAttentionItems(
+    {
+      [run.id]: snapshot({
+        messages: [
+          approvalMessage({
+            body: "category: secret_file\naction: read_file .env\nscope: human_only (secret file)\n",
+          }),
+        ],
+      }),
+    },
+    [approvalEntry({ category: "secret_file" })],
+  )[0]!;
+  if (humanOnly.kind !== "approval") throw new Error("approval");
+  const humanMarkup = renderToStaticMarkup(
+    <ApprovalItem item={humanOnly} coordinatorEnabled={false} onDecide={ok} />,
   );
-  expect(disabled).toContain(strings.approval.coordinatorDisabled);
+  expect(humanMarkup).toContain(strings.approval.humanOnlyBadge);
+  expect(humanMarkup).toContain(strings.approval.scopeHumanOnly("secret file"));
+  expect(humanMarkup).toContain(strings.approval.coordinatorDisabled);
 });
 
 test("StuckItem and CoordinatorDecisionRow render read-only context with an open-run action", () => {
@@ -243,6 +276,8 @@ test("CoordinatorApproveToggle reflects the setting and the helpers preserve oth
   );
   expect(markup).toContain(strings.toggle.label);
   expect(markup).toContain(strings.toggle.hint);
+  expect(strings.toggle.hint).toContain("G7");
+  expect(strings.toggle.hint).toContain("chỉ người duyệt");
   expect(markup).toMatch(/<input(?=[^>]*type="checkbox")(?=[^>]*checked)/);
   const saving = renderToStaticMarkup(
     <CoordinatorApproveToggle checked={false} saving error={strings.toggle.saveFailed} onChange={noop} />,
@@ -257,7 +292,7 @@ test("CoordinatorApproveToggle reflects the setting and the helpers preserve oth
   expect(
     coordinatorCanApprove({
       ...DEFAULT_HOST_SETTINGS,
-      orchestration: { enabled: true, coordinator_can_approve: false } as HostSettings["orchestration"],
+      orchestration: { enabled: true, coordinator_can_approve: false },
     }),
   ).toBe(false);
   const saved = withCoordinatorCanApprove(
@@ -361,6 +396,10 @@ test("attention errors map to Vietnamese messages and network outcomes keep the 
     conflict: true,
     refresh: true,
   });
+  expect(strings.conflict).toBe("Đã được quyết định.");
+  expect(strings.conflictBanner("Phê duyệt delete · Mục tiêu")).toBe(
+    "Mục “Phê duyệt delete · Mục tiêu” đã được quyết định.",
+  );
   expect(attentionError(rpc("lifecycle_conflict"))).toMatchObject({ text: strings.expired, refresh: true });
   expect(attentionError(rpc("invalid_params"))).toMatchObject({ text: strings.invalidOption, refresh: false });
   expect(attentionError(rpc("not_found"))).toMatchObject({ text: strings.notFound, refresh: true });

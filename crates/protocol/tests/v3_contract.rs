@@ -1220,6 +1220,7 @@ fn m3a_host_settings_defaults_round_trip_and_backward_compat() {
             max_depth: 2,
             max_parallel_workers: SafeU64::new(6),
             min_free_disk_gb: SafeU64::new(40),
+            coordinator_can_approve: true,
         }),
         git_ai: Some(GitAiSettings {
             enabled: true,
@@ -1424,6 +1425,7 @@ fn m3b_protocol_types_round_trip_and_reject_unknown_fields() {
         details: "C:/elsewhere/x.txt".to_string(),
         action_key: "def456".to_string(),
         since_at_ms: SafeU64::new(1_800_000_002_000),
+        dispatch_id: Some(OrchDispatchId::from("disp-1")),
         task_id: Some(CompanyTaskId::from("task-1")),
         review_of: Some(CompanyTaskId::from("task-0")),
         requested_by: Some(EmployeeId::from("reviewer")),
@@ -1441,6 +1443,7 @@ fn m3b_protocol_types_round_trip_and_reject_unknown_fields() {
     assert_eq!(old_approval.task_id, None);
     assert_eq!(old_approval.review_of, None);
     assert_eq!(old_approval.requested_by, None);
+    assert_eq!(old_approval.dispatch_id, None);
 
     // Params/results for every M3b RPC.
     round_trip_strict(&ScheduleListParams {
@@ -1510,6 +1513,13 @@ fn m3b_protocol_types_round_trip_and_reject_unknown_fields() {
         run_id: RunId::from("run-1"),
         action_key: "abc123".to_string(),
         decision: RunApprovalDecision::Allow,
+        dispatch_id: None,
+    });
+    round_trip_strict(&ApprovalsDecideParams {
+        run_id: RunId::from("run_1"),
+        action_key: "abc123".to_string(),
+        decision: RunApprovalDecision::Deny,
+        dispatch_id: Some(OrchDispatchId::from("disp-1")),
     });
     round_trip_strict(&ApprovalsDecideResult {
         run_id: RunId::from("run-1"),
@@ -2086,6 +2096,13 @@ fn orch_protocol_types_round_trip_and_reject_unknown_fields() {
         message_id: OrchMessageId::from("msg_1"),
         body: "Use main".to_string(),
         request_id: "req-4".to_string(),
+        decision: None,
+    });
+    round_trip_strict(&OrchMessageReplyParams {
+        message_id: OrchMessageId::from("msg_1"),
+        body: "approved".to_string(),
+        request_id: "req-5".to_string(),
+        decision: Some(OrchApprovalDecision::Allow),
     });
     round_trip_strict(&OrchMessageReplyResult {
         message: message.clone(),

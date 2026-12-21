@@ -1629,9 +1629,27 @@ impl Session {
             }
             let results = futures_util::future::join_all(futures).await;
             let mut edit_succeeded = false;
-            for (result, decision) in results.into_iter().zip(&decisions) {
+            let mut results_iter = results.into_iter().zip(decisions.iter());
+            while let Some((result, decision)) = results_iter.next() {
                 let result = result?;
                 if result.outcome.cancelled {
+                    if let Some(category) = self.background_pending_category() {
+                        // The turn pauses for an orchestration approval: keep
+                        // one ToolResult per call so the next turn (woken by
+                        // the answer) has a valid history for the provider.
+                        let paused = paused_tool_result(&result, category);
+                        self.append_tool_result(turn_id, &paused).await?;
+                        for (rest, _) in results_iter {
+                            let rest = rest?;
+                            if rest.outcome.cancelled {
+                                let paused = paused_tool_result(&rest, category);
+                                self.append_tool_result(turn_id, &paused).await?;
+                            } else {
+                                self.append_tool_result(turn_id, &rest).await?;
+                            }
+                        }
+                        return Ok(ToolBatchEnd::Cancelled);
+                    }
                     self.emit_tool_cancelled(turn_id, &result.call).await?;
                     return Ok(ToolBatchEnd::Cancelled);
                 }
@@ -2133,6 +2151,20 @@ fn tool_result(runtime: &CallRuntime, outcome: ToolOutcome) -> ToolRunResult {
         call: runtime.call.clone(),
         tool_name: runtime.call.tool.clone(),
         outcome,
+    }
+}
+
+fn paused_tool_result(result: &ToolRunResult, category: PermissionCategory) -> ToolRunResult {
+    let label = serde_json::to_value(category)
+        .ok()
+        .and_then(|value| value.as_str().map(str::to_string))
+        .unwrap_or_else(|| format!("{category:?}"));
+    ToolRunResult {
+        call: result.call.clone(),
+        tool_name: result.tool_name.clone(),
+        outcome: ToolOutcome::error(format!(
+            "Tool call paused: waiting for permission approval ({label})."
+        )),
     }
 }
 

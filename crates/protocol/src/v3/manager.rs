@@ -10,6 +10,7 @@ use crate::v3::budgets::BudgetStatus;
 use crate::v3::common::*;
 use crate::v3::company::{CompanyTaskId, EmployeeId, TaskKind};
 use crate::v3::notification::TokenUsage;
+use crate::v3::orch::OrchDispatchId;
 use crate::v3::session::SessionMode;
 use crate::v3::settings::{AcpAgentSource, AcpInstallMethod};
 
@@ -501,6 +502,14 @@ pub struct ApprovalEntry {
     pub details: String,
     pub action_key: String,
     pub since_at_ms: SafeU64,
+    /// Present for orchestration worker approvals (PH11); `None` for
+    /// background-run and company approvals.
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "optional::deserialize"
+    )]
+    pub dispatch_id: Option<OrchDispatchId>,
     #[serde(
         default,
         skip_serializing_if = "Option::is_none",
@@ -693,6 +702,14 @@ pub struct ApprovalsDecideParams {
     pub run_id: RunId,
     pub action_key: String,
     pub decision: RunApprovalDecision,
+    /// Orchestration dispatch id (PH11) to disambiguate two worker approvals
+    /// sharing `(run_id, action_key)`; absent for background/company rows.
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "optional::deserialize"
+    )]
+    pub dispatch_id: Option<OrchDispatchId>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]

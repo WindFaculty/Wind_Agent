@@ -15,9 +15,10 @@ use windagent_protocol::v3::{
     ErrorCode, ORCH_GATE_RESOLVE, ORCH_MESSAGE_LIST, ORCH_MESSAGE_REPLY, ORCH_RUN_GET,
     ORCH_RUN_LIST, ORCH_TASK_LIST, ORCH_WORKER_ABANDON, ORCH_WORKER_RETRY, ORCH_WORKER_STOP,
     OrchGateResolveParams, OrchGateResolveResult, OrchMessageListParams, OrchMessageListResult,
-    OrchRunGetParams, OrchRunGetResult, OrchRunListParams, OrchRunListResult, OrchTaskListParams,
-    OrchTaskListResult, OrchWorkerAbandonParams, OrchWorkerAbandonResult, OrchWorkerRetryParams,
-    OrchWorkerRetryResult, OrchWorkerStopParams, OrchWorkerStopResult, RpcError, SafeU64,
+    OrchMessageReplyParams, OrchMessageReplyResult, OrchRunGetParams, OrchRunGetResult,
+    OrchRunListParams, OrchRunListResult, OrchTaskListParams, OrchTaskListResult,
+    OrchWorkerAbandonParams, OrchWorkerAbandonResult, OrchWorkerRetryParams, OrchWorkerRetryResult,
+    OrchWorkerStopParams, OrchWorkerStopResult, RpcError, SafeU64,
 };
 use windagent_store::eventlog::now_ms;
 
@@ -48,8 +49,29 @@ pub(crate) fn register(router: &mut Router) {
     router.register_detailed(ORCH_WORKER_STOP, "orch", worker_stop);
     router.register_detailed(ORCH_GATE_RESOLVE, "orch", gate_resolve);
     router.register_detailed(ORCH_WORKER_ABANDON, "orch", worker_abandon);
-    // TODO(PH11): orch/message.reply stays a stub until PH11.
-    router.register_detailed(ORCH_MESSAGE_REPLY, "orch", not_implemented);
+    router.register_detailed(ORCH_MESSAGE_REPLY, "orch", message_reply);
+}
+
+/// `orch/message.reply { message_id, body, request_id, decision? }`: the
+/// desktop client answers as the human (`approver = human`, `from = human`).
+/// Approval mails require a structured `decision`; question mails refuse it.
+fn message_reply(ctx: Arc<HostContext>, params: Value) -> DetailedFuture {
+    Box::pin(async move {
+        let params: OrchMessageReplyParams = parse(params).map_err(|code| {
+            let message = format!("invalid params: {code:?}");
+            detailed_error(code, message)
+        })?;
+        let request_id = params.request_id.clone();
+        let now = SafeU64::new(u64::try_from(now_ms().max(0)).unwrap_or(0));
+        let state = ctx.state();
+        let answer =
+            crate::orchestration::approvals::human_reply_rpc(state, &request_id, params, now)
+                .await
+                .map_err(|error| detailed_error(*error.code, error.message))?;
+        flush_orch_updates(state).await;
+        to_value(OrchMessageReplyResult { message: answer })
+            .map_err(|_| detailed_error(ErrorCode::Internal, "encode reply result"))
+    })
 }
 
 fn detailed_error(code: ErrorCode, message: impl Into<String>) -> RpcError {
@@ -111,17 +133,6 @@ fn worker_stop(ctx: Arc<HostContext>, params: Value) -> DetailedFuture {
     })
 }
 
-fn not_implemented(_ctx: Arc<HostContext>, _params: Value) -> DetailedFuture {
-    Box::pin(async {
-        Err(RpcError {
-            code: ErrorCode::Internal.rpc_code(),
-            message: "Not implemented: orchestration action RPCs land in a later phase."
-                .to_string(),
-            data: ErrorCode::Internal,
-        })
-    })
-}
-
 fn worker_retry(ctx: Arc<HostContext>, params: Value) -> DetailedFuture {
     Box::pin(worker_retry_inner(ctx, params))
 }
@@ -165,6 +176,13 @@ async fn worker_abandon_inner(ctx: Arc<HostContext>, params: Value) -> Result<Va
         params.dispatch_id.as_str(),
     );
     state.orchestration_tokens.remove(&params.dispatch_id);
+    crate::orchestration::approvals::cancel_pending_for_dispatch(
+        state,
+        &outcome.result.dispatch.id,
+        "worker abandoned",
+        now,
+    )
+    .await;
     state
         .orchestration_wake
         .notify_message(&outcome.result.status);

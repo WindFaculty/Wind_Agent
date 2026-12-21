@@ -100,7 +100,7 @@ function message(
   };
 }
 
-function approval(overrides: Partial<ApprovalEntry & { dispatch_id?: string }> = {}): ApprovalEntry {
+function approval(overrides: Partial<ApprovalEntry> = {}): ApprovalEntry {
   return {
     run_id: run.id,
     category: "delete",
@@ -110,7 +110,7 @@ function approval(overrides: Partial<ApprovalEntry & { dispatch_id?: string }> =
     since_at_ms: 5_000,
     dispatch_id: "disp-1",
     ...overrides,
-  } as ApprovalEntry;
+  };
 }
 
 function snapshot(overrides: Partial<RunSnapshot> = {}): RunSnapshot {
@@ -140,6 +140,11 @@ test("buildAttentionItems collects pending gates, unanswered questions, approval
       message("msg-2", "question", "agent:codex", { body: "Đã trả lời" }),
       message("msg-3", "answer", "human", { thread_id: "msg-2", body: "xong" }),
       message("msg-4", "question", "coordinator", { body: "không phải worker" }),
+      message("msg-appr", "approval", "system", {
+        dispatch_id: "disp-1",
+        created_ms: 5_000,
+        body: "category: delete\naction: Xóa tmp/a.log\nscope: human_only (secret file)\n",
+      }),
     ],
   });
   const items = buildAttentionItems({ [run.id]: base }, [
@@ -165,10 +170,37 @@ test("buildAttentionItems collects pending gates, unanswered questions, approval
 
   const approvalItem = items.find((item) => item.kind === "approval")!;
   if (approvalItem.kind !== "approval") throw new Error("approval");
-  expect(approvalItem.key).toBe("approval:disp-1:disp-1:abc");
+  expect(approvalItem.key).toBe("approval:msg-appr");
   expect(approvalItem.runObjective).toBe("Mục tiêu");
   expect(approvalItem.taskTitle).toBe("Task task-2");
   expect(approvalItem.workerAgent).toBe("codex");
+  expect(approvalItem.message.id).toBe("msg-appr");
+  expect(approvalItem.category).toBe("delete");
+  expect(approvalItem.action).toBe("Xóa tmp/a.log");
+  expect(approvalItem.humanOnly).toBe(true);
+  expect(approvalItem.scopeReason).toBe("secret file");
+
+  // Approvals without a matching unanswered approval mail are not offered
+  // (cancelled rows have no answer mail; the mail is what orch/message.reply answers).
+  expect(
+    buildAttentionItems(
+      { [run.id]: snapshot({ messages: [message("msg-appr", "approval", "system", { dispatch_id: "disp-1" })] }) },
+      [approval({ dispatch_id: "disp-other" })],
+    ),
+  ).toEqual([]);
+  expect(
+    buildAttentionItems(
+      {
+        [run.id]: snapshot({
+          messages: [
+            message("msg-appr", "approval", "system", { dispatch_id: "disp-1", body: "category: delete\n" }),
+            message("msg-ans", "answer", "coordinator", { thread_id: "msg-appr", body: "Approval granted (delete): x" }),
+          ],
+        }),
+      },
+      [approval()],
+    ),
+  ).toEqual([]);
 
   // Only entries with a dispatch_id belong to orchestration workers.
   expect(isOrchApproval(approval())).toBe(true);

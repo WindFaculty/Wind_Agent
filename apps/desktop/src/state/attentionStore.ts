@@ -12,10 +12,10 @@ import {
 } from "../features/attention/attentionModel";
 import type {
   ApprovalEntry,
+  OrchApprovalDecision,
   OrchGate,
   OrchMessage,
   OrchUpdateNotification,
-  RunApprovalDecision,
 } from "../generated/protocol";
 import type { HostClient } from "../ipc/host";
 
@@ -61,9 +61,11 @@ export interface AttentionState {
   ): Promise<OrchMessage>;
   decideApproval(
     host: HostClient,
-    entry: ApprovalEntry,
-    decision: RunApprovalDecision,
-  ): Promise<{ run_id: string; state: string }>;
+    message: OrchMessage,
+    decision: OrchApprovalDecision,
+    body: string,
+    requestId: string,
+  ): Promise<OrchMessage>;
   recordConflict(key: string, label: string, text: string): void;
   dismissConflict(key: string): void;
   reset(): void;
@@ -224,19 +226,27 @@ export function createAttentionStore() {
         return result.message;
       },
 
-      async decideApproval(host, entry, decision) {
-        const result = await host.call("approvals/decide", {
-          run_id: entry.run_id,
-          action_key: entry.action_key,
+      async decideApproval(host, message, decision, body, requestId) {
+        const result = await host.call("orch/message.reply", {
+          message_id: message.id,
+          body,
+          request_id: requestId,
           decision,
         });
+        const dispatchId = message.dispatch_id;
         const state = get();
-        const approvals = state.approvals.filter(
-          (item) => !(item.run_id === entry.run_id && item.action_key === entry.action_key),
-        );
-        set({ approvals, ...derive(state.snapshots, approvals) });
+        const approvals = state.approvals.filter((entry) => {
+          if (entry.run_id !== message.run_id) return true;
+          if (dispatchId) return entry.dispatch_id !== dispatchId;
+          return true;
+        });
+        set({ approvals });
+        upsertSnapshot(result.message.run_id, {
+          type: "message_added",
+          message: result.message,
+        });
         scheduleRefresh(host);
-        return result;
+        return result.message;
       },
 
       recordConflict(key, label, text) {

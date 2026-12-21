@@ -109,6 +109,12 @@ pub(crate) fn router() -> (Router, Vec<String>) {
         |ctx, params| Box::pin(set_test_free_disk_bytes(ctx, params)),
     );
     #[cfg(debug_assertions)]
+    router.register(
+        "debug/set_test_safety_verdict",
+        IMPLICIT_CAPABILITY,
+        |ctx, params| Box::pin(set_test_safety_verdict(ctx, params)),
+    );
+    #[cfg(debug_assertions)]
     router.register_detailed(
         "debug/orch_worker_token",
         IMPLICIT_CAPABILITY,
@@ -289,6 +295,23 @@ async fn debug_orch_worker_token(
                 }
             })?;
     Ok(serde_json::json!({ "endpoint": endpoint, "token": token }))
+}
+
+/// Debug-only seam for coordinator-approval tests (PH11): overrides the G7
+/// safety judge verdict (`null` restores the real judge, `allow` / `block` /
+/// `error` force that outcome). Never compiled into release builds.
+#[cfg(debug_assertions)]
+async fn set_test_safety_verdict(_ctx: Arc<HostContext>, params: Value) -> HandlerResult {
+    #[derive(serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    struct SetVerdictParams {
+        verdict: Option<String>,
+    }
+
+    let params: SetVerdictParams = parse(params)?;
+    crate::safety::set_test_safety_verdict(params.verdict.as_deref())
+        .map_err(|_| ErrorCode::InvalidParams)?;
+    Ok(serde_json::json!({}))
 }
 
 // ---------------------------------------------------------------------------

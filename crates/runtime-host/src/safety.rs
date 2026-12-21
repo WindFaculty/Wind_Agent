@@ -9,7 +9,8 @@ use sha2::{Digest, Sha256};
 use windagent_agent::{SafetyGuard, SafetyOutcome, Session};
 use windagent_gateway::Gateway;
 use windagent_gateway::safety::{
-    JudgeAction, SafetyJudge, SafetyJudgeConfig, SafetyVerdict, VerdictKind,
+    JudgeAction, JudgeRequest, PROMPT_VERSION, SafetyJudge, SafetyJudgeConfig, SafetyVerdict,
+    VerdictKind,
 };
 use windagent_policy::{Action, CommandContext, Decision, classify};
 use windagent_protocol::redaction::redact_secrets;
@@ -264,6 +265,136 @@ impl SafetyGuard for HostSafety {
             SafetyOutcome::Allow
         })
     }
+}
+
+// ---------------------------------------------------------------------------
+// G7 safety judge for coordinator-approved worker asks (PH11)
+// ---------------------------------------------------------------------------
+
+#[cfg(debug_assertions)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum TestSafetyVerdict {
+    Allow,
+    Block,
+    Error,
+}
+
+#[cfg(debug_assertions)]
+static TEST_SAFETY_VERDICT: Mutex<Option<TestSafetyVerdict>> = Mutex::new(None);
+
+/// Debug-only seam for tests (`debug/set_test_safety_verdict`): overrides the
+/// G7 judge verdict for coordinator approvals in debug builds. `None` runs the
+/// real judge configured in settings.
+#[cfg(debug_assertions)]
+pub(crate) fn set_test_safety_verdict(value: Option<&str>) -> Result<(), String> {
+    let parsed = match value {
+        None => None,
+        Some("allow") => Some(TestSafetyVerdict::Allow),
+        Some("block") => Some(TestSafetyVerdict::Block),
+        Some("error") => Some(TestSafetyVerdict::Error),
+        Some(other) => return Err(format!("unknown test safety verdict {other:?}")),
+    };
+    *TEST_SAFETY_VERDICT
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner) = parsed;
+    Ok(())
+}
+
+#[cfg(debug_assertions)]
+fn test_judge_verdict() -> Option<SafetyVerdict> {
+    use windagent_protocol::v3::SafetyBackend;
+    let override_value = *TEST_SAFETY_VERDICT
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    override_value.map(|value| match value {
+        TestSafetyVerdict::Allow => SafetyVerdict {
+            kind: VerdictKind::Allow,
+            category: "test".into(),
+            reason: "test allow".into(),
+            backend: SafetyBackend::Local,
+            model: "test".into(),
+            prompt_version: PROMPT_VERSION,
+            latency_ms: 0,
+            fail_closed: false,
+            p_block: None,
+        },
+        TestSafetyVerdict::Block => SafetyVerdict {
+            kind: VerdictKind::Block,
+            category: "test".into(),
+            reason: "test block".into(),
+            backend: SafetyBackend::Local,
+            model: "test".into(),
+            prompt_version: PROMPT_VERSION,
+            latency_ms: 0,
+            fail_closed: false,
+            p_block: None,
+        },
+        TestSafetyVerdict::Error => SafetyVerdict {
+            kind: VerdictKind::Block,
+            category: "fail_closed".into(),
+            reason: "test error".into(),
+            backend: SafetyBackend::Local,
+            model: "test".into(),
+            prompt_version: PROMPT_VERSION,
+            latency_ms: 0,
+            fail_closed: true,
+            p_block: None,
+        },
+    })
+}
+
+fn fail_closed_verdict(category: &str, reason: &str) -> SafetyVerdict {
+    SafetyVerdict {
+        kind: VerdictKind::Block,
+        category: category.into(),
+        reason: reason.into(),
+        backend: windagent_protocol::v3::SafetyBackend::Local,
+        model: "policy".into(),
+        prompt_version: PROMPT_VERSION,
+        latency_ms: 0,
+        fail_closed: true,
+        p_block: None,
+    }
+}
+
+/// Runs the G7 safety judge for one worker approval request (ADR-G7-002/003,
+/// DES-ORCH-015). Fail-closed: a disabled judge, a missing request, a backend
+/// error or a timeout all yield a `Block` verdict with `fail_closed = true`.
+/// The caller records the verdict inside its single `Permission` audit row;
+/// this function never writes an audit record or emits a session update.
+pub async fn judge_worker_approval(
+    state: &Arc<HostState>,
+    request: Option<&JudgeRequest>,
+) -> SafetyVerdict {
+    #[cfg(debug_assertions)]
+    if let Some(verdict) = test_judge_verdict() {
+        return verdict;
+    }
+    let settings = state
+        .settings_snapshot()
+        .safety_judge
+        .clone()
+        .unwrap_or_default();
+    if !settings.enabled {
+        return fail_closed_verdict("judge_disabled", "Bộ phán xét an toàn đang tắt");
+    }
+    let Some(request) = request else {
+        return fail_closed_verdict(
+            "missing_request",
+            "Thiếu yêu cầu phán xét cho hành động đã chờ duyệt",
+        );
+    };
+    let mut verdict = SafetyJudge::new(SafetyJudgeConfig {
+        base_url: windagent_gateway::ollama::OLLAMA_DEFAULT_BASE_URL.into(),
+        ..SafetyJudgeConfig::from(&settings)
+    })
+    .with_backend(settings.backend)
+    .with_gateway(Arc::clone(&state.gateway))
+    .judge(request)
+    .await;
+    verdict.reason = redact_secrets(&verdict.reason).0;
+    verdict.category = redact_secrets(&verdict.category).0;
+    verdict
 }
 
 /// Chuẩn hóa cùng dữ kiện đầu vào cho phiên host và phép đo TC-G7-003.

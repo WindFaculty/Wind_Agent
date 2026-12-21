@@ -318,7 +318,7 @@ orch_tool!(
 orch_tool!(
     OrchReply,
     "orch_reply",
-    "Answer a worker's `question` (or decide an `approval`) once, with a non-empty `body`. The first answer wins; a second answer to the same thread is rejected with `answer_conflict`. The answer is queued in the worker's dispatch mailbox.",
+    "Answer a worker's `question` (or decide an `approval`) once, with a non-empty `body`. For an approval message you must pass `decision` (\"allow\" or \"deny\"); `body` is only the reason and is never parsed. `decision` must be omitted for question messages. Coordinator allow decisions run through the G7 safety judge; hard policy denials and human-only actions cannot be approved by the coordinator. The first answer wins; a second answer to the same thread is rejected with `answer_conflict`. The answer is queued in the worker's dispatch mailbox.",
     OrchReplyParams,
     validate_reply,
     reply

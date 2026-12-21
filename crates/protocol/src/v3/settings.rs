@@ -746,6 +746,15 @@ pub struct OrchestrationSettings {
     /// kiểm đĩa (mặc định 40).
     #[serde(default = "default_orch_min_free_disk_gb")]
     pub min_free_disk_gb: SafeU64,
+    /// Nút tắt Q7 (PH11): coordinator được duyệt quyền cho worker (vẫn qua bộ
+    /// phán xét an toàn G7). Mặc định `true`; khi `false` chỉ người duyệt,
+    /// coordinator vẫn được từ chối kèm lý do.
+    #[serde(default = "default_coordinator_can_approve")]
+    pub coordinator_can_approve: bool,
+}
+
+fn default_coordinator_can_approve() -> bool {
+    true
 }
 
 impl Default for OrchestrationSettings {
@@ -756,6 +765,7 @@ impl Default for OrchestrationSettings {
             max_depth: default_max_depth(),
             max_parallel_workers: default_orch_max_parallel_workers(),
             min_free_disk_gb: default_orch_min_free_disk_gb(),
+            coordinator_can_approve: default_coordinator_can_approve(),
         }
     }
 }
@@ -1092,6 +1102,15 @@ impl HostSettings {
             })
     }
 
+    /// Coordinator được duyệt quyền cho worker không (Q7/PH11): mặc định
+    /// `true` kể cả khi `orchestration` vắng.
+    #[must_use]
+    pub fn effective_coordinator_can_approve(&self) -> bool {
+        self.orchestration
+            .as_ref()
+            .is_none_or(|settings| settings.coordinator_can_approve)
+    }
+
     /// Git AI settings hiệu lực (mặc định bật, template `{basePrompt}`).
     #[must_use]
     pub fn effective_git_ai_settings(&self) -> GitAiSettings {
@@ -1258,6 +1277,7 @@ mod tests {
         assert!(!defaults.effective_orchestration_enabled());
         assert_eq!(defaults.effective_circuit_breaker_failures(), 3);
         assert_eq!(defaults.effective_orchestration_max_depth(), 2);
+        assert!(defaults.effective_coordinator_can_approve());
 
         let orchestration: OrchestrationSettings =
             serde_json::from_value(json!({})).expect("empty orchestration settings");
@@ -1267,6 +1287,7 @@ mod tests {
         assert_eq!(orchestration.max_depth, 2);
         assert_eq!(orchestration.max_parallel_workers.get(), 6);
         assert_eq!(orchestration.min_free_disk_gb.get(), 40);
+        assert!(orchestration.coordinator_can_approve);
 
         let custom: OrchestrationSettings =
             serde_json::from_value(json!({ "circuit_breaker_failures": 2, "max_depth": 1 }))
@@ -1303,8 +1324,24 @@ mod tests {
                 max_depth: 3,
                 max_parallel_workers: SafeU64::new(4),
                 min_free_disk_gb: SafeU64::new(10),
+                coordinator_can_approve: true,
             })
         );
+
+        let toggled: OrchestrationSettings =
+            serde_json::from_value(json!({ "enabled": true, "coordinator_can_approve": false }))
+                .expect("toggle off");
+        assert!(!toggled.coordinator_can_approve);
+        let encoded = serde_json::to_value(&toggled).expect("encode");
+        assert_eq!(encoded["coordinator_can_approve"], false);
+        let mut with_off: serde_json::Value =
+            serde_json::from_str(MINIMAL_HOST_SETTINGS).expect("loads");
+        with_off.as_object_mut().expect("object").insert(
+            "orchestration".to_string(),
+            json!({ "enabled": true, "coordinator_can_approve": false }),
+        );
+        let parsed: HostSettings = serde_json::from_value(with_off).expect("loads");
+        assert!(!parsed.effective_coordinator_can_approve());
 
         assert!(serde_json::from_value::<OrchestrationSettings>(json!({ "bogus": 1 })).is_err());
     }

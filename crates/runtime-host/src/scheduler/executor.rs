@@ -332,6 +332,57 @@ fn simple_delete_targets(
     (!targets.is_empty()).then_some(targets)
 }
 
+/// Builds the normalized [`PendingApproval`] for one action (category,
+/// reason, details, action key). Shared by the background-run evaluator and
+/// the orchestration worker approval guard (PH11) so both compute the same
+/// `action_key` for the same tool call.
+pub(crate) fn pending_for_action(
+    category: PermissionCategory,
+    reason: &str,
+    details: &[String],
+    action: &Action,
+    root: &CanonicalPath,
+    args: &serde_json::Value,
+    tool: &str,
+) -> PendingApproval {
+    let mut normalized: Vec<String> = details
+        .iter()
+        .map(|detail| normalize_detail(detail, root))
+        .collect();
+    // A background review has no separate command field. Show the complete
+    // Bash invocation and bind it to this interpreter, even for implicit shell.
+    if let Action::RunCommand {
+        shell: Shell::Bash,
+        command_line,
+        ..
+    } = action
+    {
+        let cwd = args
+            .get("cwd")
+            .and_then(serde_json::Value::as_str)
+            .unwrap_or(".");
+        normalized.push(format!("Git Bash (job_only) · cwd = {cwd}\n{command_line}"));
+    }
+    let mut identity = normalized.clone();
+    identity.push(tool.to_string());
+    // Some policy details contain only the command segment or target ID.
+    // Bind approval to the actual action arguments where those details omit them.
+    if matches!(
+        action,
+        Action::RunCommand { .. }
+            | Action::ExternalToolCall { .. }
+            | Action::SpawnAgent { .. }
+            | Action::BrowserAction { .. }
+            | Action::Other
+    ) {
+        identity.push(args.to_string());
+    }
+    if let Action::ExternalToolCall { schema_hash, .. } = action {
+        identity.push(schema_hash.clone());
+    }
+    make_pending(category, reason, &normalized, &identity)
+}
+
 pub(crate) fn evaluate_background(
     action: &Action,
     decision: &Decision,
@@ -385,8 +436,6 @@ pub(crate) fn evaluate_background(
         .iter()
         .map(|detail| normalize_detail(detail, &root))
         .collect();
-    // A background review has no separate command field. Show the complete
-    // Bash invocation and bind it to this interpreter, even for implicit shell.
     if let Action::RunCommand {
         shell: Shell::Bash,
         command_line,
@@ -399,24 +448,7 @@ pub(crate) fn evaluate_background(
             .unwrap_or(".");
         normalized.push(format!("Git Bash (job_only) · cwd = {cwd}\n{command_line}"));
     }
-    let mut identity = normalized.clone();
-    identity.push(tool.to_string());
-    // Some policy details contain only the command segment or target ID.
-    // Bind approval to the actual action arguments where those details omit them.
-    if matches!(
-        action,
-        Action::RunCommand { .. }
-            | Action::ExternalToolCall { .. }
-            | Action::SpawnAgent { .. }
-            | Action::BrowserAction { .. }
-            | Action::Other
-    ) {
-        identity.push(args.to_string());
-    }
-    if let Action::ExternalToolCall { schema_hash, .. } = action {
-        identity.push(schema_hash.clone());
-    }
-    let pending = make_pending(category, reason, &normalized, &identity);
+    let pending = pending_for_action(category, reason, &details, action, &root, args, tool);
     if ctx.preapproved_keys.contains(&pending.action_key) {
         return InternalVerdict::AutoAllow {
             pending,
@@ -2330,8 +2362,17 @@ pub(crate) async fn emit_approvals_changed(state: &Arc<HostState>) {
         .list_company_approvals(None)
         .map(|entries| entries.len() as u64)
         .unwrap_or(0);
+    let orch_count = state
+        .scheduler
+        .store()
+        .with_conn(crate::orchestration::store::count_pending_orch_approvals)
+        .unwrap_or(0);
     notifier
-        .notify_approvals_changed(count.saturating_add(company_count))
+        .notify_approvals_changed(
+            count
+                .saturating_add(company_count)
+                .saturating_add(orch_count),
+        )
         .await;
 }
 

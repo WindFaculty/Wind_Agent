@@ -1,19 +1,8 @@
 import type { HostSettings } from "../../generated/protocol";
 import { vi } from "../../i18n/vi";
 
-/**
- * PH11 adds `coordinator_can_approve` to `OrchestrationSettings` (default
- * true); the cast keeps this compiling until that protocol change lands.
- */
-type OrchestrationWithApproval = NonNullable<HostSettings["orchestration"]> & {
-  coordinator_can_approve?: boolean;
-};
-
 export function coordinatorCanApprove(settings: HostSettings): boolean {
-  return (
-    (settings.orchestration as OrchestrationWithApproval | undefined)
-      ?.coordinator_can_approve !== false
-  );
+  return settings.orchestration?.coordinator_can_approve !== false;
 }
 
 export function withCoordinatorCanApprove(
@@ -25,7 +14,7 @@ export function withCoordinatorCanApprove(
     orchestration: {
       ...settings.orchestration,
       coordinator_can_approve: value,
-    } as HostSettings["orchestration"],
+    },
   };
 }
 

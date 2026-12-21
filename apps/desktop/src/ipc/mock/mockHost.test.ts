@@ -164,7 +164,7 @@ test("mock host serves the orchestration fixture and emits orch/update on retry"
   expect(taskFour?.state).toBe("dispatched");
   expect(taskFour?.attempt).toBe(2);
   const messages = await host.call("orch/message.list", { run_id: "run-mock-1" });
-  expect(messages.messages).toHaveLength(1);
+  expect(messages.messages).toHaveLength(2);
   await expect(
     host.call("orch/worker.retry", { dispatch_id: "disp-mock-3", request_id: "req-retry-2" }),
   ).rejects.toMatchObject({ data: { code: "lifecycle_conflict" } });
@@ -220,13 +220,13 @@ test("mock host serves the orchestration fixture and emits orch/update on retry"
     }),
   ).rejects.toMatchObject({ data: { code: "answer_conflict" } });
   const messagesAfter = await host.call("orch/message.list", { run_id: "run-mock-1" });
-  expect(messagesAfter.messages).toHaveLength(2);
+  expect(messagesAfter.messages).toHaveLength(3);
   expect(updates.at(-1)?.params.change.type).toBe("message_added");
 
   const approvals = await host.call("approvals/list", {});
   const orchEntry = approvals.approvals.find(
     (entry) => entry.action_key === "disp-mock-2:abc123",
-  ) as (typeof approvals.approvals)[number] & { dispatch_id?: string };
+  );
   expect(orchEntry?.dispatch_id).toBe("disp-mock-2");
   const decided = await host.call("approvals/decide", {
     run_id: "run-mock-1",
@@ -239,6 +239,51 @@ test("mock host serves the orchestration fixture and emits orch/update on retry"
       (entry) => entry.action_key === "disp-mock-2:abc123",
     ),
   ).toBe(false);
+});
+
+test("mock orch approval replies require a structured decision and remove the inbox item", async () => {
+  const host = createMockHost();
+  const before = await host.call("approvals/list", {});
+  expect(before.approvals.some((entry) => entry.action_key === "disp-mock-2:abc123")).toBe(true);
+
+  await expect(
+    host.call("orch/message.reply", {
+      message_id: "msg-mock-approval",
+      body: "Cho phép",
+      request_id: "req-approval-missing",
+    }),
+  ).rejects.toMatchObject({ data: { code: "invalid_params" } });
+  await expect(
+    host.call("orch/message.reply", {
+      message_id: "msg-mock-1",
+      body: "Kèm mã lỗi",
+      request_id: "req-question-decision",
+      decision: "allow",
+    }),
+  ).rejects.toMatchObject({ data: { code: "invalid_params" } });
+
+  const reply = await host.call("orch/message.reply", {
+    message_id: "msg-mock-approval",
+    body: "Đồng ý xóa",
+    request_id: "req-approval-allow",
+    decision: "allow",
+  });
+  expect(reply.message.kind).toBe("answer");
+  expect(reply.message.from).toBe("human");
+  expect(reply.message.thread_id).toBe("msg-mock-approval");
+  expect(reply.message.body).toContain("Approval granted (delete)");
+  expect(reply.message.body).toContain("Approved by human");
+  const after = await host.call("approvals/list", {});
+  expect(after.approvals.some((entry) => entry.action_key === "disp-mock-2:abc123")).toBe(false);
+
+  await expect(
+    host.call("orch/message.reply", {
+      message_id: "msg-mock-approval",
+      body: "Lần hai",
+      request_id: "req-approval-deny",
+      decision: "deny",
+    }),
+  ).rejects.toMatchObject({ data: { code: "answer_conflict" } });
 });
 
 test("mock host exposes budgets, Ollama state and provider probes", async () => {

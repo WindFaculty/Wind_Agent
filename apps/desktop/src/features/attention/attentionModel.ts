@@ -22,14 +22,8 @@ export interface RunSnapshot {
   messages: OrchMessage[];
 }
 
-/**
- * PH11 adds `dispatch_id` to `ApprovalEntry` for orchestration worker
- * approvals; the field is optional until that protocol change is generated.
- */
-export type OrchApprovalEntry = ApprovalEntry & { dispatch_id?: string };
-
 export function approvalDispatchId(entry: ApprovalEntry): string | undefined {
-  const value = (entry as OrchApprovalEntry).dispatch_id;
+  const value = entry.dispatch_id;
   return typeof value === "string" && value.trim().length > 0 ? value : undefined;
 }
 
@@ -191,6 +185,13 @@ export type QuestionAttentionItem = AttentionItemBase & {
 export type ApprovalAttentionItem = AttentionItemBase & {
   kind: "approval";
   entry: ApprovalEntry;
+  /** The host `approval` mail whose id `orch/message.reply` answers. */
+  message: OrchMessage;
+  /** Category/action/scope parsed from the approval mail body. */
+  category: string;
+  action?: string;
+  humanOnly: boolean;
+  scopeReason?: string;
 };
 export type StuckAttentionItem = AttentionItemBase & { kind: "stuck"; message: OrchMessage };
 
@@ -235,6 +236,26 @@ function workerTask(
   const dispatch = snapshot.dispatches[dispatchId];
   if (!dispatch) return {};
   return { dispatch, task: snapshot.tasks[dispatch.task_id] };
+}
+
+/** Latest unanswered host `approval` mail of one dispatch. */
+export function latestUnansweredApproval(
+  messages: OrchMessage[],
+  dispatchId: string,
+  answered: Set<string>,
+): OrchMessage | undefined {
+  return messages
+    .filter(
+      (message) =>
+        message.kind === "approval" &&
+        message.from === "system" &&
+        message.dispatch_id === dispatchId &&
+        !answered.has(message.id),
+    )
+    .sort(
+      (left, right) => left.created_ms - right.created_ms || left.id.localeCompare(right.id),
+    )
+    .at(-1);
 }
 
 /**
@@ -307,17 +328,27 @@ export function buildAttentionItems(
     const dispatchId = approvalDispatchId(entry);
     if (!dispatchId) continue;
     const snapshot = snapshots[entry.run_id];
+    if (!snapshot) continue;
+    const answered = answeredThreads(snapshot.messages);
+    const mail = latestUnansweredApproval(snapshot.messages, dispatchId, answered);
+    if (!mail) continue;
+    const parsed = parseApprovalBody(mail.body);
     const { dispatch, task } = workerTask(snapshot, dispatchId);
     items.push({
       kind: "approval",
-      key: `approval:${dispatchId}:${entry.action_key}`,
+      key: `approval:${mail.id}`,
       runId: entry.run_id,
-      runObjective: snapshot?.run.objective ?? entry.run_id,
-      createdAt: entry.since_at_ms,
+      runObjective: snapshot.run.objective,
+      createdAt: mail.created_ms,
       dispatchId,
       ...(task ? { taskId: task.id, taskTitle: task.title } : {}),
       ...(dispatch ? { workerAgent: dispatch.worker.agent } : {}),
       entry,
+      message: mail,
+      category: parsed.category ?? entry.category,
+      ...(parsed.action ? { action: parsed.action } : {}),
+      humanOnly: parsed.humanOnly,
+      ...(parsed.scopeReason ? { scopeReason: parsed.scopeReason } : {}),
     });
   }
   return items.sort(

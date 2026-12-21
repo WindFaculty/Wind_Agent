@@ -147,6 +147,10 @@ mail when a worker reports, asks, stops, or the Run is stuck.
 - When workers may edit the same files, start them with `isolation: \"worktree\"`.
 - Use `orch_gate` for a decision that blocks a task; answer a worker's question with
   `orch_reply` once (the first answer wins).
+- When a worker requests permission (`approval` mail), reply with `orch_reply` using the
+  structured `decision` field (`\"allow\"` or `\"deny\"`) and the reason in `body`; never put
+  the decision only in the text. Coordinator allows pass the G7 safety judge, and secret,
+  outside-workspace, network, git-remote, MCP or browser-credential requests are human-only.
 - `orch_start` returns as soon as the dispatch is queued; the worker runs asynchronously.
 - Never use `orch_*` tools from other sessions; they exist only in Orchestrate mode.";
 

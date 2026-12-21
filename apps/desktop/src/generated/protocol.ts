@@ -838,6 +838,14 @@ export type ModelEffective = "next_call";
  */
 export type ModelTier = "light" | "standard" | "strong";
 /**
+ * Structured decision for an orchestration worker approval (PH11). Sent as
+ * `decision` on `orch_reply` / `orch/message.reply`; never parsed from body.
+ *
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "OrchApprovalDecision".
+ */
+export type OrchApprovalDecision = "allow" | "deny";
+/**
  * One change pushed over `orch/update`. Tagged with `type`.
  *
  * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
@@ -1791,6 +1799,11 @@ export interface ApprovalEntry {
   action_key: string;
   category: PermissionCategory;
   details: string;
+  /**
+   * Present for orchestration worker approvals (PH11); `None` for
+   * background-run and company approvals.
+   */
+  dispatch_id?: string;
   reason: string;
   requested_by?: string;
   review_of?: string;
@@ -1817,6 +1830,11 @@ export interface ApprovalsChangedNotification {
 export interface ApprovalsDecideParams {
   action_key: string;
   decision: RunApprovalDecision;
+  /**
+   * Orchestration dispatch id (PH11) to disambiguate two worker approvals
+   * sharing `(run_id, action_key)`; absent for background/company rows.
+   */
+  dispatch_id?: string;
   run_id: string;
 }
 /**
@@ -3820,6 +3838,12 @@ export interface OrchestrationSettings {
    */
   circuit_breaker_failures?: number;
   /**
+   * Nút tắt Q7 (PH11): coordinator được duyệt quyền cho worker (vẫn qua bộ
+   * phán xét an toàn G7). Mặc định `true`; khi `false` chỉ người duyệt,
+   * coordinator vẫn được từ chối kèm lý do.
+   */
+  coordinator_can_approve?: boolean;
+  /**
    * Cờ bật orchestration (DES-ORCH-011): mặc định `false` cho tới hết đợt C;
    * khi tắt, chế độ Điều phối và tool `orch_*` không khả dụng.
    */
@@ -4570,6 +4594,7 @@ export interface OrchMessageListResult {
  */
 export interface OrchMessageReplyParams {
   body: string;
+  decision?: OrchApprovalDecision;
   message_id: string;
   request_id: string;
 }

@@ -191,7 +191,7 @@ interface MockState {
   orchDispatches: Map<string, OrchDispatch>;
   orchGates: Map<string, OrchGate>;
   orchMessages: Map<string, OrchMessage>;
-  orchApprovals: (ApprovalEntry & { dispatch_id?: string })[];
+  orchApprovals: ApprovalEntry[];
   orchCounter: number;
   subscribers: Set<(update: UpdateEnvelope) => void>;
   opening: number;
@@ -1394,6 +1394,25 @@ function seedMockOrchestration(state: MockState, now: number): void {
     body: "Trả lỗi 400 kèm mã lỗi hay chỉ thông điệp?\n\nOptions:\n- Kèm mã lỗi\n- Chỉ thông điệp",
     created_ms: now - 35_000,
   });
+  state.orchMessages.set("msg-mock-approval", {
+    id: "msg-mock-approval",
+    run_id: run.id,
+    dispatch_id: "disp-mock-2",
+    kind: "approval",
+    from: "system",
+    to: `run:${run.id}`,
+    subject: "approval needed: delete — Xóa tệp tạm tmp/build.log",
+    body:
+      "task: task-mock-2\ndispatch: disp-mock-2\nworker: codex (worktree)\n" +
+      "approval_id: appr-mock-1\ncategory: delete\naction: Xóa tệp tạm tmp/build.log\n" +
+      "reason: Xóa tệp tạm sau khi kiểm thử.\ndetails:\ntmp/build.log\nscope: coordinator\n\n" +
+      "The human approval inbox received the same request. The first answer wins.\n" +
+      "Reply with the orch_reply tool on this message, passing decision \"allow\" or \"deny\" and a\n" +
+      "short reason in body (decision is required for approval messages):\n" +
+      "  decision: \"allow\" | \"deny\", body: \"<reason>\"\n" +
+      "Coordinator allow decisions run through the G7 safety judge before taking effect.",
+    created_ms: now - 20_000,
+  });
   state.orchApprovals.push({
     run_id: run.id,
     session_id: "sess-demo-child",
@@ -1877,7 +1896,7 @@ export function createMockHost(): HostClient {
         enabled: true,
         circuit_breaker_failures: 3,
         coordinator_can_approve: true,
-      } as HostSettings["orchestration"],
+      },
     },
     providers: [...BUILTIN_PROVIDERS, { ...CUSTOM_PROVIDER }],
     credentials: {
@@ -2299,9 +2318,12 @@ export function createMockHost(): HostClient {
         ...state.orchApprovals.map((entry) => structuredClone(entry)),
       ],
     }),
-    "approvals/decide": ({ run_id, action_key, decision }) => {
+    "approvals/decide": ({ run_id, action_key, decision, dispatch_id }) => {
       const index = state.orchApprovals.findIndex(
-        (entry) => entry.run_id === run_id && entry.action_key === action_key,
+        (entry) =>
+          entry.run_id === run_id &&
+          entry.action_key === action_key &&
+          (dispatch_id === undefined || entry.dispatch_id === dispatch_id),
       );
       if (index !== -1) {
         state.orchApprovals.splice(index, 1);
@@ -2450,15 +2472,47 @@ export function createMockHost(): HostClient {
       }
       return { gate: structuredClone(gate) };
     },
-    "orch/message.reply": ({ message_id, body }) => {
+    "orch/message.reply": ({ message_id, body, decision }) => {
       const original = state.orchMessages.get(message_id);
       if (!original) throw mockError("Không tìm thấy thư", { code: "not_found" });
+      if (body.trim().length === 0) {
+        throw mockError("Thiếu nội dung trả lời", { code: "invalid_params" }, -32001);
+      }
+      const isHostApproval = original.kind === "approval" && original.from === "system";
+      if (isHostApproval && decision === undefined) {
+        throw mockError(
+          "Thư phê duyệt cần trường decision",
+          { code: "invalid_params" },
+          -32001,
+        );
+      }
+      if (!isHostApproval && decision !== undefined) {
+        throw mockError(
+          "decision chỉ dùng cho thư phê duyệt",
+          { code: "invalid_params" },
+          -32001,
+        );
+      }
       const root = original.thread_id ?? original.id;
       const existing = [...state.orchMessages.values()].find(
         (message) => message.kind === "answer" && message.thread_id === root,
       );
       if (existing) {
         throw mockError("Thư đã được trả lời", { code: "answer_conflict" }, -32034);
+      }
+      let answerBody = body;
+      if (isHostApproval) {
+        const field = (name: string) => {
+          const prefix = `${name}: `;
+          const line = original.body.split("\n").find((item) => item.startsWith(prefix));
+          return line ? line.slice(prefix.length).trim() : "";
+        };
+        const category = field("category") || "permission";
+        const action = field("action") || category;
+        answerBody =
+          decision === "allow"
+            ? `Approval granted (${category}): ${action}. Approved by human. Reason: ${body}. Retry the action now.`
+            : `Approval denied (${category}): ${action}. Reason: ${body}.`;
       }
       state.orchCounter += 1;
       const answer: OrchMessage = {
@@ -2471,12 +2525,19 @@ export function createMockHost(): HostClient {
           ? `dispatch:${original.dispatch_id}`
           : `run:${original.run_id}`,
         subject: `Re: ${original.subject}`,
-        body,
+        body: answerBody,
         thread_id: root,
         created_ms: Date.now(),
       };
       state.orchMessages.set(answer.id, answer);
+      if (isHostApproval && original.dispatch_id) {
+        const dispatchId = original.dispatch_id;
+        state.orchApprovals = state.orchApprovals.filter(
+          (entry) => !(entry.run_id === original.run_id && entry.dispatch_id === dispatchId),
+        );
+      }
       emitOrch(answer.run_id, { type: "message_added", message: structuredClone(answer) });
+      notify(state, { method: "approvals/changed", params: { pending_count: pendingRuns().length + state.orchApprovals.length } });
       return { message: structuredClone(answer) };
     },
     "orch/message.list": ({ run_id, unread_only }) => {

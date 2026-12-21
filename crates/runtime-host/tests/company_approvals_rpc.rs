@@ -98,6 +98,7 @@ fn escalation_entry(action_key: &str, work_id: &str) -> ApprovalEntry {
         details: "stuck".to_string(),
         action_key: action_key.to_string(),
         since_at_ms: SafeU64::new(1),
+        dispatch_id: None,
         task_id: Some(CompanyTaskId::from(format!("review-{work_id}"))),
         review_of: Some(CompanyTaskId::from(work_id)),
         requested_by: Some(EmployeeId::from("reviewer")),

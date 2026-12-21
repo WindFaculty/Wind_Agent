@@ -2737,6 +2737,7 @@ impl SchedulerStore {
             category: parse_company_enum(&category_text)?,
             reason: row.get("reason")?,
             details: row.get("details")?,
+            dispatch_id: None,
             task_id: row
                 .get::<_, Option<String>>("task_id")?
                 .map(CompanyTaskId::new),
@@ -4299,6 +4300,7 @@ mod company_tests {
             details: "stuck".to_string(),
             action_key: action_key.to_string(),
             since_at_ms: SafeU64::new(10),
+            dispatch_id: None,
             task_id: Some(CompanyTaskId::from("review-1")),
             review_of: Some(CompanyTaskId::from("work-1")),
             requested_by: Some(EmployeeId::from("reviewer")),

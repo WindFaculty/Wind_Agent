@@ -29,6 +29,8 @@ use windagent_protocol::v3::{
 };
 
 use super::{HandlerResult, HostContext, parse, to_value, validate_model};
+use crate::orchestration::approvals;
+use crate::orchestration::events::flush_orch_updates;
 use crate::rpc::Router;
 use crate::scheduler::SchedulerError;
 
@@ -380,6 +382,7 @@ async fn approvals_list(ctx: Arc<HostContext>, params: Value) -> HandlerResult {
                     u64::try_from(row.started_at_ms.unwrap_or(row.due_at_ms).max(0))
                         .unwrap_or(u64::MAX),
                 ),
+                dispatch_id: None,
                 task_id: None,
                 review_of: None,
                 requested_by: None,
@@ -395,6 +398,10 @@ async fn approvals_list(ctx: Arc<HostContext>, params: Value) -> HandlerResult {
                     error.to_string(),
                 ))
             })?,
+    );
+    approvals.extend(
+        approvals::list_pending_for_inbox(host, params.workspace_id.as_ref())
+            .map_err(|_| ErrorCode::Internal)?,
     );
     to_value(ApprovalsListResult { approvals })
 }
@@ -414,6 +421,16 @@ async fn approvals_decide(ctx: Arc<HostContext>, params: Value) -> HandlerResult
         })?;
     if let Some(entry) = company_approval {
         return decide_company_approval(host, &params, &entry).await;
+    }
+    let now = windagent_protocol::v3::SafeU64::new(
+        u64::try_from(windagent_store::eventlog::now_ms().max(0)).unwrap_or(0),
+    );
+    if let Some(result) = approvals::human_decide(host, &params, now)
+        .await
+        .map_err(|error| *error.code)?
+    {
+        flush_orch_updates(host).await;
+        return to_value(result);
     }
     let row = host
         .scheduler

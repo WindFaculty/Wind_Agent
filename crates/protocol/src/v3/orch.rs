@@ -130,6 +130,15 @@ pub enum OrchMessageKind {
     Approval,
 }
 
+/// Structured decision for an orchestration worker approval (PH11). Sent as
+/// `decision` on `orch_reply` / `orch/message.reply`; never parsed from body.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum OrchApprovalDecision {
+    Allow,
+    Deny,
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum OrchOutcome {
@@ -452,6 +461,14 @@ pub struct OrchMessageReplyParams {
     pub message_id: OrchMessageId,
     pub body: String,
     pub request_id: String,
+    /// Required when the original message is a host `approval`; must be absent
+    /// for `question` messages (PH11).
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "optional::deserialize"
+    )]
+    pub decision: Option<OrchApprovalDecision>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
@@ -906,7 +923,18 @@ mod tests {
             message_id: OrchMessageId::from("msg_1"),
             body: "Use main".to_string(),
             request_id: "req-4".to_string(),
+            decision: None,
         });
+        round_trip(&OrchMessageReplyParams {
+            message_id: OrchMessageId::from("msg_1"),
+            body: "ok".to_string(),
+            request_id: "req-5".to_string(),
+            decision: Some(OrchApprovalDecision::Allow),
+        });
+        assert_eq!(
+            serde_json::to_value(OrchApprovalDecision::Deny).unwrap(),
+            serde_json::json!("deny")
+        );
         round_trip(&OrchMessageReplyResult {
             message: message.clone(),
         });
@@ -974,6 +1002,7 @@ mod tests {
             message_id: OrchMessageId::from("msg_1"),
             body: "Use main".to_string(),
             request_id: "req-4".to_string(),
+            decision: None,
         });
         rejects_unknown_field(&OrchMessageReplyResult {
             message: sample_message(),

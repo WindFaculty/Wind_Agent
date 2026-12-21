@@ -1291,6 +1291,39 @@ impl Session {
         }
     }
 
+    /// Copies the pending background approval recorded during the turn, if any.
+    #[must_use]
+    pub fn background_pending_snapshot(&self) -> Option<windagent_protocol::v3::PendingApproval> {
+        self.background_pending
+            .lock()
+            .ok()
+            .and_then(|slot| slot.clone())
+    }
+
+    /// `true` when the current turn stopped on a background approval request.
+    #[must_use]
+    pub fn has_background_pending(&self) -> bool {
+        self.background_pending_snapshot().is_some()
+    }
+
+    /// Category of the pending background approval recorded during the turn.
+    #[must_use]
+    pub fn background_pending_category(
+        &self,
+    ) -> Option<windagent_protocol::v3::PermissionCategory> {
+        self.background_pending_snapshot()
+            .map(|pending| pending.category)
+    }
+
+    /// Removes the safety guard from this session (worker sessions use the
+    /// orchestration approval flow instead of the auto-mode safety judge).
+    pub fn clear_safety_guard(&self) {
+        *self
+            .safety
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner) = None;
+    }
+
     /// Takes the pending background approval recorded during the turn, if any.
     pub fn take_background_pending(&self) -> Option<windagent_protocol::v3::PendingApproval> {
         self.background_pending

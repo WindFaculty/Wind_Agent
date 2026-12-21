@@ -1,4 +1,4 @@
-import type { RunApprovalDecision } from "../../generated/protocol";
+import type { OrchApprovalDecision } from "../../generated/protocol";
 import { vi } from "../../i18n/vi";
 import { RpcCallError } from "../../ipc/client";
 import type {
@@ -65,5 +65,7 @@ export type QuestionSubmit = (
 
 export type ApprovalSubmit = (
   item: ApprovalAttentionItem,
-  decision: RunApprovalDecision,
+  decision: OrchApprovalDecision,
+  body: string,
+  requestId: string,
 ) => Promise<ActionOutcome>;

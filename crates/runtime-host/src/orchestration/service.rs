@@ -473,6 +473,7 @@ fn apply_reply(
     root: &str,
     dispatch_id: &OrchDispatchId,
     body: &str,
+    from: &str,
     now: SafeU64,
 ) -> Result<OrchMessage, LifecycleError> {
     let existing: i64 = tx.query_row(
@@ -492,7 +493,7 @@ fn apply_reply(
     }
     let draft = SendMessage {
         run_id: original.run_id.clone(),
-        from: "coordinator".to_string(),
+        from: from.to_string(),
         sender_dispatch_id: None,
         to: dispatch_mailbox(dispatch_id),
         kind: OrchMessageKind::Answer,
@@ -505,25 +506,25 @@ fn apply_reply(
     Ok(sent)
 }
 
-/// `orch_reply` core: answers a worker's `question`/`approval` once per
-/// thread (the first answer wins) with an `answer` message to the worker's
-/// dispatch mailbox, wrapped in an `orch_reply` receipt.
-pub(crate) fn reply_in_store(
+/// Answers a worker `question` / worker-sent `approval` message once per
+/// thread with an `answer` message (`from` is `coordinator` or `human`),
+/// wrapped in a receipt on `(run_id, method, request_id)`. Shared by the
+/// coordinator tool (`orch_reply`), the human RPC (`orch/message.reply`) and
+/// the host-approval path is separate (`approvals::resolve_approval`).
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn reply_with_from(
     store: &SchedulerStore,
-    session_id: &SessionId,
+    original: &OrchMessage,
     request_id: &str,
-    params: OrchReplyParams,
+    body: &str,
+    from: &str,
+    method: &str,
+    payload: &Value,
     now: SafeU64,
 ) -> Result<OrchMessage, String> {
-    if params.body.trim().is_empty() {
+    if body.trim().is_empty() {
         return Err("invalid_params: body must not be empty".to_string());
     }
-    let message_id = OrchMessageId::from(params.message_id.clone());
-    let original = store
-        .get_orch_message(&message_id)
-        .map_err(store_error)?
-        .ok_or_else(|| format!("not_found: message {message_id} not found"))?;
-    load_owned_run(store, session_id, &original.run_id)?;
     if !matches!(
         original.kind,
         OrchMessageKind::Question | OrchMessageKind::Approval
@@ -542,15 +543,64 @@ pub(crate) fn reply_in_store(
         .thread_id
         .clone()
         .unwrap_or_else(|| original.id.as_str().to_string());
-    let payload = serde_json::to_value(&params).map_err(|error| format!("internal: {error}"))?;
     run_with_receipt(
         store,
-        "orch_reply",
+        method,
         request_id,
         &original.run_id,
+        payload,
+        now,
+        |tx| apply_reply(tx, original, &root, &dispatch_id, body, from, now),
+    )
+}
+
+/// `orch_reply` core: answers a worker's `question` (or a legacy
+/// worker-sent `approval`) once per thread (the first answer wins) with an
+/// `answer` message to the worker's dispatch mailbox, wrapped in an
+/// `orch_reply` receipt. `from` is `coordinator`.
+pub(crate) fn reply_in_store(
+    store: &SchedulerStore,
+    session_id: &SessionId,
+    request_id: &str,
+    params: OrchReplyParams,
+    from: &str,
+    now: SafeU64,
+) -> Result<OrchMessage, String> {
+    if params.body.trim().is_empty() {
+        return Err("invalid_params: body must not be empty".to_string());
+    }
+    if params.decision.is_some() {
+        // Host approval mails are routed to `approvals::coordinator_reply`;
+        // this path only serves questions and legacy worker-sent approvals.
+        return Err("invalid_params: decision is only valid for approval messages".to_string());
+    }
+    let message_id = OrchMessageId::from(params.message_id.clone());
+    let original = store
+        .get_orch_message(&message_id)
+        .map_err(store_error)?
+        .ok_or_else(|| format!("not_found: message {message_id} not found"))?;
+    load_owned_run(store, session_id, &original.run_id)?;
+    if !matches!(
+        original.kind,
+        OrchMessageKind::Question | OrchMessageKind::Approval
+    ) {
+        return Err(
+            "invalid_params: chỉ trả lời được thư question hoặc approval của worker".to_string(),
+        );
+    }
+    if !original.r#from.starts_with("agent:") {
+        return Err("invalid_params: chỉ trả lời được thư do worker gửi".to_string());
+    }
+    let payload = serde_json::to_value(&params).map_err(|error| format!("internal: {error}"))?;
+    reply_with_from(
+        store,
+        &original,
+        request_id,
+        &params.body,
+        from,
+        "orch_reply",
         &payload,
         now,
-        |tx| apply_reply(tx, &original, &root, &dispatch_id, &params.body, now),
     )
 }
 
@@ -817,12 +867,50 @@ impl OrchestrationService for HostOrchestrationService {
     ) -> BoxFuture<'a, Result<OrchMessage, String>> {
         Box::pin(async move {
             let state = self.enabled_state()?;
+            let now = now_safe();
+            let store = state.scheduler.store();
+            let message_id = OrchMessageId::from(params.message_id.clone());
+            let original = store
+                .get_orch_message(&message_id)
+                .map_err(store_error)?
+                .ok_or_else(|| format!("not_found: message {message_id} not found"))?;
+            load_owned_run(store, &caller.session_id, &original.run_id)?;
+            if original.kind == OrchMessageKind::Approval && original.r#from == "system" {
+                let Some(decision) = params.decision else {
+                    return Err(
+                        "invalid_params: approval replies require decision \"allow\" or \"deny\""
+                            .to_string(),
+                    );
+                };
+                let payload =
+                    serde_json::to_value(&params).map_err(|error| format!("internal: {error}"))?;
+                let payload_hash = lifecycle::receipt_payload_hash(&payload);
+                let answer = super::approvals::coordinator_reply(
+                    &state,
+                    &original,
+                    decision,
+                    &params.body,
+                    caller.tool_call_id.as_str(),
+                    &payload_hash,
+                    now,
+                )
+                .await
+                .map_err(|error| error.wire())?;
+                flush_orch_updates(&state).await;
+                return Ok(answer);
+            }
+            if params.decision.is_some() {
+                return Err(
+                    "invalid_params: decision is only valid for approval messages".to_string(),
+                );
+            }
             let outcome = reply_in_store(
-                state.scheduler.store(),
+                store,
                 &caller.session_id,
                 caller.tool_call_id.as_str(),
                 params,
-                now_safe(),
+                "coordinator",
+                now,
             );
             if let Ok(message) = &outcome {
                 state.orchestration_wake.notify_message(message);
@@ -1340,6 +1428,7 @@ mod tests {
         let params = OrchReplyParams {
             message_id: question.id.as_str().to_string(),
             body: "Dùng main.".to_string(),
+            decision: None,
         };
 
         // Another session cannot answer.
@@ -1348,6 +1437,7 @@ mod tests {
             &other,
             "call-1",
             params.clone(),
+            "coordinator",
             SafeU64::new(1_300),
         )
         .unwrap_err();
@@ -1359,6 +1449,7 @@ mod tests {
             &owner,
             "call-1",
             params.clone(),
+            "coordinator",
             SafeU64::new(1_300),
         )
         .unwrap();
@@ -1387,6 +1478,7 @@ mod tests {
             &owner,
             "call-1",
             params.clone(),
+            "coordinator",
             SafeU64::new(1_400),
         )
         .unwrap();
@@ -1401,6 +1493,7 @@ mod tests {
                 body: "Dùng dev.".to_string(),
                 ..params.clone()
             },
+            "coordinator",
             SafeU64::new(1_450),
         )
         .unwrap_err();
@@ -1415,6 +1508,7 @@ mod tests {
                 body: "Dùng dev.".to_string(),
                 ..params.clone()
             },
+            "coordinator",
             SafeU64::new(1_500),
         )
         .unwrap_err();
@@ -1452,7 +1546,9 @@ mod tests {
             OrchReplyParams {
                 message_id: worker_done.id.as_str().to_string(),
                 body: "ok".to_string(),
+                decision: None,
             },
+            "coordinator",
             SafeU64::new(1_700),
         )
         .unwrap_err();
@@ -1465,7 +1561,9 @@ mod tests {
             OrchReplyParams {
                 message_id: "msg_missing".to_string(),
                 body: "ok".to_string(),
+                decision: None,
             },
+            "coordinator",
             SafeU64::new(1_700),
         )
         .unwrap_err();

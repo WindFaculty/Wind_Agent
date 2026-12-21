@@ -1431,6 +1431,7 @@ pub fn escalation_approval_entry(
         details,
         action_key: format!("company-review-{}", review_task.id.as_str()),
         since_at_ms: review.decided_ms,
+        dispatch_id: None,
         task_id: Some(review_task.id.clone()),
         review_of: Some(work_task.id.clone()),
         requested_by: Some(review.reviewer.clone()),
