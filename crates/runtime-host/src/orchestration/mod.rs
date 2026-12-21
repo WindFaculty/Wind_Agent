@@ -5,6 +5,7 @@
 pub mod commands;
 pub mod events;
 pub mod lifecycle;
+pub mod limits;
 pub mod mailbox;
 pub mod service;
 pub mod store;

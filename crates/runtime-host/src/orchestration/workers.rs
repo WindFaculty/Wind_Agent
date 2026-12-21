@@ -15,20 +15,22 @@
 //! `fail_worker_launch`) live here and reuse the PH05 transition rules and
 //! receipt helper so `lifecycle.rs` stays untouched for parallel fixes.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
-use std::sync::{Arc, Mutex as StdMutex};
+use std::sync::{Arc, Mutex as StdMutex, Weak};
 use std::time::Duration;
 
+use futures_util::future::BoxFuture;
 use rusqlite::{Connection, OptionalExtension, Transaction, params};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 use tokio_util::sync::CancellationToken;
-use windagent_agent::ToolRegistry;
 use windagent_agent::orchestration::{
     OrchAskOutcome, OrchAskParams, OrchDoneParams, OrchNoteParams, OrchWorkerCaller,
     OrchWorkerDoneOutcome, OrchestrationWorkerContext, OrchestrationWorkerService,
 };
+use windagent_agent::{BackgroundGuard, BackgroundOptions, BackgroundVerdict, ToolRegistry};
+use windagent_policy::{Action, CanonicalPath, Decision};
 use windagent_protocol::v3::{
     ChangeSetId, ChangeSource, ContentBlock, ErrorCode, OrchDispatch, OrchDispatchId,
     OrchDispatchState, OrchIsolation, OrchMessage, OrchMessageKind, OrchOutcome, OrchRun,
@@ -36,6 +38,7 @@ use windagent_protocol::v3::{
     SessionMode, TurnId, TurnState, WorktreeState,
 };
 use windagent_store::eventlog::now_ms;
+use windagent_store::{AuditKind, AuditRecord};
 use windagent_workspace::ChangeSetMeta;
 
 use super::commands;
@@ -43,14 +46,16 @@ use super::events::flush_orch_updates;
 use super::lifecycle::{
     self, CompleteDispatchRequest, DispatchCompletion, LifecycleError, ReceiptOutcome, with_receipt,
 };
+use super::limits;
 use super::mailbox::{
     self, SendMessage, SendOptions, dispatch_mailbox, run_mailbox, send_message_tx,
 };
 use super::store::{bare, fetch_orch_dispatch, to_i64};
 use crate::actors::SessionActor;
-use crate::scheduler::WorktreeRow;
 use crate::scheduler::executor::discard_worktree_by_id;
+use crate::scheduler::executor::{GuardContext, InternalVerdict, evaluate_background};
 use crate::scheduler::store::SchedulerStore;
+use crate::scheduler::{SlotGuard, WorktreeRow};
 use crate::state::HostState;
 use crate::subagents::{Worktree, create_worktree_from_head, merge_worktree_changes};
 
@@ -246,6 +251,7 @@ pub(crate) struct WorkerExecutor {
     pub(crate) dispatch_id: OrchDispatchId,
     pub(crate) parent_dispatch_id: Option<OrchDispatchId>,
     pub(crate) depth: u32,
+    pub(crate) isolation: OrchIsolation,
     pub(crate) cancel: CancellationToken,
     session_id: StdMutex<Option<SessionId>>,
     phase: StdMutex<ExecutorPhase>,
@@ -253,16 +259,30 @@ pub(crate) struct WorkerExecutor {
     finished_tx: tokio::sync::watch::Sender<bool>,
     wake_tx: tokio::sync::mpsc::UnboundedSender<WorkerWakeItem>,
     wake_rx: StdMutex<Option<tokio::sync::mpsc::UnboundedReceiver<WorkerWakeItem>>>,
+    /// Parallel slot held for the whole worker lifetime (PH10); dropped in
+    /// `release_resources` when the runner ends.
+    slot: StdMutex<Option<SlotGuard>>,
+    /// Shared-workspace write lock + exclusive holder (PH10) for top-level
+    /// `isolation=shared` workers, held for the whole worker lifetime. Shared
+    /// helpers reuse the lock of their live shared parent instead.
+    write_guard: StdMutex<Option<tokio::sync::OwnedRwLockWriteGuard<()>>>,
+    exclusive_holder: StdMutex<Option<crate::actors::ExclusiveHolderGuard>>,
 }
 
 impl WorkerExecutor {
-    fn new(dispatch: &OrchDispatch, parent_dispatch_id: Option<OrchDispatchId>) -> Self {
+    fn new(
+        dispatch: &OrchDispatch,
+        parent_dispatch_id: Option<OrchDispatchId>,
+        slot: SlotGuard,
+        exclusive_holder: Option<crate::actors::ExclusiveHolderGuard>,
+    ) -> Self {
         let (finished_tx, _) = tokio::sync::watch::channel(false);
         let (wake_tx, wake_rx) = tokio::sync::mpsc::unbounded_channel();
         Self {
             dispatch_id: dispatch.id.clone(),
             parent_dispatch_id,
             depth: u32::try_from(dispatch.depth.get()).unwrap_or(u32::MAX),
+            isolation: dispatch.worker.isolation,
             cancel: CancellationToken::new(),
             session_id: StdMutex::new(None),
             phase: StdMutex::new(ExecutorPhase::Starting),
@@ -270,7 +290,53 @@ impl WorkerExecutor {
             finished_tx,
             wake_tx,
             wake_rx: StdMutex::new(Some(wake_rx)),
+            slot: StdMutex::new(Some(slot)),
+            write_guard: StdMutex::new(None),
+            exclusive_holder: StdMutex::new(exclusive_holder),
         }
+    }
+
+    pub(crate) fn isolation(&self) -> OrchIsolation {
+        self.isolation
+    }
+
+    fn set_write_guard(&self, guard: tokio::sync::OwnedRwLockWriteGuard<()>) {
+        if let Ok(mut slot) = self.write_guard.lock() {
+            *slot = Some(guard);
+        }
+    }
+
+    fn has_exclusive_holder(&self) -> bool {
+        self.exclusive_holder
+            .lock()
+            .map(|slot| slot.is_some())
+            .unwrap_or(false)
+    }
+
+    fn set_exclusive_holder(&self, holder: crate::actors::ExclusiveHolderGuard) {
+        if let Ok(mut slot) = self.exclusive_holder.lock() {
+            *slot = Some(holder);
+        }
+    }
+
+    /// Releases the workspace lock and parallel slot (PH10). The workspace
+    /// hold is released before the slot so the pump triggered by the slot drop
+    /// sees the workspace as free.
+    fn release_resources(&self) {
+        let write = self
+            .write_guard
+            .lock()
+            .ok()
+            .and_then(|mut slot| slot.take());
+        drop(write);
+        let holder = self
+            .exclusive_holder
+            .lock()
+            .ok()
+            .and_then(|mut slot| slot.take());
+        drop(holder);
+        let slot = self.slot.lock().ok().and_then(|mut slot| slot.take());
+        drop(slot);
     }
 
     fn take_wake_rx(&self) -> Option<tokio::sync::mpsc::UnboundedReceiver<WorkerWakeItem>> {
@@ -338,6 +404,12 @@ struct PoolInner {
     /// Parent link per dispatch, kept after the executor is gone so a retry
     /// can still route its `worker_done` (helpers report to their parent).
     parents: HashMap<OrchDispatchId, Option<OrchDispatchId>>,
+    /// Dispatches reserved for launch or owned by a live executor (PH10):
+    /// the parallel pump skips them.
+    scheduled: HashSet<OrchDispatchId>,
+    /// Dispatches already sent the "worker waiting for free disk" status mail
+    /// in their current blocked episode (PH10).
+    disk_blocked: HashSet<OrchDispatchId>,
 }
 
 /// In-memory registry of running/waiting internal workers. One instance lives
@@ -415,12 +487,61 @@ impl WorkerPool {
         self.lock().parents.get(dispatch_id).cloned().flatten()
     }
 
+    /// Records the parent link before the dispatch is launched (PH10
+    /// enqueue/reconcile).
+    pub(crate) fn remember_parent(
+        &self,
+        dispatch_id: &OrchDispatchId,
+        parent: Option<OrchDispatchId>,
+    ) {
+        self.lock().parents.insert(dispatch_id.clone(), parent);
+    }
+
+    /// True when the dispatch is reserved for launch or has a live executor.
+    pub(crate) fn is_scheduled(&self, dispatch_id: &OrchDispatchId) -> bool {
+        let inner = self.lock();
+        inner.scheduled.contains(dispatch_id) || inner.executors.contains_key(dispatch_id)
+    }
+
+    /// Reserves a dispatch for launch; false when already reserved/running.
+    pub(crate) fn try_reserve(&self, dispatch_id: &OrchDispatchId) -> bool {
+        let mut inner = self.lock();
+        if inner.executors.contains_key(dispatch_id) {
+            return false;
+        }
+        inner.scheduled.insert(dispatch_id.clone())
+    }
+
+    /// Releases a launch reservation that did not result in an executor.
+    pub(crate) fn release_scheduled(&self, dispatch_id: &OrchDispatchId) {
+        self.lock().scheduled.remove(dispatch_id);
+    }
+
+    /// Marks a dispatch as already notified about the free-disk block; returns
+    /// true when this is the first report of the current blocked episode.
+    pub(crate) fn mark_disk_blocked(&self, dispatch_id: &OrchDispatchId) -> bool {
+        self.lock().disk_blocked.insert(dispatch_id.clone())
+    }
+
+    /// Clears the disk-blocked flag; returns true when it was set.
+    pub(crate) fn clear_disk_blocked(&self, dispatch_id: &OrchDispatchId) -> bool {
+        self.lock().disk_blocked.remove(dispatch_id)
+    }
+
+    /// Drops disk-blocked flags for dispatches that are no longer pending.
+    pub(crate) fn retain_disk_blocked(&self, pending: &HashSet<OrchDispatchId>) {
+        self.lock()
+            .disk_blocked
+            .retain(|dispatch_id| pending.contains(dispatch_id));
+    }
+
     fn insert(&self, executor: Arc<WorkerExecutor>) {
         let mut inner = self.lock();
         inner.parents.insert(
             executor.dispatch_id.clone(),
             executor.parent_dispatch_id.clone(),
         );
+        inner.scheduled.insert(executor.dispatch_id.clone());
         inner
             .executors
             .insert(executor.dispatch_id.clone(), executor);
@@ -436,6 +557,7 @@ impl WorkerPool {
 
     fn remove(&self, dispatch_id: &OrchDispatchId) -> Option<Arc<WorkerExecutor>> {
         let mut inner = self.lock();
+        inner.scheduled.remove(dispatch_id);
         let executor = inner.executors.remove(dispatch_id);
         if let Some(executor) = &executor
             && let Some(session_id) = executor.session_id()
@@ -1345,6 +1467,7 @@ pub(crate) async fn worker_done(
         .settings_snapshot()
         .effective_circuit_breaker_failures();
     let now = now_safe();
+    limits::cleanup_worker_target(state, binding.dispatch.id.as_str());
     let mut effective_outcome = params.outcome;
     let mut summary = params.summary.trim().to_string();
     let is_worktree = binding.dispatch.worker.isolation == OrchIsolation::Worktree;
@@ -1531,10 +1654,77 @@ async fn merge_worktree_slot(
 // Launch and worker runner
 // ---------------------------------------------------------------------------
 
-/// Consumes one `pending` dispatch by spawning its worker runner. Called by
-/// `HostOrchestrationService::start`/`retry` after the dispatch commits, and
-/// by PH09 for a re-queued pending dispatch after a host restart.
-pub(crate) async fn launch(
+/// Background permission guard for worker sessions (PH10): reuses the
+/// background table for automatic allow/deny; PH11 replaces this with the
+/// coordinator approval guard. Budget exhaustion stays a turn failure
+/// (`on_budget_exhausted` default Allow).
+struct WorkerBackgroundGuard {
+    state: Weak<HostState>,
+    run_id: OrchRunId,
+    task_id: OrchTaskId,
+    dispatch_id: OrchDispatchId,
+    ctx: GuardContext,
+}
+
+impl BackgroundGuard for WorkerBackgroundGuard {
+    fn on_decision<'a>(
+        &'a self,
+        session: &'a windagent_agent::Session,
+        action: &'a Action,
+        decision: &'a Decision,
+        args: &'a serde_json::Value,
+        tool: &'a str,
+    ) -> BoxFuture<'a, BackgroundVerdict> {
+        Box::pin(async move {
+            match evaluate_background(action, decision, &self.ctx, Some(session), args, tool) {
+                InternalVerdict::Allow => BackgroundVerdict::Allow,
+                InternalVerdict::Deny(reason) => BackgroundVerdict::Deny(reason),
+                InternalVerdict::NeedsApproval(pending) => {
+                    BackgroundVerdict::NeedsApproval(pending)
+                }
+                InternalVerdict::AutoAllow {
+                    mut pending,
+                    audit_details,
+                } => {
+                    if let Some(details) = audit_details {
+                        let saved = if let Some(state) = self.state.upgrade() {
+                            state
+                                .audit
+                                .append(AuditRecord::new(
+                                    AuditKind::BackgroundAutoAllow,
+                                    json!({
+                                        "run_id": self.run_id.as_str(),
+                                        "task_id": self.task_id.as_str(),
+                                        "dispatch_id": self.dispatch_id.as_str(),
+                                        "session_id": session.id().as_str(),
+                                        "category": pending.category,
+                                        "reason": pending.reason,
+                                        "details": details,
+                                    }),
+                                ))
+                                .is_ok()
+                                && state.audit.flush().await.is_ok()
+                        } else {
+                            false
+                        };
+                        if !saved {
+                            pending
+                                .reason
+                                .push_str(" Không ghi được bản kiểm toán tự duyệt.");
+                            return BackgroundVerdict::NeedsApproval(pending);
+                        }
+                    }
+                    BackgroundVerdict::AutoAllow
+                }
+            }
+        })
+    }
+}
+
+/// Enqueues a `pending` dispatch for the parallel pump (PH10): records the
+/// parent link and wakes `HostState::pump_parallel`, which grants a slot in
+/// global FIFO order after workspace/disk checks. Never launches inline.
+pub(crate) fn enqueue(
     state: &Arc<HostState>,
     dispatch_id: OrchDispatchId,
     parent_dispatch_id: Option<OrchDispatchId>,
@@ -1542,38 +1732,97 @@ pub(crate) async fn launch(
     if !state.settings_snapshot().effective_orchestration_enabled() {
         return;
     }
+    state
+        .orchestration_workers
+        .remember_parent(&dispatch_id, parent_dispatch_id);
+    state.on_parallel_slot_freed();
+}
+
+/// True when `parent` is a live shared-isolation worker that already holds
+/// the main workspace lock; its shared helper workers reuse that lock instead
+/// of deadlocking on a second write lock (PH10).
+pub(crate) fn parent_holds_shared_lock(state: &HostState, parent: Option<&OrchDispatchId>) -> bool {
+    let Some(parent) = parent else {
+        return false;
+    };
+    state
+        .orchestration_workers
+        .lookup_dispatch(parent)
+        .is_some_and(|executor| {
+            executor.phase() != ExecutorPhase::Done && executor.isolation() == OrchIsolation::Shared
+        })
+}
+
+/// Launches a reserved dispatch that already owns a parallel slot (PH10).
+/// Re-checks the durable state; when the dispatch can no longer start the
+/// reservation and slot are released and the pump wakes again.
+pub(crate) async fn launch_reserved(
+    state: &Arc<HostState>,
+    dispatch_id: OrchDispatchId,
+    parent_dispatch_id: Option<OrchDispatchId>,
+    guard: SlotGuard,
+    exclusive_holder: Option<crate::actors::ExclusiveHolderGuard>,
+) {
     let pool = &state.orchestration_workers;
-    if pool.has_executor(&dispatch_id) {
-        return;
-    }
-    let parent = parent_dispatch_id.or_else(|| pool.parent_of(&dispatch_id));
-    let Ok(Some(dispatch)) = state.scheduler.store().get_orch_dispatch(&dispatch_id) else {
-        return;
-    };
-    if dispatch.state != OrchDispatchState::Pending
-        || dispatch.worker.state != OrchWorkerState::Starting
+    let mut guard = Some(guard);
+    let mut exclusive_holder = exclusive_holder;
+    let mut fail_reason: Option<String> = None;
+    let mut executor_to_spawn: Option<Arc<WorkerExecutor>> = None;
+    if state.settings_snapshot().effective_orchestration_enabled()
+        && !pool.has_executor(&dispatch_id)
+        && let Ok(Some(dispatch)) = state.scheduler.store().get_orch_dispatch(&dispatch_id)
+        && dispatch.state == OrchDispatchState::Pending
+        && dispatch.worker.state == OrchWorkerState::Starting
+        && let Ok(Some(run)) = state.scheduler.store().get_orch_run(&dispatch.run_id)
+        && state.session(&run.coordinator_session_id).is_some()
     {
+        if dispatch.worker.agent.trim() != "internal" {
+            fail_reason = Some(format!(
+                "agent {} chưa hỗ trợ tới PH13; PH08 chỉ chạy worker nội bộ \"internal\"",
+                dispatch.worker.agent
+            ));
+        } else {
+            let parent = parent_dispatch_id
+                .clone()
+                .or_else(|| pool.parent_of(&dispatch_id));
+            if let Some(slot) = guard.take() {
+                let executor = Arc::new(WorkerExecutor::new(
+                    &dispatch,
+                    parent,
+                    slot,
+                    exclusive_holder.take(),
+                ));
+                pool.insert(Arc::clone(&executor));
+                executor_to_spawn = Some(executor);
+            }
+        }
+    }
+    drop(exclusive_holder);
+    if let Some(executor) = executor_to_spawn {
+        let Ok(handle) = tokio::runtime::Handle::try_current() else {
+            pool.remove(&dispatch_id);
+            executor.release_resources();
+            executor.finish();
+            return;
+        };
+        let task_state = Arc::clone(state);
+        handle.spawn(async move {
+            run_worker(task_state, executor).await;
+        });
+        flush_orch_updates(state).await;
         return;
     }
-    // A dispatch belongs to a coordinator session; when that session is not
-    // open (e.g. seeded rows, host still restoring) leave the dispatch pending.
-    let Ok(Some(run)) = state.scheduler.store().get_orch_run(&dispatch.run_id) else {
-        return;
-    };
-    if state.session(&run.coordinator_session_id).is_none() {
-        return;
-    }
-    if dispatch.worker.agent.trim() != "internal" {
+    pool.release_scheduled(&dispatch_id);
+    drop(guard);
+    if let Some(reason) = fail_reason {
         let threshold = state
             .settings_snapshot()
             .effective_circuit_breaker_failures();
+        let parent = parent_dispatch_id.or_else(|| pool.parent_of(&dispatch_id));
         if let Ok(Some(settlement)) = fail_worker_launch(
             state.scheduler.store(),
             &dispatch_id,
-            &format!(
-                "agent {} chưa hỗ trợ tới PH13; PH08 chỉ chạy worker nội bộ \"internal\"",
-                dispatch.worker.agent
-            ),
+            &reason,
             threshold,
             now_safe(),
             parent.as_ref(),
@@ -1581,20 +1830,7 @@ pub(crate) async fn launch(
             notify_settlement_messages(state, &settlement);
         }
         flush_orch_updates(state).await;
-        return;
     }
-    let executor = Arc::new(WorkerExecutor::new(&dispatch, parent));
-    pool.insert(Arc::clone(&executor));
-    let Ok(handle) = tokio::runtime::Handle::try_current() else {
-        pool.remove(&dispatch_id);
-        executor.finish();
-        return;
-    };
-    let task_state = Arc::clone(state);
-    handle.spawn(async move {
-        run_worker(task_state, executor).await;
-    });
-    flush_orch_updates(state).await;
 }
 
 /// Hands one open mailbox batch to a waiting worker runner (PH09). The batch
@@ -1628,14 +1864,18 @@ pub(crate) fn deliver_batch(
 
 /// Re-queues `pending` dispatches after a host restart (PH09 reconcile) in
 /// the given FIFO order. Each entry carries the durable parent link so helper
-/// trees rebuild correctly.
+/// trees rebuild correctly; the parallel pump applies slot/disk/workspace
+/// gating (PH10).
 pub(crate) async fn resume_pending(
     state: &Arc<HostState>,
     pending: &[(OrchDispatchId, Option<OrchDispatchId>)],
 ) {
     for (dispatch_id, parent) in pending {
-        launch(state, dispatch_id.clone(), parent.clone()).await;
+        state
+            .orchestration_workers
+            .remember_parent(dispatch_id, parent.clone());
     }
+    state.pump_parallel().await;
 }
 
 /// Transitions a dispatch for a subtree stop: a `pending` dispatch settles
@@ -1844,7 +2084,9 @@ async fn abort_launch(
     if let Some(worktree_id) = cleanup.new_worktree_id.take() {
         let _ = discard_worktree_by_id(state, &worktree_id).await;
     }
+    limits::cleanup_worker_target(state, executor.dispatch_id.as_str());
     state.orchestration_workers.remove(&executor.dispatch_id);
+    executor.release_resources();
     executor.finish();
 }
 
@@ -1863,6 +2105,7 @@ async fn finish_worker(
         state.orchestration_workers.unbind_session(session_id);
     }
     state.orchestration_workers.remove(&executor.dispatch_id);
+    executor.release_resources();
     executor.finish();
 }
 
@@ -2004,6 +2247,7 @@ async fn finalize_stopped(
     let threshold = state
         .settings_snapshot()
         .effective_circuit_breaker_failures();
+    limits::cleanup_worker_target(state, dispatch.id.as_str());
     let merged = if dispatch.worker.isolation == OrchIsolation::Worktree {
         let meta = ChangeSetMeta {
             source: ChangeSource::Subagent,
@@ -2086,6 +2330,34 @@ async fn run_worker_inner(
         .settings_snapshot()
         .effective_orchestration_max_depth();
     let depth = u32::try_from(dispatch.depth.get()).unwrap_or(u32::MAX);
+    let background_settings = state
+        .settings_snapshot()
+        .background
+        .clone()
+        .unwrap_or_default();
+    let cap_turns = background_settings.per_run_max_turns.get();
+    let cap_tokens = background_settings.per_run_max_tokens.get();
+    let cap_timeout_secs = background_settings.per_run_timeout_secs.get();
+    // PH10: wall-clock budget from launch (the slot was granted before this
+    // task started; queue time in `pending` does not count).
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(cap_timeout_secs.max(1));
+    if dispatch.worker.isolation == OrchIsolation::Shared
+        && !parent_holds_shared_lock(state, executor.parent_dispatch_id.as_ref())
+    {
+        let workspace_actor = state
+            .workspace(&main_workspace_id)
+            .ok_or_else(|| format!("workspace {main_workspace_id} is not open"))?;
+        let write = tokio::select! {
+            () = executor.cancel.cancelled() => return Ok(()),
+            guard = workspace_actor.execution_lock.clone().write_owned() => guard,
+        };
+        executor.set_write_guard(write);
+        if !executor.has_exclusive_holder() {
+            let holder =
+                workspace_actor.acquire_exclusive_holder(format!("worker:{}", dispatch.id));
+            executor.set_exclusive_holder(holder);
+        }
+    }
 
     // Worktree isolation: reuse a still-ready worktree (retry) or create a new
     // one from HEAD, registering it before the worker runs.
@@ -2278,6 +2550,33 @@ async fn run_worker_inner(
         child_rules.git_guard_paths = rules.git_guard_paths.clone();
         let _ = actor.session.set_rules(child_rules);
     }
+    // PH10: every worker builds into its own host-owned target dir outside the
+    // worktree/workspace (chốt #4), and carries background caps/budget.
+    let target_dir = limits::worker_target_dir(state.profile_root.root(), dispatch.id.as_str())
+        .ok_or_else(|| format!("invalid dispatch id {}", dispatch.id))?;
+    limits::prepare_worker_targets_root(state.profile_root.root())?;
+    actor.session.set_command_env(vec![(
+        "CARGO_TARGET_DIR".to_string(),
+        target_dir.to_string_lossy().into_owned(),
+    )]);
+    let guard = Arc::new(WorkerBackgroundGuard {
+        state: Arc::downgrade(state),
+        run_id: dispatch.run_id.clone(),
+        task_id: task.id.clone(),
+        dispatch_id: dispatch.id.clone(),
+        ctx: GuardContext {
+            delegate_agents: Vec::new(),
+            mcp_servers: Vec::new(),
+            preapproved_keys: Vec::new(),
+            workspace_root: CanonicalPath::new(&worker_workspace.display_root().to_string_lossy()),
+        },
+    });
+    actor.session.set_background_options(BackgroundOptions {
+        guard,
+        step_limit: usize::try_from(cap_turns).unwrap_or(usize::MAX),
+        token_limit: cap_tokens,
+        usage: Arc::default(),
+    });
     if executor.cancel.is_cancelled() {
         return Ok(());
     }
@@ -2309,6 +2608,7 @@ async fn run_worker_inner(
     let mut outcome: Result<windagent_agent::TurnOutcome, String> =
         Ok(windagent_agent::TurnOutcome::cancelled(turn.clone()));
     let mut wake_prompt_error: Option<String> = None;
+    let mut forced_failure: Option<String> = None;
 
     #[derive(Clone, Copy)]
     enum WaitingKind {
@@ -2320,14 +2620,17 @@ async fn run_worker_inner(
         executor.set_phase(ExecutorPhase::Running);
         let mut stop_unconfirmed = false;
         let mut cancelled_by_stop = false;
+        let mut timed_out = false;
         outcome = if executor.cancel.is_cancelled() {
             cancelled_by_stop = true;
             Ok(windagent_agent::TurnOutcome::cancelled(turn.clone()))
         } else {
             let drive = actor.session.run_turn(&turn, Arc::clone(&state.gateway));
             tokio::pin!(drive);
+            let deadline_sleep = tokio::time::sleep_until(deadline);
+            tokio::pin!(deadline_sleep);
             tokio::select! {
-                result = &mut drive => result.map_err(|error| error.to_string()),
+                biased;
                 () = executor.cancel.cancelled() => {
                     cancelled_by_stop = true;
                     let _ = actor.session.cancel(Some(&turn)).await;
@@ -2340,6 +2643,18 @@ async fn run_worker_inner(
                         }
                     }
                 }
+                () = &mut deadline_sleep => {
+                    timed_out = true;
+                    let _ = actor.session.cancel(Some(&turn)).await;
+                    match tokio::time::timeout(Duration::from_secs(5), &mut drive).await {
+                        Ok(result) => result.map_err(|error| error.to_string()),
+                        Err(_) => {
+                            state.supervisor.stop_session(session_id.as_str());
+                            Ok(windagent_agent::TurnOutcome::cancelled(turn.clone()))
+                        }
+                    }
+                }
+                result = &mut drive => result.map_err(|error| error.to_string()),
             }
         };
         let _ = actor.session.flush().await;
@@ -2394,6 +2709,17 @@ async fn run_worker_inner(
             return Ok(());
         }
 
+        if let Some(reason) = limits::classify_worker_failure(
+            &outcome,
+            timed_out,
+            cap_turns,
+            cap_tokens,
+            cap_timeout_secs,
+        ) {
+            forced_failure = Some(reason);
+            break 'worker;
+        }
+
         let turn_completed = matches!(&outcome, Ok(turn) if turn.state == TurnState::Completed);
         let waiting_kind = if turn_completed && actor.session.worker_waiting() {
             Some(WaitingKind::Answer)
@@ -2441,9 +2767,23 @@ async fn run_worker_inner(
                 .await;
                 return Ok(());
             }
+            if tokio::time::Instant::now() >= deadline {
+                forced_failure = Some(format!(
+                    "timeout: per-run timeout {cap_timeout_secs}s exceeded"
+                ));
+                break 'worker;
+            }
+            let deadline_sleep = tokio::time::sleep_until(deadline);
+            tokio::pin!(deadline_sleep);
             let item = tokio::select! {
                 biased;
                 () = executor.cancel.cancelled() => continue 'wait,
+                () = &mut deadline_sleep => {
+                    forced_failure = Some(format!(
+                        "timeout: per-run timeout {cap_timeout_secs}s exceeded"
+                    ));
+                    break 'worker;
+                }
                 maybe = wake_rx.recv() => maybe,
             };
             let Some(item) = item else {
@@ -2507,6 +2847,7 @@ async fn run_worker_inner(
     let threshold = state
         .settings_snapshot()
         .effective_circuit_breaker_failures();
+    limits::cleanup_worker_target(state, dispatch.id.as_str());
     let merged = if dispatch.worker.isolation == OrchIsolation::Worktree {
         let meta = ChangeSetMeta {
             source: ChangeSource::Subagent,
@@ -2523,9 +2864,10 @@ async fn run_worker_inner(
     } else {
         (merged.paths, merged.changeset_id)
     };
-    let mut summary = match &wake_prompt_error {
-        Some(error) => error.clone(),
-        None => format!(
+    let mut summary = match (&forced_failure, &wake_prompt_error) {
+        (Some(reason), _) => reason.clone(),
+        (None, Some(error)) => error.clone(),
+        (None, None) => format!(
             "worker ended turn without orch_done: {}",
             exit_reason(&outcome, &actor)
         ),
@@ -2554,7 +2896,18 @@ async fn run_worker_inner(
         &files_modified,
     );
     match complete_worker_dispatch(store, &request, &draft, threshold, now) {
-        Ok(outcome) => notify_completion_messages(state, &outcome.result),
+        Ok(outcome) => {
+            if let Some(reason) = &forced_failure {
+                let _ = store.with_conn(|conn| {
+                    conn.execute(
+                        "UPDATE orch_workers SET last_error=?2 WHERE dispatch_id=?1",
+                        params![dispatch.id.as_str(), reason.as_str()],
+                    )?;
+                    Ok(())
+                });
+            }
+            notify_completion_messages(state, &outcome.result);
+        }
         Err(error) => {
             state.log.log(
                 "orch_worker_exit_failed",

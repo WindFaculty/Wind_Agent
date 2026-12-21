@@ -217,6 +217,12 @@ impl HostSubagents {
         if let Some(options) = parent.background_options() {
             actor.session.set_background_options(options);
         }
+        // Internal children of an orchestration worker share its target dir
+        // (PH10): inherit the parent's command environment.
+        let command_env = parent.command_env();
+        if !command_env.is_empty() {
+            actor.session.set_command_env(command_env);
+        }
         // G6: sub-agent chạy trong cùng máy ảo với phiên cha (ADR-G6-001).
         // Lưu ý đợt V2: isolation Worktree chưa có bản guest riêng — con vẫn
         // dùng chung /tmp/work của cha (guest_cwd rơi về mặc định). Chế độ Plan

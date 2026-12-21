@@ -35,7 +35,8 @@ use windagent_protocol::{
     redaction::{redact_secrets, register_secret},
     v3::{
         ApiCallLogEntry, ApiCallSource, BrowserUpdate, Budget, BudgetScope, CallId, ErrorCode,
-        HostSettings, ModelRef, ProviderId, SafeU64, SessionId, StorageMode, WorkspaceId,
+        HostSettings, ModelRef, OrchDispatch, OrchDispatchId, OrchIsolation, OrchMessageKind,
+        ProviderId, SafeU64, SessionId, StorageMode, WorkspaceId,
     },
 };
 use windagent_store::{
@@ -408,6 +409,10 @@ pub struct HostState {
     /// Host-side Git coordination: per-root mutation locks and last commit
     /// failure cache for Fix with AI (PH19).
     pub git: Arc<crate::git::GitService>,
+    /// Serializes the global parallel-slot arbiter (PH10).
+    pub(crate) schedule_lock: tokio::sync::Mutex<()>,
+    /// True while a parallel pump task is scheduled/running (coalesces events).
+    parallel_pump_queued: AtomicBool,
     pub supervisor: Arc<ProcessSupervisor>,
     pub hook_approvals: Arc<HookApprovalStore>,
     pub mcp_credentials: Arc<dyn crate::mcp::credentials::McpCredentialStore>,
@@ -699,6 +704,8 @@ impl HostState {
             orchestration_workers: Arc::new(crate::orchestration::workers::WorkerPool::new()),
             orchestration_wake: Arc::new(crate::orchestration::wake::OrchestrationWake::new()),
             git: Arc::new(crate::git::GitService::new()),
+            schedule_lock: tokio::sync::Mutex::new(()),
+            parallel_pump_queued: AtomicBool::new(false),
             supervisor,
             hook_approvals,
             mcp_credentials,
@@ -739,6 +746,14 @@ impl HostState {
         // PH09: attach the event-driven orchestration wake pump and start the
         // restart reconciliation task (waits for journal recovery first).
         state.orchestration_wake.attach(Arc::downgrade(&state));
+        // PH10: a freed parallel slot (bound SlotGuard dropped) wakes the
+        // global pump to refill the shared cap.
+        let slot_state = Arc::downgrade(&state);
+        state.scheduler.slots().set_on_release(Arc::new(move || {
+            if let Some(state) = slot_state.upgrade() {
+                state.on_parallel_slot_freed();
+            }
+        }));
         let restart_state = Arc::clone(&state);
         tokio::spawn(async move {
             crate::orchestration::wake::reconcile_startup(restart_state).await;
@@ -896,26 +911,7 @@ impl HostState {
                 tokio::select! {
                     () = tick_state.shutdown.cancelled() => break,
                     _ = interval.tick() => {
-                        let settings = tick_state.settings_snapshot();
-                        let background = settings
-                            .background
-                            .clone()
-                            .unwrap_or_default();
-                        let busy = |workspace_id: &WorkspaceId| {
-                            tick_state
-                                .workspace(workspace_id)
-                                .is_some_and(|actor| actor.busy_turn().is_some())
-                        };
-                        if let Err(error) = tick_state.scheduler.tick(
-                            background.enabled,
-                            background.max_parallel_runs.get(),
-                            &busy,
-                        ) {
-                            tick_state.log.log(
-                                "scheduler_tick_failed",
-                                json!({ "error": error.to_string() }),
-                            );
-                        }
+                        tick_state.pump_parallel().await;
                     }
                 }
             }
@@ -1009,29 +1005,309 @@ impl HostState {
         }
     }
 
-    /// Runs one scheduler tick promptly (materialize + claim) outside the
-    /// 15 s loop, e.g. after `schedule/run_now` or an approvals decision.
+    /// Runs the parallel pump promptly (materialize + global FIFO slot grant)
+    /// outside the 15 s loop, e.g. after `schedule/run_now`, an approvals
+    /// decision or `orch_start`.
     pub fn drive_scheduler_tick(self: &Arc<Self>) {
-        let tick_state = Arc::clone(self);
-        tokio::spawn(async move {
-            let settings = tick_state.settings_snapshot();
-            let background = settings.background.clone().unwrap_or_default();
-            let busy = |workspace_id: &WorkspaceId| {
-                tick_state
-                    .workspace(workspace_id)
-                    .is_some_and(|actor| actor.busy_turn().is_some())
+        self.on_parallel_slot_freed();
+    }
+
+    /// Schedules one coalesced parallel pump pass (PH10). Safe to call from
+    /// sync code (slot release hook, tool handlers); no-op without a runtime.
+    pub fn on_parallel_slot_freed(self: &Arc<Self>) {
+        if self.parallel_pump_queued.swap(true, Ordering::SeqCst) {
+            return;
+        }
+        let state = Arc::clone(self);
+        let Ok(handle) = tokio::runtime::Handle::try_current() else {
+            self.parallel_pump_queued.store(false, Ordering::SeqCst);
+            return;
+        };
+        handle.spawn(async move {
+            loop {
+                state.pump_parallel().await;
+                if !state.parallel_pump_queued.swap(false, Ordering::SeqCst) {
+                    break;
+                }
+            }
+        });
+    }
+
+    /// Global parallel-slot arbiter for background runs and orchestration
+    /// workers (PH10, chốt #3): both queues compete by enqueue time
+    /// (background `queue_order_at_ms`, worker `dispatch.created_ms`; ties put
+    /// the worker first) under the shared cap `effective_parallel_cap`.
+    pub async fn pump_parallel(self: &Arc<Self>) {
+        let _guard = self.schedule_lock.lock().await;
+        let settings = self.settings_snapshot();
+        let slots = self.scheduler.slots();
+        slots.set_cap(crate::scheduler::effective_parallel_cap(&settings));
+        let background_enabled = settings.background.clone().unwrap_or_default().enabled;
+        let busy = |workspace_id: &WorkspaceId| {
+            self.workspace(workspace_id)
+                .is_some_and(|actor| actor.busy_for_shared())
+        };
+        if background_enabled && let Err(error) = self.scheduler.maintain(true, &busy) {
+            self.log.log(
+                "scheduler_tick_failed",
+                json!({ "error": error.to_string() }),
+            );
+        }
+        let orchestration_enabled = settings.effective_orchestration_enabled();
+        let min_free_gb = settings.effective_orchestration_min_free_disk_gb();
+        loop {
+            if slots.available() == 0 {
+                break;
+            }
+            let worker = if orchestration_enabled {
+                self.next_pending_worker(min_free_gb)
+            } else {
+                None
             };
-            if let Err(error) = tick_state.scheduler.tick(
-                background.enabled,
-                background.max_parallel_runs.get(),
-                &busy,
-            ) {
-                tick_state.log.log(
+            let run_ms = if background_enabled {
+                match self.scheduler.next_eligible_enqueue_ms(&busy) {
+                    Ok(value) => value,
+                    Err(error) => {
+                        self.log.log(
+                            "scheduler_tick_failed",
+                            json!({ "error": error.to_string() }),
+                        );
+                        None
+                    }
+                }
+            } else {
+                None
+            };
+            match (worker, run_ms) {
+                (None, None) => break,
+                (Some((dispatch, holder)), None) => self.launch_worker_slot(dispatch, holder),
+                (None, Some(_)) => {
+                    if !self.claim_run_slot(&busy) {
+                        break;
+                    }
+                }
+                (Some((dispatch, holder)), Some(run_ms)) => {
+                    let worker_ms = i64::try_from(dispatch.created_ms.get()).unwrap_or(i64::MAX);
+                    if crate::scheduler::fifo_worker_wins(worker_ms, run_ms) {
+                        self.launch_worker_slot(dispatch, holder);
+                    } else {
+                        drop(holder);
+                        if !self.claim_run_slot(&busy) {
+                            break;
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    /// Picks the oldest `pending` worker that may start now: not already
+    /// scheduled, coordinator session open, workspace free for shared
+    /// isolation and enough free disk. Disk-blocked workers keep `pending`,
+    /// receive one `status` mail per blocked episode and are skipped so other
+    /// workspaces can still start.
+    fn next_pending_worker(
+        &self,
+        min_free_disk_gb: u64,
+    ) -> Option<(OrchDispatch, Option<crate::actors::ExclusiveHolderGuard>)> {
+        let store = self.scheduler.store();
+        let pending = match store.list_pending_orch_dispatches() {
+            Ok(pending) => pending,
+            Err(error) => {
+                self.log.log(
+                    "orch_worker_queue_failed",
+                    json!({ "error": error.to_string() }),
+                );
+                return None;
+            }
+        };
+        let pending_ids: HashSet<OrchDispatchId> =
+            pending.iter().map(|dispatch| dispatch.id.clone()).collect();
+        self.orchestration_workers.retain_disk_blocked(&pending_ids);
+        let threshold = crate::orchestration::limits::disk_threshold_bytes(min_free_disk_gb);
+        for dispatch in pending {
+            if self.orchestration_workers.is_scheduled(&dispatch.id) {
+                continue;
+            }
+            let Some(run) = store.get_orch_run(&dispatch.run_id).ok().flatten() else {
+                continue;
+            };
+            let Some(coordinator) = self.session(&run.coordinator_session_id) else {
+                // Coordinator session not loaded yet (host still restoring or
+                // seeded rows): leave the dispatch pending.
+                continue;
+            };
+            let parent = self.orchestration_workers.parent_of(&dispatch.id);
+            let shares_parent_lock = dispatch.worker.isolation == OrchIsolation::Shared
+                && crate::orchestration::workers::parent_holds_shared_lock(self, parent.as_ref());
+            if dispatch.worker.isolation == OrchIsolation::Shared
+                && !shares_parent_lock
+                && self
+                    .workspace(&coordinator.workspace_id)
+                    .is_some_and(|actor| actor.busy_for_shared())
+            {
+                continue;
+            }
+            if min_free_disk_gb > 0 {
+                let workspace_root = coordinator.session.workspace().display_root().to_path_buf();
+                let free =
+                    crate::orchestration::limits::worker_free_disk_bytes(self, &workspace_root);
+                if !free.is_some_and(|bytes| bytes >= threshold) {
+                    self.report_disk_blocked(
+                        &dispatch,
+                        free,
+                        threshold,
+                        min_free_disk_gb,
+                        &workspace_root,
+                    );
+                    continue;
+                }
+            }
+            if self.orchestration_workers.clear_disk_blocked(&dispatch.id) {
+                self.log.log(
+                    "orch_worker_disk_ok",
+                    json!({ "dispatch_id": dispatch.id.as_str() }),
+                );
+            }
+            let holder = if dispatch.worker.isolation == OrchIsolation::Shared
+                && !shares_parent_lock
+            {
+                self.workspace(&coordinator.workspace_id)
+                    .map(|actor| actor.acquire_exclusive_holder(format!("worker:{}", dispatch.id)))
+            } else {
+                None
+            };
+            return Some((dispatch, holder));
+        }
+        None
+    }
+
+    fn report_disk_blocked(
+        &self,
+        dispatch: &OrchDispatch,
+        free: Option<u64>,
+        threshold: u64,
+        min_free_disk_gb: u64,
+        workspace_root: &Path,
+    ) {
+        if !self.orchestration_workers.mark_disk_blocked(&dispatch.id) {
+            return;
+        }
+        self.log.log(
+            "orch_worker_disk_blocked",
+            json!({
+                "dispatch_id": dispatch.id.as_str(),
+                "task_id": dispatch.task_id.as_str(),
+                "free_bytes": free,
+                "threshold_bytes": threshold,
+            }),
+        );
+        if free.is_none() {
+            self.log.log(
+                "worker_disk_probe_failed",
+                json!({ "dispatch_id": dispatch.id.as_str() }),
+            );
+        }
+        let free_text = free.map_or_else(
+            || "unknown (probe failed)".to_string(),
+            |bytes| format!("{:.1}", bytes as f64 / (1024.0 * 1024.0 * 1024.0)),
+        );
+        let probe = format!(
+            "{}, {}",
+            self.profile_root.root().display(),
+            workspace_root.display()
+        );
+        let draft = crate::orchestration::mailbox::SendMessage {
+            run_id: dispatch.run_id.clone(),
+            from: "system".to_string(),
+            sender_dispatch_id: Some(dispatch.id.clone()),
+            to: format!("run:{}", dispatch.run_id.as_str()),
+            kind: OrchMessageKind::Status,
+            subject: "worker waiting for free disk".to_string(),
+            body: format!(
+                "dispatch {} for task {} stays pending: free disk {} GB < threshold {} GB \
+                 (probe: {}). It will start automatically when disk space is available; \
+                 no retry is needed.",
+                dispatch.id, dispatch.task_id, free_text, min_free_disk_gb, probe
+            ),
+            thread_id: None,
+        };
+        match crate::orchestration::mailbox::send_message(
+            self.scheduler.store(),
+            &draft,
+            &crate::orchestration::mailbox::SendOptions::default(),
+            SafeU64::new(u64::try_from(windagent_store::now_ms().max(0)).unwrap_or(0)),
+        ) {
+            Ok(message) => self.orchestration_wake.notify_message(&message),
+            Err(error) => self.log.log(
+                "orch_worker_disk_mail_failed",
+                json!({
+                    "dispatch_id": dispatch.id.as_str(),
+                    "error": error.to_string(),
+                }),
+            ),
+        }
+    }
+
+    fn launch_worker_slot(
+        self: &Arc<Self>,
+        dispatch: OrchDispatch,
+        holder: Option<crate::actors::ExclusiveHolderGuard>,
+    ) {
+        let dispatch_id = dispatch.id.clone();
+        if !self.orchestration_workers.try_reserve(&dispatch_id) {
+            drop(holder);
+            return;
+        }
+        let parent = self.orchestration_workers.parent_of(&dispatch_id);
+        let slots = self.scheduler.slots();
+        let Some(mut guard) = slots.try_acquire() else {
+            drop(holder);
+            self.orchestration_workers.release_scheduled(&dispatch_id);
+            return;
+        };
+        crate::scheduler::ParallelSlots::bind(
+            &mut guard,
+            crate::scheduler::SlotKey::Worker(dispatch_id.clone()),
+        );
+        self.orchestration_workers.clear_disk_blocked(&dispatch_id);
+        let state = Arc::clone(self);
+        tokio::spawn(async move {
+            crate::orchestration::workers::launch_reserved(
+                &state,
+                dispatch_id,
+                parent,
+                guard,
+                holder,
+            )
+            .await;
+        });
+    }
+
+    fn claim_run_slot(&self, workspace_busy: &(dyn Fn(&WorkspaceId) -> bool + Sync)) -> bool {
+        let slots = self.scheduler.slots();
+        let Some(mut guard) = slots.try_acquire() else {
+            return false;
+        };
+        match self.scheduler.claim_next(workspace_busy) {
+            Ok(Some(claimed)) => {
+                let run_id = claimed.run.id.clone();
+                crate::scheduler::ParallelSlots::bind(
+                    &mut guard,
+                    crate::scheduler::SlotKey::Run(run_id),
+                );
+                self.scheduler.spawn_executor(claimed, Some(guard));
+                true
+            }
+            Ok(None) => false,
+            Err(error) => {
+                self.log.log(
                     "scheduler_tick_failed",
                     json!({ "error": error.to_string() }),
                 );
+                false
             }
-        });
+        }
     }
 
     pub fn seed_rate_limits_from_index(&self) {
@@ -1936,6 +2212,14 @@ pub fn validate_settings(settings: &HostSettings) -> Result<(), String> {
             return Err("background.per_run_timeout_secs phải dương".to_string());
         }
     }
+    if let Some(orchestration) = &settings.orchestration {
+        if !(1..=6).contains(&orchestration.max_parallel_workers.get()) {
+            return Err("orchestration.max_parallel_workers phải từ 1 đến 6".to_string());
+        }
+        if orchestration.min_free_disk_gb.get() > 1_000_000 {
+            return Err("orchestration.min_free_disk_gb phải từ 0 đến 1000000".to_string());
+        }
+    }
     if let Some(agent_vm) = &settings.agent_vm {
         let processors = u32::try_from(agent_vm.processors.get())
             .map_err(|_| "agent_vm.processors quá lớn".to_string())?;
@@ -2355,5 +2639,39 @@ mod tests {
             parse_env_duration_secs(ENV_AGENT_STREAM_RETRY_BUDGET_SECS, "not-a-number", true),
             None
         );
+    }
+
+    #[test]
+    fn settings_validation_covers_orchestration_parallel_and_disk_fields() {
+        use windagent_protocol::v3::OrchestrationSettings;
+
+        let mut settings = default_settings();
+        settings.orchestration = Some(OrchestrationSettings::default());
+        assert!(validate_settings(&settings).is_ok());
+        settings
+            .orchestration
+            .as_mut()
+            .unwrap()
+            .max_parallel_workers = SafeU64::new(0);
+        assert!(validate_settings(&settings).is_err());
+        settings
+            .orchestration
+            .as_mut()
+            .unwrap()
+            .max_parallel_workers = SafeU64::new(7);
+        assert!(validate_settings(&settings).is_err());
+        settings
+            .orchestration
+            .as_mut()
+            .unwrap()
+            .max_parallel_workers = SafeU64::new(6);
+        assert!(validate_settings(&settings).is_ok());
+        // 0 disables the disk check; values above the cap are rejected.
+        settings.orchestration.as_mut().unwrap().min_free_disk_gb = SafeU64::new(0);
+        assert!(validate_settings(&settings).is_ok());
+        settings.orchestration.as_mut().unwrap().min_free_disk_gb = SafeU64::new(1_000_000);
+        assert!(validate_settings(&settings).is_ok());
+        settings.orchestration.as_mut().unwrap().min_free_disk_gb = SafeU64::new(1_000_001);
+        assert!(validate_settings(&settings).is_err());
     }
 }

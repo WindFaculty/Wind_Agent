@@ -714,6 +714,14 @@ fn default_git_pull_request_template() -> String {
     "{basePrompt}".to_string()
 }
 
+const fn default_orch_max_parallel_workers() -> SafeU64 {
+    SafeU64::new(6)
+}
+
+const fn default_orch_min_free_disk_gb() -> SafeU64 {
+    SafeU64::new(40)
+}
+
 /// Orchestration core settings (DOC-AUTO-005 · DES-ORCH-004). Absent in
 /// `HostSettings` = defaults.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
@@ -731,6 +739,13 @@ pub struct OrchestrationSettings {
     /// worker do coordinator giao là 1, worker phụ là 2 (mặc định 2).
     #[serde(default = "default_max_depth")]
     pub max_depth: u32,
+    /// Trần worker chạy song song (dùng chung với run nền, tối đa 6; mặc định 6).
+    #[serde(default = "default_orch_max_parallel_workers")]
+    pub max_parallel_workers: SafeU64,
+    /// Dung lượng trống tối thiểu (GB) trước khi cấp slot cho worker; 0 = tắt
+    /// kiểm đĩa (mặc định 40).
+    #[serde(default = "default_orch_min_free_disk_gb")]
+    pub min_free_disk_gb: SafeU64,
 }
 
 impl Default for OrchestrationSettings {
@@ -739,6 +754,8 @@ impl Default for OrchestrationSettings {
             enabled: false,
             circuit_breaker_failures: default_circuit_breaker_failures(),
             max_depth: default_max_depth(),
+            max_parallel_workers: default_orch_max_parallel_workers(),
+            min_free_disk_gb: default_orch_min_free_disk_gb(),
         }
     }
 }
@@ -1080,6 +1097,24 @@ impl HostSettings {
     pub fn effective_git_ai_settings(&self) -> GitAiSettings {
         self.git_ai.clone().unwrap_or_default()
     }
+
+    /// Trần worker song song hiệu lực (mặc định 6).
+    #[must_use]
+    pub fn effective_orchestration_max_parallel_workers(&self) -> u64 {
+        self.orchestration.as_ref().map_or_else(
+            || default_orch_max_parallel_workers().get(),
+            |settings| settings.max_parallel_workers.get(),
+        )
+    }
+
+    /// Ngưỡng dung lượng trống tối thiểu (GB) hiệu lực (mặc định 40; 0 = tắt).
+    #[must_use]
+    pub fn effective_orchestration_min_free_disk_gb(&self) -> u64 {
+        self.orchestration.as_ref().map_or_else(
+            || default_orch_min_free_disk_gb().get(),
+            |settings| settings.min_free_disk_gb.get(),
+        )
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
@@ -1230,30 +1265,44 @@ mod tests {
         assert!(!orchestration.enabled);
         assert_eq!(orchestration.circuit_breaker_failures, 3);
         assert_eq!(orchestration.max_depth, 2);
+        assert_eq!(orchestration.max_parallel_workers.get(), 6);
+        assert_eq!(orchestration.min_free_disk_gb.get(), 40);
 
         let custom: OrchestrationSettings =
             serde_json::from_value(json!({ "circuit_breaker_failures": 2, "max_depth": 1 }))
                 .expect("custom threshold");
         assert_eq!(custom.circuit_breaker_failures, 2);
         assert_eq!(custom.max_depth, 1);
+        assert_eq!(custom.max_parallel_workers.get(), 6);
+        assert_eq!(custom.min_free_disk_gb.get(), 40);
 
         let mut value: serde_json::Value =
             serde_json::from_str(MINIMAL_HOST_SETTINGS).expect("loads");
         value.as_object_mut().expect("object").insert(
             "orchestration".to_string(),
-            json!({ "enabled": true, "circuit_breaker_failures": 5, "max_depth": 3 }),
+            json!({
+                "enabled": true,
+                "circuit_breaker_failures": 5,
+                "max_depth": 3,
+                "max_parallel_workers": 4,
+                "min_free_disk_gb": 10
+            }),
         );
         let settings: HostSettings =
             serde_json::from_value(value).expect("loads with orchestration");
         assert!(settings.effective_orchestration_enabled());
         assert_eq!(settings.effective_circuit_breaker_failures(), 5);
         assert_eq!(settings.effective_orchestration_max_depth(), 3);
+        assert_eq!(settings.effective_orchestration_max_parallel_workers(), 4);
+        assert_eq!(settings.effective_orchestration_min_free_disk_gb(), 10);
         assert_eq!(
             settings.orchestration,
             Some(OrchestrationSettings {
                 enabled: true,
                 circuit_breaker_failures: 5,
-                max_depth: 3
+                max_depth: 3,
+                max_parallel_workers: SafeU64::new(4),
+                min_free_disk_gb: SafeU64::new(10),
             })
         );
 

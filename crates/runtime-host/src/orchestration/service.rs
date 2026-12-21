@@ -734,7 +734,7 @@ impl OrchestrationService for HostOrchestrationService {
                     None,
                 ),
             };
-            super::workers::launch(&state, outcome.dispatch_id.clone(), parent).await;
+            super::workers::enqueue(&state, outcome.dispatch_id.clone(), parent);
             flush_orch_updates(&state).await;
             Ok(outcome)
         })
@@ -848,7 +848,7 @@ impl OrchestrationService for HostOrchestrationService {
                 .retry_of
                 .as_ref()
                 .and_then(|previous| state.orchestration_workers.parent_of(previous));
-            super::workers::launch(&state, dispatch.id.clone(), parent).await;
+            super::workers::enqueue(&state, dispatch.id.clone(), parent);
             state
                 .orchestration_wake
                 .notify_mailbox(&run_mailbox(&dispatch.run_id));

@@ -510,7 +510,12 @@ mod imp {
     fn ensure_profile_grant(profile: &Path) -> Result<String, PlatformError> {
         let scratch = sandbox_root(profile).join("scratch");
         let cache = sandbox_root(profile).join("cache");
-        for directory in [&scratch, &cache] {
+        // PH10: restricted worker commands build into host-owned per-worker
+        // target dirs under `<profile>/orchestration/targets` (CARGO_TARGET_DIR);
+        // grant the inheritable profile ACE there like scratch/cache.
+        let orchestration_targets = profile.join("orchestration").join("targets");
+        let directories = [&scratch, &cache, &orchestration_targets];
+        for directory in directories {
             fs::create_dir_all(directory).map_err(|error| {
                 PlatformError::new("create sandbox directory", None, error.to_string())
             })?;
@@ -527,7 +532,7 @@ mod imp {
         })?;
         let sid_ptr = sid_from_string(&sid)?;
         let mut first_error = None;
-        for directory in [&scratch, &cache] {
+        for directory in directories {
             let present = dacl_contains_sid(directory, &sid);
             match present {
                 Ok(true) => {}
@@ -777,6 +782,7 @@ mod imp {
             for directory in [
                 sandbox_root(profile).join("scratch"),
                 sandbox_root(profile).join("cache"),
+                profile.join("orchestration").join("targets"),
             ] {
                 match revoke_path(&directory, sid.0) {
                     Ok(()) => {}

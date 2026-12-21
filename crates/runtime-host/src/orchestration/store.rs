@@ -677,6 +677,16 @@ pub(crate) fn fetch_orch_dispatches_for_task(
     rows.collect::<Result<Vec<_>, _>>().map_err(Into::into)
 }
 
+/// All `pending` dispatches across Runs, in insertion order (`rowid`), i.e.
+/// the worker queue FIFO (PH10).
+pub(crate) fn fetch_pending_orch_dispatches(conn: &Connection) -> StoreResult<Vec<OrchDispatch>> {
+    let mut stmt = conn.prepare(&format!(
+        "{DISPATCH_SELECT} WHERE d.state='pending' ORDER BY d.rowid"
+    ))?;
+    let rows = stmt.query_map([], dispatch_from_row)?;
+    rows.collect::<Result<Vec<_>, _>>().map_err(Into::into)
+}
+
 /// Stores the durable parent link of a dispatch (internal column, not part
 /// of the DTO): `Some(parent)` for helper workers started by a worker,
 /// `None` for coordinator-started dispatches (PH09).
@@ -1148,6 +1158,11 @@ impl SchedulerStore {
 
     pub fn list_orch_dispatches(&self, run_id: &OrchRunId) -> StoreResult<Vec<OrchDispatch>> {
         self.with_conn(|conn| fetch_orch_dispatches(conn, run_id))
+    }
+
+    /// All `pending` dispatches (worker queue FIFO by `rowid`, PH10).
+    pub fn list_pending_orch_dispatches(&self) -> StoreResult<Vec<OrchDispatch>> {
+        self.with_conn(fetch_pending_orch_dispatches)
     }
 
     pub fn get_orch_worker(&self, dispatch_id: &OrchDispatchId) -> StoreResult<Option<OrchWorker>> {

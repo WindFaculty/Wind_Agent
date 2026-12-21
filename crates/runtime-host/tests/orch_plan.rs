@@ -19,7 +19,7 @@ fn set_mock_credential(host: &mut HostProcess) {
 
 fn enable_orchestration(host: &mut HostProcess) {
     let mut settings = host.request("settings/get", json!({}))["result"]["settings"].clone();
-    settings["orchestration"] = json!({ "enabled": true });
+    settings["orchestration"] = json!({ "enabled": true, "min_free_disk_gb": 0 });
     let saved = host.request("settings/update", json!({ "settings": settings }));
     assert!(saved.get("error").is_none(), "{saved}");
 }

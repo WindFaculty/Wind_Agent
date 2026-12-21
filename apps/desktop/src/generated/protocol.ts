@@ -3829,6 +3829,15 @@ export interface OrchestrationSettings {
    * worker do coordinator giao là 1, worker phụ là 2 (mặc định 2).
    */
   max_depth?: number;
+  /**
+   * Trần worker chạy song song (dùng chung với run nền, tối đa 6; mặc định 6).
+   */
+  max_parallel_workers?: number;
+  /**
+   * Dung lượng trống tối thiểu (GB) trước khi cấp slot cho worker; 0 = tắt
+   * kiểm đĩa (mặc định 40).
+   */
+  min_free_disk_gb?: number;
 }
 /**
  * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema

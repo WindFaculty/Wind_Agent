@@ -7998,6 +7998,16 @@
           "format": "uint32",
           "minimum": 0,
           "type": "integer"
+        },
+        "max_parallel_workers": {
+          "$ref": "#/$defs/SafeU64",
+          "default": 6,
+          "description": "Trần worker chạy song song (dùng chung với run nền, tối đa 6; mặc định 6)."
+        },
+        "min_free_disk_gb": {
+          "$ref": "#/$defs/SafeU64",
+          "default": 40,
+          "description": "Dung lượng trống tối thiểu (GB) trước khi cấp slot cho worker; 0 = tắt\nkiểm đĩa (mặc định 40)."
         }
       },
       "type": "object"

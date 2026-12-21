@@ -1218,6 +1218,8 @@ fn m3a_host_settings_defaults_round_trip_and_backward_compat() {
             enabled: true,
             circuit_breaker_failures: 2,
             max_depth: 2,
+            max_parallel_workers: SafeU64::new(6),
+            min_free_disk_gb: SafeU64::new(40),
         }),
         git_ai: Some(GitAiSettings {
             enabled: true,

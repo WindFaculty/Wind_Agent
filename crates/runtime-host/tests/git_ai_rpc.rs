@@ -78,7 +78,7 @@ fn enable_git_ai(host: &mut HostProcess, orchestration: bool) {
         "model_ref": { "provider_id": "mock", "model_id": "mock" }
     });
     if orchestration {
-        settings["orchestration"] = json!({ "enabled": true });
+        settings["orchestration"] = json!({ "enabled": true, "min_free_disk_gb": 0 });
     }
     let saved = host.request("settings/update", json!({ "settings": settings }));
     assert!(saved.get("error").is_none(), "{saved}");

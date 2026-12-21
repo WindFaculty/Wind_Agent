@@ -255,7 +255,7 @@ pub(crate) async fn create_ci_fix_task(
         now,
     )
     .map_err(|error| GitError::new(error.code().clone(), error.message))?;
-    workers::launch(state, dispatch.id.clone(), None).await;
+    workers::enqueue(state, dispatch.id.clone(), None);
     flush_orch_updates(state).await;
     Ok(GitCiFixResult {
         session_id,

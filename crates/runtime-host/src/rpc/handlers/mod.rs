@@ -102,6 +102,12 @@ pub(crate) fn router() -> (Router, Vec<String>) {
         IMPLICIT_CAPABILITY,
         |ctx, params| Box::pin(set_test_credential(ctx, params)),
     );
+    #[cfg(debug_assertions)]
+    router.register(
+        "debug/set_test_free_disk_bytes",
+        IMPLICIT_CAPABILITY,
+        |ctx, params| Box::pin(set_test_free_disk_bytes(ctx, params)),
+    );
 
     let capabilities = router.available_capabilities();
     debug_assert!(
@@ -224,6 +230,22 @@ async fn set_test_credential(ctx: Arc<HostContext>, params: Value) -> HandlerRes
             })
             .await;
     }
+    Ok(serde_json::json!({}))
+}
+
+/// Test seam (debug builds only): overrides the free-disk value probed before
+/// granting a worker slot (`bytes: null` restores real probing, PH10).
+#[cfg(debug_assertions)]
+async fn set_test_free_disk_bytes(_ctx: Arc<HostContext>, params: Value) -> HandlerResult {
+    #[derive(serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    struct SetFreeDiskParams {
+        #[serde(default)]
+        bytes: Option<u64>,
+    }
+
+    let params: SetFreeDiskParams = parse(params)?;
+    crate::orchestration::limits::set_test_free_disk_bytes(params.bytes);
     Ok(serde_json::json!({}))
 }
 

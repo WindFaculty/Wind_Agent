@@ -965,6 +965,10 @@ impl BackgroundExecutor {
                 None,
             )
         };
+        // Declared after `execution_guard` so it clears before the lock is
+        // released; shared runs block orchestration shared workers (PH10).
+        let _exclusive_holder = (run.isolation == RunIsolation::Shared)
+            .then(|| main_actor.acquire_exclusive_holder(format!("run:{}", run.id)));
         if !owns_claim_and_renew_task_lease(&state, &run, &token, company_attempt.as_ref()) {
             return None;
         }

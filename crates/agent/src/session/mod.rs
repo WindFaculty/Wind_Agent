@@ -479,6 +479,9 @@ pub struct Session {
     pub(crate) safety_blocks: AtomicU64,
     /// Background-run options (DES-G5-306); `None` for interactive sessions.
     background: Mutex<Option<crate::permission::BackgroundOptions>>,
+    /// Extra environment variables forwarded to commands started by this
+    /// session (e.g. `CARGO_TARGET_DIR` for orchestration workers, PH10).
+    command_env: Mutex<Vec<(String, String)>>,
     /// First background `NeedsApproval` verdict of the current turn.
     background_pending: Mutex<Option<windagent_protocol::v3::PendingApproval>>,
     /// Host-assembled company context (bounded reference data, never
@@ -606,6 +609,7 @@ impl Session {
             safety: Mutex::new(None),
             safety_blocks: AtomicU64::new(0),
             background: Mutex::new(None),
+            command_env: Mutex::new(Vec::new()),
             background_pending: Mutex::new(None),
             company_context: Mutex::new(None),
             usage_input_total: AtomicU64::new(0),
@@ -892,6 +896,7 @@ impl Session {
             safety: Mutex::new(None),
             safety_blocks: AtomicU64::new(0),
             background: Mutex::new(None),
+            command_env: Mutex::new(Vec::new()),
             background_pending: Mutex::new(None),
             company_context: Mutex::new(None),
             usage_input_total: AtomicU64::new(0),
@@ -1207,6 +1212,22 @@ impl Session {
     #[must_use]
     pub fn background_options(&self) -> Option<crate::permission::BackgroundOptions> {
         self.background.lock().ok().and_then(|slot| slot.clone())
+    }
+
+    /// Replaces the extra environment forwarded to commands started by this
+    /// session (applied after env scrub and before sandbox preparation).
+    pub fn set_command_env(&self, env: Vec<(String, String)>) {
+        if let Ok(mut slot) = self.command_env.lock() {
+            *slot = env;
+        }
+    }
+
+    #[must_use]
+    pub fn command_env(&self) -> Vec<(String, String)> {
+        self.command_env
+            .lock()
+            .map(|slot| slot.clone())
+            .unwrap_or_default()
     }
 
     #[must_use]

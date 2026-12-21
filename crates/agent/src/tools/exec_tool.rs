@@ -216,6 +216,7 @@ impl Tool for RunCommand {
             let cwd_display = cwd.to_string_lossy().into_owned();
             let command_line = params.command.clone();
             let mut spec = RunSpec::new(params.command, shell, cwd);
+            spec.extra_env = ctx.session.command_env();
             if !ctx.session.is_guest_mode() {
                 let mode = if shell == Shell::Bash {
                     if !ctx.bash_job_only_approved {

@@ -110,6 +110,9 @@ pub(crate) fn spawn_turn(
         // Final safety flush: emit any orchestration row changed during the
         // turn that its tool handler did not flush itself.
         crate::orchestration::events::flush_orch_updates(&state).await;
+        // PH10: an interactive turn ending may free the shared workspace lock
+        // for a pending shared worker.
+        state.on_parallel_slot_freed();
     });
 }
 

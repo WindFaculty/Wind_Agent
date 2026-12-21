@@ -1210,6 +1210,8 @@ async fn settings_update(ctx: Arc<HostContext>, params: Value) -> Result<Value, 
     if skills_changed {
         super::skills::notify_all_workspaces_skills_changed(state).await;
     }
+    // PH10: apply a new parallel cap / disk threshold right away.
+    state.on_parallel_slot_freed();
     to_value(SettingsUpdateResult {
         settings: params.settings,
     })

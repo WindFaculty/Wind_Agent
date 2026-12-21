@@ -157,6 +157,10 @@ async fn worker_abandon_inner(ctx: Arc<HostContext>, params: Value) -> Result<Va
     };
     let outcome = lifecycle::abandon_dispatch(state.scheduler.store(), &request, threshold, now)
         .map_err(lifecycle_error)?;
+    crate::orchestration::limits::cleanup_worker_target(
+        state.as_ref(),
+        params.dispatch_id.as_str(),
+    );
     state
         .orchestration_wake
         .notify_message(&outcome.result.status);
@@ -207,8 +211,7 @@ async fn worker_retry_inner(ctx: Arc<HostContext>, params: Value) -> Result<Valu
             .retry_of
             .as_ref()
             .and_then(|previous| state.orchestration_workers.parent_of(previous));
-        crate::orchestration::workers::launch(state, outcome.result.dispatch.id.clone(), parent)
-            .await;
+        crate::orchestration::workers::enqueue(state, outcome.result.dispatch.id.clone(), parent);
         state
             .orchestration_wake
             .notify_mailbox(&run_mailbox(&outcome.result.dispatch.run_id));

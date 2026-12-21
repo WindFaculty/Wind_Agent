@@ -25,9 +25,10 @@ use std::{
 };
 
 use windagent_protocol::v3::{
-    BACKGROUND_HEARTBEAT_SECONDS, BACKGROUND_LEASE_SECONDS, PendingApproval, RunDetail, RunId,
-    RunIsolation, RunState, RunsChangedNotification, Schedule, ScheduleId, ScheduleTrigger,
-    SchedulesChangedNotification, SessionId, WorkspaceId,
+    BACKGROUND_HEARTBEAT_SECONDS, BACKGROUND_LEASE_SECONDS, HostSettings, OrchDispatch,
+    OrchDispatchId, PendingApproval, RunDetail, RunId, RunIsolation, RunState,
+    RunsChangedNotification, Schedule, ScheduleId, ScheduleTrigger, SchedulesChangedNotification,
+    SessionId, WorkspaceId,
 };
 
 pub use store::{
@@ -263,6 +264,198 @@ fn is_catch_up(trigger: &ScheduleTrigger, fired_ms: i64, now_ms: i64) -> bool {
     }
 }
 
+/// Which queue owns a parallel slot (observability + tests).
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub enum SlotKey {
+    Run(RunId),
+    Worker(OrchDispatchId),
+}
+
+#[derive(Default)]
+struct SlotState {
+    cap: usize,
+    next_id: u64,
+    holders: HashMap<u64, Option<SlotKey>>,
+}
+
+/// Shared parallel-slot counter for background runs and orchestration workers
+/// (DES-ORCH-012): both queues draw from one cap (1..=6). A guard releases its
+/// slot on drop and notifies the host hook so the next queued item is pumped.
+pub struct ParallelSlots {
+    inner: Mutex<SlotState>,
+    on_release: Mutex<Option<Arc<dyn Fn() + Send + Sync>>>,
+}
+
+impl ParallelSlots {
+    #[must_use]
+    pub fn new() -> Arc<Self> {
+        Arc::new(Self {
+            inner: Mutex::new(SlotState {
+                cap: 6,
+                next_id: 1,
+                holders: HashMap::new(),
+            }),
+            on_release: Mutex::new(None),
+        })
+    }
+
+    /// Sets the effective cap, clamped to 1..=6. Lowering the cap never kills
+    /// running holders; it only stops granting new slots until usage drops.
+    pub fn set_cap(&self, cap: usize) {
+        let cap = cap.clamp(1, 6);
+        if let Ok(mut inner) = self.inner.lock() {
+            inner.cap = cap;
+        }
+    }
+
+    #[must_use]
+    pub fn cap(&self) -> usize {
+        self.inner.lock().map(|inner| inner.cap).unwrap_or(1)
+    }
+
+    #[must_use]
+    pub fn used(&self) -> usize {
+        self.inner
+            .lock()
+            .map(|inner| inner.holders.len())
+            .unwrap_or(0)
+    }
+
+    #[must_use]
+    pub fn available(&self) -> usize {
+        self.inner
+            .lock()
+            .map(|inner| inner.cap.saturating_sub(inner.holders.len()))
+            .unwrap_or(0)
+    }
+
+    /// Grants one slot when usage is below the cap.
+    #[must_use]
+    pub fn try_acquire(self: &Arc<Self>) -> Option<SlotGuard> {
+        let mut inner = self.inner.lock().ok()?;
+        if inner.holders.len() >= inner.cap {
+            return None;
+        }
+        let slot_id = inner.next_id;
+        inner.next_id = inner.next_id.wrapping_add(1).max(1);
+        inner.holders.insert(slot_id, None);
+        Some(SlotGuard {
+            slots: Arc::clone(self),
+            slot_id,
+            key: None,
+        })
+    }
+
+    /// Binds a key to an acquired guard (idempotent; the latest key wins).
+    pub fn bind(guard: &mut SlotGuard, key: SlotKey) {
+        guard.key = Some(key.clone());
+        if let Ok(mut inner) = guard.slots.inner.lock()
+            && let Some(slot) = inner.holders.get_mut(&guard.slot_id)
+        {
+            *slot = Some(key);
+        }
+    }
+
+    #[must_use]
+    pub fn contains(&self, key: &SlotKey) -> bool {
+        self.inner.lock().is_ok_and(|inner| {
+            inner
+                .holders
+                .values()
+                .any(|holder| holder.as_ref() == Some(key))
+        })
+    }
+
+    /// Installs the host hook invoked (outside the slot lock) whenever a bound
+    /// guard is dropped, i.e. when a slot is freed.
+    pub fn set_on_release(&self, hook: Arc<dyn Fn() + Send + Sync>) {
+        if let Ok(mut slot) = self.on_release.lock() {
+            *slot = Some(hook);
+        }
+    }
+}
+
+/// RAII slot guard: dropping it frees the slot (including panic/cancel paths).
+pub struct SlotGuard {
+    slots: Arc<ParallelSlots>,
+    slot_id: u64,
+    key: Option<SlotKey>,
+}
+
+impl SlotGuard {
+    #[must_use]
+    pub fn key(&self) -> Option<&SlotKey> {
+        self.key.as_ref()
+    }
+}
+
+impl Drop for SlotGuard {
+    fn drop(&mut self) {
+        if let Ok(mut inner) = self.slots.inner.lock() {
+            inner.holders.remove(&self.slot_id);
+        }
+        // Unbound guards (e.g. a claim that lost a race) free nothing, so they
+        // do not wake the pump.
+        if self.key.is_some()
+            && let Ok(hook) = self.slots.on_release.lock()
+            && let Some(hook) = hook.as_ref()
+        {
+            hook();
+        }
+    }
+}
+
+/// Effective shared parallel cap (DES-ORCH-012): the orchestration cap only
+/// applies while `orchestration.enabled`; otherwise the background cap rules.
+#[must_use]
+pub fn effective_parallel_cap(settings: &HostSettings) -> usize {
+    let background = settings
+        .background
+        .as_ref()
+        .map_or(6, |background| background.max_parallel_runs.get());
+    let cap = if settings.effective_orchestration_enabled() {
+        background.min(settings.effective_orchestration_max_parallel_workers())
+    } else {
+        background
+    };
+    usize::try_from(cap.clamp(1, 6)).unwrap_or(6)
+}
+
+/// Global FIFO ordering key across the two parallel queues: lower
+/// `enqueue_ms` first; equal timestamps put workers (rank 0) before background
+/// runs (rank 1); `seq` (dispatch/run id) makes the order total.
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
+pub struct ParallelKey {
+    pub enqueue_ms: i64,
+    pub kind_rank: u8,
+    pub seq: String,
+}
+
+#[must_use]
+pub fn worker_fifo_key(dispatch: &OrchDispatch) -> ParallelKey {
+    ParallelKey {
+        enqueue_ms: i64::try_from(dispatch.created_ms.get()).unwrap_or(i64::MAX),
+        kind_rank: 0,
+        seq: dispatch.id.as_str().to_string(),
+    }
+}
+
+#[must_use]
+pub fn run_fifo_key(run: &RunRow) -> ParallelKey {
+    ParallelKey {
+        enqueue_ms: run.queue_order_at_ms,
+        kind_rank: 1,
+        seq: run.id.as_str().to_string(),
+    }
+}
+
+/// True when a pending worker enqueued at `worker_ms` goes before a queued
+/// background run enqueued at `run_ms` (tie: worker first).
+#[must_use]
+pub fn fifo_worker_wins(worker_ms: i64, run_ms: i64) -> bool {
+    worker_ms <= run_ms
+}
+
 pub struct Scheduler {
     store: SchedulerStore,
     clock: Arc<dyn SchedulerClock>,
@@ -273,6 +466,7 @@ pub struct Scheduler {
     deadlines: Mutex<HashMap<RunId, (String, i64)>>,
     executor: RwLock<Option<Arc<dyn RunExecutor>>>,
     notifier: RwLock<Option<crate::rpc::Notifier>>,
+    slots: Arc<ParallelSlots>,
 }
 
 /// Removes the live entry when an executor task ends without settling
@@ -306,6 +500,7 @@ impl Scheduler {
             deadlines: Mutex::new(HashMap::new()),
             executor: RwLock::new(None),
             notifier: RwLock::new(None),
+            slots: ParallelSlots::new(),
         });
         let wall = scheduler.clock.wall_ms();
         let interrupted = scheduler.store.interrupt_running(wall)?;
@@ -335,6 +530,12 @@ impl Scheduler {
     /// Direct store access for the company service helpers (Phase 1).
     pub fn store(&self) -> &SchedulerStore {
         &self.store
+    }
+
+    /// Shared parallel-slot counter (background runs + orchestration workers).
+    #[must_use]
+    pub fn slots(&self) -> Arc<ParallelSlots> {
+        Arc::clone(&self.slots)
     }
 
     pub fn set_executor(&self, executor: Option<Arc<dyn RunExecutor>>) {
@@ -868,16 +1069,10 @@ impl Scheduler {
         max_parallel_runs: u64,
         workspace_busy: &(dyn Fn(&WorkspaceId) -> bool + Sync),
     ) -> Result<TickReport, SchedulerError> {
-        let mut report = TickReport::default();
+        let mut report = self.maintain(background_enabled, workspace_busy)?;
         if !background_enabled {
             return Ok(report);
         }
-        let wall = self.clock.wall_ms();
-        let mono = self.clock.mono_ms();
-        report.reclaimed = self.reclaim_expired(wall, mono)?;
-        let (materialized, skipped) = self.materialize_due(wall)?;
-        report.materialized = materialized;
-        report.skipped = skipped;
         if self.executor_slot().is_some() {
             let cap = max_parallel_runs.clamp(1, 6) as usize;
             while (self.store.count_runs_in_state(RunState::Running)? as usize) < cap {
@@ -885,10 +1080,49 @@ impl Scheduler {
                     break;
                 };
                 report.claimed.push(claimed.run.id.clone());
-                self.spawn_executor(claimed);
+                self.spawn_executor(claimed, None);
             }
         }
         Ok(report)
+    }
+
+    /// Reclaims expired attempts and materializes due schedules without
+    /// claiming runs. The host's parallel pump arbitrates slots globally
+    /// between background runs and orchestration workers (PH10).
+    pub fn maintain(
+        &self,
+        background_enabled: bool,
+        workspace_busy: &(dyn Fn(&WorkspaceId) -> bool + Sync),
+    ) -> Result<TickReport, SchedulerError> {
+        let mut report = TickReport::default();
+        if !background_enabled {
+            return Ok(report);
+        }
+        let _ = workspace_busy;
+        let wall = self.clock.wall_ms();
+        let mono = self.clock.mono_ms();
+        report.reclaimed = self.reclaim_expired(wall, mono)?;
+        let (materialized, skipped) = self.materialize_due(wall)?;
+        report.materialized = materialized;
+        report.skipped = skipped;
+        Ok(report)
+    }
+
+    /// Enqueue timestamp (`queue_order_at_ms`) of the eligible-oldest queued
+    /// run that `claim_next` would claim, or `None` when none is eligible.
+    pub fn next_eligible_enqueue_ms(
+        &self,
+        workspace_busy: &(dyn Fn(&WorkspaceId) -> bool + Sync),
+    ) -> Result<Option<i64>, SchedulerError> {
+        for candidate in self.store.eligible_queued()? {
+            if candidate.isolation == RunIsolation::Shared
+                && workspace_busy(&candidate.workspace_id)
+            {
+                continue;
+            }
+            return Ok(Some(candidate.queue_order_at_ms));
+        }
+        Ok(None)
     }
 
     fn reclaim_expired(&self, wall: i64, mono: i64) -> Result<Vec<RunId>, SchedulerError> {
@@ -1013,13 +1247,21 @@ impl Scheduler {
         Ok(None)
     }
 
-    fn spawn_executor(self: &Arc<Self>, claimed: ClaimedRun) {
+    pub(crate) fn spawn_executor(
+        self: &Arc<Self>,
+        claimed: ClaimedRun,
+        slot_guard: Option<SlotGuard>,
+    ) {
         let token = claimed.claim_token.clone();
         let run_id = claimed.run.id.clone();
         let schedule_id = claimed.run.schedule_id.clone();
         let attempt = claimed.run.attempt;
         let scheduler = Arc::clone(self);
         tokio::spawn(async move {
+            // Held until the attempt task ends (all settle paths, including
+            // needs_approval and panics); dropping a bound guard frees the slot
+            // and wakes the host parallel pump.
+            let _slot_guard = slot_guard;
             // Guard first (claim_next already inserted the live entry):
             // any panic or early return below drops it, so the attempt
             // becomes reclaimable instead of stranding claimed-but-
@@ -2150,12 +2392,160 @@ mod tests {
         let run_id = claimed.run.id.clone();
         assert_eq!(claimed.run.attempt, 1);
         // Executor slot is empty at spawn time.
-        scheduler.spawn_executor(claimed);
+        scheduler.spawn_executor(claimed, None);
         assert_eq!(
             wait_for_state(&scheduler, &run_id, RunState::Queued).await,
             RunState::Queued,
             "claim without executor rolls back instead of stranding running"
         );
         assert_eq!(scheduler.run_row(&run_id).unwrap().attempt, 1);
+    }
+
+    #[test]
+    fn parallel_slots_cap_bind_release_and_release_hook() {
+        use std::sync::atomic::Ordering;
+        let slots = ParallelSlots::new();
+        let released = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let counter = Arc::clone(&released);
+        slots.set_on_release(Arc::new(move || {
+            counter.fetch_add(1, Ordering::SeqCst);
+        }));
+        slots.set_cap(2);
+        assert_eq!(slots.available(), 2);
+        let mut first = slots.try_acquire().expect("slot 1");
+        ParallelSlots::bind(&mut first, SlotKey::Run(RunId::from("run-1")));
+        assert!(slots.contains(&SlotKey::Run(RunId::from("run-1"))));
+        let mut second = slots.try_acquire().expect("slot 2");
+        ParallelSlots::bind(
+            &mut second,
+            SlotKey::Worker(windagent_protocol::v3::OrchDispatchId::from("disp_1")),
+        );
+        assert_eq!(slots.available(), 0);
+        assert_eq!(slots.used(), 2);
+        assert!(slots.try_acquire().is_none());
+        drop(first);
+        assert_eq!(slots.available(), 1);
+        assert_eq!(released.load(Ordering::SeqCst), 1);
+        // Lowering the cap never kills holders; it only stops new grants.
+        slots.set_cap(1);
+        assert_eq!(slots.used(), 1);
+        assert_eq!(slots.available(), 0);
+        assert!(slots.try_acquire().is_none());
+        drop(second);
+        assert_eq!(released.load(Ordering::SeqCst), 2);
+        assert_eq!(slots.available(), 1);
+        // Unbound guards free the slot without waking the pump hook.
+        let unbound = slots.try_acquire().expect("slot");
+        drop(unbound);
+        assert_eq!(released.load(Ordering::SeqCst), 2);
+        // Cap is clamped to 1..=6.
+        slots.set_cap(0);
+        assert_eq!(slots.cap(), 1);
+        slots.set_cap(99);
+        assert_eq!(slots.cap(), 6);
+    }
+
+    #[test]
+    fn effective_parallel_cap_applies_orchestration_cap_only_when_enabled() {
+        let mut settings = crate::state::default_settings();
+        settings.background = Some(windagent_protocol::v3::BackgroundSettings {
+            max_parallel_runs: V3SafeU64::new(4),
+            ..Default::default()
+        });
+        assert_eq!(effective_parallel_cap(&settings), 4);
+        settings.orchestration = Some(windagent_protocol::v3::OrchestrationSettings {
+            enabled: false,
+            max_parallel_workers: V3SafeU64::new(2),
+            ..Default::default()
+        });
+        assert_eq!(
+            effective_parallel_cap(&settings),
+            4,
+            "disabled: background only"
+        );
+        settings.orchestration = Some(windagent_protocol::v3::OrchestrationSettings {
+            enabled: true,
+            max_parallel_workers: V3SafeU64::new(2),
+            ..Default::default()
+        });
+        assert_eq!(effective_parallel_cap(&settings), 2, "min of both caps");
+        settings.orchestration = Some(windagent_protocol::v3::OrchestrationSettings {
+            enabled: true,
+            max_parallel_workers: V3SafeU64::new(6),
+            ..Default::default()
+        });
+        settings.background = Some(windagent_protocol::v3::BackgroundSettings {
+            max_parallel_runs: V3SafeU64::new(6),
+            ..Default::default()
+        });
+        assert_eq!(effective_parallel_cap(&settings), 6);
+        settings.orchestration = Some(windagent_protocol::v3::OrchestrationSettings {
+            enabled: true,
+            max_parallel_workers: V3SafeU64::new(6),
+            ..Default::default()
+        });
+        settings.background = None;
+        assert_eq!(
+            effective_parallel_cap(&settings),
+            6,
+            "default background cap"
+        );
+    }
+
+    #[test]
+    fn global_fifo_orders_by_enqueue_time_and_puts_worker_first_on_tie() {
+        assert!(fifo_worker_wins(1_000, 2_000), "earlier worker wins");
+        assert!(!fifo_worker_wins(2_000, 1_000), "earlier run wins");
+        assert!(fifo_worker_wins(1_500, 1_500), "tie: worker first");
+        let run_key = ParallelKey {
+            enqueue_ms: 1_500,
+            kind_rank: 1,
+            seq: "run-1".to_string(),
+        };
+        let worker_key = ParallelKey {
+            enqueue_ms: 1_500,
+            kind_rank: 0,
+            seq: "disp_1".to_string(),
+        };
+        assert!(worker_key < run_key);
+        let earlier_run = ParallelKey {
+            enqueue_ms: 1_499,
+            kind_rank: 1,
+            seq: "run-9".to_string(),
+        };
+        assert!(earlier_run < worker_key);
+    }
+
+    #[test]
+    fn next_eligible_enqueue_ms_matches_claim_next_and_skips_busy_shared() {
+        let (scheduler, clock, _dir, _path) = harness(T0);
+        let mut shared = schedule_input("shared", "ws-1", 60);
+        shared.isolation = RunIsolation::Shared;
+        scheduler.upsert_schedule(shared).unwrap();
+        clock.advance_wall(60_000);
+        scheduler.tick(true, 6, &|_| false).unwrap(); // materialize queued (no executor)
+        let runs = runs_of(&scheduler);
+        assert_eq!(runs.len(), 1);
+        assert_eq!(runs[0].state, RunState::Queued);
+        let expected = runs[0].queue_order_at_ms;
+        assert_eq!(
+            scheduler.next_eligible_enqueue_ms(&|_| false).unwrap(),
+            Some(expected)
+        );
+        assert_eq!(
+            scheduler
+                .next_eligible_enqueue_ms(&|workspace| workspace.as_str() == "ws-1")
+                .unwrap(),
+            None,
+            "busy shared workspace is skipped"
+        );
+        assert!(
+            scheduler
+                .claim_next(&|workspace| workspace.as_str() == "ws-1")
+                .unwrap()
+                .is_none()
+        );
+        let claimed = scheduler.claim_next(&|_| false).unwrap().expect("claim");
+        assert_eq!(claimed.run.queue_order_at_ms, expected);
     }
 }

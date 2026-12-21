@@ -99,6 +99,10 @@ pub struct RunSpec {
     /// Job Object memory limit (SEC-G3-006 default is 4 GiB).
     pub job_memory_limit_bytes: u64,
     pub sandbox: Option<SandboxSpec>,
+    /// Extra environment variables applied after the scrubbed environment and
+    /// before sandbox preparation (e.g. `CARGO_TARGET_DIR` for orchestration
+    /// workers, PH10).
+    pub extra_env: Vec<(String, String)>,
 }
 
 impl RunSpec {
@@ -112,6 +116,7 @@ impl RunSpec {
             env_scrub: true,
             job_memory_limit_bytes: JOB_MEMORY_LIMIT_BYTES,
             sandbox: None,
+            extra_env: Vec::new(),
         }
     }
 }
@@ -462,11 +467,7 @@ pub async fn run_command(
 ) -> Result<CommandResult, ExecError> {
     let (program, flavor) = resolve_shell(spec.shell)?;
     let command = command_spec(&spec, program);
-    let mut environment = if spec.env_scrub {
-        Some(scrubbed_environment())
-    } else {
-        None
-    };
+    let mut environment = environment_for_spec(&spec);
     let limits = JobLimits {
         kill_on_close: true,
         active_process_limit: Some(ACTIVE_PROCESS_LIMIT),
@@ -650,6 +651,32 @@ fn set_environment(
 ) {
     environment.retain(|(key, _)| !key.to_string_lossy().eq_ignore_ascii_case(name));
     environment.push((name.into(), value.as_os_str().to_os_string()));
+}
+
+fn set_environment_os(
+    environment: &mut Vec<(std::ffi::OsString, std::ffi::OsString)>,
+    name: &str,
+    value: &str,
+) {
+    environment.retain(|(key, _)| !key.to_string_lossy().eq_ignore_ascii_case(name));
+    environment.push((name.into(), value.into()));
+}
+
+/// Builds the child environment for a [`RunSpec`]: scrubbed (or inherited when
+/// `env_scrub == false`) plus `extra_env` overrides applied last.
+fn environment_for_spec(spec: &RunSpec) -> Option<Vec<(std::ffi::OsString, std::ffi::OsString)>> {
+    let mut environment = if spec.env_scrub {
+        Some(scrubbed_environment())
+    } else {
+        None
+    };
+    if !spec.extra_env.is_empty() {
+        let env = environment.get_or_insert_with(|| std::env::vars_os().collect());
+        for (name, value) in &spec.extra_env {
+            set_environment_os(env, name, value);
+        }
+    }
+    environment
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -993,5 +1020,53 @@ mod tests {
             })
             .expect("job_only mode succeeds");
         assert!(matches!(job_only, SandboxExecution::JobOnly { note: None }));
+    }
+
+    fn env_value(env: &[(OsString, OsString)], name: &str) -> Option<String> {
+        env.iter()
+            .find(|(key, _)| key.to_string_lossy().eq_ignore_ascii_case(name))
+            .map(|(_, value)| value.to_string_lossy().into_owned())
+    }
+
+    #[test]
+    fn extra_env_overrides_scrubbed_and_inherited_environments() {
+        let mut spec = RunSpec::new("echo hi", Shell::Pwsh, ".");
+        spec.env_scrub = false;
+        assert!(
+            environment_for_spec(&spec).is_none(),
+            "scrub=false, no extra env inherits the parent environment"
+        );
+        spec.extra_env = vec![("CARGO_TARGET_DIR".to_string(), "C:/t".to_string())];
+        let inherited = environment_for_spec(&spec).expect("env present when extra_env is set");
+        assert_eq!(
+            env_value(&inherited, "CARGO_TARGET_DIR").as_deref(),
+            Some("C:/t")
+        );
+        spec.env_scrub = true;
+        let scrubbed = environment_for_spec(&spec).expect("scrubbed env");
+        assert_eq!(
+            env_value(&scrubbed, "CARGO_TARGET_DIR").as_deref(),
+            Some("C:/t")
+        );
+        // Overriding is case-insensitive and keeps a single entry.
+        spec.extra_env = vec![
+            ("cargo_target_dir".to_string(), "C:/first".to_string()),
+            ("CARGO_TARGET_DIR".to_string(), "C:/second".to_string()),
+        ];
+        let overridden = environment_for_spec(&spec).expect("scrubbed env");
+        let matches = overridden
+            .iter()
+            .filter(|(key, _)| {
+                key.to_string_lossy()
+                    .eq_ignore_ascii_case("CARGO_TARGET_DIR")
+            })
+            .count();
+        assert_eq!(matches, 1);
+        assert_eq!(
+            env_value(&overridden, "CARGO_TARGET_DIR").as_deref(),
+            Some("C:/second")
+        );
+        // Other scrubbed variables are still present.
+        assert!(env_value(&overridden, "PATH").is_some());
     }
 }

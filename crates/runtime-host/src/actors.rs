@@ -88,7 +88,26 @@ pub struct WorkspaceActor {
     active_turns: Mutex<Vec<(TurnId, tokio::sync::OwnedRwLockReadGuard<()>)>>,
     /// Shared by interactive turns, background execution, and rollback.
     pub(crate) execution_lock: Arc<tokio::sync::RwLock<()>>,
+    /// Owner (`run:<id>` or `worker:<dispatch_id>`) currently holding the
+    /// exclusive workspace lock for a shared-isolation execution (PH10).
+    exclusive_holder: Mutex<Option<String>>,
     forwarder: Mutex<Option<JoinHandle<()>>>,
+}
+
+/// Clears the workspace `exclusive_holder` flag on drop.
+pub struct ExclusiveHolderGuard {
+    actor: Arc<WorkspaceActor>,
+    owner: String,
+}
+
+impl Drop for ExclusiveHolderGuard {
+    fn drop(&mut self) {
+        if let Ok(mut holder) = self.actor.exclusive_holder.lock()
+            && holder.as_deref() == Some(self.owner.as_str())
+        {
+            *holder = None;
+        }
+    }
 }
 
 impl WorkspaceActor {
@@ -160,6 +179,7 @@ impl WorkspaceActor {
             send_order: tokio::sync::Mutex::new(()),
             active_turns: Mutex::new(Vec::new()),
             execution_lock: Arc::new(tokio::sync::RwLock::new(())),
+            exclusive_holder: Mutex::new(None),
             forwarder: Mutex::new(None),
         });
         actor.start_forwarder();
@@ -259,6 +279,33 @@ impl WorkspaceActor {
             .lock()
             .ok()
             .and_then(|active| active.first().map(|(turn, _)| turn.clone()))
+    }
+
+    /// True when the workspace cannot accept a shared-isolation execution: an
+    /// interactive turn is running or a background run/worker holds the
+    /// exclusive workspace lock (PH10).
+    #[must_use]
+    pub fn busy_for_shared(&self) -> bool {
+        self.busy_turn().is_some()
+            || self
+                .exclusive_holder
+                .lock()
+                .map(|holder| holder.is_some())
+                .unwrap_or(false)
+    }
+
+    /// Marks this workspace as exclusively held by `owner` until the returned
+    /// guard drops (or the holder is replaced). Callers must hold the write
+    /// side of [`Self::execution_lock`] for the same lifetime.
+    #[must_use]
+    pub fn acquire_exclusive_holder(self: &Arc<Self>, owner: String) -> ExclusiveHolderGuard {
+        if let Ok(mut holder) = self.exclusive_holder.lock() {
+            *holder = Some(owner.clone());
+        }
+        ExclusiveHolderGuard {
+            actor: Arc::clone(self),
+            owner,
+        }
     }
 
     fn start_forwarder(self: &Arc<Self>) {
