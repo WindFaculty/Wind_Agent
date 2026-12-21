@@ -30,6 +30,7 @@ pub mod read;
 pub mod registry;
 pub mod repomap;
 pub mod review;
+pub mod review_notes;
 pub mod search;
 pub mod snapshot;
 pub mod watcher;

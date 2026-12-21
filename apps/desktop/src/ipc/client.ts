@@ -48,6 +48,16 @@ import type {
   ChangesetListResult,
   ChangesetReviewParams,
   ChangesetReviewResult,
+  ReviewNoteAddParams,
+  ReviewNoteAddResult,
+  ReviewNoteDeleteParams,
+  ReviewNoteDeleteResult,
+  ReviewNoteListParams,
+  ReviewNoteListResult,
+  ReviewNoteResolveParams,
+  ReviewNoteResolveResult,
+  ReviewNoteUpdateParams,
+  ReviewNoteUpdateResult,
   CheckpointDiffParams,
   CheckpointDiffResult,
   CheckpointListParams,
@@ -504,6 +514,11 @@ export interface MethodTypes {
   "changeset/list": { params: ChangesetListParams; result: ChangesetListResult };
   "changeset/get": { params: ChangesetGetParams; result: ChangesetGetResult };
   "changeset/review": { params: ChangesetReviewParams; result: ChangesetReviewResult };
+  "review/note.add": { params: ReviewNoteAddParams; result: ReviewNoteAddResult };
+  "review/note.update": { params: ReviewNoteUpdateParams; result: ReviewNoteUpdateResult };
+  "review/note.resolve": { params: ReviewNoteResolveParams; result: ReviewNoteResolveResult };
+  "review/note.delete": { params: ReviewNoteDeleteParams; result: ReviewNoteDeleteResult };
+  "review/note.list": { params: ReviewNoteListParams; result: ReviewNoteListResult };
   "models/list": { params: ModelsListParams; result: ModelsListResult };
   "models/refresh": { params: ModelsRefreshParams; result: ModelsRefreshResult };
   "providers/list": { params: ProvidersListParams; result: ProvidersListResult };

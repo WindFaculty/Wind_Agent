@@ -14,7 +14,8 @@ use std::time::Duration;
 
 use rusqlite::{Connection, OpenFlags, OptionalExtension, params};
 use windagent_protocol::v3::{
-    ChangeSetId, ChangeSource, ItemId, SessionId, StorageMode, TurnId, UsageGroupBy, WorkspaceId,
+    ChangeSetId, ChangeSource, ItemId, ReviewNote, ReviewNoteId, ReviewNoteSide, SessionId,
+    StorageMode, TurnId, UsageGroupBy, WorkspaceId,
 };
 
 use crate::eventlog::{
@@ -23,7 +24,7 @@ use crate::eventlog::{
 use crate::{Result, StoreError};
 
 /// Index schema version stored in `PRAGMA user_version`.
-pub const SCHEMA_VERSION: u32 = 3;
+pub const SCHEMA_VERSION: u32 = 4;
 /// Checkpoint the WAL after this long without writes.
 pub const IDLE_CHECKPOINT: Duration = Duration::from_secs(60);
 
@@ -116,6 +117,29 @@ CREATE TABLE IF NOT EXISTS changeset_files (
     removed INTEGER NOT NULL DEFAULT 0,
     review_state TEXT NOT NULL,
     PRIMARY KEY (changeset_id, path)
+);
+
+CREATE TABLE IF NOT EXISTS review_notes (
+    id TEXT PRIMARY KEY,
+    changeset_id TEXT NOT NULL,
+    path TEXT NOT NULL,
+    start_line INTEGER NOT NULL,
+    end_line INTEGER NOT NULL,
+    side TEXT NOT NULL,
+    body TEXT NOT NULL,
+    resolved INTEGER NOT NULL,
+    created_ms INTEGER NOT NULL,
+    updated_ms INTEGER NOT NULL,
+    anchor_json TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS review_notes_changeset ON review_notes(changeset_id);
+
+CREATE TABLE IF NOT EXISTS review_note_receipts (
+    method TEXT NOT NULL,
+    request_id TEXT NOT NULL,
+    payload_hash TEXT NOT NULL,
+    result_json TEXT NOT NULL,
+    PRIMARY KEY (method, request_id)
 );
 
 CREATE TABLE IF NOT EXISTS model_calls (
@@ -264,6 +288,39 @@ pub struct ChangeSetFileRow {
     pub added: u64,
     pub removed: u64,
     pub review_state: String,
+}
+
+/// One stored idempotency receipt for a review-note action RPC.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ReviewNoteReceiptRow {
+    pub method: String,
+    pub request_id: String,
+    pub payload_hash: String,
+    pub result_json: String,
+}
+
+fn review_note_from_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<ReviewNote> {
+    let side: String = row.get(5)?;
+    let anchor_json: String = row.get(10)?;
+    let anchor = serde_json::from_str(&anchor_json).map_err(|error| {
+        rusqlite::Error::FromSqlConversionFailure(10, rusqlite::types::Type::Text, Box::new(error))
+    })?;
+    Ok(ReviewNote {
+        id: ReviewNoteId::from(row.get::<_, String>(0)?),
+        changeset_id: ChangeSetId::from(row.get::<_, String>(1)?),
+        path: row.get(2)?,
+        start_line: windagent_protocol::v3::SafeU64::new(row.get::<_, i64>(3)?.max(0) as u64),
+        end_line: windagent_protocol::v3::SafeU64::new(row.get::<_, i64>(4)?.max(0) as u64),
+        side: match side.as_str() {
+            "old" => ReviewNoteSide::Old,
+            _ => ReviewNoteSide::New,
+        },
+        body: row.get(6)?,
+        resolved: row.get::<_, i64>(7)? != 0,
+        created_ms: windagent_protocol::v3::SafeU64::new(row.get::<_, i64>(8)?.max(0) as u64),
+        updated_ms: windagent_protocol::v3::SafeU64::new(row.get::<_, i64>(9)?.max(0) as u64),
+        anchor,
+    })
 }
 
 enum WriterCommand {
@@ -664,6 +721,52 @@ fn apply_record(conn: &Connection, log_path: &Path, record: &EventRecord) -> Res
                 )?;
             }
         }
+        StoredEvent::ReviewNote(payload) => {
+            if payload.deleted {
+                conn.execute(
+                    "DELETE FROM review_notes WHERE id = ?1",
+                    params![payload.note.id.as_str()],
+                )?;
+            } else {
+                let side = match payload.note.side {
+                    ReviewNoteSide::New => "new",
+                    ReviewNoteSide::Old => "old",
+                };
+                let anchor_json = serde_json::to_string(&payload.note.anchor)?;
+                conn.execute(
+                    "INSERT OR REPLACE INTO review_notes \
+                     (id, changeset_id, path, start_line, end_line, side, body, resolved, \
+                      created_ms, updated_ms, anchor_json) \
+                     VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)",
+                    params![
+                        payload.note.id.as_str(),
+                        payload.note.changeset_id.as_str(),
+                        payload.note.path,
+                        to_i64(payload.note.start_line.get(), "review note start_line")?,
+                        to_i64(payload.note.end_line.get(), "review note end_line")?,
+                        side,
+                        payload.note.body,
+                        i64::from(payload.note.resolved),
+                        to_i64(payload.note.created_ms.get(), "review note created_ms")?,
+                        to_i64(payload.note.updated_ms.get(), "review note updated_ms")?,
+                        anchor_json,
+                    ],
+                )?;
+            }
+            if let Some(receipt) = &payload.receipt {
+                conn.execute(
+                    "INSERT OR REPLACE INTO review_note_receipts \
+                     (method, request_id, payload_hash, result_json) \
+                     VALUES (?1, ?2, ?3, ?4)",
+                    params![
+                        receipt.method,
+                        receipt.request_id,
+                        receipt.payload_hash,
+                        receipt.result_json,
+                    ],
+                )?;
+            }
+        }
         StoredEvent::ModelCallFinished(payload) => {
             conn.execute(
                 "INSERT OR IGNORE INTO model_calls \
@@ -832,6 +935,11 @@ fn delete_session_rows(conn: &Connection, session_id: &SessionId) -> Result<Opti
             |row| row.get(0),
         )
         .optional()?;
+    conn.execute(
+        "DELETE FROM review_notes WHERE changeset_id IN \
+         (SELECT id FROM changesets WHERE session_id = ?1)",
+        [session_id.as_str()],
+    )?;
     conn.execute(
         "DELETE FROM changeset_files WHERE changeset_id IN \
          (SELECT id FROM changesets WHERE session_id = ?1)",
@@ -1132,6 +1240,53 @@ impl IndexReader {
             })
         })?;
         collect(rows)
+    }
+
+    pub fn review_notes(&self, changeset_id: &ChangeSetId) -> Result<Vec<ReviewNote>> {
+        let mut statement = self.conn.prepare(
+            "SELECT id, changeset_id, path, start_line, end_line, side, body, resolved, \
+             created_ms, updated_ms, anchor_json \
+             FROM review_notes WHERE changeset_id = ?1 \
+             ORDER BY path, start_line, end_line, id",
+        )?;
+        let rows = statement.query_map([changeset_id.as_str()], review_note_from_row)?;
+        collect(rows)
+    }
+
+    pub fn review_note(&self, id: &ReviewNoteId) -> Result<Option<ReviewNote>> {
+        Ok(self
+            .conn
+            .query_row(
+                "SELECT id, changeset_id, path, start_line, end_line, side, body, resolved, \
+                 created_ms, updated_ms, anchor_json \
+                 FROM review_notes WHERE id = ?1",
+                [id.as_str()],
+                review_note_from_row,
+            )
+            .optional()?)
+    }
+
+    pub fn review_note_receipt(
+        &self,
+        method: &str,
+        request_id: &str,
+    ) -> Result<Option<ReviewNoteReceiptRow>> {
+        Ok(self
+            .conn
+            .query_row(
+                "SELECT method, request_id, payload_hash, result_json \
+                 FROM review_note_receipts WHERE method = ?1 AND request_id = ?2",
+                params![method, request_id],
+                |row| {
+                    Ok(ReviewNoteReceiptRow {
+                        method: row.get(0)?,
+                        request_id: row.get(1)?,
+                        payload_hash: row.get(2)?,
+                        result_json: row.get(3)?,
+                    })
+                },
+            )
+            .optional()?)
     }
 
     pub fn usage_summary(

@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { type ReactNode, useEffect, useRef, useState } from "react";
 import type { ChangeSetFile, Hunk, ReviewConflict } from "../../generated/protocol";
 import { vi } from "../../i18n/vi";
 import { activeHost } from "../../state/runtime";
@@ -18,6 +18,7 @@ interface FileDiffProps {
   onRevertFile(): void;
   onKeepHunk(hunk: Hunk): void;
   onRevertHunk(hunk: Hunk): void;
+  notes?: ReactNode;
 }
 
 interface DiffContents {
@@ -36,6 +37,7 @@ export function FileDiff({
   onRevertFile,
   onKeepHunk,
   onRevertHunk,
+  notes,
 }: FileDiffProps) {
   const hostRef = useRef<HTMLDivElement>(null);
   const [contents, setContents] = useState<DiffContents | null>(null);
@@ -224,6 +226,7 @@ export function FileDiff({
           })}
         </div>
       ) : null}
+      {notes}
     </section>
   );
 }

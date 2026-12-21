@@ -27,6 +27,7 @@ pub mod models;
 pub mod notification;
 pub mod orch;
 pub mod permission;
+pub mod review;
 pub mod session;
 pub mod settings;
 pub mod skills;
@@ -56,6 +57,7 @@ pub use models::*;
 pub use notification::*;
 pub use orch::*;
 pub use permission::*;
+pub use review::*;
 pub use session::*;
 pub use settings::*;
 pub use skills::*;
@@ -135,6 +137,16 @@ pub enum ClientMethod {
     ChangesetGet,
     #[serde(rename = "changeset/review")]
     ChangesetReview,
+    #[serde(rename = "review/note.add")]
+    ReviewNoteAdd,
+    #[serde(rename = "review/note.update")]
+    ReviewNoteUpdate,
+    #[serde(rename = "review/note.resolve")]
+    ReviewNoteResolve,
+    #[serde(rename = "review/note.delete")]
+    ReviewNoteDelete,
+    #[serde(rename = "review/note.list")]
+    ReviewNoteList,
     #[serde(rename = "models/list")]
     ModelsList,
     #[serde(rename = "models/refresh")]
@@ -460,6 +472,11 @@ impl ClientMethod {
             Self::ChangesetList => CHANGESET_LIST,
             Self::ChangesetGet => CHANGESET_GET,
             Self::ChangesetReview => CHANGESET_REVIEW,
+            Self::ReviewNoteAdd => REVIEW_NOTE_ADD,
+            Self::ReviewNoteUpdate => REVIEW_NOTE_UPDATE,
+            Self::ReviewNoteResolve => REVIEW_NOTE_RESOLVE,
+            Self::ReviewNoteDelete => REVIEW_NOTE_DELETE,
+            Self::ReviewNoteList => REVIEW_NOTE_LIST,
             Self::ModelsList => MODELS_LIST,
             Self::ModelsRefresh => MODELS_REFRESH,
             Self::ProvidersList => PROVIDERS_LIST,
@@ -649,7 +666,12 @@ pub const fn capability_for(method: ClientMethod) -> &'static str {
         ClientMethod::PermissionRespond => "permission",
         ClientMethod::ChangesetList
         | ClientMethod::ChangesetGet
-        | ClientMethod::ChangesetReview => "changeset",
+        | ClientMethod::ChangesetReview
+        | ClientMethod::ReviewNoteAdd
+        | ClientMethod::ReviewNoteUpdate
+        | ClientMethod::ReviewNoteResolve
+        | ClientMethod::ReviewNoteDelete
+        | ClientMethod::ReviewNoteList => "changeset",
         ClientMethod::ModelsList
         | ClientMethod::ModelsRefresh
         | ClientMethod::ProvidersList
@@ -834,6 +856,11 @@ mod tests {
             ClientMethod::ChangesetList,
             ClientMethod::ChangesetGet,
             ClientMethod::ChangesetReview,
+            ClientMethod::ReviewNoteAdd,
+            ClientMethod::ReviewNoteUpdate,
+            ClientMethod::ReviewNoteResolve,
+            ClientMethod::ReviewNoteDelete,
+            ClientMethod::ReviewNoteList,
             ClientMethod::ModelsList,
             ClientMethod::ModelsRefresh,
             ClientMethod::ProvidersList,
@@ -993,6 +1020,6 @@ mod tests {
                 method.as_str()
             );
         }
-        assert_eq!(names.len(), 176);
+        assert_eq!(names.len(), 181);
     }
 }

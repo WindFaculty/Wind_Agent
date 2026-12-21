@@ -1153,3 +1153,131 @@ fn shutdown_with_a_running_turn_finishes_within_deadline() {
     let _ = restarted.request("session/cancel", json!({ "session_id": session_id }));
     assert_eq!(restarted.shutdown().code(), Some(0));
 }
+
+#[test]
+fn review_notes_add_list_resolve_update_delete_and_survive_restart() {
+    let original = "one\ntwo\nthree\nfour\n";
+    let patch = "*** Begin Patch\n*** Update File: note.txt\n@@\n-one\n+ONE\n*** End Patch\n";
+    let mock = MockProvider::start(vec![
+        MockStep::ToolCalls(vec![
+            tool("read_file", json!({ "path": "note.txt" })),
+            tool("apply_patch", json!({ "patch": patch })),
+        ]),
+        MockStep::Text("Xong.".to_string()),
+    ]);
+    let profile = ProfileFixture::new();
+    profile.write_catalog(&[("mock".to_string(), mock.port)]);
+    let workspace = WorkspaceFixture::new(&[("note.txt", original)]);
+    let mut host = HostProcess::spawn(&profile);
+    host.initialize();
+    let workspace_id = host.open_workspace(workspace.path());
+    let session_id = host.new_session(&workspace_id, "mock");
+    let cred = host.request(
+        "debug/set_test_credential",
+        json!({ "provider_id": "mock", "value": "wa-review-note-key-123456" }),
+    );
+    assert!(cred.get("error").is_none(), "{cred}");
+    // The loopback fixture has no price metadata. Opt in only in this test profile.
+    let mut settings = host.request("settings/get", json!({}))["result"]["settings"].clone();
+    settings["enabled_paid_models"] = json!([{ "provider_id": "mock", "model_id": "mock" }]);
+    let saved = host.request("settings/update", json!({ "settings": settings }));
+    assert!(saved.get("error").is_none(), "{saved}");
+    host.prompt(&session_id, "Sửa note.txt.");
+    host.wait_for_turn_completed(&session_id, Duration::from_secs(60));
+    let list = host.request("changeset/list", json!({ "workspace_id": workspace_id }));
+    let changeset_id = list["result"]["changesets"][0]["changeset_id"]
+        .as_str()
+        .expect("changeset id")
+        .to_string();
+
+    let add_body = json!({
+        "changeset_id": changeset_id,
+        "path": "note.txt",
+        "start_line": 2,
+        "end_line": 2,
+        "side": "new",
+        "body": "Giải thích dòng hai.",
+        "request_id": "req-add-1"
+    });
+    let added = host.request("review/note.add", add_body.clone());
+    assert!(added.get("error").is_none(), "{added}");
+    let note_id = added["result"]["note"]["id"]
+        .as_str()
+        .expect("note id")
+        .to_string();
+    assert!(note_id.starts_with("note_"), "{note_id}");
+    assert_eq!(added["result"]["note"]["anchor"]["line_text"], "two");
+    assert_eq!(added["result"]["note"]["anchor"]["outdated"], false);
+    assert_eq!(added["result"]["note"]["resolved"], false);
+
+    // Same request_id + same payload replays the stored receipt.
+    let replay = host.request("review/note.add", add_body);
+    assert_eq!(
+        replay["result"]["note"]["id"].as_str(),
+        Some(note_id.as_str()),
+        "{replay}"
+    );
+    // Same request_id + different payload is a conflict.
+    let conflict = host.request(
+        "review/note.add",
+        json!({
+            "changeset_id": changeset_id,
+            "path": "note.txt",
+            "start_line": 2,
+            "end_line": 2,
+            "side": "new",
+            "body": "Nội dung khác.",
+            "request_id": "req-add-1"
+        }),
+    );
+    assert_eq!(error_code(&conflict), "request_conflict", "{conflict}");
+
+    let listed = host.request("review/note.list", json!({ "changeset_id": changeset_id }));
+    let notes = listed["result"]["notes"].as_array().expect("notes");
+    assert_eq!(notes.len(), 1, "{listed}");
+    assert_eq!(notes[0]["id"].as_str(), Some(note_id.as_str()));
+    assert_eq!(notes[0]["start_line"], 2);
+
+    let updated = host.request(
+        "review/note.update",
+        json!({ "note_id": note_id, "body": "Nội dung mới.", "request_id": "req-upd-1" }),
+    );
+    assert_eq!(
+        updated["result"]["note"]["body"], "Nội dung mới.",
+        "{updated}"
+    );
+
+    let resolved = host.request(
+        "review/note.resolve",
+        json!({ "note_id": note_id, "resolved": true, "request_id": "req-res-1" }),
+    );
+    assert_eq!(resolved["result"]["note"]["resolved"], true, "{resolved}");
+    let listed = host.request("review/note.list", json!({ "changeset_id": changeset_id }));
+    assert_eq!(listed["result"]["notes"][0]["resolved"], true, "{listed}");
+    assert_eq!(host.shutdown().code(), Some(0));
+
+    let mut restarted = HostProcess::spawn(&profile);
+    restarted.initialize();
+    restarted.open_workspace(workspace.path());
+    let listed = restarted.request("review/note.list", json!({ "changeset_id": changeset_id }));
+    let notes = listed["result"]["notes"]
+        .as_array()
+        .expect("notes after restart");
+    assert_eq!(notes.len(), 1, "{listed}");
+    assert_eq!(notes[0]["body"], "Nội dung mới.");
+    assert_eq!(notes[0]["resolved"], true);
+    assert_eq!(notes[0]["anchor"]["line_text"], "two");
+
+    let deleted = restarted.request(
+        "review/note.delete",
+        json!({ "note_id": note_id, "request_id": "req-del-1" }),
+    );
+    assert!(deleted.get("error").is_none(), "{deleted}");
+    let listed = restarted.request("review/note.list", json!({ "changeset_id": changeset_id }));
+    assert_eq!(
+        listed["result"]["notes"].as_array().map(Vec::len),
+        Some(0),
+        "{listed}"
+    );
+    assert_eq!(restarted.shutdown().code(), Some(0));
+}

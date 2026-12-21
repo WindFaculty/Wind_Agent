@@ -325,7 +325,7 @@ fn get_from_store(stored: &StoredChangeSet, only_path: Option<&str>) -> Changese
     }
 }
 
-async fn find_stored(
+pub(crate) async fn find_stored(
     state: &Arc<HostState>,
     id: &ChangeSetId,
 ) -> Result<Option<(Arc<WorkspaceActor>, StoredChangeSet)>, ErrorCode> {

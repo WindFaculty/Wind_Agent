@@ -3,12 +3,19 @@ import { useEffect, useState } from "react";
 import type { Hunk, ReviewConflict } from "../../generated/protocol";
 import { vi } from "../../i18n/vi";
 import type { HostClient } from "../../ipc/host";
-import { activeHost } from "../../state/runtime";
-import { reviewChangeSet, selectReviewSummaries, useReviewStore } from "../../state/reviewStore";
+import { activeHost, sendPrompt } from "../../state/runtime";
+import {
+  EMPTY_NOTES,
+  reviewChangeSet,
+  selectReviewSummaries,
+  useReviewStore,
+} from "../../state/reviewStore";
 import { useSessionStore } from "../../state/sessionStore";
 import { useUiStore } from "../../state/uiStore";
+import { useWorkspaceStore } from "../../state/workspaceStore";
 import { relativeTime } from "../workspace/sessionGroups";
 import { FileDiff } from "./FileDiff";
+import { ReviewNotes } from "./ReviewNotes";
 import { reviewTurnTitle } from "./reviewGroups";
 import { fileStatusLetter, renameLabel, sourceLabel, reviewStateLabel } from "./stateLabels";
 
@@ -37,6 +44,13 @@ export function ReviewView({ workspaceId, changesetId, host }: {
   const summary = summaries.find((candidate) => candidate.changeset_id === selected);
   const record = useSessionStore((state) =>
     summary?.session_id ? state.sessions[summary.session_id] : undefined,
+  );
+  const notes = useReviewStore((state) =>
+    selected ? (state.notes[selected] ?? EMPTY_NOTES) : EMPTY_NOTES,
+  );
+  const reviewWorkspaceId = detail?.workspace_id ?? workspaceId;
+  const workspaceSessions = useWorkspaceStore(
+    (state) => state.workspaces[reviewWorkspaceId]?.sessions,
   );
 
   useEffect(() => {
@@ -78,6 +92,18 @@ export function ReviewView({ workspaceId, changesetId, host }: {
     setSelectedPath(null);
   }, [selected]);
 
+  useEffect(() => {
+    if (!selected) return;
+    try {
+      void useReviewStore
+        .getState()
+        .loadNotes(host ?? activeHost(), selected)
+        .catch(() => {});
+    } catch {
+      // Host not ready yet.
+    }
+  }, [selected, host]);
+
   const files = detail?.files ?? [];
 
   useEffect(() => {
@@ -87,7 +113,7 @@ export function ReviewView({ workspaceId, changesetId, host }: {
   }, [files, selectedPath]);
 
   const file = files.find((candidate) => candidate.path === selectedPath) ?? files[0];
-  const reviewWorkspace = detail?.workspace_id ?? workspaceId;
+  const reviewWorkspace = reviewWorkspaceId;
   const turnId = detail?.turn_id ?? summary?.turn_id;
   const sessionId = detail?.session_id ?? summary?.session_id;
   const title = selected ? reviewTurnTitle(record, turnId) : vi.review.title;
@@ -157,6 +183,119 @@ export function ReviewView({ workspaceId, changesetId, host }: {
       setMessage(vi.review.reviewFailed);
     } finally {
       setBusy(false);
+    }
+  }
+
+  const noteSessions: { id: string; title: string }[] = [];
+  {
+    const seen = new Set<string>();
+    const push = (id: string, title?: string) => {
+      if (!id || seen.has(id)) return;
+      seen.add(id);
+      noteSessions.push({ id, title: title && title.length > 0 ? title : id });
+    };
+    if (sessionId) {
+      const summaryTitle = workspaceSessions?.find((entry) => entry.session_id === sessionId)?.title;
+      push(sessionId, summaryTitle ?? undefined);
+    }
+    for (const entry of workspaceSessions ?? []) {
+      push(entry.session_id, entry.title ?? undefined);
+    }
+  }
+
+  const gutterLines: number[] = [];
+  {
+    const lines = new Set<number>();
+    for (const hunk of file?.hunks ?? []) {
+      const start = Number(hunk.new_start);
+      const count = Number(hunk.new_lines);
+      if (count <= 0) continue;
+      for (let line = start; line < start + count && lines.size < 200; line += 1) {
+        lines.add(line);
+      }
+    }
+    if (lines.size === 0) lines.add(1);
+    gutterLines.push(...[...lines].sort((a, b) => a - b));
+  }
+
+  async function addNote(input: { startLine: number; endLine: number; body: string }) {
+    if (!selected || !file) return;
+    setBusy(true);
+    setMessage(null);
+    try {
+      await useReviewStore.getState().addNote(host ?? activeHost(), {
+        changeset_id: selected,
+        path: file.path,
+        start_line: input.startLine,
+        end_line: input.endLine,
+        side: "new",
+        body: input.body,
+        request_id: crypto.randomUUID(),
+      });
+    } catch {
+      setMessage(vi.review.notes.saveFailed);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function updateNote(noteId: string, body: string) {
+    if (!selected) return;
+    setBusy(true);
+    setMessage(null);
+    try {
+      await useReviewStore.getState().updateNote(host ?? activeHost(), selected, {
+        note_id: noteId,
+        body,
+        request_id: crypto.randomUUID(),
+      });
+    } catch {
+      setMessage(vi.review.notes.saveFailed);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function resolveNote(noteId: string, resolved: boolean) {
+    if (!selected) return;
+    setBusy(true);
+    setMessage(null);
+    try {
+      await useReviewStore.getState().resolveNote(host ?? activeHost(), selected, {
+        note_id: noteId,
+        resolved,
+        request_id: crypto.randomUUID(),
+      });
+    } catch {
+      setMessage(vi.review.notes.saveFailed);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function deleteNote(noteId: string) {
+    if (!selected) return;
+    setBusy(true);
+    setMessage(null);
+    try {
+      await useReviewStore.getState().deleteNote(host ?? activeHost(), selected, {
+        note_id: noteId,
+        request_id: crypto.randomUUID(),
+      });
+    } catch {
+      setMessage(vi.review.notes.saveFailed);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function sendNotes(targetSessionId: string, prompt: string) {
+    setMessage(null);
+    try {
+      await sendPrompt(targetSessionId, [{ type: "text", text: prompt }]);
+      setMessage(vi.review.notes.sent);
+    } catch {
+      setMessage(vi.review.notes.sendFailed);
     }
   }
 
@@ -302,6 +441,20 @@ export function ReviewView({ workspaceId, changesetId, host }: {
               onRevertFile={() => void reviewFile("revert")}
               onKeepHunk={(hunk) => void reviewHunk("keep", hunk)}
               onRevertHunk={(hunk) => void reviewHunk("revert", hunk)}
+              notes={
+                <ReviewNotes
+                  notes={notes.filter((note) => note.path === file.path)}
+                  gutterLines={gutterLines}
+                  sessions={noteSessions}
+                  currentSessionId={sessionId}
+                  busy={busy}
+                  onAdd={(input) => void addNote(input)}
+                  onUpdate={(noteId, body) => void updateNote(noteId, body)}
+                  onResolve={(noteId, resolved) => void resolveNote(noteId, resolved)}
+                  onDelete={(noteId) => void deleteNote(noteId)}
+                  onSend={(target, prompt) => void sendNotes(target, prompt)}
+                />
+              }
             />
           ) : (
             <p className="empty-state">{vi.review.empty}</p>

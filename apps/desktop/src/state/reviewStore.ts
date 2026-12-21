@@ -5,6 +5,11 @@ import type {
   ChangesetReviewParams,
   ChangesetReviewResult,
   ReviewConflict,
+  ReviewNote,
+  ReviewNoteAddParams,
+  ReviewNoteDeleteParams,
+  ReviewNoteResolveParams,
+  ReviewNoteUpdateParams,
 } from "../generated/protocol";
 import type { HostClient } from "../ipc/host";
 
@@ -13,6 +18,7 @@ export interface ReviewStoreState {
   summaries: Record<string, ChangeSetSummary[]>;
   details: Record<string, ChangesetGetResult>;
   conflicts: Record<string, ReviewConflict[]>;
+  notes: Record<string, ReviewNote[]>;
   loading: Record<string, boolean>;
   loadingDetails: Record<string, boolean>;
   error: Record<string, string | undefined>;
@@ -23,11 +29,21 @@ export interface ReviewStoreState {
     workspaceId: string,
     params: ChangesetReviewParams,
   ): Promise<ChangesetReviewResult>;
+  loadNotes(host: HostClient, changesetId: string): Promise<void>;
+  addNote(host: HostClient, params: ReviewNoteAddParams): Promise<ReviewNote>;
+  updateNote(host: HostClient, changesetId: string, params: ReviewNoteUpdateParams): Promise<ReviewNote>;
+  resolveNote(
+    host: HostClient,
+    changesetId: string,
+    params: ReviewNoteResolveParams,
+  ): Promise<ReviewNote>;
+  deleteNote(host: HostClient, changesetId: string, params: ReviewNoteDeleteParams): Promise<void>;
 }
 
 // React compares consecutive Zustand snapshots by reference. During startup
 // and failed loads the workspace has no entry yet, so reuse one empty array.
 const EMPTY_SUMMARIES: ChangeSetSummary[] = [];
+export const EMPTY_NOTES: ReviewNote[] = [];
 
 export function selectReviewSummaries(state: ReviewStoreState, workspaceId: string) {
   return state.summaries[workspaceId] ?? EMPTY_SUMMARIES;
@@ -37,6 +53,7 @@ export const useReviewStore = create<ReviewStoreState>()((set, get) => ({
   summaries: {},
   details: {},
   conflicts: {},
+  notes: {},
   loading: {},
   loadingDetails: {},
   error: {},
@@ -107,6 +124,38 @@ export const useReviewStore = create<ReviewStoreState>()((set, get) => ({
     });
     if (params.changeset_id) await get().get(host, params.changeset_id);
     return result;
+  },
+
+  async loadNotes(host, changesetId) {
+    try {
+      const result = await host.call("review/note.list", { changeset_id: changesetId });
+      set((state) => ({ notes: { ...state.notes, [changesetId]: result.notes } }));
+    } catch {
+      set((state) => ({ notes: { ...state.notes, [changesetId]: EMPTY_NOTES } }));
+    }
+  },
+
+  async addNote(host, params) {
+    const result = await host.call("review/note.add", params);
+    await get().loadNotes(host, params.changeset_id);
+    return result.note;
+  },
+
+  async updateNote(host, changesetId, params) {
+    const result = await host.call("review/note.update", params);
+    await get().loadNotes(host, changesetId);
+    return result.note;
+  },
+
+  async resolveNote(host, changesetId, params) {
+    const result = await host.call("review/note.resolve", params);
+    await get().loadNotes(host, changesetId);
+    return result.note;
+  },
+
+  async deleteNote(host, changesetId, params) {
+    await host.call("review/note.delete", params);
+    await get().loadNotes(host, changesetId);
   },
 }));
 

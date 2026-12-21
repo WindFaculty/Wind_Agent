@@ -21,9 +21,9 @@ use windagent_protocol::v3::{
     CallId, ChangeSetId, ChangeSource, CheckpointKind, ContentBlock, ContentRef, HookOutcome,
     HunkId, ItemId, MemoryAction, MemoryScope, ModeSource, ModelId, ModelRef, ModelTier,
     PermissionCategory, PermissionDecision, PermissionExpiry, PermissionResolvedBy,
-    PlanExecutePlace, Protocol, ProviderId, RequestId, RewindScope, RoutingCause, RoutingSource,
-    SearchCitation, SessionId, SessionMode, SkillSource, SpecTask, TodoItem, ToolCallId, ToolKind,
-    ToolStatus, TurnId, TurnState, WorkspaceId,
+    PlanExecutePlace, Protocol, ProviderId, RequestId, ReviewNote, RewindScope, RoutingCause,
+    RoutingSource, SearchCitation, SessionId, SessionMode, SkillSource, SpecTask, TodoItem,
+    ToolCallId, ToolKind, ToolStatus, TurnId, TurnState, WorkspaceId,
 };
 
 use crate::{Result, StoreError};
@@ -414,6 +414,26 @@ pub struct ChangeSetReview {
     pub review_state: String,
 }
 
+/// One review-note mutation (add/update/resolve/delete) with the full note
+/// snapshot after the change plus the optional idempotency receipt for its
+/// `request_id`. `deleted` removes the note from the index projection.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ReviewNoteEvent {
+    pub note: ReviewNote,
+    #[serde(default)]
+    pub deleted: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub receipt: Option<ReviewNoteReceipt>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ReviewNoteReceipt {
+    pub method: String,
+    pub request_id: String,
+    pub payload_hash: String,
+    pub result_json: String,
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct ModelCallFinished {
     pub call_id: CallId,
@@ -501,6 +521,7 @@ pub enum StoredEvent {
     PermissionResolved(PermissionResolved),
     ChangeSetRecorded(ChangeSetRecorded),
     ChangeSetReview(ChangeSetReview),
+    ReviewNote(ReviewNoteEvent),
     ModelCallStarted(ModelCallStarted),
     ModelCallFinished(ModelCallFinished),
     ContextBreakdown(ContextBreakdown),
@@ -541,6 +562,7 @@ impl StoredEvent {
             Self::PermissionResolved(_) => "permission_resolved",
             Self::ChangeSetRecorded(_) => "changeset_recorded",
             Self::ChangeSetReview(_) => "changeset_review",
+            Self::ReviewNote(_) => "review_note",
             Self::ModelCallStarted(_) => "model_call_started",
             Self::ModelCallFinished(_) => "model_call_finished",
             Self::ContextBreakdown(_) => "context_breakdown",
@@ -599,6 +621,7 @@ impl StoredEvent {
             "changeset_review" => {
                 parse_payload::<ChangeSetReview>(&payload).map(Self::ChangeSetReview)
             }
+            "review_note" => parse_payload::<ReviewNoteEvent>(&payload).map(Self::ReviewNote),
             "model_call_started" => {
                 parse_payload::<ModelCallStarted>(&payload).map(Self::ModelCallStarted)
             }
@@ -659,6 +682,7 @@ impl StoredEvent {
             Self::PermissionResolved(payload) => serde_json::to_value(payload)?,
             Self::ChangeSetRecorded(payload) => serde_json::to_value(payload)?,
             Self::ChangeSetReview(payload) => serde_json::to_value(payload)?,
+            Self::ReviewNote(payload) => serde_json::to_value(payload)?,
             Self::ModelCallStarted(payload) => serde_json::to_value(payload)?,
             Self::ModelCallFinished(payload) => serde_json::to_value(payload)?,
             Self::ContextBreakdown(payload) => serde_json::to_value(payload)?,

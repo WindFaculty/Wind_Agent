@@ -19,6 +19,9 @@ import type {
   ModelRef,
   ProviderInfo,
   ReviewConflict,
+  ReviewNote,
+  ReviewNoteAnchor,
+  ReviewNoteSide,
   ReviewState,
   RunDetail,
   RunState,
@@ -147,6 +150,8 @@ interface MockState {
   sessions: Map<string, MockSession>;
   streams: Map<string, MockStream>;
   changesets: Map<string, MockChangeSet>;
+  reviewNotes: Map<string, ReviewNote>;
+  reviewNoteCounter: number;
   blobs: Map<string, string | Uint8Array>;
   browserRuns: Map<string, MockBrowserRun>;
   vmDisplays: Map<
@@ -1232,6 +1237,26 @@ function seedDemoSessions(
   ]);
 }
 
+function noteSideLines(changeset: MockChangeSet, path: string, side: ReviewNoteSide): string[] {
+  const file =
+    changeset.files.find((candidate) => candidate.path === path) ??
+    changeset.files.find((candidate) => candidate.oldPath === path);
+  if (!file) throw mockError("Tệp không thuộc ChangeSet", { code: "not_found" });
+  const text = side === "old" ? file.preContent : file.postContent;
+  const lines = text.split("\n");
+  if (lines.length > 0 && lines[lines.length - 1] === "") lines.pop();
+  return lines;
+}
+
+function makeMockAnchor(lines: string[], start: number, end: number): ReviewNoteAnchor {
+  return {
+    line_text: lines[start - 1] ?? "",
+    context_before: lines.slice(Math.max(0, start - 1 - 3), start - 1),
+    context_after: lines.slice(end, Math.min(lines.length, end + 3)),
+    outdated: false,
+  };
+}
+
 function publicFile(file: MockChangeSetFile): ChangeSetFile {
   return {
     path: file.path,
@@ -1616,6 +1641,8 @@ export function createMockHost(): HostClient {
     sessions: new Map(),
     streams: new Map(),
     changesets: new Map(),
+    reviewNotes: new Map(),
+    reviewNoteCounter: 0,
     blobs: new Map(),
     browserRuns: new Map(),
     vmDisplays: new Map(),
@@ -2421,6 +2448,91 @@ export function createMockHost(): HostClient {
         conflicts,
         changesets: targets.map(summaryOf),
       };
+    },
+
+    "review/note.add": (params) => {
+      const changeset = changesetById(params.changeset_id);
+      const lines = noteSideLines(changeset, params.path, params.side);
+      const start = Number(params.start_line);
+      const end = Number(params.end_line);
+      if (start < 1 || end < start || end > lines.length) {
+        throw mockError("Khoảng dòng không hợp lệ", { code: "invalid_params" });
+      }
+      if (params.body.trim().length === 0) {
+        throw mockError("Nội dung ghi chú trống", { code: "invalid_params" });
+      }
+      state.reviewNoteCounter += 1;
+      const now = state.clock;
+      const note: ReviewNote = {
+        id: `note_${state.reviewNoteCounter}`,
+        changeset_id: params.changeset_id,
+        path: params.path,
+        start_line: params.start_line,
+        end_line: params.end_line,
+        side: params.side,
+        body: params.body,
+        resolved: false,
+        created_ms: now,
+        updated_ms: now,
+        anchor: makeMockAnchor(lines, start, end),
+      };
+      state.reviewNotes.set(note.id, note);
+      return { note: structuredClone(note) };
+    },
+
+    "review/note.update": (params) => {
+      const note = state.reviewNotes.get(params.note_id);
+      if (!note) throw mockError("Ghi chú không tồn tại", { code: "not_found" });
+      if (params.body !== undefined) {
+        if (params.body.trim().length === 0) {
+          throw mockError("Nội dung ghi chú trống", { code: "invalid_params" });
+        }
+        note.body = params.body;
+      }
+      const start = Number(params.start_line ?? note.start_line);
+      const end = Number(params.end_line ?? note.end_line);
+      const side = params.side ?? note.side;
+      if (start !== Number(note.start_line) || end !== Number(note.end_line) || side !== note.side) {
+        const changeset = changesetById(note.changeset_id);
+        const lines = noteSideLines(changeset, note.path, side);
+        if (start < 1 || end < start || end > lines.length) {
+          throw mockError("Khoảng dòng không hợp lệ", { code: "invalid_params" });
+        }
+        note.start_line = start;
+        note.end_line = end;
+        note.side = side;
+        note.anchor = makeMockAnchor(lines, start, end);
+      }
+      note.updated_ms = state.clock;
+      return { note: structuredClone(note) };
+    },
+
+    "review/note.resolve": (params) => {
+      const note = state.reviewNotes.get(params.note_id);
+      if (!note) throw mockError("Ghi chú không tồn tại", { code: "not_found" });
+      note.resolved = params.resolved;
+      note.updated_ms = state.clock;
+      return { note: structuredClone(note) };
+    },
+
+    "review/note.delete": (params) => {
+      if (!state.reviewNotes.delete(params.note_id)) {
+        throw mockError("Ghi chú không tồn tại", { code: "not_found" });
+      }
+      return { note_id: params.note_id };
+    },
+
+    "review/note.list": (params) => {
+      changesetById(params.changeset_id);
+      const notes = [...state.reviewNotes.values()]
+        .filter((note) => note.changeset_id === params.changeset_id)
+        .sort((a, b) =>
+          a.path.localeCompare(b.path) ||
+          Number(a.start_line) - Number(b.start_line) ||
+          Number(a.end_line) - Number(b.end_line) ||
+          a.id.localeCompare(b.id),
+        );
+      return { notes: notes.map((note) => structuredClone(note)) };
     },
 
     "models/list": () => ({

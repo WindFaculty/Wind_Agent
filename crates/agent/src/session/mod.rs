@@ -4224,6 +4224,16 @@ impl Session {
         Ok(())
     }
 
+    /// Appends one review-note mutation so the index and a restarted host
+    /// rebuild it (TASK-ORCH-018).
+    pub async fn record_review_note(
+        &self,
+        event: windagent_store::eventlog::ReviewNoteEvent,
+    ) -> Result<(), SessionError> {
+        self.emit_only(StoredEvent::ReviewNote(event), None).await?;
+        Ok(())
+    }
+
     /// Replays persisted review changes into the workspace engine. The host
     /// calls this once after loading sessions at startup (F4c).
     pub fn restore_reviews(&self) -> Result<usize, SessionError> {

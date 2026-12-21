@@ -2329,3 +2329,127 @@ fn session_mode_orchestrate_round_trips() {
         mode: SessionMode::Orchestrate,
     });
 }
+
+fn review_note() -> ReviewNote {
+    ReviewNote {
+        id: ReviewNoteId::from("note_1"),
+        changeset_id: ChangeSetId::from("cs_1"),
+        path: "src/app.ts".to_string(),
+        start_line: SafeU64::new(2),
+        end_line: SafeU64::new(3),
+        side: ReviewNoteSide::New,
+        body: "Đổi tên biến.".to_string(),
+        resolved: false,
+        created_ms: SafeU64::new(100),
+        updated_ms: SafeU64::new(100),
+        anchor: ReviewNoteAnchor {
+            line_text: "const value = 1;".to_string(),
+            context_before: vec!["const before = 0;".to_string()],
+            context_after: vec!["const after = 2;".to_string()],
+            outdated: false,
+        },
+    }
+}
+
+#[test]
+fn review_note_rpcs_round_trip_and_are_registered() {
+    let schema: Value = serde_json::from_str(SCHEMA).expect("schema is JSON");
+    for definition in [
+        "ReviewNote",
+        "ReviewNoteAnchor",
+        "ReviewNoteSide",
+        "ReviewNoteAddParams",
+        "ReviewNoteAddResult",
+        "ReviewNoteUpdateParams",
+        "ReviewNoteUpdateResult",
+        "ReviewNoteResolveParams",
+        "ReviewNoteResolveResult",
+        "ReviewNoteDeleteParams",
+        "ReviewNoteDeleteResult",
+        "ReviewNoteListParams",
+        "ReviewNoteListResult",
+    ] {
+        assert!(
+            schema["$defs"][definition].is_object(),
+            "missing definition {definition}"
+        );
+    }
+
+    let note = review_note();
+    round_trip_strict(&note);
+    let note_schema = validator("ReviewNote");
+    assert!(note_schema.is_valid(&serde_json::to_value(&note).expect("serializes")));
+    let mut extra = serde_json::to_value(&note).expect("serializes");
+    extra
+        .as_object_mut()
+        .expect("note object")
+        .insert("__unexpected_review_field".to_string(), json!(true));
+    assert!(!note_schema.is_valid(&extra));
+    assert!(serde_json::from_value::<ReviewNote>(extra).is_err());
+
+    let add = ReviewNoteAddParams {
+        changeset_id: ChangeSetId::from("cs_1"),
+        path: "src/app.ts".to_string(),
+        start_line: SafeU64::new(2),
+        end_line: SafeU64::new(2),
+        side: ReviewNoteSide::New,
+        body: "Sửa tên biến.".to_string(),
+        request_id: "req-1".to_string(),
+    };
+    round_trip_strict(&add);
+    round_trip_strict(&ReviewNoteAddResult { note: note.clone() });
+
+    let update = ReviewNoteUpdateParams {
+        note_id: ReviewNoteId::from("note_1"),
+        body: Some("Mới".to_string()),
+        start_line: None,
+        end_line: None,
+        side: None,
+        request_id: "req-2".to_string(),
+    };
+    round_trip_strict(&update);
+    let encoded_update = serde_json::to_value(&update).expect("serializes");
+    assert!(encoded_update.get("body").is_some());
+    assert!(encoded_update.get("start_line").is_none());
+    round_trip_strict(&ReviewNoteUpdateResult { note: note.clone() });
+    round_trip_strict(&ReviewNoteResolveParams {
+        note_id: ReviewNoteId::from("note_1"),
+        resolved: true,
+        request_id: "req-3".to_string(),
+    });
+    round_trip_strict(&ReviewNoteResolveResult { note: note.clone() });
+    round_trip_strict(&ReviewNoteDeleteParams {
+        note_id: ReviewNoteId::from("note_1"),
+        request_id: "req-4".to_string(),
+    });
+    round_trip_strict(&ReviewNoteDeleteResult {
+        note_id: ReviewNoteId::from("note_1"),
+    });
+    round_trip_strict(&ReviewNoteListParams {
+        changeset_id: ChangeSetId::from("cs_1"),
+    });
+    round_trip_strict(&ReviewNoteListResult {
+        notes: vec![note.clone()],
+    });
+
+    let method_schema = validator("ClientMethod");
+    for (method, name) in [
+        (ClientMethod::ReviewNoteAdd, REVIEW_NOTE_ADD),
+        (ClientMethod::ReviewNoteUpdate, REVIEW_NOTE_UPDATE),
+        (ClientMethod::ReviewNoteResolve, REVIEW_NOTE_RESOLVE),
+        (ClientMethod::ReviewNoteDelete, REVIEW_NOTE_DELETE),
+        (ClientMethod::ReviewNoteList, REVIEW_NOTE_LIST),
+    ] {
+        assert_eq!(method.as_str(), name);
+        assert_eq!(method.capability(), "changeset");
+        assert_eq!(
+            serde_json::from_value::<ClientMethod>(json!(name)).expect("deserializes"),
+            method
+        );
+        assert!(
+            method_schema.is_valid(&json!(name)),
+            "{name} missing from ClientMethod schema"
+        );
+    }
+    assert_eq!(REVIEW_NOTE_ADD, "review/note.add");
+}

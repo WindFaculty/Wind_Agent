@@ -13,6 +13,7 @@ mod m3a;
 mod m3b;
 mod misc;
 mod orch;
+mod review;
 pub(crate) mod session;
 pub(crate) mod skills;
 mod vm;
@@ -59,6 +60,7 @@ pub(crate) fn router() -> (Router, Vec<String>) {
     register_group(&mut router, session::register);
     register_group(&mut router, session::register_permission);
     register_group(&mut router, changeset::register);
+    register_group(&mut router, review::register);
     register_group(&mut router, misc::register_models);
     register_group(&mut router, gateway::register);
     register_group(&mut router, misc::register_credentials);

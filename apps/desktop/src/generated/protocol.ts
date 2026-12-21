@@ -277,6 +277,11 @@ export type ClientMethod =
   | "changeset/list"
   | "changeset/get"
   | "changeset/review"
+  | "review/note.add"
+  | "review/note.update"
+  | "review/note.resolve"
+  | "review/note.delete"
+  | "review/note.list"
   | "models/list"
   | "models/refresh"
   | "providers/list"
@@ -898,6 +903,14 @@ export type PlanTargetKind = "plan" | "spec";
  * via the `definition` "SessionMode".
  */
 export type SessionMode = "normal" | "plan" | "spec" | "autonomous" | "orchestrate";
+/**
+ * Side of the diff a note is anchored on: `new` (post-image) or `old`
+ * (pre-image).
+ *
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "ReviewNoteSide".
+ */
+export type ReviewNoteSide = "new" | "old";
 /**
  * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
  * via the `definition` "RoutingCause".
@@ -4460,6 +4473,121 @@ export interface ProvidersUpsertParams {
  * via the `definition` "ProvidersUpsertResult".
  */
 export interface ProvidersUpsertResult {}
+/**
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "ReviewNote".
+ */
+export interface ReviewNote {
+  anchor: ReviewNoteAnchor;
+  body: string;
+  changeset_id: string;
+  created_ms: SafeU64;
+  end_line: SafeU64;
+  id: string;
+  path: string;
+  resolved: boolean;
+  side: ReviewNoteSide;
+  start_line: SafeU64;
+  updated_ms: SafeU64;
+}
+/**
+ * Line anchor used to follow the note when the diff moves. `line_text` is the
+ * verbatim text of `start_line`; the context vectors hold up to three lines
+ * immediately before `start_line` and after `end_line`, in file order.
+ *
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "ReviewNoteAnchor".
+ */
+export interface ReviewNoteAnchor {
+  context_after: string[];
+  context_before: string[];
+  line_text: string;
+  outdated: boolean;
+}
+/**
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "ReviewNoteAddParams".
+ */
+export interface ReviewNoteAddParams {
+  body: string;
+  changeset_id: string;
+  end_line: SafeU64;
+  path: string;
+  request_id: string;
+  side: ReviewNoteSide;
+  start_line: SafeU64;
+}
+/**
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "ReviewNoteAddResult".
+ */
+export interface ReviewNoteAddResult {
+  note: ReviewNote;
+}
+/**
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "ReviewNoteDeleteParams".
+ */
+export interface ReviewNoteDeleteParams {
+  note_id: string;
+  request_id: string;
+}
+/**
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "ReviewNoteDeleteResult".
+ */
+export interface ReviewNoteDeleteResult {
+  note_id: string;
+}
+/**
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "ReviewNoteListParams".
+ */
+export interface ReviewNoteListParams {
+  changeset_id: string;
+}
+/**
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "ReviewNoteListResult".
+ */
+export interface ReviewNoteListResult {
+  notes: ReviewNote[];
+}
+/**
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "ReviewNoteResolveParams".
+ */
+export interface ReviewNoteResolveParams {
+  note_id: string;
+  request_id: string;
+  resolved: boolean;
+}
+/**
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "ReviewNoteResolveResult".
+ */
+export interface ReviewNoteResolveResult {
+  note: ReviewNote;
+}
+/**
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "ReviewNoteUpdateParams".
+ */
+export interface ReviewNoteUpdateParams {
+  body?: string;
+  end_line?: SafeU64;
+  note_id: string;
+  request_id: string;
+  side?: ReviewNoteSide;
+  start_line?: SafeU64;
+}
+/**
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "ReviewNoteUpdateResult".
+ */
+export interface ReviewNoteUpdateResult {
+  note: ReviewNote;
+}
 /**
  * JSON-RPC error object for protocol v3.
  *

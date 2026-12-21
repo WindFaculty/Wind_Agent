@@ -1117,6 +1117,23 @@ button.small { padding: 0.2rem 0.5rem; font-size: 0.82rem; }
 .review-state-partial { color: var(--warn-border); border-color: currentColor; }
 .review-state-conflict { color: var(--danger); border-color: currentColor; }
 .review-state-unreviewed { color: var(--text-muted); }
+.review-notes { border-top: 1px solid var(--border); padding: var(--space-2); display: flex; flex-direction: column; gap: var(--space-1); font-size: var(--font-12); }
+.review-notes-head { display: flex; align-items: center; gap: var(--space-2); flex-wrap: wrap; }
+.review-notes-head h4 { margin: 0; font-size: var(--font-12); }
+.review-notes-send { margin-left: auto; position: relative; }
+.review-send-menu { list-style: none; margin: 0.25rem 0 0; padding: 0.25rem; border: 1px solid var(--border); border-radius: var(--radius); background: var(--panel); position: absolute; right: 0; z-index: 5; min-width: 14rem; }
+.review-send-menu button { width: 100%; text-align: left; border: none; background: transparent; }
+.review-note-gutter { display: flex; flex-wrap: wrap; gap: 0.25rem; }
+.note-gutter-add { padding: 0 0.45rem; font-family: var(--font-mono); line-height: 1.4; }
+.note-composer { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1); }
+.note-composer input { width: 4.5rem; }
+.note-composer textarea, .review-note form textarea { flex: 1 1 100%; min-height: 2.6rem; }
+.review-note-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--space-1); }
+.review-note { border: 1px solid var(--border); border-radius: var(--radius); padding: var(--space-1); background: var(--panel); }
+.review-note.is-resolved { opacity: 0.72; }
+.review-note-head { display: flex; align-items: center; gap: var(--space-1); flex-wrap: wrap; }
+.review-note-actions { margin-left: auto; display: inline-flex; gap: 0.15rem; }
+.review-note-body { margin: 0.35rem 0 0; white-space: pre-wrap; overflow-wrap: anywhere; }
 
 /* Providers and catalog */
 .model-selectors { display: grid; grid-template-columns: repeat(auto-fit, minmax(16rem, 1fr)); gap: 0.6rem; }

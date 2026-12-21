@@ -2349,6 +2349,11 @@
         "changeset/list",
         "changeset/get",
         "changeset/review",
+        "review/note.add",
+        "review/note.update",
+        "review/note.resolve",
+        "review/note.delete",
+        "review/note.list",
         "models/list",
         "models/refresh",
         "providers/list",
@@ -7782,6 +7787,272 @@
       "required": [
         "path",
         "reason"
+      ],
+      "type": "object"
+    },
+    "ReviewNote": {
+      "additionalProperties": false,
+      "properties": {
+        "anchor": {
+          "$ref": "#/$defs/ReviewNoteAnchor"
+        },
+        "body": {
+          "type": "string"
+        },
+        "changeset_id": {
+          "type": "string"
+        },
+        "created_ms": {
+          "$ref": "#/$defs/SafeU64"
+        },
+        "end_line": {
+          "$ref": "#/$defs/SafeU64"
+        },
+        "id": {
+          "type": "string"
+        },
+        "path": {
+          "type": "string"
+        },
+        "resolved": {
+          "type": "boolean"
+        },
+        "side": {
+          "$ref": "#/$defs/ReviewNoteSide"
+        },
+        "start_line": {
+          "$ref": "#/$defs/SafeU64"
+        },
+        "updated_ms": {
+          "$ref": "#/$defs/SafeU64"
+        }
+      },
+      "required": [
+        "id",
+        "changeset_id",
+        "path",
+        "start_line",
+        "end_line",
+        "side",
+        "body",
+        "resolved",
+        "created_ms",
+        "updated_ms",
+        "anchor"
+      ],
+      "type": "object"
+    },
+    "ReviewNoteAddParams": {
+      "additionalProperties": false,
+      "properties": {
+        "body": {
+          "type": "string"
+        },
+        "changeset_id": {
+          "type": "string"
+        },
+        "end_line": {
+          "$ref": "#/$defs/SafeU64"
+        },
+        "path": {
+          "type": "string"
+        },
+        "request_id": {
+          "type": "string"
+        },
+        "side": {
+          "$ref": "#/$defs/ReviewNoteSide"
+        },
+        "start_line": {
+          "$ref": "#/$defs/SafeU64"
+        }
+      },
+      "required": [
+        "changeset_id",
+        "path",
+        "start_line",
+        "end_line",
+        "side",
+        "body",
+        "request_id"
+      ],
+      "type": "object"
+    },
+    "ReviewNoteAddResult": {
+      "additionalProperties": false,
+      "properties": {
+        "note": {
+          "$ref": "#/$defs/ReviewNote"
+        }
+      },
+      "required": [
+        "note"
+      ],
+      "type": "object"
+    },
+    "ReviewNoteAnchor": {
+      "additionalProperties": false,
+      "description": "Line anchor used to follow the note when the diff moves. `line_text` is the\nverbatim text of `start_line`; the context vectors hold up to three lines\nimmediately before `start_line` and after `end_line`, in file order.",
+      "properties": {
+        "context_after": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "context_before": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "line_text": {
+          "type": "string"
+        },
+        "outdated": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "line_text",
+        "context_before",
+        "context_after",
+        "outdated"
+      ],
+      "type": "object"
+    },
+    "ReviewNoteDeleteParams": {
+      "additionalProperties": false,
+      "properties": {
+        "note_id": {
+          "type": "string"
+        },
+        "request_id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "note_id",
+        "request_id"
+      ],
+      "type": "object"
+    },
+    "ReviewNoteDeleteResult": {
+      "additionalProperties": false,
+      "properties": {
+        "note_id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "note_id"
+      ],
+      "type": "object"
+    },
+    "ReviewNoteListParams": {
+      "additionalProperties": false,
+      "properties": {
+        "changeset_id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "changeset_id"
+      ],
+      "type": "object"
+    },
+    "ReviewNoteListResult": {
+      "additionalProperties": false,
+      "properties": {
+        "notes": {
+          "items": {
+            "$ref": "#/$defs/ReviewNote"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "notes"
+      ],
+      "type": "object"
+    },
+    "ReviewNoteResolveParams": {
+      "additionalProperties": false,
+      "properties": {
+        "note_id": {
+          "type": "string"
+        },
+        "request_id": {
+          "type": "string"
+        },
+        "resolved": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "note_id",
+        "resolved",
+        "request_id"
+      ],
+      "type": "object"
+    },
+    "ReviewNoteResolveResult": {
+      "additionalProperties": false,
+      "properties": {
+        "note": {
+          "$ref": "#/$defs/ReviewNote"
+        }
+      },
+      "required": [
+        "note"
+      ],
+      "type": "object"
+    },
+    "ReviewNoteSide": {
+      "description": "Side of the diff a note is anchored on: `new` (post-image) or `old`\n(pre-image).",
+      "enum": [
+        "new",
+        "old"
+      ],
+      "type": "string"
+    },
+    "ReviewNoteUpdateParams": {
+      "additionalProperties": false,
+      "properties": {
+        "body": {
+          "type": "string"
+        },
+        "end_line": {
+          "$ref": "#/$defs/SafeU64"
+        },
+        "note_id": {
+          "type": "string"
+        },
+        "request_id": {
+          "type": "string"
+        },
+        "side": {
+          "$ref": "#/$defs/ReviewNoteSide"
+        },
+        "start_line": {
+          "$ref": "#/$defs/SafeU64"
+        }
+      },
+      "required": [
+        "note_id",
+        "request_id"
+      ],
+      "type": "object"
+    },
+    "ReviewNoteUpdateResult": {
+      "additionalProperties": false,
+      "properties": {
+        "note": {
+          "$ref": "#/$defs/ReviewNote"
+        }
+      },
+      "required": [
+        "note"
       ],
       "type": "object"
     },
