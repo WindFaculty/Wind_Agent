@@ -30,6 +30,7 @@ pub enum SessionMode {
     Plan,
     Spec,
     Autonomous,
+    Orchestrate,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, JsonSchema)]

@@ -39,6 +39,10 @@ pub const ERROR_RPC_CODES: &[(&str, i32)] = &[
     ("run_state_conflict", -32027),
     ("acp_not_probed", -32029),
     ("registry_unavailable", -32030),
+    ("lifecycle_conflict", -32031),
+    ("stale_dispatch", -32032),
+    ("request_conflict", -32033),
+    ("answer_conflict", -32034),
 ];
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, JsonSchema)]
@@ -114,6 +118,10 @@ pub enum ErrorCode {
         )]
         agent_id: Option<String>,
     },
+    LifecycleConflict,
+    StaleDispatch,
+    RequestConflict,
+    AnswerConflict,
 }
 
 impl ErrorCode {
@@ -149,6 +157,10 @@ impl ErrorCode {
             Self::RunStateConflict { .. } => "run_state_conflict",
             Self::AcpNotProbed { .. } => "acp_not_probed",
             Self::RegistryUnavailable { .. } => "registry_unavailable",
+            Self::LifecycleConflict => "lifecycle_conflict",
+            Self::StaleDispatch => "stale_dispatch",
+            Self::RequestConflict => "request_conflict",
+            Self::AnswerConflict => "answer_conflict",
         }
     }
 
@@ -184,6 +196,10 @@ impl ErrorCode {
             Self::RunStateConflict { .. } => -32027,
             Self::AcpNotProbed { .. } => -32029,
             Self::RegistryUnavailable { .. } => -32030,
+            Self::LifecycleConflict => -32031,
+            Self::StaleDispatch => -32032,
+            Self::RequestConflict => -32033,
+            Self::AnswerConflict => -32034,
         }
     }
 
@@ -221,6 +237,10 @@ impl ErrorCode {
             Self::RegistryUnavailable { .. } => {
                 "Registry ACP không khả dụng và không có cache dự phòng."
             }
+            Self::LifecycleConflict => "Chuyển trạng thái vòng đời không hợp lệ.",
+            Self::StaleDispatch => "Dispatch đã cũ hoặc không còn hiệu lực.",
+            Self::RequestConflict => "request_id đã được dùng cho một yêu cầu khác.",
+            Self::AnswerConflict => "Câu trả lời không khớp với quyết định đã ghi.",
         }
     }
 }
@@ -316,6 +336,10 @@ mod tests {
                 "registry_unavailable" => ErrorCode::RegistryUnavailable {
                     agent_id: Some("opencode".into()),
                 },
+                "lifecycle_conflict" => ErrorCode::LifecycleConflict,
+                "stale_dispatch" => ErrorCode::StaleDispatch,
+                "request_conflict" => ErrorCode::RequestConflict,
+                "answer_conflict" => ErrorCode::AnswerConflict,
                 other => panic!("undocumented code {other}"),
             };
             assert_eq!(variant.as_str(), *code);

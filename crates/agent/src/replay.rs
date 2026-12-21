@@ -774,7 +774,8 @@ fn profile_name(profile: ContextProfile) -> String {
 
 fn mode_name(mode: SessionMode) -> String {
     match mode {
-        SessionMode::Normal => "normal",
+        // TODO(PH07): Orchestrate tạm ghi như Normal.
+        SessionMode::Normal | SessionMode::Orchestrate => "normal",
         SessionMode::Plan => "plan",
         SessionMode::Spec => "spec",
         SessionMode::Autonomous => "autonomous",

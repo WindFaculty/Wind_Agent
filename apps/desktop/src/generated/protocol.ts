@@ -410,7 +410,16 @@ export type ClientMethod =
   | "assistant/send_audio"
   | "assistant/send_text"
   | "assistant/set_capture"
-  | "assistant/set_context";
+  | "assistant/set_context"
+  | "orch/run.list"
+  | "orch/run.get"
+  | "orch/task.list"
+  | "orch/worker.stop"
+  | "orch/worker.retry"
+  | "orch/worker.abandon"
+  | "orch/gate.resolve"
+  | "orch/message.reply"
+  | "orch/message.list";
 /**
  * Nơi một phiên thực thi công cụ chạy lệnh của agent.
  *
@@ -601,6 +610,18 @@ export type ErrorCode =
   | {
       agent_id?: string;
       code: "registry_unavailable";
+    }
+  | {
+      code: "lifecycle_conflict";
+    }
+  | {
+      code: "stale_dispatch";
+    }
+  | {
+      code: "request_conflict";
+    }
+  | {
+      code: "answer_conflict";
     };
 /**
  * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
@@ -775,6 +796,79 @@ export type ModelEffective = "next_call";
  */
 export type ModelTier = "light" | "standard" | "strong";
 /**
+ * One change pushed over `orch/update`. Tagged with `type`.
+ *
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "OrchChange".
+ */
+export type OrchChange =
+  | {
+      run: OrchRun;
+      type: "run_upserted";
+    }
+  | {
+      task: OrchTask;
+      type: "task_upserted";
+    }
+  | {
+      dispatch: OrchDispatch;
+      type: "dispatch_upserted";
+    }
+  | {
+      message: OrchMessage;
+      type: "message_added";
+    }
+  | {
+      gate: OrchGate;
+      type: "gate_upserted";
+    };
+/**
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "OrchTaskState".
+ */
+export type OrchTaskState = "pending" | "ready" | "dispatched" | "completed" | "failed" | "blocked";
+/**
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "OrchOutcome".
+ */
+export type OrchOutcome = "succeeded" | "failed";
+/**
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "OrchDispatchState".
+ */
+export type OrchDispatchState =
+  "pending" | "dispatched" | "completed" | "failed" | "circuit_broken";
+/**
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "OrchIsolation".
+ */
+export type OrchIsolation = "shared" | "worktree";
+/**
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "OrchWorkerState".
+ */
+export type OrchWorkerState =
+  | "starting"
+  | "ready"
+  | "start_unknown"
+  | "stopping"
+  | "stop_unknown"
+  | "succeeded"
+  | "failed"
+  | "stopped"
+  | "abandoned";
+/**
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "OrchMessageKind".
+ */
+export type OrchMessageKind =
+  "worker_done" | "question" | "answer" | "escalation" | "status" | "gate" | "stuck" | "approval";
+/**
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "OrchGateState".
+ */
+export type OrchGateState = "pending" | "resolved" | "timeout";
+/**
  * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
  * via the `definition` "PermissionDecision".
  */
@@ -803,7 +897,7 @@ export type PlanTargetKind = "plan" | "spec";
  * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
  * via the `definition` "SessionMode".
  */
-export type SessionMode = "normal" | "plan" | "spec" | "autonomous";
+export type SessionMode = "normal" | "plan" | "spec" | "autonomous" | "orchestrate";
 /**
  * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
  * via the `definition` "RoutingCause".
@@ -3944,6 +4038,289 @@ export interface OllamaStatusResult {
   version?: string;
 }
 /**
+ * One orchestration run (a coordinator session's DAG of tasks).
+ *
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "OrchRun".
+ */
+export interface OrchRun {
+  coordinator_session_id: string;
+  created_ms: SafeU64;
+  id: string;
+  objective: string;
+  updated_ms: SafeU64;
+}
+/**
+ * One task in a run's DAG.
+ *
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "OrchTask".
+ */
+export interface OrchTask {
+  /**
+   * Number of dispatches created for this task so far; starts at 0.
+   */
+  attempt: number;
+  created_ms: SafeU64;
+  deps: string[];
+  id: string;
+  note?: string;
+  parent_id?: string;
+  result?: string;
+  run_id: string;
+  spec: string;
+  state: OrchTaskState;
+  title: string;
+  updated_ms: SafeU64;
+}
+/**
+ * One dispatch of a task to a worker (a retry points back via `retry_of`).
+ *
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "OrchDispatch".
+ */
+export interface OrchDispatch {
+  changeset_id?: string;
+  created_ms: SafeU64;
+  depth: SafeU64;
+  files_modified: string[];
+  id: string;
+  outcome?: OrchOutcome;
+  retry_of?: string;
+  run_id: string;
+  state: OrchDispatchState;
+  summary?: string;
+  task_id: string;
+  updated_ms: SafeU64;
+  worker: OrchWorker;
+}
+/**
+ * The worker a dispatch runs on. `agent` is `internal`, `codex`,
+ * `claude_code` or `acp:<name>`; the host validates it, so it stays a string
+ * on the wire.
+ *
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "OrchWorker".
+ */
+export interface OrchWorker {
+  agent: string;
+  effort?: string;
+  isolation: OrchIsolation;
+  last_error?: string;
+  model_ref?: ModelRef;
+  session_id?: string;
+  state: OrchWorkerState;
+  worktree_id?: string;
+}
+/**
+ * One message in a run's mailbox.
+ *
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "OrchMessage".
+ */
+export interface OrchMessage {
+  acknowledged_ms?: SafeU64;
+  body: string;
+  created_ms: SafeU64;
+  delivered_ms?: SafeU64;
+  dispatch_id?: string;
+  /**
+   * Sender: `agent:<worker>`, `coordinator` or `human`.
+   */
+  from: string;
+  id: string;
+  kind: OrchMessageKind;
+  run_id: string;
+  subject: string;
+  thread_id?: string;
+  /**
+   * Recipient: `run:<id>`, `dispatch:<id>`, `@all`, `@idle` or `@<agent>`.
+   */
+  to: string;
+}
+/**
+ * One question a worker or the run raises for the human/coordinator to
+ * resolve.
+ *
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "OrchGate".
+ */
+export interface OrchGate {
+  created_ms: SafeU64;
+  id: string;
+  options: string[];
+  question: string;
+  resolution?: string;
+  resolved_ms?: SafeU64;
+  run_id: string;
+  state: OrchGateState;
+  task_id: string;
+}
+/**
+ * `request_id` is generated by the client to deduplicate the action; a
+ * repeated id returns the original receipt.
+ *
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "OrchGateResolveParams".
+ */
+export interface OrchGateResolveParams {
+  gate_id: string;
+  request_id: string;
+  resolution: string;
+}
+/**
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "OrchGateResolveResult".
+ */
+export interface OrchGateResolveResult {
+  gate: OrchGate;
+}
+/**
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "OrchMessageListParams".
+ */
+export interface OrchMessageListParams {
+  run_id: string;
+  unread_only?: boolean;
+}
+/**
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "OrchMessageListResult".
+ */
+export interface OrchMessageListResult {
+  messages: OrchMessage[];
+}
+/**
+ * `request_id` is generated by the client to deduplicate the action; a
+ * repeated id returns the original receipt.
+ *
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "OrchMessageReplyParams".
+ */
+export interface OrchMessageReplyParams {
+  body: string;
+  message_id: string;
+  request_id: string;
+}
+/**
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "OrchMessageReplyResult".
+ */
+export interface OrchMessageReplyResult {
+  message: OrchMessage;
+}
+/**
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "OrchRunGetParams".
+ */
+export interface OrchRunGetParams {
+  run_id: string;
+}
+/**
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "OrchRunGetResult".
+ */
+export interface OrchRunGetResult {
+  dispatches: OrchDispatch[];
+  gates: OrchGate[];
+  run: OrchRun;
+  tasks: OrchTask[];
+}
+/**
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "OrchRunListParams".
+ */
+export interface OrchRunListParams {}
+/**
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "OrchRunListResult".
+ */
+export interface OrchRunListResult {
+  runs: OrchRun[];
+}
+/**
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "OrchTaskListParams".
+ */
+export interface OrchTaskListParams {
+  run_id: string;
+  state?: OrchTaskState;
+}
+/**
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "OrchTaskListResult".
+ */
+export interface OrchTaskListResult {
+  tasks: OrchTask[];
+}
+/**
+ * Host-to-UI notification: an orchestration run changed (DOC-AUTO-004 PH02).
+ *
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "OrchUpdateNotification".
+ */
+export interface OrchUpdateNotification {
+  change: OrchChange;
+  run_id: string;
+}
+/**
+ * `request_id` is generated by the client to deduplicate the action; a
+ * repeated id returns the original receipt.
+ *
+ * Fences a worker whose start/stop outcome is unknown (`start_unknown` /
+ * `stop_unknown`) into `abandoned`; `orch/worker.retry` is not used for this.
+ *
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "OrchWorkerAbandonParams".
+ */
+export interface OrchWorkerAbandonParams {
+  dispatch_id: string;
+  request_id: string;
+}
+/**
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "OrchWorkerAbandonResult".
+ */
+export interface OrchWorkerAbandonResult {
+  dispatch: OrchDispatch;
+}
+/**
+ * `request_id` is generated by the client to deduplicate the action; a
+ * repeated id returns the original receipt.
+ *
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "OrchWorkerRetryParams".
+ */
+export interface OrchWorkerRetryParams {
+  dispatch_id: string;
+  request_id: string;
+}
+/**
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "OrchWorkerRetryResult".
+ */
+export interface OrchWorkerRetryResult {
+  dispatch: OrchDispatch;
+}
+/**
+ * `request_id` is generated by the client to deduplicate the action; a
+ * repeated id returns the original receipt.
+ *
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "OrchWorkerStopParams".
+ */
+export interface OrchWorkerStopParams {
+  dispatch_id: string;
+  request_id: string;
+}
+/**
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "OrchWorkerStopResult".
+ */
+export interface OrchWorkerStopResult {
+  dispatch: OrchDispatch;
+}
+/**
  * Action a background run stopped on, awaiting a human (DES-G5-303/314).
  * `action_key` is the hash of category + normalised details; no approval
  * token ever travels on the wire for background approvals.
@@ -4275,7 +4652,7 @@ export interface Schedule {
   last_outcome?: RunState;
   last_run_at_ms?: SafeU64;
   mcp_servers?: string[];
-  mode?: "normal" | "plan" | "spec" | "autonomous";
+  mode?: "normal" | "plan" | "spec" | "autonomous" | "orchestrate";
   model_ref?: ModelRef;
   name: string;
   next_run_at_ms?: SafeU64;

@@ -197,6 +197,10 @@ function handleEnvelope(host: HostClient, envelope: Parameters<Parameters<HostCl
     useHostStore.getState().bumpSkillsRevision(envelope.params.workspace_id);
     return;
   }
+  if (envelope.method === "orch/update") {
+    // TODO(PH14): đưa sự kiện vào store orchestration khi UI Điều phối có mặt.
+    return;
+  }
   if (
     envelope.method === "schedules/changed" ||
     envelope.method === "runs/changed" ||

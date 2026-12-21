@@ -758,7 +758,7 @@ function ChatTopBar({
           </span>
         ) : null}
         {mode && mode !== "normal" ? (
-          <span className="chat-topbar-mode">{vi.planning.modes[mode]}</span>
+          <span className="chat-topbar-mode">{vi.planning.modeNames[mode]}</span>
         ) : null}
       </div>
       <div className="chat-topbar-meta">

@@ -152,7 +152,10 @@ pub fn mode_instructions_with_guest(
     is_reviewer: bool,
 ) -> Option<&'static str> {
     match mode {
-        SessionMode::Normal => Some(environment_instructions(in_vm, in_guest)),
+        // TODO(PH07): Orchestrate tạm dùng prompt hệ thống của Normal.
+        SessionMode::Normal | SessionMode::Orchestrate => {
+            Some(environment_instructions(in_vm, in_guest))
+        }
         SessionMode::Autonomous => Some(autonomous_with_environment(in_vm, in_guest)),
         SessionMode::Plan => Some(if is_reviewer {
             REVIEWER_INSTRUCTIONS

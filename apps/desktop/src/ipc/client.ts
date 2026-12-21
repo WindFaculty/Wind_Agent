@@ -153,6 +153,25 @@ import type {
   OllamaPullResult,
   OllamaStatusParams,
   OllamaStatusResult,
+  OrchGateResolveParams,
+  OrchGateResolveResult,
+  OrchMessageListParams,
+  OrchMessageListResult,
+  OrchMessageReplyParams,
+  OrchMessageReplyResult,
+  OrchRunGetParams,
+  OrchRunGetResult,
+  OrchRunListParams,
+  OrchRunListResult,
+  OrchTaskListParams,
+  OrchTaskListResult,
+  OrchUpdateNotification,
+  OrchWorkerAbandonParams,
+  OrchWorkerAbandonResult,
+  OrchWorkerRetryParams,
+  OrchWorkerRetryResult,
+  OrchWorkerStopParams,
+  OrchWorkerStopResult,
   PermissionRespondParams,
   PermissionRespondResult,
   PlanExecuteParams,
@@ -637,6 +656,15 @@ export interface MethodTypes {
   };
   "company/connector/list": { params: CompanyConnectorListParams; result: CompanyConnectorListResult };
   "company/summary": { params: CompanySummaryParams; result: CompanySummaryResult };
+  "orch/run.list": { params: OrchRunListParams; result: OrchRunListResult };
+  "orch/run.get": { params: OrchRunGetParams; result: OrchRunGetResult };
+  "orch/task.list": { params: OrchTaskListParams; result: OrchTaskListResult };
+  "orch/worker.stop": { params: OrchWorkerStopParams; result: OrchWorkerStopResult };
+  "orch/worker.abandon": { params: OrchWorkerAbandonParams; result: OrchWorkerAbandonResult };
+  "orch/worker.retry": { params: OrchWorkerRetryParams; result: OrchWorkerRetryResult };
+  "orch/gate.resolve": { params: OrchGateResolveParams; result: OrchGateResolveResult };
+  "orch/message.reply": { params: OrchMessageReplyParams; result: OrchMessageReplyResult };
+  "orch/message.list": { params: OrchMessageListParams; result: OrchMessageListResult };
   "assistant/status": { params: AssistantStatusParams; result: AssistantStatusResult };
   "assistant/list_sources": {
     params: AssistantListSourcesParams;
@@ -713,6 +741,7 @@ export type UpdateEnvelope =
   | { method: "schedules/changed"; params: SchedulesChangedNotification }
   | { method: "runs/changed"; params: RunsChangedNotification }
   | { method: "approvals/changed"; params: ApprovalsChangedNotification }
+  | { method: "orch/update"; params: OrchUpdateNotification }
   | { method: "assistant/update"; params: AssistantUpdateNotification };
 
 /**

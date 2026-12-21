@@ -25,6 +25,7 @@ pub mod mcp;
 pub mod memory;
 pub mod models;
 pub mod notification;
+pub mod orch;
 pub mod permission;
 pub mod session;
 pub mod settings;
@@ -53,6 +54,7 @@ pub use mcp::*;
 pub use memory::*;
 pub use models::*;
 pub use notification::*;
+pub use orch::*;
 pub use permission::*;
 pub use session::*;
 pub use settings::*;
@@ -401,6 +403,24 @@ pub enum ClientMethod {
     AssistantSetCapture,
     #[serde(rename = "assistant/set_context")]
     AssistantSetContext,
+    #[serde(rename = "orch/run.list")]
+    OrchRunList,
+    #[serde(rename = "orch/run.get")]
+    OrchRunGet,
+    #[serde(rename = "orch/task.list")]
+    OrchTaskList,
+    #[serde(rename = "orch/worker.stop")]
+    OrchWorkerStop,
+    #[serde(rename = "orch/worker.retry")]
+    OrchWorkerRetry,
+    #[serde(rename = "orch/worker.abandon")]
+    OrchWorkerAbandon,
+    #[serde(rename = "orch/gate.resolve")]
+    OrchGateResolve,
+    #[serde(rename = "orch/message.reply")]
+    OrchMessageReply,
+    #[serde(rename = "orch/message.list")]
+    OrchMessageList,
 }
 
 impl ClientMethod {
@@ -574,6 +594,15 @@ impl ClientMethod {
             Self::AssistantSendText => ASSISTANT_SEND_TEXT,
             Self::AssistantSetCapture => ASSISTANT_SET_CAPTURE,
             Self::AssistantSetContext => ASSISTANT_SET_CONTEXT,
+            Self::OrchRunList => ORCH_RUN_LIST,
+            Self::OrchRunGet => ORCH_RUN_GET,
+            Self::OrchTaskList => ORCH_TASK_LIST,
+            Self::OrchWorkerStop => ORCH_WORKER_STOP,
+            Self::OrchWorkerRetry => ORCH_WORKER_RETRY,
+            Self::OrchWorkerAbandon => ORCH_WORKER_ABANDON,
+            Self::OrchGateResolve => ORCH_GATE_RESOLVE,
+            Self::OrchMessageReply => ORCH_MESSAGE_REPLY,
+            Self::OrchMessageList => ORCH_MESSAGE_LIST,
         }
     }
 
@@ -700,6 +729,15 @@ pub const fn capability_for(method: ClientMethod) -> &'static str {
         | ClientMethod::CompanyConnectorUpsert
         | ClientMethod::CompanyConnectorList
         | ClientMethod::CompanySummary => "runs",
+        ClientMethod::OrchRunList
+        | ClientMethod::OrchRunGet
+        | ClientMethod::OrchTaskList
+        | ClientMethod::OrchWorkerStop
+        | ClientMethod::OrchWorkerAbandon
+        | ClientMethod::OrchWorkerRetry
+        | ClientMethod::OrchGateResolve
+        | ClientMethod::OrchMessageReply
+        | ClientMethod::OrchMessageList => "orch",
         ClientMethod::AcpRegistry | ClientMethod::AcpAgentsList | ClientMethod::AcpAgentsProbe => {
             "acp"
         }
@@ -930,6 +968,15 @@ mod tests {
             ClientMethod::AssistantSendText,
             ClientMethod::AssistantSetCapture,
             ClientMethod::AssistantSetContext,
+            ClientMethod::OrchRunList,
+            ClientMethod::OrchRunGet,
+            ClientMethod::OrchTaskList,
+            ClientMethod::OrchWorkerStop,
+            ClientMethod::OrchWorkerRetry,
+            ClientMethod::OrchWorkerAbandon,
+            ClientMethod::OrchGateResolve,
+            ClientMethod::OrchMessageReply,
+            ClientMethod::OrchMessageList,
         ];
         let mut names = std::collections::HashSet::new();
         for method in methods {
@@ -946,6 +993,6 @@ mod tests {
                 method.as_str()
             );
         }
-        assert_eq!(names.len(), 167);
+        assert_eq!(names.len(), 176);
     }
 }

@@ -689,7 +689,16 @@ export const vi = {
   },
   planning: {
     modeLabel: "Chế độ phiên",
+    // Nhãn lựa chọn của picker chọn mode. TODO(PH14): thêm orchestrate vào picker khi cờ orchestration.enabled có mặt.
     modes: { normal: "Thường", plan: "Plan", spec: "Spec", autonomous: "Autonomous" },
+    // Nhãn hiển thị cho mọi SessionMode, kể cả mode phiên đã có mà picker chưa mở.
+    modeNames: {
+      normal: "Thường",
+      plan: "Plan",
+      spec: "Spec",
+      autonomous: "Autonomous",
+      orchestrate: "Điều phối",
+    },
     readOnly: "Chỉ đọc",
     running: "Đang chạy lượt — đổi chế độ sau khi lượt dừng",
     placeholder: "Mô tả việc cần lập kế hoạch trong chế độ chỉ đọc…",

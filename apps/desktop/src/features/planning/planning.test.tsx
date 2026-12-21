@@ -188,6 +188,8 @@ test("planning and checkpoint controls use labeled native keyboard controls", ()
     value="plan" onChange={() => {}} />);
   expect(radios.match(/type="radio"/g)).toHaveLength(4);
   expect(radios).toContain(vi.planning.modeLabel);
+  expect(radios).not.toContain(vi.planning.modeNames.orchestrate);
+  expect(vi.planning.modeNames.orchestrate).toBe("Điều phối");
   const proposed = renderToStaticMarkup(<ProposedPlans plans={[plan("p1")]} executed={new Set()} disabled={false}
     onExecute={() => {}} onOpen={() => {}} />);
   for (const label of [vi.planning.openEditor, vi.planning.executeHere, vi.planning.executeNew]) {

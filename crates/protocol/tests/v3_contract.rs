@@ -1902,3 +1902,430 @@ fn routing_settings_policy_is_optional_and_backwards_compatible() {
     );
     assert!(serde_json::from_value::<RoutingSettings>(unknown).is_err());
 }
+
+fn orch_run() -> OrchRun {
+    OrchRun {
+        id: OrchRunId::from("run_1"),
+        objective: "Ship orchestration".to_string(),
+        coordinator_session_id: SessionId::from("sess-coord"),
+        created_ms: SafeU64::new(1_700_000_000_000),
+        updated_ms: SafeU64::new(1_700_000_001_000),
+    }
+}
+
+fn orch_worker() -> OrchWorker {
+    OrchWorker {
+        agent: "codex".to_string(),
+        model_ref: Some(model("openrouter", "flint")),
+        effort: Some("high".to_string()),
+        isolation: OrchIsolation::Worktree,
+        worktree_id: Some("wt-1".to_string()),
+        session_id: Some(SessionId::from("sess-worker")),
+        state: OrchWorkerState::Ready,
+        last_error: None,
+    }
+}
+
+fn orch_task() -> OrchTask {
+    OrchTask {
+        id: OrchTaskId::from("task_1"),
+        run_id: OrchRunId::from("run_1"),
+        parent_id: Some(OrchTaskId::from("task_0")),
+        title: "Add protocol types".to_string(),
+        spec: "Define the orch v3 surface".to_string(),
+        deps: vec![OrchTaskId::from("task_0")],
+        state: OrchTaskState::Ready,
+        result: Some("done".to_string()),
+        note: Some("working".to_string()),
+        attempt: SafeU64::new(1),
+        created_ms: SafeU64::new(1_700_000_000_000),
+        updated_ms: SafeU64::new(1_700_000_001_000),
+    }
+}
+
+fn orch_dispatch() -> OrchDispatch {
+    OrchDispatch {
+        id: OrchDispatchId::from("disp_1"),
+        run_id: OrchRunId::from("run_1"),
+        task_id: OrchTaskId::from("task_1"),
+        retry_of: Some(OrchDispatchId::from("disp_0")),
+        state: OrchDispatchState::Dispatched,
+        worker: orch_worker(),
+        depth: SafeU64::new(1),
+        outcome: Some(OrchOutcome::Succeeded),
+        summary: Some("all tests pass".to_string()),
+        files_modified: vec!["crates/protocol/src/v3/orch.rs".to_string()],
+        changeset_id: Some(ChangeSetId::from("cs-1")),
+        created_ms: SafeU64::new(1_700_000_000_000),
+        updated_ms: SafeU64::new(1_700_000_001_000),
+    }
+}
+
+fn orch_message() -> OrchMessage {
+    OrchMessage {
+        id: OrchMessageId::from("msg_1"),
+        run_id: OrchRunId::from("run_1"),
+        dispatch_id: Some(OrchDispatchId::from("disp_1")),
+        kind: OrchMessageKind::WorkerDone,
+        r#from: "worker".to_string(),
+        to: "coordinator".to_string(),
+        subject: "Task done".to_string(),
+        body: "Finished task_1".to_string(),
+        thread_id: Some("thread-1".to_string()),
+        created_ms: SafeU64::new(1_700_000_000_000),
+        delivered_ms: Some(SafeU64::new(1_700_000_000_500)),
+        acknowledged_ms: Some(SafeU64::new(1_700_000_000_800)),
+    }
+}
+
+fn orch_gate() -> OrchGate {
+    OrchGate {
+        id: OrchGateId::from("gate_1"),
+        run_id: OrchRunId::from("run_1"),
+        task_id: OrchTaskId::from("task_1"),
+        question: "Which branch?".to_string(),
+        options: vec!["main".to_string(), "feature".to_string()],
+        state: OrchGateState::Pending,
+        resolution: Some("main".to_string()),
+        created_ms: SafeU64::new(1_700_000_000_000),
+        resolved_ms: Some(SafeU64::new(1_700_000_001_000)),
+    }
+}
+
+#[test]
+fn orch_protocol_types_round_trip_and_reject_unknown_fields() {
+    let run = orch_run();
+    let worker = orch_worker();
+    let task = orch_task();
+    let dispatch = orch_dispatch();
+    let message = orch_message();
+    let gate = orch_gate();
+
+    round_trip_strict(&run);
+    round_trip_strict(&worker);
+    round_trip_strict(&task);
+    round_trip_strict(&dispatch);
+    round_trip_strict(&message);
+    round_trip_strict(&gate);
+
+    // `from` stays a plain wire field name despite the Rust keyword.
+    let encoded_message = serde_json::to_value(&message).expect("message serializes");
+    assert_eq!(encoded_message["from"], json!("worker"));
+    assert_eq!(encoded_message["kind"], json!("worker_done"));
+
+    // RPC params and results.
+    round_trip_strict(&OrchRunListParams {});
+    round_trip_strict(&OrchRunListResult {
+        runs: vec![run.clone()],
+    });
+    round_trip_strict(&OrchRunGetParams {
+        run_id: OrchRunId::from("run_1"),
+    });
+    round_trip_strict(&OrchRunGetResult {
+        run: run.clone(),
+        tasks: vec![task.clone()],
+        dispatches: vec![dispatch.clone()],
+        gates: vec![gate.clone()],
+    });
+    round_trip_strict(&OrchTaskListParams {
+        run_id: OrchRunId::from("run_1"),
+        state: Some(OrchTaskState::Ready),
+    });
+    round_trip_strict(&OrchTaskListParams {
+        run_id: OrchRunId::from("run_1"),
+        state: None,
+    });
+    round_trip_strict(&OrchTaskListResult {
+        tasks: vec![task.clone()],
+    });
+    round_trip_strict(&OrchWorkerStopParams {
+        dispatch_id: OrchDispatchId::from("disp_1"),
+        request_id: "req-1".to_string(),
+    });
+    round_trip_strict(&OrchWorkerStopResult {
+        dispatch: dispatch.clone(),
+    });
+    round_trip_strict(&OrchWorkerRetryParams {
+        dispatch_id: OrchDispatchId::from("disp_1"),
+        request_id: "req-2".to_string(),
+    });
+    round_trip_strict(&OrchWorkerRetryResult {
+        dispatch: dispatch.clone(),
+    });
+    round_trip_strict(&OrchWorkerAbandonParams {
+        dispatch_id: OrchDispatchId::from("disp_1"),
+        request_id: "req-5".to_string(),
+    });
+    round_trip_strict(&OrchWorkerAbandonResult {
+        dispatch: dispatch.clone(),
+    });
+    round_trip_strict(&OrchGateResolveParams {
+        gate_id: OrchGateId::from("gate_1"),
+        resolution: "main".to_string(),
+        request_id: "req-3".to_string(),
+    });
+    round_trip_strict(&OrchGateResolveResult { gate: gate.clone() });
+    round_trip_strict(&OrchMessageReplyParams {
+        message_id: OrchMessageId::from("msg_1"),
+        body: "Use main".to_string(),
+        request_id: "req-4".to_string(),
+    });
+    round_trip_strict(&OrchMessageReplyResult {
+        message: message.clone(),
+    });
+    round_trip_strict(&OrchMessageListParams {
+        run_id: OrchRunId::from("run_1"),
+        unread_only: Some(true),
+    });
+    round_trip_strict(&OrchMessageListParams {
+        run_id: OrchRunId::from("run_1"),
+        unread_only: None,
+    });
+    round_trip_strict(&OrchMessageListResult {
+        messages: vec![message.clone()],
+    });
+
+    // Optional params: absent is fine, null is not.
+    assert!(serde_json::from_value::<OrchTaskListParams>(json!({ "run_id": "run_1" })).is_ok());
+    assert!(
+        serde_json::from_value::<OrchTaskListParams>(json!({
+            "run_id": "run_1",
+            "state": null
+        }))
+        .is_err()
+    );
+    assert!(serde_json::from_value::<OrchMessageListParams>(json!({ "run_id": "run_1" })).is_ok());
+    assert!(
+        serde_json::from_value::<OrchMessageListParams>(json!({
+            "run_id": "run_1",
+            "unread_only": null
+        }))
+        .is_err()
+    );
+
+    // Every OrchChange variant carries its snake_case `type` tag, round-trips
+    // and stays strict inside the tag and the wrapping notification.
+    let changes = [
+        (OrchChange::RunUpserted { run: run.clone() }, "run_upserted"),
+        (
+            OrchChange::TaskUpserted { task: task.clone() },
+            "task_upserted",
+        ),
+        (
+            OrchChange::DispatchUpserted {
+                dispatch: dispatch.clone(),
+            },
+            "dispatch_upserted",
+        ),
+        (
+            OrchChange::MessageAdded {
+                message: message.clone(),
+            },
+            "message_added",
+        ),
+        (
+            OrchChange::GateUpserted { gate: gate.clone() },
+            "gate_upserted",
+        ),
+    ];
+    assert_eq!(changes.len(), 5);
+    for (change, tag) in &changes {
+        let encoded = serde_json::to_value(change).expect("change serializes");
+        assert_eq!(encoded["type"], json!(tag));
+        round_trip(change);
+
+        let notification = OrchUpdateNotification {
+            run_id: OrchRunId::from("run_1"),
+            change: change.clone(),
+        };
+        let value = serde_json::to_value(&notification).expect("notification serializes");
+        assert_eq!(value["change"]["type"], json!(tag));
+        let decoded: OrchUpdateNotification =
+            serde_json::from_value(value).expect("notification deserializes");
+        assert_eq!(decoded, notification);
+        round_trip_strict(&notification);
+    }
+    assert!(
+        serde_json::from_value::<OrchChange>(json!({
+            "type": "task_removed",
+            "task_id": "task_1"
+        }))
+        .is_err()
+    );
+
+    // Schema agrees: strict structs, valid tags, optional fields not nullable.
+    let run_schema = validator("OrchRun");
+    let encoded_run = serde_json::to_value(&run).expect("run serializes");
+    assert!(run_schema.is_valid(&encoded_run));
+    let mut extra_run = encoded_run;
+    extra_run
+        .as_object_mut()
+        .expect("run object")
+        .insert("__unexpected_orch_field".to_string(), json!(true));
+    assert!(!run_schema.is_valid(&extra_run));
+
+    let task_schema = validator("OrchTask");
+    let minimal_task = json!({
+        "id": "task_1",
+        "run_id": "run_1",
+        "title": "Minimal",
+        "spec": "No optional fields",
+        "deps": [],
+        "state": "pending",
+        "attempt": 0,
+        "created_ms": 1,
+        "updated_ms": 2
+    });
+    assert!(task_schema.is_valid(&minimal_task));
+    let mut null_parent = minimal_task;
+    null_parent
+        .as_object_mut()
+        .expect("task object")
+        .insert("parent_id".to_string(), Value::Null);
+    assert!(!task_schema.is_valid(&null_parent));
+    assert!(serde_json::from_value::<OrchTask>(null_parent).is_err());
+
+    let change_schema = validator("OrchChange");
+    let task_change = json!({ "type": "task_upserted", "task": serde_json::to_value(&task).expect("task serializes") });
+    assert!(change_schema.is_valid(&task_change));
+    assert!(!change_schema.is_valid(&json!({ "type": "task_upserted" })));
+    assert!(!change_schema.is_valid(&json!({ "type": "task_removed", "task_id": "task_1" })));
+
+    let update_schema = validator("OrchUpdateNotification");
+    assert!(update_schema.is_valid(&json!({
+        "run_id": "run_1",
+        "change": task_change
+    })));
+    assert!(!update_schema.is_valid(&json!({
+        "run_id": "run_1",
+        "change": { "type": "task_removed" }
+    })));
+    assert!(!update_schema.is_valid(&json!({
+        "run_id": "run_1",
+        "change": { "type": "task_upserted", "task": serde_json::to_value(&task).expect("task serializes") },
+        "extra": true
+    })));
+}
+
+#[test]
+fn orch_methods_and_schema_definitions_are_registered() {
+    let schema: Value = serde_json::from_str(SCHEMA).expect("schema is JSON");
+    for definition in [
+        "OrchRun",
+        "OrchTask",
+        "OrchDispatch",
+        "OrchWorker",
+        "OrchMessage",
+        "OrchGate",
+        "OrchTaskState",
+        "OrchDispatchState",
+        "OrchWorkerState",
+        "OrchGateState",
+        "OrchMessageKind",
+        "OrchOutcome",
+        "OrchIsolation",
+        "OrchRunListParams",
+        "OrchRunListResult",
+        "OrchRunGetParams",
+        "OrchRunGetResult",
+        "OrchTaskListParams",
+        "OrchTaskListResult",
+        "OrchWorkerStopParams",
+        "OrchWorkerStopResult",
+        "OrchWorkerRetryParams",
+        "OrchWorkerRetryResult",
+        "OrchWorkerAbandonParams",
+        "OrchWorkerAbandonResult",
+        "OrchGateResolveParams",
+        "OrchGateResolveResult",
+        "OrchMessageReplyParams",
+        "OrchMessageReplyResult",
+        "OrchMessageListParams",
+        "OrchMessageListResult",
+        "OrchChange",
+        "OrchUpdateNotification",
+    ] {
+        assert!(
+            schema["$defs"][definition].is_object(),
+            "missing definition {definition}"
+        );
+    }
+
+    assert!(CAPABILITIES.contains(&"orch"));
+    let method_schema = validator("ClientMethod");
+    for (method, name) in [
+        (ClientMethod::OrchRunList, ORCH_RUN_LIST),
+        (ClientMethod::OrchRunGet, ORCH_RUN_GET),
+        (ClientMethod::OrchTaskList, ORCH_TASK_LIST),
+        (ClientMethod::OrchWorkerStop, ORCH_WORKER_STOP),
+        (ClientMethod::OrchWorkerAbandon, ORCH_WORKER_ABANDON),
+        (ClientMethod::OrchWorkerRetry, ORCH_WORKER_RETRY),
+        (ClientMethod::OrchGateResolve, ORCH_GATE_RESOLVE),
+        (ClientMethod::OrchMessageReply, ORCH_MESSAGE_REPLY),
+        (ClientMethod::OrchMessageList, ORCH_MESSAGE_LIST),
+    ] {
+        assert_eq!(method.as_str(), name);
+        assert_eq!(method.capability(), "orch");
+        assert_eq!(capability_for(method), "orch");
+        assert_eq!(
+            serde_json::to_value(method).expect("serializes"),
+            json!(name)
+        );
+        assert_eq!(
+            serde_json::from_value::<ClientMethod>(json!(name)).expect("deserializes"),
+            method
+        );
+        assert!(
+            method_schema.is_valid(&json!(name)),
+            "{name} missing from ClientMethod schema"
+        );
+    }
+    assert_eq!(ORCH_UPDATE, "orch/update");
+}
+
+#[test]
+fn orch_error_codes_round_trip_with_documented_rpc_codes() {
+    let validator = validator("ErrorCode");
+    for (error, name, rpc_code) in [
+        (ErrorCode::LifecycleConflict, "lifecycle_conflict", -32031),
+        (ErrorCode::StaleDispatch, "stale_dispatch", -32032),
+        (ErrorCode::RequestConflict, "request_conflict", -32033),
+        (ErrorCode::AnswerConflict, "answer_conflict", -32034),
+    ] {
+        assert_eq!(error.as_str(), name);
+        assert_eq!(error.rpc_code(), rpc_code);
+        assert!(!error.default_message().is_empty());
+        assert_eq!(
+            serde_json::to_value(&error).expect("serializes"),
+            json!({ "code": name })
+        );
+        assert_eq!(
+            serde_json::from_value::<ErrorCode>(json!({ "code": name })).expect("deserializes"),
+            error
+        );
+        assert!(validator.is_valid(&json!({ "code": name })));
+        let rpc = RpcError::from_code(error);
+        assert_eq!(rpc.code, rpc_code);
+        round_trip_strict(&rpc);
+    }
+}
+
+#[test]
+fn session_mode_orchestrate_round_trips() {
+    assert_eq!(
+        serde_json::to_value(SessionMode::Orchestrate).expect("serializes"),
+        json!("orchestrate")
+    );
+    assert_eq!(
+        serde_json::from_value::<SessionMode>(json!("orchestrate")).expect("deserializes"),
+        SessionMode::Orchestrate
+    );
+    assert!(validator("SessionMode").is_valid(&json!("orchestrate")));
+    round_trip_strict(&SessionSetModeParams {
+        session_id: SessionId::from("s1"),
+        mode: SessionMode::Orchestrate,
+    });
+    round_trip_strict(&SessionSetModeResult {
+        mode: SessionMode::Orchestrate,
+    });
+}

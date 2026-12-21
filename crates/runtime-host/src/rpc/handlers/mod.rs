@@ -12,6 +12,7 @@ mod gateway;
 mod m3a;
 mod m3b;
 mod misc;
+mod orch;
 pub(crate) mod session;
 pub(crate) mod skills;
 mod vm;
@@ -81,6 +82,7 @@ pub(crate) fn router() -> (Router, Vec<String>) {
     register_group(&mut router, vm_live::register);
     register_group(&mut router, vm_sync::register);
     register_group(&mut router, company::register);
+    register_group(&mut router, orch::register);
     register_group(&mut router, agent_vm::register);
     register_group(&mut router, assistant::register);
 

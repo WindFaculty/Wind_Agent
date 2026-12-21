@@ -48,7 +48,8 @@ pub fn mode_gate_check(
 
 fn mode_label(session_mode: SessionMode) -> Option<&'static str> {
     match session_mode {
-        SessionMode::Normal => None,
+        // TODO(PH07): Orchestrate tạm hành xử như Normal (chưa có allow-list riêng).
+        SessionMode::Normal | SessionMode::Orchestrate => None,
         // Autonomous qua được mọi tool như Normal; kỷ luật workflow của nó
         // nằm ở gate riêng (P4.3), không phải allow-list của mode gate.
         SessionMode::Autonomous => None,

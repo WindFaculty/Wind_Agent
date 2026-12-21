@@ -40,20 +40,22 @@ use windagent_protocol::{
         MCP_STATUS, ManagerSummaryParams, McpImportParams, McpListParams, McpLoginParams,
         McpLogoutParams, McpRemoveParams, McpRestartParams, McpUpsertParams, MemoryDeleteParams,
         MemoryListParams, MemoryUndoParams, MemoryUpdateParams, ModelsListParams,
-        ModelsRefreshParams, OllamaPullParams, OllamaStatusParams, PermissionRespondParams,
-        PlanExecuteParams, ProviderId, ProvidersListParams, ProvidersRemoveParams,
-        ProvidersTestParams, ProvidersUpsertParams, RUNS_CHANGED, RunCancelParams, RunGetParams,
-        RunListParams, RunRetryParams, SCHEDULES_CHANGED, SESSION_UPDATE, SHUTDOWN, SKILLS_CHANGED,
-        SafeU64, ScheduleListParams, SchedulePauseParams, ScheduleRemoveParams,
-        ScheduleRunNowParams, ScheduleUpsertParams, SessionCancelParams, SessionCompactParams,
-        SessionDeleteParams, SessionListParams, SessionLoadParams, SessionNewParams,
-        SessionPromptParams, SessionRenameParams, SessionResumeParams, SessionSetModeParams,
-        SessionSetModelParams, SettingsGetParams, SettingsUpdateParams, SkillsConfirmInstallParams,
-        SkillsInstallParams, SkillsListParams, SkillsRemoveParams, SkillsSetEnabledParams,
-        SkillsUpsertParams, SpecGetParams, SpecUpdateTaskParams, UsageCallsParams,
-        UsageSummaryParams, WORKSPACE_UPDATE, WorkspaceCloseParams, WorkspaceGrantWriteParams,
-        WorkspaceListParams, WorkspaceOpenParams, WorkspaceRevokeWriteParams,
-        WorkspaceSetStorageParams, read_frame, write_frame,
+        ModelsRefreshParams, ORCH_UPDATE, OllamaPullParams, OllamaStatusParams,
+        OrchGateResolveParams, OrchMessageListParams, OrchMessageReplyParams, OrchRunGetParams,
+        OrchRunListParams, OrchTaskListParams, OrchWorkerAbandonParams, OrchWorkerRetryParams,
+        OrchWorkerStopParams, PermissionRespondParams, PlanExecuteParams, ProviderId,
+        ProvidersListParams, ProvidersRemoveParams, ProvidersTestParams, ProvidersUpsertParams,
+        RUNS_CHANGED, RunCancelParams, RunGetParams, RunListParams, RunRetryParams,
+        SCHEDULES_CHANGED, SESSION_UPDATE, SHUTDOWN, SKILLS_CHANGED, SafeU64, ScheduleListParams,
+        SchedulePauseParams, ScheduleRemoveParams, ScheduleRunNowParams, ScheduleUpsertParams,
+        SessionCancelParams, SessionCompactParams, SessionDeleteParams, SessionListParams,
+        SessionLoadParams, SessionNewParams, SessionPromptParams, SessionRenameParams,
+        SessionResumeParams, SessionSetModeParams, SessionSetModelParams, SettingsGetParams,
+        SettingsUpdateParams, SkillsConfirmInstallParams, SkillsInstallParams, SkillsListParams,
+        SkillsRemoveParams, SkillsSetEnabledParams, SkillsUpsertParams, SpecGetParams,
+        SpecUpdateTaskParams, UsageCallsParams, UsageSummaryParams, WORKSPACE_UPDATE,
+        WorkspaceCloseParams, WorkspaceGrantWriteParams, WorkspaceListParams, WorkspaceOpenParams,
+        WorkspaceRevokeWriteParams, WorkspaceSetStorageParams, read_frame, write_frame,
     },
 };
 
@@ -446,6 +448,15 @@ pub fn prepare_params(
         ClientMethod::AssistantSendText => typed_params::<AssistantSendTextParams>(params),
         ClientMethod::AssistantSetCapture => typed_params::<AssistantSetCaptureParams>(params),
         ClientMethod::AssistantSetContext => typed_params::<AssistantSetContextParams>(params),
+        ClientMethod::OrchRunList => typed_params::<OrchRunListParams>(params),
+        ClientMethod::OrchRunGet => typed_params::<OrchRunGetParams>(params),
+        ClientMethod::OrchTaskList => typed_params::<OrchTaskListParams>(params),
+        ClientMethod::OrchWorkerStop => typed_params::<OrchWorkerStopParams>(params),
+        ClientMethod::OrchWorkerAbandon => typed_params::<OrchWorkerAbandonParams>(params),
+        ClientMethod::OrchWorkerRetry => typed_params::<OrchWorkerRetryParams>(params),
+        ClientMethod::OrchGateResolve => typed_params::<OrchGateResolveParams>(params),
+        ClientMethod::OrchMessageReply => typed_params::<OrchMessageReplyParams>(params),
+        ClientMethod::OrchMessageList => typed_params::<OrchMessageListParams>(params),
     }
 }
 
@@ -584,6 +595,7 @@ fn handle_message(message: Value, pending: &PendingRequests, sink: &Notification
             | SCHEDULES_CHANGED
             | RUNS_CHANGED
             | APPROVALS_CHANGED
+            | ORCH_UPDATE
             | ASSISTANT_UPDATE
     ) {
         let params = message.get("params").cloned().unwrap_or(Value::Null);
@@ -1294,6 +1306,83 @@ mod tests {
             methods,
             vec![SCHEDULES_CHANGED, RUNS_CHANGED, APPROVALS_CHANGED]
         );
+    }
+
+    #[test]
+    fn orch_methods_are_exposed_and_orch_update_is_forwarded() {
+        let cases: &[(&str, Value)] = &[
+            ("orch/run.list", json!({})),
+            ("orch/run.get", json!({ "run_id": "run_1" })),
+            (
+                "orch/task.list",
+                json!({ "run_id": "run_1", "state": "ready" }),
+            ),
+            (
+                "orch/worker.stop",
+                json!({ "dispatch_id": "disp_1", "request_id": "req-1" }),
+            ),
+            (
+                "orch/worker.abandon",
+                json!({ "dispatch_id": "disp_1", "request_id": "req-5" }),
+            ),
+            (
+                "orch/worker.retry",
+                json!({ "dispatch_id": "disp_1", "request_id": "req-2" }),
+            ),
+            (
+                "orch/gate.resolve",
+                json!({ "gate_id": "gate_1", "resolution": "main", "request_id": "req-3" }),
+            ),
+            (
+                "orch/message.reply",
+                json!({ "message_id": "msg_1", "body": "Use main", "request_id": "req-4" }),
+            ),
+            (
+                "orch/message.list",
+                json!({ "run_id": "run_1", "unread_only": true }),
+            ),
+        ];
+        assert_eq!(cases.len(), 9);
+
+        for (name, params) in cases {
+            let method = parse_client_method(name).expect("method in allowlist");
+            assert!(is_exposed(method), "{name}");
+            prepare_params(method, params.clone(), 0).expect("valid params accepted");
+            let mut bad = params.clone();
+            bad.as_object_mut()
+                .expect("object")
+                .insert("bogus".to_string(), json!(1));
+            assert_eq!(
+                prepare_params(method, bad, 0)
+                    .expect_err("unknown field rejected")
+                    .data,
+                Some(Box::new(ErrorCode::InvalidParams)),
+                "{name}"
+            );
+        }
+
+        let seen = Arc::new(StdMutex::new(Vec::<Value>::new()));
+        let sink_seen = Arc::clone(&seen);
+        let sink: NotificationSink = Arc::new(move |value| {
+            sink_seen.lock().expect("sink lock").push(value);
+        });
+        let pending = PendingRequests::default();
+        handle_message(
+            json!({
+                "jsonrpc": "2.0",
+                "method": ORCH_UPDATE,
+                "params": {
+                    "run_id": "run_1",
+                    "change": { "type": "task_upserted", "task": { "id": "task_1" } }
+                }
+            }),
+            &pending,
+            &sink,
+        );
+        let seen = seen.lock().expect("sink lock");
+        assert_eq!(seen.len(), 1);
+        assert_eq!(seen[0]["method"], json!(ORCH_UPDATE));
+        assert_eq!(seen[0]["params"]["change"]["type"], json!("task_upserted"));
     }
 
     #[test]

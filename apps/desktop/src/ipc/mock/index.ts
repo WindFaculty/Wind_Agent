@@ -1885,6 +1885,20 @@ export function createMockHost(): HostClient {
     return "b".repeat(60) + displayTicket.toString(16).padStart(4, "0").slice(-4);
   };
 
+  const emptyOrchDispatch = (
+    dispatch_id: string,
+  ): MethodTypes["orch/worker.stop"]["result"]["dispatch"] => ({
+    id: dispatch_id,
+    run_id: "",
+    task_id: "",
+    state: "pending",
+    worker: { agent: "internal", isolation: "shared", state: "starting" },
+    depth: 0,
+    files_modified: [],
+    created_ms: 0,
+    updated_ms: 0,
+  });
+
   const handlers: {
     [M in Method]?: (
       params: MethodTypes[M]["params"],
@@ -1975,6 +1989,50 @@ export function createMockHost(): HostClient {
       probedAgents.set(agent_id, acpSignature(config));
       return { agent_id, reachable: true, protocol_version: 1, capabilities: [] };
     },
+
+    // TODO(PH05): thay các stub rỗng bằng store orchestration thật.
+    "orch/run.list": () => ({ runs: [] }),
+    "orch/run.get": ({ run_id }) => ({
+      run: {
+        id: run_id,
+        objective: "",
+        coordinator_session_id: "",
+        created_ms: 0,
+        updated_ms: 0,
+      },
+      tasks: [],
+      dispatches: [],
+      gates: [],
+    }),
+    "orch/task.list": () => ({ tasks: [] }),
+    "orch/worker.stop": ({ dispatch_id }) => ({ dispatch: emptyOrchDispatch(dispatch_id) }),
+    "orch/worker.abandon": ({ dispatch_id }) => ({ dispatch: emptyOrchDispatch(dispatch_id) }),
+    "orch/worker.retry": ({ dispatch_id }) => ({ dispatch: emptyOrchDispatch(dispatch_id) }),
+    "orch/gate.resolve": ({ gate_id, resolution }) => ({
+      gate: {
+        id: gate_id,
+        run_id: "",
+        task_id: "",
+        question: "",
+        options: [],
+        state: "resolved",
+        resolution,
+        created_ms: 0,
+      },
+    }),
+    "orch/message.reply": ({ message_id, body }) => ({
+      message: {
+        id: message_id,
+        run_id: "",
+        kind: "answer",
+        from: "user",
+        to: "coordinator",
+        subject: "",
+        body,
+        created_ms: 0,
+      },
+    }),
+    "orch/message.list": () => ({ messages: [] }),
 
     "host/status": () => ({
       version: "0.1.0-mock",

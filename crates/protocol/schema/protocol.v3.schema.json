@@ -2482,7 +2482,16 @@
         "assistant/send_audio",
         "assistant/send_text",
         "assistant/set_capture",
-        "assistant/set_context"
+        "assistant/set_context",
+        "orch/run.list",
+        "orch/run.get",
+        "orch/task.list",
+        "orch/worker.stop",
+        "orch/worker.retry",
+        "orch/worker.abandon",
+        "orch/gate.resolve",
+        "orch/message.reply",
+        "orch/message.list"
       ],
       "type": "string"
     },
@@ -3923,6 +3932,58 @@
             },
             "code": {
               "const": "registry_unavailable",
+              "type": "string"
+            }
+          },
+          "required": [
+            "code"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "code": {
+              "const": "lifecycle_conflict",
+              "type": "string"
+            }
+          },
+          "required": [
+            "code"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "code": {
+              "const": "stale_dispatch",
+              "type": "string"
+            }
+          },
+          "required": [
+            "code"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "code": {
+              "const": "request_conflict",
+              "type": "string"
+            }
+          },
+          "required": [
+            "code"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "code": {
+              "const": "answer_conflict",
               "type": "string"
             }
           },
@@ -6484,6 +6545,744 @@
       ],
       "type": "object"
     },
+    "OrchChange": {
+      "description": "One change pushed over `orch/update`. Tagged with `type`.",
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "properties": {
+            "run": {
+              "$ref": "#/$defs/OrchRun"
+            },
+            "type": {
+              "const": "run_upserted",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "run"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "task": {
+              "$ref": "#/$defs/OrchTask"
+            },
+            "type": {
+              "const": "task_upserted",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "task"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "dispatch": {
+              "$ref": "#/$defs/OrchDispatch"
+            },
+            "type": {
+              "const": "dispatch_upserted",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "dispatch"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "message": {
+              "$ref": "#/$defs/OrchMessage"
+            },
+            "type": {
+              "const": "message_added",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "message"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "gate": {
+              "$ref": "#/$defs/OrchGate"
+            },
+            "type": {
+              "const": "gate_upserted",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "gate"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "OrchDispatch": {
+      "additionalProperties": false,
+      "description": "One dispatch of a task to a worker (a retry points back via `retry_of`).",
+      "properties": {
+        "changeset_id": {
+          "type": "string"
+        },
+        "created_ms": {
+          "$ref": "#/$defs/SafeU64"
+        },
+        "depth": {
+          "$ref": "#/$defs/SafeU64"
+        },
+        "files_modified": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "id": {
+          "type": "string"
+        },
+        "outcome": {
+          "$ref": "#/$defs/OrchOutcome"
+        },
+        "retry_of": {
+          "type": "string"
+        },
+        "run_id": {
+          "type": "string"
+        },
+        "state": {
+          "$ref": "#/$defs/OrchDispatchState"
+        },
+        "summary": {
+          "type": "string"
+        },
+        "task_id": {
+          "type": "string"
+        },
+        "updated_ms": {
+          "$ref": "#/$defs/SafeU64"
+        },
+        "worker": {
+          "$ref": "#/$defs/OrchWorker"
+        }
+      },
+      "required": [
+        "id",
+        "run_id",
+        "task_id",
+        "state",
+        "worker",
+        "depth",
+        "files_modified",
+        "created_ms",
+        "updated_ms"
+      ],
+      "type": "object"
+    },
+    "OrchDispatchState": {
+      "enum": [
+        "pending",
+        "dispatched",
+        "completed",
+        "failed",
+        "circuit_broken"
+      ],
+      "type": "string"
+    },
+    "OrchGate": {
+      "additionalProperties": false,
+      "description": "One question a worker or the run raises for the human/coordinator to\nresolve.",
+      "properties": {
+        "created_ms": {
+          "$ref": "#/$defs/SafeU64"
+        },
+        "id": {
+          "type": "string"
+        },
+        "options": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "question": {
+          "type": "string"
+        },
+        "resolution": {
+          "type": "string"
+        },
+        "resolved_ms": {
+          "$ref": "#/$defs/SafeU64"
+        },
+        "run_id": {
+          "type": "string"
+        },
+        "state": {
+          "$ref": "#/$defs/OrchGateState"
+        },
+        "task_id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "run_id",
+        "task_id",
+        "question",
+        "options",
+        "state",
+        "created_ms"
+      ],
+      "type": "object"
+    },
+    "OrchGateResolveParams": {
+      "additionalProperties": false,
+      "description": "`request_id` is generated by the client to deduplicate the action; a\nrepeated id returns the original receipt.",
+      "properties": {
+        "gate_id": {
+          "type": "string"
+        },
+        "request_id": {
+          "type": "string"
+        },
+        "resolution": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "gate_id",
+        "resolution",
+        "request_id"
+      ],
+      "type": "object"
+    },
+    "OrchGateResolveResult": {
+      "additionalProperties": false,
+      "properties": {
+        "gate": {
+          "$ref": "#/$defs/OrchGate"
+        }
+      },
+      "required": [
+        "gate"
+      ],
+      "type": "object"
+    },
+    "OrchGateState": {
+      "enum": [
+        "pending",
+        "resolved",
+        "timeout"
+      ],
+      "type": "string"
+    },
+    "OrchIsolation": {
+      "enum": [
+        "shared",
+        "worktree"
+      ],
+      "type": "string"
+    },
+    "OrchMessage": {
+      "additionalProperties": false,
+      "description": "One message in a run's mailbox.",
+      "properties": {
+        "acknowledged_ms": {
+          "$ref": "#/$defs/SafeU64"
+        },
+        "body": {
+          "type": "string"
+        },
+        "created_ms": {
+          "$ref": "#/$defs/SafeU64"
+        },
+        "delivered_ms": {
+          "$ref": "#/$defs/SafeU64"
+        },
+        "dispatch_id": {
+          "type": "string"
+        },
+        "from": {
+          "description": "Sender: `agent:<worker>`, `coordinator` or `human`.",
+          "type": "string"
+        },
+        "id": {
+          "type": "string"
+        },
+        "kind": {
+          "$ref": "#/$defs/OrchMessageKind"
+        },
+        "run_id": {
+          "type": "string"
+        },
+        "subject": {
+          "type": "string"
+        },
+        "thread_id": {
+          "type": "string"
+        },
+        "to": {
+          "description": "Recipient: `run:<id>`, `dispatch:<id>`, `@all`, `@idle` or `@<agent>`.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "run_id",
+        "kind",
+        "from",
+        "to",
+        "subject",
+        "body",
+        "created_ms"
+      ],
+      "type": "object"
+    },
+    "OrchMessageKind": {
+      "enum": [
+        "worker_done",
+        "question",
+        "answer",
+        "escalation",
+        "status",
+        "gate",
+        "stuck",
+        "approval"
+      ],
+      "type": "string"
+    },
+    "OrchMessageListParams": {
+      "additionalProperties": false,
+      "properties": {
+        "run_id": {
+          "type": "string"
+        },
+        "unread_only": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "run_id"
+      ],
+      "type": "object"
+    },
+    "OrchMessageListResult": {
+      "additionalProperties": false,
+      "properties": {
+        "messages": {
+          "items": {
+            "$ref": "#/$defs/OrchMessage"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "messages"
+      ],
+      "type": "object"
+    },
+    "OrchMessageReplyParams": {
+      "additionalProperties": false,
+      "description": "`request_id` is generated by the client to deduplicate the action; a\nrepeated id returns the original receipt.",
+      "properties": {
+        "body": {
+          "type": "string"
+        },
+        "message_id": {
+          "type": "string"
+        },
+        "request_id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "message_id",
+        "body",
+        "request_id"
+      ],
+      "type": "object"
+    },
+    "OrchMessageReplyResult": {
+      "additionalProperties": false,
+      "properties": {
+        "message": {
+          "$ref": "#/$defs/OrchMessage"
+        }
+      },
+      "required": [
+        "message"
+      ],
+      "type": "object"
+    },
+    "OrchOutcome": {
+      "enum": [
+        "succeeded",
+        "failed"
+      ],
+      "type": "string"
+    },
+    "OrchRun": {
+      "additionalProperties": false,
+      "description": "One orchestration run (a coordinator session's DAG of tasks).",
+      "properties": {
+        "coordinator_session_id": {
+          "type": "string"
+        },
+        "created_ms": {
+          "$ref": "#/$defs/SafeU64"
+        },
+        "id": {
+          "type": "string"
+        },
+        "objective": {
+          "type": "string"
+        },
+        "updated_ms": {
+          "$ref": "#/$defs/SafeU64"
+        }
+      },
+      "required": [
+        "id",
+        "objective",
+        "coordinator_session_id",
+        "created_ms",
+        "updated_ms"
+      ],
+      "type": "object"
+    },
+    "OrchRunGetParams": {
+      "additionalProperties": false,
+      "properties": {
+        "run_id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "run_id"
+      ],
+      "type": "object"
+    },
+    "OrchRunGetResult": {
+      "additionalProperties": false,
+      "properties": {
+        "dispatches": {
+          "items": {
+            "$ref": "#/$defs/OrchDispatch"
+          },
+          "type": "array"
+        },
+        "gates": {
+          "items": {
+            "$ref": "#/$defs/OrchGate"
+          },
+          "type": "array"
+        },
+        "run": {
+          "$ref": "#/$defs/OrchRun"
+        },
+        "tasks": {
+          "items": {
+            "$ref": "#/$defs/OrchTask"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "run",
+        "tasks",
+        "dispatches",
+        "gates"
+      ],
+      "type": "object"
+    },
+    "OrchRunListParams": {
+      "additionalProperties": false,
+      "type": "object"
+    },
+    "OrchRunListResult": {
+      "additionalProperties": false,
+      "properties": {
+        "runs": {
+          "items": {
+            "$ref": "#/$defs/OrchRun"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "runs"
+      ],
+      "type": "object"
+    },
+    "OrchTask": {
+      "additionalProperties": false,
+      "description": "One task in a run's DAG.",
+      "properties": {
+        "attempt": {
+          "$ref": "#/$defs/SafeU64",
+          "description": "Number of dispatches created for this task so far; starts at 0."
+        },
+        "created_ms": {
+          "$ref": "#/$defs/SafeU64"
+        },
+        "deps": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "id": {
+          "type": "string"
+        },
+        "note": {
+          "type": "string"
+        },
+        "parent_id": {
+          "type": "string"
+        },
+        "result": {
+          "type": "string"
+        },
+        "run_id": {
+          "type": "string"
+        },
+        "spec": {
+          "type": "string"
+        },
+        "state": {
+          "$ref": "#/$defs/OrchTaskState"
+        },
+        "title": {
+          "type": "string"
+        },
+        "updated_ms": {
+          "$ref": "#/$defs/SafeU64"
+        }
+      },
+      "required": [
+        "id",
+        "run_id",
+        "title",
+        "spec",
+        "deps",
+        "state",
+        "attempt",
+        "created_ms",
+        "updated_ms"
+      ],
+      "type": "object"
+    },
+    "OrchTaskListParams": {
+      "additionalProperties": false,
+      "properties": {
+        "run_id": {
+          "type": "string"
+        },
+        "state": {
+          "$ref": "#/$defs/OrchTaskState"
+        }
+      },
+      "required": [
+        "run_id"
+      ],
+      "type": "object"
+    },
+    "OrchTaskListResult": {
+      "additionalProperties": false,
+      "properties": {
+        "tasks": {
+          "items": {
+            "$ref": "#/$defs/OrchTask"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "tasks"
+      ],
+      "type": "object"
+    },
+    "OrchTaskState": {
+      "enum": [
+        "pending",
+        "ready",
+        "dispatched",
+        "completed",
+        "failed",
+        "blocked"
+      ],
+      "type": "string"
+    },
+    "OrchUpdateNotification": {
+      "additionalProperties": false,
+      "description": "Host-to-UI notification: an orchestration run changed (DOC-AUTO-004 PH02).",
+      "properties": {
+        "change": {
+          "$ref": "#/$defs/OrchChange"
+        },
+        "run_id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "run_id",
+        "change"
+      ],
+      "type": "object"
+    },
+    "OrchWorker": {
+      "additionalProperties": false,
+      "description": "The worker a dispatch runs on. `agent` is `internal`, `codex`,\n`claude_code` or `acp:<name>`; the host validates it, so it stays a string\non the wire.",
+      "properties": {
+        "agent": {
+          "type": "string"
+        },
+        "effort": {
+          "type": "string"
+        },
+        "isolation": {
+          "$ref": "#/$defs/OrchIsolation"
+        },
+        "last_error": {
+          "type": "string"
+        },
+        "model_ref": {
+          "$ref": "#/$defs/ModelRef"
+        },
+        "session_id": {
+          "type": "string"
+        },
+        "state": {
+          "$ref": "#/$defs/OrchWorkerState"
+        },
+        "worktree_id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "agent",
+        "isolation",
+        "state"
+      ],
+      "type": "object"
+    },
+    "OrchWorkerAbandonParams": {
+      "additionalProperties": false,
+      "description": "`request_id` is generated by the client to deduplicate the action; a\nrepeated id returns the original receipt.\n\nFences a worker whose start/stop outcome is unknown (`start_unknown` /\n`stop_unknown`) into `abandoned`; `orch/worker.retry` is not used for this.",
+      "properties": {
+        "dispatch_id": {
+          "type": "string"
+        },
+        "request_id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "dispatch_id",
+        "request_id"
+      ],
+      "type": "object"
+    },
+    "OrchWorkerAbandonResult": {
+      "additionalProperties": false,
+      "properties": {
+        "dispatch": {
+          "$ref": "#/$defs/OrchDispatch"
+        }
+      },
+      "required": [
+        "dispatch"
+      ],
+      "type": "object"
+    },
+    "OrchWorkerRetryParams": {
+      "additionalProperties": false,
+      "description": "`request_id` is generated by the client to deduplicate the action; a\nrepeated id returns the original receipt.",
+      "properties": {
+        "dispatch_id": {
+          "type": "string"
+        },
+        "request_id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "dispatch_id",
+        "request_id"
+      ],
+      "type": "object"
+    },
+    "OrchWorkerRetryResult": {
+      "additionalProperties": false,
+      "properties": {
+        "dispatch": {
+          "$ref": "#/$defs/OrchDispatch"
+        }
+      },
+      "required": [
+        "dispatch"
+      ],
+      "type": "object"
+    },
+    "OrchWorkerState": {
+      "enum": [
+        "starting",
+        "ready",
+        "start_unknown",
+        "stopping",
+        "stop_unknown",
+        "succeeded",
+        "failed",
+        "stopped",
+        "abandoned"
+      ],
+      "type": "string"
+    },
+    "OrchWorkerStopParams": {
+      "additionalProperties": false,
+      "description": "`request_id` is generated by the client to deduplicate the action; a\nrepeated id returns the original receipt.",
+      "properties": {
+        "dispatch_id": {
+          "type": "string"
+        },
+        "request_id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "dispatch_id",
+        "request_id"
+      ],
+      "type": "object"
+    },
+    "OrchWorkerStopResult": {
+      "additionalProperties": false,
+      "properties": {
+        "dispatch": {
+          "$ref": "#/$defs/OrchDispatch"
+        }
+      },
+      "required": [
+        "dispatch"
+      ],
+      "type": "object"
+    },
     "PendingApproval": {
       "additionalProperties": false,
       "description": "Action a background run stopped on, awaiting a human (DES-G5-303/314).\n`action_key` is the hash of category + normalised details; no approval\ntoken ever travels on the wire for background approvals.",
@@ -8096,7 +8895,8 @@
         "normal",
         "plan",
         "spec",
-        "autonomous"
+        "autonomous",
+        "orchestrate"
       ],
       "type": "string"
     },

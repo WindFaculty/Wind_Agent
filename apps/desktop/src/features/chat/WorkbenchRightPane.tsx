@@ -847,7 +847,7 @@ export function WorkbenchRightPane({
                 </div>
                 <div>
                   <dt>{workbenchText.metricsModeLabel}</dt>
-                  <dd>{mode ? vi.planning.modes[mode] : "—"}</dd>
+                  <dd>{mode ? vi.planning.modeNames[mode] : "—"}</dd>
                 </div>
                 <div>
                   <dt>{workbenchText.metricsTurnsLabel}</dt>

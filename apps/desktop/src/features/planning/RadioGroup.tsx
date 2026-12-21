@@ -18,7 +18,7 @@ export function RadioGroup<T extends string>({
   label, options, value, onChange, disabled, disabledOptions, title, prefix,
 }: {
   label: string;
-  options: Record<T, string>;
+  options: Partial<Record<T, string>>;
   value?: T;
   onChange: (value: T) => void;
   disabled?: boolean;

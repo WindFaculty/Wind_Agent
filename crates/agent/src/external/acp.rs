@@ -181,27 +181,28 @@ pub fn resolve_acp_mode_id(
     // Autonomous maps onto the same unrestricted agent ids as Normal: an
     // external agent has no autonomous mode to select, so it gets the
     // build/default mode that can edit and run commands.
+    // TODO(PH07): Orchestrate tạm ánh xạ như Normal cho tới khi có mode ACP riêng.
     let table: &[&str] = if key.contains("opencode") {
         match mode {
-            SessionMode::Normal => &["build", "default"],
+            SessionMode::Normal | SessionMode::Orchestrate => &["build", "default"],
             SessionMode::Autonomous => &["build", "default"],
             SessionMode::Plan | SessionMode::Spec => &["plan"],
         }
     } else if key.contains("claude") {
         match mode {
-            SessionMode::Normal => &["default", "acceptedits"],
+            SessionMode::Normal | SessionMode::Orchestrate => &["default", "acceptedits"],
             SessionMode::Autonomous => &["default", "acceptedits"],
             SessionMode::Plan | SessionMode::Spec => &["plan"],
         }
     } else if key.contains("codex") {
         match mode {
-            SessionMode::Normal => &["agent"],
+            SessionMode::Normal | SessionMode::Orchestrate => &["agent"],
             SessionMode::Autonomous => &["agent"],
             SessionMode::Plan | SessionMode::Spec => &["read-only", "plan"],
         }
     } else {
         match mode {
-            SessionMode::Normal => &["default", "build", "agent"],
+            SessionMode::Normal | SessionMode::Orchestrate => &["default", "build", "agent"],
             SessionMode::Autonomous => &["default", "build", "agent"],
             SessionMode::Plan => &["plan"],
             SessionMode::Spec => &["spec", "plan"],
