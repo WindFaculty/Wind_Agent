@@ -707,6 +707,10 @@ const fn default_circuit_breaker_failures() -> u32 {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct OrchestrationSettings {
+    /// Cờ bật orchestration (DES-ORCH-011): mặc định `false` cho tới hết đợt C;
+    /// khi tắt, chế độ Điều phối và tool `orch_*` không khả dụng.
+    #[serde(default)]
+    pub enabled: bool,
     /// Số dispatch `failed`/`circuit_broken` liên tiếp của một task trước khi
     /// circuit breaker ngắt task (mặc định 3).
     #[serde(default = "default_circuit_breaker_failures")]
@@ -716,6 +720,7 @@ pub struct OrchestrationSettings {
 impl Default for OrchestrationSettings {
     fn default() -> Self {
         Self {
+            enabled: false,
             circuit_breaker_failures: default_circuit_breaker_failures(),
         }
     }
@@ -981,6 +986,14 @@ impl HostSettings {
             .unwrap_or(super::vm::SessionExecution::Vm)
     }
 
+    /// Orchestration có đang bật không (DES-ORCH-011: mặc định tắt).
+    #[must_use]
+    pub fn effective_orchestration_enabled(&self) -> bool {
+        self.orchestration
+            .as_ref()
+            .is_some_and(|settings| settings.enabled)
+    }
+
     /// Ngưỡng circuit breaker hiệu lực (mặc định 3, DES-ORCH-004).
     #[must_use]
     pub fn effective_circuit_breaker_failures(&self) -> u32 {
@@ -1130,11 +1143,13 @@ mod tests {
         let defaults: HostSettings =
             serde_json::from_str(MINIMAL_HOST_SETTINGS).expect("old settings load");
         assert_eq!(defaults.orchestration, None);
+        assert!(!defaults.effective_orchestration_enabled());
         assert_eq!(defaults.effective_circuit_breaker_failures(), 3);
 
         let orchestration: OrchestrationSettings =
             serde_json::from_value(json!({})).expect("empty orchestration settings");
         assert_eq!(orchestration, OrchestrationSettings::default());
+        assert!(!orchestration.enabled);
         assert_eq!(orchestration.circuit_breaker_failures, 3);
 
         let custom: OrchestrationSettings =
@@ -1146,14 +1161,16 @@ mod tests {
             serde_json::from_str(MINIMAL_HOST_SETTINGS).expect("loads");
         value.as_object_mut().expect("object").insert(
             "orchestration".to_string(),
-            json!({ "circuit_breaker_failures": 5 }),
+            json!({ "enabled": true, "circuit_breaker_failures": 5 }),
         );
         let settings: HostSettings =
             serde_json::from_value(value).expect("loads with orchestration");
+        assert!(settings.effective_orchestration_enabled());
         assert_eq!(settings.effective_circuit_breaker_failures(), 5);
         assert_eq!(
             settings.orchestration,
             Some(OrchestrationSettings {
+                enabled: true,
                 circuit_breaker_failures: 5
             })
         );

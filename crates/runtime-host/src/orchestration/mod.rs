@@ -2,6 +2,8 @@
 //! dispatches, workers, messages, deliveries, gates and receipts live in the
 //! scheduler's SQLite store.
 
+pub mod commands;
 pub mod lifecycle;
 pub mod mailbox;
+pub mod service;
 pub mod store;

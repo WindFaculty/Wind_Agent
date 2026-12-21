@@ -19,6 +19,7 @@ pub mod loop_;
 pub mod lsp;
 pub mod memory;
 pub mod mode_gate;
+pub mod orchestration;
 pub mod permission;
 pub mod plan;
 pub mod progress;
@@ -65,6 +66,7 @@ pub use memory::{
     update_entry,
 };
 pub use mode_gate::{mode_gate_allows, mode_gate_check};
+pub use orchestration::{ORCH_COORDINATOR_TOOL_NAMES, OrchCaller, OrchestrationService};
 pub use permission::{
     BackgroundGuard, BackgroundOptions, BackgroundVerdict, PermissionBroker, SafetyGuard,
     SafetyOutcome, WaitOutcome,

@@ -774,7 +774,7 @@ fn profile_name(profile: ContextProfile) -> String {
 
 fn mode_name(mode: SessionMode) -> String {
     match mode {
-        // TODO(PH07): Orchestrate tạm ghi như Normal.
+        // Orchestrate (host coordinator mode) replays with the Normal label.
         SessionMode::Normal | SessionMode::Orchestrate => "normal",
         SessionMode::Plan => "plan",
         SessionMode::Spec => "spec",

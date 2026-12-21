@@ -32,6 +32,11 @@ pub fn mode_gate_check(
     actions: &[Action],
     workspace_root: &Path,
 ) -> Result<(), String> {
+    if crate::orchestration::is_orchestration_tool(tool_name)
+        && session_mode != SessionMode::Orchestrate
+    {
+        return Err(orchestrate_only_message());
+    }
     let Some(mode_label) = mode_label(session_mode) else {
         return Ok(());
     };
@@ -48,7 +53,8 @@ pub fn mode_gate_check(
 
 fn mode_label(session_mode: SessionMode) -> Option<&'static str> {
     match session_mode {
-        // TODO(PH07): Orchestrate tạm hành xử như Normal (chưa có allow-list riêng).
+        // Orchestrate passes regular tools like Normal; its coordinator tools
+        // (`orch_*`) are gated explicitly before this point.
         SessionMode::Normal | SessionMode::Orchestrate => None,
         // Autonomous qua được mọi tool như Normal; kỷ luật workflow của nó
         // nằm ở gate riêng (P4.3), không phải allow-list của mode gate.
@@ -62,11 +68,20 @@ fn mode_label(session_mode: SessionMode) -> Option<&'static str> {
 /// `execute_one` also consults it when `tool.actions()` rejects the
 /// arguments, so a tool the mode blocks is refused with the mode reason and
 /// not with an argument error (DES-G5-102).
+fn orchestrate_only_message() -> String {
+    "Chỉ phiên ở chế độ Điều phối mới dùng được công cụ orch_* (orch_plan, orch_start, orch_status, orch_reply, orch_gate, orch_stop, orch_retry).".to_string()
+}
+
 pub fn mode_gate_hard_block(
     session_mode: SessionMode,
     tool_name: &str,
     tool_kind: ToolKind,
 ) -> Result<(), String> {
+    if crate::orchestration::is_orchestration_tool(tool_name)
+        && session_mode != SessionMode::Orchestrate
+    {
+        return Err(orchestrate_only_message());
+    }
     let Some(mode_label) = mode_label(session_mode) else {
         return Ok(());
     };
@@ -583,5 +598,55 @@ mod tests {
                 &ws,
             ));
         }
+    }
+    #[test]
+    fn orchestration_tools_are_only_allowed_in_orchestrate_mode() {
+        let ws = root();
+        for mode in [
+            SessionMode::Normal,
+            SessionMode::Plan,
+            SessionMode::Spec,
+            SessionMode::Autonomous,
+        ] {
+            for tool in crate::orchestration::ORCH_COORDINATOR_TOOL_NAMES {
+                assert!(
+                    !mode_gate_allows(
+                        mode,
+                        tool,
+                        ToolKind::Other,
+                        &json!({}),
+                        &[Action::Other],
+                        &ws
+                    ),
+                    "{mode:?} must block {tool}"
+                );
+                assert!(
+                    mode_gate_hard_block(mode, tool, ToolKind::Other).is_err(),
+                    "{mode:?} hard block must reject {tool}"
+                );
+            }
+        }
+        for tool in crate::orchestration::ORCH_COORDINATOR_TOOL_NAMES {
+            assert!(
+                mode_gate_allows(
+                    SessionMode::Orchestrate,
+                    tool,
+                    ToolKind::Other,
+                    &json!({}),
+                    &[Action::Other],
+                    &ws,
+                ),
+                "Orchestrate must allow {tool}"
+            );
+        }
+        // Regular tools still pass in Orchestrate like Normal.
+        assert!(mode_gate_allows(
+            SessionMode::Orchestrate,
+            "read_file",
+            ToolKind::Read,
+            &json!({"path": "a.txt"}),
+            &[read_action(r"C:\workspace\a.txt")],
+            &ws,
+        ));
     }
 }

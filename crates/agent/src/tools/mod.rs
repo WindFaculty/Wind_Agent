@@ -15,6 +15,7 @@ pub mod gui;
 mod lsp;
 mod lsp_diagnostics;
 mod memory;
+pub mod orch;
 pub mod output;
 pub mod probe_tool;
 pub mod repo_map;
@@ -558,6 +559,7 @@ impl ToolRegistry {
         registry.register(Arc::new(artifact::ReadArtifact));
         registry.register(Arc::new(scratchpad::ScratchpadWrite));
         registry.register_m3a_tools();
+        registry.register_orch_tools();
         registry
     }
 
@@ -599,6 +601,20 @@ impl ToolRegistry {
         self.register(Arc::new(lsp::Rename));
         self.register(Arc::new(activate_skill::ActivateSkill));
         self.register(Arc::new(memory::MemoryTool));
+    }
+
+    /// Registers the seven coordinator tools (DES-ORCH-010). They are hidden
+    /// from every session except an Orchestrate session with a bound
+    /// orchestration service (`Session::tool_specs`/`Session::tool`) and are
+    /// blocked again by the mode gate and the tools themselves.
+    pub fn register_orch_tools(&mut self) {
+        self.register(Arc::new(orch::OrchPlan));
+        self.register(Arc::new(orch::OrchStart));
+        self.register(Arc::new(orch::OrchStatus));
+        self.register(Arc::new(orch::OrchReply));
+        self.register(Arc::new(orch::OrchGate));
+        self.register(Arc::new(orch::OrchStop));
+        self.register(Arc::new(orch::OrchRetry));
     }
 
     /// Returns a copy without one tool (child sessions at the depth limit).

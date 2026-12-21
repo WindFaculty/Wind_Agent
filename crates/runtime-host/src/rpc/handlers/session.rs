@@ -6,17 +6,17 @@ use serde_json::Value;
 use windagent_protocol::v3::{
     ContentBlock, ErrorCode, ModeSource, PERMISSION_RESPOND, PLAN_EXECUTE, PermissionDecision,
     PermissionRespondParams, PermissionRespondResult, PlanExecuteParams, PlanExecutePlace,
-    PlanExecuteResult, PlanNotExecutableReason, PlanTargetKind, SESSION_CANCEL, SESSION_COMPACT,
-    SESSION_DELETE, SESSION_LIST, SESSION_LOAD, SESSION_NEW, SESSION_PROMPT, SESSION_RENAME,
-    SESSION_RESUME, SESSION_SET_MODE, SESSION_SET_MODEL, SPEC_GET, SPEC_UPDATE_TASK,
-    SessionCancelParams, SessionCancelResult, SessionCompactParams, SessionCompactResult,
-    SessionDeleteParams, SessionDeleteResult, SessionListParams, SessionListResult,
-    SessionLoadParams, SessionLoadResult, SessionMode, SessionNewParams, SessionNewResult,
-    SessionPromptParams, SessionPromptResult, SessionRenameParams, SessionRenameResult,
-    SessionResumeParams, SessionResumeResult, SessionSetModeParams, SessionSetModeResult,
-    SessionSetModelParams, SessionSetModelResult, SessionSteerParams, SessionSteerResult,
-    SessionSummary, SpecGetParams, SpecGetResult, SpecTaskStatus, SpecUpdateTaskParams,
-    SpecUpdateTaskResult, TurnState,
+    PlanExecuteResult, PlanNotExecutableReason, PlanTargetKind, RpcError, SESSION_CANCEL,
+    SESSION_COMPACT, SESSION_DELETE, SESSION_LIST, SESSION_LOAD, SESSION_NEW, SESSION_PROMPT,
+    SESSION_RENAME, SESSION_RESUME, SESSION_SET_MODE, SESSION_SET_MODEL, SPEC_GET,
+    SPEC_UPDATE_TASK, SessionCancelParams, SessionCancelResult, SessionCompactParams,
+    SessionCompactResult, SessionDeleteParams, SessionDeleteResult, SessionListParams,
+    SessionListResult, SessionLoadParams, SessionLoadResult, SessionMode, SessionNewParams,
+    SessionNewResult, SessionPromptParams, SessionPromptResult, SessionRenameParams,
+    SessionRenameResult, SessionResumeParams, SessionResumeResult, SessionSetModeParams,
+    SessionSetModeResult, SessionSetModelParams, SessionSetModelResult, SessionSteerParams,
+    SessionSteerResult, SessionSummary, SpecGetParams, SpecGetResult, SpecTaskStatus,
+    SpecUpdateTaskParams, SpecUpdateTaskResult, TurnState,
 };
 use windagent_store::index::IndexReader;
 
@@ -27,7 +27,7 @@ use super::{
 use crate::{actors::SessionActor, rpc::Router, state::context_window_of};
 
 pub(crate) fn register(router: &mut Router) {
-    router.register(SESSION_NEW, "session", |ctx, params| {
+    router.register_detailed(SESSION_NEW, "session", |ctx, params| {
         Box::pin(new_session(ctx, params))
     });
     router.register(SESSION_LIST, "session", |ctx, params| {
@@ -62,7 +62,7 @@ pub(crate) fn register(router: &mut Router) {
     router.register(SESSION_RENAME, "session", |ctx, params| {
         Box::pin(rename(ctx, params))
     });
-    router.register(SESSION_SET_MODE, "session", |ctx, params| {
+    router.register_detailed(SESSION_SET_MODE, "session", |ctx, params| {
         Box::pin(set_mode(ctx, params))
     });
     router.register(PLAN_EXECUTE, "session", |ctx, params| {
@@ -107,10 +107,42 @@ pub(crate) fn spawn_turn(
     });
 }
 
-async fn new_session(ctx: Arc<HostContext>, params: Value) -> HandlerResult {
-    let params: SessionNewParams = parse(params)?;
-    let result = create_session_for_request(ctx.state(), params).await?;
-    to_value(result)
+fn detailed_error(code: ErrorCode, message: String) -> RpcError {
+    RpcError {
+        code: code.rpc_code(),
+        message,
+        data: code,
+    }
+}
+
+async fn new_session(ctx: Arc<HostContext>, params: Value) -> Result<Value, RpcError> {
+    let params: SessionNewParams = serde_json::from_value(params)
+        .map_err(|_| RpcError::from_code(ErrorCode::InvalidParams))?;
+    let state = ctx.state();
+    let settings = state.settings_snapshot();
+    let requested_execution = params
+        .execution
+        .unwrap_or_else(|| settings.effective_default_execution());
+    if params.mode == Some(SessionMode::Orchestrate) && !settings.effective_orchestration_enabled()
+    {
+        return Err(detailed_error(
+            ErrorCode::InvalidParams,
+            "Chế độ Điều phối đang tắt (orchestration.enabled=false).".to_string(),
+        ));
+    }
+    if params.mode == Some(SessionMode::Orchestrate)
+        && requested_execution == windagent_protocol::v3::SessionExecution::Vm
+    {
+        return Err(detailed_error(
+            ErrorCode::InvalidParams,
+            "Chế độ Điều phối chỉ chạy trên host: tạo phiên với execution=\"host\" (không hỗ trợ máy ảo)."
+                .to_string(),
+        ));
+    }
+    let result = create_session_for_request(state, params)
+        .await
+        .map_err(RpcError::from_code)?;
+    serde_json::to_value(result).map_err(|_| RpcError::from_code(ErrorCode::Internal))
 }
 
 async fn create_session_for_request(
@@ -541,28 +573,65 @@ async fn rename(ctx: Arc<HostContext>, params: Value) -> HandlerResult {
     to_value(SessionRenameResult {})
 }
 
-async fn set_mode(ctx: Arc<HostContext>, params: Value) -> HandlerResult {
-    let params: SessionSetModeParams = parse(params)?;
+async fn set_mode(ctx: Arc<HostContext>, params: Value) -> Result<Value, RpcError> {
+    let params: SessionSetModeParams = serde_json::from_value(params)
+        .map_err(|_| RpcError::from_code(ErrorCode::InvalidParams))?;
     let state = ctx.state();
-    let actor = require_session(state, &params.session_id).await?;
+    let actor = require_session(state, &params.session_id)
+        .await
+        .map_err(RpcError::from_code)?;
+    if params.mode == SessionMode::Orchestrate
+        && !state.settings_snapshot().effective_orchestration_enabled()
+    {
+        return Err(detailed_error(
+            ErrorCode::InvalidParams,
+            "Chế độ Điều phối đang tắt (orchestration.enabled=false).".to_string(),
+        ));
+    }
+    if params.mode == SessionMode::Orchestrate {
+        let on_shared_vm = state.vm_sessions.get(&params.session_id).await.is_some();
+        let on_session_vm = state
+            .vm
+            .manager()
+            .record(params.session_id.as_str())
+            .ok()
+            .flatten()
+            .is_some();
+        if on_shared_vm || on_session_vm {
+            return Err(detailed_error(
+                ErrorCode::InvalidParams,
+                "Chế độ Điều phối chỉ chạy trên host: không hỗ trợ phiên trong máy ảo.".to_string(),
+            ));
+        }
+    }
     if let Some(proxy) = state.vm_sessions.get(&params.session_id).await {
         let mode = proxy.set_mode(params.mode).await.map_err(|error| {
             eprintln!(
                 "windagent-runtime-host: session/set_mode trên máy ảo dùng chung {} lỗi: {error}",
                 params.session_id
             );
-            ErrorCode::Internal
+            RpcError::from_code(ErrorCode::Internal)
         })?;
         actor.index_now().await;
-        return to_value(SessionSetModeResult { mode });
+        return serde_json::to_value(SessionSetModeResult { mode })
+            .map_err(|_| RpcError::from_code(ErrorCode::Internal));
     }
     let mode = actor
         .session
         .set_mode(params.mode, ModeSource::User)
         .await
-        .map_err(|error| error.code())?;
+        .map_err(|error| RpcError::from_code(error.code()))?;
+    if mode == SessionMode::Orchestrate
+        && state.settings_snapshot().effective_orchestration_enabled()
+        && matches!(actor.session.orchestration_service(), Ok(None))
+    {
+        let _ = actor.session.set_orchestration_service(
+            crate::orchestration::service::HostOrchestrationService::new(state),
+        );
+    }
     actor.index_now().await;
-    to_value(SessionSetModeResult { mode })
+    serde_json::to_value(SessionSetModeResult { mode })
+        .map_err(|_| RpcError::from_code(ErrorCode::Internal))
 }
 
 async fn plan_execute(ctx: Arc<HostContext>, params: Value) -> HandlerResult {

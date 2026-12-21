@@ -630,6 +630,13 @@ impl SessionActor {
         session
             .set_subagent_service(service)
             .map_err(|error| error.code())?;
+        if settings.effective_orchestration_enabled() {
+            session
+                .set_orchestration_service(
+                    crate::orchestration::service::HostOrchestrationService::new(&state),
+                )
+                .map_err(|error| error.code())?;
+        }
         if state
             .skills
             .check_workspace_changed(workspace.id(), workspace.display_root())
@@ -744,6 +751,11 @@ impl SessionActor {
         session.set_memory_enabled(memory_enabled);
         let service = crate::subagents::HostSubagents::new(&state);
         let _ = session.set_subagent_service(service);
+        if settings.effective_orchestration_enabled() {
+            let _ = session.set_orchestration_service(
+                crate::orchestration::service::HostOrchestrationService::new(&state),
+            );
+        }
         let hook_runner = Arc::new(crate::hooks::HostHookRunner::new(
             Arc::clone(&state),
             workspace.workspace.id().clone(),

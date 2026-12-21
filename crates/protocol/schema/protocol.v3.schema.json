@@ -7301,6 +7301,11 @@
           "format": "uint32",
           "minimum": 0,
           "type": "integer"
+        },
+        "enabled": {
+          "default": false,
+          "description": "Cờ bật orchestration (DES-ORCH-011): mặc định `false` cho tới hết đợt C;\nkhi tắt, chế độ Điều phối và tool `orch_*` không khả dụng.",
+          "type": "boolean"
         }
       },
       "type": "object"

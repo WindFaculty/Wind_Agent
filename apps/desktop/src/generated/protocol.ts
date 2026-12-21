@@ -3496,6 +3496,11 @@ export interface OrchestrationSettings {
    * circuit breaker ngắt task (mặc định 3).
    */
   circuit_breaker_failures?: number;
+  /**
+   * Cờ bật orchestration (DES-ORCH-011): mặc định `false` cho tới hết đợt C;
+   * khi tắt, chế độ Điều phối và tool `orch_*` không khả dụng.
+   */
+  enabled?: boolean;
 }
 /**
  * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema

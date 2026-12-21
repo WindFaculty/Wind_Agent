@@ -582,6 +582,35 @@ pub(crate) fn fetch_orch_dispatches_for_task(
     rows.collect::<Result<Vec<_>, _>>().map_err(Into::into)
 }
 
+/// Inserts one gate row on `conn`; the caller owns the transaction.
+pub(crate) fn insert_orch_gate_row(conn: &Connection, gate: &OrchGate) -> StoreResult<()> {
+    conn.execute(
+        "INSERT INTO orch_gates (id, run_id, task_id, question, options, state, \
+         resolution, created_ms, resolved_ms) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
+        params![
+            gate.id.as_str(),
+            gate.run_id.as_str(),
+            gate.task_id.as_str(),
+            gate.question.as_str(),
+            serde_json::to_string(&gate.options)?,
+            bare(&gate.state),
+            gate.resolution.as_deref(),
+            to_i64(gate.created_ms),
+            gate.resolved_ms.map(to_i64),
+        ],
+    )?;
+    Ok(())
+}
+
+pub(crate) fn fetch_orch_gate(conn: &Connection, id: &OrchGateId) -> StoreResult<Option<OrchGate>> {
+    let mut stmt = conn.prepare(&format!(
+        "SELECT {GATE_COLUMNS} FROM orch_gates WHERE id=?1"
+    ))?;
+    stmt.query_row(params![id.as_str()], gate_from_row)
+        .optional()
+        .map_err(Into::into)
+}
+
 pub(crate) fn insert_orch_message_row(conn: &Connection, message: &OrchMessage) -> StoreResult<()> {
     conn.execute(
         "INSERT INTO orch_messages (id, run_id, dispatch_id, kind, from_agent, \
@@ -901,6 +930,32 @@ impl SchedulerStore {
                 format!(
                     "SELECT {MESSAGE_COLUMNS} FROM orch_messages WHERE run_id=?1 \
                      ORDER BY created_ms, id"
+                )
+            };
+            let mut stmt = conn.prepare(&sql)?;
+            let rows = stmt.query_map(params![run_id.as_str()], message_from_row)?;
+            rows.collect::<Result<Vec<_>, _>>().map_err(Into::into)
+        })
+    }
+
+    /// FIFO by monotonic insertion order (`orch_messages.rowid`), matching
+    /// mailbox delivery order even when messages share `created_ms`.
+    pub fn list_orch_messages_fifo(
+        &self,
+        run_id: &OrchRunId,
+        unread_only: bool,
+    ) -> StoreResult<Vec<OrchMessage>> {
+        self.with_conn(|conn| {
+            let sql = if unread_only {
+                format!(
+                    "SELECT {MESSAGE_COLUMNS} FROM orch_messages WHERE run_id=?1 \
+                     AND (delivered_ms IS NULL OR acknowledged_ms IS NULL) \
+                     ORDER BY rowid"
+                )
+            } else {
+                format!(
+                    "SELECT {MESSAGE_COLUMNS} FROM orch_messages WHERE run_id=?1 \
+                     ORDER BY rowid"
                 )
             };
             let mut stmt = conn.prepare(&sql)?;

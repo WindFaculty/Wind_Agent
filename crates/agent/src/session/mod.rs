@@ -413,6 +413,7 @@ pub struct Session {
     active_spec_task: Mutex<Option<(TurnId, String, String)>>,
     subagent_service: Mutex<Option<Arc<dyn crate::subagent::SubagentService>>>,
     company_review_service: Mutex<Option<Arc<dyn crate::company_review::CompanyReviewService>>>,
+    orchestration_service: Mutex<Option<Arc<dyn crate::orchestration::OrchestrationService>>>,
     submit_review_called: AtomicBool,
     external_agents_used: Mutex<HashSet<String>>,
     credentials: Mutex<Option<Arc<dyn CredentialSource>>>,
@@ -559,6 +560,7 @@ impl Session {
             active_spec_task: Mutex::new(None),
             subagent_service: Mutex::new(None),
             company_review_service: Mutex::new(None),
+            orchestration_service: Mutex::new(None),
             submit_review_called: AtomicBool::new(false),
             external_agents_used: Mutex::new(HashSet::new()),
             credentials: Mutex::new(None),
@@ -840,6 +842,7 @@ impl Session {
             active_spec_task: Mutex::new(None),
             subagent_service: Mutex::new(None),
             company_review_service: Mutex::new(None),
+            orchestration_service: Mutex::new(None),
             submit_review_called: AtomicBool::new(false),
             external_agents_used: Mutex::new(HashSet::new()),
             credentials: Mutex::new(None),
@@ -2251,6 +2254,29 @@ impl Session {
         Ok(self.lock(&self.company_review_service)?.clone())
     }
 
+    /// Binds the host orchestration service that owns Runs, tasks, dispatches
+    /// and mail. Coordinator tools only become visible when this is set and
+    /// the session is in `SessionMode::Orchestrate`.
+    pub fn set_orchestration_service(
+        &self,
+        service: Arc<dyn crate::orchestration::OrchestrationService>,
+    ) -> Result<(), SessionError> {
+        *self.lock(&self.orchestration_service)? = Some(service);
+        Ok(())
+    }
+
+    pub fn orchestration_service(
+        &self,
+    ) -> Result<Option<Arc<dyn crate::orchestration::OrchestrationService>>, SessionError> {
+        Ok(self.lock(&self.orchestration_service)?.clone())
+    }
+
+    /// `true` when coordinator tools must be advertised and resolvable:
+    /// Orchestrate mode plus a bound orchestration service.
+    fn orchestration_tools_visible(&self, mode: SessionMode) -> bool {
+        mode == SessionMode::Orchestrate && matches!(self.orchestration_service(), Ok(Some(_)))
+    }
+
     /// Marks that `submit_review` was invoked in this session at least once,
     /// even when the host refused it; the executor disables the JSON fallback
     /// once the tool was called.
@@ -3036,9 +3062,13 @@ impl Session {
             let profile = tools.effective_profile(mode);
             (profile, tools.specs_for(profile))
         };
+        let orchestration_visible = self.orchestration_tools_visible(mode);
         let mut specs: Vec<ToolSpec> = specs
             .into_iter()
             .filter(|spec| spec.name != "submit_review" || submit_review_visible)
+            .filter(|spec| {
+                !crate::orchestration::is_orchestration_tool(&spec.name) || orchestration_visible
+            })
             .collect();
         if policy.compact_tool_descriptions {
             for spec in &mut specs {
@@ -3076,6 +3106,11 @@ impl Session {
     /// tồn tại (model không gọi được công cụ không được quảng bá).
     pub fn tool(&self, name: &str) -> Result<Option<Arc<dyn Tool>>, SessionError> {
         let mode = self.mode()?;
+        if crate::orchestration::is_orchestration_tool(name)
+            && !self.orchestration_tools_visible(mode)
+        {
+            return Ok(None);
+        }
         let tools = self.lock(&self.tools)?;
         if !tools.effective_profile(mode).allows(name) {
             return Ok(None);

@@ -1214,9 +1214,11 @@ fn m3a_host_settings_defaults_round_trip_and_backward_compat() {
             default_task_budget_usd: Some("10.00".to_string()),
         }),
         orchestration: Some(OrchestrationSettings {
+            enabled: true,
             circuit_breaker_failures: 2,
         }),
     };
+    assert!(full.effective_orchestration_enabled());
     assert_eq!(full.effective_circuit_breaker_failures(), 2);
     round_trip_strict(&full);
     // Verify HookDecl wire field name `commandWindows` is preserved.

@@ -180,8 +180,8 @@ pub fn resolve_acp_mode_id(
     let key = agent_key.to_ascii_lowercase();
     // Autonomous maps onto the same unrestricted agent ids as Normal: an
     // external agent has no autonomous mode to select, so it gets the
-    // build/default mode that can edit and run commands.
-    // TODO(PH07): Orchestrate tạm ánh xạ như Normal cho tới khi có mode ACP riêng.
+    // build/default mode that can edit and run commands. Orchestrate is a
+    // host coordinator mode with no separate ACP mode, so it uses the same ids.
     let table: &[&str] = if key.contains("opencode") {
         match mode {
             SessionMode::Normal | SessionMode::Orchestrate => &["build", "default"],

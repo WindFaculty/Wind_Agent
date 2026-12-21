@@ -18,9 +18,9 @@ use serde::de::DeserializeOwned;
 use serde_json::Value;
 use sha2::{Digest, Sha256};
 use windagent_protocol::v3::{
-    ChangeSetId, ErrorCode, OrchDispatch, OrchDispatchId, OrchDispatchState, OrchMessage,
-    OrchMessageKind, OrchOutcome, OrchRunId, OrchTask, OrchTaskId, OrchTaskState, OrchWorker,
-    OrchWorkerState, SafeU64,
+    ChangeSetId, ErrorCode, OrchDispatch, OrchDispatchId, OrchDispatchState, OrchIsolation,
+    OrchMessage, OrchMessageKind, OrchOutcome, OrchRunId, OrchTask, OrchTaskId, OrchTaskState,
+    OrchWorker, OrchWorkerState, SafeU64,
 };
 
 use super::mailbox::{MailboxError, SendMessage, SendOptions, send_message_tx};
@@ -842,6 +842,10 @@ pub struct RetryDispatchRequest {
     pub dispatch_id: OrchDispatchId,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub worktree_id: Option<String>,
+    /// Optional isolation override for the new worker (defaults to the old
+    /// worker's isolation; PH07 `orch_retry` exposes it).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub isolation: Option<OrchIsolation>,
 }
 
 /// Result of a retry (or replayed retry): the new dispatch and the task
@@ -866,6 +870,7 @@ fn retry_payload(request: &RetryDispatchRequest) -> Value {
     serde_json::json!({
         "dispatch_id": request.dispatch_id.as_str(),
         "worktree_id": request.worktree_id.as_deref(),
+        "isolation": request.isolation,
     })
 }
 
@@ -1189,7 +1194,7 @@ fn apply_retry_dispatch(
         agent: previous.worker.agent.clone(),
         model_ref: previous.worker.model_ref.clone(),
         effort: previous.worker.effort.clone(),
-        isolation: previous.worker.isolation,
+        isolation: request.isolation.unwrap_or(previous.worker.isolation),
         worktree_id: request
             .worktree_id
             .clone()
@@ -2201,6 +2206,7 @@ mod ph05_tests {
             request_id: request_id.to_string(),
             dispatch_id: dispatch_id.clone(),
             worktree_id: worktree_id.map(str::to_string),
+            isolation: None,
         }
     }
 
