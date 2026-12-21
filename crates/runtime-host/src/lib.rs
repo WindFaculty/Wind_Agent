@@ -30,3 +30,4 @@ pub mod vm_features;
 pub mod vm_gui;
 pub mod vm_session;
 pub mod win32;
+pub mod worktree;

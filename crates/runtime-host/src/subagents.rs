@@ -1105,6 +1105,12 @@ pub(crate) struct Worktree {
     pub(crate) before: Snapshot,
     /// HEAD commit the worktree was created from.
     pub(crate) base_head_sha: String,
+    /// Trạng thái script setup (PH16): `not_applicable` khi không cấu hình.
+    pub(crate) setup_state: crate::worktree::SetupState,
+    /// Đuôi log của script setup (nếu có chạy).
+    pub(crate) setup_log_tail: Option<String>,
+    /// Cảnh báo cấu hình worktree có cấu trúc (PH16).
+    pub(crate) config_warnings: Vec<crate::worktree::WorktreeConfigWarning>,
 }
 
 pub(crate) async fn run_git(
@@ -1197,6 +1203,22 @@ pub(crate) async fn create_worktree_from_head(
             added.tail.trim()
         ));
     }
+    // PH16: áp dụng `.windagent/worktree.toml` ngay sau `git worktree add`
+    // (shared → junction, copy → bản sao, scripts.setup) để mọi đường tạo
+    // worktree đều có cùng hành vi.
+    let applied =
+        crate::worktree::apply_on_create(state, &root, &path, worktree_id, &cancel.child_token())
+            .await;
+    if applied.setup_state == crate::worktree::SetupState::Failed {
+        let tail = applied.setup_log_tail.unwrap_or_default();
+        let cleanup = crate::worktree::cleanup_failed_create(&root, &path).await;
+        return Err(match cleanup {
+            Ok(()) => format!("Worktree setup thất bại:\n{tail}"),
+            Err(error) => {
+                format!("Worktree setup thất bại:\n{tail}\nKhông dọn được worktree: {error}")
+            }
+        });
+    }
     let workspace = state
         .registry
         .open(&path)
@@ -1216,6 +1238,9 @@ pub(crate) async fn create_worktree_from_head(
         workspace,
         before,
         base_head_sha,
+        setup_state: applied.setup_state,
+        setup_log_tail: applied.setup_log_tail,
+        config_warnings: applied.warnings,
     })
 }
 
@@ -1223,9 +1248,11 @@ async fn cleanup_worktree(state: &Arc<HostState>, worktree: &Worktree) {
     let _ = remove_worktree(state, &worktree.path, &worktree.workspace_id).await;
 }
 
-/// Removes one worktree directory: stops its servers/processes, unregisters
-/// it with git (`worktree remove --force` from inside the worktree, which
-/// git resolves to the main repository) and deletes any leftovers.
+/// Removes one worktree directory: stops its servers/processes, runs the
+/// configured archive script and unlinks recorded junctions/symlinks (PH16)
+/// BEFORE deleting anything, unregisters it with git (`worktree remove
+/// --force` from inside the worktree, which git resolves to the main
+/// repository) and deletes any leftovers.
 pub(crate) async fn remove_worktree(
     state: &Arc<HostState>,
     path: &Path,
@@ -1233,27 +1260,43 @@ pub(crate) async fn remove_worktree(
 ) -> Result<(), String> {
     state.lsp.close_workspace(workspace_id).await;
     state.supervisor.stop_workspace(workspace_id.as_str());
-    let result = if !matches!(path.try_exists(), Ok(false)) {
-        let _ = run_git(
-            path,
-            &[
-                "worktree",
-                "remove",
-                "--force",
-                path.to_string_lossy().as_ref(),
-            ],
-            CancellationToken::new(),
-        )
-        .await;
-        match std::fs::remove_dir_all(path) {
-            Ok(()) => Ok(()),
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(()),
-            Err(error) => Err(error.to_string()),
+    let result = async {
+        let exists = !matches!(path.try_exists(), Ok(false));
+        if exists {
+            if windagent_platform::fs::is_reparse_point(path)
+                || std::fs::symlink_metadata(path)
+                    .is_ok_and(|metadata| metadata.file_type().is_symlink())
+            {
+                return Err("Từ chối xóa worktree qua reparse point.".to_string());
+            }
+            // PH16: archive + gỡ junction trước khi xóa cây. Lỗi gỡ liên kết
+            // dừng ở đây để không bao giờ xóa xuyên qua junction vào checkout
+            // chính.
+            crate::worktree::prepare_removal(state, path).await?;
+            let _ = run_git(
+                path,
+                &[
+                    "worktree",
+                    "remove",
+                    "--force",
+                    path.to_string_lossy().as_ref(),
+                ],
+                CancellationToken::new(),
+            )
+            .await;
+            match std::fs::remove_dir_all(path) {
+                Ok(()) => {}
+                Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+                Err(error) => return Err(error.to_string()),
+            }
         }
-    } else {
         Ok(())
-    };
+    }
+    .await;
     let _ = state.registry.close(workspace_id);
+    if result.is_ok() {
+        crate::worktree::finish_removal(path);
+    }
     result
 }
 

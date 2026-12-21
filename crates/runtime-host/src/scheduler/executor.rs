@@ -1043,6 +1043,17 @@ impl BackgroundExecutor {
                             None,
                             None,
                         );
+                        // PH16: trạng thái setup + cảnh báo cấu hình trả về
+                        // cho bên gọi qua `Worktree` và ghi log host.
+                        state.log.log(
+                            "worktree_ready",
+                            json!({
+                                "worktree_id": wt_id,
+                                "setup_state": created.setup_state,
+                                "setup_log_tail": created.setup_log_tail,
+                                "warnings": created.config_warnings.len(),
+                            }),
+                        );
                         worktree_id = Some(wt_id);
                         let pair = (Arc::clone(&created.workspace), created.workspace_id.clone());
                         worktree = Some(created);
@@ -2053,12 +2064,16 @@ fn open_existing_worktree(
     }
     let workspace = state.registry.open(&path).ok()?;
     let before = load_before_snapshot(&path, before_task_id, &workspace);
+    let meta = crate::worktree::load_meta(&path);
     Some(Worktree {
         path,
         workspace_id: workspace.id().clone(),
         workspace,
         before,
         base_head_sha: row.base_head_sha,
+        setup_state: meta.setup_state,
+        setup_log_tail: meta.setup_log_tail,
+        config_warnings: meta.warnings,
     })
 }
 
