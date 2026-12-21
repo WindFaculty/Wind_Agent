@@ -8,15 +8,17 @@ use serde_json::Value;
 use windagent_protocol::v3::{
     COMPANY_CONNECTOR_LIST, COMPANY_CONNECTOR_UPSERT, COMPANY_EMPLOYEE_DOC_GET,
     COMPANY_EMPLOYEE_DOC_UPDATE, COMPANY_EMPLOYEE_SET_ENABLED, COMPANY_EMPLOYEE_UPSERT,
-    COMPANY_EVAL_GET, COMPANY_EVAL_RUN, COMPANY_EVAL_SUITE_UPSERT, COMPANY_ORG_GET,
-    COMPANY_ORG_UPSERT, COMPANY_PAUSE, COMPANY_PROJECT_LIST, COMPANY_PROJECT_UPSERT, COMPANY_START,
-    COMPANY_SUMMARY, COMPANY_TASK_LIST, COMPANY_TEAM_INSTALL, COMPANY_TEAM_LIST,
-    COMPANY_TEAM_UNINSTALL, CompanyConnectorListParams, CompanyConnectorListResult,
-    CompanyConnectorUpsertParams, CompanyConnectorUpsertResult, CompanyEmployeeDocGetParams,
-    CompanyEmployeeDocGetResult, CompanyEmployeeDocUpdateParams, CompanyEmployeeDocUpdateResult,
+    COMPANY_EVAL_GET, COMPANY_EVAL_RUN, COMPANY_EVAL_SUITE_UPSERT,
+    COMPANY_ORCHESTRATION_CORE_ROLLBACK, COMPANY_ORG_GET, COMPANY_ORG_UPSERT, COMPANY_PAUSE,
+    COMPANY_PROJECT_LIST, COMPANY_PROJECT_UPSERT, COMPANY_START, COMPANY_SUMMARY,
+    COMPANY_TASK_LIST, COMPANY_TEAM_INSTALL, COMPANY_TEAM_LIST, COMPANY_TEAM_UNINSTALL,
+    CompanyConnectorListParams, CompanyConnectorListResult, CompanyConnectorUpsertParams,
+    CompanyConnectorUpsertResult, CompanyEmployeeDocGetParams, CompanyEmployeeDocGetResult,
+    CompanyEmployeeDocUpdateParams, CompanyEmployeeDocUpdateResult,
     CompanyEmployeeSetEnabledParams, CompanyEmployeeSetEnabledResult, CompanyEmployeeUpsertParams,
     CompanyEmployeeUpsertResult, CompanyEvalGetParams, CompanyEvalGetResult, CompanyEvalRunParams,
     CompanyEvalRunResult, CompanyEvalSuiteUpsertParams, CompanyEvalSuiteUpsertResult,
+    CompanyOrchestrationCoreRollbackParams, CompanyOrchestrationCoreRollbackResult,
     CompanyOrgGetParams, CompanyOrgGetResult, CompanyOrgUpsertParams, CompanyOrgUpsertResult,
     CompanyPauseParams, CompanyPauseResult, CompanyProjectListParams, CompanyProjectListResult,
     CompanyProjectUpsertParams, CompanyProjectUpsertResult, CompanyStartParams, CompanyStartResult,
@@ -58,7 +60,9 @@ fn ensure_legacy_company_allowed(state: &HostState) -> Result<(), ErrorCode> {
 }
 
 fn company_core_error(message: String) -> ErrorCode {
-    if message.starts_with("invalid_params:") || message.starts_with("not_found:") {
+    if message.starts_with("not_found:") {
+        ErrorCode::NotFound
+    } else if message.starts_with("invalid_params:") {
         ErrorCode::InvalidParams
     } else if message.starts_with("lifecycle_conflict:") {
         ErrorCode::LifecycleConflict
@@ -128,6 +132,11 @@ pub(crate) fn register(router: &mut Router) {
     router.register(COMPANY_SUMMARY, "runs", |ctx, params| {
         Box::pin(company_summary(ctx, params))
     });
+    router.register(
+        COMPANY_ORCHESTRATION_CORE_ROLLBACK,
+        "runs",
+        |ctx, params| Box::pin(company_orchestration_core_rollback(ctx, params)),
+    );
 }
 
 /// Known catalog ids an employee profile may reference: discovered
@@ -521,4 +530,48 @@ async fn company_summary(ctx: Arc<HostContext>, params: Value) -> HandlerResult 
         .company_summary(budgets)
         .map_err(scheduler_error)?;
     to_value(CompanySummaryResult { summary })
+}
+
+/// PH22 follow-up: schedules a controlled rollback of the one-way company
+/// orchestration migration. Refuses while any company run/dispatch is active;
+/// the restore itself runs on the next host start before SQLite is opened.
+async fn company_orchestration_core_rollback(
+    ctx: Arc<HostContext>,
+    params: Value,
+) -> HandlerResult {
+    let params: CompanyOrchestrationCoreRollbackParams = parse(params)?;
+    let state = ctx.state();
+    let _company_guard = state.company_lock.lock().await;
+    if !state.company_migration_applied() {
+        return Err(ErrorCode::LifecycleConflict);
+    }
+    if !state.orchestration_workers.live_executors().is_empty() {
+        return Err(ErrorCode::LifecycleConflict);
+    }
+    let backup_path = crate::scheduler::company_orch::schedule_rollback(
+        state.scheduler.store(),
+        &state.profile_root,
+        params.backup.as_deref(),
+    )
+    .map_err(company_core_error)?;
+    let mut settings = state.settings_snapshot();
+    if let Some(company) = settings.company.as_mut() {
+        company.orchestration_core = false;
+    }
+    if crate::state::save_settings(&state.profile_root, &settings).is_err() {
+        crate::scheduler::company_orch::clear_pending_restore(&state.profile_root);
+        return Err(ErrorCode::Internal);
+    }
+    if let Ok(mut slot) = state.settings.write() {
+        *slot = settings;
+    }
+    state.set_company_core_active(false);
+    state.log.log(
+        "company_rollback_scheduled",
+        serde_json::json!({ "backup_path": backup_path }),
+    );
+    to_value(CompanyOrchestrationCoreRollbackResult {
+        backup_path,
+        restart_required: true,
+    })
 }

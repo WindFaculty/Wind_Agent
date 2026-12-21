@@ -482,7 +482,27 @@ impl HostState {
                 eprintln!("windagent-runtime-host: sandbox grant sweep failed: {error}");
             }
         }
-        let settings = load_settings(&profile_root);
+        // PH22 follow-up: a scheduled rollback is applied before anything
+        // opens the scheduler database.
+        let company_restore = crate::scheduler::company_orch::apply_pending_restore(&profile_root);
+        let mut settings = load_settings(&profile_root);
+        if !matches!(
+            company_restore,
+            crate::scheduler::company_orch::PendingRestoreOutcome::None
+        ) && settings
+            .company
+            .as_ref()
+            .is_some_and(|company| company.orchestration_core)
+        {
+            if let Some(company) = settings.company.as_mut() {
+                company.orchestration_core = false;
+            }
+            if let Err(error) = save_settings(&profile_root, &settings) {
+                eprintln!(
+                    "windagent-runtime-host: company restore: cannot persist legacy flag: {error}"
+                );
+            }
+        }
         let records = load_workspace_records(&profile_root);
         let audit = Arc::new(
             AuditLog::open(profile_root.clone())
@@ -680,6 +700,28 @@ impl HostState {
             profile_root.root(),
         ));
         let host_log = Arc::new(HostLog::new(profile_root.logs_dir()));
+        match &company_restore {
+            crate::scheduler::company_orch::PendingRestoreOutcome::None => {}
+            crate::scheduler::company_orch::PendingRestoreOutcome::Restored { backup_path } => {
+                eprintln!(
+                    "windagent-runtime-host: company orchestration rollback restored backup {backup_path}"
+                );
+                host_log.log(
+                    "company_restore_applied",
+                    json!({ "backup_path": backup_path }),
+                );
+            }
+            crate::scheduler::company_orch::PendingRestoreOutcome::Failed {
+                backup_path,
+                error,
+            } => {
+                eprintln!("windagent-runtime-host: company orchestration restore failed: {error}");
+                host_log.log(
+                    "company_restore_failed",
+                    json!({ "backup_path": backup_path, "error": error }),
+                );
+            }
+        }
         let shutdown = CancellationToken::new();
         let checkpoints = Arc::new(crate::checkpoints::CheckpointManager::new(
             profile_root.clone(),

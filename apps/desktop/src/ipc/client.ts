@@ -113,6 +113,8 @@ import type {
   CompanyStartResult,
   CompanySummaryParams,
   CompanySummaryResult,
+  CompanyOrchestrationCoreRollbackParams,
+  CompanyOrchestrationCoreRollbackResult,
   CompanyTaskListParams,
   CompanyTaskListResult,
   CompanyTeamInstallParams,
@@ -738,6 +740,10 @@ export interface MethodTypes {
   };
   "company/connector/list": { params: CompanyConnectorListParams; result: CompanyConnectorListResult };
   "company/summary": { params: CompanySummaryParams; result: CompanySummaryResult };
+  "company/orchestration_core.rollback": {
+    params: CompanyOrchestrationCoreRollbackParams;
+    result: CompanyOrchestrationCoreRollbackResult;
+  };
   "orch/run.list": { params: OrchRunListParams; result: OrchRunListResult };
   "orch/run.get": { params: OrchRunGetParams; result: OrchRunGetResult };
   "orch/task.list": { params: OrchTaskListParams; result: OrchTaskListResult };

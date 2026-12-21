@@ -8,6 +8,7 @@
 //! turning `company.orchestration_core` off.
 
 use std::collections::{BTreeMap, HashMap, HashSet};
+use std::fs;
 use std::path::{Path, PathBuf};
 
 use rusqlite::{Connection, OptionalExtension, params};
@@ -28,6 +29,11 @@ use crate::scheduler::store::{
     COMPANY_TASK_COLUMNS, GOAL_COLUMNS, PROJECT_COLUMNS, SchedulerStore, StoreError, StoreResult,
     goal_from_row, project_from_row, task_from_row,
 };
+
+/// Keep at most this many `company-orch-*.sqlite` backups in
+/// `<profile>/backups/` after a successful migration.
+pub(crate) const MAX_COMPANY_ORCH_BACKUPS: usize = 5;
+const RESTORE_MARKER_FILE: &str = "company-orch-restore.json";
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum MigrationOutcome {
@@ -509,6 +515,7 @@ fn run_migration(
         Ok(counts) => {
             tx.commit()
                 .map_err(|error| format!("company migration commit failed: {error}"))?;
+            let _ = prune_old_backups(&backups_dir, MAX_COMPANY_ORCH_BACKUPS, Some(&backup_path));
             Ok(MigrationOutcome::Applied {
                 backup_path: backup_text,
                 counts,
@@ -547,6 +554,308 @@ pub fn ensure_migrated(
     outcome
 }
 
+// ---------------------------------------------------------------------------
+// Backup retention + controlled rollback (PH22 follow-up)
+// ---------------------------------------------------------------------------
+
+/// Parses `company-orch-<digits>[-<digits>].sqlite`; returns `(stamp, suffix)`
+/// used to order backups oldest → newest.
+fn parse_company_orch_backup_name(name: &str) -> Option<(u64, u64)> {
+    let rest = name
+        .strip_prefix("company-orch-")?
+        .strip_suffix(".sqlite")?;
+    let (stamp_part, suffix_part) = match rest.split_once('-') {
+        Some((stamp, suffix)) => (stamp, Some(suffix)),
+        None => (rest, None),
+    };
+    if stamp_part.is_empty() || !stamp_part.bytes().all(|byte| byte.is_ascii_digit()) {
+        return None;
+    }
+    let stamp: u64 = stamp_part.parse().ok()?;
+    let suffix = match suffix_part {
+        None => 0,
+        Some(suffix) => {
+            if suffix.is_empty() || !suffix.bytes().all(|byte| byte.is_ascii_digit()) {
+                return None;
+            }
+            suffix.parse().ok()?
+        }
+    };
+    Some((stamp, suffix))
+}
+
+/// True only for files named exactly like migration backups.
+pub(crate) fn is_company_orch_backup_name(name: &str) -> bool {
+    parse_company_orch_backup_name(name).is_some()
+}
+
+/// Deletes older `company-orch-*.sqlite` files in `dir`, keeping the newest
+/// `keep` matching files (and never the current `keep_path`). Only files
+/// whose names match the exact backup pattern are touched; other files and
+/// directories are left alone. Returns the deleted file names.
+pub(crate) fn prune_old_backups(dir: &Path, keep: usize, keep_path: Option<&Path>) -> Vec<String> {
+    let Ok(entries) = fs::read_dir(dir) else {
+        return Vec::new();
+    };
+    let keep_name = keep_path.and_then(|path| path.file_name().map(|name| name.to_os_string()));
+    let mut candidates: Vec<((u64, u64), String, PathBuf)> = Vec::new();
+    for entry in entries.flatten() {
+        let Ok(file_type) = entry.file_type() else {
+            continue;
+        };
+        if !file_type.is_file() {
+            continue;
+        }
+        let name = entry.file_name().to_string_lossy().into_owned();
+        if let Some(key) = parse_company_orch_backup_name(&name) {
+            candidates.push((key, name, entry.path()));
+        }
+    }
+    candidates.sort_by_key(|entry| std::cmp::Reverse(entry.0));
+    let protected_index = keep_name.as_ref().and_then(|protected| {
+        candidates
+            .iter()
+            .position(|(_, _, path)| path.file_name() == Some(protected.as_os_str()))
+    });
+    let mut keep_indices: Vec<usize> = (0..candidates.len().min(keep)).collect();
+    if let Some(protected) = protected_index
+        && !keep_indices.contains(&protected)
+    {
+        // Never delete the backup recorded by the applied migration marker;
+        // it takes the oldest kept slot so the total stays at most `keep`.
+        if let Some(last) = keep_indices.last_mut() {
+            *last = protected;
+        } else {
+            keep_indices.push(protected);
+        }
+    }
+    let mut deleted = Vec::new();
+    for (index, (_, name, path)) in candidates.into_iter().enumerate() {
+        if keep_indices.contains(&index) {
+            continue;
+        }
+        if fs::remove_file(&path).is_ok() {
+            deleted.push(name);
+        }
+    }
+    deleted
+}
+
+pub(crate) fn restore_marker_path(profile_root: &ProfileRoot) -> PathBuf {
+    profile_root.config_dir().join(RESTORE_MARKER_FILE)
+}
+
+pub(crate) fn clear_pending_restore(profile_root: &ProfileRoot) {
+    let _ = fs::remove_file(restore_marker_path(profile_root));
+}
+
+fn write_restore_marker(profile_root: &ProfileRoot, backup_path: &str) -> Result<(), String> {
+    let dir = profile_root.config_dir();
+    fs::create_dir_all(&dir).map_err(|error| format!("cannot create config dir: {error}"))?;
+    let path = restore_marker_path(profile_root);
+    let payload = json!({
+        "backup_path": backup_path,
+        "requested_ms": now_i64(),
+    });
+    let temp = path.with_extension("json.tmp");
+    let encoded = serde_json::to_vec_pretty(&payload).map_err(|error| error.to_string())?;
+    fs::write(&temp, encoded).map_err(|error| format!("cannot write restore marker: {error}"))?;
+    fs::rename(&temp, &path).map_err(|error| format!("cannot install restore marker: {error}"))
+}
+
+/// Validates a rollback backup: must be an existing file directly inside
+/// `<profile>/backups/` whose name matches the exact migration backup pattern
+/// and which passes `integrity_check` with the company tables present.
+fn validate_backup_path(profile_root: &ProfileRoot, raw: &str) -> Result<PathBuf, String> {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        return Err("invalid_params: backup path rỗng".to_string());
+    }
+    let backups_dir = profile_root.backups_dir();
+    fs::create_dir_all(&backups_dir)
+        .map_err(|error| format!("internal: cannot create backups dir: {error}"))?;
+    let backups_canon = backups_dir
+        .canonicalize()
+        .map_err(|error| format!("internal: backups dir: {error}"))?;
+    let candidate = Path::new(trimmed);
+    let candidate = if candidate.is_absolute() {
+        candidate.to_path_buf()
+    } else {
+        backups_canon.join(candidate)
+    };
+    let canon = candidate
+        .canonicalize()
+        .map_err(|_| format!("not_found: backup {trimmed} không tồn tại"))?;
+    if canon.parent() != Some(backups_canon.as_path()) {
+        return Err(
+            "invalid_params: backup phải nằm trực tiếp trong thư mục backups của profile"
+                .to_string(),
+        );
+    }
+    let name = canon
+        .file_name()
+        .and_then(|name| name.to_str())
+        .unwrap_or("");
+    if !is_company_orch_backup_name(name) {
+        return Err(format!("invalid_params: tên backup không hợp lệ: {name}"));
+    }
+    if !canon.is_file() {
+        return Err(format!("not_found: backup {name} không phải tệp"));
+    }
+    verify_backup_file(&canon).map_err(|error| format!("invalid_params: {error}"))?;
+    Ok(canon)
+}
+
+/// Schedules a controlled rollback: validates the migration marker, refuses
+/// while any company task/run/dispatch is active, validates the backup and
+/// writes `<profile>/config/company-orch-restore.json`. The actual restore
+/// runs on the next host start before the scheduler database is opened.
+pub(crate) fn schedule_rollback(
+    store: &SchedulerStore,
+    profile_root: &ProfileRoot,
+    backup: Option<&str>,
+) -> Result<String, String> {
+    if restore_marker_path(profile_root).exists() {
+        return Err(
+            "lifecycle_conflict: rollback đã được lên lịch; khởi động lại host để hoàn tất"
+                .to_string(),
+        );
+    }
+    store
+        .with_conn(|conn| {
+            let Some(row) = store::get_migration(conn, MIGRATION_ID)? else {
+                return Ok(Err(
+                    "lifecycle_conflict: chưa chạy migration company.orchestration_core"
+                        .to_string(),
+                ));
+            };
+            if row.status != "applied" {
+                return Ok(Err(
+                    "lifecycle_conflict: migration company.orchestration_core chưa applied"
+                        .to_string(),
+                ));
+            }
+            let (legacy_tasks, legacy_runs) = active_company_work(conn)?;
+            let orch_active: i64 = conn.query_row(
+                "SELECT COUNT(*) FROM orch_dispatches d                  JOIN orch_company_task_meta m ON m.orch_task_id = d.task_id                  WHERE m.is_current=1 AND d.state IN ('pending', 'dispatched')",
+                [],
+                |row| row.get(0),
+            )?;
+            let orch_active = u64::try_from(orch_active.max(0)).unwrap_or(0);
+            if legacy_tasks > 0 || legacy_runs > 0 || orch_active > 0 {
+                return Ok(Err(format!(
+                    "lifecycle_conflict: còn {legacy_tasks} task, {legacy_runs} run và                      {orch_active} dispatch company đang chạy; hãy dừng/đợi xong trước khi rollback"
+                )));
+            }
+            let raw = backup
+                .map(str::to_string)
+                .unwrap_or_else(|| row.backup_path.clone());
+            let validated = match validate_backup_path(profile_root, &raw) {
+                Ok(path) => path,
+                Err(error) => return Ok(Err(error)),
+            };
+            let text = validated.to_string_lossy().into_owned();
+            match write_restore_marker(profile_root, &text) {
+                Ok(()) => Ok(Ok(text)),
+                Err(error) => Ok(Err(format!("internal: {error}"))),
+            }
+        })
+        .map_err(|error| format!("internal: {error}"))?
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum PendingRestoreOutcome {
+    None,
+    Restored {
+        backup_path: String,
+    },
+    Failed {
+        backup_path: Option<String>,
+        error: String,
+    },
+}
+
+fn restore_backup_file(profile_root: &ProfileRoot, backup: &Path) -> Result<(), String> {
+    let target = profile_root.schedules_path();
+    if let Some(parent) = target.parent() {
+        fs::create_dir_all(parent).map_err(|error| format!("cannot create usage dir: {error}"))?;
+    }
+    let temp = target.with_extension("sqlite.restore.tmp");
+    fs::copy(backup, &temp).map_err(|error| format!("restore copy failed: {error}"))?;
+    if let Ok(file) = fs::OpenOptions::new().read(true).write(true).open(&temp) {
+        let _ = file.sync_all();
+    }
+    for suffix in ["-wal", "-shm", "-journal"] {
+        let mut sidecar = target.clone().into_os_string();
+        sidecar.push(suffix);
+        let _ = fs::remove_file(PathBuf::from(sidecar));
+    }
+    match fs::rename(&temp, &target) {
+        Ok(()) => {}
+        Err(rename_error) => {
+            fs::copy(&temp, &target).map_err(|error| {
+                format!("restore replace failed: {error} (rename: {rename_error})")
+            })?;
+            let _ = fs::remove_file(&temp);
+        }
+    }
+    Ok(())
+}
+
+/// Applies a pending rollback marker before the scheduler database is opened.
+/// Idempotent: a missing marker returns [`PendingRestoreOutcome::None`]. On
+/// failure the marker is kept for a later retry.
+pub fn apply_pending_restore(profile_root: &ProfileRoot) -> PendingRestoreOutcome {
+    let marker_path = restore_marker_path(profile_root);
+    if !marker_path.exists() {
+        return PendingRestoreOutcome::None;
+    }
+    let raw = match fs::read_to_string(&marker_path) {
+        Ok(raw) => raw,
+        Err(error) => {
+            return PendingRestoreOutcome::Failed {
+                backup_path: None,
+                error: format!("cannot read restore marker: {error}"),
+            };
+        }
+    };
+    let marker: serde_json::Value = match serde_json::from_str(&raw) {
+        Ok(value) => value,
+        Err(error) => {
+            return PendingRestoreOutcome::Failed {
+                backup_path: None,
+                error: format!("invalid restore marker: {error}"),
+            };
+        }
+    };
+    let backup_raw = marker
+        .get("backup_path")
+        .and_then(|value| value.as_str())
+        .unwrap_or("")
+        .to_string();
+    let validated = match validate_backup_path(profile_root, &backup_raw) {
+        Ok(path) => path,
+        Err(error) => {
+            return PendingRestoreOutcome::Failed {
+                backup_path: Some(backup_raw),
+                error,
+            };
+        }
+    };
+    match restore_backup_file(profile_root, &validated) {
+        Ok(()) => {
+            let _ = fs::remove_file(&marker_path);
+            PendingRestoreOutcome::Restored {
+                backup_path: validated.to_string_lossy().into_owned(),
+            }
+        }
+        Err(error) => PendingRestoreOutcome::Failed {
+            backup_path: Some(validated.to_string_lossy().into_owned()),
+            error,
+        },
+    }
+}
+
 /// Verifies a backup file opens and passes `integrity_check` (used by tests
 /// and rollback helpers).
 #[allow(dead_code)]
@@ -557,6 +866,16 @@ pub(crate) fn verify_backup_file(path: &Path) -> Result<(), String> {
         .map_err(|error| format!("backup integrity check failed: {error}"))?;
     if check != "ok" {
         return Err(format!("backup integrity check returned {check:?}"));
+    }
+    let has_company_tasks: i64 = conn
+        .query_row(
+            "SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name='company_tasks'",
+            [],
+            |row| row.get(0),
+        )
+        .map_err(|error| format!("backup schema check failed: {error}"))?;
+    if has_company_tasks == 0 {
+        return Err("backup không chứa bảng company_tasks".to_string());
     }
     Ok(())
 }
@@ -604,3 +923,151 @@ pub(crate) fn safe_now() -> SafeU64 {
 
 #[allow(dead_code)]
 pub(crate) fn unused_store_error(_: StoreError) {}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn backup_name_pattern_matches_only_expected_names() {
+        for good in [
+            "company-orch-1.sqlite",
+            "company-orch-1797866555157.sqlite",
+            "company-orch-1797866555157-2.sqlite",
+        ] {
+            assert!(is_company_orch_backup_name(good), "{good}");
+        }
+        for bad in [
+            "company-orch-.sqlite",
+            "company-orch-abc.sqlite",
+            "company-orch-123.sqlite.bak",
+            "company-orch-123-2-3.sqlite",
+            "company-orch-123",
+            "other-123.sqlite",
+            "company-orch-123.sqlite ",
+            "company-orch-123.json",
+        ] {
+            assert!(!is_company_orch_backup_name(bad), "{bad}");
+        }
+    }
+
+    #[test]
+    fn prune_keeps_newest_five_and_ignores_other_files() {
+        let temp = tempfile::tempdir().unwrap();
+        let dir = temp.path();
+        for name in [
+            "company-orch-1000.sqlite",
+            "company-orch-1001.sqlite",
+            "company-orch-1002.sqlite",
+            "company-orch-1003.sqlite",
+            "company-orch-1004.sqlite",
+            "company-orch-1005.sqlite",
+            "company-orch-1006-1.sqlite",
+            "company-orch-note.sqlite",
+            "company-orch-999.sqlite.bak",
+            "other.sqlite",
+        ] {
+            fs::write(dir.join(name), b"x").unwrap();
+        }
+        fs::create_dir(dir.join("company-orch-1007.sqlite")).unwrap();
+        let protected = dir.join("company-orch-1000.sqlite");
+        let deleted = prune_old_backups(dir, MAX_COMPANY_ORCH_BACKUPS, Some(&protected));
+        assert_eq!(deleted.len(), 2, "{deleted:?}");
+        for gone in ["company-orch-1001.sqlite", "company-orch-1002.sqlite"] {
+            assert!(!dir.join(gone).exists(), "{gone}");
+        }
+        for kept in [
+            "company-orch-1000.sqlite",
+            "company-orch-1003.sqlite",
+            "company-orch-1004.sqlite",
+            "company-orch-1005.sqlite",
+            "company-orch-1006-1.sqlite",
+        ] {
+            assert!(dir.join(kept).exists(), "{kept}");
+        }
+        for untouched in [
+            "company-orch-note.sqlite",
+            "company-orch-999.sqlite.bak",
+            "other.sqlite",
+        ] {
+            assert!(dir.join(untouched).exists(), "{untouched}");
+        }
+        assert!(dir.join("company-orch-1007.sqlite").is_dir());
+    }
+
+    #[test]
+    fn pending_restore_replaces_db_removes_wal_and_marker() {
+        let temp = tempfile::tempdir().unwrap();
+        let root = ProfileRoot::new(temp.path().to_path_buf());
+        fs::create_dir_all(root.backups_dir()).unwrap();
+        let backup = root.backups_dir().join("company-orch-100.sqlite");
+        {
+            let store = SchedulerStore::open(&backup).unwrap();
+            store
+                .insert_goal(&Goal {
+                    id: GoalId::from("goal-backup"),
+                    parent_id: None,
+                    title: "Backup".to_string(),
+                    statement: "Statement".to_string(),
+                    done_criteria: Vec::new(),
+                    owner: "owner".to_string(),
+                    state: windagent_protocol::v3::GoalState::Active,
+                    created_ms: SafeU64::new(1),
+                    updated_ms: SafeU64::new(1),
+                })
+                .unwrap();
+        }
+        let target = root.schedules_path();
+        fs::create_dir_all(target.parent().unwrap()).unwrap();
+        fs::write(&target, b"junk").unwrap();
+        for suffix in ["-wal", "-shm", "-journal"] {
+            let mut sidecar = target.clone().into_os_string();
+            sidecar.push(suffix);
+            fs::write(PathBuf::from(sidecar), b"stale").unwrap();
+        }
+        write_restore_marker(&root, &backup.to_string_lossy()).unwrap();
+        let outcome = apply_pending_restore(&root);
+        assert_eq!(
+            outcome,
+            PendingRestoreOutcome::Restored {
+                backup_path: backup
+                    .canonicalize()
+                    .unwrap()
+                    .to_string_lossy()
+                    .into_owned(),
+            }
+        );
+        assert!(!restore_marker_path(&root).exists());
+        for suffix in ["-wal", "-shm", "-journal"] {
+            let mut sidecar = target.clone().into_os_string();
+            sidecar.push(suffix);
+            assert!(!PathBuf::from(sidecar).exists(), "{suffix}");
+        }
+        let store = SchedulerStore::open(&target).unwrap();
+        assert!(
+            store
+                .get_goal(&GoalId::from("goal-backup"))
+                .unwrap()
+                .is_some()
+        );
+        assert_eq!(apply_pending_restore(&root), PendingRestoreOutcome::None);
+    }
+
+    #[test]
+    fn pending_restore_rejects_backup_outside_backups_dir_and_keeps_marker() {
+        let temp = tempfile::tempdir().unwrap();
+        let root = ProfileRoot::new(temp.path().join("profile"));
+        fs::create_dir_all(root.backups_dir()).unwrap();
+        let outside = temp.path().join("company-orch-1.sqlite");
+        {
+            let _store = SchedulerStore::open(&outside).unwrap();
+        }
+        write_restore_marker(&root, &outside.to_string_lossy()).unwrap();
+        let outcome = apply_pending_restore(&root);
+        assert!(
+            matches!(outcome, PendingRestoreOutcome::Failed { .. }),
+            "{outcome:?}"
+        );
+        assert!(restore_marker_path(&root).exists());
+    }
+}

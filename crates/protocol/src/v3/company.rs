@@ -32,6 +32,7 @@ pub const COMPANY_CONNECTOR_LIST: &str = "company/connector/list";
 pub const COMPANY_SUMMARY: &str = "company/summary";
 pub const COMPANY_EMPLOYEE_DOC_GET: &str = "company/employee/doc/get";
 pub const COMPANY_EMPLOYEE_DOC_UPDATE: &str = "company/employee/doc/update";
+pub const COMPANY_ORCHESTRATION_CORE_ROLLBACK: &str = "company/orchestration_core.rollback";
 
 // Mirrors `string_id!` in `common.rs` (that macro is not exported); keep the
 // expansion identical so company ids behave like every other v3 id.
@@ -774,6 +775,29 @@ pub struct CompanyEvalGetResult {
     pub run: EvalRun,
 }
 
+/// PH22 follow-up: schedule a controlled rollback of the one-way company
+/// orchestration migration. The restore runs on the next host start, before
+/// the scheduler database is opened.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct CompanyOrchestrationCoreRollbackParams {
+    /// Backup file name inside `<profile>/backups/` (or its full path there);
+    /// absent = the backup recorded by the applied migration marker.
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "optional::deserialize"
+    )]
+    pub backup: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct CompanyOrchestrationCoreRollbackResult {
+    pub backup_path: String,
+    pub restart_required: bool,
+}
+
 #[cfg(test)]
 mod tests {
     use serde_json::json;
@@ -1140,6 +1164,14 @@ mod tests {
         });
         round_trip(&CompanySummaryParams {});
         round_trip(&CompanySummaryResult { summary });
+        round_trip(&CompanyOrchestrationCoreRollbackParams { backup: None });
+        round_trip(&CompanyOrchestrationCoreRollbackParams {
+            backup: Some("company-orch-123.sqlite".to_string()),
+        });
+        round_trip(&CompanyOrchestrationCoreRollbackResult {
+            backup_path: "C:/profile/backups/company-orch-123.sqlite".to_string(),
+            restart_required: true,
+        });
 
         // Optional params follow the house rule: absent is fine, null is not.
         assert!(serde_json::from_value::<CompanyTaskListParams>(json!({})).is_ok());
@@ -1199,6 +1231,10 @@ mod tests {
             ),
             (ClientMethod::CompanyConnectorList, COMPANY_CONNECTOR_LIST),
             (ClientMethod::CompanySummary, COMPANY_SUMMARY),
+            (
+                ClientMethod::CompanyOrchestrationCoreRollback,
+                COMPANY_ORCHESTRATION_CORE_ROLLBACK,
+            ),
         ] {
             assert_eq!(method.as_str(), wire);
             assert_eq!(
@@ -1222,6 +1258,9 @@ mod tests {
                     ClientMethod::CompanyConnectorUpsert => "company/connector/upsert",
                     ClientMethod::CompanyConnectorList => "company/connector/list",
                     ClientMethod::CompanySummary => "company/summary",
+                    ClientMethod::CompanyOrchestrationCoreRollback => {
+                        "company/orchestration_core.rollback"
+                    }
                     _ => unreachable!(),
                 }
             );

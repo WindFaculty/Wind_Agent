@@ -414,6 +414,12 @@ pub(crate) async fn dispatch_from_heartbeat(
         return Ok(HeartbeatOutcome::NoWork);
     }
     ensure_company_coordinators(state).await?;
+    // Serialize with a scheduled rollback: after the flag flips false no new
+    // company dispatch may start.
+    let _dispatch_lock = state.company_lock.lock().await;
+    if !state.company_core_enabled() {
+        return Ok(HeartbeatOutcome::NoWork);
+    }
     let settings = state.settings_snapshot();
     let store = state.scheduler.store();
     let now = now_i64();

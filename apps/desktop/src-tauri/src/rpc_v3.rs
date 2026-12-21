@@ -488,6 +488,9 @@ pub fn prepare_params(
         ClientMethod::CompanySummary => {
             typed_params::<windagent_protocol::v3::CompanySummaryParams>(params)
         }
+        ClientMethod::CompanyOrchestrationCoreRollback => {
+            typed_params::<windagent_protocol::v3::CompanyOrchestrationCoreRollbackParams>(params)
+        }
         ClientMethod::SessionSteer => {
             typed_params::<windagent_protocol::v3::SessionSteerParams>(params)
         }

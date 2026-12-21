@@ -18,5 +18,7 @@ pub(crate) use flow::{
     decide_company_approval_core, dispatch_from_heartbeat, ensure_company_coordinators,
     pause_company, sync_meta_after_settlement, tasks_by_state_core,
 };
-pub(crate) use migrate::old_path_blocked;
-pub use migrate::{MigrationOutcome, ensure_migrated};
+pub use migrate::{
+    MigrationOutcome, PendingRestoreOutcome, apply_pending_restore, ensure_migrated,
+};
+pub(crate) use migrate::{clear_pending_restore, old_path_blocked, schedule_rollback};

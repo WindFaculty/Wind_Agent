@@ -413,3 +413,69 @@ fn rollback_restores_backup_and_legacy_tables() {
     let rerun = ensure_migrated(&restored, &root, None).unwrap();
     assert!(matches!(rerun, MigrationOutcome::Applied { .. }));
 }
+
+#[test]
+fn migration_prunes_old_backups_to_five_and_only_matching_names() {
+    let temp = tempfile::tempdir().unwrap();
+    let root = ProfileRoot::new(temp.path().to_path_buf());
+    let store = open_store(&root);
+    let backups = root.backups_dir();
+    fs::create_dir_all(&backups).unwrap();
+    for name in [
+        "company-orch-1000.sqlite",
+        "company-orch-1001.sqlite",
+        "company-orch-1002.sqlite",
+        "company-orch-1003.sqlite",
+        "company-orch-1004.sqlite",
+        "company-orch-1005.sqlite",
+        "company-orch-1006-1.sqlite",
+        "company-orch-note.sqlite",
+        "company-orch-999.sqlite.bak",
+        "other.sqlite",
+    ] {
+        fs::write(backups.join(name), b"x").unwrap();
+    }
+    fs::create_dir(backups.join("company-orch-1007.sqlite")).unwrap();
+
+    let outcome = ensure_migrated(&store, &root, None).unwrap();
+    let MigrationOutcome::Applied { backup_path, .. } = outcome else {
+        panic!("expected migration");
+    };
+    assert!(std::path::Path::new(&backup_path).is_file());
+    let matching: Vec<String> = fs::read_dir(&backups)
+        .unwrap()
+        .filter_map(|entry| entry.ok())
+        .filter(|entry| entry.file_type().is_ok_and(|kind| kind.is_file()))
+        .map(|entry| entry.file_name().to_string_lossy().into_owned())
+        .filter(|name| {
+            name.starts_with("company-orch-")
+                && name.ends_with(".sqlite")
+                && name != "company-orch-note.sqlite"
+        })
+        .collect();
+    assert_eq!(matching.len(), 5, "{matching:?}");
+    for kept in [
+        "company-orch-1003.sqlite",
+        "company-orch-1004.sqlite",
+        "company-orch-1005.sqlite",
+        "company-orch-1006-1.sqlite",
+    ] {
+        assert!(backups.join(kept).is_file(), "{kept}");
+    }
+    for removed in [
+        "company-orch-1000.sqlite",
+        "company-orch-1001.sqlite",
+        "company-orch-1002.sqlite",
+    ] {
+        assert!(!backups.join(removed).exists(), "{removed}");
+    }
+    // Non-matching files and directories are never touched.
+    for untouched in [
+        "company-orch-note.sqlite",
+        "company-orch-999.sqlite.bak",
+        "other.sqlite",
+    ] {
+        assert!(backups.join(untouched).is_file(), "{untouched}");
+    }
+    assert!(backups.join("company-orch-1007.sqlite").is_dir());
+}

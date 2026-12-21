@@ -429,6 +429,8 @@ pub enum ClientMethod {
     CompanyConnectorList,
     #[serde(rename = "company/summary")]
     CompanySummary,
+    #[serde(rename = "company/orchestration_core.rollback")]
+    CompanyOrchestrationCoreRollback,
     #[serde(rename = "assistant/status")]
     AssistantStatus,
     #[serde(rename = "assistant/list_sources")]
@@ -675,6 +677,7 @@ impl ClientMethod {
             Self::CompanyConnectorUpsert => COMPANY_CONNECTOR_UPSERT,
             Self::CompanyConnectorList => COMPANY_CONNECTOR_LIST,
             Self::CompanySummary => COMPANY_SUMMARY,
+            Self::CompanyOrchestrationCoreRollback => COMPANY_ORCHESTRATION_CORE_ROLLBACK,
             Self::AssistantStatus => ASSISTANT_STATUS,
             Self::AssistantListSources => ASSISTANT_LIST_SOURCES,
             Self::AssistantStart => ASSISTANT_START,
@@ -850,6 +853,7 @@ pub const fn capability_for(method: ClientMethod) -> &'static str {
         | ClientMethod::CompanyConnectorUpsert
         | ClientMethod::CompanyConnectorList
         | ClientMethod::CompanySummary
+        | ClientMethod::CompanyOrchestrationCoreRollback
         | ClientMethod::CompanyEmployeeDocGet
         | ClientMethod::CompanyEmployeeDocUpdate => "runs",
         ClientMethod::OrchRunList
@@ -1109,6 +1113,7 @@ mod tests {
             ClientMethod::CompanyConnectorUpsert,
             ClientMethod::CompanyConnectorList,
             ClientMethod::CompanySummary,
+            ClientMethod::CompanyOrchestrationCoreRollback,
             ClientMethod::AssistantStatus,
             ClientMethod::AssistantListSources,
             ClientMethod::AssistantStart,
@@ -1153,6 +1158,6 @@ mod tests {
                 method.as_str()
             );
         }
-        assert_eq!(names.len(), 206);
+        assert_eq!(names.len(), 207);
     }
 }

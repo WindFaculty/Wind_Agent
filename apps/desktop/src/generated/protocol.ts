@@ -419,6 +419,7 @@ export type ClientMethod =
   | "company/connector/upsert"
   | "company/connector/list"
   | "company/summary"
+  | "company/orchestration_core.rollback"
   | "assistant/status"
   | "assistant/list_sources"
   | "assistant/start"
@@ -2861,6 +2862,29 @@ export interface EvalExpectation {
  */
 export interface CompanyEvalSuiteUpsertResult {
   suite: EvalSuite;
+}
+/**
+ * PH22 follow-up: schedule a controlled rollback of the one-way company
+ * orchestration migration. The restore runs on the next host start, before
+ * the scheduler database is opened.
+ *
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "CompanyOrchestrationCoreRollbackParams".
+ */
+export interface CompanyOrchestrationCoreRollbackParams {
+  /**
+   * Backup file name inside `<profile>/backups/` (or its full path there);
+   * absent = the backup recorded by the applied migration marker.
+   */
+  backup?: string;
+}
+/**
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "CompanyOrchestrationCoreRollbackResult".
+ */
+export interface CompanyOrchestrationCoreRollbackResult {
+  backup_path: string;
+  restart_required: boolean;
 }
 /**
  * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
