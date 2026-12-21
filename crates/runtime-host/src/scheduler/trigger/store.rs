@@ -556,6 +556,26 @@ pub(crate) fn store_is_trigger_run(store: &SchedulerStore, run_id: &str) -> Stor
     store.with_conn(|conn| is_trigger_run(conn, run_id))
 }
 
+/// Recent GitHub trigger events for the read-only Look around snapshot
+/// (PH21): newest first, bounded by `since_ms` and `limit`, skipping denied,
+/// failed and ignored rows. Reads only the PH20 cache; never polls GitHub.
+pub(crate) fn recent_events(
+    conn: &Connection,
+    since_ms: i64,
+    limit: usize,
+) -> StoreResult<Vec<TriggerEventRow>> {
+    let mut stmt = conn.prepare(&format!(
+        "SELECT {EVENT_COLUMNS} FROM orch_trigger_events \
+         WHERE created_ms >= ?1 AND status IN ('claimed', 'created', 'rate_limited') \
+         ORDER BY created_ms DESC, event_id DESC LIMIT ?2"
+    ))?;
+    let rows = stmt.query_map(
+        params![since_ms, i64::try_from(limit).unwrap_or(20)],
+        event_from_row,
+    )?;
+    rows.collect::<Result<Vec<_>, _>>().map_err(Into::into)
+}
+
 #[cfg(test)]
 #[allow(dead_code)]
 pub(crate) fn list_event_rows(

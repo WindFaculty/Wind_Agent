@@ -548,6 +548,7 @@ fn m2_host_settings_round_trip_all_new_fields() {
         company: None,
         orchestration: None,
         git_ai: None,
+        look_around: None,
     };
     round_trip(&settings);
 }
@@ -1156,6 +1157,14 @@ fn m3a_host_settings_defaults_round_trip_and_backward_compat() {
             model: Some(model("openrouter", "flint")),
             fallback_model: Some(model("ollama", "qwen3:4b")),
             idle_after_s: SafeU64::new(90),
+            upkeep: MemoryUpkeepSettings {
+                enabled: true,
+                schedule: "0 3 * * *".to_string(),
+                timezone: Some("Asia/Ho_Chi_Minh".to_string()),
+                model: Some(model("openrouter", "flint")),
+                only_when_changed: true,
+                max_loss_percent: SafeU64::new(25),
+            },
         }),
         lsp: Some(LspSettings {
             enabled: true,
@@ -1229,8 +1238,23 @@ fn m3a_host_settings_defaults_round_trip_and_backward_compat() {
             commit_message_template: "{basePrompt}".to_string(),
             pull_request_template: "{branch} -> {baseBranch}".to_string(),
         }),
+        look_around: Some(LookAroundSettings {
+            enabled: true,
+            schedule: "0 8-20/4 * * 1-5".to_string(),
+            timezone: None,
+            model: Some(model("ollama", "qwen3:4b")),
+            workspace_id: Some(WorkspaceId::from("ws-1")),
+            max_items: SafeU64::new(10),
+        }),
     };
     assert!(full.effective_orchestration_enabled());
+    assert!(full.effective_look_around().enabled);
+    assert_eq!(full.effective_look_around().max_items, SafeU64::new(10));
+    assert!(full.effective_memory_upkeep().enabled);
+    assert_eq!(
+        full.effective_memory_upkeep().max_loss_percent,
+        SafeU64::new(25)
+    );
     assert_eq!(full.effective_circuit_breaker_failures(), 2);
     round_trip_strict(&full);
     // Verify HookDecl wire field name `commandWindows` is preserved.

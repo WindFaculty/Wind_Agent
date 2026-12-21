@@ -46,6 +46,9 @@ import type {
   AgentVmStatusResult,
   AgentVmTemplateResult,
   ApprovalEntry,
+  EmployeeProfile,
+  LookAroundReport,
+  MemoryUpkeepReport,
   WorktreeCleanupEntry,
   WorktreeListEntry,
   WorktreeState,
@@ -197,6 +200,11 @@ interface MockState {
   orchTriggerStates: Map<string, OrchTriggerState>;
   orchApprovals: ApprovalEntry[];
   orchCounter: number;
+  lookAroundReports: LookAroundReport[];
+  lookAroundCounter: number;
+  memoryUpkeepReports: MemoryUpkeepReport[];
+  upkeepCounter: number;
+  employeeDocs: Map<string, { soul: string; memory: string; updated_ms: number }>;
   subscribers: Set<(update: UpdateEnvelope) => void>;
   opening: number;
   turns: number;
@@ -1827,6 +1835,26 @@ function mockAgentVmTemplate(vm: MockAgentVm): AgentVmTemplateResult {
   };
 }
 
+const MOCK_EMPLOYEE: EmployeeProfile = {
+  id: "emp-mock-1",
+  name: "An Nguyễn",
+  title: "Kỹ sư phần mềm",
+  department_id: "dept-eng",
+  role_template: "worker",
+  harness: { type: "native" },
+  model_policy: { free_first: true, light: [], standard: [], strong: [] },
+  skills: [],
+  mcp_servers: [],
+  acp_agents: [],
+  connector_accounts: [],
+  execution: "host",
+  max_parallel_runs: 1,
+  autonomy: "ask_always",
+  enabled: true,
+  created_ms: 1_700_000_000_000,
+  updated_ms: 1_700_000_000_000,
+};
+
 export function createMockHost(): HostClient {
   const state: MockState = {
     workspaces: new Map(),
@@ -1931,6 +1959,38 @@ export function createMockHost(): HostClient {
     orchMessages: new Map(),
     orchApprovals: [],
     orchCounter: 0,
+    lookAroundReports: [
+      {
+        id: "lar-mock-1",
+        created_ms: Date.now() - 120_000,
+        trigger_kind: "schedule",
+        status: "ok",
+        summary: "1 đề xuất đang chờ bạn xem.",
+        suggestions: [
+          {
+            title: "Xem lại run đang kẹt",
+            detail:
+              "Run Xây dựng API quản lý công việc đang chờ quyết định của bạn.",
+            ref_kind: "run",
+            ref_id: "run-mock-1",
+          },
+        ],
+        input_counts: { runs: 1, gates: 1, pr: 0, ci: 0 },
+      },
+    ],
+    lookAroundCounter: 1,
+    memoryUpkeepReports: [],
+    upkeepCounter: 0,
+    employeeDocs: new Map([
+      [
+        "emp-mock-1",
+        {
+          soul: "# An Nguyễn\n\nVai trò: Kỹ sư phần mềm.\n",
+          memory: "- Ghi chú: luôn chạy kiểm thử trước khi báo xong.\n",
+          updated_ms: Date.now() - 60_000,
+        },
+      ],
+    ]),
     subscribers: new Set(),
     opening: 0,
     turns: 20,
@@ -2342,6 +2402,109 @@ export function createMockHost(): HostClient {
       const run = runById(run_id);
       if (run.state !== "needs_approval" || run.pending_approval?.action_key !== action_key) throw conflict(run);
       return decision === "deny" ? cancelRun(run) : requeueRun(run);
+    },
+    "look_around/list": () => ({ reports: structuredClone(state.lookAroundReports) }),
+    "look_around/run_now": () => {
+      state.lookAroundCounter += 1;
+      const report: LookAroundReport = {
+        id: `lar-mock-${state.lookAroundCounter}`,
+        created_ms: Date.now(),
+        trigger_kind: "manual",
+        status: "ok",
+        summary: "Đã xem nhanh trạng thái hiện tại.",
+        suggestions: [
+          {
+            title: "Kiểm tra hàng chờ",
+            detail: "Có việc đang chờ bạn xử lý trong hộp Cần bạn.",
+          },
+        ],
+        input_counts: {
+          runs: state.orchRuns.size,
+          gates: state.orchGates.size,
+          pr: 0,
+          ci: 0,
+        },
+      };
+      state.lookAroundReports.unshift(report);
+      emitHostUpdate(state, { type: "look_around_changed", report_id: report.id });
+      return { report: structuredClone(report) };
+    },
+    "look_around/dismiss": ({ report_id }) => {
+      const report = state.lookAroundReports.find((item) => item.id === report_id);
+      if (!report) throw mockError("Không tìm thấy báo cáo Look around", { code: "not_found" });
+      if (report.dismissed_ms === undefined) report.dismissed_ms = Date.now();
+      emitHostUpdate(state, { type: "look_around_changed", report_id });
+      return { report_id, dismissed_ms: report.dismissed_ms };
+    },
+    "memory/upkeep/list": ({ scope, workspace_id, limit }) => {
+      const reports = state.memoryUpkeepReports.filter(
+        (report) =>
+          (!scope || report.scope === scope) &&
+          (!workspace_id || report.workspace_id === workspace_id),
+      );
+      return { reports: structuredClone(reports.slice(0, limit ?? 20)) };
+    },
+    "memory/upkeep/run": ({ scope, workspace_id }) => {
+      if (scope === "workspace" && !workspace_id) {
+        throw mockError("Thiếu workspace_id", { code: "invalid_params" });
+      }
+      state.upkeepCounter += 1;
+      const report: MemoryUpkeepReport = {
+        id: `mur-mock-${state.upkeepCounter}`,
+        created_ms: Date.now(),
+        scope,
+        ...(workspace_id ? { workspace_id } : {}),
+        status: "no_changes",
+        summary: "Không có thay đổi.",
+        diff: [],
+        skipped: [],
+        undone: false,
+      };
+      state.memoryUpkeepReports.unshift(report);
+      return { report: structuredClone(report) };
+    },
+    "company/org/get": () => ({
+      departments: [],
+      employees: [structuredClone(MOCK_EMPLOYEE)],
+      goals: [],
+      projects: [],
+    }),
+    "company/employee/doc/get": ({ employee_id, kind }) => {
+      if (employee_id !== MOCK_EMPLOYEE.id) {
+        throw mockError("Không tìm thấy nhân viên", { code: "not_found" });
+      }
+      const doc = state.employeeDocs.get(employee_id);
+      if (!doc) throw mockError("Không tìm thấy tài liệu", { code: "not_found" });
+      return {
+        employee_id,
+        kind,
+        content: doc[kind],
+        updated_ms: doc.updated_ms,
+        max_bytes: kind === "soul" ? 2048 : 4096,
+      };
+    },
+    "company/employee/doc/update": ({ employee_id, kind, content, expected_updated_ms }) => {
+      const doc = state.employeeDocs.get(employee_id);
+      if (employee_id !== MOCK_EMPLOYEE.id || !doc) {
+        throw mockError("Không tìm thấy nhân viên", { code: "not_found" });
+      }
+      const maxBytes = kind === "soul" ? 2048 : 4096;
+      if (new TextEncoder().encode(content).length > maxBytes) {
+        throw mockError("Nội dung vượt quá giới hạn byte", { code: "invalid_params" });
+      }
+      if (expected_updated_ms !== undefined && expected_updated_ms !== doc.updated_ms) {
+        throw mockError("Tài liệu đã được thay đổi", { code: "lifecycle_conflict" });
+      }
+      const next = content.replace(/\r\n/g, "\n");
+      doc[kind] = next;
+      doc.updated_ms = Math.max(Date.now(), doc.updated_ms + 1);
+      return {
+        employee_id,
+        kind,
+        content: next,
+        updated_ms: doc.updated_ms,
+        max_bytes: maxBytes,
+      };
     },
     "manager/summary": () => {
       const counts_by_state: ManagerSummaryResult["counts_by_state"] = {};

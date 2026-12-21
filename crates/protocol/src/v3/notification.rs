@@ -506,6 +506,10 @@ pub enum HostUpdate {
         total: SafeU64,
         status: String,
     },
+    /// PH21: a new Look around report was stored or dismissed.
+    LookAroundChanged {
+        report_id: String,
+    },
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]

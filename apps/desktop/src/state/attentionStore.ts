@@ -3,15 +3,18 @@ import {
   MAX_ATTENTION_RUNS,
   applyChangeToSnapshot,
   buildAttentionItems,
+  buildSuggestionItems,
   coordinatorDecisions,
   isOrchApproval,
   snapshotFromDetail,
   type AttentionItem,
   type CoordinatorDecision,
   type RunSnapshot,
+  type SuggestionAttentionItem,
 } from "../features/attention/attentionModel";
 import type {
   ApprovalEntry,
+  LookAroundReport,
   OrchApprovalDecision,
   OrchGate,
   OrchMessage,
@@ -28,10 +31,16 @@ export interface AttentionConflict {
 function derive(
   snapshots: Record<string, RunSnapshot>,
   approvals: ApprovalEntry[],
-): { items: AttentionItem[]; decisions: CoordinatorDecision[] } {
+  reports: LookAroundReport[],
+): {
+  items: AttentionItem[];
+  decisions: CoordinatorDecision[];
+  suggestions: SuggestionAttentionItem[];
+} {
   return {
     items: buildAttentionItems(snapshots, approvals),
     decisions: coordinatorDecisions(snapshots),
+    suggestions: buildSuggestionItems(reports),
   };
 }
 
@@ -40,6 +49,8 @@ export interface AttentionState {
   approvals: ApprovalEntry[];
   items: AttentionItem[];
   decisions: CoordinatorDecision[];
+  reports: LookAroundReport[];
+  suggestions: SuggestionAttentionItem[];
   loaded: boolean;
   failed: boolean;
   conflicts: Record<string, AttentionConflict>;
@@ -47,6 +58,9 @@ export interface AttentionState {
   refreshApprovals(host: HostClient): Promise<void>;
   applyOrchUpdate(host: HostClient, notification: OrchUpdateNotification): void;
   applyApprovalsChanged(host: HostClient): void;
+  applyLookAroundChanged(host: HostClient): void;
+  refreshLookAround(host: HostClient): Promise<void>;
+  dismissSuggestion(host: HostClient, item: SuggestionAttentionItem): Promise<void>;
   resolveGate(
     host: HostClient,
     gateId: string,
@@ -76,6 +90,8 @@ const initial = {
   approvals: [],
   items: [],
   decisions: [],
+  reports: [] as LookAroundReport[],
+  suggestions: [] as SuggestionAttentionItem[],
   loaded: false,
   failed: false,
   conflicts: {},
@@ -84,6 +100,7 @@ const initial = {
 export function createAttentionStore() {
   let refreshRequest = 0;
   let approvalsRequest = 0;
+  let lookAroundRequest = 0;
   let refreshing = false;
   let refreshQueued = false;
   let queuedHost: HostClient | undefined;
@@ -119,7 +136,19 @@ export function createAttentionStore() {
       const next = applyChangeToSnapshot(snapshot, change);
       if (!next) return;
       const snapshots = { ...state.snapshots, [runId]: next };
-      set({ snapshots, ...derive(snapshots, state.approvals) });
+      set({ snapshots, ...derive(snapshots, state.approvals, state.reports) });
+    }
+
+    async function loadLookAround(host: HostClient): Promise<LookAroundReport[]> {
+      try {
+        const result = await host.call("look_around/list", {});
+        return [...(result?.reports ?? [])].sort(
+          (left, right) =>
+            right.created_ms - left.created_ms || left.id.localeCompare(right.id),
+        );
+      } catch {
+        return [];
+      }
     }
 
     return {
@@ -129,9 +158,10 @@ export function createAttentionStore() {
         const request = ++refreshRequest;
         set({ failed: false });
         try {
-          const [runsResult, approvalsResult] = await Promise.all([
+          const [runsResult, approvalsResult, reports] = await Promise.all([
             host.call("orch/run.list", {}),
             host.call("approvals/list", {}),
+            loadLookAround(host),
           ]);
           const runs = [...runsResult.runs]
             .sort(
@@ -158,9 +188,10 @@ export function createAttentionStore() {
           set({
             snapshots,
             approvals,
+            reports,
             loaded: true,
             failed: false,
-            ...derive(snapshots, approvals),
+            ...derive(snapshots, approvals, reports),
           });
         } catch {
           if (request === refreshRequest) set({ failed: true });
@@ -173,7 +204,10 @@ export function createAttentionStore() {
           const result = await host.call("approvals/list", {});
           if (request !== approvalsRequest) return;
           const approvals = result.approvals.filter(isOrchApproval);
-          set((state) => ({ approvals, ...derive(state.snapshots, approvals) }));
+          set((state) => ({
+            approvals,
+            ...derive(state.snapshots, approvals, state.reports),
+          }));
         } catch {
           // Keep the previous approvals; the next event or refresh retries.
         }
@@ -199,6 +233,32 @@ export function createAttentionStore() {
       applyApprovalsChanged(host) {
         if (!get().loaded) return;
         void get().refreshApprovals(host);
+      },
+
+      applyLookAroundChanged(host) {
+        if (!get().loaded) return;
+        void get().refreshLookAround(host);
+      },
+
+      async refreshLookAround(host) {
+        const request = ++lookAroundRequest;
+        const reports = await loadLookAround(host);
+        if (request !== lookAroundRequest) return;
+        set((state) => ({
+          reports,
+          ...derive(state.snapshots, state.approvals, reports),
+        }));
+      },
+
+      async dismissSuggestion(host, item) {
+        const result = await host.call("look_around/dismiss", { report_id: item.reportId });
+        const state = get();
+        const reports = state.reports.map((report) =>
+          report.id === item.reportId
+            ? { ...report, dismissed_ms: result.dismissed_ms }
+            : report,
+        );
+        set({ reports, ...derive(state.snapshots, state.approvals, reports) });
       },
 
       async resolveGate(host, gateId, resolution, requestId) {
@@ -240,7 +300,10 @@ export function createAttentionStore() {
           if (dispatchId) return entry.dispatch_id !== dispatchId;
           return true;
         });
-        set({ approvals });
+        set({
+          approvals,
+          ...derive(state.snapshots, approvals, state.reports),
+        });
         upsertSnapshot(result.message.run_id, {
           type: "message_added",
           message: result.message,
@@ -264,10 +327,20 @@ export function createAttentionStore() {
       reset() {
         refreshRequest += 1;
         approvalsRequest += 1;
+        lookAroundRequest += 1;
         refreshing = false;
         refreshQueued = false;
         queuedHost = undefined;
-        set({ ...initial, snapshots: {}, approvals: [], items: [], decisions: [], conflicts: {} });
+        set({
+          ...initial,
+          snapshots: {},
+          approvals: [],
+          items: [],
+          decisions: [],
+          reports: [],
+          suggestions: [],
+          conflicts: {},
+        });
       },
     };
   });

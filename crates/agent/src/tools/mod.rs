@@ -69,7 +69,21 @@ pub enum ToolProfile {
     Interactive,
     Autonomous,
     Review,
+    /// PH21: host-forced read-only profile for Look around sessions.
+    ReadOnly,
+    /// PH21: host-forced zero-tool profile for memory upkeep sessions.
+    None,
 }
+
+/// Tools exposed to a host-forced `ToolProfile::ReadOnly` session.
+pub const READ_ONLY_TOOL_NAMES: &[&str] = &[
+    "read_file",
+    "read_many",
+    "list_dir",
+    "glob",
+    "grep",
+    "search_symbol",
+];
 
 /// Biến môi trường ghi đè hồ sơ công cụ (chỉ dùng cho test/ablation, M4 CT-1);
 /// giá trị hợp lệ: `interactive`, `autonomous`, `review`. Khi không đặt, hồ sơ
@@ -125,6 +139,8 @@ impl ToolProfile {
             "interactive" => Some(Self::Interactive),
             "autonomous" => Some(Self::Autonomous),
             "review" => Some(Self::Review),
+            "read_only" => Some(Self::ReadOnly),
+            "none" => Some(Self::None),
             _ => None,
         }
     }
@@ -162,6 +178,8 @@ impl ToolProfile {
             Self::Interactive => !AUTONOMOUS_ONLY_TOOL_NAMES.contains(&name),
             Self::Autonomous => AUTONOMOUS_TOOL_NAMES.contains(&name),
             Self::Review => REVIEW_TOOL_NAMES.contains(&name) || name == "lsp",
+            Self::ReadOnly => READ_ONLY_TOOL_NAMES.contains(&name),
+            Self::None => false,
         }
     }
 }
@@ -513,7 +531,16 @@ impl ToolRegistry {
     /// Reads [`DISABLE_WEB_TOOLS_ENV`] once when built: when set to any value
     /// (for offline benchmarks), `web_fetch`, `web_search` and any later
     /// [`Self::register_browser_tools`] calls are skipped.
+    /// PH21: an empty registry (zero tools) for host-enforced `ToolProfile::None`.
     #[must_use]
+    pub fn empty() -> Self {
+        Self {
+            tools: BTreeMap::new(),
+            web_tools_disabled: true,
+            profile: ToolProfile::None,
+        }
+    }
+
     pub fn m1() -> Self {
         let web_tools_disabled = std::env::var_os(DISABLE_WEB_TOOLS_ENV).is_some();
         let mut registry = Self {

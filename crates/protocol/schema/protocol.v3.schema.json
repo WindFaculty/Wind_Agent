@@ -2522,7 +2522,14 @@
         "orch/trigger.poll",
         "worktree/list",
         "worktree/cleanup_preview",
-        "worktree/cleanup_apply"
+        "worktree/cleanup_apply",
+        "look_around/list",
+        "look_around/run_now",
+        "look_around/dismiss",
+        "memory/upkeep/run",
+        "memory/upkeep/list",
+        "company/employee/doc/get",
+        "company/employee/doc/update"
       ],
       "type": "string"
     },
@@ -2589,6 +2596,101 @@
       },
       "required": [
         "account"
+      ],
+      "type": "object"
+    },
+    "CompanyEmployeeDocGetParams": {
+      "additionalProperties": false,
+      "properties": {
+        "employee_id": {
+          "type": "string"
+        },
+        "kind": {
+          "$ref": "#/$defs/EmployeeDocKind"
+        }
+      },
+      "required": [
+        "employee_id",
+        "kind"
+      ],
+      "type": "object"
+    },
+    "CompanyEmployeeDocGetResult": {
+      "additionalProperties": false,
+      "properties": {
+        "content": {
+          "type": "string"
+        },
+        "employee_id": {
+          "type": "string"
+        },
+        "kind": {
+          "$ref": "#/$defs/EmployeeDocKind"
+        },
+        "max_bytes": {
+          "$ref": "#/$defs/SafeU64"
+        },
+        "updated_ms": {
+          "$ref": "#/$defs/SafeU64"
+        }
+      },
+      "required": [
+        "employee_id",
+        "kind",
+        "content",
+        "updated_ms",
+        "max_bytes"
+      ],
+      "type": "object"
+    },
+    "CompanyEmployeeDocUpdateParams": {
+      "additionalProperties": false,
+      "properties": {
+        "content": {
+          "type": "string"
+        },
+        "employee_id": {
+          "type": "string"
+        },
+        "expected_updated_ms": {
+          "$ref": "#/$defs/SafeU64"
+        },
+        "kind": {
+          "$ref": "#/$defs/EmployeeDocKind"
+        }
+      },
+      "required": [
+        "employee_id",
+        "kind",
+        "content"
+      ],
+      "type": "object"
+    },
+    "CompanyEmployeeDocUpdateResult": {
+      "additionalProperties": false,
+      "properties": {
+        "content": {
+          "type": "string"
+        },
+        "employee_id": {
+          "type": "string"
+        },
+        "kind": {
+          "$ref": "#/$defs/EmployeeDocKind"
+        },
+        "max_bytes": {
+          "$ref": "#/$defs/SafeU64"
+        },
+        "updated_ms": {
+          "$ref": "#/$defs/SafeU64"
+        }
+      },
+      "required": [
+        "employee_id",
+        "kind",
+        "content",
+        "updated_ms",
+        "max_bytes"
       ],
       "type": "object"
     },
@@ -3396,6 +3498,13 @@
         "enabled"
       ],
       "type": "object"
+    },
+    "EmployeeDocKind": {
+      "enum": [
+        "soul",
+        "memory"
+      ],
+      "type": "string"
     },
     "EmployeeHarness": {
       "description": "How an employee's runs execute: the native host agent, or an external\nACP agent (`agent_id` is the ACP registry/agent id).",
@@ -5668,6 +5777,9 @@
         "host_permission_mode": {
           "$ref": "#/$defs/HostPermissionMode"
         },
+        "look_around": {
+          "$ref": "#/$defs/LookAroundSettings"
+        },
         "lsp": {
           "$ref": "#/$defs/LspSettings"
         },
@@ -5888,6 +6000,24 @@
             "status"
           ],
           "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "PH21: a new Look around report was stored or dismissed.",
+          "properties": {
+            "report_id": {
+              "type": "string"
+            },
+            "type": {
+              "const": "look_around_changed",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "report_id"
+          ],
+          "type": "object"
         }
       ]
     },
@@ -6029,6 +6159,194 @@
       "required": [
         "start_line",
         "end_line"
+      ],
+      "type": "object"
+    },
+    "LookAroundDismissParams": {
+      "additionalProperties": false,
+      "properties": {
+        "report_id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "report_id"
+      ],
+      "type": "object"
+    },
+    "LookAroundDismissResult": {
+      "additionalProperties": false,
+      "properties": {
+        "dismissed_ms": {
+          "$ref": "#/$defs/SafeU64"
+        },
+        "report_id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "report_id",
+        "dismissed_ms"
+      ],
+      "type": "object"
+    },
+    "LookAroundListParams": {
+      "additionalProperties": false,
+      "type": "object"
+    },
+    "LookAroundListResult": {
+      "additionalProperties": false,
+      "properties": {
+        "reports": {
+          "items": {
+            "$ref": "#/$defs/LookAroundReport"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "reports"
+      ],
+      "type": "object"
+    },
+    "LookAroundRefKind": {
+      "enum": [
+        "run",
+        "task",
+        "gate",
+        "approval",
+        "pr",
+        "ci",
+        "other"
+      ],
+      "type": "string"
+    },
+    "LookAroundReport": {
+      "additionalProperties": false,
+      "properties": {
+        "created_ms": {
+          "$ref": "#/$defs/SafeU64"
+        },
+        "dismissed_ms": {
+          "$ref": "#/$defs/SafeU64"
+        },
+        "id": {
+          "type": "string"
+        },
+        "input_counts": {
+          "additionalProperties": {
+            "$ref": "#/$defs/SafeU64"
+          },
+          "default": {},
+          "type": "object"
+        },
+        "model_ref": {
+          "$ref": "#/$defs/ModelRef"
+        },
+        "status": {
+          "$ref": "#/$defs/LookAroundStatus"
+        },
+        "suggestions": {
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/LookAroundSuggestion"
+          },
+          "type": "array"
+        },
+        "summary": {
+          "type": "string"
+        },
+        "trigger_kind": {
+          "description": "`schedule` or `manual`.",
+          "type": "string"
+        },
+        "workspace_id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "created_ms",
+        "trigger_kind",
+        "status",
+        "summary"
+      ],
+      "type": "object"
+    },
+    "LookAroundRunNowParams": {
+      "additionalProperties": false,
+      "type": "object"
+    },
+    "LookAroundRunNowResult": {
+      "additionalProperties": false,
+      "properties": {
+        "report": {
+          "$ref": "#/$defs/LookAroundReport"
+        }
+      },
+      "required": [
+        "report"
+      ],
+      "type": "object"
+    },
+    "LookAroundSettings": {
+      "additionalProperties": false,
+      "description": "PH21 read-only Look around settings (host-global job).",
+      "properties": {
+        "enabled": {
+          "default": true,
+          "type": "boolean"
+        },
+        "max_items": {
+          "$ref": "#/$defs/SafeU64",
+          "default": 10
+        },
+        "model": {
+          "$ref": "#/$defs/ModelRef"
+        },
+        "schedule": {
+          "default": "0 8-20/4 * * 1-5",
+          "type": "string"
+        },
+        "timezone": {
+          "type": "string"
+        },
+        "workspace_id": {
+          "type": "string"
+        }
+      },
+      "type": "object"
+    },
+    "LookAroundStatus": {
+      "enum": [
+        "ok",
+        "invalid_output",
+        "failed"
+      ],
+      "type": "string"
+    },
+    "LookAroundSuggestion": {
+      "additionalProperties": false,
+      "properties": {
+        "detail": {
+          "type": "string"
+        },
+        "ref_id": {
+          "type": "string"
+        },
+        "ref_kind": {
+          "$ref": "#/$defs/LookAroundRefKind"
+        },
+        "title": {
+          "type": "string"
+        },
+        "url": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "title",
+        "detail"
       ],
       "type": "object"
     },
@@ -6716,6 +7034,32 @@
       "additionalProperties": false,
       "type": "object"
     },
+    "MemoryDiffItem": {
+      "additionalProperties": false,
+      "properties": {
+        "after": {
+          "type": "string"
+        },
+        "before": {
+          "type": "string"
+        },
+        "kind": {
+          "$ref": "#/$defs/MemoryUpkeepDiffKind"
+        },
+        "memory_id": {
+          "type": "string"
+        },
+        "reason": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "memory_id",
+        "kind",
+        "before"
+      ],
+      "type": "object"
+    },
     "MemoryEntry": {
       "additionalProperties": false,
       "properties": {
@@ -6808,6 +7152,16 @@
         },
         "model": {
           "$ref": "#/$defs/ModelRef"
+        },
+        "upkeep": {
+          "$ref": "#/$defs/MemoryUpkeepSettings",
+          "default": {
+            "enabled": false,
+            "max_loss_percent": 25,
+            "only_when_changed": true,
+            "schedule": "0 3 * * *"
+          },
+          "description": "PH21 nightly memory upkeep (opt-in, default off)."
         }
       },
       "type": "object"
@@ -6891,6 +7245,164 @@
         "entry"
       ],
       "type": "object"
+    },
+    "MemoryUpkeepDiffKind": {
+      "enum": [
+        "retired",
+        "merged"
+      ],
+      "type": "string"
+    },
+    "MemoryUpkeepListParams": {
+      "additionalProperties": false,
+      "properties": {
+        "limit": {
+          "$ref": "#/$defs/SafeU64"
+        },
+        "scope": {
+          "$ref": "#/$defs/MemoryScope"
+        },
+        "workspace_id": {
+          "type": "string"
+        }
+      },
+      "type": "object"
+    },
+    "MemoryUpkeepListResult": {
+      "additionalProperties": false,
+      "properties": {
+        "reports": {
+          "items": {
+            "$ref": "#/$defs/MemoryUpkeepReport"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "reports"
+      ],
+      "type": "object"
+    },
+    "MemoryUpkeepReport": {
+      "additionalProperties": false,
+      "properties": {
+        "batch_id": {
+          "type": "string"
+        },
+        "created_ms": {
+          "$ref": "#/$defs/SafeU64"
+        },
+        "diff": {
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/MemoryDiffItem"
+          },
+          "type": "array"
+        },
+        "id": {
+          "type": "string"
+        },
+        "model_ref": {
+          "$ref": "#/$defs/ModelRef"
+        },
+        "scope": {
+          "$ref": "#/$defs/MemoryScope"
+        },
+        "skipped": {
+          "default": [],
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "status": {
+          "$ref": "#/$defs/MemoryUpkeepStatus"
+        },
+        "summary": {
+          "type": "string"
+        },
+        "undone": {
+          "default": false,
+          "type": "boolean"
+        },
+        "workspace_id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "created_ms",
+        "scope",
+        "status",
+        "summary"
+      ],
+      "type": "object"
+    },
+    "MemoryUpkeepRunParams": {
+      "additionalProperties": false,
+      "properties": {
+        "scope": {
+          "$ref": "#/$defs/MemoryScope"
+        },
+        "workspace_id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "scope"
+      ],
+      "type": "object"
+    },
+    "MemoryUpkeepRunResult": {
+      "additionalProperties": false,
+      "properties": {
+        "report": {
+          "$ref": "#/$defs/MemoryUpkeepReport"
+        }
+      },
+      "required": [
+        "report"
+      ],
+      "type": "object"
+    },
+    "MemoryUpkeepSettings": {
+      "additionalProperties": false,
+      "description": "PH21 nightly memory upkeep settings. Disabled by default: it never spends\nmodel calls or edits memory until the owner opts in.",
+      "properties": {
+        "enabled": {
+          "default": false,
+          "type": "boolean"
+        },
+        "max_loss_percent": {
+          "$ref": "#/$defs/SafeU64",
+          "default": 25
+        },
+        "model": {
+          "$ref": "#/$defs/ModelRef"
+        },
+        "only_when_changed": {
+          "default": true,
+          "type": "boolean"
+        },
+        "schedule": {
+          "default": "0 3 * * *",
+          "type": "string"
+        },
+        "timezone": {
+          "type": "string"
+        }
+      },
+      "type": "object"
+    },
+    "MemoryUpkeepStatus": {
+      "enum": [
+        "applied",
+        "no_changes",
+        "skipped",
+        "invalid_output",
+        "failed"
+      ],
+      "type": "string"
     },
     "MergeState": {
       "enum": [

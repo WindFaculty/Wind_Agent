@@ -503,7 +503,7 @@ fn workspace_memory_dir(state: &HostState, workspace_id: &WorkspaceId) -> Option
         .map(|record| ProfileRoot::workspace_local(Path::new(&record.root)).memory_dir())
 }
 
-fn resolve_scope_dir(
+pub(crate) fn resolve_scope_dir(
     state: &HostState,
     scope: MemoryScope,
     workspace_id: Option<&WorkspaceId>,
@@ -519,7 +519,7 @@ fn resolve_scope_dir(
     }
 }
 
-async fn notify_memory_updated(
+pub(crate) async fn notify_memory_updated(
     state: &Arc<HostState>,
     scope: MemoryScope,
     workspace_id: Option<&WorkspaceId>,
@@ -628,6 +628,12 @@ async fn memory_undo(ctx: Arc<HostContext>, params: Value) -> HandlerResult {
     let dir = resolve_scope_dir(state, params.scope, params.workspace_id.as_ref())?;
     let result = undo_batch(&dir, params.scope, &params.batch_id)?;
     if result.undone {
+        crate::memory_upkeep::mark_undone(
+            state,
+            params.scope,
+            params.workspace_id.as_ref(),
+            &params.batch_id,
+        );
         notify_memory_updated(
             state,
             params.scope,

@@ -426,6 +426,8 @@ pub struct HostState {
     pub mcp: Arc<crate::mcp::McpManager>,
     pub acp: Arc<crate::acp::AcpService>,
     pub memory_extractor: Arc<MemoryExtractor>,
+    /// PH21: Look around + memory upkeep scheduler/locks and employee docs.
+    pub maintenance: Arc<crate::maintenance::MaintenanceService>,
     pub shutdown: CancellationToken,
     notifier: RwLock<Option<crate::rpc::Notifier>>,
     journals_ready: tokio::sync::watch::Sender<bool>,
@@ -565,6 +567,23 @@ impl HostState {
             && !effective_paid.contains(model)
         {
             effective_paid.push(model.clone());
+        }
+        for model in [
+            settings
+                .look_around
+                .as_ref()
+                .and_then(|value| value.model.as_ref()),
+            settings
+                .memory
+                .as_ref()
+                .and_then(|value| value.upkeep.model.as_ref()),
+        ]
+        .into_iter()
+        .flatten()
+        {
+            if !effective_paid.contains(model) {
+                effective_paid.push(model.clone());
+            }
         }
         gateway.configure_model_selection(&settings.disabled_models, &effective_paid);
         gateway.configure_rate_limits(&settings.rate_limits);
@@ -722,6 +741,7 @@ impl HostState {
             mcp,
             acp: Arc::new(crate::acp::AcpService::new(profile_root.clone())),
             memory_extractor: Arc::new(MemoryExtractor::new()),
+            maintenance: Arc::new(crate::maintenance::MaintenanceService::new()),
             shutdown,
             notifier: RwLock::new(None),
             journals_ready: tokio::sync::watch::channel(false).0,
@@ -924,6 +944,7 @@ impl HostState {
                     () = tick_state.shutdown.cancelled() => break,
                     _ = interval.tick() => {
                         tick_state.pump_parallel().await;
+                        tick_state.maintenance.tick(&tick_state).await;
                     }
                 }
             }
@@ -1598,7 +1619,7 @@ impl HostState {
         tokio::spawn(async move { state.run_recovery().await });
     }
 
-    async fn notify_host_update(&self, update: windagent_protocol::v3::HostUpdate) {
+    pub(crate) async fn notify_host_update(&self, update: windagent_protocol::v3::HostUpdate) {
         if let Some(notifier) = self.notifier() {
             notifier.notify_host(update).await;
         }
@@ -2018,6 +2039,7 @@ pub fn default_settings() -> HostSettings {
         company: None,
         orchestration: None,
         git_ai: None,
+        look_around: None,
     }
 }
 
@@ -2235,10 +2257,28 @@ pub fn validate_settings(settings: &HostSettings) -> Result<(), String> {
             }
         }
     }
-    if let Some(memory) = &settings.memory
-        && memory.idle_after_s.get() > 86_400
-    {
-        return Err("memory.idle_after_s phải từ 0 đến 86400".to_string());
+    if let Some(memory) = &settings.memory {
+        if memory.idle_after_s.get() > 86_400 {
+            return Err("memory.idle_after_s phải từ 0 đến 86400".to_string());
+        }
+        crate::maintenance::validate_schedule(
+            &memory.upkeep.schedule,
+            memory.upkeep.timezone.as_deref(),
+            "memory.upkeep",
+        )?;
+        if !(1..=50).contains(&memory.upkeep.max_loss_percent.get()) {
+            return Err("memory.upkeep.max_loss_percent phải từ 1 đến 50".to_string());
+        }
+    }
+    if let Some(look_around) = &settings.look_around {
+        crate::maintenance::validate_schedule(
+            &look_around.schedule,
+            look_around.timezone.as_deref(),
+            "look_around",
+        )?;
+        if !(1..=20).contains(&look_around.max_items.get()) {
+            return Err("look_around.max_items phải từ 1 đến 20".to_string());
+        }
     }
     if let Some(background) = &settings.background {
         // DES-G5-316: the parallel cap is 1..=6 and every per-run ceiling

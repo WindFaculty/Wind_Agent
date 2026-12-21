@@ -2061,6 +2061,8 @@ fn company_context_pack(
         .project_id
         .as_ref()
         .and_then(|id| state.scheduler.company_get_project(id).ok().flatten());
+    let (soul, employee_memory) =
+        crate::employee_docs::prompt_docs(&state.profile_root, &attempt.employee);
     Some(CompanyContext {
         text: company::build_context_pack(&company::ContextPackInput {
             goal: &goal,
@@ -2071,6 +2073,8 @@ fn company_context_pack(
             manager_name: manager_name.as_deref(),
             dependencies,
             budget_line: company::background_budget_line(&settings.budgets),
+            soul: soul.as_deref(),
+            employee_memory: employee_memory.as_deref(),
         }),
         department_id: Some(department_id.as_str().to_string()),
         project_id: task.project_id.as_ref().map(|id| id.as_str().to_string()),

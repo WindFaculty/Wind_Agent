@@ -55,7 +55,7 @@ use crate::plan::{ProposedPlanRecord, SpecRecord};
 pub type McpApprovalSink = Arc<dyn Fn(windagent_policy::McpApprovalKey) + Send + Sync>;
 use crate::prompt::SYSTEM_PROMPT;
 use crate::sink::{UpdateSink, WorkspaceSink};
-use crate::tools::{Tool, ToolRegistry};
+use crate::tools::{Tool, ToolProfile, ToolRegistry};
 use crate::turn::{ActiveTurn, TurnOutcome, TurnRecord};
 use tokio_util::sync::CancellationToken;
 
@@ -484,6 +484,9 @@ pub struct Session {
     command_env: Mutex<Vec<(String, String)>>,
     /// First background `NeedsApproval` verdict of the current turn.
     background_pending: Mutex<Option<windagent_protocol::v3::PendingApproval>>,
+    /// Host-forced tool profile (PH21 maintenance sessions); overrides the
+    /// environment and the mode-derived profile when present.
+    forced_profile: Mutex<Option<ToolProfile>>,
     /// Host-assembled company context (bounded reference data, never
     /// instructions) plus the profile snapshot it was compiled from;
     /// `None` until the host sets it for a run.
@@ -611,6 +614,7 @@ impl Session {
             background: Mutex::new(None),
             command_env: Mutex::new(Vec::new()),
             background_pending: Mutex::new(None),
+            forced_profile: Mutex::new(None),
             company_context: Mutex::new(None),
             usage_input_total: AtomicU64::new(0),
             usage_output_total: AtomicU64::new(0),
@@ -898,6 +902,7 @@ impl Session {
             background: Mutex::new(None),
             command_env: Mutex::new(Vec::new()),
             background_pending: Mutex::new(None),
+            forced_profile: Mutex::new(None),
             company_context: Mutex::new(None),
             usage_input_total: AtomicU64::new(0),
             usage_output_total: AtomicU64::new(0),
@@ -3199,7 +3204,7 @@ impl Session {
         let policy = self.context_policy()?;
         let (profile, specs) = {
             let tools = self.lock(&self.tools)?;
-            let profile = tools.effective_profile(mode);
+            let profile = self.effective_tool_profile(&tools, mode);
             (profile, tools.specs_for(profile))
         };
         let orchestration_visible = self.orchestration_tools_visible(mode);
@@ -3266,10 +3271,33 @@ impl Session {
             return Ok(None);
         }
         let tools = self.lock(&self.tools)?;
-        if !tools.effective_profile(mode).allows(name) {
+        if !self.effective_tool_profile(&tools, mode).allows(name) {
             return Ok(None);
         }
         Ok(tools.get(name))
+    }
+
+    /// PH21: host locks the session to one tool profile (read-only Look
+    /// around, zero-tool memory upkeep). Cannot be overridden by
+    /// `WINDAGENT_TOOL_PROFILE` or the session mode.
+    pub fn force_tool_profile(&self, profile: ToolProfile) {
+        *self
+            .forced_profile
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(profile);
+    }
+
+    #[must_use]
+    pub fn forced_tool_profile(&self) -> Option<ToolProfile> {
+        *self
+            .forced_profile
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+    }
+
+    fn effective_tool_profile(&self, tools: &ToolRegistry, mode: SessionMode) -> ToolProfile {
+        self.forced_tool_profile()
+            .unwrap_or_else(|| tools.effective_profile(mode))
     }
 
     /// Chỉ lấy văn bản người dùng nhập. Không dựng transcript hay đọc tệp đính kèm.

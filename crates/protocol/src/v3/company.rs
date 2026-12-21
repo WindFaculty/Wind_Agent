@@ -30,6 +30,8 @@ pub const COMPANY_TEAM_UNINSTALL: &str = "company/team/uninstall";
 pub const COMPANY_CONNECTOR_UPSERT: &str = "company/connector/upsert";
 pub const COMPANY_CONNECTOR_LIST: &str = "company/connector/list";
 pub const COMPANY_SUMMARY: &str = "company/summary";
+pub const COMPANY_EMPLOYEE_DOC_GET: &str = "company/employee/doc/get";
+pub const COMPANY_EMPLOYEE_DOC_UPDATE: &str = "company/employee/doc/update";
 
 // Mirrors `string_id!` in `common.rs` (that macro is not exported); keep the
 // expansion identical so company ids behave like every other v3 id.
@@ -554,6 +556,54 @@ pub struct CompanyEmployeeSetEnabledParams {
 #[serde(deny_unknown_fields)]
 pub struct CompanyEmployeeSetEnabledResult {
     pub employee: EmployeeProfile,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum EmployeeDocKind {
+    Soul,
+    Memory,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct CompanyEmployeeDocGetParams {
+    pub employee_id: EmployeeId,
+    pub kind: EmployeeDocKind,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct CompanyEmployeeDocGetResult {
+    pub employee_id: EmployeeId,
+    pub kind: EmployeeDocKind,
+    pub content: String,
+    pub updated_ms: SafeU64,
+    pub max_bytes: SafeU64,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct CompanyEmployeeDocUpdateParams {
+    pub employee_id: EmployeeId,
+    pub kind: EmployeeDocKind,
+    pub content: String,
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "optional::deserialize"
+    )]
+    pub expected_updated_ms: Option<SafeU64>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct CompanyEmployeeDocUpdateResult {
+    pub employee_id: EmployeeId,
+    pub kind: EmployeeDocKind,
+    pub content: String,
+    pub updated_ms: SafeU64,
+    pub max_bytes: SafeU64,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]

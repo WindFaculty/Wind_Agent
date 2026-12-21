@@ -28,7 +28,7 @@ export type CentreTabKind =
   | "providers"
   | "settings";
 
-export type SettingsSection = "general" | "git" | "skills" | "mcp" | "hooks" | "memory" | "lsp" | "background";
+export type SettingsSection = "general" | "git" | "skills" | "mcp" | "hooks" | "memory" | "company" | "lsp" | "background";
 
 export type ThemeSetting = "system" | "dark" | "light";
 export type DensitySetting = "compact" | "comfortable";

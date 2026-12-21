@@ -1,5 +1,7 @@
 import type {
   ApprovalEntry,
+  LookAroundRefKind,
+  LookAroundReport,
   OrchChange,
   OrchDispatch,
   OrchGate,
@@ -416,4 +418,48 @@ export function coordinatorDecisions(
   return decisions
     .sort((left, right) => right.decidedAt - left.decidedAt || left.key.localeCompare(right.key))
     .slice(0, MAX_COORDINATOR_DECISIONS);
+}
+
+/** PH21: one read-only suggestion surfaced in the attention inbox. */
+export interface SuggestionAttentionItem {
+  kind: "suggestion";
+  key: string;
+  reportId: string;
+  createdAt: number;
+  title: string;
+  detail: string;
+  refKind?: LookAroundRefKind;
+  refId?: string;
+  url?: string;
+}
+
+/**
+ * Flattens non-dismissed `ok` Look around reports into read-only suggestion
+ * items, newest report first. Nothing here can be executed or approved.
+ */
+export function buildSuggestionItems(reports: LookAroundReport[]): SuggestionAttentionItem[] {
+  const items: SuggestionAttentionItem[] = [];
+  const sorted = [...reports]
+    .filter((report) => report.status === "ok" && report.dismissed_ms === undefined)
+    .sort(
+      (left, right) =>
+        right.created_ms - left.created_ms || left.id.localeCompare(right.id),
+    );
+  for (const report of sorted) {
+    const suggestions = report.suggestions ?? [];
+    suggestions.forEach((suggestion, index) => {
+      items.push({
+        kind: "suggestion",
+        key: `suggestion:${report.id}:${index}`,
+        reportId: report.id,
+        createdAt: report.created_ms,
+        title: suggestion.title,
+        detail: suggestion.detail,
+        ...(suggestion.ref_kind ? { refKind: suggestion.ref_kind } : {}),
+        ...(suggestion.ref_id ? { refId: suggestion.ref_id } : {}),
+        ...(suggestion.url ? { url: suggestion.url } : {}),
+      });
+    });
+  }
+  return items.slice(0, 40);
 }

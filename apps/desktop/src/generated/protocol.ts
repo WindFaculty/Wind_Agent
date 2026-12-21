@@ -442,7 +442,19 @@ export type ClientMethod =
   | "orch/trigger.poll"
   | "worktree/list"
   | "worktree/cleanup_preview"
-  | "worktree/cleanup_apply";
+  | "worktree/cleanup_apply"
+  | "look_around/list"
+  | "look_around/run_now"
+  | "look_around/dismiss"
+  | "memory/upkeep/run"
+  | "memory/upkeep/list"
+  | "company/employee/doc/get"
+  | "company/employee/doc/update";
+/**
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "EmployeeDocKind".
+ */
+export type EmployeeDocKind = "soul" | "memory";
 /**
  * Nơi một phiên thực thi công cụ chạy lệnh của agent.
  *
@@ -789,7 +801,21 @@ export type HostUpdate =
       status: string;
       total: SafeU64;
       type: "ollama_pull";
+    }
+  | {
+      report_id: string;
+      type: "look_around_changed";
     };
+/**
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "LookAroundStatus".
+ */
+export type LookAroundStatus = "ok" | "invalid_output" | "failed";
+/**
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "LookAroundRefKind".
+ */
+export type LookAroundRefKind = "run" | "task" | "gate" | "approval" | "pr" | "ci" | "other";
 /**
  * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
  * via the `definition` "LspArtifactKind".
@@ -818,9 +844,19 @@ export type MemoryAction = "added" | "updated" | "deleted" | "merged" | "undone"
 export type MemoryScope = "user" | "workspace";
 /**
  * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "MemoryUpkeepDiffKind".
+ */
+export type MemoryUpkeepDiffKind = "retired" | "merged";
+/**
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
  * via the `definition` "MemorySource".
  */
 export type MemorySource = "tool" | "extraction" | "user";
+/**
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "MemoryUpkeepStatus".
+ */
+export type MemoryUpkeepStatus = "applied" | "no_changes" | "skipped" | "invalid_output" | "failed";
 /**
  * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
  * via the `definition` "MergeState".
@@ -2548,6 +2584,46 @@ export interface CompanyConnectorUpsertResult {
 }
 /**
  * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "CompanyEmployeeDocGetParams".
+ */
+export interface CompanyEmployeeDocGetParams {
+  employee_id: string;
+  kind: EmployeeDocKind;
+}
+/**
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "CompanyEmployeeDocGetResult".
+ */
+export interface CompanyEmployeeDocGetResult {
+  content: string;
+  employee_id: string;
+  kind: EmployeeDocKind;
+  max_bytes: SafeU64;
+  updated_ms: SafeU64;
+}
+/**
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "CompanyEmployeeDocUpdateParams".
+ */
+export interface CompanyEmployeeDocUpdateParams {
+  content: string;
+  employee_id: string;
+  expected_updated_ms?: SafeU64;
+  kind: EmployeeDocKind;
+}
+/**
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "CompanyEmployeeDocUpdateResult".
+ */
+export interface CompanyEmployeeDocUpdateResult {
+  content: string;
+  employee_id: string;
+  kind: EmployeeDocKind;
+  max_bytes: SafeU64;
+  updated_ms: SafeU64;
+}
+/**
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
  * via the `definition` "CompanyEmployeeSetEnabledParams".
  */
 export interface CompanyEmployeeSetEnabledParams {
@@ -3778,6 +3854,7 @@ export interface HostSettings {
   git_ai?: GitAiSettings;
   hooks?: HooksSettings;
   host_permission_mode?: HostPermissionMode;
+  look_around?: LookAroundSettings;
   lsp?: LspSettings;
   max_steps: SafeU64;
   mcp_servers?: McpServerConfig[];
@@ -3801,6 +3878,20 @@ export interface HostSettings {
   vm?: VmSettings;
   web_search?: WebSearchSettings;
   worktree_check_command?: string;
+}
+/**
+ * PH21 read-only Look around settings (host-global job).
+ *
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "LookAroundSettings".
+ */
+export interface LookAroundSettings {
+  enabled?: boolean;
+  max_items?: number;
+  model?: ModelRef;
+  schedule?: string;
+  timezone?: string;
+  workspace_id?: string;
 }
 /**
  * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
@@ -3870,6 +3961,18 @@ export interface MemorySettings {
   fallback_model?: ModelRef;
   idle_after_s?: number;
   model?: ModelRef;
+  upkeep?: MemoryUpkeepSettings;
+}
+/**
+ * PH21 nightly memory upkeep (opt-in, default off).
+ */
+export interface MemoryUpkeepSettings {
+  enabled?: boolean;
+  max_loss_percent?: number;
+  model?: ModelRef;
+  only_when_changed?: boolean;
+  schedule?: string;
+  timezone?: string;
 }
 /**
  * Orchestration core settings (DOC-AUTO-005 · DES-ORCH-004). Absent in
@@ -4084,6 +4187,77 @@ export interface InitializeResult {
   max_frame_bytes: SafeU64;
   profile: Profile;
   protocol_version: SafeU64;
+}
+/**
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "LookAroundDismissParams".
+ */
+export interface LookAroundDismissParams {
+  report_id: string;
+}
+/**
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "LookAroundDismissResult".
+ */
+export interface LookAroundDismissResult {
+  dismissed_ms: SafeU64;
+  report_id: string;
+}
+/**
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "LookAroundListParams".
+ */
+export interface LookAroundListParams {}
+/**
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "LookAroundListResult".
+ */
+export interface LookAroundListResult {
+  reports: LookAroundReport[];
+}
+/**
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "LookAroundReport".
+ */
+export interface LookAroundReport {
+  created_ms: SafeU64;
+  dismissed_ms?: SafeU64;
+  id: string;
+  input_counts?: {
+    [k: string]: SafeU64;
+  };
+  model_ref?: ModelRef;
+  status: LookAroundStatus;
+  suggestions?: LookAroundSuggestion[];
+  summary: string;
+  /**
+   * `schedule` or `manual`.
+   */
+  trigger_kind: string;
+  workspace_id?: string;
+}
+/**
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "LookAroundSuggestion".
+ */
+export interface LookAroundSuggestion {
+  detail: string;
+  ref_id?: string;
+  ref_kind?: LookAroundRefKind;
+  title: string;
+  url?: string;
+}
+/**
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "LookAroundRunNowParams".
+ */
+export interface LookAroundRunNowParams {}
+/**
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "LookAroundRunNowResult".
+ */
+export interface LookAroundRunNowResult {
+  report: LookAroundReport;
 }
 /**
  * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
@@ -4303,6 +4477,17 @@ export interface MemoryDeleteParams {
 export interface MemoryDeleteResult {}
 /**
  * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "MemoryDiffItem".
+ */
+export interface MemoryDiffItem {
+  after?: string;
+  before: string;
+  kind: MemoryUpkeepDiffKind;
+  memory_id: string;
+  reason?: string;
+}
+/**
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
  * via the `definition` "MemoryEntry".
  */
 export interface MemoryEntry {
@@ -4363,6 +4548,69 @@ export interface MemoryUpdateParams {
  */
 export interface MemoryUpdateResult {
   entry: MemoryEntry;
+}
+/**
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "MemoryUpkeepListParams".
+ */
+export interface MemoryUpkeepListParams {
+  limit?: SafeU64;
+  scope?: MemoryScope;
+  workspace_id?: string;
+}
+/**
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "MemoryUpkeepListResult".
+ */
+export interface MemoryUpkeepListResult {
+  reports: MemoryUpkeepReport[];
+}
+/**
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "MemoryUpkeepReport".
+ */
+export interface MemoryUpkeepReport {
+  batch_id?: string;
+  created_ms: SafeU64;
+  diff?: MemoryDiffItem[];
+  id: string;
+  model_ref?: ModelRef;
+  scope: MemoryScope;
+  skipped?: string[];
+  status: MemoryUpkeepStatus;
+  summary: string;
+  undone?: boolean;
+  workspace_id?: string;
+}
+/**
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "MemoryUpkeepRunParams".
+ */
+export interface MemoryUpkeepRunParams {
+  scope: MemoryScope;
+  workspace_id?: string;
+}
+/**
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "MemoryUpkeepRunResult".
+ */
+export interface MemoryUpkeepRunResult {
+  report: MemoryUpkeepReport;
+}
+/**
+ * PH21 nightly memory upkeep settings. Disabled by default: it never spends
+ * model calls or edits memory until the owner opts in.
+ *
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "MemoryUpkeepSettings".
+ */
+export interface MemoryUpkeepSettings1 {
+  enabled?: boolean;
+  max_loss_percent?: number;
+  model?: ModelRef;
+  only_when_changed?: boolean;
+  schedule?: string;
+  timezone?: string;
 }
 /**
  * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema

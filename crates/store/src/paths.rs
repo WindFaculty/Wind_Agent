@@ -149,6 +149,49 @@ impl ProfileRoot {
     pub fn memory_dir(&self) -> PathBuf {
         self.root.join("memory")
     }
+
+    /// PH21 company employee documents root (`<profile>/company/employees/`).
+    pub fn company_employees_dir(&self) -> PathBuf {
+        self.root.join("company").join("employees")
+    }
+
+    /// One employee's document folder with a path-safe storage key.
+    pub fn employee_dir(&self, employee_id: &str) -> PathBuf {
+        self.company_employees_dir()
+            .join(employee_storage_key(employee_id))
+    }
+}
+
+/// Deterministic, path-traversal-safe folder name for an employee id:
+/// simple ASCII ids are kept; anything else (or a Windows device name) is
+/// encoded as `_h_<hex>` so two different ids never collide.
+#[must_use]
+pub fn employee_storage_key(employee_id: &str) -> String {
+    const RESERVED: &[&str] = &[
+        "con", "prn", "aux", "nul", "com1", "com2", "com3", "com4", "com5", "com6", "com7", "com8",
+        "com9", "lpt1", "lpt2", "lpt3", "lpt4", "lpt5", "lpt6", "lpt7", "lpt8", "lpt9",
+    ];
+    let simple = !employee_id.is_empty()
+        && employee_id.len() <= 48
+        && employee_id
+            .chars()
+            .next()
+            .is_some_and(|c| c.is_ascii_alphanumeric())
+        && employee_id
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '-'))
+        && !employee_id.contains("..")
+        && !RESERVED.contains(&employee_id.to_ascii_lowercase().as_str());
+    if simple {
+        employee_id.to_string()
+    } else {
+        let hex: String = employee_id
+            .as_bytes()
+            .iter()
+            .map(|byte| format!("{byte:02x}"))
+            .collect();
+        format!("_h_{hex}")
+    }
 }
 
 /// Creates `<workspace>/.windagent/.gitignore` containing `*` when missing.

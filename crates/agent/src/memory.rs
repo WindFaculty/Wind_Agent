@@ -61,6 +61,13 @@ struct BatchEntrySnapshot {
     applied_text: Option<String>,
     #[serde(default)]
     applied_source: Option<MemorySource>,
+    /// PH21 upkeep: the entry was deleted by this batch (undo re-inserts `previous`).
+    #[serde(default)]
+    applied_deleted: bool,
+    /// PH21 upkeep: original index of the deleted entry, so undo restores the
+    /// exact entries.json order.
+    #[serde(default)]
+    applied_index: Option<usize>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -568,22 +575,27 @@ pub fn undo_batch(
     let mut doc = load_entries_doc_unlocked(dir).map_err(|_| ErrorCode::Internal)?;
     let mut conflicts = Vec::new();
     let mut reverted_any = false;
+    let mut restore_deleted: Vec<(usize, MemoryEntry)> = Vec::new();
 
     for snap in &batch.touched {
         let current_pos = doc.entries.iter().position(|e| e.id == snap.memory_id);
-        let conflicted = match current_pos {
-            Some(idx) => {
-                let current = &doc.entries[idx];
-                current.updated_ms.get() != snap.applied_updated_ms
-                    || snap
-                        .applied_text
-                        .as_deref()
-                        .is_some_and(|text| current.text != text)
-                    || snap
-                        .applied_source
-                        .is_some_and(|source| current.source != source)
+        let conflicted = if snap.applied_deleted {
+            current_pos.is_some()
+        } else {
+            match current_pos {
+                Some(idx) => {
+                    let current = &doc.entries[idx];
+                    current.updated_ms.get() != snap.applied_updated_ms
+                        || snap
+                            .applied_text
+                            .as_deref()
+                            .is_some_and(|text| current.text != text)
+                        || snap
+                            .applied_source
+                            .is_some_and(|source| current.source != source)
+                }
+                None => true,
             }
-            None => true,
         };
         if conflicted {
             conflicts.push(snap.memory_id.clone());
@@ -597,7 +609,16 @@ pub fn undo_batch(
                     doc.entries.remove(idx);
                 }
             }
+        } else if let Some(prev) = &snap.previous {
+            // PH21 upkeep deleted this entry: restore it verbatim at its
+            // original index (sorted insertion below).
+            restore_deleted.push((snap.applied_index.unwrap_or(usize::MAX), prev.clone()));
         }
+    }
+    restore_deleted.sort_by_key(|(index, _)| *index);
+    for (index, entry) in restore_deleted {
+        let position = index.min(doc.entries.len());
+        doc.entries.insert(position, entry);
     }
 
     if !reverted_any && !conflicts.is_empty() {
@@ -642,6 +663,268 @@ pub fn undo_batch(
         undone: true,
         conflicts,
     })
+}
+
+// ---------------------------------------------------------------------------
+// PH21 memory upkeep (tool-free cleanup, retire/merge only, undoable)
+// ---------------------------------------------------------------------------
+
+/// One PH21 upkeep operation parsed from the model reply. `retire` removes
+/// entries; `merge` keeps one existing entry verbatim and removes the others.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct MemoryUpkeepOp {
+    pub kind: MemoryUpkeepOpKind,
+    pub refs: Vec<String>,
+    pub keep: Option<String>,
+    pub reason: Option<String>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum MemoryUpkeepOpKind {
+    Retire,
+    Merge,
+}
+
+#[derive(Debug, Clone)]
+pub struct MemoryUpkeepApplied {
+    pub batch_id: String,
+    pub diff: Vec<windagent_protocol::v3::MemoryDiffItem>,
+    pub skipped: Vec<String>,
+}
+
+fn upkeep_text_hash(text: &str) -> String {
+    use sha2::{Digest, Sha256};
+    let digest = Sha256::digest(text.trim().as_bytes());
+    let mut out = String::with_capacity(4);
+    for byte in digest.iter().take(2) {
+        use std::fmt::Write as _;
+        let _ = write!(out, "{byte:02x}");
+    }
+    out
+}
+
+/// Stable model-facing refs `M<n>#<hash4>` over the full entry list (1-based).
+#[must_use]
+pub fn upkeep_entry_refs(entries: &[MemoryEntry]) -> Vec<String> {
+    entries
+        .iter()
+        .enumerate()
+        .map(|(index, entry)| format!("M{}#{}", index + 1, upkeep_text_hash(&entry.text)))
+        .collect()
+}
+
+/// Applies validated PH21 upkeep ops as one undoable batch. Only entries with
+/// `source != User` may be retired/merged; `merge` keeps the selected entry
+/// verbatim (never writes new text); removals are capped at `max_loss_percent`
+/// of the current entries (at least one). Returns the diff and skipped reasons.
+pub fn apply_memory_upkeep(
+    dir: &Path,
+    scope: MemoryScope,
+    batch_id: &str,
+    ops: &[MemoryUpkeepOp],
+    max_loss_percent: u64,
+    now_ms: u64,
+) -> Result<MemoryUpkeepApplied, ErrorCode> {
+    if batch_id.trim().is_empty()
+        || batch_id.contains('/')
+        || batch_id.contains('\\')
+        || batch_id.contains("..")
+    {
+        return Err(ErrorCode::InvalidParams);
+    }
+    let lock = scope_file_lock(dir);
+    let _guard = lock
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    let doc = load_entries_doc_unlocked(dir).map_err(|_| ErrorCode::Internal)?;
+    let entries = doc.entries;
+    let refs = upkeep_entry_refs(&entries);
+    let by_ref: HashMap<String, usize> = refs.iter().cloned().zip(0..entries.len()).collect();
+    let candidate_count = entries
+        .iter()
+        .filter(|entry| entry.source != MemorySource::User)
+        .count();
+    let max_loss = if candidate_count == 0 {
+        0
+    } else {
+        ((candidate_count as u64) * max_loss_percent / 100).max(1) as usize
+    };
+    let mut used = std::collections::HashSet::new();
+    let mut removed: std::collections::HashSet<usize> = std::collections::HashSet::new();
+    let mut diff: Vec<windagent_protocol::v3::MemoryDiffItem> = Vec::new();
+    let mut skipped: Vec<String> = Vec::new();
+    let _ = now_ms;
+    for (op_index, op) in ops.iter().enumerate() {
+        let mut resolved = Vec::with_capacity(op.refs.len());
+        let mut invalid: Option<String> = None;
+        for reference in &op.refs {
+            let Some(&index) = by_ref.get(reference.trim()) else {
+                invalid = Some(format!(
+                    "op {}: ref {} không tồn tại",
+                    op_index + 1,
+                    reference
+                ));
+                break;
+            };
+            if entries[index].source == MemorySource::User {
+                invalid = Some(format!(
+                    "op {}: ref {} là mục của chủ sở hữu",
+                    op_index + 1,
+                    reference
+                ));
+                break;
+            }
+            if used.contains(&index) {
+                invalid = Some(format!("op {}: ref {} đã dùng", op_index + 1, reference));
+                break;
+            }
+            resolved.push(index);
+        }
+        if let Some(reason) = invalid {
+            skipped.push(reason);
+            continue;
+        }
+        let to_remove: Vec<usize> = match op.kind {
+            MemoryUpkeepOpKind::Retire => resolved.clone(),
+            MemoryUpkeepOpKind::Merge => {
+                let Some(keep_ref) = op.keep.as_deref() else {
+                    skipped.push(format!("op {}: merge thiếu keep", op_index + 1));
+                    continue;
+                };
+                let Some(&keep_index) = by_ref.get(keep_ref.trim()) else {
+                    skipped.push(format!(
+                        "op {}: keep {} không tồn tại",
+                        op_index + 1,
+                        keep_ref
+                    ));
+                    continue;
+                };
+                if !resolved.contains(&keep_index) || resolved.len() < 2 {
+                    skipped.push(format!(
+                        "op {}: merge cần ít nhất hai ref và keep nằm trong refs",
+                        op_index + 1
+                    ));
+                    continue;
+                }
+                resolved
+                    .iter()
+                    .copied()
+                    .filter(|index| *index != keep_index)
+                    .collect()
+            }
+        };
+        if to_remove.is_empty() {
+            skipped.push(format!("op {}: không có gì để bỏ", op_index + 1));
+            continue;
+        }
+        if removed.len() + to_remove.len() > max_loss {
+            skipped.push(format!(
+                "op {}: vượt giới hạn mất {} mục",
+                op_index + 1,
+                max_loss
+            ));
+            continue;
+        }
+        match op.kind {
+            MemoryUpkeepOpKind::Retire => {
+                for index in &to_remove {
+                    removed.insert(*index);
+                    used.insert(*index);
+                    diff.push(windagent_protocol::v3::MemoryDiffItem {
+                        memory_id: entries[*index].id.clone(),
+                        kind: windagent_protocol::v3::MemoryUpkeepDiffKind::Retired,
+                        before: entries[*index].text.clone(),
+                        after: None,
+                        reason: op.reason.clone(),
+                    });
+                }
+            }
+            MemoryUpkeepOpKind::Merge => {
+                let keep_ref = op
+                    .keep
+                    .as_deref()
+                    .and_then(|r| by_ref.get(r.trim()))
+                    .copied()
+                    .unwrap_or(resolved[0]);
+                for index in &to_remove {
+                    removed.insert(*index);
+                    used.insert(*index);
+                    diff.push(windagent_protocol::v3::MemoryDiffItem {
+                        memory_id: entries[*index].id.clone(),
+                        kind: windagent_protocol::v3::MemoryUpkeepDiffKind::Merged,
+                        before: entries[*index].text.clone(),
+                        after: Some(entries[keep_ref].text.clone()),
+                        reason: op
+                            .reason
+                            .clone()
+                            .or_else(|| Some(format!("gộp vào {}", entries[keep_ref].id))),
+                    });
+                }
+                // The kept entry stays verbatim but cannot be named by a later op.
+                used.insert(keep_ref);
+            }
+        }
+    }
+    if removed.is_empty() {
+        return Ok(MemoryUpkeepApplied {
+            batch_id: batch_id.to_string(),
+            diff,
+            skipped,
+        });
+    }
+    let new_doc = EntriesDocument {
+        entries: entries
+            .iter()
+            .enumerate()
+            .filter(|(index, _)| !removed.contains(index))
+            .map(|(_, entry)| entry.clone())
+            .collect(),
+        session_cursors: doc.session_cursors,
+    };
+    let previous_md = read_memory_md_unlocked(dir);
+    let batch = MemoryBatch {
+        batch_id: batch_id.to_string(),
+        scope,
+        created_ms: now_ms,
+        undone: false,
+        previous_memory_md: previous_md,
+        touched: removed
+            .iter()
+            .map(|index| BatchEntrySnapshot {
+                memory_id: entries[*index].id.clone(),
+                previous: Some(entries[*index].clone()),
+                applied_updated_ms: 0,
+                applied_text: None,
+                applied_source: None,
+                applied_deleted: true,
+                applied_index: Some(*index),
+            })
+            .collect(),
+    };
+    ensure_scope_writable(dir, scope).map_err(|_| ErrorCode::Internal)?;
+    let batches_dir = dir.join(BATCHES_DIR);
+    fs::create_dir_all(&batches_dir).map_err(|_| ErrorCode::Internal)?;
+    let batch_bytes = serde_json::to_vec_pretty(&batch).map_err(|_| ErrorCode::Internal)?;
+    write_atomic(&batches_dir.join(format!("{batch_id}.json")), &batch_bytes)
+        .map_err(|_| ErrorCode::Internal)?;
+    save_entries_doc_unlocked(dir, &new_doc).map_err(|_| ErrorCode::Internal)?;
+    let rendered = render_memory_markdown(&new_doc.entries);
+    write_memory_md_unlocked(dir, &rendered).map_err(|_| ErrorCode::Internal)?;
+    Ok(MemoryUpkeepApplied {
+        batch_id: batch_id.to_string(),
+        diff,
+        skipped,
+    })
+}
+
+/// Marks a persisted upkeep batch as undone in the upkeep report table (and
+/// the memory batch itself is already marked by [`undo_batch`]).
+#[must_use]
+pub fn memory_upkeep_refs_preview(entries: &[MemoryEntry]) -> Vec<(String, MemoryEntry)> {
+    upkeep_entry_refs(entries)
+        .into_iter()
+        .zip(entries.iter().cloned())
+        .collect()
 }
 
 /// Builds the prompt memory segment injected into `SystemExtraSegments::memory`
@@ -1085,6 +1368,8 @@ where
                     applied_updated_ms: now.get(),
                     applied_text: Some(text.clone()),
                     applied_source: Some(MemorySource::Extraction),
+                    applied_deleted: false,
+                    applied_index: None,
                 });
                 simulated_entries[idx].text = text;
                 if evidence.is_some() {
@@ -1117,6 +1402,8 @@ where
                     applied_updated_ms: now.get(),
                     applied_text: Some(text),
                     applied_source: Some(MemorySource::Extraction),
+                    applied_deleted: false,
+                    applied_index: None,
                 });
                 scope_updates.push(SessionUpdate::MemoryUpdated {
                     memory_id: entry.id.clone(),

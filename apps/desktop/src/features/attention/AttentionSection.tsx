@@ -23,17 +23,20 @@ import {
   type CoordinatorDecision,
   type GateAttentionItem,
   type QuestionAttentionItem,
+  type SuggestionAttentionItem,
 } from "./attentionModel";
 import { CoordinatorApproveToggle, coordinatorCanApprove, withCoordinatorCanApprove } from "./CoordinatorApproveToggle";
 import { CoordinatorDecisionRow } from "./CoordinatorDecisionRow";
 import { GateItem } from "./GateItem";
 import { QuestionItem } from "./QuestionItem";
 import { StuckItem } from "./StuckItem";
+import { SuggestionItem } from "./SuggestionItem";
 
 export interface AttentionInboxProps {
   heading?: RefObject<HTMLHeadingElement | null>;
   groups: AttentionGroups;
   decisions: CoordinatorDecision[];
+  suggestions?: SuggestionAttentionItem[];
   conflicts: Record<string, AttentionConflict>;
   loaded: boolean;
   failed: boolean;
@@ -48,6 +51,7 @@ export interface AttentionInboxProps {
   onReplyQuestion: QuestionSubmit;
   onDecideApproval: ApprovalSubmit;
   onOpenRun: (runId: string) => void;
+  onDismissSuggestion?: (item: SuggestionAttentionItem) => void;
 }
 
 /** Presentational "Cần bạn" inbox (testable with static rendering). */
@@ -55,6 +59,7 @@ export function AttentionInbox({
   heading,
   groups,
   decisions,
+  suggestions = [],
   conflicts,
   loaded,
   failed,
@@ -69,10 +74,15 @@ export function AttentionInbox({
   onReplyQuestion,
   onDecideApproval,
   onOpenRun,
+  onDismissSuggestion,
 }: AttentionInboxProps) {
   const strings = vi.attention;
   const count =
-    groups.gate.length + groups.question.length + groups.approval.length + groups.stuck.length;
+    groups.gate.length +
+    groups.question.length +
+    groups.approval.length +
+    groups.stuck.length +
+    suggestions.length;
   return (
     <section aria-label={strings.title} data-testid="attention-section">
       <div className="attention-head">
@@ -158,6 +168,21 @@ export function AttentionInbox({
               ))}
             </div>
           ) : null}
+          {suggestions.length > 0 ? (
+            <div className="attention-group" data-testid="attention-suggestions">
+              <h4>{strings.groups.suggestions}</h4>
+              <ul className="attention-items">
+                {suggestions.map((item) => (
+                  <SuggestionItem
+                    key={item.key}
+                    item={item}
+                    onDismiss={onDismissSuggestion}
+                    onOpenRun={onOpenRun}
+                  />
+                ))}
+              </ul>
+            </div>
+          ) : null}
           {decisions.length > 0 ? (
             <div className="attention-group">
               <h4>{strings.groups.decisions}</h4>
@@ -191,6 +216,7 @@ export function AttentionSection({
   const saving = useSettingsStore((state) => state.saving);
   const items = useAttentionStore((state) => state.items);
   const decisions = useAttentionStore((state) => state.decisions);
+  const suggestions = useAttentionStore((state) => state.suggestions);
   const conflicts = useAttentionStore((state) => state.conflicts);
   const loaded = useAttentionStore((state) => state.loaded);
   const failed = useAttentionStore((state) => state.failed);
@@ -319,6 +345,7 @@ export function AttentionSection({
         heading={heading}
         groups={groups}
         decisions={decisions}
+        suggestions={suggestions}
         conflicts={conflicts}
         loaded={loaded}
         failed={failed}
@@ -333,6 +360,16 @@ export function AttentionSection({
         onReplyQuestion={onReplyQuestion}
         onDecideApproval={onDecideApproval}
         onOpenRun={openRun}
+        onDismissSuggestion={(item) => {
+          void useAttentionStore
+            .getState()
+            .dismissSuggestion(host, item)
+            .catch(() => {
+              useAttentionStore
+                .getState()
+                .recordConflict(item.key, item.title, vi.attention.actionFailed);
+            });
+        }}
       />
       {openRunId ? (
         <OrchestrationRunDialog

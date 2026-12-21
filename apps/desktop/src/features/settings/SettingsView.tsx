@@ -26,6 +26,7 @@ import { Select } from "../../ui/Select";
 import { HooksPanel } from "../extensions/HooksPanel";
 import { LspSettingsPanel } from "../extensions/LspSettingsPanel";
 import { McpPanel } from "../extensions/McpPanel";
+import { EmployeeDocsPanel } from "../company/EmployeeDocsPanel";
 import { MemoryPanel } from "../extensions/MemoryPanel";
 import { SkillsPanel } from "../extensions/SkillsPanel";
 import { WorkspaceWritePanel } from "../extensions/WorkspaceWritePanel";
@@ -42,6 +43,7 @@ const SETTINGS_SECTIONS: SettingsSection[] = [
   "mcp",
   "hooks",
   "memory",
+  "company",
   "lsp",
 ];
 
@@ -358,6 +360,8 @@ export function SettingsView({ workspaceId }: { workspaceId?: string }) {
         <HooksPanel workspaceId={workspaceId} />
       ) : section === "memory" ? (
         <MemoryPanel key={workspaceId} workspaceId={workspaceId} />
+      ) : section === "company" ? (
+        <EmployeeDocsPanel />
       ) : section === "lsp" ? (
         <LspSettingsPanel workspaceId={workspaceId} />
       ) : (

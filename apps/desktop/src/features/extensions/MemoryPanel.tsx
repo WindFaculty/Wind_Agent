@@ -1,6 +1,11 @@
 import { Bot, Pencil, Plus, RefreshCw, Sparkles, Trash2, Undo2, User } from "lucide-react";
 import { useCallback, useEffect, useRef, useState, type FormEvent, type KeyboardEvent } from "react";
-import type { MemoryEntry, MemoryScope, MemorySource } from "../../generated/protocol";
+import type {
+  MemoryEntry,
+  MemoryScope,
+  MemorySource,
+  MemoryUpkeepReport,
+} from "../../generated/protocol";
 import { vi } from "../../i18n/vi";
 import { activeHost } from "../../state/runtime";
 import { memoryBatchKey, useHostStore } from "../../state/hostStore";
@@ -11,6 +16,7 @@ import {
   entriesForScope,
   formatUndoSummary,
   listMemories,
+  listMemoryUpkeep,
   memoryErrorMessage,
   saveMemoryEntry,
   undoMemoryBatch,
@@ -206,6 +212,73 @@ export function MemoryCard({
   );
 }
 
+
+export function MemoryUpkeepCard({
+  report,
+  busy,
+  onUndo,
+}: {
+  report: MemoryUpkeepReport;
+  busy?: boolean;
+  onUndo?: (report: MemoryUpkeepReport) => void;
+}) {
+  const strings = vi.memory.upkeep;
+  return (
+    <div className="ext-upkeep" data-testid="memory-upkeep-report">
+      <div className="ext-upkeep-head">
+        <strong>{strings.title}</strong>
+        <span className="ext-chip" data-testid="memory-upkeep-status">
+          {strings.status[report.status]}
+        </span>
+      </div>
+      <p className="muted">{report.summary}</p>
+      {report.diff && report.diff.length > 0 ? (
+        <ul className="ext-upkeep-diff">
+          {report.diff.map((item, index) => (
+            <li key={`${item.memory_id}-${index}`} data-testid="memory-upkeep-diff-item">
+              <span className="ext-chip">
+                {item.kind === "retired" ? strings.retired : strings.merged}
+              </span>
+              <p>
+                <span className="muted">{strings.before}: </span>
+                {item.before}
+              </p>
+              {item.after ? (
+                <p>
+                  <span className="muted">{strings.after}: </span>
+                  {item.after}
+                </p>
+              ) : null}
+              {item.reason ? <p className="muted">{strings.reason(item.reason)}</p> : null}
+            </li>
+          ))}
+        </ul>
+      ) : null}
+      {report.skipped && report.skipped.length > 0 ? (
+        <p className="muted">{strings.skippedCount(report.skipped.length)}</p>
+      ) : null}
+      {report.batch_id && report.status === "applied" ? (
+        report.undone ? (
+          <p className="muted" role="status">
+            {strings.undone}
+          </p>
+        ) : (
+          <button
+            type="button"
+            className="ghost small"
+            data-testid="memory-upkeep-undo"
+            disabled={busy}
+            onClick={() => onUndo?.(report)}
+          >
+            <Undo2 size={12} aria-hidden="true" />
+            <span>{busy ? strings.undoing : strings.undo}</span>
+          </button>
+        )
+      ) : null}
+    </div>
+  );
+}
+
 export function MemoryPanel({ workspaceId }: { workspaceId?: string }) {
   const memoryRevision = useHostStore((state) => state.memoryRevision);
   const memoryBatches = useHostStore((state) => state.memoryBatches);
@@ -218,6 +291,8 @@ export function MemoryPanel({ workspaceId }: { workspaceId?: string }) {
   const [newText, setNewText] = useState("");
   const [addBusy, setAddBusy] = useState(false);
   const [undoBusy, setUndoBusy] = useState(false);
+  const [upkeepReports, setUpkeepReports] = useState<MemoryUpkeepReport[]>([]);
+  const [upkeepBusy, setUpkeepBusy] = useState(false);
   const [deleting, setDeleting] = useState<MemoryEntry | null>(null);
   const workspaceRef = useRef(workspaceId);
   const seenForRef = useRef<string | undefined>(undefined);
@@ -257,6 +332,26 @@ export function MemoryPanel({ workspaceId }: { workspaceId?: string }) {
     if (markSeen) seenForRef.current = workspaceId;
     void reload(markSeen);
   }, [reload, memoryRevision, workspaceId]);
+
+  const loadUpkeep = useCallback(async () => {
+    if (!workspaceId) return;
+    const targetWorkspaceId = workspaceId;
+    try {
+      const reports = await listMemoryUpkeep(activeHost(), {
+        scope,
+        workspaceId: targetWorkspaceId,
+        limit: 5,
+      });
+      if (workspaceRef.current !== targetWorkspaceId) return;
+      setUpkeepReports(reports);
+    } catch {
+      if (workspaceRef.current === targetWorkspaceId) setUpkeepReports([]);
+    }
+  }, [scope, workspaceId]);
+
+  useEffect(() => {
+    void loadUpkeep();
+  }, [loadUpkeep, memoryRevision]);
 
   async function addEntry(event: FormEvent) {
     event.preventDefault();
@@ -306,6 +401,33 @@ export function MemoryPanel({ workspaceId }: { workspaceId?: string }) {
     }
   }
 
+  async function undoUpkeep(report: MemoryUpkeepReport) {
+    if (!workspaceId || upkeepBusy || !report.batch_id) return;
+    setUpkeepBusy(true);
+    setError(null);
+    setNotice(null);
+    try {
+      const result = await undoMemoryBatch(activeHost(), {
+        scope,
+        workspaceId,
+        batchId: report.batch_id,
+      });
+      await reload();
+      await loadUpkeep();
+      if (result.conflicts.length > 0) {
+        setError(vi.memory.upkeep.undoConflicts(result.conflicts));
+      } else if (result.undone) {
+        setNotice(vi.memory.upkeep.undoDone);
+      } else {
+        setNotice(vi.memory.undoNothing);
+      }
+    } catch (caught) {
+      setError(memoryErrorMessage(caught, vi.memory.actionFailed));
+    } finally {
+      setUpkeepBusy(false);
+    }
+  }
+
   function handleTabKeyDown(event: KeyboardEvent<HTMLButtonElement>, index: number) {
     const nextIndex = arrowTabIndex(event.key, index, SCOPES.length);
     if (nextIndex === null) return;
@@ -326,6 +448,7 @@ export function MemoryPanel({ workspaceId }: { workspaceId?: string }) {
 
   const scopedEntries = entriesForScope(entries, scope);
   const batch = memoryBatches[memoryBatchKey(scope, workspaceId)];
+  const upkeep = upkeepReports[0];
 
   return (
     <section className="panel" aria-label={vi.memory.ariaLabel} data-testid="memory-panel">
@@ -379,6 +502,14 @@ export function MemoryPanel({ workspaceId }: { workspaceId?: string }) {
             <span>{undoBusy ? vi.memory.undoing : vi.memory.undoBatch}</span>
           </button>
         </div>
+      ) : null}
+
+      {upkeep ? (
+        <MemoryUpkeepCard
+          report={upkeep}
+          busy={upkeepBusy}
+          onUndo={(report) => void undoUpkeep(report)}
+        />
       ) : null}
 
       <form className="ext-inline-form" onSubmit={(event) => void addEntry(event)}>

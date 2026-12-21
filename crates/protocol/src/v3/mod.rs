@@ -21,6 +21,7 @@ pub mod guest_runtime;
 pub mod hooks;
 pub mod host;
 pub mod lsp;
+pub mod maintenance;
 pub mod manager;
 pub mod mcp;
 pub mod memory;
@@ -54,6 +55,7 @@ pub use git::*;
 pub use hooks::*;
 pub use host::*;
 pub use lsp::*;
+pub use maintenance::*;
 pub use manager::*;
 pub use mcp::*;
 pub use memory::*;
@@ -475,6 +477,20 @@ pub enum ClientMethod {
     WorktreeCleanupPreview,
     #[serde(rename = "worktree/cleanup_apply")]
     WorktreeCleanupApply,
+    #[serde(rename = "look_around/list")]
+    LookAroundList,
+    #[serde(rename = "look_around/run_now")]
+    LookAroundRunNow,
+    #[serde(rename = "look_around/dismiss")]
+    LookAroundDismiss,
+    #[serde(rename = "memory/upkeep/run")]
+    MemoryUpkeepRun,
+    #[serde(rename = "memory/upkeep/list")]
+    MemoryUpkeepList,
+    #[serde(rename = "company/employee/doc/get")]
+    CompanyEmployeeDocGet,
+    #[serde(rename = "company/employee/doc/update")]
+    CompanyEmployeeDocUpdate,
 }
 
 impl ClientMethod {
@@ -680,6 +696,13 @@ impl ClientMethod {
             Self::OrchTriggerUpsert => ORCH_TRIGGER_UPSERT,
             Self::OrchTriggerRemove => ORCH_TRIGGER_REMOVE,
             Self::OrchTriggerPoll => ORCH_TRIGGER_POLL,
+            Self::LookAroundList => LOOK_AROUND_LIST,
+            Self::LookAroundRunNow => LOOK_AROUND_RUN_NOW,
+            Self::LookAroundDismiss => LOOK_AROUND_DISMISS,
+            Self::MemoryUpkeepRun => MEMORY_UPKEEP_RUN,
+            Self::MemoryUpkeepList => MEMORY_UPKEEP_LIST,
+            Self::CompanyEmployeeDocGet => COMPANY_EMPLOYEE_DOC_GET,
+            Self::CompanyEmployeeDocUpdate => COMPANY_EMPLOYEE_DOC_UPDATE,
         }
     }
 
@@ -786,7 +809,9 @@ pub const fn capability_for(method: ClientMethod) -> &'static str {
         ClientMethod::MemoryList
         | ClientMethod::MemoryUpdate
         | ClientMethod::MemoryDelete
-        | ClientMethod::MemoryUndo => "memory",
+        | ClientMethod::MemoryUndo
+        | ClientMethod::MemoryUpkeepRun
+        | ClientMethod::MemoryUpkeepList => "memory",
         ClientMethod::CheckpointList
         | ClientMethod::CheckpointDiff
         | ClientMethod::CheckpointRestore => "checkpoint",
@@ -824,7 +849,9 @@ pub const fn capability_for(method: ClientMethod) -> &'static str {
         | ClientMethod::CompanyTeamUninstall
         | ClientMethod::CompanyConnectorUpsert
         | ClientMethod::CompanyConnectorList
-        | ClientMethod::CompanySummary => "runs",
+        | ClientMethod::CompanySummary
+        | ClientMethod::CompanyEmployeeDocGet
+        | ClientMethod::CompanyEmployeeDocUpdate => "runs",
         ClientMethod::OrchRunList
         | ClientMethod::OrchRunGet
         | ClientMethod::OrchTaskList
@@ -837,7 +864,10 @@ pub const fn capability_for(method: ClientMethod) -> &'static str {
         | ClientMethod::OrchTriggerList
         | ClientMethod::OrchTriggerUpsert
         | ClientMethod::OrchTriggerRemove
-        | ClientMethod::OrchTriggerPoll => "orch",
+        | ClientMethod::OrchTriggerPoll
+        | ClientMethod::LookAroundList
+        | ClientMethod::LookAroundRunNow
+        | ClientMethod::LookAroundDismiss => "orch",
         ClientMethod::AcpRegistry | ClientMethod::AcpAgentsList | ClientMethod::AcpAgentsProbe => {
             "acp"
         }
@@ -1100,6 +1130,13 @@ mod tests {
             ClientMethod::OrchTriggerUpsert,
             ClientMethod::OrchTriggerRemove,
             ClientMethod::OrchTriggerPoll,
+            ClientMethod::LookAroundList,
+            ClientMethod::LookAroundRunNow,
+            ClientMethod::LookAroundDismiss,
+            ClientMethod::MemoryUpkeepRun,
+            ClientMethod::MemoryUpkeepList,
+            ClientMethod::CompanyEmployeeDocGet,
+            ClientMethod::CompanyEmployeeDocUpdate,
         ];
         let mut names = std::collections::HashSet::new();
         for method in methods {
@@ -1116,6 +1153,6 @@ mod tests {
                 method.as_str()
             );
         }
-        assert_eq!(names.len(), 199);
+        assert_eq!(names.len(), 206);
     }
 }

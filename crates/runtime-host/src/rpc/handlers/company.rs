@@ -6,12 +6,14 @@ use std::{path::PathBuf, sync::Arc};
 
 use serde_json::Value;
 use windagent_protocol::v3::{
-    COMPANY_CONNECTOR_LIST, COMPANY_CONNECTOR_UPSERT, COMPANY_EMPLOYEE_SET_ENABLED,
-    COMPANY_EMPLOYEE_UPSERT, COMPANY_EVAL_GET, COMPANY_EVAL_RUN, COMPANY_EVAL_SUITE_UPSERT,
-    COMPANY_ORG_GET, COMPANY_ORG_UPSERT, COMPANY_PAUSE, COMPANY_PROJECT_LIST,
-    COMPANY_PROJECT_UPSERT, COMPANY_START, COMPANY_SUMMARY, COMPANY_TASK_LIST,
-    COMPANY_TEAM_INSTALL, COMPANY_TEAM_LIST, COMPANY_TEAM_UNINSTALL, CompanyConnectorListParams,
-    CompanyConnectorListResult, CompanyConnectorUpsertParams, CompanyConnectorUpsertResult,
+    COMPANY_CONNECTOR_LIST, COMPANY_CONNECTOR_UPSERT, COMPANY_EMPLOYEE_DOC_GET,
+    COMPANY_EMPLOYEE_DOC_UPDATE, COMPANY_EMPLOYEE_SET_ENABLED, COMPANY_EMPLOYEE_UPSERT,
+    COMPANY_EVAL_GET, COMPANY_EVAL_RUN, COMPANY_EVAL_SUITE_UPSERT, COMPANY_ORG_GET,
+    COMPANY_ORG_UPSERT, COMPANY_PAUSE, COMPANY_PROJECT_LIST, COMPANY_PROJECT_UPSERT, COMPANY_START,
+    COMPANY_SUMMARY, COMPANY_TASK_LIST, COMPANY_TEAM_INSTALL, COMPANY_TEAM_LIST,
+    COMPANY_TEAM_UNINSTALL, CompanyConnectorListParams, CompanyConnectorListResult,
+    CompanyConnectorUpsertParams, CompanyConnectorUpsertResult, CompanyEmployeeDocGetParams,
+    CompanyEmployeeDocGetResult, CompanyEmployeeDocUpdateParams, CompanyEmployeeDocUpdateResult,
     CompanyEmployeeSetEnabledParams, CompanyEmployeeSetEnabledResult, CompanyEmployeeUpsertParams,
     CompanyEmployeeUpsertResult, CompanyEvalGetParams, CompanyEvalGetResult, CompanyEvalRunParams,
     CompanyEvalRunResult, CompanyEvalSuiteUpsertParams, CompanyEvalSuiteUpsertResult,
@@ -59,6 +61,12 @@ pub(crate) fn register(router: &mut Router) {
     });
     router.register(COMPANY_EMPLOYEE_SET_ENABLED, "runs", |ctx, params| {
         Box::pin(company_employee_set_enabled(ctx, params))
+    });
+    router.register(COMPANY_EMPLOYEE_DOC_GET, "runs", |ctx, params| {
+        Box::pin(company_employee_doc_get(ctx, params))
+    });
+    router.register(COMPANY_EMPLOYEE_DOC_UPDATE, "runs", |ctx, params| {
+        Box::pin(company_employee_doc_update(ctx, params))
     });
     router.register(COMPANY_PROJECT_UPSERT, "runs", |ctx, params| {
         Box::pin(company_project_upsert(ctx, params))
@@ -160,6 +168,12 @@ async fn company_start(ctx: Arc<HostContext>, params: Value) -> HandlerResult {
             settings.company.as_ref(),
         )
         .map_err(scheduler_error)?;
+    // PH21: create default SOUL.md / MEMORY.md for every seeded employee.
+    if let Ok(employees) = state.scheduler.store().list_employees() {
+        for employee in &employees {
+            let _ = crate::employee_docs::ensure_docs(&state.profile_root, employee);
+        }
+    }
     state.drive_scheduler_tick();
     to_value(CompanyStartResult { goal_id })
 }
@@ -217,7 +231,57 @@ async fn company_employee_upsert(ctx: Arc<HostContext>, params: Value) -> Handle
         .scheduler
         .company_upsert_employee(&params.employee, &known_skills, &known_mcp, &known_acp)
         .map_err(scheduler_error)?;
+    let _ = crate::employee_docs::ensure_docs(&state.profile_root, &employee);
     to_value(CompanyEmployeeUpsertResult { employee })
+}
+
+async fn company_employee_doc_get(ctx: Arc<HostContext>, params: Value) -> HandlerResult {
+    let params: CompanyEmployeeDocGetParams = parse(params)?;
+    let state = ctx.state();
+    let employee = state
+        .scheduler
+        .store()
+        .get_employee(&params.employee_id)
+        .map_err(|_| ErrorCode::Internal)?
+        .ok_or(ErrorCode::NotFound)?;
+    let (content, updated_ms) =
+        crate::employee_docs::read_doc(&state.profile_root, &employee, params.kind)?;
+    to_value(CompanyEmployeeDocGetResult {
+        employee_id: params.employee_id,
+        kind: params.kind,
+        content,
+        updated_ms,
+        max_bytes: SafeU64::saturating(
+            u64::try_from(crate::employee_docs::max_bytes(params.kind)).unwrap_or(u64::MAX),
+        ),
+    })
+}
+
+async fn company_employee_doc_update(ctx: Arc<HostContext>, params: Value) -> HandlerResult {
+    let params: CompanyEmployeeDocUpdateParams = parse(params)?;
+    let state = ctx.state();
+    let employee = state
+        .scheduler
+        .store()
+        .get_employee(&params.employee_id)
+        .map_err(|_| ErrorCode::Internal)?
+        .ok_or(ErrorCode::NotFound)?;
+    let (content, updated_ms) = crate::employee_docs::update_doc(
+        &state.profile_root,
+        &employee,
+        params.kind,
+        &params.content,
+        params.expected_updated_ms,
+    )?;
+    to_value(CompanyEmployeeDocUpdateResult {
+        employee_id: params.employee_id,
+        kind: params.kind,
+        content,
+        updated_ms,
+        max_bytes: SafeU64::saturating(
+            u64::try_from(crate::employee_docs::max_bytes(params.kind)).unwrap_or(u64::MAX),
+        ),
+    })
 }
 
 async fn company_project_upsert(ctx: Arc<HostContext>, params: Value) -> HandlerResult {

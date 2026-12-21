@@ -148,6 +148,20 @@ import type {
   HostStatusParams,
   HostStatusResult,
   HostUpdateNotification,
+  CompanyEmployeeDocGetParams,
+  CompanyEmployeeDocGetResult,
+  CompanyEmployeeDocUpdateParams,
+  CompanyEmployeeDocUpdateResult,
+  LookAroundDismissParams,
+  LookAroundDismissResult,
+  LookAroundListParams,
+  LookAroundListResult,
+  LookAroundRunNowParams,
+  LookAroundRunNowResult,
+  MemoryUpkeepListParams,
+  MemoryUpkeepListResult,
+  MemoryUpkeepRunParams,
+  MemoryUpkeepRunResult,
   LspInstallParams,
   LspInstallResult,
   LspStatusNotification,
@@ -618,6 +632,11 @@ export interface MethodTypes {
   "memory/update": { params: MemoryUpdateParams; result: MemoryUpdateResult };
   "memory/delete": { params: MemoryDeleteParams; result: MemoryDeleteResult };
   "memory/undo": { params: MemoryUndoParams; result: MemoryUndoResult };
+  "memory/upkeep/run": { params: MemoryUpkeepRunParams; result: MemoryUpkeepRunResult };
+  "memory/upkeep/list": { params: MemoryUpkeepListParams; result: MemoryUpkeepListResult };
+  "look_around/list": { params: LookAroundListParams; result: LookAroundListResult };
+  "look_around/run_now": { params: LookAroundRunNowParams; result: LookAroundRunNowResult };
+  "look_around/dismiss": { params: LookAroundDismissParams; result: LookAroundDismissResult };
   "checkpoint/list": { params: CheckpointListParams; result: CheckpointListResult };
   "checkpoint/diff": { params: CheckpointDiffParams; result: CheckpointDiffResult };
   "checkpoint/restore": { params: CheckpointRestoreParams; result: CheckpointRestoreResult };
@@ -696,6 +715,8 @@ export interface MethodTypes {
   "company/org/upsert": { params: CompanyOrgUpsertParams; result: CompanyOrgUpsertResult };
   "company/employee/upsert": { params: CompanyEmployeeUpsertParams; result: CompanyEmployeeUpsertResult };
   "company/employee/set_enabled": { params: CompanyEmployeeSetEnabledParams; result: CompanyEmployeeSetEnabledResult };
+  "company/employee/doc/get": { params: CompanyEmployeeDocGetParams; result: CompanyEmployeeDocGetResult };
+  "company/employee/doc/update": { params: CompanyEmployeeDocUpdateParams; result: CompanyEmployeeDocUpdateResult };
   "company/project/upsert": { params: CompanyProjectUpsertParams; result: CompanyProjectUpsertResult };
   "company/project/list": { params: CompanyProjectListParams; result: CompanyProjectListResult };
   "company/task/list": { params: CompanyTaskListParams; result: CompanyTaskListResult };

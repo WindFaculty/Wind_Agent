@@ -227,6 +227,9 @@ function handleEnvelope(host: HostClient, envelope: Parameters<Parameters<HostCl
   const update = envelope.params.update;
   if ("seq" in envelope.params) {
     useHostStore.getState().applyUpdate(envelope.params.seq, update as never);
+    if (update.type === "look_around_changed") {
+      useAttentionStore.getState().applyLookAroundChanged(host);
+    }
   } else {
     useHostStore.getState().disconnected();
   }

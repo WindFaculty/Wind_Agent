@@ -2,6 +2,7 @@ import type {
   MemoryEntry,
   MemoryScope,
   MemoryUndoResult,
+  MemoryUpkeepReport,
 } from "../../generated/protocol";
 import { vi } from "../../i18n/vi";
 import { RpcCallError } from "../../ipc/client";
@@ -92,4 +93,22 @@ export function formatUndoSummary(result: MemoryUndoResult): string {
     return vi.memory.undoConflicts(result.conflicts);
   }
   return result.undone ? vi.memory.undoDone : vi.memory.undoNothing;
+}
+
+export async function listMemoryUpkeep(
+  host: Pick<HostClient, "call">,
+  params: {
+    scope: MemoryScope;
+    workspaceId?: string;
+    limit?: number;
+  },
+): Promise<MemoryUpkeepReport[]> {
+  const result = await host.call("memory/upkeep/list", {
+    scope: params.scope,
+    ...(params.scope === "workspace" && params.workspaceId
+      ? { workspace_id: params.workspaceId }
+      : {}),
+    ...(params.limit === undefined ? {} : { limit: params.limit }),
+  });
+  return result.reports;
 }

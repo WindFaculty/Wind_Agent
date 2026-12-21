@@ -1110,6 +1110,20 @@ async fn settings_update(ctx: Arc<HostContext>, params: Value) -> Result<Value, 
             .git_ai
             .as_ref()
             .and_then(|git_ai| git_ai.model_ref.as_ref()),
+    )
+    .chain(
+        params
+            .settings
+            .look_around
+            .as_ref()
+            .and_then(|value| value.model.as_ref()),
+    )
+    .chain(
+        params
+            .settings
+            .memory
+            .as_ref()
+            .and_then(|value| value.upkeep.model.as_ref()),
     ) {
         super::validate_model(state, model)
             .await
@@ -1126,6 +1140,25 @@ async fn settings_update(ctx: Arc<HostContext>, params: Value) -> Result<Value, 
         && !effective_paid.contains(model)
     {
         effective_paid.push(model.clone());
+    }
+    for model in [
+        params
+            .settings
+            .look_around
+            .as_ref()
+            .and_then(|value| value.model.as_ref()),
+        params
+            .settings
+            .memory
+            .as_ref()
+            .and_then(|value| value.upkeep.model.as_ref()),
+    ]
+    .into_iter()
+    .flatten()
+    {
+        if !effective_paid.contains(model) {
+            effective_paid.push(model.clone());
+        }
     }
     state
         .gateway

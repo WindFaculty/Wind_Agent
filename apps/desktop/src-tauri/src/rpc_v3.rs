@@ -92,6 +92,8 @@ pub(crate) fn request_timeout(method: ClientMethod, default_timeout: Duration) -
         | ClientMethod::GitFixCommitFailure
         | ClientMethod::GitResolveConflicts
         | ClientMethod::GitCiFixTask => Duration::from_secs(180),
+        ClientMethod::LookAroundRunNow => Duration::from_secs(600),
+        ClientMethod::MemoryUpkeepRun => Duration::from_secs(300),
         _ => default_timeout,
     }
 }
@@ -293,6 +295,27 @@ pub fn prepare_params(
         ClientMethod::MemoryUpdate => typed_params::<MemoryUpdateParams>(params),
         ClientMethod::MemoryDelete => typed_params::<MemoryDeleteParams>(params),
         ClientMethod::MemoryUndo => typed_params::<MemoryUndoParams>(params),
+        ClientMethod::MemoryUpkeepRun => {
+            typed_params::<windagent_protocol::v3::MemoryUpkeepRunParams>(params)
+        }
+        ClientMethod::MemoryUpkeepList => {
+            typed_params::<windagent_protocol::v3::MemoryUpkeepListParams>(params)
+        }
+        ClientMethod::LookAroundList => {
+            typed_params::<windagent_protocol::v3::LookAroundListParams>(params)
+        }
+        ClientMethod::LookAroundRunNow => {
+            typed_params::<windagent_protocol::v3::LookAroundRunNowParams>(params)
+        }
+        ClientMethod::LookAroundDismiss => {
+            typed_params::<windagent_protocol::v3::LookAroundDismissParams>(params)
+        }
+        ClientMethod::CompanyEmployeeDocGet => {
+            typed_params::<windagent_protocol::v3::CompanyEmployeeDocGetParams>(params)
+        }
+        ClientMethod::CompanyEmployeeDocUpdate => {
+            typed_params::<windagent_protocol::v3::CompanyEmployeeDocUpdateParams>(params)
+        }
         ClientMethod::CheckpointList => typed_params::<CheckpointListParams>(params),
         ClientMethod::CheckpointDiff => typed_params::<CheckpointDiffParams>(params),
         ClientMethod::CheckpointRestore => typed_params::<CheckpointRestoreParams>(params),
