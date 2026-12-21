@@ -13,6 +13,11 @@ use windagent_protocol::v3::{ModelRef, SafeU64, TaskCheckout, TaskKind, TaskRevi
 use crate::scheduler::store::StoreResult;
 
 pub(crate) const MIGRATION_ID: &str = "orch_core";
+/// Sub-marker recording that legacy `company_approvals` rows were moved into
+/// `orch_approvals` (`kind='company_review'`). New migrations write it in the
+/// same transaction as the main marker; databases migrated by the previous
+/// PH22 version get a one-time approvals-only backfill (with its own backup).
+pub(crate) const APPROVALS_MIGRATION_ID: &str = "orch_approvals";
 
 const SCHEMA_SQL: &str = "
 CREATE TABLE IF NOT EXISTS orch_company_runs (

@@ -31,7 +31,9 @@ use crate::actors::SessionActor;
 use crate::orchestration::commands::{self, WorkerSpec};
 use crate::orchestration::events::flush_orch_updates;
 use crate::orchestration::store::{
-    fetch_orch_task, insert_orch_task_row, new_orch_run_id, new_orch_task_id,
+    claim_company_review_approval, fetch_company_review_approval_by_action_key, fetch_orch_task,
+    finalize_company_review_claim, insert_company_review_approval_row, insert_orch_task_row,
+    new_orch_run_id, new_orch_task_id, release_company_review_claim,
 };
 use crate::orchestration::tokens::WorkerToken;
 use crate::orchestration::workers;
@@ -66,6 +68,7 @@ pub(crate) enum HeartbeatOutcome {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum CompanyApprovalError {
     NotFound,
+    AlreadyDecided(String),
     Conflict(RunState),
     MergeFailed(String),
     Internal(String),
@@ -1587,12 +1590,19 @@ async fn handle_review_done(
                 .ok()
                 .flatten()
                 .map(|row| WorkspaceId::new(row.workspace_id));
-            let _ = store.with_conn(|conn| {
-                let _ = set_meta_state(conn, &mut meta, TaskState::Done, now);
-                let _ = set_meta_state(conn, &mut work_meta, TaskState::Review, now);
+            let result = store.with_conn(|conn| {
+                let tx = conn.unchecked_transaction()?;
+                set_meta_state(&tx, &mut meta, TaskState::Done, now)?;
+                set_meta_state(&tx, &mut work_meta, TaskState::Review, now)?;
+                insert_company_review_approval_row(
+                    &tx,
+                    &entry,
+                    workspace_id.as_ref().map(WorkspaceId::as_str),
+                )?;
+                tx.commit()?;
                 Ok(())
             });
-            if let Err(error) = store.insert_company_approval(&entry, workspace_id.as_ref()) {
+            if let Err(error) = result {
                 state.log.log(
                     "company_review_escalation_failed",
                     json!({ "company_task_id": meta.company_task_id, "error": error.to_string() }),
@@ -1753,7 +1763,11 @@ pub(crate) async fn pause_company(state: &Arc<HostState>) -> Result<u64, String>
     Ok(cancelled_runs.saturating_add(stopped))
 }
 
-/// Decides an escalated company review approval on the orchestration core.
+/// Decides an escalated company review approval stored in `orch_approvals`
+/// (`kind='company_review'`): claims the row, merges/discards the parked
+/// worktree, updates the work task metadata and finalizes the approval with
+/// its decided history (`allowed`/`denied`). A merge failure marks both the
+/// work task failed and the approval denied with the merge error as reason.
 pub(crate) async fn decide_company_approval_core(
     state: &Arc<HostState>,
     entry: &ApprovalEntry,
@@ -1777,50 +1791,130 @@ pub(crate) async fn decide_company_approval_core(
         };
         return Err(CompanyApprovalError::Conflict(state_wire));
     }
+    if allow && work.worktree_id.is_none() {
+        return Err(CompanyApprovalError::MergeFailed(
+            "company_requires_worktree".to_string(),
+        ));
+    }
+    let row = store
+        .with_conn(|conn| fetch_company_review_approval_by_action_key(conn, &entry.action_key))
+        .map_err(|error| CompanyApprovalError::Internal(error.to_string()))?
+        .ok_or(CompanyApprovalError::NotFound)?;
+    if row.state != "pending" {
+        return Err(CompanyApprovalError::AlreadyDecided(row.state));
+    }
     let now = now_i64();
+    let now_safe = SafeU64::new(u64::try_from(now).unwrap_or(0));
+    let token = format!("dec_{}", uuid::Uuid::new_v4());
+    let claimed = store
+        .with_conn(|conn| claim_company_review_approval(conn, &row.id, &token, now_safe))
+        .map_err(|error| CompanyApprovalError::Internal(error.to_string()))?;
+    if !claimed {
+        let current = store
+            .with_conn(|conn| fetch_company_review_approval_by_action_key(conn, &entry.action_key))
+            .ok()
+            .flatten()
+            .map(|item| item.state)
+            .unwrap_or_else(|| "deciding".to_string());
+        return Err(CompanyApprovalError::AlreadyDecided(current));
+    }
     match allow {
         true => {
-            let worktree_id = work.worktree_id.clone().ok_or_else(|| {
-                CompanyApprovalError::MergeFailed("company_requires_worktree".to_string())
-            })?;
+            let worktree_id = work
+                .worktree_id
+                .clone()
+                .expect("worktree presence checked before claim");
             let changeset_id =
                 match merge_company_worktree(state, &worktree_id, &company_task_id_of(&work)).await
                 {
                     Ok(changeset_id) => changeset_id,
                     Err(error) => {
-                        let _ = store.with_conn(|conn| {
-                            let _ = set_meta_state(conn, &mut work, TaskState::Failed, now);
+                        let reason = format!("merge failed: {error}");
+                        let settled = store.with_conn(|conn| {
+                            let tx = conn.unchecked_transaction()?;
+                            set_meta_state(&tx, &mut work, TaskState::Failed, now)?;
+                            let finalized = finalize_company_review_claim(
+                                &tx,
+                                &row.id,
+                                &token,
+                                "denied",
+                                Some(&reason),
+                                now_safe,
+                            )?;
+                            if !finalized {
+                                return Err(StoreError::Io(std::io::Error::other(
+                                    "company approval claim was lost before finalize",
+                                )));
+                            }
+                            tx.commit()?;
                             Ok(())
                         });
-                        let _ = store.delete_company_approval(&entry.action_key);
+                        if let Err(store_error) = settled {
+                            let _ = store.with_conn(|conn| {
+                                release_company_review_claim(conn, &row.id, &token)
+                            });
+                            return Err(CompanyApprovalError::Internal(store_error.to_string()));
+                        }
                         emit_approvals_changed(state).await;
                         return Err(CompanyApprovalError::MergeFailed(error));
                     }
                 };
             work.changeset_id = changeset_id.as_ref().map(|id| id.as_str().to_string());
-            store
-                .with_conn(|conn| {
-                    let _ = set_meta_state(conn, &mut work, TaskState::Done, now);
-                    Ok(())
-                })
-                .map_err(|error| CompanyApprovalError::Internal(error.to_string()))?;
+            let settled = store.with_conn(|conn| {
+                let tx = conn.unchecked_transaction()?;
+                set_meta_state(&tx, &mut work, TaskState::Done, now)?;
+                let finalized = finalize_company_review_claim(
+                    &tx,
+                    &row.id,
+                    &token,
+                    "allowed",
+                    Some("approved by human"),
+                    now_safe,
+                )?;
+                if !finalized {
+                    return Err(StoreError::Io(std::io::Error::other(
+                        "company approval claim was lost before finalize",
+                    )));
+                }
+                tx.commit()?;
+                Ok(())
+            });
+            if let Err(error) = settled {
+                let _ = store.with_conn(|conn| release_company_review_claim(conn, &row.id, &token));
+                return Err(CompanyApprovalError::Internal(error.to_string()));
+            }
             let _ = discard_worktree_by_id(state, &worktree_id).await;
-            let _ = store.delete_company_approval(&entry.action_key);
             emit_approvals_changed(state).await;
             flush_orch_updates(state).await;
             Ok(RunState::Done)
         }
         false => {
-            store
-                .with_conn(|conn| {
-                    let _ = set_meta_state(conn, &mut work, TaskState::Failed, now);
-                    Ok(())
-                })
-                .map_err(|error| CompanyApprovalError::Internal(error.to_string()))?;
+            let settled = store.with_conn(|conn| {
+                let tx = conn.unchecked_transaction()?;
+                set_meta_state(&tx, &mut work, TaskState::Failed, now)?;
+                let finalized = finalize_company_review_claim(
+                    &tx,
+                    &row.id,
+                    &token,
+                    "denied",
+                    Some("denied by human"),
+                    now_safe,
+                )?;
+                if !finalized {
+                    return Err(StoreError::Io(std::io::Error::other(
+                        "company approval claim was lost before finalize",
+                    )));
+                }
+                tx.commit()?;
+                Ok(())
+            });
+            if let Err(error) = settled {
+                let _ = store.with_conn(|conn| release_company_review_claim(conn, &row.id, &token));
+                return Err(CompanyApprovalError::Internal(error.to_string()));
+            }
             if let Some(worktree_id) = work.worktree_id.as_deref() {
                 let _ = discard_worktree_by_id(state, worktree_id).await;
             }
-            let _ = store.delete_company_approval(&entry.action_key);
             emit_approvals_changed(state).await;
             flush_orch_updates(state).await;
             Ok(RunState::Failed)

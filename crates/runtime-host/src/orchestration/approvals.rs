@@ -24,10 +24,11 @@ use windagent_policy::{
 };
 use windagent_protocol::redaction::redact_secrets;
 use windagent_protocol::v3::{
-    ApprovalEntry, ApprovalsDecideParams, ApprovalsDecideResult, AutonomyLevel, ErrorCode,
-    MemoryScope, OrchApprovalDecision, OrchDispatchId, OrchMessage, OrchMessageId, OrchMessageKind,
-    OrchMessageReplyParams, OrchRunId, OrchTaskId, PermissionCategory, RunApprovalDecision, RunId,
-    RunState, SafeU64, SessionId, WorkspaceId,
+    ApprovalEntry, ApprovalsDecideParams, ApprovalsDecideResult, AutonomyLevel, CompanyTaskId,
+    EmployeeId, ErrorCode, MemoryScope, OrchApprovalDecision, OrchDispatchId, OrchMessage,
+    OrchMessageId, OrchMessageKind, OrchMessageReplyParams, OrchRunId, OrchTaskId,
+    PermissionCategory, RunApprovalDecision, RunId, RunState, SafeU64, ScheduleId, SessionId,
+    WorkspaceId,
 };
 use windagent_store::{AuditKind, AuditRecord, eventlog::now_ms};
 
@@ -37,11 +38,12 @@ use super::mailbox::{
     self, SendMessage, SendOptions, dispatch_mailbox, run_mailbox, send_message_tx,
 };
 use super::store::{
-    OrchApprovalRow, OrchReceipt, bare, cancel_orch_approvals_tx, claim_orch_approval,
-    consume_allowed_orch_approval, fetch_orch_approval, fetch_orch_approval_by_message,
-    fetch_orch_dispatch, fetch_orch_message, fetch_orch_receipt, finalize_orch_approval,
-    find_orch_approvals, insert_orch_approval_row, insert_orch_receipt_row,
-    list_pending_orch_approvals, new_orch_approval_id, release_orch_approval_claim,
+    APPROVAL_KIND_COMPANY_REVIEW, APPROVAL_KIND_WORKER, OrchApprovalRow, OrchReceipt, bare,
+    cancel_orch_approvals_tx, claim_orch_approval, consume_allowed_orch_approval,
+    fetch_orch_approval, fetch_orch_approval_by_message, fetch_orch_dispatch, fetch_orch_message,
+    fetch_orch_receipt, finalize_orch_approval, find_orch_approvals, insert_orch_approval_row,
+    insert_orch_receipt_row, list_pending_orch_approvals, new_orch_approval_id,
+    release_orch_approval_claim,
 };
 use crate::safety::{describe, judge_worker_approval};
 use crate::scheduler::executor::{emit_approvals_changed, pending_for_action};
@@ -773,8 +775,8 @@ async fn ensure_approval(
         let tx = conn.unchecked_transaction()?;
         let active: Option<String> = tx
             .query_row(
-                "SELECT id FROM orch_approvals WHERE dispatch_id=?1 AND action_key=?2 \
-                 AND state IN ('pending', 'deciding') LIMIT 1",
+                "SELECT id FROM orch_approvals WHERE kind='worker' AND dispatch_id=?1 \
+                 AND action_key=?2 AND state IN ('pending', 'deciding') LIMIT 1",
                 params![dispatch_id.as_str(), pending.action_key.as_str()],
                 |row| row.get(0),
             )
@@ -819,12 +821,14 @@ async fn ensure_approval(
             .map_err(mailbox_store_err)?;
         let row = OrchApprovalRow {
             id: approval_id,
+            kind: APPROVAL_KIND_WORKER.to_string(),
             run_id: run_id.as_str().to_string(),
-            task_id: task_id.as_str().to_string(),
-            dispatch_id: dispatch_id.as_str().to_string(),
+            task_id: Some(task_id.as_str().to_string()),
+            dispatch_id: Some(dispatch_id.as_str().to_string()),
             session_id: Some(session.id().as_str().to_string()),
             workspace_id: workspace_id.map(|id| id.as_str().to_string()),
-            message_id: mail.id.as_str().to_string(),
+            message_id: Some(mail.id.as_str().to_string()),
+            schedule_id: None,
             action_key: pending.action_key.clone(),
             tool: tool.to_string(),
             category,
@@ -842,6 +846,8 @@ async fn ensure_approval(
             created_ms: now,
             decided_ms: None,
             consumed_ms: None,
+            review_of: None,
+            requested_by: None,
         };
         insert_orch_approval_row(&tx, &row)?;
         tx.commit()?;
@@ -1073,19 +1079,21 @@ pub(crate) async fn resolve_approval(
                 "approval claim was lost before finalize",
             )));
         }
+        let original_message_id = row.message_id.clone().unwrap_or_default();
         let original_subject =
-            fetch_orch_message(&tx, &OrchMessageId::from(row.message_id.clone()))?
+            fetch_orch_message(&tx, &OrchMessageId::from(original_message_id.clone()))?
                 .map(|message| message.subject)
                 .unwrap_or_else(|| format!("approval needed: {}", row.category));
+        let dispatch_id = row.dispatch_id.clone().unwrap_or_default();
         let draft = SendMessage {
             run_id: OrchRunId::from(row.run_id.clone()),
             from: answer_from.to_string(),
             sender_dispatch_id: None,
-            to: dispatch_mailbox(&OrchDispatchId::from(row.dispatch_id.clone())),
+            to: dispatch_mailbox(&OrchDispatchId::from(dispatch_id)),
             kind: OrchMessageKind::Answer,
             subject: format!("Re: {original_subject}"),
             body: build_answer_body(&row, &outcome, answer_from),
-            thread_id: Some(row.message_id.clone()),
+            thread_id: Some(original_message_id),
         };
         let answer = send_message_tx(&tx, &draft, &SendOptions::default(), now)
             .map_err(mailbox_store_err)?;
@@ -1211,7 +1219,7 @@ pub(crate) async fn coordinator_reply(
             )? {
                 return Ok(answer);
             }
-            if row.dispatch_id != dispatch_id.as_str() {
+            if row.dispatch_id.as_deref() != Some(dispatch_id.as_str()) {
                 return Err(ApprovalError::invalid_params(
                     "approval does not belong to this dispatch",
                 ));
@@ -1430,6 +1438,45 @@ pub(crate) async fn human_reply_rpc(
 // Human inbox listing and cancellation
 // ---------------------------------------------------------------------------
 
+/// Projects one unified approval row to the protocol `ApprovalEntry` shape
+/// (unchanged for both worker and company-review rows).
+#[must_use]
+pub(crate) fn approval_entry_from_row(row: &OrchApprovalRow) -> ApprovalEntry {
+    let category = serde_json::from_value(Value::String(row.category.clone()))
+        .unwrap_or(PermissionCategory::OutsideWorkspace);
+    if row.kind == APPROVAL_KIND_COMPANY_REVIEW {
+        ApprovalEntry {
+            run_id: RunId::new(row.run_id.clone()),
+            session_id: row.session_id.clone().map(SessionId::new),
+            schedule_id: row.schedule_id.clone().map(ScheduleId::new),
+            category,
+            reason: row.reason.clone(),
+            details: row.details.clone(),
+            action_key: row.action_key.clone(),
+            since_at_ms: row.created_ms,
+            dispatch_id: None,
+            task_id: row.task_id.clone().map(CompanyTaskId::new),
+            review_of: row.review_of.clone().map(CompanyTaskId::new),
+            requested_by: row.requested_by.clone().map(EmployeeId::new),
+        }
+    } else {
+        ApprovalEntry {
+            run_id: RunId::new(row.run_id.clone()),
+            session_id: row.session_id.clone().map(SessionId::new),
+            schedule_id: None,
+            category,
+            reason: row.reason.clone(),
+            details: row.details.clone(),
+            action_key: row.action_key.clone(),
+            since_at_ms: row.created_ms,
+            dispatch_id: row.dispatch_id.clone().map(OrchDispatchId::new),
+            task_id: None,
+            review_of: None,
+            requested_by: None,
+        }
+    }
+}
+
 /// Pending orchestration approvals as `ApprovalEntry` items for
 /// `approvals/list`, optionally filtered by workspace id.
 pub(crate) fn list_pending_for_inbox(
@@ -1439,24 +1486,7 @@ pub(crate) fn list_pending_for_inbox(
     let rows = state.scheduler.store().with_conn(|conn| {
         list_pending_orch_approvals(conn, workspace_id.map(WorkspaceId::as_str))
     })?;
-    Ok(rows
-        .into_iter()
-        .map(|row| ApprovalEntry {
-            run_id: RunId::new(row.run_id.clone()),
-            session_id: row.session_id.map(SessionId::new),
-            schedule_id: None,
-            category: serde_json::from_value(Value::String(row.category.clone()))
-                .unwrap_or(PermissionCategory::OutsideWorkspace),
-            reason: row.reason,
-            details: row.details,
-            action_key: row.action_key,
-            since_at_ms: row.created_ms,
-            dispatch_id: Some(OrchDispatchId::new(row.dispatch_id)),
-            task_id: None,
-            review_of: None,
-            requested_by: None,
-        })
-        .collect())
+    Ok(rows.iter().map(approval_entry_from_row).collect())
 }
 
 /// Cancels every `pending|deciding` approval of a dispatch (stop, abandon,

@@ -734,12 +734,24 @@ impl HostState {
             Arc::new(crate::scheduler::SystemClock::new()),
         )
         .map_err(|error| io::Error::other(error.to_string()))?;
+        // A host crash mid-decision leaves company review rows in `deciding`;
+        // return them to `pending` so the owner can decide again.
+        if let Ok(recovered) = scheduler
+            .store()
+            .with_conn(crate::orchestration::store::recover_company_review_claims)
+            && recovered > 0
+        {
+            host_log.log(
+                "company_approval_claims_recovered",
+                json!({ "count": recovered }),
+            );
+        }
         // PH22: run the one-way company migration when the flag is on.
-        let company_core_active = if settings
+        let wants_company_core = settings
             .company
             .as_ref()
-            .is_some_and(|company| company.orchestration_core)
-        {
+            .is_some_and(|company| company.orchestration_core);
+        let company_core_active = if wants_company_core {
             let fallback = records.first().map(|record| record.workspace_id.clone());
             match crate::scheduler::company_orch::ensure_migrated(
                 scheduler.store(),
@@ -771,6 +783,38 @@ impl HostState {
         } else {
             false
         };
+        // PH22 follow-up: a database migrated by the previous PH22 version
+        // (main marker applied, `orch_approvals` sub-marker missing) still
+        // needs its one-time approvals backfill even when the flag is off.
+        if !wants_company_core {
+            match crate::scheduler::company_orch::ensure_approvals_migrated(
+                scheduler.store(),
+                &profile_root,
+            ) {
+                Ok(crate::scheduler::company_orch::ApprovalsMigrationOutcome::Applied {
+                    backup_path,
+                    migrated,
+                }) => {
+                    eprintln!(
+                        "windagent-runtime-host: company approvals migration applied ({migrated} rows, backup {backup_path})"
+                    );
+                    host_log.log(
+                        "company_approvals_migration_applied",
+                        json!({ "backup_path": backup_path, "migrated": migrated }),
+                    );
+                }
+                Ok(_) => {}
+                Err(error) => {
+                    eprintln!(
+                        "windagent-runtime-host: company approvals migration failed: {error}"
+                    );
+                    host_log.log(
+                        "company_approvals_migration_failed",
+                        json!({ "error": error }),
+                    );
+                }
+            }
+        }
         let removed_eval_dirs = crate::scheduler::eval::cleanup_leftover_case_dirs(&profile_root);
         if removed_eval_dirs > 0 {
             eprintln!(

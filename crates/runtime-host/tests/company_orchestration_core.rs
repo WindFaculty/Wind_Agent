@@ -569,3 +569,214 @@ fn f22_legacy_company_path_blocked_after_migration_until_restore() {
     assert_eq!(common::error_code(&listed), "policy_denied", "{listed}");
     assert_eq!(host.shutdown().code(), Some(0));
 }
+
+#[test]
+fn f22_company_core_review_escalation_lands_in_orch_approvals_and_decides() {
+    let ceo_calls: Arc<Mutex<Option<Vec<ToolCallSpec>>>> = Arc::new(Mutex::new(None));
+    let ceo_mock = MockProvider::start(vec![
+        MockStep::ToolCallsWhen(Arc::clone(&ceo_calls)),
+        MockStep::Text("plan written".to_string()),
+    ]);
+    let eng_mock = MockProvider::start(vec![
+        MockStep::ToolCalls(vec![tool(
+            "write_file",
+            json!({ "path": "hello.txt", "content": "owner\n" }),
+        )]),
+        MockStep::Text("work done".to_string()),
+    ]);
+    let review_mock = MockProvider::start(vec![
+        MockStep::ToolCalls(vec![tool(
+            "submit_review",
+            json!({
+                "verdict": "escalated",
+                "criteria": [{ "criterion": "works", "met": false, "evidence": "needs owner" }],
+                "blocking": ["needs owner"],
+                "non_blocking": []
+            }),
+        )]),
+        MockStep::Text("escalated".to_string()),
+    ]);
+    let profile = ProfileFixture::new();
+    profile.write_catalog(&[
+        ("mock-ceo".to_string(), ceo_mock.port),
+        ("mock-eng".to_string(), eng_mock.port),
+        ("mock-reviewer".to_string(), review_mock.port),
+    ]);
+    write_settings(&profile, |_| {});
+    let repo = git_repo(&[("README.md", "base\n")]);
+    let mut host = HostProcess::spawn(&profile);
+    host.initialize();
+    set_credential(&mut host, "mock-ceo");
+    set_credential(&mut host, "mock-eng");
+    set_credential(&mut host, "mock-reviewer");
+    let _workspace_id = host.open_workspace(repo.path());
+    seed_org(&mut host);
+
+    let started = host.request(
+        "company/start",
+        json!({ "goal_title": "Ship it", "goal_statement": "Deliver the thing" }),
+    );
+    assert!(started.get("error").is_none(), "{started}");
+    let goal_id = started["result"]["goal_id"]
+        .as_str()
+        .expect("goal id")
+        .to_string();
+    let plan = json!({
+        "goal_id": goal_id,
+        "tasks": [{
+            "key": "t1",
+            "title": "Build it",
+            "department": "eng",
+            "brief": "do it",
+            "acceptance": ["works"],
+            "depends_on": []
+        }]
+    });
+    *ceo_calls.lock().unwrap() = Some(vec![tool(
+        "write_plan",
+        json!({ "title": "Plan", "body": format!("```json\n{plan}\n```") }),
+    )]);
+    let work = wait_until("work ready", Duration::from_secs(60), || {
+        company_tasks(&mut host)
+            .into_iter()
+            .find(|task| task["title"] == "Build it")
+    });
+    let work_id = work["id"].as_str().unwrap().to_string();
+    let eng_schedule = schedule_for(&mut host, "eng-1");
+    let reviewer_schedule = schedule_for(&mut host, "reviewer");
+
+    run_now(&mut host, &eng_schedule);
+    let review_id = wait_until("review ready", Duration::from_secs(60), || {
+        let tasks = company_tasks(&mut host);
+        let work = tasks.iter().find(|task| task["id"] == work_id.as_str())?;
+        if work["state"] != "review" {
+            return None;
+        }
+        tasks
+            .iter()
+            .find(|task| task["kind"] == "review" && task["state"] == "ready")
+            .and_then(|task| task["id"].as_str().map(str::to_string))
+    });
+    run_now(&mut host, &reviewer_schedule);
+
+    let action_key = format!("company-review-{review_id}");
+    let entry = wait_until("escalation approval", Duration::from_secs(60), || {
+        let listed = host.request("approvals/list", json!({}));
+        let approvals = listed["result"]["approvals"].as_array()?;
+        approvals
+            .iter()
+            .find(|entry| entry["action_key"] == action_key.as_str())
+            .cloned()
+    });
+    assert_eq!(entry["task_id"], review_id.as_str(), "{entry}");
+    assert_eq!(entry["review_of"], work_id.as_str(), "{entry}");
+    assert_eq!(entry["requested_by"], "reviewer", "{entry}");
+    assert_eq!(entry["category"], "external_agent", "{entry}");
+    assert!(
+        entry["dispatch_id"].is_null(),
+        "company approval has no worker dispatch: {entry}"
+    );
+    assert!(
+        entry["reason"]
+            .as_str()
+            .unwrap_or_default()
+            .contains("escalated"),
+        "{entry}"
+    );
+    assert!(
+        entry["details"]
+            .as_str()
+            .unwrap_or_default()
+            .contains("needs owner"),
+        "{entry}"
+    );
+    let run_id = entry["run_id"].as_str().unwrap().to_string();
+
+    // The escalation row lives in the unified table; the legacy table is empty.
+    {
+        let conn =
+            rusqlite::Connection::open(profile.root().join("usage").join("schedules.sqlite"))
+                .expect("open scheduler db");
+        let legacy: i64 = conn
+            .query_row("SELECT COUNT(*) FROM company_approvals", [], |row| {
+                row.get(0)
+            })
+            .unwrap();
+        assert_eq!(
+            legacy, 0,
+            "core escalation must not write company_approvals"
+        );
+        let (kind, state, message_id): (String, String, Option<String>) = conn
+            .query_row(
+                "SELECT kind, state, message_id FROM orch_approvals WHERE action_key=?1",
+                [action_key.as_str()],
+                |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+            )
+            .unwrap();
+        assert_eq!(kind, "company_review");
+        assert_eq!(state, "pending");
+        assert_eq!(message_id, None);
+    }
+
+    let decided = host.request(
+        "approvals/decide",
+        json!({
+            "run_id": run_id,
+            "action_key": action_key,
+            "decision": "allow",
+        }),
+    );
+    assert!(decided.get("error").is_none(), "{decided}");
+    wait_until(
+        "work done after owner approval",
+        Duration::from_secs(30),
+        || {
+            let tasks = company_tasks(&mut host);
+            let work = tasks.iter().find(|task| task["id"] == work_id.as_str())?;
+            (work["state"] == "done").then_some(())
+        },
+    );
+    assert_eq!(
+        fs::read_to_string(repo.path().join("hello.txt")).expect("merged file"),
+        "owner\n"
+    );
+    let listed = host.request("approvals/list", json!({}));
+    assert_eq!(
+        listed["result"]["approvals"].as_array().map(Vec::len),
+        Some(0),
+        "{listed}"
+    );
+    // Second decide sees the retained history and answers answer_conflict.
+    let again = host.request(
+        "approvals/decide",
+        json!({
+            "run_id": run_id,
+            "action_key": action_key,
+            "decision": "allow",
+        }),
+    );
+    assert_eq!(common::error_code(&again), "answer_conflict", "{again}");
+    {
+        let conn =
+            rusqlite::Connection::open(profile.root().join("usage").join("schedules.sqlite"))
+                .expect("open scheduler db");
+        let (state, decided_by, decision_reason, decided_ms): (
+            String,
+            Option<String>,
+            Option<String>,
+            Option<i64>,
+        ) = conn
+            .query_row(
+                "SELECT state, decided_by, decision_reason, decided_ms FROM orch_approvals \
+                 WHERE action_key=?1",
+                [action_key.as_str()],
+                |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?)),
+            )
+            .unwrap();
+        assert_eq!(state, "allowed");
+        assert_eq!(decided_by.as_deref(), Some("human"));
+        assert_eq!(decision_reason.as_deref(), Some("approved by human"));
+        assert!(decided_ms.is_some());
+    }
+    assert_eq!(host.shutdown().code(), Some(0));
+}

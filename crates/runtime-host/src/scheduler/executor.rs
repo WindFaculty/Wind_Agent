@@ -2554,12 +2554,16 @@ pub(crate) async fn emit_approvals_changed(state: &Arc<HostState>) {
         .list_runs(None, None, Some(RunState::NeedsApproval), 10_000)
         .map(|runs| runs.len() as u64)
         .unwrap_or(0);
-    let company_count = state
-        .scheduler
-        .store()
-        .list_company_approvals(None)
-        .map(|entries| entries.len() as u64)
-        .unwrap_or(0);
+    let company_count = if state.company_migration_applied() {
+        0
+    } else {
+        state
+            .scheduler
+            .store()
+            .list_company_approvals(None)
+            .map(|entries| entries.len() as u64)
+            .unwrap_or(0)
+    };
     let orch_count = state
         .scheduler
         .store()

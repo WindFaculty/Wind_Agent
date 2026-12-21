@@ -27,9 +27,9 @@ use serde::Serialize;
 use serde::de::DeserializeOwned;
 use serde_json::Value;
 use windagent_protocol::v3::{
-    ChangeSetId, OrchDispatch, OrchDispatchId, OrchGate, OrchGateId, OrchMessage, OrchMessageId,
-    OrchOutcome, OrchRun, OrchRunId, OrchTask, OrchTaskId, OrchTaskState, OrchWorker, SafeU64,
-    SessionId,
+    ApprovalEntry, ChangeSetId, OrchDispatch, OrchDispatchId, OrchGate, OrchGateId, OrchMessage,
+    OrchMessageId, OrchOutcome, OrchRun, OrchRunId, OrchTask, OrchTaskId, OrchTaskState,
+    OrchWorker, SafeU64, SessionId,
 };
 
 use crate::scheduler::store::{SchedulerStore, StoreResult};
@@ -185,12 +185,14 @@ CREATE TRIGGER IF NOT EXISTS orch_changes_gates_update AFTER UPDATE ON orch_gate
 BEGIN INSERT INTO orch_changes(run_id, kind, row_id) VALUES (NEW.run_id, 'gate', NEW.id); END;
 CREATE TABLE IF NOT EXISTS orch_approvals (
     id TEXT PRIMARY KEY,
-    run_id TEXT NOT NULL REFERENCES orch_runs(id),
-    task_id TEXT NOT NULL,
-    dispatch_id TEXT NOT NULL,
+    kind TEXT NOT NULL DEFAULT 'worker' CHECK (kind IN ('worker', 'company_review')),
+    run_id TEXT NOT NULL,
+    task_id TEXT,
+    dispatch_id TEXT,
     session_id TEXT,
     workspace_id TEXT,
-    message_id TEXT NOT NULL,
+    message_id TEXT,
+    schedule_id TEXT,
     action_key TEXT NOT NULL,
     tool TEXT NOT NULL,
     category TEXT NOT NULL,
@@ -207,12 +209,12 @@ CREATE TABLE IF NOT EXISTS orch_approvals (
     judge_json TEXT,
     created_ms INTEGER NOT NULL,
     decided_ms INTEGER,
-    consumed_ms INTEGER
+    consumed_ms INTEGER,
+    review_of TEXT,
+    requested_by TEXT
 );
 CREATE INDEX IF NOT EXISTS orch_approvals_dispatch_state ON orch_approvals(dispatch_id, state);
 CREATE INDEX IF NOT EXISTS orch_approvals_run_state ON orch_approvals(run_id, state);
-CREATE UNIQUE INDEX IF NOT EXISTS orch_approvals_pending_key
-    ON orch_approvals(dispatch_id, action_key) WHERE state IN ('pending', 'deciding');
 ";
 
 /// Adds `stuck_reported` to pre-PH05 `orch_runs` tables (idempotent).
@@ -254,6 +256,7 @@ pub(crate) fn ensure_schema(conn: &Connection) -> StoreResult<()> {
     ensure_orch_columns(conn)?;
     ensure_orch_dispatch_columns(conn)?;
     ensure_orch_receipts_key(conn)?;
+    ensure_orch_approvals_v2(conn)?;
     Ok(())
 }
 
@@ -297,6 +300,109 @@ fn ensure_orch_receipts_key(conn: &Connection) -> StoreResult<()> {
          CREATE INDEX IF NOT EXISTS orch_receipts_run ON orch_receipts(run_id);",
     )?;
     tx.commit()?;
+    Ok(())
+}
+
+/// Rebuilds `orch_approvals` from the PH11 shape to the unified shape
+/// (`kind`, company-review columns, nullable worker-only columns). Idempotent:
+/// a table already on the v2 shape is left untouched; worker rows are copied
+/// with `kind='worker'` inside one transaction.
+fn ensure_orch_approvals_v2(conn: &Connection) -> StoreResult<()> {
+    let mut stmt = conn.prepare("PRAGMA table_info(orch_approvals)")?;
+    let columns: Vec<(String, bool)> = stmt
+        .query_map([], |row| {
+            Ok((row.get::<_, String>(1)?, row.get::<_, i64>(3)? != 0))
+        })?
+        .collect::<Result<Vec<_>, _>>()?;
+    drop(stmt);
+    let has = |name: &str| columns.iter().any(|(column, _)| column == name);
+    let not_null = |name: &str| {
+        columns
+            .iter()
+            .find(|(column, _)| column == name)
+            .is_some_and(|(_, notnull)| *notnull)
+    };
+    let needs_rebuild = !has("kind")
+        || !has("schedule_id")
+        || !has("review_of")
+        || !has("requested_by")
+        || not_null("dispatch_id")
+        || not_null("task_id")
+        || not_null("message_id");
+    if needs_rebuild {
+        let tx = conn.unchecked_transaction()?;
+        tx.execute_batch(
+            "ALTER TABLE orch_approvals RENAME TO orch_approvals_legacy;
+             CREATE TABLE orch_approvals (
+                 id TEXT PRIMARY KEY,
+                 kind TEXT NOT NULL DEFAULT 'worker' CHECK (kind IN ('worker', 'company_review')),
+                 run_id TEXT NOT NULL,
+                 task_id TEXT,
+                 dispatch_id TEXT,
+                 session_id TEXT,
+                 workspace_id TEXT,
+                 message_id TEXT,
+                 schedule_id TEXT,
+                 action_key TEXT NOT NULL,
+                 tool TEXT NOT NULL,
+                 category TEXT NOT NULL,
+                 reason TEXT NOT NULL,
+                 details TEXT NOT NULL,
+                 action_summary TEXT NOT NULL,
+                 scope TEXT NOT NULL CHECK (scope IN ('coordinator', 'human_only')),
+                 scope_reason TEXT,
+                 judge_request_json TEXT,
+                 state TEXT NOT NULL CHECK (state IN ('pending', 'deciding', 'allowed', 'denied', 'cancelled')),
+                 decide_token TEXT,
+                 decided_by TEXT CHECK (decided_by IS NULL OR decided_by IN ('coordinator', 'human', 'system')),
+                 decision_reason TEXT,
+                 judge_json TEXT,
+                 created_ms INTEGER NOT NULL,
+                 decided_ms INTEGER,
+                 consumed_ms INTEGER,
+                 review_of TEXT,
+                 requested_by TEXT
+             );
+             INSERT INTO orch_approvals (id, kind, run_id, task_id, dispatch_id, session_id, \
+              workspace_id, message_id, schedule_id, action_key, tool, category, reason, details, \
+              action_summary, scope, scope_reason, judge_request_json, state, decide_token, \
+              decided_by, decision_reason, judge_json, created_ms, decided_ms, consumed_ms, \
+              review_of, requested_by) \
+             SELECT id, 'worker', run_id, task_id, dispatch_id, session_id, workspace_id, \
+              message_id, NULL, action_key, tool, category, reason, details, action_summary, \
+              scope, scope_reason, judge_request_json, state, decide_token, decided_by, \
+              decision_reason, judge_json, created_ms, decided_ms, consumed_ms, NULL, NULL \
+             FROM orch_approvals_legacy;
+             DROP TABLE orch_approvals_legacy;",
+        )?;
+        tx.commit()?;
+    }
+    let pending_sql: Option<String> = conn
+        .query_row(
+            "SELECT sql FROM sqlite_master WHERE type='index' AND name='orch_approvals_pending_key'",
+            [],
+            |row| row.get(0),
+        )
+        .optional()?;
+    if let Some(sql) = pending_sql
+        && !sql.contains("kind='worker'")
+    {
+        conn.execute("DROP INDEX orch_approvals_pending_key", [])?;
+    }
+    conn.execute_batch(
+        "CREATE INDEX IF NOT EXISTS orch_approvals_dispatch_state \
+         ON orch_approvals(dispatch_id, state);
+         CREATE INDEX IF NOT EXISTS orch_approvals_run_state \
+         ON orch_approvals(run_id, state);
+         CREATE UNIQUE INDEX IF NOT EXISTS orch_approvals_pending_key \
+         ON orch_approvals(dispatch_id, action_key) \
+         WHERE kind='worker' AND state IN ('pending', 'deciding');
+         CREATE UNIQUE INDEX IF NOT EXISTS orch_approvals_company_pending_key \
+         ON orch_approvals(action_key) \
+         WHERE kind='company_review' AND state IN ('pending', 'deciding');
+         CREATE INDEX IF NOT EXISTS orch_approvals_kind_state \
+         ON orch_approvals(kind, state);",
+    )?;
     Ok(())
 }
 
@@ -888,21 +994,27 @@ pub(crate) fn fetch_orch_gate(conn: &Connection, id: &OrchGateId) -> StoreResult
         .map_err(Into::into)
 }
 
-// -- Worker approval requests (PH11) ---------------------------------------
+// -- Approvals (PH11 worker + PH22 company review, unified) ----------------
 
-/// One row of `orch_approvals` (PH11): a worker permission `Ask` awaiting a
-/// coordinator or human decision. State machine: `pending` -> (`deciding`)
-/// -> `allowed` | `denied` | `cancelled`; an `allowed` row is consumed once
-/// by the worker guard (`consumed_ms`).
+pub(crate) const APPROVAL_KIND_WORKER: &str = "worker";
+pub(crate) const APPROVAL_KIND_COMPANY_REVIEW: &str = "company_review";
+
+/// One row of `orch_approvals`: either a worker permission `Ask` awaiting a
+/// coordinator or human decision (`kind='worker'`), or a company review
+/// escalation awaiting the owner (`kind='company_review'`). Worker rows use
+/// the claim/finalize state machine and `consumed_ms`; company rows keep
+/// their decided history (`allowed`/`denied`) and never touch worker guards.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct OrchApprovalRow {
     pub id: String,
+    pub kind: String,
     pub run_id: String,
-    pub task_id: String,
-    pub dispatch_id: String,
+    pub task_id: Option<String>,
+    pub dispatch_id: Option<String>,
     pub session_id: Option<String>,
     pub workspace_id: Option<String>,
-    pub message_id: String,
+    pub message_id: Option<String>,
+    pub schedule_id: Option<String>,
     pub action_key: String,
     pub tool: String,
     pub category: String,
@@ -920,22 +1032,33 @@ pub(crate) struct OrchApprovalRow {
     pub created_ms: SafeU64,
     pub decided_ms: Option<SafeU64>,
     pub consumed_ms: Option<SafeU64>,
+    pub review_of: Option<String>,
+    pub requested_by: Option<String>,
 }
 
-const APPROVAL_COLUMNS: &str = "id, run_id, task_id, dispatch_id, session_id, workspace_id, \
-    message_id, action_key, tool, category, reason, details, action_summary, scope, scope_reason, \
-    judge_request_json, state, decide_token, decided_by, decision_reason, judge_json, created_ms, \
-    decided_ms, consumed_ms";
+const APPROVAL_COLUMNS: &str = "id, kind, run_id, task_id, dispatch_id, session_id, workspace_id, \
+    message_id, schedule_id, action_key, tool, category, reason, details, action_summary, scope, \
+    scope_reason, judge_request_json, state, decide_token, decided_by, decision_reason, judge_json, \
+    created_ms, decided_ms, consumed_ms, review_of, requested_by";
+
+const APPROVAL_INSERT_SQL: &str = "INSERT INTO orch_approvals (id, kind, run_id, task_id, \
+    dispatch_id, session_id, workspace_id, message_id, schedule_id, action_key, tool, category, \
+    reason, details, action_summary, scope, scope_reason, judge_request_json, state, decide_token, \
+    decided_by, decision_reason, judge_json, created_ms, decided_ms, consumed_ms, review_of, \
+    requested_by) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, \
+    ?17, ?18, ?19, ?20, ?21, ?22, ?23, ?24, ?25, ?26, ?27, ?28)";
 
 fn approval_from_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<OrchApprovalRow> {
     Ok(OrchApprovalRow {
         id: row.get("id")?,
+        kind: row.get("kind")?,
         run_id: row.get("run_id")?,
         task_id: row.get("task_id")?,
         dispatch_id: row.get("dispatch_id")?,
         session_id: row.get("session_id")?,
         workspace_id: row.get("workspace_id")?,
         message_id: row.get("message_id")?,
+        schedule_id: row.get("schedule_id")?,
         action_key: row.get("action_key")?,
         tool: row.get("tool")?,
         category: row.get("category")?,
@@ -953,6 +1076,8 @@ fn approval_from_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<OrchApprovalRo
         created_ms: safe(row.get("created_ms")?),
         decided_ms: opt_safe(row.get("decided_ms")?),
         consumed_ms: opt_safe(row.get("consumed_ms")?),
+        review_of: row.get("review_of")?,
+        requested_by: row.get("requested_by")?,
     })
 }
 
@@ -961,25 +1086,32 @@ pub fn new_orch_approval_id() -> String {
     format!("appr_{}", uuid::Uuid::new_v4())
 }
 
+pub(crate) fn company_review_action_summary(reason: &str) -> String {
+    if reason.chars().count() <= 200 {
+        reason.to_string()
+    } else {
+        let mut out: String = reason.chars().take(199).collect();
+        out.push('…');
+        out
+    }
+}
+
 pub(crate) fn insert_orch_approval_row(
     conn: &Connection,
     row: &OrchApprovalRow,
 ) -> StoreResult<()> {
     conn.execute(
-        "INSERT INTO orch_approvals (id, run_id, task_id, dispatch_id, session_id, workspace_id, \
-         message_id, action_key, tool, category, reason, details, action_summary, scope, \
-         scope_reason, judge_request_json, state, decide_token, decided_by, decision_reason, \
-         judge_json, created_ms, decided_ms, consumed_ms) \
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, \
-         ?18, ?19, ?20, ?21, ?22, ?23, ?24)",
+        APPROVAL_INSERT_SQL,
         params![
             row.id,
+            row.kind,
             row.run_id,
             row.task_id,
             row.dispatch_id,
             row.session_id,
             row.workspace_id,
             row.message_id,
+            row.schedule_id,
             row.action_key,
             row.tool,
             row.category,
@@ -997,17 +1129,105 @@ pub(crate) fn insert_orch_approval_row(
             to_i64(row.created_ms),
             row.decided_ms.map(to_i64),
             row.consumed_ms.map(to_i64),
+            row.review_of,
+            row.requested_by,
         ],
     )?;
     Ok(())
 }
 
+/// Builds the unified row for a company review escalation `ApprovalEntry`.
+pub(crate) fn company_review_row_from_entry(
+    entry: &ApprovalEntry,
+    workspace_id: Option<&str>,
+) -> OrchApprovalRow {
+    OrchApprovalRow {
+        id: new_orch_approval_id(),
+        kind: APPROVAL_KIND_COMPANY_REVIEW.to_string(),
+        run_id: entry.run_id.as_str().to_string(),
+        task_id: entry.task_id.as_ref().map(|id| id.as_str().to_string()),
+        dispatch_id: None,
+        session_id: entry.session_id.as_ref().map(|id| id.as_str().to_string()),
+        workspace_id: workspace_id.map(str::to_string),
+        message_id: None,
+        schedule_id: entry.schedule_id.as_ref().map(|id| id.as_str().to_string()),
+        action_key: entry.action_key.clone(),
+        tool: "company_review".to_string(),
+        category: bare(&entry.category),
+        reason: entry.reason.clone(),
+        details: entry.details.clone(),
+        action_summary: company_review_action_summary(&entry.reason),
+        scope: "human_only".to_string(),
+        scope_reason: Some("company review escalation".to_string()),
+        judge_request_json: None,
+        state: "pending".to_string(),
+        decide_token: None,
+        decided_by: None,
+        decision_reason: None,
+        judge_json: None,
+        created_ms: entry.since_at_ms,
+        decided_ms: None,
+        consumed_ms: None,
+        review_of: entry.review_of.as_ref().map(|id| id.as_str().to_string()),
+        requested_by: entry
+            .requested_by
+            .as_ref()
+            .map(|id| id.as_str().to_string()),
+    }
+}
+
+/// Inserts/replaces the pending company-review approval for one escalation
+/// (`INSERT OR REPLACE` keeps the legacy `company_approvals` upsert behaviour).
+pub(crate) fn insert_company_review_approval_row(
+    conn: &Connection,
+    entry: &ApprovalEntry,
+    workspace_id: Option<&str>,
+) -> StoreResult<()> {
+    let row = company_review_row_from_entry(entry, workspace_id);
+    conn.execute(
+        &APPROVAL_INSERT_SQL.replacen("INSERT INTO", "INSERT OR REPLACE INTO", 1),
+        params![
+            row.id,
+            row.kind,
+            row.run_id,
+            row.task_id,
+            row.dispatch_id,
+            row.session_id,
+            row.workspace_id,
+            row.message_id,
+            row.schedule_id,
+            row.action_key,
+            row.tool,
+            row.category,
+            row.reason,
+            row.details,
+            row.action_summary,
+            row.scope,
+            row.scope_reason,
+            row.judge_request_json,
+            row.state,
+            row.decide_token,
+            row.decided_by,
+            row.decision_reason,
+            row.judge_json,
+            to_i64(row.created_ms),
+            row.decided_ms.map(to_i64),
+            row.consumed_ms.map(to_i64),
+            row.review_of,
+            row.requested_by,
+        ],
+    )?;
+    Ok(())
+}
+
+/// Worker approval row by id (company review rows are never resolved through
+/// the worker claim/audit/answer-mail path).
 pub(crate) fn fetch_orch_approval(
     conn: &Connection,
     id: &str,
 ) -> StoreResult<Option<OrchApprovalRow>> {
     let mut stmt = conn.prepare(&format!(
-        "SELECT {APPROVAL_COLUMNS} FROM orch_approvals WHERE id=?1"
+        "SELECT {APPROVAL_COLUMNS} FROM orch_approvals WHERE id=?1 AND kind='worker'"
     ))?;
     stmt.query_row(params![id], approval_from_row)
         .optional()
@@ -1019,15 +1239,32 @@ pub(crate) fn fetch_orch_approval_by_message(
     message_id: &str,
 ) -> StoreResult<Option<OrchApprovalRow>> {
     let mut stmt = conn.prepare(&format!(
-        "SELECT {APPROVAL_COLUMNS} FROM orch_approvals WHERE message_id=?1"
+        "SELECT {APPROVAL_COLUMNS} FROM orch_approvals WHERE message_id=?1 AND kind='worker'"
     ))?;
     stmt.query_row(params![message_id], approval_from_row)
         .optional()
         .map_err(Into::into)
 }
 
-/// All rows matching `(run_id, action_key)` and, when given, `dispatch_id`,
-/// oldest first. Used by `approvals/decide` and the worker guard.
+/// Latest company-review approval for an escalation `action_key`: a pending or
+/// deciding row wins over decided history, newest first.
+pub(crate) fn fetch_company_review_approval_by_action_key(
+    conn: &Connection,
+    action_key: &str,
+) -> StoreResult<Option<OrchApprovalRow>> {
+    let mut stmt = conn.prepare(&format!(
+        "SELECT {APPROVAL_COLUMNS} FROM orch_approvals \
+         WHERE kind='company_review' AND action_key=?1 \
+         ORDER BY CASE state WHEN 'pending' THEN 0 WHEN 'deciding' THEN 1 ELSE 2 END, \
+         created_ms DESC, rowid DESC LIMIT 1"
+    ))?;
+    stmt.query_row(params![action_key], approval_from_row)
+        .optional()
+        .map_err(Into::into)
+}
+
+/// All worker rows matching `(run_id, action_key)` and, when given,
+/// `dispatch_id`, oldest first. Used by `approvals/decide` and the worker guard.
 pub(crate) fn find_orch_approvals(
     conn: &Connection,
     run_id: &str,
@@ -1037,11 +1274,12 @@ pub(crate) fn find_orch_approvals(
     let sql = match dispatch_id {
         Some(_) => format!(
             "SELECT {APPROVAL_COLUMNS} FROM orch_approvals \
-             WHERE run_id=?1 AND action_key=?2 AND dispatch_id=?3 ORDER BY created_ms, rowid"
+             WHERE kind='worker' AND run_id=?1 AND action_key=?2 AND dispatch_id=?3 \
+             ORDER BY created_ms, rowid"
         ),
         None => format!(
             "SELECT {APPROVAL_COLUMNS} FROM orch_approvals \
-             WHERE run_id=?1 AND action_key=?2 ORDER BY created_ms, rowid"
+             WHERE kind='worker' AND run_id=?1 AND action_key=?2 ORDER BY created_ms, rowid"
         ),
     };
     let mut stmt = conn.prepare(&sql)?;
@@ -1056,8 +1294,8 @@ pub(crate) fn find_orch_approvals(
     Ok(rows)
 }
 
-/// Pending orchestration approvals for the human inbox, optionally filtered
-/// by workspace id.
+/// Pending approvals for the human inbox (both worker and company review
+/// kinds), optionally filtered by workspace id.
 pub(crate) fn list_pending_orch_approvals(
     conn: &Connection,
     workspace_id: Option<&str>,
@@ -1103,7 +1341,7 @@ pub(crate) fn claim_orch_approval(
 ) -> StoreResult<bool> {
     let changed = conn.execute(
         "UPDATE orch_approvals SET state='deciding', decide_token=?2, decided_by=?3, \
-         decided_ms=?4 WHERE id=?1 AND state='pending'",
+         decided_ms=?4 WHERE id=?1 AND kind='worker' AND state='pending'",
         params![id, token, approver, to_i64(now)],
     )?;
     Ok(changed == 1)
@@ -1117,7 +1355,7 @@ pub(crate) fn release_orch_approval_claim(
 ) -> StoreResult<bool> {
     let changed = conn.execute(
         "UPDATE orch_approvals SET state='pending', decide_token=NULL, decided_by=NULL, \
-         decided_ms=NULL WHERE id=?1 AND state='deciding' AND decide_token=?2",
+         decided_ms=NULL WHERE id=?1 AND kind='worker' AND state='deciding' AND decide_token=?2",
         params![id, token],
     )?;
     Ok(changed == 1)
@@ -1134,14 +1372,14 @@ pub(crate) fn finalize_orch_approval(
 ) -> StoreResult<bool> {
     let changed = conn.execute(
         "UPDATE orch_approvals SET state=?3, decision_reason=?4, judge_json=?5 \
-         WHERE id=?1 AND state='deciding' AND decide_token=?2",
+         WHERE id=?1 AND kind='worker' AND state='deciding' AND decide_token=?2",
         params![id, token, state, decision_reason, judge_json],
     )?;
     Ok(changed == 1)
 }
 
-/// Cancels every `pending|deciding` approval of a dispatch (stop, abandon,
-/// timeout, restart, completion). Returns the number of rows cancelled.
+/// Cancels every `pending|deciding` worker approval of a dispatch (stop,
+/// abandon, timeout, restart, completion). Returns the number of rows cancelled.
 pub(crate) fn cancel_orch_approvals_tx(
     conn: &Connection,
     dispatch_id: &str,
@@ -1151,7 +1389,7 @@ pub(crate) fn cancel_orch_approvals_tx(
     let changed = conn.execute(
         "UPDATE orch_approvals SET state='cancelled', decided_by='system', \
          decision_reason=?2, decided_ms=?3 \
-         WHERE dispatch_id=?1 AND state IN ('pending', 'deciding')",
+         WHERE kind='worker' AND dispatch_id=?1 AND state IN ('pending', 'deciding')",
         params![dispatch_id, reason, to_i64(now)],
     )?;
     Ok(changed)
@@ -1167,8 +1405,9 @@ pub(crate) fn consume_allowed_orch_approval(
 ) -> StoreResult<bool> {
     let id: Option<String> = conn
         .query_row(
-            "SELECT id FROM orch_approvals WHERE dispatch_id=?1 AND action_key=?2 \
-             AND state='allowed' AND consumed_ms IS NULL ORDER BY decided_ms, rowid LIMIT 1",
+            "SELECT id FROM orch_approvals WHERE kind='worker' AND dispatch_id=?1 \
+             AND action_key=?2 AND state='allowed' AND consumed_ms IS NULL \
+             ORDER BY decided_ms, rowid LIMIT 1",
             params![dispatch_id, action_key],
             |row| row.get(0),
         )
@@ -1181,6 +1420,66 @@ pub(crate) fn consume_allowed_orch_approval(
         params![id, to_i64(now)],
     )?;
     Ok(changed == 1)
+}
+
+/// `pending -> deciding` claim for a company review approval (human owner).
+pub(crate) fn claim_company_review_approval(
+    conn: &Connection,
+    id: &str,
+    token: &str,
+    now: SafeU64,
+) -> StoreResult<bool> {
+    let changed = conn.execute(
+        "UPDATE orch_approvals SET state='deciding', decide_token=?2, decided_by='human', \
+         decided_ms=?3 WHERE id=?1 AND kind='company_review' AND state='pending'",
+        params![id, token, to_i64(now)],
+    )?;
+    Ok(changed == 1)
+}
+
+/// Releases a company review claim back to `pending` on an internal failure
+/// before any work state changed.
+pub(crate) fn release_company_review_claim(
+    conn: &Connection,
+    id: &str,
+    token: &str,
+) -> StoreResult<bool> {
+    let changed = conn.execute(
+        "UPDATE orch_approvals SET state='pending', decide_token=NULL, decided_by=NULL, \
+         decided_ms=NULL WHERE id=?1 AND kind='company_review' AND state='deciding' \
+         AND decide_token=?2",
+        params![id, token],
+    )?;
+    Ok(changed == 1)
+}
+
+/// `deciding -> allowed|denied` finalize for a company review approval; the
+/// row keeps its decided history instead of being deleted.
+pub(crate) fn finalize_company_review_claim(
+    conn: &Connection,
+    id: &str,
+    token: &str,
+    state: &str,
+    decision_reason: Option<&str>,
+    now: SafeU64,
+) -> StoreResult<bool> {
+    let changed = conn.execute(
+        "UPDATE orch_approvals SET state=?3, decision_reason=?4, decided_ms=?5 \
+         WHERE id=?1 AND kind='company_review' AND state='deciding' AND decide_token=?2",
+        params![id, token, state, decision_reason, to_i64(now)],
+    )?;
+    Ok(changed == 1)
+}
+
+/// Returns company-review approvals left in `deciding` by a host crash
+/// during a decision to `pending` so the owner can decide again on startup.
+pub(crate) fn recover_company_review_claims(conn: &Connection) -> StoreResult<usize> {
+    let changed = conn.execute(
+        "UPDATE orch_approvals SET state='pending', decide_token=NULL, decided_by=NULL, \
+         decided_ms=NULL WHERE kind='company_review' AND state='deciding'",
+        [],
+    )?;
+    Ok(changed)
 }
 
 // -- orch/update change log (PH14, internal) --------------------------------
@@ -2538,6 +2837,164 @@ mod tests {
         assert_ne!(new_orch_dispatch_id(), new_orch_dispatch_id());
         assert_ne!(new_orch_message_id(), new_orch_message_id());
         assert_ne!(new_orch_gate_id(), new_orch_gate_id());
+    }
+
+    #[test]
+    fn orch_approvals_v2_rebuild_preserves_worker_rows_and_indexes() {
+        let dir = tempdir().unwrap();
+        let path = dir.path().join("scheduler.sqlite");
+        {
+            let conn = Connection::open(&path).unwrap();
+            conn.execute_batch(
+                "CREATE TABLE orch_approvals (
+                    id TEXT PRIMARY KEY,
+                    run_id TEXT NOT NULL,
+                    task_id TEXT NOT NULL,
+                    dispatch_id TEXT NOT NULL,
+                    session_id TEXT,
+                    workspace_id TEXT,
+                    message_id TEXT NOT NULL,
+                    action_key TEXT NOT NULL,
+                    tool TEXT NOT NULL,
+                    category TEXT NOT NULL,
+                    reason TEXT NOT NULL,
+                    details TEXT NOT NULL,
+                    action_summary TEXT NOT NULL,
+                    scope TEXT NOT NULL CHECK (scope IN ('coordinator', 'human_only')),
+                    scope_reason TEXT,
+                    judge_request_json TEXT,
+                    state TEXT NOT NULL CHECK (state IN ('pending', 'deciding', 'allowed', 'denied', 'cancelled')),
+                    decide_token TEXT,
+                    decided_by TEXT CHECK (decided_by IS NULL OR decided_by IN ('coordinator', 'human', 'system')),
+                    decision_reason TEXT,
+                    judge_json TEXT,
+                    created_ms INTEGER NOT NULL,
+                    decided_ms INTEGER,
+                    consumed_ms INTEGER
+                );
+                CREATE INDEX orch_approvals_dispatch_state ON orch_approvals(dispatch_id, state);
+                CREATE INDEX orch_approvals_run_state ON orch_approvals(run_id, state);
+                CREATE UNIQUE INDEX orch_approvals_pending_key
+                    ON orch_approvals(dispatch_id, action_key) WHERE state IN ('pending', 'deciding');
+                INSERT INTO orch_approvals VALUES (
+                    'appr_old_pending', 'run_1', 'task_1', 'disp_1', 'sess-1', 'ws-1', 'msg_1',
+                    'key-pending', 'write_file', 'write_file', 'needs permission', 'a.txt',
+                    'Write a.txt', 'human_only', 'outside workspace', NULL, 'pending', NULL, NULL,
+                    NULL, NULL, 100, NULL, NULL
+                );
+                INSERT INTO orch_approvals VALUES (
+                    'appr_old_allowed', 'run_1', 'task_1', 'disp_1', 'sess-1', 'ws-1', 'msg_2',
+                    'key-allowed', 'delete_file', 'delete', 'delete?', 'b.txt', 'Delete b.txt',
+                    'coordinator', NULL, '{\"x\":1}', 'allowed', 'dec_tok', 'human', 'ok', NULL,
+                    200, 250, 300
+                );",
+            )
+            .unwrap();
+        }
+        let store = SchedulerStore::open(&path).unwrap();
+        let pending = store
+            .with_conn(|conn| fetch_orch_approval(conn, "appr_old_pending"))
+            .unwrap()
+            .expect("old pending worker row survives");
+        assert_eq!(pending.kind, "worker");
+        assert_eq!(pending.run_id, "run_1");
+        assert_eq!(pending.task_id.as_deref(), Some("task_1"));
+        assert_eq!(pending.dispatch_id.as_deref(), Some("disp_1"));
+        assert_eq!(pending.message_id.as_deref(), Some("msg_1"));
+        assert_eq!(pending.action_key, "key-pending");
+        assert_eq!(pending.state, "pending");
+        assert_eq!(pending.created_ms, SafeU64::new(100));
+        assert!(pending.schedule_id.is_none());
+        assert!(pending.review_of.is_none());
+        assert!(pending.requested_by.is_none());
+
+        let allowed = store
+            .with_conn(|conn| fetch_orch_approval(conn, "appr_old_allowed"))
+            .unwrap()
+            .expect("old allowed worker row survives");
+        assert_eq!(allowed.kind, "worker");
+        assert_eq!(allowed.state, "allowed");
+        assert_eq!(allowed.decide_token.as_deref(), Some("dec_tok"));
+        assert_eq!(allowed.decided_by.as_deref(), Some("human"));
+        assert_eq!(allowed.decision_reason.as_deref(), Some("ok"));
+        assert_eq!(allowed.decided_ms, Some(SafeU64::new(250)));
+        assert_eq!(allowed.consumed_ms, Some(SafeU64::new(300)));
+        assert_eq!(allowed.judge_request_json.as_deref(), Some("{\"x\":1}"));
+
+        // New columns are nullable/added and the pending index is scoped to
+        // worker rows; the company partial unique index exists.
+        let (pending_sql, company_index): (String, i64) = store
+            .with_conn(|conn| {
+                let pending_sql: String = conn.query_row(
+                    "SELECT sql FROM sqlite_master WHERE type='index' \
+                     AND name='orch_approvals_pending_key'",
+                    [],
+                    |row| row.get(0),
+                )?;
+                let company_index: i64 = conn.query_row(
+                    "SELECT COUNT(*) FROM sqlite_master WHERE type='index' \
+                     AND name='orch_approvals_company_pending_key'",
+                    [],
+                    |row| row.get(0),
+                )?;
+                Ok((pending_sql, company_index))
+            })
+            .unwrap();
+        assert!(pending_sql.contains("kind='worker'"), "{pending_sql}");
+        assert_eq!(company_index, 1);
+
+        let before = schema_snapshot(&store);
+        drop(store);
+        let reopened = SchedulerStore::open(&path).unwrap();
+        assert_eq!(schema_snapshot(&reopened), before);
+        assert!(
+            reopened
+                .with_conn(|conn| fetch_orch_approval(conn, "appr_old_pending"))
+                .unwrap()
+                .is_some()
+        );
+    }
+
+    #[test]
+    fn recover_company_review_claims_resets_only_company_deciding_rows() {
+        let (store, _dir) = open_store();
+        store
+            .with_conn(|conn| {
+                for (id, kind, state) in [
+                    ("appr_company", "company_review", "deciding"),
+                    ("appr_worker", "worker", "deciding"),
+                ] {
+                    conn.execute(
+                        "INSERT INTO orch_approvals (id, kind, run_id, task_id, dispatch_id, \
+                         session_id, workspace_id, message_id, schedule_id, action_key, tool, \
+                         category, reason, details, action_summary, scope, scope_reason, \
+                         judge_request_json, state, decide_token, decided_by, decision_reason, \
+                         judge_json, created_ms, decided_ms, consumed_ms, review_of, requested_by) \
+                         VALUES (?1, ?2, 'run-1', NULL, NULL, NULL, NULL, NULL, NULL, ?3, \
+                         'company_review', 'external_agent', 'r', 'd', 'r', 'human_only', NULL, \
+                         NULL, ?4, 'dec_tok', 'human', NULL, NULL, 1, 2, NULL, NULL, NULL)",
+                        params![id, kind, format!("key-{id}"), state],
+                    )?;
+                }
+                Ok(())
+            })
+            .unwrap();
+        let recovered = store.with_conn(recover_company_review_claims).unwrap();
+        assert_eq!(recovered, 1);
+        let company = store
+            .with_conn(|conn| fetch_company_review_approval_by_action_key(conn, "key-appr_company"))
+            .unwrap()
+            .unwrap();
+        assert_eq!(company.state, "pending");
+        assert!(company.decide_token.is_none());
+        assert!(company.decided_by.is_none());
+        assert!(company.decided_ms.is_none());
+        let worker = store
+            .with_conn(|conn| fetch_orch_approval(conn, "appr_worker"))
+            .unwrap()
+            .unwrap();
+        assert_eq!(worker.state, "deciding");
+        assert_eq!(worker.decide_token.as_deref(), Some("dec_tok"));
     }
 
     #[test]

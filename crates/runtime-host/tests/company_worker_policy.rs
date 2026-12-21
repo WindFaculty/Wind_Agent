@@ -235,6 +235,21 @@ fn approvals(host: &mut HostProcess) -> Vec<Value> {
         .unwrap_or_default()
 }
 
+fn orch_approval_kinds(profile: &ProfileFixture) -> Vec<(String, String)> {
+    let conn = rusqlite::Connection::open(profile.root().join("usage").join("schedules.sqlite"))
+        .expect("open scheduler db");
+    let mut stmt = conn
+        .prepare("SELECT kind, state FROM orch_approvals ORDER BY rowid")
+        .expect("prepare orch approvals");
+    let rows = stmt
+        .query_map([], |row| {
+            Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
+        })
+        .expect("query orch approvals");
+    rows.collect::<Result<Vec<_>, _>>()
+        .expect("collect orch approvals")
+}
+
 fn single_run_id(host: &mut HostProcess) -> String {
     let runs = host.request("orch/run.list", json!({}));
     let runs = runs["result"]["runs"].as_array().expect("runs");
@@ -567,6 +582,10 @@ fn core_auto_levels_go_through_judge_and_audit() {
             approvals(&mut setup.host).is_empty(),
             "{autonomy}: auto approval must not park a human row"
         );
+        assert!(
+            orch_approval_kinds(&setup.profile).is_empty(),
+            "{autonomy}: auto approval must not create orch_approvals rows"
+        );
         let audits = permission_audits(&setup.profile);
         assert_eq!(audits.len(), 1, "{autonomy}: {audits:?}");
         let data = &audits[0]["data"];
@@ -620,6 +639,11 @@ fn core_auto_levels_judge_block_error_or_disabled_fall_back_to_human() {
         setup.run_eng();
         let pending = wait_approval(&mut setup.host, Duration::from_secs(60));
         assert_eq!(pending.len(), 1, "{autonomy}/{verdict:?}: {pending:?}");
+        assert_eq!(
+            orch_approval_kinds(&setup.profile),
+            vec![("worker".to_string(), "pending".to_string())],
+            "{autonomy}/{verdict:?}: human-only fallback must create a kind='worker' row"
+        );
         let entry = &pending[0];
         assert_eq!(entry["category"], "delete", "{entry}");
         let run_id = single_run_id(&mut setup.host);
@@ -919,6 +943,10 @@ fn legacy_auto_levels_go_through_judge_and_audit() {
         assert!(
             approvals(&mut setup.host).is_empty(),
             "{autonomy}: auto approval must not park a human row"
+        );
+        assert!(
+            orch_approval_kinds(&setup.profile).is_empty(),
+            "{autonomy}: auto approval must not create orch_approvals rows"
         );
         let audits = permission_audits(&setup.profile);
         assert_eq!(audits.len(), 1, "{autonomy}: {audits:?}");

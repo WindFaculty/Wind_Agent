@@ -17,7 +17,7 @@ use windagent_protocol::v3::{
     AcpRegistryParams, AcpRegistryResult, ApprovalEntry, ApprovalsDecideParams,
     ApprovalsDecideResult, ApprovalsListParams, ApprovalsListResult, BACKGROUND_SET_ENABLED,
     BackgroundSetEnabledParams, BackgroundSetEnabledResult, ErrorCode, MANAGER_SUMMARY,
-    ManagerSummaryParams, ManagerSummaryResult, RUN_CANCEL, RUN_GET, RUN_LIST, RUN_RETRY,
+    ManagerSummaryParams, ManagerSummaryResult, RUN_CANCEL, RUN_GET, RUN_LIST, RUN_RETRY, RpcError,
     RunApprovalDecision, RunCancelParams, RunCancelResult, RunGetParams, RunGetResult,
     RunIsolation, RunListParams, RunListResult, RunRetryParams, RunRetryResult, RunState,
     SCHEDULE_LIST, SCHEDULE_PAUSE, SCHEDULE_REMOVE, SCHEDULE_RUN_NOW, SCHEDULE_UPSERT,
@@ -41,6 +41,12 @@ fn scheduler_error(error: SchedulerError) -> ErrorCode {
         SchedulerError::Conflict { run_id, state } => ErrorCode::RunStateConflict { run_id, state },
         SchedulerError::ClaimLost { .. } | SchedulerError::Internal(_) => ErrorCode::Internal,
     }
+}
+
+fn detailed_error(code: ErrorCode, message: impl Into<String>) -> RpcError {
+    let mut error = RpcError::from_code(code);
+    error.message = message.into();
+    error
 }
 
 pub(crate) fn register_schedules(router: &mut Router) {
@@ -77,7 +83,7 @@ pub(crate) fn register_runs(router: &mut Router) {
     router.register(APPROVALS_LIST, "runs", |ctx, params| {
         Box::pin(approvals_list(ctx, params))
     });
-    router.register(APPROVALS_DECIDE, "runs", |ctx, params| {
+    router.register_detailed(APPROVALS_DECIDE, "runs", |ctx, params| {
         Box::pin(approvals_decide(ctx, params))
     });
     router.register(BACKGROUND_SET_ENABLED, "runs", |ctx, params| {
@@ -389,16 +395,18 @@ async fn approvals_list(ctx: Arc<HostContext>, params: Value) -> HandlerResult {
             })
         })
         .collect();
-    approvals.extend(
-        host.scheduler
-            .store()
-            .list_company_approvals(params.workspace_id.as_ref())
-            .map_err(|error| {
-                scheduler_error(crate::scheduler::SchedulerError::Internal(
-                    error.to_string(),
-                ))
-            })?,
-    );
+    if !host.company_migration_applied() {
+        approvals.extend(
+            host.scheduler
+                .store()
+                .list_company_approvals(params.workspace_id.as_ref())
+                .map_err(|error| {
+                    scheduler_error(crate::scheduler::SchedulerError::Internal(
+                        error.to_string(),
+                    ))
+                })?,
+        );
+    }
     approvals.extend(
         approvals::list_pending_for_inbox(host, params.workspace_id.as_ref())
             .map_err(|_| ErrorCode::Internal)?,
@@ -406,57 +414,100 @@ async fn approvals_list(ctx: Arc<HostContext>, params: Value) -> HandlerResult {
     to_value(ApprovalsListResult { approvals })
 }
 
-async fn approvals_decide(ctx: Arc<HostContext>, params: Value) -> HandlerResult {
-    let params: ApprovalsDecideParams = parse(params)?;
+async fn approvals_decide(ctx: Arc<HostContext>, params: Value) -> Result<Value, RpcError> {
+    let params: ApprovalsDecideParams = parse(params).map_err(RpcError::from_code)?;
     let host = ctx.state();
     let _mutation = host.run_mutation_lock.lock().await;
-    let company_approval = host
+    // Unified storage: company review approvals live in orch_approvals
+    // (kind='company_review') once the one-way migration has been applied.
+    let unified = host
         .scheduler
         .store()
-        .get_company_approval(&params.action_key)
+        .with_conn(|conn| {
+            crate::orchestration::store::fetch_company_review_approval_by_action_key(
+                conn,
+                &params.action_key,
+            )
+        })
         .map_err(|error| {
-            scheduler_error(crate::scheduler::SchedulerError::Internal(
+            RpcError::from_code(scheduler_error(crate::scheduler::SchedulerError::Internal(
                 error.to_string(),
-            ))
+            )))
         })?;
-    if let Some(entry) = company_approval {
-        return decide_company_approval(host, &params, &entry).await;
+    if let Some(row) = unified {
+        if !host.company_core_enabled() {
+            return Err(detailed_error(
+                ErrorCode::LifecycleConflict,
+                format!(
+                    "company review approval {} không thể quyết định khi company.orchestration_core đang tắt (rollback đang chờ hoặc migration chưa active); hãy khôi phục backup và khởi động lại host",
+                    params.action_key
+                ),
+            ));
+        }
+        if row.state != "pending" {
+            return Err(detailed_error(
+                ErrorCode::AnswerConflict,
+                format!("approval already {}", row.state),
+            ));
+        }
+        let entry = approvals::approval_entry_from_row(&row);
+        return decide_company_approval_unified(host, &params, &entry)
+            .await
+            .map_err(RpcError::from_code);
+    }
+    // Legacy path before migration: company_approvals table is still the
+    // source of truth. Once migrated, the old snapshot is ignored.
+    if !host.company_migration_applied() {
+        let company_approval = host
+            .scheduler
+            .store()
+            .get_company_approval(&params.action_key)
+            .map_err(|error| {
+                RpcError::from_code(scheduler_error(crate::scheduler::SchedulerError::Internal(
+                    error.to_string(),
+                )))
+            })?;
+        if let Some(entry) = company_approval {
+            return decide_company_approval_legacy(host, &params, &entry)
+                .await
+                .map_err(RpcError::from_code);
+        }
     }
     let now = windagent_protocol::v3::SafeU64::new(
         u64::try_from(windagent_store::eventlog::now_ms().max(0)).unwrap_or(0),
     );
     if let Some(result) = approvals::human_decide(host, &params, now)
         .await
-        .map_err(|error| *error.code)?
+        .map_err(|error| detailed_error(*error.code, error.message))?
     {
         flush_orch_updates(host).await;
-        return to_value(result);
+        return to_value(result).map_err(RpcError::from_code);
     }
     let row = host
         .scheduler
         .run_row(&params.run_id)
-        .map_err(scheduler_error)?;
+        .map_err(|error| RpcError::from_code(scheduler_error(error)))?;
     if row.state != RunState::NeedsApproval || row.pending_approval.is_none() {
-        return Err(ErrorCode::RunStateConflict {
+        return Err(RpcError::from_code(ErrorCode::RunStateConflict {
             run_id: params.run_id.as_str().to_string(),
             state: row.state,
-        });
+        }));
     }
     let pending = row.pending_approval.clone().expect("checked above");
     if pending.action_key != params.action_key {
         // Stale decision: never approve a different action than the one
         // the run stopped on (SEC-G5-102).
-        return Err(ErrorCode::RunStateConflict {
+        return Err(RpcError::from_code(ErrorCode::RunStateConflict {
             run_id: params.run_id.as_str().to_string(),
             state: row.state,
-        });
+        }));
     }
     match params.decision {
         RunApprovalDecision::Deny => {
             let state = host
                 .scheduler
                 .cancel_run(&params.run_id)
-                .map_err(scheduler_error)?;
+                .map_err(|error| RpcError::from_code(scheduler_error(error)))?;
             if row.isolation == RunIsolation::Worktree {
                 let _ = crate::scheduler::executor::discard_run_worktree(host, &row).await;
             }
@@ -465,16 +516,19 @@ async fn approvals_decide(ctx: Arc<HostContext>, params: Value) -> HandlerResult
                 run_id: params.run_id,
                 state,
             })
+            .map_err(RpcError::from_code)
         }
         RunApprovalDecision::Allow => {
             // Roll back the stopped attempt before the fresh one re-runs
             // the prompt: discard its worktree, or restore the shared
             // workspace to the attempt's start checkpoint (DES-G5-306).
-            rollback_attempt(host, &row).await?;
+            rollback_attempt(host, &row)
+                .await
+                .map_err(RpcError::from_code)?;
             match host
                 .scheduler
                 .decide_approval(&params.run_id, &params.action_key)
-                .map_err(scheduler_error)?
+                .map_err(|error| RpcError::from_code(scheduler_error(error)))?
             {
                 crate::scheduler::DecideOutcome::Approved => {
                     crate::scheduler::executor::emit_approvals_changed(host).await;
@@ -483,63 +537,75 @@ async fn approvals_decide(ctx: Arc<HostContext>, params: Value) -> HandlerResult
                         run_id: params.run_id,
                         state: RunState::Queued,
                     })
+                    .map_err(RpcError::from_code)
                 }
                 crate::scheduler::DecideOutcome::Stale
-                | crate::scheduler::DecideOutcome::NotPending => Err(ErrorCode::RunStateConflict {
-                    run_id: params.run_id.as_str().to_string(),
-                    state: row.state,
-                }),
-                crate::scheduler::DecideOutcome::NotFound => Err(ErrorCode::NotFound),
+                | crate::scheduler::DecideOutcome::NotPending => {
+                    Err(RpcError::from_code(ErrorCode::RunStateConflict {
+                        run_id: params.run_id.as_str().to_string(),
+                        state: row.state,
+                    }))
+                }
+                crate::scheduler::DecideOutcome::NotFound => {
+                    Err(RpcError::from_code(ErrorCode::NotFound))
+                }
             }
         }
     }
 }
 
-/// Decides an owner escalation approval created by a company review. The
-/// work task is parked in `review`; allow merges its worktree through the
-/// same merge path an Approved review uses and marks it Done, deny marks it
-/// Failed and discards its worktree. The approval row is deleted in both
-/// cases and the approvals-changed notification is emitted.
-async fn decide_company_approval(
+/// Decides a company review approval stored in the unified `orch_approvals`
+/// table (`kind='company_review'`). The work task is parked in `review`;
+/// allow merges its worktree and marks it Done, deny marks it Failed and
+/// discards its worktree. The approval row keeps its decided history.
+async fn decide_company_approval_unified(
     host: &Arc<crate::state::HostState>,
     params: &ApprovalsDecideParams,
     entry: &ApprovalEntry,
-) -> HandlerResult {
-    if host.company_core_enabled() {
-        let allow = matches!(params.decision, RunApprovalDecision::Allow);
-        return match crate::scheduler::company_orch::decide_company_approval_core(
-            host, entry, allow,
-        )
-        .await
-        {
-            Ok(state) => to_value(ApprovalsDecideResult {
-                run_id: params.run_id.clone(),
+) -> Result<Value, ErrorCode> {
+    let allow = matches!(params.decision, RunApprovalDecision::Allow);
+    match crate::scheduler::company_orch::decide_company_approval_core(host, entry, allow).await {
+        Ok(state) => to_value(ApprovalsDecideResult {
+            run_id: params.run_id.clone(),
+            state,
+        }),
+        Err(crate::scheduler::company_orch::CompanyApprovalError::NotFound) => {
+            Err(ErrorCode::NotFound)
+        }
+        Err(crate::scheduler::company_orch::CompanyApprovalError::AlreadyDecided(_)) => {
+            Err(ErrorCode::AnswerConflict)
+        }
+        Err(crate::scheduler::company_orch::CompanyApprovalError::Conflict(state)) => {
+            Err(ErrorCode::RunStateConflict {
+                run_id: params.run_id.as_str().to_string(),
                 state,
-            }),
-            Err(crate::scheduler::company_orch::CompanyApprovalError::NotFound) => {
-                Err(ErrorCode::NotFound)
-            }
-            Err(crate::scheduler::company_orch::CompanyApprovalError::Conflict(state)) => {
-                Err(ErrorCode::RunStateConflict {
-                    run_id: params.run_id.as_str().to_string(),
-                    state,
-                })
-            }
-            Err(crate::scheduler::company_orch::CompanyApprovalError::MergeFailed(error)) => {
-                host.log.log(
-                    "company_approval_merge_failed",
-                    serde_json::json!({
-                        "action_key": params.action_key,
-                        "error": error,
-                    }),
-                );
-                Err(ErrorCode::Internal)
-            }
-            Err(crate::scheduler::company_orch::CompanyApprovalError::Internal(_)) => {
-                Err(ErrorCode::Internal)
-            }
-        };
+            })
+        }
+        Err(crate::scheduler::company_orch::CompanyApprovalError::MergeFailed(error)) => {
+            host.log.log(
+                "company_approval_merge_failed",
+                serde_json::json!({
+                    "action_key": params.action_key,
+                    "error": error,
+                }),
+            );
+            Err(ErrorCode::Internal)
+        }
+        Err(crate::scheduler::company_orch::CompanyApprovalError::Internal(_)) => {
+            Err(ErrorCode::Internal)
+        }
     }
+}
+
+/// Legacy path (before migration): decides an owner escalation approval from
+/// the old `company_approvals` table. Allow merges the parked worktree and
+/// marks the work Done, deny marks it Failed and discards the worktree; the
+/// old row is deleted in both cases.
+async fn decide_company_approval_legacy(
+    host: &Arc<crate::state::HostState>,
+    params: &ApprovalsDecideParams,
+    entry: &ApprovalEntry,
+) -> Result<Value, ErrorCode> {
     let work_id = entry.review_of.clone().ok_or(ErrorCode::Internal)?;
     let work = host
         .scheduler

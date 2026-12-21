@@ -23,7 +23,9 @@ use windagent_store::eventlog::now_ms;
 use super::projection::{company_task_from, task_kind_to_orch};
 use super::store::{self, CompanyRunRow, CompanyTaskMeta, MIGRATION_ID, MigrationRow};
 use crate::orchestration::store::{
-    insert_orch_run_row, insert_orch_task_row, new_orch_run_id, new_orch_task_id,
+    APPROVAL_KIND_COMPANY_REVIEW, OrchApprovalRow, company_review_action_summary,
+    insert_orch_approval_row, insert_orch_run_row, insert_orch_task_row, new_orch_approval_id,
+    new_orch_run_id, new_orch_task_id,
 };
 use crate::scheduler::store::{
     COMPANY_TASK_COLUMNS, GOAL_COLUMNS, PROJECT_COLUMNS, SchedulerStore, StoreError, StoreResult,
@@ -42,6 +44,19 @@ pub enum MigrationOutcome {
         counts: serde_json::Value,
     },
     AlreadyApplied,
+}
+
+/// Outcome of the one-time `company_approvals` -> `orch_approvals` backfill
+/// (sub-marker `orch_approvals` in `company_orch_migration`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ApprovalsMigrationOutcome {
+    /// Main `orch_core` migration has not been applied yet (nothing to do).
+    NotRequired,
+    AlreadyApplied,
+    Applied {
+        backup_path: String,
+        migrated: u64,
+    },
 }
 
 fn now_i64() -> i64 {
@@ -211,6 +226,256 @@ fn mapped_orch_state(state: TaskState, cancelled: &mut bool) -> OrchTaskState {
     }
 }
 
+// -- Company approvals -> orch_approvals (PH22 follow-up) -------------------
+
+struct LegacyApprovalRow {
+    action_key: String,
+    run_id: String,
+    session_id: Option<String>,
+    schedule_id: Option<String>,
+    category: String,
+    reason: String,
+    details: String,
+    task_id: Option<String>,
+    review_of: Option<String>,
+    requested_by: Option<String>,
+    since_at_ms: i64,
+    workspace_id: Option<String>,
+}
+
+fn approvals_migration_applied_conn(conn: &Connection) -> StoreResult<bool> {
+    Ok(store::get_migration(conn, store::APPROVALS_MIGRATION_ID)?
+        .is_some_and(|row| row.status == "applied"))
+}
+
+fn load_legacy_company_approvals(conn: &Connection) -> StoreResult<Vec<LegacyApprovalRow>> {
+    let mut stmt = conn.prepare(
+        "SELECT action_key, run_id, session_id, schedule_id, category, reason, details, \
+         task_id, review_of, requested_by, since_at_ms, workspace_id \
+         FROM company_approvals ORDER BY since_at_ms, action_key",
+    )?;
+    let rows = stmt.query_map([], |row| {
+        Ok(LegacyApprovalRow {
+            action_key: row.get(0)?,
+            run_id: row.get(1)?,
+            session_id: row.get(2)?,
+            schedule_id: row.get(3)?,
+            category: row.get(4)?,
+            reason: row.get(5)?,
+            details: row.get(6)?,
+            task_id: row.get(7)?,
+            review_of: row.get(8)?,
+            requested_by: row.get(9)?,
+            since_at_ms: row.get(10)?,
+            workspace_id: row.get(11)?,
+        })
+    })?;
+    rows.collect::<Result<Vec<_>, _>>().map_err(Into::into)
+}
+
+/// Moves every remaining `company_approvals` row into `orch_approvals`
+/// (`kind='company_review'`) and writes the `orch_approvals` sub-marker inside
+/// the caller's transaction. The legacy table is left untouched as snapshot.
+fn migrate_company_approvals_tx(
+    tx: &Connection,
+    backup_path: &str,
+    now: i64,
+) -> Result<u64, String> {
+    let rows = load_legacy_company_approvals(tx).map_err(|error| error.to_string())?;
+    let before: i64 = tx
+        .query_row(
+            "SELECT COUNT(*) FROM orch_approvals WHERE kind='company_review'",
+            [],
+            |row| row.get(0),
+        )
+        .map_err(|error| error.to_string())?;
+    for legacy in &rows {
+        let created_ms =
+            SafeU64::saturating(u64::try_from(legacy.since_at_ms.max(0)).unwrap_or(u64::MAX));
+        let row = OrchApprovalRow {
+            id: new_orch_approval_id(),
+            kind: APPROVAL_KIND_COMPANY_REVIEW.to_string(),
+            run_id: legacy.run_id.clone(),
+            task_id: legacy.task_id.clone(),
+            dispatch_id: None,
+            session_id: legacy.session_id.clone(),
+            workspace_id: legacy.workspace_id.clone(),
+            message_id: None,
+            schedule_id: legacy.schedule_id.clone(),
+            action_key: legacy.action_key.clone(),
+            tool: "company_review".to_string(),
+            category: legacy.category.clone(),
+            reason: legacy.reason.clone(),
+            details: legacy.details.clone(),
+            action_summary: company_review_action_summary(&legacy.reason),
+            scope: "human_only".to_string(),
+            scope_reason: Some("company review escalation".to_string()),
+            judge_request_json: None,
+            state: "pending".to_string(),
+            decide_token: None,
+            decided_by: None,
+            decision_reason: None,
+            judge_json: None,
+            created_ms,
+            decided_ms: None,
+            consumed_ms: None,
+            review_of: legacy.review_of.clone(),
+            requested_by: legacy.requested_by.clone(),
+        };
+        insert_orch_approval_row(tx, &row).map_err(|error| {
+            format!(
+                "company_approvals_migration_insert_failed: {}: {error}",
+                legacy.action_key
+            )
+        })?;
+    }
+    let after: i64 = tx
+        .query_row(
+            "SELECT COUNT(*) FROM orch_approvals WHERE kind='company_review'",
+            [],
+            |row| row.get(0),
+        )
+        .map_err(|error| error.to_string())?;
+    let expected = i64::try_from(rows.len()).unwrap_or(i64::MAX);
+    if after - before != expected {
+        return Err(format!(
+            "company_approvals_migration_count_mismatch: {} new rows for {expected} legacy approvals",
+            after - before
+        ));
+    }
+    let counts = json!({ "approvals": rows.len() });
+    store::insert_migration(
+        tx,
+        &MigrationRow {
+            id: store::APPROVALS_MIGRATION_ID.to_string(),
+            status: "applied".to_string(),
+            applied_ms: now,
+            backup_path: backup_path.to_string(),
+            counts_json: counts.to_string(),
+            error: None,
+        },
+    )
+    .map_err(|error| error.to_string())?;
+    Ok(u64::try_from(rows.len()).unwrap_or(u64::MAX))
+}
+
+fn approvals_backup_path_for(profile_root: &ProfileRoot) -> PathBuf {
+    let dir = profile_root.backups_dir();
+    let stamp = now_i64();
+    let mut candidate = dir.join(format!("company-orch-approvals-{stamp}.sqlite"));
+    let mut suffix = 1u32;
+    while candidate.exists() {
+        candidate = dir.join(format!("company-orch-approvals-{stamp}-{suffix}.sqlite"));
+        suffix = suffix.saturating_add(1);
+    }
+    candidate
+}
+
+fn verify_approvals_backup(path: &Path, source_approvals: i64) -> Result<(), String> {
+    let conn = Connection::open(path).map_err(|error| format!("backup open failed: {error}"))?;
+    let check: String = conn
+        .query_row("PRAGMA integrity_check", [], |row| row.get(0))
+        .map_err(|error| format!("backup integrity check failed: {error}"))?;
+    if check != "ok" {
+        return Err(format!("backup integrity check returned {check:?}"));
+    }
+    let approvals: i64 = conn
+        .query_row("SELECT COUNT(*) FROM company_approvals", [], |row| {
+            row.get(0)
+        })
+        .map_err(|error| format!("backup count failed: {error}"))?;
+    if approvals != source_approvals {
+        return Err(format!(
+            "backup approvals count mismatch ({approvals}/{source_approvals})"
+        ));
+    }
+    Ok(())
+}
+
+/// One-time backfill for databases migrated by the previous PH22 version
+/// (main marker applied, sub-marker missing). Takes its own `VACUUM INTO`
+/// backup before the transaction, moves the rows, writes the sub-marker in
+/// the same transaction and is idempotent. No-op when the main migration has
+/// not been applied or the sub-marker is already applied.
+fn run_approvals_migration(
+    conn: &Connection,
+    profile_root: &ProfileRoot,
+) -> Result<ApprovalsMigrationOutcome, String> {
+    let main_applied = store::get_migration(conn, MIGRATION_ID)
+        .map_err(|error| error.to_string())?
+        .is_some_and(|row| row.status == "applied");
+    if !main_applied {
+        return Ok(ApprovalsMigrationOutcome::NotRequired);
+    }
+    if approvals_migration_applied_conn(conn).map_err(|error| error.to_string())? {
+        return Ok(ApprovalsMigrationOutcome::AlreadyApplied);
+    }
+    let source_approvals: i64 = conn
+        .query_row("SELECT COUNT(*) FROM company_approvals", [], |row| {
+            row.get(0)
+        })
+        .map_err(|error| error.to_string())?;
+    let backups_dir = profile_root.backups_dir();
+    fs::create_dir_all(&backups_dir)
+        .map_err(|error| format!("cannot create backups dir: {error}"))?;
+    let backup_path = approvals_backup_path_for(profile_root);
+    let backup_text = backup_path.to_string_lossy().into_owned();
+    conn.execute("VACUUM INTO ?1", params![backup_text])
+        .map_err(|error| format!("backup VACUUM INTO failed: {error}"))?;
+    verify_approvals_backup(&backup_path, source_approvals)?;
+    let now = now_i64();
+    let tx = conn
+        .unchecked_transaction()
+        .map_err(|error| format!("approvals migration transaction failed: {error}"))?;
+    let result = (|| -> Result<u64, String> {
+        if approvals_migration_applied_conn(&tx).map_err(|error| error.to_string())? {
+            return Err("already applied".to_string());
+        }
+        migrate_company_approvals_tx(&tx, &backup_text, now)
+    })();
+    match result {
+        Ok(migrated) => {
+            tx.commit()
+                .map_err(|error| format!("approvals migration commit failed: {error}"))?;
+            Ok(ApprovalsMigrationOutcome::Applied {
+                backup_path: backup_text,
+                migrated,
+            })
+        }
+        Err(error) if error == "already applied" => {
+            drop(tx);
+            Ok(ApprovalsMigrationOutcome::AlreadyApplied)
+        }
+        Err(error) => {
+            drop(tx);
+            let _ = store::insert_migration(
+                conn,
+                &MigrationRow {
+                    id: store::APPROVALS_MIGRATION_ID.to_string(),
+                    status: "failed".to_string(),
+                    applied_ms: now,
+                    backup_path: backup_text,
+                    counts_json: "{}".to_string(),
+                    error: Some(error.clone()),
+                },
+            );
+            Err(error)
+        }
+    }
+}
+
+/// Runs the approvals backfill when the main migration is applied and the
+/// sub-marker is missing. Idempotent.
+pub fn ensure_approvals_migrated(
+    store: &SchedulerStore,
+    profile_root: &ProfileRoot,
+) -> Result<ApprovalsMigrationOutcome, String> {
+    let outcome: Result<ApprovalsMigrationOutcome, String> = store
+        .with_conn(|conn| Ok(run_approvals_migration(conn, profile_root)))
+        .map_err(|error| error.to_string())?;
+    outcome
+}
+
 fn run_migration(
     conn: &Connection,
     profile_root: &ProfileRoot,
@@ -219,7 +484,18 @@ fn run_migration(
     if let Some(row) = store::get_migration(conn, MIGRATION_ID).map_err(|e| e.to_string())?
         && row.status == "applied"
     {
-        return Ok(MigrationOutcome::AlreadyApplied);
+        return match run_approvals_migration(conn, profile_root)? {
+            ApprovalsMigrationOutcome::Applied {
+                backup_path,
+                migrated,
+            } => Ok(MigrationOutcome::Applied {
+                backup_path,
+                counts: json!({ "approvals": migrated, "phase": "approvals" }),
+            }),
+            ApprovalsMigrationOutcome::AlreadyApplied | ApprovalsMigrationOutcome::NotRequired => {
+                Ok(MigrationOutcome::AlreadyApplied)
+            }
+        };
     }
     let (active_tasks, active_runs) = active_company_work(conn).map_err(|e| e.to_string())?;
     if active_tasks > 0 || active_runs > 0 {
@@ -488,6 +764,7 @@ fn run_migration(
             .iter()
             .filter(|(meta, _)| meta.review.is_some())
             .count();
+        let approvals_count = migrate_company_approvals_tx(&tx, &backup_text, now)?;
         let counts = json!({
             "goals": goals.len(),
             "runs": goal_run.len(),
@@ -495,6 +772,7 @@ fn run_migration(
             "deps": deps_count,
             "reviews": review_count,
             "projects": projects.len(),
+            "approvals": approvals_count,
         });
         store::insert_migration(
             &tx,

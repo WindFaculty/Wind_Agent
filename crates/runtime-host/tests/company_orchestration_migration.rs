@@ -5,13 +5,14 @@
 use std::fs;
 
 use windagent_protocol::v3::{
-    ChangeSetId, CompanyTask, CompanyTaskId, Department, DepartmentId, EmployeeId, Goal, GoalId,
-    GoalState, ModelId, ModelRef, OrchTaskKind, OrchTaskState, Project, ProjectId, ProjectState,
-    ProviderId, ReviewVerdict, ReviewedCriterion, SafeU64, TaskCheckout, TaskKind, TaskReview,
-    TaskState,
+    ApprovalEntry, ChangeSetId, CompanyTask, CompanyTaskId, Department, DepartmentId, EmployeeId,
+    Goal, GoalId, GoalState, ModelId, ModelRef, OrchTaskKind, OrchTaskState, PermissionCategory,
+    Project, ProjectId, ProjectState, ProviderId, ReviewVerdict, ReviewedCriterion, RunId, SafeU64,
+    TaskCheckout, TaskKind, TaskReview, TaskState, WorkspaceId,
 };
 use windagent_runtime_host::scheduler::company_orch::{
-    MigrationOutcome, ensure_migrated, list_company_tasks,
+    ApprovalsMigrationOutcome, MigrationOutcome, ensure_approvals_migrated, ensure_migrated,
+    list_company_tasks,
 };
 use windagent_runtime_host::scheduler::store::SchedulerStore;
 use windagent_store::ProfileRoot;
@@ -478,4 +479,293 @@ fn migration_prunes_old_backups_to_five_and_only_matching_names() {
         assert!(backups.join(untouched).is_file(), "{untouched}");
     }
     assert!(backups.join("company-orch-1007.sqlite").is_dir());
+}
+
+fn sample_escalation_entry(work_id: &str, review_id: &str) -> ApprovalEntry {
+    ApprovalEntry {
+        run_id: RunId::from(format!("company-review-{review_id}")),
+        session_id: None,
+        schedule_id: None,
+        category: PermissionCategory::ExternalAgent,
+        reason: format!("Review escalated for task {work_id}"),
+        details: "blocking note".to_string(),
+        action_key: format!("company-review-{review_id}"),
+        since_at_ms: stamp(321),
+        dispatch_id: None,
+        task_id: Some(CompanyTaskId::from(review_id)),
+        review_of: Some(CompanyTaskId::from(work_id)),
+        requested_by: Some(EmployeeId::from("reviewer")),
+    }
+}
+
+#[test]
+fn approvals_submigration_backfills_previously_migrated_db_with_backup_and_marker() {
+    let temp = tempfile::tempdir().unwrap();
+    let root = ProfileRoot::new(temp.path().to_path_buf());
+    let store = open_store(&root);
+    seed_org(&store);
+    let before = seed_tasks(&store);
+    let workspace = WorkspaceId::from("ws-1");
+    let entry = sample_escalation_entry("task-review-wait", "task-review");
+    store
+        .insert_company_approval(&entry, Some(&workspace))
+        .unwrap();
+
+    let MigrationOutcome::Applied { counts, .. } = ensure_migrated(&store, &root, None).unwrap()
+    else {
+        panic!("expected main migration to apply");
+    };
+    assert_eq!(counts["tasks"], before.len());
+    assert_eq!(counts["approvals"], 1);
+
+    // Simulate a database migrated by the previous PH22 version: the main
+    // marker is applied, the approvals sub-marker is missing and the legacy
+    // approval row has not been moved yet (the old table is untouched).
+    drop(store);
+    {
+        let conn = rusqlite::Connection::open(root.schedules_path()).unwrap();
+        conn.execute(
+            "DELETE FROM company_orch_migration WHERE id='orch_approvals'",
+            [],
+        )
+        .unwrap();
+        conn.execute("DELETE FROM orch_approvals WHERE kind='company_review'", [])
+            .unwrap();
+    }
+    let backups_before: Vec<_> = fs::read_dir(root.backups_dir())
+        .unwrap()
+        .map(|entry| entry.unwrap().file_name().to_string_lossy().into_owned())
+        .collect();
+    assert_eq!(backups_before.len(), 1, "{backups_before:?}");
+
+    let store = open_store(&root);
+    let outcome = ensure_approvals_migrated(&store, &root).unwrap();
+    let ApprovalsMigrationOutcome::Applied {
+        backup_path,
+        migrated,
+    } = outcome
+    else {
+        panic!("expected approvals backfill to apply, got {outcome:?}");
+    };
+    assert_eq!(migrated, 1);
+    let backup = std::path::Path::new(&backup_path);
+    assert!(backup.is_file(), "backup must be written before migrating");
+    assert!(
+        backup
+            .file_name()
+            .unwrap()
+            .to_string_lossy()
+            .starts_with("company-orch-approvals-"),
+        "{backup_path}"
+    );
+    {
+        let conn = rusqlite::Connection::open(backup).unwrap();
+        let check: String = conn
+            .query_row("PRAGMA integrity_check", [], |row| row.get(0))
+            .unwrap();
+        assert_eq!(check, "ok");
+        let legacy: i64 = conn
+            .query_row("SELECT COUNT(*) FROM company_approvals", [], |row| {
+                row.get(0)
+            })
+            .unwrap();
+        assert_eq!(legacy, 1);
+    }
+
+    let conn = rusqlite::Connection::open(root.schedules_path()).unwrap();
+    let row = conn
+        .query_row(
+            "SELECT kind, run_id, task_id, review_of, requested_by, category, reason, details, \
+             created_ms, workspace_id, tool, scope, scope_reason, state, message_id, dispatch_id, \
+             schedule_id, session_id, decided_by, decided_ms \
+             FROM orch_approvals WHERE action_key=?1",
+            [entry.action_key.as_str()],
+            |row| {
+                Ok((
+                    row.get::<_, String>(0)?,
+                    row.get::<_, String>(1)?,
+                    row.get::<_, Option<String>>(2)?,
+                    row.get::<_, Option<String>>(3)?,
+                    row.get::<_, Option<String>>(4)?,
+                    row.get::<_, String>(5)?,
+                    row.get::<_, String>(6)?,
+                    row.get::<_, String>(7)?,
+                    row.get::<_, i64>(8)?,
+                    row.get::<_, Option<String>>(9)?,
+                    row.get::<_, String>(10)?,
+                    row.get::<_, String>(11)?,
+                    row.get::<_, Option<String>>(12)?,
+                    row.get::<_, String>(13)?,
+                    row.get::<_, Option<String>>(14)?,
+                    row.get::<_, Option<String>>(15)?,
+                    row.get::<_, Option<String>>(16)?,
+                    row.get::<_, Option<String>>(17)?,
+                    row.get::<_, Option<String>>(18)?,
+                    row.get::<_, Option<i64>>(19)?,
+                ))
+            },
+        )
+        .unwrap();
+    assert_eq!(row.0, "company_review");
+    assert_eq!(row.1, entry.run_id.as_str());
+    assert_eq!(row.2.as_deref(), Some("task-review"));
+    assert_eq!(row.3.as_deref(), Some("task-review-wait"));
+    assert_eq!(row.4.as_deref(), Some("reviewer"));
+    assert_eq!(row.5, "external_agent");
+    assert_eq!(row.6, entry.reason);
+    assert_eq!(row.7, "blocking note");
+    assert_eq!(row.8, 321);
+    assert_eq!(row.9.as_deref(), Some("ws-1"));
+    assert_eq!(row.10, "company_review");
+    assert_eq!(row.11, "human_only");
+    assert_eq!(row.12.as_deref(), Some("company review escalation"));
+    assert_eq!(row.13, "pending");
+    assert_eq!(row.14, None, "company approval has no worker mail");
+    assert_eq!(row.15, None, "company approval has no worker dispatch");
+    assert_eq!(row.16, None);
+    assert_eq!(row.17, None);
+    assert_eq!(row.18, None);
+    assert_eq!(row.19, None);
+
+    // Legacy row stays as snapshot; sub-marker records the applied backfill.
+    let legacy: i64 = conn
+        .query_row("SELECT COUNT(*) FROM company_approvals", [], |row| {
+            row.get(0)
+        })
+        .unwrap();
+    assert_eq!(legacy, 1);
+    let (status, marker_backup, counts_json): (String, String, String) = conn
+        .query_row(
+            "SELECT status, backup_path, counts_json FROM company_orch_migration \
+             WHERE id='orch_approvals'",
+            [],
+            |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+        )
+        .unwrap();
+    assert_eq!(status, "applied");
+    assert_eq!(marker_backup, backup_path);
+    let counts: serde_json::Value = serde_json::from_str(&counts_json).unwrap();
+    assert_eq!(counts["approvals"], 1);
+    drop(conn);
+
+    // Idempotent: second call does nothing and creates no extra backup.
+    assert_eq!(
+        ensure_approvals_migrated(&store, &root).unwrap(),
+        ApprovalsMigrationOutcome::AlreadyApplied
+    );
+    assert_eq!(
+        ensure_migrated(&store, &root, None).unwrap(),
+        MigrationOutcome::AlreadyApplied
+    );
+    let backups_after: Vec<_> = fs::read_dir(root.backups_dir())
+        .unwrap()
+        .map(|entry| entry.unwrap().file_name().to_string_lossy().into_owned())
+        .collect();
+    assert_eq!(backups_after.len(), 2, "{backups_after:?}");
+}
+
+#[test]
+fn approvals_submigration_failure_rolls_back_and_can_retry() {
+    let temp = tempfile::tempdir().unwrap();
+    let root = ProfileRoot::new(temp.path().to_path_buf());
+    let store = open_store(&root);
+    let workspace = WorkspaceId::from("ws-1");
+    let entry = sample_escalation_entry("work-1", "review-1");
+    store
+        .insert_company_approval(&entry, Some(&workspace))
+        .unwrap();
+    ensure_migrated(&store, &root, None).unwrap();
+    drop(store);
+
+    {
+        let conn = rusqlite::Connection::open(root.schedules_path()).unwrap();
+        conn.execute(
+            "DELETE FROM company_orch_migration WHERE id='orch_approvals'",
+            [],
+        )
+        .unwrap();
+        conn.execute("DELETE FROM orch_approvals WHERE kind='company_review'", [])
+            .unwrap();
+        // A pending company_review row with the same action_key makes the
+        // backfill insert fail on the partial unique index.
+        conn.execute(
+            "INSERT INTO orch_approvals (id, kind, run_id, task_id, dispatch_id, session_id, \
+             workspace_id, message_id, schedule_id, action_key, tool, category, reason, details, \
+             action_summary, scope, scope_reason, judge_request_json, state, decide_token, \
+             decided_by, decision_reason, judge_json, created_ms, decided_ms, consumed_ms, \
+             review_of, requested_by) \
+             VALUES ('appr_conflict', 'company_review', 'run-x', NULL, NULL, NULL, 'ws-1', NULL, \
+             NULL, ?1, 'company_review', 'external_agent', 'conflict', 'conflict', 'conflict', \
+             'human_only', NULL, NULL, 'pending', NULL, NULL, NULL, NULL, 1, NULL, NULL, NULL, NULL)",
+            [entry.action_key.as_str()],
+        )
+        .unwrap();
+    }
+
+    let store = open_store(&root);
+    let error = ensure_approvals_migrated(&store, &root).unwrap_err();
+    assert!(
+        error.contains("company_approvals_migration_insert_failed"),
+        "{error}"
+    );
+    {
+        let conn = rusqlite::Connection::open(root.schedules_path()).unwrap();
+        let status: String = conn
+            .query_row(
+                "SELECT status FROM company_orch_migration WHERE id='orch_approvals'",
+                [],
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert_eq!(status, "failed");
+        let company_rows: i64 = conn
+            .query_row(
+                "SELECT COUNT(*) FROM orch_approvals WHERE kind='company_review'",
+                [],
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert_eq!(
+            company_rows, 1,
+            "transaction rolled back the backfill insert"
+        );
+        let legacy: i64 = conn
+            .query_row("SELECT COUNT(*) FROM company_approvals", [], |row| {
+                row.get(0)
+            })
+            .unwrap();
+        assert_eq!(legacy, 1);
+        // The pre-migration backup exists and holds the legacy row.
+        let backups: Vec<_> = fs::read_dir(root.backups_dir())
+            .unwrap()
+            .map(|entry| entry.unwrap().path())
+            .filter(|path| {
+                path.file_name().is_some_and(|name| {
+                    name.to_string_lossy()
+                        .starts_with("company-orch-approvals-")
+                })
+            })
+            .collect();
+        assert_eq!(backups.len(), 1, "{backups:?}");
+        let backup_conn = rusqlite::Connection::open(&backups[0]).unwrap();
+        let backup_legacy: i64 = backup_conn
+            .query_row("SELECT COUNT(*) FROM company_approvals", [], |row| {
+                row.get(0)
+            })
+            .unwrap();
+        assert_eq!(backup_legacy, 1);
+        conn.execute("DELETE FROM orch_approvals WHERE id='appr_conflict'", [])
+            .unwrap();
+    }
+
+    // A failed attempt does not block a later retry once the conflict is gone.
+    let outcome = ensure_approvals_migrated(&store, &root).unwrap();
+    let ApprovalsMigrationOutcome::Applied { migrated, .. } = outcome else {
+        panic!("expected retry to apply, got {outcome:?}");
+    };
+    assert_eq!(migrated, 1);
+    assert_eq!(
+        ensure_approvals_migrated(&store, &root).unwrap(),
+        ApprovalsMigrationOutcome::AlreadyApplied
+    );
 }
