@@ -1233,10 +1233,8 @@ impl IndexReader {
                      ORDER BY started DESC, call_id DESC LIMIT ?4"
                 );
                 let mut statement = self.conn.prepare(&sql)?;
-                let mapped = statement.query_map(
-                    params![from, to, provider, limit_i64],
-                    model_call_from_row,
-                )?;
+                let mapped = statement
+                    .query_map(params![from, to, provider, limit_i64], model_call_from_row)?;
                 collect(mapped)?
             }
             None => {
@@ -1253,11 +1251,7 @@ impl IndexReader {
                 collect(mapped)?
             }
         };
-        Ok((
-            rows,
-            total.max(0) as u64,
-            error_count.max(0) as u64,
-        ))
+        Ok((rows, total.max(0) as u64, error_count.max(0) as u64))
     }
 
     /// Returns the subset of `call_ids` that are already present in `model_calls`.

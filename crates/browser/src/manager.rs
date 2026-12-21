@@ -1736,8 +1736,7 @@ fn sanitize_download_filename(suggested: &str) -> String {
     let mut clean: String = base
         .chars()
         .map(|ch| {
-            if ch.is_control()
-                || matches!(ch, '/' | '\\' | ':' | '<' | '>' | '"' | '|' | '?' | '*')
+            if ch.is_control() || matches!(ch, '/' | '\\' | ':' | '<' | '>' | '"' | '|' | '?' | '*')
             {
                 '_'
             } else {

@@ -7,7 +7,9 @@ use common::*;
 use serde_json::json;
 use tokio_util::sync::CancellationToken;
 use windagent_agent::{Session, ToolContext};
-use windagent_protocol::v3::{ContentBlock, PermissionDecision, RequestId, ToolCallId, TurnId, TurnState};
+use windagent_protocol::v3::{
+    ContentBlock, PermissionDecision, RequestId, ToolCallId, TurnId, TurnState,
+};
 
 fn text(content: &str) -> Vec<ContentBlock> {
     vec![ContentBlock::Text {
@@ -56,8 +58,20 @@ async fn apply_patch_move_to_protected_path_is_blocked() {
         permission_events(&sink).is_empty(),
         "protected Move target must be denied without asking"
     );
-    assert!(!fixture.workspace.root().join(".git/hooks/pre-commit").exists());
-    assert!(fixture.workspace.root().join(".windagent/plans/x.md").exists());
+    assert!(
+        !fixture
+            .workspace
+            .root()
+            .join(".git/hooks/pre-commit")
+            .exists()
+    );
+    assert!(
+        fixture
+            .workspace
+            .root()
+            .join(".windagent/plans/x.md")
+            .exists()
+    );
 }
 
 #[tokio::test]

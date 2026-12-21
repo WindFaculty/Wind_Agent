@@ -327,9 +327,7 @@ async fn browser_tools_end_to_end_policy_gates_and_persisted_steps() {
         let mut handled = std::collections::HashSet::new();
         loop {
             for event in permission_events(&auto_sink) {
-                if event.category == "PrivateNetwork"
-                    && handled.insert(event.request_id.clone())
-                {
+                if event.category == "PrivateNetwork" && handled.insert(event.request_id.clone()) {
                     let _ = auto_session.permissions().respond(
                         &RequestId::from(event.request_id.as_str()),
                         PermissionDecision::AllowOnce,
@@ -549,8 +547,7 @@ async fn browser_tools_end_to_end_policy_gates_and_persisted_steps() {
     );
     let dl_allow_evt = permission_events(&sink)
         .into_iter()
-        .filter(|event| event.category == "BrowserDownload")
-        .next_back()
+        .rfind(|event| event.category == "BrowserDownload")
         .expect("second BrowserDownload event");
     assert_eq!(dl_allow_evt.category, "BrowserDownload");
     session

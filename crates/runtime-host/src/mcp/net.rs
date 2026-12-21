@@ -63,9 +63,7 @@ pub fn validate_mcp_url_syntax(raw_url: &str) -> Result<reqwest::Url, String> {
 /// Validates URL syntax AND resolves the host to verify no private, link-local
 /// (including `169.254.0.0/16` metadata) or reserved IP is targeted (SEC-G5-008).
 /// Returns the resolved addresses so callers can pin the connection to them.
-pub fn resolve_mcp_url_for_connect(
-    raw_url: &str,
-) -> Result<(reqwest::Url, Vec<IpAddr>), String> {
+pub fn resolve_mcp_url_for_connect(raw_url: &str) -> Result<(reqwest::Url, Vec<IpAddr>), String> {
     let url = validate_mcp_url_syntax(raw_url)?;
     let host = url
         .host_str()

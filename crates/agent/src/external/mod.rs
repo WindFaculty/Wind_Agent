@@ -1862,11 +1862,7 @@ struct LineMessage {
     is_err: bool,
 }
 
-fn forward_lines<R: BufRead>(
-    mut reader: R,
-    tx: mpsc::SyncSender<LineMessage>,
-    is_err: bool,
-) {
+fn forward_lines<R: BufRead>(mut reader: R, tx: mpsc::SyncSender<LineMessage>, is_err: bool) {
     let mut buf: Vec<u8> = Vec::new();
     loop {
         buf.clear();

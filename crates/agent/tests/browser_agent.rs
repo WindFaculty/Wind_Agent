@@ -431,9 +431,7 @@ async fn browser_agent_end_to_end_flows_policy_takeover_and_screencast() {
         let mut handled = std::collections::HashSet::new();
         loop {
             for event in permission_events(&auto_sink) {
-                if event.category == "PrivateNetwork"
-                    && handled.insert(event.request_id.clone())
-                {
+                if event.category == "PrivateNetwork" && handled.insert(event.request_id.clone()) {
                     let _ = auto_session.permissions().respond(
                         &RequestId::from(event.request_id.as_str()),
                         PermissionDecision::AllowOnce,
@@ -683,8 +681,7 @@ async fn browser_agent_end_to_end_flows_policy_takeover_and_screencast() {
     );
     let submit_evt = permission_events(&sink)
         .into_iter()
-        .filter(|event| event.category == "BrowserSubmit")
-        .next_back()
+        .rfind(|event| event.category == "BrowserSubmit")
         .expect("BrowserSubmit event");
     assert_eq!(submit_evt.category, "BrowserSubmit");
     session
@@ -863,7 +860,7 @@ impl windagent_agent::BackgroundGuard for PrivateNavigationGuard {
         &'a self,
         _session: &'a windagent_agent::Session,
         action: &'a windagent_policy::Action,
-        decision: &'a windagent_policy::Decision,
+        _decision: &'a windagent_policy::Decision,
         _args: &'a Value,
         _tool: &'a str,
     ) -> futures_util::future::BoxFuture<'a, windagent_agent::BackgroundVerdict> {

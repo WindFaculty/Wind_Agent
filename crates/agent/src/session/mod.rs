@@ -6967,15 +6967,12 @@ mod tests {
         assert!(!lazy_catalog.contains(long_desc.trim()));
     }
 
+    type GatewayScript = Vec<Result<windagent_gateway::ModelEvent, GatewayError>>;
+    type SharedGatewayScripts = Arc<Mutex<std::collections::VecDeque<GatewayScript>>>;
+
     #[derive(Clone, Default)]
     struct RecordingSummaryGateway {
-        scripts: Arc<
-            Mutex<
-                std::collections::VecDeque<
-                    Vec<Result<windagent_gateway::ModelEvent, GatewayError>>,
-                >,
-            >,
-        >,
+        scripts: SharedGatewayScripts,
         requests: Arc<Mutex<Vec<windagent_gateway::ModelRequest>>>,
     }
 

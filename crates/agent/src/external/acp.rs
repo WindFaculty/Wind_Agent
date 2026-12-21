@@ -798,9 +798,8 @@ impl Client {
             }
             _ => None,
         };
-        let resolved =
-            windagent_workspace::paths::resolve(&ctx.workspace, path, approval.as_ref())
-                .map_err(|error| error.to_string())?;
+        let resolved = windagent_workspace::paths::resolve(&ctx.workspace, path, approval.as_ref())
+            .map_err(|error| error.to_string())?;
         let read = windagent_workspace::read::read_text(&ctx.workspace, &resolved)
             .map_err(|error| error.to_string())?;
         let windagent_workspace::read::ReadResult::Text(text) = read else {

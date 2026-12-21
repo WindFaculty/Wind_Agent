@@ -379,7 +379,8 @@ fn browser_open_is_private(url: &str, resolved_addrs: &[IpAddr]) -> bool {
 
 /// Returns `true` when button/link text matches sensitive submit/purchase/post keywords.
 #[must_use]
-pub fn matches_submit_keyword(text: &str) -> bool {    static SUBMIT_RE: OnceLock<Regex> = OnceLock::new();
+pub fn matches_submit_keyword(text: &str) -> bool {
+    static SUBMIT_RE: OnceLock<Regex> = OnceLock::new();
     let trimmed = text.trim();
     if trimmed.is_empty() {
         return false;
@@ -1052,7 +1053,13 @@ mod tests {
         ] {
             assert!(
                 matches!(
-                    evaluate(&Action::BrowserOpen { url: url.into(), resolved_addrs: Vec::new() }, &Rules::default()),
+                    evaluate(
+                        &Action::BrowserOpen {
+                            url: url.into(),
+                            resolved_addrs: Vec::new()
+                        },
+                        &Rules::default()
+                    ),
                     Decision::Deny { .. }
                 ),
                 "expected deny for {url}"

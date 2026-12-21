@@ -35,6 +35,7 @@ mod imp {
             EXPLICIT_ACCESS_W, GRANT_ACCESS, GetNamedSecurityInfoW, REVOKE_ACCESS,
             SetEntriesInAclW, SetNamedSecurityInfoW, TRUSTEE_IS_SID, TRUSTEE_IS_UNKNOWN, TRUSTEE_W,
         },
+        Security::Cryptography::{BCRYPT_USE_SYSTEM_PREFERRED_RNG, BCryptGenRandom},
         Security::{
             ACL, AdjustTokenPrivileges, CONTAINER_INHERIT_ACE, CreateRestrictedToken,
             CreateWellKnownSid, DACL_SECURITY_INFORMATION, DISABLE_MAX_PRIVILEGE,
@@ -42,9 +43,6 @@ mod imp {
             PSID, SE_PRIVILEGE_ENABLED, SECURITY_MAX_SID_SIZE, SID_AND_ATTRIBUTES,
             TOKEN_ADJUST_PRIVILEGES, TOKEN_ALL_ACCESS, TOKEN_DEFAULT_DACL, TOKEN_GROUPS,
             TOKEN_PRIVILEGES, TokenDefaultDacl, TokenLogonSid, WRITE_RESTRICTED, WinWorldSid,
-        },
-        Security::Cryptography::{
-            BCryptGenRandom, BCRYPT_USE_SYSTEM_PREFERRED_RNG,
         },
         Storage::FileSystem::FILE_ALL_ACCESS,
         System::Threading::{GetCurrentProcess, OpenProcessToken},
