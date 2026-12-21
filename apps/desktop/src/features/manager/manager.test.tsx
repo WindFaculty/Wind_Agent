@@ -295,6 +295,8 @@ test("run and approval notifications refresh the filtered list and ignore a slow
   );
   expect(store.getState().navigate("approvals")).toBe(true);
   expect(store.getState().destination?.target).toBe("approvals");
+  expect(store.getState().navigate("attention")).toBe(true);
+  expect(store.getState().destination?.target).toBe("attention");
   expect(store.getState().navigate("manager")).toBe(true);
   expect(store.getState().navigate("unknown")).toBe(false);
   expect(store.getState().destination?.target).toBe("manager");
@@ -393,7 +395,8 @@ test("mock host supports manager defaults, ACP probing, schedule mutations and r
   const unsubscribe = host.subscribe(updates);
   try {
     expect(await host.call("schedule/list", {})).toEqual({ schedules: [] });
-    expect(await host.call("approvals/list", {})).toEqual({ approvals: [] });
+    const initialApprovals = await host.call("approvals/list", {});
+    expect(initialApprovals.approvals.map((entry) => entry.action_key)).toEqual(["disp-mock-2:abc123"]);
     expect(await host.call("manager/summary", {})).toEqual({ counts_by_state: {} });
     expect(await host.call("acp/registry", { force_refresh: true })).toEqual({ agents: [], stale: false });
     expect((await host.call("acp/agents/list", {})).agents.find((agent) => agent.id === "agy")?.enabled).toBe(false);

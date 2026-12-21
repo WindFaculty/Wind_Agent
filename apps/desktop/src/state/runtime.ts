@@ -15,6 +15,7 @@ import { useAssistantStore } from "./assistantStore";
 import { useBrowserStore } from "./browserStore";
 import { disabledKeys, useCatalogStore } from "./catalogStore";
 import { modelRefKey } from "../features/models/autoModel";
+import { useAttentionStore } from "./attentionStore";
 import { useHostStore } from "./hostStore";
 import { useManagerStore } from "./managerStore";
 import { useOrchestrationStore } from "./orchestrationStore";
@@ -200,6 +201,7 @@ function handleEnvelope(host: HostClient, envelope: Parameters<Parameters<HostCl
   }
   if (envelope.method === "orch/update") {
     useOrchestrationStore.getState().applyUpdate(host, envelope.params);
+    useAttentionStore.getState().applyOrchUpdate(host, envelope.params);
     return;
   }
   if (
@@ -208,6 +210,9 @@ function handleEnvelope(host: HostClient, envelope: Parameters<Parameters<HostCl
     envelope.method === "approvals/changed"
   ) {
     useManagerStore.getState().handleEvent(host, envelope);
+    if (envelope.method === "approvals/changed") {
+      useAttentionStore.getState().applyApprovalsChanged(host);
+    }
     return;
   }
   if (envelope.method === "workspace/update") {
@@ -293,6 +298,7 @@ export async function startRuntime(): Promise<void> {
   const hostStore = useHostStore.getState();
   hostStore.setPhase("starting");
   useOrchestrationStore.getState().reset();
+  useAttentionStore.getState().reset();
   try {
     const host = await getHost();
     client = host;

@@ -1,4 +1,5 @@
 use std::{
+    collections::HashSet,
     ffi::OsStr,
     sync::{
         Arc, Mutex,
@@ -19,9 +20,10 @@ use tauri_plugin_notification::NotificationExt;
 use tokio::sync::mpsc::{self, UnboundedReceiver, UnboundedSender};
 use windagent_protocol::v3::{
     APPROVALS_CHANGED, BACKGROUND_SET_ENABLED, BackgroundSetEnabledParams,
-    BackgroundSetEnabledResult, HostSettings, MANAGER_SUMMARY, ManagerSummaryResult, RUNS_CHANGED,
-    RunState, RunsChangedNotification, SCHEDULE_LIST, SETTINGS_GET, ScheduleListResult,
-    SettingsGetResult, TraySettings,
+    BackgroundSetEnabledResult, HostSettings, MANAGER_SUMMARY, ManagerSummaryResult, ORCH_UPDATE,
+    OrchChange, OrchGateState, OrchMessageKind, OrchUpdateNotification, RUNS_CHANGED, RunState,
+    RunsChangedNotification, SCHEDULE_LIST, SETTINGS_GET, ScheduleListResult, SettingsGetResult,
+    TraySettings,
 };
 
 use crate::{profile::ProfilePaths, rpc_v3::RpcV3Host};
@@ -37,6 +39,7 @@ pub enum Event {
     SettingsChanged,
     RunChanged(RunsChangedNotification),
     ApprovalsChanged,
+    OrchUpdate(Box<OrchUpdateNotification>),
     SetBackground(bool),
     Quit,
 }
@@ -60,6 +63,7 @@ pub struct SecondLaunch(AtomicBool);
 enum ManagerDestination {
     Manager,
     Approvals,
+    Attention,
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -212,6 +216,49 @@ fn notification_destination(action: &str, extra: Option<&Value>) -> Option<Manag
     serde_json::from_value(extra?.clone()).ok()
 }
 
+/// Maps an `orch/update` notification to a desktop alert for new "Cần bạn"
+/// items. The payload is fixed and safe: it never includes message bodies,
+/// approval details, gate questions or run objectives. Gate alerts are
+/// de-duplicated by gate id until the gate leaves `pending`.
+fn attention_notification(
+    update: &OrchUpdateNotification,
+    settings: &TraySettings,
+    seen_gates: &mut HashSet<String>,
+) -> Option<Notification> {
+    if !settings.notify_needs_approval {
+        return None;
+    }
+    let body = match &update.change {
+        OrchChange::MessageAdded { message } => match message.kind {
+            OrchMessageKind::Question if message.r#from.starts_with("agent:") => {
+                "Câu hỏi mới từ worker"
+            }
+            OrchMessageKind::Approval if message.r#from == "system" => {
+                "Yêu cầu duyệt quyền của worker"
+            }
+            OrchMessageKind::Stuck if message.r#from == "system" => "Run đang kẹt",
+            _ => return None,
+        },
+        OrchChange::GateUpserted { gate } => {
+            if gate.state == OrchGateState::Pending {
+                if !seen_gates.insert(gate.id.as_str().to_string()) {
+                    return None;
+                }
+                "Quyết định đang chờ bạn"
+            } else {
+                seen_gates.remove(gate.id.as_str());
+                return None;
+            }
+        }
+        _ => return None,
+    };
+    Some(Notification {
+        title: "Cần bạn".to_owned(),
+        body: body.to_owned(),
+        destination: ManagerDestination::Attention,
+    })
+}
+
 pub fn on_second_launch(app: &AppHandle) {
     app.state::<SecondLaunch>().0.store(true, Ordering::Relaxed);
     open_window(app, None);
@@ -360,6 +407,9 @@ fn host_event(message: &Value) -> Option<Event> {
             .ok()
             .map(Event::RunChanged),
         APPROVALS_CHANGED => Some(Event::ApprovalsChanged),
+        ORCH_UPDATE => OrchUpdateNotification::deserialize(message.get("params")?)
+            .ok()
+            .map(|update| Event::OrchUpdate(Box::new(update))),
         _ => None,
     }
 }
@@ -466,15 +516,20 @@ async fn notify_run(
         .unwrap_or(ScheduleListResult {
             schedules: Vec::new(),
         });
-    if let Some(payload) = notification_payload(run, &schedules, settings, pending)
-        && app
-            .notification()
-            .builder()
-            .title(payload.title)
-            .body(payload.body)
-            .extra(DESTINATION, payload.destination)
-            .show()
-            .is_err()
+    if let Some(payload) = notification_payload(run, &schedules, settings, pending) {
+        show_notification(app, &payload);
+    }
+}
+
+fn show_notification(app: &AppHandle, payload: &Notification) {
+    if app
+        .notification()
+        .builder()
+        .title(payload.title.clone())
+        .body(payload.body.clone())
+        .extra(DESTINATION, payload.destination)
+        .show()
+        .is_err()
     {
         tracing::warn!(event = "tray_notification_failed");
     }
@@ -490,6 +545,7 @@ pub fn start(app: &AppHandle, host: Arc<RpcV3Host>, mut receiver: UnboundedRecei
         let app = &handle;
         let host = &host;
         let mut settings = refresh_settings(app, host).await.unwrap_or_default();
+        let mut seen_gates: HashSet<String> = HashSet::new();
         let second_launch = app.state::<SecondLaunch>().0.load(Ordering::Relaxed);
         if autostart_launch && show_on_start(autostart_launch, settings.autostart, second_launch) {
             open_window(app, None);
@@ -522,6 +578,13 @@ pub fn start(app: &AppHandle, host: Arc<RpcV3Host>, mut receiver: UnboundedRecei
                 }
                 Event::ApprovalsChanged => {
                     refresh_counts(app, host).await;
+                }
+                Event::OrchUpdate(update) => {
+                    if let Some(payload) =
+                        attention_notification(&update, &settings, &mut seen_gates)
+                    {
+                        show_notification(app, &payload);
+                    }
                 }
                 Event::Quit => {
                     let summary = refresh_counts(app, host).await;
@@ -735,5 +798,144 @@ mod tests {
         ] {
             assert_eq!(notification_status(state, &TraySettings::default()), None);
         }
+    }
+
+    fn orch_update(change: Value) -> OrchUpdateNotification {
+        serde_json::from_value(json!({ "run_id": "run-1", "change": change }))
+            .expect("valid orch update")
+    }
+
+    fn message_update(kind: &str, from: &str, body: &str) -> OrchUpdateNotification {
+        orch_update(json!({
+            "type": "message_added",
+            "message": {
+                "id": "msg-1", "run_id": "run-1", "kind": kind, "from": from,
+                "to": "run:run-1", "subject": "secret subject", "body": body,
+                "created_ms": 1
+            }
+        }))
+    }
+
+    fn gate_update(id: &str, state: &str) -> OrchUpdateNotification {
+        orch_update(json!({
+            "type": "gate_upserted",
+            "gate": {
+                "id": id, "run_id": "run-1", "task_id": "task-1",
+                "question": "secret question", "options": ["a"], "state": state,
+                "created_ms": 1
+            }
+        }))
+    }
+
+    #[test]
+    fn orch_update_alerts_only_new_attention_items_with_fixed_safe_text() {
+        let settings = TraySettings::default();
+        let mut seen = HashSet::new();
+        let question = message_update("question", "agent:codex", "token synthetic-secret in body");
+        assert_eq!(
+            attention_notification(&question, &settings, &mut seen),
+            Some(Notification {
+                title: "Cần bạn".into(),
+                body: "Câu hỏi mới từ worker".into(),
+                destination: ManagerDestination::Attention,
+            })
+        );
+        assert_eq!(
+            attention_notification(
+                &message_update("approval", "system", "details synthetic-secret"),
+                &settings,
+                &mut seen
+            )
+            .map(|payload| payload.body),
+            Some("Yêu cầu duyệt quyền của worker".to_string())
+        );
+        assert_eq!(
+            attention_notification(
+                &message_update("stuck", "system", "stuck body"),
+                &settings,
+                &mut seen
+            )
+            .map(|payload| payload.body),
+            Some("Run đang kẹt".to_string())
+        );
+        // Other senders/kinds and non-attention changes stay quiet.
+        for update in [
+            message_update("question", "coordinator", "x"),
+            message_update("approval", "agent:x", "x"),
+            message_update("answer", "human", "x"),
+            message_update("worker_done", "agent:x", "x"),
+            orch_update(json!({
+                "type": "run_upserted",
+                "run": {
+                    "id": "run-1", "objective": "secret objective",
+                    "coordinator_session_id": "s", "created_ms": 1, "updated_ms": 1
+                }
+            })),
+            orch_update(json!({ "type": "task_upserted", "task": {
+                "id": "task-1", "run_id": "run-1", "title": "t", "spec": "s", "deps": [],
+                "state": "ready", "attempt": 0, "created_ms": 1, "updated_ms": 1
+            }})),
+        ] {
+            assert!(attention_notification(&update, &settings, &mut seen).is_none());
+        }
+
+        // A pending gate alerts once until it leaves pending, then re-arms.
+        let pending = gate_update("gate-1", "pending");
+        assert_eq!(
+            attention_notification(&pending, &settings, &mut seen).map(|payload| payload.body),
+            Some("Quyết định đang chờ bạn".to_string())
+        );
+        assert!(attention_notification(&pending, &settings, &mut seen).is_none());
+        assert!(
+            attention_notification(&gate_update("gate-1", "resolved"), &settings, &mut seen)
+                .is_none()
+        );
+        assert!(attention_notification(&pending, &settings, &mut seen).is_some());
+
+        // The notification text never includes message bodies, questions or objectives.
+        let payload = attention_notification(&question, &settings, &mut HashSet::new()).unwrap();
+        assert!(!payload.body.contains("synthetic-secret"));
+        assert!(!payload.body.contains("secret"));
+        assert!(!payload.title.contains("secret"));
+
+        // The existing "needs approval" notification toggle also silences alerts.
+        let quiet = TraySettings {
+            notify_needs_approval: false,
+            ..Default::default()
+        };
+        assert!(attention_notification(&question, &quiet, &mut HashSet::new()).is_none());
+        assert!(attention_notification(&pending, &quiet, &mut HashSet::new()).is_none());
+    }
+
+    #[test]
+    fn host_event_routes_orch_update_and_attention_destination() {
+        let message = json!({
+            "method": "orch/update",
+            "params": {
+                "run_id": "run-1",
+                "change": {
+                    "type": "gate_upserted",
+                    "gate": {
+                        "id": "gate-1", "run_id": "run-1", "task_id": "task-1",
+                        "question": "q", "options": [], "state": "pending", "created_ms": 1
+                    }
+                }
+            }
+        });
+        let Some(Event::OrchUpdate(update)) = host_event(&message) else {
+            panic!("orch update did not reach the tray");
+        };
+        assert_eq!(update.run_id.as_str(), "run-1");
+        assert!(
+            host_event(&json!({
+                "method": "orch/update",
+                "params": { "run_id": "run-1", "change": { "type": "bogus" } }
+            }))
+            .is_none()
+        );
+        assert_eq!(
+            notification_destination("tap", Some(&json!("attention"))),
+            Some(ManagerDestination::Attention)
+        );
     }
 }

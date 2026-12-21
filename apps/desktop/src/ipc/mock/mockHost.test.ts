@@ -182,20 +182,63 @@ test("mock host serves the orchestration fixture and emits orch/update on retry"
   expect(abandoned.dispatch.id).toBe("disp-mock-1");
   expect(abandoned.dispatch.state).toBe("completed");
   const gate = await host.call("orch/gate.resolve", {
-    gate_id: "gate_mock",
-    resolution: "main",
-    request_id: "req-3",
+    gate_id: "gate-mock-1",
+    resolution: "PostgreSQL",
+    request_id: "req-gate-1",
   });
-  expect(gate.gate.id).toBe("gate_mock");
-  expect(gate.gate.resolution).toBe("main");
+  expect(gate.gate.id).toBe("gate-mock-1");
+  expect(gate.gate.resolution).toBe("PostgreSQL");
   expect(gate.gate.state).toBe("resolved");
+  await expect(
+    host.call("orch/gate.resolve", {
+      gate_id: "gate-mock-1",
+      resolution: "SQLite",
+      request_id: "req-gate-2",
+    }),
+  ).rejects.toMatchObject({ data: { code: "answer_conflict" } });
+  const afterGate = await host.call("orch/run.get", { run_id: "run-mock-1" });
+  expect(afterGate.tasks.find((task) => task.id === "task-mock-3")?.state).toBe("ready");
+  expect(updates.slice(-2).map((update) => update.params.change.type)).toEqual([
+    "gate_upserted",
+    "task_upserted",
+  ]);
+
   const reply = await host.call("orch/message.reply", {
-    message_id: "msg_mock",
-    body: "hello",
-    request_id: "req-4",
+    message_id: "msg-mock-1",
+    body: "Kèm mã lỗi",
+    request_id: "req-reply-1",
   });
-  expect(reply.message.id).toBe("msg_mock");
-  expect(reply.message.body).toBe("hello");
+  expect(reply.message.kind).toBe("answer");
+  expect(reply.message.from).toBe("human");
+  expect(reply.message.thread_id).toBe("msg-mock-1");
+  expect(reply.message.body).toBe("Kèm mã lỗi");
+  await expect(
+    host.call("orch/message.reply", {
+      message_id: "msg-mock-1",
+      body: "Lần hai",
+      request_id: "req-reply-2",
+    }),
+  ).rejects.toMatchObject({ data: { code: "answer_conflict" } });
+  const messagesAfter = await host.call("orch/message.list", { run_id: "run-mock-1" });
+  expect(messagesAfter.messages).toHaveLength(2);
+  expect(updates.at(-1)?.params.change.type).toBe("message_added");
+
+  const approvals = await host.call("approvals/list", {});
+  const orchEntry = approvals.approvals.find(
+    (entry) => entry.action_key === "disp-mock-2:abc123",
+  ) as (typeof approvals.approvals)[number] & { dispatch_id?: string };
+  expect(orchEntry?.dispatch_id).toBe("disp-mock-2");
+  const decided = await host.call("approvals/decide", {
+    run_id: "run-mock-1",
+    action_key: "disp-mock-2:abc123",
+    decision: "allow",
+  });
+  expect(decided.state).toBe("running");
+  expect(
+    (await host.call("approvals/list", {})).approvals.some(
+      (entry) => entry.action_key === "disp-mock-2:abc123",
+    ),
+  ).toBe(false);
 });
 
 test("mock host exposes budgets, Ollama state and provider probes", async () => {

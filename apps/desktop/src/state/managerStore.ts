@@ -22,7 +22,7 @@ export function createManagerStore() {
     approvalsRevision: number;
     runs?: RunSummary[];
     runsFailed: boolean;
-    destination?: { target: "manager" | "approvals"; revision: number };
+    destination?: { target: "manager" | "approvals" | "attention"; revision: number };
     refreshSummary(host: HostClient): Promise<void>;
     refreshRuns(host: HostClient, params?: RunListParams): Promise<void>;
     handleEvent(host: HostClient, event: ManagerEvent): void;
@@ -82,7 +82,7 @@ export function createManagerStore() {
       void get().refreshSummary(host);
     },
     navigate(target) {
-      if (target !== "manager" && target !== "approvals") return false;
+      if (target !== "manager" && target !== "approvals" && target !== "attention") return false;
       set((state) => ({ destination: { target, revision: (state.destination?.revision ?? 0) + 1 } }));
       return true;
     },

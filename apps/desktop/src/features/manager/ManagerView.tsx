@@ -6,6 +6,8 @@ import { useManagerStore } from "../../state/managerStore";
 import { useWorkspaceStore } from "../../state/workspaceStore";
 import { Select, type SelectOption, type SelectTone } from "../../ui/Select";
 import { ModalDialog } from "../extensions/ModalDialog";
+import { AttentionSection } from "../attention/AttentionSection";
+import { isOrchApproval } from "../attention/attentionModel";
 import { OrchestrationSection } from "../orchestration/OrchestrationSection";
 import { changeSchedule, rpcError } from "./managerActions";
 import { focusManagerRow, LoadState, managerTime, noParams, useManagerQuery } from "./managerQuery";
@@ -112,7 +114,9 @@ function ApprovalsInbox({ host, scheduleName, heading, onOpen, onChange }: {
   const [decided, setDecided] = useState<Record<string, string>>({});
   const [stale, setStale] = useState<Record<string, string>>({});
   const [message, setMessage] = useState<{ text: string; error: boolean }>();
-  const entries = query.data?.approvals.filter((approval) => decided[approval.run_id] !== approval.action_key);
+  const entries = query.data?.approvals.filter(
+    (approval) => !isOrchApproval(approval) && decided[approval.run_id] !== approval.action_key,
+  );
 
   async function decide(approval: ApprovalEntry, decision: "allow" | "deny") {
     const { run_id, action_key } = approval;
@@ -197,6 +201,7 @@ export function ManagerView({ host }: { host: HostClient }) {
   const pending = useRef(false);
   const [actionError, setActionError] = useState<string>();
   const approvalsHeading = useRef<HTMLHeadingElement>(null);
+  const attentionHeading = useRef<HTMLHeadingElement>(null);
   const managerRoot = useRef<HTMLDivElement>(null);
   const detailHeading = useRef<HTMLHeadingElement>(null);
   const runOpener = useRef<HTMLElement | null>(null);
@@ -209,6 +214,7 @@ export function ManagerView({ host }: { host: HostClient }) {
   useEffect(() => { void useManagerStore.getState().refreshRuns(host, params); }, [host, params]);
   useEffect(() => {
     if (destination?.target === "approvals") approvalsHeading.current?.focus();
+    if (destination?.target === "attention") attentionHeading.current?.focus();
     if (destination?.target === "manager") managerRoot.current?.focus();
   }, [destination]);
   useEffect(() => { if (runId) detailHeading.current?.focus(); }, [runId]);
@@ -256,6 +262,7 @@ export function ManagerView({ host }: { host: HostClient }) {
   return (
     <div className="manager-view" ref={managerRoot} tabIndex={-1}>
       <SummaryStrip summary={summary} error={summaryFailed} retry={() => void useManagerStore.getState().refreshSummary(host)} />
+      <AttentionSection host={host} heading={attentionHeading} />
       <ApprovalsInbox host={host} scheduleName={scheduleName} heading={approvalsHeading} onOpen={openRun} onChange={refreshRuns} />
       {runId ? (
         <section aria-label={strings.viewRun}>

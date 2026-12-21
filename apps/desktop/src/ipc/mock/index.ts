@@ -43,6 +43,7 @@ import type {
   VmFeatureName,
   AgentVmStatusResult,
   AgentVmTemplateResult,
+  ApprovalEntry,
 } from "../../generated/protocol";
 import {
   RpcCallError,
@@ -187,6 +188,7 @@ interface MockState {
   orchDispatches: Map<string, OrchDispatch>;
   orchGates: Map<string, OrchGate>;
   orchMessages: Map<string, OrchMessage>;
+  orchApprovals: (ApprovalEntry & { dispatch_id?: string })[];
   orchCounter: number;
   subscribers: Set<(update: UpdateEnvelope) => void>;
   opening: number;
@@ -1386,8 +1388,18 @@ function seedMockOrchestration(state: MockState, now: number): void {
     from: "agent:codex",
     to: `run:${run.id}`,
     subject: "Cần xác nhận định dạng lỗi",
-    body: "Trả lỗi 400 kèm mã lỗi hay chỉ thông điệp?",
+    body: "Trả lỗi 400 kèm mã lỗi hay chỉ thông điệp?\n\nOptions:\n- Kèm mã lỗi\n- Chỉ thông điệp",
     created_ms: now - 35_000,
+  });
+  state.orchApprovals.push({
+    run_id: run.id,
+    session_id: "sess-demo-child",
+    category: "delete",
+    reason: "Xóa tệp tạm sau khi kiểm thử.",
+    details: "tmp/build.log",
+    action_key: "disp-mock-2:abc123",
+    since_at_ms: now - 20_000,
+    dispatch_id: "disp-mock-2",
   });
 }
 
@@ -1858,7 +1870,11 @@ export function createMockHost(): HostClient {
           strong: [{ provider_id: "anthropic", model_id: "claude-sonnet-4.5" }],
         },
       },
-      orchestration: { enabled: true, circuit_breaker_failures: 3 },
+      orchestration: {
+        enabled: true,
+        circuit_breaker_failures: 3,
+        coordinator_can_approve: true,
+      } as HostSettings["orchestration"],
     },
     providers: [...BUILTIN_PROVIDERS, { ...CUSTOM_PROVIDER }],
     credentials: {
@@ -1885,6 +1901,7 @@ export function createMockHost(): HostClient {
     orchDispatches: new Map(),
     orchGates: new Map(),
     orchMessages: new Map(),
+    orchApprovals: [],
     orchCounter: 0,
     subscribers: new Set(),
     opening: 0,
@@ -2168,11 +2185,25 @@ export function createMockHost(): HostClient {
       return requeueRun(run);
     },
     "approvals/list": ({ workspace_id }) => ({
-      approvals: pendingRuns().flatMap((run) => run.pending_approval && (!workspace_id || run.workspace_id === workspace_id)
-        ? [{ ...run.pending_approval, run_id: run.id, schedule_id: run.schedule_id, since_at_ms: run.finished_at_ms ?? run.due_at_ms }]
-        : []),
+      approvals: [
+        ...pendingRuns().flatMap((run) => run.pending_approval && (!workspace_id || run.workspace_id === workspace_id)
+          ? [{ ...run.pending_approval, run_id: run.id, schedule_id: run.schedule_id, since_at_ms: run.finished_at_ms ?? run.due_at_ms }]
+          : []),
+        ...state.orchApprovals.map((entry) => structuredClone(entry)),
+      ],
     }),
     "approvals/decide": ({ run_id, action_key, decision }) => {
+      const index = state.orchApprovals.findIndex(
+        (entry) => entry.run_id === run_id && entry.action_key === action_key,
+      );
+      if (index !== -1) {
+        state.orchApprovals.splice(index, 1);
+        notify(state, {
+          method: "approvals/changed",
+          params: { pending_count: pendingRuns().length + state.orchApprovals.length },
+        });
+        return { run_id, state: "running" as const };
+      }
       const run = runById(run_id);
       if (run.state !== "needs_approval" || run.pending_approval?.action_key !== action_key) throw conflict(run);
       return decision === "deny" ? cancelRun(run) : requeueRun(run);
@@ -2284,30 +2315,63 @@ export function createMockHost(): HostClient {
       emitOrch(next.run_id, { type: "task_upserted", task: structuredClone(task) });
       return { dispatch: structuredClone(next) };
     },
-    "orch/gate.resolve": ({ gate_id, resolution }) => ({
-      gate: {
-        id: gate_id,
-        run_id: "",
-        task_id: "",
-        question: "",
-        options: [],
-        state: "resolved",
-        resolution,
-        created_ms: 0,
-      },
-    }),
-    "orch/message.reply": ({ message_id, body }) => ({
-      message: {
-        id: message_id,
-        run_id: "",
+    "orch/gate.resolve": ({ gate_id, resolution }) => {
+      const gate = state.orchGates.get(gate_id);
+      if (!gate) throw mockError("Không tìm thấy quyết định", { code: "not_found" });
+      if (gate.state === "resolved") {
+        if (gate.resolution !== resolution) {
+          throw mockError("Quyết định đã có đáp án khác", { code: "answer_conflict" }, -32034);
+        }
+        return { gate: structuredClone(gate) };
+      }
+      if (gate.state === "timeout") {
+        throw mockError("Quyết định đã hết hạn", { code: "lifecycle_conflict" }, -32031);
+      }
+      if (gate.options.length > 0 && !gate.options.includes(resolution)) {
+        throw mockError("Đáp án không hợp lệ", { code: "invalid_params" });
+      }
+      const now = Date.now();
+      gate.state = "resolved";
+      gate.resolution = resolution;
+      gate.resolved_ms = now;
+      emitOrch(gate.run_id, { type: "gate_upserted", gate: structuredClone(gate) });
+      const task = state.orchTasks.get(gate.task_id);
+      if (task && task.state === "blocked") {
+        task.state = "ready";
+        task.updated_ms = now;
+        emitOrch(gate.run_id, { type: "task_upserted", task: structuredClone(task) });
+      }
+      return { gate: structuredClone(gate) };
+    },
+    "orch/message.reply": ({ message_id, body }) => {
+      const original = state.orchMessages.get(message_id);
+      if (!original) throw mockError("Không tìm thấy thư", { code: "not_found" });
+      const root = original.thread_id ?? original.id;
+      const existing = [...state.orchMessages.values()].find(
+        (message) => message.kind === "answer" && message.thread_id === root,
+      );
+      if (existing) {
+        throw mockError("Thư đã được trả lời", { code: "answer_conflict" }, -32034);
+      }
+      state.orchCounter += 1;
+      const answer: OrchMessage = {
+        id: `msg-mock-answer-${state.orchCounter}`,
+        run_id: original.run_id,
+        ...(original.dispatch_id ? { dispatch_id: original.dispatch_id } : {}),
         kind: "answer",
-        from: "user",
-        to: "coordinator",
-        subject: "",
+        from: "human",
+        to: original.dispatch_id
+          ? `dispatch:${original.dispatch_id}`
+          : `run:${original.run_id}`,
+        subject: `Re: ${original.subject}`,
         body,
-        created_ms: 0,
-      },
-    }),
+        thread_id: root,
+        created_ms: Date.now(),
+      };
+      state.orchMessages.set(answer.id, answer);
+      emitOrch(answer.run_id, { type: "message_added", message: structuredClone(answer) });
+      return { message: structuredClone(answer) };
+    },
     "orch/message.list": ({ run_id, unread_only }) => {
       orchRun(run_id);
       return {

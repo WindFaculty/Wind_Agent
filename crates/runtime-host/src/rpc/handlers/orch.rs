@@ -4,26 +4,27 @@
 //! `orch/task.list`, `orch/message.list`). PH08 adds `orch/worker.stop`;
 //! PH14 adds the `orch/worker.retry` action (receipted retry of a failed
 //! dispatch) and flushes pending `orch/update` notifications before every read
-//! so the desktop snapshot and the live stream stay ordered.
-//! `orch/worker.abandon` lands with PH09; `orch/gate.resolve`/
-//! `orch/message.reply` with PH15.
+//! so the desktop snapshot and the live stream stay ordered. PH15 adds
+//! `orch/gate.resolve` (receipted resolution of a decision gate).
+//! `orch/worker.abandon` lands with PH09; `orch/message.reply` with PH11.
 
 use std::sync::Arc;
 
-use serde_json::Value;
+use serde_json::{Value, json};
 use windagent_protocol::v3::{
     ErrorCode, ORCH_GATE_RESOLVE, ORCH_MESSAGE_LIST, ORCH_MESSAGE_REPLY, ORCH_RUN_GET,
     ORCH_RUN_LIST, ORCH_TASK_LIST, ORCH_WORKER_ABANDON, ORCH_WORKER_RETRY, ORCH_WORKER_STOP,
-    OrchMessageListParams, OrchMessageListResult, OrchRunGetParams, OrchRunGetResult,
-    OrchRunListParams, OrchRunListResult, OrchTaskListParams, OrchTaskListResult,
-    OrchWorkerRetryParams, OrchWorkerRetryResult, OrchWorkerStopParams, OrchWorkerStopResult,
-    RpcError, SafeU64,
+    OrchGateResolveParams, OrchGateResolveResult, OrchMessageListParams, OrchMessageListResult,
+    OrchRunGetParams, OrchRunGetResult, OrchRunListParams, OrchRunListResult, OrchTaskListParams,
+    OrchTaskListResult, OrchWorkerRetryParams, OrchWorkerRetryResult, OrchWorkerStopParams,
+    OrchWorkerStopResult, RpcError, SafeU64,
 };
 use windagent_store::eventlog::now_ms;
 
 use super::{HandlerResult, HostContext, parse, to_value};
+use crate::orchestration::commands;
 use crate::orchestration::events::flush_orch_updates;
-use crate::orchestration::lifecycle::{self, LifecycleError, RetryDispatchRequest};
+use crate::orchestration::lifecycle::{self, LifecycleError, RetryDispatchRequest, with_receipt};
 use crate::orchestration::store::touch_orch_run_row;
 use crate::rpc::{DetailedFuture, Router};
 
@@ -42,9 +43,9 @@ pub(crate) fn register(router: &mut Router) {
     });
     router.register_detailed(ORCH_WORKER_RETRY, "orch", worker_retry);
     router.register_detailed(ORCH_WORKER_STOP, "orch", worker_stop);
-    // TODO(PH09/PH15): remaining action RPCs stay stubs until their phase.
+    router.register_detailed(ORCH_GATE_RESOLVE, "orch", gate_resolve);
+    // TODO(PH09/PH11): remaining action RPCs stay stubs until their phase.
     router.register_detailed(ORCH_WORKER_ABANDON, "orch", not_implemented);
-    router.register_detailed(ORCH_GATE_RESOLVE, "orch", not_implemented);
     router.register_detailed(ORCH_MESSAGE_REPLY, "orch", not_implemented);
 }
 
@@ -154,6 +155,85 @@ async fn worker_retry_inner(ctx: Arc<HostContext>, params: Value) -> Result<Valu
     flush_orch_updates(state).await;
     to_value(OrchWorkerRetryResult {
         dispatch: outcome.result.dispatch,
+    })
+    .map_err(|_| RpcError::from_code(ErrorCode::Internal))
+}
+
+fn gate_resolve(ctx: Arc<HostContext>, params: Value) -> DetailedFuture {
+    Box::pin(gate_resolve_inner(ctx, params))
+}
+
+/// `orch/gate.resolve { gate_id, resolution, request_id }`: resolves a
+/// decision gate from the "Cần bạn" inbox (PH15). The first resolution wins
+/// (`resolve_gate_tx`: same answer is idempotent, a different answer is
+/// `answer_conflict`), wrapped in a receipt on `(run_id, "orch/gate.resolve",
+/// request_id)` so retries return the stored gate without emitting updates.
+async fn gate_resolve_inner(ctx: Arc<HostContext>, params: Value) -> Result<Value, RpcError> {
+    let params: OrchGateResolveParams = serde_json::from_value(params)
+        .map_err(|_| RpcError::from_code(ErrorCode::InvalidParams))?;
+    let resolution = params.resolution.trim().to_string();
+    if resolution.is_empty() {
+        return Err(detailed_error(
+            ErrorCode::InvalidParams,
+            "resolution must not be empty".to_string(),
+        ));
+    }
+    if params.request_id.trim().is_empty() {
+        return Err(detailed_error(
+            ErrorCode::InvalidParams,
+            "request_id must not be empty".to_string(),
+        ));
+    }
+    let state = ctx.state();
+    if !state.settings_snapshot().effective_orchestration_enabled() {
+        return Err(detailed_error(
+            ErrorCode::PolicyDenied,
+            "orchestration đang tắt (orchestration.enabled=false)".to_string(),
+        ));
+    }
+    let store = state.scheduler.store();
+    let now = SafeU64::new(u64::try_from(now_ms().max(0)).unwrap_or(0));
+    let gate = store
+        .get_orch_gate(&params.gate_id)
+        .map_err(|error| detailed_error(ErrorCode::Internal, error.to_string()))?
+        .ok_or_else(|| {
+            detailed_error(
+                ErrorCode::NotFound,
+                format!("gate {} not found", params.gate_id),
+            )
+        })?;
+    let run_id = gate.run_id;
+    let payload = json!({
+        "gate_id": params.gate_id.as_str(),
+        "resolution": resolution,
+    });
+    let outcome = store
+        .with_conn(|conn| {
+            let tx = conn.unchecked_transaction()?;
+            match with_receipt(
+                &tx,
+                "orch/gate.resolve",
+                &params.request_id,
+                &run_id,
+                &payload,
+                now,
+                |tx| commands::resolve_gate_tx(tx, &params.gate_id, &resolution, now),
+            ) {
+                Ok(receipt) => {
+                    tx.commit()?;
+                    Ok(Ok(receipt))
+                }
+                Err(error) => Ok(Err(error)),
+            }
+        })
+        .map_err(|error| detailed_error(ErrorCode::Internal, error.to_string()))?
+        .map_err(lifecycle_error)?;
+    if !outcome.replayed {
+        let _ = lifecycle::detect_stuck(store, &run_id, now);
+    }
+    flush_orch_updates(state).await;
+    to_value(OrchGateResolveResult {
+        gate: outcome.result,
     })
     .map_err(|_| RpcError::from_code(ErrorCode::Internal))
 }

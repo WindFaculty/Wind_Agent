@@ -1172,3 +1172,110 @@
 .orch-worker-actions {
   margin-top: var(--space-1);
 }
+
+/* "Cần bạn" inbox (PH15). */
+.attention-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+}
+.attention-head h3 {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+}
+.attention-toggle {
+  margin-block: var(--space-1);
+}
+.attention-toggle label {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-1);
+  font-size: var(--font-13);
+}
+.attention-toggle input {
+  width: auto;
+  margin-top: 2px;
+}
+.attention-hint {
+  font-size: var(--font-12);
+}
+.attention-conflict {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--space-2);
+  padding: var(--space-1);
+  margin-block: var(--space-1);
+  border: 1px solid var(--danger);
+  border-radius: var(--radius);
+}
+.attention-group {
+  margin-top: var(--space-2);
+}
+.attention-group h4 {
+  margin: var(--space-1) 0;
+  font-size: var(--font-13);
+}
+.attention-item {
+  display: grid;
+  gap: var(--space-1);
+  margin-block: var(--space-1);
+  padding: var(--space-2);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--panel-alt);
+}
+.attention-item-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-1);
+  font-size: var(--font-12);
+}
+.attention-question {
+  margin: 0;
+  font-weight: 600;
+}
+.attention-body {
+  margin: 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  font-size: var(--font-13);
+}
+.attention-options {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-1);
+}
+.attention-form {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+}
+.attention-form input {
+  flex: 1 1 auto;
+  min-width: 0;
+  padding: var(--space-1);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--panel);
+  color: var(--text);
+  font: inherit;
+}
+.attention-decisions {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+  display: grid;
+  gap: var(--space-2);
+}
+.attention-decision {
+  padding: var(--space-1) 0;
+  border-bottom: 1px solid var(--border);
+}
+.attention-decision .attention-body {
+  margin-block: var(--space-1);
+}
