@@ -265,6 +265,10 @@ pub(crate) struct WorkerExecutor {
     /// before the next turn.
     write_guard: StdMutex<Option<tokio::sync::OwnedRwLockWriteGuard<()>>>,
     exclusive_holder: StdMutex<Option<crate::actors::ExclusiveHolderGuard>>,
+    /// Debug-only test seam: simulates the PH10 wall-clock deadline while the
+    /// runner is waiting (e.g. WaitingApproval). Never fired in production.
+    #[cfg(debug_assertions)]
+    debug_timeout: tokio::sync::Notify,
 }
 
 impl WorkerExecutor {
@@ -290,7 +294,15 @@ impl WorkerExecutor {
             slot: StdMutex::new(Some(slot)),
             write_guard: StdMutex::new(None),
             exclusive_holder: StdMutex::new(exclusive_holder),
+            #[cfg(debug_assertions)]
+            debug_timeout: tokio::sync::Notify::new(),
         }
+    }
+
+    /// Debug-only seam: consume the simulated deadline at the next wait.
+    #[cfg(debug_assertions)]
+    fn trigger_debug_timeout(&self) {
+        self.debug_timeout.notify_one();
     }
 
     fn set_write_guard(&self, guard: tokio::sync::OwnedRwLockWriteGuard<()>) {
@@ -465,6 +477,17 @@ impl WorkerPool {
         dispatch_id: &OrchDispatchId,
     ) -> Option<Arc<WorkerExecutor>> {
         self.lock().executors.get(dispatch_id).cloned()
+    }
+
+    /// Debug-only seam for deterministic timeout tests: fires the simulated
+    /// wall-clock deadline of one live worker executor.
+    #[cfg(debug_assertions)]
+    pub(crate) fn debug_expire_timeout(&self, dispatch_id: &OrchDispatchId) -> bool {
+        let Some(executor) = self.lookup_dispatch(dispatch_id) else {
+            return false;
+        };
+        executor.trigger_debug_timeout();
+        true
     }
 
     /// Dispatches whose live executor is busy (`starting`, `running` or
@@ -3329,10 +3352,21 @@ async fn run_worker_inner(
             }
             let deadline_sleep = tokio::time::sleep_until(deadline);
             tokio::pin!(deadline_sleep);
+            #[cfg(debug_assertions)]
+            let debug_timeout = executor.debug_timeout.notified();
+            #[cfg(not(debug_assertions))]
+            let debug_timeout = std::future::pending::<()>();
+            tokio::pin!(debug_timeout);
             let item = tokio::select! {
                 biased;
                 () = executor.cancel.cancelled() => continue 'wait,
                 () = &mut deadline_sleep => {
+                    forced_failure = Some(format!(
+                        "timeout: per-run timeout {cap_timeout_secs}s exceeded"
+                    ));
+                    break 'worker;
+                }
+                () = &mut debug_timeout => {
                     forced_failure = Some(format!(
                         "timeout: per-run timeout {cap_timeout_secs}s exceeded"
                     ));

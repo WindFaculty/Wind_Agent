@@ -1603,8 +1603,10 @@ fn f11_8_timeout_while_waiting_cancels_the_approval() {
     ]);
     let (mut host, coord) = spawn_setup(&profile, repo.path(), json!({}));
     let mut settings = host.request("settings/get", json!({}))["result"]["settings"].clone();
-    // 3 s: enough headroom to reach the approval step under a loaded test run.
-    settings["background"] = json!({ "per_run_timeout_secs": 3 });
+    // A long wall-clock cap so the worker reaches the approval step regardless
+    // of host load; the debug seam below fires the deadline deterministically
+    // once the approval is pending (no production behavior change).
+    settings["background"] = json!({ "per_run_timeout_secs": 600 });
     let saved = host.request("settings/update", json!({ "settings": settings }));
     assert!(saved.get("error").is_none(), "{saved}");
     let (run_id, tasks) = plan_tasks(
@@ -1623,11 +1625,24 @@ fn f11_8_timeout_while_waiting_cancels_the_approval() {
     );
     let approval = wait_for_approval_message(&mut host, &run_id);
     let message_id = approval["id"].as_str().unwrap().to_string();
+    let dispatch_id =
+        host.request("orch/run.get", json!({ "run_id": run_id }))["result"]["dispatches"][0]["id"]
+            .as_str()
+            .expect("dispatch id")
+            .to_string();
     // Drain the coordinator wake turn caused by the approval mail before the
     // timeout fires; the later worker_done mail triggers a second wake turn
     // that coordinator_reply waits for before prompting.
     host.wait_for_turn_completed(&coord, Duration::from_secs(30));
     wait_approvals(&mut host, |list| list.len() == 1);
+
+    // Deterministic PH10 deadline: wait until the approval is pending, then
+    // fire the worker's wall-clock timeout through the debug-only seam.
+    let expired = host.request(
+        "debug/expire_worker_timeout",
+        json!({ "dispatch_id": dispatch_id }),
+    );
+    assert!(expired.get("error").is_none(), "{expired}");
 
     let detail = wait_run_terminal(&mut host, &run_id);
     let dispatch = &detail["dispatches"][0];
@@ -1637,7 +1652,7 @@ fn f11_8_timeout_while_waiting_cancels_the_approval() {
         dispatch["summary"]
             .as_str()
             .unwrap_or("")
-            .contains("timeout: per-run timeout 3s exceeded"),
+            .contains("timeout: per-run timeout 600s exceeded"),
         "{detail}"
     );
     assert!(

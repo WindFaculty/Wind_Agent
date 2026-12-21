@@ -122,6 +122,12 @@ pub(crate) fn router() -> (Router, Vec<String>) {
         IMPLICIT_CAPABILITY,
         |ctx, params| Box::pin(debug_orch_worker_token(ctx, params)),
     );
+    #[cfg(debug_assertions)]
+    router.register(
+        "debug/expire_worker_timeout",
+        IMPLICIT_CAPABILITY,
+        |ctx, params| Box::pin(expire_worker_timeout(ctx, params)),
+    );
 
     let capabilities = router.available_capabilities();
     debug_assert!(
@@ -261,6 +267,27 @@ async fn set_test_free_disk_bytes(_ctx: Arc<HostContext>, params: Value) -> Hand
     let params: SetFreeDiskParams = parse(params)?;
     crate::orchestration::limits::set_test_free_disk_bytes(params.bytes);
     Ok(serde_json::json!({}))
+}
+
+/// Debug-only seam for deterministic timeout tests: fires the simulated
+/// wall-clock deadline of a live worker executor (`debug/expire_worker_timeout`).
+#[cfg(debug_assertions)]
+async fn expire_worker_timeout(ctx: Arc<HostContext>, params: Value) -> HandlerResult {
+    #[derive(serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    struct ExpireParams {
+        dispatch_id: windagent_protocol::v3::OrchDispatchId,
+    }
+
+    let params: ExpireParams = parse(params)?;
+    let state = ctx.state();
+    if !state
+        .orchestration_workers
+        .debug_expire_timeout(&params.dispatch_id)
+    {
+        return Err(ErrorCode::NotFound);
+    }
+    Ok(serde_json::json!({ "triggered": true }))
 }
 
 /// Debug-only seam for U12/F12: returns the loopback bridge endpoint and the
