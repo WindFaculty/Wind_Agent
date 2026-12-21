@@ -152,6 +152,9 @@ pub(crate) fn start_dispatch_tx(
 
 /// Standalone wrapper around [`start_dispatch_tx`]; drops the raw worker token
 /// (callers that keep it in the host's token map use [`start_dispatch_issued`]).
+/// PH20's trigger/CI-fix run pipeline builds the dispatch inside its own
+/// transaction via [`start_dispatch_tx`], so only tests use this wrapper now.
+#[cfg(test)]
 pub(crate) fn start_dispatch(
     store: &SchedulerStore,
     task_id: &OrchTaskId,

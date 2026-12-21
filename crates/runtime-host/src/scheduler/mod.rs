@@ -15,6 +15,7 @@ pub mod cron;
 pub mod eval;
 pub mod executor;
 pub mod store;
+pub mod trigger;
 
 use std::{
     collections::HashMap,

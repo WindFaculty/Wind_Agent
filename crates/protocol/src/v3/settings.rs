@@ -722,6 +722,55 @@ const fn default_orch_min_free_disk_gb() -> SafeU64 {
     SafeU64::new(40)
 }
 
+fn default_webhook_bind() -> String {
+    "127.0.0.1".to_string()
+}
+
+const fn default_webhook_rate_limit() -> SafeU64 {
+    SafeU64::new(60)
+}
+
+const fn default_trigger_poll_interval_secs() -> SafeU64 {
+    SafeU64::new(60)
+}
+
+/// Global trigger controls (PH20 · TASK-ORCH-020). Trigger definitions live
+/// in the scheduler SQLite store; this settings block only holds the kill
+/// switch and global limits. Default off.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct TriggerSettings {
+    /// Kill switch for all triggers; scheduler cron/background runs are
+    /// unaffected.
+    #[serde(default)]
+    pub enabled: bool,
+    /// Loopback bind address for the local webhook listener: `127.0.0.1` or
+    /// `::1` only.
+    #[serde(default = "default_webhook_bind")]
+    pub webhook_bind: String,
+    /// Webhook listener port; 0 disables the listener.
+    #[serde(default = "default_zero_u64")]
+    pub webhook_port: SafeU64,
+    /// Accepted webhook deliveries per trigger per minute.
+    #[serde(default = "default_webhook_rate_limit")]
+    pub webhook_rate_limit_per_min: SafeU64,
+    /// Default GitHub poll interval when a trigger leaves its own interval 0.
+    #[serde(default = "default_trigger_poll_interval_secs")]
+    pub default_poll_interval_secs: SafeU64,
+}
+
+impl Default for TriggerSettings {
+    fn default() -> Self {
+        Self {
+            enabled: false,
+            webhook_bind: default_webhook_bind(),
+            webhook_port: SafeU64::new(0),
+            webhook_rate_limit_per_min: default_webhook_rate_limit(),
+            default_poll_interval_secs: default_trigger_poll_interval_secs(),
+        }
+    }
+}
+
 /// Orchestration core settings (DOC-AUTO-005 · DES-ORCH-004). Absent in
 /// `HostSettings` = defaults.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
@@ -751,6 +800,9 @@ pub struct OrchestrationSettings {
     /// coordinator vẫn được từ chối kèm lý do.
     #[serde(default = "default_coordinator_can_approve")]
     pub coordinator_can_approve: bool,
+    /// Trigger GitHub poll / webhook cục bộ (PH20); mặc định tắt.
+    #[serde(default)]
+    pub triggers: TriggerSettings,
 }
 
 fn default_coordinator_can_approve() -> bool {
@@ -766,6 +818,7 @@ impl Default for OrchestrationSettings {
             max_parallel_workers: default_orch_max_parallel_workers(),
             min_free_disk_gb: default_orch_min_free_disk_gb(),
             coordinator_can_approve: default_coordinator_can_approve(),
+            triggers: TriggerSettings::default(),
         }
     }
 }
@@ -1134,6 +1187,21 @@ impl HostSettings {
             |settings| settings.min_free_disk_gb.get(),
         )
     }
+
+    /// Trigger settings hiệu lực (mặc định tắt, bind loopback, port 0).
+    #[must_use]
+    pub fn effective_trigger_settings(&self) -> TriggerSettings {
+        self.orchestration
+            .as_ref()
+            .map(|settings| settings.triggers.clone())
+            .unwrap_or_default()
+    }
+
+    /// Both orchestration and the trigger kill switch must be enabled.
+    #[must_use]
+    pub fn effective_triggers_enabled(&self) -> bool {
+        self.effective_orchestration_enabled() && self.effective_trigger_settings().enabled
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
@@ -1325,6 +1393,7 @@ mod tests {
                 max_parallel_workers: SafeU64::new(4),
                 min_free_disk_gb: SafeU64::new(10),
                 coordinator_can_approve: true,
+                triggers: TriggerSettings::default(),
             })
         );
 

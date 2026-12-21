@@ -1212,6 +1212,8 @@ async fn settings_update(ctx: Arc<HostContext>, params: Value) -> Result<Value, 
     }
     // PH10: apply a new parallel cap / disk threshold right away.
     state.on_parallel_slot_freed();
+    // PH20: apply the trigger kill switch / webhook bind+port immediately.
+    state.triggers.reconfigure(state).await;
     to_value(SettingsUpdateResult {
         settings: params.settings,
     })

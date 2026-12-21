@@ -2516,6 +2516,10 @@
         "orch/gate.resolve",
         "orch/message.reply",
         "orch/message.list",
+        "orch/trigger.list",
+        "orch/trigger.upsert",
+        "orch/trigger.remove",
+        "orch/trigger.poll",
         "worktree/list",
         "worktree/cleanup_preview",
         "worktree/cleanup_apply"
@@ -5144,6 +5148,48 @@
         "conflicts"
       ],
       "type": "object"
+    },
+    "GithubPollConfig": {
+      "additionalProperties": false,
+      "properties": {
+        "branch": {
+          "description": "Optional branch filter for check failures (PRs match `base.ref`).",
+          "type": "string"
+        },
+        "events": {
+          "default": [],
+          "description": "Events to poll; must not be empty (validated at upsert).",
+          "items": {
+            "$ref": "#/$defs/GithubPollEvent"
+          },
+          "type": "array"
+        },
+        "mention_login": {
+          "description": "Login mentioned in comments; absent = resolve `gh api user`.",
+          "type": "string"
+        },
+        "poll_interval_secs": {
+          "$ref": "#/$defs/SafeU64",
+          "default": 0,
+          "description": "Poll interval; 0 = global default."
+        },
+        "repo": {
+          "description": "Repository slug `owner/name`.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "repo"
+      ],
+      "type": "object"
+    },
+    "GithubPollEvent": {
+      "enum": [
+        "pr_opened",
+        "check_failed",
+        "mention"
+      ],
+      "type": "string"
     },
     "Goal": {
       "additionalProperties": false,
@@ -7841,6 +7887,268 @@
       ],
       "type": "string"
     },
+    "OrchTrigger": {
+      "additionalProperties": false,
+      "properties": {
+        "allowed_actors": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "created_ms": {
+          "$ref": "#/$defs/SafeU64"
+        },
+        "enabled": {
+          "type": "boolean"
+        },
+        "github_poll": {
+          "$ref": "#/$defs/GithubPollConfig"
+        },
+        "has_secret": {
+          "default": false,
+          "type": "boolean"
+        },
+        "id": {
+          "$ref": "#/$defs/TriggerId"
+        },
+        "kind": {
+          "$ref": "#/$defs/TriggerKind"
+        },
+        "name": {
+          "type": "string"
+        },
+        "template": {
+          "$ref": "#/$defs/TriggerTemplate"
+        },
+        "updated_ms": {
+          "$ref": "#/$defs/SafeU64"
+        },
+        "webhook": {
+          "$ref": "#/$defs/WebhookConfig"
+        },
+        "workspace_id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "name",
+        "enabled",
+        "kind",
+        "workspace_id",
+        "template",
+        "allowed_actors",
+        "created_ms",
+        "updated_ms"
+      ],
+      "type": "object"
+    },
+    "OrchTriggerInput": {
+      "additionalProperties": false,
+      "properties": {
+        "allowed_actors": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "enabled": {
+          "default": true,
+          "type": "boolean"
+        },
+        "github_poll": {
+          "$ref": "#/$defs/GithubPollConfig"
+        },
+        "id": {
+          "$ref": "#/$defs/TriggerId"
+        },
+        "kind": {
+          "$ref": "#/$defs/TriggerKind"
+        },
+        "name": {
+          "type": "string"
+        },
+        "template": {
+          "$ref": "#/$defs/TriggerTemplate"
+        },
+        "webhook": {
+          "$ref": "#/$defs/WebhookConfig"
+        },
+        "workspace_id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "name",
+        "kind",
+        "workspace_id",
+        "template",
+        "allowed_actors"
+      ],
+      "type": "object"
+    },
+    "OrchTriggerListParams": {
+      "additionalProperties": false,
+      "type": "object"
+    },
+    "OrchTriggerListResult": {
+      "additionalProperties": false,
+      "properties": {
+        "states": {
+          "items": {
+            "$ref": "#/$defs/OrchTriggerState"
+          },
+          "type": "array"
+        },
+        "triggers": {
+          "items": {
+            "$ref": "#/$defs/OrchTrigger"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "triggers",
+        "states"
+      ],
+      "type": "object"
+    },
+    "OrchTriggerPollParams": {
+      "additionalProperties": false,
+      "properties": {
+        "trigger_id": {
+          "$ref": "#/$defs/TriggerId"
+        }
+      },
+      "required": [
+        "trigger_id"
+      ],
+      "type": "object"
+    },
+    "OrchTriggerPollResult": {
+      "additionalProperties": false,
+      "properties": {
+        "error": {
+          "type": "string"
+        },
+        "events": {
+          "default": 0,
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "runs_created": {
+          "default": 0,
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "status": {
+          "description": "`polled`, `not_modified`, `disabled`, or `error`.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "status"
+      ],
+      "type": "object"
+    },
+    "OrchTriggerRemoveParams": {
+      "additionalProperties": false,
+      "properties": {
+        "trigger_id": {
+          "$ref": "#/$defs/TriggerId"
+        }
+      },
+      "required": [
+        "trigger_id"
+      ],
+      "type": "object"
+    },
+    "OrchTriggerRemoveResult": {
+      "additionalProperties": false,
+      "properties": {
+        "removed": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "removed"
+      ],
+      "type": "object"
+    },
+    "OrchTriggerState": {
+      "additionalProperties": false,
+      "properties": {
+        "auth_required": {
+          "default": false,
+          "type": "boolean"
+        },
+        "backoff_until_ms": {
+          "$ref": "#/$defs/SafeU64"
+        },
+        "consecutive_failures": {
+          "default": 0,
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "cursor": {
+          "type": "string"
+        },
+        "etag": {
+          "type": "string"
+        },
+        "last_error": {
+          "type": "string"
+        },
+        "last_poll_at_ms": {
+          "$ref": "#/$defs/SafeU64"
+        },
+        "next_poll_at_ms": {
+          "$ref": "#/$defs/SafeU64"
+        },
+        "trigger_id": {
+          "$ref": "#/$defs/TriggerId"
+        }
+      },
+      "required": [
+        "trigger_id"
+      ],
+      "type": "object"
+    },
+    "OrchTriggerUpsertParams": {
+      "additionalProperties": false,
+      "properties": {
+        "trigger": {
+          "$ref": "#/$defs/OrchTriggerInput"
+        },
+        "webhook_secret": {
+          "description": "Write-only webhook secret (16..=256 printable ASCII); stored in the\ncredential store, never persisted in SQLite/settings or returned.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "trigger"
+      ],
+      "type": "object"
+    },
+    "OrchTriggerUpsertResult": {
+      "additionalProperties": false,
+      "properties": {
+        "state": {
+          "$ref": "#/$defs/OrchTriggerState"
+        },
+        "trigger": {
+          "$ref": "#/$defs/OrchTrigger"
+        }
+      },
+      "required": [
+        "trigger"
+      ],
+      "type": "object"
+    },
     "OrchUpdateNotification": {
       "additionalProperties": false,
       "description": "Host-to-UI notification: an orchestration run changed (DOC-AUTO-004 PH02).",
@@ -8032,6 +8340,17 @@
           "$ref": "#/$defs/SafeU64",
           "default": 40,
           "description": "Dung lượng trống tối thiểu (GB) trước khi cấp slot cho worker; 0 = tắt\nkiểm đĩa (mặc định 40)."
+        },
+        "triggers": {
+          "$ref": "#/$defs/TriggerSettings",
+          "default": {
+            "default_poll_interval_secs": 60,
+            "enabled": false,
+            "webhook_bind": "127.0.0.1",
+            "webhook_port": 0,
+            "webhook_rate_limit_per_min": 60
+          },
+          "description": "Trigger GitHub poll / webhook cục bộ (PH20); mặc định tắt."
         }
       },
       "type": "object"
@@ -12020,6 +12339,90 @@
       ],
       "type": "string"
     },
+    "TriggerId": {
+      "description": "Trigger id slug: `[a-z0-9][a-z0-9_-]{0,47}`.",
+      "type": "string"
+    },
+    "TriggerKind": {
+      "enum": [
+        "github_poll",
+        "webhook"
+      ],
+      "type": "string"
+    },
+    "TriggerSettings": {
+      "additionalProperties": false,
+      "description": "Global trigger controls (PH20 · TASK-ORCH-020). Trigger definitions live\nin the scheduler SQLite store; this settings block only holds the kill\nswitch and global limits. Default off.",
+      "properties": {
+        "default_poll_interval_secs": {
+          "$ref": "#/$defs/SafeU64",
+          "default": 60,
+          "description": "Default GitHub poll interval when a trigger leaves its own interval 0."
+        },
+        "enabled": {
+          "default": false,
+          "description": "Kill switch for all triggers; scheduler cron/background runs are\nunaffected.",
+          "type": "boolean"
+        },
+        "webhook_bind": {
+          "default": "127.0.0.1",
+          "description": "Loopback bind address for the local webhook listener: `127.0.0.1` or\n`::1` only.",
+          "type": "string"
+        },
+        "webhook_port": {
+          "$ref": "#/$defs/SafeU64",
+          "default": 0,
+          "description": "Webhook listener port; 0 disables the listener."
+        },
+        "webhook_rate_limit_per_min": {
+          "$ref": "#/$defs/SafeU64",
+          "default": 60,
+          "description": "Accepted webhook deliveries per trigger per minute."
+        }
+      },
+      "type": "object"
+    },
+    "TriggerTemplate": {
+      "additionalProperties": false,
+      "properties": {
+        "agent": {
+          "default": "internal",
+          "description": "Only `\"internal\"` is supported until PH13 lands.",
+          "type": "string"
+        },
+        "cooldown_secs": {
+          "$ref": "#/$defs/SafeU64",
+          "default": 30
+        },
+        "isolation": {
+          "$ref": "#/$defs/OrchIsolation",
+          "default": "worktree"
+        },
+        "max_runs_per_hour": {
+          "$ref": "#/$defs/SafeU64",
+          "default": 10
+        },
+        "model_ref": {
+          "$ref": "#/$defs/ModelRef"
+        },
+        "objective_template": {
+          "type": "string"
+        },
+        "task_spec_template": {
+          "description": "Must contain `{untrusted_content}`; event content is wrapped there.",
+          "type": "string"
+        },
+        "task_title_template": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "objective_template",
+        "task_title_template",
+        "task_spec_template"
+      ],
+      "type": "object"
+    },
     "TurnState": {
       "enum": [
         "queued",
@@ -14023,6 +14426,24 @@
         "backends",
         "max_results"
       ],
+      "type": "object"
+    },
+    "WebhookConfig": {
+      "additionalProperties": false,
+      "properties": {
+        "event_filter": {
+          "default": [],
+          "description": "GitHub event keys such as `pull_request.opened`; empty = all supported.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "mention_login": {
+          "description": "Login mentioned in comments; absent = any `@login` mention counts.",
+          "type": "string"
+        }
+      },
       "type": "object"
     },
     "WorkspaceCloseParams": {

@@ -233,6 +233,13 @@ async fn pump_run_mailbox(state: &Arc<HostState>, run_id: &OrchRunId) -> Result<
         .get_orch_run(run_id)
         .map_err(store_msg)?
         .ok_or_else(|| format!("not_found: run {run_id} not found"))?;
+    // Trigger-origin Runs (PH20) never wake a coordinator LLM turn; their
+    // worker mail stays readable through the read RPCs / manager.
+    if crate::scheduler::trigger::store::store_is_trigger_run(store, run.id.as_str())
+        .unwrap_or(false)
+    {
+        return Ok(());
+    }
     let mailbox = run_mailbox(&run.id);
     let coordinator_id = run.coordinator_session_id.clone();
     if state.orchestration_wake.is_in_flight(&coordinator_id) {

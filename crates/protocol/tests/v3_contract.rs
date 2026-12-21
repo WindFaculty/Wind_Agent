@@ -1221,6 +1221,7 @@ fn m3a_host_settings_defaults_round_trip_and_backward_compat() {
             max_parallel_workers: SafeU64::new(6),
             min_free_disk_gb: SafeU64::new(40),
             coordinator_can_approve: true,
+            triggers: TriggerSettings::default(),
         }),
         git_ai: Some(GitAiSettings {
             enabled: true,
@@ -2119,6 +2120,85 @@ fn orch_protocol_types_round_trip_and_reject_unknown_fields() {
         messages: vec![message.clone()],
     });
 
+    // Trigger DTOs (PH20).
+    let trigger_id = TriggerId::from("gh-ci");
+    let trigger_template = TriggerTemplate {
+        objective_template: "Xử lý {event_type} {repo}".to_string(),
+        task_title_template: "Trigger {event_id}".to_string(),
+        task_spec_template: "Làm:\n{untrusted_content}".to_string(),
+        ..TriggerTemplate::default()
+    };
+    let trigger = OrchTrigger {
+        id: trigger_id.clone(),
+        name: "GitHub CI".to_string(),
+        enabled: true,
+        kind: TriggerKind::GithubPoll,
+        workspace_id: WorkspaceId::from("ws_1"),
+        github_poll: Some(GithubPollConfig {
+            repo: "owner/repo".to_string(),
+            events: vec![GithubPollEvent::CheckFailed],
+            branch: Some("main".to_string()),
+            poll_interval_secs: SafeU64::new(60),
+            mention_login: None,
+        }),
+        webhook: None,
+        template: trigger_template.clone(),
+        allowed_actors: vec!["alice".to_string()],
+        has_secret: false,
+        created_ms: SafeU64::new(1_000),
+        updated_ms: SafeU64::new(1_000),
+    };
+    round_trip_strict(&OrchTriggerListParams {});
+    round_trip_strict(&OrchTriggerListResult {
+        triggers: vec![trigger.clone()],
+        states: vec![OrchTriggerState {
+            trigger_id: trigger_id.clone(),
+            etag: Some("\"e1\"".to_string()),
+            cursor: None,
+            last_poll_at_ms: Some(SafeU64::new(1_000)),
+            next_poll_at_ms: Some(SafeU64::new(2_000)),
+            backoff_until_ms: None,
+            consecutive_failures: 0,
+            last_error: None,
+            auth_required: false,
+        }],
+    });
+    round_trip_strict(&OrchTriggerUpsertParams {
+        trigger: OrchTriggerInput {
+            id: Some(trigger_id.clone()),
+            name: "GitHub CI".to_string(),
+            enabled: true,
+            kind: TriggerKind::GithubPoll,
+            workspace_id: WorkspaceId::from("ws_1"),
+            github_poll: Some(GithubPollConfig {
+                repo: "owner/repo".to_string(),
+                events: vec![GithubPollEvent::CheckFailed],
+                branch: None,
+                poll_interval_secs: SafeU64::new(0),
+                mention_login: None,
+            }),
+            webhook: None,
+            template: trigger_template,
+            allowed_actors: vec!["alice".to_string()],
+        },
+        webhook_secret: Some("0123456789abcdef".to_string()),
+    });
+    round_trip_strict(&OrchTriggerUpsertResult {
+        trigger,
+        state: None,
+    });
+    round_trip_strict(&OrchTriggerRemoveParams {
+        trigger_id: trigger_id.clone(),
+    });
+    round_trip_strict(&OrchTriggerRemoveResult { removed: true });
+    round_trip_strict(&OrchTriggerPollParams { trigger_id });
+    round_trip_strict(&OrchTriggerPollResult {
+        status: "polled".to_string(),
+        events: 1,
+        runs_created: 1,
+        error: None,
+    });
+
     // Optional params: absent is fine, null is not.
     assert!(serde_json::from_value::<OrchTaskListParams>(json!({ "run_id": "run_1" })).is_ok());
     assert!(
@@ -2276,6 +2356,23 @@ fn orch_methods_and_schema_definitions_are_registered() {
         "OrchMessageReplyResult",
         "OrchMessageListParams",
         "OrchMessageListResult",
+        "TriggerId",
+        "TriggerKind",
+        "GithubPollEvent",
+        "GithubPollConfig",
+        "WebhookConfig",
+        "TriggerTemplate",
+        "OrchTrigger",
+        "OrchTriggerInput",
+        "OrchTriggerState",
+        "OrchTriggerListParams",
+        "OrchTriggerListResult",
+        "OrchTriggerUpsertParams",
+        "OrchTriggerUpsertResult",
+        "OrchTriggerRemoveParams",
+        "OrchTriggerRemoveResult",
+        "OrchTriggerPollParams",
+        "OrchTriggerPollResult",
         "OrchChange",
         "OrchUpdateNotification",
     ] {
@@ -2297,6 +2394,10 @@ fn orch_methods_and_schema_definitions_are_registered() {
         (ClientMethod::OrchGateResolve, ORCH_GATE_RESOLVE),
         (ClientMethod::OrchMessageReply, ORCH_MESSAGE_REPLY),
         (ClientMethod::OrchMessageList, ORCH_MESSAGE_LIST),
+        (ClientMethod::OrchTriggerList, ORCH_TRIGGER_LIST),
+        (ClientMethod::OrchTriggerUpsert, ORCH_TRIGGER_UPSERT),
+        (ClientMethod::OrchTriggerRemove, ORCH_TRIGGER_REMOVE),
+        (ClientMethod::OrchTriggerPoll, ORCH_TRIGGER_POLL),
     ] {
         assert_eq!(method.as_str(), name);
         assert_eq!(method.capability(), "orch");

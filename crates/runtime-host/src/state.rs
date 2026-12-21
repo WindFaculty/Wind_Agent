@@ -409,6 +409,8 @@ pub struct HostState {
     /// Host-side Git coordination: per-root mutation locks and last commit
     /// failure cache for Fix with AI (PH19).
     pub git: Arc<crate::git::GitService>,
+    /// GitHub poll loop and local loopback webhook listener (PH20).
+    pub triggers: Arc<crate::scheduler::trigger::TriggerService>,
     /// Serializes the global parallel-slot arbiter (PH10).
     pub(crate) schedule_lock: tokio::sync::Mutex<()>,
     /// True while a parallel pump task is scheduled/running (coalesces events).
@@ -709,6 +711,7 @@ impl HostState {
             orchestration_workers: Arc::new(crate::orchestration::workers::WorkerPool::new()),
             orchestration_wake: Arc::new(crate::orchestration::wake::OrchestrationWake::new()),
             git: Arc::new(crate::git::GitService::new()),
+            triggers: Arc::new(crate::scheduler::trigger::TriggerService::new()),
             schedule_lock: tokio::sync::Mutex::new(()),
             parallel_pump_queued: AtomicBool::new(false),
             orchestration_tokens: Arc::new(crate::orchestration::tokens::OrchTokens::new()),
@@ -753,6 +756,8 @@ impl HostState {
         // PH09: attach the event-driven orchestration wake pump and start the
         // restart reconciliation task (waits for journal recovery first).
         state.orchestration_wake.attach(Arc::downgrade(&state));
+        // PH20: GitHub poll loop + local loopback webhook listener.
+        state.triggers.start(Arc::clone(&state));
         // PH10: a freed parallel slot (bound SlotGuard dropped) wakes the
         // global pump to refill the shared cap.
         let slot_state = Arc::downgrade(&state);
@@ -1829,6 +1834,7 @@ impl HostState {
         self.log.log("shutdown_started", json!({}));
         self.shutdown.cancel();
         self.orchestration_tokens.clear();
+        self.triggers.stop().await;
         self.assistant.stop(None).await;
         self.loopback.shutdown_all();
         let sessions: Vec<Arc<SessionActor>> = self
@@ -2145,6 +2151,19 @@ pub fn validate_settings(settings: &HostSettings) -> Result<(), String> {
         .is_some_and(|layout| layout.len() > UI_LAYOUT_LIMIT_BYTES)
     {
         return Err(format!("ui_layout vượt quá {UI_LAYOUT_LIMIT_BYTES} byte"));
+    }
+    if let Some(orchestration) = &settings.orchestration {
+        let triggers = &orchestration.triggers;
+        crate::scheduler::trigger::webhook::parse_webhook_bind(&triggers.webhook_bind)?;
+        if triggers.webhook_port.get() > 65535 {
+            return Err("webhook_port phải từ 0 đến 65535".to_string());
+        }
+        if !(1..=600).contains(&triggers.webhook_rate_limit_per_min.get()) {
+            return Err("webhook_rate_limit_per_min phải từ 1 đến 600".to_string());
+        }
+        if !(1..=3600).contains(&triggers.default_poll_interval_secs.get()) {
+            return Err("default_poll_interval_secs phải từ 1 đến 3600".to_string());
+        }
     }
     if let Some(git_ai) = &settings.git_ai {
         const GIT_AI_TEMPLATE_LIMIT_BYTES: usize = 16 * 1024;

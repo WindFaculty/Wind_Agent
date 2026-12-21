@@ -196,6 +196,14 @@ import type {
   OrchRunListResult,
   OrchTaskListParams,
   OrchTaskListResult,
+  OrchTriggerListParams,
+  OrchTriggerListResult,
+  OrchTriggerPollParams,
+  OrchTriggerPollResult,
+  OrchTriggerRemoveParams,
+  OrchTriggerRemoveResult,
+  OrchTriggerUpsertParams,
+  OrchTriggerUpsertResult,
   OrchUpdateNotification,
   OrchWorkerAbandonParams,
   OrchWorkerAbandonResult,
@@ -718,6 +726,10 @@ export interface MethodTypes {
   "orch/gate.resolve": { params: OrchGateResolveParams; result: OrchGateResolveResult };
   "orch/message.reply": { params: OrchMessageReplyParams; result: OrchMessageReplyResult };
   "orch/message.list": { params: OrchMessageListParams; result: OrchMessageListResult };
+  "orch/trigger.list": { params: OrchTriggerListParams; result: OrchTriggerListResult };
+  "orch/trigger.upsert": { params: OrchTriggerUpsertParams; result: OrchTriggerUpsertResult };
+  "orch/trigger.remove": { params: OrchTriggerRemoveParams; result: OrchTriggerRemoveResult };
+  "orch/trigger.poll": { params: OrchTriggerPollParams; result: OrchTriggerPollResult };
   "worktree/list": { params: WorktreeListParams; result: WorktreeListResult };
   "worktree/cleanup_preview": {
     params: WorktreeCleanupPreviewParams;

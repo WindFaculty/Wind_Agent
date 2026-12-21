@@ -32,6 +32,7 @@ pub mod review;
 pub mod session;
 pub mod settings;
 pub mod skills;
+pub mod trigger;
 pub mod usage;
 pub mod vm;
 pub mod workspace;
@@ -64,6 +65,7 @@ pub use review::*;
 pub use session::*;
 pub use settings::*;
 pub use skills::*;
+pub use trigger::*;
 pub use usage::*;
 pub use vm::*;
 pub use workspace::*;
@@ -459,6 +461,14 @@ pub enum ClientMethod {
     OrchMessageReply,
     #[serde(rename = "orch/message.list")]
     OrchMessageList,
+    #[serde(rename = "orch/trigger.list")]
+    OrchTriggerList,
+    #[serde(rename = "orch/trigger.upsert")]
+    OrchTriggerUpsert,
+    #[serde(rename = "orch/trigger.remove")]
+    OrchTriggerRemove,
+    #[serde(rename = "orch/trigger.poll")]
+    OrchTriggerPoll,
     #[serde(rename = "worktree/list")]
     WorktreeList,
     #[serde(rename = "worktree/cleanup_preview")]
@@ -666,6 +676,10 @@ impl ClientMethod {
             Self::OrchGateResolve => ORCH_GATE_RESOLVE,
             Self::OrchMessageReply => ORCH_MESSAGE_REPLY,
             Self::OrchMessageList => ORCH_MESSAGE_LIST,
+            Self::OrchTriggerList => ORCH_TRIGGER_LIST,
+            Self::OrchTriggerUpsert => ORCH_TRIGGER_UPSERT,
+            Self::OrchTriggerRemove => ORCH_TRIGGER_REMOVE,
+            Self::OrchTriggerPoll => ORCH_TRIGGER_POLL,
         }
     }
 
@@ -819,7 +833,11 @@ pub const fn capability_for(method: ClientMethod) -> &'static str {
         | ClientMethod::OrchWorkerRetry
         | ClientMethod::OrchGateResolve
         | ClientMethod::OrchMessageReply
-        | ClientMethod::OrchMessageList => "orch",
+        | ClientMethod::OrchMessageList
+        | ClientMethod::OrchTriggerList
+        | ClientMethod::OrchTriggerUpsert
+        | ClientMethod::OrchTriggerRemove
+        | ClientMethod::OrchTriggerPoll => "orch",
         ClientMethod::AcpRegistry | ClientMethod::AcpAgentsList | ClientMethod::AcpAgentsProbe => {
             "acp"
         }
@@ -1078,6 +1096,10 @@ mod tests {
             ClientMethod::OrchGateResolve,
             ClientMethod::OrchMessageReply,
             ClientMethod::OrchMessageList,
+            ClientMethod::OrchTriggerList,
+            ClientMethod::OrchTriggerUpsert,
+            ClientMethod::OrchTriggerRemove,
+            ClientMethod::OrchTriggerPoll,
         ];
         let mut names = std::collections::HashSet::new();
         for method in methods {
@@ -1094,6 +1116,6 @@ mod tests {
                 method.as_str()
             );
         }
-        assert_eq!(names.len(), 195);
+        assert_eq!(names.len(), 199);
     }
 }

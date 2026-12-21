@@ -23,6 +23,8 @@ import type {
   OrchMessage,
   OrchRun,
   OrchTask,
+  OrchTrigger,
+  OrchTriggerState,
   ProviderInfo,
   ReviewConflict,
   ReviewNote,
@@ -191,6 +193,8 @@ interface MockState {
   orchDispatches: Map<string, OrchDispatch>;
   orchGates: Map<string, OrchGate>;
   orchMessages: Map<string, OrchMessage>;
+  orchTriggers: Map<string, OrchTrigger>;
+  orchTriggerStates: Map<string, OrchTriggerState>;
   orchApprovals: ApprovalEntry[];
   orchCounter: number;
   subscribers: Set<(update: UpdateEnvelope) => void>;
@@ -1919,6 +1923,8 @@ export function createMockHost(): HostClient {
     apiCalls: buildMockApiCalls(Date.now()),
     pulledModels: [],
     orchRuns: new Map(),
+    orchTriggers: new Map(),
+    orchTriggerStates: new Map(),
     orchTasks: new Map(),
     orchDispatches: new Map(),
     orchGates: new Map(),
@@ -2551,6 +2557,75 @@ export function createMockHost(): HostClient {
           )
           .map((message) => structuredClone(message)),
       };
+    },
+    "orch/trigger.list": () => ({
+      triggers: [...state.orchTriggers.values()]
+        .sort((left, right) => left.created_ms - right.created_ms)
+        .map((trigger) => structuredClone(trigger)),
+      states: [...state.orchTriggers.keys()]
+        .sort()
+        .map((id) =>
+          structuredClone(
+            state.orchTriggerStates.get(id) ?? {
+              trigger_id: id,
+              consecutive_failures: 0,
+              auth_required: false,
+            },
+          ),
+        ),
+    }),
+    "orch/trigger.upsert": ({ trigger, webhook_secret }) => {
+      const now = Date.now();
+      const id = trigger.id ?? `trg_mock_${state.orchTriggers.size + 1}`;
+      const existing = state.orchTriggers.get(id);
+      const hasSecret =
+        trigger.kind === "webhook"
+          ? webhook_secret !== undefined || existing?.has_secret === true
+          : false;
+      if (trigger.kind === "webhook" && !hasSecret) {
+        throw mockError("Trigger webhook cần webhook_secret", {
+          code: "invalid_params",
+        });
+      }
+      const saved: OrchTrigger = {
+        ...structuredClone(trigger),
+        id,
+        enabled: trigger.enabled ?? true,
+        has_secret: hasSecret,
+        created_ms: existing?.created_ms ?? now,
+        updated_ms: now,
+      };
+      state.orchTriggers.set(id, saved);
+      const previous = state.orchTriggerStates.get(id);
+      const nextState: OrchTriggerState = {
+        trigger_id: id,
+        etag: previous?.etag,
+        cursor: previous?.cursor,
+        last_poll_at_ms: previous?.last_poll_at_ms,
+        next_poll_at_ms: now,
+        consecutive_failures: 0,
+        auth_required: false,
+      };
+      state.orchTriggerStates.set(id, nextState);
+      return { trigger: structuredClone(saved), state: structuredClone(nextState) };
+    },
+    "orch/trigger.remove": ({ trigger_id }) => {
+      const removed = state.orchTriggers.delete(trigger_id);
+      state.orchTriggerStates.delete(trigger_id);
+      return { removed };
+    },
+    "orch/trigger.poll": ({ trigger_id }) => {
+      if (!state.orchTriggers.has(trigger_id)) {
+        throw mockError("Không tìm thấy trigger", { code: "not_found" });
+      }
+      const current = state.orchTriggerStates.get(trigger_id);
+      state.orchTriggerStates.set(trigger_id, {
+        ...(current ?? { trigger_id, consecutive_failures: 0, auth_required: false }),
+        trigger_id,
+        last_poll_at_ms: Date.now(),
+        next_poll_at_ms: Date.now() + 60_000,
+      });
+      return { status: "not_modified", events: 0, runs_created: 0 };
     },
 
     "worktree/list": () => ({

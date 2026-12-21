@@ -13,10 +13,12 @@ use std::sync::Arc;
 use serde_json::{Value, json};
 use windagent_protocol::v3::{
     ErrorCode, ORCH_GATE_RESOLVE, ORCH_MESSAGE_LIST, ORCH_MESSAGE_REPLY, ORCH_RUN_GET,
-    ORCH_RUN_LIST, ORCH_TASK_LIST, ORCH_WORKER_ABANDON, ORCH_WORKER_RETRY, ORCH_WORKER_STOP,
+    ORCH_RUN_LIST, ORCH_TASK_LIST, ORCH_TRIGGER_LIST, ORCH_TRIGGER_POLL, ORCH_TRIGGER_REMOVE,
+    ORCH_TRIGGER_UPSERT, ORCH_WORKER_ABANDON, ORCH_WORKER_RETRY, ORCH_WORKER_STOP,
     OrchGateResolveParams, OrchGateResolveResult, OrchMessageListParams, OrchMessageListResult,
     OrchMessageReplyParams, OrchMessageReplyResult, OrchRunGetParams, OrchRunGetResult,
     OrchRunListParams, OrchRunListResult, OrchTaskListParams, OrchTaskListResult,
+    OrchTriggerListParams, OrchTriggerPollParams, OrchTriggerRemoveParams, OrchTriggerUpsertParams,
     OrchWorkerAbandonParams, OrchWorkerAbandonResult, OrchWorkerRetryParams, OrchWorkerRetryResult,
     OrchWorkerStopParams, OrchWorkerStopResult, RpcError, SafeU64,
 };
@@ -50,6 +52,10 @@ pub(crate) fn register(router: &mut Router) {
     router.register_detailed(ORCH_GATE_RESOLVE, "orch", gate_resolve);
     router.register_detailed(ORCH_WORKER_ABANDON, "orch", worker_abandon);
     router.register_detailed(ORCH_MESSAGE_REPLY, "orch", message_reply);
+    router.register_detailed(ORCH_TRIGGER_LIST, "orch", trigger_list);
+    router.register_detailed(ORCH_TRIGGER_UPSERT, "orch", trigger_upsert);
+    router.register_detailed(ORCH_TRIGGER_REMOVE, "orch", trigger_remove);
+    router.register_detailed(ORCH_TRIGGER_POLL, "orch", trigger_poll);
 }
 
 /// `orch/message.reply { message_id, body, request_id, decision? }`: the
@@ -405,6 +411,79 @@ async fn message_list(ctx: Arc<HostContext>, params: Value) -> HandlerResult {
     to_value(OrchMessageListResult { messages })
 }
 
+fn trigger_list(ctx: Arc<HostContext>, params: Value) -> DetailedFuture {
+    Box::pin(async move {
+        let _: OrchTriggerListParams =
+            parse(params).map_err(|code| detailed_error(code, "invalid trigger list params"))?;
+        let state = ctx.state();
+        let result = crate::scheduler::trigger::list(state).map_err(trigger_error)?;
+        to_value(result).map_err(trigger_value_error)
+    })
+}
+
+fn trigger_upsert(ctx: Arc<HostContext>, params: Value) -> DetailedFuture {
+    Box::pin(async move {
+        let params: OrchTriggerUpsertParams =
+            parse(params).map_err(|code| detailed_error(code, "invalid trigger upsert params"))?;
+        let state = ctx.state();
+        let result = crate::scheduler::trigger::upsert(state, params)
+            .await
+            .map_err(trigger_error)?;
+        to_value(result).map_err(trigger_value_error)
+    })
+}
+
+fn trigger_remove(ctx: Arc<HostContext>, params: Value) -> DetailedFuture {
+    Box::pin(async move {
+        let params: OrchTriggerRemoveParams =
+            parse(params).map_err(|code| detailed_error(code, "invalid trigger remove params"))?;
+        let state = ctx.state();
+        let result =
+            crate::scheduler::trigger::remove(state, &params.trigger_id).map_err(trigger_error)?;
+        to_value(result).map_err(trigger_value_error)
+    })
+}
+
+fn trigger_poll(ctx: Arc<HostContext>, params: Value) -> DetailedFuture {
+    Box::pin(async move {
+        let params: OrchTriggerPollParams =
+            parse(params).map_err(|code| detailed_error(code, "invalid trigger poll params"))?;
+        let state = ctx.state();
+        if !state.settings_snapshot().effective_triggers_enabled() {
+            return Err(detailed_error(
+                ErrorCode::PolicyDenied,
+                "triggers đang tắt (orchestration.triggers.enabled=false)",
+            ));
+        }
+        let result = crate::scheduler::trigger::poll(state, &params.trigger_id)
+            .await
+            .map_err(trigger_error)?;
+        to_value(result).map_err(trigger_value_error)
+    })
+}
+
+fn trigger_value_error(code: ErrorCode) -> RpcError {
+    let message = code.as_str().to_string();
+    detailed_error(code, message)
+}
+
+fn trigger_error(error: String) -> RpcError {
+    let (code_name, message) = match error.split_once(": ") {
+        Some((code, message)) => (code, message.to_string()),
+        None => ("internal", error),
+    };
+    let code = match code_name {
+        "invalid_params" => ErrorCode::InvalidParams,
+        "not_found" => ErrorCode::NotFound,
+        "policy_denied" => ErrorCode::PolicyDenied,
+        "lifecycle_conflict" => ErrorCode::LifecycleConflict,
+        "request_conflict" => ErrorCode::RequestConflict,
+        "stale_dispatch" => ErrorCode::StaleDispatch,
+        _ => ErrorCode::Internal,
+    };
+    detailed_error(code, message)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -419,7 +498,7 @@ mod tests {
             .filter(|(_, entry)| entry.capability == "orch")
             .map(|(method, _)| *method)
             .collect();
-        assert_eq!(registered.len(), 9);
+        assert_eq!(registered.len(), 13);
         for method in [
             ORCH_RUN_LIST,
             ORCH_RUN_GET,
@@ -430,6 +509,10 @@ mod tests {
             ORCH_GATE_RESOLVE,
             ORCH_MESSAGE_REPLY,
             ORCH_MESSAGE_LIST,
+            ORCH_TRIGGER_LIST,
+            ORCH_TRIGGER_UPSERT,
+            ORCH_TRIGGER_REMOVE,
+            ORCH_TRIGGER_POLL,
         ] {
             assert!(registered.contains(&method), "{method} missing");
         }

@@ -436,6 +436,10 @@ export type ClientMethod =
   | "orch/gate.resolve"
   | "orch/message.reply"
   | "orch/message.list"
+  | "orch/trigger.list"
+  | "orch/trigger.upsert"
+  | "orch/trigger.remove"
+  | "orch/trigger.poll"
   | "worktree/list"
   | "worktree/cleanup_preview"
   | "worktree/cleanup_apply";
@@ -675,6 +679,11 @@ export type GitOperationKind = "merge" | "rebase" | "cherry_pick" | "revert" | "
  * via the `definition` "GitPushMode".
  */
 export type GitPushMode = "normal" | "force_with_lease";
+/**
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "GithubPollEvent".
+ */
+export type GithubPollEvent = "pr_opened" | "check_failed" | "mention";
 /**
  * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
  * via the `definition` "HealthState".
@@ -918,6 +927,18 @@ export type OrchMessageKind =
  * via the `definition` "OrchGateState".
  */
 export type OrchGateState = "pending" | "resolved" | "timeout";
+/**
+ * Trigger id slug: `[a-z0-9][a-z0-9_-]{0,47}`.
+ *
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "TriggerId".
+ */
+export type TriggerId = string;
+/**
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "TriggerKind".
+ */
+export type TriggerKind = "github_poll" | "webhook";
 /**
  * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
  * via the `definition` "PermissionDecision".
@@ -3562,6 +3583,32 @@ export interface GitStatusResult {
 }
 /**
  * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "GithubPollConfig".
+ */
+export interface GithubPollConfig {
+  /**
+   * Optional branch filter for check failures (PRs match `base.ref`).
+   */
+  branch?: string;
+  /**
+   * Events to poll; must not be empty (validated at upsert).
+   */
+  events?: GithubPollEvent[];
+  /**
+   * Login mentioned in comments; absent = resolve `gh api user`.
+   */
+  mention_login?: string;
+  /**
+   * Poll interval; 0 = global default.
+   */
+  poll_interval_secs?: number;
+  /**
+   * Repository slug `owner/name`.
+   */
+  repo: string;
+}
+/**
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
  * via the `definition` "GpuInfo".
  */
 export interface GpuInfo {
@@ -3862,6 +3909,34 @@ export interface OrchestrationSettings {
    * kiểm đĩa (mặc định 40).
    */
   min_free_disk_gb?: number;
+  triggers?: TriggerSettings;
+}
+/**
+ * Trigger GitHub poll / webhook cục bộ (PH20); mặc định tắt.
+ */
+export interface TriggerSettings {
+  /**
+   * Default GitHub poll interval when a trigger leaves its own interval 0.
+   */
+  default_poll_interval_secs?: number;
+  /**
+   * Kill switch for all triggers; scheduler cron/background runs are
+   * unaffected.
+   */
+  enabled?: boolean;
+  /**
+   * Loopback bind address for the local webhook listener: `127.0.0.1` or
+   * `::1` only.
+   */
+  webhook_bind?: string;
+  /**
+   * Webhook listener port; 0 disables the listener.
+   */
+  webhook_port?: number;
+  /**
+   * Accepted webhook deliveries per trigger per minute.
+   */
+  webhook_rate_limit_per_min?: number;
 }
 /**
  * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
@@ -4648,6 +4723,155 @@ export interface OrchTaskListParams {
  */
 export interface OrchTaskListResult {
   tasks: OrchTask[];
+}
+/**
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "OrchTrigger".
+ */
+export interface OrchTrigger {
+  allowed_actors: string[];
+  created_ms: SafeU64;
+  enabled: boolean;
+  github_poll?: GithubPollConfig;
+  has_secret?: boolean;
+  id: TriggerId;
+  kind: TriggerKind;
+  name: string;
+  template: TriggerTemplate;
+  updated_ms: SafeU64;
+  webhook?: WebhookConfig;
+  workspace_id: string;
+}
+/**
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "TriggerTemplate".
+ */
+export interface TriggerTemplate {
+  /**
+   * Only `"internal"` is supported until PH13 lands.
+   */
+  agent?: string;
+  cooldown_secs?: number;
+  isolation?: "shared" | "worktree";
+  max_runs_per_hour?: number;
+  model_ref?: ModelRef;
+  objective_template: string;
+  /**
+   * Must contain `{untrusted_content}`; event content is wrapped there.
+   */
+  task_spec_template: string;
+  task_title_template: string;
+}
+/**
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "WebhookConfig".
+ */
+export interface WebhookConfig {
+  /**
+   * GitHub event keys such as `pull_request.opened`; empty = all supported.
+   */
+  event_filter?: string[];
+  /**
+   * Login mentioned in comments; absent = any `@login` mention counts.
+   */
+  mention_login?: string;
+}
+/**
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "OrchTriggerInput".
+ */
+export interface OrchTriggerInput {
+  allowed_actors: string[];
+  enabled?: boolean;
+  github_poll?: GithubPollConfig;
+  id?: TriggerId;
+  kind: TriggerKind;
+  name: string;
+  template: TriggerTemplate;
+  webhook?: WebhookConfig;
+  workspace_id: string;
+}
+/**
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "OrchTriggerListParams".
+ */
+export interface OrchTriggerListParams {}
+/**
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "OrchTriggerListResult".
+ */
+export interface OrchTriggerListResult {
+  states: OrchTriggerState[];
+  triggers: OrchTrigger[];
+}
+/**
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "OrchTriggerState".
+ */
+export interface OrchTriggerState {
+  auth_required?: boolean;
+  backoff_until_ms?: SafeU64;
+  consecutive_failures?: number;
+  cursor?: string;
+  etag?: string;
+  last_error?: string;
+  last_poll_at_ms?: SafeU64;
+  next_poll_at_ms?: SafeU64;
+  trigger_id: TriggerId;
+}
+/**
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "OrchTriggerPollParams".
+ */
+export interface OrchTriggerPollParams {
+  trigger_id: TriggerId;
+}
+/**
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "OrchTriggerPollResult".
+ */
+export interface OrchTriggerPollResult {
+  error?: string;
+  events?: number;
+  runs_created?: number;
+  /**
+   * `polled`, `not_modified`, `disabled`, or `error`.
+   */
+  status: string;
+}
+/**
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "OrchTriggerRemoveParams".
+ */
+export interface OrchTriggerRemoveParams {
+  trigger_id: TriggerId;
+}
+/**
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "OrchTriggerRemoveResult".
+ */
+export interface OrchTriggerRemoveResult {
+  removed: boolean;
+}
+/**
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "OrchTriggerUpsertParams".
+ */
+export interface OrchTriggerUpsertParams {
+  trigger: OrchTriggerInput;
+  /**
+   * Write-only webhook secret (16..=256 printable ASCII); stored in the
+   * credential store, never persisted in SQLite/settings or returned.
+   */
+  webhook_secret?: string;
+}
+/**
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "OrchTriggerUpsertResult".
+ */
+export interface OrchTriggerUpsertResult {
+  state?: OrchTriggerState;
+  trigger: OrchTrigger;
 }
 /**
  * Host-to-UI notification: an orchestration run changed (DOC-AUTO-004 PH02).
@@ -5830,6 +6054,38 @@ export interface SpecUpdateTaskParams {
  */
 export interface SpecUpdateTaskResult {
   tasks: SpecTask[];
+}
+/**
+ * Global trigger controls (PH20 · TASK-ORCH-020). Trigger definitions live
+ * in the scheduler SQLite store; this settings block only holds the kill
+ * switch and global limits. Default off.
+ *
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "TriggerSettings".
+ */
+export interface TriggerSettings1 {
+  /**
+   * Default GitHub poll interval when a trigger leaves its own interval 0.
+   */
+  default_poll_interval_secs?: number;
+  /**
+   * Kill switch for all triggers; scheduler cron/background runs are
+   * unaffected.
+   */
+  enabled?: boolean;
+  /**
+   * Loopback bind address for the local webhook listener: `127.0.0.1` or
+   * `::1` only.
+   */
+  webhook_bind?: string;
+  /**
+   * Webhook listener port; 0 disables the listener.
+   */
+  webhook_port?: number;
+  /**
+   * Accepted webhook deliveries per trigger per minute.
+   */
+  webhook_rate_limit_per_min?: number;
 }
 /**
  * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema

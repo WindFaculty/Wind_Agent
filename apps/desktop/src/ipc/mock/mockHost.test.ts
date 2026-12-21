@@ -412,3 +412,49 @@ test("mock host serves worktree list, preview and guarded cleanup apply", async 
   const after = await host.call("worktree/list", {});
   expect(after.worktrees.some((item) => item.worktree_id === "wt-mock-clean")).toBe(false);
 });
+
+test("mock host manages triggers with write-only webhook secret", async () => {
+  const host = createMockHost();
+  const template = {
+    objective_template: "Xử lý {event_type} {repo}",
+    task_title_template: "Trigger {event_id}",
+    task_spec_template: "Làm:\n{untrusted_content}",
+  };
+  const upserted = await host.call("orch/trigger.upsert", {
+    trigger: {
+      id: "wh-mock",
+      name: "Webhook mock",
+      kind: "webhook",
+      workspace_id: "ws-mock",
+      webhook: {},
+      template,
+      allowed_actors: ["alice"],
+    },
+    webhook_secret: "0123456789abcdef",
+  });
+  expect(upserted.trigger.id).toBe("wh-mock");
+  expect(upserted.trigger.has_secret).toBe(true);
+  expect(upserted.trigger.updated_ms).toBeGreaterThan(0);
+  const listed = await host.call("orch/trigger.list", {});
+  expect(listed.triggers.map((item) => item.id)).toEqual(["wh-mock"]);
+  expect(listed.states.map((item) => item.trigger_id)).toEqual(["wh-mock"]);
+  const polled = await host.call("orch/trigger.poll", { trigger_id: "wh-mock" });
+  expect(polled.status).toBe("not_modified");
+  await expect(
+    host.call("orch/trigger.upsert", {
+      trigger: {
+        id: "wh-mock-2",
+        name: "No secret",
+        kind: "webhook",
+        workspace_id: "ws-mock",
+        webhook: {},
+        template,
+        allowed_actors: ["alice"],
+      },
+    }),
+  ).rejects.toMatchObject({ data: { code: "invalid_params" } });
+  const removed = await host.call("orch/trigger.remove", { trigger_id: "wh-mock" });
+  expect(removed.removed).toBe(true);
+  const empty = await host.call("orch/trigger.list", {});
+  expect(empty.triggers).toEqual([]);
+});

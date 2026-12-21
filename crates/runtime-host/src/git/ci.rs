@@ -7,19 +7,15 @@ use std::sync::Arc;
 
 use windagent_protocol::v3::{
     ErrorCode, GitCiFailuresResult, GitCiFixResult, GitCiFixTaskParams, GitCiLogResult, GitCiRun,
-    OrchIsolation, OrchRun, SessionMode,
+    OrchIsolation, TriggerId,
 };
 
-use super::ai::{git_guard_paths, resolve_git_ai_model};
+use super::ai::resolve_git_ai_model;
 use super::exec;
 use super::prompt::build_ci_fix_task_spec;
-use super::{GitError, current_branch, git_timeout_s, now_safe, value_string};
-use crate::actors::{SessionActor, WorkspaceActor};
-use crate::orchestration::commands::{self, WorkerSpec};
-use crate::orchestration::events::flush_orch_updates;
-use crate::orchestration::lifecycle::{self, NewOrchTask};
-use crate::orchestration::store::new_orch_run_id;
-use crate::orchestration::workers;
+use super::{GitError, current_branch, git_timeout_s, value_string};
+use crate::actors::WorkspaceActor;
+use crate::scheduler::trigger::run as trigger_run;
 use crate::state::HostState;
 
 /// CI run ids are decimal digits (prevents flag injection into `gh`).
@@ -149,6 +145,8 @@ pub(crate) async fn ci_log(
 
 /// Creates an orchestration Run + Task + Dispatch and launches an internal
 /// worker in a worktree of the branch, with the failed CI log in its spec.
+/// Shares the CI-fix dedup key with PH20 triggers: a second call for the same
+/// `(workspace_id, run_id)` returns the existing Run result idempotently.
 pub(crate) async fn create_ci_fix_task(
     state: &Arc<HostState>,
     workspace: &Arc<WorkspaceActor>,
@@ -164,13 +162,18 @@ pub(crate) async fn create_ci_fix_task(
     require_run_id(&params.run_id)?;
     let root = workspace.workspace.display_root().to_path_buf();
     let timeout_s = git_timeout_s(state);
-    let log = ci_log(&root, &params.run_id, timeout_s).await?;
-    if !log.ok {
-        return Err(GitError::internal(format!(
-            "gh run view {} --log-failed thất bại: {}",
-            params.run_id, log.output
-        )));
-    }
+    let log_text = match ci_log(&root, &params.run_id, timeout_s).await {
+        Ok(log) if log.ok => log.output,
+        Ok(log) => format!(
+            "CI log unavailable: gh run view {} --log-failed thất bại: {}",
+            params.run_id,
+            crate::scheduler::trigger::template::sanitize_line(&log.output, 500)
+        ),
+        Err(error) => format!(
+            "CI log unavailable: {}",
+            crate::scheduler::trigger::template::sanitize_line(&error.message, 500)
+        ),
+    };
     let model = resolve_git_ai_model(state, &settings, params.model_ref.as_ref()).await?;
     let branch = current_branch(&root, timeout_s)
         .await
@@ -182,87 +185,57 @@ pub(crate) async fn create_ci_fix_task(
         .filter(|title| !title.is_empty())
         .map(str::to_string)
         .unwrap_or_else(|| format!("Sửa CI run {}", params.run_id));
-    let spec = build_ci_fix_task_spec(&params.run_id, &branch, &log.output);
-    let coordinator = SessionActor::create(
-        Arc::clone(state),
-        Arc::clone(workspace),
-        model.clone(),
-        Some(format!("Sửa CI run {}", params.run_id)),
-        Some(SessionMode::Normal),
+    let spec = build_ci_fix_task_spec(&params.run_id, &branch, &log_text);
+    let claim = trigger_run::claim_ci_fix(
+        state.scheduler.store(),
+        &params.workspace_id,
+        &params.run_id,
     )
-    .await
-    .map_err(|code| GitError::new(code, "Không tạo được phiên coordinator cho task CI."))?;
-    let guard_paths = git_guard_paths(&root, timeout_s).await;
-    if let Ok(mut rules) = coordinator.session.rules() {
-        rules.git_guard = windagent_policy::GitGuard::HookFix;
-        rules.git_guard_paths = guard_paths;
-        for prefix in ["git commit", "git push"] {
-            if !rules
-                .deny_command_prefixes
-                .iter()
-                .any(|existing| existing.eq_ignore_ascii_case(prefix))
+    .map_err(GitError::internal)?;
+    match claim {
+        trigger_run::CiFixClaim::Existing {
+            session_id,
+            run_id,
+            task_id,
+            dispatch_id,
+        } => Ok(GitCiFixResult {
+            session_id,
+            run_id,
+            task_id,
+            dispatch_id,
+        }),
+        trigger_run::CiFixClaim::InProgress => Err(GitError::new(
+            ErrorCode::LifecycleConflict,
+            "CI fix task cho run này đang được tạo",
+        )),
+        trigger_run::CiFixClaim::Claimed { event_id } => {
+            let trigger_id = TriggerId::from(trigger_run::MANUAL_CI_FIX_TRIGGER_ID);
+            match trigger_run::create_run_with_spec(
+                state,
+                &params.workspace_id,
+                model,
+                format!("Sửa CI lỗi cho run {}", params.run_id),
+                title,
+                spec,
+                OrchIsolation::Worktree,
+                Some((&trigger_id, &event_id)),
+                false,
+            )
+            .await
             {
-                rules.deny_command_prefixes.push(prefix.to_string());
+                Ok((run_id, session_id, task_id, dispatch_id)) => Ok(GitCiFixResult {
+                    session_id,
+                    run_id,
+                    task_id,
+                    dispatch_id,
+                }),
+                Err(error) => {
+                    let _ = trigger_run::fail_ci_fix(state.scheduler.store(), &event_id, &error);
+                    Err(GitError::internal(error))
+                }
             }
         }
-        let _ = coordinator.session.set_rules(rules);
     }
-    let session_id = coordinator.session.id().clone();
-    state.register_session(Arc::clone(&coordinator));
-    coordinator.index_now().await;
-
-    let now = now_safe();
-    let store = state.scheduler.store();
-    let run = OrchRun {
-        id: new_orch_run_id(),
-        objective: format!("Sửa CI lỗi cho run {}", params.run_id),
-        coordinator_session_id: session_id.clone(),
-        created_ms: now,
-        updated_ms: now,
-    };
-    store
-        .insert_orch_run(&run)
-        .map_err(|error| GitError::internal(error.to_string()))?;
-    let tasks = lifecycle::create_orch_tasks(
-        store,
-        &run.id,
-        &[NewOrchTask {
-            key: "ci-fix".to_string(),
-            title: title.clone(),
-            spec,
-            deps: Vec::new(),
-            parent_key: None,
-        }],
-        now,
-    )
-    .map_err(|error| GitError::new(error.code().clone(), error.message))?;
-    let task = tasks
-        .into_iter()
-        .next()
-        .ok_or_else(|| GitError::internal("Không tạo được task CI."))?;
-    let dispatch = commands::start_dispatch(
-        store,
-        &task.id,
-        WorkerSpec {
-            agent: "internal".to_string(),
-            model_ref: Some(model),
-            effort: None,
-            isolation: OrchIsolation::Worktree,
-            worktree_id: None,
-        },
-        1,
-        None,
-        now,
-    )
-    .map_err(|error| GitError::new(error.code().clone(), error.message))?;
-    workers::enqueue(state, dispatch.id.clone(), None);
-    flush_orch_updates(state).await;
-    Ok(GitCiFixResult {
-        session_id,
-        run_id: run.id,
-        task_id: task.id,
-        dispatch_id: dispatch.id,
-    })
 }
 
 #[cfg(test)]

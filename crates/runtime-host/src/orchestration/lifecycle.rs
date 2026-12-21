@@ -353,14 +353,27 @@ fn create_orch_tasks_tx(
     batch: &[NewOrchTask],
     now_ms: SafeU64,
 ) -> Result<Vec<OrchTask>, LifecycleError> {
+    let tx = conn.unchecked_transaction()?;
+    let created = create_orch_tasks_in_tx(&tx, run_id, batch, now_ms)?;
+    tx.commit()?;
+    Ok(created)
+}
+
+/// Transaction-level body of [`create_orch_tasks`] for callers that create a
+/// Run/task/dispatch atomically (PH20 trigger runs).
+pub(crate) fn create_orch_tasks_in_tx(
+    tx: &Transaction<'_>,
+    run_id: &OrchRunId,
+    batch: &[NewOrchTask],
+    now_ms: SafeU64,
+) -> Result<Vec<OrchTask>, LifecycleError> {
     if batch.is_empty() {
         return Err(LifecycleError::invalid_params("task batch is empty"));
     }
-    let tx = conn.unchecked_transaction()?;
-    if fetch_orch_run(&tx, run_id)?.is_none() {
+    if fetch_orch_run(tx, run_id)?.is_none() {
         return Err(LifecycleError::not_found(format!("run {run_id} not found")));
     }
-    let existing = fetch_orch_tasks(&tx, run_id, None)?;
+    let existing = fetch_orch_tasks(tx, run_id, None)?;
     let existing_ids: HashSet<String> = existing
         .iter()
         .map(|task| task.id.as_str().to_string())
@@ -436,11 +449,10 @@ fn create_orch_tasks_tx(
             created_ms: now_ms,
             updated_ms: now_ms,
         };
-        insert_orch_task_row(&tx, &task)?;
+        insert_orch_task_row(tx, &task)?;
         created.push(task);
     }
-    rearm_stuck_if_runnable(&tx, run_id)?;
-    tx.commit()?;
+    rearm_stuck_if_runnable(tx, run_id)?;
     Ok(created)
 }
 

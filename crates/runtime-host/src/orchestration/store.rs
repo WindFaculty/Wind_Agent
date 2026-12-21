@@ -552,6 +552,21 @@ pub fn new_orch_gate_id() -> OrchGateId {
 
 // -- Connection-level helpers (used inside caller transactions) -----------
 
+pub(crate) fn insert_orch_run_row(conn: &Connection, run: &OrchRun) -> StoreResult<()> {
+    conn.execute(
+        "INSERT INTO orch_runs (id, objective, coordinator_session_id, created_ms, \
+         updated_ms) VALUES (?1, ?2, ?3, ?4, ?5)",
+        params![
+            run.id.as_str(),
+            run.objective.as_str(),
+            run.coordinator_session_id.as_str(),
+            to_i64(run.created_ms),
+            to_i64(run.updated_ms),
+        ],
+    )?;
+    Ok(())
+}
+
 pub(crate) fn fetch_orch_run(conn: &Connection, id: &OrchRunId) -> StoreResult<Option<OrchRun>> {
     let mut stmt = conn.prepare(&format!("SELECT {RUN_COLUMNS} FROM orch_runs WHERE id=?1"))?;
     stmt.query_row(params![id.as_str()], run_from_row)
@@ -1427,20 +1442,7 @@ impl SchedulerStore {
     // -- runs --------------------------------------------------------------
 
     pub fn insert_orch_run(&self, run: &OrchRun) -> StoreResult<()> {
-        self.with_conn(|conn| {
-            conn.execute(
-                "INSERT INTO orch_runs (id, objective, coordinator_session_id, created_ms, \
-                 updated_ms) VALUES (?1, ?2, ?3, ?4, ?5)",
-                params![
-                    run.id.as_str(),
-                    run.objective.as_str(),
-                    run.coordinator_session_id.as_str(),
-                    to_i64(run.created_ms),
-                    to_i64(run.updated_ms),
-                ],
-            )?;
-            Ok(())
-        })
+        self.with_conn(|conn| insert_orch_run_row(conn, run))
     }
 
     pub fn get_orch_run(&self, id: &OrchRunId) -> StoreResult<Option<OrchRun>> {
@@ -1858,6 +1860,10 @@ mod tests {
                 "orch_receipts",
                 "orch_runs",
                 "orch_tasks",
+                "orch_trigger_events",
+                "orch_trigger_runs",
+                "orch_trigger_state",
+                "orch_triggers",
                 "orch_worker_tokens",
                 "orch_workers",
             ]
@@ -1889,9 +1895,10 @@ mod tests {
                 .unwrap()
                 .is_some()
         );
-        // Twelve orch_* tables (the original nine, orch_changes, orch_worker_tokens and
-        // orch_approvals).
-        assert_eq!(table_names(&reopened).len(), 12);
+        // Thirteen orch_* tables from PH01–PH11 (the original nine,
+        // orch_changes, orch_worker_tokens and orch_approvals) plus the four
+        // PH20 trigger tables.
+        assert_eq!(table_names(&reopened).len(), 16);
     }
 
     #[test]

@@ -1112,6 +1112,7 @@ impl SchedulerStore {
         ensure_schedule_columns(&conn)?;
         ensure_company_columns(&conn)?;
         crate::orchestration::store::ensure_schema(&conn)?;
+        crate::scheduler::trigger::ensure_schema(&conn)?;
         Ok(Self {
             conn: Mutex::new(conn),
         })
