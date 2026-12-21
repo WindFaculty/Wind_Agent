@@ -14,6 +14,7 @@ pub mod mcp;
 pub mod memory;
 pub mod memory_service;
 pub mod model;
+pub mod orchestration;
 pub mod rpc;
 pub mod safety;
 pub mod scheduler;

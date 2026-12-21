@@ -1,0 +1,1567 @@
+//! SQLite tables for the orchestration core (DOC-AUTO-005 · DES-ORCH-001/005/006).
+//!
+//! The tables share the scheduler's SQLite database and connection:
+//! [`SchedulerStore::open`] calls [`ensure_schema`] next to the existing
+//! scheduler/company schema, and every statement below runs through
+//! [`SchedulerStore::with_conn`]. The schedule/company tables are untouched.
+//!
+//! Design choices:
+//! - `orch_workers` is split out of `orch_dispatches`, keyed by `dispatch_id`
+//!   (the protocol `OrchWorker` has no id of its own), so live workers have
+//!   their own index per run and the foreign key to the dispatch is explicit.
+//! - Task dependencies live in `orch_tasks.deps_json` (a JSON array of task
+//!   ids) because DES-ORCH-001 lists eight `orch_*` tables and no separate
+//!   dependency table; the list mirrors `OrchTask.deps` in order.
+//! - `orch_messages.from_agent` / `to_target` store the protocol `from` /
+//!   `to` columns (`from` is a SQL keyword); `orch_deliveries` links each
+//!   `message_id` to its recipient `mailbox` and delivery batch.
+//! - `orch_receipts` adds `run_id` (+ index) to the documented primary key
+//!   and columns so receipts can be removed together with a run
+//!   (DES-ORCH-005).
+
+use rusqlite::{Connection, OptionalExtension, params};
+use serde::Serialize;
+use serde::de::DeserializeOwned;
+use serde_json::Value;
+use windagent_protocol::v3::{
+    ChangeSetId, OrchDispatch, OrchDispatchId, OrchGate, OrchGateId, OrchMessage, OrchMessageId,
+    OrchOutcome, OrchRun, OrchRunId, OrchTask, OrchTaskId, OrchTaskState, OrchWorker, SafeU64,
+    SessionId,
+};
+
+use crate::scheduler::store::{SchedulerStore, StoreResult};
+
+const ORCH_SCHEMA_SQL: &str = "
+CREATE TABLE IF NOT EXISTS orch_runs (
+    id TEXT PRIMARY KEY,
+    objective TEXT NOT NULL,
+    coordinator_session_id TEXT NOT NULL,
+    created_ms INTEGER NOT NULL,
+    updated_ms INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS orch_runs_coordinator ON orch_runs(coordinator_session_id);
+CREATE TABLE IF NOT EXISTS orch_tasks (
+    id TEXT PRIMARY KEY,
+    run_id TEXT NOT NULL REFERENCES orch_runs(id),
+    parent_id TEXT,
+    title TEXT NOT NULL,
+    spec TEXT NOT NULL,
+    deps_json TEXT NOT NULL DEFAULT '[]',
+    state TEXT NOT NULL CHECK (state IN ('pending', 'ready', 'dispatched', 'completed', 'failed', 'blocked')),
+    result TEXT,
+    note TEXT,
+    attempt INTEGER NOT NULL DEFAULT 0,
+    created_ms INTEGER NOT NULL,
+    updated_ms INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS orch_tasks_run_state ON orch_tasks(run_id, state);
+CREATE TABLE IF NOT EXISTS orch_dispatches (
+    id TEXT PRIMARY KEY,
+    run_id TEXT NOT NULL REFERENCES orch_runs(id),
+    task_id TEXT NOT NULL REFERENCES orch_tasks(id),
+    retry_of TEXT REFERENCES orch_dispatches(id),
+    state TEXT NOT NULL CHECK (state IN ('pending', 'dispatched', 'completed', 'failed', 'circuit_broken')),
+    depth INTEGER NOT NULL DEFAULT 0,
+    outcome TEXT CHECK (outcome IS NULL OR outcome IN ('succeeded', 'failed')),
+    summary TEXT,
+    files_modified TEXT NOT NULL DEFAULT '[]',
+    changeset_id TEXT,
+    created_ms INTEGER NOT NULL,
+    updated_ms INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS orch_dispatches_task_state ON orch_dispatches(task_id, state);
+CREATE INDEX IF NOT EXISTS orch_dispatches_run ON orch_dispatches(run_id);
+CREATE TABLE IF NOT EXISTS orch_workers (
+    dispatch_id TEXT PRIMARY KEY REFERENCES orch_dispatches(id),
+    run_id TEXT NOT NULL REFERENCES orch_runs(id),
+    agent TEXT NOT NULL,
+    model_ref TEXT,
+    effort TEXT,
+    isolation TEXT NOT NULL CHECK (isolation IN ('shared', 'worktree')),
+    worktree_id TEXT,
+    session_id TEXT,
+    state TEXT NOT NULL CHECK (state IN ('starting', 'ready', 'start_unknown', 'stopping', 'stop_unknown', 'succeeded', 'failed', 'stopped', 'abandoned')),
+    last_error TEXT
+);
+CREATE INDEX IF NOT EXISTS orch_workers_run_state ON orch_workers(run_id, state);
+CREATE TABLE IF NOT EXISTS orch_messages (
+    id TEXT PRIMARY KEY,
+    run_id TEXT NOT NULL REFERENCES orch_runs(id),
+    dispatch_id TEXT,
+    kind TEXT NOT NULL CHECK (kind IN ('worker_done', 'question', 'answer', 'escalation', 'status', 'gate', 'stuck', 'approval')),
+    from_agent TEXT NOT NULL,
+    to_target TEXT NOT NULL,
+    subject TEXT NOT NULL,
+    body TEXT NOT NULL,
+    thread_id TEXT,
+    created_ms INTEGER NOT NULL,
+    delivered_ms INTEGER,
+    acknowledged_ms INTEGER
+);
+CREATE INDEX IF NOT EXISTS orch_messages_box_order ON orch_messages(to_target, created_ms, id);
+CREATE INDEX IF NOT EXISTS orch_messages_box_unread ON orch_messages(to_target, created_ms, id) WHERE delivered_ms IS NULL OR acknowledged_ms IS NULL;
+CREATE TABLE IF NOT EXISTS orch_deliveries (
+    batch_id TEXT NOT NULL,
+    message_id TEXT NOT NULL REFERENCES orch_messages(id),
+    mailbox TEXT NOT NULL,
+    delivered_ms INTEGER NOT NULL,
+    acknowledged_ms INTEGER,
+    PRIMARY KEY (batch_id, message_id)
+);
+CREATE INDEX IF NOT EXISTS orch_deliveries_mailbox ON orch_deliveries(mailbox, acknowledged_ms);
+CREATE TABLE IF NOT EXISTS orch_gates (
+    id TEXT PRIMARY KEY,
+    run_id TEXT NOT NULL REFERENCES orch_runs(id),
+    task_id TEXT NOT NULL REFERENCES orch_tasks(id),
+    question TEXT NOT NULL,
+    options TEXT NOT NULL DEFAULT '[]',
+    state TEXT NOT NULL CHECK (state IN ('pending', 'resolved', 'timeout')),
+    resolution TEXT,
+    created_ms INTEGER NOT NULL,
+    resolved_ms INTEGER
+);
+CREATE INDEX IF NOT EXISTS orch_gates_run_state ON orch_gates(run_id, state);
+CREATE TABLE IF NOT EXISTS orch_receipts (
+    method TEXT NOT NULL,
+    request_id TEXT NOT NULL,
+    run_id TEXT NOT NULL REFERENCES orch_runs(id),
+    payload_hash TEXT NOT NULL,
+    result_json TEXT NOT NULL,
+    created_ms INTEGER NOT NULL,
+    PRIMARY KEY (method, request_id)
+);
+CREATE INDEX IF NOT EXISTS orch_receipts_run ON orch_receipts(run_id);
+";
+
+/// Creates the `orch_*` tables and indexes when missing; idempotent.
+pub(crate) fn ensure_schema(conn: &Connection) -> StoreResult<()> {
+    conn.execute_batch(ORCH_SCHEMA_SQL)?;
+    Ok(())
+}
+
+const RUN_COLUMNS: &str = "id, objective, coordinator_session_id, created_ms, updated_ms";
+const TASK_COLUMNS: &str = "id, run_id, parent_id, title, spec, deps_json, state, result, \
+    note, attempt, created_ms, updated_ms";
+const DISPATCH_SELECT: &str = "SELECT d.id, d.run_id, d.task_id, d.retry_of, d.state, \
+    d.depth, d.outcome, d.summary, d.files_modified, d.changeset_id, d.created_ms, \
+    d.updated_ms, w.agent, w.model_ref, w.effort, w.isolation, w.worktree_id, \
+    w.session_id, w.state AS worker_state, w.last_error \
+    FROM orch_dispatches d JOIN orch_workers w ON w.dispatch_id = d.id";
+const MESSAGE_COLUMNS: &str = "id, run_id, dispatch_id, kind, from_agent, to_target, \
+    subject, body, thread_id, created_ms, delivered_ms, acknowledged_ms";
+const DELIVERY_COLUMNS: &str = "batch_id, message_id, mailbox, delivered_ms, acknowledged_ms";
+const GATE_COLUMNS: &str = "id, run_id, task_id, question, options, state, resolution, \
+    created_ms, resolved_ms";
+const RECEIPT_COLUMNS: &str = "method, request_id, run_id, payload_hash, result_json, created_ms";
+
+fn to_u64(value: i64) -> u64 {
+    u64::try_from(value.max(0)).unwrap_or(0)
+}
+
+pub(crate) fn to_i64(value: SafeU64) -> i64 {
+    i64::try_from(value.get()).unwrap_or(i64::MAX)
+}
+
+fn safe(value: i64) -> SafeU64 {
+    SafeU64::saturating(to_u64(value))
+}
+
+fn opt_safe(value: Option<i64>) -> Option<SafeU64> {
+    value.map(safe)
+}
+
+/// Bare snake_case text for enum columns (stored without JSON quotes).
+pub(crate) fn bare<T: Serialize>(value: &T) -> String {
+    serde_json::to_string(value)
+        .unwrap_or_default()
+        .trim_matches('"')
+        .to_string()
+}
+
+fn parse_bare<T: DeserializeOwned>(raw: &str) -> rusqlite::Result<T> {
+    serde_json::from_value(Value::String(raw.to_string())).map_err(|error| {
+        rusqlite::Error::FromSqlConversionFailure(0, rusqlite::types::Type::Text, Box::new(error))
+    })
+}
+
+fn parse_json<T: DeserializeOwned>(raw: &str) -> rusqlite::Result<T> {
+    serde_json::from_str(raw).map_err(|error| {
+        rusqlite::Error::FromSqlConversionFailure(0, rusqlite::types::Type::Text, Box::new(error))
+    })
+}
+
+fn opt_json<T: Serialize>(value: Option<&T>) -> StoreResult<Option<String>> {
+    value
+        .map(|inner| serde_json::to_string(inner).map_err(Into::into))
+        .transpose()
+}
+
+/// One delivered message inside a delivery batch (DES-ORCH-006). The whole
+/// batch shares `acknowledged_ms`; it is set when the recipient starts
+/// processing the batch.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct OrchDeliveryRow {
+    pub batch_id: String,
+    pub message_id: OrchMessageId,
+    pub mailbox: String,
+    pub delivered_ms: SafeU64,
+    pub acknowledged_ms: Option<SafeU64>,
+}
+
+/// One idempotency receipt keyed by `(method, request_id)` (DES-ORCH-005).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct OrchReceipt {
+    pub method: String,
+    pub request_id: String,
+    pub run_id: OrchRunId,
+    pub payload_hash: String,
+    pub result_json: String,
+    pub created_ms: SafeU64,
+}
+
+fn run_from_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<OrchRun> {
+    Ok(OrchRun {
+        id: OrchRunId::new(row.get::<_, String>("id")?),
+        objective: row.get("objective")?,
+        coordinator_session_id: SessionId::new(row.get::<_, String>("coordinator_session_id")?),
+        created_ms: safe(row.get("created_ms")?),
+        updated_ms: safe(row.get("updated_ms")?),
+    })
+}
+
+fn task_from_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<OrchTask> {
+    Ok(OrchTask {
+        id: OrchTaskId::new(row.get::<_, String>("id")?),
+        run_id: OrchRunId::new(row.get::<_, String>("run_id")?),
+        parent_id: row
+            .get::<_, Option<String>>("parent_id")?
+            .map(OrchTaskId::new),
+        title: row.get("title")?,
+        spec: row.get("spec")?,
+        deps: parse_json(&row.get::<_, String>("deps_json")?)?,
+        state: parse_bare(&row.get::<_, String>("state")?)?,
+        result: row.get("result")?,
+        note: row.get("note")?,
+        attempt: safe(row.get("attempt")?),
+        created_ms: safe(row.get("created_ms")?),
+        updated_ms: safe(row.get("updated_ms")?),
+    })
+}
+
+fn worker_from_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<OrchWorker> {
+    Ok(OrchWorker {
+        agent: row.get("agent")?,
+        model_ref: match row.get::<_, Option<String>>("model_ref")? {
+            Some(text) => Some(parse_json(&text)?),
+            None => None,
+        },
+        effort: row.get("effort")?,
+        isolation: parse_bare(&row.get::<_, String>("isolation")?)?,
+        worktree_id: row.get("worktree_id")?,
+        session_id: row
+            .get::<_, Option<String>>("session_id")?
+            .map(SessionId::new),
+        state: parse_bare(&row.get::<_, String>("worker_state")?)?,
+        last_error: row.get("last_error")?,
+    })
+}
+
+fn dispatch_from_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<OrchDispatch> {
+    Ok(OrchDispatch {
+        id: OrchDispatchId::new(row.get::<_, String>("id")?),
+        run_id: OrchRunId::new(row.get::<_, String>("run_id")?),
+        task_id: OrchTaskId::new(row.get::<_, String>("task_id")?),
+        retry_of: row
+            .get::<_, Option<String>>("retry_of")?
+            .map(OrchDispatchId::new),
+        state: parse_bare(&row.get::<_, String>("state")?)?,
+        worker: worker_from_row(row)?,
+        depth: safe(row.get("depth")?),
+        outcome: match row.get::<_, Option<String>>("outcome")? {
+            Some(text) => Some(parse_bare::<OrchOutcome>(&text)?),
+            None => None,
+        },
+        summary: row.get("summary")?,
+        files_modified: parse_json(&row.get::<_, String>("files_modified")?)?,
+        changeset_id: row
+            .get::<_, Option<String>>("changeset_id")?
+            .map(ChangeSetId::new),
+        created_ms: safe(row.get("created_ms")?),
+        updated_ms: safe(row.get("updated_ms")?),
+    })
+}
+
+fn message_from_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<OrchMessage> {
+    Ok(OrchMessage {
+        id: OrchMessageId::new(row.get::<_, String>("id")?),
+        run_id: OrchRunId::new(row.get::<_, String>("run_id")?),
+        dispatch_id: row
+            .get::<_, Option<String>>("dispatch_id")?
+            .map(OrchDispatchId::new),
+        kind: parse_bare(&row.get::<_, String>("kind")?)?,
+        r#from: row.get("from_agent")?,
+        to: row.get("to_target")?,
+        subject: row.get("subject")?,
+        body: row.get("body")?,
+        thread_id: row.get("thread_id")?,
+        created_ms: safe(row.get("created_ms")?),
+        delivered_ms: opt_safe(row.get("delivered_ms")?),
+        acknowledged_ms: opt_safe(row.get("acknowledged_ms")?),
+    })
+}
+
+fn delivery_from_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<OrchDeliveryRow> {
+    Ok(OrchDeliveryRow {
+        batch_id: row.get("batch_id")?,
+        message_id: OrchMessageId::new(row.get::<_, String>("message_id")?),
+        mailbox: row.get("mailbox")?,
+        delivered_ms: safe(row.get("delivered_ms")?),
+        acknowledged_ms: opt_safe(row.get("acknowledged_ms")?),
+    })
+}
+
+fn gate_from_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<OrchGate> {
+    Ok(OrchGate {
+        id: OrchGateId::new(row.get::<_, String>("id")?),
+        run_id: OrchRunId::new(row.get::<_, String>("run_id")?),
+        task_id: OrchTaskId::new(row.get::<_, String>("task_id")?),
+        question: row.get("question")?,
+        options: parse_json(&row.get::<_, String>("options")?)?,
+        state: parse_bare(&row.get::<_, String>("state")?)?,
+        resolution: row.get("resolution")?,
+        created_ms: safe(row.get("created_ms")?),
+        resolved_ms: opt_safe(row.get("resolved_ms")?),
+    })
+}
+
+fn receipt_from_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<OrchReceipt> {
+    Ok(OrchReceipt {
+        method: row.get("method")?,
+        request_id: row.get("request_id")?,
+        run_id: OrchRunId::new(row.get::<_, String>("run_id")?),
+        payload_hash: row.get("payload_hash")?,
+        result_json: row.get("result_json")?,
+        created_ms: safe(row.get("created_ms")?),
+    })
+}
+
+// -- Id generators ---------------------------------------------------------
+
+#[must_use]
+pub fn new_orch_run_id() -> OrchRunId {
+    OrchRunId::new(format!("run_{}", uuid::Uuid::new_v4()))
+}
+
+#[must_use]
+pub fn new_orch_task_id() -> OrchTaskId {
+    OrchTaskId::new(format!("task_{}", uuid::Uuid::new_v4()))
+}
+
+#[must_use]
+pub fn new_orch_dispatch_id() -> OrchDispatchId {
+    OrchDispatchId::new(format!("disp_{}", uuid::Uuid::new_v4()))
+}
+
+#[must_use]
+pub fn new_orch_message_id() -> OrchMessageId {
+    OrchMessageId::new(format!("msg_{}", uuid::Uuid::new_v4()))
+}
+
+#[must_use]
+pub fn new_orch_gate_id() -> OrchGateId {
+    OrchGateId::new(format!("gate_{}", uuid::Uuid::new_v4()))
+}
+
+// -- Connection-level helpers (used inside caller transactions) -----------
+
+pub(crate) fn fetch_orch_run(conn: &Connection, id: &OrchRunId) -> StoreResult<Option<OrchRun>> {
+    let mut stmt = conn.prepare(&format!("SELECT {RUN_COLUMNS} FROM orch_runs WHERE id=?1"))?;
+    stmt.query_row(params![id.as_str()], run_from_row)
+        .optional()
+        .map_err(Into::into)
+}
+
+pub(crate) fn insert_orch_task_row(conn: &Connection, task: &OrchTask) -> StoreResult<()> {
+    conn.execute(
+        "INSERT INTO orch_tasks (id, run_id, parent_id, title, spec, deps_json, \
+         state, result, note, attempt, created_ms, updated_ms) \
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12)",
+        params![
+            task.id.as_str(),
+            task.run_id.as_str(),
+            task.parent_id.as_ref().map(OrchTaskId::as_str),
+            task.title.as_str(),
+            task.spec.as_str(),
+            serde_json::to_string(&task.deps)?,
+            bare(&task.state),
+            task.result.as_deref(),
+            task.note.as_deref(),
+            to_i64(task.attempt),
+            to_i64(task.created_ms),
+            to_i64(task.updated_ms),
+        ],
+    )?;
+    Ok(())
+}
+
+pub(crate) fn fetch_orch_task(conn: &Connection, id: &OrchTaskId) -> StoreResult<Option<OrchTask>> {
+    let mut stmt = conn.prepare(&format!(
+        "SELECT {TASK_COLUMNS} FROM orch_tasks WHERE id=?1"
+    ))?;
+    stmt.query_row(params![id.as_str()], task_from_row)
+        .optional()
+        .map_err(Into::into)
+}
+
+pub(crate) fn fetch_orch_tasks(
+    conn: &Connection,
+    run_id: &OrchRunId,
+    state: Option<OrchTaskState>,
+) -> StoreResult<Vec<OrchTask>> {
+    let state_text = state.map(|value| bare(&value));
+    let mut stmt = conn.prepare(&format!(
+        "SELECT {TASK_COLUMNS} FROM orch_tasks \
+         WHERE run_id=?1 AND (?2 IS NULL OR state=?2) ORDER BY created_ms, id"
+    ))?;
+    let rows = stmt.query_map(params![run_id.as_str(), state_text], task_from_row)?;
+    rows.collect::<Result<Vec<_>, _>>().map_err(Into::into)
+}
+
+pub(crate) fn fetch_orch_dispatch(
+    conn: &Connection,
+    id: &OrchDispatchId,
+) -> StoreResult<Option<OrchDispatch>> {
+    let mut stmt = conn.prepare(&format!("{DISPATCH_SELECT} WHERE d.id=?1"))?;
+    stmt.query_row(params![id.as_str()], dispatch_from_row)
+        .optional()
+        .map_err(Into::into)
+}
+
+pub(crate) fn fetch_orch_worker(
+    conn: &Connection,
+    dispatch_id: &OrchDispatchId,
+) -> StoreResult<Option<OrchWorker>> {
+    let mut stmt = conn.prepare(
+        "SELECT agent, model_ref, effort, isolation, worktree_id, session_id, \
+         state AS worker_state, last_error FROM orch_workers WHERE dispatch_id=?1",
+    )?;
+    stmt.query_row(params![dispatch_id.as_str()], worker_from_row)
+        .optional()
+        .map_err(Into::into)
+}
+
+// -- CRUD ------------------------------------------------------------------
+
+impl SchedulerStore {
+    // -- runs --------------------------------------------------------------
+
+    pub fn insert_orch_run(&self, run: &OrchRun) -> StoreResult<()> {
+        self.with_conn(|conn| {
+            conn.execute(
+                "INSERT INTO orch_runs (id, objective, coordinator_session_id, created_ms, \
+                 updated_ms) VALUES (?1, ?2, ?3, ?4, ?5)",
+                params![
+                    run.id.as_str(),
+                    run.objective.as_str(),
+                    run.coordinator_session_id.as_str(),
+                    to_i64(run.created_ms),
+                    to_i64(run.updated_ms),
+                ],
+            )?;
+            Ok(())
+        })
+    }
+
+    pub fn get_orch_run(&self, id: &OrchRunId) -> StoreResult<Option<OrchRun>> {
+        self.with_conn(|conn| fetch_orch_run(conn, id))
+    }
+
+    pub fn list_orch_runs(&self) -> StoreResult<Vec<OrchRun>> {
+        self.with_conn(|conn| {
+            let mut stmt = conn.prepare(&format!(
+                "SELECT {RUN_COLUMNS} FROM orch_runs ORDER BY created_ms, id"
+            ))?;
+            let rows = stmt.query_map([], run_from_row)?;
+            rows.collect::<Result<Vec<_>, _>>().map_err(Into::into)
+        })
+    }
+
+    // -- tasks -------------------------------------------------------------
+
+    pub fn insert_orch_task(&self, task: &OrchTask) -> StoreResult<()> {
+        self.with_conn(|conn| insert_orch_task_row(conn, task))
+    }
+
+    pub fn get_orch_task(&self, id: &OrchTaskId) -> StoreResult<Option<OrchTask>> {
+        self.with_conn(|conn| fetch_orch_task(conn, id))
+    }
+
+    pub fn list_orch_tasks(
+        &self,
+        run_id: &OrchRunId,
+        state: Option<OrchTaskState>,
+    ) -> StoreResult<Vec<OrchTask>> {
+        self.with_conn(|conn| fetch_orch_tasks(conn, run_id, state))
+    }
+
+    // -- dispatches + workers ---------------------------------------------
+
+    /// Inserts the dispatch row and its worker row in one transaction.
+    pub fn insert_orch_dispatch(&self, dispatch: &OrchDispatch) -> StoreResult<()> {
+        self.with_conn(|conn| {
+            let tx = conn.unchecked_transaction()?;
+            tx.execute(
+                "INSERT INTO orch_dispatches (id, run_id, task_id, retry_of, state, depth, \
+                 outcome, summary, files_modified, changeset_id, created_ms, updated_ms) \
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12)",
+                params![
+                    dispatch.id.as_str(),
+                    dispatch.run_id.as_str(),
+                    dispatch.task_id.as_str(),
+                    dispatch.retry_of.as_ref().map(OrchDispatchId::as_str),
+                    bare(&dispatch.state),
+                    to_i64(dispatch.depth),
+                    dispatch.outcome.as_ref().map(bare),
+                    dispatch.summary.as_deref(),
+                    serde_json::to_string(&dispatch.files_modified)?,
+                    dispatch.changeset_id.as_ref().map(ChangeSetId::as_str),
+                    to_i64(dispatch.created_ms),
+                    to_i64(dispatch.updated_ms),
+                ],
+            )?;
+            let worker = &dispatch.worker;
+            tx.execute(
+                "INSERT INTO orch_workers (dispatch_id, run_id, agent, model_ref, effort, \
+                 isolation, worktree_id, session_id, state, last_error) \
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)",
+                params![
+                    dispatch.id.as_str(),
+                    dispatch.run_id.as_str(),
+                    worker.agent.as_str(),
+                    opt_json(worker.model_ref.as_ref())?,
+                    worker.effort.as_deref(),
+                    bare(&worker.isolation),
+                    worker.worktree_id.as_deref(),
+                    worker.session_id.as_ref().map(SessionId::as_str),
+                    bare(&worker.state),
+                    worker.last_error.as_deref(),
+                ],
+            )?;
+            tx.commit()?;
+            Ok(())
+        })
+    }
+
+    pub fn get_orch_dispatch(&self, id: &OrchDispatchId) -> StoreResult<Option<OrchDispatch>> {
+        self.with_conn(|conn| fetch_orch_dispatch(conn, id))
+    }
+
+    pub fn list_orch_dispatches(&self, run_id: &OrchRunId) -> StoreResult<Vec<OrchDispatch>> {
+        self.with_conn(|conn| {
+            let mut stmt = conn.prepare(&format!(
+                "{DISPATCH_SELECT} WHERE d.run_id=?1 ORDER BY d.created_ms, d.id"
+            ))?;
+            let rows = stmt.query_map(params![run_id.as_str()], dispatch_from_row)?;
+            rows.collect::<Result<Vec<_>, _>>().map_err(Into::into)
+        })
+    }
+
+    pub fn get_orch_worker(&self, dispatch_id: &OrchDispatchId) -> StoreResult<Option<OrchWorker>> {
+        self.with_conn(|conn| fetch_orch_worker(conn, dispatch_id))
+    }
+
+    // -- messages + deliveries --------------------------------------------
+
+    pub fn insert_orch_message(&self, message: &OrchMessage) -> StoreResult<()> {
+        self.with_conn(|conn| {
+            conn.execute(
+                "INSERT INTO orch_messages (id, run_id, dispatch_id, kind, from_agent, \
+                 to_target, subject, body, thread_id, created_ms, delivered_ms, \
+                 acknowledged_ms) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12)",
+                params![
+                    message.id.as_str(),
+                    message.run_id.as_str(),
+                    message.dispatch_id.as_ref().map(OrchDispatchId::as_str),
+                    bare(&message.kind),
+                    message.r#from.as_str(),
+                    message.to.as_str(),
+                    message.subject.as_str(),
+                    message.body.as_str(),
+                    message.thread_id.as_deref(),
+                    to_i64(message.created_ms),
+                    message.delivered_ms.map(to_i64),
+                    message.acknowledged_ms.map(to_i64),
+                ],
+            )?;
+            Ok(())
+        })
+    }
+
+    pub fn get_orch_message(&self, id: &OrchMessageId) -> StoreResult<Option<OrchMessage>> {
+        self.with_conn(|conn| {
+            let mut stmt = conn.prepare(&format!(
+                "SELECT {MESSAGE_COLUMNS} FROM orch_messages WHERE id=?1"
+            ))?;
+            stmt.query_row(params![id.as_str()], message_from_row)
+                .optional()
+                .map_err(Into::into)
+        })
+    }
+
+    /// FIFO by `(created_ms, id)` (DES-ORCH-006). `unread_only` keeps
+    /// messages not yet delivered or not yet acknowledged.
+    pub fn list_orch_messages(
+        &self,
+        run_id: &OrchRunId,
+        unread_only: bool,
+    ) -> StoreResult<Vec<OrchMessage>> {
+        self.with_conn(|conn| {
+            let sql = if unread_only {
+                format!(
+                    "SELECT {MESSAGE_COLUMNS} FROM orch_messages WHERE run_id=?1 \
+                     AND (delivered_ms IS NULL OR acknowledged_ms IS NULL) \
+                     ORDER BY created_ms, id"
+                )
+            } else {
+                format!(
+                    "SELECT {MESSAGE_COLUMNS} FROM orch_messages WHERE run_id=?1 \
+                     ORDER BY created_ms, id"
+                )
+            };
+            let mut stmt = conn.prepare(&sql)?;
+            let rows = stmt.query_map(params![run_id.as_str()], message_from_row)?;
+            rows.collect::<Result<Vec<_>, _>>().map_err(Into::into)
+        })
+    }
+
+    pub fn insert_orch_delivery(&self, delivery: &OrchDeliveryRow) -> StoreResult<()> {
+        self.with_conn(|conn| {
+            conn.execute(
+                "INSERT INTO orch_deliveries (batch_id, message_id, mailbox, delivered_ms, \
+                 acknowledged_ms) VALUES (?1, ?2, ?3, ?4, ?5)",
+                params![
+                    delivery.batch_id.as_str(),
+                    delivery.message_id.as_str(),
+                    delivery.mailbox.as_str(),
+                    to_i64(delivery.delivered_ms),
+                    delivery.acknowledged_ms.map(to_i64),
+                ],
+            )?;
+            Ok(())
+        })
+    }
+
+    pub fn list_orch_deliveries(&self, mailbox: &str) -> StoreResult<Vec<OrchDeliveryRow>> {
+        self.with_conn(|conn| {
+            let mut stmt = conn.prepare(&format!(
+                "SELECT {DELIVERY_COLUMNS} FROM orch_deliveries WHERE mailbox=?1 \
+                 ORDER BY delivered_ms, batch_id, message_id"
+            ))?;
+            let rows = stmt.query_map(params![mailbox], delivery_from_row)?;
+            rows.collect::<Result<Vec<_>, _>>().map_err(Into::into)
+        })
+    }
+
+    // -- gates -------------------------------------------------------------
+
+    pub fn insert_orch_gate(&self, gate: &OrchGate) -> StoreResult<()> {
+        self.with_conn(|conn| {
+            conn.execute(
+                "INSERT INTO orch_gates (id, run_id, task_id, question, options, state, \
+                 resolution, created_ms, resolved_ms) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
+                params![
+                    gate.id.as_str(),
+                    gate.run_id.as_str(),
+                    gate.task_id.as_str(),
+                    gate.question.as_str(),
+                    serde_json::to_string(&gate.options)?,
+                    bare(&gate.state),
+                    gate.resolution.as_deref(),
+                    to_i64(gate.created_ms),
+                    gate.resolved_ms.map(to_i64),
+                ],
+            )?;
+            Ok(())
+        })
+    }
+
+    pub fn get_orch_gate(&self, id: &OrchGateId) -> StoreResult<Option<OrchGate>> {
+        self.with_conn(|conn| {
+            let mut stmt = conn.prepare(&format!(
+                "SELECT {GATE_COLUMNS} FROM orch_gates WHERE id=?1"
+            ))?;
+            stmt.query_row(params![id.as_str()], gate_from_row)
+                .optional()
+                .map_err(Into::into)
+        })
+    }
+
+    pub fn list_orch_gates(&self, run_id: &OrchRunId) -> StoreResult<Vec<OrchGate>> {
+        self.with_conn(|conn| {
+            let mut stmt = conn.prepare(&format!(
+                "SELECT {GATE_COLUMNS} FROM orch_gates WHERE run_id=?1 ORDER BY created_ms, id"
+            ))?;
+            let rows = stmt.query_map(params![run_id.as_str()], gate_from_row)?;
+            rows.collect::<Result<Vec<_>, _>>().map_err(Into::into)
+        })
+    }
+
+    // -- receipts ----------------------------------------------------------
+
+    pub fn insert_orch_receipt(&self, receipt: &OrchReceipt) -> StoreResult<()> {
+        self.with_conn(|conn| {
+            conn.execute(
+                "INSERT INTO orch_receipts (method, request_id, run_id, payload_hash, \
+                 result_json, created_ms) VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+                params![
+                    receipt.method.as_str(),
+                    receipt.request_id.as_str(),
+                    receipt.run_id.as_str(),
+                    receipt.payload_hash.as_str(),
+                    receipt.result_json.as_str(),
+                    to_i64(receipt.created_ms),
+                ],
+            )?;
+            Ok(())
+        })
+    }
+
+    pub fn get_orch_receipt(
+        &self,
+        method: &str,
+        request_id: &str,
+    ) -> StoreResult<Option<OrchReceipt>> {
+        self.with_conn(|conn| {
+            let mut stmt = conn.prepare(&format!(
+                "SELECT {RECEIPT_COLUMNS} FROM orch_receipts WHERE method=?1 AND request_id=?2"
+            ))?;
+            stmt.query_row(params![method, request_id], receipt_from_row)
+                .optional()
+                .map_err(Into::into)
+        })
+    }
+
+    pub fn list_orch_receipts(&self, run_id: &OrchRunId) -> StoreResult<Vec<OrchReceipt>> {
+        self.with_conn(|conn| {
+            let mut stmt = conn.prepare(&format!(
+                "SELECT {RECEIPT_COLUMNS} FROM orch_receipts WHERE run_id=?1 \
+                 ORDER BY created_ms, method, request_id"
+            ))?;
+            let rows = stmt.query_map(params![run_id.as_str()], receipt_from_row)?;
+            rows.collect::<Result<Vec<_>, _>>().map_err(Into::into)
+        })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use tempfile::tempdir;
+    use windagent_protocol::v3::{
+        ModelId, ModelRef, OrchDispatchState, OrchGateState, OrchIsolation, OrchMessageKind,
+        OrchWorkerState, ProviderId,
+    };
+
+    use super::*;
+    use crate::scheduler::store::SchedulerStore;
+
+    fn open_store() -> (SchedulerStore, tempfile::TempDir) {
+        let dir = tempdir().unwrap();
+        let store = SchedulerStore::open(&dir.path().join("scheduler.sqlite")).unwrap();
+        (store, dir)
+    }
+
+    fn table_names(store: &SchedulerStore) -> Vec<String> {
+        store
+            .with_conn(|conn| {
+                let mut stmt = conn.prepare(
+                    "SELECT name FROM sqlite_master WHERE type='table' AND name LIKE 'orch_%' \
+                     ORDER BY name",
+                )?;
+                let names = stmt
+                    .query_map([], |row| row.get::<_, String>(0))?
+                    .collect::<Result<Vec<_>, _>>()?;
+                Ok(names)
+            })
+            .unwrap()
+    }
+
+    fn schema_snapshot(store: &SchedulerStore) -> Vec<(String, String, String)> {
+        store
+            .with_conn(|conn| {
+                let mut stmt = conn.prepare(
+                    "SELECT type, name, COALESCE(sql, '') FROM sqlite_master ORDER BY type, name",
+                )?;
+                let rows = stmt
+                    .query_map([], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)))?
+                    .collect::<Result<Vec<_>, _>>()?;
+                Ok(rows)
+            })
+            .unwrap()
+    }
+
+    fn model() -> ModelRef {
+        ModelRef {
+            provider_id: ProviderId::from("openrouter"),
+            model_id: ModelId::from("flint"),
+        }
+    }
+
+    fn sample_run() -> OrchRun {
+        OrchRun {
+            id: OrchRunId::from("run_1"),
+            objective: "Ship orchestration".to_string(),
+            coordinator_session_id: SessionId::from("sess-coord"),
+            created_ms: SafeU64::new(1_700_000_000_000),
+            updated_ms: SafeU64::new(1_700_000_001_000),
+        }
+    }
+
+    fn sample_worker() -> OrchWorker {
+        OrchWorker {
+            agent: "acp:opencode".to_string(),
+            model_ref: Some(model()),
+            effort: Some("high".to_string()),
+            isolation: OrchIsolation::Worktree,
+            worktree_id: Some("wt-1".to_string()),
+            session_id: Some(SessionId::from("sess-worker")),
+            state: OrchWorkerState::Ready,
+            last_error: Some("none".to_string()),
+        }
+    }
+
+    fn sample_task() -> OrchTask {
+        OrchTask {
+            id: OrchTaskId::from("task_1"),
+            run_id: OrchRunId::from("run_1"),
+            parent_id: Some(OrchTaskId::from("task_0")),
+            title: "Add protocol types".to_string(),
+            spec: "Define the orch v3 surface".to_string(),
+            deps: vec![OrchTaskId::from("task_0"), OrchTaskId::from("task_2")],
+            state: OrchTaskState::Ready,
+            result: Some("done".to_string()),
+            note: Some("working".to_string()),
+            attempt: SafeU64::new(2),
+            created_ms: SafeU64::new(1_700_000_000_000),
+            updated_ms: SafeU64::new(1_700_000_001_000),
+        }
+    }
+
+    fn sample_dispatch() -> OrchDispatch {
+        OrchDispatch {
+            id: OrchDispatchId::from("disp_1"),
+            run_id: OrchRunId::from("run_1"),
+            task_id: OrchTaskId::from("task_1"),
+            retry_of: Some(OrchDispatchId::from("disp_0")),
+            state: OrchDispatchState::Dispatched,
+            worker: sample_worker(),
+            depth: SafeU64::new(1),
+            outcome: Some(OrchOutcome::Succeeded),
+            summary: Some("all tests pass".to_string()),
+            files_modified: vec!["crates/protocol/src/v3/orch.rs".to_string()],
+            changeset_id: Some(ChangeSetId::from("cs-1")),
+            created_ms: SafeU64::new(1_700_000_000_000),
+            updated_ms: SafeU64::new(1_700_000_001_000),
+        }
+    }
+
+    fn sample_message() -> OrchMessage {
+        OrchMessage {
+            id: OrchMessageId::from("msg_1"),
+            run_id: OrchRunId::from("run_1"),
+            dispatch_id: Some(OrchDispatchId::from("disp_1")),
+            kind: OrchMessageKind::WorkerDone,
+            r#from: "agent:internal".to_string(),
+            to: "run:run_1".to_string(),
+            subject: "Task done".to_string(),
+            body: "Finished task_1".to_string(),
+            thread_id: Some("thread-1".to_string()),
+            created_ms: SafeU64::new(1_700_000_000_000),
+            delivered_ms: Some(SafeU64::new(1_700_000_000_500)),
+            acknowledged_ms: Some(SafeU64::new(1_700_000_000_800)),
+        }
+    }
+
+    fn sample_gate() -> OrchGate {
+        OrchGate {
+            id: OrchGateId::from("gate_1"),
+            run_id: OrchRunId::from("run_1"),
+            task_id: OrchTaskId::from("task_1"),
+            question: "Which branch?".to_string(),
+            options: vec!["main".to_string(), "feature".to_string()],
+            state: OrchGateState::Resolved,
+            resolution: Some("main".to_string()),
+            created_ms: SafeU64::new(1_700_000_000_000),
+            resolved_ms: Some(SafeU64::new(1_700_000_001_000)),
+        }
+    }
+
+    fn sample_delivery() -> OrchDeliveryRow {
+        OrchDeliveryRow {
+            batch_id: "batch_1".to_string(),
+            message_id: OrchMessageId::from("msg_1"),
+            mailbox: "run:run_1".to_string(),
+            delivered_ms: SafeU64::new(1_700_000_000_500),
+            acknowledged_ms: None,
+        }
+    }
+
+    fn sample_receipt() -> OrchReceipt {
+        OrchReceipt {
+            method: "orch/worker.stop".to_string(),
+            request_id: "req-1".to_string(),
+            run_id: OrchRunId::from("run_1"),
+            payload_hash: "a".repeat(64),
+            result_json: r#"{"dispatch":{"id":"disp_1"}}"#.to_string(),
+            created_ms: SafeU64::new(1_700_000_000_000),
+        }
+    }
+
+    #[test]
+    fn pre_ph03_database_gains_orch_tables_and_keeps_old_rows() {
+        let dir = tempdir().unwrap();
+        let path = dir.path().join("scheduler.sqlite");
+        {
+            let conn = Connection::open(&path).unwrap();
+            conn.execute_batch(
+                "CREATE TABLE schedules (
+                    id TEXT PRIMARY KEY, name TEXT NOT NULL, enabled INTEGER NOT NULL,
+                    paused INTEGER NOT NULL, trigger_kind TEXT NOT NULL,
+                    trigger_params TEXT NOT NULL, workspace_id TEXT NOT NULL,
+                    prompt TEXT NOT NULL, model_ref TEXT, mode TEXT NOT NULL,
+                    isolation TEXT NOT NULL, delegate_agents TEXT NOT NULL,
+                    mcp_servers TEXT NOT NULL, per_run_max_turns INTEGER,
+                    per_run_max_tokens INTEGER, per_run_timeout_secs INTEGER,
+                    next_run_at_ms INTEGER, last_run_at_ms INTEGER, last_outcome TEXT,
+                    run_count INTEGER NOT NULL, skipped_count INTEGER NOT NULL,
+                    created_at_ms INTEGER NOT NULL, updated_at_ms INTEGER NOT NULL
+                );
+                INSERT INTO schedules VALUES (
+                    'sched-old','old',1,0,'every',
+                    '{\"type\":\"every\",\"every_seconds\":60}','ws-1','legacy',NULL,
+                    'normal','worktree','[]','[]',NULL,NULL,NULL,NULL,NULL,NULL,0,0,1,1
+                );
+                CREATE TABLE company_departments (
+                    id TEXT PRIMARY KEY, name TEXT NOT NULL, parent_id TEXT,
+                    path TEXT NOT NULL, enabled INTEGER NOT NULL
+                );
+                INSERT INTO company_departments VALUES ('dept-old','Old',NULL,'/old',1);",
+            )
+            .unwrap();
+        }
+
+        let store = SchedulerStore::open(&path).unwrap();
+        assert_eq!(
+            table_names(&store),
+            vec![
+                "orch_deliveries",
+                "orch_dispatches",
+                "orch_gates",
+                "orch_messages",
+                "orch_receipts",
+                "orch_runs",
+                "orch_tasks",
+                "orch_workers",
+            ]
+        );
+        let old_schedule = store
+            .get_schedule(&windagent_protocol::v3::ScheduleId::new("sched-old"))
+            .unwrap()
+            .expect("pre-PH03 schedule survives");
+        assert_eq!(old_schedule.name, "old");
+        let old_department: String = store
+            .with_conn(|conn| {
+                Ok(conn.query_row(
+                    "SELECT name FROM company_departments WHERE id='dept-old'",
+                    [],
+                    |row| row.get(0),
+                )?)
+            })
+            .unwrap();
+        assert_eq!(old_department, "Old");
+        let before = schema_snapshot(&store);
+        drop(store);
+
+        // Reopening is idempotent: no schema change and the old row is intact.
+        let reopened = SchedulerStore::open(&path).unwrap();
+        assert_eq!(schema_snapshot(&reopened), before);
+        assert!(
+            reopened
+                .get_schedule(&windagent_protocol::v3::ScheduleId::new("sched-old"))
+                .unwrap()
+                .is_some()
+        );
+        assert_eq!(table_names(&reopened).len(), 8);
+    }
+
+    #[test]
+    fn check_constraints_reject_unknown_states() {
+        let (store, _dir) = open_store();
+        for sql in [
+            "INSERT INTO orch_tasks (id, run_id, title, spec, state, attempt, created_ms, updated_ms) \
+             VALUES ('task_x','run_x','t','s','bogus',0,1,1)",
+            "INSERT INTO orch_dispatches (id, run_id, task_id, state, depth, files_modified, \
+             created_ms, updated_ms) VALUES ('disp_x','run_x','task_x','bogus',0,'[]',1,1)",
+            "INSERT INTO orch_dispatches (id, run_id, task_id, state, depth, outcome, \
+             files_modified, created_ms, updated_ms) \
+             VALUES ('disp_x','run_x','task_x','pending',0,'bogus','[]',1,1)",
+            "INSERT INTO orch_workers (dispatch_id, run_id, agent, isolation, state) \
+             VALUES ('disp_x','run_x','internal','shared','bogus')",
+            "INSERT INTO orch_workers (dispatch_id, run_id, agent, isolation, state) \
+             VALUES ('disp_x','run_x','internal','bogus','ready')",
+            "INSERT INTO orch_gates (id, run_id, task_id, question, options, state, created_ms) \
+             VALUES ('gate_x','run_x','task_x','q','[]','bogus',1)",
+            "INSERT INTO orch_messages (id, run_id, kind, from_agent, to_target, subject, body, \
+             created_ms) VALUES ('msg_x','run_x','bogus','coordinator','run:run_x','s','b',1)",
+        ] {
+            let result = store.with_conn(|conn| {
+                conn.execute(sql, [])?;
+                Ok(())
+            });
+            assert!(result.is_err(), "CHECK must reject: {sql}");
+        }
+    }
+
+    #[test]
+    fn every_documented_state_is_accepted_by_check_constraints() {
+        let (store, _dir) = open_store();
+        store.insert_orch_run(&sample_run()).unwrap();
+        for (index, state) in [
+            OrchTaskState::Pending,
+            OrchTaskState::Ready,
+            OrchTaskState::Dispatched,
+            OrchTaskState::Completed,
+            OrchTaskState::Failed,
+            OrchTaskState::Blocked,
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            let mut task = sample_task();
+            task.id = OrchTaskId::from(format!("task_state_{index}"));
+            task.state = state;
+            store.insert_orch_task(&task).unwrap();
+            assert_eq!(store.get_orch_task(&task.id).unwrap().unwrap().state, state);
+        }
+        for (index, state) in [
+            OrchDispatchState::Pending,
+            OrchDispatchState::Dispatched,
+            OrchDispatchState::Completed,
+            OrchDispatchState::Failed,
+            OrchDispatchState::CircuitBroken,
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            for (outcome_index, outcome) in [OrchOutcome::Succeeded, OrchOutcome::Failed]
+                .into_iter()
+                .enumerate()
+            {
+                let mut dispatch = sample_dispatch();
+                dispatch.id = OrchDispatchId::from(format!("disp_state_{index}_{outcome_index}"));
+                dispatch.state = state;
+                dispatch.outcome = Some(outcome);
+                store.insert_orch_dispatch(&dispatch).unwrap();
+                let stored = store.get_orch_dispatch(&dispatch.id).unwrap().unwrap();
+                assert_eq!(stored.state, state);
+                assert_eq!(stored.outcome, Some(outcome));
+            }
+        }
+        for (index, state) in [
+            OrchWorkerState::Starting,
+            OrchWorkerState::Ready,
+            OrchWorkerState::StartUnknown,
+            OrchWorkerState::Stopping,
+            OrchWorkerState::StopUnknown,
+            OrchWorkerState::Succeeded,
+            OrchWorkerState::Failed,
+            OrchWorkerState::Stopped,
+            OrchWorkerState::Abandoned,
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            for (isolation_index, isolation) in [OrchIsolation::Shared, OrchIsolation::Worktree]
+                .into_iter()
+                .enumerate()
+            {
+                let mut dispatch = sample_dispatch();
+                dispatch.id =
+                    OrchDispatchId::from(format!("disp_worker_{index}_{isolation_index}"));
+                dispatch.worker.state = state;
+                dispatch.worker.isolation = isolation;
+                store.insert_orch_dispatch(&dispatch).unwrap();
+                let stored = store.get_orch_worker(&dispatch.id).unwrap().unwrap();
+                assert_eq!(stored.state, state);
+                assert_eq!(stored.isolation, isolation);
+            }
+        }
+        for (index, kind) in [
+            OrchMessageKind::WorkerDone,
+            OrchMessageKind::Question,
+            OrchMessageKind::Answer,
+            OrchMessageKind::Escalation,
+            OrchMessageKind::Status,
+            OrchMessageKind::Gate,
+            OrchMessageKind::Stuck,
+            OrchMessageKind::Approval,
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            let mut message = sample_message();
+            message.id = OrchMessageId::from(format!("msg_kind_{index}"));
+            message.kind = kind;
+            store.insert_orch_message(&message).unwrap();
+            assert_eq!(
+                store.get_orch_message(&message.id).unwrap().unwrap().kind,
+                kind
+            );
+        }
+        for (index, state) in [
+            OrchGateState::Pending,
+            OrchGateState::Resolved,
+            OrchGateState::Timeout,
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            let mut gate = sample_gate();
+            gate.id = OrchGateId::from(format!("gate_state_{index}"));
+            gate.state = state;
+            store.insert_orch_gate(&gate).unwrap();
+            assert_eq!(store.get_orch_gate(&gate.id).unwrap().unwrap().state, state);
+        }
+    }
+
+    #[test]
+    fn orch_runs_round_trip_and_list_in_creation_order() {
+        let (store, _dir) = open_store();
+        let run = sample_run();
+        store.insert_orch_run(&run).unwrap();
+        assert_eq!(store.get_orch_run(&run.id).unwrap(), Some(run.clone()));
+
+        let mut later = sample_run();
+        later.id = OrchRunId::from("run_2");
+        later.objective = "Second".to_string();
+        later.created_ms = SafeU64::new(1_700_000_002_000);
+        store.insert_orch_run(&later).unwrap();
+
+        let mut earlier = sample_run();
+        earlier.id = OrchRunId::from("run_0");
+        earlier.created_ms = SafeU64::new(1_699_999_999_000);
+        store.insert_orch_run(&earlier).unwrap();
+
+        let runs = store.list_orch_runs().unwrap();
+        assert_eq!(
+            runs.iter().map(|item| item.id.as_str()).collect::<Vec<_>>(),
+            vec!["run_0", "run_1", "run_2"]
+        );
+        assert_eq!(runs[1], run);
+        assert_eq!(
+            store.get_orch_run(&OrchRunId::from("run_missing")).unwrap(),
+            None
+        );
+    }
+
+    #[test]
+    fn orch_tasks_round_trip_with_deps_and_filter_by_run_and_state() {
+        let (store, _dir) = open_store();
+        let task = sample_task();
+        store.insert_orch_task(&task).unwrap();
+        assert_eq!(store.get_orch_task(&task.id).unwrap(), Some(task.clone()));
+
+        // Minimal task: every optional column NULL and no deps.
+        let minimal = OrchTask {
+            id: OrchTaskId::from("task_min"),
+            run_id: OrchRunId::from("run_1"),
+            parent_id: None,
+            title: "Minimal".to_string(),
+            spec: "No optional fields".to_string(),
+            deps: Vec::new(),
+            state: OrchTaskState::Pending,
+            result: None,
+            note: None,
+            attempt: SafeU64::new(0),
+            created_ms: SafeU64::new(1_700_000_000_100),
+            updated_ms: SafeU64::new(1_700_000_000_200),
+        };
+        store.insert_orch_task(&minimal).unwrap();
+        assert_eq!(store.get_orch_task(&minimal.id).unwrap(), Some(minimal));
+
+        let mut other_run = task.clone();
+        other_run.id = OrchTaskId::from("task_other");
+        other_run.run_id = OrchRunId::from("run_2");
+        other_run.state = OrchTaskState::Completed;
+        store.insert_orch_task(&other_run).unwrap();
+
+        let all = store
+            .list_orch_tasks(&OrchRunId::from("run_1"), None)
+            .unwrap();
+        assert_eq!(
+            all.iter().map(|item| item.id.as_str()).collect::<Vec<_>>(),
+            vec!["task_1", "task_min"]
+        );
+        assert_eq!(all[0], task);
+        let ready = store
+            .list_orch_tasks(&OrchRunId::from("run_1"), Some(OrchTaskState::Ready))
+            .unwrap();
+        assert_eq!(
+            ready
+                .iter()
+                .map(|item| item.id.as_str())
+                .collect::<Vec<_>>(),
+            vec!["task_1"]
+        );
+        let pending = store
+            .list_orch_tasks(&OrchRunId::from("run_1"), Some(OrchTaskState::Pending))
+            .unwrap();
+        assert_eq!(
+            pending
+                .iter()
+                .map(|item| item.id.as_str())
+                .collect::<Vec<_>>(),
+            vec!["task_min"]
+        );
+        assert!(
+            store
+                .list_orch_tasks(&OrchRunId::from("run_1"), Some(OrchTaskState::Failed))
+                .unwrap()
+                .is_empty()
+        );
+    }
+
+    #[test]
+    fn orch_dispatches_and_workers_round_trip() {
+        let (store, _dir) = open_store();
+        let dispatch = sample_dispatch();
+        store.insert_orch_dispatch(&dispatch).unwrap();
+        assert_eq!(
+            store.get_orch_dispatch(&dispatch.id).unwrap(),
+            Some(dispatch.clone())
+        );
+        assert_eq!(
+            store.get_orch_worker(&dispatch.id).unwrap(),
+            Some(dispatch.worker.clone())
+        );
+
+        // Minimal dispatch: every optional column NULL.
+        let minimal = OrchDispatch {
+            id: OrchDispatchId::from("disp_min"),
+            run_id: OrchRunId::from("run_1"),
+            task_id: OrchTaskId::from("task_1"),
+            retry_of: None,
+            state: OrchDispatchState::Pending,
+            worker: OrchWorker {
+                agent: "internal".to_string(),
+                model_ref: None,
+                effort: None,
+                isolation: OrchIsolation::Shared,
+                worktree_id: None,
+                session_id: None,
+                state: OrchWorkerState::Starting,
+                last_error: None,
+            },
+            depth: SafeU64::new(0),
+            outcome: None,
+            summary: None,
+            files_modified: Vec::new(),
+            changeset_id: None,
+            created_ms: SafeU64::new(1_700_000_000_100),
+            updated_ms: SafeU64::new(1_700_000_000_200),
+        };
+        store.insert_orch_dispatch(&minimal).unwrap();
+        assert_eq!(
+            store.get_orch_dispatch(&minimal.id).unwrap(),
+            Some(minimal.clone())
+        );
+        assert_eq!(
+            store.get_orch_worker(&minimal.id).unwrap(),
+            Some(minimal.worker)
+        );
+
+        let mut other_run = dispatch.clone();
+        other_run.id = OrchDispatchId::from("disp_other");
+        other_run.run_id = OrchRunId::from("run_2");
+        store.insert_orch_dispatch(&other_run).unwrap();
+
+        let dispatches = store
+            .list_orch_dispatches(&OrchRunId::from("run_1"))
+            .unwrap();
+        assert_eq!(
+            dispatches
+                .iter()
+                .map(|item| item.id.as_str())
+                .collect::<Vec<_>>(),
+            vec!["disp_1", "disp_min"]
+        );
+        assert_eq!(dispatches[0], dispatch);
+        assert_eq!(
+            store
+                .get_orch_dispatch(&OrchDispatchId::from("disp_missing"))
+                .unwrap(),
+            None
+        );
+    }
+
+    #[test]
+    fn orch_messages_round_trip_in_fifo_order_and_filter_unread() {
+        let (store, _dir) = open_store();
+        let message = sample_message();
+        store.insert_orch_message(&message).unwrap();
+        assert_eq!(
+            store.get_orch_message(&message.id).unwrap(),
+            Some(message.clone())
+        );
+
+        let minimal = OrchMessage {
+            id: OrchMessageId::from("msg_min"),
+            run_id: OrchRunId::from("run_1"),
+            dispatch_id: None,
+            kind: OrchMessageKind::Question,
+            r#from: "agent:internal".to_string(),
+            to: "run:run_1".to_string(),
+            subject: "Need input".to_string(),
+            body: "Which branch?".to_string(),
+            thread_id: None,
+            created_ms: SafeU64::new(1_700_000_000_000),
+            delivered_ms: None,
+            acknowledged_ms: None,
+        };
+        store.insert_orch_message(&minimal).unwrap();
+        assert_eq!(
+            store.get_orch_message(&minimal.id).unwrap(),
+            Some(minimal.clone())
+        );
+
+        // Same created_ms ties break on id; a later message sorts last.
+        let mut acked = sample_message();
+        acked.id = OrchMessageId::from("msg_0");
+        acked.delivered_ms = Some(SafeU64::new(1_700_000_000_500));
+        acked.acknowledged_ms = Some(SafeU64::new(1_700_000_000_800));
+        store.insert_orch_message(&acked).unwrap();
+        let mut later = sample_message();
+        later.id = OrchMessageId::from("msg_later");
+        later.created_ms = SafeU64::new(1_700_000_002_000);
+        later.delivered_ms = None;
+        later.acknowledged_ms = None;
+        store.insert_orch_message(&later).unwrap();
+
+        let all = store
+            .list_orch_messages(&OrchRunId::from("run_1"), false)
+            .unwrap();
+        assert_eq!(
+            all.iter().map(|item| item.id.as_str()).collect::<Vec<_>>(),
+            vec!["msg_0", "msg_1", "msg_min", "msg_later"]
+        );
+        assert_eq!(all[1], message);
+
+        // Unread = not delivered or not acknowledged.
+        let unread = store
+            .list_orch_messages(&OrchRunId::from("run_1"), true)
+            .unwrap();
+        assert_eq!(
+            unread
+                .iter()
+                .map(|item| item.id.as_str())
+                .collect::<Vec<_>>(),
+            vec!["msg_min", "msg_later"]
+        );
+        let mut delivered_unacked = sample_message();
+        delivered_unacked.id = OrchMessageId::from("msg_unacked");
+        delivered_unacked.acknowledged_ms = None;
+        store.insert_orch_message(&delivered_unacked).unwrap();
+        let unread = store
+            .list_orch_messages(&OrchRunId::from("run_1"), true)
+            .unwrap();
+        assert!(unread.iter().any(|item| item.id.as_str() == "msg_unacked"));
+        assert!(!unread.iter().any(|item| item.id.as_str() == "msg_1"));
+    }
+
+    #[test]
+    fn orch_deliveries_round_trip_and_list_by_mailbox() {
+        let (store, _dir) = open_store();
+        let delivery = sample_delivery();
+        store.insert_orch_delivery(&delivery).unwrap();
+        assert_eq!(
+            store.list_orch_deliveries("run:run_1").unwrap(),
+            vec![delivery.clone()]
+        );
+
+        let mut acked = OrchDeliveryRow {
+            batch_id: "batch_2".to_string(),
+            message_id: OrchMessageId::from("msg_2"),
+            mailbox: "run:run_1".to_string(),
+            delivered_ms: SafeU64::new(1_700_000_000_600),
+            acknowledged_ms: Some(SafeU64::new(1_700_000_000_900)),
+        };
+        store.insert_orch_delivery(&acked).unwrap();
+        let other_box = OrchDeliveryRow {
+            batch_id: "batch_1".to_string(),
+            message_id: OrchMessageId::from("msg_3"),
+            mailbox: "dispatch:disp_1".to_string(),
+            delivered_ms: SafeU64::new(1_700_000_000_400),
+            acknowledged_ms: None,
+        };
+        store.insert_orch_delivery(&other_box).unwrap();
+
+        let run_box = store.list_orch_deliveries("run:run_1").unwrap();
+        assert_eq!(run_box.len(), 2);
+        assert_eq!(run_box[0], delivery);
+        assert_eq!(run_box[1].acknowledged_ms, acked.acknowledged_ms);
+        let dispatch_box = store.list_orch_deliveries("dispatch:disp_1").unwrap();
+        assert_eq!(dispatch_box, vec![other_box]);
+
+        acked.acknowledged_ms = None;
+        store.insert_orch_delivery(&acked).unwrap_err();
+    }
+
+    #[test]
+    fn orch_gates_round_trip() {
+        let (store, _dir) = open_store();
+        let gate = sample_gate();
+        store.insert_orch_gate(&gate).unwrap();
+        assert_eq!(store.get_orch_gate(&gate.id).unwrap(), Some(gate.clone()));
+
+        let minimal = OrchGate {
+            id: OrchGateId::from("gate_min"),
+            run_id: OrchRunId::from("run_1"),
+            task_id: OrchTaskId::from("task_1"),
+            question: "Proceed?".to_string(),
+            options: Vec::new(),
+            state: OrchGateState::Pending,
+            resolution: None,
+            created_ms: SafeU64::new(1_700_000_000_500),
+            resolved_ms: None,
+        };
+        store.insert_orch_gate(&minimal).unwrap();
+        assert_eq!(
+            store.get_orch_gate(&minimal.id).unwrap(),
+            Some(minimal.clone())
+        );
+
+        let mut other_run = gate.clone();
+        other_run.id = OrchGateId::from("gate_other");
+        other_run.run_id = OrchRunId::from("run_2");
+        store.insert_orch_gate(&other_run).unwrap();
+
+        let gates = store.list_orch_gates(&OrchRunId::from("run_1")).unwrap();
+        assert_eq!(
+            gates
+                .iter()
+                .map(|item| item.id.as_str())
+                .collect::<Vec<_>>(),
+            vec!["gate_1", "gate_min"]
+        );
+        assert_eq!(gates[0], gate);
+    }
+
+    #[test]
+    fn orch_receipts_round_trip_by_key_and_by_run() {
+        let (store, _dir) = open_store();
+        let receipt = sample_receipt();
+        store.insert_orch_receipt(&receipt).unwrap();
+        assert_eq!(
+            store.get_orch_receipt("orch/worker.stop", "req-1").unwrap(),
+            Some(receipt.clone())
+        );
+        assert_eq!(
+            store.get_orch_receipt("orch/worker.stop", "req-2").unwrap(),
+            None
+        );
+        assert_eq!(
+            store
+                .get_orch_receipt("orch/worker.retry", "req-1")
+                .unwrap(),
+            None
+        );
+
+        let other = OrchReceipt {
+            method: "orch/worker.retry".to_string(),
+            request_id: "req-1".to_string(),
+            run_id: OrchRunId::from("run_2"),
+            payload_hash: "b".repeat(64),
+            result_json: "{}".to_string(),
+            created_ms: SafeU64::new(1_700_000_000_100),
+        };
+        store.insert_orch_receipt(&other).unwrap();
+        let same_key = OrchReceipt {
+            method: "orch/worker.stop".to_string(),
+            request_id: "req-1".to_string(),
+            run_id: OrchRunId::from("run_1"),
+            payload_hash: "c".repeat(64),
+            result_json: "{}".to_string(),
+            created_ms: SafeU64::new(1_700_000_000_200),
+        };
+        store.insert_orch_receipt(&same_key).unwrap_err();
+
+        assert_eq!(
+            store.list_orch_receipts(&OrchRunId::from("run_1")).unwrap(),
+            vec![receipt]
+        );
+        assert_eq!(
+            store.list_orch_receipts(&OrchRunId::from("run_2")).unwrap(),
+            vec![other]
+        );
+    }
+
+    #[test]
+    fn id_generators_use_documented_prefixes_and_are_unique() {
+        assert!(new_orch_run_id().as_str().starts_with("run_"));
+        assert!(new_orch_task_id().as_str().starts_with("task_"));
+        assert!(new_orch_dispatch_id().as_str().starts_with("disp_"));
+        assert!(new_orch_message_id().as_str().starts_with("msg_"));
+        assert!(new_orch_gate_id().as_str().starts_with("gate_"));
+
+        assert_ne!(new_orch_run_id(), new_orch_run_id());
+        assert_ne!(new_orch_task_id(), new_orch_task_id());
+        assert_ne!(new_orch_dispatch_id(), new_orch_dispatch_id());
+        assert_ne!(new_orch_message_id(), new_orch_message_id());
+        assert_ne!(new_orch_gate_id(), new_orch_gate_id());
+    }
+
+    #[test]
+    fn opening_an_existing_db_is_idempotent_with_orch_rows() {
+        let dir = tempdir().unwrap();
+        let path = dir.path().join("scheduler.sqlite");
+        let (run, task, dispatch, message, gate, delivery, receipt) = {
+            let store = SchedulerStore::open(&path).unwrap();
+            let run = sample_run();
+            let task = sample_task();
+            let dispatch = sample_dispatch();
+            let message = sample_message();
+            let gate = sample_gate();
+            let delivery = sample_delivery();
+            let receipt = sample_receipt();
+            store.insert_orch_run(&run).unwrap();
+            store.insert_orch_task(&task).unwrap();
+            store.insert_orch_dispatch(&dispatch).unwrap();
+            store.insert_orch_message(&message).unwrap();
+            store.insert_orch_gate(&gate).unwrap();
+            store.insert_orch_delivery(&delivery).unwrap();
+            store.insert_orch_receipt(&receipt).unwrap();
+            (run, task, dispatch, message, gate, delivery, receipt)
+        };
+        let reopened = SchedulerStore::open(&path).unwrap();
+        assert_eq!(reopened.get_orch_run(&run.id).unwrap(), Some(run));
+        assert_eq!(reopened.get_orch_task(&task.id).unwrap(), Some(task));
+        assert_eq!(
+            reopened.get_orch_dispatch(&dispatch.id).unwrap(),
+            Some(dispatch)
+        );
+        assert_eq!(
+            reopened.get_orch_message(&message.id).unwrap(),
+            Some(message)
+        );
+        assert_eq!(reopened.get_orch_gate(&gate.id).unwrap(), Some(gate));
+        assert_eq!(
+            reopened.list_orch_deliveries(&delivery.mailbox).unwrap(),
+            vec![delivery]
+        );
+        assert_eq!(
+            reopened
+                .get_orch_receipt(&receipt.method, &receipt.request_id)
+                .unwrap(),
+            Some(receipt)
+        );
+    }
+}

@@ -1111,6 +1111,7 @@ impl SchedulerStore {
         conn.execute_batch(SCHEMA_SQL)?;
         ensure_schedule_columns(&conn)?;
         ensure_company_columns(&conn)?;
+        crate::orchestration::store::ensure_schema(&conn)?;
         Ok(Self {
             conn: Mutex::new(conn),
         })
@@ -1118,6 +1119,16 @@ impl SchedulerStore {
 
     fn lock(&self) -> StoreResult<std::sync::MutexGuard<'_, Connection>> {
         self.conn.lock().map_err(|_| StoreError::Lock)
+    }
+
+    /// Runs `f` on the shared connection under the store lock; used by the
+    /// orchestration tables that live in this same SQLite database.
+    pub(crate) fn with_conn<T>(
+        &self,
+        f: impl FnOnce(&Connection) -> StoreResult<T>,
+    ) -> StoreResult<T> {
+        let conn = self.lock()?;
+        f(&conn)
     }
 
     // -- schedules -------------------------------------------------------

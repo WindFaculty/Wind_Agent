@@ -1,0 +1,6 @@
+//! Orchestration core (DOC-AUTO-005 · TASK-ORCH-003): runs, tasks,
+//! dispatches, workers, messages, deliveries, gates and receipts live in the
+//! scheduler's SQLite store.
+
+pub mod lifecycle;
+pub mod store;

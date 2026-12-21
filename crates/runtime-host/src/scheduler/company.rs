@@ -546,41 +546,19 @@ pub fn validate_plan(
     if doc.tasks.len() > MAX_PLAN_TASKS {
         return Err(format!("plan has more than {MAX_PLAN_TASKS} tasks"));
     }
-    let mut seen: Vec<&str> = Vec::new();
-    for (index, task) in doc.tasks.iter().enumerate() {
-        if task.key.trim().is_empty()
-            || !task
-                .key
-                .chars()
-                .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-' || c == '_')
-        {
-            return Err(format!("invalid task key: {}", task.key));
-        }
-        if seen.contains(&task.key.as_str()) {
-            return Err(format!("duplicate task key: {}", task.key));
-        }
-        seen.push(&task.key);
-        for dependency in &task.depends_on {
-            let dependency_index = doc
-                .tasks
-                .iter()
-                .position(|candidate| &candidate.key == dependency);
-            match dependency_index {
-                None => {
-                    return Err(format!(
-                        "task {} depends on unknown key {dependency}",
-                        task.key
-                    ));
-                }
-                Some(at) if at >= index => {
-                    return Err(format!(
-                        "task {} depends on later or self key {dependency}",
-                        task.key
-                    ));
-                }
-                Some(_) => {}
-            }
-        }
+    let keys: Vec<String> = doc.tasks.iter().map(|task| task.key.clone()).collect();
+    let deps: Vec<Vec<String>> = doc
+        .tasks
+        .iter()
+        .map(|task| task.depends_on.clone())
+        .collect();
+    crate::orchestration::lifecycle::validate_dependency_graph(
+        &keys,
+        &deps,
+        &std::collections::HashSet::new(),
+        crate::orchestration::lifecycle::DependencyOrder::EarlierOnly,
+    )?;
+    for task in &doc.tasks {
         if !departments
             .iter()
             .any(|dept| dept.id.as_str() == task.department && dept.enabled)
