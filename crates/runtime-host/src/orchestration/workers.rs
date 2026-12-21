@@ -1896,6 +1896,9 @@ async fn run_worker(state: Arc<HostState>, executor: Arc<WorkerExecutor>) {
         }
         Ok(()) if !cleanup.finalized => {
             abort_launch(&state, &executor, &mut cleanup).await;
+            // A cancelled launch may have committed orchestration rows (e.g.
+            // the worktree id) before the runner flushed them.
+            flush_orch_updates(&state).await;
         }
         Ok(()) => {}
     }
@@ -2465,6 +2468,8 @@ async fn run_worker_inner(
                             }),
                         );
                     }
+                    // Acknowledge stamps changed on the batch rows.
+                    flush_orch_updates(state).await;
                     actor.index_now().await;
                     turn = next_turn;
                     continue 'worker;

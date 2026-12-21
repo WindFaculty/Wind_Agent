@@ -107,6 +107,9 @@ pub(crate) fn spawn_turn(
         state
             .orchestration_wake
             .on_turn_finished(actor.session.id());
+        // Final safety flush: emit any orchestration row changed during the
+        // turn that its tool handler did not flush itself.
+        crate::orchestration::events::flush_orch_updates(&state).await;
     });
 }
 

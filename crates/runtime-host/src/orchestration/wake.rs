@@ -19,6 +19,7 @@ use windagent_protocol::v3::{
 };
 use windagent_store::eventlog::now_ms;
 
+use super::events::flush_orch_updates;
 use super::lifecycle::{self, LifecycleError};
 use super::mailbox::{self, DeliveryBatch, dispatch_mailbox, run_mailbox};
 use super::store::{
@@ -260,6 +261,9 @@ async fn pump_run_mailbox(state: &Arc<HostState>, run_id: &OrchRunId) -> Result<
     else {
         return Ok(());
     };
+    // Delivery stamps changed on the batch rows; emit them before the turn
+    // starts so the desktop shows the batch as delivered.
+    flush_orch_updates(state).await;
     let content = format_batch_for_coordinator(store, &run, &batch);
     let _guard = state
         .orchestration_wake
@@ -283,6 +287,9 @@ async fn pump_run_mailbox(state: &Arc<HostState>, run_id: &OrchRunId) -> Result<
             if let Some(workspace) = state.workspace(&actor.workspace_id) {
                 workspace.begin_turn(&turn_id).await;
             }
+            // The batch is acknowledged once the prompt was accepted; emit the
+            // acknowledgement before the new turn starts producing mail.
+            flush_orch_updates(state).await;
             actor.index_now().await;
             crate::rpc::handlers::session::spawn_turn(
                 Arc::clone(state),
@@ -349,6 +356,9 @@ async fn pump_dispatch_mailbox(
     else {
         return Ok(());
     };
+    // Delivery stamps changed on the batch rows; emit them even if the worker
+    // is not handed the batch (the runner acks when it accepts the prompt).
+    flush_orch_updates(state).await;
     let content = format_batch_for_worker(store, &dispatch, &batch);
     super::workers::deliver_batch(state, dispatch_id, &batch.batch_id, &content)
 }
@@ -603,6 +613,9 @@ pub async fn reconcile_startup(state: Arc<HostState>) {
     for anomaly in &plan.anomalies {
         state.log.log("orch_restart_anomaly", anomaly.clone());
     }
+    // `reconcile_store` committed the `start_unknown`/`stop_unknown`
+    // transitions and their status mails; emit them before notifying mailboxes.
+    flush_orch_updates(&state).await;
     for message in &plan.status_messages {
         state.orchestration_wake.notify_message(message);
     }
@@ -618,6 +631,9 @@ pub async fn reconcile_startup(state: Arc<HostState>) {
     let pending_relaunched = plan.relaunch.len();
     if !plan.relaunch.is_empty() {
         super::workers::resume_pending(&state, &plan.relaunch).await;
+        // Safety net: `launch` flushes its own commits, this covers any
+        // reconcile-side row changed while relaunching.
+        flush_orch_updates(&state).await;
     }
     for run_id in &plan.runs {
         state
