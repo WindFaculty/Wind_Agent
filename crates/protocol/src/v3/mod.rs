@@ -6,6 +6,7 @@
 
 pub mod agent_vm;
 pub mod assistant;
+pub mod attention;
 pub mod browser;
 pub mod budgets;
 pub mod changeset;
@@ -41,6 +42,7 @@ pub mod worktree;
 
 pub use agent_vm::*;
 pub use assistant::*;
+pub use attention::*;
 pub use browser::*;
 pub use budgets::*;
 pub use changeset::*;
@@ -473,6 +475,10 @@ pub enum ClientMethod {
     OrchTriggerRemove,
     #[serde(rename = "orch/trigger.poll")]
     OrchTriggerPoll,
+    #[serde(rename = "orch/attention.list")]
+    OrchAttentionList,
+    #[serde(rename = "orch/attention.dismiss")]
+    OrchAttentionDismiss,
     #[serde(rename = "worktree/list")]
     WorktreeList,
     #[serde(rename = "worktree/cleanup_preview")]
@@ -699,6 +705,8 @@ impl ClientMethod {
             Self::OrchTriggerUpsert => ORCH_TRIGGER_UPSERT,
             Self::OrchTriggerRemove => ORCH_TRIGGER_REMOVE,
             Self::OrchTriggerPoll => ORCH_TRIGGER_POLL,
+            Self::OrchAttentionList => ORCH_ATTENTION_LIST,
+            Self::OrchAttentionDismiss => ORCH_ATTENTION_DISMISS,
             Self::LookAroundList => LOOK_AROUND_LIST,
             Self::LookAroundRunNow => LOOK_AROUND_RUN_NOW,
             Self::LookAroundDismiss => LOOK_AROUND_DISMISS,
@@ -869,6 +877,8 @@ pub const fn capability_for(method: ClientMethod) -> &'static str {
         | ClientMethod::OrchTriggerUpsert
         | ClientMethod::OrchTriggerRemove
         | ClientMethod::OrchTriggerPoll
+        | ClientMethod::OrchAttentionList
+        | ClientMethod::OrchAttentionDismiss
         | ClientMethod::LookAroundList
         | ClientMethod::LookAroundRunNow
         | ClientMethod::LookAroundDismiss => "orch",
@@ -1135,6 +1145,8 @@ mod tests {
             ClientMethod::OrchTriggerUpsert,
             ClientMethod::OrchTriggerRemove,
             ClientMethod::OrchTriggerPoll,
+            ClientMethod::OrchAttentionList,
+            ClientMethod::OrchAttentionDismiss,
             ClientMethod::LookAroundList,
             ClientMethod::LookAroundRunNow,
             ClientMethod::LookAroundDismiss,
@@ -1158,6 +1170,6 @@ mod tests {
                 method.as_str()
             );
         }
-        assert_eq!(names.len(), 207);
+        assert_eq!(names.len(), 209);
     }
 }

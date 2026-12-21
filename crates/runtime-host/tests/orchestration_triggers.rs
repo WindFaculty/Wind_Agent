@@ -298,6 +298,34 @@ fn wait_for_task_completed(host: &mut HostProcess, run_id: &str, timeout: Durati
     }
 }
 
+fn wait_for_attention_item(
+    host: &mut HostProcess,
+    run_id: &str,
+    predicate: impl Fn(&Value) -> bool,
+    timeout: Duration,
+) -> Value {
+    let deadline = Instant::now() + timeout;
+    loop {
+        let response = host.request("orch/attention.list", json!({}));
+        if let Some(item) = response["result"]["items"]
+            .as_array()
+            .and_then(|items| {
+                items
+                    .iter()
+                    .find(|item| item["run_id"] == run_id && predicate(item))
+            })
+            .cloned()
+        {
+            return item;
+        }
+        if Instant::now() >= deadline {
+            let detail = host.request("orch/run.get", json!({ "run_id": run_id }));
+            panic!("timeout waiting for attention item {run_id}: {response} detail {detail}");
+        }
+        std::thread::sleep(Duration::from_millis(50));
+    }
+}
+
 fn worker_done_step() -> MockStep {
     MockStep::ToolCalls(vec![tool(
         "orch_done",
@@ -447,6 +475,39 @@ fn f20_poll_check_failure_creates_one_run_and_304_does_nothing() {
         calls_log(&fake)
     );
 
+    // Terminal trigger Run creates one persisted attention result item.
+    let attention = host.request("orch/attention.list", json!({}));
+    assert!(attention.get("error").is_none(), "{attention}");
+    let items = attention["result"]["items"]
+        .as_array()
+        .expect("attention items");
+    assert_eq!(items.len(), 1, "{attention}");
+    assert_eq!(items[0]["id"], format!("attn_{run_id}"));
+    assert_eq!(items[0]["kind"], "trigger_result");
+    assert_eq!(items[0]["run_id"], run_id);
+    assert_eq!(items[0]["trigger_id"], "gh-ci");
+    assert_eq!(items[0]["trigger_name"], "GitHub CI");
+    assert_eq!(items[0]["trigger_kind"], "github_poll");
+    assert_eq!(items[0]["event_type"], "check_failed");
+    assert_eq!(items[0]["event_id"], "check_failed:owner/repo:12345");
+    assert_eq!(items[0]["repo"], "owner/repo");
+    assert_eq!(items[0]["check_id"], "12345");
+    assert!(
+        items[0]["event_title"]
+            .as_str()
+            .is_some_and(|title| title.contains("CI run 12345")),
+        "{attention}"
+    );
+    assert_eq!(items[0]["outcome"], "succeeded");
+    assert_eq!(
+        items[0]["summary"],
+        "Đã xử lý sự kiện. Kiểm tra xong. Không còn gì."
+    );
+    assert!(items[0]["worktree_id"].as_str().is_some(), "{attention}");
+    assert!(items[0].get("changeset_id").is_none(), "{attention}");
+    assert!(items[0].get("dismissed_ms").is_none(), "{attention}");
+    let item_id = items[0]["id"].as_str().expect("item id").to_string();
+
     // 304 Not Modified: no new Run, ETag is sent back via If-None-Match.
     let listed = host.request("orch/trigger.list", json!({}));
     assert!(
@@ -480,8 +541,53 @@ fn f20_poll_check_failure_creates_one_run_and_304_does_nothing() {
     assert_eq!(duplicate["result"]["events"], 0, "{duplicate}");
     assert_eq!(orch_runs(&mut host).len(), 1);
     assert_eq!(mock.requests().len(), 1);
+    let still_one = host.request("orch/attention.list", json!({}));
+    assert_eq!(
+        still_one["result"]["items"].as_array().map(Vec::len),
+        Some(1),
+        "{still_one}"
+    );
+
+    // Dismiss is idempotent and keeps the dedup row with dismissed_ms.
+    let dismissed = host.request("orch/attention.dismiss", json!({ "item_id": item_id }));
+    assert!(dismissed.get("error").is_none(), "{dismissed}");
+    assert_eq!(dismissed["result"]["item_id"], item_id);
+    let dismissed_ms = dismissed["result"]["dismissed_ms"]
+        .as_u64()
+        .expect("dismissed_ms");
+    let again = host.request("orch/attention.dismiss", json!({ "item_id": item_id }));
+    assert_eq!(again["result"]["dismissed_ms"], dismissed_ms, "{again}");
+    let missing = host.request(
+        "orch/attention.dismiss",
+        json!({ "item_id": "attn_missing" }),
+    );
+    assert_eq!(error_code(&missing), "not_found", "{missing}");
+    let blank = host.request("orch/attention.dismiss", json!({ "item_id": " " }));
+    assert_eq!(error_code(&blank), "invalid_params", "{blank}");
+    let after_dismiss = host.request("orch/attention.list", json!({}));
+    assert_eq!(
+        after_dismiss["result"]["items"][0]["dismissed_ms"].as_u64(),
+        Some(dismissed_ms),
+        "{after_dismiss}"
+    );
 
     assert_eq!(host.shutdown().code(), Some(0));
+
+    // The item is durable across a host restart.
+    let (mut restarted, _) = spawn_trigger_host(&profile, repo.path(), &fake, true, 0);
+    let persisted = restarted.request("orch/attention.list", json!({}));
+    assert!(persisted.get("error").is_none(), "{persisted}");
+    let persisted_items = persisted["result"]["items"]
+        .as_array()
+        .expect("persisted items");
+    assert_eq!(persisted_items.len(), 1, "{persisted}");
+    assert_eq!(persisted_items[0]["id"], item_id);
+    assert_eq!(
+        persisted_items[0]["dismissed_ms"].as_u64(),
+        Some(dismissed_ms)
+    );
+    assert_eq!(persisted_items[0]["outcome"], "succeeded");
+    assert_eq!(restarted.shutdown().code(), Some(0));
 }
 
 // ---------------------------------------------------------------------------
@@ -565,6 +671,28 @@ fn f20_webhook_hmac_dedup_allowlist_and_limits() {
         first_request.contains("<<<UNTRUSTED_EVENT_CONTENT"),
         "{first_request}"
     );
+
+    // Webhook PR event produces a result attention item with repo + PR number.
+    let attention = host.request("orch/attention.list", json!({}));
+    let items = attention["result"]["items"]
+        .as_array()
+        .expect("attention items");
+    assert_eq!(items.len(), 1, "{attention}");
+    assert_eq!(items[0]["trigger_id"], "wh-1", "{attention}");
+    assert_eq!(items[0]["trigger_name"], "Webhook 1", "{attention}");
+    assert_eq!(items[0]["trigger_kind"], "webhook", "{attention}");
+    assert_eq!(items[0]["event_type"], "pr_opened", "{attention}");
+    assert_eq!(items[0]["event_id"], "pr_opened:owner/repo:7:abc123");
+    assert_eq!(items[0]["repo"], "owner/repo", "{attention}");
+    assert_eq!(items[0]["pr_number"], 7, "{attention}");
+    assert!(items[0].get("check_id").is_none(), "{attention}");
+    assert!(
+        items[0]["event_title"]
+            .as_str()
+            .is_some_and(|title| title.contains("Feature PR")),
+        "{attention}"
+    );
+    assert_eq!(items[0]["outcome"], "succeeded", "{attention}");
 
     // Same event twice: duplicate, still one Run.
     let duplicate = runtime
@@ -746,7 +874,131 @@ fn f20_ci_fix_dedup_shared_with_git_ci_task_and_log_unavailable() {
             .any(|request| request.to_string().contains("CI log unavailable:")),
         "worker request must note the unavailable log"
     );
+    // Manual `git/ci_fix_task` Runs are not marked in orch_trigger_runs (the
+    // coordinator path stays unchanged), so they create no trigger attention.
+    let attention = host.request("orch/attention.list", json!({}));
+    assert_eq!(
+        attention["result"]["items"].as_array().map(Vec::len),
+        Some(0),
+        "{attention}"
+    );
 
+    assert_eq!(host.shutdown().code(), Some(0));
+}
+
+#[test]
+fn f20_trigger_attention_failed_then_retry_keeps_one_item_and_links_changeset() {
+    let mock = MockProvider::start(vec![MockStep::ToolCalls(vec![tool(
+        "orch_done",
+        json!({
+            "outcome": "failed",
+            "summary": "Không sửa được lỗi CI.",
+            "files_modified": []
+        }),
+    )])]);
+    let profile = ProfileFixture::new();
+    profile.write_catalog(&[("mock".to_string(), mock.port)]);
+    let repo = git_repo(&[("README.md", "hello\n")]);
+    let fake = fake_gh_dir();
+    set_mode(&fake, "200");
+    let (mut host, workspace_id) = spawn_trigger_host(&profile, repo.path(), &fake, true, 0);
+
+    let upsert = host.request(
+        "orch/trigger.upsert",
+        json!({
+            "trigger": {
+                "id": "gh-ci",
+                "name": "GitHub CI",
+                "enabled": true,
+                "kind": "github_poll",
+                "workspace_id": workspace_id,
+                "github_poll": { "repo": "owner/repo", "events": ["check_failed"] },
+                "template": template("mock/mock"),
+                "allowed_actors": ["alice"]
+            }
+        }),
+    );
+    assert!(upsert.get("error").is_none(), "{upsert}");
+    let polled = host.request("orch/trigger.poll", json!({ "trigger_id": "gh-ci" }));
+    assert!(polled.get("error").is_none(), "{polled}");
+    assert_eq!(polled["result"]["runs_created"], 1, "{polled}");
+    let runs = wait_for_orch_runs(&mut host, 1, Duration::from_secs(10));
+    let run_id = runs[0]["id"].as_str().expect("run id").to_string();
+
+    let failed = wait_for_attention_item(
+        &mut host,
+        &run_id,
+        |item| item["outcome"] == "failed",
+        Duration::from_secs(60),
+    );
+    assert_eq!(failed["summary"], "Không sửa được lỗi CI.", "{failed}");
+    assert_eq!(failed["trigger_name"], "GitHub CI", "{failed}");
+    assert_eq!(failed["check_id"], "12345", "{failed}");
+    assert!(failed["worktree_id"].as_str().is_some(), "{failed}");
+    assert_eq!(failed["dismissed_ms"], Value::Null, "{failed}");
+
+    let detail = host.request("orch/run.get", json!({ "run_id": run_id }));
+    let dispatch_id = detail["result"]["dispatches"][0]["id"]
+        .as_str()
+        .expect("dispatch id")
+        .to_string();
+    assert_eq!(detail["result"]["dispatches"][0]["state"], "failed");
+    // The retry launches a fresh worker session (zero assistant turns), so the
+    // mock provider is re-armed for the successful attempt.
+    mock.set_steps(vec![
+        MockStep::ToolCalls(vec![tool(
+            "write_file",
+            json!({ "path": "fixed.txt", "content": "fixed\n" }),
+        )]),
+        MockStep::ToolCalls(vec![tool(
+            "orch_done",
+            json!({
+                "outcome": "succeeded",
+                "summary": "Đã sửa xong lỗi CI.",
+                "files_modified": ["fixed.txt"]
+            }),
+        )]),
+    ]);
+    let retried = host.request(
+        "orch/worker.retry",
+        json!({ "dispatch_id": dispatch_id, "request_id": "attn-retry-1" }),
+    );
+    assert!(retried.get("error").is_none(), "{retried}");
+    assert_eq!(retried["result"]["dispatch"]["retry_of"], dispatch_id);
+
+    let succeeded = wait_for_attention_item(
+        &mut host,
+        &run_id,
+        |item| item["outcome"] == "succeeded",
+        Duration::from_secs(60),
+    );
+    assert_eq!(succeeded["summary"], "Đã sửa xong lỗi CI.", "{succeeded}");
+    assert_eq!(succeeded["id"], failed["id"], "{succeeded}");
+    assert_eq!(succeeded["created_ms"], failed["created_ms"], "{succeeded}");
+    assert!(
+        succeeded["updated_ms"].as_u64() >= failed["updated_ms"].as_u64(),
+        "{succeeded} / {failed}"
+    );
+    assert!(succeeded["changeset_id"].as_str().is_some(), "{succeeded}");
+    assert!(succeeded["worktree_id"].as_str().is_some(), "{succeeded}");
+    let changeset_id = succeeded["changeset_id"].as_str().expect("changeset id");
+    let changeset = host.request("changeset/get", json!({ "changeset_id": changeset_id }));
+    assert!(changeset.get("error").is_none(), "{changeset}");
+    assert!(
+        changeset["result"]["files"]
+            .as_array()
+            .is_some_and(|files| files.iter().any(|file| file["path"] == "fixed.txt")),
+        "{changeset}"
+    );
+
+    // One item per Run: the retry updated the same row instead of adding one.
+    let listed = host.request("orch/attention.list", json!({}));
+    assert_eq!(
+        listed["result"]["items"].as_array().map(Vec::len),
+        Some(1),
+        "{listed}"
+    );
+    assert_eq!(listed["result"]["items"][0]["run_id"], run_id, "{listed}");
     assert_eq!(host.shutdown().code(), Some(0));
 }
 

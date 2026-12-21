@@ -1127,6 +1127,11 @@ pub(crate) fn apply_complete_dispatch(
     let stuck = stuck_step(tx, &updated_dispatch.run_id, now_ms)?;
     // Terminal dispatch: the worker token is no longer valid.
     tokens::revoke_tx(tx, &updated_dispatch.id, now_ms)?;
+    crate::scheduler::trigger::attention::record_terminal_dispatch_tx(
+        tx,
+        &updated_dispatch,
+        now_ms,
+    )?;
     Ok(DispatchCompletion {
         dispatch: updated_dispatch,
         task: updated_task,
@@ -1656,6 +1661,11 @@ fn apply_abandon_dispatch(
     touch_orch_run_row(tx, &updated_dispatch.run_id, now_ms)?;
     let stuck = stuck_step(tx, &updated_dispatch.run_id, now_ms)?;
     tokens::revoke_tx(tx, dispatch_id, now_ms)?;
+    crate::scheduler::trigger::attention::record_terminal_dispatch_tx(
+        tx,
+        &updated_dispatch,
+        now_ms,
+    )?;
     Ok(AbandonOutcome {
         dispatch: updated_dispatch,
         task: updated_task,

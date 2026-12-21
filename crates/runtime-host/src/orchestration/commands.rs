@@ -492,6 +492,7 @@ pub(crate) fn stop_dispatch_tx(
     updated.summary = Some("stopped before start".to_string());
     updated.worker.state = OrchWorkerState::Stopped;
     updated.updated_ms = now_ms;
+    crate::scheduler::trigger::attention::record_terminal_dispatch_tx(tx, &updated, now_ms)?;
     Ok(updated)
 }
 

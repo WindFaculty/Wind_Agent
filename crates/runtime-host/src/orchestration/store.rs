@@ -1861,6 +1861,7 @@ mod tests {
             table_names(&store),
             vec![
                 "orch_approvals",
+                "orch_attention_items",
                 "orch_changes",
                 "orch_company_runs",
                 "orch_company_task_meta",
@@ -1909,8 +1910,9 @@ mod tests {
         );
         // Thirteen orch_* tables from PH01–PH11 (the original nine,
         // orch_changes, orch_worker_tokens and orch_approvals) plus the four
-        // PH20 trigger tables and PH22 company mapping tables.
-        assert_eq!(table_names(&reopened).len(), 18);
+        // PH20 trigger tables, orch_attention_items and PH22 company mapping
+        // tables.
+        assert_eq!(table_names(&reopened).len(), 19);
     }
 
     #[test]

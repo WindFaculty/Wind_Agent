@@ -64,6 +64,30 @@ CREATE TABLE IF NOT EXISTS orch_trigger_runs (
     event_id TEXT NOT NULL,
     created_ms INTEGER NOT NULL
 );
+CREATE TABLE IF NOT EXISTS orch_attention_items (
+    id TEXT PRIMARY KEY,
+    run_id TEXT NOT NULL UNIQUE,
+    kind TEXT NOT NULL,
+    workspace_id TEXT NOT NULL,
+    trigger_id TEXT NOT NULL,
+    trigger_name TEXT NOT NULL,
+    trigger_kind TEXT NOT NULL,
+    event_id TEXT NOT NULL,
+    event_type TEXT NOT NULL,
+    repo TEXT NOT NULL,
+    pr_number INTEGER,
+    check_id TEXT,
+    event_title TEXT NOT NULL,
+    outcome TEXT NOT NULL CHECK (outcome IN ('succeeded', 'failed')),
+    summary TEXT NOT NULL,
+    changeset_id TEXT,
+    worktree_id TEXT,
+    created_ms INTEGER NOT NULL,
+    updated_ms INTEGER NOT NULL,
+    dismissed_ms INTEGER
+);
+CREATE INDEX IF NOT EXISTS orch_attention_items_created
+    ON orch_attention_items(created_ms DESC, id DESC);
 ";
 
 pub(crate) fn ensure_schema(conn: &Connection) -> StoreResult<()> {

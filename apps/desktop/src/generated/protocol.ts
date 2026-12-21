@@ -441,6 +441,8 @@ export type ClientMethod =
   | "orch/trigger.upsert"
   | "orch/trigger.remove"
   | "orch/trigger.poll"
+  | "orch/attention.list"
+  | "orch/attention.dismiss"
   | "worktree/list"
   | "worktree/cleanup_preview"
   | "worktree/cleanup_apply"
@@ -892,6 +894,28 @@ export type ModelTier = "light" | "standard" | "strong";
  */
 export type OrchApprovalDecision = "allow" | "deny";
 /**
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "OrchAttentionKind".
+ */
+export type OrchAttentionKind = "trigger_result";
+/**
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "OrchOutcome".
+ */
+export type OrchOutcome = "succeeded" | "failed";
+/**
+ * Trigger id slug: `[a-z0-9][a-z0-9_-]{0,47}`.
+ *
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "TriggerId".
+ */
+export type TriggerId = string;
+/**
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "TriggerKind".
+ */
+export type TriggerKind = "github_poll" | "webhook";
+/**
  * One change pushed over `orch/update`. Tagged with `type`.
  *
  * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
@@ -923,11 +947,6 @@ export type OrchChange =
  * via the `definition` "OrchTaskState".
  */
 export type OrchTaskState = "pending" | "ready" | "dispatched" | "completed" | "failed" | "blocked";
-/**
- * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
- * via the `definition` "OrchOutcome".
- */
-export type OrchOutcome = "succeeded" | "failed";
 /**
  * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
  * via the `definition` "OrchDispatchState".
@@ -973,18 +992,6 @@ export type OrchGateState = "pending" | "resolved" | "timeout";
  * via the `definition` "OrchTaskKind".
  */
 export type OrchTaskKind = "work" | "review" | "synthesis";
-/**
- * Trigger id slug: `[a-z0-9][a-z0-9_-]{0,47}`.
- *
- * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
- * via the `definition` "TriggerId".
- */
-export type TriggerId = string;
-/**
- * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
- * via the `definition` "TriggerKind".
- */
-export type TriggerKind = "github_poll" | "webhook";
 /**
  * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
  * via the `definition` "PermissionDecision".
@@ -4797,6 +4804,66 @@ export interface OllamaStatusResult {
   loaded: OllamaLoaded[];
   running: boolean;
   version?: string;
+}
+/**
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "OrchAttentionDismissParams".
+ */
+export interface OrchAttentionDismissParams {
+  item_id: string;
+}
+/**
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "OrchAttentionDismissResult".
+ */
+export interface OrchAttentionDismissResult {
+  dismissed_ms: SafeU64;
+  item_id: string;
+}
+/**
+ * One attention item produced when a trigger/CI-fix Run reaches its terminal
+ * dispatch. `id` is stable for the Run (`attn_<run_id>`); `dismissed_ms`
+ * marks the item as dismissed without deleting the dedup row.
+ *
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "OrchAttentionItem".
+ */
+export interface OrchAttentionItem {
+  changeset_id?: string;
+  check_id?: string;
+  created_ms: SafeU64;
+  dismissed_ms?: SafeU64;
+  event_id: string;
+  event_title: string;
+  /**
+   * `pr_opened`, `check_failed`, `mention`, ...
+   */
+  event_type: string;
+  id: string;
+  kind: OrchAttentionKind;
+  outcome: OrchOutcome;
+  pr_number?: SafeU64;
+  repo: string;
+  run_id: string;
+  summary: string;
+  trigger_id: TriggerId;
+  trigger_kind: TriggerKind;
+  trigger_name: string;
+  updated_ms: SafeU64;
+  workspace_id: string;
+  worktree_id?: string;
+}
+/**
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "OrchAttentionListParams".
+ */
+export interface OrchAttentionListParams {}
+/**
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "OrchAttentionListResult".
+ */
+export interface OrchAttentionListResult {
+  items: OrchAttentionItem[];
 }
 /**
  * One orchestration run (a coordinator session's DAG of tasks).

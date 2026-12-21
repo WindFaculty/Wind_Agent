@@ -1119,6 +1119,7 @@ fn settle_worker_stopped_tx(
     )?);
     touch_run_tx(tx, &dispatch.run_id, now_ms)?;
     tokens::revoke_tx(tx, dispatch_id, now_ms)?;
+    crate::scheduler::trigger::attention::record_terminal_dispatch_tx(tx, &dispatch, now_ms)?;
     Ok(WorkerSettlement {
         dispatch,
         task: Some(task),
@@ -1366,6 +1367,7 @@ fn fail_worker_launch_tx(
     )?);
     touch_run_tx(tx, &dispatch.run_id, now_ms)?;
     tokens::revoke_tx(tx, dispatch_id, now_ms)?;
+    crate::scheduler::trigger::attention::record_terminal_dispatch_tx(tx, &dispatch, now_ms)?;
     Ok(Some(WorkerSettlement {
         dispatch,
         task: Some(task),

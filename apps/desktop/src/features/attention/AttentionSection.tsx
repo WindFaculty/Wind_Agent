@@ -24,6 +24,7 @@ import {
   type GateAttentionItem,
   type QuestionAttentionItem,
   type SuggestionAttentionItem,
+  type TriggerResultAttentionItem,
 } from "./attentionModel";
 import { CoordinatorApproveToggle, coordinatorCanApprove, withCoordinatorCanApprove } from "./CoordinatorApproveToggle";
 import { CoordinatorDecisionRow } from "./CoordinatorDecisionRow";
@@ -31,12 +32,15 @@ import { GateItem } from "./GateItem";
 import { QuestionItem } from "./QuestionItem";
 import { StuckItem } from "./StuckItem";
 import { SuggestionItem } from "./SuggestionItem";
+import { TriggerResultItem } from "./TriggerResultItem";
 
 export interface AttentionInboxProps {
   heading?: RefObject<HTMLHeadingElement | null>;
   groups: AttentionGroups;
   decisions: CoordinatorDecision[];
   suggestions?: SuggestionAttentionItem[];
+  triggerResults?: TriggerResultAttentionItem[];
+  triggerResultError?: string;
   conflicts: Record<string, AttentionConflict>;
   loaded: boolean;
   failed: boolean;
@@ -52,6 +56,7 @@ export interface AttentionInboxProps {
   onDecideApproval: ApprovalSubmit;
   onOpenRun: (runId: string) => void;
   onDismissSuggestion?: (item: SuggestionAttentionItem) => void;
+  onDismissTriggerResult?: (item: TriggerResultAttentionItem) => void;
 }
 
 /** Presentational "Cần bạn" inbox (testable with static rendering). */
@@ -60,6 +65,8 @@ export function AttentionInbox({
   groups,
   decisions,
   suggestions = [],
+  triggerResults = [],
+  triggerResultError,
   conflicts,
   loaded,
   failed,
@@ -75,6 +82,7 @@ export function AttentionInbox({
   onDecideApproval,
   onOpenRun,
   onDismissSuggestion,
+  onDismissTriggerResult,
 }: AttentionInboxProps) {
   const strings = vi.attention;
   const count =
@@ -82,7 +90,8 @@ export function AttentionInbox({
     groups.question.length +
     groups.approval.length +
     groups.stuck.length +
-    suggestions.length;
+    suggestions.length +
+    triggerResults.length;
   return (
     <section aria-label={strings.title} data-testid="attention-section">
       <div className="attention-head">
@@ -113,6 +122,9 @@ export function AttentionInbox({
           </button>
         </div>
       ))}
+      {triggerResultError ? (
+        <p role="alert" className="error-text">{triggerResultError}</p>
+      ) : null}
       {!loaded ? (
         failed ? (
           <p role="alert" className="error-text">
@@ -168,6 +180,21 @@ export function AttentionInbox({
               ))}
             </div>
           ) : null}
+          {triggerResults.length > 0 ? (
+            <div className="attention-group" data-testid="attention-trigger-results">
+              <h4>{strings.groups.triggerResults}</h4>
+              <ul className="attention-items">
+                {triggerResults.map((item) => (
+                  <TriggerResultItem
+                    key={item.key}
+                    item={item}
+                    onOpenRun={onOpenRun}
+                    onDismiss={onDismissTriggerResult}
+                  />
+                ))}
+              </ul>
+            </div>
+          ) : null}
           {suggestions.length > 0 ? (
             <div className="attention-group" data-testid="attention-suggestions">
               <h4>{strings.groups.suggestions}</h4>
@@ -217,6 +244,7 @@ export function AttentionSection({
   const items = useAttentionStore((state) => state.items);
   const decisions = useAttentionStore((state) => state.decisions);
   const suggestions = useAttentionStore((state) => state.suggestions);
+  const triggerResults = useAttentionStore((state) => state.triggerResults);
   const conflicts = useAttentionStore((state) => state.conflicts);
   const loaded = useAttentionStore((state) => state.loaded);
   const failed = useAttentionStore((state) => state.failed);
@@ -224,6 +252,7 @@ export function AttentionSection({
   const activeWorkspaceId = useWorkspaceStore((state) => state.activeWorkspaceId);
   const [toggleError, setToggleError] = useState<string>();
   const [toggleMessage, setToggleMessage] = useState<string>();
+  const [triggerResultError, setTriggerResultError] = useState<string>();
   const [openRunId, setOpenRunId] = useState<string>();
   const opener = useRef<HTMLElement | null>(null);
 
@@ -244,6 +273,7 @@ export function AttentionSection({
   if (!enabled) return null;
 
   async function reload() {
+    setTriggerResultError(undefined);
     await useAttentionStore.getState().refresh(host);
   }
 
@@ -346,6 +376,8 @@ export function AttentionSection({
         groups={groups}
         decisions={decisions}
         suggestions={suggestions}
+        triggerResults={triggerResults}
+        triggerResultError={triggerResultError}
         conflicts={conflicts}
         loaded={loaded}
         failed={failed}
@@ -369,6 +401,13 @@ export function AttentionSection({
                 .getState()
                 .recordConflict(item.key, item.title, vi.attention.actionFailed);
             });
+        }}
+        onDismissTriggerResult={(item) => {
+          setTriggerResultError(undefined);
+          void useAttentionStore
+            .getState()
+            .dismissTriggerResult(host, item)
+            .catch(() => setTriggerResultError(vi.attention.triggerResult.dismissFailed));
         }}
       />
       {openRunId ? (

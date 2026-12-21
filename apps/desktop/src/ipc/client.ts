@@ -200,6 +200,10 @@ import type {
   OllamaPullResult,
   OllamaStatusParams,
   OllamaStatusResult,
+  OrchAttentionDismissParams,
+  OrchAttentionDismissResult,
+  OrchAttentionListParams,
+  OrchAttentionListResult,
   OrchGateResolveParams,
   OrchGateResolveResult,
   OrchMessageListParams,
@@ -757,6 +761,11 @@ export interface MethodTypes {
   "orch/trigger.upsert": { params: OrchTriggerUpsertParams; result: OrchTriggerUpsertResult };
   "orch/trigger.remove": { params: OrchTriggerRemoveParams; result: OrchTriggerRemoveResult };
   "orch/trigger.poll": { params: OrchTriggerPollParams; result: OrchTriggerPollResult };
+  "orch/attention.list": { params: OrchAttentionListParams; result: OrchAttentionListResult };
+  "orch/attention.dismiss": {
+    params: OrchAttentionDismissParams;
+    result: OrchAttentionDismissResult;
+  };
   "worktree/list": { params: WorktreeListParams; result: WorktreeListResult };
   "worktree/cleanup_preview": {
     params: WorktreeCleanupPreviewParams;

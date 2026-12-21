@@ -2521,6 +2521,8 @@
         "orch/trigger.upsert",
         "orch/trigger.remove",
         "orch/trigger.poll",
+        "orch/attention.list",
+        "orch/attention.dismiss",
         "worktree/list",
         "worktree/cleanup_preview",
         "worktree/cleanup_apply",
@@ -7844,6 +7846,144 @@
         "deny"
       ],
       "type": "string"
+    },
+    "OrchAttentionDismissParams": {
+      "additionalProperties": false,
+      "properties": {
+        "item_id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "item_id"
+      ],
+      "type": "object"
+    },
+    "OrchAttentionDismissResult": {
+      "additionalProperties": false,
+      "properties": {
+        "dismissed_ms": {
+          "$ref": "#/$defs/SafeU64"
+        },
+        "item_id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "item_id",
+        "dismissed_ms"
+      ],
+      "type": "object"
+    },
+    "OrchAttentionItem": {
+      "additionalProperties": false,
+      "description": "One attention item produced when a trigger/CI-fix Run reaches its terminal\ndispatch. `id` is stable for the Run (`attn_<run_id>`); `dismissed_ms`\nmarks the item as dismissed without deleting the dedup row.",
+      "properties": {
+        "changeset_id": {
+          "type": "string"
+        },
+        "check_id": {
+          "type": "string"
+        },
+        "created_ms": {
+          "$ref": "#/$defs/SafeU64"
+        },
+        "dismissed_ms": {
+          "$ref": "#/$defs/SafeU64"
+        },
+        "event_id": {
+          "type": "string"
+        },
+        "event_title": {
+          "type": "string"
+        },
+        "event_type": {
+          "description": "`pr_opened`, `check_failed`, `mention`, ...",
+          "type": "string"
+        },
+        "id": {
+          "type": "string"
+        },
+        "kind": {
+          "$ref": "#/$defs/OrchAttentionKind"
+        },
+        "outcome": {
+          "$ref": "#/$defs/OrchOutcome"
+        },
+        "pr_number": {
+          "$ref": "#/$defs/SafeU64"
+        },
+        "repo": {
+          "type": "string"
+        },
+        "run_id": {
+          "type": "string"
+        },
+        "summary": {
+          "type": "string"
+        },
+        "trigger_id": {
+          "$ref": "#/$defs/TriggerId"
+        },
+        "trigger_kind": {
+          "$ref": "#/$defs/TriggerKind"
+        },
+        "trigger_name": {
+          "type": "string"
+        },
+        "updated_ms": {
+          "$ref": "#/$defs/SafeU64"
+        },
+        "workspace_id": {
+          "type": "string"
+        },
+        "worktree_id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "kind",
+        "run_id",
+        "workspace_id",
+        "trigger_id",
+        "trigger_name",
+        "trigger_kind",
+        "event_id",
+        "event_type",
+        "repo",
+        "event_title",
+        "outcome",
+        "summary",
+        "created_ms",
+        "updated_ms"
+      ],
+      "type": "object"
+    },
+    "OrchAttentionKind": {
+      "enum": [
+        "trigger_result"
+      ],
+      "type": "string"
+    },
+    "OrchAttentionListParams": {
+      "additionalProperties": false,
+      "type": "object"
+    },
+    "OrchAttentionListResult": {
+      "additionalProperties": false,
+      "properties": {
+        "items": {
+          "items": {
+            "$ref": "#/$defs/OrchAttentionItem"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "items"
+      ],
+      "type": "object"
     },
     "OrchChange": {
       "description": "One change pushed over `orch/update`. Tagged with `type`.",

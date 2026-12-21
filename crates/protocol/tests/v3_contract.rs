@@ -2401,6 +2401,12 @@ fn orch_methods_and_schema_definitions_are_registered() {
         "OrchTriggerRemoveResult",
         "OrchTriggerPollParams",
         "OrchTriggerPollResult",
+        "OrchAttentionKind",
+        "OrchAttentionItem",
+        "OrchAttentionListParams",
+        "OrchAttentionListResult",
+        "OrchAttentionDismissParams",
+        "OrchAttentionDismissResult",
         "OrchChange",
         "OrchUpdateNotification",
     ] {
@@ -2426,6 +2432,8 @@ fn orch_methods_and_schema_definitions_are_registered() {
         (ClientMethod::OrchTriggerUpsert, ORCH_TRIGGER_UPSERT),
         (ClientMethod::OrchTriggerRemove, ORCH_TRIGGER_REMOVE),
         (ClientMethod::OrchTriggerPoll, ORCH_TRIGGER_POLL),
+        (ClientMethod::OrchAttentionList, ORCH_ATTENTION_LIST),
+        (ClientMethod::OrchAttentionDismiss, ORCH_ATTENTION_DISMISS),
     ] {
         assert_eq!(method.as_str(), name);
         assert_eq!(method.capability(), "orch");

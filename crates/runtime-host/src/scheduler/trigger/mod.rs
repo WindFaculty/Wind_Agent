@@ -3,6 +3,7 @@
 //! orchestration Run using the PH08/PH10 worker path; scheduler cron and
 //! background runs are independent and keep running when triggers are off.
 
+pub(crate) mod attention;
 pub(crate) mod github;
 pub(crate) mod hmac;
 pub(crate) mod run;

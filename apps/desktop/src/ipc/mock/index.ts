@@ -17,6 +17,7 @@ import type {
   ManagerSummaryResult,
   ModelCatalogEntry,
   ModelRef,
+  OrchAttentionItem,
   OrchChange,
   OrchDispatch,
   OrchGate,
@@ -199,6 +200,7 @@ interface MockState {
   orchMessages: Map<string, OrchMessage>;
   orchTriggers: Map<string, OrchTrigger>;
   orchTriggerStates: Map<string, OrchTriggerState>;
+  orchAttentionItems: Map<string, OrchAttentionItem>;
   orchApprovals: ApprovalEntry[];
   orchCounter: number;
   lookAroundReports: LookAroundReport[];
@@ -1665,6 +1667,26 @@ function seedMockOrchestration(state: MockState, now: number): void {
     since_at_ms: now - 20_000,
     dispatch_id: "disp-mock-2",
   });
+  state.orchAttentionItems.set("attn_run-mock-1", {
+    id: "attn_run-mock-1",
+    kind: "trigger_result",
+    run_id: run.id,
+    workspace_id: "ws-mock",
+    trigger_id: "gh-ci",
+    trigger_name: "GitHub CI",
+    trigger_kind: "github_poll",
+    event_id: "check_failed:owner/repo:12345",
+    event_type: "check_failed",
+    repo: "owner/repo",
+    check_id: "12345",
+    event_title: "CI run 12345: CI",
+    outcome: "succeeded",
+    summary: "Đã sửa lỗi kiểm thử và kiểm tra lại thành công.",
+    changeset_id: "cs-demo-1",
+    worktree_id: "wt-mock-2",
+    created_ms: now - 15_000,
+    updated_ms: now - 15_000,
+  });
 }
 
 function noteSideLines(changeset: MockChangeSet, path: string, side: ReviewNoteSide): string[] {
@@ -2183,6 +2205,7 @@ export function createMockHost(): HostClient {
     orchRuns: new Map(),
     orchTriggers: new Map(),
     orchTriggerStates: new Map(),
+    orchAttentionItems: new Map(),
     orchTasks: new Map(),
     orchDispatches: new Map(),
     orchGates: new Map(),
@@ -3036,6 +3059,24 @@ export function createMockHost(): HostClient {
         next_poll_at_ms: Date.now() + 60_000,
       });
       return { status: "not_modified", events: 0, runs_created: 0 };
+    },
+    "orch/attention.list": () => ({
+      items: [...state.orchAttentionItems.values()]
+        .sort(
+          (left, right) =>
+            right.created_ms - left.created_ms || right.id.localeCompare(left.id),
+        )
+        .map((item) => structuredClone(item)),
+    }),
+    "orch/attention.dismiss": ({ item_id }) => {
+      const item = state.orchAttentionItems.get(item_id);
+      if (!item) {
+        throw mockError("Không tìm thấy mục cần xử lý", { code: "not_found" });
+      }
+      if (item.dismissed_ms === undefined) {
+        item.dismissed_ms = Date.now();
+      }
+      return { item_id, dismissed_ms: item.dismissed_ms };
     },
 
     "worktree/list": () => ({

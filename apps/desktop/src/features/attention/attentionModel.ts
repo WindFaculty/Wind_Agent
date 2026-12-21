@@ -2,12 +2,15 @@ import type {
   ApprovalEntry,
   LookAroundRefKind,
   LookAroundReport,
+  OrchAttentionItem,
   OrchChange,
   OrchDispatch,
   OrchGate,
   OrchMessage,
+  OrchOutcome,
   OrchRun,
   OrchTask,
+  TriggerKind,
 } from "../../generated/protocol";
 
 /** At most this many (most recently updated) Runs are read for the inbox. */
@@ -462,4 +465,67 @@ export function buildSuggestionItems(reports: LookAroundReport[]): SuggestionAtt
     });
   }
   return items.slice(0, 40);
+}
+
+/** Trigger/CI-fix result item (new additive inbox kind). */
+export interface TriggerResultAttentionItem {
+  kind: "trigger_result";
+  key: string;
+  id: string;
+  runId: string;
+  workspaceId: string;
+  triggerId: string;
+  triggerName: string;
+  triggerKind: TriggerKind;
+  eventId: string;
+  eventType: string;
+  repo: string;
+  prNumber?: number;
+  checkId?: string;
+  eventTitle: string;
+  outcome: OrchOutcome;
+  summary: string;
+  changesetId?: string;
+  worktreeId?: string;
+  createdAt: number;
+  updatedAt: number;
+}
+
+/**
+ * Maps persisted backend attention items into active (non-dismissed) inbox
+ * entries, newest first. The host deduplicates one item per trigger Run.
+ */
+export function buildTriggerResultItems(
+  items: readonly OrchAttentionItem[],
+): TriggerResultAttentionItem[] {
+  return items
+    .filter((item) => item.kind === "trigger_result" && item.dismissed_ms === undefined)
+    .sort(
+      (left, right) =>
+        right.created_ms - left.created_ms ||
+        right.updated_ms - left.updated_ms ||
+        left.id.localeCompare(right.id),
+    )
+    .map((item) => ({
+      kind: "trigger_result",
+      key: `trigger_result:${item.id}`,
+      id: item.id,
+      runId: item.run_id,
+      workspaceId: item.workspace_id,
+      triggerId: item.trigger_id,
+      triggerName: item.trigger_name,
+      triggerKind: item.trigger_kind,
+      eventId: item.event_id,
+      eventType: item.event_type,
+      repo: item.repo,
+      ...(item.pr_number === undefined ? {} : { prNumber: Number(item.pr_number) }),
+      ...(item.check_id === undefined ? {} : { checkId: item.check_id }),
+      eventTitle: item.event_title,
+      outcome: item.outcome,
+      summary: item.summary,
+      ...(item.changeset_id === undefined ? {} : { changesetId: item.changeset_id }),
+      ...(item.worktree_id === undefined ? {} : { worktreeId: item.worktree_id }),
+      createdAt: Number(item.created_ms),
+      updatedAt: Number(item.updated_ms),
+    }));
 }

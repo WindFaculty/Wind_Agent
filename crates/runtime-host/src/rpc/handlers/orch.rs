@@ -12,15 +12,17 @@ use std::sync::Arc;
 
 use serde_json::{Value, json};
 use windagent_protocol::v3::{
-    ErrorCode, ORCH_GATE_RESOLVE, ORCH_MESSAGE_LIST, ORCH_MESSAGE_REPLY, ORCH_RUN_GET,
-    ORCH_RUN_LIST, ORCH_TASK_LIST, ORCH_TRIGGER_LIST, ORCH_TRIGGER_POLL, ORCH_TRIGGER_REMOVE,
-    ORCH_TRIGGER_UPSERT, ORCH_WORKER_ABANDON, ORCH_WORKER_RETRY, ORCH_WORKER_STOP,
-    OrchGateResolveParams, OrchGateResolveResult, OrchMessageListParams, OrchMessageListResult,
-    OrchMessageReplyParams, OrchMessageReplyResult, OrchRunGetParams, OrchRunGetResult,
-    OrchRunListParams, OrchRunListResult, OrchTaskListParams, OrchTaskListResult,
-    OrchTriggerListParams, OrchTriggerPollParams, OrchTriggerRemoveParams, OrchTriggerUpsertParams,
-    OrchWorkerAbandonParams, OrchWorkerAbandonResult, OrchWorkerRetryParams, OrchWorkerRetryResult,
-    OrchWorkerStopParams, OrchWorkerStopResult, RpcError, SafeU64,
+    ErrorCode, ORCH_ATTENTION_DISMISS, ORCH_ATTENTION_LIST, ORCH_GATE_RESOLVE, ORCH_MESSAGE_LIST,
+    ORCH_MESSAGE_REPLY, ORCH_RUN_GET, ORCH_RUN_LIST, ORCH_TASK_LIST, ORCH_TRIGGER_LIST,
+    ORCH_TRIGGER_POLL, ORCH_TRIGGER_REMOVE, ORCH_TRIGGER_UPSERT, ORCH_WORKER_ABANDON,
+    ORCH_WORKER_RETRY, ORCH_WORKER_STOP, OrchAttentionDismissParams, OrchAttentionDismissResult,
+    OrchAttentionListParams, OrchAttentionListResult, OrchGateResolveParams, OrchGateResolveResult,
+    OrchMessageListParams, OrchMessageListResult, OrchMessageReplyParams, OrchMessageReplyResult,
+    OrchRunGetParams, OrchRunGetResult, OrchRunListParams, OrchRunListResult, OrchTaskListParams,
+    OrchTaskListResult, OrchTriggerListParams, OrchTriggerPollParams, OrchTriggerRemoveParams,
+    OrchTriggerUpsertParams, OrchWorkerAbandonParams, OrchWorkerAbandonResult,
+    OrchWorkerRetryParams, OrchWorkerRetryResult, OrchWorkerStopParams, OrchWorkerStopResult,
+    RpcError, SafeU64,
 };
 use windagent_store::eventlog::now_ms;
 
@@ -56,6 +58,8 @@ pub(crate) fn register(router: &mut Router) {
     router.register_detailed(ORCH_TRIGGER_UPSERT, "orch", trigger_upsert);
     router.register_detailed(ORCH_TRIGGER_REMOVE, "orch", trigger_remove);
     router.register_detailed(ORCH_TRIGGER_POLL, "orch", trigger_poll);
+    router.register_detailed(ORCH_ATTENTION_LIST, "orch", attention_list);
+    router.register_detailed(ORCH_ATTENTION_DISMISS, "orch", attention_dismiss);
 }
 
 /// `orch/message.reply { message_id, body, request_id, decision? }`: the
@@ -467,6 +471,45 @@ fn trigger_value_error(code: ErrorCode) -> RpcError {
     detailed_error(code, message)
 }
 
+/// `orch/attention.list`: persisted trigger/CI-fix result items for the
+/// "Cần bạn" inbox (newest first, dismissed rows included with dismissed_ms).
+fn attention_list(ctx: Arc<HostContext>, params: Value) -> DetailedFuture {
+    Box::pin(async move {
+        let _: OrchAttentionListParams =
+            parse(params).map_err(|code| detailed_error(code, "invalid attention list params"))?;
+        let state = ctx.state();
+        let items = crate::scheduler::trigger::attention::list(
+            state,
+            crate::scheduler::trigger::attention::MAX_ATTENTION_ITEMS,
+        )
+        .map_err(|code| {
+            let message = format!("attention list failed: {}", code.as_str());
+            detailed_error(code, message)
+        })?;
+        to_value(OrchAttentionListResult { items })
+            .map_err(|_| detailed_error(ErrorCode::Internal, "encode attention list"))
+    })
+}
+
+/// `orch/attention.dismiss { item_id }`: idempotently dismisses one item.
+fn attention_dismiss(ctx: Arc<HostContext>, params: Value) -> DetailedFuture {
+    Box::pin(async move {
+        let params: OrchAttentionDismissParams = parse(params)
+            .map_err(|code| detailed_error(code, "invalid attention dismiss params"))?;
+        let state = ctx.state();
+        let dismissed_ms = crate::scheduler::trigger::attention::dismiss(state, &params.item_id)
+            .map_err(|code| {
+                let message = format!("attention dismiss failed: {}", code.as_str());
+                detailed_error(code, message)
+            })?;
+        to_value(OrchAttentionDismissResult {
+            item_id: params.item_id,
+            dismissed_ms,
+        })
+        .map_err(|_| detailed_error(ErrorCode::Internal, "encode attention dismiss"))
+    })
+}
+
 fn trigger_error(error: String) -> RpcError {
     let (code_name, message) = match error.split_once(": ") {
         Some((code, message)) => (code, message.to_string()),
@@ -498,7 +541,7 @@ mod tests {
             .filter(|(_, entry)| entry.capability == "orch")
             .map(|(method, _)| *method)
             .collect();
-        assert_eq!(registered.len(), 13);
+        assert_eq!(registered.len(), 15);
         for method in [
             ORCH_RUN_LIST,
             ORCH_RUN_GET,
@@ -513,6 +556,8 @@ mod tests {
             ORCH_TRIGGER_UPSERT,
             ORCH_TRIGGER_REMOVE,
             ORCH_TRIGGER_POLL,
+            ORCH_ATTENTION_LIST,
+            ORCH_ATTENTION_DISMISS,
         ] {
             assert!(registered.contains(&method), "{method} missing");
         }
