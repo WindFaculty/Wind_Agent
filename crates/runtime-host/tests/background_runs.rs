@@ -28,7 +28,8 @@ use common::{
 };
 use serde_json::{Value, json};
 use windagent_protocol::v3::{
-    CheckpointSettings, HostSettings, McpServerConfig, McpTransport, WorktreeState,
+    BreakerSettings, CheckpointSettings, GatewayPolicySettings, HostSettings, McpServerConfig,
+    McpTransport, RoutingSettings, SafeU64, WorktreeState,
 };
 use windagent_runtime_host::scheduler::store::SchedulerStore;
 
@@ -486,6 +487,25 @@ fn seventh_run_queues_and_kill_recovers_without_orphan_worktrees() {
     let mock = MockProvider::start(vec![MockStep::Stall]);
     let profile = ProfileFixture::new();
     profile.write_catalog(&[("mock".to_string(), mock.port)]);
+    // Sáu run cùng gọi một provider và test cần cả sáu cùng tới được provider
+    // (MockStep::Stall) để giữ đủ 6 slot chạy; nới giới hạn in-flight mặc định
+    // của gateway (4/provider) chỉ trong profile của test này. Giới hạn
+    // in-flight của gateway được kiểm ở crate gateway.
+    write_settings(&profile, |settings| {
+        settings.routing = Some(RoutingSettings {
+            free_first: true,
+            fallback_chain: Vec::new(),
+            breaker: BreakerSettings {
+                failures: SafeU64::new(5),
+                window_s: SafeU64::new(60),
+                cooldown_s: SafeU64::new(60),
+            },
+            policy: Some(GatewayPolicySettings {
+                max_inflight_per_provider: Some(SafeU64::new(0)),
+                ..GatewayPolicySettings::default()
+            }),
+        });
+    });
     let repo = git_repo(&[("README.md", "hello\n")]);
     let mut host = spawn_host(&profile);
     let workspace_id = host.open_workspace(repo.path());

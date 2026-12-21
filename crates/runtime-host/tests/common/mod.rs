@@ -402,6 +402,101 @@ pub struct HostProcess {
     next_id: u64,
 }
 
+/// Settings mặc định của profile test dùng test credentials, gọi một lần
+/// trước khi spawn host:
+///
+/// 1. G7 đổi mặc định phiên sang VM + Host auto (bộ phán xét an toàn): máy
+///    test không có WHP/gói nvx nên `session/new` fallback sang Host và ép
+///    `host_permission_mode = auto`, rồi bộ phán xét Ollama cục bộ không có
+///    (`WINDAGENT_TEST_OLLAMA_BASE` trỏ cổng chết) nên mọi `Ask` bị chặn
+///    fail-closed thay vì hỏi người duyệt hay park `needs_approval`. Các test
+///    tích hợp runtime-host kiểm đúng luồng duyệt Ask (`permission_requested`,
+///    `approvals/decide`, `needs_approval`) — một chế độ hợp lệ của sản phẩm —
+///    nên profile test mặc định dùng Host + Ask. Chỉ đặt khi `settings.json`
+///    của test chưa có khóa tương ứng để test tự đặt Auto hay VM giữ nguyên.
+/// 2. Model trong catalog test là mock loopback không có price metadata nên
+///    gateway xếp vào loại paid/không rõ giá và host tắt mặc định
+///    (`enabled_paid_models` rỗng). Opt-in các model đó một lần ở đây để test
+///    tới được mock thay vì 403 "Model đã tắt"; hành vi với provider thật
+///    không đổi.
+fn configure_test_profile_settings(profile: &ProfileFixture) {
+    let config_dir = profile.root().join("config");
+    let settings_path = config_dir.join("settings.json");
+    let mut settings: Value = match fs::read(&settings_path) {
+        Ok(bytes) => match serde_json::from_slice(&bytes) {
+            Ok(settings) => settings,
+            Err(_) => return,
+        },
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+            serde_json::to_value(windagent_runtime_host::state::default_settings())
+                .expect("default settings json")
+        }
+        Err(_) => return,
+    };
+    let Some(object) = settings.as_object_mut() else {
+        return;
+    };
+    let mut changed = false;
+    if !object.contains_key("default_execution") {
+        object.insert("default_execution".to_string(), json!("host"));
+        changed = true;
+    }
+    if !object.contains_key("host_permission_mode") {
+        object.insert("host_permission_mode".to_string(), json!("ask"));
+        changed = true;
+    }
+    for entry in catalog_model_refs(profile) {
+        let Some(enabled) = object
+            .entry("enabled_paid_models".to_string())
+            .or_insert_with(|| Value::Array(Vec::new()))
+            .as_array_mut()
+        else {
+            break;
+        };
+        if !enabled.contains(&entry) {
+            enabled.push(entry);
+            changed = true;
+        }
+    }
+    if !changed {
+        return;
+    }
+    fs::create_dir_all(&config_dir).expect("create config dir");
+    fs::write(
+        &settings_path,
+        serde_json::to_vec_pretty(&settings).expect("encode settings"),
+    )
+    .expect("write settings.json");
+}
+
+/// Các `ModelRef` của model trong `catalog/models.user.json` của profile test.
+fn catalog_model_refs(profile: &ProfileFixture) -> Vec<Value> {
+    let catalog_path = profile.root().join("catalog").join("models.user.json");
+    let Ok(bytes) = fs::read(&catalog_path) else {
+        return Vec::new();
+    };
+    let Ok(catalog) = serde_json::from_slice::<Value>(&bytes) else {
+        return Vec::new();
+    };
+    let Some(models) = catalog.get("models").and_then(Value::as_array) else {
+        return Vec::new();
+    };
+    let mut refs: Vec<Value> = Vec::new();
+    for model in models {
+        let (Some(provider_id), Some(model_id)) = (
+            model.get("provider_id").and_then(Value::as_str),
+            model.get("model_id").and_then(Value::as_str),
+        ) else {
+            continue;
+        };
+        let entry = json!({ "provider_id": provider_id, "model_id": model_id });
+        if !refs.contains(&entry) {
+            refs.push(entry);
+        }
+    }
+    refs
+}
+
 impl HostProcess {
     pub fn spawn(profile: &ProfileFixture) -> Self {
         Self::spawn_with_test_credentials(profile, true)
@@ -435,6 +530,9 @@ impl HostProcess {
         extra: &[(&str, String)],
         stderr_file: Option<&Path>,
     ) -> Self {
+        if test_credentials {
+            configure_test_profile_settings(profile);
+        }
         let mut command = Command::new(env!("CARGO_BIN_EXE_windagent-runtime-host"));
         #[cfg(windows)]
         std::os::windows::process::CommandExt::creation_flags(&mut command, 0x08000000);
