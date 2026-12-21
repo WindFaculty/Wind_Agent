@@ -133,7 +133,10 @@
       "title": "Agent tự chủ",
       "pages": [
         { "path": "docs/roadmap/long-running-agents.html", "title": "Kế hoạch chạy nhiều ngày và tự cải thiện" },
-        { "path": "docs/roadmap/context-token-budget.html", "title": "Kế hoạch thu gọn ngữ cảnh và kiểm soát token" }
+        { "path": "docs/roadmap/context-token-budget.html", "title": "Kế hoạch thu gọn ngữ cảnh và kiểm soát token" },
+        { "path": "docs/roadmap/orca-adoption.html", "title": "Nghiên cứu Orca và kế hoạch orchestration" },
+        { "path": "docs/roadmap/orchestration-roadmap.html", "title": "Roadmap orchestration, worktree, review và triggers" },
+        { "path": "docs/roadmap/orchestration-design.html", "title": "Thiết kế orchestration, hộp thư và quyền coordinator" }
       ]
     },
     {
@@ -190,7 +193,10 @@
         { "path": "docs/adr/ADR-G7-002-safety-judge.html", "title": "G7-002 · Bộ phán xét an toàn" },
         { "path": "docs/adr/ADR-G7-003-decision-provider.html", "title": "G7-003 · Decision provider" },
         { "path": "docs/adr/ADR-G7-004-shared-agent-vm.html", "title": "G7-004 · Máy ảo dùng chung" },
-        { "path": "docs/adr/ADR-G7-005-guest-agent-runtime.html", "title": "G7-005 · Runtime agent trong guest" }
+        { "path": "docs/adr/ADR-G7-005-guest-agent-runtime.html", "title": "G7-005 · Runtime agent trong guest" },
+        { "path": "docs/adr/ADR-ORCH-001-async-orchestration-core.html", "title": "ORCH-001 · Lõi orchestration bất đồng bộ" },
+        { "path": "docs/adr/ADR-ORCH-002-mcp-orch-worker-bridge.html", "title": "ORCH-002 · MCP windagent-orch cho worker ngoài" },
+        { "path": "docs/adr/ADR-ORCH-003-coordinator-limited-approval.html", "title": "ORCH-003 · Coordinator duyệt quyền có giới hạn" }
       ]
     },
     {

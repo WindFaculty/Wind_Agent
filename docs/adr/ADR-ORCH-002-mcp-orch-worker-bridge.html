@@ -1,0 +1,342 @@
+<!doctype html>
+<html lang="vi">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="winddoc:id" content="DOC-ADR-067">
+  <meta name="winddoc:type" content="adr">
+  <meta name="winddoc:status" content="draft">
+  <meta name="winddoc:owner" content="architecture">
+  <meta name="winddoc:revision" content="1">
+  <title>ADR-ORCH-002 · MCP windagent-orch cho worker ngoài · WindAgent V2</title>
+  <link rel="stylesheet" href="../assets/docs.css">
+</head>
+<body>
+  <a class="skip" href="#content">Chuyển đến nội dung chính</a>
+  <header class="topbar">
+    <a class="brand" href="../index.html"><span class="brand-mark" aria-hidden="true">W</span>WindAgent V2<small>Docs</small></a>
+    <!-- winddoc:sync crumbs -->
+    <nav class="crumbs" aria-label="Vị trí trang">
+      <ol>
+        <li><a href="../index.html">Tài liệu</a></li>
+        <li><a href="index.html">Quyết định kiến trúc</a></li>
+        <li aria-current="page">ORCH-002 · MCP windagent-orch cho worker ngoài</li>
+      </ol>
+    </nav>
+    <!-- /winddoc:sync crumbs -->
+    <a class="menu-link" href="#site-nav">Danh mục</a>
+  </header>
+  <div class="shell">
+    <!-- winddoc:sync nav -->
+    <nav id="site-nav" class="site-nav" aria-label="Danh mục tài liệu">
+      <h2>Bắt đầu</h2>
+      <ul>
+        <li><a href="../index.html">Trang chủ tài liệu</a></li>
+        <li><a href="../../README.html">Giới thiệu dự án</a></li>
+        <li><a href="../guides/getting-started.html">Cài đặt và chạy Dev</a></li>
+        <li><a href="../guides/build-and-release.html">Kiểm tra, build và cài đặt</a></li>
+        <li><a href="../guides/troubleshooting.html">Tra lỗi runtime probe</a></li>
+      </ul>
+      <h2>Bản đồ dự án</h2>
+      <ul>
+        <li><a href="../atlas/index.html">Tổng quan bằng sơ đồ</a></li>
+        <li><a href="../atlas/architecture.html">Kiến trúc qua sơ đồ</a></li>
+        <li><a href="../atlas/flows.html">Luồng chạy từng bước</a></li>
+        <li><a href="../atlas/traceability.html">Truy vết yêu cầu</a></li>
+        <li><a href="../atlas/tools.html">Bản tương tác và video</a></li>
+      </ul>
+      <h2>G0 · Nền tảng</h2>
+      <ul>
+        <li><a href="../G0/plan.html">Kế hoạch G0</a></li>
+        <li><a href="../G0/environment.html">Môi trường kiểm thử</a></li>
+        <li><a href="../G0/test-plan.html">Kế hoạch kiểm thử</a></li>
+        <li><a href="../G0/test-report.html">Kết quả kiểm thử</a></li>
+        <li><a href="../G0/implementation-report.html">Báo cáo triển khai</a></li>
+        <li><a href="../G0/gate.html">Quyết định exit gate</a></li>
+      </ul>
+      <h2>G1 · Kiến trúc</h2>
+      <ul>
+        <li><a href="../G1/index.html">Tổng quan G1</a></li>
+        <li><a href="../G1/system-architecture.html">Kiến trúc hệ thống</a></li>
+        <li><a href="../G1/module-charters.html">Charter 7 module</a></li>
+        <li><a href="../G1/contracts-and-ipc.html">Hợp đồng IPC và sự kiện</a></li>
+        <li><a href="../G1/security-and-requirements.html">Yêu cầu và bảo mật</a></li>
+      </ul>
+      <h2>G2 · Vertical slice</h2>
+      <ul>
+        <li><a href="../G2/implementation-report.html">Báo cáo triển khai G2</a></li>
+      </ul>
+      <h2>Sản phẩm</h2>
+      <ul>
+        <li><a href="../product/agent-workbench.html">Ứng dụng lập trình đa model</a></li>
+      </ul>
+      <h2>G3 · Kiến trúc M1</h2>
+      <ul>
+        <li><a href="../G3/index.html">Tổng quan kiến trúc M1</a></li>
+        <li><a href="../G3/system-architecture.html">Kiến trúc hệ thống M1</a></li>
+        <li><a href="../G3/modules.html">Crate và module M1</a></li>
+        <li><a href="../G3/protocol-v3.html">Protocol v3</a></li>
+        <li><a href="../G3/agent-runtime.html">Agent runtime</a></li>
+        <li><a href="../G3/workspace-and-storage.html">Workspace Engine và lưu trữ</a></li>
+        <li><a href="../G3/model-gateway.html">Model gateway</a></li>
+        <li><a href="../G3/desktop-ui.html">Giao diện desktop</a></li>
+        <li><a href="../G3/security.html">Bảo mật và quyền M1</a></li>
+        <li><a href="../G3/implementation-plan.html">Kế hoạch triển khai M1</a></li>
+        <li><a href="../G3/implementation-report.html">Báo cáo triển khai M1</a></li>
+        <li><a href="../G3/oss-research.html">Nghiên cứu OSS và câu hỏi</a></li>
+        <li><a href="../G3/poc-results.html">Kết quả PoC</a></li>
+      </ul>
+      <h2>G4 · Kiến trúc M2</h2>
+      <ul>
+        <li><a href="../G4/index.html">Tổng quan kiến trúc M2</a></li>
+        <li><a href="../G4/oss-research.html">Nghiên cứu OSS và câu hỏi M2</a></li>
+        <li><a href="../G4/poc-results.html">Kết quả PoC M2</a></li>
+        <li><a href="../G4/protocol-v3-m2.html">Bổ sung giao thức v3</a></li>
+        <li><a href="../G4/model-gateway-m2.html">Model gateway M2</a></li>
+        <li><a href="../G4/gateway-resilience.html">Chống lỗi và tự chuyển provider</a></li>
+        <li><a href="../G4/web-and-browser.html">Web search và trình duyệt</a></li>
+        <li><a href="../G4/sandbox-m2.html">Sandbox và bảo mật M2</a></li>
+        <li><a href="../G4/desktop-ui-m2.html">Giao diện desktop M2</a></li>
+        <li><a href="../G4/implementation-plan.html">Kế hoạch triển khai M2</a></li>
+        <li><a href="../G4/implementation-report.html">Báo cáo triển khai M2</a></li>
+      </ul>
+      <h2>G5 · Kiến trúc M3</h2>
+      <ul>
+        <li><a href="../G5/index.html">Tổng quan kiến trúc M3a</a></li>
+        <li><a href="../G5/oss-research.html">Nghiên cứu thị trường, OSS và câu hỏi M3</a></li>
+        <li><a href="../G5/poc-results.html">Kết quả PoC M3a</a></li>
+        <li><a href="../G5/protocol-v3-m3a.html">Bổ sung giao thức v3 cho M3a</a></li>
+        <li><a href="../G5/extensions-m3a.html">Tiến trình, skills, MCP và hooks</a></li>
+        <li><a href="../G5/agent-quality-m3a.html">Plan, memory, LSP và checkpoint</a></li>
+        <li><a href="../G5/security-m3a.html">Bảo mật M3a</a></li>
+        <li><a href="../G5/desktop-ui-m3a.html">Giao diện desktop M3a</a></li>
+        <li><a href="../G5/baseline-swebench.html">Baseline benchmark giữ năng lực</a></li>
+        <li><a href="../G5/implementation-plan.html">Kế hoạch triển khai M3a</a></li>
+        <li><a href="../G5/implementation-report.html">Báo cáo triển khai M3a</a></li>
+        <li><a href="../G5/manager-m3b.html">Agent manager, lịch chạy và ACP (M3b)</a></li>
+        <li><a href="../G5/security-ui-m3b.html">Bảo mật và giao diện M3b</a></li>
+        <li><a href="../G5/implementation-plan-m3b.html">Kế hoạch triển khai M3b</a></li>
+        <li><a href="../G5/implementation-report-m3b.html">Báo cáo triển khai M3b</a></li>
+      </ul>
+      <h2>G6 · Máy ảo agent</h2>
+      <ul>
+        <li><a href="../G6/vm-poc-plan.html">Kế hoạch PoC máy ảo agent (NVX)</a></li>
+        <li><a href="../G6/poc-results.html">Kết quả PoC máy ảo agent</a></li>
+        <li><a href="../G6/agent-in-vm-plan.html">Kế hoạch áp dụng agent trong máy ảo</a></li>
+        <li><a href="../G6/implementation-report.html">Báo cáo triển khai máy ảo agent (V1–V5)</a></li>
+        <li><a href="../G6/hotplug-display-report.html">Báo cáo cắm nóng tài nguyên và màn hình trực tiếp</a></li>
+        <li><a href="../G6/agent-vm-report.html">Báo cáo hoàn thiện agent trong máy ảo</a></li>
+      </ul>
+      <h2>G7 · Hai chế độ chạy</h2>
+      <ul>
+        <li><a href="../G7/index.html">Tổng quan kiến trúc G7</a></li>
+        <li><a href="../G7/implementation-plan.html">Kế hoạch triển khai G7</a></li>
+        <li><a href="../G7/implementation-report.html">Báo cáo triển khai G7</a></li>
+      </ul>
+      <h2>Agent tự chủ</h2>
+      <ul>
+        <li><a href="../roadmap/long-running-agents.html">Kế hoạch chạy nhiều ngày và tự cải thiện</a></li>
+        <li><a href="../roadmap/context-token-budget.html">Kế hoạch thu gọn ngữ cảnh và kiểm soát token</a></li>
+        <li><a href="../roadmap/orca-adoption.html">Nghiên cứu Orca và kế hoạch orchestration</a></li>
+        <li><a href="../roadmap/orchestration-roadmap.html">Roadmap orchestration, worktree, review và triggers</a></li>
+        <li><a href="../roadmap/orchestration-design.html">Thiết kế orchestration, hộp thư và quyền coordinator</a></li>
+      </ul>
+      <h2>Quyết định kiến trúc</h2>
+      <ul>
+        <li><a href="index.html">Sổ ADR</a></li>
+        <li><a href="ADR-G0-001-stack-and-monorepo.html">G0-001 · Stack và monorepo</a></li>
+        <li><a href="ADR-G0-002-profile-isolation.html">G0-002 · Cô lập profile</a></li>
+        <li><a href="ADR-G0-003-ipc-sidecar.html">G0-003 · Probe và IPC v1</a></li>
+        <li><a href="ADR-G0-004-packaging.html">G0-004 · Installer NSIS</a></li>
+        <li><a href="ADR-DOC-001-html-canonical.html">DOC-001 · HTML chuẩn tắc</a></li>
+        <li><a href="ADR-DOC-002-id-and-relations.html">DOC-002 · ID và quan hệ</a></li>
+        <li><a href="ADR-DOC-003-workspace-and-ir.html">DOC-003 · Workspace và IR</a></li>
+        <li><a href="ADR-DOC-004-local-first-artifacts.html">DOC-004 · Artifact local-first</a></li>
+        <li><a href="ADR-DOC-005-readonly-context-mcp.html">DOC-005 · Context read-only</a></li>
+        <li><a href="ADR-DOC-006-quality-gates-lifecycle.html">DOC-006 · Quality gates</a></li>
+        <li><a href="ADR-DOC-007-facts-and-generated-regions.html">DOC-007 · Lớp sự thật</a></li>
+        <li><a href="ADR-DOC-008-code-doc-linking.html">DOC-008 · Nối mã và tài liệu</a></li>
+        <li><a href="ADR-DOC-009-ai-proposals.html">DOC-009 · Đề xuất do AI viết</a></li>
+        <li><a href="ADR-DOC-010-generated-diagrams.html">DOC-010 · Sơ đồ sinh tự động</a></li>
+        <li><a href="ADR-G1-001-ipc-transport-and-lifecycle.html">G1-001 · IPC v2</a></li>
+        <li><a href="ADR-G1-002-cancellation-and-state-ownership.html">G1-002 · Hủy và trạng thái</a></li>
+        <li><a href="ADR-G1-003-policy-approval-and-credential-boundary.html">G1-003 · Phê duyệt và credential</a></li>
+        <li><a href="ADR-G3-001-protocol-v3-acp.html">G3-001 · Protocol v3 (ACP)</a></li>
+        <li><a href="ADR-G3-002-session-turn-item.html">G3-002 · Session, Turn, Item</a></li>
+        <li><a href="ADR-G3-003-event-log-sqlite.html">G3-003 · Nhật ký và chỉ mục</a></li>
+        <li><a href="ADR-G3-004-rust-model-gateway.html">G3-004 · Model gateway Rust</a></li>
+        <li><a href="ADR-G3-005-auto-permission-policy.html">G3-005 · Quyền tự động</a></li>
+        <li><a href="ADR-G3-006-workspace-engine-changeset.html">G3-006 · Workspace Engine</a></li>
+        <li><a href="ADR-G3-007-monaco-editor-csp.html">G3-007 · Monaco và CSP</a></li>
+        <li><a href="ADR-G3-008-concurrency-and-locking.html">G3-008 · Đồng thời và khóa sửa</a></li>
+        <li><a href="ADR-G3-009-schema-and-ts-types.html">G3-009 · Schema và kiểu TS</a></li>
+        <li><a href="ADR-G4-001-loopback-gateway-translation.html">G4-001 · Cổng loopback và dịch giao thức</a></li>
+        <li><a href="ADR-G4-002-routing-failover-budgets.html">G4-002 · Định tuyến, failover, ngân sách</a></li>
+        <li><a href="ADR-G4-003-local-models-auto-model.html">G4-003 · Model cục bộ và auto model</a></li>
+        <li><a href="ADR-G4-004-web-search.html">G4-004 · Web search đa backend</a></li>
+        <li><a href="ADR-G4-005-browser-control-cdp.html">G4-005 · Trình duyệt qua CDP gốc</a></li>
+        <li><a href="ADR-G4-006-command-sandbox.html">G4-006 · Sandbox cho lệnh chạy</a></li>
+        <li><a href="ADR-G4-007-desktop-shell-m2.html">G4-007 · Giao diện M2</a></li>
+        <li><a href="ADR-G5-001-host-process-substrate.html">G5-001 · Nền tiến trình do Host sở hữu</a></li>
+        <li><a href="ADR-G5-002-agent-skills.html">G5-002 · Agent Skills</a></li>
+        <li><a href="ADR-G5-003-mcp-client.html">G5-003 · Client MCP</a></li>
+        <li><a href="ADR-G5-004-hooks.html">G5-004 · Hooks</a></li>
+        <li><a href="ADR-G5-005-plan-mode-specs.html">G5-005 · Plan mode và spec</a></li>
+        <li><a href="ADR-G5-006-memory.html">G5-006 · Memory</a></li>
+        <li><a href="ADR-G5-007-lsp.html">G5-007 · LSP cho agent</a></li>
+        <li><a href="ADR-G5-008-checkpoint-rewind.html">G5-008 · Checkpoint và tua lại</a></li>
+        <li><a href="ADR-G5-009-m2-leftovers.html">G5-009 · Vết còn lại của M2</a></li>
+        <li><a href="ADR-G5-010-background-runs-scheduler.html">G5-010 · Lần chạy nền và lịch</a></li>
+        <li><a href="ADR-G5-011-acp-client-registry.html">G5-011 · Client ACP và registry</a></li>
+        <li><a href="ADR-G5-012-background-permissions-tray-shell.html">G5-012 · Quyền chạy nền, khay hệ thống</a></li>
+        <li><a href="ADR-G6-001-agent-in-microvm.html">G6-001 · Agent chạy trong microVM NVX</a></li>
+        <li><a href="ADR-G7-001-execution-modes.html">G7-001 · Hai chế độ chạy</a></li>
+        <li><a href="ADR-G7-002-safety-judge.html">G7-002 · Bộ phán xét an toàn</a></li>
+        <li><a href="ADR-G7-003-decision-provider.html">G7-003 · Decision provider</a></li>
+        <li><a href="ADR-G7-004-shared-agent-vm.html">G7-004 · Máy ảo dùng chung</a></li>
+        <li><a href="ADR-G7-005-guest-agent-runtime.html">G7-005 · Runtime agent trong guest</a></li>
+        <li><a href="ADR-ORCH-001-async-orchestration-core.html">ORCH-001 · Lõi orchestration bất đồng bộ</a></li>
+        <li><a href="ADR-ORCH-002-mcp-orch-worker-bridge.html" aria-current="page">ORCH-002 · MCP windagent-orch cho worker ngoài</a></li>
+        <li><a href="ADR-ORCH-003-coordinator-limited-approval.html">ORCH-003 · Coordinator duyệt quyền có giới hạn</a></li>
+      </ul>
+      <h2>WindDoc</h2>
+      <ul>
+        <li><a href="../winddoc/master-plan.html">Master plan</a></li>
+        <li><a href="../winddoc/project-intelligence.html">Nghiên cứu Project Intelligence</a></li>
+        <li><a href="../winddoc/index.html">Hồ sơ D0</a></li>
+        <li><a href="../winddoc/source-ledger.html">Source ledger</a></li>
+        <li><a href="../winddoc/candidate-lock.html">Candidate lock</a></li>
+        <li><a href="../winddoc/poc-and-fixtures.html">PoC và fixture</a></li>
+        <li><a href="../winddoc/poc-results.html">Kết quả PoC</a></li>
+        <li><a href="../winddoc/d0-review.html">Đánh giá D0</a></li>
+        <li><a href="../winddoc/d1-report.html">Báo cáo D1</a></li>
+        <li><a href="../winddoc/d1-review.html">Nghiệm thu D1</a></li>
+      </ul>
+      <h2>Đóng góp</h2>
+      <ul>
+        <li><a href="../contributing/agent-workflow.html">Quy trình agent</a></li>
+        <li><a href="../contributing/style-guide.html">Quy chuẩn tài liệu</a></li>
+        <li><a href="../contributing/template.html">Mẫu trang</a></li>
+        <li><a href="../records/index.html">Nhật ký công việc</a></li>
+        <li><a href="../records/git-local-branch.html">Tạo nhánh Git local</a></li>
+        <li><a href="../records/commit-agent-workflow.html">Commit quy trình agent</a></li>
+        <li><a href="../records/html-docs-migration.html">Chuyển tài liệu sang HTML</a></li>
+        <li><a href="../records/github-connection.html">Kết nối GitHub</a></li>
+      </ul>
+    </nav>
+    <!-- /winddoc:sync nav -->
+    <main id="content" class="main" tabindex="-1">
+      <article id="DOC-ADR-067" data-type="document" data-status="draft">
+        <header class="page-head">
+          <p class="kicker">WindAgent · ORCH Architecture Decision Record</p>
+          <h1>ADR-ORCH-002 · MCP <code>windagent-orch</code> cho worker ngoài</h1>
+          <p class="lede">Worker ngoài (Codex, Claude Code, OpenCode, agy qua ACP) nhận hợp đồng worker qua một MCP server stdio cục bộ tên <code>windagent-orch</code> chỉ có ba tool <code>ask, note, done</code>, xác thực bằng token riêng cho từng dispatch và hết hiệu lực khi dispatch kết thúc. Trạng thái Proposed: chờ chủ dự án duyệt cùng <a data-ref="DOC-AUTO-005" data-relation="references" href="../roadmap/orchestration-design.html#DOC-AUTO-005">DOC-AUTO-005</a>.</p>
+          <!-- winddoc:sync meta -->
+          <dl class="page-meta">
+            <div><dt>Document ID</dt><dd><code>DOC-ADR-067</code></dd></div>
+            <div><dt>Loại</dt><dd>adr</dd></div>
+            <div><dt>Trạng thái</dt><dd><span class="chip" data-state="draft">Draft</span></dd></div>
+            <div><dt>Owner</dt><dd>architecture</dd></div>
+            <div><dt>Revision</dt><dd>1</dd></div>
+          </dl>
+          <!-- /winddoc:sync meta -->
+        </header>
+        <div class="prose">
+          <section id="ADR-ORCH-002" data-type="adr" data-status="draft">
+            <h2>Trạng thái và định danh quyết định</h2>
+            <dl class="metadata">
+              <div><dt>Decision ID</dt><dd><code>ADR-ORCH-002</code> (Document <code>DOC-ADR-067</code>)</dd></div>
+              <div><dt>Trạng thái</dt><dd><span class="chip" data-state="draft">Đề xuất (Proposed)</span> · theo quyết định Q4 ngày 2026-12-21 ở <a data-ref="DOC-AUTO-004" data-relation="references" href="../roadmap/orchestration-roadmap.html#DOC-AUTO-004">DOC-AUTO-004</a>; chờ chủ dự án duyệt trang thiết kế <a href="../roadmap/orchestration-design.html#DOC-AUTO-005">DOC-AUTO-005</a></dd></div>
+              <div><dt>Phạm vi áp dụng</dt><dd><code>crates/runtime-host/src/mcp/</code> (server phía host hoặc module mới <code>orchestration/mcp.rs</code>), chế độ con của binary <code>windagent-runtime-host</code> (<code>crates/runtime-host/src/main.rs</code>), <code>crates/runtime-host/src/acp.rs</code> và <code>crates/agent/src/external/</code> (gắn MCP cho phiên ACP), <code>crates/runtime-host/src/orchestration/workers.rs</code> (token theo dispatch).</dd></div>
+            </dl>
+
+            <h3 id="context">Bối cảnh</h3>
+            <p>Worker nội bộ gọi được tool của WindAgent, nên hợp đồng worker (<code>orch_ask, orch_note, orch_done</code>) là tool agent bình thường. Worker ngoài chạy như phiên ACP (ADR-G5-011: Codex, Claude Code, OpenCode, agy) không gọi được tool của WindAgent trực tiếp; chúng cần một cách để hỏi coordinator, ghi tiến độ và báo xong đúng một lần mà không thể báo nhầm task/dispatch. Nghiên cứu Orca (<a data-ref="DOC-AUTO-003" data-relation="references" href="../roadmap/orca-adoption.html#DOC-AUTO-003">DOC-AUTO-003</a>) nêu hai cách: cấp MCP server cục bộ chỉ có <code>ask/note/done</code>, hoặc suy ra <code>orch_done</code> từ lần dừng phiên ACP. Chủ dự án chọn Q4: làm MCP <code>windagent-orch</code> ngay từ đầu (phase PH12 trước PH13), không dùng cách suy ra từ lần dừng.</p>
+            <p>Worker ngoài là tiến trình không tin cậy: nội dung nó gửi là dữ liệu, có thể chứa prompt injection; token và bề mặt tool phải đủ hẹp để một worker không thể tác động dispatch khác hay đọc ghi ngoài hợp đồng.</p>
+
+            <h3 id="assumptions">Giả định</h3>
+            <ul>
+              <li>Agent ACP nhận cấu hình MCP server stdio theo phiên (tên lệnh, tham số, biến môi trường) như client MCP hiện có của WindAgent mô tả; <code>crates/runtime-host/src/acp.rs</code> có thể truyền danh sách MCP cho phiên con.</li>
+              <li>Tiến trình MCP server là tiến trình con do host sinh cho mỗi phiên worker và nói chuyện với host qua kênh cục bộ hiện có của <code>runtime-host</code>; không cần mở cổng mạng.</li>
+              <li>Hợp đồng kiểu dữ liệu, trạng thái và thông báo của lõi orchestration nằm ở <a data-ref="ADR-ORCH-001" data-relation="references" href="ADR-ORCH-001-async-orchestration-core.html#ADR-ORCH-001">ADR-ORCH-001</a> và <a href="../roadmap/orchestration-design.html#DOC-AUTO-005">DOC-AUTO-005</a>; ADR này chỉ chốt cầu nối cho worker ngoài.</li>
+            </ul>
+
+            <h3 id="alternatives">Phương án đã cân nhắc</h3>
+            <div class="table-wrap" role="region" tabindex="0" aria-labelledby="adrorch2-alt">
+              <table>
+                <caption id="adrorch2-alt">So sánh cách worker ngoài báo hỏi, ghi tiến độ và báo xong</caption>
+                <thead><tr><th scope="col">Phương án</th><th scope="col">Nội dung</th><th scope="col">Đánh giá</th></tr></thead>
+                <tbody>
+                  <tr><th scope="row">A · MCP stdio <code>windagent-orch</code> chỉ có <code>ask/note/done</code>, token theo dispatch (chọn)</th><td>Chế độ con của <code>windagent-runtime-host</code> gắn vào phiên ACP; token CSPRNG ánh xạ tới đúng một dispatch, hết hiệu lực khi dispatch kết thúc.</td><td>Khớp Q4 và hợp đồng worker giống worker nội bộ; bề mặt tối thiểu (3 tool, không đọc tệp, không mạng ngoài loopback); token khóa phạm vi tác động; đổi lại thêm một chế độ con và đường cấu hình MCP cho phiên ACP.</td></tr>
+                  <tr><th scope="row">B · Suy ra <code>orch_done</code> từ lần dừng phiên ACP</th><td>Khi phiên ACP kết thúc thì coi là báo xong, lấy tin nhắn cuối làm tóm tắt.</td><td>Loại theo Q4: không phân biệt được hỏi giữa chừng với xong, không có <code>outcome</code>/<code>files_modified</code>, worker thoát vì lỗi bị hiểu nhầm là xong; không hỗ trợ <code>ask/note</code>.</td></tr>
+                  <tr><th scope="row">C · Cho worker ngoài gọi thẳng RPC của host qua loopback</th><td>Mở một endpoint RPC cục bộ (hoặc WebSocket) với token và tài liệu JSON-RPC v3.</td><td>Loại: lộ toàn bộ bề mặt RPC v3 (phiên, workspace, cấu hình) cho tiến trình không tin cậy; phải tự dựng tài liệu và kiểm quyền từng method; không phải chuẩn mà agent ngoài hỗ trợ sẵn.</td></tr>
+                  <tr><th scope="row">D · CLI <code>windagent-orch ask/note/done</code> kiểu Orca</th><td>Binary CLI gọi kênh cục bộ của host, truyền id task/dispatch bằng tham số.</td><td>Loại: worker phải chạy shell và biết đường dẫn binary; id do worker truyền nên phải fencing thêm; agent ngoài hỗ trợ MCP sẵn nên MCP ít ma sát hơn và khóa được bằng token.</td></tr>
+                </tbody>
+              </table>
+            </div>
+
+            <h3 id="decision">Quyết định</h3>
+            <ol>
+              <li><strong>D1 · MCP server stdio là chế độ con của <code>windagent-runtime-host</code>.</strong> Server tên <code>windagent-orch</code>, nói chuyện với host qua kênh cục bộ hiện có; <code>tools/list</code> chỉ có đúng ba tool <code>ask(question, options?)</code>, <code>note(note ≤ 500 ký tự)</code>, <code>done(outcome: succeeded|failed, summary, files_modified?)</code>. Không có tool đọc/ghi tệp, không có tool mạng, không mở cổng ngoài loopback; server không làm gì ngoài chuyển ba lời gọi đó cho host.</li>
+              <li><strong>D2 · Token riêng cho từng dispatch.</strong> Host sinh token ngẫu nhiên (tối thiểu 128 bit, CSPRNG) khi tạo dispatch, ánh xạ token → <code>(run_id, task_id, dispatch_id)</code>. Token truyền cho tiến trình MCP qua biến môi trường trong cấu hình MCP của phiên ACP, không ghi log, bị che khi in. Token chỉ có hiệu lực khi dispatch còn hoạt động (<code>pending</code>/<code>dispatched</code>) và bị thu hồi ngay khi dispatch kết thúc (<code>completed</code>/<code>failed</code>/<code>circuit_broken</code>) hoặc worker bị dừng/fence (<code>stopped</code>/<code>abandoned</code>). Token của dispatch A không tác động được dispatch B; token hết hiệu lực bị từ chối.</li>
+              <li><strong>D3 · Host điền danh tính từ token.</strong> Tool không có tham số <code>task_id</code>/<code>dispatch_id</code>; host lấy cả hai từ token và áp cùng quy tắc fencing, circuit breaker, receipt như worker nội bộ (<a data-ref="DES-ORCH-004" data-relation="references" href="../roadmap/orchestration-design.html#DES-ORCH-004">DES-ORCH-004</a>). <code>done</code> lần hai trên cùng dispatch bị từ chối; ba tool này là hành động hợp đồng worker trong phạm vi dispatch của mình nên không hỏi phê duyệt; mọi yêu cầu quyền của bản thân agent ACP (chạy lệnh, sửa tệp…) vẫn đi qua luồng phê duyệt ở <a data-ref="ADR-ORCH-003" data-relation="references" href="ADR-ORCH-003-coordinator-limited-approval.html#ADR-ORCH-003">ADR-ORCH-003</a>.</li>
+              <li><strong>D4 · Khởi động worker ACP và hợp đồng preamble.</strong> <code>orch_start</code> với <code>agent</code> ngoài mở phiên ACP trong worktree của worker, gắn MCP <code>windagent-orch</code> với token của dispatch, rồi gửi preamble hợp đồng worker (tên tool <code>ask/note/done</code> thay <code>orch_*</code>) kèm <code>spec</code>. Phiên ACP thoát mà chưa gọi <code>done</code> → dispatch <code>failed</code> kèm tin nhắn cuối; agent chưa cài hoặc chưa đăng nhập → lỗi rõ ngay khi khởi động, dispatch <code>failed</code> và coordinator nhận thư.</li>
+              <li><strong>D5 · Thứ tự triển khai và cờ.</strong> PH12 làm MCP server và test token trước (U12, F12); PH13 mới bật worker ACP (F13). Agent ngoài chỉ xuất hiện trong <code>orch_start</code> khi cả hai đạt; worker nội bộ không phụ thuộc MCP này.</li>
+            </ol>
+
+            <h3 id="consequences">Hệ quả</h3>
+            <ul>
+              <li><strong>Tích cực:</strong> worker ngoài tuân cùng hợp đồng worker với worker nội bộ; token khóa phạm vi tác động theo dispatch và thu hồi tự động; bề mặt tấn công của cầu nối chỉ còn ba tool thuần hộp thư.</li>
+              <li><strong>Chi phí:</strong> thêm một chế độ con của binary host, quản lý vòng đời token, cấu hình MCP cho phiên ACP và test token hết hiệu lực; phụ thuộc khả năng gắn MCP của từng agent ACP.</li>
+              <li><strong>Rủi ro còn lại:</strong> agent ngoài vẫn có thể dùng tool riêng của nó ngoài tầm kiểm soát của WindAgent, nên quyền của nó vẫn phải qua phê duyệt và worktree riêng; token lộ trong tiến trình con là chấp nhận được vì phạm vi chỉ một dispatch và bị thu hồi khi kết thúc.</li>
+            </ul>
+
+            <h3 id="affected-ids">ID bị ảnh hưởng</h3>
+            <ul>
+              <li><a href="ADR-ORCH-001-async-orchestration-core.html#ADR-ORCH-001">ADR-ORCH-001 · Lõi orchestration bất đồng bộ cạnh spawn_agent</a> · <a href="ADR-ORCH-003-coordinator-limited-approval.html#ADR-ORCH-003">ADR-ORCH-003 · Coordinator duyệt quyền có giới hạn</a> · <a data-ref="ADR-G5-003" data-relation="references" href="ADR-G5-003-mcp-client.html#ADR-G5-003">ADR-G5-003 · Client MCP hai thế hệ bằng rmcp</a> · <a data-ref="ADR-G5-011" data-relation="references" href="ADR-G5-011-acp-client-registry.html#ADR-G5-011">ADR-G5-011 · Client ACP và registry</a></li>
+              <li><a href="../roadmap/orca-adoption.html#DOC-AUTO-003">DOC-AUTO-003 · Nghiên cứu Orca</a> · <a href="../roadmap/orchestration-roadmap.html#DOC-AUTO-004">DOC-AUTO-004 · Roadmap orchestration</a> · <a href="../roadmap/orchestration-design.html#DOC-AUTO-005">DOC-AUTO-005 · Thiết kế orchestration</a></li>
+              <li><a data-ref="REQ-ORCH-010" data-relation="references" href="../roadmap/orchestration-design.html#REQ-ORCH-010">REQ-ORCH-010 · Worker ngoài qua MCP windagent-orch</a> · <a data-ref="DES-ORCH-014" data-relation="references" href="../roadmap/orchestration-design.html#DES-ORCH-014">DES-ORCH-014 · MCP windagent-orch cho worker ngoài</a> · <a data-ref="TASK-ORCH-012" data-relation="references" href="../roadmap/orchestration-roadmap.html#TASK-ORCH-012">TASK-ORCH-012 · MCP server windagent-orch</a> · <a data-ref="TASK-ORCH-013" data-relation="references" href="../roadmap/orchestration-roadmap.html#TASK-ORCH-013">TASK-ORCH-013 · Worker ACP</a></li>
+            </ul>
+
+            <h3 id="revisit-rollback">Điều kiện xem xét lại &amp; rollback</h3>
+            <p>Xem xét lại nếu một agent ACP phổ biến không gắn được MCP server stdio theo phiên, nếu test U12 không chứng minh được token bị thu hồi khi dispatch kết thúc, hoặc nếu F13 không chạy được với fixture ACP. Rollback: ẩn agent ngoài khỏi <code>orch_start</code> và tắt gắn MCP; worker nội bộ và lõi orchestration không bị ảnh hưởng; có thể quay lại phương án B tạm thời cho một agent cụ thể nhưng không thay mặc định.</p>
+
+            <h3 id="evidence">Bằng chứng &amp; nghiên cứu</h3>
+            <ul>
+              <li><a href="../roadmap/orca-adoption.html#DOC-AUTO-003">DOC-AUTO-003 · Nghiên cứu Orca</a> — hợp đồng worker trong preamble (<code>src/main/runtime/orchestration/workers/launch/worker-dispatch-preamble.ts</code>: <code>worker_done</code> đúng một lần, ý nghĩa <code>succeeded/failed</code>, <code>ask</code> rồi kết thúc turn) và tài liệu CLI <code>docs/site/content/docs/cli/orchestration.mdx</code>.</li>
+              <li><a href="../roadmap/orchestration-roadmap.html#DOC-AUTO-004">DOC-AUTO-004 · Roadmap orchestration</a> — Q4, PH12 (U12, F12) và PH13 (F13).</li>
+              <li>Hiện trạng WindAgent: <code>crates/runtime-host/src/mcp/mod.rs</code> (client MCP trên <code>rmcp</code> 3.12.x, quản lý tiến trình con qua <code>ProcessSupervisor</code>, kênh stdio), <code>crates/runtime-host/src/acp.rs</code> và <code>crates/agent/src/external/</code> (phiên ACP), <code>crates/runtime-host/src/subagents.rs</code> (<code>AgentTarget::External</code> cho <code>codex</code>, <code>claude_code</code>, <code>acp:&lt;name&gt;</code>), <code>crates/runtime-host/src/main.rs</code> (điểm vào binary host).</li>
+            </ul>
+          </section>
+        </div>
+        <!-- winddoc:sync pager -->
+        <nav class="pager" aria-label="Trang trước và sau">
+          <a class="prev" href="ADR-ORCH-001-async-orchestration-core.html"><span>← Trước</span>ORCH-001 · Lõi orchestration bất đồng bộ</a>
+          <a class="next" href="ADR-ORCH-003-coordinator-limited-approval.html"><span>Tiếp →</span>ORCH-003 · Coordinator duyệt quyền có giới hạn</a>
+        </nav>
+        <footer class="doc-foot"><code>DOC-ADR-067</code> · rev 1 · Nguồn: <code>docs/adr/ADR-ORCH-002-mcp-orch-worker-bridge.html</code> · Khung trang sinh bởi <code>winddoc sync</code></footer>
+        <!-- /winddoc:sync pager -->
+      </article>
+    </main>
+    <!-- winddoc:sync toc -->
+    <aside class="toc" aria-labelledby="toc-title">
+      <h2 id="toc-title">Trên trang này</h2>
+      <ul>
+        <li><a href="#ADR-ORCH-002">Trạng thái và định danh quyết định</a>
+          <ul>
+            <li><a href="#context">Bối cảnh</a></li>
+            <li><a href="#assumptions">Giả định</a></li>
+            <li><a href="#alternatives">Phương án đã cân nhắc</a></li>
+            <li><a href="#decision">Quyết định</a></li>
+            <li><a href="#consequences">Hệ quả</a></li>
+            <li><a href="#affected-ids">ID bị ảnh hưởng</a></li>
+            <li><a href="#revisit-rollback">Điều kiện xem xét lại &amp; rollback</a></li>
+            <li><a href="#evidence">Bằng chứng &amp; nghiên cứu</a></li>
+          </ul>
+        </li>
+      </ul>
+    </aside>
+    <!-- /winddoc:sync toc -->
+  </div>
+</body>
+</html>

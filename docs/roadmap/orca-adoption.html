@@ -1,0 +1,476 @@
+<!doctype html>
+<html lang="vi">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="winddoc:id" content="DOC-AUTO-003">
+  <meta name="winddoc:type" content="planning">
+  <meta name="winddoc:status" content="draft">
+  <meta name="winddoc:owner" content="project-owner">
+  <meta name="winddoc:revision" content="1">
+  <title>Nghiên cứu Orca và kế hoạch orchestration · WindAgent V2</title>
+  <link rel="stylesheet" href="../assets/docs.css">
+</head>
+<body>
+  <a class="skip" href="#content">Chuyển đến nội dung chính</a>
+  <header class="topbar">
+    <a class="brand" href="../index.html"><span class="brand-mark" aria-hidden="true">W</span>WindAgent V2<small>Docs</small></a>
+    <!-- winddoc:sync crumbs -->
+    <nav class="crumbs" aria-label="Vị trí trang">
+      <ol>
+        <li><a href="../index.html">Tài liệu</a></li>
+        <li><a href="long-running-agents.html">Agent tự chủ</a></li>
+        <li aria-current="page">Nghiên cứu Orca và kế hoạch orchestration</li>
+      </ol>
+    </nav>
+    <!-- /winddoc:sync crumbs -->
+    <a class="menu-link" href="#site-nav">Danh mục</a>
+  </header>
+  <div class="shell">
+    <!-- winddoc:sync nav -->
+    <nav id="site-nav" class="site-nav" aria-label="Danh mục tài liệu">
+      <h2>Bắt đầu</h2>
+      <ul>
+        <li><a href="../index.html">Trang chủ tài liệu</a></li>
+        <li><a href="../../README.html">Giới thiệu dự án</a></li>
+        <li><a href="../guides/getting-started.html">Cài đặt và chạy Dev</a></li>
+        <li><a href="../guides/build-and-release.html">Kiểm tra, build và cài đặt</a></li>
+        <li><a href="../guides/troubleshooting.html">Tra lỗi runtime probe</a></li>
+      </ul>
+      <h2>Bản đồ dự án</h2>
+      <ul>
+        <li><a href="../atlas/index.html">Tổng quan bằng sơ đồ</a></li>
+        <li><a href="../atlas/architecture.html">Kiến trúc qua sơ đồ</a></li>
+        <li><a href="../atlas/flows.html">Luồng chạy từng bước</a></li>
+        <li><a href="../atlas/traceability.html">Truy vết yêu cầu</a></li>
+        <li><a href="../atlas/tools.html">Bản tương tác và video</a></li>
+      </ul>
+      <h2>G0 · Nền tảng</h2>
+      <ul>
+        <li><a href="../G0/plan.html">Kế hoạch G0</a></li>
+        <li><a href="../G0/environment.html">Môi trường kiểm thử</a></li>
+        <li><a href="../G0/test-plan.html">Kế hoạch kiểm thử</a></li>
+        <li><a href="../G0/test-report.html">Kết quả kiểm thử</a></li>
+        <li><a href="../G0/implementation-report.html">Báo cáo triển khai</a></li>
+        <li><a href="../G0/gate.html">Quyết định exit gate</a></li>
+      </ul>
+      <h2>G1 · Kiến trúc</h2>
+      <ul>
+        <li><a href="../G1/index.html">Tổng quan G1</a></li>
+        <li><a href="../G1/system-architecture.html">Kiến trúc hệ thống</a></li>
+        <li><a href="../G1/module-charters.html">Charter 7 module</a></li>
+        <li><a href="../G1/contracts-and-ipc.html">Hợp đồng IPC và sự kiện</a></li>
+        <li><a href="../G1/security-and-requirements.html">Yêu cầu và bảo mật</a></li>
+      </ul>
+      <h2>G2 · Vertical slice</h2>
+      <ul>
+        <li><a href="../G2/implementation-report.html">Báo cáo triển khai G2</a></li>
+      </ul>
+      <h2>Sản phẩm</h2>
+      <ul>
+        <li><a href="../product/agent-workbench.html">Ứng dụng lập trình đa model</a></li>
+      </ul>
+      <h2>G3 · Kiến trúc M1</h2>
+      <ul>
+        <li><a href="../G3/index.html">Tổng quan kiến trúc M1</a></li>
+        <li><a href="../G3/system-architecture.html">Kiến trúc hệ thống M1</a></li>
+        <li><a href="../G3/modules.html">Crate và module M1</a></li>
+        <li><a href="../G3/protocol-v3.html">Protocol v3</a></li>
+        <li><a href="../G3/agent-runtime.html">Agent runtime</a></li>
+        <li><a href="../G3/workspace-and-storage.html">Workspace Engine và lưu trữ</a></li>
+        <li><a href="../G3/model-gateway.html">Model gateway</a></li>
+        <li><a href="../G3/desktop-ui.html">Giao diện desktop</a></li>
+        <li><a href="../G3/security.html">Bảo mật và quyền M1</a></li>
+        <li><a href="../G3/implementation-plan.html">Kế hoạch triển khai M1</a></li>
+        <li><a href="../G3/implementation-report.html">Báo cáo triển khai M1</a></li>
+        <li><a href="../G3/oss-research.html">Nghiên cứu OSS và câu hỏi</a></li>
+        <li><a href="../G3/poc-results.html">Kết quả PoC</a></li>
+      </ul>
+      <h2>G4 · Kiến trúc M2</h2>
+      <ul>
+        <li><a href="../G4/index.html">Tổng quan kiến trúc M2</a></li>
+        <li><a href="../G4/oss-research.html">Nghiên cứu OSS và câu hỏi M2</a></li>
+        <li><a href="../G4/poc-results.html">Kết quả PoC M2</a></li>
+        <li><a href="../G4/protocol-v3-m2.html">Bổ sung giao thức v3</a></li>
+        <li><a href="../G4/model-gateway-m2.html">Model gateway M2</a></li>
+        <li><a href="../G4/gateway-resilience.html">Chống lỗi và tự chuyển provider</a></li>
+        <li><a href="../G4/web-and-browser.html">Web search và trình duyệt</a></li>
+        <li><a href="../G4/sandbox-m2.html">Sandbox và bảo mật M2</a></li>
+        <li><a href="../G4/desktop-ui-m2.html">Giao diện desktop M2</a></li>
+        <li><a href="../G4/implementation-plan.html">Kế hoạch triển khai M2</a></li>
+        <li><a href="../G4/implementation-report.html">Báo cáo triển khai M2</a></li>
+      </ul>
+      <h2>G5 · Kiến trúc M3</h2>
+      <ul>
+        <li><a href="../G5/index.html">Tổng quan kiến trúc M3a</a></li>
+        <li><a href="../G5/oss-research.html">Nghiên cứu thị trường, OSS và câu hỏi M3</a></li>
+        <li><a href="../G5/poc-results.html">Kết quả PoC M3a</a></li>
+        <li><a href="../G5/protocol-v3-m3a.html">Bổ sung giao thức v3 cho M3a</a></li>
+        <li><a href="../G5/extensions-m3a.html">Tiến trình, skills, MCP và hooks</a></li>
+        <li><a href="../G5/agent-quality-m3a.html">Plan, memory, LSP và checkpoint</a></li>
+        <li><a href="../G5/security-m3a.html">Bảo mật M3a</a></li>
+        <li><a href="../G5/desktop-ui-m3a.html">Giao diện desktop M3a</a></li>
+        <li><a href="../G5/baseline-swebench.html">Baseline benchmark giữ năng lực</a></li>
+        <li><a href="../G5/implementation-plan.html">Kế hoạch triển khai M3a</a></li>
+        <li><a href="../G5/implementation-report.html">Báo cáo triển khai M3a</a></li>
+        <li><a href="../G5/manager-m3b.html">Agent manager, lịch chạy và ACP (M3b)</a></li>
+        <li><a href="../G5/security-ui-m3b.html">Bảo mật và giao diện M3b</a></li>
+        <li><a href="../G5/implementation-plan-m3b.html">Kế hoạch triển khai M3b</a></li>
+        <li><a href="../G5/implementation-report-m3b.html">Báo cáo triển khai M3b</a></li>
+      </ul>
+      <h2>G6 · Máy ảo agent</h2>
+      <ul>
+        <li><a href="../G6/vm-poc-plan.html">Kế hoạch PoC máy ảo agent (NVX)</a></li>
+        <li><a href="../G6/poc-results.html">Kết quả PoC máy ảo agent</a></li>
+        <li><a href="../G6/agent-in-vm-plan.html">Kế hoạch áp dụng agent trong máy ảo</a></li>
+        <li><a href="../G6/implementation-report.html">Báo cáo triển khai máy ảo agent (V1–V5)</a></li>
+        <li><a href="../G6/hotplug-display-report.html">Báo cáo cắm nóng tài nguyên và màn hình trực tiếp</a></li>
+        <li><a href="../G6/agent-vm-report.html">Báo cáo hoàn thiện agent trong máy ảo</a></li>
+      </ul>
+      <h2>G7 · Hai chế độ chạy</h2>
+      <ul>
+        <li><a href="../G7/index.html">Tổng quan kiến trúc G7</a></li>
+        <li><a href="../G7/implementation-plan.html">Kế hoạch triển khai G7</a></li>
+        <li><a href="../G7/implementation-report.html">Báo cáo triển khai G7</a></li>
+      </ul>
+      <h2>Agent tự chủ</h2>
+      <ul>
+        <li><a href="long-running-agents.html">Kế hoạch chạy nhiều ngày và tự cải thiện</a></li>
+        <li><a href="context-token-budget.html">Kế hoạch thu gọn ngữ cảnh và kiểm soát token</a></li>
+        <li><a href="orca-adoption.html" aria-current="page">Nghiên cứu Orca và kế hoạch orchestration</a></li>
+        <li><a href="orchestration-roadmap.html">Roadmap orchestration, worktree, review và triggers</a></li>
+        <li><a href="orchestration-design.html">Thiết kế orchestration, hộp thư và quyền coordinator</a></li>
+      </ul>
+      <h2>Quyết định kiến trúc</h2>
+      <ul>
+        <li><a href="../adr/index.html">Sổ ADR</a></li>
+        <li><a href="../adr/ADR-G0-001-stack-and-monorepo.html">G0-001 · Stack và monorepo</a></li>
+        <li><a href="../adr/ADR-G0-002-profile-isolation.html">G0-002 · Cô lập profile</a></li>
+        <li><a href="../adr/ADR-G0-003-ipc-sidecar.html">G0-003 · Probe và IPC v1</a></li>
+        <li><a href="../adr/ADR-G0-004-packaging.html">G0-004 · Installer NSIS</a></li>
+        <li><a href="../adr/ADR-DOC-001-html-canonical.html">DOC-001 · HTML chuẩn tắc</a></li>
+        <li><a href="../adr/ADR-DOC-002-id-and-relations.html">DOC-002 · ID và quan hệ</a></li>
+        <li><a href="../adr/ADR-DOC-003-workspace-and-ir.html">DOC-003 · Workspace và IR</a></li>
+        <li><a href="../adr/ADR-DOC-004-local-first-artifacts.html">DOC-004 · Artifact local-first</a></li>
+        <li><a href="../adr/ADR-DOC-005-readonly-context-mcp.html">DOC-005 · Context read-only</a></li>
+        <li><a href="../adr/ADR-DOC-006-quality-gates-lifecycle.html">DOC-006 · Quality gates</a></li>
+        <li><a href="../adr/ADR-DOC-007-facts-and-generated-regions.html">DOC-007 · Lớp sự thật</a></li>
+        <li><a href="../adr/ADR-DOC-008-code-doc-linking.html">DOC-008 · Nối mã và tài liệu</a></li>
+        <li><a href="../adr/ADR-DOC-009-ai-proposals.html">DOC-009 · Đề xuất do AI viết</a></li>
+        <li><a href="../adr/ADR-DOC-010-generated-diagrams.html">DOC-010 · Sơ đồ sinh tự động</a></li>
+        <li><a href="../adr/ADR-G1-001-ipc-transport-and-lifecycle.html">G1-001 · IPC v2</a></li>
+        <li><a href="../adr/ADR-G1-002-cancellation-and-state-ownership.html">G1-002 · Hủy và trạng thái</a></li>
+        <li><a href="../adr/ADR-G1-003-policy-approval-and-credential-boundary.html">G1-003 · Phê duyệt và credential</a></li>
+        <li><a href="../adr/ADR-G3-001-protocol-v3-acp.html">G3-001 · Protocol v3 (ACP)</a></li>
+        <li><a href="../adr/ADR-G3-002-session-turn-item.html">G3-002 · Session, Turn, Item</a></li>
+        <li><a href="../adr/ADR-G3-003-event-log-sqlite.html">G3-003 · Nhật ký và chỉ mục</a></li>
+        <li><a href="../adr/ADR-G3-004-rust-model-gateway.html">G3-004 · Model gateway Rust</a></li>
+        <li><a href="../adr/ADR-G3-005-auto-permission-policy.html">G3-005 · Quyền tự động</a></li>
+        <li><a href="../adr/ADR-G3-006-workspace-engine-changeset.html">G3-006 · Workspace Engine</a></li>
+        <li><a href="../adr/ADR-G3-007-monaco-editor-csp.html">G3-007 · Monaco và CSP</a></li>
+        <li><a href="../adr/ADR-G3-008-concurrency-and-locking.html">G3-008 · Đồng thời và khóa sửa</a></li>
+        <li><a href="../adr/ADR-G3-009-schema-and-ts-types.html">G3-009 · Schema và kiểu TS</a></li>
+        <li><a href="../adr/ADR-G4-001-loopback-gateway-translation.html">G4-001 · Cổng loopback và dịch giao thức</a></li>
+        <li><a href="../adr/ADR-G4-002-routing-failover-budgets.html">G4-002 · Định tuyến, failover, ngân sách</a></li>
+        <li><a href="../adr/ADR-G4-003-local-models-auto-model.html">G4-003 · Model cục bộ và auto model</a></li>
+        <li><a href="../adr/ADR-G4-004-web-search.html">G4-004 · Web search đa backend</a></li>
+        <li><a href="../adr/ADR-G4-005-browser-control-cdp.html">G4-005 · Trình duyệt qua CDP gốc</a></li>
+        <li><a href="../adr/ADR-G4-006-command-sandbox.html">G4-006 · Sandbox cho lệnh chạy</a></li>
+        <li><a href="../adr/ADR-G4-007-desktop-shell-m2.html">G4-007 · Giao diện M2</a></li>
+        <li><a href="../adr/ADR-G5-001-host-process-substrate.html">G5-001 · Nền tiến trình do Host sở hữu</a></li>
+        <li><a href="../adr/ADR-G5-002-agent-skills.html">G5-002 · Agent Skills</a></li>
+        <li><a href="../adr/ADR-G5-003-mcp-client.html">G5-003 · Client MCP</a></li>
+        <li><a href="../adr/ADR-G5-004-hooks.html">G5-004 · Hooks</a></li>
+        <li><a href="../adr/ADR-G5-005-plan-mode-specs.html">G5-005 · Plan mode và spec</a></li>
+        <li><a href="../adr/ADR-G5-006-memory.html">G5-006 · Memory</a></li>
+        <li><a href="../adr/ADR-G5-007-lsp.html">G5-007 · LSP cho agent</a></li>
+        <li><a href="../adr/ADR-G5-008-checkpoint-rewind.html">G5-008 · Checkpoint và tua lại</a></li>
+        <li><a href="../adr/ADR-G5-009-m2-leftovers.html">G5-009 · Vết còn lại của M2</a></li>
+        <li><a href="../adr/ADR-G5-010-background-runs-scheduler.html">G5-010 · Lần chạy nền và lịch</a></li>
+        <li><a href="../adr/ADR-G5-011-acp-client-registry.html">G5-011 · Client ACP và registry</a></li>
+        <li><a href="../adr/ADR-G5-012-background-permissions-tray-shell.html">G5-012 · Quyền chạy nền, khay hệ thống</a></li>
+        <li><a href="../adr/ADR-G6-001-agent-in-microvm.html">G6-001 · Agent chạy trong microVM NVX</a></li>
+        <li><a href="../adr/ADR-G7-001-execution-modes.html">G7-001 · Hai chế độ chạy</a></li>
+        <li><a href="../adr/ADR-G7-002-safety-judge.html">G7-002 · Bộ phán xét an toàn</a></li>
+        <li><a href="../adr/ADR-G7-003-decision-provider.html">G7-003 · Decision provider</a></li>
+        <li><a href="../adr/ADR-G7-004-shared-agent-vm.html">G7-004 · Máy ảo dùng chung</a></li>
+        <li><a href="../adr/ADR-G7-005-guest-agent-runtime.html">G7-005 · Runtime agent trong guest</a></li>
+        <li><a href="../adr/ADR-ORCH-001-async-orchestration-core.html">ORCH-001 · Lõi orchestration bất đồng bộ</a></li>
+        <li><a href="../adr/ADR-ORCH-002-mcp-orch-worker-bridge.html">ORCH-002 · MCP windagent-orch cho worker ngoài</a></li>
+        <li><a href="../adr/ADR-ORCH-003-coordinator-limited-approval.html">ORCH-003 · Coordinator duyệt quyền có giới hạn</a></li>
+      </ul>
+      <h2>WindDoc</h2>
+      <ul>
+        <li><a href="../winddoc/master-plan.html">Master plan</a></li>
+        <li><a href="../winddoc/project-intelligence.html">Nghiên cứu Project Intelligence</a></li>
+        <li><a href="../winddoc/index.html">Hồ sơ D0</a></li>
+        <li><a href="../winddoc/source-ledger.html">Source ledger</a></li>
+        <li><a href="../winddoc/candidate-lock.html">Candidate lock</a></li>
+        <li><a href="../winddoc/poc-and-fixtures.html">PoC và fixture</a></li>
+        <li><a href="../winddoc/poc-results.html">Kết quả PoC</a></li>
+        <li><a href="../winddoc/d0-review.html">Đánh giá D0</a></li>
+        <li><a href="../winddoc/d1-report.html">Báo cáo D1</a></li>
+        <li><a href="../winddoc/d1-review.html">Nghiệm thu D1</a></li>
+      </ul>
+      <h2>Đóng góp</h2>
+      <ul>
+        <li><a href="../contributing/agent-workflow.html">Quy trình agent</a></li>
+        <li><a href="../contributing/style-guide.html">Quy chuẩn tài liệu</a></li>
+        <li><a href="../contributing/template.html">Mẫu trang</a></li>
+        <li><a href="../records/index.html">Nhật ký công việc</a></li>
+        <li><a href="../records/git-local-branch.html">Tạo nhánh Git local</a></li>
+        <li><a href="../records/commit-agent-workflow.html">Commit quy trình agent</a></li>
+        <li><a href="../records/html-docs-migration.html">Chuyển tài liệu sang HTML</a></li>
+        <li><a href="../records/github-connection.html">Kết nối GitHub</a></li>
+      </ul>
+    </nav>
+    <!-- /winddoc:sync nav -->
+    <main id="content" class="main" tabindex="-1">
+      <article id="DOC-AUTO-003" data-type="document" data-status="draft">
+        <header class="page-head">
+          <p class="kicker">Agent tự chủ</p>
+          <h1>Nghiên cứu Orca và kế hoạch orchestration</h1>
+          <p class="lede">Trang này phân tích repo mã nguồn mở <code>stablyai/orca</code> (MIT), đối chiếu với những gì WindAgent đã có và đề xuất phần nên áp dụng. Trọng tâm là orchestration: một agent điều phối chia việc, giao cho worker trong worktree riêng, rồi nhận kết quả. Sau đó là worktree, review diff/Git và bots/triggers. Trang chưa khẳng định tính năng nào đã có; các câu hỏi cho chủ dự án nằm ở mục cuối.</p>
+          <!-- winddoc:sync meta -->
+          <dl class="page-meta">
+            <div><dt>Document ID</dt><dd><code>DOC-AUTO-003</code></dd></div>
+            <div><dt>Loại</dt><dd>planning</dd></div>
+            <div><dt>Trạng thái</dt><dd><span class="chip" data-state="draft">Draft</span></dd></div>
+            <div><dt>Owner</dt><dd>project-owner</dd></div>
+            <div><dt>Revision</dt><dd>1</dd></div>
+          </dl>
+          <!-- /winddoc:sync meta -->
+        </header>
+        <div class="prose">
+          <div class="callout"><strong>Phạm vi · Nghiên cứu và kế hoạch, chưa triển khai</strong><p>Chủ dự án chọn ngày 2026-12-21: nghiên cứu rồi lập kế hoạch trước khi viết mã; quan tâm orchestration (ưu tiên cao nhất), worktree, bots + triggers, review diff + Git/PR. Không fork hay nhúng mã Orca: Orca là ứng dụng Electron/TypeScript, WindAgent là Rust + Tauri + React, nên chỉ lấy mô hình và quy tắc rồi viết lại.</p></div>
+
+          <section aria-labelledby="tom-tat">
+            <h2 id="tom-tat">1. Tóm tắt và khuyến nghị</h2>
+            <ul>
+              <li><strong>Khoảng trống lớn nhất là orchestration bất đồng bộ.</strong> <code>spawn_agent</code> của WindAgent chạy đồng bộ: turn của agent cha bị chặn cho tới khi con trả lời, tối đa 3 lần gọi song song, sub-agent nội bộ dừng ở độ sâu 2. Orca để coordinator giao việc rồi <em>kết thúc turn</em>; khi worker báo xong, hỏi hoặc dừng, runtime đánh thức coordinator bằng thư. Nhờ vậy một agent điều phối được nhiều worker chạy lâu, khác loại (nội bộ, Codex, Claude Code, OpenCode, agy) mà không giữ context mở.</li>
+              <li><strong>Đề xuất áp dụng mô hình dữ liệu và hợp đồng của Orca, không áp dụng độ phức tạp của nó.</strong> Phần orchestration của Orca có khoảng 667 tệp, 95 nghìn dòng và 58 lần migrate schema, vì phải chạy qua SSH, server ghép cặp, điện thoại và nhiều loại terminal. WindAgent chỉ cần bản cục bộ trên một máy, dựa trên store SQLite, session actor và worktree registry đã có.</li>
+              <li><strong>Company tier đã gần với Bots của Orca.</strong> Company tier có nhân viên, CEO lập DAG, checkout có lease, cổng review maker-checker và connector. Nên để company tier dùng lại lõi orchestration mới thay vì xây một hệ bot riêng.</li>
+              <li><strong>Lợi ích sớm, rẻ nhất:</strong> chia sẻ thư mục bỏ qua bởi Git giữa các worktree (giảm vấn đề ổ D: đầy vì <code>target/</code> mỗi worktree khoảng 31 GB), ghi chú review theo dòng gửi một lượt cho agent, và nút "Sửa bằng AI" khi hook commit thất bại.</li>
+            </ul>
+          </section>
+
+          <section aria-labelledby="nguon">
+            <h2 id="nguon">2. Nguồn và cách đọc</h2>
+            <dl class="kv">
+              <dt>Repo</dt><dd><code>github.com/stablyai/orca</code>, giấy phép MIT, commit <code>853dc47f</code> (2026-12-20)</dd>
+              <dt>Bản sao cục bộ</dt><dd><code>D:\data\agent-research\orca\src</code> (clone nông, chỉ đọc, không chạy mã)</dd>
+              <dt>Stack Orca</dt><dd>Electron + TypeScript + React, SQLite cho orchestration, CLI <code>orca</code> nói chuyện với runtime đang chạy</dd>
+              <dt>Tệp đã đọc</dt><dd><code>docs/site/content/docs/cli/orchestration.mdx</code>, <code>skills/orchestration/SKILL.md</code>, <code>src/cli/skills/guides/orchestration/references/*</code>, <code>src/main/runtime/orchestration/db/schema/create-core-tables-sql.ts</code>, <code>create-graph-tables-sql.ts</code>, <code>db/lifecycle-transition.ts</code>, <code>db/tasks/task-status-transition.ts</code>, <code>db/dispatch-context/dispatch-circuit-breaker.ts</code>, <code>coordinator/coordinator-dag-convergence.ts</code>, <code>workers/launch/worker-dispatch-preamble.ts</code>, <code>mailbox/routing/slept-mailbox-wake.ts</code>, tài liệu bots, worktrees, review</dd>
+              <dt>Phía WindAgent</dt><dd><code>crates/agent/src/subagent.rs</code>, <code>tools/spawn_agent.rs</code>, <code>loop_.rs</code>, <code>crates/runtime-host/src/subagents.rs</code>, <code>scheduler/</code>, <code>crates/protocol/src/v3/company.rs</code>, <a href="../G5/manager-m3b.html">DOC-G5-012</a></dd>
+            </dl>
+          </section>
+
+          <section aria-labelledby="doi-chieu">
+            <h2 id="doi-chieu">3. Đối chiếu tính năng</h2>
+            <div class="table-wrap" role="region" tabindex="0" aria-labelledby="doi-chieu-caption">
+              <table>
+                <caption id="doi-chieu-caption">Orca so với WindAgent hiện tại</caption>
+                <thead><tr><th scope="col">Nhóm</th><th scope="col">Orca có</th><th scope="col">WindAgent đã có</th><th scope="col">Khoảng trống</th></tr></thead>
+                <tbody>
+                  <tr><th scope="row">Orchestration</th><td>Run, Task DAG, Dispatch, hộp thư, decision gate; coordinator kết thúc turn và được đánh thức; worker khác loại, lồng tới độ sâu 4</td><td><code>spawn_agent</code> đồng bộ (tối đa 3 song song, độ sâu 2); company tier có DAG do CEO lập, chạy qua scheduler</td><td>Điều phối bất đồng bộ từ phiên tương tác; hộp thư và đánh thức; hỏi/đáp worker–coordinator; fencing theo dispatch; circuit breaker</td></tr>
+                  <tr><th scope="row">Worktree</th><td>Tạo nền; chọn ref gốc; chia sẻ/sao chép thư mục bị Git bỏ qua; script setup; trạng thái trên thẻ; dọn theo luật; giữ nhánh chưa gộp</td><td>Worktree từ HEAD cho run nền và sub-agent; registry bền; gộp qua ChangeSet; danh sách worktree còn sót</td><td>Chia sẻ thư mục bị bỏ qua, script setup, cảnh báo base bị tụt, luật dọn có xem trước, ghi chú trạng thái</td></tr>
+                  <tr><th scope="row">Review/Git</th><td>Ghi chú theo dòng gửi một lượt; sửa hook bằng AI; giải xung đột bằng AI; soạn commit/PR bằng AI; đẩy CI lỗi về agent</td><td>Xem ChangeSet, checkpoint/tua lại, reviewer nội bộ (<code>request_review</code>)</td><td>Toàn bộ vòng review của người → agent và các thao tác Git có AI hỗ trợ</td></tr>
+                  <tr><th scope="row">Bots/triggers</th><td>Bot có <code>SOUL.md</code>/<code>MEMORY.md</code>; lịch; sự kiện Slack/Linear/GitHub/webhook qua Orca Cloud; "Look around" chỉ đọc; dọn memory không có tool; danh sách "Who can ask"</td><td>Company tier: nhân viên, heartbeat, CEO, review gate, connector, lịch cron trong scheduler</td><td>Trigger theo sự kiện (PR mở, CI lỗi, webhook); việc chỉ đọc định kỳ; dọn memory; đánh dấu nội dung không tin cậy theo nguồn</td></tr>
+                </tbody>
+              </table>
+            </div>
+          </section>
+
+          <section aria-labelledby="orca-orch">
+            <h2 id="orca-orch">4. Orchestration của Orca</h2>
+            <h3>4.1 Mô hình dữ liệu</h3>
+            <div class="table-wrap" role="region" tabindex="0" aria-labelledby="orch-model-caption">
+              <table>
+                <caption id="orch-model-caption">Thực thể lõi (bảng SQLite)</caption>
+                <thead><tr><th scope="col">Thực thể</th><th scope="col">Ý nghĩa</th><th scope="col">Trạng thái</th></tr></thead>
+                <tbody>
+                  <tr><th scope="row">Run</th><td>Không gian tên bền và hộp thư của coordinator. Không tự lập lịch hay đặt worker.</td><td>Không có vòng đời; nhiều Run song song, lệnh không ghi <code>--run</code> dùng Run mới nhất</td></tr>
+                  <tr><th scope="row">Task</th><td>Một việc: spec, <code>deps</code> (mảng id), <code>parent_id</code>, kết quả</td><td><code>pending → ready → dispatched → completed | failed | blocked</code>; xong một task thì task phụ thuộc được nâng lên <code>ready</code></td></tr>
+                  <tr><th scope="row">Dispatch</th><td>Một lần thử của Task trên một worker. Là nguồn quyền duy nhất cho <code>worker_done</code>; ghi <code>retry_of</code>, người tạo, độ sâu</td><td><code>pending → dispatched → completed | failed | circuit_broken</code>; trạng thái cuối không có cạnh ra</td></tr>
+                  <tr><th scope="row">Worker</th><td>Tài nguyên tiến trình (terminal hoặc chat) gắn với Dispatch, worktree, giai đoạn setup</td><td><code>starting, ready, start_unknown, stopping, stop_unknown</code> → <code>succeeded, failed, stopped, abandoned</code></td></tr>
+                  <tr><th scope="row">Message</th><td>Thư có kiểu: <code>status, dispatch, worker_done, merge_ready, escalation, handoff, decision_gate, question, heartbeat</code>; độ ưu tiên; thread</td><td>Giao theo lô FIFO (<code>deliveries</code>), có xác nhận</td></tr>
+                  <tr><th scope="row">Decision gate</th><td>Câu hỏi do coordinator mở, chặn một Task tới khi có quyết định</td><td><code>pending → resolved | timeout</code>; lần trả lời đầu được giữ, trả lời khác báo <code>answer_conflict</code></td></tr>
+                </tbody>
+              </table>
+            </div>
+
+            <h3>4.2 Vòng coordinator</h3>
+            <ol class="flow">
+              <li><strong>run-create</strong><span>Tạo Run với mục tiêu</span></li>
+              <li><strong>task-create</strong><span>Tạo task với spec và deps</span></li>
+              <li><strong>worker-start</strong><span>Giao task cho agent, worktree hiện tại hoặc worktree con mới</span></li>
+              <li><strong>Kết thúc turn</strong><span>Coordinator không chờ, không thăm dò</span></li>
+              <li><strong>Đánh thức</strong><span>Runtime giao thư khi worker xong, hỏi hoặc dừng</span></li>
+              <li><strong>task-list --ready</strong><span>Mỗi lần thức, khởi động các task vừa sẵn sàng</span></li>
+            </ol>
+
+            <h3>4.3 Quy tắc đáng học</h3>
+            <ul>
+              <li><strong>Hợp đồng worker trong preamble.</strong> Worker nhận một đoạn mở đầu cố định: gửi <code>worker_done</code> đúng một lần kể cả khi thất bại; <code>succeeded</code> nghĩa là đã làm xong dù kết quả xấu (ví dụ test tìm ra lỗi), <code>failed</code> chỉ khi không làm được (ví dụ không truy cập được repo); kèm cả <code>taskId</code> và <code>dispatchId</code>; hỏi qua <code>ask</code> thay vì prompt trong terminal; không tự sinh sub-agent trừ khi task yêu cầu; đang chờ CI/review thì vẫn báo xong và ghi rõ phần còn treo.</li>
+              <li><strong>Fencing theo dispatch.</strong> Một lần thử cũ (đã retry) không thể hoàn tất nhầm task, vì quyền hoàn tất gắn với dispatch đang hoạt động.</li>
+              <li><strong>Circuit breaker.</strong> Một task thất bại 3 lần liên tiếp thì dispatch chuyển <code>circuit_broken</code> thay vì quay lại <code>ready</code> mãi.</li>
+              <li><strong>Phát hiện kẹt.</strong> Không còn task <code>pending/ready/dispatched</code> mà vẫn còn task <code>blocked</code> → báo "kẹt, cần giải decision gate".</li>
+              <li><strong>Không đoán tiến trình đã chết.</strong> Im lặng hay hết giờ không chứng minh worker đã thoát; trạng thái <code>start_unknown/stop_unknown/lost</code> buộc kiểm tra trước khi retry, tránh hai worker cùng sửa một cây.</li>
+              <li><strong>Chuyển tiếp phê duyệt.</strong> Worker dừng ở prompt quyền → coordinator nhận escalation. Mặc định chỉ người duyệt; coordinator chỉ được từ chối kèm lý do, trừ khi người dùng bật "coordinator được duyệt". Lần trả lời đầu thắng.</li>
+              <li><strong>Lồng có giới hạn.</strong> Worker được mở worker phụ tới độ sâu cấu hình (mặc định 4); dừng worker thì dừng cả worker phụ của nó.</li>
+              <li><strong>Địa chỉ nhóm.</strong> <code>@all, @idle, @codex…</code> chỉ trong Run của người gửi; không dùng cho <code>worker_done</code>.</li>
+              <li><strong>Ghi chú tiến độ không đánh thức.</strong> <code>task-update --note</code> (≤500 ký tự) hiển thị trong view mà không tốn một lượt của coordinator.</li>
+              <li><strong>Cảnh báo base bị tụt.</strong> Preamble chỉ báo khi worktree thật sự sau base N commit, kèm tiêu đề commit gần nhất; cảnh báo giả làm worker quen bỏ qua.</li>
+              <li><strong>Khởi động song song có kiểm soát.</strong> Khởi động theo nhóm khoảng 4; receipt bị mất nghĩa là kết quả chưa biết, phải kiểm tra danh sách worker trước khi khởi động lại.</li>
+              <li><strong>Mọi thao tác đổi trạng thái là idempotent.</strong> Bảng <code>mutation_receipts</code> theo (người gọi, request id); retry không tạo trùng.</li>
+            </ul>
+            <div class="callout warning"><strong>Bài học về độ phức tạp</strong><p>Orca đã bỏ các lệnh cũ (<code>orchestration run</code>, <code>coordinator-start</code>: một vòng điều phối chạy trong runtime với thăm dò mỗi 2 giây) và chuyển sang mô hình coordinator là chính agent, được đánh thức bằng thư. Phần lớn mã còn lại phục vụ liên kết nhiều máy, phục hồi sau khi khởi động lại terminal và tương thích schema cũ. WindAgent nên bắt đầu từ mô hình hiện tại của Orca, cục bộ, không có lớp tương thích.</p></div>
+          </section>
+
+          <section aria-labelledby="thiet-ke">
+            <h2 id="thiet-ke">5. Đề xuất thiết kế cho WindAgent</h2>
+            <h3>5.1 Vị trí trong kiến trúc</h3>
+            <ul>
+              <li><strong>Lưu trữ:</strong> thêm bảng <code>orch_runs, orch_tasks, orch_dispatches, orch_messages, orch_gates, orch_receipts</code> vào store SQLite của scheduler (<code>crates/runtime-host/src/scheduler/store.rs</code>), dùng lại kiểu claim token và lease đã có (NFR-M3B-002).</li>
+              <li><strong>Dịch vụ:</strong> module mới <code>crates/runtime-host/src/orchestration/</code> sở hữu vòng đời, chuyển trạng thái tường minh (bảng cạnh hợp lệ như <code>LEGAL_TRANSITIONS</code> của Orca), nâng task sẵn sàng, circuit breaker và phát hiện kẹt. Logic thuần đặt trong crate <code>agent</code> hoặc module riêng để test đơn vị.</li>
+              <li><strong>Worker:</strong> worker nội bộ là <code>SessionActor</code> con như <code>HostSubagents</code> hiện có; worker ngoài là client ACP (Codex, Claude Code, OpenCode, agy) đã có ở <code>crates/runtime-host/src/acp</code>. Cô lập bằng <code>create_worktree_from_head</code>, kết quả về qua <code>merge_worktree_changes</code> thành ChangeSet.</li>
+              <li><strong>Đánh thức:</strong> khi có thư cho Run mà phiên coordinator đang rảnh, host tạo một turn mới cho phiên đó với nội dung thư (có nhãn nguồn không tin cậy <code>agent:&lt;worker&gt;</code> như <code>SpawnOutcome.untrusted_source</code>). Phiên đang bận thì xếp hàng và giao sau khi turn hiện tại kết thúc. Không thăm dò.</li>
+              <li><strong>Giao thức v3:</strong> thêm RPC <code>orch/*</code> và thông báo <code>orch/update</code> để manager và UI hiển thị DAG, worker, hộp thư; sinh lại schema và kiểu TS theo ADR-G3-009.</li>
+            </ul>
+
+            <h3>5.2 Tool cho agent</h3>
+            <div class="table-wrap" role="region" tabindex="0" aria-labelledby="tools-caption">
+              <table>
+                <caption id="tools-caption">Tool đề xuất (thay cho CLI của Orca)</caption>
+                <thead><tr><th scope="col">Tool</th><th scope="col">Ai dùng</th><th scope="col">Hành vi</th></tr></thead>
+                <tbody>
+                  <tr><th scope="row"><code>orch_plan</code></th><td>Coordinator</td><td>Tạo Run (nếu chưa có) và một lô task kèm deps trong một lệnh; kiểm tra DAG không có vòng (dùng lại <code>validate_plan</code> của company tier)</td></tr>
+                  <tr><th scope="row"><code>orch_start</code></th><td>Coordinator</td><td>Giao task cho worker (agent, model, effort, cô lập <code>shared|worktree</code>); trả về ngay với dispatch id</td></tr>
+                  <tr><th scope="row"><code>orch_status</code></th><td>Coordinator</td><td>Xem DAG, task sẵn sàng, worker, thư chưa đọc; đọc transcript worker đã đóng</td></tr>
+                  <tr><th scope="row"><code>orch_reply</code> / <code>orch_gate</code></th><td>Coordinator</td><td>Trả lời câu hỏi; mở hoặc giải decision gate</td></tr>
+                  <tr><th scope="row"><code>orch_stop</code> / <code>orch_retry</code></th><td>Coordinator</td><td>Dừng worker (kèm worker phụ); thử lại với <code>retry_of</code>, dùng lại worktree cũ nếu không chỉ định</td></tr>
+                  <tr><th scope="row"><code>orch_ask</code></th><td>Worker</td><td>Hỏi coordinator rồi kết thúc turn; được đánh thức với câu trả lời</td></tr>
+                  <tr><th scope="row"><code>orch_note</code></th><td>Worker</td><td>Ghi tiến độ, không đánh thức</td></tr>
+                  <tr><th scope="row"><code>orch_done</code></th><td>Worker</td><td>Báo xong đúng một lần: <code>outcome</code>, tóm tắt, tệp đã sửa; host tự điền task/dispatch id nên worker không thể báo nhầm</td></tr>
+                </tbody>
+              </table>
+            </div>
+            <p>Worker ngoài (ACP) không gọi được tool của WindAgent trực tiếp. Hai cách: cấp cho chúng một MCP server cục bộ <code>windagent-orch</code> chỉ có <code>ask/note/done</code>, hoặc coi lần dừng của phiên ACP là <code>orch_done</code> ngầm và lấy tin nhắn cuối làm tóm tắt. Đề xuất làm cách thứ hai trước, cách thứ nhất ở giai đoạn sau (câu hỏi Q4).</p>
+
+            <h3>5.3 Quan hệ với tính năng hiện có</h3>
+            <ul>
+              <li><code>spawn_agent</code> giữ nguyên cho việc ngắn cần kết quả ngay trong turn (đọc, review, thăm dò). Orchestration dành cho việc dài hoặc nhiều bước.</li>
+              <li>Giới hạn 6 run nền song song (REQ-M3B-006) và ngân sách nền (REQ-M3B-007) áp dụng cho worker orchestration; worker ghi vào workspace dùng chung phải giữ khóa workspace như run nền.</li>
+              <li>Chế độ quyền nền (REQ-M3B-005) và bộ phán xét an toàn G7 áp dụng nguyên cho worker; coordinator không bao giờ nới hard deny.</li>
+              <li>Company tier: CEO lập kế hoạch → <code>orch_plan</code>; nhân viên → hồ sơ worker; review gate → task <code>kind=review</code> phụ thuộc task công việc. Chuyển dần sau khi lõi ổn định (câu hỏi Q2).</li>
+            </ul>
+          </section>
+
+          <section aria-labelledby="worktree">
+            <h2 id="worktree">6. Worktree</h2>
+            <ul>
+              <li><strong>Chia sẻ thư mục bị Git bỏ qua.</strong> Tệp cấu hình trong repo (ví dụ <code>.windagent/worktree.toml</code>) liệt kê thư mục dùng chung bằng junction trên Windows (<code>node_modules</code>, cache) và tệp cần sao chép (<code>.env</code>). Chỉ nhận đường đã bị Git bỏ qua và tồn tại ở checkout chính. Với <code>target/</code> của Cargo, chia sẻ bằng <code>CARGO_TARGET_DIR</code> dùng chung gây tranh khóa khi build song song; cân nhắc thư mục target riêng mỗi worker nhưng dọn ngay khi worker kết thúc (câu hỏi Q5).</li>
+              <li><strong>Script setup và archive</strong> chạy khi tạo và trước khi xóa worktree, có trạng thái setup hiển thị (<code>setup_state</code> như Orca).</li>
+              <li><strong>Cảnh báo base bị tụt</strong> trong preamble worker, chỉ khi thật sự tụt.</li>
+              <li><strong>Luật dọn có xem trước:</strong> liệt kê worktree theo tuổi, kích thước, trạng thái Git; xóa cần xác nhận; nhánh có commit chưa gộp được giữ và báo lại.</li>
+              <li><strong>Ghi chú trạng thái:</strong> worker ghi một dòng trạng thái lên thẻ worktree trong manager (<code>todo, in-progress, in-review, completed</code>).</li>
+            </ul>
+          </section>
+
+          <section aria-labelledby="review">
+            <h2 id="review">7. Review diff và Git</h2>
+            <ul>
+              <li><strong>Ghi chú theo dòng, gửi một lượt.</strong> Trong view ChangeSet, người dùng ghi chú trên dòng hoặc khoảng dòng; nút "Gửi cho agent" ghép mọi ghi chú chưa giải quyết thành một prompt có neo đường dẫn và dòng, chọn phiên nhận. Ghi chú bám theo dòng khi diff dịch chuyển; giải quyết thì thu gọn. Gửi một lượt tránh agent sửa qua sửa lại.</li>
+              <li><strong>Sửa bằng AI khi hook commit thất bại:</strong> mở phiên với đầu ra hook, thông điệp commit và danh sách tệp đã stage; prompt chỉ yêu cầu sửa, không bỏ qua hook, không commit, không push.</li>
+              <li><strong>Giải xung đột bằng AI</strong> khi merge/rebase dừng; người dùng vẫn bấm Continue.</li>
+              <li><strong>Soạn commit/PR bằng AI</strong> qua "công thức hành động" có biến mẫu (<code>{stagedPatch}</code>, <code>{branch}</code>, <code>{linkedIssue}</code>…), chọn model theo hành động; mặc định model miễn phí/cục bộ.</li>
+              <li><strong>Đẩy CI lỗi về agent:</strong> đọc log job lỗi qua <code>gh run view --log-failed</code> rồi giao cho worker trong worktree của nhánh.</li>
+              <li><strong>Push an toàn:</strong> không tự force-push; force chỉ là hành động riêng và luôn dùng <code>--force-with-lease</code>.</li>
+            </ul>
+          </section>
+
+          <section aria-labelledby="bots">
+            <h2 id="bots">8. Bots và triggers</h2>
+            <ul>
+              <li><strong>Trigger theo sự kiện.</strong> Orca nhận sự kiện Slack/Linear/GitHub qua Orca Cloud. WindAgent là local-first nên đề xuất: GitHub bằng thăm dò <code>gh api</code> có ETag (PR mở, check lỗi, mention); webhook cục bộ trên loopback có bí mật ký HMAC bắt buộc. Slack/Linear để sau (câu hỏi Q6).</li>
+              <li><strong>Việc tự chạy có giới hạn cứng.</strong> "Look around": định kỳ đọc việc đang chờ và đề xuất bước tiếp, hồ sơ tool chỉ đọc do host ép. "Dọn memory": ban đêm, không có tool, chỉ trả văn bản; thay đổi xem lại được và hoàn tác được.</li>
+              <li><strong>Danh tính dạng tệp.</strong> Mỗi nhân viên company tier có <code>SOUL.md</code> (vai trò) và <code>MEMORY.md</code> đọc và sửa được, nối với memory G5-006.</li>
+              <li><strong>Nội dung bên ngoài là dữ liệu.</strong> Mail, issue, comment, webhook được bọc nhãn không tin cậy, không bao giờ ghi lệnh từ đó vào memory; trigger chỉ chạy từ người trong danh sách cho phép.</li>
+              <li><strong>Hỏi khi cần người.</strong> Mục "Cần bạn" trong manager gom câu hỏi, phê duyệt và decision gate của mọi Run, dùng lại hộp thư phê duyệt M3b.</li>
+            </ul>
+          </section>
+
+          <section aria-labelledby="lo-trinh">
+            <h2 id="lo-trinh">9. Lộ trình đề xuất</h2>
+            <div class="table-wrap" role="region" tabindex="0" aria-labelledby="lo-trinh-caption">
+              <table>
+                <caption id="lo-trinh-caption">Giai đoạn và tiêu chí nghiệm thu</caption>
+                <thead><tr><th scope="col">Giai đoạn</th><th scope="col">Nội dung</th><th scope="col">Nghiệm thu</th></tr></thead>
+                <tbody>
+                  <tr><th scope="row">O0 · Thiết kế</th><td>Trang thiết kế, ADR orchestration (Proposed), bổ sung giao thức v3</td><td>Chủ dự án trả lời Q1–Q7; <code>winddoc validate</code> sạch</td></tr>
+                  <tr><th scope="row">O1 · Lõi dữ liệu</th><td>Bảng orch_*, chuyển trạng thái tường minh, nâng task sẵn sàng, circuit breaker 3, phát hiện kẹt, receipt idempotent</td><td>Unit: mọi cạnh trái phép bị từ chối; DAG có vòng bị từ chối; retry không tạo trùng; 3 lần lỗi → <code>circuit_broken</code>; dispatch cũ không hoàn tất được task</td></tr>
+                  <tr><th scope="row">O2 · Worker nội bộ + đánh thức</th><td>Tool coordinator/worker, preamble, worker nội bộ trong worktree, đánh thức phiên rảnh, xếp hàng khi bận</td><td>Func: coordinator lập DAG 3 task (B, C phụ thuộc A), kết thúc turn, được đánh thức đúng 3 lần, ChangeSet của từng worker hiển thị; không thăm dò</td></tr>
+                  <tr><th scope="row">O3 · Worker ACP</th><td>Codex, Claude Code, OpenCode, agy làm worker; dừng phiên = báo xong ngầm; chuyển tiếp phê duyệt</td><td>Func với ít nhất một agent ngoài; prompt quyền của worker hiện trong hộp thư phê duyệt, người duyệt trước thì thắng</td></tr>
+                  <tr><th scope="row">O4 · UI manager</th><td>View DAG, thẻ worker, hộp thư "Cần bạn", decision gate, đọc transcript</td><td>E2E trên cửa sổ desktop chạy ẩn (không chiếm focus), ảnh chụp bằng CDP</td></tr>
+                  <tr><th scope="row">O5 · Worktree + review</th><td>Chia sẻ thư mục, setup script, luật dọn, ghi chú review theo dòng, sửa hook/xung đột bằng AI</td><td>Func: worktree mới có <code>node_modules</code> dạng junction; ghi chú 3 dòng → một prompt có neo</td></tr>
+                  <tr><th scope="row">O6 · Triggers</th><td>Thăm dò GitHub, webhook HMAC, Look around chỉ đọc, dọn memory không tool, company tier chạy trên lõi mới</td><td>Func: check CI lỗi giả lập tạo đúng một Run; webhook sai chữ ký bị từ chối; Look around gọi tool ghi bị chặn</td></tr>
+                </tbody>
+              </table>
+            </div>
+          </section>
+
+          <section aria-labelledby="rui-ro">
+            <h2 id="rui-ro">10. Rủi ro</h2>
+            <ul>
+              <li><strong>Hai worker cùng sửa một cây</strong> khi retry mà worker cũ chưa chết: cần trạng thái "chưa biết" như Orca và kiểm tra executor còn sống trong host trước khi thu hồi.</li>
+              <li><strong>Chi phí và quota:</strong> nhiều worker song song tiêu token nhanh; áp ngân sách nền, trần lượt/token mỗi worker, mặc định model miễn phí/cục bộ.</li>
+              <li><strong>Ổ đĩa:</strong> mỗi worktree Rust tốn hàng chục GB nếu không dọn <code>target/</code>.</li>
+              <li><strong>Prompt injection qua thư của worker</strong> và qua sự kiện bên ngoài: thư luôn mang nhãn nguồn không tin cậy; coordinator không nới quyền theo nội dung thư.</li>
+              <li><strong>Phình phạm vi</strong> như Orca: không làm liên kết nhiều máy, mobile hay cloud relay trong kế hoạch này.</li>
+            </ul>
+          </section>
+
+          <section aria-labelledby="cau-hoi">
+            <h2 id="cau-hoi">11. Câu hỏi cho chủ dự án</h2>
+            <div class="callout"><strong>Đã trả lời ngày 2026-12-21</strong><p>Q1 chế độ Điều phối riêng; Q2 chuyển dần company tier về lõi mới; Q3 6 song song, độ sâu 2, ngắt sau 3 lỗi; Q4 MCP <code>windagent-orch</code> ngay từ đầu; Q5 <code>target/</code> riêng mỗi worker, dọn ngay khi xong; Q6 thăm dò GitHub + webhook cục bộ; Q7 coordinator được duyệt quyền mặc định (vẫn qua bộ phán xét G7, không nới hard deny). Roadmap theo các quyết định này: <a href="orchestration-roadmap.html">DOC-AUTO-004</a>.</p></div>
+            <ol>
+              <li><strong>Q1 · Coordinator là ai?</strong> Bất kỳ phiên tương tác nào cũng điều phối được (bật bằng tool), hay chỉ phiên ở chế độ riêng "Điều phối"?</li>
+              <li><strong>Q2 · Company tier:</strong> chuyển company tier sang chạy trên lõi orchestration mới (O6), hay giữ hai hệ riêng?</li>
+              <li><strong>Q3 · Giới hạn mặc định:</strong> số worker song song (đề xuất dùng chung trần 6 của M3b), độ sâu lồng (Orca: 4; đề xuất 2), circuit breaker (Orca: 3).</li>
+              <li><strong>Q4 · Worker ACP báo xong:</strong> dùng dừng phiên làm báo xong ngầm trước, MCP <code>windagent-orch</code> sau, có đồng ý không?</li>
+              <li><strong>Q5 · <code>target/</code> của Cargo trong worktree worker:</strong> dùng riêng và dọn ngay khi xong, hay dùng chung và chấp nhận chờ khóa?</li>
+              <li><strong>Q6 · Trigger:</strong> chỉ GitHub (thăm dò) + webhook cục bộ, hay cần cả Slack/Linear (phải có relay hoặc tunnel)?</li>
+              <li><strong>Q7 · Coordinator duyệt quyền cho worker:</strong> mặc định tắt như Orca (coordinator chỉ được từ chối)?</li>
+            </ol>
+          </section>
+        </div>
+        <!-- winddoc:sync pager -->
+        <nav class="pager" aria-label="Trang trước và sau">
+          <a class="prev" href="context-token-budget.html"><span>← Trước</span>Kế hoạch thu gọn ngữ cảnh và kiểm soát token</a>
+          <a class="next" href="orchestration-roadmap.html"><span>Tiếp →</span>Roadmap orchestration, worktree, review và triggers</a>
+        </nav>
+        <footer class="doc-foot"><code>DOC-AUTO-003</code> · rev 1 · Nguồn: <code>docs/roadmap/orca-adoption.html</code> · Khung trang sinh bởi <code>winddoc sync</code></footer>
+        <!-- /winddoc:sync pager -->
+      </article>
+    </main>
+    <!-- winddoc:sync toc -->
+    <aside class="toc" aria-labelledby="toc-title">
+      <h2 id="toc-title">Trên trang này</h2>
+      <ul>
+        <li><a href="#tom-tat">1. Tóm tắt và khuyến nghị</a></li>
+        <li><a href="#nguon">2. Nguồn và cách đọc</a></li>
+        <li><a href="#doi-chieu">3. Đối chiếu tính năng</a></li>
+        <li><a href="#orca-orch">4. Orchestration của Orca</a></li>
+        <li><a href="#thiet-ke">5. Đề xuất thiết kế cho WindAgent</a></li>
+        <li><a href="#worktree">6. Worktree</a></li>
+        <li><a href="#review">7. Review diff và Git</a></li>
+        <li><a href="#bots">8. Bots và triggers</a></li>
+        <li><a href="#lo-trinh">9. Lộ trình đề xuất</a></li>
+        <li><a href="#rui-ro">10. Rủi ro</a></li>
+        <li><a href="#cau-hoi">11. Câu hỏi cho chủ dự án</a></li>
+      </ul>
+    </aside>
+    <!-- /winddoc:sync toc -->
+  </div>
+</body>
+</html>
