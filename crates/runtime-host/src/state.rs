@@ -1068,7 +1068,11 @@ impl HostState {
             return;
         }
         let index_path = self.profile_root.index_path();
-        let needs = needs_rebuild(&index_path).unwrap_or(true);
+        // A leftover shutdown marker means the previous shutdown could not
+        // finish projecting the session logs: keep the index pending so
+        // recovery rebuilds it before any reader sees the stale projection.
+        let needs = shutdown_marker_path(&index_path).exists()
+            || needs_rebuild(&index_path).unwrap_or(true);
         if needs {
             self.index.set_state("rebuilding", 0);
             return;
@@ -1776,7 +1780,8 @@ impl HostState {
             tokio::time::sleep(Duration::from_millis(delay_ms)).await;
         }
         let index_path = self.profile_root.index_path();
-        let needs = needs_rebuild(&index_path).unwrap_or(true);
+        let dirty_marker = shutdown_marker_path(&index_path);
+        let needs = dirty_marker.exists() || needs_rebuild(&index_path).unwrap_or(true);
         let log_dirs = self.log_dirs();
         if needs {
             self.index.set_state("rebuilding", 0);
@@ -1849,6 +1854,12 @@ impl HostState {
                 })),
                 Err(error) => self.index.set_failed(error.to_string()),
             }
+        }
+        if self.index.try_access().await.is_some() {
+            // The index is ready and caught up (rebuilt if the previous
+            // shutdown could not finish projecting); the marker is no longer
+            // needed.
+            let _ = std::fs::remove_file(&dirty_marker);
         }
         if let Some(access) = self.index.try_access().await {
             // A rebuild is a pure log projection; the workspace registry is
@@ -1943,6 +1954,16 @@ impl HostState {
     /// Cancels running turns, flushes logs and audit and checkpoints SQLite.
     pub async fn shutdown(&self) {
         self.log.log("shutdown_started", json!({}));
+        // Mark the index as possibly behind the logs for the duration of the
+        // shutdown. If this process exits before the projection below is
+        // committed (deadline, crash or kill), the next start rebuilds the
+        // index from the flushed session logs instead of serving a stale
+        // projection that misses sessions created just before exit.
+        let dirty_marker = shutdown_marker_path(&self.profile_root.index_path());
+        if let Some(parent) = dirty_marker.parent() {
+            let _ = std::fs::create_dir_all(parent);
+        }
+        let _ = std::fs::write(&dirty_marker, b"shutdown");
         self.shutdown.cancel();
         self.orchestration_tokens.clear();
         self.triggers.stop().await;
@@ -1989,17 +2010,41 @@ impl HostState {
         );
         let _ = turns;
         let _ = hooks;
-        let mut flushes = Vec::new();
-        for session in &sessions {
-            // Project whatever the turn wrote before the log writer closes.
-            let _ = tokio::time::timeout(Duration::from_millis(100), session.index_now()).await;
-            flushes.push(session.flush());
-        }
+        // Durability first, before the best-effort cleanups below (terminal
+        // teardown, VM/browser/LSP/MCP shutdown...) that can consume the rest
+        // of the shutdown deadline: flush every session log (the source of
+        // truth) and project the new events into the index. Wait briefly when
+        // the index is still pending/rebuilding (startup rebuild) so a session
+        // created during that window is not lost on restart.
+        let flushes: Vec<_> = sessions.iter().map(|session| session.flush()).collect();
         let _ = tokio::time::timeout(
             Duration::from_millis(500),
             futures_util::future::join_all(flushes),
         )
         .await;
+        let index_deadline = tokio::time::Instant::now() + Duration::from_millis(700);
+        let mut index_ok = false;
+        if let Ok(Ok(access)) = tokio::time::timeout_at(index_deadline, self.index.access()).await {
+            let mut projected = true;
+            for session in &sessions {
+                let remaining =
+                    index_deadline.saturating_duration_since(tokio::time::Instant::now());
+                if remaining.is_zero() {
+                    projected = false;
+                    break;
+                }
+                if !tokio::time::timeout(remaining, session.index_now())
+                    .await
+                    .unwrap_or(false)
+                {
+                    projected = false;
+                    break;
+                }
+            }
+            if projected && access.writer.flush().is_ok() && access.writer.checkpoint().is_ok() {
+                index_ok = true;
+            }
+        }
         // Terminal PTY của mọi phiên phải được đóng trước khi host thoát (tổng
         // hạn ngắn, best-effort; terminal sót trong guest sẽ bị dọn khi nối lại).
         let _ = tokio::time::timeout(
@@ -2020,12 +2065,25 @@ impl HostState {
             tokio::time::timeout(Duration::from_millis(500), self.checkpoints.shutdown_all()).await;
         self.supervisor.shutdown();
         let _ = tokio::time::timeout(Duration::from_millis(200), self.audit.flush()).await;
-        if let Some(access) = self.index.try_access().await {
-            let _ = access.writer.flush();
-            let _ = access.writer.checkpoint();
+        if let Some(access) = self.index.try_access().await
+            && index_ok
+            && access.writer.flush().is_ok()
+            && access.writer.checkpoint().is_ok()
+        {
+            // Only drop the marker once the whole shutdown completed and the
+            // index projection was flushed and checkpointed; a deadline cut
+            // before this point leaves the marker so the next start rebuilds.
+            let _ = std::fs::remove_file(&dirty_marker);
         }
         self.log.log("shutdown_done", json!({}));
     }
+}
+
+/// Marker written at the start of a graceful shutdown and removed once the
+/// index projection has been flushed and checkpointed. A leftover marker
+/// forces an index rebuild from the session logs on the next start.
+fn shutdown_marker_path(index_path: &std::path::Path) -> std::path::PathBuf {
+    index_path.with_file_name("shutdown-pending")
 }
 
 pub fn test_credentials_enabled() -> bool {

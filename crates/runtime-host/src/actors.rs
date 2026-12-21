@@ -913,20 +913,24 @@ impl SessionActor {
     }
 
     /// Flushes the batch writer and projects new events into the index.
-    pub async fn index_now(&self) {
+    /// Returns `false` when the projection could not run (log flush failed or
+    /// the index is not ready yet), so shutdown can decide whether the index
+    /// is durably caught up.
+    pub async fn index_now(&self) -> bool {
         if self.session.flush().await.is_err() {
-            return;
+            return false;
         }
         let Some(access) = self.state.index.try_access().await else {
-            return;
+            return false;
         };
         let path = self.session.log_path().to_path_buf();
         let last = self.last_indexed.load(Ordering::SeqCst);
         let read = tokio::task::spawn_blocking(move || read_log(&path)).await;
         let Ok(Ok(read)) = read else {
-            return;
+            return false;
         };
         let mut max = last;
+        let mut ok = true;
         for record in read.events {
             if record.seq <= last {
                 continue;
@@ -937,11 +941,15 @@ impl SessionActor {
                 .submit(self.session.log_path(), record)
                 .is_err()
             {
+                ok = false;
                 break;
             }
         }
         self.last_indexed.store(max, Ordering::SeqCst);
-        let _ = access.writer.flush();
+        if access.writer.flush().is_err() {
+            ok = false;
+        }
+        ok
     }
 
     /// Requests cancellation of the running turn and waits up to 1.5 s for it

@@ -1154,6 +1154,75 @@ fn shutdown_with_a_running_turn_finishes_within_deadline() {
     assert_eq!(restarted.shutdown().code(), Some(0));
 }
 
+/// Runs the shutdown-while-index-pending scenario: create a session + stalled
+/// turn while the index is still Pending (debug delay), shut down, restart and
+/// resume the interrupted turn. The session row must be durable either through
+/// the bounded wait for the index or through the rebuild marker.
+fn shutdown_while_index_pending(profile: &ProfileFixture, delay_ms: &str) {
+    let workspace = WorkspaceFixture::new(&[("README.md", "demo\n")]);
+    let mut host = HostProcess::spawn_with_env(
+        profile,
+        true,
+        &[("WINDAGENT_TEST_INDEX_DELAY_MS", delay_ms.to_string())],
+    );
+    host.initialize();
+    let workspace_id = host.open_workspace(workspace.path());
+    let session_id = host.new_session(&workspace_id, "mock");
+    let cred = host.request(
+        "debug/set_test_credential",
+        json!({ "provider_id": "mock", "value": "wa-shutdown-key-123456" }),
+    );
+    assert!(cred.get("error").is_none(), "{cred}");
+    let turn_id = host.prompt(&session_id, "Bắt đầu.");
+    host.wait_for_session_update(&session_id, Duration::from_secs(30), |update| {
+        update["type"] == "agent_message_chunk"
+    })
+    .expect("stream started");
+    let started = std::time::Instant::now();
+    let response = host.request("shutdown", json!({}));
+    assert!(response.get("error").is_none(), "{response}");
+    let status = host
+        .wait_for_exit(Duration::from_millis(2500))
+        .expect("host exits after shutdown");
+    assert_eq!(status.code(), Some(0));
+    assert!(
+        started.elapsed() < Duration::from_millis(2500),
+        "shutdown took {:?}",
+        started.elapsed()
+    );
+
+    let mut restarted = HostProcess::spawn(profile);
+    restarted.initialize();
+    let resumed = restarted.request(
+        "session/resume",
+        json!({ "session_id": session_id, "interrupted_turn_id": turn_id }),
+    );
+    assert!(resumed.get("error").is_none(), "{resumed}");
+    let _ = restarted.request("session/cancel", json!({ "session_id": session_id }));
+    assert_eq!(restarted.shutdown().code(), Some(0));
+}
+
+#[test]
+fn shutdown_persists_session_created_while_index_is_pending() {
+    let mock = MockProvider::start(vec![MockStep::Stall]);
+    let profile = ProfileFixture::new();
+    profile.write_catalog(&[("mock".to_string(), mock.port)]);
+    // First run creates a valid index database for the profile so the next
+    // starts do not rebuild it (`needs_rebuild` is false).
+    let workspace = WorkspaceFixture::new(&[("README.md", "demo\n")]);
+    let mut first = HostProcess::spawn(&profile);
+    first.initialize();
+    let first_ws = first.open_workspace(workspace.path());
+    let _ = first.new_session(&first_ws, "mock");
+    assert_eq!(first.shutdown().code(), Some(0));
+
+    // Index becomes ready within the shutdown budget (600 ms delay).
+    shutdown_while_index_pending(&profile, "600");
+    // Index is still pending when shutdown gives up (5 s delay): the leftover
+    // marker forces a rebuild from the flushed session log on the next start.
+    shutdown_while_index_pending(&profile, "5000");
+}
+
 #[test]
 fn review_notes_add_list_resolve_update_delete_and_survive_restart() {
     let original = "one\ntwo\nthree\nfour\n";
