@@ -8639,6 +8639,9 @@
         "next_poll_at_ms": {
           "$ref": "#/$defs/SafeU64"
         },
+        "runs_created": {
+          "$ref": "#/$defs/SafeU64"
+        },
         "trigger_id": {
           "$ref": "#/$defs/TriggerId"
         }

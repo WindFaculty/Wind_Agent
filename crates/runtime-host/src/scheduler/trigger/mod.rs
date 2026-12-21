@@ -252,7 +252,10 @@ pub fn list(state: &Arc<HostState>) -> Result<OrchTriggerListResult, String> {
             let triggers = store::list_triggers(conn)?;
             let mut states = Vec::with_capacity(triggers.len());
             for trigger in &triggers {
-                states.push(store::load_state_or_default(conn, &trigger.id, now)?.to_dto());
+                let mut state = store::load_state_or_default(conn, &trigger.id, now)?.to_dto();
+                state.runs_created =
+                    Some(SafeU64::new(store::count_trigger_runs(conn, &trigger.id)?));
+                states.push(state);
             }
             Ok((triggers, states))
         })

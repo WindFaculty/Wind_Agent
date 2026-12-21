@@ -260,6 +260,14 @@ pub struct OrchTriggerState {
         deserialize_with = "optional::deserialize"
     )]
     pub next_poll_at_ms: Option<SafeU64>,
+    // Total orchestration Runs created by this trigger; filled by
+    // `orch/trigger.list` and omitted from other responses.
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "optional::deserialize"
+    )]
+    pub runs_created: Option<SafeU64>,
     #[serde(
         default,
         skip_serializing_if = "Option::is_none",
@@ -435,6 +443,7 @@ mod tests {
             cursor: Some("2026-01-01T00:00:00Z".to_string()),
             last_poll_at_ms: Some(SafeU64::new(10)),
             next_poll_at_ms: Some(SafeU64::new(20)),
+            runs_created: Some(SafeU64::new(3)),
             backoff_until_ms: None,
             consecutive_failures: 0,
             last_error: None,

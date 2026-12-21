@@ -2184,6 +2184,7 @@ fn orch_protocol_types_round_trip_and_reject_unknown_fields() {
             cursor: None,
             last_poll_at_ms: Some(SafeU64::new(1_000)),
             next_poll_at_ms: Some(SafeU64::new(2_000)),
+            runs_created: Some(SafeU64::new(1)),
             backoff_until_ms: None,
             consecutive_failures: 0,
             last_error: None,

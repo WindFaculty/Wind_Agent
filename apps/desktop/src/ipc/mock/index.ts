@@ -24,6 +24,7 @@ import type {
   OrchRun,
   OrchTask,
   OrchTrigger,
+  OrchTriggerInput,
   OrchTriggerState,
   ProviderInfo,
   ReviewConflict,
@@ -482,6 +483,232 @@ function emitBrowserUpdate(state: MockState, run: MockBrowserRun): void {
 
 function mockError(message: string, data: ErrorCode, code = -32010): RpcCallError {
   return new RpcCallError({ code, message, data });
+}
+
+const MOCK_GITHUB_EVENTS = new Set(["pr_opened", "check_failed", "mention"]);
+const MOCK_WEBHOOK_EVENTS = new Set([
+  "pull_request.opened",
+  "workflow_run.completed",
+  "check_run.completed",
+  "issue_comment.created",
+  "pull_request_review_comment.created",
+]);
+const MOCK_META_VARS = new Set([
+  "event_type",
+  "event_id",
+  "actor",
+  "repo",
+  "title",
+  "url",
+  "trigger_id",
+  "trigger_name",
+]);
+const MOCK_SPEC_VARS = new Set([...MOCK_META_VARS, "untrusted_content"]);
+
+function mockInvalid(message: string): never {
+  throw mockError(`invalid_params: ${message}`, { code: "invalid_params" });
+}
+
+function mockLoginValid(login: string): boolean {
+  return /^[A-Za-z0-9](?:[A-Za-z0-9-]{0,37}[A-Za-z0-9])?$/.test(login);
+}
+
+function mockRepoValid(repo: string): boolean {
+  const parts = repo.split("/");
+  if (parts.length !== 2) return false;
+  const [owner, name] = parts;
+  if (!owner || !name || owner.length > 100 || name.length > 100) return false;
+  return [owner, name].every(
+    (part) =>
+      !part.startsWith("-") &&
+      !part.startsWith(".") &&
+      !part.includes("..") &&
+      /^[A-Za-z0-9._-]+$/.test(part),
+  );
+}
+
+function mockBranchValid(branch: string): boolean {
+  const hasForbiddenChar = Array.from(branch).some((char) => {
+    const code = char.charCodeAt(0);
+    return code <= 0x1f || code === 0x7f || char === " ";
+  });
+  return (
+    branch.length > 0 &&
+    branch.length <= 255 &&
+    branch === branch.trim() &&
+    !branch.startsWith("-") &&
+    !branch.includes("..") &&
+    !hasForbiddenChar
+  );
+}
+
+function mockTemplateVarsValid(template: string, allowed: Set<string>): boolean {
+  let rest = template;
+  for (;;) {
+    const start = rest.indexOf("{");
+    if (start < 0) return true;
+    const after = rest.slice(start + 1);
+    const end = after.indexOf("}");
+    if (end < 0) return false;
+    if (!allowed.has(after.slice(0, end))) return false;
+    rest = after.slice(end + 1);
+  }
+}
+
+function mockValidWebhookSecret(secret: string): boolean {
+  return (
+    secret.length >= 16 &&
+    secret.length <= 256 &&
+    Array.from(secret).every((char) => {
+      const code = char.charCodeAt(0);
+      return code >= 0x21 && code <= 0x7e;
+    })
+  );
+}
+
+function mockSafeInteger(value: unknown, minimum: number, maximum: number): boolean {
+  return (
+    typeof value === "number" &&
+    Number.isSafeInteger(value) &&
+    value >= minimum &&
+    value <= maximum
+  );
+}
+
+/** Mirrors the PH20 host validation enough for desktop mock tests. */
+function validateMockTriggerInput(
+  trigger: OrchTriggerInput,
+  externalWorkersEnabled: boolean,
+): string[] {
+  const name = trigger.name.trim();
+  if (name.length === 0 || Array.from(name).length > 200) {
+    mockInvalid("trigger name phải từ 1 đến 200 ký tự");
+  }
+  if (trigger.id !== undefined && !/^[a-z0-9][a-z0-9_-]{0,47}$/.test(trigger.id)) {
+    mockInvalid("trigger id phải khớp [a-z0-9][a-z0-9_-]{0,47}");
+  }
+  if (!trigger.workspace_id.trim()) mockInvalid("workspace_id không được rỗng");
+
+  const actors: string[] = [];
+  for (const raw of trigger.allowed_actors) {
+    const login = raw.trim().toLowerCase();
+    if (!mockLoginValid(login)) {
+      mockInvalid(`allowed_actors có login GitHub không hợp lệ: ${raw}`);
+    }
+    if (!actors.includes(login)) actors.push(login);
+  }
+  if (actors.length === 0) {
+    mockInvalid("allowed_actors không được rỗng (danh sách cho phép bắt buộc)");
+  }
+  if (actors.length > 100) mockInvalid("allowed_actors tối đa 100 mục");
+
+  if (trigger.kind === "github_poll") {
+    if (trigger.webhook !== undefined) {
+      mockInvalid("trigger github_poll không nhận webhook config");
+    }
+    const config = trigger.github_poll;
+    if (!config) mockInvalid("trigger github_poll cần github_poll config");
+    if (!mockRepoValid(config.repo)) {
+      mockInvalid("github_poll.repo phải có dạng owner/name hợp lệ");
+    }
+    if (!Array.isArray(config.events) || config.events.length === 0) {
+      mockInvalid("github_poll.events không được rỗng");
+    }
+    for (const event of config.events) {
+      if (!MOCK_GITHUB_EVENTS.has(event)) {
+        mockInvalid(`github_poll.events chưa hỗ trợ: ${event}`);
+      }
+    }
+    if (config.branch !== undefined && !mockBranchValid(config.branch)) {
+      mockInvalid("github_poll.branch không hợp lệ");
+    }
+    if (
+      !mockSafeInteger(config.poll_interval_secs ?? 0, 0, 3600)
+      || ((config.poll_interval_secs ?? 0) > 0 && (config.poll_interval_secs ?? 0) < 1)
+    ) {
+      mockInvalid("poll_interval_secs phải là 0 hoặc 1..=3600");
+    }
+    if (
+      config.mention_login !== undefined &&
+      !mockLoginValid(config.mention_login.trim())
+    ) {
+      mockInvalid("mention_login không phải login GitHub hợp lệ");
+    }
+  } else {
+    if (trigger.github_poll !== undefined) {
+      mockInvalid("trigger webhook không nhận github_poll config");
+    }
+    const config = trigger.webhook;
+    if (!config) mockInvalid("trigger webhook cần webhook config");
+    for (const key of config.event_filter ?? []) {
+      if (!MOCK_WEBHOOK_EVENTS.has(key)) {
+        mockInvalid(`event_filter chưa hỗ trợ: ${key}`);
+      }
+    }
+    if (
+      config.mention_login !== undefined &&
+      !mockLoginValid(config.mention_login.trim())
+    ) {
+      mockInvalid("mention_login không phải login GitHub hợp lệ");
+    }
+  }
+
+  const template = trigger.template;
+  const agent = (template.agent ?? "internal").trim();
+  const validAgent =
+    agent === "internal" ||
+    agent === "codex" ||
+    agent === "claude_code" ||
+    (agent.startsWith("acp:") && agent.slice(4).trim().length > 0);
+  if (!validAgent) mockInvalid(`agent ${template.agent} không hỗ trợ`);
+  if (agent !== "internal") {
+    if ((template.isolation ?? "worktree") !== "worktree") {
+      mockInvalid(`agent ${agent} chỉ chạy với isolation=worktree`);
+    }
+    if (!externalWorkersEnabled) {
+      throw mockError(
+        "policy_denied: external workers are disabled (orchestration.external_workers_enabled=false)",
+        { code: "policy_denied" },
+      );
+    }
+  }
+  if (
+    template.objective_template.trim().length === 0 ||
+    Array.from(template.objective_template).length > 1000
+  ) {
+    mockInvalid("objective_template phải từ 1 đến 1000 ký tự");
+  }
+  if (
+    template.task_title_template.trim().length === 0 ||
+    Array.from(template.task_title_template).length > 300
+  ) {
+    mockInvalid("task_title_template phải từ 1 đến 300 ký tự");
+  }
+  if (
+    template.task_spec_template.trim().length === 0 ||
+    new TextEncoder().encode(template.task_spec_template).length > 64 * 1024
+  ) {
+    mockInvalid("task_spec_template phải từ 1 đến 64 KiB");
+  }
+  if (!mockTemplateVarsValid(template.objective_template, MOCK_META_VARS)) {
+    mockInvalid("objective_template dùng biến không hỗ trợ");
+  }
+  if (!mockTemplateVarsValid(template.task_title_template, MOCK_META_VARS)) {
+    mockInvalid("task_title_template dùng biến không hỗ trợ");
+  }
+  if (!mockTemplateVarsValid(template.task_spec_template, MOCK_SPEC_VARS)) {
+    mockInvalid("task_spec_template dùng biến không hỗ trợ");
+  }
+  if (!template.task_spec_template.includes("{untrusted_content}")) {
+    mockInvalid("task_spec_template phải chứa {untrusted_content}");
+  }
+  if (!mockSafeInteger(template.max_runs_per_hour ?? 10, 0, 1000)) {
+    mockInvalid("max_runs_per_hour tối đa 1000");
+  }
+  if (!mockSafeInteger(template.cooldown_secs ?? 30, 0, 86_400)) {
+    mockInvalid("cooldown_secs tối đa 86400");
+  }
+  return actors;
 }
 
 function encodeBase64Text(text: string): string {
@@ -2733,26 +2960,37 @@ export function createMockHost(): HostClient {
               trigger_id: id,
               consecutive_failures: 0,
               auth_required: false,
+              runs_created: 0,
             },
           ),
         ),
     }),
     "orch/trigger.upsert": ({ trigger, webhook_secret }) => {
+      const externalEnabled =
+        state.settings.orchestration?.external_workers_enabled ?? true;
+      const actors = validateMockTriggerInput(trigger, externalEnabled);
       const now = Date.now();
       const id = trigger.id ?? `trg_mock_${state.orchTriggers.size + 1}`;
       const existing = state.orchTriggers.get(id);
-      const hasSecret =
-        trigger.kind === "webhook"
-          ? webhook_secret !== undefined || existing?.has_secret === true
-          : false;
-      if (trigger.kind === "webhook" && !hasSecret) {
-        throw mockError("Trigger webhook cần webhook_secret", {
-          code: "invalid_params",
-        });
+      if (trigger.kind === "webhook") {
+        if (webhook_secret !== undefined) {
+          if (!mockValidWebhookSecret(webhook_secret)) {
+            mockInvalid("webhook secret phải dài 16..=256 ký tự ASCII in được");
+          }
+        } else if (existing?.has_secret !== true) {
+          mockInvalid("trigger webhook cần webhook_secret (16..=256 ký tự ASCII in được)");
+        }
+      } else if (webhook_secret !== undefined) {
+        mockInvalid("webhook_secret chỉ dùng cho trigger webhook");
       }
+      const hasSecret =
+        trigger.kind === "webhook" &&
+        (webhook_secret !== undefined || existing?.has_secret === true);
       const saved: OrchTrigger = {
         ...structuredClone(trigger),
         id,
+        name: trigger.name.trim(),
+        allowed_actors: actors,
         enabled: trigger.enabled ?? true,
         has_secret: hasSecret,
         created_ms: existing?.created_ms ?? now,
@@ -2766,6 +3004,7 @@ export function createMockHost(): HostClient {
         cursor: previous?.cursor,
         last_poll_at_ms: previous?.last_poll_at_ms,
         next_poll_at_ms: now,
+        runs_created: previous?.runs_created ?? 0,
         consecutive_failures: 0,
         auth_required: false,
       };
@@ -2783,7 +3022,12 @@ export function createMockHost(): HostClient {
       }
       const current = state.orchTriggerStates.get(trigger_id);
       state.orchTriggerStates.set(trigger_id, {
-        ...(current ?? { trigger_id, consecutive_failures: 0, auth_required: false }),
+        ...(current ?? {
+          trigger_id,
+          consecutive_failures: 0,
+          auth_required: false,
+          runs_created: 0,
+        }),
         trigger_id,
         last_poll_at_ms: Date.now(),
         next_poll_at_ms: Date.now() + 60_000,
@@ -4578,6 +4822,27 @@ export function createMockHost(): HostClient {
         params.settings.command_timeout_s > 1800
       ) {
         throw mockError("command_timeout_s phải từ 1 đến 1800", { code: "invalid_params" });
+      }
+      const triggers = params.settings.orchestration?.triggers;
+      if (triggers) {
+        if (triggers.webhook_bind !== "127.0.0.1" && triggers.webhook_bind !== "::1") {
+          throw mockError("webhook_bind chỉ được là 127.0.0.1 hoặc ::1", {
+            code: "invalid_params",
+          });
+        }
+        if (!mockSafeInteger(triggers.webhook_port ?? 0, 0, 65535)) {
+          throw mockError("webhook_port phải từ 0 đến 65535", { code: "invalid_params" });
+        }
+        if (!mockSafeInteger(triggers.webhook_rate_limit_per_min ?? 60, 1, 600)) {
+          throw mockError("webhook_rate_limit_per_min phải từ 1 đến 600", {
+            code: "invalid_params",
+          });
+        }
+        if (!mockSafeInteger(triggers.default_poll_interval_secs ?? 60, 1, 3600)) {
+          throw mockError("default_poll_interval_secs phải từ 1 đến 3600", {
+            code: "invalid_params",
+          });
+        }
       }
       state.settings = structuredClone(params.settings);
       return { settings: structuredClone(state.settings) };

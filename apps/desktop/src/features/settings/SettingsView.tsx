@@ -34,11 +34,13 @@ import { arrowTabIndex } from "../planning/RadioGroup";
 import { ModelSelectors, modelKey, parseModelKey } from "./ModelSelectors";
 import { BackgroundSettingsPanel } from "../manager/BackgroundSettingsPanel";
 import { GitAiSettingsPanel } from "../review/GitAiSettingsPanel";
+import { TriggerPanel } from "../triggers/TriggerPanel";
 
 const SETTINGS_SECTIONS: SettingsSection[] = [
   "general",
   "git",
   "background",
+  "triggers",
   "skills",
   "mcp",
   "hooks",
@@ -354,6 +356,8 @@ export function SettingsView({ workspaceId }: { workspaceId?: string }) {
         <GitAiSettingsPanel settings={settings} />
       ) : section === "background" ? (
         <BackgroundSettingsPanel host={activeHost()} />
+      ) : section === "triggers" ? (
+        <TriggerPanel host={activeHost()} workspaceId={workspaceId} />
       ) : section === "mcp" ? (
         <McpPanel />
       ) : section === "hooks" ? (

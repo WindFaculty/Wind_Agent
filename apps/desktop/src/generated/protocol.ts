@@ -5091,6 +5091,7 @@ export interface OrchTriggerState {
   last_error?: string;
   last_poll_at_ms?: SafeU64;
   next_poll_at_ms?: SafeU64;
+  runs_created?: SafeU64;
   trigger_id: TriggerId;
 }
 /**

@@ -444,6 +444,7 @@ fn f20_poll_check_failure_creates_one_run_and_304_does_nothing() {
             .is_some_and(|etag| etag.contains("e1")),
         "{listed}"
     );
+    assert_eq!(listed["result"]["states"][0]["runs_created"], 1, "{listed}");
     set_mode(&fake, "304");
     let not_modified = host.request("orch/trigger.poll", json!({ "trigger_id": "gh-ci" }));
     assert!(not_modified.get("error").is_none(), "{not_modified}");

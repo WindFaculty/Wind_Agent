@@ -278,6 +278,7 @@ impl TriggerStateRow {
                 .then(|| self.cursor_json.clone()),
             last_poll_at_ms: opt(self.last_poll_at_ms),
             next_poll_at_ms: opt(self.next_poll_at_ms),
+            runs_created: None,
             backoff_until_ms: opt(self.backoff_until_ms),
             consecutive_failures: u32::try_from(self.consecutive_failures.max(0)).unwrap_or(0),
             last_error: self.last_error.clone(),
@@ -510,6 +511,15 @@ pub(crate) fn count_created_since(
         params![trigger_id.as_str(), since_ms],
         |row| row.get(0),
     )?)
+}
+
+pub(crate) fn count_trigger_runs(conn: &Connection, trigger_id: &TriggerId) -> StoreResult<u64> {
+    let count: i64 = conn.query_row(
+        "SELECT COUNT(*) FROM orch_trigger_runs WHERE trigger_id=?1",
+        params![trigger_id.as_str()],
+        |row| row.get(0),
+    )?;
+    Ok(u64::try_from(count.max(0)).unwrap_or(0))
 }
 
 pub(crate) fn last_created_ms(
