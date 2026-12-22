@@ -68,7 +68,9 @@ fn drive_worker(host: &mut HostProcess, coordinator: &str, deadline: Instant) ->
         ..WorkerRun::default()
     };
     let left = deadline.saturating_duration_since(Instant::now());
-    host.wait_for_session_update(coordinator, left, |update| update["type"] == "turn_completed");
+    host.wait_for_session_update(coordinator, left, |update| {
+        update["type"] == "turn_completed"
+    });
     let runs = host.request("orch/run.list", json!({}));
     let Some(run_id) = runs["result"]["runs"][0]["id"].as_str().map(str::to_string) else {
         run.state = "not_started".to_string();
@@ -76,7 +78,11 @@ fn drive_worker(host: &mut HostProcess, coordinator: &str, deadline: Instant) ->
     };
     while Instant::now() < deadline {
         let listed = host.request("approvals/list", json!({}));
-        for entry in listed["result"]["approvals"].as_array().into_iter().flatten() {
+        for entry in listed["result"]["approvals"]
+            .as_array()
+            .into_iter()
+            .flatten()
+        {
             let allow = allowed(entry);
             let decided = host.request(
                 "approvals/decide",
@@ -186,7 +192,10 @@ fn run_task(
         let run = drive_worker(&mut host, &session_id, deadline);
         dispatch_state = json!(run.state);
         // `completed` and `failed` are both the worker's own result; the rest is not.
-        if matches!(run.state.as_str(), "completed" | "failed" | "circuit_broken") {
+        if matches!(
+            run.state.as_str(),
+            "completed" | "failed" | "circuit_broken"
+        ) {
             turn = json!({ "state": "completed" });
         }
         (permissions, denied, answer_session) = (run.allowed, run.denied, run.session_id);
