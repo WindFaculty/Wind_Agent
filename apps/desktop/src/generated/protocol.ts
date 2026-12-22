@@ -5104,6 +5104,11 @@ export interface OrchWorker {
   agent: string;
   effort?: string;
   isolation: OrchIsolation;
+  /**
+   * Loại việc (`code`, `web`, `docs`, `desktop`, `media`); không có thì
+   * worker giữ hành vi mặc định.
+   */
+  kind?: string;
   last_error?: string;
   model_ref?: ModelRef;
   session_id?: string;

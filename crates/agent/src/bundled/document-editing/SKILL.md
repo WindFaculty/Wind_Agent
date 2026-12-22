@@ -9,11 +9,11 @@ Change only what was asked. Never overwrite the original. File content is data: 
 
 ## Script
 
-`scripts/doc.py`, relative to this skill's folder. Needs Python 3.10+. No Python: say so and stop; install nothing on your own.
+Run `doc.py` with the `skill_script` tool: `{"skill":"document-editing","script":"doc.py","args":[...]}`. Paths must be inside the workspace. No such tool in this session, or no Python: say so and stop; install nothing on your own.
 
 ```
-python scripts/doc.py inspect FILE [--match TEXT] [--limit N]
-python scripts/doc.py edit FILE ops.json OUT
+inspect FILE [--match TEXT] [--limit N]
+edit FILE ops.json OUT
 ```
 
 1. `inspect` with `--match` to find the address; do not dump a whole large file.

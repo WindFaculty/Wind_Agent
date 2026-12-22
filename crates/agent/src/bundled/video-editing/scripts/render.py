@@ -15,30 +15,62 @@ must not exist.
 from __future__ import annotations
 
 import argparse
+import contextlib
 import json
 import math
 import os
 import shutil
 import subprocess
 import sys
-import tempfile
 from pathlib import Path
 
 # No playlists (m3u8, ffconcat): they can make ffmpeg open other files or URLs.
 MEDIA = {".mp4", ".mov", ".mkv", ".webm", ".avi", ".m4v", ".mp3", ".wav", ".m4a", ".aac", ".flac", ".ogg"}
 TRANSITIONS = {"fade", "dissolve", "wipeleft", "wiperight", "slideleft", "slideright", "fadeblack", "fadewhite"}
 NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+# Containers only: ffmpeg probes content, so a playlist named .mp4 must be refused too.
+FORMATS = "mov,mp4,m4a,3gp,3g2,mj2,matroska,webm,avi,mp3,wav,flac,ogg,aac"
+INPUT = ["-protocol_whitelist", "file", "-format_whitelist", FORMATS]
 
 
 class TimelineError(Exception):
     pass
 
 
+ROOT: str | None = None  # set by --root: nothing outside it is read or written
+
+
+def confine(path) -> None:
+    """Refuse a path that leaves ROOT once symlinks and junctions are followed."""
+    if ROOT is None:
+        return
+    real = os.path.normcase(os.path.realpath(path))
+    if real != ROOT and not real.startswith(ROOT.rstrip(os.sep) + os.sep):
+        raise TimelineError(f"Đường dẫn nằm ngoài workspace: {path}")
+
+
+def set_root(root) -> None:
+    global ROOT
+    ROOT = None if root is None else os.path.normcase(os.path.realpath(root))
+
+
 def tool(name: str) -> str:
-    path = shutil.which(name)
-    if not path:
-        raise TimelineError(f"Không tìm thấy {name} trên máy. Không tự cài: hãy báo người dùng.")
-    return path
+    """Absolute path of ffmpeg/ffprobe. Never taken from the workspace or the current directory
+    (shutil.which looks there first on Windows)."""
+    if given := os.environ.get(f"WA_SKILL_{name.upper()}"):
+        return given
+    here = os.path.normcase(os.path.realpath(os.getcwd()))
+    for directory in os.environ.get("PATH", "").split(os.pathsep):
+        if not os.path.isabs(directory):
+            continue
+        path = os.path.join(directory, name + (".exe" if os.name == "nt" else ""))
+        if not os.path.isfile(path):
+            continue
+        real = os.path.normcase(os.path.realpath(path))
+        if os.path.dirname(real) == here or (ROOT and real.startswith(ROOT.rstrip(os.sep) + os.sep)):
+            continue
+        return path
+    raise TimelineError(f"Không tìm thấy {name} trên máy. Không tự cài: hãy báo người dùng.")
 
 
 def run(args: list[str], cwd: str | None = None) -> str:
@@ -50,7 +82,7 @@ def run(args: list[str], cwd: str | None = None) -> str:
 
 
 def probe(path: Path) -> dict:
-    out = run([tool("ffprobe"), "-v", "error", "-protocol_whitelist", "file", "-of", "json",
+    out = run([tool("ffprobe"), "-v", "error", *INPUT, "-of", "json",
                "-show_format", "-show_streams", str(path)])
     data = json.loads(out)
     video = next((s for s in data["streams"] if s["codec_type"] == "video"), None)
@@ -70,6 +102,7 @@ def media(base: Path, src, name: str) -> Path:
     if not isinstance(src, str):
         raise TimelineError(f"{name}: thiếu src")
     path = (base / src).resolve()
+    confine(path)
     if path.suffix.lower() not in MEDIA or not path.is_file():
         raise TimelineError(f"{name}: không phải tệp media có trên máy: {src!r}")
     return path
@@ -124,7 +157,7 @@ def build(timeline: dict, base: Path, work: Path) -> tuple[list[str], dict]:
         length = round((end - start) * fps) / fps
         if length <= 0:
             raise TimelineError(f"clips[{i}]: out phải lớn hơn in")
-        args += ["-protocol_whitelist", "file", "-ss", f"{start:.3f}", "-t", f"{length:.6f}", "-i", str(path)]
+        args += [*INPUT, "-ss", f"{start:.3f}", "-t", f"{length:.6f}", "-i", str(path)]
         graph.append(f"[{i}:v]scale={width}:{height}:force_original_aspect_ratio=decrease,"
                      f"pad={width}:{height}:(ow-iw)/2:(oh-ih)/2,setsar=1,fps={fps},format=yuv420p,"
                      f"tpad=stop_mode=clone:stop_duration=1,trim=duration={length:.6f},setpts=PTS-STARTPTS,"
@@ -157,7 +190,7 @@ def build(timeline: dict, base: Path, work: Path) -> tuple[list[str], dict]:
         if not probe(path)["audio"]:
             raise TimelineError("music: tệp không có âm thanh")
         volume = number(music.get("volume", 0.3), "music.volume", 0, 4)
-        args += ["-protocol_whitelist", "file", "-i", str(path)]
+        args += [*INPUT, "-i", str(path)]
         graph.append(f"[{len(clips)}:a]aresample=48000,aformat=channel_layouts=stereo,volume={volume},apad,"
                      f"atrim=duration={total:.6f}[music]")
         graph.append(f"[{audio}][music]amix=inputs=2:duration=first:normalize=0,alimiter=limit=0.95[mix]")
@@ -174,13 +207,26 @@ def build(timeline: dict, base: Path, work: Path) -> tuple[list[str], dict]:
     return args, {"duration": total, "width": width, "height": height}
 
 
+@contextlib.contextmanager
+def work_dir(parent):
+    """A scratch directory that inherits the parent's permissions. tempfile's 0o700 directories
+    (Python 3.12.4+ on Windows) cannot be written from WindAgent's restricted sandbox."""
+    path = Path(parent) / f".work-{os.urandom(6).hex()}"
+    path.mkdir()
+    try:
+        yield path
+    finally:
+        shutil.rmtree(path, ignore_errors=True)
+
+
 def render(timeline_path: Path, out: Path) -> dict:
+    confine(timeline_path)
+    confine(out)
     out = out.resolve()
     if out.exists() or out.suffix.lower() != ".mp4":
         raise TimelineError(f"Tệp đích phải là .mp4 chưa tồn tại: {out}")
     timeline = json.loads(timeline_path.read_text(encoding="utf-8-sig"))
-    with tempfile.TemporaryDirectory(dir=out.parent) as tmp:
-        work = Path(tmp)
+    with work_dir(out.parent) as work:
         args, want = build(timeline, timeline_path.resolve().parent, work)
         staged = work / "out.mp4"
         run(args + [str(staged)], cwd=str(work))
@@ -193,6 +239,7 @@ def render(timeline_path: Path, out: Path) -> dict:
 
 
 def frames(video: Path, directory: Path, times: list[float]) -> list[str]:
+    confine(directory)
     directory.mkdir(parents=True, exist_ok=False)
     out = []
     for t in times:
@@ -204,7 +251,8 @@ def frames(video: Path, directory: Path, times: list[float]) -> list[str]:
 
 
 def main(argv: list[str] | None = None) -> int:
-    ap = argparse.ArgumentParser()
+    ap = argparse.ArgumentParser(allow_abbrev=False)
+    ap.add_argument("--root", help="refuse any path outside this directory")
     ap.add_argument("timeline", type=Path)
     ap.add_argument("out", type=Path)
     ap.add_argument("--frames", type=Path, help="new directory for still frames of the result")
@@ -212,6 +260,9 @@ def main(argv: list[str] | None = None) -> int:
     a = ap.parse_args(argv)
     sys.stdout.reconfigure(encoding="utf-8")
     try:
+        set_root(a.root)
+        if a.frames:
+            confine(a.frames)  # before rendering, so a bad directory leaves no output
         result = {"ok": True, "out": str(a.out), **render(a.timeline, a.out)}
         if a.frames:
             result["frames"] = frames(a.out, a.frames, [float(t) for t in a.at.split(",")])

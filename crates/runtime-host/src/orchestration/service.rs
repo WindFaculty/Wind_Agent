@@ -15,11 +15,14 @@
 use std::collections::HashSet;
 use std::sync::{Arc, Weak};
 
+use super::workers::worker_registry;
+use crate::state::{catalog_entry, context_window_of};
 use futures_util::future::BoxFuture;
 use rusqlite::{Connection, Transaction, params};
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 use serde_json::{Value, json};
+use windagent_agent::context::{Thresholds, estimate_tokens_with, output_reserve};
 use windagent_agent::orchestration::{
     OrchAskOutcome, OrchAskParams, OrchCaller, OrchDoneParams, OrchGateAction, OrchGateParams,
     OrchNoteParams, OrchPlanOutcome, OrchPlanParams, OrchPlanTaskOutcome, OrchReplyParams,
@@ -27,6 +30,9 @@ use windagent_agent::orchestration::{
     OrchWorkerCaller, OrchWorkerDoneOutcome, OrchestrationService, OrchestrationWorkerContext,
     OrchestrationWorkerService,
 };
+use windagent_agent::prompt::{SYSTEM_PROMPT, workspace_instructions};
+use windagent_agent::tools::ToolRegistry;
+use windagent_agent::worker_kind::WorkerKind;
 use windagent_protocol::v3::{
     ErrorCode, ModelId, ModelRef, OrchDispatch, OrchDispatchId, OrchGate, OrchGateId,
     OrchIsolation, OrchMessage, OrchMessageId, OrchMessageKind, OrchRun, OrchRunId, OrchTask,
@@ -331,6 +337,19 @@ fn worker_spec_from_params(agent: &str, params: &OrchStartParams) -> Result<Work
         Some(raw) => Some(parse_model_ref(raw)?),
         None => None,
     };
+    let kind = match params.kind.as_deref().map(str::trim) {
+        None | Some("") => None,
+        Some(_) if agent != "internal" => {
+            return Err(format!(
+                "invalid_params: kind chỉ dùng cho worker internal, không dùng cho {agent}"
+            ));
+        }
+        Some(raw) => {
+            let kind =
+                WorkerKind::parse(raw).map_err(|error| format!("invalid_params: {error}"))?;
+            Some(kind.spec().name.to_string())
+        }
+    };
     Ok(WorkerSpec {
         agent: agent.to_string(),
         model_ref,
@@ -340,6 +359,7 @@ fn worker_spec_from_params(agent: &str, params: &OrchStartParams) -> Result<Work
             .map(str::trim)
             .filter(|effort| !effort.is_empty())
             .map(str::to_string),
+        kind,
         isolation: params.isolation,
         worktree_id: params
             .worktree_id
@@ -348,6 +368,102 @@ fn worker_spec_from_params(agent: &str, params: &OrchStartParams) -> Result<Work
             .filter(|worktree| !worktree.is_empty())
             .map(str::to_string),
     })
+}
+
+/// Room a fresh typed worker needs below the compaction threshold to do
+/// anything at all. Its first prompt can never be compacted.
+const BRIEF_WORK_MARGIN: u64 = 16_000;
+/// Environment instructions and skill catalog, on top of the system prompt.
+const PROMPT_EXTRA_BYTES: u64 = 3_000;
+/// Worker preamble around the task spec.
+const PREAMBLE_BYTES: u64 = 2_500;
+
+/// Rejects a brief that would leave a typed worker no room to work.
+fn check_brief(
+    kind: WorkerKind,
+    window: u64,
+    catalog_max_output: Option<u64>,
+    tool_bytes: u64,
+    instruction_bytes: u64,
+    spec_bytes: u64,
+) -> Result<(), String> {
+    let output = output_reserve(kind.spec().max_output_tokens, catalog_max_output, window);
+    let compact = match output {
+        Some(output) => Thresholds::for_output(window, output, None, None, None).compact,
+        None => window * 85 / 100,
+    };
+    // Small local windows keep a quarter for work instead of a fixed margin.
+    let limit = compact - BRIEF_WORK_MARGIN.min(compact / 4);
+    let brief = estimate_tokens_with(spec_bytes + PREAMBLE_BYTES, true);
+    let fixed = estimate_tokens_with(
+        SYSTEM_PROMPT.len() as u64 + PROMPT_EXTRA_BYTES + tool_bytes + instruction_bytes,
+        true,
+    );
+    if fixed + brief <= limit {
+        return Ok(());
+    }
+    Err(format!(
+        "invalid_params: brief quá dài cho worker {}: khoảng {brief} token, cộng {fixed} token \
+         phần cố định, vượt giới hạn {limit} token (cửa sổ {window}). Hãy chia nhỏ việc, hoặc ghi \
+         phần dài ra tệp trong workspace rồi chỉ giao đường dẫn.",
+        kind.spec().name
+    ))
+}
+
+fn tool_spec_bytes(registry: &ToolRegistry) -> u64 {
+    registry
+        .specs()
+        .iter()
+        .map(|spec| {
+            (spec.name.len() + spec.description.len() + spec.parameters.to_string().len()) as u64
+        })
+        .sum()
+}
+
+/// Applies [`check_brief`] for the model and workspace the worker will get.
+fn check_brief_for_dispatch(
+    state: &Arc<HostState>,
+    session_id: &SessionId,
+    params: &OrchStartParams,
+) -> Result<(), String> {
+    let Some(Ok(kind)) = params.kind.as_deref().map(WorkerKind::parse) else {
+        return Ok(()); // no kind, or `worker_spec_from_params` rejects it
+    };
+    let Some(actor) = state.session(session_id) else {
+        return Ok(());
+    };
+    let Some(task) = state
+        .scheduler
+        .store()
+        .get_orch_task(&OrchTaskId::from(params.task_id.clone()))
+        .map_err(store_error)?
+    else {
+        return Ok(()); // the dispatch itself reports `not_found`
+    };
+    let model = match params.model_ref.as_deref() {
+        Some(raw) => parse_model_ref(raw)?,
+        None => actor
+            .session
+            .model_ref()
+            .map_err(|error| format!("internal: {error}"))?,
+    };
+    let instructions =
+        workspace_instructions(actor.session.workspace()).map_or(0, |text| text.len() as u64);
+    let mut registry = worker_registry(
+        1,
+        state
+            .settings_snapshot()
+            .effective_orchestration_max_depth(),
+    );
+    kind.apply(&mut registry);
+    check_brief(
+        kind,
+        context_window_of(state, &model),
+        catalog_entry(state, &model).and_then(|entry| entry.max_output_tokens),
+        tool_spec_bytes(&registry),
+        instructions,
+        task.spec.len() as u64,
+    )
 }
 
 /// `orch_start` core: creates a `pending` dispatch + `starting` worker for a
@@ -836,6 +952,7 @@ impl OrchestrationService for HostOrchestrationService {
             }
             let max_depth = settings.effective_orchestration_max_depth();
             let now = now_safe();
+            check_brief_for_dispatch(&state, &caller.session_id, &params)?;
             let caller_worker = state
                 .session(&caller.session_id)
                 .and_then(|actor| actor.session.worker_context().ok().flatten());
@@ -1111,12 +1228,36 @@ mod tests {
         .unwrap()
     }
 
+    #[test]
+    fn a_brief_that_leaves_no_room_to_work_is_refused() {
+        let check = |window, max_output, instructions, spec| {
+            check_brief(
+                WorkerKind::Docs,
+                window,
+                max_output,
+                17_000,
+                instructions,
+                spec,
+            )
+        };
+        assert_eq!(check(262_144, None, 32_000, 40_000), Ok(()));
+        // Small local models (small output limit) still accept a short brief.
+        assert_eq!(check(32_768, Some(4_096), 0, 2_000), Ok(()));
+        let long = check(131_072, None, 0, 600_000).unwrap_err();
+        assert!(long.starts_with("invalid_params:"), "{long}");
+        assert!(
+            long.contains("token") && long.contains("đường dẫn"),
+            "{long}"
+        );
+    }
+
     fn start_params(task_id: &str) -> OrchStartParams {
         OrchStartParams {
             task_id: task_id.to_string(),
             agent: "internal".to_string(),
             model_ref: None,
             effort: None,
+            kind: None,
             isolation: OrchIsolation::Shared,
             worktree_id: None,
         }
@@ -1360,6 +1501,30 @@ mod tests {
         .unwrap_err();
         assert!(bad_model.starts_with("invalid_params:"), "{bad_model}");
 
+        for (agent, kind) in [
+            ("internal", "Docs"),
+            ("internal", "admin"),
+            ("codex", "docs"),
+        ] {
+            let refused = start_in_store(
+                &store,
+                &owner,
+                OrchStartParams {
+                    agent: agent.to_string(),
+                    kind: Some(kind.to_string()),
+                    isolation: OrchIsolation::Worktree,
+                    ..start_params(&ready_id)
+                },
+                SafeU64::new(1_120),
+                2,
+            )
+            .unwrap_err();
+            assert!(
+                refused.starts_with("invalid_params:"),
+                "{agent}/{kind}: {refused}"
+            );
+        }
+
         // External agents (PH13) require isolation=worktree; unknown agents
         // are rejected by name.
         let external_shared = start_in_store(
@@ -1400,6 +1565,7 @@ mod tests {
                 agent: "internal".to_string(),
                 model_ref: Some("openai/gpt-5".to_string()),
                 effort: Some("high".to_string()),
+                kind: Some(" docs ".to_string()),
                 isolation: OrchIsolation::Worktree,
                 worktree_id: Some("wt-1".to_string()),
                 ..start_params(&ready_id)
@@ -1417,6 +1583,7 @@ mod tests {
         assert_eq!(dispatch.state, OrchDispatchState::Pending);
         assert_eq!(dispatch.worker.state, OrchWorkerState::Starting);
         assert_eq!(dispatch.worker.agent, "internal");
+        assert_eq!(dispatch.worker.kind.as_deref(), Some("docs"));
         assert_eq!(
             dispatch.worker.model_ref,
             Some(ModelRef {

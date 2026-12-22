@@ -28,6 +28,7 @@ use windagent_agent::orchestration::{
     OrchAskOutcome, OrchAskParams, OrchDoneParams, OrchNoteParams, OrchWorkerCaller,
     OrchWorkerDoneOutcome, OrchestrationWorkerContext, OrchestrationWorkerService,
 };
+use windagent_agent::worker_kind::WorkerKind;
 use windagent_agent::{BackgroundOptions, ModelCallOptions, ToolRegistry};
 use windagent_gateway::ReasoningEffort;
 use windagent_protocol::v3::{
@@ -3050,25 +3051,43 @@ async fn run_worker_inner(
         .session
         .set_orchestration_service(service)
         .map_err(|error| format!("orchestration service bind failed: {error}"))?;
+    // Kind was validated at dispatch time; a stored value this build does not
+    // know fails the launch instead of silently widening the tool set.
+    let kind = dispatch
+        .worker
+        .kind
+        .as_deref()
+        .map(WorkerKind::parse)
+        .transpose()?;
+    let mut registry = worker_registry(depth, max_depth);
+    if let Some(kind) = kind {
+        kind.apply(&mut registry);
+    }
     actor
         .session
-        .set_tools(worker_registry(depth, max_depth))
+        .set_tools(registry)
         .map_err(|error| format!("worker tools bind failed: {error}"))?;
-    if let Some(effort) = dispatch.worker.effort.as_deref() {
-        match reasoning_effort_from(effort) {
-            Some(reasoning_effort) => actor.session.set_model_call_options(ModelCallOptions {
-                reasoning_effort: Some(reasoning_effort),
-                ..ModelCallOptions::default()
-            }),
-            None => state.log.log(
+    let reasoning_effort = dispatch.worker.effort.as_deref().and_then(|effort| {
+        let parsed = reasoning_effort_from(effort);
+        if parsed.is_none() {
+            state.log.log(
                 "worker_effort_ignored",
                 json!({
                     "level": "warn",
                     "dispatch_id": dispatch.id.as_str(),
                     "effort": effort,
                 }),
-            ),
+            );
         }
+        parsed
+    });
+    let max_output_tokens = kind.map(|kind| kind.spec().max_output_tokens);
+    if reasoning_effort.is_some() || max_output_tokens.is_some() {
+        actor.session.set_model_call_options(ModelCallOptions {
+            reasoning_effort,
+            max_output_tokens,
+            ..ModelCallOptions::default()
+        });
     }
     if let Ok(rules) = coordinator.session.rules()
         && let Ok(mut child_rules) = actor.session.rules()
@@ -3748,6 +3767,7 @@ mod tests {
             agent: "internal".to_string(),
             model_ref: None,
             effort: None,
+            kind: None,
             isolation,
             worktree_id: None,
         }
@@ -4283,6 +4303,7 @@ mod tests {
             agent: "internal".to_string(),
             model_ref: None,
             effort: None,
+            kind: None,
             isolation: OrchIsolation::Shared,
             worktree_id: None,
         };

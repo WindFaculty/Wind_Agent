@@ -317,6 +317,7 @@
             <ul>
               <li>Worker nội bộ hiện chỉ nhận <code>effort</code>. Trần đầu ra theo loại việc do FW4 đặt.</li>
               <li>Prompt đầu tiên quá lớn không nén được, nên FW4 phải kiểm độ dài brief trước khi tạo worker.</li>
+              <li>Script đi kèm skill chạy qua tool <code>skill_script</code> (chỉ loại <code>docs</code>, <code>media</code>): chỉ script nhúng trong binary, không qua shell, cùng sandbox, audit và luật deny với <code>run_command</code>, đường dẫn bị giới hạn trong workspace.</li>
               <li>Request tóm tắt tính theo cửa sổ của model chính, chưa xét <code>summary_model</code> có cửa sổ nhỏ hơn.</li>
             </ul>
           </section>

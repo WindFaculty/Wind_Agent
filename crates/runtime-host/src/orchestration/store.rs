@@ -83,6 +83,7 @@ CREATE TABLE IF NOT EXISTS orch_workers (
     agent TEXT NOT NULL,
     model_ref TEXT,
     effort TEXT,
+    kind TEXT,
     isolation TEXT NOT NULL CHECK (isolation IN ('shared', 'worktree')),
     worktree_id TEXT,
     session_id TEXT,
@@ -424,6 +425,12 @@ fn ensure_orch_columns(conn: &Connection) -> StoreResult<()> {
             conn.execute(&format!("ALTER TABLE orch_tasks ADD COLUMN {ddl}"), [])?;
         }
     }
+    let has_kind = conn
+        .prepare("SELECT 1 FROM pragma_table_info('orch_workers') WHERE name='kind'")?
+        .exists([])?;
+    if !has_kind {
+        conn.execute("ALTER TABLE orch_workers ADD COLUMN kind TEXT", [])?;
+    }
     Ok(())
 }
 
@@ -432,7 +439,7 @@ const TASK_COLUMNS: &str = "id, run_id, parent_id, kind, title, spec, deps_json,
     note, attempt, created_ms, updated_ms";
 const DISPATCH_SELECT: &str = "SELECT d.id, d.run_id, d.task_id, d.retry_of, d.state, \
     d.depth, d.outcome, d.summary, d.files_modified, d.changeset_id, d.created_ms, \
-    d.updated_ms, w.agent, w.model_ref, w.effort, w.isolation, w.worktree_id, \
+    d.updated_ms, w.agent, w.model_ref, w.effort, w.kind, w.isolation, w.worktree_id, \
     w.session_id, w.state AS worker_state, w.last_error \
     FROM orch_dispatches d JOIN orch_workers w ON w.dispatch_id = d.id";
 const MESSAGE_COLUMNS: &str = "id, run_id, dispatch_id, kind, from_agent, to_target, \
@@ -548,6 +555,7 @@ fn worker_from_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<OrchWorker> {
             None => None,
         },
         effort: row.get("effort")?,
+        kind: row.get("kind")?,
         isolation: parse_bare(&row.get::<_, String>("isolation")?)?,
         worktree_id: row.get("worktree_id")?,
         session_id: row
@@ -750,7 +758,7 @@ pub(crate) fn fetch_orch_worker(
     dispatch_id: &OrchDispatchId,
 ) -> StoreResult<Option<OrchWorker>> {
     let mut stmt = conn.prepare(
-        "SELECT agent, model_ref, effort, isolation, worktree_id, session_id, \
+        "SELECT agent, model_ref, effort, kind, isolation, worktree_id, session_id, \
          state AS worker_state, last_error FROM orch_workers WHERE dispatch_id=?1",
     )?;
     stmt.query_row(params![dispatch_id.as_str()], worker_from_row)
@@ -789,8 +797,8 @@ pub(crate) fn insert_orch_dispatch_row(
     let worker = &dispatch.worker;
     conn.execute(
         "INSERT INTO orch_workers (dispatch_id, run_id, agent, model_ref, effort, \
-         isolation, worktree_id, session_id, state, last_error) \
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)",
+         isolation, worktree_id, session_id, state, last_error, kind) \
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)",
         params![
             dispatch.id.as_str(),
             dispatch.run_id.as_str(),
@@ -802,6 +810,7 @@ pub(crate) fn insert_orch_dispatch_row(
             worker.session_id.as_ref().map(SessionId::as_str),
             bare(&worker.state),
             worker.last_error.as_deref(),
+            worker.kind.as_deref(),
         ],
     )?;
     Ok(())
@@ -2026,6 +2035,7 @@ mod tests {
             agent: "acp:opencode".to_string(),
             model_ref: Some(model()),
             effort: Some("high".to_string()),
+            kind: None,
             isolation: OrchIsolation::Worktree,
             worktree_id: Some("wt-1".to_string()),
             session_id: Some(SessionId::from("sess-worker")),
@@ -2212,6 +2222,32 @@ mod tests {
         // PH20 trigger tables, orch_attention_items and PH22 company mapping
         // tables.
         assert_eq!(table_names(&reopened).len(), 19);
+    }
+
+    #[test]
+    fn a_workers_table_without_kind_gains_the_column() {
+        let dir = tempdir().unwrap();
+        let path = dir.path().join("scheduler.sqlite");
+        let store = SchedulerStore::open(&path).unwrap();
+        store
+            .with_conn(|conn| {
+                conn.execute_batch(
+                    "PRAGMA foreign_keys=OFF;
+                     ALTER TABLE orch_workers DROP COLUMN kind;
+                     INSERT INTO orch_workers (dispatch_id, run_id, agent, isolation, state)
+                     VALUES ('disp_old','run_old','internal','shared','starting');",
+                )?;
+                Ok(())
+            })
+            .unwrap();
+        drop(store);
+
+        let reopened = SchedulerStore::open(&path).unwrap();
+        let worker = reopened
+            .with_conn(|conn| fetch_orch_worker(conn, &OrchDispatchId::from("disp_old")))
+            .unwrap()
+            .expect("old worker row");
+        assert_eq!(worker.kind, None);
     }
 
     #[test]
@@ -2477,6 +2513,7 @@ mod tests {
                 agent: "internal".to_string(),
                 model_ref: None,
                 effort: None,
+                kind: None,
                 isolation: OrchIsolation::Shared,
                 worktree_id: None,
                 session_id: None,

@@ -22,6 +22,7 @@ pub mod repo_map;
 pub mod request_review;
 pub mod scratchpad;
 pub mod search_symbol;
+pub mod skill_script;
 mod spawn_agent;
 pub mod spec;
 pub mod submit;
@@ -525,9 +526,18 @@ pub struct ToolRegistry {
     /// như cũ); phiên đích danh đặt qua [`Self::set_profile`] hoặc
     /// [`Self::filtered`].
     profile: ToolProfile,
+    /// Bộ lọc cuối theo loại worker (FW4): tên ngoài danh sách không đăng ký
+    /// được nữa.
+    only: Option<Vec<&'static str>>,
 }
 
 impl ToolRegistry {
+    /// Giữ lại đúng các công cụ trong `names`, kể cả với công cụ đăng ký sau.
+    pub fn restrict_to(&mut self, names: Vec<&'static str>) {
+        self.retain_only(&names);
+        self.only = Some(names);
+    }
+
     /// Builds the M1/M2 tool registry.
     ///
     /// Reads [`DISABLE_WEB_TOOLS_ENV`] once when built: when set to any value
@@ -540,6 +550,7 @@ impl ToolRegistry {
             tools: BTreeMap::new(),
             web_tools_disabled: true,
             profile: ToolProfile::None,
+            only: None,
         }
     }
 
@@ -549,6 +560,7 @@ impl ToolRegistry {
             tools: BTreeMap::new(),
             web_tools_disabled,
             profile: ToolProfile::from_env().unwrap_or_default(),
+            only: None,
         };
         registry.register(Arc::new(file_tools::ReadFile));
         registry.register(Arc::new(file_tools::ReadMany));
@@ -701,6 +713,11 @@ impl ToolRegistry {
     }
 
     pub fn register(&mut self, tool: Arc<dyn Tool>) {
+        if let Some(only) = &self.only
+            && !only.contains(&tool.manifest().name.as_str())
+        {
+            return;
+        }
         self.tools.insert(tool.manifest().name.clone(), tool);
     }
 

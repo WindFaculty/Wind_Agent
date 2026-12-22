@@ -772,6 +772,7 @@ fn seed_pending_dispatch(
                 model_id: windagent_protocol::v3::ModelId::from("mock-worker"),
             }),
             effort: None,
+            kind: None,
             isolation: OrchIsolation::Shared,
             worktree_id: None,
             session_id: None,

@@ -11,12 +11,13 @@ exist, and it is created only after the result has been re-read and checked.
 from __future__ import annotations
 
 import argparse
+import contextlib
 import json
 import os
 import posixpath
 import re
+import shutil
 import sys
-import tempfile
 import zipfile
 from pathlib import Path
 from xml.parsers import expat
@@ -37,6 +38,23 @@ CELL = re.compile(r"^([A-Z]{1,3})([1-9]\d{0,6})$")
 
 class DocError(Exception):
     pass
+
+
+ROOT: str | None = None  # set by --root: nothing outside it is read or written
+
+
+def confine(path) -> None:
+    """Refuse a path that leaves ROOT once symlinks and junctions are followed."""
+    if ROOT is None:
+        return
+    real = os.path.normcase(os.path.realpath(path))
+    if real != ROOT and not real.startswith(ROOT.rstrip(os.sep) + os.sep):
+        raise DocError(f"Đường dẫn nằm ngoài workspace: {path}")
+
+
+def set_root(root) -> None:
+    global ROOT
+    ROOT = None if root is None else os.path.normcase(os.path.realpath(root))
 
 
 # ---------------------------------------------------------------- package and XML
@@ -483,6 +501,11 @@ def pdf_units(path: Path) -> dict[str, str]:
     return {f"page#{i + 1}": page.extract_text() or "" for i, page in enumerate(reader.pages)}
 
 
+def appended(name: str) -> Path:
+    confine(name)
+    return Path(name)
+
+
 def edit_pdf(source: Path, ops: list, target: Path) -> list[str]:
     """Join, split, rotate. Text inside a page is never rewritten."""
     pypdf, reader = pdf_reader(source)
@@ -507,7 +530,7 @@ def edit_pdf(source: Path, ops: list, target: Path) -> list[str]:
                 del writer.pages[n - 1]
                 del pages[n - 1]
         elif kind == "append":
-            _, other = pdf_reader(Path(op["file"]))
+            _, other = pdf_reader(appended(op["file"]))
             writer.append(other)
             pages += [p.extract_text() or "" for p in other.pages]
         else:
@@ -522,6 +545,18 @@ def edit_pdf(source: Path, ops: list, target: Path) -> list[str]:
 
 
 # ---------------------------------------------------------------- commands
+
+@contextlib.contextmanager
+def work_dir(parent):
+    """A scratch directory that inherits the parent's permissions. tempfile's 0o700 directories
+    (Python 3.12.4+ on Windows) cannot be written from WindAgent's restricted sandbox."""
+    path = Path(parent) / f".work-{os.urandom(6).hex()}"
+    path.mkdir()
+    try:
+        yield path
+    finally:
+        shutil.rmtree(path, ignore_errors=True)
+
 
 def units_of(path: Path) -> dict[str, str]:
     suffix = path.suffix.lower()
@@ -540,7 +575,7 @@ def edit(source: Path, ops: list, target: Path) -> list[str]:
     if not ops:
         raise DocError("Không có thao tác nào.")
     units_of(source)  # rejects unsupported or broken input before anything is written
-    with tempfile.TemporaryDirectory(dir=target.parent or ".") as tmp:
+    with work_dir(target.parent) as tmp:
         staged = Path(tmp) / ("out" + target.suffix)
         done = (edit_pdf if source.suffix.lower() == ".pdf" else edit_ooxml)(source, ops, staged)
         os.rename(staged, target)  # fails rather than overwrites if the target appeared meanwhile
@@ -548,7 +583,8 @@ def edit(source: Path, ops: list, target: Path) -> list[str]:
 
 
 def main(argv: list[str] | None = None) -> int:
-    ap = argparse.ArgumentParser()
+    ap = argparse.ArgumentParser(allow_abbrev=False)
+    ap.add_argument("--root", help="refuse any path outside this directory")
     sub = ap.add_subparsers(dest="command", required=True)
     p = sub.add_parser("inspect")
     p.add_argument("file", type=Path)
@@ -561,6 +597,8 @@ def main(argv: list[str] | None = None) -> int:
     a = ap.parse_args(argv)
     sys.stdout.reconfigure(encoding="utf-8")
     try:
+        set_root(a.root)
+        confine(a.file)
         if a.command == "inspect":
             units = [(k, v) for k, v in units_of(a.file).items()
                      if v and (not a.match or a.match in k or a.match in v)]
@@ -569,6 +607,8 @@ def main(argv: list[str] | None = None) -> int:
             if len(units) > a.limit:
                 print(json.dumps({"truncated": len(units) - a.limit}))
         else:
+            confine(a.ops)
+            confine(a.out)
             ops = json.loads(a.ops.read_text(encoding="utf-8-sig"))
             done = edit(a.file, ops, a.out)
             print(json.dumps({"ok": True, "out": str(a.out), "changed": done}, ensure_ascii=False))

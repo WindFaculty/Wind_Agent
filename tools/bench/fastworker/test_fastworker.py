@@ -3,6 +3,7 @@
   python -I tools/bench/fastworker/test_fastworker.py
 """
 import base64
+import argparse
 import contextlib
 import io
 import json
@@ -242,6 +243,78 @@ class AgentArm(unittest.TestCase):
             agent.pin_config("v1", {"data": "dev", "digest": "a"})
             with self.assertRaises(SystemExit):
                 agent.pin_config("v1", {"data": "dev", "digest": "b"})
+
+
+class CodeWorker(BaseHTTPRequestHandler):
+    """Fake model for the worker: run one Bash command (again if it was stopped), then finish."""
+    seen: list = []
+    COMMAND = "echo 'print(1)' > solution.py"
+
+    def log_message(self, *args):
+        pass
+
+    def do_POST(self):
+        request = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+        names = {t["function"]["name"] for t in request.get("tools") or []}
+        results = [str(m.get("content")) for m in request["messages"] if m.get("role") == "tool"]
+        type(self).seen.append(names)
+        done = any(m.get("tool_calls") and m["tool_calls"][0]["function"]["name"] == "orch_done"
+                   for m in request["messages"])
+        if done or not names:
+            delta, reason = {"content": "xong"}, "stop"
+        else:
+            if any("exit code: 0" in r for r in results):
+                name, args = "orch_done", {"outcome": "succeeded", "summary": "Đã viết solution.py. Đúng. Hết."}
+            else:
+                name, args = "run_command", {"command": self.COMMAND, "shell": "bash"}
+            delta = {"tool_calls": [{"index": 0, "id": f"c{len(type(self).seen)}", "type": "function",
+                                     "function": {"name": name, "arguments": json.dumps(args)}}]}
+            reason = "tool_calls"
+        self.send_response(200)
+        self.send_header("Content-Type", "text/event-stream")
+        self.send_header("Connection", "close")
+        self.end_headers()
+        for chunk in ({"choices": [{"index": 0, "delta": delta, "finish_reason": None}]},
+                      {"choices": [{"index": 0, "delta": {}, "finish_reason": reason}]}):
+            self.wfile.write(f"data: {json.dumps(chunk)}\n\n".encode())
+        self.wfile.write(b"data: [DONE]\n\n")
+
+
+class WorkerArm(unittest.TestCase):
+    def test_coordinator_script(self):
+        coordinator = {"kind": "code", "spec": "S"}
+        name, args = proxy.scripted_call([], coordinator)
+        self.assertEqual((name, args["tasks"][0]["spec"]), ("orch_plan", "S"))
+        planned = [{"role": "assistant", "tool_calls": [{"function": {"name": "orch_plan"}}]},
+                   {"role": "tool", "content": '{"run_id":"r","tasks":[{"id":"task_9","key":"t1"}]}'}]
+        name, args = proxy.scripted_call(planned, coordinator)
+        self.assertEqual((name, args["task_id"], args["kind"]), ("orch_start", "task_9", "code"))
+        started = planned + [{"role": "assistant", "tool_calls": [{"function": {"name": "orch_start"}}]}]
+        self.assertIsNone(proxy.scripted_call(started, coordinator))
+        self.assertEqual(agent.worker_task("lcb-dev", "p"), {"kind": "code", "spec": "p"})
+        self.assertIn("answer.md", agent.worker_task("ifb", "p")["spec"])
+
+    @unittest.skipUnless(os.environ.get("FW_TEST_BINARY"), "FW_TEST_BINARY not set")
+    def test_code_worker_runs_bash_to_the_end_through_the_real_host(self):
+        server = ThreadingHTTPServer(("127.0.0.1", 0), CodeWorker)
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        self.addCleanup(server.server_close)
+        self.addCleanup(server.shutdown)
+        upstream = f"http://127.0.0.1:{server.server_address[1]}/api/v1"
+        CodeWorker.seen = []
+        with tempfile.TemporaryDirectory() as tmp, mock.patch.dict(os.environ, {"FW_HOME": tmp}):
+            args = argparse.Namespace(branch="w", data="dev", worker=True, timeout=120)
+            runner = agent.AgentRunner(args, "k", Path(os.environ["FW_TEST_BINARY"]), upstream)
+            result = runner.one("lcb-dev", "p1", row())
+            log = (Path(tmp) / "runs" / "w" / "lcb-dev" / "p1.out" / "runner.log").read_text(encoding="utf-8")
+        context = f"{result}\n{log[-3000:]}"
+        self.assertEqual((result["status"], result.get("dispatch_state")), ("done", "completed"), context)
+        self.assertEqual((result["approvals"], result["permissions_denied"]), (1, []), context)
+        self.assertGreaterEqual(result["resumed_turns"], 1, context)
+        self.assertIn("print(1)", result["code"], context)
+        # Only worker requests reach the model: the coordinator is scripted by the proxy.
+        self.assertEqual(result["calls"], len(CodeWorker.seen), context)
+        self.assertFalse(any("orch_plan" in names for names in CodeWorker.seen))
 
 
 if __name__ == "__main__":

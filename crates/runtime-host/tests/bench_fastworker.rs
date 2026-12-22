@@ -3,7 +3,13 @@
 //! ever talks to the loopback URL in `FWB_BASE` and holds no provider key.
 //!
 //! Env: FWB_WS (workspace), FWB_PROMPT_FILE, FWB_OUT (output dir), FWB_BASE (base URL of the
-//! OpenAI-chat endpoint), FWB_TIMEOUT_SECS.
+//! OpenAI-chat endpoint), FWB_TIMEOUT_SECS, FWB_WORKER (set: run the task through a real
+//! orchestration worker).
+//!
+//! Worker mode: the session is an Orchestrate coordinator whose turns the proxy scripts
+//! (`orch_plan`, then `orch_start` with a kind); the worker is the real one. Its approval
+//! requests are answered here through `approvals/decide`, that is by this harness standing in
+//! for the user, not by the coordinator.
 
 mod common;
 
@@ -17,10 +23,6 @@ const PROVIDER: &str = "fwbench";
 const MODEL: &str = "recursive/flint-v1.1:free";
 const CONTEXT_WINDOW: u64 = 262_144;
 const MAX_OUTPUT_TOKENS: u64 = 32_768;
-
-/// Per-session model call options. FW1 adds `set_model_call_options`; once it is merged, send
-/// `max_output_tokens = MAX_OUTPUT_TOKENS` and no tool cap from here.
-fn apply_call_options(_host: &mut HostProcess, _session_id: &str) {}
 
 fn write_catalog(profile: &ProfileFixture, base_url: &str) {
     let catalog = json!({
@@ -50,6 +52,70 @@ fn allowed(update: &Value) -> bool {
     )
 }
 
+/// What the harness saw while a worker ran.
+#[derive(Default)]
+struct WorkerRun {
+    state: String,
+    session_id: String,
+    allowed: u32,
+    denied: Vec<Value>,
+}
+
+/// Answers the worker's approvals with the allow list until its dispatch settles.
+fn drive_worker(host: &mut HostProcess, coordinator: &str, deadline: Instant) -> WorkerRun {
+    let mut run = WorkerRun {
+        state: "timeout".to_string(),
+        ..WorkerRun::default()
+    };
+    let left = deadline.saturating_duration_since(Instant::now());
+    host.wait_for_session_update(coordinator, left, |update| update["type"] == "turn_completed");
+    let runs = host.request("orch/run.list", json!({}));
+    let Some(run_id) = runs["result"]["runs"][0]["id"].as_str().map(str::to_string) else {
+        run.state = "not_started".to_string();
+        return run;
+    };
+    while Instant::now() < deadline {
+        let listed = host.request("approvals/list", json!({}));
+        for entry in listed["result"]["approvals"].as_array().into_iter().flatten() {
+            let allow = allowed(entry);
+            let decided = host.request(
+                "approvals/decide",
+                json!({
+                    "run_id": entry["run_id"],
+                    "action_key": entry["action_key"],
+                    "dispatch_id": entry["dispatch_id"],
+                    "decision": if allow { "allow" } else { "deny" },
+                }),
+            );
+            if decided.get("error").is_some() {
+                continue;
+            }
+            if allow {
+                run.allowed += 1;
+            } else {
+                run.denied.push(entry["details"].clone());
+            }
+        }
+        let detail = host.request("orch/run.get", json!({ "run_id": run_id }));
+        let dispatch = &detail["result"]["dispatches"][0];
+        if let Some(session) = dispatch["worker"]["session_id"].as_str() {
+            run.session_id = session.to_string();
+        }
+        match dispatch["state"].as_str() {
+            None => {
+                run.state = "not_started".to_string();
+                break;
+            }
+            Some("pending" | "dispatched") => std::thread::sleep(Duration::from_millis(100)),
+            Some(settled) => {
+                run.state = settled.to_string();
+                break;
+            }
+        }
+    }
+    run
+}
+
 /// Text of the last assistant message of the turn.
 fn final_answer(updates: &[Value]) -> String {
     let mut item = None;
@@ -68,7 +134,14 @@ fn final_answer(updates: &[Value]) -> String {
     text
 }
 
-fn run_task(base_url: &str, workspace: &Path, prompt: &str, timeout: u64, out: &Path) -> Value {
+fn run_task(
+    base_url: &str,
+    workspace: &Path,
+    prompt: &str,
+    timeout: u64,
+    out: &Path,
+    worker: bool,
+) -> Value {
     let profile = ProfileFixture::new();
     write_catalog(&profile, base_url);
     // In-memory credentials: the host cannot reach any paid or unrelated provider. The test
@@ -80,17 +153,45 @@ fn run_task(base_url: &str, workspace: &Path, prompt: &str, timeout: u64, out: &
     );
     host.initialize();
     let workspace_id = host.open_workspace(workspace);
-    let session_id = host.new_session_with(
-        &workspace_id,
-        json!({ "provider_id": PROVIDER, "model_id": MODEL }),
-    );
-    apply_call_options(&mut host, &session_id);
+    let model = json!({ "provider_id": PROVIDER, "model_id": MODEL });
+    let session_id = if worker {
+        let mut settings = host.request("settings/get", json!({}))["result"]["settings"].clone();
+        settings["orchestration"] = json!({ "enabled": true, "min_free_disk_gb": 0 });
+        let saved = host.request("settings/update", json!({ "settings": settings }));
+        assert!(saved.get("error").is_none(), "{saved}");
+        let created = host.request(
+            "session/new",
+            json!({
+                "workspace_id": workspace_id,
+                "model_ref": model,
+                "mode": "orchestrate",
+                "execution": "host"
+            }),
+        );
+        created["result"]["session_id"]
+            .as_str()
+            .unwrap_or_else(|| panic!("coordinator: {created}"))
+            .to_string()
+    } else {
+        host.new_session_with(&workspace_id, model)
+    };
     let started = Instant::now();
     let turn_id = host.prompt(&session_id, prompt);
     let deadline = started + Duration::from_secs(timeout);
     let mut turn = json!({ "state": "timeout" });
     let (mut permissions, mut denied) = (0u32, Vec::new());
-    while Instant::now() < deadline {
+    let mut answer_session = session_id.clone();
+    let mut dispatch_state = Value::Null;
+    if worker {
+        let run = drive_worker(&mut host, &session_id, deadline);
+        dispatch_state = json!(run.state);
+        // `completed` and `failed` are both the worker's own result; the rest is not.
+        if matches!(run.state.as_str(), "completed" | "failed" | "circuit_broken") {
+            turn = json!({ "state": "completed" });
+        }
+        (permissions, denied, answer_session) = (run.allowed, run.denied, run.session_id);
+    }
+    while !worker && Instant::now() < deadline {
         let left = deadline.saturating_duration_since(Instant::now());
         let Some(message) = host.wait_for_session_update(&session_id, left, |update| {
             update["type"] == "permission_requested" || update["type"] == "turn_completed"
@@ -124,7 +225,12 @@ fn run_task(base_url: &str, workspace: &Path, prompt: &str, timeout: u64, out: &
     if turn["state"] == "timeout" {
         let _ = host.request("session/cancel", json!({ "session_id": session_id }));
     }
-    let answer = final_answer(&host.session_updates(&session_id));
+    let updates = host.session_updates(&answer_session);
+    let answer = final_answer(&updates);
+    let turns = updates
+        .iter()
+        .filter(|params| params["update"]["type"] == "turn_completed")
+        .count();
     let _ = host.shutdown_with_timeout(Duration::from_secs(20));
 
     std::fs::create_dir_all(out.join("sessions")).expect("out dir");
@@ -142,6 +248,8 @@ fn run_task(base_url: &str, workspace: &Path, prompt: &str, timeout: u64, out: &
         "elapsed_secs": elapsed,
         "permissions_allowed": permissions,
         "permissions_denied": denied,
+        "dispatch_state": dispatch_state,
+        "turns": turns,
     });
     std::fs::write(
         out.join("windagent.json"),
@@ -179,6 +287,7 @@ fn fastworker_one_task() {
         &prompt,
         timeout,
         Path::new(&var("FWB_OUT")),
+        std::env::var_os("FWB_WORKER").is_some(),
     );
 }
 
@@ -199,6 +308,7 @@ fn runner_collects_solution_and_answer_from_a_mock_model() {
         "Solve PROBLEM.md in solution.py.",
         120,
         out.path(),
+        false,
     );
     assert_eq!(result["turn"]["state"], "completed", "{result}");
     assert_eq!(result["answer"], "Đã viết solution.py.");

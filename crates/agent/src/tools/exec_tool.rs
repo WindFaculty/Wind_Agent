@@ -247,214 +247,242 @@ impl Tool for RunCommand {
                 }
             }
 
-            let (progress_tx, mut progress_rx) =
-                tokio::sync::mpsc::unbounded_channel::<OutputPreview>();
-            let session = ctx.session.clone();
-            let turn_id = ctx.turn_id.clone();
-            let tool_call_id = ctx.tool_call_id.clone();
-            let emitter = tokio::spawn(async move {
-                while let Some(preview) = progress_rx.recv().await {
-                    let update = windagent_protocol::v3::SessionUpdate::ToolCallUpdate {
-                        tool_call_id: tool_call_id.clone(),
-                        status: ToolStatus::Running,
-                        output_preview: Some(preview.tail),
-                        content_ref: None,
-                        citations: None,
-                    };
-                    let _ = session.emit_internal(update, Some(&turn_id)).await;
-                }
-            });
+            run_and_report(ctx, spec, command_line, cwd_display).await
+        })
+    }
+}
 
-            let objects = ctx.workspace.objects().clone();
-            let sink = CasSink { objects };
-            let _run_guard = ctx.workspace.enter_command_run();
-            let result = exec::run_command(spec, Some(&sink), ctx.cancel.clone(), move |preview| {
-                let _ = progress_tx.send(preview);
-            })
-            .await;
-            drop(_run_guard);
-            let _ = emitter.await;
+/// Phần chung của mọi lệnh chạy trên host: tiến độ, sandbox, audit, định hình
+/// đầu ra. `run_command` và `skill_script` cùng đi qua đây.
+pub(super) async fn run_and_report(
+    ctx: &ToolContext,
+    spec: RunSpec,
+    command_line: String,
+    cwd_display: String,
+) -> ToolOutcome {
+    let shell = spec.shell;
+    let skill_env: std::collections::BTreeMap<String, String> = spec
+        .extra_env
+        .iter()
+        .filter(|(name, _)| name.starts_with("WA_SKILL_"))
+        .cloned()
+        .collect();
+    let argv = spec.direct.as_ref().map(|(program, args)| {
+        std::iter::once(program.to_string_lossy().into_owned())
+            .chain(args.iter().cloned())
+            .collect::<Vec<_>>()
+    });
+    let (progress_tx, mut progress_rx) = tokio::sync::mpsc::unbounded_channel::<OutputPreview>();
+    let session = ctx.session.clone();
+    let turn_id = ctx.turn_id.clone();
+    let tool_call_id = ctx.tool_call_id.clone();
+    let emitter = tokio::spawn(async move {
+        while let Some(preview) = progress_rx.recv().await {
+            let update = windagent_protocol::v3::SessionUpdate::ToolCallUpdate {
+                tool_call_id: tool_call_id.clone(),
+                status: ToolStatus::Running,
+                output_preview: Some(preview.tail),
+                content_ref: None,
+                citations: None,
+            };
+            let _ = session.emit_internal(update, Some(&turn_id)).await;
+        }
+    });
 
-            if let Some(audit) = ctx.workspace.audit() {
-                let (exit_code, status) = match &result {
-                    Ok(result) => (
-                        result.exit_code,
-                        match result.status {
-                            RunStatus::Exited { .. } => "exited",
-                            RunStatus::TimedOut => "timed_out",
-                            RunStatus::Cancelled => "cancelled",
-                        },
-                    ),
-                    Err(_) => (None, "spawn_failed"),
-                };
-                let duration_ms = result
-                    .as_ref()
-                    .map(|result| u64::try_from(result.duration.as_millis()).unwrap_or(u64::MAX))
-                    .unwrap_or(0);
-                let sandbox = result
-                    .as_ref()
-                    .map(|result| result.backend.as_str())
-                    .unwrap_or("none");
-                let sandbox_note = result
-                    .as_ref()
-                    .ok()
-                    .and_then(|result| result.sandbox_note.clone());
-                let _ = audit.append(windagent_store::AuditRecord::new(
-                    windagent_store::AuditKind::Command,
-                    serde_json::json!({
-                        "command": command_line,
-                        "shell": result.as_ref().ok().map(|r| r.shell.as_str()),
-                        "cwd": cwd_display,
-                        "exit_code": exit_code,
-                        "duration_ms": duration_ms,
-                        "status": status,
-                        "sandbox": sandbox,
-                        "sandbox_note": sandbox_note,
-                    }),
+    let objects = ctx.workspace.objects().clone();
+    let sink = CasSink { objects };
+    let _run_guard = ctx.workspace.enter_command_run();
+    let result = exec::run_command(spec, Some(&sink), ctx.cancel.clone(), move |preview| {
+        let _ = progress_tx.send(preview);
+    })
+    .await;
+    drop(_run_guard);
+    let _ = emitter.await;
+
+    if let Some(audit) = ctx.workspace.audit() {
+        let (exit_code, status) = match &result {
+            Ok(result) => (
+                result.exit_code,
+                match result.status {
+                    RunStatus::Exited { .. } => "exited",
+                    RunStatus::TimedOut => "timed_out",
+                    RunStatus::Cancelled => "cancelled",
+                },
+            ),
+            Err(_) => (None, "spawn_failed"),
+        };
+        let duration_ms = result
+            .as_ref()
+            .map(|result| u64::try_from(result.duration.as_millis()).unwrap_or(u64::MAX))
+            .unwrap_or(0);
+        let sandbox = result
+            .as_ref()
+            .map(|result| result.backend.as_str())
+            .unwrap_or("none");
+        let sandbox_note = result
+            .as_ref()
+            .ok()
+            .and_then(|result| result.sandbox_note.clone());
+        let mut record = serde_json::json!({
+                "command": command_line,
+                "shell": result.as_ref().ok().map(|r| r.shell.as_str()),
+                "cwd": cwd_display,
+                "exit_code": exit_code,
+                "duration_ms": duration_ms,
+                "status": status,
+                "sandbox": sandbox,
+                "sandbox_note": sandbox_note,
+        });
+        if let Some(argv) = &argv {
+            record["argv"] = serde_json::json!(argv);
+        }
+        if !skill_env.is_empty() {
+            record["skill_env"] = serde_json::json!(skill_env);
+        }
+        let _ = audit.append(windagent_store::AuditRecord::new(
+            windagent_store::AuditKind::Command,
+            record,
+        ));
+    }
+
+    match result {
+        Ok(result) => {
+            if result.status == RunStatus::Cancelled {
+                let mut cancelled = ToolOutcome::cancelled();
+                cancelled.summary = Some(ToolSummary {
+                    target: command_line.clone(),
+                    exit_code: None,
+                    total_bytes: result.total_bytes,
+                    omitted_bytes: result.total_bytes,
+                    artifact: result.content_ref.clone(),
+                });
+                return cancelled;
+            }
+            let exit_code = result.exit_code;
+            let total_bytes = result.total_bytes;
+            let original_ref = result.content_ref.clone();
+            // Ghi chú đi sau phần thân: tính trước để chừa chỗ trong
+            // ngân sách 16 KiB cho chúng và cho khung <untrusted>.
+            let mut trailing = String::new();
+            if network_blocked(&result) {
+                trailing.push_str(
+                    "\nGhi chú: HTTPS qua Schannel không chạy được trong sandbox restricted. \
+                     Chạy lại đúng lệnh này với `network: true` (sẽ hỏi người dùng) để dùng backend job_only.\n",
+                );
+            }
+            if shell == Shell::Bash
+                && result.status == (RunStatus::Exited { code: 0 })
+                && let Some(note) = masked_pipeline_note(&command_line)
+            {
+                trailing.push_str(note);
+            }
+            let shape_limit = (16 * 1024usize)
+                .saturating_sub(trailing.len() + 512)
+                .max(1024);
+            let mut header = format!(
+                "shell: {}\nsandbox: {}\n",
+                if argv.is_some() {
+                    "none"
+                } else {
+                    result.shell.as_str()
+                },
+                result.backend.as_str()
+            );
+            if let Some(note) = &result.sandbox_note {
+                header.push_str(&format!("sandbox note: {note}\n"));
+            }
+            if let Some(ms) = result.first_grant_ms.filter(|ms| *ms > 1000) {
+                header.push_str(&format!(
+                    "Ghi chú: Lần đầu cấp quyền ghi sandbox cho workspace này mất {ms} ms; các lệnh sau dùng lại quyền đã cấp.\n"
                 ));
             }
-
-            match result {
-                Ok(result) => {
-                    if result.status == RunStatus::Cancelled {
-                        let mut cancelled = ToolOutcome::cancelled();
-                        cancelled.summary = Some(ToolSummary {
-                            target: command_line.clone(),
-                            exit_code: None,
-                            total_bytes: result.total_bytes,
-                            omitted_bytes: result.total_bytes,
-                            artifact: result.content_ref.clone(),
-                        });
-                        return cancelled;
-                    }
-                    let exit_code = result.exit_code;
-                    let total_bytes = result.total_bytes;
-                    let original_ref = result.content_ref.clone();
-                    // Ghi chú đi sau phần thân: tính trước để chừa chỗ trong
-                    // ngân sách 16 KiB cho chúng và cho khung <untrusted>.
-                    let mut trailing = String::new();
-                    if network_blocked(&result) {
-                        trailing.push_str(
-                            "\nGhi chú: HTTPS qua Schannel không chạy được trong sandbox restricted. \
-                             Chạy lại đúng lệnh này với `network: true` (sẽ hỏi người dùng) để dùng backend job_only.\n",
-                        );
-                    }
-                    if shell == Shell::Bash
-                        && result.status == (RunStatus::Exited { code: 0 })
-                        && let Some(note) = masked_pipeline_note(&command_line)
-                    {
-                        trailing.push_str(note);
-                    }
-                    let shape_limit = (16 * 1024usize)
-                        .saturating_sub(trailing.len() + 512)
-                        .max(1024);
-                    let mut header = format!(
-                        "shell: {}\nsandbox: {}\n",
-                        result.shell.as_str(),
-                        result.backend.as_str()
-                    );
-                    if let Some(note) = &result.sandbox_note {
-                        header.push_str(&format!("sandbox note: {note}\n"));
-                    }
-                    if let Some(ms) = result.first_grant_ms.filter(|ms| *ms > 1000) {
-                        header.push_str(&format!(
-                            "Ghi chú: Lần đầu cấp quyền ghi sandbox cho workspace này mất {ms} ms; các lệnh sau dùng lại quyền đã cấp.\n"
-                        ));
-                    }
-                    let status_suffix = format!(
-                        "; {:.1}s; {total_bytes} byte",
-                        result.duration.as_secs_f64()
-                    );
-                    // Nguồn định hình: output đầy đủ đã spill trong CAS khi
-                    // còn nguyên vẹn (để trích lỗi ở giữa và spill bản đã bỏ
-                    // ANSI); ngược lại dùng head+tail như trước.
-                    let mut source_missing = 0u64;
-                    let cas_raw = if result.truncated {
-                        cas_full_output(ctx, &result)
-                    } else {
+            let status_suffix = format!(
+                "; {:.1}s; {total_bytes} byte",
+                result.duration.as_secs_f64()
+            );
+            // Nguồn định hình: output đầy đủ đã spill trong CAS khi
+            // còn nguyên vẹn (để trích lỗi ở giữa và spill bản đã bỏ
+            // ANSI); ngược lại dùng head+tail như trước.
+            let mut source_missing = 0u64;
+            let cas_raw = if result.truncated {
+                cas_full_output(ctx, &result)
+            } else {
+                None
+            };
+            let (source, artifact_ref): (Vec<u8>, Option<ContentRef>) = match cas_raw {
+                Some(raw) => {
+                    let cleaned = crate::tools::output::strip_ansi(&String::from_utf8_lossy(&raw))
+                        .into_owned();
+                    let respilled = if cleaned.is_empty() {
                         None
-                    };
-                    let (source, artifact_ref): (Vec<u8>, Option<ContentRef>) = match cas_raw {
-                        Some(raw) => {
-                            let cleaned =
-                                crate::tools::output::strip_ansi(&String::from_utf8_lossy(&raw))
-                                    .into_owned();
-                            let respilled = if cleaned.is_empty() {
-                                None
-                            } else {
-                                ctx.workspace
-                                    .objects()
-                                    .put_bytes(cleaned.as_bytes())
-                                    .ok()
-                                    .map(|hash| ContentRef::new(hash.as_str()))
-                            };
-                            (raw, respilled.or_else(|| original_ref.clone()))
-                        }
-                        None => {
-                            if result.truncated {
-                                source_missing = total_bytes
-                                    .saturating_sub((result.head.len() + result.tail.len()) as u64);
-                            }
-                            let mut fallback = Vec::new();
-                            if result.truncated
-                                && !result.head.is_empty()
-                                && !result.tail.is_empty()
-                            {
-                                // Giữ dấu lược phần giữa như trước: khi thân
-                                // vừa khít, model vẫn thấy output không liền mạch.
-                                fallback.extend_from_slice(result.head.as_bytes());
-                                fallback.extend_from_slice(
-                                    "\n[... đã lược bớt phần giữa ...]\n".as_bytes(),
-                                );
-                                fallback.extend_from_slice(result.tail.as_bytes());
-                            } else {
-                                if !result.head.is_empty() {
-                                    fallback.extend_from_slice(result.head.as_bytes());
-                                    if !result.tail.is_empty() && !result.head.ends_with('\n') {
-                                        fallback.push(b'\n');
-                                    }
-                                }
-                                fallback.extend_from_slice(result.tail.as_bytes());
-                            }
-                            (fallback, original_ref.clone())
-                        }
-                    };
-                    let dedupe_failures = dedupe_run_errors(ctx);
-                    let shaped = crate::tools::output::shape_output(
-                        exit_code,
-                        result.status == RunStatus::TimedOut,
-                        &status_suffix,
-                        &header,
-                        &source,
-                        &[],
-                        total_bytes,
-                        artifact_ref.as_ref().map(|reference| reference.as_str()),
-                        shape_limit,
-                        dedupe_failures,
-                    );
-                    let mut output = shaped.text;
-                    output.push_str(&trailing);
-                    let omitted_bytes = shaped.omitted_bytes.saturating_add(source_missing);
-                    let mut outcome = if result.status == RunStatus::TimedOut {
-                        ToolOutcome::error(format!(
-                            "Lệnh vượt quá thời gian cho phép và đã bị dừng.\n{output}"
-                        ))
                     } else {
-                        ToolOutcome::ok(output)
+                        ctx.workspace
+                            .objects()
+                            .put_bytes(cleaned.as_bytes())
+                            .ok()
+                            .map(|hash| ContentRef::new(hash.as_str()))
                     };
-                    outcome.content_ref = artifact_ref.clone();
-                    outcome.summary = Some(ToolSummary {
-                        target: command_line.clone(),
-                        exit_code: exit_code.map(i64::from),
-                        total_bytes,
-                        omitted_bytes,
-                        artifact: artifact_ref,
-                    });
-                    outcome
+                    (raw, respilled.or_else(|| original_ref.clone()))
                 }
-                Err(error) => ToolOutcome::error(exec_error(error)),
-            }
-        })
+                None => {
+                    if result.truncated {
+                        source_missing = total_bytes
+                            .saturating_sub((result.head.len() + result.tail.len()) as u64);
+                    }
+                    let mut fallback = Vec::new();
+                    if result.truncated && !result.head.is_empty() && !result.tail.is_empty() {
+                        // Giữ dấu lược phần giữa như trước: khi thân
+                        // vừa khít, model vẫn thấy output không liền mạch.
+                        fallback.extend_from_slice(result.head.as_bytes());
+                        fallback
+                            .extend_from_slice("\n[... đã lược bớt phần giữa ...]\n".as_bytes());
+                        fallback.extend_from_slice(result.tail.as_bytes());
+                    } else {
+                        if !result.head.is_empty() {
+                            fallback.extend_from_slice(result.head.as_bytes());
+                            if !result.tail.is_empty() && !result.head.ends_with('\n') {
+                                fallback.push(b'\n');
+                            }
+                        }
+                        fallback.extend_from_slice(result.tail.as_bytes());
+                    }
+                    (fallback, original_ref.clone())
+                }
+            };
+            let dedupe_failures = dedupe_run_errors(ctx);
+            let shaped = crate::tools::output::shape_output(
+                exit_code,
+                result.status == RunStatus::TimedOut,
+                &status_suffix,
+                &header,
+                &source,
+                &[],
+                total_bytes,
+                artifact_ref.as_ref().map(|reference| reference.as_str()),
+                shape_limit,
+                dedupe_failures,
+            );
+            let mut output = shaped.text;
+            output.push_str(&trailing);
+            let omitted_bytes = shaped.omitted_bytes.saturating_add(source_missing);
+            let mut outcome = if result.status == RunStatus::TimedOut {
+                ToolOutcome::error(format!(
+                    "Lệnh vượt quá thời gian cho phép và đã bị dừng.\n{output}"
+                ))
+            } else {
+                ToolOutcome::ok(output)
+            };
+            outcome.content_ref = artifact_ref.clone();
+            outcome.summary = Some(ToolSummary {
+                target: command_line.clone(),
+                exit_code: exit_code.map(i64::from),
+                total_bytes,
+                omitted_bytes,
+                artifact: artifact_ref,
+            });
+            outcome
+        }
+        Err(error) => ToolOutcome::error(exec_error(error)),
     }
 }
 
@@ -745,7 +773,7 @@ fn exec_error(error: ExecError) -> String {
     error.to_string()
 }
 
-fn windows_shell_mode(
+pub(super) fn windows_shell_mode(
     ctx: &ToolContext,
     command: &str,
     shell: Shell,

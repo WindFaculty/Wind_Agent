@@ -308,7 +308,7 @@ impl Tool for OrchStart {
         static MANIFEST: std::sync::OnceLock<ToolManifest> = std::sync::OnceLock::new();
         MANIFEST.get_or_init(|| ToolManifest {
             name: "orch_start".to_string(),
-            description: "Start a `ready` task by creating a pending dispatch for one worker. `agent` is `internal`, `codex`, `claude_code` or `acp:<name>`; external agents run through an ACP session in a worktree (isolation must be `worktree`, the agent must be configured and probed, and the first external use per session asks the user). `model_ref` is optional `provider/model` (for external agents the model id is passed to the agent's model option when advertised); `isolation` is `shared` or `worktree`. Returns immediately with the dispatch id; the worker runs asynchronously and reports back by mail. The task moves `ready` -> `dispatched`.".to_string(),
+            description: "Start a `ready` task by creating a pending dispatch for one worker. `agent` is `internal`, `codex`, `claude_code` or `acp:<name>`; external agents run through an ACP session in a worktree (isolation must be `worktree`, the agent must be configured and probed, and the first external use per session asks the user). `model_ref` is optional `provider/model` (for external agents the model id is passed to the agent's model option when advertised); `isolation` is `shared` or `worktree`. `kind` (`code`, `web`, `docs`, `desktop`, `media`; internal only) gives the worker a narrower tool set and output budget for that job. Returns immediately with the dispatch id; the worker runs asynchronously and reports back by mail. The task moves `ready` -> `dispatched`.".to_string(),
             parameters: params_schema::<OrchStartParams>(),
             kind: ToolKind::Other,
             default_policy: DefaultPolicy::Auto,
@@ -451,6 +451,7 @@ mod tests {
                 agent: "internal".to_string(),
                 model_ref: None,
                 effort: None,
+                kind: None,
                 isolation: OrchIsolation::Shared,
                 worktree_id: None,
                 session_id: None,

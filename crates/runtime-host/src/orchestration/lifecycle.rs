@@ -1263,6 +1263,7 @@ fn apply_retry_dispatch(
         agent: previous.worker.agent.clone(),
         model_ref: previous.worker.model_ref.clone(),
         effort: previous.worker.effort.clone(),
+        kind: previous.worker.kind.clone(),
         isolation: request.isolation.unwrap_or(previous.worker.isolation),
         worktree_id: request
             .worktree_id
@@ -1937,6 +1938,7 @@ mod tests {
                 agent: "internal".to_string(),
                 model_ref: None,
                 effort: None,
+                kind: None,
                 isolation: OrchIsolation::Shared,
                 worktree_id: None,
                 session_id: None,
@@ -2610,6 +2612,7 @@ mod ph05_tests {
                 agent: "internal".to_string(),
                 model_ref: None,
                 effort: Some("high".to_string()),
+                kind: None,
                 isolation: if worktree_id.is_some() {
                     OrchIsolation::Worktree
                 } else {
@@ -3710,6 +3713,7 @@ mod abandon_tests {
                 agent: "internal".to_string(),
                 model_ref: None,
                 effort: None,
+                kind: None,
                 isolation: OrchIsolation::Shared,
                 worktree_id: None,
             },
@@ -3845,6 +3849,7 @@ mod abandon_tests {
                 agent: "internal".to_string(),
                 model_ref: None,
                 effort: None,
+                kind: None,
                 isolation: OrchIsolation::Shared,
                 worktree_id: None,
             },
