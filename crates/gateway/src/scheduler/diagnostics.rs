@@ -68,14 +68,23 @@ pub struct RateLimitSnapshot {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct DiagnosticEvent {
     pub ts_ms: u64,
+    #[serde(default)]
+    pub event_id: String,
     pub kind: String,
     pub provider_id: Option<String>,
     pub model_id: Option<String>,
     pub detail: String,
 }
 
+/// Callback sink invoked for every redacted diagnostic event (`gw.*`), used by
+/// the host to emit structured logs without coupling the gateway to a logger.
+pub trait DiagnosticEventSink: Send + Sync {
+    fn on_event(&self, event: &DiagnosticEvent);
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct GatewayDiagnostics {
+    pub uptime_ms: u64,
     pub policy: GatewayPolicySnapshot,
     pub counters: GatewayCounters,
     pub models: Vec<ModelBreakerSnapshot>,
@@ -151,23 +160,29 @@ impl Inner {
         let (detail, _) = windagent_protocol::redaction::redact_secrets(&raw_detail);
         let event = DiagnosticEvent {
             ts_ms: unix_ms(),
+            event_id: format!("gw.{kind}"),
             kind: kind.to_string(),
             provider_id: provider_id.map(|id| id.as_str().to_string()),
             model_id: model_id.map(|id| id.as_str().to_string()),
             detail,
         };
-        let mut events = self
-            .diagnostic_events
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
-        if events.len() >= DIAGNOSTIC_EVENT_CAP {
-            events.pop_front();
+        {
+            let mut events = self
+                .diagnostic_events
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            if events.len() >= DIAGNOSTIC_EVENT_CAP {
+                events.pop_front();
+            }
+            events.push_back(event.clone());
         }
-        events.push_back(event);
+        if let Some(sink) = &self.event_sink {
+            sink.on_event(&event);
+        }
     }
 
     fn policy_snapshot(&self) -> GatewayPolicySnapshot {
-        let policy = &self.policy;
+        let policy = self.policy();
         GatewayPolicySnapshot {
             max_derived_candidates: policy.max_derived_candidates,
             all_blocked_wait_ms: duration_ms(policy.all_blocked_wait),
@@ -256,6 +271,7 @@ impl Gateway {
     pub fn diagnostics(&self) -> GatewayDiagnostics {
         let inner = &self.inner;
         GatewayDiagnostics {
+            uptime_ms: duration_ms(inner.started.elapsed()),
             policy: inner.policy_snapshot(),
             counters: inner.counters.snapshot(),
             models: inner.models_snapshot(),

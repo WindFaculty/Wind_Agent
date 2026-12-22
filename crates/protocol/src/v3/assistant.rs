@@ -13,10 +13,17 @@ pub const ASSISTANT_SEND_AUDIO: &str = "assistant/send_audio";
 pub const ASSISTANT_SEND_TEXT: &str = "assistant/send_text";
 pub const ASSISTANT_SET_CAPTURE: &str = "assistant/set_capture";
 pub const ASSISTANT_SET_CONTEXT: &str = "assistant/set_context";
+pub const ASSISTANT_SET_MODE: &str = "assistant/set_mode";
+pub const ASSISTANT_RUN_TASK: &str = "assistant/run_task";
+pub const ASSISTANT_STOP_TASK: &str = "assistant/stop_task";
+pub const ASSISTANT_CONFIRM_REPLY: &str = "assistant/confirm_reply";
+pub const ASSISTANT_TRANSCRIBE: &str = "assistant/transcribe";
+pub const ASSISTANT_SET_CONFIG: &str = "assistant/set_config";
 pub const ASSISTANT_UPDATE: &str = "assistant/update";
 
 pub const DEFAULT_ASSISTANT_MODEL: &str = "gemini-4-live";
 pub const DEFAULT_ASSISTANT_VOICE: &str = "Fola";
+pub const DEFAULT_ASSISTANT_STT_MODEL: &str = "gemini-3.1-flash-lite";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "snake_case")]
@@ -41,6 +48,56 @@ pub enum AssistantToolStatus {
     Running,
     Completed,
     Failed,
+}
+
+/// How the assistant may act on the desktop (Freefall-style modes).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum AssistantMode {
+    /// Plan only: commands are recorded and never posted.
+    DryRun,
+    /// Use UI Automation patterns without moving the pointer or taking focus.
+    Background,
+    /// Use real `SendInput` mouse/keyboard events.
+    Drive,
+    /// Never act on the computer; only answer/explain.
+    Guide,
+}
+
+/// Planner loop lifecycle.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum AssistantPlannerState {
+    Idle,
+    Planning,
+    Acting,
+    AwaitingConfirm,
+    Done,
+    Stopped,
+    Error,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum AssistantTaskStatus {
+    Active,
+    Queued,
+    Done,
+    Stopped,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct AssistantTask {
+    pub id: SafeU64,
+    pub title: String,
+    pub status: AssistantTaskStatus,
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "optional::deserialize"
+    )]
+    pub outcome: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
@@ -93,6 +150,23 @@ pub struct AssistantStatusResult {
     )]
     pub capture_target_title: Option<String>,
     pub has_gemini_key: bool,
+    pub mode: AssistantMode,
+    pub planner_state: AssistantPlannerState,
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "optional::deserialize"
+    )]
+    pub planner_detail: Option<String>,
+    pub planner_model: String,
+    pub decision_model: String,
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "optional::deserialize"
+    )]
+    pub stt_model: Option<String>,
+    pub tasks: Vec<AssistantTask>,
     #[serde(
         default,
         skip_serializing_if = "Option::is_none",
@@ -250,6 +324,106 @@ pub struct AssistantSetContextParams {
 pub struct AssistantSetContextResult {}
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct AssistantSetModeParams {
+    pub mode: AssistantMode,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct AssistantSetModeResult {
+    pub mode: AssistantMode,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct AssistantRunTaskParams {
+    pub text: String,
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "optional::deserialize"
+    )]
+    pub mode: Option<AssistantMode>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct AssistantRunTaskResult {
+    pub task: AssistantTask,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct AssistantStopTaskParams {}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct AssistantStopTaskResult {
+    pub state: AssistantPlannerState,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct AssistantConfirmReplyParams {
+    pub confirm_id: String,
+    pub approved: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct AssistantConfirmReplyResult {}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct AssistantTranscribeParams {
+    /// Base64-encoded 16-bit signed little-endian mono PCM at 16 kHz.
+    pub pcm16k_base64: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct AssistantTranscribeResult {
+    pub text: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct AssistantSetConfigParams {
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "optional::deserialize"
+    )]
+    pub planner_model: Option<String>,
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "optional::deserialize"
+    )]
+    pub decision_model: Option<String>,
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "optional::deserialize"
+    )]
+    pub stt_model: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct AssistantSetConfigResult {
+    pub planner_model: String,
+    pub decision_model: String,
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "optional::deserialize"
+    )]
+    pub stt_model: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(tag = "type", rename_all = "snake_case", deny_unknown_fields)]
 pub enum AssistantUpdate {
     StateChanged {
@@ -305,6 +479,37 @@ pub enum AssistantUpdate {
     },
     GroundingSources {
         sources: Vec<AssistantSource>,
+    },
+    ModeChanged {
+        mode: AssistantMode,
+    },
+    PlannerState {
+        state: AssistantPlannerState,
+        #[serde(
+            default,
+            skip_serializing_if = "Option::is_none",
+            deserialize_with = "optional::deserialize"
+        )]
+        detail: Option<String>,
+    },
+    ConfirmRequest {
+        confirm_id: String,
+        line: String,
+        reason: String,
+        risk: SafeU64,
+    },
+    ConfirmResolved {
+        confirm_id: String,
+        approved: bool,
+    },
+    CommandActivity {
+        call_id: String,
+        line: String,
+        status: AssistantToolStatus,
+        summary: String,
+    },
+    TaskList {
+        tasks: Vec<AssistantTask>,
     },
 }
 

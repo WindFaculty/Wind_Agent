@@ -843,6 +843,26 @@
       ],
       "type": "string"
     },
+    "AssistantConfirmReplyParams": {
+      "additionalProperties": false,
+      "properties": {
+        "approved": {
+          "type": "boolean"
+        },
+        "confirm_id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "confirm_id",
+        "approved"
+      ],
+      "type": "object"
+    },
+    "AssistantConfirmReplyResult": {
+      "additionalProperties": false,
+      "type": "object"
+    },
     "AssistantListSourcesParams": {
       "additionalProperties": false,
       "type": "object"
@@ -866,6 +886,71 @@
       "required": [
         "screens",
         "windows"
+      ],
+      "type": "object"
+    },
+    "AssistantMode": {
+      "description": "How the assistant may act on the desktop (Freefall-style modes).",
+      "oneOf": [
+        {
+          "const": "dry_run",
+          "description": "Plan only: commands are recorded and never posted.",
+          "type": "string"
+        },
+        {
+          "const": "background",
+          "description": "Use UI Automation patterns without moving the pointer or taking focus.",
+          "type": "string"
+        },
+        {
+          "const": "drive",
+          "description": "Use real `SendInput` mouse/keyboard events.",
+          "type": "string"
+        },
+        {
+          "const": "guide",
+          "description": "Never act on the computer; only answer/explain.",
+          "type": "string"
+        }
+      ]
+    },
+    "AssistantPlannerState": {
+      "description": "Planner loop lifecycle.",
+      "enum": [
+        "idle",
+        "planning",
+        "acting",
+        "awaiting_confirm",
+        "done",
+        "stopped",
+        "error"
+      ],
+      "type": "string"
+    },
+    "AssistantRunTaskParams": {
+      "additionalProperties": false,
+      "properties": {
+        "mode": {
+          "$ref": "#/$defs/AssistantMode"
+        },
+        "text": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "text"
+      ],
+      "type": "object"
+    },
+    "AssistantRunTaskResult": {
+      "additionalProperties": false,
+      "properties": {
+        "task": {
+          "$ref": "#/$defs/AssistantTask"
+        }
+      },
+      "required": [
+        "task"
       ],
       "type": "object"
     },
@@ -963,6 +1048,40 @@
       ],
       "type": "object"
     },
+    "AssistantSetConfigParams": {
+      "additionalProperties": false,
+      "properties": {
+        "decision_model": {
+          "type": "string"
+        },
+        "planner_model": {
+          "type": "string"
+        },
+        "stt_model": {
+          "type": "string"
+        }
+      },
+      "type": "object"
+    },
+    "AssistantSetConfigResult": {
+      "additionalProperties": false,
+      "properties": {
+        "decision_model": {
+          "type": "string"
+        },
+        "planner_model": {
+          "type": "string"
+        },
+        "stt_model": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "planner_model",
+        "decision_model"
+      ],
+      "type": "object"
+    },
     "AssistantSetContextParams": {
       "additionalProperties": false,
       "properties": {
@@ -977,6 +1096,30 @@
     },
     "AssistantSetContextResult": {
       "additionalProperties": false,
+      "type": "object"
+    },
+    "AssistantSetModeParams": {
+      "additionalProperties": false,
+      "properties": {
+        "mode": {
+          "$ref": "#/$defs/AssistantMode"
+        }
+      },
+      "required": [
+        "mode"
+      ],
+      "type": "object"
+    },
+    "AssistantSetModeResult": {
+      "additionalProperties": false,
+      "properties": {
+        "mode": {
+          "$ref": "#/$defs/AssistantMode"
+        }
+      },
+      "required": [
+        "mode"
+      ],
       "type": "object"
     },
     "AssistantSource": {
@@ -1067,17 +1210,41 @@
         "capture_target_title": {
           "type": "string"
         },
+        "decision_model": {
+          "type": "string"
+        },
         "error": {
           "type": "string"
         },
         "has_gemini_key": {
           "type": "boolean"
         },
+        "mode": {
+          "$ref": "#/$defs/AssistantMode"
+        },
         "model_id": {
           "type": "string"
         },
+        "planner_detail": {
+          "type": "string"
+        },
+        "planner_model": {
+          "type": "string"
+        },
+        "planner_state": {
+          "$ref": "#/$defs/AssistantPlannerState"
+        },
         "state": {
           "$ref": "#/$defs/AssistantState"
+        },
+        "stt_model": {
+          "type": "string"
+        },
+        "tasks": {
+          "items": {
+            "$ref": "#/$defs/AssistantTask"
+          },
+          "type": "array"
         },
         "voice_name": {
           "type": "string"
@@ -1088,7 +1255,12 @@
         "model_id",
         "voice_name",
         "capture_mode",
-        "has_gemini_key"
+        "has_gemini_key",
+        "mode",
+        "planner_state",
+        "planner_model",
+        "decision_model",
+        "tasks"
       ],
       "type": "object"
     },
@@ -1108,6 +1280,54 @@
       ],
       "type": "object"
     },
+    "AssistantStopTaskParams": {
+      "additionalProperties": false,
+      "type": "object"
+    },
+    "AssistantStopTaskResult": {
+      "additionalProperties": false,
+      "properties": {
+        "state": {
+          "$ref": "#/$defs/AssistantPlannerState"
+        }
+      },
+      "required": [
+        "state"
+      ],
+      "type": "object"
+    },
+    "AssistantTask": {
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/SafeU64"
+        },
+        "outcome": {
+          "type": "string"
+        },
+        "status": {
+          "$ref": "#/$defs/AssistantTaskStatus"
+        },
+        "title": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "title",
+        "status"
+      ],
+      "type": "object"
+    },
+    "AssistantTaskStatus": {
+      "enum": [
+        "active",
+        "queued",
+        "done",
+        "stopped"
+      ],
+      "type": "string"
+    },
     "AssistantToolStatus": {
       "enum": [
         "running",
@@ -1115,6 +1335,31 @@
         "failed"
       ],
       "type": "string"
+    },
+    "AssistantTranscribeParams": {
+      "additionalProperties": false,
+      "properties": {
+        "pcm16k_base64": {
+          "description": "Base64-encoded 16-bit signed little-endian mono PCM at 16 kHz.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "pcm16k_base64"
+      ],
+      "type": "object"
+    },
+    "AssistantTranscribeResult": {
+      "additionalProperties": false,
+      "properties": {
+        "text": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "text"
+      ],
+      "type": "object"
     },
     "AssistantUpdate": {
       "oneOf": [
@@ -1321,6 +1566,142 @@
           "required": [
             "type",
             "sources"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "mode": {
+              "$ref": "#/$defs/AssistantMode"
+            },
+            "type": {
+              "const": "mode_changed",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "mode"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "detail": {
+              "type": "string"
+            },
+            "state": {
+              "$ref": "#/$defs/AssistantPlannerState"
+            },
+            "type": {
+              "const": "planner_state",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "state"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "confirm_id": {
+              "type": "string"
+            },
+            "line": {
+              "type": "string"
+            },
+            "reason": {
+              "type": "string"
+            },
+            "risk": {
+              "$ref": "#/$defs/SafeU64"
+            },
+            "type": {
+              "const": "confirm_request",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "confirm_id",
+            "line",
+            "reason",
+            "risk"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "approved": {
+              "type": "boolean"
+            },
+            "confirm_id": {
+              "type": "string"
+            },
+            "type": {
+              "const": "confirm_resolved",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "confirm_id",
+            "approved"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "call_id": {
+              "type": "string"
+            },
+            "line": {
+              "type": "string"
+            },
+            "status": {
+              "$ref": "#/$defs/AssistantToolStatus"
+            },
+            "summary": {
+              "type": "string"
+            },
+            "type": {
+              "const": "command_activity",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "call_id",
+            "line",
+            "status",
+            "summary"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "tasks": {
+              "items": {
+                "$ref": "#/$defs/AssistantTask"
+              },
+              "type": "array"
+            },
+            "type": {
+              "const": "task_list",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "tasks"
           ],
           "type": "object"
         }
@@ -2532,7 +2913,13 @@
         "memory/upkeep/run",
         "memory/upkeep/list",
         "company/employee/doc/get",
-        "company/employee/doc/update"
+        "company/employee/doc/update",
+        "assistant/set_mode",
+        "assistant/run_task",
+        "assistant/stop_task",
+        "assistant/confirm_reply",
+        "assistant/transcribe",
+        "assistant/set_config"
       ],
       "type": "string"
     },

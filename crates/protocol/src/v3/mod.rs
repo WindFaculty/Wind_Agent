@@ -499,6 +499,18 @@ pub enum ClientMethod {
     CompanyEmployeeDocGet,
     #[serde(rename = "company/employee/doc/update")]
     CompanyEmployeeDocUpdate,
+    #[serde(rename = "assistant/set_mode")]
+    AssistantSetMode,
+    #[serde(rename = "assistant/run_task")]
+    AssistantRunTask,
+    #[serde(rename = "assistant/stop_task")]
+    AssistantStopTask,
+    #[serde(rename = "assistant/confirm_reply")]
+    AssistantConfirmReply,
+    #[serde(rename = "assistant/transcribe")]
+    AssistantTranscribe,
+    #[serde(rename = "assistant/set_config")]
+    AssistantSetConfig,
 }
 
 impl ClientMethod {
@@ -714,6 +726,12 @@ impl ClientMethod {
             Self::MemoryUpkeepList => MEMORY_UPKEEP_LIST,
             Self::CompanyEmployeeDocGet => COMPANY_EMPLOYEE_DOC_GET,
             Self::CompanyEmployeeDocUpdate => COMPANY_EMPLOYEE_DOC_UPDATE,
+            Self::AssistantSetMode => ASSISTANT_SET_MODE,
+            Self::AssistantRunTask => ASSISTANT_RUN_TASK,
+            Self::AssistantStopTask => ASSISTANT_STOP_TASK,
+            Self::AssistantConfirmReply => ASSISTANT_CONFIRM_REPLY,
+            Self::AssistantTranscribe => ASSISTANT_TRANSCRIBE,
+            Self::AssistantSetConfig => ASSISTANT_SET_CONFIG,
         }
     }
 
@@ -934,7 +952,13 @@ pub const fn capability_for(method: ClientMethod) -> &'static str {
         | ClientMethod::AssistantSendAudio
         | ClientMethod::AssistantSendText
         | ClientMethod::AssistantSetCapture
-        | ClientMethod::AssistantSetContext => "assistant",
+        | ClientMethod::AssistantSetContext
+        | ClientMethod::AssistantSetMode
+        | ClientMethod::AssistantRunTask
+        | ClientMethod::AssistantStopTask
+        | ClientMethod::AssistantConfirmReply
+        | ClientMethod::AssistantTranscribe
+        | ClientMethod::AssistantSetConfig => "assistant",
     }
 }
 
@@ -1154,6 +1178,12 @@ mod tests {
             ClientMethod::MemoryUpkeepList,
             ClientMethod::CompanyEmployeeDocGet,
             ClientMethod::CompanyEmployeeDocUpdate,
+            ClientMethod::AssistantSetMode,
+            ClientMethod::AssistantRunTask,
+            ClientMethod::AssistantStopTask,
+            ClientMethod::AssistantConfirmReply,
+            ClientMethod::AssistantTranscribe,
+            ClientMethod::AssistantSetConfig,
         ];
         let mut names = std::collections::HashSet::new();
         for method in methods {
@@ -1170,6 +1200,6 @@ mod tests {
                 method.as_str()
             );
         }
-        assert_eq!(names.len(), 209);
+        assert_eq!(names.len(), 215);
     }
 }

@@ -250,3 +250,153 @@ export class LiveAudioEngine {
 }
 
 export const liveAudioEngine = new LiveAudioEngine();
+
+/**
+ * Push-to-talk recorder: captures microphone audio as 16 kHz mono PCM16 and
+ * accumulates base64 chunks until `stop()` returns the full recording.
+ */
+export class PushToTalkRecorder {
+  private stream: MediaStream | null = null;
+  private ctx: AudioContext | null = null;
+  private worklet: AudioWorkletNode | null = null;
+  private processor: ScriptProcessorNode | null = null;
+  private chunks: Uint8Array[] = [];
+  private recording = false;
+  private sessionToken = 0;
+
+  get isRecording(): boolean {
+    return this.recording;
+  }
+
+  async start(onLevel: (level: number) => void): Promise<void> {
+    this.cancel();
+    const token = this.sessionToken;
+    if (typeof navigator === "undefined" || !navigator.mediaDevices?.getUserMedia) {
+      throw new Error("Trình duyệt/WebView hiện tại không hỗ trợ truy cập micro.");
+    }
+    const stream = await navigator.mediaDevices.getUserMedia({
+      audio: {
+        channelCount: 1,
+        echoCancellation: true,
+        noiseSuppression: true,
+        autoGainControl: true,
+      },
+    });
+    if (token !== this.sessionToken) {
+      for (const track of stream.getTracks()) {
+        track.stop();
+      }
+      return;
+    }
+    const AudioCtx = window.AudioContext;
+    const ctx = new AudioCtx();
+    if (ctx.state === "suspended") {
+      await ctx.resume();
+    }
+    if (token !== this.sessionToken) {
+      for (const track of stream.getTracks()) {
+        track.stop();
+      }
+      void ctx.close().catch(() => {});
+      return;
+    }
+    this.stream = stream;
+    this.ctx = ctx;
+    this.chunks = [];
+    this.recording = true;
+    const source = ctx.createMediaStreamSource(stream);
+    const silentGain = ctx.createGain();
+    silentGain.gain.value = 0;
+    silentGain.connect(ctx.destination);
+
+    const pushChunk = (pcm: Uint8Array) => {
+      if (!this.recording || pcm.byteLength === 0) return;
+      this.chunks.push(pcm);
+    };
+
+    if (ctx.audioWorklet) {
+      try {
+        await ctx.audioWorklet.addModule("/pcm-capture-worklet.js");
+        const node = new AudioWorkletNode(ctx, "pcm-capture-worklet");
+        node.port.onmessage = (
+          event: MessageEvent<{ type: string; pcm: ArrayBuffer; level: number }>,
+        ) => {
+          if (event.data?.type !== "chunk") return;
+          onLevel(Math.min(1, (event.data.level ?? 0) * 4));
+          pushChunk(new Uint8Array(event.data.pcm));
+        };
+        source.connect(node);
+        node.connect(silentGain);
+        this.worklet = node;
+        return;
+      } catch {
+        // Fall through to ScriptProcessorNode.
+      }
+    }
+
+    const processor = ctx.createScriptProcessor(4096, 1, 1);
+    processor.onaudioprocess = (event) => {
+      const input = event.inputBuffer.getChannelData(0);
+      let sumSq = 0;
+      for (let i = 0; i < input.length; i += 1) {
+        const sample = input[i] ?? 0;
+        sumSq += sample * sample;
+      }
+      onLevel(Math.min(1, Math.sqrt(sumSq / Math.max(1, input.length)) * 4));
+      pushChunk(downsampleFloat32ToPcm16(input, ctx.sampleRate, 16000));
+    };
+    source.connect(processor);
+    processor.connect(silentGain);
+    this.processor = processor;
+  }
+
+  /** Stops recording and returns the accumulated PCM16k as base64. */
+  stop(): string {
+    this.sessionToken += 1;
+    const chunks = this.chunks;
+    this.chunks = [];
+    this.recording = false;
+    this.release();
+    const total = chunks.reduce((sum, chunk) => sum + chunk.byteLength, 0);
+    const merged = new Uint8Array(total);
+    let offset = 0;
+    for (const chunk of chunks) {
+      merged.set(chunk, offset);
+      offset += chunk.byteLength;
+    }
+    return merged.byteLength > 0 ? uint8ToBase64(merged) : "";
+  }
+
+  /** Stops recording and discards the buffered audio. */
+  cancel(): void {
+    this.sessionToken += 1;
+    this.chunks = [];
+    this.recording = false;
+    this.release();
+  }
+
+  private release(): void {
+    if (this.worklet) {
+      this.worklet.port.onmessage = null;
+      this.worklet.disconnect();
+      this.worklet = null;
+    }
+    if (this.processor) {
+      this.processor.onaudioprocess = null;
+      this.processor.disconnect();
+      this.processor = null;
+    }
+    if (this.stream) {
+      for (const track of this.stream.getTracks()) {
+        track.stop();
+      }
+      this.stream = null;
+    }
+    if (this.ctx) {
+      void this.ctx.close().catch(() => {});
+      this.ctx = null;
+    }
+  }
+}
+
+export const pushToTalkRecorder = new PushToTalkRecorder();

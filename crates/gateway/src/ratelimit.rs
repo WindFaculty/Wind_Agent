@@ -17,6 +17,8 @@ use windagent_protocol::v3::{
 const ROLLING_MINUTE_MS: u64 = 60_000;
 const MIN_RETRY_SECS: u64 = 1;
 const MAX_RETRY_SECS: u64 = 300;
+/// Trần số model lưu trong bảng rate-limit persisted/rolling để bộ nhớ có giới hạn.
+const MAX_PERSISTED_MODELS: usize = 512;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -711,6 +713,7 @@ impl RateLimitTracker {
             entry.cooldown_until_ms = None;
         }
         clear_stale_limits(entry, rpm_used, tpm_used, entry.rpd_used, entry.tpd_used);
+        prune_state(&mut state, &day_key, now_ms);
         self.save_locked(&state.persisted);
         sample_id
     }
@@ -796,6 +799,7 @@ impl RateLimitTracker {
             entry.cooldown_until_ms = None;
         }
         clear_stale_limits(entry, rpm_used, tpm_used, entry.rpd_used, entry.tpd_used);
+        prune_state(&mut state, &day_key, now_ms);
         self.save_locked(&state.persisted);
     }
 
@@ -871,7 +875,7 @@ impl RateLimitTracker {
                 learned_any_limit = true;
             }
             if notice.daily_exhausted {
-                entry.daily_exhausted_day = Some(day_key);
+                entry.daily_exhausted_day = Some(day_key.clone());
                 cooldown_until = next_pacific_midnight_ms(now_ms);
                 had_specific_dimension = true;
                 if notice.rpd_limit.is_none() && !notice.zero_quota && day_rpd > 0 {
@@ -941,6 +945,7 @@ impl RateLimitTracker {
         }
 
         entry.cooldown_until_ms = Some(cooldown_until);
+        prune_state(&mut state, &day_key, now_ms);
         self.save_locked(&state.persisted);
     }
 
@@ -1206,6 +1211,66 @@ fn prune_rolling(window: &mut VecDeque<CallSample>, now_ms: u64) {
     let cutoff = now_ms.saturating_sub(ROLLING_MINUTE_MS);
     while window.front().is_some_and(|sample| sample.ts_ms < cutoff) {
         window.pop_front();
+    }
+}
+
+fn entry_has_active_guard(entry: &PersistedModelState, day_key: &str, now_ms: u64) -> bool {
+    entry.zero_quota
+        || entry.cooldown_until_ms.is_some_and(|until| until > now_ms)
+        || entry.daily_exhausted_day.as_deref() == Some(day_key)
+}
+
+fn entry_has_learned_limits(entry: &PersistedModelState) -> bool {
+    entry.rpm_limit.is_some()
+        || entry.tpm_limit.is_some()
+        || entry.rpd_limit.is_some()
+        || entry.tpd_limit.is_some()
+        || entry.observed_rpm_limit.is_some()
+        || entry.observed_tpm_limit.is_some()
+        || entry.observed_rpd_limit.is_some()
+        || entry.observed_tpd_limit.is_some()
+}
+
+/// Dọn entry quá ngày không còn guard/trần đã học và giữ kích thước map
+/// persisted/rolling không vượt `MAX_PERSISTED_MODELS`.
+fn prune_state(state: &mut TrackerState, day_key: &str, now_ms: u64) {
+    state.persisted.retain(|_, entry| {
+        entry.day_key == day_key
+            || entry_has_active_guard(entry, day_key, now_ms)
+            || entry_has_learned_limits(entry)
+    });
+    if state.persisted.len() > MAX_PERSISTED_MODELS {
+        let mut excess = state.persisted.len() - MAX_PERSISTED_MODELS;
+        let removable: Vec<String> = state
+            .persisted
+            .iter()
+            .filter(|(_, entry)| !entry_has_active_guard(entry, day_key, now_ms))
+            .map(|(key, _)| key.clone())
+            .take(excess)
+            .collect();
+        for key in removable {
+            state.persisted.remove(&key);
+            excess = excess.saturating_sub(1);
+        }
+        if excess > 0 {
+            let extra: Vec<String> = state.persisted.keys().take(excess).cloned().collect();
+            for key in extra {
+                state.persisted.remove(&key);
+            }
+        }
+    }
+    if state.rolling.len() > MAX_PERSISTED_MODELS {
+        state.rolling.retain(|_, window| {
+            prune_rolling(window, now_ms);
+            !window.is_empty()
+        });
+        if state.rolling.len() > MAX_PERSISTED_MODELS {
+            let excess = state.rolling.len() - MAX_PERSISTED_MODELS;
+            let extra: Vec<String> = state.rolling.keys().take(excess).cloned().collect();
+            for key in extra {
+                state.rolling.remove(&key);
+            }
+        }
     }
 }
 
@@ -1512,5 +1577,190 @@ mod tests {
         // Unknown models are never persisted by a read.
         let other = ModelId::new("other");
         assert_eq!(tracker.cooldown_remaining(&p, &other, t0), None);
+    }
+
+    #[test]
+    fn prune_state_drops_stale_previous_day_entries_without_guards_or_limits() {
+        let tracker = RateLimitTracker::default();
+        let p = ProviderId::new("openrouter");
+        let day1 = ((days_from_civil(2026, 12, 18) * 86_400 + 16 * 3_600) as u64) * 1000;
+        let day2 = ((days_from_civil(2026, 12, 19) * 86_400 + 16 * 3_600) as u64) * 1000;
+
+        tracker.record_call(&p, &ModelId::new("stale-model"), day1, 100, 50);
+        tracker.record_429(
+            &p,
+            &ModelId::new("learned-model"),
+            Duration::from_secs(10),
+            Some(&RateLimitNotice {
+                rpm_limit: Some(20),
+                ..RateLimitNotice::default()
+            }),
+            day1,
+        );
+        // On day2, a new call triggers pruning of stale day1 entries without learned ceilings.
+        tracker.record_call(&p, &ModelId::new("today-model"), day2, 100, 50);
+
+        let diags = tracker.diagnostics(day2);
+        let ids: Vec<&str> = diags.iter().map(|d| d.model_id.as_str()).collect();
+        assert!(
+            !ids.contains(&"stale-model"),
+            "stale day1 model must be pruned: {ids:?}"
+        );
+        assert!(
+            ids.contains(&"learned-model"),
+            "learned ceiling must be kept: {ids:?}"
+        );
+        assert!(
+            ids.contains(&"today-model"),
+            "today model must be kept: {ids:?}"
+        );
+    }
+
+    #[test]
+    fn prune_state_caps_persisted_models_and_prioritizes_active_cooldowns() {
+        let tracker = RateLimitTracker::default();
+        let p = ProviderId::new("bench");
+        let t0 = ((days_from_civil(2026, 12, 18) * 86_400 + 16 * 3_600) as u64) * 1000;
+
+        let active = ModelId::new("active-429");
+        tracker.record_429(&p, &active, Duration::from_secs(120), None, t0);
+        for index in 0..(MAX_PERSISTED_MODELS + 40) {
+            tracker.record_call(&p, &ModelId::new(format!("m-{index:04}")), t0, 10, 5);
+        }
+        let diags = tracker.diagnostics(t0);
+        assert!(
+            diags.len() <= MAX_PERSISTED_MODELS,
+            "persisted map exceeded cap: {}",
+            diags.len()
+        );
+        assert!(
+            diags
+                .iter()
+                .any(|d| d.model_id == active && d.cooldown_remaining_ms.is_some()),
+            "active 429 cooldown must survive pruning"
+        );
+    }
+
+    #[test]
+    fn record_call_started_and_tokens_avoid_double_counting_rpd() {
+        let tracker = RateLimitTracker::default();
+        let p = ProviderId::new("gemini");
+        let m = ModelId::new("gemini-2.5-flash");
+        let t0 = ((days_from_civil(2026, 12, 18) * 86_400 + 16 * 3_600) as u64) * 1000;
+
+        let sample = tracker.record_call_started(&p, &m, t0);
+        tracker.record_call_tokens(&p, &m, sample, t0 + 100, 300, 200);
+        let snap = tracker.snapshot(&p, &m, true, t0 + 200).expect("snap");
+        assert_eq!(snap.rpm_used.get(), 1);
+        assert_eq!(snap.rpd_used.get(), 1);
+        assert_eq!(snap.tpm_used.get(), 500);
+        assert_eq!(snap.tpd_used.get(), 500);
+    }
+
+    #[test]
+    fn daily_exhaustion_clears_on_next_pacific_day() {
+        let tracker = RateLimitTracker::default();
+        let p = ProviderId::new("gemini");
+        let m = ModelId::new("gemini-2.5-pro");
+        let day1 = ((days_from_civil(2026, 12, 18) * 86_400 + 16 * 3_600) as u64) * 1000;
+        let day2 = ((days_from_civil(2026, 12, 19) * 86_400 + 16 * 3_600) as u64) * 1000;
+
+        tracker.record_429(
+            &p,
+            &m,
+            Duration::from_secs(10),
+            Some(&RateLimitNotice {
+                daily_exhausted: true,
+                rpd_limit: Some(50),
+                ..RateLimitNotice::default()
+            }),
+            day1,
+        );
+        assert!(tracker.is_daily_exhausted(&p, &m, day1));
+        assert!(!tracker.is_daily_exhausted(&p, &m, day2));
+    }
+
+    #[test]
+    fn seed_daily_usage_preserves_higher_existing_counts() {
+        let tracker = RateLimitTracker::default();
+        let p = ProviderId::new("openrouter");
+        let m = ModelId::new("m1");
+        let t0 = ((days_from_civil(2026, 12, 18) * 86_400 + 16 * 3_600) as u64) * 1000;
+        let day_key = pacific_day_key(t0);
+
+        tracker.seed_daily_usage(&day_key, &[(p.clone(), m.clone(), 10, 5_000)]);
+        tracker.seed_daily_usage(&day_key, &[(p.clone(), m.clone(), 3, 1_000)]);
+        let snap = tracker.snapshot(&p, &m, false, t0).expect("snap");
+        assert_eq!(snap.rpd_used.get(), 10);
+        assert_eq!(snap.tpd_used.get(), 5_000);
+    }
+
+    #[test]
+    fn notice_summary_vi_formats_all_limit_dimensions() {
+        let zero = RateLimitNotice {
+            zero_quota: true,
+            tier: Some("Free Tier".to_string()),
+            ..RateLimitNotice::default()
+        };
+        assert!(zero.summary_vi().contains("hạn mức = 0"));
+        assert!(zero.has_structured_info());
+
+        let rpd = RateLimitNotice {
+            daily_exhausted: true,
+            rpd_limit: Some(25),
+            ..RateLimitNotice::default()
+        };
+        assert!(rpd.summary_vi().contains("25 RPD"));
+
+        let tpd = RateLimitNotice {
+            daily_exhausted: true,
+            tpd_limit: Some(100_000),
+            ..RateLimitNotice::default()
+        };
+        assert!(tpd.summary_vi().contains("100000 TPD"));
+
+        let rpm = RateLimitNotice {
+            rpm_limit: Some(15),
+            tpm_limit: Some(250_000),
+            retry_delay: Some(Duration::from_secs(7)),
+            ..RateLimitNotice::default()
+        };
+        let rendered = rpm.summary_vi();
+        assert!(rendered.contains("15 RPM"));
+        assert!(rendered.contains("250000 TPM"));
+        assert!(rendered.contains("7s"));
+    }
+
+    #[test]
+    fn diagnostics_reports_active_cooldown_and_hides_expired_cooldown() {
+        let tracker = RateLimitTracker::default();
+        let p = ProviderId::new("openrouter");
+        let m = ModelId::new("m-rl");
+        let t0 = ((days_from_civil(2026, 12, 18) * 86_400 + 16 * 3_600) as u64) * 1000;
+
+        tracker.record_429(&p, &m, Duration::from_secs(30), None, t0);
+        let active = tracker.diagnostics(t0 + 5_000);
+        assert_eq!(active.len(), 1);
+        assert_eq!(active[0].cooldown_remaining_ms, Some(25_000));
+        assert!(!active[0].daily_exhausted);
+
+        let expired = tracker.diagnostics(t0 + 40_000);
+        assert_eq!(expired.len(), 1);
+        assert_eq!(expired[0].cooldown_remaining_ms, None);
+    }
+
+    #[test]
+    fn rolling_map_prunes_empty_windows_above_cap() {
+        let tracker = RateLimitTracker::default();
+        let p = ProviderId::new("bench");
+        let t0 = ((days_from_civil(2026, 12, 18) * 86_400 + 16 * 3_600) as u64) * 1000;
+        for index in 0..(MAX_PERSISTED_MODELS + 20) {
+            tracker.record_call(&p, &ModelId::new(format!("r-{index:04}")), t0, 10, 5);
+        }
+        // 2 minutes later, all old rolling windows are empty and pruned on next call.
+        tracker.record_call(&p, &ModelId::new("fresh"), t0 + 120_000, 10, 5);
+        let state = tracker.state.lock().unwrap();
+        assert!(state.rolling.len() <= MAX_PERSISTED_MODELS);
+        assert!(state.rolling.contains_key("bench::fresh"));
     }
 }

@@ -429,3 +429,575 @@ fn pacing_next_prunes_stale_entries_above_cap() {
     assert_eq!(pacing.len(), 1);
     assert!(pacing.contains_key(&fresh_provider));
 }
+
+#[test]
+fn gateway_policy_validated_clamps_zero_cooldowns_and_preserves_zero_opt_outs() {
+    let raw = GatewayPolicy {
+        auth_quarantine_cooldown: Duration::ZERO,
+        quota_quarantine_cooldown: Duration::ZERO,
+        max_derived_candidates: 0,
+        all_blocked_wait: Duration::ZERO,
+        adaptive_pacing: false,
+        pacing_interval: Duration::ZERO,
+        max_inflight_per_provider: 0,
+        quality_guard: false,
+    };
+    let clamped = raw.validated();
+    assert_eq!(clamped.auth_quarantine_cooldown, Duration::from_millis(1));
+    assert_eq!(clamped.quota_quarantine_cooldown, Duration::from_millis(1));
+    assert_eq!(clamped.max_derived_candidates, 1);
+    assert_eq!(clamped.all_blocked_wait, Duration::ZERO);
+    assert!(!clamped.adaptive_pacing);
+    assert_eq!(clamped.pacing_interval, Duration::ZERO);
+    assert_eq!(clamped.max_inflight_per_provider, 0);
+    assert!(!clamped.quality_guard);
+}
+
+#[test]
+fn routing_config_from_settings_clamps_zero_breaker_fields() {
+    let default_cfg = RoutingConfig::from_settings(None);
+    assert!(default_cfg.free_first);
+    assert_eq!(default_cfg.failures, DEFAULT_BREAKER_FAILURES);
+    assert_eq!(default_cfg.window, DEFAULT_BREAKER_WINDOW);
+    assert_eq!(default_cfg.cooldown, DEFAULT_BREAKER_COOLDOWN);
+
+    let custom = RoutingConfig::from_settings(Some(RoutingSettings {
+        free_first: false,
+        fallback_chain: vec![test_model_ref("p1", "m1")],
+        breaker: windagent_protocol::v3::BreakerSettings {
+            failures: SafeU64::new(0),
+            window_s: SafeU64::new(0),
+            cooldown_s: SafeU64::new(0),
+        },
+        policy: None,
+    }));
+    assert!(!custom.free_first);
+    assert_eq!(custom.failures, 1);
+    assert_eq!(custom.window, Duration::from_secs(1));
+    assert_eq!(custom.cooldown, Duration::from_secs(1));
+    assert_eq!(custom.fallback_chain.len(), 1);
+}
+
+#[test]
+fn breaker_window_expiry_prevents_opening_on_sparse_failures() {
+    let routing = RoutingConfig {
+        failures: 3,
+        window: Duration::from_secs(10),
+        cooldown: Duration::from_secs(30),
+        ..RoutingConfig::default()
+    };
+    let t0 = monotonic_now();
+    let mut breaker = Breaker::default();
+    assert!(!breaker.failure(false, false, t0, &routing));
+    assert!(!breaker.failure(false, false, t0 + Duration::from_secs(2), &routing));
+    // Past the 10s window: previous two failures expire.
+    assert!(!breaker.failure(false, false, t0 + Duration::from_secs(15), &routing));
+    assert!(matches!(
+        breaker.acquire(t0 + Duration::from_secs(15), &routing),
+        Permit::Call
+    ));
+}
+
+#[test]
+fn breaker_success_resets_open_degraded_and_timeout_streak() {
+    let routing = RoutingConfig::default();
+    let t0 = monotonic_now();
+    let mut breaker = Breaker::default();
+    failure_until_open(&mut breaker, &routing, t0);
+    let after_cooldown = t0 + routing.cooldown + Duration::from_secs(1);
+    assert!(matches!(
+        breaker.acquire(after_cooldown, &routing),
+        Permit::Probe
+    ));
+    breaker.success(true, after_cooldown, &routing);
+    assert_eq!(
+        breaker
+            .health(after_cooldown, 2_000, &routing)
+            .map(|h| h.state),
+        Some(HealthState::Healthy)
+    );
+    assert!(breaker.open_remaining(after_cooldown).is_none());
+    assert!(matches!(
+        breaker.acquire(after_cooldown, &routing),
+        Permit::Call
+    ));
+}
+
+#[test]
+fn breaker_neutral_releases_probe_without_opening() {
+    let routing = RoutingConfig::default();
+    let t0 = monotonic_now();
+    let mut breaker = Breaker::default();
+    failure_until_open(&mut breaker, &routing, t0);
+    let later = t0 + routing.cooldown + Duration::from_secs(1);
+    assert!(matches!(breaker.acquire(later, &routing), Permit::Probe));
+    // Second concurrent caller blocked while probe is in flight.
+    assert!(matches!(breaker.acquire(later, &routing), Permit::Open(_)));
+    breaker.neutral(true);
+    // After neutral release, another probe may proceed.
+    assert!(matches!(breaker.acquire(later, &routing), Permit::Probe));
+}
+
+#[test]
+fn breaker_probe_failure_reopens_immediately() {
+    let routing = RoutingConfig::default();
+    let t0 = monotonic_now();
+    let mut breaker = Breaker::default();
+    failure_until_open(&mut breaker, &routing, t0);
+    let later = t0 + routing.cooldown + Duration::from_secs(1);
+    assert!(matches!(breaker.acquire(later, &routing), Permit::Probe));
+    assert!(breaker.failure(false, true, later, &routing));
+    assert!(breaker.open_remaining(later).is_some());
+    assert!(matches!(breaker.acquire(later, &routing), Permit::Open(_)));
+}
+
+#[test]
+fn breaker_force_open_and_open_remaining_transitions() {
+    let t0 = monotonic_now();
+    let mut breaker = Breaker::default();
+    breaker.force_open(t0, Duration::from_secs(45));
+    assert_eq!(breaker.open_remaining(t0), Some(Duration::from_secs(45)));
+    assert_eq!(
+        breaker.open_remaining(t0 + Duration::from_secs(20)),
+        Some(Duration::from_secs(25))
+    );
+    assert_eq!(breaker.open_remaining(t0 + Duration::from_secs(45)), None);
+    assert_eq!(breaker.open_remaining(t0 + Duration::from_secs(60)), None);
+}
+
+#[test]
+fn breaker_diagnostic_reports_healthy_degraded_open_and_half_open() {
+    let routing = RoutingConfig::default();
+    let t0 = monotonic_now();
+    let mut breaker = Breaker::default();
+    let (state, failures, retry) = breaker.diagnostic(t0, &routing);
+    assert_eq!(state, "healthy");
+    assert_eq!(failures, 0);
+    assert_eq!(retry, None);
+
+    breaker.failure(false, false, t0, &routing);
+    let (state, failures, retry) = breaker.diagnostic(t0, &routing);
+    assert_eq!(state, "degraded");
+    assert_eq!(failures, 1);
+    assert_eq!(retry, None);
+
+    failure_until_open(&mut breaker, &routing, t0);
+    let (state, _, retry) = breaker.diagnostic(t0, &routing);
+    assert_eq!(state, "open");
+    assert!(retry.is_some_and(|ms| ms > 0));
+
+    let later = t0 + routing.cooldown + Duration::from_secs(1);
+    let (state, _, retry) = breaker.diagnostic(later, &routing);
+    assert_eq!(state, "healthy");
+    assert_eq!(retry, None);
+}
+
+#[test]
+fn breaker_prune_keeps_all_entries_when_every_entry_is_open() {
+    let routing = RoutingConfig::default();
+    let now = monotonic_now();
+    let mut breakers = HashMap::new();
+    for i in 0..(MAX_BREAKERS + 5) {
+        let mut b = Breaker::default();
+        b.force_open(now, Duration::from_secs(60));
+        breakers.insert((ProviderId::from("p"), ModelId::from(format!("m{i}"))), b);
+    }
+    prune_breakers(&mut breakers, now, &routing);
+    assert_eq!(breakers.len(), MAX_BREAKERS + 5);
+}
+
+#[test]
+fn pacing_next_under_cap_keeps_even_old_entries() {
+    let now = monotonic_now();
+    let mut pacing = HashMap::new();
+    pacing.insert(ProviderId::from("p1"), now - Duration::from_secs(10_000));
+    prune_pacing_next(&mut pacing, now);
+    assert_eq!(pacing.len(), 1);
+}
+
+#[test]
+fn interleave_by_provider_handles_empty_and_single_provider() {
+    assert!(interleave_by_provider(&[]).is_empty());
+
+    let single = vec![
+        test_model_ref("p1", "a"),
+        test_model_ref("p1", "b"),
+        test_model_ref("p1", "c"),
+    ];
+    let groups = vec![(ProviderId::from("p1"), single.clone())];
+    let out = interleave_by_provider(&groups);
+    assert_eq!(out, single);
+}
+
+#[test]
+fn interleave_by_provider_handles_uneven_provider_buckets() {
+    let groups = vec![
+        (
+            ProviderId::from("a"),
+            vec![
+                test_model_ref("a", "a1"),
+                test_model_ref("a", "a2"),
+                test_model_ref("a", "a3"),
+            ],
+        ),
+        (ProviderId::from("b"), vec![test_model_ref("b", "b1")]),
+        (
+            ProviderId::from("c"),
+            vec![test_model_ref("c", "c1"), test_model_ref("c", "c2")],
+        ),
+    ];
+    let out = interleave_by_provider(&groups);
+    let labels: Vec<String> = out
+        .iter()
+        .map(|m| format!("{}/{}", m.provider_id.as_str(), m.model_id.as_str()))
+        .collect();
+    assert_eq!(labels, vec!["a/a1", "b/b1", "c/c1", "a/a2", "c/c2", "a/a3"]);
+}
+
+#[test]
+fn auto_fallback_models_respects_free_first_false_and_strong_tier() {
+    let eligible = |model: &str, free: bool| EligibleModel {
+        reference: test_model_ref("p", model),
+        protocol: Protocol::OpenaiChat,
+        free,
+        local: false,
+    };
+    let pools = TierPools {
+        light: vec![eligible("l1", true)],
+        standard: vec![
+            eligible("paid-1", false),
+            eligible("free-1", true),
+            eligible("chosen", false),
+        ],
+        strong: vec![eligible("st-chosen", false), eligible("st-2", false)],
+    };
+    let std_no_free_first = auto_fallback_models(
+        &pools,
+        &test_model_ref("p", "chosen"),
+        ModelTier::Standard,
+        false,
+    );
+    assert_eq!(
+        std_no_free_first
+            .iter()
+            .map(|m| m.model_id.as_str())
+            .collect::<Vec<_>>(),
+        vec!["paid-1", "free-1"]
+    );
+    let strong_fallbacks = auto_fallback_models(
+        &pools,
+        &test_model_ref("p", "st-chosen"),
+        ModelTier::Strong,
+        true,
+    );
+    assert_eq!(
+        strong_fallbacks
+            .iter()
+            .map(|m| m.model_id.as_str())
+            .collect::<Vec<_>>(),
+        vec!["st-2"]
+    );
+}
+
+#[test]
+fn auto_fallback_models_returns_empty_for_empty_pools() {
+    let pools = TierPools::default();
+    let out = auto_fallback_models(&pools, &test_model_ref("p", "x"), ModelTier::Light, true);
+    assert!(out.is_empty());
+}
+
+#[test]
+fn quality_downgrade_reroute_event_does_not_block_failover() {
+    let reference = test_model_ref("p", "m");
+    let event = ModelEvent::Rerouted {
+        from: reference.clone(),
+        to: reference,
+        cause: RerouteCause::QualityDowngrade,
+    };
+    assert!(!event_blocks_failover(&event));
+}
+
+#[test]
+fn retry_delay_respects_retry_after_and_schedule() {
+    assert_eq!(
+        retry_delay(
+            &GatewayError::RateLimited {
+                retry_after: Duration::from_secs(17),
+            },
+            1
+        ),
+        Duration::from_secs(17)
+    );
+    assert_eq!(
+        retry_delay(
+            &GatewayError::Overloaded {
+                retry_after: Some(Duration::from_secs(9)),
+            },
+            1
+        ),
+        Duration::from_secs(9)
+    );
+    assert_eq!(
+        retry_delay(&GatewayError::Timeout, 1),
+        Duration::from_secs(5)
+    );
+    assert_eq!(
+        retry_delay(&GatewayError::Timeout, 2),
+        Duration::from_secs(15)
+    );
+    assert_eq!(
+        retry_delay(&GatewayError::Timeout, 99),
+        Duration::from_secs(45)
+    );
+}
+
+#[test]
+fn retry_delay_with_budget_clamps_to_cap_and_handles_large_attempt() {
+    let cap = Duration::from_secs(30);
+    let base = Duration::from_secs(2);
+    for attempt in [1, 2, 5, 20, 100] {
+        let delay = retry_delay_with_budget(&GatewayError::Timeout, attempt, base, cap);
+        assert!(delay <= cap, "attempt {attempt}: {delay:?} > {cap:?}");
+    }
+    let rl = retry_delay_with_budget(
+        &GatewayError::RateLimited {
+            retry_after: Duration::from_secs(120),
+        },
+        1,
+        base,
+        cap,
+    );
+    assert_eq!(rl, Duration::from_secs(120));
+}
+
+#[test]
+fn exponential_full_jitter_zero_base_or_cap_returns_zero() {
+    assert_eq!(
+        exponential_full_jitter(Duration::ZERO, Duration::from_secs(10), 1),
+        Duration::ZERO
+    );
+    assert_eq!(
+        exponential_full_jitter(Duration::from_secs(5), Duration::ZERO, 1),
+        Duration::ZERO
+    );
+}
+
+#[test]
+fn usage_accumulator_tracks_usage_and_ignores_empty_text() {
+    let mut acc = UsageAccumulator::default();
+    assert!(!acc.seen);
+    acc.observe(&ModelEvent::TextDelta(String::new()));
+    assert!(!acc.seen);
+    acc.observe(&ModelEvent::Usage(Usage {
+        input: 120,
+        output: 45,
+        reasoning: None,
+        cache_read: Some(10),
+        cache_write: Some(5),
+    }));
+    assert!(acc.seen);
+    assert_eq!(acc.usage.input, 120);
+    assert_eq!(acc.usage.output, 45);
+    assert_eq!(acc.usage.cache_read, Some(10));
+    assert_eq!(acc.usage.cache_write, Some(5));
+}
+
+#[test]
+fn estimate_input_tokens_is_nonzero_and_scales_with_content() {
+    let short_req = ModelRequest {
+        call_id: CallId::new("c1"),
+        model: test_model_ref("p", "m"),
+        system: "sys".to_string(),
+        messages: vec![crate::types::Message {
+            role: Role::User,
+            parts: vec![Part::Text("hi".to_string())],
+        }],
+        tools: Vec::new(),
+        tool_choice: crate::types::ToolChoice::Auto,
+        max_output_tokens: Some(16),
+        temperature: None,
+        reasoning_effort: None,
+        stop: Vec::new(),
+        background: false,
+        spend_scope: None,
+        budget_exemptions: Vec::new(),
+    };
+    let mut long_req = short_req.clone();
+    long_req.messages[0].parts = vec![Part::Text("hello world ".repeat(400))];
+    let short_est = estimate_input_tokens(&short_req);
+    let long_est = estimate_input_tokens(&long_req);
+    assert!(short_est > 0);
+    assert!(long_est > short_est * 10);
+}
+
+#[test]
+fn fnv1a_128_is_deterministic_and_distinct() {
+    assert_eq!(fnv1a_128(b"session-a"), fnv1a_128(b"session-a"));
+    assert_ne!(fnv1a_128(b"session-a"), fnv1a_128(b"session-b"));
+    assert_ne!(fnv1a_128(b""), fnv1a_128(b"a"));
+}
+
+#[test]
+fn is_protocol_unsupported_error_detects_endpoint_mismatches_only() {
+    for status in [404, 405, 501] {
+        assert!(is_protocol_unsupported_error(&GatewayError::Client {
+            status,
+            body: String::new(),
+        }));
+    }
+    assert!(is_protocol_unsupported_error(&GatewayError::Client {
+        status: 400,
+        body: "Please use /v1/responses instead".to_string(),
+    }));
+    assert!(!is_protocol_unsupported_error(&GatewayError::Client {
+        status: 400,
+        body: "invalid temperature parameter".to_string(),
+    }));
+    assert!(!is_protocol_unsupported_error(&GatewayError::Server {
+        status: 500,
+    }));
+}
+
+#[test]
+fn normalize_ollama_error_maps_500_to_overloaded_only_for_ollama() {
+    let ollama_500 =
+        normalize_ollama_error_for_protocol(Protocol::Ollama, GatewayError::Server { status: 500 });
+    assert!(matches!(
+        ollama_500,
+        GatewayError::Overloaded { retry_after: None }
+    ));
+    let chat_500 = normalize_ollama_error_for_protocol(
+        Protocol::OpenaiChat,
+        GatewayError::Server { status: 500 },
+    );
+    assert!(matches!(chat_500, GatewayError::Server { status: 500 }));
+}
+
+#[test]
+fn derived_catalog_index_excludes_codex_and_keyless_and_indexes_same_model_id() {
+    let entry = |provider: &str, model: &str, free: bool, has_key: bool| ModelCatalogEntry {
+        provider_id: ProviderId::from(provider),
+        model_id: ModelId::from(model),
+        display_name: model.to_string(),
+        protocol: Protocol::OpenaiChat,
+        context_window: Some(128_000),
+        max_output_tokens: Some(4096),
+        supports_tools: true,
+        supports_reasoning: false,
+        free,
+        local: false,
+        has_key,
+        price: None,
+        health: None,
+        vram_mib: None,
+        rate_limit: None,
+    };
+    let index = DerivedCatalogIndex::build(
+        7,
+        3,
+        vec![
+            entry(CODEX_PROVIDER_ID, "codex-model", true, true),
+            entry("nokey", "m-shared", true, false),
+            entry("prov-a", "m-shared", true, true),
+            entry("prov-b", "m-shared", true, true),
+            entry("prov-b", "m-paid", false, true),
+        ],
+    );
+    assert_eq!(index.version, 7);
+    assert_eq!(index.epoch, 3);
+    let shared = index
+        .same_model_by_id
+        .get(&ModelId::from("m-shared"))
+        .expect("shared model indexed");
+    assert_eq!(shared.len(), 2);
+    assert_eq!(index.free_by_provider.len(), 2);
+    assert_eq!(index.paid_with_key.len(), 1);
+    assert_eq!(index.paid_with_key[0].model_id.as_str(), "m-paid");
+    assert!(
+        !index
+            .same_model_by_id
+            .contains_key(&ModelId::from("codex-model"))
+    );
+}
+
+#[test]
+fn elapsed_ms_converts_duration_safely() {
+    assert_eq!(elapsed_ms(Duration::ZERO), 0);
+    assert_eq!(elapsed_ms(Duration::from_millis(1_234)), 1_234);
+    assert_eq!(elapsed_ms(Duration::from_secs(5)), 5_000);
+}
+
+#[test]
+fn call_context_can_failover_after_error_blocks_once_content_emitted() {
+    let (tx, _rx) = mpsc::unbounded_channel();
+    let cancel = CancellationToken::new();
+    let mut ctx = CallContext {
+        sender: &tx,
+        cancel: &cancel,
+        meta: CallMeta::default(),
+        attempt_seq: 0,
+        usage: UsageAccumulator::default(),
+        first_byte_ms: None,
+        rate_limit_sample: None,
+        emitted_text_tool_or_finish: false,
+        started: Instant::now(),
+        budget_started: monotonic_now(),
+    };
+    assert!(ctx.can_failover_after_error(&GatewayError::Overloaded { retry_after: None }));
+    assert!(ctx.can_failover_after_error(&GatewayError::Auth));
+    assert!(ctx.can_failover_after_error(&GatewayError::AccountQuota { status: 403 }));
+    assert!(!ctx.can_failover_after_error(&GatewayError::Cancelled));
+    assert!(!ctx.can_failover_after_error(&GatewayError::Client {
+        status: 400,
+        body: "context length exceeded".to_string(),
+    }));
+    ctx.emitted_text_tool_or_finish = true;
+    assert!(!ctx.can_failover_after_error(&GatewayError::Overloaded { retry_after: None }));
+}
+
+#[test]
+fn derived_candidate_limit_scales_between_eight_and_policy_max() {
+    let one = vec![test_model_ref("a", "1"), test_model_ref("a", "2")];
+    assert_eq!(derived_candidate_limit(&one, 20), 8);
+    let four = vec![
+        test_model_ref("a", "1"),
+        test_model_ref("b", "1"),
+        test_model_ref("c", "1"),
+        test_model_ref("d", "1"),
+    ];
+    assert_eq!(derived_candidate_limit(&four, 20), 20);
+    assert_eq!(derived_candidate_limit(&four, 4), 4);
+}
+
+#[test]
+fn opencode_session_id_format_is_stable_and_prefixed() {
+    let req = ModelRequest {
+        call_id: CallId::new("c1"),
+        model: test_model_ref("p", "m"),
+        system: String::new(),
+        messages: Vec::new(),
+        tools: Vec::new(),
+        tool_choice: crate::types::ToolChoice::Auto,
+        max_output_tokens: None,
+        temperature: None,
+        reasoning_effort: None,
+        stop: Vec::new(),
+        background: false,
+        spend_scope: None,
+        budget_exemptions: Vec::new(),
+    };
+    let meta_a = CallMeta {
+        session_id: Some(SessionId::new("sess-123")),
+        ..CallMeta::default()
+    };
+    let meta_b = CallMeta {
+        session_id: Some(SessionId::new("sess-456")),
+        ..CallMeta::default()
+    };
+    let id1 = opencode_session_id(&meta_a, &req);
+    let id2 = opencode_session_id(&meta_a, &req);
+    let id3 = opencode_session_id(&meta_b, &req);
+    assert_eq!(id1, id2);
+    assert_ne!(id1, id3);
+    assert!(!id1.is_empty());
+}

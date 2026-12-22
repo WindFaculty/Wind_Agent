@@ -4,13 +4,17 @@ use std::sync::Arc;
 
 use serde_json::Value;
 use windagent_protocol::v3::{
-    ASSISTANT_LIST_SOURCES, ASSISTANT_SEND_AUDIO, ASSISTANT_SEND_TEXT, ASSISTANT_SET_CAPTURE,
-    ASSISTANT_SET_CONTEXT, ASSISTANT_START, ASSISTANT_STATUS, ASSISTANT_STOP,
-    AssistantListSourcesParams, AssistantSendAudioParams, AssistantSendAudioResult,
-    AssistantSendTextParams, AssistantSendTextResult, AssistantSetCaptureParams,
-    AssistantSetCaptureResult, AssistantSetContextParams, AssistantSetContextResult,
-    AssistantStartParams, AssistantState, AssistantStatusParams, AssistantStopParams,
-    AssistantStopResult, ErrorCode, RpcError,
+    ASSISTANT_CONFIRM_REPLY, ASSISTANT_LIST_SOURCES, ASSISTANT_RUN_TASK, ASSISTANT_SEND_AUDIO,
+    ASSISTANT_SEND_TEXT, ASSISTANT_SET_CAPTURE, ASSISTANT_SET_CONFIG, ASSISTANT_SET_CONTEXT,
+    ASSISTANT_SET_MODE, ASSISTANT_START, ASSISTANT_STATUS, ASSISTANT_STOP, ASSISTANT_STOP_TASK,
+    ASSISTANT_TRANSCRIBE, AssistantConfirmReplyParams, AssistantConfirmReplyResult,
+    AssistantListSourcesParams, AssistantRunTaskParams, AssistantSendAudioParams,
+    AssistantSendAudioResult, AssistantSendTextParams, AssistantSendTextResult,
+    AssistantSetCaptureParams, AssistantSetCaptureResult, AssistantSetConfigParams,
+    AssistantSetContextParams, AssistantSetContextResult, AssistantSetModeParams,
+    AssistantSetModeResult, AssistantStartParams, AssistantState, AssistantStatusParams,
+    AssistantStopParams, AssistantStopResult, AssistantStopTaskParams, AssistantStopTaskResult,
+    AssistantTranscribeParams, AssistantTranscribeResult, ErrorCode, RpcError,
 };
 
 use super::{HandlerResult, HostContext, parse, to_value};
@@ -40,6 +44,24 @@ pub(crate) fn register(router: &mut Router) {
     });
     router.register(ASSISTANT_SET_CONTEXT, "assistant", |ctx, params| {
         Box::pin(set_context(ctx, params))
+    });
+    router.register(ASSISTANT_SET_MODE, "assistant", |ctx, params| {
+        Box::pin(set_mode(ctx, params))
+    });
+    router.register_detailed(ASSISTANT_RUN_TASK, "assistant", |ctx, params| {
+        Box::pin(run_task(ctx, params))
+    });
+    router.register(ASSISTANT_STOP_TASK, "assistant", |ctx, params| {
+        Box::pin(stop_task(ctx, params))
+    });
+    router.register(ASSISTANT_CONFIRM_REPLY, "assistant", |ctx, params| {
+        Box::pin(confirm_reply(ctx, params))
+    });
+    router.register_detailed(ASSISTANT_TRANSCRIBE, "assistant", |ctx, params| {
+        Box::pin(transcribe(ctx, params))
+    });
+    router.register(ASSISTANT_SET_CONFIG, "assistant", |ctx, params| {
+        Box::pin(set_config(ctx, params))
     });
 }
 
@@ -131,4 +153,60 @@ async fn set_context(ctx: Arc<HostContext>, params: Value) -> HandlerResult {
         .assistant
         .set_context(params.workspace_id, params.session_id);
     to_value(AssistantSetContextResult {})
+}
+
+async fn set_mode(ctx: Arc<HostContext>, params: Value) -> HandlerResult {
+    let params: AssistantSetModeParams = parse(params)?;
+    let state = ctx.state();
+    let mode = state.assistant.set_mode(state, params.mode).await;
+    to_value(AssistantSetModeResult { mode })
+}
+
+async fn run_task(ctx: Arc<HostContext>, params: Value) -> Result<Value, RpcError> {
+    let params: AssistantRunTaskParams = parse(params).map_err(RpcError::from_code)?;
+    let state = ctx.state();
+    let result = state
+        .assistant
+        .run_task(Arc::clone(state), params)
+        .await
+        .map_err(|msg| detailed_error(ErrorCode::Internal, msg))?;
+    to_value(result).map_err(RpcError::from_code)
+}
+
+async fn stop_task(ctx: Arc<HostContext>, params: Value) -> HandlerResult {
+    let _: AssistantStopTaskParams = parse(params)?;
+    let state = ctx.state();
+    let planner_state = state.assistant.stop_task(Some(state)).await;
+    to_value(AssistantStopTaskResult {
+        state: planner_state,
+    })
+}
+
+async fn confirm_reply(ctx: Arc<HostContext>, params: Value) -> HandlerResult {
+    let params: AssistantConfirmReplyParams = parse(params)?;
+    let state = ctx.state();
+    if !state
+        .assistant
+        .confirm_reply(&params.confirm_id, params.approved)
+    {
+        return Err(ErrorCode::NotFound);
+    }
+    to_value(AssistantConfirmReplyResult {})
+}
+
+async fn transcribe(ctx: Arc<HostContext>, params: Value) -> Result<Value, RpcError> {
+    let params: AssistantTranscribeParams = parse(params).map_err(RpcError::from_code)?;
+    let state = ctx.state();
+    let text = state
+        .assistant
+        .transcribe(state, params.pcm16k_base64)
+        .await
+        .map_err(|msg| detailed_error(ErrorCode::Internal, msg))?;
+    to_value(AssistantTranscribeResult { text }).map_err(RpcError::from_code)
+}
+
+async fn set_config(ctx: Arc<HostContext>, params: Value) -> HandlerResult {
+    let params: AssistantSetConfigParams = parse(params)?;
+    let state = ctx.state();
+    to_value(state.assistant.set_config(params))
 }

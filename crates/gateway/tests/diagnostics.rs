@@ -342,3 +342,290 @@ async fn rate_limit_diagnostics_after_429() {
         "{entry:?}"
     );
 }
+
+#[tokio::test]
+async fn diagnostics_includes_uptime_event_ids_and_structured_event_sink() {
+    use std::sync::Mutex;
+    use windagent_gateway::{DiagnosticEvent, DiagnosticEventSink};
+
+    struct RecordingEventSink(Mutex<Vec<DiagnosticEvent>>);
+    impl DiagnosticEventSink for RecordingEventSink {
+        fn on_event(&self, event: &DiagnosticEvent) {
+            self.0.lock().unwrap().push(event.clone());
+        }
+    }
+
+    let sink = Arc::new(RecordingEventSink(Mutex::new(Vec::new())));
+    let a = start_mock().await;
+    let b = start_mock().await;
+    let catalog = json!({
+        "providers": [
+            { "id": "paid", "name": "Paid", "protocol": "openai_chat",
+              "base_url": format!("{}/chat/401", a.base_url), "auth": "bearer" },
+            { "id": "backup", "name": "Backup", "protocol": "openai_chat",
+              "base_url": format!("{}/chat/text", b.base_url), "auth": "bearer" }
+        ],
+        "models": [
+            { "provider_id": "paid", "model_id": "paid-model", "display_name": "Paid",
+              "context_window": 100000, "supports_tools": true },
+            { "provider_id": "backup", "model_id": "backup-model", "display_name": "Backup",
+              "context_window": 100000, "supports_tools": true }
+        ]
+    });
+    let temp = TempDir::new();
+    let path = temp.path.join("catalog").join("models.user.json");
+    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+    std::fs::write(&path, catalog.to_string()).unwrap();
+    let keys = Arc::new(MemoryCredentials::new());
+    keys.insert(&ProviderId::from("paid"), TEST_KEY);
+    keys.insert(&ProviderId::from("backup"), TEST_KEY);
+    let gateway = Gateway::new(
+        GatewayConfig::new(path, windagent_protocol::Profile::Dev)
+            .with_idle_timeout(Duration::from_secs(2))
+            .with_max_attempts(1)
+            .with_routing(Some(routing(vec![
+                model_ref("paid", "paid-model"),
+                model_ref("backup", "backup-model"),
+            ])))
+            .with_event_sink(Arc::clone(&sink) as Arc<dyn DiagnosticEventSink>),
+        keys,
+        Arc::new(NoopUsageSink),
+    )
+    .expect("gateway");
+
+    let (_, error) = collect(gateway.stream(
+        request(model_ref("paid", "paid-model")),
+        CancellationToken::new(),
+    ))
+    .await;
+    assert!(error.is_none(), "{error:?}");
+    gateway.clear_provider_quarantine(&ProviderId::from("paid"));
+
+    let diag = gateway.diagnostics();
+    assert!(diag.uptime_ms <= 60_000);
+    let recorded = sink.0.lock().unwrap();
+    let ids: Vec<&str> = recorded.iter().map(|e| e.event_id.as_str()).collect();
+    assert!(ids.contains(&"gw.quarantine_open"), "{ids:?}");
+    assert!(ids.contains(&"gw.reroute"), "{ids:?}");
+    assert!(ids.contains(&"gw.quarantine_clear"), "{ids:?}");
+    for event in recorded.iter() {
+        assert_eq!(event.event_id, format!("gw.{}", event.kind));
+        assert!(!event.detail.contains(TEST_KEY));
+    }
+}
+
+#[tokio::test]
+async fn diagnostic_event_ring_caps_at_200_and_recent_at_50() {
+    let a = start_mock().await;
+    let b = start_mock().await;
+    let catalog = json!({
+        "providers": [
+            { "id": "bad", "name": "Bad", "protocol": "openai_chat",
+              "base_url": format!("{}/chat/503", a.base_url), "auth": "bearer" },
+            { "id": "good", "name": "Good", "protocol": "openai_chat",
+              "base_url": format!("{}/chat/text", b.base_url), "auth": "bearer" }
+        ],
+        "models": [
+            { "provider_id": "bad", "model_id": "bad-model", "display_name": "Bad",
+              "context_window": 100000, "supports_tools": true },
+            { "provider_id": "good", "model_id": "good-model", "display_name": "Good",
+              "context_window": 100000, "supports_tools": true }
+        ]
+    });
+    let temp = TempDir::new();
+    let path = temp.path.join("catalog").join("models.user.json");
+    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+    std::fs::write(&path, catalog.to_string()).unwrap();
+    let keys = Arc::new(MemoryCredentials::new());
+    keys.insert(&ProviderId::from("bad"), TEST_KEY);
+    keys.insert(&ProviderId::from("good"), TEST_KEY);
+    let gateway = Gateway::new(
+        GatewayConfig::new(path, windagent_protocol::Profile::Dev)
+            .with_idle_timeout(Duration::from_secs(2))
+            .with_max_attempts(1)
+            .with_routing(Some(RoutingSettings {
+                free_first: true,
+                fallback_chain: vec![
+                    model_ref("bad", "bad-model"),
+                    model_ref("good", "good-model"),
+                ],
+                breaker: BreakerSettings {
+                    failures: SafeU64::new(1000),
+                    window_s: SafeU64::new(60),
+                    cooldown_s: SafeU64::new(60),
+                },
+                policy: None,
+            }))
+            .with_policy(GatewayPolicy {
+                adaptive_pacing: false,
+                ..GatewayPolicy::default()
+            }),
+        keys,
+        Arc::new(NoopUsageSink),
+    )
+    .expect("gateway");
+
+    for _ in 0..230 {
+        let (_, error) = collect(gateway.stream(
+            request(model_ref("bad", "bad-model")),
+            CancellationToken::new(),
+        ))
+        .await;
+        assert!(error.is_none(), "{error:?}");
+    }
+    let diag = gateway.diagnostics();
+    assert_eq!(diag.counters.reroutes_failover, 230);
+    assert_eq!(diag.recent_events.len(), 50);
+    assert_eq!(gateway.diagnostic_events().len(), 200);
+}
+
+#[tokio::test]
+async fn configure_policy_hot_reloads_snapshot_without_recreating_gateway() {
+    let a = start_mock().await;
+    let fixture = build(single_catalog(&a.base_url, "text"), None);
+    let initial = fixture.gateway.diagnostics().policy;
+    assert_eq!(initial.max_derived_candidates, 12);
+    assert_eq!(initial.max_inflight_per_provider, 4);
+
+    fixture.gateway.configure_policy(GatewayPolicy {
+        auth_quarantine_cooldown: Duration::from_secs(45),
+        quota_quarantine_cooldown: Duration::from_secs(15),
+        max_derived_candidates: 6,
+        all_blocked_wait: Duration::from_millis(500),
+        adaptive_pacing: false,
+        pacing_interval: Duration::from_millis(10),
+        max_inflight_per_provider: 2,
+        quality_guard: false,
+    });
+    let updated = fixture.gateway.diagnostics().policy;
+    assert_eq!(updated.auth_quarantine_cooldown_ms, 45_000);
+    assert_eq!(updated.quota_quarantine_cooldown_ms, 15_000);
+    assert_eq!(updated.max_derived_candidates, 6);
+    assert_eq!(updated.all_blocked_wait_ms, 500);
+    assert!(!updated.adaptive_pacing);
+    assert_eq!(updated.pacing_interval_ms, 10);
+    assert_eq!(updated.max_inflight_per_provider, 2);
+    assert!(!updated.quality_guard);
+}
+
+#[tokio::test(start_paused = true)]
+async fn paused_time_provider_quarantine_recovers_after_policy_cooldown() {
+    let a = start_mock().await;
+    let temp = TempDir::new();
+    let path = temp.path.join("catalog").join("models.user.json");
+    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+    std::fs::write(&path, single_catalog(&a.base_url, "401").to_string()).unwrap();
+    let keys = Arc::new(MemoryCredentials::new());
+    keys.insert(&ProviderId::from("paid"), TEST_KEY);
+    let gateway = Gateway::new(
+        GatewayConfig::new(path, windagent_protocol::Profile::Dev)
+            .with_idle_timeout(Duration::from_secs(2))
+            .with_max_attempts(1)
+            .with_routing(Some(RoutingSettings {
+                free_first: true,
+                fallback_chain: Vec::new(),
+                breaker: BreakerSettings {
+                    failures: SafeU64::new(5),
+                    window_s: SafeU64::new(60),
+                    cooldown_s: SafeU64::new(5),
+                },
+                policy: None,
+            }))
+            .with_policy(GatewayPolicy {
+                auth_quarantine_cooldown: Duration::from_secs(10),
+                all_blocked_wait: Duration::ZERO,
+                ..GatewayPolicy::default()
+            }),
+        keys,
+        Arc::new(NoopUsageSink),
+    )
+    .expect("gateway");
+
+    let (_, err1) = collect(gateway.stream(
+        request(model_ref("paid", "paid-model")),
+        CancellationToken::new(),
+    ))
+    .await;
+    assert!(matches!(err1, Some(GatewayError::Auth)));
+    assert_eq!(a.mock.request_count(), 1);
+
+    // Still quarantined before 10s elapses: zero upstream hit.
+    let (_, err2) = collect(gateway.stream(
+        request(model_ref("paid", "paid-model")),
+        CancellationToken::new(),
+    ))
+    .await;
+    assert!(matches!(err2, Some(GatewayError::Auth)));
+    assert_eq!(a.mock.request_count(), 1);
+
+    // Advance paused clock past 10s cooldown: half-open probe hits upstream.
+    tokio::time::advance(Duration::from_secs(11)).await;
+    let _ = collect(gateway.stream(
+        request(model_ref("paid", "paid-model")),
+        CancellationToken::new(),
+    ))
+    .await;
+    assert_eq!(a.mock.request_count(), 2);
+}
+
+#[tokio::test]
+async fn auto_reroute_outside_same_tier_emits_quality_downgrade_cause() {
+    use windagent_protocol::v3::{AutoModelSettings, ModelTiers};
+
+    let bad = start_mock().await;
+    let backup = start_mock().await;
+    let catalog = json!({
+        "providers": [
+            { "id": "strong-prov", "name": "Strong", "protocol": "openai_chat",
+              "base_url": format!("{}/chat/503", bad.base_url), "auth": "bearer" },
+            { "id": "free-prov", "name": "Free", "protocol": "openai_chat",
+              "base_url": format!("{}/chat/text", backup.base_url), "auth": "bearer" }
+        ],
+        "models": [
+            { "provider_id": "strong-prov", "model_id": "strong-model:free", "display_name": "Strong",
+              "context_window": 100000, "supports_tools": true },
+            { "provider_id": "free-prov", "model_id": "fallback-free:free", "display_name": "Fallback",
+              "context_window": 100000, "supports_tools": true }
+        ]
+    });
+    let temp = TempDir::new();
+    let path = temp.path.join("catalog").join("models.user.json");
+    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+    std::fs::write(&path, catalog.to_string()).unwrap();
+    let keys = Arc::new(MemoryCredentials::new());
+    keys.insert(&ProviderId::from("strong-prov"), TEST_KEY);
+    keys.insert(&ProviderId::from("free-prov"), TEST_KEY);
+    let auto_model = AutoModelSettings {
+        classifier: None,
+        deadline_ms: SafeU64::new(400),
+        tiers: ModelTiers {
+            light: vec![model_ref("strong-prov", "strong-model:free")],
+            standard: vec![model_ref("strong-prov", "strong-model:free")],
+            strong: vec![model_ref("strong-prov", "strong-model:free")],
+        },
+    };
+    let gateway = Gateway::new(
+        GatewayConfig::new(path, windagent_protocol::Profile::Dev)
+            .with_idle_timeout(Duration::from_secs(2))
+            .with_max_attempts(1)
+            .with_auto_model(Some(auto_model)),
+        keys,
+        Arc::new(NoopUsageSink),
+    )
+    .expect("gateway");
+
+    let (events, error) =
+        collect(gateway.stream(request(ModelRef::auto()), CancellationToken::new())).await;
+    assert!(error.is_none(), "{error:?}");
+    assert!(
+        events.iter().any(|event| matches!(
+            event,
+            ModelEvent::Rerouted {
+                to,
+                cause: RerouteCause::QualityDowngrade,
+                ..
+            } if to.provider_id.as_str() == "free-prov"
+        )),
+        "expected QualityDowngrade reroute when auto falls out of tier pool: {events:?}"
+    );
+}

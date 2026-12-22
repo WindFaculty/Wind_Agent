@@ -808,3 +808,52 @@ fn is_strong_prompt(lower: &str, tokens: &[&str], char_len: usize, line_count: u
     ];
     has_any_phrase(lower, STRONG_PHRASES)
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn classify_deterministic_routes_short_greeting_to_light_tier() {
+        let decision = classify_deterministic("hello");
+        assert_eq!(decision.tier, ModelTier::Light);
+    }
+
+    #[test]
+    fn classify_deterministic_routes_code_task_to_standard_or_strong() {
+        let decision = classify_deterministic("fix a rust compile error in Cargo.toml");
+        assert!(matches!(
+            decision.tier,
+            ModelTier::Standard | ModelTier::Strong
+        ));
+    }
+
+    #[test]
+    fn classify_deterministic_routes_architecture_refactor_to_strong_tier() {
+        let decision = classify_deterministic(
+            "Design a zero-downtime migration plan and refactor the architecture across multiple files step by step",
+        );
+        assert_eq!(decision.tier, ModelTier::Strong);
+    }
+
+    #[test]
+    fn classify_deterministic_routes_vietnamese_deep_analysis_to_strong_tier() {
+        let decision = classify_deterministic(
+            "Hãy lập kế hoạch thiết kế hệ thống và kiểm toán bảo mật từng bước",
+        );
+        assert_eq!(decision.tier, ModelTier::Strong);
+    }
+
+    #[test]
+    fn classify_deterministic_routes_long_multiline_prompt_to_strong_tier() {
+        let long_prompt = "line of specification\n".repeat(15);
+        let decision = classify_deterministic(&long_prompt);
+        assert_eq!(decision.tier, ModelTier::Strong);
+    }
+
+    #[test]
+    fn classify_deterministic_handles_empty_prompt_without_panicking() {
+        let decision = classify_deterministic("");
+        assert_eq!(decision.tier, ModelTier::Light);
+    }
+}

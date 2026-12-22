@@ -2,6 +2,7 @@ import type {
   AutoModelSettings,
   DecisionBackend,
   DecisionBackendRef,
+  GatewayPolicySettings,
   HostSettings,
   ModelCatalogEntry,
   ModelRef,
@@ -32,15 +33,39 @@ export const EMPTY_TIERS: Record<ModelTier, ModelRef[]> = {
   strong: [],
 };
 
+export interface GatewayPolicyForm {
+  authQuarantineCooldownS: string;
+  quotaQuarantineCooldownS: string;
+  maxDerivedCandidates: string;
+  allBlockedWaitMs: string;
+  adaptivePacing: boolean;
+  pacingIntervalMs: string;
+  maxInflightPerProvider: string;
+  qualityGuard: boolean;
+}
+
+export const DEFAULT_POLICY_FORM: GatewayPolicyForm = {
+  authQuarantineCooldownS: "300",
+  quotaQuarantineCooldownS: "60",
+  maxDerivedCandidates: "12",
+  allBlockedWaitMs: "2000",
+  adaptivePacing: true,
+  pacingIntervalMs: "50",
+  maxInflightPerProvider: "4",
+  qualityGuard: true,
+};
+
 export interface AutoModelForm {
   classifier: string;
   deadline: string;
   tiers: Record<ModelTier, ModelRef[]>;
   freeFirst: boolean;
   fallbackChain: ModelRef[];
+  policy: GatewayPolicyForm;
+  policyEdited?: boolean;
 }
 
-export type AutoModelFormError = "deadlineInvalid";
+export type AutoModelFormError = "deadlineInvalid" | "policyInvalid";
 
 export function modelRefKey(ref: ModelRef): string {
   return `${ref.provider_id}|${ref.model_id}`;
@@ -134,6 +159,49 @@ export function classifierOptions(
   ];
 }
 
+export function policyFormFromSettings(
+  policy: GatewayPolicySettings | undefined,
+): GatewayPolicyForm {
+  return {
+    authQuarantineCooldownS: String(
+      policy?.auth_quarantine_cooldown_s ?? DEFAULT_POLICY_FORM.authQuarantineCooldownS,
+    ),
+    quotaQuarantineCooldownS: String(
+      policy?.quota_quarantine_cooldown_s ?? DEFAULT_POLICY_FORM.quotaQuarantineCooldownS,
+    ),
+    maxDerivedCandidates: String(
+      policy?.max_derived_candidates ?? DEFAULT_POLICY_FORM.maxDerivedCandidates,
+    ),
+    allBlockedWaitMs: String(policy?.all_blocked_wait_ms ?? DEFAULT_POLICY_FORM.allBlockedWaitMs),
+    adaptivePacing: policy?.adaptive_pacing ?? DEFAULT_POLICY_FORM.adaptivePacing,
+    pacingIntervalMs: String(policy?.pacing_interval_ms ?? DEFAULT_POLICY_FORM.pacingIntervalMs),
+    maxInflightPerProvider: String(
+      policy?.max_inflight_per_provider ?? DEFAULT_POLICY_FORM.maxInflightPerProvider,
+    ),
+    qualityGuard: policy?.quality_guard ?? DEFAULT_POLICY_FORM.qualityGuard,
+  };
+}
+
+function parseNonNegInt(raw: string, min: number): number | null {
+  if (raw.trim().length === 0) return null;
+  const value = Number(raw);
+  if (!Number.isInteger(value) || value < min) return null;
+  return value;
+}
+
+export function serializeGatewayPolicy(policy: GatewayPolicyForm): GatewayPolicySettings {
+  return {
+    auth_quarantine_cooldown_s: Number(policy.authQuarantineCooldownS),
+    quota_quarantine_cooldown_s: Number(policy.quotaQuarantineCooldownS),
+    max_derived_candidates: Number(policy.maxDerivedCandidates),
+    all_blocked_wait_ms: Number(policy.allBlockedWaitMs),
+    adaptive_pacing: policy.adaptivePacing,
+    pacing_interval_ms: Number(policy.pacingIntervalMs),
+    max_inflight_per_provider: Number(policy.maxInflightPerProvider),
+    quality_guard: policy.qualityGuard,
+  };
+}
+
 export function autoModelForm(settings: HostSettings): AutoModelForm {
   return {
     classifier: classifierValue(settings.auto_model?.classifier),
@@ -141,6 +209,8 @@ export function autoModelForm(settings: HostSettings): AutoModelForm {
     tiers: cloneTiers(settings.auto_model?.tiers ?? EMPTY_TIERS),
     freeFirst: settings.routing?.free_first ?? DEFAULT_ROUTING.free_first,
     fallbackChain: [...(settings.routing?.fallback_chain ?? [])],
+    policy: policyFormFromSettings(settings.routing?.policy),
+    policyEdited: false,
   };
 }
 
@@ -153,6 +223,19 @@ export function validateAutoModelForm(form: AutoModelForm): AutoModelFormError |
     value > AUTO_DEADLINE_MAX_MS
   ) {
     return "deadlineInvalid";
+  }
+  if (form.policyEdited) {
+    const p = form.policy;
+    if (
+      parseNonNegInt(p.authQuarantineCooldownS, 1) === null ||
+      parseNonNegInt(p.quotaQuarantineCooldownS, 1) === null ||
+      parseNonNegInt(p.maxDerivedCandidates, 1) === null ||
+      parseNonNegInt(p.allBlockedWaitMs, 0) === null ||
+      parseNonNegInt(p.pacingIntervalMs, 0) === null ||
+      parseNonNegInt(p.maxInflightPerProvider, 0) === null
+    ) {
+      return "policyInvalid";
+    }
   }
   return null;
 }
@@ -170,11 +253,14 @@ export function serializeRouting(
   form: AutoModelForm,
   current: RoutingSettings | undefined,
 ): RoutingSettings {
+  const policy = form.policyEdited
+    ? serializeGatewayPolicy(form.policy)
+    : current?.policy;
   return {
     free_first: form.freeFirst,
     fallback_chain: [...form.fallbackChain],
     breaker: current?.breaker ?? DEFAULT_ROUTING.breaker,
-    ...(current?.policy === undefined ? {} : { policy: current.policy }),
+    ...(policy === undefined ? {} : { policy }),
   };
 }
 

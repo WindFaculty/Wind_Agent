@@ -972,4 +972,254 @@ mod tests {
             assert!(!error.is_immediate_provider_quarantine(), "{error:?}");
         }
     }
+
+    #[test]
+    fn from_response_classifies_auth_and_account_quota_markers() {
+        let headers = HeaderMap::new();
+        assert!(matches!(
+            GatewayError::from_response(401, &headers, "unauthorized"),
+            GatewayError::Auth
+        ));
+        assert!(matches!(
+            GatewayError::from_response(403, &headers, r#"{"error":{"code":"api_key_expired"}}"#),
+            GatewayError::Auth
+        ));
+        assert!(matches!(
+            GatewayError::from_response(402, &headers, "payment required"),
+            GatewayError::AccountQuota { status: 402 }
+        ));
+        for marker in [
+            "insufficient_user_quota",
+            "insufficient_quota",
+            "insufficient balance",
+            "out of credits",
+        ] {
+            let err = GatewayError::from_response(403, &headers, marker);
+            assert!(
+                matches!(err, GatewayError::AccountQuota { status: 403 }),
+                "marker {marker}: {err:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn from_response_unwraps_openrouter_wrapped_provider_errors() {
+        let headers = HeaderMap::new();
+        let wrapped_degraded = r#"{"error":{"message":"Provider returned error","code":400,"metadata":{"raw":"DEGRADED function unavailable","provider_name":"Nvidia"}}}"#;
+        assert!(matches!(
+            GatewayError::from_response(400, &headers, wrapped_degraded),
+            GatewayError::Overloaded { .. }
+        ));
+        let wrapped_429 = r#"{"error":{"message":"Provider returned error","code":400,"metadata":{"raw":"{\"error\":{\"code\":429,\"message\":\"temporarily rate-limited upstream\"}}","provider_name":"Venice"}}}"#;
+        assert!(matches!(
+            GatewayError::from_response(400, &headers, wrapped_429),
+            GatewayError::RateLimited { .. }
+        ));
+        let wrapped_503 = r#"{"error":{"message":"Provider returned error","code":400,"metadata":{"raw":"{\"error\":{\"code\":503,\"message\":\"service unavailable\"}}","provider_name":"Upstream"}}}"#;
+        assert!(matches!(
+            GatewayError::from_response(400, &headers, wrapped_503),
+            GatewayError::Overloaded { .. }
+        ));
+        let wrapped_401 = r#"{"error":{"message":"Provider returned error","code":401,"metadata":{"raw":"invalid api key","provider_name":"Upstream"}}}"#;
+        assert!(matches!(
+            GatewayError::from_response(400, &headers, wrapped_401),
+            GatewayError::Auth
+        ));
+        let wrapped_402 = r#"{"error":{"message":"Provider returned error","code":402,"metadata":{"raw":"insufficient balance","provider_name":"Upstream"}}}"#;
+        assert!(matches!(
+            GatewayError::from_response(400, &headers, wrapped_402),
+            GatewayError::AccountQuota { .. }
+        ));
+    }
+
+    #[test]
+    fn from_response_classifies_server_and_overloaded_statuses() {
+        let headers = HeaderMap::new();
+        assert!(matches!(
+            GatewayError::from_response(503, &headers, "cache_admission_unavailable"),
+            GatewayError::Overloaded { .. }
+        ));
+        assert!(matches!(
+            GatewayError::from_response(529, &headers, "overloaded"),
+            GatewayError::Overloaded { .. }
+        ));
+        assert!(matches!(
+            GatewayError::from_response(500, &headers, "internal error"),
+            GatewayError::Server { status: 500 }
+        ));
+        assert!(matches!(
+            GatewayError::from_response(502, &headers, "bad gateway"),
+            GatewayError::Server { status: 502 }
+        ));
+        assert!(matches!(
+            GatewayError::from_response(504, &headers, "gateway timeout"),
+            GatewayError::Server { status: 504 }
+        ));
+    }
+
+    #[test]
+    fn from_response_429_respects_retry_after_header() {
+        let mut headers = HeaderMap::new();
+        headers.insert("retry-after", "12".parse().unwrap());
+        let err = GatewayError::from_response(429, &headers, "slow down");
+        assert!(matches!(
+            err,
+            GatewayError::RateLimited { retry_after } if retry_after == Duration::from_secs(12)
+        ));
+    }
+
+    #[test]
+    fn parse_retry_after_handles_numeric_clamping_and_invalid_values() {
+        assert_eq!(parse_retry_after("42"), Some(Duration::from_secs(42)));
+        assert_eq!(parse_retry_after("0"), Some(Duration::from_secs(5)));
+        assert_eq!(parse_retry_after("9999"), Some(Duration::from_secs(300)));
+        assert_eq!(parse_retry_after("not-a-date"), None);
+        assert_eq!(parse_retry_after(""), None);
+    }
+
+    #[test]
+    fn display_debug_and_detailed_message_redact_all_secret_prefixes() {
+        let secrets = [
+            "sk-or-v1-secret-token-1234567890abcdef",
+            "nvapi-secret-nvidia-key-1234567890abcdef",
+            "AIzaSySecretGoogleApiKey1234567890abcdef",
+        ];
+        for secret in secrets {
+            let client = GatewayError::Client {
+                status: 400,
+                body: format!("rejected key Bearer {secret}"),
+            };
+            let net = GatewayError::Network(format!("failed with {secret}"));
+            for rendered in [
+                client.to_string(),
+                format!("{client:?}"),
+                client.detailed_message_vi(),
+                net.to_string(),
+                format!("{net:?}"),
+                net.detailed_message_vi(),
+            ] {
+                assert!(
+                    !rendered.contains(secret),
+                    "secret leaked in rendered error: {rendered}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn protocol_code_maps_every_gateway_error_variant() {
+        assert_eq!(GatewayError::Auth.error_code(), ErrorCode::ProviderAuth);
+        assert_eq!(
+            GatewayError::AccountQuota { status: 403 }.error_code(),
+            ErrorCode::ProviderError {
+                status: SafeU64::saturating(403),
+            }
+        );
+        assert_eq!(
+            GatewayError::RateLimited {
+                retry_after: Duration::from_secs(7),
+            }
+            .error_code(),
+            ErrorCode::ProviderRateLimited {
+                retry_after_s: SafeU64::saturating(7),
+            }
+        );
+        assert_eq!(
+            GatewayError::Overloaded { retry_after: None }.error_code(),
+            ErrorCode::ProviderOverloaded
+        );
+        assert_eq!(GatewayError::Timeout.error_code(), ErrorCode::Timeout);
+        assert_eq!(GatewayError::Cancelled.error_code(), ErrorCode::Cancelled);
+        assert_eq!(
+            GatewayError::BudgetExhausted { budget: None }.error_code(),
+            ErrorCode::ProviderError {
+                status: SafeU64::saturating(402),
+            }
+        );
+    }
+
+    #[test]
+    fn quota_exceeded_daily_and_zero_quota_skip_same_model_retries() {
+        let daily = GatewayError::QuotaExceeded {
+            retry_after: Duration::from_secs(60),
+            detail: Box::new(RateLimitNotice {
+                daily_exhausted: true,
+                ..RateLimitNotice::default()
+            }),
+        };
+        assert!(daily.same_model_retry_pointless());
+        assert!(!daily.is_same_model_retryable());
+        assert!(daily.is_failoverable());
+
+        let zero = GatewayError::QuotaExceeded {
+            retry_after: Duration::from_secs(60),
+            detail: Box::new(RateLimitNotice {
+                zero_quota: true,
+                ..RateLimitNotice::default()
+            }),
+        };
+        assert!(zero.same_model_retry_pointless());
+        assert!(!zero.is_same_model_retryable());
+        assert!(zero.is_failoverable());
+
+        let rpm = GatewayError::QuotaExceeded {
+            retry_after: Duration::from_secs(5),
+            detail: Box::new(RateLimitNotice {
+                rpm_limit: Some(10),
+                ..RateLimitNotice::default()
+            }),
+        };
+        assert!(!rpm.same_model_retry_pointless());
+        assert!(rpm.is_same_model_retryable());
+    }
+
+    #[test]
+    fn retry_reason_vi_covers_all_retryable_variants() {
+        assert!(!GatewayError::Timeout.retry_reason_vi().is_empty());
+        assert!(
+            !GatewayError::AccountQuota { status: 403 }
+                .retry_reason_vi()
+                .is_empty()
+        );
+        assert!(
+            !GatewayError::RateLimited {
+                retry_after: Duration::from_secs(1),
+            }
+            .retry_reason_vi()
+            .is_empty()
+        );
+        assert!(
+            !GatewayError::Overloaded { retry_after: None }
+                .retry_reason_vi()
+                .is_empty()
+        );
+        assert!(
+            !GatewayError::Server { status: 0 }
+                .retry_reason_vi()
+                .is_empty()
+        );
+        assert!(
+            !GatewayError::Server { status: 502 }
+                .retry_reason_vi()
+                .is_empty()
+        );
+        assert!(
+            !GatewayError::Network("eof".into())
+                .retry_reason_vi()
+                .is_empty()
+        );
+    }
+
+    #[test]
+    fn model_unavailable_recognizes_tools_required_and_404() {
+        let headers = HeaderMap::new();
+        let needs_tools = GatewayError::from_response(
+            400,
+            &headers,
+            r#"{"error":{"message":"This model requires a non-empty 'tools' array"}}"#,
+        );
+        assert!(needs_tools.is_model_unavailable());
+        assert!(needs_tools.is_failoverable());
+        assert!(needs_tools.same_model_retry_pointless());
+    }
 }

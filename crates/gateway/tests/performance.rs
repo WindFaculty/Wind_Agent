@@ -184,3 +184,66 @@ async fn two_thousand_consecutive_calls_complete_with_bounded_snapshot() {
     assert!(diagnostics.recent_events.len() <= 200);
     assert!(gateway.diagnostic_events().len() <= 200);
 }
+
+#[tokio::test]
+async fn ten_thousand_mock_calls_keep_memory_and_diagnostics_bounded() {
+    use tokio::sync::Semaphore;
+
+    let server = start_mock().await;
+    let models = 600usize;
+    let temp = TempDir::new();
+    let path = temp.path.join("catalog").join("models.user.json");
+    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+    std::fs::write(
+        &path,
+        catalog(&server.base_url, models, false, "text-fast").to_string(),
+    )
+    .unwrap();
+    let keys = Arc::new(MemoryCredentials::new());
+    keys.insert(&ProviderId::from("bench"), "key");
+    let gateway = Arc::new(
+        Gateway::new(
+            GatewayConfig::new(path, windagent_protocol::Profile::Dev)
+                .with_idle_timeout(Duration::from_secs(5))
+                .with_max_attempts(1)
+                .with_policy(GatewayPolicy {
+                    adaptive_pacing: false,
+                    max_inflight_per_provider: 16,
+                    ..GatewayPolicy::default()
+                }),
+            keys,
+            Arc::new(NoopUsageSink),
+        )
+        .expect("gateway"),
+    );
+
+    let sem = Arc::new(Semaphore::new(16));
+    let mut handles = Vec::with_capacity(10_000);
+    for index in 0..10_000usize {
+        let permit = Arc::clone(&sem).acquire_owned().await.unwrap();
+        let gw = Arc::clone(&gateway);
+        handles.push(tokio::spawn(async move {
+            let _permit = permit;
+            let model = ModelRef {
+                provider_id: ProviderId::from("bench"),
+                model_id: ModelId::from(format!("bench-model-{}:free", index % models)),
+            };
+            let (_, error) =
+                collect(gw.stream(request(model, index), CancellationToken::new())).await;
+            assert!(error.is_none(), "lượt {index}: {error:?}");
+        }));
+    }
+    for handle in handles {
+        handle.await.unwrap();
+    }
+
+    assert_eq!(server.mock.request_count(), 10_000);
+    let diagnostics = gateway.diagnostics();
+    assert_eq!(diagnostics.counters.calls_total, 10_000);
+    assert_eq!(diagnostics.counters.calls_ok, 10_000);
+    assert_eq!(diagnostics.counters.calls_error, 0);
+    assert!(diagnostics.models.len() <= 512);
+    assert!(diagnostics.rate_limits.len() <= 512);
+    assert!(diagnostics.recent_events.len() <= 50);
+    assert!(gateway.diagnostic_events().len() <= 200);
+}

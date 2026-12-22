@@ -1137,4 +1137,106 @@ mod tests {
         assert_eq!(statuses[0].reserved_usd, "0.1");
         assert_eq!(statuses[0].state, BudgetState::Warn);
     }
+
+    #[test]
+    fn parse_usd_micros_handles_decimals_whitespace_and_rejects_negative_or_garbage() {
+        assert_eq!(parse_usd_micros("0"), Some(0));
+        assert_eq!(parse_usd_micros("1"), Some(1_000_000));
+        assert_eq!(parse_usd_micros(" 2.5 "), Some(2_500_000));
+        assert_eq!(parse_usd_micros("0.000001"), Some(1));
+        assert_eq!(parse_usd_micros("-1"), None);
+        assert_eq!(parse_usd_micros("abc"), None);
+        assert_eq!(parse_usd_micros("1.2.3"), None);
+        assert_eq!(parse_usd_micros(""), None);
+    }
+
+    #[test]
+    fn usd_per_token_to_micros_per_mtok_converts_and_rejects_invalid() {
+        assert_eq!(usd_per_token_to_micros_per_mtok("0"), Some(0));
+        assert_eq!(
+            usd_per_token_to_micros_per_mtok("0.000001"),
+            Some(1_000_000)
+        );
+        assert_eq!(usd_per_token_to_micros_per_mtok("-0.01"), None);
+        assert_eq!(usd_per_token_to_micros_per_mtok("free"), None);
+    }
+
+    #[test]
+    fn format_usd_trims_trailing_zeros_and_formats_subdollar_values() {
+        assert_eq!(format_usd(0), "0");
+        assert_eq!(format_usd(1_000_000), "1");
+        assert_eq!(format_usd(1_500_000), "1.5");
+        assert_eq!(format_usd(250_000), "0.25");
+        assert_eq!(format_usd(1), "0.000001");
+    }
+
+    #[test]
+    fn price_estimate_and_cost_micros_saturate_on_extreme_tokens() {
+        let price = Price {
+            input_micros_per_mtok: u64::MAX / 2,
+            output_micros_per_mtok: u64::MAX / 2,
+        };
+        let est = price.estimate_micros(u64::MAX, u64::MAX);
+        assert!(est > 0);
+        let actual = price.cost_micros(u64::MAX, u64::MAX);
+        assert!(actual > 0);
+    }
+
+    #[test]
+    fn price_zero_costs_zero_for_any_token_count() {
+        assert_eq!(Price::ZERO.cost_micros(1_000_000, 1_000_000), 0);
+        assert_eq!(Price::ZERO.estimate_micros(500_000, 500_000), 0);
+    }
+
+    #[test]
+    fn budget_scope_rank_orders_from_narrowest_to_widest() {
+        assert!(budget_scope_rank(BudgetScope::Department) < budget_scope_rank(BudgetScope::Total));
+        assert!(budget_scope_rank(BudgetScope::Provider) < budget_scope_rank(BudgetScope::Total));
+        assert!(budget_scope_rank(BudgetScope::Background) < budget_scope_rank(BudgetScope::Total));
+    }
+
+    #[test]
+    fn memory_ledger_release_and_settle_update_totals_accurately() {
+        let ledger = MemoryBudgetLedger::default();
+        let r1 = ledger.reserve("b1", "2026-12-20", 500_000);
+        let r2 = ledger.reserve("b1", "2026-12-20", 300_000);
+        assert_eq!(ledger.totals("b1", "2026-12-20").unwrap(), (0, 800_000));
+        ledger.release(r1);
+        assert_eq!(ledger.totals("b1", "2026-12-20").unwrap(), (0, 300_000));
+        ledger.settle(r2, 120_000);
+        assert_eq!(ledger.totals("b1", "2026-12-20").unwrap(), (120_000, 0));
+    }
+
+    #[test]
+    fn budget_applies_filters_provider_scope_correctly() {
+        let openai = ProviderId::from("openai");
+        let nvidia = ProviderId::from("nvidia");
+        let mut prov_budget = budget("p-openai", BudgetScope::Provider, None);
+        prov_budget.provider_id = Some(openai.clone());
+        assert!(budget_applies(&prov_budget, &openai, false, None));
+        assert!(!budget_applies(&prov_budget, &nvidia, false, None));
+        let total = budget("total", BudgetScope::Total, None);
+        assert!(budget_applies(&total, &openai, false, None));
+        assert!(budget_applies(&total, &nvidia, true, None));
+    }
+
+    #[test]
+    fn status_reports_exceeded_when_spent_reaches_limit() {
+        let ledger = MemoryBudgetLedger::default();
+        let b = budget("cap", BudgetScope::Total, None);
+        let key = period_key(BudgetPeriod::Day);
+        ledger.settle(ledger.reserve("cap", &key, 1_000_000), 1_000_000);
+        let statuses = budget_statuses(std::slice::from_ref(&b), &ledger);
+        assert_eq!(statuses[0].state, BudgetState::Exceeded);
+        assert_eq!(statuses[0].spent_usd, "1");
+    }
+
+    #[test]
+    fn period_key_differs_between_day_and_month() {
+        let day = period_key(BudgetPeriod::Day);
+        let month = period_key(BudgetPeriod::Month);
+        assert_eq!(day.len(), 10);
+        assert_eq!(month.len(), 7);
+        assert!(day.starts_with(&month));
+    }
 }

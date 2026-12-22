@@ -61,6 +61,7 @@ test("bridge errors become RpcCallError with the protocol code", async () => {
 
 test("gateway diagnostics wrappers use rpc_call outside MethodTypes", async () => {
   handler = async () => ({
+    uptime_ms: 1000,
     policy: {
       max_derived_candidates: 12,
       all_blocked_wait_ms: 2000,

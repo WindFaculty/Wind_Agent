@@ -169,3 +169,45 @@ test("classifier search keeps built-in rules and decision defaults outside the c
     backend: "gemini", model: "gemini-decision-1",
   });
 });
+
+test("policy form validates ranges and serializes edited GatewayPolicySettings", () => {
+  const form = autoModelForm(settings);
+  expect(form.policy.maxDerivedCandidates).toBe("12");
+  expect(form.policy.adaptivePacing).toBe(true);
+  expect(form.policy.qualityGuard).toBe(true);
+
+  const invalid = {
+    ...form,
+    policyEdited: true,
+    policy: { ...form.policy, maxDerivedCandidates: "0" },
+  };
+  expect(validateAutoModelForm(invalid)).toBe("policyInvalid");
+
+  const edited = {
+    ...form,
+    policyEdited: true,
+    policy: {
+      ...form.policy,
+      authQuarantineCooldownS: "120",
+      quotaQuarantineCooldownS: "30",
+      maxDerivedCandidates: "10",
+      allBlockedWaitMs: "1500",
+      adaptivePacing: false,
+      pacingIntervalMs: "20",
+      maxInflightPerProvider: "6",
+      qualityGuard: false,
+    },
+  };
+  expect(validateAutoModelForm(edited)).toBeNull();
+  const routing = serializeRouting(edited, settings.routing);
+  expect(routing.policy).toEqual({
+    auth_quarantine_cooldown_s: 120,
+    quota_quarantine_cooldown_s: 30,
+    max_derived_candidates: 10,
+    all_blocked_wait_ms: 1500,
+    adaptive_pacing: false,
+    pacing_interval_ms: 20,
+    max_inflight_per_provider: 6,
+    quality_guard: false,
+  });
+});

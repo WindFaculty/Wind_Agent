@@ -53,7 +53,8 @@
     {
       "title": "Sản phẩm",
       "pages": [
-        { "path": "docs/product/agent-workbench.html", "title": "Ứng dụng lập trình đa model" }
+        { "path": "docs/product/agent-workbench.html", "title": "Ứng dụng lập trình đa model" },
+        { "path": "docs/product/assistant-desktop-control.html", "title": "Trợ lý ảo điều khiển desktop (Freefall-style)" }
       ]
     },
     {

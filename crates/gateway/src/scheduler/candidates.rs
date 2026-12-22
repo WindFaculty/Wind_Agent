@@ -307,7 +307,7 @@ impl Inner {
         let routing = self.routing();
         let (references, limit) = if routing.fallback_chain.is_empty() {
             let references = self.derived_failover_references(req, requested);
-            let limit = derived_candidate_limit(&references, self.policy.max_derived_candidates);
+            let limit = derived_candidate_limit(&references, self.policy().max_derived_candidates);
             (references, Some(limit))
         } else {
             (routing.fallback_chain.clone(), None)

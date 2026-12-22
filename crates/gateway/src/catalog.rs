@@ -1191,4 +1191,115 @@ mod tests {
             .expect("remove provider");
         assert!(catalog.generation() > after_provider);
     }
+
+    #[test]
+    fn parse_protocol_hint_maps_known_strings_and_ignores_unknown() {
+        assert_eq!(
+            parse_protocol_hint("openai_responses"),
+            Some(Protocol::OpenaiResponses)
+        );
+        assert_eq!(
+            parse_protocol_hint("/v1/responses"),
+            Some(Protocol::OpenaiResponses)
+        );
+        assert_eq!(
+            parse_protocol_hint("anthropic_messages"),
+            Some(Protocol::AnthropicMessages)
+        );
+        assert_eq!(
+            parse_protocol_hint("/v1/messages"),
+            Some(Protocol::AnthropicMessages)
+        );
+        assert_eq!(
+            parse_protocol_hint("openai_chat"),
+            Some(Protocol::OpenaiChat)
+        );
+        assert_eq!(parse_protocol_hint("ollama"), Some(Protocol::Ollama));
+        assert_eq!(parse_protocol_hint("totally-unknown-proto"), None);
+    }
+
+    #[test]
+    fn infer_google_protocol_handles_gemini_models() {
+        let methods = vec!["generateContent".to_string()];
+        assert_eq!(
+            infer_google_protocol("gemini-2.5-flash", Some(&methods)),
+            Some(Protocol::GeminiGenerateContent)
+        );
+        assert_eq!(
+            infer_google_protocol("gemini-decision-1", None),
+            Some(Protocol::GeminiDecisions)
+        );
+    }
+
+    #[test]
+    fn infer_opencode_protocol_maps_claude_gpt_and_default_models() {
+        assert_eq!(
+            infer_opencode_protocol("claude-sonnet-4-5"),
+            Protocol::AnthropicMessages
+        );
+        assert_eq!(
+            infer_opencode_protocol("gpt-5.4"),
+            Protocol::OpenaiResponses
+        );
+        assert_eq!(
+            infer_opencode_protocol("deepseek-v4.1-flash"),
+            Protocol::OpenaiChat
+        );
+    }
+
+    #[test]
+    fn is_free_model_hint_detects_free_suffix_and_local_providers() {
+        assert!(is_free_model_hint("google/gemma-4:free", "Gemma 4"));
+        assert!(is_free_model_hint("qwen3", "Qwen 3 (free)"));
+        assert!(is_free_model_hint("deepseek-free", "DeepSeek"));
+        assert!(!is_free_model_hint("gpt-5", "GPT-5"));
+        assert!(!is_free_model_hint("claude-sonnet-4-5", "Claude Sonnet"));
+    }
+
+    #[test]
+    fn upsert_provider_rejects_insecure_remote_http_url() {
+        let provider = custom_provider("p1", "P1");
+        let mut catalog = ModelCatalog::single_provider(provider, model("p1", "m1"));
+        let bad = Provider {
+            id: ProviderId::from("evil"),
+            name: "Evil".into(),
+            protocol: Protocol::OpenaiChat,
+            protocols: vec![Protocol::OpenaiChat],
+            base_url: "http://evil.example.com/v1".into(),
+            auth: AuthKind::Bearer,
+            include_usage: true,
+        };
+        assert!(catalog.upsert_provider(bad).is_err());
+    }
+
+    #[test]
+    fn upsert_model_replaces_existing_entry_and_preserves_count() {
+        let provider = custom_provider("p1", "P1");
+        let mut catalog = ModelCatalog::single_provider(provider, model("p1", "m1"));
+        let mut updated = model("p1", "m1");
+        updated.display_name = "Renamed".to_string();
+        catalog.upsert_model(updated).expect("upsert");
+        let keys = crate::credentials::MemoryCredentials::new();
+        let entries = catalog.list(&keys);
+        assert_eq!(entries.len(), 1);
+        assert_eq!(entries[0].display_name, "Renamed");
+    }
+
+    #[test]
+    fn remote_from_ollama_marks_models_free_with_ollama_protocol() {
+        let remote = remote_from_ollama(&[crate::ollama::OllamaModelInfo {
+            name: "qwen3:8b".to_string(),
+            context_length: Some(32_768),
+            supports_tools: true,
+            supports_vision: false,
+            supports_thinking: true,
+            vram_mib: Some(4096),
+        }]);
+        assert_eq!(remote.len(), 1);
+        assert_eq!(remote[0].id, "qwen3:8b");
+        assert_eq!(remote[0].free, Some(true));
+        assert_eq!(remote[0].protocol.as_deref(), Some("ollama"));
+        assert_eq!(remote[0].supports_tools, Some(true));
+        assert_eq!(remote[0].supports_reasoning, Some(true));
+    }
 }
