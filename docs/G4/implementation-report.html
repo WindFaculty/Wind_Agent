@@ -69,6 +69,7 @@
       <h2>Sản phẩm</h2>
       <ul>
         <li><a href="../product/agent-workbench.html">Ứng dụng lập trình đa model</a></li>
+        <li><a href="../product/assistant-desktop-control.html">Trợ lý ảo điều khiển desktop (Freefall-style)</a></li>
       </ul>
       <h2>G3 · Kiến trúc M1</h2>
       <ul>
@@ -137,6 +138,8 @@
       <ul>
         <li><a href="../roadmap/long-running-agents.html">Kế hoạch chạy nhiều ngày và tự cải thiện</a></li>
         <li><a href="../roadmap/context-token-budget.html">Kế hoạch thu gọn ngữ cảnh và kiểm soát token</a></li>
+        <li><a href="../roadmap/orca-adoption.html">Nghiên cứu Orca và kế hoạch orchestration</a></li>
+        <li><a href="../roadmap/orchestration-roadmap.html">Roadmap orchestration, worktree, review và triggers</a></li>
       </ul>
       <h2>Quyết định kiến trúc</h2>
       <ul>
@@ -424,6 +427,16 @@
             </ul>
           </section>
 
+          <section id="gateway-hardening-95">
+            <h2>Bổ sung đợt hardening Gateway 9.5</h2>
+            <p>Sau M2, nhánh <code>feat/g7</code> bổ sung trọn bộ hardening P0–P7 cho model gateway (chi tiết kiến trúc và threat model tại <a href="gateway-resilience.html#DES-G4-030">Chống lỗi và tự chuyển provider</a>):</p>
+            <ul>
+              <li><strong>Chống bão &amp; kiến trúc:</strong> tách <code>scheduler</code> thành 9 module gọn (<code>mod</code>, <code>call</code>, <code>attempt</code>, <code>candidates</code>, <code>health</code>, <code>policy</code>, <code>usage</code>, <code>diagnostics</code>, <code>tests</code>); thêm <code>GatewayPolicy</code> (cấu hình nóng qua <code>settings/update</code>), chuỗi ứng viên tự suy xen kẽ round-robin đa provider (trần 8/12), adaptive pacing 50 ms khi đồng thời, semaphore in-flight 4/provider, all-blocked wait 2 s, quality guard cho <code>auto</code> kèm <code>RerouteCause::QualityDowngrade</code>, sửa lỗi G21 trên VM session.</li>
+              <li><strong>Quan sát, hiệu năng &amp; bảo mật:</strong> <code>Gateway::diagnostics()</code> (có <code>uptime_ms</code>, counters, breaker/quarantine/rate-limit, ring 200 sự kiện với mã <code>gw.*</code>) và <code>DiagnosticEventSink</code> ghi JSONL tại <code>logs/gateway-events.jsonl</code>; UI <code>GatewayDiagnosticsPanel</code> (xóa cách ly provider) và form policy trong <code>AutoModelPanel</code>; cache chỉ mục catalog theo generation/epoch và trần bộ nhớ cho breaker (512), rate-limit (512), learned protocols (512), pacing (256); kiểm soát <code>base_url</code>/redirect/redaction và 18 test bảo mật adversarial.</li>
+              <li><strong>Kết quả đo &amp; kiểm thử:</strong> benchmark mock <code>gw_bench</code> đạt p50 ~0,48–0,51 ms / p95 ~0,65–0,73 ms (ngưỡng ≤ 5 ms/call); test 10.000 call mock giữ snapshot có trần; live stress 3 provider đạt 100% ở c=8 (300/300) và 98,0%–99,7% ở c=12 (392/400, 299/300), 0 timeout; bộ test <code>windagent-gateway</code> mở rộng lên &gt;380 test (gồm seeded chaos, SSE/translation robustness, race, security) cùng script CI <code>scripts/gateway-check.sh</code>.</li>
+            </ul>
+          </section>
+
           <section id="viec-cho-chu-du-an">
             <h2>Việc chờ chủ dự án</h2>
             <ol>
@@ -456,6 +469,7 @@
         <li><a href="#yeu-cau-phi-chuc-nang">Yêu cầu phi chức năng</a></li>
         <li><a href="#sua-loi-nghiem-thu">Sửa lỗi phát hiện khi nghiệm thu</a></li>
         <li><a href="#gioi-han-rui-ro">Giới hạn đã biết và rủi ro</a></li>
+        <li><a href="#gateway-hardening-95">Bổ sung đợt hardening Gateway 9.5</a></li>
         <li><a href="#viec-cho-chu-du-an">Việc chờ chủ dự án</a></li>
       </ul>
     </aside>

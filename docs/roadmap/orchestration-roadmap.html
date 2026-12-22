@@ -1,0 +1,739 @@
+<!doctype html>
+<html lang="vi">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="winddoc:id" content="DOC-AUTO-004">
+  <meta name="winddoc:type" content="planning">
+  <meta name="winddoc:status" content="draft">
+  <meta name="winddoc:owner" content="project-owner">
+  <meta name="winddoc:revision" content="1">
+  <title>Roadmap orchestration, worktree, review và triggers · WindAgent V2</title>
+  <link rel="stylesheet" href="../assets/docs.css">
+</head>
+<body>
+  <a class="skip" href="#content">Chuyển đến nội dung chính</a>
+  <header class="topbar">
+    <a class="brand" href="../index.html"><span class="brand-mark" aria-hidden="true">W</span>WindAgent V2<small>Docs</small></a>
+    <!-- winddoc:sync crumbs -->
+    <nav class="crumbs" aria-label="Vị trí trang">
+      <ol>
+        <li><a href="../index.html">Tài liệu</a></li>
+        <li><a href="long-running-agents.html">Agent tự chủ</a></li>
+        <li aria-current="page">Roadmap orchestration, worktree, review và triggers</li>
+      </ol>
+    </nav>
+    <!-- /winddoc:sync crumbs -->
+    <a class="menu-link" href="#site-nav">Danh mục</a>
+  </header>
+  <div class="shell">
+    <!-- winddoc:sync nav -->
+    <nav id="site-nav" class="site-nav" aria-label="Danh mục tài liệu">
+      <h2>Bắt đầu</h2>
+      <ul>
+        <li><a href="../index.html">Trang chủ tài liệu</a></li>
+        <li><a href="../../README.html">Giới thiệu dự án</a></li>
+        <li><a href="../guides/getting-started.html">Cài đặt và chạy Dev</a></li>
+        <li><a href="../guides/build-and-release.html">Kiểm tra, build và cài đặt</a></li>
+        <li><a href="../guides/troubleshooting.html">Tra lỗi runtime probe</a></li>
+      </ul>
+      <h2>Bản đồ dự án</h2>
+      <ul>
+        <li><a href="../atlas/index.html">Tổng quan bằng sơ đồ</a></li>
+        <li><a href="../atlas/architecture.html">Kiến trúc qua sơ đồ</a></li>
+        <li><a href="../atlas/flows.html">Luồng chạy từng bước</a></li>
+        <li><a href="../atlas/traceability.html">Truy vết yêu cầu</a></li>
+        <li><a href="../atlas/tools.html">Bản tương tác và video</a></li>
+      </ul>
+      <h2>G0 · Nền tảng</h2>
+      <ul>
+        <li><a href="../G0/plan.html">Kế hoạch G0</a></li>
+        <li><a href="../G0/environment.html">Môi trường kiểm thử</a></li>
+        <li><a href="../G0/test-plan.html">Kế hoạch kiểm thử</a></li>
+        <li><a href="../G0/test-report.html">Kết quả kiểm thử</a></li>
+        <li><a href="../G0/implementation-report.html">Báo cáo triển khai</a></li>
+        <li><a href="../G0/gate.html">Quyết định exit gate</a></li>
+      </ul>
+      <h2>G1 · Kiến trúc</h2>
+      <ul>
+        <li><a href="../G1/index.html">Tổng quan G1</a></li>
+        <li><a href="../G1/system-architecture.html">Kiến trúc hệ thống</a></li>
+        <li><a href="../G1/module-charters.html">Charter 7 module</a></li>
+        <li><a href="../G1/contracts-and-ipc.html">Hợp đồng IPC và sự kiện</a></li>
+        <li><a href="../G1/security-and-requirements.html">Yêu cầu và bảo mật</a></li>
+      </ul>
+      <h2>G2 · Vertical slice</h2>
+      <ul>
+        <li><a href="../G2/implementation-report.html">Báo cáo triển khai G2</a></li>
+      </ul>
+      <h2>Sản phẩm</h2>
+      <ul>
+        <li><a href="../product/agent-workbench.html">Ứng dụng lập trình đa model</a></li>
+        <li><a href="../product/assistant-desktop-control.html">Trợ lý ảo điều khiển desktop (Freefall-style)</a></li>
+      </ul>
+      <h2>G3 · Kiến trúc M1</h2>
+      <ul>
+        <li><a href="../G3/index.html">Tổng quan kiến trúc M1</a></li>
+        <li><a href="../G3/system-architecture.html">Kiến trúc hệ thống M1</a></li>
+        <li><a href="../G3/modules.html">Crate và module M1</a></li>
+        <li><a href="../G3/protocol-v3.html">Protocol v3</a></li>
+        <li><a href="../G3/agent-runtime.html">Agent runtime</a></li>
+        <li><a href="../G3/workspace-and-storage.html">Workspace Engine và lưu trữ</a></li>
+        <li><a href="../G3/model-gateway.html">Model gateway</a></li>
+        <li><a href="../G3/desktop-ui.html">Giao diện desktop</a></li>
+        <li><a href="../G3/security.html">Bảo mật và quyền M1</a></li>
+        <li><a href="../G3/implementation-plan.html">Kế hoạch triển khai M1</a></li>
+        <li><a href="../G3/implementation-report.html">Báo cáo triển khai M1</a></li>
+        <li><a href="../G3/oss-research.html">Nghiên cứu OSS và câu hỏi</a></li>
+        <li><a href="../G3/poc-results.html">Kết quả PoC</a></li>
+      </ul>
+      <h2>G4 · Kiến trúc M2</h2>
+      <ul>
+        <li><a href="../G4/index.html">Tổng quan kiến trúc M2</a></li>
+        <li><a href="../G4/oss-research.html">Nghiên cứu OSS và câu hỏi M2</a></li>
+        <li><a href="../G4/poc-results.html">Kết quả PoC M2</a></li>
+        <li><a href="../G4/protocol-v3-m2.html">Bổ sung giao thức v3</a></li>
+        <li><a href="../G4/model-gateway-m2.html">Model gateway M2</a></li>
+        <li><a href="../G4/gateway-resilience.html">Chống lỗi và tự chuyển provider</a></li>
+        <li><a href="../G4/web-and-browser.html">Web search và trình duyệt</a></li>
+        <li><a href="../G4/sandbox-m2.html">Sandbox và bảo mật M2</a></li>
+        <li><a href="../G4/desktop-ui-m2.html">Giao diện desktop M2</a></li>
+        <li><a href="../G4/implementation-plan.html">Kế hoạch triển khai M2</a></li>
+        <li><a href="../G4/implementation-report.html">Báo cáo triển khai M2</a></li>
+      </ul>
+      <h2>G5 · Kiến trúc M3</h2>
+      <ul>
+        <li><a href="../G5/index.html">Tổng quan kiến trúc M3a</a></li>
+        <li><a href="../G5/oss-research.html">Nghiên cứu thị trường, OSS và câu hỏi M3</a></li>
+        <li><a href="../G5/poc-results.html">Kết quả PoC M3a</a></li>
+        <li><a href="../G5/protocol-v3-m3a.html">Bổ sung giao thức v3 cho M3a</a></li>
+        <li><a href="../G5/extensions-m3a.html">Tiến trình, skills, MCP và hooks</a></li>
+        <li><a href="../G5/agent-quality-m3a.html">Plan, memory, LSP và checkpoint</a></li>
+        <li><a href="../G5/security-m3a.html">Bảo mật M3a</a></li>
+        <li><a href="../G5/desktop-ui-m3a.html">Giao diện desktop M3a</a></li>
+        <li><a href="../G5/baseline-swebench.html">Baseline benchmark giữ năng lực</a></li>
+        <li><a href="../G5/implementation-plan.html">Kế hoạch triển khai M3a</a></li>
+        <li><a href="../G5/implementation-report.html">Báo cáo triển khai M3a</a></li>
+        <li><a href="../G5/manager-m3b.html">Agent manager, lịch chạy và ACP (M3b)</a></li>
+        <li><a href="../G5/security-ui-m3b.html">Bảo mật và giao diện M3b</a></li>
+        <li><a href="../G5/implementation-plan-m3b.html">Kế hoạch triển khai M3b</a></li>
+        <li><a href="../G5/implementation-report-m3b.html">Báo cáo triển khai M3b</a></li>
+      </ul>
+      <h2>G6 · Máy ảo agent</h2>
+      <ul>
+        <li><a href="../G6/vm-poc-plan.html">Kế hoạch PoC máy ảo agent (NVX)</a></li>
+        <li><a href="../G6/poc-results.html">Kết quả PoC máy ảo agent</a></li>
+        <li><a href="../G6/agent-in-vm-plan.html">Kế hoạch áp dụng agent trong máy ảo</a></li>
+        <li><a href="../G6/implementation-report.html">Báo cáo triển khai máy ảo agent (V1–V5)</a></li>
+        <li><a href="../G6/hotplug-display-report.html">Báo cáo cắm nóng tài nguyên và màn hình trực tiếp</a></li>
+        <li><a href="../G6/agent-vm-report.html">Báo cáo hoàn thiện agent trong máy ảo</a></li>
+      </ul>
+      <h2>G7 · Hai chế độ chạy</h2>
+      <ul>
+        <li><a href="../G7/index.html">Tổng quan kiến trúc G7</a></li>
+        <li><a href="../G7/implementation-plan.html">Kế hoạch triển khai G7</a></li>
+        <li><a href="../G7/implementation-report.html">Báo cáo triển khai G7</a></li>
+      </ul>
+      <h2>Agent tự chủ</h2>
+      <ul>
+        <li><a href="long-running-agents.html">Kế hoạch chạy nhiều ngày và tự cải thiện</a></li>
+        <li><a href="context-token-budget.html">Kế hoạch thu gọn ngữ cảnh và kiểm soát token</a></li>
+        <li><a href="orca-adoption.html">Nghiên cứu Orca và kế hoạch orchestration</a></li>
+        <li><a href="orchestration-roadmap.html" aria-current="page">Roadmap orchestration, worktree, review và triggers</a></li>
+      </ul>
+      <h2>Quyết định kiến trúc</h2>
+      <ul>
+        <li><a href="../adr/index.html">Sổ ADR</a></li>
+        <li><a href="../adr/ADR-G0-001-stack-and-monorepo.html">G0-001 · Stack và monorepo</a></li>
+        <li><a href="../adr/ADR-G0-002-profile-isolation.html">G0-002 · Cô lập profile</a></li>
+        <li><a href="../adr/ADR-G0-003-ipc-sidecar.html">G0-003 · Probe và IPC v1</a></li>
+        <li><a href="../adr/ADR-G0-004-packaging.html">G0-004 · Installer NSIS</a></li>
+        <li><a href="../adr/ADR-DOC-001-html-canonical.html">DOC-001 · HTML chuẩn tắc</a></li>
+        <li><a href="../adr/ADR-DOC-002-id-and-relations.html">DOC-002 · ID và quan hệ</a></li>
+        <li><a href="../adr/ADR-DOC-003-workspace-and-ir.html">DOC-003 · Workspace và IR</a></li>
+        <li><a href="../adr/ADR-DOC-004-local-first-artifacts.html">DOC-004 · Artifact local-first</a></li>
+        <li><a href="../adr/ADR-DOC-005-readonly-context-mcp.html">DOC-005 · Context read-only</a></li>
+        <li><a href="../adr/ADR-DOC-006-quality-gates-lifecycle.html">DOC-006 · Quality gates</a></li>
+        <li><a href="../adr/ADR-DOC-007-facts-and-generated-regions.html">DOC-007 · Lớp sự thật</a></li>
+        <li><a href="../adr/ADR-DOC-008-code-doc-linking.html">DOC-008 · Nối mã và tài liệu</a></li>
+        <li><a href="../adr/ADR-DOC-009-ai-proposals.html">DOC-009 · Đề xuất do AI viết</a></li>
+        <li><a href="../adr/ADR-DOC-010-generated-diagrams.html">DOC-010 · Sơ đồ sinh tự động</a></li>
+        <li><a href="../adr/ADR-G1-001-ipc-transport-and-lifecycle.html">G1-001 · IPC v2</a></li>
+        <li><a href="../adr/ADR-G1-002-cancellation-and-state-ownership.html">G1-002 · Hủy và trạng thái</a></li>
+        <li><a href="../adr/ADR-G1-003-policy-approval-and-credential-boundary.html">G1-003 · Phê duyệt và credential</a></li>
+        <li><a href="../adr/ADR-G3-001-protocol-v3-acp.html">G3-001 · Protocol v3 (ACP)</a></li>
+        <li><a href="../adr/ADR-G3-002-session-turn-item.html">G3-002 · Session, Turn, Item</a></li>
+        <li><a href="../adr/ADR-G3-003-event-log-sqlite.html">G3-003 · Nhật ký và chỉ mục</a></li>
+        <li><a href="../adr/ADR-G3-004-rust-model-gateway.html">G3-004 · Model gateway Rust</a></li>
+        <li><a href="../adr/ADR-G3-005-auto-permission-policy.html">G3-005 · Quyền tự động</a></li>
+        <li><a href="../adr/ADR-G3-006-workspace-engine-changeset.html">G3-006 · Workspace Engine</a></li>
+        <li><a href="../adr/ADR-G3-007-monaco-editor-csp.html">G3-007 · Monaco và CSP</a></li>
+        <li><a href="../adr/ADR-G3-008-concurrency-and-locking.html">G3-008 · Đồng thời và khóa sửa</a></li>
+        <li><a href="../adr/ADR-G3-009-schema-and-ts-types.html">G3-009 · Schema và kiểu TS</a></li>
+        <li><a href="../adr/ADR-G4-001-loopback-gateway-translation.html">G4-001 · Cổng loopback và dịch giao thức</a></li>
+        <li><a href="../adr/ADR-G4-002-routing-failover-budgets.html">G4-002 · Định tuyến, failover, ngân sách</a></li>
+        <li><a href="../adr/ADR-G4-003-local-models-auto-model.html">G4-003 · Model cục bộ và auto model</a></li>
+        <li><a href="../adr/ADR-G4-004-web-search.html">G4-004 · Web search đa backend</a></li>
+        <li><a href="../adr/ADR-G4-005-browser-control-cdp.html">G4-005 · Trình duyệt qua CDP gốc</a></li>
+        <li><a href="../adr/ADR-G4-006-command-sandbox.html">G4-006 · Sandbox cho lệnh chạy</a></li>
+        <li><a href="../adr/ADR-G4-007-desktop-shell-m2.html">G4-007 · Giao diện M2</a></li>
+        <li><a href="../adr/ADR-G5-001-host-process-substrate.html">G5-001 · Nền tiến trình do Host sở hữu</a></li>
+        <li><a href="../adr/ADR-G5-002-agent-skills.html">G5-002 · Agent Skills</a></li>
+        <li><a href="../adr/ADR-G5-003-mcp-client.html">G5-003 · Client MCP</a></li>
+        <li><a href="../adr/ADR-G5-004-hooks.html">G5-004 · Hooks</a></li>
+        <li><a href="../adr/ADR-G5-005-plan-mode-specs.html">G5-005 · Plan mode và spec</a></li>
+        <li><a href="../adr/ADR-G5-006-memory.html">G5-006 · Memory</a></li>
+        <li><a href="../adr/ADR-G5-007-lsp.html">G5-007 · LSP cho agent</a></li>
+        <li><a href="../adr/ADR-G5-008-checkpoint-rewind.html">G5-008 · Checkpoint và tua lại</a></li>
+        <li><a href="../adr/ADR-G5-009-m2-leftovers.html">G5-009 · Vết còn lại của M2</a></li>
+        <li><a href="../adr/ADR-G5-010-background-runs-scheduler.html">G5-010 · Lần chạy nền và lịch</a></li>
+        <li><a href="../adr/ADR-G5-011-acp-client-registry.html">G5-011 · Client ACP và registry</a></li>
+        <li><a href="../adr/ADR-G5-012-background-permissions-tray-shell.html">G5-012 · Quyền chạy nền, khay hệ thống</a></li>
+        <li><a href="../adr/ADR-G6-001-agent-in-microvm.html">G6-001 · Agent chạy trong microVM NVX</a></li>
+        <li><a href="../adr/ADR-G7-001-execution-modes.html">G7-001 · Hai chế độ chạy</a></li>
+        <li><a href="../adr/ADR-G7-002-safety-judge.html">G7-002 · Bộ phán xét an toàn</a></li>
+        <li><a href="../adr/ADR-G7-003-decision-provider.html">G7-003 · Decision provider</a></li>
+        <li><a href="../adr/ADR-G7-004-shared-agent-vm.html">G7-004 · Máy ảo dùng chung</a></li>
+        <li><a href="../adr/ADR-G7-005-guest-agent-runtime.html">G7-005 · Runtime agent trong guest</a></li>
+      </ul>
+      <h2>WindDoc</h2>
+      <ul>
+        <li><a href="../winddoc/master-plan.html">Master plan</a></li>
+        <li><a href="../winddoc/project-intelligence.html">Nghiên cứu Project Intelligence</a></li>
+        <li><a href="../winddoc/index.html">Hồ sơ D0</a></li>
+        <li><a href="../winddoc/source-ledger.html">Source ledger</a></li>
+        <li><a href="../winddoc/candidate-lock.html">Candidate lock</a></li>
+        <li><a href="../winddoc/poc-and-fixtures.html">PoC và fixture</a></li>
+        <li><a href="../winddoc/poc-results.html">Kết quả PoC</a></li>
+        <li><a href="../winddoc/d0-review.html">Đánh giá D0</a></li>
+        <li><a href="../winddoc/d1-report.html">Báo cáo D1</a></li>
+        <li><a href="../winddoc/d1-review.html">Nghiệm thu D1</a></li>
+      </ul>
+      <h2>Đóng góp</h2>
+      <ul>
+        <li><a href="../contributing/agent-workflow.html">Quy trình agent</a></li>
+        <li><a href="../contributing/style-guide.html">Quy chuẩn tài liệu</a></li>
+        <li><a href="../contributing/template.html">Mẫu trang</a></li>
+        <li><a href="../records/index.html">Nhật ký công việc</a></li>
+        <li><a href="../records/git-local-branch.html">Tạo nhánh Git local</a></li>
+        <li><a href="../records/commit-agent-workflow.html">Commit quy trình agent</a></li>
+        <li><a href="../records/html-docs-migration.html">Chuyển tài liệu sang HTML</a></li>
+        <li><a href="../records/github-connection.html">Kết nối GitHub</a></li>
+      </ul>
+    </nav>
+    <!-- /winddoc:sync nav -->
+    <main id="content" class="main" tabindex="-1">
+      <article id="DOC-AUTO-004" data-type="document" data-status="draft">
+        <header class="page-head">
+          <p class="kicker">Agent tự chủ</p>
+          <h1>Roadmap orchestration, worktree, review và triggers</h1>
+          <p class="lede">Roadmap đưa các ý tưởng lấy từ Orca vào WindAgent: một agent ở chế độ Điều phối chia việc thành DAG, giao cho worker nội bộ hoặc agent ngoài trong worktree riêng, được đánh thức khi worker báo về. Sau đó là worktree, review diff và Git, triggers, rồi chuyển company tier sang lõi mới. Roadmap chia thành 7 đợt và 23 phase; mỗi phase đủ nhỏ để giao cho một worker, có kiểm thử và điều kiện qua riêng.</p>
+          <!-- winddoc:sync meta -->
+          <dl class="page-meta">
+            <div><dt>Document ID</dt><dd><code>DOC-AUTO-004</code></dd></div>
+            <div><dt>Loại</dt><dd>planning</dd></div>
+            <div><dt>Trạng thái</dt><dd><span class="chip" data-state="draft">Draft</span></dd></div>
+            <div><dt>Owner</dt><dd>project-owner</dd></div>
+            <div><dt>Revision</dt><dd>1</dd></div>
+          </dl>
+          <!-- /winddoc:sync meta -->
+        </header>
+        <div class="prose">
+          <div class="callout"><strong>Trạng thái · Đã lập kế hoạch, chưa chạy</strong><p>Phân tích nguồn và lý do nằm ở <a href="orca-adoption.html">DOC-AUTO-003</a>. Tất cả 23 phase đang ở trạng thái <span class="chip" data-state="planned">Đã lập kế hoạch</span>. Việc đưa roadmap vào danh mục chưa có nghĩa là được phép bắt đầu triển khai; mỗi đợt bắt đầu khi chủ dự án đồng ý.</p></div>
+
+          <section aria-labelledby="quyet-dinh">
+            <h2 id="quyet-dinh">1. Quyết định đã chốt (2026-12-21)</h2>
+            <div class="table-wrap" role="region" tabindex="0" aria-labelledby="quyet-dinh-caption">
+              <table>
+                <caption id="quyet-dinh-caption">Câu trả lời của chủ dự án cho Q1–Q7</caption>
+                <thead><tr><th scope="col">Câu hỏi</th><th scope="col">Quyết định</th><th scope="col">Ảnh hưởng đến roadmap</th></tr></thead>
+                <tbody>
+                  <tr><th scope="row">Q1 · Coordinator</th><td>Chế độ phiên riêng "Điều phối"</td><td>Thêm <code>SessionMode::Orchestrate</code>; tool <code>orch_*</code> chỉ có trong chế độ này (PH07)</td></tr>
+                  <tr><th scope="row">Q2 · Company tier</th><td>Chuyển dần về lõi mới</td><td>Đợt G có phase chuyển company tier (PH22), làm sau khi lõi ổn định</td></tr>
+                  <tr><th scope="row">Q3 · Giới hạn</th><td>6 worker song song (chung trần M3b), độ sâu 2, ngắt sau 3 lỗi</td><td>Giá trị mặc định trong <code>HostSettings</code>, chỉnh được (PH05, PH10)</td></tr>
+                  <tr><th scope="row">Q4 · Worker ACP báo xong</th><td>MCP <code>windagent-orch</code> ngay từ đầu</td><td>Đợt D làm MCP trước (PH12), rồi mới chạy worker ACP (PH13)</td></tr>
+                  <tr><th scope="row">Q5 · <code>target/</code> của Cargo</th><td>Riêng mỗi worker, dọn ngay khi xong</td><td>Kiểm dung lượng đĩa trước khi khởi động và dọn khi kết thúc (PH10)</td></tr>
+                  <tr><th scope="row">Q6 · Trigger</th><td>Thăm dò GitHub + webhook cục bộ</td><td>Không làm Slack/Linear, không cloud relay (PH20)</td></tr>
+                  <tr><th scope="row">Q7 · Duyệt quyền</th><td>Coordinator được duyệt mặc định</td><td>Vẫn qua bộ phán xét an toàn G7, không nới hard deny, có kiểm toán và nút tắt trong Settings (PH11)</td></tr>
+                </tbody>
+              </table>
+            </div>
+          </section>
+
+          <section aria-labelledby="tong-quan">
+            <h2 id="tong-quan">2. Tổng quan các đợt</h2>
+            <div class="table-wrap" role="region" tabindex="0" aria-labelledby="tong-quan-caption">
+              <table>
+                <caption id="tong-quan-caption">7 đợt, 23 phase</caption>
+                <thead><tr><th scope="col">Đợt</th><th scope="col">Mục tiêu</th><th scope="col">Phase</th><th scope="col">Kết quả thấy được khi xong đợt</th></tr></thead>
+                <tbody>
+                  <tr><th scope="row"><a href="#dot-a">A · Thiết kế và hợp đồng</a></th><td>Chốt đặc tả, ADR, giao thức</td><td><a href="#TASK-ORCH-001">PH01</a>–<a href="#TASK-ORCH-002">PH02</a></td><td>Schema và kiểu TS sinh được; chưa có hành vi mới</td></tr>
+                  <tr><th scope="row"><a href="#dot-b">B · Lõi dữ liệu</a></th><td>Run, Task, Dispatch, hộp thư bền và đúng</td><td><a href="#TASK-ORCH-003">PH03</a>–<a href="#TASK-ORCH-006">PH06</a></td><td>Toàn bộ vòng đời chạy được qua unit test, chưa có agent</td></tr>
+                  <tr><th scope="row"><a href="#dot-c">C · Điều phối với worker nội bộ</a></th><td>Coordinator giao việc, kết thúc turn, được đánh thức</td><td><a href="#TASK-ORCH-007">PH07</a>–<a href="#TASK-ORCH-011">PH11</a></td><td>Mốc dùng được đầu tiên: một phiên Điều phối chạy DAG 3 task bằng worker nội bộ</td></tr>
+                  <tr><th scope="row"><a href="#dot-d">D · Worker là agent ngoài</a></th><td>Codex, Claude Code, OpenCode, agy làm worker</td><td><a href="#TASK-ORCH-012">PH12</a>–<a href="#TASK-ORCH-013">PH13</a></td><td>Trộn worker nội bộ và ngoài trong một Run</td></tr>
+                  <tr><th scope="row"><a href="#dot-e">E · Giao diện</a></th><td>Thấy và điều khiển Run trong manager</td><td><a href="#TASK-ORCH-014">PH14</a>–<a href="#TASK-ORCH-015">PH15</a></td><td>View DAG, thẻ worker, hộp "Cần bạn"</td></tr>
+                  <tr><th scope="row"><a href="#dot-f">F · Worktree và review</a></th><td>Worktree rẻ hơn, vòng review người → agent</td><td><a href="#TASK-ORCH-016">PH16</a>–<a href="#TASK-ORCH-019">PH19</a></td><td>Ghi chú theo dòng gửi một lượt; sửa hook/xung đột bằng AI</td></tr>
+                  <tr><th scope="row"><a href="#dot-g">G · Triggers và company tier</a></th><td>Sự kiện tạo Run; company tier dùng lõi chung</td><td><a href="#TASK-ORCH-020">PH20</a>–<a href="#TASK-ORCH-023">PH23</a></td><td>CI lỗi tạo Run sửa; báo cáo nghiệm thu tổng</td></tr>
+                </tbody>
+              </table>
+            </div>
+            <p>Thứ tự bắt buộc: A → B → C. Sau C, ba nhánh D, E, F chạy song song được vì sửa vùng mã khác nhau (D: <code>acp</code>/<code>mcp</code>; E: <code>apps/desktop</code>; F: <code>workspace</code>/<code>review</code>). G cần C và D xong; PH22 cần thêm E. Mỗi phase giao cho một worker trong worktree riêng; lead kiểm tra, chạy <code>bun run check</code> và <code>bun run test</code>, rồi commit theo từng phase.</p>
+          </section>
+
+          <section aria-labelledby="quy-uoc">
+            <h2 id="quy-uoc">3. Quy ước chung cho mọi phase</h2>
+            <ul>
+              <li><strong>Cỡ:</strong> S ≈ 1 ngày công worker, M ≈ 2–3, L ≈ 4–5. Phase cỡ L phải tách tiếp nếu worker không xong trong một lần giao.</li>
+              <li><strong>Kiểm thử:</strong> Unit gọi mã thật; Functional gọi RPC, tool hoặc lệnh thật qua <code>crates/runtime-host/tests</code>; E2E chạy cửa sổ desktop ẩn, không chiếm focus, không mở trình duyệt hay cửa sổ khác. Model trong test là mock có kịch bản trừ khi phase ghi rõ.</li>
+              <li><strong>Tài liệu:</strong> phase nào đổi hành vi thì cập nhật trang thiết kế và báo cáo triển khai trong cùng nhánh; chạy <code>winddoc sync</code> và <code>validate</code>.</li>
+              <li><strong>Khi không đạt:</strong> chức năng mới nằm sau cờ <code>orchestration.enabled</code> (mặc định tắt cho tới hết đợt C), nên tắt cờ là quay lui được mà không cần sửa dữ liệu.</li>
+            </ul>
+          </section>
+
+          <section id="dot-a">
+          <h2>Đợt A · Thiết kế và hợp đồng</h2>
+          <p>Chốt mô hình và giao thức trước khi viết lõi, để UI và host làm song song được sau này.</p>
+          <section class="entity" id="TASK-ORCH-001" data-type="task" data-status="draft">
+          <div class="entity-head"><h3>PH01 · Trang thiết kế và ADR orchestration</h3><span class="chip" data-state="planned">Đã lập kế hoạch</span></div>
+          <dl class="kv">
+          <dt>Mã công việc</dt><dd><code>TASK-ORCH-001</code> · Cỡ M</dd>
+          <dt>Cần hoàn tất</dt><dd>Có thể bắt đầu ngay</dd>
+          <dt>Điểm tích hợp</dt><dd><code>docs/roadmap/orca-adoption.html</code> · <code>docs/adr/</code> · <code>docs/nav.json</code></dd>
+          </dl>
+          <ol><li>Viết trang thiết kế với yêu cầu đo được (REQ/NFR) cho: mô hình dữ liệu, bảng cạnh trạng thái, hợp đồng worker (preamble), quy tắc đánh thức, giới hạn Q3, quyền Q7, MCP Q4, <code>target/</code> Q5.</li><li>Viết ADR (Proposed): lõi orchestration bất đồng bộ cạnh <code>spawn_agent</code>; MCP <code>windagent-orch</code> cho agent ngoài; coordinator duyệt quyền có giới hạn.</li></ol>
+          <dl class="kv">
+          <dt>Kiểm thử</dt><dd>Không có mã. <code>winddoc validate</code> 0 lỗi; mỗi REQ có ít nhất một phase nghiệm thu trong trang này.</dd>
+          <dt>Điều kiện qua</dt><dd>Chủ dự án duyệt trang thiết kế và ADR.</dd>
+          <dt>Khi không đạt</dt><dd>Sửa thiết kế; không bắt đầu đợt B.</dd>
+          </dl>
+          </section>
+          <section class="entity" id="TASK-ORCH-002" data-type="task" data-status="draft">
+          <div class="entity-head"><h3>PH02 · Bổ sung giao thức v3 cho orch</h3><span class="chip" data-state="planned">Đã lập kế hoạch</span></div>
+          <dl class="kv">
+          <dt>Mã công việc</dt><dd><code>TASK-ORCH-002</code> · Cỡ M</dd>
+          <dt>Cần hoàn tất</dt><dd><a data-ref="TASK-ORCH-001" class="phase-dependency" data-relation="references" href="#TASK-ORCH-001">PH01</a></dd>
+          <dt>Điểm tích hợp</dt><dd><code>crates/protocol/src/v3/</code> (module mới <code>orch.rs</code>) · <code>crates/protocol/src/v3/session.rs</code> · <code>crates/protocol/src/bin/gen-schema.rs</code> · <code>crates/protocol/schema/protocol.v3.schema.json</code> · <code>apps/desktop/src/generated/protocol.ts</code></dd>
+          </dl>
+          <ol><li>Kiểu <code>OrchRun, OrchTask, OrchDispatch, OrchWorker, OrchMessage, OrchGate</code> và các enum trạng thái; RPC <code>orch/run.list|get</code>, <code>orch/task.list</code>, <code>orch/worker.stop|retry</code>, <code>orch/gate.resolve</code>, <code>orch/message.reply</code>; thông báo <code>orch/update</code>.</li><li>Thêm <code>SessionMode::Orchestrate</code>. Sinh lại schema và kiểu TS; thêm stub vào mock IPC của desktop.</li></ol>
+          <dl class="kv">
+          <dt>Unit · U02</dt><dd>Round-trip serde cho mọi kiểu; trường lạ bị từ chối (<code>deny_unknown_fields</code>); <code>crates/protocol/tests/v3_contract.rs</code> phủ RPC mới.</dd>
+          <dt>Điều kiện qua</dt><dd><code>bun run check</code> sạch; schema sinh lại không lệch so với bản commit.</dd>
+          <dt>Khi không đạt</dt><dd>Hoàn nguyên module <code>orch.rs</code>; chưa có hành vi phụ thuộc.</dd>
+          </dl>
+          </section>
+          </section>
+
+          <section id="dot-b">
+          <h2>Đợt B · Lõi dữ liệu</h2>
+          <p>Mọi quy tắc đúng/sai của orchestration nằm ở đây và được chứng minh bằng unit test, chưa cần model hay tiến trình.</p>
+          <section class="entity" id="TASK-ORCH-003" data-type="task" data-status="draft">
+          <div class="entity-head"><h3>PH03 · Bảng orch_* và migration</h3><span class="chip" data-state="planned">Đã lập kế hoạch</span></div>
+          <dl class="kv">
+          <dt>Mã công việc</dt><dd><code>TASK-ORCH-003</code> · Cỡ M</dd>
+          <dt>Cần hoàn tất</dt><dd><a data-ref="TASK-ORCH-002" class="phase-dependency" data-relation="references" href="#TASK-ORCH-002">PH02</a></dd>
+          <dt>Điểm tích hợp</dt><dd><code>crates/runtime-host/src/scheduler/store.rs</code> · module mới <code>crates/runtime-host/src/orchestration/store.rs</code></dd>
+          </dl>
+          <ol><li>Bảng <code>orch_runs, orch_tasks, orch_dispatches, orch_workers, orch_messages, orch_deliveries, orch_gates, orch_receipts</code>; CHECK cho enum trạng thái; chỉ mục cho hộp thư chưa đọc và worker còn sống.</li><li>Migration thêm vào schema store hiện có, không đụng bảng scheduler/company.</li></ol>
+          <dl class="kv">
+          <dt>Unit · U03</dt><dd>Mở DB cũ (fixture trước migration) → migrate → bảng mới có, dữ liệu cũ nguyên vẹn; mở lần hai không đổi gì.</dd>
+          <dt>Điều kiện qua</dt><dd>Migration idempotent; <code>cargo test -p windagent-runtime-host orchestration::store</code> đạt.</dd>
+          <dt>Khi không đạt</dt><dd>Bỏ migration; bảng mới chưa được đọc ở đâu khác.</dd>
+          </dl>
+          </section>
+          <section class="entity" id="TASK-ORCH-004" data-type="task" data-status="draft">
+          <div class="entity-head"><h3>PH04 · Máy trạng thái và DAG</h3><span class="chip" data-state="planned">Đã lập kế hoạch</span></div>
+          <dl class="kv">
+          <dt>Mã công việc</dt><dd><code>TASK-ORCH-004</code> · Cỡ M</dd>
+          <dt>Cần hoàn tất</dt><dd><a data-ref="TASK-ORCH-003" class="phase-dependency" data-relation="references" href="#TASK-ORCH-003">PH03</a></dd>
+          <dt>Điểm tích hợp</dt><dd>module mới <code>crates/runtime-host/src/orchestration/lifecycle.rs</code> · <code>crates/runtime-host/src/scheduler/company.rs</code> (<code>validate_plan</code>)</dd>
+          </dl>
+          <ol><li>Bảng cạnh hợp lệ cho Task (<code>pending, ready, dispatched, completed, failed, blocked</code>), Dispatch (<code>pending, dispatched, completed, failed, circuit_broken</code>) và Worker (<code>starting, ready, start_unknown, stopping, stop_unknown, succeeded, failed, stopped, abandoned</code>); trạng thái cuối không có cạnh ra. Mọi chuyển trạng thái trong một transaction.</li><li>Tạo lô task kèm deps: từ chối vòng và deps không tồn tại; task không còn deps chưa xong thì là <code>ready</code>; task xong thì nâng các task phụ thuộc.</li></ol>
+          <dl class="kv">
+          <dt>Unit · U04</dt><dd>Mọi cặp (từ, đến) ngoài bảng bị từ chối với mã <code>lifecycle_conflict</code>; DAG A→B, A→C: xong A thì B, C thành <code>ready</code>; vòng A→B→A bị từ chối; hai cập nhật giống nhau đồng thời là idempotent.</dd>
+          <dt>Điều kiện qua</dt><dd>Phủ 100% cạnh trong bảng.</dd>
+          <dt>Khi không đạt</dt><dd>Giữ nhánh; chưa có caller.</dd>
+          </dl>
+          </section>
+          <section class="entity" id="TASK-ORCH-005" data-type="task" data-status="draft">
+          <div class="entity-head"><h3>PH05 · Fencing, circuit breaker, chống trùng, phát hiện kẹt</h3><span class="chip" data-state="planned">Đã lập kế hoạch</span></div>
+          <dl class="kv">
+          <dt>Mã công việc</dt><dd><code>TASK-ORCH-005</code> · Cỡ M</dd>
+          <dt>Cần hoàn tất</dt><dd><a data-ref="TASK-ORCH-004" class="phase-dependency" data-relation="references" href="#TASK-ORCH-004">PH04</a></dd>
+          <dt>Điểm tích hợp</dt><dd><code>crates/runtime-host/src/orchestration/lifecycle.rs</code> · <code>crates/protocol/src/v3/settings.rs</code></dd>
+          </dl>
+          <ol><li>Chỉ dispatch đang hoạt động của task mới được hoàn tất task; dispatch cũ (đã retry) báo xong bị từ chối với <code>stale_dispatch</code>. Retry ghi <code>retry_of</code>.</li><li>Task thất bại 3 lần liên tiếp (mặc định, chỉnh được) thì dispatch thành <code>circuit_broken</code>, task thành <code>failed</code> và coordinator nhận thư <code>escalation</code>. Thao tác đổi trạng thái nhận <code>request_id</code>; gọi lại cùng id trả receipt cũ. Không còn task chạy được mà còn task <code>blocked</code> → thư "kẹt".</li></ol>
+          <dl class="kv">
+          <dt>Unit · U05</dt><dd>Retry rồi dispatch cũ báo xong → bị từ chối, task không đổi; 3 lần lỗi → <code>circuit_broken</code>; cùng <code>request_id</code> hai lần → một bản ghi; cùng id khác payload → lỗi <code>request_conflict</code>; DAG chỉ còn task blocked → đúng một thư kẹt.</dd>
+          <dt>Điều kiện qua</dt><dd>Tất cả U05 đạt.</dd>
+          <dt>Khi không đạt</dt><dd>Giữ nhánh.</dd>
+          </dl>
+          </section>
+          <section class="entity" id="TASK-ORCH-006" data-type="task" data-status="draft">
+          <div class="entity-head"><h3>PH06 · Hộp thư và giao thư</h3><span class="chip" data-state="planned">Đã lập kế hoạch</span></div>
+          <dl class="kv">
+          <dt>Mã công việc</dt><dd><code>TASK-ORCH-006</code> · Cỡ M</dd>
+          <dt>Cần hoàn tất</dt><dd><a data-ref="TASK-ORCH-004" class="phase-dependency" data-relation="references" href="#TASK-ORCH-004">PH04</a></dd>
+          <dt>Điểm tích hợp</dt><dd>module mới <code>crates/runtime-host/src/orchestration/mailbox.rs</code></dd>
+          </dl>
+          <ol><li>Thư có kiểu (<code>worker_done, question, answer, escalation, status, gate, stuck, approval</code>) và thread, không có độ ưu tiên. Giao theo lô FIFO cho từng hộp (Run, Dispatch); lô được xác nhận thì không giao lại; lô chưa xác nhận khi host khởi động lại thì giao lại.</li><li>Địa chỉ nhóm <code>@all, @idle, @&lt;agent&gt;</code> chỉ trong Run của người gửi, không dùng cho <code>worker_done</code>. Ghi chú tiến độ (≤500 ký tự) lưu vào task, không tạo thư.</li></ol>
+          <dl class="kv">
+          <dt>Unit · U06</dt><dd>Thứ tự giao đúng thứ tự gửi; lô đã xác nhận không quay lại; lô chưa xác nhận quay lại sau khi mở lại DB; <code>worker_done</code> gửi tới nhóm bị từ chối; người gửi ngoài Run không gửi được tới nhóm.</dd>
+          <dt>Điều kiện qua</dt><dd>Tất cả U06 đạt.</dd>
+          <dt>Khi không đạt</dt><dd>Giữ nhánh.</dd>
+          </dl>
+          </section>
+          </section>
+
+          <section id="dot-c">
+          <h2>Đợt C · Điều phối với worker nội bộ</h2>
+          <p>Mốc dùng được đầu tiên. Cuối đợt, cờ <code>orchestration.enabled</code> được bật mặc định nếu PH10 và PH11 đạt.</p>
+          <section class="entity" id="TASK-ORCH-007" data-type="task" data-status="draft">
+          <div class="entity-head"><h3>PH07 · Chế độ Điều phối và tool coordinator</h3><span class="chip" data-state="planned">Đã lập kế hoạch</span></div>
+          <dl class="kv">
+          <dt>Mã công việc</dt><dd><code>TASK-ORCH-007</code> · Cỡ M</dd>
+          <dt>Cần hoàn tất</dt><dd><a data-ref="TASK-ORCH-005" class="phase-dependency" data-relation="references" href="#TASK-ORCH-005">PH05</a> · <a data-ref="TASK-ORCH-006" class="phase-dependency" data-relation="references" href="#TASK-ORCH-006">PH06</a></dd>
+          <dt>Điểm tích hợp</dt><dd><code>crates/agent/src/mode_gate.rs</code> · <code>crates/agent/src/tools/</code> (tool mới <code>orch.rs</code>) · <code>crates/agent/src/prompt/</code></dd>
+          </dl>
+          <ol><li>Tool <code>orch_plan, orch_start, orch_status, orch_reply, orch_gate, orch_stop, orch_retry</code>, chỉ đăng ký khi phiên ở <code>SessionMode::Orchestrate</code>. <code>orch_start</code> trả về ngay với dispatch id.</li><li>Đoạn prompt hệ thống cho coordinator: giao việc rồi kết thúc turn, không thăm dò; mỗi lần thức thì xem task sẵn sàng; worker sửa cùng tệp phải dùng worktree riêng.</li></ol>
+          <dl class="kv">
+          <dt>Unit · U07</dt><dd>Phiên Normal/Plan/Autonomous không thấy tool <code>orch_*</code>; tham số sai bị tool từ chối trước khi tới host.</dd>
+          <dt>Functional · F07</dt><dd>Mock model gọi <code>orch_plan</code> với 3 task → DB có 3 task, đúng deps, đúng trạng thái.</dd>
+          <dt>Điều kiện qua</dt><dd>U07 và F07 đạt.</dd>
+          <dt>Khi không đạt</dt><dd>Tắt cờ; chế độ Điều phối ẩn khỏi UI.</dd>
+          </dl>
+          </section>
+          <section class="entity" id="TASK-ORCH-008" data-type="task" data-status="draft">
+          <div class="entity-head"><h3>PH08 · Worker nội bộ, preamble và tool worker</h3><span class="chip" data-state="planned">Đã lập kế hoạch</span></div>
+          <dl class="kv">
+          <dt>Mã công việc</dt><dd><code>TASK-ORCH-008</code> · Cỡ L</dd>
+          <dt>Cần hoàn tất</dt><dd><a data-ref="TASK-ORCH-007" class="phase-dependency" data-relation="references" href="#TASK-ORCH-007">PH07</a></dd>
+          <dt>Điểm tích hợp</dt><dd><code>crates/runtime-host/src/subagents.rs</code> (<code>create_worktree_from_head</code>, <code>merge_worktree_changes</code>) · <code>crates/runtime-host/src/actors.rs</code> · module mới <code>crates/runtime-host/src/orchestration/workers.rs</code></dd>
+          </dl>
+          <ol><li>Khởi động worker là <code>SessionActor</code> con, ở workspace chung hoặc worktree từ HEAD; worktree ghi vào registry trước khi chạy. Preamble cố định: id task/dispatch, báo xong đúng một lần, ý nghĩa <code>succeeded/failed</code>, hỏi qua <code>orch_ask</code>, không tự mở worker phụ trừ khi task yêu cầu.</li><li>Tool worker <code>orch_ask, orch_note, orch_done</code>; host tự điền task/dispatch id. Worker kết thúc mà chưa báo xong → dispatch <code>failed</code> và coordinator nhận thư. Độ sâu tối đa 2; dừng worker thì dừng cả worker phụ. Kết quả worktree gộp thành ChangeSet.</li></ol>
+          <dl class="kv">
+          <dt>Unit · U08</dt><dd>Preamble chứa đủ các mục bắt buộc; worker ở độ sâu 2 gọi <code>orch_start</code> bị từ chối; <code>orch_done</code> lần hai bị từ chối.</dd>
+          <dt>Functional · F08</dt><dd>Worker mock sửa một tệp trong worktree rồi báo xong → ChangeSet có đúng tệp đó; worker mock thoát không báo → dispatch <code>failed</code>; dừng cha → con dừng, không còn tiến trình.</dd>
+          <dt>Điều kiện qua</dt><dd>U08, F08 đạt; không còn worktree mồ côi sau test.</dd>
+          <dt>Khi không đạt</dt><dd>Tắt cờ; dọn worktree theo registry.</dd>
+          </dl>
+          </section>
+          <section class="entity" id="TASK-ORCH-009" data-type="task" data-status="draft">
+          <div class="entity-head"><h3>PH09 · Đánh thức coordinator và khởi động lại</h3><span class="chip" data-state="planned">Đã lập kế hoạch</span></div>
+          <dl class="kv">
+          <dt>Mã công việc</dt><dd><code>TASK-ORCH-009</code> · Cỡ L</dd>
+          <dt>Cần hoàn tất</dt><dd><a data-ref="TASK-ORCH-008" class="phase-dependency" data-relation="references" href="#TASK-ORCH-008">PH08</a></dd>
+          <dt>Điểm tích hợp</dt><dd><code>crates/runtime-host/src/actors.rs</code> · <code>crates/runtime-host/src/supervisor.rs</code> · <code>crates/runtime-host/src/orchestration/mailbox.rs</code></dd>
+          </dl>
+          <ol><li>Có thư cho Run mà phiên coordinator rảnh → host mở turn mới với nội dung lô thư, nhãn nguồn không tin cậy <code>agent:&lt;worker&gt;</code>; phiên bận → xếp hàng, giao ngay sau turn hiện tại. Gộp nhiều thư đến gần nhau thành một lần thức. Thư <code>orch_ask</code> trả lời cho worker cũng đánh thức worker theo cách này.</li><li>Khi host khởi động: worker đang chạy mà executor không còn → <code>start_unknown/stop_unknown</code>, không tự retry; coordinator nhận thư để quyết định. Không thăm dò định kỳ.</li></ol>
+          <dl class="kv">
+          <dt>Functional · F09</dt><dd>DAG 3 task (B, C phụ thuộc A) với model mock: coordinator thức đúng 3 lần, mỗi lần đúng thư; trong lúc coordinator đang trả lời, worker xong → thư xếp hàng, không mất, không giao trùng. Giết host giữa chừng rồi khởi động lại → không worker nào chạy đôi, coordinator nhận thư trạng thái chưa biết.</dd>
+          <dt>Điều kiện qua</dt><dd>F09 đạt 20/20 lần chạy lặp.</dd>
+          <dt>Khi không đạt</dt><dd>Tắt cờ.</dd>
+          </dl>
+          </section>
+          <section class="entity" id="TASK-ORCH-010" data-type="task" data-status="draft">
+          <div class="entity-head"><h3>PH10 · Song song, ngân sách, khóa và ổ đĩa</h3><span class="chip" data-state="planned">Đã lập kế hoạch</span></div>
+          <dl class="kv">
+          <dt>Mã công việc</dt><dd><code>TASK-ORCH-010</code> · Cỡ M</dd>
+          <dt>Cần hoàn tất</dt><dd><a data-ref="TASK-ORCH-008" class="phase-dependency" data-relation="references" href="#TASK-ORCH-008">PH08</a></dd>
+          <dt>Điểm tích hợp</dt><dd><code>crates/runtime-host/src/scheduler/mod.rs</code> · <code>crates/runtime-host/src/budget.rs</code> · <code>crates/runtime-host/src/orchestration/workers.rs</code></dd>
+          </dl>
+          <ol><li>Worker orchestration dùng chung trần 6 với run nền M3b; worker thứ 7 xếp hàng. Mỗi worker có trần lượt, token, thời gian (mặc định của <code>HostSettings.background</code>) và tính vào ngân sách nền. Worker ghi vào workspace chung giữ khóa workspace.</li><li>Worktree của worker dùng <code>target/</code> riêng; trước khi khởi động kiểm dung lượng trống (ngưỡng trong Settings, mặc định 40 GB), thiếu thì xếp hàng và báo coordinator; worker kết thúc thì xóa <code>target/</code> ngay, worktree xóa sau khi ChangeSet được gộp hoặc bỏ.</li></ol>
+          <dl class="kv">
+          <dt>Functional · F10</dt><dd>Khởi động 7 worker: tối đa 6 chạy cùng lúc; vượt trần token → worker dừng, dispatch <code>failed</code> có lý do; giả lập ổ đầy → worker không khởi động; worker xong → thư mục <code>target/</code> không còn.</dd>
+          <dt>Điều kiện qua</dt><dd>F10 đạt; số worker chạy không bao giờ vượt 6.</dd>
+          <dt>Khi không đạt</dt><dd>Hạ trần xuống 1 bằng Settings.</dd>
+          </dl>
+          </section>
+          <section class="entity" id="TASK-ORCH-011" data-type="task" data-status="draft">
+          <div class="entity-head"><h3>PH11 · Coordinator duyệt quyền cho worker</h3><span class="chip" data-state="planned">Đã lập kế hoạch</span></div>
+          <dl class="kv">
+          <dt>Mã công việc</dt><dd><code>TASK-ORCH-011</code> · Cỡ M</dd>
+          <dt>Cần hoàn tất</dt><dd><a data-ref="TASK-ORCH-009" class="phase-dependency" data-relation="references" href="#TASK-ORCH-009">PH09</a></dd>
+          <dt>Điểm tích hợp</dt><dd><code>crates/policy/src/decision.rs</code> · <code>crates/agent/src/permission.rs</code> · <code>crates/runtime-host/src/safety.rs</code> · <code>crates/store/src/audit.rs</code></dd>
+          </dl>
+          <ol><li>Worker gặp Ask → thư <code>approval</code> tới coordinator và mục trong hộp thư phê duyệt của người cùng lúc; ai trả lời trước thì thắng, trả lời sau nhận <code>answer_conflict</code>. Coordinator duyệt hoặc từ chối kèm lý do (mặc định được duyệt theo Q7; Settings có nút tắt).</li><li>Quyết định của coordinator luôn qua bộ phán xét an toàn G7 trước khi có hiệu lực; hard deny không bao giờ duyệt được; mỗi quyết định có một bản ghi kiểm toán ghi rõ người duyệt là coordinator.</li></ol>
+          <dl class="kv">
+          <dt>Unit · U11</dt><dd>Hard deny (đường bí mật, nhập mật khẩu) + coordinator duyệt → vẫn bị chặn; tắt Settings → coordinator duyệt bị từ chối; hai người trả lời → chỉ lần đầu có hiệu lực.</dd>
+          <dt>Functional · F11</dt><dd>Worker mock xin xóa tệp trong workspace → coordinator mock duyệt → tệp bị xóa, có đúng một bản ghi kiểm toán.</dd>
+          <dt>Điều kiện qua</dt><dd>0 trường hợp nới hard deny trong bộ test chéo quyền.</dd>
+          <dt>Khi không đạt</dt><dd>Đặt mặc định về "chỉ người duyệt".</dd>
+          </dl>
+          </section>
+          </section>
+
+          <section id="dot-d">
+          <h2>Đợt D · Worker là agent ngoài</h2>
+          <p>Theo Q4, MCP <code>windagent-orch</code> làm trước để agent ngoài hỏi, ghi tiến độ và báo xong giống worker nội bộ.</p>
+          <section class="entity" id="TASK-ORCH-012" data-type="task" data-status="draft">
+          <div class="entity-head"><h3>PH12 · MCP server windagent-orch</h3><span class="chip" data-state="planned">Đã lập kế hoạch</span></div>
+          <dl class="kv">
+          <dt>Mã công việc</dt><dd><code>TASK-ORCH-012</code> · Cỡ M</dd>
+          <dt>Cần hoàn tất</dt><dd><a data-ref="TASK-ORCH-009" class="phase-dependency" data-relation="references" href="#TASK-ORCH-009">PH09</a></dd>
+          <dt>Điểm tích hợp</dt><dd><code>crates/runtime-host/src/mcp/</code> · chế độ con của binary <code>windagent-runtime-host</code> (<code>crates/runtime-host/src/main.rs</code>)</dd>
+          </dl>
+          <ol><li>MCP server stdio với 3 tool <code>ask, note, done</code>, nói chuyện với host qua kênh cục bộ hiện có. Mỗi dispatch nhận một token riêng, chỉ dùng được cho đúng dispatch đó và hết hiệu lực khi dispatch kết thúc.</li><li>Không có tool nào khác; không đọc tệp, không mạng ngoài loopback.</li></ol>
+          <dl class="kv">
+          <dt>Unit · U12</dt><dd>Token của dispatch A không báo xong được dispatch B; token đã hết hiệu lực bị từ chối; <code>tools/list</code> chỉ có 3 tool.</dd>
+          <dt>Functional · F12</dt><dd>Client MCP thử gọi <code>done</code> → dispatch <code>completed</code>, coordinator được đánh thức.</dd>
+          <dt>Điều kiện qua</dt><dd>U12, F12 đạt.</dd>
+          <dt>Khi không đạt</dt><dd>Worker ACP chưa bật; worker nội bộ không bị ảnh hưởng.</dd>
+          </dl>
+          </section>
+          <section class="entity" id="TASK-ORCH-013" data-type="task" data-status="draft">
+          <div class="entity-head"><h3>PH13 · Worker ACP: Codex, Claude Code, OpenCode, agy</h3><span class="chip" data-state="planned">Đã lập kế hoạch</span></div>
+          <dl class="kv">
+          <dt>Mã công việc</dt><dd><code>TASK-ORCH-013</code> · Cỡ L</dd>
+          <dt>Cần hoàn tất</dt><dd><a data-ref="TASK-ORCH-012" class="phase-dependency" data-relation="references" href="#TASK-ORCH-012">PH12</a> · <a data-ref="TASK-ORCH-011" class="phase-dependency" data-relation="references" href="#TASK-ORCH-011">PH11</a></dd>
+          <dt>Điểm tích hợp</dt><dd><code>crates/runtime-host/src/acp.rs</code> · <code>crates/agent/src/external/</code> · <code>crates/runtime-host/src/orchestration/workers.rs</code></dd>
+          </dl>
+          <ol><li><code>orch_start</code> nhận <code>agent</code> = <code>internal | codex | claude_code | acp:&lt;name&gt;</code>, kèm model và effort khi agent hỗ trợ. Host khởi động phiên ACP trong worktree, gắn MCP <code>windagent-orch</code> với token của dispatch, gửi preamble + spec.</li><li>Yêu cầu quyền của ACP đi qua PH11. Phiên ACP thoát mà chưa gọi <code>done</code> → dispatch <code>failed</code> kèm tin nhắn cuối. Agent chưa cài hoặc chưa đăng nhập → lỗi rõ ngay khi khởi động.</li></ol>
+          <dl class="kv">
+          <dt>Functional · F13</dt><dd>Agent ACP giả (fixture trong <code>crates/runtime-host/src/acp/tests.rs</code>) gọi <code>done</code> qua MCP → task xong. Thủ công: một Run trộn worker nội bộ và OpenCode với model miễn phí, ghi bằng chứng.</dd>
+          <dt>Điều kiện qua</dt><dd>F13 tự động đạt; bằng chứng thủ công lưu trong báo cáo.</dd>
+          <dt>Khi không đạt</dt><dd>Ẩn agent ngoài khỏi <code>orch_start</code>; giữ worker nội bộ.</dd>
+          </dl>
+          </section>
+          </section>
+
+          <section id="dot-e">
+          <h2>Đợt E · Giao diện</h2>
+          <section class="entity" id="TASK-ORCH-014" data-type="task" data-status="draft">
+          <div class="entity-head"><h3>PH14 · View Run, DAG và worker trong manager</h3><span class="chip" data-state="planned">Đã lập kế hoạch</span></div>
+          <dl class="kv">
+          <dt>Mã công việc</dt><dd><code>TASK-ORCH-014</code> · Cỡ L</dd>
+          <dt>Cần hoàn tất</dt><dd><a data-ref="TASK-ORCH-009" class="phase-dependency" data-relation="references" href="#TASK-ORCH-009">PH09</a></dd>
+          <dt>Điểm tích hợp</dt><dd><code>apps/desktop/src/features/manager/</code> · <code>apps/desktop/src/features/chat/</code> · <code>apps/desktop/src/ipc/client.ts</code> · <code>apps/desktop/src/i18n/vi.ts</code></dd>
+          </dl>
+          <ol><li>Chọn chế độ Điều phối khi tạo phiên. Danh sách Run; mỗi Run có DAG task với trạng thái, thẻ worker (agent, model, worktree, tiến độ từ <code>orch_note</code>, chi phí), mở transcript và ChangeSet của worker.</li><li>Nút dừng, thử lại; cập nhật sống qua <code>orch/update</code>.</li></ol>
+          <dl class="kv">
+          <dt>Unit · U14</dt><dd>Store desktop áp đúng chuỗi <code>orch/update</code> giả (thêm task, đổi trạng thái, worker xong).</dd>
+          <dt>E2E · E14</dt><dd>Desktop chạy ẩn với host thật và model mock: tạo phiên Điều phối, DAG 3 task hiện đủ và chuyển sang xong; ảnh chụp qua CDP lưu làm bằng chứng.</dd>
+          <dt>Điều kiện qua</dt><dd>U14, E14 đạt.</dd>
+          <dt>Khi không đạt</dt><dd>Ẩn view, host vẫn chạy được qua chat.</dd>
+          </dl>
+          </section>
+          <section class="entity" id="TASK-ORCH-015" data-type="task" data-status="draft">
+          <div class="entity-head"><h3>PH15 · Hộp "Cần bạn" và decision gate</h3><span class="chip" data-state="planned">Đã lập kế hoạch</span></div>
+          <dl class="kv">
+          <dt>Mã công việc</dt><dd><code>TASK-ORCH-015</code> · Cỡ M</dd>
+          <dt>Cần hoàn tất</dt><dd><a data-ref="TASK-ORCH-014" class="phase-dependency" data-relation="references" href="#TASK-ORCH-014">PH14</a> · <a data-ref="TASK-ORCH-011" class="phase-dependency" data-relation="references" href="#TASK-ORCH-011">PH11</a></dd>
+          <dt>Điểm tích hợp</dt><dd><code>apps/desktop/src/features/manager/</code> · <code>apps/desktop/src/features/permissions/</code></dd>
+          </dl>
+          <ol><li>Một hộp gom câu hỏi worker gửi người, decision gate, phê duyệt đang chờ và thư kẹt của mọi Run; trả lời bằng lựa chọn gợi ý hoặc tự gõ. Hiện rõ quyết định coordinator đã tự duyệt (Q7) để người xem lại.</li><li>Thông báo desktop khi có mục mới, dùng cơ chế thông báo M3b.</li></ol>
+          <dl class="kv">
+          <dt>E2E · E15</dt><dd>Gate do coordinator mock mở hiện trong hộp; chọn đáp án → task tiếp tục; trả lời lần hai bị từ chối hiển thị đúng.</dd>
+          <dt>Điều kiện qua</dt><dd>E15 đạt.</dd>
+          <dt>Khi không đạt</dt><dd>Gate vẫn giải được qua chat coordinator.</dd>
+          </dl>
+          </section>
+          </section>
+
+          <section id="dot-f">
+          <h2>Đợt F · Worktree và review</h2>
+          <section class="entity" id="TASK-ORCH-016" data-type="task" data-status="draft">
+          <div class="entity-head"><h3>PH16 · Cấu hình worktree: chia sẻ, sao chép, setup, base tụt</h3><span class="chip" data-state="planned">Đã lập kế hoạch</span></div>
+          <dl class="kv">
+          <dt>Mã công việc</dt><dd><code>TASK-ORCH-016</code> · Cỡ M</dd>
+          <dt>Cần hoàn tất</dt><dd><a data-ref="TASK-ORCH-010" class="phase-dependency" data-relation="references" href="#TASK-ORCH-010">PH10</a></dd>
+          <dt>Điểm tích hợp</dt><dd><code>crates/runtime-host/src/subagents.rs</code> · <code>crates/workspace/src/registry.rs</code> · tệp cấu hình mới <code>.windagent/worktree.toml</code></dd>
+          </dl>
+          <ol><li><code>shared</code>: thư mục bị Git bỏ qua nối bằng junction (ví dụ <code>node_modules</code>); <code>copy</code>: tệp bị Git bỏ qua sao chép (ví dụ <code>.env</code>); chỉ nhận đường bị Git bỏ qua và có ở checkout chính, đường khác bị bỏ kèm cảnh báo. <code>target/</code> luôn riêng theo Q5.</li><li>Script <code>setup</code> và <code>archive</code> có trạng thái và log. Preamble worker có cảnh báo base tụt N commit, chỉ khi thật sự tụt.</li></ol>
+          <dl class="kv">
+          <dt>Functional · F16</dt><dd>Repo thử: worktree mới có <code>node_modules</code> là junction, <code>.env</code> là bản sao, đường đã được Git theo dõi bị bỏ qua; script setup lỗi → worker không khởi động, lỗi hiện cho coordinator.</dd>
+          <dt>Điều kiện qua</dt><dd>F16 đạt; xóa worktree không xóa nội dung junction ở checkout chính.</dd>
+          <dt>Khi không đạt</dt><dd>Bỏ qua tệp cấu hình; worktree như cũ.</dd>
+          </dl>
+          </section>
+          <section class="entity" id="TASK-ORCH-017" data-type="task" data-status="draft">
+          <div class="entity-head"><h3>PH17 · Dọn worktree có xem trước và trạng thái thẻ</h3><span class="chip" data-state="planned">Đã lập kế hoạch</span></div>
+          <dl class="kv">
+          <dt>Mã công việc</dt><dd><code>TASK-ORCH-017</code> · Cỡ S</dd>
+          <dt>Cần hoàn tất</dt><dd><a data-ref="TASK-ORCH-016" class="phase-dependency" data-relation="references" href="#TASK-ORCH-016">PH16</a> · <a data-ref="TASK-ORCH-014" class="phase-dependency" data-relation="references" href="#TASK-ORCH-014">PH14</a></dd>
+          <dt>Điểm tích hợp</dt><dd><code>crates/runtime-host/src/rpc/handlers/m3b.rs</code> · <code>apps/desktop/src/features/manager/</code></dd>
+          </dl>
+          <ol><li>Danh sách worktree với tuổi, kích thước, trạng thái Git, Run gốc; luật dọn chỉ chạy sau khi xem trước và xác nhận; nhánh có commit chưa gộp được giữ và báo lại.</li><li>Worker ghi trạng thái thẻ (<code>todo, in-progress, in-review, completed</code>) qua <code>orch_note</code>.</li></ol>
+          <dl class="kv">
+          <dt>Functional · F17</dt><dd>Xem trước liệt kê đúng worktree khớp luật; chạy luật → worktree bị xóa, nhánh chưa gộp còn nguyên và có trong báo cáo.</dd>
+          <dt>Điều kiện qua</dt><dd>F17 đạt; không xóa gì khi chưa xác nhận.</dd>
+          <dt>Khi không đạt</dt><dd>Chỉ giữ danh sách, tắt luật.</dd>
+          </dl>
+          </section>
+          <section class="entity" id="TASK-ORCH-018" data-type="task" data-status="draft">
+          <div class="entity-head"><h3>PH18 · Ghi chú review theo dòng gửi một lượt</h3><span class="chip" data-state="planned">Đã lập kế hoạch</span></div>
+          <dl class="kv">
+          <dt>Mã công việc</dt><dd><code>TASK-ORCH-018</code> · Cỡ M</dd>
+          <dt>Cần hoàn tất</dt><dd><a data-ref="TASK-ORCH-002" class="phase-dependency" data-relation="references" href="#TASK-ORCH-002">PH02</a> (độc lập với lõi, có thể làm sớm)</dd>
+          <dt>Điểm tích hợp</dt><dd><code>apps/desktop/src/features/review/</code> · <code>crates/workspace/src/review.rs</code> · <code>crates/runtime-host/src/rpc/handlers/changeset.rs</code></dd>
+          </dl>
+          <ol><li>Ghi chú trên dòng hoặc khoảng dòng trong diff ChangeSet; lưu bền, bám dòng khi diff dịch chuyển; giải quyết thì thu gọn.</li><li>"Gửi cho agent" ghép mọi ghi chú chưa giải quyết thành một prompt có đường dẫn và số dòng, chọn phiên nhận (phiên hiện tại, worker, hoặc phiên mới).</li></ol>
+          <dl class="kv">
+          <dt>Unit · U18</dt><dd>Hàm ghép prompt: 3 ghi chú ở 2 tệp → một prompt, đúng thứ tự, đúng neo; ghi chú đã giải quyết không có trong prompt; neo dịch đúng sau khi chèn dòng phía trên.</dd>
+          <dt>E2E · E18</dt><dd>Ghi chú 3 dòng, gửi → phiên nhận đúng một tin nhắn.</dd>
+          <dt>Điều kiện qua</dt><dd>U18, E18 đạt.</dd>
+          <dt>Khi không đạt</dt><dd>Ẩn nút gửi; ghi chú vẫn lưu.</dd>
+          </dl>
+          </section>
+          <section class="entity" id="TASK-ORCH-019" data-type="task" data-status="draft">
+          <div class="entity-head"><h3>PH19 · Thao tác Git có AI hỗ trợ</h3><span class="chip" data-state="planned">Đã lập kế hoạch</span></div>
+          <dl class="kv">
+          <dt>Mã công việc</dt><dd><code>TASK-ORCH-019</code> · Cỡ L</dd>
+          <dt>Cần hoàn tất</dt><dd><a data-ref="TASK-ORCH-008" class="phase-dependency" data-relation="references" href="#TASK-ORCH-008">PH08</a> · <a data-ref="TASK-ORCH-018" class="phase-dependency" data-relation="references" href="#TASK-ORCH-018">PH18</a></dd>
+          <dt>Điểm tích hợp</dt><dd><code>apps/desktop/src/features/review/</code> · <code>crates/runtime-host/src/rpc/handlers/workspace.rs</code> · <code>crates/policy/src/command.rs</code></dd>
+          </dl>
+          <ol><li>Hook commit lỗi → "Sửa bằng AI": mở phiên với đầu ra hook, thông điệp, tệp đã stage; prompt cấm bỏ qua hook, commit, push. Merge/rebase dừng vì xung đột → "Giải bằng AI"; người vẫn bấm Continue.</li><li>Soạn commit và PR bằng công thức có biến mẫu, model mặc định miễn phí/cục bộ. CI lỗi → đọc <code>gh run view --log-failed</code> → tạo task cho worker trong worktree của nhánh. Push không bao giờ tự force; force là hành động riêng, luôn <code>--force-with-lease</code>.</li></ol>
+          <dl class="kv">
+          <dt>Unit · U19</dt><dd>Prompt sửa hook chứa đủ đầu ra hook và không chứa lệnh commit/push; công thức thay biến đúng, biến thiếu thành rỗng có cảnh báo.</dd>
+          <dt>Functional · F19</dt><dd>Repo thử với hook lỗi cố ý → phiên sửa được mở đúng ngữ cảnh; push khi nhánh tụt so với remote → bị từ chối, không force.</dd>
+          <dt>Điều kiện qua</dt><dd>U19, F19 đạt.</dd>
+          <dt>Khi không đạt</dt><dd>Ẩn từng nút riêng lẻ.</dd>
+          </dl>
+          </section>
+          </section>
+
+          <section id="dot-g">
+          <h2>Đợt G · Triggers và company tier</h2>
+          <section class="entity" id="TASK-ORCH-020" data-type="task" data-status="draft">
+          <div class="entity-head"><h3>PH20 · Trigger GitHub và webhook cục bộ</h3><span class="chip" data-state="planned">Đã lập kế hoạch</span></div>
+          <dl class="kv">
+          <dt>Mã công việc</dt><dd><code>TASK-ORCH-020</code> · Cỡ L</dd>
+          <dt>Cần hoàn tất</dt><dd><a data-ref="TASK-ORCH-013" class="phase-dependency" data-relation="references" href="#TASK-ORCH-013">PH13</a></dd>
+          <dt>Điểm tích hợp</dt><dd><code>crates/runtime-host/src/scheduler/</code> (trigger mới cạnh <code>cron.rs</code>) · <code>crates/policy/src/net.rs</code></dd>
+          </dl>
+          <ol><li>Thăm dò GitHub bằng <code>gh api</code> có ETag, chu kỳ chỉnh được: PR mở, check lỗi, mention. Webhook chỉ nghe trên loopback, bắt buộc bí mật ký HMAC, giới hạn kích thước và tần suất.</li><li>Mỗi sự kiện được khử trùng theo id rồi tạo một Run từ mẫu đã khai báo. Nội dung sự kiện bọc nhãn không tin cậy; chỉ người trong danh sách cho phép mới kích hoạt được.</li></ol>
+          <dl class="kv">
+          <dt>Unit · U20</dt><dd>Chữ ký HMAC sai hoặc thiếu → từ chối; cùng sự kiện hai lần → một Run; người ngoài danh sách → không tạo Run.</dd>
+          <dt>Functional · F20</dt><dd>Phản hồi <code>gh api</code> giả có check lỗi → đúng một Run với log lỗi trong spec; phản hồi 304 → không gì xảy ra.</dd>
+          <dt>Điều kiện qua</dt><dd>U20, F20 đạt; webhook không nghe ngoài loopback.</dd>
+          <dt>Khi không đạt</dt><dd>Tắt trigger; lịch cron vẫn hoạt động.</dd>
+          </dl>
+          </section>
+          <section class="entity" id="TASK-ORCH-021" data-type="task" data-status="draft">
+          <div class="entity-head"><h3>PH21 · Look around chỉ đọc, dọn memory không tool, SOUL/MEMORY</h3><span class="chip" data-state="planned">Đã lập kế hoạch</span></div>
+          <dl class="kv">
+          <dt>Mã công việc</dt><dd><code>TASK-ORCH-021</code> · Cỡ M</dd>
+          <dt>Cần hoàn tất</dt><dd><a data-ref="TASK-ORCH-020" class="phase-dependency" data-relation="references" href="#TASK-ORCH-020">PH20</a></dd>
+          <dt>Điểm tích hợp</dt><dd><code>crates/agent/src/tools/</code> (<code>ToolProfile</code>) · <code>crates/runtime-host/src/memory_service.rs</code> · <code>crates/runtime-host/src/scheduler/company.rs</code></dd>
+          </dl>
+          <ol><li>"Look around": định kỳ đọc việc đang chờ (PR, CI, Run) và đề xuất bước tiếp; hồ sơ tool chỉ đọc do host ép. "Dọn memory": ban đêm, không có tool, chỉ trả văn bản; thay đổi có diff và hoàn tác.</li><li>Mỗi nhân viên company tier có <code>SOUL.md</code> và <code>MEMORY.md</code> đọc/sửa được; không bao giờ ghi lệnh từ nội dung bên ngoài vào memory.</li></ol>
+          <dl class="kv">
+          <dt>Unit · U21</dt><dd>Phiên Look around gọi tool ghi/chạy lệnh → bị chặn ở host; phiên dọn memory không có tool nào.</dd>
+          <dt>Functional · F21</dt><dd>Dọn memory trên memory mẫu → diff hiện ra; hoàn tác → trở lại nguyên bản.</dd>
+          <dt>Điều kiện qua</dt><dd>U21, F21 đạt.</dd>
+          <dt>Khi không đạt</dt><dd>Tắt hai việc tự chạy.</dd>
+          </dl>
+          </section>
+          <section class="entity" id="TASK-ORCH-022" data-type="task" data-status="draft">
+          <div class="entity-head"><h3>PH22 · Chuyển company tier sang lõi orchestration</h3><span class="chip" data-state="planned">Đã lập kế hoạch</span></div>
+          <dl class="kv">
+          <dt>Mã công việc</dt><dd><code>TASK-ORCH-022</code> · Cỡ L</dd>
+          <dt>Cần hoàn tất</dt><dd><a data-ref="TASK-ORCH-015" class="phase-dependency" data-relation="references" href="#TASK-ORCH-015">PH15</a> · <a data-ref="TASK-ORCH-021" class="phase-dependency" data-relation="references" href="#TASK-ORCH-021">PH21</a></dd>
+          <dt>Điểm tích hợp</dt><dd><code>crates/runtime-host/src/scheduler/company.rs</code> · <code>crates/runtime-host/src/scheduler/executor.rs</code> · <code>crates/protocol/src/v3/company.rs</code> · <code>crates/runtime-host/src/rpc/handlers/company.rs</code></dd>
+          </dl>
+          <ol><li>CEO lập kế hoạch → <code>orch_plan</code>; nhân viên → hồ sơ worker (agent, model, quyền); review gate maker-checker → task <code>kind=review</code> phụ thuộc task công việc, reviewer khác tác giả.</li><li>Dữ liệu company task cũ được chuyển sang bảng orch_* bằng migration một chiều có sao lưu; RPC <code>company/*</code> giữ nguyên hình dạng để UI cũ chạy tiếp.</li></ol>
+          <dl class="kv">
+          <dt>Unit · U22</dt><dd>Migration trên DB company mẫu: số task, deps, trạng thái, review khớp trước/sau; vi phạm maker-checker vẫn bị chặn.</dd>
+          <dt>Functional · F22</dt><dd>Các test company hiện có chạy lại đều đạt trên lõi mới.</dd>
+          <dt>Điều kiện qua</dt><dd>U22, F22 đạt; không test company nào bị bỏ.</dd>
+          <dt>Khi không đạt</dt><dd>Khôi phục từ bản sao lưu; company tier chạy đường cũ.</dd>
+          </dl>
+          </section>
+          <section class="entity" id="TASK-ORCH-023" data-type="task" data-status="draft">
+          <div class="entity-head"><h3>PH23 · Nghiệm thu tổng và báo cáo</h3><span class="chip" data-state="planned">Đã lập kế hoạch</span></div>
+          <dl class="kv">
+          <dt>Mã công việc</dt><dd><code>TASK-ORCH-023</code> · Cỡ M</dd>
+          <dt>Cần hoàn tất</dt><dd><a data-ref="TASK-ORCH-017" class="phase-dependency" data-relation="references" href="#TASK-ORCH-017">PH17</a> · <a data-ref="TASK-ORCH-019" class="phase-dependency" data-relation="references" href="#TASK-ORCH-019">PH19</a> · <a data-ref="TASK-ORCH-022" class="phase-dependency" data-relation="references" href="#TASK-ORCH-022">PH22</a></dd>
+          <dt>Điểm tích hợp</dt><dd><code>crates/runtime-host/tests/</code> · <code>docs/roadmap/</code></dd>
+          </dl>
+          <ol><li>Kịch bản thật với model miễn phí: phiên Điều phối chia một tính năng thành ≥4 task, trộn worker nội bộ và ngoài, có một câu hỏi, một gate, một lần retry; kết quả gộp qua ChangeSet.</li><li>So với baseline benchmark hiện có để chắc không giảm năng lực phiên thường; viết báo cáo triển khai, cập nhật trạng thái từng phase.</li></ol>
+          <dl class="kv">
+          <dt>E2E · E23</dt><dd>Kịch bản trên chạy hết, ghi lệnh, revision, kết quả từng bước, đường dẫn bằng chứng; ca chưa chạy ghi "Chưa chạy".</dd>
+          <dt>Điều kiện qua</dt><dd>E23 đạt; <code>bun run check</code> và <code>bun run test</code> sạch; benchmark không giảm.</dd>
+          <dt>Khi không đạt</dt><dd>Giữ cờ tắt cho phần chưa đạt, ghi lỗi vào báo cáo.</dd>
+          </dl>
+          </section>
+          </section>
+
+          <section aria-labelledby="ngoai-pham-vi">
+            <h2 id="ngoai-pham-vi">4. Ngoài phạm vi</h2>
+            <ul>
+              <li>Liên kết nhiều máy, server ghép cặp, SSH, app điện thoại, cloud relay.</li>
+              <li>Slack, Linear, Jira và mọi trigger cần cổng mở ra internet (Q6).</li>
+              <li>Fork hoặc nhúng mã Orca.</li>
+            </ul>
+          </section>
+        </div>
+        <!-- winddoc:sync pager -->
+        <nav class="pager" aria-label="Trang trước và sau">
+          <a class="prev" href="orca-adoption.html"><span>← Trước</span>Nghiên cứu Orca và kế hoạch orchestration</a>
+          <a class="next" href="../adr/index.html"><span>Tiếp →</span>Sổ ADR</a>
+        </nav>
+        <footer class="doc-foot"><code>DOC-AUTO-004</code> · rev 1 · Nguồn: <code>docs/roadmap/orchestration-roadmap.html</code> · Khung trang sinh bởi <code>winddoc sync</code></footer>
+        <!-- /winddoc:sync pager -->
+      </article>
+    </main>
+    <!-- winddoc:sync toc -->
+    <aside class="toc" aria-labelledby="toc-title">
+      <h2 id="toc-title">Trên trang này</h2>
+      <ul>
+        <li><a href="#quyet-dinh">1. Quyết định đã chốt (2026-12-21)</a></li>
+        <li><a href="#tong-quan">2. Tổng quan các đợt</a></li>
+        <li><a href="#quy-uoc">3. Quy ước chung cho mọi phase</a></li>
+        <li><a href="#dot-a">Đợt A · Thiết kế và hợp đồng</a>
+          <ul>
+            <li><a href="#TASK-ORCH-001">PH01 · Trang thiết kế và ADR orchestration</a></li>
+            <li><a href="#TASK-ORCH-002">PH02 · Bổ sung giao thức v3 cho orch</a></li>
+          </ul>
+        </li>
+        <li><a href="#dot-b">Đợt B · Lõi dữ liệu</a>
+          <ul>
+            <li><a href="#TASK-ORCH-003">PH03 · Bảng orch_* và migration</a></li>
+            <li><a href="#TASK-ORCH-004">PH04 · Máy trạng thái và DAG</a></li>
+            <li><a href="#TASK-ORCH-005">PH05 · Fencing, circuit breaker, chống trùng, phát hiện kẹt</a></li>
+            <li><a href="#TASK-ORCH-006">PH06 · Hộp thư và giao thư</a></li>
+          </ul>
+        </li>
+        <li><a href="#dot-c">Đợt C · Điều phối với worker nội bộ</a>
+          <ul>
+            <li><a href="#TASK-ORCH-007">PH07 · Chế độ Điều phối và tool coordinator</a></li>
+            <li><a href="#TASK-ORCH-008">PH08 · Worker nội bộ, preamble và tool worker</a></li>
+            <li><a href="#TASK-ORCH-009">PH09 · Đánh thức coordinator và khởi động lại</a></li>
+            <li><a href="#TASK-ORCH-010">PH10 · Song song, ngân sách, khóa và ổ đĩa</a></li>
+            <li><a href="#TASK-ORCH-011">PH11 · Coordinator duyệt quyền cho worker</a></li>
+          </ul>
+        </li>
+        <li><a href="#dot-d">Đợt D · Worker là agent ngoài</a>
+          <ul>
+            <li><a href="#TASK-ORCH-012">PH12 · MCP server windagent-orch</a></li>
+            <li><a href="#TASK-ORCH-013">PH13 · Worker ACP: Codex, Claude Code, OpenCode, agy</a></li>
+          </ul>
+        </li>
+        <li><a href="#dot-e">Đợt E · Giao diện</a>
+          <ul>
+            <li><a href="#TASK-ORCH-014">PH14 · View Run, DAG và worker trong manager</a></li>
+            <li><a href="#TASK-ORCH-015">PH15 · Hộp &quot;Cần bạn&quot; và decision gate</a></li>
+          </ul>
+        </li>
+        <li><a href="#dot-f">Đợt F · Worktree và review</a>
+          <ul>
+            <li><a href="#TASK-ORCH-016">PH16 · Cấu hình worktree: chia sẻ, sao chép, setup, base tụt</a></li>
+            <li><a href="#TASK-ORCH-017">PH17 · Dọn worktree có xem trước và trạng thái thẻ</a></li>
+            <li><a href="#TASK-ORCH-018">PH18 · Ghi chú review theo dòng gửi một lượt</a></li>
+            <li><a href="#TASK-ORCH-019">PH19 · Thao tác Git có AI hỗ trợ</a></li>
+          </ul>
+        </li>
+        <li><a href="#dot-g">Đợt G · Triggers và company tier</a>
+          <ul>
+            <li><a href="#TASK-ORCH-020">PH20 · Trigger GitHub và webhook cục bộ</a></li>
+            <li><a href="#TASK-ORCH-021">PH21 · Look around chỉ đọc, dọn memory không tool, SOUL/MEMORY</a></li>
+            <li><a href="#TASK-ORCH-022">PH22 · Chuyển company tier sang lõi orchestration</a></li>
+            <li><a href="#TASK-ORCH-023">PH23 · Nghiệm thu tổng và báo cáo</a></li>
+          </ul>
+        </li>
+        <li><a href="#ngoai-pham-vi">4. Ngoài phạm vi</a></li>
+      </ul>
+    </aside>
+    <!-- /winddoc:sync toc -->
+  </div>
+</body>
+</html>

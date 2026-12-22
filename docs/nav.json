@@ -53,7 +53,8 @@
     {
       "title": "Sản phẩm",
       "pages": [
-        { "path": "docs/product/agent-workbench.html", "title": "Ứng dụng lập trình đa model" }
+        { "path": "docs/product/agent-workbench.html", "title": "Ứng dụng lập trình đa model" },
+        { "path": "docs/product/assistant-desktop-control.html", "title": "Trợ lý ảo điều khiển desktop (Freefall-style)" }
       ]
     },
     {
@@ -133,7 +134,9 @@
       "title": "Agent tự chủ",
       "pages": [
         { "path": "docs/roadmap/long-running-agents.html", "title": "Kế hoạch chạy nhiều ngày và tự cải thiện" },
-        { "path": "docs/roadmap/context-token-budget.html", "title": "Kế hoạch thu gọn ngữ cảnh và kiểm soát token" }
+        { "path": "docs/roadmap/context-token-budget.html", "title": "Kế hoạch thu gọn ngữ cảnh và kiểm soát token" },
+        { "path": "docs/roadmap/orca-adoption.html", "title": "Nghiên cứu Orca và kế hoạch orchestration" },
+        { "path": "docs/roadmap/orchestration-roadmap.html", "title": "Roadmap orchestration, worktree, review và triggers" }
       ]
     },
     {

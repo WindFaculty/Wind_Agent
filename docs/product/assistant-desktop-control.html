@@ -1,0 +1,398 @@
+<!doctype html>
+<html lang="vi">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="winddoc:id" content="DOC-PROD-002">
+  <meta name="winddoc:type" content="implementation-report">
+  <meta name="winddoc:status" content="draft">
+  <meta name="winddoc:owner" content="project-owner">
+  <meta name="winddoc:revision" content="1">
+  <title>Trợ lý ảo điều khiển desktop (Freefall-style) · WindAgent V2</title>
+  <link rel="stylesheet" href="../assets/docs.css">
+</head>
+<body>
+  <a class="skip" href="#content">Chuyển đến nội dung chính</a>
+  <header class="topbar">
+    <a class="brand" href="../index.html"><span class="brand-mark" aria-hidden="true">W</span>WindAgent V2<small>Docs</small></a>
+    <!-- winddoc:sync crumbs -->
+    <nav class="crumbs" aria-label="Vị trí trang">
+      <ol>
+        <li><a href="../index.html">Tài liệu</a></li>
+        <li><a href="agent-workbench.html">Sản phẩm</a></li>
+        <li aria-current="page">Trợ lý ảo điều khiển desktop (Freefall-style)</li>
+      </ol>
+    </nav>
+    <!-- /winddoc:sync crumbs -->
+    <a class="menu-link" href="#site-nav">Danh mục</a>
+  </header>
+  <div class="shell">
+    <!-- winddoc:sync nav -->
+    <nav id="site-nav" class="site-nav" aria-label="Danh mục tài liệu">
+      <h2>Bắt đầu</h2>
+      <ul>
+        <li><a href="../index.html">Trang chủ tài liệu</a></li>
+        <li><a href="../../README.html">Giới thiệu dự án</a></li>
+        <li><a href="../guides/getting-started.html">Cài đặt và chạy Dev</a></li>
+        <li><a href="../guides/build-and-release.html">Kiểm tra, build và cài đặt</a></li>
+        <li><a href="../guides/troubleshooting.html">Tra lỗi runtime probe</a></li>
+      </ul>
+      <h2>Bản đồ dự án</h2>
+      <ul>
+        <li><a href="../atlas/index.html">Tổng quan bằng sơ đồ</a></li>
+        <li><a href="../atlas/architecture.html">Kiến trúc qua sơ đồ</a></li>
+        <li><a href="../atlas/flows.html">Luồng chạy từng bước</a></li>
+        <li><a href="../atlas/traceability.html">Truy vết yêu cầu</a></li>
+        <li><a href="../atlas/tools.html">Bản tương tác và video</a></li>
+      </ul>
+      <h2>G0 · Nền tảng</h2>
+      <ul>
+        <li><a href="../G0/plan.html">Kế hoạch G0</a></li>
+        <li><a href="../G0/environment.html">Môi trường kiểm thử</a></li>
+        <li><a href="../G0/test-plan.html">Kế hoạch kiểm thử</a></li>
+        <li><a href="../G0/test-report.html">Kết quả kiểm thử</a></li>
+        <li><a href="../G0/implementation-report.html">Báo cáo triển khai</a></li>
+        <li><a href="../G0/gate.html">Quyết định exit gate</a></li>
+      </ul>
+      <h2>G1 · Kiến trúc</h2>
+      <ul>
+        <li><a href="../G1/index.html">Tổng quan G1</a></li>
+        <li><a href="../G1/system-architecture.html">Kiến trúc hệ thống</a></li>
+        <li><a href="../G1/module-charters.html">Charter 7 module</a></li>
+        <li><a href="../G1/contracts-and-ipc.html">Hợp đồng IPC và sự kiện</a></li>
+        <li><a href="../G1/security-and-requirements.html">Yêu cầu và bảo mật</a></li>
+      </ul>
+      <h2>G2 · Vertical slice</h2>
+      <ul>
+        <li><a href="../G2/implementation-report.html">Báo cáo triển khai G2</a></li>
+      </ul>
+      <h2>Sản phẩm</h2>
+      <ul>
+        <li><a href="agent-workbench.html">Ứng dụng lập trình đa model</a></li>
+        <li><a href="assistant-desktop-control.html" aria-current="page">Trợ lý ảo điều khiển desktop (Freefall-style)</a></li>
+      </ul>
+      <h2>G3 · Kiến trúc M1</h2>
+      <ul>
+        <li><a href="../G3/index.html">Tổng quan kiến trúc M1</a></li>
+        <li><a href="../G3/system-architecture.html">Kiến trúc hệ thống M1</a></li>
+        <li><a href="../G3/modules.html">Crate và module M1</a></li>
+        <li><a href="../G3/protocol-v3.html">Protocol v3</a></li>
+        <li><a href="../G3/agent-runtime.html">Agent runtime</a></li>
+        <li><a href="../G3/workspace-and-storage.html">Workspace Engine và lưu trữ</a></li>
+        <li><a href="../G3/model-gateway.html">Model gateway</a></li>
+        <li><a href="../G3/desktop-ui.html">Giao diện desktop</a></li>
+        <li><a href="../G3/security.html">Bảo mật và quyền M1</a></li>
+        <li><a href="../G3/implementation-plan.html">Kế hoạch triển khai M1</a></li>
+        <li><a href="../G3/implementation-report.html">Báo cáo triển khai M1</a></li>
+        <li><a href="../G3/oss-research.html">Nghiên cứu OSS và câu hỏi</a></li>
+        <li><a href="../G3/poc-results.html">Kết quả PoC</a></li>
+      </ul>
+      <h2>G4 · Kiến trúc M2</h2>
+      <ul>
+        <li><a href="../G4/index.html">Tổng quan kiến trúc M2</a></li>
+        <li><a href="../G4/oss-research.html">Nghiên cứu OSS và câu hỏi M2</a></li>
+        <li><a href="../G4/poc-results.html">Kết quả PoC M2</a></li>
+        <li><a href="../G4/protocol-v3-m2.html">Bổ sung giao thức v3</a></li>
+        <li><a href="../G4/model-gateway-m2.html">Model gateway M2</a></li>
+        <li><a href="../G4/gateway-resilience.html">Chống lỗi và tự chuyển provider</a></li>
+        <li><a href="../G4/web-and-browser.html">Web search và trình duyệt</a></li>
+        <li><a href="../G4/sandbox-m2.html">Sandbox và bảo mật M2</a></li>
+        <li><a href="../G4/desktop-ui-m2.html">Giao diện desktop M2</a></li>
+        <li><a href="../G4/implementation-plan.html">Kế hoạch triển khai M2</a></li>
+        <li><a href="../G4/implementation-report.html">Báo cáo triển khai M2</a></li>
+      </ul>
+      <h2>G5 · Kiến trúc M3</h2>
+      <ul>
+        <li><a href="../G5/index.html">Tổng quan kiến trúc M3a</a></li>
+        <li><a href="../G5/oss-research.html">Nghiên cứu thị trường, OSS và câu hỏi M3</a></li>
+        <li><a href="../G5/poc-results.html">Kết quả PoC M3a</a></li>
+        <li><a href="../G5/protocol-v3-m3a.html">Bổ sung giao thức v3 cho M3a</a></li>
+        <li><a href="../G5/extensions-m3a.html">Tiến trình, skills, MCP và hooks</a></li>
+        <li><a href="../G5/agent-quality-m3a.html">Plan, memory, LSP và checkpoint</a></li>
+        <li><a href="../G5/security-m3a.html">Bảo mật M3a</a></li>
+        <li><a href="../G5/desktop-ui-m3a.html">Giao diện desktop M3a</a></li>
+        <li><a href="../G5/baseline-swebench.html">Baseline benchmark giữ năng lực</a></li>
+        <li><a href="../G5/implementation-plan.html">Kế hoạch triển khai M3a</a></li>
+        <li><a href="../G5/implementation-report.html">Báo cáo triển khai M3a</a></li>
+        <li><a href="../G5/manager-m3b.html">Agent manager, lịch chạy và ACP (M3b)</a></li>
+        <li><a href="../G5/security-ui-m3b.html">Bảo mật và giao diện M3b</a></li>
+        <li><a href="../G5/implementation-plan-m3b.html">Kế hoạch triển khai M3b</a></li>
+        <li><a href="../G5/implementation-report-m3b.html">Báo cáo triển khai M3b</a></li>
+      </ul>
+      <h2>G6 · Máy ảo agent</h2>
+      <ul>
+        <li><a href="../G6/vm-poc-plan.html">Kế hoạch PoC máy ảo agent (NVX)</a></li>
+        <li><a href="../G6/poc-results.html">Kết quả PoC máy ảo agent</a></li>
+        <li><a href="../G6/agent-in-vm-plan.html">Kế hoạch áp dụng agent trong máy ảo</a></li>
+        <li><a href="../G6/implementation-report.html">Báo cáo triển khai máy ảo agent (V1–V5)</a></li>
+        <li><a href="../G6/hotplug-display-report.html">Báo cáo cắm nóng tài nguyên và màn hình trực tiếp</a></li>
+        <li><a href="../G6/agent-vm-report.html">Báo cáo hoàn thiện agent trong máy ảo</a></li>
+      </ul>
+      <h2>G7 · Hai chế độ chạy</h2>
+      <ul>
+        <li><a href="../G7/index.html">Tổng quan kiến trúc G7</a></li>
+        <li><a href="../G7/implementation-plan.html">Kế hoạch triển khai G7</a></li>
+        <li><a href="../G7/implementation-report.html">Báo cáo triển khai G7</a></li>
+      </ul>
+      <h2>Agent tự chủ</h2>
+      <ul>
+        <li><a href="../roadmap/long-running-agents.html">Kế hoạch chạy nhiều ngày và tự cải thiện</a></li>
+        <li><a href="../roadmap/context-token-budget.html">Kế hoạch thu gọn ngữ cảnh và kiểm soát token</a></li>
+        <li><a href="../roadmap/orca-adoption.html">Nghiên cứu Orca và kế hoạch orchestration</a></li>
+        <li><a href="../roadmap/orchestration-roadmap.html">Roadmap orchestration, worktree, review và triggers</a></li>
+      </ul>
+      <h2>Quyết định kiến trúc</h2>
+      <ul>
+        <li><a href="../adr/index.html">Sổ ADR</a></li>
+        <li><a href="../adr/ADR-G0-001-stack-and-monorepo.html">G0-001 · Stack và monorepo</a></li>
+        <li><a href="../adr/ADR-G0-002-profile-isolation.html">G0-002 · Cô lập profile</a></li>
+        <li><a href="../adr/ADR-G0-003-ipc-sidecar.html">G0-003 · Probe và IPC v1</a></li>
+        <li><a href="../adr/ADR-G0-004-packaging.html">G0-004 · Installer NSIS</a></li>
+        <li><a href="../adr/ADR-DOC-001-html-canonical.html">DOC-001 · HTML chuẩn tắc</a></li>
+        <li><a href="../adr/ADR-DOC-002-id-and-relations.html">DOC-002 · ID và quan hệ</a></li>
+        <li><a href="../adr/ADR-DOC-003-workspace-and-ir.html">DOC-003 · Workspace và IR</a></li>
+        <li><a href="../adr/ADR-DOC-004-local-first-artifacts.html">DOC-004 · Artifact local-first</a></li>
+        <li><a href="../adr/ADR-DOC-005-readonly-context-mcp.html">DOC-005 · Context read-only</a></li>
+        <li><a href="../adr/ADR-DOC-006-quality-gates-lifecycle.html">DOC-006 · Quality gates</a></li>
+        <li><a href="../adr/ADR-DOC-007-facts-and-generated-regions.html">DOC-007 · Lớp sự thật</a></li>
+        <li><a href="../adr/ADR-DOC-008-code-doc-linking.html">DOC-008 · Nối mã và tài liệu</a></li>
+        <li><a href="../adr/ADR-DOC-009-ai-proposals.html">DOC-009 · Đề xuất do AI viết</a></li>
+        <li><a href="../adr/ADR-DOC-010-generated-diagrams.html">DOC-010 · Sơ đồ sinh tự động</a></li>
+        <li><a href="../adr/ADR-G1-001-ipc-transport-and-lifecycle.html">G1-001 · IPC v2</a></li>
+        <li><a href="../adr/ADR-G1-002-cancellation-and-state-ownership.html">G1-002 · Hủy và trạng thái</a></li>
+        <li><a href="../adr/ADR-G1-003-policy-approval-and-credential-boundary.html">G1-003 · Phê duyệt và credential</a></li>
+        <li><a href="../adr/ADR-G3-001-protocol-v3-acp.html">G3-001 · Protocol v3 (ACP)</a></li>
+        <li><a href="../adr/ADR-G3-002-session-turn-item.html">G3-002 · Session, Turn, Item</a></li>
+        <li><a href="../adr/ADR-G3-003-event-log-sqlite.html">G3-003 · Nhật ký và chỉ mục</a></li>
+        <li><a href="../adr/ADR-G3-004-rust-model-gateway.html">G3-004 · Model gateway Rust</a></li>
+        <li><a href="../adr/ADR-G3-005-auto-permission-policy.html">G3-005 · Quyền tự động</a></li>
+        <li><a href="../adr/ADR-G3-006-workspace-engine-changeset.html">G3-006 · Workspace Engine</a></li>
+        <li><a href="../adr/ADR-G3-007-monaco-editor-csp.html">G3-007 · Monaco và CSP</a></li>
+        <li><a href="../adr/ADR-G3-008-concurrency-and-locking.html">G3-008 · Đồng thời và khóa sửa</a></li>
+        <li><a href="../adr/ADR-G3-009-schema-and-ts-types.html">G3-009 · Schema và kiểu TS</a></li>
+        <li><a href="../adr/ADR-G4-001-loopback-gateway-translation.html">G4-001 · Cổng loopback và dịch giao thức</a></li>
+        <li><a href="../adr/ADR-G4-002-routing-failover-budgets.html">G4-002 · Định tuyến, failover, ngân sách</a></li>
+        <li><a href="../adr/ADR-G4-003-local-models-auto-model.html">G4-003 · Model cục bộ và auto model</a></li>
+        <li><a href="../adr/ADR-G4-004-web-search.html">G4-004 · Web search đa backend</a></li>
+        <li><a href="../adr/ADR-G4-005-browser-control-cdp.html">G4-005 · Trình duyệt qua CDP gốc</a></li>
+        <li><a href="../adr/ADR-G4-006-command-sandbox.html">G4-006 · Sandbox cho lệnh chạy</a></li>
+        <li><a href="../adr/ADR-G4-007-desktop-shell-m2.html">G4-007 · Giao diện M2</a></li>
+        <li><a href="../adr/ADR-G5-001-host-process-substrate.html">G5-001 · Nền tiến trình do Host sở hữu</a></li>
+        <li><a href="../adr/ADR-G5-002-agent-skills.html">G5-002 · Agent Skills</a></li>
+        <li><a href="../adr/ADR-G5-003-mcp-client.html">G5-003 · Client MCP</a></li>
+        <li><a href="../adr/ADR-G5-004-hooks.html">G5-004 · Hooks</a></li>
+        <li><a href="../adr/ADR-G5-005-plan-mode-specs.html">G5-005 · Plan mode và spec</a></li>
+        <li><a href="../adr/ADR-G5-006-memory.html">G5-006 · Memory</a></li>
+        <li><a href="../adr/ADR-G5-007-lsp.html">G5-007 · LSP cho agent</a></li>
+        <li><a href="../adr/ADR-G5-008-checkpoint-rewind.html">G5-008 · Checkpoint và tua lại</a></li>
+        <li><a href="../adr/ADR-G5-009-m2-leftovers.html">G5-009 · Vết còn lại của M2</a></li>
+        <li><a href="../adr/ADR-G5-010-background-runs-scheduler.html">G5-010 · Lần chạy nền và lịch</a></li>
+        <li><a href="../adr/ADR-G5-011-acp-client-registry.html">G5-011 · Client ACP và registry</a></li>
+        <li><a href="../adr/ADR-G5-012-background-permissions-tray-shell.html">G5-012 · Quyền chạy nền, khay hệ thống</a></li>
+        <li><a href="../adr/ADR-G6-001-agent-in-microvm.html">G6-001 · Agent chạy trong microVM NVX</a></li>
+        <li><a href="../adr/ADR-G7-001-execution-modes.html">G7-001 · Hai chế độ chạy</a></li>
+        <li><a href="../adr/ADR-G7-002-safety-judge.html">G7-002 · Bộ phán xét an toàn</a></li>
+        <li><a href="../adr/ADR-G7-003-decision-provider.html">G7-003 · Decision provider</a></li>
+        <li><a href="../adr/ADR-G7-004-shared-agent-vm.html">G7-004 · Máy ảo dùng chung</a></li>
+        <li><a href="../adr/ADR-G7-005-guest-agent-runtime.html">G7-005 · Runtime agent trong guest</a></li>
+      </ul>
+      <h2>WindDoc</h2>
+      <ul>
+        <li><a href="../winddoc/master-plan.html">Master plan</a></li>
+        <li><a href="../winddoc/project-intelligence.html">Nghiên cứu Project Intelligence</a></li>
+        <li><a href="../winddoc/index.html">Hồ sơ D0</a></li>
+        <li><a href="../winddoc/source-ledger.html">Source ledger</a></li>
+        <li><a href="../winddoc/candidate-lock.html">Candidate lock</a></li>
+        <li><a href="../winddoc/poc-and-fixtures.html">PoC và fixture</a></li>
+        <li><a href="../winddoc/poc-results.html">Kết quả PoC</a></li>
+        <li><a href="../winddoc/d0-review.html">Đánh giá D0</a></li>
+        <li><a href="../winddoc/d1-report.html">Báo cáo D1</a></li>
+        <li><a href="../winddoc/d1-review.html">Nghiệm thu D1</a></li>
+      </ul>
+      <h2>Đóng góp</h2>
+      <ul>
+        <li><a href="../contributing/agent-workflow.html">Quy trình agent</a></li>
+        <li><a href="../contributing/style-guide.html">Quy chuẩn tài liệu</a></li>
+        <li><a href="../contributing/template.html">Mẫu trang</a></li>
+        <li><a href="../records/index.html">Nhật ký công việc</a></li>
+        <li><a href="../records/git-local-branch.html">Tạo nhánh Git local</a></li>
+        <li><a href="../records/commit-agent-workflow.html">Commit quy trình agent</a></li>
+        <li><a href="../records/html-docs-migration.html">Chuyển tài liệu sang HTML</a></li>
+        <li><a href="../records/github-connection.html">Kết nối GitHub</a></li>
+      </ul>
+    </nav>
+    <!-- /winddoc:sync nav -->
+    <main id="content" class="main" tabindex="-1">
+      <article id="DOC-PROD-002" data-type="document" data-status="draft">
+        <header class="page-head">
+          <p class="kicker">Sản phẩm · Trợ lý ảo</p>
+          <h1>Trợ lý ảo điều khiển desktop (Freefall-style)</h1>
+          <p class="lede">Mở rộng Trợ lý ảo từ hội thoại Gemini Live thành vòng lặp planner/decision/executor kiểu Freefall trên Windows: nhìn màn hình + cây accessibility, lập kế hoạch theo dòng lệnh, qua cổng an toàn, thao tác bằng UI Automation hoặc SendInput.</p>
+          <!-- winddoc:sync meta -->
+          <dl class="page-meta">
+            <div><dt>Document ID</dt><dd><code>DOC-PROD-002</code></dd></div>
+            <div><dt>Loại</dt><dd>implementation-report</dd></div>
+            <div><dt>Trạng thái</dt><dd><span class="chip" data-state="draft">Draft</span></dd></div>
+            <div><dt>Owner</dt><dd>project-owner</dd></div>
+            <div><dt>Revision</dt><dd>1</dd></div>
+          </dl>
+          <!-- /winddoc:sync meta -->
+        </header>
+        <div class="prose">
+          <p>Trang này ghi lại phạm vi đã triển khai theo lựa chọn "đủ phương án B trên nền tảng Windows" (planner loop + decision model + push-to-talk + modes), kiến trúc, quy tắc an toàn và bằng chứng kiểm thử. Trợ lý ảo Gemini Live hiện có được giữ nguyên và chạy cạnh planner.</p>
+
+          <section id="pham-vi">
+            <h2>Phạm vi và mặc định</h2>
+            <dl class="kv">
+              <dt>Nền tảng</dt><dd>Windows x64 (crate <code>windagent-desktop-control</code> có stub lỗi trên nền tảng khác để workspace vẫn biên dịch).</dd>
+              <dt>Chế độ mặc định</dt><dd><code>dry_run</code> — lập kế hoạch nhưng không gửi thao tác; xác nhận hành động rủi ro bật mặc định.</dd>
+              <dt>Model planner</dt><dd><code>auto</code> (dùng <code>settings.default_model</code> nếu có, nếu không gọi <code>gateway.resolve_auto</code>) hoặc chuỗi <code>provider:model</code>.</dd>
+              <dt>Model quyết định</dt><dd><code>local</code> (heuristic offline đa ngôn ngữ) hoặc <code>gemini:model</code>, <code>openrouter:model</code>, <code>ollama:model</code>; lỗi/timeout tự rơi về heuristic.</dd>
+              <dt>Nhận dạng giọng nói</dt><dd>Push-to-talk: PCM 16 kHz → Gemini generateContent (audio/wav, model mặc định <code>gemini-3.1-flash-lite</code>) → dự phòng Windows <code>System.Speech</code> dictation.</dd>
+              <dt>Điểm vào UI</dt><dd><code>AssistantPanel</code> trong <code>InfoPane</code>: chọn chế độ, giữ nút micro để nói, ô nhập chạy planner khi Live chưa kết nối, thẻ xác nhận, danh sách tác vụ.</dd>
+            </dl>
+            <div class="callout">
+              <strong>Lưu ý</strong>
+              <p>Khả năng điều khiển desktop chạy ở host WindAgent, không nằm trong máy ảo agent. Chế độ mặc định là <code>dry_run</code> để tránh thao tác ngoài ý muốn cho đến khi người dùng chọn <code>background</code> hoặc <code>drive</code>.</p>
+            </div>
+          </section>
+
+          <section id="kien-truc">
+            <h2>Kiến trúc</h2>
+            <ol class="flow">
+              <li><strong>Perceive</strong><span>Chụp màn hình/cửa sổ (metadata toạ độ, tối đa 1024 px), đọc foreground window và cây UI Automation <code>#N</code> (tối đa 180 phần tử, che giá trị mật khẩu).</span></li>
+              <li><strong>Plan</strong><span>Dựng ngữ cảnh (task, lịch sử, tasks/notes, phần tử, con trỏ, lệnh đã xác nhận, feedback), gọi planner model qua gateway, parse tối đa 6 dòng lệnh mỗi lượt.</span></li>
+              <li><strong>Gate</strong><span>Cổng an toàn chạy trước từng lệnh: deny cứng, confirm bắt buộc, chấm điểm rủi ro bằng decision model, fail-closed.</span></li>
+              <li><strong>Act</strong><span><code>background</code> dùng Invoke/Value/Focus pattern của UI Automation; <code>drive</code> dùng SendInput chuột/bàn phím với tag <code>dwExtraInfo</code>; <code>dry_run</code> chỉ ghi nhận; <code>guide</code> không thao tác.</span></li>
+              <li><strong>Feedback</strong><span>Gửi hoạt động lệnh về UI, chờ màn hình ổn định, lặp tối đa 8 lượt hoặc kết thúc bằng <code>done</code>.</span></li>
+            </ol>
+            <p>Các module chính:</p>
+            <ul>
+              <li><code>crates/desktop-control</code>: <code>capture</code> (metadata toạ độ), <code>window</code> (foreground, pid, tên tiến trình, rect), <code>ax</code> (UI Automation trên luồng COM riêng, snapshot + invoke/value/focus), <code>input</code> (SendInput, phím, Unicode, chuột, cuộn), <code>keys</code> (tổ hợp phím), <code>hooks</code> (hook bàn phím/chuột mức thấp: Esc×2, phát hiện người dùng chạm máy, bỏ qua khi cửa sổ WindAgent đang focus), <code>shell</code> (mở app/thư mục/URL).</li>
+              <li><code>crates/runtime-host/src/assistant/</code>: <code>commands</code> (ngữ pháp lệnh + render ngược), <code>prompt</code> (system prompt + context), <code>decide</code> (decision engine + heuristic), <code>gate</code> (cổng an toàn), <code>executor</code> (thực thi theo chế độ), <code>planner</code> (vòng lặp, xác nhận, monitor input), <code>instant</code> (lệnh tức thời), <code>tasks</code> (task/notes), <code>stt</code> (WAV + Gemini/SAPI).</li>
+              <li><code>crates/runtime-host/src/assistant.rs</code>: <code>AssistantService</code> mở rộng với trạng thái planner, mode, config, task store, pending confirmations, RPC <code>run_task</code>/<code>stop_task</code>/<code>set_mode</code>/<code>confirm_reply</code>/<code>transcribe</code>/<code>set_config</code>.</li>
+            </ul>
+          </section>
+
+          <section id="lenh-va-che-do">
+            <h2>Lệnh và chế độ</h2>
+            <div class="table-wrap" role="region" tabindex="0" aria-labelledby="lenh-caption">
+              <table>
+                <caption id="lenh-caption">Ngôn ngữ lệnh của planner</caption>
+                <thead><tr><th scope="col">Nhóm</th><th scope="col">Lệnh</th><th scope="col">Ghi chú</th></tr></thead>
+                <tbody>
+                  <tr><th scope="row">Chuột</th><td><code>move X Y</code>, <code>click X Y [left|right|middle] [xN]</code>, <code>double X Y</code>, <code>drag X1 Y1 X2 Y2</code>, <code>scroll X Y DX DY</code></td><td>Toạ độ theo pixel ảnh chụp; tự quy đổi về pixel màn hình vật lý.</td></tr>
+                  <tr><th scope="row">Bàn phím</th><td><code>type "text"</code>, <code>press ctrl+shift+t</code>, <code>hold/release KEY</code>, <code>hold/release mouse left</code></td><td><code>type</code> hỗ trợ Unicode; phím giữ được nhả khi tác vụ dừng.</td></tr>
+                  <tr><th scope="row">Phần tử UIA</th><td><code>press #N</code>, <code>focus #N</code>, <code>type #N "text"</code></td><td>Ưu tiên trong chế độ <code>background</code>.</td></tr>
+                  <tr><th scope="row">Quan sát</th><td><code>inspect X Y W H</code>, <code>wait MS</code>, <code>open "Name"</code></td><td><code>inspect</code> đính ảnh crop ở lượt sau.</td></tr>
+                  <tr><th scope="row">Điều phối</th><td><code>say</code>, <code>answer</code>, <code>note</code>, <code>task add|activate|done</code>, <code>point</code>, <code>done "summary"</code></td><td><code>guide</code> chỉ cho phép nhóm này (trừ lệnh thao tác).</td></tr>
+                </tbody>
+              </table>
+            </div>
+            <div class="table-wrap" role="region" tabindex="0" aria-labelledby="mode-caption">
+              <table>
+                <caption id="mode-caption">Bốn chế độ desktop</caption>
+                <thead><tr><th scope="col">Chế độ</th><th scope="col">Hành vi</th></tr></thead>
+                <tbody>
+                  <tr><th scope="row"><code>dry_run</code></th><td>Chạy gate và ghi lệnh; không thực thi thao tác desktop nào.</td></tr>
+                  <tr><th scope="row"><code>background</code></th><td>Invoke/Value/Focus qua UI Automation; click toạ độ chỉ thành công khi điểm đó thuộc phần tử invokable; lệnh cần SendInput trả lỗi gợi ý chuyển Drive.</td></tr>
+                  <tr><th scope="row"><code>drive</code></th><td>SendInput thật cho chuột, bàn phím, cuộn, kéo; phần tử <code>#N</code> dùng focus/click tại tâm.</td></tr>
+                  <tr><th scope="row"><code>guide</code></th><td>Không bao giờ thao tác; trả lời bằng <code>answer</code>/<code>say</code>, có thể <code>point</code> tới phần tử khớp.</td></tr>
+                </tbody>
+              </table>
+            </div>
+          </section>
+
+          <section id="an-toan">
+            <h2>Cổng an toàn</h2>
+            <ul>
+              <li><strong>Deny cứng:</strong> văn bản chứa mẫu phá huỷ (<code>rm -rf</code>, <code>sudo</code>, <code>mkfs</code>, <code>dd if=</code>, <code>format c:</code>, pipe script mạng, <code>shutdown /s</code>…) và tổ hợp <code>shift+delete</code>.</li>
+              <li><strong>Confirm bắt buộc:</strong> đóng cửa sổ/thoát (<code>alt+f4</code>, <code>ctrl+q/w</code> — vẫn hỏi khi tắt confirmations), phím xoá, tổ hợp hệ thống (Win+R/L, Task Manager), Enter/Return có thể gửi nội dung (trừ ô tìm kiếm/địa chỉ), văn bản nhiều dòng, nhập vào trường nhạy cảm (mật khẩu, OTP, thẻ, thanh toán…), click/nhấn đích có tên rủi ro (trừ nút Cancel/Close/Huỷ).</li>
+              <li><strong>Chấm điểm rủi ro:</strong> decision model trả mức 0–4 (ngưỡng xác nhận ≥ 3), deadline 2,5 giây, heuristic offline đa ngôn ngữ làm dự phòng; phản hồi sai định dạng fails closed (ít nhất mức giữa).</li>
+              <li><strong>Kill switch và dừng khi người dùng chạm máy:</strong> hook mức thấp phát hiện Esc×2 → dừng khẩn cấp; chuột/bàn phím thật (không phải sự kiện injected, và không khi WindAgent đang focus) → tạm dừng tác vụ. Phím/chuột đang giữ luôn được nhả trước khi kết thúc.</li>
+              <li><strong>Che mật khẩu:</strong> giá trị trường <code>IsPassword</code> không bao giờ được đọc/gửi cho model; cây accessibility chỉ gắn cờ <code>password</code>.</li>
+              <li><strong>Xác nhận trên UI:</strong> <code>AssistantUpdate::ConfirmRequest</code> → thẻ Cho phép/Từ chối; từ chối dừng tác vụ; timeout 120 giây coi như từ chối.</li>
+            </ul>
+          </section>
+
+          <section id="stt-va-tac-vu">
+            <h2>Push-to-talk, lệnh tức thời và tác vụ</h2>
+            <ul>
+              <li><strong>Push-to-talk:</strong> giữ nút micro trong composer để ghi PCM 16 kHz (AudioWorklet hoặc ScriptProcessor), thả để gọi <code>assistant/transcribe</code>, sau đó chạy planner với bản chép lời.</li>
+              <li><strong>STT:</strong> encode WAV 16 kHz mono 16-bit → gọi Gemini <code>generateContent</code> với <code>inline_data audio/wav</code>; nếu không có key hoặc lỗi → PowerShell <code>System.Speech</code> dictation (không cửa sổ, timeout 25 giây). Giới hạn 60 giây/lần.</li>
+              <li><strong>Instant commands:</strong> cụm tiếng Anh/Việt đơn giản (<code>scroll down</code>, <code>cuộn lên 2 trang</code>, <code>open/mở …</code>, <code>type/gõ …</code>, <code>next tab</code>, <code>zoom in</code>, <code>press …</code>, click theo con trỏ; nhóm browser chỉ khớp khi tiến trình foreground là trình duyệt) chạy không cần model nhưng vẫn qua gate và mode.</li>
+              <li><strong>Task &amp; note:</strong> task store trong bộ nhớ (active/queued/done/stopped, outcome), notes dùng làm ngữ cảnh; <code>assistant/run_task</code> tạo task active, <code>stop_task</code> dừng và đánh dấu stopped.</li>
+              <li><strong>Kiểm tra hoàn tất:</strong> khi cấu hình decision model từ xa, sau lượt có thao tác planner chụp lại màn hình và hỏi predicate "đã hoàn tất?" (ngưỡng 0,85).</li>
+            </ul>
+          </section>
+
+          <section id="giao-thuc-ui">
+            <h2>Giao thức và giao diện</h2>
+            <p>Protocol v3 bổ sung (tương thích bằng trường tuỳ chọn):</p>
+            <ul>
+              <li>RPC: <code>assistant/set_mode</code>, <code>assistant/run_task</code>, <code>assistant/stop_task</code>, <code>assistant/confirm_reply</code>, <code>assistant/transcribe</code>, <code>assistant/set_config</code>.</li>
+              <li>Kiểu mới: <code>AssistantMode</code>, <code>AssistantPlannerState</code>, <code>AssistantTask</code>, <code>AssistantTaskStatus</code>; <code>AssistantStatusResult</code> thêm mode, planner_state/detail, planner_model, decision_model, stt_model, tasks.</li>
+              <li>Update: <code>mode_changed</code>, <code>planner_state</code>, <code>confirm_request</code>, <code>confirm_resolved</code>, <code>command_activity</code>, <code>task_list</code>.</li>
+              <li>UI: thanh chọn 4 chế độ; chi tiết planner + nút dừng tác vụ; cấu hình planner/decision model trong drawer; danh sách tác vụ; thẻ xác nhận; nút push-to-talk; feed dùng chung cho phụ đề Live và hoạt động lệnh.</li>
+            </ul>
+          </section>
+
+          <section id="kiem-thu">
+            <h2>Kiểm thử và bằng chứng</h2>
+            <div class="table-wrap" role="region" tabindex="0" aria-labelledby="test-caption">
+              <table>
+                <caption id="test-caption">Lệnh kiểm tra đã chạy</caption>
+                <thead><tr><th scope="col">Lệnh</th><th scope="col">Kết quả</th></tr></thead>
+                <tbody>
+                  <tr><th scope="row"><code>cargo test -p windagent-desktop-control</code></th><td>3 passed (parser tổ hợp phím).</td></tr>
+                  <tr><th scope="row"><code>cargo test -p windagent-runtime-host --lib</code></th><td>386 passed; gồm 33 test module assistant (commands, decide, gate, prompt, instant, tasks, stt, planner).</td></tr>
+                  <tr><th scope="row"><code>cargo test -p windagent-protocol</code></th><td>30 unit + 19 contract passed (sau khi cập nhật số ClientMethod 167 → 173).</td></tr>
+                  <tr><th scope="row"><code>bun test</code> (apps/desktop)</th><td>308 passed / 52 tệp; gồm 6 test assistant (store, mode, task, confirm, command activity).</td></tr>
+                  <tr><th scope="row"><code>cargo clippy -p windagent-desktop-control -p windagent-runtime-host -p windagent-protocol --all-targets --locked -- -D warnings</code></th><td>Sạch.</td></tr>
+                  <tr><th scope="row"><code>bun scripts/check-protocol-drift.ts</code></th><td>Không drift giữa schema và TS sinh ra.</td></tr>
+                  <tr><th scope="row"><code>tsc --noEmit</code> (apps/desktop)</th><td>Phần assistant/audioEngine sạch; còn 4 lỗi <code>ToolKind</code> ("write"/"execute") có sẵn từ trước trong <code>autonomousState.test.ts</code>, ngoài phạm vi thay đổi này.</td></tr>
+                </tbody>
+              </table>
+            </div>
+            <p>Kiểm thử E2E trên desktop thật (UIA + SendInput vào ứng dụng thực) chưa chạy tự động vì test không được mở cửa sổ hay tác động chuột/bàn phím; các phần thuần logic (parser, gate, heuristic, prompt, instant, WAV, toạ độ) được phủ bằng unit test.</p>
+          </section>
+
+          <section id="gioi-han">
+            <h2>Giới hạn và việc tiếp theo</h2>
+            <ul>
+              <li>Chỉ hỗ trợ Windows; các nền tảng khác nhận lỗi "chỉ hỗ trợ trên Windows".</li>
+              <li>Trợ lý Gemini Live giữ nguyên công cụ workspace/<code>delegate_to_agent</code>; các chế độ desktop áp dụng cho vòng lặp planner, chưa bổ sung bộ tool <code>act/find/check/draw</code> cho Live.</li>
+              <li>Chưa có overlay vẽ hướng dẫn (<code>box/arrow/step/answer card</code>), <code>copy</code> vùng màn hình, pointer lane <code>point</code> chỉ dừng ở việc xác định phần tử khớp.</li>
+              <li>Chưa có MCP server, routines, replay/bench và private mode khóa theo pid + thời điểm khởi động (hiện chỉ có chọn màn hình/cửa sổ chia sẻ).</li>
+              <li>Chế độ <code>background</code> phụ thuộc pattern UI Automation của ứng dụng đích; ứng dụng không lộ Invoke/Value sẽ cần <code>drive</code>.</li>
+              <li>STT dự phòng SAPI chỉ dùng gói ngôn ngữ đã cài (máy hiện có en-US); tiếng Việt nên dùng Gemini hoặc cài gói ngôn ngữ tương ứng.</li>
+            </ul>
+          </section>
+        </div>
+        <!-- winddoc:sync pager -->
+        <nav class="pager" aria-label="Trang trước và sau">
+          <a class="prev" href="agent-workbench.html"><span>← Trước</span>Ứng dụng lập trình đa model</a>
+          <a class="next" href="../G3/index.html"><span>Tiếp →</span>Tổng quan kiến trúc M1</a>
+        </nav>
+        <footer class="doc-foot"><code>DOC-PROD-002</code> · rev 1 · Nguồn: <code>docs/product/assistant-desktop-control.html</code> · Khung trang sinh bởi <code>winddoc sync</code></footer>
+        <!-- /winddoc:sync pager -->
+      </article>
+    </main>
+    <!-- winddoc:sync toc -->
+    <aside class="toc" aria-labelledby="toc-title">
+      <h2 id="toc-title">Trên trang này</h2>
+      <ul>
+        <li><a href="#pham-vi">Phạm vi và mặc định</a></li>
+        <li><a href="#kien-truc">Kiến trúc</a></li>
+        <li><a href="#lenh-va-che-do">Lệnh và chế độ</a></li>
+        <li><a href="#an-toan">Cổng an toàn</a></li>
+        <li><a href="#stt-va-tac-vu">Push-to-talk, lệnh tức thời và tác vụ</a></li>
+        <li><a href="#giao-thuc-ui">Giao thức và giao diện</a></li>
+        <li><a href="#kiem-thu">Kiểm thử và bằng chứng</a></li>
+        <li><a href="#gioi-han">Giới hạn và việc tiếp theo</a></li>
+      </ul>
+    </aside>
+    <!-- /winddoc:sync toc -->
+  </div>
+</body>
+</html>
