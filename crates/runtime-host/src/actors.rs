@@ -340,6 +340,8 @@ impl WorkspaceActor {
                                 }
                             }
                         }
+                        // The UI reloads on demand; only derived indexes rescan.
+                        Ok(WorkspaceEvent::RescanNeeded) => {}
                         Err(tokio::sync::broadcast::error::RecvError::Closed) => break,
                         Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => {}
                     },
