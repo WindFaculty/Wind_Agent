@@ -605,3 +605,33 @@ fn impact_prefers_an_all_resolved_path_and_sorts_certain_first() {
         .collect();
     assert_eq!(path, vec!["z_uncertain", "m"]);
 }
+
+#[test]
+fn a_cut_impact_list_keeps_room_for_tests_and_indirect_callers() {
+    let mut x = file("crates/a/src/x.rs", RUST);
+    // `a`, thirty direct callers, and ten callers of the first one.
+    x.symbols = std::iter::once(func("a"))
+        .chain((0..30).map(|n| func(&format!("direct{n}"))))
+        .chain((0..10).map(|n| func(&format!("indirect{n}"))))
+        .collect();
+    x.calls = (1..=30)
+        .map(|n| bare(Some(n), "a", 4))
+        .chain((31..=40).map(|n| bare(Some(n), "direct0", 5)))
+        .collect();
+    let mut tests = file("crates/a/src/tests/t.rs", RUST);
+    tests.symbols = vec![func("t")];
+    tests.calls = vec![path_call(Some(0), "crate::x", "a", 4)];
+    let graph = build(vec![x, tests]);
+    let result = query::impact(
+        &graph,
+        sn(1),
+        &impact_params(&["crates/a/src/x.rs#a"], None, Some(20)),
+    )
+    .expect("impact");
+
+    let names: Vec<&str> = result.items.iter().map(|i| i.node.name.as_str()).collect();
+    let count = |prefix: &str| names.iter().filter(|name| name.starts_with(prefix)).count();
+    assert_eq!([count("direct"), count("t"), count("indirect")], [15, 1, 4]);
+    assert_eq!(result.total.get(), 41);
+    assert!(result.truncated);
+}

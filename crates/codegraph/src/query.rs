@@ -1465,11 +1465,10 @@ pub fn impact(
         (level_rank, item.is_test, !item.certain, *seq)
     });
     let total = items.len();
-    let items: Vec<GraphImpactItem> = items
-        .into_iter()
-        .take(limit as usize)
-        .map(|(_, item)| item)
-        .collect();
+    let items = cut_impact(
+        items.into_iter().map(|(_, item)| item).collect(),
+        limit as usize,
+    );
     Ok(CodegraphImpactResult {
         snapshot,
         changed,
@@ -1477,6 +1476,40 @@ pub fn impact(
         total: s64(total as u64),
         truncated: total > limit as usize,
     })
+}
+
+/// At most `limit` items in their order. Each of direct callers, tests and
+/// indirect callers keeps up to a fifth of the room, so that a file used
+/// everywhere still says which tests cover it.
+fn cut_impact(items: Vec<GraphImpactItem>, limit: usize) -> Vec<GraphImpactItem> {
+    let group = |item: &GraphImpactItem| match (item.is_test, item.level) {
+        (true, _) => 1,
+        (false, GraphImpactLevel::Indirect) => 2,
+        (false, _) => 0,
+    };
+    let mut waiting = [0usize; 3];
+    for item in &items {
+        waiting[group(item)] += 1;
+    }
+    let mut room = limit;
+    let mut taken = [0usize; 3];
+    for share in [limit / 5, limit] {
+        for (taken, waiting) in taken.iter_mut().zip(&mut waiting) {
+            let more = share.min(*waiting).min(room);
+            *taken += more;
+            *waiting -= more;
+            room -= more;
+        }
+    }
+    items
+        .into_iter()
+        .filter(|item| {
+            let left = &mut taken[group(item)];
+            let keep = *left > 0;
+            *left = left.saturating_sub(1);
+            keep
+        })
+        .collect()
 }
 
 fn node_is_test(graph: &Graph, node: Node) -> bool {
