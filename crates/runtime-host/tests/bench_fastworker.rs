@@ -56,10 +56,16 @@ fn allowed(update: &Value) -> bool {
     )
 }
 
+/// How much longer than the worker's own cap the harness waits, so that the cap is the real limit
+/// and the host still has time to stop the worker and merge its worktree.
+const HARNESS_MARGIN: Duration = Duration::from_secs(120);
+
 /// What the harness saw while a worker ran.
 #[derive(Default)]
 struct WorkerRun {
     state: String,
+    /// Why the dispatch ended, as the host recorded it (a worker timeout starts with `timeout:`).
+    error: Value,
     session_id: String,
     allowed: u32,
     denied: Vec<Value>,
@@ -121,6 +127,7 @@ fn drive_worker(host: &mut HostProcess, coordinator: &str, deadline: Instant) ->
             Some("pending" | "dispatched") => std::thread::sleep(Duration::from_millis(100)),
             Some(settled) => {
                 run.state = settled.to_string();
+                run.error = dispatch["worker"]["last_error"].clone();
                 break;
             }
         }
@@ -210,6 +217,8 @@ fn run_task(
     let session_id = if worker {
         let mut settings = host.request("settings/get", json!({}))["result"]["settings"].clone();
         settings["orchestration"] = json!({ "enabled": true, "min_free_disk_gb": 0 });
+        // The product default is 1800 s; the benchmark gives each task its own --timeout.
+        settings["background"]["per_run_timeout_secs"] = json!(timeout);
         let saved = host.request("settings/update", json!({ "settings": settings }));
         assert!(saved.get("error").is_none(), "{saved}");
         let created = host.request(
@@ -236,9 +245,11 @@ fn run_task(
     let mut answer_session = session_id.clone();
     let mut dispatch_state = Value::Null;
     let mut solution_source = Value::Null;
+    let mut dispatch_error = Value::Null;
     if worker {
-        let run = drive_worker(&mut host, &session_id, deadline);
+        let run = drive_worker(&mut host, &session_id, deadline + HARNESS_MARGIN);
         dispatch_state = json!(run.state);
+        dispatch_error = run.error;
         // `completed` and `failed` are both the worker's own result; the rest is not.
         if matches!(
             run.state.as_str(),
@@ -311,6 +322,7 @@ fn run_task(
         "permissions_allowed": permissions,
         "permissions_denied": denied,
         "dispatch_state": dispatch_state,
+        "dispatch_error": dispatch_error,
         "turns": turns,
         "solution_source": solution_source,
     });

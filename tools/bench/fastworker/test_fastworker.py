@@ -345,11 +345,15 @@ class WorkerArm(unittest.TestCase):
     def test_solution_of_a_failed_worker_is_still_merged(self):
         result, context = self.run_code_worker("failed")
         self.assertEqual(result.get("dispatch_state"), "failed", context)
+        self.assertFalse(str(result.get("dispatch_error")).startswith("timeout:"), context)
 
     @unittest.skipUnless(os.environ.get("FW_TEST_BINARY"), "FW_TEST_BINARY not set")
     def test_solution_of_a_timed_out_worker_is_still_merged(self):
         result, context = self.run_code_worker("stall", timeout=25)
-        self.assertEqual(result.get("dispatch_state"), "timeout", context)
+        # The worker's own cap ends it, not the harness, and the reason says so.
+        self.assertEqual(result.get("dispatch_state"), "failed", context)
+        self.assertTrue(str(result.get("dispatch_error")).startswith("timeout: per-run timeout 25s"), context)
+        self.assertEqual(result["status"], "done", context)
 
 
 class PinnedExecutables(unittest.TestCase):

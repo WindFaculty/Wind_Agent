@@ -77,3 +77,5 @@ Mã sản phẩm nằm trong `windagent-runtime-host.exe`, không nằm trong bi
 
 Worker loại `code` chạy với isolation `worktree`: thư mục bài là repo git có một commit đầu, thay đổi của worker được gộp về đó khi dispatch kết thúc (xong, thất bại, hoặc bị harness dừng vì hết giờ), rồi mới đọc `solution.py`. Chỉ khi gộp lỗi, `solution.py` mới được lấy từ worktree còn lại; kết quả từng bài ghi `solution_source` (`workspace` hoặc `leftover_worktree`). Loại `docs` dùng chung thư mục. Số lần duyệt ghi ở `approvals`.
 
+Trần thời gian của worker (`background.per_run_timeout_secs`, mặc định sản phẩm 1.800 s) được bộ đo đặt bằng `--timeout` và ghi vào cấu hình. Harness chờ lâu hơn trần đó 120 s nên trần worker là giới hạn thật. Lý do kết thúc dispatch ghi ở `dispatch_error` (hết giờ bắt đầu bằng `timeout:`). Trần `per_run_max_turns` (60 lượt gọi model) và `per_run_max_tokens` (2 triệu, vào cộng ra) giữ mặc định.
+
