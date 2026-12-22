@@ -137,6 +137,40 @@ class WorkerRequests(unittest.TestCase):
         self.assertFalse(proxy.is_worker_request([{"role": "system", "content": proxy.WORKER_MARK}, background]))
 
 
+class WorkerStatus(unittest.TestCase):
+    OK = {"sent": True, "error": None}
+    LOST = {"sent": True, "error": "stream error: {'code': 502, 'message': 'Network connection lost.'}"}
+    LIMITED = {"sent": True, "error": "HTTP 429: slow down"}
+    CANCELLED = {"sent": True, "error": "client_closed"}
+
+    def status(self, calls, state="failed", error="worker ended turn without orch_done"):
+        windagent = {"turn": {"state": "completed"}, "dispatch_state": state, "dispatch_error": error}
+        return agent.classify(windagent, calls, worker=True)
+
+    def test_a_dispatch_the_provider_ended_is_infra(self):
+        for last in (self.LOST, self.LIMITED, {"sent": True, "error": "connection: TimeoutError"}):
+            self.assertEqual(self.status([self.OK, last]), "infra", last)
+        self.assertEqual(self.status([self.LOST]), "infra")
+        self.assertEqual(self.status([self.OK, {"sent": True, "error": "HTTP 400: bad request"}]), "done")
+
+    def test_limits_and_cancels_are_the_models_result(self):
+        for error in ("timeout: per-run timeout 3600s exceeded", "turn cap: per-run turn cap 60 exceeded",
+                      "token cap: per-run token cap 2000000 exceeded"):
+            self.assertEqual(self.status([self.OK, self.CANCELLED], error=error), "done", error)
+        self.assertEqual(self.status([self.LOST, self.OK], error="timeout: x"), "done")
+
+    def test_a_recovered_error_is_done(self):
+        calls = [self.OK, self.LOST, self.OK]
+        self.assertEqual(self.status(calls, state="completed", error=None), "done")
+        self.assertEqual(self.status(calls), "done")
+        self.assertEqual(agent.infra_counts(calls), (1, 1))
+
+    def test_timeout_with_nothing_but_provider_errors_since_the_last_answer_is_infra(self):
+        calls = [self.OK, self.LOST, self.LIMITED, self.CANCELLED]
+        self.assertEqual(self.status(calls, error="timeout: per-run timeout 3600s exceeded"), "infra")
+        self.assertEqual(agent.infra_counts(calls), (2, 0))
+
+
 class CheckerCalls(unittest.TestCase):
     def test_counts_the_tool_and_the_command_of_that_name(self):
         def call(tool, command=None):
@@ -278,6 +312,7 @@ class CodeWorker(BaseHTTPRequestHandler):
     "done": two different Bash commands (each again if it was stopped), then orch_done.
     "failed": writes the solution, then answers without orch_done.
     "stall": writes the solution, then never answers.
+    "ask": asks the coordinator and ends its turn; writes the solution once the answer is in.
     """
     seen: list = []
     mode = "done"
@@ -299,6 +334,15 @@ class CodeWorker(BaseHTTPRequestHandler):
             if "orch_done" not in calls and names:
                 call = ("run_command", {"command": self.COMMANDS[ran], "shell": "bash"}) if ran < 2 else (
                     "orch_done", {"outcome": "succeeded", "summary": "Đã viết solution.py. Đúng. Hết."})
+        elif self.mode == "ask":
+            answered = any(agent.ORCH_ANSWER in str(m.get("content"))
+                           for m in request["messages"] if m.get("role") == "user")
+            if names and "orch_ask" not in calls:
+                call = ("orch_ask", {"question": "Which interpreter?"})
+            elif names and answered and "write_file" not in calls:
+                call = ("write_file", {"path": "solution.py", "content": "print(1)\n"})
+            elif names and answered and "orch_done" not in calls:
+                call = ("orch_done", {"outcome": "succeeded", "summary": "Đã viết solution.py. Đúng. Hết."})
         elif "write_file" not in calls and names:
             call = ("write_file", {"path": "solution.py", "content": "print(1)\n"})
         elif self.mode == "stall":
@@ -367,6 +411,12 @@ class WorkerArm(unittest.TestCase):
         self.assertFalse(any("orch_plan" in names for names in CodeWorker.seen))
         # One Bash approval per dispatch of a code worker in a worktree.
         self.assertEqual(result["approvals"], 1, context)
+
+    @unittest.skipUnless(os.environ.get("FW_TEST_BINARY"), "FW_TEST_BINARY not set")
+    def test_a_worker_question_is_answered_and_the_worker_finishes(self):
+        result, context = self.run_code_worker("ask")
+        self.assertEqual((result["status"], result.get("dispatch_state")), ("done", "completed"), context)
+        self.assertEqual(result["questions"], 1, context)
 
     @unittest.skipUnless(os.environ.get("FW_TEST_BINARY"), "FW_TEST_BINARY not set")
     def test_solution_of_a_failed_worker_is_still_merged(self):
