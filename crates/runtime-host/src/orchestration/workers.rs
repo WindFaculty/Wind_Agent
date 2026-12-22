@@ -3174,7 +3174,7 @@ async fn run_worker_inner(
             profile.employee.autonomy,
         )
     } else {
-        guard
+        guard.with_bash_grant(approvals::bash_grant_applies(&dispatch.worker))
     };
     let guard = Arc::new(guard);
     actor.session.set_background_options(BackgroundOptions {

@@ -16,6 +16,7 @@ use std::sync::{Arc, Weak};
 use futures_util::future::BoxFuture;
 use rusqlite::{OptionalExtension, params};
 use serde_json::{Value, json};
+use windagent_agent::worker_kind::WorkerKind;
 use windagent_agent::{BackgroundGuard, BackgroundVerdict, Session};
 use windagent_gateway::safety::{JudgeRequest, SafetyVerdict, VerdictKind};
 use windagent_policy::{
@@ -25,10 +26,10 @@ use windagent_policy::{
 use windagent_protocol::redaction::redact_secrets;
 use windagent_protocol::v3::{
     ApprovalEntry, ApprovalsDecideParams, ApprovalsDecideResult, AutonomyLevel, CompanyTaskId,
-    EmployeeId, ErrorCode, MemoryScope, OrchApprovalDecision, OrchDispatchId, OrchMessage,
-    OrchMessageId, OrchMessageKind, OrchMessageReplyParams, OrchRunId, OrchTaskId,
-    PermissionCategory, RunApprovalDecision, RunId, RunState, SafeU64, ScheduleId, SessionId,
-    WorkspaceId,
+    EmployeeId, ErrorCode, MemoryScope, OrchApprovalDecision, OrchDispatchId, OrchIsolation,
+    OrchMessage, OrchMessageId, OrchMessageKind, OrchMessageReplyParams, OrchRunId, OrchTaskId,
+    OrchWorker, PermissionCategory, RunApprovalDecision, RunId, RunState, SafeU64, ScheduleId,
+    SessionId, WorkspaceId,
 };
 use windagent_store::{AuditKind, AuditRecord, eventlog::now_ms};
 
@@ -41,9 +42,9 @@ use super::store::{
     APPROVAL_KIND_COMPANY_REVIEW, APPROVAL_KIND_WORKER, OrchApprovalRow, OrchReceipt, bare,
     cancel_orch_approvals_tx, claim_orch_approval, consume_allowed_orch_approval,
     fetch_orch_approval, fetch_orch_approval_by_message, fetch_orch_dispatch, fetch_orch_message,
-    fetch_orch_receipt, finalize_orch_approval, find_orch_approvals, insert_orch_approval_row,
-    insert_orch_receipt_row, list_pending_orch_approvals, new_orch_approval_id,
-    release_orch_approval_claim,
+    fetch_orch_receipt, finalize_orch_approval, find_dispatch_grant, find_orch_approvals,
+    insert_orch_approval_row, insert_orch_receipt_row, list_pending_orch_approvals,
+    new_orch_approval_id, release_orch_approval_claim,
 };
 use crate::safety::{describe, judge_worker_approval};
 use crate::scheduler::executor::{emit_approvals_changed, pending_for_action};
@@ -342,6 +343,23 @@ pub struct WorkerApprovalGuard {
     /// worker, PH11 behaviour unchanged). Drives auto-approval through the G7
     /// judge, human-only downgrades and audit (DES-ORCH-020).
     company_autonomy: Option<AutonomyLevel>,
+    /// One human approval covers the plain Git Bash commands of this dispatch.
+    bash_grant: bool,
+}
+
+/// `scope_reason` of the approval that covers a whole dispatch; also how the
+/// granted row is recognised, so an ordinary one-shot approval never counts.
+pub(super) const BASH_GRANT_SCOPE: &str = "git bash for the whole dispatch";
+const BASH_GRANT_NOTE: &str = "Đồng ý thì mọi lệnh Git Bash thông thường của lần giao việc này \
+    chạy không hỏi lại. Xóa, tệp bí mật, cài đặt, git push và đường dẫn ngoài workspace nhận ra \
+    được trong lệnh vẫn hỏi riêng. Script do lệnh gọi có thể ghi ngoài workspace.";
+
+/// Who gets [`BASH_GRANT_SCOPE`]: internal `code` workers in their own worktree.
+#[must_use]
+pub(super) fn bash_grant_applies(worker: &OrchWorker) -> bool {
+    worker.agent == "internal"
+        && worker.kind.as_deref() == Some(WorkerKind::Code.spec().name)
+        && worker.isolation == OrchIsolation::Worktree
 }
 
 impl WorkerApprovalGuard {
@@ -362,7 +380,54 @@ impl WorkerApprovalGuard {
             company_mcp_servers: None,
             company_acp_agents: None,
             company_autonomy: None,
+            bash_grant: false,
         }
+    }
+
+    #[must_use]
+    pub fn with_bash_grant(mut self, enabled: bool) -> Self {
+        self.bash_grant = enabled;
+        self
+    }
+
+    /// True when a person already allowed Git Bash for this dispatch and this
+    /// use of the grant is on record. Any failure asks again.
+    async fn use_bash_grant(
+        &self,
+        state: &Arc<HostState>,
+        session: &Session,
+        tool: &str,
+        pending: &windagent_protocol::v3::PendingApproval,
+        action_summary: &str,
+    ) -> bool {
+        let granted = state.scheduler.store().with_conn(|conn| {
+            find_dispatch_grant(conn, self.dispatch_id.as_str(), BASH_GRANT_SCOPE)
+        });
+        let Ok(Some(approval_id)) = granted else {
+            return false;
+        };
+        state
+            .audit
+            .append(AuditRecord::new(
+                AuditKind::Permission,
+                json!({
+                    "approval_id": approval_id,
+                    "run_id": self.run_id.as_str(),
+                    "task_id": self.task_id.as_str(),
+                    "dispatch_id": self.dispatch_id.as_str(),
+                    "session_id": session.id().as_str(),
+                    "tool": tool,
+                    "action_key": pending.action_key,
+                    "category": category_text(pending.category),
+                    "action": action_summary,
+                    "details": redact_secrets(&pending.details).0,
+                    "scope": BASH_GRANT_SCOPE,
+                    "approver": "human_grant",
+                    "decision": "allow",
+                }),
+            ))
+            .is_ok()
+            && state.audit.flush().await.is_ok()
     }
 
     /// Applies the company employee allowlists and autonomy (PH22 + Q7):
@@ -616,7 +681,7 @@ impl BackgroundGuard for WorkerApprovalGuard {
             };
             let root = CanonicalPath::new(&session.workspace().display_root().to_string_lossy());
             let root_path = Path::new(root.as_str());
-            let (pending, scope) = match decision {
+            let (mut pending, mut scope) = match decision {
                 Decision::Ask {
                     category,
                     reason,
@@ -659,6 +724,23 @@ impl BackgroundGuard for WorkerApprovalGuard {
                         "Không kiểm tra được phê duyệt đã có: {error}"
                     ));
                 }
+            }
+            // `Coordinator` here means no sensitive category and no auto-mode
+            // block was recognised in the command.
+            if self.bash_grant
+                && pending.category == PermissionCategory::BashJobOnly
+                && scope == ApprovalScope::Coordinator
+            {
+                let cwd = resolved_cwd(session, args);
+                let summary = describe(action, decision, args, tool, cwd.as_deref()).summary;
+                if self
+                    .use_bash_grant(&state, session, tool, &pending, &summary)
+                    .await
+                {
+                    return BackgroundVerdict::AutoAllow;
+                }
+                scope = ApprovalScope::HumanOnly(BASH_GRANT_SCOPE.to_string());
+                pending.reason = format!("{} {BASH_GRANT_NOTE}", pending.reason);
             }
             match ensure_approval(
                 &state,
@@ -936,6 +1018,11 @@ fn build_answer_body(
             }
             if !reason.trim().is_empty() {
                 body.push_str(&format!("\nReason: {}", reason.trim()));
+            }
+            if row.scope_reason.as_deref() == Some(BASH_GRANT_SCOPE) && answer_from == "human" {
+                body.push_str(
+                    "\nThis covers the other plain Git Bash commands of this dispatch too.",
+                );
             }
             body.push_str("\nRetry the action now.");
             body
