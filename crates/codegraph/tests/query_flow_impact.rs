@@ -507,3 +507,101 @@ fn impact_empty_targets_and_unknown_targets() {
         Err(QueryError::UnknownTarget { .. })
     ));
 }
+
+#[test]
+fn flow_goal_is_found_after_hundreds_of_calls_that_do_not_reach_it() {
+    let mut facts = file("crates/a/src/x.rs", RUST);
+    let mut symbols = vec![func("main")];
+    for i in 0..500 {
+        symbols.push(func(&format!("leaf_{i}")));
+    }
+    symbols.push(func("bridge"));
+    symbols.push(func("goal"));
+    facts.symbols = symbols;
+    let mut calls = Vec::new();
+    for i in 0..500 {
+        calls.push(bare(Some(0), &format!("leaf_{i}"), 10 + i as u32));
+    }
+    calls.push(bare(Some(0), "bridge", 600));
+    calls.push(bare(Some(501), "goal", 601));
+    facts.calls = calls;
+    let graph = build(vec![facts]);
+
+    let result = query::flow(
+        &graph,
+        sn(1),
+        &flow_params(
+            "crates/a/src/x.rs#main",
+            Some("crates/a/src/x.rs#goal"),
+            None,
+            Some(10),
+            false,
+        ),
+        &empty_observed(),
+    )
+    .expect("flow");
+    let names: Vec<&str> = result.steps.iter().map(|s| s.node.name.as_str()).collect();
+    assert_eq!(names, vec!["bridge", "goal"]);
+    assert!(!result.truncated);
+    assert_eq!(result.steps[0].parent, None);
+    assert_eq!(result.steps[1].parent, Some(sn(0)));
+
+    let limited = query::flow(
+        &graph,
+        sn(1),
+        &flow_params(
+            "crates/a/src/x.rs#main",
+            Some("crates/a/src/x.rs#goal"),
+            None,
+            Some(1),
+            false,
+        ),
+        &empty_observed(),
+    )
+    .expect("flow");
+    assert_eq!(limited.steps.len(), 1);
+    assert_eq!(limited.steps[0].node.name, "bridge");
+    assert_eq!(limited.steps[0].stop, Some(GraphFlowStop::Limit));
+    assert!(limited.truncated);
+}
+
+#[test]
+fn impact_prefers_an_all_resolved_path_and_sorts_certain_first() {
+    let mut facts = file("crates/a/src/x.rs", RUST);
+    facts.symbols = vec![
+        method("T1", "m"),
+        symbol("T1", None, GraphSymbolKind::Struct),
+        func("z_uncertain"),
+        func("y_certain"),
+    ];
+    facts.calls = vec![
+        method_call(Some(2), Receiver::Other, "m", 10),
+        method_call(Some(3), Receiver::Other, "m", 11),
+        path_call(Some(3), "T1", "m", 12),
+    ];
+    let graph = build(vec![facts]);
+    let result = query::impact(
+        &graph,
+        sn(1),
+        &impact_params(&["crates/a/src/x.rs#T1.m"], None, None),
+    )
+    .expect("impact");
+    let names: Vec<&str> = result.items.iter().map(|i| i.node.name.as_str()).collect();
+    assert_eq!(names, vec!["y_certain", "z_uncertain"]);
+    assert_eq!(result.items[0].level, GraphImpactLevel::Direct);
+    assert!(result.items[0].certain);
+    let path: Vec<&str> = result.items[0]
+        .path
+        .iter()
+        .map(|r| r.name.as_str())
+        .collect();
+    assert_eq!(path, vec!["y_certain", "m"]);
+    assert_eq!(result.items[1].level, GraphImpactLevel::Direct);
+    assert!(!result.items[1].certain);
+    let path: Vec<&str> = result.items[1]
+        .path
+        .iter()
+        .map(|r| r.name.as_str())
+        .collect();
+    assert_eq!(path, vec!["z_uncertain", "m"]);
+}

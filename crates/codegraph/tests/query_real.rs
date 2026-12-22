@@ -273,6 +273,72 @@ fn queries_on_real_repo() {
     report("flow", &mut flow_ms);
     println!("flow_entries={} max_steps={flow_steps}", flow_entries.len());
 
+    // flow with a goal that is actually reachable from the entry
+    let mut entry_goals: Vec<(String, String)> = Vec::new();
+    for entry in &flow_entries {
+        let Some(&start_node) = graph.ids.get(entry) else {
+            continue;
+        };
+        let mut seen = std::collections::HashSet::new();
+        seen.insert(start_node);
+        let mut frontier = vec![start_node];
+        let mut candidates: Vec<(u32, String)> = Vec::new();
+        for depth in 1..=4u32 {
+            let mut next = Vec::new();
+            for node in &frontier {
+                let Some(out) = graph.outgoing.get(node) else {
+                    continue;
+                };
+                for &ei in out {
+                    let edge = &graph.edges[ei as usize];
+                    if edge.kind == GraphEdgeKind::Import
+                        || edge.status != GraphEdgeStatus::Resolved
+                    {
+                        continue;
+                    }
+                    if seen.insert(edge.to)
+                        && let Some(id) = graph.node_ids.get(&edge.to)
+                    {
+                        next.push(edge.to);
+                        candidates.push((depth, id.clone()));
+                    }
+                }
+            }
+            if next.is_empty() {
+                break;
+            }
+            frontier = next;
+        }
+        if let Some((_, goal)) = candidates.into_iter().max_by_key(|(depth, _)| *depth) {
+            entry_goals.push((entry.clone(), goal));
+        }
+    }
+    let mut flow_goal_ms = Vec::new();
+    let mut goal_steps = 0u64;
+    let mut goal_reached = 0usize;
+    for (entry, goal) in &entry_goals {
+        let params = CodegraphFlowParams {
+            workspace_id: params_ws(),
+            entry: entry.clone(),
+            goal: Some(goal.clone()),
+            depth: Some(ns(5)),
+            limit: Some(ns(120)),
+            include_external: true,
+        };
+        let start = Instant::now();
+        let result = query::flow(&graph, snapshot, &params, &observed).expect("flow goal");
+        flow_goal_ms.push(start.elapsed().as_secs_f64() * 1000.0);
+        goal_steps = goal_steps.max(result.steps.len() as u64);
+        if !result.steps.is_empty() {
+            goal_reached += 1;
+        }
+    }
+    report("flow_goal", &mut flow_goal_ms);
+    println!(
+        "flow_goal_max_steps={goal_steps} non_empty={goal_reached}/{}",
+        flow_goal_ms.len()
+    );
+
     // impact
     let mut impact_ms = Vec::new();
     for target in &targets {

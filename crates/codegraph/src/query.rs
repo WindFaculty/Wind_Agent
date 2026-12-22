@@ -713,11 +713,27 @@ struct FlowContext<'a> {
     observed: &'a Observed,
     max_depth: u32,
     limit: usize,
+    /// Distance from each node to the goal within `max_depth`; `None` keeps
+    /// every branch.
+    goal_allowed: Option<HashMap<Node, u32>>,
     steps: Vec<GraphFlowStep>,
     truncated: bool,
 }
 
 impl<'a> FlowContext<'a> {
+    /// A step to `node` at `depth` can still reach the goal in time.
+    fn allowed_node(&self, node: Node, depth: u32) -> bool {
+        match &self.goal_allowed {
+            None => true,
+            Some(allowed) => {
+                depth <= self.max_depth
+                    && allowed
+                        .get(&node)
+                        .is_some_and(|distance| *distance <= self.max_depth - depth)
+            }
+        }
+    }
+
     fn control(&self, call: &crate::facts::CallFacts) -> Vec<GraphControlFrame> {
         call.control
             .iter()
@@ -759,6 +775,9 @@ impl<'a> FlowContext<'a> {
         path: &[Node],
     ) -> (Option<usize>, bool) {
         let edge = &self.graph.edges[edge_index as usize];
+        if !self.allowed_node(edge.to, depth) {
+            return (None, false);
+        }
         let call = edge.call.and_then(|ci| {
             self.graph.files[edge.from.file as usize]
                 .calls
@@ -880,7 +899,7 @@ impl<'a> FlowContext<'a> {
                     }
                 }
                 None => {
-                    if self.params.include_external {
+                    if self.params.include_external && self.goal_allowed.is_none() {
                         if self.steps.len() >= self.limit {
                             return self.hit_limit(parent_step);
                         }
@@ -972,6 +991,10 @@ pub fn flow(
         Some(text) => Some(resolve_target(graph, text)?),
         None => None,
     };
+    let goal_allowed = match goal {
+        Some(goal) if !goal.contains(entry) => Some(reverse_reachable(graph, &goal, depth as u32)),
+        _ => None,
+    };
     let entry_params: Vec<String> = graph.files[entry.file as usize]
         .symbols
         .get(entry.symbol.unwrap_or(0) as usize)
@@ -992,76 +1015,57 @@ pub fn flow(
         observed,
         max_depth: depth as u32,
         limit: limit as usize,
+        goal_allowed,
         steps: Vec::new(),
         truncated: false,
     };
     let mut path = vec![entry];
     context.dfs(entry, None, 0, &mut path);
-    let mut steps = context.steps;
-    let truncated = context.truncated;
-
-    if let Some(goal) = goal
-        && !goal.contains(entry)
-    {
-        let mut keep = vec![false; steps.len()];
-        for i in (0..steps.len()).rev() {
-            let matches_goal =
-                graph_node_of_ref(graph, &steps[i].node).is_some_and(|node| goal.contains(node));
-            if matches_goal {
-                keep[i] = true;
-            }
-            if keep[i]
-                && let Some(parent) = steps[i].parent
-                && let Some(slot) = keep.get_mut(parent.get() as usize)
-            {
-                *slot = true;
-            }
-        }
-        let mut remap: Vec<Option<usize>> = vec![None; steps.len()];
-        let mut next = 0usize;
-        for (i, kept) in keep.iter().enumerate() {
-            if *kept {
-                remap[i] = Some(next);
-                next += 1;
-            }
-        }
-        let mut rebuilt = Vec::with_capacity(next);
-        for (i, step) in steps.into_iter().enumerate() {
-            let Some(new_index) = remap[i] else {
-                continue;
-            };
-            let parent = step
-                .parent
-                .and_then(|p| remap.get(p.get() as usize).copied().flatten());
-            rebuilt.push(GraphFlowStep {
-                index: s64(new_index as u64),
-                parent: parent.map(|p| s64(p as u64)),
-                ..step
-            });
-        }
-        steps = rebuilt;
-    }
     Ok(CodegraphFlowResult {
         snapshot,
         entry: node_ref(graph, entry),
         entry_params,
-        steps,
-        truncated,
+        steps: context.steps,
+        truncated: context.truncated,
     })
 }
 
-fn graph_node_of_ref(graph: &Graph, node_ref: &GraphNodeRef) -> Option<Node> {
-    let fi = graph
-        .files
-        .binary_search_by(|f| f.path.as_str().cmp(node_ref.file.as_str()))
-        .ok()?;
-    match &node_ref.symbol_id {
-        Some(id) => graph.ids.get(id).copied(),
-        None => Some(Node {
-            file: fi as u32,
-            symbol: None,
-        }),
+/// Nodes that can reach `goal` in at most `max_depth` flow edges. Ambiguous
+/// edges only count when they point straight at the goal.
+fn reverse_reachable(graph: &Graph, goal: &Target, max_depth: u32) -> HashMap<Node, u32> {
+    let mut distance: HashMap<Node, u32> = HashMap::new();
+    let mut queue: VecDeque<Node> = VecDeque::new();
+    for node in goal.nodes(graph) {
+        if let std::collections::hash_map::Entry::Vacant(slot) = distance.entry(node) {
+            slot.insert(0);
+            queue.push_back(node);
+        }
     }
+    while let Some(current) = queue.pop_front() {
+        let d = distance[&current];
+        if d >= max_depth {
+            continue;
+        }
+        let Some(in_edges) = graph.incoming.get(&current) else {
+            continue;
+        };
+        for &ei in in_edges {
+            let edge = &graph.edges[ei as usize];
+            if edge.kind == GraphEdgeKind::Import {
+                continue;
+            }
+            if edge.status != GraphEdgeStatus::Resolved && d != 0 {
+                continue;
+            }
+            let previous = edge.from;
+            if distance.contains_key(&previous) {
+                continue;
+            }
+            distance.insert(previous, d + 1);
+            queue.push_back(previous);
+        }
+    }
+    distance
 }
 
 pub fn impact(
@@ -1109,17 +1113,52 @@ pub fn impact(
     sources.dedup();
     let source_set: HashSet<Node> = sources.iter().copied().collect();
 
-    // Reverse BFS; first arrival gives the shortest proving chain.
-    let mut distance: HashMap<Node, u32> = HashMap::new();
-    let mut towards: HashMap<Node, (Node, u32)> = HashMap::new();
+    // Pass one: resolved edges only, so anything found here has an
+    // all-resolved path to a changed target.
+    let mut resolved_distance: HashMap<Node, u32> = HashMap::new();
+    let mut resolved_towards: HashMap<Node, (Node, u32)> = HashMap::new();
+    let mut resolved_order: Vec<Node> = Vec::new();
     let mut queue: VecDeque<Node> = VecDeque::new();
     for &source in &sources {
-        distance.insert(source, 0);
+        resolved_distance.insert(source, 0);
         queue.push_back(source);
     }
-    let mut order: Vec<Node> = Vec::new();
     while let Some(current) = queue.pop_front() {
-        let d = distance[&current];
+        let d = resolved_distance[&current];
+        if d >= depth as u32 {
+            continue;
+        }
+        let Some(in_edges) = graph.incoming.get(&current) else {
+            continue;
+        };
+        for &ei in in_edges {
+            let edge = &graph.edges[ei as usize];
+            if edge.status != GraphEdgeStatus::Resolved {
+                continue;
+            }
+            let caller = edge.from;
+            if source_set.contains(&caller) || resolved_distance.contains_key(&caller) {
+                continue;
+            }
+            resolved_distance.insert(caller, d + 1);
+            resolved_towards.insert(caller, (current, ei));
+            resolved_order.push(caller);
+            queue.push_back(caller);
+        }
+    }
+
+    // Pass two: all edges, giving a shortest chain for the nodes pass one
+    // could not prove.
+    let mut all_distance: HashMap<Node, u32> = HashMap::new();
+    let mut all_towards: HashMap<Node, (Node, u32)> = HashMap::new();
+    let mut all_order: Vec<Node> = Vec::new();
+    let mut queue: VecDeque<Node> = VecDeque::new();
+    for &source in &sources {
+        all_distance.insert(source, 0);
+        queue.push_back(source);
+    }
+    while let Some(current) = queue.pop_front() {
+        let d = all_distance[&current];
         if d >= depth as u32 {
             continue;
         }
@@ -1129,31 +1168,38 @@ pub fn impact(
         for &ei in in_edges {
             let edge = &graph.edges[ei as usize];
             let caller = edge.from;
-            if source_set.contains(&caller) || distance.contains_key(&caller) {
+            if source_set.contains(&caller) || all_distance.contains_key(&caller) {
                 continue;
             }
-            distance.insert(caller, d + 1);
-            towards.insert(caller, (current, ei));
-            order.push(caller);
+            all_distance.insert(caller, d + 1);
+            all_towards.insert(caller, (current, ei));
+            all_order.push(caller);
             queue.push_back(caller);
         }
     }
 
-    let mut items: Vec<(u32, GraphImpactItem)> = Vec::with_capacity(order.len());
-    for (seq, node) in order.iter().enumerate() {
-        let d = distance[node];
+    let mut ordered: Vec<Node> = resolved_order.clone();
+    ordered.extend(
+        all_order
+            .iter()
+            .filter(|node| !resolved_distance.contains_key(node))
+            .copied(),
+    );
+
+    let mut items: Vec<(u32, GraphImpactItem)> = Vec::with_capacity(ordered.len());
+    for (seq, node) in ordered.iter().enumerate() {
+        let (d, certain, towards) = match resolved_distance.get(node) {
+            Some(d) => (*d, true, &resolved_towards),
+            None => (all_distance[node], false, &all_towards),
+        };
         let level = if d == 1 {
             GraphImpactLevel::Direct
         } else {
             GraphImpactLevel::Indirect
         };
         let mut chain = vec![node_ref(graph, *node)];
-        let mut certain = true;
         let mut current = *node;
-        while let Some(&(next, ei)) = towards.get(&current) {
-            if graph.edges[ei as usize].status != GraphEdgeStatus::Resolved {
-                certain = false;
-            }
+        while let Some(&(next, _)) = towards.get(&current) {
             chain.push(node_ref(graph, next));
             current = next;
         }
@@ -1175,7 +1221,7 @@ pub fn impact(
             GraphImpactLevel::Direct => 1,
             GraphImpactLevel::Indirect => 2,
         };
-        (level_rank, item.is_test, *seq)
+        (level_rank, item.is_test, !item.certain, *seq)
     });
     let total = items.len();
     let items: Vec<GraphImpactItem> = items
