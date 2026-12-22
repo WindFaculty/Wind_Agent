@@ -56,12 +56,24 @@ def make_workspace(root: Path, name: str, row: dict) -> str:
 # Worker mode: the kind the scripted coordinator picks per benchmark, and the one neutral line that
 # makes IFBench's answer readable from a file. Fixed before the test sets are run.
 WORKER_KINDS = {"lcb": "code", "ifb": "docs"}
+# The code worker edits a git worktree, as a coding worker does in the app; docs shares the workspace.
+WORKER_ISOLATION = {"code": "worktree", "docs": "shared"}
 ANSWER_FILE_RULE = "\n\nWrite your final answer to the file answer.md in the workspace."
 
 
 def worker_task(name: str, prompt: str) -> dict:
     kind = WORKER_KINDS[name[:3]]
-    return {"kind": kind, "spec": prompt + (ANSWER_FILE_RULE if kind == "docs" else "")}
+    return {"kind": kind, "isolation": WORKER_ISOLATION[kind],
+            "spec": prompt + (ANSWER_FILE_RULE if kind == "docs" else "")}
+
+
+def init_repo(root: Path) -> None:
+    """A repository with one commit of the task files: what a worktree is created from."""
+    run = ["git", "-C", str(root), "-c", "user.name=bench", "-c", "user.email=bench@localhost",
+           "-c", "core.autocrlf=false", "-c", "commit.gpgsign=false", "-c", "core.hooksPath=.git/none"]
+    for args in (["init", "--quiet"], ["config", "core.autocrlf", "false"], ["add", "-A"],
+                 ["commit", "--quiet", "--allow-empty", "-m", "task"]):
+        subprocess.run(run + args, check=True, capture_output=True, creationflags=0x08000000)
 
 
 def sha256(data: bytes) -> str:
@@ -130,8 +142,8 @@ def config_of(a, pins: dict) -> dict:
               "diff_sha256": sha256(git("diff", "HEAD", "--", "../../../crates").encode()),
               "prompt_sha256": sha256((LCB_HEAD + LCB_STDIN + LCB_CALL).encode())}
     if a.worker:
-        script = [scripted_call([], {"kind": k, "spec": ""}) for k in WORKER_KINDS.values()]
-        config["worker"] = {"kinds": WORKER_KINDS, "approver": "harness",
+        script = [scripted_call([], worker_task(name, "")) for name in WORKER_KINDS]
+        config["worker"] = {"kinds": WORKER_KINDS, "isolation": WORKER_ISOLATION, "approver": "harness",
                             "script_sha256": sha256(json.dumps([script, ANSWER_FILE_RULE]).encode()),
                             "proxy_sha256": sha256((HERE / "proxy.py").read_bytes())}
     config["digest"] = sha256(json.dumps(config, sort_keys=True).encode())[:16]
@@ -236,6 +248,8 @@ class AgentRunner:
             options = {"upstream": self.upstream} if self.upstream else {"quota": self.quota}
             if self.a.worker:
                 options["coordinator"] = worker_task(name, prompt)
+                if options["coordinator"]["isolation"] == "worktree":
+                    init_repo(workspace)
             with Proxy(self.key, fw.MODEL, **options) as proxy:
                 log = self.execute(tmp, workspace, out, proxy.url)
                 calls = list(proxy.calls)
@@ -262,6 +276,7 @@ class AgentRunner:
                 if windagent:
                     # Each approval stops the worker; the extra turns re-issue the stopped command.
                     result.update(dispatch_state=windagent.get("dispatch_state"),
+                                  solution_source=windagent.get("solution_source"),
                                   approvals=windagent.get("permissions_allowed", 0),
                                   resumed_turns=max(windagent.get("turns", 0) - 1, 0))
             if name.startswith("lcb"):

@@ -146,7 +146,7 @@ def scripted_call(messages: list, coordinator: dict) -> tuple[str, dict] | None:
         if message.get("role") == "tool" and (found := re.search(r'"tasks":\s*\[\s*\{\s*"id":\s*"([^"]+)"',
                                                                str(message.get("content")))):
             return "orch_start", {"task_id": found[1], "agent": "internal", "kind": coordinator["kind"],
-                                  "isolation": "shared"}
+                                  "isolation": coordinator["isolation"]}
     return None
 
 
