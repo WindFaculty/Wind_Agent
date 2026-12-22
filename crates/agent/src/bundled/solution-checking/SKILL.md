@@ -17,7 +17,8 @@ requires-tools: solution_check
    itself free of the driver code.
 3. Run one `run_command` whose whole command is the check (the host runs it,
    not a shell, so no `cd`, pipes or redirects):
-   `solution_check --run "python {file}" --brute .windagent/tmp/brute.py --gen .windagent/tmp/gen.py solution.py`
+   `solution_check --brute .windagent/tmp/brute.py --gen .windagent/tmp/gen.py solution.py`
+   For files other than `.py` add `--run "node {file}"` or the like.
    Put public examples in a JSON list of `{"input", "expected"}` and add
    `--examples .windagent/tmp/examples.json`.
 4. On a failure, reason from the smallest failing input, fix the solution and

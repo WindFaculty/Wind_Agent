@@ -174,7 +174,7 @@ pub fn worker_preamble(input: &WorkerPreambleInput<'_>) -> String {
     }
     if input.kind == Some(WorkerKind::Code) {
         sections.push(
-            "Before you report an algorithm or input/output code as done, test it with a `solution_check ...` command in run_command (brute force plus random inputs; see the run_command description) instead of writing your own compare script."
+            "Write a solution that works to the target file early, then improve it. Before you report an algorithm or input/output code as done, test it in run_command with `solution_check --brute .windagent/tmp/brute.py --gen .windagent/tmp/gen.py solution.py` (brute force plus random inputs) instead of writing your own compare script."
                 .to_string(),
         );
     }
