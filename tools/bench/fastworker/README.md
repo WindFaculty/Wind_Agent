@@ -75,3 +75,5 @@ Phiên chính là coordinator ở chế độ Điều phối, nhưng các lượ
 
 Mã sản phẩm nằm trong `windagent-runtime-host.exe`, không nằm trong binary test, nên `config-<data>.json` ghim hash của cả hai (`binary_sha256`, `host_sha256`). Hai hash được kiểm trước và sau mỗi bài; khác thì dừng cả lượt, không ghi kết quả bài đó.
 
+Worker loại `code` chạy với isolation `worktree`: thư mục bài là repo git có một commit đầu, thay đổi của worker được gộp về đó khi dispatch kết thúc (xong, thất bại, hoặc bị harness dừng vì hết giờ), rồi mới đọc `solution.py`. Chỉ khi gộp lỗi, `solution.py` mới được lấy từ worktree còn lại; kết quả từng bài ghi `solution_source` (`workspace` hoặc `leftover_worktree`). Loại `docs` dùng chung thư mục. Số lần duyệt ghi ở `approvals`.
+

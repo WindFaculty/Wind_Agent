@@ -1680,3 +1680,151 @@ fn f11_8_timeout_while_waiting_cancels_the_approval() {
     assert!(permission_audits(&profile).is_empty());
     assert_eq!(host.shutdown().code(), Some(0));
 }
+
+/// Plans one task, starts a `code` worker on it and returns the run id.
+fn start_bash_worker(
+    host: &mut HostProcess,
+    coord: &str,
+    mock_coord: &MockProvider,
+    isolation: &str,
+) -> String {
+    let (run_id, task_ids) = plan_tasks(
+        host,
+        coord,
+        mock_coord,
+        json!([{ "key": "a", "title": "Task A", "spec": "Run commands." }]),
+    );
+    script_from(
+        mock_coord,
+        vec![
+            MockStep::ToolCalls(vec![tool(
+                "orch_start",
+                json!({
+                    "task_id": task_ids[0],
+                    "agent": "internal",
+                    "kind": "code",
+                    "model_ref": "mock-worker/mock-worker",
+                    "isolation": isolation
+                }),
+            )]),
+            MockStep::Text("started".to_string()),
+        ],
+    );
+    host.prompt(coord, "start");
+    host.wait_for_turn_completed(coord, Duration::from_secs(30));
+    run_id
+}
+
+fn shell(command: &str) -> MockStep {
+    MockStep::ToolCalls(vec![tool("run_command", json!({ "command": command }))])
+}
+
+fn decide(host: &mut HostProcess, entry: &Value, decision: &str) {
+    let decided = host.request(
+        "approvals/decide",
+        json!({
+            "run_id": entry["run_id"],
+            "action_key": entry["action_key"],
+            "dispatch_id": entry["dispatch_id"],
+            "decision": decision,
+        }),
+    );
+    assert!(decided.get("error").is_none(), "{decided}");
+}
+
+#[test]
+fn one_human_approval_covers_plain_git_bash_for_the_dispatch() {
+    let mock_coord = MockProvider::start(vec![]);
+    let mock_worker = MockProvider::start(vec![
+        shell("echo one"),
+        shell("echo one"),
+        shell("echo two"),
+        shell("rm keep.txt"),
+        shell("echo three"),
+        done_call("Ran the commands.", &[]),
+    ]);
+    let profile = ProfileFixture::new();
+    profile.write_catalog(&[
+        ("mock-coord".to_string(), mock_coord.port),
+        ("mock-worker".to_string(), mock_worker.port),
+    ]);
+    let repo = git_repo(&[("keep.txt", "keep\n")]);
+    let (mut host, coord) = spawn_setup(&profile, repo.path(), json!({}));
+    let run_id = start_bash_worker(&mut host, &coord, &mock_coord, "worktree");
+
+    let first = wait_approvals(&mut host, |list| !list.is_empty()).remove(0);
+    assert_eq!(first["category"], "bash_job_only", "{first}");
+    let reason = first["reason"].as_str().expect("reason");
+    assert!(reason.contains("lần giao việc này"), "{reason}");
+    // Only a person can give the grant.
+    let mail = wait_for_approval_message(&mut host, &run_id);
+    let mail_id = mail["id"].as_str().expect("mail id").to_string();
+    coordinator_reply(&mut host, &coord, &mock_coord, &mail_id, "allow", "fine");
+    assert!(
+        last_request(&mock_coord).contains("policy_denied"),
+        "{}",
+        last_request(&mock_coord)
+    );
+    decide(&mut host, &first, "allow");
+
+    // `echo two` runs without a card; deleting still asks.
+    let second = wait_approvals(&mut host, |list| {
+        list.iter()
+            .any(|entry| entry["category"] != "bash_job_only")
+    });
+    assert_eq!(second.len(), 1, "{second:?}");
+    assert_eq!(second[0]["category"], "delete", "{second:?}");
+    decide(&mut host, &second[0], "deny");
+
+    let detail = wait_run_terminal(&mut host, &run_id);
+    assert_eq!(detail["dispatches"][0]["state"], "completed", "{detail}");
+    assert!(repo.path().join("keep.txt").is_file());
+    let requests: String = mock_worker
+        .requests()
+        .iter()
+        .map(ToString::to_string)
+        .collect();
+    assert!(requests.contains("three"), "{requests}");
+    let cards = messages(&mut host, &run_id)
+        .iter()
+        .filter(|message| message["kind"] == "approval" && message["from"] == "system")
+        .count();
+    assert_eq!(cards, 2);
+    let audits = permission_audits(&profile);
+    let grants: Vec<_> = audits
+        .iter()
+        .filter(|record| record.to_string().contains("human_grant"))
+        .collect();
+    assert_eq!(grants.len(), 2, "{audits:?}");
+    assert!(host.shutdown().success());
+}
+
+#[test]
+fn shared_code_worker_still_asks_for_every_git_bash_command() {
+    let mock_coord = MockProvider::start(vec![]);
+    let mock_worker = MockProvider::start(vec![
+        shell("echo one"),
+        shell("echo one"),
+        shell("echo two"),
+        done_call("Stopped.", &[]),
+    ]);
+    let profile = ProfileFixture::new();
+    profile.write_catalog(&[
+        ("mock-coord".to_string(), mock_coord.port),
+        ("mock-worker".to_string(), mock_worker.port),
+    ]);
+    let workspace = WorkspaceFixture::new(&[("README.md", "hello\n")]);
+    let (mut host, coord) = spawn_setup(&profile, workspace.path(), json!({}));
+    let run_id = start_bash_worker(&mut host, &coord, &mock_coord, "shared");
+
+    let first = wait_approvals(&mut host, |list| !list.is_empty()).remove(0);
+    let first_key = first["action_key"].clone();
+    decide(&mut host, &first, "allow");
+    let second = wait_approvals(&mut host, |list| {
+        list.iter().any(|entry| entry["action_key"] != first_key)
+    });
+    assert_eq!(second[0]["category"], "bash_job_only", "{second:?}");
+    decide(&mut host, &second[0], "deny");
+    wait_run_terminal(&mut host, &run_id);
+    assert!(host.shutdown().success());
+}

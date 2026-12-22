@@ -1431,6 +1431,23 @@ pub(crate) fn consume_allowed_orch_approval(
     Ok(changed == 1)
 }
 
+/// The approval a person allowed with `scope_reason = scope`, which covers more
+/// than one action of `dispatch_id`.
+pub(crate) fn find_dispatch_grant(
+    conn: &Connection,
+    dispatch_id: &str,
+    scope: &str,
+) -> StoreResult<Option<String>> {
+    Ok(conn
+        .query_row(
+            "SELECT id FROM orch_approvals WHERE kind='worker' AND dispatch_id=?1 \
+             AND scope_reason=?2 AND state='allowed' AND decided_by='human' LIMIT 1",
+            params![dispatch_id, scope],
+            |row| row.get(0),
+        )
+        .optional()?)
+}
+
 /// `pending -> deciding` claim for a company review approval (human owner).
 pub(crate) fn claim_company_review_approval(
     conn: &Connection,

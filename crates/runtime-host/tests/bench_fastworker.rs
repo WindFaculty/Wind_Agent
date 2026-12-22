@@ -10,6 +10,10 @@
 //! (`orch_plan`, then `orch_start` with a kind); the worker is the real one. Its approval
 //! requests are answered here through `approvals/decide`, that is by this harness standing in
 //! for the user, not by the coordinator.
+//!
+//! A worker in a git worktree has its changes merged back into the workspace when its dispatch
+//! settles (done, failed or stopped); a harness timeout stops the worker first. Only when that
+//! merge failed are `solution.py` and `answer.md` taken from the worktree left behind.
 
 mod common;
 
@@ -67,6 +71,7 @@ fn drive_worker(host: &mut HostProcess, coordinator: &str, deadline: Instant) ->
         state: "timeout".to_string(),
         ..WorkerRun::default()
     };
+    let mut dispatch_id = None;
     let left = deadline.saturating_duration_since(Instant::now());
     host.wait_for_session_update(coordinator, left, |update| {
         update["type"] == "turn_completed"
@@ -107,6 +112,7 @@ fn drive_worker(host: &mut HostProcess, coordinator: &str, deadline: Instant) ->
         if let Some(session) = dispatch["worker"]["session_id"].as_str() {
             run.session_id = session.to_string();
         }
+        dispatch_id = dispatch["id"].as_str().map(str::to_string);
         match dispatch["state"].as_str() {
             None => {
                 run.state = "not_started".to_string();
@@ -119,7 +125,48 @@ fn drive_worker(host: &mut HostProcess, coordinator: &str, deadline: Instant) ->
             }
         }
     }
+    if run.state == "timeout"
+        && let Some(dispatch_id) = dispatch_id
+    {
+        // Stopping the worker is what merges its worktree.
+        host.request(
+            "orch/worker.stop",
+            json!({ "dispatch_id": dispatch_id, "request_id": "bench-timeout" }),
+        );
+        let settle = Instant::now() + Duration::from_secs(60);
+        while Instant::now() < settle {
+            let detail = host.request("orch/run.get", json!({ "run_id": run_id }));
+            let state = detail["result"]["dispatches"][0]["state"].as_str();
+            if !matches!(state, Some("pending" | "dispatched")) {
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(100));
+        }
+    }
     run
+}
+
+/// Waits for the worktree to be merged and discarded. A worktree that is still there afterwards
+/// was not merged: its result files are copied instead.
+fn collect_from_worktrees(workspace: &Path, worktrees: &Path, patience: Duration) -> &'static str {
+    let deadline = Instant::now() + patience;
+    loop {
+        let left: Vec<PathBuf> = std::fs::read_dir(worktrees)
+            .map(|entries| entries.flatten().map(|entry| entry.path()).collect())
+            .unwrap_or_default();
+        if left.is_empty() {
+            return "workspace";
+        }
+        if Instant::now() >= deadline {
+            for name in ["solution.py", "answer.md"] {
+                for worktree in &left {
+                    let _ = std::fs::copy(worktree.join(name), workspace.join(name));
+                }
+            }
+            return "leftover_worktree";
+        }
+        std::thread::sleep(Duration::from_millis(100));
+    }
 }
 
 /// Text of the last assistant message of the turn.
@@ -188,6 +235,7 @@ fn run_task(
     let (mut permissions, mut denied) = (0u32, Vec::new());
     let mut answer_session = session_id.clone();
     let mut dispatch_state = Value::Null;
+    let mut solution_source = Value::Null;
     if worker {
         let run = drive_worker(&mut host, &session_id, deadline);
         dispatch_state = json!(run.state);
@@ -199,6 +247,11 @@ fn run_task(
             turn = json!({ "state": "completed" });
         }
         (permissions, denied, answer_session) = (run.allowed, run.denied, run.session_id);
+        solution_source = json!(collect_from_worktrees(
+            workspace,
+            &profile.root().join("worktrees"),
+            Duration::from_secs(30),
+        ));
     }
     while !worker && Instant::now() < deadline {
         let left = deadline.saturating_duration_since(Instant::now());
@@ -259,6 +312,7 @@ fn run_task(
         "permissions_denied": denied,
         "dispatch_state": dispatch_state,
         "turns": turns,
+        "solution_source": solution_source,
     });
     std::fs::write(
         out.join("windagent.json"),
@@ -307,6 +361,22 @@ fn fastworker_one_task() {
         timeout,
         Path::new(&var("FWB_OUT")),
         std::env::var_os("FWB_WORKER").is_some(),
+    );
+}
+
+#[test]
+fn an_unmerged_worktree_is_where_the_solution_comes_from() {
+    let dir = tempfile::tempdir().expect("temp");
+    let (workspace, worktrees) = (dir.path().join("ws"), dir.path().join("worktrees"));
+    std::fs::create_dir_all(&workspace).expect("workspace");
+    let collect = || collect_from_worktrees(&workspace, &worktrees, Duration::ZERO);
+    assert_eq!(collect(), "workspace");
+    std::fs::create_dir_all(worktrees.join("w1")).expect("worktree");
+    std::fs::write(worktrees.join("w1/solution.py"), "print(2)\n").expect("solution");
+    assert_eq!(collect(), "leftover_worktree");
+    assert_eq!(
+        std::fs::read(workspace.join("solution.py")).expect("copied"),
+        b"print(2)\n"
     );
 }
 
