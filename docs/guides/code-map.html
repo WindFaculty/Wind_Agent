@@ -1,0 +1,397 @@
+<!doctype html>
+<html lang="vi">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="winddoc:id" content="DOC-GUIDE-004">
+  <meta name="winddoc:type" content="guide">
+  <meta name="winddoc:status" content="draft">
+  <meta name="winddoc:owner" content="project-owner">
+  <meta name="winddoc:revision" content="1">
+  <title>Bản đồ mã (code map) · Tài liệu WindAgent V2</title>
+  <link rel="stylesheet" href="../assets/docs.css">
+</head>
+<body>
+  <a class="skip" href="#content">Chuyển đến nội dung chính</a>
+  <header class="topbar">
+    <a class="brand" href="../index.html"><span class="brand-mark" aria-hidden="true">W</span>WindAgent V2<small>Docs</small></a>
+    <!-- winddoc:sync crumbs -->
+    <nav class="crumbs" aria-label="Vị trí trang">
+      <ol>
+        <li><a href="../index.html">Tài liệu</a></li>
+        <li><a href="../atlas/index.html">Bản đồ dự án</a></li>
+        <li aria-current="page">Bản đồ mã (code map)</li>
+      </ol>
+    </nav>
+    <!-- /winddoc:sync crumbs -->
+    <a class="menu-link" href="#site-nav">Danh mục</a>
+  </header>
+  <div class="shell">
+    <!-- winddoc:sync nav -->
+    <nav id="site-nav" class="site-nav" aria-label="Danh mục tài liệu">
+      <h2>Bắt đầu</h2>
+      <ul>
+        <li><a href="../index.html">Trang chủ tài liệu</a></li>
+        <li><a href="../../README.html">Giới thiệu dự án</a></li>
+        <li><a href="getting-started.html">Cài đặt và chạy Dev</a></li>
+        <li><a href="build-and-release.html">Kiểm tra, build và cài đặt</a></li>
+        <li><a href="troubleshooting.html">Tra lỗi runtime probe</a></li>
+      </ul>
+      <h2>Bản đồ dự án</h2>
+      <ul>
+        <li><a href="../atlas/index.html">Tổng quan bằng sơ đồ</a></li>
+        <li><a href="../atlas/architecture.html">Kiến trúc qua sơ đồ</a></li>
+        <li><a href="../atlas/flows.html">Luồng chạy từng bước</a></li>
+        <li><a href="../atlas/traceability.html">Truy vết yêu cầu</a></li>
+        <li><a href="../atlas/tools.html">Bản tương tác và video</a></li>
+        <li><a href="code-map.html" aria-current="page">Bản đồ mã (code map)</a></li>
+      </ul>
+      <h2>G0 · Nền tảng</h2>
+      <ul>
+        <li><a href="../G0/plan.html">Kế hoạch G0</a></li>
+        <li><a href="../G0/environment.html">Môi trường kiểm thử</a></li>
+        <li><a href="../G0/test-plan.html">Kế hoạch kiểm thử</a></li>
+        <li><a href="../G0/test-report.html">Kết quả kiểm thử</a></li>
+        <li><a href="../G0/implementation-report.html">Báo cáo triển khai</a></li>
+        <li><a href="../G0/gate.html">Quyết định exit gate</a></li>
+      </ul>
+      <h2>G1 · Kiến trúc</h2>
+      <ul>
+        <li><a href="../G1/index.html">Tổng quan G1</a></li>
+        <li><a href="../G1/system-architecture.html">Kiến trúc hệ thống</a></li>
+        <li><a href="../G1/module-charters.html">Charter 7 module</a></li>
+        <li><a href="../G1/contracts-and-ipc.html">Hợp đồng IPC và sự kiện</a></li>
+        <li><a href="../G1/security-and-requirements.html">Yêu cầu và bảo mật</a></li>
+      </ul>
+      <h2>G2 · Vertical slice</h2>
+      <ul>
+        <li><a href="../G2/implementation-report.html">Báo cáo triển khai G2</a></li>
+      </ul>
+      <h2>Sản phẩm</h2>
+      <ul>
+        <li><a href="../product/agent-workbench.html">Ứng dụng lập trình đa model</a></li>
+        <li><a href="../product/assistant-desktop-control.html">Trợ lý ảo điều khiển desktop (Freefall-style)</a></li>
+      </ul>
+      <h2>G3 · Kiến trúc M1</h2>
+      <ul>
+        <li><a href="../G3/index.html">Tổng quan kiến trúc M1</a></li>
+        <li><a href="../G3/system-architecture.html">Kiến trúc hệ thống M1</a></li>
+        <li><a href="../G3/modules.html">Crate và module M1</a></li>
+        <li><a href="../G3/protocol-v3.html">Protocol v3</a></li>
+        <li><a href="../G3/agent-runtime.html">Agent runtime</a></li>
+        <li><a href="../G3/workspace-and-storage.html">Workspace Engine và lưu trữ</a></li>
+        <li><a href="../G3/model-gateway.html">Model gateway</a></li>
+        <li><a href="../G3/desktop-ui.html">Giao diện desktop</a></li>
+        <li><a href="../G3/security.html">Bảo mật và quyền M1</a></li>
+        <li><a href="../G3/implementation-plan.html">Kế hoạch triển khai M1</a></li>
+        <li><a href="../G3/implementation-report.html">Báo cáo triển khai M1</a></li>
+        <li><a href="../G3/oss-research.html">Nghiên cứu OSS và câu hỏi</a></li>
+        <li><a href="../G3/poc-results.html">Kết quả PoC</a></li>
+      </ul>
+      <h2>G4 · Kiến trúc M2</h2>
+      <ul>
+        <li><a href="../G4/index.html">Tổng quan kiến trúc M2</a></li>
+        <li><a href="../G4/oss-research.html">Nghiên cứu OSS và câu hỏi M2</a></li>
+        <li><a href="../G4/poc-results.html">Kết quả PoC M2</a></li>
+        <li><a href="../G4/protocol-v3-m2.html">Bổ sung giao thức v3</a></li>
+        <li><a href="../G4/model-gateway-m2.html">Model gateway M2</a></li>
+        <li><a href="../G4/gateway-resilience.html">Chống lỗi và tự chuyển provider</a></li>
+        <li><a href="../G4/web-and-browser.html">Web search và trình duyệt</a></li>
+        <li><a href="../G4/sandbox-m2.html">Sandbox và bảo mật M2</a></li>
+        <li><a href="../G4/desktop-ui-m2.html">Giao diện desktop M2</a></li>
+        <li><a href="../G4/implementation-plan.html">Kế hoạch triển khai M2</a></li>
+        <li><a href="../G4/implementation-report.html">Báo cáo triển khai M2</a></li>
+      </ul>
+      <h2>G5 · Kiến trúc M3</h2>
+      <ul>
+        <li><a href="../G5/index.html">Tổng quan kiến trúc M3a</a></li>
+        <li><a href="../G5/oss-research.html">Nghiên cứu thị trường, OSS và câu hỏi M3</a></li>
+        <li><a href="../G5/poc-results.html">Kết quả PoC M3a</a></li>
+        <li><a href="../G5/protocol-v3-m3a.html">Bổ sung giao thức v3 cho M3a</a></li>
+        <li><a href="../G5/extensions-m3a.html">Tiến trình, skills, MCP và hooks</a></li>
+        <li><a href="../G5/agent-quality-m3a.html">Plan, memory, LSP và checkpoint</a></li>
+        <li><a href="../G5/security-m3a.html">Bảo mật M3a</a></li>
+        <li><a href="../G5/desktop-ui-m3a.html">Giao diện desktop M3a</a></li>
+        <li><a href="../G5/baseline-swebench.html">Baseline benchmark giữ năng lực</a></li>
+        <li><a href="../G5/implementation-plan.html">Kế hoạch triển khai M3a</a></li>
+        <li><a href="../G5/implementation-report.html">Báo cáo triển khai M3a</a></li>
+        <li><a href="../G5/manager-m3b.html">Agent manager, lịch chạy và ACP (M3b)</a></li>
+        <li><a href="../G5/security-ui-m3b.html">Bảo mật và giao diện M3b</a></li>
+        <li><a href="../G5/implementation-plan-m3b.html">Kế hoạch triển khai M3b</a></li>
+        <li><a href="../G5/implementation-report-m3b.html">Báo cáo triển khai M3b</a></li>
+      </ul>
+      <h2>G6 · Máy ảo agent</h2>
+      <ul>
+        <li><a href="../G6/vm-poc-plan.html">Kế hoạch PoC máy ảo agent (NVX)</a></li>
+        <li><a href="../G6/poc-results.html">Kết quả PoC máy ảo agent</a></li>
+        <li><a href="../G6/agent-in-vm-plan.html">Kế hoạch áp dụng agent trong máy ảo</a></li>
+        <li><a href="../G6/implementation-report.html">Báo cáo triển khai máy ảo agent (V1–V5)</a></li>
+        <li><a href="../G6/hotplug-display-report.html">Báo cáo cắm nóng tài nguyên và màn hình trực tiếp</a></li>
+        <li><a href="../G6/agent-vm-report.html">Báo cáo hoàn thiện agent trong máy ảo</a></li>
+      </ul>
+      <h2>G7 · Hai chế độ chạy</h2>
+      <ul>
+        <li><a href="../G7/index.html">Tổng quan kiến trúc G7</a></li>
+        <li><a href="../G7/implementation-plan.html">Kế hoạch triển khai G7</a></li>
+        <li><a href="../G7/implementation-report.html">Báo cáo triển khai G7</a></li>
+      </ul>
+      <h2>Agent tự chủ</h2>
+      <ul>
+        <li><a href="../roadmap/long-running-agents.html">Kế hoạch chạy nhiều ngày và tự cải thiện</a></li>
+        <li><a href="../roadmap/context-token-budget.html">Kế hoạch thu gọn ngữ cảnh và kiểm soát token</a></li>
+        <li><a href="../roadmap/orca-adoption.html">Nghiên cứu Orca và kế hoạch orchestration</a></li>
+        <li><a href="../roadmap/orchestration-roadmap.html">Roadmap orchestration, worktree, review và triggers</a></li>
+        <li><a href="../roadmap/orchestration-design.html">Thiết kế orchestration, hộp thư và quyền coordinator</a></li>
+        <li><a href="../roadmap/orchestration-report.html">Báo cáo triển khai orchestration (PH01–PH22)</a></li>
+        <li><a href="../roadmap/fast-worker.html">Kế hoạch worker nhanh 131k token</a></li>
+      </ul>
+      <h2>Quyết định kiến trúc</h2>
+      <ul>
+        <li><a href="../adr/index.html">Sổ ADR</a></li>
+        <li><a href="../adr/ADR-G0-001-stack-and-monorepo.html">G0-001 · Stack và monorepo</a></li>
+        <li><a href="../adr/ADR-G0-002-profile-isolation.html">G0-002 · Cô lập profile</a></li>
+        <li><a href="../adr/ADR-G0-003-ipc-sidecar.html">G0-003 · Probe và IPC v1</a></li>
+        <li><a href="../adr/ADR-G0-004-packaging.html">G0-004 · Installer NSIS</a></li>
+        <li><a href="../adr/ADR-DOC-001-html-canonical.html">DOC-001 · HTML chuẩn tắc</a></li>
+        <li><a href="../adr/ADR-DOC-002-id-and-relations.html">DOC-002 · ID và quan hệ</a></li>
+        <li><a href="../adr/ADR-DOC-003-workspace-and-ir.html">DOC-003 · Workspace và IR</a></li>
+        <li><a href="../adr/ADR-DOC-004-local-first-artifacts.html">DOC-004 · Artifact local-first</a></li>
+        <li><a href="../adr/ADR-DOC-005-readonly-context-mcp.html">DOC-005 · Context read-only</a></li>
+        <li><a href="../adr/ADR-DOC-006-quality-gates-lifecycle.html">DOC-006 · Quality gates</a></li>
+        <li><a href="../adr/ADR-DOC-007-facts-and-generated-regions.html">DOC-007 · Lớp sự thật</a></li>
+        <li><a href="../adr/ADR-DOC-008-code-doc-linking.html">DOC-008 · Nối mã và tài liệu</a></li>
+        <li><a href="../adr/ADR-DOC-009-ai-proposals.html">DOC-009 · Đề xuất do AI viết</a></li>
+        <li><a href="../adr/ADR-DOC-010-generated-diagrams.html">DOC-010 · Sơ đồ sinh tự động</a></li>
+        <li><a href="../adr/ADR-G1-001-ipc-transport-and-lifecycle.html">G1-001 · IPC v2</a></li>
+        <li><a href="../adr/ADR-G1-002-cancellation-and-state-ownership.html">G1-002 · Hủy và trạng thái</a></li>
+        <li><a href="../adr/ADR-G1-003-policy-approval-and-credential-boundary.html">G1-003 · Phê duyệt và credential</a></li>
+        <li><a href="../adr/ADR-G3-001-protocol-v3-acp.html">G3-001 · Protocol v3 (ACP)</a></li>
+        <li><a href="../adr/ADR-G3-002-session-turn-item.html">G3-002 · Session, Turn, Item</a></li>
+        <li><a href="../adr/ADR-G3-003-event-log-sqlite.html">G3-003 · Nhật ký và chỉ mục</a></li>
+        <li><a href="../adr/ADR-G3-004-rust-model-gateway.html">G3-004 · Model gateway Rust</a></li>
+        <li><a href="../adr/ADR-G3-005-auto-permission-policy.html">G3-005 · Quyền tự động</a></li>
+        <li><a href="../adr/ADR-G3-006-workspace-engine-changeset.html">G3-006 · Workspace Engine</a></li>
+        <li><a href="../adr/ADR-G3-007-monaco-editor-csp.html">G3-007 · Monaco và CSP</a></li>
+        <li><a href="../adr/ADR-G3-008-concurrency-and-locking.html">G3-008 · Đồng thời và khóa sửa</a></li>
+        <li><a href="../adr/ADR-G3-009-schema-and-ts-types.html">G3-009 · Schema và kiểu TS</a></li>
+        <li><a href="../adr/ADR-G4-001-loopback-gateway-translation.html">G4-001 · Cổng loopback và dịch giao thức</a></li>
+        <li><a href="../adr/ADR-G4-002-routing-failover-budgets.html">G4-002 · Định tuyến, failover, ngân sách</a></li>
+        <li><a href="../adr/ADR-G4-003-local-models-auto-model.html">G4-003 · Model cục bộ và auto model</a></li>
+        <li><a href="../adr/ADR-G4-004-web-search.html">G4-004 · Web search đa backend</a></li>
+        <li><a href="../adr/ADR-G4-005-browser-control-cdp.html">G4-005 · Trình duyệt qua CDP gốc</a></li>
+        <li><a href="../adr/ADR-G4-006-command-sandbox.html">G4-006 · Sandbox cho lệnh chạy</a></li>
+        <li><a href="../adr/ADR-G4-007-desktop-shell-m2.html">G4-007 · Giao diện M2</a></li>
+        <li><a href="../adr/ADR-G5-001-host-process-substrate.html">G5-001 · Nền tiến trình do Host sở hữu</a></li>
+        <li><a href="../adr/ADR-G5-002-agent-skills.html">G5-002 · Agent Skills</a></li>
+        <li><a href="../adr/ADR-G5-003-mcp-client.html">G5-003 · Client MCP</a></li>
+        <li><a href="../adr/ADR-G5-004-hooks.html">G5-004 · Hooks</a></li>
+        <li><a href="../adr/ADR-G5-005-plan-mode-specs.html">G5-005 · Plan mode và spec</a></li>
+        <li><a href="../adr/ADR-G5-006-memory.html">G5-006 · Memory</a></li>
+        <li><a href="../adr/ADR-G5-007-lsp.html">G5-007 · LSP cho agent</a></li>
+        <li><a href="../adr/ADR-G5-008-checkpoint-rewind.html">G5-008 · Checkpoint và tua lại</a></li>
+        <li><a href="../adr/ADR-G5-009-m2-leftovers.html">G5-009 · Vết còn lại của M2</a></li>
+        <li><a href="../adr/ADR-G5-010-background-runs-scheduler.html">G5-010 · Lần chạy nền và lịch</a></li>
+        <li><a href="../adr/ADR-G5-011-acp-client-registry.html">G5-011 · Client ACP và registry</a></li>
+        <li><a href="../adr/ADR-G5-012-background-permissions-tray-shell.html">G5-012 · Quyền chạy nền, khay hệ thống</a></li>
+        <li><a href="../adr/ADR-G6-001-agent-in-microvm.html">G6-001 · Agent chạy trong microVM NVX</a></li>
+        <li><a href="../adr/ADR-G7-001-execution-modes.html">G7-001 · Hai chế độ chạy</a></li>
+        <li><a href="../adr/ADR-G7-002-safety-judge.html">G7-002 · Bộ phán xét an toàn</a></li>
+        <li><a href="../adr/ADR-G7-003-decision-provider.html">G7-003 · Decision provider</a></li>
+        <li><a href="../adr/ADR-G7-004-shared-agent-vm.html">G7-004 · Máy ảo dùng chung</a></li>
+        <li><a href="../adr/ADR-G7-005-guest-agent-runtime.html">G7-005 · Runtime agent trong guest</a></li>
+        <li><a href="../adr/ADR-ORCH-001-async-orchestration-core.html">ORCH-001 · Lõi orchestration bất đồng bộ</a></li>
+        <li><a href="../adr/ADR-ORCH-002-mcp-orch-worker-bridge.html">ORCH-002 · MCP windagent-orch cho worker ngoài</a></li>
+        <li><a href="../adr/ADR-ORCH-003-coordinator-limited-approval.html">ORCH-003 · Coordinator duyệt quyền có giới hạn</a></li>
+        <li><a href="../adr/ADR-CI-001-code-graph.html">CI-001 · Bản đồ mã từ cú pháp</a></li>
+      </ul>
+      <h2>WindDoc</h2>
+      <ul>
+        <li><a href="../winddoc/master-plan.html">Master plan</a></li>
+        <li><a href="../winddoc/project-intelligence.html">Nghiên cứu Project Intelligence</a></li>
+        <li><a href="../winddoc/index.html">Hồ sơ D0</a></li>
+        <li><a href="../winddoc/source-ledger.html">Source ledger</a></li>
+        <li><a href="../winddoc/candidate-lock.html">Candidate lock</a></li>
+        <li><a href="../winddoc/poc-and-fixtures.html">PoC và fixture</a></li>
+        <li><a href="../winddoc/poc-results.html">Kết quả PoC</a></li>
+        <li><a href="../winddoc/d0-review.html">Đánh giá D0</a></li>
+        <li><a href="../winddoc/d1-report.html">Báo cáo D1</a></li>
+        <li><a href="../winddoc/d1-review.html">Nghiệm thu D1</a></li>
+      </ul>
+      <h2>Đóng góp</h2>
+      <ul>
+        <li><a href="../contributing/agent-workflow.html">Quy trình agent</a></li>
+        <li><a href="../contributing/style-guide.html">Quy chuẩn tài liệu</a></li>
+        <li><a href="../contributing/template.html">Mẫu trang</a></li>
+        <li><a href="../records/index.html">Nhật ký công việc</a></li>
+        <li><a href="../records/git-local-branch.html">Tạo nhánh Git local</a></li>
+        <li><a href="../records/commit-agent-workflow.html">Commit quy trình agent</a></li>
+        <li><a href="../records/html-docs-migration.html">Chuyển tài liệu sang HTML</a></li>
+        <li><a href="../records/github-connection.html">Kết nối GitHub</a></li>
+      </ul>
+    </nav>
+    <!-- /winddoc:sync nav -->
+    <main id="content" class="main" tabindex="-1">
+      <article id="DOC-GUIDE-004" data-type="document" data-status="draft">
+        <header class="page-head">
+          <p class="kicker">Hướng dẫn</p>
+          <h1>Bản đồ mã (code map)</h1>
+          <p class="lede">Trang này giải thích Bản đồ mã của WindAgent dùng để làm gì, cách đọc bốn chế độ, phân tích kiểu Rust, tool <code>code_graph</code> cho agent, giới hạn thường gặp và phần dành cho người bảo trì. Quyết định kiến trúc ở <a data-ref="ADR-CI-001" data-relation="references" href="../adr/ADR-CI-001-code-graph.html#ADR-CI-001">ADR-CI-001</a>.</p>
+          <!-- winddoc:sync meta -->
+          <dl class="page-meta">
+            <div><dt>Document ID</dt><dd><code>DOC-GUIDE-004</code></dd></div>
+            <div><dt>Loại</dt><dd>guide</dd></div>
+            <div><dt>Trạng thái</dt><dd><span class="chip" data-state="draft">Draft</span></dd></div>
+            <div><dt>Owner</dt><dd>project-owner</dd></div>
+            <div><dt>Revision</dt><dd>1</dd></div>
+          </dl>
+          <!-- /winddoc:sync meta -->
+        </header>
+                <div class="prose">
+          <section id="bat-dau">
+            <h2>Bản đồ mã dùng để làm gì</h2>
+            <p><strong>Bản đồ mã</strong> (code map) là tab trong ứng dụng desktop giúp nhìn một workspace (thư mục dự án đang mở) theo cấu trúc thư mục và liên kết giữa tệp, symbol (hàm, method, class…) và lớp giao diện – IPC – backend. Nó trả lời nhanh “hàm này gọi gì / ai gọi nó”, “nút này đi qua handler nào”, “sửa tệp này ảnh hưởng đâu”. Mở bằng tab <strong>Bản đồ mã</strong> trên thanh hoạt động của desktop; chờ trạng thái “Đã quét xong”.</p>
+            <p><strong>Năm bước đầu tiên:</strong></p>
+            <ol>
+              <li>Ở chế độ <strong>Cây + Lời gọi</strong>, kéo/cuộn xem toàn cảnh; bấm <code>0</code> để vừa khung.</li>
+              <li>Gõ tên hàm hoặc đường dẫn vào ô tìm kiếm (đường dẫn đầy đủ hoặc phần cuối có thư mục, ví dụ <code>pkg/src/store.rs</code> hay <code>src/store.rs</code>, được đưa lên đầu); Enter chọn kết quả đầu, Esc xoá.</li>
+              <li>Bấm thẻ tệp (hoặc chọn trong danh sách) để xem chi tiết và liên kết; hộp symbol nổi liệt kê hàm trong tệp, bấm ✕ để đóng.</li>
+              <li>Đổi sang <strong>Luồng</strong> để xem một hàm gọi gì theo thứ tự, hoặc <strong>Ảnh hưởng</strong> để xem sửa tệp/hàm đang chọn kéo theo đâu.</li>
+              <li>Đọc nét cạnh và bộ lọc bên dưới; cần chắc chắn hơn thì bấm <a href="#phan-tich-kieu">Phân tích kiểu Rust</a>.</li>
+            </ol>
+          </section>
+
+          <section id="cach-doc">
+            <h2>Cách đọc bản đồ</h2>
+            <ul>
+              <li><strong>Khung:</strong> mỗi thư mục là một khung; khung chỉ đóng khi hẹp dưới 90 px trên màn hình và liệt kê tên con bên trong (tối đa 12 mục). Dải màu trên khung là tỉ lệ <em>ranh giới</em> — nhóm thực thi: Test, IPC (cầu nối giao diện/tiến trình), UI, Backend, Shared (dùng chung/sinh tự động), Tooling (script/công cụ); bộ lọc chọn được ranh giới và test.</li>
+              <li><strong>“N thư mục nhỏ”</strong> là khung gom các thư mục con cùng cha có số tệp ≤ <code>max(4, 1% tổng số tệp)</code> khi repo có từ 40 tệp và có ít nhất hai thư mục nhỏ; khung mở khi mọi thư mục con đủ rộng ≥ 56 px để hiện tên.</li>
+              <li><strong>Nét liền</strong> là gọi chắc chắn (đã chứng minh bằng import, kiểu, đường dẫn, RPC (lời gọi giữa giao diện/agent và host — tiến trình nền WindAgent) hoặc SCIP); <strong>nét đứt</strong> là đoán theo tên (chưa chắc). Tùy chọn “Chỉ lời gọi chắc chắn” ẩn phần chưa chắc; dòng dưới canvas nhắc quy ước này. Trong bảng chi tiết, cạnh chưa chắc ghi “chưa chắc”; cạnh RPC đã thấy trong trace cùng snapshot (bản đồ tại một thời điểm) ghi “đã thấy khi chạy”. Ứng viên “chưa chắc” chỉ lấy trong crate/package mà nơi gọi có thể phụ thuộc theo manifest: Rust gồm mọi phụ thuộc trực tiếp (cả dev/build) và phụ thuộc thường của các crate phía sau; JS/TS gồm các gói khai báo trong <code>package.json</code>, bắc cầu; method của trait được miễn. Không còn ứng viên nào thì tính là ngoài workspace; còn đúng một ứng viên vẫn là “chưa chắc”; tệp không thuộc crate/gói có manifest thì không lọc.</li>
+              <li><strong>Tổng quan và mũi tên:</strong> mũi tên bắt đầu/kết thúc ở viền khung (khung lồng nhau đi từ thành ngoài). Ở mức thu nhỏ, tổng quan chỉ vẽ lời gọi chắc chắn (nét liền) giữa các phần lớn của repo (thư mục gốc; thư mục chiếm &gt; 40% số tệp tách thành thư mục con), lấy 24 cạnh nặng nhất và ghi “Ẩn N cạnh nhỏ…”. Nét đứt (đoán theo tên) chỉ hiện khi rê vào một khung (tối đa 40 cạnh chạm khung), chọn tệp, hoặc khi repo không có cạnh chắc chắn nào.</li>
+              <li><strong>Tệp đang chọn:</strong> tệp ≤ 24 liên kết vẽ từng liên kết; tệp trên 24 liên kết (hub) chỉ vẽ 10 liên kết nặng nhất và gộp phần còn lại theo thư mục thành tối đa 8 đường, dòng dưới ghi <strong>“Hiện x/y liên kết nặng nhất · phần còn lại gộp theo thư mục”</strong>.</li>
+            </ul>
+          </section>
+
+          <section id="che-do">
+            <h2>Bốn chế độ</h2>
+            <ul>
+              <li><strong>Cây + Lời gọi (map):</strong> “repo gồm phần nào, tệp nào gọi tệp nào?”. Bố cục theo tỉ lệ canvas lúc dàn đầu; kéo di chuyển, cuộn phóng, phím mũi tên chọn thẻ, Page Up/Page Down chọn khung, Esc bỏ chọn, <code>+</code>/<code>−</code>/<code>0</code> phóng/xem toàn bộ; Enter hoặc “Mở file” mở mã đúng dòng.</li>
+              <li><strong>Luồng + Dữ liệu (flow):</strong> “hàm này gọi gì theo thứ tự, dừng ở đâu?”. Chọn symbol rồi “Bắt đầu từ…”, độ sâu 1–12 (mặc định 5), đặt đích bằng ô tìm kiếm (tối đa 10 gợi ý; Enter chọn kết quả đầu). Xem <em>Thứ tự</em> hoặc <em>Dữ liệu</em> (tham số vào, giá trị gán ra); các bước chưa chắc liền nhau cùng tên/dòng/độ sâu gộp thành “N khả năng” để chọn từng đích. Lời gọi ngoài workspace đang bị ẩn.</li>
+              <li><strong>Runtime:</strong> “lúc chạy, thời gian đi đâu?”. Bật “Ghi trace”, lọc theo tên, “Chỉ trace lỗi”, sắp “Mới nhất/Chậm nhất”; chọn trace xem biểu đồ thác. Span lỗi có nhãn “lỗi” và vạch đỏ; span RPC nối được mã thì bấm chọn node, span chưa nối được có tooltip. Host chỉ ghi tên và thời lượng span, không ghi nội dung lỗi.</li>
+              <li><strong>Ảnh hưởng (impact):</strong> “sửa tệp/hàm này ảnh hưởng đâu?”. “Từ thay đổi chưa commit” (host lấy tệp sửa/tạo từ Git) hoặc “Từ mục đang chọn”; kết quả nhóm Đã sửa / Trực tiếp / Gián tiếp / Test. “Chuỗi chứng minh” mở đường tới đích; nhãn “chưa chắc” khi đường đi có cạnh chưa chắc. Danh sách bị cắt vẫn giữ chỗ cho test và gián tiếp; nhóm trống ghi “Chưa hiện vì danh sách đã bị cắt.”.</li>
+            </ul>
+          </section>
+
+          <section id="phan-tich-kieu">
+            <h2>Phân tích kiểu Rust (SCIP)</h2>
+            <p>Nút <strong>“Phân tích kiểu Rust”</strong> chạy <code>rust-analyzer scip</code> tạo chỉ mục ngữ nghĩa <strong>SCIP</strong> (mỗi lời gọi trỏ tới định nghĩa nào). Nên bấm khi lời gọi qua trait (method dùng chung trong Rust) hoặc dynamic dispatch (gọi method động lúc chạy), method trùng tên hoặc cần cạnh Rust chắc chắn hơn; bình thường không cần để xem bản đồ.</p>
+            <p>Một lần chạy mất khoảng <strong>3 phút trên WindAgent, RAM đỉnh 6,4 GB</strong> nên cần 8 GB RAM trống; giao diện hỏi xác nhận trước. Mỗi lúc một type check toàn máy, timeout 15 phút, lưu cache <code>semantic.json</code> (10,2 MiB) theo workspace. Sửa một tệp không làm trạng thái thành “cũ”: chỉ tệp đó quay về cú pháp, và lời gọi trỏ vào nó cũng vậy; trạng thái “cũ” khi trên 5% tệp Rust đã đổi hoặc mới thêm kể từ lúc phân tích, không tính tệp không được phân tích (mã cho nền tảng khác, ngoài Cargo workspace). Chỉ phủ Rust. Trên WindAgent, phân tích kiểu đưa lời gọi Rust chắc chắn từ 44.644 lên 51.982 và mơ hồ từ 94.289 xuống 3.198.</p>
+          </section>
+
+          <section id="tool-agent">
+            <h2>Cho agent dùng tool code_graph</h2>
+            <p>Mặc định tắt. Bật tại <strong>Cài đặt → Bản đồ mã cho Agent → “Cho Agent dùng tool code_graph”</strong> (<code>code_graph.agent_tool</code>); áp dụng cho phiên tạo mới hoặc nạp lại, kể cả phiên con; phiên đang chạy giữ nguyên. Khi bật, agent gọi được <code>code_graph</code> với năm action <code>search</code>, <code>inspect</code>, <code>neighbors</code>, <code>flow</code>, <code>impact</code> (không có <code>map</code>), trả tối đa 6 KiB mỗi lần, lọc tệp bí mật; <code>search</code> mặc định 20/tối đa 50, <code>flow</code> sâu 5/tối đa 8, <code>inspect</code> tối đa 8 cạnh mỗi chiều. Tool kiểm tệp agent vừa sửa và chờ đồ thị tối đa 1,8 giây; worktree (bản sao làm việc riêng của phiên) dùng index riêng; <code>WINDAGENT_CODE_GRAPH</code> (<code>off</code>/<code>tool</code>/<code>decide</code>) ghi đè setting khi đo. <code>maintenance</code> và phiên chạy trong máy ảo (VM guest) không có tool.</p>
+          </section>
+
+          <section id="gioi-han">
+            <h2>Giới hạn và cách xử lý</h2>
+            <ul>
+              <li><strong>Repo lớn:</strong> host index tối đa 40.000 tệp / 400 MiB, ưu tiên manifest (tệp khai báo dự án như <code>Cargo.toml</code>, <code>package.json</code>…) và tệp nông; bỏ tệp &gt; 1.500.000 byte hoặc không đọc được. Trạng thái báo <code>skipped</code> (≤ 50 tệp kèm lý do), <code>skipped_total</code> và thông báo “Repo quá lớn: N file không có trong bản đồ.”; các câu phổ biến khác như thiếu RAM cho phân tích kiểu, không tìm thấy rust-analyzer, đang phân tích workspace khác, quá thời gian hay đã hủy cũng hiện bằng tiếng Việt.</li>
+              <li><strong>Bản đồ bị cắt:</strong> <code>map</code> giữ JSON dưới 900.000 byte; vượt thì mỗi thư mục vẫn có ít nhất một tệp nặng nhất (gộp thư mục vào cha nếu cần), cạnh chỉ giữa các tệp còn lại; dòng ghi chú “Đồ thị quá lớn nên đã bị cắt bớt: hiện x/y file. Dùng ô tìm kiếm để mở file chưa hiện.” Dùng ô tìm kiếm để mở tệp chưa hiện.</li>
+              <li><strong>Lỗi và dữ liệu cũ:</strong> build lỗi giữ trạng thái <code>failed</code> tới lần dựng sau thành công (chỉ lỗi hiếm mới còn tiếng Anh); build chậm &gt; 2 giây báo <code>indexing</code> và trả đồ thị cũ thay vì chờ. Luồng/Ảnh hưởng ghi “Dữ liệu từ snapshot N, đã có bản mới.” — bấm “Tải lại dữ liệu”. Tệp lỗi cú pháp báo “dữ kiện có thể thiếu”; tệp bị bỏ qua xem trong trạng thái; lời gọi trait/dynamic dispatch cần phân tích kiểu Rust và vẫn có thể “chưa chắc”.</li>
+              <li><strong>Mục tiêu đã biến mất / danh sách dài:</strong> báo “Không còn thấy … Chọn lại bằng ô tìm.”; Luồng tối đa 120 bước, Ảnh hưởng tối đa 200 mục (chưa phân trang) — giảm độ sâu hoặc chọn hàm hẹp hơn. Chỉ lỗi hiếm của host mới còn tiếng Anh.</li>
+            </ul>
+          </section>
+
+          <section id="bao-tri">
+            <h2>Dành cho người bảo trì</h2>
+            <h3 id="luong-du-lieu">Luồng dữ liệu 6 bước</h3>
+            <ol>
+              <li><strong>Quét:</strong> host liệt kê tệp theo luật bỏ qua (<code>node_modules</code>, <code>target</code>, <code>dist</code>), ưu tiên manifest rồi tệp nông và áp <code>Limits</code>; watcher gộp 200 ms, index gộp thêm 50 ms; tệp vượt giới hạn được báo trong <code>skipped</code>/<code>skipped_total</code>.</li>
+              <li><strong>Facts:</strong> tree-sitter (bộ phân tích cú pháp) trích <code>FileFacts</code> cho Rust, TS/TSX, JS, Python (symbol, lời gọi, import, field, channel JSON-RPC, hash SHA-256, <code>partial</code>); <code>project.rs</code> đọc manifest (<code>Cargo.toml</code>, <code>package.json</code>, <code>tsconfig*.json</code>/<code>jsconfig.json</code>, <code>pyproject.toml</code>); chuỗi bí mật bị che, crate thuần không đọc đĩa.</li>
+              <li><strong>Resolver:</strong> <code>resolve::build_project</code> dựng <code>ProjectIndex</code> từ manifest (workspace/rename/bin/lib, <code>paths</code>/<code>baseUrl</code>/<code>extends</code>, package monorepo, Python src-layout), suy boundary từ đặc điểm ngôn ngữ/channel/package; giải lời gọi theo thứ tự SCIP → cùng tệp → import/module → đường dẫn → <code>SelfType</code> → <code>TypeHint</code>; còn lại tối đa 5 ứng viên thành <code>ambiguous</code>, ngoài workspace là <code>external</code>.</li>
+              <li><strong>Graph:</strong> <code>Graph</code> bất biến trong RAM: tệp theo đường dẫn, boundary, cạnh (trạng thái, cơ sở, loại), <code>incoming</code>/<code>outgoing</code>, bảng trait <code>implementations</code>/<code>trait_method</code>, <code>stats</code>; mỗi thay đổi tạo snapshot mới, không lưu cơ sở dữ liệu.</li>
+              <li><strong>Query:</strong> sáu hàm thuần trong <code>query.rs</code>: <code>map</code> (cắt theo <code>fit_map</code>, giữ đại diện thư mục, trả <code>files_total</code>), <code>search</code>, <code>inspect</code> (200 cạnh/chiều), <code>neighbors</code> phân trang, <code>flow</code> DFS có đích/giới hạn, <code>impact</code> BFS ngược hai lượt, chia chỗ 1/5 cho test/gián tiếp khi cắt.</li>
+              <li><strong>RPC/UI/tool:</strong> mười một method <code>codegraph/*</code> chạy trên index sống mỗi workspace; build nền giãn theo chi phí, &gt; 2 s báo <code>indexing</code>, lỗi giữ <code>failed</code>. Desktop gọi qua <code>codegraphStore.ts</code>; tool <code>code_graph</code> opt-in dùng chung service; <code>semantic_refresh</code> chạy rust-analyzer theo yêu cầu.</li>
+            </ol>
+
+            <h3 id="bang-rpc">Bảng RPC <code>codegraph/*</code></h3>
+            <div class="table-wrap" role="region" tabindex="0" aria-labelledby="bang-codegraph-rpc">
+              <table>
+                <caption id="bang-codegraph-rpc">Các method JSON-RPC của Bản đồ mã</caption>
+                <thead><tr><th scope="col">Method</th><th scope="col">Tham số chính</th><th scope="col">Kết quả và lưu ý</th></tr></thead>
+                <tbody>
+                  <tr><th scope="row"><code>codegraph/status</code></th><td><code>workspace_id</code></td><td>state, snapshot, thống kê theo ngôn ngữ, số cạnh, skipped (≤50) + skipped_total, last_index_ms, semantic, trace_enabled, message; không chờ index.</td></tr>
+                  <tr><th scope="row"><code>codegraph/map</code></th><td>workspace_id, path?, include_tests?</td><td>files, links, files_total, truncated; JSON &lt; 900.000 byte, vượt thì giữ đại diện thư mục.</td></tr>
+                  <tr><th scope="row"><code>codegraph/search</code></th><td>workspace_id, query, limit (20–200)</td><td>hits (node, loại, boundary, điểm, reason), total trước cắt; đường dẫn đầy đủ hoặc phần cuối có thư mục khớp đuôi được ưu tiên lên đầu (<code>path</code>); query rỗng/limit 0 là lỗi.</td></tr>
+                  <tr><th scope="row"><code>codegraph/inspect</code></th><td>workspace_id, target (tệp hoặc id symbol)</td><td>file, symbols, incoming/outgoing (trạng thái, cơ sở, dòng, snippet, observed), tổng chính xác; tối đa 200 cạnh/chiều.</td></tr>
+                  <tr><th scope="row"><code>codegraph/neighbors</code></th><td>workspace_id, target, direction, kinds, depth 1–4, limit 1–500, offset</td><td>BFS từ đích; edges, total, next_offset để phân trang trên cùng snapshot.</td></tr>
+                  <tr><th scope="row"><code>codegraph/flow</code></th><td>workspace_id, entry, goal?, depth 1–12, limit 1–400, include_external</td><td>Cây steps (parent, vị trí gọi, control, args, bound_to, observed, stop external/ambiguous/depth/cycle/limit); có goal chỉ giữ nhánh tới đích.</td></tr>
+                  <tr><th scope="row"><code>codegraph/impact</code></th><td>workspace_id, targets? (rỗng = Git chưa commit), depth 1–6, limit 1–500</td><td>changed, items (level, test, certain, path), total, truncated; khi cắt giữ chỗ tối đa 1/5 limit mỗi nhóm trực tiếp/test/gián tiếp.</td></tr>
+                  <tr><th scope="row"><code>codegraph/semantic_refresh</code></th><td>workspace_id</td><td>Chạy rust-analyzer SCIP nền, trả semantic; một type check toàn máy mỗi lúc, RAM trống &lt; 8 GB từ chối, timeout 15 phút, cache semantic.json (10,2 MiB).</td></tr>
+                  <tr><th scope="row"><code>codegraph/trace_control</code></th><td>enabled</td><td>Bật/tắt ghi span toàn tiến trình (mặc định tắt); giữ 50 trace gần nhất, 2.000 span/trace.</td></tr>
+                  <tr><th scope="row"><code>codegraph/trace_list</code></th><td>không có</td><td>Trace mới nhất trước: tên, thời gian, số span, span mất, cờ lỗi.</td></tr>
+                  <tr><th scope="row"><code>codegraph/trace_get</code></th><td>trace_id, workspace_id?</td><td>summary, build, spans; chỉ span rpc có node khi method có handler đăng ký và đúng một đích handler.</td></tr>
+                </tbody>
+              </table>
+            </div>
+            <p>Notification <code>WorkspaceUpdate::CodegraphChanged</code> báo snapshot/state/semantic/changed_files để giao diện làm mới và nhắc dữ liệu cũ.</p>
+
+            <h3 id="kiem-thu">Lệnh kiểm thử</h3>
+            <ul>
+              <li><code>cargo test -p windagent-codegraph</code>; kèm <code>cargo clippy -p windagent-codegraph --all-targets -- -D warnings</code> và <code>cargo fmt --check</code>.</li>
+              <li><code>cargo test -p windagent-runtime-host --test codegraph_index --test codegraph_rpc --test code_graph_tool_e2e</code> và <code>cargo test -p windagent-codegraph --test query_map_scale</code>.</li>
+              <li>Đo trên repo thật (release, <code>--ignored</code>): <code>CODEGRAPH_REPO=&lt;repo&gt; CODEGRAPH_SCIP=&lt;index.scip&gt; CODEGRAPH_TS_TRUTH=&lt;out.tsv&gt; cargo test --release -p windagent-codegraph --test &lt;extract_scan|repo_truth|project_truth|query_real&gt; -- --ignored --nocapture</code>.</li>
+              <li>Giao diện thật (Chrome headless): <code>bun tools/bench/codegraph/ui_real/scenario.ts --host-bin &lt;exe&gt; --workspace &lt;repo&gt; --label run-1</code>; ảnh: <code>shots.ts</code> cùng thư mục với <code>--workspace</code>, <code>--size</code>, <code>--theme</code>, <code>--out</code>.</li>
+              <li>Benchmark agent (chưa chạy model thật; chỉ đo hỏi đáp mã, chưa đo sửa mã): <code>python -I tools/bench/codegraph/cg.py run --binary &lt;exe&gt; --repo &lt;checkout&gt; --runs 3</code>, <code>report</code>, <code>plan</code>; mặc định A/B, C cần cấu hình decision model.</li>
+            </ul>
+
+            <h3 id="so-do">Số đo mới nhất</h3>
+            <div class="table-wrap" role="region" tabindex="0" aria-labelledby="bang-so-do">
+              <table>
+                <caption id="bang-so-do">Số đo hiện hành</caption>
+                <thead><tr><th scope="col">Phép đo</th><th scope="col">Kết quả</th><th scope="col">Điều kiện / nguồn</th></tr></thead>
+                <tbody>
+                  <tr><th scope="row">Repo WindAgent</th><td>506.351 dòng, 933 tệp; tree-sitter 0,31 s đa luồng / 2,9 s đơn luồng; 19.301 symbol, ~149.000 lời gọi; phân tích kiểu 182 s, đỉnh 6,4 GB RAM, cần 8 GB trống, semantic.json 10,2 MiB; trên WindAgent lời gọi Rust chắc chắn 44.644 → 51.982, mơ hồ 94.289 → 3.198.</td><td>Checkout sạch; phân tích kiểu khi chạy.</td></tr>
+                  <tr><th scope="row">Độ chính xác / tốc độ resolver</th><td>Rust 41.690 đúng / 7 sai (0,017%), 5.129 ambiguous chứa đích / 994 không, 3.974 có đích nhưng không có cạnh; TypeScript 5.568 đúng / 12 lệch (cả 12 là import động, vẫn trỏ đúng chỗ); build 157–200 ms. Mẫu 60 cạnh: 60/60 đúng ở 4 repo; checker TS 98,5–99,3% trên lời gọi giải được; codex (7.702 tệp) 1.090 ms, gemini-cli 462 ms, goose 167 ms.</td><td>Đối chiếu rust-analyzer SCIP / TypeScript checker; máy rảnh.</td></tr>
+                  <tr><th scope="row">Host giữ index sống</th><td>Quét đầu tới ready (đĩa ấm) 0,7 s; dựng lại sau sửa 1 tệp 0,17 s (trung vị); lưu → thấy bản mới p50 0,19 s / p95 0,22 s; RAM đỉnh 248 MiB (nghỉ sau truy vấn 203 MiB); truy vấn p95: map 38, search 22, inspect 14, neighbors 16, impact 16 ms; map lớn nhất 721.210 B.</td><td>WindAgent 933 tệp; host release; đĩa ấm.</td></tr>
+                  <tr><th scope="row">Bản đồ trên repo thực</th><td>cline 2.559 tệp: p95 khung hình 8,3 ms (tổng quan và tệp trung tâm), tối đa 33,5 ms; 430 test giao diện qua; 0 lỗi console.</td><td>Chrome headless, 1920x1080, màn ảo 240 Hz.</td></tr>
+                  <tr><th scope="row">Map và build quá tải</th><td>Map 40.000 tệp &lt; 900.000 byte, giữ đủ 400/400 thư mục, files_total = 40.000; build chậm 2,5 s giữ truy vấn &lt; 500 ms và báo indexing; Limits 40.000 tệp / 400 MiB.</td><td>Test tổng hợp: <code>query_map_scale</code>, <code>codegraph_index</code>.</td></tr>
+                  <tr><th scope="row">Repo lớn</th><td>gemini-cli 2.352 tệp: quét đầu 1,2 s, lưu → mới p50/p95 0,45/0,48 s, RAM đỉnh 276 MiB; codex 7.662 tệp: 3,9 s, 1,20/1,36 s, 1.115 MiB; mastra 23.395 tệp: 7,7 s, 1,89/2,37 s, 1.912 MiB; langwatch 35.961 tệp: 7,8 s, 2,02/2,97 s, 2.052 MiB. Lần đọc đầu ngay sau khi clone chậm hơn nhiều (đo một lần trên bản trước: mastra 58 s, langwatch 85 s), chưa rõ nguyên nhân.</td><td>Host release; đĩa ấm; RAM đỉnh của host.</td></tr>
+                </tbody>
+              </table>
+            </div>
+          </section>
+        </div>
+        <!-- winddoc:sync pager -->
+        <nav class="pager" aria-label="Trang trước và sau">
+          <a class="prev" href="../atlas/tools.html"><span>← Trước</span>Bản tương tác và video</a>
+          <a class="next" href="../G0/plan.html"><span>Tiếp →</span>Kế hoạch G0</a>
+        </nav>
+        <footer class="doc-foot"><code>DOC-GUIDE-004</code> · rev 1 · Nguồn: <code>docs/guides/code-map.html</code> · Khung trang sinh bởi <code>winddoc sync</code></footer>
+        <!-- /winddoc:sync pager -->
+      </article>
+    </main>
+    <!-- winddoc:sync toc -->
+    <aside class="toc" aria-labelledby="toc-title">
+      <h2 id="toc-title">Trên trang này</h2>
+      <ul>
+        <li><a href="#bat-dau">Bản đồ mã dùng để làm gì</a></li>
+        <li><a href="#cach-doc">Cách đọc bản đồ</a></li>
+        <li><a href="#che-do">Bốn chế độ</a></li>
+        <li><a href="#phan-tich-kieu">Phân tích kiểu Rust (SCIP)</a></li>
+        <li><a href="#tool-agent">Cho agent dùng tool code_graph</a></li>
+        <li><a href="#gioi-han">Giới hạn và cách xử lý</a></li>
+        <li><a href="#bao-tri">Dành cho người bảo trì</a>
+          <ul>
+            <li><a href="#luong-du-lieu">Luồng dữ liệu 6 bước</a></li>
+            <li><a href="#bang-rpc">Bảng RPC codegraph/*</a></li>
+            <li><a href="#kiem-thu">Lệnh kiểm thử</a></li>
+            <li><a href="#so-do">Số đo mới nhất</a></li>
+          </ul>
+        </li>
+      </ul>
+    </aside>
+    <!-- /winddoc:sync toc -->
+  </div>
+</body>
+</html>
