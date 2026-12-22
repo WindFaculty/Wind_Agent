@@ -116,6 +116,10 @@ pub struct CallFacts {
     /// `let x = call()`, `x = call()`, `const {a} = call()`; `return` when
     /// the value is returned.
     pub bound_to: Option<String>,
+    /// The bare/Jsx callee name is shadowed by a local binding that is not
+    /// itself an extracted symbol.
+    #[serde(default)]
+    pub shadowed: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

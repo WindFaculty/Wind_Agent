@@ -36,44 +36,95 @@ fn split_dir(path: &str) -> Vec<&str> {
     path.split('/').filter(|s| !s.is_empty()).collect()
 }
 
-/// Directory prefix through the crate's `src`, e.g. `crates/x/src`.
+/// Crate identifier: directory through `src`, `tests`, `benches` or
+/// `examples`, or the crate directory for `build.rs`.
 pub(super) fn rust_src_root(path: &str) -> Option<String> {
     let parts: Vec<&str> = path.split('/').collect();
-    let pos = parts.iter().position(|s| *s == "src")?;
-    Some(parts[..=pos].join("/"))
+    if let Some(pos) = parts.iter().position(|s| *s == "src") {
+        return Some(parts[..=pos].join("/"));
+    }
+    for dir in ["tests", "benches", "examples"] {
+        if let Some(pos) = parts.iter().position(|s| *s == dir) {
+            return Some(parts[..=pos].join("/"));
+        }
+    }
+    let file = parts.last().copied().unwrap_or("");
+    if file == "build.rs" {
+        return Some(parts[..parts.len().saturating_sub(1)].join("/"));
+    }
+    None
+}
+
+/// Directories a `crate::` path can start from, most specific first.
+fn rust_crate_bases(path: &str) -> Vec<String> {
+    let parts: Vec<&str> = path.split('/').collect();
+    let mut bases = Vec::new();
+    if let Some(pos) = parts.iter().position(|s| *s == "src") {
+        let after = &parts[pos + 1..];
+        if after.first() == Some(&"bin") {
+            if after.len() >= 4 {
+                bases.push(parts[..=pos + 2].join("/"));
+            }
+            bases.push(parts[..=pos + 1].join("/"));
+        }
+        bases.push(parts[..=pos].join("/"));
+        return bases;
+    }
+    for dir in ["tests", "benches", "examples"] {
+        if let Some(pos) = parts.iter().position(|s| *s == dir) {
+            bases.push(parts[..=pos].join("/"));
+            return bases;
+        }
+    }
+    let file = parts.last().copied().unwrap_or("");
+    if file == "build.rs" {
+        bases.push(parts[..parts.len().saturating_sub(1)].join("/"));
+    }
+    bases
 }
 
 /// Directory that represents the module of a Rust file.
 fn rust_module_dir(path: &str) -> Option<String> {
-    let root = rust_src_root(path)?;
     let parent = parent_dir(path)?;
     let file = path.rsplit('/').next()?;
-    if file == "lib.rs" || file == "main.rs" || file == "mod.rs" {
+    if matches!(file, "lib.rs" | "main.rs" | "mod.rs" | "build.rs") {
+        return Some(parent.to_string());
+    }
+    let parent_name = parent.rsplit('/').next().unwrap_or(parent);
+    if matches!(parent_name, "tests" | "benches" | "examples" | "bin") && file != "common.rs" {
         return Some(parent.to_string());
     }
     let stem = file.strip_suffix(".rs")?;
-    if parent == root {
-        Some(format!("{root}/{stem}"))
-    } else {
-        Some(format!("{parent}/{stem}"))
-    }
+    Some(format!("{parent}/{stem}"))
 }
 
 fn rust_probe(paths: &Paths, base: &str, rest: &[&str]) -> Option<u32> {
     if rest.is_empty() {
-        if let Some(found) = probe(paths, &format!("{base}.rs")) {
+        if !base.is_empty()
+            && let Some(found) = probe(paths, &format!("{base}.rs"))
+        {
             return Some(found);
         }
         for leaf in ["mod.rs", "lib.rs", "main.rs"] {
-            if let Some(found) = probe(paths, &format!("{base}/{leaf}")) {
+            let prefix = if base.is_empty() { "" } else { base };
+            let candidate = if prefix.is_empty() {
+                leaf.to_string()
+            } else {
+                format!("{prefix}/{leaf}")
+            };
+            if let Some(found) = probe(paths, &candidate) {
                 return Some(found);
             }
         }
         return None;
     }
     let joined = rest.join("/");
-    probe(paths, &format!("{base}/{joined}.rs"))
-        .or_else(|| probe(paths, &format!("{base}/{joined}/mod.rs")))
+    if base.is_empty() {
+        probe(paths, &format!("{joined}.rs")).or_else(|| probe(paths, &format!("{joined}/mod.rs")))
+    } else {
+        probe(paths, &format!("{base}/{joined}.rs"))
+            .or_else(|| probe(paths, &format!("{base}/{joined}/mod.rs")))
+    }
 }
 
 fn rust_module_file(paths: &Paths, cur: &str, module: &str) -> Option<u32> {
@@ -85,7 +136,9 @@ fn rust_module_file(paths: &Paths, cur: &str, module: &str) -> Option<u32> {
     let first = *segs.first()?;
     let root = rust_src_root(cur)?;
     match first {
-        "crate" => rust_probe(paths, &root, &segs[1..]),
+        "crate" => rust_crate_bases(cur)
+            .iter()
+            .find_map(|base| rust_probe(paths, base, &segs[1..])),
         "self" => {
             let dir = rust_module_dir(cur)?;
             rust_probe(paths, &dir, &segs[1..])
@@ -111,7 +164,24 @@ fn rust_module_file(paths: &Paths, cur: &str, module: &str) -> Option<u32> {
             let plain = format!("crates/{suffix}/src");
             rust_probe(paths, &hyphen, &segs[1..]).or_else(|| rust_probe(paths, &plain, &segs[1..]))
         }
-        _ => None,
+        _ => {
+            // Script/testing layout and Rust 2018 relative paths: `mod common;`
+            // in a crate root or sibling module file refers to `common.rs` /
+            // `common/mod.rs`; otherwise the same names resolve from the crate
+            // root.
+            let dir = rust_module_dir(cur)?;
+            if let Some(found) = rust_probe(paths, &dir, &segs) {
+                return Some(found);
+            }
+            for base in rust_crate_bases(cur) {
+                if base != dir
+                    && let Some(found) = rust_probe(paths, &base, &segs)
+                {
+                    return Some(found);
+                }
+            }
+            None
+        }
     }
 }
 
@@ -172,8 +242,8 @@ fn ts_module_file(paths: &Paths, cur: &str, module: &str) -> Option<u32> {
     ts_probe(paths, &stack.join("/"))
 }
 
-/// `super::` written inside an inline `#[cfg(test)] mod tests` block: the
-/// first `super` is the file's own module, i.e. the file itself.
+/// `super::` written inside an inline module (`#[cfg(test)] mod tests` or
+/// any `mod child { .. }`): the first `super` is the file's own module.
 pub(super) fn module_file_super_test(paths: &Paths, cur: &str, module: &str) -> Option<u32> {
     let segs: Vec<&str> = module
         .split("::")
@@ -202,17 +272,6 @@ pub(super) fn module_file_super_test(paths: &Paths, cur: &str, module: &str) -> 
     rust_probe(paths, &dir, &segs[index..])
 }
 
-/// `mod foo;` then `foo::bar()`: resolve `foo` as a submodule of the current
-/// file's module or as a module of the same crate.
-pub(super) fn rust_relative_module_file(paths: &Paths, cur: &str, module: &str) -> Option<u32> {
-    let first = module.split("::").next()?;
-    if matches!(first, "crate" | "self" | "super") || first.starts_with("windagent_") {
-        return None;
-    }
-    rust_module_file(paths, cur, &format!("self::{module}"))
-        .or_else(|| rust_module_file(paths, cur, &format!("crate::{module}")))
-}
-
 fn python_probe(paths: &Paths, base: &[&str], segs: &[&str]) -> Option<u32> {
     let mut all: Vec<&str> = base.to_vec();
     all.extend_from_slice(segs);
@@ -229,11 +288,12 @@ fn python_module_file(paths: &Paths, cur: &str, module: &str) -> Option<u32> {
     let dots = module.chars().take_while(|c| *c == '.').count();
     let rest = &module[dots..];
     let segs: Vec<&str> = rest.split('.').filter(|s| !s.is_empty()).collect();
+    let cur_dir: Vec<&str> = cur
+        .rsplit_once('/')
+        .map(|(dir, _)| split_dir(dir))
+        .unwrap_or_default();
     if dots > 0 {
-        let mut base: Vec<&str> = cur
-            .rsplit_once('/')
-            .map(|(dir, _)| split_dir(dir))
-            .unwrap_or_default();
+        let mut base = cur_dir;
         for _ in 0..(dots - 1) {
             if base.is_empty() {
                 return None;
@@ -241,6 +301,19 @@ fn python_module_file(paths: &Paths, cur: &str, module: &str) -> Option<u32> {
             base.pop();
         }
         return python_probe(paths, &base, &segs);
+    }
+    // Scripts import siblings first, then a parent package, then the repo root.
+    if let Some(found) = python_probe(paths, &cur_dir, &segs) {
+        return Some(found);
+    }
+    for depth in (1..cur_dir.len()).rev() {
+        let base = &cur_dir[..depth];
+        let init = format!("{}/__init__.py", base.join("/"));
+        if paths.contains_key(&init)
+            && let Some(found) = python_probe(paths, base, &segs)
+        {
+            return Some(found);
+        }
     }
     python_probe(paths, &[], &segs)
 }

@@ -39,84 +39,49 @@ pub fn extract(path: &str, language: GraphLanguage, text: &str) -> FileFacts {
     let path = path.replace('\\', "/");
     let content_hash = sha256_hex(text.as_bytes());
     let lines = u32::try_from(text.lines().count()).unwrap_or(u32::MAX);
-    if text.len() > MAX_FILE_BYTES {
-        return FileFacts {
-            path,
-            language,
-            content_hash,
-            lines,
-            partial: true,
-            symbols: Vec::new(),
-            calls: Vec::new(),
-            imports: Vec::new(),
-            fields: Vec::new(),
-            channels: Vec::new(),
-        };
-    }
-    let Some(grammar) = grammar(language) else {
-        return FileFacts {
-            path,
-            language,
-            content_hash,
-            lines,
-            partial: true,
-            symbols: Vec::new(),
-            calls: Vec::new(),
-            imports: Vec::new(),
-            fields: Vec::new(),
-            channels: Vec::new(),
-        };
-    };
-    let mut parser = Parser::new();
-    if parser.set_language(&grammar).is_err() {
-        return FileFacts {
-            path,
-            language,
-            content_hash,
-            lines,
-            partial: true,
-            symbols: Vec::new(),
-            calls: Vec::new(),
-            imports: Vec::new(),
-            fields: Vec::new(),
-            channels: Vec::new(),
-        };
-    }
-    let Some(tree) = parser.parse(text, None) else {
-        return FileFacts {
-            path,
-            language,
-            content_hash,
-            lines,
-            partial: true,
-            symbols: Vec::new(),
-            calls: Vec::new(),
-            imports: Vec::new(),
-            fields: Vec::new(),
-            channels: Vec::new(),
-        };
-    };
-    let root = tree.root_node();
-    let mut facts = FileFacts {
+    let empty = |path: String, partial: bool| FileFacts {
         path,
         language,
-        content_hash,
+        content_hash: content_hash.clone(),
         lines,
-        partial: root.has_error(),
+        partial,
         symbols: Vec::new(),
         calls: Vec::new(),
         imports: Vec::new(),
         fields: Vec::new(),
         channels: Vec::new(),
     };
+    if text.len() > MAX_FILE_BYTES {
+        return empty(path, true);
+    }
+    let Some(grammar) = grammar(language) else {
+        return empty(path, true);
+    };
+    let mut parser = Parser::new();
+    if parser.set_language(&grammar).is_err() {
+        return empty(path, true);
+    }
+    let Some(tree) = parser.parse(text, None) else {
+        return empty(path, true);
+    };
+    let root = tree.root_node();
+    let mut facts = empty(path, root.has_error());
     match language {
         GraphLanguage::Rust => rust::extract(root, text, &mut facts),
         GraphLanguage::Typescript | GraphLanguage::Tsx | GraphLanguage::Javascript => {
-            web::extract(root, text, &mut facts);
+            let test_file = is_web_test_file(&facts.path);
+            web::extract(root, text, &mut facts, test_file);
         }
         GraphLanguage::Python => python::extract(root, text, &mut facts),
     }
     facts
+}
+
+fn is_web_test_file(path: &str) -> bool {
+    let name = path.rsplit('/').next().unwrap_or(path);
+    [".test.", ".spec."]
+        .iter()
+        .any(|marker| name.contains(marker))
 }
 
 fn grammar(language: GraphLanguage) -> Option<Language> {
@@ -244,6 +209,26 @@ fn is_ident_byte(b: u8) -> bool {
     b.is_ascii_alphanumeric() || b == b'_'
 }
 
+fn is_annotation_byte(b: u8) -> bool {
+    b.is_ascii_alphanumeric()
+        || matches!(
+            b,
+            b'_' | b' '
+                | b'\t'
+                | b'.'
+                | b':'
+                | b'<'
+                | b'>'
+                | b'['
+                | b']'
+                | b'|'
+                | b'&'
+                | b'\''
+                | b'?'
+                | b'!'
+        )
+}
+
 /// Replaces string literals assigned to or paired with secret-looking keys by
 /// `"…"`, so credentials never reach snippets, arguments or signatures.
 pub(crate) fn redact_secrets(input: &str) -> String {
@@ -282,9 +267,35 @@ pub(crate) fn redact_secrets(input: &str) -> String {
         if bytes[k] == b'=' && k + 1 < bytes.len() && bytes[k + 1] == b'>' {
             continue;
         }
+        let separator = bytes[k];
         k += 1;
         while k < bytes.len() && bytes[k].is_ascii_whitespace() {
             k += 1;
+        }
+        if separator == b':' && !matches!(bytes.get(k), Some(b'"' | b'\'' | b'`')) {
+            // Annotated assignment such as `password: str = "x"` or
+            // `password: string = "x"`: skip the type up to `=`.
+            let mut t = k;
+            let limit = bytes.len().min(k + 96);
+            while t < limit && is_annotation_byte(bytes[t]) {
+                if bytes[t] == b'='
+                    && bytes.get(t + 1) != Some(&b'>')
+                    && bytes.get(t + 1) != Some(&b'=')
+                {
+                    break;
+                }
+                t += 1;
+            }
+            if t < limit
+                && bytes[t] == b'='
+                && bytes.get(t + 1) != Some(&b'>')
+                && bytes.get(t + 1) != Some(&b'=')
+            {
+                k = t + 1;
+                while k < bytes.len() && bytes[k].is_ascii_whitespace() {
+                    k += 1;
+                }
+            }
         }
         let Some(&quote) = bytes.get(k) else {
             continue;
@@ -365,6 +376,21 @@ pub(crate) struct Binding {
     pub name: String,
     pub type_text: Option<String>,
     pub visible_from: usize,
+    /// The binding name is itself an extracted symbol (nested function/class).
+    pub symbol: bool,
+}
+
+/// True when the nearest binding for `name` before `pos` is a plain local,
+/// parameter or destructuring target rather than an extracted symbol.
+pub(crate) fn is_shadowed(scopes: &[Vec<Binding>], name: &str, pos: usize) -> bool {
+    for scope in scopes.iter().rev() {
+        for binding in scope.iter().rev() {
+            if binding.name == name && binding.visible_from <= pos {
+                return !binding.symbol;
+            }
+        }
+    }
+    false
 }
 
 pub(crate) fn lookup_type(scopes: &[Vec<Binding>], name: &str, pos: usize) -> Option<String> {
@@ -412,6 +438,7 @@ pub(crate) struct RawCall {
     pub awaited: bool,
     pub args: Vec<String>,
     pub bound_to: Option<String>,
+    pub shadowed: bool,
 }
 
 pub(crate) fn finish_calls(mut raw: Vec<RawCall>) -> Vec<CallFacts> {
@@ -456,6 +483,7 @@ pub(crate) fn finish_calls(mut raw: Vec<RawCall>) -> Vec<CallFacts> {
             awaited: call.awaited,
             args: call.args,
             bound_to: call.bound_to,
+            shadowed: call.shadowed,
         })
         .collect()
 }

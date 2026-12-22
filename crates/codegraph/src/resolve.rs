@@ -52,14 +52,18 @@ pub fn build(mut files: Vec<Arc<FileFacts>>, semantic: Option<&SemanticIndex>) -
             let mut results: Vec<Option<Node>> = vec![None; file.calls.len()];
             for ci in 0..file.calls.len() {
                 let call = &file.calls[ci];
-                let outcome = match semantic.and_then(|s| resolver.semantic_target(fidx, call, s)) {
-                    Some(SemanticHit::Resolved(node)) => Outcome::Resolved {
-                        node,
-                        basis: GraphEdgeBasis::Semantic,
-                    },
-                    Some(SemanticHit::External) => Outcome::External,
-                    Some(SemanticHit::Unknown) | None => {
-                        resolver.resolve_syntax(fidx, ci, &results)
+                let outcome = if call.shadowed {
+                    Outcome::Counted
+                } else {
+                    match semantic.and_then(|s| resolver.semantic_target(fidx, call, s)) {
+                        Some(SemanticHit::Resolved(node)) => Outcome::Resolved {
+                            node,
+                            basis: GraphEdgeBasis::Semantic,
+                        },
+                        Some(SemanticHit::External) => Outcome::External,
+                        Some(SemanticHit::Unknown) | None => {
+                            resolver.resolve_syntax(fidx, ci, &results)
+                        }
                     }
                 };
                 let kind = match call.callee {

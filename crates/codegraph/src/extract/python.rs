@@ -5,7 +5,8 @@ use windagent_protocol::v3::{GraphControlKind, GraphSymbolKind};
 
 use super::{
     Binding, RawCall, RawCallee, RawReceiver, TEXT_MAX_CHARS, clean, clean_arg, clean_signature,
-    clean_snippet, finish_calls, line_col, line_of, lookup_type, slice, text, walk_tree,
+    clean_snippet, finish_calls, is_shadowed, line_col, line_of, lookup_type, slice, text,
+    walk_tree,
 };
 use crate::facts::{
     ControlFacts, FieldFacts, FileFacts, ImportFacts, ParamFacts, SIGNATURE_MAX_CHARS, SymbolFacts,
@@ -29,6 +30,7 @@ struct State<'a> {
     fn_frames: Vec<FnFrame>,
     enclosing: Option<u32>,
     controls: Vec<ControlFacts>,
+    control_conds: Vec<Option<(usize, usize)>>,
     scopes: Vec<Vec<Binding>>,
 }
 
@@ -45,6 +47,7 @@ pub(super) fn extract(root: Node<'_>, src: &str, facts: &mut FileFacts) {
         fn_frames: Vec::new(),
         enclosing: None,
         controls: Vec::new(),
+        control_conds: Vec::new(),
         scopes: Vec::new(),
     };
     walk_tree(root, |node, entering| {
@@ -178,6 +181,31 @@ fn infer_ctor_type(value: Node<'_>, src: &str) -> Option<String> {
     }
 }
 
+fn pattern_names(node: Node<'_>, src: &str) -> Vec<String> {
+    let mut names = Vec::new();
+    let mut stack = vec![node];
+    while let Some(current) = stack.pop() {
+        match current.kind() {
+            "identifier" => {
+                let name = text(current, src);
+                if name != "_" {
+                    names.push(name.to_string());
+                }
+            }
+            "attribute" | "subscript" | "call" => {}
+            _ => {
+                let children = named_children(current);
+                for child in children.into_iter().rev() {
+                    stack.push(child);
+                }
+            }
+        }
+    }
+    names.sort();
+    names.dedup();
+    names
+}
+
 impl<'a> State<'a> {
     fn enter(&mut self, node: Node<'_>) {
         let src = self.src;
@@ -189,56 +217,96 @@ impl<'a> State<'a> {
             "call" => self.handle_call(node),
             "block" => {
                 if let Some(frame) = block_control(node, src) {
-                    self.controls.push(frame);
+                    self.push_control(frame, None);
                 }
                 self.scopes.push(Vec::new());
             }
+            "for_statement" => {
+                if let Some(left) = node.child_by_field_name("left") {
+                    let names = pattern_names(left, src);
+                    if let Some(scope) = self.scopes.last_mut() {
+                        for name in names {
+                            scope.push(Binding {
+                                name,
+                                type_text: None,
+                                visible_from: left.end_byte(),
+                                symbol: false,
+                            });
+                        }
+                    }
+                }
+            }
             "if_statement" | "elif_clause" => {
-                let label = node
-                    .child_by_field_name("condition")
+                let condition = node.child_by_field_name("condition");
+                let label = condition
                     .map(|c| clean(text(c, src), TEXT_MAX_CHARS))
                     .unwrap_or_default();
-                self.controls.push(ControlFacts {
-                    kind: GraphControlKind::If,
-                    label,
-                    line: line_of(node),
-                });
+                let range = condition.map(|c| (c.start_byte(), c.end_byte()));
+                self.push_control(
+                    ControlFacts {
+                        kind: GraphControlKind::If,
+                        label,
+                        line: line_of(node),
+                    },
+                    range,
+                );
             }
             "else_clause" => {
-                self.controls.push(ControlFacts {
-                    kind: GraphControlKind::Else,
-                    label: String::new(),
-                    line: line_of(node),
-                });
+                self.push_control(
+                    ControlFacts {
+                        kind: GraphControlKind::Else,
+                        label: String::new(),
+                        line: line_of(node),
+                    },
+                    None,
+                );
             }
             "except_clause" => {
                 let raw = text(node, src);
                 let head = raw.split(':').next().unwrap_or(raw);
                 let label = head.trim().strip_prefix("except").unwrap_or(head).trim();
-                self.controls.push(ControlFacts {
-                    kind: GraphControlKind::Catch,
-                    label: clean(label, TEXT_MAX_CHARS),
-                    line: line_of(node),
-                });
+                self.push_control(
+                    ControlFacts {
+                        kind: GraphControlKind::Catch,
+                        label: clean(label, TEXT_MAX_CHARS),
+                        line: line_of(node),
+                    },
+                    None,
+                );
             }
             "case_clause" => {
                 let label = named_children(node)
                     .first()
                     .map(|p| clean(text(*p, src), TEXT_MAX_CHARS))
                     .unwrap_or_default();
-                self.controls.push(ControlFacts {
-                    kind: GraphControlKind::MatchArm,
-                    label,
-                    line: line_of(node),
-                });
+                self.push_control(
+                    ControlFacts {
+                        kind: GraphControlKind::MatchArm,
+                        label,
+                        line: line_of(node),
+                    },
+                    None,
+                );
             }
             "lambda" => {
-                self.controls.push(ControlFacts {
-                    kind: GraphControlKind::Closure,
-                    label: "lambda".to_string(),
-                    line: line_of(node),
-                });
-                self.scopes.push(Vec::new());
+                self.push_control(
+                    ControlFacts {
+                        kind: GraphControlKind::Closure,
+                        label: "lambda".to_string(),
+                        line: line_of(node),
+                    },
+                    None,
+                );
+                let bindings = params_of(node, src)
+                    .into_iter()
+                    .map(|p| Binding {
+                        name: p.name,
+                        type_text: p.type_text,
+                        visible_from: 0,
+                        symbol: false,
+                    })
+                    .collect();
+                self.scopes.push(bindings);
             }
             _ => {}
         }
@@ -263,15 +331,15 @@ impl<'a> State<'a> {
             }
             "block" => {
                 if block_control(node, src).is_some() {
-                    self.controls.pop();
+                    self.pop_control();
                 }
                 self.scopes.pop();
             }
             "if_statement" | "elif_clause" | "else_clause" | "except_clause" | "case_clause" => {
-                self.controls.pop();
+                self.pop_control();
             }
             "lambda" => {
-                self.controls.pop();
+                self.pop_control();
                 self.scopes.pop();
             }
             "assignment" => {
@@ -281,12 +349,48 @@ impl<'a> State<'a> {
         }
     }
 
+    fn push_control(&mut self, frame: ControlFacts, cond: Option<(usize, usize)>) {
+        self.controls.push(frame);
+        self.control_conds.push(cond);
+    }
+
+    fn pop_control(&mut self) {
+        self.controls.pop();
+        self.control_conds.pop();
+    }
+
+    fn controls_for(&self, node: Node<'_>) -> Vec<ControlFacts> {
+        self.controls
+            .iter()
+            .zip(&self.control_conds)
+            .filter(|(frame, cond)| {
+                !(frame.kind == GraphControlKind::If
+                    && cond.is_some_and(|(start, end)| {
+                        node.start_byte() >= start && node.end_byte() <= end
+                    }))
+            })
+            .map(|(frame, _)| frame.clone())
+            .collect()
+    }
+
+    fn add_symbol_binding(&mut self, name: String) {
+        if let Some(scope) = self.scopes.last_mut() {
+            scope.push(Binding {
+                name,
+                type_text: None,
+                visible_from: 0,
+                symbol: true,
+            });
+        }
+    }
+
     fn enter_function(&mut self, node: Node<'_>) {
         let src = self.src;
         let Some(name_node) = node.child_by_field_name("name") else {
             return;
         };
         let name = text(name_node, src).to_string();
+        self.add_symbol_binding(name.clone());
         let params = params_of(node, src);
         let is_method = self.owner.is_some();
         let index = u32::try_from(self.symbols.len()).unwrap_or(u32::MAX);
@@ -323,6 +427,7 @@ impl<'a> State<'a> {
                 name: p.name,
                 type_text: p.type_text,
                 visible_from: 0,
+                symbol: false,
             })
             .collect();
         self.scopes.push(bindings);
@@ -334,6 +439,7 @@ impl<'a> State<'a> {
             return;
         };
         let name = text(name_node, src).to_string();
+        self.add_symbol_binding(name.clone());
         self.symbols.push(SymbolFacts {
             name: name.clone(),
             owner: None,
@@ -471,6 +577,8 @@ impl<'a> State<'a> {
             })
             .unwrap_or_default();
         let (line, column) = line_col(name_node);
+        let is_bare = matches!(callee, RawCallee::Bare);
+        let shadowed = is_bare && is_shadowed(&self.scopes, &name, name_node.start_byte());
         self.raw_calls.push(RawCall {
             key: Some(node.id()),
             name,
@@ -480,10 +588,11 @@ impl<'a> State<'a> {
             start_byte: name_node.start_byte(),
             enclosing: self.enclosing,
             snippet: clean_snippet(slice(src, node.start_byte(), node.end_byte())),
-            control: self.controls.clone(),
+            control: self.controls_for(node),
             awaited: node.parent().is_some_and(|p| p.kind() == "await"),
             args,
             bound_to: self.bound_to(node),
+            shadowed,
         });
     }
 
@@ -574,6 +683,7 @@ impl<'a> State<'a> {
                         name,
                         type_text,
                         visible_from: node.end_byte(),
+                        symbol: false,
                     });
                 }
             }
@@ -595,6 +705,22 @@ impl<'a> State<'a> {
                 };
                 let name = text(attribute, src).to_string();
                 self.push_field(owner, name, type_text);
+            }
+            "pattern_list" | "tuple_pattern" | "list_pattern" | "list_splat_pattern" => {
+                if self.owner.is_some() {
+                    return;
+                }
+                let names = pattern_names(left, src);
+                if let Some(scope) = self.scopes.last_mut() {
+                    for name in names {
+                        scope.push(Binding {
+                            name,
+                            type_text: None,
+                            visible_from: node.end_byte(),
+                            symbol: false,
+                        });
+                    }
+                }
             }
             _ => {}
         }

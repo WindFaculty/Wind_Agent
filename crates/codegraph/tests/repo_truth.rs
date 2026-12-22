@@ -147,6 +147,7 @@ fn syntax_edges_agree_with_the_type_checker() {
     }
 
     if let Ok(path) = std::env::var("CODEGRAPH_DUMP") {
+        std::fs::write(format!("{path}.syntax"), dump(&syntax)).expect("dump");
         std::fs::write(path, dump(&proven)).expect("dump");
     }
 

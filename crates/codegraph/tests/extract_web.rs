@@ -368,10 +368,7 @@ function f(a: Foo, items: It[]) {
             .map(|c| (c.kind, c.label.clone()))
             .collect()
     };
-    assert_eq!(
-        frames("ok"),
-        vec![(GraphControlKind::If, "(a.ok())".to_string())]
-    );
+    assert!(frames("ok").is_empty(), "the if condition always runs");
     assert_eq!(
         frames("yes"),
         vec![(GraphControlKind::If, "(a.ok())".to_string())]
@@ -554,4 +551,75 @@ function useIt() { run(() => helper()); }
     assert_eq!(log.args[0].chars().count(), 80);
     assert!(log.snippet.chars().count() <= 120);
     assert!(clipped.symbols.iter().any(|s| s.name == "f"));
+}
+
+#[test]
+fn test_file_names_mark_ts_symbols_as_test() {
+    let test = extract(
+        "src/a.test.tsx",
+        GraphLanguage::Tsx,
+        "export function helper() {}\n",
+    );
+    assert!(symbol(&test, "helper").is_test);
+    let spec = extract(
+        "src/a.spec.ts",
+        GraphLanguage::Typescript,
+        "export function spec() {}\n",
+    );
+    assert!(symbol(&spec, "spec").is_test);
+    let prod = ts("export function prod() {}\n");
+    assert!(!symbol(&prod, "prod").is_test);
+}
+
+#[test]
+fn shadowed_marks_locals_and_keeps_dynamic_imports_and_symbols() {
+    let facts = tsx(r#"
+import { call } from "./client";
+function run() {}
+function f(run: () => void) { run(); }
+function g(obj: any) { const { call } = obj; call(); }
+function h() { const run = 1; run(); }
+function nested() { function inner() {} inner(); }
+const arrow = () => {};
+function usesArrow() { arrow(); }
+async function dyn() { const { call } = await import("./client"); call(); }
+function lazyComp() { const Lazy = lazy(() => import("./Comp")); return <Lazy />; }
+function Cards() { const Card = makeCard(); return <Card />; }
+function Card() { return <div />; }
+"#);
+    let call = |line: u32, name: &str| {
+        facts
+            .calls
+            .iter()
+            .find(|c| c.line == line && c.name == name)
+            .unwrap_or_else(|| panic!("no call {name} at {line}"))
+    };
+    assert!(call(4, "run").shadowed, "parameter shadows import/function");
+    assert!(call(5, "call").shadowed, "destructuring shadows import");
+    assert!(call(6, "run").shadowed, "const in function shadows");
+    assert!(!call(7, "inner").shadowed, "nested function is a symbol");
+    assert!(!call(9, "arrow").shadowed, "module symbol is not shadowed");
+    assert!(
+        !call(10, "call").shadowed,
+        "dynamic import destructuring is not shadowed"
+    );
+    assert!(
+        !call(11, "Lazy").shadowed,
+        "lazy dynamic import is not shadowed"
+    );
+    assert!(
+        call(12, "Card").shadowed,
+        "local const shadows the JSX component"
+    );
+}
+
+#[test]
+fn annotated_secret_defaults_are_redacted_in_signatures() {
+    let facts = ts(r#"
+function connect(password: string = "hunter2", host: string = "localhost") {}
+"#);
+    let connect = symbol(&facts, "connect");
+    assert!(connect.signature.contains(r#"password: string = "…""#));
+    assert!(connect.signature.contains(r#"host: string = "localhost""#));
+    assert!(!connect.signature.contains("hunter2"));
 }

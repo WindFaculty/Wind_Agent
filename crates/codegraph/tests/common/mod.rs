@@ -95,6 +95,7 @@ fn call_facts(enclosing: Option<u32>, name: &str, callee: Callee, line: u32) -> 
         awaited: false,
         args: Vec::new(),
         bound_to: None,
+        shadowed: false,
     }
 }
 

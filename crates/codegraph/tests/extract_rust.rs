@@ -608,3 +608,146 @@ fn deeply_nested_blocks_do_not_overflow_the_stack() {
     assert!(go.control.iter().all(|c| c.kind == GraphControlKind::Loop));
     assert_eq!(go.enclosing, Some(0));
 }
+
+#[test]
+fn if_condition_call_has_no_if_frame() {
+    let facts = rs(r#"
+fn f(a: bool) {
+    if check(a) { inside(); } else { other(); }
+}
+"#);
+    let call = |name: &str| facts.calls.iter().find(|c| c.name == name).unwrap();
+    assert!(call("check").control.is_empty(), "condition always runs");
+    assert_eq!(
+        call("inside")
+            .control
+            .iter()
+            .map(|c| (c.kind, c.label.as_str()))
+            .collect::<Vec<_>>(),
+        vec![(GraphControlKind::If, "check(a)")]
+    );
+    assert_eq!(
+        call("other")
+            .control
+            .iter()
+            .map(|c| c.kind)
+            .collect::<Vec<_>>(),
+        vec![GraphControlKind::If, GraphControlKind::Else]
+    );
+}
+
+#[test]
+fn arc_box_and_rc_new_use_the_inner_type_for_bindings() {
+    let facts = rs(r#"
+fn f() {
+    let a = Arc::new(Data::new());
+    let b = Box::new(Data::default());
+    let c = Rc::new(Data { x: 1 });
+    a.run(); b.run(); c.run();
+}
+"#);
+    for receiver in ["a", "b", "c"] {
+        let call = facts
+            .calls
+            .iter()
+            .find(|c| c.name == "run" && c.snippet.starts_with(receiver))
+            .unwrap();
+        assert_eq!(
+            call.callee,
+            Callee::Method(Receiver::Local {
+                name: receiver.to_string(),
+                type_text: Some("Data".to_string()),
+                fields: vec![],
+            }),
+            "{receiver}"
+        );
+    }
+}
+
+#[test]
+fn register_detailed_accepts_a_bare_handler_function() {
+    let facts = rs(r#"
+fn worker_stop() {}
+fn setup(router: &mut Router) {
+    router.register_detailed(ORCH_WORKER_STOP, "orch", worker_stop);
+    router.register(RPC_OPEN, "cap", open);
+    router.register(windagent_protocol::v3::SESSION_STEER, "session", steer);
+}
+"#);
+    let got: Vec<(ChannelRole, &str, Option<&str>)> = facts
+        .channels
+        .iter()
+        .map(|c| (c.role, c.channel.as_str(), c.symbol.as_deref()))
+        .collect();
+    assert_eq!(
+        got,
+        vec![
+            (
+                ChannelRole::Handler,
+                "ORCH_WORKER_STOP",
+                Some("worker_stop")
+            ),
+            (ChannelRole::Handler, "RPC_OPEN", Some("open")),
+            (ChannelRole::Handler, "SESSION_STEER", Some("steer")),
+        ]
+    );
+}
+
+#[test]
+fn snippets_keep_the_try_and_await_operators() {
+    let facts = rs(r#"
+fn f() {
+    let a = one()?;
+    let b = two().await?;
+    let c = three()?.await;
+}
+"#);
+    let snippet = |name: &str| {
+        facts
+            .calls
+            .iter()
+            .find(|c| c.name == name)
+            .unwrap()
+            .snippet
+            .clone()
+    };
+    assert_eq!(snippet("one"), "one()?");
+    assert_eq!(snippet("two"), "two().await?");
+    assert_eq!(snippet("three"), "three()?.await");
+}
+
+#[test]
+fn shadowed_marks_plain_locals_but_not_symbols_or_methods() {
+    let facts = rs(r#"
+fn run() {}
+fn pair() -> (u8, u8) { (0, 0) }
+fn f(param: u8) {
+    param();
+    let (run, _other) = pair();
+    run();
+    fn inner() {}
+    inner();
+    let c = |run: u8| run();
+    let d = |go: u8| go.abs();
+    let _ = d;
+}
+fn h((a, b): (u8, u8)) {
+    a();
+    let _ = b;
+}
+"#);
+    let call = |line: u32, name: &str| {
+        facts
+            .calls
+            .iter()
+            .find(|c| c.line == line && c.name == name)
+            .unwrap_or_else(|| panic!("no call {name} at {line}"))
+    };
+    assert!(call(5, "param").shadowed);
+    assert!(!call(6, "pair").shadowed);
+    assert!(call(7, "run").shadowed);
+    assert!(!call(9, "inner").shadowed, "nested function is a symbol");
+    assert!(call(10, "run").shadowed, "closure parameter shadows");
+    assert!(!call(11, "abs").shadowed, "method callee is not bare");
+    assert!(call(15, "a").shadowed, "destructured parameter shadows");
+}

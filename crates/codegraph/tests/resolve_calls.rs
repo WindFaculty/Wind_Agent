@@ -110,7 +110,7 @@ fn stats_count_each_call_once_per_language() {
     assert_eq!(graph.stats[0].language, RUST);
     assert_eq!(graph.stats[0].calls.get(), 2);
     assert_eq!(graph.stats[0].resolved.get(), 1);
-    assert_eq!(graph.stats[0].external.get(), 1);
+    assert_eq!(graph.stats[0].ambiguous.get(), 1);
     assert_eq!(graph.stats[1].resolved.get(), 0);
     assert_eq!(graph.stats[1].ambiguous.get(), 1);
 }
@@ -203,7 +203,8 @@ fn unknown_name_is_external_and_draws_no_edge() {
     facts.calls = vec![bare(Some(0), "nope", 4)];
     let graph = build(vec![facts]);
     assert!(graph.edges.is_empty());
-    assert_eq!(graph.stats[0].external.get(), 1);
+    assert_eq!(graph.stats[0].ambiguous.get(), 1);
+    assert_eq!(graph.stats[0].external.get(), 0);
 }
 
 #[test]
@@ -335,7 +336,8 @@ fn cyclical_reexports_terminate_without_resolving() {
     c.imports = vec![reexport("./b", "*", "*")];
     let graph = build(vec![a, b, c]);
     assert!(graph.edges.iter().all(|e| e.kind == GraphEdgeKind::Import));
-    assert_eq!(graph.stats[0].external.get(), 1);
+    assert_eq!(graph.stats[0].ambiguous.get(), 1);
+    assert_eq!(graph.stats[0].external.get(), 0);
 }
 
 #[test]

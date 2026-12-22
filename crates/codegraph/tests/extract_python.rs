@@ -484,3 +484,65 @@ fn deeply_nested_indented_blocks_do_not_overflow_the_stack() {
     assert!(go.control.iter().all(|c| c.kind == GraphControlKind::If));
     assert_eq!(go.enclosing, Some(0));
 }
+
+#[test]
+fn if_condition_call_has_no_if_frame() {
+    let facts = py(r#"
+def f(a):
+    if check(a): inside()
+"#);
+    let call = |name: &str| facts.calls.iter().find(|c| c.name == name).unwrap();
+    assert!(call("check").control.is_empty(), "condition always runs");
+    assert_eq!(
+        call("inside")
+            .control
+            .iter()
+            .map(|c| (c.kind, c.label.as_str()))
+            .collect::<Vec<_>>(),
+        vec![(GraphControlKind::If, "check(a)")]
+    );
+}
+
+#[test]
+fn shadowed_marks_parameters_destructuring_locals_and_lambda_params() {
+    let facts = py(r#"
+def run(): pass
+def f(run):
+    run()
+def g(values):
+    (run, other) = values
+    run()
+def h():
+    run = 1
+    run()
+def nested():
+    def inner(): pass
+    inner()
+def lam():
+    f = lambda run: run()
+"#);
+    let call = |line: u32, name: &str| {
+        facts
+            .calls
+            .iter()
+            .find(|c| c.line == line && c.name == name)
+            .unwrap_or_else(|| panic!("no call {name} at {line}"))
+    };
+    assert!(call(4, "run").shadowed, "parameter shadows");
+    assert!(call(7, "run").shadowed, "tuple destructuring shadows");
+    assert!(call(10, "run").shadowed, "local assignment shadows");
+    assert!(!call(13, "inner").shadowed, "nested def is a symbol");
+    assert!(call(15, "run").shadowed, "lambda parameter shadows");
+}
+
+#[test]
+fn annotated_secret_defaults_are_redacted_in_signatures() {
+    let facts = py(r#"
+def connect(password: str = "hunter2", host: str = "localhost"):
+    pass
+"#);
+    let connect = symbol(&facts, "connect");
+    assert!(connect.signature.contains(r#"password: str = "…""#));
+    assert!(connect.signature.contains(r#"host: str = "localhost""#));
+    assert!(!connect.signature.contains("hunter2"));
+}
