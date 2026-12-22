@@ -2373,7 +2373,7 @@ pub fn summarize_tool_result(
         Some(reference) => format!("full output: read_artifact ref={reference}"),
         None => match tool {
             "read_file" | "read_many" => "re-read the range".to_string(),
-            "grep" | "glob" | "list_dir" | "lsp" | "search_symbol" => {
+            "grep" | "glob" | "list_dir" | "lsp" | "search_symbol" | "code_graph" => {
                 "re-run with path/context to narrow".to_string()
             }
             "run_command" | "run_tests" | "run_probe" | "candidate_select" => {

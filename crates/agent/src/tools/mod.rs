@@ -8,6 +8,7 @@ pub mod activate_skill;
 pub mod artifact;
 pub mod browser;
 pub mod candidate_select;
+pub mod code_graph;
 pub mod desktop;
 mod edit_tools;
 mod exec_tool;
@@ -185,7 +186,9 @@ impl ToolProfile {
             Self::Autonomous => {
                 AUTONOMOUS_TOOL_NAMES.contains(&name) || OPT_IN_TOOL_NAMES.contains(&name)
             }
-            Self::Review => REVIEW_TOOL_NAMES.contains(&name) || name == "lsp",
+            Self::Review => {
+                REVIEW_TOOL_NAMES.contains(&name) || matches!(name, "lsp" | "code_graph")
+            }
             Self::ReadOnly => READ_ONLY_TOOL_NAMES.contains(&name),
             Self::None => false,
         }
@@ -194,7 +197,7 @@ impl ToolProfile {
 
 /// Công cụ không nằm trong registry mặc định: host đăng ký theo loại việc,
 /// khi đã đăng ký thì hồ sơ `Autonomous` cũng cho dùng.
-pub const OPT_IN_TOOL_NAMES: &[&str] = &["text_check"];
+pub const OPT_IN_TOOL_NAMES: &[&str] = &["text_check", "code_graph"];
 
 /// Công cụ chỉ có nghĩa trong phiên Autonomous (kết thúc bằng `submit`,
 /// ghi chú ghim, chọn ứng viên, bản đồ repo): phiên tương tác không quảng bá chúng.
@@ -398,6 +401,14 @@ impl ToolContext {
             "list_dir" | "grep" | "glob" | "lsp" | "lsp_rename" => {
                 if let Some(path) = args.get("path").and_then(Value::as_str) {
                     args.to_mut()["path"] = Value::from(vm_relative_path(path)?);
+                }
+            }
+            "code_graph" => {
+                for key in ["id", "goal"] {
+                    if let Some(id) = args.get(key).and_then(Value::as_str) {
+                        let mapped = vm_relative_id(id)?;
+                        args.to_mut()[key] = Value::from(mapped);
+                    }
                 }
             }
             "read_many" => {
@@ -949,6 +960,12 @@ pub enum FileActionKind {
     Delete,
 }
 
+/// `path#name` and `path:line`: only the path part is mapped.
+fn vm_relative_id(id: &str) -> Result<String, String> {
+    let end = id.find(['#', ':']).unwrap_or(id.len());
+    Ok(format!("{}{}", vm_relative_path(&id[..end])?, &id[end..]))
+}
+
 fn vm_relative_path(input: &str) -> Result<&str, String> {
     let input = input.trim();
     let path = match input {
@@ -1253,6 +1270,17 @@ pub fn display_path(workspace: &Workspace, path: &str) -> String {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_vm_id_maps_only_its_path() {
+        for (id, expected) in [
+            ("/tmp/work/src/a.rs#Owner.name", "src/a.rs#Owner.name"),
+            ("/tmp/work/src/a.rs:12", "src/a.rs:12"),
+            ("src/a.rs", "src/a.rs"),
+        ] {
+            assert_eq!(super::vm_relative_id(id).unwrap(), expected);
+        }
+    }
+
     use std::ffi::OsString;
     use std::sync::Mutex;
 

@@ -444,6 +444,9 @@ pub struct Session {
     browser_manager: Mutex<Option<Arc<windagent_browser::BrowserManager>>>,
     browser_search: Mutex<Option<Arc<dyn windagent_gateway::search::BrowserSearchBackend>>>,
     lsp_service: Mutex<Option<Arc<dyn crate::lsp::LspService>>>,
+    code_graph_service: Mutex<Option<Arc<dyn crate::code_graph::CodeGraphService>>>,
+    /// Paths edited since the code graph was last known to be current.
+    code_graph_edits: Mutex<std::collections::BTreeSet<String>>,
     checkpoint_service: Mutex<Option<Arc<dyn CheckpointService>>>,
     /// Backend máy ảo của phiên (G6); `None` = chạy trên host như cũ.
     vm_exec: Mutex<Option<Arc<dyn crate::vm_exec::VmExec>>>,
@@ -603,6 +606,8 @@ impl Session {
             browser_manager: Mutex::new(None),
             browser_search: Mutex::new(None),
             lsp_service: Mutex::new(None),
+            code_graph_service: Mutex::new(None),
+            code_graph_edits: Mutex::default(),
             checkpoint_service: Mutex::new(None),
             vm_exec: Mutex::new(None),
             gui_input_blocked: Mutex::new(Arc::new(Mutex::new(None))),
@@ -893,6 +898,8 @@ impl Session {
             browser_manager: Mutex::new(None),
             browser_search: Mutex::new(None),
             lsp_service: Mutex::new(None),
+            code_graph_service: Mutex::new(None),
+            code_graph_edits: Mutex::default(),
             checkpoint_service: Mutex::new(None),
             vm_exec: Mutex::new(None),
             gui_input_blocked: Mutex::new(Arc::new(Mutex::new(None))),
@@ -2665,6 +2672,48 @@ impl Session {
         if let Ok(mut slot) = self.browser_manager.lock() {
             *slot = Some(manager);
         }
+    }
+
+    /// Binds the index and advertises `code_graph`. `Off` leaves the session
+    /// exactly as if the feature did not exist.
+    pub fn set_code_graph_service(
+        &self,
+        service: Arc<dyn crate::code_graph::CodeGraphService>,
+        mode: crate::code_graph::CodeGraphToolMode,
+    ) {
+        use crate::code_graph::CodeGraphToolMode;
+        if mode == CodeGraphToolMode::Off {
+            return;
+        }
+        if let Ok(mut slot) = self.code_graph_service.lock() {
+            *slot = Some(service);
+        }
+        if let Ok(mut tools) = self.tools.lock() {
+            tools.register(Arc::new(crate::tools::code_graph::CodeGraph::new(
+                mode == CodeGraphToolMode::Decide,
+            )));
+        }
+    }
+
+    #[must_use]
+    pub fn code_graph_service(&self) -> Option<Arc<dyn crate::code_graph::CodeGraphService>> {
+        self.code_graph_service
+            .lock()
+            .ok()
+            .and_then(|slot| slot.clone())
+    }
+
+    pub(crate) fn add_code_graph_edits(&self, paths: impl IntoIterator<Item = String>) {
+        if let Ok(mut edits) = self.code_graph_edits.lock() {
+            edits.extend(paths);
+        }
+    }
+
+    pub(crate) fn take_code_graph_edits(&self) -> Vec<String> {
+        self.code_graph_edits
+            .lock()
+            .map(|mut edits| std::mem::take(&mut *edits).into_iter().collect())
+            .unwrap_or_default()
     }
 
     pub fn set_lsp_service(&self, service: Arc<dyn crate::lsp::LspService>) {
@@ -4502,6 +4551,13 @@ impl Session {
     /// Records a committed ChangeSet and emits `changeset_applied` plus a
     /// workspace update.
     pub async fn record_changeset(&self, changeset: &ChangeSet) -> Result<(), SessionError> {
+        if self.code_graph_service().is_some() {
+            self.add_code_graph_edits(changeset.ops.iter().flat_map(|op| {
+                std::iter::once(&op.path)
+                    .chain(op.to.as_ref())
+                    .map(|path| windagent_workspace::paths::path_string(path))
+            }));
+        }
         let files: Vec<ChangeSetFileEntry> = changeset
             .ops
             .iter()

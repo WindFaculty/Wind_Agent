@@ -10,6 +10,7 @@
 pub mod browser_agent;
 pub mod bundled_skills;
 pub mod checkpoint;
+pub mod code_graph;
 pub mod company_review;
 pub mod context;
 pub mod exec;
