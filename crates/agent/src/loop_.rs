@@ -2247,6 +2247,7 @@ fn category_rank(category: PermissionCategory) -> u8 {
         PermissionCategory::BrowserCredential => 9,
         PermissionCategory::BashJobOnly => 10,
         PermissionCategory::Budget => 11,
+        PermissionCategory::DesktopControl => 12,
     }
 }
 

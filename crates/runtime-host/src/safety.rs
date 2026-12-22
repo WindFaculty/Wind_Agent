@@ -512,6 +512,7 @@ pub fn describe(
         }
         Action::SpawnAgent { kind, .. } => format!("{kind:?}"),
         Action::MemoryWrite { scope } => format!("Ghi bộ nhớ {scope:?}"),
+        Action::DesktopControl { app, operation, .. } => format!("{operation}: {app}"),
         Action::WebSearch | Action::Other => tool.into(),
     };
     result.summary = redact_secrets(&summary).0.chars().take(140).collect();

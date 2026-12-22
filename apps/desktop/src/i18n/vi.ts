@@ -409,6 +409,11 @@ export const vi = {
       saveFailed: "Không lưu được cài đặt.",
       saved: "Đã lưu cài đặt duyệt quyền.",
     },
+    desktopToggle: {
+      label: "Cho phép worker đọc và thao tác ứng dụng Windows",
+      hint: "Mặc định tắt. Lần đầu đọc mỗi ứng dụng trong một Run và mọi thao tác rủi ro chỉ bạn duyệt được. Nội dung cửa sổ được gửi tới model của worker. Nhấn Esc hai lần để dừng. Áp dụng cho worker giao sau khi bật.",
+      saveFailed: "Không lưu được cài đặt.",
+    },
     sending: "Đang gửi…",
     actionFailed: "Thao tác thất bại.",
     conflict: "Đã được quyết định.",
@@ -919,6 +924,7 @@ export const vi = {
       browser_credential: "Nhập mật khẩu hoặc OTP",
       browser_download: "Tải tệp từ trình duyệt",
       budget: "Ngân sách công ty",
+      desktop_control: "Đọc / thao tác ứng dụng",
     },
   },
   todo: {

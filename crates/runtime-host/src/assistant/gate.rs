@@ -8,7 +8,7 @@
 use windagent_protocol::v3::AssistantMode;
 
 use super::commands::Command;
-use super::decide::{DecisionEngine, DecisionImages, local_risk_level};
+use super::decide::{DecisionEngine, DecisionImages, is_risky_text, local_risk_level};
 
 /// Risk level (0..=4) at or above which an action requires confirmation.
 pub const CONFIRM_RISK_LEVEL: u32 = 3;
@@ -423,6 +423,210 @@ fn maybe_confirm(ctx: &GateContext<'_>, reason: String, risk: u32, always: bool)
             risk: risk.min(RISK_LEVELS - 1),
         }
     }
+}
+
+// -- orchestration workers ----------------------------------------------------
+
+/// Applications a worker may neither read nor touch.
+const BLOCKED_APPS: &[&str] = &[
+    "consent",
+    "credentialuibroker",
+    "logonui",
+    "lockapp",
+    "winlogon",
+    "sechealthui",
+    "securityhealthsystray",
+    "securityhealthhost",
+    "keepass",
+    "keepassxc",
+    "1password",
+    "bitwarden",
+    "lastpass",
+    "dashlane",
+    "nordpass",
+    "protonpass",
+    "enpass",
+    "roboform",
+];
+/// Typing into these runs commands or edits the system, outside the
+/// `run_command` rules.
+const SHELL_APPS: &[&str] = &[
+    "cmd",
+    "powershell",
+    "pwsh",
+    "windowsterminal",
+    "wt",
+    "conhost",
+    "openconsole",
+    "bash",
+    "mintty",
+    "regedit",
+    "mmc",
+];
+/// Acting here needs a person: browsers have their own rules, and Explorer
+/// hosts the Run dialog.
+const GUARDED_APPS: &[&str] = &[
+    "msedge", "chrome", "firefox", "brave", "opera", "vivaldi", "arc", "explorer",
+];
+
+fn app_stem(exe: &str) -> String {
+    let name = exe.rsplit(['\\', '/']).next().unwrap_or(exe).to_lowercase();
+    name.strip_suffix(".exe").unwrap_or(&name).to_string()
+}
+
+/// Our own windows (a worker must not click its own approval), Windows
+/// security surfaces and password managers.
+#[must_use]
+pub fn is_blocked_app(exe: &str, title: &str) -> bool {
+    let stem = app_stem(exe);
+    let title = title.trim().to_lowercase();
+    stem.starts_with("windagent")
+        || BLOCKED_APPS.contains(&stem.as_str())
+        || title.starts_with("windagent")
+        || title.starts_with("windows security")
+        || title.starts_with("bảo mật windows")
+}
+
+/// Buttons that agree to whatever the dialog asks; a worker never presses one
+/// without a person.
+const CONFIRM_PHRASES: &[&str] = &[
+    "ok",
+    "yes",
+    "có",
+    "đồng ý",
+    "confirm",
+    "xác nhận",
+    "accept",
+    "chấp nhận",
+    "agree",
+    "continue",
+    "tiếp tục",
+    "allow",
+    "cho phép",
+    "run",
+    "chạy",
+    "install",
+    "cài đặt",
+    "replace",
+    "thay thế",
+    "overwrite",
+    "ghi đè",
+    "proceed",
+    "apply",
+    "áp dụng",
+    "next",
+    "tiếp theo",
+    "finish",
+    "hoàn tất",
+    "share",
+    "chia sẻ",
+    "upload",
+    "tải lên",
+    "restart",
+    "khởi động lại",
+    "shut down",
+    "tắt máy",
+];
+
+/// Whole-word match of [`CONFIRM_PHRASES`], ignoring case and `&` mnemonics.
+/// Decomposed accents cannot be compared, so such names always ask.
+pub(crate) fn asks_to_confirm(name: &str) -> bool {
+    if name.chars().any(|c| ('\u{300}'..='\u{36f}').contains(&c)) {
+        return true;
+    }
+    let lower = name.replace('&', "").to_lowercase();
+    let words: Vec<&str> = lower
+        .split(|c: char| !c.is_alphanumeric())
+        .filter(|word| !word.is_empty())
+        .collect();
+    let spaced = format!(" {} ", words.join(" "));
+    CONFIRM_PHRASES
+        .iter()
+        .any(|phrase| spaced.contains(&format!(" {phrase} ")))
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum WorkerOp<'a> {
+    Invoke,
+    SetValue(&'a str),
+    Focus,
+    Open,
+}
+
+/// The gate for a worker's desktop action: stricter rules first, then the
+/// assistant's own [`assess`] with confirmations always on. `Confirm` means a
+/// person has to approve.
+pub async fn assess_worker(
+    engine: &DecisionEngine,
+    exe: &str,
+    op: WorkerOp<'_>,
+    index: u32,
+    name: &str,
+    is_password: bool,
+) -> Verdict {
+    let stem = app_stem(exe);
+    let shell = SHELL_APPS.contains(&stem.as_str());
+    let confirm = |reason: &str| Verdict::Confirm {
+        reason: reason.to_string(),
+        risk: CONFIRM_RISK_LEVEL,
+    };
+    if let WorkerOp::SetValue(text) = op {
+        if shell {
+            return Verdict::Deny {
+                reason:
+                    "Không nhập văn bản vào terminal hay trình sửa registry; hãy dùng run_command."
+                        .to_string(),
+            };
+        }
+        if is_dangerous_text(text) {
+            return Verdict::Deny {
+                reason: "Văn bản chứa lệnh phá huỷ hệ thống (bị chặn cứng).".to_string(),
+            };
+        }
+    }
+    let command = match op {
+        WorkerOp::Open => return confirm("Mở ứng dụng."),
+        WorkerOp::Focus => return confirm("Lấy tiêu điểm bàn phím của người dùng."),
+        WorkerOp::Invoke => Command::PressElement { index },
+        WorkerOp::SetValue(text) => Command::TypeElement {
+            index,
+            text: text.to_string(),
+        },
+    };
+    let lower = name.to_lowercase();
+    if shell || GUARDED_APPS.contains(&stem.as_str()) || lower.contains("terminal") {
+        return confirm("Ứng dụng có thể chạy lệnh hoặc gửi dữ liệu ra ngoài.");
+    }
+    if name.trim().is_empty() {
+        return confirm("Phần tử không có tên nên không biết nó làm gì.");
+    }
+    // `assess` lets back-out names through ("Cancel subscription"); a worker
+    // asks about every risky name.
+    if asks_to_confirm(name) {
+        return confirm("Nút xác nhận: đồng ý với điều cửa sổ đang hỏi.");
+    }
+    if is_password || is_risky_text(name) {
+        return confirm("Phần tử có thể gửi, mua, xóa, đăng hoặc chứa mật khẩu.");
+    }
+    let context = GateContext {
+        mode: AssistantMode::Background,
+        confirmations: true,
+        target_name: Some(name),
+        target_is_password: is_password,
+        typed_line: "",
+    };
+    let line = match op {
+        WorkerOp::SetValue(text) => format!("type #{index} {text}"),
+        _ => format!("press #{index}"),
+    };
+    assess(
+        engine,
+        &command,
+        &line,
+        &context,
+        &DecisionImages::default(),
+    )
+    .await
 }
 
 #[cfg(test)]

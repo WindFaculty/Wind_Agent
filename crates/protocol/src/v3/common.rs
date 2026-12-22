@@ -274,6 +274,8 @@ pub enum PermissionCategory {
     BrowserCredential,
     BrowserDownload,
     Budget,
+    /// Reading or acting on a Windows application for a worker.
+    DesktopControl,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]

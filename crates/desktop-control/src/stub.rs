@@ -19,6 +19,14 @@ pub fn capture_frame(_target: &CaptureTarget, _max_width: u32) -> Result<Capture
     Err(UNSUPPORTED.to_string())
 }
 
+pub fn hosted_process_id(_hwnd: usize) -> Option<u32> {
+    None
+}
+
+pub fn process_path(_pid: u32) -> Option<String> {
+    None
+}
+
 pub fn foreground_window() -> Option<WindowInfo> {
     None
 }

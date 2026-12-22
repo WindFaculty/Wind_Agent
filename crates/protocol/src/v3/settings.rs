@@ -908,6 +908,9 @@ pub struct OrchestrationSettings {
     /// coordinator vẫn được từ chối kèm lý do.
     #[serde(default = "default_coordinator_can_approve")]
     pub coordinator_can_approve: bool,
+    /// Cho worker nội bộ dùng `desktop_observe`/`desktop_act` (mặc định tắt).
+    #[serde(default)]
+    pub worker_desktop: bool,
     /// Trigger GitHub poll / webhook cục bộ (PH20); mặc định tắt.
     #[serde(default)]
     pub triggers: TriggerSettings,
@@ -933,6 +936,7 @@ impl Default for OrchestrationSettings {
             coordinator_can_approve: default_coordinator_can_approve(),
             triggers: TriggerSettings::default(),
             external_workers_enabled: true,
+            worker_desktop: false,
         }
     }
 }
@@ -1258,6 +1262,15 @@ impl HostSettings {
             .is_some_and(|settings| settings.enabled)
     }
 
+    /// Worker có được điều khiển ứng dụng Windows không: cần cả orchestration
+    /// và cờ `worker_desktop` (mặc định tắt).
+    #[must_use]
+    pub fn effective_worker_desktop_enabled(&self) -> bool {
+        self.orchestration
+            .as_ref()
+            .is_some_and(|settings| settings.enabled && settings.worker_desktop)
+    }
+
     /// Độ sâu lồng tối đa hiệu lực (mặc định 2, DES-ORCH-012).
     #[must_use]
     pub fn effective_orchestration_max_depth(&self) -> u32 {
@@ -1543,6 +1556,7 @@ mod tests {
                 coordinator_can_approve: true,
                 triggers: TriggerSettings::default(),
                 external_workers_enabled: true,
+                worker_desktop: false,
             })
         );
 

@@ -1217,6 +1217,22 @@ enum OrchChange {
             </ul>
           </section>
 
+          <section id="DES-ORCH-021" class="entity" data-type="design" data-status="draft">
+            <header>
+              <h2>DES-ORCH-021 · Worker đọc và thao tác ứng dụng Windows</h2>
+            </header>
+            <p>Worker nội bộ ở chế độ thường có hai tool <code>desktop_observe</code> và <code>desktop_act</code> khi cài đặt <code>orchestration.worker_desktop</code> bật (mặc định tắt). Tool đọc cây UI Automation dạng văn bản và thao tác theo phần tử (bấm, đặt giá trị, focus, mở ứng dụng); không giả lập chuột, bàn phím và không nhận dạng ảnh. Nội dung màn hình được đánh dấu là dữ liệu không tin cậy.</p>
+            <ul>
+              <li>Mọi phê duyệt desktop chỉ người dùng trả lời được; coordinator, mức tự chủ của công ty và auto mode không tự duyệt.</li>
+              <li>Lần đầu đọc mỗi ứng dụng (theo đường dẫn exe) trong một Run phải duyệt; câu hỏi nêu model nhận nội dung. Trước đó danh sách cửa sổ chỉ hiện tên tiến trình.</li>
+              <li>Cửa sổ WindAgent, UAC, đăng nhập Windows, Windows Security và trình quản lý mật khẩu bị chặn hẳn. Không nhập văn bản vào terminal hay trình sửa registry.</li>
+              <li>Trước khi thao tác, host đọc lại cây và so khớp cửa sổ, tiến trình và phần tử; khác với lúc được duyệt thì hủy. Câu hỏi kèm tiêu đề và chữ tĩnh của cửa sổ, và phần này cũng được so khớp lại.</li>
+              <li>Ứng dụng Store được nhận diện theo tiến trình thật phía sau <code>ApplicationFrameHost.exe</code>; không xác định được thì chặn. Nút xác nhận chung (OK, Yes, Có, Đồng ý…) luôn phải duyệt.</li>
+              <li>Mỗi lúc chỉ một worker hoặc trợ lý giữ quyền điều khiển. Nhấn Esc hai lần thu quyền và hủy lượt của worker.</li>
+            </ul>
+            <p>Giới hạn: phần cây vượt khoảng 9.000 byte bị cắt và không lưu lại; nội dung đã gửi cho model nằm trong nhật ký phiên; yêu cầu phê duyệt (gồm tên phần tử và giá trị nhập) cũng vào hộp thư của Run mà coordinator đọc; ứng dụng không có cây UI Automation thì không điều khiển được.</p>
+          </section>
+
           <section id="cau-hoi-mo">
             <h2 id="cau-hoi-mo">Câu hỏi mở</h2>
             <p>Các điểm sau <strong>đã chốt</strong> trong hợp đồng rev 2 ngày 2026-12-21, không còn mở: thư xếp FIFO thuần theo thứ tự chèn (<code>rowid</code>), không có trường ưu tiên; capability <code>orch</code> thêm vào <code>CAPABILITIES</code> trong <code>crates/protocol/src/v3/host.rs</code>; bốn mã lỗi <code>lifecycle_conflict</code> <code>-32031</code>, <code>stale_dispatch</code> <code>-32032</code>, <code>request_conflict</code> <code>-32033</code>, <code>answer_conflict</code> <code>-32034</code> khai báo trong <code>crates/protocol/src/v3/error.rs</code>; RPC <code>orch/worker.abandon</code> fence worker <code>start_unknown</code>/<code>stop_unknown</code> thành <code>abandoned</code> thay cho việc dùng <code>orch/worker.retry</code>; <code>request_id</code> của tool coordinator = <code>tool_call_id</code> (kiểu RPC không đổi); <code>OrchMessage.from/to</code> giữ <code>String</code> với ngữ nghĩa <code>from = agent:&lt;worker&gt; | coordinator | human | system</code> (chỉ host sinh <code>system</code>) và <code>to = run:&lt;id&gt; | dispatch:&lt;id&gt; | @all | @idle | @&lt;agent&gt;</code>; host sinh ID với tiền tố <code>run_/task_/disp_/msg_/gate_</code> và <code>OrchTask.attempt</code> = số dispatch đã tạo, bắt đầu 0.</p>
@@ -1291,6 +1307,7 @@ enum OrchChange {
         <li><a href="#DES-ORCH-018">DES-ORCH-018 · Trigger GitHub thăm dò và webhook cục bộ</a></li>
         <li><a href="#DES-ORCH-019">DES-ORCH-019 · Look around chỉ đọc, dọn memory không tool và SOUL/MEMORY nhân viên</a></li>
         <li><a href="#DES-ORCH-020">DES-ORCH-020 · Company tier trên lõi orchestration</a></li>
+        <li><a href="#DES-ORCH-021">DES-ORCH-021 · Worker đọc và thao tác ứng dụng Windows</a></li>
         <li><a href="#cau-hoi-mo">Câu hỏi mở</a></li>
       </ul>
     </aside>

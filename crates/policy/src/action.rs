@@ -131,6 +131,19 @@ pub enum Action {
         url: String,
         suggested_filename: String,
     },
+    /// A worker reading or acting on a Windows application. `sensitive`
+    /// actions are only ever approved by a person.
+    DesktopControl {
+        /// Full path of the application executable, or the name to open.
+        app: String,
+        operation: String,
+        /// Element and value acted on.
+        target: String,
+        /// Extra line for the person approving: which model receives the
+        /// content, or what the window says.
+        notice: String,
+        sensitive: bool,
+    },
     /// Call to an external MCP server tool (DES-G5-107, SEC-G5-004).
     ExternalToolCall {
         server: String,
