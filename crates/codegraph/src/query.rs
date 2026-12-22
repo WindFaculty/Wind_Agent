@@ -3,19 +3,21 @@
 //! Every function is pure: it reads facts, never the disk. `snapshot` is only
 //! copied into the result.
 
-use std::collections::HashSet;
+use std::cmp::Reverse;
+use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
 
-use windagent_protocol::v3::{
-    CodegraphFlowParams, CodegraphFlowResult, CodegraphImpactParams, CodegraphImpactResult,
-    CodegraphInspectParams, CodegraphInspectResult, CodegraphMapParams, CodegraphMapResult,
-    CodegraphNeighborsParams, CodegraphNeighborsResult, CodegraphSearchParams,
-    CodegraphSearchResult, SafeU64,
-};
+use windagent_protocol::v3::*;
 
-use crate::graph::{Graph, Node};
+use crate::facts::{Callee, TEXT_MAX_CHARS};
+use crate::graph::{Edge, Graph, Node};
 
 /// `(caller, callee)` pairs seen in runtime traces of this snapshot.
 pub type Observed = HashSet<(Node, Node)>;
+
+/// `map` must stay under 900 KB serialized (RPC frame limit is 1 MiB).
+const MAP_JSON_LIMIT: usize = 900_000;
+/// Edges listed per direction by `inspect`; totals stay exact.
+const INSPECT_EDGE_LIMIT: usize = 200;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum QueryError {
@@ -28,56 +30,1174 @@ pub enum QueryError {
     InvalidParams(String),
 }
 
+fn s64(value: u64) -> SafeU64 {
+    SafeU64::saturating(value)
+}
+
+fn clip(text: &str, max_chars: usize) -> String {
+    text.chars().take(max_chars).collect()
+}
+
+fn file_name(path: &str) -> &str {
+    path.rsplit('/').next().unwrap_or(path)
+}
+
+fn file_ref(graph: &Graph, file: u32) -> GraphNodeRef {
+    let facts = &graph.files[file as usize];
+    GraphNodeRef {
+        file: facts.path.clone(),
+        symbol_id: None,
+        name: file_name(&facts.path).to_string(),
+        line: s64(1),
+    }
+}
+
+fn node_ref(graph: &Graph, node: Node) -> GraphNodeRef {
+    let facts = &graph.files[node.file as usize];
+    match node.symbol.and_then(|si| facts.symbols.get(si as usize)) {
+        Some(sym) => GraphNodeRef {
+            file: facts.path.clone(),
+            symbol_id: graph.node_ids.get(&node).cloned().or_else(|| {
+                Some(match &sym.owner {
+                    Some(owner) => format!("{}#{owner}.{}", facts.path, sym.name),
+                    None => format!("{}#{}", facts.path, sym.name),
+                })
+            }),
+            name: sym.name.clone(),
+            line: s64(u64::from(sym.start_line)),
+        },
+        None => file_ref(graph, node.file),
+    }
+}
+
+fn graph_file(graph: &Graph, fi: u32) -> GraphFile {
+    let facts = &graph.files[fi as usize];
+    GraphFile {
+        path: facts.path.clone(),
+        language: facts.language,
+        boundary: graph.boundaries[fi as usize],
+        lines: s64(u64::from(facts.lines)),
+        symbols: s64(facts.symbols.len() as u64),
+        partial: facts.partial,
+    }
+}
+
+fn graph_symbol(graph: &Graph, node: Node) -> Option<GraphSymbol> {
+    let facts = &graph.files[node.file as usize];
+    let si = node.symbol?;
+    let sym = facts.symbols.get(si as usize)?;
+    let id = graph
+        .node_ids
+        .get(&node)
+        .cloned()
+        .unwrap_or_else(|| match &sym.owner {
+            Some(owner) => format!("{}#{owner}.{}", facts.path, sym.name),
+            None => format!("{}#{}", facts.path, sym.name),
+        });
+    Some(GraphSymbol {
+        id,
+        name: sym.name.clone(),
+        owner: sym.owner.clone(),
+        kind: sym.kind,
+        start_line: s64(u64::from(sym.start_line)),
+        end_line: s64(u64::from(sym.end_line)),
+        signature: clip(&sym.signature, crate::facts::SIGNATURE_MAX_CHARS),
+        exported: sym.exported,
+        is_test: sym.is_test,
+    })
+}
+
+fn snippet_of(graph: &Graph, edge: &Edge) -> String {
+    let Some(ci) = edge.call else {
+        return String::new();
+    };
+    let facts = &graph.files[edge.from.file as usize];
+    facts
+        .calls
+        .get(ci as usize)
+        .map(|call| clip(&call.snippet, crate::facts::SNIPPET_MAX_CHARS))
+        .unwrap_or_default()
+}
+
+fn proto_edge(graph: &Graph, edge: &Edge, observed: &Observed) -> GraphEdge {
+    GraphEdge {
+        from: node_ref(graph, edge.from),
+        to: node_ref(graph, edge.to),
+        kind: edge.kind,
+        status: edge.status,
+        basis: edge.basis,
+        line: s64(u64::from(edge.line)),
+        snippet: snippet_of(graph, edge),
+        observed: observed.contains(&(edge.from, edge.to)),
+    }
+}
+
+/// A resolved query target: a whole file or one symbol.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Target {
+    File(u32),
+    Symbol(Node),
+}
+
+impl Target {
+    fn nodes(&self, graph: &Graph) -> Vec<Node> {
+        match self {
+            Target::File(fi) => {
+                let facts = &graph.files[*fi as usize];
+                let mut out = Vec::with_capacity(facts.symbols.len() + 1);
+                out.push(Node {
+                    file: *fi,
+                    symbol: None,
+                });
+                for si in 0..facts.symbols.len() {
+                    out.push(Node {
+                        file: *fi,
+                        symbol: Some(si as u32),
+                    });
+                }
+                out
+            }
+            Target::Symbol(node) => vec![*node],
+        }
+    }
+
+    fn contains(&self, node: Node) -> bool {
+        match self {
+            Target::File(fi) => node.file == *fi,
+            Target::Symbol(target) => node == *target,
+        }
+    }
+}
+
+fn resolve_target(graph: &Graph, target: &str) -> Result<Target, QueryError> {
+    let trimmed = target.trim();
+    if trimmed.is_empty() {
+        return Err(QueryError::UnknownTarget {
+            target: target.to_string(),
+            suggestions: suggest(graph, trimmed, 5),
+        });
+    }
+    if let Ok(fi) = graph
+        .files
+        .binary_search_by(|f| f.path.as_str().cmp(trimmed))
+    {
+        return Ok(Target::File(fi as u32));
+    }
+    if let Some(&node) = graph.ids.get(trimmed) {
+        return Ok(Target::Symbol(node));
+    }
+    // Id without the path prefix: `Owner.name` or `name`.
+    let mut matches: Vec<String> = graph
+        .node_ids
+        .iter()
+        .filter(|(node, id)| {
+            node.symbol.is_some()
+                && id
+                    .split_once('#')
+                    .is_some_and(|(_, suffix)| suffix == trimmed)
+        })
+        .map(|(_, id)| id.clone())
+        .collect();
+    matches.sort();
+    match matches.len() {
+        1 => {
+            if let Some(&node) = graph.ids.get(&matches[0]) {
+                return Ok(Target::Symbol(node));
+            }
+            Err(QueryError::UnknownTarget {
+                target: target.to_string(),
+                suggestions: Vec::new(),
+            })
+        }
+        n if n > 1 => Err(QueryError::UnknownTarget {
+            target: target.to_string(),
+            suggestions: matches.into_iter().take(5).collect(),
+        }),
+        _ => Err(QueryError::UnknownTarget {
+            target: target.to_string(),
+            suggestions: suggest(graph, trimmed, 5),
+        }),
+    }
+}
+
+fn similarity(query: &str, candidate: &str) -> i64 {
+    let c = candidate.to_lowercase();
+    if c == query {
+        return 100_000;
+    }
+    if c.starts_with(query) {
+        return 90_000 - c.len() as i64;
+    }
+    if c.ends_with(query) {
+        return 80_000 - c.len() as i64;
+    }
+    if c.contains(query) {
+        return 70_000 - c.len() as i64;
+    }
+    let last = c.rsplit(['#', '/', '.']).next().unwrap_or(&c);
+    let mut best = -1_000_000i64;
+    for part in [c.as_str(), last] {
+        let prefix = part
+            .chars()
+            .zip(query.chars())
+            .take_while(|(a, b)| a == b)
+            .count() as i64;
+        let suffix = part
+            .chars()
+            .rev()
+            .zip(query.chars().rev())
+            .take_while(|(a, b)| a == b)
+            .count() as i64;
+        let overlap = query
+            .chars()
+            .collect::<Vec<_>>()
+            .windows(2)
+            .filter(|w| {
+                let pair: String = w.iter().collect();
+                part.contains(&pair)
+            })
+            .count() as i64;
+        let length_gap = (part.len() as i64 - query.len() as i64).abs();
+        let score = prefix * 30 + suffix * 20 + overlap * 10 - length_gap;
+        if score > best {
+            best = score;
+        }
+    }
+    best
+}
+
+fn suggest(graph: &Graph, target: &str, limit: usize) -> Vec<String> {
+    let query = target.trim().to_lowercase();
+    if query.is_empty() {
+        return Vec::new();
+    }
+    let mut scored: Vec<(i64, &str)> = graph
+        .node_ids
+        .values()
+        .map(|id| (similarity(&query, id), id.as_str()))
+        .collect();
+    scored.sort_by(|a, b| b.0.cmp(&a.0).then_with(|| a.1.cmp(b.1)));
+    scored
+        .into_iter()
+        .take(limit)
+        .map(|(_, id)| id.to_string())
+        .collect()
+}
+
 /// Whole graph folded to file level; under 900 KB once serialized.
 pub fn map(
-    _graph: &Graph,
-    _snapshot: SafeU64,
-    _params: &CodegraphMapParams,
+    graph: &Graph,
+    snapshot: SafeU64,
+    params: &CodegraphMapParams,
 ) -> Result<CodegraphMapResult, QueryError> {
-    todo!("CG3")
+    let prefix = params
+        .path
+        .as_deref()
+        .map(str::trim)
+        .filter(|p| !p.is_empty())
+        .map(|p| p.trim_end_matches('/'));
+    let mut file_index: Vec<Option<u32>> = vec![None; graph.files.len()];
+    let mut files = Vec::new();
+    for (fi, facts) in graph.files.iter().enumerate() {
+        if !params.include_tests && graph.boundaries[fi] == GraphBoundary::Test {
+            continue;
+        }
+        if let Some(prefix) = prefix
+            && facts.path != prefix
+            && !facts.path.starts_with(&format!("{prefix}/"))
+        {
+            continue;
+        }
+        file_index[fi] = Some(files.len() as u32);
+        files.push(graph_file(graph, fi as u32));
+    }
+
+    let mut folded: BTreeMap<(u32, u32, GraphEdgeKind), (u64, u64)> = BTreeMap::new();
+    for edge in &graph.edges {
+        let (Some(from), Some(to)) = (
+            file_index[edge.from.file as usize],
+            file_index[edge.to.file as usize],
+        ) else {
+            continue;
+        };
+        let counts = folded.entry((from, to, edge.kind)).or_default();
+        match edge.status {
+            GraphEdgeStatus::Resolved => counts.0 += 1,
+            GraphEdgeStatus::Ambiguous => counts.1 += 1,
+        }
+    }
+    let links: Vec<GraphFileLink> = folded
+        .into_iter()
+        .map(|((from, to, kind), (resolved, ambiguous))| GraphFileLink {
+            from: s64(u64::from(from)),
+            to: s64(u64::from(to)),
+            kind,
+            resolved: s64(resolved),
+            ambiguous: s64(ambiguous),
+        })
+        .collect();
+
+    let mut result = CodegraphMapResult {
+        snapshot,
+        files,
+        links,
+        truncated: false,
+    };
+    if serde_json::to_vec(&result)
+        .map(|bytes| bytes.len() > MAP_JSON_LIMIT)
+        .unwrap_or(false)
+    {
+        let mut by_weight: Vec<usize> = (0..result.links.len()).collect();
+        by_weight.sort_by_key(|&i| {
+            let link = &result.links[i];
+            (
+                link.resolved.get() + link.ambiguous.get(),
+                link.from.get(),
+                link.to.get(),
+                link.kind,
+            )
+        });
+        // Drop the lightest links until the frame fits; keep original order.
+        let mut low = 1usize;
+        let mut high = by_weight.len();
+        let mut best = high;
+        while low <= high {
+            let mid = (low + high) / 2;
+            let dropped: HashSet<usize> = by_weight[..mid].iter().copied().collect();
+            let kept: Vec<GraphFileLink> = result
+                .links
+                .iter()
+                .enumerate()
+                .filter(|(i, _)| !dropped.contains(i))
+                .map(|(_, link)| link.clone())
+                .collect();
+            let probe = CodegraphMapResult {
+                snapshot,
+                files: result.files.clone(),
+                links: kept,
+                truncated: true,
+            };
+            let fits = serde_json::to_vec(&probe)
+                .map(|bytes| bytes.len() <= MAP_JSON_LIMIT)
+                .unwrap_or(false);
+            if fits {
+                best = mid;
+                high = mid.saturating_sub(1);
+            } else {
+                low = mid + 1;
+            }
+        }
+        let dropped: HashSet<usize> = by_weight[..best.min(by_weight.len())]
+            .iter()
+            .copied()
+            .collect();
+        result.links = result
+            .links
+            .iter()
+            .enumerate()
+            .filter(|(i, _)| !dropped.contains(i))
+            .map(|(_, link)| link.clone())
+            .collect();
+        result.truncated = true;
+    }
+    Ok(result)
+}
+
+fn name_words(text: &str) -> Vec<String> {
+    let mut words = Vec::new();
+    let mut current = String::new();
+    let mut prev_lower_or_digit = false;
+    for ch in text.chars() {
+        if !ch.is_alphanumeric() {
+            if !current.is_empty() {
+                words.push(std::mem::take(&mut current));
+            }
+            prev_lower_or_digit = false;
+            continue;
+        }
+        if ch.is_uppercase() && prev_lower_or_digit && !current.is_empty() {
+            words.push(std::mem::take(&mut current));
+        }
+        current.push(ch.to_ascii_lowercase());
+        prev_lower_or_digit = ch.is_lowercase() || ch.is_ascii_digit();
+    }
+    if !current.is_empty() {
+        words.push(current);
+    }
+    words
+}
+
+fn score_candidate(
+    name: &str,
+    path: &str,
+    is_test: bool,
+    query_lower: &str,
+    query_words: &[String],
+) -> Option<(u64, String)> {
+    let name_lower = name.to_lowercase();
+    let path_lower = path.to_lowercase();
+    let (base, reason) = if name_lower == query_lower {
+        (1000u64, "exact name".to_string())
+    } else if name_lower.starts_with(query_lower) {
+        (800, "name prefix".to_string())
+    } else {
+        let words = name_words(name);
+        let matched = query_words
+            .iter()
+            .filter(|qw| words.iter().any(|w| w.starts_with(qw.as_str())))
+            .count();
+        if !query_words.is_empty() && matched == query_words.len() {
+            (600, format!("words {matched}/{}", query_words.len()))
+        } else if name_lower.contains(query_lower) {
+            (500, "name contains".to_string())
+        } else if matched > 0 {
+            let score = 300 + 100 * matched as u64 / query_words.len() as u64;
+            (score, format!("words {matched}/{}", query_words.len()))
+        } else if path_lower.contains(query_lower)
+            || (!query_words.is_empty()
+                && query_words
+                    .iter()
+                    .all(|qw| path_lower.contains(qw.as_str())))
+        {
+            (150, "path".to_string())
+        } else {
+            return None;
+        }
+    };
+    let score = if is_test { (base / 4).max(1) } else { base };
+    Some((score, reason))
 }
 
 pub fn search(
-    _graph: &Graph,
-    _snapshot: SafeU64,
-    _params: &CodegraphSearchParams,
+    graph: &Graph,
+    snapshot: SafeU64,
+    params: &CodegraphSearchParams,
 ) -> Result<CodegraphSearchResult, QueryError> {
-    todo!("CG3")
+    let query = params.query.trim();
+    if query.is_empty() {
+        return Err(QueryError::InvalidParams("query is empty".to_string()));
+    }
+    let limit = match params.limit {
+        Some(value) => {
+            let value = value.get();
+            if value == 0 {
+                return Err(QueryError::InvalidParams(
+                    "limit must be at least 1".to_string(),
+                ));
+            }
+            value.min(200) as usize
+        }
+        None => 20,
+    };
+    let query_lower = query.to_lowercase();
+    let query_words = name_words(query);
+    let mut hits: Vec<(u64, GraphSearchHit, usize, u32)> = Vec::new();
+    for (fi, facts) in graph.files.iter().enumerate() {
+        let boundary = graph.boundaries[fi];
+        let file_test = boundary == GraphBoundary::Test;
+        if let Some((score, reason)) = score_candidate(
+            file_name(&facts.path),
+            &facts.path,
+            file_test,
+            &query_lower,
+            &query_words,
+        ) {
+            let node = Node {
+                file: fi as u32,
+                symbol: None,
+            };
+            hits.push((
+                score,
+                GraphSearchHit {
+                    node: node_ref(graph, node),
+                    kind: None,
+                    boundary,
+                    score: s64(score),
+                    reason,
+                },
+                fi,
+                0,
+            ));
+        }
+        for (si, sym) in facts.symbols.iter().enumerate() {
+            let is_test = sym.is_test || file_test;
+            if let Some((score, reason)) =
+                score_candidate(&sym.name, &facts.path, is_test, &query_lower, &query_words)
+            {
+                let node = Node {
+                    file: fi as u32,
+                    symbol: Some(si as u32),
+                };
+                hits.push((
+                    score,
+                    GraphSearchHit {
+                        node: node_ref(graph, node),
+                        kind: Some(sym.kind),
+                        boundary,
+                        score: s64(score),
+                        reason,
+                    },
+                    fi,
+                    si as u32 + 1,
+                ));
+            }
+        }
+    }
+    hits.sort_by(|a, b| {
+        Reverse(a.0)
+            .cmp(&Reverse(b.0))
+            .then_with(|| a.2.cmp(&b.2))
+            .then_with(|| a.3.cmp(&b.3))
+    });
+    let total = hits.len();
+    let hits: Vec<GraphSearchHit> = hits
+        .into_iter()
+        .take(limit)
+        .map(|(_, hit, _, _)| hit)
+        .collect();
+    Ok(CodegraphSearchResult {
+        snapshot,
+        hits,
+        total: s64(total as u64),
+    })
 }
 
 pub fn inspect(
-    _graph: &Graph,
-    _snapshot: SafeU64,
-    _params: &CodegraphInspectParams,
-    _observed: &Observed,
+    graph: &Graph,
+    snapshot: SafeU64,
+    params: &CodegraphInspectParams,
+    observed: &Observed,
 ) -> Result<CodegraphInspectResult, QueryError> {
-    todo!("CG3")
+    let target = resolve_target(graph, &params.target)?;
+    let (file_idx, symbol_nodes): (u32, Vec<Node>) = match target {
+        Target::File(fi) => {
+            let facts = &graph.files[fi as usize];
+            let nodes = (0..facts.symbols.len())
+                .map(|si| Node {
+                    file: fi,
+                    symbol: Some(si as u32),
+                })
+                .collect();
+            (fi, nodes)
+        }
+        Target::Symbol(node) => (node.file, vec![node]),
+    };
+    let symbols: Vec<GraphSymbol> = symbol_nodes
+        .iter()
+        .filter_map(|&node| graph_symbol(graph, node))
+        .collect();
+    let matches = |node: Node| -> bool {
+        match target {
+            Target::File(fi) => node.file == fi,
+            Target::Symbol(sym) => node == sym,
+        }
+    };
+    let outgoing_all: Vec<&Edge> = graph
+        .edges
+        .iter()
+        .filter(|edge| matches(edge.from))
+        .collect();
+    let incoming_all: Vec<&Edge> = graph.edges.iter().filter(|edge| matches(edge.to)).collect();
+    let outgoing_total = outgoing_all.len();
+    let incoming_total = incoming_all.len();
+    let outgoing: Vec<GraphEdge> = outgoing_all
+        .into_iter()
+        .take(INSPECT_EDGE_LIMIT)
+        .map(|edge| proto_edge(graph, edge, observed))
+        .collect();
+    let incoming: Vec<GraphEdge> = incoming_all
+        .into_iter()
+        .take(INSPECT_EDGE_LIMIT)
+        .map(|edge| proto_edge(graph, edge, observed))
+        .collect();
+    Ok(CodegraphInspectResult {
+        snapshot,
+        file: graph_file(graph, file_idx),
+        symbols,
+        incoming,
+        outgoing,
+        incoming_total: s64(incoming_total as u64),
+        outgoing_total: s64(outgoing_total as u64),
+    })
 }
 
 pub fn neighbors(
-    _graph: &Graph,
-    _snapshot: SafeU64,
-    _params: &CodegraphNeighborsParams,
-    _observed: &Observed,
+    graph: &Graph,
+    snapshot: SafeU64,
+    params: &CodegraphNeighborsParams,
+    observed: &Observed,
 ) -> Result<CodegraphNeighborsResult, QueryError> {
-    todo!("CG3")
+    let depth = params.depth.map(|v| v.get()).unwrap_or(1);
+    if !(1..=4).contains(&depth) {
+        return Err(QueryError::InvalidParams(
+            "depth must be between 1 and 4".to_string(),
+        ));
+    }
+    let limit = params.limit.map(|v| v.get()).unwrap_or(100);
+    if !(1..=500).contains(&limit) {
+        return Err(QueryError::InvalidParams(
+            "limit must be between 1 and 500".to_string(),
+        ));
+    }
+    let target = resolve_target(graph, &params.target)?;
+    let kinds: HashSet<GraphEdgeKind> = params.kinds.iter().copied().collect();
+    let kind_allowed = |kind: GraphEdgeKind| kinds.is_empty() || kinds.contains(&kind);
+
+    let mut start = target.nodes(graph);
+    start.sort();
+    start.dedup();
+    let mut distance: HashMap<Node, u32> = HashMap::new();
+    let mut queue: VecDeque<Node> = VecDeque::new();
+    for node in start {
+        distance.insert(node, 0);
+        queue.push_back(node);
+    }
+    let mut collected: Vec<u32> = Vec::new();
+    let mut seen: HashSet<u32> = HashSet::new();
+    while let Some(node) = queue.pop_front() {
+        let d = distance[&node];
+        if d >= depth as u32 {
+            continue;
+        }
+        let out_indices: &[u32] = if matches!(params.direction, GraphDirection::In) {
+            &[]
+        } else {
+            graph.outgoing.get(&node).map_or(&[], Vec::as_slice)
+        };
+        let in_indices: &[u32] = if matches!(params.direction, GraphDirection::Out) {
+            &[]
+        } else {
+            graph.incoming.get(&node).map_or(&[], Vec::as_slice)
+        };
+        for (indices, forward) in [(out_indices, true), (in_indices, false)] {
+            for &ei in indices {
+                let edge = &graph.edges[ei as usize];
+                if !kind_allowed(edge.kind) {
+                    continue;
+                }
+                if seen.insert(ei) {
+                    collected.push(ei);
+                }
+                let next = if forward { edge.to } else { edge.from };
+                if let std::collections::hash_map::Entry::Vacant(e) = distance.entry(next) {
+                    e.insert(d + 1);
+                    queue.push_back(next);
+                }
+            }
+        }
+    }
+    let total = collected.len();
+    let offset = params.offset.map(|v| v.get()).unwrap_or(0) as usize;
+    let start_at = offset.min(total);
+    let end_at = start_at.saturating_add(limit as usize).min(total);
+    let edges: Vec<GraphEdge> = collected[start_at..end_at]
+        .iter()
+        .map(|&ei| proto_edge(graph, &graph.edges[ei as usize], observed))
+        .collect();
+    let next_offset = if end_at < total {
+        Some(s64(end_at as u64))
+    } else {
+        None
+    };
+    Ok(CodegraphNeighborsResult {
+        snapshot,
+        edges,
+        total: s64(total as u64),
+        next_offset,
+    })
+}
+
+struct FlowContext<'a> {
+    graph: &'a Graph,
+    params: &'a CodegraphFlowParams,
+    observed: &'a Observed,
+    max_depth: u32,
+    limit: usize,
+    steps: Vec<GraphFlowStep>,
+    truncated: bool,
+}
+
+impl<'a> FlowContext<'a> {
+    fn control(&self, call: &crate::facts::CallFacts) -> Vec<GraphControlFrame> {
+        call.control
+            .iter()
+            .map(|frame| GraphControlFrame {
+                kind: frame.kind,
+                label: clip(&frame.label, TEXT_MAX_CHARS),
+                line: s64(u64::from(frame.line)),
+            })
+            .collect()
+    }
+
+    fn push_step(&mut self, step: GraphFlowStep) -> usize {
+        let index = self.steps.len();
+        self.steps.push(GraphFlowStep {
+            index: s64(index as u64),
+            ..step
+        });
+        index
+    }
+
+    /// Marks the parent step as stopped by the limit; returns true so DFS
+    /// unwinds.
+    fn hit_limit(&mut self, parent_step: Option<usize>) -> bool {
+        self.truncated = true;
+        if let Some(parent) = parent_step
+            && let Some(step) = self.steps.get_mut(parent)
+            && step.stop.is_none()
+        {
+            step.stop = Some(GraphFlowStop::Limit);
+        }
+        true
+    }
+
+    fn edge_step(
+        &mut self,
+        edge_index: u32,
+        parent_step: Option<usize>,
+        depth: u32,
+        path: &[Node],
+    ) -> (Option<usize>, bool) {
+        let edge = &self.graph.edges[edge_index as usize];
+        let call = edge.call.and_then(|ci| {
+            self.graph.files[edge.from.file as usize]
+                .calls
+                .get(ci as usize)
+        });
+        let source_file = self.graph.files[edge.from.file as usize].path.clone();
+        let (control, awaited, args, bound_to) = match call {
+            Some(call) => (
+                self.control(call),
+                call.awaited,
+                call.args.iter().map(|a| clip(a, TEXT_MAX_CHARS)).collect(),
+                call.bound_to.clone(),
+            ),
+            None => (Vec::new(), false, Vec::new(), None),
+        };
+        if edge.status == GraphEdgeStatus::Ambiguous {
+            if self.steps.len() >= self.limit {
+                return (None, self.hit_limit(parent_step));
+            }
+            self.push_step(GraphFlowStep {
+                index: s64(0),
+                parent: parent_step.map(|p| s64(p as u64)),
+                depth: s64(u64::from(depth)),
+                node: node_ref(self.graph, edge.to),
+                call_file: source_file,
+                call_line: s64(u64::from(edge.line)),
+                kind: edge.kind,
+                status: edge.status,
+                control,
+                awaited,
+                args,
+                bound_to,
+                stop: Some(GraphFlowStop::Ambiguous),
+                observed: self.observed.contains(&(edge.from, edge.to)),
+            });
+            return (None, false);
+        }
+        let cycle = path.contains(&edge.to);
+        let stop = if cycle {
+            Some(GraphFlowStop::Cycle)
+        } else if depth >= self.max_depth {
+            Some(GraphFlowStop::Depth)
+        } else {
+            None
+        };
+        if self.steps.len() >= self.limit {
+            return (None, self.hit_limit(parent_step));
+        }
+        let step_index = self.push_step(GraphFlowStep {
+            index: s64(0),
+            parent: parent_step.map(|p| s64(p as u64)),
+            depth: s64(u64::from(depth)),
+            node: node_ref(self.graph, edge.to),
+            call_file: source_file,
+            call_line: s64(u64::from(edge.line)),
+            kind: edge.kind,
+            status: edge.status,
+            control,
+            awaited,
+            args,
+            bound_to,
+            stop,
+            observed: self.observed.contains(&(edge.from, edge.to)),
+        });
+        (Some(step_index), false)
+    }
+
+    fn dfs(
+        &mut self,
+        node: Node,
+        parent_step: Option<usize>,
+        depth: u32,
+        path: &mut Vec<Node>,
+    ) -> bool {
+        let out_indices: &[u32] = self.graph.outgoing.get(&node).map_or(&[], Vec::as_slice);
+        let facts = &self.graph.files[node.file as usize];
+        // Calls of this symbol in call order, so external calls keep their place.
+        let mut calls: Vec<(usize, u32)> = Vec::new();
+        if let Some(si) = node.symbol {
+            for (ci, call) in facts.calls.iter().enumerate() {
+                if call.enclosing == Some(si) {
+                    calls.push((ci, 0));
+                }
+            }
+        }
+        let mut by_call: HashMap<u32, Vec<u32>> = HashMap::new();
+        let mut non_call: Vec<u32> = Vec::new();
+        for &ei in out_indices {
+            let edge = &self.graph.edges[ei as usize];
+            if edge.kind == GraphEdgeKind::Import {
+                continue;
+            }
+            match edge.call {
+                Some(ci) => by_call.entry(ci).or_default().push(ei),
+                None => non_call.push(ei),
+            }
+        }
+        for (ci, _) in &calls {
+            let ci32 = *ci as u32;
+            match by_call.get(&ci32) {
+                Some(edges) => {
+                    let edges = edges.clone();
+                    for ei in edges {
+                        let (step_index, abort) = self.edge_step(ei, parent_step, depth + 1, path);
+                        if abort {
+                            return true;
+                        }
+                        if let Some(step_index) = step_index
+                            && self.steps[step_index].stop.is_none()
+                        {
+                            let to = self.graph.edges[ei as usize].to;
+                            path.push(to);
+                            let aborted = self.dfs(to, Some(step_index), depth + 1, path);
+                            path.pop();
+                            if aborted {
+                                return true;
+                            }
+                        }
+                    }
+                }
+                None => {
+                    if self.params.include_external {
+                        if self.steps.len() >= self.limit {
+                            return self.hit_limit(parent_step);
+                        }
+                        let call = &facts.calls[*ci];
+                        let kind = match call.callee {
+                            Callee::Jsx => GraphEdgeKind::Render,
+                            _ => GraphEdgeKind::Call,
+                        };
+                        let node_ref = GraphNodeRef {
+                            file: facts.path.clone(),
+                            symbol_id: None,
+                            name: call.name.clone(),
+                            line: s64(u64::from(call.line)),
+                        };
+                        let control = self.control(call);
+                        let args: Vec<String> =
+                            call.args.iter().map(|a| clip(a, TEXT_MAX_CHARS)).collect();
+                        let awaited = call.awaited;
+                        let bound_to = call.bound_to.clone();
+                        self.push_step(GraphFlowStep {
+                            index: s64(0),
+                            parent: parent_step.map(|p| s64(p as u64)),
+                            depth: s64(u64::from(depth + 1)),
+                            node: node_ref,
+                            call_file: facts.path.clone(),
+                            call_line: s64(u64::from(call.line)),
+                            kind,
+                            status: GraphEdgeStatus::Resolved,
+                            control,
+                            awaited,
+                            args,
+                            bound_to,
+                            stop: Some(GraphFlowStop::External),
+                            observed: false,
+                        });
+                    }
+                }
+            }
+        }
+        let non_call_edges = non_call;
+        for ei in non_call_edges {
+            let (step_index, abort) = self.edge_step(ei, parent_step, depth + 1, path);
+            if abort {
+                return true;
+            }
+            if let Some(step_index) = step_index
+                && self.steps[step_index].stop.is_none()
+            {
+                let to = self.graph.edges[ei as usize].to;
+                path.push(to);
+                let aborted = self.dfs(to, Some(step_index), depth + 1, path);
+                path.pop();
+                if aborted {
+                    return true;
+                }
+            }
+        }
+        false
+    }
 }
 
 pub fn flow(
-    _graph: &Graph,
-    _snapshot: SafeU64,
-    _params: &CodegraphFlowParams,
-    _observed: &Observed,
+    graph: &Graph,
+    snapshot: SafeU64,
+    params: &CodegraphFlowParams,
+    observed: &Observed,
 ) -> Result<CodegraphFlowResult, QueryError> {
-    todo!("CG3")
+    let depth = params.depth.map(|v| v.get()).unwrap_or(5);
+    if !(1..=12).contains(&depth) {
+        return Err(QueryError::InvalidParams(
+            "depth must be between 1 and 12".to_string(),
+        ));
+    }
+    let limit = params.limit.map(|v| v.get()).unwrap_or(120);
+    if !(1..=400).contains(&limit) {
+        return Err(QueryError::InvalidParams(
+            "limit must be between 1 and 400".to_string(),
+        ));
+    }
+    let entry = match resolve_target(graph, &params.entry)? {
+        Target::Symbol(node) => node,
+        Target::File(_) => {
+            return Err(QueryError::InvalidParams(
+                "entry must be a symbol id".to_string(),
+            ));
+        }
+    };
+    let goal = match &params.goal {
+        Some(text) => Some(resolve_target(graph, text)?),
+        None => None,
+    };
+    let entry_params: Vec<String> = graph.files[entry.file as usize]
+        .symbols
+        .get(entry.symbol.unwrap_or(0) as usize)
+        .map(|sym| {
+            sym.params
+                .iter()
+                .map(|p| match &p.type_text {
+                    Some(ty) => format!("{}: {}", p.name, ty),
+                    None => p.name.clone(),
+                })
+                .collect()
+        })
+        .unwrap_or_default();
+
+    let mut context = FlowContext {
+        graph,
+        params,
+        observed,
+        max_depth: depth as u32,
+        limit: limit as usize,
+        steps: Vec::new(),
+        truncated: false,
+    };
+    let mut path = vec![entry];
+    context.dfs(entry, None, 0, &mut path);
+    let mut steps = context.steps;
+    let truncated = context.truncated;
+
+    if let Some(goal) = goal
+        && !goal.contains(entry)
+    {
+        let mut keep = vec![false; steps.len()];
+        for i in (0..steps.len()).rev() {
+            let matches_goal =
+                graph_node_of_ref(graph, &steps[i].node).is_some_and(|node| goal.contains(node));
+            if matches_goal {
+                keep[i] = true;
+            }
+            if keep[i]
+                && let Some(parent) = steps[i].parent
+                && let Some(slot) = keep.get_mut(parent.get() as usize)
+            {
+                *slot = true;
+            }
+        }
+        let mut remap: Vec<Option<usize>> = vec![None; steps.len()];
+        let mut next = 0usize;
+        for (i, kept) in keep.iter().enumerate() {
+            if *kept {
+                remap[i] = Some(next);
+                next += 1;
+            }
+        }
+        let mut rebuilt = Vec::with_capacity(next);
+        for (i, step) in steps.into_iter().enumerate() {
+            let Some(new_index) = remap[i] else {
+                continue;
+            };
+            let parent = step
+                .parent
+                .and_then(|p| remap.get(p.get() as usize).copied().flatten());
+            rebuilt.push(GraphFlowStep {
+                index: s64(new_index as u64),
+                parent: parent.map(|p| s64(p as u64)),
+                ..step
+            });
+        }
+        steps = rebuilt;
+    }
+    Ok(CodegraphFlowResult {
+        snapshot,
+        entry: node_ref(graph, entry),
+        entry_params,
+        steps,
+        truncated,
+    })
 }
 
-/// The host replaces empty `targets` with the changed files it knows; an
-/// empty list here gives an empty result.
+fn graph_node_of_ref(graph: &Graph, node_ref: &GraphNodeRef) -> Option<Node> {
+    let fi = graph
+        .files
+        .binary_search_by(|f| f.path.as_str().cmp(node_ref.file.as_str()))
+        .ok()?;
+    match &node_ref.symbol_id {
+        Some(id) => graph.ids.get(id).copied(),
+        None => Some(Node {
+            file: fi as u32,
+            symbol: None,
+        }),
+    }
+}
+
 pub fn impact(
-    _graph: &Graph,
-    _snapshot: SafeU64,
-    _params: &CodegraphImpactParams,
+    graph: &Graph,
+    snapshot: SafeU64,
+    params: &CodegraphImpactParams,
 ) -> Result<CodegraphImpactResult, QueryError> {
-    todo!("CG3")
+    let depth = params.depth.map(|v| v.get()).unwrap_or(3);
+    if !(1..=6).contains(&depth) {
+        return Err(QueryError::InvalidParams(
+            "depth must be between 1 and 6".to_string(),
+        ));
+    }
+    let limit = params.limit.map(|v| v.get()).unwrap_or(200);
+    if !(1..=500).contains(&limit) {
+        return Err(QueryError::InvalidParams(
+            "limit must be between 1 and 500".to_string(),
+        ));
+    }
+    if params.targets.is_empty() {
+        return Ok(CodegraphImpactResult {
+            snapshot,
+            changed: Vec::new(),
+            items: Vec::new(),
+            total: s64(0),
+            truncated: false,
+        });
+    }
+    let mut targets = Vec::with_capacity(params.targets.len());
+    for text in &params.targets {
+        targets.push(resolve_target(graph, text)?);
+    }
+    let changed: Vec<GraphNodeRef> = targets
+        .iter()
+        .map(|target| match target {
+            Target::File(fi) => file_ref(graph, *fi),
+            Target::Symbol(node) => node_ref(graph, *node),
+        })
+        .collect();
+    let mut sources: Vec<Node> = Vec::new();
+    for target in &targets {
+        sources.extend(target.nodes(graph));
+    }
+    sources.sort();
+    sources.dedup();
+    let source_set: HashSet<Node> = sources.iter().copied().collect();
+
+    // Reverse BFS; first arrival gives the shortest proving chain.
+    let mut distance: HashMap<Node, u32> = HashMap::new();
+    let mut towards: HashMap<Node, (Node, u32)> = HashMap::new();
+    let mut queue: VecDeque<Node> = VecDeque::new();
+    for &source in &sources {
+        distance.insert(source, 0);
+        queue.push_back(source);
+    }
+    let mut order: Vec<Node> = Vec::new();
+    while let Some(current) = queue.pop_front() {
+        let d = distance[&current];
+        if d >= depth as u32 {
+            continue;
+        }
+        let Some(in_edges) = graph.incoming.get(&current) else {
+            continue;
+        };
+        for &ei in in_edges {
+            let edge = &graph.edges[ei as usize];
+            let caller = edge.from;
+            if source_set.contains(&caller) || distance.contains_key(&caller) {
+                continue;
+            }
+            distance.insert(caller, d + 1);
+            towards.insert(caller, (current, ei));
+            order.push(caller);
+            queue.push_back(caller);
+        }
+    }
+
+    let mut items: Vec<(u32, GraphImpactItem)> = Vec::with_capacity(order.len());
+    for (seq, node) in order.iter().enumerate() {
+        let d = distance[node];
+        let level = if d == 1 {
+            GraphImpactLevel::Direct
+        } else {
+            GraphImpactLevel::Indirect
+        };
+        let mut chain = vec![node_ref(graph, *node)];
+        let mut certain = true;
+        let mut current = *node;
+        while let Some(&(next, ei)) = towards.get(&current) {
+            if graph.edges[ei as usize].status != GraphEdgeStatus::Resolved {
+                certain = false;
+            }
+            chain.push(node_ref(graph, next));
+            current = next;
+        }
+        let is_test = node_is_test(graph, *node);
+        items.push((
+            seq as u32,
+            GraphImpactItem {
+                node: node_ref(graph, *node),
+                level,
+                is_test,
+                certain,
+                path: chain,
+            },
+        ));
+    }
+    items.sort_by_key(|(seq, item)| {
+        let level_rank = match item.level {
+            GraphImpactLevel::Changed => 0u8,
+            GraphImpactLevel::Direct => 1,
+            GraphImpactLevel::Indirect => 2,
+        };
+        (level_rank, item.is_test, *seq)
+    });
+    let total = items.len();
+    let items: Vec<GraphImpactItem> = items
+        .into_iter()
+        .take(limit as usize)
+        .map(|(_, item)| item)
+        .collect();
+    Ok(CodegraphImpactResult {
+        snapshot,
+        changed,
+        items,
+        total: s64(total as u64),
+        truncated: total > limit as usize,
+    })
+}
+
+fn node_is_test(graph: &Graph, node: Node) -> bool {
+    let facts = &graph.files[node.file as usize];
+    if graph.boundaries[node.file as usize] == GraphBoundary::Test {
+        return true;
+    }
+    node.symbol
+        .and_then(|si| facts.symbols.get(si as usize))
+        .is_some_and(|sym| sym.is_test)
 }

@@ -63,6 +63,37 @@ fn targets(graph: &Graph) -> BTreeMap<(u32, u32), Vec<&windagent_codegraph::grap
     out
 }
 
+/// One edge per line: caller, callee, kind, status, basis, call line.
+fn dump(graph: &Graph) -> String {
+    let name = |node: windagent_codegraph::graph::Node| {
+        let file = &graph.files[node.file as usize];
+        match node.symbol.map(|s| &file.symbols[s as usize]) {
+            None => file.path.clone(),
+            Some(s) => format!(
+                "{}#{}{}{}@{}",
+                file.path,
+                s.owner.as_deref().unwrap_or(""),
+                if s.owner.is_some() { "." } else { "" },
+                s.name,
+                s.start_line
+            ),
+        }
+    };
+    let mut out = String::new();
+    for edge in &graph.edges {
+        out.push_str(&format!(
+            "{}\t{}\t{:?}\t{:?}\t{:?}\t{}\n",
+            name(edge.from),
+            name(edge.to),
+            edge.kind,
+            edge.status,
+            edge.basis,
+            edge.line
+        ));
+    }
+    out
+}
+
 fn missed_kind(callee: &Callee) -> String {
     match callee {
         Callee::Bare => "Bare".into(),
@@ -113,6 +144,10 @@ fn syntax_edges_agree_with_the_type_checker() {
     let proven = build(files, Some(&semantic));
     for row in &proven.stats {
         println!("semantic {row:?}");
+    }
+
+    if let Ok(path) = std::env::var("CODEGRAPH_DUMP") {
+        std::fs::write(path, dump(&proven)).expect("dump");
     }
 
     let (by_syntax, by_type) = (targets(&syntax), targets(&proven));

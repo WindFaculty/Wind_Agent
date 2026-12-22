@@ -245,3 +245,90 @@ pub fn resolved_targets(graph: &Graph, from: Node, name: &str) -> Vec<(Node, Gra
         .map(|e| (e.to, e.basis))
         .collect()
 }
+
+use windagent_codegraph::query::Observed;
+use windagent_protocol::v3::*;
+
+pub fn ws() -> WorkspaceId {
+    WorkspaceId::new("ws")
+}
+
+pub fn sn(value: u64) -> SafeU64 {
+    SafeU64::saturating(value)
+}
+
+pub fn empty_observed() -> Observed {
+    Observed::new()
+}
+
+pub fn map_params(path: Option<&str>, include_tests: bool) -> CodegraphMapParams {
+    CodegraphMapParams {
+        workspace_id: ws(),
+        path: path.map(str::to_string),
+        include_tests,
+    }
+}
+
+pub fn search_params(query: &str, limit: Option<u64>) -> CodegraphSearchParams {
+    CodegraphSearchParams {
+        workspace_id: ws(),
+        query: query.to_string(),
+        limit: limit.map(sn),
+    }
+}
+
+pub fn inspect_params(target: &str) -> CodegraphInspectParams {
+    CodegraphInspectParams {
+        workspace_id: ws(),
+        target: target.to_string(),
+    }
+}
+
+pub fn neighbors_params(
+    target: &str,
+    direction: GraphDirection,
+    kinds: Vec<GraphEdgeKind>,
+    depth: Option<u64>,
+    limit: Option<u64>,
+    offset: Option<u64>,
+) -> CodegraphNeighborsParams {
+    CodegraphNeighborsParams {
+        workspace_id: ws(),
+        target: target.to_string(),
+        direction,
+        kinds,
+        depth: depth.map(sn),
+        limit: limit.map(sn),
+        offset: offset.map(sn),
+    }
+}
+
+pub fn flow_params(
+    entry: &str,
+    goal: Option<&str>,
+    depth: Option<u64>,
+    limit: Option<u64>,
+    include_external: bool,
+) -> CodegraphFlowParams {
+    CodegraphFlowParams {
+        workspace_id: ws(),
+        entry: entry.to_string(),
+        goal: goal.map(str::to_string),
+        depth: depth.map(sn),
+        limit: limit.map(sn),
+        include_external,
+    }
+}
+
+pub fn impact_params(
+    targets: &[&str],
+    depth: Option<u64>,
+    limit: Option<u64>,
+) -> CodegraphImpactParams {
+    CodegraphImpactParams {
+        workspace_id: ws(),
+        targets: targets.iter().map(|s| s.to_string()).collect(),
+        depth: depth.map(sn),
+        limit: limit.map(sn),
+    }
+}

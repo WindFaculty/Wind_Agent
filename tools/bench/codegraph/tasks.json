@@ -1,0 +1,325 @@
+[
+ {
+  "id": "cg01",
+  "kind": "callers",
+  "held_out": false,
+  "question": "Những hàm nào gọi trực tiếp `WorkspaceRegistry::profile` (crate workspace)? Không tính mã test (tệp trong `tests/`, tệp `*.test.*`, module `#[cfg(test)]`). Trả lời bằng danh sách hàm, mỗi hàm dạng `đường/dẫn/tệp#Owner.tên` (hàm tự do hoặc hàm TypeScript: `đường/dẫn/tệp#tên`).",
+  "answer": [
+   "crates/runtime-host/src/lsp/mod.rs#LspManager.discover",
+   "crates/runtime-host/src/lsp/mod.rs#LspManager.install",
+   "crates/workspace/src/changeset/recover.rs#WorkspaceRegistry.recover_all"
+  ]
+ },
+ {
+  "id": "cg02",
+  "kind": "callers",
+  "held_out": false,
+  "question": "Những hàm nào gọi trực tiếp `Workspace::acquire` (crate workspace, khóa ghi của workspace)? Không tính mã test (tệp trong `tests/`, tệp `*.test.*`, module `#[cfg(test)]`). Trả lời bằng danh sách hàm, mỗi hàm dạng `đường/dẫn/tệp#Owner.tên` (hàm tự do hoặc hàm TypeScript: `đường/dẫn/tệp#tên`).",
+  "answer": [
+   "crates/workspace/src/changeset/commit.rs#Workspace.commit",
+   "crates/workspace/src/changeset/commit.rs#Workspace.commit_with_hook",
+   "crates/workspace/src/changeset/recover.rs#recover_workspace_inner"
+  ]
+ },
+ {
+  "id": "cg03",
+  "kind": "callers",
+  "held_out": true,
+  "question": "Những hàm nào gọi trực tiếp `BrowserManager::snapshot`? Không tính mã test (tệp trong `tests/`, tệp `*.test.*`, module `#[cfg(test)]`). Trả lời bằng danh sách hàm, mỗi hàm dạng `đường/dẫn/tệp#Owner.tên` (hàm tự do hoặc hàm TypeScript: `đường/dẫn/tệp#tên`).",
+  "answer": [
+   "crates/agent/src/browser_agent.rs#run_browser_task",
+   "crates/agent/src/tools/browser.rs#BrowserSnapshot.execute",
+   "crates/agent/src/tools/browser.rs#BrowserTabs.execute",
+   "crates/agent/src/tools/browser.rs#finish_with_snapshot"
+  ]
+ },
+ {
+  "id": "cg04",
+  "kind": "callers",
+  "held_out": false,
+  "question": "Những hàm nào gọi trực tiếp `ApprovalError::invalid_params` (orchestration/approvals.rs)? Không tính mã test (tệp trong `tests/`, tệp `*.test.*`, module `#[cfg(test)]`). Trả lời bằng danh sách hàm, mỗi hàm dạng `đường/dẫn/tệp#Owner.tên` (hàm tự do hoặc hàm TypeScript: `đường/dẫn/tệp#tên`).",
+  "answer": [
+   "crates/runtime-host/src/orchestration/approvals.rs#coordinator_reply",
+   "crates/runtime-host/src/orchestration/approvals.rs#human_decide",
+   "crates/runtime-host/src/orchestration/approvals.rs#human_reply_rpc"
+  ]
+ },
+ {
+  "id": "cg05",
+  "kind": "callers",
+  "held_out": false,
+  "question": "Những hàm nào gọi trực tiếp `TriggerService::notify`? Không tính mã test (tệp trong `tests/`, tệp `*.test.*`, module `#[cfg(test)]`). Trả lời bằng danh sách hàm, mỗi hàm dạng `đường/dẫn/tệp#Owner.tên` (hàm tự do hoặc hàm TypeScript: `đường/dẫn/tệp#tên`).",
+  "answer": [
+   "crates/runtime-host/src/scheduler/trigger/mod.rs#TriggerService.reconfigure",
+   "crates/runtime-host/src/scheduler/trigger/mod.rs#remove",
+   "crates/runtime-host/src/scheduler/trigger/mod.rs#upsert"
+  ]
+ },
+ {
+  "id": "cg06",
+  "kind": "callers",
+  "held_out": false,
+  "question": "Những hàm nào gọi trực tiếp `ModelCatalog::bump_generation`? Không tính mã test (tệp trong `tests/`, tệp `*.test.*`, module `#[cfg(test)]`). Trả lời bằng danh sách hàm, mỗi hàm dạng `đường/dẫn/tệp#Owner.tên` (hàm tự do hoặc hàm TypeScript: `đường/dẫn/tệp#tên`).",
+  "answer": [
+   "crates/gateway/src/catalog.rs#ModelCatalog.merge_remote",
+   "crates/gateway/src/catalog.rs#ModelCatalog.remove_provider",
+   "crates/gateway/src/catalog.rs#ModelCatalog.replace_codex",
+   "crates/gateway/src/catalog.rs#ModelCatalog.upsert_model",
+   "crates/gateway/src/catalog.rs#ModelCatalog.upsert_provider_unchecked"
+  ]
+ },
+ {
+  "id": "cg07",
+  "kind": "callers",
+  "held_out": true,
+  "question": "Những hàm nào gọi trực tiếp `WorkerExecutor::set_phase`? Không tính mã test (tệp trong `tests/`, tệp `*.test.*`, module `#[cfg(test)]`). Trả lời bằng danh sách hàm, mỗi hàm dạng `đường/dẫn/tệp#Owner.tên` (hàm tự do hoặc hàm TypeScript: `đường/dẫn/tệp#tên`).",
+  "answer": [
+   "crates/runtime-host/src/orchestration/workers.rs#WorkerExecutor.finish",
+   "crates/runtime-host/src/orchestration/workers.rs#finish_stop",
+   "crates/runtime-host/src/orchestration/workers.rs#run_worker_inner",
+   "crates/runtime-host/src/orchestration/workers.rs#stop_tree_and_wait",
+   "crates/runtime-host/src/orchestration/workers/acp.rs#run_external_worker"
+  ]
+ },
+ {
+  "id": "cg08",
+  "kind": "callers",
+  "held_out": false,
+  "question": "Những hàm nào gọi trực tiếp `IndexReader::open` (crate store)? Không tính mã test (tệp trong `tests/`, tệp `*.test.*`, module `#[cfg(test)]`). Trả lời bằng danh sách hàm, mỗi hàm dạng `đường/dẫn/tệp#Owner.tên` (hàm tự do hoặc hàm TypeScript: `đường/dẫn/tệp#tên`).",
+  "answer": [
+   "crates/guest-runtime/src/main.rs#step_sqlite",
+   "crates/runtime-host/src/actors.rs#restore_changesets",
+   "crates/runtime-host/src/state.rs#HostState.collect_garbage",
+   "crates/runtime-host/src/state.rs#HostState.seed_rate_limits_from_index",
+   "crates/runtime-host/src/state.rs#IndexHandle.reader",
+   "crates/runtime-host/src/vm.rs#live_session_ids"
+  ]
+ },
+ {
+  "id": "cg09",
+  "kind": "flow",
+  "held_out": false,
+  "question": "Giao diện xóa một mục ghi nhớ bằng `deleteMemoryEntry` (memoryActions.ts). Hàm xử lý RPC nào ở runtime-host nhận yêu cầu, và hàm nào của crate agent thật sự xóa mục đó? Trả lời bằng danh sách hàm, mỗi hàm dạng `đường/dẫn/tệp#Owner.tên` (hàm tự do hoặc hàm TypeScript: `đường/dẫn/tệp#tên`).",
+  "answer": [
+   "crates/runtime-host/src/rpc/handlers/m3a.rs#memory_delete",
+   "crates/agent/src/memory.rs#delete_entry"
+  ]
+ },
+ {
+  "id": "cg10",
+  "kind": "flow",
+  "held_out": false,
+  "question": "Khi `applyCleanup` (worktreeActions.ts) chạy, hàm xử lý RPC nào nhận yêu cầu và hàm nào ngoài thư mục rpc làm việc dọn? Trả lời bằng danh sách hàm, mỗi hàm dạng `đường/dẫn/tệp#Owner.tên` (hàm tự do hoặc hàm TypeScript: `đường/dẫn/tệp#tên`).",
+  "answer": [
+   "crates/runtime-host/src/rpc/handlers/m3b.rs#worktree_cleanup_apply",
+   "crates/runtime-host/src/worktree_cleanup.rs#apply_cleanup"
+  ]
+ },
+ {
+  "id": "cg11",
+  "kind": "flow",
+  "held_out": true,
+  "question": "Trong VmScreen.tsx, hàm `cancel` dừng một lệnh đang chạy trong máy ảo. Hàm xử lý RPC nào nhận yêu cầu, và với máy ảo riêng của phiên thì method nào của `VmService` hủy lệnh? Trả lời bằng danh sách hàm, mỗi hàm dạng `đường/dẫn/tệp#Owner.tên` (hàm tự do hoặc hàm TypeScript: `đường/dẫn/tệp#tên`).",
+  "answer": [
+   "crates/runtime-host/src/rpc/handlers/vm_live.rs#exec_cancel",
+   "crates/runtime-host/src/vm.rs#VmService.cancel_exec"
+  ]
+ },
+ {
+  "id": "cg12",
+  "kind": "flow",
+  "held_out": false,
+  "question": "Đổi tên phiên từ lịch sử (`renameHistorySession`) đi qua hàm xử lý RPC nào và method nào của `Session` ghi tên mới? Trả lời bằng danh sách hàm, mỗi hàm dạng `đường/dẫn/tệp#Owner.tên` (hàm tự do hoặc hàm TypeScript: `đường/dẫn/tệp#tên`).",
+  "answer": [
+   "crates/runtime-host/src/rpc/handlers/session.rs#rename",
+   "crates/agent/src/session/mod.rs#Session.rename"
+  ]
+ },
+ {
+  "id": "cg13",
+  "kind": "flow",
+  "held_out": false,
+  "question": "Nút đăng nhập một MCP server gọi `loginMcpServer`. Hàm xử lý RPC nào nhận yêu cầu và method nào của `McpManager` bắt đầu đăng nhập? Trả lời bằng danh sách hàm, mỗi hàm dạng `đường/dẫn/tệp#Owner.tên` (hàm tự do hoặc hàm TypeScript: `đường/dẫn/tệp#tên`).",
+  "answer": [
+   "crates/runtime-host/src/rpc/handlers/m3a.rs#mcp_login",
+   "crates/runtime-host/src/mcp/mod.rs#McpManager.start_login"
+  ]
+ },
+ {
+  "id": "cg14",
+  "kind": "flow",
+  "held_out": false,
+  "question": "Hook `useVmConsole` lấy nội dung console máy ảo. Hàm xử lý RPC nào nhận yêu cầu, và hai method nào đọc console (một cho máy ảo dùng chung, một cho máy ảo riêng)? Trả lời bằng danh sách hàm, mỗi hàm dạng `đường/dẫn/tệp#Owner.tên` (hàm tự do hoặc hàm TypeScript: `đường/dẫn/tệp#tên`).",
+  "answer": [
+   "crates/runtime-host/src/rpc/handlers/vm_live.rs#console",
+   "crates/runtime-host/src/agent_vm.rs#AgentVmService.console_tail",
+   "crates/vm/src/manager.rs#VmManager.console_tail"
+  ]
+ },
+ {
+  "id": "cg15",
+  "kind": "flow",
+  "held_out": true,
+  "question": "`revokeWorkspaceWrite` thu hồi quyền ghi workspace. Hàm xử lý RPC nào nhận yêu cầu và hàm nào của crate platform thu hồi quyền? Trả lời bằng danh sách hàm, mỗi hàm dạng `đường/dẫn/tệp#Owner.tên` (hàm tự do hoặc hàm TypeScript: `đường/dẫn/tệp#tên`).",
+  "answer": [
+   "crates/runtime-host/src/rpc/handlers/workspace.rs#revoke_write",
+   "crates/platform/src/sandbox.rs#revoke_workspace_write"
+  ]
+ },
+ {
+  "id": "cg16",
+  "kind": "reverse_flow",
+  "held_out": false,
+  "question": "Những hàm nào trong apps/desktop/src gửi RPC `session/load`? Không tính test và mock. Lấy hàm bao ngoài có tên ở gần lời gọi nhất. Trả lời bằng danh sách hàm, mỗi hàm dạng `đường/dẫn/tệp#Owner.tên` (hàm tự do hoặc hàm TypeScript: `đường/dẫn/tệp#tên`).",
+  "answer": [
+   "apps/desktop/src/features/history/historyActions.ts#resolveInterruptedTurn",
+   "apps/desktop/src/features/manager/RunDetails.tsx#loadRunSession",
+   "apps/desktop/src/features/orchestration/orchestrationActions.ts#loadWorkerTokens",
+   "apps/desktop/src/state/runtime.ts#sessionLoader",
+   "apps/desktop/src/state/runtime.ts#historyLoader"
+  ]
+ },
+ {
+  "id": "cg17",
+  "kind": "reverse_flow",
+  "held_out": true,
+  "question": "Hàm xử lý `providers_test` ở runtime-host phục vụ những hàm giao diện nào? Không tính test và mock. Lấy hàm bao ngoài có tên ở gần lời gọi nhất. Trả lời bằng danh sách hàm, mỗi hàm dạng `đường/dẫn/tệp#Owner.tên` (hàm tự do hoặc hàm TypeScript: `đường/dẫn/tệp#tên`).",
+  "answer": [
+   "apps/desktop/src/features/models/ProviderDashboardPanel.tsx#refresh",
+   "apps/desktop/src/features/models/ProvidersPanel.tsx#testKey"
+  ]
+ },
+ {
+  "id": "cg18",
+  "kind": "chain",
+  "held_out": false,
+  "question": "Khi `SessionActor::close_session` đóng một phiên, method nào của `Session` đóng phần lưu trữ, và method nào của `BatchWriter` (crate store) được method đó gọi? Trả lời bằng danh sách hàm, mỗi hàm dạng `đường/dẫn/tệp#Owner.tên` (hàm tự do hoặc hàm TypeScript: `đường/dẫn/tệp#tên`).",
+  "answer": [
+   "crates/agent/src/session/mod.rs#Session.close_without_hook",
+   "crates/store/src/eventlog.rs#BatchWriter.close"
+  ]
+ },
+ {
+  "id": "cg19",
+  "kind": "chain",
+  "held_out": false,
+  "question": "`VmService::bind_guestd_session` lưu token guestd xuống đĩa. Hàm nào ghi token, và method nào của `SessionPaths` (crate vm) được hàm đó gọi để tạo thư mục? Trả lời bằng danh sách hàm, mỗi hàm dạng `đường/dẫn/tệp#Owner.tên` (hàm tự do hoặc hàm TypeScript: `đường/dẫn/tệp#tên`).",
+  "answer": [
+   "crates/runtime-host/src/vm.rs#write_guestd_token",
+   "crates/vm/src/paths.rs#SessionPaths.create_dirs"
+  ]
+ },
+ {
+  "id": "cg20",
+  "kind": "chain",
+  "held_out": true,
+  "question": "Khi người dùng lưu một skill qua hàm xử lý RPC `skills_upsert`, method nào của `SkillManager` ghi skill, và hàm nào của crate agent được method đó gọi để kiểm tra phần mô tả? Trả lời bằng danh sách hàm, mỗi hàm dạng `đường/dẫn/tệp#Owner.tên` (hàm tự do hoặc hàm TypeScript: `đường/dẫn/tệp#tên`).",
+  "answer": [
+   "crates/runtime-host/src/skills.rs#SkillManager.upsert_authored_with",
+   "crates/agent/src/skills.rs#validate_skill_description"
+  ]
+ },
+ {
+  "id": "cg21",
+  "kind": "chain",
+  "held_out": false,
+  "question": "Từ `HostState::ensure_session`, chỉ mục phiên được mở qua method nào của `IndexHandle`, và method đó gọi hàm nào của `IndexReader`? Trả lời bằng danh sách hàm, mỗi hàm dạng `đường/dẫn/tệp#Owner.tên` (hàm tự do hoặc hàm TypeScript: `đường/dẫn/tệp#tên`).",
+  "answer": [
+   "crates/runtime-host/src/state.rs#IndexHandle.reader",
+   "crates/store/src/index.rs#IndexReader.open"
+  ]
+ },
+ {
+  "id": "cg22",
+  "kind": "impact",
+  "held_out": false,
+  "question": "Nếu đổi chữ ký `job::spawn_in_job_piped` (crate platform, không phải bản `_stdin`), những tệp nào có lời gọi trực tiếp phải sửa, kể cả test? Không tính tệp khai báo hàm. Trả lời bằng danh sách đường dẫn tệp tính từ gốc repo.",
+  "answer": [
+   "crates/agent/src/exec.rs",
+   "crates/agent/src/external/mod.rs",
+   "crates/platform/tests/job.rs",
+   "crates/platform/tests/sandbox.rs",
+   "crates/runtime-host/src/skills.rs",
+   "crates/runtime-host/src/supervisor.rs"
+  ]
+ },
+ {
+  "id": "cg23",
+  "kind": "impact",
+  "held_out": true,
+  "question": "Nếu đổi chữ ký `SafetyJudge::new`, những tệp nào có lời gọi trực tiếp phải sửa, kể cả test và example? Trả lời bằng danh sách đường dẫn tệp tính từ gốc repo.",
+  "answer": [
+   "crates/gateway/src/safety/tests.rs",
+   "crates/runtime-host/examples/safety_eval.rs",
+   "crates/runtime-host/src/safety.rs"
+  ]
+ },
+ {
+  "id": "cg24",
+  "kind": "impact",
+  "held_out": false,
+  "question": "Những hàm test nào gọi trực tiếp `complete_worker_dispatch`? Trả lời bằng danh sách hàm, mỗi hàm dạng `đường/dẫn/tệp#Owner.tên` (hàm tự do hoặc hàm TypeScript: `đường/dẫn/tệp#tên`).",
+  "answer": [
+   "crates/runtime-host/src/orchestration/workers.rs#complete_worker_dispatch_sends_once_and_rejects_second_done",
+   "crates/runtime-host/src/orchestration/workers.rs#failed_completion_with_low_threshold_trips_breaker_and_escalates"
+  ]
+ },
+ {
+  "id": "cg25",
+  "kind": "impact",
+  "held_out": false,
+  "question": "Nếu đổi chữ ký `merge_worktree_changes`, những tệp nào có lời gọi trực tiếp phải sửa? Tính cả tệp khai báo nếu nó tự gọi. Trả lời bằng danh sách đường dẫn tệp tính từ gốc repo.",
+  "answer": [
+   "crates/runtime-host/src/orchestration/workers.rs",
+   "crates/runtime-host/src/scheduler/executor.rs",
+   "crates/runtime-host/src/subagents.rs"
+  ]
+ },
+ {
+  "id": "cg26",
+  "kind": "impact",
+  "held_out": true,
+  "question": "Đổi cách tính của `estimate_input_tokens` ảnh hưởng trực tiếp tới những hàm nào? Không tính mã test (tệp trong `tests/`, tệp `*.test.*`, module `#[cfg(test)]`). Trả lời bằng danh sách hàm, mỗi hàm dạng `đường/dẫn/tệp#Owner.tên` (hàm tự do hoặc hàm TypeScript: `đường/dẫn/tệp#tên`).",
+  "answer": [
+   "crates/gateway/src/scheduler/call.rs#Inner.call",
+   "crates/gateway/src/scheduler/candidates.rs#Inner.eligible_candidate",
+   "crates/gateway/src/scheduler/candidates.rs#auto_input_from_request"
+  ]
+ },
+ {
+  "id": "cg27",
+  "kind": "locate",
+  "held_out": false,
+  "question": "Hàm nào rút số issue từ tên nhánh Git (ví dụ `issue-123`)? Trả lời bằng danh sách hàm, mỗi hàm dạng `đường/dẫn/tệp#Owner.tên` (hàm tự do hoặc hàm TypeScript: `đường/dẫn/tệp#tên`).",
+  "answer": [
+   "crates/runtime-host/src/git/template.rs#linked_issue_from_branch"
+  ]
+ },
+ {
+  "id": "cg28",
+  "kind": "locate",
+  "held_out": true,
+  "question": "Hàm nào phát hiện Agent gọi tool lặp theo chu kỳ hai hoặc ba bước ở cuối lịch sử? Trả lời bằng danh sách hàm, mỗi hàm dạng `đường/dẫn/tệp#Owner.tên` (hàm tự do hoặc hàm TypeScript: `đường/dẫn/tệp#tên`).",
+  "answer": [
+   "crates/agent/src/repeat_guard.rs#RepeatGuard.detect_cycle"
+  ]
+ },
+ {
+  "id": "cg29",
+  "kind": "locate",
+  "held_out": false,
+  "question": "Hàm nào dừng cả cây dispatch: chuyển các worker phụ sang trạng thái đang dừng rồi hủy trước khi hủy dispatch cha? Trả lời bằng danh sách hàm, mỗi hàm dạng `đường/dẫn/tệp#Owner.tên` (hàm tự do hoặc hàm TypeScript: `đường/dẫn/tệp#tên`).",
+  "answer": [
+   "crates/runtime-host/src/orchestration/workers.rs#stop_tree_and_wait"
+  ]
+ },
+ {
+  "id": "cg30",
+  "kind": "locate",
+  "held_out": true,
+  "question": "Hàm nào từ chối đường dẫn có NTFS alternate data stream (dấu `:` sau phần ổ đĩa)? Trả lời bằng danh sách hàm, mỗi hàm dạng `đường/dẫn/tệp#Owner.tên` (hàm tự do hoặc hàm TypeScript: `đường/dẫn/tệp#tên`).",
+  "answer": [
+   "crates/workspace/src/paths.rs#check_alternate_data_stream"
+  ]
+ }
+]
