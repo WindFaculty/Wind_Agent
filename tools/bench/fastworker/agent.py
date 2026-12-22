@@ -144,7 +144,7 @@ def config_of(a, pins: dict) -> dict:
     if a.worker:
         script = [scripted_call([], worker_task(name, "")) for name in WORKER_KINDS]
         config["worker"] = {"kinds": WORKER_KINDS, "isolation": WORKER_ISOLATION, "approver": "harness",
-                            "worker_timeout_secs": a.timeout, "look_around": "off",
+                            "worker_timeout_secs": a.timeout, "look_around": "off", "orch_answer": ORCH_ANSWER,
                             "script_sha256": sha256(json.dumps([script, ANSWER_FILE_RULE]).encode()),
                             "proxy_sha256": sha256((HERE / "proxy.py").read_bytes())}
     config["digest"] = sha256(json.dumps(config, sort_keys=True).encode())[:16]
@@ -220,6 +220,10 @@ def solution_check_calls(out: Path) -> int:
                         continue
                     count += command.split(maxsplit=1)[:1] == ["solution_check"]
     return count
+
+
+# The reply to every question of a worker, the same for every task and pinned in the config.
+ORCH_ANSWER = "No more information is available. Decide yourself, finish the task and report with orch_done."
 
 
 def provider_fault(call: dict) -> bool:
@@ -340,6 +344,7 @@ class AgentRunner:
                     result.update(dispatch_state=windagent.get("dispatch_state"),
                                   solution_source=windagent.get("solution_source"),
                                   dispatch_error=windagent.get("dispatch_error"),
+                                  questions=windagent.get("questions", 0),
                                   non_worker_requests=sum(bool(c.get("sent")) and not c.get("worker") for c in calls),
                                   approvals=windagent.get("permissions_allowed", 0),
                                   resumed_turns=max(windagent.get("turns", 0) - 1, 0))
@@ -368,6 +373,7 @@ class AgentRunner:
                  "FWB_BASE": url, "FWB_TIMEOUT_SECS": str(self.a.timeout)}
         if self.a.worker:
             extra["FWB_WORKER"] = "1"
+            extra["FWB_ORCH_ANSWER"] = ORCH_ANSWER
         env = child_env(extra)
         proc = subprocess.Popen([str(self.binary), TEST, "--exact", "--ignored", "--nocapture"], cwd=tmp, env=env,
                                 stdout=subprocess.PIPE, stderr=subprocess.STDOUT, creationflags=0x08000000)

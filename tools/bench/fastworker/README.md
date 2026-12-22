@@ -85,3 +85,5 @@ Look around (tác vụ nền của host, mặc định bật) bị tắt trong b
 
 Phân loại ở chế độ worker (cố định trước khi đo, không xét đã có lời giải hay chưa): `infra` khi dispatch không completed và nhà cung cấp làm nó kết thúc (lời gọi cuối gặp 429, 5xx, mất kết nối, hoặc hết quota; khi hết giờ thì mọi lời gọi từ câu trả lời cuối đều như vậy). Hết giờ, trần lượt gọi, trần token, lời gọi bị host hủy là kết quả của model. Bài `infra` chạy lại từ đầu; `infra_runs` đếm số lần, `infra_calls` và `infra_recovered` đếm lời gọi mất và số lần gọi lại được.
 
+Worker hỏi bằng `orch_ask` được bộ đo trả lời qua `orch/message.reply` bằng một câu cố định cho mọi bài (ghi trong cấu hình, `orch_answer`); số câu hỏi ghi ở `questions`.
+

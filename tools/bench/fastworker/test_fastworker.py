@@ -312,6 +312,7 @@ class CodeWorker(BaseHTTPRequestHandler):
     "done": two different Bash commands (each again if it was stopped), then orch_done.
     "failed": writes the solution, then answers without orch_done.
     "stall": writes the solution, then never answers.
+    "ask": asks the coordinator and ends its turn; writes the solution once the answer is in.
     """
     seen: list = []
     mode = "done"
@@ -333,6 +334,15 @@ class CodeWorker(BaseHTTPRequestHandler):
             if "orch_done" not in calls and names:
                 call = ("run_command", {"command": self.COMMANDS[ran], "shell": "bash"}) if ran < 2 else (
                     "orch_done", {"outcome": "succeeded", "summary": "Đã viết solution.py. Đúng. Hết."})
+        elif self.mode == "ask":
+            answered = any(agent.ORCH_ANSWER in str(m.get("content"))
+                           for m in request["messages"] if m.get("role") == "user")
+            if names and "orch_ask" not in calls:
+                call = ("orch_ask", {"question": "Which interpreter?"})
+            elif names and answered and "write_file" not in calls:
+                call = ("write_file", {"path": "solution.py", "content": "print(1)\n"})
+            elif names and answered and "orch_done" not in calls:
+                call = ("orch_done", {"outcome": "succeeded", "summary": "Đã viết solution.py. Đúng. Hết."})
         elif "write_file" not in calls and names:
             call = ("write_file", {"path": "solution.py", "content": "print(1)\n"})
         elif self.mode == "stall":
@@ -401,6 +411,12 @@ class WorkerArm(unittest.TestCase):
         self.assertFalse(any("orch_plan" in names for names in CodeWorker.seen))
         # One Bash approval per dispatch of a code worker in a worktree.
         self.assertEqual(result["approvals"], 1, context)
+
+    @unittest.skipUnless(os.environ.get("FW_TEST_BINARY"), "FW_TEST_BINARY not set")
+    def test_a_worker_question_is_answered_and_the_worker_finishes(self):
+        result, context = self.run_code_worker("ask")
+        self.assertEqual((result["status"], result.get("dispatch_state")), ("done", "completed"), context)
+        self.assertEqual(result["questions"], 1, context)
 
     @unittest.skipUnless(os.environ.get("FW_TEST_BINARY"), "FW_TEST_BINARY not set")
     def test_solution_of_a_failed_worker_is_still_merged(self):

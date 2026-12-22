@@ -4,7 +4,7 @@
 //!
 //! Env: FWB_WS (workspace), FWB_PROMPT_FILE, FWB_OUT (output dir), FWB_BASE (base URL of the
 //! OpenAI-chat endpoint), FWB_TIMEOUT_SECS, FWB_WORKER (set: run the task through a real
-//! orchestration worker).
+//! orchestration worker), FWB_ORCH_ANSWER (worker mode: the reply to every worker question).
 //!
 //! Worker mode: the session is an Orchestrate coordinator whose turns the proxy scripts
 //! (`orch_plan`, then `orch_start` with a kind); the worker is the real one. Its approval
@@ -69,6 +69,8 @@ struct WorkerRun {
     session_id: String,
     allowed: u32,
     denied: Vec<Value>,
+    /// Questions the worker asked, each answered with the same text.
+    questions: u32,
 }
 
 /// Answers the worker's approvals with the allow list until its dispatch settles.
@@ -78,6 +80,8 @@ fn drive_worker(host: &mut HostProcess, coordinator: &str, deadline: Instant) ->
         ..WorkerRun::default()
     };
     let mut dispatch_id = None;
+    let mut answered = std::collections::HashSet::new();
+    let reply = std::env::var("FWB_ORCH_ANSWER").ok();
     let left = deadline.saturating_duration_since(Instant::now());
     host.wait_for_session_update(coordinator, left, |update| {
         update["type"] == "turn_completed"
@@ -111,6 +115,26 @@ fn drive_worker(host: &mut HostProcess, coordinator: &str, deadline: Instant) ->
                 run.allowed += 1;
             } else {
                 run.denied.push(entry["details"].clone());
+            }
+        }
+        // A real coordinator answers questions; the scripted one only says "ok".
+        if let Some(reply) = &reply {
+            let mail = host.request("orch/message.list", json!({ "run_id": run_id }));
+            for message in mail["result"]["messages"].as_array().into_iter().flatten() {
+                let Some(id) = message["id"].as_str() else {
+                    continue;
+                };
+                if message["kind"] != "question" || answered.contains(id) {
+                    continue;
+                }
+                let sent = host.request(
+                    "orch/message.reply",
+                    json!({ "message_id": id, "body": reply, "request_id": format!("bench-{id}") }),
+                );
+                if sent.get("error").is_none() {
+                    answered.insert(id.to_string());
+                    run.questions += 1;
+                }
             }
         }
         let detail = host.request("orch/run.get", json!({ "run_id": run_id }));
@@ -248,10 +272,12 @@ fn run_task(
     let mut dispatch_state = Value::Null;
     let mut solution_source = Value::Null;
     let mut dispatch_error = Value::Null;
+    let mut questions = 0u32;
     if worker {
         let run = drive_worker(&mut host, &session_id, deadline + HARNESS_MARGIN);
         dispatch_state = json!(run.state);
         dispatch_error = run.error;
+        questions = run.questions;
         // `completed` and `failed` are both the worker's own result; the rest is not.
         if matches!(
             run.state.as_str(),
@@ -325,6 +351,7 @@ fn run_task(
         "permissions_denied": denied,
         "dispatch_state": dispatch_state,
         "dispatch_error": dispatch_error,
+        "questions": questions,
         "turns": turns,
         "solution_source": solution_source,
     });
