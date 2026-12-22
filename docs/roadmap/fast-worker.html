@@ -344,7 +344,7 @@
             <p>Build Rust trong worktree dùng <code>CARGO_INCREMENTAL=0</code> và <code>CARGO_PROFILE_DEV_DEBUG=0</code> để giữ dung lượng ổ D.</p>
             <h3>Hai tool kiểm (FW2, FW3)</h3>
             <ul>
-              <li><code>solution_check</code>: chạy 1–4 lời giải trên ví dụ và đầu vào sinh từ seed, so với đáp án, bản vét cạn, bộ chấm riêng hoặc so với nhau; trả ca sai nhỏ nhất; đầu vào không có chuẩn được báo là chưa kiểm. Mỗi lần chạy là một <code>run_command</code> (cùng quyền và audit, Job Object 1 GiB). Tối đa 4 lần kiểm mỗi lượt, hoặc mỗi phiên worker.</li>
+              <li><code>solution_check</code> (từ FW8 là một lệnh trong <code>run_command</code> của worker viết mã, không còn là tool riêng): chạy 1–4 lời giải trên ví dụ và đầu vào sinh từ seed, so với đáp án, bản vét cạn, bộ chấm riêng hoặc so với nhau; trả ca sai nhỏ nhất; đầu vào không có chuẩn được báo là chưa kiểm. Mỗi lần chạy là một <code>run_command</code> (cùng quyền và audit, Job Object 1 GiB). Tối đa 4 lần kiểm mỗi lượt, hoặc mỗi phiên worker.</li>
               <li><code>text_check</code>: đếm các ràng buộc theo kiểu có sẵn trên bản nháp; kiểu không biết trả <code>UNSUPPORTED</code>. Tối đa 3 lần kiểm.</li>
               <li>Cả hai không nằm trong registry mặc định: host đăng ký theo loại worker. Skill khai <code>requires-tools</code> chỉ hiện khi phiên dùng được tool đó.</li>
               <li>Giới hạn: <code>solution_check</code> chưa hỗ trợ phiên máy ảo, cần Git Bash (chạy job_only sau khi được duyệt), không báo đỉnh bộ nhớ, và tạo thư mục tạm <code>.windagent/tmp/wa-check-*</code> (watcher bỏ qua) rồi xóa sau khi chạy.</li>
@@ -355,6 +355,13 @@
               <li>Câu "Order" của catalog skill chỉ nêu skill mà phiên có.</li>
               <li>Preamble worker: đường dẫn tương đối theo workspace; tệp nháp để ở <code>.windagent/tmp/</code>, không vào phần gộp worktree nên không cần xóa. Loại <code>code</code> được nhắc kiểm bằng <code>solution_check</code>.</li>
               <li>Thư duyệt yêu cầu gọi lại đúng lệnh và tham số cũ.</li>
+            </ul>
+            <h3>Sửa sau lần chạy thứ hai (FW8)</h3>
+            <ul>
+              <li>Mô tả tool ở phiên host không còn nói về máy ảo; <code>candidate_select</code> (chỉ chạy trong VM) không quảng bá ở host. Khi <code>python3</code> là stub Store, mô tả <code>run_command</code> nêu sẵn lệnh Python chạy được.</li>
+              <li>Sáu <code>run_command</code> liên tiếp chỉ in lại chữ trong chính lệnh hoặc output đã thấy thì nhắc một lần, tối đa hai lần mỗi lượt, không chặn.</li>
+              <li>Turn hỏng vì provider ghi lý do vào <code>last_error</code>. Stream bị cắt khi mới chỉ suy nghĩ không còn là "server error 0": worker được nhắc làm bước kế tiếp (tối đa 3 lần).</li>
+              <li><code>solution_check</code> thành lệnh: model đã quen <code>run_command</code> không chuyển sang tool mới. Chỉ nhận một lời gọi đơn; không có shell đọc dòng đó, từng lệnh chạy lời giải được xét quyền như <code>run_command</code>. Phần mô tả thêm khoảng 250 token, thay cho tool cũ khoảng 750 token. Chưa đo lại với model thật.</li>
             </ul>
           </section>
           <section id="do">

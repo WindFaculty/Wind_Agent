@@ -171,7 +171,7 @@ pub fn worker_preamble(input: &WorkerPreambleInput<'_>) -> String {
     }
     if input.kind == Some(WorkerKind::Code) {
         sections.push(
-            "Before you report an algorithm or input/output code as done, test it with solution_check (brute force plus random inputs) instead of writing your own compare script."
+            "Before you report an algorithm or input/output code as done, test it with a `solution_check ...` command in run_command (brute force plus random inputs; see the run_command description) instead of writing your own compare script."
                 .to_string(),
         );
     }
@@ -3631,14 +3631,8 @@ async fn run_worker_inner(
         );
         match complete_worker_dispatch(store, &request, &draft, threshold, now) {
             Ok(completion) => {
-                if let Some(reason) = &forced_failure {
-                    let _ = store.with_conn(|conn| {
-                        conn.execute(
-                            "UPDATE orch_workers SET last_error=?2 WHERE dispatch_id=?1",
-                            params![dispatch.id.as_str(), reason.as_str()],
-                        )?;
-                        Ok(())
-                    });
+                if !succeeded {
+                    record_worker_error(store, &dispatch.id, &summary);
                 }
                 notify_completion_messages(state, &completion.result);
             }
@@ -3740,15 +3734,7 @@ async fn run_worker_inner(
     );
     match complete_worker_dispatch(store, &request, &draft, threshold, now) {
         Ok(outcome) => {
-            if let Some(reason) = &forced_failure {
-                let _ = store.with_conn(|conn| {
-                    conn.execute(
-                        "UPDATE orch_workers SET last_error=?2 WHERE dispatch_id=?1",
-                        params![dispatch.id.as_str(), reason.as_str()],
-                    )?;
-                    Ok(())
-                });
-            }
+            record_worker_error(store, &dispatch.id, &summary);
             notify_completion_messages(state, &outcome.result);
         }
         Err(error) => {
@@ -3767,6 +3753,18 @@ async fn run_worker_inner(
     cleanup.finalized = true;
     finish_worker(state, executor, actor, Some(&session_id)).await;
     Ok(())
+}
+
+/// Ghi lý do hỏng vào `last_error` của worker: lỗi provider làm turn hỏng
+/// cũng phải thấy được, không chỉ timeout hay trần lượt/token.
+fn record_worker_error(store: &SchedulerStore, dispatch_id: &OrchDispatchId, reason: &str) {
+    let _ = store.with_conn(|conn| {
+        conn.execute(
+            "UPDATE orch_workers SET last_error=?2 WHERE dispatch_id=?1",
+            params![dispatch_id.as_str(), reason],
+        )?;
+        Ok(())
+    });
 }
 
 /// `effort` của dispatch (low/medium/high) thành giá trị gửi cho model.

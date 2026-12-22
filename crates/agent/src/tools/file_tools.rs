@@ -57,6 +57,23 @@ pub struct ReadFileParams {
 pub struct ReadFile;
 
 impl Tool for ReadFile {
+    fn description_in(&self, profile: crate::tools::ToolProfile, vm: bool) -> String {
+        let full = &self.manifest_for(profile).description;
+        if vm {
+            return full.clone();
+        }
+        crate::tools::host_description(
+            full,
+            &[
+                (" and costs no VM round-trip", ""),
+                (
+                    " In a VM session, absolute paths under /tmp (outside /tmp/work) or /var/tmp are scratch files inside the VM, never part of the change; use them for probes and reproduction scripts.",
+                    "",
+                ),
+            ],
+        )
+    }
+
     fn manifest(&self) -> &ToolManifest {
         static MANIFEST: std::sync::OnceLock<ToolManifest> = std::sync::OnceLock::new();
         MANIFEST.get_or_init(|| ToolManifest {
@@ -1155,6 +1172,17 @@ pub struct GrepParams {
 pub struct GrepTool;
 
 impl Tool for GrepTool {
+    fn description_in(&self, profile: crate::tools::ToolProfile, vm: bool) -> String {
+        let full = &self.manifest_for(profile).description;
+        if vm {
+            return full.clone();
+        }
+        crate::tools::host_description(
+            full,
+            &[(", so in a VM session prefer it over shell `grep`/`rg`", "")],
+        )
+    }
+
     fn actions(&self, args: &Value, ctx: &ToolContext) -> Result<Vec<Action>, String> {
         let params: GrepParams = serde_json::from_value(args.clone()).map_err(|e| e.to_string())?;
         let path = params.path.unwrap_or_else(|| ".".to_string());

@@ -1322,3 +1322,13 @@ fn f10_5_shared_workspace_lock_serializes_shared_workers_and_gates_background_ru
     assert!(mock_bg.requests().is_empty());
     let _ = host.shutdown_with_timeout(Duration::from_secs(10));
 }
+
+#[test]
+fn provider_failure_is_recorded_in_the_worker_last_error() {
+    run_cap_case(
+        |_| {},
+        vec![MockStep::Error("server_error".to_string()); 40],
+        "Provider trả lỗi",
+        true,
+    );
+}

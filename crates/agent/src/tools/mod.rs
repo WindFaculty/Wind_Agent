@@ -194,7 +194,7 @@ impl ToolProfile {
 
 /// Công cụ không nằm trong registry mặc định: host đăng ký theo loại việc,
 /// khi đã đăng ký thì hồ sơ `Autonomous` cũng cho dùng.
-pub const OPT_IN_TOOL_NAMES: &[&str] = &["solution_check", "text_check"];
+pub const OPT_IN_TOOL_NAMES: &[&str] = &["text_check"];
 
 /// Công cụ chỉ có nghĩa trong phiên Autonomous (kết thúc bằng `submit`,
 /// ghi chú ghim, chọn ứng viên, bản đồ repo): phiên tương tác không quảng bá chúng.
@@ -509,6 +509,19 @@ pub trait Tool: Send + Sync {
         self.manifest()
     }
 
+    /// Mô tả quảng bá cho model. `vm` là phiên chạy lệnh trong máy ảo; phiên
+    /// host không được thấy đoạn nói về VM (model sẽ đi tìm `/tmp/work`).
+    /// Chỉ phụ thuộc loại phiên nên ổn định suốt phiên (không phá cache).
+    fn description_in(&self, profile: ToolProfile, _vm: bool) -> String {
+        self.manifest_for(profile).description.clone()
+    }
+
+    /// Lệnh nội bộ mà tool này nhận thay cho một tool riêng; skill
+    /// `requires-tools` coi nó như có tool đó.
+    fn provides(&self, _name: &str) -> bool {
+        false
+    }
+
     /// Policy actions for this call. The default is `Other` (auto-allow).
     fn actions(&self, _args: &Value, _ctx: &ToolContext) -> Result<Vec<Action>, String> {
         Ok(vec![Action::Other])
@@ -768,10 +781,10 @@ impl ToolRegistry {
         self.register(Arc::new(desktop::DesktopAct(service)));
     }
 
-    /// `solution_check` (FW2): không thuộc [`Self::m1`]; host đăng ký theo
-    /// loại worker viết mã.
+    /// Lệnh `solution_check` (FW2) trong `run_command`: không thuộc
+    /// [`Self::m1`]; host đăng ký theo loại worker viết mã.
     pub fn register_solution_check(&mut self) {
-        self.register(Arc::new(solution_check::SolutionCheck));
+        self.register(Arc::new(solution_check::RunCommandWithCheck));
     }
 
     /// `text_check` (FW3): không thuộc [`Self::m1`]; host đăng ký theo loại
@@ -831,9 +844,15 @@ impl ToolRegistry {
         }
     }
 
-    /// Như [`Self::specs`] nhưng với hồ sơ cho trước.
+    /// Như [`Self::specs`] nhưng với hồ sơ cho trước (phiên host).
     #[must_use]
     pub fn specs_for(&self, profile: ToolProfile) -> Vec<ToolSpec> {
+        self.specs_in(profile, false)
+    }
+
+    /// Như [`Self::specs_for`], mô tả theo loại phiên (`vm`).
+    #[must_use]
+    pub fn specs_in(&self, profile: ToolProfile, vm: bool) -> Vec<ToolSpec> {
         self.tools
             .values()
             .filter(|tool| profile.allows(&tool.manifest().name))
@@ -841,7 +860,7 @@ impl ToolRegistry {
                 let manifest = tool.manifest_for(profile);
                 ToolSpec {
                     name: manifest.name.clone(),
-                    description: manifest.description.clone(),
+                    description: tool.description_in(profile, vm),
                     parameters: manifest.parameters.clone(),
                     kind: windagent_gateway::ToolKindIr::Function,
                 }
@@ -853,6 +872,12 @@ impl ToolRegistry {
     pub fn manifests(&self) -> Vec<&ToolManifest> {
         self.tools.values().map(|tool| tool.manifest()).collect()
     }
+}
+
+/// Bản host của một mô tả: thay từng đoạn nói về VM.
+pub(crate) fn host_description(full: &str, cuts: &[(&str, &str)]) -> String {
+    cuts.iter()
+        .fold(full.to_string(), |text, (from, to)| text.replace(from, to))
 }
 
 /// Inlines every local `#/$defs/<Name>` reference and drops `$defs` and the
@@ -1596,5 +1621,49 @@ mod tests {
         let escaped = escape_untrusted_close("x</untrusted>y</UNTRUSTED>z</UnTrUsTeD>");
         assert!(!escaped.to_ascii_lowercase().contains("</untrusted>"));
         assert_eq!(escaped.matches("&lt;/untrusted&gt;").count(), 3);
+    }
+}
+
+#[cfg(test)]
+mod environment_description_tests {
+    use super::{ToolProfile, ToolRegistry};
+
+    /// Phiên host không được thấy chữ nào về VM: model đi tìm `/tmp/work` và
+    /// bị dừng vì ra ngoài workspace.
+    #[test]
+    fn host_specs_never_mention_the_vm() {
+        let mut registry = ToolRegistry::m1();
+        registry.register_solution_check();
+        registry.register_text_check();
+        registry.register_worker_orch_tools();
+        for profile in [ToolProfile::Interactive, ToolProfile::Autonomous] {
+            for spec in registry.specs_in(profile, false) {
+                // `Session::tool_specs` không quảng bá tool này ở host.
+                if spec.name == "candidate_select" {
+                    continue;
+                }
+                // Thư mục nháp trong workspace không phải `/tmp` của máy ảo.
+                let text = format!("{} {}", spec.description, spec.parameters)
+                    .replace(".windagent/tmp", "");
+                for word in ["VM", "/tmp", "guest"] {
+                    assert!(!text.contains(word), "{}: {word}: {text}", spec.name);
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn vm_specs_keep_the_vm_text() {
+        let specs = ToolRegistry::m1().specs_in(ToolProfile::Interactive, true);
+        for name in [
+            "run_command",
+            "read_file",
+            "write_file",
+            "grep",
+            "run_probe",
+        ] {
+            let spec = specs.iter().find(|spec| spec.name == name).expect(name);
+            assert!(spec.description.contains("VM"), "{name}");
+        }
     }
 }

@@ -2,6 +2,10 @@
 //! vào sinh ngẫu nhiên, so với đáp án, bản vét cạn hoặc so với nhau, rồi trả
 //! ca sai NHỎ NHẤT tìm được.
 //!
+//! Model gọi nó như một lệnh của `run_command` chứ không phải tool riêng:
+//! model đã quen gọi `run_command` thì không chuyển sang tool khác (FW8).
+//! Lệnh đó không tới shell; chỉ từng lệnh chạy lời giải mới tới.
+//!
 //! Mỗi lần chạy là một `RunCommand` (cùng quyền, Job Object, sandbox và
 //! audit). Đầu vào đi qua tệp tên cố định trong thư mục tạm của lần gọi nên
 //! chuỗi lệnh khai ở `actions()` trùng từng ký tự với chuỗi được chạy. Phiên
@@ -14,17 +18,19 @@ use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
 use futures_util::future::BoxFuture;
-use schemars::JsonSchema;
 use serde::Deserialize;
 use serde_json::{Value, json};
-use windagent_protocol::v3::ToolKind;
 
 use crate::session::item::Item;
 use crate::tools::exec_tool::{RunCommand, python_stub_hint};
 use crate::tools::output::head_tail;
-use crate::tools::{DefaultPolicy, Tool, ToolContext, ToolManifest, ToolOutcome, params_schema};
+use crate::tools::{
+    FileActionKind, Tool, ToolContext, ToolManifest, ToolOutcome, ToolProfile, file_action,
+};
 
-pub const TOOL_NAME: &str = "solution_check";
+/// Từ đầu lệnh mà `run_command` chuyển cho phần kiểm.
+pub const COMMAND_WORD: &str = "solution_check";
+const RUN_COMMAND: &str = "run_command";
 /// Số lần kiểm tối đa cho một lượt người dùng (hoặc một phiên worker).
 pub const MAX_CHECKS: usize = 4;
 /// Trần bộ nhớ Job Object cho mỗi lần chạy của tool này.
@@ -45,17 +51,16 @@ const MAX_CRASHES: usize = 3;
 const REPORT_LIMIT: usize = 4_300;
 const SECTION_LIMIT: usize = 900;
 
-#[derive(Debug, Clone, Deserialize, JsonSchema)]
+#[derive(Debug, Clone, Deserialize)]
 #[serde(deny_unknown_fields)]
-pub struct Example {
-    pub input: String,
-    #[serde(default)]
-    pub expected: Option<String>,
+struct Example {
+    input: String,
+    #[serde(default, alias = "output")]
+    expected: Option<String>,
 }
 
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Deserialize, JsonSchema)]
-#[serde(rename_all = "snake_case")]
-pub enum Compare {
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+enum Compare {
     /// Ignore trailing whitespace.
     #[default]
     Lines,
@@ -65,36 +70,155 @@ pub enum Compare {
     Float,
 }
 
-#[derive(Debug, Deserialize, JsonSchema)]
-#[serde(deny_unknown_fields)]
-pub struct SolutionCheckParams {
-    /// Solution files in the workspace (1-4).
-    pub candidates: Vec<String>,
-    /// Command template with `{file}`, e.g. `python {file}`.
-    pub run: String,
-    #[serde(default)]
-    pub examples: Vec<Example>,
-    /// File that reads a seed from stdin and prints one input.
-    #[serde(default)]
-    pub generator: Option<String>,
-    /// Obviously correct solution used as the reference.
-    #[serde(default)]
-    pub brute: Option<String>,
-    /// Accepts JSON {input, output, expected} on stdin; exit 0 = correct,
-    /// 1 = wrong. For tasks with several valid answers.
-    #[serde(default)]
-    pub checker: Option<String>,
-    /// Random inputs to try (default 30, max 100).
-    #[serde(default)]
-    pub seeds: Option<u64>,
-    /// Per run, seconds (default 5, max 30).
-    #[serde(default)]
-    pub time_limit_s: Option<u64>,
-    /// Whole call, seconds (default 120, max 600).
-    #[serde(default)]
-    pub total_timeout_s: Option<u64>,
-    #[serde(default)]
-    pub compare: Compare,
+#[derive(Debug, Default, PartialEq)]
+struct Flags {
+    candidates: Vec<String>,
+    run: String,
+    examples_file: Option<String>,
+    generator: Option<String>,
+    brute: Option<String>,
+    checker: Option<String>,
+    seeds: Option<u64>,
+    time_limit_s: Option<u64>,
+    total_timeout_s: Option<u64>,
+    compare: Compare,
+}
+
+struct Params {
+    flags: Flags,
+    examples: Vec<Example>,
+}
+
+const EXAMPLE_CALL: &str = "solution_check --run \"python {file}\" --brute .windagent/tmp/brute.py --gen .windagent/tmp/gen.py solution.py";
+
+/// Lỗi một dòng kèm một lời gọi đúng.
+fn usage(problem: &str) -> String {
+    format!("solution_check: {problem}. Example: {EXAMPLE_CALL}")
+}
+
+/// Tách một lời gọi đơn thành các từ. Ký tự điều khiển shell ngoài dấu nháy
+/// làm cả lệnh bị từ chối: không có shell nào đọc dòng này.
+fn words(command: &str) -> Result<Vec<String>, String> {
+    let mut words = Vec::new();
+    let mut word: Option<String> = None;
+    let mut quote = None;
+    let mut chars = command.trim().chars().peekable();
+    while let Some(character) = chars.next() {
+        match (quote, character) {
+            (Some(open), _) if character == open => quote = None,
+            (Some('"'), '\\') if matches!(chars.peek(), Some('"' | '\\')) => {
+                word.get_or_insert_default().extend(chars.next());
+            }
+            (Some(_), _) => word.get_or_insert_default().push(character),
+            (None, '\'' | '"') => {
+                quote = Some(character);
+                word.get_or_insert_default();
+            }
+            (None, ';' | '|' | '&' | '>' | '<' | '$' | '`' | '\n' | '\r') => {
+                return Err(usage(
+                    "it must be the whole command, without ; | & > < $ ` or new lines",
+                ));
+            }
+            (None, _) if character.is_whitespace() => words.extend(word.take()),
+            (None, _) => word.get_or_insert_default().push(character),
+        }
+    }
+    if quote.is_some() {
+        return Err(usage("unclosed quote"));
+    }
+    words.extend(word);
+    Ok(words)
+}
+
+/// `None` khi `command` không bắt đầu bằng từ `solution_check`.
+fn parse_command(command: &str) -> Option<Result<Flags, String>> {
+    let rest = command.trim_start().strip_prefix(COMMAND_WORD)?;
+    if rest.starts_with(|next: char| !next.is_whitespace() && !";|&<>".contains(next)) {
+        return None;
+    }
+    Some(parse_flags(rest))
+}
+
+fn parse_flags(rest: &str) -> Result<Flags, String> {
+    let mut flags = Flags::default();
+    let mut words = words(rest)?.into_iter();
+    while let Some(word) = words.next() {
+        if !word.starts_with('-') {
+            flags.candidates.push(word);
+            continue;
+        }
+        let (name, inline) = match word.split_once('=') {
+            Some((name, value)) => (name.to_string(), Some(value.to_string())),
+            None => (word, None),
+        };
+        const NAMES: &[&str] = &[
+            "--run",
+            "--brute",
+            "--gen",
+            "--examples",
+            "--checker",
+            "--compare",
+            "--seeds",
+            "--time-limit",
+        ];
+        if !NAMES.contains(&name.as_str()) {
+            return Err(usage(&format!("unknown flag {name}")));
+        }
+        let Some(value) = inline.or_else(|| words.next()) else {
+            return Err(usage(&format!("{name} needs a value")));
+        };
+        let number = || {
+            value
+                .parse::<u64>()
+                .map_err(|_| usage(&format!("{name} needs a whole number")))
+        };
+        match name.as_str() {
+            "--seeds" => flags.seeds = Some(number()?),
+            "--time-limit" => flags.time_limit_s = Some(number()?),
+            "--compare" => {
+                flags.compare = match value.as_str() {
+                    "lines" => Compare::Lines,
+                    "tokens" => Compare::Tokens,
+                    "float" => Compare::Float,
+                    _ => return Err(usage("--compare is lines, tokens or float")),
+                }
+            }
+            "--run" => flags.run = value,
+            "--brute" => flags.brute = Some(value),
+            "--gen" => flags.generator = Some(value),
+            "--examples" => flags.examples_file = Some(value),
+            _ => flags.checker = Some(value),
+        }
+    }
+    if flags.run.is_empty() {
+        return Err(usage("--run is missing"));
+    }
+    Ok(flags)
+}
+
+/// Đọc `--examples` qua cùng cổng đường dẫn và tệp bí mật như `read_file`.
+/// Lỗi không lặp lại nội dung tệp.
+fn params(ctx: &ToolContext, mut flags: Flags, timeout_s: Option<u64>) -> Result<Params, String> {
+    flags.total_timeout_s = timeout_s;
+    let examples = match &flags.examples_file {
+        None => Vec::new(),
+        Some(raw) => {
+            let path = workspace_file(ctx, raw)?;
+            let resolved = ctx.resolve(&path).map_err(|error| error.to_string())?;
+            let limit = (MAX_EXAMPLES * MAX_INPUT_BYTES * 2) as u64;
+            std::fs::metadata(&resolved.absolute)
+                .ok()
+                .filter(|meta| meta.len() <= limit)
+                .and_then(|_| std::fs::read(&resolved.absolute).ok())
+                .and_then(|bytes| serde_json::from_slice(&bytes).ok())
+                .ok_or_else(|| {
+                    usage(&format!(
+                        "{path} must be a JSON list of {{\"input\", \"expected\"}}"
+                    ))
+                })?
+        }
+    };
+    Ok(Params { flags, examples })
 }
 
 /// Số lần kiểm đã chạy thật của `tool` trong phạm vi hiện tại, đọc từ lịch sử
@@ -118,7 +242,9 @@ pub(crate) fn checks_done(ctx: &ToolContext, tool: &str) -> usize {
                 // các bước, và lần đang chạy chưa có kết quả trong lịch sử.
                 name == tool
                     && (whole_session || *turn_id == ctx.turn_id)
-                    && text.contains("[check ")
+                    // Báo cáo kiểm bắt đầu bằng dấu này; output lệnh thường
+                    // bắt đầu bằng `exit code:`.
+                    && crate::loop_::strip_untrusted(text).starts_with("[check ")
             }
             _ => false,
         })
@@ -194,7 +320,7 @@ struct Plan {
     seeds: u64,
 }
 
-fn plan(ctx: &ToolContext, params: &SolutionCheckParams) -> Result<Plan, String> {
+fn supported(ctx: &ToolContext) -> Result<(), String> {
     if ctx.vm.is_some() {
         return Err(
             "solution_check is not supported in a VM session yet; test with run_command."
@@ -204,54 +330,55 @@ fn plan(ctx: &ToolContext, params: &SolutionCheckParams) -> Result<Plan, String>
     if !ctx.session.is_guest_mode() && crate::exec::default_shell() != crate::exec::Shell::Bash {
         return Err("solution_check needs Git Bash, which was not found.".to_string());
     }
-    if params.candidates.is_empty() || params.candidates.len() > MAX_CANDIDATES {
-        return Err(format!("Give 1 to {MAX_CANDIDATES} candidates."));
+    Ok(())
+}
+
+fn plan(ctx: &ToolContext, params: &Params) -> Result<Plan, String> {
+    let Params { flags, examples } = params;
+    if flags.candidates.is_empty() || flags.candidates.len() > MAX_CANDIDATES {
+        return Err(usage(&format!("give 1 to {MAX_CANDIDATES} solution files")));
     }
-    if !params.run.contains("{file}") {
-        return Err("`run` must contain {file}.".to_string());
+    if !flags.run.contains("{file}") {
+        return Err(usage("--run must contain {file}"));
     }
-    if params.examples.len() > MAX_EXAMPLES {
+    if examples.len() > MAX_EXAMPLES {
         return Err(format!("Give at most {MAX_EXAMPLES} examples."));
     }
-    if params
-        .examples
-        .iter()
-        .any(|e| e.input.len() > MAX_INPUT_BYTES)
-    {
+    if examples.iter().any(|e| e.input.len() > MAX_INPUT_BYTES) {
         return Err("An example input is larger than 64 KiB.".to_string());
     }
-    if params.examples.is_empty() && params.generator.is_none() {
-        return Err("Give `examples` or a `generator`.".to_string());
+    if examples.is_empty() && flags.generator.is_none() {
+        return Err(usage("give --examples or --gen"));
     }
     let dir = scratch_name(ctx);
     let program = |raw: &str| -> Result<Program, String> {
         let file = workspace_file(ctx, raw)?;
         Ok(Program {
-            command: command_for(params.run.trim(), &file, &dir),
+            command: command_for(flags.run.trim(), &file, &dir),
             name: file,
         })
     };
     let optional = |raw: &Option<String>| raw.as_deref().map(program).transpose();
     Ok(Plan {
-        candidates: params
+        candidates: flags
             .candidates
             .iter()
             .map(|raw| program(raw))
             .collect::<Result<_, _>>()?,
-        generator: optional(&params.generator)?,
-        brute: optional(&params.brute)?,
-        checker: optional(&params.checker)?,
-        time_limit_s: params
+        generator: optional(&flags.generator)?,
+        brute: optional(&flags.brute)?,
+        checker: optional(&flags.checker)?,
+        time_limit_s: flags
             .time_limit_s
             .unwrap_or(DEFAULT_TIME_LIMIT_S)
             .clamp(1, MAX_TIME_LIMIT_S),
         total: Duration::from_secs(
-            params
+            flags
                 .total_timeout_s
                 .unwrap_or(DEFAULT_TOTAL_S)
                 .clamp(1, MAX_TOTAL_S),
         ),
-        seeds: params.seeds.unwrap_or(DEFAULT_SEEDS).min(MAX_SEEDS),
+        seeds: flags.seeds.unwrap_or(DEFAULT_SEEDS).min(MAX_SEEDS),
         dir,
     })
 }
@@ -615,18 +742,47 @@ fn render(plan: &Plan, tally: &Tally, tried: (usize, u64), note: Option<String>)
     (head_tail(&out, REPORT_LIMIT), !failed)
 }
 
-pub struct SolutionCheck;
+/// Đoạn thêm vào mô tả `run_command` của worker viết mã.
+const DESCRIPTION: &str = " To test code that reads stdin and writes stdout (do this before reporting an algorithm done, instead of writing your own compare script), make the whole command one solution_check call; the host runs it, not a shell. Copy and adapt: `solution_check --run \"python {file}\" --brute .windagent/tmp/brute.py --gen .windagent/tmp/gen.py solution.py`. --gen reads a seed from stdin and prints one input; --brute is an obviously correct solution. Also --examples ex.json (list of {\"input\",\"expected\"}), --checker f, --compare lines|tokens|float, --seeds N, --time-limit S. It returns the smallest failing input, the slowest run and runtime errors; agreement alone is not proof. At most 4 checks per task; no pipes, redirects or cd around it.";
 
-impl Tool for SolutionCheck {
+/// `run_command` của worker viết mã: thêm lệnh `solution_check`.
+pub struct RunCommandWithCheck;
+
+fn command_of(args: &Value) -> Option<Result<Flags, String>> {
+    parse_command(args.get("command")?.as_str()?)
+}
+
+/// `cwd` khác gốc workspace thì đường dẫn lời giải sẽ bị hiểu khác.
+fn root_cwd(args: &Value) -> Result<(), String> {
+    match args.get("cwd").and_then(Value::as_str) {
+        None | Some("" | ".") => Ok(()),
+        Some(_) => Err(usage(
+            "leave cwd unset; paths are relative to the workspace",
+        )),
+    }
+}
+
+impl Tool for RunCommandWithCheck {
     fn manifest(&self) -> &ToolManifest {
         static MANIFEST: std::sync::OnceLock<ToolManifest> = std::sync::OnceLock::new();
-        MANIFEST.get_or_init(|| ToolManifest {
-            name: TOOL_NAME.to_string(),
-            description: "Use this to test any algorithm or input/output code you write, before reporting it done, instead of writing your own compare script. Runs stdin/stdout solutions on example and random inputs against expected outputs, a brute force, or each other, and returns the smallest failing input, the slowest run and runtime errors. Agreement alone is not proof. Each run goes through run_command's permissions (Git Bash, 1 GiB); not available in VM sessions. At most 4 calls per task.".to_string(),
-            parameters: params_schema::<SolutionCheckParams>(),
-            kind: ToolKind::Exec,
-            default_policy: DefaultPolicy::Auto,
+        MANIFEST.get_or_init(|| {
+            let mut manifest = RunCommand.manifest().clone();
+            manifest.description.push_str(DESCRIPTION);
+            manifest
         })
+    }
+
+    fn description_in(&self, profile: ToolProfile, vm: bool) -> String {
+        let mut text = RunCommand.description_in(profile, vm);
+        // Máy ảo chưa hỗ trợ nên không quảng bá.
+        if !vm {
+            text.push_str(DESCRIPTION);
+        }
+        text
+    }
+
+    fn provides(&self, name: &str) -> bool {
+        name == COMMAND_WORD
     }
 
     fn actions(
@@ -634,10 +790,32 @@ impl Tool for SolutionCheck {
         args: &Value,
         ctx: &ToolContext,
     ) -> Result<Vec<windagent_policy::Action>, String> {
-        let params: SolutionCheckParams =
-            serde_json::from_value(args.clone()).map_err(|e| e.to_string())?;
-        let plan = plan(ctx, &params)?;
+        let Some(flags) = command_of(args) else {
+            return RunCommand.actions(args, ctx);
+        };
+        let flags = flags?;
+        supported(ctx)?;
+        root_cwd(args)?;
         let mut actions = Vec::new();
+        if let Some(path) = &flags.examples_file {
+            actions.push(file_action(&ctx.workspace, path, FileActionKind::Read)?);
+        }
+        // Tệp bí mật chỉ đọc được sau khi duyệt, nên ở đây chưa mở ví dụ: các
+        // lệnh chạy không phụ thuộc nội dung của nó.
+        let has_examples = flags.examples_file.is_some();
+        let plan = plan(
+            ctx,
+            &Params {
+                flags,
+                examples: has_examples
+                    .then(|| Example {
+                        input: String::new(),
+                        expected: None,
+                    })
+                    .into_iter()
+                    .collect(),
+            },
+        )?;
         for program in plan
             .candidates
             .iter()
@@ -655,18 +833,25 @@ impl Tool for SolutionCheck {
 
     fn execute<'a>(&'a self, ctx: &'a ToolContext, args: Value) -> BoxFuture<'a, ToolOutcome> {
         Box::pin(async move {
-            let params: SolutionCheckParams = match serde_json::from_value(args) {
-                Ok(params) => params,
-                Err(error) => return ToolOutcome::error(format!("Invalid parameters: {error}")),
+            let Some(flags) = command_of(&args) else {
+                return RunCommand.execute(ctx, args).await;
             };
-            let done = checks_done(ctx, TOOL_NAME);
+            let done = checks_done(ctx, RUN_COMMAND);
             if done >= MAX_CHECKS {
                 return ToolOutcome::error(format!(
                     "No checks left ({MAX_CHECKS} used). Answer with the best version that passed, not necessarily the latest edit."
                 ));
             }
-            let plan = match plan(ctx, &params) {
-                Ok(plan) => plan,
+            let timeout_s = args.get("timeout_s").and_then(Value::as_u64);
+            let prepared = flags.and_then(|flags| {
+                supported(ctx)?;
+                root_cwd(&args)?;
+                let params = params(ctx, flags, timeout_s)?;
+                let plan = plan(ctx, &params)?;
+                Ok((params, plan))
+            });
+            let (params, plan) = match prepared {
+                Ok(prepared) => prepared,
                 Err(message) => return ToolOutcome::error(message),
             };
             match check(ctx, &params, &plan).await {
@@ -687,11 +872,7 @@ impl Tool for SolutionCheck {
     }
 }
 
-async fn check(
-    ctx: &ToolContext,
-    params: &SolutionCheckParams,
-    plan: &Plan,
-) -> Result<(String, bool), Abort> {
+async fn check(ctx: &ToolContext, params: &Params, plan: &Plan) -> Result<(String, bool), Abort> {
     let root = ctx.workspace.display_root().join(&plan.dir);
     let write = |error: std::io::Error| {
         ToolOutcome::error(format!("Cannot create the scratch dir: {error}"))
@@ -728,7 +909,7 @@ async fn check(
         if let Err(message) = judge(
             &mut runner,
             plan,
-            params.compare,
+            params.flags.compare,
             &example.input,
             example.expected.clone(),
             &mut tally,
@@ -774,8 +955,15 @@ async fn check(
                 }
             };
             tried.1 += 1;
-            if let Err(message) =
-                judge(&mut runner, plan, params.compare, &input, None, &mut tally).await?
+            if let Err(message) = judge(
+                &mut runner,
+                plan,
+                params.flags.compare,
+                &input,
+                None,
+                &mut tally,
+            )
+            .await?
             {
                 return Ok((message, false));
             }
@@ -796,6 +984,45 @@ mod tests {
         assert!(outputs_match(Compare::Float, "0.3333333", "0.33333334"));
         assert!(!outputs_match(Compare::Float, "0.3", "0.31"));
         assert!(!outputs_match(Compare::Float, "a", "b"));
+    }
+
+    #[test]
+    fn only_a_single_plain_call_is_parsed() {
+        let parse = |command: &str| parse_command(command).expect("check command");
+        assert_eq!(
+            parse(
+                "solution_check --run \"python {file}\" --brute=b.py --gen 'g en.py' --seeds 5 s.py"
+            ),
+            Ok(Flags {
+                candidates: vec!["s.py".to_string()],
+                run: "python {file}".to_string(),
+                brute: Some("b.py".to_string()),
+                generator: Some("g en.py".to_string()),
+                seeds: Some(5),
+                ..Flags::default()
+            })
+        );
+        for bad in [
+            "solution_check --run x s.py; rm -rf .",
+            "solution_check --run x s.py | tee log",
+            "solution_check --run x s.py && echo",
+            "solution_check --run x s.py > out",
+            "solution_check --run x s.py 2>&1",
+            "solution_check --run x $(rm a)",
+            "solution_check --run x `rm a`",
+            "solution_check --run x s.py\nrm a",
+            "solution_check;rm a",
+            "solution_check --run \"x",
+            "solution_check --wat 1 s.py",
+            "solution_check s.py",
+        ] {
+            let error = parse(bad).expect_err(bad);
+            assert!(error.contains("Example: solution_check --run"), "{error}");
+            assert!(!error.contains('\n'), "{error}");
+        }
+        for other in ["echo solution_check", "solution_checker", "cargo test"] {
+            assert!(parse_command(other).is_none(), "{other}");
+        }
     }
 
     #[test]

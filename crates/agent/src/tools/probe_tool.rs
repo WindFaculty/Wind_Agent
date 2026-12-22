@@ -252,8 +252,8 @@ pub struct RunProbe;
 #[derive(Debug, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct RunProbeParams {
-    /// Probe cần chạy: đường dẫn script (ưu tiên `/tmp/probe-*` trong
-    /// VM) hoặc shell command nguyên văn sẽ chạy trên cả hai cây.
+    /// Probe cần chạy: đường dẫn script hoặc shell command nguyên văn sẽ
+    /// chạy trên cả hai cây.
     pub probe: String,
     /// Kỳ vọng khai trước: `red_then_green` (mặc định), `red`, `green`.
     #[serde(default)]
@@ -271,6 +271,30 @@ fn effective_timeout(params: &RunProbeParams) -> u64 {
 }
 
 impl Tool for RunProbe {
+    fn description_in(&self, profile: crate::tools::ToolProfile, vm: bool) -> String {
+        let full = &self.manifest_for(profile).description;
+        if vm {
+            return full.clone();
+        }
+        crate::tools::host_description(
+            full,
+            &[
+                (
+                    " (prefer a scratch file under /tmp or /var/tmp in a VM session, or a file inside the workspace on the host)",
+                    " (a script file inside the workspace)",
+                ),
+                (
+                    "under /tmp, /var/tmp or the workspace",
+                    "inside the workspace or the system temp folder",
+                ),
+                (
+                    "In a VM session the pristine tree is /opt/windagent/pristine from the setup snapshot; on the host it is",
+                    "The pristine tree is",
+                ),
+            ],
+        )
+    }
+
     fn manifest(&self) -> &ToolManifest {
         static MANIFEST: std::sync::OnceLock<ToolManifest> = std::sync::OnceLock::new();
         MANIFEST.get_or_init(|| ToolManifest {
