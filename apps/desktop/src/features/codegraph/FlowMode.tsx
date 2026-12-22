@@ -6,8 +6,29 @@ import { StaleNotice } from "./StaleNotice";
 
 const t = vi.codegraph;
 
-function StepRow({ step, view, onPick, onOpen }: {
+/** One call the graph cannot settle arrives as one step per candidate: keep them together. */
+export function groupSteps(steps: GraphFlowStep[]): GraphFlowStep[][] {
+  const groups: GraphFlowStep[][] = [];
+  for (const step of steps) {
+    const last = groups.at(-1)?.[0];
+    const same =
+      last !== undefined &&
+      step.status === "ambiguous" &&
+      last.status === "ambiguous" &&
+      step.node.name === last.node.name &&
+      step.call_file === last.call_file &&
+      step.call_line === last.call_line &&
+      step.depth === last.depth;
+    if (same) groups.at(-1)!.push(step);
+    else groups.push([step]);
+  }
+  return groups;
+}
+
+function StepRow({ step, others = [], view, onPick, onOpen }: {
   step: GraphFlowStep;
+  /** Further candidates of the same ambiguous call. */
+  others?: GraphFlowStep[];
   view: FlowView;
   onPick(node: GraphNodeRef): void;
   onOpen(file: string, line: number): void;
@@ -23,15 +44,33 @@ function StepRow({ step, view, onPick, onOpen }: {
           </span>
         ))}
         {step.awaited ? <span className="cg-badge">{t.awaited}</span> : null}
-        <button type="button" className="ghost cg-step-name" disabled={external} onClick={() => onPick(step.node)}>
-          {step.node.name}
-        </button>
+        {others.length === 0 ? (
+          <button type="button" className="ghost cg-step-name" disabled={external} onClick={() => onPick(step.node)}>
+            {step.node.name}
+          </button>
+        ) : (
+          <code className="cg-step-name">{step.node.name}</code>
+        )}
         {step.status === "ambiguous" ? <span className="cg-badge cg-warn">{t.ambiguous}</span> : null}
         {step.observed ? <span className="cg-badge">{t.observed}</span> : null}
         {step.stop ? <span className="cg-badge cg-warn">{t.stops[step.stop]}</span> : null}
         <button type="button" className="ghost cg-where" onClick={() => onOpen(step.call_file, step.call_line)}>
           {t.location(step.call_file, step.call_line)}
         </button>
+        {others.length > 0 ? (
+          <details className="cg-candidates">
+            <summary>{t.candidates(others.length + 1)}</summary>
+            <ul>
+              {[step, ...others].map((candidate) => (
+                <li key={candidate.index}>
+                  <button type="button" className="ghost cg-where" disabled={candidate.stop === "external"} onClick={() => onPick(candidate.node)}>
+                    {candidate.node.name} · {t.location(candidate.node.file, candidate.node.line)}
+                  </button>
+                </li>
+              ))}
+            </ul>
+          </details>
+        ) : null}
         {view === "data" ? (
           <dl className="cg-data">
             <dt>{t.dataIn}</dt>
@@ -100,6 +139,8 @@ export function FlowMode({ flow, view, selection, latest, depth, goal, goalQuery
               onChange={(event) => onGoalQuery(event.target.value)}
               onKeyDown={(event) => {
                 if (event.key === "Escape") onGoalQuery("");
+                const first = goalHits.data?.hits[0]?.node;
+                if (event.key === "Enter" && goalQuery.trim() && first) onGoal({ target: first.symbol_id ?? first.file, label: first.name });
               }}
             />
             {goalQuery.trim() && goalHits.data ? (
@@ -133,8 +174,8 @@ export function FlowMode({ flow, view, selection, latest, depth, goal, goalQuery
           {data.truncated ? <p className="cg-note">{t.flowTruncated}</p> : null}
           {data.steps.length === 0 ? <p className="muted">{goal ? t.goalUnreached : t.flowNoSteps}</p> : null}
           <ol className="cg-steps">
-            {data.steps.map((step) => (
-              <StepRow key={step.index} step={step} view={view} onPick={onPick} onOpen={onOpen} />
+            {groupSteps(data.steps).map(([step, ...others]) => (
+              <StepRow key={step!.index} step={step!} others={others} view={view} onPick={onPick} onOpen={onOpen} />
             ))}
           </ol>
         </>

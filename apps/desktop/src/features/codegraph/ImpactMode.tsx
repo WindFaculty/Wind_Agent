@@ -66,7 +66,8 @@ export function ImpactMode({ impact, selection, latest, onReload, onChanges, onT
         ? (["direct", "indirect", "tests"] as const).map((group) => (
             <section key={group}>
               <h4>{t.counted(t.impactGroups[group], groups[group].length)}</h4>
-              {groups[group].length === 0 ? <p className="muted">{t.none}</p> : null}
+              {/* A cut list can hold nothing of a group that does have entries. */}
+              {groups[group].length === 0 ? <p className="muted">{data.truncated ? t.cutOff : t.none}</p> : null}
               <ul className="cg-edges">
                 {groups[group].map((item) => {
                   const key = keyOf(item.node);

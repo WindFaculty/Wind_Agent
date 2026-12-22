@@ -7,6 +7,7 @@
 .cg-status { font-size: var(--font-12); font-variant-numeric: tabular-nums; }
 .cg-search { position: relative; flex: 1 1 180px; }
 .cg-search input { width: 100%; background: var(--panel); border: 1px solid var(--border); border-radius: 8px; padding: 0.3rem 0.6rem; }
+.cg-actions input[type="search"], .cg-view select { background: var(--panel); color: var(--text); border: 1px solid var(--border); border-radius: 8px; padding: 0.3rem 0.6rem; }
 .cg-hits, .cg-filters > div { position: absolute; z-index: 5; background: var(--panel); border: 1px solid var(--border); border-radius: 10px; box-shadow: 0 14px 36px -6px rgb(0 0 0 / 45%); padding: var(--space-2); max-height: 60vh; overflow: auto; }
 .cg-hits { top: calc(100% + 4px); left: 0; right: 0; }
 .cg-hits ul, .cg-edges { list-style: none; margin: 0; padding: 0; }
@@ -59,6 +60,7 @@
 .cg-warn { border-style: dashed; border-color: var(--warn-border); }
 .cg-note { margin: 0; padding: var(--space-1) var(--space-2); background: var(--warn-bg); border: 1px solid var(--warn-border); border-radius: var(--radius); }
 .cg-error { display: flex; gap: var(--space-2); align-items: center; color: var(--danger); padding: var(--space-1) var(--space-2); overflow-wrap: anywhere; }
+.cg-error button { flex: none; white-space: nowrap; }
 
 @container (max-width: 760px) {
   .cg-body { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 3fr) minmax(0, 2fr); }
@@ -82,6 +84,13 @@
 .cg-data dd { margin: 0; display: flex; flex-wrap: wrap; gap: var(--space-1); overflow-wrap: anywhere; }
 .cg-span { display: grid; grid-template-columns: minmax(120px, 1fr) minmax(80px, 2fr) 6em; gap: var(--space-2); width: 100%; text-align: left; align-items: center; padding: 2px var(--space-1); font-variant-numeric: tabular-nums; }
 .cg-span:disabled { opacity: 1; }
+/* The chosen trace's waterfall sits under the list: a long list must not push it off screen. */
+.cg-traces { max-height: 40vh; overflow: auto; }
+.cg-traces .cg-trace-failed { box-shadow: inset 3px 0 var(--danger); }
+.cg-candidates { font-size: var(--font-12); }
+.cg-candidates summary { cursor: pointer; color: var(--text-muted); }
+.cg-candidates[open] { flex-basis: 100%; }
+.cg-candidates ul { list-style: none; margin: 0; padding: 0; }
 .cg-track { height: 8px; background: var(--raised); border-radius: 4px; overflow: hidden; }
 .cg-fill { display: block; height: 100%; min-width: 2px; background: var(--accent); }
 .cg-failed { background: var(--danger); }

@@ -1,9 +1,10 @@
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import type {
   CodegraphTraceGetResult,
   CodegraphTraceListResult,
   GraphNodeRef,
   GraphTraceSpan,
+  GraphTraceSummary,
 } from "../../generated/protocol";
 import { vi } from "../../i18n/vi";
 import type { Slot } from "../../state/codegraphStore";
@@ -58,6 +59,19 @@ export function formatDuration(us: number): string {
   return t.micros(us);
 }
 
+export interface TraceView {
+  name: string;
+  errorsOnly: boolean;
+  slowest: boolean;
+}
+
+/** The host lists newest first; that order stays unless the slowest are asked for. */
+export function visibleTraces(traces: GraphTraceSummary[], view: TraceView): GraphTraceSummary[] {
+  const needle = view.name.trim().toLowerCase();
+  const kept = traces.filter((item) => (!view.errorsOnly || item.error) && item.name.toLowerCase().includes(needle));
+  return view.slowest ? kept.sort((a, b) => b.duration_us - a.duration_us) : kept;
+}
+
 const REFRESH_MS = 2_000;
 
 export function RuntimeMode({ enabled, traces, trace, onToggle, onList, onTrace, onPick }: {
@@ -70,6 +84,8 @@ export function RuntimeMode({ enabled, traces, trace, onToggle, onList, onTrace,
   onPick(node: GraphNodeRef): void;
 }) {
   const list = traces.data?.traces;
+  const [filter, setFilter] = useState<TraceView>({ name: "", errorsOnly: false, slowest: false });
+  const shown = list && visibleTraces(list, filter);
   const reload = useRef(onList);
   reload.current = onList;
   // This component only exists while the tab and mode are showing.
@@ -93,10 +109,30 @@ export function RuntimeMode({ enabled, traces, trace, onToggle, onList, onTrace,
       {!list && traces.loading ? <p className="muted">{vi.common.loading}</p> : null}
       {list?.length === 0 ? <p className="empty-state">{enabled ? t.tracesWaiting : t.tracesEmpty}</p> : null}
       {list?.length ? (
-        <ul className="cg-edges" aria-label={t.traceList}>
-          {list.map((item) => (
+        <div className="cg-actions">
+          <input
+            type="search"
+            value={filter.name}
+            placeholder={t.traceFilter}
+            aria-label={t.traceFilter}
+            onChange={(event) => setFilter({ ...filter, name: event.target.value })}
+          />
+          <label>
+            <input type="checkbox" checked={filter.errorsOnly} onChange={() => setFilter({ ...filter, errorsOnly: !filter.errorsOnly })} />{" "}
+            {t.errorsOnly}
+          </label>
+          <select aria-label={t.traceSort} value={filter.slowest ? "slow" : "new"} onChange={(event) => setFilter({ ...filter, slowest: event.target.value === "slow" })}>
+            <option value="new">{t.newestFirst}</option>
+            <option value="slow">{t.slowestFirst}</option>
+          </select>
+        </div>
+      ) : null}
+      {list?.length && shown?.length === 0 ? <p className="empty-state">{t.tracesFiltered}</p> : null}
+      {shown?.length ? (
+        <ul className="cg-edges cg-traces" aria-label={t.traceList}>
+          {shown.map((item) => (
             <li key={item.trace_id}>
-              <button type="button" className="ghost cg-link" aria-pressed={detail?.summary.trace_id === item.trace_id} onClick={() => onTrace(item.trace_id)}>
+              <button type="button" className={item.error ? "ghost cg-link cg-trace-failed" : "ghost cg-link"} aria-pressed={detail?.summary.trace_id === item.trace_id} onClick={() => onTrace(item.trace_id)}>
                 <span className="cg-row-name">{item.name}</span>
                 <span>{formatDuration(item.duration_us)}</span>
                 <span className="muted">{t.spanCount(item.spans)}</span>
@@ -115,7 +151,7 @@ export function RuntimeMode({ enabled, traces, trace, onToggle, onList, onTrace,
           <ul className="cg-edges">
             {waterfall(detail.spans, detail.summary.duration_us).map(({ span, depth, left, width, orphan }) => (
               <li key={span.span_id}>
-                <button type="button" className="ghost cg-span" disabled={!span.node} onClick={() => span.node && onPick(span.node)}>
+                <button type="button" className="ghost cg-span" disabled={!span.node} title={span.node ? undefined : t.spanUnlinked} onClick={() => span.node && onPick(span.node)}>
                   <span className="cg-row-name" style={{ paddingLeft: depth * 14 }}>
                     {span.name}
                     {span.error ? <span className="cg-badge cg-b-test">{t.error}</span> : null}

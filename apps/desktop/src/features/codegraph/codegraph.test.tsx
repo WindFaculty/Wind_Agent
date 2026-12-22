@@ -1,16 +1,17 @@
 import { beforeEach, expect, test } from "bun:test";
 import { renderToStaticMarkup } from "react-dom/server";
-import type { CodegraphImpactResult, CodegraphMapResult, GraphFile } from "../../generated/protocol";
+import type { CodegraphImpactResult, CodegraphMapResult, GraphFile, GraphFlowStep } from "../../generated/protocol";
 import { vi } from "../../i18n/vi";
 import { createCodegraphMock } from "../../ipc/mock/codegraph";
 import { BOUNDARIES, EDGE_KINDS, fileSelection, type GraphFilters } from "../../state/codegraphStore";
 import { arrowCurve, drawScene, popupOf, THEME_TOKENS, type Theme } from "./draw";
-import { FlowMode } from "./FlowMode";
+import { FlowMode, groupSteps } from "./FlowMode";
 import { groupImpact, ImpactMode } from "./ImpactMode";
 import { layoutGraph, updateLayout, type Box, type GraphLayout, type LayoutInput } from "./layout";
 import { MapMode } from "./MapMode";
+import { SlotError } from "./SlotError";
 import { CodeGraphSettingsView } from "./CodeGraphSettingsPanel";
-import { formatDuration, RuntimeMode, waterfall } from "./RuntimeMode";
+import { formatDuration, RuntimeMode, visibleTraces, waterfall } from "./RuntimeMode";
 import {
   buildScene,
   closedFrames,
@@ -440,4 +441,44 @@ test("benchmark: layout and paint of 1,000 files and 5,000 links", () => {
   console.log(`codegraph benchmark: ${timings.join("; ")}`);
   expect(calls).toBeGreaterThan(0);
   expect(layoutMs).toBeLessThan(1000);
+});
+
+test("a target that is gone says how to carry on instead of offering a retry", () => {
+  const slot = { loading: false, error: "unknown target `src/report.ts#report`; did you mean: src/report.ts" };
+  const html = renderToStaticMarkup(<SlotError slot={slot} onRetry={noop} />);
+  expect(html).toContain(vi.codegraph.targetGone("report"));
+  expect(html).not.toContain(vi.codegraph.retry);
+});
+
+test("a cut impact list does not claim an empty group has nothing", () => {
+  const node = { file: "a.rs", name: "a", line: 1 };
+  const data: CodegraphImpactResult = { snapshot: 1, changed: [node], items: [], total: 5, truncated: true };
+  const html = renderToStaticMarkup(<ImpactMode {...impactProps} impact={{ loading: false, data }} />);
+  expect(html).toContain(vi.codegraph.cutOff);
+  expect(html).not.toContain(`>${vi.codegraph.none}<`);
+});
+
+test("the candidates of one ambiguous call fold into a single step", () => {
+  const step = (index: number, name: string, line: number, status: "resolved" | "ambiguous") =>
+    ({ index, depth: 1, call_file: "a.rs", call_line: line, status, node: { file: `${index}.rs`, name, line: 1 } }) as GraphFlowStep;
+  const groups = groupSteps([
+    step(0, "subscribe", 9, "ambiguous"),
+    step(1, "subscribe", 9, "ambiguous"),
+    step(2, "subscribe", 12, "ambiguous"),
+    step(3, "read", 12, "resolved"),
+    step(4, "read", 12, "resolved"),
+  ]);
+  expect(groups.map((group) => group.map((item) => item.index))).toEqual([[0, 1], [2], [3], [4]]);
+});
+
+test("traces can be narrowed to failures and ordered by duration", () => {
+  const trace = (trace_id: string, name: string, duration_us: number, error: boolean) =>
+    ({ trace_id, name, duration_us, error, spans: 1, started_ms: 0, dropped_spans: 0 });
+  const all = [trace("1", "git/status", 10, false), trace("2", "codegraph/inspect", 5, true), trace("3", "codegraph/search", 30, false)];
+  const ids = (name: string, errorsOnly: boolean, slowest: boolean) =>
+    visibleTraces(all, { name, errorsOnly, slowest }).map((item) => item.trace_id);
+  expect(ids("", false, false)).toEqual(["1", "2", "3"]);
+  expect(ids("", false, true)).toEqual(["3", "1", "2"]);
+  expect(ids("CodeGraph", false, false)).toEqual(["2", "3"]);
+  expect(ids("", true, false)).toEqual(["2"]);
 });
