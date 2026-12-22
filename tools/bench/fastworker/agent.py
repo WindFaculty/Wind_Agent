@@ -1,0 +1,223 @@
+"""WindAgent arm: one task per run of the bench_fastworker test binary.
+
+Each configuration has its own branch name; runs/<branch>/config.json pins it (binary digest,
+commit, limits) so that results and cached grades of different configurations never mix.
+"""
+from __future__ import annotations
+
+import concurrent.futures
+import hashlib
+import json
+import os
+import shutil
+import subprocess
+import tempfile
+import threading
+from pathlib import Path
+
+import fw
+from proxy import Proxy, is_infra
+
+HERE = Path(__file__).resolve().parent
+TEST = "fastworker_one_task"
+CALLS_HEADROOM = 40  # do not start a multi-call task this close to the quota floor
+FORBIDDEN = ("fast-worker", "lcb_test6", "lcb_test5", "private_test_cases", "ifbench-src",
+             "ifbench_test", "evaluation_lib")
+
+LCB_HEAD = "Solve the programming problem below. Write your complete solution to solution.py in the workspace.\n"
+LCB_STDIN = ("The program must read its input from stdin and write the answer to stdout. "
+             "examples.json holds sample inputs and outputs.\n")
+LCB_CALL = ("solution.py must define the class of the starter code with the same method signature; the method "
+            "is called directly with the arguments. examples.json holds sample arguments (one JSON value per "
+            "line) and expected return values.\n")
+
+
+def lcb_prompt(row: dict) -> str:
+    text = LCB_HEAD + (LCB_CALL if row["starter_code"] else LCB_STDIN)
+    text += f"\n## Problem\n{row['question_content']}\n"
+    if row["starter_code"]:
+        text += f"\n## Starter code\n```python\n{row['starter_code']}\n```\n"
+    return text
+
+
+def make_workspace(root: Path, name: str, row: dict) -> str:
+    """Only the statement and the public examples; returns the prompt."""
+    root.mkdir()
+    if not name.startswith("lcb"):
+        return row["prompt"]  # verbatim: any added instruction would change the task
+    prompt = lcb_prompt(row)
+    (root / "PROBLEM.md").write_text(prompt, encoding="utf-8")
+    examples = [{"input": t["input"], "output": t["output"]} for t in json.loads(row["public_test_cases"])]
+    (root / "examples.json").write_text(json.dumps(examples, indent=1), encoding="utf-8")
+    return prompt
+
+
+def sha256(data: bytes) -> str:
+    return hashlib.sha256(data).hexdigest()
+
+
+def git(*args: str) -> str:
+    return subprocess.run(["git", "-C", str(HERE), *args], capture_output=True, text=True,
+                          encoding="utf-8", errors="replace", check=True).stdout
+
+
+def config_of(a, binary: Path) -> dict:
+    config = {"model": fw.MODEL, "context_window": 262_144, "max_output_tokens": 32_768,
+              "timeout_secs": a.timeout, "data": a.data, "binary_sha256": sha256(binary.read_bytes()),
+              "commit": git("rev-parse", "HEAD").strip(),
+              "diff_sha256": sha256(git("diff", "HEAD", "--", "../../../crates").encode()),
+              "prompt_sha256": sha256((LCB_HEAD + LCB_STDIN + LCB_CALL).encode())}
+    config["digest"] = sha256(json.dumps(config, sort_keys=True).encode())[:16]
+    return config
+
+
+def pin_config(branch: str, config: dict) -> None:
+    path = fw.home() / "runs" / branch / f"config-{config['data']}.json"
+    old = fw.read_json(path)
+    if old is None:
+        fw.write_json(path, config)
+    elif old["digest"] != config["digest"]:
+        changed = sorted(k for k in config if old.get(k) != config[k] and k != "digest")
+        raise SystemExit(f"branch {branch} was run with another configuration ({', '.join(changed)}); "
+                         "use a new --branch name")
+
+
+SECRET_NAMES = ("KEY", "TOKEN", "SECRET", "PASSWORD", "CREDENTIAL")
+
+
+def child_env(extra: dict) -> dict:
+    # Commands the agent runs inherit this environment: no secrets, no benchmark settings.
+    env = {k: v for k, v in os.environ.items()
+           if not k.upper().startswith(("FW_", "OPENROUTER", "WINDAGENT_"))
+           and not any(word in k.upper() for word in SECRET_NAMES)}
+    # Commands the agent runs get no internet; the host still reaches the loopback proxy.
+    dead = "http://127.0.0.1:9"
+    env.update(HTTP_PROXY=dead, HTTPS_PROXY=dead, ALL_PROXY=dead, NO_PROXY="127.0.0.1,localhost",
+               PIP_NO_INDEX="1", GIT_TERMINAL_PROMPT="0", **extra)
+    return env
+
+
+def usage_of(calls: list[dict]) -> tuple[dict, int]:
+    total = {"prompt_tokens": 0, "completion_tokens": 0}
+    peak = 0
+    for call in calls:
+        usage = call.get("usage") or {}
+        for key in total:
+            total[key] += usage.get(key) or 0
+        peak = max(peak, (usage.get("prompt_tokens") or 0) + (usage.get("completion_tokens") or 0))
+    return total, peak
+
+
+def scan_sessions(out: Path) -> tuple[int, list[str]]:
+    """Compaction count and any sign that the agent saw benchmark files."""
+    compactions, hits = 0, set()
+    for path in sorted((out / "sessions").glob("*.jsonl")):
+        text = path.read_text(encoding="utf-8", errors="replace")
+        compactions += sum('"type":"compaction"' in line for line in text.splitlines())
+        low = text.lower()
+        hits.update(word for word in FORBIDDEN if word in low)
+    return compactions, sorted(hits)
+
+
+def classify(windagent: dict | None, calls: list[dict]) -> str:
+    """"done" is a model result; "infra" is retried and never graded."""
+    sent = [c for c in calls if c.get("sent")]
+    if windagent is None or not sent:
+        return "infra"
+    if windagent["turn"].get("state") == "completed":
+        return "done"
+    if any("free-models-per-day" in (c.get("error") or "") for c in calls):
+        return "infra"
+    return "infra" if is_infra(calls[-1]) else "done"
+
+
+class AgentRunner:
+    def __init__(self, a, key: str, binary: Path, upstream: str | None = None):
+        self.a, self.key, self.binary, self.upstream = a, key, binary, upstream
+        self.stop = threading.Event()
+
+    def quota(self) -> int:
+        return fw.quota_remaining(self.key)
+
+    def path(self, name: str, pid: str) -> Path:
+        return fw.home() / "runs" / self.a.branch / name / f"{pid}.json"
+
+    def one(self, name: str, pid: str, row: dict) -> dict | None:
+        if self.stop.is_set():
+            return None
+        if self.upstream is None:
+            left = self.quota()
+            if left < fw.QUOTA_FLOOR + CALLS_HEADROOM:
+                print(f"STOP: {left} free requests left today", flush=True)
+                self.stop.set()
+                return None
+        with tempfile.TemporaryDirectory(prefix="wa-task-", ignore_cleanup_errors=True) as tmp:
+            tmp = Path(tmp)
+            workspace, out = tmp / "ws", tmp / "out"
+            prompt = make_workspace(workspace, name, row)
+            (tmp / "prompt.txt").write_text(prompt, encoding="utf-8")
+            options = {"upstream": self.upstream} if self.upstream else {"quota": self.quota}
+            with Proxy(self.key, fw.MODEL, **options) as proxy:
+                log = self.execute(tmp, workspace, out, proxy.url)
+                calls = list(proxy.calls)
+            windagent = fw.read_json(out / "windagent.json")
+            status = classify(windagent, calls)
+            usage, peak = usage_of(calls)
+            compactions, tainted = scan_sessions(out)
+            errors = [c["error"] for c in calls if is_infra(c)]
+            result = {"id": pid, "set": name, "branch": self.a.branch, "status": status,
+                      "calls": sum(bool(c.get("sent")) for c in calls), "usage": usage, "peak_context": peak,
+                      "compactions": compactions, "tainted": tainted, "infra_errors": errors[-5:],
+                      "finish_reason": calls[-1].get("finish_reason") if calls else None,
+                      "max_tokens_sent": sorted({c.get("max_tokens") for c in calls if c.get("sent")}, key=str),
+                      "model": fw.MODEL}
+            if windagent:
+                result.update(turn_state=windagent["turn"].get("state"), elapsed_secs=windagent["elapsed_secs"],
+                              permissions_denied=windagent["permissions_denied"], answer=windagent["answer"])
+            if name.startswith("lcb"):
+                solution = workspace / "solution.py"
+                result["code"] = solution.read_text(encoding="utf-8", errors="replace") if solution.is_file() else ""
+            keep = self.path(name, pid).with_suffix(".out")
+            shutil.rmtree(keep, ignore_errors=True)  # output of an earlier infra attempt of this task
+            if out.is_dir():
+                shutil.copytree(out, keep)
+            keep.mkdir(parents=True, exist_ok=True)
+            (keep / "runner.log").write_text(log.replace(self.key or "\0", "***"), encoding="utf-8")
+        fw.write_json(self.path(name, pid), result)
+        if any("free-models-per-day" in e for e in errors) and status == "infra":
+            self.stop.set()
+        print(f"{name}/{pid} {status} turn={result.get('turn_state')} calls={result['calls']} "
+              f"peak={peak} compactions={compactions}" + (f" TAINTED {tainted}" if tainted else ""), flush=True)
+        return result
+
+    def execute(self, tmp: Path, workspace: Path, out: Path, url: str) -> str:
+        env = child_env({"FWB_WS": str(workspace), "FWB_PROMPT_FILE": str(tmp / "prompt.txt"), "FWB_OUT": str(out),
+                         "FWB_BASE": url, "FWB_TIMEOUT_SECS": str(self.a.timeout)})
+        proc = subprocess.Popen([str(self.binary), TEST, "--exact", "--ignored", "--nocapture"], cwd=tmp, env=env,
+                                stdout=subprocess.PIPE, stderr=subprocess.STDOUT, creationflags=0x08000000)
+        try:
+            output, _ = proc.communicate(timeout=self.a.timeout + 300)
+        except subprocess.TimeoutExpired:
+            subprocess.run(["taskkill", "/T", "/F", "/PID", str(proc.pid)], capture_output=True)
+            output, _ = proc.communicate(timeout=60)
+        return output.decode("utf-8", "replace")[-20000:]
+
+
+def find_binary(explicit: str | None) -> Path:
+    path = explicit or os.environ.get("FW_TEST_BINARY")
+    if not path:
+        raise SystemExit("--binary (or FW_TEST_BINARY) must name the bench_fastworker test executable")
+    return Path(path).resolve(strict=True)
+
+
+def run(a) -> int:
+    binary = find_binary(a.binary)
+    pin_config(a.branch, config_of(a, binary))
+    runner = AgentRunner(a, fw.key_for("openrouter"), binary)
+    print(f"pid={os.getpid()} branch={a.branch} data={a.data} model={fw.MODEL}", flush=True)
+    todo = fw.pending(runner, fw.set_names(a), a.limit)
+    with concurrent.futures.ThreadPoolExecutor(a.parallel) as pool:
+        list(pool.map(lambda t: runner.one(*t), todo))
+    missing = {n: sum(not fw.done(runner.path(n, p)) for p in fw.load_set(n)) for n in fw.set_names(a)}
+    print(f"finished; still missing {missing}; stopped_for_quota={runner.stop.is_set()}", flush=True)
+    return 0 if not any(missing.values()) else 2
