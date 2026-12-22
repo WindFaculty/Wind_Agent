@@ -11,6 +11,7 @@ use windagent_codegraph::facts::FileFacts;
 use windagent_codegraph::graph::{Graph, Node};
 use windagent_codegraph::query::{self, Observed};
 use windagent_codegraph::resolve;
+use windagent_codegraph::semantic::decode_scip;
 use windagent_protocol::v3::*;
 
 fn load(root: &Path) -> Vec<Arc<FileFacts>> {
@@ -97,19 +98,123 @@ fn queries_on_real_repo() {
 
     let extract_start = Instant::now();
     let files = load(&root);
+    let files_for_semantic = files.clone();
+    let semantic = std::env::var("CODEGRAPH_SCIP").ok().and_then(|path| {
+        let bytes = std::fs::read(path).ok()?;
+        let hashes: std::collections::HashMap<String, String> = files
+            .iter()
+            .map(|f| (f.path.clone(), f.content_hash.clone()))
+            .collect();
+        let scip_start = Instant::now();
+        let index = decode_scip(&bytes, |path| hashes.get(path).cloned()).expect("decode scip");
+        println!(
+            "scip decode={:.1}ms",
+            scip_start.elapsed().as_secs_f64() * 1000.0
+        );
+        Some(index)
+    });
     let extract_ms = extract_start.elapsed().as_secs_f64() * 1000.0;
     let build_start = Instant::now();
     let graph: Graph = resolve::build(files, None);
     let build_ms = build_start.elapsed().as_secs_f64() * 1000.0;
     println!(
-        "repo files={} symbols={} edges={} extract={extract_ms:.1}ms build={build_ms:.1}ms",
+        "repo files={} symbols={} edges={} trait_methods={} impl_methods={} extract={extract_ms:.1}ms build={build_ms:.1}ms",
         graph.files.len(),
         graph.ids.len(),
-        graph.edges.len()
+        graph.edges.len(),
+        graph.implementations.len(),
+        graph.trait_method.len()
     );
 
     let observed = Observed::new();
     let snapshot = ns(1);
+
+    // Trait impact: changing an impl method must list its dynamic-dispatch
+    // callers through the trait method.
+    for (id, node) in &graph.ids {
+        if id.ends_with("#Tool.execute") {
+            let incoming = graph.incoming.get(node).map_or(0, Vec::len);
+            let impls = graph.implementations.get(node).map_or(0, Vec::len);
+            println!("tool_execute id={id} incoming={incoming} impls={impls}");
+            if let Some(list) = graph.incoming.get(node) {
+                for &ei in list.iter().take(30) {
+                    let edge = &graph.edges[ei as usize];
+                    let from = &graph.files[edge.from.file as usize];
+                    let name = edge
+                        .from
+                        .symbol
+                        .and_then(|si| from.symbols.get(si as usize))
+                        .map_or("?", |s| s.name.as_str());
+                    println!(
+                        "  in from={}:{name} line={} status={:?} kind={:?}",
+                        from.path, edge.line, edge.status, edge.kind
+                    );
+                }
+            }
+        }
+    }
+    let edit_execute = "crates/agent/src/tools/edit_tools.rs#EditTool.execute";
+    if graph.ids.contains_key(edit_execute) {
+        let params = CodegraphImpactParams {
+            workspace_id: params_ws(),
+            targets: vec![edit_execute.to_string()],
+            depth: Some(ns(3)),
+            limit: Some(ns(200)),
+        };
+        let result = query::impact(&graph, snapshot, &params).expect("impact edit");
+        let callers: Vec<String> = result
+            .items
+            .iter()
+            .map(|item| format!("{}:{}:{}", item.node.file, item.node.name, item.certain))
+            .collect();
+        println!(
+            "edit_execute total={} callers={callers:?}",
+            result.total.get()
+        );
+        println!(
+            "edit_execute_syntax loop_rs={}",
+            result
+                .items
+                .iter()
+                .any(|item| item.node.file == "crates/agent/src/loop_.rs")
+        );
+    } else {
+        println!("edit_execute target not found in graph ids");
+    }
+    if let Some(semantic) = &semantic {
+        let sem_start = Instant::now();
+        let sem_graph = resolve::build(files_for_semantic, Some(semantic));
+        println!(
+            "semantic build={:.1}ms edges={} trait_methods={} impl_methods={}",
+            sem_start.elapsed().as_secs_f64() * 1000.0,
+            sem_graph.edges.len(),
+            sem_graph.implementations.len(),
+            sem_graph.trait_method.len()
+        );
+        let params = CodegraphImpactParams {
+            workspace_id: params_ws(),
+            targets: vec![edit_execute.to_string()],
+            depth: Some(ns(3)),
+            limit: Some(ns(200)),
+        };
+        let result = query::impact(&sem_graph, snapshot, &params).expect("impact edit");
+        let callers: Vec<String> = result
+            .items
+            .iter()
+            .map(|item| format!("{}:{}:{}", item.node.file, item.node.name, item.certain))
+            .collect();
+        println!(
+            "edit_execute total={} callers={callers:?}",
+            result.total.get()
+        );
+        assert!(
+            result
+                .items
+                .iter()
+                .any(|item| item.node.file == "crates/agent/src/loop_.rs"),
+            "loop_.rs must show up as an impacted caller of EditTool.execute"
+        );
+    }
 
     // map
     let mut map_ms = Vec::new();

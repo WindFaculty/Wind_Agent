@@ -5,6 +5,7 @@ use std::sync::Arc;
 
 use windagent_protocol::v3::{
     GraphBoundary, GraphEdgeBasis, GraphEdgeKind, GraphEdgeStatus, GraphLanguageStats,
+    GraphSymbolKind,
 };
 
 use crate::facts::FileFacts;
@@ -44,5 +45,173 @@ pub struct Graph {
     pub ids: HashMap<String, Node>,
     /// Node to readable id: file path for file nodes, symbol id otherwise.
     pub node_ids: HashMap<Node, String>,
+    /// Trait method declaration -> methods in matching `impl Trait for X` blocks.
+    pub implementations: HashMap<Node, Vec<Node>>,
+    /// Impl method -> trait method declaration it implements.
+    pub trait_method: HashMap<Node, Vec<Node>>,
     pub stats: Vec<GraphLanguageStats>,
+}
+
+fn crate_root(path: &str) -> Option<String> {
+    let parts: Vec<&str> = path.split('/').collect();
+    let pos = parts.iter().position(|segment| *segment == "src")?;
+    Some(parts[..=pos].join("/"))
+}
+
+fn import_prefixes(module: &str, current_root: Option<&str>) -> Vec<String> {
+    let Some(first) = module.split("::").next().map(str::trim) else {
+        return Vec::new();
+    };
+    match first {
+        "" => Vec::new(),
+        "crate" | "self" | "super" => current_root
+            .map(|root| vec![format!("{root}/")])
+            .unwrap_or_default(),
+        name if name.starts_with("windagent_") => {
+            let suffix = &name["windagent_".len()..];
+            vec![
+                format!("crates/{}/", suffix.replace('_', "-")),
+                format!("crates/{suffix}/"),
+            ]
+        }
+        _ => Vec::new(),
+    }
+}
+
+fn choose_trait_defs(
+    file: &FileFacts,
+    file_index: u32,
+    trait_name: &str,
+    candidates: &[Node],
+    files: &[Arc<FileFacts>],
+) -> Vec<Node> {
+    if candidates.len() == 1 {
+        return candidates.to_vec();
+    }
+    let same_file: Vec<Node> = candidates
+        .iter()
+        .copied()
+        .filter(|node| node.file == file_index)
+        .collect();
+    if !same_file.is_empty() {
+        return same_file;
+    }
+    let root = crate_root(&file.path);
+    if let Some(root) = &root {
+        let same_crate: Vec<Node> = candidates
+            .iter()
+            .copied()
+            .filter(|node| {
+                crate_root(&files[node.file as usize].path).as_deref() == Some(root.as_str())
+            })
+            .collect();
+        if !same_crate.is_empty() {
+            return same_crate;
+        }
+    }
+    let mut imported: Vec<Node> = Vec::new();
+    for import in &file.imports {
+        if import.local != trait_name && import.imported != trait_name {
+            continue;
+        }
+        for prefix in import_prefixes(&import.module, root.as_deref()) {
+            for &candidate in candidates {
+                if files[candidate.file as usize].path.starts_with(&prefix) {
+                    imported.push(candidate);
+                }
+            }
+        }
+    }
+    imported.sort();
+    imported.dedup();
+    if !imported.is_empty() {
+        return imported;
+    }
+    candidates.to_vec()
+}
+
+/// Links trait method declarations with methods of `impl Trait for Type`
+/// blocks. Only traits defined in the workspace are linked; external traits
+/// (`Display`, `Drop`, …) are ignored.
+pub(crate) fn build_trait_links(
+    files: &[Arc<FileFacts>],
+) -> (HashMap<Node, Vec<Node>>, HashMap<Node, Vec<Node>>) {
+    let mut trait_defs: HashMap<&str, Vec<Node>> = HashMap::new();
+    for (fi, file) in files.iter().enumerate() {
+        for (si, sym) in file.symbols.iter().enumerate() {
+            if sym.kind == GraphSymbolKind::Trait && sym.owner.is_none() {
+                trait_defs.entry(sym.name.as_str()).or_default().push(Node {
+                    file: fi as u32,
+                    symbol: Some(si as u32),
+                });
+            }
+        }
+    }
+    let mut implementations: HashMap<Node, Vec<Node>> = HashMap::new();
+    let mut trait_method: HashMap<Node, Vec<Node>> = HashMap::new();
+    if trait_defs.is_empty() {
+        return (implementations, trait_method);
+    }
+    for (fi, file) in files.iter().enumerate() {
+        let fidx = fi as u32;
+        for (si, sym) in file.symbols.iter().enumerate() {
+            if sym.kind != GraphSymbolKind::Method {
+                continue;
+            }
+            let Some(trait_name) = sym.trait_name.as_deref() else {
+                continue;
+            };
+            let Some(candidates) = trait_defs.get(trait_name) else {
+                continue;
+            };
+            let chosen = choose_trait_defs(file, fidx, trait_name, candidates, files);
+            let impl_node = Node {
+                file: fidx,
+                symbol: Some(si as u32),
+            };
+            for trait_node in chosen {
+                let trait_file = &files[trait_node.file as usize];
+                let Some(trait_sym) = trait_node
+                    .symbol
+                    .and_then(|index| trait_file.symbols.get(index as usize))
+                else {
+                    continue;
+                };
+                for (mi, method) in trait_file.symbols.iter().enumerate() {
+                    if method.kind != GraphSymbolKind::Method
+                        || method.name != sym.name
+                        || method.owner.as_deref() != Some(trait_name)
+                    {
+                        continue;
+                    }
+                    if method.start_line < trait_sym.start_line
+                        || method.start_line > trait_sym.end_line
+                    {
+                        continue;
+                    }
+                    let trait_method_node = Node {
+                        file: trait_node.file,
+                        symbol: Some(mi as u32),
+                    };
+                    implementations
+                        .entry(trait_method_node)
+                        .or_default()
+                        .push(impl_node);
+                    trait_method
+                        .entry(impl_node)
+                        .or_default()
+                        .push(trait_method_node);
+                }
+            }
+        }
+    }
+    for list in implementations.values_mut() {
+        list.sort();
+        list.dedup();
+    }
+    for list in trait_method.values_mut() {
+        list.sort();
+        list.dedup();
+    }
+    (implementations, trait_method)
 }

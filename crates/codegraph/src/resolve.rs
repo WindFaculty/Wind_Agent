@@ -32,6 +32,7 @@ pub fn build(mut files: Vec<Arc<FileFacts>>, semantic: Option<&SemanticIndex>) -
         .map(|(i, f)| (f.path.clone(), i as u32))
         .collect();
     let (ids, node_ids) = build_ids(&files);
+    let (implementations, trait_method) = crate::graph::build_trait_links(&files);
 
     let mut edges: Vec<Edge> = Vec::new();
     let mut outgoing: HashMap<Node, Vec<u32>> = HashMap::new();
@@ -186,6 +187,8 @@ pub fn build(mut files: Vec<Arc<FileFacts>>, semantic: Option<&SemanticIndex>) -
         incoming,
         ids,
         node_ids,
+        implementations,
+        trait_method,
         stats,
     }
 }

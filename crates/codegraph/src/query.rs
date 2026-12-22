@@ -957,6 +957,100 @@ impl<'a> FlowContext<'a> {
                 }
             }
         }
+        self.expand_trait_impls(node, parent_step, depth, path)
+    }
+
+    /// A step landing on a body-less trait method fans out to its `impl`
+    /// methods. One non-test impl is followed through (still uncertain);
+    /// otherwise up to five impls are listed as ambiguous leaves.
+    fn expand_trait_impls(
+        &mut self,
+        node: Node,
+        parent_step: Option<usize>,
+        depth: u32,
+        path: &mut Vec<Node>,
+    ) -> bool {
+        if !is_bodyless_trait_method(self.graph, node) {
+            return false;
+        }
+        let Some(impls) = self.graph.implementations.get(&node) else {
+            return false;
+        };
+        let facts = &self.graph.files[node.file as usize];
+        let Some(sym) = symbol_at(self.graph, node) else {
+            return false;
+        };
+        let call_file = facts.path.clone();
+        let call_line = u64::from(sym.start_line);
+        let child_depth = depth + 1;
+        if let Some(target) = single_non_test_impl(self.graph, node) {
+            if !self.allowed_node(target, child_depth) {
+                return false;
+            }
+            if self.steps.len() >= self.limit {
+                return self.hit_limit(parent_step);
+            }
+            let cycle = path.contains(&target);
+            let stop = if cycle {
+                Some(GraphFlowStop::Cycle)
+            } else if child_depth >= self.max_depth {
+                Some(GraphFlowStop::Depth)
+            } else {
+                None
+            };
+            let step_index = self.push_step(GraphFlowStep {
+                index: s64(0),
+                parent: parent_step.map(|p| s64(p as u64)),
+                depth: s64(u64::from(child_depth)),
+                node: node_ref(self.graph, target),
+                call_file,
+                call_line: s64(call_line),
+                kind: GraphEdgeKind::Call,
+                status: GraphEdgeStatus::Ambiguous,
+                control: Vec::new(),
+                awaited: false,
+                args: Vec::new(),
+                bound_to: None,
+                stop,
+                observed: false,
+            });
+            if stop.is_none() {
+                path.push(target);
+                let aborted = self.dfs(target, Some(step_index), child_depth, path);
+                path.pop();
+                if aborted {
+                    return true;
+                }
+            }
+            return false;
+        }
+        if impls.len() > 5 {
+            self.truncated = true;
+        }
+        for &target in impls.iter().take(5) {
+            if !self.allowed_node(target, child_depth) {
+                continue;
+            }
+            if self.steps.len() >= self.limit {
+                return self.hit_limit(parent_step);
+            }
+            self.push_step(GraphFlowStep {
+                index: s64(0),
+                parent: parent_step.map(|p| s64(p as u64)),
+                depth: s64(u64::from(child_depth)),
+                node: node_ref(self.graph, target),
+                call_file: call_file.clone(),
+                call_line: s64(call_line),
+                kind: GraphEdgeKind::Call,
+                status: GraphEdgeStatus::Ambiguous,
+                control: Vec::new(),
+                awaited: false,
+                args: Vec::new(),
+                bound_to: None,
+                stop: Some(GraphFlowStop::Ambiguous),
+                observed: false,
+            });
+        }
         false
     }
 }
@@ -1046,23 +1140,38 @@ fn reverse_reachable(graph: &Graph, goal: &Target, max_depth: u32) -> HashMap<No
         if d >= max_depth {
             continue;
         }
-        let Some(in_edges) = graph.incoming.get(&current) else {
-            continue;
-        };
-        for &ei in in_edges {
-            let edge = &graph.edges[ei as usize];
-            if edge.kind == GraphEdgeKind::Import {
-                continue;
+        if let Some(in_edges) = graph.incoming.get(&current) {
+            for &ei in in_edges {
+                let edge = &graph.edges[ei as usize];
+                if edge.kind == GraphEdgeKind::Import {
+                    continue;
+                }
+                if edge.status != GraphEdgeStatus::Resolved && d != 0 {
+                    continue;
+                }
+                let previous = edge.from;
+                if let std::collections::hash_map::Entry::Vacant(slot) = distance.entry(previous) {
+                    slot.insert(d + 1);
+                    queue.push_back(previous);
+                }
             }
-            if edge.status != GraphEdgeStatus::Resolved && d != 0 {
-                continue;
+        }
+        // A trait -> impl step exists in the flow either because that impl is
+        // the goal itself or because it is the only non-test impl.
+        if let Some(trait_nodes) = graph.trait_method.get(&current) {
+            for &trait_node in trait_nodes {
+                if !is_bodyless_trait_method(graph, trait_node) {
+                    continue;
+                }
+                let single = single_non_test_impl(graph, trait_node) == Some(current);
+                if (d == 0 || single)
+                    && let std::collections::hash_map::Entry::Vacant(slot) =
+                        distance.entry(trait_node)
+                {
+                    slot.insert(d + 1);
+                    queue.push_back(trait_node);
+                }
             }
-            let previous = edge.from;
-            if distance.contains_key(&previous) {
-                continue;
-            }
-            distance.insert(previous, d + 1);
-            queue.push_back(previous);
         }
     }
     distance
@@ -1113,15 +1222,37 @@ pub fn impact(
     sources.dedup();
     let source_set: HashSet<Node> = sources.iter().copied().collect();
 
-    // Pass one: resolved edges only, so anything found here has an
-    // all-resolved path to a changed target.
+    // Trait method targets drag their implementations in: changing a trait
+    // signature forces every impl to be edited. That link is certain.
+    let trait_sources: Vec<Node> = sources
+        .iter()
+        .copied()
+        .filter(|node| graph.implementations.contains_key(node))
+        .collect();
+
+    // Pass one: resolved edges and certain trait -> impl links, so anything
+    // found here has an all-certain path to a changed target.
     let mut resolved_distance: HashMap<Node, u32> = HashMap::new();
-    let mut resolved_towards: HashMap<Node, (Node, u32)> = HashMap::new();
+    let mut resolved_path: HashMap<Node, Vec<Node>> = HashMap::new();
     let mut resolved_order: Vec<Node> = Vec::new();
     let mut queue: VecDeque<Node> = VecDeque::new();
     for &source in &sources {
         resolved_distance.insert(source, 0);
+        resolved_path.insert(source, vec![source]);
         queue.push_back(source);
+    }
+    for &trait_node in &trait_sources {
+        if let Some(impls) = graph.implementations.get(&trait_node) {
+            for &impl_node in impls {
+                if source_set.contains(&impl_node) || resolved_distance.contains_key(&impl_node) {
+                    continue;
+                }
+                resolved_distance.insert(impl_node, 1);
+                resolved_path.insert(impl_node, vec![impl_node, trait_node]);
+                resolved_order.push(impl_node);
+                queue.push_back(impl_node);
+            }
+        }
     }
     while let Some(current) = queue.pop_front() {
         let d = resolved_distance[&current];
@@ -1131,6 +1262,7 @@ pub fn impact(
         let Some(in_edges) = graph.incoming.get(&current) else {
             continue;
         };
+        let current_path = resolved_path[&current].clone();
         for &ei in in_edges {
             let edge = &graph.edges[ei as usize];
             if edge.status != GraphEdgeStatus::Resolved {
@@ -1140,41 +1272,83 @@ pub fn impact(
             if source_set.contains(&caller) || resolved_distance.contains_key(&caller) {
                 continue;
             }
+            let mut path = Vec::with_capacity(current_path.len() + 1);
+            path.push(caller);
+            path.extend_from_slice(&current_path);
             resolved_distance.insert(caller, d + 1);
-            resolved_towards.insert(caller, (current, ei));
+            resolved_path.insert(caller, path);
             resolved_order.push(caller);
             queue.push_back(caller);
         }
     }
 
-    // Pass two: all edges, giving a shortest chain for the nodes pass one
-    // could not prove.
+    // Pass two: all edges, plus callers of the trait method when the
+    // impacted node is an impl method (dynamic dispatch, never certain).
     let mut all_distance: HashMap<Node, u32> = HashMap::new();
-    let mut all_towards: HashMap<Node, (Node, u32)> = HashMap::new();
+    let mut all_path: HashMap<Node, Vec<Node>> = HashMap::new();
     let mut all_order: Vec<Node> = Vec::new();
     let mut queue: VecDeque<Node> = VecDeque::new();
     for &source in &sources {
         all_distance.insert(source, 0);
+        all_path.insert(source, vec![source]);
         queue.push_back(source);
+    }
+    for &trait_node in &trait_sources {
+        if let Some(impls) = graph.implementations.get(&trait_node) {
+            for &impl_node in impls {
+                if source_set.contains(&impl_node) || all_distance.contains_key(&impl_node) {
+                    continue;
+                }
+                all_distance.insert(impl_node, 1);
+                all_path.insert(impl_node, vec![impl_node, trait_node]);
+                all_order.push(impl_node);
+                queue.push_back(impl_node);
+            }
+        }
     }
     while let Some(current) = queue.pop_front() {
         let d = all_distance[&current];
         if d >= depth as u32 {
             continue;
         }
-        let Some(in_edges) = graph.incoming.get(&current) else {
-            continue;
-        };
-        for &ei in in_edges {
-            let edge = &graph.edges[ei as usize];
-            let caller = edge.from;
-            if source_set.contains(&caller) || all_distance.contains_key(&caller) {
-                continue;
+        let current_path = all_path[&current].clone();
+        if let Some(in_edges) = graph.incoming.get(&current) {
+            for &ei in in_edges {
+                let edge = &graph.edges[ei as usize];
+                let caller = edge.from;
+                if source_set.contains(&caller) || all_distance.contains_key(&caller) {
+                    continue;
+                }
+                let mut path = Vec::with_capacity(current_path.len() + 1);
+                path.push(caller);
+                path.extend_from_slice(&current_path);
+                all_distance.insert(caller, d + 1);
+                all_path.insert(caller, path);
+                all_order.push(caller);
+                queue.push_back(caller);
             }
-            all_distance.insert(caller, d + 1);
-            all_towards.insert(caller, (current, ei));
-            all_order.push(caller);
-            queue.push_back(caller);
+        }
+        if let Some(trait_nodes) = graph.trait_method.get(&current) {
+            for &trait_node in trait_nodes {
+                let Some(trait_in) = graph.incoming.get(&trait_node) else {
+                    continue;
+                };
+                for &ei in trait_in {
+                    let edge = &graph.edges[ei as usize];
+                    let caller = edge.from;
+                    if source_set.contains(&caller) || all_distance.contains_key(&caller) {
+                        continue;
+                    }
+                    let mut path = Vec::with_capacity(current_path.len() + 2);
+                    path.push(caller);
+                    path.push(trait_node);
+                    path.extend_from_slice(&current_path);
+                    all_distance.insert(caller, d + 1);
+                    all_path.insert(caller, path);
+                    all_order.push(caller);
+                    queue.push_back(caller);
+                }
+            }
         }
     }
 
@@ -1188,21 +1362,16 @@ pub fn impact(
 
     let mut items: Vec<(u32, GraphImpactItem)> = Vec::with_capacity(ordered.len());
     for (seq, node) in ordered.iter().enumerate() {
-        let (d, certain, towards) = match resolved_distance.get(node) {
-            Some(d) => (*d, true, &resolved_towards),
-            None => (all_distance[node], false, &all_towards),
+        let (d, certain, path) = match (resolved_distance.get(node), resolved_path.get(node)) {
+            (Some(&d), Some(path)) => (d, true, path),
+            _ => (all_distance[node], false, &all_path[node]),
         };
         let level = if d == 1 {
             GraphImpactLevel::Direct
         } else {
             GraphImpactLevel::Indirect
         };
-        let mut chain = vec![node_ref(graph, *node)];
-        let mut current = *node;
-        while let Some(&(next, _)) = towards.get(&current) {
-            chain.push(node_ref(graph, next));
-            current = next;
-        }
+        let chain: Vec<GraphNodeRef> = path.iter().map(|&n| node_ref(graph, n)).collect();
         let is_test = node_is_test(graph, *node);
         items.push((
             seq as u32,
@@ -1246,4 +1415,27 @@ fn node_is_test(graph: &Graph, node: Node) -> bool {
     node.symbol
         .and_then(|si| facts.symbols.get(si as usize))
         .is_some_and(|sym| sym.is_test)
+}
+
+fn symbol_at(graph: &Graph, node: Node) -> Option<&crate::facts::SymbolFacts> {
+    node.symbol
+        .and_then(|si| graph.files[node.file as usize].symbols.get(si as usize))
+}
+
+/// A trait method declaration without a body: its signature still ends with
+/// the `;` of the declaration.
+fn is_bodyless_trait_method(graph: &Graph, node: Node) -> bool {
+    graph.implementations.contains_key(&node)
+        && symbol_at(graph, node).is_some_and(|sym| sym.signature.trim_end().ends_with(';'))
+}
+
+fn single_non_test_impl(graph: &Graph, trait_node: Node) -> Option<Node> {
+    let impls = graph.implementations.get(&trait_node)?;
+    let mut non_test = impls.iter().copied().filter(|&n| !node_is_test(graph, n));
+    let first = non_test.next()?;
+    if non_test.next().is_some() {
+        None
+    } else {
+        Some(first)
+    }
 }
