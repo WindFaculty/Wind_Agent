@@ -1,6 +1,7 @@
 //! Workspace layout derived from manifests, for any repository.
 
-use std::collections::{HashMap, HashSet};
+use std::cell::RefCell;
+use std::collections::{HashMap, HashSet, VecDeque};
 use std::sync::Arc;
 
 use windagent_protocol::v3::GraphLanguage;
@@ -47,6 +48,20 @@ fn extends_json(path: &str) -> String {
 
 fn is_under(path: &str, dir: &str) -> bool {
     dir.is_empty() || path == dir || path.starts_with(&format!("{dir}/"))
+}
+
+/// Deepest directory in `map` that contains `path`; an exact path counts.
+fn deepest_dir(map: &HashMap<String, usize>, path: &str) -> Option<usize> {
+    let mut current = path;
+    loop {
+        if let Some(&index) = map.get(current) {
+            return Some(index);
+        }
+        if current.is_empty() {
+            return None;
+        }
+        current = dir_of(current);
+    }
 }
 
 fn relative_to<'a>(path: &'a str, dir: &str) -> &'a str {
@@ -113,6 +128,9 @@ struct CargoEntry {
 struct CargoIndex {
     crates: Vec<CrateInfo>,
     files: Vec<Option<usize>>,
+    /// For each crate, the crates it may reach: itself, all direct
+    /// dependencies, then only regular dependencies further on.
+    allowed: Vec<HashSet<usize>>,
 }
 
 impl CargoIndex {
@@ -282,17 +300,43 @@ impl CargoIndex {
             }
             DepTarget::External
         };
+        let resolve_deps = |ci: usize, list: &[CargoDependency]| -> HashMap<String, DepTarget> {
+            let mut deps = HashMap::new();
+            for dep in list {
+                let target = resolve_dep(ci, dep);
+                deps.insert(dep.name.replace('-', "_"), target);
+            }
+            deps
+        };
         let all_deps: Vec<HashMap<String, DepTarget>> = (0..crates.len())
-            .map(|ci| {
-                let manifest = &crate_manifest[ci];
-                let mut deps = HashMap::new();
-                for dep in &manifest.dependencies {
-                    let target = resolve_dep(ci, dep);
-                    deps.insert(dep.name.replace('-', "_"), target);
-                }
-                deps
-            })
+            .map(|ci| resolve_deps(ci, &crate_manifest[ci].dependencies))
             .collect();
+        let normal_deps: Vec<HashMap<String, DepTarget>> = (0..crates.len())
+            .map(|ci| resolve_deps(ci, &crate_manifest[ci].normal_dependencies))
+            .collect();
+        let mut allowed = Vec::with_capacity(crates.len());
+        for (ci, direct) in all_deps.iter().enumerate() {
+            let mut reachable = HashSet::new();
+            reachable.insert(ci);
+            let mut queue = VecDeque::new();
+            for target in direct.values() {
+                if let DepTarget::Local(target) = target
+                    && reachable.insert(*target)
+                {
+                    queue.push_back(*target);
+                }
+            }
+            while let Some(current) = queue.pop_front() {
+                for target in normal_deps[current].values() {
+                    if let DepTarget::Local(target) = target
+                        && reachable.insert(*target)
+                    {
+                        queue.push_back(*target);
+                    }
+                }
+            }
+            allowed.push(reachable);
+        }
         for (ci, deps) in all_deps.into_iter().enumerate() {
             crates[ci].deps = deps;
         }
@@ -311,7 +355,27 @@ impl CargoIndex {
         CargoIndex {
             crates,
             files: file_crates,
+            allowed,
         }
+    }
+
+    /// Unknown ends keep the candidate; known crates only reach their closure.
+    fn dependency_allows(
+        &self,
+        caller_file: Option<u32>,
+        caller_path: &str,
+        target_file: Option<u32>,
+        target_path: &str,
+    ) -> bool {
+        let Some(caller) = self.crate_of_file(caller_file, caller_path) else {
+            return true;
+        };
+        let Some(target) = self.crate_of_file(target_file, target_path) else {
+            return true;
+        };
+        self.allowed
+            .get(caller)
+            .is_none_or(|allowed| allowed.contains(&target))
     }
 
     fn crate_of_file(&self, file_index: Option<u32>, path: &str) -> Option<usize> {
@@ -585,6 +649,7 @@ struct WebPackage {
     types: Option<String>,
     exports: Vec<(String, String)>,
     ui: bool,
+    dependencies: Vec<String>,
 }
 
 #[derive(Debug, Default)]
@@ -592,6 +657,15 @@ struct WebIndex {
     packages: Vec<WebPackage>,
     by_name: HashMap<String, Vec<usize>>,
     configs: Vec<TsConfigEntry>,
+    /// First package/config seen in each directory, as before when scanning.
+    packages_by_dir: HashMap<String, usize>,
+    configs_by_dir: HashMap<String, usize>,
+    /// The deepest package with a name around each file. A nameless
+    /// `package.json` only sets options for its folder.
+    package_files: Vec<Option<usize>>,
+    effective_cache: RefCell<HashMap<usize, EffectiveTs>>,
+    /// For each package, the local packages it depends on transitively.
+    allowed: Vec<HashSet<usize>>,
 }
 
 impl WebIndex {
@@ -599,6 +673,8 @@ impl WebIndex {
         let mut packages = Vec::new();
         let mut by_name: HashMap<String, Vec<usize>> = HashMap::new();
         let mut configs = Vec::new();
+        let mut packages_by_dir: HashMap<String, usize> = HashMap::new();
+        let mut configs_by_dir: HashMap<String, usize> = HashMap::new();
         for manifest in manifests {
             match &manifest.kind {
                 Manifest::PackageJson(pkg) => {
@@ -613,6 +689,7 @@ impl WebIndex {
                             || dep == "preact"
                     });
                     let idx = packages.len();
+                    packages_by_dir.entry(dir.clone()).or_insert(idx);
                     if let Some(name) = &pkg.name {
                         by_name.entry(name.clone()).or_default().push(idx);
                     }
@@ -623,13 +700,19 @@ impl WebIndex {
                         types: pkg.types.clone(),
                         exports: pkg.exports.clone(),
                         ui,
+                        dependencies: pkg.dependencies.clone(),
                     });
                 }
-                Manifest::TsConfig(config) => configs.push(TsConfigEntry {
-                    path: manifest.path.clone(),
-                    dir: dir_of(&manifest.path).to_string(),
-                    raw: config.clone(),
-                }),
+                Manifest::TsConfig(config) => {
+                    let dir = dir_of(&manifest.path).to_string();
+                    let idx = configs.len();
+                    configs_by_dir.entry(dir.clone()).or_insert(idx);
+                    configs.push(TsConfigEntry {
+                        path: manifest.path.clone(),
+                        dir,
+                        raw: config.clone(),
+                    });
+                }
                 _ => {}
             }
         }
@@ -653,22 +736,63 @@ impl WebIndex {
         for i in ui_dirs {
             packages[i].ui = true;
         }
-        // Deepest package wins: sort by directory length descending for lookup.
+        let mut allowed = Vec::with_capacity(packages.len());
+        for start in 0..packages.len() {
+            let mut reachable = HashSet::new();
+            reachable.insert(start);
+            let mut queue = VecDeque::new();
+            queue.push_back(start);
+            while let Some(current) = queue.pop_front() {
+                for dependency in &packages[current].dependencies {
+                    if let Some(list) = by_name.get(dependency) {
+                        for &target in list {
+                            if reachable.insert(target) {
+                                queue.push_back(target);
+                            }
+                        }
+                    }
+                }
+            }
+            allowed.push(reachable);
+        }
+        let mut named_by_dir: HashMap<String, usize> = HashMap::new();
+        for &index in by_name.values().flatten() {
+            let first = named_by_dir
+                .entry(packages[index].dir.clone())
+                .or_insert(index);
+            *first = (*first).min(index);
+        }
+        let package_files = files
+            .iter()
+            .map(|file| deepest_dir(&named_by_dir, &file.path))
+            .collect();
         WebIndex {
             packages,
             by_name,
             configs,
+            packages_by_dir,
+            configs_by_dir,
+            package_files,
+            effective_cache: RefCell::new(HashMap::new()),
+            allowed,
         }
     }
 
+    fn dependency_allows(&self, caller: Option<usize>, target: Option<usize>) -> bool {
+        let (Some(caller), Some(target)) = (caller, target) else {
+            return true;
+        };
+        self.allowed
+            .get(caller)
+            .is_none_or(|allowed| allowed.contains(&target))
+    }
+
     fn package_for(&self, path: &str) -> Option<usize> {
-        let mut best: Option<(usize, usize)> = None;
-        for (i, pkg) in self.packages.iter().enumerate() {
-            if is_under(path, &pkg.dir) && best.is_none_or(|(_, len)| pkg.dir.len() > len) {
-                best = Some((i, pkg.dir.len()));
-            }
-        }
-        best.map(|(i, _)| i)
+        deepest_dir(&self.packages_by_dir, path)
+    }
+
+    fn package_for_file(&self, file: u32) -> Option<usize> {
+        self.package_files.get(file as usize).copied().flatten()
     }
 
     fn resolve_extends(&self, index: usize, visited: &mut HashSet<usize>) -> EffectiveTs {
@@ -725,16 +849,16 @@ impl WebIndex {
     }
 
     fn nearest_config_by_path(&self, path: &str) -> Option<(usize, EffectiveTs)> {
-        let mut best: Option<(usize, usize)> = None;
-        for (i, config) in self.configs.iter().enumerate() {
-            if is_under(path, &config.dir) && best.is_none_or(|(_, len)| config.dir.len() > len) {
-                best = Some((i, config.dir.len()));
-            }
+        let index = deepest_dir(&self.configs_by_dir, path)?;
+        if let Some(effective) = self.effective_cache.borrow().get(&index) {
+            return Some((index, effective.clone()));
         }
-        best.map(|(i, _)| {
-            let mut visited = HashSet::new();
-            (i, self.resolve_extends(i, &mut visited))
-        })
+        let mut visited = HashSet::new();
+        let effective = self.resolve_extends(index, &mut visited);
+        self.effective_cache
+            .borrow_mut()
+            .insert(index, effective.clone());
+        Some((index, effective))
     }
 
     fn match_pattern(pattern: &str, spec: &str) -> Option<String> {
@@ -1081,6 +1205,24 @@ impl ProjectIndex {
                 Some(DepTarget::External)
             )
         })
+    }
+
+    pub(crate) fn rust_dependency_allows(
+        &self,
+        cur_file: Option<u32>,
+        cur_path: &str,
+        target_file: Option<u32>,
+        target_path: &str,
+    ) -> bool {
+        self.cargo
+            .dependency_allows(cur_file, cur_path, target_file, target_path)
+    }
+
+    pub(crate) fn package_dependency_allows(&self, cur_file: u32, target_file: u32) -> bool {
+        self.web.dependency_allows(
+            self.web.package_for_file(cur_file),
+            self.web.package_for_file(target_file),
+        )
     }
 
     pub(crate) fn package_ui(&self, path: &str) -> bool {

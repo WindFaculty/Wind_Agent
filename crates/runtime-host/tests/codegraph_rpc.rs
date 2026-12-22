@@ -281,9 +281,8 @@ fn manifests_connect_crates_and_editing_one_rebuilds() {
             })
             .collect::<Vec<_>>()
     };
-    let save = |status: &str| vec![("two/src/lib.rs#save".to_string(), status.to_string())];
-    // Without the dependency the name is only a guess.
-    assert_eq!(callees(&mut host), save("ambiguous"));
+    // Without the dependency the call cannot reach the other crate.
+    assert_eq!(callees(&mut host), []);
 
     workspace.write(
         "one/Cargo.toml",
@@ -291,7 +290,8 @@ fn manifests_connect_crates_and_editing_one_rebuilds() {
     );
     wait_changed(&mut host, "one/Cargo.toml");
 
-    assert_eq!(callees(&mut host), save("resolved"));
+    let save = ("two/src/lib.rs#save".to_string(), "resolved".to_string());
+    assert_eq!(callees(&mut host), [save]);
 }
 
 fn percentiles(mut times: Vec<Duration>) -> String {

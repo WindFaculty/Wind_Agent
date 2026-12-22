@@ -85,6 +85,8 @@ pub struct CargoManifest {
     pub workspace_members: Vec<String>,
     pub workspace_dependencies: Vec<CargoDependency>,
     pub dependencies: Vec<CargoDependency>,
+    /// Regular `[dependencies]` only, without dev/build dependencies.
+    pub normal_dependencies: Vec<CargoDependency>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -467,8 +469,9 @@ fn parse_cargo(text: &str) -> Option<CargoManifest> {
     }
     let mut manifest = CargoManifest::default();
     let mut deps: HashMap<String, CargoDependency> = HashMap::new();
+    let mut normal_deps: HashMap<String, CargoDependency> = HashMap::new();
     let mut workspace_deps: HashMap<String, CargoDependency> = HashMap::new();
-    let dependency_table = |table: &[String]| -> Option<(bool, Option<String>)> {
+    let dependency_table = |table: &[String]| -> Option<(&'static str, Option<String>)> {
         if table.first().map(String::as_str) == Some("workspace")
             && table.get(1).map(String::as_str) == Some("dependencies")
         {
@@ -477,21 +480,20 @@ fn parse_cargo(text: &str) -> Option<CargoManifest> {
             } else {
                 None
             };
-            return Some((true, name));
+            return Some(("workspace", name));
         }
         let mut idx = 0usize;
         if table.first().map(String::as_str) == Some("target") {
             idx = 2;
         }
-        let kind = table.get(idx).map(String::as_str)?;
-        if matches!(
-            kind,
-            "dependencies" | "dev-dependencies" | "build-dependencies"
-        ) {
-            let name = table.get(idx + 1).cloned();
-            return Some((false, name));
-        }
-        None
+        let kind = match table.get(idx).map(String::as_str)? {
+            "dependencies" => "normal",
+            "dev-dependencies" => "dev",
+            "build-dependencies" => "build",
+            _ => return None,
+        };
+        let name = table.get(idx + 1).cloned();
+        Some((kind, name))
     };
     for stmt in &statements {
         let table = &stmt.table;
@@ -525,7 +527,7 @@ fn parse_cargo(text: &str) -> Option<CargoManifest> {
             }
             continue;
         }
-        if let Some((is_workspace, table_dep)) = dependency_table(table) {
+        if let Some((kind, table_dep)) = dependency_table(table) {
             let (name, attr) = if let Some(name) = table_dep {
                 let attr = stmt.key.first().cloned();
                 (Some(name), attr)
@@ -539,7 +541,7 @@ fn parse_cargo(text: &str) -> Option<CargoManifest> {
             let Some(name) = name else {
                 continue;
             };
-            let map = if is_workspace {
+            let map = if kind == "workspace" {
                 &mut workspace_deps
             } else {
                 &mut deps
@@ -550,24 +552,28 @@ fn parse_cargo(text: &str) -> Option<CargoManifest> {
                 workspace: false,
                 path: None,
             });
-            match attr.as_deref() {
-                None => {
-                    if let Some(t) = stmt.value.as_table() {
-                        apply_dep_table(entry, t);
-                    }
-                }
-                Some("package") => entry.package = stmt.value.as_str().map(str::to_string),
-                Some("path") => entry.path = stmt.value.as_str().map(str::to_string),
-                Some("workspace") => entry.workspace = stmt.value.as_bool().unwrap_or(false),
-                _ => {}
+            apply_dep_attr(entry, attr.as_deref(), &stmt.value);
+            if kind == "normal" {
+                let entry = normal_deps
+                    .entry(name.clone())
+                    .or_insert_with(|| CargoDependency {
+                        name: name.clone(),
+                        package: None,
+                        workspace: false,
+                        path: None,
+                    });
+                apply_dep_attr(entry, attr.as_deref(), &stmt.value);
             }
         }
     }
     let mut dependencies: Vec<CargoDependency> = deps.into_values().collect();
     dependencies.sort_by(|a, b| a.name.cmp(&b.name));
+    let mut normal_dependencies: Vec<CargoDependency> = normal_deps.into_values().collect();
+    normal_dependencies.sort_by(|a, b| a.name.cmp(&b.name));
     let mut workspace_dependencies: Vec<CargoDependency> = workspace_deps.into_values().collect();
     workspace_dependencies.sort_by(|a, b| a.name.cmp(&b.name));
     manifest.dependencies = dependencies;
+    manifest.normal_dependencies = normal_dependencies;
     manifest.workspace_dependencies = workspace_dependencies;
     if manifest.package_name.is_none()
         && manifest.lib_name.is_none()
@@ -580,6 +586,20 @@ fn parse_cargo(text: &str) -> Option<CargoManifest> {
         return None;
     }
     Some(manifest)
+}
+
+fn apply_dep_attr(entry: &mut CargoDependency, attr: Option<&str>, value: &TomlValue) {
+    match attr {
+        None => {
+            if let Some(t) = value.as_table() {
+                apply_dep_table(entry, t);
+            }
+        }
+        Some("package") => entry.package = value.as_str().map(str::to_string),
+        Some("path") => entry.path = value.as_str().map(str::to_string),
+        Some("workspace") => entry.workspace = value.as_bool().unwrap_or(false),
+        _ => {}
+    }
 }
 
 fn apply_dep_table(entry: &mut CargoDependency, table: &HashMap<String, TomlValue>) {

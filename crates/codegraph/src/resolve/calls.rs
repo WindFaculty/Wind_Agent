@@ -325,6 +325,7 @@ pub(super) struct Resolver<'a> {
     bound_calls: Vec<BoundCalls>,
     /// `(crate root, owner, method)` to method nodes across the crate.
     crate_methods: HashMap<(String, String, String), Vec<Node>>,
+    trait_names: HashSet<String>,
     type_cache: RefCell<Vec<HashMap<String, Option<u32>>>>,
     import_targets: Vec<Vec<(Option<u32>, bool)>>,
     pub(super) projects: ProjectIndex,
@@ -351,6 +352,7 @@ impl<'a> Resolver<'a> {
         let mut bound_calls: Vec<BoundCalls> = Vec::with_capacity(files.len());
         let mut import_targets: Vec<Vec<(Option<u32>, bool)>> = Vec::with_capacity(files.len());
         let mut crate_methods: HashMap<(String, String, String), Vec<Node>> = HashMap::new();
+        let mut trait_names: HashSet<String> = HashSet::new();
         for (fi, file) in files.iter().enumerate() {
             let fidx = fi as u32;
             let mut index = FileIndex::default();
@@ -401,6 +403,9 @@ impl<'a> Resolver<'a> {
                 }
                 if is_type_kind(sym.kind) && sym.owner.is_none() {
                     index.types.entry(sym.name.clone()).or_insert(sidx);
+                }
+                if sym.kind == GraphSymbolKind::Trait && sym.owner.is_none() {
+                    trait_names.insert(sym.name.clone());
                 }
             }
             for field in &file.fields {
@@ -481,6 +486,7 @@ impl<'a> Resolver<'a> {
             test_files,
             bound_calls,
             crate_methods,
+            trait_names,
             type_cache: RefCell::new((0..files.len()).map(|_| HashMap::new()).collect()),
             import_targets,
             projects,
@@ -640,6 +646,59 @@ impl<'a> Resolver<'a> {
             self.sym(*node).is_none_or(|s| !s.is_test)
         });
         nodes
+    }
+
+    fn is_trait_method_candidate(&self, node: Node) -> bool {
+        self.sym(node).is_some_and(|sym| {
+            sym.trait_name.is_some()
+                || sym
+                    .owner
+                    .as_ref()
+                    .is_some_and(|owner| self.trait_names.contains(owner))
+        })
+    }
+
+    /// Limits name-only candidates to crates/packages in the caller's
+    /// dependency closure. Trait methods are exempt: a dynamic call may reach
+    /// an impl in any crate. `true` means at least one candidate was removed.
+    fn filter_by_dependencies(&self, file: u32, pool: Pool, nodes: Vec<Node>) -> (Vec<Node>, bool) {
+        let facts = self.file(file);
+        let language = facts.language;
+        if !matches!(
+            language,
+            GraphLanguage::Rust
+                | GraphLanguage::Typescript
+                | GraphLanguage::Tsx
+                | GraphLanguage::Javascript
+        ) {
+            return (nodes, false);
+        }
+        let caller_path = facts.path.as_str();
+        let mut kept = Vec::with_capacity(nodes.len());
+        let mut removed = false;
+        for node in nodes {
+            let allowed = if language == GraphLanguage::Rust {
+                if matches!(pool, Pool::Method) && self.is_trait_method_candidate(node) {
+                    true
+                } else {
+                    let target_path = self.file(node.file).path.as_str();
+                    self.projects.rust_dependency_allows(
+                        Some(file),
+                        caller_path,
+                        Some(node.file),
+                        target_path,
+                    )
+                }
+            } else {
+                self.projects.package_dependency_allows(file, node.file)
+            };
+            if allowed {
+                kept.push(node);
+            } else {
+                removed = true;
+            }
+        }
+        (kept, removed)
     }
 
     fn decide_for(
@@ -1874,8 +1933,13 @@ impl<'a> Resolver<'a> {
             return Outcome::Counted;
         }
         let nodes = self.filter_candidates(file, call, candidates.clone());
+        let (nodes, filtered) = self.filter_by_dependencies(file, pool, nodes);
         if nodes.is_empty() {
-            return Outcome::Counted;
+            return if filtered {
+                Outcome::External
+            } else {
+                Outcome::Counted
+            };
         }
         Outcome::Ambiguous {
             nodes,
