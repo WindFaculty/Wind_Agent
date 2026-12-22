@@ -254,11 +254,11 @@
                 <caption id="qd">Trả lời ngày 2026-12-22</caption>
                 <thead><tr><th scope="col">Chủ đề</th><th scope="col">Quyết định</th></tr></thead>
                 <tbody>
-                  <tr><th scope="row">Model thử</th><td><code>recursive/flint-v1.1:free</code> trên OpenRouter hoặc bản tương đương trên opencode. Không chạy Qwen trả phí.</td></tr>
+                  <tr><th scope="row">Model thử</th><td><code>recursive/flint-v1.1:free</code> trên OpenRouter hoặc bản tương đương trên opencode. Không chạy Qwen trả phí. Flint dùng đủ cửa sổ 262.144 token; cấu hình 131.072 giữ cho model có cửa sổ nhỏ hơn.</td></tr>
                   <tr><th scope="row">Đích điểm số</th><td>WindAgent phải cao hơn chính model đó khi gọi trần, trên LiveCodeBench v6 và IFBench.</td></tr>
                   <tr><th scope="row">Web</th><td>Trình duyệt thật trên máy cá nhân, hồ sơ riêng của WindAgent. Bỏ phần AI tóm tắt, luôn đọc trang gốc.</td></tr>
                   <tr><th scope="row">Điều khiển máy</th><td>Chạy nền bằng UI Automation trước. Hỏi người dùng khi gửi, mua, xóa hoặc đăng bài.</td></tr>
-                  <tr><th scope="row">Video</th><td>Tham khảo trình dựng kiểu CapCut mã nguồn mở mà agent điều khiển được.</td></tr>
+                  <tr><th scope="row">Video</th><td>Tham khảo trình dựng kiểu CapCut mã nguồn mở mà agent điều khiển được. Đồng ý cài và chạy thử CutVoke trong thư mục riêng.</td></tr>
                   <tr><th scope="row">Sau kế hoạch</th><td>Triển khai toàn bộ, chỉ dừng khi cần chủ dự án quyết định.</td></tr>
                 </tbody>
               </table>
@@ -329,7 +329,7 @@
                   <tr><th scope="row">FW5 · Tìm hiểu web</th><td>W3</td><td>Tool <code>web_research</code> chạy bằng trình duyệt sẵn có với hồ sơ riêng: mở trang tìm kiếm, bỏ khối AI tóm tắt, đọc trang gốc, trả trích đoạn ngắn kèm URL. Gặp CAPTCHA hoặc trang chặn thì dừng và báo người dùng.</td><td>Chạy trên trang mẫu cục bộ; trang chặn trả trạng thái "cần người dùng", không tìm cách vượt.</td></tr>
                   <tr><th scope="row">FW6 · Ứng dụng Windows</th><td>W3</td><td>Tool <code>desktop_observe</code> và <code>desktop_act</code> cho worker, dùng lại <code>desktop-control</code> và cổng an toàn. Đọc cây phần tử dạng văn bản nên model không nhìn ảnh vẫn làm được.</td><td>Gửi, mua, xóa, đăng luôn cần người dùng duyệt; mỗi lúc một worker giữ quyền điều khiển.</td></tr>
                   <tr><th scope="row">FW7 · Tài liệu và video</th><td>W1</td><td>Skill và script sửa docx, xlsx, pptx, pdf; dựng video bằng FFmpeg; nối CutVoke qua MCP sau khi kiểm bản phát hành.</td><td>Sửa tệp mẫu giữ nguyên phần không yêu cầu; dựng được video mẫu có cắt, phụ đề, nhạc và kiểm bằng ffprobe.</td></tr>
-                  <tr><th scope="row">FW8 · Nghiệm thu</th><td>Lead</td><td>Chạy trọn hai bộ với cấu hình đã khóa, trần 131.072; việc mẫu cho web, tài liệu, ứng dụng, video.</td><td>Theo mục 6.</td></tr>
+                  <tr><th scope="row">FW8 · Nghiệm thu</th><td>Lead</td><td>Chạy trọn hai bộ với cấu hình đã khóa; việc mẫu cho web, tài liệu, ứng dụng, video.</td><td>Theo mục 6.</td></tr>
                 </tbody>
               </table>
             </div>
@@ -340,7 +340,7 @@
             <h2>6. Cách đo và điều kiện đạt</h2>
             <ul>
               <li><strong>Bộ kiểm.</strong> LiveCodeBench: 175 bài trong <code>test6.jsonl</code> (phần thêm ở bản v6). IFBench: 300 câu, điểm chính là loose theo prompt như bài báo gốc. Một <a href="https://huggingface.co/datasets/livecodebench/code_generation_lite/discussions/16">báo cáo cộng đồng</a> nêu 5 bài v6 có đáp án hỏng; vẫn giữ trong tổng và ghi chú riêng.</li>
-              <li><strong>Hai nhánh.</strong> Gọi trần: một lời gọi, không tool. WindAgent: host thật, cùng model, cùng trần đầu ra, cửa sổ bị khóa ở 131.072.</li>
+              <li><strong>Hai nhánh.</strong> Gọi trần: một lời gọi, không tool. WindAgent: host thật, cùng model, cùng trần đầu ra, cửa sổ thật 262.144 của Flint. Báo cáo ghi mức context cao nhất từng bài; bài không vượt 131.072 thì kết quả cũng áp dụng cho model 131k.</li>
               <li><strong>Không gian lận.</strong> Agent chỉ thấy đề và ví dụ công khai, không có mạng. Test ẩn và bộ chấm IFBench không bao giờ vào prompt, tool hay skill. Người viết FW2 và FW3 không mở dữ liệu của hai bộ này.</li>
               <li><strong>Chỉnh trên tập khác.</strong> LiveCodeBench bản trước v6 và tập huấn luyện IF-RLVR (ràng buộc khác IFBench). Bộ kiểm chỉ chạy khi cấu hình đã khóa.</li>
               <li><strong>Đạt</strong> khi điểm WindAgent cao hơn và cận dưới khoảng tin cậy 95% của chênh lệch ghép cặp lớn hơn 0 trên từng bộ. Cao hơn nhưng khoảng tin cậy chứa 0 thì ghi "chưa kết luận".</li>
