@@ -1023,11 +1023,13 @@ fn build_answer_body(
                 body.push_str(
                     "\nThis covers the other plain Git Bash commands of this dispatch too.",
                 );
+                body.push_str("\nRetry the action now.");
+            } else {
+                body.push_str(
+                    "\nRetry the action now. Use exactly the same call and arguments; \
+                     a reworded command needs a new approval.",
+                );
             }
-            body.push_str(
-                "\nRetry the action now. Use exactly the same call and arguments; \
-                 a reworded command needs a new approval.",
-            );
             body
         }
         ApprovalOutcome::Deny { reason, .. } => {
