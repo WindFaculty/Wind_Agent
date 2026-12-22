@@ -79,3 +79,5 @@ Worker loại `code` chạy với isolation `worktree`: thư mục bài là repo
 
 Trần thời gian của worker (`background.per_run_timeout_secs`, mặc định sản phẩm 1.800 s) được bộ đo đặt bằng `--timeout` và ghi vào cấu hình. Harness chờ lâu hơn trần đó 120 s nên trần worker là giới hạn thật. Lý do kết thúc dispatch ghi ở `dispatch_error` (hết giờ bắt đầu bằng `timeout:`). Trần `per_run_max_turns` (60 lượt gọi model) và `per_run_max_tokens` (2 triệu, vào cộng ra) giữ mặc định.
 
+Look around (tác vụ nền của host, mặc định bật) bị tắt trong bộ đo. Mỗi kết quả worker có `non_worker_requests`: số request lên model không mang lời mở đầu của task đã giao; giá trị đúng là 0 (lượt tóm tắt khi nén ngữ cảnh, nếu có, cũng được đếm vào đây nếu không mang lời mở đầu).
+

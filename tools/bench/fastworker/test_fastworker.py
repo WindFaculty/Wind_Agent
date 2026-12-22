@@ -129,6 +129,14 @@ class Report(unittest.TestCase):
             self.assertEqual(list(Path(tmp).iterdir()), [path])
 
 
+class WorkerRequests(unittest.TestCase):
+    def test_only_the_dispatched_task_counts_as_worker(self):
+        preamble = {"role": "user", "content": [{"type": "text", "text": proxy.WORKER_MARK + " Your task ID is: t"}]}
+        self.assertTrue(proxy.is_worker_request([{"role": "system", "content": "s"}, preamble]))
+        background = {"role": "user", "content": "Look around. " + "snapshot"}
+        self.assertFalse(proxy.is_worker_request([{"role": "system", "content": proxy.WORKER_MARK}, background]))
+
+
 class IfBench(unittest.TestCase):
     def test_reference_checker(self):
         src = Path(os.environ.get("FW_HOME", "D:/data/fast-worker")) / "ifbench-src"
@@ -337,6 +345,7 @@ class WorkerArm(unittest.TestCase):
         self.assertGreaterEqual(result["resumed_turns"], 1, context)
         # Only worker requests reach the model: the coordinator is scripted by the proxy.
         self.assertEqual(result["calls"], len(CodeWorker.seen), context)
+        self.assertEqual(result["non_worker_requests"], 0, context)
         self.assertFalse(any("orch_plan" in names for names in CodeWorker.seen))
         # One Bash approval per dispatch of a code worker in a worktree.
         self.assertEqual(result["approvals"], 1, context)

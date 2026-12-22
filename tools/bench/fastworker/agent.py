@@ -144,7 +144,7 @@ def config_of(a, pins: dict) -> dict:
     if a.worker:
         script = [scripted_call([], worker_task(name, "")) for name in WORKER_KINDS]
         config["worker"] = {"kinds": WORKER_KINDS, "isolation": WORKER_ISOLATION, "approver": "harness",
-                            "worker_timeout_secs": a.timeout,
+                            "worker_timeout_secs": a.timeout, "look_around": "off",
                             "script_sha256": sha256(json.dumps([script, ANSWER_FILE_RULE]).encode()),
                             "proxy_sha256": sha256((HERE / "proxy.py").read_bytes())}
     config["digest"] = sha256(json.dumps(config, sort_keys=True).encode())[:16]
@@ -279,6 +279,7 @@ class AgentRunner:
                     result.update(dispatch_state=windagent.get("dispatch_state"),
                                   solution_source=windagent.get("solution_source"),
                                   dispatch_error=windagent.get("dispatch_error"),
+                                  non_worker_requests=sum(bool(c.get("sent")) and not c.get("worker") for c in calls),
                                   approvals=windagent.get("permissions_allowed", 0),
                                   resumed_turns=max(windagent.get("turns", 0) - 1, 0))
             if name.startswith("lcb"):
