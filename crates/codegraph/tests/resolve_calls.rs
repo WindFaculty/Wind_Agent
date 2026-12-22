@@ -41,11 +41,35 @@ fn boundaries_follow_repo_conventions() {
         ("scripts/gen.ts", TS, GraphBoundary::Tooling),
         ("spikes/x.rs", RUST, GraphBoundary::Tooling),
     ];
-    let files: Vec<FileFacts> = paths
+    let mut files: Vec<FileFacts> = paths
         .iter()
         .map(|(path, lang, _)| file(path, *lang))
         .collect();
-    let graph = build(files);
+    // protocol file declares an RPC channel constant -> IPC boundary from facts.
+    if let Some(proto) = files
+        .iter_mut()
+        .find(|f| f.path == "crates/protocol/src/v3/codegraph.rs")
+    {
+        proto.channels = vec![channel(
+            ChannelRole::Name,
+            "codegraph/x",
+            Some("RPC_X"),
+            None,
+            1,
+        )];
+    }
+    // ... and only because something registers it.
+    if let Some(handler) = files
+        .iter_mut()
+        .find(|f| f.path == "crates/runtime-host/src/rpc/x.rs")
+    {
+        handler.channels = vec![channel(ChannelRole::Handler, "RPC_X", None, None, 1)];
+    }
+    let manifests = manifests(&[(
+        "apps/desktop/package.json",
+        r#"{"name":"desktop","dependencies":{"react":"18"}}"#,
+    )]);
+    let graph = build_with_manifests(files, &manifests);
     let actual: Vec<GraphBoundary> = graph.boundaries.clone();
     let mut sorted = paths.to_vec();
     sorted.sort_by_key(|(path, _, _)| *path);
@@ -55,12 +79,19 @@ fn boundaries_follow_repo_conventions() {
 
 #[test]
 fn unknown_repo_ts_is_ui_when_its_root_has_tsx() {
-    let graph = build(vec![
-        file("web/App.tsx", TSX),
-        file("web/lib/util.ts", TS),
-        file("server/x.ts", TS),
-        file("server/y.rs", RUST),
-    ]);
+    let manifests = manifests(&[(
+        "web/package.json",
+        r#"{"name":"web","dependencies":{"react":"18"}}"#,
+    )]);
+    let graph = build_with_manifests(
+        vec![
+            file("web/App.tsx", TSX),
+            file("web/lib/util.ts", TS),
+            file("server/x.ts", TS),
+            file("server/y.rs", RUST),
+        ],
+        &manifests,
+    );
     assert_eq!(
         graph.boundaries,
         vec![
@@ -231,8 +262,8 @@ fn rust_import_resolves_and_links_files() {
 }
 
 #[test]
-fn crate_identifier_maps_to_crates_directory() {
-    let mut main = file("crates/agent/src/main.rs", RUST);
+fn crate_identifier_maps_to_declared_workspace_dependency() {
+    let mut main = file("apps/app/src/main.rs", RUST);
     main.symbols = vec![func("main")];
     main.imports = vec![import(
         "windagent_protocol::v3::codegraph",
@@ -240,10 +271,26 @@ fn crate_identifier_maps_to_crates_directory() {
         "helper",
     )];
     main.calls = vec![bare(Some(0), "helper", 5)];
+    let mut proto_lib = file("crates/protocol/src/lib.rs", RUST);
+    proto_lib.symbols = vec![func("v3")];
     let mut proto = file("crates/protocol/src/v3/codegraph.rs", RUST);
     proto.symbols = vec![func("helper")];
-    let graph = build(vec![main, proto]);
-    let main_node = node(&graph, "crates/agent/src/main.rs", "main");
+    let manifests = manifests(&[
+        (
+            "Cargo.toml",
+            "[workspace]\nmembers = [\"apps/app\", \"crates/protocol\"]\n[workspace.dependencies]\nwindagent-protocol = { path = \"crates/protocol\" }\n",
+        ),
+        (
+            "apps/app/Cargo.toml",
+            "[package]\nname = \"app\"\n[dependencies]\nwindagent-protocol.workspace = true\n",
+        ),
+        (
+            "crates/protocol/Cargo.toml",
+            "[package]\nname = \"windagent-protocol\"\n",
+        ),
+    ]);
+    let graph = build_with_manifests(vec![main, proto_lib, proto], &manifests);
+    let main_node = node(&graph, "apps/app/src/main.rs", "main");
     let helper = node(&graph, "crates/protocol/src/v3/codegraph.rs", "helper");
     assert_eq!(
         resolved_targets(&graph, main_node, "helper"),

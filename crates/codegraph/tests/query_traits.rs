@@ -370,16 +370,27 @@ fn trait_imported_from_another_crate_wins_over_unrelated_same_name() {
         symbol("Handler", None, GraphSymbolKind::Trait).lines(1, 10),
         decl("Handler", "handle").lines(3, 3),
     ];
+    let mut a_lib = file("crates/a/src/lib.rs", RUST);
+    a_lib.symbols = vec![func("a_root")];
     let mut b_impl = file("crates/b/src/x.rs", RUST);
     b_impl.symbols = vec![method("JobB", "handle").in_trait("Handler")];
     b_impl.imports = vec![import("windagent_a::t", "Handler", "Handler")];
-    let graph = build(vec![a_t, c_t, b_impl]);
+    let manifests = manifests(&[
+        ("crates/a/Cargo.toml", "[package]\nname = \"windagent-a\"\n"),
+        (
+            "crates/b/Cargo.toml",
+            "[package]\nname = \"b\"\n[dependencies]\nwindagent-a = { path = \"../a\" }\n",
+        ),
+    ]);
+    let graph = build_with_manifests(vec![a_t, a_lib, c_t, b_impl], &manifests);
+    let trait_a = node(&graph, "crates/a/src/t.rs", "Handler");
     let method_a = Node {
-        file: 0,
+        file: trait_a.file,
         symbol: Some(1),
     };
+    let trait_c = node(&graph, "crates/c/src/t.rs", "Handler");
     let method_c = Node {
-        file: 2,
+        file: trait_c.file,
         symbol: Some(1),
     };
     let job = node(&graph, "crates/b/src/x.rs", "handle");

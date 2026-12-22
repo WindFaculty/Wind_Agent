@@ -5,15 +5,27 @@ use std::sync::Arc;
 use windagent_codegraph::extract::extract;
 use windagent_codegraph::facts::{Callee, FileFacts, Receiver};
 use windagent_codegraph::graph::{Edge, Graph};
-use windagent_codegraph::resolve::build;
+use windagent_codegraph::project::{ManifestFacts, read_manifest};
+use windagent_codegraph::resolve::{build, build_project};
 use windagent_protocol::v3::{GraphEdgeBasis, GraphEdgeKind, GraphEdgeStatus, GraphLanguage};
 
 fn build_sources(sources: &[(&str, GraphLanguage, &str)]) -> Graph {
+    build_sources_with_manifests(sources, &[])
+}
+
+fn build_sources_with_manifests(
+    sources: &[(&str, GraphLanguage, &str)],
+    manifests: &[(&str, &str)],
+) -> Graph {
     let files: Vec<Arc<FileFacts>> = sources
         .iter()
         .map(|(path, language, text)| Arc::new(extract(path, *language, text)))
         .collect();
-    build(files, None)
+    let manifests: Vec<Arc<ManifestFacts>> = manifests
+        .iter()
+        .map(|(path, text)| Arc::new(read_manifest(path, text).expect("manifest parses")))
+        .collect();
+    build_project(files, &manifests, None)
 }
 
 fn file_idx(graph: &Graph, path: &str) -> usize {
@@ -283,12 +295,24 @@ fn f() {
     let _ = PolicyLimit::default_limit();
 }
 "#;
-    let graph = build_sources(&[
-        ("crates/gateway/src/lib.rs", RUST, lib),
-        ("crates/gateway/src/scheduler/mod.rs", RUST, sched),
-        ("crates/gateway/src/scheduler/policy.rs", RUST, policy),
-        ("crates/app/src/main.rs", RUST, app),
-    ]);
+    let graph = build_sources_with_manifests(
+        &[
+            ("crates/gateway/src/lib.rs", RUST, lib),
+            ("crates/gateway/src/scheduler/mod.rs", RUST, sched),
+            ("crates/gateway/src/scheduler/policy.rs", RUST, policy),
+            ("crates/app/src/main.rs", RUST, app),
+        ],
+        &[
+            (
+                "crates/gateway/Cargo.toml",
+                "[package]\nname = \"windagent-gateway\"\n",
+            ),
+            (
+                "crates/app/Cargo.toml",
+                "[package]\nname = \"app\"\n[dependencies]\nwindagent-gateway = { path = \"../gateway\" }\n",
+            ),
+        ],
+    );
     assert_eq!(
         assert_resolved(
             &graph,

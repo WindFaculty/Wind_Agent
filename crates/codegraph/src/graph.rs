@@ -4,11 +4,13 @@ use std::collections::HashMap;
 use std::sync::Arc;
 
 use windagent_protocol::v3::{
-    GraphBoundary, GraphEdgeBasis, GraphEdgeKind, GraphEdgeStatus, GraphLanguageStats,
-    GraphSymbolKind,
+    GraphBoundary, GraphEdgeBasis, GraphEdgeKind, GraphEdgeStatus, GraphLanguage,
+    GraphLanguageStats, GraphSymbolKind,
 };
 
 use crate::facts::FileFacts;
+use crate::resolve::module::Paths;
+use crate::resolve::project::ProjectIndex;
 
 /// A file, or one symbol of it. Indexes are only valid inside one [`Graph`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
@@ -52,38 +54,14 @@ pub struct Graph {
     pub stats: Vec<GraphLanguageStats>,
 }
 
-fn crate_root(path: &str) -> Option<String> {
-    let parts: Vec<&str> = path.split('/').collect();
-    let pos = parts.iter().position(|segment| *segment == "src")?;
-    Some(parts[..=pos].join("/"))
-}
-
-fn import_prefixes(module: &str, current_root: Option<&str>) -> Vec<String> {
-    let Some(first) = module.split("::").next().map(str::trim) else {
-        return Vec::new();
-    };
-    match first {
-        "" => Vec::new(),
-        "crate" | "self" | "super" => current_root
-            .map(|root| vec![format!("{root}/")])
-            .unwrap_or_default(),
-        name if name.starts_with("windagent_") => {
-            let suffix = &name["windagent_".len()..];
-            vec![
-                format!("crates/{}/", suffix.replace('_', "-")),
-                format!("crates/{suffix}/"),
-            ]
-        }
-        _ => Vec::new(),
-    }
-}
-
 fn choose_trait_defs(
     file: &FileFacts,
     file_index: u32,
     trait_name: &str,
     candidates: &[Node],
     files: &[Arc<FileFacts>],
+    paths: &Paths,
+    projects: &ProjectIndex,
 ) -> Vec<Node> {
     if candidates.len() == 1 {
         return candidates.to_vec();
@@ -96,13 +74,16 @@ fn choose_trait_defs(
     if !same_file.is_empty() {
         return same_file;
     }
-    let root = crate_root(&file.path);
-    if let Some(root) = &root {
+    let caller_crate = projects.rust_crate_key(Some(file_index), &file.path);
+    if let Some(caller_crate) = &caller_crate {
         let same_crate: Vec<Node> = candidates
             .iter()
             .copied()
             .filter(|node| {
-                crate_root(&files[node.file as usize].path).as_deref() == Some(root.as_str())
+                projects
+                    .rust_crate_key(Some(node.file), &files[node.file as usize].path)
+                    .as_ref()
+                    == Some(caller_crate)
             })
             .collect();
         if !same_crate.is_empty() {
@@ -114,11 +95,24 @@ fn choose_trait_defs(
         if import.local != trait_name && import.imported != trait_name {
             continue;
         }
-        for prefix in import_prefixes(&import.module, root.as_deref()) {
-            for &candidate in candidates {
-                if files[candidate.file as usize].path.starts_with(&prefix) {
-                    imported.push(candidate);
-                }
+        let Some(target) = projects.module_file(
+            paths,
+            Some(file_index),
+            &file.path,
+            GraphLanguage::Rust,
+            &import.module,
+        ) else {
+            continue;
+        };
+        let target_crate = projects.rust_crate_key(Some(target), &files[target as usize].path);
+        for &candidate in candidates {
+            let same_file = candidate.file == target;
+            let same_target_crate = target_crate.is_some()
+                && projects
+                    .rust_crate_key(Some(candidate.file), &files[candidate.file as usize].path)
+                    == target_crate;
+            if same_file || same_target_crate {
+                imported.push(candidate);
             }
         }
     }
@@ -135,6 +129,8 @@ fn choose_trait_defs(
 /// (`Display`, `Drop`, …) are ignored.
 pub(crate) fn build_trait_links(
     files: &[Arc<FileFacts>],
+    paths: &Paths,
+    projects: &ProjectIndex,
 ) -> (HashMap<Node, Vec<Node>>, HashMap<Node, Vec<Node>>) {
     let mut trait_defs: HashMap<&str, Vec<Node>> = HashMap::new();
     for (fi, file) in files.iter().enumerate() {
@@ -164,7 +160,8 @@ pub(crate) fn build_trait_links(
             let Some(candidates) = trait_defs.get(trait_name) else {
                 continue;
             };
-            let chosen = choose_trait_defs(file, fidx, trait_name, candidates, files);
+            let chosen =
+                choose_trait_defs(file, fidx, trait_name, candidates, files, paths, projects);
             let impl_node = Node {
                 file: fidx,
                 symbol: Some(si as u32),

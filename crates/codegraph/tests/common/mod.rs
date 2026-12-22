@@ -8,6 +8,7 @@ use windagent_codegraph::facts::{
     Receiver, SymbolFacts,
 };
 use windagent_codegraph::graph::{Graph, Node};
+use windagent_codegraph::project::{ManifestFacts, read_manifest};
 use windagent_codegraph::resolve;
 use windagent_codegraph::semantic::SemanticIndex;
 use windagent_protocol::v3::{
@@ -332,4 +333,15 @@ pub fn impact_params(
         depth: depth.map(sn),
         limit: limit.map(sn),
     }
+}
+
+pub fn manifests(list: &[(&str, &str)]) -> Vec<Arc<ManifestFacts>> {
+    list.iter()
+        .map(|(path, text)| Arc::new(read_manifest(path, text).expect("manifest parses")))
+        .collect()
+}
+
+pub fn build_with_manifests(files: Vec<FileFacts>, manifests: &[Arc<ManifestFacts>]) -> Graph {
+    let files: Vec<Arc<FileFacts>> = files.into_iter().map(Arc::new).collect();
+    resolve::build_project(files, manifests, None)
 }

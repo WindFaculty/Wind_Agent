@@ -1,7 +1,8 @@
 //! Turns facts into edges.
 
 mod calls;
-mod module;
+pub(crate) mod module;
+pub(crate) mod project;
 
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::sync::Arc;
@@ -20,19 +21,31 @@ use calls::{Outcome, Resolver, SemanticHit};
 /// An ambiguous call with more candidates than this is only counted.
 pub const MAX_CANDIDATES: usize = 5;
 
-/// Builds the graph. `semantic` wins over syntax for every file whose
-/// `content_hash` it still matches.
+/// Builds the graph without project manifests.
 #[must_use]
-pub fn build(mut files: Vec<Arc<FileFacts>>, semantic: Option<&SemanticIndex>) -> Graph {
+pub fn build(files: Vec<Arc<FileFacts>>, semantic: Option<&SemanticIndex>) -> Graph {
+    build_project(files, &[], semantic)
+}
+
+/// Builds the graph using project manifests. `semantic` wins over syntax for
+/// every file whose `content_hash` it still matches.
+#[must_use]
+pub fn build_project(
+    mut files: Vec<Arc<FileFacts>>,
+    manifests: &[Arc<crate::project::ManifestFacts>],
+    semantic: Option<&SemanticIndex>,
+) -> Graph {
     files.sort_by(|a, b| a.path.cmp(&b.path));
-    let boundaries = boundaries(&files);
     let paths: module::Paths = files
         .iter()
         .enumerate()
         .map(|(i, f)| (f.path.clone(), i as u32))
         .collect();
+    let projects = project::ProjectIndex::new(&files, manifests, &paths);
+    let boundaries = boundaries(&files, &projects);
     let (ids, node_ids) = build_ids(&files);
-    let (implementations, trait_method) = crate::graph::build_trait_links(&files);
+    let (implementations, trait_method) =
+        crate::graph::build_trait_links(&files, &paths, &projects);
 
     let mut edges: Vec<Edge> = Vec::new();
     let mut outgoing: HashMap<Node, Vec<u32>> = HashMap::new();
@@ -40,7 +53,7 @@ pub fn build(mut files: Vec<Arc<FileFacts>>, semantic: Option<&SemanticIndex>) -
     let mut stats: BTreeMap<GraphLanguage, LangAcc> = BTreeMap::new();
 
     {
-        let resolver = Resolver::new(&files, paths);
+        let resolver = Resolver::new(&files, paths, projects);
         let channels = collect_channels(&files, &resolver);
         for (fi, file) in files.iter().enumerate() {
             let fidx = fi as u32;
@@ -259,58 +272,87 @@ fn has_segment(path: &str, wanted: &str) -> bool {
     path.split('/').any(|s| s == wanted)
 }
 
-fn under_prefix(path: &str, prefix: &str) -> bool {
-    path == prefix || path.starts_with(&format!("{prefix}/"))
-}
-
 fn root_key(path: &str) -> &str {
     path.split_once('/').map(|(root, _)| root).unwrap_or("")
 }
 
-fn boundaries(files: &[Arc<FileFacts>]) -> Vec<GraphBoundary> {
-    let tsx_roots: HashSet<&str> = files
+fn boundaries(files: &[Arc<FileFacts>], projects: &project::ProjectIndex) -> Vec<GraphBoundary> {
+    // Names something in the workspace registers or calls. Constants that only
+    // look like a channel ("application/json") do not make a file IPC.
+    let used: HashSet<&str> = files
         .iter()
-        .filter(|f| f.path.ends_with(".tsx"))
-        .map(|f| root_key(&f.path))
+        .flat_map(|file| &file.channels)
+        .filter(|fact| matches!(fact.role, ChannelRole::Handler | ChannelRole::Request))
+        .map(|fact| fact.channel.as_str())
         .collect();
     files
         .iter()
-        .map(|file| boundary_of(file, &tsx_roots))
+        .map(|file| boundary_of(file, projects, &used))
         .collect()
 }
 
-fn boundary_of(file: &FileFacts, tsx_roots: &HashSet<&str>) -> GraphBoundary {
+fn declares_ipc(file: &FileFacts, used: &HashSet<&str>) -> bool {
+    file.channels.iter().any(|fact| match fact.role {
+        ChannelRole::Handler => true,
+        ChannelRole::Name => {
+            used.contains(fact.channel.as_str())
+                || fact
+                    .symbol
+                    .as_deref()
+                    .is_some_and(|name| used.contains(name))
+        }
+        _ => false,
+    })
+}
+
+fn is_test_path(path: &str, language: GraphLanguage) -> bool {
+    let name = path.rsplit('/').next().unwrap_or(path);
+    if path.split('/').any(|s| s == "tests" || s == "__tests__") {
+        return true;
+    }
+    if name.contains(".test.") || name.contains(".spec.") {
+        return true;
+    }
+    language == GraphLanguage::Python
+        && (name.starts_with("test_") || name.ends_with("_test.py") || name.ends_with("_test.pyi"))
+}
+
+fn boundary_of(
+    file: &FileFacts,
+    projects: &project::ProjectIndex,
+    used: &HashSet<&str>,
+) -> GraphBoundary {
     let path = file.path.as_str();
     let file_name = path.rsplit('/').next().unwrap_or(path);
-    if (has_segment(path, "tests") && file_name != "tests") || file_name.contains(".test.") {
+    let web = matches!(
+        file.language,
+        GraphLanguage::Typescript | GraphLanguage::Tsx | GraphLanguage::Javascript
+    );
+    if is_test_path(path, file.language) {
         return GraphBoundary::Test;
     }
-    if under_prefix(path, "apps/desktop/src/ipc")
-        || has_segment(path, "src-tauri")
-        || under_prefix(path, "crates/protocol")
-        || under_prefix(path, "crates/runtime-host/src/rpc")
-    {
+    if has_segment(path, "src-tauri") || has_segment(path, "ipc") || has_segment(path, "rpc") {
         return GraphBoundary::Ipc;
     }
     if has_segment(path, "generated") && file_name != "generated" {
         return GraphBoundary::Shared;
     }
-    if under_prefix(path, "apps/desktop/src") {
-        return GraphBoundary::Ui;
-    }
-    if matches!(root_key(path), "tools" | "scripts" | "spikes") {
+    if matches!(
+        root_key(path),
+        "tools" | "scripts" | "spikes" | "bench" | "benches"
+    ) {
         return GraphBoundary::Tooling;
     }
-    match file.language {
-        GraphLanguage::Typescript | GraphLanguage::Tsx => {
-            if path.ends_with(".tsx") || tsx_roots.contains(root_key(path)) {
-                GraphBoundary::Ui
-            } else {
-                GraphBoundary::Backend
-            }
-        }
-        _ => GraphBoundary::Backend,
+    if web && projects.package_ui(path) {
+        return GraphBoundary::Ui;
     }
+    if declares_ipc(file, used) {
+        return GraphBoundary::Ipc;
+    }
+    if web && (path.ends_with(".tsx") || path.ends_with(".jsx")) {
+        return GraphBoundary::Ui;
+    }
+    GraphBoundary::Backend
 }
 
 /// Channel facts grouped for matching requests to handlers.

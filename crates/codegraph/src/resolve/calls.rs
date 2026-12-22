@@ -3,7 +3,6 @@
 use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
-
 use windagent_protocol::v3::{GraphEdgeBasis, GraphLanguage, GraphSymbolKind};
 
 use crate::facts::{CallFacts, Callee, FileFacts, ImportFacts, Receiver, SymbolFacts};
@@ -11,7 +10,8 @@ use crate::graph::Node;
 use crate::semantic::SemanticIndex;
 
 use super::MAX_CANDIDATES;
-use super::module::{self, Paths};
+use super::module::Paths;
+use super::project::ProjectIndex;
 
 /// What the semantic index proves for one call.
 pub(super) enum SemanticHit {
@@ -282,6 +282,8 @@ fn line_in_inline_test(facts: &FileFacts, line: u32) -> bool {
 
 fn resolve_import_target(
     paths: &Paths,
+    projects: &ProjectIndex,
+    cur_file: u32,
     facts: &FileFacts,
     import: &ImportFacts,
 ) -> (Option<u32>, bool) {
@@ -294,11 +296,12 @@ fn resolve_import_target(
     let resolve = |module: &str| -> Option<u32> {
         if inside_inline
             && module.split("::").next() == Some("super")
-            && let Some(found) = module::module_file_super_test(paths, &facts.path, module)
+            && let Some(found) =
+                projects.module_file_super_test(paths, Some(cur_file), &facts.path, module)
         {
             return Some(found);
         }
-        module::module_file(paths, &facts.path, facts.language, module)
+        projects.module_file(paths, Some(cur_file), &facts.path, facts.language, module)
     };
     if let Some(target) = resolve(&import.module) {
         return (Some(target), false);
@@ -324,6 +327,7 @@ pub(super) struct Resolver<'a> {
     crate_methods: HashMap<(String, String, String), Vec<Node>>,
     type_cache: RefCell<Vec<HashMap<String, Option<u32>>>>,
     import_targets: Vec<Vec<(Option<u32>, bool)>>,
+    pub(super) projects: ProjectIndex,
 }
 
 fn is_type_kind(kind: GraphSymbolKind) -> bool {
@@ -339,7 +343,7 @@ fn is_type_kind(kind: GraphSymbolKind) -> bool {
 }
 
 impl<'a> Resolver<'a> {
-    pub(super) fn new(files: &'a [Arc<FileFacts>], paths: Paths) -> Self {
+    pub(super) fn new(files: &'a [Arc<FileFacts>], paths: Paths, projects: ProjectIndex) -> Self {
         let mut indexes = Vec::with_capacity(files.len());
         let mut by_name_free: HashMap<Family, HashMap<String, Vec<Node>>> = HashMap::new();
         let mut by_name_method: HashMap<Family, HashMap<String, Vec<Node>>> = HashMap::new();
@@ -415,7 +419,7 @@ impl<'a> Resolver<'a> {
                     .push(ii);
             }
             if file.language == GraphLanguage::Rust
-                && let Some(root) = module::rust_src_root(&file.path)
+                && let Some(root) = projects.rust_crate_key(Some(fidx), &file.path)
             {
                 for (si, sym) in file.symbols.iter().enumerate() {
                     if let Some(owner) = &sym.owner {
@@ -450,7 +454,7 @@ impl<'a> Resolver<'a> {
             import_targets.push(
                 file.imports
                     .iter()
-                    .map(|import| resolve_import_target(&paths, file, import))
+                    .map(|import| resolve_import_target(&paths, &projects, fidx, file, import))
                     .collect(),
             );
             let mut bounds: BoundCalls = HashMap::new();
@@ -479,6 +483,7 @@ impl<'a> Resolver<'a> {
             crate_methods,
             type_cache: RefCell::new((0..files.len()).map(|_| HashMap::new()).collect()),
             import_targets,
+            projects,
         }
     }
 
@@ -534,11 +539,22 @@ impl<'a> Resolver<'a> {
         if facts.language == GraphLanguage::Rust
             && inside_test
             && module.split("::").next() == Some("super")
-            && let Some(found) = module::module_file_super_test(&self.paths, &facts.path, module)
+            && let Some(found) = self.projects.module_file_super_test(
+                &self.paths,
+                Some(cur_file),
+                &facts.path,
+                module,
+            )
         {
             return Some(found);
         }
-        module::module_file(&self.paths, &facts.path, facts.language, module)
+        self.projects.module_file(
+            &self.paths,
+            Some(cur_file),
+            &facts.path,
+            facts.language,
+            module,
+        )
     }
 
     /// `(line, column)` target proven by a type checker, when the semantic
@@ -850,13 +866,18 @@ impl<'a> Resolver<'a> {
         }
         let facts = self.file(file);
         for (ii, import) in facts.imports.iter().enumerate() {
-            if !import.reexport {
+            let python_reexport = facts.language == GraphLanguage::Python;
+            if !import.reexport && !python_reexport {
                 continue;
             }
             let wanted = if import.imported == "*" {
                 name
             } else if import.imported == name || import.local == name {
-                import.imported.as_str()
+                if import.imported == "self" {
+                    name
+                } else {
+                    import.imported.as_str()
+                }
             } else {
                 continue;
             };
@@ -881,6 +902,14 @@ impl<'a> Resolver<'a> {
         }
         let last = q.rsplit("::").next().unwrap_or(q);
         let upper_last = last.chars().next().is_some_and(|c| c.is_uppercase());
+        if self.file(file).language == GraphLanguage::Rust
+            && let Some(first) = q.split("::").next()
+            && self
+                .projects
+                .rust_dep_external(Some(file), &self.file(file).path, first)
+        {
+            return Outcome::External;
+        }
 
         // `Self::f`.
         if last == "Self" {
@@ -1219,7 +1248,8 @@ impl<'a> Resolver<'a> {
         }
     }
 
-    /// `import fw` then `fw.done(..)`: a Python local naming a module.
+    /// `import fw` then `fw.done(..)`: a local naming a module (Python), or a
+    /// TypeScript/JS namespace import `import * as ns`.
     fn python_module_receiver(
         &self,
         file: u32,
@@ -1228,15 +1258,55 @@ impl<'a> Resolver<'a> {
         fields: &[String],
     ) -> Option<Outcome> {
         let facts = self.file(file);
-        if facts.language != GraphLanguage::Python {
+        let imports = self.index(file).imports_by_local.get(name)?;
+        if facts.language != GraphLanguage::Python
+            && !matches!(
+                facts.language,
+                GraphLanguage::Typescript | GraphLanguage::Tsx | GraphLanguage::Javascript
+            )
+        {
             return None;
         }
-        let imports = self.index(file).imports_by_local.get(name)?;
+        if matches!(
+            facts.language,
+            GraphLanguage::Typescript | GraphLanguage::Tsx | GraphLanguage::Javascript
+        ) {
+            if !fields.is_empty() {
+                return None;
+            }
+            let mut nodes = Vec::new();
+            for &ii in imports {
+                let import = &facts.imports[ii];
+                if import.imported != "*" || import.local == "*" || import.local != name {
+                    continue;
+                }
+                if let Some(target) = self.module_for_call(file, &import.module, false) {
+                    nodes.extend(self.lookup_exported(target, &call.name));
+                }
+            }
+            dedupe(&mut nodes);
+            return self.decide_for(file, call, nodes, GraphEdgeBasis::Import);
+        }
         let mut nodes = Vec::new();
         let mut tried = false;
         let mut external = false;
         for &ii in imports {
             let import = &facts.imports[ii];
+            if import.imported == name && import.local == name && fields.is_empty() {
+                let base = import.module.trim_end_matches('.');
+                let module_path = if base.is_empty() {
+                    format!(".{name}")
+                } else if import.module.starts_with('.') {
+                    format!("{}.{name}", import.module)
+                } else {
+                    format!("{base}.{name}")
+                };
+                if let Some(target) = self.module_for_call(file, &module_path, false) {
+                    tried = true;
+                    nodes.extend(self.lookup_exported(target, &call.name));
+                }
+                continue;
+            }
             if import.imported != "*" || import.local == "*" {
                 continue;
             }
@@ -1471,7 +1541,7 @@ impl<'a> Resolver<'a> {
         if facts.language != GraphLanguage::Rust {
             return first;
         }
-        let Some(root) = module::rust_src_root(&facts.path) else {
+        let Some(root) = self.projects.rust_crate_key(Some(anchor_file), &facts.path) else {
             return first;
         };
         let Some(list) = self

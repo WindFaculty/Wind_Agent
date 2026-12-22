@@ -9,6 +9,7 @@
 pub mod extract;
 pub mod facts;
 pub mod graph;
+pub mod project;
 pub mod query;
 pub mod resolve;
 pub mod semantic;
