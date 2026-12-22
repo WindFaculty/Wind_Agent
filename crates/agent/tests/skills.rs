@@ -271,15 +271,15 @@ fn catalog_stays_within_nfr_m3a_004_budget_with_100_generated_skills() {
     }
 
     let discovery = discover_skills(Some(ws), Some(fixture.workspace.id()), profile, None);
-    // 100 generated skills + the 11 bundled ones appended by discovery.
-    assert_eq!(discovery.enabled_skills().count(), 111);
+    // 100 generated skills + the 14 bundled ones appended by discovery.
+    assert_eq!(discovery.enabled_skills().count(), 114);
     assert!(discovery.invalid.is_empty());
 
     // 1. Standard 128,000 context window: budget = min(2% * 128,000 = 2,560, 10,000) = 2,560 tokens.
     let ctx_128k = 128_000u64;
     let res_128k = build_skills_catalog(&discovery, ctx_128k);
     assert_eq!(res_128k.budget_tokens, 2_560);
-    assert_eq!(res_128k.included + res_128k.omitted, 111);
+    assert_eq!(res_128k.included + res_128k.omitted, 114);
     assert!(res_128k.included > 0, "must include some skills");
     assert!(
         res_128k.omitted > 0,
@@ -321,7 +321,7 @@ fn catalog_stays_within_nfr_m3a_004_budget_with_100_generated_skills() {
         "1M catalog exceeded 10,000 token hard cap: {}",
         res_1m.estimated_tokens
     );
-    assert_eq!(res_1m.included + res_1m.omitted, 111);
+    assert_eq!(res_1m.included + res_1m.omitted, 114);
 
     // Report raw measurements for NFR-M3A-004 exit verification.
     println!(
@@ -740,7 +740,7 @@ async fn activate_skill_reads_first_chunk_of_5mib_resource_without_reading_whole
 
 #[test]
 fn every_bundled_skill_parses_and_matches_its_folder_name() {
-    assert_eq!(BUNDLED_SKILLS.len(), 11);
+    assert_eq!(BUNDLED_SKILLS.len(), 14);
     let names: Vec<&str> = BUNDLED_SKILLS.iter().map(|(name, _)| *name).collect();
     for expected in [
         "repo-orientation",
@@ -780,7 +780,7 @@ fn every_bundled_skill_parses_and_matches_its_folder_name() {
 fn bundled_skills_still_parse() {
     // P4.4 acceptance: cả 9 bundled skill (gồm 5 file P4.4 viết lại) vẫn parse,
     // khớp tên folder, description nói rõ khi dùng, body không rỗng.
-    assert_eq!(BUNDLED_SKILLS.len(), 11);
+    assert_eq!(BUNDLED_SKILLS.len(), 14);
     for &(folder, raw) in BUNDLED_SKILLS {
         let parsed = parse_skill_markdown(raw, Some(folder))
             .unwrap_or_else(|error| panic!("bundled skill {folder} must parse: {error}"));
@@ -897,7 +897,7 @@ fn catalog_at_128k_lists_all_bundled_skills_first_within_budget() {
 
     let discovery = discover_skills(Some(ws), Some(fixture.workspace.id()), profile, None);
     let res = build_skills_catalog(&discovery, 128_000);
-    assert_eq!(res.included, 12, "11 bundled + 1 workspace skill: {res:?}");
+    assert_eq!(res.included, 15, "14 bundled + 1 workspace skill: {res:?}");
     assert_eq!(res.omitted, 0);
     assert!(res.estimated_tokens <= res.budget_tokens);
     let text = res.text.as_deref().expect("catalog text");

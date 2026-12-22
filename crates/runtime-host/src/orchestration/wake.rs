@@ -756,6 +756,7 @@ mod tests {
             agent: agent.to_string(),
             model_ref: None,
             effort: None,
+            kind: None,
             isolation: OrchIsolation::Shared,
             worktree_id: None,
         }

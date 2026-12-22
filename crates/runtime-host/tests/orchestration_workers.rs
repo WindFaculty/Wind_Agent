@@ -1168,3 +1168,46 @@ fn f10_shared_workers_stay_sequential_while_one_waits_for_answer() {
     );
     assert_eq!(host.shutdown().code(), Some(0));
 }
+
+#[test]
+fn desktop_kind_is_refused_at_dispatch_while_the_setting_is_off() {
+    let mock_coord = MockProvider::start(vec![]);
+    let profile = ProfileFixture::new();
+    profile.write_catalog(&[("mock-coord".to_string(), mock_coord.port)]);
+    let workspace = WorkspaceFixture::new(&[("README.md", "hello\n")]);
+    let (mut host, coord, _workspace_id) = spawn_and_setup(&profile, workspace.path());
+    let (run_id, task_ids) = plan_tasks(
+        &mut host,
+        &coord,
+        &mock_coord,
+        json!([{ "key": "d", "title": "Desktop", "spec": "Read a window." }]),
+    );
+
+    script_from(
+        &mock_coord,
+        vec![
+            MockStep::ToolCalls(vec![tool(
+                "orch_start",
+                json!({
+                    "task_id": task_ids[0],
+                    "agent": "internal",
+                    "kind": "desktop",
+                    "isolation": "shared"
+                }),
+            )]),
+            MockStep::Text("refused".to_string()),
+        ],
+    );
+    host.prompt(&coord, "start");
+    host.wait_for_turn_completed(&coord, Duration::from_secs(30));
+
+    let last = mock_coord.requests().last().expect("request").to_string();
+    assert!(last.contains("orchestration.worker_desktop"), "{last}");
+    let detail = host.request("orch/run.get", json!({ "run_id": run_id }));
+    assert_eq!(
+        detail["result"]["dispatches"].as_array().map(Vec::len),
+        Some(0),
+        "{detail}"
+    );
+    assert_eq!(host.shutdown().code(), Some(0));
+}

@@ -299,6 +299,7 @@ pub(crate) async fn create_run_with_spec(
                             agent: agent.clone(),
                             model_ref: worker_model.clone(),
                             effort: None,
+                            kind: None,
                             isolation,
                             worktree_id: None,
                         },

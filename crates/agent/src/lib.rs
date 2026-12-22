@@ -36,6 +36,7 @@ pub mod tools;
 pub mod turn;
 pub mod verification;
 pub mod vm_exec;
+pub mod worker_kind;
 pub mod workflow;
 
 pub use checkpoint::{CapturedCheckpoint, CheckpointService};

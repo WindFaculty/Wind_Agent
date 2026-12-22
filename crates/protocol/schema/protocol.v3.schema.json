@@ -9267,6 +9267,10 @@
         "isolation": {
           "$ref": "#/$defs/OrchIsolation"
         },
+        "kind": {
+          "description": "Loại việc (`code`, `web`, `docs`, `desktop`, `media`); không có thì\nworker giữ hành vi mặc định.",
+          "type": "string"
+        },
         "last_error": {
           "type": "string"
         },

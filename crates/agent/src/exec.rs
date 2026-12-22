@@ -12,7 +12,7 @@
 use std::collections::VecDeque;
 use std::ffi::OsStr;
 use std::io::Read;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant};
@@ -103,6 +103,9 @@ pub struct RunSpec {
     /// before sandbox preparation (e.g. `CARGO_TARGET_DIR` for orchestration
     /// workers, PH10).
     pub extra_env: Vec<(String, String)>,
+    /// Chạy thẳng chương trình này với danh sách tham số, không qua shell
+    /// (`command` chỉ còn để hiển thị). Trên Windows chỉ nhận `.exe`.
+    pub direct: Option<(PathBuf, Vec<String>)>,
 }
 
 impl RunSpec {
@@ -117,6 +120,7 @@ impl RunSpec {
             job_memory_limit_bytes: JOB_MEMORY_LIMIT_BYTES,
             sandbox: None,
             extra_env: Vec::new(),
+            direct: None,
         }
     }
 }
@@ -400,6 +404,23 @@ fn command_spec(spec: &RunSpec, program: PathBuf) -> CommandSpec {
     }
 }
 
+/// `.bat`/`.cmd` bị Windows chuyển qua `cmd.exe`, nơi `&` và `%VAR%` trong
+/// tham số được diễn giải lại; vì vậy chỉ nhận đúng `.exe`.
+fn direct_spec(spec: &RunSpec, program: &Path, args: &[String]) -> Result<CommandSpec, ExecError> {
+    let exe = program
+        .extension()
+        .is_some_and(|extension| extension.eq_ignore_ascii_case("exe"));
+    if !program.is_absolute() || (cfg!(windows) && !exe) {
+        return Err(ExecError::Unsupported(format!(
+            "chỉ chạy trực tiếp được tệp thực thi có đường dẫn tuyệt đối: {}",
+            program.display()
+        )));
+    }
+    Ok(CommandSpec::new(program.to_path_buf())
+        .current_dir(&spec.cwd)
+        .args(args.iter().map(String::as_str)))
+}
+
 pub fn is_scrubbed_variable(name: &OsStr) -> bool {
     let name = name.to_string_lossy().to_ascii_uppercase();
     name.starts_with("WINDAGENT")
@@ -465,8 +486,13 @@ pub async fn run_command(
     cancel: CancellationToken,
     mut progress: impl FnMut(OutputPreview),
 ) -> Result<CommandResult, ExecError> {
-    let (program, flavor) = resolve_shell(spec.shell)?;
-    let command = command_spec(&spec, program);
+    let (command, flavor) = match &spec.direct {
+        Some((program, args)) => (direct_spec(&spec, program, args)?, ShellFlavor::Pwsh),
+        None => {
+            let (program, flavor) = resolve_shell(spec.shell)?;
+            (command_spec(&spec, program), flavor)
+        }
+    };
     let mut environment = environment_for_spec(&spec);
     let limits = JobLimits {
         kill_on_close: true,

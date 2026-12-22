@@ -270,6 +270,14 @@ pub struct OrchWorker {
         deserialize_with = "optional::deserialize"
     )]
     pub effort: Option<String>,
+    /// Loại việc (`code`, `web`, `docs`, `desktop`, `media`); không có thì
+    /// worker giữ hành vi mặc định.
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "optional::deserialize"
+    )]
+    pub kind: Option<String>,
     pub isolation: OrchIsolation,
     #[serde(
         default,
@@ -582,6 +590,7 @@ mod tests {
             agent: "acp:opencode".to_string(),
             model_ref: Some(model("openrouter", "flint")),
             effort: Some("high".to_string()),
+            kind: None,
             isolation: OrchIsolation::Worktree,
             worktree_id: Some("wt-1".to_string()),
             session_id: Some(SessionId::from("sess-worker")),

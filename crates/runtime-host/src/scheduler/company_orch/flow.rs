@@ -567,6 +567,7 @@ pub(crate) async fn dispatch_from_heartbeat(
                         agent: profile.agent,
                         model_ref: profile.model_ref,
                         effort: None,
+                        kind: None,
                         isolation: profile.isolation,
                         worktree_id,
                     };

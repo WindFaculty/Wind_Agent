@@ -16,7 +16,7 @@ import threading
 from pathlib import Path
 
 import fw
-from proxy import Proxy, is_infra
+from proxy import Proxy, is_infra, scripted_call
 
 HERE = Path(__file__).resolve().parent
 TEST = "fastworker_one_task"
@@ -52,6 +52,17 @@ def make_workspace(root: Path, name: str, row: dict) -> str:
     return prompt
 
 
+# Worker mode: the kind the scripted coordinator picks per benchmark, and the one neutral line that
+# makes IFBench's answer readable from a file. Fixed before the test sets are run.
+WORKER_KINDS = {"lcb": "code", "ifb": "docs"}
+ANSWER_FILE_RULE = "\n\nWrite your final answer to the file answer.md in the workspace."
+
+
+def worker_task(name: str, prompt: str) -> dict:
+    kind = WORKER_KINDS[name[:3]]
+    return {"kind": kind, "spec": prompt + (ANSWER_FILE_RULE if kind == "docs" else "")}
+
+
 def sha256(data: bytes) -> str:
     return hashlib.sha256(data).hexdigest()
 
@@ -67,6 +78,11 @@ def config_of(a, binary: Path) -> dict:
               "commit": git("rev-parse", "HEAD").strip(),
               "diff_sha256": sha256(git("diff", "HEAD", "--", "../../../crates").encode()),
               "prompt_sha256": sha256((LCB_HEAD + LCB_STDIN + LCB_CALL).encode())}
+    if a.worker:
+        script = [scripted_call([], {"kind": k, "spec": ""}) for k in WORKER_KINDS.values()]
+        config["worker"] = {"kinds": WORKER_KINDS, "approver": "harness",
+                            "script_sha256": sha256(json.dumps([script, ANSWER_FILE_RULE]).encode()),
+                            "proxy_sha256": sha256((HERE / "proxy.py").read_bytes())}
     config["digest"] = sha256(json.dumps(config, sort_keys=True).encode())[:16]
     return config
 
@@ -157,6 +173,8 @@ class AgentRunner:
             prompt = make_workspace(workspace, name, row)
             (tmp / "prompt.txt").write_text(prompt, encoding="utf-8")
             options = {"upstream": self.upstream} if self.upstream else {"quota": self.quota}
+            if self.a.worker:
+                options["coordinator"] = worker_task(name, prompt)
             with Proxy(self.key, fw.MODEL, **options) as proxy:
                 log = self.execute(tmp, workspace, out, proxy.url)
                 calls = list(proxy.calls)
@@ -174,6 +192,15 @@ class AgentRunner:
             if windagent:
                 result.update(turn_state=windagent["turn"].get("state"), elapsed_secs=windagent["elapsed_secs"],
                               permissions_denied=windagent["permissions_denied"], answer=windagent["answer"])
+            if self.a.worker:
+                written = workspace / "answer.md"
+                if name.startswith("ifb") and written.is_file():
+                    result["answer"] = written.read_text(encoding="utf-8", errors="replace")
+                if windagent:
+                    # Each approval stops the worker; the extra turns re-issue the stopped command.
+                    result.update(dispatch_state=windagent.get("dispatch_state"),
+                                  approvals=windagent.get("permissions_allowed", 0),
+                                  resumed_turns=max(windagent.get("turns", 0) - 1, 0))
             if name.startswith("lcb"):
                 solution = workspace / "solution.py"
                 result["code"] = solution.read_text(encoding="utf-8", errors="replace") if solution.is_file() else ""
@@ -191,8 +218,11 @@ class AgentRunner:
         return result
 
     def execute(self, tmp: Path, workspace: Path, out: Path, url: str) -> str:
-        env = child_env({"FWB_WS": str(workspace), "FWB_PROMPT_FILE": str(tmp / "prompt.txt"), "FWB_OUT": str(out),
-                         "FWB_BASE": url, "FWB_TIMEOUT_SECS": str(self.a.timeout)})
+        extra = {"FWB_WS": str(workspace), "FWB_PROMPT_FILE": str(tmp / "prompt.txt"), "FWB_OUT": str(out),
+                 "FWB_BASE": url, "FWB_TIMEOUT_SECS": str(self.a.timeout)}
+        if self.a.worker:
+            extra["FWB_WORKER"] = "1"
+        env = child_env(extra)
         proc = subprocess.Popen([str(self.binary), TEST, "--exact", "--ignored", "--nocapture"], cwd=tmp, env=env,
                                 stdout=subprocess.PIPE, stderr=subprocess.STDOUT, creationflags=0x08000000)
         try:

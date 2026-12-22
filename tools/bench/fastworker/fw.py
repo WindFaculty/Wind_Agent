@@ -406,6 +406,7 @@ def main() -> int:
     ap.add_argument("--data", choices=["dev", "test"])
     ap.add_argument("--binary", help="bench_fastworker test executable (agent)")
     ap.add_argument("--timeout", type=int, default=3600, help="seconds per task (agent)")
+    ap.add_argument("--worker", action="store_true", help="agent: run through a real orchestration worker")
     # Default: not sent, like a WindAgent session without WINDAGENT_TEMPERATURE.
     ap.add_argument("--temperature", type=float, default=None)
     ap.add_argument("--probe", action="store_true")

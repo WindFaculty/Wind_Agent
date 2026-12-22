@@ -2614,6 +2614,14 @@ impl Session {
                 .iter()
                 .all(|tool| matches!(self.tool(tool), Ok(Some(_))))
         });
+        // Worker có loại chỉ thấy skill bundled của loại đó (FW4); skill của
+        // workspace và người dùng giữ nguyên.
+        if let Some(allowed) = self.lock(&self.tools)?.bundled_skills() {
+            discovery.entries.retain(|entry| {
+                entry.source != windagent_protocol::v3::SkillSource::Bundled
+                    || allowed.contains(&entry.name.as_str())
+            });
+        }
         Ok(discovery)
     }
 

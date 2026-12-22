@@ -69,6 +69,7 @@ pub(crate) struct WorkerSpec {
     pub agent: String,
     pub model_ref: Option<ModelRef>,
     pub effort: Option<String>,
+    pub kind: Option<String>,
     pub isolation: OrchIsolation,
     pub worktree_id: Option<String>,
 }
@@ -111,6 +112,7 @@ pub(crate) fn start_dispatch_tx(
             agent: worker.agent,
             model_ref: worker.model_ref,
             effort: worker.effort,
+            kind: worker.kind,
             isolation: worker.isolation,
             worktree_id: worker.worktree_id,
             session_id: None,
@@ -587,6 +589,7 @@ mod tests {
             agent: "internal".to_string(),
             model_ref: None,
             effort: None,
+            kind: None,
             isolation,
             worktree_id: None,
         }

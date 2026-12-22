@@ -58,3 +58,13 @@ test. Generated code runs under `python -I` in a Job Object (1 GB, whole tree ki
 stdout) with an empty working directory and no secrets in the environment. The sandbox does not
 block file or network access. IFBench uses `evaluation_lib.py` unmodified; loose prompt-level
 accuracy is the main score.
+
+## Chạy qua worker thật (`agent --worker`)
+
+```
+python -I fw.py agent --worker --branch windagent-worker-v1 --binary <bench_fastworker.exe>
+```
+
+Phiên chính là coordinator ở chế độ Điều phối, nhưng các lượt của nó do proxy trả sẵn (`orch_plan`, rồi `orch_start` với loại `code` cho LiveCodeBench, `docs` cho IFBench), giống nhau cho mọi bài cùng loại, không tốn lượt model. Worker là worker thật: preamble, tool, ngân sách và approval của nó. IFBench thêm đúng một câu yêu cầu ghi câu trả lời vào `answer.md`; không có tệp thì lấy tin nhắn cuối.
+
+**Người duyệt là harness, không phải coordinator.** Yêu cầu của worker được trả lời bằng `approvals/decide` (đường của người dùng), chỉ cho `delete` và `bash_job_only`, mọi loại khác bị từ chối. Vì vậy không có judge G7 và lượt coordinator nào tham gia. Mỗi lần duyệt, worker đã bị dừng và phải chạy lại: kết quả từng bài ghi `approvals` và `resumed_turns`.

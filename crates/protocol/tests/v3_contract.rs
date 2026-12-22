@@ -1973,6 +1973,7 @@ fn orch_worker() -> OrchWorker {
         agent: "codex".to_string(),
         model_ref: Some(model("openrouter", "flint")),
         effort: Some("high".to_string()),
+        kind: None,
         isolation: OrchIsolation::Worktree,
         worktree_id: Some("wt-1".to_string()),
         session_id: Some(SessionId::from("sess-worker")),

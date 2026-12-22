@@ -1,5 +1,6 @@
 """python test_render.py — builds 10 s of lavfi material and renders it; skips without ffmpeg."""
 import json
+import os
 import shutil
 import subprocess
 import sys
@@ -71,6 +72,48 @@ class Render(unittest.TestCase):
             with self.assertRaises(render.TimelineError, msg=str(extra)):
                 render.render(self.timeline(**extra), self.dir / "no.mp4")
         self.assertFalse((self.dir / "no.mp4").exists())
+
+    def test_root_confines_sources_and_outputs_through_links(self):
+        outside = Path(self.tmp.name) / "outside"
+        outside.mkdir(exist_ok=True)
+        shutil.copy(self.dir / "a.mp4", outside / "x.mp4")
+        link = self.dir / "link"
+        if os.name == "nt":
+            import _winapi
+            _winapi.CreateJunction(str(outside), str(link))
+        else:
+            link.symlink_to(outside)
+        render.set_root(self.dir)
+        try:
+            for extra, out in (({"clips": [{"src": "link/x.mp4"}]}, "no.mp4"),
+                               ({"clips": [{"src": "../outside/x.mp4"}]}, "no.mp4"),
+                               ({"clips": [{"src": "a.mp4", "out": 1}]}, "link/no.mp4")):
+                with self.assertRaisesRegex(render.TimelineError, "ngoài workspace"):
+                    render.render(self.timeline(**extra, subtitles=[]), self.dir / out)
+            with self.assertRaisesRegex(render.TimelineError, "ngoài workspace"):
+                render.frames(self.dir / "a.mp4", link / "frames", [1])
+        finally:
+            render.set_root(None)
+        self.assertEqual(sorted(p.name for p in outside.iterdir()), ["x.mp4"])
+
+    def test_playlist_disguised_as_video_is_refused(self):
+        (self.dir / "fake.mp4").write_text("ffconcat version 1.0\nfile a.mp4\n", encoding="utf-8")
+        with self.assertRaises(render.TimelineError):
+            render.render(self.timeline(clips=[{"src": "fake.mp4"}], subtitles=[]), self.dir / "no.mp4")
+
+    def test_ffmpeg_is_never_taken_from_the_current_directory(self):
+        planted = self.dir / ("ffmpeg.exe" if os.name == "nt" else "ffmpeg")
+        planted.write_bytes(b"")
+        planted.chmod(0o755)
+        before, path = os.getcwd(), os.environ["PATH"]
+        os.chdir(self.dir)
+        try:
+            os.environ["PATH"] = os.pathsep.join([".", str(self.dir), path])
+            self.assertNotEqual(Path(render.tool("ffmpeg")).resolve(), planted.resolve())
+        finally:
+            os.chdir(before)
+            os.environ["PATH"] = path
+            planted.unlink()
 
     def test_ass_text_cannot_start_a_tag(self):
         self.assertEqual(render.ass_text("{\\b1}\nx"), "\\{\\\u2060b1\\}\\Nx")

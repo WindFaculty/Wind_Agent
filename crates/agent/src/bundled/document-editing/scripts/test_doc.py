@@ -2,6 +2,7 @@
 import contextlib
 import io
 import json
+import os
 import sys
 import tempfile
 import unittest
@@ -80,6 +81,40 @@ class Xlsx(Base):
             code = doc.main(["inspect", str(self.dir / "missing.docx")])
         self.assertEqual(code, 1)
         self.assertFalse(json.loads(out.getvalue())["ok"])
+
+    def test_root_confines_every_path_through_links(self):
+        root, outside = self.dir / "ws", self.dir / "outside"
+        root.mkdir()
+        outside.mkdir()
+        book = self.xlsx()
+        (root / "in.xlsx").write_bytes(book.read_bytes())
+        (outside / "o.xlsx").write_bytes(book.read_bytes())
+        link = root / "link"
+        if os.name == "nt":
+            import _winapi
+            _winapi.CreateJunction(str(outside), str(link))
+        else:
+            link.symlink_to(outside)
+        ops = root / "ops.json"
+        ops.write_text(json.dumps([{"op": "set_cell", "sheet": "Bảng", "cell": "B1", "value": 1}]), encoding="utf-8")
+
+        def run(*args):
+            out = io.StringIO()
+            out.reconfigure = lambda **_: None
+            with contextlib.redirect_stdout(out):
+                code = doc.main(["--root", str(root), *map(str, args)])
+            return code, out.getvalue()
+
+        self.addCleanup(doc.set_root, None)
+        for args in (("inspect", link / "o.xlsx"), ("inspect", book), ("edit", link / "o.xlsx", ops, root / "r.xlsx"),
+                     ("edit", root / "in.xlsx", ops, link / "r.xlsx"), ("edit", root / "in.xlsx", ops, book.with_name("r.xlsx"))):
+            code, out = run(*args)
+            self.assertEqual(code, 1, args)
+            self.assertIn("ngoài workspace", out)
+        with self.assertRaisesRegex(doc.DocError, "ngoài workspace"):
+            doc.appended(str(link / "o.pdf"))
+        self.assertEqual([p.name for p in outside.iterdir()], ["o.xlsx"])
+        self.assertEqual(run("edit", root / "in.xlsx", ops, root / "ok.xlsx")[0], 0)
 
 
 WORD = (f'<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\r\n<w:document xmlns:w="{doc.W}" '

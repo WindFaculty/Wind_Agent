@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import http.client
 import json
+import re
 import threading
 import urllib.parse
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -19,8 +20,9 @@ QUOTA_FLOOR = 20
 
 
 class Proxy:
-    def __init__(self, key: str, model: str, upstream: str = UPSTREAM, quota=None):
+    def __init__(self, key: str, model: str, upstream: str = UPSTREAM, quota=None, coordinator=None):
         self.key, self.model, self.quota = key, model, quota
+        self.coordinator = coordinator  # {"kind", "spec"}: script the coordinator's turns
         self.upstream = urllib.parse.urlsplit(upstream)
         self.calls: list[dict] = []
         self.lock = threading.Lock()
@@ -68,6 +70,9 @@ class Proxy:
             return self._refuse(handler, 400, "bad request body")
         if request.get("model") != self.model:
             return self._refuse(handler, 400, "model not allowed by the benchmark")
+        tools = {(t.get("function") or {}).get("name") for t in request.get("tools") or []}
+        if self.coordinator and "orch_plan" in tools:  # never reaches upstream, never counted
+            return _coordinate(handler, request, self.coordinator)
         with self.lock:
             index = len(self.calls)
         if self.quota and index % QUOTA_EVERY == QUOTA_EVERY - 1 and self.quota() < QUOTA_FLOOR:
@@ -123,6 +128,44 @@ class Proxy:
                     pass
         finally:
             conn.close()
+
+
+PLAN_OBJECTIVE = "benchmark task"
+TASK_TITLE = "task"
+
+
+def scripted_call(messages: list, coordinator: dict) -> tuple[str, dict] | None:
+    """The coordinator's next tool call: plan one task, start it, then only talk."""
+    called = [(c.get("function") or {}).get("name") for m in messages for c in m.get("tool_calls") or []]
+    if "orch_plan" not in called:
+        return "orch_plan", {"objective": PLAN_OBJECTIVE,
+                             "tasks": [{"key": "t1", "title": TASK_TITLE, "spec": coordinator["spec"]}]}
+    if "orch_start" in called:
+        return None
+    for message in messages:
+        if message.get("role") == "tool" and (found := re.search(r'"tasks":\s*\[\s*\{\s*"id":\s*"([^"]+)"',
+                                                               str(message.get("content")))):
+            return "orch_start", {"task_id": found[1], "agent": "internal", "kind": coordinator["kind"],
+                                  "isolation": "shared"}
+    return None
+
+
+def _coordinate(handler, request: dict, coordinator: dict) -> None:
+    call = scripted_call(request.get("messages") or [], coordinator)
+    if call:
+        delta = {"role": "assistant", "tool_calls": [{"index": 0, "id": f"call_{call[0]}", "type": "function",
+                                                      "function": {"name": call[0],
+                                                                   "arguments": json.dumps(call[1])}}]}
+    else:
+        delta = {"role": "assistant", "content": "ok"}
+    chunks = [{"choices": [{"index": 0, "delta": delta, "finish_reason": None}]},
+              {"choices": [{"index": 0, "delta": {}, "finish_reason": "tool_calls" if call else "stop"}]}]
+    body = "".join(f"data: {json.dumps(c)}\n\n" for c in chunks) + "data: [DONE]\n\n"
+    handler.send_response(200)
+    handler.send_header("Content-Type", "text/event-stream")
+    handler.send_header("Connection", "close")
+    handler.end_headers()
+    handler.wfile.write(body.encode())
 
 
 def _inspect(call: dict, line: bytes) -> None:

@@ -1,6 +1,7 @@
 ---
 name: video-editing
 description: Use when cutting, joining or captioning video - write a JSON timeline (clips, transitions, subtitles, music, frame size), render it with ffmpeg and verify the result
+requires-tools: skill_script
 ---
 
 # Video Editing
@@ -9,11 +10,7 @@ Source files are never modified. The output must be a new `.mp4`.
 
 ## Script
 
-`scripts/render.py`, relative to this skill's folder. Needs Python 3.10+, `ffmpeg` and `ffprobe` on PATH. If any is missing, say which and stop; install nothing on your own.
-
-```
-python scripts/render.py timeline.json out.mp4 [--frames NEW_DIR --at 1,4.5]
-```
+Run `render.py` with the `skill_script` tool: `{"skill":"video-editing","script":"render.py","args":["timeline.json","out.mp4","--frames","shots","--at","1,4.5"]}` (`--frames` is optional). Paths must be inside the workspace. It needs Python, `ffmpeg` and `ffprobe`; if the tool or one of them is missing, say which and stop; install nothing on your own.
 
 ## Timeline
 
@@ -25,7 +22,7 @@ python scripts/render.py timeline.json out.mp4 [--frames NEW_DIR --at 1,4.5]
  "music": {"src": "m.mp3", "volume": 0.3}}
 ```
 
-- Paths are relative to the timeline file; local media files only (no URLs, no playlists).
+- Sources are relative to the timeline file, `out` and `--frames` to the workspace root; local media files only (no URLs, no playlists).
 - `in`/`out` are seconds in the source. Other aspect ratios are padded, not cropped.
 - Subtitle times are seconds in the result. A transition shortens the result by its duration.
 - Transitions: fade, dissolve, wipeleft, wiperight, slideleft, slideright, fadeblack, fadewhite.

@@ -209,6 +209,10 @@ pub struct OrchStartParams {
     pub model_ref: Option<String>,
     #[serde(default)]
     pub effort: Option<String>,
+    /// Worker kind for `internal` workers: `code`, `web`, `docs`, `desktop` or
+    /// `media`. It narrows tools and sets the output budget. Omit for all tools.
+    #[serde(default)]
+    pub kind: Option<String>,
     pub isolation: OrchIsolation,
     #[serde(default)]
     pub worktree_id: Option<String>,
