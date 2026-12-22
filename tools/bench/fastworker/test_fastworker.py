@@ -129,6 +129,32 @@ class Report(unittest.TestCase):
             self.assertEqual(list(Path(tmp).iterdir()), [path])
 
 
+class WorkerRequests(unittest.TestCase):
+    def test_only_the_dispatched_task_counts_as_worker(self):
+        preamble = {"role": "user", "content": [{"type": "text", "text": proxy.WORKER_MARK + " Your task ID is: t"}]}
+        self.assertTrue(proxy.is_worker_request([{"role": "system", "content": "s"}, preamble]))
+        background = {"role": "user", "content": "Look around. " + "snapshot"}
+        self.assertFalse(proxy.is_worker_request([{"role": "system", "content": proxy.WORKER_MARK}, background]))
+
+
+class CheckerCalls(unittest.TestCase):
+    def test_counts_the_tool_and_the_command_of_that_name(self):
+        def call(tool, command=None):
+            args = json.dumps({"command": command} if command else {})
+            return {"tool": tool, "arguments": args}
+        calls = [call("solution_check"), call("run_command", "solution_check --run x a.py brute.py"),
+                 call("run_command", "  solution_check a.py"), call("run_command", "cat solution_check.md"),
+                 call("run_command", "solution_check_brute() { :; }"), call("read_file")]
+        with tempfile.TemporaryDirectory() as tmp:
+            sessions = Path(tmp) / "sessions"
+            sessions.mkdir()
+            events = [{"type": "item_completed", "payload": {"item": {"tool_calls": calls}}},
+                      {"type": "tool_call", "payload": {"tool": "solution_check"}}]
+            (sessions / "s.jsonl").write_text("\n".join(json.dumps(e, separators=(",", ":")) for e in events),
+                                              encoding="utf-8")
+            self.assertEqual(agent.solution_check_calls(Path(tmp)), 3)
+
+
 class IfBench(unittest.TestCase):
     def test_reference_checker(self):
         src = Path(os.environ.get("FW_HOME", "D:/data/fast-worker")) / "ifbench-src"
@@ -337,6 +363,7 @@ class WorkerArm(unittest.TestCase):
         self.assertGreaterEqual(result["resumed_turns"], 1, context)
         # Only worker requests reach the model: the coordinator is scripted by the proxy.
         self.assertEqual(result["calls"], len(CodeWorker.seen), context)
+        self.assertEqual(result["non_worker_requests"], 0, context)
         self.assertFalse(any("orch_plan" in names for names in CodeWorker.seen))
         # One Bash approval per dispatch of a code worker in a worktree.
         self.assertEqual(result["approvals"], 1, context)

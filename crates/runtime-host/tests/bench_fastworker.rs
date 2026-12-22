@@ -217,6 +217,8 @@ fn run_task(
     let session_id = if worker {
         let mut settings = host.request("settings/get", json!({}))["result"]["settings"].clone();
         settings["orchestration"] = json!({ "enabled": true, "min_free_disk_gb": 0 });
+        // Background model calls of the host would spend quota and time that are not the worker's.
+        settings["look_around"] = json!({ "enabled": false });
         // The product default is 1800 s; the benchmark gives each task its own --timeout.
         settings["background"]["per_run_timeout_secs"] = json!(timeout);
         let saved = host.request("settings/update", json!({ "settings": settings }));

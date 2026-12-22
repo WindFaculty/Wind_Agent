@@ -17,6 +17,7 @@ UPSTREAM = "https://openrouter.ai/api/v1"
 READ_TIMEOUT = 900
 QUOTA_EVERY = 10
 QUOTA_FLOOR = 20
+WORKER_MARK = "You are a dispatched worker."  # the host's preamble of a dispatched task
 
 
 class Proxy:
@@ -81,7 +82,8 @@ class Proxy:
                                    "sent": False})
             return self._refuse(handler, 429, "free-models-per-day (benchmark floor)")
         call = {"status": None, "error": None, "finish_reason": None, "usage": {}, "sent": True,
-                "max_tokens": request.get("max_tokens"), "temperature": request.get("temperature")}
+                "max_tokens": request.get("max_tokens"), "temperature": request.get("temperature"),
+                "worker": is_worker_request(request.get("messages") or [])}
         with self.lock:
             self.calls.append(call)
         cls = http.client.HTTPSConnection if self.upstream.scheme == "https" else http.client.HTTPConnection
@@ -128,6 +130,11 @@ class Proxy:
                     pass
         finally:
             conn.close()
+
+
+def is_worker_request(messages: list) -> bool:
+    """Whether a request belongs to the dispatched worker, not to another part of the host."""
+    return any(m.get("role") == "user" and WORKER_MARK in json.dumps(m.get("content")) for m in messages)
 
 
 PLAN_OBJECTIVE = "benchmark task"
