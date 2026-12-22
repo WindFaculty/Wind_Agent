@@ -23,12 +23,14 @@ pub mod request_review;
 pub mod scratchpad;
 pub mod search_symbol;
 pub mod skill_script;
+pub mod solution_check;
 mod spawn_agent;
 pub mod spec;
 pub mod submit;
 pub mod submit_review;
 pub mod test_report;
 pub mod test_tool;
+pub mod text_check;
 pub(crate) mod todo;
 mod web_fetch;
 mod web_research;
@@ -179,13 +181,19 @@ impl ToolProfile {
     pub fn allows(&self, name: &str) -> bool {
         match self {
             Self::Interactive => !AUTONOMOUS_ONLY_TOOL_NAMES.contains(&name),
-            Self::Autonomous => AUTONOMOUS_TOOL_NAMES.contains(&name),
+            Self::Autonomous => {
+                AUTONOMOUS_TOOL_NAMES.contains(&name) || OPT_IN_TOOL_NAMES.contains(&name)
+            }
             Self::Review => REVIEW_TOOL_NAMES.contains(&name) || name == "lsp",
             Self::ReadOnly => READ_ONLY_TOOL_NAMES.contains(&name),
             Self::None => false,
         }
     }
 }
+
+/// Công cụ không nằm trong registry mặc định: host đăng ký theo loại việc,
+/// khi đã đăng ký thì hồ sơ `Autonomous` cũng cho dùng.
+pub const OPT_IN_TOOL_NAMES: &[&str] = &["solution_check", "text_check"];
 
 /// Công cụ chỉ có nghĩa trong phiên Autonomous (kết thúc bằng `submit`,
 /// ghi chú ghim, chọn ứng viên, bản đồ repo): phiên tương tác không quảng bá chúng.
@@ -529,9 +537,20 @@ pub struct ToolRegistry {
     /// Bộ lọc cuối theo loại worker (FW4): tên ngoài danh sách không đăng ký
     /// được nữa.
     only: Option<Vec<&'static str>>,
+    /// Skill bundled được phép hiện theo loại worker; `None` là tất cả.
+    skills: Option<&'static [&'static str]>,
 }
 
 impl ToolRegistry {
+    pub fn set_bundled_skills(&mut self, names: &'static [&'static str]) {
+        self.skills = Some(names);
+    }
+
+    #[must_use]
+    pub fn bundled_skills(&self) -> Option<&'static [&'static str]> {
+        self.skills
+    }
+
     /// Giữ lại đúng các công cụ trong `names`, kể cả với công cụ đăng ký sau.
     pub fn restrict_to(&mut self, names: Vec<&'static str>) {
         self.retain_only(&names);
@@ -551,6 +570,7 @@ impl ToolRegistry {
             web_tools_disabled: true,
             profile: ToolProfile::None,
             only: None,
+            skills: None,
         }
     }
 
@@ -561,6 +581,7 @@ impl ToolRegistry {
             web_tools_disabled,
             profile: ToolProfile::from_env().unwrap_or_default(),
             only: None,
+            skills: None,
         };
         registry.register(Arc::new(file_tools::ReadFile));
         registry.register(Arc::new(file_tools::ReadMany));
@@ -737,6 +758,18 @@ impl ToolRegistry {
         }
         self.tools.remove(browser::BROWSER_TASK_TOOL_NAME);
         self.tools.remove("web_research");
+    }
+
+    /// `solution_check` (FW2): không thuộc [`Self::m1`]; host đăng ký theo
+    /// loại worker viết mã.
+    pub fn register_solution_check(&mut self) {
+        self.register(Arc::new(solution_check::SolutionCheck));
+    }
+
+    /// `text_check` (FW3): không thuộc [`Self::m1`]; host đăng ký theo loại
+    /// worker viết văn bản.
+    pub fn register_text_check(&mut self) {
+        self.register(Arc::new(text_check::TextCheck));
     }
 
     /// Registers the GUI tools (`gui_observe`, `gui_act`) for VM sessions with GUI enabled.

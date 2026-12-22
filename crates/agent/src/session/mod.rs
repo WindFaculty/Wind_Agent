@@ -2600,11 +2600,29 @@ impl Session {
     }
 
     /// Returns the cached skill discovery snapshot, scanning lazily if empty.
+    /// Skills declaring `requires-tools` are dropped unless this session can
+    /// use every one of those tools.
     pub fn skills(&self) -> Result<crate::skills::SkillDiscovery, SessionError> {
-        if let Some(cached) = self.lock(&self.skills_cache)?.clone() {
-            return Ok(cached);
+        let cached = self.lock(&self.skills_cache)?.clone();
+        let mut discovery = match cached {
+            Some(cached) => cached,
+            None => self.refresh_skills()?,
+        };
+        discovery.entries.retain(|entry| {
+            entry
+                .requires_tools
+                .iter()
+                .all(|tool| matches!(self.tool(tool), Ok(Some(_))))
+        });
+        // Worker có loại chỉ thấy skill bundled của loại đó (FW4); skill của
+        // workspace và người dùng giữ nguyên.
+        if let Some(allowed) = self.lock(&self.tools)?.bundled_skills() {
+            discovery.entries.retain(|entry| {
+                entry.source != windagent_protocol::v3::SkillSource::Bundled
+                    || allowed.contains(&entry.name.as_str())
+            });
         }
-        self.refresh_skills()
+        Ok(discovery)
     }
 
     /// Builds the system-prompt skills catalog bounded by NFR-M3A-004 for this

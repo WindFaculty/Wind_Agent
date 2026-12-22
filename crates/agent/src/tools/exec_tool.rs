@@ -184,71 +184,81 @@ impl Tool for RunCommand {
     }
 
     fn execute<'a>(&'a self, ctx: &'a ToolContext, args: Value) -> BoxFuture<'a, ToolOutcome> {
-        Box::pin(async move {
-            let params: RunCommandParams = match serde_json::from_value(args) {
-                Ok(params) => params,
-                Err(error) => return ToolOutcome::error(format!("Tham số không hợp lệ: {error}")),
-            };
-            let shell = if ctx.session.is_guest_mode() {
-                match params.shell {
-                    Some(CommandShell::Pwsh) => {
-                        return ToolOutcome::error(
-                            "Runtime trong máy ảo Linux chỉ hỗ trợ shell bash; không hỗ trợ pwsh.",
-                        );
-                    }
-                    Some(CommandShell::Cmd) => {
-                        return ToolOutcome::error(
-                            "Runtime trong máy ảo Linux chỉ hỗ trợ shell bash; không hỗ trợ cmd.",
-                        );
-                    }
-                    _ => Shell::Bash,
-                }
-            } else {
-                params.effective_shell()
-            };
-            if let Some(vm) = ctx.vm.clone() {
-                return execute_in_vm(ctx, vm, params).await;
-            }
-            let cwd = match resolve_cwd(ctx, params.cwd.as_deref()) {
-                Ok(cwd) => cwd,
-                Err(error) => return ToolOutcome::error(error.to_string()),
-            };
-            let cwd_display = cwd.to_string_lossy().into_owned();
-            let command_line = params.command.clone();
-            let mut spec = RunSpec::new(params.command, shell, cwd);
-            spec.extra_env = ctx.session.command_env();
-            if !ctx.session.is_guest_mode() {
-                let mode = if shell == Shell::Bash {
-                    if !ctx.bash_job_only_approved {
-                        return ToolOutcome::error(
-                            "Chưa duyệt chạy Git Bash ngoài sandbox restricted.",
-                        );
-                    }
-                    SandboxMode::JobOnly
-                } else {
-                    windows_shell_mode(ctx, &command_line, shell, params.network)
-                };
-                spec.sandbox = Some(SandboxSpec {
-                    profile_root: ctx.workspace.profile().root().to_path_buf(),
-                    workspace_root: ctx.workspace.display_root().to_path_buf(),
-                    mode,
-                    network: params.network,
-                    fail_restricted_for_test: false,
-                });
-            }
-            match params.timeout_s {
-                Some(seconds) => {
-                    spec.timeout = std::time::Duration::from_secs(seconds.clamp(1, 1800))
-                }
-                None => {
-                    spec.timeout = std::time::Duration::from_secs(
-                        ctx.session.command_timeout_s().clamp(1, 1800),
-                    )
-                }
-            }
+        Box::pin(Self::execute_limited(ctx, args, None))
+    }
+}
 
-            run_and_report(ctx, spec, command_line, cwd_display).await
-        })
+impl RunCommand {
+    /// Như `execute`, thêm trần bộ nhớ Job Object cho tool nội bộ chạy mã
+    /// chưa kiểm (`solution_check`). Quyền, sandbox và audit không đổi.
+    pub(crate) async fn execute_limited(
+        ctx: &ToolContext,
+        args: Value,
+        job_memory_limit_bytes: Option<u64>,
+    ) -> ToolOutcome {
+        let params: RunCommandParams = match serde_json::from_value(args) {
+            Ok(params) => params,
+            Err(error) => return ToolOutcome::error(format!("Tham số không hợp lệ: {error}")),
+        };
+        let shell = if ctx.session.is_guest_mode() {
+            match params.shell {
+                Some(CommandShell::Pwsh) => {
+                    return ToolOutcome::error(
+                        "Runtime trong máy ảo Linux chỉ hỗ trợ shell bash; không hỗ trợ pwsh.",
+                    );
+                }
+                Some(CommandShell::Cmd) => {
+                    return ToolOutcome::error(
+                        "Runtime trong máy ảo Linux chỉ hỗ trợ shell bash; không hỗ trợ cmd.",
+                    );
+                }
+                _ => Shell::Bash,
+            }
+        } else {
+            params.effective_shell()
+        };
+        if let Some(vm) = ctx.vm.clone() {
+            return execute_in_vm(ctx, vm, params).await;
+        }
+        let cwd = match resolve_cwd(ctx, params.cwd.as_deref()) {
+            Ok(cwd) => cwd,
+            Err(error) => return ToolOutcome::error(error.to_string()),
+        };
+        let cwd_display = cwd.to_string_lossy().into_owned();
+        let command_line = params.command.clone();
+        let mut spec = RunSpec::new(params.command, shell, cwd);
+        spec.extra_env = ctx.session.command_env();
+        if let Some(limit) = job_memory_limit_bytes {
+            spec.job_memory_limit_bytes = limit;
+        }
+        if !ctx.session.is_guest_mode() {
+            let mode = if shell == Shell::Bash {
+                if !ctx.bash_job_only_approved {
+                    return ToolOutcome::error(
+                        "Chưa duyệt chạy Git Bash ngoài sandbox restricted.",
+                    );
+                }
+                SandboxMode::JobOnly
+            } else {
+                windows_shell_mode(ctx, &command_line, shell, params.network)
+            };
+            spec.sandbox = Some(SandboxSpec {
+                profile_root: ctx.workspace.profile().root().to_path_buf(),
+                workspace_root: ctx.workspace.display_root().to_path_buf(),
+                mode,
+                network: params.network,
+                fail_restricted_for_test: false,
+            });
+        }
+        match params.timeout_s {
+            Some(seconds) => spec.timeout = std::time::Duration::from_secs(seconds.clamp(1, 1800)),
+            None => {
+                spec.timeout =
+                    std::time::Duration::from_secs(ctx.session.command_timeout_s().clamp(1, 1800))
+            }
+        }
+
+        run_and_report(ctx, spec, command_line, cwd_display).await
     }
 }
 

@@ -117,6 +117,13 @@ impl WorkerKind {
     /// riêng; tool đăng ký thêm về sau (ví dụ trình duyệt) cũng bị lọc.
     pub fn apply(self, registry: &mut ToolRegistry) {
         let spec = self.spec();
+        if spec.tools.contains(&"solution_check") {
+            registry.register_solution_check();
+        }
+        if spec.tools.contains(&"text_check") {
+            registry.register_text_check();
+        }
+        registry.set_bundled_skills(spec.skills);
         if spec.tools.contains(&SKILL_SCRIPT_TOOL_NAME) {
             registry.register(Arc::new(SkillScript));
         }
@@ -147,7 +154,9 @@ mod tests {
             }
             for name in &names {
                 assert!(
-                    name == SKILL_SCRIPT_TOOL_NAME || full.names().contains(name),
+                    name == SKILL_SCRIPT_TOOL_NAME
+                        || crate::tools::OPT_IN_TOOL_NAMES.contains(&name.as_str())
+                        || full.names().contains(name),
                     "{kind:?}: {name}"
                 );
             }
@@ -193,6 +202,21 @@ mod tests {
         assert_eq!(WorkerKind::parse(" docs "), Ok(WorkerKind::Docs));
         assert!(WorkerKind::parse("Docs").is_err());
         assert!(WorkerKind::parse("").is_err());
+    }
+
+    #[test]
+    fn every_listed_skill_is_bundled_and_has_its_tools() {
+        for kind in WorkerKind::ALL {
+            let names = registry(kind).names();
+            for skill in kind.spec().skills {
+                let raw = crate::bundled_skills::bundled_skill_markdown(skill)
+                    .unwrap_or_else(|| panic!("{kind:?}: {skill}"));
+                let parsed = crate::skills::parse_skill_markdown(raw, Some(skill)).expect("skill");
+                for tool in &parsed.frontmatter.requires_tools {
+                    assert!(names.contains(tool), "{kind:?}: {skill} cần {tool}");
+                }
+            }
+        }
     }
 
     /// Phần tool của trần 12.000 token (byte/2,89); system prompt và catalog

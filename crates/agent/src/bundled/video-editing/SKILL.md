@@ -1,6 +1,7 @@
 ---
 name: video-editing
 description: Use when cutting, joining or captioning video - write a JSON timeline (clips, transitions, subtitles, music, frame size), render it with ffmpeg and verify the result
+requires-tools: skill_script
 ---
 
 # Video Editing

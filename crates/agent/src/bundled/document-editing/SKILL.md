@@ -1,6 +1,7 @@
 ---
 name: document-editing
 description: Use when reading or changing a docx, xlsx, pptx or pdf file - edit only what was asked, write a new copy and verify it; pdf is limited to reading text, joining, splitting and rotating pages
+requires-tools: skill_script
 ---
 
 # Document Editing

@@ -40,6 +40,26 @@ pub const BUNDLED_SKILLS: &[(&str, &str)] = &[
         "time-and-budget",
         include_str!("bundled/time-and-budget/SKILL.md"),
     ),
+    (
+        "solution-checking",
+        include_str!("bundled/solution-checking/SKILL.md"),
+    ),
+    (
+        "constraint-checking",
+        include_str!("bundled/constraint-checking/SKILL.md"),
+    ),
+    (
+        "document-editing",
+        include_str!("bundled/document-editing/SKILL.md"),
+    ),
+    (
+        "video-editing",
+        include_str!("bundled/video-editing/SKILL.md"),
+    ),
+    (
+        "marketing-draft",
+        include_str!("bundled/marketing-draft/SKILL.md"),
+    ),
 ];
 
 /// Raw `SKILL.md` text of the bundled skill `name`, if shipped.
