@@ -681,11 +681,22 @@ fn two_worktrees_writing_the_same_file_conflict_without_partial_apply() {
     assert_eq!(content, "same\n");
     let last = request_text(parent_provider.requests().last().expect("request"));
     assert!(last.contains("Xung đột"), "{last}");
-    let worktrees = profile.root().join("worktrees");
-    let left = std::fs::read_dir(&worktrees)
-        .map(|entries| entries.count())
-        .unwrap_or(0);
-    assert_eq!(left, 0);
+    // Only the unmerged worktree stays: it holds the child's only copy.
+    let kept: Vec<_> = std::fs::read_dir(profile.root().join("worktrees"))
+        .expect("worktrees")
+        .map(|entry| entry.expect("entry").path())
+        .collect();
+    assert_eq!(kept.len(), 1, "{kept:?}");
+    let content = std::fs::read_to_string(kept[0].join("same.txt")).expect("kept work");
+    assert_eq!(content, "same\n");
+    let id = kept[0].file_name().expect("id").to_string_lossy();
+    assert!(
+        last.contains("còn nguyên tại") && last.contains(&*id),
+        "{last}"
+    );
+    let listed = host.request("worktree/list", json!({}));
+    let rows = listed["result"]["worktrees"].to_string();
+    assert!(rows.contains(&*id) && rows.contains("leftover"), "{listed}");
 }
 
 #[test]

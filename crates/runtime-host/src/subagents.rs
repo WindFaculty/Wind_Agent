@@ -366,9 +366,9 @@ impl HostSubagents {
                     )
                     .await
                 };
-            cleanup_worktree(&state, &worktree).await;
             match merge {
                 Ok(report) => {
+                    cleanup_worktree(&state, &worktree).await;
                     if !report.is_empty() {
                         text.push('\n');
                         text.push_str(&report);
@@ -376,7 +376,11 @@ impl HostSubagents {
                 }
                 Err(error) => {
                     status = "failed".to_string();
-                    text.push_str(&format!("\nKhông gộp được worktree: {error}"));
+                    keep_unmerged_worktree(&state, &main_workspace_id, &worktree, &error).await;
+                    text.push_str(&format!(
+                        "\nKhông gộp được worktree: {error}\nThay đổi của agent con chưa vào workspace, còn nguyên tại {}",
+                        worktree.path.display()
+                    ));
                 }
             }
         }
@@ -1349,6 +1353,49 @@ pub(crate) async fn create_worktree_from_head(
         setup_log_tail: applied.setup_log_tail,
         config_warnings: applied.warnings,
     })
+}
+
+/// Keeps a worktree whose changes did not reach the main workspace: it holds
+/// the only copy of the child's work. The `leftover` row makes it visible (and
+/// removable) in the worktree list without waiting for a host restart.
+async fn keep_unmerged_worktree(
+    state: &Arc<HostState>,
+    main_workspace_id: &WorkspaceId,
+    worktree: &Worktree,
+    error: &str,
+) {
+    state.lsp.close_workspace(&worktree.workspace_id).await;
+    state
+        .supervisor
+        .stop_workspace(worktree.workspace_id.as_str());
+    let _ = state.registry.close(&worktree.workspace_id);
+    let worktree_id = worktree
+        .path
+        .file_name()
+        .map(|name| name.to_string_lossy().into_owned())
+        .unwrap_or_default();
+    let now = windagent_store::eventlog::now_ms();
+    let registered = state
+        .scheduler
+        .insert_worktree(&crate::scheduler::store::WorktreeRow {
+            worktree_id: worktree_id.clone(),
+            run_id: None,
+            workspace_id: Some(main_workspace_id.clone()),
+            path: worktree.path.to_string_lossy().into_owned(),
+            base_head_sha: worktree.base_head_sha.clone(),
+            state: windagent_protocol::v3::WorktreeState::Leftover,
+            changeset_id: None,
+            created_at_ms: now,
+            finished_at_ms: Some(now),
+        });
+    state.log.log(
+        "subagent_worktree_kept",
+        serde_json::json!({
+            "worktree_id": worktree_id,
+            "error": error,
+            "registry_error": registered.err().map(|error| error.to_string()),
+        }),
+    );
 }
 
 async fn cleanup_worktree(state: &Arc<HostState>, worktree: &Worktree) {

@@ -2082,7 +2082,10 @@ async fn merge_worktree_slot(
             );
             WorkerMerge {
                 failed: true,
-                suffix: format!("\n[merge failed: {error}]"),
+                suffix: format!(
+                    "\n[merge failed: {error}; the worker's changes are kept in {}]",
+                    slot.worktree.path.display()
+                ),
                 ..WorkerMerge::default()
             }
         }
