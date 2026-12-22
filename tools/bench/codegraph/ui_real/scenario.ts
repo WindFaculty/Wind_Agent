@@ -24,10 +24,19 @@ function sleep(ms: number): Promise<void> {
   return Bun.sleep(ms);
 }
 
-function snapshotText(text: string): number | null {
-  const m = /Snapshot\s+(\d+)/.exec(text);
-  return m ? Number(m[1]) : null;
-}
+/**
+ * Snapshot number: the status bar will show it in a tooltip (`title`), not as
+ * visible text. Fall back to visible text for the current pre-tooltip build.
+ */
+const READ_SNAPSHOT_JS = `(() => {
+  for (const el of document.querySelectorAll('[title]')) {
+    const m = /Snapshot\\s+(\\d+)/i.exec(el.getAttribute('title') || '');
+    if (m) return Number(m[1]);
+  }
+  const text = document.querySelector('.cg-status')?.innerText || '';
+  const m = /Snapshot\\s+(\\d+)/i.exec(text);
+  return m ? Number(m[1]) : 0;
+})()`;
 
 async function fileListContains(cdp: Cdp, needle: string): Promise<boolean> {
   for (let pass = 0; pass < 3; pass += 1) {
@@ -309,7 +318,7 @@ if (import.meta.main) {
     const statusReadyMs = Date.now() - workspaceOpenAt;
     measurements.workspaceOpenToReadyMs = statusReadyMs;
     const readyText = await cdp.text(".cg-status");
-    const readySnapshot = snapshotText(readyText) ?? 0;
+    const readySnapshot = await cdp.evaluate<number>(READ_SNAPSHOT_JS);
     steps.first = { statusReady: readyText, snapshot: readySnapshot };
     await shot("01-map-first");
 
@@ -670,7 +679,7 @@ if (import.meta.main) {
     steps.tempWorkspace = { id: tempId, root: tempWorkspace, status: tempReadyText };
     await shot("04-workspace-copy");
 
-    const statusSnapshot = async (): Promise<number> => snapshotText(await cdp.text(".cg-status")) ?? 0;
+    const statusSnapshot = async (): Promise<number> => cdp.evaluate<number>(READ_SNAPSHOT_JS);
     const runOp = async (
       name: string,
       beforeSnap: number,
@@ -681,10 +690,9 @@ if (import.meta.main) {
         window.__snapWatch = { before: ${beforeSnap}, at: null, snap: null };
         const started = Date.now();
         const timer = setInterval(() => {
-          const text = document.querySelector('.cg-status')?.innerText || '';
-          const m = /Snapshot\\s+(\\d+)/.exec(text);
-          if (m && Number(m[1]) > ${beforeSnap}) {
-            window.__snapWatch = { before: ${beforeSnap}, at: Date.now(), snap: Number(m[1]) };
+          const snap = ${READ_SNAPSHOT_JS};
+          if (snap > ${beforeSnap}) {
+            window.__snapWatch = { before: ${beforeSnap}, at: Date.now(), snap };
             clearInterval(timer);
           }
           if (Date.now() - started > 25_000) clearInterval(timer);
