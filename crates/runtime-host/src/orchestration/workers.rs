@@ -28,11 +28,12 @@ use windagent_agent::orchestration::{
     OrchAskOutcome, OrchAskParams, OrchDoneParams, OrchNoteParams, OrchWorkerCaller,
     OrchWorkerDoneOutcome, OrchestrationWorkerContext, OrchestrationWorkerService,
 };
+use windagent_agent::tools::desktop::DesktopService;
 use windagent_agent::worker_kind::WorkerKind;
 use windagent_agent::{BackgroundOptions, ModelCallOptions, ToolRegistry};
 use windagent_gateway::ReasoningEffort;
 use windagent_protocol::v3::{
-    ChangeSetId, ChangeSource, ContentBlock, ErrorCode, OrchDispatch, OrchDispatchId,
+    ChangeSetId, ChangeSource, ContentBlock, ErrorCode, HostSettings, OrchDispatch, OrchDispatchId,
     OrchDispatchState, OrchIsolation, OrchMessage, OrchMessageKind, OrchOutcome, OrchRun,
     OrchRunId, OrchTask, OrchTaskId, OrchTaskState, OrchWorkerState, SafeU64, SessionId,
     SessionMode, ToolCallId, TurnId, TurnState, WorktreeState,
@@ -194,6 +195,38 @@ pub(crate) fn worker_registry(depth: u32, max_depth: u32) -> ToolRegistry {
     }
     if depth >= max_depth {
         registry = registry.without("orch_start").without("spawn_agent");
+    }
+    registry
+}
+
+pub(crate) const DESKTOP_KIND_DISABLED: &str = "loại desktop cần bật Điều phối và cài đặt \
+     \"Cho worker điều khiển ứng dụng Windows\" (orchestration.worker_desktop)";
+
+pub(crate) fn browser_enabled(settings: &HostSettings) -> bool {
+    settings
+        .browser
+        .as_ref()
+        .is_none_or(|browser| browser.enabled)
+}
+
+/// Tool của một worker: bộ worker, cộng tool mà loại cần, rồi lọc theo loại.
+/// `browser_*` chỉ cho loại `web`; `desktop` chỉ có khi worker được điều khiển máy.
+pub(crate) fn worker_tools(
+    depth: u32,
+    max_depth: u32,
+    kind: Option<WorkerKind>,
+    browser_enabled: bool,
+    desktop: Option<Arc<dyn DesktopService>>,
+) -> ToolRegistry {
+    let mut registry = worker_registry(depth, max_depth);
+    if kind == Some(WorkerKind::Web) && browser_enabled {
+        registry.register_browser_tools();
+    }
+    if let Some(service) = desktop {
+        registry.register_desktop_tools(service);
+    }
+    if let Some(kind) = kind {
+        kind.apply(&mut registry);
     }
     registry
 }
@@ -2399,6 +2432,8 @@ struct WorkerCleanup {
     session_id: Option<SessionId>,
     new_worktree_id: Option<String>,
     finalized: bool,
+    /// Trả quyền điều khiển máy (FW6) khi worker kết thúc theo bất kỳ ngả nào.
+    desktop: Option<crate::assistant::worker_desktop::WorkerDesktopGuard>,
 }
 
 async fn abort_launch(
@@ -3059,10 +3094,23 @@ async fn run_worker_inner(
         .as_deref()
         .map(WorkerKind::parse)
         .transpose()?;
-    let mut registry = worker_registry(depth, max_depth);
-    if let Some(kind) = kind {
-        kind.apply(&mut registry);
+    let settings = state.settings_snapshot();
+    let desktop_ready =
+        session_mode == SessionMode::Normal && settings.effective_worker_desktop_enabled();
+    if kind == Some(WorkerKind::Desktop) && !desktop_ready {
+        return Err(DESKTOP_KIND_DISABLED.to_string());
     }
+    // Không khai loại thì giữ hành vi cũ: có desktop khi cài đặt bật.
+    let mut desktop: Option<Arc<dyn DesktopService>> = None;
+    if desktop_ready && matches!(kind, None | Some(WorkerKind::Desktop)) {
+        cleanup.desktop = Some(state.worker_desktop.register(
+            actor.session.id().clone(),
+            dispatch.run_id.as_str().to_string(),
+            executor.cancel.clone(),
+        ));
+        desktop = Some(state.worker_desktop.clone());
+    }
+    let registry = worker_tools(depth, max_depth, kind, browser_enabled(&settings), desktop);
     actor
         .session
         .set_tools(registry)
@@ -3949,6 +3997,45 @@ mod tests {
             tools: PreambleTools::Internal,
         });
         assert!(!no_warning.contains("worktree HEAD"), "{no_warning}");
+    }
+
+    #[test]
+    fn browser_tools_only_reach_the_web_kind_with_the_browser_enabled() {
+        let has = |kind, enabled| {
+            worker_tools(1, 2, kind, enabled, None)
+                .names()
+                .iter()
+                .any(|name| name.starts_with("browser_"))
+        };
+        assert!(has(Some(WorkerKind::Web), true));
+        assert!(!has(Some(WorkerKind::Web), false));
+        for kind in [None, Some(WorkerKind::Code), Some(WorkerKind::Docs)] {
+            assert!(!has(kind, true), "{kind:?}");
+        }
+        let web = worker_tools(1, 2, Some(WorkerKind::Web), true, None).names();
+        for name in windagent_agent::tools::browser::BROWSER_TOOL_NAMES {
+            assert!(web.contains(&name.to_string()), "web thiếu {name}");
+        }
+    }
+
+    #[test]
+    fn desktop_tools_reach_only_untyped_and_desktop_workers() {
+        let service: Arc<dyn DesktopService> = crate::assistant::worker_desktop::WorkerDesktop::new(
+            Arc::new(crate::assistant::worker_desktop::WindowsDesktop),
+        );
+        for (kind, expected) in [
+            (None, true),
+            (Some(WorkerKind::Desktop), true),
+            (Some(WorkerKind::Code), false),
+            (Some(WorkerKind::Web), false),
+        ] {
+            let names = worker_tools(1, 2, kind, true, Some(service.clone())).names();
+            assert_eq!(
+                names.contains(&"desktop_act".to_string()),
+                expected,
+                "{kind:?}"
+            );
+        }
     }
 
     #[test]

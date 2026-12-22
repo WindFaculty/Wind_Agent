@@ -29,6 +29,7 @@ fn write_settings(profile: &ProfileFixture, mutate: impl FnOnce(&mut HostSetting
         coordinator_can_approve: true,
         triggers: Default::default(),
         external_workers_enabled: true,
+        worker_desktop: false,
     });
     mutate(&mut settings);
     let config = profile.root().join("config");
@@ -763,8 +764,10 @@ fn run_cap_case(
     host.prompt(&coord, "start");
     host.wait_for_turn_completed(&coord, Duration::from_secs(30));
     let detail = wait_for_run(&mut host, &run_id, Duration::from_secs(60), |detail| {
-        detail["dispatches"][0]["state"] == "failed"
-            || detail["dispatches"][0]["state"] == "circuit_broken"
+        // The host writes the worker's `last_error` just after the state.
+        let dispatch = &detail["dispatches"][0];
+        (dispatch["state"] == "failed" || dispatch["state"] == "circuit_broken")
+            && dispatch["worker"]["last_error"].is_string()
     });
     let dispatch = &detail["dispatches"][0];
     let summary = dispatch["summary"].as_str().unwrap_or_default().to_string();

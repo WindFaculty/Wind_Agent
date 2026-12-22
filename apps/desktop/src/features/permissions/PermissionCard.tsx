@@ -1,4 +1,5 @@
 import {
+  AppWindow,
   Bot,
   Download,
   FolderInput,
@@ -41,6 +42,7 @@ const CATEGORY_ICONS: Record<PermissionCategory, typeof Trash2> = {
   browser_credential: KeyRound,
   browser_download: Download,
   budget: Wallet,
+  desktop_control: AppWindow,
 };
 
 export function PermissionCard({ request }: { request: PermissionRequested }) {

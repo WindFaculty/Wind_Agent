@@ -6,9 +6,40 @@ mod common;
 use std::sync::Arc;
 
 use common::*;
+use futures_util::future::BoxFuture;
+use tokio_util::sync::CancellationToken;
 use windagent_agent::tools::ToolRegistry;
+use windagent_agent::tools::desktop::{DesktopCall, DesktopService};
 use windagent_agent::worker_kind::WorkerKind;
-use windagent_protocol::v3::ContentBlock;
+use windagent_policy::Action;
+use windagent_protocol::v3::{ContentBlock, SessionId};
+
+/// Chỉ để đăng ký `desktop_*`; không test nào gọi tới máy.
+struct NoDesktop;
+
+impl DesktopService for NoDesktop {
+    fn plan<'a>(
+        &'a self,
+        _: &'a SessionId,
+        _: &'a str,
+        _: &'a DesktopCall,
+    ) -> BoxFuture<'a, Result<Option<Action>, String>> {
+        Box::pin(async { Err("test".to_string()) })
+    }
+
+    fn execute<'a>(
+        &'a self,
+        _: &'a SessionId,
+        _: &'a DesktopCall,
+        _: Option<&'a Action>,
+    ) -> BoxFuture<'a, Result<String, String>> {
+        Box::pin(async { Err("test".to_string()) })
+    }
+
+    fn stopped(&self, _: &SessionId) -> CancellationToken {
+        CancellationToken::new()
+    }
+}
 
 #[tokio::test]
 async fn fixed_part_of_every_kind_stays_under_the_cap() {
@@ -17,6 +48,13 @@ async fn fixed_part_of_every_kind_stays_under_the_cap() {
         let (session, _) = new_session(&fixture, "mock-1").await;
         let mut registry = ToolRegistry::m1();
         registry.register_worker_orch_tools();
+        // Như host: hai nhóm tool này chỉ đăng ký cho loại tương ứng.
+        if kind == WorkerKind::Web {
+            registry.register_browser_tools();
+        }
+        if kind == WorkerKind::Desktop {
+            registry.register_desktop_tools(Arc::new(NoDesktop));
+        }
         kind.apply(&mut registry);
         let tools: usize = registry
             .specs()

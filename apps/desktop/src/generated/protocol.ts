@@ -59,18 +59,21 @@ export type ApiCallSource = "internal" | "external_agent" | "probe" | "catalog" 
  * via the `definition` "PermissionCategory".
  */
 export type PermissionCategory =
-  | "bash_job_only"
-  | "delete"
-  | "install_or_download"
-  | "outside_workspace"
-  | "git_remote_or_reset"
-  | "secret_file"
-  | "external_agent"
-  | "private_network"
-  | "browser_submit"
-  | "browser_credential"
-  | "browser_download"
-  | "budget";
+  | (
+      | "bash_job_only"
+      | "delete"
+      | "install_or_download"
+      | "outside_workspace"
+      | "git_remote_or_reset"
+      | "secret_file"
+      | "external_agent"
+      | "private_network"
+      | "browser_submit"
+      | "browser_credential"
+      | "browser_download"
+      | "budget"
+    )
+  | "desktop_control";
 /**
  * `approvals/decide` decision (DES-G5-314): one-shot, never persistent.
  *
@@ -4228,6 +4231,10 @@ export interface OrchestrationSettings {
    */
   min_free_disk_gb?: number;
   triggers?: TriggerSettings;
+  /**
+   * Cho worker nội bộ dùng `desktop_observe`/`desktop_act` (mặc định tắt).
+   */
+  worker_desktop?: boolean;
 }
 /**
  * Trigger GitHub poll / webhook cục bộ (PH20); mặc định tắt.

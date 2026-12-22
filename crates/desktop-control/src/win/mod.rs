@@ -18,4 +18,7 @@ pub use input::{
     init_process_dpi_awareness,
 };
 pub use shell::open_target;
-pub use window::{focus_window, foreground_window, list_windows_info, window_info};
+pub use window::{
+    focus_window, foreground_window, hosted_process_id, list_windows_info, process_path,
+    window_info,
+};

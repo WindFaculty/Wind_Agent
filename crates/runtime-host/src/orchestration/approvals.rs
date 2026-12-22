@@ -284,6 +284,9 @@ pub fn approval_scope(
                 ApprovalScope::HumanOnly("git remote or reset".to_string())
             }
             PermissionCategory::Budget => ApprovalScope::HumanOnly("budget".to_string()),
+            PermissionCategory::DesktopControl => {
+                ApprovalScope::HumanOnly("desktop control".to_string())
+            }
         },
         Decision::Allow => {
             if matches!(action, Action::Other) {

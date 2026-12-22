@@ -70,6 +70,7 @@ pub enum Decision {
 }
 
 const REASON_DELETE: &str = "Thao tác xoá cần bạn xác nhận.";
+const REASON_DESKTOP: &str = "Worker muốn đọc hoặc thao tác một ứng dụng Windows.";
 const REASON_BASH: &str = "Cho phép lệnh Git Bash này chạy một lần ngoài sandbox restricted (job_only)? Lệnh có thể ghi ngoài workspace với quyền của bạn.";
 const REASON_INSTALL: &str = "Lệnh cài đặt hoặc tải xuống cần bạn xác nhận.";
 const REASON_NETWORK: &str =
@@ -332,6 +333,27 @@ pub fn evaluate(action: &Action, rules: &Rules) -> Decision {
             }
         }
         Action::WebSearch | Action::Other => Decision::Allow,
+        Action::DesktopControl {
+            app,
+            operation,
+            target,
+            notice,
+            sensitive,
+        } => {
+            if *sensitive {
+                let details = [
+                    format!("{operation}: {app}"),
+                    target.clone(),
+                    notice.clone(),
+                ]
+                .into_iter()
+                .filter(|line| !line.is_empty())
+                .collect();
+                ask(PermissionCategory::DesktopControl, REASON_DESKTOP, details)
+            } else {
+                Decision::Allow
+            }
+        }
         Action::BrowserAction { kind, target } => evaluate_browser_action(*kind, target),
         Action::BrowserDownload {
             url,
@@ -528,6 +550,7 @@ fn category_rank(category: PermissionCategory) -> u8 {
         PermissionCategory::BrowserCredential => 9,
         PermissionCategory::BashJobOnly => 10,
         PermissionCategory::Budget => 11,
+        PermissionCategory::DesktopControl => 12,
     }
 }
 
@@ -545,6 +568,7 @@ fn reason_for(category: PermissionCategory) -> &'static str {
         PermissionCategory::BrowserCredential => REASON_BROWSER_CREDENTIAL,
         PermissionCategory::BashJobOnly => REASON_BASH,
         PermissionCategory::Budget => "Ngân sách công ty đã hết; cần chủ sở hữu duyệt.",
+        PermissionCategory::DesktopControl => REASON_DESKTOP,
     }
 }
 

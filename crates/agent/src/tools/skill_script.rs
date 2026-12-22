@@ -37,7 +37,7 @@ const SCRIPTS: &[(&str, &str, &str, &[&str])] = &[
 ];
 
 /// Tham số do tool đặt; model không được truyền.
-const RESERVED_FLAGS: &[&str] = &["--root", "--ff"];
+const RESERVED_FLAGS: &[&str] = &["--root"];
 
 #[derive(Debug, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]

@@ -9448,6 +9448,11 @@
             "webhook_rate_limit_per_min": 60
           },
           "description": "Trigger GitHub poll / webhook cục bộ (PH20); mặc định tắt."
+        },
+        "worker_desktop": {
+          "default": false,
+          "description": "Cho worker nội bộ dùng `desktop_observe`/`desktop_act` (mặc định tắt).",
+          "type": "boolean"
         }
       },
       "type": "object"
@@ -9478,21 +9483,30 @@
       "type": "object"
     },
     "PermissionCategory": {
-      "enum": [
-        "bash_job_only",
-        "delete",
-        "install_or_download",
-        "outside_workspace",
-        "git_remote_or_reset",
-        "secret_file",
-        "external_agent",
-        "private_network",
-        "browser_submit",
-        "browser_credential",
-        "browser_download",
-        "budget"
-      ],
-      "type": "string"
+      "oneOf": [
+        {
+          "enum": [
+            "bash_job_only",
+            "delete",
+            "install_or_download",
+            "outside_workspace",
+            "git_remote_or_reset",
+            "secret_file",
+            "external_agent",
+            "private_network",
+            "browser_submit",
+            "browser_credential",
+            "browser_download",
+            "budget"
+          ],
+          "type": "string"
+        },
+        {
+          "const": "desktop_control",
+          "description": "Reading or acting on a Windows application for a worker.",
+          "type": "string"
+        }
+      ]
     },
     "PermissionDecision": {
       "enum": [

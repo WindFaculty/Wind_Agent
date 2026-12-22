@@ -57,7 +57,22 @@ const CODE: KindSpec = KindSpec {
 };
 const WEB: KindSpec = KindSpec {
     name: "web",
-    tools: &["web_search", "web_fetch", "web_research"],
+    // browser_* chỉ được đăng ký khi trình duyệt đang bật.
+    tools: &[
+        "web_search",
+        "web_fetch",
+        "web_research",
+        "browser_open",
+        "browser_snapshot",
+        "browser_click",
+        "browser_type",
+        "browser_press",
+        "browser_select",
+        "browser_scroll",
+        "browser_back",
+        "browser_screenshot",
+        "browser_tabs",
+    ],
     skills: &[],
     max_output_tokens: 16_384,
 };
@@ -147,6 +162,8 @@ mod tests {
     fn every_kind_keeps_the_core_and_only_removes_tools() {
         let mut full = ToolRegistry::m1();
         full.register_worker_orch_tools();
+        // Host đăng ký thêm browser_* cho loại web khi trình duyệt bật.
+        full.register_browser_tools();
         for kind in WorkerKind::ALL {
             let names = registry(kind).names();
             for core in CORE_TOOLS {

@@ -14,6 +14,7 @@ mod planner;
 mod prompt;
 mod stt;
 mod tasks;
+pub mod worker_desktop;
 
 use std::collections::{HashMap, HashSet};
 use std::io::Write as _;
@@ -432,7 +433,7 @@ impl AssistantService {
         if let Some(mode) = params.mode {
             self.set_mode(&state, mode).await;
         }
-        {
+        let desktop = {
             let rerun = {
                 let mut guard = self.planner_running.lock().await;
                 if let Some(handle) = guard.as_ref()
@@ -445,11 +446,14 @@ impl AssistantService {
                 }
                 guard.take()
             };
+            // One holder of the desktop: refused while a worker controls it.
+            let desktop = state.worker_desktop.assistant_claim()?;
             if let Some(previous) = rerun {
                 previous.cancel.cancel();
                 let _ = tokio::time::timeout(Duration::from_millis(800), previous.task).await;
             }
-        }
+            desktop
+        };
         if let Ok(mut reason) = self.stop_reason.lock() {
             *reason = None;
         }
@@ -492,6 +496,7 @@ impl AssistantService {
         let loop_cancel = cancel.clone();
         let loop_text = text.clone();
         let handle = tokio::spawn(async move {
+            let _desktop = desktop;
             planner::run_planner(service, loop_state, task_id, loop_text, loop_cancel).await;
         });
         {

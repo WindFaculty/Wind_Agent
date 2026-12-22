@@ -1233,6 +1233,7 @@ fn m3a_host_settings_defaults_round_trip_and_backward_compat() {
             coordinator_can_approve: true,
             triggers: TriggerSettings::default(),
             external_workers_enabled: true,
+            worker_desktop: false,
         }),
         git_ai: Some(GitAiSettings {
             enabled: true,

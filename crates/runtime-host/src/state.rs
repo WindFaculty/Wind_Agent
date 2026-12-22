@@ -452,6 +452,8 @@ pub struct HostState {
     pub vm_sessions: Arc<crate::vm_session::VmSessionManager>,
     /// Trợ lý ảo Gemini 4 Live.
     pub assistant: Arc<crate::assistant::AssistantService>,
+    /// Quyền đọc/thao tác ứng dụng Windows cho worker orchestration (FW6).
+    pub worker_desktop: Arc<crate::assistant::worker_desktop::WorkerDesktop>,
 }
 
 impl HostState {
@@ -886,6 +888,9 @@ impl HostState {
             vm: vm_service,
             vm_sessions: Arc::new(crate::vm_session::VmSessionManager::new()),
             assistant: Arc::new(crate::assistant::AssistantService::new()),
+            worker_desktop: crate::assistant::worker_desktop::WorkerDesktop::new(Arc::new(
+                crate::assistant::worker_desktop::WindowsDesktop,
+            )),
         });
         state.mcp.set_connector_account_source(Arc::new(
             crate::scheduler::company::HostConnectorAccountSource::new(Arc::clone(

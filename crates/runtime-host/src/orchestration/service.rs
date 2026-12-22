@@ -15,7 +15,7 @@
 use std::collections::HashSet;
 use std::sync::{Arc, Weak};
 
-use super::workers::worker_registry;
+use super::workers::{DESKTOP_KIND_DISABLED, browser_enabled, worker_tools};
 use crate::state::{catalog_entry, context_window_of};
 use futures_util::future::BoxFuture;
 use rusqlite::{Connection, Transaction, params};
@@ -32,6 +32,7 @@ use windagent_agent::orchestration::{
 };
 use windagent_agent::prompt::{SYSTEM_PROMPT, workspace_instructions};
 use windagent_agent::tools::ToolRegistry;
+use windagent_agent::tools::desktop::DesktopService;
 use windagent_agent::worker_kind::WorkerKind;
 use windagent_protocol::v3::{
     ErrorCode, ModelId, ModelRef, OrchDispatch, OrchDispatchId, OrchGate, OrchGateId,
@@ -449,13 +450,19 @@ fn check_brief_for_dispatch(
     };
     let instructions =
         workspace_instructions(actor.session.workspace()).map_or(0, |text| text.len() as u64);
-    let mut registry = worker_registry(
+    let settings = state.settings_snapshot();
+    if kind == WorkerKind::Desktop && !settings.effective_worker_desktop_enabled() {
+        return Err(format!("invalid_params: {DESKTOP_KIND_DISABLED}"));
+    }
+    let desktop: Option<Arc<dyn DesktopService>> =
+        (kind == WorkerKind::Desktop).then(|| state.worker_desktop.clone() as _);
+    let registry = worker_tools(
         1,
-        state
-            .settings_snapshot()
-            .effective_orchestration_max_depth(),
+        settings.effective_orchestration_max_depth(),
+        Some(kind),
+        browser_enabled(&settings),
+        desktop,
     );
-    kind.apply(&mut registry);
     check_brief(
         kind,
         context_window_of(state, &model),
