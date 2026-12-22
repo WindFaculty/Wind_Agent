@@ -2397,6 +2397,8 @@ struct WorkerCleanup {
     session_id: Option<SessionId>,
     new_worktree_id: Option<String>,
     finalized: bool,
+    /// Trả quyền điều khiển máy (FW6) khi worker kết thúc theo bất kỳ ngả nào.
+    desktop: Option<crate::assistant::worker_desktop::WorkerDesktopGuard>,
 }
 
 async fn abort_launch(
@@ -3049,9 +3051,22 @@ async fn run_worker_inner(
         .session
         .set_orchestration_service(service)
         .map_err(|error| format!("orchestration service bind failed: {error}"))?;
+    let mut registry = worker_registry(depth, max_depth);
+    if session_mode == SessionMode::Normal
+        && state.settings_snapshot().effective_worker_desktop_enabled()
+    {
+        cleanup.desktop = Some(state.worker_desktop.register(
+            actor.session.id().clone(),
+            dispatch.run_id.as_str().to_string(),
+            executor.cancel.clone(),
+        ));
+        let service: Arc<dyn windagent_agent::tools::desktop::DesktopService> =
+            state.worker_desktop.clone();
+        registry.register_desktop_tools(service);
+    }
     actor
         .session
-        .set_tools(worker_registry(depth, max_depth))
+        .set_tools(registry)
         .map_err(|error| format!("worker tools bind failed: {error}"))?;
     if let Ok(rules) = coordinator.session.rules()
         && let Ok(mut child_rules) = actor.session.rules()

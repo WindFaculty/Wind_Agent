@@ -67,6 +67,11 @@ pub fn is_browser_submit(kind: BrowserActionKind, target: &BrowserTargetFacts) -
     }
 }
 
+const DESKTOP: AutoDeny = AutoDeny {
+    category: "desktop_control",
+    reason: "Đọc hoặc thao tác ứng dụng trên máy chỉ người dùng được duyệt.",
+};
+
 #[must_use]
 pub fn auto_mode_block(action: &Action) -> Option<AutoDeny> {
     match action {
@@ -86,6 +91,9 @@ pub fn auto_mode_block(action: &Action) -> Option<AutoDeny> {
         {
             Some(PAYMENT)
         }
+        Action::DesktopControl {
+            sensitive: true, ..
+        } => Some(DESKTOP),
         _ => None,
     }
 }

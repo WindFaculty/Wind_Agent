@@ -29,6 +29,7 @@ fn write_settings(profile: &ProfileFixture, mutate: impl FnOnce(&mut HostSetting
         coordinator_can_approve: true,
         triggers: Default::default(),
         external_workers_enabled: true,
+        worker_desktop: false,
     });
     mutate(&mut settings);
     let config = profile.root().join("config");

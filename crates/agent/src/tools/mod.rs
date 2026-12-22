@@ -8,6 +8,7 @@ pub mod activate_skill;
 pub mod artifact;
 pub mod browser;
 pub mod candidate_select;
+pub mod desktop;
 mod edit_tools;
 mod exec_tool;
 mod file_tools;
@@ -720,6 +721,13 @@ impl ToolRegistry {
         }
         self.tools.remove(browser::BROWSER_TASK_TOOL_NAME);
         self.tools.remove("web_research");
+    }
+
+    /// Registers `desktop_observe`/`desktop_act` backed by the host's safety
+    /// gate. Only the orchestration host calls this, for workers.
+    pub fn register_desktop_tools(&mut self, service: Arc<dyn desktop::DesktopService>) {
+        self.register(Arc::new(desktop::DesktopObserve(Arc::clone(&service))));
+        self.register(Arc::new(desktop::DesktopAct(service)));
     }
 
     /// Registers the GUI tools (`gui_observe`, `gui_act`) for VM sessions with GUI enabled.

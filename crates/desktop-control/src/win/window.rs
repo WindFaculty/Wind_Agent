@@ -8,9 +8,10 @@ use windows::Win32::System::Threading::{
     PROCESS_QUERY_LIMITED_INFORMATION, QueryFullProcessImageNameW,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
-    BringWindowToTop, EnumWindows, GWL_EXSTYLE, GetForegroundWindow, GetWindowLongW, GetWindowRect,
-    GetWindowTextLengthW, GetWindowTextW, GetWindowThreadProcessId, IsIconic, IsWindowVisible,
-    SW_RESTORE, SetForegroundWindow, ShowWindow, WS_EX_TOOLWINDOW,
+    BringWindowToTop, EnumChildWindows, EnumWindows, GWL_EXSTYLE, GetClassNameW,
+    GetForegroundWindow, GetWindowLongW, GetWindowRect, GetWindowTextLengthW, GetWindowTextW,
+    GetWindowThreadProcessId, IsIconic, IsWindowVisible, SW_RESTORE, SetForegroundWindow,
+    ShowWindow, WS_EX_TOOLWINDOW,
 };
 use windows::core::{BOOL, PWSTR};
 
@@ -62,13 +63,49 @@ fn is_ignored_window_title(title: &str) -> bool {
     )
 }
 
+unsafe extern "system" fn find_core_window(hwnd: HWND, found: LPARAM) -> BOOL {
+    let mut class = [0u16; 64];
+    // SAFETY: `class` is writable for its whole length.
+    let len = unsafe { GetClassNameW(hwnd, &mut class) };
+    if String::from_utf16_lossy(&class[..len.max(0) as usize]) != "Windows.UI.Core.CoreWindow" {
+        return true.into();
+    }
+    let mut pid = 0u32;
+    // SAFETY: `pid` is a valid out pointer.
+    unsafe { GetWindowThreadProcessId(hwnd, Some(&mut pid)) };
+    // SAFETY: `found` is the `u32` owned by `hosted_process_id` for this call.
+    unsafe { *(found.0 as *mut u32) = pid };
+    false.into()
+}
+
+/// The process of the app a frame window (ApplicationFrameHost) is showing:
+/// the owner of its `CoreWindow` child. `None` when there is none.
+pub fn hosted_process_id(hwnd: usize) -> Option<u32> {
+    let mut pid = 0u32;
+    // SAFETY: the callback only writes `pid`, which outlives the enumeration.
+    let _ = unsafe {
+        EnumChildWindows(
+            Some(HWND(hwnd as *mut c_void)),
+            Some(find_core_window),
+            LPARAM(&mut pid as *mut u32 as isize),
+        )
+    };
+    (pid != 0).then_some(pid)
+}
+
 pub(crate) fn process_name(pid: u32) -> String {
+    let full = process_path(pid).unwrap_or_default();
+    full.rsplit(['\\', '/']).next().unwrap_or(&full).to_string()
+}
+
+/// Full path of the process executable; `None` when it cannot be queried.
+pub fn process_path(pid: u32) -> Option<String> {
     if pid == 0 {
-        return String::new();
+        return None;
     }
     // SAFETY: OpenProcess returns an owned handle or an error; it is closed below.
     let Ok(handle) = (unsafe { OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid) }) else {
-        return String::new();
+        return None;
     };
     let mut buf = [0u16; MAX_PATH as usize + 1];
     let mut len = buf.len() as u32;
@@ -84,10 +121,9 @@ pub(crate) fn process_name(pid: u32) -> String {
     // SAFETY: `handle` came from OpenProcess and is no longer needed.
     let _ = unsafe { CloseHandle(handle) };
     if ok.is_err() || len == 0 {
-        return String::new();
+        return None;
     }
-    let full = String::from_utf16_lossy(&buf[..len as usize]);
-    full.rsplit(['\\', '/']).next().unwrap_or(&full).to_string()
+    Some(String::from_utf16_lossy(&buf[..len as usize]))
 }
 
 fn window_rect(hwnd: HWND) -> Option<Rect> {

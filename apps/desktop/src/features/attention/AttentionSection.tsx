@@ -33,6 +33,7 @@ import { QuestionItem } from "./QuestionItem";
 import { StuckItem } from "./StuckItem";
 import { SuggestionItem } from "./SuggestionItem";
 import { TriggerResultItem } from "./TriggerResultItem";
+import { WorkerDesktopToggle } from "./WorkerDesktopToggle";
 
 export interface AttentionInboxProps {
   heading?: RefObject<HTMLHeadingElement | null>;
@@ -371,6 +372,7 @@ export function AttentionSection({
 
   return (
     <>
+      <WorkerDesktopToggle host={host} />
       <AttentionInbox
         heading={heading}
         groups={groups}
