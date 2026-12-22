@@ -26,10 +26,12 @@ use windagent_protocol::{
     JSON_RPC,
     v3::{
         APPROVALS_CHANGED, ASSISTANT_UPDATE, AcpAgentsListParams, AcpAgentsProbeParams,
-        AcpRegistryParams, ApprovalsDecideParams, ApprovalsListParams, AssistantListSourcesParams,
-        AssistantSendAudioParams, AssistantSendTextParams, AssistantSetCaptureParams,
-        AssistantSetContextParams, AssistantStartParams, AssistantStatusParams,
-        AssistantStopParams, BROWSER_UPDATE, BackgroundSetEnabledParams, BlobReadParams,
+        AcpRegistryParams, ApprovalsDecideParams, ApprovalsListParams, AssistantConfirmReplyParams,
+        AssistantListSourcesParams, AssistantRunTaskParams, AssistantSendAudioParams,
+        AssistantSendTextParams, AssistantSetCaptureParams, AssistantSetConfigParams,
+        AssistantSetContextParams, AssistantSetModeParams, AssistantStartParams,
+        AssistantStatusParams, AssistantStopParams, AssistantStopTaskParams,
+        AssistantTranscribeParams, BROWSER_UPDATE, BackgroundSetEnabledParams, BlobReadParams,
         BrowserOpenProfileParams, BrowserRunParams, BrowserStatusParams, BudgetsStatusParams,
         CAPABILITIES, ChangesetGetParams, ChangesetListParams, ChangesetReviewParams,
         CheckpointDiffParams, CheckpointListParams, CheckpointRestoreParams, ClientMethod,
@@ -86,6 +88,8 @@ pub(crate) fn request_timeout(method: ClientMethod, default_timeout: Duration) -
         ClientMethod::CredentialsPrompt => CREDENTIALS_PROMPT_TIMEOUT,
         ClientMethod::ModelsRefresh => MODELS_REFRESH_TIMEOUT,
         ClientMethod::OllamaPull => OLLAMA_PULL_TIMEOUT,
+        // Hosted transcription (30 s) may be followed by the local fallback (25 s).
+        ClientMethod::AssistantTranscribe => Duration::from_secs(90),
         ClientMethod::AgentVmStart | ClientMethod::AgentVmResizeDisk => Duration::from_secs(180),
         ClientMethod::GitCommit
         | ClientMethod::GitPush
@@ -503,6 +507,12 @@ pub fn prepare_params(
         ClientMethod::AssistantSendText => typed_params::<AssistantSendTextParams>(params),
         ClientMethod::AssistantSetCapture => typed_params::<AssistantSetCaptureParams>(params),
         ClientMethod::AssistantSetContext => typed_params::<AssistantSetContextParams>(params),
+        ClientMethod::AssistantSetMode => typed_params::<AssistantSetModeParams>(params),
+        ClientMethod::AssistantRunTask => typed_params::<AssistantRunTaskParams>(params),
+        ClientMethod::AssistantStopTask => typed_params::<AssistantStopTaskParams>(params),
+        ClientMethod::AssistantConfirmReply => typed_params::<AssistantConfirmReplyParams>(params),
+        ClientMethod::AssistantTranscribe => typed_params::<AssistantTranscribeParams>(params),
+        ClientMethod::AssistantSetConfig => typed_params::<AssistantSetConfigParams>(params),
         ClientMethod::OrchRunList => typed_params::<OrchRunListParams>(params),
         ClientMethod::OrchRunGet => typed_params::<OrchRunGetParams>(params),
         ClientMethod::OrchTaskList => typed_params::<OrchTaskListParams>(params),
