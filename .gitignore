@@ -19,3 +19,4 @@
 
 # Python bytecode (tools/bench)
 __pycache__/
+api_key_cerebras

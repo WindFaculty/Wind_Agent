@@ -1,0 +1,392 @@
+<!doctype html>
+<html lang="vi">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="winddoc:id" content="DOC-AUTO-007">
+  <meta name="winddoc:type" content="planning">
+  <meta name="winddoc:status" content="draft">
+  <meta name="winddoc:owner" content="project-owner">
+  <meta name="winddoc:revision" content="1">
+  <title>Kế hoạch worker nhanh 131k token · Tài liệu WindAgent V2</title>
+  <link rel="stylesheet" href="../assets/docs.css">
+</head>
+<body>
+  <a class="skip" href="#content">Chuyển đến nội dung chính</a>
+  <header class="topbar">
+    <a class="brand" href="../index.html"><span class="brand-mark" aria-hidden="true">W</span>WindAgent V2<small>Docs</small></a>
+    <!-- winddoc:sync crumbs -->
+    <nav class="crumbs" aria-label="Vị trí trang">
+      <ol>
+        <li><a href="../index.html">Tài liệu</a></li>
+        <li><a href="long-running-agents.html">Agent tự chủ</a></li>
+        <li aria-current="page">Kế hoạch worker nhanh 131k token</li>
+      </ol>
+    </nav>
+    <!-- /winddoc:sync crumbs -->
+    <a class="menu-link" href="#site-nav">Danh mục</a>
+  </header>
+  <div class="shell">
+    <!-- winddoc:sync nav -->
+    <nav id="site-nav" class="site-nav" aria-label="Danh mục tài liệu">
+      <h2>Bắt đầu</h2>
+      <ul>
+        <li><a href="../index.html">Trang chủ tài liệu</a></li>
+        <li><a href="../../README.html">Giới thiệu dự án</a></li>
+        <li><a href="../guides/getting-started.html">Cài đặt và chạy Dev</a></li>
+        <li><a href="../guides/build-and-release.html">Kiểm tra, build và cài đặt</a></li>
+        <li><a href="../guides/troubleshooting.html">Tra lỗi runtime probe</a></li>
+      </ul>
+      <h2>Bản đồ dự án</h2>
+      <ul>
+        <li><a href="../atlas/index.html">Tổng quan bằng sơ đồ</a></li>
+        <li><a href="../atlas/architecture.html">Kiến trúc qua sơ đồ</a></li>
+        <li><a href="../atlas/flows.html">Luồng chạy từng bước</a></li>
+        <li><a href="../atlas/traceability.html">Truy vết yêu cầu</a></li>
+        <li><a href="../atlas/tools.html">Bản tương tác và video</a></li>
+      </ul>
+      <h2>G0 · Nền tảng</h2>
+      <ul>
+        <li><a href="../G0/plan.html">Kế hoạch G0</a></li>
+        <li><a href="../G0/environment.html">Môi trường kiểm thử</a></li>
+        <li><a href="../G0/test-plan.html">Kế hoạch kiểm thử</a></li>
+        <li><a href="../G0/test-report.html">Kết quả kiểm thử</a></li>
+        <li><a href="../G0/implementation-report.html">Báo cáo triển khai</a></li>
+        <li><a href="../G0/gate.html">Quyết định exit gate</a></li>
+      </ul>
+      <h2>G1 · Kiến trúc</h2>
+      <ul>
+        <li><a href="../G1/index.html">Tổng quan G1</a></li>
+        <li><a href="../G1/system-architecture.html">Kiến trúc hệ thống</a></li>
+        <li><a href="../G1/module-charters.html">Charter 7 module</a></li>
+        <li><a href="../G1/contracts-and-ipc.html">Hợp đồng IPC và sự kiện</a></li>
+        <li><a href="../G1/security-and-requirements.html">Yêu cầu và bảo mật</a></li>
+      </ul>
+      <h2>G2 · Vertical slice</h2>
+      <ul>
+        <li><a href="../G2/implementation-report.html">Báo cáo triển khai G2</a></li>
+      </ul>
+      <h2>Sản phẩm</h2>
+      <ul>
+        <li><a href="../product/agent-workbench.html">Ứng dụng lập trình đa model</a></li>
+        <li><a href="../product/assistant-desktop-control.html">Trợ lý ảo điều khiển desktop (Freefall-style)</a></li>
+      </ul>
+      <h2>G3 · Kiến trúc M1</h2>
+      <ul>
+        <li><a href="../G3/index.html">Tổng quan kiến trúc M1</a></li>
+        <li><a href="../G3/system-architecture.html">Kiến trúc hệ thống M1</a></li>
+        <li><a href="../G3/modules.html">Crate và module M1</a></li>
+        <li><a href="../G3/protocol-v3.html">Protocol v3</a></li>
+        <li><a href="../G3/agent-runtime.html">Agent runtime</a></li>
+        <li><a href="../G3/workspace-and-storage.html">Workspace Engine và lưu trữ</a></li>
+        <li><a href="../G3/model-gateway.html">Model gateway</a></li>
+        <li><a href="../G3/desktop-ui.html">Giao diện desktop</a></li>
+        <li><a href="../G3/security.html">Bảo mật và quyền M1</a></li>
+        <li><a href="../G3/implementation-plan.html">Kế hoạch triển khai M1</a></li>
+        <li><a href="../G3/implementation-report.html">Báo cáo triển khai M1</a></li>
+        <li><a href="../G3/oss-research.html">Nghiên cứu OSS và câu hỏi</a></li>
+        <li><a href="../G3/poc-results.html">Kết quả PoC</a></li>
+      </ul>
+      <h2>G4 · Kiến trúc M2</h2>
+      <ul>
+        <li><a href="../G4/index.html">Tổng quan kiến trúc M2</a></li>
+        <li><a href="../G4/oss-research.html">Nghiên cứu OSS và câu hỏi M2</a></li>
+        <li><a href="../G4/poc-results.html">Kết quả PoC M2</a></li>
+        <li><a href="../G4/protocol-v3-m2.html">Bổ sung giao thức v3</a></li>
+        <li><a href="../G4/model-gateway-m2.html">Model gateway M2</a></li>
+        <li><a href="../G4/gateway-resilience.html">Chống lỗi và tự chuyển provider</a></li>
+        <li><a href="../G4/web-and-browser.html">Web search và trình duyệt</a></li>
+        <li><a href="../G4/sandbox-m2.html">Sandbox và bảo mật M2</a></li>
+        <li><a href="../G4/desktop-ui-m2.html">Giao diện desktop M2</a></li>
+        <li><a href="../G4/implementation-plan.html">Kế hoạch triển khai M2</a></li>
+        <li><a href="../G4/implementation-report.html">Báo cáo triển khai M2</a></li>
+      </ul>
+      <h2>G5 · Kiến trúc M3</h2>
+      <ul>
+        <li><a href="../G5/index.html">Tổng quan kiến trúc M3a</a></li>
+        <li><a href="../G5/oss-research.html">Nghiên cứu thị trường, OSS và câu hỏi M3</a></li>
+        <li><a href="../G5/poc-results.html">Kết quả PoC M3a</a></li>
+        <li><a href="../G5/protocol-v3-m3a.html">Bổ sung giao thức v3 cho M3a</a></li>
+        <li><a href="../G5/extensions-m3a.html">Tiến trình, skills, MCP và hooks</a></li>
+        <li><a href="../G5/agent-quality-m3a.html">Plan, memory, LSP và checkpoint</a></li>
+        <li><a href="../G5/security-m3a.html">Bảo mật M3a</a></li>
+        <li><a href="../G5/desktop-ui-m3a.html">Giao diện desktop M3a</a></li>
+        <li><a href="../G5/baseline-swebench.html">Baseline benchmark giữ năng lực</a></li>
+        <li><a href="../G5/implementation-plan.html">Kế hoạch triển khai M3a</a></li>
+        <li><a href="../G5/implementation-report.html">Báo cáo triển khai M3a</a></li>
+        <li><a href="../G5/manager-m3b.html">Agent manager, lịch chạy và ACP (M3b)</a></li>
+        <li><a href="../G5/security-ui-m3b.html">Bảo mật và giao diện M3b</a></li>
+        <li><a href="../G5/implementation-plan-m3b.html">Kế hoạch triển khai M3b</a></li>
+        <li><a href="../G5/implementation-report-m3b.html">Báo cáo triển khai M3b</a></li>
+      </ul>
+      <h2>G6 · Máy ảo agent</h2>
+      <ul>
+        <li><a href="../G6/vm-poc-plan.html">Kế hoạch PoC máy ảo agent (NVX)</a></li>
+        <li><a href="../G6/poc-results.html">Kết quả PoC máy ảo agent</a></li>
+        <li><a href="../G6/agent-in-vm-plan.html">Kế hoạch áp dụng agent trong máy ảo</a></li>
+        <li><a href="../G6/implementation-report.html">Báo cáo triển khai máy ảo agent (V1–V5)</a></li>
+        <li><a href="../G6/hotplug-display-report.html">Báo cáo cắm nóng tài nguyên và màn hình trực tiếp</a></li>
+        <li><a href="../G6/agent-vm-report.html">Báo cáo hoàn thiện agent trong máy ảo</a></li>
+      </ul>
+      <h2>G7 · Hai chế độ chạy</h2>
+      <ul>
+        <li><a href="../G7/index.html">Tổng quan kiến trúc G7</a></li>
+        <li><a href="../G7/implementation-plan.html">Kế hoạch triển khai G7</a></li>
+        <li><a href="../G7/implementation-report.html">Báo cáo triển khai G7</a></li>
+      </ul>
+      <h2>Agent tự chủ</h2>
+      <ul>
+        <li><a href="long-running-agents.html">Kế hoạch chạy nhiều ngày và tự cải thiện</a></li>
+        <li><a href="context-token-budget.html">Kế hoạch thu gọn ngữ cảnh và kiểm soát token</a></li>
+        <li><a href="orca-adoption.html">Nghiên cứu Orca và kế hoạch orchestration</a></li>
+        <li><a href="orchestration-roadmap.html">Roadmap orchestration, worktree, review và triggers</a></li>
+        <li><a href="orchestration-design.html">Thiết kế orchestration, hộp thư và quyền coordinator</a></li>
+        <li><a href="orchestration-report.html">Báo cáo triển khai orchestration (PH01–PH22)</a></li>
+        <li><a href="fast-worker.html" aria-current="page">Kế hoạch worker nhanh 131k token</a></li>
+      </ul>
+      <h2>Quyết định kiến trúc</h2>
+      <ul>
+        <li><a href="../adr/index.html">Sổ ADR</a></li>
+        <li><a href="../adr/ADR-G0-001-stack-and-monorepo.html">G0-001 · Stack và monorepo</a></li>
+        <li><a href="../adr/ADR-G0-002-profile-isolation.html">G0-002 · Cô lập profile</a></li>
+        <li><a href="../adr/ADR-G0-003-ipc-sidecar.html">G0-003 · Probe và IPC v1</a></li>
+        <li><a href="../adr/ADR-G0-004-packaging.html">G0-004 · Installer NSIS</a></li>
+        <li><a href="../adr/ADR-DOC-001-html-canonical.html">DOC-001 · HTML chuẩn tắc</a></li>
+        <li><a href="../adr/ADR-DOC-002-id-and-relations.html">DOC-002 · ID và quan hệ</a></li>
+        <li><a href="../adr/ADR-DOC-003-workspace-and-ir.html">DOC-003 · Workspace và IR</a></li>
+        <li><a href="../adr/ADR-DOC-004-local-first-artifacts.html">DOC-004 · Artifact local-first</a></li>
+        <li><a href="../adr/ADR-DOC-005-readonly-context-mcp.html">DOC-005 · Context read-only</a></li>
+        <li><a href="../adr/ADR-DOC-006-quality-gates-lifecycle.html">DOC-006 · Quality gates</a></li>
+        <li><a href="../adr/ADR-DOC-007-facts-and-generated-regions.html">DOC-007 · Lớp sự thật</a></li>
+        <li><a href="../adr/ADR-DOC-008-code-doc-linking.html">DOC-008 · Nối mã và tài liệu</a></li>
+        <li><a href="../adr/ADR-DOC-009-ai-proposals.html">DOC-009 · Đề xuất do AI viết</a></li>
+        <li><a href="../adr/ADR-DOC-010-generated-diagrams.html">DOC-010 · Sơ đồ sinh tự động</a></li>
+        <li><a href="../adr/ADR-G1-001-ipc-transport-and-lifecycle.html">G1-001 · IPC v2</a></li>
+        <li><a href="../adr/ADR-G1-002-cancellation-and-state-ownership.html">G1-002 · Hủy và trạng thái</a></li>
+        <li><a href="../adr/ADR-G1-003-policy-approval-and-credential-boundary.html">G1-003 · Phê duyệt và credential</a></li>
+        <li><a href="../adr/ADR-G3-001-protocol-v3-acp.html">G3-001 · Protocol v3 (ACP)</a></li>
+        <li><a href="../adr/ADR-G3-002-session-turn-item.html">G3-002 · Session, Turn, Item</a></li>
+        <li><a href="../adr/ADR-G3-003-event-log-sqlite.html">G3-003 · Nhật ký và chỉ mục</a></li>
+        <li><a href="../adr/ADR-G3-004-rust-model-gateway.html">G3-004 · Model gateway Rust</a></li>
+        <li><a href="../adr/ADR-G3-005-auto-permission-policy.html">G3-005 · Quyền tự động</a></li>
+        <li><a href="../adr/ADR-G3-006-workspace-engine-changeset.html">G3-006 · Workspace Engine</a></li>
+        <li><a href="../adr/ADR-G3-007-monaco-editor-csp.html">G3-007 · Monaco và CSP</a></li>
+        <li><a href="../adr/ADR-G3-008-concurrency-and-locking.html">G3-008 · Đồng thời và khóa sửa</a></li>
+        <li><a href="../adr/ADR-G3-009-schema-and-ts-types.html">G3-009 · Schema và kiểu TS</a></li>
+        <li><a href="../adr/ADR-G4-001-loopback-gateway-translation.html">G4-001 · Cổng loopback và dịch giao thức</a></li>
+        <li><a href="../adr/ADR-G4-002-routing-failover-budgets.html">G4-002 · Định tuyến, failover, ngân sách</a></li>
+        <li><a href="../adr/ADR-G4-003-local-models-auto-model.html">G4-003 · Model cục bộ và auto model</a></li>
+        <li><a href="../adr/ADR-G4-004-web-search.html">G4-004 · Web search đa backend</a></li>
+        <li><a href="../adr/ADR-G4-005-browser-control-cdp.html">G4-005 · Trình duyệt qua CDP gốc</a></li>
+        <li><a href="../adr/ADR-G4-006-command-sandbox.html">G4-006 · Sandbox cho lệnh chạy</a></li>
+        <li><a href="../adr/ADR-G4-007-desktop-shell-m2.html">G4-007 · Giao diện M2</a></li>
+        <li><a href="../adr/ADR-G5-001-host-process-substrate.html">G5-001 · Nền tiến trình do Host sở hữu</a></li>
+        <li><a href="../adr/ADR-G5-002-agent-skills.html">G5-002 · Agent Skills</a></li>
+        <li><a href="../adr/ADR-G5-003-mcp-client.html">G5-003 · Client MCP</a></li>
+        <li><a href="../adr/ADR-G5-004-hooks.html">G5-004 · Hooks</a></li>
+        <li><a href="../adr/ADR-G5-005-plan-mode-specs.html">G5-005 · Plan mode và spec</a></li>
+        <li><a href="../adr/ADR-G5-006-memory.html">G5-006 · Memory</a></li>
+        <li><a href="../adr/ADR-G5-007-lsp.html">G5-007 · LSP cho agent</a></li>
+        <li><a href="../adr/ADR-G5-008-checkpoint-rewind.html">G5-008 · Checkpoint và tua lại</a></li>
+        <li><a href="../adr/ADR-G5-009-m2-leftovers.html">G5-009 · Vết còn lại của M2</a></li>
+        <li><a href="../adr/ADR-G5-010-background-runs-scheduler.html">G5-010 · Lần chạy nền và lịch</a></li>
+        <li><a href="../adr/ADR-G5-011-acp-client-registry.html">G5-011 · Client ACP và registry</a></li>
+        <li><a href="../adr/ADR-G5-012-background-permissions-tray-shell.html">G5-012 · Quyền chạy nền, khay hệ thống</a></li>
+        <li><a href="../adr/ADR-G6-001-agent-in-microvm.html">G6-001 · Agent chạy trong microVM NVX</a></li>
+        <li><a href="../adr/ADR-G7-001-execution-modes.html">G7-001 · Hai chế độ chạy</a></li>
+        <li><a href="../adr/ADR-G7-002-safety-judge.html">G7-002 · Bộ phán xét an toàn</a></li>
+        <li><a href="../adr/ADR-G7-003-decision-provider.html">G7-003 · Decision provider</a></li>
+        <li><a href="../adr/ADR-G7-004-shared-agent-vm.html">G7-004 · Máy ảo dùng chung</a></li>
+        <li><a href="../adr/ADR-G7-005-guest-agent-runtime.html">G7-005 · Runtime agent trong guest</a></li>
+        <li><a href="../adr/ADR-ORCH-001-async-orchestration-core.html">ORCH-001 · Lõi orchestration bất đồng bộ</a></li>
+        <li><a href="../adr/ADR-ORCH-002-mcp-orch-worker-bridge.html">ORCH-002 · MCP windagent-orch cho worker ngoài</a></li>
+        <li><a href="../adr/ADR-ORCH-003-coordinator-limited-approval.html">ORCH-003 · Coordinator duyệt quyền có giới hạn</a></li>
+      </ul>
+      <h2>WindDoc</h2>
+      <ul>
+        <li><a href="../winddoc/master-plan.html">Master plan</a></li>
+        <li><a href="../winddoc/project-intelligence.html">Nghiên cứu Project Intelligence</a></li>
+        <li><a href="../winddoc/index.html">Hồ sơ D0</a></li>
+        <li><a href="../winddoc/source-ledger.html">Source ledger</a></li>
+        <li><a href="../winddoc/candidate-lock.html">Candidate lock</a></li>
+        <li><a href="../winddoc/poc-and-fixtures.html">PoC và fixture</a></li>
+        <li><a href="../winddoc/poc-results.html">Kết quả PoC</a></li>
+        <li><a href="../winddoc/d0-review.html">Đánh giá D0</a></li>
+        <li><a href="../winddoc/d1-report.html">Báo cáo D1</a></li>
+        <li><a href="../winddoc/d1-review.html">Nghiệm thu D1</a></li>
+      </ul>
+      <h2>Đóng góp</h2>
+      <ul>
+        <li><a href="../contributing/agent-workflow.html">Quy trình agent</a></li>
+        <li><a href="../contributing/style-guide.html">Quy chuẩn tài liệu</a></li>
+        <li><a href="../contributing/template.html">Mẫu trang</a></li>
+        <li><a href="../records/index.html">Nhật ký công việc</a></li>
+        <li><a href="../records/git-local-branch.html">Tạo nhánh Git local</a></li>
+        <li><a href="../records/commit-agent-workflow.html">Commit quy trình agent</a></li>
+        <li><a href="../records/html-docs-migration.html">Chuyển tài liệu sang HTML</a></li>
+        <li><a href="../records/github-connection.html">Kết nối GitHub</a></li>
+      </ul>
+    </nav>
+    <!-- /winddoc:sync nav -->
+    <main id="content" class="main" tabindex="-1">
+      <article id="DOC-AUTO-007" data-type="document" data-status="draft">
+        <header class="page-head">
+          <p class="kicker">Agent tự chủ</p>
+          <h1>Kế hoạch worker nhanh 131k token</h1>
+          <p class="lede">Biến model nhỏ, nhanh, chỉ có 131k token ngữ cảnh thành worker dùng được trong Orchestrator: lập trình, tìm hiểu trên web, sửa tài liệu, điều khiển ứng dụng Windows và dựng video.</p>
+          <!-- winddoc:sync meta -->
+          <dl class="page-meta">
+            <div><dt>Document ID</dt><dd><code>DOC-AUTO-007</code></dd></div>
+            <div><dt>Loại</dt><dd>planning</dd></div>
+            <div><dt>Trạng thái</dt><dd><span class="chip" data-state="draft">Draft</span></dd></div>
+            <div><dt>Owner</dt><dd>project-owner</dd></div>
+            <div><dt>Revision</dt><dd>1</dd></div>
+          </dl>
+          <!-- /winddoc:sync meta -->
+        </header>
+        <div class="prose">
+          <p>Trang này là kế hoạch triển khai theo yêu cầu của chủ dự án ngày 2026-12-22. Nó nối tiếp <a href="context-token-budget.html">kế hoạch thu gọn ngữ cảnh</a> (các cờ CT1–CT5 đã có trong mã) và chạy trên <a href="orchestration-roadmap.html">lõi orchestration</a> đã gộp.</p>
+
+          <section id="quyet-dinh">
+            <h2>1. Quyết định của chủ dự án</h2>
+            <div class="table-wrap" role="region" tabindex="0" aria-labelledby="qd">
+              <table>
+                <caption id="qd">Trả lời ngày 2026-12-22</caption>
+                <thead><tr><th scope="col">Chủ đề</th><th scope="col">Quyết định</th></tr></thead>
+                <tbody>
+                  <tr><th scope="row">Model thử</th><td><code>recursive/flint-v1.1:free</code> trên OpenRouter hoặc bản tương đương trên opencode. Không chạy Qwen trả phí.</td></tr>
+                  <tr><th scope="row">Đích điểm số</th><td>WindAgent phải cao hơn chính model đó khi gọi trần, trên LiveCodeBench v6 và IFBench.</td></tr>
+                  <tr><th scope="row">Web</th><td>Trình duyệt thật trên máy cá nhân, hồ sơ riêng của WindAgent. Bỏ phần AI tóm tắt, luôn đọc trang gốc.</td></tr>
+                  <tr><th scope="row">Điều khiển máy</th><td>Chạy nền bằng UI Automation trước. Hỏi người dùng khi gửi, mua, xóa hoặc đăng bài.</td></tr>
+                  <tr><th scope="row">Video</th><td>Tham khảo trình dựng kiểu CapCut mã nguồn mở mà agent điều khiển được.</td></tr>
+                  <tr><th scope="row">Sau kế hoạch</th><td>Triển khai toàn bộ, chỉ dừng khi cần chủ dự án quyết định.</td></tr>
+                </tbody>
+              </table>
+            </div>
+          </section>
+          <section id="su-that">
+            <h2>2. Điều đã kiểm chứng</h2>
+            <ul>
+              <li><strong>Key Cerebras chưa dùng được.</strong> Key liệt kê được model, nhưng cả ba model đều trả 402 "Payment required" (đo 2026-12-22). Vì vậy đường Cerebras chỉ được thiết kế và kiểm bằng mock cho tới khi tài khoản có tín dụng.</li>
+              <li><strong>Flint miễn phí:</strong> chỉ nhận văn bản, cửa sổ 262.144 token, 1.000 lượt miễn phí mỗi ngày với key hiện có. Một lượt 698 token mất 37 giây; sáu lượt song song tối đa 1.500 token chưa xong sau 75 giây.</li>
+              <li><strong>Chưa chừa chỗ cho đầu ra.</strong> Vòng lặp chính gửi <code>max_output_tokens: None</code> và <code>reasoning_effort: None</code> (<code>crates/agent/src/loop_.rs</code>). Cửa sổ ≤ 131.072 chỉ chừa 16.000 token, nên ngưỡng cứng là 115.072. Model suy luận cần 32.000–40.000 token đầu ra nên có thể tràn cửa sổ.</li>
+              <li><strong>Ước lượng token thấp hơn thật.</strong> Trung vị −17,5%, p95 48,3% trên 392 cặp (<a href="context-token-budget.html">CT0.3</a>). Với cửa sổ nhỏ, sai số này ăn thẳng vào phần dự phòng.</li>
+              <li><strong><code>effort</code> của worker được lưu nhưng chưa thấy nơi truyền xuống lời gọi model.</strong></li>
+              <li><strong>Đã có sẵn, dùng lại:</strong> trình duyệt CDP với hồ sơ riêng, crate <code>desktop-control</code> (UI Automation, chụp màn hình), cổng an toàn của trợ lý, MCP client, skills, <code>candidate_select</code>, <code>run_probe</code>.</li>
+            </ul>
+            <div class="table-wrap" role="region" tabindex="0" aria-labelledby="diem">
+              <table>
+                <caption id="diem">Điểm công bố dùng để định hướng, không phải mốc nghiệm thu</caption>
+                <thead><tr><th scope="col">Model</th><th scope="col">LiveCodeBench v6</th><th scope="col">IFBench</th><th scope="col">Nguồn</th></tr></thead>
+                <tbody>
+                  <tr><th scope="row">Qwen3.8-27B</th><td>90,3</td><td>79,5</td><td><a href="https://huggingface.co/Qwen/Qwen3.8-27B">Model card, hãng tự đo</a></td></tr>
+                  <tr><th scope="row">Flint (bản đầu)</th><td>80,3</td><td>89,2</td><td>Tài liệu ra mắt, chưa thấy số riêng cho v1.1</td></tr>
+                </tbody>
+              </table>
+            </div>
+          </section>
+          <section id="nghien-cuu">
+            <h2>3. Nghiên cứu dẫn tới thiết kế</h2>
+            <ul>
+              <li><strong>Che kết quả cũ trước, tóm tắt sau.</strong> Che quan sát cũ giảm khoảng một nửa chi phí và giải được ngang tóm tắt bằng LLM; tóm tắt còn làm agent chạy dài hơn (<a href="https://arxiv.org/abs/2508.21433">The Complexity Trap</a>). Cờ CT2 đã có, phase FW1 bật cho cửa sổ nhỏ sau khi đo.</li>
+              <li><strong>Chạy thử rồi chọn.</strong> S* sinh nhiều lời giải, sửa theo test công khai, rồi sinh đầu vào phân biệt để chọn; Qwen2.5-7B với S* vượt bản 32B 10,7% trên LiveCodeBench (<a href="https://arxiv.org/abs/2502.14382">S*</a>).</li>
+              <li><strong>Tách ràng buộc, kiểm, sửa.</strong> DeCRIM tách yêu cầu thành từng ràng buộc rồi phê bình và sửa; chất lượng bước tách quyết định mức tăng (<a href="https://arxiv.org/abs/2410.06458">DeCRIM</a>). Model nhỏ đếm sai, nên phần đếm giao cho mã.</li>
+              <li><strong>Cerebras tính trước đầu ra.</strong> <code>max_completion_tokens</code> bị trừ vào hạn mức trước khi chạy (không đặt thì khoảng 16.000); cache theo khối 128 token, khớp tiền tố tuyệt đối, sống ít nhất 5 phút; token đã cache không tính vào hạn mức 150.000 token chưa cache mỗi phút (<a href="https://inference-docs.cerebras.ai/support/rate-limits">rate limits</a>, <a href="https://inference-docs.cerebras.ai/capabilities/prompt-caching">prompt caching</a>).</li>
+              <li><strong>Video.</strong> <a href="https://github.com/OpenCut-app/OpenCut">OpenCut</a> đang viết lại; MCP và chế độ headless mới nằm trong phần "sắp có". <a href="https://github.com/frankShan001/CutVoke">CutVoke</a> (MIT, tạo 2026-09, 77 sao) đã có MCP server, bản Windows và xuất bằng FFmpeg, nhưng còn là bản preview. Chọn CutVoke làm đường thử, FFmpeg là đường dự phòng luôn chạy được.</li>
+            </ul>
+          </section>
+          <section id="thiet-ke">
+            <h2>4. Thiết kế ngữ cảnh 131k</h2>
+            <p>Ngân sách tính ngược từ cửa sổ. Số dưới đây là điểm khởi đầu; FW1 chốt lại bằng <code>ctx-replay</code>.</p>
+            <div class="table-wrap" role="region" tabindex="0" aria-labelledby="ns">
+              <table>
+                <caption id="ns">Ngân sách cho cửa sổ 131.072 token</caption>
+                <thead><tr><th scope="col">Phần</th><th scope="col">Token</th><th scope="col">Quy tắc</th></tr></thead>
+                <tbody>
+                  <tr><th scope="row">Đầu ra</th><td>32.768</td><td>Gửi tường minh trong mỗi lời gọi, gồm cả suy luận. Không vượt mức model cho phép.</td></tr>
+                  <tr><th scope="row">Dự phòng sai số</th><td>4.096</td><td>Bù phần ước lượng thấp hơn thật.</td></tr>
+                  <tr><th scope="row">Ngưỡng cứng đầu vào</th><td>94.208</td><td>Cửa sổ − đầu ra − dự phòng. Vượt thì phải nén trước khi gọi.</td></tr>
+                  <tr><th scope="row">Ngưỡng nén</th><td>khoảng 80.000</td><td>85% ngưỡng cứng.</td></tr>
+                  <tr><th scope="row">Ngưỡng che kết quả cũ</th><td>khoảng 56.500</td><td>60% ngưỡng cứng, che theo đợt để giữ cache.</td></tr>
+                  <tr><th scope="row">Phần cố định</th><td>≤ 12.000</td><td>System, tool specs, skill. Chỉ nạp tool của loại việc được giao.</td></tr>
+                </tbody>
+              </table>
+            </div>
+            <p>Việc vượt quá một cửa sổ không nhồi thêm vào worker: coordinator chia nhỏ thành nhiều task, worker trả kết quả ngắn kèm đường dẫn tệp.</p>
+          </section>
+          <section id="phase">
+            <h2>5. Các phase và phân công</h2>
+            <div class="table-wrap" role="region" tabindex="0" aria-labelledby="ph">
+              <table>
+                <caption id="ph">Phase, người làm, phạm vi và nghiệm thu</caption>
+                <thead><tr><th scope="col">Phase</th><th scope="col">Worker</th><th scope="col">Nội dung</th><th scope="col">Nghiệm thu</th></tr></thead>
+                <tbody>
+                  <tr><th scope="row">FW0 · Bộ đo</th><td>W1</td><td><code>tools/bench/fastworker/</code>: tải dữ liệu, nhánh gọi trần, chấm điểm, báo cáo ghép cặp; chạy tiếp được khi đứt hoặc hết hạn mức. Sau đó nhánh WindAgent qua host thật.</td><td>Lời giải mẫu đúng được chấm đạt, lời giải sai bị loại; bộ chấm IFBench là mã gốc của AllenAI; có điểm mốc gọi trần đủ hai bộ.</td></tr>
+                  <tr><th scope="row">FW1 · Ngân sách 131k</th><td>W2</td><td>Trần cửa sổ theo phiên, chừa đầu ra, gửi <code>max_output_tokens</code> và <code>reasoning_effort</code>, hệ số token, áp <code>effort</code> của worker. <code>context/mod.rs</code>, <code>loop_.rs</code>, <code>session/mod.rs</code>, một chỗ trong <code>orchestration/workers.rs</code>.</td><td>Test chứng minh đầu vào + đầu ra ≤ cửa sổ ở mọi ngưỡng; phiên cửa sổ lớn giữ nguyên hành vi.</td></tr>
+                  <tr><th scope="row">FW2 · Kiểm lời giải</th><td>W2</td><td>Tool <code>solution_check</code>: chạy nhiều lời giải trên ví dụ công khai và đầu vào tự sinh, so với bản vét cạn, trả ca lệch ngắn gọn. Skill đi kèm.</td><td>Tìm ra lỗi cài sẵn ở lời giải mẫu; có giới hạn thời gian, bộ nhớ và kích thước đầu ra.</td></tr>
+                  <tr><th scope="row">FW3 · Kiểm ràng buộc</th><td>W2</td><td>Tool <code>text_check</code>: model liệt kê ràng buộc theo kiểu có sẵn (số từ, câu, đoạn, từ khóa, định dạng, mở đầu, kết thúc…), mã đếm và báo chỗ sai.</td><td>Đúng trên văn bản Việt và Anh; không dùng mã chấm hay dữ liệu của IFBench.</td></tr>
+                  <tr><th scope="row">FW4 · Loại worker</th><td>W2 hoặc W3</td><td>Loại việc code, web, docs, desktop, media: mỗi loại một bộ tool, skill và ngân sách; coordinator chọn khi giao.</td><td>Worker chỉ thấy tool của loại mình; phần cố định ≤ 12.000 token.</td></tr>
+                  <tr><th scope="row">FW5 · Tìm hiểu web</th><td>W3</td><td>Tool <code>web_research</code> chạy bằng trình duyệt sẵn có với hồ sơ riêng: mở trang tìm kiếm, bỏ khối AI tóm tắt, đọc trang gốc, trả trích đoạn ngắn kèm URL. Gặp CAPTCHA hoặc trang chặn thì dừng và báo người dùng.</td><td>Chạy trên trang mẫu cục bộ; trang chặn trả trạng thái "cần người dùng", không tìm cách vượt.</td></tr>
+                  <tr><th scope="row">FW6 · Ứng dụng Windows</th><td>W3</td><td>Tool <code>desktop_observe</code> và <code>desktop_act</code> cho worker, dùng lại <code>desktop-control</code> và cổng an toàn. Đọc cây phần tử dạng văn bản nên model không nhìn ảnh vẫn làm được.</td><td>Gửi, mua, xóa, đăng luôn cần người dùng duyệt; mỗi lúc một worker giữ quyền điều khiển.</td></tr>
+                  <tr><th scope="row">FW7 · Tài liệu và video</th><td>W1</td><td>Skill và script sửa docx, xlsx, pptx, pdf; dựng video bằng FFmpeg; nối CutVoke qua MCP sau khi kiểm bản phát hành.</td><td>Sửa tệp mẫu giữ nguyên phần không yêu cầu; dựng được video mẫu có cắt, phụ đề, nhạc và kiểm bằng ffprobe.</td></tr>
+                  <tr><th scope="row">FW8 · Nghiệm thu</th><td>Lead</td><td>Chạy trọn hai bộ với cấu hình đã khóa, trần 131.072; việc mẫu cho web, tài liệu, ứng dụng, video.</td><td>Theo mục 6.</td></tr>
+                </tbody>
+              </table>
+            </div>
+            <p>Ba phiên Claude Sonnet làm worker, phiên lead viết brief, đọc diff, chạy lại kiểm tra và commit. Mỗi worker một worktree, không commit. Đợt 1 chạy song song FW0, FW1, FW5. Đợt 2: FW7, FW2 cùng FW3, FW6. Sau đó FW4 rồi FW8.</p>
+            <p>Build Rust trong worktree dùng <code>CARGO_INCREMENTAL=0</code> và <code>CARGO_PROFILE_DEV_DEBUG=0</code> để giữ dung lượng ổ D.</p>
+          </section>
+          <section id="do">
+            <h2>6. Cách đo và điều kiện đạt</h2>
+            <ul>
+              <li><strong>Bộ kiểm.</strong> LiveCodeBench: 175 bài trong <code>test6.jsonl</code> (phần thêm ở bản v6). IFBench: 300 câu, điểm chính là loose theo prompt như bài báo gốc. Một <a href="https://huggingface.co/datasets/livecodebench/code_generation_lite/discussions/16">báo cáo cộng đồng</a> nêu 5 bài v6 có đáp án hỏng; vẫn giữ trong tổng và ghi chú riêng.</li>
+              <li><strong>Hai nhánh.</strong> Gọi trần: một lời gọi, không tool. WindAgent: host thật, cùng model, cùng trần đầu ra, cửa sổ bị khóa ở 131.072.</li>
+              <li><strong>Không gian lận.</strong> Agent chỉ thấy đề và ví dụ công khai, không có mạng. Test ẩn và bộ chấm IFBench không bao giờ vào prompt, tool hay skill. Người viết FW2 và FW3 không mở dữ liệu của hai bộ này.</li>
+              <li><strong>Chỉnh trên tập khác.</strong> LiveCodeBench bản trước v6 và tập huấn luyện IF-RLVR (ràng buộc khác IFBench). Bộ kiểm chỉ chạy khi cấu hình đã khóa.</li>
+              <li><strong>Đạt</strong> khi điểm WindAgent cao hơn và cận dưới khoảng tin cậy 95% của chênh lệch ghép cặp lớn hơn 0 trên từng bộ. Cao hơn nhưng khoảng tin cậy chứa 0 thì ghi "chưa kết luận".</li>
+              <li><strong>Hạn mức.</strong> Nhánh trần cần 475 lượt. Nhánh WindAgent cần nhiều lượt mỗi bài nên trải qua nhiều ngày với 1.000 lượt/ngày; lượt lỗi do hạn mức không tính là model sai.</li>
+            </ul>
+          </section>
+          <section id="rui-ro">
+            <h2>7. Rủi ro và phần chưa chắc</h2>
+            <div class="table-wrap" role="region" tabindex="0" aria-labelledby="rr">
+              <table>
+                <caption id="rr">Rủi ro và cách chặn</caption>
+                <thead><tr><th scope="col">Rủi ro</th><th scope="col">Cách chặn</th></tr></thead>
+                <tbody>
+                  <tr><th scope="row">Kết quả trên Flint không đúng với Qwen trên Cerebras</th><td>Ngân sách và tham số để theo model. Ghi rõ là chưa kiểm trên Qwen cho tới khi key hoạt động.</td></tr>
+                  <tr><th scope="row">IFBench của Flint vốn đã cao, còn ít chỗ để tăng</th><td>Đo mốc trước. Nếu vòng kiểm làm hỏng câu đang đúng thì chỉ sửa khi mã báo sai.</td></tr>
+                  <tr><th scope="row">Trang web độc điều khiển worker</th><td>Nội dung web là dữ liệu không tin cậy; hồ sơ riêng; hành động rủi ro cần người dùng duyệt.</td></tr>
+                  <tr><th scope="row">CutVoke còn mới</th><td>Khóa phiên bản, kiểm mã băm, chạy trong thư mục riêng; FFmpeg làm được phần cốt lõi khi không có CutVoke.</td></tr>
+                  <tr><th scope="row">Flint miễn phí chậm hoặc bị gỡ</th><td>Bộ đo chạy tiếp được; có bản <code>opencode/flint-v1.1-free</code> để thay, nhưng không trộn hai nguồn trong một nhánh.</td></tr>
+                </tbody>
+              </table>
+            </div>
+          </section>
+        </div>
+        <!-- winddoc:sync pager -->
+        <nav class="pager" aria-label="Trang trước và sau">
+          <a class="prev" href="orchestration-report.html"><span>← Trước</span>Báo cáo triển khai orchestration (PH01–PH22)</a>
+          <a class="next" href="../adr/index.html"><span>Tiếp →</span>Sổ ADR</a>
+        </nav>
+        <footer class="doc-foot"><code>DOC-AUTO-007</code> · rev 1 · Nguồn: <code>docs/roadmap/fast-worker.html</code> · Khung trang sinh bởi <code>winddoc sync</code></footer>
+        <!-- /winddoc:sync pager -->
+      </article>
+    </main>
+    <!-- winddoc:sync toc -->
+    <aside class="toc" aria-labelledby="toc-title">
+      <h2 id="toc-title">Trên trang này</h2>
+      <ul>
+        <li><a href="#quyet-dinh">1. Quyết định của chủ dự án</a></li>
+        <li><a href="#su-that">2. Điều đã kiểm chứng</a></li>
+        <li><a href="#nghien-cuu">3. Nghiên cứu dẫn tới thiết kế</a></li>
+        <li><a href="#thiet-ke">4. Thiết kế ngữ cảnh 131k</a></li>
+        <li><a href="#phase">5. Các phase và phân công</a></li>
+        <li><a href="#do">6. Cách đo và điều kiện đạt</a></li>
+        <li><a href="#rui-ro">7. Rủi ro và phần chưa chắc</a></li>
+      </ul>
+    </aside>
+    <!-- /winddoc:sync toc -->
+  </div>
+</body>
+</html>
