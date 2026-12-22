@@ -199,6 +199,29 @@ def scan_sessions(out: Path) -> tuple[int, list[str]]:
     return compactions, sorted(hits)
 
 
+def solution_check_calls(out: Path) -> int:
+    """Calls to the checker, as its own tool or as the command of that name in run_command."""
+    count = 0
+    for path in sorted((out / "sessions").glob("*.jsonl")):
+        for line in path.read_text(encoding="utf-8", errors="replace").splitlines():
+            if '"item_completed"' not in line or "solution_check" not in line:
+                continue
+            try:
+                item = json.loads(line)["payload"]["item"]
+            except (ValueError, KeyError, TypeError):
+                continue
+            for call in item.get("tool_calls") or []:
+                if call.get("tool") == "solution_check":
+                    count += 1
+                elif call.get("tool") == "run_command":
+                    try:
+                        command = str(json.loads(call.get("arguments") or "{}").get("command") or "")
+                    except (ValueError, AttributeError):
+                        continue
+                    count += command.split(maxsplit=1)[:1] == ["solution_check"]
+    return count
+
+
 def classify(windagent: dict | None, calls: list[dict]) -> str:
     """"done" is a model result; "infra" is retried and never graded."""
     sent = [c for c in calls if c.get("sent")]
@@ -283,6 +306,7 @@ class AgentRunner:
                                   approvals=windagent.get("permissions_allowed", 0),
                                   resumed_turns=max(windagent.get("turns", 0) - 1, 0))
             if name.startswith("lcb"):
+                result["solution_check_calls"] = solution_check_calls(out)
                 solution = workspace / "solution.py"
                 result["code"] = solution.read_text(encoding="utf-8", errors="replace") if solution.is_file() else ""
             keep = self.path(name, pid).with_suffix(".out")

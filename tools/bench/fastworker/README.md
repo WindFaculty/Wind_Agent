@@ -81,3 +81,5 @@ Trần thời gian của worker (`background.per_run_timeout_secs`, mặc địn
 
 Look around (tác vụ nền của host, mặc định bật) bị tắt trong bộ đo. Mỗi kết quả worker có `non_worker_requests`: số request lên model không mang lời mở đầu của task đã giao; giá trị đúng là 0 (lượt tóm tắt khi nén ngữ cảnh, nếu có, cũng được đếm vào đây nếu không mang lời mở đầu).
 
+`solution_check_calls` (bài LCB): số lần model gọi công cụ `solution_check`, hoặc chạy `run_command` với lệnh bắt đầu bằng `solution_check`.
+\n

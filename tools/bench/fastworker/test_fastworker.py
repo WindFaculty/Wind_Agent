@@ -137,6 +137,24 @@ class WorkerRequests(unittest.TestCase):
         self.assertFalse(proxy.is_worker_request([{"role": "system", "content": proxy.WORKER_MARK}, background]))
 
 
+class CheckerCalls(unittest.TestCase):
+    def test_counts_the_tool_and_the_command_of_that_name(self):
+        def call(tool, command=None):
+            args = json.dumps({"command": command} if command else {})
+            return {"tool": tool, "arguments": args}
+        calls = [call("solution_check"), call("run_command", "solution_check --run x a.py brute.py"),
+                 call("run_command", "  solution_check a.py"), call("run_command", "cat solution_check.md"),
+                 call("run_command", "solution_check_brute() { :; }"), call("read_file")]
+        with tempfile.TemporaryDirectory() as tmp:
+            sessions = Path(tmp) / "sessions"
+            sessions.mkdir()
+            events = [{"type": "item_completed", "payload": {"item": {"tool_calls": calls}}},
+                      {"type": "tool_call", "payload": {"tool": "solution_check"}}]
+            (sessions / "s.jsonl").write_text("\n".join(json.dumps(e, separators=(",", ":")) for e in events),
+                                              encoding="utf-8")
+            self.assertEqual(agent.solution_check_calls(Path(tmp)), 3)
+
+
 class IfBench(unittest.TestCase):
     def test_reference_checker(self):
         src = Path(os.environ.get("FW_HOME", "D:/data/fast-worker")) / "ifbench-src"
