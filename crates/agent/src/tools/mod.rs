@@ -194,7 +194,7 @@ impl ToolProfile {
 
 /// Công cụ không nằm trong registry mặc định: host đăng ký theo loại việc,
 /// khi đã đăng ký thì hồ sơ `Autonomous` cũng cho dùng.
-pub const OPT_IN_TOOL_NAMES: &[&str] = &["solution_check", "text_check"];
+pub const OPT_IN_TOOL_NAMES: &[&str] = &["text_check"];
 
 /// Công cụ chỉ có nghĩa trong phiên Autonomous (kết thúc bằng `submit`,
 /// ghi chú ghim, chọn ứng viên, bản đồ repo): phiên tương tác không quảng bá chúng.
@@ -516,6 +516,12 @@ pub trait Tool: Send + Sync {
         self.manifest_for(profile).description.clone()
     }
 
+    /// Lệnh nội bộ mà tool này nhận thay cho một tool riêng; skill
+    /// `requires-tools` coi nó như có tool đó.
+    fn provides(&self, _name: &str) -> bool {
+        false
+    }
+
     /// Policy actions for this call. The default is `Other` (auto-allow).
     fn actions(&self, _args: &Value, _ctx: &ToolContext) -> Result<Vec<Action>, String> {
         Ok(vec![Action::Other])
@@ -775,10 +781,10 @@ impl ToolRegistry {
         self.register(Arc::new(desktop::DesktopAct(service)));
     }
 
-    /// `solution_check` (FW2): không thuộc [`Self::m1`]; host đăng ký theo
-    /// loại worker viết mã.
+    /// Lệnh `solution_check` (FW2) trong `run_command`: không thuộc
+    /// [`Self::m1`]; host đăng ký theo loại worker viết mã.
     pub fn register_solution_check(&mut self) {
-        self.register(Arc::new(solution_check::SolutionCheck));
+        self.register(Arc::new(solution_check::RunCommandWithCheck));
     }
 
     /// `text_check` (FW3): không thuộc [`Self::m1`]; host đăng ký theo loại
@@ -1636,7 +1642,9 @@ mod environment_description_tests {
                 if spec.name == "candidate_select" {
                     continue;
                 }
-                let text = format!("{} {}", spec.description, spec.parameters);
+                // Thư mục nháp trong workspace không phải `/tmp` của máy ảo.
+                let text = format!("{} {}", spec.description, spec.parameters)
+                    .replace(".windagent/tmp", "");
                 for word in ["VM", "/tmp", "guest"] {
                     assert!(!text.contains(word), "{}: {word}: {text}", spec.name);
                 }

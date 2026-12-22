@@ -7,11 +7,11 @@ use std::sync::Arc;
 use common::*;
 use serde_json::{Value, json};
 use tokio_util::sync::CancellationToken;
-use windagent_agent::tools::solution_check::SolutionCheck;
+use windagent_agent::tools::solution_check::RunCommandWithCheck;
 use windagent_agent::tools::{Tool, ToolContext, ToolOutcome, ToolRegistry};
 use windagent_agent::{Item, Session};
 use windagent_policy::Action;
-use windagent_protocol::v3::{ContentBlock, ToolCallId, TurnId};
+use windagent_protocol::v3::{ContentBlock, PermissionDecision, RequestId, ToolCallId, TurnId};
 
 const GOOD: &str = "read a b\necho $((a+b))\n";
 const BAD: &str = "read a b\nif [ $a -gt 5 ]; then echo 0; else echo $((a+b)); fi\n";
@@ -32,10 +32,39 @@ fn context(session: &Arc<Session>) -> ToolContext {
     }
 }
 
+/// Lời gọi `run_command` tương ứng; ví dụ được ghi thành `ex.json`.
+fn call(root: &std::path::Path, args: &Value) -> Value {
+    let text = |value: &Value| value.as_str().expect("text").to_string();
+    let mut command = format!("solution_check --run \"{}\"", text(&args["run"]));
+    for (key, flag) in [
+        ("brute", "--brute"),
+        ("generator", "--gen"),
+        ("checker", "--checker"),
+    ] {
+        if let Some(path) = args[key].as_str() {
+            command.push_str(&format!(" {flag} {path}"));
+        }
+    }
+    for (key, flag) in [("seeds", "--seeds"), ("time_limit_s", "--time-limit")] {
+        if let Some(number) = args[key].as_u64() {
+            command.push_str(&format!(" {flag} {number}"));
+        }
+    }
+    if args["examples"].is_array() {
+        std::fs::write(root.join("ex.json"), args["examples"].to_string()).expect("examples");
+        command.push_str(" --examples ex.json");
+    }
+    for candidate in args["candidates"].as_array().expect("candidates") {
+        command.push_str(&format!(" {}", text(candidate)));
+    }
+    json!({ "command": command })
+}
+
 async fn solve(files: &[(&str, &str)], args: Value) -> ToolOutcome {
     let fixture = fixture(files);
+    let args = call(fixture.workspace.display_root(), &args);
     let (session, _sink) = new_session(&fixture, "mock-1").await;
-    let outcome = SolutionCheck.execute(&context(&session), args).await;
+    let outcome = RunCommandWithCheck.execute(&context(&session), args).await;
     let leftovers = std::fs::read_dir(fixture.workspace.display_root())
         .expect("root")
         .flatten()
@@ -160,10 +189,14 @@ async fn helper_failures_and_whitespace_only_mismatches_are_named() {
 async fn every_command_is_declared_to_the_policy() {
     let fixture = fixture(&[("good.sh", GOOD), ("gen.sh", GEN)]);
     let (session, _sink) = new_session(&fixture, "mock-1").await;
-    let actions = SolutionCheck
+    let root = fixture.workspace.display_root();
+    let actions = RunCommandWithCheck
         .actions(
-            &json!({"candidates": ["good.sh"], "run": "bash {file}", "generator": "gen.sh",
-                    "brute": "good.sh"}),
+            &call(
+                root,
+                &json!({"candidates": ["good.sh"], "run": "bash {file}", "generator": "gen.sh",
+                        "brute": "good.sh"}),
+            ),
             &context(&session),
         )
         .expect("actions");
@@ -181,8 +214,11 @@ async fn every_command_is_declared_to_the_policy() {
             .all(|command| command.starts_with("bash \"")),
         "{commands:?}"
     );
-    let escape = SolutionCheck.actions(
-        &json!({"candidates": ["../x.sh"], "run": "bash {file}", "generator": "gen.sh"}),
+    let escape = RunCommandWithCheck.actions(
+        &call(
+            root,
+            &json!({"candidates": ["../x.sh"], "run": "bash {file}", "generator": "gen.sh"}),
+        ),
         &context(&session),
     );
     assert!(escape.is_err());
@@ -271,16 +307,27 @@ async fn skills_appear_only_with_their_tool() {
 #[test]
 fn schemas_stay_small_and_are_not_in_the_default_registry() {
     let base = ToolRegistry::m1();
-    assert!(base.get("solution_check").is_none() && base.get("text_check").is_none());
+    let plain = base.get("run_command").expect("run_command");
+    assert!(!plain.provides("solution_check") && base.get("text_check").is_none());
     let mut registry = ToolRegistry::m1();
     registry.register_solution_check();
     registry.register_text_check();
-    for name in ["solution_check", "text_check"] {
+    assert!(registry.get("solution_check").is_none());
+    for (name, part) in [
+        ("run_command", Some(plain.manifest().description.len())),
+        ("text_check", None),
+    ] {
         let tool = registry.get(name).expect("tool");
         let manifest = tool.manifest();
-        let bytes = manifest.name.len()
-            + manifest.description.len()
-            + manifest.parameters.to_string().len();
+        // Với run_command chỉ tính phần thêm cho worker viết mã.
+        let bytes = match part {
+            Some(base) => manifest.description.len() - base,
+            None => {
+                manifest.name.len()
+                    + manifest.description.len()
+                    + manifest.parameters.to_string().len()
+            }
+        };
         let tokens = bytes * 100 / 289;
         eprintln!("{name}: {bytes} byte, ~{tokens} token");
         assert!(tokens <= 900, "{name}: {tokens}");
@@ -298,11 +345,12 @@ async fn denied_command_prefix_blocks_solution_check() {
     rules.deny_command_prefixes = vec!["bash".to_string()];
     session.set_rules(rules).expect("rules");
     let gateway = ScriptedGateway::new();
-    gateway.push(tool_calls(&[(
-        "solution_check",
-        json!({"candidates": ["good.sh"], "run": "bash {file}",
-               "examples": [{"input": "1 2\n", "expected": "3"}]}),
-    )]));
+    let check = call(
+        fixture.workspace.display_root(),
+        &json!({"candidates": ["good.sh"], "run": "bash {file}",
+                "examples": [{"input": "1 2\n", "expected": "3"}]}),
+    );
+    gateway.push(tool_calls(&[("run_command", check)]));
     gateway.push(text_reply("xong"));
     let turn = session
         .prompt(
@@ -454,21 +502,21 @@ async fn worker_session_counts_checks_across_turns() {
 async fn scratch_files_cause_no_file_change_events() {
     let fixture = fixture(&[("noop.sh", "cat\n"), ("noop.py", "print(input())\n")]);
     let (session, _sink) = new_session(&fixture, "mock-1").await;
+    // Ghi `ex.json` trước khi theo dõi để test không tự sinh sự kiện.
+    let checks: Vec<(&str, Value)> = [("noop.sh", "bash {file}"), ("noop.py", "python {file}")]
+        .into_iter()
+        .filter(|(file, _)| file.ends_with(".sh") || has_python())
+        .map(|(file, run)| {
+            let args = json!({"candidates": [file], "run": run,
+                              "examples": [{"input": "1\n", "expected": "1"}]});
+            (file, call(fixture.workspace.display_root(), &args))
+        })
+        .collect();
     fixture.workspace.start_watcher().expect("watcher");
     tokio::time::sleep(std::time::Duration::from_millis(500)).await;
     let mut events = fixture.workspace.subscribe();
-    let mut runs = vec![("noop.sh", "bash {file}")];
-    if has_python() {
-        runs.push(("noop.py", "python {file}"));
-    }
-    for (file, run) in runs {
-        let outcome = SolutionCheck
-            .execute(
-                &context(&session),
-                json!({"candidates": [file], "run": run,
-                       "examples": [{"input": "1\n", "expected": "1"}]}),
-            )
-            .await;
+    for (file, check) in checks {
+        let outcome = RunCommandWithCheck.execute(&context(&session), check).await;
         eprintln!("empty run {file}: {}", outcome.text);
         assert!(!outcome.is_error, "{}", outcome.text);
     }
@@ -523,4 +571,170 @@ async fn scratch_under_windagent_is_writable_and_never_merged() {
         .map(|change| change.path)
         .collect();
     assert_eq!(changed, ["kept.py"]);
+}
+
+/// Đi qua `run_command`, việc đếm trần dùng tên đó: output lệnh thường có chữ
+/// `[check ` không được tính là một lần kiểm.
+#[tokio::test]
+async fn check_command_is_capped_and_plain_output_does_not_count() {
+    let fixture = fixture(&[("good.sh", GOOD)]);
+    let (session, sink) = new_session(&fixture, "mock-1").await;
+    let mut registry = ToolRegistry::m1();
+    registry.register_solution_check();
+    session.set_tools(registry).expect("tools");
+    let check = call(
+        fixture.workspace.display_root(),
+        &json!({"candidates": ["good.sh"], "run": "bash {file}",
+                "examples": [{"input": "1 2\n", "expected": "3"}]}),
+    );
+    let gateway = ScriptedGateway::new();
+    gateway.push(tool_calls(&[(
+        "run_command",
+        json!({"command": "solution_check --run x good.sh; echo ran"}),
+    )]));
+    for _ in 0..5 {
+        gateway.push(tool_calls(&[("run_command", check.clone())]));
+    }
+    gateway.push(text_reply("xong"));
+    let turn = session
+        .prompt(
+            vec![ContentBlock::Text {
+                text: "kiểm".to_string(),
+            }],
+            None,
+        )
+        .await
+        .expect("prompt");
+    // Duyệt Git Bash một lần được hỏi như với mọi lệnh bash.
+    let run = tokio::spawn({
+        let session = Arc::clone(&session);
+        let gateway = Arc::new(gateway.clone());
+        async move { session.run_turn(&turn, gateway).await }
+    });
+    let mut answered = 0;
+    while !run.is_finished() {
+        for event in permission_events(&sink).into_iter().skip(answered) {
+            // `bash file.sh` là lệnh động với policy, như khi chạy thẳng.
+            assert_eq!(event.category, "OutsideWorkspace");
+            session
+                .permissions()
+                .respond(
+                    &RequestId::from(event.request_id.as_str()),
+                    PermissionDecision::AllowOnce,
+                    &event.token,
+                )
+                .expect("allow");
+            answered += 1;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+    }
+    run.await.expect("join").expect("run");
+    assert!(
+        answered > 0,
+        "lệnh kiểm phải hỏi duyệt Git Bash như run_command"
+    );
+    let results: Vec<String> = session
+        .items()
+        .expect("items")
+        .into_iter()
+        .filter_map(|(_, item)| match item {
+            Item::ToolResult { tool, text, .. } if tool == "run_command" => Some(text),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(results.len(), 6, "{results:?}");
+    let results: Vec<String> = results
+        .iter()
+        .map(|text| {
+            text.lines()
+                .filter(|line| !line.starts_with("<untrusted ") && *line != "</untrusted>")
+                .collect::<Vec<_>>()
+                .join("\n")
+        })
+        .collect();
+    assert!(
+        results[0].contains("Example: solution_check") && !results[0].contains("exit code"),
+        "{}",
+        results[0]
+    );
+    assert!(results[1].starts_with("[check 1/4]"), "{}", results[1]);
+    assert!(results[4].starts_with("[check 4/4]"), "{}", results[4]);
+    assert!(results[5].contains("No checks left"), "{}", results[5]);
+}
+
+/// Đi qua vòng lặp thật: kết quả được lưu trong khối `<untrusted>`, bộ đếm
+/// lệnh không cho thông tin mới vẫn phải đọc được.
+#[cfg(windows)]
+#[tokio::test]
+async fn repeated_echoes_get_a_note_in_a_real_turn() {
+    let fixture = fixture(&[("note.txt", "hello\n")]);
+    let (session, _sink) = new_session(&fixture, "mock-1").await;
+    let gateway = ScriptedGateway::new();
+    for index in 0..7 {
+        gateway.push(tool_calls(&[(
+            "run_command",
+            json!({"command": format!("echo go{index}"), "shell": "cmd"}),
+        )]));
+    }
+    gateway.push(text_reply("xong"));
+    let turn = session
+        .prompt(
+            vec![ContentBlock::Text {
+                text: "chạy".to_string(),
+            }],
+            None,
+        )
+        .await
+        .expect("prompt");
+    session
+        .run_turn(&turn, Arc::new(gateway.clone()))
+        .await
+        .expect("run");
+    let notes = session
+        .items()
+        .expect("items")
+        .into_iter()
+        .filter(|(_, item)| matches!(item, Item::Note { text, .. } if text.contains("told you nothing new")))
+        .count();
+    assert_eq!(notes, 1);
+}
+
+/// Lệnh trong `--run` được xét y như lệnh `run_command`: cái nguy hiểm vẫn bị
+/// hỏi hay từ chối, cái thường chỉ cần lượt duyệt Git Bash của dispatch.
+#[tokio::test]
+async fn check_command_grants_nothing_beyond_its_sub_commands() {
+    use windagent_policy::{Decision, evaluate};
+    use windagent_protocol::v3::PermissionCategory;
+    let fixture = fixture(&[("s.py", "print(1)\n"), ("g.py", "print(1)\n")]);
+    let (session, _sink) = new_session(&fixture, "mock-1").await;
+    let rules = session.rules().expect("rules");
+    let decisions = |run: &str| -> Vec<Decision> {
+        let command = format!("solution_check --run \"{run}\" --gen g.py s.py");
+        RunCommandWithCheck
+            .actions(&json!({ "command": command }), &context(&session))
+            .expect("actions")
+            .iter()
+            .map(|action| evaluate(action, &rules))
+            .collect()
+    };
+    let only_bash = |decision: &Decision| {
+        matches!(
+            decision,
+            Decision::Allow
+                | Decision::Ask {
+                    category: PermissionCategory::BashJobOnly,
+                    ..
+                }
+        )
+    };
+    let plain = decisions("python {file}");
+    assert!(plain.iter().all(only_bash), "{plain:?}");
+    for run in [
+        "rm -rf build; python {file}",
+        "python {file} > /c/Windows/x.txt",
+        "curl https://example.com -o x; python {file}",
+    ] {
+        let found = decisions(run);
+        assert!(!found.iter().all(only_bash), "{run}: {found:?}");
+    }
 }

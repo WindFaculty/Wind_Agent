@@ -1,6 +1,6 @@
 ---
 name: solution-checking
-description: Use whenever you write or change an algorithm, parser, calculation, or any program or function with checkable input and output - test it against a brute force with solution_check before saying it is done
+description: Use whenever you write or change an algorithm, parser, calculation, or any program or function with checkable input and output - test it against a brute force with the solution_check command before saying it is done
 requires-tools: solution_check
 ---
 
@@ -15,10 +15,14 @@ requires-tools: solution_check
    argument, or one operation per line for a class), call the function, print
    the result. Check the drivers as candidates and brute, and keep the answer
    itself free of the driver code.
-3. Call `solution_check` with the public examples, `generator` and `brute`.
+3. Run one `run_command` whose whole command is the check (the host runs it,
+   not a shell, so no `cd`, pipes or redirects):
+   `solution_check --run "python {file}" --brute .windagent/tmp/brute.py --gen .windagent/tmp/gen.py solution.py`
+   Put public examples in a JSON list of `{"input", "expected"}` and add
+   `--examples .windagent/tmp/examples.json`.
 4. On a failure, reason from the smallest failing input, fix the solution and
    check again. If two different approaches disagree, that input decides.
-5. When the task allows several correct answers, pass a `checker`.
+5. When the task allows several correct answers, add `--checker checker.py`.
 6. Before answering, run one input of the largest size to check the time limit.
 
 Agreement without a brute force or expected output is not proof. You have at

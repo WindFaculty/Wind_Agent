@@ -224,13 +224,20 @@ mod tests {
     #[test]
     fn every_listed_skill_is_bundled_and_has_its_tools() {
         for kind in WorkerKind::ALL {
-            let names = registry(kind).names();
+            let registry = registry(kind);
+            let names = registry.names();
             for skill in kind.spec().skills {
                 let raw = crate::bundled_skills::bundled_skill_markdown(skill)
                     .unwrap_or_else(|| panic!("{kind:?}: {skill}"));
                 let parsed = crate::skills::parse_skill_markdown(raw, Some(skill)).expect("skill");
                 for tool in &parsed.frontmatter.requires_tools {
-                    assert!(names.contains(tool), "{kind:?}: {skill} cần {tool}");
+                    let provided = registry
+                        .get("run_command")
+                        .is_some_and(|run| run.provides(tool));
+                    assert!(
+                        provided || names.contains(tool),
+                        "{kind:?}: {skill} cần {tool}"
+                    );
                 }
             }
         }

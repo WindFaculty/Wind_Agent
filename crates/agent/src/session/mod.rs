@@ -2609,10 +2609,10 @@ impl Session {
             None => self.refresh_skills()?,
         };
         discovery.entries.retain(|entry| {
-            entry
-                .requires_tools
-                .iter()
-                .all(|tool| matches!(self.tool(tool), Ok(Some(_))))
+            entry.requires_tools.iter().all(|tool| {
+                matches!(self.tool(tool), Ok(Some(_)))
+                    || matches!(self.tool("run_command"), Ok(Some(run)) if run.provides(tool))
+            })
         });
         // Worker có loại chỉ thấy skill bundled của loại đó (FW4); skill của
         // workspace và người dùng giữ nguyên.

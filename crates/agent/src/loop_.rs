@@ -2414,6 +2414,15 @@ pub(crate) fn wrap_untrusted(
     format!("<untrusted {attributes}>\n{escaped}\n</untrusted>")
 }
 
+/// Phần text tool nằm trong khối [`wrap_untrusted`] của một kết quả đã lưu.
+pub(crate) fn strip_untrusted(text: &str) -> &str {
+    text.strip_prefix("<untrusted ")
+        .and_then(|rest| rest.split_once(">\n"))
+        .map_or(text, |(_, body)| {
+            body.strip_suffix("\n</untrusted>").unwrap_or(body)
+        })
+}
+
 /// Keeps inline tool text at `limit` bytes and stores the full text in the CAS
 /// when it had to be truncated.
 fn fit_inline(
