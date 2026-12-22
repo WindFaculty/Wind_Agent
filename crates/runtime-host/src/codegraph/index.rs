@@ -658,7 +658,7 @@ impl Indexer {
                 }),
             }
         }
-        let (semantic_files, expired, rust) = self.semantic_coverage(&facts);
+        let (semantic_files, moved, rust) = self.semantic_coverage(&facts);
         if self.semantic.is_some()
             && matches!(
                 self.semantic_state,
@@ -666,7 +666,7 @@ impl Indexer {
             )
         {
             // Stale once more than 5% of the Rust files moved on.
-            self.semantic_state = if expired * 20 > rust {
+            self.semantic_state = if moved * 20 > rust {
                 GraphSemanticState::Stale
             } else {
                 GraphSemanticState::Ready
@@ -775,15 +775,17 @@ impl Indexer {
         self.semantic_message.clone()
     }
 
-    /// `(files still covered, Rust files no longer covered, Rust files)`.
+    /// `(files still covered, Rust files changed since the check, Rust files)`.
     fn semantic_coverage(&self, facts: &[Arc<FileFacts>]) -> (u64, u64, u64) {
-        let Some(TypeCheck { index, .. }) = self.semantic.as_deref() else {
+        let Some(check) = self.semantic.as_deref() else {
             return (0, 0, 0);
         };
-        let (mut covered, mut rust) = (0, 0);
+        let (mut covered, mut moved, mut rust) = (0, 0, 0);
         for file in facts.iter().filter(|f| f.language == GraphLanguage::Rust) {
             rust += 1;
-            if index
+            moved += u64::from(check.moved(&file.path, &file.content_hash));
+            if check
+                .index
                 .files
                 .get(&file.path)
                 .is_some_and(|known| known.content_hash == file.content_hash)
@@ -791,7 +793,7 @@ impl Indexer {
                 covered += 1;
             }
         }
-        (covered, rust - covered, rust)
+        (covered, moved, rust)
     }
 
     fn set_state(&mut self, state: GraphState, message: Option<String>) {

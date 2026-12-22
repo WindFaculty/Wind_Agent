@@ -505,3 +505,10 @@ test("the overview leaves out guesses while anything is certain", () => {
   expect(overviewOf([link(0, 1, 2, 7), link(0, 2, 0, 9)])).toEqual([[2, false]]);
   expect(overviewOf([link(0, 2, 0, 9)])).toEqual([[9, true]]);
 });
+
+test("messages from the host are shown in Vietnamese, unknown ones as they are", () => {
+  const { hostMessage } = vi.codegraph;
+  expect(hostMessage("the repository is too large: 12 files are not in the graph")).toBe("Repo quá lớn: 12 file không có trong bản đồ.");
+  expect(hostMessage("a type check needs 8 GB of free memory")).toBe("Phân tích kiểu cần 8 GB RAM trống.");
+  expect(hostMessage("rust-analyzer exited with code 1")).toBe("rust-analyzer exited with code 1");
+});

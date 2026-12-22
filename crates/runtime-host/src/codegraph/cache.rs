@@ -53,6 +53,13 @@ impl TypeCheck {
             .collect();
         SemanticIndex { files }
     }
+
+    /// Whether the file is new or not what it was when the check started. A
+    /// file the check never covered (another platform, outside the Cargo
+    /// workspace) has not moved: checking again would not cover it either.
+    pub(super) fn moved(&self, path: &str, hash: &str) -> bool {
+        self.hashes.get(path).is_none_or(|known| known != hash)
+    }
 }
 
 #[derive(Serialize, Deserialize)]
@@ -176,6 +183,15 @@ mod tests {
         );
         assert_eq!(targets[&(4, 1)], None);
         assert_eq!(targets[&(5, 1)], target("c.rs"));
+    }
+
+    #[test]
+    fn only_a_changed_or_new_file_has_moved() {
+        let check = check();
+        assert!(!check.moved("b.rs", "b1"));
+        assert!(!check.moved("a.rs", "a1"), "never covered, but unchanged");
+        assert!(check.moved("a.rs", "a2"));
+        assert!(check.moved("new.rs", "n1"));
     }
 
     #[test]

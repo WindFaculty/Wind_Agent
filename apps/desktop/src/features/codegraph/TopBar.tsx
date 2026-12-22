@@ -148,7 +148,7 @@ export function TopBar({
             {info.skipped_total > 0 ? (
               <span title={info.skipped.map((item) => t.skippedFile(item.path, item.reason)).join("\n")}>{t.skipped(info.skipped_total)}</span>
             ) : null}
-            {info.message ? <span className="cg-note">{info.message}</span> : null}
+            {info.message ? <span className="cg-note" title={info.message}>{t.hostMessage(info.message)}</span> : null}
           </>
         ) : (
           <span className="muted">{vi.common.loading}</span>

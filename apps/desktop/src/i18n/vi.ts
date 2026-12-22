@@ -83,7 +83,19 @@ export const vi = {
       failed: "Ngữ nghĩa Rust: lỗi",
     },
     analyzeRust: "Phân tích kiểu Rust",
-    analyzeCost: "Mất khoảng 3–4 phút và cần khoảng 5 GB RAM.",
+    analyzeCost: "Mất khoảng 3–4 phút với repo lớn và cần 8 GB RAM trống.",
+    hostMessage: (message: string) => {
+      const leftOut = /^the repository is too large: (\d+) files/.exec(message)?.[1];
+      if (leftOut !== undefined) return `Repo quá lớn: ${leftOut} file không có trong bản đồ.`;
+      const known: Record<string, string> = {
+        "a type check needs 8 GB of free memory": "Phân tích kiểu cần 8 GB RAM trống.",
+        "rust-analyzer was not found on PATH": "Không tìm thấy rust-analyzer trong PATH.",
+        "another type check is running": "Đang phân tích một workspace khác, hãy thử lại sau.",
+        "rust-analyzer timed out": "rust-analyzer chạy quá thời gian cho phép.",
+        "the type check was cancelled": "Đã hủy phân tích kiểu.",
+      };
+      return known[message] ?? message;
+    },
     skipped: (count: number) => `Bỏ qua ${count} file`,
     skippedFile: (path: string, reason: string) => `${path}: ${reason}`,
     loadFailed: (reason: string) => `Không tải được: ${reason}`,
