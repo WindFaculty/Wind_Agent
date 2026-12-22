@@ -222,11 +222,49 @@ def solution_check_calls(out: Path) -> int:
     return count
 
 
-def classify(windagent: dict | None, calls: list[dict]) -> str:
+def provider_fault(call: dict) -> bool:
+    """429, 5xx, a dropped connection or a spent quota. Not a call the host cancelled, not another 4xx."""
+    return is_infra(call) and not re.match(r"HTTP 4(?!29)", call["error"])
+
+
+def infra_counts(calls: list[dict]) -> tuple[int, int]:
+    """Calls lost to the provider, and how often a later call of the same task got through."""
+    failed, recovered, open_failure = 0, 0, False
+    for call in calls:
+        if not call.get("sent"):
+            continue
+        if provider_fault(call):
+            failed, open_failure = failed + 1, True
+        elif not call.get("error") and open_failure:
+            recovered, open_failure = recovered + 1, False
+    return failed, recovered
+
+
+def worker_status(windagent: dict, sent: list[dict]) -> str:
+    """Fixed before measuring: a failed dispatch is "infra" only when the provider ended it."""
+    if windagent.get("dispatch_state") == "completed":
+        return "done"
+    if any("free-models-per-day" in (c.get("error") or "") for c in sent):
+        return "infra"
+    reason = str(windagent.get("dispatch_error") or "")
+    if reason.startswith(("turn cap", "token cap")):
+        return "done"
+    ended = [c for c in sent if c.get("error") != "client_closed"]
+    if reason.startswith("timeout:") or windagent.get("dispatch_state") == "timeout":
+        # Out of time counts as the model's result unless nothing got through since its last answer.
+        last_good = max((i for i, c in enumerate(ended) if not c.get("error")), default=-1)
+        tail = ended[last_good + 1:]
+        return "infra" if tail and all(map(provider_fault, tail)) else "done"
+    return "infra" if ended and provider_fault(ended[-1]) else "done"
+
+
+def classify(windagent: dict | None, calls: list[dict], worker: bool = False) -> str:
     """"done" is a model result; "infra" is retried and never graded."""
     sent = [c for c in calls if c.get("sent")]
     if windagent is None or not sent:
         return "infra"
+    if worker:  # the coordinator is scripted: its turn says nothing about the worker
+        return worker_status(windagent, sent)
     if windagent["turn"].get("state") == "completed":
         return "done"
     if any("free-models-per-day" in (c.get("error") or "") for c in calls):
@@ -280,7 +318,7 @@ class AgentRunner:
             if not self.unchanged():
                 return None  # the task may have run other code: no result
             windagent = fw.read_json(out / "windagent.json")
-            status = classify(windagent, calls)
+            status = classify(windagent, calls, self.a.worker)
             usage, peak = usage_of(calls)
             compactions, tainted = scan_sessions(out)
             errors = [c["error"] for c in calls if is_infra(c)]
@@ -315,6 +353,9 @@ class AgentRunner:
                 shutil.copytree(out, keep)
             keep.mkdir(parents=True, exist_ok=True)
             (keep / "runner.log").write_text(log.replace(self.key or "\0", "***"), encoding="utf-8")
+        previous = fw.read_json(self.path(name, pid)) or {}
+        result["infra_runs"] = previous.get("infra_runs", 0) + (status == "infra")
+        result["infra_calls"], result["infra_recovered"] = infra_counts(calls)
         fw.write_json(self.path(name, pid), result)
         if any("free-models-per-day" in e for e in errors) and status == "infra":
             self.stop.set()
