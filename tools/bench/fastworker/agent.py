@@ -9,6 +9,7 @@ import concurrent.futures
 import hashlib
 import json
 import os
+import re
 import shutil
 import subprocess
 import tempfile
@@ -72,9 +73,59 @@ def git(*args: str) -> str:
                           encoding="utf-8", errors="replace", check=True).stdout
 
 
-def config_of(a, binary: Path) -> dict:
+ROOT = HERE.parents[2]
+MIN_FREE_GB = 25
+
+
+def require_clean(root: Path = ROOT) -> None:
+    """A measured build must be a commit: no uncommitted product code."""
+    dirty = subprocess.run(["git", "-C", str(root), "status", "--porcelain", "--untracked-files=all", "--",
+                            "crates", "Cargo.toml", "Cargo.lock"],
+                           capture_output=True, text=True, encoding="utf-8", errors="replace", check=True).stdout
+    if dirty.strip():
+        raise SystemExit("uncommitted changes in the product code:\n" + dirty[:2000])
+
+
+def build() -> Path:
+    """Builds the measured binaries into their own target directory, so later builds cannot replace them."""
+    require_clean()
+    target = fw.home() / "bench-target"
+    free = shutil.disk_usage(fw.home()).free / 2**30
+    if free < MIN_FREE_GB:
+        raise SystemExit(f"only {free:.0f} GB free, need {MIN_FREE_GB}")
+    env = {**os.environ, "CARGO_TARGET_DIR": str(target), "CARGO_BUILD_JOBS": "3", "CARGO_INCREMENTAL": "0",
+           "CARGO_PROFILE_DEV_DEBUG": "0"}
+    proc = subprocess.run(["cargo", "test", "-p", "windagent-runtime-host", "--test", "bench_fastworker",
+                           "--no-run", "--message-format=json-render-diagnostics"],
+                          cwd=ROOT, env=env, stdout=subprocess.PIPE, text=True, encoding="utf-8", check=True)
+    for line in proc.stdout.splitlines():
+        message = json.loads(line)
+        if message.get("target", {}).get("name") == "bench_fastworker" and message.get("executable"):
+            return Path(message["executable"])
+    raise SystemExit("cargo reported no bench_fastworker executable")
+
+
+def host_exe(binary: Path) -> Path:
+    """The runtime host the test binary starts: its path is compiled in, so ask the binary."""
+    out = subprocess.run([str(binary), "host_exe_path", "--exact", "--nocapture"], capture_output=True,
+                         text=True, encoding="utf-8", errors="replace", timeout=60, check=True,
+                         creationflags=0x08000000).stdout
+    found = re.search(r"FWB_HOST_EXE=(.+)", out)
+    if not found:
+        raise SystemExit(f"{binary} does not report its host executable; rebuild it")
+    return Path(found[1].strip()).resolve(strict=True)
+
+
+def file_hash(path: Path) -> str:
+    try:
+        return sha256(path.read_bytes())
+    except OSError:
+        return "unreadable"  # being rebuilt or removed
+
+
+def config_of(a, pins: dict) -> dict:
     config = {"model": fw.MODEL, "context_window": 262_144, "max_output_tokens": 32_768,
-              "timeout_secs": a.timeout, "data": a.data, "binary_sha256": sha256(binary.read_bytes()),
+              "timeout_secs": a.timeout, "data": a.data, **{f"{k}_sha256": v[1] for k, v in pins.items()},
               "commit": git("rev-parse", "HEAD").strip(),
               "diff_sha256": sha256(git("diff", "HEAD", "--", "../../../crates").encode()),
               "prompt_sha256": sha256((LCB_HEAD + LCB_STDIN + LCB_CALL).encode())}
@@ -151,6 +202,16 @@ class AgentRunner:
     def __init__(self, a, key: str, binary: Path, upstream: str | None = None):
         self.a, self.key, self.binary, self.upstream = a, key, binary, upstream
         self.stop = threading.Event()
+        self.pins = {name: (path, file_hash(path))
+                     for name, path in (("binary", binary), ("host", host_exe(binary)))}
+
+    def unchanged(self) -> bool:
+        """Stops the run when an executable is no longer the one the configuration pins."""
+        changed = [str(path) for path, digest in self.pins.values() if file_hash(path) != digest]
+        if changed:
+            print(f"STOP: executable changed during the run: {', '.join(changed)}", flush=True)
+            self.stop.set()
+        return not changed
 
     def quota(self) -> int:
         return fw.quota_remaining(self.key)
@@ -159,7 +220,7 @@ class AgentRunner:
         return fw.home() / "runs" / self.a.branch / name / f"{pid}.json"
 
     def one(self, name: str, pid: str, row: dict) -> dict | None:
-        if self.stop.is_set():
+        if self.stop.is_set() or not self.unchanged():
             return None
         if self.upstream is None:
             left = self.quota()
@@ -178,6 +239,8 @@ class AgentRunner:
             with Proxy(self.key, fw.MODEL, **options) as proxy:
                 log = self.execute(tmp, workspace, out, proxy.url)
                 calls = list(proxy.calls)
+            if not self.unchanged():
+                return None  # the task may have run other code: no result
             windagent = fw.read_json(out / "windagent.json")
             status = classify(windagent, calls)
             usage, peak = usage_of(calls)
@@ -241,13 +304,13 @@ def find_binary(explicit: str | None) -> Path:
 
 
 def run(a) -> int:
-    binary = find_binary(a.binary)
-    pin_config(a.branch, config_of(a, binary))
-    runner = AgentRunner(a, fw.key_for("openrouter"), binary)
+    require_clean()
+    runner = AgentRunner(a, fw.key_for("openrouter"), find_binary(a.binary))
+    pin_config(a.branch, config_of(a, runner.pins))
     print(f"pid={os.getpid()} branch={a.branch} data={a.data} model={fw.MODEL}", flush=True)
     todo = fw.pending(runner, fw.set_names(a), a.limit)
     with concurrent.futures.ThreadPoolExecutor(a.parallel) as pool:
         list(pool.map(lambda t: runner.one(*t), todo))
     missing = {n: sum(not fw.done(runner.path(n, p)) for p in fw.load_set(n)) for n in fw.set_names(a)}
-    print(f"finished; still missing {missing}; stopped_for_quota={runner.stop.is_set()}", flush=True)
+    print(f"finished; still missing {missing}; stopped={runner.stop.is_set()}", flush=True)
     return 0 if not any(missing.values()) else 2

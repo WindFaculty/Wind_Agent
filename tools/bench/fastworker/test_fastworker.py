@@ -8,6 +8,7 @@ import contextlib
 import io
 import json
 import os
+import subprocess
 import pickle
 import sys
 import tempfile
@@ -315,6 +316,58 @@ class WorkerArm(unittest.TestCase):
         # Only worker requests reach the model: the coordinator is scripted by the proxy.
         self.assertEqual(result["calls"], len(CodeWorker.seen), context)
         self.assertFalse(any("orch_plan" in names for names in CodeWorker.seen))
+
+
+class PinnedExecutables(unittest.TestCase):
+    def runner(self, tmp: Path):
+        binary, host = tmp / "bench.exe", tmp / "host.exe"
+        binary.write_bytes(b"bench")
+        host.write_bytes(b"host 1")
+        args = argparse.Namespace(branch="p", data="dev", worker=False, timeout=60)
+        with mock.patch.object(agent, "host_exe", return_value=host):
+            return agent.AgentRunner(args, "k", binary, "http://127.0.0.1:9/v1"), host
+
+    def test_host_replaced_during_a_task_stops_the_run_without_a_result(self):
+        with tempfile.TemporaryDirectory() as tmp, mock.patch.dict(os.environ, {"FW_HOME": tmp}):
+            runner, host = self.runner(Path(tmp))
+            runs = []
+
+            def execute(*_):
+                runs.append(1)
+                host.write_bytes(b"host 2")
+                return ""
+
+            out = io.StringIO()
+            with mock.patch.object(runner, "execute", execute), contextlib.redirect_stdout(out):
+                self.assertIsNone(runner.one("lcb-dev", "p1", row()))
+                self.assertIsNone(runner.one("lcb-dev", "p2", row()))
+            self.assertIn("STOP: executable changed", out.getvalue())
+            self.assertTrue(runner.stop.is_set())
+            self.assertEqual(len(runs), 1)
+            self.assertFalse(runner.path("lcb-dev", "p1").exists())
+
+    def test_host_hash_is_part_of_the_configuration(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            runner, host = self.runner(Path(tmp))
+            args = argparse.Namespace(data="dev", worker=False, timeout=60)
+            first = agent.config_of(args, runner.pins)
+            other = {**runner.pins, "host": (host, "0" * 64)}
+            self.assertNotEqual(first["digest"], agent.config_of(args, other)["digest"])
+            self.assertEqual(first["host_sha256"], agent.sha256(b"host 1"))
+
+    def test_uncommitted_product_code_is_refused(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            subprocess.run(["git", "-C", tmp, "init", "-q"], check=True)
+            agent.require_clean(Path(tmp))
+            (Path(tmp) / "crates").mkdir()
+            (Path(tmp) / "crates" / "new.rs").write_text("x", encoding="utf-8")
+            with self.assertRaises(SystemExit):
+                agent.require_clean(Path(tmp))
+
+    @unittest.skipUnless(os.environ.get("FW_TEST_BINARY"), "FW_TEST_BINARY not set")
+    def test_the_binary_reports_the_host_it_starts(self):
+        host = agent.host_exe(Path(os.environ["FW_TEST_BINARY"]))
+        self.assertEqual(host.stem, "windagent-runtime-host")
 
 
 if __name__ == "__main__":

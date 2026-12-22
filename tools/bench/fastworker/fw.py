@@ -398,7 +398,7 @@ def cmd_report(a) -> int:
 
 def main() -> int:
     ap = argparse.ArgumentParser()
-    ap.add_argument("command", choices=["run", "agent", "grade", "report", "quota"])
+    ap.add_argument("command", choices=["run", "build", "agent", "grade", "report", "quota"])
     ap.add_argument("--set", nargs="+", choices=SETS, default=list(SETS))
     ap.add_argument("--branch", nargs="+", default=["bare"])
     ap.add_argument("--parallel", type=int, help="default 4 for run and grade, 2 for agent")
@@ -423,6 +423,11 @@ def main() -> int:
             ap.error("run only produces the bare arm")
         a.branch = "bare"
         return cmd_run(a)
+    if a.command == "build":
+        sys.modules.setdefault("fw", sys.modules[__name__])
+        import agent
+        print(agent.build())
+        return 0
     if a.command == "agent":
         if len(a.branch) != 1 or a.branch[0] == "bare":
             ap.error("agent needs one --branch name per configuration, such as windagent-v1")

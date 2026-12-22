@@ -68,3 +68,10 @@ python -I fw.py agent --worker --branch windagent-worker-v1 --binary <bench_fast
 Phiên chính là coordinator ở chế độ Điều phối, nhưng các lượt của nó do proxy trả sẵn (`orch_plan`, rồi `orch_start` với loại `code` cho LiveCodeBench, `docs` cho IFBench), giống nhau cho mọi bài cùng loại, không tốn lượt model. Worker là worker thật: preamble, tool, ngân sách và approval của nó. IFBench thêm đúng một câu yêu cầu ghi câu trả lời vào `answer.md`; không có tệp thì lấy tin nhắn cuối.
 
 **Người duyệt là harness, không phải coordinator.** Yêu cầu của worker được trả lời bằng `approvals/decide` (đường của người dùng), chỉ cho `delete` và `bash_job_only`, mọi loại khác bị từ chối. Vì vậy không có judge G7 và lượt coordinator nào tham gia. Mỗi lần duyệt, worker đã bị dừng và phải chạy lại: kết quả từng bài ghi `approvals` và `resumed_turns`.
+
+## Bản đo và ghim mã
+
+`python -I fw.py build` dựng bản đo vào `<FW_HOME>\bench-target` (riêng, nên build trong worktree không thay được nó) và in đường dẫn để truyền cho `agent --binary`. Cả `build` lẫn `agent` từ chối chạy khi `crates`, `Cargo.toml` hoặc `Cargo.lock` có thay đổi chưa commit.
+
+Mã sản phẩm nằm trong `windagent-runtime-host.exe`, không nằm trong binary test, nên `config-<data>.json` ghim hash của cả hai (`binary_sha256`, `host_sha256`). Hai hash được kiểm trước và sau mỗi bài; khác thì dừng cả lượt, không ghi kết quả bài đó.
+

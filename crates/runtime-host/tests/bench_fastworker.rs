@@ -284,6 +284,16 @@ fn walk(dir: &Path) -> Vec<PathBuf> {
     found
 }
 
+/// The product code is in this executable, not in the test binary: `agent.py` asks for its path
+/// and pins its hash.
+#[test]
+fn host_exe_path() {
+    println!(
+        "FWB_HOST_EXE={}",
+        env!("CARGO_BIN_EXE_windagent-runtime-host")
+    );
+}
+
 #[test]
 #[ignore = "driven by tools/bench/fastworker/fw.py; calls a real model"]
 fn fastworker_one_task() {
