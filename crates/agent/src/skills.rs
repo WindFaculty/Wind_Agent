@@ -42,6 +42,8 @@ pub struct SkillFrontmatter {
     pub compatibility: Option<String>,
     /// Informational only; never relaxes runtime policy or mode gates (ADR-G5-002).
     pub allowed_tools: Option<String>,
+    /// `requires-tools: a, b` — skill chỉ hiện trong phiên có đủ các tool này.
+    pub requires_tools: Vec<String>,
 }
 
 /// Parsed `SKILL.md`: validated frontmatter plus the Markdown body after `---`.
@@ -63,6 +65,8 @@ pub struct SkillEntry {
     pub path: String,
     pub enabled: bool,
     pub shadowed: bool,
+    /// Tool mà phiên phải có thì skill mới vào catalog; rỗng = luôn hiện.
+    pub requires_tools: Vec<String>,
 }
 
 /// One invalid skill folder discovered during scanning; never loaded (DES-G5-103).
@@ -321,6 +325,15 @@ pub fn parse_skill_markdown(
             license: fields.remove("license"),
             compatibility: fields.remove("compatibility"),
             allowed_tools: fields.remove("allowed-tools"),
+            requires_tools: fields
+                .remove("requires-tools")
+                .map(|list| {
+                    list.split(',')
+                        .map(|name| name.trim().to_string())
+                        .filter(|name| !name.is_empty())
+                        .collect()
+                })
+                .unwrap_or_default(),
         },
         body,
     })
@@ -447,6 +460,7 @@ pub fn discover_skills(
                     path: display_path,
                     enabled,
                     shadowed,
+                    requires_tools: parsed.frontmatter.requires_tools,
                 });
             }
             Err(error) => discovery.invalid.push(InvalidSkill {
@@ -611,6 +625,7 @@ fn ingest_skill_dir(
                 path: display_path,
                 enabled,
                 shadowed,
+                requires_tools: parsed.frontmatter.requires_tools,
             });
         }
         Err(error) => {
@@ -1123,6 +1138,7 @@ mod tests {
             path: format!("skills/{name}/SKILL.md"),
             enabled: true,
             shadowed: false,
+            requires_tools: Vec::new(),
         };
         let long = format!("{} {}", "Chi tiết dài dòng".repeat(30), "kết thúc.");
         let discovery = SkillDiscovery {

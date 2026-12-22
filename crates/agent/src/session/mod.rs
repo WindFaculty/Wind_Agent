@@ -14,7 +14,8 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use futures_util::FutureExt as _;
 use futures_util::future::{BoxFuture, Shared};
 use windagent_gateway::{
-    CredentialSource, DecisionClient, Gateway, GatewayError, Message, ModelGateway, ToolSpec,
+    CredentialSource, DecisionClient, Gateway, GatewayError, Message, ModelGateway, ModelRequest,
+    Part, ReasoningEffort, ToolSpec,
 };
 use windagent_policy::{Decision, Rules, action_hash, evaluate};
 use windagent_protocol::v3::{
@@ -45,7 +46,8 @@ use windagent_workspace::{ChangeSet, WorkspaceError};
 
 use crate::checkpoint::CheckpointService;
 use crate::context::{
-    CompactionRecord, ContextPolicy, ProjectionLevel, ProjectionState, TokenState, apply_rewound,
+    CallBudget, CompactionRecord, ContextPolicy, ProjectionLevel, ProjectionState, TokenState,
+    apply_rewound,
 };
 use crate::hooks::{NoopToolHookRunner, ToolHookRunner};
 use crate::permission::PermissionBroker;
@@ -369,6 +371,17 @@ pub struct CompanyContext {
     pub acp_agents: Vec<String>,
 }
 
+/// Tuỳ chọn lời gọi model của một phiên (FW1). Mặc định toàn `None`: request
+/// và ngưỡng ngữ cảnh giữ nguyên như khi không đặt.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct ModelCallOptions {
+    pub reasoning_effort: Option<ReasoningEffort>,
+    /// Trần đầu ra mỗi lời gọi; bị kẹp theo catalog và cửa sổ.
+    pub max_output_tokens: Option<u64>,
+    /// Trần cửa sổ ngữ cảnh: cửa sổ hiệu lực = min(catalog, trần).
+    pub context_window_cap: Option<u64>,
+}
+
 /// One agent session. All writers of its event log go through this object.
 pub struct Session {
     id: SessionId,
@@ -444,6 +457,7 @@ pub struct Session {
     turn_checkpoint: Mutex<TurnCheckpointState>,
     checkpoint_shutdown: CancellationToken,
     context_window: AtomicU64,
+    call_options: Mutex<ModelCallOptions>,
     /// Chính sách ngữ cảnh đã resolve cho mode/cửa sổ hiện tại (M4 P1.1);
     /// tính lại khi mode, cửa sổ hoặc settings ngữ cảnh đổi.
     context_policy: Mutex<ContextPolicy>,
@@ -595,6 +609,7 @@ impl Session {
             turn_checkpoint: Mutex::new(TurnCheckpointState::default()),
             checkpoint_shutdown: CancellationToken::new(),
             context_window: AtomicU64::new(context_window),
+            call_options: Mutex::new(ModelCallOptions::default()),
             context_policy: Mutex::new(context_policy),
             context_settings: Mutex::new(context_settings),
             projection: Mutex::new(ProjectionState::default()),
@@ -883,6 +898,7 @@ impl Session {
             turn_checkpoint: Mutex::new(TurnCheckpointState::default()),
             checkpoint_shutdown: CancellationToken::new(),
             context_window: AtomicU64::new(crate::context::DEFAULT_CONTEXT_WINDOW),
+            call_options: Mutex::new(ModelCallOptions::default()),
             context_policy: Mutex::new(context_policy),
             context_settings: Mutex::new(None),
             projection: Mutex::new(ProjectionState::default()),
@@ -1677,6 +1693,76 @@ impl Session {
         self.refresh_context_policy();
     }
 
+    /// Cửa sổ dùng để tính ngưỡng: cửa sổ catalog, hạ theo trần của phiên.
+    pub fn effective_context_window(&self) -> u64 {
+        let window = self.context_window();
+        self.model_call_options()
+            .context_window_cap
+            .map_or(window, |cap| window.min(cap))
+    }
+
+    #[must_use]
+    pub fn model_call_options(&self) -> ModelCallOptions {
+        *self
+            .call_options
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+    }
+
+    /// Đặt effort, trần đầu ra và trần cửa sổ cho các lời gọi model kế tiếp.
+    pub fn set_model_call_options(&self, options: ModelCallOptions) {
+        *self
+            .call_options
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner) = options;
+        self.refresh_context_policy();
+    }
+
+    /// Phiên đặt trần đầu ra hoặc trần cửa sổ.
+    pub(crate) fn is_budgeted(&self) -> bool {
+        let options = self.model_call_options();
+        options.max_output_tokens.is_some() || options.context_window_cap.is_some()
+    }
+
+    /// Truyền tuỳ chọn lời gọi model cho subagent nội bộ: trần đầu ra và trần
+    /// cửa sổ luôn kế thừa, effort chỉ khi con dùng cùng model. Phiên không
+    /// đặt gì thì không đụng tới con.
+    pub fn inherit_call_options_to(&self, child: &Session) -> Result<(), SessionError> {
+        let mut options = self.model_call_options();
+        if child.model_ref()? != self.model_ref()? {
+            options.reasoning_effort = None;
+        }
+        if options != ModelCallOptions::default() {
+            child.set_model_call_options(options);
+        }
+        Ok(())
+    }
+
+    /// `max_output_tokens` gửi trong request; `None` khi phiên không đặt.
+    pub(crate) fn request_max_output_tokens(&self) -> Option<u32> {
+        let requested = self.model_call_options().max_output_tokens?;
+        // Cửa sổ quá nhỏ thì không có phần giữ chỗ: vẫn không xin quá nửa.
+        let value = self
+            .context_policy()
+            .ok()
+            .and_then(|policy| policy.output_reserve)
+            .unwrap_or_else(|| requested.min(self.effective_context_window() / 2).max(1));
+        Some(u32::try_from(value).unwrap_or(u32::MAX))
+    }
+
+    /// Trần đầu ra của model hiện tại theo catalog gateway, nếu biết.
+    fn catalog_max_output_tokens(&self) -> Option<u64> {
+        let gateway = self.gateway.lock().ok()?.clone()?;
+        let model = self.model_ref().ok()?;
+        gateway
+            .list()
+            .into_iter()
+            .find(|entry| {
+                entry.provider_id == model.provider_id && entry.model_id == model.model_id
+            })
+            .and_then(|entry| entry.max_output_tokens)
+    }
+
     /// Chính sách ngữ cảnh đã resolve cho mode/cửa sổ hiện tại (M4 P1.1).
     pub fn context_policy(&self) -> Result<ContextPolicy, SessionError> {
         Ok(*self.lock(&self.context_policy)?)
@@ -1702,8 +1788,21 @@ impl Session {
             .ok()
             .and_then(|slot| slot.clone());
         let mode = self.mode().unwrap_or_default();
-        let resolved =
-            ContextPolicy::from_settings_with_env(settings.as_ref(), mode, self.context_window());
+        let options = self.model_call_options();
+        let window = self.effective_context_window();
+        let budget = CallBudget {
+            output_reserve: options.max_output_tokens.and_then(|requested| {
+                crate::context::output_reserve(requested, self.catalog_max_output_tokens(), window)
+            }),
+            budgeted: self.is_budgeted(),
+        };
+        let resolved = ContextPolicy::from_settings_with_budget(
+            settings.as_ref(),
+            mode,
+            window,
+            budget,
+            |name| std::env::var(name).ok(),
+        );
         if let Ok(mut slot) = self.context_policy.lock() {
             *slot = resolved;
         }
@@ -2030,6 +2129,15 @@ impl Session {
             .background_guard()
             .map(|guard| guard.approved_budget_identities())
             .unwrap_or_default();
+        let options = self.model_call_options();
+        let limits = SummaryLimits {
+            max_output_tokens: self.request_max_output_tokens(),
+            reasoning_effort: options.reasoning_effort,
+            max_input_tokens: (options.max_output_tokens.is_some()
+                || options.context_window_cap.is_some())
+            .then(|| self.thresholds().hard),
+            dense: policy.dense_estimate,
+        };
         if policy.profile != crate::context::ContextProfile::Autonomous {
             let previous_summary = previous.map(|record| record.summary.as_str());
             return summary_with_overflow_retry(
@@ -2042,6 +2150,7 @@ impl Session {
                 budget_exemptions,
                 cancel,
                 policy.max_note_bytes,
+                limits,
             )
             .await
             .map_err(|error| SessionError::Internal(error.to_string()));
@@ -2075,6 +2184,7 @@ impl Session {
                 before_bytes,
                 tail_bytes,
                 policy.max_note_bytes,
+                limits,
             )
             .await
             .map_err(|error| SessionError::Internal(error.to_string()));
@@ -2091,6 +2201,7 @@ impl Session {
             cancel,
             before_bytes,
             tail_bytes,
+            limits,
         )
         .await
         .map_err(|error| SessionError::Internal(error.to_string()))
@@ -2218,7 +2329,7 @@ impl Session {
 
     pub fn thresholds(&self) -> crate::context::Thresholds {
         crate::context::Thresholds::for_policy(
-            self.context_window(),
+            self.effective_context_window(),
             Some(&self.context_policy().unwrap_or_default()),
         )
     }
@@ -2489,11 +2600,21 @@ impl Session {
     }
 
     /// Returns the cached skill discovery snapshot, scanning lazily if empty.
+    /// Skills declaring `requires-tools` are dropped unless this session can
+    /// use every one of those tools.
     pub fn skills(&self) -> Result<crate::skills::SkillDiscovery, SessionError> {
-        if let Some(cached) = self.lock(&self.skills_cache)?.clone() {
-            return Ok(cached);
-        }
-        self.refresh_skills()
+        let cached = self.lock(&self.skills_cache)?.clone();
+        let mut discovery = match cached {
+            Some(cached) => cached,
+            None => self.refresh_skills()?,
+        };
+        discovery.entries.retain(|entry| {
+            entry
+                .requires_tools
+                .iter()
+                .all(|tool| matches!(self.tool(tool), Ok(Some(_))))
+        });
+        Ok(discovery)
     }
 
     /// Builds the system-prompt skills catalog bounded by NFR-M3A-004 for this
@@ -2503,7 +2624,7 @@ impl Session {
         let lazy = self.context_policy()?.lazy_skills_catalog;
         Ok(crate::skills::build_skills_catalog_with(
             &discovery,
-            self.context_window(),
+            self.effective_context_window(),
             lazy,
         ))
     }
@@ -3462,7 +3583,8 @@ impl Session {
     }
 
     pub fn estimated_tokens(&self) -> Result<u64, SessionError> {
-        Ok(self.lock(&self.tokens)?.tokens())
+        let dense = self.context_policy()?.dense_estimate;
+        Ok(self.lock(&self.tokens)?.tokens_with(dense))
     }
 
     /// Kích thước request kế tiếp (M4 P1.1): [`Self::estimated_tokens`] khi
@@ -3470,7 +3592,10 @@ impl Session {
     /// overhead đo được khi chỉ là ước lượng thuần item (sau tải lại).
     pub fn estimated_request_tokens(&self) -> Result<u64, SessionError> {
         let overhead = self.fixed_overhead_bytes();
-        Ok(self.lock(&self.tokens)?.tokens_with_overhead(overhead))
+        let dense = self.context_policy()?.dense_estimate;
+        Ok(self
+            .lock(&self.tokens)?
+            .tokens_with_overhead_and(overhead, dense))
     }
 
     /// Số item kể từ lần nén gần nhất (ngưỡng phụ ≥150 ở P1.1 trigger).
@@ -4490,9 +4615,14 @@ impl Session {
             )
         };
         let tail_cap = self.context_policy()?.tail_verbatim_tokens;
-        let Some(plan) =
-            crate::context::plan_compaction(&items, estimated, previous.as_ref(), tail_cap)
-        else {
+        let dense = self.context_policy()?.dense_estimate;
+        let Some(plan) = crate::context::plan_compaction_with(
+            &items,
+            estimated,
+            previous.as_ref(),
+            tail_cap,
+            dense,
+        ) else {
             return Ok(None);
         };
         let summary_turn = items
@@ -4558,11 +4688,13 @@ impl Session {
             None => {
                 let previous = self.compaction()?;
                 let tail_cap = self.context_policy()?.tail_verbatim_tokens;
-                let Some(plan) = crate::context::plan_compaction(
+                let dense = self.context_policy()?.dense_estimate;
+                let Some(plan) = crate::context::plan_compaction_with(
                     &items,
                     tokens_before,
                     previous.as_ref(),
                     tail_cap,
+                    dense,
                 ) else {
                     return Ok(None);
                 };
@@ -4609,7 +4741,7 @@ impl Session {
                 bytes = bytes.saturating_add(item.context_bytes_with_workspace(workspace, &policy));
             }
         }
-        let tokens_after = crate::context::estimate_tokens(bytes);
+        let tokens_after = crate::context::estimate_tokens_with(bytes, policy.dense_estimate);
         self.store_prepared(None);
         persist_compaction(
             self,
@@ -4785,6 +4917,10 @@ impl Session {
             self.active_turn()?.as_ref(),
         )
         .await?;
+        // Trần đầu ra theo catalog đổi theo model.
+        if self.model_call_options().max_output_tokens.is_some() {
+            self.refresh_context_policy();
+        }
         Ok(())
     }
 
@@ -4883,6 +5019,70 @@ impl Session {
     }
 }
 
+/// Giới hạn của request tóm tắt khi phiên đặt [`ModelCallOptions`].
+#[derive(Debug, Clone, Copy, Default)]
+struct SummaryLimits {
+    max_output_tokens: Option<u32>,
+    reasoning_effort: Option<ReasoningEffort>,
+    /// Trần token đầu vào; `None` thì không cắt trước khi gửi.
+    max_input_tokens: Option<u64>,
+    dense: bool,
+}
+
+impl SummaryLimits {
+    fn apply(self, request: &mut ModelRequest) {
+        request.max_output_tokens = self.max_output_tokens;
+        request.reasoning_effort = self.reasoning_effort;
+    }
+
+    fn excess_bytes(self, request: &ModelRequest) -> u64 {
+        let Some(limit) = self.max_input_tokens else {
+            return 0;
+        };
+        let bytes = (request.system.len() as u64)
+            .saturating_add(crate::context::projected_messages_bytes(&request.messages));
+        let max_bytes = if self.dense {
+            limit.saturating_mul(289) / 100
+        } else {
+            limit.saturating_mul(7) / 2
+        };
+        bytes.saturating_sub(max_bytes)
+    }
+
+    /// Chốt cuối khi không còn gì để bỏ: cắt giữa đoạn văn bản dài nhất
+    /// (giữ đầu và đuôi).
+    fn truncate(self, request: &mut ModelRequest) {
+        let excess = usize::try_from(self.excess_bytes(request)).unwrap_or(usize::MAX);
+        if excess == 0 {
+            return;
+        }
+        let longest = request
+            .messages
+            .iter_mut()
+            .flat_map(|message| message.parts.iter_mut())
+            .filter_map(|part| match part {
+                Part::Text(text) => Some(text),
+                _ => None,
+            })
+            .max_by_key(|text| text.len());
+        if let Some(text) = longest {
+            const MARKER: &str = "\n[... lược bớt cho vừa cửa sổ ngữ cảnh ...]\n";
+            let keep = text
+                .len()
+                .saturating_sub(excess.saturating_add(MARKER.len()));
+            let mut head = keep / 3;
+            while !text.is_char_boundary(head) {
+                head -= 1;
+            }
+            let mut tail = text.len() - (keep - keep / 3);
+            while !text.is_char_boundary(tail) {
+                tail += 1;
+            }
+            *text = format!("{}{MARKER}{}", &text[..head], &text[tail..]);
+        }
+    }
+}
+
 /// Collects a summary, shrinking the source transcript when the provider
 /// rejects it as too long: drop the oldest 25% of the remaining source
 /// items (at least one) and retry, at most 4 attempts in total. Any other
@@ -4898,13 +5098,15 @@ async fn summary_with_overflow_retry<G>(
     budget_exemptions: Vec<String>,
     cancel: &CancellationToken,
     max_note_bytes: u64,
+    limits: SummaryLimits,
 ) -> Result<String, GatewayError>
 where
     G: ModelGateway + ?Sized,
 {
     const MAX_ATTEMPTS: usize = 4;
     let mut source: Vec<(u64, Item)> = source_items.to_vec();
-    for attempt in 0..MAX_ATTEMPTS {
+    let mut attempt = 0;
+    loop {
         let mut request = crate::context::summary_request_with_note_limit(
             new_call_id(),
             model.clone(),
@@ -4915,6 +5117,15 @@ where
         );
         request.spend_scope = spend_scope.clone();
         request.budget_exemptions = budget_exemptions.clone();
+        limits.apply(&mut request);
+        if limits.excess_bytes(&request) > 0 {
+            if source.len() > 1 {
+                source.drain(..(source.len() / 4).max(1));
+                // Cắt cho vừa cửa sổ không tính là một lần thử.
+                continue;
+            }
+            limits.truncate(&mut request);
+        }
         match crate::loop_::collect_summary_typed(gateway, request, cancel).await {
             Ok(summary) => return Ok(summary),
             Err(error)
@@ -4924,11 +5135,11 @@ where
             {
                 let drop_count = (source.len() / 4).max(1).min(source.len());
                 source.drain(..drop_count);
+                attempt += 1;
             }
             Err(error) => return Err(error),
         }
     }
-    unreachable!("the last attempt always returns")
 }
 
 /// Summary dùng lại tiền tố chính kèm validation (M4 P1.2, chỉ autonomous):
@@ -4948,6 +5159,7 @@ async fn summary_with_validation_retry<G>(
     cancel: &CancellationToken,
     before_bytes: u64,
     tail_bytes: u64,
+    limits: SummaryLimits,
 ) -> Result<String, GatewayError>
 where
     G: ModelGateway + ?Sized,
@@ -4968,6 +5180,14 @@ where
         );
         request.spend_scope = spend_scope.clone();
         request.budget_exemptions = budget_exemptions.clone();
+        limits.apply(&mut request);
+        if limits.excess_bytes(&request) > 0 {
+            if current_messages.len() > 1 {
+                current_messages.drain(..(current_messages.len() / 4).max(1));
+                continue;
+            }
+            limits.truncate(&mut request);
+        }
         match crate::loop_::collect_summary_typed(gateway, request, cancel).await {
             Ok(summary) => {
                 let headings_ok = crate::context::summary_has_required_headings(&summary);
@@ -5033,6 +5253,7 @@ async fn summary_with_validation_retry_tail<G>(
     before_bytes: u64,
     tail_bytes: u64,
     max_note_bytes: u64,
+    limits: SummaryLimits,
 ) -> Result<String, GatewayError>
 where
     G: ModelGateway + ?Sized,
@@ -5054,6 +5275,14 @@ where
         );
         request.spend_scope = spend_scope.clone();
         request.budget_exemptions = budget_exemptions.clone();
+        limits.apply(&mut request);
+        if limits.excess_bytes(&request) > 0 {
+            if source.len() > 1 {
+                source.drain(..(source.len() / 4).max(1));
+                continue;
+            }
+            limits.truncate(&mut request);
+        }
         match crate::loop_::collect_summary_typed(gateway, request, cancel).await {
             Ok(summary) => {
                 let headings_ok = crate::context::summary_has_required_headings(&summary);
