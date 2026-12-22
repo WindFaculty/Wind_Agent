@@ -114,8 +114,13 @@ impl ChangeSetDraft {
     }
 
     /// Adds a `create` op. The file must not exist.
-    pub fn create(mut self, path: &str, text: impl Into<String>) -> Result<Self, WorkspaceError> {
-        let text = text.into();
+    pub fn create(self, path: &str, text: impl Into<String>) -> Result<Self, WorkspaceError> {
+        self.create_bytes(path, text.into().into_bytes())
+    }
+
+    /// Adds a `create` op with raw bytes. Content that is not UTF-8 text gets
+    /// no hunks and is reported as binary.
+    pub fn create_bytes(mut self, path: &str, bytes: Vec<u8>) -> Result<Self, WorkspaceError> {
         let resolved = self.resolve(path)?;
         if resolved.absolute.exists() {
             return Err(WorkspaceError::InvalidParams(format!(
@@ -123,12 +128,10 @@ impl ChangeSetDraft {
             )));
         }
         paths::validate_parent_chain(self.workspace.root(), &resolved.absolute)?;
-        let bytes = text.into_bytes();
-        let hunks = diff_hunks(
-            &resolved.display,
-            "",
-            &normalize_lf(&String::from_utf8_lossy(&bytes)),
-        );
+        let hunks = match utf8_text(&bytes) {
+            Some(text) => diff_hunks(&resolved.display, "", &normalize_lf(text)),
+            None => Vec::new(),
+        };
         let post_hash = sha256_hex(&bytes);
         self.ops.push(ChangeSetOp {
             kind: OpKind::Create,
@@ -216,6 +219,39 @@ impl ChangeSetDraft {
             op.kind = OpKind::Update;
         }
         self.ops.push(op);
+        Ok(self)
+    }
+
+    /// Adds an `update` op that replaces the whole file with `bytes`. Text
+    /// over text behaves like [`Edit::Text`] (the encoding and line endings of
+    /// the target are kept); anything else is written byte for byte, without
+    /// hunks.
+    pub fn replace(
+        mut self,
+        path: &str,
+        base: &VersionToken,
+        bytes: Vec<u8>,
+    ) -> Result<Self, WorkspaceError> {
+        let resolved = self.resolve(path)?;
+        let (old_bytes, version) = read_file_with_version(&resolved.absolute)?;
+        check_base(&resolved.relative, base, &version)?;
+        if let Some(text) = utf8_text(&bytes)
+            && Document::load(&resolved.absolute, &old_bytes).is_ok()
+        {
+            return self.update(path, base, Edit::Text(text.to_string()));
+        }
+        self.ops.push(ChangeSetOp {
+            kind: OpKind::Update,
+            path: resolved.relative,
+            to: None,
+            base: Some(base.clone()),
+            pre_hash: Some(sha256_hex(&old_bytes)),
+            post_hash: Some(sha256_hex(&bytes)),
+            new_bytes: Some(bytes),
+            added: 0,
+            removed: 0,
+            hunks: Vec::new(),
+        });
         Ok(self)
     }
 
@@ -447,6 +483,13 @@ fn same_relative(expected: &Path, patch_path: &str) -> bool {
         || expected
             .trim_start_matches("./")
             .eq_ignore_ascii_case(normalized.trim_start_matches("./"))
+}
+
+/// `bytes` as text when it is UTF-8 without NUL bytes.
+fn utf8_text(bytes: &[u8]) -> Option<&str> {
+    std::str::from_utf8(bytes)
+        .ok()
+        .filter(|text| !text.contains('\0'))
 }
 
 /// Converts CRLF and lone CR to LF.

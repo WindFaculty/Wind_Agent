@@ -5,6 +5,7 @@
 //! the UI and their item rows index. Worktree runs use a temporary workspace and
 //! merge back as one reviewable ChangeSet.
 
+use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Weak};
 use std::time::Duration;
@@ -29,7 +30,7 @@ use windagent_protocol::v3::{
 };
 use windagent_store::{AuditKind, AuditRecord};
 use windagent_workspace::{
-    ChangeSetDraft, Edit, Snapshot, Workspace, WorkspaceError, diff, record_external_changes,
+    ChangeSetDraft, FileChange, Snapshot, Workspace, WorkspaceError, diff, record_external_changes,
     snapshot, snapshot_with,
 };
 
@@ -1440,7 +1441,7 @@ pub(crate) async fn merge_worktree_changes(
             .map_err(|error| error.to_string())?
             .map_err(|error| error.to_string())?
     };
-    let changes = diff(&worktree.before, &after);
+    let changes = drop_untracked_caches(main.display_root(), diff(&worktree.before, &after)).await;
     if changes.is_empty() {
         return Ok(MergedWorktree {
             changeset: None,
@@ -1466,13 +1467,13 @@ pub(crate) async fn merge_worktree_changes(
                         change.path
                     ));
                 }
-                let content = read_utf8(&work_path)?;
+                let content = read_bytes(&work_path)?;
                 draft = draft
-                    .create(&change.path, content)
+                    .create_bytes(&change.path, content)
                     .map_err(|error| error.to_string())?;
             }
             windagent_workspace::FileChangeKind::Updated => {
-                let content = read_utf8(&work_path)?;
+                let content = read_bytes(&work_path)?;
                 let resolved = main_resolve.map_err(|error| error.to_string())?;
                 let read = windagent_workspace::read::read_text(main, &resolved)
                     .map_err(|error| error.to_string())?;
@@ -1491,7 +1492,7 @@ pub(crate) async fn merge_worktree_changes(
                     ));
                 }
                 draft = draft
-                    .update(&change.path, &version, Edit::Text(content))
+                    .replace(&change.path, &version, content)
                     .map_err(|error| error.to_string())?;
             }
             windagent_workspace::FileChangeKind::Deleted => {
@@ -1638,10 +1639,70 @@ async fn revert_changeset(
     Ok(())
 }
 
-fn read_utf8(path: &Path) -> Result<String, String> {
-    let bytes = std::fs::read(path).map_err(|error| format!("{}: {error}", path.display()))?;
-    String::from_utf8(bytes)
-        .map_err(|_| format!("Tệp nhị phân không gộp được tự động: {}", path.display()))
+fn read_bytes(path: &Path) -> Result<Vec<u8>, String> {
+    std::fs::read(path).map_err(|error| format!("{}: {error}", path.display()))
+}
+
+/// Cache directories that interpreters and linters fill while a worker runs.
+/// Build output folders (`dist`, `build`, `target`) are left out on purpose:
+/// they can be the product.
+const CACHE_DIRS: [&str; 4] = ["__pycache__", ".pytest_cache", ".mypy_cache", ".ruff_cache"];
+
+fn is_generated_cache(path: &str) -> bool {
+    let path = path.to_lowercase();
+    path.ends_with(".pyc")
+        || path
+            .rsplit('/')
+            .skip(1)
+            .any(|directory| CACHE_DIRS.contains(&directory))
+}
+
+/// Removes generated caches that git does not track in the main checkout from
+/// a worktree diff, so they never reach the ChangeSet. When git cannot say
+/// what is tracked, every change is kept.
+async fn drop_untracked_caches(root: &Path, mut changes: Vec<FileChange>) -> Vec<FileChange> {
+    if !changes
+        .iter()
+        .any(|change| is_generated_cache(&change.path))
+    {
+        return changes;
+    }
+    let root = root.to_path_buf();
+    let tracked = tokio::task::spawn_blocking(move || tracked_caches(&root))
+        .await
+        .ok()
+        .flatten();
+    if let Some(tracked) = tracked {
+        changes.retain(|change| {
+            !is_generated_cache(&change.path) || tracked.contains(&change.path.to_lowercase())
+        });
+    }
+    changes
+}
+
+/// Lower-cased paths of the cache files in git's index, relative to `root`.
+fn tracked_caches(root: &Path) -> Option<HashSet<String>> {
+    let mut command = std::process::Command::new("git");
+    command
+        .args(["ls-files", "-z", "--", ":(icase,glob)**/*.pyc"])
+        .args(CACHE_DIRS.map(|directory| format!(":(icase,glob)**/{directory}/**")))
+        .current_dir(root);
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        command.creation_flags(0x0800_0000);
+    }
+    let output = command.output().ok()?;
+    if !output.status.success() {
+        return None;
+    }
+    Some(
+        String::from_utf8_lossy(&output.stdout)
+            .split('\0')
+            .filter(|path| !path.is_empty())
+            .map(str::to_lowercase)
+            .collect(),
+    )
 }
 
 #[cfg(test)]
@@ -1894,5 +1955,193 @@ mod tests {
         assert_eq!(files[0].path, "src/a.rs");
         assert!(files[0].text.contains("+new"), "{}", files[0].text);
         assert_eq!(files[1].path, "src/b.rs");
+    }
+}
+
+#[cfg(all(test, windows))]
+mod merge_tests {
+    use super::*;
+    use std::os::windows::process::CommandExt;
+
+    const PNG: &[u8] = b"\x89PNG\r\n\x1a\n\x00\x00\x00\x01binary-one\xff";
+    const PNG_TWO: &[u8] = b"\x89PNG\r\n\x1a\n\x00\x00\x00\x02binary-two\xfe";
+    const PYC: &[u8] = b"\xcb\x0d\x0d\x0a\x00\x00\x00\x00\xe3\x01";
+
+    struct Fixture {
+        _temp: tempfile::TempDir,
+        root: PathBuf,
+        state: Arc<HostState>,
+        main: Arc<Workspace>,
+        worktree: Worktree,
+    }
+
+    fn git(root: &Path, args: &[&str]) {
+        let output = std::process::Command::new("git")
+            .creation_flags(0x0800_0000)
+            .args([
+                "-c",
+                "user.name=Test",
+                "-c",
+                "user.email=test@example.com",
+                "-c",
+                "core.autocrlf=false",
+            ])
+            .args(args)
+            .current_dir(root)
+            .output()
+            .expect("git");
+        assert!(
+            output.status.success(),
+            "git {args:?}: {}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+    }
+
+    fn write(root: &Path, relative: &str, bytes: &[u8]) {
+        let target = root.join(relative);
+        std::fs::create_dir_all(target.parent().expect("parent")).expect("mkdir");
+        std::fs::write(target, bytes).expect("write");
+    }
+
+    async fn fixture(files: &[(&str, &[u8])]) -> Fixture {
+        let temp = tempfile::tempdir().expect("temp");
+        let root = temp.path().join("repo");
+        for (relative, bytes) in files {
+            write(&root, relative, bytes);
+        }
+        git(&root, &["init", "--quiet", "-b", "main"]);
+        git(&root, &["config", "core.autocrlf", "false"]);
+        git(&root, &["add", "-f", "."]);
+        git(&root, &["commit", "--quiet", "-m", "init"]);
+        let paths = crate::memory::HostPaths::from_root(
+            windagent_protocol::Profile::Dev,
+            &temp.path().join("profile"),
+        )
+        .expect("host paths");
+        let state = HostState::new(paths).expect("HostState");
+        let main = state.registry.open(&root).expect("open workspace");
+        let worktree = create_worktree_from_head(
+            &state,
+            &main,
+            &uuid::Uuid::new_v4().to_string(),
+            &CancellationToken::new(),
+        )
+        .await
+        .expect("worktree");
+        Fixture {
+            _temp: temp,
+            root,
+            state,
+            main,
+            worktree,
+        }
+    }
+
+    async fn merge(fixture: &Fixture) -> Result<MergedWorktree, String> {
+        merge_worktree_changes(
+            &fixture.state,
+            &fixture.main,
+            &fixture.worktree,
+            windagent_workspace::ChangeSetMeta::default(),
+        )
+        .await
+    }
+
+    #[tokio::test]
+    async fn merge_keeps_new_binary_files_and_leaves_python_caches_behind() {
+        let fixture = fixture(&[("readme.txt", b"hello\n")]).await;
+        let work = &fixture.worktree.path;
+        write(work, "solution.py", b"print('ok')\n");
+        write(work, "__pycache__/solution.cpython-312.pyc", PYC);
+        write(work, "pkg/__pycache__/mod.cpython-312.pyc", PYC);
+        write(work, "stray.pyc", PYC);
+        write(work, "chart.png", PNG);
+        let merged = merge(&fixture).await.expect("merge");
+        assert_eq!(merged.paths, ["chart.png", "solution.py"]);
+        assert_eq!(std::fs::read(fixture.root.join("chart.png")).unwrap(), PNG);
+        assert!(fixture.root.join("solution.py").exists());
+        assert!(!fixture.root.join("__pycache__").exists());
+        assert!(!fixture.root.join("pkg").exists());
+        assert!(!fixture.root.join("stray.pyc").exists());
+    }
+
+    #[tokio::test]
+    async fn merge_with_only_caches_records_no_changeset() {
+        let fixture = fixture(&[("readme.txt", b"hello\n")]).await;
+        write(&fixture.worktree.path, "__pycache__/a.cpython-312.pyc", PYC);
+        let merged = merge(&fixture).await.expect("merge");
+        assert!(merged.changeset.is_none());
+    }
+
+    #[tokio::test]
+    async fn binary_update_and_delete_merge_and_revert_restores_bytes() {
+        let fixture = fixture(&[
+            ("logo.png", PNG),
+            ("old.bin", PYC),
+            ("readme.txt", b"a\r\n"),
+        ])
+        .await;
+        let work = &fixture.worktree.path;
+        write(work, "logo.png", PNG_TWO);
+        std::fs::remove_file(work.join("old.bin")).unwrap();
+        write(work, "report.docx", PNG);
+        write(work, "readme.txt", b"b\n");
+        let merged = merge(&fixture).await.expect("merge");
+        assert_eq!(
+            merged.paths,
+            ["logo.png", "old.bin", "readme.txt", "report.docx"]
+        );
+        // Tệp văn bản vẫn giữ kiểu xuống dòng của workspace chính.
+        assert_eq!(
+            std::fs::read(fixture.root.join("readme.txt")).unwrap(),
+            b"b\r\n"
+        );
+        assert_eq!(
+            std::fs::read(fixture.root.join("logo.png")).unwrap(),
+            PNG_TWO
+        );
+        assert!(!fixture.root.join("old.bin").exists());
+
+        let id = merged.changeset.expect("changeset").id;
+        revert_changeset(&fixture.state, &fixture.main, &id)
+            .await
+            .expect("revert");
+        assert_eq!(std::fs::read(fixture.root.join("logo.png")).unwrap(), PNG);
+        assert_eq!(std::fs::read(fixture.root.join("old.bin")).unwrap(), PYC);
+        assert!(!fixture.root.join("report.docx").exists());
+        assert_eq!(
+            std::fs::read(fixture.root.join("readme.txt")).unwrap(),
+            b"a\r\n"
+        );
+    }
+
+    #[tokio::test]
+    async fn tracked_cache_files_are_merged_like_any_other_file() {
+        let fixture = fixture(&[("__pycache__/kept.cpython-312.pyc", PYC)]).await;
+        let work = &fixture.worktree.path;
+        write(work, "__pycache__/kept.cpython-312.pyc", PNG);
+        write(work, "__pycache__/fresh.cpython-312.pyc", PYC);
+        let merged = merge(&fixture).await.expect("merge");
+        assert_eq!(merged.paths, ["__pycache__/kept.cpython-312.pyc"]);
+        assert_eq!(
+            std::fs::read(fixture.root.join("__pycache__/kept.cpython-312.pyc")).unwrap(),
+            PNG
+        );
+    }
+
+    #[tokio::test]
+    async fn binary_changed_on_both_sides_is_a_conflict_and_nothing_is_merged() {
+        let fixture = fixture(&[("logo.png", PNG), ("readme.txt", b"a\n")]).await;
+        let work = &fixture.worktree.path;
+        write(work, "logo.png", PNG_TWO);
+        write(work, "solution.py", b"print('ok')\n");
+        write(&fixture.root, "logo.png", PYC);
+        let Err(error) = merge(&fixture).await else {
+            panic!("expected a conflict");
+        };
+        assert!(error.contains("Xung đột: logo.png"), "{error}");
+        assert_eq!(std::fs::read(fixture.root.join("logo.png")).unwrap(), PYC);
+        assert!(!fixture.root.join("solution.py").exists());
+        assert!(work.join("solution.py").exists());
     }
 }
