@@ -3,21 +3,29 @@
   python -I tools/bench/fastworker/test_fastworker.py
 """
 import base64
+import contextlib
+import io
 import json
 import os
 import pickle
 import sys
 import tempfile
+import threading
 import unittest
+import urllib.error
+import urllib.request
 import zlib
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from unittest import mock
 
 HERE = Path(__file__).resolve().parent
 sys.path[:0] = [str(HERE), str(HERE.parent)]
 
+import agent  # noqa: E402
 import fw  # noqa: E402
 import lcb  # noqa: E402
+import proxy  # noqa: E402
 
 
 def pack(tests):
@@ -129,6 +137,111 @@ class IfBench(unittest.TestCase):
         self.assertTrue(ifb.grade(src, case, "Hi there.")["passed"])
         self.assertFalse(ifb.grade(src, case, "Hi, there.")["passed"])
         self.assertFalse(ifb.grade(src, case, "")["passed"])
+
+
+class Upstream(BaseHTTPRequestHandler):
+    """Mock provider: the message text selects the reply."""
+
+    def log_message(self, *args):
+        pass
+
+    def do_POST(self):
+        request = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+        mode = request["messages"][0]["content"]
+        assert self.headers["Authorization"] == "Bearer k"
+        if mode == "429":
+            self.send_response(429)
+            self.send_header("Content-Length", "4")
+            self.end_headers()
+            self.wfile.write(b"slow")
+            return
+        self.send_response(200)
+        self.send_header("Content-Type", "text/event-stream")
+        self.end_headers()
+        chunks = [{"choices": [{"delta": {"content": "x"}}]}]
+        if mode != "cut":
+            chunks.append({"choices": [{"delta": {}, "finish_reason": "stop"}],
+                           "usage": {"prompt_tokens": 140000, "completion_tokens": 7}})
+        for chunk in chunks:
+            self.wfile.write(f"data: {json.dumps(chunk)}\n\n".encode())
+
+
+class AgentArm(unittest.TestCase):
+    def test_proxy_counts_and_classifies(self):
+        server = ThreadingHTTPServer(("127.0.0.1", 0), Upstream)
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        self.addCleanup(server.server_close)
+        self.addCleanup(server.shutdown)
+        upstream = f"http://127.0.0.1:{server.server_address[1]}/api/v1"
+
+        with proxy.Proxy("k", "m", upstream) as p:
+            def post(model, mode):
+                body = json.dumps({"model": model, "messages": [{"role": "user", "content": mode}]}).encode()
+                try:
+                    with urllib.request.urlopen(p.url + "/chat/completions", body, timeout=20) as r:
+                        return r.status, r.read()
+                except urllib.error.HTTPError as e:
+                    return e.code, e.read()
+
+            self.assertEqual(post("paid/model", "ok")[0], 400)
+            self.assertEqual(p.calls, [])  # a refused model never reaches the provider
+            self.assertIn(b"[", post("m", "ok")[1] + b"[")
+            self.assertEqual(post("m", "cut")[0], 200)
+            self.assertEqual(post("m", "429")[0], 429)
+        ok, cut, limited = p.calls
+        self.assertEqual([proxy.is_infra(c) for c in p.calls], [False, True, True])
+        self.assertEqual(agent.usage_of(p.calls), ({"prompt_tokens": 140000, "completion_tokens": 7}, 140007))
+
+        done = {"turn": {"state": "completed"}}
+        failed = {"turn": {"state": "failed"}}
+        self.assertEqual(agent.classify(done, [limited, ok]), "done")  # the host retried successfully
+        self.assertEqual(agent.classify(failed, [ok, limited]), "infra")
+        self.assertEqual(agent.classify(failed, [ok]), "done")  # the model's own failure
+        self.assertEqual(agent.classify(None, [ok]), "infra")
+        self.assertEqual(agent.classify(done, []), "infra")
+
+    def test_workspace_holds_only_public_material(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            ws = Path(tmp) / "ws"
+            prompt = agent.make_workspace(ws, "lcb", row())
+            self.assertEqual(sorted(f.name for f in ws.iterdir()), ["PROBLEM.md", "examples.json"])
+            text = prompt + "".join(f.read_text(encoding="utf-8") for f in ws.iterdir())
+            self.assertNotIn("10 20", text)  # the hidden test
+            for word in ("LiveCodeBench", "IFBench", "benchmark"):
+                self.assertNotIn(word.lower(), text.lower())
+            empty = Path(tmp) / "if"
+            self.assertEqual(agent.make_workspace(empty, "ifb", {"prompt": "Say hi."}), "Say hi.")
+            self.assertEqual(list(empty.iterdir()), [])
+
+    def test_child_environment_has_no_secrets(self):
+        secrets = {"MY_API_KEY": "1", "gh_token": "2", "ClientSecret": "3", "DB_PASSWORD": "4",
+                   "AWS_CREDENTIAL_FILE": "5", "FW_HOME": "6", "WINDAGENT_TEMPERATURE": "7"}
+        with mock.patch.dict(os.environ, {**secrets, "HARMLESS": "ok"}):
+            env = agent.child_env({"FWB_BASE": "u"})
+        self.assertFalse({k.upper() for k in secrets} & {k.upper() for k in env})
+        self.assertEqual((env["HARMLESS"], env["FWB_BASE"]), ("ok", "u"))
+
+    def test_tainted_runs_withhold_the_score_until_accepted(self):
+        data = {"t1": ({"tainted": ["ifbench-src"]}, {"passed": True, "reason": "ok"}),
+                "t2": ({"tainted": []}, {"passed": True, "reason": "ok"})}
+
+        def printed(accepted):
+            out = io.StringIO()
+            with contextlib.redirect_stdout(out):
+                fw.summary("v1", data, 2, "lcb", accepted)
+            return out.getvalue()
+
+        self.assertIn("score: withheld", printed(set()))
+        self.assertNotIn("score: 1.0000", printed(set()))
+        self.assertIn("score: 1.0000", printed({"t1"}))
+        self.assertIn("accepted after review: t1", printed({"t1"}))
+
+    def test_branch_configuration_is_pinned(self):
+        with tempfile.TemporaryDirectory() as tmp, mock.patch.dict(os.environ, {"FW_HOME": tmp}):
+            agent.pin_config("v1", {"data": "dev", "digest": "a"})
+            agent.pin_config("v1", {"data": "dev", "digest": "a"})
+            with self.assertRaises(SystemExit):
+                agent.pin_config("v1", {"data": "dev", "digest": "b"})
 
 
 if __name__ == "__main__":

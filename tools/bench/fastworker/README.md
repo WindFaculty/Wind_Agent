@@ -27,10 +27,29 @@ The run stops when fewer than 20 free requests are left today. Temperature is no
 WindAgent session without `WINDAGENT_TEMPERATURE` sends none either), `max_tokens` is 32768, a
 call is cut after 15 minutes of silence or 45 minutes in total.
 
-## Result file for the WindAgent arm
+## WindAgent arm
 
-`status`, `id`, `set`, `answer` (IFBench) or `code` (LiveCodeBench, content of `solution.py`),
-`calls`, `usage.prompt_tokens`, `usage.completion_tokens`, `finish_reason`.
+```powershell
+$env:CARGO_BUILD_JOBS = "6"
+cargo test -p windagent-runtime-host --test bench_fastworker        # mock model; also builds the runner
+& $py -I -u tools/bench/fastworker/fw.py agent --branch windagent-v1 --binary <bench_fastworker-*.exe>
+& $py -I tools/bench/fastworker/fw.py grade --branch windagent-v1 --data dev --parallel 2
+```
+
+- One branch name per configuration. `runs/<branch>/config-<data>.json` pins the binary digest,
+  commit, `crates/` diff and limits; a different configuration is refused, so cached grades are
+  never reused across configurations.
+- `--data dev` (default for `agent`) or `test`. Dev sets are named `<set>-dev` and live in
+  `data/dev/<set>-dev.jsonl`; `devset.py` builds the LiveCodeBench one from `test5.jsonl`.
+- The host only talks to `proxy.py` on loopback, which holds the key, refuses any other model and
+  counts every call (`calls`, the number charged against the daily quota). A failed turn whose
+  last call was a 429/5xx/lost connection is `infra`; a failed or timed-out turn otherwise is a
+  model result.
+- Only `delete` and `bash_job_only` permission requests are allowed; web tools are off, commands get
+  a dead HTTP proxy and an environment without secret-named variables. This is not an OS sandbox:
+  `tainted` lists runs whose session log mentions benchmark files. `report` withholds the score and
+  the paired comparison until each of them is read and listed with `--accept-tainted <id...>`.
+- `runs/<branch>/<set>/<id>.out/` keeps the session logs and runner output.
 
 ## Grading
 
