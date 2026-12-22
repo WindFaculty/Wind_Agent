@@ -14,7 +14,12 @@ function keepable(previous: GraphLayout | undefined, files: LayoutInput[]): Grap
 /** Survives closing the tab, so cards stay where the user saw them. */
 const cache = new Map<string, GraphLayout>();
 
-export function useLayout(key: string | undefined, files: LayoutInput[] | undefined): GraphLayout | undefined {
+export function useLayout(
+  key: string | undefined,
+  files: LayoutInput[] | undefined,
+  /** Read once per fresh layout, so resizing the window never reshuffles. */
+  aspect?: () => number | undefined,
+): GraphLayout | undefined {
   const [result, setResult] = useState<{ key?: string; layout: GraphLayout }>();
   const workerRef = useRef<Worker | undefined>(undefined);
   const ticket = useRef(0);
@@ -32,12 +37,13 @@ export function useLayout(key: string | undefined, files: LayoutInput[] | undefi
     const id = ++ticket.current;
     const slim = files.map(({ path, boundary }) => ({ path, boundary }));
     const previous = keepable(cache.get(key ?? ""), slim);
+    const shape = previous ? undefined : aspect?.();
     const done = (layout: GraphLayout): void => {
       cache.set(key ?? "", layout);
       setResult({ key, layout });
     };
     if (typeof Worker === "undefined") {
-      done(previous ? updateLayout(previous, slim) : layoutGraph(slim));
+      done(previous ? updateLayout(previous, slim) : layoutGraph(slim, shape));
       return;
     }
     workerRef.current ??= new Worker(new URL("./layout.worker.ts", import.meta.url), { type: "module" });
@@ -45,8 +51,8 @@ export function useLayout(key: string | undefined, files: LayoutInput[] | undefi
     worker.onmessage = (event: MessageEvent<{ id: number; layout: GraphLayout }>) => {
       if (event.data.id === ticket.current) done(event.data.layout);
     };
-    worker.onerror = () => done(previous ? updateLayout(previous, slim) : layoutGraph(slim));
-    worker.postMessage({ id, files: slim, previous });
+    worker.onerror = () => done(previous ? updateLayout(previous, slim) : layoutGraph(slim, shape));
+    worker.postMessage({ id, files: slim, previous, aspect: shape });
   }, [key, files]);
 
   return result && result.key === key ? result.layout : undefined;

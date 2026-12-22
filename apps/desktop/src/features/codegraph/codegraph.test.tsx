@@ -4,7 +4,7 @@ import type { CodegraphImpactResult, CodegraphMapResult, GraphFile } from "../..
 import { vi } from "../../i18n/vi";
 import { createCodegraphMock } from "../../ipc/mock/codegraph";
 import { BOUNDARIES, EDGE_KINDS, fileSelection, type GraphFilters } from "../../state/codegraphStore";
-import { drawScene, THEME_TOKENS, type Theme } from "./draw";
+import { arrowCurve, drawScene, THEME_TOKENS, type Theme } from "./draw";
 import { FlowMode } from "./FlowMode";
 import { groupImpact, ImpactMode } from "./ImpactMode";
 import { layoutGraph, updateLayout, type Box, type GraphLayout, type LayoutInput } from "./layout";
@@ -13,7 +13,11 @@ import { CodeGraphSettingsView } from "./CodeGraphSettingsPanel";
 import { formatDuration, RuntimeMode, waterfall } from "./RuntimeMode";
 import {
   buildScene,
+  closedFrames,
+  COLLAPSE_PX,
   fitCamera,
+  partsOf,
+  SELECTED_EDGES,
   frameAt,
   hitTest,
   indexBoxes,
@@ -126,7 +130,7 @@ test("the overview keeps only the heaviest edges until a folder is focused", () 
   const overview = visibleEdges(scene, undefined);
   expect(overview).toHaveLength(OVERVIEW_EDGES);
   expect(overview.every((item) => !item.lit)).toBe(true);
-  expect(scene.hiddenEdges).toBe(scene.edges.length - OVERVIEW_EDGES);
+  expect(scene.hiddenEdges).toBe(scene.overview.length - OVERVIEW_EDGES);
   const card = layout.files[5]!;
   const frame = frameAt(scene, card.x + 2, card.y + 2)!;
   expect(frame).toBe(card.frame);
@@ -142,6 +146,79 @@ test("a selection shows only its own edges and can be framed", () => {
   expect(visibleEdges(scene, undefined).every((item) => item.edge.highlight)).toBe(true);
   const box = neighborhood(scene)!;
   for (const file of [layout.files[0]!, layout.files[2]!]) expect(inside(file, box)).toBe(true);
+});
+
+const onBorder = ([x, y]: [number, number], box: Box) =>
+  Math.min(Math.abs(x - box.x), Math.abs(x - box.x - box.w), Math.abs(y - box.y), Math.abs(y - box.y - box.h)) < 0.01 &&
+  x >= box.x - 0.01 && x <= box.x + box.w + 0.01 && y >= box.y - 0.01 && y <= box.y + box.h + 0.01;
+
+test("a closed folder is small on screen and says what it holds", () => {
+  const layout = layoutGraph(map.files);
+  const zoom = 0.2;
+  const closed = closedFrames(layout, zoom);
+  const scene = buildScene(layout, map, filters, zoom);
+  layout.frames.forEach((frame, index) => {
+    if (closed[index] === index) expect(frame.w * zoom).toBeLessThan(COLLAPSE_PX);
+    expect(scene.contents[index]!.length).toBeGreaterThan(0);
+  });
+});
+
+test("arrows start and end on the box borders and point into the target", () => {
+  const big = { x: 0, y: 0, w: 1000, h: 1200 };
+  const small = { x: 1010, y: 500, w: 80, h: 60 };
+  for (const [from, to] of [[big, small], [small, big], [big, { x: 100, y: 200, w: 200, h: 100 }], [{ x: 100, y: 200, w: 200, h: 100 }, big]] as const) {
+    const [start, middle, end] = arrowCurve(from, to, 120)!;
+    expect(onBorder(start, from)).toBe(true);
+    expect(onBorder(end, to)).toBe(true);
+    // The last leg heads from outside the border into the target, or into the wall of an enclosing one.
+    const ahead = { x: end[0] + (end[0] - middle[0]) * 0.001, y: end[1] + (end[1] - middle[1]) * 0.001, w: 0, h: 0 };
+    expect(inside(ahead, to)).toBe(!inside(from, to));
+  }
+  expect(arrowCurve({ x: 0, y: 0, w: 100, h: 100 }, { x: 50, y: 50, w: 100, h: 100 }, 10)).toBeUndefined();
+});
+
+test("the folders of the selected file stay open at any zoom", () => {
+  const layout = layoutGraph(map.files);
+  const file = layout.files[5]!;
+  const scene = buildScene(layout, map, filters, 0.01, file.path);
+  expect(scene.closedBy[file.frame]).toBe(-1);
+});
+
+const hub: CodegraphMapResult = {
+  ...small,
+  files: ["core/hub.rs", ...Array.from({ length: 60 }, (_, index) => `users/u${index}.rs`)].map(
+    (path): GraphFile => ({ path, language: "rust", boundary: "backend", lines: 1, symbols: 1, partial: false }),
+  ),
+  links: Array.from({ length: 60 }, (_, index) => ({ from: index + 1, to: 0, kind: "call" as const, resolved: index + 1, ambiguous: 0 })),
+};
+
+test("a hub draws its heaviest connections and groups the rest by folder", () => {
+  const layout = layoutGraph(hub.files);
+  const scene = buildScene(layout, hub, filters, 1, "core/hub.rs");
+  const own = scene.edges.filter((edge) => edge.highlight);
+  expect([scene.selectedShown, scene.selectedTotal]).toEqual([SELECTED_EDGES, 60]);
+  expect(own).toHaveLength(SELECTED_EDGES + 1);
+  const grouped = own.at(-1)!;
+  expect(layout.frames[Number(grouped.from.slice(1))]!.path).toBe("users");
+  expect(own.reduce((sum, edge) => sum + edge.count, 0)).toBe((60 * 61) / 2);
+});
+
+test("the overview links the main parts, splitting one that holds most files", () => {
+  const paths = [
+    ...["a", "b", "c"].flatMap((crate) => [0, 1, 2].map((n) => `crates/${crate}/f${n}.rs`)),
+    "tools/t.ts",
+    "apps/x.ts",
+  ];
+  const layout = layoutGraph(input(paths));
+  const parts = [...new Set(partsOf(layout))].filter((index) => index >= 0).map((index) => layout.frames[index]!.path);
+  expect(parts.sort()).toEqual(["apps", "crates/a", "crates/b", "crates/c", "tools"]);
+});
+
+test("a layout follows the shape of the canvas", () => {
+  const files = input(Array.from({ length: 200 }, (_, index) => `d${index % 20}/f${index}.rs`));
+  const tall = layoutGraph(files, 0.6).frames[0]!;
+  const wide = layoutGraph(files, 2.4).frames[0]!;
+  expect(tall.w / tall.h).toBeLessThan(wide.w / wide.h);
 });
 
 test("imports are listed apart from calls, each with its own count", () => {

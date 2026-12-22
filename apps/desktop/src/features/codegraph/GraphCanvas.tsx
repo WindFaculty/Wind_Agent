@@ -7,8 +7,10 @@ import { drawScene, POPUP_ROW, popupOf, THEME_TOKENS, type Theme } from "./draw"
 import type { GraphLayout } from "./layout";
 import {
   buildScene,
+  CARD_TEXT_ZOOM,
   closedFrames,
   fitCamera,
+  foldKey,
   frameAt,
   hitTest,
   indexBoxes,
@@ -58,10 +60,10 @@ export function GraphCanvas({ viewKey = "", layout, map, filters, selection, sym
 
   const zoom = camera?.k ?? 1;
   // Folding depends on which frames are closed, not on the exact zoom.
-  const closedKey = useMemo(() => closedFrames(layout, zoom).join(), [layout, zoom]);
+  const folded = useMemo(() => foldKey(layout, zoom, selection?.file), [layout, zoom, selection?.file]);
   const scene = useMemo(
     () => buildScene(layout, map, filters, zoom, selection?.file),
-    [layout, map, filters, closedKey, selection?.file],
+    [layout, map, filters, folded, selection?.file],
   );
   const spatial = useMemo(() => indexBoxes(layout.files), [layout]);
 
@@ -102,7 +104,8 @@ export function GraphCanvas({ viewKey = "", layout, map, filters, selection, sym
       const x = (file.x - current.x) * current.k;
       const y = (file.y - current.y) * current.k;
       const inside = x >= 0 && y >= 0 && x + file.w * current.k <= size.width && y + file.h * current.k <= size.height;
-      if (inside && !(closedFrames(layout, current.k)[file.frame]! >= 0)) return current;
+      const open = closedFrames(layout, current.k)[file.frame]! < 0;
+      if (inside && open && current.k >= CARD_TEXT_ZOOM) return current;
       const k = Math.max(current.k, 0.8);
       return { k, x: file.x + file.w / 2 - size.width / 2 / k, y: file.y + file.h / 2 - size.height / 2 / k };
     });
@@ -267,6 +270,8 @@ export function GraphCanvas({ viewKey = "", layout, map, filters, selection, sym
         <span className="muted">
           {focusFrame !== undefined && layout.frames[focusFrame]
             ? vi.codegraph.focusedFrame(layout.frames[focusFrame]!.path)
+            : selection && scene.selectedTotal > scene.selectedShown
+              ? vi.codegraph.selectedEdges(scene.selectedShown, scene.selectedTotal)
             : !selection && scene.hiddenEdges > 0
               ? vi.codegraph.hiddenEdges(scene.hiddenEdges)
               : vi.codegraph.canvasHint}

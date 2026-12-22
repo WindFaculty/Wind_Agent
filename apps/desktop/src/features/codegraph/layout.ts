@@ -85,39 +85,56 @@ interface Sized {
   at: { x: number; y: number };
 }
 
-function measure(folder: Folder): Sized {
+function measure(folder: Folder, aspect: number): Sized {
   const children: Sized[] = [
-    ...[...folder.folders.keys()].sort().map((name) => measure(compact(folder.folders.get(name) as Folder))),
+    // Tallest folders first, so a shelf is not stretched by one late tall box.
+    ...[...folder.folders.keys()]
+      .sort()
+      .map((name) => measure(compact(folder.folders.get(name) as Folder), aspect))
+      .sort((a, b) => b.h - a.h),
     ...[...folder.files]
       .sort((a, b) => a.path.localeCompare(b.path))
       .map((file) => ({ w: CARD_W, h: CARD_H, path: file.path, file, at: { x: 0, y: 0 } })),
   ];
   const area = children.reduce((sum, child) => sum + (child.w + GAP) * (child.h + GAP), 0);
   const widest = children.reduce((max, child) => Math.max(max, child.w), CARD_W);
-  const limit = Math.max(widest, Math.sqrt(area * 1.6));
+  // Of a few shelf widths keep the one that stays largest when fitted to the canvas.
+  let best: Shelves | undefined;
+  for (const stretch of [0.7, 0.85, 1, 1.2, 1.45]) {
+    const next = shelve(children, Math.max(widest, Math.sqrt(area * aspect) * stretch));
+    if (!best || Math.max(next.w / aspect, next.h) < Math.max(best.w / aspect, best.h)) best = next;
+  }
+  const chosen = best as Shelves;
+  children.forEach((child, index) => (child.at = chosen.at[index] as { x: number; y: number }));
+  return { path: folder.path, folder: children, w: chosen.w, h: chosen.h, at: { x: 0, y: 0 } };
+}
+
+interface Shelves {
+  w: number;
+  h: number;
+  at: { x: number; y: number }[];
+}
+
+/** Rows of boxes no wider than `limit`, inside the frame's padding and header. */
+function shelve(children: readonly Sized[], limit: number): Shelves {
   let x = 0;
   let y = 0;
   let row = 0;
   let width = CARD_W;
-  for (const child of children) {
+  const at = children.map((child) => {
     if (x > 0 && x + child.w > limit) {
       x = 0;
       y += row + GAP;
       row = 0;
     }
-    child.at = { x: PAD + x, y: HEADER + PAD + y };
+    const spot = { x: PAD + x, y: HEADER + PAD + y };
     x += child.w;
     width = Math.max(width, x);
     x += GAP;
     row = Math.max(row, child.h);
-  }
-  return {
-    path: folder.path,
-    folder: children,
-    w: width + PAD * 2,
-    h: HEADER + PAD * 2 + y + row,
-    at: { x: 0, y: 0 },
-  };
+    return spot;
+  });
+  return { w: width + PAD * 2, h: HEADER + PAD * 2 + y + row, at };
 }
 
 function frameLabel(path: string, parentPath: string): string {
@@ -153,9 +170,10 @@ function emit(out: GraphLayout, node: Sized, parent: number, x: number, y: numbe
   for (const child of node.folder ?? []) emit(out, child, index, x + child.at.x, y + child.at.y);
 }
 
-export function layoutGraph(files: readonly LayoutInput[]): GraphLayout {
+/** `aspect` is the canvas width over height at the first layout. */
+export function layoutGraph(files: readonly LayoutInput[], aspect = 1.6): GraphLayout {
   const out: GraphLayout = { frames: [], files: [] };
-  emit(out, measure(folderTree(files)), -1, 0, 0);
+  emit(out, measure(folderTree(files), aspect), -1, 0, 0);
   return out;
 }
 

@@ -4,6 +4,7 @@ export interface LayoutRequest {
   id: number;
   files: LayoutInput[];
   previous?: GraphLayout;
+  aspect?: number;
 }
 
 const scope = self as unknown as {
@@ -12,6 +13,6 @@ const scope = self as unknown as {
 };
 
 scope.onmessage = (event) => {
-  const { id, files, previous } = event.data;
-  scope.postMessage({ id, layout: previous ? updateLayout(previous, files) : layoutGraph(files) });
+  const { id, files, previous, aspect } = event.data;
+  scope.postMessage({ id, layout: previous ? updateLayout(previous, files) : layoutGraph(files, aspect) });
 };

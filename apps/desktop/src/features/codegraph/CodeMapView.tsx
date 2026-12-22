@@ -1,5 +1,5 @@
 import "../../styles/codegraph.css";
-import { useCallback, useEffect } from "react";
+import { useCallback, useEffect, useRef } from "react";
 import { vi } from "../../i18n/vi";
 import { activeHost } from "../../state/runtime";
 import { selectionOf, useCodegraphStore, type GraphSelection } from "../../state/codegraphStore";
@@ -18,7 +18,16 @@ export function CodeMapView({ workspaceId }: { workspaceId: string }) {
   const changed = useWorkspaceStore((store) => store.lastCodegraph);
   const changeToken = changed?.workspaceId === workspaceId ? changed.token : 0;
   const ready = state.workspaceId === workspaceId;
-  const layout = useLayout(workspaceId, ready ? state.map.data?.files : undefined);
+  const mainRef = useRef<HTMLDivElement>(null);
+  const showList = state.panels.list;
+  const canvasShape = useCallback(() => {
+    const main = mainRef.current;
+    // The file list and the bar under the canvas are not part of it.
+    const width = (main?.clientWidth ?? 0) - (showList ? 220 : 0);
+    const height = (main?.clientHeight ?? 0) - 30;
+    return width > 0 && height > 0 ? Math.min(3, Math.max(0.4, width / height)) : undefined;
+  }, [showList]);
+  const layout = useLayout(workspaceId, ready ? state.map.data?.files : undefined, canvasShape);
 
   useEffect(() => {
     useCodegraphStore.getState().open(workspaceId);
@@ -72,7 +81,7 @@ export function CodeMapView({ workspaceId }: { workspaceId: string }) {
         onRetry={() => void state.refresh(activeHost())}
       />
       <div className={state.panels.detail ? "cg-body" : "cg-body cg-no-detail"}>
-        <div className="cg-main">
+        <div ref={mainRef} className="cg-main">
           {state.mode === "map" ? (
             <MapMode
               viewKey={workspaceId}

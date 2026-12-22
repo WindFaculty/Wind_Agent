@@ -11,7 +11,16 @@ export interface Camera {
 }
 
 /** A frame narrower than this on screen is drawn closed. */
-export const COLLAPSE_PX = 260;
+export const COLLAPSE_PX = 90;
+/** While a part is narrower than this on screen, the overview links whole parts. */
+export const PART_PX = 520;
+/** A folder holding more than this share of all files is shown as its subfolders. */
+const PART_SHARE = 0.4;
+/** Own edges of the selected file drawn one by one; the rest are grouped by folder. */
+export const SELECTED_EDGES = 24;
+export const GROUPED_EDGES = 12;
+/** Names listed inside a closed frame. */
+const LISTED = 12;
 export const CARD_TEXT_ZOOM = 0.45;
 /** Heaviest folder-pair edges drawn while nothing is focused or selected. */
 export const OVERVIEW_EDGES = 24;
@@ -38,6 +47,13 @@ export interface Scene {
   closedBy: Int32Array;
   /** Folder-pair edges, heaviest first, then the selected file's own edges. */
   edges: SceneEdge[];
+  /** Edges between the main parts of the repository, heaviest first. */
+  overview: SceneEdge[];
+  /** Per frame: names of what a closed frame holds. */
+  contents: string[][];
+  /** The selected file's connections: drawn one by one, and all of them. */
+  selectedShown: number;
+  selectedTotal: number;
   /** Folder-pair edges left out of the overview. */
   hiddenEdges: number;
   /** Per frame: files of each boundary below it. */
@@ -45,14 +61,49 @@ export interface Scene {
   selectedFile: number;
 }
 
-export function closedFrames(layout: GraphLayout, zoom: number): Int32Array {
+/** The frames around `keep` stay open at any zoom. */
+export function closedFrames(layout: GraphLayout, zoom: number, keep = -1): Int32Array {
+  const open = new Set<number>();
+  for (let at = keep; at >= 0; at = layout.frames[at]!.parent) open.add(at);
   const closedBy = new Int32Array(layout.frames.length).fill(-1);
   layout.frames.forEach((frame, index) => {
     if (frame.parent < 0) return;
     const above = closedBy[frame.parent] as number;
-    closedBy[index] = above >= 0 ? above : frame.w * zoom < COLLAPSE_PX ? index : -1;
+    closedBy[index] = above >= 0 ? above : !open.has(index) && frame.w * zoom < COLLAPSE_PX ? index : -1;
   });
   return closedBy;
+}
+
+/** Per frame: the main part of the repository it belongs to, or -1 above them. */
+export function partsOf(layout: GraphLayout): Int32Array {
+  const size = Array.from({ length: layout.frames.length }, () => 0);
+  for (const file of layout.files) {
+    for (let at = file.frame; at >= 0; at = layout.frames[at]!.parent) size[at]! += 1;
+  }
+  const below = layout.frames.map((): number[] => []);
+  layout.frames.forEach((frame, index) => below[frame.parent]?.push(index));
+  const parts = [...(below[0] ?? [])];
+  for (let at = 0; at < parts.length; at += 1) {
+    const index = parts[at]!;
+    if (size[index]! > PART_SHARE * layout.files.length && below[index]!.length > 0) {
+      parts.splice(at, 1, ...below[index]!);
+      at -= 1;
+    }
+  }
+  const chosen = new Set(parts);
+  const of = new Int32Array(layout.frames.length).fill(-1);
+  layout.frames.forEach((frame, index) => {
+    // A split folder keeps its own files under its own name.
+    of[index] = chosen.has(index) ? index : (of[frame.parent] ?? -1);
+  });
+  return of;
+}
+
+/** Changes exactly when the set of drawn frames or the grouping of edges does. */
+export function foldKey(layout: GraphLayout, zoom: number, selectedPath?: string): string {
+  const keep = layout.files.find((file) => file.path === selectedPath)?.frame ?? -1;
+  const coarse = [...new Set(partsOf(layout))].filter((part) => part >= 0 && layout.frames[part]!.w * zoom < PART_PX);
+  return `${closedFrames(layout, zoom, keep).join()};${coarse.join()}`;
 }
 
 export function boxOf(layout: GraphLayout, key: NodeKey): Box {
@@ -71,14 +122,26 @@ export function buildScene(
   zoom: number,
   selectedPath?: string,
 ): Scene {
-  const closedBy = closedFrames(layout, zoom);
   const indexOfPath = new Map(layout.files.map((file, index) => [file.path, index]));
   const local = map.files.map((file) => indexOfPath.get(file.path) ?? -1);
   const kinds = new Set<GraphEdgeKind>(filters.kinds);
   const boundaries = new Set(filters.boundaries);
   const selectedFile = selectedPath === undefined ? -1 : (indexOfPath.get(selectedPath) ?? -1);
+  const selectedFrame = layout.files[selectedFile]?.frame ?? -1;
+  const closedBy = closedFrames(layout, zoom, selectedFrame);
+  const partOf = partsOf(layout);
   const base = new Map<string, SceneEdge>();
+  const overview = new Map<string, SceneEdge>();
   const picked = new Map<string, SceneEdge>();
+  /** Per picked edge: the file at its other end. */
+  const otherEnd = new Map<string, number>();
+
+  const partNode = (file: number): NodeKey => {
+    const part = partOf[(layout.files[file] as { frame: number }).frame] as number;
+    if (part < 0 || layout.frames[part]!.w * zoom >= PART_PX) return groupOf(file);
+    const closed = closedBy[part] as number;
+    return `d${closed >= 0 ? closed : part}`;
+  };
 
   const groupOf = (file: number): NodeKey => {
     const frame = (layout.files[file] as { frame: number }).frame;
@@ -110,24 +173,57 @@ export function buildScene(
     if (count === 0) continue;
     const ambiguous = link.resolved === 0;
     if (from === selectedFile || to === selectedFile) {
-      add(
-        picked,
-        { from: shown(from), to: shown(to), count, ambiguous, highlight: from === selectedFile ? "out" : "in" },
-        link.resolved,
-      );
+      const edge: SceneEdge = { from: shown(from), to: shown(to), count, ambiguous, highlight: from === selectedFile ? "out" : "in" };
+      otherEnd.set(`${edge.from}>${edge.to}`, from === selectedFile ? to : from);
+      add(picked, edge, link.resolved);
     } else {
       add(base, { from: groupOf(from), to: groupOf(to), count, ambiguous }, link.resolved);
+      add(overview, { from: partNode(from), to: partNode(to), count, ambiguous }, link.resolved);
     }
   }
-  const folded = [...base.values()].sort((a, b) => b.count - a.count);
+  const heaviest = (edges: Iterable<SceneEdge>): SceneEdge[] => [...edges].sort((a, b) => b.count - a.count);
+  const folded = heaviest(base.values());
+  const parts = heaviest(overview.values());
+
+  // The outermost folder of `file` that does not also hold the selection.
+  const around = new Set<number>();
+  for (let at = selectedFrame; at >= 0; at = layout.frames[at]!.parent) around.add(at);
+  const folderOf = (file: number): NodeKey | undefined => {
+    let found: number | undefined;
+    for (let at = layout.files[file]!.frame; at >= 0 && !around.has(at); at = layout.frames[at]!.parent) found = at;
+    return found === undefined ? undefined : `d${found}`;
+  };
+  const own = heaviest(picked.values());
+  const rest = new Map<string, SceneEdge>();
+  for (const edge of own.slice(SELECTED_EDGES)) {
+    const folder = folderOf(otherEnd.get(`${edge.from}>${edge.to}`)!);
+    if (!folder) continue;
+    const moved = edge.highlight === "out" ? { ...edge, to: folder } : { ...edge, from: folder };
+    add(rest, moved, edge.ambiguous ? 0 : 1);
+  }
+  const drawn = own.slice(0, SELECTED_EDGES);
   return {
     layout,
     closedBy,
-    edges: [...folded, ...picked.values()],
-    hiddenEdges: Math.max(0, folded.length - OVERVIEW_EDGES),
+    edges: [...folded, ...drawn, ...heaviest(rest.values()).slice(0, GROUPED_EDGES)],
+    overview: parts,
+    contents: contentsOf(layout),
+    selectedShown: drawn.length,
+    selectedTotal: own.length,
+    hiddenEdges: Math.max(0, parts.length - OVERVIEW_EDGES),
     boundaryCounts: countBoundaries(layout),
     selectedFile,
   };
+}
+
+function contentsOf(layout: GraphLayout): string[][] {
+  const contents = layout.frames.map((): string[] => []);
+  layout.frames.forEach((frame) => contents[frame.parent]?.push(`${frame.label}/`));
+  for (const file of layout.files) {
+    const into = contents[file.frame]!;
+    if (into.length < LISTED) into.push(file.label);
+  }
+  return contents;
 }
 
 function countBoundaries(layout: GraphLayout): Scene["boundaryCounts"] {
@@ -163,7 +259,7 @@ export function visibleEdges(scene: Scene, focus: number | undefined): { edge: S
   if (scene.selectedFile >= 0) {
     return scene.edges.filter((edge) => edge.highlight).map((edge) => ({ edge, lit: true }));
   }
-  return scene.edges.slice(0, OVERVIEW_EDGES).map((edge) => ({ edge, lit: false }));
+  return scene.overview.slice(0, OVERVIEW_EDGES).map((edge) => ({ edge, lit: false }));
 }
 
 /** Deepest visible frame under a world point, the root excluded. */

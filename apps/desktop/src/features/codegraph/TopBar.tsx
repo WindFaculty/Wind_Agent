@@ -126,8 +126,7 @@ export function TopBar({
       <div className="cg-status" role="status">
         {info ? (
           <>
-            <span>{t.states[info.state]}</span>
-            <span>{t.snapshot(info.snapshot)}</span>
+            <span title={t.snapshot(info.snapshot)}>{t.states[info.state]}</span>
             <span>{t.semantic[info.semantic]}</span>
             {info.semantic === "idle" || info.semantic === "stale" || info.semantic === "failed" || info.semantic === "ready" ? (
               <>

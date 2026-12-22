@@ -79,28 +79,74 @@ function clip(text: string, chars: number): string {
   return text.length > chars ? `${text.slice(0, Math.max(1, chars - 1))}…` : text;
 }
 
-/** Where the segment from a box centre towards a point leaves the box. */
-function borderPoint(box: Box, towardX: number, towardY: number): [number, number] {
-  const x = box.x + box.w / 2;
-  const y = box.y + box.h / 2;
-  const dx = towardX - x;
-  const dy = towardY - y;
-  const t = Math.min(box.w / 2 / Math.abs(dx || 1e-6), box.h / 2 / Math.abs(dy || 1e-6), 1);
-  return [x + dx * t, y + dy * t];
+type Point = [number, number];
+export type Curve = [Point, Point, Point];
+
+const holds = (box: Box, [x, y]: Point): boolean => x > box.x && x < box.x + box.w && y > box.y && y < box.y + box.h;
+
+const covers = (outer: Box, inner: Box): boolean =>
+  inner.x >= outer.x && inner.y >= outer.y && inner.x + inner.w <= outer.x + outer.w && inner.y + inner.h <= outer.y + outer.h;
+
+const lerp = (a: Point, b: Point, t: number): Point => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t];
+
+/** The piece of a quadratic curve between two parameters. */
+function piece([p0, p1, p2]: Curve, t0: number, t1: number): Curve {
+  const blend = (u: number, v: number): Point => lerp(lerp(p0, p1, u), lerp(p1, p2, u), v);
+  return [blend(t0, t0), blend(t0, t1), blend(t1, t1)];
+}
+
+/** Where the curve crosses the border of `box`, between a parameter inside and one outside. */
+function crossing(curve: Curve, box: Box, inside: number, outside: number): number {
+  let near = inside;
+  let far = outside;
+  for (let step = 0; step < 24; step += 1) {
+    const middle = (near + far) / 2;
+    if (holds(box, piece(curve, middle, middle)[0])) near = middle;
+    else far = middle;
+  }
+  return far;
+}
+
+/** From a folder's own wall to something inside it. */
+function fromWall(outer: Box, inner: Box): Curve {
+  const x = inner.x + inner.w / 2;
+  const y = inner.y + inner.h / 2;
+  const walls: [number, Point, Point][] = [
+    [inner.x - outer.x, [outer.x, y], [inner.x, y]],
+    [outer.x + outer.w - inner.x - inner.w, [outer.x + outer.w, y], [inner.x + inner.w, y]],
+    [outer.y + outer.h - inner.y - inner.h, [x, outer.y + outer.h], [x, inner.y + inner.h]],
+    [inner.y - outer.y, [x, outer.y], [x, inner.y]],
+  ];
+  const [, start, end] = walls.reduce((best, wall) => (wall[0] < best[0] ? wall : best));
+  return [start, lerp(start, end, 0.5), end];
+}
+
+/** A bent arrow that starts and ends on the two borders; undefined when the boxes leave no gap. */
+export function arrowCurve(from: Box, to: Box, maxBend: number): Curve | undefined {
+  if (covers(from, to)) return fromWall(from, to);
+  if (covers(to, from)) {
+    const [start, middle, end] = fromWall(to, from);
+    return [end, middle, start];
+  }
+  const a: Point = [from.x + from.w / 2, from.y + from.h / 2];
+  const b: Point = [to.x + to.w / 2, to.y + to.h / 2];
+  const length = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1;
+  // Bend to the left of travel so the two directions of a pair stay apart.
+  const bend = Math.min(length * 0.15, maxBend);
+  const curve: Curve = [
+    a,
+    [(a[0] + b[0]) / 2 + ((b[1] - a[1]) / length) * bend, (a[1] + b[1]) / 2 - ((b[0] - a[0]) / length) * bend],
+    b,
+  ];
+  const leave = holds(from, b) ? 1 : crossing(curve, from, 0, 1);
+  const enter = holds(to, a) ? 0 : crossing(curve, to, 1, 0);
+  return leave < enter ? piece(curve, leave, enter) : undefined;
 }
 
 function drawArrow(ctx: CanvasRenderingContext2D, from: Box, to: Box, label: string, k: number): void {
-  const ax = from.x + from.w / 2;
-  const ay = from.y + from.h / 2;
-  const bx = to.x + to.w / 2;
-  const by = to.y + to.h / 2;
-  const length = Math.hypot(bx - ax, by - ay) || 1;
-  // Bend to the left of travel so the two directions of a pair stay apart.
-  const bend = Math.min(length * 0.15, 60 / k);
-  const cx = (ax + bx) / 2 + ((by - ay) / length) * bend;
-  const cy = (ay + by) / 2 - ((bx - ax) / length) * bend;
-  const [sx, sy] = borderPoint(from, cx, cy);
-  const [ex, ey] = borderPoint(to, cx, cy);
+  const curve = arrowCurve(from, to, 60 / k);
+  if (!curve) return;
+  const [[sx, sy], [cx, cy], [ex, ey]] = curve;
   ctx.beginPath();
   ctx.moveTo(sx, sy);
   ctx.quadraticCurveTo(cx, cy, ex, ey);
@@ -133,7 +179,18 @@ function drawFrameHeader(
   const screen = frame.w * k;
   const stripe = 4 / k;
   const band = Math.max(28, 30 / k);
-  if (screen < 40 || top + stripe + band > frame.y + frame.h) return top;
+  if (screen < 24) return top;
+  if (top + stripe + band > frame.y + frame.h) {
+    // Too flat for the two-line title: the name alone.
+    if (top + 14 / k <= frame.y + frame.h) {
+      ctx.textAlign = "left";
+      ctx.fillStyle = theme.text;
+      ctx.font = `600 ${11 / k}px system-ui, sans-serif`;
+      ctx.fillText(clip(frame.label, Math.floor(screen / 7)), frame.x + 4 / k, top + 7 / k);
+      return top + 14 / k;
+    }
+    return top;
+  }
   const counts = Object.entries(scene.boundaryCounts[index] ?? {}) as [GraphBoundary, number][];
   counts.sort((a, b) => b[1] - a[1]);
   const total = counts.reduce((sum, [, count]) => sum + count, 0) || 1;
@@ -155,6 +212,22 @@ function drawFrameHeader(
   const names = counts.map(([boundary]) => vi.codegraph.boundaries[boundary]).join(", ");
   ctx.fillText(clip(vi.codegraph.frameFacts(total, names), chars + 3), frame.x + 6 / k, top + stripe + band * 0.75);
   return top + stripe + band;
+}
+
+/** A closed folder says what is inside instead of staying blank. */
+function drawContents(ctx: CanvasRenderingContext2D, scene: Scene, index: number, top: number, k: number, theme: Theme): void {
+  const frame = scene.layout.frames[index]!;
+  const screen = frame.w * k;
+  const line = 14 / k;
+  const rows = Math.floor((frame.y + frame.h - top) / line);
+  const names = scene.contents[index] ?? [];
+  if (screen < 60 || rows < 1) return;
+  ctx.textAlign = "left";
+  ctx.fillStyle = theme.muted;
+  ctx.font = `${10.5 / k}px system-ui, sans-serif`;
+  const shown = names.slice(0, names.length > rows ? rows - 1 : rows);
+  if (names.length > rows) shown.push("…");
+  shown.forEach((name, row) => ctx.fillText(clip(name, Math.floor(screen / 6.5)), frame.x + 8 / k, top + line * (row + 0.6)));
 }
 
 export function drawScene(ctx: CanvasRenderingContext2D, scene: Scene, spatial: SpatialIndex, view: View): void {
@@ -248,7 +321,9 @@ export function drawScene(ctx: CanvasRenderingContext2D, scene: Scene, spatial: 
   for (const index of frames) {
     const frame = layout.frames[index]!;
     const top = Math.max(frame.y, titleBottom.get(frame.parent) ?? frame.y);
-    titleBottom.set(index, drawFrameHeader(ctx, scene, index, top, k, theme));
+    const below = drawFrameHeader(ctx, scene, index, top, k, theme);
+    titleBottom.set(index, below);
+    if (closedBy[index] === index) drawContents(ctx, scene, index, below, k, theme);
   }
   ctx.restore();
 
