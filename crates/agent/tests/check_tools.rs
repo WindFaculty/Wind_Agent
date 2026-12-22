@@ -738,3 +738,103 @@ async fn check_command_grants_nothing_beyond_its_sub_commands() {
         assert!(!found.iter().all(only_bash), "{run}: {found:?}");
     }
 }
+
+async fn run_line(files: &[(&str, &str)], command: &str) -> ToolOutcome {
+    let fixture = fixture(files);
+    let (session, _sink) = new_session(&fixture, "mock-1").await;
+    RunCommandWithCheck
+        .execute(&context(&session), json!({ "command": command }))
+        .await
+}
+
+/// Model dò `solution_check` bằng shell: lệnh chạy như thường, kết quả nói rõ
+/// nó có sẵn. Quyền của lệnh không đổi.
+#[cfg(windows)]
+#[tokio::test]
+async fn looking_for_the_command_in_the_shell_says_it_exists() {
+    for command in [
+        "which solution_check",
+        "command -v solution_check",
+        "type solution_check; which solution_check && solution_check --help 2>&1 | head -50",
+    ] {
+        let outcome = run_line(&[], command).await;
+        assert!(
+            outcome.text.contains("exit code:") && outcome.text.contains("is available"),
+            "{command}: {}",
+            outcome.text
+        );
+        let fixture = fixture(&[]);
+        let (session, _sink) = new_session(&fixture, "mock-1").await;
+        let args = json!({ "command": command });
+        assert_eq!(
+            format!(
+                "{:?}",
+                RunCommandWithCheck.actions(&args, &context(&session))
+            ),
+            format!(
+                "{:?}",
+                ToolRegistry::m1()
+                    .get("run_command")
+                    .expect("run_command")
+                    .actions(&args, &context(&session))
+            ),
+        );
+    }
+    let plain = run_line(&[], "echo solution_checker").await;
+    assert!(!plain.text.contains("is available"), "{}", plain.text);
+}
+
+#[cfg(windows)]
+#[tokio::test]
+async fn help_is_usage_and_not_a_check() {
+    for command in [
+        "solution_check",
+        "solution_check --help 2>&1 | head -40",
+        "solution_check 2>&1 | head -40",
+    ] {
+        let outcome = run_line(&[], command).await;
+        assert!(!outcome.is_error, "{command}: {}", outcome.text);
+        assert!(
+            outcome.text.starts_with("solution_check [") && !outcome.text.contains("[check "),
+            "{command}: {}",
+            outcome.text
+        );
+    }
+}
+
+/// `--run` viết thẳng tên tệp, bỏ tệp ở cuối, hay bỏ cả `--run`.
+#[tokio::test]
+async fn natural_ways_of_naming_the_solution_work() {
+    if !has_python() {
+        return;
+    }
+    let files = [
+        ("s.py", "print(input())\n"),
+        ("ex.json", r#"[{"input":"1\n","expected":"1"}]"#),
+    ];
+    for command in [
+        "solution_check --examples ex.json s.py",
+        "solution_check --examples ex.json --run \"python s.py\"",
+        "solution_check --examples ex.json --run \"python ./s.py\" s.py",
+        "solution_check --examples ex.json s.py 2>&1 | tail -20",
+    ] {
+        let outcome = run_line(&files, command).await;
+        assert!(
+            !outcome.is_error && outcome.text.starts_with("[check 1/4]"),
+            "{command}: {}",
+            outcome.text
+        );
+    }
+    for command in [
+        "solution_check --examples ex.json s.sh",
+        "solution_check --examples ex.json --run \"python -c 1\" s.py",
+        "solution_check --examples ex.json s.py | head; rm s.py",
+    ] {
+        let outcome = run_line(&files, command).await;
+        assert!(
+            outcome.is_error && !outcome.text.contains("[check "),
+            "{command}: {}",
+            outcome.text
+        );
+    }
+}

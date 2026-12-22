@@ -263,7 +263,7 @@ fn first_on_path(path: &std::ffi::OsStr, name: &str) -> Option<std::path::PathBu
 
 /// Tên lệnh mà tra PATH ra một trình thông dịch thật (mục đầu tiên có
 /// `<tên>.exe` không nằm trong WindowsApps). Không chạy thử chương trình nào.
-fn real_python(path: &std::ffi::OsStr) -> Option<&'static str> {
+pub(crate) fn real_python(path: &std::ffi::OsStr) -> Option<&'static str> {
     ["python", "python3", "py"].into_iter().find(|name| {
         first_on_path(path, name)
             .is_some_and(|directory| !directory.to_string_lossy().contains("WindowsApps"))

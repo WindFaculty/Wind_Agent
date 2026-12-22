@@ -22,7 +22,7 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 
 use crate::session::item::Item;
-use crate::tools::exec_tool::{RunCommand, python_stub_hint};
+use crate::tools::exec_tool::{RunCommand, python_stub_hint, real_python};
 use crate::tools::output::head_tail;
 use crate::tools::{
     FileActionKind, Tool, ToolContext, ToolManifest, ToolOutcome, ToolProfile, file_action,
@@ -82,6 +82,8 @@ struct Flags {
     time_limit_s: Option<u64>,
     total_timeout_s: Option<u64>,
     compare: Compare,
+    /// `--help` hoặc không tham số: chỉ trả cách dùng.
+    help: bool,
 }
 
 struct Params {
@@ -89,7 +91,15 @@ struct Params {
     examples: Vec<Example>,
 }
 
-const EXAMPLE_CALL: &str = "solution_check --run \"python {file}\" --brute .windagent/tmp/brute.py --gen .windagent/tmp/gen.py solution.py";
+const EXAMPLE_CALL: &str =
+    "solution_check --brute .windagent/tmp/brute.py --gen .windagent/tmp/gen.py solution.py";
+
+/// Trả cho `--help`; không phải lỗi, không tính vào số lần kiểm.
+const HELP: &str = "solution_check [--brute f] [--gen f] [--examples f.json] [--checker f] [--run \"cmd {file}\"] [--compare lines|tokens|float] [--seeds N] [--time-limit S] solution...\n--gen reads a seed from stdin and prints one input; --brute is an obviously correct solution; --examples is a list of {\"input\",\"expected\"}. Give --gen or --examples. --run is only needed for files that are not .py. Example:\n";
+
+/// Thêm vào kết quả của lệnh shell có nhắc tên mà không phải lời gọi, ví dụ
+/// `which solution_check`.
+const NOT_IN_SHELL: &str = "\nNote: solution_check is available. The host runs it, not a shell, so `which` does not find it. Make it the whole command, for example: ";
 
 /// Lỗi một dòng kèm một lời gọi đúng.
 fn usage(problem: &str) -> String {
@@ -102,12 +112,22 @@ fn words(command: &str) -> Result<Vec<String>, String> {
     let mut words = Vec::new();
     let mut word: Option<String> = None;
     let mut quote = None;
-    let mut chars = command.trim().chars().peekable();
-    while let Some(character) = chars.next() {
+    let command = command.trim();
+    let mut chars = command.char_indices().peekable();
+    while let Some((index, character)) = chars.next() {
+        // Đuôi chỉ cắt output bị bỏ, không bao giờ được chạy.
+        let rest = &command[index..];
+        if quote.is_none()
+            && (character == '|' || (word.is_none() && rest.starts_with("2>&1")))
+            && only_trims_output(rest)
+        {
+            break;
+        }
         match (quote, character) {
             (Some(open), _) if character == open => quote = None,
-            (Some('"'), '\\') if matches!(chars.peek(), Some('"' | '\\')) => {
-                word.get_or_insert_default().extend(chars.next());
+            (Some('"'), '\\') if matches!(chars.peek(), Some((_, '"' | '\\'))) => {
+                word.get_or_insert_default()
+                    .extend(chars.next().map(|(_, next)| next));
             }
             (Some(_), _) => word.get_or_insert_default().push(character),
             (None, '\'' | '"') => {
@@ -130,6 +150,49 @@ fn words(command: &str) -> Result<Vec<String>, String> {
     Ok(words)
 }
 
+/// `tail` chỉ gồm `2>&1`, `| head`, `| tail` (chỉ cờ số, không tệp) và `| cat`.
+fn only_trims_output(tail: &str) -> bool {
+    if tail.contains(['\n', '\r']) {
+        return false;
+    }
+    let spaced = tail.replace('|', " | ");
+    let mut words = spaced.split_whitespace().peekable();
+    while let Some(word) = words.next() {
+        match word {
+            "2>&1" => {}
+            "|" => match words.next() {
+                Some("cat") => {}
+                Some("head" | "tail") => while words.next_if(|word| is_count(word)).is_some() {},
+                _ => return false,
+            },
+            _ => return false,
+        }
+    }
+    true
+}
+
+/// `-n`, `-c`, `-40`, `40`, `+5`, `-n40`, `--lines=40`, `--bytes=40`.
+fn is_count(word: &str) -> bool {
+    let number = word
+        .strip_prefix("--lines=")
+        .or_else(|| word.strip_prefix("--bytes="))
+        .unwrap_or_else(|| {
+            let flag = word.strip_prefix(['-', '+']).unwrap_or(word);
+            let count = flag.strip_prefix(['n', 'c']).unwrap_or(flag);
+            count.strip_prefix('+').unwrap_or(count)
+        });
+    number.bytes().all(|byte| byte.is_ascii_digit()) && !word.is_empty()
+}
+
+/// Lệnh có nhắc `solution_check` như một từ riêng (không phải tên tệp).
+fn mentions_command(command: &str) -> bool {
+    let part_of_name = |next: char| next.is_alphanumeric() || "_-./\\".contains(next);
+    command.match_indices(COMMAND_WORD).any(|(start, word)| {
+        !command[..start].ends_with(part_of_name)
+            && !command[start + word.len()..].starts_with(part_of_name)
+    })
+}
+
 /// `None` khi `command` không bắt đầu bằng từ `solution_check`.
 fn parse_command(command: &str) -> Option<Result<Flags, String>> {
     let rest = command.trim_start().strip_prefix(COMMAND_WORD)?;
@@ -141,7 +204,12 @@ fn parse_command(command: &str) -> Option<Result<Flags, String>> {
 
 fn parse_flags(rest: &str) -> Result<Flags, String> {
     let mut flags = Flags::default();
-    let mut words = words(rest)?.into_iter();
+    let words = words(rest)?;
+    if words.is_empty() || words.iter().any(|word| word == "--help" || word == "-h") {
+        flags.help = true;
+        return Ok(flags);
+    }
+    let mut words = words.into_iter();
     while let Some(word) = words.next() {
         if !word.starts_with('-') {
             flags.candidates.push(word);
@@ -189,9 +257,6 @@ fn parse_flags(rest: &str) -> Result<Flags, String> {
             "--examples" => flags.examples_file = Some(value),
             _ => flags.checker = Some(value),
         }
-    }
-    if flags.run.is_empty() {
-        return Err(usage("--run is missing"));
     }
     Ok(flags)
 }
@@ -333,12 +398,70 @@ fn supported(ctx: &ToolContext) -> Result<(), String> {
     Ok(())
 }
 
+/// Tên lệnh Python chạy được trên máy này.
+fn default_python() -> &'static str {
+    if !cfg!(windows) {
+        return "python3";
+    }
+    std::env::var_os("PATH")
+        .and_then(|path| real_python(&path))
+        .unwrap_or("python")
+}
+
+/// Lệnh chạy và các lời giải, sau khi điền phần model bỏ trống: `.py` không
+/// cần `--run`; tên tệp lời giải viết thẳng trong `--run` được hiểu là
+/// `{file}`. Lệnh thu được vẫn qua quyền như mọi lệnh khác.
+fn run_and_candidates(ctx: &ToolContext, flags: &Flags) -> Result<(String, Vec<String>), String> {
+    let mut run = flags.run.trim().to_string();
+    let mut candidates = flags.candidates.clone();
+    let helpers = [&flags.generator, &flags.brute, &flags.checker];
+    let plain = |word: &str| {
+        let path = word.trim_matches(['"', '\'']).replace('\\', "/");
+        path.strip_prefix("./").unwrap_or(&path).to_string()
+    };
+    if run.is_empty() {
+        let mut programs = candidates.iter().chain(helpers.into_iter().flatten());
+        if !programs.all(|file| file.to_ascii_lowercase().ends_with(".py")) {
+            return Err(usage(
+                "--run is missing (only .py files can leave it out), e.g. --run \"node {file}\"",
+            ));
+        }
+        run = format!("{} {{file}}", default_python());
+    } else if !run.contains("{file}") {
+        let is_helper = |path: &str| {
+            helpers
+                .iter()
+                .any(|h| h.as_deref().map(plain).as_deref() == Some(path))
+        };
+        let mut words: Vec<String> = run.split(' ').map(str::to_string).collect();
+        let named: Vec<usize> = (0..words.len())
+            .filter(|&at| {
+                let path = plain(&words[at]);
+                if candidates.is_empty() {
+                    !is_helper(&path) && workspace_file(ctx, &path).is_ok()
+                } else {
+                    candidates.iter().any(|file| plain(file) == path)
+                }
+            })
+            .collect();
+        if let [at] = named[..] {
+            if candidates.is_empty() {
+                candidates.push(plain(&words[at]));
+            }
+            words[at] = "{file}".to_string();
+            run = words.join(" ");
+        }
+    }
+    Ok((run, candidates))
+}
+
 fn plan(ctx: &ToolContext, params: &Params) -> Result<Plan, String> {
     let Params { flags, examples } = params;
-    if flags.candidates.is_empty() || flags.candidates.len() > MAX_CANDIDATES {
+    let (run, candidates) = run_and_candidates(ctx, flags)?;
+    if candidates.is_empty() || candidates.len() > MAX_CANDIDATES {
         return Err(usage(&format!("give 1 to {MAX_CANDIDATES} solution files")));
     }
-    if !flags.run.contains("{file}") {
+    if !run.contains("{file}") {
         return Err(usage("--run must contain {file}"));
     }
     if examples.len() > MAX_EXAMPLES {
@@ -354,14 +477,13 @@ fn plan(ctx: &ToolContext, params: &Params) -> Result<Plan, String> {
     let program = |raw: &str| -> Result<Program, String> {
         let file = workspace_file(ctx, raw)?;
         Ok(Program {
-            command: command_for(flags.run.trim(), &file, &dir),
+            command: command_for(&run, &file, &dir),
             name: file,
         })
     };
     let optional = |raw: &Option<String>| raw.as_deref().map(program).transpose();
     Ok(Plan {
-        candidates: flags
-            .candidates
+        candidates: candidates
             .iter()
             .map(|raw| program(raw))
             .collect::<Result<_, _>>()?,
@@ -743,7 +865,7 @@ fn render(plan: &Plan, tally: &Tally, tried: (usize, u64), note: Option<String>)
 }
 
 /// Đoạn thêm vào mô tả `run_command` của worker viết mã.
-const DESCRIPTION: &str = " To test code that reads stdin and writes stdout (do this before reporting an algorithm done, instead of writing your own compare script), make the whole command one solution_check call; the host runs it, not a shell. Copy and adapt: `solution_check --run \"python {file}\" --brute .windagent/tmp/brute.py --gen .windagent/tmp/gen.py solution.py`. --gen reads a seed from stdin and prints one input; --brute is an obviously correct solution. Also --examples ex.json (list of {\"input\",\"expected\"}), --checker f, --compare lines|tokens|float, --seeds N, --time-limit S. It returns the smallest failing input, the slowest run and runtime errors; agreement alone is not proof. At most 4 checks per task; no pipes, redirects or cd around it.";
+const DESCRIPTION: &str = " To test code that reads stdin and writes stdout (do this before reporting an algorithm done, instead of writing your own compare script), make the whole command one solution_check call; the host runs it, so `which` does not find it. Copy and adapt: `solution_check --brute .windagent/tmp/brute.py --gen .windagent/tmp/gen.py solution.py`. --gen reads a seed from stdin and prints one input; --brute is an obviously correct solution. Files other than .py also need --run \"cmd {file}\". Also --examples ex.json (list of {\"input\",\"expected\"}), --checker f, --compare lines|tokens|float, --seeds N, --time-limit S. It returns the smallest failing input, the slowest run and runtime errors; agreement alone is not proof. At most 4 checks per task; no pipes, redirects or cd around it.";
 
 /// `run_command` của worker viết mã: thêm lệnh `solution_check`.
 pub struct RunCommandWithCheck;
@@ -795,6 +917,9 @@ impl Tool for RunCommandWithCheck {
         };
         let flags = flags?;
         supported(ctx)?;
+        if flags.help {
+            return Ok(vec![windagent_policy::Action::Other]);
+        }
         root_cwd(args)?;
         let mut actions = Vec::new();
         if let Some(path) = &flags.examples_file {
@@ -834,8 +959,21 @@ impl Tool for RunCommandWithCheck {
     fn execute<'a>(&'a self, ctx: &'a ToolContext, args: Value) -> BoxFuture<'a, ToolOutcome> {
         Box::pin(async move {
             let Some(flags) = command_of(&args) else {
-                return RunCommand.execute(ctx, args).await;
+                let command = args.get("command").and_then(Value::as_str);
+                let mentioned = command.is_some_and(mentions_command) && supported(ctx).is_ok();
+                let mut outcome = RunCommand.execute(ctx, args).await;
+                if mentioned && !outcome.cancelled {
+                    outcome.text.push_str(NOT_IN_SHELL);
+                    outcome.text.push_str(EXAMPLE_CALL);
+                }
+                return outcome;
             };
+            if flags.as_ref().is_ok_and(|flags| flags.help) {
+                return match supported(ctx) {
+                    Ok(()) => ToolOutcome::ok(format!("{HELP}{EXAMPLE_CALL}")),
+                    Err(message) => ToolOutcome::error(message),
+                };
+            }
             let done = checks_done(ctx, RUN_COMMAND);
             if done >= MAX_CHECKS {
                 return ToolOutcome::error(format!(
@@ -1007,21 +1145,68 @@ mod tests {
             "solution_check --run x s.py | tee log",
             "solution_check --run x s.py && echo",
             "solution_check --run x s.py > out",
-            "solution_check --run x s.py 2>&1",
+            "solution_check --run x s.py | head; rm x",
+            "solution_check --run x s.py | head && rm x",
+            "solution_check --run x s.py | head || rm x",
+            "solution_check --run x s.py | head | sh",
+            "solution_check --run x s.py | head $(rm x)",
+            "solution_check --run x s.py | head secret.txt",
+            "solution_check --run x s.py | cat > out",
+            "solution_check --run x s.py 2>&1; rm x",
+            "solution_check --run x s.py 2>&1\nrm x",
+            "solution_check --run x s.py | head\nrm x",
             "solution_check --run x $(rm a)",
             "solution_check --run x `rm a`",
             "solution_check --run x s.py\nrm a",
             "solution_check;rm a",
             "solution_check --run \"x",
             "solution_check --wat 1 s.py",
-            "solution_check s.py",
         ] {
             let error = parse(bad).expect_err(bad);
-            assert!(error.contains("Example: solution_check --run"), "{error}");
+            assert!(error.contains("Example: solution_check --brute"), "{error}");
             assert!(!error.contains('\n'), "{error}");
         }
         for other in ["echo solution_check", "solution_checker", "cargo test"] {
             assert!(parse_command(other).is_none(), "{other}");
+        }
+        for tail in [
+            "2>&1",
+            "| head",
+            "|head -40",
+            "2>&1 | head -n 50",
+            "| tail -n+2 | cat",
+            "2>&1|tail --lines=5",
+        ] {
+            let flags = parse(&format!("solution_check --run x s.py {tail}")).expect(tail);
+            assert_eq!(flags.candidates, ["s.py"], "{tail}");
+        }
+        for help in [
+            "solution_check",
+            "solution_check --help 2>&1 | head -40",
+            "solution_check 2>&1 | head -40",
+            "solution_check|head",
+            "solution_check -h",
+        ] {
+            assert!(parse(help).expect(help).help, "{help}");
+        }
+    }
+
+    #[test]
+    fn a_mention_is_a_whole_word() {
+        for yes in [
+            "which solution_check",
+            "command -v solution_check",
+            "type solution_check; which solution_check && solution_check --help",
+            "cd x && solution_check s.py",
+        ] {
+            assert!(mentions_command(yes), "{yes}");
+        }
+        for no in [
+            "cat solution_check.rs",
+            "ls tools/solution_check",
+            "solution_checker",
+        ] {
+            assert!(!mentions_command(no), "{no}");
         }
     }
 
