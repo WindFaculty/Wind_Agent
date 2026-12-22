@@ -4,7 +4,7 @@
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
@@ -316,6 +316,7 @@ pub struct BrowserManager {
     runs_snapshot: Arc<Mutex<Vec<Arc<RunHandle>>>>,
     idle_watcher_started: AtomicBool,
     shutting_down: AtomicBool,
+    research_tabs: Arc<AtomicUsize>,
 }
 
 impl BrowserManager {
@@ -331,6 +332,7 @@ impl BrowserManager {
             runs_snapshot: Arc::new(Mutex::new(Vec::new())),
             idle_watcher_started: AtomicBool::new(false),
             shutting_down: AtomicBool::new(false),
+            research_tabs: Arc::new(AtomicUsize::new(0)),
         })
     }
 
@@ -346,6 +348,7 @@ impl BrowserManager {
             runs_snapshot: Arc::new(Mutex::new(Vec::new())),
             idle_watcher_started: AtomicBool::new(false),
             shutting_down: AtomicBool::new(false),
+            research_tabs: Arc::new(AtomicUsize::new(0)),
         })
     }
 
@@ -459,6 +462,7 @@ impl BrowserManager {
                     let expired = state.runtime.as_ref().is_some_and(|rt| {
                         !rt.process.is_running()
                             || (!has_active_run
+                                && manager.research_tabs.load(Ordering::SeqCst) == 0
                                 && rt.last_activity.elapsed() >= manager.idle_timeout)
                     });
                     let to_close = if expired { state.runtime.take() } else { None };
@@ -813,6 +817,32 @@ impl BrowserManager {
     pub async fn launch_ms(&self) -> Option<u128> {
         let state = self.state.lock().await;
         state.runtime.as_ref().map(|rt| rt.launch_ms)
+    }
+
+    pub(crate) fn research_tab_counter(&self) -> Arc<AtomicUsize> {
+        Arc::clone(&self.research_tabs)
+    }
+
+    /// Launches Edge if needed, without creating a run or a session tab.
+    pub(crate) async fn runtime_browser(
+        self: &Arc<Self>,
+    ) -> Result<Arc<tokio::sync::Mutex<CdpBrowser>>, BrowserError> {
+        self.start_idle_watcher();
+        let mut state = self.state.lock().await;
+        if state
+            .runtime
+            .as_ref()
+            .is_some_and(|rt| !rt.process.is_running())
+        {
+            drop(state.runtime.take());
+        }
+        if state.runtime.is_none() {
+            let spawned = spawn_edge_cdp(&self.options).await?;
+            state.runtime = Some(init_browser_process(spawned).await?);
+        }
+        let rt = state.runtime.as_mut().expect("runtime initialized");
+        rt.last_activity = Instant::now();
+        Ok(Arc::clone(&rt.browser))
     }
 
     async fn ensure_browser_and_run(

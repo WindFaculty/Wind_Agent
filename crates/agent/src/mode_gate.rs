@@ -220,7 +220,7 @@ fn mode_gate_allow_list(
         // Company reviewer verdict: only Plan (hard block rejects Spec) and
         // the tool itself requires a bound CompanyReviewService.
         "submit_review" => Ok(()),
-        "web_search" => {
+        "web_search" | "web_research" => {
             if actions
                 .iter()
                 .all(|action| matches!(action, Action::WebSearch | Action::Other))
@@ -228,7 +228,7 @@ fn mode_gate_allow_list(
                 Ok(())
             } else {
                 Err(format!(
-                    "Chế độ {mode_label} không cho phép thao tác này từ web_search."
+                    "Chế độ {mode_label} không cho phép thao tác này từ {tool_name}."
                 ))
             }
         }

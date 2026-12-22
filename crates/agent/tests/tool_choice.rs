@@ -292,6 +292,7 @@ fn every_registered_tool_is_in_exactly_one_profile() {
         "submit_review",
         "todo_write",
         "web_fetch",
+        "web_research",
         "web_search",
         "write_file",
         "write_plan",

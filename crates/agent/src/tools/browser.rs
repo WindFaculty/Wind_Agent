@@ -314,13 +314,13 @@ async fn finish_with_snapshot(
     }
 }
 
-enum PolicyCheck {
+pub(crate) enum PolicyCheck {
     Proceed,
     Denied(String),
     Outcome(ToolOutcome),
 }
 
-async fn check_browser_policy(
+pub(crate) async fn check_browser_policy(
     ctx: &ToolContext,
     manager: &BrowserManager,
     tool_name: &str,
@@ -375,7 +375,7 @@ pub(crate) enum BrowserExecOutcome {
     Error(String),
 }
 
-fn browser_open_action(raw: &str) -> Result<Action, String> {
+pub(crate) fn browser_open_action(raw: &str) -> Result<Action, String> {
     let trimmed = raw.trim();
     let scheme = trimmed
         .split_once("://")
