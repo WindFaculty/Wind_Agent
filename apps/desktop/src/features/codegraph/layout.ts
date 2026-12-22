@@ -20,6 +20,8 @@ export interface FrameBox extends Box {
   /** Index in `frames`; -1 for the root. Parents always precede children. */
   parent: number;
   depth: number;
+  /** Set on a frame that stands for this many small sibling folders. */
+  others?: number;
 }
 
 export interface FileBox extends Box {
@@ -44,7 +46,14 @@ interface Folder {
   path: string;
   folders: Map<string, Folder>;
   files: LayoutInput[];
+  others?: number;
 }
+
+/** A folder below this share of all files is too small to carry its own name in the overview. */
+const SMALL_SHARE = 1 / 100;
+const SMALL_FILES = 4;
+/** A repository with fewer files than this shows every folder on its own. */
+const GROUP_FROM = 40;
 
 const dirOf = (path: string): string => path.slice(0, Math.max(0, path.lastIndexOf("/")));
 const baseOf = (path: string): string => path.slice(path.lastIndexOf("/") + 1);
@@ -76,22 +85,36 @@ function compact(folder: Folder): Folder {
   return current;
 }
 
+const countFiles = (folder: Folder): number =>
+  [...folder.folders.values()].reduce((sum, child) => sum + countFiles(child), folder.files.length);
+
+/** Sibling folders too small to read become one frame, listed by name while closed. */
+function subfolders(folder: Folder, small: number): Folder[] {
+  const all = [...folder.folders.keys()].sort().map((name) => compact(folder.folders.get(name) as Folder));
+  if (folder.others) return all;
+  const tiny = all.filter((child) => countFiles(child) <= small);
+  if (tiny.length < 2) return all;
+  const path = folder.path ? `${folder.path}/*` : "*";
+  const group: Folder = { path, files: [], others: tiny.length, folders: new Map(tiny.map((child) => [child.path, child])) };
+  return [...all.filter((child) => !tiny.includes(child)), group];
+}
+
 interface Sized {
   w: number;
   h: number;
   folder?: Sized[];
   path: string;
   file?: LayoutInput;
+  others?: number;
   at: { x: number; y: number };
 }
 
-function measure(folder: Folder, aspect: number): Sized {
+function measure(folder: Folder, aspect: number, small: number): Sized {
   const children: Sized[] = [
     // Tallest folders first, so a shelf is not stretched by one late tall box.
-    ...[...folder.folders.keys()]
-      .sort()
-      .map((name) => measure(compact(folder.folders.get(name) as Folder), aspect))
-      .sort((a, b) => b.h - a.h),
+    ...subfolders(folder, small)
+      .map((child) => measure(child, aspect, small))
+      .sort((a, b) => Number(a.others !== undefined) - Number(b.others !== undefined) || b.h - a.h),
     ...[...folder.files]
       .sort((a, b) => a.path.localeCompare(b.path))
       .map((file) => ({ w: CARD_W, h: CARD_H, path: file.path, file, at: { x: 0, y: 0 } })),
@@ -106,7 +129,7 @@ function measure(folder: Folder, aspect: number): Sized {
   }
   const chosen = best as Shelves;
   children.forEach((child, index) => (child.at = chosen.at[index] as { x: number; y: number }));
-  return { path: folder.path, folder: children, w: chosen.w, h: chosen.h, at: { x: 0, y: 0 } };
+  return { path: folder.path, others: folder.others, folder: children, w: chosen.w, h: chosen.h, at: { x: 0, y: 0 } };
 }
 
 interface Shelves {
@@ -137,7 +160,9 @@ function shelve(children: readonly Sized[], limit: number): Shelves {
   return { w: width + PAD * 2, h: HEADER + PAD * 2 + y + row, at };
 }
 
-function frameLabel(path: string, parentPath: string): string {
+function frameLabel(path: string, above: string): string {
+  // Folders inside a group of small ones are named from the folder that holds the group.
+  const parentPath = above.replace(/\/?\*$/, "");
   return parentPath ? path.slice(parentPath.length + 1) : path;
 }
 
@@ -158,6 +183,7 @@ function emit(out: GraphLayout, node: Sized, parent: number, x: number, y: numbe
   const above = out.frames[parent];
   const index = out.frames.length;
   out.frames.push({
+    ...(node.others === undefined ? {} : { others: node.others }),
     path: node.path,
     label: above ? frameLabel(node.path, above.path) : node.path,
     parent,
@@ -173,7 +199,8 @@ function emit(out: GraphLayout, node: Sized, parent: number, x: number, y: numbe
 /** `aspect` is the canvas width over height at the first layout. */
 export function layoutGraph(files: readonly LayoutInput[], aspect = 1.6): GraphLayout {
   const out: GraphLayout = { frames: [], files: [] };
-  emit(out, measure(folderTree(files), aspect), -1, 0, 0);
+  const small = files.length < GROUP_FROM ? 0 : Math.max(SMALL_FILES, Math.round(files.length * SMALL_SHARE));
+  emit(out, measure(folderTree(files), aspect, small), -1, 0, 0);
   return out;
 }
 

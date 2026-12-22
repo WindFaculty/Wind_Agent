@@ -1,5 +1,6 @@
 /** Level of detail, edge folding and hit testing over a layout. Pure. */
 import type { CodegraphMapResult, GraphBoundary, GraphEdgeKind } from "../../generated/protocol";
+import { vi } from "../../i18n/vi";
 import type { GraphFilters } from "../../state/codegraphStore";
 import type { Box, GraphLayout } from "./layout";
 
@@ -12,13 +13,17 @@ export interface Camera {
 
 /** A frame narrower than this on screen is drawn closed. */
 export const COLLAPSE_PX = 90;
+/** A group of small folders opens only once each of them can show its name. */
+export const NAMED_PX = 56;
 /** While a part is narrower than this on screen, the overview links whole parts. */
 export const PART_PX = 520;
 /** A folder holding more than this share of all files is shown as its subfolders. */
 const PART_SHARE = 0.4;
-/** Own edges of the selected file drawn one by one; the rest are grouped by folder. */
+/** Up to this many connections the selected file draws each one. */
 export const SELECTED_EDGES = 24;
-export const GROUPED_EDGES = 12;
+/** Past that, only the heaviest, and the rest grouped by folder. */
+export const HUB_EDGES = 10;
+export const GROUPED_EDGES = 8;
 /** Names listed inside a closed frame. */
 const LISTED = 12;
 export const CARD_TEXT_ZOOM = 0.45;
@@ -66,10 +71,17 @@ export function closedFrames(layout: GraphLayout, zoom: number, keep = -1): Int3
   const open = new Set<number>();
   for (let at = keep; at >= 0; at = layout.frames[at]!.parent) open.add(at);
   const closedBy = new Int32Array(layout.frames.length).fill(-1);
+  const narrowest = new Map<number, number>();
+  for (const frame of layout.frames) {
+    if (layout.frames[frame.parent]?.others === undefined) continue;
+    narrowest.set(frame.parent, Math.min(frame.w, narrowest.get(frame.parent) ?? frame.w));
+  }
+  const tooSmall = (index: number, width: number): boolean =>
+    width * zoom < COLLAPSE_PX || (narrowest.get(index) ?? Infinity) * zoom < NAMED_PX;
   layout.frames.forEach((frame, index) => {
     if (frame.parent < 0) return;
     const above = closedBy[frame.parent] as number;
-    closedBy[index] = above >= 0 ? above : !open.has(index) && frame.w * zoom < COLLAPSE_PX ? index : -1;
+    closedBy[index] = above >= 0 ? above : !open.has(index) && tooSmall(index, frame.w) ? index : -1;
   });
   return closedBy;
 }
@@ -195,13 +207,13 @@ export function buildScene(
   };
   const own = heaviest(picked.values());
   const rest = new Map<string, SceneEdge>();
-  for (const edge of own.slice(SELECTED_EDGES)) {
+  for (const edge of own.slice(own.length > SELECTED_EDGES ? HUB_EDGES : SELECTED_EDGES)) {
     const folder = folderOf(otherEnd.get(`${edge.from}>${edge.to}`)!);
     if (!folder) continue;
     const moved = edge.highlight === "out" ? { ...edge, to: folder } : { ...edge, from: folder };
     add(rest, moved, edge.ambiguous ? 0 : 1);
   }
-  const drawn = own.slice(0, SELECTED_EDGES);
+  const drawn = own.slice(0, own.length > SELECTED_EDGES ? HUB_EDGES : SELECTED_EDGES);
   return {
     layout,
     closedBy,
@@ -218,7 +230,9 @@ export function buildScene(
 
 function contentsOf(layout: GraphLayout): string[][] {
   const contents = layout.frames.map((): string[] => []);
-  layout.frames.forEach((frame) => contents[frame.parent]?.push(`${frame.label}/`));
+  layout.frames.forEach((frame) =>
+    contents[frame.parent]?.push(frame.others === undefined ? `${frame.label}/` : vi.codegraph.otherFolders(frame.others)),
+  );
   for (const file of layout.files) {
     const into = contents[file.frame]!;
     if (into.length < LISTED) into.push(file.label);

@@ -95,6 +95,8 @@ export const vi = {
     canvasLabel: "Đồ thị mã. Phím mũi tên chọn file, Page Up và Page Down chọn khung thư mục, Enter mở file, Esc bỏ chọn, + và − phóng to thu nhỏ, 0 xem toàn bộ.",
     canvasHint: "Kéo để di chuyển · cuộn để phóng · nét liền: gọi chắc chắn · nét đứt: đoán theo tên",
     hiddenEdges: (count: number) => `Ẩn ${count} cạnh nhỏ · rê vào một khung để xem · nét đứt: đoán theo tên`,
+    otherFolders: (count: number) => `${count} thư mục nhỏ`,
+    closePopup: "✕",
     selectedEdges: (shown: number, total: number) => `Hiện ${shown}/${total} liên kết nặng nhất · phần còn lại gộp theo thư mục`,
     moreSymbols: (count: number) => `còn ${count} symbol ở bảng bên`,
     fileList: (count: number) => `Danh sách ${count} file`,

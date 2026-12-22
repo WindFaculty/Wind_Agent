@@ -4,7 +4,7 @@ import type { CodegraphImpactResult, CodegraphMapResult, GraphFile } from "../..
 import { vi } from "../../i18n/vi";
 import { createCodegraphMock } from "../../ipc/mock/codegraph";
 import { BOUNDARIES, EDGE_KINDS, fileSelection, type GraphFilters } from "../../state/codegraphStore";
-import { arrowCurve, drawScene, THEME_TOKENS, type Theme } from "./draw";
+import { arrowCurve, drawScene, popupOf, THEME_TOKENS, type Theme } from "./draw";
 import { FlowMode } from "./FlowMode";
 import { groupImpact, ImpactMode } from "./ImpactMode";
 import { layoutGraph, updateLayout, type Box, type GraphLayout, type LayoutInput } from "./layout";
@@ -16,8 +16,9 @@ import {
   closedFrames,
   COLLAPSE_PX,
   fitCamera,
+  HUB_EDGES,
+  NAMED_PX,
   partsOf,
-  SELECTED_EDGES,
   frameAt,
   hitTest,
   indexBoxes,
@@ -196,8 +197,8 @@ test("a hub draws its heaviest connections and groups the rest by folder", () =>
   const layout = layoutGraph(hub.files);
   const scene = buildScene(layout, hub, filters, 1, "core/hub.rs");
   const own = scene.edges.filter((edge) => edge.highlight);
-  expect([scene.selectedShown, scene.selectedTotal]).toEqual([SELECTED_EDGES, 60]);
-  expect(own).toHaveLength(SELECTED_EDGES + 1);
+  expect([scene.selectedShown, scene.selectedTotal]).toEqual([HUB_EDGES, 60]);
+  expect(own).toHaveLength(HUB_EDGES + 1);
   const grouped = own.at(-1)!;
   expect(layout.frames[Number(grouped.from.slice(1))]!.path).toBe("users");
   expect(own.reduce((sum, edge) => sum + edge.count, 0)).toBe((60 * 61) / 2);
@@ -206,12 +207,42 @@ test("a hub draws its heaviest connections and groups the rest by folder", () =>
 test("the overview links the main parts, splitting one that holds most files", () => {
   const paths = [
     ...["a", "b", "c"].flatMap((crate) => [0, 1, 2].map((n) => `crates/${crate}/f${n}.rs`)),
-    "tools/t.ts",
-    "apps/x.ts",
+    ...["tools", "apps"].flatMap((name) => [0, 1, 2, 3, 4].map((n) => `${name}/f${n}.ts`)),
   ];
   const layout = layoutGraph(input(paths));
   const parts = [...new Set(partsOf(layout))].filter((index) => index >= 0).map((index) => layout.frames[index]!.path);
   expect(parts.sort()).toEqual(["apps", "crates/a", "crates/b", "crates/c", "tools"]);
+});
+
+test("small folders share one named box until each can show its name", () => {
+  const big = Array.from({ length: 40 }, (_, index) => `app/core/f${index}.rs`);
+  const tiny = ["a", "b", "c"].map((name) => `app/${name}/one.rs`);
+  const layout = layoutGraph(input([...big, ...tiny]));
+  expect(violations(layout)).toEqual([]);
+  const group = layout.frames.findIndex((frame) => frame.others !== undefined);
+  expect(layout.frames[group]!.others).toBe(3);
+  const inGroup = layout.frames.filter((frame) => frame.parent === group);
+  expect(inGroup.map((frame) => frame.label)).toEqual(["a", "b", "c"]);
+  const narrow = Math.min(...inGroup.map((frame) => frame.w));
+  expect(closedFrames(layout, (NAMED_PX - 1) / narrow)[group]).toBe(group);
+  expect(closedFrames(layout, (NAMED_PX + 40) / narrow)[group]).toBe(-1);
+  // A handful of files needs no grouping.
+  expect(layoutGraph(input(tiny)).frames.some((frame) => frame.others !== undefined)).toBe(false);
+});
+
+test("the symbol list never covers its own card", () => {
+  const layout = layoutGraph(map.files);
+  const card = layout.files[5]!;
+  const scene = buildScene(layout, map, filters, 1, card.path);
+  const symbols = mock["codegraph/inspect"]({ workspace_id, target: card.path }).symbols;
+  const view = { width: 800, height: 600 };
+  // The card near the bottom edge leaves no room below it.
+  for (const top of [20, 550]) {
+    const camera = { k: 1, x: card.x - 300, y: card.y - top };
+    const popup = popupOf(scene, camera, symbols, view)!;
+    expect(overlap(popup, { x: 300, y: top, w: card.w, h: card.h })).toBe(false);
+    expect(inside(popup, { x: 0, y: 0, w: view.width, h: view.height })).toBe(true);
+  }
 });
 
 test("a layout follows the shape of the canvas", () => {

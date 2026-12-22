@@ -44,24 +44,66 @@ const POPUP_W = 260;
 export interface Popup extends Box {
   rows: GraphSymbol[];
   more: number;
+  title: string;
 }
 
-/** Function list of the selected file, in screen space below its card. */
-export function popupOf(scene: Scene, camera: Camera, symbols: GraphSymbol[] | undefined): Popup | undefined {
+/** Side of the square that closes the popup, in its top right corner. */
+export const POPUP_CLOSE = POPUP_ROW;
+
+const shared = (a: Box, b: Box): number =>
+  Math.max(0, Math.min(a.x + a.w, b.x + b.w) - Math.max(a.x, b.x)) *
+  Math.max(0, Math.min(a.y + a.h, b.y + b.h) - Math.max(a.y, b.y));
+
+/** Function list of the selected file, in screen space on the side of its card that hides least. */
+export function popupOf(
+  scene: Scene,
+  camera: Camera,
+  symbols: GraphSymbol[] | undefined,
+  view: { width: number; height: number },
+): Popup | undefined {
   const file = scene.layout.files[scene.selectedFile];
   if (!file || !symbols?.length || camera.k < CARD_TEXT_ZOOM || (scene.closedBy[file.frame] as number) >= 0) {
     return undefined;
   }
-  const rows = symbols.slice(0, POPUP_ROWS);
+  const onScreen = (box: Box): Box => ({
+    x: (box.x - camera.x) * camera.k,
+    y: (box.y - camera.y) * camera.k,
+    w: box.w * camera.k,
+    h: box.h * camera.k,
+  });
+  // A title row, the symbols that fit and the "more" row.
+  const fitting = Math.max(1, Math.floor((view.height / 2 - 8) / POPUP_ROW) - 2);
+  const rows = symbols.slice(0, Math.min(POPUP_ROWS, fitting));
   const more = symbols.length - rows.length;
-  return {
-    x: (file.x - camera.x) * camera.k,
-    y: (file.y + file.h - camera.y) * camera.k + 4,
-    w: POPUP_W,
-    h: (rows.length + (more ? 1 : 0)) * POPUP_ROW + 8,
-    rows,
-    more,
+  const h = (rows.length + 1 + (more ? 1 : 0)) * POPUP_ROW + 8;
+  const card = onScreen(file);
+  const clamp = (value: number, high: number): number => Math.max(0, Math.min(value, high));
+  const left = clamp(card.x, view.width - POPUP_W);
+  const top = clamp(card.y, view.height - h);
+  const sides = [
+    { x: left, y: card.y + card.h + 4 },
+    { x: left, y: card.y - h - 4 },
+    { x: card.x + card.w + 4, y: top },
+    { x: card.x - POPUP_W - 4, y: top },
+    // Nothing fits beside the card: a corner of the canvas.
+    { x: view.width - POPUP_W, y: 0 },
+    { x: 0, y: 0 },
+    { x: view.width - POPUP_W, y: view.height - h },
+    { x: 0, y: view.height - h },
+  ];
+  const linked = scene.edges
+    .filter((edge) => edge.highlight)
+    .map((edge) => boxOf(scene.layout, edge.highlight === "out" ? edge.to : edge.from))
+    .map(onScreen);
+  const hidden = (spot: { x: number; y: number }): number => {
+    const box = { ...spot, w: POPUP_W, h };
+    const outside = POPUP_W * h - shared(box, { x: 0, y: 0, w: view.width, h: view.height });
+    // Only boxes small enough to be a neighbour: a large folder lies under any spot.
+    const cards = linked.filter((other) => other.w * other.h < view.width * view.height * 0.1);
+    return outside * 100 + shared(box, card) * 100 + cards.reduce((sum, other) => sum + shared(box, other), 0);
   };
+  const spot = sides.reduce((best, next) => (hidden(next) < hidden(best) ? next : best));
+  return { ...spot, w: POPUP_W, h, rows, more, title: file.label };
 }
 
 export interface View {
@@ -163,6 +205,9 @@ function drawArrow(ctx: CanvasRenderingContext2D, from: Box, to: Box, label: str
   if (label) ctx.fillText(label, (sx + 2 * cx + ex) / 4, (sy + 2 * cy + ey) / 4);
 }
 
+const frameName = (frame: { label: string; others?: number }): string =>
+  frame.others === undefined ? frame.label : vi.codegraph.otherFolders(frame.others);
+
 /**
  * Proportional boundary stripe plus "name · files · boundaries". `top` is pushed
  * down so a parent's title never covers its child's; returns the title's bottom.
@@ -186,7 +231,7 @@ function drawFrameHeader(
       ctx.textAlign = "left";
       ctx.fillStyle = theme.text;
       ctx.font = `600 ${11 / k}px system-ui, sans-serif`;
-      ctx.fillText(clip(frame.label, Math.floor(screen / 7)), frame.x + 4 / k, top + 7 / k);
+      ctx.fillText(clip(frameName(frame), Math.floor(screen / 7)), frame.x + 4 / k, top + 7 / k);
       return top + 14 / k;
     }
     return top;
@@ -202,11 +247,12 @@ function drawFrameHeader(
     ctx.fillRect(x, top, (frame.w * count) / total, stripe);
     x += (frame.w * count) / total;
   }
+  const name = frameName(frame);
   const chars = Math.floor(screen / 7);
   ctx.textAlign = "left";
   ctx.fillStyle = theme.text;
   ctx.font = `600 ${12 / k}px system-ui, sans-serif`;
-  ctx.fillText(clip(frame.label, chars), frame.x + 6 / k, top + stripe + band * 0.3);
+  ctx.fillText(clip(name, chars), frame.x + 6 / k, top + stripe + band * 0.3);
   ctx.fillStyle = theme.muted;
   ctx.font = `${10.5 / k}px system-ui, sans-serif`;
   const names = counts.map(([boundary]) => vi.codegraph.boundaries[boundary]).join(", ");
@@ -327,7 +373,7 @@ export function drawScene(ctx: CanvasRenderingContext2D, scene: Scene, spatial: 
   }
   ctx.restore();
 
-  const popup = popupOf(scene, camera, view.symbols);
+  const popup = popupOf(scene, camera, view.symbols, view);
   if (!popup) return;
   ctx.fillStyle = theme.panel;
   ctx.fillRect(popup.x, popup.y, popup.w, popup.h);
@@ -337,12 +383,15 @@ export function drawScene(ctx: CanvasRenderingContext2D, scene: Scene, spatial: 
   ctx.textAlign = "left";
   ctx.textBaseline = "middle";
   ctx.font = "12px system-ui, sans-serif";
+  ctx.fillStyle = theme.muted;
+  ctx.fillText(clip(popup.title, 30), popup.x + 8, popup.y + 4 + POPUP_ROW / 2);
+  ctx.fillText(vi.codegraph.closePopup, popup.x + popup.w - POPUP_CLOSE + 4, popup.y + 4 + POPUP_ROW / 2);
   popup.rows.forEach((symbol, row) => {
     ctx.fillStyle = symbol.id === view.selectedSymbol ? theme.accent : theme.text;
     ctx.fillText(
       clip(`${symbol.owner ? `${symbol.owner}.` : ""}${symbol.name}`, 30) + `  L${symbol.start_line}`,
       popup.x + 8,
-      popup.y + 4 + row * POPUP_ROW + POPUP_ROW / 2,
+      popup.y + 4 + (row + 1) * POPUP_ROW + POPUP_ROW / 2,
     );
   });
   if (popup.more) {

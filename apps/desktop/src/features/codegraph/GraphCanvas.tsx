@@ -3,7 +3,7 @@ import type { CodegraphMapResult, GraphSymbol } from "../../generated/protocol";
 import { vi } from "../../i18n/vi";
 import type { GraphFilters, GraphSelection } from "../../state/codegraphStore";
 import { fileSelection } from "../../state/codegraphStore";
-import { drawScene, POPUP_ROW, popupOf, THEME_TOKENS, type Theme } from "./draw";
+import { drawScene, POPUP_CLOSE, POPUP_ROW, popupOf, THEME_TOKENS, type Theme } from "./draw";
 import type { GraphLayout } from "./layout";
 import {
   buildScene,
@@ -54,6 +54,9 @@ export function GraphCanvas({ viewKey = "", layout, map, filters, selection, sym
   if (camera) cameras.set(viewKey, camera);
   const [themeVersion, setThemeVersion] = useState(0);
   const [focusFrame, setFocusFrame] = useState<number>();
+  /** The file whose symbol list was closed; choosing another one shows it again. */
+  const [dismissed, setDismissed] = useState<string>();
+  const listed = dismissed !== undefined && dismissed === selection?.file ? undefined : symbols;
   const themeRef = useRef<Theme | undefined>(undefined);
   const drag = useRef<{ x: number; y: number; moved: boolean } | undefined>(undefined);
   const frameRef = useRef(0);
@@ -128,13 +131,13 @@ export function GraphCanvas({ viewKey = "", layout, map, filters, selection, sym
         ...size,
         camera,
         theme: themeRef.current,
-        symbols,
+        symbols: listed,
         selectedSymbol: selection?.target,
         focusFrame,
       });
     });
     return () => cancelAnimationFrame(frameRef.current);
-  }, [scene, spatial, camera, size, symbols, selection?.target, themeVersion, focusFrame]);
+  }, [scene, spatial, camera, size, listed, selection?.target, themeVersion, focusFrame]);
 
   useEffect(() => setFocusFrame(undefined), [selection?.target, layout]);
 
@@ -163,11 +166,12 @@ export function GraphCanvas({ viewKey = "", layout, map, filters, selection, sym
     return { target: symbol.id, file: selection!.file, name: symbol.name, line: symbol.start_line };
   }
 
-  function at(px: number, py: number): { symbol?: GraphSymbol; hit?: ReturnType<typeof hitTest> } {
+  function at(px: number, py: number): { symbol?: GraphSymbol; close?: boolean; hit?: ReturnType<typeof hitTest> } {
     if (!camera) return {};
-    const popup = popupOf(scene, camera, symbols);
+    const popup = popupOf(scene, camera, listed, size);
     if (popup && px >= popup.x && px <= popup.x + popup.w && py >= popup.y && py <= popup.y + popup.h) {
-      return { symbol: popup.rows[Math.floor((py - popup.y - 4) / POPUP_ROW)] };
+      const row = Math.floor((py - popup.y - 4) / POPUP_ROW) - 1;
+      return row < 0 ? { close: px >= popup.x + popup.w - POPUP_CLOSE } : { symbol: popup.rows[row] };
     }
     return { hit: hitTest(scene, spatial, camera.x + px / camera.k, camera.y + py / camera.k) };
   }
@@ -176,8 +180,10 @@ export function GraphCanvas({ viewKey = "", layout, map, filters, selection, sym
     const moved = drag.current?.moved;
     drag.current = undefined;
     if (moved) return;
-    const { symbol, hit } = at(event.nativeEvent.offsetX, event.nativeEvent.offsetY);
-    if (symbol && selection) onSelect(symbolSelection(symbol));
+    const { symbol, close, hit } = at(event.nativeEvent.offsetX, event.nativeEvent.offsetY);
+    if (close !== undefined) {
+      if (close) setDismissed(selection?.file);
+    } else if (symbol && selection) onSelect(symbolSelection(symbol));
     else if (hit?.type === "file") selectFile(hit.index);
     else if (hit?.type === "frame" && (scene.closedBy[hit.index] as number) === hit.index) {
       const frame = layout.frames[hit.index]!;
@@ -269,7 +275,9 @@ export function GraphCanvas({ viewKey = "", layout, map, filters, selection, sym
         ) : null}
         <span className="muted">
           {focusFrame !== undefined && layout.frames[focusFrame]
-            ? vi.codegraph.focusedFrame(layout.frames[focusFrame]!.path)
+            ? vi.codegraph.focusedFrame(
+                layout.frames[focusFrame]!.path.replace(/\*$/, vi.codegraph.otherFolders(layout.frames[focusFrame]!.others ?? 0)),
+              )
             : selection && scene.selectedTotal > scene.selectedShown
               ? vi.codegraph.selectedEdges(scene.selectedShown, scene.selectedTotal)
             : !selection && scene.hiddenEdges > 0
