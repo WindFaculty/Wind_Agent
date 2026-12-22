@@ -110,7 +110,16 @@ fn attr_parts(raw: &str) -> (String, String) {
 fn has_cfg_test(attrs: &[String]) -> bool {
     attrs.iter().any(|raw| {
         let (path, args) = attr_parts(raw);
-        path == "cfg" && args.contains("test")
+        if path != "cfg" {
+            return false;
+        }
+        let trimmed = args.trim();
+        if trimmed.starts_with("not(") {
+            return false;
+        }
+        trimmed
+            .split(|c: char| !(c.is_alphanumeric() || c == '_' || c == '-'))
+            .any(|token| token == "test")
     })
 }
 
@@ -166,6 +175,114 @@ fn type_name_from_text(raw: &str) -> Option<String> {
         return None;
     }
     Some(last.to_string())
+}
+
+fn type_path_from_text(raw: &str) -> Option<String> {
+    let stripped = strip_generics(raw);
+    let trimmed = stripped.trim().trim_end_matches("::").trim();
+    let last = trimmed.rsplit("::").next()?;
+    if last.is_empty() || !last.chars().all(|c| c.is_alphanumeric() || c == '_') {
+        return None;
+    }
+    Some(trimmed.to_string())
+}
+
+/// `Some(name)` / `Ok(name)` / `Err(name)` pattern wrapper.
+fn wrapped_pattern_binding(pattern: Node<'_>, src: &str) -> Option<(String, String)> {
+    let mut pattern = pattern;
+    while pattern.kind() == "match_pattern" {
+        pattern = pattern.named_child(0)?;
+    }
+    if pattern.kind() != "tuple_struct_pattern" {
+        return None;
+    }
+    let type_node = pattern.child_by_field_name("type")?;
+    let wrapper = text(type_node, src).rsplit("::").next()?.trim().to_string();
+    if !matches!(wrapper.as_str(), "Some" | "Ok" | "Err") {
+        return None;
+    }
+    let mut binding = None;
+    let mut cursor = pattern.walk();
+    for child in pattern.children(&mut cursor) {
+        if Some(child) == Some(type_node) || !child.is_named() {
+            continue;
+        }
+        if child.kind() == "identifier" {
+            if binding.is_some() {
+                return None;
+            }
+            binding = Some(text(child, src).to_string());
+        } else {
+            return None;
+        }
+    }
+    Some((wrapper, binding?))
+}
+
+fn unwrap_pattern_type(text: &str, wrapper: &str) -> Option<String> {
+    let s = text.trim();
+    let lt = s.find('<')?;
+    let head = s[..lt].trim();
+    let head_name = head.rsplit("::").next().unwrap_or(head).trim();
+    let expected = if wrapper == "Some" {
+        "Option"
+    } else {
+        "Result"
+    };
+    if head_name != expected {
+        return None;
+    }
+    let tail = &s[lt + 1..];
+    let close = matching_angle_end(tail)?;
+    let inner = &tail[..close];
+    let args = split_top_level_args(inner);
+    let picked = if wrapper == "Err" {
+        args.get(1).copied()
+    } else {
+        args.first().copied()
+    };
+    let picked = picked?.trim();
+    if picked.is_empty() {
+        None
+    } else {
+        Some(picked.to_string())
+    }
+}
+
+fn matching_angle_end(tail: &str) -> Option<usize> {
+    let mut depth = 1usize;
+    for (idx, ch) in tail.char_indices() {
+        match ch {
+            '<' => depth += 1,
+            '>' => {
+                depth = depth.saturating_sub(1);
+                if depth == 0 {
+                    return Some(idx);
+                }
+            }
+            _ => {}
+        }
+    }
+    None
+}
+
+fn split_top_level_args(text: &str) -> Vec<&str> {
+    let mut out = Vec::new();
+    let mut depth = 0usize;
+    let mut start = 0usize;
+    for (idx, ch) in text.char_indices() {
+        match ch {
+            '<' | '(' | '[' => depth += 1,
+            '>' | ')' | ']' => depth = depth.saturating_sub(1),
+            ',' if depth == 0 => {
+                out.push(text[start..idx].trim());
+                start = idx + 1;
+            }
+            _ => {}
+        }
+    }
+    out.push(text[start..].trim());
+    out
 }
 
 fn sig_before_body(node: Node<'_>, src: &str) -> String {
@@ -246,19 +363,36 @@ fn pattern_names(node: Node<'_>, src: &str) -> Vec<String> {
     let mut names = Vec::new();
     let mut stack = vec![node];
     while let Some(current) = stack.pop() {
-        if current.kind() == "identifier" {
-            let name = text(current, src);
-            if name != "_" {
-                names.push(name.to_string());
+        match current.kind() {
+            "identifier" => {
+                let name = text(current, src);
+                // Uppercase identifiers in patterns are paths, variants or
+                // types, not bindings.
+                let upper = name.chars().next().is_some_and(|c| c.is_uppercase());
+                if name != "_" && !upper {
+                    names.push(name.to_string());
+                }
+                continue;
             }
-            continue;
+            "scoped_identifier"
+            | "scoped_type_identifier"
+            | "field_identifier"
+            | "type_identifier"
+            | "primitive_type"
+            | "self"
+            | "super"
+            | "crate" => continue,
+            _ => {}
         }
-        if current.kind() == "field_identifier" || current.kind() == "type_identifier" {
-            continue;
-        }
-        let mut cursor = current.walk();
-        let children: Vec<Node<'_>> = current.children(&mut cursor).collect();
-        for child in children.into_iter().rev() {
+        let count = current.child_count();
+        for index in 0..count {
+            let Some(child) = current.child(index) else {
+                continue;
+            };
+            let field = current.field_name_for_child(index);
+            if matches!(field, Some("condition" | "type" | "trait" | "path")) {
+                continue;
+            }
             stack.push(child);
         }
     }
@@ -629,15 +763,39 @@ impl<'a> State<'a> {
                 let label = pattern
                     .map(|p| clean(text(p, src), TEXT_MAX_CHARS))
                     .unwrap_or_default();
+                let scrutinee_type = node
+                    .parent()
+                    .and_then(|block| block.parent())
+                    .filter(|parent| parent.kind() == "match_expression")
+                    .and_then(|parent| parent.child_by_field_name("value"))
+                    .filter(|value| value.kind() == "identifier")
+                    .and_then(|value| {
+                        lookup_type(&self.scopes, text(value, src), value.start_byte())
+                    });
+                let wrapped = pattern
+                    .and_then(|p| wrapped_pattern_binding(p, src))
+                    .and_then(|(wrapper, binding)| {
+                        let outer = scrutinee_type.clone()?;
+                        Some((binding, unwrap_pattern_type(&outer, &wrapper)?))
+                    });
                 let bindings = pattern
                     .map(|p| pattern_names(p, src))
                     .unwrap_or_default()
                     .into_iter()
-                    .map(|name| Binding {
-                        name,
-                        type_text: None,
-                        visible_from: 0,
-                        symbol: false,
+                    .map(|name| {
+                        let type_text = if let Some((binding, inner)) = &wrapped
+                            && *binding == name
+                        {
+                            Some(inner.clone())
+                        } else {
+                            lookup_type(&self.scopes, &name, node.start_byte())
+                        };
+                        Binding {
+                            name,
+                            type_text,
+                            visible_from: 0,
+                            symbol: false,
+                        }
                     })
                     .collect();
                 self.scopes.push(bindings);
@@ -663,7 +821,8 @@ impl<'a> State<'a> {
                             let type_text = params
                                 .iter()
                                 .find(|p| p.name == name)
-                                .and_then(|p| p.type_text.clone());
+                                .and_then(|p| p.type_text.clone())
+                                .or_else(|| lookup_type(&self.scopes, &name, node.start_byte()));
                             Binding {
                                 name,
                                 type_text,
@@ -827,8 +986,25 @@ impl<'a> State<'a> {
         } else {
             None
         };
+        let wrapped = wrapped_pattern_binding(pattern, src).and_then(|(wrapper, binding)| {
+            let value = node.child_by_field_name("value")?;
+            let outer = if value.kind() == "identifier" {
+                lookup_type(&self.scopes, text(value, src), value.start_byte())
+            } else {
+                None
+            }?;
+            Some((binding, unwrap_pattern_type(&outer, &wrapper)?))
+        });
         for name in names {
-            let binding_type = if simple { type_text.clone() } else { None };
+            let binding_type = if simple {
+                type_text.clone()
+            } else if let Some((binding, inner)) = &wrapped
+                && *binding == name
+            {
+                Some(inner.clone())
+            } else {
+                lookup_type(&self.scopes, &name, pattern.start_byte())
+            };
             if let Some(scope) = self.scopes.last_mut() {
                 scope.push(Binding {
                     name,
@@ -1514,8 +1690,9 @@ fn infer_constructor_type(value: Node<'_>, src: &str) -> Option<String> {
                 return None;
             }
             let path = function.child_by_field_name("path")?;
-            let type_name = type_name_from_text(text(path, src))?;
-            if matches!(type_name.as_str(), "Arc" | "Box" | "Rc") && name == "new" {
+            let type_path = type_path_from_text(text(path, src))?;
+            let last = type_path.rsplit("::").next().unwrap_or(&type_path);
+            if matches!(last, "Arc" | "Box" | "Rc") && name == "new" {
                 let args = value.child_by_field_name("arguments")?;
                 let first = named_children(args).into_iter().next()?;
                 let inner = match first.kind() {
@@ -1525,11 +1702,11 @@ fn infer_constructor_type(value: Node<'_>, src: &str) -> Option<String> {
                 return infer_constructor_type(inner, src)
                     .or_else(|| infer_struct_or_new(inner, src));
             }
-            Some(type_name)
+            Some(type_path)
         }
         "struct_expression" => {
             let name = value.child_by_field_name("name")?;
-            type_name_from_text(text(name, src))
+            type_path_from_text(text(name, src))
         }
         _ => None,
     }
@@ -1538,7 +1715,7 @@ fn infer_constructor_type(value: Node<'_>, src: &str) -> Option<String> {
 fn infer_struct_or_new(value: Node<'_>, src: &str) -> Option<String> {
     if value.kind() == "struct_expression" {
         let name = value.child_by_field_name("name")?;
-        return type_name_from_text(text(name, src));
+        return type_path_from_text(text(name, src));
     }
     None
 }

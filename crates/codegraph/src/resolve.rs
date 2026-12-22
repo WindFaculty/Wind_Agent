@@ -122,8 +122,8 @@ pub fn build(mut files: Vec<Arc<FileFacts>>, semantic: Option<&SemanticIndex>) -
             }
 
             let mut seen_imports: HashSet<(u32, u32)> = HashSet::new();
-            for import in &file.imports {
-                let Some((target, _)) = resolver.module_file_import(fidx, import) else {
+            for (ii, import) in file.imports.iter().enumerate() {
+                let Some((target, _)) = resolver.module_file_import(fidx, ii) else {
                     continue;
                 };
                 if target == fidx || !seen_imports.insert((target, import.line)) {

@@ -865,3 +865,314 @@ fn repo_rpc_edges_do_not_stop_at_name_constants() {
         "rpc edges stopped at constants: {stopped:?}"
     );
 }
+
+#[test]
+fn field_and_return_types_resolve_through_the_declaring_file() {
+    let session = r#"
+pub struct Handle;
+impl Handle {
+    pub fn close(&self) {}
+}
+pub struct Session;
+impl Session {
+    pub fn browser_settings(&self) -> Option<u32> { None }
+}
+pub fn make_handle() -> Handle { Handle }
+"#;
+    let tools = r#"
+use crate::session::Session;
+pub struct ToolContext {
+    pub session: std::sync::Arc<Session>,
+}
+"#;
+    let browser = r#"
+use crate::tools::ToolContext;
+fn f(ctx: &ToolContext) {
+    let _ = ctx.session.browser_settings();
+    let h = crate::session::make_handle();
+    h.close();
+}
+fn chain() {
+    crate::session::make_handle().close();
+}
+"#;
+    let graph = build_sources(&[
+        ("crates/a/src/session.rs", RUST, session),
+        ("crates/a/src/tools.rs", RUST, tools),
+        ("crates/a/src/browser.rs", RUST, browser),
+    ]);
+    assert_eq!(
+        assert_resolved(
+            &graph,
+            "crates/a/src/browser.rs",
+            browser,
+            "ctx.session.browser_settings()",
+            "browser_settings",
+            "crates/a/src/session.rs",
+            "browser_settings"
+        ),
+        GraphEdgeBasis::TypeHint
+    );
+    assert_eq!(
+        assert_resolved(
+            &graph,
+            "crates/a/src/browser.rs",
+            browser,
+            "h.close();",
+            "close",
+            "crates/a/src/session.rs",
+            "close"
+        ),
+        GraphEdgeBasis::TypeHint
+    );
+    assert_eq!(
+        assert_resolved(
+            &graph,
+            "crates/a/src/browser.rs",
+            browser,
+            "make_handle().close()",
+            "close",
+            "crates/a/src/session.rs",
+            "close"
+        ),
+        GraphEdgeBasis::TypeHint
+    );
+}
+
+#[test]
+fn qualified_type_paths_and_private_glob_imports_resolve() {
+    let tools = r#"
+pub struct ToolRegistry;
+impl ToolRegistry {
+    pub fn new() -> Self { ToolRegistry }
+    pub fn register(&mut self) {}
+}
+"#;
+    let browser = r#"
+fn register_all(registry: &mut crate::tools::ToolRegistry) {
+    registry.register();
+}
+fn fresh() {
+    let registry = crate::tools::ToolRegistry::new();
+    registry.register();
+}
+"#;
+    let window_state = r#"
+pub struct WindowStateStore;
+impl WindowStateStore {
+    pub fn new() -> Self { WindowStateStore }
+    pub fn restore_main_window(&self) {}
+}
+fn setup() {
+    let window_state_store = crate::window_state::WindowStateStore::new();
+    window_state_store.restore_main_window();
+}
+"#;
+    let error = r#"
+pub enum GatewayError { Failed }
+impl GatewayError {
+    pub fn error_code(&self) -> u32 { 0 }
+}
+"#;
+    let scheduler_mod = "use crate::error::GatewayError;\npub mod attempt;\n";
+    let scheduler_attempt = r#"
+use super::*;
+fn fail(error: &GatewayError) {
+    error.error_code();
+}
+"#;
+    let graph = build_sources(&[
+        ("crates/a/src/tools.rs", RUST, tools),
+        ("crates/a/src/browser.rs", RUST, browser),
+        ("crates/a/src/window_state.rs", RUST, window_state),
+        ("crates/a/src/error.rs", RUST, error),
+        ("crates/a/src/scheduler/mod.rs", RUST, scheduler_mod),
+        ("crates/a/src/scheduler/attempt.rs", RUST, scheduler_attempt),
+    ]);
+    assert_eq!(
+        assert_resolved(
+            &graph,
+            "crates/a/src/browser.rs",
+            browser,
+            "registry.register();",
+            "register",
+            "crates/a/src/tools.rs",
+            "register"
+        ),
+        GraphEdgeBasis::TypeHint
+    );
+    assert_eq!(
+        assert_resolved(
+            &graph,
+            "crates/a/src/window_state.rs",
+            window_state,
+            "window_state_store.restore_main_window()",
+            "restore_main_window",
+            "crates/a/src/window_state.rs",
+            "restore_main_window"
+        ),
+        GraphEdgeBasis::TypeHint
+    );
+    assert_eq!(
+        assert_resolved(
+            &graph,
+            "crates/a/src/scheduler/attempt.rs",
+            scheduler_attempt,
+            "error.error_code()",
+            "error_code",
+            "crates/a/src/error.rs",
+            "error_code"
+        ),
+        GraphEdgeBasis::TypeHint
+    );
+}
+
+#[test]
+fn match_guards_if_let_chains_and_let_else_do_not_shadow_names() {
+    let src = r#"
+fn valid(id: u32) -> bool { id > 0 }
+fn fallback() {}
+fn other() {}
+fn f(opt: Option<u32>) {
+    match opt {
+        Some(id) if valid(id) => { valid(id); }
+        _ => { other(); }
+    }
+    if let Some(id) = opt
+        && valid(id)
+    {
+        fallback();
+    }
+    let Some(id) = opt else {
+        fallback();
+        return;
+    };
+    let _ = id;
+}
+"#;
+    let graph = build_sources(&[("crates/a/src/lib.rs", RUST, src)]);
+    let path = "crates/a/src/lib.rs";
+    assert_eq!(
+        assert_resolved(
+            &graph,
+            path,
+            src,
+            "Some(id) if valid(id)",
+            "valid",
+            path,
+            "valid"
+        ),
+        GraphEdgeBasis::SameFile
+    );
+    assert_eq!(
+        assert_resolved(
+            &graph,
+            path,
+            src,
+            "=> { valid(id); }",
+            "valid",
+            path,
+            "valid"
+        ),
+        GraphEdgeBasis::SameFile
+    );
+    assert_eq!(
+        assert_resolved(&graph, path, src, "&& valid(id)", "valid", path, "valid"),
+        GraphEdgeBasis::SameFile
+    );
+    let fallback_lines: Vec<u32> = src
+        .lines()
+        .enumerate()
+        .filter(|(_, l)| l.contains("fallback();"))
+        .map(|(i, _)| i as u32 + 1)
+        .collect();
+    assert_eq!(fallback_lines.len(), 2);
+    for line in fallback_lines {
+        let edges = call_edges(&graph, path, line, "fallback");
+        assert!(
+            resolved_targets(&graph, &edges)
+                .iter()
+                .any(|(p, n, _)| p == path && n == "fallback"),
+            "fallback at {line}"
+        );
+    }
+}
+
+#[test]
+fn production_file_named_test_tool_and_cfg_feature_symbols_resolve() {
+    let tool = "pub fn enabled_from_env() -> bool { true }\n";
+    let mod_rs = "pub mod test_tool;\nfn m1() {\n    if test_tool::enabled_from_env() {}\n}\n";
+    let feature =
+        "#[cfg(feature = \"g2-test-directives\")]\nfn parse_hold() {}\nfn f() { parse_hold(); }\n";
+    let graph = build_sources(&[
+        ("crates/a/src/test_tool.rs", RUST, tool),
+        ("crates/a/src/lib.rs", RUST, mod_rs),
+        ("crates/a/src/feature.rs", RUST, feature),
+    ]);
+    assert_eq!(
+        assert_resolved(
+            &graph,
+            "crates/a/src/lib.rs",
+            mod_rs,
+            "test_tool::enabled_from_env()",
+            "enabled_from_env",
+            "crates/a/src/test_tool.rs",
+            "enabled_from_env"
+        ),
+        GraphEdgeBasis::Path
+    );
+    assert_eq!(
+        assert_resolved(
+            &graph,
+            "crates/a/src/feature.rs",
+            feature,
+            "parse_hold();",
+            "parse_hold",
+            "crates/a/src/feature.rs",
+            "parse_hold"
+        ),
+        GraphEdgeBasis::SameFile
+    );
+}
+
+#[test]
+fn destructured_and_closure_bindings_keep_the_outer_type_for_receivers() {
+    let src = r#"
+struct Workspace;
+impl Workspace {
+    fn restore(&self) {}
+}
+struct Scope;
+impl Scope {
+    fn check(&self) {}
+}
+fn restore(workspace: Arc<Workspace>, restored: Result<Result<((), Workspace), ()>, ()>) {
+    let Ok(Ok((records, workspace))) = restored else {
+        return;
+    };
+    workspace.restore();
+    let _ = records;
+}
+fn filter(scope: Option<&Scope>) {
+    let _ = scope.filter(|scope| scope.check());
+}
+"#;
+    let graph = build_sources(&[("crates/a/src/lib.rs", RUST, src)]);
+    let path = "crates/a/src/lib.rs";
+    assert_eq!(
+        assert_resolved(
+            &graph,
+            path,
+            src,
+            "workspace.restore();",
+            "restore",
+            path,
+            "restore"
+        ),
+        GraphEdgeBasis::TypeHint
+    );
+    assert_eq!(
+        assert_resolved(&graph, path, src, "scope.check()", "check", path, "check"),
+        GraphEdgeBasis::TypeHint
+    );
+}

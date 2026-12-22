@@ -1,5 +1,6 @@
 //! Resolves one call site to workspace symbols.
 
+use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
@@ -272,6 +273,45 @@ pub(super) struct FileIndex {
     implementing: HashMap<String, Vec<String>>,
 }
 
+fn line_in_inline_test(facts: &FileFacts, line: u32) -> bool {
+    facts
+        .symbols
+        .iter()
+        .any(|s| s.is_test && s.start_line <= line && line <= s.end_line)
+}
+
+fn resolve_import_target(
+    paths: &Paths,
+    facts: &FileFacts,
+    import: &ImportFacts,
+) -> (Option<u32>, bool) {
+    let inside_inline = facts.language == GraphLanguage::Rust
+        && (line_in_inline_test(facts, import.line)
+            || facts
+                .symbols
+                .iter()
+                .any(|s| s.end_line < import.line && !s.is_test));
+    let resolve = |module: &str| -> Option<u32> {
+        if inside_inline
+            && module.split("::").next() == Some("super")
+            && let Some(found) = module::module_file_super_test(paths, &facts.path, module)
+        {
+            return Some(found);
+        }
+        module::module_file(paths, &facts.path, facts.language, module)
+    };
+    if let Some(target) = resolve(&import.module) {
+        return (Some(target), false);
+    }
+    if facts.language == GraphLanguage::Rust
+        && let Some((prefix, _)) = import.module.rsplit_once("::")
+        && let Some(target) = resolve(prefix)
+    {
+        return (Some(target), true);
+    }
+    (None, false)
+}
+
 pub(super) struct Resolver<'a> {
     pub(super) files: &'a [Arc<FileFacts>],
     pub(super) paths: Paths,
@@ -282,8 +322,8 @@ pub(super) struct Resolver<'a> {
     bound_calls: Vec<BoundCalls>,
     /// `(crate root, owner, method)` to method nodes across the crate.
     crate_methods: HashMap<(String, String, String), Vec<Node>>,
-    /// `(crate root, type name)` to files that define the type.
-    crate_types: HashMap<(String, String), Vec<u32>>,
+    type_cache: RefCell<Vec<HashMap<String, Option<u32>>>>,
+    import_targets: Vec<Vec<(Option<u32>, bool)>>,
 }
 
 fn is_type_kind(kind: GraphSymbolKind) -> bool {
@@ -305,8 +345,8 @@ impl<'a> Resolver<'a> {
         let mut by_name_method: HashMap<Family, HashMap<String, Vec<Node>>> = HashMap::new();
         let mut test_files = Vec::with_capacity(files.len());
         let mut bound_calls: Vec<BoundCalls> = Vec::with_capacity(files.len());
+        let mut import_targets: Vec<Vec<(Option<u32>, bool)>> = Vec::with_capacity(files.len());
         let mut crate_methods: HashMap<(String, String, String), Vec<Node>> = HashMap::new();
-        let mut crate_types: HashMap<(String, String), Vec<u32>> = HashMap::new();
         for (fi, file) in files.iter().enumerate() {
             let fidx = fi as u32;
             let mut index = FileIndex::default();
@@ -387,12 +427,6 @@ impl<'a> Resolver<'a> {
                                 symbol: Some(si as u32),
                             });
                     }
-                    if is_type_kind(sym.kind) && sym.owner.is_none() {
-                        crate_types
-                            .entry((root.clone(), sym.name.clone()))
-                            .or_default()
-                            .push(fidx);
-                    }
                 }
                 for (owner, traits) in &index.implementing {
                     for trait_name in traits {
@@ -413,6 +447,12 @@ impl<'a> Resolver<'a> {
             }
             indexes.push(index);
             test_files.push(file_is_test_path(&file.path));
+            import_targets.push(
+                file.imports
+                    .iter()
+                    .map(|import| resolve_import_target(&paths, file, import))
+                    .collect(),
+            );
             let mut bounds: BoundCalls = HashMap::new();
             for (ci, call) in file.calls.iter().enumerate() {
                 if let Some(name) = &call.bound_to
@@ -437,7 +477,8 @@ impl<'a> Resolver<'a> {
             test_files,
             bound_calls,
             crate_methods,
-            crate_types,
+            type_cache: RefCell::new((0..files.len()).map(|_| HashMap::new()).collect()),
+            import_targets,
         }
     }
 
@@ -460,50 +501,32 @@ impl<'a> Resolver<'a> {
             .is_some_and(|s| s.is_test)
     }
 
-    fn line_in_inline_test(facts: &FileFacts, line: u32) -> bool {
-        facts
-            .symbols
-            .iter()
-            .any(|s| s.is_test && s.start_line <= line && line <= s.end_line)
-    }
-
     /// Module file for an import, plus the symbol name to look up inside it.
     pub(super) fn module_file_import(
         &self,
         cur_file: u32,
-        import: &ImportFacts,
+        import_index: usize,
     ) -> Option<(u32, String)> {
         let facts = self.file(cur_file);
-        let inside_inline = facts.language == GraphLanguage::Rust
-            && (Self::line_in_inline_test(facts, import.line)
-                || facts
-                    .symbols
-                    .iter()
-                    .any(|s| s.end_line < import.line && !s.is_test));
+        let import = &facts.imports[import_index];
         let explicit = match import.imported.as_str() {
             "*" | "" | "self" => None,
             other => Some(other.to_string()),
         };
-        let resolve = |module: &str| -> Option<u32> {
-            if inside_inline
-                && module.split("::").next() == Some("super")
-                && let Some(found) =
-                    module::module_file_super_test(&self.paths, &facts.path, module)
-            {
-                return Some(found);
-            }
-            module::module_file(&self.paths, &facts.path, facts.language, module)
-        };
-        if let Some(target) = resolve(&import.module) {
-            return Some((target, explicit.unwrap_or_default()));
-        }
-        if facts.language == GraphLanguage::Rust
-            && let Some((prefix, last)) = import.module.rsplit_once("::")
-            && let Some(target) = resolve(prefix)
-        {
+        let (target, fallback) = *self
+            .import_targets
+            .get(cur_file as usize)?
+            .get(import_index)?;
+        let target = target?;
+        if fallback {
+            let last = import
+                .module
+                .rsplit_once("::")
+                .map(|(_, last)| last)
+                .unwrap_or("");
             return Some((target, explicit.unwrap_or_else(|| last.to_string())));
         }
-        None
+        Some((target, explicit.unwrap_or_default()))
     }
 
     fn module_for_call(&self, cur_file: u32, module: &str, inside_test: bool) -> Option<u32> {
@@ -636,7 +659,7 @@ impl<'a> Resolver<'a> {
         call: &CallFacts,
         name: &str,
         prior: &[Option<Node>],
-    ) -> Option<(String, bool)> {
+    ) -> Option<(String, bool, u32)> {
         if !is_simple_identifier(name) {
             return None;
         }
@@ -658,9 +681,9 @@ impl<'a> Resolver<'a> {
                 &bound.callee,
                 Callee::Method(Receiver::CallResult(base)) if *base as usize != bound_index && is_unwrap_method(&bound.name)
             );
-        let type_text = self.call_result_type(file, bound_index, prior)?;
+        let (type_text, provenance) = self.call_result_type_info(file, bound_index, prior)?;
         if is_unwrap {
-            return Some((type_text, true));
+            return Some((type_text, true, provenance));
         }
         let marker = rust && bound.snippet.contains('?');
         let peeled = if marker {
@@ -668,14 +691,25 @@ impl<'a> Resolver<'a> {
         } else {
             type_text
         };
-        Some((peeled, marker))
+        Some((peeled, marker, provenance))
     }
 
-    /// Return type of the resolved target of call `index`; wrapper calls
-    /// (`unwrap`, `expect`) look through their receiver call.
-    fn call_result_type(&self, file: u32, index: usize, prior: &[Option<Node>]) -> Option<String> {
+    /// Return type of the resolved target of call `index` and the file that
+    /// declares that return type. Wrapper calls (`unwrap`, `expect`) look
+    /// through their receiver call.
+    fn call_result_type_info(
+        &self,
+        file: u32,
+        index: usize,
+        prior: &[Option<Node>],
+    ) -> Option<(String, u32)> {
         if let Some(Some(node)) = prior.get(index) {
-            return self.sym(*node).and_then(|s| s.return_type.clone());
+            let sym = self.sym(*node)?;
+            let mut ty = sym.return_type.clone()?;
+            if ty == "Self" {
+                ty = sym.owner.clone()?;
+            }
+            return Some((ty, node.file));
         }
         let facts = self.file(file);
         let call = &facts.calls[index];
@@ -684,8 +718,9 @@ impl<'a> Resolver<'a> {
             && is_unwrap_method(&call.name)
             && (*base as usize) < index
         {
-            let base_type = self.call_result_type(file, *base as usize, prior)?;
-            return Some(unwrap_result_option(&base_type));
+            let (base_type, provenance) =
+                self.call_result_type_info(file, *base as usize, prior)?;
+            return Some((unwrap_result_option(&base_type), provenance));
         }
         None
     }
@@ -732,15 +767,17 @@ impl<'a> Resolver<'a> {
                 if matches!(import.imported.as_str(), "*" | "") {
                     continue;
                 }
-                if self.module_file_import(file, import).is_some() {
-                    imported.extend(self.resolve_import_symbol(file, import, &call.name));
+                if self.module_file_import(file, ii).is_some() {
+                    imported.extend(self.resolve_import_symbol(file, ii, &call.name));
                 } else {
                     external_import = true;
                 }
             }
         }
-        for import in facts.imports.iter().filter(|i| i.imported == "*") {
-            imported.extend(self.resolve_import_symbol(file, import, &call.name));
+        for (ii, import) in facts.imports.iter().enumerate() {
+            if import.imported == "*" {
+                imported.extend(self.resolve_import_symbol(file, ii, &call.name));
+            }
         }
         dedupe(&mut imported);
         if let Some(outcome) = self.decide_for(file, call, imported, GraphEdgeBasis::Import) {
@@ -753,13 +790,8 @@ impl<'a> Resolver<'a> {
     }
 
     /// Symbols an import brings into `cur_file`, for a use of `wanted`.
-    fn resolve_import_symbol(
-        &self,
-        cur_file: u32,
-        import: &ImportFacts,
-        wanted: &str,
-    ) -> Vec<Node> {
-        let Some((target, name)) = self.module_file_import(cur_file, import) else {
+    fn resolve_import_symbol(&self, cur_file: u32, import_index: usize, wanted: &str) -> Vec<Node> {
+        let Some((target, name)) = self.module_file_import(cur_file, import_index) else {
             return Vec::new();
         };
         let name = if name.is_empty() { wanted } else { &name };
@@ -817,7 +849,10 @@ impl<'a> Resolver<'a> {
             return out;
         }
         let facts = self.file(file);
-        for import in facts.imports.iter().filter(|i| i.reexport) {
+        for (ii, import) in facts.imports.iter().enumerate() {
+            if !import.reexport {
+                continue;
+            }
             let wanted = if import.imported == "*" {
                 name
             } else if import.imported == name || import.local == name {
@@ -825,7 +860,7 @@ impl<'a> Resolver<'a> {
             } else {
                 continue;
             };
-            if let Some((target, _)) = self.module_file_import(file, import) {
+            if let Some((target, _)) = self.module_file_import(file, ii) {
                 let found = self.lookup_exported_inner(target, wanted, visited, depth + 1);
                 out.extend(found);
             }
@@ -1059,10 +1094,17 @@ impl<'a> Resolver<'a> {
                         .decide_for(file, call, cands, GraphEdgeBasis::SelfType)
                         .unwrap_or_else(|| self.name_only(file, call, &call.name, Pool::Method));
                 }
-                let Some(text) = self.final_field_text(file, owner, path) else {
+                let Some((text, declared_in)) = self.final_field_text(file, owner, path) else {
                     return self.name_only(file, call, &call.name, Pool::Method);
                 };
-                self.finish_peeled(file, call, &text, GraphEdgeBasis::TypeHint, true)
+                self.finish_peeled(
+                    file,
+                    declared_in,
+                    call,
+                    &text,
+                    GraphEdgeBasis::TypeHint,
+                    true,
+                )
             }
             Receiver::Local {
                 name,
@@ -1073,6 +1115,7 @@ impl<'a> Resolver<'a> {
                     if fields.is_empty() {
                         return self.finish_peeled(
                             file,
+                            file,
                             call,
                             text,
                             GraphEdgeBasis::TypeHint,
@@ -1082,11 +1125,13 @@ impl<'a> Resolver<'a> {
                     let Some(Peeled::Type(base)) = peel_type_mode(text, "", true) else {
                         return self.name_only(file, call, &call.name, Pool::Method);
                     };
-                    let Some(final_text) = self.final_field_text(file, base, fields) else {
+                    let Some((final_text, declared_in)) = self.final_field_text(file, base, fields)
+                    else {
                         return self.name_only(file, call, &call.name, Pool::Method);
                     };
                     return self.finish_peeled(
                         file,
+                        declared_in,
                         call,
                         &final_text,
                         GraphEdgeBasis::TypeHint,
@@ -1096,12 +1141,13 @@ impl<'a> Resolver<'a> {
                 if let Some(outcome) = self.python_module_receiver(file, call, name, fields) {
                     return outcome;
                 }
-                if let Some((text, peel_marker)) =
+                if let Some((text, peel_marker, provenance)) =
                     self.bound_local_type(file, call_index, call, name, prior)
                 {
                     if fields.is_empty() {
                         return self.finish_peeled(
                             file,
+                            provenance,
                             call,
                             &text,
                             GraphEdgeBasis::TypeHint,
@@ -1111,11 +1157,14 @@ impl<'a> Resolver<'a> {
                     let Some(Peeled::Type(base)) = peel_type_mode(&text, "", peel_marker) else {
                         return self.name_only(file, call, &call.name, Pool::Method);
                     };
-                    let Some(final_text) = self.final_field_text(file, base, fields) else {
+                    let Some((final_text, declared_in)) =
+                        self.final_field_text(provenance, base, fields)
+                    else {
                         return self.name_only(file, call, &call.name, Pool::Method);
                     };
                     return self.finish_peeled(
                         file,
+                        declared_in,
                         call,
                         &final_text,
                         GraphEdgeBasis::TypeHint,
@@ -1128,7 +1177,9 @@ impl<'a> Resolver<'a> {
                 self.name_only(file, call, &call.name, Pool::Method)
             }
             Receiver::CallResult(index) => {
-                let Some(ret) = self.call_result_type(file, *index as usize, prior) else {
+                let Some((ret, provenance)) =
+                    self.call_result_type_info(file, *index as usize, prior)
+                else {
                     if let Some(outcome) = self.web_unknown_receiver(file, &call.name) {
                         return outcome;
                     }
@@ -1151,27 +1202,12 @@ impl<'a> Resolver<'a> {
                 let Some(current) = current else {
                     return self.name_only(file, call, &call.name, Pool::Method);
                 };
-                match self.methods_on_type(file, &current, &call.name) {
+                match self.methods_for_type(provenance, &current, &call.name) {
                     TypeLookup::Found(nodes) => self
                         .decide_for(file, call, nodes, GraphEdgeBasis::TypeHint)
                         .unwrap_or_else(|| self.name_only(file, call, &call.name, Pool::Method)),
-                    other => {
-                        if let Some(target) = prior.get(*index as usize).and_then(|n| *n)
-                            && target.file != file
-                            && let TypeLookup::Found(nodes) =
-                                self.methods_on_type(target.file, &current, &call.name)
-                        {
-                            return self
-                                .decide_for(file, call, nodes, GraphEdgeBasis::TypeHint)
-                                .unwrap_or_else(|| {
-                                    self.name_only(file, call, &call.name, Pool::Method)
-                                });
-                        }
-                        match other {
-                            TypeLookup::External => Outcome::External,
-                            _ => self.name_only(file, call, &call.name, Pool::Method),
-                        }
-                    }
+                    TypeLookup::External => Outcome::External,
+                    TypeLookup::Missing => self.name_only(file, call, &call.name, Pool::Method),
                 }
             }
             Receiver::Other => {
@@ -1240,6 +1276,7 @@ impl<'a> Resolver<'a> {
     fn finish_peeled(
         &self,
         file: u32,
+        provenance: u32,
         call: &CallFacts,
         text: &str,
         basis: GraphEdgeBasis,
@@ -1247,10 +1284,10 @@ impl<'a> Resolver<'a> {
     ) -> Outcome {
         match peel_type_mode(text, &call.name, peel_result) {
             Some(Peeled::Type(name)) => {
-                let Some(current) = self.self_or(name, file, call) else {
+                let Some(current) = self.self_or(name, provenance, call) else {
                     return self.name_only(file, call, &call.name, Pool::Method);
                 };
-                match self.methods_on_type(file, &current, &call.name) {
+                match self.methods_for_type(provenance, &current, &call.name) {
                     TypeLookup::Found(nodes) => self
                         .decide_for(file, call, nodes, basis)
                         .unwrap_or_else(|| self.name_only(file, call, &call.name, Pool::Method)),
@@ -1283,63 +1320,107 @@ impl<'a> Resolver<'a> {
         })
     }
 
-    /// Declared type text of the last field in `owner.a.b`.
-    fn final_field_text(&self, file: u32, owner: String, fields: &[String]) -> Option<String> {
+    /// Declared type text of the last field in `owner.a.b` and the file
+    /// that declares that field.
+    fn final_field_text(
+        &self,
+        file: u32,
+        owner: String,
+        fields: &[String],
+    ) -> Option<(String, u32)> {
         let mut current = owner;
+        let mut provenance = file;
         let (last, intermediates) = fields.split_last()?;
         for segment in intermediates {
-            let text = self.field_text(file, &current, segment)?;
+            let (text, declared_in) = self.field_text(provenance, &current, segment)?;
             match peel_type(&text, "") {
-                Some(Peeled::Type(next)) => current = next,
+                Some(Peeled::Type(next)) => {
+                    current = next;
+                    provenance = declared_in;
+                }
                 _ => return None,
             }
         }
-        self.field_text(file, &current, last)
+        self.field_text(provenance, &current, last)
     }
 
-    fn field_text(&self, file: u32, owner: &str, field: &str) -> Option<String> {
-        if let Some(text) = self
-            .index(file)
-            .fields
-            .get(owner)
-            .and_then(|fields| fields.get(field))
+    /// File that declares the fields of `owner`, resolved through the
+    /// imports and declarations of `provenance`.
+    fn fields_owner(&self, provenance: u32, owner: &str) -> Option<(u32, String)> {
+        if let Some((qualifier, short)) = owner.rsplit_once("::")
+            && !qualifier.is_empty()
         {
-            return Some(text.clone());
-        }
-        let facts = self.file(file);
-        for import in &facts.imports {
-            if import.local != owner && import.imported != owner {
-                continue;
+            let mut paths = vec![qualifier.to_string()];
+            paths.extend(self.expand_alias(provenance, qualifier));
+            for path in paths {
+                let Some(target) = self.module_for_call(provenance, &path, false) else {
+                    continue;
+                };
+                if let Some(def_file) = self.type_defining_file(target, short) {
+                    return Some((def_file, short.to_string()));
+                }
+                if self.index(target).fields.contains_key(short) {
+                    return Some((target, short.to_string()));
+                }
             }
-            if let Some((target, _)) = self.module_file_import(file, import)
-                && let Some(text) = self
-                    .index(target)
-                    .fields
-                    .get(owner)
-                    .and_then(|fields| fields.get(field))
-            {
-                return Some(text.clone());
-            }
+            return None;
         }
-        if facts.language == GraphLanguage::Rust
-            && (self.index(file).types.contains_key(owner)
-                || self.index(file).imports_by_local.contains_key(owner))
-            && let Some(root) = module::rust_src_root(&facts.path)
-            && let Some(files) = self.crate_types.get(&(root, owner.to_string()))
-        {
-            for &fi in files {
-                if fi != file
-                    && let Some(text) = self
-                        .index(fi)
-                        .fields
-                        .get(owner)
-                        .and_then(|fields| fields.get(field))
+        let index = self.index(provenance);
+        if index.fields.contains_key(owner) || index.types.contains_key(owner) {
+            return Some((provenance, owner.to_string()));
+        }
+        let facts = self.file(provenance);
+        if let Some(list) = index.imports_by_local.get(owner) {
+            for &ii in list {
+                let import = &facts.imports[ii];
+                if matches!(import.imported.as_str(), "*" | "" | "self") {
+                    continue;
+                }
+                let Some((tf, _)) = self.module_file_import(provenance, ii) else {
+                    continue;
+                };
+                let owner_name = if import.imported == "default" {
+                    owner
+                } else {
+                    import.imported.as_str()
+                };
+                if self.index(tf).fields.contains_key(owner_name)
+                    && self.index(tf).types.contains_key(owner_name)
                 {
-                    return Some(text.clone());
+                    return Some((tf, owner_name.to_string()));
+                }
+                if let Some(def_file) = self.type_defining_file(tf, owner_name) {
+                    return Some((def_file, owner_name.to_string()));
+                }
+            }
+        }
+        if facts.language == GraphLanguage::Rust {
+            for (ii, import) in facts.imports.iter().enumerate() {
+                if import.imported != "*" {
+                    continue;
+                }
+                let Some((tf, _)) = self.module_file_import(provenance, ii) else {
+                    continue;
+                };
+                if let Some(def_file) = self.type_defining_file(tf, owner) {
+                    if self.index(def_file).fields.contains_key(owner) {
+                        return Some((def_file, owner.to_string()));
+                    }
+                    return Some((def_file, owner.to_string()));
                 }
             }
         }
         None
+    }
+
+    fn field_text(&self, provenance: u32, owner: &str, field: &str) -> Option<(String, u32)> {
+        let (declared_in, name) = self.fields_owner(provenance, owner)?;
+        self.index(declared_in)
+            .fields
+            .get(&name)
+            .and_then(|fields| fields.get(field))
+            .cloned()
+            .map(|text| (text, declared_in))
     }
 
     /// Methods named `name` on `owner` in `file`, including default methods
@@ -1410,30 +1491,65 @@ impl<'a> Resolver<'a> {
 
     /// File that defines the type `type_name` reachable from module file `tf`.
     fn type_defining_file(&self, tf: u32, type_name: &str) -> Option<u32> {
-        let facts = self.file(tf);
-        let has_type = facts
-            .symbols
-            .iter()
-            .any(|s| s.owner.is_none() && s.name == type_name && is_type_kind(s.kind));
-        if has_type {
-            return Some(tf);
-        }
-        for node in self.lookup_exported(tf, type_name) {
-            if let Some(sym) = self.sym(node)
-                && is_type_kind(sym.kind)
-                && sym.owner.is_none()
-            {
-                return Some(node.file);
-            }
-        }
-        if facts.language == GraphLanguage::Rust
-            && let Some(root) = module::rust_src_root(&facts.path)
-            && let Some(files) = self.crate_types.get(&(root, type_name.to_string()))
-            && let Some(&fi) = files.first()
+        if let Some(found) = self
+            .type_cache
+            .borrow()
+            .get(tf as usize)
+            .and_then(|map| map.get(type_name))
         {
-            return Some(fi);
+            return *found;
         }
-        None
+        let mut visited = HashSet::new();
+        let found = self.type_file_in(tf, type_name, &mut visited, 0);
+        if let Some(map) = self.type_cache.borrow_mut().get_mut(tf as usize) {
+            map.insert(type_name.to_string(), found);
+        }
+        found
+    }
+
+    /// File that declares the type `name`, following imports and re-exports
+    /// of `file` (including private imports visible to globs and children).
+    fn type_file_in(
+        &self,
+        file: u32,
+        name: &str,
+        visited: &mut HashSet<u32>,
+        depth: usize,
+    ) -> Option<u32> {
+        if depth > 12 || !visited.insert(file) {
+            return None;
+        }
+        let found = if self.index(file).types.contains_key(name) {
+            Some(file)
+        } else {
+            let facts = self.file(file);
+            let mut result = None;
+            for (ii, import) in facts.imports.iter().enumerate() {
+                let wanted = if matches!(import.imported.as_str(), "*" | "") {
+                    name
+                } else if import.local == name {
+                    if matches!(import.imported.as_str(), "default" | "self") {
+                        name
+                    } else {
+                        import.imported.as_str()
+                    }
+                } else if import.imported == name {
+                    import.imported.as_str()
+                } else {
+                    continue;
+                };
+                let Some((target, _)) = self.module_file_import(file, ii) else {
+                    continue;
+                };
+                if let Some(def) = self.type_file_in(target, wanted, visited, depth + 1) {
+                    result = Some(def);
+                    break;
+                }
+            }
+            result
+        };
+        visited.remove(&file);
+        found
     }
 
     /// `Type::method` for a type imported into `file`.
@@ -1456,7 +1572,7 @@ impl<'a> Resolver<'a> {
                 continue;
             }
             tried = true;
-            let Some((tf, _)) = self.module_file_import(file, import) else {
+            let Some((tf, _)) = self.module_file_import(file, ii) else {
                 external = true;
                 continue;
             };
@@ -1493,6 +1609,39 @@ impl<'a> Resolver<'a> {
         }
     }
 
+    /// Methods on a type named by a declared type text, resolving qualified
+    /// paths (`crate::tools::Registry`, `std::...`) against `provenance`.
+    fn methods_for_type(&self, provenance: u32, type_name: &str, method: &str) -> TypeLookup {
+        if let Some((qualifier, short)) = type_name.rsplit_once("::")
+            && !qualifier.is_empty()
+        {
+            if matches!(qualifier.split("::").next(), Some("std" | "core" | "alloc")) {
+                return TypeLookup::External;
+            }
+            let mut paths = vec![qualifier.to_string()];
+            paths.extend(self.expand_alias(provenance, qualifier));
+            for path in paths {
+                let Some(target) = self.module_for_call(provenance, &path, false) else {
+                    continue;
+                };
+                if let Some(def_file) = self.type_defining_file(target, short) {
+                    let nodes = self.methods_in_scope(def_file, short, method);
+                    return if nodes.is_empty() {
+                        TypeLookup::Missing
+                    } else {
+                        TypeLookup::Found(nodes)
+                    };
+                }
+                let nodes = self.methods_in_scope(target, short, method);
+                if !nodes.is_empty() {
+                    return TypeLookup::Found(nodes);
+                }
+            }
+            return TypeLookup::Missing;
+        }
+        self.methods_on_type(provenance, type_name, method)
+    }
+
     fn methods_on_type(&self, caller: u32, type_name: &str, method: &str) -> TypeLookup {
         let index = self.index(caller);
         let facts = self.file(caller);
@@ -1519,7 +1668,7 @@ impl<'a> Resolver<'a> {
                     continue;
                 }
                 tried_import = true;
-                let Some((tf, _)) = self.module_file_import(caller, import) else {
+                let Some((tf, _)) = self.module_file_import(caller, ii) else {
                     external = true;
                     continue;
                 };
@@ -1552,12 +1701,39 @@ impl<'a> Resolver<'a> {
             dedupe(&mut found);
             return TypeLookup::Found(found);
         }
+        let mut glob_missing = false;
+        if facts.language == GraphLanguage::Rust {
+            for (ii, import) in facts.imports.iter().enumerate() {
+                if import.imported != "*" {
+                    continue;
+                }
+                let Some((tf, _)) = self.module_file_import(caller, ii) else {
+                    continue;
+                };
+                let def_file = self.type_defining_file(tf, type_name);
+                if let Some(def_file) = def_file {
+                    let nodes = self.methods_in_scope(def_file, type_name, method);
+                    if !nodes.is_empty() {
+                        found.extend(nodes);
+                        break;
+                    }
+                    glob_missing = true;
+                }
+            }
+            if !found.is_empty() {
+                dedupe(&mut found);
+                return TypeLookup::Found(found);
+            }
+        }
         if tried_import {
-            return if external && !missing {
+            return if external && !missing && !glob_missing {
                 TypeLookup::External
             } else {
                 TypeLookup::Missing
             };
+        }
+        if glob_missing {
+            return TypeLookup::Missing;
         }
         if is_known_std_type(type_name) && facts.language == GraphLanguage::Rust {
             return TypeLookup::External;
@@ -1602,7 +1778,7 @@ impl<'a> Resolver<'a> {
                 continue;
             }
             if let Some(node) = self
-                .resolve_import_symbol(file, import, symbol)
+                .resolve_import_symbol(file, ii, symbol)
                 .into_iter()
                 .next()
             {
@@ -1739,12 +1915,11 @@ fn is_known_std_type(name: &str) -> bool {
 
 fn file_is_test_path(path: &str) -> bool {
     let name = path.rsplit('/').next().unwrap_or(path);
+    let python = name.ends_with(".py") || name.ends_with(".pyi");
     path.split('/').any(|s| s == "tests" || s == "__tests__")
         || name.contains(".test.")
         || name.contains(".spec.")
-        || name.starts_with("test_")
-        || name.ends_with("_test.py")
-        || name.ends_with("_tests.rs")
+        || (python && (name.starts_with("test_") || name.ends_with("_test.py")))
 }
 
 fn is_web_std_method(name: &str) -> bool {
@@ -1998,7 +2173,15 @@ fn peel_type_mode(text: &str, method: &str, peel_result: bool) -> Option<Peeled>
                 s = picked?.trim();
                 continue;
             }
-            return Some(Peeled::Type(head_name.to_string()));
+            return Some(Peeled::Type(head.to_string()));
+        }
+        let raw = s.trim();
+        if !raw.is_empty()
+            && raw
+                .chars()
+                .all(|c| c.is_alphanumeric() || c == '_' || c == ':')
+        {
+            return Some(Peeled::Type(raw.to_string()));
         }
         let raw = s.rsplit("::").next().unwrap_or(s).trim();
         let name: String = raw
