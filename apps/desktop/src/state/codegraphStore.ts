@@ -91,6 +91,11 @@ export interface CodegraphState extends SlotState {
   refreshSemantic(host: HostClient): Promise<void>;
 }
 
+/** The detail panel is on and has something to say; empty, it would only take room. */
+export function detailShown(panels: { detail: boolean }, selection: GraphSelection | undefined): boolean {
+  return panels.detail && selection !== undefined;
+}
+
 export function selectionOf(node: GraphNodeRef): GraphSelection {
   return { target: node.symbol_id ?? node.file, file: node.file, name: node.name, line: node.line };
 }

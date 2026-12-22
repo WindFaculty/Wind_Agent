@@ -381,6 +381,41 @@ export function fitCamera(box: Box, width: number, height: number): Camera {
   return { k, x: box.x + box.w / 2 - width / 2 / k, y: box.y + box.h / 2 - height / 2 / k };
 }
 
+/**
+ * The camera after the canvas changed size or the map grew. A view of the whole
+ * map is fitted again; otherwise the zoom stays and a selection that was visible stays visible,
+ * at the same relative place.
+ */
+export function reframe(
+  camera: Camera,
+  from: { width: number; height: number },
+  to: { width: number; height: number },
+  wasRoot: Box,
+  root: Box,
+  selected: Box | undefined,
+): Camera {
+  const fitted = fitCamera(wasRoot, from.width, from.height);
+  const near = (a: number, b: number) => Math.abs(a - b) * camera.k < 1;
+  if (Math.abs(camera.k / fitted.k - 1) < 0.001 && near(camera.x, fitted.x) && near(camera.y, fitted.y)) {
+    return fitCamera(root, to.width, to.height);
+  }
+  if (!selected) return camera;
+  const axis = (at: number, size: number, start: number, before: number, after: number) => {
+    const offset = (at - start) * camera.k;
+    const length = size * camera.k;
+    if (offset + length <= 0 || offset >= before) return start;
+    if (offset >= 0 && offset + length <= after) return start;
+    const centre = ((offset + length / 2) / before) * after;
+    const placed = Math.max(0, Math.min(after - length, centre - length / 2));
+    return at - placed / camera.k;
+  };
+  return {
+    k: camera.k,
+    x: axis(selected.x, selected.w, camera.x, from.width, to.width),
+    y: axis(selected.y, selected.h, camera.y, from.height, to.height),
+  };
+}
+
 export function zoomAt(camera: Camera, factor: number, px: number, py: number): Camera {
   const k = Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, camera.k * factor));
   return { k, x: camera.x + px / camera.k - px / k, y: camera.y + py / camera.k - py / k };

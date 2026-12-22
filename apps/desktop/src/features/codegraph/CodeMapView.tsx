@@ -2,7 +2,7 @@ import "../../styles/codegraph.css";
 import { useCallback, useEffect, useRef } from "react";
 import { vi } from "../../i18n/vi";
 import { activeHost } from "../../state/runtime";
-import { selectionOf, useCodegraphStore, type GraphSelection } from "../../state/codegraphStore";
+import { detailShown, selectionOf, useCodegraphStore, type GraphSelection } from "../../state/codegraphStore";
 import { useWorkspaceStore } from "../../state/workspaceStore";
 import { DetailPanel } from "./DetailPanel";
 import { FlowMode } from "./FlowMode";
@@ -58,6 +58,7 @@ export function CodeMapView({ workspaceId }: { workspaceId: string }) {
     if (state.mode === "runtime" && ready) void useCodegraphStore.getState().loadTraces(activeHost());
   }, [state.mode, ready]);
 
+  const detail = detailShown(state.panels, state.selection);
   if (!ready) return <p className="empty-state">{vi.common.loading}</p>;
   return (
     <div className="cg-view" data-testid="codegraph-view">
@@ -80,7 +81,7 @@ export function CodeMapView({ workspaceId }: { workspaceId: string }) {
         onSemantic={() => void state.refreshSemantic(activeHost())}
         onRetry={() => void state.refresh(activeHost())}
       />
-      <div className={state.panels.detail ? "cg-body" : "cg-body cg-no-detail"}>
+      <div className={detail ? "cg-body" : "cg-body cg-no-detail"}>
         <div ref={mainRef} className="cg-main">
           {state.mode === "map" ? (
             <MapMode
@@ -138,7 +139,7 @@ export function CodeMapView({ workspaceId }: { workspaceId: string }) {
             />
           ) : null}
         </div>
-        {state.panels.detail ? <DetailPanel
+        {detail ? <DetailPanel
           selection={state.selection}
           inspect={state.inspect}
           onPick={(node) => select(selectionOf(node))}

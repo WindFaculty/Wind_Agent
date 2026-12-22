@@ -4,7 +4,7 @@ import { vi } from "../../i18n/vi";
 import type { GraphFilters, GraphSelection } from "../../state/codegraphStore";
 import { fileSelection } from "../../state/codegraphStore";
 import { drawScene, POPUP_CLOSE, POPUP_ROW, popupOf, THEME_TOKENS, type Theme } from "./draw";
-import type { GraphLayout } from "./layout";
+import type { Box, GraphLayout } from "./layout";
 import {
   buildScene,
   CARD_TEXT_ZOOM,
@@ -14,6 +14,7 @@ import {
   frameAt,
   hitTest,
   hoverName,
+  reframe,
   indexBoxes,
   neighborFile,
   neighborhood,
@@ -35,6 +36,8 @@ function readTheme(element: HTMLElement): Theme {
 }
 
 const cameras = new Map<string, Camera>();
+/** The map each camera last saw: the first scan hands it over in pieces. */
+const roots = new Map<string, Box>();
 
 export interface GraphCanvasProps {
   viewKey?: string;
@@ -99,9 +102,13 @@ export function GraphCanvas({ viewKey = "", layout, map, filters, selection, sym
     if (!camera && root && size.width > 0 && size.height > 0) setCamera(fitCamera(root, size.width, size.height));
   }, [camera, root, size]);
 
+  const sizeRef = useRef(size);
+  sizeRef.current = size;
+  const measured = size.width > 0;
   // Bring a selection made elsewhere (list, search, detail panel) into view.
   useEffect(() => {
     const file = layout.files.find((item) => item.path === selection?.file);
+    const size = sizeRef.current;
     if (!file || !size.width) return;
     setCamera((current) => {
       if (!current) return current;
@@ -113,7 +120,20 @@ export function GraphCanvas({ viewKey = "", layout, map, filters, selection, sym
       const k = Math.max(current.k, 0.8);
       return { k, x: file.x + file.w / 2 - size.width / 2 / k, y: file.y + file.h / 2 - size.height / 2 / k };
     });
-  }, [selection?.file, layout, size]);
+  }, [selection?.file, layout, measured]);
+
+  // The detail panel resizes the canvas and a scan grows the map; the zoom must not jump.
+  const lastSize = useRef(size);
+  useEffect(() => {
+    if (!root || !size.width || !size.height) return;
+    const from = lastSize.current.width ? lastSize.current : size;
+    const wasRoot = roots.get(viewKey) ?? root;
+    lastSize.current = size;
+    roots.set(viewKey, root);
+    if (wasRoot === root && from.width === size.width && from.height === size.height) return;
+    const selected = layout.files.find((item) => item.path === selection?.file);
+    setCamera((current) => current && reframe(current, from, size, wasRoot, root, selected));
+  }, [size, root]);
 
   useEffect(() => {
     cancelAnimationFrame(frameRef.current);

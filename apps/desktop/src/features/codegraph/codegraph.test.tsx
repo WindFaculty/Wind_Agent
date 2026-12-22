@@ -3,7 +3,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import type { CodegraphImpactResult, CodegraphMapResult, GraphFile, GraphFlowStep } from "../../generated/protocol";
 import { vi } from "../../i18n/vi";
 import { createCodegraphMock } from "../../ipc/mock/codegraph";
-import { BOUNDARIES, EDGE_KINDS, fileSelection, type GraphFilters } from "../../state/codegraphStore";
+import { BOUNDARIES, detailShown, EDGE_KINDS, fileSelection, type GraphFilters } from "../../state/codegraphStore";
 import { arrowCurve, drawScene, fitLabel, popupOf, THEME_TOKENS, type Theme } from "./draw";
 import { FlowMode, groupSteps } from "./FlowMode";
 import { groupImpact, ImpactMode } from "./ImpactMode";
@@ -23,6 +23,7 @@ import {
   frameAt,
   hitTest,
   hoverName,
+  reframe,
   indexBoxes,
   neighborhood,
   OVERVIEW_EDGES,
@@ -530,4 +531,38 @@ test("hovering names a file or folder by its full path", () => {
   expect(hoverName(scene, { type: "file", index: 0 })).toBe(scene.layout.files[0]!.path);
   expect(hoverName(scene, { type: "frame", index: 1 })).toBe(scene.layout.frames[1]!.path);
   expect(hoverName(scene, undefined)).toBe("");
+});
+
+test("the detail panel takes room only when it is on and something is chosen", () => {
+  const chosen = fileSelection("a.rs");
+  expect(detailShown({ detail: true }, undefined)).toBe(false);
+  expect(detailShown({ detail: true }, chosen)).toBe(true);
+  expect(detailShown({ detail: false }, chosen)).toBe(false);
+});
+
+test("a resized canvas refits a whole-map view and keeps a chosen card in sight", () => {
+  const root = { x: 0, y: 0, w: 4000, h: 2000 };
+  const wide = { width: 800, height: 600 };
+  const narrow = { width: 500, height: 600 };
+  expect(reframe(fitCamera(root, 800, 600), wide, narrow, root, root, undefined)).toEqual(fitCamera(root, 500, 600));
+
+  const camera = { x: 0, y: 0, k: 1 };
+  const card = { x: 600, y: 100, w: 180, h: 40 };
+  const after = reframe(camera, wide, narrow, root, root, card);
+  expect(after.k).toBe(1);
+  expect(card.x - after.x).toBeGreaterThanOrEqual(0);
+  expect(card.x + card.w - after.x).toBeLessThanOrEqual(500);
+  expect(after.y).toBe(0);
+  // Already in sight, or scrolled away by the user: the view stays.
+  expect(reframe(camera, wide, narrow, root, root, { ...card, x: 100 })).toEqual(camera);
+  expect(reframe(camera, wide, narrow, root, root, { ...card, x: 3000 })).toEqual(camera);
+});
+
+test("a whole-map view follows the map as the first scan fills it in", () => {
+  const size = { width: 800, height: 600 };
+  const partial = { x: 0, y: 0, w: 200, h: 100 };
+  const full = { x: 0, y: 0, w: 9000, h: 12000 };
+  expect(reframe(fitCamera(partial, 800, 600), size, size, partial, full, undefined)).toEqual(fitCamera(full, 800, 600));
+  const moved = { x: 40, y: 0, k: 1 };
+  expect(reframe(moved, size, size, partial, full, undefined)).toEqual(moved);
 });
