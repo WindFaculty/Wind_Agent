@@ -1,0 +1,302 @@
+import { beforeEach, expect, test } from "bun:test";
+import { renderToStaticMarkup } from "react-dom/server";
+import type { CodegraphImpactResult, CodegraphMapResult, GraphFile } from "../../generated/protocol";
+import { vi } from "../../i18n/vi";
+import { createCodegraphMock } from "../../ipc/mock/codegraph";
+import { BOUNDARIES, EDGE_KINDS, fileSelection, type GraphFilters } from "../../state/codegraphStore";
+import { drawScene, THEME_TOKENS, type Theme } from "./draw";
+import { FlowMode } from "./FlowMode";
+import { groupImpact, ImpactMode } from "./ImpactMode";
+import { layoutGraph, updateLayout, type Box, type GraphLayout, type LayoutInput } from "./layout";
+import { MapMode } from "./MapMode";
+import { RuntimeMode, waterfall } from "./RuntimeMode";
+import {
+  buildScene,
+  fitCamera,
+  frameAt,
+  hitTest,
+  indexBoxes,
+  neighborhood,
+  OVERVIEW_EDGES,
+  visibleEdges,
+  zoomAt,
+} from "./scene";
+import { DetailPanel } from "./DetailPanel";
+
+const noop = () => {};
+const mock = createCodegraphMock(noop);
+const workspace_id = "ws";
+const map = mock["codegraph/map"]({ workspace_id, include_tests: true });
+const filters: GraphFilters = { kinds: EDGE_KINDS, boundaries: BOUNDARIES, showTests: false, resolvedOnly: false };
+
+const overlap = (a: Box, b: Box) => a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
+const inside = (a: Box, outer: Box) =>
+  a.x >= outer.x && a.y >= outer.y && a.x + a.w <= outer.x + outer.w && a.y + a.h <= outer.y + outer.h;
+
+function violations(layout: GraphLayout): string[] {
+  const found: string[] = [];
+  layout.frames.forEach((frame, index) => {
+    const children = [
+      ...layout.frames.filter((item) => item.parent === index),
+      ...layout.files.filter((item) => item.frame === index),
+    ];
+    children.forEach((child, at) => {
+      if (!inside(child, frame)) found.push(`${child.path} leaves ${frame.path}`);
+      for (const other of children.slice(at + 1)) {
+        if (overlap(child, other)) found.push(`${child.path} overlaps ${other.path}`);
+      }
+    });
+  });
+  return found;
+}
+
+const input = (paths: string[]): LayoutInput[] => paths.map((path) => ({ path, boundary: "backend" }));
+
+test("cards and frames never overlap and stay inside their folder", () => {
+  const layout = layoutGraph(map.files);
+  expect(layout.files).toHaveLength(map.files.length);
+  expect(violations(layout)).toEqual([]);
+});
+
+test("a delta keeps surviving cards in their column and only pushes outward", () => {
+  const before = layoutGraph(map.files);
+  const added = input([
+    "crates/agent/src/brand_new.rs",
+    "crates/agent/src/deeper/still/one.rs",
+    "crates/agent/src/deeper/still/two.rs",
+    "another/root/file.rs",
+    ...Array.from({ length: 30 }, (_, index) => `scripts/added_${index}.ts`),
+  ]);
+  const removed = map.files[10]!.path;
+  const after = updateLayout(before, [...map.files.filter((file) => file.path !== removed), ...added]);
+  expect(violations(after)).toEqual([]);
+  expect(after.files).toHaveLength(map.files.length - 1 + added.length);
+  const now = new Map(after.files.map((file) => [file.path, file]));
+  expect(now.has(removed)).toBe(false);
+  for (const file of before.files) {
+    const kept = now.get(file.path);
+    if (!kept) continue;
+    expect(kept.x).toBeGreaterThanOrEqual(file.x);
+    expect(kept.y).toBeGreaterThanOrEqual(file.y);
+  }
+});
+
+test("a single changed file leaves every other card exactly where it was", () => {
+  const before = layoutGraph(map.files);
+  expect(updateLayout(before, map.files).files).toEqual(before.files);
+});
+
+const small: CodegraphMapResult = {
+  snapshot: 1,
+  truncated: false,
+  files: ["a/one.rs", "a/two.rs", "b/three.rs"].map(
+    (path): GraphFile => ({ path, language: "rust", boundary: "backend", lines: 1, symbols: 1, partial: false }),
+  ),
+  links: [
+    { from: 0, to: 2, kind: "call", resolved: 2, ambiguous: 0 },
+    { from: 1, to: 2, kind: "call", resolved: 0, ambiguous: 1 },
+    { from: 2, to: 0, kind: "import", resolved: 1, ambiguous: 0 },
+  ],
+};
+
+test("edges fold per folder pair and the two directions stay separate", () => {
+  const layout = layoutGraph(small.files);
+  const scene = buildScene(layout, small, filters, 1);
+  expect(scene.edges.map((edge) => [edge.count, edge.ambiguous])).toEqual([
+    [3, false],
+    [1, false],
+  ]);
+  const resolvedOnly = buildScene(layout, small, { ...filters, resolvedOnly: true }, 1);
+  expect(resolvedOnly.edges.map((edge) => edge.count)).toEqual([2, 1]);
+  const onlyImports = buildScene(layout, small, { ...filters, kinds: ["import"] }, 1);
+  expect(onlyImports.edges).toHaveLength(1);
+});
+
+test("selecting a file shows its own edges with their direction", () => {
+  const scene = buildScene(layoutGraph(small.files), small, filters, 1, "a/two.rs");
+  const own = scene.edges.filter((edge) => edge.highlight);
+  expect(own).toHaveLength(1);
+  expect(own[0]).toMatchObject({ highlight: "out", ambiguous: true });
+});
+
+test("the overview keeps only the heaviest edges until a folder is focused", () => {
+  const layout = layoutGraph(map.files);
+  const scene = buildScene(layout, map, filters, 0.2);
+  const overview = visibleEdges(scene, undefined);
+  expect(overview).toHaveLength(OVERVIEW_EDGES);
+  expect(overview.every((item) => !item.lit)).toBe(true);
+  expect(scene.hiddenEdges).toBe(scene.edges.length - OVERVIEW_EDGES);
+  const card = layout.files[5]!;
+  const frame = frameAt(scene, card.x + 2, card.y + 2)!;
+  expect(frame).toBe(card.frame);
+  const focused = visibleEdges(scene, frame);
+  expect(focused.length).toBeGreaterThan(0);
+  expect(focused.every((item) => item.lit && [item.edge.from, item.edge.to].includes(`d${frame}`))).toBe(true);
+  expect(Object.values(scene.boundaryCounts[0]!).reduce((sum, count) => sum + count, 0)).toBe(map.files.length);
+});
+
+test("a selection shows only its own edges and can be framed", () => {
+  const layout = layoutGraph(small.files);
+  const scene = buildScene(layout, small, filters, 1, "a/one.rs");
+  expect(visibleEdges(scene, undefined).every((item) => item.edge.highlight)).toBe(true);
+  const box = neighborhood(scene)!;
+  for (const file of [layout.files[0]!, layout.files[2]!]) expect(inside(file, box)).toBe(true);
+});
+
+test("imports are listed apart from calls, each with its own count", () => {
+  const file = map.files[map.links.find((link) => link.kind === "import")!.to]!;
+  const data = mock["codegraph/inspect"]({ workspace_id, target: file.path });
+  const html = renderToStaticMarkup(
+    <DetailPanel selection={fileSelection(file.path)} inspect={{ loading: false, data }} onPick={noop} onOpen={noop} onRetry={noop} onFlow={noop} onImpact={noop} onMore={noop} />,
+  );
+  const calls = data.incoming.filter((edge) => ["call", "rpc", "render"].includes(edge.kind)).length;
+  const imports = data.incoming.filter((edge) => edge.kind === "import").length;
+  expect(html).toContain(vi.codegraph.counted(vi.codegraph.edgeGroups.calls.incoming, calls));
+  expect(html).toContain(vi.codegraph.counted(vi.codegraph.edgeGroups.imports.incoming, imports));
+});
+
+test("hit testing finds a card, and a closed folder when zoomed out", () => {
+  const layout = layoutGraph(map.files);
+  const spatial = indexBoxes(layout.files);
+  const near = buildScene(layout, map, filters, 1);
+  const card = layout.files[5]!;
+  expect(hitTest(near, spatial, card.x + 2, card.y + 2)).toEqual({ type: "file", index: 5 });
+  const far = buildScene(layout, map, filters, 0.05);
+  expect(hitTest(far, spatial, card.x + 2, card.y + 2)?.type).toBe("frame");
+  expect(hitTest(near, spatial, -500, -500)).toBeUndefined();
+});
+
+test("zooming keeps the point under the cursor in place", () => {
+  const camera = fitCamera({ x: 0, y: 0, w: 1000, h: 1000 }, 500, 500);
+  const zoomed = zoomAt(camera, 2, 100, 100);
+  expect(zoomed.x + 100 / zoomed.k).toBeCloseTo(camera.x + 100 / camera.k);
+});
+
+const mapProps = { filters, onSelect: noop, onOpen: noop, onRetry: noop };
+
+test("map mode renders data, empty and error states", () => {
+  const data = renderToStaticMarkup(
+    <MapMode {...mapProps} map={{ loading: false, data: small }} layout={layoutGraph(small.files)} />,
+  );
+  expect(data).toContain('role="listbox"');
+  expect(data).toContain("three.rs");
+  expect(data.match(/<canvas/g)).toHaveLength(1);
+  expect(renderToStaticMarkup(<MapMode {...mapProps} map={{ loading: false, data: { ...small, files: [], links: [] } }} />))
+    .toContain(vi.codegraph.emptyMap);
+  const failed = renderToStaticMarkup(<MapMode {...mapProps} map={{ loading: false, error: "hỏng" }} />);
+  expect(failed).toContain(vi.codegraph.loadFailed("hỏng"));
+  expect(failed).toContain(vi.codegraph.retry);
+});
+
+const flowProps = { view: "data" as const, onView: noop, onStart: noop, onPick: noop, onOpen: noop };
+
+test("flow mode renders steps with data, empty and error states", () => {
+  const entry = `${map.files[0]!.path}#module_00_fn0`;
+  const data = mock["codegraph/flow"]({ workspace_id, entry });
+  const html = renderToStaticMarkup(<FlowMode {...flowProps} flow={{ loading: false, data }} />);
+  expect(html).toContain(vi.codegraph.dataIn);
+  expect(html).toContain(vi.codegraph.controls.if);
+  expect(html).toContain(vi.codegraph.stops.depth);
+  expect(renderToStaticMarkup(<FlowMode {...flowProps} flow={{ loading: false }} />)).toContain(vi.codegraph.flowEmpty);
+  expect(renderToStaticMarkup(<FlowMode {...flowProps} flow={{ loading: false, error: "x" }} />)).toContain('role="alert"');
+});
+
+const runtimeProps = { enabled: false, onToggle: noop, onList: noop, onTrace: noop, onPick: noop };
+
+test("runtime mode renders a waterfall, empty and error states", () => {
+  mock["codegraph/trace_control"]({ enabled: true });
+  const traces = mock["codegraph/trace_list"]({});
+  const trace = mock["codegraph/trace_get"]({ trace_id: "trace-1" });
+  const html = renderToStaticMarkup(
+    <RuntimeMode {...runtimeProps} traces={{ loading: false, data: traces }} trace={{ loading: false, data: trace }} />,
+  );
+  expect(html).toContain("tool.exec");
+  expect(html).toContain(vi.codegraph.droppedSpans(2));
+  const empty = renderToStaticMarkup(
+    <RuntimeMode {...runtimeProps} traces={{ loading: false, data: { traces: [] } }} trace={{ loading: false }} />,
+  );
+  expect(empty).toContain(vi.codegraph.tracesEmpty);
+  expect(renderToStaticMarkup(<RuntimeMode {...runtimeProps} traces={{ loading: false, error: "x" }} trace={{ loading: false }} />))
+    .toContain('role="alert"');
+});
+
+test("spans nest under their parent and orphans surface as roots", () => {
+  const span = (span_id: number, parent_id: number | undefined, start_us: number) => ({
+    span_id, parent_id, name: `s${span_id}`, category: "tool", start_us, duration_us: 10, error: false,
+  });
+  const rows = waterfall([span(3, 1, 50), span(1, undefined, 0), span(2, 9, 20)], 100);
+  expect(rows.map((row) => [row.span.span_id, row.depth, row.orphan])).toEqual([
+    [1, 0, false],
+    [3, 1, false],
+    [2, 0, true],
+  ]);
+});
+
+const impactProps = { onChanges: noop, onTarget: noop, onPick: noop };
+
+test("impact mode groups results, marks uncertainty and handles empty and error", () => {
+  const data: CodegraphImpactResult = mock["codegraph/impact"]({ workspace_id, targets: [] });
+  const groups = groupImpact(data);
+  expect(groups.direct.length + groups.indirect.length + groups.tests.length).toBe(data.items.length);
+  const html = renderToStaticMarkup(
+    <ImpactMode {...impactProps} impact={{ loading: false, data }} selection={fileSelection("a/one.rs")} />,
+  );
+  expect(html).toContain(vi.codegraph.impactGroups.indirect);
+  if (data.items.some((item) => !item.certain)) expect(html).toContain(vi.codegraph.ambiguous);
+  expect(html).not.toContain("sẽ hỏng");
+  expect(renderToStaticMarkup(<ImpactMode {...impactProps} impact={{ loading: false }} />)).toContain(vi.codegraph.impactEmpty);
+  expect(renderToStaticMarkup(<ImpactMode {...impactProps} impact={{ loading: false, error: "x" }} />)).toContain('role="alert"');
+});
+
+let calls = 0;
+const context = new Proxy({} as Record<string, unknown>, {
+  get: (target, key: string) => target[key] ?? (() => void (calls += 1)),
+  set: (target, key: string, value) => ((target[key] = value), true),
+}) as unknown as CanvasRenderingContext2D;
+const theme = Object.fromEntries(Object.keys(THEME_TOKENS).map((key) => [key, "#000"])) as Theme;
+
+beforeEach(() => {
+  calls = 0;
+});
+
+test("benchmark: layout and paint of 1,000 files and 5,000 links", () => {
+  const files: GraphFile[] = Array.from({ length: 1000 }, (_, index) => ({
+    path: `crates/c${index % 25}/src/m${index}.rs`,
+    language: "rust",
+    boundary: "backend",
+    lines: 1,
+    symbols: 1,
+    partial: false,
+  }));
+  const links = Array.from({ length: 5000 }, (_, index) => ({
+    from: index % 1000,
+    to: (index * 37 + 11) % 1000,
+    kind: "call" as const,
+    resolved: 1,
+    ambiguous: 0,
+  }));
+  const data = { snapshot: 1, files, links, truncated: false };
+  let started = performance.now();
+  const layout = layoutGraph(files);
+  const layoutMs = performance.now() - started;
+  const spatial = indexBoxes(layout.files);
+  const root = layout.frames[0]!;
+  const timings: string[] = [`layout ${layoutMs.toFixed(1)} ms`];
+  for (const [name, camera] of [
+    ["overview", fitCamera(root, 1200, 800)],
+    ["close", { x: 0, y: 0, k: 1 }],
+  ] as const) {
+    started = performance.now();
+    const scene = buildScene(layout, data, filters, camera.k, files[0]!.path);
+    const sceneMs = performance.now() - started;
+    started = performance.now();
+    for (let frame = 0; frame < 20; frame += 1) drawScene(context, scene, spatial, { width: 1200, height: 800, camera, theme });
+    timings.push(`${name}: scene ${sceneMs.toFixed(1)} ms, paint ${((performance.now() - started) / 20).toFixed(2)} ms`);
+  }
+  started = performance.now();
+  updateLayout(layout, [...files, { ...files[0]!, path: "crates/c1/src/new.rs" }]);
+  timings.push(`delta ${(performance.now() - started).toFixed(1)} ms`);
+  console.log(`codegraph benchmark: ${timings.join("; ")}`);
+  expect(calls).toBeGreaterThan(0);
+  expect(layoutMs).toBeLessThan(1000);
+});

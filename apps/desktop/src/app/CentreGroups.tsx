@@ -1,4 +1,4 @@
-import { Bot, Columns2, Cpu, File, GitBranch, GitPullRequest, Save, Server, Settings, Terminal, X } from "lucide-react";
+import { Bot, Columns2, Cpu, File, GitBranch, GitPullRequest, Network, Save, Server, Settings, Terminal, X } from "lucide-react";
 import { lazy, Suspense } from "react";
 import type { SessionSummary } from "../generated/protocol";
 import { vi } from "../i18n/vi";
@@ -15,6 +15,9 @@ import { EmptyCentre, NewSessionButton } from "./Welcome";
 
 const EditorPane = lazy(() =>
   import("../features/editor/EditorPane").then((module) => ({ default: module.EditorPane })),
+);
+const CodeMapView = lazy(() =>
+  import("../features/codegraph/CodeMapView").then((module) => ({ default: module.CodeMapView })),
 );
 const ReviewView = lazy(() =>
   import("../features/review/ReviewView").then((module) => ({ default: module.ReviewView })),
@@ -127,6 +130,14 @@ function TabLabel({ workspaceId, tab }: { workspaceId: string; tab: CentreTab })
       </>
     );
   }
+  if (tab.kind === "codegraph") {
+    return (
+      <>
+        <Network size={14} aria-hidden="true" />
+        <span className="centre-tab-text">{vi.codegraph.title}</span>
+      </>
+    );
+  }
   if (tab.kind === "models" || tab.kind === "providers") {
     const Icon = tab.kind === "models" ? Cpu : Server;
     return (
@@ -167,7 +178,9 @@ function CentreTabButton({
           ? vi.tabs[tab.kind]
           : tab.kind === "settings"
             ? vi.tabs.settings
-            : tab.kind;
+            : tab.kind === "codegraph"
+              ? vi.codegraph.title
+              : tab.kind;
   return (
     <div
       className={`centre-tab${active ? " is-active" : ""}`}
@@ -321,6 +334,13 @@ function CentreGroupView({
           <div className="centre-panel" data-testid="centre-tab-panel">
             <Suspense fallback={<p className="empty-state">{vi.common.loading}</p>}>
               <ReviewView workspaceId={workspaceId} />
+            </Suspense>
+          </div>
+        ) : null}
+        {active?.kind === "codegraph" ? (
+          <div className="centre-panel" data-testid="centre-tab-panel">
+            <Suspense fallback={<p className="empty-state">{vi.common.loading}</p>}>
+              <CodeMapView workspaceId={workspaceId} />
             </Suspense>
           </div>
         ) : null}

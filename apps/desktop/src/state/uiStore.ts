@@ -10,6 +10,7 @@ export type ActivityView =
   | "browser"
   | "manager"
   | "vm"
+  | "codegraph"
   | "models"
   | "providers"
   | "settings";
@@ -26,7 +27,8 @@ export type CentreTabKind =
   | "output"
   | "models"
   | "providers"
-  | "settings";
+  | "settings"
+  | "codegraph";
 
 export type SettingsSection =
   | "general"
@@ -128,6 +130,7 @@ export interface UiStoreState extends WorkspaceLayout {
   openGitTab(): void;
   openOutputTab(workspaceId: string, title: string, content: string): void;
   openModelsTab(): void;
+  openCodegraphTab(): void;
   openProvidersTab(): void;
   openSettingsTab(): void;
   setSettingsSection(section: SettingsSection): void;
@@ -166,6 +169,7 @@ const ACTIVITIES: ActivityView[] = [
   "git",
   "browser",
   "vm",
+  "codegraph",
   "models",
   "providers",
   "settings",
@@ -181,6 +185,7 @@ const TAB_KINDS: CentreTabKind[] = [
   "models",
   "providers",
   "settings",
+  "codegraph",
 ];
 const THEMES: ThemeSetting[] = ["system", "dark", "light"];
 const DENSITIES: DensitySetting[] = ["compact", "comfortable"];
@@ -670,6 +675,10 @@ export const useUiStore = create<UiStoreState>()((set, get) => ({
     set(withOpenTab(get(), { id: "models", kind: "models" }, { activity: "models" }));
   },
 
+  openCodegraphTab() {
+    set(withOpenTab(get(), { id: "codegraph", kind: "codegraph" }, { activity: "codegraph" }));
+  },
+
   openProvidersTab() {
     set(withOpenTab(get(), { id: "providers", kind: "providers" }, { activity: "providers" }));
   },
@@ -700,7 +709,7 @@ export const useUiStore = create<UiStoreState>()((set, get) => ({
       withLayout(get(), {
         groups,
         focusedGroup: groupIndex,
-        ...(tab?.kind === "models" || tab?.kind === "providers" ? { activity: tab.kind } : {}),
+        ...(tab?.kind === "models" || tab?.kind === "providers" || tab?.kind === "codegraph" ? { activity: tab.kind } : {}),
         ...(tab?.kind === "session" && tab.ref ? { lastSessionId: tab.ref } : {}),
       }),
     );

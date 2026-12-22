@@ -8,6 +8,7 @@ import {
   GitPullRequest,
   Globe,
   MessagesSquare,
+  Network,
   Settings,
 } from "lucide-react";
 import { vi } from "../i18n/vi";
@@ -23,6 +24,7 @@ const ITEMS: { view: ActivityView; label: string; icon: typeof Files }[] = [
   { view: "browser", label: vi.shell.activity.browser, icon: Globe },
   { view: "manager", label: vi.manager.title, icon: CalendarClock },
   { view: "vm", label: vi.shell.activity.vm, icon: Boxes },
+  { view: "codegraph", label: vi.codegraph.title, icon: Network },
 ];
 
 const BOTTOM_ITEMS: { view: ActivityView; label: string; icon: typeof Files }[] = [
@@ -47,6 +49,10 @@ export function ActivityBar({ workspaceId, visible }: { workspaceId?: string; vi
     }
     if (view === "models") {
       store.openModelsTab();
+      return;
+    }
+    if (view === "codegraph") {
+      store.openCodegraphTab();
       return;
     }
     if (view === "providers") {
