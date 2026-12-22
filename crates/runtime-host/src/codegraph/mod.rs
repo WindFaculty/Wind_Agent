@@ -2,12 +2,14 @@
 
 mod cache;
 mod index;
+mod observed;
 mod type_check;
 
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 
 pub use index::{Change, Pipeline, View, WorkspaceIndex};
+pub use observed::{handler_node, observed};
 use tokio::sync::{Semaphore, mpsc};
 use windagent_protocol::v3::{GraphSemanticState, SafeU64, WorkspaceId, WorkspaceUpdate};
 

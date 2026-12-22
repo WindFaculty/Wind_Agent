@@ -571,6 +571,15 @@ impl Default for LspSettings {
     }
 }
 
+/// Code graph of the workspace (DOC-AUTO-006).
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct CodeGraphSettings {
+    /// Gives the Agent the `code_graph` tool.
+    #[serde(default)]
+    pub agent_tool: bool,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct CheckpointSettings {
@@ -1196,6 +1205,13 @@ pub struct HostSettings {
         deserialize_with = "optional::deserialize"
     )]
     pub checkpoints: Option<CheckpointSettings>,
+    /// Absent = the Agent has no `code_graph` tool.
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "optional::deserialize"
+    )]
+    pub code_graph: Option<CodeGraphSettings>,
     #[serde(
         default,
         skip_serializing_if = "Option::is_none",

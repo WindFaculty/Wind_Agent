@@ -2329,6 +2329,7 @@ pub fn default_settings() -> HostSettings {
         orchestration: None,
         git_ai: None,
         look_around: None,
+        code_graph: None,
     }
 }
 

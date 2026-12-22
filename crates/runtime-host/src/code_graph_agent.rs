@@ -1,0 +1,222 @@
+//! The Agent's `code_graph` tool and the runtime trace view, on top of the
+//! workspace code graph index.
+
+use std::collections::HashSet;
+use std::sync::{Arc, Mutex, PoisonError};
+use std::time::{Duration, Instant};
+
+use futures_util::future::BoxFuture;
+use sha2::{Digest, Sha256};
+use tokio::sync::mpsc;
+use windagent_agent::code_graph::{
+    CodeGraphAnswer, CodeGraphError, CodeGraphReply, CodeGraphRequest, CodeGraphService,
+    CodeGraphToolMode,
+};
+use windagent_codegraph::extract::language_of;
+use windagent_codegraph::graph::Graph;
+use windagent_codegraph::query::{self, QueryError};
+use windagent_protocol::v3::{
+    CodegraphImpactParams, GraphSemanticState, GraphState, HostSettings, SafeU64,
+};
+use windagent_workspace::Workspace;
+
+use crate::codegraph::{Pipeline, View, WorkspaceIndex, observed};
+use crate::rpc::handlers::uncommitted_files;
+use crate::state::HostState;
+
+/// Below the tool's own two seconds, so that giving up is remembered here.
+const FRESH_WAIT: Duration = Duration::from_millis(1_800);
+const FRESH_POLL: Duration = Duration::from_millis(100);
+
+/// Binds `code_graph` to a session unless it is switched off.
+pub(crate) fn install(
+    session: &windagent_agent::Session,
+    state: &Arc<HostState>,
+    workspace: &Arc<Workspace>,
+    settings: &HostSettings,
+) {
+    let enabled = settings
+        .code_graph
+        .as_ref()
+        .is_some_and(|code_graph| code_graph.agent_tool);
+    let mode = CodeGraphToolMode::from_env(enabled);
+    if mode == CodeGraphToolMode::Off {
+        return;
+    }
+    let service = Arc::new(HostCodeGraph {
+        state: Arc::downgrade(state),
+        workspace: Arc::clone(workspace),
+        private: Mutex::default(),
+        unlisted: Mutex::default(),
+    });
+    session.set_code_graph_service(service, mode);
+}
+
+struct HostCodeGraph {
+    state: std::sync::Weak<HostState>,
+    workspace: Arc<Workspace>,
+    /// Index of an execution workspace (a worktree) the host does not list.
+    private: Mutex<Option<Arc<WorkspaceIndex>>>,
+    /// Written paths the index never lists (ignored by Git, too large):
+    /// waiting for them again would slow every query.
+    unlisted: Mutex<HashSet<String>>,
+}
+
+impl HostCodeGraph {
+    /// The index the UI uses when the session works in an open workspace.
+    async fn index(&self) -> Result<Arc<WorkspaceIndex>, CodeGraphError> {
+        let gone = || CodeGraphError::Unavailable("the host is shutting down".into());
+        let state = self.state.upgrade().ok_or_else(gone)?;
+        if let Ok(actor) = state.ensure_workspace(self.workspace.id()).await
+            && Arc::ptr_eq(&actor.workspace, &self.workspace)
+        {
+            return Ok(state.codegraph.index(&actor));
+        }
+        let mut private = self.private.lock().unwrap_or_else(PoisonError::into_inner);
+        let index = private.get_or_insert_with(|| {
+            // Nobody watches a worktree's changes from the UI.
+            let (changes, _) = mpsc::unbounded_channel();
+            let cache = state
+                .profile_root
+                .root()
+                .join("codegraph")
+                .join(self.workspace.id().as_str());
+            WorkspaceIndex::open(
+                Arc::clone(&self.workspace),
+                cache,
+                Pipeline::default(),
+                changes,
+            )
+        });
+        Ok(Arc::clone(index))
+    }
+
+    /// Paths whose content the graph does not show yet.
+    fn missing(&self, view: &View, paths: &[String]) -> Vec<String> {
+        let unlisted = self.unlisted.lock().unwrap_or_else(PoisonError::into_inner);
+        paths
+            .iter()
+            .filter(|path| language_of(path).is_some() && !unlisted.contains(*path))
+            .filter(|path| {
+                let indexed = view
+                    .graph
+                    .files
+                    .binary_search_by(|file| file.path.as_str().cmp(path))
+                    .ok()
+                    .map(|i| view.graph.files[i].content_hash.as_str());
+                let on_disk = std::fs::read(self.workspace.root().join(path))
+                    .ok()
+                    .map(|bytes| hex(&Sha256::digest(&bytes)));
+                indexed != on_disk.as_deref()
+            })
+            .cloned()
+            .collect()
+    }
+
+    async fn answer(&self, request: CodeGraphRequest) -> Result<CodeGraphAnswer, CodeGraphError> {
+        let view = self.index().await?.sync().await;
+        if view.snapshot == 0 || view.state == GraphState::Failed {
+            return Err(CodeGraphError::Unavailable(
+                view.message.unwrap_or_else(|| "still indexing".into()),
+            ));
+        }
+        let graph = view.graph.as_ref();
+        let snapshot = SafeU64::saturating(view.snapshot);
+        let reply = match request {
+            CodeGraphRequest::Search(p) => {
+                query::search(graph, snapshot, &p).map(CodeGraphReply::Search)
+            }
+            CodeGraphRequest::Inspect(p) => query::inspect(graph, snapshot, &p, &observed(graph))
+                .map(|r| CodeGraphReply::Inspect(Box::new(r))),
+            CodeGraphRequest::Neighbors(p) => {
+                query::neighbors(graph, snapshot, &p, &observed(graph))
+                    .map(CodeGraphReply::Neighbors)
+            }
+            CodeGraphRequest::Flow(p) => {
+                query::flow(graph, snapshot, &p, &observed(graph)).map(CodeGraphReply::Flow)
+            }
+            CodeGraphRequest::Impact(mut p) => {
+                self.fill_changed(graph, &mut p).await;
+                query::impact(graph, snapshot, &p).map(CodeGraphReply::Impact)
+            }
+        }
+        .map_err(|error| match error {
+            QueryError::UnknownTarget {
+                target,
+                suggestions,
+            } => CodeGraphError::UnknownTarget {
+                target,
+                suggestions,
+            },
+            QueryError::InvalidParams(message) => CodeGraphError::Invalid(message),
+        })?;
+        Ok(CodeGraphAnswer {
+            reply,
+            semantic_stale: view.semantic == GraphSemanticState::Stale,
+        })
+    }
+
+    /// Impact without targets means the uncommitted changes.
+    async fn fill_changed(&self, graph: &Graph, params: &mut CodegraphImpactParams) {
+        let Some(state) = self.state.upgrade() else {
+            return;
+        };
+        if !params.targets.is_empty() {
+            return;
+        }
+        params.targets = uncommitted_files(&state, self.workspace.display_root())
+            .await
+            .into_iter()
+            .filter(|path| {
+                graph
+                    .files
+                    .binary_search_by(|file| file.path.as_str().cmp(path))
+                    .is_ok()
+            })
+            .collect();
+    }
+}
+
+fn hex(bytes: &[u8]) -> String {
+    bytes.iter().map(|byte| format!("{byte:02x}")).collect()
+}
+
+impl CodeGraphService for HostCodeGraph {
+    fn query<'a>(
+        &'a self,
+        _workspace: &'a Workspace,
+        request: CodeGraphRequest,
+    ) -> BoxFuture<'a, Result<CodeGraphAnswer, CodeGraphError>> {
+        Box::pin(self.answer(request))
+    }
+
+    fn ensure_fresh<'a>(
+        &'a self,
+        _workspace: &'a Workspace,
+        paths: Vec<String>,
+    ) -> BoxFuture<'a, bool> {
+        Box::pin(async move {
+            let Ok(index) = self.index().await else {
+                return false;
+            };
+            let deadline = Instant::now() + FRESH_WAIT;
+            loop {
+                let view = index.sync().await;
+                let missing = self.missing(&view, &paths);
+                if view.state == GraphState::Ready && view.snapshot > 0 && missing.is_empty() {
+                    return true;
+                }
+                if Instant::now() >= deadline {
+                    if view.state == GraphState::Ready {
+                        self.unlisted
+                            .lock()
+                            .unwrap_or_else(PoisonError::into_inner)
+                            .extend(missing);
+                    }
+                    return false;
+                }
+                tokio::time::sleep(FRESH_POLL).await;
+            }
+        })
+    }
+}

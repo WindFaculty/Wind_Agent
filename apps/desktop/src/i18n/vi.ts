@@ -18,6 +18,9 @@ export const vi = {
   codegraph: {
     title: "Bản đồ mã",
     flowViewLabel: "Cách xem luồng",
+    settingTitle: "Bản đồ mã cho Agent",
+    settingLabel: "Cho Agent dùng tool code_graph",
+    settingHint: "Agent tra được hàm nào gọi hàm nào và sửa một chỗ ảnh hưởng tới đâu mà không phải tìm chuỗi; áp dụng cho phiên mới hoặc mở lại.",
     stale: (snapshot: number) => `Dữ liệu từ snapshot ${snapshot}, đã có bản mới.`,
     reloadData: "Tải lại dữ liệu",
     depth: "Độ sâu",

@@ -4,6 +4,7 @@ pub mod agent_vm;
 pub mod assistant;
 pub mod budget;
 pub mod checkpoints;
+mod code_graph_agent;
 pub mod codegraph;
 mod company_policy;
 pub mod employee_docs;

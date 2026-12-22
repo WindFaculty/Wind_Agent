@@ -2829,6 +2829,18 @@ export interface ClientInfo {
   version: string;
 }
 /**
+ * Code graph of the workspace (DOC-AUTO-006).
+ *
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "CodeGraphSettings".
+ */
+export interface CodeGraphSettings {
+  /**
+   * Gives the Agent the `code_graph` tool.
+   */
+  agent_tool?: boolean;
+}
+/**
  * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
  * via the `definition` "CodegraphFlowParams".
  */
@@ -4624,6 +4636,7 @@ export interface HostSettings {
    */
   budgets?: Budget[];
   checkpoints?: CheckpointSettings;
+  code_graph?: CodeGraphSettings;
   command_timeout_s: SafeU64;
   company?: CompanySettings;
   context?: ContextSettings;

@@ -8,10 +8,10 @@ use windagent_protocol::v3::{
     CODEGRAPH_TRACE_CONTROL, CODEGRAPH_TRACE_GET, CODEGRAPH_TRACE_LIST,
     CodegraphTraceControlParams, CodegraphTraceControlResult, CodegraphTraceGetParams,
     CodegraphTraceGetResult, CodegraphTraceListParams, CodegraphTraceListResult, ErrorCode,
-    GraphNodeRef, WorkspaceId,
 };
 
-use super::{HandlerResult, HostContext, parse, to_value};
+use super::{HandlerResult, HostContext, parse, require_workspace, to_value};
+use crate::codegraph::handler_node;
 use crate::rpc::Router;
 
 pub(crate) fn register(router: &mut Router) {
@@ -41,12 +41,14 @@ async fn list(_ctx: Arc<HostContext>, params: Value) -> HandlerResult {
     })
 }
 
-async fn get(_ctx: Arc<HostContext>, params: Value) -> HandlerResult {
+async fn get(ctx: Arc<HostContext>, params: Value) -> HandlerResult {
     let params: CodegraphTraceGetParams = parse(params)?;
     let (summary, mut spans) = GLOBAL.trace(&params.trace_id).ok_or(ErrorCode::NotFound)?;
     if let Some(workspace_id) = &params.workspace_id {
+        let actor = require_workspace(ctx.state(), workspace_id).await?;
+        let view = ctx.state().codegraph.index(&actor).sync().await;
         for span in spans.iter_mut().filter(|span| span.category == "rpc") {
-            span.node = resolve_node(&span.name, workspace_id);
+            span.node = handler_node(&view.graph, &span.name);
         }
     }
     let build = match option_env!("WINDAGENT_BUILD_COMMIT") {
@@ -58,9 +60,4 @@ async fn get(_ctx: Arc<HostContext>, params: Value) -> HandlerResult {
         build,
         spans,
     })
-}
-
-/// The handler symbol of an RPC method, once the code graph is merged here.
-fn resolve_node(_method: &str, _workspace_id: &WorkspaceId) -> Option<GraphNodeRef> {
-    None
 }

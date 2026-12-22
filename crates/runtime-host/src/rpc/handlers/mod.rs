@@ -7,6 +7,7 @@ mod agent_vm;
 mod assistant;
 mod changeset;
 mod codegraph;
+pub(crate) use codegraph::uncommitted_files;
 mod codegraph_trace;
 mod company;
 mod files;

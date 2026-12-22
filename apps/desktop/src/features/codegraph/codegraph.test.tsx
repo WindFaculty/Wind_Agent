@@ -9,6 +9,7 @@ import { FlowMode } from "./FlowMode";
 import { groupImpact, ImpactMode } from "./ImpactMode";
 import { layoutGraph, updateLayout, type Box, type GraphLayout, type LayoutInput } from "./layout";
 import { MapMode } from "./MapMode";
+import { CodeGraphSettingsView } from "./CodeGraphSettingsPanel";
 import { formatDuration, RuntimeMode, waterfall } from "./RuntimeMode";
 import {
   buildScene,
@@ -238,6 +239,12 @@ test("older results say so instead of reloading by themselves", () => {
   expect(stale).toContain(vi.codegraph.stale(data.snapshot));
   expect(renderToStaticMarkup(<ImpactMode {...impactProps} latest={data.snapshot} impact={{ loading: false, data }} />))
     .not.toContain(vi.codegraph.reloadData);
+});
+
+test("the agent tool setting says what it does and reflects the stored value", () => {
+  const html = renderToStaticMarkup(<CodeGraphSettingsView enabled saving={false} failed={false} onToggle={noop} />);
+  expect(html).toContain('checked=""');
+  expect(html).toContain(vi.codegraph.settingHint);
 });
 
 test("durations use Vietnamese number formatting", () => {

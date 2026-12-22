@@ -477,6 +477,7 @@ fn definitions() -> Value {
         MemoryUpkeepListParams,
         MemoryUpkeepListResult,
         LookAroundSettings,
+        CodeGraphSettings,
         MemoryUpkeepSettings,
         CompanyProjectUpsertParams,
         CompanyProjectUpsertResult,

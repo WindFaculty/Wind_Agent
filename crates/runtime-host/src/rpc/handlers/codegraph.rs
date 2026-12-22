@@ -4,10 +4,11 @@
 #![allow(clippy::result_large_err)]
 
 use std::collections::HashSet;
+use std::path::Path;
 use std::sync::Arc;
 
 use serde_json::Value;
-use windagent_codegraph::query::{self, Observed, QueryError};
+use windagent_codegraph::query::{self, QueryError};
 use windagent_protocol::v3::{
     CODEGRAPH_FLOW, CODEGRAPH_IMPACT, CODEGRAPH_INSPECT, CODEGRAPH_MAP, CODEGRAPH_NEIGHBORS,
     CODEGRAPH_SEARCH, CODEGRAPH_SEMANTIC_REFRESH, CODEGRAPH_STATUS, CodegraphFlowParams,
@@ -17,8 +18,9 @@ use windagent_protocol::v3::{
 };
 
 use super::{HandlerResult, HostContext, parse, require_workspace, safe, to_value};
-use crate::codegraph::View;
+use crate::codegraph::{View, observed};
 use crate::rpc::Router;
+use crate::state::HostState;
 
 type QueryResult = Result<Value, RpcError>;
 
@@ -64,7 +66,7 @@ async fn status(ctx: Arc<HostContext>, params: Value) -> HandlerResult {
         last_index_ms: safe(view.last_index_ms),
         semantic: view.semantic,
         semantic_files: safe(view.semantic_files),
-        trace_enabled: false,
+        trace_enabled: windagent_platform::trace::GLOBAL.enabled(),
         message: view.message,
     })
 }
@@ -124,7 +126,7 @@ async fn search(ctx: Arc<HostContext>, params: Value) -> QueryResult {
 async fn inspect(ctx: Arc<HostContext>, params: Value) -> QueryResult {
     let params: CodegraphInspectParams = parse_query(params)?;
     let view = current(&ctx, &params.workspace_id).await?;
-    let observed = Observed::new();
+    let observed = observed(&view.graph);
     answer(query::inspect(
         &view.graph,
         safe(view.snapshot),
@@ -136,7 +138,7 @@ async fn inspect(ctx: Arc<HostContext>, params: Value) -> QueryResult {
 async fn neighbors(ctx: Arc<HostContext>, params: Value) -> QueryResult {
     let params: CodegraphNeighborsParams = parse_query(params)?;
     let view = current(&ctx, &params.workspace_id).await?;
-    let observed = Observed::new();
+    let observed = observed(&view.graph);
     answer(query::neighbors(
         &view.graph,
         safe(view.snapshot),
@@ -148,7 +150,7 @@ async fn neighbors(ctx: Arc<HostContext>, params: Value) -> QueryResult {
 async fn flow(ctx: Arc<HostContext>, params: Value) -> QueryResult {
     let params: CodegraphFlowParams = parse_query(params)?;
     let view = current(&ctx, &params.workspace_id).await?;
-    let observed = Observed::new();
+    let observed = observed(&view.graph);
     answer(query::flow(
         &view.graph,
         safe(view.snapshot),
@@ -161,7 +163,10 @@ async fn impact(ctx: Arc<HostContext>, params: Value) -> QueryResult {
     let mut params: CodegraphImpactParams = parse_query(params)?;
     let view = current(&ctx, &params.workspace_id).await?;
     if params.targets.is_empty() {
-        let changed = uncommitted_files(&ctx, &params.workspace_id).await?;
+        let actor = require_workspace(ctx.state(), &params.workspace_id)
+            .await
+            .map_err(RpcError::from_code)?;
+        let changed = uncommitted_files(ctx.state(), actor.workspace.display_root()).await;
         let indexed: HashSet<&str> = view.graph.files.iter().map(|f| f.path.as_str()).collect();
         params.targets = changed
             .into_iter()
@@ -173,12 +178,7 @@ async fn impact(ctx: Arc<HostContext>, params: Value) -> QueryResult {
 
 /// Files Git reports as changed or new, relative to the workspace root, which
 /// may be a folder of the repository. Empty outside a repository.
-async fn uncommitted_files(ctx: &HostContext, id: &WorkspaceId) -> Result<Vec<String>, RpcError> {
-    let state = ctx.state();
-    let actor = require_workspace(state, id)
-        .await
-        .map_err(RpcError::from_code)?;
-    let root = actor.workspace.display_root();
+pub(crate) async fn uncommitted_files(state: &HostState, root: &Path) -> Vec<String> {
     let timeout_s = crate::git::git_timeout_s(state);
     // Only names are needed, so not the full status with its branch queries.
     let list = |args: &'static [&'static str]| async move {
@@ -211,5 +211,5 @@ async fn uncommitted_files(ctx: &HostContext, id: &WorkspaceId) -> Result<Vec<St
         .collect();
     files.sort();
     files.dedup();
-    Ok(files)
+    files
 }
