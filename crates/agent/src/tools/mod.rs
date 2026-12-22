@@ -22,12 +22,14 @@ pub mod repo_map;
 pub mod request_review;
 pub mod scratchpad;
 pub mod search_symbol;
+pub mod solution_check;
 mod spawn_agent;
 pub mod spec;
 pub mod submit;
 pub mod submit_review;
 pub mod test_report;
 pub mod test_tool;
+pub mod text_check;
 pub(crate) mod todo;
 mod web_fetch;
 mod web_research;
@@ -178,13 +180,19 @@ impl ToolProfile {
     pub fn allows(&self, name: &str) -> bool {
         match self {
             Self::Interactive => !AUTONOMOUS_ONLY_TOOL_NAMES.contains(&name),
-            Self::Autonomous => AUTONOMOUS_TOOL_NAMES.contains(&name),
+            Self::Autonomous => {
+                AUTONOMOUS_TOOL_NAMES.contains(&name) || OPT_IN_TOOL_NAMES.contains(&name)
+            }
             Self::Review => REVIEW_TOOL_NAMES.contains(&name) || name == "lsp",
             Self::ReadOnly => READ_ONLY_TOOL_NAMES.contains(&name),
             Self::None => false,
         }
     }
 }
+
+/// Công cụ không nằm trong registry mặc định: host đăng ký theo loại việc,
+/// khi đã đăng ký thì hồ sơ `Autonomous` cũng cho dùng.
+pub const OPT_IN_TOOL_NAMES: &[&str] = &["solution_check", "text_check"];
 
 /// Công cụ chỉ có nghĩa trong phiên Autonomous (kết thúc bằng `submit`,
 /// ghi chú ghim, chọn ứng viên, bản đồ repo): phiên tương tác không quảng bá chúng.
@@ -720,6 +728,18 @@ impl ToolRegistry {
         }
         self.tools.remove(browser::BROWSER_TASK_TOOL_NAME);
         self.tools.remove("web_research");
+    }
+
+    /// `solution_check` (FW2): không thuộc [`Self::m1`]; host đăng ký theo
+    /// loại worker viết mã.
+    pub fn register_solution_check(&mut self) {
+        self.register(Arc::new(solution_check::SolutionCheck));
+    }
+
+    /// `text_check` (FW3): không thuộc [`Self::m1`]; host đăng ký theo loại
+    /// worker viết văn bản.
+    pub fn register_text_check(&mut self) {
+        self.register(Arc::new(text_check::TextCheck));
     }
 
     /// Registers the GUI tools (`gui_observe`, `gui_act`) for VM sessions with GUI enabled.

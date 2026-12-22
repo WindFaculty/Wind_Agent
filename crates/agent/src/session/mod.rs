@@ -2600,11 +2600,21 @@ impl Session {
     }
 
     /// Returns the cached skill discovery snapshot, scanning lazily if empty.
+    /// Skills declaring `requires-tools` are dropped unless this session can
+    /// use every one of those tools.
     pub fn skills(&self) -> Result<crate::skills::SkillDiscovery, SessionError> {
-        if let Some(cached) = self.lock(&self.skills_cache)?.clone() {
-            return Ok(cached);
-        }
-        self.refresh_skills()
+        let cached = self.lock(&self.skills_cache)?.clone();
+        let mut discovery = match cached {
+            Some(cached) => cached,
+            None => self.refresh_skills()?,
+        };
+        discovery.entries.retain(|entry| {
+            entry
+                .requires_tools
+                .iter()
+                .all(|tool| matches!(self.tool(tool), Ok(Some(_))))
+        });
+        Ok(discovery)
     }
 
     /// Builds the system-prompt skills catalog bounded by NFR-M3A-004 for this

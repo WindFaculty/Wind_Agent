@@ -341,6 +341,13 @@
             </div>
             <p>Ba phiên Claude Sonnet làm worker, phiên lead viết brief, đọc diff, chạy lại kiểm tra và commit. Mỗi worker một worktree, không commit. Đợt 1 chạy song song FW0, FW1, FW5. Đợt 2: FW7, FW2 cùng FW3, FW6. Sau đó FW4 rồi FW8.</p>
             <p>Build Rust trong worktree dùng <code>CARGO_INCREMENTAL=0</code> và <code>CARGO_PROFILE_DEV_DEBUG=0</code> để giữ dung lượng ổ D.</p>
+            <h3>Hai tool kiểm (FW2, FW3)</h3>
+            <ul>
+              <li><code>solution_check</code>: chạy 1–4 lời giải trên ví dụ và đầu vào sinh từ seed, so với đáp án, bản vét cạn, bộ chấm riêng hoặc so với nhau; trả ca sai nhỏ nhất; đầu vào không có chuẩn được báo là chưa kiểm. Mỗi lần chạy là một <code>run_command</code> (cùng quyền và audit, Job Object 1 GiB). Tối đa 4 lần kiểm mỗi lượt, hoặc mỗi phiên worker.</li>
+              <li><code>text_check</code>: đếm các ràng buộc theo kiểu có sẵn trên bản nháp; kiểu không biết trả <code>UNSUPPORTED</code>. Tối đa 3 lần kiểm.</li>
+              <li>Cả hai không nằm trong registry mặc định: host đăng ký theo loại worker. Skill khai <code>requires-tools</code> chỉ hiện khi phiên dùng được tool đó.</li>
+              <li>Giới hạn: <code>solution_check</code> chưa hỗ trợ phiên máy ảo, cần Git Bash (chạy job_only sau khi được duyệt), không báo đỉnh bộ nhớ, và tạo thư mục tạm <code>.windagent/tmp/wa-check-*</code> (watcher bỏ qua) rồi xóa sau khi chạy.</li>
+            </ul>
           </section>
           <section id="do">
             <h2>6. Cách đo và điều kiện đạt</h2>

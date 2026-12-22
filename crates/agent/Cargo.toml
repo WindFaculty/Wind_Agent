@@ -9,6 +9,7 @@ publish.workspace = true
 futures-util.workspace = true
 lsp-types.workspace = true
 percent-encoding.workspace = true
+regex.workspace = true
 reqwest.workspace = true
 schemars.workspace = true
 serde.workspace = true
@@ -17,6 +18,7 @@ sha2.workspace = true
 tokio.workspace = true
 tokio-util.workspace = true
 uuid.workspace = true
+unicode-normalization = "=0.1.26"
 url.workspace = true
 windagent-browser.workspace = true
 windagent-gateway.workspace = true
