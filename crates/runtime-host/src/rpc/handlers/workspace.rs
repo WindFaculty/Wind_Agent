@@ -144,6 +144,7 @@ async fn close(ctx: Arc<HostContext>, params: Value) -> HandlerResult {
         actor.cancel_running().await;
         actor.close().await;
     }
+    state.codegraph.close(&params.workspace_id);
     state.lsp.close_workspace(&params.workspace_id).await;
     state
         .supervisor

@@ -6,6 +6,7 @@
 mod agent_vm;
 mod assistant;
 mod changeset;
+mod codegraph;
 mod codegraph_trace;
 mod company;
 mod files;
@@ -93,6 +94,7 @@ pub(crate) fn router() -> (Router, Vec<String>) {
     register_group(&mut router, orch::register);
     register_group(&mut router, agent_vm::register);
     register_group(&mut router, assistant::register);
+    register_group(&mut router, codegraph::register);
 
     #[cfg(feature = "g2-test-directives")]
     router.register(

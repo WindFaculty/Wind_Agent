@@ -2,17 +2,15 @@
 
 use std::collections::HashMap;
 
-use serde::{Deserialize, Serialize};
-
 /// Definition position in the workspace.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Target {
     pub path: String,
     /// 1-based line of the definition's name.
     pub line: u32,
 }
 
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct SemanticFile {
     /// Hash of the content the type checker saw.
     pub content_hash: String,
@@ -22,7 +20,7 @@ pub struct SemanticFile {
 }
 
 /// Per-file results by workspace-relative path.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct SemanticIndex {
     pub files: HashMap<String, SemanticFile>,
 }
