@@ -200,7 +200,7 @@ pub(crate) fn worker_registry(depth: u32, max_depth: u32) -> ToolRegistry {
 }
 
 pub(crate) const DESKTOP_KIND_DISABLED: &str = "loại desktop cần bật Điều phối và cài đặt \
-     \"Cho worker điều khiển ứng dụng Windows\" (orchestration.worker_desktop)";
+     \"Cho phép worker đọc và thao tác ứng dụng Windows\" (orchestration.worker_desktop)";
 
 pub(crate) fn browser_enabled(settings: &HostSettings) -> bool {
     settings
