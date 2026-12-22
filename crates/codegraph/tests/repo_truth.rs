@@ -188,3 +188,87 @@ fn syntax_edges_agree_with_the_type_checker() {
         "ambiguous (contains truth, not): {ambiguous:?}; workspace calls without edge: {missed:?}"
     );
 }
+
+/// `CODEGRAPH_TS_TRUTH` lists one call per line: path, line, column, name,
+/// target path (`EXT` outside the repository, `?` unknown), target line and
+/// declaration kind, as reported by the TypeScript type checker.
+#[test]
+#[ignore = "needs CODEGRAPH_REPO and CODEGRAPH_TS_TRUTH"]
+fn web_edges_agree_with_the_typescript_checker() {
+    let root = std::env::var("CODEGRAPH_REPO").expect("CODEGRAPH_REPO");
+    let truth =
+        std::fs::read_to_string(std::env::var("CODEGRAPH_TS_TRUTH").expect("CODEGRAPH_TS_TRUTH"))
+            .expect("truth");
+    let truth: BTreeMap<(&str, u32, u32), (&str, u32, &str)> = truth
+        .lines()
+        .filter_map(|line| {
+            let f: Vec<&str> = line.split('\t').collect();
+            let [path, line, column, _, target, target_line, kind] = f[..] else {
+                return None;
+            };
+            Some((
+                (path, line.parse().ok()?, column.parse().ok()?),
+                (target, target_line.parse().ok()?, kind),
+            ))
+        })
+        .collect();
+    let graph = build(load(Path::new(&root)), None);
+    let edges = targets(&graph);
+    let mut score = BTreeMap::<String, (u32, u32)>::new();
+    let mut missed = BTreeMap::<String, u32>::new();
+    let mut shown = BTreeMap::<String, u32>::new();
+    let mut seen = 0u32;
+    for (fi, file) in graph.files.iter().enumerate() {
+        for (ci, call) in file.calls.iter().enumerate() {
+            let Some(&(path, line, kind)) =
+                truth.get(&(file.path.as_str(), call.line, call.column))
+            else {
+                continue;
+            };
+            seen += 1;
+            let Some(guess) = edges.get(&(fi as u32, ci as u32)) else {
+                if matches!(
+                    kind,
+                    "FunctionDeclaration" | "MethodDeclaration" | "ClassDeclaration"
+                ) && path != "EXT"
+                {
+                    *missed.entry(missed_kind(&call.callee)).or_default() += 1;
+                }
+                continue;
+            };
+            let hit = guess.iter().any(|edge| {
+                let target = &graph.files[edge.to.file as usize];
+                target.path == path
+                    && edge.to.symbol.is_some_and(|s| {
+                        let symbol = &target.symbols[s as usize];
+                        symbol.start_line <= line && line <= symbol.start_line + 3
+                    })
+            });
+            let basis = format!("{:?} {:?}", guess[0].status, guess[0].basis);
+            let entry = score.entry(basis.clone()).or_default();
+            if hit {
+                entry.0 += 1;
+                continue;
+            }
+            entry.1 += 1;
+            let count = shown.entry(basis.clone()).or_default();
+            *count += 1;
+            if *count <= 12 {
+                let to = guess[0].to;
+                println!(
+                    "WRONG {basis} {}:{} {} {:?} -> {} {:?} truth {path}:{line} {kind}",
+                    file.path,
+                    call.line,
+                    call.name,
+                    call.callee,
+                    graph.files[to.file as usize].path,
+                    to.symbol
+                        .map(|s| &graph.files[to.file as usize].symbols[s as usize].name),
+                );
+            }
+        }
+    }
+    println!("{seen} calls matched of {} known", truth.len());
+    println!("(agree, wrong): {score:?}");
+    println!("declared in the repository without edge: {missed:?}");
+}
