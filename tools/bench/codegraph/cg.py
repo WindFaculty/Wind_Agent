@@ -1,7 +1,7 @@
 """Code-understanding benchmark: does the agent answer better or cheaper with `code_graph`?
 
   python -I cg.py run    --binary <bench_fastworker-*.exe> --repo <clean checkout> [--runs 3] [--limit N]
-                         [--groups A B C] [--split dev|held_out|all] [--seed-profile DIR]
+                         [--groups A B C] [--split dev|held_out|all] [--semantic-cache semantic.json]
   python -I cg.py report [--split ...]
   python -I cg.py plan   # what is left to run
 
@@ -133,8 +133,8 @@ def one(a, key: str, binary: Path, group: str, task: dict, run: int) -> str:
         (tmp / "prompt.txt").write_text(task["question"] + RULE, encoding="utf-8")
         env = {"FWB_WS": str(a.repo), "FWB_PROMPT_FILE": str(tmp / "prompt.txt"), "FWB_OUT": str(out),
                "FWB_TIMEOUT_SECS": str(a.timeout), "WINDAGENT_CODE_GRAPH": GROUPS[group]}
-        if a.seed_profile:
-            env["FWB_PROFILE_SEED"] = str(a.seed_profile)
+        if a.semantic_cache:
+            env["FWB_SEMANTIC_CACHE"] = str(a.semantic_cache.resolve(strict=True))
         with Proxy(key, fw.MODEL, quota=lambda: fw.quota_remaining(key)) as proxy:
             env["FWB_BASE"] = proxy.url
             process = subprocess.Popen([str(binary), fwagent.TEST, "--exact", "--ignored", "--nocapture"], cwd=tmp,
@@ -174,7 +174,8 @@ def cmd_run(a) -> int:
     a.repo = Path(a.repo).resolve(strict=True)
     pins = {"binary": fwagent.file_hash(binary), "host": fwagent.file_hash(fwagent.host_exe(binary)),
             "model": fw.MODEL, "timeout": a.timeout, "repo": BASE_COMMIT,
-            "tasks": fwagent.sha256((HERE / "tasks.json").read_bytes())}
+            "tasks": fwagent.sha256((HERE / "tasks.json").read_bytes()),
+            "semantic_cache": fwagent.file_hash(a.semantic_cache) if a.semantic_cache else None}
     config = home() / "config.json"
     if (old := fw.read_json(config)) and old != pins:
         raise SystemExit(f"{config} pins another configuration; use another CG_HOME")
@@ -245,7 +246,7 @@ def main() -> int:
     parser.add_argument("command", choices=("run", "report", "plan"))
     parser.add_argument("--binary")
     parser.add_argument("--repo")
-    parser.add_argument("--seed-profile", type=Path)
+    parser.add_argument("--semantic-cache", type=Path)
     parser.add_argument("--runs", type=int, default=3)
     parser.add_argument("--limit", type=int)
     parser.add_argument("--timeout", type=int, default=900)

@@ -4,7 +4,8 @@
 //!
 //! Env: FWB_WS (workspace), FWB_PROMPT_FILE, FWB_OUT (output dir), FWB_BASE (base URL of the
 //! OpenAI-chat endpoint), FWB_TIMEOUT_SECS, FWB_WORKER (set: run the task through a real
-//! orchestration worker), FWB_ORCH_ANSWER (worker mode: the reply to every worker question).
+//! orchestration worker), FWB_ORCH_ANSWER (worker mode: the reply to every worker question),
+//! FWB_SEMANTIC_CACHE (a `semantic.json` of the code graph for this workspace).
 //!
 //! Worker mode: the session is an Orchestrate coordinator whose turns the proxy scripts
 //! (`orch_plan`, then `orch_start` with a kind); the worker is the real one. Its approval
@@ -237,6 +238,12 @@ fn run_task(
     );
     host.initialize();
     let workspace_id = host.open_workspace(workspace);
+    // A profile is new for every task; type checking the repository again each time takes minutes.
+    if let Some(cache) = std::env::var_os("FWB_SEMANTIC_CACHE") {
+        let dir = profile.root().join("codegraph").join(&workspace_id);
+        std::fs::create_dir_all(&dir).expect("code graph cache dir");
+        std::fs::copy(cache, dir.join("semantic.json")).expect("code graph cache");
+    }
     let model = json!({ "provider_id": PROVIDER, "model_id": MODEL });
     let session_id = if worker {
         let mut settings = host.request("settings/get", json!({}))["result"]["settings"].clone();
