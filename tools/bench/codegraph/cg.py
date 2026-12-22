@@ -1,12 +1,17 @@
 """Code-understanding benchmark: does the agent answer better or cheaper with `code_graph`?
 
   python -I cg.py run    --binary <bench_fastworker-*.exe> --repo <clean checkout> [--runs 3] [--limit N]
-                         [--groups A B C] [--split dev|held_out|all] [--semantic-cache semantic.json]
+                         [--groups A B] [--split dev|held_out|all] [--semantic-cache semantic.json]
   python -I cg.py report [--split ...]
   python -I cg.py plan   # what is left to run
 
-A: current tools. B: A + code_graph. C: B + decision model. Safe to stop and start again: a run is
-one file under CG_HOME/runs and only `done` runs count. Infrastructure failures are run again.
+A: current tools. B: A + code_graph. C: B + decision model, optional with --groups C; it needs a
+browser decision model configured (browser.driver_decision or Ollama nimble), which the benchmark
+profile does not provide, so C is not run by default. Safe to stop and start again: a run is one
+file under CG_HOME/runs and only `done` runs count. Infrastructure failures are run again.
+
+Limitation: this task set only measures code Q&A (listing symbols/paths); it does not measure editing
+code.
 """
 from __future__ import annotations
 
@@ -49,21 +54,28 @@ def tasks(split: str) -> list[dict]:
 
 
 def normal(item: str) -> str:
-    item = item.strip().strip("`").replace("\\", "/").replace("::", ".")
-    item = re.sub(r"\(.*\)$", "", item)
-    return item.removeprefix("./")
+    item = item.strip().strip("`").strip().replace("\\", "/").replace("::", ".")
+    item = re.sub(r"\s*#[ \t]*", "#", item)
+    item = re.sub(r"\s*\([^)]*\)\s*$", "", item).strip()
+    path, sep, name = item.partition("#")
+    path = re.sub(r":\d+(?:-\d+)?$", "", path).strip()
+    name = re.sub(r":\d+(?:-\d+)?$", "", name).strip()
+    item = f"{path}#{name}" if sep else path
+    return item.removeprefix("./").lstrip("/").strip()
 
 
 def parse_answer(text: str) -> list[str] | None:
-    """The last `{"answer": [...]}` object of the reply."""
-    for match in reversed(list(re.finditer(r'\{\s*"answer"\s*:', text or ""))):
-        try:
-            value, _ = json.JSONDecoder().raw_decode(text[match.start():])
-        except ValueError:
-            continue
-        if isinstance(value.get("answer"), list):
-            return [normal(str(x)) for x in value["answer"]]
-    return None
+    """The last `{"answer": [...]}` object of the reply; a malformed last object is unreadable."""
+    matches = list(re.finditer(r'\{\s*"answer"\s*:', text or ""))
+    if not matches:
+        return None
+    try:
+        value, _ = json.JSONDecoder().raw_decode(text[matches[-1].start():])
+    except ValueError:
+        return None
+    if not isinstance(value, dict) or not isinstance(value.get("answer"), list):
+        return None
+    return [normal(str(x)) for x in value["answer"]]
 
 
 def grade(task: dict, text: str) -> dict:
@@ -126,6 +138,156 @@ def tool_counts(out: Path) -> dict:
     return counts
 
 
+CODEGRAPH_ACTIONS = ("search", "inspect", "neighbors", "flow", "impact")
+# `render()` in crates/agent/src/tools/code_graph.rs starts a search result with this line.
+SEARCH_HEADER = re.compile(r"(\d+) matches, showing (\d+), index ([^\n<]*)")
+
+
+def _tool_args(raw) -> dict | None:
+    if isinstance(raw, dict):
+        return raw
+    if not isinstance(raw, str):
+        return None
+    try:
+        value = json.loads(raw)
+    except ValueError:
+        return None
+    return value if isinstance(value, dict) else None
+
+
+def code_graph_metrics(out: Path, group: str) -> dict:
+    """Per-run code_graph action counts and how often a search result is long enough for C's rank step.
+
+    The session JSONL stores full items in `item_completed` (assistant tool_calls + tool_result text).
+    C's `rank()` runs only for action `search`, cursor 0, a non-empty `intent` argument from the model,
+    and more than DECIDE_ABOVE (= 5) visible hits (crates/agent/src/tools/code_graph.rs).
+    `search_long` counts definite long results (rendered header says `showing >= 6`);
+    `search_rank_eligible` additionally requires a non-empty intent in group C. `search_unclear` counts
+    cases the log cannot decide (missing/unparseable result, or `showing <= 5` while total > 5), so
+    nothing is guessed. If the log lacks full item data, metrics are None and `note` says why.
+    """
+    unavailable = {
+        "actions": None, "search_long": None, "search_rank_eligible": None,
+        "search_unclear": None, "search_with_cursor": None, "search_errors": None,
+    }
+    files = sorted((out / "sessions").glob("*.jsonl"))
+    if not files:
+        return {**unavailable, "note": "session log unavailable: no sessions/*.jsonl"}
+    actions = {name: 0 for name in (*CODEGRAPH_ACTIONS, "other")}
+    search_long = search_rank = search_cursor = search_unclear = search_errors = 0
+    saw_events = False
+    saw_full_items = False
+    saw_previews = False
+    preview_only = False
+    for path in files:
+        try:
+            lines = path.read_text(encoding="utf-8", errors="replace").splitlines()
+        except OSError:
+            continue
+        primary_items = False
+        calls: list[dict] = []
+        preview_calls: list[dict] = []
+        pending: dict[str, list[dict]] = {}
+        for line in lines:
+            try:
+                event = json.loads(line)
+            except ValueError:
+                continue
+            if not isinstance(event, dict):
+                continue
+            kind = event.get("type")
+            payload = event.get("payload")
+            if not isinstance(payload, dict):
+                continue
+            if kind in ("item_completed", "tool_call", "tool_call_update"):
+                saw_events = True
+            if kind == "item_completed":
+                item = payload.get("item")
+                if not isinstance(item, dict):
+                    continue
+                primary_items = True
+                item_kind = item.get("kind")
+                if item_kind == "assistant_message":
+                    for raw in item.get("tool_calls") or []:
+                        if not isinstance(raw, dict):
+                            continue
+                        call = {"id": raw.get("tool_call_id"), "tool": raw.get("tool"),
+                                "arguments": raw.get("arguments"), "result": None}
+                        calls.append(call)
+                        if call["id"] is not None:
+                            pending.setdefault(str(call["id"]), []).append(call)
+                elif item_kind == "tool_result":
+                    cid = item.get("tool_call_id")
+                    queue = pending.get(str(cid)) if cid is not None else None
+                    if queue:
+                        call = queue.pop(0)
+                        call["result"] = {"text": item.get("text"), "is_error": bool(item.get("is_error"))}
+            elif kind == "tool_call":
+                saw_previews = True
+                preview_calls.append({"id": payload.get("tool_call_id"), "tool": payload.get("tool"),
+                                      "arguments": payload.get("args_preview"), "result": None})
+            elif kind == "tool_call_update":
+                cid = payload.get("tool_call_id")
+                for call in reversed(preview_calls):
+                    if call["id"] == cid and call["result"] is None:
+                        call["result"] = {"text": payload.get("output_preview"), "is_error": False}
+                        break
+        saw_full_items |= primary_items
+        file_calls = calls if calls else preview_calls
+        if file_calls:
+            preview_only |= not calls
+        for call in file_calls:
+            if call.get("tool") != "code_graph":
+                continue
+            args = _tool_args(call.get("arguments"))
+            action = args.get("action") if isinstance(args, dict) else None
+            if action not in CODEGRAPH_ACTIONS:
+                actions["other"] += 1
+                continue
+            actions[action] += 1
+            if action != "search":
+                continue
+            cursor = args.get("cursor") if isinstance(args, dict) else None
+            start = cursor if isinstance(cursor, int) and not isinstance(cursor, bool) else 0
+            if start != 0:
+                search_cursor += 1
+                continue
+            result = call.get("result")
+            if result is None:
+                search_unclear += 1
+                continue
+            if result.get("is_error"):
+                search_errors += 1
+                continue
+            match = SEARCH_HEADER.search(result.get("text") or "")
+            if not match:
+                search_unclear += 1
+                continue
+            total, shown = int(match.group(1)), int(match.group(2))
+            intent = args.get("intent") if isinstance(args, dict) else None
+            has_intent = isinstance(intent, str) and bool(intent.strip())
+            if shown >= 6:
+                search_long += 1
+                if has_intent and GROUPS.get(group) == "decide":
+                    search_rank += 1
+            elif total > 5:
+                search_unclear += 1
+    if not saw_events:
+        return {**unavailable, "note": "session log unavailable: no item/tool events in session JSONL"}
+    if not saw_full_items and not saw_previews:
+        return {**unavailable, "note": "session log unavailable: no full item data (older log format)"}
+    notes = []
+    if preview_only:
+        notes.append("session log has only tool_call previews; search result lengths may be incomplete")
+    if search_unclear:
+        notes.append(f"{search_unclear} search result(s) could not be classified from the log")
+    return {
+        "actions": actions, "search_long": search_long, "search_rank_eligible": search_rank,
+        "search_unclear": search_unclear, "search_with_cursor": search_cursor,
+        "search_errors": search_errors, "note": "; ".join(notes) if notes else None,
+    }
+
+
 def one(a, key: str, binary: Path, group: str, task: dict, run: int) -> str:
     with tempfile.TemporaryDirectory(prefix="wa-cg-", ignore_cleanup_errors=True) as tmp:
         tmp = Path(tmp)
@@ -150,10 +312,18 @@ def one(a, key: str, binary: Path, group: str, task: dict, run: int) -> str:
         status = fwagent.classify(windagent, calls)
         usage, peak = fwagent.usage_of(calls)
         answer = (windagent or {}).get("answer") or ""
+        cg_metrics = code_graph_metrics(out, group)
         result = {"id": task["id"], "kind": task["kind"], "group": group, "run": run, "status": status,
                   "calls": sum(bool(c.get("sent")) for c in calls), "usage": usage,
                   "tokens": usage["prompt_tokens"] + usage["completion_tokens"], "peak_context": peak,
                   "elapsed_secs": (windagent or {}).get("elapsed_secs"), "tools": tool_counts(out),
+                  "code_graph_actions": cg_metrics["actions"],
+                  "code_graph_search_long": cg_metrics["search_long"],
+                  "code_graph_search_rank_eligible": cg_metrics["search_rank_eligible"],
+                  "code_graph_search_unclear": cg_metrics["search_unclear"],
+                  "code_graph_search_with_cursor": cg_metrics["search_with_cursor"],
+                  "code_graph_search_errors": cg_metrics["search_errors"],
+                  "code_graph_metrics_note": cg_metrics["note"],
                   "turn_state": (windagent or {}).get("turn", {}).get("state"), "answer": answer,
                   "infra_errors": [c["error"] for c in calls if is_infra(c)][-3:]}
         keep = result_path(group, task["id"], run).with_suffix(".out")
@@ -198,7 +368,7 @@ def cmd_run(a) -> int:
 
 
 def cmd_plan(a) -> int:
-    todo = schedule(a)
+    todo = schedule(a)[: a.limit]
     print({g: sum(x[0] == g for x in todo) for g in a.groups}, "runs left")
     return 0
 
@@ -238,6 +408,23 @@ def cmd_report(a) -> int:
             for t, d in zip(shared, delta):
                 if d < 0:
                     print(f"  LOST {t} {rows[t]['kind']}: {rate('A', t):.2f} -> {rate(group, t):.2f}")
+    kinds = sorted({rows[t]["kind"] for t in shared})
+    if kinds:
+        print("By kind:")
+        print(f"  {'kind':13} {'group':5} {'n':>3} {'correct':>8} {'recall':>6} {'precision':>9} "
+              f"{'tokens~':>8} {'used_tool':>9}")
+        for kind in kinds:
+            for group in a.groups:
+                runs = [r for t in shared if rows[t]["kind"] == kind for r in data[group][t]]
+                if not runs:
+                    continue
+                print(f"  {kind:13} {group:5} {len(runs):3d} {sum(r['correct'] for r in runs) / len(runs):8.1%} "
+                      f"{statistics.mean(r['recall'] for r in runs):6.2f} "
+                      f"{statistics.mean(r['precision'] for r in runs):9.2f} "
+                      f"{statistics.median(r['tokens'] or 0 for r in runs):8.0f} "
+                      f"{sum('code_graph' in r['tools'] for r in runs):9d}")
+    print("Limitation: this task set only measures code Q&A (listing symbols/paths); "
+          "it does not measure editing code.")
     return 0
 
 
@@ -251,7 +438,7 @@ def main() -> int:
     parser.add_argument("--limit", type=int)
     parser.add_argument("--timeout", type=int, default=900)
     parser.add_argument("--headroom", type=int, default=30)
-    parser.add_argument("--groups", nargs="+", choices=list(GROUPS), default=list(GROUPS))
+    parser.add_argument("--groups", nargs="+", choices=list(GROUPS), default=["A", "B"])
     parser.add_argument("--split", choices=("dev", "held_out", "all"), default="all")
     a = parser.parse_args()
     return {"run": cmd_run, "report": cmd_report, "plan": cmd_plan}[a.command](a)

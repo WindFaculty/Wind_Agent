@@ -8,7 +8,11 @@ RH = "crates/runtime-host/src/"
 UI = "apps/desktop/src/"
 FN = "Trả lời bằng danh sách hàm, mỗi hàm dạng `đường/dẫn/tệp#Owner.tên` (hàm tự do hoặc hàm TypeScript: `đường/dẫn/tệp#tên`)."
 FILES = "Trả lời bằng danh sách đường dẫn tệp tính từ gốc repo."
-NOTEST = "Không tính mã test (tệp trong `tests/`, tệp `*.test.*`, module `#[cfg(test)]`)."
+NOTEST = (
+    "Không tính mã test (tệp trong bất kỳ thư mục `tests/` hoặc `__tests__/` nào, tệp chứa `.test.` hoặc "
+    "`.spec.`, và mọi module/tệp chỉ biên dịch dưới `#[cfg(test)]`, kể cả `src/**/tests.rs` và block test "
+    "trong tệp nguồn)."
+)
 
 
 def callers(what, answer, held=False):
@@ -72,31 +76,31 @@ T = [
      [RH + "rpc/handlers/workspace.rs#revoke_write",
       "crates/platform/src/sandbox.rs#revoke_workspace_write"], True),
     ("reverse_flow", "Những hàm nào trong apps/desktop/src gửi RPC `session/load`? Không tính test và mock. "
-     f"Lấy hàm bao ngoài có tên ở gần lời gọi nhất. {FN}",
+     f"Lấy hàm có tên gần nhất bao quanh lời gọi; lời gọi nằm trong closure không tên thì tính cho hàm có tên chứa closure đó. {FN}",
      [UI + "features/history/historyActions.ts#resolveInterruptedTurn",
       UI + "features/manager/RunDetails.tsx#loadRunSession",
       UI + "features/orchestration/orchestrationActions.ts#loadWorkerTokens",
       UI + "state/runtime.ts#sessionLoader", UI + "state/runtime.ts#historyLoader"], False),
-    ("reverse_flow", "Hàm xử lý `providers_test` ở runtime-host phục vụ những hàm giao diện nào? Không tính test "
-     f"và mock. Lấy hàm bao ngoài có tên ở gần lời gọi nhất. {FN}",
+    ("reverse_flow", "Những hàm giao diện nào gọi RPC `providers/test` (hàm xử lý `providers_test` ở runtime-host)? "
+     f"Không tính test và mock. Lấy hàm bao ngoài có tên ở gần lời gọi nhất. {FN}",
      [UI + "features/models/ProviderDashboardPanel.tsx#refresh",
       UI + "features/models/ProvidersPanel.tsx#testKey"], True),
-    ("chain", "Khi `SessionActor::close_session` đóng một phiên, method nào của `Session` đóng phần lưu trữ, và "
-     f"method nào của `BatchWriter` (crate store) được method đó gọi? {FN}",
+    ("chain", "Khi `SessionActor::close_session` đóng một phiên, method nào của `Session` được nó gọi trực tiếp để "
+     f"đóng phần lưu trữ, và method nào của `BatchWriter` (crate store) được method đó gọi? {FN}",
      ["crates/agent/src/session/mod.rs#Session.close_without_hook",
       "crates/store/src/eventlog.rs#BatchWriter.close"], False),
     ("chain", "`VmService::bind_guestd_session` lưu token guestd xuống đĩa. Hàm nào ghi token, và method nào của "
      f"`SessionPaths` (crate vm) được hàm đó gọi để tạo thư mục? {FN}",
      [RH + "vm.rs#write_guestd_token", "crates/vm/src/paths.rs#SessionPaths.create_dirs"], False),
-    ("chain", "Khi người dùng lưu một skill qua hàm xử lý RPC `skills_upsert`, method nào của `SkillManager` ghi "
-     f"skill, và hàm nào của crate agent được method đó gọi để kiểm tra phần mô tả? {FN}",
+    ("chain", "Khi người dùng lưu một skill qua hàm xử lý RPC `skills_upsert`, method nào của `SkillManager` được "
+     f"handler gọi trực tiếp để ghi skill, và hàm nào của crate agent được method đó gọi để kiểm tra phần mô tả? {FN}",
      [RH + "skills.rs#SkillManager.upsert_authored_with",
       "crates/agent/src/skills.rs#validate_skill_description"], True),
     ("chain", "Từ `HostState::ensure_session`, chỉ mục phiên được mở qua method nào của `IndexHandle`, và method đó "
      f"gọi hàm nào của `IndexReader`? {FN}",
      [RH + "state.rs#IndexHandle.reader", "crates/store/src/index.rs#IndexReader.open"], False),
-    ("impact", "Nếu đổi chữ ký `job::spawn_in_job_piped` (crate platform, không phải bản `_stdin`), những tệp nào "
-     f"có lời gọi trực tiếp phải sửa, kể cả test? Không tính tệp khai báo hàm. {FILES}",
+    ("impact", "Nếu đổi chữ ký `job::spawn_in_job_piped` (crate platform, không phải bản `_stdin`; không tính định "
+     f"nghĩa trong `crates/platform/src/job.rs`), những tệp nào có lời gọi trực tiếp phải sửa, kể cả test? {FILES}",
      ["crates/agent/src/exec.rs", "crates/agent/src/external/mod.rs", "crates/platform/tests/job.rs",
       "crates/platform/tests/sandbox.rs", RH + "skills.rs", RH + "supervisor.rs"], False),
     ("impact", "Nếu đổi chữ ký `SafetyJudge::new`, những tệp nào có lời gọi trực tiếp phải sửa, kể cả test và "
@@ -107,7 +111,7 @@ T = [
      [RH + "orchestration/workers.rs#complete_worker_dispatch_sends_once_and_rejects_second_done",
       RH + "orchestration/workers.rs#failed_completion_with_low_threshold_trips_breaker_and_escalates"], False),
     ("impact", "Nếu đổi chữ ký `merge_worktree_changes`, những tệp nào có lời gọi trực tiếp phải sửa? Tính cả tệp "
-     f"khai báo nếu nó tự gọi. {FILES}",
+     f"khai báo nếu có hàm khác trong tệp đó gọi nó. {FILES}",
      [RH + "orchestration/workers.rs", RH + "scheduler/executor.rs", RH + "subagents.rs"], False),
     ("impact", f"Đổi cách tính của `estimate_input_tokens` ảnh hưởng trực tiếp tới những hàm nào? {NOTEST} {FN}",
      ["crates/gateway/src/scheduler/call.rs#Inner.call",

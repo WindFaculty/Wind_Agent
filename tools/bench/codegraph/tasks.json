@@ -3,7 +3,7 @@
   "id": "cg01",
   "kind": "callers",
   "held_out": false,
-  "question": "Những hàm nào gọi trực tiếp `WorkspaceRegistry::profile` (crate workspace)? Không tính mã test (tệp trong `tests/`, tệp `*.test.*`, module `#[cfg(test)]`). Trả lời bằng danh sách hàm, mỗi hàm dạng `đường/dẫn/tệp#Owner.tên` (hàm tự do hoặc hàm TypeScript: `đường/dẫn/tệp#tên`).",
+  "question": "Những hàm nào gọi trực tiếp `WorkspaceRegistry::profile` (crate workspace)? Không tính mã test (tệp trong bất kỳ thư mục `tests/` hoặc `__tests__/` nào, tệp chứa `.test.` hoặc `.spec.`, và mọi module/tệp chỉ biên dịch dưới `#[cfg(test)]`, kể cả `src/**/tests.rs` và block test trong tệp nguồn). Trả lời bằng danh sách hàm, mỗi hàm dạng `đường/dẫn/tệp#Owner.tên` (hàm tự do hoặc hàm TypeScript: `đường/dẫn/tệp#tên`).",
   "answer": [
    "crates/runtime-host/src/lsp/mod.rs#LspManager.discover",
    "crates/runtime-host/src/lsp/mod.rs#LspManager.install",
@@ -14,7 +14,7 @@
   "id": "cg02",
   "kind": "callers",
   "held_out": false,
-  "question": "Những hàm nào gọi trực tiếp `Workspace::acquire` (crate workspace, khóa ghi của workspace)? Không tính mã test (tệp trong `tests/`, tệp `*.test.*`, module `#[cfg(test)]`). Trả lời bằng danh sách hàm, mỗi hàm dạng `đường/dẫn/tệp#Owner.tên` (hàm tự do hoặc hàm TypeScript: `đường/dẫn/tệp#tên`).",
+  "question": "Những hàm nào gọi trực tiếp `Workspace::acquire` (crate workspace, khóa ghi của workspace)? Không tính mã test (tệp trong bất kỳ thư mục `tests/` hoặc `__tests__/` nào, tệp chứa `.test.` hoặc `.spec.`, và mọi module/tệp chỉ biên dịch dưới `#[cfg(test)]`, kể cả `src/**/tests.rs` và block test trong tệp nguồn). Trả lời bằng danh sách hàm, mỗi hàm dạng `đường/dẫn/tệp#Owner.tên` (hàm tự do hoặc hàm TypeScript: `đường/dẫn/tệp#tên`).",
   "answer": [
    "crates/workspace/src/changeset/commit.rs#Workspace.commit",
    "crates/workspace/src/changeset/commit.rs#Workspace.commit_with_hook",
@@ -25,7 +25,7 @@
   "id": "cg03",
   "kind": "callers",
   "held_out": true,
-  "question": "Những hàm nào gọi trực tiếp `BrowserManager::snapshot`? Không tính mã test (tệp trong `tests/`, tệp `*.test.*`, module `#[cfg(test)]`). Trả lời bằng danh sách hàm, mỗi hàm dạng `đường/dẫn/tệp#Owner.tên` (hàm tự do hoặc hàm TypeScript: `đường/dẫn/tệp#tên`).",
+  "question": "Những hàm nào gọi trực tiếp `BrowserManager::snapshot`? Không tính mã test (tệp trong bất kỳ thư mục `tests/` hoặc `__tests__/` nào, tệp chứa `.test.` hoặc `.spec.`, và mọi module/tệp chỉ biên dịch dưới `#[cfg(test)]`, kể cả `src/**/tests.rs` và block test trong tệp nguồn). Trả lời bằng danh sách hàm, mỗi hàm dạng `đường/dẫn/tệp#Owner.tên` (hàm tự do hoặc hàm TypeScript: `đường/dẫn/tệp#tên`).",
   "answer": [
    "crates/agent/src/browser_agent.rs#run_browser_task",
    "crates/agent/src/tools/browser.rs#BrowserSnapshot.execute",
@@ -37,7 +37,7 @@
   "id": "cg04",
   "kind": "callers",
   "held_out": false,
-  "question": "Những hàm nào gọi trực tiếp `ApprovalError::invalid_params` (orchestration/approvals.rs)? Không tính mã test (tệp trong `tests/`, tệp `*.test.*`, module `#[cfg(test)]`). Trả lời bằng danh sách hàm, mỗi hàm dạng `đường/dẫn/tệp#Owner.tên` (hàm tự do hoặc hàm TypeScript: `đường/dẫn/tệp#tên`).",
+  "question": "Những hàm nào gọi trực tiếp `ApprovalError::invalid_params` (orchestration/approvals.rs)? Không tính mã test (tệp trong bất kỳ thư mục `tests/` hoặc `__tests__/` nào, tệp chứa `.test.` hoặc `.spec.`, và mọi module/tệp chỉ biên dịch dưới `#[cfg(test)]`, kể cả `src/**/tests.rs` và block test trong tệp nguồn). Trả lời bằng danh sách hàm, mỗi hàm dạng `đường/dẫn/tệp#Owner.tên` (hàm tự do hoặc hàm TypeScript: `đường/dẫn/tệp#tên`).",
   "answer": [
    "crates/runtime-host/src/orchestration/approvals.rs#coordinator_reply",
    "crates/runtime-host/src/orchestration/approvals.rs#human_decide",
@@ -48,7 +48,7 @@
   "id": "cg05",
   "kind": "callers",
   "held_out": false,
-  "question": "Những hàm nào gọi trực tiếp `TriggerService::notify`? Không tính mã test (tệp trong `tests/`, tệp `*.test.*`, module `#[cfg(test)]`). Trả lời bằng danh sách hàm, mỗi hàm dạng `đường/dẫn/tệp#Owner.tên` (hàm tự do hoặc hàm TypeScript: `đường/dẫn/tệp#tên`).",
+  "question": "Những hàm nào gọi trực tiếp `TriggerService::notify`? Không tính mã test (tệp trong bất kỳ thư mục `tests/` hoặc `__tests__/` nào, tệp chứa `.test.` hoặc `.spec.`, và mọi module/tệp chỉ biên dịch dưới `#[cfg(test)]`, kể cả `src/**/tests.rs` và block test trong tệp nguồn). Trả lời bằng danh sách hàm, mỗi hàm dạng `đường/dẫn/tệp#Owner.tên` (hàm tự do hoặc hàm TypeScript: `đường/dẫn/tệp#tên`).",
   "answer": [
    "crates/runtime-host/src/scheduler/trigger/mod.rs#TriggerService.reconfigure",
    "crates/runtime-host/src/scheduler/trigger/mod.rs#remove",
@@ -59,7 +59,7 @@
   "id": "cg06",
   "kind": "callers",
   "held_out": false,
-  "question": "Những hàm nào gọi trực tiếp `ModelCatalog::bump_generation`? Không tính mã test (tệp trong `tests/`, tệp `*.test.*`, module `#[cfg(test)]`). Trả lời bằng danh sách hàm, mỗi hàm dạng `đường/dẫn/tệp#Owner.tên` (hàm tự do hoặc hàm TypeScript: `đường/dẫn/tệp#tên`).",
+  "question": "Những hàm nào gọi trực tiếp `ModelCatalog::bump_generation`? Không tính mã test (tệp trong bất kỳ thư mục `tests/` hoặc `__tests__/` nào, tệp chứa `.test.` hoặc `.spec.`, và mọi module/tệp chỉ biên dịch dưới `#[cfg(test)]`, kể cả `src/**/tests.rs` và block test trong tệp nguồn). Trả lời bằng danh sách hàm, mỗi hàm dạng `đường/dẫn/tệp#Owner.tên` (hàm tự do hoặc hàm TypeScript: `đường/dẫn/tệp#tên`).",
   "answer": [
    "crates/gateway/src/catalog.rs#ModelCatalog.merge_remote",
    "crates/gateway/src/catalog.rs#ModelCatalog.remove_provider",
@@ -72,7 +72,7 @@
   "id": "cg07",
   "kind": "callers",
   "held_out": true,
-  "question": "Những hàm nào gọi trực tiếp `WorkerExecutor::set_phase`? Không tính mã test (tệp trong `tests/`, tệp `*.test.*`, module `#[cfg(test)]`). Trả lời bằng danh sách hàm, mỗi hàm dạng `đường/dẫn/tệp#Owner.tên` (hàm tự do hoặc hàm TypeScript: `đường/dẫn/tệp#tên`).",
+  "question": "Những hàm nào gọi trực tiếp `WorkerExecutor::set_phase`? Không tính mã test (tệp trong bất kỳ thư mục `tests/` hoặc `__tests__/` nào, tệp chứa `.test.` hoặc `.spec.`, và mọi module/tệp chỉ biên dịch dưới `#[cfg(test)]`, kể cả `src/**/tests.rs` và block test trong tệp nguồn). Trả lời bằng danh sách hàm, mỗi hàm dạng `đường/dẫn/tệp#Owner.tên` (hàm tự do hoặc hàm TypeScript: `đường/dẫn/tệp#tên`).",
   "answer": [
    "crates/runtime-host/src/orchestration/workers.rs#WorkerExecutor.finish",
    "crates/runtime-host/src/orchestration/workers.rs#finish_stop",
@@ -85,7 +85,7 @@
   "id": "cg08",
   "kind": "callers",
   "held_out": false,
-  "question": "Những hàm nào gọi trực tiếp `IndexReader::open` (crate store)? Không tính mã test (tệp trong `tests/`, tệp `*.test.*`, module `#[cfg(test)]`). Trả lời bằng danh sách hàm, mỗi hàm dạng `đường/dẫn/tệp#Owner.tên` (hàm tự do hoặc hàm TypeScript: `đường/dẫn/tệp#tên`).",
+  "question": "Những hàm nào gọi trực tiếp `IndexReader::open` (crate store)? Không tính mã test (tệp trong bất kỳ thư mục `tests/` hoặc `__tests__/` nào, tệp chứa `.test.` hoặc `.spec.`, và mọi module/tệp chỉ biên dịch dưới `#[cfg(test)]`, kể cả `src/**/tests.rs` và block test trong tệp nguồn). Trả lời bằng danh sách hàm, mỗi hàm dạng `đường/dẫn/tệp#Owner.tên` (hàm tự do hoặc hàm TypeScript: `đường/dẫn/tệp#tên`).",
   "answer": [
    "crates/guest-runtime/src/main.rs#step_sqlite",
    "crates/runtime-host/src/actors.rs#restore_changesets",
@@ -170,7 +170,7 @@
   "id": "cg16",
   "kind": "reverse_flow",
   "held_out": false,
-  "question": "Những hàm nào trong apps/desktop/src gửi RPC `session/load`? Không tính test và mock. Lấy hàm bao ngoài có tên ở gần lời gọi nhất. Trả lời bằng danh sách hàm, mỗi hàm dạng `đường/dẫn/tệp#Owner.tên` (hàm tự do hoặc hàm TypeScript: `đường/dẫn/tệp#tên`).",
+  "question": "Những hàm nào trong apps/desktop/src gửi RPC `session/load`? Không tính test và mock. Lấy hàm có tên gần nhất bao quanh lời gọi; lời gọi nằm trong closure không tên thì tính cho hàm có tên chứa closure đó. Trả lời bằng danh sách hàm, mỗi hàm dạng `đường/dẫn/tệp#Owner.tên` (hàm tự do hoặc hàm TypeScript: `đường/dẫn/tệp#tên`).",
   "answer": [
    "apps/desktop/src/features/history/historyActions.ts#resolveInterruptedTurn",
    "apps/desktop/src/features/manager/RunDetails.tsx#loadRunSession",
@@ -183,7 +183,7 @@
   "id": "cg17",
   "kind": "reverse_flow",
   "held_out": true,
-  "question": "Hàm xử lý `providers_test` ở runtime-host phục vụ những hàm giao diện nào? Không tính test và mock. Lấy hàm bao ngoài có tên ở gần lời gọi nhất. Trả lời bằng danh sách hàm, mỗi hàm dạng `đường/dẫn/tệp#Owner.tên` (hàm tự do hoặc hàm TypeScript: `đường/dẫn/tệp#tên`).",
+  "question": "Những hàm giao diện nào gọi RPC `providers/test` (hàm xử lý `providers_test` ở runtime-host)? Không tính test và mock. Lấy hàm bao ngoài có tên ở gần lời gọi nhất. Trả lời bằng danh sách hàm, mỗi hàm dạng `đường/dẫn/tệp#Owner.tên` (hàm tự do hoặc hàm TypeScript: `đường/dẫn/tệp#tên`).",
   "answer": [
    "apps/desktop/src/features/models/ProviderDashboardPanel.tsx#refresh",
    "apps/desktop/src/features/models/ProvidersPanel.tsx#testKey"
@@ -193,7 +193,7 @@
   "id": "cg18",
   "kind": "chain",
   "held_out": false,
-  "question": "Khi `SessionActor::close_session` đóng một phiên, method nào của `Session` đóng phần lưu trữ, và method nào của `BatchWriter` (crate store) được method đó gọi? Trả lời bằng danh sách hàm, mỗi hàm dạng `đường/dẫn/tệp#Owner.tên` (hàm tự do hoặc hàm TypeScript: `đường/dẫn/tệp#tên`).",
+  "question": "Khi `SessionActor::close_session` đóng một phiên, method nào của `Session` được nó gọi trực tiếp để đóng phần lưu trữ, và method nào của `BatchWriter` (crate store) được method đó gọi? Trả lời bằng danh sách hàm, mỗi hàm dạng `đường/dẫn/tệp#Owner.tên` (hàm tự do hoặc hàm TypeScript: `đường/dẫn/tệp#tên`).",
   "answer": [
    "crates/agent/src/session/mod.rs#Session.close_without_hook",
    "crates/store/src/eventlog.rs#BatchWriter.close"
@@ -213,7 +213,7 @@
   "id": "cg20",
   "kind": "chain",
   "held_out": true,
-  "question": "Khi người dùng lưu một skill qua hàm xử lý RPC `skills_upsert`, method nào của `SkillManager` ghi skill, và hàm nào của crate agent được method đó gọi để kiểm tra phần mô tả? Trả lời bằng danh sách hàm, mỗi hàm dạng `đường/dẫn/tệp#Owner.tên` (hàm tự do hoặc hàm TypeScript: `đường/dẫn/tệp#tên`).",
+  "question": "Khi người dùng lưu một skill qua hàm xử lý RPC `skills_upsert`, method nào của `SkillManager` được handler gọi trực tiếp để ghi skill, và hàm nào của crate agent được method đó gọi để kiểm tra phần mô tả? Trả lời bằng danh sách hàm, mỗi hàm dạng `đường/dẫn/tệp#Owner.tên` (hàm tự do hoặc hàm TypeScript: `đường/dẫn/tệp#tên`).",
   "answer": [
    "crates/runtime-host/src/skills.rs#SkillManager.upsert_authored_with",
    "crates/agent/src/skills.rs#validate_skill_description"
@@ -233,7 +233,7 @@
   "id": "cg22",
   "kind": "impact",
   "held_out": false,
-  "question": "Nếu đổi chữ ký `job::spawn_in_job_piped` (crate platform, không phải bản `_stdin`), những tệp nào có lời gọi trực tiếp phải sửa, kể cả test? Không tính tệp khai báo hàm. Trả lời bằng danh sách đường dẫn tệp tính từ gốc repo.",
+  "question": "Nếu đổi chữ ký `job::spawn_in_job_piped` (crate platform, không phải bản `_stdin`; không tính định nghĩa trong `crates/platform/src/job.rs`), những tệp nào có lời gọi trực tiếp phải sửa, kể cả test? Trả lời bằng danh sách đường dẫn tệp tính từ gốc repo.",
   "answer": [
    "crates/agent/src/exec.rs",
    "crates/agent/src/external/mod.rs",
@@ -268,7 +268,7 @@
   "id": "cg25",
   "kind": "impact",
   "held_out": false,
-  "question": "Nếu đổi chữ ký `merge_worktree_changes`, những tệp nào có lời gọi trực tiếp phải sửa? Tính cả tệp khai báo nếu nó tự gọi. Trả lời bằng danh sách đường dẫn tệp tính từ gốc repo.",
+  "question": "Nếu đổi chữ ký `merge_worktree_changes`, những tệp nào có lời gọi trực tiếp phải sửa? Tính cả tệp khai báo nếu có hàm khác trong tệp đó gọi nó. Trả lời bằng danh sách đường dẫn tệp tính từ gốc repo.",
   "answer": [
    "crates/runtime-host/src/orchestration/workers.rs",
    "crates/runtime-host/src/scheduler/executor.rs",
@@ -279,7 +279,7 @@
   "id": "cg26",
   "kind": "impact",
   "held_out": true,
-  "question": "Đổi cách tính của `estimate_input_tokens` ảnh hưởng trực tiếp tới những hàm nào? Không tính mã test (tệp trong `tests/`, tệp `*.test.*`, module `#[cfg(test)]`). Trả lời bằng danh sách hàm, mỗi hàm dạng `đường/dẫn/tệp#Owner.tên` (hàm tự do hoặc hàm TypeScript: `đường/dẫn/tệp#tên`).",
+  "question": "Đổi cách tính của `estimate_input_tokens` ảnh hưởng trực tiếp tới những hàm nào? Không tính mã test (tệp trong bất kỳ thư mục `tests/` hoặc `__tests__/` nào, tệp chứa `.test.` hoặc `.spec.`, và mọi module/tệp chỉ biên dịch dưới `#[cfg(test)]`, kể cả `src/**/tests.rs` và block test trong tệp nguồn). Trả lời bằng danh sách hàm, mỗi hàm dạng `đường/dẫn/tệp#Owner.tên` (hàm tự do hoặc hàm TypeScript: `đường/dẫn/tệp#tên`).",
   "answer": [
    "crates/gateway/src/scheduler/call.rs#Inner.call",
    "crates/gateway/src/scheduler/candidates.rs#Inner.eligible_candidate",
