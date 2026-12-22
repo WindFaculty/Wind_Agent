@@ -49,6 +49,7 @@ interface Slots {
   flow: CodegraphFlowResult;
   impact: CodegraphImpactResult;
   traces: CodegraphTraceListResult;
+  goal: CodegraphSearchResult;
   trace: CodegraphTraceGetResult;
 }
 export type SlotName = keyof Slots;
@@ -61,6 +62,12 @@ export interface CodegraphState extends SlotState {
   filters: GraphFilters;
   query: string;
   flowView: FlowView;
+  /** 1 to 12 calls deep. */
+  flowDepth: number;
+  flowGoal?: { target: string; label: string };
+  goalQuery: string;
+  /** What the shown impact result was computed from. */
+  impactTargets: string[];
   actionError?: string;
   panels: Panels;
 
@@ -75,6 +82,8 @@ export interface CodegraphState extends SlotState {
   runSearch(host: HostClient, query: string): Promise<void>;
   expandEdges(host: HostClient, direction: "in" | "out"): Promise<void>;
   loadFlow(host: HostClient, entry: string): Promise<void>;
+  searchGoal(host: HostClient, query: string): Promise<void>;
+  setFlowOptions(host: HostClient, patch: { depth?: number; goal?: { target: string; label: string } | null }): Promise<void>;
   loadImpact(host: HostClient, targets: string[]): Promise<void>;
   loadTraces(host: HostClient): Promise<void>;
   loadTrace(host: HostClient, traceId: string): Promise<void>;
@@ -117,6 +126,7 @@ function emptySlots(): SlotState {
     flow: idle,
     impact: idle,
     traces: idle,
+    goal: idle,
     trace: idle,
   };
 }
@@ -162,6 +172,9 @@ export const useCodegraphStore = create<CodegraphState>()((set, get) => {
     filters: { kinds: [...EDGE_KINDS], boundaries: [...BOUNDARIES], showTests: false, resolvedOnly: false },
     query: "",
     flowView: "order",
+    flowDepth: 5,
+    goalQuery: "",
+    impactTargets: [],
     panels: savedPanels(),
 
     togglePanel(panel) {
@@ -177,7 +190,7 @@ export const useCodegraphStore = create<CodegraphState>()((set, get) => {
     open(workspaceId) {
       if (get().workspaceId === workspaceId) return;
       invalidate(...(Object.keys(emptySlots()) as SlotName[]));
-      set({ ...emptySlots(), workspaceId, selection: undefined, query: "", actionError: undefined });
+      set({ ...emptySlots(), workspaceId, selection: undefined, query: "", goalQuery: "", flowGoal: undefined, impactTargets: [], actionError: undefined });
     },
 
     setMode(mode) {
@@ -243,16 +256,39 @@ export const useCodegraphStore = create<CodegraphState>()((set, get) => {
     },
 
     async loadFlow(host, entry) {
-      const workspace_id = get().workspaceId;
+      const { workspaceId: workspace_id, flowDepth: depth, flowGoal } = get();
       if (!workspace_id) return;
       if (get().flow.data?.entry.symbol_id !== entry) set({ flow: idle });
-      await load("flow", () => host.call("codegraph/flow", { workspace_id, entry }));
+      await load("flow", () =>
+        host.call("codegraph/flow", { workspace_id, entry, depth, ...(flowGoal ? { goal: flowGoal.target } : {}) }),
+      );
+    },
+
+    async searchGoal(host, goalQuery) {
+      set({ goalQuery });
+      const workspace_id = get().workspaceId;
+      if (!workspace_id || !goalQuery.trim()) {
+        invalidate("goal");
+        set({ goal: idle });
+        return;
+      }
+      await load("goal", () => host.call("codegraph/search", { workspace_id, query: goalQuery.trim(), limit: 10 }));
+    },
+
+    async setFlowOptions(host, { depth, goal }) {
+      if (depth !== undefined) set({ flowDepth: Math.min(12, Math.max(1, Math.round(depth))) });
+      if (goal !== undefined) {
+        invalidate("goal");
+        set({ flowGoal: goal ?? undefined, goalQuery: "", goal: idle });
+      }
+      const entry = get().flow.data?.entry.symbol_id;
+      if (entry) await get().loadFlow(host, entry);
     },
 
     async loadImpact(host, targets) {
       const workspace_id = get().workspaceId;
       if (!workspace_id) return;
-      set({ impact: idle });
+      set({ impact: idle, impactTargets: targets });
       await load("impact", () => host.call("codegraph/impact", { workspace_id, targets }));
     },
 

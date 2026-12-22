@@ -109,6 +109,10 @@ export function buildMockGraph(seed = 7, linkTarget = 5000): MockGraph {
     const ambiguous = next() < 0.08;
     links.push({ from, to, kind, resolved: ambiguous ? 0 : 1 + Math.floor(next() * 4), ambiguous: ambiguous ? 1 : 0 });
   }
+  // One hub with more callers than a single inspect answer carries.
+  for (let from = 100; from < 170; from += 1) {
+    if (!seen.has(`${from}>1:call`)) links.push({ from, to: 1, kind: "call", resolved: 1, ambiguous: 0 });
+  }
   return { files, links };
 }
 
@@ -144,6 +148,7 @@ export function createCodegraphMock(emit: (workspaceId: string, update: Workspac
   const byPath = new Map(graph.files.map((file, index) => [file.path, index]));
   let semantic: GraphSemanticState = "idle";
   let tracing = false;
+  let snapshot = 1;
   let traces: GraphTraceSummary[] = [];
 
   const refOf = (index: number, symbol = 0): GraphNodeRef => {
@@ -182,7 +187,7 @@ export function createCodegraphMock(emit: (workspaceId: string, update: Workspac
   return {
     "codegraph/status": () => ({
       state: "ready",
-      snapshot: 1,
+      snapshot,
       languages: [{ language: "rust", files: 566, symbols: 14000, calls: 110000, resolved: 62000, ambiguous: 9000, external: 39000 }],
       edges: graph.links.length,
       skipped: [{ path: "apps/desktop/src/generated/protocol.ts", reason: "file sinh tự động" }],
@@ -193,7 +198,7 @@ export function createCodegraphMock(emit: (workspaceId: string, update: Workspac
       trace_enabled: tracing,
     }),
     "codegraph/map": ({ include_tests }) => {
-      if (include_tests) return { snapshot: 1, files: graph.files, links: graph.links, truncated: false };
+      if (include_tests) return { snapshot, files: graph.files, links: graph.links, truncated: false };
       const kept = new Map<number, number>();
       const files = graph.files.filter((file, index) => {
         if (file.boundary === "test") return false;
@@ -205,7 +210,7 @@ export function createCodegraphMock(emit: (workspaceId: string, update: Workspac
         const to = kept.get(link.to);
         return from === undefined || to === undefined ? [] : [{ ...link, from, to }];
       });
-      return { snapshot: 1, files, links, truncated: false };
+      return { snapshot, files, links, truncated: false };
     },
     "codegraph/search": ({ query, limit }) => {
       const needle = query.toLowerCase();
@@ -221,7 +226,7 @@ export function createCodegraphMock(emit: (workspaceId: string, update: Workspac
           })),
         ])
         .filter((hit) => `${hit.node.name} ${hit.node.file}`.toLowerCase().includes(needle));
-      return { snapshot: 1, hits: hits.slice(0, limit ?? 20), total: hits.length };
+      return { snapshot, hits: hits.slice(0, limit ?? 20), total: hits.length };
     },
     "codegraph/inspect": ({ target }) => {
       const file = graph.files[indexOf(target)]!;
@@ -229,7 +234,7 @@ export function createCodegraphMock(emit: (workspaceId: string, update: Workspac
       const outgoing = edgesFor(target, "out");
       const symbols = mockSymbols(file);
       return {
-        snapshot: 1,
+        snapshot,
         file,
         symbols: target.includes("#") ? symbols.filter((symbol) => symbol.id === target) : symbols,
         incoming: incoming.slice(0, 50),
@@ -246,18 +251,18 @@ export function createCodegraphMock(emit: (workspaceId: string, update: Workspac
       ].filter((item) => wanted.size === 0 || wanted.has(item.kind));
       const start = offset ?? 0;
       const end = start + (limit ?? 100);
-      return { snapshot: 1, edges: all.slice(start, end), total: all.length, ...(end < all.length ? { next_offset: end } : {}) };
+      return { snapshot, edges: all.slice(start, end), total: all.length, ...(end < all.length ? { next_offset: end } : {}) };
     },
-    "codegraph/flow": ({ entry, depth, limit }) => {
+    "codegraph/flow": ({ entry, depth, limit, goal }) => {
       const root = indexOf(entry);
       const steps: GraphFlowStep[] = [];
-      const maxDepth = depth ?? 5;
+      const maxDepth = Math.min(depth ?? 3, 6);
       const walk = (index: number, level: number, parent: number | undefined, path: Set<number>): void => {
         for (const [order, callee] of callees(index).slice(0, level === 1 ? 4 : 2).entries()) {
           if (steps.length >= (limit ?? 40)) return;
           const at = steps.length;
           const cycle = path.has(callee);
-          const stop = cycle ? ("cycle" as const) : level >= Math.min(3, maxDepth) ? ("depth" as const) : undefined;
+          const stop = cycle ? ("cycle" as const) : level >= maxDepth ? ("depth" as const) : undefined;
           steps.push({
             index: at,
             ...(parent === undefined ? {} : { parent }),
@@ -277,8 +282,25 @@ export function createCodegraphMock(emit: (workspaceId: string, update: Workspac
         }
       };
       walk(root, 1, undefined, new Set([root]));
+      if (goal) {
+        // Keep only the chains that reach the goal, renumbered.
+        const keep = new Set<number>();
+        for (const step of steps) {
+          if (step.node.symbol_id !== goal && step.node.file !== goal) continue;
+          for (let at: number | undefined = step.index; at !== undefined; at = steps[at]!.parent) keep.add(at);
+        }
+        const renumbered = new Map([...keep].sort((a, b) => a - b).map((at, index) => [at, index]));
+        steps.splice(
+          0,
+          steps.length,
+          ...[...renumbered].map(([at, index]) => {
+            const { parent, ...step } = steps[at]!;
+            return { ...step, index, ...(parent === undefined ? {} : { parent: renumbered.get(parent)! }) };
+          }),
+        );
+      }
       return {
-        snapshot: 1,
+        snapshot,
         entry: refOf(root, Number(entry.split("_fn")[1] ?? 0)),
         entry_params: ["input: &str"],
         steps,
@@ -305,14 +327,19 @@ export function createCodegraphMock(emit: (workspaceId: string, update: Workspac
         }
         frontier = following;
       }
-      return { snapshot: 1, changed, items, total: items.length, truncated: items.length >= 80 };
+      return { snapshot, changed, items, total: items.length, truncated: items.length >= 80 };
     },
     "codegraph/semantic_refresh": () => {
       semantic = "running";
       // The real run takes minutes; the mock finishes shortly and announces it.
       setTimeout(() => {
         semantic = "ready";
-        emit("*", { type: "codegraph_changed", snapshot: 2, state: "ready", semantic, changed_files: [] });
+        // The new snapshot also brings one new file, so a delta can be seen.
+        const path = `crates/agent/src/added_${snapshot}.rs`;
+        snapshot += 1;
+        byPath.set(path, graph.files.length);
+        graph.files.push({ path, language: "rust", boundary: "backend", lines: 40, symbols: 2, partial: false });
+        emit("*", { type: "codegraph_changed", snapshot, state: "ready", semantic, changed_files: [path] });
       }, 1500);
       return { semantic };
     },

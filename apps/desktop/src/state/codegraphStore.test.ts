@@ -80,6 +80,25 @@ test("collapsed panels stay collapsed after reopening a workspace", () => {
   store().togglePanel("list");
 });
 
+test("flow requests carry the chosen depth and goal and reload the same entry", async () => {
+  const sent: unknown[] = [];
+  const host: HostClient = {
+    mode: "mock",
+    call: (async (method: string, params: never) => {
+      sent.push(params);
+      return (mock as unknown as Record<string, (value: never) => unknown>)[method]!(params);
+    }) as unknown as HostClient["call"],
+    subscribe: () => () => {},
+    pickFolder: async () => null,
+  };
+  const entry = `${first}#module_00_fn0`;
+  await store().loadFlow(host, entry);
+  await store().setFlowOptions(host, { depth: 40, goal: { target: second, label: "b" } });
+  expect(sent.at(-1)).toMatchObject({ entry, depth: 12, goal: second });
+  await store().setFlowOptions(host, { goal: null });
+  expect(sent.at(-1)).not.toHaveProperty("goal");
+});
+
 test("a failed request is shown and can be retried", async () => {
   const { host, held } = heldHost();
   const failing = store().select(host, fileSelection("missing.rs"));

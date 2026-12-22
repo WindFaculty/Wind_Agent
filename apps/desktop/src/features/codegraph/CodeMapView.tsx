@@ -92,6 +92,14 @@ export function CodeMapView({ workspaceId }: { workspaceId: string }) {
               flow={state.flow}
               view={state.flowView}
               selection={state.selection}
+              latest={state.status.data?.snapshot}
+              depth={state.flowDepth}
+              goal={state.flowGoal}
+              goalQuery={state.goalQuery}
+              goalHits={state.goal}
+              onDepth={(depth) => void state.setFlowOptions(activeHost(), { depth })}
+              onGoalQuery={(query) => void state.searchGoal(activeHost(), query)}
+              onGoal={(goal) => void state.setFlowOptions(activeHost(), { goal })}
               onView={state.setFlowView}
               onStart={(symbolId) => void state.loadFlow(activeHost(), symbolId)}
               onPick={(node) => select(selectionOf(node))}
@@ -113,6 +121,8 @@ export function CodeMapView({ workspaceId }: { workspaceId: string }) {
             <ImpactMode
               impact={state.impact}
               selection={state.selection}
+              latest={state.status.data?.snapshot}
+              onReload={() => void state.loadImpact(activeHost(), state.impactTargets)}
               onChanges={() => void state.loadImpact(activeHost(), [])}
               onTarget={(target) => void state.loadImpact(activeHost(), [target])}
               onPick={(node) => select(selectionOf(node))}

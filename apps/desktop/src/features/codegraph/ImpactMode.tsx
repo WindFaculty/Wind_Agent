@@ -3,6 +3,7 @@ import type { CodegraphImpactResult, GraphImpactItem, GraphNodeRef } from "../..
 import { vi } from "../../i18n/vi";
 import type { GraphSelection, Slot } from "../../state/codegraphStore";
 import { SlotError } from "./SlotError";
+import { StaleNotice } from "./StaleNotice";
 
 const t = vi.codegraph;
 
@@ -27,9 +28,11 @@ function NodeButton({ node, onPick }: { node: GraphNodeRef; onPick(node: GraphNo
   );
 }
 
-export function ImpactMode({ impact, selection, onChanges, onTarget, onPick }: {
+export function ImpactMode({ impact, selection, latest, onReload, onChanges, onTarget, onPick }: {
   impact: Slot<CodegraphImpactResult>;
   selection?: GraphSelection;
+  latest?: number;
+  onReload(): void;
   onChanges(): void;
   onTarget(target: string): void;
   onPick(node: GraphNodeRef): void;
@@ -43,7 +46,8 @@ export function ImpactMode({ impact, selection, onChanges, onTarget, onPick }: {
         <button type="button" onClick={onChanges}>{t.fromChanges}</button>
         {selection ? <button type="button" onClick={() => onTarget(selection.target)}>{t.fromSelection(selection.name)}</button> : null}
       </div>
-      <SlotError slot={impact} onRetry={onChanges} />
+      <StaleNotice shown={data?.snapshot} latest={latest} onReload={onReload} />
+      <SlotError slot={impact} onRetry={onReload} />
       {impact.loading ? <p className="muted">{vi.common.loading}</p> : null}
       {!data && !impact.loading && !impact.error ? <p className="empty-state">{t.impactEmpty}</p> : null}
       {data && data.changed.length === 0 ? <p className="empty-state">{t.noChanges}</p> : null}

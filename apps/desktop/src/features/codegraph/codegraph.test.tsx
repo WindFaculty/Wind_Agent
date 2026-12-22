@@ -9,7 +9,7 @@ import { FlowMode } from "./FlowMode";
 import { groupImpact, ImpactMode } from "./ImpactMode";
 import { layoutGraph, updateLayout, type Box, type GraphLayout, type LayoutInput } from "./layout";
 import { MapMode } from "./MapMode";
-import { RuntimeMode, waterfall } from "./RuntimeMode";
+import { formatDuration, RuntimeMode, waterfall } from "./RuntimeMode";
 import {
   buildScene,
   fitCamera,
@@ -188,7 +188,19 @@ test("map mode renders data, empty and error states", () => {
   expect(failed).toContain(vi.codegraph.retry);
 });
 
-const flowProps = { view: "data" as const, onView: noop, onStart: noop, onPick: noop, onOpen: noop };
+const flowProps = {
+  view: "data" as const,
+  depth: 5,
+  goalQuery: "",
+  goalHits: { loading: false },
+  onView: noop,
+  onStart: noop,
+  onDepth: noop,
+  onGoalQuery: noop,
+  onGoal: noop,
+  onPick: noop,
+  onOpen: noop,
+};
 
 test("flow mode renders steps with data, empty and error states", () => {
   const entry = `${map.files[0]!.path}#module_00_fn0`;
@@ -220,6 +232,19 @@ test("runtime mode renders a waterfall, empty and error states", () => {
     .toContain('role="alert"');
 });
 
+test("older results say so instead of reloading by themselves", () => {
+  const data = mock["codegraph/impact"]({ workspace_id, targets: [] });
+  const stale = renderToStaticMarkup(<ImpactMode {...impactProps} latest={data.snapshot + 1} impact={{ loading: false, data }} />);
+  expect(stale).toContain(vi.codegraph.stale(data.snapshot));
+  expect(renderToStaticMarkup(<ImpactMode {...impactProps} latest={data.snapshot} impact={{ loading: false, data }} />))
+    .not.toContain(vi.codegraph.reloadData);
+});
+
+test("durations use Vietnamese number formatting", () => {
+  expect(formatDuration(1_840_000)).toBe("1,84 s");
+  expect(formatDuration(3_200)).toBe("3,2 ms");
+});
+
 test("spans nest under their parent and orphans surface as roots", () => {
   const span = (span_id: number, parent_id: number | undefined, start_us: number) => ({
     span_id, parent_id, name: `s${span_id}`, category: "tool", start_us, duration_us: 10, error: false,
@@ -232,7 +257,7 @@ test("spans nest under their parent and orphans surface as roots", () => {
   ]);
 });
 
-const impactProps = { onChanges: noop, onTarget: noop, onPick: noop };
+const impactProps = { onReload: noop, onChanges: noop, onTarget: noop, onPick: noop };
 
 test("impact mode groups results, marks uncertainty and handles empty and error", () => {
   const data: CodegraphImpactResult = mock["codegraph/impact"]({ workspace_id, targets: [] });

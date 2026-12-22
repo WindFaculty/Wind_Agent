@@ -13,6 +13,7 @@ use windagent_gateway::{
     FinishReason, GatewayError, Message, ModelEvent, ModelGateway, ModelRequest, Part, Role,
     ToolChoice, Usage,
 };
+use windagent_platform::trace;
 use windagent_policy::{Decision, action_hash, evaluate};
 use windagent_protocol::v3::{
     CallId, ItemId, PermissionCategory, PermissionDecision, PermissionResolvedBy, SafeU64,
@@ -146,6 +147,20 @@ impl Session {
     /// Runs one turn to its terminal state. The gateway is shared so the loop
     /// can start a background summary without blocking.
     pub async fn run_turn<G>(
+        self: &Arc<Self>,
+        turn_id: &TurnId,
+        gateway: Arc<G>,
+    ) -> Result<TurnOutcome, SessionError>
+    where
+        G: ModelGateway + Send + Sync + 'static,
+    {
+        let span = trace::span("turn", "turn");
+        let outcome = span.scope(self.run_turn_spanned(turn_id, gateway)).await;
+        span.finish(matches!(&outcome, Ok(o) if o.state == TurnState::Completed));
+        outcome
+    }
+
+    async fn run_turn_spanned<G>(
         self: &Arc<Self>,
         turn_id: &TurnId,
         gateway: Arc<G>,
@@ -1227,6 +1242,8 @@ impl Session {
         let allow_plan_tag_fallback = self.mode()? == windagent_protocol::v3::SessionMode::Plan
             && !self.turn_write_plan_called(turn_id);
         let mut tag_filter = allow_plan_tag_fallback.then(PlanTagFilter::new);
+        // An early `?` return drops the span, which records it as failed.
+        let span = trace::span(model.model_id.as_str(), "model");
         let mut stream = pin!(gateway.stream_with_meta(
             request,
             windagent_gateway::CallMeta {
@@ -1397,6 +1414,7 @@ impl Session {
                             turn_id,
                         )
                         .await?;
+                        span.finish(false);
                         return Ok(Err(ModelFailure {
                             error,
                             message,
@@ -1407,6 +1425,7 @@ impl Session {
                 () = cancel.cancelled() => break,
             }
         }
+        span.finish(!cancel.is_cancelled());
 
         let tool_calls: Vec<_> = calls
             .into_values()
@@ -2128,7 +2147,10 @@ impl Session {
         if safety.is_some() {
             self.safety_blocks.store(0, Ordering::SeqCst);
         }
-        let mut outcome = tool.execute(&ctx, args.clone()).await;
+        // Only registered tools get here, so the name is never model free text.
+        let span = trace::span(&runtime.call.tool, "tool");
+        let mut outcome = span.scope(tool.execute(&ctx, args.clone())).await;
+        span.finish(!outcome.is_error && !cancel.is_cancelled());
         if cancel.is_cancelled() {
             outcome = ToolOutcome::cancelled();
         } else {
@@ -2531,6 +2553,7 @@ pub(crate) async fn collect_summary_typed<G>(
 where
     G: ModelGateway + ?Sized,
 {
+    let span = trace::span(request.model.model_id.as_str(), "model");
     let mut stream = pin!(gateway.stream(request, cancel.clone()));
     let mut text = String::new();
     loop {
@@ -2544,6 +2567,7 @@ where
             () = cancel.cancelled() => return Err(GatewayError::Cancelled),
         }
     }
+    span.finish(true);
     Ok(text)
 }
 

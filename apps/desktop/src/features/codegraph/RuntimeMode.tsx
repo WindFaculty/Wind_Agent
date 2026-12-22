@@ -1,3 +1,4 @@
+import { useEffect, useRef } from "react";
 import type {
   CodegraphTraceGetResult,
   CodegraphTraceListResult,
@@ -48,11 +49,16 @@ export function waterfall(spans: GraphTraceSpan[], durationUs: number): SpanRow[
   return rows;
 }
 
+const decimals = (value: number, digits: number): string =>
+  value.toLocaleString("vi-VN", { minimumFractionDigits: digits, maximumFractionDigits: digits });
+
 export function formatDuration(us: number): string {
-  if (us >= 1_000_000) return t.seconds((us / 1_000_000).toFixed(2));
-  if (us >= 1_000) return t.millis((us / 1_000).toFixed(1));
+  if (us >= 1_000_000) return t.seconds(decimals(us / 1_000_000, 2));
+  if (us >= 1_000) return t.millis(decimals(us / 1_000, 1));
   return t.micros(us);
 }
+
+const REFRESH_MS = 2_000;
 
 export function RuntimeMode({ enabled, traces, trace, onToggle, onList, onTrace, onPick }: {
   enabled: boolean;
@@ -64,6 +70,16 @@ export function RuntimeMode({ enabled, traces, trace, onToggle, onList, onTrace,
   onPick(node: GraphNodeRef): void;
 }) {
   const list = traces.data?.traces;
+  const reload = useRef(onList);
+  reload.current = onList;
+  // This component only exists while the tab and mode are showing.
+  useEffect(() => {
+    if (!enabled) return;
+    const timer = setInterval(() => {
+      if (!document.hidden) reload.current();
+    }, REFRESH_MS);
+    return () => clearInterval(timer);
+  }, [enabled]);
   const detail = trace.data;
   return (
     <div className="cg-pane">

@@ -1,7 +1,8 @@
-import type { CodegraphFlowResult, GraphFlowStep, GraphNodeRef } from "../../generated/protocol";
+import type { CodegraphFlowResult, CodegraphSearchResult, GraphFlowStep, GraphNodeRef } from "../../generated/protocol";
 import { vi } from "../../i18n/vi";
 import type { FlowView, GraphSelection, Slot } from "../../state/codegraphStore";
 import { SlotError } from "./SlotError";
+import { StaleNotice } from "./StaleNotice";
 
 const t = vi.codegraph;
 
@@ -44,10 +45,19 @@ function StepRow({ step, view, onPick, onOpen }: {
   );
 }
 
-export function FlowMode({ flow, view, selection, onView, onStart, onPick, onOpen }: {
+export function FlowMode({ flow, view, selection, latest, depth, goal, goalQuery, goalHits, onView, onStart, onDepth, onGoalQuery, onGoal, onPick, onOpen }: {
   flow: Slot<CodegraphFlowResult>;
   view: FlowView;
   selection?: GraphSelection;
+  /** Newest published snapshot. */
+  latest?: number;
+  depth: number;
+  goal?: { target: string; label: string };
+  goalQuery: string;
+  goalHits: Slot<CodegraphSearchResult>;
+  onDepth(depth: number): void;
+  onGoalQuery(query: string): void;
+  onGoal(goal: { target: string; label: string } | null): void;
   onView(view: FlowView): void;
   onStart(symbolId: string): void;
   onPick(node: GraphNodeRef): void;
@@ -68,7 +78,49 @@ export function FlowMode({ flow, view, selection, onView, onStart, onPick, onOpe
         {symbol ? (
           <button type="button" onClick={() => onStart(symbol.target)}>{t.startFrom(symbol.name)}</button>
         ) : null}
+        <label>
+          {t.depth}{" "}
+          <select value={depth} onChange={(event) => onDepth(Number(event.target.value))}>
+            {Array.from({ length: 12 }, (_, index) => index + 1).map((value) => (
+              <option key={value} value={value}>{value}</option>
+            ))}
+          </select>
+        </label>
+        {goal ? (
+          <button type="button" aria-label={t.clearGoal(goal.label)} onClick={() => onGoal(null)}>
+            {t.goalIs(goal.label)} ×
+          </button>
+        ) : (
+          <div className="cg-search">
+            <input
+              type="search"
+              value={goalQuery}
+              placeholder={t.goalSearch}
+              aria-label={t.goalSearch}
+              onChange={(event) => onGoalQuery(event.target.value)}
+              onKeyDown={(event) => {
+                if (event.key === "Escape") onGoalQuery("");
+              }}
+            />
+            {goalQuery.trim() && goalHits.data ? (
+              <div className="cg-hits">
+                {goalHits.data.hits.length === 0 ? <p className="muted">{t.noHits}</p> : null}
+                <ul>
+                  {goalHits.data.hits.map((hit) => (
+                    <li key={hit.node.symbol_id ?? hit.node.file}>
+                      <button type="button" className="ghost cg-link" onClick={() => onGoal({ target: hit.node.symbol_id ?? hit.node.file, label: hit.node.name })}>
+                        <span className="cg-row-name">{hit.node.name}</span>
+                        <span className="cg-row-path muted">{t.location(hit.node.file, hit.node.line)}</span>
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            ) : null}
+          </div>
+        )}
       </div>
+      <StaleNotice shown={data?.snapshot} latest={latest} onReload={() => data?.entry.symbol_id && onStart(data.entry.symbol_id)} />
       <SlotError slot={flow} onRetry={() => (data?.entry.symbol_id ?? symbol?.target) && onStart((data?.entry.symbol_id ?? symbol?.target)!)} />
       {flow.loading && !data ? <p className="muted">{vi.common.loading}</p> : null}
       {!data && !flow.loading && !flow.error ? <p className="empty-state">{t.flowEmpty}</p> : null}
@@ -79,7 +131,7 @@ export function FlowMode({ flow, view, selection, onView, onStart, onPick, onOpe
             <code className="cg-params">({data.entry_params.join(", ")})</code>
           </h3>
           {data.truncated ? <p className="cg-note">{t.flowTruncated}</p> : null}
-          {data.steps.length === 0 ? <p className="muted">{t.flowNoSteps}</p> : null}
+          {data.steps.length === 0 ? <p className="muted">{goal ? t.goalUnreached : t.flowNoSteps}</p> : null}
           <ol className="cg-steps">
             {data.steps.map((step) => (
               <StepRow key={step.index} step={step} view={view} onPick={onPick} onOpen={onOpen} />
