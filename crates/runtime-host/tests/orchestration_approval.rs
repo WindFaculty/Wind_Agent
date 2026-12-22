@@ -1828,3 +1828,36 @@ fn shared_code_worker_still_asks_for_every_git_bash_command() {
     wait_run_terminal(&mut host, &run_id);
     assert!(host.shutdown().success());
 }
+
+#[test]
+fn git_bash_approval_covers_the_runs_of_a_solution_check() {
+    let check = "solution_check --run \"cat {file}\" --examples ex.json answer.txt";
+    let mock_coord = MockProvider::start(vec![]);
+    let mock_worker =
+        MockProvider::start(vec![shell(check), shell(check), done_call("Checked.", &[])]);
+    let profile = ProfileFixture::new();
+    profile.write_catalog(&[
+        ("mock-coord".to_string(), mock_coord.port),
+        ("mock-worker".to_string(), mock_worker.port),
+    ]);
+    let repo = git_repo(&[
+        ("answer.txt", "42\n"),
+        ("ex.json", r#"[{"input":"1","expected":"42"}]"#),
+    ]);
+    let (mut host, coord) = spawn_setup(&profile, repo.path(), json!({}));
+    let run_id = start_bash_worker(&mut host, &coord, &mock_coord, "worktree");
+
+    let first = wait_approvals(&mut host, |list| !list.is_empty()).remove(0);
+    assert_eq!(first["category"], "bash_job_only", "{first}");
+    decide(&mut host, &first, "allow");
+    let detail = wait_run_terminal(&mut host, &run_id);
+    assert_eq!(detail["dispatches"][0]["state"], "completed", "{detail}");
+    let cards = messages(&mut host, &run_id)
+        .iter()
+        .filter(|message| message["kind"] == "approval" && message["from"] == "system")
+        .count();
+    assert_eq!(cards, 1);
+    let last = last_request(&mock_worker);
+    assert!(last.contains("[check "), "{last}");
+    assert!(host.shutdown().success());
+}
