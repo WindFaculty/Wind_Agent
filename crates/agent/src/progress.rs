@@ -83,6 +83,105 @@ impl NoProgressDetector {
     }
 }
 
+/// Số lời gọi `run_command` liên tiếp không cho thông tin mới thì nhắc.
+const NO_NEWS_LIMIT: usize = 6;
+const NO_NEWS_MAX_NOTES: u8 = 2;
+const NO_NEWS_TEXT: &str = "[no-progress] Your last 6 commands told you nothing new: each printed only text already in the command or output you had already seen. Call the tool you actually meant to call, or report what is blocking you.";
+
+/// Chuỗi lệnh không cho thông tin mới (vd. `echo go` lặp với chữ khác nhau,
+/// lọt qua [`NoProgressDetector`] vì args khác). Chỉ nhắc, không chặn.
+#[derive(Debug, Default)]
+pub struct NoNewsStreak {
+    /// Output đã thấy kể từ lần sửa tệp gần nhất.
+    seen: HashSet<[u8; 16]>,
+    streak: usize,
+    notes: u8,
+    /// Đã nhắc cho chuỗi đang chạy; chỉ nhắc tiếp sau khi chuỗi bị ngắt.
+    noted: bool,
+}
+
+impl NoNewsStreak {
+    /// Ghi nhận một lời gọi theo đúng thứ tự; `command` là lệnh của
+    /// `run_command`, `result` là text kết quả.
+    pub fn observe(
+        &mut self,
+        tool: &str,
+        command: Option<&str>,
+        result: &str,
+        is_error: bool,
+    ) -> Option<&'static str> {
+        if is_successful_edit_tool(tool, is_error) {
+            self.seen.clear();
+            return self.interrupt();
+        }
+        let Some(command) = command.filter(|_| tool == "run_command") else {
+            return self.interrupt();
+        };
+        if is_error || !result.starts_with("exit code: 0") {
+            return self.interrupt();
+        }
+        let body = result
+            .split_once("--- output ---\n")
+            .map_or("", |(_, body)| body)
+            .trim();
+        // Lệnh im lặng (mkdir, cp, sed -i) hoặc ghi tệp là việc thật và có
+        // thể đổi output của lệnh sau.
+        if body.is_empty() || redirects_to_file(command) {
+            self.seen.clear();
+            return self.interrupt();
+        }
+        let mut key = [0u8; 16];
+        key.copy_from_slice(&Sha256::digest(body.as_bytes())[..16]);
+        let repeated = !self.seen.insert(key);
+        let echoed = body.lines().all(|line| command.contains(line.trim()));
+        if !repeated && !echoed {
+            return self.interrupt();
+        }
+        self.streak = self.streak.saturating_add(1);
+        if self.streak < NO_NEWS_LIMIT || self.noted || self.notes >= NO_NEWS_MAX_NOTES {
+            return None;
+        }
+        self.noted = true;
+        self.notes += 1;
+        Some(NO_NEWS_TEXT)
+    }
+
+    fn interrupt(&mut self) -> Option<&'static str> {
+        self.streak = 0;
+        self.noted = false;
+        None
+    }
+}
+
+/// Lệnh có `>`/`>>` ngoài dấu nháy vào một tệp thật (bỏ `2>&1`, `/dev/null`).
+fn redirects_to_file(command: &str) -> bool {
+    let mut quote = None;
+    let mut chars = command.char_indices().peekable();
+    while let Some((index, character)) = chars.next() {
+        match (quote, character) {
+            (Some(open), _) if character == open => quote = None,
+            (Some(_), _) => {}
+            (None, '\'' | '"') => quote = Some(character),
+            (None, '\\') => {
+                chars.next();
+            }
+            (None, '>') => {
+                let target = command[index + 1..]
+                    .trim_start_matches(['>', '|'])
+                    .trim_start();
+                let discards = ["&", "/dev/null", "$null", "NUL", "nul"]
+                    .iter()
+                    .any(|sink| target.starts_with(sink));
+                if !discards {
+                    return true;
+                }
+            }
+            _ => {}
+        }
+    }
+    false
+}
+
 #[cfg(test)]
 mod tests {
     use serde_json::json;
@@ -180,5 +279,64 @@ mod tests {
         for _ in 0..10 {
             assert_eq!(detector.observe_batch([read.clone()], false), None);
         }
+    }
+}
+
+#[cfg(test)]
+mod no_news_tests {
+    use super::*;
+
+    fn run(streak: &mut NoNewsStreak, command: &str, output: &str) -> bool {
+        let result = format!("exit code: 0; 0.1s; 3 byte\n--- output ---\n{output}");
+        streak
+            .observe("run_command", Some(command), &result, false)
+            .is_some()
+    }
+
+    #[test]
+    fn varied_echoes_get_one_note_per_chain_and_two_per_turn() {
+        let mut streak = NoNewsStreak::default();
+        let mut notes = Vec::new();
+        for chain in 0..3 {
+            for index in 0..12 {
+                let word = format!("go {chain} {index}");
+                if run(&mut streak, &format!("echo \"{word}\""), &word) {
+                    notes.push((chain, index));
+                }
+            }
+            streak.observe("read_file", None, "text", false);
+        }
+        assert_eq!(notes, vec![(0, 5), (1, 5)]);
+    }
+
+    #[test]
+    fn silent_and_writing_commands_are_work() {
+        let mut streak = NoNewsStreak::default();
+        for index in 0..12 {
+            assert!(!run(&mut streak, &format!("mkdir d{index}"), ""));
+            assert!(!run(&mut streak, "echo x > f && echo x", "x"));
+        }
+        assert!(redirects_to_file("cat >> a.txt <<'EOF'"));
+        assert!(!redirects_to_file("cargo test 2>&1"));
+        assert!(!redirects_to_file("ls >/dev/null 2>/dev/null"));
+        assert!(!redirects_to_file("python -c \"print(2 > 1)\""));
+    }
+
+    #[test]
+    fn rerunning_tests_after_an_edit_or_bash_change_is_news() {
+        let mut streak = NoNewsStreak::default();
+        for index in 0..12 {
+            assert!(!run(&mut streak, "cargo test", "2 passed"));
+            if index % 2 == 0 {
+                streak.observe("edit", None, "ok", false);
+            } else {
+                assert!(!run(&mut streak, "sed -i s/a/b/ src.rs", ""));
+            }
+        }
+        // Không sửa gì: lần chạy thứ 2..7 cho đúng output cũ.
+        let notes: Vec<bool> = (0..7)
+            .map(|_| run(&mut streak, "cargo test", "2 passed"))
+            .collect();
+        assert_eq!(notes, [false, false, false, false, false, false, true]);
     }
 }

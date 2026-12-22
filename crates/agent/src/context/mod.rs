@@ -1844,7 +1844,12 @@ fn render_messages(
                         arguments_json,
                     });
                 }
-                if !parts.is_empty() {
+                // Lượt chỉ có suy nghĩ (bị cắt trước khi trả lời) không gửi
+                // lại: provider từ chối assistant message rỗng.
+                if parts
+                    .iter()
+                    .any(|part| !matches!(part, Part::Reasoning { .. }))
+                {
                     messages.push(Message {
                         role: Role::Assistant,
                         parts,

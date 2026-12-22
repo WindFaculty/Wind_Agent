@@ -17,7 +17,8 @@ use crate::exec::{
     self, ExecError, OutputPreview, OutputSink, RunSpec, RunStatus, SandboxBackend, SandboxSpec,
 };
 use crate::tools::{
-    DefaultPolicy, Tool, ToolContext, ToolManifest, ToolOutcome, ToolSummary, params_schema,
+    DefaultPolicy, Tool, ToolContext, ToolManifest, ToolOutcome, ToolProfile, ToolSummary,
+    host_description, params_schema,
 };
 use crate::vm_exec::{VmExec, VmExecRequest};
 
@@ -84,6 +85,37 @@ impl Tool for RunCommand {
             kind: ToolKind::Exec,
             default_policy: DefaultPolicy::Auto,
         })
+    }
+
+    fn description_in(&self, _profile: ToolProfile, vm: bool) -> String {
+        let full = &self.manifest().description;
+        if vm {
+            return full.clone();
+        }
+        let mut text = host_description(
+            full,
+            &[
+                (
+                    "In a VM session every shell call pays a sync round-trip (measured ~10 s median overhead) while native tools run host-side (~0.2 s). ",
+                    "",
+                ),
+                (
+                    " In a VM session this runs inside the session microVM as `/bin/sh` at `/tmp/work` (bash syntax; `pwsh`/`cmd` are rejected) with full guest access and needs no per-command approval. Paths under /tmp (outside /tmp/work) or /var/tmp in the VM are scratch files, never part of the change.",
+                    "",
+                ),
+            ],
+        );
+        // Tra PATH một lần cho cả tiến trình để mô tả không đổi giữa các lượt.
+        static PYTHON_NOTE: std::sync::OnceLock<Option<String>> = std::sync::OnceLock::new();
+        if let Some(note) = PYTHON_NOTE.get_or_init(|| {
+            cfg!(windows)
+                .then(|| std::env::var_os("PATH"))
+                .flatten()
+                .and_then(|path| python_stub_note(&path))
+        }) {
+            text.push_str(note);
+        }
+        text
     }
 
     fn actions(&self, args: &Value, ctx: &ToolContext) -> Result<Vec<Action>, String> {
@@ -204,18 +236,36 @@ pub(crate) fn python_stub_hint(output: &str) -> Option<String> {
     })
 }
 
+/// Câu thêm vào mô tả `run_command` ở host khi `python3` là stub Store còn
+/// một lệnh Python khác chạy được, để model không phải lỗi rồi mới biết.
+fn python_stub_note(path: &std::ffi::OsStr) -> Option<String> {
+    let python3 = first_on_path(path, "python3")?;
+    if !python3.to_string_lossy().contains("WindowsApps") {
+        return None;
+    }
+    real_python(path).map(|name| {
+        format!(
+            " `python3` here is a Microsoft Store stub that does not run; run Python with `{name}`."
+        )
+    })
+}
+
+fn first_on_path(path: &std::ffi::OsStr, name: &str) -> Option<std::path::PathBuf> {
+    std::env::split_paths(path)
+        .filter(|directory| directory.is_absolute())
+        .find(|directory| {
+            directory
+                .join(format!("{name}.exe"))
+                .symlink_metadata()
+                .is_ok()
+        })
+}
+
 /// Tên lệnh mà tra PATH ra một trình thông dịch thật (mục đầu tiên có
 /// `<tên>.exe` không nằm trong WindowsApps). Không chạy thử chương trình nào.
 fn real_python(path: &std::ffi::OsStr) -> Option<&'static str> {
     ["python", "python3", "py"].into_iter().find(|name| {
-        std::env::split_paths(path)
-            .filter(|directory| directory.is_absolute())
-            .find(|directory| {
-                directory
-                    .join(format!("{name}.exe"))
-                    .symlink_metadata()
-                    .is_ok()
-            })
+        first_on_path(path, name)
             .is_some_and(|directory| !directory.to_string_lossy().contains("WindowsApps"))
     })
 }
@@ -982,6 +1032,10 @@ mod python_stub_tests {
         let path = |dirs: &[&std::path::PathBuf]| std::env::join_paths(dirs).expect("path");
         // python3 chỉ có stub; python thật đứng trước WindowsApps.
         assert_eq!(real_python(&path(&[&real, &stubs])), Some("python"));
+        let note = python_stub_note(&path(&[&real, &stubs])).expect("note");
+        assert!(note.ends_with("run Python with `python`."), "{note}");
+        // Không có python3, hoặc python3 thật: không thêm câu nào.
+        assert_eq!(python_stub_note(&path(&[&real])), None);
         // Stub đứng trước thì gọi theo tên vẫn trúng stub.
         assert_eq!(real_python(&path(&[&stubs, &real])), None);
         assert_eq!(python_stub_hint("Python 3.13.0"), None);

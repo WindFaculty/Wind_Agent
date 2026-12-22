@@ -168,6 +168,7 @@ fn non_sse_200_error(raw: &[u8]) -> GatewayError {
 #[derive(Default)]
 pub(crate) struct ContentGuard {
     saw_content: bool,
+    saw_reasoning: bool,
     finish_sent: bool,
     held_finish: Option<FinishReason>,
 }
@@ -192,6 +193,9 @@ impl ContentGuard {
                 {
                     self.saw_content = true;
                 }
+                if matches!(&event, ModelEvent::ReasoningDelta { text, .. } if !text.is_empty()) {
+                    self.saw_reasoning = true;
+                }
                 emit(event);
                 if self.saw_content
                     && let Some(reason) = self.held_finish.take()
@@ -203,7 +207,9 @@ impl ContentGuard {
     }
 
     /// Ends the stream. Empty responses only pass with a `ContentFilter`
-    /// finish; otherwise they become a transient provider-stream error.
+    /// finish, or a `Length` finish after reasoning (the model used its whole
+    /// output budget thinking: not a provider fault, the agent loop asks it to
+    /// continue); otherwise they become a transient provider-stream error.
     pub(crate) fn finish(
         self,
         fallback: FinishReason,
@@ -219,6 +225,12 @@ impl ContentGuard {
             Some(FinishReason::ContentFilter) => {
                 emit(ModelEvent::Finish {
                     reason: FinishReason::ContentFilter,
+                });
+                Ok(())
+            }
+            Some(FinishReason::Length) if self.saw_reasoning => {
+                emit(ModelEvent::Finish {
+                    reason: FinishReason::Length,
                 });
                 Ok(())
             }
@@ -295,5 +307,45 @@ pub(crate) fn provider_error(value: &Value) -> GatewayError {
         GatewayError::Server { status: 500 }
     } else {
         GatewayError::Server { status: 0 }
+    }
+}
+
+#[cfg(test)]
+mod content_guard_tests {
+    use super::*;
+
+    fn finish(events: Vec<ModelEvent>) -> (Result<(), GatewayError>, Vec<ModelEvent>) {
+        let mut guard = ContentGuard::default();
+        let mut out = Vec::new();
+        for event in events {
+            guard.forward(event, &mut |event| out.push(event));
+        }
+        let result = guard.finish(FinishReason::Other, &mut |event| out.push(event));
+        (result, out)
+    }
+
+    #[test]
+    fn length_after_only_reasoning_is_not_a_provider_fault() {
+        let length = ModelEvent::Finish {
+            reason: FinishReason::Length,
+        };
+        let thinking = ModelEvent::ReasoningDelta {
+            text: "hmm".to_string(),
+            signature: None,
+        };
+        let (result, out) = finish(vec![thinking.clone(), length.clone()]);
+        assert_eq!(result, Ok(()));
+        assert!(matches!(
+            out.last(),
+            Some(ModelEvent::Finish {
+                reason: FinishReason::Length
+            })
+        ));
+        // Empty stream, or reasoning then a normal stop: still an error.
+        assert!(finish(vec![length]).0.is_err());
+        let stop = ModelEvent::Finish {
+            reason: FinishReason::Stop,
+        };
+        assert!(finish(vec![thinking, stop]).0.is_err());
     }
 }

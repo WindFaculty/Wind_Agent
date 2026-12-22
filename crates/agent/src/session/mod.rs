@@ -3331,15 +3331,18 @@ impl Session {
         let submit_review_visible =
             mode == SessionMode::Plan && matches!(self.company_review_service(), Ok(Some(_)));
         let policy = self.context_policy()?;
+        let vm = self.vm_exec().is_some() || self.is_guest_mode();
         let (profile, specs) = {
             let tools = self.lock(&self.tools)?;
             let profile = self.effective_tool_profile(&tools, mode);
-            (profile, tools.specs_for(profile))
+            (profile, tools.specs_in(profile, vm))
         };
         let orchestration_visible = self.orchestration_tools_visible(mode);
         let mut specs: Vec<ToolSpec> = specs
             .into_iter()
             .filter(|spec| spec.name != "submit_review" || submit_review_visible)
+            // Chỉ chạy được trong VM; mô tả và schema của nó nói về guest.
+            .filter(|spec| spec.name != "candidate_select" || vm)
             .filter(|spec| {
                 if crate::orchestration::is_worker_orchestration_tool(&spec.name) {
                     return self.worker_tools_visible();
@@ -6504,7 +6507,8 @@ mod tests {
         .await;
 
         let baseline = session.tool_specs().expect("baseline");
-        assert_eq!(baseline.len(), 22, "hồ sơ Autonomous có 22 tool");
+        // Phiên host: `candidate_select` (chỉ chạy trong VM) không được quảng bá.
+        assert_eq!(baseline.len(), 21, "Autonomous ở host có 21 tool");
 
         // Cờ tắt: y hệt baseline.
         let mut policy = session.context_policy().expect("policy");
@@ -6539,7 +6543,7 @@ mod tests {
         policy.narrow_tools_by_phase = true;
         *session.context_policy.lock().expect("policy slot") = policy;
         let narrow = session.tool_specs().expect("narrow");
-        assert_eq!(narrow.len(), 18, "ẩn 4 tool giai đoạn cuối");
+        assert_eq!(narrow.len(), 18, "ẩn thêm 3 tool giai đoạn cuối");
         for hidden in [
             "submit",
             "request_review",
@@ -6597,13 +6601,8 @@ mod tests {
             ));
         }
         let after_edit = session.tool_specs().expect("after edit");
-        assert_eq!(after_edit.len(), 22);
-        for restored in [
-            "submit",
-            "request_review",
-            "candidate_select",
-            "spawn_agent",
-        ] {
+        assert_eq!(after_edit.len(), 21);
+        for restored in ["submit", "request_review", "spawn_agent"] {
             assert!(
                 after_edit.iter().any(|spec| spec.name == restored),
                 "{restored}"

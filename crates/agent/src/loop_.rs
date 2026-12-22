@@ -33,6 +33,8 @@ const INLINE_TOOL_LIMIT: usize = 16 * 1024;
 const CLEANUP_TIMEOUT: Duration = Duration::from_secs(5);
 const MAX_CONSECUTIVE_EMPTY_NUDGES: usize = 3;
 const CONTINUE_NUDGE_TEXT: &str = "Your last reply was empty or cut off. Continue the task: call a tool or give your final answer.";
+/// Cắt khi còn đang suy nghĩ: model không thấy lại phần suy nghĩ đó.
+const REASONING_CUT_NUDGE_TEXT: &str = "Your last reply used the whole output budget while still thinking, so nothing was produced and that thinking is gone. Do the next step now (write the file or call a tool) and keep your thinking short.";
 /// M4 P4.3 (A2 §3.8 qua P2.5): bare-text final answer đầu tiên ở Autonomous
 /// được nhắc đúng một lần để gọi `submit`; sau đó finish gate thường áp dụng.
 const SUBMIT_NUDGE_TEXT: &str = "Submit gate (autonomous): finish with the `submit` tool instead of a bare-text reply. Call submit with `summary`, one `checklist` entry per spec row (S1, ...), `known_failures` (exact commands of failing/masked/unrun checks after your last edit; empty claims none) and `diff_reviewed` (true only after you ran `git diff` post-edit and read it). A rejection names every problem and does not finish the turn; fix it and submit again.";
@@ -96,6 +98,8 @@ struct StreamEnd {
     tool_calls: Vec<(PersistedToolCall, Option<String>)>,
     text_empty: bool,
     truncated: bool,
+    /// Bị cắt vì hết ngân sách trả lời khi mới chỉ suy nghĩ.
+    reasoning_cut: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -270,6 +274,7 @@ impl Session {
         let mut soft_bounce_total: u8 = 0;
         let mut repeat_guard = crate::repeat_guard::RepeatGuard::from_env();
         let no_progress_policy = self.context_policy().unwrap_or_default();
+        let mut no_news = crate::progress::NoNewsStreak::default();
         let mut no_progress = no_progress_policy.no_progress_detector.then(|| {
             crate::progress::NoProgressDetector::new(no_progress_policy.no_progress_steps)
         });
@@ -951,11 +956,19 @@ impl Session {
                 }
                 empty_or_truncated_streak += 1;
                 if empty_or_truncated_streak > MAX_CONSECUTIVE_EMPTY_NUDGES {
-                    return Ok(LoopEnd::EmptyResponseLimit(
-                        "Model vẫn trả lời rỗng hoặc bị cắt sau 3 lần nhắc tiếp.".to_string(),
-                    ));
+                    let message = if end.reasoning_cut {
+                        "Model dùng hết ngân sách trả lời khi đang suy nghĩ, kể cả sau 3 lần nhắc tiếp."
+                    } else {
+                        "Model vẫn trả lời rỗng hoặc bị cắt sau 3 lần nhắc tiếp."
+                    };
+                    return Ok(LoopEnd::EmptyResponseLimit(message.to_string()));
                 }
-                self.persist_continue_nudge(turn_id, CONTINUE_NUDGE_TEXT.to_string())
+                let nudge = if end.reasoning_cut {
+                    REASONING_CUT_NUDGE_TEXT
+                } else {
+                    CONTINUE_NUDGE_TEXT
+                };
+                self.persist_continue_nudge(turn_id, nudge.to_string())
                     .await?;
                 step += 1;
                 continue;
@@ -1059,6 +1072,43 @@ impl Session {
                     }
                     if cancel.is_cancelled() {
                         return Ok(LoopEnd::Cancelled);
+                    }
+                    let mut no_news_note = None;
+                    {
+                        let new_items = self.items()?;
+                        for (call, _) in &end.tool_calls {
+                            let result = new_items.iter().find_map(|(seq, item)| match item {
+                                Item::ToolResult {
+                                    tool_call_id,
+                                    text,
+                                    is_error,
+                                    ..
+                                } if *seq > progress_seq_before
+                                    && *tool_call_id == call.tool_call_id =>
+                                {
+                                    Some((text, *is_error))
+                                }
+                                _ => None,
+                            });
+                            let Some((text, is_error)) = result else {
+                                continue;
+                            };
+                            let args = parse_tool_arguments(&call.arguments).ok();
+                            let command = args
+                                .as_ref()
+                                .and_then(|args| args.get("command"))
+                                .and_then(serde_json::Value::as_str);
+                            let note = no_news.observe(&call.tool, command, text, is_error);
+                            no_news_note = no_news_note.or(note);
+                        }
+                    }
+                    if let Some(text) = no_news_note {
+                        self.complete_item(Item::Note {
+                            item_id: new_item_id(),
+                            turn_id: turn_id.clone(),
+                            text: text.to_string(),
+                        })
+                        .await?;
                     }
                     if let Some(detector) = no_progress.as_mut() {
                         let new_items = self.items()?;
@@ -1459,8 +1509,10 @@ impl Session {
         };
         self.persist_model_call_finished(call_id, &effective_model, protocol, &report, turn_id)
             .await?;
+        let reasoning_cut = truncated && raw_text_empty && !reasoning.is_empty();
         Ok(Ok(StreamModelOutcome {
             end: StreamEnd {
+                reasoning_cut: reasoning_cut && tool_calls.is_empty(),
                 tool_calls,
                 text_empty: raw_text_empty && !accepted_tag,
                 truncated,

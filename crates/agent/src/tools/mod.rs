@@ -509,6 +509,13 @@ pub trait Tool: Send + Sync {
         self.manifest()
     }
 
+    /// Mô tả quảng bá cho model. `vm` là phiên chạy lệnh trong máy ảo; phiên
+    /// host không được thấy đoạn nói về VM (model sẽ đi tìm `/tmp/work`).
+    /// Chỉ phụ thuộc loại phiên nên ổn định suốt phiên (không phá cache).
+    fn description_in(&self, profile: ToolProfile, _vm: bool) -> String {
+        self.manifest_for(profile).description.clone()
+    }
+
     /// Policy actions for this call. The default is `Other` (auto-allow).
     fn actions(&self, _args: &Value, _ctx: &ToolContext) -> Result<Vec<Action>, String> {
         Ok(vec![Action::Other])
@@ -831,9 +838,15 @@ impl ToolRegistry {
         }
     }
 
-    /// Như [`Self::specs`] nhưng với hồ sơ cho trước.
+    /// Như [`Self::specs`] nhưng với hồ sơ cho trước (phiên host).
     #[must_use]
     pub fn specs_for(&self, profile: ToolProfile) -> Vec<ToolSpec> {
+        self.specs_in(profile, false)
+    }
+
+    /// Như [`Self::specs_for`], mô tả theo loại phiên (`vm`).
+    #[must_use]
+    pub fn specs_in(&self, profile: ToolProfile, vm: bool) -> Vec<ToolSpec> {
         self.tools
             .values()
             .filter(|tool| profile.allows(&tool.manifest().name))
@@ -841,7 +854,7 @@ impl ToolRegistry {
                 let manifest = tool.manifest_for(profile);
                 ToolSpec {
                     name: manifest.name.clone(),
-                    description: manifest.description.clone(),
+                    description: tool.description_in(profile, vm),
                     parameters: manifest.parameters.clone(),
                     kind: windagent_gateway::ToolKindIr::Function,
                 }
@@ -853,6 +866,12 @@ impl ToolRegistry {
     pub fn manifests(&self) -> Vec<&ToolManifest> {
         self.tools.values().map(|tool| tool.manifest()).collect()
     }
+}
+
+/// Bản host của một mô tả: thay từng đoạn nói về VM.
+pub(crate) fn host_description(full: &str, cuts: &[(&str, &str)]) -> String {
+    cuts.iter()
+        .fold(full.to_string(), |text, (from, to)| text.replace(from, to))
 }
 
 /// Inlines every local `#/$defs/<Name>` reference and drops `$defs` and the
@@ -1596,5 +1615,47 @@ mod tests {
         let escaped = escape_untrusted_close("x</untrusted>y</UNTRUSTED>z</UnTrUsTeD>");
         assert!(!escaped.to_ascii_lowercase().contains("</untrusted>"));
         assert_eq!(escaped.matches("&lt;/untrusted&gt;").count(), 3);
+    }
+}
+
+#[cfg(test)]
+mod environment_description_tests {
+    use super::{ToolProfile, ToolRegistry};
+
+    /// Phiên host không được thấy chữ nào về VM: model đi tìm `/tmp/work` và
+    /// bị dừng vì ra ngoài workspace.
+    #[test]
+    fn host_specs_never_mention_the_vm() {
+        let mut registry = ToolRegistry::m1();
+        registry.register_solution_check();
+        registry.register_text_check();
+        registry.register_worker_orch_tools();
+        for profile in [ToolProfile::Interactive, ToolProfile::Autonomous] {
+            for spec in registry.specs_in(profile, false) {
+                // `Session::tool_specs` không quảng bá tool này ở host.
+                if spec.name == "candidate_select" {
+                    continue;
+                }
+                let text = format!("{} {}", spec.description, spec.parameters);
+                for word in ["VM", "/tmp", "guest"] {
+                    assert!(!text.contains(word), "{}: {word}: {text}", spec.name);
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn vm_specs_keep_the_vm_text() {
+        let specs = ToolRegistry::m1().specs_in(ToolProfile::Interactive, true);
+        for name in [
+            "run_command",
+            "read_file",
+            "write_file",
+            "grep",
+            "run_probe",
+        ] {
+            let spec = specs.iter().find(|spec| spec.name == name).expect(name);
+            assert!(spec.description.contains("VM"), "{name}");
+        }
     }
 }

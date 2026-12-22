@@ -212,6 +212,20 @@ pub struct WriteFileParams {
 pub struct WriteFile;
 
 impl Tool for WriteFile {
+    fn description_in(&self, profile: crate::tools::ToolProfile, vm: bool) -> String {
+        let full = &self.manifest_for(profile).description;
+        if vm {
+            return full.clone();
+        }
+        crate::tools::host_description(
+            full,
+            &[(
+                " In a VM session, absolute paths under /tmp (outside /tmp/work) or /var/tmp are scratch files inside the VM, never part of the change; use them for probes and reproduction scripts.",
+                "",
+            )],
+        )
+    }
+
     fn manifest(&self) -> &ToolManifest {
         static MANIFEST: std::sync::OnceLock<ToolManifest> = std::sync::OnceLock::new();
         MANIFEST.get_or_init(|| ToolManifest {

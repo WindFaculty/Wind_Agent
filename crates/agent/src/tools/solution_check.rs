@@ -618,6 +618,14 @@ fn render(plan: &Plan, tally: &Tally, tried: (usize, u64), note: Option<String>)
 pub struct SolutionCheck;
 
 impl Tool for SolutionCheck {
+    fn description_in(&self, profile: crate::tools::ToolProfile, vm: bool) -> String {
+        let full = &self.manifest_for(profile).description;
+        if vm {
+            return full.clone();
+        }
+        crate::tools::host_description(full, &[("; not available in VM sessions", "")])
+    }
+
     fn manifest(&self) -> &ToolManifest {
         static MANIFEST: std::sync::OnceLock<ToolManifest> = std::sync::OnceLock::new();
         MANIFEST.get_or_init(|| ToolManifest {
