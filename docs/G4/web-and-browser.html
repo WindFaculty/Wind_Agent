@@ -425,6 +425,25 @@ thoát vòng lặp:
             </ul>
           </section>
 
+          <section id="web-research">
+            <h2>Tool web_research</h2>
+            <p><code>web_research { query, max_pages?, site? }</code> (<code>crates/agent/src/tools/web_research.rs</code>) tìm trên trang HTML của DuckDuckGo trong một tab nền của Edge (hồ sơ riêng của WindAgent), bỏ khối quảng cáo và AI tóm tắt, mở tối đa 5 trang gốc và trả trích đoạn kèm URL, ngày, citation. Kết quả tối đa 15.000 byte, được bọc là dữ liệu không tin cậy; toàn văn mỗi trang lưu CAS để <code>read_artifact</code> đọc tiếp. Tool có trong phiên tương tác và worker của Orchestrator.</p>
+            <ul>
+              <li>Mọi request tài liệu của tab nghiên cứu bị chặn lại ở CDP Fetch trước khi gửi: chỉ cho địa chỉ công khai, hoặc địa chỉ nội bộ người dùng vừa duyệt trong lượt đó.</li>
+              <li>CAPTCHA, trang chống tự động, HTTP 401/403/429/503 hoặc yêu cầu đăng nhập trả <code>needs_user</code>. Tool không thử lại và không tìm cách vượt.</li>
+              <li>Cùng một host cách nhau ít nhất 2 giây; mỗi trang tối đa 20 giây, cả lượt 90 giây; tối đa 2 lượt chạy đồng thời.</li>
+              <li>Không nhận diện được bố cục trang tìm kiếm thì báo lỗi, không trả danh sách rỗng.</li>
+            </ul>
+            <p>Giới hạn đã biết:</p>
+            <ul>
+              <li>Lần khởi động Edge đầu tiên vẫn mở cửa sổ (Edge của ứng dụng chạy có giao diện); tab nghiên cứu sau đó mở nền.</li>
+              <li>Chỉ request loại Document bị lọc; request phụ của trang (ảnh, script, XHR) thì không. Iframe khác site chạy ở tiến trình riêng nên có thể không bị lọc. Lọc theo phân giải DNS của WindAgent, nên DNS rebinding giữa lúc lọc và lúc Edge kết nối không bị phát hiện.</li>
+              <li>Trang nguồn kích hoạt tải tệp bị Edge chặn, nhưng sự kiện tải có thể lọt vào thao tác <code>browser_*</code> đang chạy song song và làm phiên đó hỏi duyệt.</li>
+              <li>Bộ tách kết quả phụ thuộc giao diện DuckDuckGo và chưa được kiểm với trang thật; DuckDuckGo có thể trả trang thử thách cho bản tự động.</li>
+              <li>Việc nhận diện trang chặn dựa trên mã HTTP và dấu hiệu trên trang, có thể bỏ sót.</li>
+            </ul>
+          </section>
+
           <section id="cac-co-che-bao-mat">
             <h2>Bốn cơ chế bảo mật</h2>
             <p>Bốn thực thể dưới đây là diện bảo mật web/trình duyệt của M2 trên trang này; tham chiếu chéo giữa chúng dùng liên kết cùng trang, quan hệ với ADR, thiết kế và PoC nằm trong dòng "Quan hệ". Kế hoạch kiểm thử M2 chưa viết, nên ca kiểm chứng của từng cơ chế chưa quyết định ở G4.</p>
@@ -537,6 +556,7 @@ thoát vòng lặp:
         <li><a href="#DES-G4-054">DES-G4-054 · Bộ công cụ trình duyệt</a></li>
         <li><a href="#DES-G4-055">DES-G4-055 · Sub-agent trình duyệt dùng decision model</a></li>
         <li><a href="#DES-G4-056">DES-G4-056 · Khung hình trực tiếp và tiếp quản</a></li>
+        <li><a href="#web-research">Tool web_research</a></li>
         <li><a href="#cac-co-che-bao-mat">Bốn cơ chế bảo mật</a>
           <ul>
             <li><a href="#SEC-G4-001">SEC-G4-001 · Nội dung web là dữ liệu không tin cậy</a></li>

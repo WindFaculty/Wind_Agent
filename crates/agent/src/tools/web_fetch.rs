@@ -392,7 +392,7 @@ struct ParsedUrl {
 /// upstream fix must stay unreachable). Unset means no restriction.
 pub const DENY_HOSTS_ENV: &str = "WINDAGENT_WEB_DENY_HOSTS";
 
-fn denied_host(url: &str) -> Option<String> {
+pub(crate) fn denied_host(url: &str) -> Option<String> {
     host_in_list(&std::env::var(DENY_HOSTS_ENV).ok()?, url)
 }
 

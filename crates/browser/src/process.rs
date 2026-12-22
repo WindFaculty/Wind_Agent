@@ -16,6 +16,12 @@ use crate::error::BrowserError;
 const DEVTOOLS_WAIT_TIMEOUT: Duration = Duration::from_secs(20);
 const DEVTOOLS_PROBE_TIMEOUT: Duration = Duration::from_millis(250);
 
+/// Keep the managed profile separate from the Windows account: without these,
+/// Edge signs a fresh profile in by itself and offers to sync it.
+/// `msImplicitSignin` stops the sign-in; `--disable-sync` also covers a profile
+/// that is already signed in.
+const NO_ACCOUNT_ARGS: [&str; 2] = ["--disable-sync", "--disable-features=msImplicitSignin"];
+
 /// Launch configuration for the managed Microsoft Edge instance.
 #[derive(Debug, Clone)]
 pub struct LaunchOptions {
@@ -54,6 +60,7 @@ pub fn build_cdp_launch_args(options: &LaunchOptions, plain_profile_dir: &Path) 
         format!("--user-data-dir={}", plain_profile_dir.display()),
         "--window-size=1180,820".to_string(),
     ];
+    args.extend(NO_ACCOUNT_ARGS.map(str::to_string));
     if options.headless {
         args.push("--headless=new".to_string());
     }
@@ -64,11 +71,13 @@ pub fn build_cdp_launch_args(options: &LaunchOptions, plain_profile_dir: &Path) 
 /// login, no CDP port and no headless flag).
 #[must_use]
 pub fn build_open_profile_args(plain_profile_dir: &Path) -> Vec<String> {
-    vec![
+    let mut args = vec![
         "--no-first-run".to_string(),
         "--no-default-browser-check".to_string(),
         format!("--user-data-dir={}", plain_profile_dir.display()),
-    ]
+    ];
+    args.extend(NO_ACCOUNT_ARGS.map(str::to_string));
+    args
 }
 
 /// Resolves `profile_dir` to a plain absolute path without a `\\?\` verbatim
@@ -278,6 +287,16 @@ mod tests {
                 .any(|arg| arg.starts_with("--remote-debugging-port") || arg.contains("--headless")),
             "open_profile must not pass CDP or headless flags: {args:?}"
         );
+        assert_no_account_args(&args);
+    }
+
+    fn assert_no_account_args(args: &[String]) {
+        for flag in NO_ACCOUNT_ARGS {
+            assert!(
+                args.iter().any(|arg| arg == flag),
+                "{flag} missing: {args:?}"
+            );
+        }
     }
 
     #[test]
@@ -290,6 +309,8 @@ mod tests {
         let headless = build_cdp_launch_args(&LaunchOptions::headless(profile.clone()), &profile);
         assert!(headless.contains(&"--remote-debugging-port=0".to_string()));
         assert!(headless.contains(&"--headless=new".to_string()));
+        assert_no_account_args(&headful);
+        assert_no_account_args(&headless);
     }
 
     #[test]

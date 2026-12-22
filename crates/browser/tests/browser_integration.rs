@@ -382,7 +382,12 @@ async fn headless_edge_lifecycle_snapshot_actions_stale_ref_settle_job_and_busy_
         .await
         .expect("force kill job");
     assert!(!killed_pids.is_empty());
-    tokio::time::sleep(Duration::from_millis(200)).await;
+    // Windows ends the killed processes asynchronously, slower under load; one
+    // that escaped the Job is still alive at the deadline.
+    let deadline = Instant::now() + Duration::from_secs(5);
+    while killed_pids.iter().any(|pid| is_process_alive(*pid)) && Instant::now() < deadline {
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
     for pid in &killed_pids {
         assert!(
             !is_process_alive(*pid),

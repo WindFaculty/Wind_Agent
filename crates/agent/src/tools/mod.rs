@@ -30,6 +30,7 @@ pub mod test_report;
 pub mod test_tool;
 pub(crate) mod todo;
 mod web_fetch;
+mod web_research;
 mod web_search;
 pub mod worker_orch;
 mod write_plan;
@@ -37,6 +38,7 @@ mod write_plan;
 pub use activate_skill::ActivateSkill;
 pub(crate) use spawn_agent::external_agent_name;
 pub use web_fetch::{HostResolver, WebFetch};
+pub use web_research::WebResearch;
 pub use web_search::{BrowserManagerSearchBackend, WebSearch};
 pub use write_plan::WritePlan;
 
@@ -569,6 +571,7 @@ impl ToolRegistry {
         if !web_tools_disabled {
             registry.register(Arc::new(web_fetch::WebFetch::new()));
             registry.register(Arc::new(web_search::WebSearch::new()));
+            registry.register(Arc::new(web_research::WebResearch::new()));
         }
         registry.register(Arc::new(spawn_agent::SpawnAgent));
         registry.register(Arc::new(request_review::RequestReview));
@@ -708,6 +711,7 @@ impl ToolRegistry {
             return;
         }
         browser::register_all(self);
+        self.register(Arc::new(web_research::WebResearch::new()));
     }
 
     pub fn unregister_browser_tools(&mut self) {
@@ -715,6 +719,7 @@ impl ToolRegistry {
             self.tools.remove(name);
         }
         self.tools.remove(browser::BROWSER_TASK_TOOL_NAME);
+        self.tools.remove("web_research");
     }
 
     /// Registers the GUI tools (`gui_observe`, `gui_act`) for VM sessions with GUI enabled.

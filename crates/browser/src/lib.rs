@@ -8,6 +8,7 @@ pub mod activity;
 pub mod error;
 pub mod manager;
 pub mod process;
+pub mod research;
 pub mod screencast;
 pub mod snapshot;
 
@@ -23,6 +24,7 @@ pub use process::{
     LaunchOptions, build_cdp_launch_args, build_open_profile_args, profile_looks_live,
     resolve_plain_profile_dir,
 };
+pub use research::{RequestGuard, ResearchTab, page_content_script, search_results_script};
 pub use screencast::{
     FRAME_TTL, FrameStore, MAX_FRAMES_PER_RUN, MAX_SCREENCAST_FPS, MIN_FRAME_INTERVAL,
     MemoryFrameStore, NoopFrameStore, SCREENCAST_MAX_WIDTH,
