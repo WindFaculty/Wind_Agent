@@ -1024,7 +1024,10 @@ fn build_answer_body(
                     "\nThis covers the other plain Git Bash commands of this dispatch too.",
                 );
             }
-            body.push_str("\nRetry the action now.");
+            body.push_str(
+                "\nRetry the action now. Use exactly the same call and arguments; \
+                 a reworded command needs a new approval.",
+            );
             body
         }
         ApprovalOutcome::Deny { reason, .. } => {

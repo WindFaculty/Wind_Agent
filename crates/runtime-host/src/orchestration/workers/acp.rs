@@ -560,6 +560,7 @@ pub(super) async fn run_external_worker(
         max_depth,
         base_behind: base_behind.as_ref(),
         tools: PreambleTools::ExternalMcp,
+        kind: None,
     });
     // PH22: company external workers receive the company context pack
     // (SOUL/MEMORY, goal/task/employee) and the company task prompt inside

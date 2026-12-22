@@ -349,6 +349,13 @@
               <li>Cả hai không nằm trong registry mặc định: host đăng ký theo loại worker. Skill khai <code>requires-tools</code> chỉ hiện khi phiên dùng được tool đó.</li>
               <li>Giới hạn: <code>solution_check</code> chưa hỗ trợ phiên máy ảo, cần Git Bash (chạy job_only sau khi được duyệt), không báo đỉnh bộ nhớ, và tạo thư mục tạm <code>.windagent/tmp/wa-check-*</code> (watcher bỏ qua) rồi xóa sau khi chạy.</li>
             </ul>
+            <h3>Sửa sau lần chạy worker code đầu tiên (FW8)</h3>
+            <ul>
+              <li>Lệnh gặp stub Python của Microsoft Store (và <code>solution_check</code>) kèm dòng chỉ tên lệnh Python chạy được.</li>
+              <li>Câu "Order" của catalog skill chỉ nêu skill mà phiên có.</li>
+              <li>Preamble worker: đường dẫn tương đối theo workspace; tệp nháp để ở <code>.windagent/tmp/</code>, không vào phần gộp worktree nên không cần xóa. Loại <code>code</code> được nhắc kiểm bằng <code>solution_check</code>.</li>
+              <li>Thư duyệt yêu cầu gọi lại đúng lệnh và tham số cũ.</li>
+            </ul>
           </section>
           <section id="do">
             <h2>6. Cách đo và điều kiện đạt</h2>

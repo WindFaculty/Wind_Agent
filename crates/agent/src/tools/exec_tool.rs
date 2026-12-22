@@ -188,6 +188,38 @@ impl Tool for RunCommand {
     }
 }
 
+/// Stub `python`/`python3` của Microsoft Store (WindowsApps) thoát 49 với câu
+/// này. Model hay kết luận máy không có Python, nên chỉ luôn lệnh chạy được.
+pub(crate) fn python_stub_hint(output: &str) -> Option<String> {
+    if !cfg!(windows) || !output.contains("Python was not found") {
+        return None;
+    }
+    let path = std::env::var_os("PATH")?;
+    Some(match real_python(&path) {
+        Some(name) => format!(
+            "Hint: that was the Microsoft Store stub, not a real interpreter. Python is installed: run `{name}` instead (no absolute path)."
+        ),
+        None => "Hint: that was the Microsoft Store stub; no other Python was found on PATH."
+            .to_string(),
+    })
+}
+
+/// Tên lệnh mà tra PATH ra một trình thông dịch thật (mục đầu tiên có
+/// `<tên>.exe` không nằm trong WindowsApps). Không chạy thử chương trình nào.
+fn real_python(path: &std::ffi::OsStr) -> Option<&'static str> {
+    ["python", "python3", "py"].into_iter().find(|name| {
+        std::env::split_paths(path)
+            .filter(|directory| directory.is_absolute())
+            .find(|directory| {
+                directory
+                    .join(format!("{name}.exe"))
+                    .symlink_metadata()
+                    .is_ok()
+            })
+            .is_some_and(|directory| !directory.to_string_lossy().contains("WindowsApps"))
+    })
+}
+
 impl RunCommand {
     /// Như `execute`, thêm trần bộ nhớ Job Object cho tool nội bộ chạy mã
     /// chưa kiểm (`solution_check`). Quyền, sandbox và audit không đổi.
@@ -379,6 +411,11 @@ pub(super) async fn run_and_report(
                     "\nGhi chú: HTTPS qua Schannel không chạy được trong sandbox restricted. \
                      Chạy lại đúng lệnh này với `network: true` (sẽ hỏi người dùng) để dùng backend job_only.\n",
                 );
+            }
+            if let Some(hint) = python_stub_hint(&format!("{}\n{}", result.head, result.tail)) {
+                trailing.push('\n');
+                trailing.push_str(&hint);
+                trailing.push('\n');
             }
             if shell == Shell::Bash
                 && result.status == (RunStatus::Exited { code: 0 })
@@ -921,5 +958,36 @@ mod tests {
         assert!(description.contains("must execute"), "{description}");
         assert!(description.contains("exit code: N"), "{description}");
         assert!(description.contains("pipefail"), "{description}");
+    }
+}
+
+#[cfg(test)]
+mod python_stub_tests {
+    use super::*;
+
+    #[test]
+    fn suggests_the_name_that_resolves_outside_windows_apps() {
+        let root = tempfile::tempdir().expect("tmp");
+        let stubs = root.path().join("WindowsApps");
+        let real = root.path().join("Python313");
+        for (dir, names) in [
+            (&stubs, &["python3", "python"][..]),
+            (&real, &["python"][..]),
+        ] {
+            std::fs::create_dir_all(dir).expect("dir");
+            for name in names {
+                std::fs::write(dir.join(format!("{name}.exe")), b"").expect("exe");
+            }
+        }
+        let path = |dirs: &[&std::path::PathBuf]| std::env::join_paths(dirs).expect("path");
+        // python3 chỉ có stub; python thật đứng trước WindowsApps.
+        assert_eq!(real_python(&path(&[&real, &stubs])), Some("python"));
+        // Stub đứng trước thì gọi theo tên vẫn trúng stub.
+        assert_eq!(real_python(&path(&[&stubs, &real])), None);
+        assert_eq!(python_stub_hint("Python 3.13.0"), None);
+        assert_eq!(
+            python_stub_hint("Python was not found; run without arguments").is_some(),
+            cfg!(windows)
+        );
     }
 }

@@ -112,6 +112,8 @@ pub struct WorkerPreambleInput<'a> {
     pub max_depth: u32,
     pub base_behind: Option<&'a crate::worktree::BaseBehind>,
     pub tools: PreambleTools,
+    /// Loại worker nội bộ; `None` với worker ngoài hoặc không đặt loại.
+    pub kind: Option<WorkerKind>,
 }
 
 /// Pure builder of the fixed worker contract preamble (DES-ORCH-009): sections
@@ -158,6 +160,18 @@ pub fn worker_preamble(input: &WorkerPreambleInput<'_>) -> String {
     if input.tools == PreambleTools::ExternalMcp {
         sections.push(
             "If a tool permission request is paused, end your turn; you will be woken with the decision. If it is granted, retry the same action; if it is denied, do not repeat it."
+                .to_string(),
+        );
+    }
+    if input.tools == PreambleTools::Internal {
+        sections.push(
+            "File paths are relative to your workspace root; there is no /workspace directory. Put scratch files in .windagent/tmp/: they are never merged into the project, so do not delete them. In a VM session scratch files stay in /tmp."
+                .to_string(),
+        );
+    }
+    if input.kind == Some(WorkerKind::Code) {
+        sections.push(
+            "Before you report an algorithm or input/output code as done, test it with solution_check (brute force plus random inputs) instead of writing your own compare script."
                 .to_string(),
         );
     }
@@ -3205,6 +3219,7 @@ async fn run_worker_inner(
             max_depth,
             base_behind: base_behind.as_ref(),
             tools: PreambleTools::Internal,
+            kind,
         }),
     };
     actor.session.reset_worker_turn_flags();
@@ -3871,6 +3886,30 @@ mod tests {
     }
 
     #[test]
+    fn preamble_names_scratch_dir_and_solution_check_only_for_code() {
+        let task_id = OrchTaskId::from("task_1");
+        let dispatch_id = OrchDispatchId::from("disp_1");
+        let text = |kind, tools| {
+            worker_preamble(&WorkerPreambleInput {
+                task_id: &task_id,
+                dispatch_id: &dispatch_id,
+                task_spec: "x",
+                depth: 1,
+                max_depth: 1,
+                base_behind: None,
+                tools,
+                kind,
+            })
+        };
+        let code = text(Some(WorkerKind::Code), PreambleTools::Internal);
+        assert!(code.contains(".windagent/tmp/") && code.contains("solution_check"));
+        assert!(code.ends_with("=== TASK ===\nx"));
+        let docs = text(Some(WorkerKind::Docs), PreambleTools::Internal);
+        assert!(docs.contains(".windagent/tmp/") && !docs.contains("solution_check"));
+        assert!(!text(None, PreambleTools::ExternalMcp).contains(".windagent"));
+    }
+
+    #[test]
     fn preamble_contains_all_required_sections_and_task_last() {
         let task_id = OrchTaskId::from("task_abc123");
         let dispatch_id = OrchDispatchId::from("disp_xyz789");
@@ -3882,6 +3921,7 @@ mod tests {
             max_depth: 2,
             base_behind: None,
             tools: PreambleTools::Internal,
+            kind: None,
         });
         for needle in [
             "You are a dispatched worker.",
@@ -3921,6 +3961,7 @@ mod tests {
             max_depth: 2,
             base_behind: None,
             tools: PreambleTools::Internal,
+            kind: None,
         });
         assert!(
             !depth_two.contains("If the task asks for helper workers"),
@@ -3939,6 +3980,7 @@ mod tests {
             max_depth: 4,
             base_behind: None,
             tools: PreambleTools::Internal,
+            kind: None,
         });
         assert!(
             custom_cap.contains("Nesting is capped at depth 4."),
@@ -3969,6 +4011,7 @@ mod tests {
             max_depth: 2,
             base_behind: Some(&info),
             tools: PreambleTools::Internal,
+            kind: None,
         });
         assert!(
             text.contains("Your worktree HEAD is 3 commits behind main."),
@@ -3995,6 +4038,7 @@ mod tests {
             max_depth: 2,
             base_behind: Some(&zero),
             tools: PreambleTools::Internal,
+            kind: None,
         });
         assert!(!no_warning.contains("worktree HEAD"), "{no_warning}");
     }
@@ -4471,6 +4515,7 @@ mod tests {
             max_depth: 2,
             base_behind: None,
             tools: PreambleTools::ExternalMcp,
+            kind: None,
         });
         for needle in [
             "finish with one done",

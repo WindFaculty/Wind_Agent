@@ -93,6 +93,13 @@ async fn fixed_part_of_every_kind_stays_under_the_cap() {
                 "{kind:?}: {skill}"
             );
         }
+        // Câu "Order" của catalog không nhắc skill đã bị lọc theo loại.
+        for (name, _) in windagent_agent::bundled_skills::BUNDLED_SKILLS {
+            assert!(
+                listed.iter().any(|skill| skill == name) || !system.contains(name),
+                "{kind:?}: system nhắc {name} không có trong catalog"
+            );
+        }
         let total = (system.len() + tools) * 100 / 289;
         println!(
             "KIND {} system {} tools {} total {total} skills {listed:?}",
