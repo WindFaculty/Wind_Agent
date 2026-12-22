@@ -49,7 +49,8 @@ export function MapMode({
       {!data ? (
         map.error ? null : <p className="empty-state">{vi.common.loading}</p>
       ) : data.files.length === 0 ? (
-        <p className="empty-state">{vi.codegraph.emptyMap}</p>
+        // Snapshot 0 answers before the first scan is done; a change event follows.
+        <p className="empty-state">{data.snapshot === 0 ? vi.codegraph.stillIndexing : vi.codegraph.emptyMap}</p>
       ) : (
         <div className={showList ? "cg-map-body" : "cg-map-body cg-no-list"}>
           {showList ? <FileList
@@ -60,6 +61,8 @@ export function MapMode({
           /> : null}
           {visibleLayout ? (
             <GraphCanvas
+              // A camera belongs to one workspace.
+              key={viewKey}
               viewKey={viewKey}
               layout={visibleLayout}
               map={data}

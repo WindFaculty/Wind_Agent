@@ -313,6 +313,12 @@ for (const workspaceArg of workspaces) {
   try {
     const opened = (await bridge.rpc("workspace/open", { path: workspace })) as { workspace_id: string; root: string };
     const workspaceId = opened.workspace_id;
+    // The host answers during the first scan; wait for the whole graph.
+    for (let tries = 0; tries < 900; tries += 1) {
+      const status = (await bridge.rpc("codegraph/status", { workspace_id: workspaceId })) as { state: string };
+      if (status.state === "ready") break;
+      await sleep(200);
+    }
     const map = (await bridge.rpc("codegraph/map", { workspace_id: workspaceId, include_tests: false })) as {
       files: MapFile[];
       links: MapLink[];

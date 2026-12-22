@@ -482,3 +482,26 @@ test("traces can be narrowed to failures and ordered by duration", () => {
   expect(ids("CodeGraph", false, false)).toEqual(["2", "3"]);
   expect(ids("", true, false)).toEqual(["2"]);
 });
+
+test("an empty map during the first scan says it is still scanning", () => {
+  const empty = { loading: false, data: { ...small, snapshot: 0, files: [], links: [] } };
+  const html = renderToStaticMarkup(<MapMode {...mapProps} map={empty} />);
+  expect(html).toContain(vi.codegraph.stillIndexing);
+  expect(html).not.toContain(vi.codegraph.emptyMap);
+});
+
+test("a map of several thousand files still fits a small window", () => {
+  const box = { x: 0, y: 0, w: 11500, h: 15400 };
+  const camera = fitCamera(box, 480, 550);
+  expect(box.h * camera.k).toBeLessThanOrEqual(550);
+});
+
+test("the overview leaves out guesses while anything is certain", () => {
+  const files = ["a/one.rs", "b/two.rs", "c/three.rs"].map((path) => ({ ...small.files[0]!, path }));
+  const link = (from: number, to: number, resolved: number, ambiguous: number) =>
+    ({ from, to, kind: "call" as const, resolved, ambiguous });
+  const overviewOf = (links: CodegraphMapResult["links"]) =>
+    buildScene(layoutGraph(files), { ...small, files, links }, filters, 0.1).overview.map((edge) => [edge.count, edge.ambiguous]);
+  expect(overviewOf([link(0, 1, 2, 7), link(0, 2, 0, 9)])).toEqual([[2, false]]);
+  expect(overviewOf([link(0, 2, 0, 9)])).toEqual([[9, true]]);
+});

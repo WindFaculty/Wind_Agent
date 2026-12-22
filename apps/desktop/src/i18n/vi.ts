@@ -99,6 +99,7 @@ export const vi = {
     slowestFirst: "Chậm nhất",
     tracesFiltered: "Không có trace nào khớp. Xoá ô lọc hoặc bỏ chọn “Chỉ trace lỗi” để xem tất cả.",
     spanUnlinked: "Chưa nối được span này với mã.",
+    stillIndexing: "Đang quét mã nguồn, bản đồ hiện khi quét xong.",
     emptyMap: "Chưa có file nào trong đồ thị.",
     truncated: (shown: number, total: number) =>
       `Đồ thị quá lớn nên đã bị cắt bớt: hiện ${shown}/${total} file. Dùng ô tìm kiếm để mở file chưa hiện.`,

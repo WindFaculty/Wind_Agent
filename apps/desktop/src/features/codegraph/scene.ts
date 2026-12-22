@@ -31,7 +31,8 @@ export const CARD_TEXT_ZOOM = 0.45;
 export const OVERVIEW_EDGES = 24;
 /** A focused folder can touch hundreds of pairs; only the heaviest stay readable. */
 export const FOCUS_EDGES = 40;
-export const MIN_ZOOM = 0.04;
+/** Low enough to fit a map of several thousand files. */
+export const MIN_ZOOM = 0.01;
 export const MAX_ZOOM = 2.5;
 
 export type NodeKey = `f${number}` | `d${number}`;
@@ -52,7 +53,7 @@ export interface Scene {
   closedBy: Int32Array;
   /** Folder-pair edges, heaviest first, then the selected file's own edges. */
   edges: SceneEdge[];
-  /** Edges between the main parts of the repository, heaviest first. */
+  /** Certain edges between the main parts of the repository, heaviest first. */
   overview: SceneEdge[];
   /** Per frame: names of what a closed frame holds. */
   contents: string[][];
@@ -144,6 +145,7 @@ export function buildScene(
   const partOf = partsOf(layout);
   const base = new Map<string, SceneEdge>();
   const overview = new Map<string, SceneEdge>();
+  const guessed = new Map<string, SceneEdge>();
   const picked = new Map<string, SceneEdge>();
   /** Per picked edge: the file at its other end. */
   const otherEnd = new Map<string, number>();
@@ -190,12 +192,15 @@ export function buildScene(
       add(picked, edge, link.resolved);
     } else {
       add(base, { from: groupOf(from), to: groupOf(to), count, ambiguous }, link.resolved);
-      add(overview, { from: partNode(from), to: partNode(to), count, ambiguous }, link.resolved);
+      const between = { from: partNode(from), to: partNode(to), ambiguous };
+      if (link.resolved > 0) add(overview, { ...between, count: link.resolved }, link.resolved);
+      else add(guessed, { ...between, count }, 0);
     }
   }
   const heaviest = (edges: Iterable<SceneEdge>): SceneEdge[] => [...edges].sort((a, b) => b.count - a.count);
   const folded = heaviest(base.values());
-  const parts = heaviest(overview.values());
+  // A guess by name is mostly wrong between two parts, so it only shows when nothing is certain.
+  const parts = heaviest((overview.size > 0 ? overview : guessed).values());
 
   // The outermost folder of `file` that does not also hold the selection.
   const around = new Set<number>();

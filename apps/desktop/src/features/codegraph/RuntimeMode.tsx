@@ -84,8 +84,13 @@ export function RuntimeMode({ enabled, traces, trace, onToggle, onList, onTrace,
   onPick(node: GraphNodeRef): void;
 }) {
   const list = traces.data?.traces;
+  const picked = useRef<string | undefined>(undefined);
   const [filter, setFilter] = useState<TraceView>({ name: "", errorsOnly: false, slowest: false });
   const shown = list && visibleTraces(list, filter);
+  const pick = (id: string): void => {
+    picked.current = id;
+    onTrace(id);
+  };
   const reload = useRef(onList);
   reload.current = onList;
   // This component only exists while the tab and mode are showing.
@@ -132,7 +137,7 @@ export function RuntimeMode({ enabled, traces, trace, onToggle, onList, onTrace,
         <ul className="cg-edges cg-traces" aria-label={t.traceList}>
           {shown.map((item) => (
             <li key={item.trace_id}>
-              <button type="button" className={item.error ? "ghost cg-link cg-trace-failed" : "ghost cg-link"} aria-pressed={detail?.summary.trace_id === item.trace_id} onClick={() => onTrace(item.trace_id)}>
+              <button type="button" className={item.error ? "ghost cg-link cg-trace-failed" : "ghost cg-link"} aria-pressed={detail?.summary.trace_id === item.trace_id} onClick={() => pick(item.trace_id)}>
                 <span className="cg-row-name">{item.name}</span>
                 <span>{formatDuration(item.duration_us)}</span>
                 <span className="muted">{t.spanCount(item.spans)}</span>
@@ -143,7 +148,7 @@ export function RuntimeMode({ enabled, traces, trace, onToggle, onList, onTrace,
           ))}
         </ul>
       ) : null}
-      <SlotError slot={trace} onRetry={onList} />
+      <SlotError slot={trace} onRetry={() => (picked.current ? onTrace(picked.current) : onList())} />
       {detail ? (
         <section aria-label={t.waterfall}>
           <h4>{t.traceTitle(detail.summary.name, detail.build)}</h4>
