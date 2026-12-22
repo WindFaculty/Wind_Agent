@@ -2910,6 +2910,17 @@
         "look_around/list",
         "look_around/run_now",
         "look_around/dismiss",
+        "codegraph/status",
+        "codegraph/map",
+        "codegraph/search",
+        "codegraph/inspect",
+        "codegraph/neighbors",
+        "codegraph/flow",
+        "codegraph/impact",
+        "codegraph/semantic_refresh",
+        "codegraph/trace_control",
+        "codegraph/trace_list",
+        "codegraph/trace_get",
         "memory/upkeep/run",
         "memory/upkeep/list",
         "company/employee/doc/get",
@@ -2922,6 +2933,529 @@
         "assistant/set_config"
       ],
       "type": "string"
+    },
+    "CodegraphFlowParams": {
+      "additionalProperties": false,
+      "properties": {
+        "depth": {
+          "$ref": "#/$defs/SafeU64"
+        },
+        "entry": {
+          "description": "Symbol id where the flow starts.",
+          "type": "string"
+        },
+        "goal": {
+          "description": "Keep only paths that reach this symbol or file.",
+          "type": "string"
+        },
+        "include_external": {
+          "default": false,
+          "type": "boolean"
+        },
+        "limit": {
+          "$ref": "#/$defs/SafeU64"
+        },
+        "workspace_id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "workspace_id",
+        "entry"
+      ],
+      "type": "object"
+    },
+    "CodegraphFlowResult": {
+      "additionalProperties": false,
+      "properties": {
+        "entry": {
+          "$ref": "#/$defs/GraphNodeRef"
+        },
+        "entry_params": {
+          "description": "Parameter list of the entry symbol.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "snapshot": {
+          "$ref": "#/$defs/SafeU64"
+        },
+        "steps": {
+          "items": {
+            "$ref": "#/$defs/GraphFlowStep"
+          },
+          "type": "array"
+        },
+        "truncated": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "snapshot",
+        "entry",
+        "entry_params",
+        "steps",
+        "truncated"
+      ],
+      "type": "object"
+    },
+    "CodegraphImpactParams": {
+      "additionalProperties": false,
+      "properties": {
+        "depth": {
+          "$ref": "#/$defs/SafeU64"
+        },
+        "limit": {
+          "$ref": "#/$defs/SafeU64"
+        },
+        "targets": {
+          "default": [],
+          "description": "Files or symbol ids. Uncommitted Git changes when empty.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "workspace_id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "workspace_id"
+      ],
+      "type": "object"
+    },
+    "CodegraphImpactResult": {
+      "additionalProperties": false,
+      "properties": {
+        "changed": {
+          "items": {
+            "$ref": "#/$defs/GraphNodeRef"
+          },
+          "type": "array"
+        },
+        "items": {
+          "items": {
+            "$ref": "#/$defs/GraphImpactItem"
+          },
+          "type": "array"
+        },
+        "snapshot": {
+          "$ref": "#/$defs/SafeU64"
+        },
+        "total": {
+          "$ref": "#/$defs/SafeU64"
+        },
+        "truncated": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "snapshot",
+        "changed",
+        "items",
+        "total",
+        "truncated"
+      ],
+      "type": "object"
+    },
+    "CodegraphInspectParams": {
+      "additionalProperties": false,
+      "properties": {
+        "target": {
+          "description": "File path or symbol id.",
+          "type": "string"
+        },
+        "workspace_id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "workspace_id",
+        "target"
+      ],
+      "type": "object"
+    },
+    "CodegraphInspectResult": {
+      "additionalProperties": false,
+      "properties": {
+        "file": {
+          "$ref": "#/$defs/GraphFile"
+        },
+        "incoming": {
+          "items": {
+            "$ref": "#/$defs/GraphEdge"
+          },
+          "type": "array"
+        },
+        "incoming_total": {
+          "$ref": "#/$defs/SafeU64"
+        },
+        "outgoing": {
+          "items": {
+            "$ref": "#/$defs/GraphEdge"
+          },
+          "type": "array"
+        },
+        "outgoing_total": {
+          "$ref": "#/$defs/SafeU64"
+        },
+        "snapshot": {
+          "$ref": "#/$defs/SafeU64"
+        },
+        "symbols": {
+          "description": "One symbol for a symbol target, all symbols for a file target.",
+          "items": {
+            "$ref": "#/$defs/GraphSymbol"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "snapshot",
+        "file",
+        "symbols",
+        "incoming",
+        "outgoing",
+        "incoming_total",
+        "outgoing_total"
+      ],
+      "type": "object"
+    },
+    "CodegraphMapParams": {
+      "additionalProperties": false,
+      "properties": {
+        "include_tests": {
+          "default": false,
+          "type": "boolean"
+        },
+        "path": {
+          "description": "Folder prefix; the whole workspace when absent.",
+          "type": "string"
+        },
+        "workspace_id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "workspace_id"
+      ],
+      "type": "object"
+    },
+    "CodegraphMapResult": {
+      "additionalProperties": false,
+      "properties": {
+        "files": {
+          "items": {
+            "$ref": "#/$defs/GraphFile"
+          },
+          "type": "array"
+        },
+        "links": {
+          "items": {
+            "$ref": "#/$defs/GraphFileLink"
+          },
+          "type": "array"
+        },
+        "snapshot": {
+          "$ref": "#/$defs/SafeU64"
+        },
+        "truncated": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "snapshot",
+        "files",
+        "links",
+        "truncated"
+      ],
+      "type": "object"
+    },
+    "CodegraphNeighborsParams": {
+      "additionalProperties": false,
+      "properties": {
+        "depth": {
+          "$ref": "#/$defs/SafeU64"
+        },
+        "direction": {
+          "$ref": "#/$defs/GraphDirection"
+        },
+        "kinds": {
+          "default": [],
+          "description": "All kinds when empty.",
+          "items": {
+            "$ref": "#/$defs/GraphEdgeKind"
+          },
+          "type": "array"
+        },
+        "limit": {
+          "$ref": "#/$defs/SafeU64"
+        },
+        "offset": {
+          "$ref": "#/$defs/SafeU64"
+        },
+        "target": {
+          "type": "string"
+        },
+        "workspace_id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "workspace_id",
+        "target",
+        "direction"
+      ],
+      "type": "object"
+    },
+    "CodegraphNeighborsResult": {
+      "additionalProperties": false,
+      "properties": {
+        "edges": {
+          "items": {
+            "$ref": "#/$defs/GraphEdge"
+          },
+          "type": "array"
+        },
+        "next_offset": {
+          "$ref": "#/$defs/SafeU64"
+        },
+        "snapshot": {
+          "$ref": "#/$defs/SafeU64"
+        },
+        "total": {
+          "$ref": "#/$defs/SafeU64"
+        }
+      },
+      "required": [
+        "snapshot",
+        "edges",
+        "total"
+      ],
+      "type": "object"
+    },
+    "CodegraphSearchParams": {
+      "additionalProperties": false,
+      "properties": {
+        "limit": {
+          "$ref": "#/$defs/SafeU64"
+        },
+        "query": {
+          "type": "string"
+        },
+        "workspace_id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "workspace_id",
+        "query"
+      ],
+      "type": "object"
+    },
+    "CodegraphSearchResult": {
+      "additionalProperties": false,
+      "properties": {
+        "hits": {
+          "items": {
+            "$ref": "#/$defs/GraphSearchHit"
+          },
+          "type": "array"
+        },
+        "snapshot": {
+          "$ref": "#/$defs/SafeU64"
+        },
+        "total": {
+          "$ref": "#/$defs/SafeU64"
+        }
+      },
+      "required": [
+        "snapshot",
+        "hits",
+        "total"
+      ],
+      "type": "object"
+    },
+    "CodegraphSemanticRefreshParams": {
+      "additionalProperties": false,
+      "properties": {
+        "workspace_id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "workspace_id"
+      ],
+      "type": "object"
+    },
+    "CodegraphSemanticRefreshResult": {
+      "additionalProperties": false,
+      "properties": {
+        "semantic": {
+          "$ref": "#/$defs/GraphSemanticState"
+        }
+      },
+      "required": [
+        "semantic"
+      ],
+      "type": "object"
+    },
+    "CodegraphStatusParams": {
+      "additionalProperties": false,
+      "properties": {
+        "workspace_id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "workspace_id"
+      ],
+      "type": "object"
+    },
+    "CodegraphStatusResult": {
+      "additionalProperties": false,
+      "properties": {
+        "edges": {
+          "$ref": "#/$defs/SafeU64"
+        },
+        "languages": {
+          "items": {
+            "$ref": "#/$defs/GraphLanguageStats"
+          },
+          "type": "array"
+        },
+        "last_index_ms": {
+          "$ref": "#/$defs/SafeU64"
+        },
+        "message": {
+          "type": "string"
+        },
+        "semantic": {
+          "$ref": "#/$defs/GraphSemanticState"
+        },
+        "semantic_files": {
+          "$ref": "#/$defs/SafeU64",
+          "description": "Files whose method calls were resolved with type information."
+        },
+        "skipped": {
+          "description": "At most 50 entries; `skipped_total` is exact.",
+          "items": {
+            "$ref": "#/$defs/GraphSkippedFile"
+          },
+          "type": "array"
+        },
+        "skipped_total": {
+          "$ref": "#/$defs/SafeU64"
+        },
+        "snapshot": {
+          "$ref": "#/$defs/SafeU64",
+          "description": "Increases by one for every published graph; 0 means none yet."
+        },
+        "state": {
+          "$ref": "#/$defs/GraphState"
+        },
+        "trace_enabled": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "state",
+        "snapshot",
+        "languages",
+        "edges",
+        "skipped",
+        "skipped_total",
+        "last_index_ms",
+        "semantic",
+        "semantic_files",
+        "trace_enabled"
+      ],
+      "type": "object"
+    },
+    "CodegraphTraceControlParams": {
+      "additionalProperties": false,
+      "properties": {
+        "enabled": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "enabled"
+      ],
+      "type": "object"
+    },
+    "CodegraphTraceControlResult": {
+      "additionalProperties": false,
+      "properties": {
+        "enabled": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "enabled"
+      ],
+      "type": "object"
+    },
+    "CodegraphTraceGetParams": {
+      "additionalProperties": false,
+      "properties": {
+        "trace_id": {
+          "type": "string"
+        },
+        "workspace_id": {
+          "description": "Workspace whose graph resolves span names to symbols.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "trace_id"
+      ],
+      "type": "object"
+    },
+    "CodegraphTraceGetResult": {
+      "additionalProperties": false,
+      "properties": {
+        "build": {
+          "description": "Version of the host binary that recorded the trace.",
+          "type": "string"
+        },
+        "spans": {
+          "items": {
+            "$ref": "#/$defs/GraphTraceSpan"
+          },
+          "type": "array"
+        },
+        "summary": {
+          "$ref": "#/$defs/GraphTraceSummary"
+        }
+      },
+      "required": [
+        "summary",
+        "build",
+        "spans"
+      ],
+      "type": "object"
+    },
+    "CodegraphTraceListParams": {
+      "additionalProperties": false,
+      "type": "object"
+    },
+    "CodegraphTraceListResult": {
+      "additionalProperties": false,
+      "properties": {
+        "traces": {
+          "items": {
+            "$ref": "#/$defs/GraphTraceSummary"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "traces"
+      ],
+      "type": "object"
     },
     "CodexLimitWindow": {
       "additionalProperties": false,
@@ -5794,6 +6328,594 @@
         "name",
         "vram_total_mib",
         "vram_used_mib"
+      ],
+      "type": "object"
+    },
+    "GraphBoundary": {
+      "description": "Execution boundary of a file. `Shared` is used by both sides.",
+      "enum": [
+        "ui",
+        "ipc",
+        "backend",
+        "shared",
+        "tooling",
+        "test"
+      ],
+      "type": "string"
+    },
+    "GraphControlFrame": {
+      "additionalProperties": false,
+      "properties": {
+        "kind": {
+          "$ref": "#/$defs/GraphControlKind"
+        },
+        "label": {
+          "description": "Condition or pattern text, clipped to 80 chars.",
+          "type": "string"
+        },
+        "line": {
+          "$ref": "#/$defs/SafeU64"
+        }
+      },
+      "required": [
+        "kind",
+        "label",
+        "line"
+      ],
+      "type": "object"
+    },
+    "GraphControlKind": {
+      "description": "Control context that encloses a flow step.",
+      "enum": [
+        "if",
+        "else",
+        "match_arm",
+        "loop",
+        "closure",
+        "try",
+        "catch",
+        "spawn"
+      ],
+      "type": "string"
+    },
+    "GraphDirection": {
+      "enum": [
+        "in",
+        "out",
+        "both"
+      ],
+      "type": "string"
+    },
+    "GraphEdge": {
+      "additionalProperties": false,
+      "properties": {
+        "basis": {
+          "$ref": "#/$defs/GraphEdgeBasis"
+        },
+        "from": {
+          "$ref": "#/$defs/GraphNodeRef"
+        },
+        "kind": {
+          "$ref": "#/$defs/GraphEdgeKind"
+        },
+        "line": {
+          "$ref": "#/$defs/SafeU64",
+          "description": "Line of the call site in `from.file`."
+        },
+        "observed": {
+          "default": false,
+          "description": "Observed in a recorded runtime trace of this snapshot.",
+          "type": "boolean"
+        },
+        "snippet": {
+          "description": "Source text of the call site, clipped to 120 chars.",
+          "type": "string"
+        },
+        "status": {
+          "$ref": "#/$defs/GraphEdgeStatus"
+        },
+        "to": {
+          "$ref": "#/$defs/GraphNodeRef"
+        }
+      },
+      "required": [
+        "from",
+        "to",
+        "kind",
+        "status",
+        "basis",
+        "line",
+        "snippet"
+      ],
+      "type": "object"
+    },
+    "GraphEdgeBasis": {
+      "description": "Evidence that produced an edge.",
+      "enum": [
+        "same_file",
+        "import",
+        "path",
+        "self_type",
+        "type_hint",
+        "rpc_name",
+        "semantic",
+        "name_only"
+      ],
+      "type": "string"
+    },
+    "GraphEdgeKind": {
+      "description": "`Rpc` joins a UI `call(\"x/y\")` to the Rust handler registered for it.",
+      "enum": [
+        "call",
+        "render",
+        "rpc",
+        "import",
+        "emit",
+        "subscribe"
+      ],
+      "type": "string"
+    },
+    "GraphEdgeStatus": {
+      "description": "Unresolved and external calls are counted, never drawn as edges.",
+      "enum": [
+        "resolved",
+        "ambiguous"
+      ],
+      "type": "string"
+    },
+    "GraphFile": {
+      "additionalProperties": false,
+      "properties": {
+        "boundary": {
+          "$ref": "#/$defs/GraphBoundary"
+        },
+        "language": {
+          "$ref": "#/$defs/GraphLanguage"
+        },
+        "lines": {
+          "$ref": "#/$defs/SafeU64"
+        },
+        "partial": {
+          "description": "The parser recovered from a syntax error: facts may be incomplete.",
+          "type": "boolean"
+        },
+        "path": {
+          "type": "string"
+        },
+        "symbols": {
+          "$ref": "#/$defs/SafeU64"
+        }
+      },
+      "required": [
+        "path",
+        "language",
+        "boundary",
+        "lines",
+        "symbols",
+        "partial"
+      ],
+      "type": "object"
+    },
+    "GraphFileLink": {
+      "additionalProperties": false,
+      "description": "All edges between two files, folded per kind. Indexes point into\n[`CodegraphMapResult::files`].",
+      "properties": {
+        "ambiguous": {
+          "$ref": "#/$defs/SafeU64"
+        },
+        "from": {
+          "$ref": "#/$defs/SafeU64"
+        },
+        "kind": {
+          "$ref": "#/$defs/GraphEdgeKind"
+        },
+        "resolved": {
+          "$ref": "#/$defs/SafeU64"
+        },
+        "to": {
+          "$ref": "#/$defs/SafeU64"
+        }
+      },
+      "required": [
+        "from",
+        "to",
+        "kind",
+        "resolved",
+        "ambiguous"
+      ],
+      "type": "object"
+    },
+    "GraphFlowStep": {
+      "additionalProperties": false,
+      "description": "One call in source order. Steps form a tree through `parent`.",
+      "properties": {
+        "args": {
+          "description": "Argument texts passed at the call site (data in).",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "awaited": {
+          "type": "boolean"
+        },
+        "bound_to": {
+          "description": "Variable or field that receives the result (data out).",
+          "type": "string"
+        },
+        "call_file": {
+          "type": "string"
+        },
+        "call_line": {
+          "$ref": "#/$defs/SafeU64"
+        },
+        "control": {
+          "items": {
+            "$ref": "#/$defs/GraphControlFrame"
+          },
+          "type": "array"
+        },
+        "depth": {
+          "$ref": "#/$defs/SafeU64"
+        },
+        "index": {
+          "$ref": "#/$defs/SafeU64",
+          "description": "Position in [`CodegraphFlowResult::steps`]."
+        },
+        "kind": {
+          "$ref": "#/$defs/GraphEdgeKind"
+        },
+        "node": {
+          "$ref": "#/$defs/GraphNodeRef",
+          "description": "Called symbol; for `External` only `name` and `line` are meaningful."
+        },
+        "observed": {
+          "default": false,
+          "type": "boolean"
+        },
+        "parent": {
+          "$ref": "#/$defs/SafeU64"
+        },
+        "status": {
+          "$ref": "#/$defs/GraphEdgeStatus"
+        },
+        "stop": {
+          "$ref": "#/$defs/GraphFlowStop"
+        }
+      },
+      "required": [
+        "index",
+        "depth",
+        "node",
+        "call_file",
+        "call_line",
+        "kind",
+        "status",
+        "control",
+        "awaited",
+        "args"
+      ],
+      "type": "object"
+    },
+    "GraphFlowStop": {
+      "description": "Why a flow stops at a step.",
+      "enum": [
+        "external",
+        "ambiguous",
+        "depth",
+        "cycle",
+        "limit"
+      ],
+      "type": "string"
+    },
+    "GraphImpactItem": {
+      "additionalProperties": false,
+      "properties": {
+        "certain": {
+          "description": "True when every edge on `path` is resolved.",
+          "type": "boolean"
+        },
+        "is_test": {
+          "type": "boolean"
+        },
+        "level": {
+          "$ref": "#/$defs/GraphImpactLevel"
+        },
+        "node": {
+          "$ref": "#/$defs/GraphNodeRef"
+        },
+        "path": {
+          "description": "Chain from this node down to the changed symbol that proves the impact.",
+          "items": {
+            "$ref": "#/$defs/GraphNodeRef"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "node",
+        "level",
+        "is_test",
+        "certain",
+        "path"
+      ],
+      "type": "object"
+    },
+    "GraphImpactLevel": {
+      "enum": [
+        "changed",
+        "direct",
+        "indirect"
+      ],
+      "type": "string"
+    },
+    "GraphLanguage": {
+      "enum": [
+        "rust",
+        "typescript",
+        "tsx",
+        "javascript",
+        "python"
+      ],
+      "type": "string"
+    },
+    "GraphLanguageStats": {
+      "additionalProperties": false,
+      "properties": {
+        "ambiguous": {
+          "$ref": "#/$defs/SafeU64"
+        },
+        "calls": {
+          "$ref": "#/$defs/SafeU64"
+        },
+        "external": {
+          "$ref": "#/$defs/SafeU64",
+          "description": "Calls whose name is not defined in the workspace (std, dependencies)."
+        },
+        "files": {
+          "$ref": "#/$defs/SafeU64"
+        },
+        "language": {
+          "$ref": "#/$defs/GraphLanguage"
+        },
+        "resolved": {
+          "$ref": "#/$defs/SafeU64"
+        },
+        "symbols": {
+          "$ref": "#/$defs/SafeU64"
+        }
+      },
+      "required": [
+        "language",
+        "files",
+        "symbols",
+        "calls",
+        "resolved",
+        "ambiguous",
+        "external"
+      ],
+      "type": "object"
+    },
+    "GraphNodeRef": {
+      "additionalProperties": false,
+      "description": "Location shown for a node; `symbol_id` is absent for a whole file.",
+      "properties": {
+        "file": {
+          "type": "string"
+        },
+        "line": {
+          "$ref": "#/$defs/SafeU64"
+        },
+        "name": {
+          "description": "Display name: symbol name, or file name for a file node.",
+          "type": "string"
+        },
+        "symbol_id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "file",
+        "name",
+        "line"
+      ],
+      "type": "object"
+    },
+    "GraphSearchHit": {
+      "additionalProperties": false,
+      "properties": {
+        "boundary": {
+          "$ref": "#/$defs/GraphBoundary"
+        },
+        "kind": {
+          "$ref": "#/$defs/GraphSymbolKind"
+        },
+        "node": {
+          "$ref": "#/$defs/GraphNodeRef"
+        },
+        "reason": {
+          "description": "Why this hit ranked here, e.g. `exact name`, `path`, `words 2/3`.",
+          "type": "string"
+        },
+        "score": {
+          "$ref": "#/$defs/SafeU64"
+        }
+      },
+      "required": [
+        "node",
+        "boundary",
+        "score",
+        "reason"
+      ],
+      "type": "object"
+    },
+    "GraphSemanticState": {
+      "enum": [
+        "unavailable",
+        "idle",
+        "running",
+        "ready",
+        "stale",
+        "failed"
+      ],
+      "type": "string"
+    },
+    "GraphSkippedFile": {
+      "additionalProperties": false,
+      "properties": {
+        "path": {
+          "type": "string"
+        },
+        "reason": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "path",
+        "reason"
+      ],
+      "type": "object"
+    },
+    "GraphState": {
+      "enum": [
+        "idle",
+        "indexing",
+        "ready",
+        "failed"
+      ],
+      "type": "string"
+    },
+    "GraphSymbol": {
+      "additionalProperties": false,
+      "properties": {
+        "end_line": {
+          "$ref": "#/$defs/SafeU64"
+        },
+        "exported": {
+          "type": "boolean"
+        },
+        "id": {
+          "type": "string"
+        },
+        "is_test": {
+          "type": "boolean"
+        },
+        "kind": {
+          "$ref": "#/$defs/GraphSymbolKind"
+        },
+        "name": {
+          "type": "string"
+        },
+        "owner": {
+          "type": "string"
+        },
+        "signature": {
+          "type": "string"
+        },
+        "start_line": {
+          "$ref": "#/$defs/SafeU64"
+        }
+      },
+      "required": [
+        "id",
+        "name",
+        "kind",
+        "start_line",
+        "end_line",
+        "signature",
+        "exported",
+        "is_test"
+      ],
+      "type": "object"
+    },
+    "GraphSymbolKind": {
+      "enum": [
+        "function",
+        "method",
+        "component",
+        "struct",
+        "enum",
+        "trait",
+        "class",
+        "interface",
+        "type_alias",
+        "constant",
+        "macro"
+      ],
+      "type": "string"
+    },
+    "GraphTraceSpan": {
+      "additionalProperties": false,
+      "properties": {
+        "category": {
+          "description": "`rpc`, `turn`, `model`, `tool`, `index`.",
+          "type": "string"
+        },
+        "duration_us": {
+          "$ref": "#/$defs/SafeU64"
+        },
+        "error": {
+          "type": "boolean"
+        },
+        "name": {
+          "type": "string"
+        },
+        "node": {
+          "$ref": "#/$defs/GraphNodeRef"
+        },
+        "parent_id": {
+          "$ref": "#/$defs/SafeU64"
+        },
+        "span_id": {
+          "$ref": "#/$defs/SafeU64"
+        },
+        "start_us": {
+          "$ref": "#/$defs/SafeU64"
+        }
+      },
+      "required": [
+        "span_id",
+        "name",
+        "category",
+        "start_us",
+        "error"
+      ],
+      "type": "object"
+    },
+    "GraphTraceSummary": {
+      "additionalProperties": false,
+      "properties": {
+        "dropped_spans": {
+          "$ref": "#/$defs/SafeU64"
+        },
+        "duration_us": {
+          "$ref": "#/$defs/SafeU64"
+        },
+        "error": {
+          "type": "boolean"
+        },
+        "name": {
+          "description": "Root span name, normally the RPC method or `turn`.",
+          "type": "string"
+        },
+        "spans": {
+          "$ref": "#/$defs/SafeU64"
+        },
+        "started_ms": {
+          "$ref": "#/$defs/SafeU64"
+        },
+        "trace_id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "trace_id",
+        "name",
+        "started_ms",
+        "duration_us",
+        "spans",
+        "dropped_spans",
+        "error"
       ],
       "type": "object"
     },
@@ -15804,6 +16926,40 @@
           "required": [
             "type",
             "changeset_id"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "A new code graph snapshot was published, or its state changed.",
+          "properties": {
+            "changed_files": {
+              "description": "Files re-indexed by this snapshot; empty after a full scan.",
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            "semantic": {
+              "$ref": "#/$defs/GraphSemanticState"
+            },
+            "snapshot": {
+              "$ref": "#/$defs/SafeU64"
+            },
+            "state": {
+              "$ref": "#/$defs/GraphState"
+            },
+            "type": {
+              "const": "codegraph_changed",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "snapshot",
+            "state",
+            "semantic",
+            "changed_files"
           ],
           "type": "object"
         }

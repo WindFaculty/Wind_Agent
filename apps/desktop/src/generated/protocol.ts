@@ -504,6 +504,17 @@ export type ClientMethod =
   | "look_around/list"
   | "look_around/run_now"
   | "look_around/dismiss"
+  | "codegraph/status"
+  | "codegraph/map"
+  | "codegraph/search"
+  | "codegraph/inspect"
+  | "codegraph/neighbors"
+  | "codegraph/flow"
+  | "codegraph/impact"
+  | "codegraph/semantic_refresh"
+  | "codegraph/trace_control"
+  | "codegraph/trace_list"
+  | "codegraph/trace_get"
   | "memory/upkeep/run"
   | "memory/upkeep/list"
   | "company/employee/doc/get"
@@ -514,6 +525,98 @@ export type ClientMethod =
   | "assistant/confirm_reply"
   | "assistant/transcribe"
   | "assistant/set_config";
+/**
+ * Control context that encloses a flow step.
+ *
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "GraphControlKind".
+ */
+export type GraphControlKind =
+  "if" | "else" | "match_arm" | "loop" | "closure" | "try" | "catch" | "spawn";
+/**
+ * `Rpc` joins a UI `call("x/y")` to the Rust handler registered for it.
+ *
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "GraphEdgeKind".
+ */
+export type GraphEdgeKind = "call" | "render" | "rpc" | "import" | "emit" | "subscribe";
+/**
+ * Unresolved and external calls are counted, never drawn as edges.
+ *
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "GraphEdgeStatus".
+ */
+export type GraphEdgeStatus = "resolved" | "ambiguous";
+/**
+ * Why a flow stops at a step.
+ *
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "GraphFlowStop".
+ */
+export type GraphFlowStop = "external" | "ambiguous" | "depth" | "cycle" | "limit";
+/**
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "GraphImpactLevel".
+ */
+export type GraphImpactLevel = "changed" | "direct" | "indirect";
+/**
+ * Execution boundary of a file. `Shared` is used by both sides.
+ *
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "GraphBoundary".
+ */
+export type GraphBoundary = "ui" | "ipc" | "backend" | "shared" | "tooling" | "test";
+/**
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "GraphLanguage".
+ */
+export type GraphLanguage = "rust" | "typescript" | "tsx" | "javascript" | "python";
+/**
+ * Evidence that produced an edge.
+ *
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "GraphEdgeBasis".
+ */
+export type GraphEdgeBasis =
+  | "same_file"
+  | "import"
+  | "path"
+  | "self_type"
+  | "type_hint"
+  | "rpc_name"
+  | "semantic"
+  | "name_only";
+/**
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "GraphSymbolKind".
+ */
+export type GraphSymbolKind =
+  | "function"
+  | "method"
+  | "component"
+  | "struct"
+  | "enum"
+  | "trait"
+  | "class"
+  | "interface"
+  | "type_alias"
+  | "constant"
+  | "macro";
+/**
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "GraphDirection".
+ */
+export type GraphDirection = "in" | "out" | "both";
+/**
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "GraphSemanticState".
+ */
+export type GraphSemanticState = "unavailable" | "idle" | "running" | "ready" | "stale" | "failed";
+/**
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "GraphState".
+ */
+export type GraphState = "idle" | "indexing" | "ready" | "failed";
 /**
  * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
  * via the `definition` "EmployeeDocKind".
@@ -1541,6 +1644,16 @@ export type WorkspaceUpdate =
   | {
       changeset_id: string;
       type: "review_changed";
+    }
+  | {
+      /**
+       * Files re-indexed by this snapshot; empty after a full scan.
+       */
+      changed_files: string[];
+      semantic: GraphSemanticState;
+      snapshot: SafeU64;
+      state: GraphState;
+      type: "codegraph_changed";
     };
 /**
  * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
@@ -2714,6 +2827,476 @@ export interface CheckpointSettings {
 export interface ClientInfo {
   name: string;
   version: string;
+}
+/**
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "CodegraphFlowParams".
+ */
+export interface CodegraphFlowParams {
+  depth?: SafeU64;
+  /**
+   * Symbol id where the flow starts.
+   */
+  entry: string;
+  /**
+   * Keep only paths that reach this symbol or file.
+   */
+  goal?: string;
+  include_external?: boolean;
+  limit?: SafeU64;
+  workspace_id: string;
+}
+/**
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "CodegraphFlowResult".
+ */
+export interface CodegraphFlowResult {
+  entry: GraphNodeRef;
+  /**
+   * Parameter list of the entry symbol.
+   */
+  entry_params: string[];
+  snapshot: SafeU64;
+  steps: GraphFlowStep[];
+  truncated: boolean;
+}
+/**
+ * Location shown for a node; `symbol_id` is absent for a whole file.
+ *
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "GraphNodeRef".
+ */
+export interface GraphNodeRef {
+  file: string;
+  line: SafeU64;
+  /**
+   * Display name: symbol name, or file name for a file node.
+   */
+  name: string;
+  symbol_id?: string;
+}
+/**
+ * One call in source order. Steps form a tree through `parent`.
+ *
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "GraphFlowStep".
+ */
+export interface GraphFlowStep {
+  /**
+   * Argument texts passed at the call site (data in).
+   */
+  args: string[];
+  awaited: boolean;
+  /**
+   * Variable or field that receives the result (data out).
+   */
+  bound_to?: string;
+  call_file: string;
+  call_line: SafeU64;
+  control: GraphControlFrame[];
+  depth: SafeU64;
+  /**
+   * Position in [`CodegraphFlowResult::steps`].
+   */
+  index: number;
+  kind: GraphEdgeKind;
+  node: GraphNodeRef1;
+  observed?: boolean;
+  parent?: SafeU64;
+  status: GraphEdgeStatus;
+  stop?: GraphFlowStop;
+}
+/**
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "GraphControlFrame".
+ */
+export interface GraphControlFrame {
+  kind: GraphControlKind;
+  /**
+   * Condition or pattern text, clipped to 80 chars.
+   */
+  label: string;
+  line: SafeU64;
+}
+/**
+ * Location shown for a node; `symbol_id` is absent for a whole file.
+ */
+export interface GraphNodeRef1 {
+  file: string;
+  line: SafeU64;
+  /**
+   * Display name: symbol name, or file name for a file node.
+   */
+  name: string;
+  symbol_id?: string;
+}
+/**
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "CodegraphImpactParams".
+ */
+export interface CodegraphImpactParams {
+  depth?: SafeU64;
+  limit?: SafeU64;
+  /**
+   * Files or symbol ids. Uncommitted Git changes when empty.
+   */
+  targets?: string[];
+  workspace_id: string;
+}
+/**
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "CodegraphImpactResult".
+ */
+export interface CodegraphImpactResult {
+  changed: GraphNodeRef[];
+  items: GraphImpactItem[];
+  snapshot: SafeU64;
+  total: SafeU64;
+  truncated: boolean;
+}
+/**
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "GraphImpactItem".
+ */
+export interface GraphImpactItem {
+  /**
+   * True when every edge on `path` is resolved.
+   */
+  certain: boolean;
+  is_test: boolean;
+  level: GraphImpactLevel;
+  node: GraphNodeRef;
+  /**
+   * Chain from this node down to the changed symbol that proves the impact.
+   */
+  path: GraphNodeRef[];
+}
+/**
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "CodegraphInspectParams".
+ */
+export interface CodegraphInspectParams {
+  /**
+   * File path or symbol id.
+   */
+  target: string;
+  workspace_id: string;
+}
+/**
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "CodegraphInspectResult".
+ */
+export interface CodegraphInspectResult {
+  file: GraphFile;
+  incoming: GraphEdge[];
+  incoming_total: SafeU64;
+  outgoing: GraphEdge[];
+  outgoing_total: SafeU64;
+  snapshot: SafeU64;
+  /**
+   * One symbol for a symbol target, all symbols for a file target.
+   */
+  symbols: GraphSymbol[];
+}
+/**
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "GraphFile".
+ */
+export interface GraphFile {
+  boundary: GraphBoundary;
+  language: GraphLanguage;
+  lines: SafeU64;
+  /**
+   * The parser recovered from a syntax error: facts may be incomplete.
+   */
+  partial: boolean;
+  path: string;
+  symbols: SafeU64;
+}
+/**
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "GraphEdge".
+ */
+export interface GraphEdge {
+  basis: GraphEdgeBasis;
+  from: GraphNodeRef;
+  kind: GraphEdgeKind;
+  /**
+   * Line of the call site in `from.file`.
+   */
+  line: number;
+  /**
+   * Observed in a recorded runtime trace of this snapshot.
+   */
+  observed?: boolean;
+  /**
+   * Source text of the call site, clipped to 120 chars.
+   */
+  snippet: string;
+  status: GraphEdgeStatus;
+  to: GraphNodeRef;
+}
+/**
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "GraphSymbol".
+ */
+export interface GraphSymbol {
+  end_line: SafeU64;
+  exported: boolean;
+  id: string;
+  is_test: boolean;
+  kind: GraphSymbolKind;
+  name: string;
+  owner?: string;
+  signature: string;
+  start_line: SafeU64;
+}
+/**
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "CodegraphMapParams".
+ */
+export interface CodegraphMapParams {
+  include_tests?: boolean;
+  /**
+   * Folder prefix; the whole workspace when absent.
+   */
+  path?: string;
+  workspace_id: string;
+}
+/**
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "CodegraphMapResult".
+ */
+export interface CodegraphMapResult {
+  files: GraphFile[];
+  links: GraphFileLink[];
+  snapshot: SafeU64;
+  truncated: boolean;
+}
+/**
+ * All edges between two files, folded per kind. Indexes point into
+ * [`CodegraphMapResult::files`].
+ *
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "GraphFileLink".
+ */
+export interface GraphFileLink {
+  ambiguous: SafeU64;
+  from: SafeU64;
+  kind: GraphEdgeKind;
+  resolved: SafeU64;
+  to: SafeU64;
+}
+/**
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "CodegraphNeighborsParams".
+ */
+export interface CodegraphNeighborsParams {
+  depth?: SafeU64;
+  direction: GraphDirection;
+  /**
+   * All kinds when empty.
+   */
+  kinds?: GraphEdgeKind[];
+  limit?: SafeU64;
+  offset?: SafeU64;
+  target: string;
+  workspace_id: string;
+}
+/**
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "CodegraphNeighborsResult".
+ */
+export interface CodegraphNeighborsResult {
+  edges: GraphEdge[];
+  next_offset?: SafeU64;
+  snapshot: SafeU64;
+  total: SafeU64;
+}
+/**
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "CodegraphSearchParams".
+ */
+export interface CodegraphSearchParams {
+  limit?: SafeU64;
+  query: string;
+  workspace_id: string;
+}
+/**
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "CodegraphSearchResult".
+ */
+export interface CodegraphSearchResult {
+  hits: GraphSearchHit[];
+  snapshot: SafeU64;
+  total: SafeU64;
+}
+/**
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "GraphSearchHit".
+ */
+export interface GraphSearchHit {
+  boundary: GraphBoundary;
+  kind?: GraphSymbolKind;
+  node: GraphNodeRef;
+  /**
+   * Why this hit ranked here, e.g. `exact name`, `path`, `words 2/3`.
+   */
+  reason: string;
+  score: SafeU64;
+}
+/**
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "CodegraphSemanticRefreshParams".
+ */
+export interface CodegraphSemanticRefreshParams {
+  workspace_id: string;
+}
+/**
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "CodegraphSemanticRefreshResult".
+ */
+export interface CodegraphSemanticRefreshResult {
+  semantic: GraphSemanticState;
+}
+/**
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "CodegraphStatusParams".
+ */
+export interface CodegraphStatusParams {
+  workspace_id: string;
+}
+/**
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "CodegraphStatusResult".
+ */
+export interface CodegraphStatusResult {
+  edges: SafeU64;
+  languages: GraphLanguageStats[];
+  last_index_ms: SafeU64;
+  message?: string;
+  semantic: GraphSemanticState;
+  /**
+   * Files whose method calls were resolved with type information.
+   */
+  semantic_files: number;
+  /**
+   * At most 50 entries; `skipped_total` is exact.
+   */
+  skipped: GraphSkippedFile[];
+  skipped_total: SafeU64;
+  /**
+   * Increases by one for every published graph; 0 means none yet.
+   */
+  snapshot: number;
+  state: GraphState;
+  trace_enabled: boolean;
+}
+/**
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "GraphLanguageStats".
+ */
+export interface GraphLanguageStats {
+  ambiguous: SafeU64;
+  calls: SafeU64;
+  /**
+   * Calls whose name is not defined in the workspace (std, dependencies).
+   */
+  external: number;
+  files: SafeU64;
+  language: GraphLanguage;
+  resolved: SafeU64;
+  symbols: SafeU64;
+}
+/**
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "GraphSkippedFile".
+ */
+export interface GraphSkippedFile {
+  path: string;
+  reason: string;
+}
+/**
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "CodegraphTraceControlParams".
+ */
+export interface CodegraphTraceControlParams {
+  enabled: boolean;
+}
+/**
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "CodegraphTraceControlResult".
+ */
+export interface CodegraphTraceControlResult {
+  enabled: boolean;
+}
+/**
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "CodegraphTraceGetParams".
+ */
+export interface CodegraphTraceGetParams {
+  trace_id: string;
+  /**
+   * Workspace whose graph resolves span names to symbols.
+   */
+  workspace_id?: string;
+}
+/**
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "CodegraphTraceGetResult".
+ */
+export interface CodegraphTraceGetResult {
+  /**
+   * Version of the host binary that recorded the trace.
+   */
+  build: string;
+  spans: GraphTraceSpan[];
+  summary: GraphTraceSummary;
+}
+/**
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "GraphTraceSpan".
+ */
+export interface GraphTraceSpan {
+  /**
+   * `rpc`, `turn`, `model`, `tool`, `index`.
+   */
+  category: string;
+  duration_us?: SafeU64;
+  error: boolean;
+  name: string;
+  node?: GraphNodeRef;
+  parent_id?: SafeU64;
+  span_id: SafeU64;
+  start_us: SafeU64;
+}
+/**
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "GraphTraceSummary".
+ */
+export interface GraphTraceSummary {
+  dropped_spans: SafeU64;
+  duration_us: SafeU64;
+  error: boolean;
+  /**
+   * Root span name, normally the RPC method or `turn`.
+   */
+  name: string;
+  spans: SafeU64;
+  started_ms: SafeU64;
+  trace_id: string;
+}
+/**
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "CodegraphTraceListParams".
+ */
+export interface CodegraphTraceListParams {}
+/**
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "CodegraphTraceListResult".
+ */
+export interface CodegraphTraceListResult {
+  traces: GraphTraceSummary[];
 }
 /**
  * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema

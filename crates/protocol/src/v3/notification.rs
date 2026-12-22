@@ -5,6 +5,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::v3::changeset::ChangeSetFileChange;
 use crate::v3::checkpoint::{CheckpointKind, RewindScope};
+use crate::v3::codegraph::{GraphSemanticState, GraphState};
 use crate::v3::common::*;
 use crate::v3::hooks::HookOutcome;
 use crate::v3::memory::{MemoryAction, MemoryScope};
@@ -469,6 +470,14 @@ pub enum WorkspaceUpdate {
     },
     ReviewChanged {
         changeset_id: ChangeSetId,
+    },
+    /// A new code graph snapshot was published, or its state changed.
+    CodegraphChanged {
+        snapshot: SafeU64,
+        state: GraphState,
+        semantic: GraphSemanticState,
+        /// Files re-indexed by this snapshot; empty after a full scan.
+        changed_files: Vec<String>,
     },
 }
 
