@@ -31,6 +31,7 @@ use crate::turn::TurnOutcome;
 const MAX_PARALLEL_READS: usize = 4;
 const INLINE_TOOL_LIMIT: usize = 16 * 1024;
 const CLEANUP_TIMEOUT: Duration = Duration::from_secs(5);
+const STREAM_RETRY_ATTEMPT_MAX_DELAY: Duration = Duration::from_secs(120);
 const MAX_CONSECUTIVE_EMPTY_NUDGES: usize = 3;
 const CONTINUE_NUDGE_TEXT: &str = "Your last reply was empty or cut off. Continue the task: call a tool or give your final answer.";
 /// Cắt khi còn đang suy nghĩ: model không thấy lại phần suy nghĩ đó.
@@ -606,6 +607,7 @@ impl Session {
                     .unwrap_or_default(),
             };
             let retry_budget = self.stream_retry_budget();
+            let retry_attempts = self.stream_retry_attempts();
             let (retry_base, retry_cap) = self.stream_retry_backoff();
             let step_retry_started = tokio::time::Instant::now();
             let mut failed_attempts = 0u32;
@@ -700,7 +702,7 @@ impl Session {
                             }
                             continue;
                         }
-                        if let Some(budget) = retry_budget
+                        if (retry_budget.is_some() || retry_attempts > 0)
                             && failure.error.is_transient()
                             && !cancel.is_cancelled()
                         {
@@ -725,7 +727,15 @@ impl Session {
                             let delay =
                                 stream_retry_backoff(retry_base, retry_cap, failed_attempts)
                                     .max(retry_after.unwrap_or_default());
-                            if step_retry_started.elapsed().saturating_add(delay) <= budget {
+                            let in_budget = retry_budget.is_some_and(|budget| {
+                                step_retry_started.elapsed().saturating_add(delay) <= budget
+                            });
+                            // An exhausted quota or a long Retry-After does not
+                            // clear up within a few attempts.
+                            let in_attempts = failed_attempts <= retry_attempts
+                                && !matches!(failure.error, GatewayError::QuotaExceeded { .. })
+                                && delay <= STREAM_RETRY_ATTEMPT_MAX_DELAY;
+                            if in_budget || in_attempts {
                                 if !delay.is_zero() {
                                     tokio::select! {
                                         biased;

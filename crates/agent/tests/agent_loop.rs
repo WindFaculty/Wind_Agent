@@ -1420,6 +1420,53 @@ async fn stream_retry_recovers_after_mid_stream_timeout_and_discards_partial_his
     );
 }
 
+/// Workers retry a dropped stream a fixed number of times, however long it ran.
+#[tokio::test]
+async fn stream_retry_attempts_are_bounded_and_skip_an_exhausted_quota() {
+    use windagent_gateway::GatewayError;
+    let dropped = || {
+        vec![
+            ok(ModelEvent::TextDelta("partial".to_string())),
+            Err(GatewayError::Server { status: 502 }),
+        ]
+    };
+    let quota = || {
+        vec![Err(GatewayError::QuotaExceeded {
+            retry_after: Duration::ZERO,
+            detail: Box::default(),
+        })]
+    };
+    for (failures, expected, calls) in [
+        (vec![dropped(), dropped()], TurnState::Completed, 3),
+        (
+            vec![dropped(), dropped(), dropped(), dropped()],
+            TurnState::Failed,
+            4,
+        ),
+        (vec![quota()], TurnState::Failed, 1),
+    ] {
+        let fixture = fixture(&[]);
+        let (session, _sink) = new_session(&fixture, "mock-1").await;
+        session.set_stream_retry_attempts(3);
+        session.set_stream_retry_backoff(Duration::from_millis(1), Duration::from_millis(5));
+        let gateway = ScriptedGateway::new();
+        for failure in failures {
+            gateway.push(failure);
+        }
+        gateway.push(text_reply("Hoàn tất."));
+        let turn = session
+            .prompt(prompt_text(&session), None)
+            .await
+            .expect("prompt");
+        let outcome = session
+            .run_turn(&turn, Arc::new(gateway.clone()))
+            .await
+            .expect("run turn");
+        assert_eq!(outcome.state, expected);
+        assert_eq!(gateway.requests().len(), calls);
+    }
+}
+
 #[tokio::test]
 async fn stream_retry_budget_is_opt_in() {
     let fixture = fixture(&[]);

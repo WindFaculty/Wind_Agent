@@ -7,7 +7,7 @@ pub use item::{Item, PersistedToolCall, ReasoningData};
 
 use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
@@ -480,6 +480,7 @@ pub struct Session {
     stream_retry_budget_ms: AtomicU64,
     stream_retry_base_ms: AtomicU64,
     stream_retry_cap_ms: AtomicU64,
+    stream_retry_attempts: AtomicU32,
     memory_enabled: AtomicBool,
     /// Autonomous finish gate + budget block (Brief I); off for interactive
     /// sessions. Set via [`Session::set_finish_gate`] or `WINDAGENT_FINISH_GATE`.
@@ -620,6 +621,7 @@ impl Session {
             stream_retry_budget_ms: AtomicU64::new(DEFAULT_STREAM_RETRY_BUDGET.as_millis() as u64),
             stream_retry_base_ms: AtomicU64::new(DEFAULT_STREAM_RETRY_BASE.as_millis() as u64),
             stream_retry_cap_ms: AtomicU64::new(DEFAULT_STREAM_RETRY_CAP.as_millis() as u64),
+            stream_retry_attempts: AtomicU32::new(0),
             memory_enabled: AtomicBool::new(true),
             finish_gate: AtomicBool::new(finish_gate_from_env()),
             turn_deadline_secs: AtomicU64::new(turn_deadline_from_env()),
@@ -909,6 +911,7 @@ impl Session {
             stream_retry_budget_ms: AtomicU64::new(DEFAULT_STREAM_RETRY_BUDGET.as_millis() as u64),
             stream_retry_base_ms: AtomicU64::new(DEFAULT_STREAM_RETRY_BASE.as_millis() as u64),
             stream_retry_cap_ms: AtomicU64::new(DEFAULT_STREAM_RETRY_CAP.as_millis() as u64),
+            stream_retry_attempts: AtomicU32::new(0),
             memory_enabled: AtomicBool::new(true),
             finish_gate: AtomicBool::new(finish_gate_from_env()),
             turn_deadline_secs: AtomicU64::new(turn_deadline_from_env()),
@@ -2307,6 +2310,19 @@ impl Session {
             u64::try_from(budget.as_millis()).unwrap_or(u64::MAX).max(1)
         };
         self.stream_retry_budget_ms.store(ms, Ordering::SeqCst);
+    }
+
+    /// Retries per step for transient stream errors however long the failed
+    /// stream ran, unlike [`Self::stream_retry_budget`]. Zero by default.
+    #[must_use]
+    pub fn stream_retry_attempts(&self) -> u32 {
+        self.stream_retry_attempts.load(Ordering::SeqCst)
+    }
+
+    /// For sessions nobody watches (orchestration workers): one dropped
+    /// connection must not lose the whole task.
+    pub fn set_stream_retry_attempts(&self, attempts: u32) {
+        self.stream_retry_attempts.store(attempts, Ordering::SeqCst);
     }
 
     /// Exponential backoff `(base, cap)` for stream retries.

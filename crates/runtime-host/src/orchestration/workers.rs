@@ -116,6 +116,9 @@ pub struct WorkerPreambleInput<'a> {
     pub kind: Option<WorkerKind>,
 }
 
+/// Retries of one model call after a dropped connection or a provider 5xx.
+const WORKER_STREAM_RETRIES: u32 = 3;
+
 /// Pure builder of the fixed worker contract preamble (DES-ORCH-009): sections
 /// 1–10 and 13 always; section 11 only when `depth < max_depth`; section 12
 /// only when `base_behind` is a real warning (`behind > 0`).
@@ -3223,6 +3226,12 @@ async fn run_worker_inner(
         }),
     };
     actor.session.reset_worker_turn_flags();
+    actor
+        .session
+        .set_stream_retry_attempts(WORKER_STREAM_RETRIES);
+    actor
+        .session
+        .set_stream_retry_backoff(Duration::from_secs(5), Duration::from_secs(20));
     let turn = actor
         .session
         .prompt_with_parent(vec![ContentBlock::Text { text: prompt_text }], None, None)
