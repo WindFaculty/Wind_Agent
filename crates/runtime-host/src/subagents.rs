@@ -262,6 +262,11 @@ impl HostSubagents {
             actor.session.set_max_steps(steps.max(1));
         }
         let _ = actor.session.set_tools(registry);
+        if request.target == AgentTarget::Internal {
+            parent
+                .inherit_call_options_to(&actor.session)
+                .map_err(|error| error.to_string())?;
+        }
         if let Ok(parent_rules) = parent.rules() {
             let mut child_rules = actor.session.rules().unwrap_or_default();
             child_rules.deny_path_globs = parent_rules.deny_path_globs;

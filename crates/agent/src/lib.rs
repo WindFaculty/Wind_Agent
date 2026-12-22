@@ -76,8 +76,9 @@ pub use permission::{
 };
 pub use plan::ProposedPlanRecord;
 pub use session::{
-    CompanyContext, DEFAULT_MAX_STEPS, Item, PreparedSummary, RESUME_NOTE, ReviewEvent,
-    SNAPSHOT_PAGE_LIMIT, Session, SessionError, SessionLoadParams, SessionParams, SnapshotPage,
+    CompanyContext, DEFAULT_MAX_STEPS, Item, ModelCallOptions, PreparedSummary, RESUME_NOTE,
+    ReviewEvent, SNAPSHOT_PAGE_LIMIT, Session, SessionError, SessionLoadParams, SessionParams,
+    SnapshotPage,
 };
 pub use sink::{
     MemorySink, MemoryWorkspaceSink, NoopSink, NoopWorkspaceSink, UpdateSink, WorkspaceSink,

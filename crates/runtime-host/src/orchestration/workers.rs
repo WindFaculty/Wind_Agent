@@ -28,7 +28,8 @@ use windagent_agent::orchestration::{
     OrchAskOutcome, OrchAskParams, OrchDoneParams, OrchNoteParams, OrchWorkerCaller,
     OrchWorkerDoneOutcome, OrchestrationWorkerContext, OrchestrationWorkerService,
 };
-use windagent_agent::{BackgroundOptions, ToolRegistry};
+use windagent_agent::{BackgroundOptions, ModelCallOptions, ToolRegistry};
+use windagent_gateway::ReasoningEffort;
 use windagent_protocol::v3::{
     ChangeSetId, ChangeSource, ContentBlock, ErrorCode, OrchDispatch, OrchDispatchId,
     OrchDispatchState, OrchIsolation, OrchMessage, OrchMessageKind, OrchOutcome, OrchRun,
@@ -3053,6 +3054,22 @@ async fn run_worker_inner(
         .session
         .set_tools(worker_registry(depth, max_depth))
         .map_err(|error| format!("worker tools bind failed: {error}"))?;
+    if let Some(effort) = dispatch.worker.effort.as_deref() {
+        match reasoning_effort_from(effort) {
+            Some(reasoning_effort) => actor.session.set_model_call_options(ModelCallOptions {
+                reasoning_effort: Some(reasoning_effort),
+                ..ModelCallOptions::default()
+            }),
+            None => state.log.log(
+                "worker_effort_ignored",
+                json!({
+                    "level": "warn",
+                    "dispatch_id": dispatch.id.as_str(),
+                    "effort": effort,
+                }),
+            ),
+        }
+    }
     if let Ok(rules) = coordinator.session.rules()
         && let Ok(mut child_rules) = actor.session.rules()
     {
@@ -3668,6 +3685,16 @@ async fn run_worker_inner(
     cleanup.finalized = true;
     finish_worker(state, executor, actor, Some(&session_id)).await;
     Ok(())
+}
+
+/// `effort` của dispatch (low/medium/high) thành giá trị gửi cho model.
+fn reasoning_effort_from(effort: &str) -> Option<ReasoningEffort> {
+    match effort.trim().to_ascii_lowercase().as_str() {
+        "low" => Some(ReasoningEffort::Low),
+        "medium" => Some(ReasoningEffort::Medium),
+        "high" => Some(ReasoningEffort::High),
+        _ => None,
+    }
 }
 
 #[cfg(test)]
@@ -4352,5 +4379,16 @@ mod tests {
             "{text}"
         );
         assert!(!text.contains("orch_start"), "{text}");
+    }
+
+    #[test]
+    fn dispatch_effort_maps_to_reasoning_effort_and_ignores_unknown() {
+        assert_eq!(reasoning_effort_from("low"), Some(ReasoningEffort::Low));
+        assert_eq!(
+            reasoning_effort_from(" Medium "),
+            Some(ReasoningEffort::Medium)
+        );
+        assert_eq!(reasoning_effort_from("high"), Some(ReasoningEffort::High));
+        assert_eq!(reasoning_effort_from("xhigh"), None);
     }
 }

@@ -366,16 +366,31 @@ impl Session {
             let is_last_step = max_steps > 0 && step >= max_steps;
             let tokens = self.estimated_tokens()?;
             let thresholds = self.thresholds();
-            if tokens >= thresholds.prepare && tokens < thresholds.compact {
+            // FW1: phiên có ngân sách so cả system + tool specs với ngưỡng,
+            // để request đầu của phiên mới/tải lại không vượt ngưỡng cứng.
+            let budgeted = self.is_budgeted();
+            let pressure = if budgeted {
+                let snapshot = self.prompt_snapshot_for_turn(turn_id, &self.items()?)?;
+                self.record_request_overhead(
+                    snapshot.compose().len() as u64
+                        + context::tool_specs_bytes(&self.tool_specs()?),
+                );
+                self.estimated_request_tokens()?
+            } else {
+                tokens
+            };
+            if pressure >= thresholds.prepare && pressure < thresholds.compact {
                 self.spawn_prepare(gateway.clone(), cancel.child_token());
             }
-            if tokens >= thresholds.compact && !(autonomous && post_batch_compact_tried) {
+            if pressure >= thresholds.compact && !(autonomous && post_batch_compact_tried) {
                 // A failed compaction must not kill the turn: note it and
                 // continue uncompacted (the next step retries compaction).
                 // Autonomous đã thử ngay sau đợt tool thì bỏ qua lượt lặp ở
                 // đây (P4.3) — cờ được tiêu thụ ngay bên dưới.
                 match self
-                    .compact_if_needed(gateway.clone(), turn_id, false, cancel.child_token())
+                    // `compact_if_needed` không ép sẽ so theo ước lượng thuần
+                    // item, thấp hơn `pressure` khi provider chưa báo usage.
+                    .compact_if_needed(gateway.clone(), turn_id, budgeted, cancel.child_token())
                     .await
                 {
                     Ok(_) => {}
@@ -574,9 +589,9 @@ impl Session {
                 } else {
                     ToolChoice::Auto
                 },
-                max_output_tokens: None,
+                max_output_tokens: self.request_max_output_tokens(),
                 temperature: self.temperature(),
-                reasoning_effort: None,
+                reasoning_effort: self.model_call_options().reasoning_effort,
                 stop: Vec::new(),
                 background: self.is_background(),
                 spend_scope: self.spend_scope(),

@@ -25,6 +25,28 @@ const COMPACT_RESERVE: u64 = 6_000;
 const COMPACT_RESERVE_SMALL_WINDOW: u64 = 16_000;
 const SMALL_WINDOW_MAX: u64 = 131_072;
 const COMPACT_GAP: u64 = 50_000;
+/// Dự phòng cho sai số ước lượng khi phiên khai báo ngân sách đầu ra.
+pub const OUTPUT_SAFETY_TOKENS: u64 = 4_096;
+/// Cửa sổ nhỏ hơn mức này thì không trừ đầu ra khỏi ngưỡng (không còn chỗ
+/// chia cho cả đầu vào lẫn đầu ra).
+pub const MIN_OUTPUT_BUDGET_WINDOW: u64 = 8_192;
+
+/// Số token đầu ra được giữ chỗ trong cửa sổ: kẹp theo trần của model trong
+/// catalog, và không quá nửa phần cửa sổ còn lại sau dự phòng để đầu vào
+/// luôn còn chỗ. `None` khi cửa sổ quá nhỏ.
+#[must_use]
+pub fn output_reserve(requested: u64, catalog_max: Option<u64>, window: u64) -> Option<u64> {
+    if window < MIN_OUTPUT_BUDGET_WINDOW {
+        return None;
+    }
+    let room = (window - OUTPUT_SAFETY_TOKENS) / 2;
+    Some(
+        requested
+            .min(catalog_max.unwrap_or(u64::MAX))
+            .min(room)
+            .max(1),
+    )
+}
 
 fn compact_reserve(window: u64) -> u64 {
     if window <= SMALL_WINDOW_MAX {
@@ -56,6 +78,34 @@ pub const AUTONOMOUS_SYSTEM_BUDGET_BYTES: u64 = 65_536;
 const AUTONOMOUS_SCALED_BELOW_WINDOW: u64 = 200_000;
 
 impl Thresholds {
+    /// Ngưỡng khi phiên giữ chỗ `output` token cho đầu ra: cứng = cửa sổ −
+    /// đầu ra − dự phòng; nén ở 85% và che ở 60% ngưỡng cứng. Giá trị tường
+    /// minh thắng mặc định nhưng vẫn bị kẹp dưới ngưỡng cứng.
+    #[must_use]
+    pub fn for_output(
+        window: u64,
+        output: u64,
+        prepare: Option<u64>,
+        compact: Option<u64>,
+        hard: Option<u64>,
+    ) -> Self {
+        let max_hard = window
+            .saturating_sub(output)
+            .saturating_sub(OUTPUT_SAFETY_TOKENS);
+        let hard = hard.unwrap_or(max_hard).min(max_hard);
+        let compact = compact
+            .unwrap_or_else(|| MAX_COMPACT_TOKENS.min(hard.saturating_mul(85) / 100))
+            .min(hard);
+        let prepare = prepare
+            .unwrap_or_else(|| MAX_PREPARE_TOKENS.min(hard.saturating_mul(60) / 100))
+            .min(compact.saturating_sub(1));
+        Self {
+            prepare,
+            compact,
+            hard,
+        }
+    }
+
     #[must_use]
     pub fn for_window(window: u64) -> Self {
         let compact = MAX_COMPACT_TOKENS.min(window.saturating_sub(compact_reserve(window)));
@@ -79,6 +129,9 @@ impl Thresholds {
         let Some(policy) = policy else {
             return Self::for_window(window);
         };
+        if let Some(output) = policy.output_reserve {
+            return Self::for_output(window, output, policy.prepare, policy.compact, policy.hard);
+        }
         let max_hard = window.saturating_sub(compact_reserve(window));
         let (mut prepare, mut compact, mut hard) = match policy.profile {
             ContextProfile::Autonomous => {
@@ -204,6 +257,21 @@ pub struct ContextPolicy {
     /// CT5: số bước liên tiếp không tiến triển trước khi nhắc (0/1 kẹp về 2).
     /// Chỉ có tác dụng khi `no_progress_detector` bật.
     pub no_progress_steps: u64,
+    /// Token đầu ra được giữ chỗ (đã kẹp qua [`output_reserve`]); `None` giữ
+    /// công thức ngưỡng cũ.
+    pub output_reserve: Option<u64>,
+    /// Ước lượng 2,89 byte/token (số đo CT0.3) thay vì 3,5.
+    pub dense_estimate: bool,
+}
+
+/// Ngân sách lời gọi model của phiên, dùng khi resolve [`ContextPolicy`].
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct CallBudget {
+    /// Đã kẹp qua [`output_reserve`].
+    pub output_reserve: Option<u64>,
+    /// Phiên đặt trần đầu ra hoặc trần cửa sổ: ước lượng dày và bật các cờ
+    /// CT2/CT5.
+    pub budgeted: bool,
 }
 
 impl Default for ContextPolicy {
@@ -235,6 +303,8 @@ impl Default for ContextPolicy {
             summary_tail_only: false,
             no_progress_detector: false,
             no_progress_steps: DEFAULT_NO_PROGRESS_STEPS,
+            output_reserve: None,
+            dense_estimate: false,
         }
     }
 }
@@ -478,6 +548,8 @@ impl ContextPolicy {
             summary_tail_only: false,
             no_progress_detector: false,
             no_progress_steps: DEFAULT_NO_PROGRESS_STEPS,
+            output_reserve: None,
+            dense_estimate: false,
         };
         let thresholds = Thresholds::for_policy(window, Some(&policy));
         policy.prepare = Some(thresholds.prepare);
@@ -508,8 +580,43 @@ impl ContextPolicy {
         window: u64,
         get: impl Fn(&str) -> Option<String>,
     ) -> Self {
+        Self::from_settings_with_budget(settings, mode, window, CallBudget::default(), get)
+    }
+
+    /// Như [`Self::from_settings_with_env_get`] kèm ngân sách lời gọi của
+    /// phiên. Cờ do trần cửa sổ bật được áp trước env nên env vẫn thắng.
+    #[must_use]
+    pub fn from_settings_with_budget(
+        settings: Option<&ContextSettings>,
+        mode: SessionMode,
+        window: u64,
+        budget: CallBudget,
+        get: impl Fn(&str) -> Option<String>,
+    ) -> Self {
         let effective = overlay_context_env(settings, |name| get(name));
         let mut policy = Self::from_settings(Some(&effective), mode, window);
+        if let Some(output) = budget.output_reserve {
+            // Tính lại từ giá trị tường minh: `from_settings` đã điền ngưỡng
+            // theo công thức cũ nên không phân biệt được mặc định.
+            let thresholds = Thresholds::for_output(
+                window,
+                output,
+                effective.prepare.map(SafeU64::get),
+                effective.compact.map(SafeU64::get),
+                effective.hard.map(SafeU64::get),
+            );
+            policy.output_reserve = Some(output);
+            policy.prepare = Some(thresholds.prepare);
+            policy.compact = Some(thresholds.compact);
+            policy.hard = Some(thresholds.hard);
+        }
+        if budget.budgeted {
+            policy.dense_estimate = true;
+            policy.collapse_write_arguments = true;
+            policy.dedupe_unchanged_reads = true;
+            policy.summary_tail_only = true;
+            policy.no_progress_detector = true;
+        }
         overlay_policy_env(&mut policy, get);
         policy
     }
@@ -586,6 +693,16 @@ pub fn estimate_tokens(bytes: u64) -> u64 {
     bytes.saturating_mul(2).saturating_add(6) / 7
 }
 
+/// [`estimate_tokens`], hoặc `ceil(utf8_bytes / 2.89)` khi `dense`.
+#[must_use]
+pub fn estimate_tokens_with(bytes: u64, dense: bool) -> u64 {
+    if dense {
+        bytes.saturating_mul(100).saturating_add(288) / 289
+    } else {
+        estimate_tokens(bytes)
+    }
+}
+
 /// Provider token accounting: the last call's `input_tokens` plus an estimate of
 /// items added since that call.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -622,8 +739,14 @@ impl TokenState {
 
     #[must_use]
     pub fn tokens(&self) -> u64 {
+        self.tokens_with(false)
+    }
+
+    /// Như [`Self::tokens`] với hệ số ước lượng chọn được.
+    #[must_use]
+    pub fn tokens_with(&self, dense: bool) -> u64 {
         self.last_input
-            .saturating_add(estimate_tokens(self.bytes_since))
+            .saturating_add(estimate_tokens_with(self.bytes_since, dense))
     }
 
     /// Ước lượng kích thước request kế tiếp: `tokens()` khi ước lượng đã gồm
@@ -631,11 +754,17 @@ impl TokenState {
     /// khi chưa (item-only sau tải lại) — tránh cộng trùng hai lần.
     #[must_use]
     pub fn tokens_with_overhead(&self, overhead_bytes: u64) -> u64 {
+        self.tokens_with_overhead_and(overhead_bytes, false)
+    }
+
+    /// Như [`Self::tokens_with_overhead`] với hệ số ước lượng chọn được.
+    #[must_use]
+    pub fn tokens_with_overhead_and(&self, overhead_bytes: u64, dense: bool) -> u64 {
         if self.includes_overhead {
-            self.tokens()
+            self.tokens_with(dense)
         } else {
-            self.tokens()
-                .saturating_add(estimate_tokens(overhead_bytes))
+            self.tokens_with(dense)
+                .saturating_add(estimate_tokens_with(overhead_bytes, dense))
         }
     }
 
@@ -1304,6 +1433,17 @@ pub struct CompactionPlan {
     pub source_items: Vec<(u64, Item)>,
 }
 
+/// [`plan_compaction_with`] với hệ số ước lượng mặc định (3,5 byte/token).
+#[must_use]
+pub fn plan_compaction(
+    items: &[(u64, Item)],
+    estimated_tokens: u64,
+    previous: Option<&CompactionRecord>,
+    tail_cap: u64,
+) -> Option<CompactionPlan> {
+    plan_compaction_with(items, estimated_tokens, previous, tail_cap, false)
+}
+
 /// Chooses the verbatim tail: the larger of the last two turns and the newest
 /// 30% of tokens, capped at `tail_cap` tokens (M4 P1.2; `u64::MAX` = quy tắc
 /// 30% hôm nay, không kẹp — đường interactive).
@@ -1313,11 +1453,12 @@ pub struct CompactionPlan {
 /// tắt lại. `cut` luôn được lùi về ranh giới cặp call/result và không bao
 /// giờ phủ mất user message mới nhất.
 #[must_use]
-pub fn plan_compaction(
+pub fn plan_compaction_with(
     items: &[(u64, Item)],
     estimated_tokens: u64,
     previous: Option<&CompactionRecord>,
     tail_cap: u64,
+    dense: bool,
 ) -> Option<CompactionPlan> {
     let floor_seq = previous.map_or(0, |record| record.covers_until_seq);
     let eligible: Vec<&(u64, Item)> = items
@@ -1344,11 +1485,12 @@ pub fn plan_compaction(
         }
     }
 
-    let target = estimate_tokens(
+    let target = estimate_tokens_with(
         eligible
             .iter()
             .map(|(_, item)| item.context_bytes())
             .sum::<u64>(),
+        dense,
     )
     .max(estimated_tokens);
     let target = target.saturating_mul(30) / 100;
@@ -1358,7 +1500,7 @@ pub fn plan_compaction(
         if accumulated >= target {
             break;
         }
-        accumulated = accumulated.saturating_add(estimate_tokens(item.context_bytes()));
+        accumulated = accumulated.saturating_add(estimate_tokens_with(item.context_bytes(), dense));
         token_cut = seq.saturating_sub(1);
     }
     // token_cut/turn_cut có thể rơi xuống dưới floor khi eligible bắt đầu
@@ -1390,7 +1532,7 @@ pub fn plan_compaction(
             eligible
                 .iter()
                 .filter(|(seq, _)| *seq > cut)
-                .map(|(_, item)| estimate_tokens(item.context_bytes()))
+                .map(|(_, item)| estimate_tokens_with(item.context_bytes(), dense))
                 .sum()
         };
         while tail_tokens(cut) > tail_cap {
@@ -2544,7 +2686,8 @@ pub fn build_messages_projected(
                             .sum::<u64>();
                     state.dropped_seqs.insert(*seq);
                     state.dropped_seqs.extend(pair_results);
-                    current_tokens = current_tokens.saturating_sub(estimate_tokens(pair_bytes));
+                    current_tokens = current_tokens
+                        .saturating_sub(estimate_tokens_with(pair_bytes, policy.dense_estimate));
                 }
             }
         }
@@ -3499,6 +3642,8 @@ mod spec_tests {
             summary_tail_only: false,
             no_progress_detector: false,
             no_progress_steps: DEFAULT_NO_PROGRESS_STEPS,
+            output_reserve: None,
+            dense_estimate: false,
         }
     }
 
