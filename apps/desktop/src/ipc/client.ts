@@ -12,22 +12,34 @@ import type {
   ApprovalsDecideResult,
   ApprovalsListParams,
   ApprovalsListResult,
+  AssistantConfirmReplyParams,
+  AssistantConfirmReplyResult,
   AssistantListSourcesParams,
   AssistantListSourcesResult,
+  AssistantRunTaskParams,
+  AssistantRunTaskResult,
   AssistantSendAudioParams,
   AssistantSendAudioResult,
   AssistantSendTextParams,
   AssistantSendTextResult,
   AssistantSetCaptureParams,
   AssistantSetCaptureResult,
+  AssistantSetConfigParams,
+  AssistantSetConfigResult,
   AssistantSetContextParams,
   AssistantSetContextResult,
+  AssistantSetModeParams,
+  AssistantSetModeResult,
   AssistantStartParams,
   AssistantStartResult,
   AssistantStatusParams,
   AssistantStatusResult,
   AssistantStopParams,
   AssistantStopResult,
+  AssistantStopTaskParams,
+  AssistantStopTaskResult,
+  AssistantTranscribeParams,
+  AssistantTranscribeResult,
   AssistantUpdateNotification,
   BackgroundSetEnabledParams,
   BackgroundSetEnabledResult,
@@ -405,6 +417,7 @@ export interface RateLimitSnapshot {
 
 export interface DiagnosticEvent {
   ts_ms: number;
+  event_id?: string;
   kind: string;
   provider_id: string | null;
   model_id: string | null;
@@ -412,6 +425,7 @@ export interface DiagnosticEvent {
 }
 
 export interface GatewayDiagnostics {
+  uptime_ms?: number;
   policy: GatewayPolicySnapshot;
   counters: GatewayCounters;
   models: ModelBreakerSnapshot[];
@@ -653,6 +667,21 @@ export interface MethodTypes {
   "assistant/set_context": {
     params: AssistantSetContextParams;
     result: AssistantSetContextResult;
+  };
+  "assistant/set_mode": { params: AssistantSetModeParams; result: AssistantSetModeResult };
+  "assistant/run_task": { params: AssistantRunTaskParams; result: AssistantRunTaskResult };
+  "assistant/stop_task": { params: AssistantStopTaskParams; result: AssistantStopTaskResult };
+  "assistant/confirm_reply": {
+    params: AssistantConfirmReplyParams;
+    result: AssistantConfirmReplyResult;
+  };
+  "assistant/transcribe": {
+    params: AssistantTranscribeParams;
+    result: AssistantTranscribeResult;
+  };
+  "assistant/set_config": {
+    params: AssistantSetConfigParams;
+    result: AssistantSetConfigResult;
   };
 }
 

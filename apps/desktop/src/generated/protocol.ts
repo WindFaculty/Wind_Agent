@@ -90,6 +90,26 @@ export type RunState =
  */
 export type AssistantCaptureMode = "off" | "screen" | "window";
 /**
+ * How the assistant may act on the desktop (Freefall-style modes).
+ *
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "AssistantMode".
+ */
+export type AssistantMode = "dry_run" | "background" | "drive" | "guide";
+/**
+ * Planner loop lifecycle.
+ *
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "AssistantPlannerState".
+ */
+export type AssistantPlannerState =
+  "idle" | "planning" | "acting" | "awaiting_confirm" | "done" | "stopped" | "error";
+/**
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "AssistantTaskStatus".
+ */
+export type AssistantTaskStatus = "active" | "queued" | "done" | "stopped";
+/**
  * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
  * via the `definition` "AssistantState".
  */
@@ -155,6 +175,38 @@ export type AssistantUpdate =
   | {
       sources: AssistantSource[];
       type: "grounding_sources";
+    }
+  | {
+      mode: AssistantMode;
+      type: "mode_changed";
+    }
+  | {
+      detail?: string;
+      state: AssistantPlannerState;
+      type: "planner_state";
+    }
+  | {
+      confirm_id: string;
+      line: string;
+      reason: string;
+      risk: SafeU64;
+      type: "confirm_request";
+    }
+  | {
+      approved: boolean;
+      confirm_id: string;
+      type: "confirm_resolved";
+    }
+  | {
+      call_id: string;
+      line: string;
+      status: AssistantToolStatus;
+      summary: string;
+      type: "command_activity";
+    }
+  | {
+      tasks: AssistantTask[];
+      type: "task_list";
     };
 /**
  * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
@@ -410,7 +462,13 @@ export type ClientMethod =
   | "assistant/send_audio"
   | "assistant/send_text"
   | "assistant/set_capture"
-  | "assistant/set_context";
+  | "assistant/set_context"
+  | "assistant/set_mode"
+  | "assistant/run_task"
+  | "assistant/stop_task"
+  | "assistant/confirm_reply"
+  | "assistant/transcribe"
+  | "assistant/set_config";
 /**
  * Nơi một phiên thực thi công cụ chạy lệnh của agent.
  *
@@ -1707,6 +1765,19 @@ export interface ApprovedHook {
 }
 /**
  * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "AssistantConfirmReplyParams".
+ */
+export interface AssistantConfirmReplyParams {
+  approved: boolean;
+  confirm_id: string;
+}
+/**
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "AssistantConfirmReplyResult".
+ */
+export interface AssistantConfirmReplyResult {}
+/**
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
  * via the `definition` "AssistantListSourcesParams".
  */
 export interface AssistantListSourcesParams {}
@@ -1738,6 +1809,31 @@ export interface AssistantWindowSource {
   id: string;
   title: string;
   width: SafeU64;
+}
+/**
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "AssistantRunTaskParams".
+ */
+export interface AssistantRunTaskParams {
+  mode?: AssistantMode;
+  text: string;
+}
+/**
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "AssistantRunTaskResult".
+ */
+export interface AssistantRunTaskResult {
+  task: AssistantTask;
+}
+/**
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "AssistantTask".
+ */
+export interface AssistantTask {
+  id: SafeU64;
+  outcome?: string;
+  status: AssistantTaskStatus;
+  title: string;
 }
 /**
  * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
@@ -1785,6 +1881,24 @@ export interface AssistantSetCaptureResult {
 }
 /**
  * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "AssistantSetConfigParams".
+ */
+export interface AssistantSetConfigParams {
+  decision_model?: string;
+  planner_model?: string;
+  stt_model?: string;
+}
+/**
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "AssistantSetConfigResult".
+ */
+export interface AssistantSetConfigResult {
+  decision_model: string;
+  planner_model: string;
+  stt_model?: string;
+}
+/**
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
  * via the `definition` "AssistantSetContextParams".
  */
 export interface AssistantSetContextParams {
@@ -1796,6 +1910,20 @@ export interface AssistantSetContextParams {
  * via the `definition` "AssistantSetContextResult".
  */
 export interface AssistantSetContextResult {}
+/**
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "AssistantSetModeParams".
+ */
+export interface AssistantSetModeParams {
+  mode: AssistantMode;
+}
+/**
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "AssistantSetModeResult".
+ */
+export interface AssistantSetModeResult {
+  mode: AssistantMode;
+}
 /**
  * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
  * via the `definition` "AssistantSource".
@@ -1839,10 +1967,17 @@ export interface AssistantStatusResult {
   capture_mode: AssistantCaptureMode;
   capture_target_id?: string;
   capture_target_title?: string;
+  decision_model: string;
   error?: string;
   has_gemini_key: boolean;
+  mode: AssistantMode;
   model_id: string;
+  planner_detail?: string;
+  planner_model: string;
+  planner_state: AssistantPlannerState;
   state: AssistantState;
+  stt_model?: string;
+  tasks: AssistantTask[];
   voice_name: string;
 }
 /**
@@ -1856,6 +1991,35 @@ export interface AssistantStopParams {}
  */
 export interface AssistantStopResult {
   state: AssistantState;
+}
+/**
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "AssistantStopTaskParams".
+ */
+export interface AssistantStopTaskParams {}
+/**
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "AssistantStopTaskResult".
+ */
+export interface AssistantStopTaskResult {
+  state: AssistantPlannerState;
+}
+/**
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "AssistantTranscribeParams".
+ */
+export interface AssistantTranscribeParams {
+  /**
+   * Base64-encoded 16-bit signed little-endian mono PCM at 16 kHz.
+   */
+  pcm16k_base64: string;
+}
+/**
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "AssistantTranscribeResult".
+ */
+export interface AssistantTranscribeResult {
+  text: string;
 }
 /**
  * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema

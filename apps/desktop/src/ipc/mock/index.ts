@@ -1437,16 +1437,18 @@ function mockGatewayDiagnostics(state: MockState): GatewayDiagnostics {
     error_class: entry.error_class,
     retry_after_ms: entry.retry_after_ms,
   }));
+  const policy = state.settings.routing?.policy;
   return {
+    uptime_ms: 12_000,
     policy: {
-      max_derived_candidates: 12,
-      all_blocked_wait_ms: 2_000,
-      adaptive_pacing: true,
-      pacing_interval_ms: 50,
-      max_inflight_per_provider: 4,
-      quality_guard: true,
-      auth_quarantine_cooldown_ms: 300_000,
-      quota_quarantine_cooldown_ms: 60_000,
+      max_derived_candidates: Number(policy?.max_derived_candidates ?? 12),
+      all_blocked_wait_ms: Number(policy?.all_blocked_wait_ms ?? 2_000),
+      adaptive_pacing: policy?.adaptive_pacing ?? true,
+      pacing_interval_ms: Number(policy?.pacing_interval_ms ?? 50),
+      max_inflight_per_provider: Number(policy?.max_inflight_per_provider ?? 4),
+      quality_guard: policy?.quality_guard ?? true,
+      auth_quarantine_cooldown_ms: Number(policy?.auth_quarantine_cooldown_s ?? 300) * 1_000,
+      quota_quarantine_cooldown_ms: Number(policy?.quota_quarantine_cooldown_s ?? 60) * 1_000,
     },
     counters: {
       calls_total: state.apiCalls.length,
@@ -1467,6 +1469,7 @@ function mockGatewayDiagnostics(state: MockState): GatewayDiagnostics {
     rate_limits: [],
     recent_events: providers.map((provider) => ({
       ts_ms: now - 5_000,
+      event_id: "gw.quarantine_open",
       kind: "quarantine_open",
       provider_id: provider.provider_id,
       model_id: null,
@@ -3270,6 +3273,12 @@ export function createMockHost(): HostClient {
       voice_name: "Fola",
       capture_mode: "off" as const,
       has_gemini_key: Boolean(state.credentials.gemini),
+      mode: "dry_run" as const,
+      planner_state: "idle" as const,
+      planner_model: "auto",
+      decision_model: "local",
+      stt_model: "gemini-3.1-flash-lite",
+      tasks: [],
     }),
     "assistant/list_sources": () => ({
       screens: [
@@ -3355,6 +3364,67 @@ export function createMockHost(): HostClient {
           : {}),
     }),
     "assistant/set_context": () => ({}),
+    "assistant/set_mode": (params) => {
+      notify(state, {
+        method: "assistant/update",
+        params: { seq: 10, update: { type: "mode_changed", mode: params.mode } },
+      });
+      return { mode: params.mode };
+    },
+    "assistant/set_config": (params) => ({
+      planner_model: params.planner_model ?? "auto",
+      decision_model: params.decision_model ?? "local",
+      stt_model: params.stt_model ?? "gemini-3.1-flash-lite",
+    }),
+    "assistant/run_task": (params) => {
+      const task = {
+        id: 1,
+        title: params.text,
+        status: "active" as const,
+      };
+      notify(state, {
+        method: "assistant/update",
+        params: { seq: 11, update: { type: "task_list", tasks: [task] } },
+      });
+      notify(state, {
+        method: "assistant/update",
+        params: {
+          seq: 12,
+          update: { type: "planner_state", state: "planning", detail: "Đang lập kế hoạch…" },
+        },
+      });
+      notify(state, {
+        method: "assistant/update",
+        params: {
+          seq: 13,
+          update: {
+            type: "output_transcript",
+            text: `Đã xử lý tác vụ: "${params.text}"`,
+            finished: true,
+          },
+        },
+      });
+      notify(state, {
+        method: "assistant/update",
+        params: {
+          seq: 14,
+          update: { type: "planner_state", state: "done", detail: "Hoàn thành." },
+        },
+      });
+      return { task };
+    },
+    "assistant/stop_task": () => {
+      notify(state, {
+        method: "assistant/update",
+        params: {
+          seq: 15,
+          update: { type: "planner_state", state: "stopped", detail: "Đã dừng." },
+        },
+      });
+      return { state: "stopped" as const };
+    },
+    "assistant/confirm_reply": () => ({}),
+    "assistant/transcribe": () => ({ text: "Mở Notepad" }),
 
     "browser/status": () => {
       if (state.browserRuns.size === 0) {

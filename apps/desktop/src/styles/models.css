@@ -2291,3 +2291,95 @@
   font-size: 11.5px;
   line-height: 1.45;
 }
+
+/* ───────── Gateway Diagnostics & Policy ───────── */
+.gateway-diagnostics-panel .panel-header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+}
+.gateway-diagnostics-panel h2 {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0;
+  font-size: 15px;
+}
+.gateway-diag-counters {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(92px, 1fr));
+  gap: 8px;
+  margin: 10px 0;
+}
+.gateway-diag-counters > div {
+  padding: 8px 10px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--panel-alt);
+}
+.gateway-diag-counters dt {
+  font-size: 11px;
+  color: var(--text-muted);
+}
+.gateway-diag-counters dd {
+  margin: 2px 0 0;
+  font-size: 14px;
+  font-weight: 650;
+}
+.gateway-diag-group {
+  margin-top: 10px;
+}
+.gateway-diag-group h3 {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0 0 6px;
+  font-size: 12.5px;
+}
+.gateway-diag-group ul,
+.gateway-diag-events ul {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 6px;
+}
+.gateway-diag-group li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 6px 9px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  font-size: 12px;
+}
+.gateway-diag-events {
+  margin-top: 10px;
+  font-size: 12px;
+}
+.gateway-diag-events summary {
+  cursor: pointer;
+  color: var(--text-muted);
+}
+.gateway-diag-events ul {
+  margin-top: 6px;
+  max-height: 180px;
+  overflow: auto;
+}
+.gateway-policy-section {
+  margin-top: 12px;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--panel-alt);
+}
+.gateway-policy-section summary {
+  cursor: pointer;
+  font-weight: 600;
+  font-size: 13px;
+}
+.gateway-policy-grid {
+  margin-top: 10px;
+}

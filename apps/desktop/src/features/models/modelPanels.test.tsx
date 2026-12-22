@@ -3,6 +3,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { vi } from "../../i18n/vi";
 import { createMockHost } from "../../ipc/mock";
 import { AutoModelPanel } from "./AutoModelPanel";
+import { GatewayDiagnosticsPanel } from "./GatewayDiagnosticsPanel";
 import {
   ModelCatalog,
   filterCatalogModels,
@@ -630,4 +631,23 @@ test("ProviderDashboardPanel renders API call log with detailed error messages a
   expect(geminiMarkup).toContain("provider_rate_limited");
   expect(geminiMarkup).not.toContain("call-mock-err-401");
   expect(geminiMarkup).not.toContain("Lỗi xác thực (401/403)");
+});
+
+test("GatewayDiagnosticsPanel renders counters, quarantined provider clear action and recent events", async () => {
+  const host = createMockHost();
+  const diagnostics = await host.gatewayDiagnostics?.();
+  expect(diagnostics).toBeDefined();
+  const markup = renderToStaticMarkup(
+    <GatewayDiagnosticsPanel initialDiagnostics={diagnostics!} />,
+  );
+  expect(markup).toContain('data-testid="gateway-diagnostics-panel"');
+  expect(markup).toContain('data-testid="gateway-diagnostics-counters"');
+  expect(markup).toContain('data-testid="gateway-quarantine-list"');
+  expect(markup).toContain('data-testid="gateway-clear-quarantine-openai"');
+  expect(markup).toContain("gw.quarantine_open");
+
+  const autoMarkup = renderToStaticMarkup(<AutoModelPanel />);
+  expect(autoMarkup).toContain('data-testid="gateway-policy-section"');
+  expect(autoMarkup).toContain('data-testid="policy-max-derived"');
+  expect(autoMarkup).toContain('data-testid="policy-quality-guard"');
 });

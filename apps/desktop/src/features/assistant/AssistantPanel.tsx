@@ -1,5 +1,7 @@
 import {
+  AlertTriangle,
   AppWindow,
+  Check,
   CheckCircle2,
   Eye,
   EyeOff,
@@ -16,14 +18,16 @@ import {
   Send,
   Settings2,
   Sparkles,
+  Square,
   Trash2,
   Volume2,
   VolumeX,
   Wrench,
+  X,
   XCircle,
 } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
-import type { AssistantCaptureMode } from "../../generated/protocol";
+import type { AssistantCaptureMode, AssistantMode } from "../../generated/protocol";
 import { vi } from "../../i18n/vi";
 import { useAssistantStore } from "../../state/assistantStore";
 import { activeHost } from "../../state/runtime";
@@ -43,6 +47,8 @@ const LIVE_VOICES = [
   { id: "Fenrir", label: "Fenrir (Trầm)" },
   { id: "Charon", label: "Charon (Điềm tĩnh)" },
 ];
+
+const MODES: AssistantMode[] = ["dry_run", "background", "drive", "guide"];
 
 export function AssistantPanel({
   workspaceId,
@@ -72,11 +78,23 @@ export function AssistantPanel({
   const speaking = useAssistantStore((s) => s.speaking);
   const micLevel = useAssistantStore((s) => s.micLevel);
   const messages = useAssistantStore((s) => s.messages);
+  const mode = useAssistantStore((s) => s.mode);
+  const plannerState = useAssistantStore((s) => s.plannerState);
+  const plannerDetail = useAssistantStore((s) => s.plannerDetail);
+  const plannerModel = useAssistantStore((s) => s.plannerModel);
+  const decisionModel = useAssistantStore((s) => s.decisionModel);
+  const tasks = useAssistantStore((s) => s.tasks);
+  const pendingConfirms = useAssistantStore((s) => s.pendingConfirms);
+  const recording = useAssistantStore((s) => s.recording);
+  const transcribing = useAssistantStore((s) => s.transcribing);
 
   const [showSettings, setShowSettings] = useState(false);
   const [showPreview, setShowPreview] = useState(true);
   const [draft, setDraft] = useState("");
   const [promptingKey, setPromptingKey] = useState(false);
+  const [plannerModelDraft, setPlannerModelDraft] = useState(plannerModel);
+  const [decisionModelDraft, setDecisionModelDraft] = useState(decisionModel);
+  const [configSaved, setConfigSaved] = useState(false);
   const feedRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
@@ -102,20 +120,37 @@ export function AssistantPanel({
   }, [workspaceId, sessionId]);
 
   useEffect(() => {
+    setPlannerModelDraft(plannerModel);
+    setDecisionModelDraft(decisionModel);
+  }, [plannerModel, decisionModel]);
+
+  useEffect(() => {
     const el = feedRef.current;
     if (!el) return;
     el.scrollTop = el.scrollHeight;
-  }, [messages]);
+  }, [messages, pendingConfirms]);
 
   const isRunning = state === "connected" || state === "connecting";
+  const plannerActive =
+    plannerState === "planning" ||
+    plannerState === "acting" ||
+    plannerState === "awaiting_confirm";
+  const orbActive = state === "connected" || plannerActive;
+  const orbError = state === "error" || plannerState === "error";
 
   function statusLabel(): string {
+    if (state === "error") return t.status.error;
+    if (plannerState === "planning") return t.planner.status.planning;
+    if (plannerState === "acting") return t.planner.status.acting;
+    if (plannerState === "awaiting_confirm") return t.planner.status.awaitingConfirm;
+    if (plannerState === "done") return t.planner.status.done;
+    if (plannerState === "stopped") return t.planner.status.stopped;
+    if (plannerState === "error") return t.planner.status.error;
     if (state === "connecting") return t.status.connecting;
     if (state === "connected") {
       if (speaking) return t.status.speaking;
       return micEnabled ? t.status.listening : t.status.connectedMuted;
     }
-    if (state === "error") return t.status.error;
     return t.status.idle;
   }
 
@@ -132,25 +167,25 @@ export function AssistantPanel({
     }
   }
 
-  async function chooseCaptureMode(mode: AssistantCaptureMode) {
+  async function chooseCaptureMode(modeToSet: AssistantCaptureMode) {
     const host = activeHost();
     const store = useAssistantStore.getState();
-    if (mode !== "off" && screens.length === 0 && windows.length === 0) {
+    if (modeToSet !== "off" && screens.length === 0 && windows.length === 0) {
       await store.refreshSources(host);
     }
     const latest = useAssistantStore.getState();
     let targetId: string | undefined;
-    if (mode === "screen") {
+    if (modeToSet === "screen") {
       targetId =
         latest.screens.find((s) => s.id === latest.captureTargetId)?.id ??
         latest.screens.find((s) => s.is_primary)?.id ??
         latest.screens[0]?.id;
-    } else if (mode === "window") {
+    } else if (modeToSet === "window") {
       targetId =
         latest.windows.find((w) => w.id === latest.captureTargetId)?.id ??
         latest.windows[0]?.id;
     }
-    await store.setCapture(host, mode, targetId);
+    await store.setCapture(host, modeToSet, targetId);
   }
 
   async function chooseCaptureTarget(targetId: string) {
@@ -184,17 +219,56 @@ export function AssistantPanel({
     setDraft("");
     const host = activeHost();
     const store = useAssistantStore.getState();
-    if (store.state !== "connected") {
-      await store.start(host, {
-        workspaceId,
-        ...(sessionId ? { sessionId } : {}),
-      });
-      if (useAssistantStore.getState().state !== "connected") return;
+    if (store.state === "connected") {
+      await store.sendText(host, trimmed);
+      return;
     }
-    await store.sendText(host, trimmed);
+    await store.runTask(host, trimmed);
   }
 
-  const orbScale = state === "connected" ? 1 + Math.min(0.18, micLevel * 0.2) : 1;
+  async function chooseMode(nextMode: AssistantMode) {
+    const host = activeHost();
+    await useAssistantStore.getState().setMode(host, nextMode);
+  }
+
+  async function stopPlannerTask() {
+    const host = activeHost();
+    await useAssistantStore.getState().stopTask(host);
+  }
+
+  async function answerConfirm(confirmId: string, approved: boolean) {
+    const host = activeHost();
+    await useAssistantStore.getState().confirmReply(host, confirmId, approved);
+  }
+
+  async function applyConfig() {
+    const host = activeHost();
+    await useAssistantStore.getState().setConfig(host, {
+      planner_model: plannerModelDraft.trim(),
+      decision_model: decisionModelDraft.trim(),
+    });
+    setConfigSaved(true);
+  }
+
+  function startPushToTalk() {
+    if (transcribing) return;
+    void useAssistantStore.getState().startPushToTalk();
+  }
+
+  function finishPushToTalk() {
+    try {
+      const host = activeHost();
+      void useAssistantStore.getState().stopPushToTalk(host);
+    } catch {
+      useAssistantStore.getState().cancelPushToTalk();
+    }
+  }
+
+  function cancelPushToTalk() {
+    useAssistantStore.getState().cancelPushToTalk();
+  }
+
+  const orbScale = orbActive ? 1 + Math.min(0.18, micLevel * 0.2) : 1;
 
   return (
     <div className="assistant-pane" data-testid="assistant-panel">
@@ -202,7 +276,7 @@ export function AssistantPanel({
         <div className="assistant-top-row">
           <div className="assistant-brand">
             <div
-              className={`assistant-orb${state === "connected" ? " is-connected" : ""}${speaking ? " is-speaking" : ""}${state === "error" ? " is-error" : ""}`}
+              className={`assistant-orb${orbActive ? " is-connected" : ""}${speaking || recording ? " is-speaking" : ""}${orbError ? " is-error" : ""}`}
               style={{ transform: `scale(${orbScale.toFixed(2)})` }}
               aria-hidden="true"
             >
@@ -210,7 +284,11 @@ export function AssistantPanel({
             </div>
             <div className="assistant-title-block">
               <span className="assistant-title">{t.title}</span>
-              <span className="assistant-subtitle" data-testid="assistant-status-text">
+              <span
+                className="assistant-subtitle"
+                data-testid="assistant-status-text"
+                title={plannerDetail ?? undefined}
+              >
                 <span className={`assistant-status-dot is-${state}`} aria-hidden="true" />
                 <span>{statusLabel()}</span>
               </span>
@@ -241,6 +319,43 @@ export function AssistantPanel({
             </button>
           </div>
         </div>
+
+        <div
+          className="assistant-segment assistant-mode-segment"
+          role="group"
+          aria-label={t.planner.ariaLabel}
+          data-testid="assistant-mode-bar"
+        >
+          {MODES.map((entry) => (
+            <button
+              key={entry}
+              type="button"
+              className={mode === entry ? "is-active" : ""}
+              data-testid={`assistant-mode-${entry}`}
+              aria-pressed={mode === entry}
+              onClick={() => void chooseMode(entry)}
+            >
+              <span>{t.planner.modes[entry]}</span>
+            </button>
+          ))}
+        </div>
+
+        {plannerDetail && (plannerActive || plannerState === "error") ? (
+          <div className="assistant-planner-detail" data-testid="assistant-planner-detail">
+            <span>{plannerDetail}</span>
+            {plannerActive ? (
+              <button
+                type="button"
+                className="ghost small assistant-stop-task-btn"
+                data-testid="assistant-stop-task"
+                onClick={() => void stopPlannerTask()}
+              >
+                <Square size={11} aria-hidden="true" />
+                <span>{t.planner.stopTask}</span>
+              </button>
+            ) : null}
+          </div>
+        ) : null}
 
         {showSettings ? (
           <div className="assistant-settings" data-testid="assistant-settings">
@@ -273,6 +388,41 @@ export function AssistantPanel({
                   </option>
                 ))}
               </select>
+            </div>
+            <div className="assistant-field">
+              <label htmlFor="assistant-planner-model">{t.planner.plannerModelLabel}</label>
+              <input
+                id="assistant-planner-model"
+                data-testid="assistant-planner-model"
+                value={plannerModelDraft}
+                onChange={(e) => {
+                  setPlannerModelDraft(e.target.value);
+                  setConfigSaved(false);
+                }}
+              />
+            </div>
+            <div className="assistant-field">
+              <label htmlFor="assistant-decision-model">{t.planner.decisionModelLabel}</label>
+              <input
+                id="assistant-decision-model"
+                data-testid="assistant-decision-model"
+                value={decisionModelDraft}
+                onChange={(e) => {
+                  setDecisionModelDraft(e.target.value);
+                  setConfigSaved(false);
+                }}
+              />
+            </div>
+            <div className="assistant-settings-actions">
+              <button
+                type="button"
+                className="primary small"
+                data-testid="assistant-apply-config"
+                onClick={() => void applyConfig()}
+              >
+                <span>{t.planner.applyConfig}</span>
+              </button>
+              {configSaved ? <span className="assistant-config-saved">{t.planner.configSaved}</span> : null}
             </div>
           </div>
         ) : null}
@@ -448,7 +598,7 @@ export function AssistantPanel({
                 {previewSourceTitle ?? captureTargetTitle ?? t.sharingFallback}
               </span>
               <span className="assistant-live-pill">
-                {state === "connected" ? t.livePill : t.previewPill}
+                {state === "connected" || plannerActive ? t.livePill : t.previewPill}
               </span>
             </div>
             {previewUrl ? (
@@ -464,6 +614,65 @@ export function AssistantPanel({
           </div>
         ) : null}
       </section>
+
+      {tasks.length > 0 ? (
+        <section className="assistant-tasks" data-testid="assistant-tasks" aria-label={t.planner.tasksTitle}>
+          <div className="assistant-tasks-head">{t.planner.tasksTitle}</div>
+          <ul>
+            {tasks.slice(-6).map((task) => (
+              <li key={task.id} className={`is-${task.status}`} data-testid="assistant-task-item">
+                <span className="assistant-task-id">#{task.id}</span>
+                <span className="assistant-task-title" title={task.outcome ?? task.title}>
+                  {task.title}
+                </span>
+                <span className="assistant-task-status">
+                  {t.planner.taskStatus[task.status]}
+                </span>
+              </li>
+            ))}
+          </ul>
+        </section>
+      ) : null}
+
+      {pendingConfirms.length > 0 ? (
+        <section className="assistant-confirms" data-testid="assistant-confirms">
+          {pendingConfirms.map((confirm) => (
+            <div
+              key={confirm.confirmId}
+              className="assistant-confirm-card"
+              data-testid="assistant-confirm-card"
+            >
+              <div className="assistant-confirm-head">
+                <AlertTriangle size={14} aria-hidden="true" />
+                <strong>{t.planner.confirmTitle}</strong>
+                <span className="assistant-confirm-risk">{t.planner.confirmRisk(confirm.risk)}</span>
+              </div>
+              <code className="assistant-confirm-line">{confirm.line}</code>
+              <p className="assistant-confirm-reason">{confirm.reason}</p>
+              <div className="assistant-confirm-actions">
+                <button
+                  type="button"
+                  className="primary small"
+                  data-testid="assistant-confirm-allow"
+                  onClick={() => void answerConfirm(confirm.confirmId, true)}
+                >
+                  <Check size={12} aria-hidden="true" />
+                  <span>{t.planner.confirmAllow}</span>
+                </button>
+                <button
+                  type="button"
+                  className="ghost small"
+                  data-testid="assistant-confirm-deny"
+                  onClick={() => void answerConfirm(confirm.confirmId, false)}
+                >
+                  <X size={12} aria-hidden="true" />
+                  <span>{t.planner.confirmDeny}</span>
+                </button>
+              </div>
+            </div>
+          ))}
+        </section>
+      ) : null}
 
       <div className="assistant-feed" ref={feedRef} data-testid="assistant-feed">
         {messages.length === 0 ? (
@@ -516,6 +725,7 @@ export function AssistantPanel({
                   key={msg.id}
                   className={`assistant-tool-chip is-${status}`}
                   data-testid="assistant-tool-chip"
+                  title={msg.toolName}
                 >
                   {status === "running" ? (
                     <Loader2 size={12} className="tool-spin" aria-hidden="true" />
@@ -573,11 +783,46 @@ export function AssistantPanel({
           void submitText();
         }}
       >
+        <button
+          type="button"
+          className={`assistant-ptt-btn${recording ? " is-recording" : ""}`}
+          title={recording ? t.planner.pttRecording : t.planner.ptt}
+          aria-label={recording ? t.planner.pttRecording : t.planner.ptt}
+          data-testid="assistant-ptt-btn"
+          disabled={transcribing || isRunning}
+          onPointerDown={(e) => {
+            e.preventDefault();
+            try {
+              e.currentTarget.setPointerCapture(e.pointerId);
+            } catch {
+              // pointer capture is best-effort
+            }
+            startPushToTalk();
+          }}
+          onPointerUp={(e) => {
+            e.preventDefault();
+            finishPushToTalk();
+          }}
+          onPointerCancel={() => cancelPushToTalk()}
+        >
+          {transcribing ? (
+            <Loader2 size={14} className="tool-spin" aria-hidden="true" />
+          ) : (
+            <Mic size={14} aria-hidden="true" />
+          )}
+        </button>
         <textarea
           rows={1}
           value={draft}
-          placeholder={t.inputPlaceholder}
+          placeholder={
+            recording
+              ? t.planner.pttRecording
+              : transcribing
+                ? t.planner.transcribing
+                : t.inputPlaceholder
+          }
           data-testid="assistant-text-input"
+          disabled={recording}
           onChange={(e) => setDraft(e.target.value)}
           onKeyDown={(e) => {
             if (e.key === "Enter" && !e.shiftKey) {
@@ -592,7 +837,7 @@ export function AssistantPanel({
           title={t.sendMessage}
           aria-label={t.sendMessage}
           data-testid="assistant-send-btn"
-          disabled={!draft.trim() || state === "connecting"}
+          disabled={!draft.trim() || state === "connecting" || recording || transcribing}
         >
           <Send size={14} />
         </button>

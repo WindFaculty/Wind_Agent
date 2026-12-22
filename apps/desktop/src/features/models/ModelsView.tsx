@@ -14,6 +14,7 @@ import { ModelCatalog } from "./ModelCatalog";
 import { useHostStore } from "../../state/hostStore";
 import { activeHost } from "../../state/runtime";
 import { AutoModelPanel } from "./AutoModelPanel";
+import { GatewayDiagnosticsPanel } from "./GatewayDiagnosticsPanel";
 import { OllamaPanel } from "./OllamaPanel";
 import { ProviderDashboardPanel } from "./ProviderDashboardPanel";
 import { ProvidersPanel } from "./ProvidersPanel";
@@ -134,6 +135,7 @@ export function ModelsView({ page }: { page: "models" | "providers" }) {
               loading={loading}
               onReload={load}
             />
+            <GatewayDiagnosticsPanel />
           </div>
           <ProviderDashboardPanel
             providers={providers}

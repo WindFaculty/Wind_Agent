@@ -31,6 +31,16 @@ beforeEach(() => {
     speaking: false,
     micLevel: 0,
     messages: [],
+    mode: "dry_run",
+    plannerState: "idle",
+    plannerDetail: null,
+    plannerModel: "auto",
+    decisionModel: "local",
+    sttModel: null,
+    tasks: [],
+    pendingConfirms: [],
+    recording: false,
+    transcribing: false,
   });
 });
 
@@ -158,4 +168,102 @@ test("uiStore defaults right pane to Virtual Assistant and switches to inspector
 
   useUiStore.getState().setInfoMode("assistant");
   expect(useUiStore.getState().infoMode).toBe("assistant");
+});
+
+
+test("planner mode, run task and config work through the mock host", async () => {
+  const host = createMockHost();
+  const unsub = host.subscribe((env) => {
+    if (env.method === "assistant/update") {
+      useAssistantStore.getState().applyUpdate(env.params.update);
+    }
+  });
+  try {
+    await useAssistantStore.getState().hydrate(host);
+    expect(useAssistantStore.getState().mode).toBe("dry_run");
+    expect(useAssistantStore.getState().plannerState).toBe("idle");
+
+    await useAssistantStore.getState().setMode(host, "background");
+    expect(useAssistantStore.getState().mode).toBe("background");
+
+    await useAssistantStore.getState().setConfig(host, {
+      planner_model: "openrouter:anthropic/claude-haiku-5.5",
+      decision_model: "local",
+    });
+    expect(useAssistantStore.getState().plannerModel).toBe(
+      "openrouter:anthropic/claude-haiku-5.5",
+    );
+
+    await useAssistantStore.getState().runTask(host, "Mở Notepad");
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    const state = useAssistantStore.getState();
+    expect(state.tasks).toHaveLength(1);
+    expect(state.tasks[0]).toMatchObject({ id: 1, title: "Mở Notepad", status: "active" });
+    expect(state.plannerState).toBe("done");
+    expect(state.messages.some((m) => m.kind === "user" && m.text === "Mở Notepad")).toBe(true);
+    expect(
+      state.messages.some((m) => m.kind === "assistant" && m.text.includes("Đã xử lý tác vụ")),
+    ).toBe(true);
+  } finally {
+    unsub();
+  }
+});
+
+test("assistantStore tracks confirmations, command activity, tasks and stop", async () => {
+  const store = useAssistantStore.getState();
+  store.applyUpdate({
+    type: "planner_state",
+    state: "awaiting_confirm",
+    detail: "Chờ xác nhận: click 10 20",
+  });
+  store.applyUpdate({
+    type: "confirm_request",
+    confirm_id: "confirm-1",
+    line: "press #3",
+    reason: "Đích 'Delete' có thể không hoàn tác",
+    risk: 4,
+  });
+  expect(useAssistantStore.getState().pendingConfirms).toHaveLength(1);
+  expect(useAssistantStore.getState().pendingConfirms[0]).toMatchObject({
+    confirmId: "confirm-1",
+    line: "press #3",
+    reason: "Đích 'Delete' có thể không hoàn tác",
+  });
+
+  const host = createMockHost();
+  await useAssistantStore.getState().confirmReply(host, "confirm-1", true);
+  expect(useAssistantStore.getState().pendingConfirms).toHaveLength(0);
+
+  store.applyUpdate({
+    type: "command_activity",
+    call_id: "cmd-1-0",
+    line: "scroll 100 100 0 360",
+    status: "running",
+    summary: "Đang thực thi",
+  });
+  store.applyUpdate({
+    type: "command_activity",
+    call_id: "cmd-1-0",
+    line: "scroll 100 100 0 360",
+    status: "completed",
+    summary: "Đã cuộn",
+  });
+  const toolMessages = useAssistantStore
+    .getState()
+    .messages.filter((m) => m.kind === "tool" && m.toolCallId === "cmd-1-0");
+  expect(toolMessages).toHaveLength(1);
+  expect(toolMessages[0]).toMatchObject({ toolStatus: "completed", text: "Đã cuộn" });
+
+  store.applyUpdate({
+    type: "task_list",
+    tasks: [{ id: 1, title: "Mở Notepad", status: "done", outcome: "Xong" }],
+  });
+  expect(useAssistantStore.getState().tasks[0]).toMatchObject({ status: "done" });
+
+  store.applyUpdate({ type: "confirm_request", confirm_id: "confirm-2", line: "click 1 2", reason: "r", risk: 3 });
+  store.applyUpdate({ type: "confirm_resolved", confirm_id: "confirm-2", approved: false });
+  expect(useAssistantStore.getState().pendingConfirms).toHaveLength(0);
+
+  await useAssistantStore.getState().stopTask(host);
+  expect(useAssistantStore.getState().plannerState).toBe("stopped");
 });

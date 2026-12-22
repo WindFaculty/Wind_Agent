@@ -1,0 +1,15 @@
+[package]
+name = "windagent-desktop-control"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[dependencies]
+tokio.workspace = true
+windagent-platform.workspace = true
+
+[target.'cfg(windows)'.dependencies]
+windows = { workspace = true }
+
+[target.'cfg(not(windows))'.dependencies]

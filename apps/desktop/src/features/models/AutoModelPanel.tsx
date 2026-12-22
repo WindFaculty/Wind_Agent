@@ -24,6 +24,7 @@ import {
   serializeRouting,
   validateAutoModelForm,
   type AutoModelForm,
+  type GatewayPolicyForm,
 } from "./autoModel";
 import { ModelChooser } from "./ModelChooser";
 import { ProviderLogo } from "./ProviderLogo";
@@ -166,10 +167,18 @@ export function AutoModelPanel() {
     patch({ tiers: { ...form.tiers, [tier]: list } });
   }
 
+  function patchPolicy(next: Partial<GatewayPolicyForm>): void {
+    patch({ policy: { ...form.policy, ...next }, policyEdited: true });
+  }
+
   async function submit() {
     const validation = validateAutoModelForm(form);
     if (validation !== null) {
-      setError(vi.models.auto.deadlineInvalid);
+      setError(
+        validation === "policyInvalid"
+          ? vi.models.auto.policy.invalid
+          : vi.models.auto.deadlineInvalid,
+      );
       return;
     }
     setError(null);
@@ -254,6 +263,84 @@ export function AutoModelPanel() {
           onChange={(next) => patch({ fallbackChain: next })}
         />
       </div>
+      <details className="gateway-policy-section" data-testid="gateway-policy-section">
+        <summary>{vi.models.auto.policy.title}</summary>
+        <p className="muted">{vi.models.auto.policy.hint}</p>
+        <div className="auto-fields gateway-policy-grid">
+          <label className="deadline-field">
+            <span>{vi.models.auto.policy.authCooldown}</span>
+            <input
+              type="number" min={1}
+              value={form.policy.authQuarantineCooldownS}
+              data-testid="policy-auth-cooldown"
+              onChange={(event) => patchPolicy({ authQuarantineCooldownS: event.target.value })}
+            />
+          </label>
+          <label className="deadline-field">
+            <span>{vi.models.auto.policy.quotaCooldown}</span>
+            <input
+              type="number" min={1}
+              value={form.policy.quotaQuarantineCooldownS}
+              data-testid="policy-quota-cooldown"
+              onChange={(event) => patchPolicy({ quotaQuarantineCooldownS: event.target.value })}
+            />
+          </label>
+          <label className="deadline-field">
+            <span>{vi.models.auto.policy.maxDerived}</span>
+            <input
+              type="number" min={1}
+              value={form.policy.maxDerivedCandidates}
+              data-testid="policy-max-derived"
+              onChange={(event) => patchPolicy({ maxDerivedCandidates: event.target.value })}
+            />
+          </label>
+          <label className="deadline-field">
+            <span>{vi.models.auto.policy.allBlockedWait}</span>
+            <input
+              type="number" min={0}
+              value={form.policy.allBlockedWaitMs}
+              data-testid="policy-all-blocked-wait"
+              onChange={(event) => patchPolicy({ allBlockedWaitMs: event.target.value })}
+            />
+          </label>
+          <label className="deadline-field">
+            <span>{vi.models.auto.policy.pacingInterval}</span>
+            <input
+              type="number" min={0}
+              value={form.policy.pacingIntervalMs}
+              data-testid="policy-pacing-interval"
+              onChange={(event) => patchPolicy({ pacingIntervalMs: event.target.value })}
+            />
+          </label>
+          <label className="deadline-field">
+            <span>{vi.models.auto.policy.maxInflight}</span>
+            <input
+              type="number" min={0}
+              value={form.policy.maxInflightPerProvider}
+              data-testid="policy-max-inflight"
+              onChange={(event) => patchPolicy({ maxInflightPerProvider: event.target.value })}
+            />
+          </label>
+          <label className="auto-toggle">
+            {vi.models.auto.policy.adaptivePacing}
+            <input
+              type="checkbox" role="switch"
+              checked={form.policy.adaptivePacing}
+              data-testid="policy-adaptive-pacing"
+              onChange={(event) => patchPolicy({ adaptivePacing: event.target.checked })}
+            />
+          </label>
+          <label className="auto-toggle">
+            {vi.models.auto.policy.qualityGuard}
+            <input
+              type="checkbox" role="switch"
+              checked={form.policy.qualityGuard}
+              data-testid="policy-quality-guard"
+              onChange={(event) => patchPolicy({ qualityGuard: event.target.checked })}
+            />
+          </label>
+        </div>
+      </details>
       {error && <p className="error-text" role="alert" data-testid="auto-error">{error}</p>}
       <footer className="auto-footer">
         <div className="auto-breaker">

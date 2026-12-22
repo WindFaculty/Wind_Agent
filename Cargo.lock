@@ -5965,6 +5965,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "windagent-desktop-control"
+version = "0.1.0"
+dependencies = [
+ "tokio",
+ "windagent-platform",
+ "windows",
+]
+
+[[package]]
 name = "windagent-gateway"
 version = "0.1.0"
 dependencies = [
@@ -6086,6 +6095,7 @@ dependencies = [
  "uuid",
  "windagent-agent",
  "windagent-browser",
+ "windagent-desktop-control",
  "windagent-gateway",
  "windagent-guest-runtime",
  "windagent-guestd-proto",
