@@ -41,6 +41,11 @@ cargo test -p windagent-runtime-host --test bench_fastworker        # mock model
   never reused across configurations.
 - `--data dev` (default for `agent`) or `test`. Dev sets are named `<set>-dev` and live in
   `data/dev/<set>-dev.jsonl`; `devset.py` builds the LiveCodeBench one from `test5.jsonl`.
+- `ifb_dev.py` builds `ifb-dev`: 40 prompts of our own with 36 IFEvalG constraint types (the ones
+  IFBench does not ask in nearly the same words; the list is in the file). Grading needs the three
+  reviewed checker files in `data/dev/src/IFEvalG/`; they are loaded only when their hashes match,
+  with network and pickle blocked, and `punkt_tab` instead of the pickled tokenizer. Scores on this
+  set are for tuning only and are not IFBench scores.
 - The host only talks to `proxy.py` on loopback, which holds the key, refuses any other model and
   counts every call (`calls`, the number charged against the daily quota). A failed turn whose
   last call was a 429/5xx/lost connection is `infra`; a failed or timed-out turn otherwise is a

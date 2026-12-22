@@ -201,6 +201,59 @@ class IfBench(unittest.TestCase):
         self.assertFalse(ifb.grade(src, case, "")["passed"])
 
 
+class IfBenchDev(unittest.TestCase):
+    """The development set against hand-written answers, through the same grading path as the test set."""
+
+    def setUp(self):
+        home = Path(os.environ.get("FW_HOME", "D:/data/fast-worker"))
+        self.src = home / "ifbench-src"
+        folder = home / "data" / "dev" / "src" / "IFEvalG"
+        if not (self.src.is_dir() and folder.is_dir()):
+            self.skipTest("IFBench source or IFEvalG checkers not present")
+        import ifb
+        import ifb_dev
+        self.ifb, self.ifb_dev = ifb, ifb_dev
+        self.rows = ifb_dev.build(ifb.ifevalg(folder))
+
+    def test_every_prompt_can_be_passed(self):
+        from ifb_dev_answers import PASSING
+        failed = {}
+        for row in self.rows:
+            result = self.ifb.grade(self.src, row, PASSING[row["key"]])
+            if not (result["passed"] and result["strict"]):
+                failed[row["key"]] = [k for k, ok in zip(row["instruction_id_list"], result["strict_list"]) if not ok]
+        self.assertEqual(failed, {})
+
+    def test_every_type_can_fail(self):
+        from ifb_dev_answers import FAILING
+        used = {k for row in self.rows for k in row["instruction_id_list"]}
+        self.assertEqual(used, set(FAILING))
+        wrong = []
+        for kind, answer in FAILING.items():
+            row = next(r for r in self.rows if kind in r["instruction_id_list"])
+            index = row["instruction_id_list"].index(kind)
+            result = self.ifb.grade(self.src, row, answer)
+            if result["loose_list"][index] or result["strict_list"][index]:
+                wrong.append(kind)
+        self.assertEqual(wrong, [])
+
+    def test_set_is_stable_and_apart_from_the_test_set(self):
+        self.assertEqual(len(self.rows), 40)
+        self.assertEqual(self.rows, self.ifb_dev.build(self.ifb.ifevalg(Path("unused"))))
+        self.assertTrue(all(2 <= len(r["instruction_id_list"]) <= 4 for r in self.rows))
+        test = list(self.ifb.load(self.src).values())
+        self.assertFalse({r["prompt"] for r in self.rows} & {r["prompt"] for r in test})
+        self.assertLess(self.ifb_dev.overlap(self.rows, test), 0.1)
+
+    def test_checkers_run_without_network_or_pickle(self):
+        import pickle
+        import socket
+        with self.ifb.guarded():
+            self.assertRaises(RuntimeError, socket.create_connection, ("127.0.0.1", 9))
+            self.assertRaises(RuntimeError, pickle.loads, b"")
+        self.assertEqual(pickle.loads(pickle.dumps(1)), 1)
+
+
 class Upstream(BaseHTTPRequestHandler):
     """Mock provider: the message text selects the reply."""
 
