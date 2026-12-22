@@ -45,7 +45,7 @@ export function MapMode({
   return (
     <div className="cg-map">
       <SlotError slot={map} onRetry={onRetry} />
-      {data?.truncated ? <p className="cg-note">{vi.codegraph.truncated}</p> : null}
+      {data?.truncated ? <p className="cg-note">{vi.codegraph.truncated(data.files.length, data.files_total)}</p> : null}
       {!data ? (
         map.error ? null : <p className="empty-state">{vi.common.loading}</p>
       ) : data.files.length === 0 ? (

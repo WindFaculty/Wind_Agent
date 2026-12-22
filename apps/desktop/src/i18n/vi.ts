@@ -90,7 +90,8 @@ export const vi = {
     actionFailed: (reason: string) => `Thao tác thất bại: ${reason}`,
     retry: "Thử lại",
     emptyMap: "Chưa có file nào trong đồ thị.",
-    truncated: "Đồ thị quá lớn nên đã bị cắt bớt.",
+    truncated: (shown: number, total: number) =>
+      `Đồ thị quá lớn nên đã bị cắt bớt: hiện ${shown}/${total} file. Dùng ô tìm kiếm để mở file chưa hiện.`,
     layingOut: "Đang dàn bố cục…",
     canvasLabel: "Đồ thị mã. Phím mũi tên chọn file, Page Up và Page Down chọn khung thư mục, Enter mở file, Esc bỏ chọn, + và − phóng to thu nhỏ, 0 xem toàn bộ.",
     canvasHint: "Kéo để di chuyển · cuộn để phóng · nét liền: gọi chắc chắn · nét đứt: đoán theo tên",

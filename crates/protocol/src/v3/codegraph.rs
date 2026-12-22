@@ -221,6 +221,8 @@ dto!(CodegraphMapResult {
     pub files: Vec<GraphFile>,
     pub links: Vec<GraphFileLink>,
     pub truncated: bool,
+    /// Files matching the filter; more than `files` when truncated.
+    pub files_total: SafeU64,
 });
 
 dto!(CodegraphSearchParams {

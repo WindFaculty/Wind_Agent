@@ -244,6 +244,56 @@ fn a_type_check_settles_calls_that_names_cannot() {
     assert!(cache, "the result was not saved");
 }
 
+#[test]
+fn manifests_connect_crates_and_editing_one_rebuilds() {
+    // Folder names say nothing about crate names: only the manifests do.
+    let manifest = |depends: &str| {
+        format!("[package]\nname = \"app\"\nversion = \"0.1.0\"\n[dependencies]\n{depends}")
+    };
+    let workspace = WorkspaceFixture::new(&[
+        ("one/Cargo.toml", &manifest("")),
+        (
+            "one/src/lib.rs",
+            "pub fn handle() {\n    stock::save();\n}\n",
+        ),
+        (
+            "two/Cargo.toml",
+            "[package]\nname = \"stock\"\nversion = \"0.1.0\"\n",
+        ),
+        ("two/src/lib.rs", "pub fn save() {}\n"),
+    ]);
+    let profile = ProfileFixture::new();
+    let mut host = start(&profile);
+    let id = host.open_workspace(workspace.path());
+    wait_ready(&mut host, &id);
+    // `(target, status)` of the calls out of `handle`.
+    let callees = |host: &mut HostProcess| {
+        let params =
+            json!({ "workspace_id": id, "target": "one/src/lib.rs#handle", "direction": "out" });
+        result(host, "codegraph/neighbors", params)["edges"]
+            .as_array()
+            .expect("edges")
+            .iter()
+            .map(|edge| {
+                let target = edge["to"]["symbol_id"].as_str().unwrap_or_default();
+                let status = edge["status"].as_str().unwrap_or_default();
+                (target.to_string(), status.to_string())
+            })
+            .collect::<Vec<_>>()
+    };
+    let save = |status: &str| vec![("two/src/lib.rs#save".to_string(), status.to_string())];
+    // Without the dependency the name is only a guess.
+    assert_eq!(callees(&mut host), save("ambiguous"));
+
+    workspace.write(
+        "one/Cargo.toml",
+        &manifest("stock = { path = \"../two\" }\n"),
+    );
+    wait_changed(&mut host, "one/Cargo.toml");
+
+    assert_eq!(callees(&mut host), save("resolved"));
+}
+
 fn percentiles(mut times: Vec<Duration>) -> String {
     times.sort();
     let at = |percent: usize| times[(times.len() - 1) * percent / 100];
@@ -357,4 +407,123 @@ fn measure_the_host_on_a_real_repository() {
         status["semantic"], status["semantic_files"], status["languages"]
     );
     println!("memory after type check: {}", host_memory_mib(&profile));
+}
+
+/// Private memory of the host of this profile, in MiB, now and at its peak.
+fn memory_of(pid: &str) -> (u64, u64) {
+    let script = format!(
+        "$p = Get-Process -Id {pid}; '{{0}} {{1}}' -f [int]($p.PrivateMemorySize64/1MB), \
+         [int]($p.PeakPagedMemorySize64/1MB)"
+    );
+    let text = run(
+        "powershell",
+        &["-NoProfile", "-Command", &script],
+        Path::new("."),
+    );
+    let mut numbers = text.split_whitespace().filter_map(|n| n.parse().ok());
+    (numbers.next().unwrap_or(0), numbers.next().unwrap_or(0))
+}
+
+fn host_pid(profile: &ProfileFixture) -> String {
+    let marker = profile.root().file_name().expect("name").to_string_lossy();
+    let script = format!(
+        "(Get-CimInstance Win32_Process -Filter \"Name='windagent-runtime-host.exe'\" | \
+         Where-Object {{ $_.CommandLine -like '*{marker}*' }}).ProcessId"
+    );
+    run(
+        "powershell",
+        &["-NoProfile", "-Command", &script],
+        profile.root(),
+    )
+    .trim()
+    .to_string()
+}
+
+/// Sizes and latencies on any checkout, without writing to it:
+/// `WINDAGENT_CG_READONLY=<repo> cargo test --release -p windagent-runtime-host
+/// --test codegraph_rpc measure_a_repository -- --ignored --nocapture`
+#[test]
+#[ignore = "needs WINDAGENT_CG_READONLY"]
+fn measure_a_repository_without_writing_to_it() {
+    const GIVE_UP_MIB: u64 = 6_000;
+    let repository = std::env::var("WINDAGENT_CG_READONLY").expect("WINDAGENT_CG_READONLY");
+    let profile = ProfileFixture::new();
+    let mut host = start(&profile);
+    let id = host.open_workspace(Path::new(&repository));
+    let pid = host_pid(&profile);
+    let params = json!({ "workspace_id": id });
+
+    let started = Instant::now();
+    let status = loop {
+        let status = result(&mut host, "codegraph/status", params.clone());
+        if status["state"] != "indexing" {
+            break status;
+        }
+        let (now, peak) = memory_of(&pid);
+        assert!(now < GIVE_UP_MIB, "gave up at {now} MiB (peak {peak})");
+        assert!(started.elapsed() < Duration::from_secs(600), "too slow");
+        std::thread::sleep(Duration::from_millis(250));
+    };
+    let (now, peak) = memory_of(&pid);
+    println!(
+        "first scan: {:?}, state {}",
+        started.elapsed(),
+        status["state"]
+    );
+    println!("memory: {now} MiB private, peak {peak}");
+    println!(
+        "edges {}, skipped {}, message {}, build {} ms",
+        status["edges"], status["skipped_total"], status["message"], status["last_index_ms"]
+    );
+    println!("languages: {}", status["languages"]);
+
+    let response = host.request("codegraph/map", params.clone());
+    let map = &response["result"];
+    println!(
+        "map: {} bytes, {} of {} files, {} links, truncated {}, error {}",
+        map.to_string().len(),
+        map["files"].as_array().map_or(0, Vec::len),
+        map["files_total"],
+        map["links"].as_array().map_or(0, Vec::len),
+        map["truncated"],
+        response["error"]["data"]["code"]
+    );
+    let target = map["files"][0]["path"]
+        .as_str()
+        .map(str::to_string)
+        .unwrap_or_else(|| {
+            let hits = result(
+                &mut host,
+                "codegraph/search",
+                json!({ "workspace_id": id, "query": "config" }),
+            );
+            hits["hits"][0]["node"]["file"]
+                .as_str()
+                .unwrap_or_default()
+                .to_string()
+        });
+    let queries = [
+        ("map", params.clone()),
+        ("search", json!({ "workspace_id": id, "query": "config" })),
+        ("inspect", json!({ "workspace_id": id, "target": target })),
+        (
+            "neighbors",
+            json!({ "workspace_id": id, "target": target, "direction": "both", "depth": 2 }),
+        ),
+        ("impact", json!({ "workspace_id": id })),
+    ];
+    for (name, params) in queries {
+        let mut times = Vec::new();
+        let mut bytes = 0;
+        for _ in 0..12 {
+            let started = Instant::now();
+            let response = host.request(&format!("codegraph/{name}"), params.clone());
+            times.push(started.elapsed());
+            bytes = bytes.max(response.to_string().len());
+            std::thread::sleep(Duration::from_millis(1100));
+        }
+        println!("{name}: {}, largest {bytes} bytes", percentiles(times));
+    }
+    let (now, peak) = memory_of(&pid);
+    println!("memory after queries: {now} MiB private, peak {peak}");
 }

@@ -95,6 +95,7 @@ test("a single changed file leaves every other card exactly where it was", () =>
 const small: CodegraphMapResult = {
   snapshot: 1,
   truncated: false,
+  files_total: 3,
   files: ["a/one.rs", "a/two.rs", "b/three.rs"].map(
     (path): GraphFile => ({ path, language: "rust", boundary: "backend", lines: 1, symbols: 1, partial: false }),
   ),
@@ -415,7 +416,7 @@ test("benchmark: layout and paint of 1,000 files and 5,000 links", () => {
     resolved: 1,
     ambiguous: 0,
   }));
-  const data = { snapshot: 1, files, links, truncated: false };
+  const data = { snapshot: 1, files, links, truncated: false, files_total: files.length };
   let started = performance.now();
   const layout = layoutGraph(files);
   const layoutMs = performance.now() - started;

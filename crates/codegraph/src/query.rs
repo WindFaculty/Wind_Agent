@@ -337,70 +337,142 @@ pub fn map(
         })
         .collect();
 
+    Ok(fit_map(snapshot, files, links))
+}
+
+/// Serialized size of one array element, with its comma.
+fn element_bytes<T: serde::Serialize>(value: &T) -> usize {
+    serde_json::to_vec(value).map_or(MAP_JSON_LIMIT, |bytes| bytes.len() + 1)
+}
+
+/// The whole map when it fits [`MAP_JSON_LIMIT`]. Otherwise every folder keeps
+/// its busiest file, then files are taken by number of edges and the heaviest
+/// links between the kept ones fill what is left.
+fn fit_map(
+    snapshot: SafeU64,
+    files: Vec<GraphFile>,
+    links: Vec<GraphFileLink>,
+) -> CodegraphMapResult {
+    let files_total = s64(files.len() as u64);
     let mut result = CodegraphMapResult {
         snapshot,
-        files,
-        links,
-        truncated: false,
+        files: Vec::new(),
+        links: Vec::new(),
+        truncated: true,
+        files_total,
     };
-    if serde_json::to_vec(&result)
-        .map(|bytes| bytes.len() > MAP_JSON_LIMIT)
-        .unwrap_or(false)
-    {
-        let mut by_weight: Vec<usize> = (0..result.links.len()).collect();
-        by_weight.sort_by_key(|&i| {
-            let link = &result.links[i];
-            (
-                link.resolved.get() + link.ambiguous.get(),
-                link.from.get(),
-                link.to.get(),
-                link.kind,
-            )
-        });
-        // Drop the lightest links until the frame fits; keep original order.
-        let mut low = 1usize;
-        let mut high = by_weight.len();
-        let mut best = high;
-        while low <= high {
-            let mid = (low + high) / 2;
-            let dropped: HashSet<usize> = by_weight[..mid].iter().copied().collect();
-            let kept: Vec<GraphFileLink> = result
-                .links
-                .iter()
-                .enumerate()
-                .filter(|(i, _)| !dropped.contains(i))
-                .map(|(_, link)| link.clone())
-                .collect();
-            let probe = CodegraphMapResult {
-                snapshot,
-                files: result.files.clone(),
-                links: kept,
-                truncated: true,
-            };
-            let fits = serde_json::to_vec(&probe)
-                .map(|bytes| bytes.len() <= MAP_JSON_LIMIT)
-                .unwrap_or(false);
-            if fits {
-                best = mid;
-                high = mid.saturating_sub(1);
-            } else {
-                low = mid + 1;
+    let room = MAP_JSON_LIMIT.saturating_sub(element_bytes(&result));
+    let file_bytes: Vec<usize> = files.iter().map(element_bytes).collect();
+    let link_bytes: Vec<usize> = links.iter().map(element_bytes).collect();
+    let all_links: usize = link_bytes.iter().sum();
+    if file_bytes.iter().sum::<usize>() + all_links <= room {
+        result.files = files;
+        result.links = links;
+        result.truncated = false;
+        return result;
+    }
+
+    let weight_of = |link: &GraphFileLink| link.resolved.get() + link.ambiguous.get();
+    let mut weight = vec![0u64; files.len()];
+    for link in &links {
+        for end in [link.from, link.to] {
+            weight[end.get() as usize] += weight_of(link);
+        }
+    }
+    let mut ranked: Vec<usize> = (0..files.len()).collect();
+    ranked.sort_by_key(|&i| (Reverse(weight[i]), i));
+
+    // Links are worth little without their files, and files little without links.
+    let file_room = (room * 6 / 10).max(room.saturating_sub(all_links));
+    let mut kept = vec![false; files.len()];
+    let mut used = 0;
+    for i in folder_representatives(&files, &ranked, &file_bytes, file_room) {
+        kept[i] = true;
+        used += file_bytes[i];
+    }
+    for &i in &ranked {
+        if !kept[i] && used + file_bytes[i] <= file_room {
+            kept[i] = true;
+            used += file_bytes[i];
+        }
+    }
+
+    let mut candidates: Vec<usize> = (0..links.len())
+        .filter(|&i| {
+            let link = &links[i];
+            kept[link.from.get() as usize] && kept[link.to.get() as usize]
+        })
+        .collect();
+    candidates.sort_by_key(|&i| (Reverse(weight_of(&links[i])), i));
+    let mut taken = vec![false; links.len()];
+    for i in candidates {
+        // Positions only get smaller, so the size measured before still holds.
+        if used + link_bytes[i] <= room {
+            taken[i] = true;
+            used += link_bytes[i];
+        }
+    }
+    // Room the links did not need goes back to files.
+    for &i in &ranked {
+        if !kept[i] && used + file_bytes[i] <= room {
+            kept[i] = true;
+            used += file_bytes[i];
+        }
+    }
+    let mut position = vec![0u64; files.len()];
+    for (i, file) in files.into_iter().enumerate() {
+        if kept[i] {
+            position[i] = result.files.len() as u64;
+            result.files.push(file);
+        }
+    }
+    result.links = links
+        .into_iter()
+        .zip(taken)
+        .filter(|(_, taken)| *taken)
+        .map(|(mut link, _)| {
+            link.from = s64(position[link.from.get() as usize]);
+            link.to = s64(position[link.to.get() as usize]);
+            link
+        })
+        .collect();
+    result
+}
+
+/// The first file in `ranked` of every folder. When folders alone overflow,
+/// they are merged into their parents until they fit.
+fn folder_representatives(
+    files: &[GraphFile],
+    ranked: &[usize],
+    bytes: &[usize],
+    room: usize,
+) -> Vec<usize> {
+    let folder = |i: usize| {
+        files[i]
+            .path
+            .rsplit_once('/')
+            .map_or("", |(folder, _)| folder)
+    };
+    let deepest = (0..files.len())
+        .map(|i| folder(i).split('/').count())
+        .max()
+        .unwrap_or(0);
+    for depth in (0..=deepest).rev() {
+        let mut seen = HashSet::new();
+        let mut chosen = Vec::new();
+        let mut used = 0;
+        for &i in ranked {
+            let group: Vec<&str> = folder(i).split('/').take(depth).collect();
+            if seen.insert(group) {
+                used += bytes[i];
+                chosen.push(i);
             }
         }
-        let dropped: HashSet<usize> = by_weight[..best.min(by_weight.len())]
-            .iter()
-            .copied()
-            .collect();
-        result.links = result
-            .links
-            .iter()
-            .enumerate()
-            .filter(|(i, _)| !dropped.contains(i))
-            .map(|(_, link)| link.clone())
-            .collect();
-        result.truncated = true;
+        if used <= room {
+            return chosen;
+        }
     }
-    Ok(result)
+    Vec::new()
 }
 
 fn name_words(text: &str) -> Vec<String> {

@@ -8,7 +8,7 @@ mod type_check;
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 
-pub use index::{Change, Pipeline, View, WorkspaceIndex};
+pub use index::{Change, Limits, Pipeline, View, WorkspaceIndex};
 pub use observed::{handler_node, observed};
 use tokio::sync::{Semaphore, mpsc};
 use windagent_protocol::v3::{GraphSemanticState, SafeU64, WorkspaceId, WorkspaceUpdate};
@@ -68,6 +68,7 @@ impl CodegraphService {
             Arc::clone(&actor.workspace),
             cache_dir,
             Pipeline::default(),
+            Limits::default(),
             changes,
         );
         indexes.insert(id, Arc::clone(&index));

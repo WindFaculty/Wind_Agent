@@ -198,7 +198,10 @@ export function createCodegraphMock(emit: (workspaceId: string, update: Workspac
       trace_enabled: tracing,
     }),
     "codegraph/map": ({ include_tests }) => {
-      if (include_tests) return { snapshot, files: graph.files, links: graph.links, truncated: false };
+      if (include_tests) {
+        const { files, links } = graph;
+        return { snapshot, files, links, truncated: false, files_total: files.length };
+      }
       const kept = new Map<number, number>();
       const files = graph.files.filter((file, index) => {
         if (file.boundary === "test") return false;
@@ -210,7 +213,7 @@ export function createCodegraphMock(emit: (workspaceId: string, update: Workspac
         const to = kept.get(link.to);
         return from === undefined || to === undefined ? [] : [{ ...link, from, to }];
       });
-      return { snapshot, files, links, truncated: false };
+      return { snapshot, files, links, truncated: false, files_total: files.length };
     },
     "codegraph/search": ({ query, limit }) => {
       const needle = query.toLowerCase();

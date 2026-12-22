@@ -3081,6 +3081,10 @@ export interface CodegraphMapParams {
  */
 export interface CodegraphMapResult {
   files: GraphFile[];
+  /**
+   * Files matching the filter; more than `files` when truncated.
+   */
+  files_total: number;
   links: GraphFileLink[];
   snapshot: SafeU64;
   truncated: boolean;

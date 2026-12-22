@@ -6,16 +6,18 @@
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use sha2::{Digest, Sha256};
 use tokio::sync::mpsc::{UnboundedReceiver, unbounded_channel};
 use windagent_codegraph::facts::FileFacts;
 use windagent_codegraph::graph::Graph;
+use windagent_codegraph::project::{ManifestFacts, read_manifest};
 use windagent_codegraph::semantic::SemanticIndex;
 use windagent_protocol::v3::{GraphLanguage, GraphState};
-use windagent_runtime_host::codegraph::{Change, Pipeline, View, WorkspaceIndex};
+use windagent_runtime_host::codegraph::{Change, Limits, Pipeline, View, WorkspaceIndex};
 use windagent_store::paths::ProfileRoot;
 use windagent_workspace::{ChangeSetDraft, Edit, Workspace, WorkspaceRegistry, read_text, resolve};
 
@@ -44,14 +46,18 @@ fn extract(path: &str, language: GraphLanguage, text: &str) -> FileFacts {
     }
 }
 
-fn build(files: Vec<Arc<FileFacts>>, _: Option<&SemanticIndex>) -> Graph {
+fn build(files: Vec<Arc<FileFacts>>, _: &[Arc<ManifestFacts>], _: Option<&SemanticIndex>) -> Graph {
     Graph {
         files,
         ..Graph::default()
     }
 }
 
-const STAND_IN: Pipeline = Pipeline { extract, build };
+const STAND_IN: Pipeline = Pipeline {
+    extract,
+    read_manifest,
+    build,
+};
 
 struct Fixture {
     dir: tempfile::TempDir,
@@ -74,7 +80,13 @@ impl Fixture {
     fn open(&self, workspace: &Arc<Workspace>) -> (Arc<WorkspaceIndex>, UnboundedReceiver<Change>) {
         let (changes, published) = unbounded_channel();
         let cache = self.dir.path().join("cache");
-        let index = WorkspaceIndex::open(Arc::clone(workspace), cache, STAND_IN, changes);
+        let index = WorkspaceIndex::open(
+            Arc::clone(workspace),
+            cache,
+            STAND_IN,
+            Limits::default(),
+            changes,
+        );
         (index, published)
     }
 }
@@ -319,6 +331,178 @@ async fn reopening_and_a_second_workspace_stay_accurate() {
     assert_eq!(contents(&ready(&reopened).await), on_disk(first.root()));
 }
 
+fn failing_build(
+    _: Vec<Arc<FileFacts>>,
+    _: &[Arc<ManifestFacts>],
+    _: Option<&SemanticIndex>,
+) -> Graph {
+    panic!("a repository the resolver cannot handle");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_failed_build_stays_visible() {
+    let fixture = Fixture::new();
+    let workspace = fixture.workspace("ws");
+    write(&workspace, "a.rs", "x\n");
+    let (changes, _published) = unbounded_channel();
+    let pipeline = Pipeline {
+        build: failing_build,
+        ..STAND_IN
+    };
+    let cache = fixture.dir.path().join("cache");
+    let limits = Limits::default();
+    let index = WorkspaceIndex::open(Arc::clone(&workspace), cache, pipeline, limits, changes);
+    assert_eq!(index.sync().await.state, GraphState::Failed);
+
+    // Long enough for the next query to look at the files again.
+    tokio::time::sleep(Duration::from_millis(2300)).await;
+
+    assert_eq!(index.sync().await.state, GraphState::Failed);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_repository_over_the_limit_says_what_it_left_out() {
+    let fixture = Fixture::new();
+    let workspace = fixture.workspace("ws");
+    for path in ["a.rs", "b.rs", "deep/c.rs", "deep/er/d.rs"] {
+        write(&workspace, path, "x\n");
+    }
+    let (changes, _published) = unbounded_channel();
+    let limits = Limits {
+        files: 2,
+        bytes: 1024,
+    };
+    let cache = fixture.dir.path().join("cache");
+    let index = WorkspaceIndex::open(Arc::clone(&workspace), cache, STAND_IN, limits, changes);
+
+    let view = ready(&index).await;
+
+    assert_eq!(contents(&view).keys().collect::<Vec<_>>(), ["a.rs", "b.rs"]);
+    assert_eq!(view.skipped_total, 2);
+    let message = view.message.expect("message");
+    assert!(
+        message.contains("2 files are not in the graph"),
+        "{message}"
+    );
+}
+
+static SLOW_BUILDS: AtomicUsize = AtomicUsize::new(0);
+
+fn slow_build(
+    files: Vec<Arc<FileFacts>>,
+    manifests: &[Arc<ManifestFacts>],
+    semantic: Option<&SemanticIndex>,
+) -> Graph {
+    SLOW_BUILDS.fetch_add(1, Ordering::SeqCst);
+    std::thread::sleep(Duration::from_millis(2500));
+    build(files, manifests, semantic)
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn slow_rebuilds_are_spaced_and_do_not_block_queries() {
+    let fixture = Fixture::new();
+    let workspace = fixture.workspace("ws");
+    write(&workspace, "a.rs", "0\n");
+    let (changes, _published) = unbounded_channel();
+    let pipeline = Pipeline {
+        build: slow_build,
+        ..STAND_IN
+    };
+    let cache = fixture.dir.path().join("cache");
+    let limits = Limits::default();
+    let index = WorkspaceIndex::open(Arc::clone(&workspace), cache, pipeline, limits, changes);
+    while index.sync().await.snapshot == 0 {}
+
+    let started = Instant::now();
+    let mut slowest = Duration::ZERO;
+    let mut last = String::new();
+    for n in 1.. {
+        if started.elapsed() > Duration::from_secs(12) {
+            break;
+        }
+        last = format!("{n}\n");
+        write(&workspace, "a.rs", &last);
+        tokio::time::sleep(Duration::from_millis(300)).await;
+        let asked = Instant::now();
+        let view = index.sync().await;
+        slowest = slowest.max(asked.elapsed());
+        assert_eq!(
+            view.state,
+            GraphState::Indexing,
+            "a stale graph must say so"
+        );
+    }
+
+    assert!(
+        slowest < Duration::from_millis(500),
+        "a query took {slowest:?}"
+    );
+    // 2.5 s building and 2.5 s apart: at most three in 12 s, plus the first.
+    let builds = SLOW_BUILDS.load(Ordering::SeqCst);
+    assert!(builds <= 4, "{builds} builds");
+    let deadline = Instant::now() + Duration::from_secs(20);
+    loop {
+        let view = index.view();
+        if view.state == GraphState::Ready && contents(&view)["a.rs"] == digest(last.as_bytes()) {
+            break;
+        }
+        assert!(Instant::now() < deadline, "the last save never arrived");
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+}
+
+static MANIFESTS_SEEN: Mutex<Vec<(String, String)>> = Mutex::new(Vec::new());
+
+fn record_manifests(
+    files: Vec<Arc<FileFacts>>,
+    manifests: &[Arc<ManifestFacts>],
+    semantic: Option<&SemanticIndex>,
+) -> Graph {
+    *MANIFESTS_SEEN.lock().expect("lock") = manifests
+        .iter()
+        .map(|m| (m.path.clone(), m.content_hash.clone()))
+        .collect();
+    build(files, manifests, semantic)
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn manifests_reach_the_resolver_and_their_changes_rebuild() {
+    let fixture = Fixture::new();
+    let workspace = fixture.workspace("ws");
+    write(&workspace, "src/lib.rs", "x\n");
+    let cargo = |name: &str| format!("[package]\nname = \"{name}\"\n");
+    write(&workspace, "Cargo.toml", &cargo("one"));
+    write(&workspace, "web/package.json", "{\"name\": \"web\"}\n");
+    write(
+        &workspace,
+        "node_modules/p/package.json",
+        "{\"name\": \"p\"}\n",
+    );
+    let (changes, mut published) = unbounded_channel();
+    let pipeline = Pipeline {
+        build: record_manifests,
+        ..STAND_IN
+    };
+    let cache = fixture.dir.path().join("cache");
+    let limits = Limits::default();
+    let index = WorkspaceIndex::open(Arc::clone(&workspace), cache, pipeline, limits, changes);
+    let view = ready(&index).await;
+    published.recv().await.expect("first scan");
+    let seen = || MANIFESTS_SEEN.lock().expect("lock").clone();
+    let paths: Vec<String> = seen().into_iter().map(|(path, _)| path).collect();
+    assert_eq!(paths, ["Cargo.toml", "web/package.json"]);
+    assert_eq!(view.graph.files.len(), 1, "a manifest is not a source file");
+
+    write(&workspace, "Cargo.toml", &cargo("two"));
+    let change = tokio::time::timeout(SETTLE, published.recv())
+        .await
+        .expect("rebuilt")
+        .expect("open");
+
+    assert_eq!(change.changed_files, ["Cargo.toml"]);
+    assert_eq!(seen()[0].1, digest(cargo("two").as_bytes()));
+}
+
 /// Costs on a real checkout, read only:
 /// `WINDAGENT_CG_REPO=<path> cargo test --release -p windagent-runtime-host
 /// --test codegraph_index -- --ignored --nocapture`
@@ -402,7 +586,13 @@ async fn real_analysis_matches_a_clean_scan_after_edit_sequences() {
         let (changes, published) = unbounded_channel();
         let cache = fixture.dir.path().join(name);
         let pipeline = Pipeline::default();
-        let index = WorkspaceIndex::open(Arc::clone(&workspace), cache, pipeline, changes);
+        let index = WorkspaceIndex::open(
+            Arc::clone(&workspace),
+            cache,
+            pipeline,
+            Limits::default(),
+            changes,
+        );
         (index, published)
     };
     let (index, _changes) = open("cache");

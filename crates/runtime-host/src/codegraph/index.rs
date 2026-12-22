@@ -4,9 +4,14 @@
 //! it re-reads the files the watcher named and, at intervals, checks the size
 //! and modification time of every known file or lists the workspace again,
 //! because the watcher can lose events without saying so. A new graph is
-//! published when a hash changed.
+//! built when a hash changed, beside the task so that it keeps answering.
+//!
+//! On a large repository everything slows down in proportion to what it costs:
+//! rebuilds are spaced by the time the last one took, reconciliation that is
+//! too slow for a query runs behind it, and files beyond [`Limits`] are left
+//! out and reported.
 
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, RwLock};
@@ -15,40 +20,71 @@ use std::time::{Duration, Instant, SystemTime};
 use sha2::{Digest, Sha256};
 use tokio::sync::broadcast::error::{RecvError, TryRecvError};
 use tokio::sync::{broadcast, mpsc, oneshot};
+use tokio::task::JoinHandle;
 use tokio_util::sync::CancellationToken;
 use windagent_codegraph::extract::language_of;
 use windagent_codegraph::facts::FileFacts;
 use windagent_codegraph::graph::Graph;
+use windagent_codegraph::project::{ManifestFacts, is_manifest};
 use windagent_codegraph::semantic::SemanticIndex;
 use windagent_protocol::v3::{GraphLanguage, GraphSemanticState, GraphSkippedFile, GraphState};
 use windagent_workspace::{Workspace, WorkspaceEvent};
 
 use super::cache::{self, TypeCheck};
 
-const COALESCE: Duration = Duration::from_millis(150);
+/// On top of the watcher's own 200 ms debounce.
+const COALESCE: Duration = Duration::from_millis(50);
 /// How long a query waits for pending changes before taking the old graph.
 const QUERY_WAIT: Duration = Duration::from_secs(2);
 /// How stale a query may find the stamps of known files.
 const STAT_INTERVAL: Duration = Duration::from_secs(2);
 /// How stale a query may find the list of files.
 const WALK_INTERVAL: Duration = Duration::from_secs(10);
+/// Reconciliation slower than this does not delay a query.
+const INLINE_BUDGET: Duration = Duration::from_millis(150);
+/// A slow reconciliation is repeated at most this many times its cost apart.
+const INTERVAL_PER_COST: u32 = 20;
+/// Builds faster than this are not spaced.
+const UNSPACED_BUILD: Duration = Duration::from_secs(1);
 /// Larger files are generated or minified.
 const MAX_FILE_BYTES: u64 = 1_500_000;
 const MAX_SKIPPED_LISTED: usize = 50;
 const EXCLUDED_DIRS: [&str; 3] = ["node_modules", "target", "dist"];
 
-/// The two analysis steps, injectable so the service is testable on its own.
+/// How much of a repository is indexed.
+#[derive(Debug, Clone, Copy)]
+pub struct Limits {
+    pub files: usize,
+    pub bytes: u64,
+}
+
+impl Default for Limits {
+    /// 36,000 files took 1.7 GB of memory and 83 s a build.
+    fn default() -> Self {
+        Self {
+            files: 40_000,
+            bytes: 400 * 1024 * 1024,
+        }
+    }
+}
+
+pub type BuildGraph =
+    fn(Vec<Arc<FileFacts>>, &[Arc<ManifestFacts>], Option<&SemanticIndex>) -> Graph;
+
+/// The analysis steps, injectable so the service is testable on its own.
 #[derive(Debug, Clone, Copy)]
 pub struct Pipeline {
     pub extract: fn(&str, GraphLanguage, &str) -> FileFacts,
-    pub build: fn(Vec<Arc<FileFacts>>, Option<&SemanticIndex>) -> Graph,
+    pub read_manifest: fn(&str, &str) -> Option<ManifestFacts>,
+    pub build: BuildGraph,
 }
 
 impl Default for Pipeline {
     fn default() -> Self {
         Self {
             extract: windagent_codegraph::extract::extract,
-            build: windagent_codegraph::resolve::build,
+            read_manifest: windagent_codegraph::project::read_manifest,
+            build: windagent_codegraph::resolve::build_project,
         }
     }
 }
@@ -113,6 +149,7 @@ impl WorkspaceIndex {
         workspace: Arc<Workspace>,
         cache_dir: PathBuf,
         pipeline: Pipeline,
+        limits: Limits,
         changes: mpsc::UnboundedSender<Change>,
     ) -> Arc<Self> {
         let view = Arc::new(RwLock::new(View {
@@ -140,11 +177,25 @@ impl WorkspaceIndex {
             semantic: None,
             semantic_state: GraphSemanticState::Idle,
             semantic_message: None,
+            limits,
             forced: HashSet::new(),
             due: None,
             walk_needed: true,
+            deferred: None,
             last_stat: Instant::now(),
             last_walk: Instant::now(),
+            stat_cost: Duration::ZERO,
+            walk_cost: Duration::ZERO,
+            left_out: 0,
+            wanted: 0,
+            published: 0,
+            changed: BTreeSet::new(),
+            changed_at: None,
+            building: None,
+            build_cost: Duration::ZERO,
+            build_failed: false,
+            build_after: tokio::time::Instant::now(),
+            waiting: Vec::new(),
         };
         tokio::spawn(indexer.run(receiver, cancel.clone()));
         // Setting up the watcher walks the whole tree, so the first scan does
@@ -239,14 +290,22 @@ fn read_view(view: &RwLock<View>) -> View {
 }
 
 #[derive(Clone)]
+enum Content {
+    Source(Arc<FileFacts>),
+    /// `None` when it says nothing the resolver can use.
+    Manifest(Option<Arc<ManifestFacts>>),
+    Skipped(&'static str),
+}
+
+#[derive(Clone)]
 struct Entry {
     stamp: (u64, Option<SystemTime>),
     hash: String,
-    content: Result<Arc<FileFacts>, &'static str>,
+    content: Content,
 }
 
 /// How much of the workspace a refresh looks at.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 enum Depth {
     /// Only the files the watcher named.
     Named,
@@ -259,12 +318,27 @@ enum Depth {
 struct Scan {
     files: BTreeMap<String, Entry>,
     changed: Vec<String>,
+    /// Time spent finding out what to read.
+    looked: Duration,
+    /// Files beyond the limits; only a listing knows.
+    left_out: Option<usize>,
+}
+
+struct Build {
+    handle: JoinHandle<Graph>,
+    generation: u64,
+    changed: Vec<String>,
+    skipped: Vec<GraphSkippedFile>,
+    semantic_files: u64,
+    since: Instant,
+    started: Instant,
 }
 
 struct Indexer {
     workspace: Arc<Workspace>,
     cache_dir: PathBuf,
     pipeline: Pipeline,
+    limits: Limits,
     view: Arc<RwLock<View>>,
     changes: mpsc::UnboundedSender<Change>,
     events: broadcast::Receiver<WorkspaceEvent>,
@@ -276,8 +350,25 @@ struct Indexer {
     forced: HashSet<String>,
     due: Option<tokio::time::Instant>,
     walk_needed: bool,
+    /// Reconciliation a query could not wait for.
+    deferred: Option<Depth>,
     last_stat: Instant,
     last_walk: Instant,
+    stat_cost: Duration,
+    walk_cost: Duration,
+    left_out: usize,
+    /// Generation of the facts, and of the graph built from them.
+    wanted: u64,
+    published: u64,
+    changed: BTreeSet<String>,
+    changed_at: Option<Instant>,
+    building: Option<Build>,
+    build_cost: Duration,
+    /// The last build failed, so the graph shown is older than the facts.
+    build_failed: bool,
+    build_after: tokio::time::Instant,
+    /// Queries waiting for a generation.
+    waiting: Vec<(u64, oneshot::Sender<View>)>,
 }
 
 impl Indexer {
@@ -292,7 +383,9 @@ impl Indexer {
             .unwrap_or_default();
         self.refresh(Depth::All).await;
         loop {
+            self.start_build();
             let due = self.due;
+            let spaced = self.building.is_none() && self.wanted > self.published;
             tokio::select! {
                 () = cancel.cancelled() => break,
                 command = commands.recv() => {
@@ -306,22 +399,29 @@ impl Indexer {
                 },
                 () = tokio::time::sleep_until(due.unwrap_or_else(tokio::time::Instant::now)),
                     if due.is_some() => {
-                        let depth = if self.walk_needed { Depth::All } else { Depth::Named };
+                        let asked = self.deferred.take().unwrap_or(Depth::Named);
+                        let depth = if self.walk_needed { Depth::All } else { asked };
                         self.refresh(depth).await;
                     }
+                () = tokio::time::sleep_until(self.build_after), if spaced => {}
+                graph = async {
+                    match self.building.as_mut() {
+                        Some(build) => (&mut build.handle).await,
+                        None => std::future::pending().await,
+                    }
+                } => self.finish_build(graph.ok()),
             }
         }
     }
 
     async fn handle(&mut self, first: Command, commands: &mut mpsc::UnboundedReceiver<Command>) {
-        let mut waiting = Vec::new();
+        let mut syncing = Vec::new();
         let mut hashing = Vec::new();
-        let mut rebuild = false;
         let mut next = Some(first);
         while let Some(command) = next {
             match command {
                 Command::Watching => self.rescan(),
-                Command::Sync(reply) => waiting.push(reply),
+                Command::Sync(reply) => syncing.push(reply),
                 Command::Hashes(reply) => hashing.push(reply),
                 Command::Semantic {
                     state,
@@ -332,16 +432,16 @@ impl Indexer {
                     self.semantic_message = message;
                     if let Some(check) = check {
                         self.semantic = Some(Arc::from(check));
-                        rebuild = true;
-                    }
-                    if !rebuild {
+                        self.want_build(Instant::now());
+                    } else {
                         self.announce_semantic();
                     }
                 }
             }
             next = commands.try_recv().ok();
         }
-        if !waiting.is_empty() || !hashing.is_empty() {
+        let mut behind = false;
+        if !syncing.is_empty() || !hashing.is_empty() {
             loop {
                 match self.events.try_recv() {
                     Ok(event) => self.note(event),
@@ -349,12 +449,14 @@ impl Indexer {
                     Err(TryRecvError::Empty | TryRecvError::Closed) => break,
                 }
             }
-            let depth = if self.walk_needed
-                || !hashing.is_empty()
-                || self.last_walk.elapsed() >= WALK_INTERVAL
-            {
+            let slow = |cost: Duration| cost > INLINE_BUDGET;
+            let apart = |least: Duration, cost: Duration| least.max(cost * INTERVAL_PER_COST);
+            let walk = self.walk_needed
+                || self.last_walk.elapsed() >= apart(WALK_INTERVAL, self.walk_cost);
+            let stat = self.last_stat.elapsed() >= apart(STAT_INTERVAL, self.stat_cost);
+            let depth = if !hashing.is_empty() || (walk && !slow(self.walk_cost)) {
                 Some(Depth::All)
-            } else if self.last_stat.elapsed() >= STAT_INTERVAL {
+            } else if stat && !slow(self.stat_cost) {
                 Some(Depth::Known)
             } else {
                 (!self.forced.is_empty()).then_some(Depth::Named)
@@ -362,12 +464,35 @@ impl Indexer {
             if let Some(depth) = depth {
                 self.refresh(depth).await;
             }
+            // What was due but too slow runs after the answers.
+            let owed = if walk && slow(self.walk_cost) && depth != Some(Depth::All) {
+                Some(Depth::All)
+            } else if stat && slow(self.stat_cost) && depth < Some(Depth::Known) {
+                Some(Depth::Known)
+            } else {
+                None
+            };
+            if owed.is_some() {
+                behind = true;
+                self.deferred = self.deferred.max(owed);
+                self.due = Some(tokio::time::Instant::now());
+            }
         }
-        if rebuild {
-            self.publish(Vec::new(), Instant::now()).await;
-        }
-        for reply in waiting {
-            let _ = reply.send(read_view(&self.view));
+        self.start_build();
+        for reply in syncing {
+            let target = self.wanted;
+            // Not worth waiting when the last build alone outlasts the wait.
+            if behind || (target > self.published && self.build_cost > QUERY_WAIT) {
+                let mut view = read_view(&self.view);
+                if view.state != GraphState::Failed {
+                    view.state = GraphState::Indexing;
+                }
+                let _ = reply.send(view);
+            } else if target > self.published {
+                self.waiting.push((target, reply));
+            } else {
+                let _ = reply.send(read_view(&self.view));
+            }
         }
         for reply in hashing {
             let hashes = self
@@ -398,7 +523,8 @@ impl Indexer {
         }
         if self.files.contains_key(&path) {
             self.forced.insert(path);
-        } else if language_of(&path).is_some() || path.ends_with(".gitignore") {
+        } else if language_of(&path).is_some() || is_manifest(&path) || path.ends_with(".gitignore")
+        {
             self.walk_needed = true;
         } else {
             // A folder that appeared, vanished or was renamed arrives as its
@@ -423,8 +549,16 @@ impl Indexer {
     }
 
     fn schedule(&mut self) {
-        self.due
-            .get_or_insert_with(|| tokio::time::Instant::now() + COALESCE);
+        if self.due.is_some() {
+            return;
+        }
+        let mut due = tokio::time::Instant::now() + COALESCE;
+        // A listing that is slow is not repeated for every new file.
+        if self.walk_needed && self.walk_cost > INLINE_BUDGET {
+            let next = self.last_walk + self.walk_cost * INTERVAL_PER_COST / 2;
+            due = due.max(tokio::time::Instant::from_std(next));
+        }
+        self.due = Some(due);
     }
 
     async fn refresh(&mut self, depth: Depth) {
@@ -433,27 +567,34 @@ impl Indexer {
         let forced = std::mem::take(&mut self.forced);
         let workspace = Arc::clone(&self.workspace);
         let previous = self.files.clone();
-        let extract = self.pipeline.extract;
+        let (pipeline, limits) = (self.pipeline, self.limits);
         let scanned = tokio::task::spawn_blocking(move || {
-            scan(&workspace, previous, &forced, depth, extract)
+            scan(&workspace, previous, &forced, depth, pipeline, limits)
         })
         .await;
-        let first = read_view(&self.view).snapshot == 0;
         match scanned {
             Ok(Ok(scan)) => {
                 self.files = scan.files;
                 if depth == Depth::All {
                     self.walk_needed = false;
                     self.last_walk = started;
+                    self.walk_cost = scan.looked;
                 }
                 if depth != Depth::Named {
                     self.last_stat = started;
+                    self.stat_cost = scan.looked;
                 }
-                if first {
-                    self.publish(Vec::new(), started).await;
-                } else if !scan.changed.is_empty() {
-                    self.publish(scan.changed, started).await;
-                } else if read_view(&self.view).state != GraphState::Ready {
+                let left_out = scan.left_out.unwrap_or(self.left_out);
+                let cut = std::mem::replace(&mut self.left_out, left_out) != left_out;
+                if self.wanted == 0 || cut || !scan.changed.is_empty() {
+                    if self.wanted > 0 {
+                        self.changed.extend(scan.changed);
+                    }
+                    self.want_build(started);
+                } else if self.wanted == self.published
+                    && !self.build_failed
+                    && read_view(&self.view).state != GraphState::Ready
+                {
                     self.set_state(GraphState::Ready, None);
                 }
             }
@@ -462,13 +603,30 @@ impl Indexer {
         }
     }
 
-    async fn publish(&mut self, changed_files: Vec<String>, started: Instant) {
+    fn want_build(&mut self, since: Instant) {
+        self.wanted += 1;
+        self.changed_at.get_or_insert(since);
+        // A graph that will be late says so at once.
+        if self.build_cost > QUERY_WAIT && read_view(&self.view).state == GraphState::Ready {
+            self.set_state(GraphState::Indexing, None);
+        }
+    }
+
+    fn start_build(&mut self) {
+        if self.building.is_some()
+            || self.wanted <= self.published
+            || tokio::time::Instant::now() < self.build_after
+        {
+            return;
+        }
         let mut facts = Vec::with_capacity(self.files.len());
+        let mut manifests = Vec::new();
         let mut skipped = Vec::new();
         for (path, entry) in &self.files {
             match &entry.content {
-                Ok(file) => facts.push(Arc::clone(file)),
-                Err(reason) => skipped.push(GraphSkippedFile {
+                Content::Source(file) => facts.push(Arc::clone(file)),
+                Content::Manifest(manifest) => manifests.extend(manifest.clone()),
+                Content::Skipped(reason) => skipped.push(GraphSkippedFile {
                     path: path.clone(),
                     reason: (*reason).to_string(),
                 }),
@@ -490,21 +648,58 @@ impl Indexer {
         }
         let build = self.pipeline.build;
         let semantic = self.semantic.clone();
-        let Ok(graph) = tokio::task::spawn_blocking(move || {
+        let handle = tokio::task::spawn_blocking(move || {
             let current = facts
                 .iter()
                 .map(|file| (file.path.as_str(), file.content_hash.as_str()))
                 .collect();
             let usable = semantic.map(|check| check.usable(&current));
-            build(facts, usable.as_ref())
-        })
-        .await
-        else {
-            self.set_state(GraphState::Failed, Some("resolving calls failed".into()));
+            build(facts, &manifests, usable.as_ref())
+        });
+        self.building = Some(Build {
+            handle,
+            generation: self.wanted,
+            changed: std::mem::take(&mut self.changed).into_iter().collect(),
+            skipped,
+            semantic_files,
+            since: self.changed_at.take().unwrap_or_else(Instant::now),
+            started: Instant::now(),
+        });
+    }
+
+    fn finish_build(&mut self, graph: Option<Graph>) {
+        let Some(build) = self.building.take() else {
             return;
         };
-        let skipped_total = skipped.len() as u64;
+        self.build_cost = build.started.elapsed();
+        // Saving without pause then costs at most half the time.
+        let spacing = if self.build_cost > UNSPACED_BUILD {
+            self.build_cost
+        } else {
+            Duration::ZERO
+        };
+        self.build_after = tokio::time::Instant::now() + spacing;
+        self.published = build.generation;
+        self.build_failed = graph.is_none();
+        match graph {
+            Some(graph) => self.publish(graph, build),
+            None => self.set_state(GraphState::Failed, Some("resolving calls failed".into())),
+        }
+        let published = self.published;
+        for (target, reply) in std::mem::take(&mut self.waiting) {
+            if target <= published {
+                let _ = reply.send(read_view(&self.view));
+            } else {
+                self.waiting.push((target, reply));
+            }
+        }
+    }
+
+    fn publish(&mut self, graph: Graph, build: Build) {
+        let mut skipped = build.skipped;
+        let skipped_total = (skipped.len() + self.left_out) as u64;
         skipped.truncate(MAX_SKIPPED_LISTED);
+        let notice = self.notice();
         let change = {
             let mut view = self
                 .view
@@ -512,21 +707,38 @@ impl Indexer {
                 .unwrap_or_else(std::sync::PoisonError::into_inner);
             view.graph = Arc::new(graph);
             view.snapshot += 1;
-            view.state = GraphState::Ready;
+            // More changes may have arrived while this one was built.
+            view.state = if self.wanted > self.published && self.build_cost > QUERY_WAIT {
+                GraphState::Indexing
+            } else {
+                GraphState::Ready
+            };
             view.semantic = self.semantic_state;
-            view.semantic_files = semantic_files;
+            view.semantic_files = build.semantic_files;
             view.skipped = Arc::new(skipped);
             view.skipped_total = skipped_total;
-            view.last_index_ms = u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX);
-            view.message.clone_from(&self.semantic_message);
+            view.last_index_ms =
+                u64::try_from(build.since.elapsed().as_millis()).unwrap_or(u64::MAX);
+            view.message = notice;
             Change {
                 snapshot: view.snapshot,
                 state: view.state,
                 semantic: view.semantic,
-                changed_files,
+                changed_files: build.changed,
             }
         };
         let _ = self.changes.send(change);
+    }
+
+    /// What a status should say when nothing has failed.
+    fn notice(&self) -> Option<String> {
+        if self.left_out > 0 {
+            return Some(format!(
+                "the repository is too large: {} files are not in the graph",
+                self.left_out
+            ));
+        }
+        self.semantic_message.clone()
     }
 
     /// `(files still covered, Rust files no longer covered, Rust files)`.
@@ -548,14 +760,14 @@ impl Indexer {
         (covered, rust - covered, rust)
     }
 
-    fn set_state(&self, state: GraphState, message: Option<String>) {
+    fn set_state(&mut self, state: GraphState, message: Option<String>) {
         let change = {
             let mut view = self
                 .view
                 .write()
                 .unwrap_or_else(std::sync::PoisonError::into_inner);
             view.state = state;
-            view.message = message.or_else(|| self.semantic_message.clone());
+            view.message = message.or_else(|| self.notice());
             Change {
                 snapshot: view.snapshot,
                 state,
@@ -564,6 +776,11 @@ impl Indexer {
             }
         };
         let _ = self.changes.send(change);
+        if state == GraphState::Failed {
+            for (_, reply) in std::mem::take(&mut self.waiting) {
+                let _ = reply.send(read_view(&self.view));
+            }
+        }
     }
 
     fn announce_semantic(&self) {
@@ -581,11 +798,38 @@ fn is_excluded(path: &str) -> bool {
     path.split('/').any(|part| EXCLUDED_DIRS.contains(&part))
 }
 
+/// What a file is to the index.
+#[derive(Clone, Copy)]
+enum Kind {
+    Source(GraphLanguage),
+    Manifest,
+}
+
+fn kind_of(path: &str) -> Option<Kind> {
+    language_of(path)
+        .map(Kind::Source)
+        .or_else(|| is_manifest(path).then_some(Kind::Manifest))
+}
+
 /// One file to read.
 struct Job {
     path: String,
-    language: GraphLanguage,
+    kind: Kind,
     stamp: (u64, Option<SystemTime>),
+}
+
+/// The files of a listing that fit, and how many source files do not.
+fn within_limits(mut listed: Vec<String>, limit: usize) -> (Vec<String>, usize) {
+    listed.retain(|path| !is_excluded(path) && kind_of(path).is_some());
+    // Shallow files first: they are what a repository is about, and manifests
+    // near the root decide how everything resolves.
+    listed.sort_by(|a, b| {
+        let depth = |path: &str| path.matches('/').count();
+        (!is_manifest(a), depth(a), a).cmp(&(!is_manifest(b), depth(b), b))
+    });
+    let left_out = listed.len().saturating_sub(limit);
+    listed.truncate(limit);
+    (listed, left_out)
 }
 
 fn scan(
@@ -593,16 +837,23 @@ fn scan(
     mut previous: BTreeMap<String, Entry>,
     forced: &HashSet<String>,
     depth: Depth,
-    extract: fn(&str, GraphLanguage, &str) -> FileFacts,
+    pipeline: Pipeline,
+    limits: Limits,
 ) -> Result<Scan, String> {
+    let started = Instant::now();
+    let mut left_out = None;
     let candidates: Vec<String> = match depth {
         // Ignore rules, secret files and the workspace boundary.
-        Depth::All => windagent_workspace::search::walk_files(workspace, false)
-            .map_err(|error| format!("listing the workspace failed: {error}"))?
-            .iter()
-            .map(|relative| windagent_workspace::paths::path_string(relative))
-            .filter(|path| !is_excluded(path))
-            .collect(),
+        Depth::All => {
+            let listed = windagent_workspace::search::walk_files(workspace, false)
+                .map_err(|error| format!("listing the workspace failed: {error}"))?
+                .iter()
+                .map(|relative| windagent_workspace::paths::path_string(relative))
+                .collect();
+            let (kept, over) = within_limits(listed, limits.files);
+            left_out = Some(over);
+            kept
+        }
         Depth::Known => previous.keys().cloned().collect(),
         Depth::Named => forced.iter().cloned().collect(),
     };
@@ -610,8 +861,9 @@ fn scan(
     let mut files = BTreeMap::new();
     let mut jobs = Vec::new();
     let mut gone = Vec::new();
+    let mut bytes = 0;
     for path in candidates {
-        let Some(language) = language_of(&path) else {
+        let Some(kind) = kind_of(&path) else {
             continue;
         };
         // A link may point outside the workspace.
@@ -622,6 +874,13 @@ fn scan(
             gone.push(path);
             continue;
         };
+        if depth == Depth::All && metadata.len() <= MAX_FILE_BYTES {
+            bytes += metadata.len();
+            if bytes > limits.bytes {
+                left_out = left_out.map(|over| over + 1);
+                continue;
+            }
+        }
         let stamp = (metadata.len(), metadata.modified().ok());
         match previous.get(&path) {
             Some(entry) if entry.stamp == stamp && !forced.contains(&path) => {
@@ -629,16 +888,13 @@ fn scan(
                     files.insert(path, entry);
                 }
             }
-            _ => jobs.push(Job {
-                path,
-                language,
-                stamp,
-            }),
+            _ => jobs.push(Job { path, kind, stamp }),
         }
     }
+    let looked = started.elapsed();
 
     let mut changed = Vec::new();
-    for (path, entry) in read_all(workspace.root(), &jobs, &previous, extract)? {
+    for (path, entry) in read_all(workspace.root(), &jobs, &previous, pipeline)? {
         if previous
             .remove(&path)
             .is_none_or(|old| old.hash != entry.hash)
@@ -666,7 +922,12 @@ fn scan(
         files.append(&mut previous);
     }
     changed.sort();
-    Ok(Scan { files, changed })
+    Ok(Scan {
+        files,
+        changed,
+        looked,
+        left_out,
+    })
 }
 
 /// Reads and extracts on half of the cores, leaving the rest to the user.
@@ -674,14 +935,14 @@ fn read_all(
     root: &Path,
     jobs: &[Job],
     previous: &BTreeMap<String, Entry>,
-    extract: fn(&str, GraphLanguage, &str) -> FileFacts,
+    pipeline: Pipeline,
 ) -> Result<Vec<(String, Entry)>, String> {
     let threads = std::thread::available_parallelism().map_or(1, |cores| cores.get() / 2);
     let next = std::sync::atomic::AtomicUsize::new(0);
     let work = || {
         let mut done = Vec::new();
         while let Some(job) = jobs.get(next.fetch_add(1, std::sync::atomic::Ordering::Relaxed)) {
-            if let Some(entry) = read_one(root, job, previous.get(&job.path), extract) {
+            if let Some(entry) = read_one(root, job, previous.get(&job.path), pipeline) {
                 done.push((job.path.clone(), entry));
             }
         }
@@ -699,12 +960,7 @@ fn read_all(
     })
 }
 
-fn read_one(
-    root: &Path,
-    job: &Job,
-    old: Option<&Entry>,
-    extract: fn(&str, GraphLanguage, &str) -> FileFacts,
-) -> Option<Entry> {
+fn read_one(root: &Path, job: &Job, old: Option<&Entry>, pipeline: Pipeline) -> Option<Entry> {
     let entry = |hash, content| Entry {
         stamp: job.stamp,
         hash,
@@ -712,7 +968,10 @@ fn read_one(
     };
     if job.stamp.0 > MAX_FILE_BYTES {
         // The stamp stands in for a hash that would need the whole file.
-        return Some(entry(format!("{:?}", job.stamp), Err("file is too large")));
+        return Some(entry(
+            format!("{:?}", job.stamp),
+            Content::Skipped("file is too large"),
+        ));
     }
     // A file that cannot be read right now is retried by the next refresh.
     let bytes = std::fs::read(root.join(&job.path)).ok()?;
@@ -725,12 +984,18 @@ fn read_one(
     {
         return Some(entry(hash, old.content.clone()));
     }
-    let content = match std::str::from_utf8(&bytes) {
-        Ok(text) => catch_unwind(AssertUnwindSafe(|| extract(&job.path, job.language, text)))
-            .map(Arc::new)
-            .map_err(|_| "extraction failed"),
-        Err(_) => Err("file is not UTF-8"),
+    let Ok(text) = std::str::from_utf8(&bytes) else {
+        return Some(entry(hash, Content::Skipped("file is not UTF-8")));
     };
+    let content = catch_unwind(AssertUnwindSafe(|| match job.kind {
+        Kind::Source(language) => {
+            Content::Source(Arc::new((pipeline.extract)(&job.path, language, text)))
+        }
+        Kind::Manifest => {
+            Content::Manifest((pipeline.read_manifest)(&job.path, text).map(Arc::new))
+        }
+    }))
+    .unwrap_or(Content::Skipped("extraction failed"));
     Some(entry(hash, content))
 }
 
@@ -745,5 +1010,24 @@ mod tests {
         assert!(is_excluded("dist"));
         assert!(!is_excluded("src/target.rs"));
         assert!(!is_excluded("src/distance/mod.rs"));
+    }
+
+    #[test]
+    fn a_repository_over_the_limit_keeps_manifests_and_shallow_files() {
+        let listed = [
+            "a/b/deep.rs",
+            "top.rs",
+            "a/b/Cargo.toml",
+            "a/mid.rs",
+            "notes.md",
+            "target/x.rs",
+        ]
+        .map(String::from)
+        .to_vec();
+
+        let (kept, left_out) = within_limits(listed, 3);
+
+        assert_eq!(kept, ["a/b/Cargo.toml", "top.rs", "a/mid.rs"]);
+        assert_eq!(left_out, 1);
     }
 }

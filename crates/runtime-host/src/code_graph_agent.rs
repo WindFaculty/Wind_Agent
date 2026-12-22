@@ -20,7 +20,7 @@ use windagent_protocol::v3::{
 };
 use windagent_workspace::Workspace;
 
-use crate::codegraph::{Pipeline, View, WorkspaceIndex, observed};
+use crate::codegraph::{Limits, Pipeline, View, WorkspaceIndex, observed};
 use crate::rpc::handlers::uncommitted_files;
 use crate::state::HostState;
 
@@ -85,6 +85,7 @@ impl HostCodeGraph {
                 Arc::clone(&self.workspace),
                 cache,
                 Pipeline::default(),
+                Limits::default(),
                 changes,
             )
         });
