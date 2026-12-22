@@ -42,5 +42,7 @@ pub struct Graph {
     pub incoming: HashMap<Node, Vec<u32>>,
     /// Symbol id to node, see `windagent_protocol::v3::codegraph`.
     pub ids: HashMap<String, Node>,
+    /// Node to readable id: file path for file nodes, symbol id otherwise.
+    pub node_ids: HashMap<Node, String>,
     pub stats: Vec<GraphLanguageStats>,
 }
