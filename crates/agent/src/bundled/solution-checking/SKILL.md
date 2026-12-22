@@ -1,6 +1,6 @@
 ---
 name: solution-checking
-description: Use when a task asks you to write an algorithm - a program that reads input and prints output, or a function or class - write a brute force and an input generator, then let solution_check find a failing case before you answer
+description: Use whenever you write or change an algorithm, parser, calculation, or any program or function with checkable input and output - test it against a brute force with solution_check before saying it is done
 requires-tools: solution_check
 ---
 

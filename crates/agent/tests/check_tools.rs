@@ -481,3 +481,46 @@ async fn scratch_files_cause_no_file_change_events() {
     tokio::time::sleep(std::time::Duration::from_millis(1_000)).await;
     assert!(events.try_recv().is_ok());
 }
+
+/// Nháp của worker nằm ở `.windagent/tmp/`: ghi được không cần duyệt và không
+/// vào phần thay đổi được gộp về (cùng snapshot/diff mà host dùng khi gộp).
+#[tokio::test]
+async fn scratch_under_windagent_is_writable_and_never_merged() {
+    let fixture = fixture(&[("main.txt", "a\n")]);
+    let (session, _sink) = new_session(&fixture, "mock-1").await;
+    let before = windagent_workspace::snapshot::snapshot(&fixture.workspace).expect("before");
+    let gateway = ScriptedGateway::new();
+    for path in [".windagent/tmp/draft.py", "kept.py"] {
+        gateway.push(tool_calls(&[(
+            "write_file",
+            json!({"path": path, "content": "x = 1\n"}),
+        )]));
+    }
+    gateway.push(text_reply("xong"));
+    let turn = session
+        .prompt(
+            vec![ContentBlock::Text {
+                text: "viết".to_string(),
+            }],
+            None,
+        )
+        .await
+        .expect("prompt");
+    session
+        .run_turn(&turn, Arc::new(gateway.clone()))
+        .await
+        .expect("run");
+    assert!(
+        fixture
+            .workspace
+            .display_root()
+            .join(".windagent/tmp/draft.py")
+            .is_file()
+    );
+    let after = windagent_workspace::snapshot::snapshot(&fixture.workspace).expect("after");
+    let changed: Vec<String> = windagent_workspace::snapshot::diff(&before, &after)
+        .into_iter()
+        .map(|change| change.path)
+        .collect();
+    assert_eq!(changed, ["kept.py"]);
+}

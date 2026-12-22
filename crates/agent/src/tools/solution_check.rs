@@ -20,7 +20,7 @@ use serde_json::{Value, json};
 use windagent_protocol::v3::ToolKind;
 
 use crate::session::item::Item;
-use crate::tools::exec_tool::RunCommand;
+use crate::tools::exec_tool::{RunCommand, python_stub_hint};
 use crate::tools::output::head_tail;
 use crate::tools::{DefaultPolicy, Tool, ToolContext, ToolManifest, ToolOutcome, params_schema};
 
@@ -324,9 +324,9 @@ impl Runner<'_> {
             code => {
                 let error = error_tail(&self.root.join("err.txt"));
                 let hint = if looks_out_of_memory(&error) {
-                    "\n(likely the 1 GiB memory limit of this tool)"
+                    "\n(likely the 1 GiB memory limit of this tool)".to_string()
                 } else {
-                    ""
+                    python_stub_hint(&error).map_or_else(String::new, |hint| format!("\n{hint}"))
                 };
                 crash(
                     code,
@@ -622,7 +622,7 @@ impl Tool for SolutionCheck {
         static MANIFEST: std::sync::OnceLock<ToolManifest> = std::sync::OnceLock::new();
         MANIFEST.get_or_init(|| ToolManifest {
             name: TOOL_NAME.to_string(),
-            description: "Run stdin/stdout solutions on example and random inputs and compare them with expected outputs, a brute force, or each other. Returns the smallest failing input, the slowest run and runtime errors. Agreement without a brute force or expected output is not proof. Each run goes through run_command's permissions (Git Bash, 1 GiB); not available in VM sessions. At most 4 calls per task.".to_string(),
+            description: "Use this to test any algorithm or input/output code you write, before reporting it done, instead of writing your own compare script. Runs stdin/stdout solutions on example and random inputs against expected outputs, a brute force, or each other, and returns the smallest failing input, the slowest run and runtime errors. Agreement alone is not proof. Each run goes through run_command's permissions (Git Bash, 1 GiB); not available in VM sessions. At most 4 calls per task.".to_string(),
             parameters: params_schema::<SolutionCheckParams>(),
             kind: ToolKind::Exec,
             default_policy: DefaultPolicy::Auto,

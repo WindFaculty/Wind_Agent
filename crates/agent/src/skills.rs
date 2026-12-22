@@ -695,6 +695,65 @@ pub fn build_skills_catalog(discovery: &SkillDiscovery, context_window: u64) -> 
     build_skills_catalog_with(discovery, context_window, false)
 }
 
+/// Lời mở đầu catalog. Câu "Order" chỉ nêu skill đang có trong catalog, nếu
+/// không model kích hoạt skill đã bị lọc và gặp lỗi.
+fn catalog_usage(enabled: &[&SkillEntry]) -> String {
+    // Mỗi mệnh đề: các mục (tên skill, chú thích), chuỗi nối, phần đuôi.
+    type Clause = (
+        &'static [(&'static str, &'static str)],
+        &'static str,
+        &'static str,
+    );
+    const CLAUSES: [Clause; 6] = [
+        (&[("repo-orientation", "")], "", " first"),
+        (
+            &[
+                ("writing-spec", " (spec_write rows with expected+probe)"),
+                ("working-checklist", " (short todo_write steps)"),
+            ],
+            " and ",
+            " before writing code",
+        ),
+        (
+            &[("systematic-debugging", ""), ("test-first-bugfix", "")],
+            " / ",
+            " before a fix",
+        ),
+        (&[("scope-discipline", "")], "", " throughout"),
+        (
+            &[
+                ("requesting-review", ""),
+                ("verification-before-completion", ""),
+            ],
+            " then ",
+            " before the final commit or final reply (in Autonomous mode, before submit)",
+        ),
+        (
+            &[("time-and-budget", "")],
+            "",
+            " at the start of long autonomous work and after a resumed turn",
+        ),
+    ];
+    let order: Vec<String> = CLAUSES
+        .iter()
+        .filter_map(|(skills, separator, tail)| {
+            let present: Vec<String> = skills
+                .iter()
+                .filter(|(name, _)| enabled.iter().any(|entry| entry.name == *name))
+                .map(|(name, note)| format!("{name}{note}"))
+                .collect();
+            (!present.is_empty()).then(|| format!("{}{tail}", present.join(separator)))
+        })
+        .collect();
+    let mut usage =
+        "Skills: before acting, call activate_skill for every skill whose description matches."
+            .to_string();
+    if !order.is_empty() {
+        usage.push_str(&format!(" Order: {}.", order.join("; ")));
+    }
+    usage
+}
+
 /// Như [`build_skills_catalog`] nhưng `lazy = true` (CT3a) chỉ ghi tên + câu
 /// đầu của description (≤ 160 ký tự) và nhắc gọi `activate_skill` để nạp
 /// đầy đủ; ngân sách token và footer omission giữ nguyên.
@@ -716,19 +775,15 @@ pub fn build_skills_catalog_with(
         };
     }
 
-    const USAGE: &str = "Skills: before acting, call activate_skill for every skill whose description matches. \
-                         Order: repo-orientation, then writing-spec (spec_write rows with expected+probe) and working-checklist (short todo_write steps) before writing code; \
-                         systematic-debugging / test-first-bugfix before a fix; scope-discipline throughout; \
-                         requesting-review then verification-before-completion before the final commit or final reply (in Autonomous mode, before submit); \
-                         time-and-budget at the start of long autonomous work and after a resumed turn.";
+    let usage = catalog_usage(&enabled);
     let header = if lazy {
         format!(
             "## Agent Skills\n\n\
              Descriptions below are abbreviated to one short sentence; call activate_skill to load a skill's full instructions. \
-             {USAGE}"
+             {usage}"
         )
     } else {
-        format!("## Agent Skills\n\n{USAGE}")
+        format!("## Agent Skills\n\n{usage}")
     };
     let total = enabled.len();
     // Bundled first (stable partition), then the rest in discovery order.
