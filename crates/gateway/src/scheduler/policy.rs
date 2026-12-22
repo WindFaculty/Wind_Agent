@@ -84,6 +84,8 @@ pub struct GatewayConfig {
     /// lease loopback của host qua địa chỉ cổng ảo `10.0.0.1`). Mặc định `false`.
     pub allow_insecure_http: bool,
     pub policy: GatewayPolicy,
+    /// Optional structured diagnostic event sink (`gw.*`) for host logging.
+    pub event_sink: Option<Arc<dyn DiagnosticEventSink>>,
 }
 
 impl GatewayConfig {
@@ -112,6 +114,7 @@ impl GatewayConfig {
             probe_bases: HashMap::new(),
             allow_insecure_http: false,
             policy: GatewayPolicy::default(),
+            event_sink: None,
         }
     }
 
@@ -124,6 +127,12 @@ impl GatewayConfig {
     #[must_use]
     pub fn with_policy(mut self, policy: GatewayPolicy) -> Self {
         self.policy = policy.validated();
+        self
+    }
+
+    #[must_use]
+    pub fn with_event_sink(mut self, sink: Arc<dyn DiagnosticEventSink>) -> Self {
+        self.event_sink = Some(sink);
         self
     }
 

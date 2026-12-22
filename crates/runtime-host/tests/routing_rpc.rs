@@ -544,3 +544,53 @@ fn gateway_diagnostics_and_clear_quarantine_rpc() {
     assert!(bad.get("error").is_some(), "{bad}");
     assert_eq!(host.shutdown().code(), Some(0));
 }
+
+#[test]
+fn settings_update_hot_reloads_gateway_policy_live() {
+    let profile = ProfileFixture::new();
+    let mut host = HostProcess::spawn(&profile);
+    host.initialize();
+
+    let before = host.request("gateway/diagnostics", json!({}));
+    assert_eq!(before["result"]["policy"]["max_derived_candidates"], 12);
+    assert_eq!(before["result"]["policy"]["max_inflight_per_provider"], 4);
+    assert!(before["result"].get("uptime_ms").is_some());
+
+    let current = host.request("settings/get", json!({}));
+    let mut settings = current["result"]["settings"].clone();
+    settings["routing"] = json!({
+        "free_first": true,
+        "fallback_chain": [],
+        "breaker": { "failures": 5, "window_s": 60, "cooldown_s": 60 },
+        "policy": {
+            "auth_quarantine_cooldown_s": 120,
+            "quota_quarantine_cooldown_s": 30,
+            "max_derived_candidates": 9,
+            "all_blocked_wait_ms": 1500,
+            "adaptive_pacing": false,
+            "pacing_interval_ms": 25,
+            "max_inflight_per_provider": 6,
+            "quality_guard": false
+        }
+    });
+    let updated = host.request("settings/update", json!({ "settings": settings }));
+    assert!(updated.get("error").is_none(), "{updated}");
+
+    let after = host.request("gateway/diagnostics", json!({}));
+    assert_eq!(
+        after["result"]["policy"]["auth_quarantine_cooldown_ms"],
+        120_000
+    );
+    assert_eq!(
+        after["result"]["policy"]["quota_quarantine_cooldown_ms"],
+        30_000
+    );
+    assert_eq!(after["result"]["policy"]["max_derived_candidates"], 9);
+    assert_eq!(after["result"]["policy"]["all_blocked_wait_ms"], 1_500);
+    assert_eq!(after["result"]["policy"]["adaptive_pacing"], false);
+    assert_eq!(after["result"]["policy"]["pacing_interval_ms"], 25);
+    assert_eq!(after["result"]["policy"]["max_inflight_per_provider"], 6);
+    assert_eq!(after["result"]["policy"]["quality_guard"], false);
+
+    assert_eq!(host.shutdown().code(), Some(0));
+}

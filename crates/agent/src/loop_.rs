@@ -1172,6 +1172,10 @@ impl Session {
                                     windagent_protocol::v3::RoutingCause::Failover,
                                     "Đã chuyển sang model dự phòng do lỗi provider.",
                                 ),
+                                windagent_gateway::RerouteCause::QualityDowngrade => (
+                                    windagent_protocol::v3::RoutingCause::Failover,
+                                    "Đã chuyển sang model dự phòng ở tầng thấp hơn do các model cùng tầng đều lỗi.",
+                                ),
                                 windagent_gateway::RerouteCause::BudgetDowngrade => (
                                     windagent_protocol::v3::RoutingCause::BudgetDowngrade,
                                     "Đã chuyển sang model miễn phí hoặc cục bộ vì hết ngân sách.",

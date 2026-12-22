@@ -483,6 +483,9 @@ impl HostState {
         .with_ledger(ledger)
         .with_routing(settings.routing.clone())
         .with_policy(gateway_policy(&settings))
+        .with_event_sink(Arc::new(HostDiagnosticEventSink::new(
+            profile_root.logs_dir().join("gateway-events.jsonl"),
+        )))
         .with_auto_model(settings.auto_model.clone())
         .with_budgets(settings.budgets.clone())
         .with_price_cache_path(profile_root.cache_dir().join("openrouter-prices.json"))
@@ -1587,9 +1590,54 @@ fn test_index_delay_ms() -> Option<u64> {
         .filter(|ms| *ms > 0)
 }
 
+/// Ghi sự kiện chẩn đoán gateway (`gw.*`) dạng JSONL có cấu trúc vào thư mục
+/// logs của profile; xoay tệp khi vượt 2 MiB để tránh phình ổ đĩa.
+struct HostDiagnosticEventSink {
+    path: PathBuf,
+    write_lock: std::sync::Mutex<()>,
+}
+
+impl HostDiagnosticEventSink {
+    const MAX_LOG_BYTES: u64 = 2 * 1024 * 1024;
+
+    fn new(path: PathBuf) -> Self {
+        Self {
+            path,
+            write_lock: std::sync::Mutex::new(()),
+        }
+    }
+}
+
+impl windagent_gateway::DiagnosticEventSink for HostDiagnosticEventSink {
+    fn on_event(&self, event: &windagent_gateway::DiagnosticEvent) {
+        let Ok(mut line) = serde_json::to_string(event) else {
+            return;
+        };
+        line.push('\n');
+        let _guard = self
+            .write_lock
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        if let Ok(meta) = std::fs::metadata(&self.path)
+            && meta.len() >= Self::MAX_LOG_BYTES
+        {
+            let rotated = self.path.with_extension("jsonl.1");
+            let _ = std::fs::rename(&self.path, rotated);
+        }
+        if let Ok(mut file) = std::fs::OpenOptions::new()
+            .create(true)
+            .append(true)
+            .open(&self.path)
+        {
+            use std::io::Write;
+            let _ = file.write_all(line.as_bytes());
+        }
+    }
+}
+
 /// Ánh xạ `HostSettings.routing.policy` sang `GatewayPolicy`; trường vắng mặt
 /// giữ mặc định của gateway.
-fn gateway_policy(settings: &HostSettings) -> GatewayPolicy {
+pub(crate) fn gateway_policy(settings: &HostSettings) -> GatewayPolicy {
     let Some(policy) = settings
         .routing
         .as_ref()

@@ -582,6 +582,9 @@ fn is_opencode_inference_subpath(path: &str, root: &str) -> bool {
 /// so a configured base URL can never smuggle credentials or target anchors.
 #[must_use]
 pub fn is_secure_base_url(base_url: &str) -> bool {
+    if base_url.chars().any(char::is_control) {
+        return false;
+    }
     let Ok(url) = reqwest::Url::parse(base_url) else {
         return false;
     };
@@ -910,5 +913,111 @@ mod tests {
         ] {
             assert!(!is_secure_base_url(bad), "should reject {bad}");
         }
+    }
+
+    #[test]
+    fn accepts_wss_and_loopback_ws_and_rejects_remote_ws() {
+        assert!(is_secure_base_url("wss://api.example.com/ws"));
+        assert!(is_secure_base_url("ws://127.0.0.1:8080/ws"));
+        assert!(is_secure_base_url("ws://localhost:9000/ws"));
+        assert!(is_secure_base_url("ws://[::1]:9000/ws"));
+        assert!(!is_secure_base_url("ws://api.example.com/ws"));
+    }
+
+    #[test]
+    fn rejects_empty_whitespace_and_control_char_urls() {
+        for bad in [
+            "",
+            "   ",
+            "https://api.example.com/\nfoo",
+            "http://10.0.0.1/v1",
+        ] {
+            assert!(!is_secure_base_url(bad), "should reject {bad:?}");
+        }
+    }
+
+    #[test]
+    fn builtins_have_unique_ids_and_secure_base_urls() {
+        let builtins = Provider::builtins();
+        assert!(!builtins.is_empty());
+        let mut seen = std::collections::HashSet::new();
+        for provider in &builtins {
+            assert!(
+                seen.insert(provider.id.as_str().to_string()),
+                "duplicate builtin id: {}",
+                provider.id.as_str()
+            );
+            assert!(
+                is_secure_base_url(&provider.base_url),
+                "insecure builtin url for {}: {}",
+                provider.id.as_str(),
+                provider.base_url
+            );
+        }
+    }
+
+    #[test]
+    fn supported_protocols_falls_back_to_primary_when_list_is_empty() {
+        let provider = Provider {
+            id: ProviderId::from("p"),
+            name: "P".into(),
+            protocol: Protocol::AnthropicMessages,
+            protocols: Vec::new(),
+            base_url: "https://api.example.com/v1".into(),
+            auth: AuthKind::XApiKey,
+            include_usage: true,
+        };
+        assert_eq!(
+            provider.supported_protocols(),
+            vec![Protocol::AnthropicMessages]
+        );
+    }
+
+    #[test]
+    fn chat_responses_and_messages_urls_strip_trailing_slashes() {
+        let provider = Provider {
+            id: ProviderId::from("p"),
+            name: "P".into(),
+            protocol: Protocol::OpenaiChat,
+            protocols: vec![
+                Protocol::OpenaiChat,
+                Protocol::OpenaiResponses,
+                Protocol::AnthropicMessages,
+            ],
+            base_url: "https://api.example.com/v1///".into(),
+            auth: AuthKind::Bearer,
+            include_usage: true,
+        };
+        assert_eq!(
+            provider.chat_completions_url(),
+            "https://api.example.com/v1/chat/completions"
+        );
+        assert_eq!(
+            provider.responses_url(),
+            "https://api.example.com/v1/responses"
+        );
+        assert_eq!(
+            provider.messages_url(),
+            "https://api.example.com/v1/messages"
+        );
+    }
+
+    #[test]
+    fn auth_for_respects_protocol_specific_headers_for_non_google() {
+        let provider = Provider {
+            id: ProviderId::from("custom"),
+            name: "Custom".into(),
+            protocol: Protocol::OpenaiChat,
+            protocols: vec![Protocol::OpenaiChat, Protocol::AnthropicMessages],
+            base_url: "https://api.example.com/v1".into(),
+            auth: AuthKind::Bearer,
+            include_usage: true,
+        };
+        assert_eq!(provider.auth_for(Protocol::OpenaiChat), AuthKind::Bearer);
+        let no_auth = Provider {
+            auth: AuthKind::None,
+            ..provider
+        };
+        assert_eq!(no_auth.auth_for(Protocol::OpenaiChat), AuthKind::None);
     }
 }

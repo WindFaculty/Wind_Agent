@@ -220,6 +220,7 @@ impl Usage {
 pub enum RerouteCause {
     Failover,
     BudgetDowngrade,
+    QualityDowngrade,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

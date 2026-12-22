@@ -373,13 +373,14 @@ impl Inner {
         let entry = breakers.entry(provider.clone()).or_default();
         entry.error = Some(error.clone());
         if error.is_immediate_provider_quarantine() {
+            let policy = self.policy();
             let (cooldown, class) = match error {
                 GatewayError::Auth => (
-                    routing.cooldown.max(self.policy.auth_quarantine_cooldown),
+                    routing.cooldown.max(policy.auth_quarantine_cooldown),
                     "auth",
                 ),
                 _ => (
-                    routing.cooldown.max(self.policy.quota_quarantine_cooldown),
+                    routing.cooldown.max(policy.quota_quarantine_cooldown),
                     "account_quota",
                 ),
             };

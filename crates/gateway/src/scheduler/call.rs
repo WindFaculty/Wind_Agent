@@ -103,9 +103,10 @@ impl Inner {
         if context.cancel.is_cancelled() {
             return (Err(GatewayError::Cancelled), req.model.clone());
         }
+        let req_was_auto = req.model.is_auto();
         let mut auto_fallback_models: Vec<ModelRef> = Vec::new();
         let effective_req;
-        let req = if req.model.is_auto() {
+        let req = if req_was_auto {
             let input = auto_input_from_request(req);
             let resolved = match self.resolve_auto(input).await {
                 Ok(resolved) => resolved,
@@ -171,13 +172,14 @@ impl Inner {
             requested.clone()
         };
 
+        let policy = self.policy();
         let mut candidates = Vec::new();
         candidates.push(first.clone());
         // A subscription request must never turn into paid API traffic.
         if !via_codex {
             // Quality guard: model cùng tầng auto (đã lọc theo cấu hình và
             // ngân sách) thử trước khi rơi xuống chuỗi suy ra từ catalog.
-            if self.policy.quality_guard {
+            if policy.quality_guard {
                 for reference in &auto_fallback_models {
                     if candidates
                         .iter()
@@ -315,6 +317,11 @@ impl Inner {
                 if candidate.reference != previous {
                     let cause = if index == 0 && round == 0 {
                         RerouteCause::BudgetDowngrade
+                    } else if req_was_auto
+                        && candidate.reference != requested.reference
+                        && !auto_fallback_models.contains(&candidate.reference)
+                    {
+                        RerouteCause::QualityDowngrade
                     } else {
                         RerouteCause::Failover
                     };
@@ -331,6 +338,15 @@ impl Inner {
                                 Some(&candidate.reference.provider_id),
                                 Some(&candidate.reference.model_id),
                                 "chuyển sang ứng viên dự phòng",
+                            );
+                        }
+                        RerouteCause::QualityDowngrade => {
+                            DiagnosticCounters::bump(&self.counters.reroutes_failover);
+                            self.push_event(
+                                "reroute",
+                                Some(&candidate.reference.provider_id),
+                                Some(&candidate.reference.model_id),
+                                "chuyển sang ứng viên dự phòng (hạ tầng chất lượng từ auto)",
                             );
                         }
                         RerouteCause::BudgetDowngrade => {
@@ -442,9 +458,10 @@ impl Inner {
                     None => "tất cả ứng viên bị chặn".to_string(),
                 };
                 self.push_event("all_blocked", None, None, detail);
+                let policy = self.policy();
                 if let Some(remaining) = remaining
-                    && self.policy.all_blocked_wait > Duration::ZERO
-                    && remaining <= self.policy.all_blocked_wait
+                    && policy.all_blocked_wait > Duration::ZERO
+                    && remaining <= policy.all_blocked_wait
                     && blocked_waits == 0
                 {
                     blocked_waits += 1;
@@ -536,7 +553,8 @@ impl Inner {
         provider: &ProviderId,
         context: &CallContext<'_>,
     ) -> Result<ProviderSlot, GatewayError> {
-        let permit = if self.policy.max_inflight_per_provider == 0 {
+        let max_inflight = self.policy().max_inflight_per_provider;
+        let permit = if max_inflight == 0 {
             None
         } else {
             let semaphore = {
@@ -544,9 +562,11 @@ impl Inner {
                     .provider_limits
                     .lock()
                     .unwrap_or_else(std::sync::PoisonError::into_inner);
-                Arc::clone(limits.entry(provider.clone()).or_insert_with(|| {
-                    Arc::new(Semaphore::new(self.policy.max_inflight_per_provider))
-                }))
+                Arc::clone(
+                    limits
+                        .entry(provider.clone())
+                        .or_insert_with(|| Arc::new(Semaphore::new(max_inflight))),
+                )
             };
             tokio::select! {
                 biased;
@@ -581,7 +601,8 @@ impl Inner {
         shared: bool,
         context: &CallContext<'_>,
     ) -> Result<(), GatewayError> {
-        if !self.policy.adaptive_pacing || self.policy.pacing_interval.is_zero() {
+        let policy = self.policy();
+        if !policy.adaptive_pacing || policy.pacing_interval.is_zero() {
             return Ok(());
         }
         let delay = {
@@ -592,7 +613,7 @@ impl Inner {
                 .unwrap_or_else(std::sync::PoisonError::into_inner);
             let slot = pacing.get(provider).copied().unwrap_or(now);
             let base = if shared && slot > now { slot } else { now };
-            pacing.insert(provider.clone(), base + self.policy.pacing_interval);
+            pacing.insert(provider.clone(), base + policy.pacing_interval);
             prune_pacing_next(&mut pacing, now);
             if shared {
                 slot.saturating_duration_since(now)

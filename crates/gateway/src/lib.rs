@@ -52,8 +52,8 @@ pub use ratelimit::{
     pacific_day_key, pacific_day_start_ms, parse_google_retry_delay, parse_rate_limit_response,
 };
 pub use scheduler::{
-    CallMeta, DiagnosticEvent, Gateway, GatewayConfig, GatewayCounters, GatewayDiagnostics,
-    GatewayPolicy, GatewayPolicySnapshot, ModelBreakerSnapshot, NoopUsageSink,
+    CallMeta, DiagnosticEvent, DiagnosticEventSink, Gateway, GatewayConfig, GatewayCounters,
+    GatewayDiagnostics, GatewayPolicy, GatewayPolicySnapshot, ModelBreakerSnapshot, NoopUsageSink,
     ProviderQuarantineSnapshot, RateLimitSnapshot, UsageRecord, UsageSink, UsageSource,
 };
 pub use types::{

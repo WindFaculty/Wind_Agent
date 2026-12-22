@@ -109,6 +109,8 @@ struct Inner {
     provider_breakers: Mutex<HashMap<ProviderId, ProviderQuarantine>>,
     counters: DiagnosticCounters,
     diagnostic_events: Mutex<VecDeque<DiagnosticEvent>>,
+    event_sink: Option<Arc<dyn DiagnosticEventSink>>,
+    started: Instant,
     /// Semaphore giới hạn số request đồng thời tới mỗi provider (policy).
     provider_limits: Mutex<HashMap<ProviderId, Arc<Semaphore>>>,
     /// Số call đang chạy trên mỗi provider (pacing chỉ áp khi có đồng thời).
@@ -141,7 +143,16 @@ struct Inner {
     probe_gpu: bool,
     probe_bases: HashMap<String, String>,
     allow_insecure_http: bool,
-    policy: GatewayPolicy,
+    policy: RwLock<GatewayPolicy>,
+}
+
+impl Inner {
+    pub(super) fn policy(&self) -> GatewayPolicy {
+        self.policy
+            .read()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .clone()
+    }
 }
 
 #[derive(Debug, Clone)]
@@ -224,6 +235,8 @@ impl Gateway {
                 provider_breakers: Mutex::new(HashMap::new()),
                 counters: DiagnosticCounters::default(),
                 diagnostic_events: Mutex::new(VecDeque::new()),
+                event_sink: config.event_sink,
+                started: Instant::now(),
                 provider_limits: Mutex::new(HashMap::new()),
                 provider_active: Arc::new(Mutex::new(HashMap::new())),
                 pacing_next: Mutex::new(HashMap::new()),
@@ -247,7 +260,7 @@ impl Gateway {
                 probe_gpu: config.probe_gpu,
                 probe_bases: config.probe_bases,
                 allow_insecure_http: config.allow_insecure_http,
-                policy: config.policy.validated(),
+                policy: RwLock::new(config.policy.validated()),
             }),
         })
     }
@@ -283,6 +296,8 @@ impl Gateway {
                 provider_breakers: Mutex::new(HashMap::new()),
                 counters: DiagnosticCounters::default(),
                 diagnostic_events: Mutex::new(VecDeque::new()),
+                event_sink: None,
+                started: Instant::now(),
                 provider_limits: Mutex::new(HashMap::new()),
                 provider_active: Arc::new(Mutex::new(HashMap::new())),
                 pacing_next: Mutex::new(HashMap::new()),
@@ -309,7 +324,7 @@ impl Gateway {
                 probe_gpu: false,
                 probe_bases: HashMap::new(),
                 allow_insecure_http,
-                policy: GatewayPolicy::default(),
+                policy: RwLock::new(GatewayPolicy::default()),
             }),
         }
     }
@@ -354,6 +369,30 @@ impl Gateway {
             .budgets
             .write()
             .unwrap_or_else(std::sync::PoisonError::into_inner) = budgets;
+    }
+
+    /// Hot-reloads `GatewayPolicy` at runtime (clamped via `validated()`).
+    /// Resets per-provider in-flight semaphores when the concurrency cap changes
+    /// so subsequent calls observe the new limit immediately.
+    pub fn configure_policy(&self, policy: GatewayPolicy) {
+        let next = policy.validated();
+        let prev_inflight = {
+            let mut slot = self
+                .inner
+                .policy
+                .write()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            let prev = slot.max_inflight_per_provider;
+            *slot = next.clone();
+            prev
+        };
+        if prev_inflight != next.max_inflight_per_provider {
+            self.inner
+                .provider_limits
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .clear();
+        }
     }
 
     pub fn configure_model_selection(&self, disabled: &[ModelRef], paid: &[ModelRef]) {
@@ -1180,8 +1219,8 @@ mod usage;
 mod tests;
 
 pub use diagnostics::{
-    DiagnosticEvent, GatewayCounters, GatewayDiagnostics, GatewayPolicySnapshot,
-    ModelBreakerSnapshot, ProviderQuarantineSnapshot, RateLimitSnapshot,
+    DiagnosticEvent, DiagnosticEventSink, GatewayCounters, GatewayDiagnostics,
+    GatewayPolicySnapshot, ModelBreakerSnapshot, ProviderQuarantineSnapshot, RateLimitSnapshot,
 };
 pub use policy::{GatewayConfig, GatewayPolicy};
 pub use usage::{CallMeta, NoopUsageSink, UsageRecord, UsageSink, UsageSource};

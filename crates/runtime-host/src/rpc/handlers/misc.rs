@@ -1122,6 +1122,9 @@ async fn settings_update(ctx: Arc<HostContext>, params: Value) -> Result<Value, 
     );
     state
         .gateway
+        .configure_policy(crate::state::gateway_policy(&params.settings));
+    state
+        .gateway
         .configure_rate_limits(&params.settings.rate_limits);
     state
         .gateway

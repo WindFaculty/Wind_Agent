@@ -542,6 +542,7 @@ fn reroute_cause(cause: RerouteCause) -> &'static str {
     match cause {
         RerouteCause::Failover => "failover",
         RerouteCause::BudgetDowngrade => "budget_downgrade",
+        RerouteCause::QualityDowngrade => "quality_downgrade",
     }
 }
 
