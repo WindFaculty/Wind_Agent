@@ -8,6 +8,7 @@ mod type_check;
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 
+pub(crate) use index::is_excluded;
 pub use index::{Change, Limits, Pipeline, View, WorkspaceIndex};
 pub use observed::{handler_node, observed};
 use tokio::sync::{Semaphore, mpsc};

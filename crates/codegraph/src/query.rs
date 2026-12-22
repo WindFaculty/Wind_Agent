@@ -522,7 +522,7 @@ fn score_candidate(
             (600, format!("words {matched}/{}", query_words.len()))
         } else if name_lower.contains(query_lower) {
             (500, "name contains".to_string())
-        } else if matched > 0 {
+        } else if matched > 0 && matched * 2 >= query_words.len() {
             let score = 300 + 100 * matched as u64 / query_words.len() as u64;
             (score, format!("words {matched}/{}", query_words.len()))
         } else if path_lower.contains(query_lower)
@@ -538,6 +538,17 @@ fn score_candidate(
     };
     let score = if is_test { (base / 4).max(1) } else { base };
     Some((score, reason))
+}
+
+/// `query` is this path, or its last segments with at least one folder.
+fn is_path_of(path: &str, query_lower: &str) -> bool {
+    let query = query_lower.replace('\\', "/");
+    let query = query.trim_start_matches("./");
+    let path = path.to_lowercase();
+    query.contains('/')
+        && path
+            .strip_suffix(query)
+            .is_some_and(|rest| rest.is_empty() || rest.ends_with('/'))
 }
 
 pub fn search(
@@ -567,13 +578,18 @@ pub fn search(
     for (fi, facts) in graph.files.iter().enumerate() {
         let boundary = graph.boundaries[fi];
         let file_test = boundary == GraphBoundary::Test;
-        if let Some((score, reason)) = score_candidate(
-            file_name(&facts.path),
-            &facts.path,
-            file_test,
-            &query_lower,
-            &query_words,
-        ) {
+        let found = if is_path_of(&facts.path, &query_lower) {
+            Some((1100, "path".to_string()))
+        } else {
+            score_candidate(
+                file_name(&facts.path),
+                &facts.path,
+                file_test,
+                &query_lower,
+                &query_words,
+            )
+        };
+        if let Some((score, reason)) = found {
             let node = Node {
                 file: fi as u32,
                 symbol: None,

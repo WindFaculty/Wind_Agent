@@ -176,6 +176,61 @@ impl HostCodeGraph {
             })
             .collect();
     }
+
+    /// Remembers only paths the index will never list: ignored files, build
+    /// output, and files it skipped. A path that is in the graph but differs
+    /// on disk is a pending edit, kept for the next freshness check.
+    async fn remember_unlisted(&self, view: &View, missing: &[String]) {
+        let indexed = |path: &str| {
+            view.graph
+                .files
+                .binary_search_by(|file| file.path.as_str().cmp(path))
+                .is_ok()
+        };
+        let mut unlist = Vec::new();
+        let mut check_walk = Vec::new();
+        for path in missing {
+            if indexed(path) {
+                continue;
+            }
+            if crate::codegraph::is_excluded(path)
+                || view.skipped.iter().any(|file| &file.path == path)
+            {
+                unlist.push(path.clone());
+            } else {
+                check_walk.push(path.clone());
+            }
+        }
+        if !check_walk.is_empty() {
+            let workspace = Arc::clone(&self.workspace);
+            let listed = tokio::task::spawn_blocking(move || {
+                windagent_workspace::search::walk_files(&workspace, false)
+                    .ok()
+                    .map(|paths| {
+                        paths
+                            .iter()
+                            .map(|path| windagent_workspace::paths::path_string(path))
+                            .collect::<HashSet<String>>()
+                    })
+            })
+            .await
+            .ok()
+            .flatten();
+            if let Some(listed) = listed {
+                for path in check_walk {
+                    if !listed.contains(&path) {
+                        unlist.push(path);
+                    }
+                }
+            }
+        }
+        if !unlist.is_empty() {
+            self.unlisted
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .extend(unlist);
+        }
+    }
 }
 
 fn hex(bytes: &[u8]) -> String {
@@ -209,15 +264,67 @@ impl CodeGraphService for HostCodeGraph {
                 }
                 if Instant::now() >= deadline {
                     if view.state == GraphState::Ready {
-                        self.unlisted
-                            .lock()
-                            .unwrap_or_else(PoisonError::into_inner)
-                            .extend(missing);
+                        self.remember_unlisted(&view, &missing).await;
                     }
                     return false;
                 }
                 tokio::time::sleep(FRESH_POLL).await;
             }
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use windagent_protocol::Profile;
+
+    use crate::memory::HostPaths;
+    use crate::state::HostState;
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_normal_edited_file_is_not_remembered_as_unlisted() {
+        let temp = tempfile::tempdir().expect("tempdir");
+        let root = temp.path().join("ws");
+        std::fs::create_dir_all(&root).expect("root");
+        std::fs::write(root.join("lib.rs"), "v1\n").expect("write");
+        let paths =
+            HostPaths::from_root(Profile::Dev, &temp.path().join("profile")).expect("paths");
+        let state = HostState::new(paths).expect("state");
+        let workspace = state.registry.open(&root).expect("open");
+        workspace.start_watcher().expect("watcher");
+        let graph = HostCodeGraph {
+            state: Arc::downgrade(&state),
+            workspace: Arc::clone(&workspace),
+            private: Mutex::default(),
+            unlisted: Mutex::default(),
+        };
+        let index = graph.index().await.expect("index");
+        let started = Instant::now();
+        loop {
+            let view = index.sync().await;
+            if view.snapshot > 0 {
+                assert_eq!(view.state, GraphState::Ready, "{:?}", view.message);
+                break;
+            }
+            assert!(started.elapsed() < Duration::from_secs(10), "never ready");
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+        workspace.stop_watcher();
+        tokio::time::sleep(Duration::from_millis(300)).await;
+        // Let the stat interval pass, then take a stat refresh so the next
+        // stat is two seconds away.
+        tokio::time::sleep(Duration::from_millis(2_100)).await;
+        let before = index.sync().await;
+        assert_eq!(before.state, GraphState::Ready);
+        std::fs::write(root.join("lib.rs"), "v2\n").expect("edit");
+
+        let fresh = graph.ensure_fresh(&workspace, vec!["lib.rs".into()]).await;
+
+        assert!(!fresh, "no stat refresh can happen within the wait");
+        assert!(
+            !graph.unlisted.lock().expect("unlisted").contains("lib.rs"),
+            "a pending edit must stay fresh-checked on later queries"
+        );
     }
 }

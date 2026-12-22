@@ -686,3 +686,23 @@ fn neighbors_rejects_bad_depth_limit_and_unknown_target() {
     .expect_err("unknown target");
     assert!(matches!(err, QueryError::UnknownTarget { .. }));
 }
+
+#[test]
+fn search_by_path_finds_that_file_without_drowning_it() {
+    let mut store = file("crates/agent-store/src/store.rs", RUST);
+    store.symbols = vec![func("open")];
+    let mut errors = file("crates/other/src/error.rs", RUST);
+    errors.symbols = vec![func("store_agent"), func("src_only")];
+    let graph = build(vec![errors, store]);
+
+    for query in [
+        "agent-store/src/store.rs",
+        "crates\\agent-store\\src\\store.rs",
+    ] {
+        let found = query::search(&graph, sn(1), &search_params(query, None)).expect("search");
+        assert_eq!(found.hits[0].node.file, "crates/agent-store/src/store.rs");
+        assert_eq!(found.hits[0].node.symbol_id, None, "{query}");
+        // One word out of four or five says nothing.
+        assert!(found.hits.iter().all(|hit| hit.node.name != "src_only"));
+    }
+}

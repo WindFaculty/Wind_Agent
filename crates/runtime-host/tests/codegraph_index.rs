@@ -386,16 +386,24 @@ async fn a_repository_over_the_limit_says_what_it_left_out() {
     );
 }
 
-static SLOW_BUILDS: AtomicUsize = AtomicUsize::new(0);
-
 fn slow_build(
     files: Vec<Arc<FileFacts>>,
     manifests: &[Arc<ManifestFacts>],
     semantic: Option<&SemanticIndex>,
 ) -> Graph {
-    SLOW_BUILDS.fetch_add(1, Ordering::SeqCst);
     std::thread::sleep(Duration::from_millis(2500));
     build(files, manifests, semantic)
+}
+
+static SLOW_BUILDS: AtomicUsize = AtomicUsize::new(0);
+
+fn counted_slow_build(
+    files: Vec<Arc<FileFacts>>,
+    manifests: &[Arc<ManifestFacts>],
+    semantic: Option<&SemanticIndex>,
+) -> Graph {
+    SLOW_BUILDS.fetch_add(1, Ordering::SeqCst);
+    slow_build(files, manifests, semantic)
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -405,7 +413,7 @@ async fn slow_rebuilds_are_spaced_and_do_not_block_queries() {
     write(&workspace, "a.rs", "0\n");
     let (changes, _published) = unbounded_channel();
     let pipeline = Pipeline {
-        build: slow_build,
+        build: counted_slow_build,
         ..STAND_IN
     };
     let cache = fixture.dir.path().join("cache");
@@ -449,6 +457,33 @@ async fn slow_rebuilds_are_spaced_and_do_not_block_queries() {
         assert!(Instant::now() < deadline, "the last save never arrived");
         tokio::time::sleep(Duration::from_millis(100)).await;
     }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_query_during_the_first_scan_says_so_and_a_change_follows() {
+    let fixture = Fixture::new();
+    let workspace = fixture.workspace("ws");
+    write(&workspace, "a.rs", "x\n");
+    let (changes, mut published) = unbounded_channel();
+    let pipeline = Pipeline {
+        build: slow_build,
+        ..STAND_IN
+    };
+    let cache = fixture.dir.path().join("cache");
+    let limits = Limits::default();
+    let index = WorkspaceIndex::open(Arc::clone(&workspace), cache, pipeline, limits, changes);
+
+    let early = index.sync().await;
+
+    // Snapshot 0 is how a caller tells "not built yet" from "no files".
+    assert_eq!(early.snapshot, 0);
+    assert_eq!(early.state, GraphState::Indexing);
+    let change = tokio::time::timeout(SETTLE, published.recv())
+        .await
+        .expect("announced")
+        .expect("open");
+    assert_eq!(change.snapshot, 1);
+    assert_eq!(index.sync().await.graph.files.len(), 1);
 }
 
 static MANIFESTS_SEEN: Mutex<Vec<(String, String)>> = Mutex::new(Vec::new());

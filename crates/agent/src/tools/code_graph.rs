@@ -33,6 +33,8 @@ const DECIDE_LINES: usize = 20;
 const DECIDE_PICKS: usize = 5;
 /// Keeps [`DECIDE_LINES`] ranked lines within [`MAX_BYTES`].
 const HIT_BYTES: usize = 280;
+/// `codegraph/search` returns at most this many raw hits.
+const MAX_SEARCH_HITS: usize = 200;
 
 #[derive(Clone, Copy, Deserialize, JsonSchema)]
 #[serde(rename_all = "snake_case")]
@@ -533,21 +535,19 @@ async fn run(ctx: &ToolContext, mut args: Value, decide: bool) -> Result<String,
         format!("{goal} is not reached from {target} within depth {depth}")
     });
 
+    let search_query = p.query.clone().filter(|q| !q.trim().is_empty());
     let request = match p.action {
-        Action::Search => {
-            let query = p.query.filter(|q| !q.trim().is_empty());
-            CodeGraphRequest::Search(CodegraphSearchParams {
-                workspace_id,
-                query: query.ok_or("query is required for search")?,
-                limit: Some(SafeU64::saturating((start + limit).max(DECIDE_LINES) as u64)),
-            })
-        }
+        Action::Search => CodeGraphRequest::Search(CodegraphSearchParams {
+            workspace_id: workspace_id.clone(),
+            query: search_query.clone().ok_or("query is required for search")?,
+            limit: Some(SafeU64::saturating((start + limit).max(DECIDE_LINES) as u64)),
+        }),
         Action::Inspect => CodeGraphRequest::Inspect(CodegraphInspectParams {
-            workspace_id,
+            workspace_id: workspace_id.clone(),
             target,
         }),
         Action::Neighbors => CodeGraphRequest::Neighbors(CodegraphNeighborsParams {
-            workspace_id,
+            workspace_id: workspace_id.clone(),
             target,
             direction: match p.direction {
                 Some(Direction::In) => GraphDirection::In,
@@ -560,7 +560,7 @@ async fn run(ctx: &ToolContext, mut args: Value, decide: bool) -> Result<String,
             offset: Some(SafeU64::saturating(start as u64)),
         }),
         Action::Flow => CodeGraphRequest::Flow(CodegraphFlowParams {
-            workspace_id,
+            workspace_id: workspace_id.clone(),
             entry: target,
             goal,
             depth,
@@ -568,15 +568,55 @@ async fn run(ctx: &ToolContext, mut args: Value, decide: bool) -> Result<String,
             include_external: false,
         }),
         Action::Impact => CodeGraphRequest::Impact(CodegraphImpactParams {
-            workspace_id,
+            workspace_id: workspace_id.clone(),
             targets: id.into_iter().collect(),
             depth,
             limit: Some(SafeU64::saturating(500)),
         }),
     };
-    let (reply, semantic_stale) = ask(ctx, service, request).await?;
+    let (reply, mut semantic_stale) = ask(ctx, service, request).await?;
     let answer = match reply {
-        CodeGraphReply::Search(result) => {
+        CodeGraphReply::Search(mut result) => {
+            let query = search_query.expect("search query");
+            let need = start + limit;
+            let mut requested = need.max(DECIDE_LINES);
+            loop {
+                let shown = result
+                    .hits
+                    .iter()
+                    .filter(|hit| visible(ctx, &hit.node.file))
+                    .count();
+                if shown >= need
+                    || result.hits.len() as u64 >= result.total.get()
+                    || result.hits.len() < requested
+                    || requested >= MAX_SEARCH_HITS
+                {
+                    break;
+                }
+                let next = requested
+                    .saturating_add(need - shown)
+                    .max(requested + 1)
+                    .min(MAX_SEARCH_HITS);
+                if next <= requested {
+                    break;
+                }
+                requested = next;
+                let (CodeGraphReply::Search(more), stale) = ask(
+                    ctx,
+                    service,
+                    CodeGraphRequest::Search(CodegraphSearchParams {
+                        workspace_id: workspace_id.clone(),
+                        query: query.clone(),
+                        limit: Some(SafeU64::saturating(requested as u64)),
+                    }),
+                )
+                .await?
+                else {
+                    return Err("code graph returned the wrong kind of result".to_string());
+                };
+                result = more;
+                semantic_stale |= stale;
+            }
             let hits: Vec<_> = result
                 .hits
                 .iter()
@@ -596,7 +636,8 @@ async fn run(ctx: &ToolContext, mut args: Value, decide: bool) -> Result<String,
                 start,
                 hidden: 0,
                 unit: "matches",
-                truncated: false,
+                truncated: start >= result.hits.len()
+                    && result.hits.len() < result.total.get() as usize,
             }
         }
         CodeGraphReply::Inspect(result) => {

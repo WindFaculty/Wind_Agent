@@ -14,6 +14,7 @@
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, RwLock};
 use std::time::{Duration, Instant, SystemTime};
 
@@ -45,7 +46,7 @@ const INLINE_BUDGET: Duration = Duration::from_millis(150);
 /// A slow reconciliation is repeated at most this many times its cost apart.
 const INTERVAL_PER_COST: u32 = 20;
 /// Builds faster than this are not spaced.
-const UNSPACED_BUILD: Duration = Duration::from_secs(1);
+const UNSPACED_BUILD: Duration = QUERY_WAIT;
 /// Larger files are generated or minified.
 const MAX_FILE_BYTES: u64 = 1_500_000;
 const MAX_SKIPPED_LISTED: usize = 50;
@@ -59,7 +60,7 @@ pub struct Limits {
 }
 
 impl Default for Limits {
-    /// 36,000 files took 1.7 GB of memory and 83 s a build.
+    /// 36,000 files take 1.8 GB of memory at the peak and 25 s the first time.
     fn default() -> Self {
         Self {
             files: 40_000,
@@ -122,6 +123,7 @@ enum Command {
     /// Content hashes by path, for a type check about to start.
     Hashes(oneshot::Sender<HashMap<String, String>>),
     Semantic {
+        generation: u64,
         state: GraphSemanticState,
         check: Option<Box<TypeCheck>>,
         message: Option<String>,
@@ -135,6 +137,7 @@ pub struct WorkspaceIndex {
     view: Arc<RwLock<View>>,
     commands: mpsc::UnboundedSender<Command>,
     cancel: CancellationToken,
+    semantic_generation: Arc<AtomicU64>,
 }
 
 impl Drop for WorkspaceIndex {
@@ -165,6 +168,7 @@ impl WorkspaceIndex {
         }));
         let (commands, receiver) = mpsc::unbounded_channel();
         let cancel = CancellationToken::new();
+        let semantic_generation = Arc::new(AtomicU64::new(0));
         let indexer = Indexer {
             // Subscribing before the first scan loses nothing in between.
             events: workspace.subscribe(),
@@ -177,6 +181,8 @@ impl WorkspaceIndex {
             semantic: None,
             semantic_state: GraphSemanticState::Idle,
             semantic_message: None,
+            semantic_generation: Arc::clone(&semantic_generation),
+            applied_semantic_generation: 0,
             limits,
             forced: HashSet::new(),
             due: None,
@@ -213,6 +219,7 @@ impl WorkspaceIndex {
             view,
             commands,
             cancel,
+            semantic_generation,
         })
     }
 
@@ -270,12 +277,16 @@ impl WorkspaceIndex {
         check: Option<TypeCheck>,
         message: Option<String>,
     ) {
-        // Visible at once, so that a second refresh sees `running`.
+        // Visible at once, so that a second refresh sees `running`. The
+        // generation keeps a publish that was already building from writing
+        // an older state over this one.
+        let generation = self.semantic_generation.fetch_add(1, Ordering::AcqRel) + 1;
         if let Ok(mut view) = self.view.write() {
             view.semantic = state;
             view.message.clone_from(&message);
         }
         let _ = self.commands.send(Command::Semantic {
+            generation,
             state,
             check: check.map(Box::new),
             message,
@@ -346,6 +357,8 @@ struct Indexer {
     semantic: Option<Arc<TypeCheck>>,
     semantic_state: GraphSemanticState,
     semantic_message: Option<String>,
+    semantic_generation: Arc<AtomicU64>,
+    applied_semantic_generation: u64,
     /// Paths to re-read even if their stamp did not move.
     forced: HashSet<String>,
     due: Option<tokio::time::Instant>,
@@ -424,16 +437,29 @@ impl Indexer {
                 Command::Sync(reply) => syncing.push(reply),
                 Command::Hashes(reply) => hashing.push(reply),
                 Command::Semantic {
+                    generation,
                     state,
                     check,
                     message,
                 } => {
                     self.semantic_state = state;
                     self.semantic_message = message;
+                    self.applied_semantic_generation = generation;
+                    let latest = self.semantic_generation.load(Ordering::Acquire)
+                        == self.applied_semantic_generation;
+                    if latest {
+                        let notice = self.notice();
+                        let mut view = self
+                            .view
+                            .write()
+                            .unwrap_or_else(std::sync::PoisonError::into_inner);
+                        view.semantic = state;
+                        view.message = notice;
+                    }
                     if let Some(check) = check {
                         self.semantic = Some(Arc::from(check));
                         self.want_build(Instant::now());
-                    } else {
+                    } else if latest {
                         self.announce_semantic();
                     }
                 }
@@ -699,13 +725,15 @@ impl Indexer {
         let mut skipped = build.skipped;
         let skipped_total = (skipped.len() + self.left_out) as u64;
         skipped.truncate(MAX_SKIPPED_LISTED);
+        let pending_semantic =
+            self.semantic_generation.load(Ordering::Acquire) != self.applied_semantic_generation;
         let notice = self.notice();
-        let change = {
+        let (change, old) = {
             let mut view = self
                 .view
                 .write()
                 .unwrap_or_else(std::sync::PoisonError::into_inner);
-            view.graph = Arc::new(graph);
+            let old = std::mem::replace(&mut view.graph, Arc::new(graph));
             view.snapshot += 1;
             // More changes may have arrived while this one was built.
             view.state = if self.wanted > self.published && self.build_cost > QUERY_WAIT {
@@ -713,20 +741,26 @@ impl Indexer {
             } else {
                 GraphState::Ready
             };
-            view.semantic = self.semantic_state;
             view.semantic_files = build.semantic_files;
+            if !pending_semantic {
+                view.semantic = self.semantic_state;
+                view.message = notice;
+            }
             view.skipped = Arc::new(skipped);
             view.skipped_total = skipped_total;
             view.last_index_ms =
                 u64::try_from(build.since.elapsed().as_millis()).unwrap_or(u64::MAX);
-            view.message = notice;
-            Change {
+            let change = Change {
                 snapshot: view.snapshot,
                 state: view.state,
                 semantic: view.semantic,
                 changed_files: build.changed,
-            }
+            };
+            (change, old)
         };
+        // Freeing a large graph takes about a second: not under the lock, and
+        // not on the task that answers queries.
+        tokio::task::spawn_blocking(move || drop(old));
         let _ = self.changes.send(change);
     }
 
@@ -794,7 +828,7 @@ impl Indexer {
     }
 }
 
-fn is_excluded(path: &str) -> bool {
+pub(crate) fn is_excluded(path: &str) -> bool {
     path.split('/').any(|part| EXCLUDED_DIRS.contains(&part))
 }
 
@@ -1010,6 +1044,80 @@ mod tests {
         assert!(is_excluded("dist"));
         assert!(!is_excluded("src/target.rs"));
         assert!(!is_excluded("src/distance/mod.rs"));
+    }
+
+    #[tokio::test]
+    async fn publishing_keeps_a_semantic_state_set_during_the_build() {
+        use windagent_store::paths::ProfileRoot;
+        use windagent_workspace::WorkspaceRegistry;
+
+        let dir = tempfile::tempdir().expect("tempdir");
+        let root = dir.path().join("ws");
+        std::fs::create_dir_all(&root).expect("root");
+        let registry = WorkspaceRegistry::new(ProfileRoot::new(dir.path().join("profile")));
+        let workspace = registry.open(&root).expect("open");
+        let view = Arc::new(RwLock::new(View {
+            graph: Arc::new(Graph::default()),
+            snapshot: 1,
+            state: GraphState::Ready,
+            semantic: GraphSemanticState::Running,
+            semantic_files: 0,
+            skipped: Arc::new(Vec::new()),
+            skipped_total: 0,
+            last_index_ms: 0,
+            message: None,
+        }));
+        let (changes, _published) = mpsc::unbounded_channel();
+        let mut indexer = Indexer {
+            events: workspace.subscribe(),
+            workspace: Arc::clone(&workspace),
+            cache_dir: dir.path().join("cache"),
+            pipeline: Pipeline::default(),
+            limits: Limits::default(),
+            view: Arc::clone(&view),
+            changes,
+            files: BTreeMap::new(),
+            semantic: None,
+            semantic_state: GraphSemanticState::Idle,
+            semantic_message: None,
+            semantic_generation: Arc::new(AtomicU64::new(1)),
+            applied_semantic_generation: 0,
+            forced: HashSet::new(),
+            due: None,
+            walk_needed: false,
+            deferred: None,
+            last_stat: Instant::now(),
+            last_walk: Instant::now(),
+            stat_cost: Duration::ZERO,
+            walk_cost: Duration::ZERO,
+            left_out: 0,
+            wanted: 0,
+            published: 0,
+            changed: BTreeSet::new(),
+            changed_at: None,
+            building: None,
+            build_cost: Duration::ZERO,
+            build_failed: false,
+            build_after: tokio::time::Instant::now(),
+            waiting: Vec::new(),
+        };
+        indexer.publish(
+            Graph::default(),
+            Build {
+                handle: tokio::spawn(async { Graph::default() }),
+                generation: 0,
+                changed: Vec::new(),
+                skipped: Vec::new(),
+                semantic_files: 0,
+                since: Instant::now(),
+                started: Instant::now(),
+            },
+        );
+        assert_eq!(
+            view.read().expect("view").semantic,
+            GraphSemanticState::Running,
+            "a pending direct semantic state must survive publish"
+        );
     }
 
     #[test]

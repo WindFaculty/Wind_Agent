@@ -548,6 +548,48 @@ async fn long_results_stay_under_the_cap_and_page() {
 }
 
 #[tokio::test]
+async fn search_pages_past_hidden_hits() {
+    let secret =
+        |i: usize| -> &'static str { Box::leak(format!("secret_hit_{i}").into_boxed_str()) };
+    let visible =
+        |i: usize| -> &'static str { Box::leak(format!("visible_hit_{i}").into_boxed_str()) };
+    let mut hits: Vec<(&'static str, &'static str)> = (0..5).map(|i| (".env", secret(i))).collect();
+    hits.extend((0..30).map(|i| ("src/a.rs", visible(i))));
+    let fake = Arc::new(Fake {
+        hits,
+        ..Fake::default()
+    });
+    let (_fixture, session) = setup(fake, CodeGraphToolMode::Tool).await;
+
+    let first = text(
+        &session,
+        json!({"action": "search", "query": "hit", "limit": 20}),
+    )
+    .await;
+    assert!(
+        first.starts_with("30 matches, showing 20, index ready\n"),
+        "{first}"
+    );
+    assert!(first.contains("visible_hit_0  "), "{first}");
+    assert!(first.contains("visible_hit_19  "), "{first}");
+    assert!(first.ends_with("more: repeat with cursor=20\n"), "{first}");
+    assert!(!first.contains("secret_hit_"), "{first}");
+
+    let second = text(
+        &session,
+        json!({"action": "search", "query": "hit", "limit": 20, "cursor": 20}),
+    )
+    .await;
+    assert!(
+        second.starts_with("30 matches, showing 10, index ready\n"),
+        "{second}"
+    );
+    assert!(second.contains("visible_hit_20  "), "{second}");
+    assert!(second.contains("visible_hit_29  "), "{second}");
+    assert!(!second.contains("secret_hit_"), "{second}");
+}
+
+#[tokio::test]
 async fn files_the_agent_just_wrote_are_awaited() {
     let fake = Arc::new(Fake::default());
     let (_fixture, session) = setup(fake.clone(), CodeGraphToolMode::Tool).await;
