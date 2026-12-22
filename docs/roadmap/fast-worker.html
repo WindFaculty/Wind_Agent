@@ -313,6 +313,12 @@
               </table>
             </div>
             <p>Việc vượt quá một cửa sổ không nhồi thêm vào worker: coordinator chia nhỏ thành nhiều task, worker trả kết quả ngắn kèm đường dẫn tệp.</p>
+            <p><strong>FW1 đã cài (2026-12-22).</strong> <code>Session::set_model_call_options</code> nhận <code>reasoning_effort</code>, <code>max_output_tokens</code> và <code>context_window_cap</code>. Khi đặt trần đầu ra, các ngưỡng tính theo bảng trên với cửa sổ thật của model (262.144 thì ngưỡng cứng là 225.280). Đặt trần đầu ra hoặc trần cửa sổ thì phiên ước lượng 2,89 byte/token và bật các cờ CT2, CT4, CT5 của <a href="context-token-budget.html">kế hoạch ngân sách token</a>, trừ <code>reasoning_from_l1</code>; biến môi trường vẫn thắng. Phiên không đặt gì giữ nguyên hành vi cũ. Subagent nội bộ kế thừa hai trần; effort chỉ kế thừa khi cùng model.</p>
+            <ul>
+              <li>Worker nội bộ hiện chỉ nhận <code>effort</code>. Trần đầu ra theo loại việc do FW4 đặt.</li>
+              <li>Prompt đầu tiên quá lớn không nén được, nên FW4 phải kiểm độ dài brief trước khi tạo worker.</li>
+              <li>Request tóm tắt tính theo cửa sổ của model chính, chưa xét <code>summary_model</code> có cửa sổ nhỏ hơn.</li>
+            </ul>
           </section>
           <section id="phase">
             <h2>5. Các phase và phân công</h2>
