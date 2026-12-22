@@ -4,7 +4,7 @@ import type { CodegraphImpactResult, CodegraphMapResult, GraphFile, GraphFlowSte
 import { vi } from "../../i18n/vi";
 import { createCodegraphMock } from "../../ipc/mock/codegraph";
 import { BOUNDARIES, EDGE_KINDS, fileSelection, type GraphFilters } from "../../state/codegraphStore";
-import { arrowCurve, drawScene, popupOf, THEME_TOKENS, type Theme } from "./draw";
+import { arrowCurve, drawScene, fitLabel, popupOf, THEME_TOKENS, type Theme } from "./draw";
 import { FlowMode, groupSteps } from "./FlowMode";
 import { groupImpact, ImpactMode } from "./ImpactMode";
 import { layoutGraph, updateLayout, type Box, type GraphLayout, type LayoutInput } from "./layout";
@@ -22,6 +22,7 @@ import {
   partsOf,
   frameAt,
   hitTest,
+  hoverName,
   indexBoxes,
   neighborhood,
   OVERVIEW_EDGES,
@@ -392,7 +393,8 @@ test("impact mode groups results, marks uncertainty and handles empty and error"
 
 let calls = 0;
 const context = new Proxy({} as Record<string, unknown>, {
-  get: (target, key: string) => target[key] ?? (() => void (calls += 1)),
+  get: (target, key: string) =>
+    target[key] ?? (key === "measureText" ? (text: string) => ({ width: text.length * 6 }) : () => void (calls += 1)),
   set: (target, key: string, value) => ((target[key] = value), true),
 }) as unknown as CanvasRenderingContext2D;
 const theme = Object.fromEntries(Object.keys(THEME_TOKENS).map((key) => [key, "#000"])) as Theme;
@@ -511,4 +513,21 @@ test("messages from the host are shown in Vietnamese, unknown ones as they are",
   expect(hostMessage("the repository is too large: 12 files are not in the graph")).toBe("Repo quá lớn: 12 file không có trong bản đồ.");
   expect(hostMessage("a type check needs 8 GB of free memory")).toBe("Phân tích kiểu cần 8 GB RAM trống.");
   expect(hostMessage("rust-analyzer exited with code 1")).toBe("rust-analyzer exited with code 1");
+});
+
+test("a folder name shrinks, then takes its short form, then is cut", () => {
+  const measure = (text: string, size: number) => text.length * size * 0.5;
+  const fit = (names: string[], max: number) => fitLabel(measure, names, max, [12, 9]);
+  expect(fit(["assistant"], 60)).toEqual({ text: "assistant", size: 12 });
+  expect(fit(["assistant"], 42)).toEqual({ text: "assistant", size: 9 });
+  expect(fit(["3 small folders", "+3"], 20)).toEqual({ text: "+3", size: 12 });
+  expect(fit(["assistant"], 30)).toEqual({ text: "assis…", size: 9 });
+  expect(fit(["assistant"], 5)).toBeUndefined();
+});
+
+test("hovering names a file or folder by its full path", () => {
+  const scene = buildScene(layoutGraph(small.files, 1), small, filters, 1);
+  expect(hoverName(scene, { type: "file", index: 0 })).toBe(scene.layout.files[0]!.path);
+  expect(hoverName(scene, { type: "frame", index: 1 })).toBe(scene.layout.frames[1]!.path);
+  expect(hoverName(scene, undefined)).toBe("");
 });

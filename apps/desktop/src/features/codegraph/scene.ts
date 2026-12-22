@@ -367,6 +367,15 @@ export function hitTest(scene: Scene, spatial: SpatialIndex, x: number, y: numbe
   return undefined;
 }
 
+/** Full path of whatever is under the pointer, for names too small to draw. */
+export function hoverName(scene: Scene, hit: Hit | undefined): string {
+  if (!hit) return "";
+  if (hit.type === "file") return scene.layout.files[hit.index]?.path ?? "";
+  const frame = scene.layout.frames[hit.index];
+  if (!frame) return "";
+  return frame.path.replace(/\*$/, vi.codegraph.otherFolders(frame.others ?? 0));
+}
+
 export function fitCamera(box: Box, width: number, height: number): Camera {
   const k = Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, Math.min(width / (box.w + 40), height / (box.h + 40))));
   return { k, x: box.x + box.w / 2 - width / 2 / k, y: box.y + box.h / 2 - height / 2 / k };

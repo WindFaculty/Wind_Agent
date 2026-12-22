@@ -63,9 +63,9 @@
 .cg-error button { flex: none; white-space: nowrap; }
 
 @container (max-width: 760px) {
-  .cg-body { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 3fr) minmax(0, 2fr); }
+  .cg-body { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 1fr) minmax(0, 28%); }
   .cg-detail { border-left: 0; border-top: 1px solid var(--border); }
-  .cg-map-body { grid-template-columns: minmax(0, 1fr); grid-template-rows: 140px minmax(0, 1fr); }
+  .cg-map-body { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 24%) minmax(0, 1fr); }
 }
 
 .cg-pane { flex: 1; min-height: 0; overflow: auto; padding: var(--space-3); }

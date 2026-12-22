@@ -13,6 +13,7 @@ import {
   foldKey,
   frameAt,
   hitTest,
+  hoverName,
   indexBoxes,
   neighborFile,
   neighborhood,
@@ -243,6 +244,7 @@ export function GraphCanvas({ viewKey = "", layout, map, filters, selection, sym
             if (camera) {
               const { offsetX, offsetY } = event.nativeEvent;
               setFocusFrame(frameAt(scene, camera.x + offsetX / camera.k, camera.y + offsetY / camera.k));
+              event.currentTarget.title = hoverName(scene, at(offsetX, offsetY).hit);
             }
             return;
           }

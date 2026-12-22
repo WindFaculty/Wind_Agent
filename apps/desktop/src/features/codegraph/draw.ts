@@ -117,6 +117,9 @@ export interface View {
   focusFrame?: number;
 }
 
+const SMALL_CARD_H = 10;
+const SMALL_CARD_W = 34;
+
 function clip(text: string, chars: number): string {
   return text.length > chars ? `${text.slice(0, Math.max(1, chars - 1))}…` : text;
 }
@@ -205,8 +208,50 @@ function drawArrow(ctx: CanvasRenderingContext2D, from: Box, to: Box, label: str
   if (label) ctx.fillText(label, (sx + 2 * cx + ex) / 4, (sy + 2 * cy + ey) / 4);
 }
 
-const frameName = (frame: { label: string; others?: number }): string =>
-  frame.others === undefined ? frame.label : vi.codegraph.otherFolders(frame.others);
+/** The longest of `names` that fits, at the largest font size; else the first one cut short. */
+export function fitLabel(
+  measure: (text: string, size: number) => number,
+  names: readonly string[],
+  max: number,
+  sizes: readonly number[],
+): { text: string; size: number } | undefined {
+  for (const text of names) {
+    for (const size of sizes) if (measure(text, size) <= max) return { text, size };
+  }
+  const size = sizes[sizes.length - 1]!;
+  const first = names[0]!;
+  for (let length = first.length - 1; length >= 2; length -= 1) {
+    const text = `${first.slice(0, length)}…`;
+    if (measure(text, size) <= max) return { text, size };
+  }
+  return undefined;
+}
+
+/** A folder title in screen pixels `px`, shrinking down to 9 before it is cut. */
+function drawName(
+  ctx: CanvasRenderingContext2D,
+  frame: { label: string; others?: number },
+  x: number,
+  y: number,
+  room: number,
+  px: number,
+  k: number,
+): void {
+  const font = (size: number) => `600 ${size / k}px system-ui, sans-serif`;
+  const names = frame.others === undefined ? [frame.label] : [vi.codegraph.otherFolders(frame.others), `+${frame.others}`];
+  const label = fitLabel(
+    (text, size) => {
+      ctx.font = font(size);
+      return ctx.measureText(text).width;
+    },
+    names,
+    room,
+    [px, 10, 9],
+  );
+  if (!label) return;
+  ctx.font = font(label.size);
+  ctx.fillText(label.text, x, y);
+}
 
 /**
  * Proportional boundary stripe plus "name · files · boundaries". `top` is pushed
@@ -230,8 +275,7 @@ function drawFrameHeader(
     if (top + 14 / k <= frame.y + frame.h) {
       ctx.textAlign = "left";
       ctx.fillStyle = theme.text;
-      ctx.font = `600 ${11 / k}px system-ui, sans-serif`;
-      ctx.fillText(clip(frameName(frame), Math.floor(screen / 7)), frame.x + 4 / k, top + 7 / k);
+      drawName(ctx, frame, frame.x + 4 / k, top + 7 / k, frame.w - 6 / k, 11, k);
       return top + 14 / k;
     }
     return top;
@@ -247,12 +291,10 @@ function drawFrameHeader(
     ctx.fillRect(x, top, (frame.w * count) / total, stripe);
     x += (frame.w * count) / total;
   }
-  const name = frameName(frame);
   const chars = Math.floor(screen / 7);
   ctx.textAlign = "left";
   ctx.fillStyle = theme.text;
-  ctx.font = `600 ${12 / k}px system-ui, sans-serif`;
-  ctx.fillText(clip(name, chars), frame.x + 6 / k, top + stripe + band * 0.3);
+  drawName(ctx, frame, frame.x + 6 / k, top + stripe + band * 0.3, frame.w - 8 / k, 12, k);
   ctx.fillStyle = theme.muted;
   ctx.font = `${10.5 / k}px system-ui, sans-serif`;
   const names = counts.map(([boundary]) => vi.codegraph.boundaries[boundary]).join(", ");
@@ -358,6 +400,12 @@ export function drawScene(ctx: CanvasRenderingContext2D, scene: Scene, spatial: 
       ctx.fillStyle = theme.muted;
       ctx.font = "11px system-ui, sans-serif";
       ctx.fillText(vi.codegraph.boundaries[file.boundary], file.x + 12, file.y + 29);
+    } else if (file.h * k >= SMALL_CARD_H && file.w * k >= SMALL_CARD_W) {
+      // Too small for two lines: the name alone, at a readable screen size.
+      ctx.fillStyle = theme.text;
+      ctx.font = `${9 / k}px system-ui, sans-serif`;
+      const label = fitLabel((text) => ctx.measureText(text).width, [file.label], file.w - 8 / k, [9]);
+      if (label) ctx.fillText(label.text, file.x + 6 / k, file.y + file.h / 2);
     }
   }
   ctx.globalAlpha = 1;
