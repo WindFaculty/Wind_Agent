@@ -366,6 +366,7 @@ impl Session {
                 self.persist_user_message(new_item_id(), turn_id, content)
                     .await?;
             }
+            self.remind_draft(turn_id, step).await?;
             // Brief I graceful cap: the last allowed step goes out without
             // tools and completes with the model's text instead of failing.
             let max_steps = self.max_steps();

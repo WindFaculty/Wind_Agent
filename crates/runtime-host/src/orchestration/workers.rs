@@ -173,10 +173,12 @@ pub fn worker_preamble(input: &WorkerPreambleInput<'_>) -> String {
         );
     }
     if input.kind == Some(WorkerKind::Code) {
-        sections.push(
-            "Write a solution that works to the target file early, then improve it. Before you report an algorithm or input/output code as done, test it in run_command with `solution_check --brute .windagent/tmp/brute.py --gen .windagent/tmp/gen.py solution.py` (brute force plus random inputs) instead of writing your own compare script."
-                .to_string(),
-        );
+        let mut code = "Read the task and the files it needs. As soon as you have one approach, write a complete runnable version to the target file; only then test, measure and improve it: a slow or unproven draft beats no file. Before you report an algorithm or input/output code as done, test it in run_command with `solution_check --brute .windagent/tmp/brute.py --gen .windagent/tmp/gen.py solution.py` (brute force plus random inputs) instead of writing your own compare script. run_command already starts in the workspace root and solution_check is available there."
+            .to_string();
+        if let Some(python) = windagent_agent::tools::solution_check::python_note() {
+            code.push_str(python);
+        }
+        sections.push(code);
     }
     if input.depth < input.max_depth && input.tools == PreambleTools::Internal {
         sections.push(format!(
@@ -192,6 +194,27 @@ pub fn worker_preamble(input: &WorkerPreambleInput<'_>) -> String {
     }
     sections.push(format!("=== TASK ===\n{}", input.task_spec));
     sections.join("\n\n")
+}
+
+/// Đề nói rõ chỉ đọc hoặc chỉ báo cáo: không nhắc ghi bản nháp. Chỉ nhận
+/// cụm từ tường minh; đề khác vẫn được nhắc, và lời nhắc đầu có điều kiện.
+fn report_only(task_spec: &str) -> bool {
+    const PHRASES: [&str; 12] = [
+        "read-only",
+        "read only task",
+        "do not modify",
+        "do not edit",
+        "do not change any",
+        "don't modify",
+        "without changing",
+        "report only",
+        "only report",
+        "không sửa",
+        "chỉ đọc",
+        "chỉ báo cáo",
+    ];
+    let spec = task_spec.to_lowercase();
+    PHRASES.iter().any(|phrase| spec.contains(phrase))
 }
 
 /// Worker tool registry: m1 tools + the three worker tools, without the six
@@ -3229,6 +3252,12 @@ async fn run_worker_inner(
         }),
     };
     actor.session.reset_worker_turn_flags();
+    if kind == Some(WorkerKind::Code) && !report_only(&task.spec) {
+        actor.session.watch_for_draft(
+            deadline.into_std(),
+            Duration::from_secs(cap_timeout_secs.max(1)),
+        );
+    }
     actor
         .session
         .set_stream_retry_attempts(WORKER_STREAM_RETRIES);
@@ -3917,6 +3946,20 @@ mod tests {
         let docs = text(Some(WorkerKind::Docs), PreambleTools::Internal);
         assert!(docs.contains(".windagent/tmp/") && !docs.contains("solution_check"));
         assert!(!text(None, PreambleTools::ExternalMcp).contains(".windagent"));
+    }
+
+    #[test]
+    fn only_an_explicit_read_only_task_skips_the_draft_reminder() {
+        for yes in [
+            "Read-only review of src/a.rs",
+            "Find the bug. Do not modify files.",
+            "Khảo sát và chỉ báo cáo",
+        ] {
+            assert!(report_only(yes), "{yes}");
+        }
+        for no in ["Implement solve() in solution.py", "Fix the failing test"] {
+            assert!(!report_only(no), "{no}");
+        }
     }
 
     #[test]

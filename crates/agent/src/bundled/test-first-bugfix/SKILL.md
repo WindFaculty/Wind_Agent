@@ -1,6 +1,6 @@
 ---
 name: test-first-bugfix
-description: Use when fixing a bug or implementing behavior where a reproduction exists - write a failing asserting probe first, watch it fail for the expected reason, then make the minimal fix; for features, write the first-slice probe before production code
+description: Use when fixing a bug or changing existing behavior that a probe can reproduce - write a failing asserting probe first, watch it fail for the expected reason, then make the minimal fix. Not for writing a new program or file from scratch
 ---
 
 # Test-First Bugfix

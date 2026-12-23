@@ -497,6 +497,8 @@ pub struct Session {
     /// Extra environment variables forwarded to commands started by this
     /// session (e.g. `CARGO_TARGET_DIR` for orchestration workers, PH10).
     command_env: Mutex<Vec<(String, String)>>,
+    /// FW9: lời nhắc ghi bản nháp; `None` thì tắt.
+    pub(crate) draft_watch: Mutex<Option<crate::draft_reminder::DraftWatch>>,
     /// First background `NeedsApproval` verdict of the current turn.
     background_pending: Mutex<Option<windagent_protocol::v3::PendingApproval>>,
     /// Host-forced tool profile (PH21 maintenance sessions); overrides the
@@ -630,6 +632,7 @@ impl Session {
             safety_blocks: AtomicU64::new(0),
             background: Mutex::new(None),
             command_env: Mutex::new(Vec::new()),
+            draft_watch: Mutex::new(None),
             background_pending: Mutex::new(None),
             forced_profile: Mutex::new(None),
             company_context: Mutex::new(None),
@@ -920,6 +923,7 @@ impl Session {
             safety_blocks: AtomicU64::new(0),
             background: Mutex::new(None),
             command_env: Mutex::new(Vec::new()),
+            draft_watch: Mutex::new(None),
             background_pending: Mutex::new(None),
             forced_profile: Mutex::new(None),
             company_context: Mutex::new(None),

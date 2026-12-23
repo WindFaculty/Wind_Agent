@@ -838,3 +838,145 @@ async fn natural_ways_of_naming_the_solution_work() {
         );
     }
 }
+
+/// FW9: trong lệnh ghép, `which`/`command -v`/`type` thấy lệnh và lời gọi
+/// nhận một câu nêu cách gọi đúng thay vì "command not found".
+#[tokio::test]
+async fn compound_commands_find_solution_check() {
+    let fixture = fixture(&[("s.py", "print(1)\n")]);
+    let (session, _sink) = new_session(&fixture, "mock-1").await;
+    for command in [
+        "which sh solution_check; echo done",
+        "command -v solution_check || echo missing",
+        "type solution_check && echo done",
+    ] {
+        let outcome = RunCommandWithCheck
+            .execute(&context(&session), json!({ "command": command }))
+            .await;
+        assert!(
+            outcome.text.contains("exit code: 0"),
+            "{command}: {}",
+            outcome.text
+        );
+        for wrong in ["no solution_check in", "missing", "not found"] {
+            assert!(!outcome.text.contains(wrong), "{command}: {}", outcome.text);
+        }
+    }
+    let outcome = RunCommandWithCheck
+        .execute(
+            &context(&session),
+            json!({"command": "cd . && solution_check s.py"}),
+        )
+        .await;
+    assert!(
+        outcome.text.contains("make it the whole run_command"),
+        "{}",
+        outcome.text
+    );
+    assert!(
+        !outcome.text.contains("command not found"),
+        "{}",
+        outcome.text
+    );
+    assert!(
+        !fixture.workspace.display_root().join(".windagent").exists(),
+        "thư mục stub chưa xoá"
+    );
+}
+
+/// Chạy một lượt và trả các lời nhắc bản nháp đã ghi vào lịch sử.
+async fn reminders(
+    watch: Option<(u64, u64)>,
+    before: impl FnOnce(&std::path::Path),
+    replies: Vec<(&str, Value)>,
+) -> Vec<String> {
+    let fixture = fixture(&[("task.txt", "do it\n")]);
+    let (session, _sink) = new_session(&fixture, "mock-1").await;
+    if let Some((left, budget)) = watch {
+        session.watch_for_draft(
+            std::time::Instant::now() + std::time::Duration::from_secs(left),
+            std::time::Duration::from_secs(budget),
+        );
+    }
+    std::thread::sleep(std::time::Duration::from_millis(50));
+    before(fixture.workspace.display_root());
+    let gateway = ScriptedGateway::new();
+    for reply in replies {
+        gateway.push(tool_calls(&[reply]));
+    }
+    gateway.push(text_reply("done"));
+    let turn = session
+        .prompt(
+            vec![ContentBlock::Text {
+                text: "solve".to_string(),
+            }],
+            None,
+        )
+        .await
+        .expect("prompt");
+    session
+        .run_turn(&turn, Arc::new(gateway))
+        .await
+        .expect("run");
+    session
+        .items()
+        .expect("items")
+        .into_iter()
+        .filter_map(|(_, item)| match item {
+            Item::UserMessage {
+                content,
+                system: true,
+                ..
+            } => match content.first() {
+                Some(ContentBlock::Text { text }) if text.starts_with("[host]") => {
+                    Some(text.clone())
+                }
+                _ => None,
+            },
+            _ => None,
+        })
+        .collect()
+}
+
+fn read() -> (&'static str, Value) {
+    ("read_file", json!({"path": "task.txt"}))
+}
+
+#[tokio::test]
+async fn a_worker_without_a_draft_is_reminded_once_per_third() {
+    let sent = reminders(Some((500, 900)), |_| {}, vec![read(), read()]).await;
+    assert_eq!(sent.len(), 1, "{sent:?}");
+    assert!(sent[0].contains("About 9 min left"), "{}", sent[0]);
+    let late = reminders(Some((100, 900)), |_| {}, vec![read()]).await;
+    assert_eq!(late.len(), 1, "{late:?}");
+    assert!(late[0].contains("Write it now"), "{}", late[0]);
+}
+
+#[tokio::test]
+async fn no_reminder_when_early_unwatched_or_already_written() {
+    assert!(
+        reminders(Some((800, 900)), |_| {}, vec![read()])
+            .await
+            .is_empty()
+    );
+    assert!(reminders(None, |_| {}, vec![read()]).await.is_empty());
+    // Lệnh shell ghi tệp: nhận ra qua mtime.
+    let shell = reminders(
+        Some((100, 900)),
+        |root| std::fs::write(root.join("solution.py"), "pass\n").expect("write"),
+        vec![read()],
+    )
+    .await;
+    assert!(shell.is_empty(), "{shell:?}");
+    // Tệp nháp trong .windagent không tính.
+    let scratch = reminders(
+        Some((100, 900)),
+        |root| {
+            std::fs::create_dir_all(root.join(".windagent/tmp")).expect("dir");
+            std::fs::write(root.join(".windagent/tmp/gen.py"), "pass\n").expect("write");
+        },
+        vec![read()],
+    )
+    .await;
+    assert_eq!(scratch.len(), 1, "{scratch:?}");
+}

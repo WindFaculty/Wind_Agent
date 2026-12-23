@@ -99,7 +99,30 @@ const HELP: &str = "solution_check [--brute f] [--gen f] [--examples f.json] [--
 
 /// Thêm vào kết quả của lệnh shell có nhắc tên mà không phải lời gọi, ví dụ
 /// `which solution_check`.
-const NOT_IN_SHELL: &str = "\nNote: solution_check is available. The host runs it, not a shell, so `which` does not find it. Make it the whole command, for example: ";
+const NOT_IN_SHELL: &str = "\nNote: solution_check is available. The host runs it, not a shell, so make it the whole command, for example: ";
+
+/// Đứng trên PATH khi lệnh shell nhắc tên, để `which`, `command -v` và `type`
+/// thấy lệnh, còn lời gọi nằm trong lệnh ghép nhận cách gọi đúng thay vì
+/// "command not found". Không chạy gì của lời giải.
+const STUB: &str = "#!/bin/sh\necho 'solution_check is available, but the host runs it: make it the whole run_command (no cd, ; or && around it), e.g. solution_check --brute brute.py --gen gen.py solution.py'\nexit 2\n";
+
+/// Ghi stub vào thư mục tạm riêng của lần gọi.
+fn stub_dir(ctx: &ToolContext) -> Option<Scratch> {
+    let dir = Scratch(
+        ctx.workspace
+            .display_root()
+            .join(format!("{}-bin", scratch_name(ctx))),
+    );
+    std::fs::create_dir_all(&dir.0).ok()?;
+    let file = dir.0.join(COMMAND_WORD);
+    std::fs::write(&file, STUB).ok()?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(&file, std::fs::Permissions::from_mode(0o755)).ok()?;
+    }
+    Some(dir)
+}
 
 /// Lỗi một dòng kèm một lời gọi đúng.
 fn usage(problem: &str) -> String {
@@ -408,6 +431,27 @@ fn default_python() -> &'static str {
         .unwrap_or("python")
 }
 
+/// Câu cho preamble worker viết mã: tên và phiên bản Python chạy được. Hỏi
+/// một lần cho cả tiến trình.
+pub fn python_note() -> Option<&'static str> {
+    static NOTE: std::sync::OnceLock<Option<String>> = std::sync::OnceLock::new();
+    NOTE.get_or_init(|| {
+        let name = default_python();
+        let mut command = std::process::Command::new(name);
+        command.arg("--version");
+        #[cfg(windows)]
+        {
+            use std::os::windows::process::CommandExt;
+            command.creation_flags(0x0800_0000); // CREATE_NO_WINDOW
+        }
+        let output = command.output().ok().filter(|out| out.status.success())?;
+        let version = String::from_utf8_lossy(&output.stdout);
+        let version = version.trim().strip_prefix("Python ")?;
+        Some(format!(" Python is `{name}` ({version})."))
+    })
+    .as_deref()
+}
+
 /// Lệnh chạy và các lời giải, sau khi điền phần model bỏ trống: `.py` không
 /// cần `--run`; tên tệp lời giải viết thẳng trong `--run` được hiểu là
 /// `{file}`. Lệnh thu được vẫn qua quyền như mọi lệnh khác.
@@ -544,6 +588,7 @@ impl Runner<'_> {
             self.ctx,
             json!({"command": program.command, "timeout_s": self.time_limit_s}),
             Some(MEMORY_LIMIT_BYTES),
+            None,
         )
         .await;
         let elapsed = began.elapsed();
@@ -865,7 +910,7 @@ fn render(plan: &Plan, tally: &Tally, tried: (usize, u64), note: Option<String>)
 }
 
 /// Đoạn thêm vào mô tả `run_command` của worker viết mã.
-const DESCRIPTION: &str = " To test code that reads stdin and writes stdout (do this before reporting an algorithm done, instead of writing your own compare script), make the whole command one solution_check call; the host runs it, so `which` does not find it. Copy and adapt: `solution_check --brute .windagent/tmp/brute.py --gen .windagent/tmp/gen.py solution.py`. --gen reads a seed from stdin and prints one input; --brute is an obviously correct solution. Files other than .py also need --run \"cmd {file}\". Also --examples ex.json (list of {\"input\",\"expected\"}), --checker f, --compare lines|tokens|float, --seeds N, --time-limit S. It returns the smallest failing input, the slowest run and runtime errors; agreement alone is not proof. At most 4 checks per task; no pipes, redirects or cd around it.";
+const DESCRIPTION: &str = " To test code that reads stdin and writes stdout (do this before reporting an algorithm done, instead of writing your own compare script), make the whole command one solution_check call; the host runs it, not a shell. Copy and adapt: `solution_check --brute .windagent/tmp/brute.py --gen .windagent/tmp/gen.py solution.py`. --gen reads a seed from stdin and prints one input; --brute is an obviously correct solution. Files other than .py also need --run \"cmd {file}\". Also --examples ex.json (list of {\"input\",\"expected\"}), --checker f, --compare lines|tokens|float, --seeds N, --time-limit S. It returns the smallest failing input, the slowest run and runtime errors; agreement alone is not proof. At most 4 checks per task; no pipes, redirects or cd around it.";
 
 /// `run_command` của worker viết mã: thêm lệnh `solution_check`.
 pub struct RunCommandWithCheck;
@@ -961,7 +1006,9 @@ impl Tool for RunCommandWithCheck {
             let Some(flags) = command_of(&args) else {
                 let command = args.get("command").and_then(Value::as_str);
                 let mentioned = command.is_some_and(mentions_command) && supported(ctx).is_ok();
-                let mut outcome = RunCommand.execute(ctx, args).await;
+                let stub = mentioned.then(|| stub_dir(ctx)).flatten();
+                let prefix = stub.as_ref().map(|dir| dir.0.as_path());
+                let mut outcome = RunCommand::execute_limited(ctx, args, None, prefix).await;
                 if mentioned && !outcome.cancelled {
                     outcome.text.push_str(NOT_IN_SHELL);
                     outcome.text.push_str(EXAMPLE_CALL);
