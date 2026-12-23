@@ -10291,6 +10291,9 @@
         "tray": {
           "$ref": "#/$defs/TraySetting"
         },
+        "trigger": {
+          "$ref": "#/$defs/TriggerSetting"
+        },
         "vm": {
           "$ref": "#/$defs/VmSettings"
         },
@@ -10321,6 +10324,7 @@
         "voice",
         "tray",
         "orchestration",
+        "trigger",
         "insight",
         "vm",
         "shared_vm",
@@ -10398,6 +10402,9 @@
         },
         "tray": {
           "$ref": "#/$defs/TraySetting"
+        },
+        "trigger": {
+          "$ref": "#/$defs/TriggerSetting"
         },
         "vm": {
           "$ref": "#/$defs/VmSettings"
@@ -11118,6 +11125,46 @@
       "required": [
         "close_to_tray",
         "autostart"
+      ],
+      "type": "object"
+    },
+    "TriggerSetting": {
+      "additionalProperties": false,
+      "description": "Global trigger controls; trigger definitions live in `trigger.*`.",
+      "properties": {
+        "default_poll_interval_secs": {
+          "description": "Poll interval in seconds for triggers that leave their own interval 0.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "enabled": {
+          "description": "`false` stops every trigger; schedules and background runs are not affected.",
+          "type": "boolean"
+        },
+        "webhook_bind": {
+          "description": "Loopback address the local webhook listens on: `127.0.0.1` or `::1`.",
+          "type": "string"
+        },
+        "webhook_port": {
+          "description": "Webhook listener port; 0 turns the listener off.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "webhook_rate_limit_per_min": {
+          "description": "Accepted webhook deliveries per trigger per minute.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "enabled",
+        "webhook_bind",
+        "webhook_port",
+        "webhook_rate_limit_per_min",
+        "default_poll_interval_secs"
       ],
       "type": "object"
     },

@@ -22,16 +22,23 @@ import { EventBus, type Sink } from "./events";
 import { apiError, fail, invalid, MockError } from "./fail";
 import { approvalHandlers } from "./ns/approval";
 import { assistantHandlers } from "./ns/assistant";
+import { changeHandlers } from "./ns/change";
 import { eventHandlers } from "./ns/event";
+import { fileHandlers } from "./ns/file";
+import { gitHandlers } from "./ns/git";
 import { jobHandlers, Jobs } from "./ns/job";
+import { modelHandlers } from "./ns/model";
 import { notificationHandlers } from "./ns/notification";
 import { Orchestration, orchestrationHandlers } from "./ns/orchestration";
 import { overviewHandlers } from "./ns/overview";
 import { sessionHandlers } from "./ns/session";
+import { settingHandlers } from "./ns/setting";
 import { systemHandlers } from "./ns/system";
 import { turnHandlers } from "./ns/turn";
+import { usageHandlers } from "./ns/usage";
 import { vmHandlers } from "./ns/vm";
 import { voiceHandlers } from "./ns/voice";
+import { publishWorkspace, workspaceHandlers } from "./ns/workspace";
 import { OverviewFeed } from "./overview";
 import { SCRIPTS, seed, type ScenarioName } from "./scenarios";
 import { Store } from "./state";
@@ -64,6 +71,13 @@ const HANDLERS: Handlers = {
   ...assistantHandlers,
   ...voiceHandlers,
   ...orchestrationHandlers,
+  ...workspaceHandlers,
+  ...fileHandlers,
+  ...modelHandlers,
+  ...usageHandlers,
+  ...settingHandlers,
+  ...changeHandlers,
+  ...gitHandlers,
 };
 
 export interface MockOptions {
@@ -148,6 +162,8 @@ export class MockHost {
     this.jobs = new Jobs(this.clock, this.store);
     this.orchestration = new Orchestration(this.clock, this.bus, this.store);
     seed(this.store, scenario);
+    // After seeding: only real changes republish a workspace.
+    this.store.onWorkspaceTouched = (workspaceId) => publishWorkspace(this, workspaceId);
     this.overview = new OverviewFeed(this.clock, this.bus, this.store);
     // After seeding: the sample data is the starting point, not a change.
     this.bus.onChange = () => this.overview.touch();

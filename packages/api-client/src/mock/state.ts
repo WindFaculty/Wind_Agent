@@ -14,6 +14,7 @@ import type {
   SystemStatusResult,
   Todo,
   Turn,
+  UsageCall,
 } from "../generated/types";
 import type { Clock } from "./clock";
 import type { EventBus } from "./events";
@@ -45,6 +46,17 @@ export interface Blob {
   binary: boolean;
 }
 
+/** One save from the editor, turned into a change set by the change screens. */
+export interface FileWriteRecord {
+  change_id: string;
+  workspace_id: string;
+  path: string;
+  /** Absent when the save created the file. */
+  before?: string;
+  after: string;
+  created_ms: number;
+}
+
 /** Everything the host keeps. Each change publishes the matching event. */
 export class Store {
   readonly sessions = new Map<string, SessionRecord>();
@@ -63,6 +75,12 @@ export class Store {
     ]),
   );
   readonly plans = new Map<string, PlanRecord>();
+  /** Every recorded model call, oldest first; the usage screens read it. */
+  readonly usageCalls: UsageCall[] = [];
+  /** Saves made with `file.write`, oldest first. */
+  readonly fileWrites: FileWriteRecord[] = [];
+  /** Called when the sessions or workers of a workspace change, for the `workspaces` topic. */
+  onWorkspaceTouched: (workspaceId: string) => void = () => {};
   private readonly approvalListeners: ((approval: Approval) => void)[] = [];
   /** Tokens of the model calls made today. */
   tokens = 0;
@@ -116,6 +134,7 @@ export class Store {
     const record: SessionRecord = { session, items: [], turns: [], todos: [] };
     this.sessions.set(session.session_id, record);
     this.bus.publish("sessions", { type: "session.created", data: session });
+    this.onWorkspaceTouched(session.workspace_id);
     return record;
   }
 
@@ -140,6 +159,13 @@ export class Store {
       }
     }
     this.bus.publish("sessions", { type: "session.deleted", data: { session_id, workspace_id } });
+    this.onWorkspaceTouched(workspace_id);
+  }
+
+  /** Keeps a finished or failed model call and tells the usage screens about it. */
+  recordUsage(call: UsageCall): void {
+    this.usageCalls.push(call);
+    this.bus.publish("model", { type: "usage.recorded", data: call });
   }
 
   addItem(record: SessionRecord, body: ItemBody, complete = true, turnId?: string): Item {
