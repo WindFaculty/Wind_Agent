@@ -1,0 +1,68 @@
+import type { Overview } from "../generated/types";
+import type { Clock } from "./clock";
+import type { EventBus } from "./events";
+import type { Store } from "./state";
+
+const INTERVAL_MS = 1000;
+/** Price used to turn the counted tokens into a cost. */
+const USD_PER_TOKEN = 0.000003;
+
+/** Everything here follows from what the store holds. */
+export function overviewOf(store: Store): Overview {
+  const running = [...store.sessions.values()]
+    .filter(({ session }) => session.active_turn_id)
+    .map(({ session }) => session.session_id);
+  const enabled = [...store.providers.values()].filter((provider) => provider.enabled);
+  return {
+    running_sessions: running,
+    pending_approvals: [...store.approvals.values()].filter((entry) => entry.state === "pending")
+      .length,
+    unread_notifications: store.unreadCount(),
+    orchestrations: [],
+    machines: [
+      {
+        name: "Máy của bạn",
+        cpu_ratio: Math.min(1, 0.07 + 0.18 * running.length),
+        memory_used_mib: 9_200 + 600 * running.length,
+        memory_total_mib: 32_768,
+      },
+    ],
+    providers_enabled: enabled.length,
+    providers_healthy: enabled.filter((provider) => provider.healthy).length,
+    tokens_today: store.tokens,
+    cost_today_usd: (store.tokens * USD_PER_TOKEN).toFixed(2),
+  };
+}
+
+/** Publishes the whole overview after changes, at most once per interval. */
+export class OverviewFeed {
+  private scheduled = false;
+  private last = -Infinity;
+  private sent: string | undefined;
+
+  constructor(
+    private readonly clock: Clock,
+    private readonly bus: EventBus,
+    private readonly store: Store,
+  ) {}
+
+  touch(): void {
+    if (this.scheduled) return;
+    this.scheduled = true;
+    const wait = Math.max(0, this.last + INTERVAL_MS - this.clock.now());
+    this.clock.schedule(wait, () => {
+      this.scheduled = false;
+      const data = overviewOf(this.store);
+      const text = JSON.stringify(data);
+      if (text === this.sent) return;
+      this.sent = text;
+      this.last = this.clock.now();
+      this.bus.publish("overview", { type: "overview.updated", data });
+    });
+  }
+
+  /** A snapshot may be ahead of the last event, so the next change is sent whatever it is. */
+  snapshotTaken(): void {
+    this.sent = undefined;
+  }
+}

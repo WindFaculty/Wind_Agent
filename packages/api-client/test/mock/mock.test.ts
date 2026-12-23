@@ -111,7 +111,8 @@ describe("contract", () => {
   test("handshake lists the methods that have a handler", async () => {
     const host = await connect();
     const result = host.send("system.handshake", { api_version: 4, client: { name: "t", version: "1" } });
-    expect(result.methods.sort()).toEqual(Object.keys(METHODS).sort());
+    const groupA = Object.entries(METHODS).flatMap(([name, spec]) => (spec.group === "A" ? [name] : []));
+    expect(result.methods.sort()).toEqual(groupA.sort());
     expect(code(() => host.send("git.push" as "system.health", {}))).toBe("unsupported");
     expect(code(() => host.send("toString" as "system.health", {}))).toBe("unsupported");
     expect(code(() => host.send("system.handshake", { api_version: 3, client: { name: "t", version: "1" } }))).toBe(

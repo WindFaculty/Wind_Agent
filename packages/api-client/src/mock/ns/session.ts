@@ -19,7 +19,6 @@ function findSpec(host: MockHost, workspaceId: string, specId: string): Spec {
 export const sessionHandlers = {
   "session.create": (params, { host }) => {
     if (!params.workspace_id) invalid("workspace_id", "Thiếu workspace.");
-    if (!params.model_ref) invalid("model_ref", "Thiếu model.");
     const vmDown = params.execution === "vm" && host.store.services.get("vm")?.state !== "ready";
     const execution = vmDown ? "host" : (params.execution ?? "host");
     const { session } = host.store.addSession({
@@ -27,10 +26,10 @@ export const sessionHandlers = {
       model_ref: params.model_ref,
       mode: params.mode ?? "normal",
       execution,
-      host_permission: params.host_permission ?? "ask",
+      permission: params.permission ?? "ask_risky",
+      ...(params.max_workers !== undefined && { max_workers: params.max_workers }),
       ...(params.title !== undefined && { title: params.title }),
     });
-    if (execution === "vm") delete session.host_permission;
     return {
       session,
       ...(vmDown && { fallback_reason: "Máy ảo chưa sẵn sàng nên phiên chạy trên máy thật." }),
@@ -98,10 +97,16 @@ export const sessionHandlers = {
     host.store.updateSession(host.store.record(session_id), (session) => {
       session.mode = mode;
     }),
-  "session.model.set": ({ session_id, model_ref }, { host }) =>
-    host.store.updateSession(host.store.record(session_id), (session) => {
-      session.model_ref = model_ref;
-    }),
+  "session.config.set": ({ session_id, model_ref, permission, max_workers }, { host }) => {
+    if (max_workers !== undefined && max_workers < 1) {
+      invalid("max_workers", "Số worker phải từ 1 trở lên.");
+    }
+    return host.store.updateSession(host.store.record(session_id), (session) => {
+      if (model_ref) session.model_ref = model_ref;
+      if (permission) session.permission = permission;
+      if (max_workers !== undefined) session.max_workers = max_workers;
+    });
+  },
   "plan.execute": (params, { host }) => {
     const source = host.store.record(params.session_id);
     const item = source.items.find(

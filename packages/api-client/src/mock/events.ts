@@ -21,6 +21,8 @@ function isTopic(topic: string): boolean {
 
 /** Per topic log with a bounded replay window. */
 export class EventBus {
+  /** Told about every event but the overview, which is derived from them. */
+  onChange: () => void = () => {};
   private logs = new Map<string, TopicLog>();
   private sinks = new Map<object, { topics: Set<string>; send: Sink }>();
 
@@ -37,6 +39,7 @@ export class EventBus {
     log.frames.push(frame);
     if (log.frames.length > this.capacity) log.frames.shift();
     for (const sink of this.sinks.values()) if (sink.topics.has(topic)) sink.send(frame);
+    if (topic !== "overview") this.onChange();
   }
 
   watermark(topic: Topic): Watermark {

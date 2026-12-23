@@ -274,6 +274,11 @@ const SCENARIOS: Scenario[] = [
       const raw = await rawConnection(host.transport);
       const unknown = await raw.call("no.such.method", {});
       expect(unknown.error?.data.code).toBe("unsupported");
+      const code = async (params: unknown) =>
+        (await raw.call("session.list", params)).error?.data.code;
+      // A field the contract does not have, then one of the wrong type.
+      expect(await code({ workspace_id: host.workspaceId, extra: true })).toBe("invalid_params");
+      expect(await code({ workspace_id: 1 })).toBe("invalid_params");
       raw.close();
       const refused = await api.session
         .list({ workspace_id: host.workspaceId, cursor: "không hợp lệ" })
@@ -288,7 +293,7 @@ const SCENARIOS: Scenario[] = [
       "session.list",
       "session.get",
       "session.rename",
-      "session.model.set",
+      "session.config.set",
       "session.mode.set",
       "session.delete",
     ],
@@ -311,7 +316,9 @@ const SCENARIOS: Scenario[] = [
 
       const model_ref = { provider_id: host.modelRef.provider_id, model_id: "other-model" };
       expect((await api.session.rename({ session_id, title: "Tên mới" })).title).toBe("Tên mới");
-      expect((await api.session.model.set({ session_id, model_ref })).model_ref).toEqual(model_ref);
+      expect(
+        await api.session.config.set({ session_id, model_ref, permission: "auto" }),
+      ).toMatchObject({ model_ref, permission: "auto" });
       expect((await api.session.mode.set({ session_id, mode: "plan" })).mode).toBe("plan");
       expect(await listed()).toMatchObject({ title: "Tên mới", model_ref, mode: "plan" });
 

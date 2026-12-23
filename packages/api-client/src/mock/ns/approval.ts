@@ -20,7 +20,6 @@ export const approvalHandlers = {
     if (approval.state !== "pending") {
       fail("approval_expired", "Yêu cầu duyệt này không còn chờ.", { state: approval.state });
     }
-    if (decision !== "allow" && decision !== "deny") invalid("decision", "Quyết định không hợp lệ.");
     if (remember && !approval.can_remember) invalid("remember", "Yêu cầu này không ghi nhớ được.");
     const run = approval.source.turn_id ? host.turns.runs.get(approval.source.turn_id) : undefined;
     if (remember && decision === "allow" && approval.command) {

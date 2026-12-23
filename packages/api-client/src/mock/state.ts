@@ -5,6 +5,7 @@ import type {
   ItemBody,
   Job,
   ModelRef,
+  Notification,
   ServiceName,
   ServiceState,
   ServiceStatus,
@@ -31,6 +32,12 @@ export interface SessionRecord {
   todos: Todo[];
 }
 
+export interface Provider {
+  provider_id: string;
+  enabled: boolean;
+  healthy: boolean;
+}
+
 export interface Blob {
   bytes: Uint8Array;
   media_type?: string;
@@ -47,6 +54,15 @@ export class Store {
   readonly services = new Map<ServiceName, ServiceStatus>(
     (["vm", "code", "desktop", "gateway"] as const).map((name) => [name, { name, state: "ready" }]),
   );
+  readonly notifications = new Map<string, Notification>();
+  readonly providers = new Map<string, Provider>(
+    [DEFAULT_MODEL, FALLBACK_MODEL].map(({ provider_id }) => [
+      provider_id,
+      { provider_id, enabled: true, healthy: true },
+    ]),
+  );
+  /** Tokens of the model calls made today. */
+  tokens = 0;
   shuttingDown = false;
   private counter = 0;
 
@@ -89,7 +105,7 @@ export class Store {
       session_id: this.id("ses"),
       mode: "normal",
       execution: "host",
-      host_permission: "ask",
+      permission: "ask_risky",
       created_ms: now,
       updated_ms: now,
       ...fields,
@@ -114,6 +130,12 @@ export class Store {
   deleteSession(record: SessionRecord): void {
     const { session_id, workspace_id } = record.session;
     this.sessions.delete(session_id);
+    for (const entry of this.notifications.values()) {
+      const target = entry.target;
+      if (!entry.resolved && target?.type === "session" && target.session_id === session_id) {
+        this.changeNotification(entry, { resolved: true });
+      }
+    }
     this.bus.publish("sessions", { type: "session.deleted", data: { session_id, workspace_id } });
   }
 
@@ -145,6 +167,19 @@ export class Store {
   }
 
   updateTurn(record: SessionRecord, turn: Turn): void {
+    const provider = this.providers.get(turn.model_ref.provider_id);
+    if (provider && turn.state === "completed") provider.healthy = true;
+    if (turn.state === "failed") {
+      if (provider && turn.error?.code === "provider_error") provider.healthy = false;
+      const { session_id, workspace_id, title } = record.session;
+      this.notify({
+        level: "error",
+        title: `Lượt chạy bị lỗi${title ? `: ${title}` : ""}`,
+        ...(turn.error && { body: turn.error.message }),
+        workspace_id,
+        target: { type: "session", session_id },
+      });
+    }
     this.bus.publish(`session:${record.session.session_id}`, { type: "turn.updated", data: turn });
   }
 
@@ -165,6 +200,18 @@ export class Store {
     };
     this.approvals.set(approval.approval_id, approval);
     this.bus.publish("approval", { type: "approval.requested", data: approval });
+    const { workspace_id, session_id } = approval.source;
+    this.notify({
+      level: "action_needed",
+      title: "Cần bạn duyệt",
+      body: approval.summary,
+      ...(workspace_id !== undefined && { workspace_id }),
+      target: {
+        type: "approval",
+        approval_id: approval.approval_id,
+        ...(session_id !== undefined && { session_id }),
+      },
+    });
     return approval;
   }
 
@@ -172,6 +219,38 @@ export class Store {
     approval.state = state;
     approval.decided_ms = this.now();
     this.bus.publish("approval", { type: "approval.resolved", data: approval });
+    for (const entry of this.notifications.values()) {
+      const target = entry.target;
+      if (target?.type === "approval" && target.approval_id === approval.approval_id) {
+        this.changeNotification(entry, { resolved: true });
+      }
+    }
+  }
+
+  notify(
+    fields: Omit<Notification, "notification_id" | "created_ms" | "read" | "resolved">,
+  ): Notification {
+    const entry: Notification = {
+      notification_id: this.id("ntf"),
+      created_ms: this.now(),
+      read: false,
+      resolved: false,
+      ...fields,
+    };
+    this.notifications.set(entry.notification_id, entry);
+    this.bus.publish("notification", { type: "notification.added", data: entry });
+    return entry;
+  }
+
+  changeNotification(entry: Notification, change: Partial<Notification>): void {
+    Object.assign(entry, change);
+    this.bus.publish("notification", { type: "notification.updated", data: entry });
+  }
+
+  unreadCount(): number {
+    let count = 0;
+    for (const entry of this.notifications.values()) if (!entry.read) count += 1;
+    return count;
   }
 
   putJob(job: Job): void {

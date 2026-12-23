@@ -29,20 +29,6 @@ export const systemHandlers = {
     after(() => host.clock.schedule(100, () => host.disconnect("Host đã tắt.")));
     return {};
   },
-  "overview.get": ({ workspace_id }, { host }) => {
-    const inScope = (id: string | undefined) => !workspace_id || id === workspace_id;
-    return {
-      running_sessions: [...host.store.sessions.values()]
-        .filter(({ session }) => session.active_turn_id && inScope(session.workspace_id))
-        .map(({ session }) => session.session_id),
-      running_runs: [],
-      pending_approvals: [...host.store.approvals.values()]
-        .filter((entry) => entry.state === "pending" && inScope(entry.source.workspace_id))
-        .map((entry) => entry.approval_id),
-      open_attention: 0,
-      cost_today_usd: "0.42",
-    };
-  },
   "blob.read": ({ blob_id, offset = 0, max_bytes = BLOB_CHUNK }, { host }) => {
     const blob = host.store.blobs.get(blob_id);
     if (!blob) fail("not_found", "Không tìm thấy nội dung.");

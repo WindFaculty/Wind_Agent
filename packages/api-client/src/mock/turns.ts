@@ -130,6 +130,10 @@ export class TurnRun {
   }
 
   modelCall(state: ModelCall["state"], extra: Partial<ModelCall> = {}): void {
+    if (extra.usage) {
+      const { input_tokens, output_tokens, reasoning_tokens } = extra.usage;
+      this.store.tokens += input_tokens + output_tokens + reasoning_tokens;
+    }
     this.engine.bus.publish(`session:${this.record.session.session_id}`, {
       type: "model_call.updated",
       data: {
@@ -223,7 +227,9 @@ export class TurnRun {
   }
 
   private *stream(type: "assistant_message" | "reasoning", text: string): Step {
-    const item = this.store.addItem(this.record, { type, text: "" }, false, this.turn.turn_id);
+    const body =
+      type === "reasoning" ? { type, text: "" } : { type, text: "", spoken: false as const };
+    const item = this.store.addItem(this.record, body, false, this.turn.turn_id);
     for (let at = 0; at < text.length; ) {
       yield 60;
       const size = 8 + Math.floor(this.random() * 24);
@@ -318,7 +324,7 @@ export class TurnEngine {
     this.store.updateTurn(record, turn);
     this.store.addItem(
       record,
-      { type: "user_message", content: accepted, origin: "user" },
+      { type: "user_message", content: accepted, origin: "user", spoken: false },
       true,
       turn.turn_id,
     );
