@@ -1,10 +1,12 @@
 import { X } from "lucide-react";
 import { useEffect, useState } from "react";
+import { useDocs, type Area, type Doc } from "@/entities/document";
+import { useDrafts } from "@/entities/file";
 import { ApiError, useClient } from "@/shared/api";
 import { cx } from "@/shared/lib/cx";
 import { Empty, Pane } from "@/shared/ui/Pane";
 import { Markdown } from "@/shared/ui/markdown/Markdown";
-import { useDocs, type Doc } from "@/entities/document";
+import { FileView } from "./FileView";
 import css from "./Viewer.module.css";
 
 const FIRST_BYTES = 256 * 1024;
@@ -31,17 +33,23 @@ function BlobText({ blobId }: { blobId: string }) {
   if (state.text === undefined) return <Empty>Đang mở…</Empty>;
   return (
     <>
-      <pre className={css.text}>{state.text}</pre>
+      <pre className={css.blob}>{state.text}</pre>
       {state.more && <p className={css.cut}>Chỉ hiện phần đầu của nội dung.</p>}
     </>
   );
 }
 
-const Body = ({ doc }: { doc: Doc }) =>
-  doc.kind === "markdown" ? <Markdown page text={doc.text} /> : <BlobText key={doc.blobId} blobId={doc.blobId} />;
+const NOTHING: Record<Area, string> = {
+  agent: "Chưa mở gì. Bấm vào kế hoạch hoặc một kết quả để xem ở đây.",
+  left: "Chọn một file ở cây thư mục để xem.",
+  right: "Chọn một file ở cây thư mục để xem cạnh file bên trái.",
+};
 
-export function Viewer() {
-  const { docs, current, select, close } = useDocs();
+/** Tabs of one area with the document on screen. */
+export function Viewer({ area, onSplit }: { area: Area; onSplit?: (doc: Doc) => void }) {
+  const { docs, current } = useDocs((state) => state.areas[area]);
+  const { select, close } = useDocs.getState();
+  const drafts = useDrafts((state) => state.drafts);
   const doc = docs.find((entry) => entry.id === current);
   return (
     <Pane aria-label="Khung xem">
@@ -49,19 +57,30 @@ export function Viewer() {
         <div className={css.tabs}>
           {docs.map((entry) => (
             <div key={entry.id} className={cx(css.tab, entry.id === current && css.on)}>
-              <button type="button" aria-current={entry.id === current || undefined} onClick={() => select(entry.id)}>
+              <button type="button" aria-current={entry.id === current || undefined} onClick={() => select(area, entry.id)}>
                 {entry.title}
+                {drafts[entry.id] && <i role="img" aria-label="Chưa lưu" className={css.unsaved} />}
               </button>
-              <button type="button" aria-label={`Đóng ${entry.title}`} onClick={() => close(entry.id)}>
+              <button type="button" aria-label={`Đóng ${entry.title}`} onClick={() => close(area, entry.id)}>
                 <X size={14} />
               </button>
             </div>
           ))}
         </div>
       )}
-      <div className={css.body}>
-        {doc ? <Body doc={doc} /> : <Empty>Chưa mở gì. Bấm vào kế hoạch hoặc một kết quả để xem ở đây.</Empty>}
-      </div>
+      {doc?.kind === "file" ? (
+        <FileView key={doc.id} doc={doc} area={area} onSplit={onSplit && (() => onSplit(doc))} />
+      ) : (
+        <div className={css.body}>
+          {doc?.kind === "markdown" ? (
+            <Markdown page text={doc.text} />
+          ) : doc ? (
+            <BlobText key={doc.blobId} blobId={doc.blobId} />
+          ) : (
+            <Empty>{NOTHING[area]}</Empty>
+          )}
+        </div>
+      )}
     </Pane>
   );
 }

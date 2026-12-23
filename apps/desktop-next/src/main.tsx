@@ -11,10 +11,10 @@ const root = document.getElementById("root");
 if (!root) throw new Error("Thiếu phần tử #root");
 
 try {
-  const connection = await connect();
+  const client = await connect();
   createRoot(root).render(
     <StrictMode>
-      <App {...connection} />
+      <App client={client} />
     </StrictMode>,
   );
 } catch (error) {

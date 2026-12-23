@@ -12,13 +12,18 @@ const KINDS: Record<FileChangeKind, string> = {
 };
 
 /** Files that an agent wrote, changed or removed. */
-export const FileList = ({ files }: { files: readonly Pick<FileChange, "path" | "kind">[] }) => (
+export const FileList = ({ files, onOpen }: {
+  files: readonly Pick<FileChange, "path" | "kind">[];
+  onOpen(path: string): void;
+}) => (
   <ul className={css.files}>
-    {files.map((file) => (
-      <li key={file.path} title={file.path}>
-        <File size={16} />
-        <span className={cx(css.name, file.kind === "deleted" && css.gone)}>{baseName(file.path)}</span>
-        <span className={css.kind}>{KINDS[file.kind]}</span>
+    {files.map(({ path, kind }) => (
+      <li key={path} title={path}>
+        <button type="button" disabled={kind === "deleted"} onClick={() => onOpen(path)}>
+          <File size={16} />
+          <span className={cx(css.name, kind === "deleted" && css.gone)}>{baseName(path)}</span>
+          <span className={css.kind}>{KINDS[kind]}</span>
+        </button>
       </li>
     ))}
   </ul>

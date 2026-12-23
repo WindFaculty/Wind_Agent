@@ -1,4 +1,5 @@
 import { MonitorPlay } from "lucide-react";
+import { fileDoc, useDocs } from "@/entities/document";
 import { FileList } from "@/entities/file";
 import { tokensOf, useWorkerLog, workerState, type Job } from "@/entities/orchestration";
 import type { OrchestrationView, OrchestrationWorker } from "@/shared/api";
@@ -56,6 +57,7 @@ function Run({ worker, attempts }: { worker: OrchestrationWorker; attempts: numb
 export function WorkerDetail({ job, view }: { job: Job; view: OrchestrationView }) {
   const openSession = useNavigation((navigation) => navigation.openSession);
   const go = useNavigation((navigation) => navigation.go);
+  const openDoc = useDocs((docs) => docs.open);
   const { task, worker, attempts } = job;
   const { run } = view;
 
@@ -107,7 +109,13 @@ export function WorkerDetail({ job, view }: { job: Job; view: OrchestrationView 
         <PaneSection>
           <h3>File đã tạo hoặc sửa</h3>
           {worker.files.length > 0 ? (
-            <FileList files={worker.files} />
+            <FileList
+              files={worker.files}
+              onOpen={(path) => {
+                openDoc("left", fileDoc(run.workspace_id, path));
+                go("files");
+              }}
+            />
           ) : (
             <p className={css.muted}>Chưa có file nào.</p>
           )}

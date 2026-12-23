@@ -1,6 +1,8 @@
 import { ArrowUp, Paperclip, Square, X } from "lucide-react";
 import { useRef, useState, type KeyboardEvent } from "react";
+import { excerptBlocks, quoteText, useExcerpts } from "@/entities/excerpt";
 import type { ContentBlock } from "@/shared/api";
+import { baseName } from "@/shared/lib/format";
 import { Button, IconButton } from "@/shared/ui/Button";
 import css from "./Composer.module.css";
 import { readImage, type Attachment } from "./attachment";
@@ -16,9 +18,10 @@ interface Props {
 export function Composer({ running, onSend, onStop, onError }: Props) {
   const [text, setText] = useState("");
   const [images, setImages] = useState<Attachment[]>([]);
+  const { items: excerpts, remove, clear } = useExcerpts();
   const [sending, setSending] = useState(false);
   const picker = useRef<HTMLInputElement>(null);
-  const ready = !sending && (text.trim() !== "" || images.length > 0);
+  const ready = !sending && (text.trim() !== "" || images.length > 0 || excerpts.length > 0);
 
   async function send() {
     if (!ready) return;
@@ -26,11 +29,13 @@ export function Composer({ running, onSend, onStop, onError }: Props) {
     const typed = text.trim();
     const content: ContentBlock[] = [
       ...(typed ? [{ type: "text" as const, text: typed }] : []),
+      ...excerpts.flatMap(excerptBlocks),
       ...images.map((image) => image.block),
     ];
     if (await onSend(content)) {
       setText("");
       setImages([]);
+      clear(excerpts.map((excerpt) => excerpt.id));
     }
     setSending(false);
   }
@@ -55,6 +60,22 @@ export function Composer({ running, onSend, onStop, onError }: Props) {
 
   return (
     <div className={css.box}>
+      {excerpts.length > 0 && (
+        <ul className={css.excerpts} aria-label="Đoạn gửi kèm">
+          {excerpts.map(({ id, path, quote, note }) => (
+            <li key={id} title={path}>
+              <span>
+                {note && <b>{note}</b>}
+                <q>{quoteText(quote)}</q>
+                <small>{baseName(path)}</small>
+              </span>
+              <button type="button" aria-label={`Bỏ đoạn trong ${baseName(path)}`} onClick={() => remove(id)}>
+                <X size={14} />
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
       {images.length > 0 && (
         <ul className={css.images}>
           {images.map((image) => (

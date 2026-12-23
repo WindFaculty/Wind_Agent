@@ -22,7 +22,7 @@ export function AgentPage({ workspaceId }: { workspaceId: string }) {
   const narrow = useMedia("(max-width: 1000px)");
   const [planOpen, setPlanOpen] = useState(true);
   const [part, setPart] = useState<Part>("chat");
-  const current = useDocs((docs) => docs.current);
+  const current = useDocs((docs) => docs.areas.agent.current);
   const [shown, setShown] = useState(current);
   // Opening something from the chat or the plan brings the viewer forward.
   if (current !== shown) {
@@ -34,7 +34,7 @@ export function AgentPage({ workspaceId }: { workspaceId: string }) {
     return (
       <div className={css.narrow}>
         <Segmented label="Phần đang xem" value={part} options={PARTS} onChange={setPart} />
-        {part === "chat" ? <ChatPanel workspaceId={workspaceId} /> : part === "view" ? <Viewer /> : <PlanPanel />}
+        {part === "chat" ? <ChatPanel workspaceId={workspaceId} /> : part === "view" ? <Viewer area="agent" /> : <PlanPanel />}
       </div>
     );
 
@@ -44,7 +44,7 @@ export function AgentPage({ workspaceId }: { workspaceId: string }) {
         id={planOpen ? "agent" : "agent-no-plan"}
         columns={[
           { id: "chat", size: "34%", min: 330, content: <ChatPanel workspaceId={workspaceId} /> },
-          { id: "view", min: 320, content: <Viewer /> },
+          { id: "view", min: 320, content: <Viewer area="agent" /> },
           ...(planOpen
             ? [{ id: "plan", size: 304, min: 260, content: <PlanPanel onCollapse={() => setPlanOpen(false)} /> }]
             : []),

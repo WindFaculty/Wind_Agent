@@ -1,7 +1,8 @@
 import { ChevronRight, FileText, ListTree } from "lucide-react";
-import { memo, useEffect, useState } from "react";
+import { memo } from "react";
 import { useDocs } from "@/entities/document";
-import { useClient, type ContentBlock } from "@/shared/api";
+import { quoteText } from "@/entities/excerpt";
+import { useImage, type ContentBlock } from "@/shared/api";
 import { cx } from "@/shared/lib/cx";
 import { baseName, formatTime } from "@/shared/lib/format";
 import { Markdown } from "@/shared/ui/markdown/Markdown";
@@ -11,23 +12,9 @@ import type { Entry, Step } from "./entries";
 type ImageBlock = Extract<ContentBlock, { type: "image" }>;
 
 function Picture({ block }: { block: ImageBlock }) {
-  const client = useClient();
   const { source } = block;
-  const [url, setUrl] = useState(source.kind === "inline" ? `data:${block.media_type};base64,${source.base64}` : undefined);
-  const blobId = source.kind === "blob" ? source.blob_id : undefined;
-  useEffect(() => {
-    if (blobId === undefined) return;
-    const abort = new AbortController();
-    client.blob.read({ blob_id: blobId }, { signal: abort.signal }).then(
-      (blob) => {
-        // An incomplete picture shows as broken; its text says what it is.
-        if (blob.encoding === "base64" && blob.next_offset === undefined)
-          setUrl(`data:${block.media_type};base64,${blob.data}`);
-      },
-      () => {},
-    );
-    return () => abort.abort();
-  }, [client, blobId, block.media_type]);
+  const stored = useImage(source.kind === "blob" ? source.blob_id : undefined);
+  const url = source.kind === "inline" ? `data:${block.media_type};base64,${source.base64}` : stored;
   const alt = block.alt ?? "Ảnh đính kèm";
   return url ? <img className={css.picture} src={url} alt={alt} /> : <span className={css.file}>{alt}</span>;
 }
@@ -43,6 +30,16 @@ function Content({ block }: { block: ContentBlock }) {
         {block.range && `, dòng ${block.range.start_line}–${block.range.end_line}`}
       </span>
     );
+  if (block.type === "quote")
+    return (
+      <blockquote className={css.quote} title={block.path}>
+        {quoteText(block.quote)}
+        <span>
+          {baseName(block.path)}
+          {block.range && `, dòng ${block.range.start_line}–${block.range.end_line}`}
+        </span>
+      </blockquote>
+    );
   return null;
 }
 
@@ -57,7 +54,7 @@ function StepRow({ step }: { step: Step }) {
       {output === undefined ? (
         <span>{step.text}</span>
       ) : (
-        <button type="button" onClick={() => open({ id: output, title: step.text, kind: "blob", blobId: output })}>
+        <button type="button" onClick={() => open("agent", { id: output, title: step.text, kind: "blob", blobId: output })}>
           {step.text}
         </button>
       )}
@@ -94,7 +91,7 @@ export const EntryView = memo(function EntryView({ entry }: { entry: Entry }) {
         <button
           type="button"
           className={css.plan}
-          onClick={() => open({ id: entry.id, title: entry.title, kind: "markdown", text: entry.text })}
+          onClick={() => open("agent", { id: entry.id, title: entry.title, kind: "markdown", text: entry.text })}
         >
           <FileText size={18} />
           <span>

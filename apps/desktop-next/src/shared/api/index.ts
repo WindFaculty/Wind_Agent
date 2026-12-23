@@ -11,4 +11,5 @@ export {
 export type * from "@windagent/api-client";
 export { useImage } from "./blob";
 export { ApiProvider, useClient, useSupports } from "./context";
+export { openPreview, setPreviewOpener, type Preview } from "./preview";
 export { defineLive, useLive, updateLive, type LiveState } from "./live";

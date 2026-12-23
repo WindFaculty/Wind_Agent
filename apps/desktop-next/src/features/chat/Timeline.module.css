@@ -144,3 +144,18 @@
 .done em {
   display: none;
 }
+
+.quote {
+  display: grid;
+  gap: 3px;
+  margin: 0;
+  padding-left: 11px;
+  border-left: 3px solid var(--accent);
+  overflow-wrap: anywhere;
+  white-space: pre-line;
+}
+
+.quote span {
+  color: var(--muted);
+  font-size: var(--text-sm);
+}

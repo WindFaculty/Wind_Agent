@@ -81,3 +81,7 @@ pre {
     transition: none !important;
   }
 }
+
+::highlight(note) {
+  background: rgb(255 195 145 / 32%);
+}

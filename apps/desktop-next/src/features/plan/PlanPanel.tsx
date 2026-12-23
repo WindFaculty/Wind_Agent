@@ -1,7 +1,7 @@
 import { Check, PanelRightClose } from "lucide-react";
 import { useMemo } from "react";
 import { useWaitingApprovals } from "@/entities/approval";
-import { useDocs } from "@/entities/document";
+import { fileDoc, useDocs } from "@/entities/document";
 import { FileList } from "@/entities/file";
 import { activeTurn, useSession } from "@/entities/session";
 import { useNavigation } from "@/shared/navigation";
@@ -35,7 +35,7 @@ export function PlanPanel({ onCollapse }: { onCollapse?: () => void }) {
         {plan && (
           <Button
             onClick={() =>
-              openDoc({
+              openDoc("agent", {
                 id: plan.item_id,
                 title: plan.body.title ?? "Kế hoạch",
                 kind: "markdown",
@@ -82,7 +82,10 @@ export function PlanPanel({ onCollapse }: { onCollapse?: () => void }) {
         <PaneSection>
           <h3>Kết quả</h3>
           {files.length === 0 && <p className={css.muted}>Chưa có tệp nào được viết hoặc sửa.</p>}
-          <FileList files={files} />
+          <FileList
+            files={files}
+            onOpen={(path) => view && openDoc("agent", fileDoc(view.session.workspace_id, path))}
+          />
         </PaneSection>
         {view && <SessionConfig session={view.session} />}
       </div>

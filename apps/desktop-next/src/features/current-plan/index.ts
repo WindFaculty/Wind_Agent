@@ -25,7 +25,9 @@ export function useCurrentPlan(workspaceId: string) {
   const ofSession = session.status === "ready" ? session.data.session.orchestration_run_id : undefined;
   const { runs, error } = useRunList(workspaceId, ofSession ?? "");
   const { runId: pickedRun, pickRun } = usePicked();
-  const runId = pickedRun ?? ofSession ?? runs?.[0]?.run_id;
+  // A run picked in another project does not count here.
+  const picked = runs?.find((run) => run.run_id === pickedRun)?.run_id;
+  const runId = picked ?? ofSession ?? runs?.[0]?.run_id;
   return { runs, runsError: error, runId, plan: useRun(runId), pickRun };
 }
 

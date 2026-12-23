@@ -19,7 +19,9 @@ export interface LiveDef<A, S, N extends Topic> {
   topic(arg: A): N;
   load(client: Client, arg: A): Promise<{ data: S; watermark: Watermark }>;
   /** Returns the same object when the event changes nothing here. */
-  apply(data: S, event: EventOf<N>, arg: A): S;
+  apply?(data: S, event: EventOf<N>, arg: A): S;
+  /** `true` for an event that says something changed but not what it is now: loads again. */
+  reloads?(event: EventOf<N>, arg: A): boolean;
 }
 
 /** A closed screen keeps its state this long, so coming back is instant. */
@@ -37,6 +39,8 @@ export class Live<A, S, N extends Topic> {
   private run = 0;
   private subscription: Subscription | undefined;
   private expiry: ReturnType<typeof setTimeout> | undefined;
+  /** Set while a reload runs; `again` when another change arrived meanwhile. */
+  private reloading: { again: boolean } | undefined;
 
   constructor(
     private readonly client: Client,
@@ -64,6 +68,36 @@ export class Live<A, S, N extends Topic> {
     if (data !== state.data) this.store.setState({ status: "ready", data }, true);
   }
 
+  private async reload(): Promise<void> {
+    if (this.reloading) {
+      this.reloading.again = true;
+      return;
+    }
+    const run = this.run;
+    const state = (this.reloading = { again: false });
+    try {
+      do {
+        state.again = false;
+        const { data } = await this.def.load(this.client, this.arg);
+        if (run !== this.run) return;
+        this.store.setState({ status: "ready", data }, true);
+      } while (state.again);
+    } catch (error) {
+      if (run === this.run) this.fail(error);
+    } finally {
+      if (this.reloading === state) this.reloading = undefined;
+    }
+  }
+
+  private fail(error: unknown): void {
+    this.stop();
+    const retry = () => {
+      this.store.setState({ status: "loading" }, true);
+      void this.start();
+    };
+    this.store.setState({ status: "error", error: asApiError(error), retry }, true);
+  }
+
   async start(): Promise<void> {
     const run = ++this.run;
     const load = async (): Promise<Watermark> => {
@@ -72,13 +106,7 @@ export class Live<A, S, N extends Topic> {
       return watermark;
     };
     const fail = (error: unknown) => {
-      if (run !== this.run) return;
-      this.stop();
-      const retry = () => {
-        this.store.setState({ status: "loading" }, true);
-        void this.start();
-      };
-      this.store.setState({ status: "error", error: asApiError(error), retry }, true);
+      if (run === this.run) this.fail(error);
     };
     try {
       const since = await load();
@@ -87,8 +115,11 @@ export class Live<A, S, N extends Topic> {
       const subscription = await this.client.event.subscribe(
         [{ topic, since }],
         (event) => {
+          if (run !== this.run) return;
           // The client only delivers events of the topic it was given.
-          if (run === this.run) this.update((data) => this.def.apply(data, event as unknown as EventOf<N>, this.arg));
+          const own = event as unknown as EventOf<N>;
+          if (this.def.reloads?.(own, this.arg)) void this.reload();
+          else this.update((data) => this.def.apply?.(data, own, this.arg) ?? data);
         },
         { onResync: load, onError: (_topic, error) => fail(error) },
       );
@@ -101,6 +132,7 @@ export class Live<A, S, N extends Topic> {
 
   stop(): void {
     this.run++;
+    this.reloading = undefined;
     void this.subscription?.close();
     this.subscription = undefined;
   }

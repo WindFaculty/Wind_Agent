@@ -66,3 +66,40 @@
   border-radius: 50%;
   background: var(--solid);
 }
+
+.excerpts {
+  display: grid;
+  gap: 6px;
+  max-height: 190px;
+  padding: 10px 10px 0;
+  overflow: auto;
+}
+
+.excerpts li {
+  display: flex;
+  gap: 8px;
+  align-items: start;
+  padding: 8px 10px;
+  border-radius: var(--radius-sm);
+  background: var(--soft);
+}
+
+.excerpts span {
+  display: grid;
+  flex: 1;
+}
+
+.excerpts b {
+  font-weight: 500;
+}
+
+.excerpts q {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+}
+
+.excerpts small {
+  color: var(--muted);
+}
