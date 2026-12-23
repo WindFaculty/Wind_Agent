@@ -559,10 +559,101 @@ fn flow_goal_is_found_after_hundreds_of_calls_that_do_not_reach_it() {
         &empty_observed(),
     )
     .expect("flow");
-    assert_eq!(limited.steps.len(), 1);
-    assert_eq!(limited.steps[0].node.name, "bridge");
-    assert_eq!(limited.steps[0].stop, Some(GraphFlowStop::Limit));
-    assert!(limited.truncated);
+    let names: Vec<&str> = limited.steps.iter().map(|s| s.node.name.as_str()).collect();
+    assert_eq!(names, vec!["bridge", "goal"]);
+    assert_eq!(limited.steps[0].stop, None);
+    assert_eq!(limited.steps[1].parent, Some(sn(0)));
+    assert!(!limited.truncated);
+}
+
+#[test]
+fn flow_limit_keeps_shallow_steps_and_returns_dfs_order() {
+    let mut facts = file("crates/a/src/x.rs", RUST);
+    facts.symbols = vec![
+        func("main"),
+        func("deep"),
+        func("mid"),
+        func("bottom"),
+        func("shallow"),
+    ];
+    facts.calls = vec![
+        bare(Some(0), "deep", 3),
+        bare(Some(0), "shallow", 4),
+        bare(Some(1), "mid", 5),
+        bare(Some(2), "bottom", 6),
+    ];
+    let graph = build(vec![facts]);
+    let result = query::flow(
+        &graph,
+        sn(1),
+        &flow_params("crates/a/src/x.rs#main", None, None, Some(2), false),
+        &empty_observed(),
+    )
+    .expect("flow");
+    let names: Vec<&str> = result.steps.iter().map(|s| s.node.name.as_str()).collect();
+    assert_eq!(names, vec!["deep", "shallow"]);
+    assert_eq!(result.steps[0].stop, Some(GraphFlowStop::Limit));
+    assert_eq!(result.steps[0].parent, None);
+    assert_eq!(result.steps[1].stop, None);
+    assert_eq!(result.steps[1].parent, None);
+    assert!(result.truncated);
+
+    let three = query::flow(
+        &graph,
+        sn(1),
+        &flow_params("crates/a/src/x.rs#main", None, None, Some(3), false),
+        &empty_observed(),
+    )
+    .expect("flow");
+    let names: Vec<&str> = three.steps.iter().map(|s| s.node.name.as_str()).collect();
+    assert_eq!(names, vec!["deep", "mid", "shallow"]);
+    for (index, step) in three.steps.iter().enumerate() {
+        assert_eq!(step.index.get(), index as u64);
+        if let Some(parent) = step.parent {
+            assert!(parent.get() < index as u64);
+            assert_eq!(
+                three.steps[parent.get() as usize].depth.get() + 1,
+                step.depth.get()
+            );
+        }
+    }
+    assert_eq!(three.steps[0].stop, None);
+    assert_eq!(three.steps[1].stop, Some(GraphFlowStop::Limit));
+    assert_eq!(three.steps[2].stop, None);
+    assert_eq!(three.steps[1].parent, Some(sn(0)));
+    assert_eq!(three.steps[2].parent, None);
+    assert!(three.truncated);
+}
+
+#[test]
+fn flow_goal_is_never_cut_by_the_limit() {
+    let mut facts = file("crates/a/src/x.rs", RUST);
+    facts.symbols = vec![func("main"), func("a"), func("b"), func("target")];
+    facts.calls = vec![
+        bare(Some(0), "a", 3),
+        bare(Some(0), "b", 4),
+        bare(Some(1), "target", 5),
+        bare(Some(2), "target", 6),
+    ];
+    let graph = build(vec![facts]);
+    let result = query::flow(
+        &graph,
+        sn(1),
+        &flow_params(
+            "crates/a/src/x.rs#main",
+            Some("crates/a/src/x.rs#target"),
+            None,
+            Some(2),
+            false,
+        ),
+        &empty_observed(),
+    )
+    .expect("flow");
+    let names: Vec<&str> = result.steps.iter().map(|s| s.node.name.as_str()).collect();
+    assert_eq!(names, vec!["a", "target"]);
+    assert_eq!(result.steps[1].parent, Some(sn(0)));
+    assert_eq!(result.steps[0].stop, None);
+    assert!(result.truncated);
 }
 
 #[test]

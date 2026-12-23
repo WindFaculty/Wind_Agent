@@ -70,6 +70,12 @@ struct Fake {
     seen: Mutex<Vec<String>>,
     fresh: Mutex<Vec<Vec<String>>>,
     hang_fresh: bool,
+    fresh_ok: Option<bool>,
+    fresh_query: Option<bool>,
+    flow_ambiguous: bool,
+    flow_limits: Mutex<Vec<Option<u64>>>,
+    neighbor_test: bool,
+    inspect_test_symbol: bool,
 }
 
 impl CodeGraphService for Fake {
@@ -123,7 +129,34 @@ impl CodeGraphService for Fake {
                         symbol("src/a.rs", "outer", 1, 40),
                         symbol("src/a.rs", "alpha", 3, 9),
                     ];
+                    if self.inspect_test_symbol {
+                        let mut checked = symbol("src/a.rs", "checked", 11, 12);
+                        checked.is_test = true;
+                        symbols.push(checked);
+                    }
                     symbols.retain(|s| !p.target.contains('#') || s.id == p.target);
+                    let mut incoming: Vec<GraphEdge> = (0..12)
+                        .map(|i| {
+                            edge(
+                                node("src/b.rs", "beta", i),
+                                a(),
+                                i + 1,
+                                GraphEdgeStatus::Resolved,
+                            )
+                        })
+                        .collect();
+                    if self.inspect_test_symbol {
+                        incoming.insert(
+                            0,
+                            edge(
+                                node("tests/t.rs", "check", 1),
+                                a(),
+                                20,
+                                GraphEdgeStatus::Resolved,
+                            ),
+                        );
+                    }
+                    let incoming_total = if self.inspect_test_symbol { 13 } else { 12 };
                     CodeGraphReply::Inspect(Box::new(CodegraphInspectResult {
                         snapshot: n(1),
                         file: GraphFile {
@@ -131,22 +164,13 @@ impl CodeGraphService for Fake {
                             language: GraphLanguage::Rust,
                             boundary: GraphBoundary::Backend,
                             lines: n(40),
-                            symbols: n(2),
+                            symbols: n(symbols.len() as u64),
                             partial: false,
                         },
                         symbols,
-                        incoming: (0..12)
-                            .map(|i| {
-                                edge(
-                                    node("src/b.rs", "beta", i),
-                                    a(),
-                                    i + 1,
-                                    GraphEdgeStatus::Resolved,
-                                )
-                            })
-                            .collect(),
+                        incoming,
                         outgoing: vec![edge(a(), secret(), 4, GraphEdgeStatus::Resolved)],
-                        incoming_total: n(12),
+                        incoming_total: n(incoming_total),
                         outgoing_total: n(1),
                     }))
                 }
@@ -171,13 +195,22 @@ impl CodeGraphService for Fake {
                         });
                     }
                     let maybe = GraphEdgeStatus::Ambiguous;
+                    let mut edges = vec![
+                        edge(a(), node("src/b.rs", "run", 1), 5, maybe),
+                        edge(a(), node("src/c.rs", "run", 1), 5, maybe),
+                        edge(a(), secret(), 6, GraphEdgeStatus::Resolved),
+                    ];
+                    if self.neighbor_test {
+                        edges.push(edge(
+                            a(),
+                            node("tests/t.rs", "check", 1),
+                            7,
+                            GraphEdgeStatus::Resolved,
+                        ));
+                    }
                     CodeGraphReply::Neighbors(CodegraphNeighborsResult {
                         snapshot: n(1),
-                        edges: vec![
-                            edge(a(), node("src/b.rs", "run", 1), 5, maybe),
-                            edge(a(), node("src/c.rs", "run", 1), 5, maybe),
-                            edge(a(), secret(), 6, GraphEdgeStatus::Resolved),
-                        ],
+                        edges,
                         total: n(9),
                         next_offset: Some(n(3)),
                     })
@@ -190,6 +223,11 @@ impl CodeGraphService for Fake {
                         p.depth.map_or(0, |d| d.get()),
                         goal.map(|g| format!(" to {g}")).unwrap_or_default()
                     ));
+                    self.flow_limits
+                        .lock()
+                        .unwrap()
+                        .push(p.limit.map(|l| l.get()));
+                    let ambiguous = self.flow_ambiguous;
                     let step = |index, parent: Option<u64>, depth, to| GraphFlowStep {
                         index: n(index),
                         parent: parent.map(n),
@@ -198,7 +236,11 @@ impl CodeGraphService for Fake {
                         call_file: "src/a.rs".into(),
                         call_line: n(5 + index),
                         kind: GraphEdgeKind::Call,
-                        status: GraphEdgeStatus::Resolved,
+                        status: if ambiguous && index == 0 {
+                            GraphEdgeStatus::Ambiguous
+                        } else {
+                            GraphEdgeStatus::Resolved
+                        },
                         control: Vec::new(),
                         awaited: false,
                         args: Vec::new(),
@@ -258,7 +300,19 @@ impl CodeGraphService for Fake {
             if self.hang_fresh {
                 std::future::pending::<()>().await;
             }
-            true
+            self.fresh_ok.unwrap_or(true)
+        })
+    }
+
+    fn query_fresh<'a>(
+        &'a self,
+        workspace: &'a Workspace,
+        request: CodeGraphRequest,
+        _paths: Vec<String>,
+    ) -> BoxFuture<'a, Result<(CodeGraphAnswer, Option<bool>), CodeGraphError>> {
+        Box::pin(async move {
+            let answer = self.query(workspace, request).await?;
+            Ok((answer, self.fresh_query))
         })
     }
 }
@@ -400,7 +454,8 @@ async fn each_action_answers_in_one_line_per_item() {
         flow.contains("\n  src/a.rs:6  beta -> gamma @ src/c.rs:1 (depth limit)\n"),
         "{flow}"
     );
-    assert!(flow.contains("more exists"), "{flow}");
+    assert!(flow.contains("deeper steps left out"), "{flow}");
+    assert!(!flow.contains("cursor="), "{flow}");
 
     let impact = text(&session, json!({"action": "impact"})).await;
     assert!(impact.contains("changed: src/a.rs:3  alpha"), "{impact}");
@@ -445,6 +500,114 @@ async fn flow_may_go_deeper_than_its_default() {
             format!("flow src/a.rs#alpha depth {used}")
         );
     }
+}
+
+#[tokio::test]
+async fn flow_marks_maybe_steps_with_a_legend_and_omits_it_on_certain_steps() {
+    let fake = Arc::new(Fake {
+        flow_ambiguous: true,
+        ..Fake::default()
+    });
+    let (_fixture, session) = setup(fake, CodeGraphToolMode::Tool).await;
+    let flow = text(&session, json!({"action": "flow", "id": "src/a.rs#alpha"})).await;
+    let first = flow.lines().next().expect("first line");
+    assert!(
+        first.contains("steps marked maybe are guesses"),
+        "legend on first line: {flow}"
+    );
+    assert!(
+        flow.lines()
+            .any(|line| line.contains("alpha -> beta") && line.ends_with("[maybe]")),
+        "{flow}"
+    );
+    assert!(
+        flow.lines()
+            .any(|line| line.contains("beta -> gamma") && !line.contains("[maybe]")),
+        "{flow}"
+    );
+}
+
+#[tokio::test]
+async fn flow_requests_only_what_it_shows_and_rejects_cursor() {
+    let fake = Arc::new(Fake::default());
+    let (_fixture, session) = setup(fake.clone(), CodeGraphToolMode::Tool).await;
+    text(&session, json!({"action": "flow", "id": "src/a.rs#alpha"})).await;
+    text(
+        &session,
+        json!({"action": "flow", "id": "src/a.rs#alpha", "limit": 7}),
+    )
+    .await;
+    assert_eq!(*fake.flow_limits.lock().unwrap(), vec![Some(40), Some(7)]);
+    let outcome = call(
+        &session,
+        json!({"action": "flow", "id": "src/a.rs#alpha", "cursor": 0}),
+    )
+    .await;
+    assert!(outcome.is_error, "{}", outcome.text);
+    assert!(
+        outcome.text.contains("cursor is not supported for flow"),
+        "{}",
+        outcome.text
+    );
+}
+
+#[tokio::test]
+async fn neighbors_and_inspect_mark_test_lines() {
+    let fake = Arc::new(Fake {
+        neighbor_test: true,
+        inspect_test_symbol: true,
+        ..Fake::default()
+    });
+    let (_fixture, session) = setup(fake, CodeGraphToolMode::Tool).await;
+    let near = text(
+        &session,
+        json!({"action": "neighbors", "id": "src/a.rs#alpha"}),
+    )
+    .await;
+    assert!(
+        near.lines()
+            .any(|line| line.contains("tests/t.rs") && line.ends_with(" test")),
+        "{near}"
+    );
+    assert!(
+        near.lines()
+            .any(|line| line.contains("src/b.rs") && !line.ends_with(" test")),
+        "{near}"
+    );
+    let inspect = text(&session, json!({"action": "inspect", "id": "src/a.rs"})).await;
+    assert!(
+        inspect
+            .lines()
+            .any(|line| line.contains("function checked") && line.ends_with(" test")),
+        "{inspect}"
+    );
+    assert!(
+        inspect
+            .lines()
+            .any(|line| line.contains("tests/t.rs") && line.ends_with(" test")),
+        "{inspect}"
+    );
+}
+
+#[tokio::test]
+async fn the_freshness_label_describes_the_graph_used_for_the_answer() {
+    let recovering = Arc::new(Fake {
+        fresh_ok: Some(false),
+        fresh_query: Some(true),
+        ..Fake::default()
+    });
+    let (_fixture, session) = setup(recovering, CodeGraphToolMode::Tool).await;
+    let ready = text(&session, json!({"action": "search", "query": "a"})).await;
+    assert!(ready.contains("index ready"), "{ready}");
+
+    let stale = Arc::new(Fake {
+        fresh_ok: Some(true),
+        fresh_query: Some(false),
+        ..Fake::default()
+    });
+    let (_fixture, session) = setup(stale, CodeGraphToolMode::Tool).await;
+    let updating = text(&session, json!({"action": "search", "query": "a"})).await;
+    assert!(updating.contains("index updating"), "{updating}");
 }
 
 #[tokio::test]

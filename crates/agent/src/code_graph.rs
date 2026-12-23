@@ -90,4 +90,15 @@ pub trait CodeGraphService: Send + Sync {
         workspace: &'a Workspace,
         paths: Vec<String>,
     ) -> BoxFuture<'a, bool>;
+
+    /// Runs a query and reports whether the graph actually used for the answer
+    /// covers `paths`. `None` when the service does not know.
+    fn query_fresh<'a>(
+        &'a self,
+        workspace: &'a Workspace,
+        request: CodeGraphRequest,
+        _paths: Vec<String>,
+    ) -> BoxFuture<'a, Result<(CodeGraphAnswer, Option<bool>), CodeGraphError>> {
+        Box::pin(async move { Ok((self.query(workspace, request).await?, None)) })
+    }
 }

@@ -116,6 +116,14 @@ impl HostCodeGraph {
 
     async fn answer(&self, request: CodeGraphRequest) -> Result<CodeGraphAnswer, CodeGraphError> {
         let view = self.index().await?.sync().await;
+        self.answer_from_view(view, request).await
+    }
+
+    async fn answer_from_view(
+        &self,
+        view: View,
+        request: CodeGraphRequest,
+    ) -> Result<CodeGraphAnswer, CodeGraphError> {
         if view.snapshot == 0 || view.state == GraphState::Failed {
             return Err(CodeGraphError::Unavailable(
                 view.message.unwrap_or_else(|| "still indexing".into()),
@@ -246,6 +254,22 @@ impl CodeGraphService for HostCodeGraph {
         Box::pin(self.answer(request))
     }
 
+    fn query_fresh<'a>(
+        &'a self,
+        _workspace: &'a Workspace,
+        request: CodeGraphRequest,
+        paths: Vec<String>,
+    ) -> BoxFuture<'a, Result<(CodeGraphAnswer, Option<bool>), CodeGraphError>> {
+        Box::pin(async move {
+            let view = self.index().await?.sync().await;
+            let fresh = view.state == GraphState::Ready
+                && view.snapshot > 0
+                && self.missing(&view, &paths).is_empty();
+            let answer = self.answer_from_view(view, request).await?;
+            Ok((answer, Some(fresh)))
+        })
+    }
+
     fn ensure_fresh<'a>(
         &'a self,
         _workspace: &'a Workspace,
@@ -281,6 +305,62 @@ mod tests {
 
     use crate::memory::HostPaths;
     use crate::state::HostState;
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn query_fresh_reports_the_graph_it_used() {
+        use windagent_protocol::v3::CodegraphSearchParams;
+
+        let temp = tempfile::tempdir().expect("tempdir");
+        let root = temp.path().join("ws");
+        std::fs::create_dir_all(&root).expect("root");
+        std::fs::write(root.join("lib.rs"), "pub fn alpha() {}\n").expect("write");
+        let paths =
+            HostPaths::from_root(Profile::Dev, &temp.path().join("profile")).expect("paths");
+        let state = HostState::new(paths).expect("state");
+        let workspace = state.registry.open(&root).expect("open");
+        workspace.start_watcher().expect("watcher");
+        let graph = HostCodeGraph {
+            state: Arc::downgrade(&state),
+            workspace: Arc::clone(&workspace),
+            private: Mutex::default(),
+            unlisted: Mutex::default(),
+        };
+        let index = graph.index().await.expect("index");
+        let started = Instant::now();
+        loop {
+            let view = index.sync().await;
+            if view.snapshot > 0 {
+                assert_eq!(view.state, GraphState::Ready, "{:?}", view.message);
+                break;
+            }
+            assert!(started.elapsed() < Duration::from_secs(10), "never ready");
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+        let request = || {
+            CodeGraphRequest::Search(CodegraphSearchParams {
+                workspace_id: workspace.id().clone(),
+                query: "alpha".into(),
+                limit: Some(SafeU64::new(5)),
+            })
+        };
+        let (answer, fresh) =
+            CodeGraphService::query_fresh(&graph, &workspace, request(), Vec::new())
+                .await
+                .expect("query");
+        assert_eq!(fresh, Some(true));
+        assert!(matches!(answer.reply, CodeGraphReply::Search(_)));
+
+        workspace.stop_watcher();
+        tokio::time::sleep(Duration::from_millis(300)).await;
+        tokio::time::sleep(Duration::from_millis(2_100)).await;
+        index.sync().await;
+        std::fs::write(root.join("lib.rs"), "pub fn beta() {}\n").expect("edit");
+        let (_, fresh) =
+            CodeGraphService::query_fresh(&graph, &workspace, request(), vec!["lib.rs".into()])
+                .await
+                .expect("query");
+        assert_eq!(fresh, Some(false));
+    }
 
     #[tokio::test(flavor = "multi_thread")]
     async fn a_normal_edited_file_is_not_remembered_as_unlisted() {

@@ -8,7 +8,7 @@ use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
 
 use windagent_protocol::v3::*;
 
-use crate::facts::{Callee, TEXT_MAX_CHARS};
+use crate::facts::{Callee, ChannelRole, TEXT_MAX_CHARS};
 use crate::graph::{Edge, Graph, Node};
 
 /// `(caller, callee)` pairs seen in runtime traces of this snapshot.
@@ -499,6 +499,112 @@ fn name_words(text: &str) -> Vec<String> {
     words
 }
 
+/// RPC handler and callers for a query naming a channel; higher than every
+/// name-match score so they lead the result.
+fn rpc_search_nodes(graph: &Graph, query: &str) -> HashMap<Node, (u64, &'static str)> {
+    let query_lower = query.to_lowercase();
+    let mut keys: HashSet<String> = HashSet::new();
+    let mut matched = false;
+    for facts in &graph.files {
+        for fact in &facts.channels {
+            let by_channel = fact.channel.to_lowercase() == query_lower;
+            // Only a constant names the channel; a handler's name is an ordinary name.
+            let by_symbol = fact.role == ChannelRole::Name
+                && fact
+                    .symbol
+                    .as_deref()
+                    .is_some_and(|symbol| symbol.to_lowercase() == query_lower);
+            if by_channel || by_symbol {
+                matched = true;
+                keys.insert(fact.channel.clone());
+                if fact.role == ChannelRole::Name
+                    && let Some(symbol) = &fact.symbol
+                {
+                    keys.insert(symbol.clone());
+                }
+            }
+        }
+    }
+    if !matched {
+        return HashMap::new();
+    }
+    // Constants name the same channel in Rust.
+    for facts in &graph.files {
+        for fact in &facts.channels {
+            if fact.role == ChannelRole::Name
+                && (keys.contains(&fact.channel)
+                    || fact
+                        .symbol
+                        .as_deref()
+                        .is_some_and(|symbol| keys.contains(symbol)))
+            {
+                keys.insert(fact.channel.clone());
+                if let Some(symbol) = &fact.symbol {
+                    keys.insert(symbol.clone());
+                }
+            }
+        }
+    }
+    let mut found: HashMap<Node, (u64, &'static str)> = HashMap::new();
+    let mut note = |node: Node, score: u64, reason: &'static str| {
+        let replace = found.get(&node).is_none_or(|(old, _)| score > *old);
+        if replace {
+            found.insert(node, (score, reason));
+        }
+    };
+    for (fi, facts) in graph.files.iter().enumerate() {
+        for fact in &facts.channels {
+            if fact.role != ChannelRole::Request || !keys.contains(&fact.channel) {
+                continue;
+            }
+            let node = Node {
+                file: fi as u32,
+                symbol: fact
+                    .enclosing
+                    .filter(|&si| (si as usize) < facts.symbols.len()),
+            };
+            note(node, 1900, "rpc caller");
+        }
+        for fact in &facts.channels {
+            if fact.role != ChannelRole::Handler || !keys.contains(&fact.channel) {
+                continue;
+            }
+            let Some(name) = fact.symbol.as_deref() else {
+                continue;
+            };
+            let direct = facts
+                .symbols
+                .iter()
+                .position(|symbol| symbol.owner.is_none() && symbol.name == name);
+            if let Some(si) = direct {
+                note(
+                    Node {
+                        file: fi as u32,
+                        symbol: Some(si as u32),
+                    },
+                    2000,
+                    "rpc handler",
+                );
+            }
+        }
+    }
+    for edge in &graph.edges {
+        if edge.kind != GraphEdgeKind::Rpc {
+            continue;
+        }
+        let source = &graph.files[edge.from.file as usize];
+        if source.channels.iter().any(|fact| {
+            fact.role == ChannelRole::Request
+                && fact.line == edge.line
+                && keys.contains(&fact.channel)
+        }) {
+            note(edge.to, 2000, "rpc handler");
+            note(edge.from, 1900, "rpc caller");
+        }
+    }
+    found
+}
+
 fn score_candidate(
     name: &str,
     path: &str,
@@ -574,6 +680,7 @@ pub fn search(
     };
     let query_lower = query.to_lowercase();
     let query_words = name_words(query);
+    let rpc_nodes = rpc_search_nodes(graph, query);
     let mut hits: Vec<(u64, GraphSearchHit, usize, u32)> = Vec::new();
     for (fi, facts) in graph.files.iter().enumerate() {
         let boundary = graph.boundaries[fi];
@@ -594,18 +701,20 @@ pub fn search(
                 file: fi as u32,
                 symbol: None,
             };
-            hits.push((
-                score,
-                GraphSearchHit {
-                    node: node_ref(graph, node),
-                    kind: None,
-                    boundary,
-                    score: s64(score),
-                    reason,
-                },
-                fi,
-                0,
-            ));
+            if !rpc_nodes.contains_key(&node) {
+                hits.push((
+                    score,
+                    GraphSearchHit {
+                        node: node_ref(graph, node),
+                        kind: None,
+                        boundary,
+                        score: s64(score),
+                        reason,
+                    },
+                    fi,
+                    0,
+                ));
+            }
         }
         for (si, sym) in facts.symbols.iter().enumerate() {
             let is_test = sym.is_test || file_test;
@@ -616,20 +725,45 @@ pub fn search(
                     file: fi as u32,
                     symbol: Some(si as u32),
                 };
-                hits.push((
-                    score,
-                    GraphSearchHit {
-                        node: node_ref(graph, node),
-                        kind: Some(sym.kind),
-                        boundary,
-                        score: s64(score),
-                        reason,
-                    },
-                    fi,
-                    si as u32 + 1,
-                ));
+                if !rpc_nodes.contains_key(&node) {
+                    hits.push((
+                        score,
+                        GraphSearchHit {
+                            node: node_ref(graph, node),
+                            kind: Some(sym.kind),
+                            boundary,
+                            score: s64(score),
+                            reason,
+                        },
+                        fi,
+                        si as u32 + 1,
+                    ));
+                }
             }
         }
+    }
+    for (&node, &(score, reason)) in &rpc_nodes {
+        let fi = node.file as usize;
+        let boundary = graph.boundaries[fi];
+        let (kind, order) = match node.symbol {
+            Some(si) => {
+                let facts = &graph.files[fi];
+                (facts.symbols.get(si as usize).map(|sym| sym.kind), si + 1)
+            }
+            None => (None, 0),
+        };
+        hits.push((
+            score,
+            GraphSearchHit {
+                node: node_ref(graph, node),
+                kind,
+                boundary,
+                score: s64(score),
+                reason: reason.to_string(),
+            },
+            fi,
+            order,
+        ));
     }
     hits.sort_by(|a, b| {
         Reverse(a.0)
@@ -804,8 +938,26 @@ struct FlowContext<'a> {
     /// Distance from each node to the goal within `max_depth`; `None` keeps
     /// every branch.
     goal_allowed: Option<HashMap<Node, u32>>,
+    goal_nodes: Option<HashSet<Node>>,
     steps: Vec<GraphFlowStep>,
     truncated: bool,
+}
+
+/// One candidate child produced by expanding a node, before it is selected.
+struct ChildDraft {
+    step: GraphFlowStep,
+    to: Node,
+}
+
+/// One selected step while the shallow-first selection is being built.
+struct WorkStep {
+    step: GraphFlowStep,
+    parent: Option<usize>,
+    order: usize,
+    depth: u32,
+    node: Node,
+    path: Vec<Node>,
+    stop: Option<GraphFlowStop>,
 }
 
 impl<'a> FlowContext<'a> {
@@ -833,38 +985,10 @@ impl<'a> FlowContext<'a> {
             .collect()
     }
 
-    fn push_step(&mut self, step: GraphFlowStep) -> usize {
-        let index = self.steps.len();
-        self.steps.push(GraphFlowStep {
-            index: s64(index as u64),
-            ..step
-        });
-        index
-    }
-
-    /// Marks the parent step as stopped by the limit; returns true so DFS
-    /// unwinds.
-    fn hit_limit(&mut self, parent_step: Option<usize>) -> bool {
-        self.truncated = true;
-        if let Some(parent) = parent_step
-            && let Some(step) = self.steps.get_mut(parent)
-            && step.stop.is_none()
-        {
-            step.stop = Some(GraphFlowStop::Limit);
-        }
-        true
-    }
-
-    fn edge_step(
-        &mut self,
-        edge_index: u32,
-        parent_step: Option<usize>,
-        depth: u32,
-        path: &[Node],
-    ) -> (Option<usize>, bool) {
+    fn edge_child(&self, edge_index: u32, depth: u32, path: &[Node]) -> Option<ChildDraft> {
         let edge = &self.graph.edges[edge_index as usize];
         if !self.allowed_node(edge.to, depth) {
-            return (None, false);
+            return None;
         }
         let call = edge.call.and_then(|ci| {
             self.graph.files[edge.from.file as usize]
@@ -881,13 +1005,22 @@ impl<'a> FlowContext<'a> {
             ),
             None => (Vec::new(), false, Vec::new(), None),
         };
-        if edge.status == GraphEdgeStatus::Ambiguous {
-            if self.steps.len() >= self.limit {
-                return (None, self.hit_limit(parent_step));
+        let stop = if edge.status == GraphEdgeStatus::Ambiguous {
+            Some(GraphFlowStop::Ambiguous)
+        } else {
+            let cycle = path.contains(&edge.to);
+            if cycle {
+                Some(GraphFlowStop::Cycle)
+            } else if depth >= self.max_depth {
+                Some(GraphFlowStop::Depth)
+            } else {
+                None
             }
-            self.push_step(GraphFlowStep {
+        };
+        Some(ChildDraft {
+            step: GraphFlowStep {
                 index: s64(0),
-                parent: parent_step.map(|p| s64(p as u64)),
+                parent: None,
                 depth: s64(u64::from(depth)),
                 node: node_ref(self.graph, edge.to),
                 call_file: source_file,
@@ -898,56 +1031,22 @@ impl<'a> FlowContext<'a> {
                 awaited,
                 args,
                 bound_to,
-                stop: Some(GraphFlowStop::Ambiguous),
+                stop,
                 observed: self.observed.contains(&(edge.from, edge.to)),
-            });
-            return (None, false);
-        }
-        let cycle = path.contains(&edge.to);
-        let stop = if cycle {
-            Some(GraphFlowStop::Cycle)
-        } else if depth >= self.max_depth {
-            Some(GraphFlowStop::Depth)
-        } else {
-            None
-        };
-        if self.steps.len() >= self.limit {
-            return (None, self.hit_limit(parent_step));
-        }
-        let step_index = self.push_step(GraphFlowStep {
-            index: s64(0),
-            parent: parent_step.map(|p| s64(p as u64)),
-            depth: s64(u64::from(depth)),
-            node: node_ref(self.graph, edge.to),
-            call_file: source_file,
-            call_line: s64(u64::from(edge.line)),
-            kind: edge.kind,
-            status: edge.status,
-            control,
-            awaited,
-            args,
-            bound_to,
-            stop,
-            observed: self.observed.contains(&(edge.from, edge.to)),
-        });
-        (Some(step_index), false)
+            },
+            to: edge.to,
+        })
     }
 
-    fn dfs(
-        &mut self,
-        node: Node,
-        parent_step: Option<usize>,
-        depth: u32,
-        path: &mut Vec<Node>,
-    ) -> bool {
+    /// Every child DFS would create for `node`, in the same call order.
+    fn children_of(&self, node: Node, depth: u32, path: &[Node]) -> (Vec<ChildDraft>, bool) {
         let out_indices: &[u32] = self.graph.outgoing.get(&node).map_or(&[], Vec::as_slice);
         let facts = &self.graph.files[node.file as usize];
-        // Calls of this symbol in call order, so external calls keep their place.
-        let mut calls: Vec<(usize, u32)> = Vec::new();
+        let mut calls: Vec<usize> = Vec::new();
         if let Some(si) = node.symbol {
             for (ci, call) in facts.calls.iter().enumerate() {
                 if call.enclosing == Some(si) {
-                    calls.push((ci, 0));
+                    calls.push(ci);
                 }
             }
         }
@@ -963,35 +1062,20 @@ impl<'a> FlowContext<'a> {
                 None => non_call.push(ei),
             }
         }
-        for (ci, _) in &calls {
-            let ci32 = *ci as u32;
+        let mut children = Vec::new();
+        for ci in calls {
+            let ci32 = ci as u32;
             match by_call.get(&ci32) {
                 Some(edges) => {
-                    let edges = edges.clone();
-                    for ei in edges {
-                        let (step_index, abort) = self.edge_step(ei, parent_step, depth + 1, path);
-                        if abort {
-                            return true;
-                        }
-                        if let Some(step_index) = step_index
-                            && self.steps[step_index].stop.is_none()
-                        {
-                            let to = self.graph.edges[ei as usize].to;
-                            path.push(to);
-                            let aborted = self.dfs(to, Some(step_index), depth + 1, path);
-                            path.pop();
-                            if aborted {
-                                return true;
-                            }
+                    for &ei in edges {
+                        if let Some(child) = self.edge_child(ei, depth + 1, path) {
+                            children.push(child);
                         }
                     }
                 }
                 None => {
                     if self.params.include_external && self.goal_allowed.is_none() {
-                        if self.steps.len() >= self.limit {
-                            return self.hit_limit(parent_step);
-                        }
-                        let call = &facts.calls[*ci];
+                        let call = &facts.calls[ci];
                         let kind = match call.callee {
                             Callee::Jsx => GraphEdgeKind::Render,
                             _ => GraphEdgeKind::Call,
@@ -1005,141 +1089,271 @@ impl<'a> FlowContext<'a> {
                         let control = self.control(call);
                         let args: Vec<String> =
                             call.args.iter().map(|a| clip(a, TEXT_MAX_CHARS)).collect();
-                        let awaited = call.awaited;
-                        let bound_to = call.bound_to.clone();
-                        self.push_step(GraphFlowStep {
-                            index: s64(0),
-                            parent: parent_step.map(|p| s64(p as u64)),
-                            depth: s64(u64::from(depth + 1)),
-                            node: node_ref,
-                            call_file: facts.path.clone(),
-                            call_line: s64(u64::from(call.line)),
-                            kind,
-                            status: GraphEdgeStatus::Resolved,
-                            control,
-                            awaited,
-                            args,
-                            bound_to,
-                            stop: Some(GraphFlowStop::External),
-                            observed: false,
+                        children.push(ChildDraft {
+                            step: GraphFlowStep {
+                                index: s64(0),
+                                parent: None,
+                                depth: s64(u64::from(depth + 1)),
+                                node: node_ref,
+                                call_file: facts.path.clone(),
+                                call_line: s64(u64::from(call.line)),
+                                kind,
+                                status: GraphEdgeStatus::Resolved,
+                                control,
+                                awaited: call.awaited,
+                                args,
+                                bound_to: call.bound_to.clone(),
+                                stop: Some(GraphFlowStop::External),
+                                observed: false,
+                            },
+                            to: Node {
+                                file: node.file,
+                                symbol: None,
+                            },
                         });
                     }
                 }
             }
         }
-        let non_call_edges = non_call;
-        for ei in non_call_edges {
-            let (step_index, abort) = self.edge_step(ei, parent_step, depth + 1, path);
-            if abort {
-                return true;
+        for ei in non_call {
+            if let Some(child) = self.edge_child(ei, depth + 1, path) {
+                children.push(child);
             }
-            if let Some(step_index) = step_index
-                && self.steps[step_index].stop.is_none()
-            {
-                let to = self.graph.edges[ei as usize].to;
-                path.push(to);
-                let aborted = self.dfs(to, Some(step_index), depth + 1, path);
-                path.pop();
-                if aborted {
-                    return true;
+        }
+        let mut extra_truncated = false;
+        if is_bodyless_trait_method(self.graph, node)
+            && let Some(impls) = self.graph.implementations.get(&node)
+        {
+            let facts = &self.graph.files[node.file as usize];
+            let Some(sym) = symbol_at(self.graph, node) else {
+                return (children, extra_truncated);
+            };
+            let call_file = facts.path.clone();
+            let call_line = s64(u64::from(sym.start_line));
+            let child_depth = depth + 1;
+            if let Some(target) = single_non_test_impl(self.graph, node) {
+                if self.allowed_node(target, child_depth) {
+                    let cycle = path.contains(&target);
+                    let stop = if cycle {
+                        Some(GraphFlowStop::Cycle)
+                    } else if child_depth >= self.max_depth {
+                        Some(GraphFlowStop::Depth)
+                    } else {
+                        None
+                    };
+                    children.push(ChildDraft {
+                        step: GraphFlowStep {
+                            index: s64(0),
+                            parent: None,
+                            depth: s64(u64::from(child_depth)),
+                            node: node_ref(self.graph, target),
+                            call_file,
+                            call_line,
+                            kind: GraphEdgeKind::Call,
+                            status: GraphEdgeStatus::Ambiguous,
+                            control: Vec::new(),
+                            awaited: false,
+                            args: Vec::new(),
+                            bound_to: None,
+                            stop,
+                            observed: false,
+                        },
+                        to: target,
+                    });
+                }
+            } else {
+                if impls.len() > 5 {
+                    extra_truncated = true;
+                }
+                for &target in impls.iter().take(5) {
+                    if !self.allowed_node(target, child_depth) {
+                        continue;
+                    }
+                    children.push(ChildDraft {
+                        step: GraphFlowStep {
+                            index: s64(0),
+                            parent: None,
+                            depth: s64(u64::from(child_depth)),
+                            node: node_ref(self.graph, target),
+                            call_file: call_file.clone(),
+                            call_line,
+                            kind: GraphEdgeKind::Call,
+                            status: GraphEdgeStatus::Ambiguous,
+                            control: Vec::new(),
+                            awaited: false,
+                            args: Vec::new(),
+                            bound_to: None,
+                            stop: Some(GraphFlowStop::Ambiguous),
+                            observed: false,
+                        },
+                        to: target,
+                    });
                 }
             }
         }
-        self.expand_trait_impls(node, parent_step, depth, path)
+        (children, extra_truncated)
     }
 
-    /// A step landing on a body-less trait method fans out to its `impl`
-    /// methods. One non-test impl is followed through (still uncertain);
-    /// otherwise up to five impls are listed as ambiguous leaves.
-    fn expand_trait_impls(
-        &mut self,
-        node: Node,
-        parent_step: Option<usize>,
-        depth: u32,
-        path: &mut Vec<Node>,
-    ) -> bool {
-        if !is_bodyless_trait_method(self.graph, node) {
-            return false;
-        }
-        let Some(impls) = self.graph.implementations.get(&node) else {
-            return false;
-        };
-        let facts = &self.graph.files[node.file as usize];
-        let Some(sym) = symbol_at(self.graph, node) else {
-            return false;
-        };
-        let call_file = facts.path.clone();
-        let call_line = u64::from(sym.start_line);
-        let child_depth = depth + 1;
-        if let Some(target) = single_non_test_impl(self.graph, node) {
-            if !self.allowed_node(target, child_depth) {
-                return false;
-            }
-            if self.steps.len() >= self.limit {
-                return self.hit_limit(parent_step);
-            }
-            let cycle = path.contains(&target);
-            let stop = if cycle {
-                Some(GraphFlowStop::Cycle)
-            } else if child_depth >= self.max_depth {
-                Some(GraphFlowStop::Depth)
-            } else {
-                None
-            };
-            let step_index = self.push_step(GraphFlowStep {
-                index: s64(0),
-                parent: parent_step.map(|p| s64(p as u64)),
-                depth: s64(u64::from(child_depth)),
-                node: node_ref(self.graph, target),
-                call_file,
-                call_line: s64(call_line),
-                kind: GraphEdgeKind::Call,
-                status: GraphEdgeStatus::Ambiguous,
-                control: Vec::new(),
-                awaited: false,
-                args: Vec::new(),
-                bound_to: None,
-                stop,
-                observed: false,
-            });
-            if stop.is_none() {
-                path.push(target);
-                let aborted = self.dfs(target, Some(step_index), child_depth, path);
-                path.pop();
-                if aborted {
-                    return true;
+    /// Breadth-first selection: keep at most `limit` shallowest steps, reserving
+    /// one goal path when a goal is set. The returned steps are in DFS order.
+    fn select(&mut self, entry: Node) {
+        let mut work: Vec<WorkStep> = Vec::new();
+        let mut forced: HashMap<(Option<usize>, usize), usize> = HashMap::new();
+        let mut forced_count = 0usize;
+
+        if let (Some(allowed), Some(goal_nodes)) = (&self.goal_allowed, &self.goal_nodes)
+            && !goal_nodes.contains(&entry)
+            && let Some(mut dist) = allowed.get(&entry).copied()
+        {
+            let mut node = entry;
+            let mut depth = 0u32;
+            let mut path = vec![entry];
+            let mut parent = None;
+            while dist > 0 && depth < self.max_depth {
+                let (children, _) = self.children_of(node, depth, &path);
+                let Some((order, child)) = children.into_iter().enumerate().find(|(_, child)| {
+                    allowed
+                        .get(&child.to)
+                        .is_some_and(|distance| *distance + 1 == dist)
+                }) else {
+                    break;
+                };
+                let id = work.len();
+                let next_dist = allowed[&child.to];
+                let stop = child.step.stop;
+                let target = child.to;
+                let mut child_path = path.clone();
+                child_path.push(target);
+                work.push(WorkStep {
+                    step: child.step,
+                    parent,
+                    order,
+                    depth: depth + 1,
+                    node: target,
+                    path: child_path.clone(),
+                    stop,
+                });
+                forced.insert((parent, order), id);
+                forced_count += 1;
+                parent = Some(id);
+                depth += 1;
+                dist = next_dist;
+                let reached = goal_nodes.contains(&target);
+                node = target;
+                path = child_path;
+                if reached || stop.is_some() {
+                    break;
                 }
             }
-            return false;
         }
-        if impls.len() > 5 {
+
+        let capacity = self.limit.saturating_sub(forced_count);
+        if capacity > 0 {
+            let mut selected_nonforced = 0usize;
+            let mut queue: VecDeque<(Node, Option<usize>, u32, Vec<Node>)> = VecDeque::new();
+            queue.push_back((entry, None, 0, vec![entry]));
+            while let Some((node, parent, depth, path)) = queue.pop_front() {
+                if selected_nonforced >= capacity {
+                    break;
+                }
+                let (children, extra_truncated) = self.children_of(node, depth, &path);
+                if extra_truncated {
+                    self.truncated = true;
+                }
+                for (order, child) in children.into_iter().enumerate() {
+                    if let Some(&id) = forced.get(&(parent, order)) {
+                        if child.step.stop.is_none() && selected_nonforced < capacity {
+                            let step = &work[id];
+                            queue.push_back((step.node, Some(id), step.depth, step.path.clone()));
+                        }
+                        continue;
+                    }
+                    if selected_nonforced >= capacity {
+                        break;
+                    }
+                    let id = work.len();
+                    let stop = child.step.stop;
+                    let target = child.to;
+                    let child_depth = depth + 1;
+                    let mut child_path = path.clone();
+                    child_path.push(target);
+                    work.push(WorkStep {
+                        step: child.step,
+                        parent,
+                        order,
+                        depth: child_depth,
+                        node: target,
+                        path: child_path.clone(),
+                        stop,
+                    });
+                    selected_nonforced += 1;
+                    if stop.is_none() {
+                        queue.push_back((target, Some(id), child_depth, child_path));
+                    }
+                }
+            }
+        }
+
+        let mut child_lists: Vec<Vec<usize>> = vec![Vec::new(); work.len()];
+        let mut roots: Vec<usize> = Vec::new();
+        for (id, step) in work.iter().enumerate() {
+            match step.parent {
+                Some(parent) => child_lists[parent].push(id),
+                None => roots.push(id),
+            }
+        }
+        for list in &mut child_lists {
+            list.sort_by_key(|&id| work[id].order);
+        }
+        roots.sort_by_key(|&id| work[id].order);
+
+        let (root_children, root_extra) = self.children_of(entry, 0, &[entry]);
+        if root_extra {
             self.truncated = true;
         }
-        for &target in impls.iter().take(5) {
-            if !self.allowed_node(target, child_depth) {
+        let mut limit_cut = root_children.len() > roots.len();
+        for id in 0..work.len() {
+            if work[id].stop.is_some() {
                 continue;
             }
-            if self.steps.len() >= self.limit {
-                return self.hit_limit(parent_step);
+            let (valid, extra_truncated) =
+                self.children_of(work[id].node, work[id].depth, &work[id].path);
+            if extra_truncated {
+                self.truncated = true;
             }
-            self.push_step(GraphFlowStep {
-                index: s64(0),
-                parent: parent_step.map(|p| s64(p as u64)),
-                depth: s64(u64::from(child_depth)),
-                node: node_ref(self.graph, target),
-                call_file: call_file.clone(),
-                call_line: s64(call_line),
-                kind: GraphEdgeKind::Call,
-                status: GraphEdgeStatus::Ambiguous,
-                control: Vec::new(),
-                awaited: false,
-                args: Vec::new(),
-                bound_to: None,
-                stop: Some(GraphFlowStop::Ambiguous),
-                observed: false,
-            });
+            if valid.len() > child_lists[id].len() {
+                work[id].stop = Some(GraphFlowStop::Limit);
+                limit_cut = true;
+            }
         }
-        false
+        if limit_cut {
+            self.truncated = true;
+        }
+
+        let mut ordered = Vec::with_capacity(work.len());
+        let mut remap = vec![usize::MAX; work.len()];
+        fn visit(
+            id: usize,
+            work: &[WorkStep],
+            children: &[Vec<usize>],
+            ordered: &mut Vec<GraphFlowStep>,
+            remap: &mut [usize],
+        ) {
+            let index = ordered.len();
+            remap[id] = index;
+            let mut step = work[id].step.clone();
+            step.index = s64(index as u64);
+            step.parent = work[id].parent.map(|parent| s64(remap[parent] as u64));
+            step.stop = work[id].stop;
+            ordered.push(step);
+            for &child in &children[id] {
+                visit(child, work, children, ordered, remap);
+            }
+        }
+        for root in roots {
+            visit(root, &work, &child_lists, &mut ordered, &mut remap);
+        }
+        self.steps = ordered;
     }
 }
 
@@ -1173,6 +1387,9 @@ pub fn flow(
         Some(text) => Some(resolve_target(graph, text)?),
         None => None,
     };
+    let goal_nodes = goal
+        .as_ref()
+        .map(|goal| goal.nodes(graph).into_iter().collect());
     let goal_allowed = match goal {
         Some(goal) if !goal.contains(entry) => Some(reverse_reachable(graph, &goal, depth as u32)),
         _ => None,
@@ -1198,11 +1415,11 @@ pub fn flow(
         max_depth: depth as u32,
         limit: limit as usize,
         goal_allowed,
+        goal_nodes,
         steps: Vec::new(),
         truncated: false,
     };
-    let mut path = vec![entry];
-    context.dfs(entry, None, 0, &mut path);
+    context.select(entry);
     Ok(CodegraphFlowResult {
         snapshot,
         entry: node_ref(graph, entry),

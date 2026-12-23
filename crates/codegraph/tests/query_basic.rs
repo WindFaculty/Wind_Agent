@@ -232,6 +232,98 @@ fn search_ranks_exact_prefix_words_and_path_with_reasons() {
 }
 
 #[test]
+fn search_finds_rpc_handler_and_callers_by_channel_name() {
+    let mut first = file("apps/desktop/src/ipc/first.ts", GraphLanguage::Typescript);
+    first.symbols = vec![func("openSettings"), func("refreshSettings")];
+    first.channels = vec![
+        channel(ChannelRole::Request, "settings/get", None, Some(0), 8),
+        channel(ChannelRole::Request, "settings/get", None, Some(1), 12),
+    ];
+    let mut proto = file("crates/protocol/src/v3/settings.rs", GraphLanguage::Rust);
+    proto.symbols = vec![symbol("SETTINGS_GET", None, GraphSymbolKind::Constant)];
+    proto.channels = vec![channel(
+        ChannelRole::Name,
+        "settings/get",
+        Some("SETTINGS_GET"),
+        Some(0),
+        3,
+    )];
+    let mut host = file(
+        "crates/runtime-host/src/rpc/settings.rs",
+        GraphLanguage::Rust,
+    );
+    host.symbols = vec![func("handle_settings_get")];
+    host.channels = vec![channel(
+        ChannelRole::Handler,
+        "SETTINGS_GET",
+        Some("handle_settings_get"),
+        None,
+        20,
+    )];
+    let mut path_match = file("repo/src/settings/get.rs", GraphLanguage::Rust);
+    path_match.symbols = vec![func("other")];
+    let graph = build(vec![first, proto, host, path_match]);
+
+    let result =
+        query::search(&graph, sn(1), &search_params("settings/get", None)).expect("search");
+    let reasons: Vec<&str> = result.hits.iter().map(|h| h.reason.as_str()).collect();
+    assert_eq!(reasons[0], "rpc handler", "{reasons:?}");
+    let handler = &result.hits[0];
+    assert_eq!(handler.node.name, "handle_settings_get");
+    assert_eq!(handler.node.file, "crates/runtime-host/src/rpc/settings.rs");
+    let callers: Vec<&str> = result
+        .hits
+        .iter()
+        .filter(|h| h.reason == "rpc caller")
+        .map(|h| h.node.name.as_str())
+        .collect();
+    assert_eq!(callers, vec!["openSettings", "refreshSettings"]);
+    let last_caller = result
+        .hits
+        .iter()
+        .rposition(|h| h.reason == "rpc caller")
+        .expect("callers");
+    let path_hit = result
+        .hits
+        .iter()
+        .position(|h| h.reason == "path")
+        .expect("path hit");
+    assert!(last_caller < path_hit, "{reasons:?}");
+    assert_eq!(
+        result
+            .hits
+            .iter()
+            .filter(|h| h.node.name == "handle_settings_get")
+            .count(),
+        1,
+        "RPC hit is not duplicated by a name match"
+    );
+
+    // The handler's own name is an ordinary name, not a channel.
+    let by_name =
+        query::search(&graph, sn(1), &search_params("handle_settings_get", None)).expect("search");
+    assert_eq!(by_name.hits[0].node.name, "handle_settings_get");
+    assert!(
+        by_name.hits.iter().all(|h| !h.reason.starts_with("rpc")),
+        "{:?}",
+        by_name.hits
+    );
+
+    let by_constant =
+        query::search(&graph, sn(1), &search_params("SETTINGS_GET", None)).expect("search");
+    assert_eq!(by_constant.hits[0].reason, "rpc handler");
+    assert_eq!(by_constant.hits[0].node.name, "handle_settings_get");
+    assert_eq!(
+        by_constant
+            .hits
+            .iter()
+            .filter(|h| h.reason == "rpc caller")
+            .count(),
+        2
+    );
+}
+
+#[test]
 fn search_penalizes_tests_and_applies_limit_stably() {
     let mut src = file("repo/src/a.rs", RUST);
     src.symbols = vec![func("run")];

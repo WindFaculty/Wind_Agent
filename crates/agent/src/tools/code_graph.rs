@@ -10,7 +10,7 @@ use serde_json::Value;
 use windagent_gateway::{DecisionAnswer, DecisionQuestion, DecisionRequest};
 use windagent_protocol::v3::{
     CodegraphFlowParams, CodegraphImpactParams, CodegraphInspectParams, CodegraphNeighborsParams,
-    CodegraphSearchParams, GraphDirection, GraphEdge, GraphEdgeBasis, GraphEdgeKind,
+    CodegraphSearchParams, GraphBoundary, GraphDirection, GraphEdge, GraphEdgeBasis, GraphEdgeKind,
     GraphEdgeStatus, GraphFlowStop, GraphImpactLevel, GraphNodeRef, GraphSearchHit, GraphSymbol,
     SafeU64, ToolKind,
 };
@@ -20,6 +20,8 @@ use crate::code_graph::{CodeGraphError, CodeGraphReply, CodeGraphRequest, CodeGr
 
 const MAX_BYTES: usize = 6 * 1024;
 const DEFAULT_LIMIT: usize = 20;
+/// Flow rows shown by default; the graph returns the shallowest steps first.
+const DEFAULT_FLOW_LIMIT: usize = 40;
 /// The service's flow depth when none is given.
 const DEFAULT_FLOW_DEPTH: u64 = 5;
 const MAX_FLOW_DEPTH: u32 = 8;
@@ -71,7 +73,7 @@ struct Params {
     depth: Option<u32>,
     /// At most 50.
     limit: Option<u32>,
-    /// From the previous answer.
+    /// From the previous answer; not supported for flow.
     cursor: Option<u32>,
 }
 
@@ -183,6 +185,19 @@ async fn ask(
     Ok((answer.reply, answer.semantic_stale))
 }
 
+async fn ask_fresh(
+    ctx: &ToolContext,
+    service: &dyn CodeGraphService,
+    request: CodeGraphRequest,
+    paths: Vec<String>,
+) -> Result<(CodeGraphReply, bool, Option<bool>), String> {
+    let (answer, fresh) = service
+        .query_fresh(&ctx.workspace, request, paths)
+        .await
+        .map_err(|error| error_text(ctx, error))?;
+    Ok((answer.reply, answer.semantic_stale, fresh))
+}
+
 /// Turns `path:line` into the id of the innermost symbol around that line.
 async fn resolve_id(
     ctx: &ToolContext,
@@ -258,8 +273,8 @@ fn render(answer: Answer, limit: usize, up_to_date: bool, semantic_stale: bool) 
         body.push_str(line);
         body.push('\n');
     }
-    // Room for the header and the cursor line.
-    let budget = MAX_BYTES - 160;
+    // Room for the header (with the flow legend) and the trailing hint.
+    let budget = MAX_BYTES - 240;
     let (mut shown, mut consumed) = (0, 0);
     for row in &answer.rows {
         if shown == limit || body.len() + row.text.len() + 1 > budget {
@@ -271,11 +286,23 @@ fn render(answer: Answer, limit: usize, up_to_date: bool, semantic_stale: bool) 
         consumed += row.items;
     }
     let next = answer.start + answer.hidden + consumed;
+    let flow = answer.unit == "steps";
+    let legend = if flow {
+        "; steps marked maybe are guesses"
+    } else {
+        ""
+    };
     let mut out = format!(
-        "{} {}, showing {shown}, index {state}\n{body}",
+        "{} {}, showing {shown}, index {state}{legend}\n{body}",
         answer.total, answer.unit
     );
-    if next < answer.total && next > answer.start {
+    if flow {
+        if next < answer.total || answer.truncated {
+            out.push_str(
+                "deeper steps left out; call flow from a step id to continue, or set goal\n",
+            );
+        }
+    } else if next < answer.total && next > answer.start {
         out.push_str(&format!("more: repeat with cursor={next}\n"));
     } else if answer.truncated {
         out.push_str("more exists: narrow the query or lower depth\n");
@@ -322,8 +349,25 @@ fn callee(node: &GraphNodeRef, from_file: &str) -> String {
     }
 }
 
+fn is_test_path(path: &str) -> bool {
+    let name = path.rsplit('/').next().unwrap_or(path);
+    let python = name.ends_with(".py") || name.ends_with(".pyi");
+    path.split('/')
+        .any(|part| part == "tests" || part == "__tests__")
+        || name.contains(".test.")
+        || name.contains(".spec.")
+        || (python
+            && (name.starts_with("test_")
+                || name.ends_with("_test.py")
+                || name.ends_with("_test.pyi")))
+}
+
 /// Candidates of one ambiguous call share a line.
-fn edge_rows(ctx: &ToolContext, edges: &[GraphEdge]) -> Vec<Row> {
+fn edge_rows(
+    ctx: &ToolContext,
+    edges: &[GraphEdge],
+    test_of: &dyn Fn(&GraphNodeRef) -> bool,
+) -> Vec<Row> {
     let mut rows: Vec<Row> = Vec::new();
     // Hidden edges still move the cursor.
     let mut hidden = 0;
@@ -344,15 +388,21 @@ fn edge_rows(ctx: &ToolContext, edges: &[GraphEdge]) -> Vec<Row> {
             .map(|e| callee(&e.to, &edge.from.file))
             .collect();
         if visible(ctx, &edge.from.file) && !targets.is_empty() {
+            let test = test_of(&edge.from)
+                || edges[i..end]
+                    .iter()
+                    .filter(|other| visible(ctx, &other.to.file))
+                    .any(|other| test_of(&other.to));
             rows.push(Row {
                 text: format!(
-                    "{}:{}  {} -> {}{}  [{}]",
+                    "{}:{}  {} -> {}{}  [{}]{}",
                     edge.from.file,
                     edge.line.get(),
                     label(&edge.from),
                     targets.join(" | "),
                     verb(edge.kind),
                     tag(edge.status, edge.basis),
+                    if test { " test" } else { "" },
                 ),
                 items: std::mem::take(&mut hidden) + end - i,
             });
@@ -386,9 +436,9 @@ fn hit_line(hit: &GraphSearchHit) -> String {
     line
 }
 
-fn symbol_line(path: &str, symbol: &GraphSymbol) -> String {
+fn symbol_line(path: &str, symbol: &GraphSymbol, file_test: bool) -> String {
     format!(
-        "{path}:{}-{}  {} {}  {}",
+        "{path}:{}-{}  {} {}  {}{}",
         symbol.start_line.get(),
         symbol.end_line.get(),
         kind_name(symbol.kind),
@@ -400,7 +450,12 @@ fn symbol_line(path: &str, symbol: &GraphSymbol) -> String {
             .signature
             .split_whitespace()
             .collect::<Vec<_>>()
-            .join(" ")
+            .join(" "),
+        if file_test || symbol.is_test {
+            " test"
+        } else {
+            ""
+        },
     )
 }
 
@@ -486,23 +541,34 @@ async fn run(ctx: &ToolContext, mut args: Value, decide: bool) -> Result<String,
     };
     let p: Params =
         serde_json::from_value(args).map_err(|error| format!("Invalid arguments: {error}"))?;
+    if matches!(p.action, Action::Flow) && p.cursor.is_some() {
+        return Err(
+            "cursor is not supported for flow; start flow from the id of a step or set goal"
+                .to_string(),
+        );
+    }
     let service = ctx
         .session
         .code_graph_service()
         .ok_or("code graph is unavailable on this host")?;
     let edited = ctx.session.take_code_graph_edits();
-    let up_to_date = tokio::time::timeout(
+    let pre_fresh = tokio::time::timeout(
         FRESH_WAIT,
         service.ensure_fresh(&ctx.workspace, edited.clone()),
     )
     .await
     .unwrap_or(false);
-    if !up_to_date {
-        ctx.session.add_code_graph_edits(edited);
+    if !pre_fresh {
+        ctx.session.add_code_graph_edits(edited.clone());
     }
+    let default_limit = if matches!(p.action, Action::Flow) {
+        DEFAULT_FLOW_LIMIT
+    } else {
+        DEFAULT_LIMIT
+    };
     let mut limit = p
         .limit
-        .map_or(DEFAULT_LIMIT, |v| (v as usize).clamp(1, MAX_LIMIT));
+        .map_or(default_limit, |v| (v as usize).clamp(1, MAX_LIMIT));
     let start = p.cursor.unwrap_or(0) as usize;
     // Ranking reorders the first lines, so the first page must hold all of them
     // and later pages must not be reordered.
@@ -564,7 +630,7 @@ async fn run(ctx: &ToolContext, mut args: Value, decide: bool) -> Result<String,
             entry: target,
             goal,
             depth,
-            limit: Some(SafeU64::saturating(400)),
+            limit: Some(SafeU64::saturating(limit as u64)),
             include_external: false,
         }),
         Action::Impact => CodeGraphRequest::Impact(CodegraphImpactParams {
@@ -574,7 +640,8 @@ async fn run(ctx: &ToolContext, mut args: Value, decide: bool) -> Result<String,
             limit: Some(SafeU64::saturating(500)),
         }),
     };
-    let (reply, mut semantic_stale) = ask(ctx, service, request).await?;
+    let (reply, mut semantic_stale, query_fresh) = ask_fresh(ctx, service, request, edited).await?;
+    let up_to_date = query_fresh.unwrap_or(pre_fresh);
     let answer = match reply {
         CodeGraphReply::Search(mut result) => {
             let query = search_query.expect("search query");
@@ -646,10 +713,16 @@ async fn run(ctx: &ToolContext, mut args: Value, decide: bool) -> Result<String,
                 return Err("unknown id".to_string());
             }
             let mut head = Vec::new();
+            let file_test = result.file.boundary == GraphBoundary::Test || is_test_path(file);
             // A file target lists its symbols; a symbol target returns just that one.
             let single = result.symbols.len() == 1 && p.id.as_deref().map(str::trim) != Some(file);
             if single {
-                head.extend(result.symbols.iter().map(|s| symbol_line(file, s)));
+                head.extend(
+                    result
+                        .symbols
+                        .iter()
+                        .map(|s| symbol_line(file, s, file_test)),
+                );
             } else {
                 head.push(format!("{file}  file, {} lines", result.file.lines.get()));
             }
@@ -658,8 +731,20 @@ async fn run(ctx: &ToolContext, mut args: Value, decide: bool) -> Result<String,
                 result.incoming_total.get(),
                 result.outgoing_total.get()
             ));
+            let test_of = |node: &GraphNodeRef| {
+                if file_test || is_test_path(&node.file) {
+                    return true;
+                }
+                node.file == *file
+                    && result.symbols.iter().any(|symbol| {
+                        symbol.is_test
+                            && (node.symbol_id.as_deref() == Some(symbol.id.as_str())
+                                || (symbol.start_line.get() <= node.line.get()
+                                    && node.line.get() <= symbol.end_line.get()))
+                    })
+            };
             for (title, edges) in [("in", &result.incoming), ("out", &result.outgoing)] {
-                let rows = edge_rows(ctx, edges);
+                let rows = edge_rows(ctx, edges, &test_of);
                 if !rows.is_empty() {
                     head.push(format!("{title}:"));
                     head.extend(rows.into_iter().take(INSPECT_EDGES).map(|row| row.text));
@@ -672,7 +757,7 @@ async fn run(ctx: &ToolContext, mut args: Value, decide: bool) -> Result<String,
                     .symbols
                     .iter()
                     .skip(start)
-                    .map(|s| Row::one(symbol_line(file, s)))
+                    .map(|s| Row::one(symbol_line(file, s, file_test)))
                     .collect()
             };
             Answer {
@@ -686,7 +771,7 @@ async fn run(ctx: &ToolContext, mut args: Value, decide: bool) -> Result<String,
             }
         }
         CodeGraphReply::Neighbors(result) => {
-            let rows = edge_rows(ctx, &result.edges);
+            let rows = edge_rows(ctx, &result.edges, &|node| is_test_path(&node.file));
             Answer {
                 head: Vec::new(),
                 hidden: if rows.is_empty() {
@@ -718,7 +803,6 @@ async fn run(ctx: &ToolContext, mut args: Value, decide: bool) -> Result<String,
                     Some(GraphFlowStop::Limit) => " (step limit)",
                     Some(GraphFlowStop::Ambiguous) | None => "",
                 };
-                // Steps carry no basis, so a certain step gets no tag.
                 let tag = match step.status {
                     GraphEdgeStatus::Ambiguous => "  [maybe]",
                     GraphEdgeStatus::Resolved => "",
@@ -740,8 +824,8 @@ async fn run(ctx: &ToolContext, mut args: Value, decide: bool) -> Result<String,
             Answer {
                 head: unreached.filter(|_| rows.is_empty()).into_iter().collect(),
                 total: rows.len(),
-                rows: rows.into_iter().skip(start).collect(),
-                start,
+                rows,
+                start: 0,
                 hidden: 0,
                 unit: "steps",
                 truncated: result.truncated,
