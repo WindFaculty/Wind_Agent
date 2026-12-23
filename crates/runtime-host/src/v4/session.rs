@@ -628,8 +628,8 @@ async fn compact(bridge: &Arc<Bridge>, params: SessionIdParams) -> Result<JobAcc
             let done = {
                 let compact = worker.v3::<_, Value>("session/compact", &params);
                 tokio::select! {
-                    done = compact => done.map(|_| json!({})),
-                    () = handle.cancelled() => Ok(json!({})),
+                    done = compact => done.map(|_| Empty {}),
+                    () = handle.cancelled() => Ok(Empty {}),
                 }
             };
             worker.settled().await;
