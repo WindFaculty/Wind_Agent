@@ -564,18 +564,3 @@ fn counts<T: Copy>(
         })
         .collect()
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn department(name: &str) -> p::Department {
-        p::Department {
-            id: "dep-1".into(),
-            name: name.to_owned(),
-            parent_id: None,
-            path: "dep-1".to_owned(),
-            enabled: true,
-        }
-    }
-}
