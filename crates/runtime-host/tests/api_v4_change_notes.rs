@@ -3,6 +3,8 @@
 
 mod common;
 
+use std::fs;
+
 use common::v4::Client;
 use common::{ProfileFixture, WorkspaceFixture};
 use serde_json::{Value, json};
@@ -406,5 +408,110 @@ fn notes_follow_edits_and_the_page_keeps_its_own_quote() {
         .find(|note| note["note_id"] == on_change["note_id"])
         .expect("change note");
     assert_eq!(changed_note["outdated"], true, "{by_path}");
+    client.close();
+}
+
+#[test]
+fn notes_are_refreshed_when_files_changed_while_the_host_was_off() {
+    let profile = ProfileFixture::new();
+    let workspace = WorkspaceFixture::new(&[
+        ("src/lib.rs", "a\nb\nc\nd\n"),
+        ("gone.txt", "x\ny\nz\n"),
+        ("keep.txt", "k1\nk2\nk3\n"),
+        ("same.txt", "s1\ns2\ns3\n"),
+    ]);
+    let (mut client, _) = Client::open(&profile);
+    let id = open_workspace(&mut client, &workspace);
+    let mut notes = Vec::new();
+    for (path, number) in [
+        ("src/lib.rs", 2),
+        ("gone.txt", 2),
+        ("keep.txt", 2),
+        ("same.txt", 2),
+    ] {
+        let added = client.call(
+            "change.note.add",
+            json!({
+                "workspace_id": id,
+                "path": path,
+                "anchor": line(number, number),
+                "body": format!("note {path}"),
+            }),
+        );
+        notes.push(added["note_id"].as_str().expect("note id").to_owned());
+    }
+    client.close();
+
+    // Host is off: one file gains a line at the top, one is deleted, and one
+    // is written again with the same content (a new modification time).
+    std::thread::sleep(std::time::Duration::from_millis(50));
+    fs::write(workspace.path().join("src/lib.rs"), "top\na\nb\nc\nd\n").expect("edit lib.rs");
+    fs::remove_file(workspace.path().join("gone.txt")).expect("delete gone.txt");
+    fs::write(workspace.path().join("same.txt"), "s1\ns2\ns3\n").expect("rewrite same.txt");
+
+    let (mut client, _) = Client::open(&profile);
+    let topic = format!("workspace:{id}");
+    client.call("event.subscribe", json!({ "topics": [{ "topic": topic }] }));
+    // Another file changes while the host runs, before the workspace is open.
+    fs::write(workspace.path().join("keep.txt"), "k0\nk1\nk2\nk3\n").expect("edit keep.txt");
+
+    let listed = client.call("change.note.list", json!({ "workspace_id": id }));
+    let items = listed["items"].as_array().expect("items");
+    assert_eq!(items.len(), 4, "{listed}");
+    let find = |note_id: &str| {
+        items
+            .iter()
+            .find(|note| note["note_id"] == note_id)
+            .unwrap_or_else(|| panic!("note {note_id} missing: {listed}"))
+    };
+
+    let shifted = find(&notes[0]);
+    assert_eq!(shifted["anchor"]["range"]["start_line"], 3, "{shifted}");
+    assert_eq!(shifted["anchor"]["range"]["end_line"], 3, "{shifted}");
+    assert_eq!(shifted["outdated"], false, "{shifted}");
+    assert_eq!(shifted["revision"], 2, "{shifted}");
+
+    let gone = find(&notes[1]);
+    assert_eq!(gone["outdated"], true, "{gone}");
+    assert_eq!(gone["revision"], 2, "{gone}");
+
+    let moved_unopened = find(&notes[2]);
+    assert_eq!(
+        moved_unopened["anchor"]["range"]["start_line"], 3,
+        "{moved_unopened}"
+    );
+    assert_eq!(moved_unopened["outdated"], false, "{moved_unopened}");
+    assert_eq!(moved_unopened["revision"], 2, "{moved_unopened}");
+
+    let unchanged = find(&notes[3]);
+    assert_eq!(unchanged["anchor"]["range"]["start_line"], 2, "{unchanged}");
+    assert_eq!(unchanged["outdated"], false, "{unchanged}");
+    assert_eq!(unchanged["revision"], 1, "{unchanged}");
+
+    let mut updated = vec![
+        client.event(&topic, "note.updated"),
+        client.event(&topic, "note.updated"),
+        client.event(&topic, "note.updated"),
+    ];
+    updated.sort_by_key(|event| event["note_id"].as_str().unwrap_or_default().to_owned());
+    let mut expected = vec![notes[0].clone(), notes[1].clone(), notes[2].clone()];
+    expected.sort();
+    let got: Vec<_> = updated
+        .iter()
+        .map(|event| event["note_id"].as_str().unwrap_or_default().to_owned())
+        .collect();
+    assert_eq!(got, expected, "{updated:?}");
+    for event in &updated {
+        assert_eq!(event["revision"], 2, "{event}");
+    }
+
+    // Listing the notes did not open the workspace.
+    let workspaces = client.call("workspace.list", json!({}));
+    assert_eq!(workspaces["items"][0]["workspace_id"], id, "{workspaces}");
+    assert_eq!(workspaces["items"][0]["is_open"], false, "{workspaces}");
+
+    // A second list reports the same notes and reads no moved file again.
+    let again = client.call("change.note.list", json!({ "workspace_id": id }));
+    assert_eq!(again["items"], listed["items"], "{again}");
     client.close();
 }
