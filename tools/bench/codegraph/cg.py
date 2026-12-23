@@ -2,7 +2,8 @@
 
   python -I cg.py run    --binary <bench_fastworker-*.exe> --repo <clean checkout> [--limit N]
                          [--groups A B] [--split dev|held_out|all] [--semantic-cache semantic.json]
-                         [--model gemini-3.5-flash-lite|gemini-3.1-flash-lite] [--daily N]
+                         [--model gemini-3.5-flash-lite|gemini-3.1-flash-lite|hy4-flash] [--daily N]
+                         [--shard I/N] [--budget USD]
   python -I cg.py report [--split ...]
   python -I cg.py plan   # what is left to run
 
@@ -13,7 +14,8 @@ file under CG_HOME/runs and only `done` runs count. Infrastructure failures are 
 
 Two free models share the three runs of every task (`model_of`). All groups of one run use the same
 model, so a model difference never looks like a group difference. One process per model may run at
-the same time.
+the same time. The paid HY4 takes every run by itself in a CG_HOME of its own; --shard splits its
+tasks over processes.
 
 Limitation: this task set only measures code Q&A (listing symbols/paths); it does not measure editing
 code.
@@ -39,12 +41,13 @@ sys.path[:0] = [str(HERE), str(HERE.parent / "fastworker"), str(HERE.parent)]
 
 import agent as fwagent  # noqa: E402
 import fw  # noqa: E402
-from gemini_bridge import DAY_LIMIT, MAX_CALLS, Bridge, Pacer  # noqa: E402
+from bridge import DAY_LIMIT, GEMINI, MAX_CALLS, OPENCODE_GO, Bridge, Pacer  # noqa: E402
 from proxy import Proxy, is_infra  # noqa: E402
 
 GROUPS = {"A": "off", "B": "tool", "C": "decide"}
 BASE_COMMIT = "8f5d33b4"
 MODELS = ("gemini-3.5-flash-lite", "gemini-3.1-flash-lite")
+HY4 = "hy4-flash"
 RUNS = 3
 DAILY = 500  # free requests per model
 DAY_STARTS = timedelta(hours=8)  # the quota day starts at 08:00 UTC
@@ -119,6 +122,10 @@ def result_path(group: str, task_id: str, run: int) -> Path:
     return home() / "runs" / group / f"{task_id}.{run}.json"
 
 
+def models(a) -> tuple[str, ...]:
+    return (HY4,) if a.model == HY4 else MODELS
+
+
 def model_of(task_id: str, run: int) -> str:
     """Runs 1 and 2 have a model each; run 3 alternates over the tasks, so both get the same work."""
     if run < 3:
@@ -139,8 +146,15 @@ def used_today(model: str) -> int:
                if r["model"] == model and quota_day(datetime.fromisoformat(r["at"])) == today)
 
 
-def count_calls(model: str, calls: int) -> None:
-    row = {"at": datetime.now(timezone.utc).isoformat(timespec="seconds"), "model": model, "calls": calls}
+def spent() -> float:
+    path = home() / "calls.jsonl"
+    rows = path.read_text(encoding="utf-8").splitlines() if path.exists() else []
+    return sum(json.loads(line).get("cost") or 0 for line in rows)
+
+
+def count_calls(model: str, calls: int, cost: float = 0) -> None:
+    row = {"at": datetime.now(timezone.utc).isoformat(timespec="seconds"), "model": model, "calls": calls,
+           "cost": round(cost, 6)}
     with open(home() / "calls.jsonl", "a", encoding="utf-8") as f:
         f.write(json.dumps(row) + "\n")
 
@@ -156,7 +170,7 @@ def schedule(a) -> list[tuple[str, dict, int]]:
         for task in rows:
             groups = list(GROUPS)
             rng.shuffle(groups)
-            if a.model == model_of(task["id"], run):
+            if a.model == HY4 or a.model == model_of(task["id"], run):
                 out += [(g, task, run) for g in groups if g in a.groups]
     return [(g, t, r) for g, t, r in out if not fw.done(result_path(g, t["id"], r))]
 
@@ -336,7 +350,8 @@ def one(a, key: str, binary: Path, group: str, task: dict, run: int) -> str:
         if a.semantic_cache:
             env["FWB_SEMANTIC_CACHE"] = str(a.semantic_cache.resolve(strict=True))
         # The host asks for its built-in model name; the bridge replaces it.
-        with Bridge(a.model, a.pacer) as bridge, Proxy(key, fw.MODEL, bridge.url) as proxy:
+        upstream = OPENCODE_GO if a.model == HY4 else GEMINI
+        with Bridge(a.model, a.pacer, upstream) as bridge, Proxy(key, fw.MODEL, bridge.url) as proxy:
             env["FWB_BASE"] = proxy.url
             process = subprocess.Popen([str(binary), fwagent.TEST, "--exact", "--ignored", "--nocapture"], cwd=tmp,
                                        env=fwagent.child_env(env), stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
@@ -353,7 +368,7 @@ def one(a, key: str, binary: Path, group: str, task: dict, run: int) -> str:
         answer = (windagent or {}).get("answer") or ""
         cg_metrics = code_graph_metrics(out, group)
         result = {"id": task["id"], "kind": task["kind"], "group": group, "run": run, "model": a.model,
-                  "status": status,
+                  "cost": bridge.cost, "status": status,
                   "calls": sum(bool(c.get("sent")) for c in calls), "usage": usage,
                   "tokens": usage["prompt_tokens"] + usage["completion_tokens"], "peak_context": peak,
                   "elapsed_secs": (windagent or {}).get("elapsed_secs"), "tools": tool_counts(out),
@@ -373,7 +388,7 @@ def one(a, key: str, binary: Path, group: str, task: dict, run: int) -> str:
         text = log.decode("utf-8", "replace")[-20000:].replace(key, "***")
         (keep / "runner.log").write_text(text, encoding="utf-8")
         fw.write_json(result_path(group, task["id"], run), result)
-        count_calls(a.model, result["calls"])
+        count_calls(a.model, result["calls"], bridge.cost)
         verdict = grade(task, answer) if status == "done" else {}
         print(f"{a.model} {group} {task['id']} {status} correct={verdict.get('correct')} calls={result['calls']} "
               f"tokens={result['tokens']} secs={result['elapsed_secs']}", flush=True)
@@ -385,7 +400,7 @@ def cmd_run(a) -> int:
     binary = Path(a.binary).resolve(strict=True)
     a.repo = Path(a.repo).resolve(strict=True)
     pins = {"binary": fwagent.file_hash(binary), "host": fwagent.file_hash(fwagent.host_exe(binary)),
-            "models": list(MODELS), "max_calls": MAX_CALLS, "timeout": a.timeout, "repo": BASE_COMMIT,
+            "models": list(models(a)), "max_calls": MAX_CALLS, "timeout": a.timeout, "repo": BASE_COMMIT,
             "tasks": fwagent.sha256((HERE / "tasks.json").read_bytes()),
             "semantic_cache": fwagent.file_hash(a.semantic_cache) if a.semantic_cache else None}
     config = home() / "config.json"
@@ -394,13 +409,18 @@ def cmd_run(a) -> int:
         raise SystemExit(f"{config} pins another configuration; use another CG_HOME")
     if not old:  # another model's process may be reading it
         fw.write_json(config, pins)
-    key = fw.key_for("gemini")
-    a.pacer = Pacer()
-    todo = schedule(a)[: a.limit]
+    key = fw.key_for("opencode" if a.model == HY4 else "gemini")
+    a.pacer = None if a.model == HY4 else Pacer()
+    shard, shards = map(int, a.shard.split("/"))
+    order = [t["id"] for t in tasks("all")]
+    todo = [x for x in schedule(a) if order.index(x[1]["id"]) % shards == shard][: a.limit]
     print(f"pid={os.getpid()} model={a.model} todo={len(todo)}", flush=True)
     failures = 0
     for group, task, run in todo:
-        if (used := used_today(a.model)) + a.headroom > a.daily:
+        if (cost := spent()) > a.budget:
+            print(f"STOP: spent {cost:.2f} USD of {a.budget}", flush=True)
+            return 3
+        if a.model != HY4 and (used := used_today(a.model)) + a.headroom > a.daily:
             print(f"STOP: {used} of {a.daily} requests used today", flush=True)
             return 3
         if (state := repo_state(a.repo)) != BASE_COMMIT:
@@ -417,10 +437,10 @@ def cmd_run(a) -> int:
 
 
 def cmd_plan(a) -> int:
-    for a.model in MODELS:
+    for a.model in models(a):
         todo = schedule(a)[: a.limit]
         print(a.model, {g: sum(x[0] == g for x in todo) for g in a.groups}, "runs left,",
-              used_today(a.model), "calls today")
+              used_today(a.model), "calls today,", round(spent(), 3), "USD")
     return 0
 
 
@@ -459,7 +479,7 @@ def cmd_report(a) -> int:
             for t, d in zip(shared, delta):
                 if d < 0:
                     print(f"  LOST {t} {rows[t]['kind']}: {rate('A', t):.2f} -> {rate(group, t):.2f}")
-    for name in MODELS:
+    for name in models(a):
         ran = [{(t, r["run"]) for t in data[g] for r in data[g][t] if r["model"] == name} for g in a.groups]
         both = set.intersection(*ran)
         for group in a.groups if both else []:
@@ -494,7 +514,9 @@ def main() -> int:
     parser.add_argument("--binary")
     parser.add_argument("--repo")
     parser.add_argument("--semantic-cache", type=Path)
-    parser.add_argument("--model", choices=MODELS, default=MODELS[0])
+    parser.add_argument("--model", choices=(*MODELS, HY4), default=MODELS[0])
+    parser.add_argument("--shard", default="0/1")
+    parser.add_argument("--budget", type=float, default=5.0, help="USD at list price for this CG_HOME")
     parser.add_argument("--limit", type=int)
     parser.add_argument("--timeout", type=int, default=1800)
     parser.add_argument("--headroom", type=int, default=15, help="calls to keep for a run that has started")

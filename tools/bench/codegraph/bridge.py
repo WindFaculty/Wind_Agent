@@ -1,8 +1,10 @@
-"""Loopback bridge from the benchmark proxy to Gemini's OpenAI-compatible endpoint.
+"""Loopback bridge from the benchmark proxy to the OpenAI-compatible endpoint of a model.
 
-It names the model, keeps to the free per-minute limits, gives tool calls the `index` Gemini leaves
-out, and returns the thought signature Gemini 3 requires with every tool call it made (the host's
-OpenAI-chat history has no field for it). Prompts and answers pass through unchanged.
+It names the model, caps the calls of one task and adds up what they cost. For Gemini it keeps to the
+free per-minute limits, gives tool calls the `index` Gemini leaves out, and returns the thought
+signature Gemini 3 requires with every tool call it made (the host's OpenAI-chat history has no field
+for it). For OpenCode Go it says who is calling, as its terms ask, and keeps one session per task.
+Prompts and answers pass through unchanged.
 """
 from __future__ import annotations
 
@@ -11,15 +13,17 @@ import json
 import threading
 import time
 import urllib.parse
+import uuid
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-UPSTREAM = "https://generativelanguage.googleapis.com/v1beta/openai"
+GEMINI = "https://generativelanguage.googleapis.com/v1beta/openai"
+OPENCODE_GO = "https://opencode.ai/inference/go/openai/v1"
 RPM = 15
 TPM = 250_000
 MAX_CALLS = 45  # of one task: an agent that repeats itself must not spend the day's quota
 SHARE = 0.85  # of the per-minute limits, because the provider's minute is not ours
-# What `agent.classify` and `cg.py` read as "no quota left today".
-DAY_LIMIT = "free-models-per-day (Gemini)"
+# What `agent.classify` and `cg.py` read as "no quota left".
+DAY_LIMIT = "free-models-per-day (or plan limit)"
 
 
 class Pacer:
@@ -42,8 +46,11 @@ class Pacer:
 
 
 class Bridge:
-    def __init__(self, model: str, pacer: Pacer, upstream: str = UPSTREAM):
+    def __init__(self, model: str, pacer: Pacer | None, upstream: str = GEMINI):
         self.model, self.pacer, self.upstream = model, pacer, urllib.parse.urlsplit(upstream)
+        self.go = upstream == OPENCODE_GO
+        self.session = f"wa-bench-{uuid.uuid4().hex}"
+        self.cost = 0.0  # USD at list price, as the provider reports it
         self.signatures: dict[str, dict] = {}
         self.answered = 0
 
@@ -70,6 +77,8 @@ class Bridge:
 
     def outgoing(self, request: dict) -> dict:
         for message in request.get("messages") or []:
+            if self.go and "reasoning" in message:
+                message["reasoning_content"] = message.pop("reasoning")
             for call in message.get("tool_calls") or []:
                 if extra := self.signatures.get(call.get("id")):
                     call["extra_content"] = extra
@@ -88,7 +97,9 @@ class Bridge:
                     self.signatures[seen[-1]] = extra
                 call.setdefault("index", max(0, len(seen) - 1))
         if usage := chunk.get("usage"):
-            self.pacer.used(usage.get("prompt_tokens") or 0)
+            self.cost += (usage.get("opencode") or {}).get("list_cost") or 0
+            if self.pacer:
+                self.pacer.used(usage.get("prompt_tokens") or 0)
         return b"data: " + json.dumps(chunk).encode() + b"\n"
 
     def forward(self, handler, request: dict) -> None:
@@ -100,17 +111,20 @@ class Bridge:
             reply = {"choices": [{"index": 0, "delta": {"content": "Call limit reached."}, "finish_reason": "stop"}]}
             handler.wfile.write(f"data: {json.dumps(reply)}\n\ndata: [DONE]\n\n".encode())
             return
-        self.pacer.wait()
+        if self.pacer:
+            self.pacer.wait()
         cls = http.client.HTTPSConnection if self.upstream.scheme == "https" else http.client.HTTPConnection
         conn = cls(self.upstream.netloc, timeout=300)
         try:
+            headers = {"Authorization": handler.headers["Authorization"], "Content-Type": "application/json"}
+            if self.go:
+                headers |= {"User-Agent": "windagent-bench/1.0", "x-opencode-session": self.session}
             conn.request("POST", self.upstream.path + "/chat/completions", body=json.dumps(self.outgoing(request)),
-                         headers={"Authorization": handler.headers["Authorization"],
-                                  "Content-Type": "application/json"})
+                         headers=headers)
             response = conn.getresponse()
             if response.status != 200:
                 text = response.read().decode("utf-8", "replace")
-                message = DAY_LIMIT if response.status == 429 and "PerDay" in text else " ".join(text.split())[:250]
+                message = DAY_LIMIT if response.status == 429 and ("PerDay" in text or "UsageLimit" in text) else " ".join(text.split())[:250]
                 payload = json.dumps({"error": {"code": response.status, "message": message}}).encode()
                 handler.send_response(response.status)
                 handler.send_header("Content-Type", "application/json")

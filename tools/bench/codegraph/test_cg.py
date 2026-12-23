@@ -12,7 +12,7 @@ from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import cg  # noqa: E402
-import gemini_bridge  # noqa: E402
+import bridge as bridges  # noqa: E402
 
 TASK = {"answer": ["a/b.rs#Foo.execute", "a/b.rs#Bar.execute", "a/c.rs#run"]}
 
@@ -172,7 +172,7 @@ class DailyShare(unittest.TestCase):
         with tempfile.TemporaryDirectory() as home, mock.patch.dict(os.environ, {"CG_HOME": home}):
             binary = Path(home) / "bench.exe"
             binary.write_bytes(b"x")
-            a = argparse.Namespace(binary=binary, repo=Path("."), semantic_cache=None, model=cg.MODELS[0], limit=None, timeout=900,
+            a = argparse.Namespace(binary=binary, repo=Path("."), semantic_cache=None, model=cg.MODELS[0], limit=None, timeout=900, shard="0/1", budget=5.0,
                                    headroom=10, groups=["A", "B"], split="dev", daily=50)
             runs = []
 
@@ -216,8 +216,8 @@ class Gemini(unittest.TestCase):
         self.addCleanup(server.shutdown)
         now = [0.0]
         waits = []
-        pacer = gemini_bridge.Pacer(clock=lambda: now[0], sleep=waits.append)
-        with gemini_bridge.Bridge("lite", pacer, f"http://127.0.0.1:{server.server_address[1]}") as bridge:
+        pacer = bridges.Pacer(clock=lambda: now[0], sleep=waits.append)
+        with bridges.Bridge("lite", pacer, f"http://127.0.0.1:{server.server_address[1]}") as bridge:
             def post(messages):
                 request = urllib.request.Request(bridge.url + "/chat/completions", headers={"Authorization": "Bearer k"},
                                                  data=json.dumps({"model": "ours", "messages": messages}).encode())
@@ -230,7 +230,7 @@ class Gemini(unittest.TestCase):
             self.assertFalse(any("extra_content" in c for c in calls))
             post([{"role": "assistant", "tool_calls": calls}])
             reached = len(Google.requests)
-            bridge.answered = gemini_bridge.MAX_CALLS
+            bridge.answered = bridges.MAX_CALLS
             self.assertIn("limit", post([])[0]["choices"][0]["delta"]["content"])
             self.assertEqual(len(Google.requests), reached)  # costs no quota
         sent = Google.requests[-1]
@@ -238,6 +238,14 @@ class Gemini(unittest.TestCase):
         self.assertEqual([c["extra_content"]["google"]["thought_signature"] for c in sent["messages"][0]["tool_calls"]],
                          ["sig-one", "sig-two"])
         self.assertAlmostEqual(waits[0], 60 * 50000 / (250_000 * 0.85), places=3)  # paced by tokens
+
+    def test_opencode_go_gets_a_name_a_session_and_its_own_thinking_field(self):
+        go = bridges.Bridge("hy4-flash", None, bridges.OPENCODE_GO)
+        sent = go.outgoing({"model": "ours", "messages": [{"role": "assistant", "content": "a", "reasoning": "why"}]})
+        self.assertEqual(sent["messages"], [{"role": "assistant", "content": "a", "reasoning_content": "why"}])
+        for _ in range(2):
+            go.incoming(b'data: {"choices": [], "usage": {"prompt_tokens": 9, "opencode": {"list_cost": 0.5}}}\n', [])
+        self.assertEqual(go.cost, 1.0)
 
     def test_models_share_the_runs_evenly_and_groups_stay_together(self):
         with tempfile.TemporaryDirectory() as home, mock.patch.dict(os.environ, {"CG_HOME": home}):
