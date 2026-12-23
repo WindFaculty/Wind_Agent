@@ -3,6 +3,7 @@
 use std::time::Duration;
 
 use reqwest::redirect::Policy;
+use serde::{Deserialize, Serialize};
 use windagent_protocol::v3::{AuthKind, Protocol, ProviderId};
 
 use crate::error::GatewayError;
@@ -11,6 +12,16 @@ use crate::error::GatewayError;
 pub const DEFAULT_IDLE_TIMEOUT: Duration = Duration::from_secs(60);
 /// User-Agent sent to OpenCode inference endpoints to identify coding-agent traffic.
 pub const OPENCODE_USER_AGENT: &str = concat!("windagent/", env!("CARGO_PKG_VERSION"));
+
+/// Chat Completions field that carries the model's earlier thinking back to it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ReasoningReplay {
+    /// Never sent: some upstreams reject the unknown field.
+    Off,
+    Reasoning,
+    ReasoningContent,
+}
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Provider {
@@ -23,6 +34,9 @@ pub struct Provider {
     pub auth: AuthKind,
     /// Send `stream_options.include_usage` on Chat Completions.
     pub include_usage: bool,
+    /// How thinking is sent back on Chat Completions; `None` picks the default
+    /// for the host of `base_url` (see [`Provider::reasoning_replay`]).
+    pub reasoning_replay: Option<ReasoningReplay>,
 }
 
 impl Provider {
@@ -56,7 +70,28 @@ impl Provider {
             base_url: base_url.to_string(),
             auth,
             include_usage: true,
+            reasoning_replay: None,
         }
+    }
+
+    /// The effective replay field. Without it a model with hidden thinking
+    /// starts over after every tool call. On by default only where it was
+    /// tried: OpenRouter, except model families whose thinking needs a
+    /// signature, which the Chat Completions stream does not keep.
+    #[must_use]
+    pub fn reasoning_replay(&self, model_id: &str) -> ReasoningReplay {
+        self.reasoning_replay.unwrap_or_else(|| {
+            let openrouter = reqwest::Url::parse(&self.base_url)
+                .is_ok_and(|url| url.host_str() == Some("openrouter.ai"));
+            let signed = ["anthropic/", "openai/", "google/"]
+                .iter()
+                .any(|family| model_id.trim_start_matches('~').starts_with(family));
+            if openrouter && !signed {
+                ReasoningReplay::Reasoning
+            } else {
+                ReasoningReplay::Off
+            }
+        })
     }
 
     #[must_use]
@@ -775,6 +810,7 @@ mod tests {
             base_url: "https://opencode.ai/inference/go/openai/v1".into(),
             auth: AuthKind::Bearer,
             include_usage: true,
+            reasoning_replay: None,
         };
         assert_eq!(
             custom_go.chat_completions_url(),
@@ -838,6 +874,7 @@ mod tests {
             base_url: "https://generativelanguage.googleapis.com/v1beta/openai/".into(),
             auth: AuthKind::Bearer,
             include_usage: true,
+            reasoning_replay: None,
         };
         assert!(custom_openai_url.is_google());
         assert_eq!(
@@ -966,6 +1003,7 @@ mod tests {
             base_url: "https://api.example.com/v1".into(),
             auth: AuthKind::XApiKey,
             include_usage: true,
+            reasoning_replay: None,
         };
         assert_eq!(
             provider.supported_protocols(),
@@ -987,6 +1025,7 @@ mod tests {
             base_url: "https://api.example.com/v1///".into(),
             auth: AuthKind::Bearer,
             include_usage: true,
+            reasoning_replay: None,
         };
         assert_eq!(
             provider.chat_completions_url(),
@@ -1012,6 +1051,7 @@ mod tests {
             base_url: "https://api.example.com/v1".into(),
             auth: AuthKind::Bearer,
             include_usage: true,
+            reasoning_replay: None,
         };
         assert_eq!(provider.auth_for(Protocol::OpenaiChat), AuthKind::Bearer);
         let no_auth = Provider {

@@ -9,7 +9,7 @@ use windagent_protocol::v3::Protocol;
 use zeroize::Zeroizing;
 
 use crate::error::GatewayError;
-use crate::providers::Provider;
+use crate::providers::{Provider, ReasoningReplay};
 use crate::types::{
     FinishReason, Message, ModelEvent, ModelRequest, Part, Role, ToolChoice, ToolKindIr, ToolSpec,
     Usage,
@@ -70,8 +70,21 @@ pub fn request_body(provider: &Provider, request: &ModelRequest) -> Value {
     if !request.system.is_empty() {
         messages.push(json!({"role": "system", "content": request.system}));
     }
-    for message in &request.messages {
+    let replay = provider.reasoning_replay(request.model.model_id.as_str());
+    let thinking = match replay {
+        ReasoningReplay::Off => vec![None; request.messages.len()],
+        _ => replayed_reasoning(&request.messages),
+    };
+    let field = match replay {
+        ReasoningReplay::ReasoningContent => "reasoning_content",
+        _ => "reasoning",
+    };
+    for (message, thinking) in request.messages.iter().zip(thinking) {
+        let first = messages.len();
         push_messages(&mut messages, message);
+        if let (Some(text), Some(Value::Object(entry))) = (thinking, messages.get_mut(first)) {
+            entry.insert(field.into(), json!(text));
+        }
     }
     body.insert("messages".into(), Value::Array(messages));
     body.insert("stream".into(), Value::Bool(true));
@@ -114,6 +127,48 @@ pub fn request_body(provider: &Provider, request: &ModelRequest) -> Value {
         body.insert("reasoning_effort".into(), json!(effort.as_str()));
     }
     Value::Object(body)
+}
+
+/// Thinking sent back is dropped oldest first once it passes the high mark,
+/// down to the low mark: a drop changes the prompt prefix, so it must be rare.
+const REASONING_REPLAY_HIGH_BYTES: usize = 128 * 1024;
+const REASONING_REPLAY_LOW_BYTES: usize = 64 * 1024;
+
+/// The thinking to send back with each message. Signed thinking belongs to
+/// another provider family and is left out. The newest block is always kept.
+/// The result for a history only changes when a new block crosses the high
+/// mark, so consecutive requests share their prefix.
+fn replayed_reasoning(messages: &[Message]) -> Vec<Option<String>> {
+    let mut kept: Vec<Option<String>> = Vec::with_capacity(messages.len());
+    let mut total = 0;
+    for message in messages {
+        let text: String = message
+            .parts
+            .iter()
+            .filter_map(|part| match part {
+                Part::Reasoning {
+                    text,
+                    signature: None,
+                } => Some(text.as_str()),
+                _ => None,
+            })
+            .collect();
+        if message.role != Role::Assistant || text.is_empty() {
+            kept.push(None);
+            continue;
+        }
+        total += text.len();
+        if total > REASONING_REPLAY_HIGH_BYTES {
+            for old in &mut kept {
+                if total <= REASONING_REPLAY_LOW_BYTES {
+                    break;
+                }
+                total -= old.take().map_or(0, |old| old.len());
+            }
+        }
+        kept.push(Some(text));
+    }
+    kept
 }
 
 fn push_messages(messages: &mut Vec<Value>, message: &Message) {
@@ -315,6 +370,8 @@ impl ChatState {
                     text: reasoning.to_string(),
                     signature: None,
                 });
+                // Some upstreams send the same text under both names.
+                break;
             }
         }
         if let Some(calls) = delta.get("tool_calls").and_then(Value::as_array) {

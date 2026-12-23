@@ -275,6 +275,7 @@ fn api_gateway(base_url: &str) -> Gateway {
         base_url: base_url.into(),
         auth: AuthKind::None,
         include_usage: false,
+        reasoning_replay: None,
     };
     let model = CatalogModel {
         provider_id: ProviderId::from("mock-api"),

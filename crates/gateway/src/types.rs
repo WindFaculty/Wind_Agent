@@ -103,8 +103,8 @@ pub enum Role {
 #[derive(Debug, Clone, PartialEq)]
 pub enum Part {
     Text(String),
-    /// Thinking is kept for providers that require it back (Anthropic
-    /// signatures); other adapters drop it.
+    /// Thinking goes back to providers that take it: Anthropic with its
+    /// signature, Chat Completions per `Provider::reasoning_replay`.
     Reasoning {
         text: String,
         signature: Option<String>,

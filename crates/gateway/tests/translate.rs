@@ -17,8 +17,8 @@ use windagent_gateway::translate::{
     responses,
 };
 use windagent_gateway::{
-    FinishReason, GatewayError, ModelEvent, ModelRequest, Part, Provider, ToolKindIr, ToolSpec,
-    Usage,
+    FinishReason, GatewayError, Message, ModelEvent, ModelRequest, Part, Provider, ReasoningReplay,
+    Role, ToolKindIr, ToolSpec, Usage,
 };
 use windagent_protocol::v3::{AuthKind, CallId, ModelId, ModelRef, Protocol, ProviderId};
 
@@ -67,6 +67,7 @@ fn provider() -> Provider {
         base_url: "http://127.0.0.1:1".into(),
         auth: AuthKind::Bearer,
         include_usage: true,
+        reasoning_replay: None,
     }
 }
 
@@ -1226,6 +1227,128 @@ fn chat_body_omits_tools_and_choice_for_tool_choice_none() {
     let body = openai_chat::request_body(&provider(), &decoded.request);
     assert_eq!(body["tool_choice"], "auto");
     assert_eq!(body["tools"][0]["function"]["name"], "get_time");
+}
+
+fn thinking(text: &str, signature: Option<&str>) -> Part {
+    Part::Reasoning {
+        text: text.into(),
+        signature: signature.map(Into::into),
+    }
+}
+
+/// One user message, then the given assistant parts, one message each.
+fn thinking_request(assistants: Vec<Vec<Part>>) -> ModelRequest {
+    let context = DecodeContext {
+        call_id: CallId::new("reasoning-replay"),
+        model: ModelRef {
+            provider_id: ProviderId::new("p"),
+            model_id: ModelId::new("upstream"),
+        },
+        model_alias: "alias".into(),
+    };
+    let body = json!({"model": "alias", "messages": [{"role": "user", "content": "hi"}]});
+    let mut request = chat::decode_request(&body, &context)
+        .expect("chat request")
+        .request;
+    request
+        .messages
+        .extend(assistants.into_iter().map(|parts| Message {
+            role: Role::Assistant,
+            parts,
+        }));
+    request
+}
+
+fn call(id: &str) -> Part {
+    Part::ToolCall {
+        id: id.into(),
+        name: "list_dir".into(),
+        arguments_json: "{}".into(),
+    }
+}
+
+#[test]
+fn thinking_goes_back_only_to_chat_providers_that_take_it() {
+    let request = thinking_request(vec![vec![thinking("plan A", None), call("c1")]]);
+    let mut provider = provider();
+    let sent =
+        |provider: &Provider| openai_chat::request_body(provider, &request)["messages"][1].clone();
+
+    let entry = sent(&provider);
+    assert!(entry.get("reasoning").is_none(), "{entry}");
+    assert!(entry.get("reasoning_content").is_none(), "{entry}");
+
+    // OpenRouter by host, not by provider id or by a look-alike host.
+    provider.base_url = "https://openrouter.ai/api/v1".into();
+    let entry = sent(&provider);
+    assert_eq!(entry["reasoning"], "plan A");
+    assert_eq!(entry["tool_calls"][0]["id"], "c1");
+    let mut signed = request.clone();
+    signed.model.model_id = ModelId::new("anthropic/claude-sonnet-5.6");
+    let body = openai_chat::request_body(&provider, &signed);
+    assert!(body["messages"][1].get("reasoning").is_none(), "{body}");
+    provider.base_url = "https://openrouter.ai.example.com/v1".into();
+    assert!(sent(&provider).get("reasoning").is_none());
+
+    provider.reasoning_replay = Some(ReasoningReplay::ReasoningContent);
+    let entry = sent(&provider);
+    assert_eq!(entry["reasoning_content"], "plan A");
+    assert!(entry.get("reasoning").is_none());
+
+    provider.base_url = "https://openrouter.ai/api/v1".into();
+    provider.reasoning_replay = Some(ReasoningReplay::Off);
+    assert!(sent(&provider).get("reasoning").is_none());
+}
+
+#[test]
+fn signed_thinking_of_another_provider_is_not_replayed_on_chat() {
+    let mut provider = provider();
+    provider.reasoning_replay = Some(ReasoningReplay::Reasoning);
+    let request = thinking_request(vec![vec![thinking("secret", Some("sig")), call("c1")]]);
+    let body = openai_chat::request_body(&provider, &request);
+    assert!(body["messages"][1].get("reasoning").is_none(), "{body}");
+}
+
+#[test]
+fn old_thinking_is_dropped_in_rare_steps_and_the_newest_stays() {
+    let mut provider = provider();
+    provider.reasoning_replay = Some(ReasoningReplay::Reasoning);
+    let block = "x".repeat(10 * 1024);
+    let kept = |blocks: usize| -> Vec<bool> {
+        let request = thinking_request(
+            (0..blocks)
+                .map(|index| vec![thinking(&block, None), call(&format!("c{index}"))])
+                .collect(),
+        );
+        openai_chat::request_body(&provider, &request)["messages"]
+            .as_array()
+            .expect("messages")
+            .iter()
+            .skip(1)
+            .map(|entry| entry.get("reasoning").is_some())
+            .collect()
+    };
+    assert!(kept(12).iter().all(|kept| *kept));
+    let mut drops = 0;
+    for blocks in 12..40 {
+        let (before, after) = (kept(blocks), kept(blocks + 1));
+        assert_eq!(after.last(), Some(&true));
+        assert!(after.iter().filter(|kept| **kept).count() <= 12);
+        if before != after[..blocks] {
+            drops += 1;
+        }
+    }
+    assert!((1..=5).contains(&drops), "prefix changed {drops} times");
+
+    // One block over the limit is still sent whole.
+    let huge = "y".repeat(200 * 1024);
+    let request = thinking_request(vec![
+        vec![thinking(&block, None), call("a")],
+        vec![thinking(&huge, None), call("b")],
+    ]);
+    let body = openai_chat::request_body(&provider, &request);
+    assert!(body["messages"][1].get("reasoning").is_none());
+    assert_eq!(body["messages"][2]["reasoning"], json!(huge));
 }
 
 // ---------------------------------------------------------------------------
