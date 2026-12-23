@@ -1,0 +1,195 @@
+import type {
+  Approval,
+  ApprovalState,
+  Item,
+  ItemBody,
+  Job,
+  ModelRef,
+  ServiceName,
+  ServiceState,
+  ServiceStatus,
+  Session,
+  Spec,
+  SystemStatusResult,
+  Todo,
+  Turn,
+} from "../generated/types";
+import type { Clock } from "./clock";
+import type { EventBus } from "./events";
+import { fail } from "./fail";
+
+export const MOCK_WORKSPACE_ID = "ws_mock";
+export const DEFAULT_MODEL: ModelRef = { provider_id: "openrouter", model_id: "claude-sonnet" };
+export const FALLBACK_MODEL: ModelRef = { provider_id: "nvidia", model_id: "deepseek-v4" };
+export const HOST_VERSION = "2.0.0-mock";
+
+export interface SessionRecord {
+  session: Session;
+  /** Oldest first. */
+  items: Item[];
+  turns: Turn[];
+  todos: Todo[];
+}
+
+export interface Blob {
+  bytes: Uint8Array;
+  media_type?: string;
+  binary: boolean;
+}
+
+/** Everything the host keeps. Each change publishes the matching event. */
+export class Store {
+  readonly sessions = new Map<string, SessionRecord>();
+  readonly approvals = new Map<string, Approval>();
+  readonly jobs = new Map<string, Job>();
+  readonly specs = new Map<string, Spec>();
+  readonly blobs = new Map<string, Blob>();
+  readonly services = new Map<ServiceName, ServiceStatus>(
+    (["vm", "code", "desktop", "gateway"] as const).map((name) => [name, { name, state: "ready" }]),
+  );
+  shuttingDown = false;
+  private counter = 0;
+
+  constructor(
+    private readonly clock: Clock,
+    private readonly bus: EventBus,
+  ) {}
+
+  now(): number {
+    return this.clock.now();
+  }
+
+  id(prefix: string): string {
+    return `${prefix}_${String(++this.counter).padStart(6, "0")}`;
+  }
+
+  status(): SystemStatusResult {
+    return {
+      phase: this.shuttingDown ? "shutting_down" : "ready",
+      host_version: HOST_VERSION,
+      services: [...this.services.values()],
+    };
+  }
+
+  setService(name: ServiceName, state: ServiceState, reason?: string): void {
+    const service: ServiceStatus = { name, state, ...(reason !== undefined && { reason }) };
+    this.services.set(name, service);
+    this.bus.publish("system", { type: "service.changed", data: service });
+  }
+
+  record(sessionId: string): SessionRecord {
+    return this.sessions.get(sessionId) ?? fail("not_found", "Không tìm thấy phiên.");
+  }
+
+  addSession(
+    fields: Partial<Session> & Pick<Session, "workspace_id" | "model_ref">,
+  ): SessionRecord {
+    const now = this.now();
+    const session: Session = {
+      session_id: this.id("ses"),
+      mode: "normal",
+      execution: "host",
+      host_permission: "ask",
+      created_ms: now,
+      updated_ms: now,
+      ...fields,
+    };
+    const record: SessionRecord = { session, items: [], turns: [], todos: [] };
+    this.sessions.set(session.session_id, record);
+    this.bus.publish("sessions", { type: "session.created", data: session });
+    return record;
+  }
+
+  updateSession(record: SessionRecord, change: (session: Session) => void): Session {
+    change(record.session);
+    record.session.updated_ms = this.now();
+    this.bus.publish(`session:${record.session.session_id}`, {
+      type: "session.updated",
+      data: record.session,
+    });
+    this.bus.publish("sessions", { type: "session.updated", data: record.session });
+    return record.session;
+  }
+
+  deleteSession(record: SessionRecord): void {
+    const { session_id, workspace_id } = record.session;
+    this.sessions.delete(session_id);
+    this.bus.publish("sessions", { type: "session.deleted", data: { session_id, workspace_id } });
+  }
+
+  addItem(record: SessionRecord, body: ItemBody, complete = true, turnId?: string): Item {
+    const item: Item = {
+      item_id: this.id("itm"),
+      created_ms: this.now(),
+      complete,
+      body,
+      ...(turnId !== undefined && { turn_id: turnId }),
+    };
+    record.items.push(item);
+    this.bus.publish(`session:${record.session.session_id}`, { type: "item.added", data: item });
+    return item;
+  }
+
+  /** Appends to an assistant message or reasoning item. */
+  appendText(record: SessionRecord, item: Item, text: string): void {
+    if (item.body.type !== "assistant_message" && item.body.type !== "reasoning") return;
+    item.body.text += text;
+    this.bus.publish(`session:${record.session.session_id}`, {
+      type: "item.text",
+      data: { item_id: item.item_id, text },
+    });
+  }
+
+  updateItem(record: SessionRecord, item: Item): void {
+    this.bus.publish(`session:${record.session.session_id}`, { type: "item.updated", data: item });
+  }
+
+  updateTurn(record: SessionRecord, turn: Turn): void {
+    this.bus.publish(`session:${record.session.session_id}`, { type: "turn.updated", data: turn });
+  }
+
+  setTodos(record: SessionRecord, todos: Todo[]): void {
+    record.todos = todos;
+    this.bus.publish(`session:${record.session.session_id}`, {
+      type: "todo.updated",
+      data: { todos },
+    });
+  }
+
+  requestApproval(fields: Omit<Approval, "approval_id" | "state" | "created_ms">): Approval {
+    const approval: Approval = {
+      approval_id: this.id("apr"),
+      state: "pending",
+      created_ms: this.now(),
+      ...fields,
+    };
+    this.approvals.set(approval.approval_id, approval);
+    this.bus.publish("approval", { type: "approval.requested", data: approval });
+    return approval;
+  }
+
+  resolveApproval(approval: Approval, state: ApprovalState): void {
+    approval.state = state;
+    approval.decided_ms = this.now();
+    this.bus.publish("approval", { type: "approval.resolved", data: approval });
+  }
+
+  putJob(job: Job): void {
+    this.jobs.set(job.job_id, job);
+    this.bus.publish(`job:${job.job_id}`, { type: "job.updated", data: job });
+  }
+
+  putBlob(bytes: Uint8Array, binary: boolean, mediaType?: string): string {
+    const id = this.id("blob");
+    this.blobs.set(id, {
+      bytes,
+      binary,
+      ...(mediaType !== undefined && { media_type: mediaType }),
+    });
+    return id;
+  }
+
+  putText(text: string): string {
+    return this.putBlob(new TextEncoder().encode(text), false, "text/plain");
+  }
+}
