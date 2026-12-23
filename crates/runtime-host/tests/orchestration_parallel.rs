@@ -648,6 +648,108 @@ fn f10_1c_global_fifo_between_background_run_and_worker() {
     let _ = host.shutdown_with_timeout(Duration::from_secs(10));
 }
 
+/// Sets the worker limit of a session over API v4, in a host run of its own.
+fn limit_workers(profile: &ProfileFixture, session_id: &str, max_workers: u32) {
+    let mut host = HostProcess::spawn(profile);
+    let calls = [
+        (
+            "system.handshake",
+            json!({ "api_version": 4, "client": { "name": "test", "version": "1" } }),
+        ),
+        (
+            "session.config.set",
+            json!({ "session_id": session_id, "max_workers": max_workers }),
+        ),
+        ("system.shutdown", json!({})),
+    ];
+    for (id, (method, params)) in calls.into_iter().enumerate() {
+        host.send(&json!({
+            "jsonrpc": "2.0", "id": id, "method": method, "params": params,
+            "request_id": format!("r{id}"),
+        }));
+        let reply = host
+            .wait_for(Duration::from_secs(60), |message| message["id"] == id)
+            .unwrap_or_else(|| panic!("no reply to {method}"));
+        assert!(reply.get("error").is_none(), "{method}: {reply}");
+    }
+    host.wait_for_exit(Duration::from_secs(10))
+        .expect("host stops");
+}
+
+#[test]
+fn a_session_runs_no_more_workers_than_its_own_limit() {
+    let flags = [(); 2].map(|()| Arc::new(AtomicBool::new(false)));
+    let workers = [0, 1].map(|n: usize| {
+        MockProvider::start(vec![MockStep::WaitFor(
+            Arc::clone(&flags[n]),
+            "xong".to_string(),
+        )])
+    });
+    let mock_coord = MockProvider::start(vec![]);
+    let providers = ["mock-coord", "mock-w0", "mock-w1"];
+    let profile = ProfileFixture::new();
+    profile.write_catalog(&[
+        (providers[0].to_string(), mock_coord.port),
+        (providers[1].to_string(), workers[0].port),
+        (providers[2].to_string(), workers[1].port),
+    ]);
+    write_settings(&profile, |_| {});
+    let repo = git_repo(&[("README.md", "hello\n")]);
+    let (mut host, coord) = spawn_orch(&profile, repo.path(), &providers);
+    let run_id = plan_turn(
+        &mut host,
+        &coord,
+        &mock_coord,
+        json!([
+            { "key": "a", "title": "Task 0", "spec": "Wait." },
+            { "key": "b", "title": "Task 1", "spec": "Wait." }
+        ]),
+    );
+    let ids = task_ids_by_title(&mut host, &run_id);
+    let _ = host.shutdown_with_timeout(Duration::from_secs(10));
+    limit_workers(&profile, &coord, 1);
+
+    let mut host = HostProcess::spawn(&profile);
+    host.initialize();
+    set_credentials(&mut host, &providers);
+    let start = |n: usize| {
+        orch_start_tool(
+            &ids[&format!("Task {n}")],
+            &format!("mock-w{n}/mock-w{n}"),
+            "worktree",
+        )
+    };
+    script_from(
+        &mock_coord,
+        vec![
+            MockStep::ToolCalls(vec![start(0), start(1)]),
+            MockStep::Text("started both".to_string()),
+        ],
+    );
+    host.prompt(&coord, "start both");
+    host.wait_for_turn_completed(&coord, Duration::from_secs(30));
+    assert!(
+        wait_until(Duration::from_secs(60), || !workers[0]
+            .requests()
+            .is_empty()),
+        "the first worker did not start"
+    );
+    std::thread::sleep(Duration::from_secs(1));
+    assert!(
+        workers[1].requests().is_empty(),
+        "the second worker must wait although the host has free slots"
+    );
+    flags[0].store(true, Ordering::SeqCst);
+    assert!(
+        wait_until(Duration::from_secs(60), || !workers[1]
+            .requests()
+            .is_empty()),
+        "the second worker did not start after the first ended"
+    );
+    flags[1].store(true, Ordering::SeqCst);
+    let _ = host.shutdown_with_timeout(Duration::from_secs(10));
+}
+
 #[test]
 fn f10_1c_background_run_queued_behind_worker_starts_when_worker_ends() {
     let flag_w = Arc::new(AtomicBool::new(false));

@@ -1328,6 +1328,13 @@ impl HostState {
                 // seeded rows): leave the dispatch pending.
                 continue;
             };
+            if coordinator
+                .config()
+                .max_workers
+                .is_some_and(|limit| self.running_workers_of(coordinator.session.id()) >= limit)
+            {
+                continue;
+            }
             // PH10 waiting rule: a shared worker keeps the exclusive
             // workspace claim while waiting (holder stays set), but yields
             // the write lock. Only the shared helper of the worker holding
@@ -1388,6 +1395,19 @@ impl HostState {
             return Some((dispatch, holder));
         }
         None
+    }
+
+    /// Workers of every run this session coordinates that hold a slot.
+    fn running_workers_of(&self, coordinator: &SessionId) -> u32 {
+        let store = self.scheduler.store();
+        let of_session = |id: &OrchDispatchId| {
+            let dispatch = store.get_orch_dispatch(id).ok().flatten()?;
+            let run = store.get_orch_run(&dispatch.run_id).ok().flatten()?;
+            (run.coordinator_session_id == *coordinator).then_some(())
+        };
+        let workers = self.scheduler.slots().workers();
+        let count = workers.iter().filter_map(of_session).count();
+        u32::try_from(count).unwrap_or(u32::MAX)
     }
 
     fn report_disk_blocked(

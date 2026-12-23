@@ -17,7 +17,7 @@ use windagent_api_v4::ns::session::{
 };
 use windagent_api_v4::ns::turn::Turn;
 use windagent_api_v4::value::{Cursor, Empty, JobAccepted, ModelRef, TurnId};
-use windagent_protocol::v3::{self, HostPermissionMode, SessionUpdateNotification};
+use windagent_protocol::v3::{self, SessionUpdateNotification};
 use windagent_rpc::Router;
 use windagent_store::index::SessionRow;
 
@@ -25,6 +25,7 @@ use super::history::History;
 use super::{Bridge, Result, convert, error};
 use crate::actors::SessionActor;
 use crate::rpc::HostEvent;
+use crate::session_config::{SessionConfig, SessionPermission};
 
 /// Sessions whose history stays in memory. Running ones are never dropped.
 const MAX_OPEN: usize = 64;
@@ -202,14 +203,14 @@ fn describe(bridge: &Bridge, actor: &SessionActor) -> Session {
     Session {
         session_id: session.id().as_str().into(),
         workspace_id: actor.workspace_id.as_str().into(),
-        title: session.title().ok().filter(|title| !title.is_empty()),
+        title: session.title().ok().and_then(title),
         mode: session.mode().map_or(SessionMode::Normal, convert::mode),
         model_ref: session
             .model_ref()
             .map_or_else(|_| auto(), convert::model_ref),
         execution: execution(bridge, session.id(), session.log_path()),
-        permission: permission(actor.effective_host_permission_mode()),
-        max_workers: None,
+        permission: permission(actor.effective_permission()),
+        max_workers: actor.config().max_workers,
         orchestration_run_id: orchestration_run(bridge, session.id()),
         active_turn_id: None,
         last_turn_state: None,
@@ -263,32 +264,46 @@ fn auto() -> ModelRef {
     }
 }
 
-fn permission(mode: HostPermissionMode) -> Permission {
-    match mode {
-        HostPermissionMode::Auto => Permission::Auto,
-        HostPermissionMode::Ask => Permission::AskRisky,
-    }
+/// The interface words a session without a name itself.
+fn title(title: String) -> Option<String> {
+    (!title.is_empty() && title != windagent_agent::session::UNTITLED).then_some(title)
 }
 
-fn permission_mode(permission: Permission) -> Result<HostPermissionMode> {
+fn permission(permission: SessionPermission) -> Permission {
     match permission {
-        Permission::Auto => Ok(HostPermissionMode::Auto),
-        Permission::AskRisky => Ok(HostPermissionMode::Ask),
-        Permission::ReadOnly => Err(error::unsupported(
-            "permission",
-            "Host này chưa có mức chỉ đọc.",
-        )),
+        SessionPermission::Auto => Permission::Auto,
+        SessionPermission::Ask => Permission::AskRisky,
+        SessionPermission::ReadOnly => Permission::ReadOnly,
     }
 }
 
-fn no_worker_limit(max_workers: Option<u32>) -> Result<()> {
-    match max_workers {
-        None => Ok(()),
-        Some(_) => Err(error::unsupported(
+/// The part of a request that the host keeps per session. `in_shared_vm`: the
+/// agent runs inside the machine, where the host cannot refuse its tools.
+fn config(
+    permission: Option<Permission>,
+    max_workers: Option<u32>,
+    in_shared_vm: impl FnOnce() -> bool,
+) -> Result<SessionConfig> {
+    if max_workers == Some(0) {
+        return Err(error::invalid(
             "max_workers",
-            "Host này chưa đặt được số worker cho từng phiên.",
-        )),
+            "Số worker phải từ 1 trở lên.",
+        ));
     }
+    if permission == Some(Permission::ReadOnly) && in_shared_vm() {
+        return Err(error::unsupported(
+            "permission",
+            "Phiên chạy trong máy ảo dùng chung chưa có mức chỉ đọc.",
+        ));
+    }
+    Ok(SessionConfig {
+        permission: permission.map(|permission| match permission {
+            Permission::Auto => SessionPermission::Auto,
+            Permission::AskRisky => SessionPermission::Ask,
+            Permission::ReadOnly => SessionPermission::ReadOnly,
+        }),
+        max_workers,
+    })
 }
 
 fn execution(bridge: &Bridge, id: &v3::SessionId, log_path: &Path) -> Execution {
@@ -379,8 +394,13 @@ pub fn bad_cursor() -> windagent_api_v4::error::ApiError {
 }
 
 async fn create(bridge: &Bridge, params: SessionCreateParams) -> Result<SessionCreateResult> {
-    no_worker_limit(params.max_workers)?;
-    let permission = params.permission.map(permission_mode).transpose()?;
+    let execution = params.execution.map(convert::v3_execution);
+    let config = config(params.permission, params.max_workers, || {
+        let settings = bridge.state.settings_snapshot();
+        let execution = execution.unwrap_or_else(|| settings.effective_default_execution());
+        execution == v3::SessionExecution::Vm
+            && crate::vm_session::VmSessionManager::shared_sessions_enabled(&settings)
+    })?;
     let created: v3::SessionNewResult = bridge
         .v3(
             "session/new",
@@ -389,16 +409,23 @@ async fn create(bridge: &Bridge, params: SessionCreateParams) -> Result<SessionC
                 model_ref: convert::v3_model_ref(params.model_ref),
                 title: params.title,
                 mode: params.mode.map(convert::v3_mode),
-                execution: params.execution.map(convert::v3_execution),
-                host_permission_mode: permission,
+                execution,
+                host_permission_mode: None,
                 vm: None,
             },
         )
         .await?;
     let id = created.session_id.as_str();
     let actor = actor(bridge, id).await?;
+    // Also when the host moved the session out of the machine: what the user
+    // asked for goes before the mode the host picked.
+    if config != SessionConfig::default() {
+        actor.configure(config).map_err(error::from_code)?;
+    }
     let mut open = bridge.sessions.0.lock().await;
-    let session = open.history(bridge, &actor).await?.session.clone();
+    let history = open.history(bridge, &actor).await?;
+    refresh_quietly(bridge, history, &actor);
+    let session = history.session.clone();
     bridge
         .hub
         .publish::<SessionsTopic>(None, &SessionsEvent::Created(session.clone()));
@@ -499,23 +526,24 @@ async fn summary(bridge: &Bridge, row: SessionRow) -> Result<Session> {
         .await
         .map_err(error::internal)?;
     let model = row.model_ref.split_once('/');
+    let store = bridge.state.scheduler.store();
+    let own = store
+        .with_conn(|conn| Ok(crate::session_config::load(conn, &row.id)?))
+        .map_err(error::internal)?;
     Ok(Session {
         workspace_id: row.workspace_id.0.into(),
-        title: (!row.title.is_empty()).then_some(row.title),
+        title: title(row.title),
         mode,
         model_ref: model.map_or_else(auto, |(provider, model)| ModelRef {
             provider_id: provider.into(),
             model_id: model.into(),
         }),
         execution: execution(bridge, &row.id, Path::new(&row.log_path)),
-        permission: permission(
-            bridge
-                .state
-                .settings_snapshot()
-                .host_permission_mode
-                .unwrap_or_default(),
-        ),
-        max_workers: None,
+        permission: permission(own.permission.unwrap_or_else(|| {
+            let settings = bridge.state.settings_snapshot();
+            settings.host_permission_mode.unwrap_or_default().into()
+        })),
+        max_workers: own.max_workers,
         orchestration_run_id: orchestration_run(bridge, &row.id),
         active_turn_id: None,
         last_turn_state,
@@ -635,10 +663,11 @@ async fn set_mode(bridge: &Bridge, params: SessionModeSetParams) -> Result<Sessi
 
 async fn configure(bridge: &Bridge, params: SessionConfigSetParams) -> Result<Session> {
     let id = params.session_id.as_str();
-    // Everything is checked before anything changes.
-    no_worker_limit(params.max_workers)?;
-    let permission = params.permission.map(permission_mode).transpose()?;
     let actor = actor(bridge, id).await?;
+    // Everything is checked before anything changes.
+    let config = config(params.permission, params.max_workers, || {
+        crate::vm_session::has_proxy_metadata(actor.session.log_path())
+    })?;
     if let Some(model) = params.model_ref {
         bridge
             .v3::<_, Value>(
@@ -647,9 +676,8 @@ async fn configure(bridge: &Bridge, params: SessionConfigSetParams) -> Result<Se
             )
             .await?;
     }
-    if let Some(mode) = permission {
-        crate::safety::install_with_mode(&actor.session, &bridge.state, Some(mode));
-        actor.set_host_permission_mode_override(Some(mode));
+    if config != SessionConfig::default() {
+        actor.configure(config).map_err(error::from_code)?;
     }
     current(bridge, id).await
 }
