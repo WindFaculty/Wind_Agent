@@ -30,6 +30,9 @@ import type {
   ResponseMessage,
   Transport,
 } from "../../src/transport";
+import { assistantScenarios } from "./suite/assistant";
+import { companyScenarios } from "./suite/company";
+import { vmScenarios } from "./suite/vm";
 import type { ErrorCode, Topic, Watermark } from "../../src";
 import { workspaceScenarios } from "./suite/workspace";
 import { fileScenarios } from "./suite/file";
@@ -761,6 +764,9 @@ const SCENARIOS: Scenario[] = [
       expect(isApiError(await waiting, "cancelled")).toBe(true);
     },
   },
+  ...vmScenarios,
+  ...assistantScenarios,
+  ...companyScenarios,
 ];
 
 /** A session with some history, so that there is something to compact. */

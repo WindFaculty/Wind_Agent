@@ -23,6 +23,7 @@ import { apiError, fail, invalid, MockError } from "./fail";
 import { approvalHandlers } from "./ns/approval";
 import { assistantHandlers } from "./ns/assistant";
 import { changeHandlers } from "./ns/change";
+import { companyHandlers } from "./ns/company";
 import { eventHandlers } from "./ns/event";
 import { extensionHandlers } from "./ns/extension";
 import { fileHandlers } from "./ns/file";
@@ -71,6 +72,7 @@ const HANDLERS: Handlers = {
   ...vmHandlers,
   ...assistantHandlers,
   ...voiceHandlers,
+  ...companyHandlers,
   ...extensionHandlers,
   ...orchestrationHandlers,
   ...workspaceHandlers,

@@ -66,7 +66,44 @@ fn an_employee_is_added_read_updated_and_kept() {
         .to_owned();
     assert_eq!(department["spec"]["name"], "Kỹ thuật", "{department}");
     assert_eq!(department["path"], department_id, "{department}");
-    assert_eq!(department["revision"], 0, "{department}");
+    assert!(
+        department["revision"]
+            .as_u64()
+            .is_some_and(|value| value > 0),
+        "{department}"
+    );
+    let department_revision = department["revision"].clone();
+    let changed = client.call(
+        "company.org.upsert",
+        json!({
+            "department_id": department_id,
+            "spec": { "name": "Kỹ thuật 2", "enabled": true },
+            "expected_revision": department_revision,
+        }),
+    );
+    assert_eq!(changed["spec"]["name"], "Kỹ thuật 2", "{changed}");
+    assert_ne!(changed["revision"], department_revision, "{changed}");
+    let stale = client.error(
+        "company.org.upsert",
+        json!({
+            "department_id": department_id,
+            "spec": { "name": "Kỹ thuật 3", "enabled": true },
+            "expected_revision": department_revision,
+        }),
+    );
+    assert_eq!(stale["code"], "conflict", "{stale}");
+    assert_eq!(
+        stale["details"]["current_revision"], changed["revision"],
+        "{stale}"
+    );
+    client.call(
+        "company.org.upsert",
+        json!({
+            "department_id": department_id,
+            "spec": { "name": "Kỹ thuật", "enabled": true },
+            "expected_revision": changed["revision"],
+        }),
+    );
 
     let employee = client.call(
         "company.employee.upsert",

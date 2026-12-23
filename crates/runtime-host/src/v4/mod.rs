@@ -131,6 +131,7 @@ impl Host {
         let state = runtime.v3_state()?;
         let notifications = notification::Notifications::open(state.profile_root.root())?;
         let vm = vm::Vm::open(&state)?;
+        let assistant = assistant::Assistant::open(state.profile_root.root())?;
         let notes = notes::Notes::open(state.profile_root.root())?;
         let models = model::Models::new(&state);
         let (feed, events) = mpsc::unbounded_channel();
@@ -148,7 +149,7 @@ impl Host {
             approvals: approval::Approvals::default(),
             notifications,
             vm,
-            assistant: assistant::Assistant::new(),
+            assistant,
             voice: assistant::Voice::new(),
             notes,
             orchestration: orchestration::Orchestration::default(),
@@ -159,6 +160,7 @@ impl Host {
         });
         tokio::spawn(project(Arc::clone(&bridge), events));
         vm::spawn(Arc::clone(&bridge));
+        assistant::spawn(Arc::clone(&bridge));
         state.start_recovery();
 
         let mut router = Router::default();

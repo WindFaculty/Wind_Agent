@@ -16,9 +16,7 @@ use windagent_vm::VmStatus as HostVmStatus;
 use windagent_vm::{ShareSpec, VmError, VmSpec, VmState};
 
 use super::super::{Bridge, Result, error, session};
-use super::store::{
-    CreateError, StandaloneMachine, host_machine, network_name, now, spec_of, standalone_key,
-};
+use super::store::{CreateError, StandaloneMachine, host_machine, now, spec_of, standalone_key};
 use super::{convert, not_session, shared};
 
 pub fn register(router: &mut Router<Bridge>) {
@@ -38,17 +36,6 @@ pub fn register(router: &mut Router<Bridge>) {
     router.handle::<q::VmKill, _, _>(|bridge, params| async move { kill(&bridge, params).await });
     router
         .handle::<q::VmDelete, _, _>(|bridge, params| async move { delete(&bridge, params).await });
-    router
-        .handle::<q::VmResize, _, _>(|bridge, params| async move { resize(&bridge, params).await });
-    router.handle::<q::VmResourceGet, _, _>(|bridge, params| async move {
-        resource_get(&bridge, params).await
-    });
-    router.handle::<q::VmResourceSet, _, _>(|bridge, params| async move {
-        resource_set(&bridge, params).await
-    });
-    router.handle::<q::VmNetworkSet, _, _>(|bridge, params| async move {
-        network_set(&bridge, params).await
-    });
     router
         .handle::<q::VmImport, _, _>(|bridge, params| async move { import(&bridge, params).await });
     router
@@ -78,7 +65,7 @@ pub(super) fn vm_error_text(error: VmError) -> ApiError {
     })
 }
 
-fn invalid_state(message: &str, state: &str) -> ApiError {
+pub(super) fn invalid_state(message: &str, state: &str) -> ApiError {
     ApiError::new(ErrorCode::InvalidState, message).with_details(ErrorDetails {
         state: Some(state.to_owned()),
         ..ErrorDetails::default()
@@ -107,7 +94,7 @@ fn vm_network(value: windagent_vm::VmNetworkPreset) -> q::VmNetworkPreset {
     }
 }
 
-async fn standalone_status(bridge: &Bridge, machine: &StandaloneMachine) -> q::VmStatus {
+pub(super) async fn standalone_status(bridge: &Bridge, machine: &StandaloneMachine) -> q::VmStatus {
     let manager = Arc::clone(bridge.state.vm.manager());
     let key = standalone_key(&machine.name);
     let status = tokio::task::spawn_blocking(move || manager.status(&key).ok())
@@ -385,24 +372,6 @@ fn parse_cursor(cursor: &str) -> Result<(u64, String)> {
     Ok((at, id.to_owned()))
 }
 
-fn validate_values(vcpus: u32, memory_mib: u64, disk_gib: Option<u32>) -> Result<()> {
-    if !matches!(vcpus, 1 | 2 | 4 | 8) {
-        return Err(error::invalid("vcpus", "Số nhân chỉ nhận 1, 2, 4 hoặc 8."));
-    }
-    if memory_mib < 512 {
-        return Err(error::invalid("memory_mib", "Cần ít nhất 512 MiB RAM."));
-    }
-    if !memory_mib.is_multiple_of(128) {
-        return Err(error::invalid("memory_mib", "RAM phải là bội của 128 MiB."));
-    }
-    if let Some(disk_gib) = disk_gib
-        && !(1..=1024).contains(&disk_gib)
-    {
-        return Err(error::invalid("disk_gib", "Đĩa phải từ 1 đến 1024 GiB."));
-    }
-    Ok(())
-}
-
 async fn create(bridge: &Bridge, params: q::VmCreateParams) -> Result<q::VmStatus> {
     let name = params.name.trim().to_owned();
     if name.is_empty() || name == "host" {
@@ -411,7 +380,11 @@ async fn create(bridge: &Bridge, params: q::VmCreateParams) -> Result<q::VmStatu
             "Tên máy phải khác rỗng và không được là `host`.",
         ));
     }
-    validate_values(params.vcpus, params.memory_mib.get(), Some(params.disk_gib))?;
+    super::resources::validate_values(
+        params.vcpus,
+        params.memory_mib.get(),
+        Some(params.disk_gib),
+    )?;
     let machine = StandaloneMachine {
         name: name.clone(),
         vcpus: params.vcpus,
@@ -652,170 +625,6 @@ async fn delete(bridge: &Arc<Bridge>, params: q::VmDeleteParams) -> Result<Empty
     Ok(Empty {})
 }
 
-async fn resize(bridge: &Arc<Bridge>, params: q::VmResizeParams) -> Result<q::VmStatus> {
-    let vm_id = params.vm_id.0;
-    let _busy = bridge.vm.begin(&vm_id);
-    if let Some(mut machine) = bridge.vm.machines.find(&vm_id) {
-        validate_values(params.vcpu, params.ram_mib.get(), None)?;
-        let status = standalone_status(bridge, &machine).await;
-        if status.state == q::VmState::Running {
-            return Err(invalid_state(
-                "Hãy dừng máy trước khi đổi số nhân hoặc RAM.",
-                "running",
-            ));
-        }
-        machine.vcpus = params.vcpu;
-        machine.memory_mib = params.ram_mib.get();
-        machine.updated_ms = now();
-        let updated = machine.clone();
-        bridge
-            .vm
-            .machines
-            .upsert(machine)
-            .map_err(error::internal)?;
-        let status = standalone_status(bridge, &updated).await;
-        bridge.vm.publish_status(bridge, &status);
-        return Ok(status);
-    }
-    if vm_id == "host" {
-        return Err(not_session());
-    }
-    bridge
-        .v3::<_, p::VmResizeResult>(
-            "vm/resize",
-            &json!({
-                "session_id": vm_id,
-                "vcpu": params.vcpu,
-                "ram_mib": params.ram_mib.get(),
-            }),
-        )
-        .await?;
-    bridge.settled().await;
-    let status = status_of(bridge, &vm_id).await?;
-    bridge.vm.publish_status(bridge, &status);
-    Ok(status)
-}
-
-async fn standalone_resources(bridge: &Bridge, machine: &StandaloneMachine) -> q::VmResources {
-    let status = standalone_status(bridge, machine).await;
-    let running = status.state == q::VmState::Running;
-    q::VmResources {
-        vm_id: machine.name.as_str().into(),
-        running,
-        online_vcpu: running.then_some(machine.vcpus),
-        max_vcpu: machine.vcpus,
-        mem_total_mib: None,
-        mem_available_mib: None,
-        mem_target_mib: SafeU64::new(machine.memory_mib),
-        mem_min_mib: SafeU64::new(machine.memory_mib),
-        mem_capacity_mib: SafeU64::new(machine.memory_mib),
-        autoscale_cpu: true,
-        autoscale_memory: true,
-        disk_total_bytes: None,
-        disk_free_bytes: None,
-        session_usage: None,
-    }
-}
-
-async fn resource_get(bridge: &Bridge, params: q::VmIdParams) -> Result<q::VmResources> {
-    let vm_id = params.vm_id.0;
-    if let Some(machine) = bridge.vm.machines.find(&vm_id) {
-        return Ok(standalone_resources(bridge, &machine).await);
-    }
-    if vm_id == "host" {
-        return Err(not_session());
-    }
-    let result: p::VmResourcesResult = bridge
-        .v3("vm/resources", &json!({ "session_id": vm_id }))
-        .await?;
-    Ok(convert::resources(&vm_id, result))
-}
-
-async fn resource_set(bridge: &Bridge, params: q::VmResourceSetParams) -> Result<q::VmResources> {
-    let vm_id = params.vm_id.0;
-    if let Some(mut machine) = bridge.vm.machines.find(&vm_id) {
-        let status = standalone_status(bridge, &machine).await;
-        if status.state == q::VmState::Running {
-            return Err(invalid_state(
-                "Hãy dừng máy trước khi đổi số nhân hoặc RAM.",
-                "running",
-            ));
-        }
-        let vcpus = params.vcpu.unwrap_or(machine.vcpus);
-        let memory = params.memory_mib.map_or(machine.memory_mib, |v| v.get());
-        validate_values(vcpus, memory, None)?;
-        machine.vcpus = vcpus;
-        machine.memory_mib = memory;
-        machine.updated_ms = now();
-        bridge
-            .vm
-            .machines
-            .upsert(machine.clone())
-            .map_err(error::internal)?;
-        return Ok(standalone_resources(bridge, &machine).await);
-    }
-    if vm_id == "host" {
-        return Err(not_session());
-    }
-    let session_id = params
-        .session_id
-        .as_ref()
-        .map_or_else(|| vm_id.clone(), |id| id.0.clone());
-    let result: p::VmResourcesResult = bridge
-        .v3(
-            "vm/resources_set",
-            &json!({
-                "session_id": session_id,
-                "vcpu": params.vcpu,
-                "memory_mib": params.memory_mib.map(|v| v.get()),
-                "autoscale_cpu": params.autoscale_cpu,
-                "autoscale_memory": params.autoscale_memory,
-                "session_cpu_limit_percent": params.session_cpu_limit_percent,
-                "session_memory_limit_mib": params.session_memory_limit_mib.map(|v| v.get()),
-            }),
-        )
-        .await?;
-    let resources = convert::resources(&vm_id, result);
-    bridge.hub.publish::<q::VmTopic>(
-        Some(&vm_id),
-        &q::VmEvent::ResourceUpdated(resources.clone()),
-    );
-    Ok(resources)
-}
-
-async fn network_set(bridge: &Bridge, params: q::VmNetworkSetParams) -> Result<q::VmStatus> {
-    let vm_id = params.vm_id.0;
-    if let Some(mut machine) = bridge.vm.machines.find(&vm_id) {
-        machine.network = network_name(params.preset).to_owned();
-        machine.updated_ms = now();
-        bridge
-            .vm
-            .machines
-            .upsert(machine.clone())
-            .map_err(error::internal)?;
-        let status = standalone_status(bridge, &machine).await;
-        bridge.vm.publish_status(bridge, &status);
-        return Ok(status);
-    }
-    if vm_id == "host" {
-        return Err(not_session());
-    }
-    bridge
-        .v3::<_, p::VmSetNetworkResult>(
-            "vm/set_network",
-            &json!({
-                "session_id": vm_id,
-                "preset": convert::v3_network(params.preset),
-                "proxy_port": params.proxy_port,
-            }),
-        )
-        .await?;
-    bridge.settled().await;
-    let status = status_of(bridge, &vm_id).await?;
-    bridge.vm.publish_status(bridge, &status);
-    Ok(status)
-}
-
 fn job_vm_id(bridge: &Bridge, vm_id: &str) -> Result<String> {
     if vm_id == "host" || bridge.vm.machines.contains(vm_id) {
         return Err(not_session());
@@ -858,7 +667,7 @@ async fn export(bridge: &Arc<Bridge>, params: q::VmIdParams) -> Result<JobAccept
 
 #[cfg(test)]
 mod tests {
-    use super::*;
+    use super::super::resources::validate_values;
 
     #[test]
     fn machine_sizes_are_checked_the_same_everywhere() {

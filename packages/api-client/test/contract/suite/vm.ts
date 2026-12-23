@@ -1,0 +1,87 @@
+/** Shared rules for machines: create, size, measure and remove. */
+import { expect } from "bun:test";
+
+import type { Scenario } from "../suite";
+
+const until = async (condition: () => boolean, label: string): Promise<void> => {
+  const end = Date.now() + 10_000;
+  while (!condition()) {
+    if (Date.now() > end) throw new Error(`Chờ quá lâu: ${label}`);
+    await new Promise((resolve) => setTimeout(resolve, 2));
+  }
+};
+
+export const vmScenarios: Scenario[] = [
+  {
+    name: "máy ảo: tạo, đổi cỡ, số liệu và xóa",
+    needs: ["vm.list", "vm.create", "vm.status", "vm.resize", "vm.resource.get", "vm.delete"],
+    async run({ api }) {
+      const before = await api.vm.list({});
+      expect(before.host.cpus).toBeGreaterThan(0);
+      const updated: string[] = [];
+      const deleted: string[] = [];
+      await api.event.subscribe(
+        [{ topic: "vms", since: before.watermark }],
+        (event) => {
+          if (event.type === "vm.updated" && "vm_id" in event.data) {
+            updated.push(event.data.vm_id);
+          }
+          if (event.type === "vm.deleted") deleted.push(event.data.vm_id);
+        },
+        { onResync: async () => (await api.vm.list({})).watermark },
+      );
+
+      const name = "contract-vm";
+      const created = await api.vm.create({ name, vcpus: 2, memory_mib: 1024, disk_gib: 4 });
+      expect(created).toMatchObject({
+        vm_id: name,
+        state: "stopped",
+        cpus: 2,
+        memory_mib: 1024,
+        disk_gib: 4,
+      });
+      await until(() => updated.includes(name), "vm.updated khi tạo");
+
+      await expect(
+        api.vm.create({ name, vcpus: 2, memory_mib: 1024, disk_gib: 4 }),
+      ).rejects.toMatchObject({ code: "already_exists" });
+      await expect(
+        api.vm.create({ name: "host", vcpus: 2, memory_mib: 1024, disk_gib: 4 }),
+      ).rejects.toMatchObject({ code: "invalid_params" });
+      await expect(
+        api.vm.create({ name: "default", vcpus: 2, memory_mib: 1024, disk_gib: 4 }),
+      ).rejects.toMatchObject({ code: "already_exists" });
+      await expect(
+        api.vm.create({ name: "contract-bad", vcpus: 3, memory_mib: 1024, disk_gib: 4 }),
+      ).rejects.toMatchObject({ code: "invalid_params" });
+      await expect(
+        api.vm.create({ name: "contract-bad", vcpus: 2, memory_mib: 1000, disk_gib: 4 }),
+      ).rejects.toMatchObject({ code: "invalid_params" });
+
+      await expect(
+        api.vm.resize({ vm_id: name, vcpu: 0, ram_mib: 1024 }),
+      ).rejects.toMatchObject({ code: "invalid_params" });
+      const resized = await api.vm.resize({ vm_id: name, vcpu: 4, ram_mib: 2048 });
+      expect(resized).toMatchObject({ cpus: 4, memory_mib: 2048 });
+      const resources = await api.vm.resource.get({ vm_id: name });
+      expect(resources).toMatchObject({
+        vm_id: name,
+        running: false,
+        max_vcpu: 4,
+        mem_min_mib: 2048,
+        mem_target_mib: 2048,
+      });
+      const status = await api.vm.status({ vm_id: name });
+      expect(status.vm.state).toBe("stopped");
+      const listed = await api.vm.list({});
+      expect(listed.items.some((item) => item.vm.vm_id === name)).toBe(true);
+      await expect(api.vm.status({ vm_id: "default" })).rejects.toMatchObject({
+        code: "unsupported",
+      });
+
+      expect(await api.vm.delete({ vm_id: name, delete_data: true })).toEqual({});
+      await until(() => deleted.includes(name), "vm.deleted");
+      await expect(api.vm.status({ vm_id: name })).rejects.toMatchObject({ code: "not_found" });
+    },
+  },
+];
