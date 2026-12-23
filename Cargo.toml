@@ -7,6 +7,7 @@ members = [
     "crates/desktop-control",
     "crates/edge/api-macros",
     "crates/edge/api-v4",
+    "crates/edge/preview",
     "crates/edge/rpc",
     "crates/gateway",
     "crates/guest-runtime",
@@ -16,6 +17,8 @@ members = [
     "crates/policy",
     "crates/protocol",
     "crates/runtime-host",
+    "crates/services/gateway/routing",
+    "crates/services/vm/metrics",
     "crates/store",
     "crates/vm",
     "crates/workspace",
@@ -76,13 +79,16 @@ windagent-agent = { path = "crates/agent" }
 windagent-browser = { path = "crates/browser" }
 windagent-codegraph = { path = "crates/codegraph" }
 windagent-desktop-control = { path = "crates/desktop-control" }
+windagent-model-routing = { path = "crates/services/gateway/routing" }
 windagent-platform = { path = "crates/platform" }
 windagent-gateway = { path = "crates/gateway" }
 windagent-policy = { path = "crates/policy" }
+windagent-preview = { path = "crates/edge/preview" }
 windagent-protocol = { path = "crates/protocol" }
 windagent-rpc = { path = "crates/edge/rpc" }
 windagent-store = { path = "crates/store" }
 windagent-vm = { path = "crates/vm" }
+windagent-vm-metrics = { path = "crates/services/vm/metrics" }
 windagent-workspace = { path = "crates/workspace" }
 windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Graphics_Gdi", "Win32_Security", "Win32_Security_Authorization", "Win32_Security_Credentials", "Win32_Security_Cryptography", "Win32_Storage_FileSystem", "Win32_Storage_Xps", "Win32_System_Com", "Win32_System_Diagnostics_ToolHelp", "Win32_System_Environment", "Win32_System_IO", "Win32_System_JobObjects", "Win32_System_Memory", "Win32_System_Pipes", "Win32_System_Registry", "Win32_System_SystemInformation", "Win32_System_Threading", "Win32_UI_WindowsAndMessaging"] }
 zeroize = "=1.8.1"
