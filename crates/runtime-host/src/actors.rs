@@ -31,6 +31,7 @@ use windagent_store::{
 };
 use windagent_workspace::{RestoredChangeSet, RestoredFile, Workspace, WorkspaceEvent};
 
+use crate::base::Base;
 use crate::session_config::{SessionConfig, SessionPermission};
 use crate::{
     models::{context_window_of, protocol_of},
@@ -373,7 +374,7 @@ impl Drop for WorkspaceActor {
 }
 
 /// Rebuilds the in-memory review registry from persisted index metadata.
-async fn restore_changesets(state: &Arc<HostState>, workspace: &Arc<Workspace>) {
+async fn restore_changesets(state: &Base, workspace: &Arc<Workspace>) {
     let Some(access) = state.index.try_access().await else {
         return;
     };

@@ -14,6 +14,7 @@ use windagent_protocol::v3::{MemorySettings, ModelRef, SessionId, SessionUpdate}
 use windagent_store::{AuditKind, AuditRecord, ProfileRoot};
 
 use crate::actors::SessionActor;
+use crate::models::Models;
 use crate::state::HostState;
 
 /// Coordinates idle-delayed background memory extraction off the turn hot path,
@@ -255,7 +256,7 @@ impl MemoryExtractor {
     }
 }
 
-async fn resolve_bg_model(state: &HostState, model: ModelRef) -> Result<ModelRef, String> {
+async fn resolve_bg_model(state: &Models, model: ModelRef) -> Result<ModelRef, String> {
     if !model.is_auto() {
         return Ok(model);
     }

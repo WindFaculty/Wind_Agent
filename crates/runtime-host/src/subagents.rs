@@ -35,6 +35,8 @@ use windagent_workspace::{
 };
 
 use crate::actors::SessionActor;
+use crate::base::Base;
+use crate::models::Models;
 use crate::state::HostState;
 
 /// Workspaces above these limits must use worktree isolation (DES-G3-034).
@@ -496,7 +498,7 @@ impl HostSubagents {
     #[allow(clippy::too_many_arguments)]
     async fn run_external(
         &self,
-        state: &Arc<HostState>,
+        state: &Models,
         actor: &Arc<SessionActor>,
         request: &SpawnRequest,
         name: &str,
@@ -964,7 +966,7 @@ fn ensure_company_acp_allowed(parent: &Arc<Session>, name: &str) -> Result<(), S
     }
 }
 
-fn ensure_enabled(state: &HostState, name: &str) -> Result<(), String> {
+fn ensure_enabled(state: &Base, name: &str) -> Result<(), String> {
     let settings = state.settings_snapshot();
     if let Some(entry) = settings.external_agents.iter().find(|entry| {
         entry.agent == name || name.strip_prefix("acp:") == Some(entry.agent.as_str())
@@ -1088,7 +1090,7 @@ fn check_shared_limits(before: &Snapshot) -> Result<(), String> {
 
 #[allow(clippy::too_many_arguments)]
 fn audit_external(
-    state: &HostState,
+    state: &Base,
     agent: &str,
     version: &AgentVersion,
     args: &[String],

@@ -2,7 +2,6 @@
 //! (`usage.summary`, `usage.call.list`) read from the `model_calls` index.
 
 use std::collections::BTreeMap;
-use std::sync::Arc;
 
 use windagent_gateway::{format_usd, parse_usd_micros};
 use windagent_protocol::v3::{
@@ -11,7 +10,7 @@ use windagent_protocol::v3::{
 use windagent_store::eventlog::{ModelCallCaller, ModelCallRouting};
 use windagent_store::index::{ModelCallFilter, ModelCallRow};
 
-use crate::state::HostState;
+use crate::models::Models;
 
 const MAX_PAGE: usize = 500;
 const DEFAULT_PAGE: usize = 100;
@@ -147,7 +146,7 @@ impl Bucket {
 /// Totals of cost, tokens, calls and failures by day, provider and model for
 /// `[from_ms, to_ms)`; days are cut `utc_offset_minutes` east of UTC.
 pub async fn usage_summary(
-    state: &Arc<HostState>,
+    state: &Models,
     from_ms: u64,
     to_ms: u64,
     utc_offset_minutes: i32,
@@ -208,7 +207,7 @@ pub async fn usage_summary(
 
 /// One newest-first page of recorded model calls, keyset-paginated.
 pub async fn usage_call_list(
-    state: &Arc<HostState>,
+    state: &Models,
     query: UsageCallQuery,
 ) -> Result<UsageCallPage, ErrorCode> {
     if query.to_ms < query.from_ms {
@@ -257,7 +256,7 @@ pub async fn usage_call_list(
 }
 
 /// Converts one ledger row into the core call record.
-pub fn call_from_row(state: &HostState, row: &ModelCallRow) -> UsageCallRecord {
+pub fn call_from_row(state: &Models, row: &ModelCallRow) -> UsageCallRecord {
     let provider_id = ProviderId::from(row.provider_id.as_str());
     let model_id = ModelId::from(row.model_id.as_str());
     let cache_total = match (row.cache_read_tokens, row.cache_write_tokens) {

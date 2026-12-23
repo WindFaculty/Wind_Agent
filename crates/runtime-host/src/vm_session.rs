@@ -65,6 +65,7 @@ use crate::guest_io::{
     import_guest_changes_with_origin, pack_workspace_for_guest,
 };
 use crate::guestd::ExecEvent;
+use crate::models::Models;
 use crate::vm::{MAX_GUESTD_INPUT_BYTES, sha256_hex};
 use crate::vm_display::DisplayLeaseHolder;
 use crate::{
@@ -2235,7 +2236,7 @@ fn entries_to_file_changes(entries: &[GuestChangeEntry]) -> Vec<VmFileChange> {
 }
 
 async fn resolve_concrete_model(
-    state: &HostState,
+    state: &Models,
     requested: &ModelRef,
 ) -> Result<ModelRef, ErrorCode> {
     if !requested.is_auto() {
@@ -2275,7 +2276,7 @@ fn map_gateway_protocol(protocol: Option<Protocol>) -> GuestGatewayProtocol {
 }
 
 async fn acquire_guest_lease(
-    state: &HostState,
+    state: &Models,
     agent_vm: &AgentVmService,
     vm_name: &str,
     session_id: &SessionId,
@@ -2303,7 +2304,7 @@ async fn acquire_guest_lease(
 }
 
 fn guest_settings_from_host(
-    state: &HostState,
+    state: &Models,
     settings: &HostSettings,
     model_ref: &ModelRef,
 ) -> GuestAgentSettings {

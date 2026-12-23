@@ -27,6 +27,8 @@ use windagent_protocol::v3::{
 use windagent_store::{AuditKind, AuditRecord, Sha256Hex};
 
 use super::{HandlerResult, HostContext, catalog_error, parse, safe, to_value};
+use crate::base::Base;
+use crate::models::Models;
 use crate::rpc::Router;
 
 /// Keys that belong to search-only backends, not model providers.
@@ -217,10 +219,7 @@ async fn models_refresh(ctx: Arc<HostContext>, params: Value) -> HandlerResult {
     })
 }
 
-fn provider_primary_protocol(
-    state: &crate::state::HostState,
-    provider_id: &ProviderId,
-) -> Option<Protocol> {
+fn provider_primary_protocol(state: &Models, provider_id: &ProviderId) -> Option<Protocol> {
     state
         .gateway
         .providers()
@@ -230,7 +229,7 @@ fn provider_primary_protocol(
 }
 
 async fn record_catalog_call(
-    state: &crate::state::HostState,
+    state: &Models,
     provider_id: &ProviderId,
     protocol: Option<Protocol>,
     started_ms: u64,
@@ -713,7 +712,7 @@ async fn credentials_prompt(ctx: Arc<HostContext>, params: Value) -> HandlerResu
 }
 
 fn audit_credential_prompt(
-    state: &crate::state::HostState,
+    state: &Base,
     provider_id: &ProviderId,
     result: &str,
     error_code: Option<&str>,
@@ -732,11 +731,7 @@ fn audit_credential_prompt(
         .map_err(|_| ErrorCode::Internal)
 }
 
-async fn notify_credential(
-    state: &crate::state::HostState,
-    provider_id: &ProviderId,
-    has_key: bool,
-) {
+async fn notify_credential(state: &Base, provider_id: &ProviderId, has_key: bool) {
     if let Some(notifier) = state.notifier() {
         notifier
             .notify_host(windagent_protocol::v3::HostUpdate::CredentialChanged {
@@ -1094,7 +1089,7 @@ async fn settings_update(ctx: Arc<HostContext>, params: Value) -> Result<Value, 
 
 /// Checks settings and the models they name; shared by v3 `settings/update` and v4 `setting.update`.
 pub(crate) async fn check_settings(
-    state: &Arc<crate::state::HostState>,
+    state: &Models,
     settings: &windagent_protocol::v3::HostSettings,
 ) -> Result<(), RpcError> {
     crate::settings_check::validate_settings(settings).map_err(|message| {

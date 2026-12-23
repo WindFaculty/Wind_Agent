@@ -1,7 +1,6 @@
 //! Push-to-talk speech-to-text: hosted Gemini audio transcription with a
 //! Windows `System.Speech` dictation fallback.
 
-use std::sync::Arc;
 use std::time::Duration;
 
 use serde_json::{Value, json};
@@ -9,7 +8,7 @@ use windagent_gateway::providers::Provider;
 use windagent_protocol::v3::guest_runtime::decode_base64;
 use windagent_protocol::v3::{AuthKind, DEFAULT_ASSISTANT_STT_MODEL, Protocol, ProviderId};
 
-use crate::state::HostState;
+use crate::models::Models;
 
 const MAX_CLIP_BYTES: usize = 60 * 16_000 * 2;
 const SAPI_SCRIPT: &str = r#"Add-Type -AssemblyName System.Speech
@@ -47,7 +46,7 @@ pub fn pcm16k_to_wav(pcm: &[u8]) -> Vec<u8> {
     wav
 }
 
-fn gemini_provider(state: &HostState) -> Provider {
+fn gemini_provider(state: &Models) -> Provider {
     state
         .gateway
         .providers()
@@ -65,7 +64,7 @@ fn gemini_provider(state: &HostState) -> Provider {
 /// first when a Gemini key is configured, then falls back to Windows
 /// `System.Speech` dictation (offline, installed language pack only).
 pub async fn transcribe_pcm(
-    state: &Arc<HostState>,
+    state: &Models,
     model: Option<&str>,
     pcm16k_base64: &str,
 ) -> Result<String, String> {
@@ -108,11 +107,7 @@ pub async fn transcribe_pcm(
     ))
 }
 
-async fn transcribe_gemini(
-    state: &Arc<HostState>,
-    model: &str,
-    pcm: &[u8],
-) -> Result<String, String> {
+async fn transcribe_gemini(state: &Models, model: &str, pcm: &[u8]) -> Result<String, String> {
     let key = state
         .credentials
         .read(&ProviderId::from("gemini"))

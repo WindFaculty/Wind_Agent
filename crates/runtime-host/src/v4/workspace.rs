@@ -21,6 +21,7 @@ use windagent_rpc::Router;
 use windagent_store::index::{IndexReader, SessionRow};
 
 use super::{Bridge, Result, convert, error};
+use crate::base::Base;
 use crate::base::notify::HostEvent;
 use crate::{base::settings::WorkspaceRecord, state::HostState};
 
@@ -329,7 +330,7 @@ async fn view_of(state: &Arc<HostState>, record: &WorkspaceRecord) -> Workspace 
     }
 }
 
-fn write_grant(state: &HostState, root: &str) -> windagent_api_v4::ns::workspace::WriteGrant {
+fn write_grant(state: &Base, root: &str) -> windagent_api_v4::ns::workspace::WriteGrant {
     let mode = state
         .settings_snapshot()
         .sandbox

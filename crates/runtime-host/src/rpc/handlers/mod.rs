@@ -45,6 +45,7 @@ use windagent_protocol::v3::{
 };
 
 use super::{HostContext, Router};
+use crate::models::Models;
 use crate::state::HostState;
 
 pub(crate) type HandlerResult = Result<Value, ErrorCode>;
@@ -388,7 +389,7 @@ pub(crate) async fn require_session(
 }
 
 pub(crate) async fn validate_model(
-    state: &HostState,
+    state: &Models,
     reference: &windagent_protocol::v3::ModelRef,
 ) -> Result<(), ErrorCode> {
     if reference.is_auto() {

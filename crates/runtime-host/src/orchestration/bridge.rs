@@ -39,6 +39,7 @@ use windagent_store::eventlog::now_ms;
 use super::lifecycle;
 use super::tokens::{self, WorkerToken};
 use super::workers::{self, DoneMeta};
+use crate::base::Base;
 use crate::state::HostState;
 
 /// Maximum HTTP request body accepted by the bridge (64 KiB).
@@ -187,14 +188,14 @@ fn business_error(code: &str, message: &str) -> (StatusCode, Json<Value>) {
     )
 }
 
-fn log_auth_failed(state: &HostState, reason: &str) {
+fn log_auth_failed(state: &Base, reason: &str) {
     state.log.log(
         "orch_worker_bridge_auth_failed",
         json!({ "reason": reason }),
     );
 }
 
-fn log_call(state: &HostState, tool: &str, dispatch_id: &OrchDispatchId, outcome: &str) {
+fn log_call(state: &Base, tool: &str, dispatch_id: &OrchDispatchId, outcome: &str) {
     state.log.log(
         "orch_worker_bridge_call",
         json!({
@@ -384,11 +385,7 @@ async fn worker_call(
     }
 }
 
-fn revoked_denied(
-    state: &HostState,
-    tool: &str,
-    dispatch: &OrchDispatch,
-) -> (StatusCode, Json<Value>) {
+fn revoked_denied(state: &Base, tool: &str, dispatch: &OrchDispatch) -> (StatusCode, Json<Value>) {
     log_call(state, tool, &dispatch.id, "policy_denied");
     unauthorized()
 }

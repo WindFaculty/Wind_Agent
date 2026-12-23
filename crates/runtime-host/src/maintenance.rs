@@ -20,6 +20,7 @@ use windagent_workspace::Workspace;
 
 use crate::cron::next_due_ms;
 use crate::git::ai::{CatalogChoice, select_default_git_model};
+use crate::models::Models;
 use crate::state::HostState;
 
 /// Locks for the two automatic jobs + the shared employee docs helper state.
@@ -235,7 +236,7 @@ pub(crate) fn maintenance_workspace(
 /// like settings) → `default_model` if free/local → local → free with key →
 /// free; never a paid model on its own.
 pub(crate) async fn resolve_maintenance_model(
-    state: &Arc<HostState>,
+    state: &Models,
     configured: Option<&ModelRef>,
 ) -> Result<ModelRef, ErrorCode> {
     if let Some(model) = configured {

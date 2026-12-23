@@ -16,6 +16,7 @@ use windagent_vm::{VmManager, VmSpec, VmState};
 use windagent_vm_activity::{ActivityStore, FrameStore};
 use windagent_vm_metrics::{Reading, Source};
 
+use crate::base::Base;
 use crate::state::HostState;
 
 use super::super::convert::now_ms;
@@ -223,7 +224,7 @@ impl FrameStore for ObjectFrames {
     }
 }
 
-pub fn open_activities(state: &HostState) -> io::Result<Arc<ActivityStore>> {
+pub fn open_activities(state: &Base) -> io::Result<Arc<ActivityStore>> {
     let root = state.profile_root.root();
     std::fs::create_dir_all(root)?;
     let frames = Arc::new(ObjectFrames::new(state.objects.clone())) as Arc<dyn FrameStore>;
@@ -412,7 +413,7 @@ pub fn disk_space(root: &Path) -> (Option<u64>, Option<u64>) {
     }
 }
 
-pub fn host_machine(state: &HostState) -> q::HostMachine {
+pub fn host_machine(state: &Base) -> q::HostMachine {
     let memory = winproc::host_memory();
     let (total, _) = disk_space(state.profile_root.root());
     q::HostMachine {

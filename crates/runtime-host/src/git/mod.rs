@@ -17,6 +17,7 @@ use windagent_protocol::v3::{
 };
 use windagent_store::eventlog::now_ms;
 
+use crate::base::Base;
 use crate::state::HostState;
 
 pub mod ai;
@@ -140,7 +141,7 @@ pub(crate) fn now_safe() -> SafeU64 {
     SafeU64::new(u64::try_from(now_ms().max(0)).unwrap_or(0))
 }
 
-pub(crate) fn git_timeout_s(state: &HostState) -> u64 {
+pub(crate) fn git_timeout_s(state: &Base) -> u64 {
     state
         .settings_snapshot()
         .command_timeout_s

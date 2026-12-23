@@ -18,9 +18,9 @@ use windagent_protocol::v3::{
 };
 
 use super::{HandlerResult, HostContext, parse, require_workspace, safe, to_value};
+use crate::base::Base;
 use crate::codegraph::{View, observed};
 use crate::rpc::Router;
-use crate::state::HostState;
 
 type QueryResult = Result<Value, RpcError>;
 
@@ -178,7 +178,7 @@ async fn impact(ctx: Arc<HostContext>, params: Value) -> QueryResult {
 
 /// Files Git reports as changed or new, relative to the workspace root, which
 /// may be a folder of the repository. Empty outside a repository.
-pub(crate) async fn uncommitted_files(state: &HostState, root: &Path) -> Vec<String> {
+pub(crate) async fn uncommitted_files(state: &Base, root: &Path) -> Vec<String> {
     let timeout_s = crate::git::git_timeout_s(state);
     // Only names are needed, so not the full status with its branch queries.
     let list = |args: &'static [&'static str]| async move {

@@ -60,6 +60,7 @@ use super::worker_log::{
     append_worker_log_tx, completion_lines, finish_worker_tx, record_worker_activity,
 };
 use crate::actors::SessionActor;
+use crate::base::Base;
 
 /// What a running worker is doing, shown as one line in Vietnamese.
 const ACTIVITY_WORKING: &str = "Đang làm việc";
@@ -2827,7 +2828,7 @@ async fn fail_resumed_launch(state: &Arc<HostState>, executor: &Arc<WorkerExecut
 /// worker that reuses the worktree (resume, reassign, retry) diffs and merges
 /// against the clean HEAD state instead of the files left by the earlier run.
 fn save_worker_worktree_baseline(
-    state: &HostState,
+    state: &Base,
     worktree_id: &str,
     before: &windagent_workspace::Snapshot,
 ) {
@@ -2848,7 +2849,7 @@ fn save_worker_worktree_baseline(
 
 /// Baselines live outside the profile `worktrees` folder, which holds only
 /// worktree checkouts (startup reconciliation and cleanup tests scan it).
-fn worktree_baseline_dir(state: &HostState) -> PathBuf {
+fn worktree_baseline_dir(state: &Base) -> PathBuf {
     state
         .profile_root
         .root()
@@ -2856,7 +2857,7 @@ fn worktree_baseline_dir(state: &HostState) -> PathBuf {
         .join("worktree-baselines")
 }
 
-fn remove_worktree_baseline(state: &HostState, worktree_id: &str) {
+fn remove_worktree_baseline(state: &Base, worktree_id: &str) {
     let _ = std::fs::remove_file(worktree_baseline_dir(state).join(format!("{worktree_id}.json")));
 }
 

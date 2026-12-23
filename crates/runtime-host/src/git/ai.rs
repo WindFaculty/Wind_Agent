@@ -24,6 +24,7 @@ use super::prompt::{
 use super::template::{linked_issue_from_branch, render_template};
 use super::{GitError, conflict_kind_key, git_timeout_s, operation_key, status};
 use crate::actors::{SessionActor, WorkspaceActor};
+use crate::models::Models;
 use crate::state::HostState;
 use windagent_policy::GitGuard;
 
@@ -94,7 +95,7 @@ pub fn select_default_git_model(
 }
 
 async fn validate_git_ai_model(
-    state: &HostState,
+    state: &Models,
     model: &ModelRef,
     disabled: &[ModelRef],
 ) -> Result<(), GitError> {
@@ -121,7 +122,7 @@ async fn validate_git_ai_model(
 /// (user-selected, may be paid) → `default_model` if free/local → first local
 /// model → first free model with a key → first other free model.
 pub async fn resolve_git_ai_model(
-    state: &HostState,
+    state: &Models,
     settings: &windagent_protocol::v3::HostSettings,
     explicit: Option<&ModelRef>,
 ) -> Result<ModelRef, GitError> {
@@ -231,7 +232,7 @@ fn append_commit_context(
 }
 
 async fn generate_text(
-    state: &HostState,
+    state: &Models,
     model: &ModelRef,
     system: &str,
     user: &str,

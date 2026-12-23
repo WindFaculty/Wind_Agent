@@ -7,12 +7,13 @@ use std::path::{Path, PathBuf};
 use windagent_protocol::v3::{ErrorCode, OrchDispatch, SessionId, WorkspaceId, WorktreeState};
 
 use super::super::lifecycle::LifecycleError;
+use crate::base::Base;
 use crate::state::HostState;
 
 /// Workspace the run's coordinator session is recorded in: the workspace id
 /// worker sessions of the run log as their owner (durable index row).
 pub(super) async fn coordinator_workspace_id(
-    state: &HostState,
+    state: &Base,
     coordinator_session_id: &SessionId,
 ) -> Result<WorkspaceId, LifecycleError> {
     let id = coordinator_session_id.clone();

@@ -31,6 +31,7 @@ use windagent_vm_activity::{
 use windagent_vm_metrics::{Recorder, RecorderOptions, Sample};
 
 use super::{Bridge, Result, error, notification};
+use crate::base::Base;
 use crate::base::notify::HostEvent;
 
 pub(super) use self::convert::not_session;
@@ -86,7 +87,7 @@ fn measured_gate(
 }
 
 impl Vm {
-    pub fn open(state: &crate::state::HostState) -> io::Result<Self> {
+    pub fn open(state: &Base) -> io::Result<Self> {
         let root = state.profile_root.root();
         let machines = Arc::new(Machines::open(root));
         let activities = Some(store::open_activities(state)?);

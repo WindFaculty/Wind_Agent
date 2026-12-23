@@ -12,6 +12,7 @@ use windagent_rpc::Router;
 
 use super::super::{Bridge, Result, convert, error};
 use super::publish;
+use crate::base::Base;
 use crate::mcp::naming::{derive_var_credential_target, validate_server_id};
 use crate::state::HostState;
 
@@ -124,7 +125,7 @@ fn conflict(message: &str, current_revision: SafeU64) -> ApiError {
     })
 }
 
-fn var_ref(state: &HostState, server_id: &str, name: &str, field: &str) -> Result<v3::McpVarRef> {
+fn var_ref(state: &Base, server_id: &str, name: &str, field: &str) -> Result<v3::McpVarRef> {
     let trimmed = name.trim();
     let credential = derive_var_credential_target(state.profile, server_id, trimmed)
         .map_err(|message| error::invalid(field, &message))?;
@@ -134,7 +135,7 @@ fn var_ref(state: &HostState, server_id: &str, name: &str, field: &str) -> Resul
     })
 }
 
-fn config_from_input(state: &HostState, input: &McpServerInput) -> Result<v3::McpServerConfig> {
+fn config_from_input(state: &Base, input: &McpServerInput) -> Result<v3::McpServerConfig> {
     let server_id = validate_server_id(&input.server_id)
         .map_err(|message| error::invalid("server.server_id", &message))?;
     let transport = match &input.transport {

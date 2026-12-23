@@ -23,14 +23,13 @@ use windagent_rpc::Router;
 
 use super::{Bridge, Result, convert, error};
 use crate::base::notify::HostEvent;
-use crate::state::HostState;
 
 /// The last model/provider snapshot, to tell what changed on catalog updates.
 #[derive(Default)]
 pub struct Models(Mutex<Option<view::Snapshot>>);
 
 impl Models {
-    pub fn new(state: &HostState) -> Self {
+    pub fn new(state: &crate::models::Models) -> Self {
         Self(Mutex::new(Some(view::snapshot(state))))
     }
 
@@ -41,7 +40,7 @@ impl Models {
 
 /// Enabled providers and the enabled ones not known to be failing, for the
 /// overview: a provider that was never probed yet still counts as healthy.
-pub(super) fn overview_counts(state: &HostState) -> (u32, u32) {
+pub(super) fn overview_counts(state: &crate::models::Models) -> (u32, u32) {
     let models = view::models_from_gateway(state);
     let providers = view::provider_views(state, &models);
     let enabled = providers.iter().filter(|provider| provider.enabled).count();

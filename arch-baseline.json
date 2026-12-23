@@ -142,7 +142,6 @@
     "company_policy -> orchestration",
     "company_policy -> safety",
     "company_policy -> scheduler",
-    "company_policy -> state",
     "git -> actors",
     "git -> rpc",
     "git -> scheduler",

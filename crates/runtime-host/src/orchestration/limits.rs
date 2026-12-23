@@ -6,7 +6,7 @@ use std::path::{Path, PathBuf};
 
 use windagent_agent::{BACKGROUND_TOKEN_CAP_MARKER, BACKGROUND_TURN_CAP_MARKER};
 
-use crate::state::HostState;
+use crate::base::Base;
 
 /// Minimum free bytes for every directory that reports a value; `None` when
 /// no directory could be probed (the caller treats `None` as not enough).
@@ -52,7 +52,7 @@ pub fn set_test_free_disk_bytes(value: Option<u64>) {
 /// be probed returns `None` (fail-closed: the caller treats it as not enough).
 /// Kept as the single policy function so a future Q10 change touches one place.
 #[must_use]
-pub(crate) fn worker_free_disk_bytes(state: &HostState, workspace_root: &Path) -> Option<u64> {
+pub(crate) fn worker_free_disk_bytes(state: &Base, workspace_root: &Path) -> Option<u64> {
     #[cfg(debug_assertions)]
     if let Some(value) = test_seam::override_value() {
         return Some(value);
@@ -158,7 +158,7 @@ pub(crate) fn cleanup_target_dir(profile_root: &Path, dispatch_id: &str) -> Resu
 
 /// Removes the worker target dir and logs the outcome; errors never fail the
 /// caller's settlement.
-pub(crate) fn cleanup_worker_target(state: &HostState, dispatch_id: &str) {
+pub(crate) fn cleanup_worker_target(state: &Base, dispatch_id: &str) {
     let target = worker_target_dir(state.profile_root.root(), dispatch_id);
     match cleanup_target_dir(state.profile_root.root(), dispatch_id) {
         Ok(()) => {

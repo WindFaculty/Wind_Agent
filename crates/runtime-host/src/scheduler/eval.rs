@@ -33,6 +33,8 @@ use super::executor::{
 };
 use super::{Scheduler, SchedulerError};
 use crate::actors::SessionActor;
+use crate::base::Base;
+use crate::models::Models;
 use crate::state::HostState;
 
 const EVAL_TIMEOUT_CLEANUP: Duration = Duration::from_secs(6);
@@ -781,7 +783,7 @@ enum CaseCommandResult {
 /// rooted at the case workspace.
 #[allow(clippy::too_many_arguments)]
 async fn run_case_command(
-    state: &Arc<HostState>,
+    state: &Models,
     run_id: &str,
     case_id: &str,
     session_id: &str,
@@ -948,7 +950,7 @@ fn eval_sandbox_mode(
 }
 
 async fn audit_eval_auto_allow(
-    state: Option<&HostState>,
+    state: Option<&Base>,
     eval_run_id: &str,
     case_id: &str,
     session_id: &str,
@@ -1009,7 +1011,7 @@ impl BackgroundGuard for EvalGuard {
                     if let Some(details) = audit_details {
                         let state = self.state.upgrade();
                         let saved = audit_eval_auto_allow(
-                            state.as_deref(),
+                            state.as_deref().map(|state| -> &Base { state }),
                             &self.eval_run_id,
                             &self.case_id,
                             session.id().as_str(),
