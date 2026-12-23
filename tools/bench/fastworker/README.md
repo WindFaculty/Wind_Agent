@@ -8,10 +8,15 @@ Plan: `docs/roadmap/fast-worker.html`. The bare arm is one call per problem, no 
 - `data/lcb_test6.jsonl` (175 problems), `ifbench-src/` (AllenAI IFBench checkout).
 - `runs/<branch>/<set>/<id>.json`: one result per problem, written atomically. `status: "infra"`
   (429, 5xx, daily quota, lost connection) is not a model failure and is run again.
-- `grades/<branch>/<set>/<id>.json`: grading output. Delete a branch's grade files to re-grade.
+- `grades/<branch>/<set>/<id>.json`: IFBench grading output. Delete a branch's grade files to re-grade.
+- `grades-lcb-<grader id>/<branch>/<set>/<id>.json`: LiveCodeBench grading output. The id covers
+  `lcb.py`, `sandbox.py`, `child.py`, the grading python and those packages, so a changed grader starts a
+  new directory (`grader.json` in it says which) and older grades are left alone.
 - `venv/` holds the IFBench dependencies; run the tool with that interpreter. `FW_PYTHON`
-  overrides the interpreter that executes LiveCodeBench solutions (standard library only by
-  default; failures on third-party imports show up as `missing_module`).
+  overrides the interpreter that executes LiveCodeBench solutions. It needs the packages of the
+  worker's python (`numpy==2.5.4 networkx==3.7` in the venv, `lcb.PACKAGES`); other third-party
+  imports fail as `missing_module`.
+  A solution may print up to 64 MiB.
 
 ## Commands
 
@@ -41,6 +46,11 @@ cargo test -p windagent-runtime-host --test bench_fastworker        # mock model
   never reused across configurations.
 - `--data dev` (default for `agent`) or `test`. Dev sets are named `<set>-dev` and live in
   `data/dev/<set>-dev.jsonl`; `devset.py` builds the LiveCodeBench one from `test5.jsonl`.
+- `ifb_dev.py` builds `ifb-dev`: 40 prompts of our own with 36 IFEvalG constraint types (the ones
+  IFBench does not ask in nearly the same words; the list is in the file). Grading needs the three
+  reviewed checker files in `data/dev/src/IFEvalG/`; they are loaded only when their hashes match,
+  with network and pickle blocked, and `punkt_tab` instead of the pickled tokenizer. Scores on this
+  set are for tuning only and are not IFBench scores.
 - The host only talks to `proxy.py` on loopback, which holds the key, refuses any other model and
   counts every call (`calls`, the number charged against the daily quota). A failed turn whose
   last call was a 429/5xx/lost connection is `infra`; a failed or timed-out turn otherwise is a

@@ -144,6 +144,8 @@ struct UserProvider {
     auth: AuthKind,
     #[serde(default = "default_true")]
     include_usage: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    reasoning_replay: Option<crate::ReasoningReplay>,
 }
 
 impl UserProvider {
@@ -157,6 +159,7 @@ impl UserProvider {
             base_url: self.base_url,
             auth: self.auth,
             include_usage: self.include_usage,
+            reasoning_replay: self.reasoning_replay,
         }
     }
 }
@@ -176,6 +179,7 @@ impl From<&Provider> for UserProvider {
             base_url: provider.base_url.clone(),
             auth: provider.auth,
             include_usage: provider.include_usage,
+            reasoning_replay: provider.reasoning_replay,
         }
     }
 }
@@ -1151,6 +1155,7 @@ mod tests {
             base_url: "http://127.0.0.1:1/v1".to_string(),
             auth: AuthKind::Bearer,
             include_usage: true,
+            reasoning_replay: None,
         }
     }
 
@@ -1268,6 +1273,7 @@ mod tests {
             base_url: "http://evil.example.com/v1".into(),
             auth: AuthKind::Bearer,
             include_usage: true,
+            reasoning_replay: None,
         };
         assert!(catalog.upsert_provider(bad).is_err());
     }

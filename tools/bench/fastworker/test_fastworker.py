@@ -77,6 +77,37 @@ class Grading(unittest.TestCase):
     def test_output_flood_is_cut(self):
         self.assertEqual(lcb.grade(row(), "while True: print('x' * 65536)\n")["reason"], "output_limit")
 
+    def test_large_legal_output_passes(self):
+        n = 3 << 20  # 12 MiB with LF, more with CRLF
+        case = row(public=(("1", "abc\n" * n),), private=())
+        self.assertTrue(lcb.grade(case, f"print('abc\\n' * {n}, end='')\n", timeout=30)["passed"])
+
+    def test_output_just_over_the_limit_is_cut(self):
+        code = f"import sys\nsys.stdout.write('x' * {(64 << 20) + 1})\n"
+        self.assertEqual(lcb.grade(row(), code, timeout=30)["reason"], "output_limit")
+
+    def test_many_extra_lines_are_wrong_without_splitting(self):
+        with mock.patch.object(lcb, "_lines", side_effect=AssertionError("split")):
+            self.assertFalse(lcb.same_output("1\n" * 1000, "1"))
+
+    def test_grader_id_follows_its_environment(self):
+        current = lcb.grader()
+        with mock.patch.object(lcb, "_environment", return_value={"python": "3", "packages": {}}):
+            self.assertNotEqual(lcb.grader()["id"], current["id"])
+        self.assertEqual(fw.grade_dir("bare", "lcb-dev").parent.parent.name, f"grades-lcb-{current['id']}")
+        self.assertEqual(fw.grade_dir("bare", "ifb").parent.parent.name, "grades")
+
+    def test_grade_refuses_a_missing_or_other_package(self):
+        args = argparse.Namespace(set=["lcb"], branch=["bare"], data="dev", parallel=1)
+        for name in lcb.PACKAGES:
+            for version in (None, "0.1"):
+                have = {"python": "3", "packages": {**lcb.PACKAGES, name: version}}
+                with tempfile.TemporaryDirectory() as tmp, mock.patch.dict(os.environ, {"FW_HOME": tmp}), \
+                        mock.patch.object(lcb, "_environment", return_value=have):
+                    with self.assertRaisesRegex(SystemExit, f"needs {name} "):
+                        fw.cmd_grade(args)
+                    self.assertEqual(list(Path(tmp).iterdir()), [])
+
     def test_child_processes_are_killed(self):
         with tempfile.TemporaryDirectory() as tmp:
             marker = Path(tmp) / "alive"
@@ -199,6 +230,59 @@ class IfBench(unittest.TestCase):
         self.assertTrue(ifb.grade(src, case, "Hi there.")["passed"])
         self.assertFalse(ifb.grade(src, case, "Hi, there.")["passed"])
         self.assertFalse(ifb.grade(src, case, "")["passed"])
+
+
+class IfBenchDev(unittest.TestCase):
+    """The development set against hand-written answers, through the same grading path as the test set."""
+
+    def setUp(self):
+        home = Path(os.environ.get("FW_HOME", "D:/data/fast-worker"))
+        self.src = home / "ifbench-src"
+        folder = home / "data" / "dev" / "src" / "IFEvalG"
+        if not (self.src.is_dir() and folder.is_dir()):
+            self.skipTest("IFBench source or IFEvalG checkers not present")
+        import ifb
+        import ifb_dev
+        self.ifb, self.ifb_dev = ifb, ifb_dev
+        self.rows = ifb_dev.build(ifb.ifevalg(folder))
+
+    def test_every_prompt_can_be_passed(self):
+        from ifb_dev_answers import PASSING
+        failed = {}
+        for row in self.rows:
+            result = self.ifb.grade(self.src, row, PASSING[row["key"]])
+            if not (result["passed"] and result["strict"]):
+                failed[row["key"]] = [k for k, ok in zip(row["instruction_id_list"], result["strict_list"]) if not ok]
+        self.assertEqual(failed, {})
+
+    def test_every_type_can_fail(self):
+        from ifb_dev_answers import FAILING
+        used = {k for row in self.rows for k in row["instruction_id_list"]}
+        self.assertEqual(used, set(FAILING))
+        wrong = []
+        for kind, answer in FAILING.items():
+            row = next(r for r in self.rows if kind in r["instruction_id_list"])
+            index = row["instruction_id_list"].index(kind)
+            result = self.ifb.grade(self.src, row, answer)
+            if result["loose_list"][index] or result["strict_list"][index]:
+                wrong.append(kind)
+        self.assertEqual(wrong, [])
+
+    def test_set_is_stable_and_apart_from_the_test_set(self):
+        self.assertEqual(len(self.rows), 40)
+        self.assertEqual(self.rows, self.ifb_dev.build(self.ifb.ifevalg(Path("unused"))))
+        self.assertTrue(all(2 <= len(r["instruction_id_list"]) <= 4 for r in self.rows))
+        test = list(self.ifb.load(self.src).values())
+        self.assertFalse({r["prompt"] for r in self.rows} & {r["prompt"] for r in test})
+        self.assertLess(self.ifb_dev.overlap(self.rows, test), 0.1)
+
+    def test_checkers_run_without_network_or_pickle(self):
+        import pickle
+        import socket
+        with self.ifb.guarded():
+            self.assertRaises(RuntimeError, socket.create_connection, ("127.0.0.1", 9))
+            self.assertRaises(RuntimeError, pickle.loads, b"")
+        self.assertEqual(pickle.loads(pickle.dumps(1)), 1)
 
 
 class Upstream(BaseHTTPRequestHandler):

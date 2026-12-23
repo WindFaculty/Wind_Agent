@@ -242,6 +242,7 @@ fn custom_provider_upsert_and_remove_are_persisted() {
         base_url: "http://127.0.0.1:1234/v1".into(),
         auth: AuthKind::Bearer,
         include_usage: true,
+        reasoning_replay: None,
     };
     gateway.upsert_provider(provider).expect("upsert");
     let mut renamed = gateway
@@ -251,6 +252,7 @@ fn custom_provider_upsert_and_remove_are_persisted() {
         .expect("provider listed");
     assert_eq!(renamed.name, "First");
     renamed.name = "Second".into();
+    renamed.reasoning_replay = Some(windagent_gateway::ReasoningReplay::ReasoningContent);
     gateway.upsert_provider(renamed).expect("update");
 
     let reloaded = build_gateway(path, Arc::new(MemoryCredentials::new()));
@@ -260,6 +262,10 @@ fn custom_provider_upsert_and_remove_are_persisted() {
         .find(|provider| provider.id == provider_id)
         .expect("persisted provider");
     assert_eq!(provider.name, "Second");
+    assert_eq!(
+        provider.reasoning_replay,
+        Some(windagent_gateway::ReasoningReplay::ReasoningContent)
+    );
     assert_eq!(provider.base_url, "http://127.0.0.1:1234/v1");
 
     reloaded.remove_provider(&provider_id).expect("remove");

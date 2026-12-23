@@ -287,7 +287,14 @@ ModelEvent = Started { provider_request_id?, model_actual? }
            | Usage { input, output, reasoning?, cache_read?, cache_write? }
            | Finish { reason: stop | length | tool_calls | content_filter | other }</code></pre>
             </figure>
-            <p>Item của phiên được ánh xạ thành <code>Message</code>. Phần <code>Reasoning</code> được giữ lại khi provider yêu cầu nhận lại trong các lượt sau (thinking signature của Anthropic) và bị bỏ với provider không cần.</p>
+            <p>Item của phiên được ánh xạ thành <code>Message</code>. Phần <code>Reasoning</code> được gửi lại cho provider nhận nó và bị bỏ với provider khác:</p>
+            <ul>
+              <li>Anthropic Messages: gửi lại khi có <code>signature</code>.</li>
+              <li>Chat Completions: theo <code>reasoning_replay</code> của provider (<code>off</code>, <code>reasoning</code>, <code>reasoning_content</code>). Không khai báo thì host <code>openrouter.ai</code> dùng <code>reasoning</code>, trừ model <code>anthropic/</code>, <code>openai/</code>, <code>google/</code> (suy nghĩ của các họ này cần chữ ký mà luồng Chat không giữ); host khác là <code>off</code> vì có nơi từ chối trường lạ. Đặt được trong <code>models.user.json</code>.</li>
+              <li>Suy nghĩ có <code>signature</code> thuộc họ provider khác nên không gửi qua Chat Completions.</li>
+              <li>Tổng suy nghĩ gửi lại vượt 128 KiB thì bỏ từ cũ nhất xuống còn 64 KiB, luôn giữ khối mới nhất. Bỏ theo đợt để phần đầu request ít đổi.</li>
+            </ul>
+            <p>Không gửi lại thì model suy nghĩ ẩn phải nghĩ lại từ đầu sau mỗi lời gọi tool. Đã thử với Flint 1.1 qua OpenRouter (2026-12-23): model đọc được suy nghĩ gửi kèm lượt có tool call, nhưng không đọc được ở lượt chỉ có suy nghĩ. Vì vậy câu trả lời bị cắt khi còn đang suy nghĩ thì lời nhắc làm tiếp chép 16 KiB cuối của phần đó, trừ khi nó đang lặp vòng.</p>
             <ul class="relations">
               <li>governed-by <a data-ref="ADR-G3-004" data-relation="governed-by" href="../adr/ADR-G3-004-rust-model-gateway.html#ADR-G3-004">ADR-G3-004 · Model gateway Rust thay WindRouter</a></li>
               <li>implemented-by <a data-ref="MOD-MODEL-001" data-relation="implemented-by" href="../G1/module-charters.html#MOD-MODEL-001">MOD-MODEL-001 · Model Gateway</a></li>

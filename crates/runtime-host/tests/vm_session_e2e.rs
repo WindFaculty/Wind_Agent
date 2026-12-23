@@ -311,6 +311,7 @@ async fn open_host(
             base_url: upstream_base_url.to_string(),
             auth: AuthKind::Bearer,
             include_usage: true,
+            reasoning_replay: None,
         })
         .expect("upsert_provider");
     state

@@ -7,9 +7,9 @@ requires-tools: solution_check
 # Solution Checking
 
 1. Read the limits and the exact input/output format. Note the largest input.
-2. Write three small files: `brute` (obviously correct, slow is fine), `gen`
-   (reads an integer seed from stdin, prints one small random input, using that
-   seed) and your solution.
+2. Write your solution to its target file first. Then write two small files:
+   `brute` (obviously correct, slow is fine) and `gen` (reads an integer seed
+   from stdin, prints one small random input, using that seed).
    When the task asks for a function or class instead of a program, write a
    small driver per version: read the input (for example one JSON value per
    argument, or one operation per line for a class), call the function, print

@@ -163,6 +163,7 @@ async fn gemini_native_adapter_streams_reasoning_text_tools_and_usage_and_refres
             base_url: format!("http://{addr}"),
             auth: AuthKind::XGoogApiKey,
             include_usage: true,
+            reasoning_replay: None,
         })
         .unwrap();
 
@@ -368,6 +369,7 @@ async fn multi_protocol_provider_falls_back_on_404_405_and_persists_all_protocol
             base_url: format!("http://{addr}/v1"),
             auth: AuthKind::Bearer,
             include_usage: true,
+            reasoning_replay: None,
         })
         .unwrap();
 
@@ -649,6 +651,7 @@ async fn opencode_go_routes_each_model_directly_to_native_protocol_with_headers(
             base_url: format!("http://{addr}/inference/go"),
             auth: AuthKind::Bearer,
             include_usage: true,
+            reasoning_replay: None,
         })
         .unwrap();
 
@@ -854,6 +857,7 @@ async fn opencode_zen_infers_protocols_and_caches_runtime_fallback() {
             base_url: format!("http://{addr}/zen/v1"),
             auth: AuthKind::Bearer,
             include_usage: true,
+            reasoning_replay: None,
         })
         .unwrap();
 
@@ -1085,6 +1089,7 @@ async fn google_provider_falls_back_between_native_gemini_and_openai_compat_with
             base_url: format!("http://{addr}/v1beta/openai"),
             auth: AuthKind::XGoogApiKey,
             include_usage: true,
+            reasoning_replay: None,
         })
         .unwrap();
 
@@ -1304,6 +1309,7 @@ async fn gemini_live_websocket_adapter_handles_setup_streaming_reasoning_tools_a
             base_url: format!("http://{addr}"),
             auth: AuthKind::XGoogApiKey,
             include_usage: true,
+            reasoning_replay: None,
         })
         .unwrap();
 
@@ -1510,6 +1516,7 @@ async fn gemini_refresh_classifies_live_and_decisions_models_and_decisions_adapt
             base_url: format!("http://{addr}"),
             auth: AuthKind::XGoogApiKey,
             include_usage: true,
+            reasoning_replay: None,
         })
         .unwrap();
 
@@ -1792,6 +1799,7 @@ async fn google_429_quota_failure_learns_exact_limits_retries_minute_and_fails_f
             base_url: format!("http://{addr}"),
             auth: AuthKind::XGoogApiKey,
             include_usage: true,
+            reasoning_replay: None,
         })
         .unwrap();
     assert_eq!(gateway.refresh(&provider_id).await.unwrap(), 2);
@@ -1980,6 +1988,7 @@ async fn opaque_429_learns_rpm_limit_from_live_sliding_window_and_persists() {
             base_url: format!("http://{addr}/v1"),
             auth: AuthKind::Bearer,
             include_usage: true,
+            reasoning_replay: None,
         })
         .unwrap();
     assert_eq!(gateway.refresh(&provider_id).await.unwrap(), 1);

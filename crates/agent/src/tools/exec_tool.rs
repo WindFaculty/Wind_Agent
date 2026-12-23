@@ -216,7 +216,7 @@ impl Tool for RunCommand {
     }
 
     fn execute<'a>(&'a self, ctx: &'a ToolContext, args: Value) -> BoxFuture<'a, ToolOutcome> {
-        Box::pin(Self::execute_limited(ctx, args, None))
+        Box::pin(Self::execute_limited(ctx, args, None, None))
     }
 }
 
@@ -277,6 +277,7 @@ impl RunCommand {
         ctx: &ToolContext,
         args: Value,
         job_memory_limit_bytes: Option<u64>,
+        path_prefix: Option<&std::path::Path>,
     ) -> ToolOutcome {
         let params: RunCommandParams = match serde_json::from_value(args) {
             Ok(params) => params,
@@ -310,6 +311,14 @@ impl RunCommand {
         let command_line = params.command.clone();
         let mut spec = RunSpec::new(params.command, shell, cwd);
         spec.extra_env = ctx.session.command_env();
+        if let Some(prefix) = path_prefix {
+            let path = std::env::var_os("PATH").unwrap_or_default();
+            let dirs = std::iter::once(prefix.to_path_buf()).chain(std::env::split_paths(&path));
+            if let Ok(path) = std::env::join_paths(dirs) {
+                spec.extra_env
+                    .push(("PATH".to_string(), path.to_string_lossy().into_owned()));
+            }
+        }
         if let Some(limit) = job_memory_limit_bytes {
             spec.job_memory_limit_bytes = limit;
         }

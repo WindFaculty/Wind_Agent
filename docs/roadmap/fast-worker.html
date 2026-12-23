@@ -367,6 +367,13 @@
               <li>Model gõ lệnh theo kiểu tự nhiên thì vẫn dùng được: lệnh shell chỉ nhắc tên (như <code>which solution_check</code>) chạy như thường và kèm ghi chú rằng lệnh có sẵn; <code>--help</code> trả cách dùng và không tính lượt; đuôi chỉ cắt output (<code>2&gt;&amp;1</code>, <code>| head</code>, <code>| tail</code>, <code>| cat</code>) bị bỏ, không chạy; tệp <code>.py</code> không cần <code>--run</code>.</li>
               <li>Worker nội bộ thử lại một lời gọi model bị mất kết nối hoặc 5xx tối đa ba lần (<code>set_stream_retry_attempts</code>), kể cả khi luồng đã chạy lâu; hết quota thì dừng ngay. Trước đó một lần đứt kết nối làm hỏng cả dispatch. Phiên tương tác giữ nguyên: lỗi hiện ngay để người dùng quyết định.</li>
             </ul>
+            <h3>Bản nháp trước, bớt lượt dò (FW9)</h3>
+            <ul>
+              <li>Preamble loại <code>code</code>: đọc đề và tệp cần thiết, có một cách làm thì ghi ngay bản đầy đủ vào tệp đích rồi mới kiểm, đo, cải tiến; thêm thư mục chạy lệnh, phiên bản Python và việc <code>solution_check</code> có sẵn.</li>
+              <li>Host nhắc tối đa hai lần, ở khoảng 1/3 và 2/3 thời gian, trần lượt gọi hoặc trần bước, khi chưa có tệp nào ngoài <code>.windagent</code> được ghi (tool sửa tệp, hoặc tệp không bị ignore có mtime mới). Lời nhắc nêu số phút và lượt còn lại. Không nhắc trong Plan/Spec mode hoặc khi đề ghi rõ chỉ đọc, chỉ báo cáo. Giới hạn: đề chỉ đọc nhưng không dùng cụm từ nhận ra được vẫn bị nhắc.</li>
+              <li><code>test-first-bugfix</code> chỉ gợi ý khi sửa lỗi hoặc đổi hành vi có sẵn, không cho việc viết mới.</li>
+              <li>Lệnh shell nhắc tên <code>solution_check</code> chạy với một stub tạm đứng đầu <code>PATH</code>: <code>which</code>, <code>command -v</code>, <code>type</code> thấy lệnh; gọi trong lệnh ghép thì stub trả một câu nêu cách gọi đúng (mã thoát 2). Stub không chạy lời giải và bị xóa sau lệnh. Không đổi chính sách phê duyệt.</li>
+            </ul>
           </section>
           <section id="do">
             <h2>6. Cách đo và điều kiện đạt</h2>

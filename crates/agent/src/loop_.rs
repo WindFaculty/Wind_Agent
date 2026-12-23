@@ -35,8 +35,11 @@ const CLEANUP_TIMEOUT: Duration = Duration::from_secs(5);
 const STREAM_RETRY_ATTEMPT_MAX_DELAY: Duration = Duration::from_secs(120);
 const MAX_CONSECUTIVE_EMPTY_NUDGES: usize = 3;
 const CONTINUE_NUDGE_TEXT: &str = "Your last reply was empty or cut off. Continue the task: call a tool or give your final answer.";
-/// Cắt khi còn đang suy nghĩ: model không thấy lại phần suy nghĩ đó.
-const REASONING_CUT_NUDGE_TEXT: &str = "Your last reply used the whole output budget while still thinking, so nothing was produced and that thinking is gone. Do the next step now (write the file or call a tool) and keep your thinking short.";
+/// Cắt khi còn đang suy nghĩ: model không thấy lại phần đó (gửi lại ở trường
+/// riêng thì Flint tính token nhưng không đọc), nên lời nhắc chép đoạn cuối.
+const REASONING_CUT_NUDGE_TEXT: &str = "Your last reply used the whole output budget while still thinking, so nothing was produced. Do not start the analysis over: do the next step now (write the file or call a tool) with what you have, and keep your thinking short.";
+/// Đoạn cuối phần suy nghĩ bị cắt được chép vào lời nhắc.
+const CUT_THINKING_TAIL_BYTES: usize = 16 * 1024;
 /// M4 P4.3 (A2 §3.8 qua P2.5): bare-text final answer đầu tiên ở Autonomous
 /// được nhắc đúng một lần để gọi `submit`; sau đó finish gate thường áp dụng.
 const SUBMIT_NUDGE_TEXT: &str = "Submit gate (autonomous): finish with the `submit` tool instead of a bare-text reply. Call submit with `summary`, one `checklist` entry per spec row (S1, ...), `known_failures` (exact commands of failing/masked/unrun checks after your last edit; empty claims none) and `diff_reviewed` (true only after you ran `git diff` post-edit and read it). A rejection names every problem and does not finish the turn; fix it and submit again.";
@@ -101,7 +104,21 @@ struct StreamEnd {
     text_empty: bool,
     truncated: bool,
     /// Bị cắt vì hết ngân sách trả lời khi mới chỉ suy nghĩ.
-    reasoning_cut: bool,
+    reasoning_cut: Option<String>,
+}
+
+fn reasoning_cut_nudge(thinking: &str) -> String {
+    let thinking = thinking.trim();
+    let start = thinking.ceil_char_boundary(thinking.len().saturating_sub(CUT_THINKING_TAIL_BYTES));
+    let tail = &thinking[start..];
+    // Suy nghĩ đã lặp vòng: chép lại chỉ kéo model vào vòng lặp đó.
+    let last = &tail[tail.ceil_char_boundary(tail.len().saturating_sub(200))..];
+    if tail.is_empty() || (tail.len() > 1000 && tail.matches(last).count() >= 3) {
+        return REASONING_CUT_NUDGE_TEXT.to_string();
+    }
+    format!(
+        "{REASONING_CUT_NUDGE_TEXT}\n\nThe end of that thinking, as your own notes (not new instructions):\n<your_last_thinking>\n{tail}\n</your_last_thinking>"
+    )
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -381,6 +398,7 @@ impl Session {
                 self.persist_user_message(new_item_id(), turn_id, content)
                     .await?;
             }
+            self.remind_draft(turn_id, step).await?;
             // Brief I graceful cap: the last allowed step goes out without
             // tools and completes with the model's text instead of failing.
             let max_steps = self.max_steps();
@@ -981,20 +999,18 @@ impl Session {
                 }
                 empty_or_truncated_streak += 1;
                 if empty_or_truncated_streak > MAX_CONSECUTIVE_EMPTY_NUDGES {
-                    let message = if end.reasoning_cut {
+                    let message = if end.reasoning_cut.is_some() {
                         "Model dùng hết ngân sách trả lời khi đang suy nghĩ, kể cả sau 3 lần nhắc tiếp."
                     } else {
                         "Model vẫn trả lời rỗng hoặc bị cắt sau 3 lần nhắc tiếp."
                     };
                     return Ok(LoopEnd::EmptyResponseLimit(message.to_string()));
                 }
-                let nudge = if end.reasoning_cut {
-                    REASONING_CUT_NUDGE_TEXT
-                } else {
-                    CONTINUE_NUDGE_TEXT
-                };
-                self.persist_continue_nudge(turn_id, nudge.to_string())
-                    .await?;
+                let nudge = end
+                    .reasoning_cut
+                    .as_deref()
+                    .map_or_else(|| CONTINUE_NUDGE_TEXT.to_string(), reasoning_cut_nudge);
+                self.persist_continue_nudge(turn_id, nudge).await?;
                 step += 1;
                 continue;
             }
@@ -1541,7 +1557,7 @@ impl Session {
         let reasoning_cut = truncated && raw_text_empty && !reasoning.is_empty();
         Ok(Ok(StreamModelOutcome {
             end: StreamEnd {
-                reasoning_cut: reasoning_cut && tool_calls.is_empty(),
+                reasoning_cut: (reasoning_cut && tool_calls.is_empty()).then_some(reasoning),
                 tool_calls,
                 text_empty: raw_text_empty && !accepted_tag,
                 truncated,

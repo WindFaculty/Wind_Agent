@@ -1052,6 +1052,56 @@ async fn length_truncated_response_without_tool_calls_is_nudged_then_completes()
     assert!(second.contains("empty or cut off"), "{second}");
 }
 
+/// The provider bills thinking sent back for a cut reply but the model does not
+/// read it there, so the nudge carries its end.
+#[tokio::test]
+async fn a_reply_cut_while_thinking_hands_the_end_of_the_thinking_back() {
+    let cut = |text: String| {
+        vec![
+            ok(ModelEvent::ReasoningDelta {
+                text,
+                signature: None,
+            }),
+            ok(ModelEvent::Finish {
+                reason: FinishReason::Length,
+            }),
+        ]
+    };
+    let long: String = (0..6000).map(|step| format!("bước {step}; ")).collect();
+    let looping = "so the answer must be checked again, wait. ".repeat(500);
+    for (thinking, expected) in [
+        (
+            "the rule is n mod 7".to_string(),
+            Some("the rule is n mod 7"),
+        ),
+        (long, Some("bước 5999;")),
+        (looping, None),
+    ] {
+        let fixture = fixture(&[("a.txt", "a\n")]);
+        let (session, _sink) = new_session(&fixture, "mock-1").await;
+        let gateway = ScriptedGateway::new();
+        gateway.push(cut(thinking));
+        gateway.push(text_reply("done"));
+        let turn = session
+            .prompt(prompt_text(&session), None)
+            .await
+            .expect("prompt");
+        let outcome = session
+            .run_turn(&turn, Arc::new(gateway.clone()))
+            .await
+            .expect("run turn");
+        assert_eq!(outcome.state, TurnState::Completed);
+        let nudge = request_text(&gateway.requests()[1]);
+        assert!(nudge.contains("while still thinking"), "{nudge}");
+        assert_eq!(nudge.contains("<your_last_thinking>"), expected.is_some());
+        if let Some(expected) = expected {
+            assert!(nudge.contains(expected));
+        }
+        assert!(!nudge.contains("bước 5; "), "only the end is copied");
+        assert!(nudge.len() < 40 * 1024, "{}", nudge.len());
+    }
+}
+
 #[tokio::test]
 async fn four_consecutive_empty_responses_end_after_three_nudges() {
     let fixture = fixture(&[("a.txt", "a\n")]);

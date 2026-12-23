@@ -12,7 +12,8 @@ import subprocess
 import threading
 
 MEMORY_LIMIT = 1 << 30
-OUTPUT_LIMIT = 10 * 1024 * 1024
+# The largest legal answer seen (lcb-dev abc382_d) is 11 MB with Windows line ends.
+OUTPUT_LIMIT = 64 * 1024 * 1024
 MAX_PROCESSES = 32
 
 CREATE_SUSPENDED = 0x00000004

@@ -326,6 +326,7 @@ async fn providers_upsert(ctx: Arc<HostContext>, params: Value) -> HandlerResult
             base_url: params.base_url,
             auth: params.auth,
             include_usage: true,
+            reasoning_replay: None,
         })
         .map_err(catalog_error)?;
     if let Some(notifier) = state.notifier() {
