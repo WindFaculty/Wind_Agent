@@ -91,6 +91,7 @@ windagent-runtime-host = [
   "windagent-notification",
   "windagent-platform",
   "windagent-policy",
+  "windagent-preview",
   "windagent-protocol",
   "windagent-rpc",
   "windagent-store",

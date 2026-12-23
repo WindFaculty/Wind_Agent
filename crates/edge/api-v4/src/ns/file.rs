@@ -16,7 +16,7 @@ crate::methods! {
     command "file.write" FileWrite(FileWriteParams) -> FileWriteResult, v3 ["fs/write"];
     /// Searches the workspace for text, line by line.
     query "file.search" FileSearch(FileSearchParams) -> FileSearchResult, v3 ["fs/search"];
-    /// Finds files by name or path, matches in the file name first.
+    /// Finds files by name or path, matches in the file name first; leaves out files that are hidden or ignored by `.gitignore`.
     query "file.find" FileFind(FileFindParams) -> FileFindResult, v3 [];
     /// Opens a read-only loopback address that serves an HTML file with its CSS and images for an iframe.
     command "file.preview.open" FilePreviewOpen(FilePreviewOpenParams) -> FilePreviewOpenResult, v3 [];
@@ -142,7 +142,7 @@ pub struct FileSearchMatch {
 #[dto]
 pub struct FileSearchResult {
     pub items: Vec<FileSearchMatch>,
-    /// `true` when the file has more matches than returned.
+    /// `true` when the workspace has more matches than returned.
     pub truncated: bool,
 }
 
