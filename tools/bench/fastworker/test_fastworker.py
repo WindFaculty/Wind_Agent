@@ -77,6 +77,37 @@ class Grading(unittest.TestCase):
     def test_output_flood_is_cut(self):
         self.assertEqual(lcb.grade(row(), "while True: print('x' * 65536)\n")["reason"], "output_limit")
 
+    def test_large_legal_output_passes(self):
+        n = 3 << 20  # 12 MiB with LF, more with CRLF
+        case = row(public=(("1", "abc\n" * n),), private=())
+        self.assertTrue(lcb.grade(case, f"print('abc\\n' * {n}, end='')\n", timeout=30)["passed"])
+
+    def test_output_just_over_the_limit_is_cut(self):
+        code = f"import sys\nsys.stdout.write('x' * {(64 << 20) + 1})\n"
+        self.assertEqual(lcb.grade(row(), code, timeout=30)["reason"], "output_limit")
+
+    def test_many_extra_lines_are_wrong_without_splitting(self):
+        with mock.patch.object(lcb, "_lines", side_effect=AssertionError("split")):
+            self.assertFalse(lcb.same_output("1\n" * 1000, "1"))
+
+    def test_grader_id_follows_its_environment(self):
+        current = lcb.grader()
+        with mock.patch.object(lcb, "_environment", return_value={"python": "3", "packages": {}}):
+            self.assertNotEqual(lcb.grader()["id"], current["id"])
+        self.assertEqual(fw.grade_dir("bare", "lcb-dev").parent.parent.name, f"grades-lcb-{current['id']}")
+        self.assertEqual(fw.grade_dir("bare", "ifb").parent.parent.name, "grades")
+
+    def test_grade_refuses_a_missing_or_other_package(self):
+        args = argparse.Namespace(set=["lcb"], branch=["bare"], data="dev", parallel=1)
+        for name in lcb.PACKAGES:
+            for version in (None, "0.1"):
+                have = {"python": "3", "packages": {**lcb.PACKAGES, name: version}}
+                with tempfile.TemporaryDirectory() as tmp, mock.patch.dict(os.environ, {"FW_HOME": tmp}), \
+                        mock.patch.object(lcb, "_environment", return_value=have):
+                    with self.assertRaisesRegex(SystemExit, f"needs {name} "):
+                        fw.cmd_grade(args)
+                    self.assertEqual(list(Path(tmp).iterdir()), [])
+
     def test_child_processes_are_killed(self):
         with tempfile.TemporaryDirectory() as tmp:
             marker = Path(tmp) / "alive"

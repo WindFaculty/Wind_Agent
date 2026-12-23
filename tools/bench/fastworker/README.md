@@ -8,10 +8,15 @@ Plan: `docs/roadmap/fast-worker.html`. The bare arm is one call per problem, no 
 - `data/lcb_test6.jsonl` (175 problems), `ifbench-src/` (AllenAI IFBench checkout).
 - `runs/<branch>/<set>/<id>.json`: one result per problem, written atomically. `status: "infra"`
   (429, 5xx, daily quota, lost connection) is not a model failure and is run again.
-- `grades/<branch>/<set>/<id>.json`: grading output. Delete a branch's grade files to re-grade.
+- `grades/<branch>/<set>/<id>.json`: IFBench grading output. Delete a branch's grade files to re-grade.
+- `grades-lcb-<grader id>/<branch>/<set>/<id>.json`: LiveCodeBench grading output. The id covers
+  `lcb.py`, `sandbox.py`, `child.py`, the grading python and those packages, so a changed grader starts a
+  new directory (`grader.json` in it says which) and older grades are left alone.
 - `venv/` holds the IFBench dependencies; run the tool with that interpreter. `FW_PYTHON`
-  overrides the interpreter that executes LiveCodeBench solutions (standard library only by
-  default; failures on third-party imports show up as `missing_module`).
+  overrides the interpreter that executes LiveCodeBench solutions. It needs the packages of the
+  worker's python (`numpy==2.5.4 networkx==3.7` in the venv, `lcb.PACKAGES`); other third-party
+  imports fail as `missing_module`.
+  A solution may print up to 64 MiB.
 
 ## Commands
 

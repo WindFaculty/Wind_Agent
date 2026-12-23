@@ -6,7 +6,7 @@ Usage (venv with the IFBench dependencies):
   python -I fw.py report [--branch bare [windagent]]
   python -I fw.py quota
 
-FW_HOME (default D:/data/fast-worker) holds data/, ifbench-src/, runs/ and grades/.
+FW_HOME (default D:/data/fast-worker) holds data/, ifbench-src/, runs/, grades/ (IFBench) and grades-lcb-<grader id>/.
 The OpenRouter key is read from Windows Credential Manager and is never printed or stored.
 """
 from __future__ import annotations
@@ -280,11 +280,17 @@ def cmd_run(a) -> int:
     return 0 if not any(missing.values()) else 2
 
 
+def grade_dir(branch: str, name: str) -> Path:
+    """LiveCodeBench grades live under the grader's id; older ones stay where they were written."""
+    root = f"grades-lcb-{lcb.grader()['id']}" if name.startswith("lcb") else "grades"
+    return home() / root / branch / name
+
+
 def grade_one(branch: str, name: str, pid: str, row: dict) -> dict | None:
     run = read_json(home() / "runs" / branch / name / f"{pid}.json")
     if not run or run.get("status") != "done":
         return None
-    target = home() / "grades" / branch / name / f"{pid}.json"
+    target = grade_dir(branch, name) / f"{pid}.json"
     if old := read_json(target):
         return old
     if name.startswith("lcb"):
@@ -298,6 +304,15 @@ def grade_one(branch: str, name: str, pid: str, row: dict) -> dict | None:
 
 
 def cmd_grade(a) -> int:
+    if "lcb" in a.set:
+        info = lcb.grader()
+        wrong = [f"{name} {version} (it has {info['packages'].get(name)})" for name, version in lcb.PACKAGES.items()
+                 if info["packages"].get(name) != version]
+        if wrong:
+            raise SystemExit("the grading interpreter needs " + ", ".join(wrong))
+        write_json(home() / f"grades-lcb-{info['id']}" / "grader.json", info)
+        packages = ", ".join(f"{name} {version}" for name, version in info["packages"].items())
+        print(f"LiveCodeBench grader {info['id']}: python {info['python']}, {packages}", flush=True)
     for branch in a.branch:
         for name in set_names(a):
             rows = load_set(name)
@@ -325,7 +340,7 @@ def collect(branch: str, name: str, ids) -> dict:
     out = {}
     for pid in ids:
         run = read_json(home() / "runs" / branch / name / f"{pid}.json")
-        grade = read_json(home() / "grades" / branch / name / f"{pid}.json")
+        grade = read_json(grade_dir(branch, name) / f"{pid}.json")
         if run and run.get("status") == "done" and grade:
             out[pid] = (run, grade)
     return out
