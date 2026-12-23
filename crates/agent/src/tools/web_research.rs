@@ -44,7 +44,9 @@ const HOST_INTERVAL: Duration = Duration::from_secs(2);
 const MAX_CONCURRENT: usize = 2;
 
 static SLOTS: Semaphore = Semaphore::const_new(MAX_CONCURRENT);
-static HOST_SLOTS: LazyLock<Mutex<HashMap<String, Instant>>> = LazyLock::new(Mutex::default);
+/// Per-host pacing gate: the instant the last load on that host went out.
+type HostGate = Arc<tokio::sync::Mutex<Option<Instant>>>;
+static HOST_SLOTS: LazyLock<Mutex<HashMap<String, HostGate>>> = LazyLock::new(Mutex::default);
 
 #[derive(Debug, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
@@ -545,7 +547,10 @@ fn on_site(url: &str, site: &str) -> bool {
         .is_some_and(|host| host == site || host.ends_with(&format!(".{site}")))
 }
 
-/// Reserves the next load slot of the URL's host and waits for it.
+/// Waits for the next load slot of the URL's host. Loads on one host take
+/// turns; the next slot is counted from the moment the previous waiter really
+/// woke up, so a late wake-up never shrinks the gap. Redirects and frames of a
+/// page are part of its load and do not wait.
 async fn pace(url: &str) {
     let Some(host) = url::Url::parse(url)
         .ok()
@@ -553,17 +558,29 @@ async fn pace(url: &str) {
     else {
         return;
     };
-    let slot = {
-        let mut slots = HOST_SLOTS.lock().unwrap_or_else(PoisonError::into_inner);
+    let gate = {
+        let mut gates = HOST_SLOTS.lock().unwrap_or_else(PoisonError::into_inner);
         let now = Instant::now();
-        slots.retain(|_, last| *last + HOST_INTERVAL > now);
-        let slot = slots
-            .get(&host)
-            .map_or(now, |last| (*last + HOST_INTERVAL).max(now));
-        slots.insert(host, slot);
-        slot
+        gates.retain(|_, gate| {
+            Arc::strong_count(gate) > 1
+                || gate.try_lock().ok().is_some_and(|last| {
+                    last.as_ref().is_none_or(|last| *last + HOST_INTERVAL > now)
+                })
+        });
+        Arc::clone(
+            gates
+                .entry(host)
+                .or_insert_with(|| Arc::new(tokio::sync::Mutex::new(None))),
+        )
     };
-    tokio::time::sleep_until(slot).await;
+    let mut last = gate.lock().await;
+    if let Some(last) = *last {
+        let earliest = last + HOST_INTERVAL;
+        if earliest > Instant::now() {
+            tokio::time::sleep_until(earliest).await;
+        }
+    }
+    *last = Some(Instant::now());
 }
 
 fn query_terms(query: &str) -> Vec<String> {

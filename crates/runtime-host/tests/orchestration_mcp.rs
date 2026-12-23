@@ -482,11 +482,13 @@ fn f12_1_mcp_bridge_note_ask_done_and_unknown_tools() {
         .as_str()
         .expect("dispatch id")
         .to_string();
+    // The second request arrives only after the write_file tool finished, so
+    // `a.txt` exists in the worktree before the MCP child is told to finish.
     assert!(
         wait_until(Duration::from_secs(30), || {
-            !mock_worker.requests().is_empty()
+            mock_worker.requests().len() >= 2
         }),
-        "worker never called the model"
+        "worker never called the model again after write_file"
     );
 
     let (endpoint, token) = debug_token(&mut host, &dispatch_id);

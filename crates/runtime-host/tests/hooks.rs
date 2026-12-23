@@ -616,14 +616,16 @@ Start-Sleep -Seconds 60
             "matcher": "read_file",
             "type": "command",
             "command": "powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File sleeper.ps1",
-            "timeout_secs": 3,
+            // Enough time for PowerShell to start on a slow CI runner; the
+            // script writes pids.txt right away and then sleeps until killed.
+            "timeout_secs": 30,
             "on_failure": "ignore"
         }]),
     );
 
     let pid_file = workspace.path().join("pids.txt");
     let observer = std::thread::spawn(move || {
-        let deadline = Instant::now() + Duration::from_secs(10);
+        let deadline = Instant::now() + Duration::from_secs(30);
         let mut observed = Vec::new();
         while Instant::now() < deadline {
             if let Ok(text) = fs::read_to_string(&pid_file) {
@@ -660,7 +662,7 @@ Start-Sleep -Seconds 60
 
     let session_id = new_session(&mut host, &ws_id, None);
     host.prompt(&session_id, "Kích hoạt hook timeout");
-    let done = host.wait_for_turn_completed(&session_id, Duration::from_secs(30));
+    let done = host.wait_for_turn_completed(&session_id, Duration::from_secs(60));
     assert_eq!(done["params"]["update"]["state"], "completed");
 
     let ran = hook_ran_events(&host, &session_id);
@@ -1156,13 +1158,14 @@ if ($n -eq 1) { Write-Output '{"continue":false,"stopReason":"stop after first"}
             "matcher": "write_file",
             "type": "command",
             "command": "powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File stop_after_first.ps1",
-            "timeout_secs": 15
+            // Enough time for PowerShell to start on a slow CI runner.
+            "timeout_secs": 45
         }]),
     );
 
     let session_id = new_session(&mut host, &ws_id, None);
     host.prompt(&session_id, "Ghi hai tệp");
-    let done = host.wait_for_turn_completed(&session_id, Duration::from_secs(30));
+    let done = host.wait_for_turn_completed(&session_id, Duration::from_secs(120));
     assert_eq!(done["params"]["update"]["state"], "completed", "{done}");
 
     let calls =

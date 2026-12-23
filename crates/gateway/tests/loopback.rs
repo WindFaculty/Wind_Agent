@@ -1593,6 +1593,46 @@ async fn loopback_guest_lease_over_budget_never_charges_paid_model() {
 // ---------------------------------------------------------------------------
 
 #[tokio::test]
+async fn translation_streams_each_client_protocol_to_a_fast_upstream() {
+    let harness = build_harness_with_policy(
+        false,
+        Vec::new(),
+        GatewayPolicy {
+            adaptive_pacing: false,
+            ..GatewayPolicy::default()
+        },
+    )
+    .await;
+    let lease = harness
+        .loopback
+        .acquire(run_for(
+            "s-translate",
+            "t-translate",
+            model_ref("up-chat-fast", "fast-model"),
+        ))
+        .await
+        .expect("lease");
+    let http = reqwest::Client::new();
+
+    for client_proto in ["chat", "responses", "messages"] {
+        let (path, payload) = client_payload(client_proto, true);
+        let resp = http
+            .post(format!("{}{path}", lease.base_url()))
+            .bearer_auth(lease.token())
+            .json(&payload)
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(resp.status(), StatusCode::OK, "{client_proto}");
+        let body = String::from_utf8_lossy(&resp.bytes().await.unwrap()).into_owned();
+        assert!(body.contains("ok"), "{client_proto}: {body}");
+    }
+
+    lease.release().await;
+}
+
+#[tokio::test]
+#[ignore = "measurement: p95 translation overhead; run with --ignored on an idle machine"]
 async fn translation_overhead_p50_p95_within_budget() {
     // Đo overhead dịch giao thức (NFR-M2-001), không đo pacing có chủ đích
     // 50 ms/lần gọi của policy mặc định P1.

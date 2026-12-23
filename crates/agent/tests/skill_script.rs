@@ -116,6 +116,7 @@ async fn skill_script_runs_in_the_workspace_and_stays_there() {
 /// Sửa docx và dựng video thật qua tool: sandbox mặc định phải cho Python,
 /// tệp tạm và ffmpeg ghi được trong workspace.
 #[tokio::test]
+#[ignore = "cần ffmpeg trên PATH"]
 async fn edit_and_render_write_their_outputs() {
     let fixture = fixture(&[("README.md", "demo\n")]);
     let root = fixture.workspace.root().to_path_buf();
