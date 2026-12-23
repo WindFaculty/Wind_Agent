@@ -18,7 +18,7 @@ use windagent_protocol::v3::{
 };
 use windagent_rpc::Router;
 
-use super::{Bridge, Result, convert, error, session, turn};
+use super::{Bridge, Result, convert, error, notification, session, turn};
 use crate::rpc::HostEvent;
 
 /// Answered approvals that stay in the list. They are not kept over a restart.
@@ -126,6 +126,7 @@ struct Entries<'a>(MutexGuard<'a, HashMap<String, Entry>>);
 impl Entries<'_> {
     fn add(&mut self, bridge: &Bridge, entry: Entry) {
         let event = ApprovalEvent::Requested(entry.approval.clone());
+        notification::approval_requested(bridge, &entry.approval);
         self.0.insert(entry.approval.approval_id.0.clone(), entry);
         bridge.hub.publish::<ApprovalTopic>(None, &event);
     }
@@ -146,6 +147,7 @@ impl Entries<'_> {
             bridge
                 .hub
                 .publish::<ApprovalTopic>(None, &ApprovalEvent::Resolved(entry.approval.clone()));
+            notification::approval_resolved(bridge, id);
         }
         self.forget_old();
     }
@@ -213,7 +215,7 @@ async fn ask(bridge: &Bridge, session_id: &str, update: &SessionUpdate) {
 }
 
 /// Takes over the questions of background work that came or went.
-async fn refresh(bridge: &Bridge) -> Result<()> {
+pub async fn refresh(bridge: &Bridge) -> Result<()> {
     let _background = bridge.approvals.background.lock().await;
     let waiting: v3::ApprovalsListResult = bridge
         .v3(
@@ -239,6 +241,10 @@ async fn refresh(bridge: &Bridge) -> Result<()> {
             entries.add(bridge, background(bridge, id, entry));
         }
     }
+    notification::keep_approvals(bridge, |id| {
+        let entry = entries.0.get(id);
+        entry.is_some_and(|entry| entry.approval.state == ApprovalState::Pending)
+    });
     Ok(())
 }
 

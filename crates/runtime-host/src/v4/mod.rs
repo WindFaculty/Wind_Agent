@@ -14,6 +14,7 @@ mod convert;
 pub mod dev;
 mod error;
 mod history;
+mod notification;
 mod session;
 mod system;
 mod turn;
@@ -44,6 +45,7 @@ pub struct Bridge {
     jobs: Arc<Jobs>,
     sessions: session::Sessions,
     approvals: approval::Approvals,
+    notifications: notification::Notifications,
     /// Ends the connections of this host.
     stop: CancellationToken,
 }
@@ -88,6 +90,7 @@ impl Host {
     /// or v4.
     pub fn start(runtime: Arc<HostRuntime>) -> io::Result<Self> {
         let state = runtime.v3_state()?;
+        let notifications = notification::Notifications::open(state.profile_root.root())?;
         let (feed, events) = mpsc::unbounded_channel();
         let v3 = HostContext::detached(runtime, Arc::clone(&state), feed.clone());
         v3.install_host_shutdown_hook();
@@ -101,6 +104,7 @@ impl Host {
             jobs: Jobs::new(Arc::clone(&hub)),
             sessions: session::Sessions::default(),
             approvals: approval::Approvals::default(),
+            notifications,
             stop: CancellationToken::new(),
         });
         tokio::spawn(project(Arc::clone(&bridge), events));
@@ -112,6 +116,7 @@ impl Host {
         session::register(&mut router);
         turn::register(&mut router);
         approval::register(&mut router);
+        notification::register(&mut router);
         let describe = Arc::clone(&bridge);
         let server = Server::new(Arc::clone(&bridge), router, hub, move || HostDescription {
             build_id: system::build_id(),
@@ -163,6 +168,7 @@ async fn project(bridge: Arc<Bridge>, mut events: mpsc::UnboundedReceiver<HostEv
             Some(event) => {
                 session::project(&bridge, &event).await;
                 approval::project(&bridge, &event).await;
+                notification::project(&bridge, &event).await;
                 system::project(&bridge, &event);
             }
         }
