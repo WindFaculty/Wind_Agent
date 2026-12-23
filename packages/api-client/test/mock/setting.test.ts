@@ -5,7 +5,7 @@ import { RpcFailure, connect } from "./harness";
 describe("settings", () => {
   test("setting.get returns every section with its revision", async () => {
     const host = await connect();
-    const setting = host.send("setting.get", {});
+    const setting = host.send("setting.get", {}).setting;
     expect(setting.revision).toBe(1);
     expect(setting.agent.permission).toBe("ask_risky");
     expect(setting.agent.max_steps).toBe(200);
@@ -36,7 +36,7 @@ describe("settings", () => {
 
   test("setting.update replaces only the patched sections and bumps the revision", async () => {
     const host = await connect();
-    const before = host.send("setting.get", {});
+    const before = host.send("setting.get", {}).setting;
     const updated = host.send("setting.update", {
       expected_revision: before.revision,
       voice: { voice: "Aoede", read_aloud: true },
@@ -52,14 +52,14 @@ describe("settings", () => {
     expect(updated.vm).toEqual(before.vm);
     expect(updated.routing).toEqual(before.routing);
 
-    const reread = host.send("setting.get", {});
+    const reread = host.send("setting.get", {}).setting;
     expect(reread).toEqual(updated);
     expect(reread.revision).toBe(2);
   });
 
   test("a stale revision is refused with conflict and the current revision", async () => {
     const host = await connect();
-    const before = host.send("setting.get", {});
+    const before = host.send("setting.get", {}).setting;
     host.send("setting.update", { expected_revision: before.revision, voice: { voice: "Puck", read_aloud: false } });
     try {
       host.send("setting.update", {
@@ -72,14 +72,14 @@ describe("settings", () => {
       expect((error as RpcFailure).data.code).toBe("conflict");
       expect((error as RpcFailure).data.details?.current_revision).toBe(2);
     }
-    expect(host.send("setting.get", {}).voice.voice).toBe("Puck");
+    expect(host.send("setting.get", {}).setting.voice.voice).toBe("Puck");
   });
 
   test("a patch without expected_revision saves and bad values are refused", async () => {
     const host = await connect();
     const saved = host.send("setting.update", {});
     expect(saved.revision).toBe(2);
-    const before = host.send("setting.get", {});
+    const before = host.send("setting.get", {}).setting;
     try {
       host.send("setting.update", { voice: { voice: "  ", read_aloud: true } });
       throw new Error("expected invalid_params");
@@ -95,6 +95,20 @@ describe("settings", () => {
     } catch (error) {
       expect((error as RpcFailure).data.code).toBe("invalid_params");
     }
-    expect(host.send("setting.get", {}).revision).toBe(2);
+    expect(host.send("setting.get", {}).setting.revision).toBe(2);
+  });
+
+  test("setting.get carries a watermark and update publishes the full setting", async () => {
+    const host = await connect();
+    const before = host.send("setting.get", {});
+    host.send("event.subscribe", { topics: [{ topic: "setting", since: before.watermark }] });
+    const updated = host.send("setting.update", { voice: { voice: "Puck", read_aloud: true } });
+    const event = host.events.find(
+      (entry) => entry.topic === "setting" && entry.type === "setting.updated",
+    );
+    expect(event?.data).toEqual(updated);
+    const after = host.send("setting.get", {});
+    expect(after.setting).toEqual(updated);
+    expect(after.watermark.seq).toBeGreaterThan(before.watermark.seq);
   });
 });

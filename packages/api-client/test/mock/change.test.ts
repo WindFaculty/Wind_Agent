@@ -17,6 +17,29 @@ function readBlob(host: Awaited<ReturnType<typeof connect>>, blobId: string): st
 }
 
 describe("changes", () => {
+  test("a diff holds only the lines that changed, also between repeated lines", async () => {
+    const host = await connect();
+    const path = "src/lap-lai.ts";
+    const lines = ["{", "  a();", "}", "", "{", "  a();", "}", "", "{", "  a();", "}", ""];
+    const { version } = host.send("file.write", {
+      workspace_id: WS,
+      path,
+      content: lines.join("\n"),
+      expected_version: { sha256: "", size: 0, mtime_ms: 0 },
+    });
+    const { change_id } = host.send("file.write", {
+      workspace_id: WS,
+      path,
+      content: [...lines.slice(0, 5), "  b();", ...lines.slice(6)].join("\n"),
+      expected_version: version,
+    });
+    const diff = readBlob(host, host.send("change.diff.get", { change_id, path }).diff);
+    const changed = diff.split("\n").filter((line) => /^[+-](?![+-])/.test(line));
+    expect(changed).toEqual(["-  a();", "+  b();"]);
+    const summary = host.send("change.list", { workspace_id: WS }).items[0];
+    expect(summary).toMatchObject({ change_id, added_lines: 1, removed_lines: 1 });
+  });
+
   test("change sets list with summaries and read back with a unified diff", async () => {
     const host = await connect();
     const list = host.send("change.list", { workspace_id: WS });

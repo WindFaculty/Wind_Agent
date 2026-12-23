@@ -1,0 +1,194 @@
+//! API v4 on top of the host as it is now.
+//!
+//! A handler translates its parameters to v3, runs the v3 handler and
+//! translates the result. Every v3 notification passes through one feed; the
+//! [`project`] loop turns it into v4 events. When a domain moves to its own
+//! crate, its handlers here call the domain instead and the contract stays.
+//!
+//! One namespace is one module with `register` and, when it has events of its
+//! own, `project`.
+
+mod approval;
+mod change;
+mod convert;
+#[cfg(debug_assertions)]
+pub mod dev;
+mod error;
+mod file;
+mod history;
+mod notes;
+mod notification;
+mod session;
+mod system;
+mod turn;
+mod workspace;
+
+use std::io;
+use std::sync::Arc;
+
+use serde::{Serialize, de::DeserializeOwned};
+use tokio::io::{AsyncRead, AsyncWrite};
+use tokio::sync::{Notify, mpsc};
+use tokio_util::sync::CancellationToken;
+use windagent_api_v4::error::{ApiError, ErrorCode};
+use windagent_rpc::{EventHub, HostDescription, Jobs, Router, Server};
+
+use crate::host::HostRuntime;
+use crate::rpc::{self, HostContext, HostEvent, handlers};
+use crate::state::HostState;
+
+type Result<T> = std::result::Result<T, ApiError>;
+
+/// What every v4 handler works with.
+pub struct Bridge {
+    state: Arc<HostState>,
+    v3: Arc<HostContext>,
+    v3_handlers: rpc::Router,
+    feed: mpsc::UnboundedSender<HostEvent>,
+    hub: Arc<EventHub>,
+    jobs: Arc<Jobs>,
+    sessions: session::Sessions,
+    approvals: approval::Approvals,
+    notifications: notification::Notifications,
+    notes: notes::Notes,
+    previews: file::Previews,
+    workspaces: workspace::Workspaces,
+    /// Ends the connections of this host.
+    stop: CancellationToken,
+}
+
+impl Bridge {
+    /// Calls a v3 method.
+    async fn v3<P: Serialize, R: DeserializeOwned>(&self, method: &str, params: &P) -> Result<R> {
+        let params = serde_json::to_value(params).map_err(error::internal)?;
+        let reply = self
+            .v3_handlers
+            .call(Arc::clone(&self.v3), method, params)
+            .ok_or_else(|| ApiError::new(ErrorCode::Unsupported, "Host chưa hỗ trợ việc này."))?;
+        let result = reply.await.map_err(error::from_v3)?;
+        serde_json::from_value(result).map_err(error::internal)
+    }
+
+    /// Resolves after everything the host has reported so far is projected, so
+    /// that a snapshot includes the caller's own changes.
+    async fn settled(&self) {
+        let reached = Arc::new(Notify::new());
+        if self
+            .feed
+            .send(HostEvent::Barrier(Arc::clone(&reached)))
+            .is_ok()
+        {
+            tokio::select! {
+                () = reached.notified() => {}
+                () = self.stop.cancelled() => {}
+            }
+        }
+    }
+}
+
+/// API v4 of one host process, ready to serve connections.
+pub struct Host {
+    bridge: Arc<Bridge>,
+    server: Arc<Server<Bridge>>,
+}
+
+impl Host {
+    /// Takes over the notifications of the host, so a process speaks either v3
+    /// or v4.
+    pub fn start(runtime: Arc<HostRuntime>) -> io::Result<Self> {
+        let state = runtime.v3_state()?;
+        let notifications = notification::Notifications::open(state.profile_root.root())?;
+        let notes = notes::Notes::open(state.profile_root.root())?;
+        let (feed, events) = mpsc::unbounded_channel();
+        let v3 = HostContext::detached(runtime, Arc::clone(&state), feed.clone());
+        v3.install_host_shutdown_hook();
+        let hub = Arc::new(EventHub::default());
+        let bridge = Arc::new(Bridge {
+            state: Arc::clone(&state),
+            v3: Arc::new(v3),
+            v3_handlers: handlers::router().0,
+            feed,
+            hub: Arc::clone(&hub),
+            jobs: Jobs::new(Arc::clone(&hub)),
+            sessions: session::Sessions::default(),
+            approvals: approval::Approvals::default(),
+            notifications,
+            notes,
+            previews: file::Previews::default(),
+            workspaces: workspace::Workspaces::default(),
+            stop: CancellationToken::new(),
+        });
+        tokio::spawn(project(Arc::clone(&bridge), events));
+        state.start_recovery();
+
+        let mut router = Router::default();
+        bridge.jobs.register(&mut router);
+        system::register(&mut router);
+        session::register(&mut router);
+        turn::register(&mut router);
+        approval::register(&mut router);
+        notification::register(&mut router);
+        change::register(&mut router);
+        notes::register(&mut router);
+        file::register(&mut router);
+        workspace::register(&mut router);
+        workspace::start(&bridge);
+        let describe = Arc::clone(&bridge);
+        let server = Server::new(Arc::clone(&bridge), router, hub, move || HostDescription {
+            build_id: system::build_id(),
+            host_version: env!("CARGO_PKG_VERSION").to_owned(),
+            services: system::services(&describe.state),
+        });
+        Ok(Self { bridge, server })
+    }
+
+    /// Serves length-prefixed frames until the client leaves or asks the host
+    /// to stop.
+    pub async fn serve<R, W>(&self, first: Option<Vec<u8>>, input: R, output: W) -> io::Result<()>
+    where
+        R: AsyncRead + Unpin + Send,
+        W: AsyncWrite + Unpin + Send,
+    {
+        tokio::select! {
+            served = self.server.serve(first, input, output) => served,
+            () = self.bridge.stop.cancelled() => Ok(()),
+        }
+    }
+
+    /// Finishes running work and stores it.
+    pub async fn shutdown(&self) {
+        self.bridge.v3.begin_shutdown().await;
+        self.bridge.stop.cancel();
+    }
+}
+
+/// Whether the first frame of a connection comes from a v4 client.
+#[must_use]
+pub fn is_first_frame(body: &[u8]) -> bool {
+    use windagent_api_v4::{method::Method, ns::system::SystemHandshake};
+    serde_json::from_slice::<windagent_api_v4::frame::Request>(body)
+        .is_ok_and(|request| request.method == SystemHandshake::SPEC.name)
+}
+
+/// One event at a time and in the order of the host, which is what makes
+/// [`Bridge::settled`] and the numbers of a topic meaningful.
+async fn project(bridge: Arc<Bridge>, mut events: mpsc::UnboundedReceiver<HostEvent>) {
+    loop {
+        let event = tokio::select! {
+            event = events.recv() => event,
+            () = bridge.stop.cancelled() => None,
+        };
+        match event {
+            None => break,
+            Some(HostEvent::Barrier(reached)) => reached.notify_one(),
+            Some(event) => {
+                session::project(&bridge, &event).await;
+                approval::project(&bridge, &event).await;
+                notification::project(&bridge, &event).await;
+                system::project(&bridge, &event);
+                workspace::project(&bridge, &event).await;
+                notes::project(&bridge, &event).await;
+            }
+        }
+    }
+}

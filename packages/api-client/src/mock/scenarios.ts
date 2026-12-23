@@ -68,7 +68,6 @@ function seedHistory(store: Store, title: string, age: number): void {
     true,
     turnId,
   );
-  store.tokens += 4_700;
   store.addItem(
     record,
     {
@@ -311,7 +310,6 @@ function seedOrchestration(store: Store, sessionId: string): void {
         workers: [worker],
       });
       workers.push(worker);
-      store.tokens += sample.tokens;
       logs.set(
         worker.worker_id,
         sample.log.map(([minutes, text]) => ({ at_ms: ago(minutes), text })),
@@ -405,7 +403,6 @@ function seedRedesign(store: Store): void {
     });
     const content = [{ type: "text" as const, text }];
     store.addItem(record, { type: "user_message", content, origin: "user", spoken }, true, turnId);
-    store.tokens += 4_700;
   };
   const answer = (text: string) =>
     store.addItem(record, { type: "assistant_message", text, spoken: false }, true, turnId);

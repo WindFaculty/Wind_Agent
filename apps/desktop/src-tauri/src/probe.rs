@@ -1,9 +1,7 @@
 use serde::de::DeserializeOwned;
 use std::{
     collections::HashMap,
-    io,
     path::PathBuf,
-    process::Stdio,
     sync::{
         Arc, Mutex as StdMutex,
         atomic::{AtomicU64, AtomicUsize, Ordering},
@@ -12,14 +10,14 @@ use std::{
 };
 use tokio::{
     io::{AsyncReadExt, AsyncWriteExt},
-    process::{Child, Command},
+    process::Child,
     sync::{Mutex, mpsc, oneshot},
     task::JoinHandle,
     time::timeout,
 };
 use uuid::Uuid;
 #[cfg(windows)]
-use windagent_platform::job::{Job, JobLimits};
+use windagent_platform::job::Job;
 use windagent_protocol::{
     CancelAck, CancelTaskRequest, ErrorCode, Handshake, HandshakeParams, Health, JSON_RPC,
     MAX_FRAME_BYTES, MAX_V2_FRAME_BYTES, Method, PROBE_VERSION, PROTOCOL_VERSION,
@@ -28,62 +26,12 @@ use windagent_protocol::{
     TaskHandle, V2_CAPABILITIES, WireMessage, redaction::redact_secrets, transport::encode_frame,
 };
 
+use crate::sidecar::{ProcessControl, SidecarProcess, spawn_sidecar};
+
 pub type EventSink = Arc<dyn Fn(RuntimeEvent) + Send + Sync>;
 
 type PendingMap =
     Arc<StdMutex<HashMap<u64, oneshot::Sender<Result<serde_json::Value, ErrorCode>>>>>;
-
-/// A spawned host process plus its Job Object and stdio pipes. Shared by the v2
-/// probe and the v3 bridge so both hold the same sandbox guarantees.
-pub(crate) struct SidecarProcess {
-    pub child: Child,
-    #[cfg(windows)]
-    pub job: Option<Job>,
-    pub input: tokio::process::ChildStdin,
-    pub output: tokio::process::ChildStdout,
-}
-
-pub(crate) fn spawn_sidecar(
-    executable: &std::path::Path,
-    launch_args: &[String],
-) -> Result<SidecarProcess, ErrorCode> {
-    let mut command = Command::new(executable);
-    command
-        .args(launch_args)
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::null())
-        .kill_on_drop(true);
-    #[cfg(windows)]
-    command.creation_flags(0x0800_0000); // CREATE_NO_WINDOW
-
-    #[cfg(windows)]
-    let job = Job::create(JobLimits {
-        kill_on_close: true,
-        ..JobLimits::default()
-    })
-    .ok();
-
-    let mut child = command.spawn().map_err(|error| match error.kind() {
-        io::ErrorKind::NotFound => ErrorCode::ProbeMissing,
-        _ => ErrorCode::ProbeSpawnFailed,
-    })?;
-
-    #[cfg(windows)]
-    if let (Some(j), Some(handle)) = (&job, child.raw_handle()) {
-        let _ = j.assign_process_handle(handle);
-    }
-
-    let input = child.stdin.take().ok_or(ErrorCode::ProbeSpawnFailed)?;
-    let output = child.stdout.take().ok_or(ErrorCode::ProbeSpawnFailed)?;
-    Ok(SidecarProcess {
-        child,
-        #[cfg(windows)]
-        job,
-        input,
-        output,
-    })
-}
 
 pub struct RuntimeProbe {
     executable: PathBuf,
@@ -362,12 +310,15 @@ impl ProbeProcess {
         event_sink: Option<EventSink>,
     ) -> Result<Self, ErrorCode> {
         let SidecarProcess {
-            child,
-            #[cfg(windows)]
-            job,
+            process,
             input,
             output,
         } = spawn_sidecar(executable, launch_args)?;
+        let ProcessControl {
+            child,
+            #[cfg(windows)]
+            job,
+        } = process;
         let mut input = input;
         let mut output = output;
 

@@ -45,7 +45,7 @@ crate::methods! {
     /// Lists the latest insight reports, newest first, optionally of one workspace.
     query "insight.list" InsightList(InsightListParams) -> InsightListResult, v3 ["look_around/list"];
     /// Starts an insight report now; `Job.result` is the new `InsightReport`.
-    job "insight.run_now" InsightRunNow(Empty) -> JobAccepted, v3 ["look_around/run_now"];
+    job "insight.run_now" InsightRunNow(Empty) -> JobAccepted => InsightReport, v3 ["look_around/run_now"];
     /// Dismisses one insight report.
     command "insight.dismiss" InsightDismiss(InsightDismissParams) -> InsightReport, v3 ["look_around/dismiss"];
 }

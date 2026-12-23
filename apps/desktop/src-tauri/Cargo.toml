@@ -31,3 +31,7 @@ tauri-build = { version = "2", features = [] }
 [[test]]
 name = "probe_faults"
 harness = false
+
+[[test]]
+name = "api_bridge"
+harness = false

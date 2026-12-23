@@ -16,12 +16,9 @@ use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use serde_json::{Value, json};
 use tokio::{
     io::{AsyncRead, AsyncWrite},
-    process::Child,
     sync::{mpsc, oneshot},
     task::JoinHandle,
 };
-#[cfg(windows)]
-use windagent_platform::job::Job;
 use windagent_protocol::{
     JSON_RPC,
     v3::{
@@ -71,7 +68,7 @@ use windagent_protocol::{
     },
 };
 
-use crate::probe::spawn_sidecar;
+use crate::sidecar::{ProcessControl, SidecarProcess, spawn_sidecar};
 
 pub const DEFAULT_REQUEST_TIMEOUT: Duration = Duration::from_secs(30);
 const INITIALIZE_TIMEOUT: Duration = Duration::from_secs(10);
@@ -859,9 +856,7 @@ impl Drop for RpcTransport {
 
 struct LiveConnection {
     transport: Arc<RpcTransport>,
-    child: Child,
-    #[cfg(windows)]
-    job: Option<Job>,
+    process: ProcessControl,
 }
 
 pub struct RpcV3Host {
@@ -896,7 +891,12 @@ impl RpcV3Host {
         let process = spawn_sidecar(&self.executable, &self.launch_args).map_err(|code| {
             RpcErrorDto::internal(format!("Không khởi động được host: {code:?}"))
         })?;
-        let transport = RpcTransport::new(process.output, process.input, Arc::clone(&self.sink));
+        let SidecarProcess {
+            process,
+            input,
+            output,
+        } = process;
+        let transport = RpcTransport::new(output, input, Arc::clone(&self.sink));
         let initialize = transport
             .call(
                 "initialize",
@@ -919,9 +919,7 @@ impl RpcV3Host {
         transport.set_max_frame_bytes(negotiated.max_frame_bytes.get() as usize);
         *live = Some(LiveConnection {
             transport: Arc::new(transport),
-            child: process.child,
-            #[cfg(windows)]
-            job: process.job,
+            process,
         });
         Ok(())
     }
@@ -980,17 +978,7 @@ impl RpcV3Host {
         .await;
 
         let remaining = SHUTDOWN_DEADLINE.saturating_sub(started.elapsed());
-        match tokio::time::timeout(remaining, connection.child.wait()).await {
-            Ok(Ok(_)) => {}
-            _ => {
-                #[cfg(windows)]
-                if let Some(job) = &connection.job {
-                    let _ = job.terminate(1);
-                }
-                let _ = connection.child.start_kill();
-                let _ = tokio::time::timeout(Duration::from_secs(1), connection.child.wait()).await;
-            }
-        }
+        connection.process.wait_or_terminate(remaining).await;
     }
 }
 

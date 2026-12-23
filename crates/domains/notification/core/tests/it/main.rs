@@ -439,3 +439,24 @@ fn the_store_is_shared_between_threads_and_reopens() {
     assert_eq!(ids.len(), 102);
     assert_eq!(store.unread_count().unwrap(), 102);
 }
+
+#[test]
+fn a_cause_is_reported_once_until_it_is_resolved() {
+    let (_dir, store) = open();
+    let settings = Settings::default();
+    let new = |title: &str| NewNotification {
+        key: Some("approval:1".to_owned()),
+        ..NewNotification::new(Level::ActionNeeded, title)
+    };
+    assert!(store.add_once(new("một"), &settings, 1).unwrap().is_some());
+    assert!(store.add_once(new("hai"), &settings, 2).unwrap().is_none());
+    assert_eq!(all(&store)[0].title, "một");
+    add(&store, Level::Info, "không khóa", 3);
+    assert_eq!(store.unresolved_keys("approval:").unwrap(), ["approval:1"]);
+    assert!(store.unresolved_keys("run:").unwrap().is_empty());
+
+    store.resolve_key("approval:1").unwrap();
+    assert!(store.unresolved_keys("approval:").unwrap().is_empty());
+    let again = store.add_once(new("ba"), &settings, 4).unwrap();
+    assert!(matches!(again, Some(Change::Updated(changed)) if changed.title == "ba"));
+}

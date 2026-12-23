@@ -8,7 +8,7 @@ import {
 } from "./errors";
 import { EventHub, type EventApi, type Link, type TopicEvent } from "./events";
 import { API_VERSION, METHODS, type Api, type MethodName } from "./generated/methods";
-import type { ClientInfo, HandshakeResult, Job } from "./generated/types";
+import type { ClientInfo, HandshakeResult, Job, JobAccepted } from "./generated/types";
 import { waitForJob, type WaitOptions } from "./job";
 import type { Connection, HostMessage, ResponseMessage, Transport } from "./transport";
 
@@ -400,8 +400,10 @@ class Session {
 
 type Namespace = { [name: string]: Namespace | ((...args: never[]) => unknown) };
 
+type JobWaiter = (jobId: string, options?: WaitOptions) => Promise<unknown>;
+
 /** Builds `api.a.b()` for every method `a.b`. */
-function methodTree(session: Session): Api {
+function methodTree(session: Session, wait: JobWaiter): Api {
   const root: Namespace = {};
   // `Object.keys` widens to string; `METHODS` is keyed by `MethodName`.
   for (const method of Object.keys(METHODS) as MethodName[]) {
@@ -415,8 +417,19 @@ function methodTree(session: Session): Api {
       if (typeof next === "function") throw new Error(`${method} trùng tên với một method`);
       node = next;
     }
-    node[leaf] = (params: unknown = {}, options?: CallOptions) =>
+    const request = (params: unknown = {}, options?: CallOptions) =>
       session.request({ method, params: () => params, ...(options && { options }) });
+    if (METHODS[method].kind === "job") {
+      node[leaf] = async (params: unknown = {}, options?: CallOptions) => {
+        const accepted = (await request(params, options)) as JobAccepted;
+        return {
+          job_id: accepted.job_id,
+          wait: (waitOptions?: WaitOptions) => wait(accepted.job_id, waitOptions),
+        };
+      };
+    } else {
+      node[leaf] = request;
+    }
   }
   // `Api` and `METHODS` are generated from one source, so the tree has the shape of `Api`.
   return root as unknown as Api;
@@ -424,7 +437,20 @@ function methodTree(session: Session): Api {
 
 export function createClient(transport: Transport, options: ClientOptions = {}): Client {
   const session = new Session(transport, options);
-  const api = methodTree(session);
+  const wait: JobWaiter = (jobId, waitOptions) =>
+    waitForJob(
+      session.hub,
+      (id, signal) =>
+        session.request({
+          method: "job.get",
+          params: () => ({ job_id: id }),
+          options: { signal },
+        }) as Promise<Job>,
+      (attempt) => session.backoff(attempt),
+      jobId,
+      waitOptions,
+    );
+  const api = methodTree(session, wait);
 
   const event: EventApi = {
     subscribe: (topics, handler, subscribeOptions) =>
@@ -440,14 +466,7 @@ export function createClient(transport: Transport, options: ClientOptions = {}):
     ...api,
     job: {
       ...api.job,
-      wait: (jobId, waitOptions) =>
-        waitForJob(
-          session.hub,
-          (id, signal) => api.job.get({ job_id: id }, { signal }),
-          (attempt) => session.backoff(attempt),
-          jobId,
-          waitOptions,
-        ),
+      wait: (jobId, waitOptions) => wait(jobId, waitOptions) as Promise<Job["result"]>,
     },
     event,
     connect: ({ client }) => session.connect(client),

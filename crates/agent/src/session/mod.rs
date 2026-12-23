@@ -31,8 +31,10 @@ use windagent_store::eventlog::{
     CheckpointCreated as StoredCheckpointCreated, Compaction as StoredCompaction,
     CompactionStarted as StoredCompactionStarted, EventRecord, HookRan as StoredHookRan,
     ItemCompleted, MemoryUpdated as StoredMemoryUpdated, ModeChanged as StoredModeChanged,
-    ModelCallFinished as StoredModelCallFinished, ModelCallStarted as StoredModelCallStarted,
-    ModelChanged as StoredModelChanged, PermissionRequested as StoredPermissionRequested,
+    ModelCallAttempt as StoredModelCallAttempt, ModelCallCaller as StoredModelCallCaller,
+    ModelCallFinished as StoredModelCallFinished, ModelCallRouting as StoredModelCallRouting,
+    ModelCallStarted as StoredModelCallStarted, ModelChanged as StoredModelChanged,
+    PermissionRequested as StoredPermissionRequested,
     PermissionResolved as StoredPermissionResolved, PlanExecuted as StoredPlanExecuted,
     PlanProposed as StoredPlanProposed, Rewound as StoredRewound,
     RoutingDecided as StoredRoutingDecided, SessionCreated, SessionKind, SessionRenamed,
@@ -271,6 +273,13 @@ pub struct SessionLoadParams {
     pub workspace_sink: Arc<dyn WorkspaceSink>,
 }
 
+/// Every stored update of a session, oldest first, with its time.
+#[derive(Debug, Clone, Default)]
+pub struct Replay {
+    pub created_ms: i64,
+    pub updates: Vec<(SessionItem, i64)>,
+}
+
 /// One page of `session/load` results.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SnapshotPage {
@@ -382,6 +391,9 @@ pub struct ModelCallOptions {
     pub context_window_cap: Option<u64>,
 }
 
+/// Title of a session that nobody has named yet.
+pub const UNTITLED: &str = "Phiên mới";
+
 /// One agent session. All writers of its event log go through this object.
 pub struct Session {
     id: SessionId,
@@ -404,6 +416,8 @@ pub struct Session {
     /// Set when the host stops the turn because the app is closing: the turn
     /// then ends `interrupted` (resumable) instead of `cancelled`.
     shutting_down: AtomicBool,
+    /// Tools that change anything are refused, whatever the mode.
+    read_only: AtomicBool,
     tokens: Mutex<TokenState>,
     versions: Mutex<HashMap<String, VersionToken>>,
     permissions: Arc<PermissionBroker>,
@@ -541,7 +555,7 @@ impl Session {
             None => params.workspace.profile().session_log(current_year(), &id),
         });
         let writer = BatchWriter::open(&log_path)?;
-        let title = params.title.unwrap_or_else(|| "Phiên mới".to_string());
+        let title = params.title.unwrap_or_else(|| UNTITLED.to_string());
         let initial_mode = params.mode.unwrap_or_default();
         let context_window = params
             .context_window
@@ -573,6 +587,7 @@ impl Session {
             active: Mutex::new(None),
             steers: Mutex::new(SteerQueue::default()),
             shutting_down: AtomicBool::new(false),
+            read_only: AtomicBool::new(false),
             tokens: Mutex::new(TokenState::default()),
             versions: Mutex::new(HashMap::new()),
             permissions: Arc::new(PermissionBroker::new()),
@@ -882,6 +897,7 @@ impl Session {
             active: Mutex::new(None),
             steers: Mutex::new(SteerQueue::default()),
             shutting_down: AtomicBool::new(false),
+            read_only: AtomicBool::new(false),
             tokens: Mutex::new(token_state),
             versions: Mutex::new(HashMap::new()),
             permissions: Arc::new(PermissionBroker::new()),
@@ -996,6 +1012,16 @@ impl Session {
 
     pub fn model_ref(&self) -> Result<ModelRef, SessionError> {
         Ok(self.lock(&self.current_model)?.clone())
+    }
+
+    /// Whether tools that change anything are refused, whatever the mode.
+    #[must_use]
+    pub fn is_read_only(&self) -> bool {
+        self.read_only.load(Ordering::Acquire)
+    }
+
+    pub fn set_read_only(&self, read_only: bool) {
+        self.read_only.store(read_only, Ordering::Release);
     }
 
     pub fn mode(&self) -> Result<SessionMode, SessionError> {
@@ -4917,6 +4943,25 @@ impl Session {
         Ok(self.snapshot_page(after_seq, None, limit)?.items)
     }
 
+    /// Reads the whole log once, for a caller that keeps its own view of the
+    /// session. Flush first; updates after the last returned `seq` follow on
+    /// the sink.
+    pub fn replay(&self) -> Result<Replay, SessionError> {
+        let read = read_log(&self.log_path)?;
+        Ok(Replay {
+            created_ms: read.events.first().map_or(0, |record| record.ts),
+            updates: read
+                .events
+                .iter()
+                .filter_map(|record| {
+                    let update = snapshot_update(record)?;
+                    let seq = SafeU64::saturating(record.seq);
+                    Some((SessionItem { seq, update }, record.ts))
+                })
+                .collect(),
+        })
+    }
+
     /// Paged snapshot supporting both cursors (API-G3-004, F6b):
     /// `after_seq` pages forward from a known seq; `before_seq` pages backward;
     /// with neither cursor the newest window is returned.
@@ -5662,6 +5707,10 @@ fn event_for_update(update: &SessionUpdate) -> Result<StoredEvent, SessionError>
             stop_reason: Some(stop_reason.clone()),
             error: error.clone(),
             source: None,
+            caller: None,
+            task_kind: None,
+            routing: None,
+            attempts: Vec::new(),
         }),
         SessionUpdate::ModelChanged { model_ref, .. } => {
             StoredEvent::ModelChanged(StoredModelChanged {
@@ -6423,6 +6472,31 @@ impl Session {
         let model_id = model.model_id.clone();
         let provider_id = model.provider_id.clone();
         let usage = snapshot.usage;
+        let caller = Some(match self.kind() {
+            Ok(SessionKind::Subagent) => StoredModelCallCaller {
+                kind: "worker".to_string(),
+                name: self.title().ok().filter(|title| !title.trim().is_empty()),
+            },
+            _ => StoredModelCallCaller {
+                kind: "main".to_string(),
+                name: None,
+            },
+        });
+        let routing = snapshot
+            .routing_cause
+            .as_ref()
+            .map(|cause| StoredModelCallRouting {
+                cause: cause.clone(),
+                note: snapshot.routing_note.clone(),
+            });
+        let attempts: Vec<StoredModelCallAttempt> = snapshot
+            .attempts
+            .iter()
+            .map(|attempt| StoredModelCallAttempt {
+                provider_id: attempt.provider_id.as_str().to_string(),
+                model_id: attempt.model_id.as_str().to_string(),
+            })
+            .collect();
         let event = StoredEvent::ModelCallFinished(StoredModelCallFinished {
             call_id: call_id.clone(),
             turn_id: turn_id.clone(),
@@ -6440,6 +6514,10 @@ impl Session {
             stop_reason: Some(snapshot.stop_reason.clone()),
             error: snapshot.error.clone(),
             source: Some("internal".to_string()),
+            caller,
+            task_kind: snapshot.task_kind.clone(),
+            routing,
+            attempts,
         });
         let update = SessionUpdate::ModelCallFinished {
             call_id: call_id.clone(),
@@ -6509,6 +6587,10 @@ impl Session {
             stop_reason: Some(stop_reason.clone()),
             error: error.clone(),
             source: Some(record.source.as_str().to_string()),
+            caller: None,
+            task_kind: None,
+            routing: None,
+            attempts: Vec::new(),
         });
         let usage = (record.input_tokens.is_some() || record.output_tokens.is_some()).then(|| {
             windagent_protocol::v3::TokenUsage {

@@ -84,6 +84,8 @@ pub struct VmExecOutputResult {
     pub output: VmText,
     pub state: VmExecState,
     pub exit_code: Option<i32>,
+    /// Position in topic `vm:<vm_id>`; later output follows as `exec.output_added`.
+    pub watermark: Watermark,
 }
 
 #[dto]

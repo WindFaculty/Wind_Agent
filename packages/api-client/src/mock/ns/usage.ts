@@ -34,6 +34,24 @@ export function formatUsd(micros: number): string {
   return `${whole}.${fraction}`;
 }
 
+const DAY_MS = 86_400_000;
+
+/** Start of the day holding `ms` at the given offset east of UTC, in epoch milliseconds. */
+export function dayStart(ms: number, utcOffsetMinutes = 0): number {
+  const offset = utcOffsetMinutes * 60_000;
+  return Math.floor((ms + offset) / DAY_MS) * DAY_MS - offset;
+}
+
+/** Tokens of a range: input, output and reasoning, as `overview.get` counts today's. */
+export function tokensBetween(calls: UsageCall[], fromMs: number, toMs: number): number {
+  let total = 0;
+  for (const call of calls) {
+    if (call.started_ms < fromMs || call.started_ms >= toMs || !call.usage) continue;
+    total += call.usage.input_tokens + call.usage.output_tokens + call.usage.reasoning_tokens;
+  }
+  return total;
+}
+
 const zeroTokens = (): TokenUsage => ({
   input_tokens: 0,
   output_tokens: 0,
@@ -272,8 +290,9 @@ function budgetsOf(store: Store): UsageBudget[] {
 }
 
 export const usageHandlers = {
-  "usage.summary": ({ from_ms, to_ms }, { host }) => {
+  "usage.summary": ({ from_ms, to_ms, utc_offset_minutes }, { host }) => {
     if (to_ms < from_ms) invalid("to_ms", "to_ms phải lớn hơn hoặc bằng from_ms.");
+    const offset = (utc_offset_minutes ?? 0) * 60_000;
     const calls = host.store.usageCalls.filter(
       (call) => call.started_ms >= from_ms && call.started_ms < to_ms,
     );
@@ -289,7 +308,7 @@ export const usageHandlers = {
     };
     for (const call of calls) {
       add(total, call);
-      const day = new Date(call.started_ms).toISOString().slice(0, 10);
+      const day = new Date(call.started_ms + offset).toISOString().slice(0, 10);
       add(accIn(days, day), call);
       add(accIn(providers, call.provider_id), call);
       const modelKey = `${call.provider_id}/${call.model_id}`;

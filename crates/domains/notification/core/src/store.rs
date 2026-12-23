@@ -155,6 +155,40 @@ impl NotificationStore {
         Ok(Some(change))
     }
 
+    /// Like [`add`](Self::add), but leaves an unresolved notification with the
+    /// same key alone and returns `None`: its cause was reported already.
+    ///
+    /// Blocks on SQLite; call it from a blocking thread (`spawn_blocking`).
+    pub fn add_once(
+        &self,
+        new: NewNotification,
+        settings: &Settings,
+        now_ms: u64,
+    ) -> Result<Option<Change>, Error> {
+        let waiting = lock(&self.conn).query_row(
+            "SELECT EXISTS (SELECT 1 FROM notifications WHERE key = ?1 AND resolved = 0)",
+            params![new.key],
+            |row| row.get(0),
+        )?;
+        if waiting {
+            return Ok(None);
+        }
+        self.add(new, settings, now_ms)
+    }
+
+    /// Keys starting with `prefix` whose notification is unresolved.
+    ///
+    /// Blocks on SQLite; call it from a blocking thread (`spawn_blocking`).
+    pub fn unresolved_keys(&self, prefix: &str) -> Result<Vec<String>, Error> {
+        let conn = lock(&self.conn);
+        let mut statement = conn.prepare(
+            "SELECT key FROM notifications
+             WHERE resolved = 0 AND substr(key, 1, length(?1)) = ?1",
+        )?;
+        let keys = statement.query_map(params![prefix], |row| row.get(0))?;
+        Ok(keys.collect::<Result<_, _>>()?)
+    }
+
     /// Newest first, by `(created_ms, notification_id)`. The cursor is the
     /// position of the last item of the previous page, so notifications added
     /// later do not shift the pages after it.

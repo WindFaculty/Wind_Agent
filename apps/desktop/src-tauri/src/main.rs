@@ -1,17 +1,24 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod api_bridge;
 mod logging;
 mod probe;
 mod profile;
 mod rpc_v3;
+mod sidecar;
 mod tray;
 mod window_state;
 
+use api_bridge::{ApiBridge, ApiOpenResult, BridgeOutput, BridgeOutputSink};
 use probe::RuntimeProbe;
 use profile::ProfilePaths;
 use rpc_v3::{RpcErrorDto, RpcV3Host, UpdateHub};
-use std::{io, sync::Arc, time::Duration};
-use tauri::{Emitter, Manager, RunEvent, State};
+use std::{sync::Arc, time::Duration};
+use tauri::{
+    Emitter, Manager, RunEvent, State,
+    ipc::{Channel, InvokeResponseBody},
+    webview::PageLoadEvent,
+};
 use tauri_plugin_dialog::DialogExt;
 use windagent_protocol::{
     AppInfo, CancelAck, CancelTaskRequest, ErrorCode, Health, PROTOCOL_VERSION, ProbeStatus,
@@ -110,6 +117,42 @@ fn subscribe_updates(
     Ok(())
 }
 
+/// Opens one API v4 connection: a fresh host process whose frames reach the
+/// WebView through `channel`, in order, as the host wrote them.
+#[tauri::command]
+async fn api_open(
+    channel: Channel<InvokeResponseBody>,
+    window: tauri::WebviewWindow,
+    bridge: State<'_, Arc<ApiBridge>>,
+) -> Result<ApiOpenResult, String> {
+    let sink: BridgeOutputSink = Arc::new(move |output| {
+        let body = match output {
+            BridgeOutput::Frame(text) => text,
+            BridgeOutput::Closed(reason) => serde_json::json!({ "closed": reason }).to_string(),
+        };
+        channel.send(InvokeResponseBody::Json(body)).is_ok()
+    });
+    let connection_id = bridge.open(window.label(), sink).await?;
+    Ok(ApiOpenResult { connection_id })
+}
+
+/// Sends one JSON message to the host of `connection_id`.
+#[tauri::command]
+async fn api_send(
+    connection_id: u64,
+    message: serde_json::Value,
+    bridge: State<'_, Arc<ApiBridge>>,
+) -> Result<(), String> {
+    bridge.send(connection_id, message)
+}
+
+/// Closes one API v4 connection, asking its host to stop first.
+#[tauri::command]
+async fn api_close(connection_id: u64, bridge: State<'_, Arc<ApiBridge>>) -> Result<(), String> {
+    bridge.close(connection_id).await;
+    Ok(())
+}
+
 /// Native folder picker. The blocking dialog runs off the async runtime; the
 /// UI only receives the chosen path, never a dialog-plugin command.
 #[tauri::command]
@@ -152,6 +195,17 @@ fn main() {
         }))
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_notification::init())
+        .on_page_load(|webview, payload| {
+            // A reloaded page cannot use its old channels any more: stop the
+            // hosts it opened instead of leaving them behind.
+            if payload.event() == PageLoadEvent::Started
+                && let Some(bridge) = webview.try_state::<Arc<ApiBridge>>()
+            {
+                let bridge = Arc::clone(bridge.inner());
+                let label = webview.label().to_string();
+                tauri::async_runtime::spawn(async move { bridge.close_label(&label).await });
+            }
+        })
         .on_window_event(|window, event| {
             window_state::on_window_event(window, event);
             tray::on_window_event(window, event);
@@ -168,10 +222,7 @@ fn main() {
                 app_pid = std::process::id(),
                 correlation_id = %uuid::Uuid::new_v4()
             );
-            let executable = std::env::current_exe()?
-                .parent()
-                .ok_or_else(|| io::Error::other("Desktop executable has no parent directory"))?
-                .join("windagent-runtime-host.exe");
+            let executable = sidecar::host_executable()?;
 
             let profile_arg = match paths.profile {
                 Profile::Dev => "dev",
@@ -214,12 +265,18 @@ fn main() {
                 app_handle.state::<tray::Shell>().on_notification(&value);
                 hub_sink.broadcast(value);
             });
-            let v3_host = Arc::new(RpcV3Host::new(executable, launch_args, notification_sink));
+            let v3_host = Arc::new(RpcV3Host::new(
+                executable.clone(),
+                launch_args.clone(),
+                notification_sink,
+            ));
+            let api_bridge = Arc::new(ApiBridge::new(executable, launch_args));
 
             app.manage(paths);
             app.manage(Arc::clone(&probe));
             app.manage(Arc::clone(&update_hub));
             app.manage(Arc::clone(&v3_host));
+            app.manage(Arc::clone(&api_bridge));
             tauri::async_runtime::spawn(async move { probe.health().await });
             tray::start(app.handle(), v3_host, tray_events);
             Ok(())
@@ -232,7 +289,10 @@ fn main() {
             submit_approval,
             rpc_call,
             subscribe_updates,
-            pick_folder
+            pick_folder,
+            api_open,
+            api_send,
+            api_close
         ])
         .build(context)
         .expect("WindAgent could not initialize");
@@ -247,6 +307,8 @@ fn main() {
                 }
                 tauri::async_runtime::block_on(async {
                     shell.stop_worker().await;
+                    // API v4 hosts get system.shutdown, then a bounded wait.
+                    handle.state::<Arc<ApiBridge>>().shutdown_all().await;
                     // GAP-22: the v3 host gets 3 s before its Job is terminated.
                     handle.state::<Arc<RpcV3Host>>().stop().await;
                     handle.state::<Arc<RuntimeProbe>>().stop().await;

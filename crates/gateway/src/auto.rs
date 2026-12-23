@@ -43,6 +43,8 @@ pub const NO_ELIGIBLE_MODEL_VI: &str = "Không có model nào phù hợp cho ch�
 /// Turn inputs passed from the agent loop to auto model resolution.
 #[derive(Debug, Clone)]
 pub struct AutoResolveInput {
+    /// Who is calling the model, for rule conditions.
+    pub caller: windagent_model_routing::CallerKind,
     pub user_prompt: String,
     pub context_summary: String,
     pub has_tools: bool,
@@ -64,6 +66,9 @@ pub struct AutoResolution {
     /// Model cùng tầng (và tầng kế khi tầng đó chỉ có một model) để thử trước
     /// khi rơi xuống chuỗi dự phòng suy ra từ catalog (quality guard).
     pub fallback_models: Vec<ModelRef>,
+    /// Which routing rule, tier or fallback picked the first model; `None`
+    /// when no routing config was saved (legacy path).
+    pub route: Option<windagent_model_routing::Cause>,
 }
 
 /// Stage-1 eligible model candidate in a tier.
@@ -362,6 +367,7 @@ pub async fn resolve_with_classifier(
                 "Chỉ còn một tầng model khả dụng; chọn trực tiếp không cần phân loại.".to_string(),
             ),
             fallback_models: Vec::new(),
+            route: None,
         });
     }
 
@@ -385,6 +391,7 @@ pub async fn resolve_with_classifier(
             latency_ms: elapsed_ms(started.elapsed()),
             note: Some(note),
             fallback_models: Vec::new(),
+            route: None,
         });
     };
 
@@ -440,6 +447,7 @@ pub async fn resolve_with_classifier(
                     latency_ms: result.latency_ms,
                     note,
                     fallback_models: Vec::new(),
+                    route: None,
                 });
             }
             // Classifier did not produce a valid tier -> deterministic fallback.
@@ -463,6 +471,7 @@ pub async fn resolve_with_classifier(
                     "Model phân loại không trả nhãn hợp lệ; dùng phân loại nhanh.".to_string(),
                 ),
                 fallback_models: Vec::new(),
+                route: None,
             })
         }
         Err(_) => {
@@ -484,12 +493,13 @@ pub async fn resolve_with_classifier(
                 latency_ms: elapsed_ms(started.elapsed()),
                 note: Some("Model phân loại quá hạn hoặc lỗi; dùng phân loại nhanh.".to_string()),
                 fallback_models: Vec::new(),
+                route: None,
             })
         }
     }
 }
 
-fn parse_tier(raw: &str) -> Option<ModelTier> {
+pub(crate) fn parse_tier(raw: &str) -> Option<ModelTier> {
     match raw.trim().to_ascii_lowercase().as_str() {
         "light" => Some(ModelTier::Light),
         "standard" => Some(ModelTier::Standard),
@@ -518,7 +528,7 @@ fn fallback_note(desired: ModelTier, chosen: ModelTier, base: &str) -> String {
     }
 }
 
-fn format_confidence(value: f64) -> String {
+pub(crate) fn format_confidence(value: f64) -> String {
     let clamped = value.clamp(0.0, 1.0);
     let rendered = format!("{clamped:.4}");
     let trimmed = rendered.trim_end_matches('0').trim_end_matches('.');

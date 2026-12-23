@@ -82,14 +82,12 @@ export class Store {
   /** Called when the sessions or workers of a workspace change, for the `workspaces` topic. */
   onWorkspaceTouched: (workspaceId: string) => void = () => {};
   private readonly approvalListeners: ((approval: Approval) => void)[] = [];
-  /** Tokens of the model calls made today. */
-  tokens = 0;
   shuttingDown = false;
   private counter = 0;
 
   constructor(
-    private readonly clock: Clock,
-    private readonly bus: EventBus,
+    readonly clock: Clock,
+    readonly bus: EventBus,
   ) {}
 
   now(): number {

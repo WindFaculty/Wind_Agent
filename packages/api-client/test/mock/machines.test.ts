@@ -25,10 +25,17 @@ describe("machines", () => {
     const before = host.send("vm.list", {});
     expect(before.items.map((item) => item.vm.vm_id).sort()).toEqual([VM, "Máy ảo 2"]);
     expect(before.host.cpus).toBeGreaterThan(0);
+    for (const item of before.items) {
+      expect(item.vm.cpus ?? 0).toBeGreaterThan(0);
+      expect(item.vm.memory_mib ?? 0).toBeGreaterThan(0);
+      expect(item.vm.disk_gib ?? 0).toBeGreaterThan(0);
+    }
     host.send("event.subscribe", { topics: [{ topic: "vms", since: before.watermark }] });
 
     const params = { name: "Máy thử", vcpus: 2, memory_mib: 4096, disk_gib: 16 };
-    expect(host.send("vm.create", params).state).toBe("stopped");
+    const created = host.send("vm.create", params);
+    expect(created.state).toBe("stopped");
+    expect(created).toMatchObject({ cpus: 2, memory_mib: 4096, disk_gib: 16 });
     expect(code(() => host.send("vm.create", params))).toBe("already_exists");
     expect(code(() => host.send("vm.create", { ...params, name: "host" }))).toBe("invalid_params");
     expect(host.send("vm.start", { vm_id: "Máy thử" }).state).toBe("running");
@@ -117,6 +124,37 @@ describe("machines", () => {
     const states = host.send("vm.exec.list", { vm_id: VM }).items.filter((exec) => exec.state === "running");
     expect(states).toHaveLength(running.length - 1);
     expect(code(() => host.send("vm.exec.output", { ...target, vm_id: "Máy ảo 2" }))).toBe("not_found");
+  });
+
+  test("output read while a command prints joins later events without gaps or repeats", async () => {
+    const host = await connect();
+    const { items } = host.send("vm.exec.list", { vm_id: VM });
+    const dev = items.find((exec) => exec.command === "bun run dev" && exec.state === "running");
+    const printing = items.find((exec) => exec.command === "bun test src/chat" && exec.state === "running");
+    if (!dev || !printing) throw new Error("missing running sample commands");
+    // Only one command keeps printing, so the topic's sequence numbers move one per chunk.
+    host.send("vm.exec.cancel", { vm_id: VM, exec_id: dev.exec_id });
+    const target = { vm_id: VM, exec_id: printing.exec_id };
+    const initial = "Đang chạy, 9 trên 12 test đã đạt\n";
+    const chunks = ["10 trên 12 test đã đạt\n", "11 trên 12 test đã đạt\n", "12 trên 12 test đã đạt\n"];
+
+    host.advance(1_500);
+    const snapshot = host.send("vm.exec.output", target);
+    expect(snapshot.output.text).toBe(initial + chunks[0]);
+    expect(snapshot.watermark.seq).toBeGreaterThan(0);
+
+    host.send("event.subscribe", { topics: [{ topic: `vm:${VM}`, since: snapshot.watermark }] });
+    host.advance(10_000);
+    const later = host.events
+      .filter((event) => event.topic === `vm:${VM}` && event.type === "exec.output_added")
+      .map((event) => event.data as { exec_id: string; text: string })
+      .filter((data) => data.exec_id === printing.exec_id)
+      .map((data) => data.text);
+    expect(later).toEqual(chunks.slice(1));
+    const after = host.send("vm.exec.output", target);
+    expect(snapshot.output.text + later.join("")).toBe(after.output.text);
+    expect(after.output.text).toBe(initial + chunks.join(""));
+    expect(after.watermark.seq).toBe(snapshot.watermark.seq + later.length);
   });
 });
 
@@ -207,5 +245,50 @@ describe("voice", () => {
     expect(now.active?.target.kind).toBe("session");
     expect(now.paused?.target.kind).toBe("assistant");
     expect(code(() => host.send("voice.call.start", { target: { kind: "session", session_id: "x" } }))).toBe("not_found");
+  });
+
+  test("a paused call keeps its line, reconnect opens a new one, and barge-in is announced", async () => {
+    const host = await connect();
+    const session = host.newSession();
+    const target = { kind: "session" as const, session_id: session };
+    host.send("event.subscribe", {
+      topics: [{ topic: "voice" }, { topic: `session:${session}` }],
+    });
+    const first = host.send("voice.call.start", { target });
+    const other = host.send("voice.call.start", { target: { kind: "assistant" } });
+    expect(other.audio.url).not.toBe(first.audio.url);
+    host.send("voice.call.stop", { call_id: other.call.call_id });
+
+    // A call resumed after pausing still has its old WebSocket.
+    const same = host.send("voice.call.start", { target });
+    expect(same.call).toMatchObject({ call_id: first.call.call_id, state: "listening" });
+    expect(same.audio.url).toBe(first.audio.url);
+
+    const second = host.send("voice.call.start", { target: { kind: "assistant" } });
+    const paused = host.send("voice.call.get", {});
+    expect(paused.paused?.call_id).toBe(first.call.call_id);
+    // Calling again while it waits replaces a lost WebSocket, as the doc says.
+    const reconnected = host.send("voice.call.start", { target });
+    expect(reconnected.call).toMatchObject({
+      call_id: first.call.call_id,
+      state: "listening",
+    });
+    expect(reconnected.audio.url).not.toBe(first.audio.url);
+    expect(reconnected.audio.url).not.toBe(other.audio.url);
+    expect(host.send("voice.call.get", {}).paused?.call_id).toBe(second.call.call_id);
+
+    const states = host.events
+      .filter((event) => event.topic === "voice")
+      .map((event) => event.data as VoiceCall)
+      .filter((call) => call.call_id === first.call.call_id)
+      .map((call) => call.state);
+    expect(states).toContain("paused");
+    expect(states).toContain("listening");
+
+    host.advance(60_000);
+    const interrupted = host.events.filter(
+      (event) => event.topic === `session:${session}` && event.type === "audio.interrupted",
+    );
+    expect(interrupted).toHaveLength(1);
   });
 });

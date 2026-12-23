@@ -30,6 +30,7 @@ use windagent_store::{
 };
 use windagent_workspace::{RestoredChangeSet, RestoredFile, Workspace, WorkspaceEvent};
 
+use crate::session_config::{SessionConfig, SessionPermission};
 use crate::state::{HostState, context_window_of, protocol_of};
 
 /// `WINDAGENT_TEMPERATURE` (P5.4): mẫu nhiệt sampling cho phiên tạo qua
@@ -455,8 +456,8 @@ pub struct SessionActor {
     prompt_ids: Mutex<HashMap<String, TurnId>>,
     /// Kết quả đã trả cho từng `client_request_id` của `session/steer` (G6 V6-B).
     steer_ids: Mutex<HashMap<String, bool>>,
-    /// Ghi đè chế độ quyền trên host cho phiên này (ví dụ khi chọn host auto hoặc rơi từ VM về host auto).
-    host_permission_mode_override: Mutex<Option<windagent_protocol::v3::HostPermissionMode>>,
+    /// Cấu hình riêng của phiên, giữ qua lần khởi động lại host.
+    config: Mutex<SessionConfig>,
     index_notify: Arc<tokio::sync::Notify>,
     indexer: Mutex<Option<JoinHandle<()>>>,
     last_indexed: Arc<AtomicU64>,
@@ -734,7 +735,7 @@ impl SessionActor {
             workspace_id: workspace.id().clone(),
             prompt_ids: Mutex::new(HashMap::new()),
             steer_ids: Mutex::new(HashMap::new()),
-            host_permission_mode_override: Mutex::new(None),
+            config: Mutex::new(SessionConfig::default()),
             index_notify: Arc::new(tokio::sync::Notify::new()),
             indexer: Mutex::new(None),
             last_indexed: Arc::new(AtomicU64::new(0)),
@@ -868,35 +869,72 @@ impl SessionActor {
             workspace_id: workspace.workspace.id().clone(),
             prompt_ids: Mutex::new(HashMap::new()),
             steer_ids: Mutex::new(HashMap::new()),
-            host_permission_mode_override: Mutex::new(None),
+            config: Mutex::new(SessionConfig::default()),
             index_notify: Arc::new(tokio::sync::Notify::new()),
             indexer: Mutex::new(None),
             last_indexed: Arc::new(AtomicU64::new(0)),
         });
+        let config = actor
+            .state
+            .scheduler
+            .store()
+            .with_conn(|conn| Ok(crate::session_config::load(conn, actor.session.id())?))
+            .map_err(|_| ErrorCode::Internal)?;
+        actor.apply_config(config);
         actor.index_now().await;
         Ok(actor)
     }
 
-    pub fn set_host_permission_mode_override(
-        &self,
-        mode: Option<windagent_protocol::v3::HostPermissionMode>,
-    ) {
-        if let Ok(mut slot) = self.host_permission_mode_override.lock() {
-            *slot = mode;
+    /// Saves the given fields, then applies them; the others stay. A running
+    /// turn meets the new permission at its next tool call.
+    pub fn configure(&self, change: SessionConfig) -> Result<(), ErrorCode> {
+        let config = self.config().with(change);
+        self.state
+            .scheduler
+            .store()
+            .with_conn(|conn| {
+                Ok(crate::session_config::save(
+                    conn,
+                    self.session.id(),
+                    config,
+                )?)
+            })
+            .map_err(|_| ErrorCode::Internal)?;
+        self.apply_config(config);
+        // More workers may be allowed to start now.
+        self.state.on_parallel_slot_freed();
+        Ok(())
+    }
+
+    fn apply_config(&self, config: SessionConfig) {
+        if let Ok(mut slot) = self.config.lock() {
+            *slot = config;
+        }
+        if let Some(permission) = config.permission {
+            self.session
+                .set_read_only(permission == SessionPermission::ReadOnly);
+            crate::safety::install_with_mode(
+                &self.session,
+                &self.state,
+                Some(permission.host_mode()),
+            );
         }
     }
 
     #[must_use]
-    pub fn effective_host_permission_mode(&self) -> windagent_protocol::v3::HostPermissionMode {
-        if let Ok(slot) = self.host_permission_mode_override.lock()
-            && let Some(mode) = *slot
-        {
-            return mode;
-        }
-        self.state
-            .settings_snapshot()
-            .host_permission_mode
-            .unwrap_or_default()
+    pub fn config(&self) -> SessionConfig {
+        self.config.lock().map(|config| *config).unwrap_or_default()
+    }
+
+    #[must_use]
+    pub fn effective_permission(&self) -> SessionPermission {
+        self.config().permission.unwrap_or_else(|| {
+            self.state
+                .settings_snapshot()
+                .host_permission_mode
+                .unwrap_or_default()
+                .into()
+        })
     }
 
     pub fn notify_index(&self) {
