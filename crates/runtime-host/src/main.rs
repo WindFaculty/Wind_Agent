@@ -1,9 +1,7 @@
 use std::{io, path::PathBuf, sync::Arc};
 use windagent_protocol::Profile;
 use windagent_runtime_host::{
-    host::{HostRuntime, serve_stdio},
-    memory::HostPaths,
-    win32::WindowsCredentialManagerStore,
+    host::HostRuntime, memory::HostPaths, stdio, win32::WindowsCredentialManagerStore,
 };
 
 struct CliArgs {
@@ -16,6 +14,9 @@ struct CliArgs {
     profile_root: Option<PathBuf>,
     /// `--mcp-orch`: run the `windagent-orch` MCP stdio server child mode.
     mcp_orch: bool,
+    /// `--dev-api <port>`: API v4 on a loopback WebSocket.
+    #[cfg(debug_assertions)]
+    dev_api: Option<u16>,
 }
 
 const USAGE: &str = "\
@@ -33,6 +34,14 @@ windagent-runtime-host --mcp-orch
   -h, --help           print this help
 ";
 
+#[cfg(debug_assertions)]
+const DEV_USAGE: &str = "\
+  --dev-api <port>     debug builds: serve API v4 on a loopback WebSocket until
+                       stdin closes; 0 picks a free port
+";
+#[cfg(not(debug_assertions))]
+const DEV_USAGE: &str = "";
+
 fn parse_args() -> io::Result<CliArgs> {
     let mut profile = Profile::Dev;
     let mut config_dir = None;
@@ -40,6 +49,8 @@ fn parse_args() -> io::Result<CliArgs> {
     let mut log_dir = None;
     let mut profile_root = None;
     let mut mcp_orch = false;
+    #[cfg(debug_assertions)]
+    let mut dev_api = None;
     let mut profile_flags = false;
 
     let mut args = std::env::args().skip(1);
@@ -85,11 +96,19 @@ fn parse_args() -> io::Result<CliArgs> {
                     io::Error::new(io::ErrorKind::InvalidInput, "missing --profile-root value")
                 })?));
             }
+            #[cfg(debug_assertions)]
+            "--dev-api" => {
+                profile_flags = true;
+                let port = args.next().and_then(|port| port.parse().ok());
+                dev_api = Some(port.ok_or_else(|| {
+                    io::Error::new(io::ErrorKind::InvalidInput, "invalid --dev-api port")
+                })?);
+            }
             "--mcp-orch" => {
                 mcp_orch = true;
             }
             "--help" | "-h" => {
-                print!("{USAGE}");
+                print!("{USAGE}{DEV_USAGE}");
                 std::process::exit(0);
             }
             other => {
@@ -114,11 +133,21 @@ fn parse_args() -> io::Result<CliArgs> {
         log_dir,
         profile_root,
         mcp_orch,
+        #[cfg(debug_assertions)]
+        dev_api,
     })
 }
 
-#[tokio::main]
-async fn main() -> io::Result<()> {
+fn main() -> io::Result<()> {
+    let runtime = tokio::runtime::Runtime::new()?;
+    let ended = runtime.block_on(run());
+    // A read of stdin cannot be cancelled, so waiting for it would keep a
+    // stopped host alive until the client closes the pipe.
+    runtime.shutdown_background();
+    ended
+}
+
+async fn run() -> io::Result<()> {
     // Both `ring` and `aws-lc-rs` appear in the workspace dependency graph via
     // transitive crates; install a single default CryptoProvider so rustls TLS
     // (used by Gemini Live WebSockets) never panics on ambiguous providers.
@@ -155,5 +184,9 @@ async fn main() -> io::Result<()> {
         paths,
         Arc::new(WindowsCredentialManagerStore),
     )?);
-    serve_stdio(runtime).await
+    #[cfg(debug_assertions)]
+    if let Some(port) = cli.dev_api {
+        return windagent_runtime_host::v4::dev::serve(runtime, port).await;
+    }
+    stdio::serve(runtime).await
 }

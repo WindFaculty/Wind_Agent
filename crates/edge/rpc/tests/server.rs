@@ -275,6 +275,24 @@ async fn events_continue_after_a_lost_connection() {
 }
 
 #[tokio::test]
+async fn an_invalidated_topic_asks_for_a_new_snapshot() {
+    let fixture = fixture();
+    say(&fixture.hub, "một");
+    let before = fixture.hub.watermark::<SessionTopic>(Some("s"));
+    fixture.hub.invalidate::<SessionTopic>(Some("s"));
+    let mut client = Client::greeted(&fixture.server).await;
+    let topics = json!({"topics": [{"topic": "session:s", "since": before}]});
+    client.command("event.subscribe", topics, "a").await;
+    say(&fixture.hub, "hai");
+    let event = client.read().await;
+    // One number is skipped, which is how a client sees that it missed something.
+    assert_eq!(event["params"]["seq"].as_u64(), Some(before.seq.get() + 2));
+
+    let after = fixture.hub.watermark::<SessionTopic>(Some("s"));
+    assert_eq!(after.seq.get(), before.seq.get() + 2);
+}
+
+#[tokio::test]
 async fn a_flood_of_events_does_not_block_requests() {
     let fixture = fixture();
     let mut client = Client::greeted(&fixture.server).await;

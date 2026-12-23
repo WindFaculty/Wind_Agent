@@ -130,21 +130,49 @@ impl FrameSender {
     }
 }
 
+/// One notification, handed to API v4 instead of a v3 client.
+#[derive(Debug, Clone)]
+pub enum HostEvent {
+    Host(HostUpdate),
+    Session(SessionUpdateNotification),
+    Workspace(WorkspaceUpdateNotification),
+    Browser(BrowserUpdate),
+    Assistant(AssistantUpdate),
+    Mcp(McpStatusNotification),
+    Lsp(LspStatusNotification),
+    Skills(SkillsChangedNotification),
+    Schedules(SchedulesChangedNotification),
+    Runs(RunsChangedNotification),
+    Orchestration(OrchUpdateNotification),
+    /// The approvals of background work changed.
+    Approvals,
+    /// Not from the host: tells the sender that everything before it is read.
+    Barrier(Arc<tokio::sync::Notify>),
+}
+
+#[derive(Clone)]
+enum Output {
+    /// Encoded v3 notifications for the client.
+    Frames(FrameSender),
+    /// Never blocks: the reader calls handlers that notify in turn.
+    Events(mpsc::UnboundedSender<HostEvent>),
+}
+
 /// Host-initiated notification streams. Each scope has its own monotonic `seq`;
 /// the host scope owns the counter here, while session/workspace callers pass
 /// the seq from their event log.
 #[derive(Clone)]
 pub struct Notifier {
-    sender: FrameSender,
+    output: Output,
     host_seq: Arc<AtomicU64>,
     host_order: Arc<tokio::sync::Mutex<()>>,
     assistant_seq: Arc<AtomicU64>,
 }
 
 impl Notifier {
-    fn new(sender: FrameSender) -> Self {
+    fn new(output: Output) -> Self {
         Self {
-            sender,
+            output,
             host_seq: Arc::new(AtomicU64::new(0)),
             host_order: Arc::new(tokio::sync::Mutex::new(())),
             assistant_seq: Arc::new(AtomicU64::new(0)),
@@ -152,6 +180,13 @@ impl Notifier {
     }
 
     pub async fn notify_host(&self, update: HostUpdate) {
+        let sender = match &self.output {
+            Output::Events(events) => {
+                let _ = events.send(HostEvent::Host(update));
+                return;
+            }
+            Output::Frames(sender) => sender,
+        };
         // Serialise seq allocation with the enqueue so observers see 1,2,3…
         let _order = self.host_order.lock().await;
         let seq = self.host_seq.fetch_add(1, Ordering::SeqCst) + 1;
@@ -159,54 +194,65 @@ impl Notifier {
             seq: SafeU64::saturating(seq),
             update,
         };
-        self.send(HOST_UPDATE, notification).await;
+        send_frame(sender, HOST_UPDATE, notification).await;
     }
 
     pub async fn notify_session(&self, notification: SessionUpdateNotification) {
-        self.send(SESSION_UPDATE, notification).await;
+        self.send(SESSION_UPDATE, notification, HostEvent::Session)
+            .await;
     }
 
     pub async fn notify_workspace(&self, notification: WorkspaceUpdateNotification) {
-        self.send(WORKSPACE_UPDATE, notification).await;
+        self.send(WORKSPACE_UPDATE, notification, HostEvent::Workspace)
+            .await;
     }
 
     pub async fn notify_browser(&self, update: BrowserUpdate) {
-        self.send(BROWSER_UPDATE, update).await;
+        self.send(BROWSER_UPDATE, update, HostEvent::Browser).await;
     }
 
     pub async fn notify_assistant(&self, update: AssistantUpdate) {
+        let sender = match &self.output {
+            Output::Events(events) => {
+                let _ = events.send(HostEvent::Assistant(update));
+                return;
+            }
+            Output::Frames(sender) => sender,
+        };
         let seq = self.assistant_seq.fetch_add(1, Ordering::SeqCst) + 1;
         let notification = AssistantUpdateNotification {
             seq: SafeU64::saturating(seq),
             update,
         };
-        self.send(ASSISTANT_UPDATE, notification).await;
+        send_frame(sender, ASSISTANT_UPDATE, notification).await;
     }
 
     #[allow(dead_code)] // consumed by later M3a phases.
     pub async fn notify_mcp_status(&self, status: McpStatusNotification) {
-        self.send(MCP_STATUS, status).await;
+        self.send(MCP_STATUS, status, HostEvent::Mcp).await;
     }
 
     pub async fn notify_lsp_status(&self, status: LspStatusNotification) {
-        self.send(LSP_STATUS, status).await;
+        self.send(LSP_STATUS, status, HostEvent::Lsp).await;
     }
 
     #[allow(dead_code)] // consumed by later M3a phases.
     pub async fn notify_skills_changed(&self, changed: SkillsChangedNotification) {
-        self.send(SKILLS_CHANGED, changed).await;
+        self.send(SKILLS_CHANGED, changed, HostEvent::Skills).await;
     }
 
     pub async fn notify_schedules_changed(&self, changed: SchedulesChangedNotification) {
-        self.send(SCHEDULES_CHANGED, changed).await;
+        self.send(SCHEDULES_CHANGED, changed, HostEvent::Schedules)
+            .await;
     }
 
     pub async fn notify_runs_changed(&self, changed: RunsChangedNotification) {
-        self.send(RUNS_CHANGED, changed).await;
+        self.send(RUNS_CHANGED, changed, HostEvent::Runs).await;
     }
 
     pub async fn notify_orch_update(&self, notification: OrchUpdateNotification) {
-        self.send(ORCH_UPDATE, notification).await;
+        self.send(ORCH_UPDATE, notification, HostEvent::Orchestration)
+            .await;
     }
 
     pub async fn notify_approvals_changed(&self, pending_count: u64) {
@@ -215,27 +261,42 @@ impl Notifier {
             windagent_protocol::v3::ApprovalsChangedNotification {
                 pending_count: SafeU64::saturating(pending_count),
             },
+            |_| HostEvent::Approvals,
         )
         .await;
     }
 
-    async fn send<T: Serialize>(&self, method: &str, params: T) {
-        let notification = json!({
-            "jsonrpc": JSON_RPC,
-            "method": method,
-            "params": params,
-        });
-        let bytes = match serde_json::to_vec(&notification) {
-            Ok(bytes) => bytes,
-            Err(error) => {
-                eprintln!("windagent-runtime-host: cannot encode {method} notification: {error}");
-                return;
+    async fn send<T: Serialize>(
+        &self,
+        method: &str,
+        params: T,
+        event: impl FnOnce(T) -> HostEvent,
+    ) {
+        match &self.output {
+            Output::Events(events) => {
+                let _ = events.send(event(params));
             }
-        };
-        if let Err(error) = self.sender.send(bytes).await {
-            // Nothing is dropped silently; log the failure without payload contents.
-            eprintln!("windagent-runtime-host: {method} notification not queued ({error:?})");
+            Output::Frames(sender) => send_frame(sender, method, params).await,
         }
+    }
+}
+
+async fn send_frame<T: Serialize>(sender: &FrameSender, method: &str, params: T) {
+    let notification = json!({
+        "jsonrpc": JSON_RPC,
+        "method": method,
+        "params": params,
+    });
+    let bytes = match serde_json::to_vec(&notification) {
+        Ok(bytes) => bytes,
+        Err(error) => {
+            eprintln!("windagent-runtime-host: cannot encode {method} notification: {error}");
+            return;
+        }
+    };
+    if let Err(error) = sender.send(bytes).await {
+        // Nothing is dropped silently; log the failure without payload contents.
+        eprintln!("windagent-runtime-host: {method} notification not queued ({error:?})");
     }
 }
 
@@ -263,7 +324,29 @@ impl HostContext {
         sender: FrameSender,
         available_capabilities: Vec<String>,
     ) -> Self {
-        let notifier = Notifier::new(sender.clone());
+        let notifier = Notifier::new(Output::Frames(sender.clone()));
+        Self::with_notifier(runtime, state, sender, available_capabilities, notifier)
+    }
+
+    /// Context for calling v3 handlers from API v4: notifications go to
+    /// `events` and there is no client to write frames to.
+    pub(crate) fn detached(
+        runtime: Arc<HostRuntime>,
+        state: Arc<HostState>,
+        events: mpsc::UnboundedSender<HostEvent>,
+    ) -> Self {
+        let (sender, _) = FrameSender::start(tokio::io::sink(), usize::MAX);
+        let notifier = Notifier::new(Output::Events(events));
+        Self::with_notifier(runtime, state, sender, Vec::new(), notifier)
+    }
+
+    fn with_notifier(
+        runtime: Arc<HostRuntime>,
+        state: Arc<HostState>,
+        sender: FrameSender,
+        available_capabilities: Vec<String>,
+        notifier: Notifier,
+    ) -> Self {
         state.attach_notifier(notifier.clone());
         Self {
             notifier,

@@ -17,6 +17,7 @@ pub(crate) mod m3a;
 mod m3b;
 mod maintenance;
 mod misc;
+pub(crate) use misc::encode_base64;
 mod orch;
 mod review;
 pub(crate) mod session;

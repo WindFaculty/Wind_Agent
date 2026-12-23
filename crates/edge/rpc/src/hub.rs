@@ -143,6 +143,17 @@ impl EventHub {
         self.position(seq)
     }
 
+    /// Leaves a gap in the numbers, so that every client of the topic loads a
+    /// new snapshot. Use it when what happened cannot be told as events.
+    pub fn invalidate<T: TopicFamily>(&self, key: Option<&str>) {
+        let topic = topic_name::<T>(key);
+        if let Some(log) = self.lock().topics.get_mut(&topic) {
+            log.last_seq += 1;
+            log.events.clear();
+            log.bytes = 0;
+        }
+    }
+
     /// Changes whenever an event is published.
     pub(crate) fn changes(&self) -> watch::Receiver<u64> {
         self.changed.subscribe()
