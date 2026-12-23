@@ -11,20 +11,20 @@ crate::methods! {
     query "vm.shared.status" VmSharedStatus(VmSharedParams) -> SharedVmStatusResult,
         v3 ["agent_vm/status"];
     /// Boots the shared machine. `Job.result` is `{ "name" }`.
-    job "vm.shared.start" VmSharedStart(VmSharedStartParams) -> JobAccepted, v3 ["agent_vm/start"];
+    job "vm.shared.start" VmSharedStart(VmSharedStartParams) -> JobAccepted => VmSharedStartResult, v3 ["agent_vm/start"];
     /// Stops the shared machine.
     command "vm.shared.stop" VmSharedStop(VmSharedStopParams) -> SharedVmStatus, v3 ["agent_vm/stop"];
     /// Changes processors or memory of the shared machine while it runs.
     command "vm.shared.resource.set" VmSharedResourceSet(VmSharedResourceSetParams) -> SharedVmStatus,
         v3 ["agent_vm/set_resources"];
     /// Grows the disk; it cannot shrink. `Job.result` is `{ "disk_gib" }`.
-    job "vm.shared.disk.resize" VmSharedDiskResize(VmSharedDiskResizeParams) -> JobAccepted,
+    job "vm.shared.disk.resize" VmSharedDiskResize(VmSharedDiskResizeParams) -> JobAccepted => VmSharedDiskResizeResult,
         v3 ["agent_vm/resize_disk"];
     /// Builds the base template. `Job.result` is `{ "version", "path", "size_bytes" }`.
-    job "vm.shared.template.build" VmSharedTemplateBuild(Empty) -> JobAccepted,
+    job "vm.shared.template.build" VmSharedTemplateBuild(Empty) -> JobAccepted => VmSharedTemplateBuildResult,
         v3 ["agent_vm/build_template"];
     /// Removes folders of idle sessions. `Job.result` is `{ "removed" }`.
-    job "vm.shared.cleanup" VmSharedCleanup(VmSharedCleanupParams) -> JobAccepted,
+    job "vm.shared.cleanup" VmSharedCleanup(VmSharedCleanupParams) -> JobAccepted => VmSharedCleanupResult,
         v3 ["agent_vm/cleanup"];
 }
 
@@ -69,6 +69,29 @@ pub struct SharedVmStatusResult {
     pub vm: SharedVmStatus,
     /// Position in topic `vm:<name>`.
     pub watermark: Watermark,
+}
+
+#[dto]
+pub struct VmSharedStartResult {
+    pub name: String,
+}
+
+#[dto]
+pub struct VmSharedDiskResizeResult {
+    pub disk_gib: u32,
+}
+
+#[dto]
+pub struct VmSharedTemplateBuildResult {
+    pub version: String,
+    pub path: String,
+    pub size_bytes: SafeU64,
+}
+
+#[dto]
+pub struct VmSharedCleanupResult {
+    /// Session folders removed.
+    pub removed: u32,
 }
 
 #[dto]

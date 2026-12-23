@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 
-import type { Watermark } from "../../src";
+import type { Empty, SkillInstallPreview, Watermark } from "../../src";
 import { setup, tick, until } from "./fake";
 
 const wm = (seq: number, epoch = "a"): Watermark => ({ epoch, seq });
@@ -357,5 +357,43 @@ describe("job.wait", () => {
     const second = await waiting();
     second.api.close();
     await expect(second.result).rejects.toMatchObject({ code: expect.any(String) });
+  });
+
+  test("a job method returns a handle that waits with its declared result type", async () => {
+    const { api, host } = await setup();
+    const started = api.skill.install.start({ source_url: "https://example.com/skill.git" });
+    host.reply(await host.next("skill.install.start"), { job_id: "j2" });
+    const handle = await started;
+    expect(handle.job_id).toBe("j2");
+
+    const result = handle.wait();
+    result.catch(() => undefined);
+    const subscribe = await host.next("event.subscribe");
+    expect(subscribe.params).toEqual({ topics: [{ topic: "job:j2" }] });
+    host.accept(subscribe);
+    host.reply(
+      await host.next("job.get"),
+      job("succeeded", {
+        result: {
+          staging_id: "stg_1",
+          name: "skill",
+          description: "Mô tả",
+          existing: false,
+          files: [],
+        },
+      }),
+    );
+    const typed: SkillInstallPreview = await result;
+    expect(typed.staging_id).toBe("stg_1");
+    const empty = api.session.compact({ session_id: "s" });
+    host.reply(await host.next("session.compact"), { job_id: "j3" });
+    const emptyHandle = await empty;
+    const done = emptyHandle.wait();
+    done.catch(() => undefined);
+    host.accept(await host.next("event.subscribe", 1));
+    host.reply(await host.next("job.get", 1), job("succeeded", { result: {} }));
+    const nothing: Empty = await done;
+    expect(nothing).toEqual({});
+    api.close();
   });
 });

@@ -26,6 +26,8 @@ pub struct UsageSummaryParams {
     pub from_ms: SafeU64,
     /// End of the range, Unix milliseconds, exclusive.
     pub to_ms: SafeU64,
+    /// Minutes east of UTC for day boundaries; UTC when omitted.
+    pub utc_offset_minutes: Option<i32>,
 }
 
 #[dto]
@@ -42,7 +44,7 @@ pub struct UsageTotals {
 
 #[dto]
 pub struct UsageDayTotals {
-    /// Day in `YYYY-MM-DD` (UTC).
+    /// Day in `YYYY-MM-DD`, in the offset from `utc_offset_minutes` (UTC by default).
     pub day: String,
     pub totals: UsageTotals,
 }

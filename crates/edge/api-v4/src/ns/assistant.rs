@@ -49,11 +49,10 @@ crate::methods! {
     /// Turns recorded audio into text, without a conversation.
     command "assistant.transcribe" AssistantTranscribe(AssistantAudioParams) -> AssistantTranscript,
         v3 ["assistant/transcribe"], timeout_ms 120_000;
-    /// Starts a voice call with an agent or the assistant. The app has one microphone: a call
-    /// that is running is paused, and goes on when this one ends.
+    /// Starts a voice call with an agent or the assistant. The app has one microphone: a call that is running is paused and resumes when this one ends or stops. A paused call keeps its audio WebSocket; the host sends nothing and ignores its audio while paused, `call.updated` reports the pause and the resume, and if the WebSocket dropped while paused, call `voice.call.start` for the paused target to open a new one.
     command "voice.call.start" VoiceCallStart(VoiceCallStartParams) -> VoiceCallStartResult,
         v3 ["assistant/start"];
-    /// Ends the voice call. Succeeds when it already ended.
+    /// Ends the voice call; the paused call, if any, resumes. Succeeds when it already ended.
     command "voice.call.stop" VoiceCallStop(VoiceCallStopParams) -> Empty, v3 ["assistant/stop"];
     /// Which call holds the microphone, and which one waits paused.
     query "voice.call.get" VoiceCallGet(Empty) -> VoiceCallGetResult, v3 [];

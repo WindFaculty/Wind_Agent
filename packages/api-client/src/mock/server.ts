@@ -24,6 +24,7 @@ import { approvalHandlers } from "./ns/approval";
 import { assistantHandlers } from "./ns/assistant";
 import { changeHandlers } from "./ns/change";
 import { eventHandlers } from "./ns/event";
+import { extensionHandlers } from "./ns/extension";
 import { fileHandlers } from "./ns/file";
 import { gitHandlers } from "./ns/git";
 import { jobHandlers, Jobs } from "./ns/job";
@@ -70,6 +71,7 @@ const HANDLERS: Handlers = {
   ...vmHandlers,
   ...assistantHandlers,
   ...voiceHandlers,
+  ...extensionHandlers,
   ...orchestrationHandlers,
   ...workspaceHandlers,
   ...fileHandlers,

@@ -9,6 +9,7 @@ use tokio::io::DuplexStream;
 use tokio::sync::Notify;
 use tokio::time::timeout;
 use windagent_api_v4::error::{ApiError, ErrorCode};
+use windagent_api_v4::ns::model::{ModelRefresh, ModelRefreshResult};
 use windagent_api_v4::ns::session::{SessionCompact, SessionDelete, SessionEvent, SessionTopic};
 use windagent_api_v4::ns::system::SystemHealth;
 use windagent_api_v4::value::Empty;
@@ -43,10 +44,18 @@ fn fixture() -> Fixture {
         host.deleted.fetch_add(1, Ordering::SeqCst);
         Ok(Empty {})
     });
-    router.handle::<SessionCompact, _, _>(move |host, params| {
+    let model_jobs = Arc::clone(&jobs);
+    router.handle::<SessionCompact, _, _>(move |host, _params| {
         let accepted = jobs.start::<SessionCompact, _, _>("Nén lịch sử", |_| async move {
             host.release.notified().await;
-            Ok(json!({"session": params.session_id}))
+            Ok(Empty {})
+        });
+        async { Ok(accepted) }
+    });
+    router.handle::<ModelRefresh, _, _>(move |host, _params| {
+        let accepted = model_jobs.start::<ModelRefresh, _, _>("Làm mới danh mục", |_| async move {
+            host.release.notified().await;
+            Ok(ModelRefreshResult { models: 3 })
         });
         async { Ok(accepted) }
     });
@@ -356,4 +365,22 @@ async fn jobs_report_progress_and_can_be_cancelled() {
         .await;
     assert_eq!(rest["result"]["items"][0]["job_id"], first);
     assert!(rest["result"].get("next_cursor").is_none());
+}
+
+#[tokio::test]
+async fn a_job_result_keeps_the_type_declared_by_its_method() {
+    let fixture = fixture();
+    let mut client = Client::greeted(&fixture.server).await;
+    let accepted = client.command("model.refresh", json!({}), "r").await;
+    let job_id = accepted["result"]["job_id"].clone();
+    fixture.host.release.notify_waiters();
+    let job = loop {
+        let reply = client.call("job.get", json!({"job_id": job_id})).await;
+        match reply["result"]["state"].as_str() {
+            Some("succeeded") => break reply["result"].clone(),
+            Some("failed") => panic!("job failed: {reply}"),
+            _ => tokio::time::sleep(Duration::from_millis(5)).await,
+        }
+    };
+    assert_eq!(job["result"], json!({"models": 3}));
 }

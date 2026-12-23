@@ -192,7 +192,7 @@ describe("sample plan", () => {
       { runner: "acp:opencode", name: "opencode", available: true },
     ]);
 
-    const current = host.send("setting.get", {});
+    const current = host.send("setting.get", {}).setting;
     host.send("setting.update", {
       orchestration: { ...current.orchestration, external_workers_enabled: false },
     });

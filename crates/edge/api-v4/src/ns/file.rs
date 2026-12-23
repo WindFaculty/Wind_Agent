@@ -16,6 +16,8 @@ crate::methods! {
     command "file.write" FileWrite(FileWriteParams) -> FileWriteResult, v3 ["fs/write"];
     /// Searches the workspace for text, line by line.
     query "file.search" FileSearch(FileSearchParams) -> FileSearchResult, v3 ["fs/search"];
+    /// Finds files by name or path, matches in the file name first.
+    query "file.find" FileFind(FileFindParams) -> FileFindResult, v3 [];
     /// Opens a read-only loopback address that serves an HTML file with its CSS and images for an iframe.
     command "file.preview.open" FilePreviewOpen(FilePreviewOpenParams) -> FilePreviewOpenResult, v3 [];
 }
@@ -94,6 +96,8 @@ pub struct FileReadResult {
     pub total_lines: SafeU64,
     /// `true` when the file has lines outside `content`.
     pub truncated: bool,
+    /// Position in topic `workspace:<id>`.
+    pub watermark: Watermark,
 }
 
 #[dto]
@@ -119,6 +123,8 @@ pub struct FileSearchParams {
     pub query: String,
     /// Treat `query` as a regular expression; literal text when omitted or `false`.
     pub regex: Option<bool>,
+    /// Match the letter case when `true`; case-insensitive when omitted or `false`.
+    pub case_sensitive: Option<bool>,
     /// Glob over workspace paths, such as `src/**/*.rs`.
     pub glob: Option<String>,
     /// Most matches to return, 1 to 5000.
@@ -138,6 +144,26 @@ pub struct FileSearchResult {
     pub items: Vec<FileSearchMatch>,
     /// `true` when the file has more matches than returned.
     pub truncated: bool,
+}
+
+#[dto]
+pub struct FileFindParams {
+    pub workspace_id: WorkspaceId,
+    /// Part of a path or file name, ignoring case; a match in the file name ranks first.
+    pub query: String,
+    /// Most files to return; 50 when omitted, at most 200.
+    pub limit: Option<u32>,
+}
+
+#[dto]
+pub struct FileFindItem {
+    /// Path relative to the workspace root.
+    pub path: String,
+}
+
+#[dto]
+pub struct FileFindResult {
+    pub items: Vec<FileFindItem>,
 }
 
 #[dto]
