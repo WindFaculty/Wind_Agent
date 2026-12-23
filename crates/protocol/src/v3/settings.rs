@@ -572,12 +572,18 @@ impl Default for LspSettings {
 }
 
 /// Code graph of the workspace (DOC-AUTO-006).
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct CodeGraphSettings {
-    /// Gives the Agent the `code_graph` tool.
-    #[serde(default)]
+    /// Gives the Agent the `code_graph` tool. On unless switched off.
+    #[serde(default = "default_true")]
     pub agent_tool: bool,
+}
+
+impl Default for CodeGraphSettings {
+    fn default() -> Self {
+        Self { agent_tool: true }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]

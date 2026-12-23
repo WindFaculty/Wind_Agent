@@ -2836,7 +2836,7 @@ export interface ClientInfo {
  */
 export interface CodeGraphSettings {
   /**
-   * Gives the Agent the `code_graph` tool.
+   * Gives the Agent the `code_graph` tool. On unless switched off.
    */
   agent_tool?: boolean;
 }

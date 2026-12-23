@@ -2939,8 +2939,8 @@
       "description": "Code graph of the workspace (DOC-AUTO-006).",
       "properties": {
         "agent_tool": {
-          "default": false,
-          "description": "Gives the Agent the `code_graph` tool.",
+          "default": true,
+          "description": "Gives the Agent the `code_graph` tool. On unless switched off.",
           "type": "boolean"
         }
       },

@@ -9,10 +9,15 @@ use serde_json::{Value, json};
 
 const WAIT: Duration = Duration::from_secs(60);
 
-fn enable(profile: &ProfileFixture, enabled: bool) {
+/// `None` leaves the setting out, as in a profile that never saw it.
+fn enable(profile: &ProfileFixture, enabled: Option<bool>) {
     let mut settings =
         serde_json::to_value(windagent_runtime_host::state::default_settings()).expect("settings");
-    settings["code_graph"] = json!({ "agent_tool": enabled });
+    if let Some(enabled) = enabled {
+        settings["code_graph"] = json!({ "agent_tool": enabled });
+    } else if let Some(settings) = settings.as_object_mut() {
+        settings.remove("code_graph");
+    }
     settings["default_execution"] = json!("host");
     settings["host_permission_mode"] = json!("ask");
     settings["enabled_paid_models"] = json!([
@@ -32,14 +37,18 @@ struct Run {
     _profile: ProfileFixture,
 }
 
-fn start(workspace: &WorkspaceFixture, providers: &[(&str, &MockProvider)], enabled: bool) -> Run {
+fn start(
+    workspace: &WorkspaceFixture,
+    providers: &[(&str, &MockProvider)],
+    enabled: impl Into<Option<bool>>,
+) -> Run {
     let profile = ProfileFixture::new();
     let catalog: Vec<_> = providers
         .iter()
         .map(|(id, mock)| ((*id).to_string(), mock.port))
         .collect();
     profile.write_catalog(&catalog);
-    enable(&profile, enabled);
+    enable(&profile, enabled.into());
     let mut host = HostProcess::spawn(&profile);
     host.initialize();
     for (id, _) in providers {
@@ -156,7 +165,7 @@ fn the_tool_answers_and_sees_what_it_just_wrote() {
 
 #[test]
 fn switched_off_the_tools_and_the_instructions_are_unchanged() {
-    let first_request = |enabled: bool| {
+    let first_request = |enabled: Option<bool>| {
         let mock = MockProvider::start(vec![done()]);
         let workspace = workspace();
         let mut run = start(&workspace, &[("mock-1", &mock)], enabled);
@@ -166,8 +175,10 @@ fn switched_off_the_tools_and_the_instructions_are_unchanged() {
         let system = request["messages"][0]["content"].to_string();
         (request["tools"].clone(), system)
     };
-    let (off, system_off) = first_request(false);
-    let (mut on, system_on) = first_request(true);
+    let (off, system_off) = first_request(Some(false));
+    let (mut on, system_on) = first_request(Some(true));
+    let (unset, _) = first_request(None);
+    assert_eq!(unset, on, "the tool is on unless switched off");
     // Without a word in the instructions the model never tries the tool.
     assert!(system_on.contains("`code_graph`"), "{system_on}");
     assert!(!system_off.contains("code_graph"), "{system_off}");

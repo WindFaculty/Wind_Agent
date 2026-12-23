@@ -41,7 +41,7 @@ pub(crate) fn install(
     let enabled = settings
         .code_graph
         .as_ref()
-        .is_some_and(|code_graph| code_graph.agent_tool);
+        .is_none_or(|code_graph| code_graph.agent_tool);
     let mode = CodeGraphToolMode::from_env(enabled);
     if mode == CodeGraphToolMode::Off {
         return;

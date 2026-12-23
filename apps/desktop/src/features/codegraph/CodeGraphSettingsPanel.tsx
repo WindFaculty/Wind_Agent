@@ -24,7 +24,7 @@ export function CodeGraphSettingsView({ enabled, saving, failed, onToggle }: {
 }
 
 export function CodeGraphSettingsPanel() {
-  const enabled = useSettingsStore((state) => state.settings.code_graph?.agent_tool ?? false);
+  const enabled = useSettingsStore((state) => state.settings.code_graph?.agent_tool ?? true);
   const save = useSettingsStore((state) => state.save);
   const [saving, setSaving] = useState(false);
   const [failed, setFailed] = useState(false);
