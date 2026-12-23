@@ -1,2 +1,2 @@
-export { activeTurn, isEnded, sessionTitle } from "./model";
+export { activeTurn, isEnded, PERMISSIONS, sessionTitle } from "./model";
 export { useLoadOlder, useSession, useSessionList } from "./queries";

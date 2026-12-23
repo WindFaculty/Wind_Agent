@@ -1,5 +1,5 @@
-import { ArrowUp, Paperclip, Square, X } from "lucide-react";
-import { useRef, useState, type KeyboardEvent } from "react";
+import { ArrowUp, Mic, Paperclip, Square, X } from "lucide-react";
+import { useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import { excerptBlocks, quoteText, useExcerpts } from "@/entities/excerpt";
 import type { ContentBlock } from "@/shared/api";
 import { baseName } from "@/shared/lib/format";
@@ -9,13 +9,17 @@ import { readImage, type Attachment } from "./attachment";
 
 interface Props {
   running: boolean;
+  /** The voice call with this agent, while there is one. */
+  call: ReactNode;
+  /** Starts a call; absent when none can start now. */
+  onTalk: (() => void) | undefined;
   /** Resolves with `true` when the message was taken, which clears the box. */
   onSend(content: ContentBlock[]): Promise<boolean>;
   onStop(): void;
   onError(message: string): void;
 }
 
-export function Composer({ running, onSend, onStop, onError }: Props) {
+export function Composer({ running, call, onTalk, onSend, onStop, onError }: Props) {
   const [text, setText] = useState("");
   const [images, setImages] = useState<Attachment[]>([]);
   const { items: excerpts, remove, clear } = useExcerpts();
@@ -60,6 +64,7 @@ export function Composer({ running, onSend, onStop, onError }: Props) {
 
   return (
     <div className={css.box}>
+      {call}
       {excerpts.length > 0 && (
         <ul className={css.excerpts} aria-label="Đoạn gửi kèm">
           {excerpts.map(({ id, path, quote, note }) => (
@@ -94,7 +99,7 @@ export function Composer({ running, onSend, onStop, onError }: Props) {
       )}
       <textarea
         aria-label="Tin nhắn cho agent chính"
-        placeholder={running ? "Nhắn thêm để chỉnh hướng việc đang làm" : "Giao việc cho agent chính"}
+        placeholder={call ? "Hoặc gõ thêm ở đây" : running ? "Nhắn thêm để chỉnh hướng việc đang làm" : "Giao việc cho agent chính"}
         value={text}
         onChange={(event) => setText(event.target.value)}
         onKeyDown={onKeyDown}
@@ -124,6 +129,12 @@ export function Composer({ running, onSend, onStop, onError }: Props) {
           <Button tone="danger" onClick={onStop}>
             <Square />
             Dừng
+          </Button>
+        )}
+        {onTalk && (
+          <Button onClick={onTalk}>
+            <Mic />
+            Nói chuyện
           </Button>
         )}
         <Button tone="primary" aria-label="Gửi" title="Gửi" disabled={!ready} onClick={() => void send()}>

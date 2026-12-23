@@ -13,18 +13,39 @@
   background: rgb(0 0 0 / 55%);
 }
 
-.dialog h2 {
+.wide[open] {
+  display: flex;
+  flex-direction: column;
+  width: min(600px, calc(100vw - 32px));
+  height: min(680px, calc(100vh - 32px));
+  padding: 0;
+  overflow: hidden;
+}
+
+.dialog > header {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: space-between;
   margin-bottom: 14px;
+}
+
+.wide > header {
+  margin: 0;
+  padding: 10px 10px 2px 20px;
+}
+
+.dialog h2 {
   font-size: 1.25em;
   font-weight: 600;
 }
 
-.dialog form {
+.dialog:not(.wide) form {
   display: grid;
   gap: 13px;
 }
 
-.dialog form > div:last-child {
+.dialog:not(.wide) form > div:last-child {
   display: flex;
   gap: 8px;
   justify-content: end;

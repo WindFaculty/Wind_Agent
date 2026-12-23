@@ -1,4 +1,4 @@
-import type { Session, SessionGetResult, SessionsEvent, SessionView, Turn, TurnState } from "@/shared/api";
+import type { Permission, Session, SessionGetResult, SessionsEvent, SessionView, Turn, TurnState } from "@/shared/api";
 
 const ENDED: readonly TurnState[] = ["completed", "failed", "cancelled", "interrupted"];
 export const isEnded = (state: TurnState): boolean => ENDED.includes(state);
@@ -31,3 +31,10 @@ export function applySessionsEvent(sessions: Session[], event: SessionsEvent, wo
   const others = sessions.filter((session) => session.session_id !== event.data.session_id);
   return [event.data, ...others].sort((a, b) => b.updated_ms - a.updated_ms);
 }
+
+/** When the agent has to ask, from the usual choice to the strictest. */
+export const PERMISSIONS: readonly (readonly [Permission, string])[] = [
+  ["ask_risky", "Chỉ hỏi việc rủi ro"],
+  ["auto", "Tự chạy, không hỏi"],
+  ["read_only", "Chỉ đọc, không sửa gì"],
+];

@@ -8,7 +8,7 @@
   font-size: var(--text-sm);
 }
 
-.field :is(select, input) {
+.field :is(select, input, textarea) {
   width: 100%;
   min-height: 38px;
   padding: 7px 11px;

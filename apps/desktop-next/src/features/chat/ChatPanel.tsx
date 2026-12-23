@@ -1,10 +1,13 @@
 import { useEffect, useMemo, useRef, useState } from "react";
+import { useCall } from "@/entities/call";
 import { activeTurn, useLoadOlder, useSession } from "@/entities/session";
 import { ApiError, useClient, type ContentBlock, type SessionView } from "@/shared/api";
+import { AUTO } from "@/shared/lib/model";
 import { useNavigation } from "@/shared/navigation";
 import { Button } from "@/shared/ui/Button";
 import { Empty, Pane, PaneHead } from "@/shared/ui/Pane";
 import css from "./ChatPanel.module.css";
+import { CallBox } from "./CallBox";
 import { Composer } from "./Composer";
 import { SessionPicker } from "./SessionPicker";
 import { EntryView } from "./Timeline";
@@ -73,21 +76,31 @@ export function ChatPanel({ workspaceId }: { workspaceId: string }) {
   const [problem, setProblem] = useState<string>();
   const view = state.status === "ready" ? state.data : undefined;
   const turn = view && activeTurn(view);
+  const voice = useCall(sessionId === undefined ? undefined : { kind: "session", session_id: sessionId });
 
   useEffect(() => setProblem(undefined), [sessionId]);
+
+  /** The conversation on screen; the first message or call makes one. */
+  async function ensureSession(): Promise<string> {
+    if (sessionId !== undefined) return sessionId;
+    const { session } = await client.session.create({ workspace_id: workspaceId, model_ref: AUTO });
+    openSession(session.session_id);
+    return session.session_id;
+  }
+
+  async function talk() {
+    setProblem(undefined);
+    try {
+      await voice.start({ kind: "session", session_id: await ensureSession() });
+    } catch (error) {
+      setProblem(explain(error));
+    }
+  }
 
   async function send(content: ContentBlock[]): Promise<boolean> {
     setProblem(undefined);
     try {
-      let target = sessionId;
-      if (target === undefined) {
-        const created = await client.session.create({
-          workspace_id: workspaceId,
-          model_ref: { provider_id: "auto", model_id: "auto" },
-        });
-        target = created.session.session_id;
-        openSession(target);
-      }
+      const target = await ensureSession();
       if (turn) {
         const { accepted } = await client.turn.steer({ session_id: target, turn_id: turn.turn_id, content });
         if (accepted) return true;
@@ -126,13 +139,15 @@ export function ChatPanel({ workspaceId }: { workspaceId: string }) {
       ) : (
         <Empty>Đang mở hội thoại…</Empty>
       )}
-      {problem && (
+      {(problem ?? voice.problem) && (
         <p className={css.problem} role="alert">
-          {problem}
+          {problem ?? voice.problem}
         </p>
       )}
       <Composer
         running={turn !== undefined}
+        call={voice.call && <CallBox voice={voice} call={voice.call} />}
+        onTalk={voice.available && !voice.call && !voice.busy ? () => void talk() : undefined}
         onSend={send}
         onStop={stop}
         onError={setProblem}

@@ -9,6 +9,7 @@
 }
 
 .main {
+  position: relative;
   grid-area: main;
   min-height: 0;
   padding-right: var(--gap);
@@ -64,6 +65,15 @@
   overflow: hidden;
   border-radius: 99px;
   background: var(--sky-field);
+}
+
+.assistant:enabled:hover {
+  background: var(--sky-hover);
+}
+
+.assistant[aria-expanded="true"] {
+  background: var(--solid);
+  color: var(--accent);
 }
 
 .assistant b {
@@ -159,6 +169,17 @@
 
 .status > .gap {
   flex: 1;
+}
+
+.call svg {
+  width: 44px;
+  height: 16px;
+}
+
+.status > .call {
+  background: var(--sky-hover);
+  color: var(--sky-ink);
+  font-weight: 600;
 }
 
 .plan {

@@ -1,6 +1,7 @@
 import { useCallback } from "react";
 import { defineLive, updateLive, useLive, type AutoModel, type Client, type ModelRef } from "@/shared/api";
 import { modelKey, sameModel } from "@/shared/lib/model";
+import { serial } from "@/shared/lib/serial";
 import { applyCatalogEvent, type Catalog } from "./model";
 
 export { chatModels, trouble, unusable, type Catalog } from "./model";
@@ -20,11 +21,11 @@ export const catalogLive = defineLive<null, Catalog, "model">({
 
 export const useCatalog = () => useLive(catalogLive, null);
 
-const saving = new WeakMap<Client, Promise<unknown>>();
+const inOrder = serial();
 
 /** Changes how `auto` chooses: shown at once, saved in the order the changes were made. */
 export function changeAuto(client: Client, edit: (auto: AutoModel) => AutoModel): Promise<void> {
-  const save = async () => {
+  return inOrder(async () => {
     const show = (auto: AutoModel) =>
       updateLive(client, catalogLive, null, (catalog) =>
         catalog.auto.revision > auto.revision ? catalog : { ...catalog, auto },
@@ -45,10 +46,7 @@ export function changeAuto(client: Client, edit: (auto: AutoModel) => AutoModel)
       show(old);
       throw error;
     }
-  };
-  const done = (saving.get(client) ?? Promise.resolve()).then(save);
-  saving.set(client, done.catch(() => undefined));
-  return done;
+  });
 }
 
 /** Names models the way their provider does; the id until the catalogue is known. */

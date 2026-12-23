@@ -1,10 +1,13 @@
-import type { ReactNode } from "react";
+import { useCallback, useState, type ReactNode } from "react";
 import { AgentPage } from "@/pages/agent";
 import { MachinesPage } from "@/pages/machines";
 import { FilesPage } from "@/pages/files";
 import { GatewayPage } from "@/pages/gateway";
 import { ManagePage } from "@/pages/manage";
+import { useAssistant } from "@/entities/assistant";
+import { useCallAudio } from "@/entities/call";
 import { pickWorkspace, useWorkspaces } from "@/entities/workspace";
+import { AssistantDrawer } from "@/features/assistant";
 import { useNavigation, type PageId } from "@/shared/navigation";
 import { Button } from "@/shared/ui/Button";
 import { Empty, Pane } from "@/shared/ui/Pane";
@@ -27,11 +30,19 @@ export function Shell() {
   const picked = useNavigation((navigation) => navigation.workspaceId);
   const state = useWorkspaces();
   const workspace = state.status === "ready" ? pickWorkspace(state.data, picked) : undefined;
+  const [assistantOpen, setAssistantOpen] = useState(false);
+  const closeAssistant = useCallback(() => setAssistantOpen(false), []);
+  useCallAudio(useAssistant()?.interruptions ?? 0);
   return (
     <>
       <Scene />
       <div className={css.shell}>
-        <TopBar workspaces={state.status === "ready" ? state.data : []} current={workspace} />
+        <TopBar
+          workspaces={state.status === "ready" ? state.data : []}
+          current={workspace}
+          assistantOpen={assistantOpen}
+          onAssistant={() => setAssistantOpen((open) => !open)}
+        />
         <Rail />
         <main className={css.main}>
           {workspace ? (
@@ -52,6 +63,7 @@ export function Shell() {
               </Empty>
             </Pane>
           )}
+          {assistantOpen && <AssistantDrawer workspaceId={workspace?.workspace_id} onClose={closeAssistant} />}
         </main>
         <StatusBar />
       </div>

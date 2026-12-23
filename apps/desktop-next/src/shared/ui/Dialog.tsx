@@ -1,8 +1,19 @@
+import { X } from "lucide-react";
 import { useEffect, useRef, type ReactNode } from "react";
+import { cx } from "@/shared/lib/cx";
+import { IconButton } from "./Button";
 import css from "./Dialog.module.css";
 
-/** A question over the page. Mount it to open it. */
-export function Dialog({ title, onClose, children }: { title: string; onClose(): void; children: ReactNode }) {
+interface Props {
+  title: string;
+  /** For content that brings its own spacing and scrolling. */
+  wide?: boolean;
+  onClose(): void;
+  children: ReactNode;
+}
+
+/** A window over the page. Mount it to open it. */
+export function Dialog({ title, wide = false, onClose, children }: Props) {
   const ref = useRef<HTMLDialogElement>(null);
   useEffect(() => {
     const dialog = ref.current;
@@ -12,14 +23,19 @@ export function Dialog({ title, onClose, children }: { title: string; onClose():
   return (
     <dialog
       ref={ref}
-      className={css.dialog}
+      className={cx(css.dialog, wide && css.wide)}
       aria-label={title}
       onCancel={(event) => {
         event.preventDefault();
         onClose();
       }}
     >
-      <h2>{title}</h2>
+      <header>
+        <h2>{title}</h2>
+        <IconButton label="Đóng" onClick={onClose}>
+          <X />
+        </IconButton>
+      </header>
       {children}
     </dialog>
   );

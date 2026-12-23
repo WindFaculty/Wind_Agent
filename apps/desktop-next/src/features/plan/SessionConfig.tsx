@@ -1,15 +1,11 @@
 import { useState } from "react";
 import { chatModels, modelOptions, useCatalog, useModelName } from "@/entities/catalog";
+import { PERMISSIONS } from "@/entities/session";
 import { ApiError, useClient, useSupports, type ModelRef, type Permission, type Session } from "@/shared/api";
 import { AUTO, modelKey, sameModel } from "@/shared/lib/model";
 import { SelectField } from "@/shared/ui/Field";
 import { PaneSection } from "@/shared/ui/Pane";
 
-const PERMISSIONS: readonly (readonly [Permission, string])[] = [
-  ["ask_risky", "Chỉ hỏi việc rủi ro"],
-  ["auto", "Tự chạy, không hỏi"],
-  ["read_only", "Chỉ đọc, không sửa gì"],
-];
 const WORKERS = [1, 2, 3, 4, 6, 8];
 
 export function SessionConfig({ session }: { session: Session }) {

@@ -1,10 +1,12 @@
 import { MonitorPlay, Network } from "lucide-react";
 import { useEffect, useState } from "react";
+import { callPartner, callWords, useCalls, useMicrophone } from "@/entities/call";
 import { useOverview } from "@/entities/overview";
 import { useClient, type Overview } from "@/shared/api";
 import { formatCount, formatGib, formatPercent, formatUsd } from "@/shared/lib/format";
 import { useNavigation } from "@/shared/navigation";
 import { Meter, State } from "@/shared/ui/State";
+import { Wind } from "@/shared/ui/Wind";
 import css from "./Shell.module.css";
 
 function useClientStatus() {
@@ -44,6 +46,19 @@ function Orchestrations({ overview: { orchestrations } }: { overview: Overview }
   );
 }
 
+/** Who has the microphone now. */
+function CallState() {
+  const { active } = useCalls();
+  const muted = useMicrophone((microphone) => microphone.muted);
+  if (!active) return null;
+  return (
+    <span className={css.call} role="status">
+      <Wind live={!muted} lines={3} />
+      {callPartner(active)} {muted ? "không nghe, micro đang tắt" : callWords(active)}
+    </span>
+  );
+}
+
 /** The whole picture on one line; each part opens the page behind it. */
 export function StatusBar() {
   const connection = useClientStatus();
@@ -61,6 +76,7 @@ export function StatusBar() {
       )}
       {overview && <Orchestrations overview={overview} />}
       <span className={css.gap} />
+      <CallState />
       {connection !== "connected" && (
         <span role="status">
           <State tone="stop">{connection === "closed" ? "Đã ngắt kết nối" : "Mất kết nối, đang nối lại"}</State>
