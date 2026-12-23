@@ -203,7 +203,7 @@ fn describe(bridge: &Bridge, actor: &SessionActor) -> Session {
     Session {
         session_id: session.id().as_str().into(),
         workspace_id: actor.workspace_id.as_str().into(),
-        title: session.title().ok().filter(|title| !title.is_empty()),
+        title: session.title().ok().and_then(title),
         mode: session.mode().map_or(SessionMode::Normal, convert::mode),
         model_ref: session
             .model_ref()
@@ -262,6 +262,11 @@ fn auto() -> ModelRef {
         provider_id: "auto".into(),
         model_id: "auto".into(),
     }
+}
+
+/// The interface words a session without a name itself.
+fn title(title: String) -> Option<String> {
+    (!title.is_empty() && title != windagent_agent::session::UNTITLED).then_some(title)
 }
 
 fn permission(permission: SessionPermission) -> Permission {
@@ -527,7 +532,7 @@ async fn summary(bridge: &Bridge, row: SessionRow) -> Result<Session> {
         .map_err(error::internal)?;
     Ok(Session {
         workspace_id: row.workspace_id.0.into(),
-        title: (!row.title.is_empty()).then_some(row.title),
+        title: title(row.title),
         mode,
         model_ref: model.map_or_else(auto, |(provider, model)| ModelRef {
             provider_id: provider.into(),

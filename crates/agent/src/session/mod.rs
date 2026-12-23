@@ -389,6 +389,9 @@ pub struct ModelCallOptions {
     pub context_window_cap: Option<u64>,
 }
 
+/// Title of a session that nobody has named yet.
+pub const UNTITLED: &str = "Phiên mới";
+
 /// One agent session. All writers of its event log go through this object.
 pub struct Session {
     id: SessionId,
@@ -550,7 +553,7 @@ impl Session {
             None => params.workspace.profile().session_log(current_year(), &id),
         });
         let writer = BatchWriter::open(&log_path)?;
-        let title = params.title.unwrap_or_else(|| "Phiên mới".to_string());
+        let title = params.title.unwrap_or_else(|| UNTITLED.to_string());
         let initial_mode = params.mode.unwrap_or_default();
         let context_window = params
             .context_window

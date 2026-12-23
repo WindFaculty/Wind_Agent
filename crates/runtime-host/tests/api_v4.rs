@@ -222,6 +222,10 @@ fn a_new_session_starts_with_the_permission_and_limit_it_was_given() {
     let created = client.call("session.create", params);
     assert_eq!(created["session"]["permission"], "read_only", "{created}");
     assert_eq!(created["session"]["max_workers"], 3, "{created}");
+    assert!(
+        created["session"].get("title").is_none_or(Value::is_null),
+        "{created}"
+    );
     let opened = client.call(
         "session.config.set",
         json!({ "session_id": created["session"]["session_id"], "permission": "auto" }),
