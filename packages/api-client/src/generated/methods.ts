@@ -37,6 +37,92 @@ export interface MethodTypes {
   "overview.get": { params: T.OverviewGetParams; result: T.OverviewGetResult };
   "notification.list": { params: T.NotificationListParams; result: T.NotificationListResult };
   "notification.read": { params: T.NotificationReadParams; result: T.NotificationReadResult };
+  "company.start": { params: T.CompanyStartParams; result: T.Goal };
+  "company.pause": { params: T.Empty; result: T.CompanyPauseResult };
+  "company.summary": { params: T.Empty; result: T.CompanySummary };
+  "company.org.get": { params: T.Empty; result: T.CompanyOrg };
+  "company.org.upsert": { params: T.CompanyOrgUpsertParams; result: T.Department };
+  "company.task.list": { params: T.CompanyTaskListParams; result: T.CompanyTaskListResult };
+  "company.employee.upsert": { params: T.EmployeeUpsertParams; result: T.Employee };
+  "company.employee.enabled.set": { params: T.EmployeeEnabledSetParams; result: T.Employee };
+  "company.employee.doc.get": { params: T.EmployeeDocGetParams; result: T.EmployeeDoc };
+  "company.employee.doc.update": { params: T.EmployeeDocUpdateParams; result: T.EmployeeDoc };
+  "company.project.upsert": { params: T.ProjectUpsertParams; result: T.Project };
+  "company.project.list": { params: T.ProjectListParams; result: T.ProjectListResult };
+  "company.eval.suite.upsert": { params: T.EvalSuiteUpsertParams; result: T.EvalSuite };
+  "company.eval.run": { params: T.EvalRunParams; result: T.JobAccepted };
+  "company.eval.get": { params: T.EvalGetParams; result: T.EvalRun };
+  "company.team.list": { params: T.TeamListParams; result: T.TeamListResult };
+  "company.team.install": { params: T.TeamInstallParams; result: T.TeamInstallResult };
+  "company.team.uninstall": { params: T.TeamUninstallParams; result: T.Empty };
+  "company.connector.upsert": { params: T.ConnectorUpsertParams; result: T.ConnectorAccount };
+  "company.connector.list": { params: T.Empty; result: T.ConnectorListResult };
+  "assistant.status": { params: T.Empty; result: T.AssistantStatusResult };
+  "assistant.history.list": {
+    params: T.AssistantHistoryListParams;
+    result: T.AssistantHistoryListResult;
+  };
+  "assistant.source.list": { params: T.Empty; result: T.AssistantSourceListResult };
+  "assistant.audio.send": { params: T.AssistantAudioParams; result: T.Empty };
+  "assistant.text.send": { params: T.AssistantTextParams; result: T.Empty };
+  "assistant.capture.set": { params: T.AssistantCaptureParams; result: T.AssistantStatus };
+  "assistant.context.set": { params: T.AssistantContextParams; result: T.AssistantStatus };
+  "assistant.mode.set": { params: T.AssistantModeParams; result: T.AssistantStatus };
+  "assistant.config.set": { params: T.AssistantConfigParams; result: T.AssistantStatus };
+  "assistant.task.run": { params: T.AssistantTaskRunParams; result: T.AssistantTask };
+  "assistant.task.stop": { params: T.Empty; result: T.AssistantStatus };
+  "assistant.confirm": { params: T.AssistantConfirmParams; result: T.Empty };
+  "assistant.transcribe": { params: T.AssistantAudioParams; result: T.AssistantTranscript };
+  "voice.call.start": { params: T.VoiceCallStartParams; result: T.VoiceCallStartResult };
+  "voice.call.stop": { params: T.VoiceCallStopParams; result: T.Empty };
+  "voice.call.get": { params: T.Empty; result: T.VoiceCallGetResult };
+  "vm.status": { params: T.VmIdParams; result: T.VmStatusResult };
+  "vm.list": { params: T.VmListParams; result: T.VmListResult };
+  "vm.create": { params: T.VmCreateParams; result: T.VmStatus };
+  "vm.start": { params: T.VmIdParams; result: T.VmStatus };
+  "vm.stop": { params: T.VmIdParams; result: T.VmStatus };
+  "vm.kill": { params: T.VmIdParams; result: T.VmStatus };
+  "vm.delete": { params: T.VmDeleteParams; result: T.Empty };
+  "vm.resize": { params: T.VmResizeParams; result: T.VmStatus };
+  "vm.resource.get": { params: T.VmIdParams; result: T.VmResources };
+  "vm.resource.set": { params: T.VmResourceSetParams; result: T.VmResources };
+  "vm.network.set": { params: T.VmNetworkSetParams; result: T.VmStatus };
+  "vm.import": { params: T.VmIdParams; result: T.JobAccepted };
+  "vm.export": { params: T.VmIdParams; result: T.JobAccepted };
+  "vm.log": { params: T.VmLogParams; result: T.VmLogResult };
+  "vm.console": { params: T.VmConsoleParams; result: T.VmText };
+  "vm.orphan.list": { params: T.Empty; result: T.VmOrphanListResult };
+  "vm.orphan.clean": { params: T.Empty; result: T.VmOrphanCleanResult };
+  "vm.gui_template": { params: T.VmGuiTemplateParams; result: T.VmTemplate };
+  "vm.activity.list": { params: T.VmActivityListParams; result: T.VmActivityListResult };
+  "vm.display.open": { params: T.VmDisplayOpenParams; result: T.VmDisplayOpenResult };
+  "vm.display.close": { params: T.VmIdParams; result: T.Empty };
+  "vm.display.status": { params: T.VmIdParams; result: T.VmDisplayStatus };
+  "vm.display.ticket": { params: T.VmIdParams; result: T.StreamTicket };
+  "vm.display.lease": { params: T.VmDisplayLeaseParams; result: T.VmDisplayStatus };
+  "vm.exec.list": { params: T.VmIdParams; result: T.VmExecListResult };
+  "vm.exec.output": { params: T.VmExecOutputParams; result: T.VmExecOutputResult };
+  "vm.exec.stdin": { params: T.VmExecStdinParams; result: T.VmExecStdinResult };
+  "vm.exec.cancel": { params: T.VmExecParams; result: T.VmExecCancelResult };
+  "vm.exec.forget": { params: T.VmExecParams; result: T.Empty };
+  "vm.process.list": { params: T.VmIdParams; result: T.VmProcessListResult };
+  "vm.terminal.open": { params: T.VmTerminalOpenParams; result: T.VmTerminal };
+  "vm.terminal.read": { params: T.VmTerminalReadParams; result: T.VmTerminalReadResult };
+  "vm.terminal.write": { params: T.VmTerminalWriteParams; result: T.VmInputResult };
+  "vm.terminal.resize": { params: T.VmTerminalResizeParams; result: T.Empty };
+  "vm.terminal.close": { params: T.VmTerminalParams; result: T.Empty };
+  "vm.metrics.get": { params: T.VmMetricsGetParams; result: T.VmMetricsGetResult };
+  "vm.shared.status": { params: T.VmSharedParams; result: T.SharedVmStatusResult };
+  "vm.shared.start": { params: T.VmSharedStartParams; result: T.JobAccepted };
+  "vm.shared.stop": { params: T.VmSharedStopParams; result: T.SharedVmStatus };
+  "vm.shared.resource.set": { params: T.VmSharedResourceSetParams; result: T.SharedVmStatus };
+  "vm.shared.disk.resize": { params: T.VmSharedDiskResizeParams; result: T.JobAccepted };
+  "vm.shared.template.build": { params: T.Empty; result: T.JobAccepted };
+  "vm.shared.cleanup": { params: T.VmSharedCleanupParams; result: T.JobAccepted };
+  "vm.sync.changes": { params: T.VmIdParams; result: T.VmSyncChangesResult };
+  "vm.sync.diff": { params: T.VmSyncDiffParams; result: T.VmSyncDiffResult };
+  "vm.sync.log": { params: T.VmSyncLogParams; result: T.VmSyncLogResult };
+  "vm.sync.resolve": { params: T.VmSyncResolveParams; result: T.VmStatus };
 }
 export type MethodName = keyof MethodTypes;
 
@@ -78,6 +164,89 @@ export const METHODS: Readonly<Record<MethodName, MethodSpec>> = {
   "overview.get": { kind: "query", group: "A", timeout_ms: 30000 },
   "notification.list": { kind: "query", group: "A", timeout_ms: 30000 },
   "notification.read": { kind: "command", group: "A", timeout_ms: 60000 },
+  "company.start": { kind: "command", group: "D", timeout_ms: 60000 },
+  "company.pause": { kind: "command", group: "D", timeout_ms: 60000 },
+  "company.summary": { kind: "query", group: "D", timeout_ms: 30000 },
+  "company.org.get": { kind: "query", group: "D", timeout_ms: 30000 },
+  "company.org.upsert": { kind: "command", group: "D", timeout_ms: 60000 },
+  "company.task.list": { kind: "query", group: "D", timeout_ms: 30000 },
+  "company.employee.upsert": { kind: "command", group: "D", timeout_ms: 60000 },
+  "company.employee.enabled.set": { kind: "command", group: "D", timeout_ms: 60000 },
+  "company.employee.doc.get": { kind: "query", group: "D", timeout_ms: 30000 },
+  "company.employee.doc.update": { kind: "command", group: "D", timeout_ms: 60000 },
+  "company.project.upsert": { kind: "command", group: "D", timeout_ms: 60000 },
+  "company.project.list": { kind: "query", group: "D", timeout_ms: 30000 },
+  "company.eval.suite.upsert": { kind: "command", group: "D", timeout_ms: 60000 },
+  "company.eval.run": { kind: "job", group: "D", timeout_ms: 30000 },
+  "company.eval.get": { kind: "query", group: "D", timeout_ms: 30000 },
+  "company.team.list": { kind: "query", group: "D", timeout_ms: 30000 },
+  "company.team.install": { kind: "command", group: "D", timeout_ms: 60000 },
+  "company.team.uninstall": { kind: "command", group: "D", timeout_ms: 60000 },
+  "company.connector.upsert": { kind: "command", group: "D", timeout_ms: 60000 },
+  "company.connector.list": { kind: "query", group: "D", timeout_ms: 30000 },
+  "assistant.status": { kind: "query", group: "D", timeout_ms: 30000 },
+  "assistant.history.list": { kind: "query", group: "D", timeout_ms: 30000 },
+  "assistant.source.list": { kind: "query", group: "D", timeout_ms: 30000 },
+  "assistant.audio.send": { kind: "command", group: "D", timeout_ms: 60000 },
+  "assistant.text.send": { kind: "command", group: "D", timeout_ms: 60000 },
+  "assistant.capture.set": { kind: "command", group: "D", timeout_ms: 60000 },
+  "assistant.context.set": { kind: "command", group: "D", timeout_ms: 60000 },
+  "assistant.mode.set": { kind: "command", group: "D", timeout_ms: 60000 },
+  "assistant.config.set": { kind: "command", group: "D", timeout_ms: 60000 },
+  "assistant.task.run": { kind: "command", group: "D", timeout_ms: 60000 },
+  "assistant.task.stop": { kind: "command", group: "D", timeout_ms: 60000 },
+  "assistant.confirm": { kind: "command", group: "D", timeout_ms: 60000 },
+  "assistant.transcribe": { kind: "command", group: "D", timeout_ms: 120000 },
+  "voice.call.start": { kind: "command", group: "D", timeout_ms: 60000 },
+  "voice.call.stop": { kind: "command", group: "D", timeout_ms: 60000 },
+  "voice.call.get": { kind: "query", group: "D", timeout_ms: 30000 },
+  "vm.status": { kind: "query", group: "D", timeout_ms: 30000 },
+  "vm.list": { kind: "query", group: "D", timeout_ms: 30000 },
+  "vm.create": { kind: "command", group: "D", timeout_ms: 60000 },
+  "vm.start": { kind: "command", group: "D", timeout_ms: 180000 },
+  "vm.stop": { kind: "command", group: "D", timeout_ms: 60000 },
+  "vm.kill": { kind: "command", group: "D", timeout_ms: 60000 },
+  "vm.delete": { kind: "command", group: "D", timeout_ms: 60000 },
+  "vm.resize": { kind: "command", group: "D", timeout_ms: 60000 },
+  "vm.resource.get": { kind: "query", group: "D", timeout_ms: 30000 },
+  "vm.resource.set": { kind: "command", group: "D", timeout_ms: 60000 },
+  "vm.network.set": { kind: "command", group: "D", timeout_ms: 60000 },
+  "vm.import": { kind: "job", group: "D", timeout_ms: 30000 },
+  "vm.export": { kind: "job", group: "D", timeout_ms: 30000 },
+  "vm.log": { kind: "query", group: "D", timeout_ms: 30000 },
+  "vm.console": { kind: "query", group: "D", timeout_ms: 30000 },
+  "vm.orphan.list": { kind: "query", group: "D", timeout_ms: 30000 },
+  "vm.orphan.clean": { kind: "command", group: "D", timeout_ms: 60000 },
+  "vm.gui_template": { kind: "command", group: "D", timeout_ms: 60000 },
+  "vm.activity.list": { kind: "query", group: "D", timeout_ms: 30000 },
+  "vm.display.open": { kind: "command", group: "D", timeout_ms: 60000 },
+  "vm.display.close": { kind: "command", group: "D", timeout_ms: 60000 },
+  "vm.display.status": { kind: "query", group: "D", timeout_ms: 30000 },
+  "vm.display.ticket": { kind: "command", group: "D", timeout_ms: 60000 },
+  "vm.display.lease": { kind: "command", group: "D", timeout_ms: 60000 },
+  "vm.exec.list": { kind: "query", group: "D", timeout_ms: 30000 },
+  "vm.exec.output": { kind: "query", group: "D", timeout_ms: 30000 },
+  "vm.exec.stdin": { kind: "command", group: "D", timeout_ms: 60000 },
+  "vm.exec.cancel": { kind: "command", group: "D", timeout_ms: 60000 },
+  "vm.exec.forget": { kind: "command", group: "D", timeout_ms: 60000 },
+  "vm.process.list": { kind: "query", group: "D", timeout_ms: 30000 },
+  "vm.terminal.open": { kind: "command", group: "D", timeout_ms: 60000 },
+  "vm.terminal.read": { kind: "query", group: "D", timeout_ms: 30000 },
+  "vm.terminal.write": { kind: "command", group: "D", timeout_ms: 60000 },
+  "vm.terminal.resize": { kind: "command", group: "D", timeout_ms: 60000 },
+  "vm.terminal.close": { kind: "command", group: "D", timeout_ms: 60000 },
+  "vm.metrics.get": { kind: "query", group: "D", timeout_ms: 30000 },
+  "vm.shared.status": { kind: "query", group: "D", timeout_ms: 30000 },
+  "vm.shared.start": { kind: "job", group: "D", timeout_ms: 30000 },
+  "vm.shared.stop": { kind: "command", group: "D", timeout_ms: 60000 },
+  "vm.shared.resource.set": { kind: "command", group: "D", timeout_ms: 60000 },
+  "vm.shared.disk.resize": { kind: "job", group: "D", timeout_ms: 30000 },
+  "vm.shared.template.build": { kind: "job", group: "D", timeout_ms: 30000 },
+  "vm.shared.cleanup": { kind: "job", group: "D", timeout_ms: 30000 },
+  "vm.sync.changes": { kind: "query", group: "D", timeout_ms: 30000 },
+  "vm.sync.diff": { kind: "query", group: "D", timeout_ms: 30000 },
+  "vm.sync.log": { kind: "query", group: "D", timeout_ms: 30000 },
+  "vm.sync.resolve": { kind: "command", group: "D", timeout_ms: 60000 },
 };
 
 export type Topic =
@@ -87,7 +256,11 @@ export type Topic =
   | "sessions"
   | "approval"
   | "overview"
-  | "notification";
+  | "notification"
+  | "assistant"
+  | "voice"
+  | "vms"
+  | `vm:${string}`;
 
 /** Event type of a topic. */
 export type EventOf<N extends Topic> = N extends "system"
@@ -104,7 +277,15 @@ export type EventOf<N extends Topic> = N extends "system"
             ? T.OverviewEvent
             : N extends "notification"
               ? T.NotificationEvent
-              : never;
+              : N extends "assistant"
+                ? T.AssistantEvent
+                : N extends "voice"
+                  ? T.VoiceEvent
+                  : N extends "vms"
+                    ? T.VmsEvent
+                    : N extends `vm:${string}`
+                      ? T.VmEvent
+                      : never;
 
 /** Topic families, and whether a topic of the family needs an id. */
 export const TOPICS = {
@@ -122,6 +303,14 @@ export const TOPICS = {
   overview: { keyed: false },
   /** New notifications, and changes to those already sent. */
   notification: { keyed: false },
+  /** Everything the desktop assistant does. */
+  assistant: { keyed: false },
+  /** The voice call: who is listening. */
+  voice: { keyed: false },
+  /** Machines created, changed or removed. */
+  vms: { keyed: false },
+  /** Everything that happens in one machine. */
+  vm: { keyed: true },
 } as const;
 
 /** One function per method, grouped by namespace. */
@@ -211,5 +400,256 @@ export interface Api {
       params?: T.NotificationReadParams,
       options?: CallOptions,
     ): Promise<T.NotificationReadResult>;
+  };
+  company: {
+    /** Creates a goal and lets the company start working on it. */
+    start(params: T.CompanyStartParams, options?: CallOptions): Promise<T.Goal>;
+    /** Stops all company work and cancels its runs. */
+    pause(params?: T.Empty, options?: CallOptions): Promise<T.CompanyPauseResult>;
+    /** Counts of tasks, runs and employees, and the company budgets. */
+    summary(params?: T.Empty, options?: CallOptions): Promise<T.CompanySummary>;
+    org: {
+      /** Departments, employees, goals and projects in one call. */
+      get(params?: T.Empty, options?: CallOptions): Promise<T.CompanyOrg>;
+      /** Creates or changes a department. */
+      upsert(params: T.CompanyOrgUpsertParams, options?: CallOptions): Promise<T.Department>;
+    };
+    task: {
+      /** Lists company tasks, newest first. */
+      list(
+        params?: T.CompanyTaskListParams,
+        options?: CallOptions,
+      ): Promise<T.CompanyTaskListResult>;
+    };
+    employee: {
+      /** Creates or changes an employee. */
+      upsert(params: T.EmployeeUpsertParams, options?: CallOptions): Promise<T.Employee>;
+      enabled: {
+        /** Turns an employee on or off. */
+        set(params: T.EmployeeEnabledSetParams, options?: CallOptions): Promise<T.Employee>;
+      };
+      doc: {
+        /** Reads the soul or memory document of an employee. */
+        get(params: T.EmployeeDocGetParams, options?: CallOptions): Promise<T.EmployeeDoc>;
+        /** Replaces the soul or memory document of an employee. */
+        update(params: T.EmployeeDocUpdateParams, options?: CallOptions): Promise<T.EmployeeDoc>;
+      };
+    };
+    project: {
+      /** Creates or changes a project. */
+      upsert(params: T.ProjectUpsertParams, options?: CallOptions): Promise<T.Project>;
+      /** Lists projects, all of them at once. */
+      list(params?: T.ProjectListParams, options?: CallOptions): Promise<T.ProjectListResult>;
+    };
+    eval: {
+      suite: {
+        /** Creates or changes an evaluation suite. */
+        upsert(params: T.EvalSuiteUpsertParams, options?: CallOptions): Promise<T.EvalSuite>;
+      };
+      /** Runs a suite with one employee. `Job.result` is `{ "eval_run_id" }`. */
+      run(params: T.EvalRunParams, options?: CallOptions): Promise<T.JobAccepted>;
+      /** Reads an evaluation run and its results. */
+      get(params: T.EvalGetParams, options?: CallOptions): Promise<T.EvalRun>;
+    };
+    team: {
+      /** Lists the team packages of the local catalog. */
+      list(params?: T.TeamListParams, options?: CallOptions): Promise<T.TeamListResult>;
+      /** Installs a team package and what it includes. */
+      install(params: T.TeamInstallParams, options?: CallOptions): Promise<T.TeamInstallResult>;
+      /** Removes an installed team. */
+      uninstall(params: T.TeamUninstallParams, options?: CallOptions): Promise<T.Empty>;
+    };
+    connector: {
+      /** Creates or changes a connector account. The secret is stored elsewhere. */
+      upsert(params: T.ConnectorUpsertParams, options?: CallOptions): Promise<T.ConnectorAccount>;
+      /** Lists connector accounts, all of them at once. */
+      list(params?: T.Empty, options?: CallOptions): Promise<T.ConnectorListResult>;
+    };
+  };
+  assistant: {
+    /** State, settings and task queue of the assistant. */
+    status(params?: T.Empty, options?: CallOptions): Promise<T.AssistantStatusResult>;
+    history: {
+      /** What was said to and by the assistant, newest first. Kept apart from sessions. */
+      list(
+        params?: T.AssistantHistoryListParams,
+        options?: CallOptions,
+      ): Promise<T.AssistantHistoryListResult>;
+    };
+    source: {
+      /** Screens and windows the assistant can watch. */
+      list(params?: T.Empty, options?: CallOptions): Promise<T.AssistantSourceListResult>;
+    };
+    audio: {
+      /** Sends a short piece of audio, for push-to-talk without an audio stream. */
+      send(params: T.AssistantAudioParams, options?: CallOptions): Promise<T.Empty>;
+    };
+    text: {
+      /** Types a message. Works with and without a call. */
+      send(params: T.AssistantTextParams, options?: CallOptions): Promise<T.Empty>;
+    };
+    capture: {
+      /** Chooses what the assistant watches. */
+      set(params: T.AssistantCaptureParams, options?: CallOptions): Promise<T.AssistantStatus>;
+    };
+    context: {
+      /** Tells the assistant which workspace and session the user is looking at. */
+      set(params?: T.AssistantContextParams, options?: CallOptions): Promise<T.AssistantStatus>;
+    };
+    mode: {
+      /** Sets how much the assistant may do on the desktop. */
+      set(params: T.AssistantModeParams, options?: CallOptions): Promise<T.AssistantStatus>;
+    };
+    config: {
+      /** Changes the models and the voice of the assistant. Omitted ones stay. */
+      set(params?: T.AssistantConfigParams, options?: CallOptions): Promise<T.AssistantStatus>;
+    };
+    task: {
+      /** Queues a desktop task. */
+      run(params: T.AssistantTaskRunParams, options?: CallOptions): Promise<T.AssistantTask>;
+      /** Stops the task that is running. */
+      stop(params?: T.Empty, options?: CallOptions): Promise<T.AssistantStatus>;
+    };
+    /** Answers a question the assistant asked before acting. */
+    confirm(params: T.AssistantConfirmParams, options?: CallOptions): Promise<T.Empty>;
+    /** Turns recorded audio into text, without a conversation. */
+    transcribe(
+      params: T.AssistantAudioParams,
+      options?: CallOptions,
+    ): Promise<T.AssistantTranscript>;
+  };
+  voice: {
+    call: {
+      /** Starts a voice call with an agent or the assistant. The app has one microphone: a call that is running is paused, and goes on when this one ends. */
+      start(params: T.VoiceCallStartParams, options?: CallOptions): Promise<T.VoiceCallStartResult>;
+      /** Ends the voice call. Succeeds when it already ended. */
+      stop(params: T.VoiceCallStopParams, options?: CallOptions): Promise<T.Empty>;
+      /** Which call holds the microphone, and which one waits paused. */
+      get(params?: T.Empty, options?: CallOptions): Promise<T.VoiceCallGetResult>;
+    };
+  };
+  vm: {
+    /** State and use of a machine. */
+    status(params: T.VmIdParams, options?: CallOptions): Promise<T.VmStatusResult>;
+    /** The machines, last updated first, and the computer they run on. */
+    list(params?: T.VmListParams, options?: CallOptions): Promise<T.VmListResult>;
+    /** Adds a machine that no session owns. It is not started. */
+    create(params: T.VmCreateParams, options?: CallOptions): Promise<T.VmStatus>;
+    /** Boots a stopped machine. */
+    start(params: T.VmIdParams, options?: CallOptions): Promise<T.VmStatus>;
+    /** Shuts the machine down cleanly. */
+    stop(params: T.VmIdParams, options?: CallOptions): Promise<T.VmStatus>;
+    /** Ends the machine at once. */
+    kill(params: T.VmIdParams, options?: CallOptions): Promise<T.VmStatus>;
+    /** Removes the machine, and its files when `delete_data` is set. */
+    delete(params: T.VmDeleteParams, options?: CallOptions): Promise<T.Empty>;
+    /** Changes processors and memory, restarting the machine if it must. */
+    resize(params: T.VmResizeParams, options?: CallOptions): Promise<T.VmStatus>;
+    resource: {
+      /** Processors and memory of the running guest. */
+      get(params: T.VmIdParams, options?: CallOptions): Promise<T.VmResources>;
+      /** Changes processors, memory or limits of the running guest, without a restart. */
+      set(params: T.VmResourceSetParams, options?: CallOptions): Promise<T.VmResources>;
+    };
+    network: {
+      /** Changes what the guest can reach on the network. */
+      set(params: T.VmNetworkSetParams, options?: CallOptions): Promise<T.VmStatus>;
+    };
+    /** Brings the guest changes into the workspace. `Job.result` is `{ "files_changed", "files_deleted", "conflicts" }`. */
+    import(params: T.VmIdParams, options?: CallOptions): Promise<T.JobAccepted>;
+    /** Copies the guest changes to the shared work folder. `Job.result` is `{ "files_changed" }`. */
+    export(params: T.VmIdParams, options?: CallOptions): Promise<T.JobAccepted>;
+    /** Last lines of the machine log. */
+    log(params: T.VmLogParams, options?: CallOptions): Promise<T.VmLogResult>;
+    /** End of the serial console of the guest. */
+    console(params: T.VmConsoleParams, options?: CallOptions): Promise<T.VmText>;
+    orphan: {
+      /** Machines and folders that no session owns. Changes nothing. */
+      list(params?: T.Empty, options?: CallOptions): Promise<T.VmOrphanListResult>;
+      /** Removes the orphans that are proven to be ours and old enough. */
+      clean(params?: T.Empty, options?: CallOptions): Promise<T.VmOrphanCleanResult>;
+    };
+    /** Reads the desktop template, and starts building it when `build` is set. */
+    gui_template(params: T.VmGuiTemplateParams, options?: CallOptions): Promise<T.VmTemplate>;
+    activity: {
+      /** Desktop actions and commands of a machine, newest first. */
+      list(params: T.VmActivityListParams, options?: CallOptions): Promise<T.VmActivityListResult>;
+    };
+    display: {
+      /** Starts showing the screen and returns where to connect the viewer. */
+      open(params: T.VmDisplayOpenParams, options?: CallOptions): Promise<T.VmDisplayOpenResult>;
+      /** Stops showing the screen. */
+      close(params: T.VmIdParams, options?: CallOptions): Promise<T.Empty>;
+      /** Who is connected and who holds control. */
+      status(params: T.VmIdParams, options?: CallOptions): Promise<T.VmDisplayStatus>;
+      /** A new ticket to connect the viewer again. */
+      ticket(params: T.VmIdParams, options?: CallOptions): Promise<T.StreamTicket>;
+      /** Hands keyboard and mouse to the user or back to the agent. */
+      lease(params: T.VmDisplayLeaseParams, options?: CallOptions): Promise<T.VmDisplayStatus>;
+    };
+    exec: {
+      /** Commands of the machine of a session, oldest first. */
+      list(params: T.VmIdParams, options?: CallOptions): Promise<T.VmExecListResult>;
+      /** End of the output of a command. */
+      output(params: T.VmExecOutputParams, options?: CallOptions): Promise<T.VmExecOutputResult>;
+      /** Writes to the input of a running command. */
+      stdin(params: T.VmExecStdinParams, options?: CallOptions): Promise<T.VmExecStdinResult>;
+      /** Stops one command; the turn goes on. `cancelled` is false when it had ended. */
+      cancel(params: T.VmExecParams, options?: CallOptions): Promise<T.VmExecCancelResult>;
+      /** Removes an ended command from the list. */
+      forget(params: T.VmExecParams, options?: CallOptions): Promise<T.Empty>;
+    };
+    process: {
+      /** Processes of the guest, sampled once. */
+      list(params: T.VmIdParams, options?: CallOptions): Promise<T.VmProcessListResult>;
+    };
+    terminal: {
+      /** Opens a terminal in the guest, at most 4 per session. */
+      open(params: T.VmTerminalOpenParams, options?: CallOptions): Promise<T.VmTerminal>;
+      /** Reads terminal output from an offset, when there is no terminal stream. */
+      read(params: T.VmTerminalReadParams, options?: CallOptions): Promise<T.VmTerminalReadResult>;
+      /** Types into a terminal, when there is no terminal stream. */
+      write(params: T.VmTerminalWriteParams, options?: CallOptions): Promise<T.VmInputResult>;
+      /** Changes the size of a terminal. */
+      resize(params: T.VmTerminalResizeParams, options?: CallOptions): Promise<T.Empty>;
+      /** Closes a terminal and what runs in it. */
+      close(params: T.VmTerminalParams, options?: CallOptions): Promise<T.Empty>;
+    };
+    metrics: {
+      /** Recent samples, oldest first. New ones arrive as `vm.measured`. */
+      get(params?: T.VmMetricsGetParams, options?: CallOptions): Promise<T.VmMetricsGetResult>;
+    };
+    shared: {
+      /** State, size and sessions of the shared machine. */
+      status(params?: T.VmSharedParams, options?: CallOptions): Promise<T.SharedVmStatusResult>;
+      /** Boots the shared machine. `Job.result` is `{ "name" }`. */
+      start(params?: T.VmSharedStartParams, options?: CallOptions): Promise<T.JobAccepted>;
+      /** Stops the shared machine. */
+      stop(params: T.VmSharedStopParams, options?: CallOptions): Promise<T.SharedVmStatus>;
+      resource: {
+        /** Changes processors or memory of the shared machine while it runs. */
+        set(params?: T.VmSharedResourceSetParams, options?: CallOptions): Promise<T.SharedVmStatus>;
+      };
+      disk: {
+        /** Grows the disk; it cannot shrink. `Job.result` is `{ "disk_gib" }`. */
+        resize(params: T.VmSharedDiskResizeParams, options?: CallOptions): Promise<T.JobAccepted>;
+      };
+      template: {
+        /** Builds the base template. `Job.result` is `{ "version", "path", "size_bytes" }`. */
+        build(params?: T.Empty, options?: CallOptions): Promise<T.JobAccepted>;
+      };
+      /** Removes folders of idle sessions. `Job.result` is `{ "removed" }`. */
+      cleanup(params?: T.VmSharedCleanupParams, options?: CallOptions): Promise<T.JobAccepted>;
+    };
+    sync: {
+      /** Files changed in the guest that the workspace does not have, by path. */
+      changes(params: T.VmIdParams, options?: CallOptions): Promise<T.VmSyncChangesResult>;
+      /** Both sides of one changed file. */
+      diff(params: T.VmSyncDiffParams, options?: CallOptions): Promise<T.VmSyncDiffResult>;
+      /** What was synchronised, newest first. */
+      log(params: T.VmSyncLogParams, options?: CallOptions): Promise<T.VmSyncLogResult>;
+      /** Keeps one side of a conflicting file. */
+      resolve(params: T.VmSyncResolveParams, options?: CallOptions): Promise<T.VmStatus>;
+    };
   };
 }

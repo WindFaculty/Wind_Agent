@@ -112,7 +112,6 @@ string_id!(
     RunId,
     OrchestrationRunId,
     WorkerId,
-    VmId,
     NotificationId,
     ScheduleId,
     CallId,
@@ -124,6 +123,20 @@ string_id!(
     RequestId,
     /// Opaque position in a list.
     Cursor,
+    DepartmentId,
+    EmployeeId,
+    GoalId,
+    ProjectId,
+    CompanyTaskId,
+    EvalSuiteId,
+    EvalRunId,
+    ExecId,
+    TerminalId,
+    VmActivityId,
+    /// A machine: the id of the session it belongs to, its name, or `host`.
+    VmId,
+    VoiceCallId,
+    ConfirmId,
 );
 
 /// Model chosen for a call. `auto`/`auto` lets the host pick per turn.

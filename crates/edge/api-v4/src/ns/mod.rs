@@ -21,4 +21,7 @@ namespaces! {
     approval: register_methods register_topics;
     overview: register_methods register_topics;
     notification: register_methods register_topics;
+    company: register_methods;
+    assistant: register_methods register_topics;
+    vm: register;
 }

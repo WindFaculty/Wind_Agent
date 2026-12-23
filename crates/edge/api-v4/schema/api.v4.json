@@ -279,6 +279,814 @@
       ],
       "type": "string"
     },
+    "AssistantActivity": {
+      "additionalProperties": false,
+      "description": "A tool call or desktop command of the assistant.",
+      "properties": {
+        "call_id": {
+          "type": "string"
+        },
+        "kind": {
+          "$ref": "#/$defs/AssistantActivityKind"
+        },
+        "label": {
+          "description": "Tool name, or the command line.",
+          "type": "string"
+        },
+        "status": {
+          "$ref": "#/$defs/AssistantActivityStatus"
+        },
+        "summary": {
+          "description": "In Vietnamese.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "call_id",
+        "kind",
+        "label",
+        "status",
+        "summary"
+      ],
+      "type": "object"
+    },
+    "AssistantActivityKind": {
+      "enum": [
+        "tool",
+        "command"
+      ],
+      "type": "string"
+    },
+    "AssistantActivityStatus": {
+      "enum": [
+        "running",
+        "completed",
+        "failed"
+      ],
+      "type": "string"
+    },
+    "AssistantAudioParams": {
+      "additionalProperties": false,
+      "properties": {
+        "pcm16k_base64": {
+          "description": "Base64 of 16-bit little-endian mono PCM at 16 kHz.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "pcm16k_base64"
+      ],
+      "type": "object"
+    },
+    "AssistantCapture": {
+      "additionalProperties": false,
+      "properties": {
+        "mode": {
+          "$ref": "#/$defs/AssistantCaptureMode"
+        },
+        "target_id": {
+          "type": "string"
+        },
+        "target_title": {
+          "type": "string"
+        },
+        "thumbnail": {
+          "$ref": "#/$defs/BlobId",
+          "description": "Small picture of what is shared."
+        }
+      },
+      "required": [
+        "mode"
+      ],
+      "type": "object"
+    },
+    "AssistantCaptureMode": {
+      "enum": [
+        "off",
+        "screen",
+        "window"
+      ],
+      "type": "string"
+    },
+    "AssistantCaptureParams": {
+      "additionalProperties": false,
+      "properties": {
+        "mode": {
+          "$ref": "#/$defs/AssistantCaptureMode"
+        },
+        "target_id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "mode"
+      ],
+      "type": "object"
+    },
+    "AssistantConfigParams": {
+      "additionalProperties": false,
+      "properties": {
+        "decision_model": {
+          "type": "string"
+        },
+        "model_id": {
+          "type": "string"
+        },
+        "planner_model": {
+          "type": "string"
+        },
+        "stt_model": {
+          "type": "string"
+        },
+        "voice_name": {
+          "type": "string"
+        }
+      },
+      "type": "object"
+    },
+    "AssistantConfirm": {
+      "additionalProperties": false,
+      "properties": {
+        "command": {
+          "description": "The command that would run.",
+          "type": "string"
+        },
+        "confirm_id": {
+          "type": "string"
+        },
+        "reason": {
+          "description": "In Vietnamese.",
+          "type": "string"
+        },
+        "risk": {
+          "description": "Higher is riskier.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "confirm_id",
+        "command",
+        "reason",
+        "risk"
+      ],
+      "type": "object"
+    },
+    "AssistantConfirmParams": {
+      "additionalProperties": false,
+      "properties": {
+        "approved": {
+          "type": "boolean"
+        },
+        "confirm_id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "confirm_id",
+        "approved"
+      ],
+      "type": "object"
+    },
+    "AssistantContextParams": {
+      "additionalProperties": false,
+      "properties": {
+        "session_id": {
+          "type": "string"
+        },
+        "workspace_id": {
+          "type": "string"
+        }
+      },
+      "type": "object"
+    },
+    "AssistantEvent": {
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "description": "A finished utterance or typed message.",
+          "properties": {
+            "data": {
+              "$ref": "#/$defs/AssistantHistoryEntry"
+            },
+            "type": {
+              "const": "history.added",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "data"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "data": {
+              "$ref": "#/$defs/AssistantStatus"
+            },
+            "type": {
+              "const": "status.changed",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "data"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Stop playing the audio that is queued: the user interrupted.",
+          "properties": {
+            "data": {
+              "$ref": "#/$defs/Empty"
+            },
+            "type": {
+              "const": "audio.interrupted",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "data"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "The words so far of one utterance; replaces the previous text until `finished`.",
+          "properties": {
+            "data": {
+              "additionalProperties": false,
+              "properties": {
+                "finished": {
+                  "type": "boolean"
+                },
+                "speaker": {
+                  "$ref": "#/$defs/AssistantSpeaker"
+                },
+                "text": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "speaker",
+                "text",
+                "finished"
+              ],
+              "type": "object"
+            },
+            "type": {
+              "const": "transcript.updated",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "data"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "data": {
+              "$ref": "#/$defs/Empty"
+            },
+            "type": {
+              "const": "turn.completed",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "data"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "What the assistant sees now.",
+          "properties": {
+            "data": {
+              "additionalProperties": false,
+              "properties": {
+                "blob_id": {
+                  "$ref": "#/$defs/BlobId"
+                },
+                "height": {
+                  "format": "uint32",
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                "media_type": {
+                  "type": "string"
+                },
+                "source_title": {
+                  "type": "string"
+                },
+                "width": {
+                  "format": "uint32",
+                  "minimum": 0,
+                  "type": "integer"
+                }
+              },
+              "required": [
+                "blob_id",
+                "media_type",
+                "width",
+                "height",
+                "source_title"
+              ],
+              "type": "object"
+            },
+            "type": {
+              "const": "screen.captured",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "data"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "data": {
+              "$ref": "#/$defs/AssistantActivity"
+            },
+            "type": {
+              "const": "activity.updated",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "data"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Web pages the answer is based on.",
+          "properties": {
+            "data": {
+              "additionalProperties": false,
+              "properties": {
+                "items": {
+                  "items": {
+                    "$ref": "#/$defs/AssistantLink"
+                  },
+                  "type": "array"
+                }
+              },
+              "required": [
+                "items"
+              ],
+              "type": "object"
+            },
+            "type": {
+              "const": "sources.found",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "data"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "data": {
+              "$ref": "#/$defs/AssistantConfirm"
+            },
+            "type": {
+              "const": "confirm.requested",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "data"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "data": {
+              "additionalProperties": false,
+              "properties": {
+                "approved": {
+                  "type": "boolean"
+                },
+                "confirm_id": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "confirm_id",
+                "approved"
+              ],
+              "type": "object"
+            },
+            "type": {
+              "const": "confirm.resolved",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "data"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "AssistantHistoryEntry": {
+      "additionalProperties": false,
+      "properties": {
+        "at_ms": {
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "entry_id": {
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "speaker": {
+          "$ref": "#/$defs/AssistantSpeaker"
+        },
+        "spoken": {
+          "description": "Said in a call rather than typed.",
+          "type": "boolean"
+        },
+        "text": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "entry_id",
+        "at_ms",
+        "speaker",
+        "text",
+        "spoken"
+      ],
+      "type": "object"
+    },
+    "AssistantHistoryListParams": {
+      "additionalProperties": false,
+      "properties": {
+        "cursor": {
+          "$ref": "#/$defs/Cursor"
+        },
+        "limit": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "type": "object"
+    },
+    "AssistantHistoryListResult": {
+      "additionalProperties": false,
+      "properties": {
+        "items": {
+          "items": {
+            "$ref": "#/$defs/AssistantHistoryEntry"
+          },
+          "type": "array"
+        },
+        "next_cursor": {
+          "$ref": "#/$defs/Cursor"
+        },
+        "watermark": {
+          "$ref": "#/$defs/Watermark",
+          "description": "Position in topic `assistant`."
+        }
+      },
+      "required": [
+        "items",
+        "watermark"
+      ],
+      "type": "object"
+    },
+    "AssistantLink": {
+      "additionalProperties": false,
+      "properties": {
+        "title": {
+          "type": "string"
+        },
+        "url": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "title",
+        "url"
+      ],
+      "type": "object"
+    },
+    "AssistantMode": {
+      "description": "How much the assistant may do on the desktop.",
+      "oneOf": [
+        {
+          "const": "dry_run",
+          "description": "Commands are recorded and never carried out.",
+          "type": "string"
+        },
+        {
+          "const": "background",
+          "description": "Acts without moving the pointer or taking focus.",
+          "type": "string"
+        },
+        {
+          "const": "drive",
+          "description": "Uses the real mouse and keyboard.",
+          "type": "string"
+        },
+        {
+          "const": "guide",
+          "description": "Only answers and explains.",
+          "type": "string"
+        }
+      ]
+    },
+    "AssistantModeParams": {
+      "additionalProperties": false,
+      "properties": {
+        "mode": {
+          "$ref": "#/$defs/AssistantMode"
+        }
+      },
+      "required": [
+        "mode"
+      ],
+      "type": "object"
+    },
+    "AssistantPlannerState": {
+      "enum": [
+        "idle",
+        "planning",
+        "acting",
+        "awaiting_confirm",
+        "done",
+        "stopped",
+        "error"
+      ],
+      "type": "string"
+    },
+    "AssistantSource": {
+      "additionalProperties": false,
+      "properties": {
+        "height": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "is_primary": {
+          "description": "The main screen.",
+          "type": "boolean"
+        },
+        "kind": {
+          "$ref": "#/$defs/AssistantSourceKind"
+        },
+        "target_id": {
+          "type": "string"
+        },
+        "title": {
+          "type": "string"
+        },
+        "width": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "target_id",
+        "kind",
+        "title",
+        "width",
+        "height",
+        "is_primary"
+      ],
+      "type": "object"
+    },
+    "AssistantSourceKind": {
+      "enum": [
+        "screen",
+        "window"
+      ],
+      "type": "string"
+    },
+    "AssistantSourceListResult": {
+      "additionalProperties": false,
+      "properties": {
+        "items": {
+          "items": {
+            "$ref": "#/$defs/AssistantSource"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "items"
+      ],
+      "type": "object"
+    },
+    "AssistantSpeaker": {
+      "enum": [
+        "user",
+        "assistant"
+      ],
+      "type": "string"
+    },
+    "AssistantState": {
+      "enum": [
+        "idle",
+        "connecting",
+        "connected",
+        "error"
+      ],
+      "type": "string"
+    },
+    "AssistantStatus": {
+      "additionalProperties": false,
+      "properties": {
+        "capture": {
+          "$ref": "#/$defs/AssistantCapture"
+        },
+        "decision_model": {
+          "type": "string"
+        },
+        "error": {
+          "description": "Why `state` is `error`, in Vietnamese.",
+          "type": "string"
+        },
+        "has_gemini_key": {
+          "type": "boolean"
+        },
+        "mode": {
+          "$ref": "#/$defs/AssistantMode"
+        },
+        "model_id": {
+          "type": "string"
+        },
+        "pending_confirm": {
+          "$ref": "#/$defs/AssistantConfirm",
+          "description": "Set while the assistant waits for `assistant.confirm`."
+        },
+        "planner_detail": {
+          "description": "What the planner is doing, in Vietnamese.",
+          "type": "string"
+        },
+        "planner_model": {
+          "type": "string"
+        },
+        "planner_state": {
+          "$ref": "#/$defs/AssistantPlannerState"
+        },
+        "state": {
+          "$ref": "#/$defs/AssistantState"
+        },
+        "stt_model": {
+          "type": "string"
+        },
+        "tasks": {
+          "items": {
+            "$ref": "#/$defs/AssistantTask"
+          },
+          "type": "array"
+        },
+        "voice_name": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "state",
+        "mode",
+        "capture",
+        "model_id",
+        "voice_name",
+        "planner_model",
+        "decision_model",
+        "has_gemini_key",
+        "planner_state",
+        "tasks"
+      ],
+      "type": "object"
+    },
+    "AssistantStatusResult": {
+      "additionalProperties": false,
+      "properties": {
+        "status": {
+          "$ref": "#/$defs/AssistantStatus"
+        },
+        "watermark": {
+          "$ref": "#/$defs/Watermark",
+          "description": "Position in topic `assistant`."
+        }
+      },
+      "required": [
+        "status",
+        "watermark"
+      ],
+      "type": "object"
+    },
+    "AssistantTask": {
+      "additionalProperties": false,
+      "properties": {
+        "outcome": {
+          "description": "In Vietnamese, once the task ended.",
+          "type": "string"
+        },
+        "status": {
+          "$ref": "#/$defs/AssistantTaskStatus"
+        },
+        "task_id": {
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "title": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "task_id",
+        "title",
+        "status"
+      ],
+      "type": "object"
+    },
+    "AssistantTaskRunParams": {
+      "additionalProperties": false,
+      "properties": {
+        "mode": {
+          "$ref": "#/$defs/AssistantMode",
+          "description": "The current mode when omitted."
+        },
+        "text": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "text"
+      ],
+      "type": "object"
+    },
+    "AssistantTaskStatus": {
+      "enum": [
+        "active",
+        "queued",
+        "done",
+        "stopped"
+      ],
+      "type": "string"
+    },
+    "AssistantTextParams": {
+      "additionalProperties": false,
+      "properties": {
+        "text": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "text"
+      ],
+      "type": "object"
+    },
+    "AssistantTranscript": {
+      "additionalProperties": false,
+      "properties": {
+        "text": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "text"
+      ],
+      "type": "object"
+    },
+    "AutonomyLevel": {
+      "enum": [
+        "ask_always",
+        "auto_inside_policy",
+        "unsupervised"
+      ],
+      "type": "string"
+    },
     "BlobEncoding": {
       "enum": [
         "utf8",
@@ -384,6 +1192,563 @@
       ],
       "type": "object"
     },
+    "CompanyBudget": {
+      "additionalProperties": false,
+      "properties": {
+        "budget_id": {
+          "type": "string"
+        },
+        "limit_usd": {
+          "type": "string"
+        },
+        "period": {
+          "$ref": "#/$defs/CompanyBudgetPeriod"
+        },
+        "provider_id": {
+          "type": "string"
+        },
+        "reserved_usd": {
+          "type": "string"
+        },
+        "scope": {
+          "$ref": "#/$defs/CompanyBudgetScope"
+        },
+        "scope_id": {
+          "description": "Department, project, employee or task the scope points at.",
+          "type": "string"
+        },
+        "spent_usd": {
+          "type": "string"
+        },
+        "state": {
+          "$ref": "#/$defs/CompanyBudgetState"
+        }
+      },
+      "required": [
+        "budget_id",
+        "scope",
+        "period",
+        "limit_usd",
+        "spent_usd",
+        "reserved_usd",
+        "state"
+      ],
+      "type": "object"
+    },
+    "CompanyBudgetPeriod": {
+      "enum": [
+        "day",
+        "month"
+      ],
+      "type": "string"
+    },
+    "CompanyBudgetScope": {
+      "enum": [
+        "total",
+        "provider",
+        "background",
+        "department",
+        "project",
+        "employee",
+        "task"
+      ],
+      "type": "string"
+    },
+    "CompanyBudgetState": {
+      "enum": [
+        "ok",
+        "warn",
+        "exceeded"
+      ],
+      "type": "string"
+    },
+    "CompanyOrg": {
+      "additionalProperties": false,
+      "properties": {
+        "departments": {
+          "items": {
+            "$ref": "#/$defs/Department"
+          },
+          "type": "array"
+        },
+        "employees": {
+          "items": {
+            "$ref": "#/$defs/Employee"
+          },
+          "type": "array"
+        },
+        "goals": {
+          "items": {
+            "$ref": "#/$defs/Goal"
+          },
+          "type": "array"
+        },
+        "projects": {
+          "items": {
+            "$ref": "#/$defs/Project"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "departments",
+        "employees",
+        "goals",
+        "projects"
+      ],
+      "type": "object"
+    },
+    "CompanyOrgUpsertParams": {
+      "additionalProperties": false,
+      "properties": {
+        "department_id": {
+          "description": "A new department when omitted.",
+          "type": "string"
+        },
+        "expected_revision": {
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "spec": {
+          "$ref": "#/$defs/DepartmentSpec"
+        }
+      },
+      "required": [
+        "spec"
+      ],
+      "type": "object"
+    },
+    "CompanyPauseResult": {
+      "additionalProperties": false,
+      "properties": {
+        "cancelled_runs": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "cancelled_runs"
+      ],
+      "type": "object"
+    },
+    "CompanyRunCount": {
+      "additionalProperties": false,
+      "properties": {
+        "count": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "state": {
+          "$ref": "#/$defs/CompanyRunState"
+        }
+      },
+      "required": [
+        "state",
+        "count"
+      ],
+      "type": "object"
+    },
+    "CompanyRunState": {
+      "enum": [
+        "queued",
+        "running",
+        "needs_approval",
+        "done",
+        "failed",
+        "cancelled",
+        "interrupted"
+      ],
+      "type": "string"
+    },
+    "CompanyStartParams": {
+      "additionalProperties": false,
+      "properties": {
+        "goal_statement": {
+          "type": "string"
+        },
+        "goal_title": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "goal_title",
+        "goal_statement"
+      ],
+      "type": "object"
+    },
+    "CompanySummary": {
+      "additionalProperties": false,
+      "properties": {
+        "budgets": {
+          "items": {
+            "$ref": "#/$defs/CompanyBudget"
+          },
+          "type": "array"
+        },
+        "employees_enabled": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "employees_total": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "runs": {
+          "items": {
+            "$ref": "#/$defs/CompanyRunCount"
+          },
+          "type": "array"
+        },
+        "tasks": {
+          "description": "States with no task are omitted.",
+          "items": {
+            "$ref": "#/$defs/CompanyTaskCount"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "tasks",
+        "runs",
+        "employees_total",
+        "employees_enabled",
+        "budgets"
+      ],
+      "type": "object"
+    },
+    "CompanyTask": {
+      "additionalProperties": false,
+      "properties": {
+        "acceptance": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "assignee": {
+          "type": "string"
+        },
+        "attempt": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "brief": {
+          "type": "string"
+        },
+        "change_id": {
+          "description": "Read it with `change.get`.",
+          "type": "string"
+        },
+        "checkout": {
+          "$ref": "#/$defs/CompanyTaskCheckout"
+        },
+        "created_ms": {
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "department_id": {
+          "type": "string"
+        },
+        "depends_on": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "goal_id": {
+          "type": "string"
+        },
+        "kind": {
+          "$ref": "#/$defs/CompanyTaskKind"
+        },
+        "parent_id": {
+          "type": "string"
+        },
+        "project_id": {
+          "type": "string"
+        },
+        "review": {
+          "$ref": "#/$defs/CompanyTaskReview"
+        },
+        "review_of": {
+          "type": "string"
+        },
+        "state": {
+          "$ref": "#/$defs/CompanyTaskState"
+        },
+        "task_id": {
+          "type": "string"
+        },
+        "title": {
+          "type": "string"
+        },
+        "updated_ms": {
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "worktree_id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "task_id",
+        "goal_id",
+        "kind",
+        "title",
+        "brief",
+        "acceptance",
+        "state",
+        "depends_on",
+        "attempt",
+        "created_ms",
+        "updated_ms"
+      ],
+      "type": "object"
+    },
+    "CompanyTaskCheckout": {
+      "additionalProperties": false,
+      "description": "The run that holds a task now.",
+      "properties": {
+        "employee_id": {
+          "type": "string"
+        },
+        "lease_expires_ms": {
+          "description": "The task is free again after this time.",
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "run_id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "run_id",
+        "employee_id",
+        "lease_expires_ms"
+      ],
+      "type": "object"
+    },
+    "CompanyTaskCount": {
+      "additionalProperties": false,
+      "properties": {
+        "count": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "state": {
+          "$ref": "#/$defs/CompanyTaskState"
+        }
+      },
+      "required": [
+        "state",
+        "count"
+      ],
+      "type": "object"
+    },
+    "CompanyTaskKind": {
+      "enum": [
+        "work",
+        "review",
+        "synthesis"
+      ],
+      "type": "string"
+    },
+    "CompanyTaskListParams": {
+      "additionalProperties": false,
+      "properties": {
+        "cursor": {
+          "$ref": "#/$defs/Cursor"
+        },
+        "goal_id": {
+          "type": "string"
+        },
+        "limit": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "state": {
+          "$ref": "#/$defs/CompanyTaskState"
+        }
+      },
+      "type": "object"
+    },
+    "CompanyTaskListResult": {
+      "additionalProperties": false,
+      "properties": {
+        "items": {
+          "items": {
+            "$ref": "#/$defs/CompanyTask"
+          },
+          "type": "array"
+        },
+        "next_cursor": {
+          "$ref": "#/$defs/Cursor"
+        }
+      },
+      "required": [
+        "items"
+      ],
+      "type": "object"
+    },
+    "CompanyTaskReview": {
+      "additionalProperties": false,
+      "properties": {
+        "blocking": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "criteria": {
+          "items": {
+            "$ref": "#/$defs/ReviewedCriterion"
+          },
+          "type": "array"
+        },
+        "decided_ms": {
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "non_blocking": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "reviewer": {
+          "type": "string"
+        },
+        "reviewer_model": {
+          "$ref": "#/$defs/ModelRef"
+        },
+        "verdict": {
+          "$ref": "#/$defs/ReviewVerdict"
+        }
+      },
+      "required": [
+        "reviewer",
+        "verdict",
+        "criteria",
+        "blocking",
+        "non_blocking",
+        "decided_ms"
+      ],
+      "type": "object"
+    },
+    "CompanyTaskState": {
+      "enum": [
+        "backlog",
+        "ready",
+        "blocked",
+        "claimed",
+        "in_progress",
+        "review",
+        "done",
+        "failed",
+        "cancelled"
+      ],
+      "type": "string"
+    },
+    "ConnectorAccount": {
+      "additionalProperties": false,
+      "properties": {
+        "account_id": {
+          "type": "string"
+        },
+        "revision": {
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "spec": {
+          "$ref": "#/$defs/ConnectorAccountSpec"
+        }
+      },
+      "required": [
+        "account_id",
+        "spec",
+        "revision"
+      ],
+      "type": "object"
+    },
+    "ConnectorAccountSpec": {
+      "additionalProperties": false,
+      "properties": {
+        "credential_target": {
+          "description": "Name of the entry in Windows Credential Manager that holds the secret.",
+          "type": "string"
+        },
+        "enabled": {
+          "type": "boolean"
+        },
+        "kind": {
+          "description": "Service the account belongs to, such as `github`.",
+          "type": "string"
+        },
+        "label": {
+          "type": "string"
+        },
+        "owner_employee": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "label",
+        "kind",
+        "credential_target",
+        "enabled"
+      ],
+      "type": "object"
+    },
+    "ConnectorListResult": {
+      "additionalProperties": false,
+      "properties": {
+        "items": {
+          "items": {
+            "$ref": "#/$defs/ConnectorAccount"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "items"
+      ],
+      "type": "object"
+    },
+    "ConnectorUpsertParams": {
+      "additionalProperties": false,
+      "properties": {
+        "account_id": {
+          "description": "Chosen by the user; employees refer to it.",
+          "type": "string"
+        },
+        "expected_revision": {
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "spec": {
+          "$ref": "#/$defs/ConnectorAccountSpec"
+        }
+      },
+      "required": [
+        "account_id",
+        "spec"
+      ],
+      "type": "object"
+    },
     "ContentBlock": {
       "description": "Part of a message. A host that cannot use a type answers `unsupported`.",
       "oneOf": [
@@ -482,6 +1847,372 @@
     "Cursor": {
       "description": "Opaque position in a list.",
       "type": "string"
+    },
+    "Department": {
+      "additionalProperties": false,
+      "properties": {
+        "department_id": {
+          "type": "string"
+        },
+        "path": {
+          "description": "Position in the tree, made by the host.",
+          "type": "string"
+        },
+        "revision": {
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "spec": {
+          "$ref": "#/$defs/DepartmentSpec"
+        }
+      },
+      "required": [
+        "department_id",
+        "spec",
+        "path",
+        "revision"
+      ],
+      "type": "object"
+    },
+    "DepartmentSpec": {
+      "additionalProperties": false,
+      "properties": {
+        "enabled": {
+          "type": "boolean"
+        },
+        "name": {
+          "type": "string"
+        },
+        "parent_id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "name",
+        "enabled"
+      ],
+      "type": "object"
+    },
+    "Employee": {
+      "additionalProperties": false,
+      "properties": {
+        "created_ms": {
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "employee_id": {
+          "type": "string"
+        },
+        "revision": {
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "spec": {
+          "$ref": "#/$defs/EmployeeSpec"
+        },
+        "updated_ms": {
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "employee_id",
+        "spec",
+        "revision",
+        "created_ms",
+        "updated_ms"
+      ],
+      "type": "object"
+    },
+    "EmployeeDoc": {
+      "additionalProperties": false,
+      "properties": {
+        "content": {
+          "type": "string"
+        },
+        "employee_id": {
+          "type": "string"
+        },
+        "kind": {
+          "$ref": "#/$defs/EmployeeDocKind"
+        },
+        "max_bytes": {
+          "description": "Largest content that is accepted.",
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "revision": {
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "updated_ms": {
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "employee_id",
+        "kind",
+        "content",
+        "max_bytes",
+        "revision",
+        "updated_ms"
+      ],
+      "type": "object"
+    },
+    "EmployeeDocGetParams": {
+      "additionalProperties": false,
+      "properties": {
+        "employee_id": {
+          "type": "string"
+        },
+        "kind": {
+          "$ref": "#/$defs/EmployeeDocKind"
+        }
+      },
+      "required": [
+        "employee_id",
+        "kind"
+      ],
+      "type": "object"
+    },
+    "EmployeeDocKind": {
+      "enum": [
+        "soul",
+        "memory"
+      ],
+      "type": "string"
+    },
+    "EmployeeDocUpdateParams": {
+      "additionalProperties": false,
+      "properties": {
+        "content": {
+          "type": "string"
+        },
+        "employee_id": {
+          "type": "string"
+        },
+        "expected_revision": {
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "kind": {
+          "$ref": "#/$defs/EmployeeDocKind"
+        }
+      },
+      "required": [
+        "employee_id",
+        "kind",
+        "content"
+      ],
+      "type": "object"
+    },
+    "EmployeeEnabledSetParams": {
+      "additionalProperties": false,
+      "properties": {
+        "employee_id": {
+          "type": "string"
+        },
+        "enabled": {
+          "type": "boolean"
+        },
+        "expected_revision": {
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "employee_id",
+        "enabled"
+      ],
+      "type": "object"
+    },
+    "EmployeeHarness": {
+      "description": "Which agent carries out the runs of an employee.",
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "properties": {
+            "type": {
+              "const": "native",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "An external agent, by its `agent.external` id.",
+          "properties": {
+            "agent_id": {
+              "type": "string"
+            },
+            "type": {
+              "const": "acp",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "agent_id"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "EmployeeModelPolicy": {
+      "additionalProperties": false,
+      "properties": {
+        "default_model": {
+          "$ref": "#/$defs/ModelRef"
+        },
+        "free_first": {
+          "type": "boolean"
+        },
+        "light": {
+          "items": {
+            "$ref": "#/$defs/ModelRef"
+          },
+          "type": "array"
+        },
+        "standard": {
+          "items": {
+            "$ref": "#/$defs/ModelRef"
+          },
+          "type": "array"
+        },
+        "strong": {
+          "items": {
+            "$ref": "#/$defs/ModelRef"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "free_first",
+        "light",
+        "standard",
+        "strong"
+      ],
+      "type": "object"
+    },
+    "EmployeeSpec": {
+      "additionalProperties": false,
+      "properties": {
+        "acp_agents": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "autonomy": {
+          "$ref": "#/$defs/AutonomyLevel"
+        },
+        "connector_accounts": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "department_id": {
+          "type": "string"
+        },
+        "enabled": {
+          "type": "boolean"
+        },
+        "execution": {
+          "$ref": "#/$defs/Execution"
+        },
+        "harness": {
+          "$ref": "#/$defs/EmployeeHarness"
+        },
+        "max_parallel_runs": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "mcp_servers": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "model_policy": {
+          "$ref": "#/$defs/EmployeeModelPolicy"
+        },
+        "name": {
+          "type": "string"
+        },
+        "reports_to": {
+          "type": "string"
+        },
+        "role_template": {
+          "type": "string"
+        },
+        "skills": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "title": {
+          "type": "string"
+        },
+        "vm": {
+          "$ref": "#/$defs/VmSettings",
+          "description": "Overrides the default machine settings when `execution` is `vm`."
+        }
+      },
+      "required": [
+        "name",
+        "title",
+        "department_id",
+        "role_template",
+        "harness",
+        "model_policy",
+        "skills",
+        "mcp_servers",
+        "acp_agents",
+        "connector_accounts",
+        "execution",
+        "max_parallel_runs",
+        "autonomy",
+        "enabled"
+      ],
+      "type": "object"
+    },
+    "EmployeeUpsertParams": {
+      "additionalProperties": false,
+      "properties": {
+        "employee_id": {
+          "description": "A new employee when omitted.",
+          "type": "string"
+        },
+        "expected_revision": {
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "spec": {
+          "$ref": "#/$defs/EmployeeSpec"
+        }
+      },
+      "required": [
+        "spec"
+      ],
+      "type": "object"
     },
     "Empty": {
       "additionalProperties": false,
@@ -594,6 +2325,249 @@
           "type": "string"
         }
       },
+      "type": "object"
+    },
+    "EvalCase": {
+      "additionalProperties": false,
+      "properties": {
+        "case_id": {
+          "type": "string"
+        },
+        "expect": {
+          "$ref": "#/$defs/EvalExpectation"
+        },
+        "fixture": {
+          "description": "Directory relative to the workspace of the suite.",
+          "type": "string"
+        },
+        "prompt": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "case_id",
+        "prompt",
+        "expect"
+      ],
+      "type": "object"
+    },
+    "EvalExpectation": {
+      "additionalProperties": false,
+      "properties": {
+        "forbidden_tools": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "must_pass_tests": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "must_touch": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "rubric": {
+          "description": "Kept for reading; it does not change the score.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "must_pass_tests",
+        "must_touch",
+        "forbidden_tools"
+      ],
+      "type": "object"
+    },
+    "EvalGetParams": {
+      "additionalProperties": false,
+      "properties": {
+        "eval_run_id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "eval_run_id"
+      ],
+      "type": "object"
+    },
+    "EvalResult": {
+      "additionalProperties": false,
+      "properties": {
+        "case_id": {
+          "type": "string"
+        },
+        "change_id": {
+          "type": "string"
+        },
+        "notes": {
+          "type": "string"
+        },
+        "passed": {
+          "type": "boolean"
+        },
+        "score": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "case_id",
+        "passed",
+        "notes"
+      ],
+      "type": "object"
+    },
+    "EvalRun": {
+      "additionalProperties": false,
+      "properties": {
+        "case_ids": {
+          "description": "Cases of the suite when the run started.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "created_ms": {
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "employee_id": {
+          "type": "string"
+        },
+        "eval_run_id": {
+          "type": "string"
+        },
+        "model_ref": {
+          "$ref": "#/$defs/ModelRef"
+        },
+        "notes": {
+          "description": "Why the run failed or waits, in Vietnamese. Empty otherwise.",
+          "type": "string"
+        },
+        "results": {
+          "items": {
+            "$ref": "#/$defs/EvalResult"
+          },
+          "type": "array"
+        },
+        "skill_version": {
+          "type": "string"
+        },
+        "spent_usd": {
+          "type": "string"
+        },
+        "state": {
+          "$ref": "#/$defs/CompanyRunState"
+        },
+        "suite_id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "eval_run_id",
+        "suite_id",
+        "employee_id",
+        "model_ref",
+        "state",
+        "case_ids",
+        "results",
+        "spent_usd",
+        "notes",
+        "created_ms"
+      ],
+      "type": "object"
+    },
+    "EvalRunParams": {
+      "additionalProperties": false,
+      "properties": {
+        "employee_id": {
+          "type": "string"
+        },
+        "skill_version": {
+          "type": "string"
+        },
+        "suite_id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "suite_id",
+        "employee_id"
+      ],
+      "type": "object"
+    },
+    "EvalSuite": {
+      "additionalProperties": false,
+      "properties": {
+        "revision": {
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "spec": {
+          "$ref": "#/$defs/EvalSuiteSpec"
+        },
+        "suite_id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "suite_id",
+        "spec",
+        "revision"
+      ],
+      "type": "object"
+    },
+    "EvalSuiteSpec": {
+      "additionalProperties": false,
+      "properties": {
+        "cases": {
+          "items": {
+            "$ref": "#/$defs/EvalCase"
+          },
+          "type": "array"
+        },
+        "name": {
+          "type": "string"
+        },
+        "workspace_id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "name",
+        "workspace_id",
+        "cases"
+      ],
+      "type": "object"
+    },
+    "EvalSuiteUpsertParams": {
+      "additionalProperties": false,
+      "properties": {
+        "expected_revision": {
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "spec": {
+          "$ref": "#/$defs/EvalSuiteSpec"
+        },
+        "suite_id": {
+          "description": "A new suite when omitted.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "spec"
+      ],
       "type": "object"
     },
     "EventSubscribeParams": {
@@ -715,6 +2689,66 @@
       ],
       "type": "object"
     },
+    "Goal": {
+      "additionalProperties": false,
+      "properties": {
+        "created_ms": {
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "done_criteria": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "goal_id": {
+          "type": "string"
+        },
+        "owner": {
+          "description": "Employee id, or the user's name.",
+          "type": "string"
+        },
+        "parent_id": {
+          "type": "string"
+        },
+        "state": {
+          "$ref": "#/$defs/GoalState"
+        },
+        "statement": {
+          "type": "string"
+        },
+        "title": {
+          "type": "string"
+        },
+        "updated_ms": {
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "goal_id",
+        "title",
+        "statement",
+        "done_criteria",
+        "owner",
+        "state",
+        "created_ms",
+        "updated_ms"
+      ],
+      "type": "object"
+    },
+    "GoalState": {
+      "enum": [
+        "active",
+        "paused",
+        "done",
+        "failed"
+      ],
+      "type": "string"
+    },
     "HandshakeParams": {
       "additionalProperties": false,
       "properties": {
@@ -775,6 +2809,37 @@
         "methods",
         "max_frame_bytes",
         "services"
+      ],
+      "type": "object"
+    },
+    "HostMachine": {
+      "additionalProperties": false,
+      "description": "The computer the host runs on. Its activity has commands only.",
+      "properties": {
+        "cpus": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "disk_gib": {
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "memory_mib": {
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "os": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "os",
+        "cpus",
+        "memory_mib",
+        "disk_gib"
       ],
       "type": "object"
     },
@@ -1386,8 +3451,8 @@
           "type": "string"
         },
         "vm_id": {
-          "description": "Omitted for the user's own computer.",
-          "type": "string"
+          "$ref": "#/$defs/VmId",
+          "description": "Omitted for the user's own computer."
         }
       },
       "required": [
@@ -1764,7 +3829,7 @@
               "type": "string"
             },
             "vm_id": {
-              "type": "string"
+              "$ref": "#/$defs/VmId"
             }
           },
           "required": [
@@ -2097,6 +4162,133 @@
       },
       "required": [
         "done"
+      ],
+      "type": "object"
+    },
+    "Project": {
+      "additionalProperties": false,
+      "properties": {
+        "project_id": {
+          "type": "string"
+        },
+        "revision": {
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "spec": {
+          "$ref": "#/$defs/ProjectSpec"
+        }
+      },
+      "required": [
+        "project_id",
+        "spec",
+        "revision"
+      ],
+      "type": "object"
+    },
+    "ProjectListParams": {
+      "additionalProperties": false,
+      "properties": {
+        "goal_id": {
+          "type": "string"
+        }
+      },
+      "type": "object"
+    },
+    "ProjectListResult": {
+      "additionalProperties": false,
+      "properties": {
+        "items": {
+          "items": {
+            "$ref": "#/$defs/Project"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "items"
+      ],
+      "type": "object"
+    },
+    "ProjectSpec": {
+      "additionalProperties": false,
+      "properties": {
+        "goal_id": {
+          "type": "string"
+        },
+        "instructions_path": {
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        },
+        "state": {
+          "$ref": "#/$defs/ProjectState"
+        }
+      },
+      "required": [
+        "goal_id",
+        "name",
+        "instructions_path",
+        "state"
+      ],
+      "type": "object"
+    },
+    "ProjectState": {
+      "enum": [
+        "active",
+        "paused",
+        "done"
+      ],
+      "type": "string"
+    },
+    "ProjectUpsertParams": {
+      "additionalProperties": false,
+      "properties": {
+        "expected_revision": {
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "project_id": {
+          "description": "A new project when omitted.",
+          "type": "string"
+        },
+        "spec": {
+          "$ref": "#/$defs/ProjectSpec"
+        }
+      },
+      "required": [
+        "spec"
+      ],
+      "type": "object"
+    },
+    "ReviewVerdict": {
+      "enum": [
+        "approved",
+        "changes_requested",
+        "escalated"
+      ],
+      "type": "string"
+    },
+    "ReviewedCriterion": {
+      "additionalProperties": false,
+      "properties": {
+        "criterion": {
+          "type": "string"
+        },
+        "evidence": {
+          "type": "string"
+        },
+        "met": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "criterion",
+        "met",
+        "evidence"
       ],
       "type": "object"
     },
@@ -2852,6 +5044,131 @@
         }
       ]
     },
+    "SharedVmSession": {
+      "additionalProperties": false,
+      "properties": {
+        "session_id": {
+          "type": "string"
+        },
+        "used_bytes": {
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "session_id",
+        "used_bytes"
+      ],
+      "type": "object"
+    },
+    "SharedVmStatus": {
+      "additionalProperties": false,
+      "properties": {
+        "disk_free_bytes": {
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "disk_gib": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "disk_total_bytes": {
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "mem_available_mib": {
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "mem_total_mib": {
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "memory_mib": {
+          "description": "Memory at boot.",
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "message": {
+          "description": "In Vietnamese.",
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        },
+        "online_processors": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "pid": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "processors": {
+          "description": "Configured most.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "sessions": {
+          "items": {
+            "$ref": "#/$defs/SharedVmSession"
+          },
+          "type": "array"
+        },
+        "state": {
+          "$ref": "#/$defs/VmState"
+        },
+        "template_state": {
+          "$ref": "#/$defs/VmTemplateState",
+          "description": "Unless `ready`, a new machine boots from the plain default disk."
+        },
+        "template_version": {
+          "type": "string"
+        },
+        "uptime_s": {
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "name",
+        "state",
+        "processors",
+        "memory_mib",
+        "disk_gib",
+        "template_state",
+        "sessions"
+      ],
+      "type": "object"
+    },
+    "SharedVmStatusResult": {
+      "additionalProperties": false,
+      "properties": {
+        "vm": {
+          "$ref": "#/$defs/SharedVmStatus"
+        },
+        "watermark": {
+          "$ref": "#/$defs/Watermark",
+          "description": "Position in topic `vm:<name>`."
+        }
+      },
+      "required": [
+        "vm",
+        "watermark"
+      ],
+      "type": "object"
+    },
     "Spec": {
       "additionalProperties": false,
       "properties": {
@@ -2968,6 +5285,26 @@
       ],
       "type": "object"
     },
+    "StreamTicket": {
+      "additionalProperties": false,
+      "description": "A loopback address to open once, soon, for audio, screen or terminal data.",
+      "properties": {
+        "expires_ms": {
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "url": {
+          "description": "`ws://127.0.0.1:<port>/?token=...`; the token works once.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "url",
+        "expires_ms"
+      ],
+      "type": "object"
+    },
     "SubagentState": {
       "enum": [
         "running",
@@ -3069,6 +5406,111 @@
         "phase",
         "host_version",
         "services"
+      ],
+      "type": "object"
+    },
+    "TeamInfo": {
+      "additionalProperties": false,
+      "properties": {
+        "description": {
+          "type": "string"
+        },
+        "includes": {
+          "description": "Teams installed with it, as `key@version`.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "key": {
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        },
+        "version": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "key",
+        "version",
+        "name",
+        "description",
+        "includes"
+      ],
+      "type": "object"
+    },
+    "TeamInstallParams": {
+      "additionalProperties": false,
+      "properties": {
+        "key": {
+          "type": "string"
+        },
+        "version": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "key",
+        "version"
+      ],
+      "type": "object"
+    },
+    "TeamInstallResult": {
+      "additionalProperties": false,
+      "properties": {
+        "departments": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "installed_employees": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "installed_employees",
+        "departments"
+      ],
+      "type": "object"
+    },
+    "TeamListParams": {
+      "additionalProperties": false,
+      "properties": {
+        "dir": {
+          "description": "Catalog directory; the default one when omitted.",
+          "type": "string"
+        }
+      },
+      "type": "object"
+    },
+    "TeamListResult": {
+      "additionalProperties": false,
+      "properties": {
+        "items": {
+          "items": {
+            "$ref": "#/$defs/TeamInfo"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "items"
+      ],
+      "type": "object"
+    },
+    "TeamUninstallParams": {
+      "additionalProperties": false,
+      "properties": {
+        "key": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "key"
       ],
       "type": "object"
     },
@@ -3361,6 +5803,2308 @@
         "accepted"
       ],
       "type": "object"
+    },
+    "VmActivity": {
+      "additionalProperties": false,
+      "properties": {
+        "activity_id": {
+          "type": "string"
+        },
+        "at_ms": {
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "exec_id": {
+          "description": "Set for a command; see `vm.exec.output`.",
+          "type": "string"
+        },
+        "frame": {
+          "$ref": "#/$defs/BlobId",
+          "description": "The screen at this action."
+        },
+        "kind": {
+          "$ref": "#/$defs/VmActivityKind"
+        },
+        "ok": {
+          "description": "Omitted while it runs.",
+          "type": "boolean"
+        },
+        "screen_height": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "screen_width": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "session_id": {
+          "description": "Session that did it; a sub-agent has its own.",
+          "type": "string"
+        },
+        "summary": {
+          "description": "One short line, in Vietnamese.",
+          "type": "string"
+        },
+        "text": {
+          "description": "What was typed, the keys pressed, the scroll direction or the command line.",
+          "type": "string"
+        },
+        "tool_call_id": {
+          "type": "string"
+        },
+        "worker": {
+          "description": "Name of the agent or worker.",
+          "type": "string"
+        },
+        "x": {
+          "description": "Where the pointer acted, in screen pixels.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "y": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "activity_id",
+        "at_ms",
+        "kind",
+        "session_id",
+        "summary"
+      ],
+      "type": "object"
+    },
+    "VmActivityCategory": {
+      "oneOf": [
+        {
+          "enum": [
+            "command"
+          ],
+          "type": "string"
+        },
+        {
+          "const": "gui",
+          "description": "Everything done on the desktop.",
+          "type": "string"
+        }
+      ]
+    },
+    "VmActivityKind": {
+      "oneOf": [
+        {
+          "enum": [
+            "click",
+            "double_click",
+            "right_click",
+            "type_text",
+            "press_key",
+            "hotkey",
+            "scroll",
+            "set_value",
+            "launch_app",
+            "focus_window",
+            "screenshot",
+            "command"
+          ],
+          "type": "string"
+        },
+        {
+          "const": "observe",
+          "description": "The agent read the windows of the desktop.",
+          "type": "string"
+        }
+      ]
+    },
+    "VmActivityListParams": {
+      "additionalProperties": false,
+      "properties": {
+        "category": {
+          "$ref": "#/$defs/VmActivityCategory"
+        },
+        "cursor": {
+          "$ref": "#/$defs/Cursor"
+        },
+        "limit": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "session_id": {
+          "description": "Only what this session did.",
+          "type": "string"
+        },
+        "vm_id": {
+          "$ref": "#/$defs/VmId"
+        }
+      },
+      "required": [
+        "vm_id"
+      ],
+      "type": "object"
+    },
+    "VmActivityListResult": {
+      "additionalProperties": false,
+      "properties": {
+        "items": {
+          "items": {
+            "$ref": "#/$defs/VmActivity"
+          },
+          "type": "array"
+        },
+        "next_cursor": {
+          "$ref": "#/$defs/Cursor"
+        },
+        "watermark": {
+          "$ref": "#/$defs/Watermark",
+          "description": "Position in topic `vm:<vm_id>`."
+        }
+      },
+      "required": [
+        "items",
+        "watermark"
+      ],
+      "type": "object"
+    },
+    "VmConflictSide": {
+      "oneOf": [
+        {
+          "const": "host",
+          "description": "Keep the workspace file.",
+          "type": "string"
+        },
+        {
+          "const": "guest",
+          "description": "Bring the guest file into the workspace.",
+          "type": "string"
+        }
+      ]
+    },
+    "VmConsoleParams": {
+      "additionalProperties": false,
+      "properties": {
+        "max_bytes": {
+          "description": "64 KiB when omitted, at most 128 KiB.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "vm_id": {
+          "$ref": "#/$defs/VmId"
+        }
+      },
+      "required": [
+        "vm_id"
+      ],
+      "type": "object"
+    },
+    "VmCreateParams": {
+      "additionalProperties": false,
+      "properties": {
+        "disk_gib": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "memory_mib": {
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "name": {
+          "type": "string"
+        },
+        "vcpus": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "name",
+        "vcpus",
+        "memory_mib",
+        "disk_gib"
+      ],
+      "type": "object"
+    },
+    "VmDeleteParams": {
+      "additionalProperties": false,
+      "properties": {
+        "delete_data": {
+          "type": "boolean"
+        },
+        "vm_id": {
+          "$ref": "#/$defs/VmId"
+        }
+      },
+      "required": [
+        "vm_id",
+        "delete_data"
+      ],
+      "type": "object"
+    },
+    "VmDisplayHolder": {
+      "description": "Whose keyboard and mouse reach the guest. The other side is refused.",
+      "enum": [
+        "agent",
+        "human"
+      ],
+      "type": "string"
+    },
+    "VmDisplayLeaseParams": {
+      "additionalProperties": false,
+      "properties": {
+        "holder": {
+          "$ref": "#/$defs/VmDisplayHolder"
+        },
+        "vm_id": {
+          "$ref": "#/$defs/VmId"
+        }
+      },
+      "required": [
+        "vm_id",
+        "holder"
+      ],
+      "type": "object"
+    },
+    "VmDisplayOpenParams": {
+      "additionalProperties": false,
+      "properties": {
+        "height": {
+          "description": "720 when omitted.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "vm_id": {
+          "$ref": "#/$defs/VmId"
+        },
+        "width": {
+          "description": "1280 when omitted.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "vm_id"
+      ],
+      "type": "object"
+    },
+    "VmDisplayOpenResult": {
+      "additionalProperties": false,
+      "properties": {
+        "status": {
+          "$ref": "#/$defs/VmDisplayStatus"
+        },
+        "stream": {
+          "$ref": "#/$defs/StreamTicket"
+        }
+      },
+      "required": [
+        "status",
+        "stream"
+      ],
+      "type": "object"
+    },
+    "VmDisplayStatus": {
+      "additionalProperties": false,
+      "properties": {
+        "guest_connected": {
+          "description": "The screen server in the guest is connected.",
+          "type": "boolean"
+        },
+        "holder": {
+          "$ref": "#/$defs/VmDisplayHolder"
+        },
+        "viewer_connected": {
+          "type": "boolean"
+        },
+        "vm_id": {
+          "$ref": "#/$defs/VmId"
+        }
+      },
+      "required": [
+        "vm_id",
+        "guest_connected",
+        "viewer_connected",
+        "holder"
+      ],
+      "type": "object"
+    },
+    "VmEvent": {
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "properties": {
+            "data": {
+              "$ref": "#/$defs/VmStatus"
+            },
+            "type": {
+              "const": "vm.updated",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "data"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "data": {
+              "$ref": "#/$defs/SharedVmStatus"
+            },
+            "type": {
+              "const": "shared.updated",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "data"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "data": {
+              "$ref": "#/$defs/VmResources"
+            },
+            "type": {
+              "const": "resource.updated",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "data"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "data": {
+              "$ref": "#/$defs/VmExec"
+            },
+            "type": {
+              "const": "exec.updated",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "data"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Append `text` to the output of the command.",
+          "properties": {
+            "data": {
+              "additionalProperties": false,
+              "properties": {
+                "exec_id": {
+                  "type": "string"
+                },
+                "text": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "exec_id",
+                "text"
+              ],
+              "type": "object"
+            },
+            "type": {
+              "const": "exec.output_added",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "data"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "data": {
+              "$ref": "#/$defs/VmSyncEntry"
+            },
+            "type": {
+              "const": "sync.recorded",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "data"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "data": {
+              "$ref": "#/$defs/VmDisplayStatus"
+            },
+            "type": {
+              "const": "display.updated",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "data"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "data": {
+              "$ref": "#/$defs/VmActivity"
+            },
+            "type": {
+              "const": "vm.activity_added",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "data"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "data": {
+              "$ref": "#/$defs/VmMetricSample"
+            },
+            "type": {
+              "const": "vm.measured",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "data"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "VmExec": {
+      "additionalProperties": false,
+      "properties": {
+        "command": {
+          "type": "string"
+        },
+        "cwd_guest": {
+          "type": "string"
+        },
+        "detached": {
+          "description": "Found again after a host restart: it cannot be written to or cancelled.",
+          "type": "boolean"
+        },
+        "exec_id": {
+          "type": "string"
+        },
+        "exit_code": {
+          "description": "Omitted while running, or when a signal ended it.",
+          "format": "int32",
+          "type": "integer"
+        },
+        "session_id": {
+          "description": "Session that started it, maybe a sub-agent.",
+          "type": "string"
+        },
+        "started_ms": {
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "state": {
+          "$ref": "#/$defs/VmExecState"
+        },
+        "stdin_open": {
+          "type": "boolean"
+        },
+        "tool_call_id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "exec_id",
+        "session_id",
+        "command",
+        "cwd_guest",
+        "started_ms",
+        "state",
+        "stdin_open",
+        "detached"
+      ],
+      "type": "object"
+    },
+    "VmExecCancelResult": {
+      "additionalProperties": false,
+      "properties": {
+        "cancelled": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "cancelled"
+      ],
+      "type": "object"
+    },
+    "VmExecListResult": {
+      "additionalProperties": false,
+      "properties": {
+        "items": {
+          "items": {
+            "$ref": "#/$defs/VmExec"
+          },
+          "type": "array"
+        },
+        "watermark": {
+          "$ref": "#/$defs/Watermark",
+          "description": "Position in topic `vm:<vm_id>`."
+        }
+      },
+      "required": [
+        "items",
+        "watermark"
+      ],
+      "type": "object"
+    },
+    "VmExecOutputParams": {
+      "additionalProperties": false,
+      "properties": {
+        "exec_id": {
+          "type": "string"
+        },
+        "max_bytes": {
+          "description": "64 KiB when omitted, at most 128 KiB.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "vm_id": {
+          "$ref": "#/$defs/VmId"
+        }
+      },
+      "required": [
+        "vm_id",
+        "exec_id"
+      ],
+      "type": "object"
+    },
+    "VmExecOutputResult": {
+      "additionalProperties": false,
+      "properties": {
+        "exit_code": {
+          "format": "int32",
+          "type": "integer"
+        },
+        "output": {
+          "$ref": "#/$defs/VmText"
+        },
+        "state": {
+          "$ref": "#/$defs/VmExecState"
+        }
+      },
+      "required": [
+        "output",
+        "state"
+      ],
+      "type": "object"
+    },
+    "VmExecParams": {
+      "additionalProperties": false,
+      "properties": {
+        "exec_id": {
+          "type": "string"
+        },
+        "vm_id": {
+          "$ref": "#/$defs/VmId"
+        }
+      },
+      "required": [
+        "vm_id",
+        "exec_id"
+      ],
+      "type": "object"
+    },
+    "VmExecState": {
+      "enum": [
+        "running",
+        "exited"
+      ],
+      "type": "string"
+    },
+    "VmExecStdinParams": {
+      "additionalProperties": false,
+      "properties": {
+        "close": {
+          "description": "Ends the input after `data`.",
+          "type": "boolean"
+        },
+        "data": {
+          "description": "Sent as is; add the newline yourself.",
+          "type": "string"
+        },
+        "exec_id": {
+          "type": "string"
+        },
+        "vm_id": {
+          "$ref": "#/$defs/VmId"
+        }
+      },
+      "required": [
+        "vm_id",
+        "exec_id",
+        "data",
+        "close"
+      ],
+      "type": "object"
+    },
+    "VmExecStdinResult": {
+      "additionalProperties": false,
+      "properties": {
+        "accepted_bytes": {
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "stdin_open": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "accepted_bytes",
+        "stdin_open"
+      ],
+      "type": "object"
+    },
+    "VmFeature": {
+      "additionalProperties": false,
+      "properties": {
+        "active": {
+          "description": "Usable right now.",
+          "type": "boolean"
+        },
+        "limitation": {
+          "description": "Why it is not supported or not active, in Vietnamese.",
+          "type": "string"
+        },
+        "name": {
+          "$ref": "#/$defs/VmFeatureName"
+        },
+        "supported": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "name",
+        "supported",
+        "active"
+      ],
+      "type": "object"
+    },
+    "VmFeatureName": {
+      "oneOf": [
+        {
+          "enum": [
+            "concurrent_exec",
+            "memory_grow",
+            "memory_shrink",
+            "cpu_hotplug",
+            "display",
+            "gui_tools",
+            "vsock",
+            "root"
+          ],
+          "type": "string"
+        },
+        {
+          "const": "guestd",
+          "description": "The long-running daemon in the guest is connected.",
+          "type": "string"
+        }
+      ]
+    },
+    "VmFileChange": {
+      "additionalProperties": false,
+      "properties": {
+        "change": {
+          "$ref": "#/$defs/VmFileChangeKind"
+        },
+        "conflict": {
+          "description": "Changed differently on both sides.",
+          "type": "boolean"
+        },
+        "guest_size": {
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "path": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "path",
+        "change",
+        "conflict"
+      ],
+      "type": "object"
+    },
+    "VmFileChangeKind": {
+      "enum": [
+        "added",
+        "modified",
+        "deleted"
+      ],
+      "type": "string"
+    },
+    "VmGuiTemplateParams": {
+      "additionalProperties": false,
+      "properties": {
+        "build": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "build"
+      ],
+      "type": "object"
+    },
+    "VmId": {
+      "description": "A machine: the id of the session it belongs to, its name, or `host`.",
+      "type": "string"
+    },
+    "VmIdParams": {
+      "additionalProperties": false,
+      "properties": {
+        "vm_id": {
+          "$ref": "#/$defs/VmId"
+        }
+      },
+      "required": [
+        "vm_id"
+      ],
+      "type": "object"
+    },
+    "VmInputResult": {
+      "additionalProperties": false,
+      "properties": {
+        "accepted_bytes": {
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "accepted_bytes"
+      ],
+      "type": "object"
+    },
+    "VmListParams": {
+      "additionalProperties": false,
+      "properties": {
+        "cursor": {
+          "$ref": "#/$defs/Cursor"
+        },
+        "limit": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "workspace_id": {
+          "description": "Only the machines of this workspace.",
+          "type": "string"
+        }
+      },
+      "type": "object"
+    },
+    "VmListResult": {
+      "additionalProperties": false,
+      "properties": {
+        "host": {
+          "$ref": "#/$defs/HostMachine"
+        },
+        "items": {
+          "items": {
+            "$ref": "#/$defs/VmSummary"
+          },
+          "type": "array"
+        },
+        "next_cursor": {
+          "$ref": "#/$defs/Cursor"
+        },
+        "watermark": {
+          "$ref": "#/$defs/Watermark",
+          "description": "Position in topic `vms`."
+        }
+      },
+      "required": [
+        "items",
+        "host",
+        "watermark"
+      ],
+      "type": "object"
+    },
+    "VmLogParams": {
+      "additionalProperties": false,
+      "properties": {
+        "tail_lines": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "vm_id": {
+          "$ref": "#/$defs/VmId"
+        }
+      },
+      "required": [
+        "vm_id"
+      ],
+      "type": "object"
+    },
+    "VmLogResult": {
+      "additionalProperties": false,
+      "properties": {
+        "lines": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "lines"
+      ],
+      "type": "object"
+    },
+    "VmMetricSample": {
+      "additionalProperties": false,
+      "description": "A value is omitted when it cannot be measured.",
+      "properties": {
+        "at_ms": {
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "cpu_ratio": {
+          "description": "Share of all processors of the machine, 0 to 1.",
+          "format": "double",
+          "type": "number"
+        },
+        "disk_total_bytes": {
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "disk_used_bytes": {
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "memory_total_bytes": {
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "memory_used_bytes": {
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "network_received_bytes_per_s": {
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "network_sent_bytes_per_s": {
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "at_ms"
+      ],
+      "type": "object"
+    },
+    "VmMetricsGetParams": {
+      "additionalProperties": false,
+      "properties": {
+        "vm_id": {
+          "$ref": "#/$defs/VmId",
+          "description": "The computer itself when omitted (topic `vm:host`)."
+        }
+      },
+      "type": "object"
+    },
+    "VmMetricsGetResult": {
+      "additionalProperties": false,
+      "properties": {
+        "samples": {
+          "items": {
+            "$ref": "#/$defs/VmMetricSample"
+          },
+          "type": "array"
+        },
+        "watermark": {
+          "$ref": "#/$defs/Watermark",
+          "description": "Position in topic `vm:<vm_id>`, or `vm:host`."
+        }
+      },
+      "required": [
+        "samples",
+        "watermark"
+      ],
+      "type": "object"
+    },
+    "VmNetworkPreset": {
+      "oneOf": [
+        {
+          "enum": [
+            "offline"
+          ],
+          "type": "string"
+        },
+        {
+          "const": "default",
+          "description": "Internet, but not the local network; only the model gateway of the host.",
+          "type": "string"
+        },
+        {
+          "const": "proxy_only",
+          "description": "Out through the proxy of the host only. Changing to it restarts the machine.",
+          "type": "string"
+        }
+      ]
+    },
+    "VmNetworkSetParams": {
+      "additionalProperties": false,
+      "properties": {
+        "preset": {
+          "$ref": "#/$defs/VmNetworkPreset"
+        },
+        "proxy_port": {
+          "description": "Port of the host proxy, for `proxy_only`.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "vm_id": {
+          "$ref": "#/$defs/VmId"
+        }
+      },
+      "required": [
+        "vm_id",
+        "preset"
+      ],
+      "type": "object"
+    },
+    "VmOrphan": {
+      "additionalProperties": false,
+      "properties": {
+        "bytes": {
+          "description": "Size on disk of a folder.",
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "cleaned": {
+          "description": "Removed by this call.",
+          "type": "boolean"
+        },
+        "kind": {
+          "$ref": "#/$defs/VmOrphanKind"
+        },
+        "path": {
+          "type": "string"
+        },
+        "pid": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "reason": {
+          "description": "In Vietnamese.",
+          "type": "string"
+        },
+        "session_id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "kind",
+        "reason",
+        "cleaned"
+      ],
+      "type": "object"
+    },
+    "VmOrphanCleanResult": {
+      "additionalProperties": false,
+      "properties": {
+        "freed_bytes": {
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "items": {
+          "items": {
+            "$ref": "#/$defs/VmOrphan"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "items",
+        "freed_bytes"
+      ],
+      "type": "object"
+    },
+    "VmOrphanKind": {
+      "enum": [
+        "process",
+        "session_dir",
+        "temp_dir"
+      ],
+      "type": "string"
+    },
+    "VmOrphanListResult": {
+      "additionalProperties": false,
+      "properties": {
+        "items": {
+          "items": {
+            "$ref": "#/$defs/VmOrphan"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "items"
+      ],
+      "type": "object"
+    },
+    "VmProcess": {
+      "additionalProperties": false,
+      "properties": {
+        "command": {
+          "type": "string"
+        },
+        "cpu_percent_x100": {
+          "description": "Percent times 100.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "elapsed_s": {
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "pid": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "ppid": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "rss_bytes": {
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "user": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "pid",
+        "command"
+      ],
+      "type": "object"
+    },
+    "VmProcessListResult": {
+      "additionalProperties": false,
+      "properties": {
+        "busy": {
+          "description": "The guest was busy and `items` is empty; ask again later.",
+          "type": "boolean"
+        },
+        "items": {
+          "items": {
+            "$ref": "#/$defs/VmProcess"
+          },
+          "type": "array"
+        },
+        "sampled_ms": {
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "items",
+        "sampled_ms",
+        "busy"
+      ],
+      "type": "object"
+    },
+    "VmResizeParams": {
+      "additionalProperties": false,
+      "properties": {
+        "ram_mib": {
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "vcpu": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "vm_id": {
+          "$ref": "#/$defs/VmId"
+        }
+      },
+      "required": [
+        "vm_id",
+        "vcpu",
+        "ram_mib"
+      ],
+      "type": "object"
+    },
+    "VmResourceSetParams": {
+      "additionalProperties": false,
+      "description": "Omitted fields stay as they are.",
+      "properties": {
+        "autoscale_cpu": {
+          "type": "boolean"
+        },
+        "autoscale_memory": {
+          "type": "boolean"
+        },
+        "memory_mib": {
+          "description": "A multiple of 128 between `mem_min_mib` and `mem_capacity_mib`.",
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "session_cpu_limit_percent": {
+          "description": "Percent of one vCPU; 0 removes the limit. Shared machine only.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "session_id": {
+          "description": "Session whose limits to set, in the shared machine.",
+          "type": "string"
+        },
+        "session_memory_limit_mib": {
+          "description": "0 removes the limit. Shared machine only.",
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "vcpu": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "vm_id": {
+          "$ref": "#/$defs/VmId"
+        }
+      },
+      "required": [
+        "vm_id"
+      ],
+      "type": "object"
+    },
+    "VmResources": {
+      "additionalProperties": false,
+      "properties": {
+        "autoscale_cpu": {
+          "type": "boolean"
+        },
+        "autoscale_memory": {
+          "type": "boolean"
+        },
+        "disk_free_bytes": {
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "disk_total_bytes": {
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "max_vcpu": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "mem_available_mib": {
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "mem_capacity_mib": {
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "mem_min_mib": {
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "mem_target_mib": {
+          "description": "Boot memory plus what was added.",
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "mem_total_mib": {
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "online_vcpu": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "running": {
+          "type": "boolean"
+        },
+        "session_usage": {
+          "$ref": "#/$defs/VmSessionResourceUsage"
+        },
+        "vm_id": {
+          "$ref": "#/$defs/VmId"
+        }
+      },
+      "required": [
+        "vm_id",
+        "running",
+        "max_vcpu",
+        "mem_target_mib",
+        "mem_min_mib",
+        "mem_capacity_mib",
+        "autoscale_cpu",
+        "autoscale_memory"
+      ],
+      "type": "object"
+    },
+    "VmSessionResourceUsage": {
+      "additionalProperties": false,
+      "description": "Use and limits of one session inside a machine.",
+      "properties": {
+        "cpu_max_period_us": {
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "cpu_max_quota_us": {
+          "description": "CPU time allowed per period; no limit when omitted.",
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "cpu_usage_usec": {
+          "description": "CPU time used so far.",
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "memory_bytes": {
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "memory_max_bytes": {
+          "description": "No limit when omitted.",
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "cpu_usage_usec",
+        "memory_bytes",
+        "cpu_max_period_us"
+      ],
+      "type": "object"
+    },
+    "VmSettings": {
+      "additionalProperties": false,
+      "description": "Defaults of new machines, or the override for one employee or session.",
+      "properties": {
+        "data_root": {
+          "type": "string"
+        },
+        "gui": {
+          "description": "Gives the guest a desktop, and the agent tools to use it.",
+          "type": "boolean"
+        },
+        "network": {
+          "$ref": "#/$defs/VmNetworkPreset"
+        },
+        "processors": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "ram_max_mib": {
+          "description": "Most memory that can be added while running; worked out when omitted.",
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "ram_mib": {
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "root_workload": {
+          "type": "boolean"
+        },
+        "runtime_root": {
+          "type": "string"
+        },
+        "scratch_gib": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "scratch_template": {
+          "type": "string"
+        },
+        "work_quota_mib": {
+          "description": "The machine is ended when its work folder grows past this.",
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "processors",
+        "ram_mib",
+        "scratch_gib",
+        "root_workload",
+        "network",
+        "gui"
+      ],
+      "type": "object"
+    },
+    "VmSharedCleanupParams": {
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "older_than_s": {
+          "description": "Only sessions idle longer than this; 24 hours when omitted.",
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "type": "object"
+    },
+    "VmSharedDiskResizeParams": {
+      "additionalProperties": false,
+      "properties": {
+        "disk_gib": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "name": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "disk_gib"
+      ],
+      "type": "object"
+    },
+    "VmSharedParams": {
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "description": "`default` when omitted.",
+          "type": "string"
+        }
+      },
+      "type": "object"
+    },
+    "VmSharedResourceSetParams": {
+      "additionalProperties": false,
+      "properties": {
+        "memory_mib": {
+          "description": "A multiple of 128.",
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "name": {
+          "type": "string"
+        },
+        "processors": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "type": "object"
+    },
+    "VmSharedStartParams": {
+      "additionalProperties": false,
+      "properties": {
+        "disk_gib": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "memory_mib": {
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "name": {
+          "type": "string"
+        },
+        "processors": {
+          "description": "The three sizes apply only when the machine is created.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "type": "object"
+    },
+    "VmSharedStopParams": {
+      "additionalProperties": false,
+      "properties": {
+        "force": {
+          "description": "Ends it at once.",
+          "type": "boolean"
+        },
+        "name": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "force"
+      ],
+      "type": "object"
+    },
+    "VmState": {
+      "enum": [
+        "not_created",
+        "creating",
+        "running",
+        "attaching",
+        "stopped",
+        "error"
+      ],
+      "type": "string"
+    },
+    "VmStatus": {
+      "additionalProperties": false,
+      "properties": {
+        "conflicts": {
+          "description": "Paths changed on both sides; see `vm.sync.resolve`.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "cpu_percent_x100": {
+          "description": "Percent of one host core times 100: 1234 is 12.34%.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "features": {
+          "items": {
+            "$ref": "#/$defs/VmFeature"
+          },
+          "type": "array"
+        },
+        "message": {
+          "description": "In Vietnamese.",
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        },
+        "network": {
+          "$ref": "#/$defs/VmNetworkPreset"
+        },
+        "pid": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "ram_bytes": {
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "root": {
+          "type": "boolean"
+        },
+        "scratch_used_bytes": {
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "session_id": {
+          "description": "Set for the machine of a session.",
+          "type": "string"
+        },
+        "state": {
+          "$ref": "#/$defs/VmState"
+        },
+        "vm_id": {
+          "$ref": "#/$defs/VmId"
+        },
+        "work_used_bytes": {
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "vm_id",
+        "state",
+        "network",
+        "root",
+        "conflicts",
+        "features"
+      ],
+      "type": "object"
+    },
+    "VmStatusResult": {
+      "additionalProperties": false,
+      "properties": {
+        "vm": {
+          "$ref": "#/$defs/VmStatus"
+        },
+        "watermark": {
+          "$ref": "#/$defs/Watermark",
+          "description": "Position in topic `vm:<vm_id>`."
+        }
+      },
+      "required": [
+        "vm",
+        "watermark"
+      ],
+      "type": "object"
+    },
+    "VmSummary": {
+      "additionalProperties": false,
+      "properties": {
+        "title": {
+          "type": "string"
+        },
+        "updated_ms": {
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "vm": {
+          "$ref": "#/$defs/VmStatus"
+        }
+      },
+      "required": [
+        "updated_ms",
+        "vm"
+      ],
+      "type": "object"
+    },
+    "VmSyncChangesResult": {
+      "additionalProperties": false,
+      "properties": {
+        "computed_ms": {
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "items": {
+          "items": {
+            "$ref": "#/$defs/VmFileChange"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "items",
+        "computed_ms"
+      ],
+      "type": "object"
+    },
+    "VmSyncDiffParams": {
+      "additionalProperties": false,
+      "properties": {
+        "path": {
+          "type": "string"
+        },
+        "vm_id": {
+          "$ref": "#/$defs/VmId"
+        }
+      },
+      "required": [
+        "vm_id",
+        "path"
+      ],
+      "type": "object"
+    },
+    "VmSyncDiffResult": {
+      "additionalProperties": false,
+      "properties": {
+        "binary": {
+          "type": "boolean"
+        },
+        "guest": {
+          "$ref": "#/$defs/BlobId",
+          "description": "Omitted when the guest deleted the file, or it is not shown."
+        },
+        "host": {
+          "$ref": "#/$defs/BlobId",
+          "description": "Omitted when the file is not in the workspace, or is not shown."
+        },
+        "path": {
+          "type": "string"
+        },
+        "too_large": {
+          "description": "Over 1 MiB.",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "path",
+        "binary",
+        "too_large"
+      ],
+      "type": "object"
+    },
+    "VmSyncDirection": {
+      "enum": [
+        "host_to_vm",
+        "vm_to_work",
+        "import",
+        "export",
+        "resolve"
+      ],
+      "type": "string"
+    },
+    "VmSyncEntry": {
+      "additionalProperties": false,
+      "properties": {
+        "at_ms": {
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "conflicts": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "direction": {
+          "$ref": "#/$defs/VmSyncDirection"
+        },
+        "duration_ms": {
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "error": {
+          "description": "In Vietnamese.",
+          "type": "string"
+        },
+        "files_changed": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "files_deleted": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "trigger": {
+          "$ref": "#/$defs/VmSyncTrigger"
+        }
+      },
+      "required": [
+        "at_ms",
+        "direction",
+        "trigger",
+        "files_changed",
+        "files_deleted",
+        "conflicts",
+        "duration_ms"
+      ],
+      "type": "object"
+    },
+    "VmSyncLogParams": {
+      "additionalProperties": false,
+      "properties": {
+        "cursor": {
+          "$ref": "#/$defs/Cursor"
+        },
+        "limit": {
+          "description": "100 when omitted, at most 500.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "vm_id": {
+          "$ref": "#/$defs/VmId"
+        }
+      },
+      "required": [
+        "vm_id"
+      ],
+      "type": "object"
+    },
+    "VmSyncLogResult": {
+      "additionalProperties": false,
+      "properties": {
+        "items": {
+          "items": {
+            "$ref": "#/$defs/VmSyncEntry"
+          },
+          "type": "array"
+        },
+        "next_cursor": {
+          "$ref": "#/$defs/Cursor"
+        },
+        "watermark": {
+          "$ref": "#/$defs/Watermark",
+          "description": "Position in topic `vm:<vm_id>`."
+        }
+      },
+      "required": [
+        "items",
+        "watermark"
+      ],
+      "type": "object"
+    },
+    "VmSyncResolveParams": {
+      "additionalProperties": false,
+      "properties": {
+        "keep": {
+          "$ref": "#/$defs/VmConflictSide"
+        },
+        "path": {
+          "description": "Relative, with `/`.",
+          "type": "string"
+        },
+        "vm_id": {
+          "$ref": "#/$defs/VmId"
+        }
+      },
+      "required": [
+        "vm_id",
+        "path",
+        "keep"
+      ],
+      "type": "object"
+    },
+    "VmSyncTrigger": {
+      "enum": [
+        "exec",
+        "turn_start",
+        "turn_end",
+        "user"
+      ],
+      "type": "string"
+    },
+    "VmTemplate": {
+      "additionalProperties": false,
+      "properties": {
+        "message": {
+          "description": "Progress or why it failed, in Vietnamese.",
+          "type": "string"
+        },
+        "path": {
+          "type": "string"
+        },
+        "size_bytes": {
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "state": {
+          "$ref": "#/$defs/VmTemplateState"
+        },
+        "version": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "state"
+      ],
+      "type": "object"
+    },
+    "VmTemplateState": {
+      "enum": [
+        "missing",
+        "building",
+        "ready",
+        "failed"
+      ],
+      "type": "string"
+    },
+    "VmTerminal": {
+      "additionalProperties": false,
+      "properties": {
+        "stream": {
+          "$ref": "#/$defs/StreamTicket",
+          "description": "Live input and output; when omitted use `vm.terminal.read` and `write`."
+        },
+        "terminal_id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "terminal_id"
+      ],
+      "type": "object"
+    },
+    "VmTerminalOpenParams": {
+      "additionalProperties": false,
+      "properties": {
+        "cols": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "rows": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "vm_id": {
+          "$ref": "#/$defs/VmId"
+        }
+      },
+      "required": [
+        "vm_id",
+        "cols",
+        "rows"
+      ],
+      "type": "object"
+    },
+    "VmTerminalParams": {
+      "additionalProperties": false,
+      "properties": {
+        "terminal_id": {
+          "type": "string"
+        },
+        "vm_id": {
+          "$ref": "#/$defs/VmId"
+        }
+      },
+      "required": [
+        "vm_id",
+        "terminal_id"
+      ],
+      "type": "object"
+    },
+    "VmTerminalReadParams": {
+      "additionalProperties": false,
+      "properties": {
+        "offset": {
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "terminal_id": {
+          "type": "string"
+        },
+        "vm_id": {
+          "$ref": "#/$defs/VmId"
+        }
+      },
+      "required": [
+        "vm_id",
+        "terminal_id",
+        "offset"
+      ],
+      "type": "object"
+    },
+    "VmTerminalReadResult": {
+      "additionalProperties": false,
+      "properties": {
+        "data_base64": {
+          "type": "string"
+        },
+        "exit_code": {
+          "format": "int32",
+          "type": "integer"
+        },
+        "exited": {
+          "type": "boolean"
+        },
+        "next_offset": {
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "data_base64",
+        "next_offset",
+        "exited"
+      ],
+      "type": "object"
+    },
+    "VmTerminalResizeParams": {
+      "additionalProperties": false,
+      "properties": {
+        "cols": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "rows": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "terminal_id": {
+          "type": "string"
+        },
+        "vm_id": {
+          "$ref": "#/$defs/VmId"
+        }
+      },
+      "required": [
+        "vm_id",
+        "terminal_id",
+        "cols",
+        "rows"
+      ],
+      "type": "object"
+    },
+    "VmTerminalWriteParams": {
+      "additionalProperties": false,
+      "properties": {
+        "data_base64": {
+          "type": "string"
+        },
+        "terminal_id": {
+          "type": "string"
+        },
+        "vm_id": {
+          "$ref": "#/$defs/VmId"
+        }
+      },
+      "required": [
+        "vm_id",
+        "terminal_id",
+        "data_base64"
+      ],
+      "type": "object"
+    },
+    "VmText": {
+      "additionalProperties": false,
+      "description": "The end of a text.",
+      "properties": {
+        "text": {
+          "type": "string"
+        },
+        "truncated": {
+          "description": "Earlier text was left out.",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "text",
+        "truncated"
+      ],
+      "type": "object"
+    },
+    "VmsEvent": {
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "description": "Created or changed.",
+          "properties": {
+            "data": {
+              "$ref": "#/$defs/VmStatus"
+            },
+            "type": {
+              "const": "vm.updated",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "data"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "data": {
+              "additionalProperties": false,
+              "properties": {
+                "vm_id": {
+                  "$ref": "#/$defs/VmId"
+                }
+              },
+              "required": [
+                "vm_id"
+              ],
+              "type": "object"
+            },
+            "type": {
+              "const": "vm.deleted",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "data"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "data": {
+              "$ref": "#/$defs/SharedVmStatus"
+            },
+            "type": {
+              "const": "shared.updated",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "data"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "data": {
+              "$ref": "#/$defs/VmTemplate"
+            },
+            "type": {
+              "const": "gui_template.updated",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "data"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "VoiceCall": {
+      "additionalProperties": false,
+      "properties": {
+        "call_id": {
+          "type": "string"
+        },
+        "reason": {
+          "description": "Why it is paused or ended, in Vietnamese.",
+          "type": "string"
+        },
+        "started_ms": {
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "state": {
+          "$ref": "#/$defs/VoiceCallState"
+        },
+        "target": {
+          "$ref": "#/$defs/VoiceTarget"
+        }
+      },
+      "required": [
+        "call_id",
+        "target",
+        "state",
+        "started_ms"
+      ],
+      "type": "object"
+    },
+    "VoiceCallGetResult": {
+      "additionalProperties": false,
+      "properties": {
+        "active": {
+          "$ref": "#/$defs/VoiceCall",
+          "description": "The call that holds the microphone."
+        },
+        "paused": {
+          "$ref": "#/$defs/VoiceCall"
+        },
+        "watermark": {
+          "$ref": "#/$defs/Watermark",
+          "description": "Position in topic `voice`."
+        }
+      },
+      "required": [
+        "watermark"
+      ],
+      "type": "object"
+    },
+    "VoiceCallStartParams": {
+      "additionalProperties": false,
+      "properties": {
+        "target": {
+          "$ref": "#/$defs/VoiceTarget"
+        }
+      },
+      "required": [
+        "target"
+      ],
+      "type": "object"
+    },
+    "VoiceCallStartResult": {
+      "additionalProperties": false,
+      "properties": {
+        "audio": {
+          "$ref": "#/$defs/StreamTicket",
+          "description": "Microphone in, speech out: 16-bit mono PCM, 16 kHz in and 24 kHz out."
+        },
+        "call": {
+          "$ref": "#/$defs/VoiceCall"
+        }
+      },
+      "required": [
+        "call",
+        "audio"
+      ],
+      "type": "object"
+    },
+    "VoiceCallState": {
+      "oneOf": [
+        {
+          "enum": [
+            "connecting",
+            "listening",
+            "speaking",
+            "ended"
+          ],
+          "type": "string"
+        },
+        {
+          "const": "paused",
+          "description": "Another voice conversation took over.",
+          "type": "string"
+        }
+      ]
+    },
+    "VoiceCallStopParams": {
+      "additionalProperties": false,
+      "properties": {
+        "call_id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "call_id"
+      ],
+      "type": "object"
+    },
+    "VoiceEvent": {
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "properties": {
+            "data": {
+              "$ref": "#/$defs/VoiceCall"
+            },
+            "type": {
+              "const": "call.updated",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "data"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "VoiceTarget": {
+      "description": "Who a voice call talks to.",
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "description": "The agent of a session.",
+          "properties": {
+            "kind": {
+              "const": "session",
+              "type": "string"
+            },
+            "session_id": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "session_id"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "kind": {
+              "const": "assistant",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "type": "object"
+        }
+      ]
     },
     "Watermark": {
       "additionalProperties": false,
@@ -3732,6 +8476,988 @@
       "replaces": [],
       "result": "NotificationReadResult",
       "timeout_ms": 60000
+    },
+    {
+      "doc": " Creates a goal and lets the company start working on it.",
+      "group": "D",
+      "kind": "command",
+      "name": "company.start",
+      "params": "CompanyStartParams",
+      "replaces": [
+        "company/start"
+      ],
+      "result": "Goal",
+      "timeout_ms": 60000
+    },
+    {
+      "doc": " Stops all company work and cancels its runs.",
+      "group": "D",
+      "kind": "command",
+      "name": "company.pause",
+      "params": "Empty",
+      "replaces": [
+        "company/pause"
+      ],
+      "result": "CompanyPauseResult",
+      "timeout_ms": 60000
+    },
+    {
+      "doc": " Counts of tasks, runs and employees, and the company budgets.",
+      "group": "D",
+      "kind": "query",
+      "name": "company.summary",
+      "params": "Empty",
+      "replaces": [
+        "company/summary"
+      ],
+      "result": "CompanySummary",
+      "timeout_ms": 30000
+    },
+    {
+      "doc": " Departments, employees, goals and projects in one call.",
+      "group": "D",
+      "kind": "query",
+      "name": "company.org.get",
+      "params": "Empty",
+      "replaces": [
+        "company/org/get"
+      ],
+      "result": "CompanyOrg",
+      "timeout_ms": 30000
+    },
+    {
+      "doc": " Creates or changes a department.",
+      "group": "D",
+      "kind": "command",
+      "name": "company.org.upsert",
+      "params": "CompanyOrgUpsertParams",
+      "replaces": [
+        "company/org/upsert"
+      ],
+      "result": "Department",
+      "timeout_ms": 60000
+    },
+    {
+      "doc": " Lists company tasks, newest first.",
+      "group": "D",
+      "kind": "query",
+      "name": "company.task.list",
+      "params": "CompanyTaskListParams",
+      "replaces": [
+        "company/task/list"
+      ],
+      "result": "CompanyTaskListResult",
+      "timeout_ms": 30000
+    },
+    {
+      "doc": " Creates or changes an employee.",
+      "group": "D",
+      "kind": "command",
+      "name": "company.employee.upsert",
+      "params": "EmployeeUpsertParams",
+      "replaces": [
+        "company/employee/upsert"
+      ],
+      "result": "Employee",
+      "timeout_ms": 60000
+    },
+    {
+      "doc": " Turns an employee on or off.",
+      "group": "D",
+      "kind": "command",
+      "name": "company.employee.enabled.set",
+      "params": "EmployeeEnabledSetParams",
+      "replaces": [
+        "company/employee/set_enabled"
+      ],
+      "result": "Employee",
+      "timeout_ms": 60000
+    },
+    {
+      "doc": " Reads the soul or memory document of an employee.",
+      "group": "D",
+      "kind": "query",
+      "name": "company.employee.doc.get",
+      "params": "EmployeeDocGetParams",
+      "replaces": [
+        "company/employee/doc/get"
+      ],
+      "result": "EmployeeDoc",
+      "timeout_ms": 30000
+    },
+    {
+      "doc": " Replaces the soul or memory document of an employee.",
+      "group": "D",
+      "kind": "command",
+      "name": "company.employee.doc.update",
+      "params": "EmployeeDocUpdateParams",
+      "replaces": [
+        "company/employee/doc/update"
+      ],
+      "result": "EmployeeDoc",
+      "timeout_ms": 60000
+    },
+    {
+      "doc": " Creates or changes a project.",
+      "group": "D",
+      "kind": "command",
+      "name": "company.project.upsert",
+      "params": "ProjectUpsertParams",
+      "replaces": [
+        "company/project/upsert"
+      ],
+      "result": "Project",
+      "timeout_ms": 60000
+    },
+    {
+      "doc": " Lists projects, all of them at once.",
+      "group": "D",
+      "kind": "query",
+      "name": "company.project.list",
+      "params": "ProjectListParams",
+      "replaces": [
+        "company/project/list"
+      ],
+      "result": "ProjectListResult",
+      "timeout_ms": 30000
+    },
+    {
+      "doc": " Creates or changes an evaluation suite.",
+      "group": "D",
+      "kind": "command",
+      "name": "company.eval.suite.upsert",
+      "params": "EvalSuiteUpsertParams",
+      "replaces": [
+        "company/eval/suite/upsert"
+      ],
+      "result": "EvalSuite",
+      "timeout_ms": 60000
+    },
+    {
+      "doc": " Runs a suite with one employee. `Job.result` is `{ \"eval_run_id\" }`.",
+      "group": "D",
+      "kind": "job",
+      "name": "company.eval.run",
+      "params": "EvalRunParams",
+      "replaces": [
+        "company/eval/run"
+      ],
+      "result": "JobAccepted",
+      "timeout_ms": 30000
+    },
+    {
+      "doc": " Reads an evaluation run and its results.",
+      "group": "D",
+      "kind": "query",
+      "name": "company.eval.get",
+      "params": "EvalGetParams",
+      "replaces": [
+        "company/eval/get"
+      ],
+      "result": "EvalRun",
+      "timeout_ms": 30000
+    },
+    {
+      "doc": " Lists the team packages of the local catalog.",
+      "group": "D",
+      "kind": "query",
+      "name": "company.team.list",
+      "params": "TeamListParams",
+      "replaces": [
+        "company/team/list"
+      ],
+      "result": "TeamListResult",
+      "timeout_ms": 30000
+    },
+    {
+      "doc": " Installs a team package and what it includes.",
+      "group": "D",
+      "kind": "command",
+      "name": "company.team.install",
+      "params": "TeamInstallParams",
+      "replaces": [
+        "company/team/install"
+      ],
+      "result": "TeamInstallResult",
+      "timeout_ms": 60000
+    },
+    {
+      "doc": " Removes an installed team.",
+      "group": "D",
+      "kind": "command",
+      "name": "company.team.uninstall",
+      "params": "TeamUninstallParams",
+      "replaces": [
+        "company/team/uninstall"
+      ],
+      "result": "Empty",
+      "timeout_ms": 60000
+    },
+    {
+      "doc": " Creates or changes a connector account. The secret is stored elsewhere.",
+      "group": "D",
+      "kind": "command",
+      "name": "company.connector.upsert",
+      "params": "ConnectorUpsertParams",
+      "replaces": [
+        "company/connector/upsert"
+      ],
+      "result": "ConnectorAccount",
+      "timeout_ms": 60000
+    },
+    {
+      "doc": " Lists connector accounts, all of them at once.",
+      "group": "D",
+      "kind": "query",
+      "name": "company.connector.list",
+      "params": "Empty",
+      "replaces": [
+        "company/connector/list"
+      ],
+      "result": "ConnectorListResult",
+      "timeout_ms": 30000
+    },
+    {
+      "doc": " State, settings and task queue of the assistant.",
+      "group": "D",
+      "kind": "query",
+      "name": "assistant.status",
+      "params": "Empty",
+      "replaces": [
+        "assistant/status"
+      ],
+      "result": "AssistantStatusResult",
+      "timeout_ms": 30000
+    },
+    {
+      "doc": " What was said to and by the assistant, newest first. Kept apart from sessions.",
+      "group": "D",
+      "kind": "query",
+      "name": "assistant.history.list",
+      "params": "AssistantHistoryListParams",
+      "replaces": [],
+      "result": "AssistantHistoryListResult",
+      "timeout_ms": 30000
+    },
+    {
+      "doc": " Screens and windows the assistant can watch.",
+      "group": "D",
+      "kind": "query",
+      "name": "assistant.source.list",
+      "params": "Empty",
+      "replaces": [
+        "assistant/list_sources"
+      ],
+      "result": "AssistantSourceListResult",
+      "timeout_ms": 30000
+    },
+    {
+      "doc": " Sends a short piece of audio, for push-to-talk without an audio stream.",
+      "group": "D",
+      "kind": "command",
+      "name": "assistant.audio.send",
+      "params": "AssistantAudioParams",
+      "replaces": [
+        "assistant/send_audio"
+      ],
+      "result": "Empty",
+      "timeout_ms": 60000
+    },
+    {
+      "doc": " Types a message. Works with and without a call.",
+      "group": "D",
+      "kind": "command",
+      "name": "assistant.text.send",
+      "params": "AssistantTextParams",
+      "replaces": [
+        "assistant/send_text"
+      ],
+      "result": "Empty",
+      "timeout_ms": 60000
+    },
+    {
+      "doc": " Chooses what the assistant watches.",
+      "group": "D",
+      "kind": "command",
+      "name": "assistant.capture.set",
+      "params": "AssistantCaptureParams",
+      "replaces": [
+        "assistant/set_capture"
+      ],
+      "result": "AssistantStatus",
+      "timeout_ms": 60000
+    },
+    {
+      "doc": " Tells the assistant which workspace and session the user is looking at.",
+      "group": "D",
+      "kind": "command",
+      "name": "assistant.context.set",
+      "params": "AssistantContextParams",
+      "replaces": [
+        "assistant/set_context"
+      ],
+      "result": "AssistantStatus",
+      "timeout_ms": 60000
+    },
+    {
+      "doc": " Sets how much the assistant may do on the desktop.",
+      "group": "D",
+      "kind": "command",
+      "name": "assistant.mode.set",
+      "params": "AssistantModeParams",
+      "replaces": [
+        "assistant/set_mode"
+      ],
+      "result": "AssistantStatus",
+      "timeout_ms": 60000
+    },
+    {
+      "doc": " Changes the models and the voice of the assistant. Omitted ones stay.",
+      "group": "D",
+      "kind": "command",
+      "name": "assistant.config.set",
+      "params": "AssistantConfigParams",
+      "replaces": [
+        "assistant/set_config"
+      ],
+      "result": "AssistantStatus",
+      "timeout_ms": 60000
+    },
+    {
+      "doc": " Queues a desktop task.",
+      "group": "D",
+      "kind": "command",
+      "name": "assistant.task.run",
+      "params": "AssistantTaskRunParams",
+      "replaces": [
+        "assistant/run_task"
+      ],
+      "result": "AssistantTask",
+      "timeout_ms": 60000
+    },
+    {
+      "doc": " Stops the task that is running.",
+      "group": "D",
+      "kind": "command",
+      "name": "assistant.task.stop",
+      "params": "Empty",
+      "replaces": [
+        "assistant/stop_task"
+      ],
+      "result": "AssistantStatus",
+      "timeout_ms": 60000
+    },
+    {
+      "doc": " Answers a question the assistant asked before acting.",
+      "group": "D",
+      "kind": "command",
+      "name": "assistant.confirm",
+      "params": "AssistantConfirmParams",
+      "replaces": [
+        "assistant/confirm_reply"
+      ],
+      "result": "Empty",
+      "timeout_ms": 60000
+    },
+    {
+      "doc": " Turns recorded audio into text, without a conversation.",
+      "group": "D",
+      "kind": "command",
+      "name": "assistant.transcribe",
+      "params": "AssistantAudioParams",
+      "replaces": [
+        "assistant/transcribe"
+      ],
+      "result": "AssistantTranscript",
+      "timeout_ms": 120000
+    },
+    {
+      "doc": " Starts a voice call with an agent or the assistant. The app has one microphone: a call that is running is paused, and goes on when this one ends.",
+      "group": "D",
+      "kind": "command",
+      "name": "voice.call.start",
+      "params": "VoiceCallStartParams",
+      "replaces": [
+        "assistant/start"
+      ],
+      "result": "VoiceCallStartResult",
+      "timeout_ms": 60000
+    },
+    {
+      "doc": " Ends the voice call. Succeeds when it already ended.",
+      "group": "D",
+      "kind": "command",
+      "name": "voice.call.stop",
+      "params": "VoiceCallStopParams",
+      "replaces": [
+        "assistant/stop"
+      ],
+      "result": "Empty",
+      "timeout_ms": 60000
+    },
+    {
+      "doc": " Which call holds the microphone, and which one waits paused.",
+      "group": "D",
+      "kind": "query",
+      "name": "voice.call.get",
+      "params": "Empty",
+      "replaces": [],
+      "result": "VoiceCallGetResult",
+      "timeout_ms": 30000
+    },
+    {
+      "doc": " State and use of a machine.",
+      "group": "D",
+      "kind": "query",
+      "name": "vm.status",
+      "params": "VmIdParams",
+      "replaces": [
+        "vm/status"
+      ],
+      "result": "VmStatusResult",
+      "timeout_ms": 30000
+    },
+    {
+      "doc": " The machines, last updated first, and the computer they run on.",
+      "group": "D",
+      "kind": "query",
+      "name": "vm.list",
+      "params": "VmListParams",
+      "replaces": [
+        "vm/list"
+      ],
+      "result": "VmListResult",
+      "timeout_ms": 30000
+    },
+    {
+      "doc": " Adds a machine that no session owns. It is not started.",
+      "group": "D",
+      "kind": "command",
+      "name": "vm.create",
+      "params": "VmCreateParams",
+      "replaces": [],
+      "result": "VmStatus",
+      "timeout_ms": 60000
+    },
+    {
+      "doc": " Boots a stopped machine.",
+      "group": "D",
+      "kind": "command",
+      "name": "vm.start",
+      "params": "VmIdParams",
+      "replaces": [],
+      "result": "VmStatus",
+      "timeout_ms": 180000
+    },
+    {
+      "doc": " Shuts the machine down cleanly.",
+      "group": "D",
+      "kind": "command",
+      "name": "vm.stop",
+      "params": "VmIdParams",
+      "replaces": [
+        "vm/stop"
+      ],
+      "result": "VmStatus",
+      "timeout_ms": 60000
+    },
+    {
+      "doc": " Ends the machine at once.",
+      "group": "D",
+      "kind": "command",
+      "name": "vm.kill",
+      "params": "VmIdParams",
+      "replaces": [
+        "vm/kill"
+      ],
+      "result": "VmStatus",
+      "timeout_ms": 60000
+    },
+    {
+      "doc": " Removes the machine, and its files when `delete_data` is set.",
+      "group": "D",
+      "kind": "command",
+      "name": "vm.delete",
+      "params": "VmDeleteParams",
+      "replaces": [
+        "vm/delete"
+      ],
+      "result": "Empty",
+      "timeout_ms": 60000
+    },
+    {
+      "doc": " Changes processors and memory, restarting the machine if it must.",
+      "group": "D",
+      "kind": "command",
+      "name": "vm.resize",
+      "params": "VmResizeParams",
+      "replaces": [
+        "vm/resize"
+      ],
+      "result": "VmStatus",
+      "timeout_ms": 60000
+    },
+    {
+      "doc": " Processors and memory of the running guest.",
+      "group": "D",
+      "kind": "query",
+      "name": "vm.resource.get",
+      "params": "VmIdParams",
+      "replaces": [
+        "vm/resources"
+      ],
+      "result": "VmResources",
+      "timeout_ms": 30000
+    },
+    {
+      "doc": " Changes processors, memory or limits of the running guest, without a restart.",
+      "group": "D",
+      "kind": "command",
+      "name": "vm.resource.set",
+      "params": "VmResourceSetParams",
+      "replaces": [
+        "vm/resources_set"
+      ],
+      "result": "VmResources",
+      "timeout_ms": 60000
+    },
+    {
+      "doc": " Changes what the guest can reach on the network.",
+      "group": "D",
+      "kind": "command",
+      "name": "vm.network.set",
+      "params": "VmNetworkSetParams",
+      "replaces": [
+        "vm/set_network"
+      ],
+      "result": "VmStatus",
+      "timeout_ms": 60000
+    },
+    {
+      "doc": " Brings the guest changes into the workspace. `Job.result` is `{ \"files_changed\", \"files_deleted\", \"conflicts\" }`.",
+      "group": "D",
+      "kind": "job",
+      "name": "vm.import",
+      "params": "VmIdParams",
+      "replaces": [
+        "vm/import"
+      ],
+      "result": "JobAccepted",
+      "timeout_ms": 30000
+    },
+    {
+      "doc": " Copies the guest changes to the shared work folder. `Job.result` is `{ \"files_changed\" }`.",
+      "group": "D",
+      "kind": "job",
+      "name": "vm.export",
+      "params": "VmIdParams",
+      "replaces": [
+        "vm/export"
+      ],
+      "result": "JobAccepted",
+      "timeout_ms": 30000
+    },
+    {
+      "doc": " Last lines of the machine log.",
+      "group": "D",
+      "kind": "query",
+      "name": "vm.log",
+      "params": "VmLogParams",
+      "replaces": [
+        "vm/log"
+      ],
+      "result": "VmLogResult",
+      "timeout_ms": 30000
+    },
+    {
+      "doc": " End of the serial console of the guest.",
+      "group": "D",
+      "kind": "query",
+      "name": "vm.console",
+      "params": "VmConsoleParams",
+      "replaces": [
+        "vm/console"
+      ],
+      "result": "VmText",
+      "timeout_ms": 30000
+    },
+    {
+      "doc": " Machines and folders that no session owns. Changes nothing.",
+      "group": "D",
+      "kind": "query",
+      "name": "vm.orphan.list",
+      "params": "Empty",
+      "replaces": [
+        "vm/orphans"
+      ],
+      "result": "VmOrphanListResult",
+      "timeout_ms": 30000
+    },
+    {
+      "doc": " Removes the orphans that are proven to be ours and old enough.",
+      "group": "D",
+      "kind": "command",
+      "name": "vm.orphan.clean",
+      "params": "Empty",
+      "replaces": [],
+      "result": "VmOrphanCleanResult",
+      "timeout_ms": 60000
+    },
+    {
+      "doc": " Reads the desktop template, and starts building it when `build` is set.",
+      "group": "D",
+      "kind": "command",
+      "name": "vm.gui_template",
+      "params": "VmGuiTemplateParams",
+      "replaces": [
+        "vm/gui_template"
+      ],
+      "result": "VmTemplate",
+      "timeout_ms": 60000
+    },
+    {
+      "doc": " Desktop actions and commands of a machine, newest first.",
+      "group": "D",
+      "kind": "query",
+      "name": "vm.activity.list",
+      "params": "VmActivityListParams",
+      "replaces": [],
+      "result": "VmActivityListResult",
+      "timeout_ms": 30000
+    },
+    {
+      "doc": " Starts showing the screen and returns where to connect the viewer.",
+      "group": "D",
+      "kind": "command",
+      "name": "vm.display.open",
+      "params": "VmDisplayOpenParams",
+      "replaces": [
+        "vm/display_open"
+      ],
+      "result": "VmDisplayOpenResult",
+      "timeout_ms": 60000
+    },
+    {
+      "doc": " Stops showing the screen.",
+      "group": "D",
+      "kind": "command",
+      "name": "vm.display.close",
+      "params": "VmIdParams",
+      "replaces": [
+        "vm/display_close"
+      ],
+      "result": "Empty",
+      "timeout_ms": 60000
+    },
+    {
+      "doc": " Who is connected and who holds control.",
+      "group": "D",
+      "kind": "query",
+      "name": "vm.display.status",
+      "params": "VmIdParams",
+      "replaces": [
+        "vm/display_status"
+      ],
+      "result": "VmDisplayStatus",
+      "timeout_ms": 30000
+    },
+    {
+      "doc": " A new ticket to connect the viewer again.",
+      "group": "D",
+      "kind": "command",
+      "name": "vm.display.ticket",
+      "params": "VmIdParams",
+      "replaces": [
+        "vm/display_ticket"
+      ],
+      "result": "StreamTicket",
+      "timeout_ms": 60000
+    },
+    {
+      "doc": " Hands keyboard and mouse to the user or back to the agent.",
+      "group": "D",
+      "kind": "command",
+      "name": "vm.display.lease",
+      "params": "VmDisplayLeaseParams",
+      "replaces": [
+        "vm/display_lease"
+      ],
+      "result": "VmDisplayStatus",
+      "timeout_ms": 60000
+    },
+    {
+      "doc": " Commands of the machine of a session, oldest first.",
+      "group": "D",
+      "kind": "query",
+      "name": "vm.exec.list",
+      "params": "VmIdParams",
+      "replaces": [
+        "vm/exec_list"
+      ],
+      "result": "VmExecListResult",
+      "timeout_ms": 30000
+    },
+    {
+      "doc": " End of the output of a command.",
+      "group": "D",
+      "kind": "query",
+      "name": "vm.exec.output",
+      "params": "VmExecOutputParams",
+      "replaces": [
+        "vm/exec_output"
+      ],
+      "result": "VmExecOutputResult",
+      "timeout_ms": 30000
+    },
+    {
+      "doc": " Writes to the input of a running command.",
+      "group": "D",
+      "kind": "command",
+      "name": "vm.exec.stdin",
+      "params": "VmExecStdinParams",
+      "replaces": [
+        "vm/exec_stdin"
+      ],
+      "result": "VmExecStdinResult",
+      "timeout_ms": 60000
+    },
+    {
+      "doc": " Stops one command; the turn goes on. `cancelled` is false when it had ended.",
+      "group": "D",
+      "kind": "command",
+      "name": "vm.exec.cancel",
+      "params": "VmExecParams",
+      "replaces": [
+        "vm/exec_cancel"
+      ],
+      "result": "VmExecCancelResult",
+      "timeout_ms": 60000
+    },
+    {
+      "doc": " Removes an ended command from the list.",
+      "group": "D",
+      "kind": "command",
+      "name": "vm.exec.forget",
+      "params": "VmExecParams",
+      "replaces": [
+        "vm/exec_forget"
+      ],
+      "result": "Empty",
+      "timeout_ms": 60000
+    },
+    {
+      "doc": " Processes of the guest, sampled once.",
+      "group": "D",
+      "kind": "query",
+      "name": "vm.process.list",
+      "params": "VmIdParams",
+      "replaces": [
+        "vm/processes"
+      ],
+      "result": "VmProcessListResult",
+      "timeout_ms": 30000
+    },
+    {
+      "doc": " Opens a terminal in the guest, at most 4 per session.",
+      "group": "D",
+      "kind": "command",
+      "name": "vm.terminal.open",
+      "params": "VmTerminalOpenParams",
+      "replaces": [
+        "vm/terminal_open"
+      ],
+      "result": "VmTerminal",
+      "timeout_ms": 60000
+    },
+    {
+      "doc": " Reads terminal output from an offset, when there is no terminal stream.",
+      "group": "D",
+      "kind": "query",
+      "name": "vm.terminal.read",
+      "params": "VmTerminalReadParams",
+      "replaces": [
+        "vm/terminal_read"
+      ],
+      "result": "VmTerminalReadResult",
+      "timeout_ms": 30000
+    },
+    {
+      "doc": " Types into a terminal, when there is no terminal stream.",
+      "group": "D",
+      "kind": "command",
+      "name": "vm.terminal.write",
+      "params": "VmTerminalWriteParams",
+      "replaces": [
+        "vm/terminal_write"
+      ],
+      "result": "VmInputResult",
+      "timeout_ms": 60000
+    },
+    {
+      "doc": " Changes the size of a terminal.",
+      "group": "D",
+      "kind": "command",
+      "name": "vm.terminal.resize",
+      "params": "VmTerminalResizeParams",
+      "replaces": [
+        "vm/terminal_resize"
+      ],
+      "result": "Empty",
+      "timeout_ms": 60000
+    },
+    {
+      "doc": " Closes a terminal and what runs in it.",
+      "group": "D",
+      "kind": "command",
+      "name": "vm.terminal.close",
+      "params": "VmTerminalParams",
+      "replaces": [
+        "vm/terminal_close"
+      ],
+      "result": "Empty",
+      "timeout_ms": 60000
+    },
+    {
+      "doc": " Recent samples, oldest first. New ones arrive as `vm.measured`.",
+      "group": "D",
+      "kind": "query",
+      "name": "vm.metrics.get",
+      "params": "VmMetricsGetParams",
+      "replaces": [],
+      "result": "VmMetricsGetResult",
+      "timeout_ms": 30000
+    },
+    {
+      "doc": " State, size and sessions of the shared machine.",
+      "group": "D",
+      "kind": "query",
+      "name": "vm.shared.status",
+      "params": "VmSharedParams",
+      "replaces": [
+        "agent_vm/status"
+      ],
+      "result": "SharedVmStatusResult",
+      "timeout_ms": 30000
+    },
+    {
+      "doc": " Boots the shared machine. `Job.result` is `{ \"name\" }`.",
+      "group": "D",
+      "kind": "job",
+      "name": "vm.shared.start",
+      "params": "VmSharedStartParams",
+      "replaces": [
+        "agent_vm/start"
+      ],
+      "result": "JobAccepted",
+      "timeout_ms": 30000
+    },
+    {
+      "doc": " Stops the shared machine.",
+      "group": "D",
+      "kind": "command",
+      "name": "vm.shared.stop",
+      "params": "VmSharedStopParams",
+      "replaces": [
+        "agent_vm/stop"
+      ],
+      "result": "SharedVmStatus",
+      "timeout_ms": 60000
+    },
+    {
+      "doc": " Changes processors or memory of the shared machine while it runs.",
+      "group": "D",
+      "kind": "command",
+      "name": "vm.shared.resource.set",
+      "params": "VmSharedResourceSetParams",
+      "replaces": [
+        "agent_vm/set_resources"
+      ],
+      "result": "SharedVmStatus",
+      "timeout_ms": 60000
+    },
+    {
+      "doc": " Grows the disk; it cannot shrink. `Job.result` is `{ \"disk_gib\" }`.",
+      "group": "D",
+      "kind": "job",
+      "name": "vm.shared.disk.resize",
+      "params": "VmSharedDiskResizeParams",
+      "replaces": [
+        "agent_vm/resize_disk"
+      ],
+      "result": "JobAccepted",
+      "timeout_ms": 30000
+    },
+    {
+      "doc": " Builds the base template. `Job.result` is `{ \"version\", \"path\", \"size_bytes\" }`.",
+      "group": "D",
+      "kind": "job",
+      "name": "vm.shared.template.build",
+      "params": "Empty",
+      "replaces": [
+        "agent_vm/build_template"
+      ],
+      "result": "JobAccepted",
+      "timeout_ms": 30000
+    },
+    {
+      "doc": " Removes folders of idle sessions. `Job.result` is `{ \"removed\" }`.",
+      "group": "D",
+      "kind": "job",
+      "name": "vm.shared.cleanup",
+      "params": "VmSharedCleanupParams",
+      "replaces": [
+        "agent_vm/cleanup"
+      ],
+      "result": "JobAccepted",
+      "timeout_ms": 30000
+    },
+    {
+      "doc": " Files changed in the guest that the workspace does not have, by path.",
+      "group": "D",
+      "kind": "query",
+      "name": "vm.sync.changes",
+      "params": "VmIdParams",
+      "replaces": [
+        "vm/changes"
+      ],
+      "result": "VmSyncChangesResult",
+      "timeout_ms": 30000
+    },
+    {
+      "doc": " Both sides of one changed file.",
+      "group": "D",
+      "kind": "query",
+      "name": "vm.sync.diff",
+      "params": "VmSyncDiffParams",
+      "replaces": [
+        "vm/diff"
+      ],
+      "result": "VmSyncDiffResult",
+      "timeout_ms": 30000
+    },
+    {
+      "doc": " What was synchronised, newest first.",
+      "group": "D",
+      "kind": "query",
+      "name": "vm.sync.log",
+      "params": "VmSyncLogParams",
+      "replaces": [
+        "vm/sync_log"
+      ],
+      "result": "VmSyncLogResult",
+      "timeout_ms": 30000
+    },
+    {
+      "doc": " Keeps one side of a conflicting file.",
+      "group": "D",
+      "kind": "command",
+      "name": "vm.sync.resolve",
+      "params": "VmSyncResolveParams",
+      "replaces": [
+        "vm/resolve_conflict"
+      ],
+      "result": "VmStatus",
+      "timeout_ms": 60000
     }
   ],
   "x-topics": [
@@ -3776,6 +9502,30 @@
       "event": "NotificationEvent",
       "keyed": false,
       "name": "notification"
+    },
+    {
+      "doc": " Everything the desktop assistant does.",
+      "event": "AssistantEvent",
+      "keyed": false,
+      "name": "assistant"
+    },
+    {
+      "doc": " The voice call: who is listening.",
+      "event": "VoiceEvent",
+      "keyed": false,
+      "name": "voice"
+    },
+    {
+      "doc": " Machines created, changed or removed.",
+      "event": "VmsEvent",
+      "keyed": false,
+      "name": "vms"
+    },
+    {
+      "doc": " Everything that happens in one machine.",
+      "event": "VmEvent",
+      "keyed": true,
+      "name": "vm"
     }
   ]
 }
