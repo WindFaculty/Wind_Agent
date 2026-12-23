@@ -14,6 +14,7 @@ interface Schema {
   items?: Schema;
   oneOf?: Schema[];
   const?: unknown;
+  enum?: unknown[];
   format?: string;
   minimum?: number;
   maximum?: number;
@@ -61,6 +62,7 @@ function check(value: unknown, schema: Schema, path: string): Problem | undefine
   }
   if (schema.oneOf) return checkOneOf(value, schema.oneOf, path);
   if (schema.const !== undefined && value !== schema.const) return problem("Giá trị không hợp lệ.");
+  if (schema.enum && !schema.enum.includes(value)) return problem("Giá trị không hợp lệ.");
   if (schema.type && !hasType(value, schema.type)) return problem("Sai kiểu dữ liệu.");
   if (typeof value === "number") {
     const most = schema.format === "uint32" ? 0xffff_ffff : (schema.maximum ?? Infinity);
