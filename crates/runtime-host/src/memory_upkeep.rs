@@ -130,6 +130,72 @@ pub(crate) fn list_reports(
         .map_err(|_| ErrorCode::Internal)
 }
 
+/// One page of upkeep reports for `memory.upkeep.list`: newest first, keyset
+/// cursor `(created_ms, rowid)`.
+pub(crate) struct UpkeepReportPage {
+    pub items: Vec<MemoryUpkeepReport>,
+    pub next_cursor: Option<String>,
+}
+
+/// Keyset page of upkeep reports. `cursor` is the `next_cursor` of the
+/// previous page; an unreadable cursor is `InvalidParams`.
+pub(crate) fn list_reports_page(
+    state: &HostState,
+    scope: Option<MemoryScope>,
+    workspace_id: Option<&WorkspaceId>,
+    cursor: Option<&str>,
+    limit: u64,
+) -> Result<UpkeepReportPage, ErrorCode> {
+    let limit = limit.clamp(1, MAX_REPORTS as u64) as i64;
+    let (cursor_ms, cursor_rowid) = match cursor {
+        None => (None, None),
+        Some(text) => {
+            let (ms, rowid) = text
+                .split_once(':')
+                .and_then(|(ms, rowid)| Some((ms.parse::<i64>().ok()?, rowid.parse::<i64>().ok()?)))
+                .filter(|(_, rowid)| *rowid > 0)
+                .ok_or(ErrorCode::InvalidParams)?;
+            (Some(ms), Some(rowid))
+        }
+    };
+    let scope_text = scope.map(scope_text);
+    state
+        .scheduler
+        .store()
+        .with_conn(|conn| {
+            let mut stmt = conn.prepare(
+                "SELECT id, created_ms, scope, workspace_id, model_ref, status, summary, \
+                 batch_id, diff_json, skipped_json, undone, rowid \
+                 FROM memory_upkeep_reports \
+                 WHERE (?1 IS NULL OR scope=?1) AND (?2 IS NULL OR workspace_id=?2) \
+                   AND (?3 IS NULL OR created_ms < ?3 OR (created_ms = ?3 AND rowid < ?4)) \
+                 ORDER BY created_ms DESC, rowid DESC LIMIT ?5",
+            )?;
+            let rows = stmt.query_map(
+                rusqlite::params![
+                    scope_text,
+                    workspace_id.map(WorkspaceId::as_str),
+                    cursor_ms,
+                    cursor_rowid,
+                    limit + 1
+                ],
+                |row| Ok((row.get::<_, i64>(11)?, upkeep_report_from_row(row)?)),
+            )?;
+            let mut collected = rows.collect::<Result<Vec<_>, _>>()?;
+            let next_cursor = if collected.len() as i64 > limit {
+                collected.pop();
+                collected
+                    .last()
+                    .map(|(rowid, report)| format!("{}:{rowid}", report.created_ms.get()))
+            } else {
+                None
+            };
+            let items = collected.into_iter().map(|(_, report)| report).collect();
+            Ok(UpkeepReportPage { items, next_cursor })
+        })
+        .map_err(|_| ErrorCode::Internal)
+}
+
 /// Marks the upkeep report owning `batch_id` as undone after `memory/undo`.
 pub(crate) fn mark_undone(
     state: &HostState,

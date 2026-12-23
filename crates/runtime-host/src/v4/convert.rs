@@ -2,8 +2,11 @@
 
 use std::time::{SystemTime, UNIX_EPOCH};
 
+use sha2::{Digest, Sha256};
 use windagent_api_v4::ns::change;
+use windagent_api_v4::ns::extension as extension_ns;
 use windagent_api_v4::ns::git as git_ns;
+use windagent_api_v4::ns::memory as memory_ns;
 use windagent_api_v4::ns::session as v4;
 use windagent_api_v4::ns::turn::{ContentBlock, TurnState};
 use windagent_api_v4::ns::workspace as workspace_ns;
@@ -133,6 +136,41 @@ same_variants! {
     worktree_state / v3_worktree_state: WorktreeState = git_ns::WorktreeState {
         Creating, Ready, Merging, Discarded, Leftover
     }
+}
+
+same_variants! {
+    skill_source / v3_skill_source: SkillSource = extension_ns::SkillSource {
+        WorkspaceAgents, WorkspaceClaude, Profile, Bundled
+    }
+    mcp_server_state / v3_mcp_server_state: McpServerState = extension_ns::McpServerState {
+        Stopped, Starting, Ready, Failed, NeedsAuth, Disabled
+    }
+    hook_source / v3_hook_source: HookSource = extension_ns::HookSource { Workspace, Profile }
+    hook_on_failure / v3_hook_on_failure: HookOnFailure = extension_ns::HookOnFailure { Ignore, Block }
+    agent_install_method / v3_agent_install_method: AcpInstallMethod =
+        extension_ns::AgentInstallMethod { Binary, Npx, Uvx }
+    agent_source / v3_agent_source: AcpAgentSource = extension_ns::AgentSource {
+        Preset, Registry, User
+    }
+    memory_scope / v3_memory_scope: MemoryScope = memory_ns::MemoryScope { User, Workspace }
+    memory_source / v3_memory_source: MemorySource = memory_ns::MemorySource {
+        Tool, Extraction, User
+    }
+    upkeep_status / v3_upkeep_status: MemoryUpkeepStatus = memory_ns::MemoryUpkeepStatus {
+        Applied, NoChanges, Skipped, InvalidOutput, Failed
+    }
+    upkeep_diff_kind / v3_upkeep_diff_kind: MemoryUpkeepDiffKind = memory_ns::MemoryDiffKind {
+        Retired, Merged
+    }
+}
+
+/// Short stable revision of a value the page shows: first 53 bits of its
+/// SHA-256 over the canonical JSON. Two equal views give the same revision.
+pub fn revision(value: &impl serde::Serialize) -> SafeU64 {
+    let digest = Sha256::digest(serde_json::to_vec(value).unwrap_or_default());
+    let mut head = [0u8; 8];
+    head.copy_from_slice(&digest[..8]);
+    SafeU64::new(u64::from_be_bytes(head) & SafeU64::MAX)
 }
 
 pub fn protocol(value: v3::Protocol) -> windagent_api_v4::ns::model::Protocol {

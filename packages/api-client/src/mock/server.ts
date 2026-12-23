@@ -28,6 +28,7 @@ import { extensionHandlers } from "./ns/extension";
 import { fileHandlers } from "./ns/file";
 import { gitHandlers } from "./ns/git";
 import { jobHandlers, Jobs } from "./ns/job";
+import { memoryHandlers } from "./ns/memory";
 import { modelHandlers } from "./ns/model";
 import { notificationHandlers } from "./ns/notification";
 import { Orchestration, orchestrationHandlers } from "./ns/orchestration";
@@ -76,6 +77,7 @@ const HANDLERS: Handlers = {
   ...workspaceHandlers,
   ...fileHandlers,
   ...modelHandlers,
+  ...memoryHandlers,
   ...usageHandlers,
   ...settingHandlers,
   ...changeHandlers,
