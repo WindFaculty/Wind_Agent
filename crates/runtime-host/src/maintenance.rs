@@ -18,8 +18,8 @@ use windagent_store::SessionKind;
 use windagent_store::eventlog::now_ms;
 use windagent_workspace::Workspace;
 
+use crate::cron::next_due_ms;
 use crate::git::ai::{CatalogChoice, select_default_git_model};
-use crate::scheduler::cron::{CronExpr, next_after, time_zone};
 use crate::state::HostState;
 
 /// Locks for the two automatic jobs + the shared employee docs helper state.
@@ -63,20 +63,6 @@ impl MaintenanceService {
         crate::look_around::tick(state).await;
         crate::memory_upkeep::tick(state).await;
     }
-}
-
-/// Validates one cron schedule + timezone pair for settings.
-pub fn validate_schedule(expr: &str, timezone: Option<&str>, label: &str) -> Result<(), String> {
-    CronExpr::parse(expr).map_err(|error| format!("{label}.schedule không hợp lệ: {error}"))?;
-    time_zone(timezone).map_err(|error| format!("{label}.timezone không hợp lệ: {error}"))?;
-    Ok(())
-}
-
-/// Next fire time strictly after `now_ms` for a validated schedule.
-pub(crate) fn next_due_ms(expr: &str, timezone: Option<&str>, now_ms: i64) -> Option<i64> {
-    let cron = CronExpr::parse(expr).ok()?;
-    let tz = time_zone(timezone).ok()?;
-    next_after(&cron, &tz, now_ms)
 }
 
 pub(crate) fn now_ms_i64() -> i64 {
@@ -307,7 +293,7 @@ pub(crate) async fn create_maintenance_session(
         log_path: None,
         log_dir: None,
         record_workspace_id: None,
-        context_window: Some(crate::state::context_window_of(state, &model)),
+        context_window: Some(crate::models::context_window_of(state, &model)),
         max_steps: Some(settings.max_steps.get() as usize),
         summary_model: settings.summary_model.clone(),
         mode: Some(SessionMode::Normal),
@@ -315,7 +301,7 @@ pub(crate) async fn create_maintenance_session(
     })
     .await
     .map_err(|error| error.code())?;
-    if let Some(protocol) = crate::state::protocol_of(state, &model) {
+    if let Some(protocol) = crate::models::protocol_of(state, &model) {
         let _ = session.set_protocol(protocol);
     }
     session.set_credentials(Arc::clone(&state.credentials));
@@ -491,23 +477,6 @@ pub(crate) fn clip_chars(text: &str, max: usize) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn validate_schedule_accepts_and_rejects_cron_and_timezone() {
-        assert!(validate_schedule("0 8-20/4 * * 1-5", None, "look_around").is_ok());
-        assert!(validate_schedule("0 3 * * *", Some("Asia/Ho_Chi_Minh"), "upkeep").is_ok());
-        assert!(validate_schedule("not a cron", None, "look_around").is_err());
-        assert!(validate_schedule("0 3 * * *", Some("Not/AZone"), "upkeep").is_err());
-    }
-
-    #[test]
-    fn next_due_is_strictly_after_now_for_valid_schedules() {
-        let now = 1_700_000_000_000i64;
-        let next = next_due_ms("0 3 * * *", None, now).expect("next fire");
-        assert!(next > now);
-        assert!(next - now <= 86_400_000 + 3_600_000);
-        assert!(next_due_ms("bad", None, now).is_none());
-    }
 
     #[test]
     fn extract_json_array_prefers_fences_and_scans_free_text() {

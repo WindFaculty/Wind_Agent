@@ -136,8 +136,9 @@ async fn mcp_upsert(ctx: Arc<HostContext>, params: Value) -> HandlerResult {
     } else {
         servers.push(config);
     }
-    crate::state::validate_settings(&next_settings).map_err(|_| ErrorCode::InvalidParams)?;
-    crate::state::save_settings(&state.profile_root, &next_settings)
+    crate::settings_check::validate_settings(&next_settings)
+        .map_err(|_| ErrorCode::InvalidParams)?;
+    crate::base::settings::save_settings(&state.profile_root, &next_settings)
         .map_err(|_| ErrorCode::Internal)?;
     let updated_configs = next_settings.mcp_servers.clone().unwrap_or_default();
     if let Ok(mut slot) = state.settings.write() {
@@ -161,7 +162,7 @@ async fn mcp_remove(ctx: Arc<HostContext>, params: Value) -> HandlerResult {
     };
     let removed = servers.remove(pos);
 
-    crate::state::save_settings(&state.profile_root, &next_settings)
+    crate::base::settings::save_settings(&state.profile_root, &next_settings)
         .map_err(|_| ErrorCode::Internal)?;
     let updated_configs = next_settings.mcp_servers.clone().unwrap_or_default();
     if let Ok(mut slot) = state.settings.write() {
@@ -216,8 +217,9 @@ async fn mcp_import(ctx: Arc<HostContext>, params: Value) -> HandlerResult {
             servers.push(item.config);
         }
     }
-    crate::state::validate_settings(&next_settings).map_err(|_| ErrorCode::InvalidParams)?;
-    crate::state::save_settings(&state.profile_root, &next_settings)
+    crate::settings_check::validate_settings(&next_settings)
+        .map_err(|_| ErrorCode::InvalidParams)?;
+    crate::base::settings::save_settings(&state.profile_root, &next_settings)
         .map_err(|_| ErrorCode::Internal)?;
     let updated_configs = next_settings.mcp_servers.clone().unwrap_or_default();
     if let Ok(mut slot) = state.settings.write() {
@@ -472,7 +474,7 @@ async fn hooks_set_enabled(ctx: Arc<HostContext>, params: Value) -> HandlerResul
         } else if !hooks_cfg.disabled.iter().any(|entry| entry == &key) {
             hooks_cfg.disabled.push(key);
         }
-        crate::state::save_settings(&state.profile_root, &updated)
+        crate::base::settings::save_settings(&state.profile_root, &updated)
             .map_err(|_| ErrorCode::Internal)?;
         if let Ok(mut slot) = state.settings.write() {
             *slot = updated;
@@ -842,7 +844,7 @@ async fn lsp_install(ctx: Arc<HostContext>, params: Value) -> Result<Value, RpcE
         .settings
         .write()
         .map_err(|_| RpcError::from_code(ErrorCode::Internal))?;
-    crate::state::save_settings(&state.profile_root, &settings)
+    crate::base::settings::save_settings(&state.profile_root, &settings)
         .map_err(|_| RpcError::from_code(ErrorCode::Internal))?;
     *saved = settings;
     to_value(result).map_err(RpcError::from_code)

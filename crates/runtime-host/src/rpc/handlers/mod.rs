@@ -251,7 +251,7 @@ async fn set_test_credential(ctx: Arc<HostContext>, params: Value) -> HandlerRes
         return Err(ErrorCode::NotFound);
     };
     memory.insert(&params.provider_id, &params.value);
-    crate::state::register_key(&params.value);
+    crate::models::register_key(&params.value);
     if let Some(notifier) = state.notifier() {
         notifier
             .notify_host(windagent_protocol::v3::HostUpdate::CredentialChanged {
@@ -394,7 +394,7 @@ pub(crate) async fn validate_model(
     if reference.is_auto() {
         return Ok(());
     }
-    if crate::state::catalog_entry(state, reference).is_some() {
+    if crate::models::catalog_entry(state, reference).is_some() {
         return Ok(());
     }
     if reference.provider_id.as_str() == windagent_gateway::ollama::OLLAMA_PROVIDER_ID {

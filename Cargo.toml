@@ -109,6 +109,7 @@ windagent-gateway = { path = "crates/gateway" }
 windagent-policy = { path = "crates/policy" }
 windagent-preview = { path = "crates/edge/preview" }
 windagent-protocol = { path = "crates/protocol" }
+windagent-redaction = { path = "crates/foundation/redaction" }
 windagent-rpc = { path = "crates/edge/rpc" }
 windagent-store = { path = "crates/store" }
 windagent-voice-call = { path = "crates/domains/voice/core" }

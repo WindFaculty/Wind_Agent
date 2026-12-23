@@ -163,7 +163,7 @@ impl HostSubagents {
             return Err("Agent con đã ở độ sâu tối đa; không thể tạo thêm agent con.".to_string());
         }
         if let Some(reference) = &request.model_ref
-            && crate::state::protocol_of(&state, reference).is_none()
+            && crate::models::protocol_of(&state, reference).is_none()
         {
             return Err(format!(
                 "Model {}/{} không có trong catalog.",

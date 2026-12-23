@@ -10,6 +10,7 @@ pub mod events;
 pub mod lifecycle;
 pub mod limits;
 pub mod mailbox;
+pub mod mcp_server;
 pub mod orch_view;
 pub mod service;
 pub mod store;

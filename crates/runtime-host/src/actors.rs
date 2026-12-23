@@ -32,7 +32,10 @@ use windagent_store::{
 use windagent_workspace::{RestoredChangeSet, RestoredFile, Workspace, WorkspaceEvent};
 
 use crate::session_config::{SessionConfig, SessionPermission};
-use crate::state::{HostState, context_window_of, protocol_of};
+use crate::{
+    models::{context_window_of, protocol_of},
+    state::HostState,
+};
 
 /// `WINDAGENT_TEMPERATURE` (P5.4): mẫu nhiệt sampling cho phiên tạo qua
 /// đường này; unset/không hợp lệ = `None` (mặc định của provider, hành vi

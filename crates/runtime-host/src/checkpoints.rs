@@ -22,7 +22,7 @@ use windagent_protocol::v3::{
 use windagent_store::{AuditKind, AuditLog, AuditRecord, ProfileRoot, now_ms};
 use windagent_workspace::Workspace;
 
-use crate::state::HostLog;
+use crate::base::log::HostLog;
 
 #[cfg(windows)]
 const CREATE_NO_WINDOW: u32 = 0x0800_0000;

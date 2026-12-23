@@ -43,7 +43,7 @@ fn test_service(
 }
 
 fn settings() -> HostSettings {
-    crate::state::default_settings()
+    crate::base::settings::default_settings()
 }
 
 fn acp_cfg(id: &str, command: String, args: &[&str]) -> AcpAgentConfig {
@@ -428,7 +428,7 @@ fn settings_validation_rejects_plain_secret_acp_env_values() {
     }];
     settings.acp_agents.push(config.clone());
     assert!(
-        crate::state::validate_settings(&settings).is_err(),
+        crate::settings_check::validate_settings(&settings).is_err(),
         "plain secret-shaped env must be rejected"
     );
 
@@ -437,7 +437,7 @@ fn settings_validation_rejects_plain_secret_acp_env_values() {
         value: None,
         credential: Some("WindAgentV2.Dev/mcp.fake.my_api_token".to_string()),
     }];
-    assert!(crate::state::validate_settings(&settings).is_ok());
+    assert!(crate::settings_check::validate_settings(&settings).is_ok());
 
     settings.acp_agents[0].env = vec![windagent_protocol::v3::AcpEnvVar {
         name: "PLAIN_VAR".to_string(),
@@ -445,7 +445,7 @@ fn settings_validation_rejects_plain_secret_acp_env_values() {
         credential: Some("WindAgentV2.Dev/mcp.fake.plain_var".to_string()),
     }];
     assert!(
-        crate::state::validate_settings(&settings).is_err(),
+        crate::settings_check::validate_settings(&settings).is_err(),
         "exactly one of value/credential is required"
     );
 
@@ -454,7 +454,7 @@ fn settings_validation_rejects_plain_secret_acp_env_values() {
         value: Some("fine".to_string()),
         credential: None,
     }];
-    assert!(crate::state::validate_settings(&settings).is_ok());
+    assert!(crate::settings_check::validate_settings(&settings).is_ok());
 }
 
 #[tokio::test]

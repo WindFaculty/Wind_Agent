@@ -22,7 +22,10 @@ use windagent_protocol::v3::{
 use windagent_runtime_host::actors::SessionActor;
 use windagent_runtime_host::memory::HostPaths;
 use windagent_runtime_host::orchestration::worker_log::list_worker_log;
-use windagent_runtime_host::state::{HostState, WorkspaceRecord, default_settings};
+use windagent_runtime_host::{
+    base::settings::{WorkspaceRecord, default_settings},
+    state::HostState,
+};
 
 pub const MOCK_A: &str = "mock-a";
 pub const MOCK_B: &str = "mock-b";

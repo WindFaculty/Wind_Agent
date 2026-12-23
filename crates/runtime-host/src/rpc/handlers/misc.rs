@@ -315,7 +315,7 @@ async fn providers_upsert(ctx: Arc<HostContext>, params: Value) -> HandlerResult
     if params.name.trim().is_empty() || params.base_url.trim().is_empty() {
         return Err(ErrorCode::InvalidParams);
     }
-    if !crate::state::secure_base_url(&params.base_url) {
+    if !crate::models::secure_base_url(&params.base_url) {
         return Err(ErrorCode::InvalidParams);
     }
     let protocols = Provider::normalize_protocols(params.protocol, &params.protocols);
@@ -681,7 +681,7 @@ async fn credentials_prompt(ctx: Arc<HostContext>, params: Value) -> HandlerResu
                 }
             }
             state.gateway.clear_provider_quarantine(&params.provider_id);
-            crate::state::register_key(&trimmed);
+            crate::models::register_key(&trimmed);
             CredentialsPromptResult {
                 stored: true,
                 error_code: None,
@@ -1083,7 +1083,7 @@ async fn settings_update(ctx: Arc<HostContext>, params: Value) -> Result<Value, 
     let state = ctx.state();
     let _guard = state.settings_lock.lock().await;
     check_settings(state, &params.settings).await?;
-    crate::state::save_settings(&state.profile_root, &params.settings)
+    crate::base::settings::save_settings(&state.profile_root, &params.settings)
         .map_err(|_| RpcError::from_code(ErrorCode::Internal))?;
     apply_settings(state, params.settings.clone()).await?;
     to_value(SettingsUpdateResult {
@@ -1097,7 +1097,7 @@ pub(crate) async fn check_settings(
     state: &Arc<crate::state::HostState>,
     settings: &windagent_protocol::v3::HostSettings,
 ) -> Result<(), RpcError> {
-    crate::state::validate_settings(settings).map_err(|message| {
+    crate::settings_check::validate_settings(settings).map_err(|message| {
         let mut error = RpcError::from_code(ErrorCode::InvalidParams);
         error.message = message;
         error
@@ -1150,13 +1150,13 @@ pub(crate) async fn apply_settings(
     state: &Arc<crate::state::HostState>,
     settings: windagent_protocol::v3::HostSettings,
 ) -> Result<(), RpcError> {
-    crate::state::apply_model_selection(&state.gateway, &settings);
+    crate::models::apply_model_selection(&state.gateway, &settings);
     state
         .gateway
         .configure(settings.routing.clone(), settings.budgets.clone());
     state
         .gateway
-        .configure_policy(crate::state::gateway_policy(&settings));
+        .configure_policy(crate::models::gateway_policy(&settings));
     state.gateway.configure_rate_limits(&settings.rate_limits);
     state
         .gateway

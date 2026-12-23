@@ -22,7 +22,7 @@ use windagent_protocol::v3;
 use windagent_rpc::Router;
 
 use super::{Bridge, Result, convert, error};
-use crate::rpc::HostEvent;
+use crate::base::notify::HostEvent;
 use crate::state::HostState;
 
 /// The last model/provider snapshot, to tell what changed on catalog updates.

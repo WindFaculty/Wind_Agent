@@ -27,7 +27,7 @@ use windagent_protocol::v3::{AgentVmSettings, SafeU64, VmNetworkPreset, VmSettin
 use windagent_runtime_host::agent_vm::{AgentTemplateState, AgentVmService};
 use windagent_runtime_host::guestd::{ExecEvent, ExecHandle};
 use windagent_runtime_host::memory::HostPaths;
-use windagent_runtime_host::state::{HostState, default_settings};
+use windagent_runtime_host::{base::settings::default_settings, state::HostState};
 use windagent_vm::{VmManager, VmRoot};
 
 const CHILD_ENV: &str = "WINDAGENT_AGENT_VM_E2E_CHILD";

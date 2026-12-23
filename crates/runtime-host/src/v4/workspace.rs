@@ -21,8 +21,8 @@ use windagent_rpc::Router;
 use windagent_store::index::{IndexReader, SessionRow};
 
 use super::{Bridge, Result, convert, error};
-use crate::rpc::HostEvent;
-use crate::state::{HostState, WorkspaceRecord};
+use crate::base::notify::HostEvent;
+use crate::{base::settings::WorkspaceRecord, state::HostState};
 
 /// What the topic `workspaces` last said.
 #[derive(Default)]

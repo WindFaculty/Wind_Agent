@@ -439,7 +439,7 @@ fn configure_test_profile_settings(profile: &ProfileFixture) {
             Err(_) => return,
         },
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
-            serde_json::to_value(windagent_runtime_host::state::default_settings())
+            serde_json::to_value(windagent_runtime_host::base::settings::default_settings())
                 .expect("default settings json")
         }
         Err(_) => return,

@@ -20,8 +20,8 @@ use windagent_protocol::{
 
 use crate::host::HostRuntime;
 
+pub use context::ShutdownHook;
 pub(crate) use context::{Handler, HostContext};
-pub use context::{HostEvent, Notifier, ShutdownHook};
 
 #[derive(Clone, Copy)]
 enum HandlerEntry {
@@ -168,7 +168,7 @@ where
     W: AsyncWrite + Unpin + Send + 'static,
 {
     let (sender, writer_task) =
-        context::FrameSender::start(output, DEFAULT_MAX_FRAME_BYTES.get() as usize);
+        crate::base::notify::FrameSender::start(output, DEFAULT_MAX_FRAME_BYTES.get() as usize);
     let (router, capabilities) = handlers::router();
     let router = Arc::new(router);
     let context = Arc::new(HostContext::new(runtime, state, sender, capabilities));

@@ -3015,7 +3015,7 @@ mod tests {
 
     #[test]
     fn effective_company_mcp_servers_intersects_employee_and_global_allowlists() {
-        let mut settings = crate::state::default_settings();
+        let mut settings = crate::base::settings::default_settings();
         let server = |id: &str, enabled: bool| McpServerConfig {
             id: id.to_string(),
             transport: McpTransport::Stdio {

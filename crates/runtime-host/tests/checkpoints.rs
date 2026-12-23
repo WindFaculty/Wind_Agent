@@ -15,8 +15,8 @@ use windagent_protocol::v3::{
     CheckpointFileStatus, CheckpointKind, CheckpointSettings, ErrorCode, SafeU64, SessionId,
     TurnId, WorkspaceId,
 };
+use windagent_runtime_host::base::log::HostLog;
 use windagent_runtime_host::checkpoints::{CheckpointError, CheckpointManager};
-use windagent_runtime_host::state::HostLog;
 use windagent_store::{AuditLog, ProfileRoot};
 use windagent_workspace::WorkspaceRegistry;
 

@@ -154,7 +154,7 @@ async fn run() -> io::Result<()> {
     let _ = rustls::crypto::aws_lc_rs::default_provider().install_default();
     let cli = parse_args()?;
     if cli.mcp_orch {
-        return match windagent_runtime_host::mcp::orch_server::run().await {
+        return match windagent_runtime_host::orchestration::mcp_server::run().await {
             Ok(()) => Ok(()),
             Err(error) => {
                 eprintln!("windagent-orch: {error}");

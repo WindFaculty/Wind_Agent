@@ -12,7 +12,8 @@ const WAIT: Duration = Duration::from_secs(60);
 /// `None` leaves the setting out, as in a profile that never saw it.
 fn enable(profile: &ProfileFixture, enabled: Option<bool>) {
     let mut settings =
-        serde_json::to_value(windagent_runtime_host::state::default_settings()).expect("settings");
+        serde_json::to_value(windagent_runtime_host::base::settings::default_settings())
+            .expect("settings");
     if let Some(enabled) = enabled {
         settings["code_graph"] = json!({ "agent_tool": enabled });
     } else if let Some(settings) = settings.as_object_mut() {

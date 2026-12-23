@@ -31,18 +31,6 @@ use crate::state::HostState;
 pub(crate) const WEBHOOK_MAX_BODY_BYTES: usize = 1024 * 1024;
 pub(crate) const WEBHOOK_INVALID_RATE_LIMIT_PER_MIN: u64 = 120;
 
-/// Validates the configured webhook bind address: only `127.0.0.1` or `::1`.
-pub(crate) fn parse_webhook_bind(bind: &str) -> Result<IpAddr, String> {
-    let ip: IpAddr = bind
-        .trim()
-        .parse()
-        .map_err(|_| "webhook_bind phải là IP loopback 127.0.0.1 hoặc ::1".to_string())?;
-    if !windagent_policy::net::is_loopback_address(ip) {
-        return Err("webhook_bind chỉ được là 127.0.0.1 hoặc ::1".to_string());
-    }
-    Ok(ip)
-}
-
 #[derive(Default)]
 struct RateLimiterInner {
     valid: HashMap<String, VecDeque<Instant>>,
@@ -696,15 +684,6 @@ mod tests {
             has_secret: false,
             created_ms: SafeU64::new(0),
             updated_ms: SafeU64::new(0),
-        }
-    }
-
-    #[test]
-    fn webhook_bind_accepts_only_loopback_literals() {
-        assert!(parse_webhook_bind("127.0.0.1").is_ok());
-        assert!(parse_webhook_bind("::1").is_ok());
-        for bad in ["0.0.0.0", "::", "192.168.1.5", "8.8.8.8", "localhost", ""] {
-            assert!(parse_webhook_bind(bad).is_err(), "{bad}");
         }
     }
 

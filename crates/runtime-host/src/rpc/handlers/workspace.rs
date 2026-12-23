@@ -16,7 +16,7 @@ use windagent_store::ensure_workspace_gitignore;
 use windagent_store::index::WorkspaceInfo;
 
 use super::{HandlerResult, HostContext, parse, to_value};
-use crate::{actors::WorkspaceActor, rpc::Router, state::WorkspaceRecord};
+use crate::{actors::WorkspaceActor, base::settings::WorkspaceRecord, rpc::Router};
 
 pub(crate) fn register(router: &mut Router) {
     router.register(WORKSPACE_OPEN, "workspace", |ctx, params| {

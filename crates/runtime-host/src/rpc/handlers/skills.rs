@@ -179,7 +179,7 @@ async fn skills_confirm_install(ctx: Arc<HostContext>, params: Value) -> Result<
             None,
             true,
         );
-        crate::state::save_settings(&state.profile_root, &settings)
+        crate::base::settings::save_settings(&state.profile_root, &settings)
             .map_err(|_| RpcError::from_code(ErrorCode::Internal))?;
         if let Ok(mut slot) = state.settings.write() {
             *slot = settings.clone();
@@ -263,7 +263,7 @@ async fn skills_remove(ctx: Arc<HostContext>, params: Value) -> HandlerResult {
                 !(entry.name == params.name && entry.source == SkillSource::Profile)
             });
             if skills_settings.states.len() != before {
-                crate::state::save_settings(&state.profile_root, &settings)
+                crate::base::settings::save_settings(&state.profile_root, &settings)
                     .map_err(|_| ErrorCode::Internal)?;
                 if let Ok(mut slot) = state.settings.write() {
                     *slot = settings.clone();
@@ -341,7 +341,7 @@ async fn skills_set_enabled(ctx: Arc<HostContext>, params: Value) -> HandlerResu
             params.workspace_id.clone(),
             params.enabled,
         );
-        crate::state::save_settings(&state.profile_root, &settings)
+        crate::base::settings::save_settings(&state.profile_root, &settings)
             .map_err(|_| ErrorCode::Internal)?;
         if let Ok(mut slot) = state.settings.write() {
             *slot = settings.clone();

@@ -80,7 +80,7 @@ fn background_budget() -> Budget {
 
 fn write_zero_budget_profile(profile: &ProfileFixture, mock_port: u16) {
     profile.write_catalog(&[("mock".to_string(), mock_port)]);
-    let mut settings = windagent_runtime_host::state::default_settings();
+    let mut settings = windagent_runtime_host::base::settings::default_settings();
     settings.enabled_paid_models = vec![ModelRef {
         provider_id: ProviderId::from("mock"),
         model_id: ModelId::from("mock"),

@@ -25,7 +25,7 @@ use super::{
     validate_model,
 };
 use crate::{
-    actors::SessionActor, rpc::Router, session_config::SessionConfig, state::context_window_of,
+    actors::SessionActor, models::context_window_of, rpc::Router, session_config::SessionConfig,
 };
 
 pub(crate) fn register(router: &mut Router) {
@@ -390,7 +390,7 @@ async fn prompt(ctx: Arc<HostContext>, params: Value) -> HandlerResult {
         .await
         .map_err(|error| error.code())?;
     if let Some(model) = &params.model_ref {
-        if let Some(protocol) = crate::state::protocol_of(state, model) {
+        if let Some(protocol) = crate::models::protocol_of(state, model) {
             let _ = actor.session.set_protocol(protocol);
         }
         actor
@@ -479,7 +479,7 @@ async fn set_model(ctx: Arc<HostContext>, params: Value) -> HandlerResult {
             .vm_sessions
             .set_model(state, &params.session_id, &params.model_ref)
             .await?;
-        if let Some(protocol) = crate::state::protocol_of(state, &params.model_ref) {
+        if let Some(protocol) = crate::models::protocol_of(state, &params.model_ref) {
             let _ = actor.session.set_protocol(protocol);
         }
         actor
@@ -492,7 +492,7 @@ async fn set_model(ctx: Arc<HostContext>, params: Value) -> HandlerResult {
         .set_model(params.model_ref.clone())
         .await
         .map_err(|error| error.code())?;
-    if let Some(protocol) = crate::state::protocol_of(state, &params.model_ref) {
+    if let Some(protocol) = crate::models::protocol_of(state, &params.model_ref) {
         let _ = actor.session.set_protocol(protocol);
     }
     actor

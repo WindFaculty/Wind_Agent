@@ -6412,6 +6412,7 @@ dependencies = [
  "windagent-policy",
  "windagent-preview",
  "windagent-protocol",
+ "windagent-redaction",
  "windagent-rpc",
  "windagent-runtime-host",
  "windagent-store",
