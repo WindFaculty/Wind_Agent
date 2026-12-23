@@ -6152,6 +6152,27 @@ dependencies = [
 ]
 
 [[package]]
+name = "windagent-note"
+version = "0.1.0"
+dependencies = [
+ "rusqlite",
+ "serde",
+ "serde_json",
+ "similar",
+ "tempfile",
+]
+
+[[package]]
+name = "windagent-notification"
+version = "0.1.0"
+dependencies = [
+ "rusqlite",
+ "serde",
+ "serde_json",
+ "tempfile",
+]
+
+[[package]]
 name = "windagent-platform"
 version = "0.1.0"
 dependencies = [
@@ -6278,11 +6299,26 @@ dependencies = [
 ]
 
 [[package]]
+name = "windagent-vm-activity"
+version = "0.1.0"
+dependencies = [
+ "rusqlite",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "tokio",
+]
+
+[[package]]
 name = "windagent-vm-metrics"
 version = "0.1.0"
 dependencies = [
  "tokio",
 ]
+
+[[package]]
+name = "windagent-voice-call"
+version = "0.1.0"
 
 [[package]]
 name = "windagent-workspace"
