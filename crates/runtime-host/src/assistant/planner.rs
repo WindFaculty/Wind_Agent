@@ -283,6 +283,7 @@ async fn resolve_auto_model(state: &HostState, task_text: &str) -> Result<ModelR
     let resolved = state
         .gateway
         .resolve_auto(AutoResolveInput {
+            caller: windagent_gateway::AutoCaller::Assistant,
             user_prompt: task_text.to_string(),
             context_summary: String::new(),
             has_tools: false,

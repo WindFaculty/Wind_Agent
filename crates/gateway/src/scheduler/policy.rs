@@ -63,6 +63,8 @@ pub struct GatewayConfig {
     pub retry_backoff_cap: Duration,
     pub routing: Option<RoutingSettings>,
     pub auto_model: Option<AutoModelSettings>,
+    /// New automatic-model routing config (`model.auto.*`).
+    pub auto_routing: Option<AutoRoutingConfig>,
     pub budgets: Vec<Budget>,
     pub ledger: Arc<dyn BudgetLedger>,
     pub prices: PriceTable,
@@ -102,6 +104,7 @@ impl GatewayConfig {
             retry_backoff_cap: DEFAULT_RETRY_BACKOFF_CAP,
             routing: None,
             auto_model: None,
+            auto_routing: None,
             budgets: Vec::new(),
             ledger: Arc::new(MemoryBudgetLedger::default()),
             prices: PriceTable::bundled(),
@@ -188,6 +191,12 @@ impl GatewayConfig {
     #[must_use]
     pub fn with_auto_model(mut self, auto_model: Option<AutoModelSettings>) -> Self {
         self.auto_model = auto_model;
+        self
+    }
+
+    #[must_use]
+    pub fn with_auto_routing(mut self, auto_routing: Option<AutoRoutingConfig>) -> Self {
+        self.auto_routing = auto_routing;
         self
     }
 

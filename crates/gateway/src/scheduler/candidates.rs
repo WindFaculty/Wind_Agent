@@ -144,6 +144,13 @@ impl Inner {
             .unwrap_or_else(std::sync::PoisonError::into_inner) = None;
     }
 
+    pub(super) fn provider_disabled(&self, provider_id: &ProviderId) -> bool {
+        self.disabled_providers
+            .read()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .contains(provider_id)
+    }
+
     pub(super) fn disabled(&self, reference: &ModelRef, free: bool) -> bool {
         self.selection
             .read()
@@ -165,6 +172,9 @@ impl Inner {
             provider_id: ProviderId::from(provider),
             model_id: ModelId::from(decision.model.as_str()),
         };
+        if self.provider_disabled(&reference.provider_id) {
+            return true;
+        }
         // Gemini is a separate decision backend outside the model catalog.
         if provider == "openrouter" {
             return self.candidate(&reference).is_err();
@@ -173,6 +183,15 @@ impl Inner {
     }
 
     pub(super) fn candidate(&self, reference: &ModelRef) -> Result<Candidate, GatewayError> {
+        if self.provider_disabled(&reference.provider_id) {
+            return Err(GatewayError::Client {
+                status: 403,
+                body: format!(
+                    "Nhà cung cấp \"{}\" đang tắt. Hãy bật lại trong trang Gateway.",
+                    reference.provider_id
+                ),
+            });
+        }
         let (resolved, has_key, owner_raised_context) = {
             let catalog = self
                 .catalog
@@ -532,6 +551,16 @@ impl Inner {
         &self,
         input: AutoResolveInput,
     ) -> Result<AutoResolution, GatewayError> {
+        let routing_config = self
+            .auto_routing
+            .read()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .clone();
+        if let Some(config) = routing_config
+            && config.enabled
+        {
+            return self.resolve_auto_routing(&config, input).await;
+        }
         let auto_settings = self
             .auto_model
             .read()
@@ -769,6 +798,7 @@ pub(super) fn auto_input_from_request(req: &ModelRequest) -> AutoResolveInput {
         .unwrap_or_default();
     let context_summary = req.system.chars().take(2_000).collect();
     AutoResolveInput {
+        caller: windagent_model_routing::CallerKind::Main,
         user_prompt,
         context_summary,
         has_tools: !req.tools.is_empty(),
