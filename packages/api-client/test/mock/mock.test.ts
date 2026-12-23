@@ -112,7 +112,8 @@ describe("contract", () => {
     const host = await connect();
     const result = host.send("system.handshake", { api_version: 4, client: { name: "t", version: "1" } });
     const groupA = Object.entries(METHODS).flatMap(([name, spec]) => (spec.group === "A" ? [name] : []));
-    expect(result.methods.sort()).toEqual(groupA.sort());
+    expect(result.methods).toEqual(expect.arrayContaining(groupA));
+    expect(result.methods.filter((name) => !(name in METHODS))).toEqual([]);
     expect(code(() => host.send("git.push" as "system.health", {}))).toBe("unsupported");
     expect(code(() => host.send("toString" as "system.health", {}))).toBe("unsupported");
     expect(code(() => host.send("system.handshake", { api_version: 3, client: { name: "t", version: "1" } }))).toBe(

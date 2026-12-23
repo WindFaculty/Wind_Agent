@@ -1,5 +1,7 @@
 import type { Spec } from "../generated/types";
 import { apiError } from "./fail";
+import { seedAssistant } from "./ns/assistant";
+import { seedMachines } from "./ns/vm";
 import { DEFAULT_MODEL, FALLBACK_MODEL, MOCK_WORKSPACE_ID, type Store } from "./state";
 import type { Script, Step, TurnRun } from "./turns";
 
@@ -96,6 +98,8 @@ function seedPlanAndSpec(store: Store): void {
 
 export function seed(store: Store, scenario: ScenarioName): void {
   if (scenario === "empty") return;
+  seedMachines(store);
+  seedAssistant(store);
   TITLES.forEach((title, index) => seedHistory(store, title, (index + 1) * 3_600_000));
   seedPlanAndSpec(store);
   if (scenario === "many_sessions") {

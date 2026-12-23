@@ -21,6 +21,7 @@ import { Clock, seededRandom } from "./clock";
 import { EventBus, type Sink } from "./events";
 import { apiError, fail, invalid, MockError } from "./fail";
 import { approvalHandlers } from "./ns/approval";
+import { assistantHandlers } from "./ns/assistant";
 import { eventHandlers } from "./ns/event";
 import { jobHandlers, Jobs } from "./ns/job";
 import { notificationHandlers } from "./ns/notification";
@@ -28,6 +29,8 @@ import { overviewHandlers } from "./ns/overview";
 import { sessionHandlers } from "./ns/session";
 import { systemHandlers } from "./ns/system";
 import { turnHandlers } from "./ns/turn";
+import { vmHandlers } from "./ns/vm";
+import { voiceHandlers } from "./ns/voice";
 import { OverviewFeed } from "./overview";
 import { SCRIPTS, seed, type ScenarioName } from "./scenarios";
 import { Store } from "./state";
@@ -56,6 +59,9 @@ const HANDLERS: Handlers = {
   ...approvalHandlers,
   ...overviewHandlers,
   ...notificationHandlers,
+  ...vmHandlers,
+  ...assistantHandlers,
+  ...voiceHandlers,
 };
 
 export interface MockOptions {
