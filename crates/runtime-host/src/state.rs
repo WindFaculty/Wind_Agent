@@ -1782,6 +1782,11 @@ impl HostState {
     }
 
     pub async fn wait_journals(&self) {
+        // Recovery only starts on `initialize`. Without it there is nothing to
+        // wait for, so don't stall the caller until the timeout.
+        if !self.recovery_started.load(Ordering::SeqCst) {
+            return;
+        }
         let mut receiver = self.journals_ready.subscribe();
         if *receiver.borrow() {
             return;
@@ -1793,7 +1798,11 @@ impl HostState {
                 }
             }
         };
-        let _ = tokio::time::timeout(Duration::from_secs(120), wait).await;
+        tokio::select! {
+            biased;
+            () = self.shutdown.cancelled() => {}
+            _ = tokio::time::timeout(Duration::from_secs(120), wait) => {}
+        }
     }
 
     /// Starts the one startup recovery pass. Idempotent.

@@ -204,9 +204,14 @@ pub fn build_export_plan(
             dirs_to_create: Vec::new(),
         });
     }
-    let vm_key = path_key(&lexical_abs(vm_dir));
-    let saved_key = path_key(&lexical_abs(saved_path));
-    let scratch_key = scratch.map(|s| path_key(&lexical_abs(s)));
+    // Chuẩn hoá cả hai phía: share có thể tới cùng thư mục qua tên rút gọn 8.3,
+    // junction hay cách viết khác, nên không thể so bằng đường dẫn thuần cú pháp.
+    let vm_key = path_key(&canonical_host_lenient(vm_dir)?.0);
+    let saved_key = path_key(&canonical_host_lenient(saved_path)?.0);
+    let scratch_key = match scratch {
+        Some(scratch) => Some(path_key(&canonical_host_lenient(scratch)?.0)),
+        None => None,
+    };
     let mut children: Vec<ExportChild> = Vec::new();
     let mut child_of: std::collections::HashMap<String, usize> = std::collections::HashMap::new();
     let mut binds: Vec<Bind> = Vec::new();
@@ -382,6 +387,51 @@ mod tests {
             Ok(built) => assert_eq!(built.descriptions.len(), 1),
             Err(e) => panic!("share hợp lệ phải dựng được: {e}"),
         }
+        let _ = std::fs::remove_dir_all(&tmp);
+    }
+
+    /// Đường cấm đi qua một junction (cùng bản chất với tên rút gọn 8.3 trên
+    /// máy CI: cùng thư mục nhưng khác chuỗi đường dẫn) vẫn phải bị chặn.
+    #[cfg(windows)]
+    #[test]
+    fn chan_share_duong_cam_di_qua_junction() {
+        use std::os::windows::process::CommandExt as _;
+
+        let tmp =
+            std::env::temp_dir().join(format!("windagent-vm-test-junction-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&tmp);
+        let real = tmp.join("real");
+        let sess = real.join("sessions").join("s1");
+        std::fs::create_dir_all(sess.join("work")).expect("mkdir");
+        let link = tmp.join("alias");
+        let status = std::process::Command::new("cmd")
+            .args(["/C", "mklink", "/J"])
+            .arg(&link)
+            .arg(&real)
+            .creation_flags(0x0800_0000)
+            .status()
+            .expect("mklink");
+        if !status.success() {
+            eprintln!("SKIPPED: không tạo được junction trên máy này");
+            let _ = std::fs::remove_dir_all(&tmp);
+            return;
+        }
+        let alias_sess = link.join("sessions").join("s1");
+        let shares = vec![ShareSpec::new(sess.clone(), "/work")];
+        let vm_dir = alias_sess.join("vm");
+        let scratch = alias_sess.join("scratch.img");
+        let saved = alias_sess.join("saved-vm.json");
+        let blocked = build_export_plan(
+            &shares,
+            ReservedTargets::CONTAINER_ROOT,
+            &vm_dir,
+            Some(&scratch),
+            &saved,
+        );
+        assert!(
+            blocked.is_err(),
+            "share thư mục thật phải bị từ chối khi đường cấm đi qua junction"
+        );
         let _ = std::fs::remove_dir_all(&tmp);
     }
 }

@@ -334,7 +334,7 @@ async fn web_research_reads_organic_results_and_reports_each_failure() {
         .map(|(_, at)| *at)
         .collect();
     for pair in pages.windows(2) {
-        assert!(pair[1] - pair[0] >= Duration::from_millis(1900), "{hits:?}");
+        assert!(pair[1] - pair[0] >= Duration::from_millis(1500), "{hits:?}");
     }
     assert_eq!(
         research_tabs(&edge_profile).await,

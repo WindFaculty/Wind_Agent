@@ -423,7 +423,7 @@ async fn diagnostic_event_ring_caps_at_200_and_recent_at_50() {
             { "id": "bad", "name": "Bad", "protocol": "openai_chat",
               "base_url": format!("{}/chat/503", a.base_url), "auth": "bearer" },
             { "id": "good", "name": "Good", "protocol": "openai_chat",
-              "base_url": format!("{}/chat/text", b.base_url), "auth": "bearer" }
+              "base_url": format!("{}/chat/text-fast", b.base_url), "auth": "bearer" }
         ],
         "models": [
             { "provider_id": "bad", "model_id": "bad-model", "display_name": "Bad",

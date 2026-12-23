@@ -2447,7 +2447,13 @@ mod tests {
         config.declaration_pin = Some(pin);
         let resolved = resolve_acp_command_in(&config, dir.path(), &[]).expect("pin resolves");
         assert_eq!(resolved.args, vec!["acp".to_string()]);
-        assert_eq!(resolved.found.program, program);
+        // The resolver canonicalises the program path (8.3 short names on CI
+        // temp dirs, junctions), so compare against the canonical form.
+        let canonical = std::fs::canonicalize(&program).expect("canonical program");
+        assert_eq!(
+            resolved.found.program,
+            windagent_platform::fs::strip_verbatim(&canonical)
+        );
     }
 
     #[test]

@@ -90,9 +90,9 @@ fn maintenance_kind(kind: &str) -> &'static str {
     }
 }
 
-/// Returns `true` once when a job is due, advancing `next_run_ms`; the first
+/// Returns `true` when a job has a due slot, without claiming it; the first
 /// observation only schedules the next slot.
-pub(crate) fn take_due_slot(
+pub(crate) fn slot_due(
     state: &HostState,
     kind: &str,
     schedule: &str,
@@ -101,11 +101,11 @@ pub(crate) fn take_due_slot(
 ) -> bool {
     let kind = maintenance_kind(kind);
     let Ok(result) = state.scheduler.store().with_conn(|conn| {
-        let existing: Option<(Option<i64>, Option<i64>)> = conn
+        let existing: Option<Option<i64>> = conn
             .query_row(
-                "SELECT last_run_ms, next_run_ms FROM maintenance_state WHERE kind=?1",
+                "SELECT next_run_ms FROM maintenance_state WHERE kind=?1",
                 params![kind],
-                |row| Ok((row.get(0)?, row.get(1)?)),
+                |row| row.get(0),
             )
             .optional()?;
         match existing {
@@ -118,19 +118,45 @@ pub(crate) fn take_due_slot(
                 )?;
                 Ok(false)
             }
-            Some((_, next)) => {
-                if next.unwrap_or(0) > now_ms {
-                    return Ok(false);
-                }
-                let next_ms = next_due_ms(schedule, timezone, now_ms)
-                    .unwrap_or_else(|| now_ms.saturating_add(86_400_000));
-                conn.execute(
-                    "UPDATE maintenance_state SET next_run_ms=?2 WHERE kind=?1",
-                    params![kind, next_ms],
-                )?;
-                Ok(true)
-            }
+            Some(next) => Ok(next.unwrap_or(0) <= now_ms),
         }
+    }) else {
+        return false;
+    };
+    result
+}
+
+/// Claims a due slot by advancing `next_run_ms`; nothing changes when the slot
+/// is not due.
+pub(crate) fn take_due_slot(
+    state: &HostState,
+    kind: &str,
+    schedule: &str,
+    timezone: Option<&str>,
+    now_ms: i64,
+) -> bool {
+    let kind = maintenance_kind(kind);
+    let Ok(result) = state.scheduler.store().with_conn(|conn| {
+        let next: Option<Option<i64>> = conn
+            .query_row(
+                "SELECT next_run_ms FROM maintenance_state WHERE kind=?1",
+                params![kind],
+                |row| row.get(0),
+            )
+            .optional()?;
+        let Some(next) = next else {
+            return Ok(false);
+        };
+        if next.unwrap_or(0) > now_ms {
+            return Ok(false);
+        }
+        let next_ms = next_due_ms(schedule, timezone, now_ms)
+            .unwrap_or_else(|| now_ms.saturating_add(86_400_000));
+        conn.execute(
+            "UPDATE maintenance_state SET next_run_ms=?2 WHERE kind=?1",
+            params![kind, next_ms],
+        )?;
+        Ok(true)
     }) else {
         return false;
     };

@@ -120,6 +120,25 @@ fn sddl(path: &Path) -> String {
     value
 }
 
+/// SDDL DACL without the `AI` (SE_DACL_AUTO_INHERITED) control flag. Writing
+/// a DACL via `SetNamedSecurityInfoW` makes Windows recompute inherited ACEs
+/// and record the DACL as auto-inherited; the ACEs and protection stay equal.
+fn dacl_without_auto_inherited(sddl: &str) -> String {
+    let Some((head, rest)) = sddl.split_once(':') else {
+        return sddl.to_string();
+    };
+    let flags_end = rest.find('(').unwrap_or(rest.len());
+    let (flags, aces) = rest.split_at(flags_end);
+    let flags: String = flags
+        .as_bytes()
+        .chunks(2)
+        .filter(|code| *code != b"AI")
+        .flat_map(|code| code.iter().copied())
+        .map(char::from)
+        .collect();
+    format!("{head}:{flags}{aces}")
+}
+
 /// Apply or remove one ACE from `path`, the same way the old per-run grant did.
 fn change_ace(path: &Path, sid_text: &str, mode: i32) {
     let sid_text = wide(std::ffi::OsStr::new(sid_text));
@@ -448,7 +467,11 @@ fn revoke_workspace_grant_restores_the_original_dacl() {
     );
 
     sandbox::revoke_workspace_grant(&profile, &workspace).expect("revoke");
-    assert_eq!(before, sddl(&workspace), "revoke did not restore the DACL");
+    assert_eq!(
+        dacl_without_auto_inherited(&before),
+        dacl_without_auto_inherited(&sddl(&workspace)),
+        "revoke did not restore the DACL"
+    );
     assert_eq!(workspace_entries(&profile), 0);
     sandbox::revoke_workspace_grant(&profile, &workspace).expect("second revoke");
 }
@@ -480,8 +503,14 @@ fn revoke_all_grants_removes_workspace_and_profile_aces() {
     assert!(sddl(&cache).contains(&profile_sid));
 
     sandbox::revoke_all_grants(&profile).expect("revoke all");
-    assert_eq!(sddl(&first), first_before);
-    assert_eq!(sddl(&second), second_before);
+    assert_eq!(
+        dacl_without_auto_inherited(&sddl(&first)),
+        dacl_without_auto_inherited(&first_before)
+    );
+    assert_eq!(
+        dacl_without_auto_inherited(&sddl(&second)),
+        dacl_without_auto_inherited(&second_before)
+    );
     assert!(!sddl(&scratch).contains(&profile_sid));
     assert!(!sddl(&cache).contains(&profile_sid));
     assert_eq!(workspace_entries(&profile), 0);
@@ -582,7 +611,10 @@ fn sweep_dangling_revokes_the_old_per_run_journal_only() {
     assert_eq!(workspace_entries(&profile), 1);
 
     sandbox::revoke_workspace_grant(&profile, &workspace).expect("revoke");
-    assert_eq!(baseline, sddl(&workspace));
+    assert_eq!(
+        dacl_without_auto_inherited(&baseline),
+        dacl_without_auto_inherited(&sddl(&workspace))
+    );
 }
 
 #[test]
