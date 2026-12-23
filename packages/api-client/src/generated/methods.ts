@@ -123,6 +123,58 @@ export interface MethodTypes {
   "vm.sync.diff": { params: T.VmSyncDiffParams; result: T.VmSyncDiffResult };
   "vm.sync.log": { params: T.VmSyncLogParams; result: T.VmSyncLogResult };
   "vm.sync.resolve": { params: T.VmSyncResolveParams; result: T.VmStatus };
+  "orchestration.run.list": {
+    params: T.OrchestrationRunListParams;
+    result: T.OrchestrationRunListResult;
+  };
+  "orchestration.run.get": {
+    params: T.OrchestrationRunGetParams;
+    result: T.OrchestrationRunGetResult;
+  };
+  "orchestration.task.list": {
+    params: T.OrchestrationTaskListParams;
+    result: T.OrchestrationTaskListResult;
+  };
+  "orchestration.worker.stop": {
+    params: T.OrchestrationWorkerParams;
+    result: T.OrchestrationWorker;
+  };
+  "orchestration.worker.retry": {
+    params: T.OrchestrationWorkerParams;
+    result: T.OrchestrationWorker;
+  };
+  "orchestration.worker.abandon": {
+    params: T.OrchestrationWorkerParams;
+    result: T.OrchestrationWorker;
+  };
+  "orchestration.worker.pause": {
+    params: T.OrchestrationWorkerParams;
+    result: T.OrchestrationWorker;
+  };
+  "orchestration.worker.resume": {
+    params: T.OrchestrationWorkerParams;
+    result: T.OrchestrationWorker;
+  };
+  "orchestration.worker.reassign": {
+    params: T.OrchestrationWorkerReassignParams;
+    result: T.OrchestrationWorker;
+  };
+  "orchestration.worker.log.list": {
+    params: T.OrchestrationWorkerLogListParams;
+    result: T.OrchestrationWorkerLogListResult;
+  };
+  "orchestration.gate.resolve": {
+    params: T.OrchestrationGateResolveParams;
+    result: T.OrchestrationGate;
+  };
+  "orchestration.message.reply": {
+    params: T.OrchestrationMessageReplyParams;
+    result: T.OrchestrationMessage;
+  };
+  "orchestration.message.list": {
+    params: T.OrchestrationMessageListParams;
+    result: T.OrchestrationMessageListResult;
+  };
 }
 export type MethodName = keyof MethodTypes;
 
@@ -247,6 +299,19 @@ export const METHODS: Readonly<Record<MethodName, MethodSpec>> = {
   "vm.sync.diff": { kind: "query", group: "D", timeout_ms: 30000 },
   "vm.sync.log": { kind: "query", group: "D", timeout_ms: 30000 },
   "vm.sync.resolve": { kind: "command", group: "D", timeout_ms: 60000 },
+  "orchestration.run.list": { kind: "query", group: "C", timeout_ms: 30000 },
+  "orchestration.run.get": { kind: "query", group: "C", timeout_ms: 30000 },
+  "orchestration.task.list": { kind: "query", group: "C", timeout_ms: 30000 },
+  "orchestration.worker.stop": { kind: "command", group: "C", timeout_ms: 60000 },
+  "orchestration.worker.retry": { kind: "command", group: "C", timeout_ms: 60000 },
+  "orchestration.worker.abandon": { kind: "command", group: "C", timeout_ms: 60000 },
+  "orchestration.worker.pause": { kind: "command", group: "C", timeout_ms: 60000 },
+  "orchestration.worker.resume": { kind: "command", group: "C", timeout_ms: 60000 },
+  "orchestration.worker.reassign": { kind: "command", group: "C", timeout_ms: 60000 },
+  "orchestration.worker.log.list": { kind: "query", group: "C", timeout_ms: 30000 },
+  "orchestration.gate.resolve": { kind: "command", group: "C", timeout_ms: 60000 },
+  "orchestration.message.reply": { kind: "command", group: "C", timeout_ms: 60000 },
+  "orchestration.message.list": { kind: "query", group: "C", timeout_ms: 30000 },
 };
 
 export type Topic =
@@ -260,7 +325,8 @@ export type Topic =
   | "assistant"
   | "voice"
   | "vms"
-  | `vm:${string}`;
+  | `vm:${string}`
+  | `orchestration:${string}`;
 
 /** Event type of a topic. */
 export type EventOf<N extends Topic> = N extends "system"
@@ -285,7 +351,9 @@ export type EventOf<N extends Topic> = N extends "system"
                     ? T.VmsEvent
                     : N extends `vm:${string}`
                       ? T.VmEvent
-                      : never;
+                      : N extends `orchestration:${string}`
+                        ? T.OrchestrationEvent
+                        : never;
 
 /** Topic families, and whether a topic of the family needs an id. */
 export const TOPICS = {
@@ -311,6 +379,8 @@ export const TOPICS = {
   vms: { keyed: false },
   /** Everything that happens in one machine. */
   vm: { keyed: true },
+  /** Tasks, workers, gates, messages and worker logs of one run. */
+  orchestration: { keyed: true },
 } as const;
 
 /** One function per method, grouped by namespace. */
@@ -650,6 +720,85 @@ export interface Api {
       log(params: T.VmSyncLogParams, options?: CallOptions): Promise<T.VmSyncLogResult>;
       /** Keeps one side of a conflicting file. */
       resolve(params: T.VmSyncResolveParams, options?: CallOptions): Promise<T.VmStatus>;
+    };
+  };
+  orchestration: {
+    run: {
+      /** Lists orchestration runs, newest first, optionally of one workspace. */
+      list(
+        params?: T.OrchestrationRunListParams,
+        options?: CallOptions,
+      ): Promise<T.OrchestrationRunListResult>;
+      /** Snapshot of one run with its tasks, workers and gates; follow topic `orchestration:<run_id>`. */
+      get(
+        params: T.OrchestrationRunGetParams,
+        options?: CallOptions,
+      ): Promise<T.OrchestrationRunGetResult>;
+    };
+    task: {
+      /** Lists the tasks of a run, optionally only those in one state. */
+      list(
+        params: T.OrchestrationTaskListParams,
+        options?: CallOptions,
+      ): Promise<T.OrchestrationTaskListResult>;
+    };
+    worker: {
+      /** Asks a worker to stop. Fails with `invalid_state` when it cannot stop. */
+      stop(
+        params: T.OrchestrationWorkerParams,
+        options?: CallOptions,
+      ): Promise<T.OrchestrationWorker>;
+      /** Starts a new worker for the same task after a failed one; the result is the new worker. */
+      retry(
+        params: T.OrchestrationWorkerParams,
+        options?: CallOptions,
+      ): Promise<T.OrchestrationWorker>;
+      /** Fences a worker whose start or stop outcome is unknown, marking it `abandoned`. */
+      abandon(
+        params: T.OrchestrationWorkerParams,
+        options?: CallOptions,
+      ): Promise<T.OrchestrationWorker>;
+      /** Pauses a running worker; `orchestration.worker.resume` continues it. */
+      pause(
+        params: T.OrchestrationWorkerParams,
+        options?: CallOptions,
+      ): Promise<T.OrchestrationWorker>;
+      /** Continues a paused worker. */
+      resume(
+        params: T.OrchestrationWorkerParams,
+        options?: CallOptions,
+      ): Promise<T.OrchestrationWorker>;
+      /** Hands a task to a new worker with another runner, model or place; omitted fields stay. */
+      reassign(
+        params: T.OrchestrationWorkerReassignParams,
+        options?: CallOptions,
+      ): Promise<T.OrchestrationWorker>;
+      log: {
+        /** Lists the newest log entries of one worker, oldest first; older entries follow `next_cursor`. */
+        list(
+          params: T.OrchestrationWorkerLogListParams,
+          options?: CallOptions,
+        ): Promise<T.OrchestrationWorkerLogListResult>;
+      };
+    };
+    gate: {
+      /** Answers a gate waiting for the owner; the first answer wins. */
+      resolve(
+        params: T.OrchestrationGateResolveParams,
+        options?: CallOptions,
+      ): Promise<T.OrchestrationGate>;
+    };
+    message: {
+      /** Answers a question message; approvals are answered with `approval.decide`. */
+      reply(
+        params: T.OrchestrationMessageReplyParams,
+        options?: CallOptions,
+      ): Promise<T.OrchestrationMessage>;
+      /** Lists the messages of a run, oldest first. */
+      list(
+        params: T.OrchestrationMessageListParams,
+        options?: CallOptions,
+      ): Promise<T.OrchestrationMessageListResult>;
     };
   };
 }

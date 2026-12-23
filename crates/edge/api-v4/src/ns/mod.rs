@@ -24,4 +24,5 @@ namespaces! {
     company: register_methods;
     assistant: register_methods register_topics;
     vm: register;
+    orchestration: register_methods register_topics;
 }

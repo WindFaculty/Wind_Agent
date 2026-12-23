@@ -137,6 +137,9 @@ string_id!(
     VmId,
     VoiceCallId,
     ConfirmId,
+    TaskId,
+    GateId,
+    MessageId,
 );
 
 /// Model chosen for a call. `auto`/`auto` lets the host pick per turn.
