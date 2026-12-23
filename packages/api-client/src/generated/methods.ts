@@ -1201,7 +1201,7 @@ export interface Api {
     write(params: T.FileWriteParams, options?: CallOptions): Promise<T.FileWriteResult>;
     /** Searches the workspace for text, line by line. */
     search(params: T.FileSearchParams, options?: CallOptions): Promise<T.FileSearchResult>;
-    /** Finds files by name or path, matches in the file name first. */
+    /** Finds files by name or path, matches in the file name first; leaves out files that are hidden or ignored by `.gitignore`. */
     find(params: T.FileFindParams, options?: CallOptions): Promise<T.FileFindResult>;
     preview: {
       /** Opens a read-only loopback address that serves an HTML file with its CSS and images for an iframe. */

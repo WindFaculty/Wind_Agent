@@ -9,15 +9,18 @@
 //! own, `project`.
 
 mod approval;
+mod change;
 mod convert;
 #[cfg(debug_assertions)]
 pub mod dev;
 mod error;
+mod file;
 mod history;
 mod notification;
 mod session;
 mod system;
 mod turn;
+mod workspace;
 
 use std::io;
 use std::sync::Arc;
@@ -46,6 +49,8 @@ pub struct Bridge {
     sessions: session::Sessions,
     approvals: approval::Approvals,
     notifications: notification::Notifications,
+    previews: file::Previews,
+    workspaces: workspace::Workspaces,
     /// Ends the connections of this host.
     stop: CancellationToken,
 }
@@ -105,6 +110,8 @@ impl Host {
             sessions: session::Sessions::default(),
             approvals: approval::Approvals::default(),
             notifications,
+            previews: file::Previews::default(),
+            workspaces: workspace::Workspaces::default(),
             stop: CancellationToken::new(),
         });
         tokio::spawn(project(Arc::clone(&bridge), events));
@@ -117,6 +124,10 @@ impl Host {
         turn::register(&mut router);
         approval::register(&mut router);
         notification::register(&mut router);
+        change::register(&mut router);
+        file::register(&mut router);
+        workspace::register(&mut router);
+        workspace::start(&bridge);
         let describe = Arc::clone(&bridge);
         let server = Server::new(Arc::clone(&bridge), router, hub, move || HostDescription {
             build_id: system::build_id(),
@@ -170,6 +181,7 @@ async fn project(bridge: Arc<Bridge>, mut events: mpsc::UnboundedReceiver<HostEv
                 approval::project(&bridge, &event).await;
                 notification::project(&bridge, &event).await;
                 system::project(&bridge, &event);
+                workspace::project(&bridge, &event).await;
             }
         }
     }

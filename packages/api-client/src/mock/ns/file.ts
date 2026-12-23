@@ -548,6 +548,7 @@ export const fileHandlers = {
     const nameOf = (path: string) => path.slice(path.lastIndexOf("/") + 1);
     const rank = (path: string) => (nameOf(path).toLowerCase().includes(needle) ? 0 : 1);
     const items = [...map.values()]
+      .filter((record) => !record.ignored)
       .map((record) => record.path)
       .filter((path) => path.toLowerCase().includes(needle))
       .sort((a, b) => rank(a) - rank(b) || a.localeCompare(b, "en"))

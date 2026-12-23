@@ -5494,7 +5494,7 @@
           "type": "array"
         },
         "truncated": {
-          "description": "`true` when the file has more matches than returned.",
+          "description": "`true` when the workspace has more matches than returned.",
           "type": "boolean"
         }
       },
@@ -21784,7 +21784,7 @@
       "timeout_ms": 30000
     },
     {
-      "doc": " Finds files by name or path, matches in the file name first.",
+      "doc": " Finds files by name or path, matches in the file name first; leaves out files that are hidden or ignored by `.gitignore`.",
       "group": "B",
       "kind": "query",
       "name": "file.find",

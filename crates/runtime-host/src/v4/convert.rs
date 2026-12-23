@@ -2,8 +2,10 @@
 
 use std::time::{SystemTime, UNIX_EPOCH};
 
+use windagent_api_v4::ns::change;
 use windagent_api_v4::ns::session as v4;
 use windagent_api_v4::ns::turn::{ContentBlock, TurnState};
+use windagent_api_v4::ns::workspace as workspace_ns;
 use windagent_api_v4::value::{FileVersion, LineRange, ModelRef, SafeU64, TextQuote};
 use windagent_protocol::v3;
 
@@ -36,6 +38,14 @@ pub fn file_version(token: v3::VersionToken) -> FileVersion {
     }
 }
 
+pub fn v3_file_version(version: FileVersion) -> v3::VersionToken {
+    v3::VersionToken {
+        sha256: version.sha256,
+        size: v3_num(version.size),
+        mtime_ms: v3_num(version.mtime_ms),
+    }
+}
+
 pub fn model_ref(model: v3::ModelRef) -> ModelRef {
     ModelRef {
         provider_id: model.provider_id.0.into(),
@@ -53,6 +63,19 @@ pub fn v3_model_ref(model: ModelRef) -> v3::ModelRef {
 /// Two enums with the same variants. Both directions fail to compile when one
 /// side gains a variant.
 macro_rules! same_variants {
+    ($(
+        $to_v4:ident / $to_v3:ident: $old:ident = $module:ident :: $new:ident { $($variant:ident),+ $(,)? }
+    )+) => {$(
+        #[allow(dead_code)] // Some values are only ever written.
+        pub fn $to_v4(value: v3::$old) -> $module::$new {
+            match value { $(v3::$old::$variant => $module::$new::$variant),+ }
+        }
+
+        #[allow(dead_code)] // Some values are only ever read.
+        pub fn $to_v3(value: $module::$new) -> v3::$old {
+            match value { $($module::$new::$variant => v3::$old::$variant),+ }
+        }
+    )+};
     ($(
         $to_v4:ident / $to_v3:ident: $old:ident = $new:ident { $($variant:ident),+ $(,)? }
     )+) => {$(
@@ -82,6 +105,17 @@ same_variants! {
         Auto, Failover, BudgetDowngrade, Escalation
     }
     place / v3_place: PlanExecutePlace = PlanPlace { Here, NewSession }
+}
+
+same_variants! {
+    storage_mode / v3_storage_mode: StorageMode = workspace_ns::StorageMode { AppData, Workspace }
+    write_grant / v3_write_grant: WriteGrant = workspace_ns::WriteGrant { Granted, Revoked, NotApplicable }
+    change_source / v3_change_source: ChangeSource = change::ChangeSource {
+        Agent, Subagent, ExternalAgent, User, Revert
+    }
+    review_state / v3_review_state: ReviewState = change::ReviewState {
+        Unreviewed, Kept, Reverted, Partial, Conflict
+    }
 }
 
 pub fn turn_state(state: v3::TurnState) -> TurnState {

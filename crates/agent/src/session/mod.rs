@@ -31,8 +31,10 @@ use windagent_store::eventlog::{
     CheckpointCreated as StoredCheckpointCreated, Compaction as StoredCompaction,
     CompactionStarted as StoredCompactionStarted, EventRecord, HookRan as StoredHookRan,
     ItemCompleted, MemoryUpdated as StoredMemoryUpdated, ModeChanged as StoredModeChanged,
-    ModelCallFinished as StoredModelCallFinished, ModelCallStarted as StoredModelCallStarted,
-    ModelChanged as StoredModelChanged, PermissionRequested as StoredPermissionRequested,
+    ModelCallAttempt as StoredModelCallAttempt, ModelCallCaller as StoredModelCallCaller,
+    ModelCallFinished as StoredModelCallFinished, ModelCallRouting as StoredModelCallRouting,
+    ModelCallStarted as StoredModelCallStarted, ModelChanged as StoredModelChanged,
+    PermissionRequested as StoredPermissionRequested,
     PermissionResolved as StoredPermissionResolved, PlanExecuted as StoredPlanExecuted,
     PlanProposed as StoredPlanProposed, Rewound as StoredRewound,
     RoutingDecided as StoredRoutingDecided, SessionCreated, SessionKind, SessionRenamed,
@@ -5689,6 +5691,10 @@ fn event_for_update(update: &SessionUpdate) -> Result<StoredEvent, SessionError>
             stop_reason: Some(stop_reason.clone()),
             error: error.clone(),
             source: None,
+            caller: None,
+            task_kind: None,
+            routing: None,
+            attempts: Vec::new(),
         }),
         SessionUpdate::ModelChanged { model_ref, .. } => {
             StoredEvent::ModelChanged(StoredModelChanged {
@@ -6450,6 +6456,31 @@ impl Session {
         let model_id = model.model_id.clone();
         let provider_id = model.provider_id.clone();
         let usage = snapshot.usage;
+        let caller = Some(match self.kind() {
+            Ok(SessionKind::Subagent) => StoredModelCallCaller {
+                kind: "worker".to_string(),
+                name: self.title().ok().filter(|title| !title.trim().is_empty()),
+            },
+            _ => StoredModelCallCaller {
+                kind: "main".to_string(),
+                name: None,
+            },
+        });
+        let routing = snapshot
+            .routing_cause
+            .as_ref()
+            .map(|cause| StoredModelCallRouting {
+                cause: cause.clone(),
+                note: snapshot.routing_note.clone(),
+            });
+        let attempts: Vec<StoredModelCallAttempt> = snapshot
+            .attempts
+            .iter()
+            .map(|attempt| StoredModelCallAttempt {
+                provider_id: attempt.provider_id.as_str().to_string(),
+                model_id: attempt.model_id.as_str().to_string(),
+            })
+            .collect();
         let event = StoredEvent::ModelCallFinished(StoredModelCallFinished {
             call_id: call_id.clone(),
             turn_id: turn_id.clone(),
@@ -6467,6 +6498,10 @@ impl Session {
             stop_reason: Some(snapshot.stop_reason.clone()),
             error: snapshot.error.clone(),
             source: Some("internal".to_string()),
+            caller,
+            task_kind: snapshot.task_kind.clone(),
+            routing,
+            attempts,
         });
         let update = SessionUpdate::ModelCallFinished {
             call_id: call_id.clone(),
@@ -6536,6 +6571,10 @@ impl Session {
             stop_reason: Some(stop_reason.clone()),
             error: error.clone(),
             source: Some(record.source.as_str().to_string()),
+            caller: None,
+            task_kind: None,
+            routing: None,
+            attempts: Vec::new(),
         });
         let usage = (record.input_tokens.is_some() || record.output_tokens.is_some()).then(|| {
             windagent_protocol::v3::TokenUsage {

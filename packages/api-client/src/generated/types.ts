@@ -2743,7 +2743,7 @@ export interface FileSearchParams {
 export interface FileSearchResult {
   items: FileSearchMatch[];
   /**
-   * `true` when the file has more matches than returned.
+   * `true` when the workspace has more matches than returned.
    */
   truncated: boolean;
 }

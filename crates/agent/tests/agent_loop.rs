@@ -530,6 +530,7 @@ async fn auto_model_emits_persisted_routing_decided_and_pins_across_tool_steps()
         latency_ms: 88,
         note: None,
         fallback_models: Vec::new(),
+        route: None,
     }));
     gateway.push(tool_calls(&[("read_file", json!({"path": "a.txt"}))]));
     gateway.push(text_reply("Đã đọc xong."));
