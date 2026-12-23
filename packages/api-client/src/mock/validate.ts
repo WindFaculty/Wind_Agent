@@ -2,7 +2,6 @@
  * Refuses parameters that the real host would not decode. Knows only the parts
  * of JSON Schema that the generated contract uses.
  */
-/// <reference path="./schema.d.ts" />
 import contract from "../../../../crates/edge/api-v4/schema/api.v4.json";
 import type { MethodName } from "../generated/methods";
 
@@ -27,7 +26,7 @@ export interface Problem {
 }
 
 // The file is generated from the Rust types in exactly this shape.
-const { $defs, "x-methods": methods } = contract as {
+const { $defs, "x-methods": methods } = contract as unknown as {
   $defs: Record<string, Schema>;
   "x-methods": { name: string; params: string }[];
 };

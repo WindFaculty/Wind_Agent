@@ -15,14 +15,16 @@ export type ScenarioName =
   | "service_down"
   | "flaky_connection";
 
+// Sample data of the approved design: the project "Wind_Agent" and its conversations.
 const TITLES = [
-  "Sửa lỗi test đăng nhập bị chập chờn",
-  "Thêm phân trang cho danh sách đơn hàng",
-  "Tách module thanh toán khỏi API",
+  "Sửa lỗi gateway tự chuyển",
+  "Viết tài liệu cài đặt",
+  "Khảo sát giao diện cũ",
+  "Thêm xem trước tệp HTML",
   "Vì sao build release chậm hơn 2 phút?",
-  "Viết migration thêm cột trạng thái",
   "Rà soát cách xử lý token hết hạn",
 ];
+
 const PNG_1X1 =
   "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==";
 
@@ -64,6 +66,69 @@ function seedHistory(store: Store, title: string, age: number): void {
   );
 }
 
+/** The newest conversation of the design: plan first, then work shared between workers. */
+function seedRedesign(store: Store): void {
+  const at = store.now() - 60_000;
+  const record = store.addSession({
+    workspace_id: MOCK_WORKSPACE_ID,
+    model_ref: DEFAULT_MODEL,
+    title: "Làm lại giao diện",
+    created_ms: at,
+    updated_ms: at,
+    last_turn_state: "completed",
+  });
+  let turnId = "";
+  const ask = (text: string, spoken = false) => {
+    turnId = store.id("trn");
+    record.turns.push({
+      turn_id: turnId,
+      session_id: record.session.session_id,
+      state: "completed",
+      model_ref: DEFAULT_MODEL,
+      started_ms: at,
+      finished_ms: at,
+    });
+    const content = [{ type: "text" as const, text }];
+    store.addItem(record, { type: "user_message", content, origin: "user", spoken }, true, turnId);
+    store.tokens += 4_700;
+  };
+  const answer = (text: string) =>
+    store.addItem(record, { type: "assistant_message", text, spoken: false }, true, turnId);
+  const acted = (kind: "read" | "edit" | "agent", tool: string, title: string, target: string) =>
+    store.addItem(
+      record,
+      {
+        type: "tool_call",
+        tool_call_id: store.id("call"),
+        tool,
+        title: `${title} ${target}`,
+        kind,
+        status: "completed",
+        args_preview: target,
+      },
+      true,
+      turnId,
+    );
+
+  ask("Tôi muốn bỏ thanh bên cũ, chỉ còn 5 trang. Lập kế hoạch trước, khoan sửa mã.", true);
+  acted("read", "read_file", "Đọc", "src/app/AppShell.tsx");
+  acted("read", "read_file", "Đọc", "README.md");
+  acted("edit", "write_file", "Viết", "docs/khao-sat.md");
+  acted("edit", "write_file", "Viết", "docs/ke-hoach.html");
+  answer(
+    "Kế hoạch có 4 bước, đang mở ở khung bên cạnh. Bước 3 phụ thuộc API v4 nên có thể phải chờ.\n\nBạn duyệt thì tôi bắt đầu dựng khung.",
+  );
+  ask("Duyệt. Chia cho worker làm song song nhé.");
+  acted("agent", "dispatch", "Giao việc", "Khung trang và thanh bên");
+  acted("agent", "dispatch", "Giao việc", "Khung chat và giọng nói");
+  acted("agent", "dispatch", "Giao việc", "Cây thư mục và khung xem");
+  acted("edit", "edit_file", "Sửa", "src/app/AppShell.tsx");
+  acted("edit", "write_file", "Viết", "src/app/Rail.tsx");
+  answer(
+    "Bước 2 đang chạy với 3 worker. Có một việc cần bạn quyết định: worker cây thư mục muốn cài thêm một gói để kéo đổi độ rộng cột.",
+  );
+}
+
 function seedPlanAndSpec(store: Store): void {
   const record = store.addSession({
     workspace_id: MOCK_WORKSPACE_ID,
@@ -97,6 +162,7 @@ function seedPlanAndSpec(store: Store): void {
 export function seed(store: Store, scenario: ScenarioName): void {
   if (scenario === "empty") return;
   TITLES.forEach((title, index) => seedHistory(store, title, (index + 1) * 3_600_000));
+  seedRedesign(store);
   seedPlanAndSpec(store);
   if (scenario === "many_sessions") {
     for (let index = store.sessions.size; index < 10_000; index++) {
