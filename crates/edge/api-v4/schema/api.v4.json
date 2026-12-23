@@ -2637,7 +2637,8 @@
           "type": "string"
         },
         "watermark": {
-          "$ref": "#/$defs/Watermark"
+          "$ref": "#/$defs/Watermark",
+          "description": "Events after this position follow: `since` when nothing was lost, else the newest."
         }
       },
       "required": [

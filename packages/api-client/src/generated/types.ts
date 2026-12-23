@@ -461,6 +461,9 @@ export interface TopicSubscribed {
    */
   resync_required: boolean;
   topic: string;
+  /**
+   * Events after this position follow: `since` when nothing was lost, else the newest.
+   */
   watermark: Watermark;
 }
 export interface EventUnsubscribeParams {

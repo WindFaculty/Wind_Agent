@@ -28,6 +28,7 @@ pub struct EventSubscribeParams {
 #[dto]
 pub struct TopicSubscribed {
     pub topic: String,
+    /// Events after this position follow: `since` when nothing was lost, else the newest.
     pub watermark: Watermark,
     /// `true` when the missed events are gone: load a new snapshot.
     pub resync_required: bool,
