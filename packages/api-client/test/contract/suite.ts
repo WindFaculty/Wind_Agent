@@ -42,6 +42,8 @@ import { checkpointScenarios } from "./suite/checkpoint";
 import { gitScenarios } from "./suite/git";
 import { modelScenarios } from "./suite/model";
 import { settingScenarios } from "./suite/setting";
+import { codeScenarios } from "./suite/code";
+import { browserScenarios } from "./suite/browser";
 
 /** What the fake model of a real host has to react to. */
 export const PROMPTS = {
@@ -441,6 +443,8 @@ const SCENARIOS: Scenario[] = [
   ...noteScenarios,
   ...checkpointScenarios,
   ...gitScenarios,
+  ...codeScenarios,
+  ...browserScenarios,
   ...modelScenarios,
   ...settingScenarios,
   {

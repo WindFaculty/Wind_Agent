@@ -10,8 +10,10 @@
 
 mod approval;
 mod assistant;
+mod browser;
 mod change;
 mod checkpoints;
+mod code;
 mod company;
 mod convert;
 #[cfg(debug_assertions)]
@@ -63,6 +65,7 @@ pub struct Bridge {
     vm: vm::Vm,
     assistant: assistant::Assistant,
     voice: assistant::Voice,
+    browser: browser::Browser,
     notes: notes::Notes,
     orchestration: orchestration::Orchestration,
     previews: file::Previews,
@@ -151,6 +154,7 @@ impl Host {
             vm,
             assistant,
             voice: assistant::Voice::new(),
+            browser: browser::Browser::default(),
             notes,
             orchestration: orchestration::Orchestration::default(),
             previews: file::Previews::default(),
@@ -173,9 +177,11 @@ impl Host {
         notification::register(&mut router);
         vm::register(&mut router);
         assistant::register(&mut router);
+        browser::register(&mut router);
         company::register(&mut router);
         change::register(&mut router);
         checkpoints::register(&mut router);
+        code::register(&mut router);
         notes::register(&mut router);
         file::register(&mut router);
         git::register(&mut router);
@@ -241,6 +247,7 @@ async fn project(bridge: Arc<Bridge>, mut events: mpsc::UnboundedReceiver<HostEv
                 vm::project(&bridge, &event);
                 assistant::project(&bridge, &event).await;
                 assistant::voice_project(&bridge, &event);
+                browser::project(&bridge, &event);
                 system::project(&bridge, &event);
                 workspace::project(&bridge, &event).await;
                 notes::project(&bridge, &event).await;
