@@ -10,8 +10,9 @@ use sha2::{Digest, Sha256};
 use tokio::sync::mpsc;
 use windagent_agent::code_graph::{
     CodeGraphAnswer, CodeGraphError, CodeGraphReply, CodeGraphRequest, CodeGraphService,
-    CodeGraphToolMode,
+    CodeGraphToolMode, EntryPoint,
 };
+use windagent_codegraph::entry_points::{EntryPoint as GraphEntryPoint, entry_points};
 use windagent_codegraph::extract::language_of;
 use windagent_codegraph::graph::Graph;
 use windagent_codegraph::query::{self, QueryError};
@@ -158,9 +159,13 @@ impl HostCodeGraph {
             }
             CodeGraphRequest::Inspect(p) => query::inspect(graph, snapshot, &p, &observed(graph))
                 .map(|r| CodeGraphReply::Inspect(Box::new(r))),
-            CodeGraphRequest::Neighbors(p) => {
-                query::neighbors(graph, snapshot, &p, &observed(graph))
-                    .map(CodeGraphReply::Neighbors)
+            CodeGraphRequest::Neighbors { params, tests } => {
+                query::neighbors_with(graph, snapshot, &params, &observed(graph), tests).map(
+                    |(result, hidden_tests)| CodeGraphReply::Neighbors {
+                        result,
+                        hidden_tests,
+                    },
+                )
             }
             CodeGraphRequest::Flow(p) => {
                 query::flow(graph, snapshot, &p, &observed(graph)).map(CodeGraphReply::Flow)
@@ -169,6 +174,16 @@ impl HostCodeGraph {
                 self.fill_changed(graph, &mut p).await;
                 query::impact(graph, snapshot, &p).map(CodeGraphReply::Impact)
             }
+            CodeGraphRequest::EntryPoints(target) => entry_points(graph, &target).map(|found| {
+                CodeGraphReply::EntryPoints(
+                    found
+                        .handlers
+                        .into_iter()
+                        .chain(found.others)
+                        .map(agent_entry)
+                        .collect(),
+                )
+            }),
         }
         .map_err(|error| match error {
             QueryError::UnknownTarget {
@@ -259,6 +274,17 @@ impl HostCodeGraph {
                 .unwrap_or_else(PoisonError::into_inner)
                 .extend(unlist);
         }
+    }
+}
+
+fn agent_entry(entry: GraphEntryPoint) -> EntryPoint {
+    EntryPoint {
+        node: entry.node,
+        channels: entry.channels,
+        via: entry.via,
+        status: entry.status,
+        basis: entry.basis,
+        senders: entry.senders,
     }
 }
 

@@ -6,6 +6,7 @@
 //! about 0.3 s, so a change re-extracts the changed files and resolves the
 //! whole graph again instead of patching edges in place.
 
+pub mod entry_points;
 pub mod extract;
 pub mod facts;
 pub mod graph;

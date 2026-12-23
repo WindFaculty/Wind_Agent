@@ -7,7 +7,8 @@ use futures_util::future::BoxFuture;
 use windagent_protocol::v3::{
     CodegraphFlowParams, CodegraphFlowResult, CodegraphImpactParams, CodegraphImpactResult,
     CodegraphInspectParams, CodegraphInspectResult, CodegraphNeighborsParams,
-    CodegraphNeighborsResult, CodegraphSearchParams, CodegraphSearchResult,
+    CodegraphNeighborsResult, CodegraphSearchParams, CodegraphSearchResult, GraphEdgeBasis,
+    GraphEdgeStatus, GraphNodeRef,
 };
 use windagent_workspace::registry::Workspace;
 
@@ -45,18 +46,45 @@ impl CodeGraphToolMode {
 pub enum CodeGraphRequest {
     Search(CodegraphSearchParams),
     Inspect(CodegraphInspectParams),
-    Neighbors(CodegraphNeighborsParams),
+    Neighbors {
+        params: CodegraphNeighborsParams,
+        /// Also edges to and from tests.
+        tests: bool,
+    },
     Flow(CodegraphFlowParams),
     Impact(CodegraphImpactParams),
+    /// The RPC handlers and other starting points that lead to this id.
+    EntryPoints(String),
+}
+
+/// One function from which calls lead to the target.
+#[derive(Debug, Clone, PartialEq)]
+pub struct EntryPoint {
+    pub node: GraphNodeRef,
+    /// RPC channels it handles; empty when it is no RPC handler but nothing in
+    /// the graph calls it.
+    pub channels: Vec<String>,
+    /// From the function `node` calls down to the target.
+    pub via: Vec<GraphNodeRef>,
+    /// Of the weakest edge on the way.
+    pub status: GraphEdgeStatus,
+    pub basis: GraphEdgeBasis,
+    /// Functions that send one of `channels`.
+    pub senders: Vec<GraphNodeRef>,
 }
 
 /// The result matching the request variant.
 pub enum CodeGraphReply {
     Search(CodegraphSearchResult),
     Inspect(Box<CodegraphInspectResult>),
-    Neighbors(CodegraphNeighborsResult),
+    Neighbors {
+        result: CodegraphNeighborsResult,
+        /// Edges left out because they touch a test.
+        hidden_tests: u64,
+    },
     Flow(CodegraphFlowResult),
     Impact(CodegraphImpactResult),
+    EntryPoints(Vec<EntryPoint>),
 }
 
 pub struct CodeGraphAnswer {

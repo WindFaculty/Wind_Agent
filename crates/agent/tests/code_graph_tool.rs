@@ -13,7 +13,7 @@ use tokio_util::sync::CancellationToken;
 use windagent_agent::Session;
 use windagent_agent::code_graph::{
     CodeGraphAnswer, CodeGraphError, CodeGraphReply, CodeGraphRequest, CodeGraphService,
-    CodeGraphToolMode,
+    CodeGraphToolMode, EntryPoint,
 };
 use windagent_agent::tools::{ToolContext, ToolOutcome, ToolProfile};
 use windagent_gateway::{
@@ -62,6 +62,13 @@ fn symbol(file: &str, name: &str, start: u64, end: u64) -> GraphSymbol {
     }
 }
 
+fn neighbors_reply(result: CodegraphNeighborsResult) -> CodeGraphReply {
+    CodeGraphReply::Neighbors {
+        result,
+        hidden_tests: 0,
+    }
+}
+
 #[derive(Default)]
 struct Fake {
     /// Symbol names per search; `.env` entries must never reach the model.
@@ -75,6 +82,8 @@ struct Fake {
     flow_ambiguous: bool,
     flow_limits: Mutex<Vec<Option<u64>>>,
     neighbor_test: bool,
+    hidden_tests: u64,
+    entries: Vec<EntryPoint>,
     inspect_test_symbol: bool,
 }
 
@@ -174,7 +183,8 @@ impl CodeGraphService for Fake {
                         outgoing_total: n(1),
                     }))
                 }
-                CodeGraphRequest::Neighbors(p) => {
+                CodeGraphRequest::Neighbors { params: p, tests } => {
+                    let hidden_tests = if tests { 0 } else { self.hidden_tests };
                     let offset = p.offset.map_or(0, |o| o.get());
                     self.seen
                         .lock()
@@ -182,7 +192,7 @@ impl CodeGraphService for Fake {
                         .push(format!("neighbors {} offset {offset}", p.target));
                     if p.target.contains("hidden") {
                         return Ok(CodeGraphAnswer {
-                            reply: CodeGraphReply::Neighbors(CodegraphNeighborsResult {
+                            reply: neighbors_reply(CodegraphNeighborsResult {
                                 snapshot: n(1),
                                 edges: vec![
                                     edge(a(), secret(), 5, GraphEdgeStatus::Resolved),
@@ -208,12 +218,15 @@ impl CodeGraphService for Fake {
                             GraphEdgeStatus::Resolved,
                         ));
                     }
-                    CodeGraphReply::Neighbors(CodegraphNeighborsResult {
-                        snapshot: n(1),
-                        edges,
-                        total: n(9),
-                        next_offset: Some(n(3)),
-                    })
+                    CodeGraphReply::Neighbors {
+                        result: CodegraphNeighborsResult {
+                            snapshot: n(1),
+                            edges,
+                            total: n(9),
+                            next_offset: Some(n(3)),
+                        },
+                        hidden_tests,
+                    }
                 }
                 CodeGraphRequest::Flow(p) => {
                     let goal = p.goal.as_deref();
@@ -262,6 +275,13 @@ impl CodeGraphService for Fake {
                         },
                         truncated: true,
                     })
+                }
+                CodeGraphRequest::EntryPoints(target) => {
+                    self.seen
+                        .lock()
+                        .unwrap()
+                        .push(format!("entry_points {target}"));
+                    CodeGraphReply::EntryPoints(self.entries.clone())
                 }
                 CodeGraphRequest::Impact(p) => {
                     self.seen
@@ -587,6 +607,91 @@ async fn neighbors_and_inspect_mark_test_lines() {
             .any(|line| line.contains("tests/t.rs") && line.ends_with(" test")),
         "{inspect}"
     );
+}
+
+#[tokio::test]
+async fn neighbors_says_how_many_test_edges_it_left_out() {
+    let fake = Arc::new(Fake {
+        hidden_tests: 4,
+        ..Fake::default()
+    });
+    let (_fixture, session) = setup(fake, CodeGraphToolMode::Tool).await;
+    let ask = |extra: Value| {
+        let mut args = json!({"action": "neighbors", "id": "src/a.rs#alpha"});
+        args.as_object_mut()
+            .unwrap()
+            .extend(extra.as_object().unwrap().clone());
+        args
+    };
+    let plain = text(&session, ask(json!({}))).await;
+    assert!(
+        plain.contains("4 test edges left out; tests=true"),
+        "{plain}"
+    );
+    let with_tests = text(&session, ask(json!({"tests": true}))).await;
+    assert!(!with_tests.contains("left out"), "{with_tests}");
+}
+
+#[tokio::test]
+async fn entry_points_name_the_method_the_way_and_the_senders() {
+    let point = |name: &str, file: &str, channels: &[&str], basis| EntryPoint {
+        node: node(file, name, 4),
+        channels: channels.iter().map(ToString::to_string).collect(),
+        via: vec![node("src/b.rs", "beta", 1), node("src/a.rs", "alpha", 3)],
+        status: GraphEdgeStatus::Resolved,
+        basis,
+        senders: (0..channels.len() * 5)
+            .map(|i| node("ui/x.ts", &format!("send{i}"), 1))
+            .collect(),
+    };
+    let mut entries = vec![
+        point(
+            "start",
+            "src/rpc.rs",
+            &["x/start"],
+            GraphEdgeBasis::Semantic,
+        ),
+        point(
+            "SECRET_NAME",
+            ".env",
+            &["x/secret"],
+            GraphEdgeBasis::Semantic,
+        ),
+    ];
+    entries.extend((0..20).map(|i| {
+        point(
+            &format!("task{i}"),
+            "src/t.rs",
+            &[],
+            GraphEdgeBasis::SameFile,
+        )
+    }));
+    let fake = Arc::new(Fake {
+        entries,
+        ..Fake::default()
+    });
+    let (_fixture, session) = setup(fake.clone(), CodeGraphToolMode::Tool).await;
+    let out = text(
+        &session,
+        json!({"action": "entry_points", "id": "src/a.rs#alpha"}),
+    )
+    .await;
+    assert_eq!(*fake.seen.lock().unwrap(), ["entry_points src/a.rs#alpha"]);
+    assert!(
+        out.contains("1 RPC handlers lead here; 20 other starting points"),
+        "{out}"
+    );
+    assert!(
+        out.contains(
+            "src/rpc.rs:4  start  handles x/start  via beta -> alpha  [proven]  sent by send0 @ ui/x.ts, send1 @ ui/x.ts, send2 @ ui/x.ts and 2 more"
+        ),
+        "{out}"
+    );
+    assert!(out.contains("no need to confirm"), "{out}");
+    assert_eq!(out.matches("[syntax]").count(), 8, "{out}");
+    assert!(!out.contains("SECRET_NAME"), "{out}");
+    let missing = call(&session, json!({"action": "entry_points"})).await;
+    assert!(missing.is_error, "{}", missing.text);
 }
 
 #[tokio::test]

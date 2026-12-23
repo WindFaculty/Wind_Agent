@@ -16,18 +16,25 @@ use windagent_protocol::v3::{
 };
 
 use super::{DefaultPolicy, Tool, ToolContext, ToolManifest, ToolOutcome, params_schema};
-use crate::code_graph::{CodeGraphError, CodeGraphReply, CodeGraphRequest, CodeGraphService};
+use crate::code_graph::{
+    CodeGraphError, CodeGraphReply, CodeGraphRequest, CodeGraphService, EntryPoint,
+};
 
 const MAX_BYTES: usize = 6 * 1024;
 const DEFAULT_LIMIT: usize = 20;
-/// Flow rows shown by default; the graph returns the shallowest steps first.
-const DEFAULT_FLOW_LIMIT: usize = 40;
+/// Rows of flow, neighbors and entry_points shown by default. A second page
+/// costs a whole model call; flow returns the shallowest steps first.
+const DEFAULT_GRAPH_LIMIT: usize = 40;
 /// The service's flow depth when none is given.
 const DEFAULT_FLOW_DEPTH: u64 = 5;
 const MAX_FLOW_DEPTH: u32 = 8;
 const MAX_DEPTH: u32 = 3;
 const MAX_LIMIT: usize = 50;
 const INSPECT_EDGES: usize = 8;
+/// Starting points without an RPC method shown at most.
+const OTHER_STARTS: usize = 8;
+/// Senders of an RPC method named per handler.
+const SENDERS: usize = 3;
 const FRESH_WAIT: Duration = Duration::from_secs(2);
 const DECIDE_WAIT: Duration = Duration::from_secs(2);
 const DECIDE_ABOVE: usize = 5;
@@ -46,6 +53,7 @@ enum Action {
     Neighbors,
     Flow,
     Impact,
+    EntryPoints,
 }
 
 #[derive(Clone, Copy, Deserialize, JsonSchema)]
@@ -71,13 +79,15 @@ struct Params {
     direction: Option<Direction>,
     /// 1 to 3; flow 1 to 8, default 5.
     depth: Option<u32>,
+    /// neighbors: also list edges from and to tests, default false.
+    tests: Option<bool>,
     /// At most 50.
     limit: Option<u32>,
     /// From the previous answer; not supported for flow.
     cursor: Option<u32>,
 }
 
-const DESCRIPTION: &str = "Query the workspace code graph. Use it instead of grep to see who calls a function, what it calls, what a change would affect, or which handler a UI action reaches (flow). Do not use it to find text strings or read function bodies. search takes query; the other actions take id. Edges marked maybe are unverified guesses.";
+const DESCRIPTION: &str = "Query the workspace code graph instead of grep: who calls a function and what it calls (neighbors), every RPC handler that leads to a function through any number of calls (entry_points), where a UI action goes (flow), what a change affects (impact). It has no text strings or function bodies. search takes query; the other actions take id. Proven edges come from the type checker: do not grep or read code to confirm them. Edges marked maybe are unverified guesses.";
 
 pub struct CodeGraph {
     decide: bool,
@@ -289,6 +299,8 @@ fn render(answer: Answer, limit: usize, up_to_date: bool, semantic_stale: bool) 
     let flow = answer.unit == "steps";
     let legend = if flow {
         "; steps marked maybe are guesses"
+    } else if !semantic_stale && body.contains("[proven]") {
+        "; proven = checked by the type checker, no need to confirm"
     } else {
         ""
     };
@@ -459,6 +471,78 @@ fn symbol_line(path: &str, symbol: &GraphSymbol, file_test: bool) -> String {
     )
 }
 
+/// RPC handlers first, then a few of the other starting points.
+fn entry_answer(ctx: &ToolContext, entries: &[EntryPoint], start: usize) -> Answer {
+    let shown: Vec<&EntryPoint> = entries
+        .iter()
+        .filter(|entry| {
+            visible(ctx, &entry.node.file) && entry.via.iter().all(|n| visible(ctx, &n.file))
+        })
+        .collect();
+    let handlers = shown.iter().filter(|e| !e.channels.is_empty()).count();
+    let others = shown.len() - handlers;
+    let mut head = vec![format!("{handlers} RPC handlers lead here")];
+    if others > 0 {
+        head[0].push_str(&format!(
+            "; {others} other starting points (startup, tasks, UI, unused code)"
+        ));
+    }
+    let rows: Vec<Row> = shown
+        .iter()
+        .filter(|entry| !entry.channels.is_empty())
+        .chain(
+            shown
+                .iter()
+                .filter(|entry| entry.channels.is_empty())
+                .take(OTHER_STARTS),
+        )
+        .map(|entry| Row::one(entry_line(ctx, entry)))
+        .collect();
+    Answer {
+        head,
+        total: rows.len(),
+        rows: rows.into_iter().skip(start).collect(),
+        start,
+        hidden: 0,
+        unit: "entry points",
+        truncated: false,
+    }
+}
+
+fn entry_line(ctx: &ToolContext, entry: &EntryPoint) -> String {
+    let mut line = format!(
+        "{}:{}  {}",
+        entry.node.file,
+        entry.node.line.get(),
+        label(&entry.node)
+    );
+    if !entry.channels.is_empty() {
+        line.push_str(&format!("  handles {}", entry.channels.join(", ")));
+    }
+    if !entry.via.is_empty() {
+        let via: Vec<_> = entry.via.iter().map(label).collect();
+        line.push_str(&format!("  via {}", via.join(" -> ")));
+    }
+    line.push_str(&format!("  [{}]", tag(entry.status, entry.basis)));
+    let senders: Vec<_> = entry
+        .senders
+        .iter()
+        .filter(|node| visible(ctx, &node.file))
+        .collect();
+    if !senders.is_empty() {
+        let named: Vec<_> = senders
+            .iter()
+            .take(SENDERS)
+            .map(|node| format!("{} @ {}", label(node), node.file))
+            .collect();
+        line.push_str(&format!("  sent by {}", named.join(", ")));
+        if senders.len() > SENDERS {
+            line.push_str(&format!(" and {} more", senders.len() - SENDERS));
+        }
+    }
+    line
+}
+
 /// Asks the decision model which hits fit `intent`; any failure keeps the order.
 async fn rank(ctx: &ToolContext, intent: &str, lines: &mut Vec<String>) {
     let criteria = lines
@@ -561,10 +645,9 @@ async fn run(ctx: &ToolContext, mut args: Value, decide: bool) -> Result<String,
     if !pre_fresh {
         ctx.session.add_code_graph_edits(edited.clone());
     }
-    let default_limit = if matches!(p.action, Action::Flow) {
-        DEFAULT_FLOW_LIMIT
-    } else {
-        DEFAULT_LIMIT
+    let default_limit = match p.action {
+        Action::Flow | Action::Neighbors | Action::EntryPoints => DEFAULT_GRAPH_LIMIT,
+        Action::Search | Action::Inspect | Action::Impact => DEFAULT_LIMIT,
     };
     let mut limit = p
         .limit
@@ -612,19 +695,23 @@ async fn run(ctx: &ToolContext, mut args: Value, decide: bool) -> Result<String,
             workspace_id: workspace_id.clone(),
             target,
         }),
-        Action::Neighbors => CodeGraphRequest::Neighbors(CodegraphNeighborsParams {
-            workspace_id: workspace_id.clone(),
-            target,
-            direction: match p.direction {
-                Some(Direction::In) => GraphDirection::In,
-                Some(Direction::Out) => GraphDirection::Out,
-                Some(Direction::Both) | None => GraphDirection::Both,
+        Action::Neighbors => CodeGraphRequest::Neighbors {
+            params: CodegraphNeighborsParams {
+                workspace_id: workspace_id.clone(),
+                target,
+                direction: match p.direction {
+                    Some(Direction::In) => GraphDirection::In,
+                    Some(Direction::Out) => GraphDirection::Out,
+                    Some(Direction::Both) | None => GraphDirection::Both,
+                },
+                kinds: Vec::new(),
+                depth,
+                limit: Some(SafeU64::saturating(limit as u64)),
+                offset: Some(SafeU64::saturating(start as u64)),
             },
-            kinds: Vec::new(),
-            depth,
-            limit: Some(SafeU64::saturating(limit as u64)),
-            offset: Some(SafeU64::saturating(start as u64)),
-        }),
+            tests: p.tests.unwrap_or(false),
+        },
+        Action::EntryPoints => CodeGraphRequest::EntryPoints(target),
         Action::Flow => CodeGraphRequest::Flow(CodegraphFlowParams {
             workspace_id: workspace_id.clone(),
             entry: target,
@@ -770,10 +857,16 @@ async fn run(ctx: &ToolContext, mut args: Value, decide: bool) -> Result<String,
                 truncated: false,
             }
         }
-        CodeGraphReply::Neighbors(result) => {
+        CodeGraphReply::Neighbors {
+            result,
+            hidden_tests,
+        } => {
             let rows = edge_rows(ctx, &result.edges, &|node| is_test_path(&node.file));
             Answer {
-                head: Vec::new(),
+                head: (hidden_tests > 0)
+                    .then(|| format!("{hidden_tests} test edges left out; tests=true lists them"))
+                    .into_iter()
+                    .collect(),
                 hidden: if rows.is_empty() {
                     result.edges.len()
                 } else {
@@ -831,6 +924,7 @@ async fn run(ctx: &ToolContext, mut args: Value, decide: bool) -> Result<String,
                 truncated: result.truncated,
             }
         }
+        CodeGraphReply::EntryPoints(entries) => entry_answer(ctx, &entries, start),
         CodeGraphReply::Impact(result) => {
             let head = result
                 .changed

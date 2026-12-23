@@ -313,6 +313,11 @@ fn is_test_path(path: &str, language: GraphLanguage) -> bool {
     if name.contains(".test.") || name.contains(".spec.") {
         return true;
     }
+    // The usual body of `#[cfg(test)] mod tests;`, whose attribute sits in the
+    // parent file.
+    if language == GraphLanguage::Rust && name == "tests.rs" {
+        return true;
+    }
     language == GraphLanguage::Python
         && (name.starts_with("test_") || name.ends_with("_test.py") || name.ends_with("_test.pyi"))
 }

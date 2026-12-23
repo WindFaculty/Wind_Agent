@@ -52,7 +52,7 @@ fn file_ref(graph: &Graph, file: u32) -> GraphNodeRef {
     }
 }
 
-fn node_ref(graph: &Graph, node: Node) -> GraphNodeRef {
+pub(crate) fn node_ref(graph: &Graph, node: Node) -> GraphNodeRef {
     let facts = &graph.files[node.file as usize];
     match node.symbol.and_then(|si| facts.symbols.get(si as usize)) {
         Some(sym) => GraphNodeRef {
@@ -134,13 +134,13 @@ fn proto_edge(graph: &Graph, edge: &Edge, observed: &Observed) -> GraphEdge {
 
 /// A resolved query target: a whole file or one symbol.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Target {
+pub(crate) enum Target {
     File(u32),
     Symbol(Node),
 }
 
 impl Target {
-    fn nodes(&self, graph: &Graph) -> Vec<Node> {
+    pub(crate) fn nodes(&self, graph: &Graph) -> Vec<Node> {
         match self {
             Target::File(fi) => {
                 let facts = &graph.files[*fi as usize];
@@ -169,7 +169,7 @@ impl Target {
     }
 }
 
-fn resolve_target(graph: &Graph, target: &str) -> Result<Target, QueryError> {
+pub(crate) fn resolve_target(graph: &Graph, target: &str) -> Result<Target, QueryError> {
     let trimmed = target.trim();
     if trimmed.is_empty() {
         return Err(QueryError::UnknownTarget {
@@ -849,6 +849,18 @@ pub fn neighbors(
     params: &CodegraphNeighborsParams,
     observed: &Observed,
 ) -> Result<CodegraphNeighborsResult, QueryError> {
+    neighbors_with(graph, snapshot, params, observed, true).map(|(result, _)| result)
+}
+
+/// [`neighbors`] that can leave out edges to and from tests; also returns how
+/// many it left out. A test that is itself the target keeps all its edges.
+pub fn neighbors_with(
+    graph: &Graph,
+    snapshot: SafeU64,
+    params: &CodegraphNeighborsParams,
+    observed: &Observed,
+    tests: bool,
+) -> Result<(CodegraphNeighborsResult, u64), QueryError> {
     let depth = params.depth.map(|v| v.get()).unwrap_or(1);
     if !(1..=4).contains(&depth) {
         return Err(QueryError::InvalidParams(
@@ -876,6 +888,7 @@ pub fn neighbors(
     }
     let mut collected: Vec<u32> = Vec::new();
     let mut seen: HashSet<u32> = HashSet::new();
+    let mut hidden: HashSet<u32> = HashSet::new();
     while let Some(node) = queue.pop_front() {
         let d = distance[&node];
         if d >= depth as u32 {
@@ -897,10 +910,14 @@ pub fn neighbors(
                 if !kind_allowed(edge.kind) {
                     continue;
                 }
+                let next = if forward { edge.to } else { edge.from };
+                if !tests && node_is_test(graph, next) && !node_is_test(graph, node) {
+                    hidden.insert(ei);
+                    continue;
+                }
                 if seen.insert(ei) {
                     collected.push(ei);
                 }
-                let next = if forward { edge.to } else { edge.from };
                 if let std::collections::hash_map::Entry::Vacant(e) = distance.entry(next) {
                     e.insert(d + 1);
                     queue.push_back(next);
@@ -921,12 +938,15 @@ pub fn neighbors(
     } else {
         None
     };
-    Ok(CodegraphNeighborsResult {
-        snapshot,
-        edges,
-        total: s64(total as u64),
-        next_offset,
-    })
+    Ok((
+        CodegraphNeighborsResult {
+            snapshot,
+            edges,
+            total: s64(total as u64),
+            next_offset,
+        },
+        hidden.len() as u64,
+    ))
 }
 
 struct FlowContext<'a> {
@@ -1745,7 +1765,7 @@ fn cut_impact(items: Vec<GraphImpactItem>, limit: usize) -> Vec<GraphImpactItem>
         .collect()
 }
 
-fn node_is_test(graph: &Graph, node: Node) -> bool {
+pub(crate) fn node_is_test(graph: &Graph, node: Node) -> bool {
     let facts = &graph.files[node.file as usize];
     if graph.boundaries[node.file as usize] == GraphBoundary::Test {
         return true;
@@ -1762,12 +1782,12 @@ fn symbol_at(graph: &Graph, node: Node) -> Option<&crate::facts::SymbolFacts> {
 
 /// A trait method declaration without a body: its signature still ends with
 /// the `;` of the declaration.
-fn is_bodyless_trait_method(graph: &Graph, node: Node) -> bool {
+pub(crate) fn is_bodyless_trait_method(graph: &Graph, node: Node) -> bool {
     graph.implementations.contains_key(&node)
         && symbol_at(graph, node).is_some_and(|sym| sym.signature.trim_end().ends_with(';'))
 }
 
-fn single_non_test_impl(graph: &Graph, trait_node: Node) -> Option<Node> {
+pub(crate) fn single_non_test_impl(graph: &Graph, trait_node: Node) -> Option<Node> {
     let impls = graph.implementations.get(&trait_node)?;
     let mut non_test = impls.iter().copied().filter(|&n| !node_is_test(graph, n));
     let first = non_test.next()?;

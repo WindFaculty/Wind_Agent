@@ -486,3 +486,58 @@ fn queries_on_real_repo() {
         flow_entries.len()
     );
 }
+
+/// Prints the RPC handlers that lead to each function in `CODEGRAPH_TARGETS`
+/// (comma separated), so the answer can be compared with the source.
+#[test]
+#[ignore = "prints entry points on a real repository; set CODEGRAPH_REPO"]
+fn entry_points_on_real_repo() {
+    use windagent_codegraph::entry_points::{EntryPoint, entry_points};
+
+    let (Ok(root), Ok(targets)) = (
+        std::env::var("CODEGRAPH_REPO"),
+        std::env::var("CODEGRAPH_TARGETS"),
+    ) else {
+        eprintln!("CODEGRAPH_REPO or CODEGRAPH_TARGETS not set; skipping");
+        return;
+    };
+    let files = load(Path::new(&root));
+    let hashes: std::collections::HashMap<String, String> = files
+        .iter()
+        .map(|f| (f.path.clone(), f.content_hash.clone()))
+        .collect();
+    let semantic = std::env::var("CODEGRAPH_SCIP").ok().map(|path| {
+        let bytes = std::fs::read(path).expect("scip file");
+        decode_scip(&bytes, |path| hashes.get(path).cloned()).expect("decode scip")
+    });
+    let graph = resolve::build(files, semantic.as_ref());
+    let print = |point: &EntryPoint| {
+        let via: Vec<&str> = point.via.iter().map(|node| node.name.as_str()).collect();
+        println!(
+            "  {} {:?} [{:?}/{:?}] via {} senders={}",
+            point.node.symbol_id.as_deref().unwrap_or(&point.node.file),
+            point.channels,
+            point.status,
+            point.basis,
+            via.join(" -> "),
+            point.senders.len()
+        );
+    };
+    for target in targets.split(',') {
+        let start = Instant::now();
+        match entry_points(&graph, target) {
+            Ok(found) => {
+                println!(
+                    "{target}: {} handlers, {} others, {:.1}ms",
+                    found.handlers.len(),
+                    found.others.len(),
+                    start.elapsed().as_secs_f64() * 1000.0
+                );
+                found.handlers.iter().for_each(print);
+                println!("  -- others");
+                found.others.iter().take(12).for_each(print);
+            }
+            Err(error) => println!("{target}: {error:?}"),
+        }
+    }
+}
