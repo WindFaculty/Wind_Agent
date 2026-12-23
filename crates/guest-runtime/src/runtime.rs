@@ -20,6 +20,7 @@ use windagent_agent::{
 };
 use windagent_gateway::{
     CatalogModel, CredentialSource, Gateway, MemoryCredentials, NoopUsageSink, Provider,
+    ReasoningReplay,
 };
 use windagent_policy::Rules;
 use windagent_protocol::redaction::register_secret;
@@ -705,6 +706,8 @@ fn build_guest_provider(config: &GuestGatewayConfig) -> Result<Provider, RpcErro
         base_url,
         auth,
         include_usage: true,
+        // The host gateway accepts it and decides again for the real upstream.
+        reasoning_replay: Some(ReasoningReplay::ReasoningContent),
     })
 }
 

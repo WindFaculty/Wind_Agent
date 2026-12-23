@@ -46,7 +46,7 @@ pub use loopback::{
     LoopbackGateway, LoopbackLease, LoopbackRun, MAX_REQUEST_BODY_BYTES, TOKEN_BYTES,
 };
 pub use ollama::{OllamaModelInfo, OllamaPullProgress};
-pub use providers::{DEFAULT_IDLE_TIMEOUT, Provider};
+pub use providers::{DEFAULT_IDLE_TIMEOUT, Provider, ReasoningReplay};
 pub use ratelimit::{
     QuotaDimension, QuotaViolation, RateLimitNotice, RateLimitTracker, next_pacific_midnight_ms,
     pacific_day_key, pacific_day_start_ms, parse_google_retry_delay, parse_rate_limit_response,

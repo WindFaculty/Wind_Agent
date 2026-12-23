@@ -352,6 +352,7 @@ fn custom_provider(base_url: &str) -> Provider {
         base_url: base_url.to_string(),
         auth: AuthKind::Bearer,
         include_usage: true,
+        reasoning_replay: None,
     }
 }
 

@@ -33,6 +33,8 @@ fn write_catalog(profile: &ProfileFixture, base_url: &str) {
         "providers": [{
             "id": PROVIDER, "name": PROVIDER, "protocol": "openai_chat",
             "base_url": base_url, "auth": "none", "include_usage": true,
+            // What the product does for OpenRouter, which the loopback proxy stands in for.
+            "reasoning_replay": "reasoning",
         }],
         "models": [{
             "provider_id": PROVIDER, "model_id": MODEL, "display_name": MODEL,

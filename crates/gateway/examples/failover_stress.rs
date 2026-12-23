@@ -432,6 +432,7 @@ fn register_catalog(gateway: &Gateway, providers: &ProvidersInput) -> Result<(),
             base_url: input.base_url.clone(),
             auth: input.auth,
             include_usage: true,
+            reasoning_replay: None,
         };
         gateway
             .upsert_provider(provider)

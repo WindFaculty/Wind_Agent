@@ -590,6 +590,7 @@ mod tests {
                     base_url: "http://127.0.0.1:0".into(),
                     auth: windagent_protocol::v3::AuthKind::None,
                     include_usage: false,
+                    reasoning_replay: None,
                 },
                 windagent_gateway::CatalogModel {
                     provider_id: windagent_protocol::v3::ProviderId::from("mock-api"),
