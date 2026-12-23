@@ -909,6 +909,35 @@ fn render(plan: &Plan, tally: &Tally, tried: (usize, u64), note: Option<String>)
     (head_tail(&out, REPORT_LIMIT), !failed)
 }
 
+/// Trả khi mọi lời giải chỉ là bản chép của `--brute`.
+const COPIED_BRUTE: &str = "WARNING: the --brute file is the same code as the solution (ignoring whitespace), so comparing them proves nothing. Nothing was run and this call does not count. Write the brute force with a different, simpler method, or drop --brute and give --examples with expected outputs.";
+
+/// Ứng viên có nội dung trùng `--brute` (bỏ mọi khoảng trắng). Rỗng khi bản
+/// vét cạn không làm chuẩn: có checker, hoặc mọi đầu vào đã có đáp án.
+fn copies_of_brute<'a>(ctx: &ToolContext, params: &Params, plan: &'a Plan) -> Vec<&'a str> {
+    let used = plan.generator.is_some() || params.examples.iter().any(|e| e.expected.is_none());
+    let Some(brute) = plan
+        .brute
+        .as_ref()
+        .filter(|_| used && plan.checker.is_none())
+    else {
+        return Vec::new();
+    };
+    let code = |program: &Program| {
+        let mut bytes = std::fs::read(ctx.workspace.display_root().join(&program.name)).ok()?;
+        bytes.retain(|byte| !byte.is_ascii_whitespace());
+        Some(bytes)
+    };
+    let Some(reference) = code(brute) else {
+        return Vec::new();
+    };
+    plan.candidates
+        .iter()
+        .filter(|candidate| code(candidate).as_ref() == Some(&reference))
+        .map(|candidate| candidate.name.as_str())
+        .collect()
+}
+
 /// Đoạn thêm vào mô tả `run_command` của worker viết mã.
 const DESCRIPTION: &str = " To test code that reads stdin and writes stdout (do this before reporting an algorithm done, instead of writing your own compare script), make the whole command one solution_check call; the host runs it, not a shell. Copy and adapt: `solution_check --brute .windagent/tmp/brute.py --gen .windagent/tmp/gen.py solution.py`. --gen reads a seed from stdin and prints one input; --brute is an obviously correct solution. Files other than .py also need --run \"cmd {file}\". Also --examples ex.json (list of {\"input\",\"expected\"}), --checker f, --compare lines|tokens|float, --seeds N, --time-limit S. It returns the smallest failing input, the slowest run and runtime errors; agreement alone is not proof. At most 4 checks per task; no pipes, redirects or cd around it.";
 
@@ -1039,9 +1068,20 @@ impl Tool for RunCommandWithCheck {
                 Ok(prepared) => prepared,
                 Err(message) => return ToolOutcome::error(message),
             };
+            let copies = copies_of_brute(ctx, &params, &plan);
+            // Không mở đầu bằng `[check ` nên không tính là một lần kiểm.
+            if copies.len() == plan.candidates.len() {
+                return ToolOutcome::error(COPIED_BRUTE);
+            }
             match check(ctx, &params, &plan).await {
                 Ok((body, ok)) => {
                     let mut text = format!("[check {}/{MAX_CHECKS}]\n{body}", done + 1);
+                    if !copies.is_empty() {
+                        text.push_str(&format!(
+                            "\nWARNING: {} is the same code as --brute, so its result proves nothing.",
+                            copies.join(", ")
+                        ));
+                    }
                     if done + 1 == MAX_CHECKS {
                         text.push_str("\nThat was the last check: answer with the best version that passed, not necessarily the latest edit.");
                     }

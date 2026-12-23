@@ -21,13 +21,13 @@ If you didn't watch it fail, you don't know it tests the right thing.
 - Mirror sibling call forms exactly in a compile/run probe - adapting the probe to your invented signature proves nothing.
 - For new public API, probe every binding mode the spec implies: immutable and mutable receivers, shared-reference arguments, captures in closures/callbacks.
 - Tests written after implementation answer "what does this do"; probes written first answer "what should this do". If you slipped and coded first, delete the production change you cannot justify, or at minimum write the probe from the spec sentence alone and watch it fail against the pre-change tree (git stash).
-- Keep scratch probes outside the change and delete them before finishing. Add permanent tests when the repository conventions or the task call for them. In Autonomous mode, record each exact probe command in its `spec_write` row.
+- Keep scratch probes outside the change: leave those under `/tmp` or `.windagent/tmp/`, delete only ones written elsewhere in the workspace. Add permanent tests when the repository conventions or the task call for them. In Autonomous mode, record each exact probe command in its `spec_write` row.
 
 ## Before the first edit
 
 - Write the smallest probe that fails through the real consumer surface, with expected values taken from the spec, not from your planned code.
 - Run it with `run_probe` and `expect: "red"` first. It must be RED on the pristine tree for the expected reason (the assertion), not an import error or typo. Red on pristine but already green on the current tree means the fix (or an equivalent) is already present - stop and check.
-- Keep the scratch file under `/tmp` in a VM session or inside the workspace on the host. Remove it before finishing.
+- Keep the scratch file under `/tmp` in a VM session or inside the workspace on the host. Leave it if it is under `/tmp` or `.windagent/tmp/`; remove it if it is elsewhere in the workspace.
 
 ## After the fix
 

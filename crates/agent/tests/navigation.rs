@@ -299,6 +299,36 @@ async fn list_dir_shows_line_counts() {
 }
 
 #[tokio::test]
+async fn list_dir_shows_self_ignored_scratch_files_only_when_asked_for_them() {
+    let fixture = fixture(&[
+        (".gitignore", "target/\n"),
+        ("target/out.txt", "x\n"),
+        (".windagent/tmp/.gitignore", "*\n"),
+        (".windagent/tmp/gen.py", "pass\n"),
+        (".windagent/tmp/sub/brute.py", "pass\n"),
+        ("a.txt", "one\n"),
+    ]);
+    let (session, _) = new_session(&fixture, "mock-1").await;
+
+    let scratch = run_tool(
+        &fixture,
+        &session,
+        "list_dir",
+        json!({"path": ".windagent/tmp", "depth": 2}),
+    )
+    .await;
+    assert!(!scratch.is_error, "{}", scratch.text);
+    for expected in [".windagent/tmp/gen.py", ".windagent/tmp/sub/brute.py"] {
+        assert!(scratch.text.contains(expected), "{}", scratch.text);
+    }
+
+    let root = run_tool(&fixture, &session, "list_dir", json!({"depth": 3})).await;
+    assert!(root.text.contains("a.txt"), "{}", root.text);
+    assert!(!root.text.contains("out.txt"), "{}", root.text);
+    assert!(!root.text.contains("gen.py"), "{}", root.text);
+}
+
+#[tokio::test]
 async fn search_symbol_finds_all_definition_sites() {
     let fixture = fixture(&[
         (

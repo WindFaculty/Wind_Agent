@@ -73,7 +73,45 @@ pub fn bundled_skill_markdown(name: &str) -> Option<&'static str> {
 
 #[cfg(test)]
 mod tests {
-    use super::bundled_skill_markdown;
+    use super::{BUNDLED_SKILLS, bundled_skill_markdown};
+
+    /// FW10: preamble worker dặn để nguyên `.windagent/tmp/`; skill không
+    /// được dặn ngược lại, nếu không mỗi lần xoá lại dừng chờ duyệt.
+    #[test]
+    fn no_skill_asks_to_delete_the_scratch_directory() {
+        for (name, raw) in BUNDLED_SKILLS {
+            let text = raw.split_whitespace().collect::<Vec<_>>().join(" ");
+            for wrong in [
+                "delete them before finishing",
+                "Remove it before finishing",
+                "Delete scratch and probe files",
+            ] {
+                assert!(!text.contains(wrong), "{name}: {wrong}");
+            }
+        }
+        for name in ["solution-checking", "verification-before-completion"] {
+            let raw = bundled_skill_markdown(name).expect("bundled");
+            let text = raw.split_whitespace().collect::<Vec<_>>().join(" ");
+            assert!(text.contains(".windagent/tmp/"), "{name}");
+            assert!(text.contains("does not make it stale"), "{name}");
+        }
+    }
+
+    #[test]
+    fn solution_checking_asks_for_examples_an_independent_brute_and_a_fast_enough_algorithm() {
+        let raw = bundled_skill_markdown("solution-checking").expect("bundled");
+        let text = raw.split_whitespace().collect::<Vec<_>>().join(" ");
+        for needle in [
+            "from the first check: they run before the random inputs",
+            "`brute` must solve the problem a different way",
+            "allow a few seconds",
+            "Over the limit means not done",
+            "change the algorithm",
+            "Do not tune constants",
+        ] {
+            assert!(text.contains(needle), "{needle}");
+        }
+    }
 
     #[test]
     fn test_first_bugfix_has_probe_sections() {

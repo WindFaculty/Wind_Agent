@@ -22,7 +22,8 @@ keeps only open rows and new failing tests - never plan on it).
   after every green slice when the task asks for commits
   (`git add -A && git commit -m wip`). Uncommitted work is unrecoverable across turn death.
 - 70-80%: freeze new features. Remaining budget is the registry re-run after
-  the last edit, the touched-area suite vs the pristine baseline, cleanup.
+  the last edit, the touched-area suite vs the pristine baseline, removing stray
+  files outside `.windagent/tmp/`.
 - ~85%+: review (`request_review` with `focus`), fix Critical/Important, re-run
   affected probes, then `submit` (autonomous) or the final summary. Reserve
   these steps - a turn that ends mid-refactor or before review is bounced.

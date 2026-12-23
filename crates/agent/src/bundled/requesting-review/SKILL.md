@@ -16,7 +16,7 @@ The reviewer gets a packet built by the host, never your narrative.
 ## Before you call
 
 1. Probe registry green and complete: every checklist row has an asserting command, run after its last edit.
-2. `git status --porcelain` shows only intended files; scratch is under /tmp or .windagent.
+2. `git status --porcelain` shows only intended files; scratch under /tmp or .windagent/tmp/ stays where it is.
 3. Commit WIP (`git add -A && git commit -m wip`) so the diff is stable.
 
 ## Call

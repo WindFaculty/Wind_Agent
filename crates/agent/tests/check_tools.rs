@@ -104,6 +104,50 @@ async fn planted_bug_is_found_with_the_smallest_input() {
 }
 
 #[tokio::test]
+async fn a_brute_force_copied_from_the_solution_is_refused_and_not_counted() {
+    let spaced = "read a b\n\n  echo $((a+b))  \n";
+    let fixture = fixture(&[
+        ("good.sh", GOOD),
+        ("copy.sh", spaced),
+        ("other.sh", "read a b\necho $((b+a))\n"),
+        ("gen.sh", GEN),
+    ]);
+    let (session, _sink) = new_session(&fixture, "mock-1").await;
+    let run = |candidates: Value| {
+        let args = call(
+            fixture.workspace.display_root(),
+            &json!({"candidates": candidates, "run": "bash {file}", "brute": "good.sh",
+                    "generator": "gen.sh", "seeds": 2}),
+        );
+        let ctx = context(&session);
+        async move { RunCommandWithCheck.execute(&ctx, args).await }
+    };
+
+    let copied = run(json!(["copy.sh"])).await;
+    assert!(copied.is_error, "{}", copied.text);
+    assert!(copied.text.contains("proves nothing"), "{}", copied.text);
+    assert!(!copied.text.contains("[check "), "{}", copied.text);
+
+    let mixed = run(json!(["copy.sh", "other.sh"])).await;
+    assert!(mixed.text.starts_with("[check 1/4]"), "{}", mixed.text);
+    assert!(
+        mixed.text.contains("copy.sh is the same code as --brute"),
+        "{}",
+        mixed.text
+    );
+
+    // Đáp án cho sẵn là chuẩn, bản vét cạn không được dùng.
+    let examples = solve(
+        &[("good.sh", GOOD), ("copy.sh", spaced)],
+        json!({"candidates": ["copy.sh"], "run": "bash {file}", "brute": "good.sh",
+               "examples": [{"input": "1 2\n", "expected": "3\n"}]}),
+    )
+    .await;
+    assert!(!examples.is_error, "{}", examples.text);
+    assert!(!examples.text.contains("WARNING"), "{}", examples.text);
+}
+
+#[tokio::test]
 async fn agreement_without_reference_is_not_called_correct() {
     let outcome = solve(
         &[("a.sh", GOOD), ("b.sh", GOOD), ("gen.sh", GEN)],
