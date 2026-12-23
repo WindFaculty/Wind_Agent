@@ -42,6 +42,7 @@ windagent-gateway.workspace = true
 windagent-guestd-proto = { path = "../guestd-proto" }
 windagent-platform.workspace = true
 windagent-policy.workspace = true
+windagent-preview.workspace = true
 windagent-protocol.workspace = true
 windagent-rpc.workspace = true
 windagent-store.workspace = true

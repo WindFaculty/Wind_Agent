@@ -3,6 +3,8 @@
 //! Shared helpers for the runtime-host end-to-end tests: a temp profile, a
 //! scripted OpenAI-chat mock provider and a blocking stdio host client.
 
+pub mod v4;
+
 use std::{
     collections::VecDeque,
     fs,

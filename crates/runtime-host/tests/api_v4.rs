@@ -6,72 +6,9 @@ mod common;
 
 use std::time::Duration;
 
+use common::v4::Client;
 use common::{HostProcess, MockProvider, MockStep, ProfileFixture, WorkspaceFixture};
-use serde_json::{Value, json};
-
-/// A connection that speaks v4.
-struct Client {
-    host: HostProcess,
-    next_id: u64,
-}
-
-impl Client {
-    fn open(profile: &ProfileFixture) -> (Self, Value) {
-        let mut client = Self {
-            host: HostProcess::spawn(profile),
-            next_id: 1,
-        };
-        let hello = client.call(
-            "system.handshake",
-            json!({ "api_version": 4, "client": { "name": "test", "version": "1" } }),
-        );
-        (client, hello)
-    }
-
-    fn reply(&mut self, method: &str, params: Value) -> Value {
-        let id = self.next_id;
-        self.next_id += 1;
-        self.host.send(&json!({
-            "jsonrpc": "2.0", "id": id, "method": method, "params": params,
-            "request_id": format!("r{id}"),
-        }));
-        self.host
-            .wait_for(Duration::from_secs(60), |message| message["id"] == id)
-            .unwrap_or_else(|| panic!("no reply to {method}"))
-    }
-
-    fn call(&mut self, method: &str, params: Value) -> Value {
-        let mut reply = self.reply(method, params);
-        assert!(reply.get("error").is_none(), "{method}: {reply}");
-        reply["result"].take()
-    }
-
-    fn error(&mut self, method: &str, params: Value) -> Value {
-        let mut reply = self.reply(method, params);
-        assert!(reply.get("error").is_some(), "{method}: {reply}");
-        reply["error"]["data"].take()
-    }
-
-    fn event(&mut self, topic: &str, kind: &str) -> Value {
-        self.host
-            .wait_for(Duration::from_secs(30), |message| {
-                message["method"] == "event"
-                    && message["params"]["topic"] == topic
-                    && message["params"]["type"] == kind
-            })
-            .unwrap_or_else(|| panic!("no {kind} on {topic}"))["params"]["data"]
-            .take()
-    }
-
-    fn close(mut self) {
-        self.call("system.shutdown", json!({}));
-        let status = self
-            .host
-            .wait_for_exit(Duration::from_secs(10))
-            .expect("the host stops after system.shutdown");
-        assert!(status.success(), "{status}");
-    }
-}
+use serde_json::json;
 
 /// Runs one turn over v3 and returns the workspace and the session.
 fn talk_over_v3(profile: &ProfileFixture, workspace: &WorkspaceFixture) -> (String, String) {

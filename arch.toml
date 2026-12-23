@@ -90,6 +90,7 @@ windagent-runtime-host = [
   "windagent-guestd-proto",
   "windagent-platform",
   "windagent-policy",
+  "windagent-preview",
   "windagent-protocol",
   "windagent-rpc",
   "windagent-store",

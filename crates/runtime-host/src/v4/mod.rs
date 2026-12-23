@@ -9,14 +9,17 @@
 //! own, `project`.
 
 mod approval;
+mod change;
 mod convert;
 #[cfg(debug_assertions)]
 pub mod dev;
 mod error;
+mod file;
 mod history;
 mod session;
 mod system;
 mod turn;
+mod workspace;
 
 use std::io;
 use std::sync::Arc;
@@ -112,6 +115,10 @@ impl Host {
         session::register(&mut router);
         turn::register(&mut router);
         approval::register(&mut router);
+        change::register(&mut router);
+        file::register(&mut router);
+        workspace::register(&mut router);
+        workspace::start(&bridge);
         let describe = Arc::clone(&bridge);
         let server = Server::new(Arc::clone(&bridge), router, hub, move || HostDescription {
             build_id: system::build_id(),
@@ -164,6 +171,7 @@ async fn project(bridge: Arc<Bridge>, mut events: mpsc::UnboundedReceiver<HostEv
                 session::project(&bridge, &event).await;
                 approval::project(&bridge, &event).await;
                 system::project(&bridge, &event);
+                workspace::project(&bridge, &event).await;
             }
         }
     }
