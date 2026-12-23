@@ -527,6 +527,15 @@ pub(crate) fn reconcile_store(
             if live.contains(&dispatch.id) {
                 continue;
             }
+            // A paused worker has no runner by design: the durable pause flag
+            // survives the restart, so it is not an orphan to fence.
+            if dispatch.state == windagent_protocol::v3::OrchDispatchState::Dispatched
+                && store.with_conn(|conn| {
+                    crate::orchestration::store::worker_is_paused(conn, &dispatch.id)
+                })?
+            {
+                continue;
+            }
             let worker = &dispatch.worker;
             match (dispatch.state, worker.state) {
                 (

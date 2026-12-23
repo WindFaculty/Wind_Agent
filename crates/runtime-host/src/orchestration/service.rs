@@ -307,7 +307,7 @@ pub(crate) fn plan_in_store(
     })
 }
 
-fn valid_external_agent(agent: &str) -> bool {
+pub(crate) fn valid_external_agent(agent: &str) -> bool {
     matches!(agent, "codex" | "claude_code")
         || agent
             .strip_prefix("acp:")
