@@ -4,7 +4,10 @@
  * one is stored.
  */
 import type {
+  Agent,
   ExtensionEvent,
+  ExternalAgent,
+  Hook,
   McpServer,
   McpServerInput,
   McpVar,
@@ -46,6 +49,9 @@ interface State {
   versions: Map<string, SavedVersion[]>;
   heads: Map<string, string>;
   bindings: Map<string, SkillBinding>;
+  hooks: Hook[];
+  external: ExternalAgent[];
+  agents: Agent[];
 }
 
 const states = new WeakMap<MockHost, State>();
@@ -73,6 +79,39 @@ function stateOf(host: MockHost): State {
       versions: new Map(),
       heads: new Map(),
       bindings: new Map(),
+      hooks: [
+        {
+          hook_id: "mau-hook-profile",
+          event: "PreToolUse",
+          command: "echo mau",
+          source: "profile",
+          approved: true,
+          hash: "hash-mau-hook-profile",
+          enabled: true,
+          on_failure: "ignore",
+          scripts: [],
+          warnings: [],
+        },
+      ],
+      external: [
+        {
+          agent_id: "opencode",
+          name: "opencode",
+          source: "preset",
+          command: "opencode",
+          enabled: true,
+          probed: false,
+        },
+        {
+          agent_id: "agy",
+          name: "agy",
+          source: "preset",
+          command: "agy",
+          enabled: false,
+          probed: false,
+        },
+      ],
+      agents: [],
       skills: [
         skill("viet-tai-lieu", "workspace_agents", "Viết và kiểm tra trang tài liệu HTML của dự án."),
         skill("kiem-tra-giao-dien", "profile", "Mở trang ở nhiều cỡ màn hình, chụp ảnh và tìm chỗ tràn."),
@@ -423,19 +462,26 @@ export const extensionHandlers = {
     }
     if (entries.length === 0) invalid("config_json", "Cấu hình không có server nào.");
     return {
-      servers: entries.map(([server_id, { command, args = [], env = {}, url, headers = {} }]) =>
-        saveServer(
+      servers: entries.map(([raw_id, { command, args = [], env = {}, url, headers = {} }]) => {
+        const server_id = raw_id
+          .trim()
+          .toLowerCase()
+          .replace(/[^a-z0-9._-]/g, "-")
+          .replace(/^-+|-+$/g, "")
+          .slice(0, 48);
+        if (!server_id) invalid("config_json", "Tên server MCP không hợp lệ.");
+        return saveServer(
           host,
           {
             server_id,
-            enabled: true,
+            enabled: false,
             transport: url
               ? { type: "http", url, headers: Object.keys(headers) }
               : { type: "stdio", command: command ?? "", args, env: Object.keys(env) },
           },
           url ? headers : env,
-        ),
-      ),
+        );
+      }),
     };
   },
   "mcp.login": ({ server_id }, { host }) =>
@@ -444,4 +490,61 @@ export const extensionHandlers = {
     changeServer(host, server_id, { state: "needs_auth", tool_count: 0, read_only_tools: 0, ask_tools: 0 }),
   "mcp.restart": ({ server_id }, { host }) =>
     changeServer(host, server_id, { state: "ready", tool_count: 4, read_only_tools: 3, ask_tools: 1 }),
+  "hook.list": (_, { host }) => ({
+    items: stateOf(host).hooks.map((hook) => ({ ...hook })),
+    warnings: [],
+    watermark: host.bus.watermark("extension"),
+  }),
+  "hook.approve": ({ workspace_id, hook_id, approved_hash }, { host }) => {
+    const state = stateOf(host);
+    const hook = state.hooks.find((entry) => entry.hook_id === hook_id);
+    if (!hook) fail("not_found", "Không tìm thấy hook.");
+    if (hook.hash !== approved_hash) {
+      fail("conflict", "Hook đã thay đổi. Đọc lại rồi thử tiếp.");
+    }
+    hook.approved = true;
+    if (hook.source === "workspace") hook.approved_hash = approved_hash;
+    const next = { ...hook };
+    publish(host, {
+      type: "hook.updated",
+      data: {
+        ...(next.source !== "profile" && workspace_id !== undefined && { workspace_id }),
+        hook: next,
+      },
+    });
+    return next;
+  },
+  "hook.enabled.set": ({ workspace_id, hook_id, enabled }, { host }) => {
+    const state = stateOf(host);
+    const hook = state.hooks.find((entry) => entry.hook_id === hook_id);
+    if (!hook) fail("not_found", "Không tìm thấy hook.");
+    hook.enabled = enabled;
+    const next = { ...hook };
+    publish(host, {
+      type: "hook.updated",
+      data: {
+        ...(next.source !== "profile" && workspace_id !== undefined && { workspace_id }),
+        hook: next,
+      },
+    });
+    return next;
+  },
+  "agent.list": (_, { host }) => ({
+    items: stateOf(host).agents.map((agent) => ({ ...agent })),
+    watermark: host.bus.watermark("extension"),
+  }),
+  "agent.registry.list": () => ({ items: [], stale: false }),
+  "agent.external.list": (_, { host }) => ({
+    items: stateOf(host).external.map((agent) => ({ ...agent })),
+    watermark: host.bus.watermark("extension"),
+  }),
+  "agent.external.probe": ({ agent_id }, { host }) => {
+    const state = stateOf(host);
+    const agent = state.external.find((entry) => entry.agent_id === agent_id);
+    if (!agent) fail("not_found", "Không tìm thấy agent ngoài này.");
+    agent.probed = true;
+    const next = { ...agent };
+    publish(host, { type: "agent.external.updated", data: next });
+    return { agent: next, reachable: true, capabilities: [] };
+  },
 } satisfies Handlers;

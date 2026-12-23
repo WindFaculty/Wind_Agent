@@ -7,6 +7,7 @@
 import type { StreamTicket, VoiceCall, VoiceCallState, VoiceTarget } from "../../generated/types";
 import type { CancelTimer } from "../clock";
 import type { Handlers, MockHost } from "../server";
+import { fail } from "../fail";
 import { assistantOf } from "./assistant";
 
 const STEP_MS = 800;
@@ -120,8 +121,10 @@ function ticket(host: MockHost, state: Calls): StreamTicket {
 
 export const voiceHandlers = {
   "voice.call.start": ({ target }, { host }) => {
+    if (target.kind === "session") {
+      fail("unsupported", "Host chưa hỗ trợ gọi thoại với phiên; hãy gọi trợ lý ảo.");
+    }
     const state = callsOf(host);
-    if (target.kind === "session") host.store.record(target.session_id);
     if (state.active && sameTarget(state.active.call.target, target)) {
       return { call: state.active.call, audio: state.active.audio };
     }

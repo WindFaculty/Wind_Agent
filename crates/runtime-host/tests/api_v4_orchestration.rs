@@ -259,6 +259,20 @@ fn orchestration_controls_events_logs_and_restart_over_v4() {
         .expect("worker b")
         .to_string();
     assert_eq!(snapshot["run"]["state"], "running", "{snapshot}");
+    let overview = client.call("overview.get", json!({}));
+    let entry = overview["overview"]["orchestrations"]
+        .as_array()
+        .and_then(|items| {
+            items
+                .iter()
+                .find(|item| item["orchestration_run_id"] == run_id.as_str())
+        })
+        .expect("run in overview");
+    assert_eq!(entry["workers_running"], 2, "{overview}");
+    assert_eq!(entry["workers_waiting"], 0, "{overview}");
+    assert_eq!(entry["session_id"], session_id.as_str(), "{overview}");
+    assert_eq!(entry["workspace_id"], workspace_id.as_str(), "{overview}");
+    assert_eq!(entry["title"], "Hai worker cho màn Quản lý", "{overview}");
 
     let topic = format!("orchestration:{run_id}");
     client.call(

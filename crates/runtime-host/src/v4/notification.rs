@@ -46,6 +46,11 @@ impl Notifications {
     }
 }
 
+/// Unread notifications right now, for the overview.
+pub(super) fn unread_count(bridge: &Bridge) -> u32 {
+    bridge.notifications.lock().unread_count().unwrap_or(0)
+}
+
 pub fn register(router: &mut Router<Bridge>) {
     router.handle::<NotificationList, _, _>(
         |bridge, params| async move { list(&bridge, params).await },

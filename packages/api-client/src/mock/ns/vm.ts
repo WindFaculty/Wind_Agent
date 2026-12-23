@@ -27,6 +27,16 @@ const LIVE_ACTIONS = 4;
 const SCREEN = { width: 640, height: 560 };
 const GIB = 1024 ** 3;
 const HOST_ID = "host";
+const SHARED_NAME = "default";
+
+function checkMachineSizes(vcpus: number, memoryMib: number, diskGib?: number): void {
+  if (![1, 2, 4, 8].includes(vcpus)) invalid("vcpus", "Số nhân chỉ nhận 1, 2, 4 hoặc 8.");
+  if (memoryMib < 512) invalid("memory_mib", "Cần ít nhất 512 MiB RAM.");
+  if (memoryMib % 128 !== 0) invalid("memory_mib", "RAM phải là bội của 128 MiB.");
+  if (diskGib !== undefined && (diskGib < 1 || diskGib > 1024)) {
+    invalid("disk_gib", "Đĩa phải từ 1 đến 1024 GiB.");
+  }
+}
 
 /** Percent per sample; repeated when it runs out. */
 const CPU = [22, 30, 28, 41, 55, 48, 62, 58, 71, 66, 49, 53, 60, 74, 68, 57, 61, 64];
@@ -390,6 +400,12 @@ export const vmHandlers = {
     };
   },
   "vm.status": ({ vm_id }, { host }) => {
+    if (vm_id === HOST_ID) {
+      fail("unsupported", "Máy của hệ thống không có trạng thái máy ảo; hãy xem số liệu hoặc nhật ký hoạt động.");
+    }
+    if (vm_id === SHARED_NAME) {
+      fail("unsupported", "Đây là máy ảo dùng chung; hãy xem trạng thái bằng `vm.shared.status`.");
+    }
     const world = machinesOf(host.store);
     return { vm: world.status(world.find(vm_id)), watermark: host.bus.watermark(`vm:${vm_id}`) };
   },
@@ -397,10 +413,10 @@ export const vmHandlers = {
     const world = machinesOf(host.store);
     const title = name.trim();
     if (!title || title === HOST_ID) invalid("name", "Tên máy không hợp lệ.");
-    if (world.machines.has(title)) fail("already_exists", "Đã có máy cùng tên.");
-    if (vcpus < 1) invalid("vcpus", "Cần ít nhất 1 nhân.");
-    if (memory_mib < 512) invalid("memory_mib", "Cần ít nhất 512 MiB RAM.");
-    if (disk_gib < 1) invalid("disk_gib", "Cần ít nhất 1 GiB đĩa.");
+    if (title === SHARED_NAME || world.machines.has(title)) {
+      fail("already_exists", "Đã có máy cùng tên.");
+    }
+    checkMachineSizes(vcpus, memory_mib, disk_gib);
     const machine = world.add({
       vmId: title,
       title,
@@ -429,6 +445,40 @@ export const vmHandlers = {
     }
     world.forgetMeasurements(vm_id);
     return world.changed(host, machine);
+  },
+  "vm.resize": ({ vm_id, vcpu, ram_mib }, { host }) => {
+    const world = machinesOf(host.store);
+    const machine = world.find(vm_id);
+    checkMachineSizes(vcpu, ram_mib);
+    if (machine.running) {
+      fail("invalid_state", "Hãy dừng máy trước khi đổi số nhân hoặc RAM.", { state: "running" });
+    }
+    machine.cpus = vcpu;
+    machine.memoryMib = ram_mib;
+    return world.changed(host, machine);
+  },
+  "vm.resource.get": ({ vm_id }, { host }) => {
+    const world = machinesOf(host.store);
+    const machine = world.find(vm_id);
+    return {
+      vm_id,
+      running: machine.running,
+      ...(machine.running && { online_vcpu: machine.cpus }),
+      max_vcpu: machine.cpus,
+      mem_target_mib: machine.memoryMib,
+      mem_min_mib: machine.memoryMib,
+      mem_capacity_mib: machine.memoryMib,
+      autoscale_cpu: true,
+      autoscale_memory: true,
+    };
+  },
+  "vm.delete": ({ vm_id }, { host }) => {
+    const world = machinesOf(host.store);
+    if (!world.machines.has(vm_id)) fail("not_found", "Không tìm thấy máy ảo.");
+    world.machines.delete(vm_id);
+    world.forgetMeasurements(vm_id);
+    host.bus.publish("vms", { type: "vm.deleted", data: { vm_id } });
+    return {};
   },
   "vm.metrics.get": ({ vm_id = HOST_ID }, { host }) => ({
     samples: machinesOf(host.store).measure(host, vm_id),

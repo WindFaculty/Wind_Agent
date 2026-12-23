@@ -2,8 +2,13 @@
 
 use std::time::{SystemTime, UNIX_EPOCH};
 
+use sha2::{Digest, Sha256};
+use windagent_api_v4::ns::browser as browser_ns;
 use windagent_api_v4::ns::change;
+use windagent_api_v4::ns::code as code_ns;
+use windagent_api_v4::ns::extension as extension_ns;
 use windagent_api_v4::ns::git as git_ns;
+use windagent_api_v4::ns::memory as memory_ns;
 use windagent_api_v4::ns::session as v4;
 use windagent_api_v4::ns::turn::{ContentBlock, TurnState};
 use windagent_api_v4::ns::workspace as workspace_ns;
@@ -132,6 +137,110 @@ same_variants! {
     }
     worktree_state / v3_worktree_state: WorktreeState = git_ns::WorktreeState {
         Creating, Ready, Merging, Discarded, Leftover
+    }
+    browser_run_state / v3_browser_run_state: BrowserRunState = browser_ns::BrowserRunState {
+        Running, WaitingOwner, Paused, Closed
+    }
+}
+
+same_variants! {
+    graph_language / v3_graph_language: GraphLanguage = code_ns::GraphLanguage {
+        Rust, Typescript, Tsx, Javascript, Python
+    }
+    graph_boundary / v3_graph_boundary: GraphBoundary = code_ns::GraphBoundary {
+        Ui, Ipc, Backend, Shared, Tooling, Test
+    }
+    graph_symbol_kind / v3_graph_symbol_kind: GraphSymbolKind = code_ns::GraphSymbolKind {
+        Function, Method, Component, Struct, Enum, Trait, Class, Interface, TypeAlias,
+        Constant, Macro
+    }
+    graph_edge_kind / v3_graph_edge_kind: GraphEdgeKind = code_ns::GraphEdgeKind {
+        Call, Render, Rpc, Import, Emit, Subscribe
+    }
+    graph_edge_status / v3_graph_edge_status: GraphEdgeStatus = code_ns::GraphEdgeStatus {
+        Resolved, Ambiguous
+    }
+    graph_edge_basis / v3_graph_edge_basis: GraphEdgeBasis = code_ns::GraphEdgeBasis {
+        SameFile, Import, Path, SelfType, TypeHint, RpcName, Semantic, NameOnly
+    }
+    graph_state / v3_graph_state: GraphState = code_ns::GraphState {
+        Idle, Indexing, Ready, Failed
+    }
+    graph_semantic_state / v3_graph_semantic_state: GraphSemanticState =
+        code_ns::GraphSemanticState {
+            Unavailable, Idle, Running, Ready, Stale, Failed
+        }
+    graph_direction / v3_graph_direction: GraphDirection = code_ns::GraphDirection {
+        In, Out, Both
+    }
+    graph_control_kind / v3_graph_control_kind: GraphControlKind = code_ns::GraphControlKind {
+        If, Else, MatchArm, Loop, Closure, Try, Catch, Spawn
+    }
+    graph_flow_stop / v3_graph_flow_stop: GraphFlowStop = code_ns::GraphFlowStop {
+        External, Ambiguous, Depth, Cycle, Limit
+    }
+    graph_impact_level / v3_graph_impact_level: GraphImpactLevel = code_ns::GraphImpactLevel {
+        Changed, Direct, Indirect
+    }
+    lsp_language / v3_lsp_language: LspLanguage = code_ns::LspLanguage {
+        Rust, Typescript, Python
+    }
+}
+
+same_variants! {
+    skill_source / v3_skill_source: SkillSource = extension_ns::SkillSource {
+        WorkspaceAgents, WorkspaceClaude, Profile, Bundled
+    }
+    mcp_server_state / v3_mcp_server_state: McpServerState = extension_ns::McpServerState {
+        Stopped, Starting, Ready, Failed, NeedsAuth, Disabled
+    }
+    hook_source / v3_hook_source: HookSource = extension_ns::HookSource { Workspace, Profile }
+    hook_on_failure / v3_hook_on_failure: HookOnFailure = extension_ns::HookOnFailure { Ignore, Block }
+    agent_install_method / v3_agent_install_method: AcpInstallMethod =
+        extension_ns::AgentInstallMethod { Binary, Npx, Uvx }
+    agent_source / v3_agent_source: AcpAgentSource = extension_ns::AgentSource {
+        Preset, Registry, User
+    }
+    memory_scope / v3_memory_scope: MemoryScope = memory_ns::MemoryScope { User, Workspace }
+    memory_source / v3_memory_source: MemorySource = memory_ns::MemorySource {
+        Tool, Extraction, User
+    }
+    upkeep_status / v3_upkeep_status: MemoryUpkeepStatus = memory_ns::MemoryUpkeepStatus {
+        Applied, NoChanges, Skipped, InvalidOutput, Failed
+    }
+    upkeep_diff_kind / v3_upkeep_diff_kind: MemoryUpkeepDiffKind = memory_ns::MemoryDiffKind {
+        Retired, Merged
+    }
+}
+
+/// Revision of a value the page shows: 53 bits of the SHA-256 of its JSON with
+/// sorted keys. Equal views give equal revisions, also after a restart.
+pub fn revision(value: &impl serde::Serialize) -> SafeU64 {
+    let value = canonical_json(serde_json::to_value(value).unwrap_or_default());
+    let digest = Sha256::digest(serde_json::to_vec(&value).unwrap_or_default());
+    let mut head = [0u8; 8];
+    head.copy_from_slice(&digest[..8]);
+    SafeU64::new(u64::from_be_bytes(head) & SafeU64::MAX)
+}
+
+fn canonical_json(value: serde_json::Value) -> serde_json::Value {
+    match value {
+        serde_json::Value::Object(map) => {
+            let mut entries: Vec<(String, serde_json::Value)> = map
+                .into_iter()
+                .map(|(key, value)| (key, canonical_json(value)))
+                .collect();
+            entries.sort_by(|a, b| a.0.cmp(&b.0));
+            let mut sorted = serde_json::Map::new();
+            for (key, value) in entries {
+                sorted.insert(key, value);
+            }
+            serde_json::Value::Object(sorted)
+        }
+        serde_json::Value::Array(items) => {
+            serde_json::Value::Array(items.into_iter().map(canonical_json).collect())
+        }
+        other => other,
     }
 }
 
@@ -309,5 +418,14 @@ mod tests {
             },
         ];
         assert_eq!(content(v3_content(sent.clone()).unwrap()), sent);
+    }
+
+    #[test]
+    fn revision_follows_content_and_not_key_order() {
+        let of = |text: &str| revision(&serde_json::from_str::<serde_json::Value>(text).unwrap());
+        let first = of(r#"{ "b": [1, { "d": 2, "c": 3 }], "a": 1 }"#);
+        assert_eq!(first, of(r#"{ "a": 1, "b": [1, { "c": 3, "d": 2 }] }"#));
+        assert_ne!(first, of(r#"{ "a": 2, "b": [1, { "c": 3, "d": 2 }] }"#));
+        assert!(first.get() <= SafeU64::MAX);
     }
 }

@@ -10,20 +10,25 @@
 
 mod approval;
 mod assistant;
+mod browser;
 mod change;
 mod checkpoints;
+mod code;
 mod company;
 mod convert;
 #[cfg(debug_assertions)]
 pub mod dev;
 mod error;
+mod extension;
 mod file;
 mod git;
 mod history;
+mod memory;
 mod model;
 mod notes;
 mod notification;
 mod orchestration;
+mod overview;
 mod session;
 mod setting;
 mod system;
@@ -63,11 +68,14 @@ pub struct Bridge {
     vm: vm::Vm,
     assistant: assistant::Assistant,
     voice: assistant::Voice,
+    browser: browser::Browser,
     notes: notes::Notes,
     orchestration: orchestration::Orchestration,
+    overviews: overview::OverviewFeed,
     previews: file::Previews,
     workspaces: workspace::Workspaces,
     models: model::Models,
+    extensions: extension::Extensions,
     /// Ends the connections of this host.
     stop: CancellationToken,
 }
@@ -131,6 +139,7 @@ impl Host {
         let state = runtime.v3_state()?;
         let notifications = notification::Notifications::open(state.profile_root.root())?;
         let vm = vm::Vm::open(&state)?;
+        let assistant = assistant::Assistant::open(state.profile_root.root())?;
         let notes = notes::Notes::open(state.profile_root.root())?;
         let models = model::Models::new(&state);
         let (feed, events) = mpsc::unbounded_channel();
@@ -148,17 +157,21 @@ impl Host {
             approvals: approval::Approvals::default(),
             notifications,
             vm,
-            assistant: assistant::Assistant::new(),
+            assistant,
             voice: assistant::Voice::new(),
+            browser: browser::Browser::default(),
             notes,
             orchestration: orchestration::Orchestration::default(),
+            overviews: overview::OverviewFeed::default(),
             previews: file::Previews::default(),
             workspaces: workspace::Workspaces::default(),
             models,
+            extensions: extension::Extensions::new(),
             stop: CancellationToken::new(),
         });
         tokio::spawn(project(Arc::clone(&bridge), events));
         vm::spawn(Arc::clone(&bridge));
+        assistant::spawn(Arc::clone(&bridge));
         state.start_recovery();
 
         let mut router = Router::default();
@@ -168,21 +181,27 @@ impl Host {
         turn::register(&mut router);
         approval::register(&mut router);
         orchestration::register(&mut router);
+        overview::register(&mut router);
         notification::register(&mut router);
         vm::register(&mut router);
         assistant::register(&mut router);
+        browser::register(&mut router);
         company::register(&mut router);
         change::register(&mut router);
         checkpoints::register(&mut router);
+        code::register(&mut router);
         notes::register(&mut router);
         file::register(&mut router);
         git::register(&mut router);
         workspace::register(&mut router);
         worktrees::register(&mut router);
         workspace::start(&bridge);
+        overview::start(&bridge);
         model::register(&mut router);
         usage::register(&mut router);
         setting::register(&mut router);
+        extension::register(&mut router);
+        memory::register(&mut router);
         let describe = Arc::clone(&bridge);
         let server = Server::new(Arc::clone(&bridge), router, hub, move || HostDescription {
             build_id: system::build_id(),
@@ -239,10 +258,13 @@ async fn project(bridge: Arc<Bridge>, mut events: mpsc::UnboundedReceiver<HostEv
                 vm::project(&bridge, &event);
                 assistant::project(&bridge, &event).await;
                 assistant::voice_project(&bridge, &event);
+                browser::project(&bridge, &event);
                 system::project(&bridge, &event);
                 workspace::project(&bridge, &event).await;
                 notes::project(&bridge, &event).await;
                 model::project(&bridge, &event).await;
+                overview::project(&bridge);
+                extension::project(&bridge, &event).await;
             }
         }
     }

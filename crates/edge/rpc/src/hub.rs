@@ -154,6 +154,12 @@ impl EventHub {
         }
     }
 
+    /// Whether any client is connected, so that a feed that polls can rest.
+    #[must_use]
+    pub fn has_clients(&self) -> bool {
+        self.changed.receiver_count() > 0
+    }
+
     /// Changes whenever an event is published.
     pub(crate) fn changes(&self) -> watch::Receiver<u64> {
         self.changed.subscribe()

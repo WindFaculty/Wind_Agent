@@ -10,6 +10,7 @@ mod core;
 mod display;
 mod misc;
 mod ops;
+mod resources;
 mod shared;
 mod store;
 
@@ -410,6 +411,7 @@ fn same_shared_meaningful(old: &q::SharedVmStatus, new: &q::SharedVmStatus) -> b
 
 pub fn register(router: &mut Router<Bridge>) {
     core::register(router);
+    resources::register(router);
     misc::register(router);
     ops::register(router);
     display::register(router);
@@ -417,6 +419,84 @@ pub fn register(router: &mut Router<Bridge>) {
 }
 
 pub fn project(_bridge: &Bridge, _event: &HostEvent) {}
+
+/// One machine as the overview shows it: the user's computer first, then the
+/// machines that are switched on.
+pub(super) struct MachineLoadInfo {
+    pub vm_id: Option<String>,
+    pub name: String,
+    pub cpu_ratio: f64,
+    pub memory_used_mib: u64,
+    pub memory_total_mib: u64,
+}
+
+const MIB: u64 = 1024 * 1024;
+
+pub(super) async fn overview_machines(bridge: &Bridge) -> Vec<MachineLoadInfo> {
+    let host = match bridge.vm.metrics.history("host", None).last().copied() {
+        Some(sample) => MachineLoadInfo {
+            vm_id: None,
+            name: "Máy của bạn".to_string(),
+            cpu_ratio: sample.cpu_ratio.unwrap_or(0.0).clamp(0.0, 1.0),
+            memory_used_mib: sample.memory_used_bytes.unwrap_or(0) / MIB,
+            memory_total_mib: sample.memory_total_bytes.unwrap_or(0) / MIB,
+        },
+        None => {
+            use windagent_vm_metrics::Source as _;
+            let reading = HostSource {
+                root: bridge.state.profile_root.root().to_path_buf(),
+            }
+            .read()
+            .await;
+            let (used, total) = reading.map_or((0, 0), |reading| {
+                (
+                    reading.memory_used_bytes.unwrap_or(0) / MIB,
+                    reading.memory_total_bytes.unwrap_or(0) / MIB,
+                )
+            });
+            // The host reading has no cumulative processor time, so the share
+            // stays 0 until the recorder has two samples.
+            MachineLoadInfo {
+                vm_id: None,
+                name: "Máy của bạn".to_string(),
+                cpu_ratio: 0.0,
+                memory_used_mib: used,
+                memory_total_mib: total,
+            }
+        }
+    };
+    let mut machines: Vec<MachineLoadInfo> = {
+        let snapshots = bridge
+            .vm
+            .snapshots
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
+        snapshots
+            .values()
+            .filter(|status| status.state == q::VmState::Running)
+            .map(|status| MachineLoadInfo {
+                vm_id: Some(status.vm_id.0.clone()),
+                name: status
+                    .name
+                    .clone()
+                    .unwrap_or_else(|| status.vm_id.0.clone()),
+                cpu_ratio: (f64::from(status.cpu_percent_x100.unwrap_or(0)) / 10_000.0)
+                    .clamp(0.0, 1.0),
+                memory_used_mib: status.ram_bytes.map_or(0, |bytes| bytes.get() / MIB),
+                memory_total_mib: status.memory_mib.map_or(0, |mib| mib.get()),
+            })
+            .collect()
+    };
+    machines.sort_by(|left, right| {
+        left.name
+            .cmp(&right.name)
+            .then_with(|| left.vm_id.cmp(&right.vm_id))
+    });
+    let mut out = Vec::with_capacity(machines.len() + 1);
+    out.push(host);
+    out.extend(machines);
+    out
+}
 
 /// Bắt đầu các vòng nền: số liệu, nhật ký hoạt động và theo dõi máy đổi trạng thái.
 pub fn spawn(bridge: Arc<Bridge>) {
