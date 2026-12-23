@@ -25,6 +25,13 @@ fn main() {
         run_fixture(mode);
         return;
     }
+    // cargo-nextest asks every test binary which tests it holds.
+    if std::env::args().any(|arg| arg == "--list") {
+        if !std::env::args().any(|arg| arg == "--ignored") {
+            println!("probe_faults: test");
+        }
+        return;
+    }
     tauri::async_runtime::block_on(async {
         let directory = std::env::temp_dir().join(format!("windagent-g0-{}", Uuid::new_v4()));
         fs::create_dir(&directory).unwrap();

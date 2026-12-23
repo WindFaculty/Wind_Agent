@@ -1,0 +1,11 @@
+nextest-version = "0.9.100"
+
+[profile.default]
+fail-fast = false
+# Báo test chậm sau 60 giây, cắt sau 5 phút để một test treo không giữ cả lượt chạy.
+slow-timeout = { period = "60s", terminate-after = 5 }
+
+# Trên CI, test hỏng được chạy lại một lần. Test qua ở lần hai vẫn hiện là FLAKY trong log.
+[profile.ci]
+retries = 1
+failure-output = "immediate-final"

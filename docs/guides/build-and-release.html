@@ -7,7 +7,7 @@
   <meta name="winddoc:type" content="guide">
   <meta name="winddoc:status" content="approved">
   <meta name="winddoc:owner" content="project-owner">
-  <meta name="winddoc:revision" content="1">
+  <meta name="winddoc:revision" content="2">
   <title>Kiểm tra, build và cài đặt · Tài liệu WindAgent V2</title>
   <link rel="stylesheet" href="../assets/docs.css">
 </head>
@@ -249,7 +249,7 @@
             <div><dt>Loại</dt><dd>guide</dd></div>
             <div><dt>Trạng thái</dt><dd><span class="chip" data-state="approved">Approved</span></dd></div>
             <div><dt>Owner</dt><dd>project-owner</dd></div>
-            <div><dt>Revision</dt><dd>1</dd></div>
+            <div><dt>Revision</dt><dd>2</dd></div>
           </dl>
           <!-- /winddoc:sync meta -->
         </header>
@@ -262,9 +262,33 @@
           bun run test</code></pre>
             </figure>
             <dl class="kv">
-              <dt><code>check</code></dt><dd>Lockfile, TypeScript, oxlint, <code>cargo fmt --check</code>, Clippy với <code>-D warnings</code>.</dd>
+              <dt><code>check</code></dt><dd>Lockfile, <a href="#kien-truc">luật kiến trúc</a>, TypeScript, oxlint, <code>cargo fmt --check</code>, Clippy với <code>-D warnings</code>.</dd>
               <dt><code>test</code></dt><dd>Contract frontend, chính sách Tauri trong <code>tests/security.test.ts</code>, probe thật và các ca lỗi giao tiếp (<code>cargo test --workspace</code>).</dd>
             </dl>
+          </section>
+
+          <section id="kien-truc">
+            <h2>Kiểm nhanh khi đang sửa backend</h2>
+            <figure class="code">
+              <figcaption>PowerShell · thư mục gốc repo</figcaption>
+              <pre><code>bun run arch              # luật phụ thuộc, khoảng 2 giây
+bun run check:affected    # chỉ kiểm crate bị ảnh hưởng bởi thay đổi
+bun run test:affected     # chỉ chạy test của các crate đó</code></pre>
+            </figure>
+            <p>Hai lệnh <code>:affected</code> so với <code>origin/main</code>, tính cả phần chưa commit. Thêm <code>--direct</code> để bỏ qua các crate phụ thuộc vào crate vừa sửa, <code>--base &lt;ref&gt;</code> để so với nhánh khác. Vẫn chạy <code>check</code> và <code>test</code> đầy đủ trước khi bàn giao.</p>
+            <div class="table-wrap" role="region" tabindex="0" aria-labelledby="loi-kien-truc">
+              <table>
+                <caption id="loi-kien-truc">Khi <code>bun run arch</code> báo lỗi</caption>
+                <thead><tr><th scope="col">Thông báo</th><th scope="col">Cách xử lý</th></tr></thead>
+                <tbody>
+                  <tr><th scope="row">Tầng không được phụ thuộc</th><td>Gọi qua crate <code>api</code> của miền kia, hoặc chuyển phần dùng chung xuống <code>foundation</code>. Luật nằm trong <code>arch.toml</code>, lý do ở <a href="../adr/ADR-BE-001-modular-backend.html">ADR-BE-001</a>.</td></tr>
+                  <tr><th scope="row">Phụ thuộc mới của crate cũ</th><td>Không thêm vào <code>[legacy]</code> cho qua. Chỉ thêm khi đang nối một crate mới vào, và nêu lý do trong commit.</td></tr>
+                  <tr><th scope="row">Vòng module mới</th><td>Thông báo có tệp và dòng tạo ra vòng. Đảo chiều phụ thuộc bằng trait hoặc truyền dữ liệu vào.</td></tr>
+                  <tr><th scope="row">Đã hết vòng</th><td>Chạy <code>bun run arch:update</code>. Lệnh này chỉ xóa cạnh khỏi <code>arch-baseline.json</code>, không bao giờ thêm.</td></tr>
+                </tbody>
+              </table>
+            </div>
+            <p>Tệp trên 800 dòng mã, hàm trên 150 dòng và crate trên 20.000 dòng chỉ bị cảnh báo. Xem toàn bộ bằng <code>bun run arch:sizes</code>.</p>
           </section>
 
           <section id="tai-lieu">
@@ -312,7 +336,7 @@
           <a class="prev" href="getting-started.html"><span>← Trước</span>Cài đặt và chạy Dev</a>
           <a class="next" href="troubleshooting.html"><span>Tiếp →</span>Tra lỗi runtime probe</a>
         </nav>
-        <footer class="doc-foot"><code>DOC-GUIDE-002</code> · rev 1 · Nguồn: <code>docs/guides/build-and-release.html</code> · Khung trang sinh bởi <code>winddoc sync</code></footer>
+        <footer class="doc-foot"><code>DOC-GUIDE-002</code> · rev 2 · Nguồn: <code>docs/guides/build-and-release.html</code> · Khung trang sinh bởi <code>winddoc sync</code></footer>
         <!-- /winddoc:sync pager -->
       </article>
     </main>
@@ -321,6 +345,7 @@
       <h2 id="toc-title">Trên trang này</h2>
       <ul>
         <li><a href="#kiem-tra">Kiểm tra trước khi bàn giao</a></li>
+        <li><a href="#kien-truc">Kiểm nhanh khi đang sửa backend</a></li>
         <li><a href="#tai-lieu">Kiểm tra tài liệu</a></li>
         <li><a href="#build">Build installer</a></li>
         <li><a href="#smoke">Smoke test bản cài</a></li>
