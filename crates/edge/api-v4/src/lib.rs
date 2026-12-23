@@ -26,7 +26,8 @@ pub fn registry() -> method::Registry {
     registry
 }
 
-/// Turns `Option<T>` schemas into plain `T`: optional fields are omitted, never `null`.
+/// Turns `Option<T>` schemas into plain `T`: optional fields are omitted, never
+/// `null`. Writes [`value::SafeU64`] as the integer it is instead of a reference.
 #[derive(Debug, Clone)]
 struct OmittedNotNull;
 
@@ -51,6 +52,15 @@ impl Transform for OmittedNotNull {
                     object.remove("anyOf");
                     object.extend(only);
                 }
+            }
+            if object
+                .get("$ref")
+                .is_some_and(|target| target == "#/$defs/SafeU64")
+            {
+                object.remove("$ref");
+                object.insert("type".into(), "integer".into());
+                object.insert("minimum".into(), 0.into());
+                object.insert("maximum".into(), value::SafeU64::MAX.into());
             }
         }
         schemars::transform::transform_subschemas(self, schema);

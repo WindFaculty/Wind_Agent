@@ -19,7 +19,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         "x-api-version": windagent_api_v4::frame::API_VERSION,
         "x-methods": registry.methods,
         "x-topics": registry.topics,
-        "$defs": registry.schemas.take_definitions(true),
+        "$defs": registry.definitions(),
     });
     std::fs::write(&output, serde_json::to_string_pretty(&document)? + "\n")?;
     println!("wrote {}", output.display());

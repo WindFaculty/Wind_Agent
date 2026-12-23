@@ -379,6 +379,7 @@ fn review_note_from_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<ReviewNote>
 
 enum WriterCommand {
     Apply(PathBuf, Box<EventRecord>),
+    InsertModelCall(Box<ModelCallRow>),
     UpsertWorkspace(WorkspaceInfo, Sender<Result<()>>),
     DeleteSession(SessionId, Sender<Result<Option<PathBuf>>>),
     Flush(Sender<Result<()>>),
@@ -421,6 +422,15 @@ impl IndexWriter {
                 log_path.to_path_buf(),
                 Box::new(record),
             ))
+            .map_err(|_| self.closed_error())
+    }
+
+    /// Queues one model call row that has no session log (host probes and
+    /// catalogue refreshes). A row with the same id is ignored.
+    pub fn insert_model_call(&self, row: ModelCallRow) -> Result<()> {
+        self.check_failure()?;
+        self.tx
+            .send(WriterCommand::InsertModelCall(Box::new(row)))
             .map_err(|_| self.closed_error())
     }
 
@@ -601,6 +611,11 @@ fn run_writer(
         for control in controls {
             match control {
                 WriterCommand::Apply(_, _) => {}
+                WriterCommand::InsertModelCall(row) => {
+                    if let Err(error) = insert_model_call_row(&conn, &row) {
+                        set_failure_message(&failure, error.to_string());
+                    }
+                }
                 WriterCommand::UpsertWorkspace(workspace, ack) => {
                     let _ = ack.send(upsert_workspace(&conn, &workspace));
                 }
@@ -631,7 +646,7 @@ fn set_failure_message(failure: &Arc<Mutex<Option<String>>>, message: String) {
 
 fn reject(command: WriterCommand, message: &str) {
     match command {
-        WriterCommand::Apply(_, _) => {}
+        WriterCommand::Apply(_, _) | WriterCommand::InsertModelCall(_) => {}
         WriterCommand::UpsertWorkspace(_, ack) => {
             let _ = ack.send(Err(StoreError::Background(message.to_string())));
         }
@@ -649,6 +664,52 @@ fn reject(command: WriterCommand, message: &str) {
 
 fn checkpoint(conn: &Connection) -> Result<()> {
     conn.query_row("PRAGMA wal_checkpoint(TRUNCATE)", [], |_| Ok(()))?;
+    Ok(())
+}
+
+fn insert_model_call_row(conn: &Connection, row: &ModelCallRow) -> Result<()> {
+    let caller_json = row
+        .caller
+        .as_ref()
+        .and_then(|caller| serde_json::to_string(caller).ok());
+    let routing_json = row
+        .routing
+        .as_ref()
+        .and_then(|routing| serde_json::to_string(routing).ok());
+    let attempts_json = (!row.attempts.is_empty())
+        .then(|| serde_json::to_string(&row.attempts).ok())
+        .flatten();
+    conn.execute(
+        "INSERT OR IGNORE INTO model_calls \
+         (call_id, session_id, turn_id, provider_id, model_id, protocol, started, \
+          first_byte_ms, ended, input_tokens, output_tokens, reasoning_tokens, \
+          cache_read_tokens, cache_write_tokens, error, source, caller, task_kind, \
+          routing, attempts) \
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, \
+          ?17, ?18, ?19, ?20)",
+        params![
+            row.call_id,
+            row.session_id,
+            row.turn_id,
+            row.provider_id,
+            row.model_id,
+            row.protocol,
+            row.started,
+            to_i64_opt(row.first_byte_ms),
+            row.ended,
+            to_i64_opt(row.input_tokens),
+            to_i64_opt(row.output_tokens),
+            to_i64_opt(row.reasoning_tokens),
+            to_i64_opt(row.cache_read_tokens),
+            to_i64_opt(row.cache_write_tokens),
+            row.error,
+            row.source,
+            caller_json,
+            row.task_kind,
+            routing_json,
+            attempts_json,
+        ],
+    )?;
     Ok(())
 }
 
@@ -1572,9 +1633,24 @@ impl IndexReader {
         })
     }
 
+    /// One row of `model_calls` by its call id.
+    pub fn model_call_by_id(&self, call_id: &str) -> Result<Option<ModelCallRow>> {
+        let sql = format!("SELECT {MODEL_CALL_COLUMNS} FROM model_calls WHERE call_id = ?1");
+        Ok(self
+            .conn
+            .query_row(&sql, [call_id], model_call_from_row)
+            .optional()?)
+    }
+
     /// Per day/provider/model usage with error counts, for `usage.summary`.
-    pub fn usage_breakdown(&self, from: i64, to: i64) -> Result<Vec<UsageBreakdownRow>> {
-        let sql = "SELECT strftime('%Y-%m-%d', started / 1000, 'unixepoch'), \
+    /// Days are cut in the time zone `utc_offset_minutes` east of UTC.
+    pub fn usage_breakdown(
+        &self,
+        from: i64,
+        to: i64,
+        utc_offset_minutes: i32,
+    ) -> Result<Vec<UsageBreakdownRow>> {
+        let sql = "SELECT strftime('%Y-%m-%d', (started + ?3) / 1000, 'unixepoch'), \
              provider_id, model_id, \
              COALESCE(SUM(input_tokens), 0), COALESCE(SUM(output_tokens), 0), \
              COALESCE(SUM(reasoning_tokens), 0), \
@@ -1583,8 +1659,9 @@ impl IndexReader {
              COALESCE(SUM(CASE WHEN error IS NOT NULL AND error != '' THEN 1 ELSE 0 END), 0) \
              FROM model_calls WHERE started >= ?1 AND started < ?2 \
              GROUP BY 1, provider_id, model_id ORDER BY 1, provider_id, model_id";
+        let offset_ms = i64::from(utc_offset_minutes).saturating_mul(60_000);
         let mut statement = self.conn.prepare(sql)?;
-        let rows = statement.query_map(params![from, to], |row| {
+        let rows = statement.query_map(params![from, to, offset_ms], |row| {
             Ok(UsageBreakdownRow {
                 day: row.get::<_, Option<String>>(0)?.unwrap_or_default(),
                 provider_id: row.get(1)?,

@@ -551,6 +551,7 @@ fn m2_host_settings_round_trip_all_new_fields() {
         git_ai: None,
         look_around: None,
         code_graph: None,
+        voice: None,
     };
     round_trip(&settings);
 }
@@ -1252,6 +1253,10 @@ fn m3a_host_settings_defaults_round_trip_and_backward_compat() {
             model: Some(model("ollama", "qwen3:4b")),
             workspace_id: Some(WorkspaceId::from("ws-1")),
             max_items: SafeU64::new(10),
+        }),
+        voice: Some(VoiceSettings {
+            voice: "Kore".to_string(),
+            read_aloud: true,
         }),
     };
     assert!(full.effective_orchestration_enabled());

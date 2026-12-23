@@ -3,6 +3,7 @@
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use windagent_api_v4::ns::change;
+use windagent_api_v4::ns::git as git_ns;
 use windagent_api_v4::ns::session as v4;
 use windagent_api_v4::ns::turn::{ContentBlock, TurnState};
 use windagent_api_v4::ns::workspace as workspace_ns;
@@ -115,6 +116,48 @@ same_variants! {
     }
     review_state / v3_review_state: ReviewState = change::ReviewState {
         Unreviewed, Kept, Reverted, Partial, Conflict
+    }
+    checkpoint_kind / v3_checkpoint_kind: CheckpointKind = change::CheckpointKind {
+        TurnStart, TurnEnd, Rescue
+    }
+    push_mode / v3_push_mode: GitPushMode = git_ns::GitPushMode {
+        Normal, ForceWithLease
+    }
+    conflict_kind / v3_conflict_kind: GitConflictKind = git_ns::GitConflictKind {
+        BothModified, BothAdded, DeletedByUs, DeletedByThem, AddedByUs, AddedByThem,
+        BothDeleted, Other
+    }
+    operation_kind / v3_operation_kind: GitOperationKind = git_ns::GitOperationKind {
+        Merge, Rebase, CherryPick, Revert, Am
+    }
+    worktree_state / v3_worktree_state: WorktreeState = git_ns::WorktreeState {
+        Creating, Ready, Merging, Discarded, Leftover
+    }
+}
+
+pub fn protocol(value: v3::Protocol) -> windagent_api_v4::ns::model::Protocol {
+    use windagent_api_v4::ns::model::Protocol as V4;
+    match value {
+        v3::Protocol::OpenaiChat => V4::OpenaiChat,
+        v3::Protocol::OpenaiResponses => V4::OpenaiResponses,
+        v3::Protocol::AnthropicMessages => V4::AnthropicMessages,
+        v3::Protocol::GeminiGenerateContent => V4::GeminiGenerateContent,
+        v3::Protocol::GeminiLive => V4::GeminiLive,
+        v3::Protocol::GeminiDecisions => V4::GeminiDecisions,
+        v3::Protocol::Ollama => V4::Ollama,
+    }
+}
+
+pub fn v3_protocol(value: windagent_api_v4::ns::model::Protocol) -> v3::Protocol {
+    use windagent_api_v4::ns::model::Protocol as V4;
+    match value {
+        V4::OpenaiChat => v3::Protocol::OpenaiChat,
+        V4::OpenaiResponses => v3::Protocol::OpenaiResponses,
+        V4::AnthropicMessages => v3::Protocol::AnthropicMessages,
+        V4::GeminiGenerateContent => v3::Protocol::GeminiGenerateContent,
+        V4::GeminiLive => v3::Protocol::GeminiLive,
+        V4::GeminiDecisions => v3::Protocol::GeminiDecisions,
+        V4::Ollama => v3::Protocol::Ollama,
     }
 }
 

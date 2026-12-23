@@ -33,6 +33,15 @@ import type {
 import { assistantScenarios } from "./suite/assistant";
 import { companyScenarios } from "./suite/company";
 import { vmScenarios } from "./suite/vm";
+import type { ErrorCode, Topic, Watermark } from "../../src";
+import { workspaceScenarios } from "./suite/workspace";
+import { fileScenarios } from "./suite/file";
+import { changeScenarios } from "./suite/change";
+import { noteScenarios } from "./suite/note";
+import { checkpointScenarios } from "./suite/checkpoint";
+import { gitScenarios } from "./suite/git";
+import { modelScenarios } from "./suite/model";
+import { settingScenarios } from "./suite/setting";
 
 /** What the fake model of a real host has to react to. */
 export const PROMPTS = {
@@ -48,7 +57,7 @@ export const PROMPTS = {
  * `orchestration`: the workspace has a run with at least two workers that stay
  * running long enough to be paused and reassigned.
  */
-export type ContractNeed = keyof typeof PROMPTS | "orchestration";
+export type ContractNeed = keyof typeof PROMPTS | "orchestration" | "checkpoint";
 
 export interface ContractHost {
   transport: Transport;
@@ -71,12 +80,61 @@ const NEXT: Record<TurnState, TurnState[]> = {
   interrupted: ["queued"],
 };
 
-async function until(condition: () => boolean, label: string): Promise<void> {
+export async function until(condition: () => boolean, label: string): Promise<void> {
   const end = Date.now() + 10_000;
   while (!condition()) {
     if (Date.now() > end) throw new Error(`Chờ quá lâu: ${label}`);
     await new Promise((resolve) => setTimeout(resolve, 2));
   }
+}
+
+/** Waits for an item that `predicate` finds among the items collected so far. */
+export async function waitFor<T>(
+  items: readonly T[],
+  predicate: (item: T) => boolean,
+  label: string,
+): Promise<T> {
+  await until(() => items.some(predicate), label);
+  for (const item of items) {
+    if (predicate(item)) return item;
+  }
+  throw new Error(`Không có ${label}`);
+}
+
+/** Calls that must fail with `code`; returns the error for its details. */
+export async function failure(
+  run: () => Promise<unknown>,
+  code: ErrorCode,
+): Promise<import("../../src").ApiError> {
+  try {
+    await run();
+  } catch (error) {
+    if (isApiError(error, code)) return error;
+    if (error instanceof Error) throw new Error(`Mong lỗi ${code}, nhận: ${error.message}`);
+    throw error;
+  }
+  throw new Error(`Mong lỗi ${code} nhưng lệnh thành công.`);
+}
+
+/** A subscription of one topic that keeps the events for waits and checks. */
+export async function watch<T extends { type: string; data: unknown }>(
+  api: Client,
+  topic: Topic,
+  since: Watermark,
+  onResync: () => Promise<Watermark>,
+): Promise<{ events: T[]; wait(predicate: (event: T) => boolean, label: string): Promise<T> }> {
+  const events: T[] = [];
+  await api.event.subscribe(
+    [{ topic, since }],
+    (event) => {
+      events.push(event as unknown as T);
+    },
+    { onResync },
+  );
+  return {
+    events,
+    wait: (predicate, label) => waitFor(events, predicate, label),
+  };
 }
 
 /** A transport that the test can cut, as a lost connection would. */
@@ -159,7 +217,7 @@ async function using(
   }
 }
 
-async function newSession({ api, host }: Context): Promise<string> {
+export async function newSession({ api, host }: Context): Promise<string> {
   const { session } = await api.session.create({
     workspace_id: host.workspaceId,
     model_ref: host.modelRef,
@@ -202,7 +260,7 @@ async function follow({ api }: Context, sessionId: string) {
   return screen;
 }
 
-const say = (api: Client, session_id: string, text: string) =>
+export const say = (api: Client, session_id: string, text: string) =>
   api.turn.start({ session_id, content: [{ type: "text", text }] });
 
 /** The history part of a view, which a new snapshot must reproduce. */
@@ -377,6 +435,14 @@ async function followRun({ api, host }: Context) {
 }
 
 const SCENARIOS: Scenario[] = [
+  ...workspaceScenarios,
+  ...fileScenarios,
+  ...changeScenarios,
+  ...noteScenarios,
+  ...checkpointScenarios,
+  ...gitScenarios,
+  ...modelScenarios,
+  ...settingScenarios,
   {
     name: "điều phối: tạm dừng, tiếp tục, giao lại",
     needs: [

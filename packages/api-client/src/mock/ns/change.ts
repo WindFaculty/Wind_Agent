@@ -24,6 +24,7 @@ import { newestFirst } from "../page";
 import type { Handlers, MockHost } from "../server";
 import { MOCK_WORKSPACE_ID, type Store } from "../state";
 import { readFileContent, removeFileContent, restoreFileContent } from "./file";
+import { workspaceExists } from "./workspace";
 
 interface ChangeRecord {
   change: Change;
@@ -572,6 +573,9 @@ function checkpointList(host: MockHost, workspaceId: string): Checkpoint[] {
 
 export const changeHandlers = {
   "change.list": (params, { host }) => {
+    if (!workspaceExists(host.store, params.workspace_id)) {
+      fail("not_found", "Không tìm thấy workspace.");
+    }
     ensureWrites(host.store);
     const state = stateOf(host.store);
     const records = [...state.changes.values()].filter(
@@ -761,9 +765,12 @@ export const changeHandlers = {
     if (anchor !== undefined) {
       validateAnchor(anchor);
       note.anchor = anchor;
+      note.outdated = false;
     }
-    note.revision += 1;
-    note.updated_ms = host.store.now();
+    if (body !== undefined || anchor !== undefined) {
+      note.revision += 1;
+      note.updated_ms = host.store.now();
+    }
     host.bus.publish(`workspace:${note.workspace_id}`, { type: "note.updated", data: note });
     return note;
   },
@@ -771,9 +778,11 @@ export const changeHandlers = {
     const note = stateOf(host.store).notes.get(note_id);
     if (!note) fail("not_found", "Không tìm thấy ghi chú.");
     requireNoteRevision(note, expected_revision);
-    note.resolved = resolved;
-    note.revision += 1;
-    note.updated_ms = host.store.now();
+    if (note.resolved !== resolved) {
+      note.resolved = resolved;
+      note.revision += 1;
+      note.updated_ms = host.store.now();
+    }
     host.bus.publish(`workspace:${note.workspace_id}`, { type: "note.updated", data: note });
     return note;
   },
@@ -800,9 +809,12 @@ export const changeHandlers = {
       .sort((a, b) => a.created_ms - b.created_ms || a.note_id.localeCompare(b.note_id));
     return { items, watermark: host.bus.watermark(`workspace:${params.workspace_id}`) };
   },
-  "checkpoint.list": ({ workspace_id }, { host }) => ({
-    items: checkpointList(host, workspace_id),
-  }),
+  "checkpoint.list": ({ workspace_id }, { host }) => {
+    if (!workspaceExists(host.store, workspace_id)) {
+      fail("not_found", "Không tìm thấy workspace.");
+    }
+    return { items: checkpointList(host, workspace_id) };
+  },
   "checkpoint.diff": ({ workspace_id, checkpoint_id, against }, { host }) => {
     const record = stateOf(host.store).checkpoints.get(checkpoint_id);
     if (!record || record.workspace_id !== workspace_id) {

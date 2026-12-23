@@ -79,6 +79,11 @@ export function publishWorkspace(host: MockHost, workspaceId: string): void {
   if (record) publish(host, record);
 }
 
+/** Whether a workspace id is known to the mock store. */
+export function workspaceExists(store: Store, workspaceId: string): boolean {
+  return stateOf(store).records.has(workspaceId);
+}
+
 export function seedWorkspaces(store: Store): void {
   const state = stateOf(store);
   const now = store.now();
@@ -148,6 +153,7 @@ export const workspaceHandlers = {
   },
   "workspace.close": ({ workspace_id }, { host }) => {
     const record = find(host, workspace_id);
+    if (!record.is_open) fail("not_found", "Không tìm thấy workspace.");
     record.is_open = false;
     return publish(host, record);
   },

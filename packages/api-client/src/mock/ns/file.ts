@@ -411,17 +411,18 @@ export const fileHandlers = {
         });
       }
     }
-    const sorted = [...entries.values()].sort((a, b) => a.path.localeCompare(b.path, "en"));
-    const offset = params.cursor === undefined ? 0 : Number(params.cursor);
-    if (!Number.isInteger(offset) || offset < 0 || offset > sorted.length) {
-      invalid("cursor", "Cursor không hợp lệ.");
-    }
-    const size = pageSize(params.limit, 500);
-    const items = sorted.slice(offset, offset + size);
-    const next = offset + size;
+    const sorted = [...entries.values()].sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0));
+    const cursor = params.cursor;
+    if (cursor !== undefined && cursor === "") invalid("cursor", "Cursor không hợp lệ.");
+    const rest = cursor === undefined ? sorted : sorted.filter((entry) => entry.path > cursor);
+    const limit = params.limit ?? 500;
+    if (!Number.isInteger(limit) || limit < 1) invalid("limit", "limit phải là số nguyên dương.");
+    const size = Math.min(limit, 2000);
+    const items = rest.slice(0, size);
+    const tail = items.at(-1);
     return {
       items,
-      ...(next < sorted.length && { next_cursor: String(next) }),
+      ...(rest.length > size && tail !== undefined && { next_cursor: tail.path }),
       watermark: host.bus.watermark(`workspace:${params.workspace_id}`),
     };
   },
@@ -431,14 +432,15 @@ export const fileHandlers = {
     if (record.secret) {
       fail("secret_file", "Tệp có thể chứa bí mật nên không đọc được.", { path });
     }
-    const lines = record.content.split("\n");
+    // Lines keep their own line endings, as the real host returns them.
+    const lines = record.content.match(/[^\r\n]*(?:\r\n|\r|\n)|[^\r\n]+$/g) ?? [];
     const total = lines.length;
     const range: LineRange = params.range ?? { start_line: 1, end_line: Math.min(total, 2000) };
     if (range.start_line < 1 || range.end_line < range.start_line) {
       invalid("range", "Khoảng dòng không hợp lệ.");
     }
     const end = Math.min(range.end_line, total);
-    const content = range.start_line > total ? "" : lines.slice(range.start_line - 1, end).join("\n");
+    const content = range.start_line > total ? "" : lines.slice(range.start_line - 1, end).join("");
     return {
       content,
       version: record.version,

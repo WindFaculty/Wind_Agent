@@ -231,7 +231,9 @@ pub struct ChangeFileListResult {
 pub enum NoteAnchor {
     /// A line or a range of lines in the file, 1-based with both ends included.
     Line { range: LineRange },
-    /// A passage of text, such as the text the user selected.
+    /// A passage of text, such as the text the user selected. A quote with a
+    /// `selector` (text picked on an HTML preview page) is not moved by the
+    /// host: the page finds it again itself.
     Quote { quote: TextQuote },
 }
 

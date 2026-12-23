@@ -68,7 +68,8 @@ impl SecurityMock {
     }
 
     fn release(&self) {
-        let _ = self.gate.send(true);
+        // `send` drops the value when no call has reached the gate yet.
+        self.gate.send_replace(true);
     }
 }
 
