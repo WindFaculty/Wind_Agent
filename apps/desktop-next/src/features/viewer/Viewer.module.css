@@ -1,0 +1,53 @@
+.tabs {
+  display: flex;
+  flex: none;
+  overflow-x: auto;
+  border-bottom: 1px solid var(--line);
+  background: var(--side);
+  scrollbar-width: none;
+}
+
+.tab {
+  display: flex;
+  flex: none;
+  align-items: center;
+  border-right: 1px solid var(--line);
+  color: var(--muted);
+}
+
+.tab button {
+  height: 42px;
+  padding: 0 4px 0 14px;
+}
+
+.tab button + button {
+  display: grid;
+  place-items: center;
+  padding: 0 10px 0 4px;
+}
+
+.on {
+  background: var(--pane);
+  box-shadow: inset 0 -2px var(--accent);
+  color: var(--ink);
+  font-weight: 500;
+}
+
+.body {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+  overflow: auto;
+}
+
+.text {
+  padding: 18px 20px 30px;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+
+.cut {
+  padding: 0 20px 24px;
+  color: var(--muted);
+}

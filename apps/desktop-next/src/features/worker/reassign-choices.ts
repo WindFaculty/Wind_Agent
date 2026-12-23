@@ -1,0 +1,50 @@
+import { HOST_ID, placeId } from "@/entities/machine";
+import type {
+  ModelRef,
+  OrchestrationView,
+  OrchestrationWorker,
+  OrchestrationWorkerReassignParams,
+} from "@/shared/api";
+
+export interface Picked {
+  /** `HOST_ID` or the id of a machine. */
+  place: string;
+  runner: string;
+  model: string;
+}
+
+const AUTO: ModelRef = { provider_id: "auto", model_id: "auto" };
+const modelKey = (model: ModelRef): string => `${model.provider_id}/${model.model_id}`;
+
+export const keysOf = ({ place, runner, model_ref }: OrchestrationWorker): Picked => ({
+  place: placeId(place),
+  runner,
+  model: modelKey(model_ref),
+});
+
+/** The host does not list runners and models yet, so offer what this plan already uses. */
+export function choicesOf(view: OrchestrationView): { runners: string[]; models: Map<string, ModelRef> } {
+  const workers = view.tasks.flatMap((task) => task.workers);
+  return {
+    runners: [...new Set(workers.map((worker) => worker.runner))],
+    models: new Map([AUTO, ...workers.map((worker) => worker.model_ref)].map((model) => [modelKey(model), model])),
+  };
+}
+
+/** Only what differs from the worker now; undefined when nothing does. */
+export function changeOf(
+  worker: OrchestrationWorker,
+  picked: Picked,
+  models: ReadonlyMap<string, ModelRef>,
+): Omit<OrchestrationWorkerReassignParams, "worker_id"> | undefined {
+  const now = keysOf(worker);
+  const model = picked.model === now.model ? undefined : models.get(picked.model);
+  const change = {
+    ...(picked.place !== now.place && {
+      place: picked.place === HOST_ID ? { type: "host" as const } : { type: "vm" as const, vm_id: picked.place },
+    }),
+    ...(picked.runner !== now.runner && { runner: picked.runner }),
+    ...(model && { model_ref: model }),
+  };
+  return Object.keys(change).length > 0 ? change : undefined;
+}

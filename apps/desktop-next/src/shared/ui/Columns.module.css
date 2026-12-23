@@ -1,0 +1,22 @@
+.group {
+  height: 100%;
+}
+
+.grip {
+  position: relative;
+  width: var(--gap);
+}
+
+.grip::after {
+  position: absolute;
+  inset: 42% 4px;
+  border-radius: 9px;
+  background: var(--sky-hover);
+  content: "";
+}
+
+.grip:hover::after,
+.grip:focus-visible::after,
+.grip[data-separator="active"]::after {
+  background: var(--accent);
+}

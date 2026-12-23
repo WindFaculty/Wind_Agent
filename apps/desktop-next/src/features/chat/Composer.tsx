@@ -1,0 +1,114 @@
+import { ArrowUp, Paperclip, Square, X } from "lucide-react";
+import { useRef, useState, type KeyboardEvent } from "react";
+import type { ContentBlock } from "@/shared/api";
+import { Button, IconButton } from "@/shared/ui/Button";
+import css from "./Composer.module.css";
+import { readImage, type Attachment } from "./attachment";
+
+interface Props {
+  running: boolean;
+  /** Resolves with `true` when the message was taken, which clears the box. */
+  onSend(content: ContentBlock[]): Promise<boolean>;
+  onStop(): void;
+  onError(message: string): void;
+}
+
+export function Composer({ running, onSend, onStop, onError }: Props) {
+  const [text, setText] = useState("");
+  const [images, setImages] = useState<Attachment[]>([]);
+  const [sending, setSending] = useState(false);
+  const picker = useRef<HTMLInputElement>(null);
+  const ready = !sending && (text.trim() !== "" || images.length > 0);
+
+  async function send() {
+    if (!ready) return;
+    setSending(true);
+    const typed = text.trim();
+    const content: ContentBlock[] = [
+      ...(typed ? [{ type: "text" as const, text: typed }] : []),
+      ...images.map((image) => image.block),
+    ];
+    if (await onSend(content)) {
+      setText("");
+      setImages([]);
+    }
+    setSending(false);
+  }
+
+  function onKeyDown(event: KeyboardEvent) {
+    // While the Vietnamese input method composes, Enter only confirms the word.
+    if (event.key !== "Enter" || event.shiftKey || event.nativeEvent.isComposing) return;
+    event.preventDefault();
+    void send();
+  }
+
+  async function attach(files: Iterable<File>) {
+    for (const file of files) {
+      try {
+        const image = await readImage(file);
+        setImages((list) => [...list, image]);
+      } catch (error) {
+        onError(error instanceof Error ? error.message : String(error));
+      }
+    }
+  }
+
+  return (
+    <div className={css.box}>
+      {images.length > 0 && (
+        <ul className={css.images}>
+          {images.map((image) => (
+            <li key={image.id}>
+              <img src={image.url} alt={image.name} />
+              <button
+                type="button"
+                aria-label={`Bỏ ${image.name}`}
+                onClick={() => setImages((list) => list.filter((other) => other !== image))}
+              >
+                <X size={13} />
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+      <textarea
+        aria-label="Tin nhắn cho agent chính"
+        placeholder={running ? "Nhắn thêm để chỉnh hướng việc đang làm" : "Giao việc cho agent chính"}
+        value={text}
+        onChange={(event) => setText(event.target.value)}
+        onKeyDown={onKeyDown}
+        onPaste={(event) => {
+          if (event.clipboardData.files.length === 0) return;
+          event.preventDefault();
+          void attach(event.clipboardData.files);
+        }}
+      />
+      <div className={css.row}>
+        <input
+          ref={picker}
+          hidden
+          type="file"
+          accept="image/png,image/jpeg,image/webp,image/gif"
+          multiple
+          onChange={(event) => {
+            void attach([...(event.target.files ?? [])]);
+            event.target.value = "";
+          }}
+        />
+        <IconButton label="Đính kèm ảnh" onClick={() => picker.current?.click()}>
+          <Paperclip />
+        </IconButton>
+        <span className={css.gap} />
+        {running && (
+          <Button tone="danger" onClick={onStop}>
+            <Square />
+            Dừng
+          </Button>
+        )}
+        <Button tone="primary" aria-label="Gửi" title="Gửi" disabled={!ready} onClick={() => void send()}>
+          <ArrowUp />
+        </Button>
+      </div>
+    </div>
+  );
+}

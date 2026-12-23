@@ -1,0 +1,19 @@
+.facts {
+  display: grid;
+  gap: 7px;
+  font-variant-numeric: tabular-nums;
+}
+
+.facts div {
+  display: flex;
+  gap: 12px;
+  justify-content: space-between;
+}
+
+.facts dt {
+  color: var(--muted);
+}
+
+.facts dd {
+  text-align: end;
+}

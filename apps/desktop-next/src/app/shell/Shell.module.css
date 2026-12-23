@@ -1,0 +1,172 @@
+.shell {
+  position: relative;
+  display: grid;
+  grid-template:
+    "top top" 58px
+    "rail main" minmax(0, 1fr)
+    "status status" 34px / 86px minmax(0, 1fr);
+  height: 100%;
+}
+
+.main {
+  grid-area: main;
+  min-height: 0;
+  padding-right: var(--gap);
+}
+
+.scene {
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+
+.scene path {
+  fill: none;
+  stroke: var(--gust);
+  stroke-linecap: round;
+}
+
+/* Thanh trên */
+.top {
+  display: flex;
+  grid-area: top;
+  align-items: center;
+  gap: 14px;
+  padding: 0 14px 0 16px;
+  color: var(--sky-ink);
+}
+
+.brand {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 1.18em;
+  font-weight: 600;
+  letter-spacing: -0.02em;
+  white-space: nowrap;
+}
+
+.brand img {
+  width: 32px;
+  height: 32px;
+}
+
+.assistant {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: 12px;
+  max-width: 620px;
+  height: 40px;
+  margin-inline: auto;
+  padding: 0 14px;
+  overflow: hidden;
+  border-radius: 99px;
+  background: var(--sky-field);
+}
+
+.assistant b {
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.assistant span {
+  flex: 1;
+  overflow: hidden;
+  color: var(--sky-muted);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.wind {
+  flex: none;
+  width: 92px;
+  height: 24px;
+}
+
+.notices p {
+  padding: 10px 11px;
+  color: var(--muted);
+}
+
+.notices .seen {
+  color: var(--muted);
+}
+
+/* Thanh bên */
+.rail {
+  display: flex;
+  flex-direction: column;
+  grid-area: rail;
+  gap: 4px;
+  padding: 10px 8px;
+}
+
+.rail button {
+  position: relative;
+  display: grid;
+  gap: 5px;
+  justify-items: center;
+  padding: 11px 2px 9px;
+  border-radius: var(--radius-sm);
+  color: var(--sky-muted);
+  font-size: var(--text-sm);
+  line-height: 1.2;
+}
+
+.rail button:hover {
+  background: var(--sky-hover);
+  color: var(--sky-ink);
+}
+
+.rail button[aria-current] {
+  background: var(--solid);
+  color: var(--accent);
+  font-weight: 600;
+}
+
+/* Thanh trạng thái */
+.status {
+  display: flex;
+  grid-area: status;
+  align-items: center;
+  gap: 2px;
+  padding: 0 10px;
+  overflow-x: auto;
+  color: var(--sky-muted);
+  font-size: var(--text-sm);
+  font-variant-numeric: tabular-nums;
+  scrollbar-width: none;
+}
+
+.status > button,
+.status > span {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 7px;
+  height: 26px;
+  padding: 0 10px;
+  border-radius: 8px;
+  white-space: nowrap;
+}
+
+.status > button:hover {
+  background: var(--sky-hover);
+  color: var(--sky-ink);
+}
+
+.status > .gap {
+  flex: 1;
+}
+
+.plan {
+  width: 64px;
+}
+
+@media (max-width: 860px) {
+  .assistant span {
+    display: none;
+  }
+}

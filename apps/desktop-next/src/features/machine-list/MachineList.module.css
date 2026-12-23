@@ -1,0 +1,77 @@
+.list {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+}
+
+.place {
+  display: grid;
+  gap: 4px;
+  padding: 10px;
+  border-bottom: 1px solid var(--line);
+}
+
+.head {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 8px;
+  align-items: start;
+}
+
+.head > button[role="switch"] {
+  margin: 9px 6px 0 0;
+}
+
+.head > button:first-child,
+.job {
+  display: grid;
+  gap: 3px;
+  width: 100%;
+  padding: 8px 11px;
+  border-radius: var(--radius-sm);
+}
+
+.head > button:first-child:hover,
+.job:hover {
+  background: var(--hover);
+}
+
+.head > button[aria-current],
+.job[aria-current] {
+  background: var(--soft);
+}
+
+.place b {
+  font-weight: 600;
+}
+
+.head b {
+  display: flex;
+  gap: 9px;
+  align-items: center;
+}
+
+.head span,
+.job > span:not(:last-child) {
+  color: var(--muted);
+}
+
+.head span {
+  font-size: var(--text-sm);
+}
+
+.ask {
+  display: flex;
+  grid-column: 1 / -1;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 10px 12px;
+  border-radius: var(--radius-sm);
+  background: var(--need-soft);
+}
+
+.create {
+  display: grid;
+  gap: 12px;
+  padding: 8px;
+}

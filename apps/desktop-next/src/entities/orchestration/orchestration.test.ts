@@ -1,0 +1,89 @@
+import { expect, test } from "bun:test";
+import type { OrchestrationWorkerState } from "@/shared/api";
+import { Live, type LiveState } from "@/shared/api/live";
+import { MOCK_WORKSPACE_ID } from "@/shared/api/mock";
+import { setup } from "@/shared/api/mock-session";
+import { allJobs, controls, pickJob, planSteps } from "./model";
+import { logLive, runLive } from "./queries";
+
+const data = <S>(live: { store: { getState(): LiveState<S> } }): S => {
+  const state = live.store.getState();
+  if (state.status !== "ready") throw new Error(`live is ${state.status}`);
+  return state.data;
+};
+
+async function openPlan() {
+  const host = await setup("long_task");
+  const { items } = await host.settle(host.client.orchestration.run.list({ workspace_id: MOCK_WORKSPACE_ID }));
+  const runId = items[0]!.run_id;
+  const live = new Live(host.client, runLive, runId, () => {});
+  live.retain();
+  await host.run(300);
+  return { ...host, runId, live, jobs: () => allJobs(planSteps(data(live))) };
+}
+
+test("a plan reads as steps with their work, and says what each waits for", async () => {
+  const { live, jobs } = await openPlan();
+  const steps = planSteps(data(live));
+  expect(steps.map((step) => step.jobs.length)).toEqual([1, 3, 1, 1]);
+  expect(steps.map((step) => step.waitsFor)).toEqual([[], [], [2], [3]]);
+  expect(pickJob(jobs())?.worker?.state).toBe("waiting_user");
+});
+
+test("a step without parts is work itself", async () => {
+  const { live } = await openPlan();
+  const view = data(live);
+  const alone = view.tasks.filter((task) => task.parent_id === undefined).slice(0, 1);
+  expect(planSteps({ ...view, tasks: alone })[0]!.jobs.map((job) => job.task)).toEqual(alone);
+});
+
+test("work handed over stays in place and shows the new attempt", async () => {
+  const { client, live, jobs, run, runId, settle } = await openPlan();
+  const before = jobs().find((job) => job.worker?.state === "running")!;
+  await settle(
+    client.orchestration.worker.reassign({ worker_id: before.worker!.worker_id, place: { type: "host" } }),
+  );
+  await run(6000);
+  const after = jobs().find((job) => job.task.task_id === before.task.task_id)!;
+  expect(after.attempts).toBe(2);
+  expect(after.worker!.worker_id).not.toBe(before.worker!.worker_id);
+  expect(after.worker!.place).toEqual({ type: "host" });
+
+  live.stop();
+  const { watermark: _, ...fresh } = await settle(client.orchestration.run.get({ run_id: runId }));
+  expect(data(live)).toEqual(fresh);
+});
+
+test("a worker's log follows that worker only", async () => {
+  const { client, jobs, run, runId, settle } = await openPlan();
+  const [one, two] = jobs().filter((job) => job.worker?.state === "running");
+  const workerId = one!.worker!.worker_id;
+  const log = new Live(client, logLive, { runId, workerId }, () => {});
+  log.retain();
+  await run(300);
+  const count = data(log).entries.length;
+  await settle(client.orchestration.worker.pause({ worker_id: two!.worker!.worker_id }));
+  await settle(client.orchestration.worker.pause({ worker_id: workerId }));
+  await run(300);
+  expect(data(log).entries.slice(count).filter((entry) => entry.text === "Bạn tạm dừng")).toHaveLength(1);
+});
+
+test("offered controls are the ones the host accepts", async () => {
+  const states: OrchestrationWorkerState[] = ["starting", "running", "waiting_user", "succeeded"];
+  for (const state of states) {
+    const { client, jobs, run, settle } = await openPlan();
+    for (let i = 0; i < 100 && !jobs().some((job) => job.worker?.state === state); i++) {
+      const busy = jobs().find((job) => job.worker?.state === "running");
+      if (state === "starting" && busy) await settle(client.orchestration.worker.reassign({ worker_id: busy.worker!.worker_id }));
+      await run(200);
+    }
+    const { worker_id } = jobs().find((job) => job.worker?.state === state)!.worker!;
+    const accepted = (command: Promise<unknown>) => settle(command.then(() => true, () => false));
+    const can = controls(state);
+    // Refused commands change nothing, so the accepted ones go last.
+    if (!can.resume) expect(await accepted(client.orchestration.worker.resume({ worker_id }))).toBe(false);
+    if (!can.pause) expect(await accepted(client.orchestration.worker.pause({ worker_id }))).toBe(false);
+    expect(await accepted(client.orchestration.worker.stop({ worker_id }))).toBe(can.stop);
+    if (can.stop) expect(await accepted(client.orchestration.worker.retry({ worker_id }))).toBe(true);
+  }
+});

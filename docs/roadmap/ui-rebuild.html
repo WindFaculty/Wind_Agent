@@ -1,0 +1,536 @@
+<!doctype html>
+<html lang="vi">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="winddoc:id" content="DOC-UI-001">
+  <meta name="winddoc:type" content="planning">
+  <meta name="winddoc:status" content="draft">
+  <meta name="winddoc:owner" content="project-owner">
+  <meta name="winddoc:revision" content="1">
+  <title>Kế hoạch làm lại giao diện · WindAgent V2</title>
+  <link rel="stylesheet" href="../assets/docs.css">
+</head>
+<body>
+  <a class="skip" href="#content">Chuyển đến nội dung chính</a>
+  <header class="topbar">
+    <a class="brand" href="../index.html"><span class="brand-mark" aria-hidden="true">W</span>WindAgent V2<small>Docs</small></a>
+    <!-- winddoc:sync crumbs -->
+    <nav class="crumbs" aria-label="Vị trí trang">
+      <ol>
+        <li><a href="../index.html">Tài liệu</a></li>
+        <li><a href="backend-restructure.html">Tổ chức lại backend</a></li>
+        <li aria-current="page">Kế hoạch làm lại giao diện</li>
+      </ol>
+    </nav>
+    <!-- /winddoc:sync crumbs -->
+    <a class="menu-link" href="#site-nav">Danh mục</a>
+  </header>
+  <div class="shell">
+    <!-- winddoc:sync nav -->
+    <nav id="site-nav" class="site-nav" aria-label="Danh mục tài liệu">
+      <h2>Bắt đầu</h2>
+      <ul>
+        <li><a href="../index.html">Trang chủ tài liệu</a></li>
+        <li><a href="../../README.html">Giới thiệu dự án</a></li>
+        <li><a href="../guides/getting-started.html">Cài đặt và chạy Dev</a></li>
+        <li><a href="../guides/build-and-release.html">Kiểm tra, build và cài đặt</a></li>
+        <li><a href="../guides/troubleshooting.html">Tra lỗi runtime probe</a></li>
+      </ul>
+      <h2>Bản đồ dự án</h2>
+      <ul>
+        <li><a href="../atlas/index.html">Tổng quan bằng sơ đồ</a></li>
+        <li><a href="../atlas/architecture.html">Kiến trúc qua sơ đồ</a></li>
+        <li><a href="../atlas/flows.html">Luồng chạy từng bước</a></li>
+        <li><a href="../atlas/traceability.html">Truy vết yêu cầu</a></li>
+        <li><a href="../atlas/tools.html">Bản tương tác và video</a></li>
+        <li><a href="../guides/code-map.html">Bản đồ mã (code map)</a></li>
+      </ul>
+      <h2>G0 · Nền tảng</h2>
+      <ul>
+        <li><a href="../G0/plan.html">Kế hoạch G0</a></li>
+        <li><a href="../G0/environment.html">Môi trường kiểm thử</a></li>
+        <li><a href="../G0/test-plan.html">Kế hoạch kiểm thử</a></li>
+        <li><a href="../G0/test-report.html">Kết quả kiểm thử</a></li>
+        <li><a href="../G0/implementation-report.html">Báo cáo triển khai</a></li>
+        <li><a href="../G0/gate.html">Quyết định exit gate</a></li>
+      </ul>
+      <h2>G1 · Kiến trúc</h2>
+      <ul>
+        <li><a href="../G1/index.html">Tổng quan G1</a></li>
+        <li><a href="../G1/system-architecture.html">Kiến trúc hệ thống</a></li>
+        <li><a href="../G1/module-charters.html">Charter 7 module</a></li>
+        <li><a href="../G1/contracts-and-ipc.html">Hợp đồng IPC và sự kiện</a></li>
+        <li><a href="../G1/security-and-requirements.html">Yêu cầu và bảo mật</a></li>
+      </ul>
+      <h2>G2 · Vertical slice</h2>
+      <ul>
+        <li><a href="../G2/implementation-report.html">Báo cáo triển khai G2</a></li>
+      </ul>
+      <h2>Sản phẩm</h2>
+      <ul>
+        <li><a href="../product/agent-workbench.html">Ứng dụng lập trình đa model</a></li>
+        <li><a href="../product/assistant-desktop-control.html">Trợ lý ảo điều khiển desktop (Freefall-style)</a></li>
+      </ul>
+      <h2>G3 · Kiến trúc M1</h2>
+      <ul>
+        <li><a href="../G3/index.html">Tổng quan kiến trúc M1</a></li>
+        <li><a href="../G3/system-architecture.html">Kiến trúc hệ thống M1</a></li>
+        <li><a href="../G3/modules.html">Crate và module M1</a></li>
+        <li><a href="../G3/protocol-v3.html">Protocol v3</a></li>
+        <li><a href="../G3/agent-runtime.html">Agent runtime</a></li>
+        <li><a href="../G3/workspace-and-storage.html">Workspace Engine và lưu trữ</a></li>
+        <li><a href="../G3/model-gateway.html">Model gateway</a></li>
+        <li><a href="../G3/desktop-ui.html">Giao diện desktop</a></li>
+        <li><a href="../G3/security.html">Bảo mật và quyền M1</a></li>
+        <li><a href="../G3/implementation-plan.html">Kế hoạch triển khai M1</a></li>
+        <li><a href="../G3/implementation-report.html">Báo cáo triển khai M1</a></li>
+        <li><a href="../G3/oss-research.html">Nghiên cứu OSS và câu hỏi</a></li>
+        <li><a href="../G3/poc-results.html">Kết quả PoC</a></li>
+      </ul>
+      <h2>G4 · Kiến trúc M2</h2>
+      <ul>
+        <li><a href="../G4/index.html">Tổng quan kiến trúc M2</a></li>
+        <li><a href="../G4/oss-research.html">Nghiên cứu OSS và câu hỏi M2</a></li>
+        <li><a href="../G4/poc-results.html">Kết quả PoC M2</a></li>
+        <li><a href="../G4/protocol-v3-m2.html">Bổ sung giao thức v3</a></li>
+        <li><a href="../G4/model-gateway-m2.html">Model gateway M2</a></li>
+        <li><a href="../G4/gateway-resilience.html">Chống lỗi và tự chuyển provider</a></li>
+        <li><a href="../G4/web-and-browser.html">Web search và trình duyệt</a></li>
+        <li><a href="../G4/sandbox-m2.html">Sandbox và bảo mật M2</a></li>
+        <li><a href="../G4/desktop-ui-m2.html">Giao diện desktop M2</a></li>
+        <li><a href="../G4/implementation-plan.html">Kế hoạch triển khai M2</a></li>
+        <li><a href="../G4/implementation-report.html">Báo cáo triển khai M2</a></li>
+      </ul>
+      <h2>G5 · Kiến trúc M3</h2>
+      <ul>
+        <li><a href="../G5/index.html">Tổng quan kiến trúc M3a</a></li>
+        <li><a href="../G5/oss-research.html">Nghiên cứu thị trường, OSS và câu hỏi M3</a></li>
+        <li><a href="../G5/poc-results.html">Kết quả PoC M3a</a></li>
+        <li><a href="../G5/protocol-v3-m3a.html">Bổ sung giao thức v3 cho M3a</a></li>
+        <li><a href="../G5/extensions-m3a.html">Tiến trình, skills, MCP và hooks</a></li>
+        <li><a href="../G5/agent-quality-m3a.html">Plan, memory, LSP và checkpoint</a></li>
+        <li><a href="../G5/security-m3a.html">Bảo mật M3a</a></li>
+        <li><a href="../G5/desktop-ui-m3a.html">Giao diện desktop M3a</a></li>
+        <li><a href="../G5/baseline-swebench.html">Baseline benchmark giữ năng lực</a></li>
+        <li><a href="../G5/implementation-plan.html">Kế hoạch triển khai M3a</a></li>
+        <li><a href="../G5/implementation-report.html">Báo cáo triển khai M3a</a></li>
+        <li><a href="../G5/manager-m3b.html">Agent manager, lịch chạy và ACP (M3b)</a></li>
+        <li><a href="../G5/security-ui-m3b.html">Bảo mật và giao diện M3b</a></li>
+        <li><a href="../G5/implementation-plan-m3b.html">Kế hoạch triển khai M3b</a></li>
+        <li><a href="../G5/implementation-report-m3b.html">Báo cáo triển khai M3b</a></li>
+      </ul>
+      <h2>G6 · Máy ảo agent</h2>
+      <ul>
+        <li><a href="../G6/vm-poc-plan.html">Kế hoạch PoC máy ảo agent (NVX)</a></li>
+        <li><a href="../G6/poc-results.html">Kết quả PoC máy ảo agent</a></li>
+        <li><a href="../G6/agent-in-vm-plan.html">Kế hoạch áp dụng agent trong máy ảo</a></li>
+        <li><a href="../G6/implementation-report.html">Báo cáo triển khai máy ảo agent (V1–V5)</a></li>
+        <li><a href="../G6/hotplug-display-report.html">Báo cáo cắm nóng tài nguyên và màn hình trực tiếp</a></li>
+        <li><a href="../G6/agent-vm-report.html">Báo cáo hoàn thiện agent trong máy ảo</a></li>
+      </ul>
+      <h2>G7 · Hai chế độ chạy</h2>
+      <ul>
+        <li><a href="../G7/index.html">Tổng quan kiến trúc G7</a></li>
+        <li><a href="../G7/implementation-plan.html">Kế hoạch triển khai G7</a></li>
+        <li><a href="../G7/implementation-report.html">Báo cáo triển khai G7</a></li>
+      </ul>
+      <h2>Agent tự chủ</h2>
+      <ul>
+        <li><a href="long-running-agents.html">Kế hoạch chạy nhiều ngày và tự cải thiện</a></li>
+        <li><a href="context-token-budget.html">Kế hoạch thu gọn ngữ cảnh và kiểm soát token</a></li>
+        <li><a href="orca-adoption.html">Nghiên cứu Orca và kế hoạch orchestration</a></li>
+        <li><a href="orchestration-roadmap.html">Roadmap orchestration, worktree, review và triggers</a></li>
+        <li><a href="orchestration-design.html">Thiết kế orchestration, hộp thư và quyền coordinator</a></li>
+        <li><a href="orchestration-report.html">Báo cáo triển khai orchestration (PH01–PH22)</a></li>
+        <li><a href="fast-worker.html">Kế hoạch worker nhanh 131k token</a></li>
+      </ul>
+      <h2>Tổ chức lại backend</h2>
+      <ul>
+        <li><a href="backend-restructure.html">Kế hoạch tổ chức lại backend</a></li>
+        <li><a href="api-v4.html">Hợp đồng API v4 cho giao diện mới</a></li>
+        <li><a href="ui-rebuild.html" aria-current="page">Kế hoạch làm lại giao diện</a></li>
+      </ul>
+      <h2>Quyết định kiến trúc</h2>
+      <ul>
+        <li><a href="../adr/index.html">Sổ ADR</a></li>
+        <li><a href="../adr/ADR-G0-001-stack-and-monorepo.html">G0-001 · Stack và monorepo</a></li>
+        <li><a href="../adr/ADR-G0-002-profile-isolation.html">G0-002 · Cô lập profile</a></li>
+        <li><a href="../adr/ADR-G0-003-ipc-sidecar.html">G0-003 · Probe và IPC v1</a></li>
+        <li><a href="../adr/ADR-G0-004-packaging.html">G0-004 · Installer NSIS</a></li>
+        <li><a href="../adr/ADR-DOC-001-html-canonical.html">DOC-001 · HTML chuẩn tắc</a></li>
+        <li><a href="../adr/ADR-DOC-002-id-and-relations.html">DOC-002 · ID và quan hệ</a></li>
+        <li><a href="../adr/ADR-DOC-003-workspace-and-ir.html">DOC-003 · Workspace và IR</a></li>
+        <li><a href="../adr/ADR-DOC-004-local-first-artifacts.html">DOC-004 · Artifact local-first</a></li>
+        <li><a href="../adr/ADR-DOC-005-readonly-context-mcp.html">DOC-005 · Context read-only</a></li>
+        <li><a href="../adr/ADR-DOC-006-quality-gates-lifecycle.html">DOC-006 · Quality gates</a></li>
+        <li><a href="../adr/ADR-DOC-007-facts-and-generated-regions.html">DOC-007 · Lớp sự thật</a></li>
+        <li><a href="../adr/ADR-DOC-008-code-doc-linking.html">DOC-008 · Nối mã và tài liệu</a></li>
+        <li><a href="../adr/ADR-DOC-009-ai-proposals.html">DOC-009 · Đề xuất do AI viết</a></li>
+        <li><a href="../adr/ADR-DOC-010-generated-diagrams.html">DOC-010 · Sơ đồ sinh tự động</a></li>
+        <li><a href="../adr/ADR-G1-001-ipc-transport-and-lifecycle.html">G1-001 · IPC v2</a></li>
+        <li><a href="../adr/ADR-G1-002-cancellation-and-state-ownership.html">G1-002 · Hủy và trạng thái</a></li>
+        <li><a href="../adr/ADR-G1-003-policy-approval-and-credential-boundary.html">G1-003 · Phê duyệt và credential</a></li>
+        <li><a href="../adr/ADR-G3-001-protocol-v3-acp.html">G3-001 · Protocol v3 (ACP)</a></li>
+        <li><a href="../adr/ADR-G3-002-session-turn-item.html">G3-002 · Session, Turn, Item</a></li>
+        <li><a href="../adr/ADR-G3-003-event-log-sqlite.html">G3-003 · Nhật ký và chỉ mục</a></li>
+        <li><a href="../adr/ADR-G3-004-rust-model-gateway.html">G3-004 · Model gateway Rust</a></li>
+        <li><a href="../adr/ADR-G3-005-auto-permission-policy.html">G3-005 · Quyền tự động</a></li>
+        <li><a href="../adr/ADR-G3-006-workspace-engine-changeset.html">G3-006 · Workspace Engine</a></li>
+        <li><a href="../adr/ADR-G3-007-monaco-editor-csp.html">G3-007 · Monaco và CSP</a></li>
+        <li><a href="../adr/ADR-G3-008-concurrency-and-locking.html">G3-008 · Đồng thời và khóa sửa</a></li>
+        <li><a href="../adr/ADR-G3-009-schema-and-ts-types.html">G3-009 · Schema và kiểu TS</a></li>
+        <li><a href="../adr/ADR-G4-001-loopback-gateway-translation.html">G4-001 · Cổng loopback và dịch giao thức</a></li>
+        <li><a href="../adr/ADR-G4-002-routing-failover-budgets.html">G4-002 · Định tuyến, failover, ngân sách</a></li>
+        <li><a href="../adr/ADR-G4-003-local-models-auto-model.html">G4-003 · Model cục bộ và auto model</a></li>
+        <li><a href="../adr/ADR-G4-004-web-search.html">G4-004 · Web search đa backend</a></li>
+        <li><a href="../adr/ADR-G4-005-browser-control-cdp.html">G4-005 · Trình duyệt qua CDP gốc</a></li>
+        <li><a href="../adr/ADR-G4-006-command-sandbox.html">G4-006 · Sandbox cho lệnh chạy</a></li>
+        <li><a href="../adr/ADR-G4-007-desktop-shell-m2.html">G4-007 · Giao diện M2</a></li>
+        <li><a href="../adr/ADR-G5-001-host-process-substrate.html">G5-001 · Nền tiến trình do Host sở hữu</a></li>
+        <li><a href="../adr/ADR-G5-002-agent-skills.html">G5-002 · Agent Skills</a></li>
+        <li><a href="../adr/ADR-G5-003-mcp-client.html">G5-003 · Client MCP</a></li>
+        <li><a href="../adr/ADR-G5-004-hooks.html">G5-004 · Hooks</a></li>
+        <li><a href="../adr/ADR-G5-005-plan-mode-specs.html">G5-005 · Plan mode và spec</a></li>
+        <li><a href="../adr/ADR-G5-006-memory.html">G5-006 · Memory</a></li>
+        <li><a href="../adr/ADR-G5-007-lsp.html">G5-007 · LSP cho agent</a></li>
+        <li><a href="../adr/ADR-G5-008-checkpoint-rewind.html">G5-008 · Checkpoint và tua lại</a></li>
+        <li><a href="../adr/ADR-G5-009-m2-leftovers.html">G5-009 · Vết còn lại của M2</a></li>
+        <li><a href="../adr/ADR-G5-010-background-runs-scheduler.html">G5-010 · Lần chạy nền và lịch</a></li>
+        <li><a href="../adr/ADR-G5-011-acp-client-registry.html">G5-011 · Client ACP và registry</a></li>
+        <li><a href="../adr/ADR-G5-012-background-permissions-tray-shell.html">G5-012 · Quyền chạy nền, khay hệ thống</a></li>
+        <li><a href="../adr/ADR-G6-001-agent-in-microvm.html">G6-001 · Agent chạy trong microVM NVX</a></li>
+        <li><a href="../adr/ADR-G7-001-execution-modes.html">G7-001 · Hai chế độ chạy</a></li>
+        <li><a href="../adr/ADR-G7-002-safety-judge.html">G7-002 · Bộ phán xét an toàn</a></li>
+        <li><a href="../adr/ADR-G7-003-decision-provider.html">G7-003 · Decision provider</a></li>
+        <li><a href="../adr/ADR-G7-004-shared-agent-vm.html">G7-004 · Máy ảo dùng chung</a></li>
+        <li><a href="../adr/ADR-G7-005-guest-agent-runtime.html">G7-005 · Runtime agent trong guest</a></li>
+        <li><a href="../adr/ADR-ORCH-001-async-orchestration-core.html">ORCH-001 · Lõi orchestration bất đồng bộ</a></li>
+        <li><a href="../adr/ADR-ORCH-002-mcp-orch-worker-bridge.html">ORCH-002 · MCP windagent-orch cho worker ngoài</a></li>
+        <li><a href="../adr/ADR-ORCH-003-coordinator-limited-approval.html">ORCH-003 · Coordinator duyệt quyền có giới hạn</a></li>
+        <li><a href="../adr/ADR-CI-001-code-graph.html">CI-001 · Bản đồ mã từ cú pháp</a></li>
+        <li><a href="../adr/ADR-BE-001-modular-backend.html">BE-001 · Backend theo miền</a></li>
+        <li><a href="../adr/ADR-BE-002-api-v4.html">BE-002 · API v4</a></li>
+      </ul>
+      <h2>WindDoc</h2>
+      <ul>
+        <li><a href="../winddoc/master-plan.html">Master plan</a></li>
+        <li><a href="../winddoc/project-intelligence.html">Nghiên cứu Project Intelligence</a></li>
+        <li><a href="../winddoc/index.html">Hồ sơ D0</a></li>
+        <li><a href="../winddoc/source-ledger.html">Source ledger</a></li>
+        <li><a href="../winddoc/candidate-lock.html">Candidate lock</a></li>
+        <li><a href="../winddoc/poc-and-fixtures.html">PoC và fixture</a></li>
+        <li><a href="../winddoc/poc-results.html">Kết quả PoC</a></li>
+        <li><a href="../winddoc/d0-review.html">Đánh giá D0</a></li>
+        <li><a href="../winddoc/d1-report.html">Báo cáo D1</a></li>
+        <li><a href="../winddoc/d1-review.html">Nghiệm thu D1</a></li>
+      </ul>
+      <h2>Đóng góp</h2>
+      <ul>
+        <li><a href="../contributing/agent-workflow.html">Quy trình agent</a></li>
+        <li><a href="../contributing/style-guide.html">Quy chuẩn tài liệu</a></li>
+        <li><a href="../contributing/template.html">Mẫu trang</a></li>
+        <li><a href="../records/index.html">Nhật ký công việc</a></li>
+        <li><a href="../records/git-local-branch.html">Tạo nhánh Git local</a></li>
+        <li><a href="../records/commit-agent-workflow.html">Commit quy trình agent</a></li>
+        <li><a href="../records/html-docs-migration.html">Chuyển tài liệu sang HTML</a></li>
+        <li><a href="../records/github-connection.html">Kết nối GitHub</a></li>
+      </ul>
+    </nav>
+    <!-- /winddoc:sync nav -->
+    <main id="content" class="main" tabindex="-1">
+      <article id="DOC-UI-001" data-type="document" data-status="draft">
+        <header class="page-head">
+          <p class="kicker">Giao diện mới</p>
+          <h1>Kế hoạch làm lại giao diện</h1>
+          <p class="lede">Năm trang theo thiết kế đã chốt, mã chia tầng có luật kiểm tự động, dựng trên host giả rồi nối host thật, sau đó thay giao diện cũ.</p>
+          <!-- winddoc:sync meta -->
+          <dl class="page-meta">
+            <div><dt>Document ID</dt><dd><code>DOC-UI-001</code></dd></div>
+            <div><dt>Loại</dt><dd>planning</dd></div>
+            <div><dt>Trạng thái</dt><dd><span class="chip" data-state="draft">Draft</span></dd></div>
+            <div><dt>Owner</dt><dd>project-owner</dd></div>
+            <div><dt>Revision</dt><dd>1</dd></div>
+          </dl>
+          <!-- /winddoc:sync meta -->
+        </header>
+        <div class="prose">
+<p>Trang này là kế hoạch viết lại giao diện desktop theo thiết kế chủ dự án đã chốt ngày 24/12/2026, rồi thay giao diện cũ. Giao diện mới chỉ nói chuyện với backend qua <a data-ref="DOC-BE-002" href="api-v4.html#DOC-BE-002">hợp đồng API v4</a>; lịch của phần backend nằm ở <a data-ref="DOC-BE-001" href="backend-restructure.html#DOC-BE-001">kế hoạch backend</a>.</p>
+<section id="tom-tat">
+<h2>Tóm tắt</h2>
+<ul>
+  <li>Năm trang: Thư mục, Agent, Quản lý, Máy ảo, Gateway. Trợ lý ảo mở từ thanh trên ở mọi trang, thanh trạng thái nằm dưới cùng.</li>
+  <li>Mã mới ở <code>apps/desktop-next</code>, chia năm tầng với luật phụ thuộc được kiểm tự động.</li>
+  <li>Dựng từng trang trên host giả trước, rồi nối host thật theo nhóm method. Màn hình không phải sửa khi đổi kênh kết nối.</li>
+  <li>Giao diện cũ giữ nguyên cho tới khi đủ điều kiện ở phần <a href="#thay-the">thay giao diện cũ</a>, và chủ dự án duyệt danh sách tệp bị xóa.</li>
+</ul>
+</section>
+<section id="da-chot">
+<h2>Thiết kế đã chốt</h2>
+<div class="table-wrap" role="region" tabindex="0" aria-labelledby="bang-1">
+  <table>
+    <caption id="bang-1">Quyết định của chủ dự án</caption>
+    <thead><tr><th scope="col">Chủ đề</th><th scope="col">Quyết định</th></tr></thead>
+    <tbody>
+      <tr><th scope="row">Màu</th><td>Xanh lá tối, không có chế độ sáng</td></tr>
+      <tr><th scope="row">Trang Agent</th><td>Trò chuyện, khung xem và khung kế hoạch cạnh nhau; kéo được độ rộng, thu gọn được khung kế hoạch</td></tr>
+      <tr><th scope="row">Thay đổi mã</th><td>Không có bước duyệt. So sánh trước và sau chỉ để nhìn lại</td></tr>
+      <tr><th scope="row">Việc rủi ro</th><td>Agent vẫn hỏi, trừ khi mức quyền là tự chạy</td></tr>
+      <tr><th scope="row">Giọng nói</th><td>Gọi liên tục với agent chính hoặc trợ lý ảo; mỗi lúc chỉ một cuộc gọi</td></tr>
+      <tr><th scope="row">Trợ lý ảo</th><td>Thực thể riêng với agent chính, mở bằng ngăn trượt bên phải, lịch sử riêng</td></tr>
+      <tr><th scope="row">Quản lý</th><td>Trục là các bước của kế hoạch; tạm dừng, dừng, chạy lại, đổi model, giao lại. Không nhắn thẳng cho worker</td></tr>
+      <tr><th scope="row">Máy ảo</th><td>Xem màn hình, tua lại, xem thao tác và lệnh. Không điều khiển thay worker</td></tr>
+      <tr><th scope="row">Gateway</th><td>Năm tab: Dashboard, Provider, Model, Auto model, Log. Không có ô thử yêu cầu</td></tr>
+      <tr><th scope="row">Không có lối vào</th><td>Git, Review, trình duyệt, bản đồ mã; backend vẫn giữ</td></tr>
+    </tbody>
+  </table>
+</div>
+</section>
+<section id="to-chuc-ma">
+<h2>Tổ chức mã</h2>
+<p>Giao diện cũ có khoảng 90 nghìn dòng và nhiều tệp CSS dùng chung dài trên 1.500 dòng, nên sửa một màn hình dễ ảnh hưởng màn hình khác. Bản mới chia theo tầng; mỗi tính năng là một thư mục tự chứa mã, kiểu dáng và test.</p>
+<figure class="code">
+<figcaption>Cây thư mục <code>apps/desktop-next/src</code></figcaption>
+<pre><code>app/        khung app: kết nối host, thanh trên, thanh bên, thanh trạng thái
+pages/      ghép các tính năng thành một trang
+features/   một việc người dùng làm: trò chuyện, kế hoạch, khung xem
+entities/   dữ liệu lấy từ host và luôn cập nhật: phiên, yêu cầu quyền, thông báo
+shared/     thành phần giao diện, màu, định dạng, cửa ra API</code></pre>
+</figure>
+<div class="table-wrap" role="region" tabindex="0" aria-labelledby="bang-2">
+  <table>
+    <caption id="bang-2">Luật phụ thuộc, kiểm bằng <code>bun run layers</code></caption>
+    <thead><tr><th scope="col">Luật</th><th scope="col">Để làm gì</th></tr></thead>
+    <tbody>
+      <tr><th scope="row">Tầng trên gọi tầng dưới, không gọi ngược</th><td>Thêm trang mới không phải sửa phần chung</td></tr>
+      <tr><th scope="row">Hai mục cùng tầng không gọi nhau</th><td>Xóa hoặc viết lại một tính năng mà không động tới tính năng khác</td></tr>
+      <tr><th scope="row">Vào một mục chỉ qua tệp <code>index</code> của nó</th><td>Bên trong đổi tự do</td></tr>
+      <tr><th scope="row">Chỉ <code>shared/api</code> được dùng <code>@windagent/api-client</code></th><td>Đổi SDK thì sửa một chỗ</td></tr>
+      <tr><th scope="row">Kiểu dáng viết bằng CSS Modules, màu lấy từ <code>tokens.css</code></th><td>Tên lớp không đụng nhau, đổi màu ở một tệp</td></tr>
+      <tr><th scope="row">Tệp trên 300 dòng bị cảnh báo</th><td>Nhắc tách sớm, không chặn</td></tr>
+    </tbody>
+  </table>
+</div>
+<h3 id="du-lieu">Dữ liệu trên màn hình</h3>
+<p>Mỗi loại dữ liệu khai báo bốn thứ: khóa, topic, cách lấy ảnh chụp và cách áp dụng sự kiện. Phần chung (<code>shared/api/live.ts</code>) lo phần còn lại: nghe tiếp từ đúng vị trí của ảnh chụp, tải lại khi host báo mất sự kiện, dùng chung một bản cho nhiều màn hình, và đóng khi không còn ai xem. Màn hình không tự hỏi trạng thái định kỳ.</p>
+<p>Tính năng mà host chưa phục vụ thì ẩn hoặc tắt, theo danh sách method trong <code>system.handshake</code>. Giao diện không hiện số tự đoán.</p>
+</section>
+<section id="giai-doan">
+<h2>Các giai đoạn</h2>
+<p>Mỗi trang có hai mốc: chạy trên host giả, và chạy trên host thật. Phần «Xong khi» dưới đây là tiêu chí nghiệm thu trên host thật, trừ khi ghi khác.</p>
+<section id="TASK-UI-001" class="entity" data-type="task" data-status="draft">
+<div class="entity-head"><h3>TASK-UI-001 · UI1 · Khung app và trang Agent</h3><span class="chip" data-state="planned">Chạy trên host giả, chờ host thật</span></div>
+<p>Phần dùng nhiều nhất, và cũng là nơi thử khung dữ liệu.</p>
+<p><strong>Việc làm</strong></p>
+<ul>
+  <li>Năm tầng mã, luật phụ thuộc, bộ màu, font đóng gói sẵn.</li>
+  <li>Thanh trên, thanh bên, thanh trạng thái, thông báo.</li>
+  <li>Trò chuyện, hội thoại, đính kèm ảnh, nhắn thêm khi đang chạy, dừng.</li>
+  <li>Khung kế hoạch: yêu cầu quyền, các bước, kết quả, cấu hình.</li>
+  <li>Khung xem: kế hoạch, đầu ra của lệnh, tệp và so sánh khi có <code>file.*</code>.</li>
+</ul>
+<p><strong>Xong khi</strong></p>
+<ul>
+  <li>Mở app, tạo hội thoại, gửi tin và đọc câu trả lời hiện dần.</li>
+  <li>Yêu cầu quyền hiện trong khung kế hoạch và trên chuông; cho phép, luôn cho phép và từ chối đều có tác dụng.</li>
+  <li>Ngắt kết nối giữa lượt rồi nối lại: nội dung bằng đúng ảnh chụp mới lấy từ host.</li>
+  <li>Mở hội thoại dài, xem được phần cũ hơn mà không nhảy vị trí đọc.</li>
+  <li>Gõ tiếng Việt bằng bộ gõ, phím Enter chốt chữ không gửi tin.</li>
+</ul>
+<ul class="relations"><li><strong>Quan hệ</strong></li><li>Phụ thuộc nhóm A của <a data-ref="TASK-BE-002" href="backend-restructure.html#TASK-BE-002">BE2</a>. Theo <a data-ref="ADR-BE-002" href="../adr/ADR-BE-002-api-v4.html#ADR-BE-002">ADR-BE-002</a></li></ul>
+</section>
+<section id="TASK-UI-002" class="entity" data-type="task" data-status="draft">
+<div class="entity-head"><h3>TASK-UI-002 · UI2 · Thư mục</h3><span class="chip" data-state="planned">Chưa làm</span></div>
+<p>Xem tệp như người đọc, không phải như trình soạn mã.</p>
+<p><strong>Việc làm</strong></p>
+<ul>
+  <li>Cây tệp và tìm kiếm, nhãn tệp vừa đổi.</li>
+  <li>Chế độ xem mặc định cho HTML, Markdown, CSV, ảnh, mã; chuyển sang sửa.</li>
+  <li>Nhiều tab, hai tệp cạnh nhau.</li>
+  <li>Chọn đoạn hoặc phần tử để giao cho agent hoặc ghi chú.</li>
+</ul>
+<p><strong>Xong khi</strong></p>
+<ul>
+  <li>Mở tệp HTML có CSS và ảnh riêng: hiện như trong trình duyệt, script trong tệp không với tới được app.</li>
+  <li>Tệp bị đổi trên đĩa khi đang sửa: app báo và không ghi đè.</li>
+  <li>Ghi chú còn đúng chỗ sau khi tệp thêm dòng phía trên.</li>
+  <li>Tệp bí mật và tệp ngoài dự án không mở được.</li>
+</ul>
+<ul class="relations"><li><strong>Quan hệ</strong></li><li>Phụ thuộc <a data-ref="TASK-UI-001" href="ui-rebuild.html#TASK-UI-001">UI1</a>, nhóm B của <a data-ref="TASK-BE-002" href="backend-restructure.html#TASK-BE-002">BE2</a></li></ul>
+</section>
+<section id="TASK-UI-003" class="entity" data-type="task" data-status="draft">
+<div class="entity-head"><h3>TASK-UI-003 · UI3 · Quản lý</h3><span class="chip" data-state="planned">Chạy trên host giả, chờ host thật</span></div>
+<p>Theo dõi kế hoạch và các worker.</p>
+<p><strong>Việc làm</strong></p>
+<ul>
+  <li>Các bước với worker của từng bước, giờ bắt đầu, thời gian chạy, tiến độ.</li>
+  <li>Chi tiết worker: nhiệm vụ, đang làm gì, tệp, nhật ký, chi phí.</li>
+  <li>Tạm dừng, tiếp tục, dừng, chạy lại, đổi model, trình chạy và nơi chạy.</li>
+</ul>
+<p><strong>Xong khi</strong></p>
+<ul>
+  <li>Chạy một kế hoạch có ít nhất hai worker song song: trạng thái đổi trên màn hình mà không cần tải lại.</li>
+  <li>Mỗi nút điều khiển có tác dụng lên worker thật, và chỉ hiện những nút host chấp nhận ở trạng thái hiện tại.</li>
+  <li>Worker chưa có danh sách việc thì không hiện phần trăm.</li>
+</ul>
+<ul class="relations"><li><strong>Quan hệ</strong></li><li>Phụ thuộc <a data-ref="TASK-UI-001" href="ui-rebuild.html#TASK-UI-001">UI1</a>, nhóm C của <a data-ref="TASK-BE-002" href="backend-restructure.html#TASK-BE-002">BE2</a></li></ul>
+</section>
+<section id="TASK-UI-004" class="entity" data-type="task" data-status="draft">
+<div class="entity-head"><h3>TASK-UI-004 · UI4 · Gateway</h3><span class="chip" data-state="planned">Chưa làm</span></div>
+<p>Theo dõi và chỉnh việc gọi model.</p>
+<p><strong>Việc làm</strong></p>
+<ul>
+  <li>Dashboard, Provider, Model, Auto model, Log.</li>
+</ul>
+<p><strong>Xong khi</strong></p>
+<ul>
+  <li>Tắt một model thì lượt gọi sau không chọn model đó.</li>
+  <li>Đổi thứ tự bậc hoặc rule thì lượt gọi sau theo thứ tự mới, và Log ghi đúng lý do.</li>
+  <li>Số token và chi phí khớp với tổng trong Log cùng kỳ.</li>
+  <li>Khóa provider không bao giờ hiện trên màn hình; nhập khóa qua hộp thoại của Windows.</li>
+</ul>
+<ul class="relations"><li><strong>Quan hệ</strong></li><li>Phụ thuộc <a data-ref="TASK-UI-001" href="ui-rebuild.html#TASK-UI-001">UI1</a>, nhóm A và B của <a data-ref="TASK-BE-002" href="backend-restructure.html#TASK-BE-002">BE2</a></li></ul>
+</section>
+<section id="TASK-UI-005" class="entity" data-type="task" data-status="draft">
+<div class="entity-head"><h3>TASK-UI-005 · UI5 · Máy ảo</h3><span class="chip" data-state="planned">Chạy trên host giả, còn màn hình trực tiếp</span></div>
+<p>Xem worker đang làm gì trên máy.</p>
+<p><strong>Việc làm</strong></p>
+<ul>
+  <li>Danh sách máy và worker, bật, tắt, thêm máy.</li>
+  <li>Màn hình trực tiếp chỉ xem, tua lại theo ảnh chụp từng thao tác.</li>
+  <li>Nhật ký thao tác và lệnh, đầu ra lệnh, dừng riêng một lệnh.</li>
+  <li>CPU, RAM, mạng, đĩa theo thời gian.</li>
+</ul>
+<p><strong>Xong khi</strong></p>
+<ul>
+  <li>Màn hình trực tiếp chạy khi worker thao tác, và không gửi được phím hay chuột vào máy.</li>
+  <li>Mỗi dòng nhật ký giao diện mở đúng ảnh chụp của thao tác đó.</li>
+  <li>Worker chạy trên máy của người dùng chỉ hiện lệnh, không có hình màn hình.</li>
+</ul>
+<ul class="relations"><li><strong>Quan hệ</strong></li><li>Phụ thuộc <a data-ref="TASK-UI-003" href="ui-rebuild.html#TASK-UI-003">UI3</a>, nhóm D của <a data-ref="TASK-BE-002" href="backend-restructure.html#TASK-BE-002">BE2</a></li></ul>
+</section>
+<section id="TASK-UI-006" class="entity" data-type="task" data-status="draft">
+<div class="entity-head"><h3>TASK-UI-006 · UI6 · Trợ lý ảo, giọng nói, cài đặt</h3><span class="chip" data-state="planned">Chưa làm</span></div>
+<p>Phần dùng ở mọi trang.</p>
+<p><strong>Việc làm</strong></p>
+<ul>
+  <li>Ngăn trợ lý: gọi, chia sẻ màn hình, chế độ điều khiển, thẻ xác nhận, lịch sử, nhập chữ.</li>
+  <li>Gọi thoại với agent chính, bản chữ hiện song song.</li>
+  <li>Cài đặt giọng nói, quyền mặc định, thông báo.</li>
+  <li>Hai mục Skill và MCP trong Cài đặt, theo quyết định của chủ dự án ngày 24/12/2026.</li>
+</ul>
+<p><strong>Xong khi</strong></p>
+<ul>
+  <li>Bắt đầu cuộc gọi này thì cuộc gọi kia tạm dừng, và thanh trạng thái nói đúng ai đang nghe.</li>
+  <li>Tắt micro thì không còn âm thanh nào được gửi đi.</li>
+  <li>Việc cần xác nhận không chạy trước khi người dùng đồng ý.</li>
+</ul>
+<ul class="relations"><li><strong>Quan hệ</strong></li><li>Phụ thuộc <a data-ref="TASK-UI-001" href="ui-rebuild.html#TASK-UI-001">UI1</a>, nhóm D của <a data-ref="TASK-BE-002" href="backend-restructure.html#TASK-BE-002">BE2</a></li></ul>
+</section>
+<section id="TASK-UI-007" class="entity" data-type="task" data-status="draft">
+<div class="entity-head"><h3>TASK-UI-007 · UI7 · Thay giao diện cũ</h3><span class="chip" data-state="planned">Chưa làm</span></div>
+<p>Chỉ làm khi mọi điều kiện ở phần dưới đã đạt.</p>
+<p><strong>Việc làm</strong></p>
+<ul>
+  <li>Đưa mã mới về <code>apps/desktop</code>, giữ <code>src-tauri</code> và định danh ứng dụng.</li>
+  <li>Xóa giao diện cũ theo danh sách đã duyệt.</li>
+  <li>Bỏ dependency không còn dùng.</li>
+  <li>Thêm <code>frame-src http://127.0.0.1:*</code> vào CSP của Tauri để khung xem tệp HTML mở được máy chủ xem trước.</li>
+</ul>
+<p><strong>Xong khi</strong></p>
+<ul>
+  <li>Bản đóng gói mở được và chạy hết luồng chính của năm trang.</li>
+  <li>Không còn tệp nào của giao diện cũ, không còn import trỏ tới nó.</li>
+  <li><code>bun run check</code>, <code>bun run test</code> và <code>bun run smoke</code> đạt.</li>
+</ul>
+<ul class="relations"><li><strong>Quan hệ</strong></li><li>Phụ thuộc <a data-ref="TASK-UI-002" href="ui-rebuild.html#TASK-UI-002">UI2</a>, <a data-ref="TASK-UI-003" href="ui-rebuild.html#TASK-UI-003">UI3</a>, <a data-ref="TASK-UI-004" href="ui-rebuild.html#TASK-UI-004">UI4</a>, <a data-ref="TASK-UI-005" href="ui-rebuild.html#TASK-UI-005">UI5</a>, <a data-ref="TASK-UI-006" href="ui-rebuild.html#TASK-UI-006">UI6</a>. Không cần chờ <a data-ref="TASK-BE-008" href="backend-restructure.html#TASK-BE-008">BE8</a></li></ul>
+</section>
+</section>
+<section id="thay-the">
+<h2>Thay giao diện cũ</h2>
+<p>RPC v3 ở phía Rust và test của nó vẫn giữ tới <a data-ref="TASK-BE-008" href="backend-restructure.html#TASK-BE-008">BE8</a> làm lưới an toàn. Phần bị thay ở đây chỉ là giao diện và cầu Tauri v3.</p>
+<div class="table-wrap" role="region" tabindex="0" aria-labelledby="bang-3">
+  <table>
+    <caption id="bang-3">Điều kiện trước khi xóa</caption>
+    <thead><tr><th scope="col">Điều kiện</th><th scope="col">Người xác nhận</th></tr></thead>
+    <tbody>
+      <tr><th scope="row">Tiêu chí của năm trang đạt trên host thật</th><td>Phiên làm giao diện, kèm bằng chứng</td></tr>
+      <tr><th scope="row">Năng lực mới của backend đã xong, hoặc chủ dự án chấp nhận thiếu</th><td>Chủ dự án</td></tr>
+      <tr><th scope="row">Bản đóng gói Tauri chạy được</th><td>Phiên làm giao diện</td></tr>
+      <tr><th scope="row">Test của <code>crates/codegraph</code> và <code>check-protocol-drift</code> không còn trỏ vào <code>apps/desktop/src</code></th><td>Phiên làm backend</td></tr>
+      <tr><th scope="row">Danh sách tệp xóa được duyệt</th><td>Chủ dự án</td></tr>
+    </tbody>
+  </table>
+</div>
+</section>
+<section id="kiem-thu">
+<h2>Kiểm thử</h2>
+<div class="table-wrap" role="region" tabindex="0" aria-labelledby="bang-4">
+  <table>
+    <caption id="bang-4">Lớp kiểm thử</caption>
+    <thead><tr><th scope="col">Lớp</th><th scope="col">Kiểm gì</th><th scope="col">Cách chạy</th></tr></thead>
+    <tbody>
+      <tr><th scope="row">Unit</th><td>Áp dụng sự kiện, gom hoạt động, đọc Markdown, luật tầng</td><td><code>bun run test</code> trong <code>apps/desktop-next</code></td></tr>
+      <tr><th scope="row">Functional</th><td>Dữ liệu trực tiếp chạy qua SDK thật và host giả, gồm cả mất kết nối</td><td>Cùng lệnh trên</td></tr>
+      <tr><th scope="row">E2E trên host giả</th><td>Bấm qua từng trang trong trình duyệt ẩn, theo kịch bản của host giả</td><td>Chưa có trong repo; hiện chạy bằng script ngoài</td></tr>
+      <tr><th scope="row">E2E trên host thật</th><td>Tiêu chí «Xong khi» của từng trang</td><td>Khi nhóm method tương ứng của BE2 xong</td></tr>
+    </tbody>
+  </table>
+</div>
+<p>Test không mở cửa sổ trên máy người dùng.</p>
+</section>
+<section id="cau-hoi">
+<h2>Việc cần chủ dự án quyết</h2>
+<div class="table-wrap" role="region" tabindex="0" aria-labelledby="bang-5">
+  <table>
+    <caption id="bang-5">Câu hỏi mở</caption>
+    <thead><tr><th scope="col">Câu hỏi</th><th scope="col">Mặc định nếu chưa trả lời</th><th scope="col">Cần trước</th></tr></thead>
+    <tbody>
+      <tr><th scope="row">Hook, memory, lịch, trigger và company đặt ở đâu? Skill và MCP đã chốt: trong Cài đặt.</th><td>Giữ backend, chưa có lối vào trong giao diện</td><td>UI7</td></tr>
+      <tr><th scope="row">Ba mức quyền có đúng nghĩa: theo luật và chỉ hỏi việc rủi ro; model an toàn tự quyết và không hỏi; chỉ đọc?</th><td>Hiểu như câu hỏi</td><td>UI1</td></tr>
+      <tr><th scope="row">Tệp HTML có nền trắng có nên tự làm tối khi xem?</th><td>Giữ màu gốc của tệp</td><td>UI2</td></tr>
+    </tbody>
+  </table>
+</div>
+</section>
+</div>
+        <!-- winddoc:sync pager -->
+        <nav class="pager" aria-label="Trang trước và sau">
+          <a class="prev" href="api-v4.html"><span>← Trước</span>Hợp đồng API v4 cho giao diện mới</a>
+          <a class="next" href="../adr/index.html"><span>Tiếp →</span>Sổ ADR</a>
+        </nav>
+        <footer class="doc-foot"><code>DOC-UI-001</code> · rev 1 · Nguồn: <code>docs/roadmap/ui-rebuild.html</code> · Khung trang sinh bởi <code>winddoc sync</code></footer>
+        <!-- /winddoc:sync pager -->
+      </article>
+    </main>
+    <!-- winddoc:sync toc -->
+    <aside class="toc" aria-labelledby="toc-title">
+      <h2 id="toc-title">Trên trang này</h2>
+      <ul>
+        <li><a href="#tom-tat">Tóm tắt</a></li>
+        <li><a href="#da-chot">Thiết kế đã chốt</a></li>
+        <li><a href="#to-chuc-ma">Tổ chức mã</a>
+          <ul>
+            <li><a href="#du-lieu">Dữ liệu trên màn hình</a></li>
+          </ul>
+        </li>
+        <li><a href="#giai-doan">Các giai đoạn</a>
+          <ul>
+            <li><a href="#TASK-UI-001">TASK-UI-001 · UI1 · Khung app và trang Agent</a></li>
+            <li><a href="#TASK-UI-002">TASK-UI-002 · UI2 · Thư mục</a></li>
+            <li><a href="#TASK-UI-003">TASK-UI-003 · UI3 · Quản lý</a></li>
+            <li><a href="#TASK-UI-004">TASK-UI-004 · UI4 · Gateway</a></li>
+            <li><a href="#TASK-UI-005">TASK-UI-005 · UI5 · Máy ảo</a></li>
+            <li><a href="#TASK-UI-006">TASK-UI-006 · UI6 · Trợ lý ảo, giọng nói, cài đặt</a></li>
+            <li><a href="#TASK-UI-007">TASK-UI-007 · UI7 · Thay giao diện cũ</a></li>
+          </ul>
+        </li>
+        <li><a href="#thay-the">Thay giao diện cũ</a></li>
+        <li><a href="#kiem-thu">Kiểm thử</a></li>
+        <li><a href="#cau-hoi">Việc cần chủ dự án quyết</a></li>
+      </ul>
+    </aside>
+    <!-- /winddoc:sync toc -->
+  </div>
+</body>
+</html>

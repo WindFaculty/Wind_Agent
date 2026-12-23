@@ -1,0 +1,103 @@
+.message,
+.page {
+  overflow-wrap: anywhere;
+}
+
+.message > * + * {
+  margin-top: 8px;
+}
+
+.page {
+  max-width: 800px;
+  padding: 30px 7% 50px;
+}
+
+.page > * + * {
+  margin-top: 12px;
+}
+
+.message :is(h1, h2, h3, h4, h5, h6) {
+  font-size: 1.05em;
+  font-weight: 600;
+}
+
+.page h1 {
+  font-size: 1.9em;
+  font-weight: 600;
+  letter-spacing: -0.02em;
+  line-height: 1.15;
+}
+
+.page :is(h2, h3) {
+  margin-top: 26px;
+  font-size: 1.25em;
+  font-weight: 600;
+}
+
+.message :is(ul, ol),
+.page :is(ul, ol) {
+  display: grid;
+  gap: 4px;
+  padding-left: 22px;
+}
+
+.message ul,
+.page ul {
+  list-style: disc;
+}
+
+.message ol,
+.page ol {
+  list-style: decimal;
+}
+
+.page :is(p, li) {
+  max-width: 68ch;
+}
+
+.message code,
+.page code {
+  padding: 2px 5px;
+  border-radius: 5px;
+  background: var(--code);
+}
+
+.message pre,
+.page pre {
+  padding: 11px 13px;
+  overflow-x: auto;
+  border-radius: var(--radius-sm);
+  background: var(--code);
+}
+
+.message a,
+.page a {
+  color: var(--accent);
+}
+
+.message blockquote,
+.page blockquote {
+  margin: 0;
+  padding-left: 12px;
+  border-left: 2px solid var(--line);
+  color: var(--muted);
+}
+
+.message table,
+.page table {
+  display: block;
+  overflow-x: auto;
+  border-collapse: collapse;
+}
+
+.message :is(th, td),
+.page :is(th, td) {
+  padding: 8px 14px 8px 0;
+  border-bottom: 1px solid var(--line);
+  text-align: start;
+}
+
+.message th,
+.page th {
+  font-weight: 600;
+}

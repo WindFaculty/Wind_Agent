@@ -1,0 +1,44 @@
+:root {
+  color-scheme: dark;
+
+  /* Nền phía sau các khung, và chữ nằm thẳng trên nền. */
+  --sky-1: #0e5641;
+  --sky-2: #08372b;
+  --sky-3: #041f18;
+  --sky-ink: #effaf4;
+  --sky-muted: #aed3c3;
+  --sky-field: rgb(255 255 255 / 8%);
+  --sky-hover: rgb(255 255 255 / 11%);
+  --gust: #8ce8c0;
+
+  /* Bề mặt, từ tối đến sáng. */
+  --code: #04160f;
+  --pane: #071f18;
+  --side: #0a281f;
+  --solid: #0d3127;
+  --field: #0f372b;
+  --bubble: #123f31;
+  --hover: #164939;
+  --soft: #144a39;
+  --line: #1f5142;
+
+  --ink: #e9f7f0;
+  --muted: #a0c5b5;
+  --accent: #6bdcaa;
+  --on-accent: #03201a;
+
+  /* Trạng thái. */
+  --ok: #cfe07a;
+  --on-ok: #1d2403;
+  --need: #ffc391;
+  --need-soft: #3a2a19;
+  --bad: #ffaca4;
+
+  --font: "Lexend Variable", system-ui, sans-serif;
+  --mono: "JetBrains Mono Variable", Consolas, monospace;
+  --text-sm: 13px;
+  --radius: 20px;
+  --radius-sm: 12px;
+  --gap: 12px;
+  --pad: 16px;
+}
