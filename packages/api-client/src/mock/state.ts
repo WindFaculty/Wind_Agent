@@ -18,6 +18,7 @@ import type {
 import type { Clock } from "./clock";
 import type { EventBus } from "./events";
 import { fail } from "./fail";
+import type { PlanRecord } from "./ns/orchestration";
 
 export const MOCK_WORKSPACE_ID = "ws_mock";
 export const DEFAULT_MODEL: ModelRef = { provider_id: "openrouter", model_id: "claude-sonnet" };
@@ -61,6 +62,8 @@ export class Store {
       { provider_id, enabled: true, healthy: true },
     ]),
   );
+  readonly plans = new Map<string, PlanRecord>();
+  private readonly approvalListeners: ((approval: Approval) => void)[] = [];
   /** Tokens of the model calls made today. */
   tokens = 0;
   shuttingDown = false;
@@ -225,6 +228,7 @@ export class Store {
         this.changeNotification(entry, { resolved: true });
       }
     }
+    for (const listener of this.approvalListeners) listener(approval);
   }
 
   notify(
@@ -251,6 +255,10 @@ export class Store {
     let count = 0;
     for (const entry of this.notifications.values()) if (!entry.read) count += 1;
     return count;
+  }
+
+  onApprovalResolved(listener: (approval: Approval) => void): void {
+    this.approvalListeners.push(listener);
   }
 
   putJob(job: Job): void {

@@ -25,6 +25,7 @@ import { assistantHandlers } from "./ns/assistant";
 import { eventHandlers } from "./ns/event";
 import { jobHandlers, Jobs } from "./ns/job";
 import { notificationHandlers } from "./ns/notification";
+import { Orchestration, orchestrationHandlers } from "./ns/orchestration";
 import { overviewHandlers } from "./ns/overview";
 import { sessionHandlers } from "./ns/session";
 import { systemHandlers } from "./ns/system";
@@ -62,6 +63,7 @@ const HANDLERS: Handlers = {
   ...vmHandlers,
   ...assistantHandlers,
   ...voiceHandlers,
+  ...orchestrationHandlers,
 };
 
 export interface MockOptions {
@@ -128,6 +130,7 @@ export class MockHost {
   readonly turns: TurnEngine;
   readonly jobs: Jobs;
   readonly overview: OverviewFeed;
+  readonly orchestration: Orchestration;
   private readonly links = new Set<Link>();
   private readonly commands = new Map<string, Command>();
   private readonly failures = new Map<string, ApiError[]>();
@@ -143,10 +146,12 @@ export class MockHost {
     this.bus = new EventBus(this.epoch(), eventBuffer);
     this.store = new Store(this.clock, this.bus);
     this.jobs = new Jobs(this.clock, this.store);
+    this.orchestration = new Orchestration(this.clock, this.bus, this.store);
     seed(this.store, scenario);
     this.overview = new OverviewFeed(this.clock, this.bus, this.store);
     // After seeding: the sample data is the starting point, not a change.
     this.bus.onChange = () => this.overview.touch();
+    this.orchestration.start();
     this.turns = new TurnEngine(
       this.clock,
       this.bus,
@@ -188,6 +193,7 @@ export class MockHost {
       this.jobs.interruptAll();
       this.commands.clear();
       this.bus.reset(this.epoch());
+      this.orchestration.interruptAll();
     },
   };
 

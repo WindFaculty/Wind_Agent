@@ -18,7 +18,23 @@ export function overviewOf(store: Store): Overview {
     pending_approvals: [...store.approvals.values()].filter((entry) => entry.state === "pending")
       .length,
     unread_notifications: store.unreadCount(),
-    orchestrations: [],
+    orchestrations: [...store.plans.values()]
+      .filter(({ run }) => run.state !== "completed")
+      .map(({ run, tasks }) => {
+        const workers = tasks.flatMap((task) => task.workers);
+        const count = (...states: string[]) =>
+          workers.filter((worker) => states.includes(worker.state)).length;
+        return {
+          orchestration_run_id: run.run_id,
+          session_id: run.coordinator_session_id,
+          workspace_id: run.workspace_id,
+          title: run.objective,
+          ...(run.progress !== undefined && { progress: run.progress }),
+          workers_running: count("starting", "running"),
+          workers_waiting: count("waiting_user"),
+          workers_queued: count("queued"),
+        };
+      }),
     machines: [
       {
         name: "Máy của bạn",

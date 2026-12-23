@@ -4,7 +4,8 @@ import { contractSuite } from "./suite";
 await contractSuite("bản giả lập", async (need) => {
   const { transport, control } = mockTransport({
     scenario: need === "approval" ? "approval" : "chat",
-    speed: 20,
+    // Workers have to stay running while the suite acts on them.
+    speed: need === "orchestration" ? 5 : 20,
   });
   return {
     transport,
