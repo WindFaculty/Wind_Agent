@@ -33,7 +33,7 @@ use super::store::{
     worker_is_paused,
 };
 use super::tokens::{self, WorkerToken};
-use super::worker_log::{WorkerLogNotice, append_worker_log_tx, notify_worker_log};
+use super::worker_log::append_worker_log_tx;
 use super::workers::{self, WorkerExecutor};
 use crate::scheduler::store::SchedulerStore;
 use crate::scheduler::{ParallelSlots, SlotKey};
@@ -91,19 +91,15 @@ fn touch_run_tx(
     Ok(())
 }
 
-fn log_notice(
+fn append_log(
     tx: &Transaction<'_>,
     worker_id: &OrchDispatchId,
     run_id: &OrchRunId,
     text: &str,
     now: SafeU64,
-) -> Result<WorkerLogNotice, LifecycleError> {
-    let entry = append_worker_log_tx(tx, worker_id, run_id, text, now)?;
-    Ok(WorkerLogNotice {
-        run_id: run_id.clone(),
-        worker_id: worker_id.clone(),
-        entry,
-    })
+) -> Result<(), LifecycleError> {
+    append_worker_log_tx(tx, worker_id, run_id, text, now)?;
+    Ok(())
 }
 
 /// Pauses a running worker. The worker finishes the turn in flight, then stays
@@ -143,20 +139,14 @@ pub async fn pause_worker(
             "worker {worker_id} belongs to a company task; pausing it is not supported"
         )));
     }
-    let (dispatch, notice) = store.with_conn(|conn| {
+    let dispatch = store.with_conn(|conn| {
         let tx = conn.unchecked_transaction()?;
-        let mut notice = None;
-        match pause_tx(&tx, worker_id, now, &mut notice) {
-            Ok(dispatch) => {
-                tx.commit()?;
-                Ok(Ok((dispatch, notice)))
-            }
-            Err(error) => Ok(Err(error)),
+        let outcome = pause_tx(&tx, worker_id, now);
+        if outcome.is_ok() {
+            tx.commit()?;
         }
+        Ok(outcome)
     })??;
-    if let Some(notice) = notice {
-        notify_worker_log(notice);
-    }
     if let Some(executor) = state.orchestration_workers.lookup_dispatch(worker_id) {
         executor.request_pause();
     }
@@ -168,7 +158,6 @@ fn pause_tx(
     tx: &Transaction<'_>,
     worker_id: &OrchDispatchId,
     now: SafeU64,
-    notice: &mut Option<WorkerLogNotice>,
 ) -> Result<OrchDispatch, LifecycleError> {
     let mut dispatch = fetch_orch_dispatch(tx, worker_id)?
         .ok_or_else(|| LifecycleError::not_found(format!("worker {worker_id} not found")))?;
@@ -189,13 +178,7 @@ fn pause_tx(
         )));
     }
     set_worker_activity(tx, worker_id, PAUSED_ACTIVITY)?;
-    *notice = Some(log_notice(
-        tx,
-        worker_id,
-        &dispatch.run_id,
-        "Bạn tạm dừng",
-        now,
-    )?);
+    append_log(tx, worker_id, &dispatch.run_id, "Bạn tạm dừng", now)?;
     touch_run_tx(tx, &dispatch.run_id, now)?;
     dispatch.updated_ms = now;
     Ok(dispatch)
@@ -209,11 +192,6 @@ pub async fn resume_worker(
 ) -> Result<OrchDispatch, LifecycleError> {
     runtime_enabled(state)?;
     let store = state.scheduler.store();
-    if state.orchestration_workers.has_executor(worker_id) {
-        return Err(LifecycleError::lifecycle_conflict(format!(
-            "worker {worker_id} already has a live runner"
-        )));
-    }
     if state.orchestration_workers.has_active_children(worker_id) {
         return Err(LifecycleError::lifecycle_conflict(format!(
             "worker {worker_id} has helper workers running"
@@ -225,7 +203,11 @@ pub async fn resume_worker(
         .get_orch_dispatch(worker_id)
         .map_err(LifecycleError::from)?
         .ok_or_else(|| LifecycleError::not_found(format!("worker {worker_id} not found")))?;
+    let paused_in_db = store
+        .with_conn(|conn| worker_is_paused(conn, worker_id))
+        .map_err(LifecycleError::from)?;
     if current.worker.isolation == OrchIsolation::Worktree
+        && paused_in_db
         && current.state == OrchDispatchState::Dispatched
         && current.worker.state == OrchWorkerState::Ready
     {
@@ -238,19 +220,37 @@ pub async fn resume_worker(
         let workspace_id = coordinator_workspace_id(state, &run.coordinator_session_id).await?;
         validate_worktree_resume(state, &current, &workspace_id)?;
     }
-    let (dispatch, session_id, notice) = store.with_conn(|conn| {
+    // The runner may still be finishing the turn in flight: serialise with
+    // its parking decision so the pause is either cancelled (runner keeps
+    // going) or the runner is already parked (a resumed runner is spawned).
+    let live = state.orchestration_workers.lookup_dispatch(worker_id);
+    let decision = match &live {
+        Some(executor) => Some(executor.pause_decision().lock().await),
+        None => None,
+    };
+    let (dispatch, session_id) = store.with_conn(|conn| {
         let tx = conn.unchecked_transaction()?;
-        let mut notice = None;
-        match resume_tx(&tx, worker_id, now, &mut notice) {
-            Ok((dispatch, session_id)) => {
+        match resume_tx(&tx, worker_id, now) {
+            Ok(value) => {
                 tx.commit()?;
-                Ok(Ok((dispatch, session_id, notice)))
+                Ok(Ok(value))
             }
             Err(error) => Ok(Err(error)),
         }
     })??;
-    if let Some(notice) = notice {
-        notify_worker_log(notice);
+    let still_live = live.as_ref().is_some_and(|holder| {
+        state
+            .orchestration_workers
+            .lookup_dispatch(worker_id)
+            .is_some_and(|live| Arc::ptr_eq(&live, holder))
+    });
+    if still_live && let Some(executor) = &live {
+        executor.cancel_pause();
+    }
+    drop(decision);
+    if still_live {
+        flush(state).await;
+        return Ok(dispatch);
     }
     let parent = store
         .with_conn(|conn| orch_dispatch_parent(conn, worker_id))
@@ -264,7 +264,6 @@ fn resume_tx(
     tx: &Transaction<'_>,
     worker_id: &OrchDispatchId,
     now: SafeU64,
-    notice: &mut Option<WorkerLogNotice>,
 ) -> Result<(OrchDispatch, SessionId), LifecycleError> {
     let mut dispatch = fetch_orch_dispatch(tx, worker_id)?
         .ok_or_else(|| LifecycleError::not_found(format!("worker {worker_id} not found")))?;
@@ -293,13 +292,7 @@ fn resume_tx(
         )));
     };
     set_worker_activity(tx, worker_id, RESUMED_ACTIVITY)?;
-    *notice = Some(log_notice(
-        tx,
-        worker_id,
-        &dispatch.run_id,
-        "Bạn cho tiếp tục",
-        now,
-    )?);
+    append_log(tx, worker_id, &dispatch.run_id, "Bạn cho tiếp tục", now)?;
     touch_run_tx(tx, &dispatch.run_id, now)?;
     dispatch.updated_ms = now;
     Ok((dispatch, session_id))
@@ -558,13 +551,12 @@ async fn finish_reassignment(
         }
     };
     let store = state.scheduler.store();
-    let (replacement, notices) = store.with_conn(|conn| {
+    let replacement = store.with_conn(|conn| {
         let tx = conn.unchecked_transaction()?;
-        let mut notices = Vec::new();
-        match finish_reassignment_tx(&tx, &old.id, takeover, agent, model_ref, now, &mut notices) {
+        match finish_reassignment_tx(&tx, &old.id, takeover, agent, model_ref, now) {
             Ok(replacement) => {
                 tx.commit()?;
-                Ok(Ok((replacement, notices)))
+                Ok(Ok(replacement))
             }
             Err(error) => Ok(Err(error)),
         }
@@ -572,9 +564,6 @@ async fn finish_reassignment(
     state
         .orchestration_tokens
         .store(replacement.dispatch.id.clone(), replacement.token);
-    for notice in notices {
-        notify_worker_log(notice);
-    }
     if takeover != Takeover::AlreadySettled {
         super::approvals::cancel_pending_for_dispatch(state, &old.id, "worker reassigned", now)
             .await;
@@ -603,7 +592,6 @@ fn finish_reassignment_tx(
     agent: String,
     model_ref: Option<ModelRef>,
     now: SafeU64,
-    notices: &mut Vec<WorkerLogNotice>,
 ) -> Result<Replacement, LifecycleError> {
     let previous = fetch_orch_dispatch(tx, old_id)?
         .ok_or_else(|| LifecycleError::not_found(format!("worker {old_id} not found")))?;
@@ -645,7 +633,7 @@ fn finish_reassignment_tx(
                     "worker {old_id} changed while reassigning"
                 )));
             }
-            settle_open_old_tx(tx, &previous, OrchDispatchState::Dispatched, now, notices)?;
+            settle_open_old_tx(tx, &previous, OrchDispatchState::Dispatched, now)?;
         }
         Takeover::Pending => {
             if previous.state != OrchDispatchState::Pending
@@ -673,7 +661,7 @@ fn finish_reassignment_tx(
                     "worker {old_id} changed while reassigning"
                 )));
             }
-            settle_open_old_tx(tx, &previous, OrchDispatchState::Pending, now, notices)?;
+            settle_open_old_tx(tx, &previous, OrchDispatchState::Pending, now)?;
         }
     }
     let task = fetch_orch_task(tx, &previous.task_id)?
@@ -707,13 +695,13 @@ fn finish_reassignment_tx(
     )?;
     dispatch.retry_of = Some(previous.id.clone());
     set_worker_activity(tx, &dispatch.id, QUEUED_ACTIVITY)?;
-    notices.push(log_notice(
+    append_log(
         tx,
         &dispatch.id,
         &dispatch.run_id,
         "Nhận việc mới, chờ tới lượt",
         now,
-    )?);
+    )?;
     let updated_task = fetch_orch_task(tx, &task.id)?
         .ok_or_else(|| LifecycleError::not_found(format!("task {} not found", task.id)))?;
     Ok(Replacement {
@@ -731,7 +719,6 @@ fn settle_open_old_tx(
     previous: &OrchDispatch,
     from: OrchDispatchState,
     now: SafeU64,
-    notices: &mut Vec<WorkerLogNotice>,
 ) -> Result<(), LifecycleError> {
     let changed = tx.execute(
         "UPDATE orch_dispatches SET state=?2, outcome=?3, summary=?4, updated_ms=?5 \
@@ -776,12 +763,6 @@ fn settle_open_old_tx(
     updated.worker.state = OrchWorkerState::Stopped;
     updated.worker.last_error = Some(REASSIGN_SUMMARY.to_string());
     crate::scheduler::trigger::attention::record_terminal_dispatch_tx(tx, &updated, now)?;
-    notices.push(log_notice(
-        tx,
-        &previous.id,
-        &previous.run_id,
-        REASSIGN_SUMMARY,
-        now,
-    )?);
+    append_log(tx, &previous.id, &previous.run_id, REASSIGN_SUMMARY, now)?;
     Ok(())
 }

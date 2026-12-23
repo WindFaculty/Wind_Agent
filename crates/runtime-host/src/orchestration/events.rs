@@ -21,14 +21,16 @@ use windagent_protocol::v3::{
 use super::store::{
     clear_orch_changes, delete_orch_changes_through, fetch_orch_changes_after, fetch_orch_dispatch,
     fetch_orch_gate, fetch_orch_message, fetch_orch_run, fetch_orch_task,
+    fetch_worker_log_notices_after, max_worker_log_seq,
 };
 use crate::scheduler::store::{SchedulerStore, StoreResult};
 use crate::state::HostState;
 
-/// In-memory cursor of the change log plus a lock that serialises flushes so
-/// notifications leave in sequence order.
+/// In-memory cursors of the change log and of the worker log table plus a
+/// lock that serialises flushes so notifications leave in sequence order.
 pub struct OrchestrationEvents {
     last_seq: Mutex<i64>,
+    last_log_seq: Mutex<i64>,
     flush_lock: tokio::sync::Mutex<()>,
 }
 
@@ -36,6 +38,7 @@ impl Default for OrchestrationEvents {
     fn default() -> Self {
         Self {
             last_seq: Mutex::new(0),
+            last_log_seq: Mutex::new(0),
             flush_lock: tokio::sync::Mutex::new(()),
         }
     }
@@ -44,10 +47,15 @@ impl Default for OrchestrationEvents {
 impl OrchestrationEvents {
     /// Prepares the broadcaster at host startup: change-log rows left by a
     /// previous host process are dropped instead of replayed (the desktop
-    /// resyncs with the read RPCs).
+    /// resyncs with the read RPCs), and worker log lines already in the table
+    /// stay quiet until a new line is appended.
     pub fn startup(store: &SchedulerStore) -> StoreResult<Self> {
         store.with_conn(clear_orch_changes)?;
-        Ok(Self::default())
+        let last_log_seq = store.with_conn(max_worker_log_seq)?;
+        Ok(Self {
+            last_log_seq: Mutex::new(last_log_seq),
+            ..Self::default()
+        })
     }
 }
 
@@ -121,29 +129,33 @@ pub(crate) fn drain_orch_changes(
     Ok(notifications)
 }
 
-/// Drains pending `orch/update` notifications and sends them through the
-/// host notifier. No-op when no client is connected (the log is kept for the
-/// next flush). Best effort: store errors are logged, never propagated.
+/// Drains pending `orch/update` notifications and new worker log lines and
+/// sends them through the host notifier. No-op when no client is connected
+/// (the change log is kept for the next flush; log lines are read by sequence,
+/// so nothing is lost either). Best effort: store errors are logged, never
+/// propagated.
 pub async fn flush_orch_updates(state: &Arc<HostState>) {
     let Some(notifier) = state.notifier() else {
         return;
     };
     let _guard = state.orchestration_events.flush_lock.lock().await;
     let drained = {
-        let mut last_seq = match state.orchestration_events.last_seq.lock() {
-            Ok(guard) => *guard,
-            Err(poisoned) => *poisoned.into_inner(),
-        };
+        let mut last_seq = *state
+            .orchestration_events
+            .last_seq
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         let result = state
             .scheduler
             .store()
             .with_conn(|conn| drain_orch_changes(conn, &mut last_seq));
         match result {
             Ok(notifications) => {
-                match state.orchestration_events.last_seq.lock() {
-                    Ok(mut guard) => *guard = last_seq,
-                    Err(poisoned) => *poisoned.into_inner() = last_seq,
-                }
+                *state
+                    .orchestration_events
+                    .last_seq
+                    .lock()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner) = last_seq;
                 Ok(notifications)
             }
             Err(error) => Err(error),
@@ -156,6 +168,39 @@ pub async fn flush_orch_updates(state: &Arc<HostState>) {
             }
         }
         Err(error) => eprintln!("windagent-runtime-host: drain orch/update failed: {error}"),
+    }
+    let logs = {
+        let mut last_log_seq = *state
+            .orchestration_events
+            .last_log_seq
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let result = state.scheduler.store().with_conn(|conn| {
+            let rows = fetch_worker_log_notices_after(conn, last_log_seq)?;
+            if let Some((seq, _)) = rows.last() {
+                last_log_seq = *seq;
+            }
+            Ok(rows)
+        });
+        match result {
+            Ok(rows) => {
+                *state
+                    .orchestration_events
+                    .last_log_seq
+                    .lock()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner) = last_log_seq;
+                Ok(rows)
+            }
+            Err(error) => Err(error),
+        }
+    };
+    match logs {
+        Ok(rows) => {
+            for (_, notice) in rows {
+                notifier.notify_worker_log(notice);
+            }
+        }
+        Err(error) => eprintln!("windagent-runtime-host: drain worker logs failed: {error}"),
     }
 }
 

@@ -958,7 +958,6 @@ fn complete_dispatch_tx(
     })?;
     let run_id = dispatch.run_id.clone();
     let payload = completion_payload(request);
-    let mut notice = None;
     let outcome = with_receipt(
         &tx,
         &request.method,
@@ -972,21 +971,18 @@ fn complete_dispatch_tx(
                 completion.dispatch.outcome.as_ref(),
                 completion.dispatch.summary.as_deref(),
             );
-            notice = Some(super::worker_log::finish_worker_tx(
+            super::worker_log::finish_worker_tx(
                 tx,
                 &completion.dispatch.id,
                 &completion.dispatch.run_id,
                 &activity,
                 &text,
                 now_ms,
-            )?);
+            )?;
             Ok(completion)
         },
     )?;
     tx.commit()?;
-    if let Some(notice) = notice {
-        super::worker_log::notify_worker_log(notice);
-    }
     Ok(outcome)
 }
 
@@ -1353,21 +1349,14 @@ pub fn mark_worker_unknown(
     reason: &str,
     now_ms: SafeU64,
 ) -> Result<Option<OrchMessage>, LifecycleError> {
-    let (outcome, notice) = store.with_conn(|conn| {
+    store.with_conn(|conn| {
         let tx = conn.unchecked_transaction()?;
-        let mut notice = None;
-        match mark_worker_unknown_tx(&tx, dispatch_id, reason, now_ms, &mut notice) {
-            Ok(outcome) => {
-                tx.commit()?;
-                Ok(Ok((outcome, notice)))
-            }
-            Err(error) => Ok(Err(error)),
+        let outcome = mark_worker_unknown_tx(&tx, dispatch_id, reason, now_ms);
+        if outcome.is_ok() {
+            tx.commit()?;
         }
-    })??;
-    if let Some(notice) = notice {
-        super::worker_log::notify_worker_log(notice);
-    }
-    Ok(outcome)
+        Ok(outcome)
+    })?
 }
 
 fn mark_worker_unknown_tx(
@@ -1375,7 +1364,6 @@ fn mark_worker_unknown_tx(
     dispatch_id: &OrchDispatchId,
     reason: &str,
     now_ms: SafeU64,
-    notice: &mut Option<super::worker_log::WorkerLogNotice>,
 ) -> Result<Option<OrchMessage>, LifecycleError> {
     let dispatch = fetch_orch_dispatch(tx, dispatch_id)?
         .ok_or_else(|| LifecycleError::not_found(format!("dispatch {dispatch_id} not found")))?;
@@ -1440,13 +1428,7 @@ fn mark_worker_unknown_tx(
         "Không xác nhận được việc dừng worker"
     };
     super::store::set_worker_activity(tx, dispatch_id, text)?;
-    let entry =
-        super::worker_log::append_worker_log_tx(tx, dispatch_id, &dispatch.run_id, text, now_ms)?;
-    *notice = Some(super::worker_log::WorkerLogNotice {
-        run_id: dispatch.run_id.clone(),
-        worker_id: dispatch.id.clone(),
-        entry,
-    });
+    super::worker_log::append_worker_log_tx(tx, dispatch_id, &dispatch.run_id, text, now_ms)?;
     Ok(Some(message))
 }
 
@@ -1504,7 +1486,6 @@ fn abandon_dispatch_tx(
     let payload = serde_json::json!({
         "dispatch_id": request.dispatch_id.as_str(),
     });
-    let mut notice = None;
     let outcome = with_receipt(
         &tx,
         &request.method,
@@ -1512,21 +1493,9 @@ fn abandon_dispatch_tx(
         &dispatch.run_id,
         &payload,
         now_ms,
-        |tx| {
-            let outcome = apply_abandon_dispatch(
-                tx,
-                &request.dispatch_id,
-                breaker_threshold,
-                now_ms,
-                &mut notice,
-            )?;
-            Ok(outcome)
-        },
+        |tx| apply_abandon_dispatch(tx, &request.dispatch_id, breaker_threshold, now_ms),
     )?;
     tx.commit()?;
-    if let Some(notice) = notice {
-        super::worker_log::notify_worker_log(notice);
-    }
     Ok(outcome)
 }
 
@@ -1535,7 +1504,6 @@ fn apply_abandon_dispatch(
     dispatch_id: &OrchDispatchId,
     breaker_threshold: u32,
     now_ms: SafeU64,
-    notice: &mut Option<super::worker_log::WorkerLogNotice>,
 ) -> Result<AbandonOutcome, LifecycleError> {
     let dispatch = fetch_orch_dispatch(tx, dispatch_id)?
         .ok_or_else(|| LifecycleError::not_found(format!("dispatch {dispatch_id} not found")))?;
@@ -1721,14 +1689,14 @@ fn apply_abandon_dispatch(
         &updated_dispatch,
         now_ms,
     )?;
-    *notice = Some(super::worker_log::finish_worker_tx(
+    super::worker_log::finish_worker_tx(
         tx,
         &updated_dispatch.id,
         &updated_dispatch.run_id,
         "Đã bỏ worker",
         "Bạn bỏ worker không rõ kết quả",
         now_ms,
-    )?);
+    )?;
     Ok(AbandonOutcome {
         dispatch: updated_dispatch,
         task: updated_task,
