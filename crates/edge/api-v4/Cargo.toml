@@ -10,6 +10,7 @@ schemars.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 windagent-api-macros = { path = "../api-macros" }
+windagent-types = { path = "../../foundation/types" }
 
 [dev-dependencies]
 jsonschema.workspace = true

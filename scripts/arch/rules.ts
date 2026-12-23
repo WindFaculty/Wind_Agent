@@ -19,7 +19,10 @@ export interface Layer {
 
 export interface Config {
   layer: Layer[];
-  /** Crate chưa chuyển sang cây mới: danh sách phụ thuộc bị đóng băng. */
+  /**
+   * Crate chưa chuyển sang cây mới: danh sách phụ thuộc bị đóng băng. Tầng nền
+   * và các crate `api` thì dùng tự do, không cần liệt kê.
+   */
   legacy: Record<string, string[]>;
   exception?: { from: string; to: string; reason: string }[];
 }
@@ -46,6 +49,11 @@ const fill = (pattern: string, values: Record<string, string>) =>
 export function checkDependencies(crates: Crate[], config: Config): string[] {
   const errors: string[] = [];
   const byName = new Map(crates.map((crate) => [crate.name, crate]));
+  const open = config.layer.filter((layer) => ["foundation", "domain-api", "service-api"].includes(layer.name));
+  const shared = (name: string) => {
+    const path = byName.get(name)?.path;
+    return path !== undefined && open.some((layer) => layer.paths.some((pattern) => matchPath(pattern, path)));
+  };
   const usedExceptions = new Set<string>();
   const excepted = (from: string, to: string) => {
     if (!config.exception?.some((e) => e.from === from && e.to === to && e.reason.trim())) return false;
@@ -58,7 +66,7 @@ export function checkDependencies(crates: Crate[], config: Config): string[] {
     const frozen = config.legacy[crate.name];
     if (frozen) {
       for (const name of dependencies)
-        if (!frozen.includes(name) && !excepted(crate.name, name))
+        if (!frozen.includes(name) && !shared(name) && !excepted(crate.name, name))
           errors.push(`${crate.name} -> ${name}: phụ thuộc mới của crate cũ. Danh sách ở [legacy] chỉ được ngắn đi.`);
       for (const name of frozen)
         if (!dependencies.includes(name))

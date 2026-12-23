@@ -12,6 +12,7 @@ members = [
     "crates/edge/api-v4",
     "crates/edge/preview",
     "crates/edge/rpc",
+    "crates/foundation/types",
     "crates/gateway",
     "crates/guest-runtime",
     "crates/guestd",

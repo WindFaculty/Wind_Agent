@@ -57,7 +57,8 @@ test("legacy crates cannot gain dependencies, keep stale ones or be used by new 
   const old = { ...rules, legacy: { "agent": ["policy"], "policy": [] } };
   const policy = crate("crates/policy");
   expect(checkDependencies([...base, crate("crates/agent", ["policy"]), policy], old)).toEqual([]);
-  expect(checkDependencies([...base, crate("crates/agent", ["policy", "domains-run-api"]), policy], old)[0]).toContain("phụ thuộc mới");
+  expect(checkDependencies([...base, crate("crates/agent", ["policy", "domains-run-core"]), policy], old)[0]).toContain("phụ thuộc mới");
+  expect(checkDependencies([...base, crate("crates/agent", ["policy", "domains-run-api", "foundation-types"]), policy], old)).toEqual([]);
   expect(checkDependencies([...base, crate("crates/agent"), policy], old)[0]).toContain("không còn dùng");
   const domain = crate("crates/domains/memory/core", ["policy"]);
   expect(checkDependencies([...base, crate("crates/agent", ["policy"]), policy, domain], old)).toHaveLength(1);
