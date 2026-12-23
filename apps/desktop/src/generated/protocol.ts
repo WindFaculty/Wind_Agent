@@ -750,6 +750,10 @@ export type OrchTaskKind = "work" | "review" | "synthesis";
 export type PermissionDecision = "allow_once" | "deny";
 export type PermissionExpiry = "turn_end";
 export type PermissionResolvedBy = "user" | "cancel";
+/**
+ * Chosen by the client. Repeating a command with the same id returns the first result.
+ */
+export type RequestId = string;
 export type PlanExecutePlace = "here" | "new_session";
 export type PlanTargetKind = "plan" | "spec";
 export type SessionMode = "normal" | "plan" | "spec" | "autonomous" | "orchestrate";
@@ -832,7 +836,7 @@ export type SessionUpdate =
       command?: string;
       expires: PermissionExpiry;
       paths: string[];
-      request_id: string;
+      request_id: RequestId;
       summary: string;
       tool_call_id: string;
       type: "permission_requested";
@@ -840,7 +844,7 @@ export type SessionUpdate =
   | {
       by: PermissionResolvedBy;
       decision: PermissionDecision;
-      request_id: string;
+      request_id: RequestId;
       type: "permission_resolved";
     }
   | {
@@ -1588,7 +1592,7 @@ export interface ModelTiers {
   strong: ModelRef[];
 }
 /**
- * Provider/model pair used to select a model call.
+ * Model chosen for a call. `auto`/`auto` lets the host pick per turn.
  */
 export interface ModelRef {
   model_id: string;
@@ -4009,7 +4013,7 @@ export interface PermissionRespondParams {
    * call as `(server, tool, schema_hash)`. Ignored for every other ask.
    */
   remember?: boolean;
-  request_id: string;
+  request_id: RequestId;
 }
 export interface PermissionRespondResult {}
 export interface PlanExecuteParams {

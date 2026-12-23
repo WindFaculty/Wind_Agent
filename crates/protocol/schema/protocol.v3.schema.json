@@ -9219,7 +9219,7 @@
     },
     "ModelRef": {
       "additionalProperties": false,
-      "description": "Provider/model pair used to select a model call.",
+      "description": "Model chosen for a call. `auto`/`auto` lets the host pick per turn.",
       "properties": {
         "model_id": {
           "type": "string"
@@ -10691,7 +10691,7 @@
           "type": "boolean"
         },
         "request_id": {
-          "type": "string"
+          "$ref": "#/$defs/RequestId"
         }
       },
       "required": [
@@ -11084,6 +11084,10 @@
         "args"
       ],
       "type": "object"
+    },
+    "RequestId": {
+      "description": "Chosen by the client. Repeating a command with the same id returns the first result.",
+      "type": "string"
     },
     "ReviewAction": {
       "enum": [
@@ -12973,7 +12977,7 @@
               "type": "array"
             },
             "request_id": {
-              "type": "string"
+              "$ref": "#/$defs/RequestId"
             },
             "summary": {
               "type": "string"
@@ -13008,7 +13012,7 @@
               "$ref": "#/$defs/PermissionDecision"
             },
             "request_id": {
-              "type": "string"
+              "$ref": "#/$defs/RequestId"
             },
             "type": {
               "const": "permission_resolved",
