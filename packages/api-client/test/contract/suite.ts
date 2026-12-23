@@ -40,6 +40,8 @@ import { changeScenarios } from "./suite/change";
 import { noteScenarios } from "./suite/note";
 import { checkpointScenarios } from "./suite/checkpoint";
 import { gitScenarios } from "./suite/git";
+import { extensionScenarios } from "./suite/extension";
+import { memoryScenarios } from "./suite/memory";
 import { modelScenarios } from "./suite/model";
 import { settingScenarios } from "./suite/setting";
 import { codeScenarios } from "./suite/code";
@@ -449,6 +451,8 @@ const SCENARIOS: Scenario[] = [
   ...modelScenarios,
   ...settingScenarios,
   ...overviewScenarios,
+  ...extensionScenarios,
+  ...memoryScenarios,
   {
     name: "điều phối: tạm dừng, tiếp tục, giao lại",
     needs: [
