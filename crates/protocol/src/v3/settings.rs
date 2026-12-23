@@ -7,6 +7,7 @@ use crate::v3::agent_vm::AgentVmSettings;
 use crate::v3::common::*;
 use crate::v3::mcp::McpServerConfig;
 pub use windagent_agent_api::{ContextProfile, ContextSettings, WebSearchSettings};
+pub use windagent_assistant_api::VoiceSettings;
 pub use windagent_code_api::{CodeGraphSettings, LspInstalledEntry, LspSettings};
 pub use windagent_company_api::CompanySettings;
 pub use windagent_desktop_api::BrowserSettings;
@@ -193,6 +194,7 @@ pub enum HostPermissionMode {
     #[default]
     Auto,
     Ask,
+    ReadOnly,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
@@ -404,6 +406,13 @@ pub struct HostSettings {
         deserialize_with = "optional::deserialize"
     )]
     pub look_around: Option<LookAroundSettings>,
+    /// Voice used to read answers aloud (v4 `setting.voice`). Absent = default voice, not aloud.
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "optional::deserialize"
+    )]
+    pub voice: Option<VoiceSettings>,
 }
 
 impl HostSettings {

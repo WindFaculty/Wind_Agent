@@ -46,6 +46,22 @@ fn f09_iterations_4() -> usize {
         .unwrap_or(3)
 }
 
+/// Removes the bearer requirement from the test catalog, so a worker relaunched
+/// during boot can call the mock provider before the test sets any key.
+fn make_catalog_public(profile: &ProfileFixture) {
+    let path = profile.root().join("catalog").join("models.user.json");
+    let mut catalog: Value =
+        serde_json::from_slice(&fs::read(&path).expect("catalog")).expect("catalog json");
+    for provider in catalog["providers"].as_array_mut().into_iter().flatten() {
+        provider["auth"] = json!("none");
+    }
+    fs::write(
+        &path,
+        serde_json::to_vec_pretty(&catalog).expect("encode catalog"),
+    )
+    .expect("write catalog");
+}
+
 fn set_mock_credentials(host: &mut HostProcess) {
     for provider in [
         "mock-coord",
@@ -841,6 +857,7 @@ fn f09_4_pending_dispatches_relaunch_and_unacked_batch_is_redelivered() {
             ("mock-coord".to_string(), mock_coord.port),
             ("mock-worker".to_string(), mock_worker.port),
         ]);
+        make_catalog_public(&profile);
         let workspace = WorkspaceFixture::new(&[("README.md", "hello\n")]);
         let coord = create_coordinator_sessions(&profile, workspace.path(), 1)
             .pop()
@@ -890,6 +907,7 @@ fn f09_4_pending_dispatches_relaunch_and_unacked_batch_is_redelivered() {
         let mock_coord = MockProvider::start(vec![]);
         let profile = ProfileFixture::new();
         profile.write_catalog(&[("mock-coord".to_string(), mock_coord.port)]);
+        make_catalog_public(&profile);
         let workspace = WorkspaceFixture::new(&[("README.md", "hello\n")]);
         let sessions = create_coordinator_sessions(&profile, workspace.path(), 2);
         let (coord_unacked, coord_acked) = (sessions[0].clone(), sessions[1].clone());

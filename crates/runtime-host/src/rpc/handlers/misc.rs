@@ -31,7 +31,7 @@ use crate::rpc::Router;
 
 /// Keys that belong to search-only backends, not model providers.
 /// (`gemini` is a built-in AI provider whose key also powers Gemini search.)
-const KEY_ONLY_CREDENTIALS: [&str; 1] = ["exa"];
+pub(crate) const KEY_ONLY_CREDENTIALS: [&str; 1] = ["exa"];
 
 pub(crate) fn register_models(router: &mut Router) {
     router.register(MODELS_LIST, "models", |ctx, params| {
@@ -252,7 +252,7 @@ async fn record_catalog_call(
             (false, Some("internal".to_string()), Some(msg.clone()))
         }
     };
-    state.record_api_call(ApiCallLogEntry {
+    let entry = ApiCallLogEntry {
         call_id: call_id.clone(),
         provider_id: provider_id.clone(),
         model_id: ModelId::from(""),
@@ -272,7 +272,9 @@ async fn record_catalog_call(
         ok,
         error_code,
         error,
-    });
+    };
+    state.record_api_call(entry.clone());
+    state.persist_host_call(&entry).await;
     if let Some(notifier) = state.notifier() {
         notifier
             .notify_host(windagent_protocol::v3::HostUpdate::UsageRecorded { call_id })
@@ -415,7 +417,7 @@ async fn providers_test(ctx: Arc<HostContext>, params: Value) -> HandlerResult {
     state.record_provider_probe(&params.provider_id, &result, error_detail.as_deref());
     let ended_ms = windagent_store::now_ms().max(0) as u64;
     let call_id = CallId::from(format!("probe-{}", uuid::Uuid::new_v4()));
-    state.record_api_call(ApiCallLogEntry {
+    let entry = ApiCallLogEntry {
         call_id: call_id.clone(),
         provider_id: params.provider_id.clone(),
         model_id: ModelId::from(""),
@@ -437,7 +439,9 @@ async fn providers_test(ctx: Arc<HostContext>, params: Value) -> HandlerResult {
         ok: result.ok,
         error_code: result.error_code.clone(),
         error: error_detail,
-    });
+    };
+    state.record_api_call(entry.clone());
+    state.persist_host_call(&entry).await;
     if let Some(notifier) = state.notifier() {
         notifier
             .notify_host(windagent_protocol::v3::HostUpdate::UsageRecorded { call_id })
@@ -1078,53 +1082,57 @@ async fn settings_update(ctx: Arc<HostContext>, params: Value) -> Result<Value, 
     let params: SettingsUpdateParams = parse(params).map_err(RpcError::from_code)?;
     let state = ctx.state();
     let _guard = state.settings_lock.lock().await;
-    crate::state::validate_settings(&params.settings).map_err(|message| {
+    check_settings(state, &params.settings).await?;
+    crate::state::save_settings(&state.profile_root, &params.settings)
+        .map_err(|_| RpcError::from_code(ErrorCode::Internal))?;
+    apply_settings(state, params.settings.clone()).await?;
+    to_value(SettingsUpdateResult {
+        settings: params.settings,
+    })
+    .map_err(RpcError::from_code)
+}
+
+/// Checks settings and the models they name; shared by v3 `settings/update` and v4 `setting.update`.
+pub(crate) async fn check_settings(
+    state: &Arc<crate::state::HostState>,
+    settings: &windagent_protocol::v3::HostSettings,
+) -> Result<(), RpcError> {
+    crate::state::validate_settings(settings).map_err(|message| {
         let mut error = RpcError::from_code(ErrorCode::InvalidParams);
         error.message = message;
         error
     })?;
     for model in [
-        params.settings.default_model.as_ref(),
-        params.settings.summary_model.as_ref(),
+        settings.default_model.as_ref(),
+        settings.summary_model.as_ref(),
     ]
     .into_iter()
     .flatten()
     .chain(
-        params
-            .settings
+        settings
             .external_agents
             .iter()
             .filter_map(|entry| entry.model.as_ref()),
     )
-    .chain(
-        params
-            .settings
-            .memory
-            .as_ref()
+    .chain(settings.memory.as_ref().into_iter().flat_map(|memory| {
+        [memory.model.as_ref(), memory.fallback_model.as_ref()]
             .into_iter()
-            .flat_map(|memory| {
-                [memory.model.as_ref(), memory.fallback_model.as_ref()]
-                    .into_iter()
-                    .flatten()
-            }),
-    )
+            .flatten()
+    }))
     .chain(
-        params
-            .settings
+        settings
             .git_ai
             .as_ref()
             .and_then(|git_ai| git_ai.model_ref.as_ref()),
     )
     .chain(
-        params
-            .settings
+        settings
             .look_around
             .as_ref()
             .and_then(|value| value.model.as_ref()),
     )
     .chain(
-        params
-            .settings
+        settings
             .memory
             .as_ref()
             .and_then(|value| value.upkeep.model.as_ref()),
@@ -1133,61 +1141,30 @@ async fn settings_update(ctx: Arc<HostContext>, params: Value) -> Result<Value, 
             .await
             .map_err(RpcError::from_code)?;
     }
-    crate::state::save_settings(&state.profile_root, &params.settings)
-        .map_err(|_| RpcError::from_code(ErrorCode::Internal))?;
-    let mut effective_paid = params.settings.enabled_paid_models.clone();
-    if let Some(model) = params
-        .settings
-        .git_ai
-        .as_ref()
-        .and_then(|git_ai| git_ai.model_ref.as_ref())
-        && !effective_paid.contains(model)
-    {
-        effective_paid.push(model.clone());
-    }
-    for model in [
-        params
-            .settings
-            .look_around
-            .as_ref()
-            .and_then(|value| value.model.as_ref()),
-        params
-            .settings
-            .memory
-            .as_ref()
-            .and_then(|value| value.upkeep.model.as_ref()),
-    ]
-    .into_iter()
-    .flatten()
-    {
-        if !effective_paid.contains(model) {
-            effective_paid.push(model.clone());
-        }
-    }
+    Ok(())
+}
+
+/// Applies validated, saved settings to the gateway, loopback, triggers, LSP,
+/// MCP and open sessions; shared by v3 `settings/update` and v4 `setting.update`.
+pub(crate) async fn apply_settings(
+    state: &Arc<crate::state::HostState>,
+    settings: windagent_protocol::v3::HostSettings,
+) -> Result<(), RpcError> {
+    crate::state::apply_model_selection(&state.gateway, &settings);
     state
         .gateway
-        .configure_model_selection(&params.settings.disabled_models, &effective_paid);
+        .configure(settings.routing.clone(), settings.budgets.clone());
     state
         .gateway
-        .configure_disabled_providers(&params.settings.disabled_providers);
-    state.gateway.configure(
-        params.settings.routing.clone(),
-        params.settings.budgets.clone(),
-    );
+        .configure_policy(crate::state::gateway_policy(&settings));
+    state.gateway.configure_rate_limits(&settings.rate_limits);
     state
         .gateway
-        .configure_policy(crate::state::gateway_policy(&params.settings));
-    state
-        .gateway
-        .configure_rate_limits(&params.settings.rate_limits);
-    state
-        .gateway
-        .configure_auto_model(params.settings.auto_model.clone());
+        .configure_auto_model(settings.auto_model.clone());
     state
         .loopback
-        .configure_web_search(params.settings.web_search.clone());
-    if let Some(driver) = params
-        .settings
+        .configure_web_search(settings.web_search.clone());
+    if let Some(driver) = settings
         .browser
         .as_ref()
         .and_then(|browser| browser.driver_decision.as_ref())
@@ -1197,8 +1174,7 @@ async fn settings_update(ctx: Arc<HostContext>, params: Value) -> Result<Value, 
     }
     // PH22: enabling company.orchestration_core runs the one-way migration
     // before the settings are stored; a refusal leaves the legacy path active.
-    let wants_company_core = params
-        .settings
+    let wants_company_core = settings
         .company
         .as_ref()
         .is_some_and(|company| company.orchestration_core);
@@ -1237,16 +1213,16 @@ async fn settings_update(ctx: Arc<HostContext>, params: Value) -> Result<Value, 
         state.set_company_core_active(false);
     }
     let previous_skills = state.settings_snapshot().skills;
-    if let Ok(mut settings) = state.settings.write() {
-        *settings = params.settings.clone();
+    if let Ok(mut slot) = state.settings.write() {
+        *slot = settings.clone();
     }
     state
         .lsp
-        .configure(params.settings.lsp.clone().unwrap_or_default())
+        .configure(settings.lsp.clone().unwrap_or_default())
         .await;
     state
         .mcp
-        .sync_configs(params.settings.mcp_servers.as_deref().unwrap_or(&[]))
+        .sync_configs(settings.mcp_servers.as_deref().unwrap_or(&[]))
         .await;
     state.refresh_sessions_mcp().await;
     let sessions: Vec<Arc<crate::actors::SessionActor>> = state
@@ -1257,40 +1233,35 @@ async fn settings_update(ctx: Arc<HostContext>, params: Value) -> Result<Value, 
     for session in sessions {
         let _ = session
             .session
-            .set_summary_model(params.settings.summary_model.clone());
+            .set_summary_model(settings.summary_model.clone());
         session
             .session
-            .set_command_timeout_s(params.settings.command_timeout_s.get());
+            .set_command_timeout_s(settings.command_timeout_s.get());
         session
             .session
-            .set_max_steps(params.settings.max_steps.get() as usize);
+            .set_max_steps(settings.max_steps.get() as usize);
         session
             .session
-            .set_web_search_settings(params.settings.web_search.clone());
+            .set_web_search_settings(settings.web_search.clone());
+        session.session.set_skills_settings(settings.skills.clone());
         session
             .session
-            .set_skills_settings(params.settings.skills.clone());
-        session
-            .session
-            .set_browser_settings(params.settings.browser.clone());
-        let browser_enabled = params
-            .settings
+            .set_browser_settings(settings.browser.clone());
+        let browser_enabled = settings
             .browser
             .as_ref()
             .map(|browser| browser.enabled)
             .unwrap_or(true);
         let _ = session.session.set_browser_enabled(browser_enabled);
-        let memory_enabled = params
-            .settings
+        let memory_enabled = settings
             .memory
             .as_ref()
             .map(|memory| memory.enabled)
             .unwrap_or(true);
         session.session.set_memory_enabled(memory_enabled);
-        crate::actors::apply_user_rules(&session.session, &params.settings);
+        crate::actors::apply_user_rules(&session.session, &settings);
     }
-    let skills_changed = params.settings.skills != previous_skills;
-    drop(_guard);
+    let skills_changed = settings.skills != previous_skills;
     if skills_changed {
         super::skills::notify_all_workspaces_skills_changed(state).await;
     }
@@ -1305,10 +1276,7 @@ async fn settings_update(ctx: Arc<HostContext>, params: Value) -> Result<Value, 
             .log
             .log("company_coordinator_failed", json!({ "error": error }));
     }
-    to_value(SettingsUpdateResult {
-        settings: params.settings,
-    })
-    .map_err(RpcError::from_code)
+    Ok(())
 }
 
 async fn agents_list(ctx: Arc<HostContext>, params: Value) -> HandlerResult {

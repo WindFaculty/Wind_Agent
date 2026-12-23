@@ -42,7 +42,8 @@ use windagent_protocol::{
 };
 use windagent_store::{
     AuditLog, ObjectStore, ProfileRoot, Sha256Hex,
-    index::{IndexReader, IndexWriter, needs_rebuild, rebuild},
+    eventlog::{ModelCallAttempt, ModelCallCaller},
+    index::{IndexReader, IndexWriter, ModelCallRow, needs_rebuild, rebuild},
     retention,
 };
 use windagent_workspace::{Workspace, WorkspaceRegistry, changeset::cleanup_terminal_journals};
@@ -595,35 +596,7 @@ impl HostState {
         )
         .map_err(|error| io::Error::other(error.to_string()))?;
         // Apply persisted exclusions and manual rate limits before any session can start.
-        // A model explicitly chosen for Git AI (git_ai.model_ref) is also an opt-in.
-        let mut effective_paid = settings.enabled_paid_models.clone();
-        if let Some(model) = settings
-            .git_ai
-            .as_ref()
-            .and_then(|git_ai| git_ai.model_ref.as_ref())
-            && !effective_paid.contains(model)
-        {
-            effective_paid.push(model.clone());
-        }
-        for model in [
-            settings
-                .look_around
-                .as_ref()
-                .and_then(|value| value.model.as_ref()),
-            settings
-                .memory
-                .as_ref()
-                .and_then(|value| value.upkeep.model.as_ref()),
-        ]
-        .into_iter()
-        .flatten()
-        {
-            if !effective_paid.contains(model) {
-                effective_paid.push(model.clone());
-            }
-        }
-        gateway.configure_model_selection(&settings.disabled_models, &effective_paid);
-        gateway.configure_disabled_providers(&settings.disabled_providers);
+        apply_model_selection(&gateway, &settings);
         gateway.configure_rate_limits(&settings.rate_limits);
         if let Some(driver) = settings
             .browser
@@ -1051,9 +1024,12 @@ impl HostState {
                 }
                 if let Some(notifier) = routing_state.notifier() {
                     notifier
-                        .notify_host(windagent_protocol::v3::HostUpdate::UsageRecorded {
-                            call_id: record.call_id.clone(),
-                        })
+                        .notify_host_usage(
+                            windagent_protocol::v3::HostUpdate::UsageRecorded {
+                                call_id: record.call_id.clone(),
+                            },
+                            is_final,
+                        )
                         .await;
                 }
             }
@@ -1671,6 +1647,33 @@ impl HostState {
         self.gateway
             .configure_disabled_providers(&next.disabled_providers);
         Ok(())
+    }
+
+    /// Changes settings under the lock, saves them and applies the model
+    /// selection to the gateway (commands that only touch model switches).
+    pub async fn update_model_settings(
+        &self,
+        change: impl FnOnce(&mut HostSettings),
+    ) -> Result<HostSettings, ErrorCode> {
+        let _guard = self.settings_lock.lock().await;
+        let mut next = self.settings_snapshot();
+        change(&mut next);
+        validate_settings(&next).map_err(|_| ErrorCode::InvalidParams)?;
+        save_settings(&self.profile_root, &next).map_err(|_| ErrorCode::Internal)?;
+        if let Ok(mut slot) = self.settings.write() {
+            *slot = next.clone();
+        }
+        apply_model_selection(&self.gateway, &next);
+        Ok(next)
+    }
+
+    /// Writes a host-level API call (provider test, catalogue refresh) into
+    /// the usage ledger with `caller = system`.
+    pub async fn persist_host_call(&self, entry: &ApiCallLogEntry) {
+        let Some(access) = self.index.try_access().await else {
+            return;
+        };
+        let _ = access.writer.insert_model_call(host_call_row(entry));
     }
 
     /// Stores the outcome of one `provider.test` so it survives a restart.
@@ -2404,6 +2407,90 @@ pub(crate) fn gateway_policy(settings: &HostSettings) -> GatewayPolicy {
     .validated()
 }
 
+/// Applies the model selection of `settings` to the gateway: exclusions, paid
+/// opt-ins (models named by other settings count as opt-in) and disabled
+/// providers.
+pub(crate) fn apply_model_selection(gateway: &Gateway, settings: &HostSettings) {
+    let mut effective_paid = settings.enabled_paid_models.clone();
+    if let Some(model) = settings
+        .git_ai
+        .as_ref()
+        .and_then(|git_ai| git_ai.model_ref.as_ref())
+        && !effective_paid.contains(model)
+    {
+        effective_paid.push(model.clone());
+    }
+    for model in [
+        settings
+            .look_around
+            .as_ref()
+            .and_then(|value| value.model.as_ref()),
+        settings
+            .memory
+            .as_ref()
+            .and_then(|value| value.upkeep.model.as_ref()),
+    ]
+    .into_iter()
+    .flatten()
+    {
+        if !effective_paid.contains(model) {
+            effective_paid.push(model.clone());
+        }
+    }
+    gateway.configure_model_selection(&settings.disabled_models, &effective_paid);
+    gateway.configure_disabled_providers(&settings.disabled_providers);
+}
+
+fn host_call_row(entry: &ApiCallLogEntry) -> ModelCallRow {
+    let protocol = match entry.protocol {
+        Some(windagent_protocol::v3::Protocol::OpenaiChat) => "openai_chat",
+        Some(windagent_protocol::v3::Protocol::OpenaiResponses) => "openai_responses",
+        Some(windagent_protocol::v3::Protocol::AnthropicMessages) => "anthropic_messages",
+        Some(windagent_protocol::v3::Protocol::GeminiGenerateContent) => "gemini_generate_content",
+        Some(windagent_protocol::v3::Protocol::GeminiLive) => "gemini_live",
+        Some(windagent_protocol::v3::Protocol::GeminiDecisions) => "gemini_decisions",
+        Some(windagent_protocol::v3::Protocol::Ollama) => "ollama",
+        None => "openai_chat",
+    };
+    let source = match entry.source {
+        ApiCallSource::ExternalAgent => "external_agent",
+        ApiCallSource::Probe => "probe",
+        ApiCallSource::Catalog => "catalog",
+        ApiCallSource::System => "system",
+        ApiCallSource::Internal => "internal",
+    };
+    let to_i64 = |value: SafeU64| i64::try_from(value.get()).unwrap_or(i64::MAX);
+    ModelCallRow {
+        call_id: entry.call_id.0.clone(),
+        session_id: entry
+            .session_id
+            .as_ref()
+            .map(|id| id.0.clone())
+            .unwrap_or_default(),
+        turn_id: entry.turn_id.as_ref().map(|id| id.0.clone()),
+        provider_id: entry.provider_id.0.clone(),
+        model_id: entry.model_id.0.clone(),
+        protocol: protocol.to_string(),
+        started: to_i64(entry.started_ms),
+        first_byte_ms: entry.first_byte_ms.map(|value| value.get()),
+        ended: entry.ended_ms.map(to_i64),
+        input_tokens: entry.input_tokens.map(|value| value.get()),
+        output_tokens: entry.output_tokens.map(|value| value.get()),
+        reasoning_tokens: entry.reasoning_tokens.map(|value| value.get()),
+        cache_read_tokens: entry.cache_tokens.map(|value| value.get()),
+        cache_write_tokens: None,
+        error: entry.error.clone(),
+        source: source.to_string(),
+        caller: Some(ModelCallCaller {
+            kind: "system".to_string(),
+            name: None,
+        }),
+        task_kind: None,
+        routing: None,
+        attempts: Vec::<ModelCallAttempt>::new(),
+    }
+}
+
 pub fn default_settings() -> HostSettings {
     HostSettings {
         default_execution: None,
@@ -2445,6 +2532,7 @@ pub fn default_settings() -> HostSettings {
         git_ai: None,
         look_around: None,
         code_graph: None,
+        voice: None,
     }
 }
 
@@ -2467,31 +2555,100 @@ fn scoped_budget_without_scope_id(budget: &Budget) -> bool {
         .is_none_or(|scope_id| scope_id.trim().is_empty())
 }
 
+/// Top-level keys of [`HostSettings`]. Keys outside this list in
+/// `settings.json` are ignored when reading and kept when saving.
+const SETTINGS_KEYS: &[&str] = &[
+    "default_execution",
+    "host_permission_mode",
+    "safety_judge",
+    "disabled_models",
+    "disabled_providers",
+    "enabled_paid_models",
+    "default_model",
+    "summary_model",
+    "max_steps",
+    "command_timeout_s",
+    "deny_path_globs",
+    "deny_command_prefixes",
+    "worktree_check_command",
+    "external_agents",
+    "acp_agents",
+    "budgets",
+    "rate_limits",
+    "routing",
+    "auto_model",
+    "web_search",
+    "browser",
+    "sandbox",
+    "vm",
+    "agent_vm",
+    "ui_layout",
+    "skills",
+    "mcp_servers",
+    "hooks",
+    "memory",
+    "lsp",
+    "checkpoints",
+    "code_graph",
+    "background",
+    "tray",
+    "context",
+    "company",
+    "orchestration",
+    "git_ai",
+    "look_around",
+    "voice",
+];
+
+/// The raw settings file as a JSON object; a missing or unreadable file reads as empty.
+#[must_use]
+pub fn load_settings_raw(root: &ProfileRoot) -> serde_json::Map<String, serde_json::Value> {
+    fs::read_to_string(settings_path(root))
+        .ok()
+        .and_then(
+            |raw| match serde_json::from_str::<serde_json::Value>(&raw) {
+                Ok(serde_json::Value::Object(object)) => Some(object),
+                _ => None,
+            },
+        )
+        .unwrap_or_default()
+}
+
 pub fn load_settings(root: &ProfileRoot) -> HostSettings {
     let path = settings_path(root);
     match fs::read_to_string(&path) {
-        Ok(raw) => match serde_json::from_str::<HostSettings>(&raw) {
-            Ok(mut settings) => {
-                settings.budgets.retain(|budget| {
-                    if scoped_budget_without_scope_id(budget) {
-                        eprintln!(
-                            "windagent-runtime-host: ignoring budget '{}': scope {:?} requires scope_id",
-                            budget.id, budget.scope
-                        );
-                        false
-                    } else {
-                        true
-                    }
-                });
-                settings
+        Ok(raw) => {
+            let known: serde_json::Map<String, serde_json::Value> =
+                match serde_json::from_str::<serde_json::Value>(&raw) {
+                    Ok(serde_json::Value::Object(object)) => object
+                        .into_iter()
+                        .filter(|(key, _)| SETTINGS_KEYS.contains(&key.as_str()))
+                        .collect(),
+                    _ => Default::default(),
+                };
+            match serde_json::from_value::<HostSettings>(serde_json::Value::Object(known)) {
+                Ok(mut settings) => {
+                    settings.budgets.retain(|budget| {
+                        if scoped_budget_without_scope_id(budget) {
+                            eprintln!(
+                                "windagent-runtime-host: ignoring budget '{}': scope {:?} requires scope_id",
+                                budget.id, budget.scope
+                            );
+                            false
+                        } else {
+                            true
+                        }
+                    });
+                    settings
+                }
+                Err(error) => {
+                    eprintln!(
+                        "windagent-runtime-host: settings file is invalid ({error}); using defaults"
+                    );
+                    default_settings()
+                }
             }
-            Err(error) => {
-                eprintln!(
-                    "windagent-runtime-host: settings file is invalid ({error}); using defaults"
-                );
-                default_settings()
-            }
-        },
+        }
         Err(error) if error.kind() == io::ErrorKind::NotFound => default_settings(),
         Err(error) => {
             eprintln!("windagent-runtime-host: cannot read settings: {error}");
@@ -2709,6 +2866,11 @@ pub fn validate_settings(settings: &HostSettings) -> Result<(), String> {
             return Err("orchestration.min_free_disk_gb phải từ 0 đến 1000000".to_string());
         }
     }
+    if let Some(voice) = &settings.voice
+        && voice.voice.trim().is_empty()
+    {
+        return Err("voice.voice không được để trống".to_string());
+    }
     if let Some(agent_vm) = &settings.agent_vm {
         let processors = u32::try_from(agent_vm.processors.get())
             .map_err(|_| "agent_vm.processors quá lớn".to_string())?;
@@ -2734,7 +2896,14 @@ fn non_negative_decimal(value: &str) -> bool {
 
 pub fn save_settings(root: &ProfileRoot, settings: &HostSettings) -> io::Result<()> {
     fs::create_dir_all(root.config_dir())?;
-    let encoded = serde_json::to_string_pretty(settings).map_err(io::Error::other)?;
+    let encoded_settings = serde_json::to_value(settings).map_err(io::Error::other)?;
+    let mut object = load_settings_raw(root);
+    object.retain(|key, _| !SETTINGS_KEYS.contains(&key.as_str()));
+    if let serde_json::Value::Object(known) = encoded_settings {
+        object.extend(known);
+    }
+    let encoded = serde_json::to_string_pretty(&serde_json::Value::Object(object))
+        .map_err(io::Error::other)?;
     let path = settings_path(root);
     let temp = path.with_extension("json.tmp");
     fs::write(&temp, encoded)?;

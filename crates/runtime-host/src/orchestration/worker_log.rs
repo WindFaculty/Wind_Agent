@@ -4,15 +4,12 @@
 //! Each worker keeps at most [`MAX_LINES_PER_WORKER`] lines (oldest dropped).
 //! Lines are listed with keyset pagination from newest to oldest, so new lines
 //! added while a client pages through older ones never repeat or skip a line.
-//! Every appended line is also announced on a process-wide broadcast channel
-//! ([`subscribe_worker_logs`]) so the event bridge can publish
-//! `worker.logged`; the durable table stays the source of truth.
-
-use std::sync::OnceLock;
+//! New lines reach API v4 through the host outbox ([`super::events`]): the
+//! table's sequence is drained after each mutation, so a settled snapshot
+//! already includes the lines of the change it reports.
 
 use rusqlite::{Connection, params};
 use serde::{Deserialize, Serialize};
-use tokio::sync::broadcast;
 use windagent_protocol::v3::{OrchDispatchId, OrchRunId, SafeU64};
 
 use super::lifecycle::LifecycleError;
@@ -24,7 +21,6 @@ pub const MAX_LINES_PER_WORKER: usize = 2000;
 /// Lines a page returns when the caller gives no limit, and its ceiling.
 pub const DEFAULT_PAGE: usize = 50;
 pub const MAX_PAGE: usize = 200;
-const NOTICE_CAPACITY: usize = 512;
 const MAX_LINE_CHARS: usize = 500;
 
 /// One line of a worker's log: the shape of `WorkerLogEntry` in API v4.
@@ -35,7 +31,7 @@ pub struct OrchLogEntry {
     pub text: String,
 }
 
-/// A line just appended, for the live event bridge (`worker.logged`).
+/// A line just committed, for the host event feed (`worker.logged`).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct WorkerLogNotice {
     pub run_id: OrchRunId,
@@ -50,22 +46,6 @@ pub struct WorkerLogPage {
     /// Pass as `cursor` to read the next, older page; `None` when the start of
     /// the log was reached.
     pub next_cursor: Option<String>,
-}
-
-fn feed() -> &'static broadcast::Sender<WorkerLogNotice> {
-    static FEED: OnceLock<broadcast::Sender<WorkerLogNotice>> = OnceLock::new();
-    FEED.get_or_init(|| broadcast::channel(NOTICE_CAPACITY).0)
-}
-
-/// Subscribes to every new worker log line of this host process.
-#[must_use]
-pub fn subscribe_worker_logs() -> broadcast::Receiver<WorkerLogNotice> {
-    feed().subscribe()
-}
-
-/// Announces a line that was committed to the table.
-pub(crate) fn notify_worker_log(notice: WorkerLogNotice) {
-    let _ = feed().send(notice);
 }
 
 /// One line, never empty, cut to a bounded length so a huge error cannot
@@ -89,7 +69,8 @@ fn prune(conn: &Connection, worker_id: &str) -> StoreResult<()> {
 }
 
 /// Appends one line inside the caller's open transaction and prunes the
-/// worker's oldest lines past the cap. The caller announces it after commit.
+/// worker's oldest lines past the cap. [`super::events::flush_orch_updates`]
+/// delivers it to the host event feed after commit.
 pub(crate) fn append_worker_log_tx(
     conn: &Connection,
     worker_id: &OrchDispatchId,
@@ -114,7 +95,7 @@ pub(crate) fn append_worker_log_tx(
     Ok(entry)
 }
 
-/// Appends one line to a worker's log in its own transaction and announces it.
+/// Appends one line to a worker's log in its own transaction.
 /// Fails with `not_found` when the worker row does not exist.
 pub fn append_worker_log(
     store: &SchedulerStore,
@@ -122,7 +103,7 @@ pub fn append_worker_log(
     text: &str,
     at_ms: SafeU64,
 ) -> Result<OrchLogEntry, LifecycleError> {
-    let (run_id, entry) = store.with_conn(|conn| {
+    store.with_conn(|conn| {
         let run_id: Option<String> = conn
             .query_row(
                 "SELECT run_id FROM orch_workers WHERE dispatch_id=?1",
@@ -137,31 +118,27 @@ pub fn append_worker_log(
         };
         let run_id = OrchRunId::from(run_id);
         let entry = append_worker_log_tx(conn, worker_id, &run_id, text, at_ms)?;
-        Ok(Ok((run_id, entry)))
-    })??;
-    notify_worker_log(WorkerLogNotice {
-        run_id,
-        worker_id: worker_id.clone(),
-        entry: entry.clone(),
-    });
-    Ok(entry)
+        Ok(Ok(entry))
+    })?
 }
 
 /// Sets the worker's current activity and, when it changed, appends the same
-/// line to its log and announces it. Store failures are ignored: the activity
-/// is informational and must never break a worker turn.
+/// line to its log; returns whether a line was added (the caller wakes the
+/// host feed). Store failures are ignored: the activity is informational and
+/// must never break a worker turn.
 pub(crate) fn record_worker_activity(
     store: &SchedulerStore,
     worker_id: &OrchDispatchId,
     activity: &str,
     at_ms: SafeU64,
-) {
+) -> bool {
     let changed = store
         .with_conn(|conn| set_worker_activity(conn, worker_id, activity))
         .unwrap_or(false);
     if changed {
         let _ = append_worker_log(store, worker_id, activity, at_ms);
     }
+    changed
 }
 
 /// Marks a worker finished inside the caller's transaction (keeps the first
@@ -174,14 +151,10 @@ pub(crate) fn finish_worker_tx(
     activity: &str,
     text: &str,
     at_ms: SafeU64,
-) -> Result<WorkerLogNotice, LifecycleError> {
+) -> Result<(), LifecycleError> {
     mark_worker_finished(tx, dispatch_id, at_ms, activity)?;
-    let entry = append_worker_log_tx(tx, dispatch_id, run_id, text, at_ms)?;
-    Ok(WorkerLogNotice {
-        run_id: run_id.clone(),
-        worker_id: dispatch_id.clone(),
-        entry,
-    })
+    append_worker_log_tx(tx, dispatch_id, run_id, text, at_ms)?;
+    Ok(())
 }
 
 /// Activity and log line of a worker that reached a terminal completion:
@@ -474,16 +447,12 @@ mod tests {
     }
 
     #[test]
-    fn a_new_line_is_announced_and_bad_input_is_refused() {
+    fn a_new_line_is_cleaned_and_bad_input_is_refused() {
         let (store, _dir) = open_store();
         let worker = OrchDispatchId::from("disp_1");
         seed_worker(&store, &worker);
-        let mut rx = subscribe_worker_logs();
         let entry = append_worker_log(&store, &worker, "  Nhận   việc\n", at(7)).unwrap();
         assert_eq!(entry.text, "Nhận việc", "one trimmed line");
-        let notice = rx.try_recv().expect("notice");
-        assert_eq!(notice.worker_id, worker);
-        assert_eq!(notice.entry, entry);
         assert!(matches!(
             append_worker_log(&store, &OrchDispatchId::from("disp_missing"), "x", at(1)),
             Err(LifecycleError { .. })

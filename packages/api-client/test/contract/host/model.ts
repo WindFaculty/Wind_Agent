@@ -7,6 +7,9 @@ import { PROMPTS } from "../suite";
 export const PROVIDER_ID = "mock";
 export const MODEL_IDS = ["mock", "other-model"] as const;
 
+/** Newest user prompt that makes the fake coordinator plan and start two workers. */
+export const ORCH_SETUP_PROMPT = "Giao việc này cho hai worker";
+
 interface ChatMessage {
   role: string;
   content?: string | { type: string; text?: string }[] | null;
@@ -58,6 +61,88 @@ function text(pieces: string[]): Chunk[] {
   ];
 }
 
+const toolNames = (tools: unknown[] | undefined): string[] =>
+  (tools ?? []).map((entry) => {
+    const tool = entry as { name?: string; function?: { name?: string } };
+    return tool.function?.name ?? tool.name ?? "";
+  });
+
+function toolCall(name: string, args: unknown): Chunk[] {
+  return [
+    {
+      delta: {
+        tool_calls: [
+          {
+            index: 0,
+            id: `call_${name}`,
+            type: "function",
+            function: { name, arguments: JSON.stringify(args) },
+          },
+        ],
+      },
+    },
+    { delta: {}, finish_reason: "tool_calls" },
+  ];
+}
+
+/** Planner and starter for the orchestration contract scenarios. */
+function coordinatorSetup(messages: ChatMessage[]): Reply | undefined {
+  const start = messages.findIndex(
+    (message) => message.role === "user" && textOf(message).includes(ORCH_SETUP_PROMPT),
+  );
+  if (start < 0) return undefined;
+  const after = messages.slice(start + 1);
+  const asked = after.filter((message) => message.role === "assistant");
+  if (asked.length === 0) {
+    return {
+      chunks: toolCall("orch_plan", {
+        objective: "Hai worker cho màn Quản lý",
+        tasks: [
+          { key: "a", title: "Việc A", spec: "Làm việc A" },
+          { key: "b", title: "Việc B", spec: "Làm việc B" },
+        ],
+      }),
+      gapMs: 10,
+    };
+  }
+  if (asked.length === 1) {
+    const results = after.filter((message) => message.role === "tool").map(textOf).join("\n");
+    const ids = [...results.matchAll(/"id"\s*:\s*"(task_[^"]+)"/g)].map((match) => match[1]);
+    const tasks = ids.length >= 2 ? ids.slice(0, 2) : ids;
+    if (tasks.length < 2) return { chunks: text(["Không thấy tác vụ vừa tạo."]) };
+    return {
+      chunks: [
+        {
+          delta: {
+            tool_calls: tasks.slice(0, 2).map((task_id, index) => ({
+              index,
+              id: `call_start_${index}`,
+              type: "function",
+              function: {
+                name: "orch_start",
+                arguments: JSON.stringify({
+                  task_id,
+                  agent: "internal",
+                  model_ref: `${PROVIDER_ID}/${MODEL_IDS[0]}`,
+                  isolation: "worktree",
+                }),
+              },
+            })),
+          },
+        },
+        { delta: {}, finish_reason: "tool_calls" },
+      ],
+      gapMs: 10,
+    };
+  }
+  return { chunks: text(["Đã giao việc cho hai worker."]) };
+}
+
+/** Workers keep reporting a note so they stay running and make progress. */
+function workerNote(): Reply {
+  return { chunks: toolCall("orch_note", { note: "Đang làm việc" }), gapMs: 120 };
+}
+
 export function replyTo({ messages, tools }: ChatRequest): Reply {
   // Requests without tools are the host's own: summaries, titles, memory.
   if (!tools?.length) {
@@ -66,7 +151,47 @@ export function replyTo({ messages, tools }: ChatRequest): Reply {
       ? { chunks: text([SUMMARY]), startMs: SUMMARY_DELAY_MS }
       : { chunks: text(["Xong."]) };
   }
+  const names = toolNames(tools);
+  if (names.includes("orch_done")) {
+    return workerNote();
+  }
+  if (names.includes("orch_plan")) {
+    const setup = coordinatorSetup(messages);
+    if (setup) return setup;
+  }
   const asked = messages.filter((message) => message.role === "user").map(textOf);
+  // A turn of the fixture setup: writes README.md so that its turn checkpoints
+  // hold a changed file.
+  const setup = [...messages].reverse().find((message) => message.role === "user");
+  if (
+    setup &&
+    textOf(setup).includes("CONTRACT_CHECKPOINT") &&
+    !messages.slice(messages.indexOf(setup)).some((message) => message.role === "tool")
+  ) {
+    return {
+      chunks: [
+        {
+          delta: {
+            tool_calls: [
+              {
+                index: 0,
+                id: "call_setup_write",
+                type: "function",
+                function: {
+                  name: "write_file",
+                  arguments: JSON.stringify({
+                    path: "contract-checkpoint.txt",
+                    content: "đã ghi khi checkpoint\n",
+                  }),
+                },
+              },
+            ],
+          },
+        },
+        { delta: {}, finish_reason: "tool_calls" },
+      ],
+    };
+  }
   if (asked.at(-1)?.includes(PROMPTS.slow)) {
     const pieces = Array.from({ length: SLOW_CHUNKS }, (_, index) => `Bước ${index + 1}. `);
     return { chunks: text(pieces), gapMs: SLOW_GAP_MS };

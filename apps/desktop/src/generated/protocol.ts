@@ -619,7 +619,7 @@ export type HookOnFailure = "ignore" | "block";
 export type HookKind = "command";
 export type HookOutcome = "ran" | "blocked" | "error" | "timeout" | "skipped_unapproved";
 export type HookSource = "workspace" | "profile";
-export type HostPermissionMode = "auto" | "ask";
+export type HostPermissionMode = "auto" | "ask" | "read_only";
 export type LspLanguage = "rust" | "typescript" | "python";
 export type McpTransport =
   | {
@@ -636,6 +636,9 @@ export type McpTransport =
 export type SandboxMode = "restricted" | "job_only";
 export type SkillSource = "workspace_agents" | "workspace_claude" | "profile" | "bundled";
 export type SearchBackend = "gemini_grounding" | "exa" | "browser";
+/**
+ * Development and production keep separate data, keys and app identity.
+ */
 export type Profile = "dev" | "production";
 export type HostUpdate =
   | {
@@ -3088,6 +3091,7 @@ export interface HostSettings {
    */
   ui_layout?: string;
   vm?: VmSettings;
+  voice?: VoiceSettings;
   web_search?: WebSearchSettings;
   worktree_check_command?: string;
 }
@@ -3280,6 +3284,13 @@ export interface TraySettings {
   notify_done?: boolean;
   notify_failed?: boolean;
   notify_needs_approval?: boolean;
+}
+/**
+ * Voice used to read answers aloud (v4 `setting.voice`).
+ */
+export interface VoiceSettings {
+  read_aloud?: boolean;
+  voice?: string;
 }
 export interface WebSearchSettings {
   backends: SearchBackend[];

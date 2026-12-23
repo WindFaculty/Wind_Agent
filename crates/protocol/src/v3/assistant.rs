@@ -27,7 +27,7 @@ pub const ASSISTANT_SET_CONFIG: &str = "assistant/set_config";
 pub const ASSISTANT_UPDATE: &str = "assistant/update";
 
 pub const DEFAULT_ASSISTANT_MODEL: &str = "gemini-4-live";
-pub const DEFAULT_ASSISTANT_VOICE: &str = "Fola";
+pub use windagent_assistant_api::DEFAULT_ASSISTANT_VOICE;
 pub const DEFAULT_ASSISTANT_STT_MODEL: &str = "gemini-3.1-flash-lite";
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]

@@ -7,11 +7,13 @@
 //! the worker session event log (model calls, token usage, todo list) and the
 //! search index (session log path, change set files).
 
+use std::collections::HashMap;
 use std::sync::Arc;
 
 use windagent_protocol::v3::{
-    ModelRef, OrchDispatch, OrchDispatchId, OrchDispatchState, OrchRunId, OrchTaskId, OrchTaskKind,
-    OrchTaskState, OrchWorkerState, SafeU64, SessionId, WorkspaceId,
+    ModelId, ModelRef, OrchDispatch, OrchDispatchId, OrchDispatchState, OrchRunId, OrchTaskId,
+    OrchTaskKind, OrchTaskState, OrchWorkerState, ProviderId, SafeU64, SessionId, SessionUpdate,
+    WorkspaceId,
 };
 use windagent_store::eventlog::{StoredEvent, read_log};
 
@@ -154,12 +156,198 @@ pub struct OrchRunView {
     pub updated_ms: SafeU64,
 }
 
-#[derive(Default)]
-struct SessionFacts {
+/// Workspace of a run: the one of its coordinator session, when indexed.
+pub async fn run_workspace(state: &Arc<HostState>, coordinator: &SessionId) -> Option<WorkspaceId> {
+    let id = coordinator.clone();
+    state
+        .index
+        .reader(move |reader| reader.session(&id))
+        .await
+        .ok()
+        .flatten()
+        .map(|row| row.workspace_id)
+}
+
+/// Facts read from one worker session (model calls, token usage, cost, todo
+/// progress). API v4 keeps one per session in the host bridge and advances it
+/// from the session event feed, so building a view never re-reads the log.
+#[derive(Default, Clone)]
+pub struct SessionFacts {
     calls: u64,
-    usage: Option<OrchTokenUsage>,
-    cost_usd: Option<String>,
+    usage: OrchTokenUsage,
+    any_tokens: bool,
+    /// Set once a billed call's model has no known price.
+    cost_unknown: bool,
+    micros: u64,
     progress: Option<f64>,
+    last_seq: u64,
+    /// Provider and model of calls started but not yet finished.
+    pending_calls: HashMap<String, (ProviderId, ModelId)>,
+}
+
+impl SessionFacts {
+    /// Newest session event sequence already counted.
+    #[must_use]
+    pub fn last_seq(&self) -> u64 {
+        self.last_seq
+    }
+
+    #[must_use]
+    fn visible_usage(&self) -> Option<OrchTokenUsage> {
+        self.any_tokens.then_some(self.usage)
+    }
+
+    #[must_use]
+    fn visible_cost(&self) -> Option<String> {
+        (self.any_tokens && !self.cost_unknown).then(|| windagent_gateway::format_usd(self.micros))
+    }
+
+    /// Reads the whole session log once (first view after a start).
+    pub async fn load(state: &Arc<HostState>, session_id: &SessionId) -> Self {
+        let id = session_id.clone();
+        let row = state
+            .index
+            .reader(move |reader| reader.session(&id))
+            .await
+            .ok()
+            .flatten();
+        let Some(row) = row else {
+            return Self::default();
+        };
+        let path = std::path::PathBuf::from(row.log_path);
+        let state = Arc::clone(state);
+        tokio::task::spawn_blocking(move || match read_log(&path) {
+            Ok(read) => {
+                let mut facts = Self::default();
+                for record in &read.events {
+                    facts.last_seq = facts.last_seq.max(record.seq);
+                    match &record.event {
+                        StoredEvent::ModelCallStarted(started) => {
+                            facts.pending_calls.insert(
+                                started.call_id.as_str().to_owned(),
+                                (started.provider_id.clone(), started.model_id.clone()),
+                            );
+                        }
+                        StoredEvent::ModelCallFinished(call) => {
+                            facts.pending_calls.remove(call.call_id.as_str());
+                            facts.calls += 1;
+                            let has_tokens = call.input_tokens.is_some()
+                                || call.output_tokens.is_some()
+                                || call.reasoning_tokens.is_some()
+                                || call.cache_read_tokens.is_some()
+                                || call.cache_write_tokens.is_some();
+                            if !has_tokens {
+                                continue;
+                            }
+                            facts.any_tokens = true;
+                            facts.usage.input_tokens += call.input_tokens.unwrap_or(0);
+                            facts.usage.output_tokens += call.output_tokens.unwrap_or(0);
+                            facts.usage.reasoning_tokens += call.reasoning_tokens.unwrap_or(0);
+                            facts.usage.cached_tokens += call.cache_read_tokens.unwrap_or(0)
+                                + call.cache_write_tokens.unwrap_or(0);
+                            facts.add_cost(
+                                &state,
+                                &call.provider_id,
+                                &call.model_id,
+                                call.input_tokens.unwrap_or(0),
+                                call.output_tokens.unwrap_or(0),
+                            );
+                        }
+                        StoredEvent::TodoUpdated(update) => {
+                            facts.set_todo(&update.items);
+                        }
+                        _ => {}
+                    }
+                }
+                facts
+            }
+            Err(_) => Self::default(),
+        })
+        .await
+        .unwrap_or_default()
+    }
+
+    /// Advances the facts by one session update from the host feed. Returns
+    /// whether the worker view (calls, usage, cost or progress) changed;
+    /// streaming text updates cost nothing.
+    pub fn apply_update(&mut self, state: &HostState, seq: u64, update: &SessionUpdate) -> bool {
+        if seq <= self.last_seq {
+            return false;
+        }
+        self.last_seq = seq;
+        match update {
+            SessionUpdate::ModelCallStarted {
+                call_id,
+                provider_id,
+                model_id,
+                ..
+            } => {
+                self.pending_calls.insert(
+                    call_id.as_str().to_owned(),
+                    (provider_id.clone(), model_id.clone()),
+                );
+                false
+            }
+            SessionUpdate::ModelCallFinished { call_id, usage, .. } => {
+                self.calls += 1;
+                let Some(usage) = usage else {
+                    return true;
+                };
+                self.any_tokens = true;
+                self.usage.input_tokens += usage.input_tokens.get();
+                self.usage.output_tokens += usage.output_tokens.get();
+                self.usage.reasoning_tokens += usage.reasoning_tokens.get();
+                self.usage.cached_tokens += usage.cache_tokens.get();
+                match self.pending_calls.remove(call_id.as_str()) {
+                    Some((provider_id, model_id)) => self.add_cost(
+                        state,
+                        &provider_id,
+                        &model_id,
+                        usage.input_tokens.get(),
+                        usage.output_tokens.get(),
+                    ),
+                    None => self.cost_unknown = true,
+                }
+                true
+            }
+            SessionUpdate::TodoUpdated { items } => {
+                let previous = self.progress;
+                self.set_todo(items);
+                self.progress != previous
+            }
+            _ => false,
+        }
+    }
+
+    fn set_todo(&mut self, items: &[windagent_protocol::v3::TodoItem]) {
+        if !items.is_empty() {
+            let done = items.iter().filter(|item| item.done).count();
+            self.progress = Some(done as f64 / items.len() as f64);
+        }
+    }
+
+    fn add_cost(
+        &mut self,
+        state: &HostState,
+        provider_id: &ProviderId,
+        model_id: &ModelId,
+        input_tokens: u64,
+        output_tokens: u64,
+    ) {
+        if self.cost_unknown {
+            return;
+        }
+        match state
+            .gateway
+            .model_cost_usd(provider_id, model_id, input_tokens, output_tokens)
+        {
+            Some(cost) => match windagent_gateway::parse_usd_micros(&cost) {
+                Some(value) => self.micros = self.micros.saturating_add(value),
+                None => self.cost_unknown = true,
+            },
+            None => self.cost_unknown = true,
+        }
+    }
 }
 
 /// Waiting or stopping phase of a live executor, when there is one.
@@ -221,84 +409,6 @@ fn worker_view_state(
     }
 }
 
-fn usage_from_events(state: &HostState, events: &[StoredEvent]) -> SessionFacts {
-    let mut facts = SessionFacts::default();
-    let mut usage = OrchTokenUsage::default();
-    let mut any_tokens = false;
-    let mut cost_known = true;
-    let mut micros: u64 = 0;
-    for event in events {
-        match event {
-            StoredEvent::ModelCallFinished(call) => {
-                facts.calls += 1;
-                let has_tokens = call.input_tokens.is_some()
-                    || call.output_tokens.is_some()
-                    || call.reasoning_tokens.is_some()
-                    || call.cache_read_tokens.is_some()
-                    || call.cache_write_tokens.is_some();
-                if !has_tokens {
-                    continue;
-                }
-                any_tokens = true;
-                usage.input_tokens += call.input_tokens.unwrap_or(0);
-                usage.output_tokens += call.output_tokens.unwrap_or(0);
-                usage.reasoning_tokens += call.reasoning_tokens.unwrap_or(0);
-                usage.cached_tokens +=
-                    call.cache_read_tokens.unwrap_or(0) + call.cache_write_tokens.unwrap_or(0);
-                if cost_known {
-                    match state.gateway.model_cost_usd(
-                        &call.provider_id,
-                        &call.model_id,
-                        call.input_tokens.unwrap_or(0),
-                        call.output_tokens.unwrap_or(0),
-                    ) {
-                        Some(cost) => match windagent_gateway::parse_usd_micros(&cost) {
-                            Some(value) => micros = micros.saturating_add(value),
-                            None => cost_known = false,
-                        },
-                        None => cost_known = false,
-                    }
-                }
-            }
-            StoredEvent::TodoUpdated(update) => {
-                let total = update.items.len();
-                if total > 0 {
-                    let done = update.items.iter().filter(|item| item.done).count();
-                    facts.progress = Some(done as f64 / total as f64);
-                }
-            }
-            _ => {}
-        }
-    }
-    facts.usage = any_tokens.then_some(usage);
-    facts.cost_usd = (any_tokens && cost_known).then(|| windagent_gateway::format_usd(micros));
-    facts
-}
-
-async fn session_facts(state: &Arc<HostState>, session_id: &SessionId) -> SessionFacts {
-    let id = session_id.clone();
-    let row = state
-        .index
-        .reader(move |reader| reader.session(&id))
-        .await
-        .ok()
-        .flatten();
-    let Some(row) = row else {
-        return SessionFacts::default();
-    };
-    let path = std::path::PathBuf::from(row.log_path);
-    let state = Arc::clone(state);
-    tokio::task::spawn_blocking(move || match read_log(&path) {
-        Ok(read) => {
-            let events: Vec<StoredEvent> = read.events.into_iter().map(|rec| rec.event).collect();
-            usage_from_events(&state, &events)
-        }
-        Err(_) => SessionFacts::default(),
-    })
-    .await
-    .unwrap_or_default()
-}
-
 async fn files_of(state: &Arc<HostState>, dispatch: &OrchDispatch) -> Vec<OrchFileChange> {
     if let Some(changeset_id) = dispatch.changeset_id.clone() {
         let rows = state
@@ -342,10 +452,18 @@ fn pending_approval(store: &SchedulerStore, worker_id: &OrchDispatchId) -> Optio
         .with_conn(|conn| {
             Ok(conn
                 .query_row(
-                    "SELECT id FROM orch_approvals WHERE dispatch_id=?1 \
+                    "SELECT run_id, action_key FROM orch_approvals WHERE dispatch_id=?1 \
                      AND state IN ('pending', 'deciding') ORDER BY created_ms, rowid LIMIT 1",
                     rusqlite::params![worker_id.as_str()],
-                    |row| row.get::<_, String>(0),
+                    |row| {
+                        let run_id: String = row.get(0)?;
+                        let action_key: String = row.get(1)?;
+                        Ok(super::approvals::background_approval_id(
+                            &run_id,
+                            Some(worker_id.as_str()),
+                            &action_key,
+                        ))
+                    },
                 )
                 .ok())
         })
@@ -357,6 +475,7 @@ async fn read_worker_with(
     state: &Arc<HostState>,
     dispatch: &OrchDispatch,
     task: Option<&windagent_protocol::v3::OrchTask>,
+    facts_map: &HashMap<SessionId, SessionFacts>,
 ) -> OrchWorkerView {
     let store = state.scheduler.store();
     let meta = store
@@ -373,7 +492,10 @@ async fn read_worker_with(
         paused,
     );
     let facts = match &dispatch.worker.session_id {
-        Some(session_id) => session_facts(state, session_id).await,
+        Some(session_id) => match facts_map.get(session_id) {
+            Some(facts) => facts.clone(),
+            None => SessionFacts::load(state, session_id).await,
+        },
         None => SessionFacts::default(),
     };
     OrchWorkerView {
@@ -388,8 +510,8 @@ async fn read_worker_with(
         started_ms: meta.started_ms,
         finished_ms: meta.finished_ms,
         calls: facts.calls,
-        usage: facts.usage,
-        cost_usd: facts.cost_usd,
+        usage: facts.visible_usage(),
+        cost_usd: facts.visible_cost(),
         files: files_of(state, dispatch).await,
         progress: facts.progress,
         session_id: dispatch.worker.session_id.clone(),
@@ -404,6 +526,16 @@ pub async fn read_worker(
     state: &Arc<HostState>,
     worker_id: &OrchDispatchId,
 ) -> Result<Option<OrchWorkerView>, LifecycleError> {
+    read_worker_with_facts(state, worker_id, &HashMap::new()).await
+}
+
+/// Like [`read_worker`], using the caller's cached session facts (a session
+/// missing from the map is read from its log once).
+pub async fn read_worker_with_facts(
+    state: &Arc<HostState>,
+    worker_id: &OrchDispatchId,
+    facts: &HashMap<SessionId, SessionFacts>,
+) -> Result<Option<OrchWorkerView>, LifecycleError> {
     let store = state.scheduler.store();
     let Some(dispatch) = store
         .get_orch_dispatch(worker_id)
@@ -415,7 +547,7 @@ pub async fn read_worker(
         .get_orch_task(&dispatch.task_id)
         .map_err(LifecycleError::from)?;
     Ok(Some(
-        read_worker_with(state, &dispatch, task.as_ref()).await,
+        read_worker_with(state, &dispatch, task.as_ref(), facts).await,
     ))
 }
 
@@ -433,6 +565,7 @@ fn task_view_state(state: OrchTaskState) -> OrchTaskViewState {
 async fn build_tasks(
     state: &Arc<HostState>,
     run_id: &OrchRunId,
+    facts: &HashMap<SessionId, SessionFacts>,
 ) -> Result<Vec<OrchTaskView>, LifecycleError> {
     let store = state.scheduler.store();
     let tasks = store
@@ -444,7 +577,7 @@ async fn build_tasks(
     let mut worker_views: Vec<OrchWorkerView> = Vec::new();
     for dispatch in &dispatches {
         let task = tasks.iter().find(|task| task.id == dispatch.task_id);
-        worker_views.push(read_worker_with(state, dispatch, task).await);
+        worker_views.push(read_worker_with(state, dispatch, task, facts).await);
     }
     let mut views: Vec<OrchTaskView> = tasks
         .iter()
@@ -505,16 +638,34 @@ async fn build_tasks(
     Ok(views)
 }
 
+/// All tasks of a run, oldest first, using the caller's cached session facts.
+pub async fn read_tasks_with_facts(
+    state: &Arc<HostState>,
+    run_id: &OrchRunId,
+    facts: &HashMap<SessionId, SessionFacts>,
+) -> Result<Vec<OrchTaskView>, LifecycleError> {
+    build_tasks(state, run_id, facts).await
+}
+
 /// Reads one task with its workers, clocks and progress.
 pub async fn read_task(
     state: &Arc<HostState>,
     task_id: &OrchTaskId,
 ) -> Result<Option<OrchTaskView>, LifecycleError> {
+    read_task_with_facts(state, task_id, &HashMap::new()).await
+}
+
+/// Like [`read_task`], using the caller's cached session facts.
+pub async fn read_task_with_facts(
+    state: &Arc<HostState>,
+    task_id: &OrchTaskId,
+    facts: &HashMap<SessionId, SessionFacts>,
+) -> Result<Option<OrchTaskView>, LifecycleError> {
     let store = state.scheduler.store();
     let Some(task) = store.get_orch_task(task_id).map_err(LifecycleError::from)? else {
         return Ok(None);
     };
-    let views = build_tasks(state, &task.run_id).await?;
+    let views = build_tasks(state, &task.run_id, facts).await?;
     Ok(views.into_iter().find(|view| &view.task_id == task_id))
 }
 
@@ -524,11 +675,20 @@ pub async fn read_run(
     state: &Arc<HostState>,
     run_id: &OrchRunId,
 ) -> Result<Option<OrchRunView>, LifecycleError> {
+    read_run_with_facts(state, run_id, &HashMap::new()).await
+}
+
+/// Like [`read_run`], using the caller's cached session facts.
+pub async fn read_run_with_facts(
+    state: &Arc<HostState>,
+    run_id: &OrchRunId,
+    facts: &HashMap<SessionId, SessionFacts>,
+) -> Result<Option<OrchRunView>, LifecycleError> {
     let store = state.scheduler.store();
     let Some(run) = store.get_orch_run(run_id).map_err(LifecycleError::from)? else {
         return Ok(None);
     };
-    let tasks = build_tasks(state, run_id).await?;
+    let tasks = build_tasks(state, run_id, facts).await?;
     let approval_pending = store
         .with_conn(|conn| {
             Ok(conn
@@ -539,16 +699,7 @@ pub async fn read_run(
                 .exists(rusqlite::params![run.id.as_str()])?)
         })
         .unwrap_or(false);
-    let workspace_id = {
-        let id = run.coordinator_session_id.clone();
-        state
-            .index
-            .reader(move |reader| reader.session(&id))
-            .await
-            .ok()
-            .flatten()
-            .map(|row| row.workspace_id)
-    };
+    let workspace_id = run_workspace(state, &run.coordinator_session_id).await;
     let top: Vec<&OrchTaskView> = tasks
         .iter()
         .filter(|task| task.parent_id.is_none())

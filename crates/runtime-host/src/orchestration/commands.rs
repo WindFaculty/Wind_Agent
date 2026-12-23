@@ -378,18 +378,13 @@ pub(crate) fn stop_dispatch_tx(
                 params![dispatch.id.as_str(), bare(&OrchWorkerState::Stopping)],
             )?;
             super::store::set_worker_activity(tx, &dispatch.id, "Đang dừng")?;
-            let entry = super::worker_log::append_worker_log_tx(
+            super::worker_log::append_worker_log_tx(
                 tx,
                 &dispatch.id,
                 &dispatch.run_id,
                 "Đang dừng theo yêu cầu",
                 now_ms,
             )?;
-            super::worker_log::notify_worker_log(super::worker_log::WorkerLogNotice {
-                run_id: dispatch.run_id.clone(),
-                worker_id: dispatch.id.clone(),
-                entry,
-            });
             // A stopping worker can no longer use its MCP bridge token.
             tokens::revoke_tx(tx, &dispatch.id, now_ms)?;
             touch_run_tx(tx, &dispatch.run_id, now_ms)?;
@@ -508,7 +503,7 @@ pub(crate) fn stop_dispatch_tx(
     updated.worker.state = OrchWorkerState::Stopped;
     updated.updated_ms = now_ms;
     crate::scheduler::trigger::attention::record_terminal_dispatch_tx(tx, &updated, now_ms)?;
-    let notice = super::worker_log::finish_worker_tx(
+    super::worker_log::finish_worker_tx(
         tx,
         &updated.id,
         &updated.run_id,
@@ -516,7 +511,6 @@ pub(crate) fn stop_dispatch_tx(
         "Đã dừng trước khi bắt đầu",
         now_ms,
     )?;
-    super::worker_log::notify_worker_log(notice);
     Ok(updated)
 }
 

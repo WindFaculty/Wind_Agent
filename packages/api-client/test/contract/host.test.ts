@@ -13,6 +13,5 @@ if (reason) {
   console.warn(`Bỏ qua hợp đồng trên host thật: ${reason}.`);
   describe("hợp đồng v4: host thật", () => test.skip("không chạy được", () => undefined));
 } else {
-  // Nothing can start a plan on a fresh host yet.
-  await contractSuite("host thật", openHost(binary), ["orchestration"]);
+  await contractSuite("host thật", openHost(binary));
 }
