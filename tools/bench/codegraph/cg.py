@@ -1,8 +1,8 @@
 """Code-understanding benchmark: does the agent answer better or cheaper with `code_graph`?
 
-  python -I cg.py run    --binary <bench_fastworker-*.exe> --repo <clean checkout> [--runs 3] [--limit N]
+  python -I cg.py run    --binary <bench_fastworker-*.exe> --repo <clean checkout> [--limit N]
                          [--groups A B] [--split dev|held_out|all] [--semantic-cache semantic.json]
-                         [--daily N]
+                         [--model flint|gemini-3.5-flash-lite|gemini-3.1-flash-lite] [--daily N]
   python -I cg.py report [--split ...]
   python -I cg.py plan   # what is left to run
 
@@ -10,6 +10,9 @@ A: current tools. B: A + code_graph. C: B + decision model, optional with --grou
 browser decision model configured (browser.driver_decision or Ollama nimble), which the benchmark
 profile does not provide, so C is not run by default. Safe to stop and start again: a run is one
 file under CG_HOME/runs and only `done` runs count. Infrastructure failures are run again.
+
+Each of the three runs of a task uses its own model (MODELS), the same for all groups, so a model
+difference never looks like a group difference. One process per model may run at the same time.
 
 Limitation: this task set only measures code Q&A (listing symbols/paths); it does not measure editing
 code.
@@ -27,18 +30,26 @@ import subprocess
 import sys
 import tempfile
 import threading
-from datetime import datetime, timezone
+from contextlib import nullcontext
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
-sys.path[:0] = [str(HERE.parent / "fastworker"), str(HERE.parent)]
+sys.path[:0] = [str(HERE), str(HERE.parent / "fastworker"), str(HERE.parent)]
 
 import agent as fwagent  # noqa: E402
 import fw  # noqa: E402
+from gemini_bridge import DAY_LIMIT, Bridge, Pacer  # noqa: E402
 from proxy import Proxy, is_infra  # noqa: E402
 
 GROUPS = {"A": "off", "B": "tool", "C": "decide"}
 BASE_COMMIT = "8f5d33b4"
+# `run`: the run of each task the model takes. `daily`: calls per day, `day_starts`: its hour in UTC.
+MODELS = {
+    "gemini-3.5-flash-lite": {"run": 1, "credential": "gemini", "daily": 490, "day_starts": 8},
+    "gemini-3.1-flash-lite": {"run": 2, "credential": "gemini", "daily": 490, "day_starts": 8},
+    "flint": {"run": 3, "credential": "openrouter", "daily": 500, "day_starts": 0},
+}
 RULE = """
 
 Chỉ đọc mã, không sửa tệp, không chạy build hay test. Đường dẫn dùng dấu `/`, tính từ gốc repo.
@@ -110,16 +121,21 @@ def result_path(group: str, task_id: str, run: int) -> Path:
     return home() / "runs" / group / f"{task_id}.{run}.json"
 
 
-def used_today() -> int:
-    """Calls this benchmark sent since 00:00 UTC, failed runs included; others share the quota."""
+def quota_day(model: str, at: datetime) -> str:
+    return (at - timedelta(hours=MODELS[model]["day_starts"])).date().isoformat()
+
+
+def used_today(model: str) -> int:
+    """Calls this benchmark sent to the model in its quota day, failed runs included."""
     path = home() / "calls.jsonl"
     rows = [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines()] if path.exists() else []
-    today = datetime.now(timezone.utc).date().isoformat()
-    return sum(r["calls"] for r in rows if r["at"].startswith(today))
+    today = quota_day(model, datetime.now(timezone.utc))
+    return sum(r["calls"] for r in rows
+               if r["model"] == model and quota_day(model, datetime.fromisoformat(r["at"])) == today)
 
 
-def count_calls(calls: int) -> None:
-    row = {"at": datetime.now(timezone.utc).isoformat(timespec="seconds"), "calls": calls}
+def count_calls(model: str, calls: int) -> None:
+    row = {"at": datetime.now(timezone.utc).isoformat(timespec="seconds"), "model": model, "calls": calls}
     with open(home() / "calls.jsonl", "a", encoding="utf-8") as f:
         f.write(json.dumps(row) + "\n")
 
@@ -129,13 +145,14 @@ def schedule(a) -> list[tuple[str, dict, int]]:
     route over the days hits all groups alike."""
     rng = random.Random(20261223)
     out = []
-    for run in range(1, a.runs + 1):
+    for run in range(1, len(MODELS) + 1):
         rows = tasks(a.split)
         rng.shuffle(rows)
         for task in rows:
             groups = list(GROUPS)
             rng.shuffle(groups)
-            out += [(g, task, run) for g in groups if g in a.groups]
+            if run == MODELS[a.model]["run"]:
+                out += [(g, task, run) for g in groups if g in a.groups]
     return [(g, t, r) for g, t, r in out if not fw.done(result_path(g, t["id"], r))]
 
 
@@ -305,6 +322,7 @@ def code_graph_metrics(out: Path, group: str) -> dict:
 
 
 def one(a, key: str, binary: Path, group: str, task: dict, run: int) -> str:
+    gemini = a.model != "flint"
     with tempfile.TemporaryDirectory(prefix="wa-cg-", ignore_cleanup_errors=True) as tmp:
         tmp = Path(tmp)
         out = tmp / "out"
@@ -313,7 +331,9 @@ def one(a, key: str, binary: Path, group: str, task: dict, run: int) -> str:
                "FWB_TIMEOUT_SECS": str(a.timeout), "WINDAGENT_CODE_GRAPH": GROUPS[group]}
         if a.semantic_cache:
             env["FWB_SEMANTIC_CACHE"] = str(a.semantic_cache.resolve(strict=True))
-        with Proxy(key, fw.MODEL, quota=lambda: fw.quota_remaining(key)) as proxy:
+        with Bridge(a.model, a.pacer) if gemini else nullcontext() as bridge, \
+                (Proxy(key, fw.MODEL, bridge.url) if gemini
+                 else Proxy(key, fw.MODEL, quota=lambda: fw.quota_remaining(key))) as proxy:
             env["FWB_BASE"] = proxy.url
             process = subprocess.Popen([str(binary), fwagent.TEST, "--exact", "--ignored", "--nocapture"], cwd=tmp,
                                        env=fwagent.child_env(env), stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
@@ -329,7 +349,8 @@ def one(a, key: str, binary: Path, group: str, task: dict, run: int) -> str:
         usage, peak = fwagent.usage_of(calls)
         answer = (windagent or {}).get("answer") or ""
         cg_metrics = code_graph_metrics(out, group)
-        result = {"id": task["id"], "kind": task["kind"], "group": group, "run": run, "status": status,
+        result = {"id": task["id"], "kind": task["kind"], "group": group, "run": run, "model": a.model,
+                  "status": status,
                   "calls": sum(bool(c.get("sent")) for c in calls), "usage": usage,
                   "tokens": usage["prompt_tokens"] + usage["completion_tokens"], "peak_context": peak,
                   "elapsed_secs": (windagent or {}).get("elapsed_secs"), "tools": tool_counts(out),
@@ -349,38 +370,47 @@ def one(a, key: str, binary: Path, group: str, task: dict, run: int) -> str:
         text = log.decode("utf-8", "replace")[-20000:].replace(key, "***")
         (keep / "runner.log").write_text(text, encoding="utf-8")
         fw.write_json(result_path(group, task["id"], run), result)
-        count_calls(result["calls"])
+        count_calls(a.model, result["calls"])
         verdict = grade(task, answer) if status == "done" else {}
-        print(f"{group} {task['id']}.{run} {status} correct={verdict.get('correct')} calls={result['calls']} "
+        print(f"{a.model} {group} {task['id']} {status} correct={verdict.get('correct')} calls={result['calls']} "
               f"tokens={result['tokens']} secs={result['elapsed_secs']}", flush=True)
-        return status
+        refused = status == "infra" and any(DAY_LIMIT in error for error in result["infra_errors"])
+        return "no quota" if refused else status
 
 
 def cmd_run(a) -> int:
     binary = Path(a.binary).resolve(strict=True)
     a.repo = Path(a.repo).resolve(strict=True)
     pins = {"binary": fwagent.file_hash(binary), "host": fwagent.file_hash(fwagent.host_exe(binary)),
-            "model": fw.MODEL, "timeout": a.timeout, "repo": BASE_COMMIT,
+            "models": {name: model["run"] for name, model in MODELS.items()}, "timeout": a.timeout, "repo": BASE_COMMIT,
             "tasks": fwagent.sha256((HERE / "tasks.json").read_bytes()),
             "semantic_cache": fwagent.file_hash(a.semantic_cache) if a.semantic_cache else None}
     config = home() / "config.json"
-    if (old := fw.read_json(config)) and old != pins:
+    old = fw.read_json(config)
+    if old and old != pins:
         raise SystemExit(f"{config} pins another configuration; use another CG_HOME")
-    fw.write_json(config, pins)
-    key = fw.key_for("openrouter")
+    if not old:  # another model's process may be reading it
+        fw.write_json(config, pins)
+    key = fw.key_for(MODELS[a.model]["credential"])
+    a.pacer = Pacer()
+    daily = a.daily or MODELS[a.model]["daily"]
     todo = schedule(a)[: a.limit]
-    print(f"pid={os.getpid()} todo={len(todo)}", flush=True)
+    print(f"pid={os.getpid()} model={a.model} todo={len(todo)}", flush=True)
     failures = 0
     for group, task, run in todo:
-        if a.daily is not None and (used := used_today()) + a.headroom > a.daily:
-            print(f"STOP: {used} of {a.daily} requests used today", flush=True)
+        if (used := used_today(a.model)) + a.headroom > daily:
+            print(f"STOP: {used} of {daily} requests used today", flush=True)
             return 3
-        if (left := fw.quota_remaining(key)) < fw.QUOTA_FLOOR + a.headroom:
+        if a.model == "flint" and (left := fw.quota_remaining(key)) < fw.QUOTA_FLOOR + a.headroom:
             print(f"STOP: {left} free requests left today", flush=True)
             return 3
         if (state := repo_state(a.repo)) != BASE_COMMIT:
             raise SystemExit(f"STOP: {a.repo} is {state}, expected clean {BASE_COMMIT}")
-        failures = failures + 1 if one(a, key, binary, group, task, run) == "infra" else 0
+        status = one(a, key, binary, group, task, run)
+        if status == "no quota":
+            print(f"STOP: no free quota left for {a.model}", flush=True)
+            return 3
+        failures = failures + 1 if status == "infra" else 0
         if failures >= 5:
             print("STOP: five infrastructure failures in a row", flush=True)
             return 4
@@ -388,8 +418,10 @@ def cmd_run(a) -> int:
 
 
 def cmd_plan(a) -> int:
-    todo = schedule(a)[: a.limit]
-    print({g: sum(x[0] == g for x in todo) for g in a.groups}, "runs left")
+    for a.model in MODELS:
+        todo = schedule(a)[: a.limit]
+        print(a.model, {g: sum(x[0] == g for x in todo) for g in a.groups}, "runs left,",
+              used_today(a.model), "calls today")
     return 0
 
 
@@ -398,7 +430,7 @@ def cmd_report(a) -> int:
     data: dict[str, dict[str, list[dict]]] = {g: {} for g in a.groups}
     for group in a.groups:
         for task_id, task in rows.items():
-            for run in range(1, a.runs + 1):
+            for run in range(1, len(MODELS) + 1):
                 result = fw.read_json(result_path(group, task_id, run))
                 if result and result["status"] == "done":
                     data[group].setdefault(task_id, []).append({**result, **grade(task, result["answer"])})
@@ -428,6 +460,14 @@ def cmd_report(a) -> int:
             for t, d in zip(shared, delta):
                 if d < 0:
                     print(f"  LOST {t} {rows[t]['kind']}: {rate('A', t):.2f} -> {rate(group, t):.2f}")
+    for name, model in MODELS.items():
+        both = [t for t in rows if all(any(r["run"] == model["run"] for r in data[g].get(t, [])) for g in a.groups)]
+        for group in a.groups if both else []:
+            runs = [r for t in both for r in data[group][t] if r["run"] == model["run"]]
+            print(f"  {name:22} {group} n={len(runs):2d} correct={sum(r['correct'] for r in runs) / len(runs):6.1%} "
+                  f"tokens~{statistics.median(r['tokens'] or 0 for r in runs):.0f} "
+                  f"calls~{statistics.median(r['calls'] or 0 for r in runs)} "
+                  f"used_tool={sum('code_graph' in r['tools'] for r in runs)}")
     kinds = sorted({rows[t]["kind"] for t in shared})
     if kinds:
         print("By kind:")
@@ -454,11 +494,11 @@ def main() -> int:
     parser.add_argument("--binary")
     parser.add_argument("--repo")
     parser.add_argument("--semantic-cache", type=Path)
-    parser.add_argument("--runs", type=int, default=3)
+    parser.add_argument("--model", choices=list(MODELS), default="flint")
     parser.add_argument("--limit", type=int)
-    parser.add_argument("--timeout", type=int, default=900)
+    parser.add_argument("--timeout", type=int, default=1800)
     parser.add_argument("--headroom", type=int, default=30)
-    parser.add_argument("--daily", type=int, help="most requests to send per UTC day")
+    parser.add_argument("--daily", type=int, help="most requests to send per quota day")
     parser.add_argument("--groups", nargs="+", choices=list(GROUPS), default=["A", "B"])
     parser.add_argument("--split", choices=("dev", "held_out", "all"), default="all")
     a = parser.parse_args()

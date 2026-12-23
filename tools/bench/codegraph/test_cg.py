@@ -3,12 +3,16 @@ import json
 import os
 import sys
 import tempfile
+import threading
 import unittest
+import urllib.request
+from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
 from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import cg  # noqa: E402
+import gemini_bridge  # noqa: E402
 
 TASK = {"answer": ["a/b.rs#Foo.execute", "a/b.rs#Bar.execute", "a/c.rs#run"]}
 
@@ -168,13 +172,13 @@ class DailyShare(unittest.TestCase):
         with tempfile.TemporaryDirectory() as home, mock.patch.dict(os.environ, {"CG_HOME": home}):
             binary = Path(home) / "bench.exe"
             binary.write_bytes(b"x")
-            a = argparse.Namespace(binary=binary, repo=Path("."), semantic_cache=None, runs=1, limit=None, timeout=900,
+            a = argparse.Namespace(binary=binary, repo=Path("."), semantic_cache=None, model="flint", limit=None, timeout=900,
                                    headroom=10, groups=["A", "B"], split="dev", daily=50)
             runs = []
 
             def one(a, key, binary, group, task, run):
                 runs.append(group)
-                cg.count_calls(30)
+                cg.count_calls("flint", 30)
                 return "done"
 
             with mock.patch.multiple(cg, one=one, repo_state=lambda repo: cg.BASE_COMMIT), \
@@ -182,7 +186,60 @@ class DailyShare(unittest.TestCase):
                     mock.patch.multiple(cg.fw, key_for=lambda name: "k", quota_remaining=lambda key: 1000):
                 self.assertEqual(cg.cmd_run(a), 3)
             self.assertEqual(len(runs), 2)
-            self.assertEqual(cg.used_today(), 60)
+            self.assertEqual(cg.used_today("flint"), 60)
+            self.assertEqual(cg.used_today("gemini-3.5-flash-lite"), 0)
+
+
+class Google(BaseHTTPRequestHandler):
+    """Answers with two tool calls the way Gemini streams them, and records what it was sent."""
+    requests: list = []
+
+    def log_message(self, *args):
+        pass
+
+    def do_POST(self):
+        self.requests.append(json.loads(self.rfile.read(int(self.headers["Content-Length"]))))
+        calls = [{"id": name, "type": "function", "extra_content": {"google": {"thought_signature": "sig-" + name}},
+                  "function": {"name": "grep", "arguments": "{}"}} for name in ("one", "two")]
+        self.send_response(200)
+        self.end_headers()
+        for call in calls:
+            self.wfile.write(f"data: {json.dumps({'choices': [{'delta': {'tool_calls': [call]}}]})}\n\n".encode())
+        self.wfile.write(b'data: {"choices": [], "usage": {"prompt_tokens": 50000}}\n\ndata: [DONE]\n\n')
+
+
+class Gemini(unittest.TestCase):
+    def test_calls_are_numbered_and_their_signatures_come_back(self):
+        server = HTTPServer(("127.0.0.1", 0), Google)
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        self.addCleanup(server.server_close)
+        self.addCleanup(server.shutdown)
+        now = [0.0]
+        waits = []
+        pacer = gemini_bridge.Pacer(clock=lambda: now[0], sleep=waits.append)
+        with gemini_bridge.Bridge("lite", pacer, f"http://127.0.0.1:{server.server_address[1]}") as bridge:
+            def post(messages):
+                request = urllib.request.Request(bridge.url + "/chat/completions", headers={"Authorization": "Bearer k"},
+                                                 data=json.dumps({"model": "ours", "messages": messages}).encode())
+                with urllib.request.urlopen(request, timeout=10) as r:
+                    return [json.loads(line[6:]) for line in r.read().splitlines() if line.startswith(b"data: {")]
+
+            chunks = post([{"role": "user", "content": "q"}])
+            calls = [c for chunk in chunks for x in chunk["choices"] for c in x["delta"]["tool_calls"]]
+            self.assertEqual([(c["index"], c["id"]) for c in calls], [(0, "one"), (1, "two")])
+            self.assertFalse(any("extra_content" in c for c in calls))
+            post([{"role": "assistant", "tool_calls": calls}])
+        sent = Google.requests[-1]
+        self.assertEqual(sent["model"], "lite")
+        self.assertEqual([c["extra_content"]["google"]["thought_signature"] for c in sent["messages"][0]["tool_calls"]],
+                         ["sig-one", "sig-two"])
+        self.assertAlmostEqual(waits[0], 60 * 50000 / (250_000 * 0.85), places=3)  # paced by tokens
+
+    def test_each_model_takes_one_run_of_every_task(self):
+        with tempfile.TemporaryDirectory() as home, mock.patch.dict(os.environ, {"CG_HOME": home}):
+            plans = {m: cg.schedule(argparse.Namespace(model=m, split="all", groups=["A", "B"])) for m in cg.MODELS}
+        self.assertEqual([len(p) for p in plans.values()], [60, 60, 60])
+        self.assertEqual(len({(g, t["id"], r) for p in plans.values() for g, t, r in p}), 180)
 
 
 if __name__ == "__main__":
