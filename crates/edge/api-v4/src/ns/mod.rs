@@ -19,4 +19,5 @@ namespaces! {
     session: register_methods register_topics;
     turn: register_methods;
     approval: register_methods register_topics;
+    orchestration: register_methods register_topics;
 }

@@ -221,6 +221,65 @@ export type JobEvent = {
 };
 export type ModelCallState = ("running" | "completed" | "failed") | "retrying";
 export type NoticeLevel = "info" | "warning" | "error";
+export type OrchestrationEvent =
+  | {
+      data: OrchestrationRun;
+      type: "run.updated";
+    }
+  | {
+      data: OrchestrationTask;
+      type: "task.updated";
+    }
+  | {
+      data: OrchestrationWorker;
+      type: "worker.updated";
+    }
+  | {
+      data: {
+        entry: WorkerLogEntry;
+        worker_id: string;
+      };
+      type: "worker.logged";
+    }
+  | {
+      data: OrchestrationGate;
+      type: "gate.updated";
+    }
+  | {
+      data: OrchestrationMessage;
+      type: "message.added";
+    };
+/**
+ * State of a run as the owner sees it, derived from its tasks, workers and gates.
+ */
+export type OrchestrationRunState = ("running" | "completed" | "failed") | "idle" | "waiting_user";
+export type OrchestrationTaskKind = "work" | "review" | "synthesis";
+export type OrchestrationTaskState =
+  "pending" | "ready" | "running" | "completed" | "failed" | "blocked";
+/**
+ * Where a worker runs.
+ */
+export type WorkerPlace =
+  | {
+      type: "host";
+    }
+  | {
+      type: "vm";
+      vm_id: VmId;
+    };
+/**
+ * A machine: the id of the session it belongs to, its name, or `host`.
+ */
+export type VmId = string;
+export type OrchestrationWorkerState =
+  | ("starting" | "running" | "stopping" | "stopped" | "succeeded" | "failed" | "abandoned")
+  | "queued"
+  | "waiting_user"
+  | "paused"
+  | "uncertain";
+export type OrchestrationGateState = "pending" | "resolved" | "timeout";
+export type OrchestrationMessageKind =
+  "worker_done" | "question" | "answer" | "escalation" | "status" | "gate" | "stuck" | "approval";
 export type PlanKind = "plan" | "spec";
 export type PlanPlace = "new_session" | "here";
 export type TurnState =
@@ -605,6 +664,257 @@ export interface TokenUsage {
 export interface ModelRef {
   model_id: string;
   provider_id: string;
+}
+export interface OrchestrationRun {
+  coordinator_session_id: string;
+  created_ms: number;
+  /**
+   * When every task reached a final state.
+   */
+  finished_ms?: number;
+  objective: string;
+  /**
+   * Share of the plan done, from 0 to 1; absent while unknown.
+   */
+  progress?: number;
+  run_id: string;
+  /**
+   * When the first worker started.
+   */
+  started_ms?: number;
+  state: OrchestrationRunState;
+  updated_ms: number;
+  workspace_id: string;
+}
+/**
+ * One task of a plan, with the workers that took it on.
+ */
+export interface OrchestrationTask {
+  deps: string[];
+  finished_ms?: number;
+  kind: OrchestrationTaskKind;
+  /**
+   * Parent task when this is a sub-task; absent for a top-level step.
+   */
+  parent_id?: string;
+  /**
+   * Share done, from 0 to 1; absent while unknown.
+   */
+  progress?: number;
+  /**
+   * Short result of the last finished worker.
+   */
+  result?: string;
+  spec: string;
+  started_ms?: number;
+  state: OrchestrationTaskState;
+  task_id: string;
+  title: string;
+  /**
+   * Workers assigned to the task, oldest first.
+   */
+  workers: OrchestrationWorker[];
+}
+export interface OrchestrationWorker {
+  /**
+   * What the worker is doing now, in Vietnamese.
+   */
+  activity?: string;
+  /**
+   * Approval from `approval.*` waiting for the owner.
+   */
+  approval_id?: string;
+  /**
+   * Model calls the worker made.
+   */
+  calls: number;
+  /**
+   * Decimal string in US dollars, such as `"0.42"`.
+   */
+  cost_usd: string;
+  /**
+   * Files the worker created, changed or deleted.
+   */
+  files: FileChange[];
+  finished_ms?: number;
+  /**
+   * `auto`/`auto` when the main agent picks the model.
+   */
+  model_ref: ModelRef;
+  place: WorkerPlace;
+  /**
+   * Share of the worker's todo list done, from 0 to 1; absent until it has one.
+   */
+  progress?: number;
+  /**
+   * Program that runs the worker: `internal`, `codex`, `claude_code` or `acp:<name>`.
+   */
+  runner: string;
+  /**
+   * Session with the worker's history; absent before it starts.
+   */
+  session_id?: string;
+  /**
+   * The assignment given to the worker.
+   */
+  spec: string;
+  started_ms?: number;
+  state: OrchestrationWorkerState;
+  /**
+   * Task the worker works on.
+   */
+  task_id: string;
+  usage: TokenUsage;
+  worker_id: string;
+}
+/**
+ * One line of a worker's log.
+ */
+export interface WorkerLogEntry {
+  at_ms: number;
+  /**
+   * What the worker did, in Vietnamese.
+   */
+  text: string;
+}
+export interface OrchestrationGate {
+  created_ms: number;
+  gate_id: string;
+  options: string[];
+  question: string;
+  resolution?: string;
+  resolved_ms?: number;
+  state: OrchestrationGateState;
+  task_id: string;
+}
+export interface OrchestrationMessage {
+  body: string;
+  created_ms: number;
+  /**
+   * Sender: `coordinator`, `human`, `system` or `agent:<worker_id>`.
+   */
+  from: string;
+  kind: OrchestrationMessageKind;
+  message_id: string;
+  subject: string;
+  thread_id?: string;
+  /**
+   * Recipient: `@all`, `@idle`, `@<runner>` or `worker:<worker_id>`.
+   */
+  to: string;
+  /**
+   * Worker the message belongs to, when it belongs to one.
+   */
+  worker_id?: string;
+}
+export interface OrchestrationGateResolveParams {
+  gate_id: string;
+  /**
+   * One of the gate's options, or free text.
+   */
+  resolution: string;
+}
+export interface OrchestrationMessageListParams {
+  run_id: string;
+}
+export interface OrchestrationMessageListResult {
+  /**
+   * Oldest first.
+   */
+  items: OrchestrationMessage[];
+  /**
+   * Position in topic `orchestration:<run_id>`.
+   */
+  watermark: Watermark;
+}
+export interface OrchestrationMessageReplyParams {
+  body: string;
+  message_id: string;
+}
+export interface OrchestrationRunGetParams {
+  run_id: string;
+}
+export interface OrchestrationRunGetResult {
+  /**
+   * All gates of the run; pending ones wait for the owner.
+   */
+  gates: OrchestrationGate[];
+  /**
+   * Workspace-relative path of the plan document, when the run has one.
+   */
+  plan_path?: string;
+  run: OrchestrationRun;
+  /**
+   * Tasks in plan order.
+   */
+  tasks: OrchestrationTask[];
+  /**
+   * Position in topic `orchestration:<run_id>`.
+   */
+  watermark: Watermark;
+}
+export interface OrchestrationRunListParams {
+  cursor?: Cursor;
+  limit?: number;
+  workspace_id?: string;
+}
+export interface OrchestrationRunListResult {
+  items: OrchestrationRun[];
+  next_cursor?: Cursor;
+}
+export interface OrchestrationTaskListParams {
+  run_id: string;
+  state?: OrchestrationTaskState;
+}
+export interface OrchestrationTaskListResult {
+  items: OrchestrationTask[];
+  /**
+   * Position in topic `orchestration:<run_id>`.
+   */
+  watermark: Watermark;
+}
+export interface OrchestrationWorkerLogListParams {
+  /**
+   * Continues towards older entries.
+   */
+  cursor?: Cursor;
+  limit?: number;
+  worker_id: string;
+}
+export interface OrchestrationWorkerLogListResult {
+  /**
+   * Oldest first.
+   */
+  items: WorkerLogEntry[];
+  /**
+   * Older entries exist when set.
+   */
+  next_cursor?: Cursor;
+  /**
+   * Position in topic `orchestration:<run_id>`.
+   */
+  watermark: Watermark;
+}
+/**
+ * One worker, by id.
+ */
+export interface OrchestrationWorkerParams {
+  worker_id: string;
+}
+export interface OrchestrationWorkerReassignParams {
+  /**
+   * New model; omitted keeps the current one.
+   */
+  model_ref?: ModelRef;
+  /**
+   * New place; omitted keeps the current place.
+   */
+  place?: WorkerPlace;
+  /**
+   * New runner, such as `codex` or `acp:<name>`; omitted keeps the current one.
+   */
+  runner?: string;
+  worker_id: string;
 }
 export interface OverviewGetParams {
   /**

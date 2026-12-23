@@ -1438,6 +1438,800 @@
       ],
       "type": "string"
     },
+    "OrchestrationEvent": {
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "properties": {
+            "data": {
+              "$ref": "#/$defs/OrchestrationRun"
+            },
+            "type": {
+              "const": "run.updated",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "data"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Full task after the change, with its workers.",
+          "properties": {
+            "data": {
+              "$ref": "#/$defs/OrchestrationTask"
+            },
+            "type": {
+              "const": "task.updated",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "data"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "data": {
+              "$ref": "#/$defs/OrchestrationWorker"
+            },
+            "type": {
+              "const": "worker.updated",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "data"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "data": {
+              "additionalProperties": false,
+              "properties": {
+                "entry": {
+                  "$ref": "#/$defs/WorkerLogEntry"
+                },
+                "worker_id": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "worker_id",
+                "entry"
+              ],
+              "type": "object"
+            },
+            "type": {
+              "const": "worker.logged",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "data"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "data": {
+              "$ref": "#/$defs/OrchestrationGate"
+            },
+            "type": {
+              "const": "gate.updated",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "data"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "data": {
+              "$ref": "#/$defs/OrchestrationMessage"
+            },
+            "type": {
+              "const": "message.added",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "data"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "OrchestrationGate": {
+      "additionalProperties": false,
+      "properties": {
+        "created_ms": {
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "gate_id": {
+          "type": "string"
+        },
+        "options": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "question": {
+          "type": "string"
+        },
+        "resolution": {
+          "type": "string"
+        },
+        "resolved_ms": {
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "state": {
+          "$ref": "#/$defs/OrchestrationGateState"
+        },
+        "task_id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "gate_id",
+        "task_id",
+        "question",
+        "options",
+        "state",
+        "created_ms"
+      ],
+      "type": "object"
+    },
+    "OrchestrationGateResolveParams": {
+      "additionalProperties": false,
+      "properties": {
+        "gate_id": {
+          "type": "string"
+        },
+        "resolution": {
+          "description": "One of the gate's options, or free text.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "gate_id",
+        "resolution"
+      ],
+      "type": "object"
+    },
+    "OrchestrationGateState": {
+      "enum": [
+        "pending",
+        "resolved",
+        "timeout"
+      ],
+      "type": "string"
+    },
+    "OrchestrationMessage": {
+      "additionalProperties": false,
+      "properties": {
+        "body": {
+          "type": "string"
+        },
+        "created_ms": {
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "from": {
+          "description": "Sender: `coordinator`, `human`, `system` or `agent:<worker_id>`.",
+          "type": "string"
+        },
+        "kind": {
+          "$ref": "#/$defs/OrchestrationMessageKind"
+        },
+        "message_id": {
+          "type": "string"
+        },
+        "subject": {
+          "type": "string"
+        },
+        "thread_id": {
+          "type": "string"
+        },
+        "to": {
+          "description": "Recipient: `@all`, `@idle`, `@<runner>` or `worker:<worker_id>`.",
+          "type": "string"
+        },
+        "worker_id": {
+          "description": "Worker the message belongs to, when it belongs to one.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "message_id",
+        "kind",
+        "from",
+        "to",
+        "subject",
+        "body",
+        "created_ms"
+      ],
+      "type": "object"
+    },
+    "OrchestrationMessageKind": {
+      "enum": [
+        "worker_done",
+        "question",
+        "answer",
+        "escalation",
+        "status",
+        "gate",
+        "stuck",
+        "approval"
+      ],
+      "type": "string"
+    },
+    "OrchestrationMessageListParams": {
+      "additionalProperties": false,
+      "properties": {
+        "run_id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "run_id"
+      ],
+      "type": "object"
+    },
+    "OrchestrationMessageListResult": {
+      "additionalProperties": false,
+      "properties": {
+        "items": {
+          "description": "Oldest first.",
+          "items": {
+            "$ref": "#/$defs/OrchestrationMessage"
+          },
+          "type": "array"
+        },
+        "watermark": {
+          "$ref": "#/$defs/Watermark",
+          "description": "Position in topic `orchestration:<run_id>`."
+        }
+      },
+      "required": [
+        "items",
+        "watermark"
+      ],
+      "type": "object"
+    },
+    "OrchestrationMessageReplyParams": {
+      "additionalProperties": false,
+      "properties": {
+        "body": {
+          "type": "string"
+        },
+        "message_id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "message_id",
+        "body"
+      ],
+      "type": "object"
+    },
+    "OrchestrationRun": {
+      "additionalProperties": false,
+      "properties": {
+        "coordinator_session_id": {
+          "type": "string"
+        },
+        "created_ms": {
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "finished_ms": {
+          "description": "When every task reached a final state.",
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "objective": {
+          "type": "string"
+        },
+        "progress": {
+          "description": "Share of the plan done, from 0 to 1; absent while unknown.",
+          "format": "double",
+          "type": "number"
+        },
+        "run_id": {
+          "type": "string"
+        },
+        "started_ms": {
+          "description": "When the first worker started.",
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "state": {
+          "$ref": "#/$defs/OrchestrationRunState"
+        },
+        "updated_ms": {
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "workspace_id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "run_id",
+        "objective",
+        "workspace_id",
+        "coordinator_session_id",
+        "state",
+        "created_ms",
+        "updated_ms"
+      ],
+      "type": "object"
+    },
+    "OrchestrationRunGetParams": {
+      "additionalProperties": false,
+      "properties": {
+        "run_id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "run_id"
+      ],
+      "type": "object"
+    },
+    "OrchestrationRunGetResult": {
+      "additionalProperties": false,
+      "properties": {
+        "gates": {
+          "description": "All gates of the run; pending ones wait for the owner.",
+          "items": {
+            "$ref": "#/$defs/OrchestrationGate"
+          },
+          "type": "array"
+        },
+        "plan_path": {
+          "description": "Workspace-relative path of the plan document, when the run has one.",
+          "type": "string"
+        },
+        "run": {
+          "$ref": "#/$defs/OrchestrationRun"
+        },
+        "tasks": {
+          "description": "Tasks in plan order.",
+          "items": {
+            "$ref": "#/$defs/OrchestrationTask"
+          },
+          "type": "array"
+        },
+        "watermark": {
+          "$ref": "#/$defs/Watermark",
+          "description": "Position in topic `orchestration:<run_id>`."
+        }
+      },
+      "required": [
+        "run",
+        "tasks",
+        "gates",
+        "watermark"
+      ],
+      "type": "object"
+    },
+    "OrchestrationRunListParams": {
+      "additionalProperties": false,
+      "properties": {
+        "cursor": {
+          "$ref": "#/$defs/Cursor"
+        },
+        "limit": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "workspace_id": {
+          "type": "string"
+        }
+      },
+      "type": "object"
+    },
+    "OrchestrationRunListResult": {
+      "additionalProperties": false,
+      "properties": {
+        "items": {
+          "items": {
+            "$ref": "#/$defs/OrchestrationRun"
+          },
+          "type": "array"
+        },
+        "next_cursor": {
+          "$ref": "#/$defs/Cursor"
+        }
+      },
+      "required": [
+        "items"
+      ],
+      "type": "object"
+    },
+    "OrchestrationRunState": {
+      "description": "State of a run as the owner sees it, derived from its tasks, workers and gates.",
+      "oneOf": [
+        {
+          "enum": [
+            "running",
+            "completed",
+            "failed"
+          ],
+          "type": "string"
+        },
+        {
+          "const": "idle",
+          "description": "No task has started yet.",
+          "type": "string"
+        },
+        {
+          "const": "waiting_user",
+          "description": "A gate or an approval waits for the owner.",
+          "type": "string"
+        }
+      ]
+    },
+    "OrchestrationTask": {
+      "additionalProperties": false,
+      "description": "One task of a plan, with the workers that took it on.",
+      "properties": {
+        "deps": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "finished_ms": {
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "kind": {
+          "$ref": "#/$defs/OrchestrationTaskKind"
+        },
+        "parent_id": {
+          "description": "Parent task when this is a sub-task; absent for a top-level step.",
+          "type": "string"
+        },
+        "progress": {
+          "description": "Share done, from 0 to 1; absent while unknown.",
+          "format": "double",
+          "type": "number"
+        },
+        "result": {
+          "description": "Short result of the last finished worker.",
+          "type": "string"
+        },
+        "spec": {
+          "type": "string"
+        },
+        "started_ms": {
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "state": {
+          "$ref": "#/$defs/OrchestrationTaskState"
+        },
+        "task_id": {
+          "type": "string"
+        },
+        "title": {
+          "type": "string"
+        },
+        "workers": {
+          "description": "Workers assigned to the task, oldest first.",
+          "items": {
+            "$ref": "#/$defs/OrchestrationWorker"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "task_id",
+        "kind",
+        "title",
+        "spec",
+        "deps",
+        "state",
+        "workers"
+      ],
+      "type": "object"
+    },
+    "OrchestrationTaskKind": {
+      "enum": [
+        "work",
+        "review",
+        "synthesis"
+      ],
+      "type": "string"
+    },
+    "OrchestrationTaskListParams": {
+      "additionalProperties": false,
+      "properties": {
+        "run_id": {
+          "type": "string"
+        },
+        "state": {
+          "$ref": "#/$defs/OrchestrationTaskState"
+        }
+      },
+      "required": [
+        "run_id"
+      ],
+      "type": "object"
+    },
+    "OrchestrationTaskListResult": {
+      "additionalProperties": false,
+      "properties": {
+        "items": {
+          "items": {
+            "$ref": "#/$defs/OrchestrationTask"
+          },
+          "type": "array"
+        },
+        "watermark": {
+          "$ref": "#/$defs/Watermark",
+          "description": "Position in topic `orchestration:<run_id>`."
+        }
+      },
+      "required": [
+        "items",
+        "watermark"
+      ],
+      "type": "object"
+    },
+    "OrchestrationTaskState": {
+      "enum": [
+        "pending",
+        "ready",
+        "running",
+        "completed",
+        "failed",
+        "blocked"
+      ],
+      "type": "string"
+    },
+    "OrchestrationWorker": {
+      "additionalProperties": false,
+      "properties": {
+        "activity": {
+          "description": "What the worker is doing now, in Vietnamese.",
+          "type": "string"
+        },
+        "approval_id": {
+          "description": "Approval from `approval.*` waiting for the owner.",
+          "type": "string"
+        },
+        "calls": {
+          "description": "Model calls the worker made.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "cost_usd": {
+          "description": "Decimal string in US dollars, such as `\"0.42\"`.",
+          "type": "string"
+        },
+        "files": {
+          "description": "Files the worker created, changed or deleted.",
+          "items": {
+            "$ref": "#/$defs/FileChange"
+          },
+          "type": "array"
+        },
+        "finished_ms": {
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "model_ref": {
+          "$ref": "#/$defs/ModelRef",
+          "description": "`auto`/`auto` when the main agent picks the model."
+        },
+        "place": {
+          "$ref": "#/$defs/WorkerPlace"
+        },
+        "progress": {
+          "description": "Share of the worker's todo list done, from 0 to 1; absent until it has one.",
+          "format": "double",
+          "type": "number"
+        },
+        "runner": {
+          "description": "Program that runs the worker: `internal`, `codex`, `claude_code` or `acp:<name>`.",
+          "type": "string"
+        },
+        "session_id": {
+          "description": "Session with the worker's history; absent before it starts.",
+          "type": "string"
+        },
+        "spec": {
+          "description": "The assignment given to the worker.",
+          "type": "string"
+        },
+        "started_ms": {
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "state": {
+          "$ref": "#/$defs/OrchestrationWorkerState"
+        },
+        "task_id": {
+          "description": "Task the worker works on.",
+          "type": "string"
+        },
+        "usage": {
+          "$ref": "#/$defs/TokenUsage"
+        },
+        "worker_id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "worker_id",
+        "task_id",
+        "runner",
+        "model_ref",
+        "place",
+        "state",
+        "calls",
+        "usage",
+        "cost_usd",
+        "files",
+        "spec"
+      ],
+      "type": "object"
+    },
+    "OrchestrationWorkerLogListParams": {
+      "additionalProperties": false,
+      "properties": {
+        "cursor": {
+          "$ref": "#/$defs/Cursor",
+          "description": "Continues towards older entries."
+        },
+        "limit": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "worker_id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "worker_id"
+      ],
+      "type": "object"
+    },
+    "OrchestrationWorkerLogListResult": {
+      "additionalProperties": false,
+      "properties": {
+        "items": {
+          "description": "Oldest first.",
+          "items": {
+            "$ref": "#/$defs/WorkerLogEntry"
+          },
+          "type": "array"
+        },
+        "next_cursor": {
+          "$ref": "#/$defs/Cursor",
+          "description": "Older entries exist when set."
+        },
+        "watermark": {
+          "$ref": "#/$defs/Watermark",
+          "description": "Position in topic `orchestration:<run_id>`."
+        }
+      },
+      "required": [
+        "items",
+        "watermark"
+      ],
+      "type": "object"
+    },
+    "OrchestrationWorkerParams": {
+      "additionalProperties": false,
+      "description": "One worker, by id.",
+      "properties": {
+        "worker_id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "worker_id"
+      ],
+      "type": "object"
+    },
+    "OrchestrationWorkerReassignParams": {
+      "additionalProperties": false,
+      "properties": {
+        "model_ref": {
+          "$ref": "#/$defs/ModelRef",
+          "description": "New model; omitted keeps the current one."
+        },
+        "place": {
+          "$ref": "#/$defs/WorkerPlace",
+          "description": "New place; omitted keeps the current place."
+        },
+        "runner": {
+          "description": "New runner, such as `codex` or `acp:<name>`; omitted keeps the current one.",
+          "type": "string"
+        },
+        "worker_id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "worker_id"
+      ],
+      "type": "object"
+    },
+    "OrchestrationWorkerState": {
+      "oneOf": [
+        {
+          "enum": [
+            "starting",
+            "running",
+            "stopping",
+            "stopped",
+            "succeeded",
+            "failed",
+            "abandoned"
+          ],
+          "type": "string"
+        },
+        {
+          "const": "queued",
+          "description": "Waiting to start; the task's dependencies are not done yet or no slot is free.",
+          "type": "string"
+        },
+        {
+          "const": "waiting_user",
+          "description": "Needs an approval or a decision from the owner.",
+          "type": "string"
+        },
+        {
+          "const": "paused",
+          "description": "Paused by the owner; continue with `orchestration.worker.resume`.",
+          "type": "string"
+        },
+        {
+          "const": "uncertain",
+          "description": "The start or stop outcome is unknown, for example after a host restart.",
+          "type": "string"
+        }
+      ]
+    },
     "OverviewGetParams": {
       "additionalProperties": false,
       "properties": {
@@ -2792,6 +3586,10 @@
       ],
       "type": "object"
     },
+    "VmId": {
+      "description": "A machine: the id of the session it belongs to, its name, or `host`.",
+      "type": "string"
+    },
     "Watermark": {
       "additionalProperties": false,
       "description": "Position in one topic. Pass it as `since` to continue without a gap.",
@@ -2810,6 +3608,61 @@
         "seq"
       ],
       "type": "object"
+    },
+    "WorkerLogEntry": {
+      "additionalProperties": false,
+      "description": "One line of a worker's log.",
+      "properties": {
+        "at_ms": {
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "text": {
+          "description": "What the worker did, in Vietnamese.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "at_ms",
+        "text"
+      ],
+      "type": "object"
+    },
+    "WorkerPlace": {
+      "description": "Where a worker runs.",
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "properties": {
+            "type": {
+              "const": "host",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "type": {
+              "const": "vm",
+              "type": "string"
+            },
+            "vm_id": {
+              "$ref": "#/$defs/VmId"
+            }
+          },
+          "required": [
+            "type",
+            "vm_id"
+          ],
+          "type": "object"
+        }
+      ]
     }
   },
   "$id": "https://windagent.invalid/api.v4.json",
@@ -3142,6 +3995,154 @@
       ],
       "result": "Empty",
       "timeout_ms": 60000
+    },
+    {
+      "doc": " Lists orchestration runs, newest first, optionally of one workspace.",
+      "group": "C",
+      "kind": "query",
+      "name": "orchestration.run.list",
+      "params": "OrchestrationRunListParams",
+      "replaces": [
+        "orch/run.list"
+      ],
+      "result": "OrchestrationRunListResult",
+      "timeout_ms": 30000
+    },
+    {
+      "doc": " Snapshot of one run with its tasks, workers and gates; follow topic `orchestration:<run_id>`.",
+      "group": "C",
+      "kind": "query",
+      "name": "orchestration.run.get",
+      "params": "OrchestrationRunGetParams",
+      "replaces": [
+        "orch/run.get"
+      ],
+      "result": "OrchestrationRunGetResult",
+      "timeout_ms": 30000
+    },
+    {
+      "doc": " Lists the tasks of a run, optionally only those in one state.",
+      "group": "C",
+      "kind": "query",
+      "name": "orchestration.task.list",
+      "params": "OrchestrationTaskListParams",
+      "replaces": [
+        "orch/task.list"
+      ],
+      "result": "OrchestrationTaskListResult",
+      "timeout_ms": 30000
+    },
+    {
+      "doc": " Asks a worker to stop. Fails with `invalid_state` when it cannot stop.",
+      "group": "C",
+      "kind": "command",
+      "name": "orchestration.worker.stop",
+      "params": "OrchestrationWorkerParams",
+      "replaces": [
+        "orch/worker.stop"
+      ],
+      "result": "OrchestrationWorker",
+      "timeout_ms": 60000
+    },
+    {
+      "doc": " Starts a new worker for the same task after a failed one; the result is the new worker.",
+      "group": "C",
+      "kind": "command",
+      "name": "orchestration.worker.retry",
+      "params": "OrchestrationWorkerParams",
+      "replaces": [
+        "orch/worker.retry"
+      ],
+      "result": "OrchestrationWorker",
+      "timeout_ms": 60000
+    },
+    {
+      "doc": " Fences a worker whose start or stop outcome is unknown, marking it `abandoned`.",
+      "group": "C",
+      "kind": "command",
+      "name": "orchestration.worker.abandon",
+      "params": "OrchestrationWorkerParams",
+      "replaces": [
+        "orch/worker.abandon"
+      ],
+      "result": "OrchestrationWorker",
+      "timeout_ms": 60000
+    },
+    {
+      "doc": " Pauses a running worker; `orchestration.worker.resume` continues it.",
+      "group": "C",
+      "kind": "command",
+      "name": "orchestration.worker.pause",
+      "params": "OrchestrationWorkerParams",
+      "replaces": [],
+      "result": "OrchestrationWorker",
+      "timeout_ms": 60000
+    },
+    {
+      "doc": " Continues a paused worker.",
+      "group": "C",
+      "kind": "command",
+      "name": "orchestration.worker.resume",
+      "params": "OrchestrationWorkerParams",
+      "replaces": [],
+      "result": "OrchestrationWorker",
+      "timeout_ms": 60000
+    },
+    {
+      "doc": " Hands a task to a new worker with another runner, model or place; omitted fields stay.",
+      "group": "C",
+      "kind": "command",
+      "name": "orchestration.worker.reassign",
+      "params": "OrchestrationWorkerReassignParams",
+      "replaces": [],
+      "result": "OrchestrationWorker",
+      "timeout_ms": 60000
+    },
+    {
+      "doc": " Lists the newest log entries of one worker, oldest first; older entries follow `next_cursor`.",
+      "group": "C",
+      "kind": "query",
+      "name": "orchestration.worker.log.list",
+      "params": "OrchestrationWorkerLogListParams",
+      "replaces": [],
+      "result": "OrchestrationWorkerLogListResult",
+      "timeout_ms": 30000
+    },
+    {
+      "doc": " Answers a gate waiting for the owner; the first answer wins.",
+      "group": "C",
+      "kind": "command",
+      "name": "orchestration.gate.resolve",
+      "params": "OrchestrationGateResolveParams",
+      "replaces": [
+        "orch/gate.resolve"
+      ],
+      "result": "OrchestrationGate",
+      "timeout_ms": 60000
+    },
+    {
+      "doc": " Answers a question message; approvals are answered with `approval.decide`.",
+      "group": "C",
+      "kind": "command",
+      "name": "orchestration.message.reply",
+      "params": "OrchestrationMessageReplyParams",
+      "replaces": [
+        "orch/message.reply"
+      ],
+      "result": "OrchestrationMessage",
+      "timeout_ms": 60000
+    },
+    {
+      "doc": " Lists the messages of a run, oldest first.",
+      "group": "C",
+      "kind": "query",
+      "name": "orchestration.message.list",
+      "params": "OrchestrationMessageListParams",
+      "replaces": [
+        "orch/message.list"
+      ],
+      "result": "OrchestrationMessageListResult",
+      "timeout_ms": 30000
     }
   ],
   "x-topics": [
@@ -3174,6 +4175,12 @@
       "event": "ApprovalEvent",
       "keyed": false,
       "name": "approval"
+    },
+    {
+      "doc": " Tasks, workers, gates, messages and worker logs of one run.",
+      "event": "OrchestrationEvent",
+      "keyed": true,
+      "name": "orchestration"
     }
   ]
 }

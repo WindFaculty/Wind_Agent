@@ -120,6 +120,13 @@ string_id!(
     RequestId,
     /// Opaque position in a list.
     Cursor,
+    OrchestrationRunId,
+    WorkerId,
+    /// A machine: the id of the session it belongs to, its name, or `host`.
+    VmId,
+    TaskId,
+    GateId,
+    MessageId,
 );
 
 /// Model chosen for a call. `auto`/`auto` lets the host pick per turn.

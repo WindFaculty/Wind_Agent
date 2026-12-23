@@ -35,6 +35,58 @@ export interface MethodTypes {
   "turn.steer": { params: T.TurnSteerParams; result: T.TurnSteerResult };
   "approval.list": { params: T.ApprovalListParams; result: T.ApprovalListResult };
   "approval.decide": { params: T.ApprovalDecideParams; result: T.Empty };
+  "orchestration.run.list": {
+    params: T.OrchestrationRunListParams;
+    result: T.OrchestrationRunListResult;
+  };
+  "orchestration.run.get": {
+    params: T.OrchestrationRunGetParams;
+    result: T.OrchestrationRunGetResult;
+  };
+  "orchestration.task.list": {
+    params: T.OrchestrationTaskListParams;
+    result: T.OrchestrationTaskListResult;
+  };
+  "orchestration.worker.stop": {
+    params: T.OrchestrationWorkerParams;
+    result: T.OrchestrationWorker;
+  };
+  "orchestration.worker.retry": {
+    params: T.OrchestrationWorkerParams;
+    result: T.OrchestrationWorker;
+  };
+  "orchestration.worker.abandon": {
+    params: T.OrchestrationWorkerParams;
+    result: T.OrchestrationWorker;
+  };
+  "orchestration.worker.pause": {
+    params: T.OrchestrationWorkerParams;
+    result: T.OrchestrationWorker;
+  };
+  "orchestration.worker.resume": {
+    params: T.OrchestrationWorkerParams;
+    result: T.OrchestrationWorker;
+  };
+  "orchestration.worker.reassign": {
+    params: T.OrchestrationWorkerReassignParams;
+    result: T.OrchestrationWorker;
+  };
+  "orchestration.worker.log.list": {
+    params: T.OrchestrationWorkerLogListParams;
+    result: T.OrchestrationWorkerLogListResult;
+  };
+  "orchestration.gate.resolve": {
+    params: T.OrchestrationGateResolveParams;
+    result: T.OrchestrationGate;
+  };
+  "orchestration.message.reply": {
+    params: T.OrchestrationMessageReplyParams;
+    result: T.OrchestrationMessage;
+  };
+  "orchestration.message.list": {
+    params: T.OrchestrationMessageListParams;
+    result: T.OrchestrationMessageListResult;
+  };
 }
 export type MethodName = keyof MethodTypes;
 
@@ -74,9 +126,28 @@ export const METHODS: Readonly<Record<MethodName, MethodSpec>> = {
   "turn.steer": { kind: "command", group: "A", timeout_ms: 60000 },
   "approval.list": { kind: "query", group: "A", timeout_ms: 30000 },
   "approval.decide": { kind: "command", group: "A", timeout_ms: 60000 },
+  "orchestration.run.list": { kind: "query", group: "C", timeout_ms: 30000 },
+  "orchestration.run.get": { kind: "query", group: "C", timeout_ms: 30000 },
+  "orchestration.task.list": { kind: "query", group: "C", timeout_ms: 30000 },
+  "orchestration.worker.stop": { kind: "command", group: "C", timeout_ms: 60000 },
+  "orchestration.worker.retry": { kind: "command", group: "C", timeout_ms: 60000 },
+  "orchestration.worker.abandon": { kind: "command", group: "C", timeout_ms: 60000 },
+  "orchestration.worker.pause": { kind: "command", group: "C", timeout_ms: 60000 },
+  "orchestration.worker.resume": { kind: "command", group: "C", timeout_ms: 60000 },
+  "orchestration.worker.reassign": { kind: "command", group: "C", timeout_ms: 60000 },
+  "orchestration.worker.log.list": { kind: "query", group: "C", timeout_ms: 30000 },
+  "orchestration.gate.resolve": { kind: "command", group: "C", timeout_ms: 60000 },
+  "orchestration.message.reply": { kind: "command", group: "C", timeout_ms: 60000 },
+  "orchestration.message.list": { kind: "query", group: "C", timeout_ms: 30000 },
 };
 
-export type Topic = "system" | `job:${string}` | `session:${string}` | "sessions" | "approval";
+export type Topic =
+  | "system"
+  | `job:${string}`
+  | `session:${string}`
+  | "sessions"
+  | "approval"
+  | `orchestration:${string}`;
 
 /** Event type of a topic. */
 export type EventOf<N extends Topic> = N extends "system"
@@ -89,7 +160,9 @@ export type EventOf<N extends Topic> = N extends "system"
         ? T.SessionsEvent
         : N extends "approval"
           ? T.ApprovalEvent
-          : never;
+          : N extends `orchestration:${string}`
+            ? T.OrchestrationEvent
+            : never;
 
 /** Topic families, and whether a topic of the family needs an id. */
 export const TOPICS = {
@@ -103,6 +176,8 @@ export const TOPICS = {
   sessions: { keyed: false },
   /** Approval requests and answers from every source. */
   approval: { keyed: false },
+  /** Tasks, workers, gates, messages and worker logs of one run. */
+  orchestration: { keyed: true },
 } as const;
 
 /** One function per method, grouped by namespace. */
@@ -180,5 +255,84 @@ export interface Api {
     list(params?: T.ApprovalListParams, options?: CallOptions): Promise<T.ApprovalListResult>;
     /** Answers one approval. Fails with `approval_expired` when it no longer waits. */
     decide(params: T.ApprovalDecideParams, options?: CallOptions): Promise<T.Empty>;
+  };
+  orchestration: {
+    run: {
+      /** Lists orchestration runs, newest first, optionally of one workspace. */
+      list(
+        params?: T.OrchestrationRunListParams,
+        options?: CallOptions,
+      ): Promise<T.OrchestrationRunListResult>;
+      /** Snapshot of one run with its tasks, workers and gates; follow topic `orchestration:<run_id>`. */
+      get(
+        params: T.OrchestrationRunGetParams,
+        options?: CallOptions,
+      ): Promise<T.OrchestrationRunGetResult>;
+    };
+    task: {
+      /** Lists the tasks of a run, optionally only those in one state. */
+      list(
+        params: T.OrchestrationTaskListParams,
+        options?: CallOptions,
+      ): Promise<T.OrchestrationTaskListResult>;
+    };
+    worker: {
+      /** Asks a worker to stop. Fails with `invalid_state` when it cannot stop. */
+      stop(
+        params: T.OrchestrationWorkerParams,
+        options?: CallOptions,
+      ): Promise<T.OrchestrationWorker>;
+      /** Starts a new worker for the same task after a failed one; the result is the new worker. */
+      retry(
+        params: T.OrchestrationWorkerParams,
+        options?: CallOptions,
+      ): Promise<T.OrchestrationWorker>;
+      /** Fences a worker whose start or stop outcome is unknown, marking it `abandoned`. */
+      abandon(
+        params: T.OrchestrationWorkerParams,
+        options?: CallOptions,
+      ): Promise<T.OrchestrationWorker>;
+      /** Pauses a running worker; `orchestration.worker.resume` continues it. */
+      pause(
+        params: T.OrchestrationWorkerParams,
+        options?: CallOptions,
+      ): Promise<T.OrchestrationWorker>;
+      /** Continues a paused worker. */
+      resume(
+        params: T.OrchestrationWorkerParams,
+        options?: CallOptions,
+      ): Promise<T.OrchestrationWorker>;
+      /** Hands a task to a new worker with another runner, model or place; omitted fields stay. */
+      reassign(
+        params: T.OrchestrationWorkerReassignParams,
+        options?: CallOptions,
+      ): Promise<T.OrchestrationWorker>;
+      log: {
+        /** Lists the newest log entries of one worker, oldest first; older entries follow `next_cursor`. */
+        list(
+          params: T.OrchestrationWorkerLogListParams,
+          options?: CallOptions,
+        ): Promise<T.OrchestrationWorkerLogListResult>;
+      };
+    };
+    gate: {
+      /** Answers a gate waiting for the owner; the first answer wins. */
+      resolve(
+        params: T.OrchestrationGateResolveParams,
+        options?: CallOptions,
+      ): Promise<T.OrchestrationGate>;
+    };
+    message: {
+      /** Answers a question message; approvals are answered with `approval.decide`. */
+      reply(
+        params: T.OrchestrationMessageReplyParams,
+        options?: CallOptions,
+      ): Promise<T.OrchestrationMessage>;
+      /** Lists the messages of a run, oldest first. */
+      list(
+        params: T.OrchestrationMessageListParams,
+        options?: CallOptions,
+      ): Promise<T.OrchestrationMessageListResult>;
+    };
   };
 }
