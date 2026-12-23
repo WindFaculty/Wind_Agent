@@ -30,6 +30,8 @@ import type {
   ResponseMessage,
   Transport,
 } from "../../src/transport";
+import { modelScenarios } from "./suite/model";
+import { settingScenarios } from "./suite/setting";
 
 /** What the fake model of a real host has to react to. */
 export const PROMPTS = {
@@ -133,7 +135,7 @@ async function rawConnection(transport: Transport) {
   return { call, close: () => connection.close() };
 }
 
-interface Context {
+export interface Context {
   api: Client;
   host: ContractHost;
   cut(): void;
@@ -215,7 +217,7 @@ async function matchesHost({ api }: Context, view: SessionView): Promise<void> {
   expect(history(view)).toEqual(history(sessionView(fresh)));
 }
 
-interface Scenario {
+export interface Scenario {
   name: string;
   needs: MethodName[];
   host?: ContractNeed;
@@ -374,6 +376,8 @@ async function followRun({ api, host }: Context) {
 }
 
 const SCENARIOS: Scenario[] = [
+  ...modelScenarios,
+  ...settingScenarios,
   {
     name: "điều phối: tạm dừng, tiếp tục, giao lại",
     needs: [

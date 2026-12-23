@@ -7244,7 +7244,8 @@
     "HostPermissionMode": {
       "enum": [
         "auto",
-        "ask"
+        "ask",
+        "read_only"
       ],
       "type": "string"
     },
@@ -7400,6 +7401,9 @@
         },
         "vm": {
           "$ref": "#/$defs/VmSettings"
+        },
+        "voice": {
+          "$ref": "#/$defs/VoiceSettings"
         },
         "web_search": {
           "$ref": "#/$defs/WebSearchSettings"
@@ -16667,6 +16671,21 @@
       "required": [
         "accepted_bytes"
       ],
+      "type": "object"
+    },
+    "VoiceSettings": {
+      "additionalProperties": false,
+      "description": "Voice used to read answers aloud (v4 `setting.voice`).",
+      "properties": {
+        "read_aloud": {
+          "default": false,
+          "type": "boolean"
+        },
+        "voice": {
+          "default": "Fola",
+          "type": "string"
+        }
+      },
       "type": "object"
     },
     "WebSearchSettings": {

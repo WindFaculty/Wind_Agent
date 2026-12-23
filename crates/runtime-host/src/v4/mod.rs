@@ -14,10 +14,13 @@ mod convert;
 pub mod dev;
 mod error;
 mod history;
+mod model;
 mod notification;
 mod session;
+mod setting;
 mod system;
 mod turn;
+mod usage;
 
 use std::io;
 use std::sync::Arc;
@@ -46,6 +49,7 @@ pub struct Bridge {
     sessions: session::Sessions,
     approvals: approval::Approvals,
     notifications: notification::Notifications,
+    models: model::Models,
     /// Ends the connections of this host.
     stop: CancellationToken,
 }
@@ -91,6 +95,7 @@ impl Host {
     pub fn start(runtime: Arc<HostRuntime>) -> io::Result<Self> {
         let state = runtime.v3_state()?;
         let notifications = notification::Notifications::open(state.profile_root.root())?;
+        let models = model::Models::new(&state);
         let (feed, events) = mpsc::unbounded_channel();
         let v3 = HostContext::detached(runtime, Arc::clone(&state), feed.clone());
         v3.install_host_shutdown_hook();
@@ -105,6 +110,7 @@ impl Host {
             sessions: session::Sessions::default(),
             approvals: approval::Approvals::default(),
             notifications,
+            models,
             stop: CancellationToken::new(),
         });
         tokio::spawn(project(Arc::clone(&bridge), events));
@@ -117,6 +123,9 @@ impl Host {
         turn::register(&mut router);
         approval::register(&mut router);
         notification::register(&mut router);
+        model::register(&mut router);
+        usage::register(&mut router);
+        setting::register(&mut router);
         let describe = Arc::clone(&bridge);
         let server = Server::new(Arc::clone(&bridge), router, hub, move || HostDescription {
             build_id: system::build_id(),
@@ -170,6 +179,7 @@ async fn project(bridge: Arc<Bridge>, mut events: mpsc::UnboundedReceiver<HostEv
                 approval::project(&bridge, &event).await;
                 notification::project(&bridge, &event).await;
                 system::project(&bridge, &event);
+                model::project(&bridge, &event).await;
             }
         }
     }

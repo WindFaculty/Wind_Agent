@@ -424,7 +424,7 @@ fn opening_a_v4_index_migrates_the_usage_ledger_in_place() {
     assert_eq!(failed.total, 1);
     assert_eq!(failed.rows[0].call_id, "new-error");
 
-    let breakdown = reader.usage_breakdown(0, 10_000).unwrap();
+    let breakdown = reader.usage_breakdown(0, 10_000, 0).unwrap();
     let old_bucket = breakdown
         .iter()
         .find(|row| row.provider_id == "p")

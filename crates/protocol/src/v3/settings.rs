@@ -686,6 +686,29 @@ impl Default for TraySettings {
     }
 }
 
+fn default_voice_name() -> String {
+    super::assistant::DEFAULT_ASSISTANT_VOICE.to_string()
+}
+
+/// Voice used to read answers aloud (v4 `setting.voice`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct VoiceSettings {
+    #[serde(default = "default_voice_name")]
+    pub voice: String,
+    #[serde(default)]
+    pub read_aloud: bool,
+}
+
+impl Default for VoiceSettings {
+    fn default() -> Self {
+        Self {
+            voice: default_voice_name(),
+            read_aloud: false,
+        }
+    }
+}
+
 /// Cách suy chính sách ngữ cảnh của một phiên (M4 CT-1/CT-2). `Auto` theo
 /// `SessionMode` của phiên; hai biến thể còn lại là ghi đè tường minh.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize, JsonSchema)]
@@ -1001,6 +1024,7 @@ pub enum HostPermissionMode {
     #[default]
     Auto,
     Ask,
+    ReadOnly,
 }
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
@@ -1269,6 +1293,13 @@ pub struct HostSettings {
         deserialize_with = "optional::deserialize"
     )]
     pub look_around: Option<LookAroundSettings>,
+    /// Voice used to read answers aloud (v4 `setting.voice`). Absent = default voice, not aloud.
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "optional::deserialize"
+    )]
+    pub voice: Option<VoiceSettings>,
 }
 
 impl HostSettings {

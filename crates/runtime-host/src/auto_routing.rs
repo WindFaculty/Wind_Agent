@@ -54,6 +54,10 @@ pub fn load_auto_routing(path: &Path) -> Option<AutoRoutingConfig> {
         .and_then(|raw| serde_json::from_str::<AutoRoutingConfig>(&raw).ok())
 }
 
+/// Serialises read-compare-write: two windows saving at the same time with the
+/// same `expected_revision` must not both succeed.
+static SAVE_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
 /// Validates `next`, checks `expected_revision` against the stored revision,
 /// bumps the revision and writes the file.
 pub fn save_auto_routing(
@@ -61,6 +65,9 @@ pub fn save_auto_routing(
     expected_revision: Option<u64>,
     mut next: AutoRoutingConfig,
 ) -> Result<AutoRoutingConfig, AutoRoutingError> {
+    let _guard = SAVE_LOCK
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
     let current = load_auto_routing(path).unwrap_or_default();
     if let Some(expected) = expected_revision
         && expected != current.revision
@@ -171,5 +178,43 @@ mod tests {
         assert!(load_auto_routing(&path).is_none());
         let saved = save_auto_routing(&path, Some(0), tiers_config()).unwrap();
         assert_eq!(saved.revision, 1);
+    }
+
+    #[test]
+    fn two_saves_from_the_same_revision_let_exactly_one_through() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join(AUTO_ROUTING_FILE);
+        save_auto_routing(&path, None, tiers_config()).unwrap();
+        let barrier = std::sync::Barrier::new(2);
+        let outcomes: Vec<_> = std::thread::scope(|scope| {
+            let handles: Vec<_> = (0..2)
+                .map(|_| {
+                    let path = path.clone();
+                    let barrier = &barrier;
+                    scope.spawn(move || {
+                        barrier.wait();
+                        save_auto_routing(&path, Some(1), tiers_config())
+                    })
+                })
+                .collect();
+            handles
+                .into_iter()
+                .map(|handle| handle.join().unwrap())
+                .collect()
+        });
+        let succeeded = outcomes.iter().filter(|outcome| outcome.is_ok()).count();
+        let conflicts = outcomes
+            .iter()
+            .filter(|outcome| {
+                matches!(
+                    outcome,
+                    Err(AutoRoutingError::Conflict {
+                        current_revision: 2
+                    })
+                )
+            })
+            .count();
+        assert_eq!((succeeded, conflicts), (1, 1), "{outcomes:?}");
+        assert_eq!(load_auto_routing(&path).unwrap().revision, 2);
     }
 }
