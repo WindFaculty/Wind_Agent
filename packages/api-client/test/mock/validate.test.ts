@@ -19,6 +19,7 @@ describe("parameter check", () => {
   test.each<[MethodName, unknown, string]>([
     ["system.health", [], "params"],
     ["system.health", { extra: 1 }, "extra"],
+    ["approval.decide", { approval_id: "a", decision: "maybe" }, "decision"],
     ["session.list", {}, "workspace_id"],
     ["session.list", { workspace_id: 1 }, "workspace_id"],
     ["session.list", { workspace_id: "w", limit: 1.5 }, "limit"],
