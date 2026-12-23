@@ -10,6 +10,7 @@ mod core;
 mod display;
 mod misc;
 mod ops;
+mod resources;
 mod shared;
 mod store;
 
@@ -410,6 +411,7 @@ fn same_shared_meaningful(old: &q::SharedVmStatus, new: &q::SharedVmStatus) -> b
 
 pub fn register(router: &mut Router<Bridge>) {
     core::register(router);
+    resources::register(router);
     misc::register(router);
     ops::register(router);
     display::register(router);

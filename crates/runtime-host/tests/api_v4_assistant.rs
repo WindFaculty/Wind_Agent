@@ -2,21 +2,9 @@
 
 mod common;
 
+use common::ProfileFixture;
 use common::v4::Client;
-use common::{HostProcess, MockProvider, MockStep, ProfileFixture, WorkspaceFixture};
 use serde_json::{Value, json};
-
-fn create_session(profile: &ProfileFixture) -> (String, WorkspaceFixture) {
-    let mock = MockProvider::start(vec![MockStep::Text("Chào.".to_owned())]);
-    profile.write_catalog(&[("mock".to_owned(), mock.port)]);
-    let workspace = WorkspaceFixture::new(&[("README.md", "demo\n")]);
-    let mut host = HostProcess::spawn(profile);
-    host.initialize();
-    let workspace_id = host.open_workspace(workspace.path());
-    let session_id = host.new_session(&workspace_id, "mock");
-    assert!(host.shutdown().success());
-    (session_id, workspace)
-}
 
 fn has_method(hello: &Value, name: &str) -> bool {
     hello["methods"]
@@ -73,9 +61,8 @@ fn assistant_status_mode_and_errors_work() {
 }
 
 #[test]
-fn a_voice_call_holds_the_microphone_and_stops_cleanly() {
+fn voice_calls_refuse_sessions_and_roll_back_a_failed_assistant_start() {
     let profile = ProfileFixture::new();
-    let (session_id, _workspace) = create_session(&profile);
     let (mut client, _) = Client::open(&profile);
     let before = client.call("voice.call.get", json!({}));
     assert!(before["active"].is_null(), "{before}");
@@ -84,37 +71,36 @@ fn a_voice_call_holds_the_microphone_and_stops_cleanly() {
         "event.subscribe",
         json!({ "topics": [{ "topic": "voice", "since": before["watermark"] }] }),
     );
-    let started = client.call(
+    let refused = client.error(
         "voice.call.start",
-        json!({ "target": { "kind": "session", "session_id": session_id } }),
+        json!({ "target": { "kind": "session", "session_id": "ses_1" } }),
     );
-    let call = &started["call"];
-    assert_eq!(call["target"]["kind"], "session", "{started}");
-    assert_eq!(call["target"]["session_id"], session_id, "{started}");
-    assert_eq!(call["state"], "connecting", "{started}");
-    let call_id = call["call_id"].as_str().expect("call id").to_owned();
+    assert_eq!(refused["code"], "unsupported", "{refused}");
+    let after_refusal = client.call("voice.call.get", json!({}));
+    assert!(after_refusal["active"].is_null(), "{after_refusal}");
+    assert!(after_refusal["paused"].is_null(), "{after_refusal}");
+
+    // Không có khóa Gemini trong test: kết nối trợ lý hỏng, cuộc gọi phải được
+    // dọn sạch và báo trạng thái ended kèm lý do.
+    let failed = client.error(
+        "voice.call.start",
+        json!({ "target": { "kind": "assistant" } }),
+    );
+    assert_eq!(failed["code"], "provider_auth", "{failed}");
+    let ended = client.event("voice", "call.updated");
+    assert_eq!(ended["state"], "ended", "{ended}");
     assert!(
-        started["audio"]["url"]
+        ended["reason"]
             .as_str()
-            .is_some_and(|url| url.starts_with("ws://127.0.0.1:")),
-        "{started}"
+            .is_some_and(|text| !text.is_empty()),
+        "{ended}"
     );
-    let event = client.event("voice", "call.updated");
-    assert_eq!(event["call_id"], call_id, "{event}");
-    let current = client.call("voice.call.get", json!({}));
-    assert_eq!(current["active"]["call_id"], call_id, "{current}");
-    assert!(current["paused"].is_null(), "{current}");
+    let now = client.call("voice.call.get", json!({}));
+    assert!(now["active"].is_null(), "{now}");
+    assert!(now["paused"].is_null(), "{now}");
 
-    let stopped = client.call("voice.call.stop", json!({ "call_id": call_id }));
+    // Gọi khi đã không còn cuộc gọi vẫn thành công (idempotent).
+    let stopped = client.call("voice.call.stop", json!({ "call_id": "vc_missing" }));
     assert_eq!(stopped, json!({}), "{stopped}");
-    let current = client.call("voice.call.get", json!({}));
-    assert!(current["active"].is_null(), "{current}");
-    client.call("voice.call.stop", json!({ "call_id": call_id }));
-
-    let missing = client.error(
-        "voice.call.start",
-        json!({ "target": { "kind": "session", "session_id": "không-có" } }),
-    );
-    assert_eq!(missing["code"], "not_found", "{missing}");
     client.close();
 }

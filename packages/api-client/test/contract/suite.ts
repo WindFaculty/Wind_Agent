@@ -30,6 +30,9 @@ import type {
   ResponseMessage,
   Transport,
 } from "../../src/transport";
+import { assistantScenarios } from "./suite/assistant";
+import { companyScenarios } from "./suite/company";
+import { vmScenarios } from "./suite/vm";
 
 /** What the fake model of a real host has to react to. */
 export const PROMPTS = {
@@ -133,7 +136,7 @@ async function rawConnection(transport: Transport) {
   return { call, close: () => connection.close() };
 }
 
-interface Context {
+export interface Context {
   api: Client;
   host: ContractHost;
   cut(): void;
@@ -215,7 +218,7 @@ async function matchesHost({ api }: Context, view: SessionView): Promise<void> {
   expect(history(view)).toEqual(history(sessionView(fresh)));
 }
 
-interface Scenario {
+export interface Scenario {
   name: string;
   needs: MethodName[];
   host?: ContractNeed;
@@ -695,6 +698,9 @@ const SCENARIOS: Scenario[] = [
       expect(isApiError(await waiting, "cancelled")).toBe(true);
     },
   },
+  ...vmScenarios,
+  ...assistantScenarios,
+  ...companyScenarios,
 ];
 
 /** A session with some history, so that there is something to compact. */

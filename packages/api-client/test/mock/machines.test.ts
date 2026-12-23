@@ -189,106 +189,42 @@ describe("assistant", () => {
 });
 
 describe("voice", () => {
-  test("one call at a time: the other waits and goes on when the first ends", async () => {
+  test("an assistant call stays one, speaks into history and ends cleanly", async () => {
     const host = await connect();
-    const session = host.newSession();
     host.send("event.subscribe", { topics: [{ topic: "voice" }] });
-    const agent = host.send("voice.call.start", { target: { kind: "session", session_id: session } }).call;
+    const started = host.send("voice.call.start", { target: { kind: "assistant" } });
+    expect(started.audio.url).toStartWith("ws://127.0.0.1:0/");
+    expect(started.call.state).toBe("connecting");
     host.advance(500);
-    const other = host.send("voice.call.start", { target: { kind: "assistant" } });
-    expect(other.audio.url).toStartWith("ws://127.0.0.1:0/");
-    let now = host.send("voice.call.get", {});
-    expect(now.active?.call_id).toBe(other.call.call_id);
-    expect(now.paused?.call_id).toBe(agent.call_id);
-    expect(now.paused?.state).toBe("paused");
+    const again = host.send("voice.call.start", { target: { kind: "assistant" } });
+    expect(again.call.call_id).toBe(started.call.call_id);
+    expect(again.audio.url).toBe(started.audio.url);
+    expect(host.send("voice.call.get", {}).active?.call_id).toBe(started.call.call_id);
     expect(host.send("assistant.status", {}).status.state).toBe("connected");
 
-    host.send("voice.call.stop", { call_id: other.call.call_id });
-    now = host.send("voice.call.get", {});
-    expect(now.active?.call_id).toBe(agent.call_id);
-    expect(now.paused).toBeUndefined();
-    expect(host.send("assistant.status", {}).status.state).toBe("idle");
-
     host.advance(60_000);
-    const spoken = host
-      .send("session.get", { session_id: session })
-      .items.filter((item) => "spoken" in item.body && item.body.spoken);
-    expect(spoken.map((item) => item.body.type)).toEqual([
-      "user_message",
-      "assistant_message",
-      "user_message",
-      "assistant_message",
-    ]);
-    host.send("voice.call.stop", { call_id: agent.call_id });
-    host.send("voice.call.stop", { call_id: agent.call_id });
+    const items: AssistantHistoryEntry[] = host.send("assistant.history.list", { limit: 10 }).items;
+    expect(items.some((entry) => entry.spoken && entry.speaker === "assistant")).toBe(true);
+
+    host.send("voice.call.stop", { call_id: started.call.call_id });
+    host.send("voice.call.stop", { call_id: started.call.call_id });
     expect(host.send("voice.call.get", {}).active).toBeUndefined();
     const last = host.events.at(-1)?.data as VoiceCall;
     expect(last.state).toBe("ended");
+    expect(host.send("assistant.status", {}).status.state).toBe("idle");
+
+    const next = host.send("voice.call.start", { target: { kind: "assistant" } });
+    expect(next.call.call_id).not.toBe(started.call.call_id);
+    expect(next.audio.url).not.toBe(started.audio.url);
   });
 
-  test("an assistant call writes what is said to its history", async () => {
-    const host = await connect();
-    host.send("voice.call.start", { target: { kind: "assistant" } });
-    host.advance(60_000);
-    const items: AssistantHistoryEntry[] = host.send("assistant.history.list", { limit: 4 }).items;
-    expect(items.every((entry) => entry.spoken)).toBe(true);
-  });
-
-  test("calling the waiting one takes it up again", async () => {
+  test("session calls are refused without creating a call", async () => {
     const host = await connect();
     const session = host.newSession();
-    const target = { kind: "session" as const, session_id: session };
-    const first = host.send("voice.call.start", { target }).call;
-    host.send("voice.call.start", { target: { kind: "assistant" } });
-    expect(host.send("voice.call.start", { target }).call.call_id).toBe(first.call_id);
+    expect(code(() => host.send("voice.call.start", { target: { kind: "session", session_id: session } }))).toBe("unsupported");
+    expect(code(() => host.send("voice.call.start", { target: { kind: "session", session_id: "x" } }))).toBe("unsupported");
     const now = host.send("voice.call.get", {});
-    expect(now.active?.target.kind).toBe("session");
-    expect(now.paused?.target.kind).toBe("assistant");
-    expect(code(() => host.send("voice.call.start", { target: { kind: "session", session_id: "x" } }))).toBe("not_found");
-  });
-
-  test("a paused call keeps its line, reconnect opens a new one, and barge-in is announced", async () => {
-    const host = await connect();
-    const session = host.newSession();
-    const target = { kind: "session" as const, session_id: session };
-    host.send("event.subscribe", {
-      topics: [{ topic: "voice" }, { topic: `session:${session}` }],
-    });
-    const first = host.send("voice.call.start", { target });
-    const other = host.send("voice.call.start", { target: { kind: "assistant" } });
-    expect(other.audio.url).not.toBe(first.audio.url);
-    host.send("voice.call.stop", { call_id: other.call.call_id });
-
-    // A call resumed after pausing still has its old WebSocket.
-    const same = host.send("voice.call.start", { target });
-    expect(same.call).toMatchObject({ call_id: first.call.call_id, state: "listening" });
-    expect(same.audio.url).toBe(first.audio.url);
-
-    const second = host.send("voice.call.start", { target: { kind: "assistant" } });
-    const paused = host.send("voice.call.get", {});
-    expect(paused.paused?.call_id).toBe(first.call.call_id);
-    // Calling again while it waits replaces a lost WebSocket, as the doc says.
-    const reconnected = host.send("voice.call.start", { target });
-    expect(reconnected.call).toMatchObject({
-      call_id: first.call.call_id,
-      state: "listening",
-    });
-    expect(reconnected.audio.url).not.toBe(first.audio.url);
-    expect(reconnected.audio.url).not.toBe(other.audio.url);
-    expect(host.send("voice.call.get", {}).paused?.call_id).toBe(second.call.call_id);
-
-    const states = host.events
-      .filter((event) => event.topic === "voice")
-      .map((event) => event.data as VoiceCall)
-      .filter((call) => call.call_id === first.call.call_id)
-      .map((call) => call.state);
-    expect(states).toContain("paused");
-    expect(states).toContain("listening");
-
-    host.advance(60_000);
-    const interrupted = host.events.filter(
-      (event) => event.topic === `session:${session}` && event.type === "audio.interrupted",
-    );
-    expect(interrupted).toHaveLength(1);
+    expect(now.active).toBeUndefined();
+    expect(now.paused).toBeUndefined();
   });
 });
