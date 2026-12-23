@@ -387,6 +387,8 @@ pub enum ItemBody {
     ToolCall {
         tool_call_id: ToolCallId,
         tool: String,
+        /// What the tool acts on, without a verb: `src/auth/session.ts`,
+        /// `bun test`, `refresh`. A screen adds the verb that fits `kind`.
         title: String,
         kind: ToolKind,
         status: ToolStatus,

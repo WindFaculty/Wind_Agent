@@ -267,6 +267,10 @@ export type ItemBody =
       output?: BlobId;
       output_preview?: string;
       status: ToolStatus;
+      /**
+       * What the tool acts on, without a verb: `src/auth/session.ts`,
+       * `bun test`, `refresh`. A screen adds the verb that fits `kind`.
+       */
       title: string;
       tool: string;
       tool_call_id: string;
