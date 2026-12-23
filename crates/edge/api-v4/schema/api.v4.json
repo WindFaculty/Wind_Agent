@@ -1,5 +1,129 @@
 {
   "$defs": {
+    "AcpAgentConfig": {
+      "additionalProperties": false,
+      "properties": {
+        "args": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "command": {
+          "type": "string"
+        },
+        "declaration_pin": {
+          "$ref": "#/$defs/AcpDeclarationPin",
+          "description": "Integrity pin set by the host when the agent is declared."
+        },
+        "env": {
+          "items": {
+            "$ref": "#/$defs/AcpEnvVar"
+          },
+          "type": "array"
+        },
+        "id": {
+          "type": "string"
+        },
+        "install_method": {
+          "$ref": "#/$defs/AcpInstallMethod"
+        },
+        "name": {
+          "type": "string"
+        },
+        "resolved_command": {
+          "description": "Resolved executable path set by the host.",
+          "type": "string"
+        },
+        "source": {
+          "$ref": "#/$defs/AcpSource"
+        }
+      },
+      "required": [
+        "name",
+        "command",
+        "args",
+        "env",
+        "source"
+      ],
+      "type": "object"
+    },
+    "AcpAgentsSetting": {
+      "additionalProperties": false,
+      "properties": {
+        "items": {
+          "items": {
+            "$ref": "#/$defs/AcpAgentConfig"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "items"
+      ],
+      "type": "object"
+    },
+    "AcpDeclarationPin": {
+      "additionalProperties": false,
+      "properties": {
+        "args": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "hash": {
+          "type": "string"
+        },
+        "package_version": {
+          "type": "string"
+        },
+        "resolved_command": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "resolved_command",
+        "args",
+        "hash"
+      ],
+      "type": "object"
+    },
+    "AcpEnvVar": {
+      "additionalProperties": false,
+      "properties": {
+        "credential": {
+          "description": "Credential Manager reference for secret-shaped names; exactly one of `value` and `credential` is set.",
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        },
+        "value": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "name"
+      ],
+      "type": "object"
+    },
+    "AcpInstallMethod": {
+      "enum": [
+        "binary",
+        "npx",
+        "uvx"
+      ],
+      "type": "string"
+    },
+    "AcpSource": {
+      "enum": [
+        "preset",
+        "registry",
+        "user"
+      ],
+      "type": "string"
+    },
     "ActivityKind": {
       "enum": [
         "hook",
@@ -7,6 +131,65 @@
         "memory"
       ],
       "type": "string"
+    },
+    "AgentSetting": {
+      "additionalProperties": false,
+      "properties": {
+        "command_timeout_ms": {
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "default_execution": {
+          "$ref": "#/$defs/Execution",
+          "description": "Where new sessions run."
+        },
+        "default_model": {
+          "$ref": "#/$defs/ModelRef",
+          "description": "Model for new sessions; the host picks one when omitted."
+        },
+        "deny_command_prefixes": {
+          "description": "Case-insensitive command prefixes the agent may not run.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "deny_path_globs": {
+          "description": "Glob patterns over workspace paths the agent may not touch.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "max_steps": {
+          "description": "Most steps one turn may take.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "permission": {
+          "$ref": "#/$defs/Permission",
+          "description": "How much the agent may do on the host without asking; used for new sessions."
+        },
+        "summary_model": {
+          "$ref": "#/$defs/ModelRef",
+          "description": "Model that summarises long history; the default model is used when omitted."
+        },
+        "worktree_check_command": {
+          "description": "Command that checks a worktree before the agent uses it.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "default_execution",
+        "permission",
+        "max_steps",
+        "command_timeout_ms",
+        "deny_path_globs",
+        "deny_command_prefixes"
+      ],
+      "type": "object"
     },
     "ApiError": {
       "additionalProperties": false,
@@ -1079,6 +1262,263 @@
       ],
       "type": "object"
     },
+    "AuthKind": {
+      "oneOf": [
+        {
+          "enum": [
+            "bearer",
+            "x_api_key",
+            "x_goog_api_key"
+          ],
+          "type": "string"
+        },
+        {
+          "const": "none",
+          "description": "The provider needs no key, such as a local runtime.",
+          "type": "string"
+        }
+      ]
+    },
+    "AutoModel": {
+      "additionalProperties": false,
+      "description": "How `auto` chooses a model. The revision guards against two windows overwriting each other.",
+      "properties": {
+        "classifier": {
+          "$ref": "#/$defs/DecisionBackendRef",
+          "description": "Model that rates task kind and difficulty; the built-in quick classifier when omitted."
+        },
+        "deadline_ms": {
+          "description": "How long the classifier may take before the built-in quick classifier decides.",
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "enabled": {
+          "type": "boolean"
+        },
+        "mode": {
+          "$ref": "#/$defs/AutoModelMode"
+        },
+        "otherwise": {
+          "$ref": "#/$defs/AutoModelOtherwise",
+          "description": "Used in `rules` mode when no rule matches."
+        },
+        "revision": {
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "rules": {
+          "description": "Ordered rules for `rules` mode.",
+          "items": {
+            "$ref": "#/$defs/AutoModelRule"
+          },
+          "type": "array"
+        },
+        "tiers": {
+          "$ref": "#/$defs/AutoModelTiers",
+          "description": "Tier lists for `tiers` mode and for when `otherwise` is `tiers`."
+        }
+      },
+      "required": [
+        "revision",
+        "enabled",
+        "mode",
+        "tiers",
+        "rules",
+        "otherwise",
+        "deadline_ms"
+      ],
+      "type": "object"
+    },
+    "AutoModelCondition": {
+      "description": "One fact about a turn that a rule matches.",
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "description": "Who calls the model.",
+          "properties": {
+            "caller": {
+              "$ref": "#/$defs/CallerKind"
+            },
+            "kind": {
+              "const": "caller",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "caller"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Kind of task the turn is classified as.",
+          "properties": {
+            "kind": {
+              "const": "task_kind",
+              "type": "string"
+            },
+            "task_kind": {
+              "$ref": "#/$defs/TaskKind"
+            }
+          },
+          "required": [
+            "kind",
+            "task_kind"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "The prompt or context contains this text, ignoring case.",
+          "properties": {
+            "kind": {
+              "const": "contains",
+              "type": "string"
+            },
+            "text": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "text"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "The turn is estimated to read more than this many tokens.",
+          "properties": {
+            "kind": {
+              "const": "tokens_over",
+              "type": "string"
+            },
+            "tokens": {
+              "maximum": 9007199254740991,
+              "minimum": 0,
+              "type": "integer"
+            }
+          },
+          "required": [
+            "kind",
+            "tokens"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "AutoModelMode": {
+      "oneOf": [
+        {
+          "const": "tiers",
+          "description": "Classify the turn into a strength tier and use the first model of that tier.",
+          "type": "string"
+        },
+        {
+          "const": "rules",
+          "description": "Check the rules from top to bottom and use the first match.",
+          "type": "string"
+        }
+      ]
+    },
+    "AutoModelOtherwise": {
+      "description": "What `auto` uses when no rule matches.",
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "description": "Pick by strength from the tiers.",
+          "properties": {
+            "kind": {
+              "const": "tiers",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Always use this model.",
+          "properties": {
+            "kind": {
+              "const": "model",
+              "type": "string"
+            },
+            "model_ref": {
+              "$ref": "#/$defs/ModelRef"
+            }
+          },
+          "required": [
+            "kind",
+            "model_ref"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "AutoModelRule": {
+      "additionalProperties": false,
+      "properties": {
+        "enabled": {
+          "description": "`false` rules are skipped.",
+          "type": "boolean"
+        },
+        "model_ref": {
+          "$ref": "#/$defs/ModelRef"
+        },
+        "when": {
+          "$ref": "#/$defs/AutoModelCondition"
+        }
+      },
+      "required": [
+        "enabled",
+        "when",
+        "model_ref"
+      ],
+      "type": "object"
+    },
+    "AutoModelTiers": {
+      "additionalProperties": false,
+      "properties": {
+        "fallback": {
+          "description": "Used when every model of the chosen tier fails.",
+          "items": {
+            "$ref": "#/$defs/ModelRef"
+          },
+          "type": "array"
+        },
+        "light": {
+          "items": {
+            "$ref": "#/$defs/ModelRef"
+          },
+          "type": "array"
+        },
+        "standard": {
+          "items": {
+            "$ref": "#/$defs/ModelRef"
+          },
+          "type": "array"
+        },
+        "strong": {
+          "items": {
+            "$ref": "#/$defs/ModelRef"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "light",
+        "standard",
+        "strong",
+        "fallback"
+      ],
+      "type": "object"
+    },
     "AutonomyLevel": {
       "enum": [
         "ask_always",
@@ -1086,6 +1526,42 @@
         "unsupervised"
       ],
       "type": "string"
+    },
+    "BackgroundSetting": {
+      "additionalProperties": false,
+      "properties": {
+        "enabled": {
+          "type": "boolean"
+        },
+        "max_parallel_runs": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "per_run_max_tokens": {
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "per_run_max_turns": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "per_run_timeout_ms": {
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "enabled",
+        "max_parallel_runs",
+        "per_run_max_turns",
+        "per_run_max_tokens",
+        "per_run_timeout_ms"
+      ],
+      "type": "object"
     },
     "BlobEncoding": {
       "enum": [
@@ -1151,6 +1627,1065 @@
       ],
       "type": "object"
     },
+    "BreakerSetting": {
+      "additionalProperties": false,
+      "properties": {
+        "cooldown_ms": {
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "failures": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "window_ms": {
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "failures",
+        "window_ms",
+        "cooldown_ms"
+      ],
+      "type": "object"
+    },
+    "BrowserSetting": {
+      "additionalProperties": false,
+      "properties": {
+        "driver_decision": {
+          "$ref": "#/$defs/DecisionBackendRef",
+          "description": "Backend that decides browser steps; the host default when omitted."
+        },
+        "enabled": {
+          "type": "boolean"
+        },
+        "max_steps": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "enabled",
+        "max_steps"
+      ],
+      "type": "object"
+    },
+    "Budget": {
+      "additionalProperties": false,
+      "properties": {
+        "budget_id": {
+          "type": "string"
+        },
+        "limit_usd": {
+          "description": "Decimal string in US dollars.",
+          "type": "string"
+        },
+        "period": {
+          "$ref": "#/$defs/BudgetPeriod"
+        },
+        "provider_id": {
+          "type": "string"
+        },
+        "scope": {
+          "$ref": "#/$defs/BudgetScope"
+        },
+        "scope_id": {
+          "description": "Company tier id for department, project, employee and task scopes.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "budget_id",
+        "scope",
+        "period",
+        "limit_usd"
+      ],
+      "type": "object"
+    },
+    "BudgetPeriod": {
+      "enum": [
+        "day",
+        "month"
+      ],
+      "type": "string"
+    },
+    "BudgetScope": {
+      "oneOf": [
+        {
+          "enum": [
+            "total",
+            "provider",
+            "project",
+            "employee",
+            "task"
+          ],
+          "type": "string"
+        },
+        {
+          "const": "background",
+          "description": "Only calls tagged as background work count.",
+          "type": "string"
+        },
+        {
+          "const": "department",
+          "description": "Company tier scopes; match `scope_id`.",
+          "type": "string"
+        }
+      ]
+    },
+    "BudgetSetting": {
+      "additionalProperties": false,
+      "properties": {
+        "items": {
+          "description": "No budget applies when empty.",
+          "items": {
+            "$ref": "#/$defs/Budget"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "items"
+      ],
+      "type": "object"
+    },
+    "BudgetState": {
+      "enum": [
+        "ok",
+        "warn",
+        "exceeded"
+      ],
+      "type": "string"
+    },
+    "CallRouting": {
+      "additionalProperties": false,
+      "properties": {
+        "cause": {
+          "$ref": "#/$defs/RoutingCause"
+        },
+        "note": {
+          "description": "Why this model was chosen, in Vietnamese.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "cause"
+      ],
+      "type": "object"
+    },
+    "Caller": {
+      "description": "Who made the call.",
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "description": "The main agent of a session.",
+          "properties": {
+            "kind": {
+              "const": "main",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "A worker; `name` is the worker's title.",
+          "properties": {
+            "kind": {
+              "const": "worker",
+              "type": "string"
+            },
+            "name": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "name"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "kind": {
+              "const": "assistant",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Host work such as timers, probes and catalogue refreshes.",
+          "properties": {
+            "kind": {
+              "const": "system",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "CallerKind": {
+      "description": "Who calls the model, for the rules of the automatic model.",
+      "enum": [
+        "main",
+        "worker",
+        "assistant"
+      ],
+      "type": "string"
+    },
+    "Change": {
+      "additionalProperties": false,
+      "properties": {
+        "change_id": {
+          "type": "string"
+        },
+        "created_ms": {
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "files": {
+          "items": {
+            "$ref": "#/$defs/ChangeFile"
+          },
+          "type": "array"
+        },
+        "model_ref": {
+          "$ref": "#/$defs/ModelRef",
+          "description": "Model that made the change, when known."
+        },
+        "review_state": {
+          "$ref": "#/$defs/ReviewState"
+        },
+        "session_id": {
+          "type": "string"
+        },
+        "source": {
+          "$ref": "#/$defs/ChangeSource"
+        },
+        "tool_call_id": {
+          "type": "string"
+        },
+        "turn_id": {
+          "type": "string"
+        },
+        "workspace_id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "change_id",
+        "workspace_id",
+        "source",
+        "review_state",
+        "created_ms",
+        "files"
+      ],
+      "type": "object"
+    },
+    "ChangeDiffGetParams": {
+      "additionalProperties": false,
+      "properties": {
+        "change_id": {
+          "type": "string"
+        },
+        "path": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "change_id",
+        "path"
+      ],
+      "type": "object"
+    },
+    "ChangeDiffGetResult": {
+      "additionalProperties": false,
+      "properties": {
+        "binary": {
+          "description": "`true` for binary files; `diff` is empty then.",
+          "type": "boolean"
+        },
+        "diff": {
+          "$ref": "#/$defs/BlobId",
+          "description": "Unified diff text; read large diffs in parts with `blob.read`."
+        }
+      },
+      "required": [
+        "diff",
+        "binary"
+      ],
+      "type": "object"
+    },
+    "ChangeFile": {
+      "additionalProperties": false,
+      "properties": {
+        "added_lines": {
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "after": {
+          "$ref": "#/$defs/BlobId",
+          "description": "Content after the change, for whole-file views."
+        },
+        "before": {
+          "$ref": "#/$defs/BlobId",
+          "description": "Content before the change, for whole-file views."
+        },
+        "binary": {
+          "description": "`true` for binary files; `hunks` is empty then.",
+          "type": "boolean"
+        },
+        "hunks": {
+          "items": {
+            "$ref": "#/$defs/ChangeHunk"
+          },
+          "type": "array"
+        },
+        "kind": {
+          "$ref": "#/$defs/FileChangeKind"
+        },
+        "old_path": {
+          "description": "Previous path of a renamed file.",
+          "type": "string"
+        },
+        "path": {
+          "type": "string"
+        },
+        "removed_lines": {
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "review_state": {
+          "$ref": "#/$defs/ReviewState"
+        }
+      },
+      "required": [
+        "path",
+        "kind",
+        "review_state",
+        "added_lines",
+        "removed_lines",
+        "hunks",
+        "binary"
+      ],
+      "type": "object"
+    },
+    "ChangeFileListParams": {
+      "additionalProperties": false,
+      "properties": {
+        "session_id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "session_id"
+      ],
+      "type": "object"
+    },
+    "ChangeFileListResult": {
+      "additionalProperties": false,
+      "properties": {
+        "items": {
+          "items": {
+            "$ref": "#/$defs/SessionFileChange"
+          },
+          "type": "array"
+        },
+        "watermark": {
+          "$ref": "#/$defs/Watermark",
+          "description": "Position in topic `session:<id>`."
+        }
+      },
+      "required": [
+        "items",
+        "watermark"
+      ],
+      "type": "object"
+    },
+    "ChangeGetParams": {
+      "additionalProperties": false,
+      "properties": {
+        "change_id": {
+          "type": "string"
+        },
+        "path": {
+          "description": "Returns only this file when set.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "change_id"
+      ],
+      "type": "object"
+    },
+    "ChangeHunk": {
+      "additionalProperties": false,
+      "properties": {
+        "hunk_id": {
+          "type": "string"
+        },
+        "new_lines": {
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "new_start": {
+          "description": "1-based first line in the new file.",
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "old_lines": {
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "old_start": {
+          "description": "1-based first line in the old file.",
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "preview": {
+          "description": "First lines of the diff text.",
+          "type": "string"
+        },
+        "review_state": {
+          "$ref": "#/$defs/ReviewState"
+        }
+      },
+      "required": [
+        "hunk_id",
+        "old_start",
+        "old_lines",
+        "new_start",
+        "new_lines",
+        "preview",
+        "review_state"
+      ],
+      "type": "object"
+    },
+    "ChangeListParams": {
+      "additionalProperties": false,
+      "properties": {
+        "cursor": {
+          "$ref": "#/$defs/Cursor"
+        },
+        "limit": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "review_state": {
+          "$ref": "#/$defs/ReviewState"
+        },
+        "session_id": {
+          "type": "string"
+        },
+        "turn_id": {
+          "type": "string"
+        },
+        "workspace_id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "workspace_id"
+      ],
+      "type": "object"
+    },
+    "ChangeListResult": {
+      "additionalProperties": false,
+      "properties": {
+        "items": {
+          "items": {
+            "$ref": "#/$defs/ChangeSummary"
+          },
+          "type": "array"
+        },
+        "next_cursor": {
+          "$ref": "#/$defs/Cursor"
+        },
+        "watermark": {
+          "$ref": "#/$defs/Watermark",
+          "description": "Position in topic `workspace:<id>`."
+        }
+      },
+      "required": [
+        "items",
+        "watermark"
+      ],
+      "type": "object"
+    },
+    "ChangeNote": {
+      "additionalProperties": false,
+      "properties": {
+        "anchor": {
+          "$ref": "#/$defs/NoteAnchor"
+        },
+        "body": {
+          "type": "string"
+        },
+        "change_id": {
+          "description": "Change set the note was written on, when it is about a diff.",
+          "type": "string"
+        },
+        "created_ms": {
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "note_id": {
+          "type": "string"
+        },
+        "outdated": {
+          "description": "`true` when the anchored lines or text can no longer be found; the note is kept.",
+          "type": "boolean"
+        },
+        "path": {
+          "type": "string"
+        },
+        "resolved": {
+          "type": "boolean"
+        },
+        "revision": {
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "updated_ms": {
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "workspace_id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "note_id",
+        "workspace_id",
+        "path",
+        "anchor",
+        "body",
+        "resolved",
+        "outdated",
+        "revision",
+        "created_ms",
+        "updated_ms"
+      ],
+      "type": "object"
+    },
+    "ChangeNoteAddParams": {
+      "additionalProperties": false,
+      "properties": {
+        "anchor": {
+          "$ref": "#/$defs/NoteAnchor"
+        },
+        "body": {
+          "type": "string"
+        },
+        "change_id": {
+          "description": "Change set the note belongs to; omitted for notes on the file as it is now.",
+          "type": "string"
+        },
+        "path": {
+          "type": "string"
+        },
+        "workspace_id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "workspace_id",
+        "path",
+        "anchor",
+        "body"
+      ],
+      "type": "object"
+    },
+    "ChangeNoteDeleteParams": {
+      "additionalProperties": false,
+      "properties": {
+        "expected_revision": {
+          "description": "Current revision; omitted to delete without checking.",
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "note_id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "note_id"
+      ],
+      "type": "object"
+    },
+    "ChangeNoteListParams": {
+      "additionalProperties": false,
+      "properties": {
+        "change_id": {
+          "description": "Only notes of this change set.",
+          "type": "string"
+        },
+        "path": {
+          "description": "Only notes on this file.",
+          "type": "string"
+        },
+        "workspace_id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "workspace_id"
+      ],
+      "type": "object"
+    },
+    "ChangeNoteListResult": {
+      "additionalProperties": false,
+      "properties": {
+        "items": {
+          "items": {
+            "$ref": "#/$defs/ChangeNote"
+          },
+          "type": "array"
+        },
+        "watermark": {
+          "$ref": "#/$defs/Watermark",
+          "description": "Position in topic `workspace:<id>`."
+        }
+      },
+      "required": [
+        "items",
+        "watermark"
+      ],
+      "type": "object"
+    },
+    "ChangeNoteResolveParams": {
+      "additionalProperties": false,
+      "properties": {
+        "expected_revision": {
+          "description": "Current revision; omitted to save without checking.",
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "note_id": {
+          "type": "string"
+        },
+        "resolved": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "note_id",
+        "resolved"
+      ],
+      "type": "object"
+    },
+    "ChangeNoteUpdateParams": {
+      "additionalProperties": false,
+      "properties": {
+        "anchor": {
+          "$ref": "#/$defs/NoteAnchor"
+        },
+        "body": {
+          "type": "string"
+        },
+        "expected_revision": {
+          "description": "Current revision; omitted to save without checking.",
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "note_id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "note_id"
+      ],
+      "type": "object"
+    },
+    "ChangeReviewParams": {
+      "additionalProperties": false,
+      "properties": {
+        "action": {
+          "$ref": "#/$defs/ReviewAction"
+        },
+        "change_id": {
+          "description": "Change set to review; omit to review every change set of `turn_id`.",
+          "type": "string"
+        },
+        "target": {
+          "$ref": "#/$defs/ReviewTarget"
+        },
+        "turn_id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "action",
+        "target"
+      ],
+      "type": "object"
+    },
+    "ChangeReviewResult": {
+      "additionalProperties": false,
+      "properties": {
+        "changes": {
+          "description": "Change sets after the review.",
+          "items": {
+            "$ref": "#/$defs/Change"
+          },
+          "type": "array"
+        },
+        "conflicts": {
+          "items": {
+            "$ref": "#/$defs/ReviewConflict"
+          },
+          "type": "array"
+        },
+        "reverted": {
+          "description": "Paths whose changes were reverted on disk.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "reverted",
+        "conflicts",
+        "changes"
+      ],
+      "type": "object"
+    },
+    "ChangeSource": {
+      "enum": [
+        "agent",
+        "subagent",
+        "external_agent",
+        "user",
+        "revert"
+      ],
+      "type": "string"
+    },
+    "ChangeSummary": {
+      "additionalProperties": false,
+      "properties": {
+        "added_lines": {
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "change_id": {
+          "type": "string"
+        },
+        "created_ms": {
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "files": {
+          "items": {
+            "$ref": "#/$defs/FileChange"
+          },
+          "type": "array"
+        },
+        "removed_lines": {
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "review_state": {
+          "$ref": "#/$defs/ReviewState"
+        },
+        "session_id": {
+          "type": "string"
+        },
+        "source": {
+          "$ref": "#/$defs/ChangeSource"
+        },
+        "tool_call_id": {
+          "type": "string"
+        },
+        "turn_id": {
+          "type": "string"
+        },
+        "workspace_id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "change_id",
+        "workspace_id",
+        "source",
+        "review_state",
+        "files",
+        "added_lines",
+        "removed_lines",
+        "created_ms"
+      ],
+      "type": "object"
+    },
+    "Checkpoint": {
+      "additionalProperties": false,
+      "properties": {
+        "checkpoint_id": {
+          "type": "string"
+        },
+        "created_ms": {
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "files_changed": {
+          "description": "Files the checkpoint holds.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "ignored_skipped": {
+          "description": "Files skipped because they are ignored.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "kind": {
+          "$ref": "#/$defs/CheckpointKind"
+        },
+        "session_id": {
+          "type": "string"
+        },
+        "turn_id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "checkpoint_id",
+        "session_id",
+        "turn_id",
+        "kind",
+        "created_ms",
+        "files_changed",
+        "ignored_skipped"
+      ],
+      "type": "object"
+    },
+    "CheckpointBaseline": {
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "description": "Another checkpoint of the same workspace.",
+          "properties": {
+            "checkpoint_id": {
+              "type": "string"
+            },
+            "kind": {
+              "const": "checkpoint",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "checkpoint_id"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Files as they are on disk now.",
+          "properties": {
+            "kind": {
+              "const": "working_tree",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "CheckpointDiffParams": {
+      "additionalProperties": false,
+      "properties": {
+        "against": {
+          "$ref": "#/$defs/CheckpointBaseline",
+          "description": "Base to compare against; omitted compares a turn-end checkpoint with the start of its turn, and any other checkpoint with the working tree."
+        },
+        "checkpoint_id": {
+          "type": "string"
+        },
+        "workspace_id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "workspace_id",
+        "checkpoint_id"
+      ],
+      "type": "object"
+    },
+    "CheckpointDiffResult": {
+      "additionalProperties": false,
+      "properties": {
+        "files": {
+          "items": {
+            "$ref": "#/$defs/FileChange"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "files"
+      ],
+      "type": "object"
+    },
+    "CheckpointKind": {
+      "enum": [
+        "turn_start",
+        "turn_end",
+        "rescue"
+      ],
+      "type": "string"
+    },
+    "CheckpointListParams": {
+      "additionalProperties": false,
+      "properties": {
+        "workspace_id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "workspace_id"
+      ],
+      "type": "object"
+    },
+    "CheckpointListResult": {
+      "additionalProperties": false,
+      "properties": {
+        "items": {
+          "items": {
+            "$ref": "#/$defs/Checkpoint"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "items"
+      ],
+      "type": "object"
+    },
+    "CheckpointRestoreParams": {
+      "additionalProperties": false,
+      "properties": {
+        "checkpoint_id": {
+          "type": "string"
+        },
+        "files": {
+          "description": "Files to restore; only with scope `files`, all files when omitted.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "scope": {
+          "$ref": "#/$defs/RewindScope"
+        },
+        "session_id": {
+          "description": "Session whose conversation is rewound; required for `conversation` and `both`.",
+          "type": "string"
+        },
+        "workspace_id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "workspace_id",
+        "checkpoint_id",
+        "scope"
+      ],
+      "type": "object"
+    },
+    "CheckpointRestoreResult": {
+      "additionalProperties": false,
+      "properties": {
+        "cutoff_seq": {
+          "description": "Conversation position kept after the rewind; omitted for file-only restores.",
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "rescue_checkpoint_id": {
+          "description": "Checkpoint that holds what the restore replaced; restore it to undo.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "rescue_checkpoint_id"
+      ],
+      "type": "object"
+    },
+    "CheckpointSetting": {
+      "additionalProperties": false,
+      "properties": {
+        "enabled": {
+          "type": "boolean"
+        },
+        "keep_rescues": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "keep_turns": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "max_untracked_bytes": {
+          "description": "Largest untracked file captured, in bytes.",
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "enabled",
+        "keep_turns",
+        "keep_rescues",
+        "max_untracked_bytes"
+      ],
+      "type": "object"
+    },
+    "CiRunId": {
+      "description": "GitHub Actions run id.",
+      "type": "string"
+    },
     "Citation": {
       "additionalProperties": false,
       "properties": {
@@ -1189,6 +2724,45 @@
       "required": [
         "name",
         "version"
+      ],
+      "type": "object"
+    },
+    "CodeGraphSetting": {
+      "additionalProperties": false,
+      "properties": {
+        "agent_tool": {
+          "description": "Give the agent the code graph tool.",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "agent_tool"
+      ],
+      "type": "object"
+    },
+    "CodexLimitWindow": {
+      "additionalProperties": false,
+      "properties": {
+        "resets_at_ms": {
+          "description": "Epoch milliseconds when the window resets.",
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "used_percent": {
+          "description": "Part of the window already used, 0 to 100.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "window_minutes": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "used_percent"
       ],
       "type": "object"
     },
@@ -1844,9 +3418,200 @@
         }
       ]
     },
+    "ContextProfile": {
+      "oneOf": [
+        {
+          "enum": [
+            "interactive",
+            "autonomous"
+          ],
+          "type": "string"
+        },
+        {
+          "const": "auto",
+          "description": "Follow the session mode: autonomous mode gets the autonomous profile.",
+          "type": "string"
+        }
+      ]
+    },
+    "ContextSetting": {
+      "additionalProperties": false,
+      "description": "Omitted thresholds keep the defaults of the resolved profile.",
+      "properties": {
+        "compact": {
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "hard": {
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "keep_recent_results": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "mask_tranche_bytes": {
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "prepare": {
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "profile": {
+          "$ref": "#/$defs/ContextProfile"
+        },
+        "repo_map_tokens": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "system_budget_bytes": {
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "tail_verbatim_tokens": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "profile"
+      ],
+      "type": "object"
+    },
+    "CredentialDeleteParams": {
+      "additionalProperties": false,
+      "properties": {
+        "provider_id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "provider_id"
+      ],
+      "type": "object"
+    },
+    "CredentialPromptError": {
+      "oneOf": [
+        {
+          "const": "doubled_paste",
+          "description": "The same value was pasted twice; nothing was stored.",
+          "type": "string"
+        },
+        {
+          "const": "bad_format",
+          "description": "The value is not a key for this provider; nothing was stored.",
+          "type": "string"
+        }
+      ]
+    },
+    "CredentialPromptParams": {
+      "additionalProperties": false,
+      "properties": {
+        "parent_hwnd": {
+          "description": "Native window handle that owns the dialog; the dialog is not modal without it.",
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "provider_id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "provider_id"
+      ],
+      "type": "object"
+    },
+    "CredentialPromptResult": {
+      "additionalProperties": false,
+      "properties": {
+        "error_code": {
+          "$ref": "#/$defs/CredentialPromptError",
+          "description": "Why the entered value was rejected and removed; omitted when stored or cancelled."
+        },
+        "stored": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "stored"
+      ],
+      "type": "object"
+    },
+    "CredentialStatus": {
+      "additionalProperties": false,
+      "properties": {
+        "has_key": {
+          "description": "`true` when a key is stored, or the provider needs none.",
+          "type": "boolean"
+        },
+        "provider_id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "provider_id",
+        "has_key"
+      ],
+      "type": "object"
+    },
+    "CredentialStatusResult": {
+      "additionalProperties": false,
+      "properties": {
+        "items": {
+          "items": {
+            "$ref": "#/$defs/CredentialStatus"
+          },
+          "type": "array"
+        },
+        "watermark": {
+          "$ref": "#/$defs/Watermark",
+          "description": "Position in topic `model`."
+        }
+      },
+      "required": [
+        "items",
+        "watermark"
+      ],
+      "type": "object"
+    },
     "Cursor": {
       "description": "Opaque position in a list.",
       "type": "string"
+    },
+    "DecisionBackend": {
+      "enum": [
+        "ollama",
+        "openrouter",
+        "gemini"
+      ],
+      "type": "string"
+    },
+    "DecisionBackendRef": {
+      "additionalProperties": false,
+      "description": "Backend model that can classify or decide; only these backends answer decision requests.",
+      "properties": {
+        "backend": {
+          "$ref": "#/$defs/DecisionBackend"
+        },
+        "model": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "backend",
+        "model"
+      ],
+      "type": "object"
     },
     "Department": {
       "additionalProperties": false,
@@ -2623,6 +4388,41 @@
       ],
       "type": "string"
     },
+    "ExternalAgentConfig": {
+      "additionalProperties": false,
+      "properties": {
+        "agent": {
+          "description": "External agent name, such as `codex` or `claude_code`.",
+          "type": "string"
+        },
+        "enabled": {
+          "type": "boolean"
+        },
+        "model_ref": {
+          "$ref": "#/$defs/ModelRef"
+        }
+      },
+      "required": [
+        "agent",
+        "enabled"
+      ],
+      "type": "object"
+    },
+    "ExternalAgentsSetting": {
+      "additionalProperties": false,
+      "properties": {
+        "items": {
+          "items": {
+            "$ref": "#/$defs/ExternalAgentConfig"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "items"
+      ],
+      "type": "object"
+    },
     "FileChange": {
       "additionalProperties": false,
       "properties": {
@@ -2664,6 +4464,285 @@
       ],
       "type": "string"
     },
+    "FileEncoding": {
+      "oneOf": [
+        {
+          "enum": [
+            "utf8",
+            "utf8_bom",
+            "utf16_le",
+            "utf16_be",
+            "windows1252"
+          ],
+          "type": "string"
+        },
+        {
+          "const": "binary",
+          "description": "Not a text file; `content` is empty.",
+          "type": "string"
+        }
+      ]
+    },
+    "FileKind": {
+      "enum": [
+        "file",
+        "directory"
+      ],
+      "type": "string"
+    },
+    "FileListEntry": {
+      "additionalProperties": false,
+      "properties": {
+        "is_ignored": {
+          "description": "`true` when hidden or matched by `.gitignore`; still listed, shown dimmed.",
+          "type": "boolean"
+        },
+        "is_secret": {
+          "description": "`true` when the file may hold a secret; its content is not read.",
+          "type": "boolean"
+        },
+        "kind": {
+          "$ref": "#/$defs/FileKind"
+        },
+        "path": {
+          "description": "Path relative to the workspace root.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "path",
+        "kind",
+        "is_secret",
+        "is_ignored"
+      ],
+      "type": "object"
+    },
+    "FileListParams": {
+      "additionalProperties": false,
+      "properties": {
+        "cursor": {
+          "$ref": "#/$defs/Cursor"
+        },
+        "depth": {
+          "description": "Levels to list below `path`, capped at 3.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "limit": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "path": {
+          "description": "Folder relative to the workspace root; the root when empty.",
+          "type": "string"
+        },
+        "workspace_id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "workspace_id",
+        "path",
+        "depth"
+      ],
+      "type": "object"
+    },
+    "FileListResult": {
+      "additionalProperties": false,
+      "properties": {
+        "items": {
+          "items": {
+            "$ref": "#/$defs/FileListEntry"
+          },
+          "type": "array"
+        },
+        "next_cursor": {
+          "$ref": "#/$defs/Cursor"
+        },
+        "watermark": {
+          "$ref": "#/$defs/Watermark",
+          "description": "Position in topic `workspace:<id>`."
+        }
+      },
+      "required": [
+        "items",
+        "watermark"
+      ],
+      "type": "object"
+    },
+    "FilePreviewOpenParams": {
+      "additionalProperties": false,
+      "properties": {
+        "path": {
+          "type": "string"
+        },
+        "workspace_id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "workspace_id",
+        "path"
+      ],
+      "type": "object"
+    },
+    "FilePreviewOpenResult": {
+      "additionalProperties": false,
+      "properties": {
+        "expires_ms": {
+          "description": "Epoch milliseconds when the address stops working.",
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "url": {
+          "description": "Loopback address for the iframe; it stops working after `expires_ms`.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "url",
+        "expires_ms"
+      ],
+      "type": "object"
+    },
+    "FileReadParams": {
+      "additionalProperties": false,
+      "properties": {
+        "path": {
+          "type": "string"
+        },
+        "range": {
+          "$ref": "#/$defs/LineRange",
+          "description": "Lines to read, 1-based with both ends included; the first 2000 lines when omitted."
+        },
+        "workspace_id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "workspace_id",
+        "path"
+      ],
+      "type": "object"
+    },
+    "FileReadResult": {
+      "additionalProperties": false,
+      "properties": {
+        "content": {
+          "type": "string"
+        },
+        "encoding": {
+          "$ref": "#/$defs/FileEncoding"
+        },
+        "eol": {
+          "$ref": "#/$defs/LineEnding"
+        },
+        "has_bom": {
+          "type": "boolean"
+        },
+        "total_lines": {
+          "description": "Lines in the whole file, not only the returned part.",
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "truncated": {
+          "description": "`true` when the file has lines outside `content`.",
+          "type": "boolean"
+        },
+        "version": {
+          "$ref": "#/$defs/FileVersion",
+          "description": "Version to pass as `expected_version` when saving."
+        }
+      },
+      "required": [
+        "content",
+        "version",
+        "encoding",
+        "eol",
+        "has_bom",
+        "total_lines",
+        "truncated"
+      ],
+      "type": "object"
+    },
+    "FileSearchMatch": {
+      "additionalProperties": false,
+      "properties": {
+        "line": {
+          "description": "1-based line of the match.",
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "path": {
+          "type": "string"
+        },
+        "preview": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "path",
+        "line",
+        "preview"
+      ],
+      "type": "object"
+    },
+    "FileSearchParams": {
+      "additionalProperties": false,
+      "properties": {
+        "glob": {
+          "description": "Glob over workspace paths, such as `src/**/*.rs`.",
+          "type": "string"
+        },
+        "max_results": {
+          "description": "Most matches to return, 1 to 5000.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "query": {
+          "type": "string"
+        },
+        "regex": {
+          "description": "Treat `query` as a regular expression; literal text when omitted or `false`.",
+          "type": "boolean"
+        },
+        "workspace_id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "workspace_id",
+        "query",
+        "max_results"
+      ],
+      "type": "object"
+    },
+    "FileSearchResult": {
+      "additionalProperties": false,
+      "properties": {
+        "items": {
+          "items": {
+            "$ref": "#/$defs/FileSearchMatch"
+          },
+          "type": "array"
+        },
+        "truncated": {
+          "description": "`true` when the file has more matches than returned.",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "items",
+        "truncated"
+      ],
+      "type": "object"
+    },
     "FileVersion": {
       "additionalProperties": false,
       "description": "Identifies one version of a file on disk.",
@@ -2686,6 +4765,834 @@
         "sha256",
         "size",
         "mtime_ms"
+      ],
+      "type": "object"
+    },
+    "FileWriteParams": {
+      "additionalProperties": false,
+      "properties": {
+        "content": {
+          "type": "string"
+        },
+        "expected_version": {
+          "$ref": "#/$defs/FileVersion",
+          "description": "Version the edit is based on; the save fails with `conflict` when the file changed since."
+        },
+        "path": {
+          "type": "string"
+        },
+        "workspace_id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "workspace_id",
+        "path",
+        "expected_version",
+        "content"
+      ],
+      "type": "object"
+    },
+    "FileWriteResult": {
+      "additionalProperties": false,
+      "properties": {
+        "change_id": {
+          "description": "Change set recorded for the write.",
+          "type": "string"
+        },
+        "version": {
+          "$ref": "#/$defs/FileVersion",
+          "description": "Version of the file after the write."
+        }
+      },
+      "required": [
+        "change_id",
+        "version"
+      ],
+      "type": "object"
+    },
+    "GatewayPolicySetting": {
+      "additionalProperties": false,
+      "description": "Omitted fields keep the gateway defaults.",
+      "properties": {
+        "adaptive_pacing": {
+          "type": "boolean"
+        },
+        "all_blocked_wait_ms": {
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "auth_quarantine_cooldown_ms": {
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "max_derived_candidates": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "max_inflight_per_provider": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "pacing_interval_ms": {
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "quality_guard": {
+          "type": "boolean"
+        },
+        "quota_quarantine_cooldown_ms": {
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "type": "object"
+    },
+    "GitAiSessionResult": {
+      "additionalProperties": false,
+      "properties": {
+        "model_ref": {
+          "$ref": "#/$defs/ModelRef"
+        },
+        "prompt": {
+          "type": "string"
+        },
+        "session_id": {
+          "type": "string"
+        },
+        "turn_id": {
+          "type": "string"
+        },
+        "warnings": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "session_id",
+        "turn_id",
+        "prompt",
+        "model_ref",
+        "warnings"
+      ],
+      "type": "object"
+    },
+    "GitAiSetting": {
+      "additionalProperties": false,
+      "properties": {
+        "commit_message_template": {
+          "description": "Prompt template with placeholders `{basePrompt}`, `{branch}`, `{stagedFiles}`, `{stagedPatch}` and `{linkedIssue}`.",
+          "type": "string"
+        },
+        "enabled": {
+          "type": "boolean"
+        },
+        "model_ref": {
+          "$ref": "#/$defs/ModelRef",
+          "description": "Model for commit and pull request drafts; a free or local model is picked when omitted."
+        },
+        "pull_request_template": {
+          "description": "Prompt template with placeholders such as `{baseBranch}`, `{currentTitle}`, `{currentBody}`, `{commitSummary}`, `{changedFiles}` and `{patch}`.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "enabled",
+        "commit_message_template",
+        "pull_request_template"
+      ],
+      "type": "object"
+    },
+    "GitCiConclusion": {
+      "enum": [
+        "success",
+        "failure",
+        "cancelled",
+        "skipped",
+        "timed_out",
+        "action_required",
+        "neutral",
+        "stale",
+        "other"
+      ],
+      "type": "string"
+    },
+    "GitCiFixParams": {
+      "additionalProperties": false,
+      "properties": {
+        "model_ref": {
+          "$ref": "#/$defs/ModelRef"
+        },
+        "run_id": {
+          "$ref": "#/$defs/CiRunId"
+        },
+        "title": {
+          "description": "Task title; a Vietnamese default when omitted.",
+          "type": "string"
+        },
+        "workspace_id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "workspace_id",
+        "run_id"
+      ],
+      "type": "object"
+    },
+    "GitCiFixResult": {
+      "additionalProperties": false,
+      "properties": {
+        "run_id": {
+          "description": "Orchestration run that tracks the fix; read it with `orchestration.run.get`.",
+          "type": "string"
+        },
+        "session_id": {
+          "type": "string"
+        },
+        "task_id": {
+          "type": "string"
+        },
+        "worker_id": {
+          "description": "Worker that carries out the fix.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "session_id",
+        "run_id",
+        "task_id",
+        "worker_id"
+      ],
+      "type": "object"
+    },
+    "GitCiListParams": {
+      "additionalProperties": false,
+      "properties": {
+        "limit": {
+          "description": "How many recent runs to fetch; 10 when omitted.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "workspace_id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "workspace_id"
+      ],
+      "type": "object"
+    },
+    "GitCiListResult": {
+      "additionalProperties": false,
+      "properties": {
+        "available": {
+          "description": "`false` when `gh` is missing or not signed in; `items` is empty then.",
+          "type": "boolean"
+        },
+        "error": {
+          "description": "Why the list could not be fetched, in Vietnamese.",
+          "type": "string"
+        },
+        "items": {
+          "items": {
+            "$ref": "#/$defs/GitCiRun"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "available",
+        "items"
+      ],
+      "type": "object"
+    },
+    "GitCiLogParams": {
+      "additionalProperties": false,
+      "properties": {
+        "run_id": {
+          "$ref": "#/$defs/CiRunId"
+        },
+        "workspace_id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "workspace_id",
+        "run_id"
+      ],
+      "type": "object"
+    },
+    "GitCiLogResult": {
+      "additionalProperties": false,
+      "properties": {
+        "ok": {
+          "type": "boolean"
+        },
+        "output": {
+          "$ref": "#/$defs/BlobId",
+          "description": "Log of the failed steps."
+        },
+        "output_truncated": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "ok",
+        "output",
+        "output_truncated"
+      ],
+      "type": "object"
+    },
+    "GitCiRun": {
+      "additionalProperties": false,
+      "properties": {
+        "conclusion": {
+          "$ref": "#/$defs/GitCiConclusion"
+        },
+        "created_ms": {
+          "description": "Epoch milliseconds when the run was created.",
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "display_title": {
+          "type": "string"
+        },
+        "head_branch": {
+          "type": "string"
+        },
+        "run_id": {
+          "$ref": "#/$defs/CiRunId"
+        },
+        "status": {
+          "$ref": "#/$defs/GitCiStatus"
+        },
+        "url": {
+          "type": "string"
+        },
+        "workflow_name": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "run_id"
+      ],
+      "type": "object"
+    },
+    "GitCiStatus": {
+      "enum": [
+        "queued",
+        "in_progress",
+        "completed",
+        "other"
+      ],
+      "type": "string"
+    },
+    "GitCommitCreateParams": {
+      "additionalProperties": false,
+      "properties": {
+        "message": {
+          "type": "string"
+        },
+        "workspace_id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "workspace_id",
+        "message"
+      ],
+      "type": "object"
+    },
+    "GitCommitDraftParams": {
+      "additionalProperties": false,
+      "properties": {
+        "model_ref": {
+          "$ref": "#/$defs/ModelRef",
+          "description": "Model for the draft; the Git AI model from settings when omitted."
+        },
+        "template": {
+          "description": "Extra instructions for the draft.",
+          "type": "string"
+        },
+        "workspace_id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "workspace_id"
+      ],
+      "type": "object"
+    },
+    "GitCommitDraftResult": {
+      "additionalProperties": false,
+      "properties": {
+        "message": {
+          "type": "string"
+        },
+        "model_ref": {
+          "$ref": "#/$defs/ModelRef"
+        },
+        "prompt": {
+          "description": "Prompt sent to the model.",
+          "type": "string"
+        },
+        "warnings": {
+          "description": "Things the model was not shown, in Vietnamese.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "message",
+        "prompt",
+        "model_ref",
+        "warnings"
+      ],
+      "type": "object"
+    },
+    "GitCommitFailure": {
+      "additionalProperties": false,
+      "properties": {
+        "created_ms": {
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "message": {
+          "description": "Message of the commit that failed.",
+          "type": "string"
+        },
+        "staged_files": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "message",
+        "staged_files",
+        "created_ms"
+      ],
+      "type": "object"
+    },
+    "GitCommitResult": {
+      "additionalProperties": false,
+      "properties": {
+        "commit_sha": {
+          "description": "New commit; omitted when the commit failed.",
+          "type": "string"
+        },
+        "failure_saved": {
+          "description": "`true` when the failure was kept for `git.fix.commit`.",
+          "type": "boolean"
+        },
+        "hook_failed": {
+          "description": "`true` when hooks rejected the commit.",
+          "type": "boolean"
+        },
+        "ok": {
+          "type": "boolean"
+        },
+        "output": {
+          "$ref": "#/$defs/BlobId",
+          "description": "Git and hook output."
+        },
+        "output_truncated": {
+          "description": "`true` when the host cut the output at its capture limit.",
+          "type": "boolean"
+        },
+        "staged_files": {
+          "description": "Files staged when the commit ran.",
+          "items": {
+            "$ref": "#/$defs/GitFileEntry"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "ok",
+        "output",
+        "output_truncated",
+        "hook_failed",
+        "staged_files",
+        "failure_saved"
+      ],
+      "type": "object"
+    },
+    "GitConflictEntry": {
+      "additionalProperties": false,
+      "properties": {
+        "kind": {
+          "$ref": "#/$defs/GitConflictKind"
+        },
+        "path": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "path",
+        "kind"
+      ],
+      "type": "object"
+    },
+    "GitConflictKind": {
+      "enum": [
+        "both_modified",
+        "both_added",
+        "deleted_by_us",
+        "deleted_by_them",
+        "added_by_us",
+        "added_by_them",
+        "both_deleted",
+        "other"
+      ],
+      "type": "string"
+    },
+    "GitContinueParams": {
+      "additionalProperties": false,
+      "properties": {
+        "workspace_id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "workspace_id"
+      ],
+      "type": "object"
+    },
+    "GitContinueResult": {
+      "additionalProperties": false,
+      "properties": {
+        "completed": {
+          "description": "`true` when no operation is paused any more.",
+          "type": "boolean"
+        },
+        "conflicts": {
+          "items": {
+            "$ref": "#/$defs/GitConflictEntry"
+          },
+          "type": "array"
+        },
+        "ok": {
+          "type": "boolean"
+        },
+        "operation": {
+          "$ref": "#/$defs/GitOperationKind",
+          "description": "Operation still paused after this step; omitted when none."
+        },
+        "output": {
+          "$ref": "#/$defs/BlobId"
+        },
+        "output_truncated": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "ok",
+        "completed",
+        "conflicts",
+        "output",
+        "output_truncated"
+      ],
+      "type": "object"
+    },
+    "GitFileEntry": {
+      "additionalProperties": false,
+      "properties": {
+        "old_path": {
+          "description": "Previous path of a renamed or copied file.",
+          "type": "string"
+        },
+        "path": {
+          "type": "string"
+        },
+        "status": {
+          "$ref": "#/$defs/GitFileStatus"
+        }
+      },
+      "required": [
+        "path",
+        "status"
+      ],
+      "type": "object"
+    },
+    "GitFileStatus": {
+      "oneOf": [
+        {
+          "enum": [
+            "modified",
+            "added",
+            "deleted",
+            "renamed",
+            "copied",
+            "unmerged"
+          ],
+          "type": "string"
+        },
+        {
+          "const": "type_changed",
+          "description": "File type changed, such as a symlink becoming a file.",
+          "type": "string"
+        }
+      ]
+    },
+    "GitFixParams": {
+      "additionalProperties": false,
+      "properties": {
+        "model_ref": {
+          "$ref": "#/$defs/ModelRef",
+          "description": "Model for the session; the Git AI model from settings when omitted."
+        },
+        "workspace_id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "workspace_id"
+      ],
+      "type": "object"
+    },
+    "GitOperationKind": {
+      "enum": [
+        "merge",
+        "rebase",
+        "cherry_pick",
+        "revert",
+        "am"
+      ],
+      "type": "string"
+    },
+    "GitPrDraftParams": {
+      "additionalProperties": false,
+      "properties": {
+        "base": {
+          "description": "Branch the pull request merges into.",
+          "type": "string"
+        },
+        "current_body": {
+          "type": "string"
+        },
+        "current_title": {
+          "type": "string"
+        },
+        "model_ref": {
+          "$ref": "#/$defs/ModelRef",
+          "description": "Model for the draft; the Git AI model from settings when omitted."
+        },
+        "template": {
+          "description": "Extra instructions for the draft.",
+          "type": "string"
+        },
+        "workspace_id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "workspace_id",
+        "base"
+      ],
+      "type": "object"
+    },
+    "GitPrDraftResult": {
+      "additionalProperties": false,
+      "properties": {
+        "body": {
+          "type": "string"
+        },
+        "model_ref": {
+          "$ref": "#/$defs/ModelRef"
+        },
+        "prompt": {
+          "type": "string"
+        },
+        "title": {
+          "type": "string"
+        },
+        "warnings": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "title",
+        "body",
+        "prompt",
+        "model_ref",
+        "warnings"
+      ],
+      "type": "object"
+    },
+    "GitPushMode": {
+      "enum": [
+        "normal",
+        "force_with_lease"
+      ],
+      "type": "string"
+    },
+    "GitPushParams": {
+      "additionalProperties": false,
+      "properties": {
+        "confirm": {
+          "description": "Must be `true` for `force_with_lease`: the user agreed to rewrite remote history.",
+          "type": "boolean"
+        },
+        "mode": {
+          "$ref": "#/$defs/GitPushMode",
+          "description": "Push mode; normal when omitted."
+        },
+        "workspace_id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "workspace_id"
+      ],
+      "type": "object"
+    },
+    "GitPushResult": {
+      "additionalProperties": false,
+      "properties": {
+        "mode": {
+          "$ref": "#/$defs/GitPushMode"
+        },
+        "ok": {
+          "type": "boolean"
+        },
+        "output": {
+          "$ref": "#/$defs/BlobId"
+        },
+        "output_truncated": {
+          "type": "boolean"
+        },
+        "rejected": {
+          "description": "`true` when the remote refused the push, such as a non-fast-forward branch.",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "ok",
+        "rejected",
+        "mode",
+        "output",
+        "output_truncated"
+      ],
+      "type": "object"
+    },
+    "GitStatusParams": {
+      "additionalProperties": false,
+      "properties": {
+        "workspace_id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "workspace_id"
+      ],
+      "type": "object"
+    },
+    "GitStatusResult": {
+      "additionalProperties": false,
+      "properties": {
+        "ahead": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "behind": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "branch": {
+          "type": "string"
+        },
+        "commit_failure": {
+          "$ref": "#/$defs/GitCommitFailure",
+          "description": "Last failed commit kept for `git.fix.commit`."
+        },
+        "conflicts": {
+          "items": {
+            "$ref": "#/$defs/GitConflictEntry"
+          },
+          "type": "array"
+        },
+        "detached": {
+          "description": "`true` when HEAD is not on a branch.",
+          "type": "boolean"
+        },
+        "head_sha": {
+          "type": "string"
+        },
+        "is_repo": {
+          "description": "`false` when the workspace folder is not a Git repository.",
+          "type": "boolean"
+        },
+        "operation": {
+          "$ref": "#/$defs/GitOperationKind",
+          "description": "Paused operation, such as a merge stopped at conflicts."
+        },
+        "root": {
+          "description": "Top folder of the repository.",
+          "type": "string"
+        },
+        "staged": {
+          "items": {
+            "$ref": "#/$defs/GitFileEntry"
+          },
+          "type": "array"
+        },
+        "unstaged": {
+          "items": {
+            "$ref": "#/$defs/GitFileEntry"
+          },
+          "type": "array"
+        },
+        "untracked": {
+          "description": "Paths of untracked files.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "upstream": {
+          "description": "Upstream branch, such as `origin/main`.",
+          "type": "string"
+        },
+        "watermark": {
+          "$ref": "#/$defs/Watermark",
+          "description": "Position in topic `workspace:<id>`."
+        },
+        "workspace_id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "workspace_id",
+        "is_repo",
+        "root",
+        "detached",
+        "ahead",
+        "behind",
+        "staged",
+        "unstaged",
+        "untracked",
+        "conflicts",
+        "watermark"
       ],
       "type": "object"
     },
@@ -2749,6 +5656,30 @@
       ],
       "type": "string"
     },
+    "GpuInfo": {
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "vram_total_mib": {
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "vram_used_mib": {
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "name",
+        "vram_total_mib",
+        "vram_used_mib"
+      ],
+      "type": "object"
+    },
     "HandshakeParams": {
       "additionalProperties": false,
       "properties": {
@@ -2811,6 +5742,38 @@
         "services"
       ],
       "type": "object"
+    },
+    "Health": {
+      "additionalProperties": false,
+      "description": "Health of a model or a provider.",
+      "properties": {
+        "reason": {
+          "description": "Why it is not healthy, in Vietnamese.",
+          "type": "string"
+        },
+        "retry_at_ms": {
+          "description": "Epoch milliseconds when an open breaker or quarantine ends.",
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "state": {
+          "$ref": "#/$defs/HealthState"
+        }
+      },
+      "required": [
+        "state"
+      ],
+      "type": "object"
+    },
+    "HealthState": {
+      "enum": [
+        "healthy",
+        "degraded",
+        "open",
+        "unknown"
+      ],
+      "type": "string"
     },
     "HostMachine": {
       "additionalProperties": false,
@@ -2917,6 +5880,38 @@
           "type": "object"
         }
       ]
+    },
+    "InsightSetting": {
+      "additionalProperties": false,
+      "properties": {
+        "enabled": {
+          "type": "boolean"
+        },
+        "max_items": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "model_ref": {
+          "$ref": "#/$defs/ModelRef"
+        },
+        "schedule": {
+          "description": "Cron expression.",
+          "type": "string"
+        },
+        "timezone": {
+          "type": "string"
+        },
+        "workspace_id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "enabled",
+        "schedule",
+        "max_items"
+      ],
+      "type": "object"
     },
     "Item": {
       "additionalProperties": false,
@@ -3046,6 +6041,7 @@
               "$ref": "#/$defs/ToolStatus"
             },
             "title": {
+              "description": "What the tool acts on, without a verb: `src/auth/session.ts`,\n`bun test`, `refresh`. A screen adds the verb that fits `kind`.",
               "type": "string"
             },
             "tool": {
@@ -3408,6 +6404,14 @@
       ],
       "type": "string"
     },
+    "LineEnding": {
+      "enum": [
+        "lf",
+        "crlf",
+        "mixed"
+      ],
+      "type": "string"
+    },
     "LineRange": {
       "additionalProperties": false,
       "description": "Lines are counted from 1 and both ends are included.",
@@ -3426,6 +6430,148 @@
       "required": [
         "start_line",
         "end_line"
+      ],
+      "type": "object"
+    },
+    "LocalModelLoaded": {
+      "additionalProperties": false,
+      "properties": {
+        "model": {
+          "type": "string"
+        },
+        "size_vram_mib": {
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "until_ms": {
+          "description": "Epoch milliseconds when the model leaves memory.",
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "model",
+        "size_vram_mib"
+      ],
+      "type": "object"
+    },
+    "LocalModelStatus": {
+      "additionalProperties": false,
+      "properties": {
+        "gpu": {
+          "$ref": "#/$defs/GpuInfo"
+        },
+        "loaded": {
+          "items": {
+            "$ref": "#/$defs/LocalModelLoaded"
+          },
+          "type": "array"
+        },
+        "running": {
+          "description": "`true` when the local runtime answers.",
+          "type": "boolean"
+        },
+        "version": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "running",
+        "loaded"
+      ],
+      "type": "object"
+    },
+    "LspArtifact": {
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "sha256": {
+          "type": "string"
+        },
+        "version": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "name",
+        "version",
+        "sha256"
+      ],
+      "type": "object"
+    },
+    "LspInstalled": {
+      "additionalProperties": false,
+      "properties": {
+        "artifacts": {
+          "items": {
+            "$ref": "#/$defs/LspArtifact"
+          },
+          "type": "array"
+        },
+        "language": {
+          "$ref": "#/$defs/LspLanguage"
+        },
+        "path": {
+          "type": "string"
+        },
+        "version": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "language",
+        "path",
+        "version",
+        "artifacts"
+      ],
+      "type": "object"
+    },
+    "LspLanguage": {
+      "enum": [
+        "rust",
+        "typescript",
+        "python"
+      ],
+      "type": "string"
+    },
+    "LspSetting": {
+      "additionalProperties": false,
+      "properties": {
+        "attach_diagnostics": {
+          "type": "boolean"
+        },
+        "enabled": {
+          "type": "boolean"
+        },
+        "idle_stop_ms": {
+          "description": "Idle time before a language server is stopped.",
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "installed": {
+          "description": "Servers installed by `code.lsp.install`; the host keeps this list up to date.",
+          "items": {
+            "$ref": "#/$defs/LspInstalled"
+          },
+          "type": "array"
+        },
+        "max_servers": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "enabled",
+        "attach_diagnostics",
+        "idle_stop_ms",
+        "max_servers",
+        "installed"
       ],
       "type": "object"
     },
@@ -3463,6 +6609,69 @@
       ],
       "type": "object"
     },
+    "MemorySetting": {
+      "additionalProperties": false,
+      "properties": {
+        "enabled": {
+          "type": "boolean"
+        },
+        "fallback_model_ref": {
+          "$ref": "#/$defs/ModelRef"
+        },
+        "idle_after_ms": {
+          "description": "Idle time before memory is written.",
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "model_ref": {
+          "$ref": "#/$defs/ModelRef"
+        },
+        "upkeep": {
+          "$ref": "#/$defs/MemoryUpkeepSetting"
+        }
+      },
+      "required": [
+        "enabled",
+        "idle_after_ms",
+        "upkeep"
+      ],
+      "type": "object"
+    },
+    "MemoryUpkeepSetting": {
+      "additionalProperties": false,
+      "properties": {
+        "enabled": {
+          "type": "boolean"
+        },
+        "max_loss_percent": {
+          "description": "Largest share of memory content upkeep may remove, 0 to 100.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "model_ref": {
+          "$ref": "#/$defs/ModelRef"
+        },
+        "only_when_changed": {
+          "type": "boolean"
+        },
+        "schedule": {
+          "description": "Cron expression, such as `0 3 * * *`.",
+          "type": "string"
+        },
+        "timezone": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "enabled",
+        "schedule",
+        "only_when_changed",
+        "max_loss_percent"
+      ],
+      "type": "object"
+    },
     "MessageOrigin": {
       "oneOf": [
         {
@@ -3477,6 +6686,129 @@
           "type": "string"
         }
       ]
+    },
+    "Model": {
+      "additionalProperties": false,
+      "description": "One model the host can call.",
+      "properties": {
+        "context_window": {
+          "description": "Context window in tokens; omitted when unknown.",
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "display_name": {
+          "type": "string"
+        },
+        "enabled": {
+          "description": "`true` when the model may be used; paid models start off until turned on.",
+          "type": "boolean"
+        },
+        "free": {
+          "type": "boolean"
+        },
+        "health": {
+          "$ref": "#/$defs/Health",
+          "description": "Omitted until the model has been called or tested."
+        },
+        "local": {
+          "type": "boolean"
+        },
+        "max_output_tokens": {
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "model_id": {
+          "type": "string"
+        },
+        "price": {
+          "$ref": "#/$defs/ModelPrice"
+        },
+        "protocol": {
+          "$ref": "#/$defs/Protocol"
+        },
+        "provider_id": {
+          "type": "string"
+        },
+        "rate_limit": {
+          "$ref": "#/$defs/RateLimit"
+        },
+        "supports_reasoning": {
+          "type": "boolean"
+        },
+        "supports_tools": {
+          "type": "boolean"
+        },
+        "tier": {
+          "$ref": "#/$defs/ModelTier",
+          "description": "Strength class; omitted when unknown."
+        },
+        "vram_mib": {
+          "description": "Video memory used when loaded locally, in MiB.",
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "provider_id",
+        "model_id",
+        "display_name",
+        "protocol",
+        "supports_tools",
+        "supports_reasoning",
+        "free",
+        "local",
+        "enabled"
+      ],
+      "type": "object"
+    },
+    "ModelAutoSetParams": {
+      "additionalProperties": false,
+      "properties": {
+        "classifier": {
+          "$ref": "#/$defs/DecisionBackendRef"
+        },
+        "deadline_ms": {
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "enabled": {
+          "type": "boolean"
+        },
+        "expected_revision": {
+          "description": "Current revision; omitted to save without checking.",
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "mode": {
+          "$ref": "#/$defs/AutoModelMode"
+        },
+        "otherwise": {
+          "$ref": "#/$defs/AutoModelOtherwise"
+        },
+        "rules": {
+          "items": {
+            "$ref": "#/$defs/AutoModelRule"
+          },
+          "type": "array"
+        },
+        "tiers": {
+          "$ref": "#/$defs/AutoModelTiers"
+        }
+      },
+      "required": [
+        "enabled",
+        "mode",
+        "tiers",
+        "rules",
+        "otherwise",
+        "deadline_ms"
+      ],
+      "type": "object"
     },
     "ModelCall": {
       "additionalProperties": false,
@@ -3543,6 +6875,271 @@
         }
       ]
     },
+    "ModelEnabledChange": {
+      "additionalProperties": false,
+      "properties": {
+        "enabled": {
+          "type": "boolean"
+        },
+        "model_id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "model_id",
+        "enabled"
+      ],
+      "type": "object"
+    },
+    "ModelEnabledSetParams": {
+      "additionalProperties": false,
+      "properties": {
+        "models": {
+          "items": {
+            "$ref": "#/$defs/ModelEnabledChange"
+          },
+          "type": "array"
+        },
+        "provider_id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "provider_id",
+        "models"
+      ],
+      "type": "object"
+    },
+    "ModelEnabledSetResult": {
+      "additionalProperties": false,
+      "properties": {
+        "items": {
+          "description": "Models of the provider after the change.",
+          "items": {
+            "$ref": "#/$defs/Model"
+          },
+          "type": "array"
+        },
+        "watermark": {
+          "$ref": "#/$defs/Watermark",
+          "description": "Position in topic `model`."
+        }
+      },
+      "required": [
+        "items",
+        "watermark"
+      ],
+      "type": "object"
+    },
+    "ModelEvent": {
+      "description": "Events on topic `model`.",
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "description": "One model was added or changed, such as its enabled state, health or limits.",
+          "properties": {
+            "data": {
+              "$ref": "#/$defs/Model"
+            },
+            "type": {
+              "const": "model.updated",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "data"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "data": {
+              "additionalProperties": false,
+              "properties": {
+                "model_id": {
+                  "type": "string"
+                },
+                "provider_id": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "provider_id",
+                "model_id"
+              ],
+              "type": "object"
+            },
+            "type": {
+              "const": "model.removed",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "data"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "data": {
+              "$ref": "#/$defs/Provider"
+            },
+            "type": {
+              "const": "provider.updated",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "data"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "data": {
+              "additionalProperties": false,
+              "properties": {
+                "provider_id": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "provider_id"
+              ],
+              "type": "object"
+            },
+            "type": {
+              "const": "provider.removed",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "data"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "data": {
+              "$ref": "#/$defs/CredentialStatus"
+            },
+            "type": {
+              "const": "credential.changed",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "data"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "data": {
+              "$ref": "#/$defs/AutoModel"
+            },
+            "type": {
+              "const": "auto_model.updated",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "data"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "A model call ended and was recorded; the dashboard and the log read it.",
+          "properties": {
+            "data": {
+              "$ref": "#/$defs/UsageCall"
+            },
+            "type": {
+              "const": "usage.recorded",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "data"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "ModelListParams": {
+      "additionalProperties": false,
+      "properties": {
+        "provider_id": {
+          "type": "string"
+        }
+      },
+      "type": "object"
+    },
+    "ModelListResult": {
+      "additionalProperties": false,
+      "properties": {
+        "items": {
+          "items": {
+            "$ref": "#/$defs/Model"
+          },
+          "type": "array"
+        },
+        "watermark": {
+          "$ref": "#/$defs/Watermark",
+          "description": "Position in topic `model`."
+        }
+      },
+      "required": [
+        "items",
+        "watermark"
+      ],
+      "type": "object"
+    },
+    "ModelLocalPullParams": {
+      "additionalProperties": false,
+      "properties": {
+        "model": {
+          "description": "Model name as the local runtime knows it, such as `qwen3:8b`.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "model"
+      ],
+      "type": "object"
+    },
+    "ModelPrice": {
+      "additionalProperties": false,
+      "description": "Decimal strings avoid floating-point drift in prices.",
+      "properties": {
+        "input_usd_per_mtok": {
+          "description": "US dollars per million input tokens.",
+          "type": "string"
+        },
+        "output_usd_per_mtok": {
+          "description": "US dollars per million output tokens.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "input_usd_per_mtok",
+        "output_usd_per_mtok"
+      ],
+      "type": "object"
+    },
     "ModelRef": {
       "additionalProperties": false,
       "description": "Model chosen for a call. `auto`/`auto` lets the host pick per turn.",
@@ -3559,6 +7156,73 @@
         "model_id"
       ],
       "type": "object"
+    },
+    "ModelRefreshParams": {
+      "additionalProperties": false,
+      "properties": {
+        "provider_id": {
+          "type": "string"
+        }
+      },
+      "type": "object"
+    },
+    "ModelTier": {
+      "oneOf": [
+        {
+          "enum": [
+            "light",
+            "standard",
+            "strong"
+          ],
+          "type": "string"
+        },
+        {
+          "const": "voice",
+          "description": "Speech-to-speech models that are not chosen for text turns.",
+          "type": "string"
+        }
+      ]
+    },
+    "NoteAnchor": {
+      "description": "Where a note points in a file; the host keeps enough context to find it again after edits.",
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "description": "A line or a range of lines in the file, 1-based with both ends included.",
+          "properties": {
+            "kind": {
+              "const": "line",
+              "type": "string"
+            },
+            "range": {
+              "$ref": "#/$defs/LineRange"
+            }
+          },
+          "required": [
+            "kind",
+            "range"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "A passage of text, such as the text the user selected.",
+          "properties": {
+            "kind": {
+              "const": "quote",
+              "type": "string"
+            },
+            "quote": {
+              "$ref": "#/$defs/TextQuote"
+            }
+          },
+          "required": [
+            "kind",
+            "quote"
+          ],
+          "type": "object"
+        }
+      ]
     },
     "NoticeLevel": {
       "enum": [
@@ -3740,6 +7404,29 @@
       },
       "required": [
         "unread_count"
+      ],
+      "type": "object"
+    },
+    "NotificationSetting": {
+      "additionalProperties": false,
+      "properties": {
+        "done": {
+          "description": "Notify when a long run finishes.",
+          "type": "boolean"
+        },
+        "failed": {
+          "description": "Notify when a session or run fails.",
+          "type": "boolean"
+        },
+        "needs_decision": {
+          "description": "Notify when something waits for the user's decision.",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "needs_decision",
+        "failed",
+        "done"
       ],
       "type": "object"
     },
@@ -4407,6 +8094,58 @@
         }
       ]
     },
+    "OrchestrationSetting": {
+      "additionalProperties": false,
+      "properties": {
+        "circuit_breaker_failures": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "coordinator_can_approve": {
+          "description": "Let the coordinator approve permissions for workers.",
+          "type": "boolean"
+        },
+        "enabled": {
+          "type": "boolean"
+        },
+        "external_workers_enabled": {
+          "description": "Let workers run as external agents such as `codex`, `claude_code` or ACP agents.",
+          "type": "boolean"
+        },
+        "max_depth": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "max_parallel_workers": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "min_free_disk_gb": {
+          "description": "Free disk space in GiB needed before a worker starts; 0 turns the check off.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "worker_desktop": {
+          "description": "Let workers use desktop control tools.",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "enabled",
+        "circuit_breaker_failures",
+        "max_depth",
+        "max_parallel_workers",
+        "min_free_disk_gb",
+        "coordinator_can_approve",
+        "worker_desktop",
+        "external_workers_enabled"
+      ],
+      "type": "object"
+    },
     "OrchestrationTask": {
       "additionalProperties": false,
       "description": "One task of a plan, with the workers that took it on.",
@@ -5063,6 +8802,486 @@
       ],
       "type": "object"
     },
+    "Protocol": {
+      "enum": [
+        "openai_chat",
+        "openai_responses",
+        "anthropic_messages",
+        "gemini_generate_content",
+        "gemini_live",
+        "gemini_decisions",
+        "ollama"
+      ],
+      "type": "string"
+    },
+    "Provider": {
+      "additionalProperties": false,
+      "properties": {
+        "auth": {
+          "$ref": "#/$defs/AuthKind"
+        },
+        "base_url": {
+          "type": "string"
+        },
+        "builtin": {
+          "description": "`true` for providers shipped with the app.",
+          "type": "boolean"
+        },
+        "credential_saved": {
+          "description": "`true` when a key is stored, or the provider needs none.",
+          "type": "boolean"
+        },
+        "enabled": {
+          "type": "boolean"
+        },
+        "health": {
+          "$ref": "#/$defs/Health"
+        },
+        "latency_ms": {
+          "description": "Last probe round trip in milliseconds; omitted until tested.",
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "name": {
+          "type": "string"
+        },
+        "protocol": {
+          "$ref": "#/$defs/Protocol"
+        },
+        "protocols": {
+          "description": "Every protocol the provider supports, primary first.",
+          "items": {
+            "$ref": "#/$defs/Protocol"
+          },
+          "type": "array"
+        },
+        "provider_id": {
+          "type": "string"
+        },
+        "quota": {
+          "$ref": "#/$defs/ProviderQuota",
+          "description": "Omitted when the provider reports no limit."
+        },
+        "revision": {
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "provider_id",
+        "name",
+        "protocol",
+        "protocols",
+        "base_url",
+        "auth",
+        "builtin",
+        "enabled",
+        "health",
+        "credential_saved",
+        "revision"
+      ],
+      "type": "object"
+    },
+    "ProviderEnabledSetParams": {
+      "additionalProperties": false,
+      "properties": {
+        "enabled": {
+          "type": "boolean"
+        },
+        "expected_revision": {
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "provider_id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "provider_id",
+        "enabled"
+      ],
+      "type": "object"
+    },
+    "ProviderListResult": {
+      "additionalProperties": false,
+      "properties": {
+        "items": {
+          "items": {
+            "$ref": "#/$defs/Provider"
+          },
+          "type": "array"
+        },
+        "watermark": {
+          "$ref": "#/$defs/Watermark",
+          "description": "Position in topic `model`."
+        }
+      },
+      "required": [
+        "items",
+        "watermark"
+      ],
+      "type": "object"
+    },
+    "ProviderQuota": {
+      "additionalProperties": false,
+      "description": "Limit reported by the provider itself.",
+      "properties": {
+        "resets_ms": {
+          "description": "Epoch milliseconds when the limit resets.",
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "used_ratio": {
+          "description": "Part of the limit already used, 0 to 1.",
+          "format": "double",
+          "type": "number"
+        },
+        "window": {
+          "$ref": "#/$defs/QuotaWindow"
+        }
+      },
+      "required": [
+        "used_ratio",
+        "window",
+        "resets_ms"
+      ],
+      "type": "object"
+    },
+    "ProviderRemoveParams": {
+      "additionalProperties": false,
+      "properties": {
+        "expected_revision": {
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "provider_id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "provider_id"
+      ],
+      "type": "object"
+    },
+    "ProviderTestError": {
+      "enum": [
+        "auth",
+        "rate_limited",
+        "timeout",
+        "network",
+        "server",
+        "unexpected"
+      ],
+      "type": "string"
+    },
+    "ProviderTestParams": {
+      "additionalProperties": false,
+      "properties": {
+        "provider_id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "provider_id"
+      ],
+      "type": "object"
+    },
+    "ProviderTestResult": {
+      "additionalProperties": false,
+      "properties": {
+        "codex_limits": {
+          "description": "Usage windows of the ChatGPT-backed Codex provider; empty for other providers.",
+          "items": {
+            "$ref": "#/$defs/CodexLimitWindow"
+          },
+          "type": "array"
+        },
+        "error": {
+          "description": "Why the test failed, in Vietnamese.",
+          "type": "string"
+        },
+        "error_code": {
+          "$ref": "#/$defs/ProviderTestError"
+        },
+        "latency_ms": {
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "ok": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "ok",
+        "codex_limits"
+      ],
+      "type": "object"
+    },
+    "ProviderUpsertParams": {
+      "additionalProperties": false,
+      "properties": {
+        "auth": {
+          "$ref": "#/$defs/AuthKind"
+        },
+        "base_url": {
+          "type": "string"
+        },
+        "expected_revision": {
+          "description": "Current revision when editing; omitted when creating.",
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "name": {
+          "type": "string"
+        },
+        "protocol": {
+          "$ref": "#/$defs/Protocol"
+        },
+        "protocols": {
+          "description": "Extra protocols besides `protocol`; `protocol` always stays first.",
+          "items": {
+            "$ref": "#/$defs/Protocol"
+          },
+          "type": "array"
+        },
+        "provider_id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "provider_id",
+        "name",
+        "protocol",
+        "base_url",
+        "auth"
+      ],
+      "type": "object"
+    },
+    "QuotaWindow": {
+      "enum": [
+        "day",
+        "week",
+        "month"
+      ],
+      "type": "string"
+    },
+    "RateLimit": {
+      "additionalProperties": false,
+      "description": "Provider limits and what has been used so far.",
+      "properties": {
+        "cooldown_until_ms": {
+          "description": "Epoch milliseconds when the active rate-limit cooldown ends.",
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "daily_exhausted": {
+          "description": "`true` when the provider reported that the daily quota is used up.",
+          "type": "boolean"
+        },
+        "last_quota_id": {
+          "description": "Last quota metric or id reported by the provider.",
+          "type": "string"
+        },
+        "rpd_limit": {
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "rpd_reset_ms": {
+          "description": "Epoch milliseconds when the daily quota resets.",
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "rpd_used": {
+          "description": "Requests in the current quota day.",
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "rpm_limit": {
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "rpm_used": {
+          "description": "Requests in the rolling 60-second window.",
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "source": {
+          "$ref": "#/$defs/RateLimitSource"
+        },
+        "tier": {
+          "description": "Quota tier reported by the provider, such as `Free Tier`.",
+          "type": "string"
+        },
+        "tpd_limit": {
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "tpd_used": {
+          "description": "Tokens in the current quota day.",
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "tpm_limit": {
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "tpm_used": {
+          "description": "Tokens in the rolling 60-second window.",
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "rpm_used",
+        "tpm_used",
+        "rpd_used",
+        "tpd_used",
+        "daily_exhausted"
+      ],
+      "type": "object"
+    },
+    "RateLimitSource": {
+      "oneOf": [
+        {
+          "const": "api",
+          "description": "Read from the provider's responses, such as quota headers.",
+          "type": "string"
+        },
+        {
+          "const": "observed",
+          "description": "Inferred by the host from its counter after a rate-limit response.",
+          "type": "string"
+        }
+      ]
+    },
+    "ReviewAction": {
+      "enum": [
+        "keep",
+        "revert"
+      ],
+      "type": "string"
+    },
+    "ReviewConflict": {
+      "additionalProperties": false,
+      "properties": {
+        "actual": {
+          "$ref": "#/$defs/FileVersion"
+        },
+        "expected": {
+          "$ref": "#/$defs/FileVersion"
+        },
+        "hunk_id": {
+          "type": "string"
+        },
+        "path": {
+          "type": "string"
+        },
+        "reason": {
+          "description": "Why the review could not be applied, in Vietnamese.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "path",
+        "reason"
+      ],
+      "type": "object"
+    },
+    "ReviewState": {
+      "oneOf": [
+        {
+          "enum": [
+            "unreviewed",
+            "kept",
+            "reverted",
+            "conflict"
+          ],
+          "type": "string"
+        },
+        {
+          "const": "partial",
+          "description": "Some files or hunks are kept and others reverted.",
+          "type": "string"
+        }
+      ]
+    },
+    "ReviewTarget": {
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "description": "Every file and hunk.",
+          "properties": {
+            "kind": {
+              "const": "all",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Whole files, by path relative to the workspace root.",
+          "properties": {
+            "kind": {
+              "const": "files",
+              "type": "string"
+            },
+            "paths": {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            }
+          },
+          "required": [
+            "kind",
+            "paths"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Single hunks, by id.",
+          "properties": {
+            "hunk_ids": {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            "kind": {
+              "const": "hunks",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "hunk_ids"
+          ],
+          "type": "object"
+        }
+      ]
+    },
     "ReviewVerdict": {
       "enum": [
         "approved",
@@ -5144,6 +9363,108 @@
       ],
       "type": "object"
     },
+    "RoutingSetting": {
+      "additionalProperties": false,
+      "properties": {
+        "breaker": {
+          "$ref": "#/$defs/BreakerSetting"
+        },
+        "fallback_chain": {
+          "description": "Models tried in order when the chosen model fails.",
+          "items": {
+            "$ref": "#/$defs/ModelRef"
+          },
+          "type": "array"
+        },
+        "free_first": {
+          "description": "Prefer free or local models when choosing among equals.",
+          "type": "boolean"
+        },
+        "policy": {
+          "$ref": "#/$defs/GatewayPolicySetting"
+        }
+      },
+      "required": [
+        "free_first",
+        "fallback_chain",
+        "breaker"
+      ],
+      "type": "object"
+    },
+    "SafetyBackend": {
+      "enum": [
+        "local",
+        "api",
+        "local_then_api"
+      ],
+      "type": "string"
+    },
+    "SafetyJudgeMode": {
+      "enum": [
+        "decision",
+        "chat"
+      ],
+      "type": "string"
+    },
+    "SafetySetting": {
+      "additionalProperties": false,
+      "properties": {
+        "api_deadline_ms": {
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "api_model": {
+          "$ref": "#/$defs/ModelRef",
+          "description": "Model for the `api` backend; the API backend fails closed when omitted."
+        },
+        "backend": {
+          "$ref": "#/$defs/SafetyBackend"
+        },
+        "block_threshold": {
+          "description": "Probability above which a call is blocked, 0 to 1.",
+          "format": "double",
+          "type": "number"
+        },
+        "deadline_ms": {
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "enabled": {
+          "type": "boolean"
+        },
+        "load_timeout_ms": {
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "max_consecutive_blocks": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "mode": {
+          "$ref": "#/$defs/SafetyJudgeMode"
+        },
+        "model": {
+          "description": "Local model name, such as `nimble:9b-q4_K_M`.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "enabled",
+        "backend",
+        "model",
+        "mode",
+        "block_threshold",
+        "deadline_ms",
+        "load_timeout_ms",
+        "max_consecutive_blocks",
+        "api_deadline_ms"
+      ],
+      "type": "object"
+    },
     "SafetyVerdict": {
       "additionalProperties": false,
       "description": "What the safety model decided about a tool call.",
@@ -5174,6 +9495,33 @@
         "latency_ms"
       ],
       "type": "object"
+    },
+    "SandboxMode": {
+      "enum": [
+        "restricted",
+        "job_only"
+      ],
+      "type": "string"
+    },
+    "SandboxSetting": {
+      "additionalProperties": false,
+      "properties": {
+        "mode": {
+          "$ref": "#/$defs/SandboxMode"
+        }
+      },
+      "required": [
+        "mode"
+      ],
+      "type": "object"
+    },
+    "SearchBackend": {
+      "enum": [
+        "gemini_grounding",
+        "exa",
+        "browser"
+      ],
+      "type": "string"
     },
     "ServiceName": {
       "enum": [
@@ -5581,6 +9929,38 @@
         }
       ]
     },
+    "SessionFileChange": {
+      "additionalProperties": false,
+      "properties": {
+        "change_id": {
+          "description": "Change set that last touched the file.",
+          "type": "string"
+        },
+        "changed_ms": {
+          "description": "When that change set was made.",
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "kind": {
+          "$ref": "#/$defs/FileChangeKind"
+        },
+        "old_path": {
+          "description": "Previous path when the file was renamed.",
+          "type": "string"
+        },
+        "path": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "path",
+        "kind",
+        "change_id",
+        "changed_ms"
+      ],
+      "type": "object"
+    },
     "SessionGetParams": {
       "additionalProperties": false,
       "properties": {
@@ -5843,6 +10223,201 @@
         }
       ]
     },
+    "Setting": {
+      "additionalProperties": false,
+      "properties": {
+        "acp_agents": {
+          "$ref": "#/$defs/AcpAgentsSetting"
+        },
+        "agent": {
+          "$ref": "#/$defs/AgentSetting"
+        },
+        "background": {
+          "$ref": "#/$defs/BackgroundSetting"
+        },
+        "browser": {
+          "$ref": "#/$defs/BrowserSetting"
+        },
+        "budget": {
+          "$ref": "#/$defs/BudgetSetting"
+        },
+        "checkpoint": {
+          "$ref": "#/$defs/CheckpointSetting"
+        },
+        "code_graph": {
+          "$ref": "#/$defs/CodeGraphSetting"
+        },
+        "context": {
+          "$ref": "#/$defs/ContextSetting"
+        },
+        "external_agents": {
+          "$ref": "#/$defs/ExternalAgentsSetting"
+        },
+        "git_ai": {
+          "$ref": "#/$defs/GitAiSetting"
+        },
+        "insight": {
+          "$ref": "#/$defs/InsightSetting"
+        },
+        "lsp": {
+          "$ref": "#/$defs/LspSetting"
+        },
+        "memory": {
+          "$ref": "#/$defs/MemorySetting"
+        },
+        "notification": {
+          "$ref": "#/$defs/NotificationSetting"
+        },
+        "orchestration": {
+          "$ref": "#/$defs/OrchestrationSetting"
+        },
+        "revision": {
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "routing": {
+          "$ref": "#/$defs/RoutingSetting"
+        },
+        "safety": {
+          "$ref": "#/$defs/SafetySetting"
+        },
+        "sandbox": {
+          "$ref": "#/$defs/SandboxSetting"
+        },
+        "shared_vm": {
+          "$ref": "#/$defs/SharedVmSetting"
+        },
+        "tray": {
+          "$ref": "#/$defs/TraySetting"
+        },
+        "trigger": {
+          "$ref": "#/$defs/TriggerSetting"
+        },
+        "vm": {
+          "$ref": "#/$defs/VmSettings"
+        },
+        "voice": {
+          "$ref": "#/$defs/VoiceSetting"
+        },
+        "web_search": {
+          "$ref": "#/$defs/WebSearchSetting"
+        }
+      },
+      "required": [
+        "revision",
+        "agent",
+        "safety",
+        "web_search",
+        "browser",
+        "sandbox",
+        "budget",
+        "routing",
+        "git_ai",
+        "memory",
+        "lsp",
+        "checkpoint",
+        "code_graph",
+        "context",
+        "background",
+        "notification",
+        "voice",
+        "tray",
+        "orchestration",
+        "trigger",
+        "insight",
+        "vm",
+        "shared_vm",
+        "external_agents",
+        "acp_agents"
+      ],
+      "type": "object"
+    },
+    "SettingUpdateParams": {
+      "additionalProperties": false,
+      "description": "Sections to replace; sections left out keep their current value.",
+      "properties": {
+        "acp_agents": {
+          "$ref": "#/$defs/AcpAgentsSetting"
+        },
+        "agent": {
+          "$ref": "#/$defs/AgentSetting"
+        },
+        "background": {
+          "$ref": "#/$defs/BackgroundSetting"
+        },
+        "browser": {
+          "$ref": "#/$defs/BrowserSetting"
+        },
+        "budget": {
+          "$ref": "#/$defs/BudgetSetting"
+        },
+        "checkpoint": {
+          "$ref": "#/$defs/CheckpointSetting"
+        },
+        "code_graph": {
+          "$ref": "#/$defs/CodeGraphSetting"
+        },
+        "context": {
+          "$ref": "#/$defs/ContextSetting"
+        },
+        "expected_revision": {
+          "description": "Current revision; omitted to save without checking.",
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "external_agents": {
+          "$ref": "#/$defs/ExternalAgentsSetting"
+        },
+        "git_ai": {
+          "$ref": "#/$defs/GitAiSetting"
+        },
+        "insight": {
+          "$ref": "#/$defs/InsightSetting"
+        },
+        "lsp": {
+          "$ref": "#/$defs/LspSetting"
+        },
+        "memory": {
+          "$ref": "#/$defs/MemorySetting"
+        },
+        "notification": {
+          "$ref": "#/$defs/NotificationSetting"
+        },
+        "orchestration": {
+          "$ref": "#/$defs/OrchestrationSetting"
+        },
+        "routing": {
+          "$ref": "#/$defs/RoutingSetting"
+        },
+        "safety": {
+          "$ref": "#/$defs/SafetySetting"
+        },
+        "sandbox": {
+          "$ref": "#/$defs/SandboxSetting"
+        },
+        "shared_vm": {
+          "$ref": "#/$defs/SharedVmSetting"
+        },
+        "tray": {
+          "$ref": "#/$defs/TraySetting"
+        },
+        "trigger": {
+          "$ref": "#/$defs/TriggerSetting"
+        },
+        "vm": {
+          "$ref": "#/$defs/VmSettings"
+        },
+        "voice": {
+          "$ref": "#/$defs/VoiceSetting"
+        },
+        "web_search": {
+          "$ref": "#/$defs/WebSearchSetting"
+        }
+      },
+      "type": "object"
+    },
     "SharedVmSession": {
       "additionalProperties": false,
       "properties": {
@@ -5858,6 +10433,60 @@
       "required": [
         "session_id",
         "used_bytes"
+      ],
+      "type": "object"
+    },
+    "SharedVmSetting": {
+      "additionalProperties": false,
+      "properties": {
+        "autoscale_cpu": {
+          "type": "boolean"
+        },
+        "autoscale_memory": {
+          "type": "boolean"
+        },
+        "disk_gib": {
+          "description": "Fixed disk file size in GiB.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "max_memory_mib": {
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "max_vcpu": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "memory_mib": {
+          "description": "Boot memory in MiB.",
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "processors": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "shared_sessions": {
+          "description": "Run `execution=vm` sessions in the shared VM with the guest runtime.",
+          "type": "boolean"
+        },
+        "vm_name": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "processors",
+        "memory_mib",
+        "disk_gib",
+        "shared_sessions",
+        "autoscale_cpu",
+        "autoscale_memory"
       ],
       "type": "object"
     },
@@ -6084,6 +10713,20 @@
       ],
       "type": "object"
     },
+    "StorageMode": {
+      "oneOf": [
+        {
+          "const": "app_data",
+          "description": "Data stays in the host profile folder.",
+          "type": "string"
+        },
+        {
+          "const": "workspace",
+          "description": "Data lives in a folder inside the workspace.",
+          "type": "string"
+        }
+      ]
+    },
     "StreamTicket": {
       "additionalProperties": false,
       "description": "A loopback address to open once, soon, for audio, screen or terminal data.",
@@ -6207,6 +10850,17 @@
         "services"
       ],
       "type": "object"
+    },
+    "TaskKind": {
+      "description": "Kind of work a turn is doing, as classified for the automatic model.",
+      "enum": [
+        "chat",
+        "code",
+        "edit",
+        "research",
+        "browse"
+      ],
+      "type": "string"
     },
     "TeamInfo": {
       "additionalProperties": false,
@@ -6458,6 +11112,62 @@
       ],
       "type": "object"
     },
+    "TraySetting": {
+      "additionalProperties": false,
+      "properties": {
+        "autostart": {
+          "type": "boolean"
+        },
+        "close_to_tray": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "close_to_tray",
+        "autostart"
+      ],
+      "type": "object"
+    },
+    "TriggerSetting": {
+      "additionalProperties": false,
+      "description": "Global trigger controls; trigger definitions live in `trigger.*`.",
+      "properties": {
+        "default_poll_interval_secs": {
+          "description": "Poll interval in seconds for triggers that leave their own interval 0.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "enabled": {
+          "description": "`false` stops every trigger; schedules and background runs are not affected.",
+          "type": "boolean"
+        },
+        "webhook_bind": {
+          "description": "Loopback address the local webhook listens on: `127.0.0.1` or `::1`.",
+          "type": "string"
+        },
+        "webhook_port": {
+          "description": "Webhook listener port; 0 turns the listener off.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "webhook_rate_limit_per_min": {
+          "description": "Accepted webhook deliveries per trigger per minute.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "enabled",
+        "webhook_bind",
+        "webhook_port",
+        "webhook_rate_limit_per_min",
+        "default_poll_interval_secs"
+      ],
+      "type": "object"
+    },
     "Turn": {
       "additionalProperties": false,
       "properties": {
@@ -6600,6 +11310,389 @@
       },
       "required": [
         "accepted"
+      ],
+      "type": "object"
+    },
+    "UsageBudget": {
+      "additionalProperties": false,
+      "properties": {
+        "budget_id": {
+          "type": "string"
+        },
+        "limit_usd": {
+          "description": "Decimal string in US dollars.",
+          "type": "string"
+        },
+        "period": {
+          "$ref": "#/$defs/BudgetPeriod"
+        },
+        "provider_id": {
+          "type": "string"
+        },
+        "reserved_usd": {
+          "description": "Decimal string in US dollars held for calls in flight.",
+          "type": "string"
+        },
+        "scope": {
+          "$ref": "#/$defs/BudgetScope"
+        },
+        "scope_id": {
+          "description": "Company tier id for department, project, employee and task scopes.",
+          "type": "string"
+        },
+        "spent_usd": {
+          "description": "Decimal string in US dollars.",
+          "type": "string"
+        },
+        "state": {
+          "$ref": "#/$defs/BudgetState"
+        }
+      },
+      "required": [
+        "budget_id",
+        "scope",
+        "period",
+        "limit_usd",
+        "spent_usd",
+        "reserved_usd",
+        "state"
+      ],
+      "type": "object"
+    },
+    "UsageBudgetGetResult": {
+      "additionalProperties": false,
+      "properties": {
+        "items": {
+          "items": {
+            "$ref": "#/$defs/UsageBudget"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "items"
+      ],
+      "type": "object"
+    },
+    "UsageCall": {
+      "additionalProperties": false,
+      "properties": {
+        "attempts": {
+          "description": "Models tried in order; empty when the host did not record them.",
+          "items": {
+            "$ref": "#/$defs/ModelRef"
+          },
+          "type": "array"
+        },
+        "call_id": {
+          "type": "string"
+        },
+        "caller": {
+          "$ref": "#/$defs/Caller"
+        },
+        "cost_usd": {
+          "description": "Decimal string in US dollars; omitted when the price is unknown.",
+          "type": "string"
+        },
+        "duration_ms": {
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "ended_ms": {
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "error": {
+          "description": "Failure detail, in Vietnamese.",
+          "type": "string"
+        },
+        "error_code": {
+          "$ref": "#/$defs/ErrorCode"
+        },
+        "first_byte_ms": {
+          "description": "Time from sending the request to the first streamed byte.",
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "model_id": {
+          "type": "string"
+        },
+        "ok": {
+          "type": "boolean"
+        },
+        "protocol": {
+          "$ref": "#/$defs/Protocol"
+        },
+        "provider_id": {
+          "type": "string"
+        },
+        "routing": {
+          "$ref": "#/$defs/CallRouting",
+          "description": "Why this model was chosen; omitted for calls that do not come from model selection."
+        },
+        "session_id": {
+          "type": "string"
+        },
+        "started_ms": {
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "task_kind": {
+          "$ref": "#/$defs/TaskKind",
+          "description": "Kind of task the turn was doing; omitted when the turn was not classified."
+        },
+        "turn_id": {
+          "type": "string"
+        },
+        "usage": {
+          "$ref": "#/$defs/TokenUsage",
+          "description": "Omitted when the provider did not report usage."
+        }
+      },
+      "required": [
+        "call_id",
+        "provider_id",
+        "model_id",
+        "caller",
+        "attempts",
+        "started_ms",
+        "ok"
+      ],
+      "type": "object"
+    },
+    "UsageCallListParams": {
+      "additionalProperties": false,
+      "properties": {
+        "cursor": {
+          "$ref": "#/$defs/Cursor"
+        },
+        "from_ms": {
+          "description": "Start of the range, Unix milliseconds, inclusive.",
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "limit": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "model_id": {
+          "type": "string"
+        },
+        "ok": {
+          "description": "`true` for successful calls only, `false` for failed calls only; both when omitted.",
+          "type": "boolean"
+        },
+        "provider_id": {
+          "type": "string"
+        },
+        "session_id": {
+          "type": "string"
+        },
+        "to_ms": {
+          "description": "End of the range, Unix milliseconds, exclusive.",
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "from_ms",
+        "to_ms"
+      ],
+      "type": "object"
+    },
+    "UsageCallListResult": {
+      "additionalProperties": false,
+      "properties": {
+        "errors": {
+          "description": "Failed calls among them.",
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "items": {
+          "items": {
+            "$ref": "#/$defs/UsageCall"
+          },
+          "type": "array"
+        },
+        "next_cursor": {
+          "$ref": "#/$defs/Cursor"
+        },
+        "total": {
+          "description": "Calls matching the filters in the whole range, not only this page.",
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "watermark": {
+          "$ref": "#/$defs/Watermark",
+          "description": "Position in topic `model`."
+        }
+      },
+      "required": [
+        "items",
+        "total",
+        "errors",
+        "watermark"
+      ],
+      "type": "object"
+    },
+    "UsageDayTotals": {
+      "additionalProperties": false,
+      "properties": {
+        "day": {
+          "description": "Day in `YYYY-MM-DD` (UTC).",
+          "type": "string"
+        },
+        "totals": {
+          "$ref": "#/$defs/UsageTotals"
+        }
+      },
+      "required": [
+        "day",
+        "totals"
+      ],
+      "type": "object"
+    },
+    "UsageModelTotals": {
+      "additionalProperties": false,
+      "properties": {
+        "model_id": {
+          "type": "string"
+        },
+        "provider_id": {
+          "type": "string"
+        },
+        "totals": {
+          "$ref": "#/$defs/UsageTotals"
+        }
+      },
+      "required": [
+        "provider_id",
+        "model_id",
+        "totals"
+      ],
+      "type": "object"
+    },
+    "UsageProviderTotals": {
+      "additionalProperties": false,
+      "properties": {
+        "provider_id": {
+          "type": "string"
+        },
+        "totals": {
+          "$ref": "#/$defs/UsageTotals"
+        }
+      },
+      "required": [
+        "provider_id",
+        "totals"
+      ],
+      "type": "object"
+    },
+    "UsageSummaryParams": {
+      "additionalProperties": false,
+      "properties": {
+        "from_ms": {
+          "description": "Start of the range, Unix milliseconds, inclusive.",
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "to_ms": {
+          "description": "End of the range, Unix milliseconds, exclusive.",
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "from_ms",
+        "to_ms"
+      ],
+      "type": "object"
+    },
+    "UsageSummaryResult": {
+      "additionalProperties": false,
+      "properties": {
+        "days": {
+          "description": "One entry per day, oldest first.",
+          "items": {
+            "$ref": "#/$defs/UsageDayTotals"
+          },
+          "type": "array"
+        },
+        "models": {
+          "description": "One entry per provider and model.",
+          "items": {
+            "$ref": "#/$defs/UsageModelTotals"
+          },
+          "type": "array"
+        },
+        "providers": {
+          "description": "One entry per provider.",
+          "items": {
+            "$ref": "#/$defs/UsageProviderTotals"
+          },
+          "type": "array"
+        },
+        "totals": {
+          "$ref": "#/$defs/UsageTotals"
+        },
+        "watermark": {
+          "$ref": "#/$defs/Watermark",
+          "description": "Position in topic `model`."
+        }
+      },
+      "required": [
+        "totals",
+        "days",
+        "providers",
+        "models",
+        "watermark"
+      ],
+      "type": "object"
+    },
+    "UsageTotals": {
+      "additionalProperties": false,
+      "properties": {
+        "calls": {
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "cost_usd": {
+          "description": "Decimal string in US dollars, such as `\"1.42\"`.",
+          "type": "string"
+        },
+        "error_rate": {
+          "description": "Failed calls divided by `calls`, 0 to 1; 0 when there are no calls.",
+          "format": "double",
+          "type": "number"
+        },
+        "errors": {
+          "description": "Calls that ended with an error.",
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "tokens": {
+          "$ref": "#/$defs/TokenUsage"
+        }
+      },
+      "required": [
+        "calls",
+        "errors",
+        "error_rate",
+        "tokens",
+        "cost_usd"
       ],
       "type": "object"
     },
@@ -8869,6 +13962,24 @@
         }
       ]
     },
+    "VoiceSetting": {
+      "additionalProperties": false,
+      "properties": {
+        "read_aloud": {
+          "description": "`true` to read agent answers aloud.",
+          "type": "boolean"
+        },
+        "voice": {
+          "description": "Voice used to read answers aloud, such as `Kore`.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "voice",
+        "read_aloud"
+      ],
+      "type": "object"
+    },
     "VoiceTarget": {
       "description": "Who a voice call talks to.",
       "oneOf": [
@@ -8924,6 +14035,28 @@
       ],
       "type": "object"
     },
+    "WebSearchSetting": {
+      "additionalProperties": false,
+      "properties": {
+        "backends": {
+          "description": "Backends tried in order.",
+          "items": {
+            "$ref": "#/$defs/SearchBackend"
+          },
+          "type": "array"
+        },
+        "max_results": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "backends",
+        "max_results"
+      ],
+      "type": "object"
+    },
     "WorkerLogEntry": {
       "additionalProperties": false,
       "description": "One line of a worker's log.",
@@ -8976,6 +14109,886 @@
             "vm_id"
           ],
           "type": "object"
+        }
+      ]
+    },
+    "Workspace": {
+      "additionalProperties": false,
+      "properties": {
+        "is_open": {
+          "description": "`true` while the workspace is open in the host.",
+          "type": "boolean"
+        },
+        "name": {
+          "type": "string"
+        },
+        "root": {
+          "description": "Absolute path of the folder.",
+          "type": "string"
+        },
+        "running_worker_count": {
+          "description": "Background runs and orchestration workers working for this workspace now.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "session_count": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "storage_mode": {
+          "$ref": "#/$defs/StorageMode"
+        },
+        "workspace_id": {
+          "type": "string"
+        },
+        "write_grant": {
+          "$ref": "#/$defs/WriteGrant"
+        }
+      },
+      "required": [
+        "workspace_id",
+        "root",
+        "name",
+        "storage_mode",
+        "is_open",
+        "write_grant",
+        "session_count",
+        "running_worker_count"
+      ],
+      "type": "object"
+    },
+    "WorkspaceCodeGraph": {
+      "additionalProperties": false,
+      "description": "The code graph was published again or changed state.",
+      "properties": {
+        "changed_files": {
+          "description": "Files indexed by this snapshot; empty after a full scan.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "semantic": {
+          "$ref": "#/$defs/WorkspaceCodeGraphSemantic"
+        },
+        "snapshot": {
+          "description": "Increases by one with every published graph; 0 when there is none yet.",
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "state": {
+          "$ref": "#/$defs/WorkspaceCodeGraphState"
+        }
+      },
+      "required": [
+        "snapshot",
+        "state",
+        "semantic",
+        "changed_files"
+      ],
+      "type": "object"
+    },
+    "WorkspaceCodeGraphSemantic": {
+      "enum": [
+        "unavailable",
+        "idle",
+        "running",
+        "ready",
+        "stale",
+        "failed"
+      ],
+      "type": "string"
+    },
+    "WorkspaceCodeGraphState": {
+      "enum": [
+        "idle",
+        "indexing",
+        "ready",
+        "failed"
+      ],
+      "type": "string"
+    },
+    "WorkspaceEvent": {
+      "description": "Events on topic `workspace:<id>`.",
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "description": "Files on disk changed, by a session, the user or another program.",
+          "properties": {
+            "data": {
+              "$ref": "#/$defs/WorkspaceFilesChanged"
+            },
+            "type": {
+              "const": "files.changed",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "data"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "data": {
+              "$ref": "#/$defs/WorkspaceLock"
+            },
+            "type": {
+              "const": "lock.changed",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "data"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "A change set or one of its files changed review state, or was reverted.",
+          "properties": {
+            "data": {
+              "$ref": "#/$defs/Change"
+            },
+            "type": {
+              "const": "review.changed",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "data"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "data": {
+              "$ref": "#/$defs/ChangeNote"
+            },
+            "type": {
+              "const": "note.added",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "data"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "data": {
+              "$ref": "#/$defs/ChangeNote"
+            },
+            "type": {
+              "const": "note.updated",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "data"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "data": {
+              "additionalProperties": false,
+              "properties": {
+                "note_id": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "note_id"
+              ],
+              "type": "object"
+            },
+            "type": {
+              "const": "note.deleted",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "data"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "data": {
+              "$ref": "#/$defs/WorkspaceCodeGraph"
+            },
+            "type": {
+              "const": "code_graph.changed",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "data"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "WorkspaceFilesChanged": {
+      "additionalProperties": false,
+      "properties": {
+        "external": {
+          "description": "`true` when another program changed the files, not a session or the host.",
+          "type": "boolean"
+        },
+        "paths": {
+          "description": "Paths relative to the workspace root that changed.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "source": {
+          "$ref": "#/$defs/ChangeSource"
+        }
+      },
+      "required": [
+        "paths",
+        "source",
+        "external"
+      ],
+      "type": "object"
+    },
+    "WorkspaceIdParams": {
+      "additionalProperties": false,
+      "properties": {
+        "workspace_id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "workspace_id"
+      ],
+      "type": "object"
+    },
+    "WorkspaceListResult": {
+      "additionalProperties": false,
+      "properties": {
+        "items": {
+          "items": {
+            "$ref": "#/$defs/Workspace"
+          },
+          "type": "array"
+        },
+        "watermark": {
+          "$ref": "#/$defs/Watermark",
+          "description": "Position in topic `workspaces`."
+        }
+      },
+      "required": [
+        "items",
+        "watermark"
+      ],
+      "type": "object"
+    },
+    "WorkspaceLock": {
+      "additionalProperties": false,
+      "properties": {
+        "by_turn_id": {
+          "description": "Turn that holds the edit lock.",
+          "type": "string"
+        },
+        "locked": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "locked"
+      ],
+      "type": "object"
+    },
+    "WorkspaceOpenParams": {
+      "additionalProperties": false,
+      "properties": {
+        "path": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "path"
+      ],
+      "type": "object"
+    },
+    "WorkspaceStorageSetParams": {
+      "additionalProperties": false,
+      "properties": {
+        "mode": {
+          "$ref": "#/$defs/StorageMode"
+        },
+        "workspace_id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "workspace_id",
+        "mode"
+      ],
+      "type": "object"
+    },
+    "WorkspaceWriteRevokeResult": {
+      "additionalProperties": false,
+      "properties": {
+        "active_runs": {
+          "description": "Commands already running in the workspace when writes were revoked.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "workspace": {
+          "$ref": "#/$defs/Workspace"
+        }
+      },
+      "required": [
+        "workspace",
+        "active_runs"
+      ],
+      "type": "object"
+    },
+    "WorkspacesEvent": {
+      "description": "Events on topic `workspaces`.",
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "properties": {
+            "data": {
+              "$ref": "#/$defs/Workspace"
+            },
+            "type": {
+              "const": "workspace.created",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "data"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "data": {
+              "$ref": "#/$defs/Workspace"
+            },
+            "type": {
+              "const": "workspace.updated",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "data"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "WorktreeCleanupApplyParams": {
+      "additionalProperties": false,
+      "properties": {
+        "worktree_ids": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "worktree_ids"
+      ],
+      "type": "object"
+    },
+    "WorktreeCleanupApplyResult": {
+      "additionalProperties": false,
+      "properties": {
+        "deleted": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "failed": {
+          "items": {
+            "$ref": "#/$defs/WorktreeFailed"
+          },
+          "type": "array"
+        },
+        "kept": {
+          "items": {
+            "$ref": "#/$defs/WorktreeKept"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "deleted",
+        "kept",
+        "failed"
+      ],
+      "type": "object"
+    },
+    "WorktreeCleanupEntry": {
+      "additionalProperties": false,
+      "properties": {
+        "age_ms": {
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "eligible": {
+          "description": "`true` when the worktree may be deleted.",
+          "type": "boolean"
+        },
+        "exists": {
+          "type": "boolean"
+        },
+        "git": {
+          "$ref": "#/$defs/WorktreeGitState"
+        },
+        "in_use": {
+          "type": "boolean"
+        },
+        "keep_reason": {
+          "$ref": "#/$defs/WorktreeKeepReason",
+          "description": "Why a rule-matched worktree is kept."
+        },
+        "orchestration_run_id": {
+          "type": "string"
+        },
+        "path": {
+          "type": "string"
+        },
+        "run_id": {
+          "type": "string"
+        },
+        "size_bytes": {
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "size_partial": {
+          "type": "boolean"
+        },
+        "state": {
+          "$ref": "#/$defs/WorktreeState"
+        },
+        "target_skipped": {
+          "type": "boolean"
+        },
+        "task_id": {
+          "type": "string"
+        },
+        "worker_id": {
+          "type": "string"
+        },
+        "workspace_id": {
+          "type": "string"
+        },
+        "worktree_id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "worktree_id",
+        "path",
+        "state",
+        "age_ms",
+        "size_bytes",
+        "size_partial",
+        "target_skipped",
+        "exists",
+        "in_use",
+        "eligible"
+      ],
+      "type": "object"
+    },
+    "WorktreeCleanupPreviewParams": {
+      "additionalProperties": false,
+      "properties": {
+        "include_dirty": {
+          "description": "Also treat dirty worktrees as eligible; omitted keeps them.",
+          "type": "boolean"
+        },
+        "older_than_days": {
+          "description": "Only worktrees older than this many days; 0 or omitted means no age limit.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "states": {
+          "description": "Registry states to consider; `leftover` and `discarded` when omitted.",
+          "items": {
+            "$ref": "#/$defs/WorktreeState"
+          },
+          "type": "array"
+        },
+        "workspace_id": {
+          "type": "string"
+        }
+      },
+      "type": "object"
+    },
+    "WorktreeCleanupPreviewResult": {
+      "additionalProperties": false,
+      "properties": {
+        "eligible_ids": {
+          "description": "Ids of the entries that may be deleted.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "generated_ms": {
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "items": {
+          "items": {
+            "$ref": "#/$defs/WorktreeCleanupEntry"
+          },
+          "type": "array"
+        },
+        "rules": {
+          "$ref": "#/$defs/WorktreeCleanupRules"
+        },
+        "total_eligible_bytes": {
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "generated_ms",
+        "rules",
+        "items",
+        "eligible_ids",
+        "total_eligible_bytes"
+      ],
+      "type": "object"
+    },
+    "WorktreeCleanupRules": {
+      "additionalProperties": false,
+      "properties": {
+        "include_dirty": {
+          "type": "boolean"
+        },
+        "older_than_days": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "states": {
+          "items": {
+            "$ref": "#/$defs/WorktreeState"
+          },
+          "type": "array"
+        },
+        "workspace_id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "older_than_days",
+        "states",
+        "include_dirty"
+      ],
+      "type": "object"
+    },
+    "WorktreeEntry": {
+      "additionalProperties": false,
+      "properties": {
+        "age_ms": {
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "change_id": {
+          "description": "Change set made in the worktree.",
+          "type": "string"
+        },
+        "created_ms": {
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "exists": {
+          "type": "boolean"
+        },
+        "finished_ms": {
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "git": {
+          "$ref": "#/$defs/WorktreeGitState"
+        },
+        "in_use": {
+          "description": "A background run or orchestration worker still uses the worktree.",
+          "type": "boolean"
+        },
+        "orchestration_run_id": {
+          "description": "Latest orchestration run whose worker used this worktree.",
+          "type": "string"
+        },
+        "path": {
+          "type": "string"
+        },
+        "run_id": {
+          "description": "Background run that owns the worktree.",
+          "type": "string"
+        },
+        "size_bytes": {
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "size_partial": {
+          "description": "`true` when the size walk hit its entry or time cap.",
+          "type": "boolean"
+        },
+        "state": {
+          "$ref": "#/$defs/WorktreeState"
+        },
+        "target_skipped": {
+          "description": "`true` when a top-level `target/` folder was left out of the size.",
+          "type": "boolean"
+        },
+        "task_id": {
+          "description": "Orchestration task the worker was doing.",
+          "type": "string"
+        },
+        "worker_id": {
+          "description": "Orchestration worker that used this worktree.",
+          "type": "string"
+        },
+        "workspace_id": {
+          "type": "string"
+        },
+        "worktree_id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "worktree_id",
+        "path",
+        "state",
+        "created_ms",
+        "age_ms",
+        "exists",
+        "size_bytes",
+        "size_partial",
+        "target_skipped",
+        "in_use"
+      ],
+      "type": "object"
+    },
+    "WorktreeFailed": {
+      "additionalProperties": false,
+      "properties": {
+        "error": {
+          "description": "Why the deletion failed, in Vietnamese.",
+          "type": "string"
+        },
+        "worktree_id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "worktree_id",
+        "error"
+      ],
+      "type": "object"
+    },
+    "WorktreeGitState": {
+      "additionalProperties": false,
+      "properties": {
+        "branch": {
+          "description": "Current branch; omitted when HEAD is detached.",
+          "type": "string"
+        },
+        "changed_files": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "dirty": {
+          "type": "boolean"
+        },
+        "head_sha": {
+          "type": "string"
+        },
+        "unmerged_commits": {
+          "description": "Commits reachable from the worktree HEAD but not from the main checkout.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "unmerged_subjects": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "untracked_files": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "head_sha",
+        "dirty",
+        "changed_files",
+        "untracked_files",
+        "unmerged_commits",
+        "unmerged_subjects"
+      ],
+      "type": "object"
+    },
+    "WorktreeKeepReason": {
+      "oneOf": [
+        {
+          "const": "in_use",
+          "description": "A background run or orchestration worker still uses the worktree.",
+          "type": "string"
+        },
+        {
+          "const": "active_state",
+          "description": "The registry state is still active.",
+          "type": "string"
+        },
+        {
+          "const": "unmerged_commits",
+          "description": "The worktree has commits not merged into the main checkout.",
+          "type": "string"
+        },
+        {
+          "const": "dirty",
+          "description": "The worktree has uncommitted changes.",
+          "type": "string"
+        },
+        {
+          "const": "git_unknown",
+          "description": "The Git state could not be read.",
+          "type": "string"
+        }
+      ]
+    },
+    "WorktreeKept": {
+      "additionalProperties": false,
+      "properties": {
+        "branch": {
+          "type": "string"
+        },
+        "detail": {
+          "description": "Extra facts, in Vietnamese, such as the number of unmerged commits.",
+          "type": "string"
+        },
+        "head_sha": {
+          "type": "string"
+        },
+        "reason": {
+          "$ref": "#/$defs/WorktreeKeepReason"
+        },
+        "unmerged_commits": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "unmerged_subjects": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "worktree_id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "worktree_id",
+        "reason",
+        "unmerged_subjects"
+      ],
+      "type": "object"
+    },
+    "WorktreeListParams": {
+      "additionalProperties": false,
+      "properties": {
+        "workspace_id": {
+          "type": "string"
+        }
+      },
+      "type": "object"
+    },
+    "WorktreeListResult": {
+      "additionalProperties": false,
+      "properties": {
+        "generated_ms": {
+          "description": "Epoch milliseconds when the list was read.",
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "items": {
+          "items": {
+            "$ref": "#/$defs/WorktreeEntry"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "items",
+        "generated_ms"
+      ],
+      "type": "object"
+    },
+    "WorktreeState": {
+      "enum": [
+        "creating",
+        "ready",
+        "merging",
+        "discarded",
+        "leftover"
+      ],
+      "type": "string"
+    },
+    "WriteGrant": {
+      "oneOf": [
+        {
+          "enum": [
+            "granted",
+            "revoked"
+          ],
+          "type": "string"
+        },
+        {
+          "const": "not_applicable",
+          "description": "The sandbox mode does not need a write grant per workspace.",
+          "type": "string"
         }
       ]
     }
@@ -10460,6 +16473,688 @@
       ],
       "result": "OrchestrationMessageListResult",
       "timeout_ms": 30000
+    },
+    {
+      "doc": " Opens a workspace folder, or returns the open workspace for the same folder.",
+      "group": "A",
+      "kind": "command",
+      "name": "workspace.open",
+      "params": "WorkspaceOpenParams",
+      "replaces": [
+        "workspace/open"
+      ],
+      "result": "Workspace",
+      "timeout_ms": 60000
+    },
+    {
+      "doc": " Closes the workspace and stops the sessions, tools and indexers bound to it.",
+      "group": "A",
+      "kind": "command",
+      "name": "workspace.close",
+      "params": "WorkspaceIdParams",
+      "replaces": [
+        "workspace/close"
+      ],
+      "result": "Workspace",
+      "timeout_ms": 60000
+    },
+    {
+      "doc": " Lists known workspaces, last opened first, with their activity counts.",
+      "group": "A",
+      "kind": "query",
+      "name": "workspace.list",
+      "params": "Empty",
+      "replaces": [
+        "workspace/list"
+      ],
+      "result": "WorkspaceListResult",
+      "timeout_ms": 30000
+    },
+    {
+      "doc": " Changes where the workspace keeps its data.",
+      "group": "A",
+      "kind": "command",
+      "name": "workspace.storage.set",
+      "params": "WorkspaceStorageSetParams",
+      "replaces": [
+        "workspace/set_storage"
+      ],
+      "result": "Workspace",
+      "timeout_ms": 60000
+    },
+    {
+      "doc": " Lets commands started in the workspace write to its folder.",
+      "group": "A",
+      "kind": "command",
+      "name": "workspace.write.grant",
+      "params": "WorkspaceIdParams",
+      "replaces": [
+        "workspace/grant_write"
+      ],
+      "result": "Workspace",
+      "timeout_ms": 60000
+    },
+    {
+      "doc": " Stops new commands from writing to the workspace folder.",
+      "group": "A",
+      "kind": "command",
+      "name": "workspace.write.revoke",
+      "params": "WorkspaceIdParams",
+      "replaces": [
+        "workspace/revoke_write"
+      ],
+      "result": "WorkspaceWriteRevokeResult",
+      "timeout_ms": 60000
+    },
+    {
+      "doc": " Lists the model catalogue, of one provider when `provider_id` is set.",
+      "group": "A",
+      "kind": "query",
+      "name": "model.list",
+      "params": "ModelListParams",
+      "replaces": [
+        "models/list"
+      ],
+      "result": "ModelListResult",
+      "timeout_ms": 30000
+    },
+    {
+      "doc": " Refreshes the catalogue from the providers; `Job.result` has `{ \"models\": count }`.",
+      "group": "A",
+      "kind": "job",
+      "name": "model.refresh",
+      "params": "ModelRefreshParams",
+      "replaces": [
+        "models/refresh"
+      ],
+      "result": "JobAccepted",
+      "timeout_ms": 30000
+    },
+    {
+      "doc": " Turns models of one provider on or off; returns the provider's models afterwards.",
+      "group": "A",
+      "kind": "command",
+      "name": "model.enabled.set",
+      "params": "ModelEnabledSetParams",
+      "replaces": [],
+      "result": "ModelEnabledSetResult",
+      "timeout_ms": 60000
+    },
+    {
+      "doc": " Reads how `auto` chooses a model.",
+      "group": "A",
+      "kind": "query",
+      "name": "model.auto.get",
+      "params": "Empty",
+      "replaces": [],
+      "result": "AutoModel",
+      "timeout_ms": 30000
+    },
+    {
+      "doc": " Replaces how `auto` chooses a model; fails with `conflict` when `expected_revision` is stale.",
+      "group": "A",
+      "kind": "command",
+      "name": "model.auto.set",
+      "params": "ModelAutoSetParams",
+      "replaces": [],
+      "result": "AutoModel",
+      "timeout_ms": 60000
+    },
+    {
+      "doc": " Lists the providers with their state, latency and reported limits.",
+      "group": "A",
+      "kind": "query",
+      "name": "provider.list",
+      "params": "Empty",
+      "replaces": [
+        "providers/list"
+      ],
+      "result": "ProviderListResult",
+      "timeout_ms": 30000
+    },
+    {
+      "doc": " Creates or updates a provider; fails with `conflict` when `expected_revision` is stale.",
+      "group": "A",
+      "kind": "command",
+      "name": "provider.upsert",
+      "params": "ProviderUpsertParams",
+      "replaces": [
+        "providers/upsert"
+      ],
+      "result": "Provider",
+      "timeout_ms": 60000
+    },
+    {
+      "doc": " Removes a custom provider and its stored key.",
+      "group": "A",
+      "kind": "command",
+      "name": "provider.remove",
+      "params": "ProviderRemoveParams",
+      "replaces": [
+        "providers/remove"
+      ],
+      "result": "Empty",
+      "timeout_ms": 60000
+    },
+    {
+      "doc": " Turns a provider on or off; a disabled provider's models are not used.",
+      "group": "A",
+      "kind": "command",
+      "name": "provider.enabled.set",
+      "params": "ProviderEnabledSetParams",
+      "replaces": [],
+      "result": "Provider",
+      "timeout_ms": 60000
+    },
+    {
+      "doc": " Sends one test request to the provider and measures the latency.",
+      "group": "A",
+      "kind": "command",
+      "name": "provider.test",
+      "params": "ProviderTestParams",
+      "replaces": [
+        "providers/test"
+      ],
+      "result": "ProviderTestResult",
+      "timeout_ms": 60000
+    },
+    {
+      "doc": " Says which providers have a stored key; the key itself is never returned.",
+      "group": "A",
+      "kind": "query",
+      "name": "credential.status",
+      "params": "Empty",
+      "replaces": [
+        "credentials/status"
+      ],
+      "result": "CredentialStatusResult",
+      "timeout_ms": 30000
+    },
+    {
+      "doc": " Opens the operating system dialog to enter a key; the key never passes through this API.",
+      "group": "A",
+      "kind": "command",
+      "name": "credential.prompt",
+      "params": "CredentialPromptParams",
+      "replaces": [
+        "credentials/prompt"
+      ],
+      "result": "CredentialPromptResult",
+      "timeout_ms": 60000
+    },
+    {
+      "doc": " Deletes the stored key of a provider.",
+      "group": "A",
+      "kind": "command",
+      "name": "credential.delete",
+      "params": "CredentialDeleteParams",
+      "replaces": [
+        "credentials/delete"
+      ],
+      "result": "CredentialStatus",
+      "timeout_ms": 60000
+    },
+    {
+      "doc": " Reports whether the local runtime runs and which models are loaded.",
+      "group": "A",
+      "kind": "query",
+      "name": "model.local.status",
+      "params": "Empty",
+      "replaces": [
+        "ollama/status"
+      ],
+      "result": "LocalModelStatus",
+      "timeout_ms": 30000
+    },
+    {
+      "doc": " Downloads a model into the local runtime; `Job.result` is empty.",
+      "group": "A",
+      "kind": "job",
+      "name": "model.local.pull",
+      "params": "ModelLocalPullParams",
+      "replaces": [
+        "ollama/pull"
+      ],
+      "result": "JobAccepted",
+      "timeout_ms": 30000
+    },
+    {
+      "doc": " Reads every settings section together with the settings revision.",
+      "group": "A",
+      "kind": "query",
+      "name": "setting.get",
+      "params": "Empty",
+      "replaces": [
+        "settings/get"
+      ],
+      "result": "Setting",
+      "timeout_ms": 30000
+    },
+    {
+      "doc": " Replaces the sections present in the patch; fails with `conflict` when `expected_revision` is stale.",
+      "group": "A",
+      "kind": "command",
+      "name": "setting.update",
+      "params": "SettingUpdateParams",
+      "replaces": [
+        "settings/update"
+      ],
+      "result": "Setting",
+      "timeout_ms": 60000
+    },
+    {
+      "doc": " Lists a folder of the workspace, up to three levels deep.",
+      "group": "B",
+      "kind": "query",
+      "name": "file.list",
+      "params": "FileListParams",
+      "replaces": [
+        "fs/tree"
+      ],
+      "result": "FileListResult",
+      "timeout_ms": 30000
+    },
+    {
+      "doc": " Reads lines of a text file.",
+      "group": "B",
+      "kind": "query",
+      "name": "file.read",
+      "params": "FileReadParams",
+      "replaces": [
+        "fs/read"
+      ],
+      "result": "FileReadResult",
+      "timeout_ms": 30000
+    },
+    {
+      "doc": " Writes a text file; fails with `conflict` when `expected_version` is stale, `workspace_busy` while a turn holds the lock.",
+      "group": "B",
+      "kind": "command",
+      "name": "file.write",
+      "params": "FileWriteParams",
+      "replaces": [
+        "fs/write"
+      ],
+      "result": "FileWriteResult",
+      "timeout_ms": 60000
+    },
+    {
+      "doc": " Searches the workspace for text, line by line.",
+      "group": "B",
+      "kind": "query",
+      "name": "file.search",
+      "params": "FileSearchParams",
+      "replaces": [
+        "fs/search"
+      ],
+      "result": "FileSearchResult",
+      "timeout_ms": 30000
+    },
+    {
+      "doc": " Opens a read-only loopback address that serves an HTML file with its CSS and images for an iframe.",
+      "group": "B",
+      "kind": "command",
+      "name": "file.preview.open",
+      "params": "FilePreviewOpenParams",
+      "replaces": [],
+      "result": "FilePreviewOpenResult",
+      "timeout_ms": 60000
+    },
+    {
+      "doc": " Lists change sets of a workspace, newest first.",
+      "group": "B",
+      "kind": "query",
+      "name": "change.list",
+      "params": "ChangeListParams",
+      "replaces": [
+        "changeset/list"
+      ],
+      "result": "ChangeListResult",
+      "timeout_ms": 30000
+    },
+    {
+      "doc": " Reads one change set with its files and hunks; only one file when `path` is set.",
+      "group": "B",
+      "kind": "query",
+      "name": "change.get",
+      "params": "ChangeGetParams",
+      "replaces": [
+        "changeset/get"
+      ],
+      "result": "Change",
+      "timeout_ms": 30000
+    },
+    {
+      "doc": " Returns the unified diff of one file in a change set.",
+      "group": "B",
+      "kind": "query",
+      "name": "change.diff.get",
+      "params": "ChangeDiffGetParams",
+      "replaces": [],
+      "result": "ChangeDiffGetResult",
+      "timeout_ms": 30000
+    },
+    {
+      "doc": " Keeps or reverts files or hunks of a change set, or of every change set of a turn.",
+      "group": "B",
+      "kind": "command",
+      "name": "change.review",
+      "params": "ChangeReviewParams",
+      "replaces": [
+        "changeset/review"
+      ],
+      "result": "ChangeReviewResult",
+      "timeout_ms": 60000
+    },
+    {
+      "doc": " Lists the files a session created or changed, one entry per path with its latest change set.",
+      "group": "B",
+      "kind": "query",
+      "name": "change.file.list",
+      "params": "ChangeFileListParams",
+      "replaces": [],
+      "result": "ChangeFileListResult",
+      "timeout_ms": 30000
+    },
+    {
+      "doc": " Adds a note on a file, or on a change set when `change_id` is set.",
+      "group": "B",
+      "kind": "command",
+      "name": "change.note.add",
+      "params": "ChangeNoteAddParams",
+      "replaces": [
+        "review/note.add"
+      ],
+      "result": "ChangeNote",
+      "timeout_ms": 60000
+    },
+    {
+      "doc": " Changes the text or the anchor of a note.",
+      "group": "B",
+      "kind": "command",
+      "name": "change.note.update",
+      "params": "ChangeNoteUpdateParams",
+      "replaces": [
+        "review/note.update"
+      ],
+      "result": "ChangeNote",
+      "timeout_ms": 60000
+    },
+    {
+      "doc": " Marks a note as resolved or open again.",
+      "group": "B",
+      "kind": "command",
+      "name": "change.note.resolve",
+      "params": "ChangeNoteResolveParams",
+      "replaces": [
+        "review/note.resolve"
+      ],
+      "result": "ChangeNote",
+      "timeout_ms": 60000
+    },
+    {
+      "doc": " Deletes a note.",
+      "group": "B",
+      "kind": "command",
+      "name": "change.note.delete",
+      "params": "ChangeNoteDeleteParams",
+      "replaces": [
+        "review/note.delete"
+      ],
+      "result": "Empty",
+      "timeout_ms": 60000
+    },
+    {
+      "doc": " Lists notes of a workspace, of one file or of one change set.",
+      "group": "B",
+      "kind": "query",
+      "name": "change.note.list",
+      "params": "ChangeNoteListParams",
+      "replaces": [
+        "review/note.list"
+      ],
+      "result": "ChangeNoteListResult",
+      "timeout_ms": 30000
+    },
+    {
+      "doc": " Lists checkpoints of a workspace, newest first.",
+      "group": "B",
+      "kind": "query",
+      "name": "checkpoint.list",
+      "params": "CheckpointListParams",
+      "replaces": [
+        "checkpoint/list"
+      ],
+      "result": "CheckpointListResult",
+      "timeout_ms": 30000
+    },
+    {
+      "doc": " Lists files that differ between a checkpoint and another checkpoint or the working tree.",
+      "group": "B",
+      "kind": "query",
+      "name": "checkpoint.diff",
+      "params": "CheckpointDiffParams",
+      "replaces": [
+        "checkpoint/diff"
+      ],
+      "result": "CheckpointDiffResult",
+      "timeout_ms": 30000
+    },
+    {
+      "doc": " Restores files, the conversation or both to a checkpoint.",
+      "group": "B",
+      "kind": "command",
+      "name": "checkpoint.restore",
+      "params": "CheckpointRestoreParams",
+      "replaces": [
+        "checkpoint/restore"
+      ],
+      "result": "CheckpointRestoreResult",
+      "timeout_ms": 60000
+    },
+    {
+      "doc": " Reads the Git state of the workspace: branch, staged and unstaged files, conflicts and any paused operation.",
+      "group": "B",
+      "kind": "query",
+      "name": "git.status",
+      "params": "GitStatusParams",
+      "replaces": [
+        "git/status"
+      ],
+      "result": "GitStatusResult",
+      "timeout_ms": 30000
+    },
+    {
+      "doc": " Commits the staged files with the given message and returns the hooks' output.",
+      "group": "B",
+      "kind": "command",
+      "name": "git.commit.create",
+      "params": "GitCommitCreateParams",
+      "replaces": [
+        "git/commit"
+      ],
+      "result": "GitCommitResult",
+      "timeout_ms": 60000
+    },
+    {
+      "doc": " Pushes the current branch; `force_with_lease` needs `confirm` set by the user.",
+      "group": "B",
+      "kind": "command",
+      "name": "git.push",
+      "params": "GitPushParams",
+      "replaces": [
+        "git/push"
+      ],
+      "result": "GitPushResult",
+      "timeout_ms": 60000
+    },
+    {
+      "doc": " Continues a paused merge, rebase, cherry-pick, revert or am.",
+      "group": "B",
+      "kind": "command",
+      "name": "git.continue",
+      "params": "GitContinueParams",
+      "replaces": [
+        "git/continue"
+      ],
+      "result": "GitContinueResult",
+      "timeout_ms": 60000
+    },
+    {
+      "doc": " Drafts a commit message from the staged changes with a model; nothing is committed.",
+      "group": "B",
+      "kind": "command",
+      "name": "git.commit.draft",
+      "params": "GitCommitDraftParams",
+      "replaces": [
+        "git/generate_commit"
+      ],
+      "result": "GitCommitDraftResult",
+      "timeout_ms": 60000
+    },
+    {
+      "doc": " Drafts a pull request title and body from the branch changes with a model.",
+      "group": "B",
+      "kind": "command",
+      "name": "git.pr.draft",
+      "params": "GitPrDraftParams",
+      "replaces": [
+        "git/generate_pr"
+      ],
+      "result": "GitPrDraftResult",
+      "timeout_ms": 60000
+    },
+    {
+      "doc": " Opens a session that fixes the last failed commit; the session carries the hook output.",
+      "group": "B",
+      "kind": "command",
+      "name": "git.fix.commit",
+      "params": "GitFixParams",
+      "replaces": [
+        "git/fix_commit_failure"
+      ],
+      "result": "GitAiSessionResult",
+      "timeout_ms": 60000
+    },
+    {
+      "doc": " Opens a session that resolves the conflicts of a paused merge or rebase.",
+      "group": "B",
+      "kind": "command",
+      "name": "git.fix.conflict",
+      "params": "GitFixParams",
+      "replaces": [
+        "git/resolve_conflicts"
+      ],
+      "result": "GitAiSessionResult",
+      "timeout_ms": 60000
+    },
+    {
+      "doc": " Lists recent GitHub Actions runs of the current branch that failed.",
+      "group": "B",
+      "kind": "query",
+      "name": "git.ci.list",
+      "params": "GitCiListParams",
+      "replaces": [
+        "git/ci_failures"
+      ],
+      "result": "GitCiListResult",
+      "timeout_ms": 30000
+    },
+    {
+      "doc": " Reads the failed-step log of one CI run.",
+      "group": "B",
+      "kind": "query",
+      "name": "git.ci.log",
+      "params": "GitCiLogParams",
+      "replaces": [
+        "git/ci_log"
+      ],
+      "result": "GitCiLogResult",
+      "timeout_ms": 30000
+    },
+    {
+      "doc": " Starts an orchestration worker that fixes a failed CI run.",
+      "group": "B",
+      "kind": "command",
+      "name": "git.ci.fix",
+      "params": "GitCiFixParams",
+      "replaces": [
+        "git/ci_fix_task"
+      ],
+      "result": "GitCiFixResult",
+      "timeout_ms": 60000
+    },
+    {
+      "doc": " Lists the registered worktrees with age, size, Git state and who uses them.",
+      "group": "B",
+      "kind": "query",
+      "name": "worktree.list",
+      "params": "WorktreeListParams",
+      "replaces": [
+        "worktree/list"
+      ],
+      "result": "WorktreeListResult",
+      "timeout_ms": 30000
+    },
+    {
+      "doc": " Applies cleanup rules and lists which worktrees may be deleted; nothing is deleted.",
+      "group": "B",
+      "kind": "query",
+      "name": "worktree.cleanup.preview",
+      "params": "WorktreeCleanupPreviewParams",
+      "replaces": [
+        "worktree/cleanup_preview"
+      ],
+      "result": "WorktreeCleanupPreviewResult",
+      "timeout_ms": 30000
+    },
+    {
+      "doc": " Deletes the given worktrees after checking again that each one is safe to delete.",
+      "group": "B",
+      "kind": "command",
+      "name": "worktree.cleanup.apply",
+      "params": "WorktreeCleanupApplyParams",
+      "replaces": [
+        "worktree/cleanup_apply"
+      ],
+      "result": "WorktreeCleanupApplyResult",
+      "timeout_ms": 60000
+    },
+    {
+      "doc": " Totals of cost, tokens, calls and failures by day, provider and model for a time range.",
+      "group": "B",
+      "kind": "query",
+      "name": "usage.summary",
+      "params": "UsageSummaryParams",
+      "replaces": [
+        "usage/summary"
+      ],
+      "result": "UsageSummaryResult",
+      "timeout_ms": 30000
+    },
+    {
+      "doc": " Lists recorded model calls, newest first.",
+      "group": "B",
+      "kind": "query",
+      "name": "usage.call.list",
+      "params": "UsageCallListParams",
+      "replaces": [
+        "usage/calls"
+      ],
+      "result": "UsageCallListResult",
+      "timeout_ms": 30000
+    },
+    {
+      "doc": " Reads each budget with its limit, spend and state.",
+      "group": "B",
+      "kind": "query",
+      "name": "usage.budget.get",
+      "params": "Empty",
+      "replaces": [
+        "budgets/status"
+      ],
+      "result": "UsageBudgetGetResult",
+      "timeout_ms": 30000
     }
   ],
   "x-topics": [
@@ -10534,6 +17229,24 @@
       "event": "OrchestrationEvent",
       "keyed": true,
       "name": "orchestration"
+    },
+    {
+      "doc": " Files, locks, reviews and the code graph of one workspace.",
+      "event": "WorkspaceEvent",
+      "keyed": true,
+      "name": "workspace"
+    },
+    {
+      "doc": " Workspaces opened, closed or changed activity, in every workspace.",
+      "event": "WorkspacesEvent",
+      "keyed": false,
+      "name": "workspaces"
+    },
+    {
+      "doc": " Model catalogue, providers and keys, limits, automatic model settings and usage cost.",
+      "event": "ModelEvent",
+      "keyed": false,
+      "name": "model"
     }
   ]
 }

@@ -1,0 +1,234 @@
+/**
+ * Runs the real host on a throwaway profile and workspace. The provider comes
+ * from a catalog file and the workspace is registered through protocol v3 on
+ * stdio; the suite then talks v4 to the dev port of a second run.
+ */
+import { mkdtemp, mkdir, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+
+import { devTransport } from "../../../src/transports/dev";
+import type { OpenHost } from "../suite";
+import { MODEL_IDS, PROVIDER_ID, startModelServer } from "./model";
+
+const START_MS = 30_000;
+const STOP_MS = 5_000;
+
+const HOST_ENV = {
+  ...process.env,
+  // Keeps the host away from the Windows Credential Manager and local hardware.
+  WINDAGENT_TEST_CREDENTIALS: "memory",
+  WINDAGENT_TEST_OLLAMA_BASE: "http://127.0.0.1:1",
+  WINDAGENT_TEST_DISABLE_GPU_PROBE: "1",
+};
+
+const spawnHost = (binary: string, profile: string, extra: string[]) =>
+  Bun.spawn([binary, "--profile", "dev", "--profile-root", profile, ...extra], {
+    env: HOST_ENV,
+    stdin: "pipe",
+    stdout: "pipe",
+    stderr: "ignore",
+    windowsHide: true,
+  });
+
+type Host = ReturnType<typeof spawnHost>;
+
+/** Why the suite cannot run against this file, or nothing if it can. */
+export async function unusable(binary: string): Promise<string | undefined> {
+  if (!(await Bun.file(binary).exists())) {
+    return `không thấy ${binary}; chạy "bun run test:contract" hoặc đặt WINDAGENT_HOST_BIN`;
+  }
+  const help = Bun.spawn([binary, "--help"], { stdout: "pipe", windowsHide: true });
+  const usage = await new Response(help.stdout).text();
+  return usage.includes("--dev-api")
+    ? undefined
+    : `${binary} không có --dev-api (bản release, hoặc build trước khi host nói API v4)`;
+}
+
+async function within<T>(promise: Promise<T>, ms: number, what: string): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const late = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => reject(new Error(`host quá ${ms} ms: ${what}`)), ms);
+  });
+  try {
+    return await Promise.race([promise, late]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+/** Closing stdin is how the host is asked to stop. */
+async function stop(host: Host): Promise<void> {
+  try {
+    await host.stdin.end();
+    await within(host.exited, STOP_MS, "tự dừng");
+  } catch {
+    host.kill();
+    await host.exited;
+  }
+}
+
+/** Reads until `take` finds what it wants in the output so far. */
+async function read<T>(
+  reader: ReadableStreamDefaultReader<Uint8Array>,
+  buffered: { bytes: Buffer },
+  take: () => T | undefined,
+): Promise<T> {
+  for (;;) {
+    const found = take();
+    if (found !== undefined) return found;
+    const { value, done } = await reader.read();
+    if (done) throw new Error("host dừng trước khi trả lời");
+    buffered.bytes = Buffer.concat([buffered.bytes, value]);
+  }
+}
+
+/** Opens the workspace with protocol v3 and returns the id it keeps. */
+export async function register(binary: string, profile: string, path: string): Promise<string> {
+  const host = spawnHost(binary, profile, []);
+  const reader = host.stdout.getReader();
+  const buffered = { bytes: Buffer.alloc(0) };
+  const nextFrame = () => {
+    const { bytes } = buffered;
+    if (bytes.length < 4 || bytes.length < 4 + bytes.readUInt32LE(0)) return undefined;
+    const end = 4 + bytes.readUInt32LE(0);
+    buffered.bytes = bytes.subarray(end);
+    return JSON.parse(bytes.subarray(4, end).toString()) as {
+      id?: number;
+      result?: Record<string, unknown>;
+      error?: unknown;
+    };
+  };
+  let id = 0;
+  const request = async (method: string, params: unknown) => {
+    id += 1;
+    const body = Buffer.from(JSON.stringify({ jsonrpc: "2.0", id, method, params }));
+    const length = Buffer.alloc(4);
+    length.writeUInt32LE(body.length);
+    host.stdin.write(Buffer.concat([length, body]));
+    await host.stdin.flush();
+    for (;;) {
+      const frame = await within(read(reader, buffered, nextFrame), START_MS, method);
+      if (frame.id !== id) continue;
+      if (frame.error) throw new Error(`${method}: ${JSON.stringify(frame.error)}`);
+      return frame.result ?? {};
+    }
+  };
+  try {
+    await request("initialize", {
+      protocol_versions: [3],
+      client_info: { name: "contract", version: "0.1.0" },
+      requested_capabilities: ["workspace", "settings"],
+    });
+    const { workspace_id } = await request("workspace/open", { path });
+    if (typeof workspace_id !== "string") throw new Error("workspace/open không trả id");
+    return workspace_id;
+  } finally {
+    reader.releaseLock();
+    await stop(host);
+  }
+}
+
+async function git(cwd: string, ...args: string[]): Promise<void> {
+  const run = Bun.spawn(
+    ["git", "-c", "user.name=contract", "-c", "user.email=contract@example.invalid", ...args],
+    { cwd, stdout: "ignore", stderr: "pipe", windowsHide: true },
+  );
+  const errors = await new Response(run.stderr).text();
+  if ((await run.exited) !== 0) throw new Error(`git ${args[0]}: ${errors}`);
+}
+
+/** A repository whose remote is a bare one beside it, so pushing is harmless. */
+async function makeWorkspace(root: string): Promise<string> {
+  const remote = join(root, "remote.git");
+  const workspace = join(root, "workspace");
+  await mkdir(remote);
+  await git(remote, "init", "--bare", "--quiet");
+  await Bun.write(join(workspace, "README.md"), "# Dự án thử\n");
+  await Bun.write(join(workspace, "src", "lib.rs"), "pub fn answer() -> u32 {\n    42\n}\n");
+  await git(workspace, "init", "--quiet", "--initial-branch=main");
+  await git(workspace, "add", ".");
+  await git(workspace, "commit", "--quiet", "-m", "init");
+  await git(workspace, "remote", "add", "origin", remote);
+  await git(workspace, "commit", "--quiet", "--allow-empty", "-m", "chờ đẩy");
+  return workspace;
+}
+
+export async function writeProfile(profile: string, baseUrl: string): Promise<void> {
+  const provider = {
+    id: PROVIDER_ID,
+    name: "Model giả",
+    protocol: "openai_chat",
+    base_url: baseUrl,
+    auth: "none",
+    include_usage: false,
+  };
+  const models = MODEL_IDS.map((model_id) => ({
+    provider_id: PROVIDER_ID,
+    model_id,
+    display_name: model_id,
+    context_window: 128_000,
+    max_output_tokens: 4096,
+    supports_tools: true,
+    supports_reasoning: false,
+  }));
+  await Bun.write(
+    join(profile, "catalog", "models.user.json"),
+    JSON.stringify({ providers: [provider], models }),
+  );
+  await Bun.write(
+    join(profile, "config", "settings.json"),
+    JSON.stringify({
+      max_steps: 200,
+      command_timeout_s: 120,
+      external_agents: [],
+      acp_agents: [],
+      // No virtual machines, a question before each command, both models usable.
+      default_execution: "host",
+      host_permission_mode: "ask",
+      enabled_paid_models: MODEL_IDS.map((model_id) => ({ provider_id: PROVIDER_ID, model_id })),
+    }),
+  );
+}
+
+export const openHost =
+  (binary: string): OpenHost =>
+  async () => {
+    const root = await mkdtemp(join(tmpdir(), "wa-contract-"));
+    const model = startModelServer();
+    let host: Host | undefined;
+    const cleanup = async () => {
+      if (host) await stop(host);
+      model.stop();
+      // Windows lets go of the files of a finished process a moment later.
+      await rm(root, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 });
+    };
+    try {
+      const profile = join(root, "profile");
+      await writeProfile(profile, model.baseUrl);
+      const workspaceId = await register(binary, profile, await makeWorkspace(root));
+      host = spawnHost(binary, profile, ["--dev-api", "0"]);
+      const reader = host.stdout.getReader();
+      const buffered = { bytes: Buffer.alloc(0) };
+      const line = await within(
+        read(reader, buffered, () => {
+          const end = buffered.bytes.indexOf("\n");
+          return end < 0 ? undefined : buffered.bytes.subarray(0, end).toString();
+        }),
+        START_MS,
+        "in địa chỉ cổng dev",
+      );
+      reader.releaseLock();
+      // The first line of the dev port is its address and token.
+      const { url, token } = JSON.parse(line) as { url: string; token: string };
+      return {
+        transport: devTransport({ url, token }),
+        workspaceId,
+        modelRef: { provider_id: PROVIDER_ID, model_id: MODEL_IDS[0] },
+        cleanup,
+      };
+    } catch (error) {
+      await cleanup();
+      throw error;
+    }
+  };

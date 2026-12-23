@@ -7,7 +7,14 @@ import type {
 } from "../generated/types";
 import { apiError } from "./fail";
 import { seedAssistant } from "./ns/assistant";
+import { seedChanges } from "./ns/change";
+import { seedFiles } from "./ns/file";
+import { seedGit } from "./ns/git";
+import { seedModels } from "./ns/model";
+import { seedSetting } from "./ns/setting";
+import { seedUsage } from "./ns/usage";
 import { seedMachines } from "./ns/vm";
+import { seedWorkspaces } from "./ns/workspace";
 import { DEFAULT_MODEL, FALLBACK_MODEL, MOCK_WORKSPACE_ID, type Store } from "./state";
 import type { Script, Step, TurnRun } from "./turns";
 
@@ -76,6 +83,8 @@ function seedHistory(store: Store, title: string, age: number): void {
 
 interface SampleWorker {
   title: string;
+  /** The session of the worker, the one the machines of `ns/vm.ts` work for. */
+  sessionId?: string;
   runner: string;
   model: string;
   state: OrchestrationWorkerState;
@@ -103,6 +112,7 @@ const PLAN: [step: string, workers: SampleWorker[]][] = [
     [
       {
         title: "Khảo sát màn hình",
+        sessionId: "ses_worker_a",
         runner: "acp:agy",
         model: "GLM-5.3",
         state: "succeeded",
@@ -129,6 +139,7 @@ const PLAN: [step: string, workers: SampleWorker[]][] = [
     [
       {
         title: "Khung trang và thanh bên",
+        sessionId: "ses_worker_b",
         runner: "codex",
         model: "GPT-6.3 Astra",
         state: "running",
@@ -150,6 +161,7 @@ const PLAN: [step: string, workers: SampleWorker[]][] = [
       },
       {
         title: "Khung chat và giọng nói",
+        sessionId: "ses_worker_c",
         runner: "acp:opencode",
         model: "DeepSeek V4.1 Flash",
         state: "running",
@@ -171,6 +183,7 @@ const PLAN: [step: string, workers: SampleWorker[]][] = [
       },
       {
         title: "Cây thư mục và khung xem",
+        sessionId: "ses_worker_d",
         runner: "acp:opencode",
         model: "Muse Ember 1.1",
         state: "waiting_user",
@@ -282,6 +295,7 @@ function seedOrchestration(store: Store, sessionId: string): void {
           removed_lines: 6,
         })),
         spec: sample.spec,
+        ...(sample.sessionId !== undefined && { session_id: sample.sessionId }),
         ...(sample.startedAgo !== undefined && {
           started_ms: ago(sample.startedAgo),
           progress: sample.progress,
@@ -395,14 +409,14 @@ function seedRedesign(store: Store): void {
   };
   const answer = (text: string) =>
     store.addItem(record, { type: "assistant_message", text, spoken: false }, true, turnId);
-  const acted = (kind: "read" | "edit" | "agent", tool: string, title: string, target: string) =>
+  const acted = (kind: "read" | "edit" | "agent", tool: string, target: string) =>
     store.addItem(
       record,
       {
         type: "tool_call",
         tool_call_id: store.id("call"),
         tool,
-        title: `${title} ${target}`,
+        title: target,
         kind,
         status: "completed",
         args_preview: target,
@@ -412,19 +426,19 @@ function seedRedesign(store: Store): void {
     );
 
   ask("Tôi muốn bỏ thanh bên cũ, chỉ còn 5 trang. Lập kế hoạch trước, khoan sửa mã.", true);
-  acted("read", "read_file", "Đọc", "src/app/AppShell.tsx");
-  acted("read", "read_file", "Đọc", "README.md");
-  acted("edit", "write_file", "Viết", "docs/khao-sat.md");
-  acted("edit", "write_file", "Viết", "docs/ke-hoach.html");
+  acted("read", "read_file", "src/app/AppShell.tsx");
+  acted("read", "read_file", "README.md");
+  acted("edit", "write_file", "docs/khao-sat.md");
+  acted("edit", "write_file", "docs/ke-hoach.html");
   answer(
     "Kế hoạch có 4 bước, đang mở ở khung bên cạnh. Bước 3 phụ thuộc API v4 nên có thể phải chờ.\n\nBạn duyệt thì tôi bắt đầu dựng khung.",
   );
   ask("Duyệt. Chia cho worker làm song song nhé.");
-  acted("agent", "dispatch", "Giao việc", "Khung trang và thanh bên");
-  acted("agent", "dispatch", "Giao việc", "Khung chat và giọng nói");
-  acted("agent", "dispatch", "Giao việc", "Cây thư mục và khung xem");
-  acted("edit", "edit_file", "Sửa", "src/app/AppShell.tsx");
-  acted("edit", "write_file", "Viết", "src/app/Rail.tsx");
+  acted("agent", "dispatch", "Khung trang và thanh bên");
+  acted("agent", "dispatch", "Khung chat và giọng nói");
+  acted("agent", "dispatch", "Cây thư mục và khung xem");
+  acted("edit", "edit_file", "src/app/AppShell.tsx");
+  acted("edit", "write_file", "src/app/Rail.tsx");
   answer(
     "Bước 2 đang chạy với 3 worker. Có một việc cần bạn quyết định: worker cây thư mục muốn cài thêm một gói để kéo đổi độ rộng cột.",
   );
@@ -468,6 +482,14 @@ export function seed(store: Store, scenario: ScenarioName): void {
   TITLES.forEach((title, index) => seedHistory(store, title, (index + 1) * 3_600_000));
   seedRedesign(store);
   seedPlanAndSpec(store);
+  seedModels(store);
+  seedFiles(store);
+  seedUsage(store);
+  seedSetting(store);
+  seedChanges(store);
+  seedGit(store);
+  // Last: its counts are read from the sessions and plans seeded above.
+  seedWorkspaces(store);
   if (scenario === "many_sessions") {
     for (let index = store.sessions.size; index < 10_000; index++) {
       const at = store.now() - index * 600_000;
@@ -522,7 +544,7 @@ export function seed(store: Store, scenario: ScenarioName): void {
 
 const READ = {
   tool: "read_file",
-  title: "Đọc src/auth/session.ts",
+  title: "src/auth/session.ts",
   kind: "read",
   args: '{"path":"src/auth/session.ts"}',
   output: "export function refresh(token: string) {\n  return client.post('/refresh', { token });\n}",
@@ -530,7 +552,7 @@ const READ = {
 
 const TEST = {
   tool: "run_command",
-  title: "Chạy test",
+  title: "bun test",
   kind: "exec",
   args: "bun test src/auth",
   output: "12 pass\n0 fail\n",
@@ -564,7 +586,7 @@ function* approval(run: TurnRun): Step {
   yield* run.reasoning("Cần đẩy nhánh lên remote, việc này phải xin phép.");
   const pushed = yield* run.tool({
     tool: "run_command",
-    title: "Đẩy nhánh fix/login",
+    title: "fix/login",
     kind: "exec",
     args: "git push origin fix/login",
     output: "To origin\n * [new branch] fix/login -> fix/login\n",
@@ -613,7 +635,7 @@ function* longTask(run: TurnRun): Step {
   yield* run.tool(READ);
   yield* run.tool({
     tool: "search",
-    title: "Tìm nơi gọi refresh",
+    title: "refresh",
     kind: "search",
     args: '{"query":"refresh("}',
     output: "src/auth/guard.ts:14\nsrc/api/client.ts:52\n",
@@ -622,7 +644,7 @@ function* longTask(run: TurnRun): Step {
   const child = run.store.addSession({
     workspace_id: run.record.session.workspace_id,
     model_ref: run.turn.model_ref,
-    title: "Rà test phần đăng nhập",
+    title: "test phần đăng nhập",
     parent_session_id: run.record.session.session_id,
   });
   const started = run.store.now();
@@ -650,7 +672,7 @@ function* longTask(run: TurnRun): Step {
   todos(2);
   yield* run.tool({
     tool: "edit_file",
-    title: "Sửa src/auth/session.ts",
+    title: "src/auth/session.ts",
     kind: "edit",
     args: '{"path":"src/auth/session.ts"}',
     output: "Đã sửa 1 tệp.",
@@ -689,7 +711,7 @@ function* serviceDown(run: TurnRun): Step {
   run.store.setService("code", "failed", "Dịch vụ phân tích mã vừa dừng đột ngột.");
   const map = {
     tool: "code_graph",
-    title: "Tra nơi gọi refresh",
+    title: "refresh",
     kind: "search",
     args: '{"symbol":"refresh"}',
   } as const;

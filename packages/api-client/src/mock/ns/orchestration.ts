@@ -209,6 +209,8 @@ export class Orchestration {
 
   private publish(record: PlanRecord, event: OrchestrationEvent): void {
     this.bus.publish(`orchestration:${record.run.run_id}`, event);
+    // Counts of running workers show on the workspace list.
+    this.store.onWorkspaceTouched(record.run.workspace_id);
   }
 
   private workers(record: PlanRecord): OrchestrationWorker[] {
