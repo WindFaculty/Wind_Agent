@@ -393,6 +393,7 @@ pub struct HostState {
     pub browser: Arc<windagent_browser::BrowserManager>,
     pub browser_search: Arc<dyn windagent_gateway::search::BrowserSearchBackend>,
     pub(crate) lsp: Arc<crate::lsp::LspManager>,
+    pub codegraph: crate::codegraph::CodegraphService,
     pub skills: Arc<crate::skills::SkillManager>,
     pub checkpoints: Arc<crate::checkpoints::CheckpointManager>,
     pub scheduler: Arc<crate::scheduler::Scheduler>,
@@ -854,6 +855,7 @@ impl HostState {
             browser,
             browser_search,
             lsp,
+            codegraph: Default::default(),
             skills,
             checkpoints,
             scheduler: Arc::clone(&scheduler),
@@ -2327,6 +2329,7 @@ pub fn default_settings() -> HostSettings {
         orchestration: None,
         git_ai: None,
         look_around: None,
+        code_graph: None,
     }
 }
 

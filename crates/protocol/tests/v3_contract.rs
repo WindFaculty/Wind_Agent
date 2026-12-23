@@ -549,6 +549,7 @@ fn m2_host_settings_round_trip_all_new_fields() {
         orchestration: None,
         git_ai: None,
         look_around: None,
+        code_graph: None,
     };
     round_trip(&settings);
 }
@@ -1182,6 +1183,7 @@ fn m3a_host_settings_defaults_round_trip_and_backward_compat() {
                 }],
             }],
         }),
+        code_graph: Some(windagent_protocol::v3::CodeGraphSettings { agent_tool: true }),
         checkpoints: Some(CheckpointSettings {
             enabled: true,
             keep_turns: SafeU64::new(40),

@@ -1,6 +1,8 @@
 import { create } from "zustand";
 import type {
   ChangeSource,
+  GraphSemanticState,
+  GraphState,
   FsTreeEntry,
   SessionSummary,
   StorageMode,
@@ -47,6 +49,15 @@ export interface ReviewChanged {
   token: number;
 }
 
+export interface CodegraphChanged {
+  workspaceId: string;
+  snapshot: number;
+  state: GraphState;
+  semantic: GraphSemanticState;
+  changedFiles: string[];
+  token: number;
+}
+
 export interface WorkspaceStoreState {
   workspaces: Record<string, WorkspaceEntry>;
   order: string[];
@@ -56,6 +67,7 @@ export interface WorkspaceStoreState {
   lastExternal?: ExternalChange;
   lastFilesChanged?: FilesChanged;
   lastReviewChanged?: ReviewChanged;
+  lastCodegraph?: CodegraphChanged;
   externalToken: number;
   filesToken: number;
   reviewToken: number;
@@ -455,8 +467,20 @@ export const useWorkspaceStore = create<WorkspaceStoreState>()((set, get) => ({
           token: state.reviewToken + 1,
         };
       }
+      let lastCodegraph = state.lastCodegraph;
+      if (update.type === "codegraph_changed") {
+        lastCodegraph = {
+          workspaceId,
+          snapshot: update.snapshot,
+          state: update.state,
+          semantic: update.semantic,
+          changedFiles: update.changed_files,
+          token: (state.lastCodegraph?.token ?? 0) + 1,
+        };
+      }
       return {
         workspaces: { ...state.workspaces, [workspaceId]: next },
+        lastCodegraph,
         lastExternal,
         externalToken: lastExternal ? lastExternal.token : state.externalToken,
         lastFilesChanged,

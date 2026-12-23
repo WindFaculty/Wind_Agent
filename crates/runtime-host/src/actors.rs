@@ -340,6 +340,8 @@ impl WorkspaceActor {
                                 }
                             }
                         }
+                        // The UI reloads on demand; only derived indexes rescan.
+                        Ok(WorkspaceEvent::RescanNeeded) => {}
                         Err(tokio::sync::broadcast::error::RecvError::Closed) => break,
                         Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => {}
                     },
@@ -672,6 +674,7 @@ impl SessionActor {
         session.set_browser_manager(Arc::clone(&state.browser));
         session.set_browser_search(Arc::clone(&state.browser_search));
         session.set_lsp_service(state.lsp.clone());
+        crate::code_graph_agent::install(&session, &state, &workspace, &settings);
         let browser_enabled = settings
             .browser
             .as_ref()
@@ -795,6 +798,7 @@ impl SessionActor {
         session.set_browser_manager(Arc::clone(&state.browser));
         session.set_browser_search(Arc::clone(&state.browser_search));
         session.set_lsp_service(state.lsp.clone());
+        crate::code_graph_agent::install(&session, &state, &workspace.workspace, &settings);
         let browser_enabled = settings
             .browser
             .as_ref()

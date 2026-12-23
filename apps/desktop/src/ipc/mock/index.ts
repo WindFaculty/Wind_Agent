@@ -71,6 +71,7 @@ import {
   type MockChangeSetFile,
   type MockHunk,
 } from "./changesets";
+import { buildMockGraph, createCodegraphMock, mockSource } from "./codegraph";
 import {
   AGENT_REPLY,
   FIXTURE_FILES,
@@ -5003,6 +5004,25 @@ export function createMockHost(): HostClient {
         total_len: bytes.length,
       };
     },
+  };
+
+  Object.assign(
+    handlers,
+    createCodegraphMock((_target, update) => {
+      for (const workspace of state.workspaces.values()) emitWorkspace(state, workspace, update);
+    }),
+  );
+
+  const readWorkspaceFile = handlers["fs/read"]!;
+  const graphSources = new Map(buildMockGraph().files.map((file) => [file.path, file]));
+  handlers["fs/read"] = (params) => {
+    const file = graphSources.get(params.path);
+    const workspace = state.workspaces.get(params.workspace_id);
+    if (file && workspace && !workspace.files.has(params.path)) {
+      const content = mockSource(file);
+      workspace.files.set(params.path, { content, version: versionFor(state, content) });
+    }
+    return readWorkspaceFile(params);
   };
 
   const call: HostClient["call"] = async <M extends Method>(

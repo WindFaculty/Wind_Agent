@@ -29,6 +29,7 @@ async fn wait_for_event(
                     return true;
                 }
             }
+            Ok(Ok(WorkspaceEvent::RescanNeeded)) => {}
             Ok(Err(_)) | Err(_) => return false,
         }
     }
@@ -81,7 +82,9 @@ async fn watcher_reports_external_edits_and_suppresses_our_own_commit_echo() {
     let events = drain_for(&mut receiver, Duration::from_millis(1500)).await;
     let mut saw_agent = false;
     for event in events {
-        let WorkspaceEvent::FilesChanged { paths, source } = event;
+        let WorkspaceEvent::FilesChanged { paths, source } = event else {
+            continue;
+        };
         if source == EventSource::Agent && paths.iter().any(|path| path == "watch.txt") {
             saw_agent = true;
         }

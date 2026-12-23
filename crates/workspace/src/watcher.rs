@@ -5,6 +5,10 @@
 //! `.git/`, `.windagent/` and our own `*.wa-tmp-*` temps are ignored. Writes
 //! made by a commit are reported by the commit path with the ChangeSet source;
 //! watcher echoes of those writes are suppressed for 2 s by `(path, post_hash)`.
+//!
+//! [`WorkspaceEvent::RescanNeeded`] reports the losses `notify` tells us about.
+//! It does not report all of them: notify 8.2 ignores a `ReadDirectoryChangesW`
+//! overflow, so a consumer that must be exact also has to re-check the disk.
 
 use std::fs;
 use std::path::Path;
@@ -55,6 +59,9 @@ pub enum WorkspaceEvent {
         paths: Vec<String>,
         source: EventSource,
     },
+    /// Changes may have been lost; anything derived from files must be
+    /// re-checked against disk.
+    RescanNeeded,
 }
 
 /// A write made by our own commit, used to suppress the watcher echo.
@@ -77,12 +84,16 @@ pub(crate) fn start(workspace: &Arc<Workspace>) -> Result<(), WorkspaceError> {
     let weak = Arc::downgrade(workspace);
     let root = workspace.root().to_path_buf();
     let mut debouncer = new_debouncer(DEBOUNCE, None, move |result: DebounceEventResult| {
-        let Ok(events) = result else {
-            return;
-        };
         let Some(workspace) = weak.upgrade() else {
             return;
         };
+        let Ok(events) = result else {
+            workspace.emit(WorkspaceEvent::RescanNeeded);
+            return;
+        };
+        if events.iter().any(|event| loses_changes(&event.event)) {
+            workspace.emit(WorkspaceEvent::RescanNeeded);
+        }
         let mut paths = Vec::new();
         for event in events {
             if matches!(event.event.kind, EventKind::Access(_)) {
@@ -119,6 +130,11 @@ pub(crate) fn start(workspace: &Arc<Workspace>) -> Result<(), WorkspaceError> {
         _debouncer: debouncer,
     });
     Ok(())
+}
+
+/// A rescan request, or a change that does not say what changed.
+fn loses_changes(event: &notify::Event) -> bool {
+    event.need_rescan() || (event.paths.is_empty() && !matches!(event.kind, EventKind::Access(_)))
 }
 
 fn is_internal_path(display: &str) -> bool {
@@ -162,6 +178,22 @@ mod tests {
         assert!(is_internal_path("src/.a.wa-tmp-1"));
         assert!(!is_internal_path("src/main.rs"));
         assert!(!is_internal_path(".gitignore"));
+    }
+
+    #[test]
+    fn rescan_requests_and_pathless_changes_count_as_lost() {
+        use notify::event::{AccessKind, Event, Flag};
+
+        assert!(loses_changes(
+            &Event::new(EventKind::Other).set_flag(Flag::Rescan)
+        ));
+        assert!(loses_changes(&Event::new(EventKind::Any)));
+        assert!(!loses_changes(&Event::new(EventKind::Access(
+            AccessKind::Any
+        ))));
+        assert!(!loses_changes(
+            &Event::new(EventKind::Any).add_path("a.rs".into())
+        ));
     }
 
     #[test]

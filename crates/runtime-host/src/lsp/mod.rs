@@ -28,6 +28,20 @@ use client::Rpc;
 use discover::{Launch, installed_launch, language_name, path_launch, server_id};
 pub(crate) use install::InstallError;
 
+/// The rust-analyzer the user has, found the way the language server is.
+pub(crate) async fn rust_analyzer(
+    workspace: &windagent_workspace::registry::Workspace,
+    supervisor: &crate::supervisor::ProcessSupervisor,
+) -> Result<Option<std::path::PathBuf>, String> {
+    let launch = discover::path_launch(
+        windagent_protocol::v3::LspLanguage::Rust,
+        Some(workspace),
+        supervisor,
+    )
+    .await?;
+    Ok(launch.map(|launch| launch.program))
+}
+
 const CRASH_WINDOW: Duration = Duration::from_secs(60);
 const QUERY_TIMEOUT: Duration = Duration::from_secs(10);
 const STOP_TIMEOUT: Duration = Duration::from_millis(200);

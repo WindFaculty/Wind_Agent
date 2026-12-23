@@ -9,11 +9,12 @@ use std::{collections::HashMap, future::Future, io, pin::Pin, sync::Arc};
 
 use serde_json::{Map, Value};
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite};
+use windagent_platform::trace;
 use windagent_protocol::{
     JSON_RPC,
     v3::{
-        CAPABILITIES, ClientMethod, DEFAULT_MAX_FRAME_BYTES, ErrorCode, HEALTH, INITIALIZE,
-        RpcError, SHUTDOWN,
+        CAPABILITIES, CODEGRAPH_STATUS, ClientMethod, DEFAULT_MAX_FRAME_BYTES, ErrorCode, HEALTH,
+        INITIALIZE, RpcError, SHUTDOWN,
     },
 };
 
@@ -226,11 +227,22 @@ async fn dispatch(router: Arc<Router>, context: Arc<HostContext>, body: Vec<u8>)
         return;
     }
 
-    let result = match entry.handler {
-        HandlerEntry::Standard(handler) => handler(Arc::clone(&context), params)
-            .await
-            .map_err(RpcError::from_code),
-        HandlerEntry::Detailed(handler) => handler(Arc::clone(&context), params).await,
+    let handled = async {
+        match entry.handler {
+            HandlerEntry::Standard(handler) => handler(Arc::clone(&context), params)
+                .await
+                .map_err(RpcError::from_code),
+            HandlerEntry::Detailed(handler) => handler(Arc::clone(&context), params).await,
+        }
+    };
+    // The code map's own polling would bury everything else.
+    let result = if method == CODEGRAPH_STATUS || method.starts_with("codegraph/trace_") {
+        handled.await
+    } else {
+        let span = trace::span(method, "rpc");
+        let result = span.scope(handled).await;
+        span.finish(result.is_ok());
+        result
     };
     match result {
         Ok(result) => {

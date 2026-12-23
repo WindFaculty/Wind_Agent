@@ -429,6 +429,28 @@ import type {
   WorktreeCleanupPreviewResult,
   WorktreeListParams,
   WorktreeListResult,
+  CodegraphFlowParams,
+  CodegraphFlowResult,
+  CodegraphImpactParams,
+  CodegraphImpactResult,
+  CodegraphInspectParams,
+  CodegraphInspectResult,
+  CodegraphMapParams,
+  CodegraphMapResult,
+  CodegraphNeighborsParams,
+  CodegraphNeighborsResult,
+  CodegraphSearchParams,
+  CodegraphSearchResult,
+  CodegraphSemanticRefreshParams,
+  CodegraphSemanticRefreshResult,
+  CodegraphStatusParams,
+  CodegraphStatusResult,
+  CodegraphTraceControlParams,
+  CodegraphTraceControlResult,
+  CodegraphTraceGetParams,
+  CodegraphTraceGetResult,
+  CodegraphTraceListParams,
+  CodegraphTraceListResult,
 } from "../generated/protocol";
 
 /** Error object returned by the `rpc_call` bridge command. */
@@ -820,6 +842,50 @@ export interface MethodTypes {
   "assistant/set_config": {
     params: AssistantSetConfigParams;
     result: AssistantSetConfigResult;
+  };
+  "codegraph/flow": {
+    params: CodegraphFlowParams;
+    result: CodegraphFlowResult;
+  };
+  "codegraph/impact": {
+    params: CodegraphImpactParams;
+    result: CodegraphImpactResult;
+  };
+  "codegraph/inspect": {
+    params: CodegraphInspectParams;
+    result: CodegraphInspectResult;
+  };
+  "codegraph/map": {
+    params: CodegraphMapParams;
+    result: CodegraphMapResult;
+  };
+  "codegraph/neighbors": {
+    params: CodegraphNeighborsParams;
+    result: CodegraphNeighborsResult;
+  };
+  "codegraph/search": {
+    params: CodegraphSearchParams;
+    result: CodegraphSearchResult;
+  };
+  "codegraph/semantic_refresh": {
+    params: CodegraphSemanticRefreshParams;
+    result: CodegraphSemanticRefreshResult;
+  };
+  "codegraph/status": {
+    params: CodegraphStatusParams;
+    result: CodegraphStatusResult;
+  };
+  "codegraph/trace_control": {
+    params: CodegraphTraceControlParams;
+    result: CodegraphTraceControlResult;
+  };
+  "codegraph/trace_get": {
+    params: CodegraphTraceGetParams;
+    result: CodegraphTraceGetResult;
+  };
+  "codegraph/trace_list": {
+    params: CodegraphTraceListParams;
+    result: CodegraphTraceListResult;
   };
 }
 

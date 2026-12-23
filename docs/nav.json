@@ -20,7 +20,8 @@
         { "path": "docs/atlas/architecture.html", "title": "Kiến trúc qua sơ đồ" },
         { "path": "docs/atlas/flows.html", "title": "Luồng chạy từng bước" },
         { "path": "docs/atlas/traceability.html", "title": "Truy vết yêu cầu" },
-        { "path": "docs/atlas/tools.html", "title": "Bản tương tác và video" }
+        { "path": "docs/atlas/tools.html", "title": "Bản tương tác và video" },
+        { "path": "docs/guides/code-map.html", "title": "Bản đồ mã (code map)" }
       ]
     },
     {
@@ -199,7 +200,8 @@
         { "path": "docs/adr/ADR-G7-005-guest-agent-runtime.html", "title": "G7-005 · Runtime agent trong guest" },
         { "path": "docs/adr/ADR-ORCH-001-async-orchestration-core.html", "title": "ORCH-001 · Lõi orchestration bất đồng bộ" },
         { "path": "docs/adr/ADR-ORCH-002-mcp-orch-worker-bridge.html", "title": "ORCH-002 · MCP windagent-orch cho worker ngoài" },
-        { "path": "docs/adr/ADR-ORCH-003-coordinator-limited-approval.html", "title": "ORCH-003 · Coordinator duyệt quyền có giới hạn" }
+        { "path": "docs/adr/ADR-ORCH-003-coordinator-limited-approval.html", "title": "ORCH-003 · Coordinator duyệt quyền có giới hạn" },
+        { "path": "docs/adr/ADR-CI-001-code-graph.html", "title": "CI-001 · Bản đồ mã từ cú pháp" }
       ]
     },
     {

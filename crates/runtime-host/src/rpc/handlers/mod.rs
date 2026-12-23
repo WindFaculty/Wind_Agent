@@ -6,6 +6,9 @@
 mod agent_vm;
 mod assistant;
 mod changeset;
+mod codegraph;
+pub(crate) use codegraph::uncommitted_files;
+mod codegraph_trace;
 mod company;
 mod files;
 mod gateway;
@@ -63,6 +66,7 @@ pub(crate) fn router() -> (Router, Vec<String>) {
     register_group(&mut router, session::register);
     register_group(&mut router, session::register_permission);
     register_group(&mut router, changeset::register);
+    register_group(&mut router, codegraph_trace::register);
     register_group(&mut router, review::register);
     register_group(&mut router, misc::register_models);
     register_group(&mut router, gateway::register);
@@ -91,6 +95,7 @@ pub(crate) fn router() -> (Router, Vec<String>) {
     register_group(&mut router, orch::register);
     register_group(&mut router, agent_vm::register);
     register_group(&mut router, assistant::register);
+    register_group(&mut router, codegraph::register);
 
     #[cfg(feature = "g2-test-directives")]
     router.register(

@@ -144,8 +144,9 @@ pub fn list_tree(
     Ok(entries)
 }
 
-/// Walks non-ignored files and returns their workspace-relative paths.
-pub(crate) fn walk_files(
+/// Files of the workspace, relative to its root: ignore rules apply and, unless
+/// `include_secret`, secret files are left out.
+pub fn walk_files(
     workspace: &Workspace,
     include_secret: bool,
 ) -> Result<Vec<std::path::PathBuf>, WorkspaceError> {

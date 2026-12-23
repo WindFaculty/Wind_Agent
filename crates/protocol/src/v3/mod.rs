@@ -12,6 +12,7 @@ pub mod budgets;
 pub mod changeset;
 pub mod checkpoint;
 pub mod codec;
+pub mod codegraph;
 pub mod common;
 pub mod company;
 pub mod credentials;
@@ -48,6 +49,7 @@ pub use budgets::*;
 pub use changeset::*;
 pub use checkpoint::*;
 pub use codec::{read_frame, write_frame};
+pub use codegraph::*;
 pub use common::*;
 pub use company::*;
 pub use credentials::*;
@@ -491,6 +493,28 @@ pub enum ClientMethod {
     LookAroundRunNow,
     #[serde(rename = "look_around/dismiss")]
     LookAroundDismiss,
+    #[serde(rename = "codegraph/status")]
+    CodegraphStatus,
+    #[serde(rename = "codegraph/map")]
+    CodegraphMap,
+    #[serde(rename = "codegraph/search")]
+    CodegraphSearch,
+    #[serde(rename = "codegraph/inspect")]
+    CodegraphInspect,
+    #[serde(rename = "codegraph/neighbors")]
+    CodegraphNeighbors,
+    #[serde(rename = "codegraph/flow")]
+    CodegraphFlow,
+    #[serde(rename = "codegraph/impact")]
+    CodegraphImpact,
+    #[serde(rename = "codegraph/semantic_refresh")]
+    CodegraphSemanticRefresh,
+    #[serde(rename = "codegraph/trace_control")]
+    CodegraphTraceControl,
+    #[serde(rename = "codegraph/trace_list")]
+    CodegraphTraceList,
+    #[serde(rename = "codegraph/trace_get")]
+    CodegraphTraceGet,
     #[serde(rename = "memory/upkeep/run")]
     MemoryUpkeepRun,
     #[serde(rename = "memory/upkeep/list")]
@@ -722,6 +746,17 @@ impl ClientMethod {
             Self::LookAroundList => LOOK_AROUND_LIST,
             Self::LookAroundRunNow => LOOK_AROUND_RUN_NOW,
             Self::LookAroundDismiss => LOOK_AROUND_DISMISS,
+            Self::CodegraphStatus => CODEGRAPH_STATUS,
+            Self::CodegraphMap => CODEGRAPH_MAP,
+            Self::CodegraphSearch => CODEGRAPH_SEARCH,
+            Self::CodegraphInspect => CODEGRAPH_INSPECT,
+            Self::CodegraphNeighbors => CODEGRAPH_NEIGHBORS,
+            Self::CodegraphFlow => CODEGRAPH_FLOW,
+            Self::CodegraphImpact => CODEGRAPH_IMPACT,
+            Self::CodegraphSemanticRefresh => CODEGRAPH_SEMANTIC_REFRESH,
+            Self::CodegraphTraceControl => CODEGRAPH_TRACE_CONTROL,
+            Self::CodegraphTraceList => CODEGRAPH_TRACE_LIST,
+            Self::CodegraphTraceGet => CODEGRAPH_TRACE_GET,
             Self::MemoryUpkeepRun => MEMORY_UPKEEP_RUN,
             Self::MemoryUpkeepList => MEMORY_UPKEEP_LIST,
             Self::CompanyEmployeeDocGet => COMPANY_EMPLOYEE_DOC_GET,
@@ -900,6 +935,17 @@ pub const fn capability_for(method: ClientMethod) -> &'static str {
         | ClientMethod::LookAroundList
         | ClientMethod::LookAroundRunNow
         | ClientMethod::LookAroundDismiss => "orch",
+        ClientMethod::CodegraphStatus
+        | ClientMethod::CodegraphMap
+        | ClientMethod::CodegraphSearch
+        | ClientMethod::CodegraphInspect
+        | ClientMethod::CodegraphNeighbors
+        | ClientMethod::CodegraphFlow
+        | ClientMethod::CodegraphImpact
+        | ClientMethod::CodegraphSemanticRefresh
+        | ClientMethod::CodegraphTraceControl
+        | ClientMethod::CodegraphTraceList
+        | ClientMethod::CodegraphTraceGet => "codegraph",
         ClientMethod::AcpRegistry | ClientMethod::AcpAgentsList | ClientMethod::AcpAgentsProbe => {
             "acp"
         }
@@ -1174,6 +1220,17 @@ mod tests {
             ClientMethod::LookAroundList,
             ClientMethod::LookAroundRunNow,
             ClientMethod::LookAroundDismiss,
+            ClientMethod::CodegraphStatus,
+            ClientMethod::CodegraphMap,
+            ClientMethod::CodegraphSearch,
+            ClientMethod::CodegraphInspect,
+            ClientMethod::CodegraphNeighbors,
+            ClientMethod::CodegraphFlow,
+            ClientMethod::CodegraphImpact,
+            ClientMethod::CodegraphSemanticRefresh,
+            ClientMethod::CodegraphTraceControl,
+            ClientMethod::CodegraphTraceList,
+            ClientMethod::CodegraphTraceGet,
             ClientMethod::MemoryUpkeepRun,
             ClientMethod::MemoryUpkeepList,
             ClientMethod::CompanyEmployeeDocGet,
@@ -1200,6 +1257,6 @@ mod tests {
                 method.as_str()
             );
         }
-        assert_eq!(names.len(), 215);
+        assert_eq!(names.len(), 226);
     }
 }

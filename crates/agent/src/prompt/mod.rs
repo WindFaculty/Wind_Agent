@@ -178,6 +178,19 @@ fn orchestrate_with_environment(in_vm: bool, in_guest: bool) -> &'static str {
         .as_str()
 }
 
+/// Follows the mode instructions in a session that has `code_graph`. They name
+/// `grep` and `search_symbol` for exploring, and a model then never tries it.
+pub const CODE_GRAPH_INSTRUCTIONS: &str = "\
+## Bản đồ mã
+
+Phiên này có tool `code_graph`: đồ thị lời gọi của cả workspace, gồm cả đường từ giao diện qua RPC vào backend. Với các câu hỏi dưới đây, gọi nó trước `grep`/`search_symbol`; một lần gọi thay cho nhiều lượt tìm và đọc tệp.
+- Ai gọi hàm X: `neighbors` với `direction: \"in\"`. Hàm X gọi gì: `neighbors` với `direction: \"out\"`.
+- Một hàm giao diện hay handler dẫn tới đâu: `flow`.
+- Những RPC hay thao tác giao diện nào dẫn tới hàm X, qua bao nhiêu lớp gọi cũng được: `entry_points`. Một lần gọi trả đủ danh sách kèm đường đi, không cần lần từng tầng.
+- Đổi X thì ảnh hưởng những đâu, kể cả test: `impact`.
+- Chưa biết `id` của X: `search` theo tên trước.
+Cạnh ghi `proven` đã được xác minh bằng thông tin kiểu: dùng luôn làm câu trả lời, đừng `grep` lại tên đó hay mở tệp để kiểm tra lại. Cạnh ghi `maybe` chưa chắc đúng: đọc mã tại dòng đó để xác nhận. `neighbors` bỏ lời gọi từ test và báo số đã bỏ; cần chúng thì thêm `tests: true`. Tìm chuỗi văn bản thì vẫn dùng `grep`.";
+
 /// Mode-specific system prompt instructions injected into the `mode_instructions`
 /// segment of [`crate::context::build_system_extra`] (DES-G5-201).
 #[must_use]

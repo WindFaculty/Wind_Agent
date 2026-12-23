@@ -576,6 +576,10 @@ impl HostProcess {
                 if let Some(existing) = std::env::var_os("PATH") {
                     paths.extend(std::env::split_paths(&existing));
                 }
+                // Callers often pass the inherited PATH too, and cmd.exe stops
+                // finding programs once it is several thousand characters long.
+                let mut seen = std::collections::HashSet::new();
+                paths.retain(|path| seen.insert(path.clone()));
                 command.env("PATH", std::env::join_paths(paths).expect("PATH"));
             } else {
                 command.env(name, value);

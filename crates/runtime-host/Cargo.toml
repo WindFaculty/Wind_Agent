@@ -35,6 +35,7 @@ url.workspace = true
 uuid.workspace = true
 windagent-agent.workspace = true
 windagent-browser.workspace = true
+windagent-codegraph.workspace = true
 windagent-desktop-control.workspace = true
 windagent-gateway.workspace = true
 windagent-guestd-proto = { path = "../guestd-proto" }

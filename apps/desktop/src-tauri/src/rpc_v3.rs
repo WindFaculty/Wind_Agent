@@ -35,17 +35,20 @@ use windagent_protocol::{
         BrowserOpenProfileParams, BrowserRunParams, BrowserStatusParams, BudgetsStatusParams,
         CAPABILITIES, ChangesetGetParams, ChangesetListParams, ChangesetReviewParams,
         CheckpointDiffParams, CheckpointListParams, CheckpointRestoreParams, ClientMethod,
-        CredentialsDeleteParams, CredentialsPromptParams, CredentialsStatusParams,
-        DEFAULT_MAX_FRAME_BYTES, ErrorCode, FsReadParams, FsSearchParams, FsTreeParams,
-        FsWriteParams, GitCiFailuresParams, GitCiFixTaskParams, GitCiLogParams, GitCommitParams,
-        GitContinueParams, GitFixCommitFailureParams, GitGenerateCommitParams, GitGeneratePrParams,
-        GitPushParams, GitResolveConflictsParams, GitStatusParams, HOST_UPDATE, HealthParams,
-        HooksApproveParams, HooksListParams, HooksSetEnabledParams, HostStatusParams,
-        InitializeResult, LSP_STATUS, LspInstallParams, MCP_STATUS, ManagerSummaryParams,
-        McpImportParams, McpListParams, McpLoginParams, McpLogoutParams, McpRemoveParams,
-        McpRestartParams, McpUpsertParams, MemoryDeleteParams, MemoryListParams, MemoryUndoParams,
-        MemoryUpdateParams, ModelsListParams, ModelsRefreshParams, ORCH_UPDATE, OllamaPullParams,
-        OllamaStatusParams, OrchAttentionDismissParams, OrchAttentionListParams,
+        CodegraphFlowParams, CodegraphImpactParams, CodegraphInspectParams, CodegraphMapParams,
+        CodegraphNeighborsParams, CodegraphSearchParams, CodegraphSemanticRefreshParams,
+        CodegraphStatusParams, CodegraphTraceControlParams, CodegraphTraceGetParams,
+        CodegraphTraceListParams, CredentialsDeleteParams, CredentialsPromptParams,
+        CredentialsStatusParams, DEFAULT_MAX_FRAME_BYTES, ErrorCode, FsReadParams, FsSearchParams,
+        FsTreeParams, FsWriteParams, GitCiFailuresParams, GitCiFixTaskParams, GitCiLogParams,
+        GitCommitParams, GitContinueParams, GitFixCommitFailureParams, GitGenerateCommitParams,
+        GitGeneratePrParams, GitPushParams, GitResolveConflictsParams, GitStatusParams,
+        HOST_UPDATE, HealthParams, HooksApproveParams, HooksListParams, HooksSetEnabledParams,
+        HostStatusParams, InitializeResult, LSP_STATUS, LspInstallParams, MCP_STATUS,
+        ManagerSummaryParams, McpImportParams, McpListParams, McpLoginParams, McpLogoutParams,
+        McpRemoveParams, McpRestartParams, McpUpsertParams, MemoryDeleteParams, MemoryListParams,
+        MemoryUndoParams, MemoryUpdateParams, ModelsListParams, ModelsRefreshParams, ORCH_UPDATE,
+        OllamaPullParams, OllamaStatusParams, OrchAttentionDismissParams, OrchAttentionListParams,
         OrchGateResolveParams, OrchMessageListParams, OrchMessageReplyParams, OrchRunGetParams,
         OrchRunListParams, OrchTaskListParams, OrchTriggerListParams, OrchTriggerPollParams,
         OrchTriggerRemoveParams, OrchTriggerUpsertParams, OrchWorkerAbandonParams,
@@ -533,6 +536,19 @@ pub fn prepare_params(
             typed_params::<WorktreeCleanupPreviewParams>(params)
         }
         ClientMethod::WorktreeCleanupApply => typed_params::<WorktreeCleanupApplyParams>(params),
+        ClientMethod::CodegraphStatus => typed_params::<CodegraphStatusParams>(params),
+        ClientMethod::CodegraphMap => typed_params::<CodegraphMapParams>(params),
+        ClientMethod::CodegraphSearch => typed_params::<CodegraphSearchParams>(params),
+        ClientMethod::CodegraphInspect => typed_params::<CodegraphInspectParams>(params),
+        ClientMethod::CodegraphNeighbors => typed_params::<CodegraphNeighborsParams>(params),
+        ClientMethod::CodegraphFlow => typed_params::<CodegraphFlowParams>(params),
+        ClientMethod::CodegraphImpact => typed_params::<CodegraphImpactParams>(params),
+        ClientMethod::CodegraphSemanticRefresh => {
+            typed_params::<CodegraphSemanticRefreshParams>(params)
+        }
+        ClientMethod::CodegraphTraceControl => typed_params::<CodegraphTraceControlParams>(params),
+        ClientMethod::CodegraphTraceList => typed_params::<CodegraphTraceListParams>(params),
+        ClientMethod::CodegraphTraceGet => typed_params::<CodegraphTraceGetParams>(params),
     }
 }
 
@@ -1459,6 +1475,55 @@ mod tests {
         assert_eq!(seen.len(), 1);
         assert_eq!(seen[0]["method"], json!(ORCH_UPDATE));
         assert_eq!(seen[0]["params"]["change"]["type"], json!("task_upserted"));
+    }
+
+    #[test]
+    fn codegraph_methods_accept_what_the_desktop_sends() {
+        let cases: &[(&str, Value)] = &[
+            ("codegraph/status", json!({ "workspace_id": "ws-1" })),
+            (
+                "codegraph/map",
+                json!({ "workspace_id": "ws-1", "include_tests": true }),
+            ),
+            (
+                "codegraph/search",
+                json!({ "workspace_id": "ws-1", "query": "open", "limit": 30 }),
+            ),
+            (
+                "codegraph/inspect",
+                json!({ "workspace_id": "ws-1", "target": "src/lib.rs#open" }),
+            ),
+            (
+                "codegraph/neighbors",
+                json!({ "workspace_id": "ws-1", "target": "src/lib.rs", "direction": "out", "limit": 500 }),
+            ),
+            (
+                "codegraph/flow",
+                json!({ "workspace_id": "ws-1", "entry": "src/lib.rs#open", "depth": 5, "goal": "src/a.rs" }),
+            ),
+            (
+                "codegraph/impact",
+                json!({ "workspace_id": "ws-1", "targets": [] }),
+            ),
+            (
+                "codegraph/semantic_refresh",
+                json!({ "workspace_id": "ws-1" }),
+            ),
+            ("codegraph/trace_control", json!({ "enabled": true })),
+            ("codegraph/trace_list", json!({})),
+            (
+                "codegraph/trace_get",
+                json!({ "trace_id": "1", "workspace_id": "ws-1" }),
+            ),
+        ];
+        for (name, params) in cases {
+            let method = parse_client_method(name).expect("method in allowlist");
+            assert!(is_exposed(method), "{name}");
+            let sent = prepare_params(method, params.clone(), 0).expect("valid params accepted");
+            for (key, value) in params.as_object().expect("object") {
+                assert_eq!(&sent[key], value, "{name} {key}");
+            }
+        }
     }
 
     #[test]

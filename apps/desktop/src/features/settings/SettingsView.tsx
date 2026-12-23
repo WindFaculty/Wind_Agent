@@ -25,6 +25,7 @@ import { useWorkspaceStore } from "../../state/workspaceStore";
 import { Select } from "../../ui/Select";
 import { HooksPanel } from "../extensions/HooksPanel";
 import { LspSettingsPanel } from "../extensions/LspSettingsPanel";
+import { CodeGraphSettingsPanel } from "../codegraph/CodeGraphSettingsPanel";
 import { McpPanel } from "../extensions/McpPanel";
 import { EmployeeDocsPanel } from "../company/EmployeeDocsPanel";
 import { MemoryPanel } from "../extensions/MemoryPanel";
@@ -439,6 +440,8 @@ export function SettingsView({ workspaceId }: { workspaceId?: string }) {
         <h2>{vi.settings.defaultModel}</h2>
         <ModelSelectors />
       </section>
+
+      <CodeGraphSettingsPanel />
 
       <section className="panel" data-testid="host-safety">
         <h2>{vi.safety.title}</h2>
