@@ -4348,6 +4348,27 @@ export interface OrchestrationRunListResult {
   items: OrchestrationRun[];
   next_cursor?: Cursor;
 }
+export interface OrchestrationRunner {
+  /**
+   * `false` when it cannot be used now; `reason` says why.
+   */
+  available: boolean;
+  /**
+   * Name to show, in Vietnamese.
+   */
+  name: string;
+  /**
+   * In Vietnamese; omitted when available.
+   */
+  reason?: string;
+  /**
+   * What `orchestration.worker.reassign` takes: `internal`, `codex`, `claude_code` or `acp:<name>`.
+   */
+  runner: string;
+}
+export interface OrchestrationRunnerListResult {
+  items: OrchestrationRunner[];
+}
 export interface OrchestrationSetting {
   circuit_breaker_failures: number;
   /**
@@ -5737,7 +5758,19 @@ export interface VmStatus {
    * Percent of one host core times 100: 1234 is 12.34%.
    */
   cpu_percent_x100?: number;
+  /**
+   * Processors of the machine; omitted when not known yet.
+   */
+  cpus?: number;
+  /**
+   * Disk of the machine in GiB; omitted when not known yet.
+   */
+  disk_gib?: number;
   features: VmFeature[];
+  /**
+   * Memory of the machine in MiB; omitted when not known yet.
+   */
+  memory_mib?: number;
   /**
    * In Vietnamese.
    */
@@ -5878,6 +5911,10 @@ export interface VmExecOutputResult {
   exit_code?: number;
   output: VmText;
   state: VmExecState;
+  /**
+   * Position in topic `vm:<vm_id>`; later output follows as `exec.output_added`.
+   */
+  watermark: Watermark;
 }
 /**
  * The end of a text.

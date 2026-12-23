@@ -43,7 +43,8 @@ export class Clock {
   /** Runs everything due within the next `ms`, including work that this work schedules. */
   advance(ms: number): void {
     if (!this.manual) {
-      this.virtualMs = this.now();
+      // Stays at the fixed start: a seeded run must not depend on how long
+      // building the host took in real time.
       this.manual = true;
       clearTimeout(this.handle);
     }

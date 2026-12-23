@@ -10,10 +10,10 @@
 //! of frames. Over a limit the oldest frames go first and their entries stay;
 //! only when entries are still over the limit do the oldest entries go.
 //!
-//! Text typed with `Kind::Type { secret: true }` is never stored: only its
-//! length is kept, in `text_len`. Every method that touches the database
-//! blocks on SQLite and may be called from any thread; call it through
-//! `spawn_blocking` on the host.
+//! Text typed or set with `Kind::Type { secret: true }` or
+//! `Kind::SetValue { secret: true }` is never stored: only its length is kept,
+//! in `text_len`. Every method that touches the database blocks on SQLite and
+//! may be called from any thread; call it through `spawn_blocking` on the host.
 
 mod store;
 
@@ -41,7 +41,10 @@ pub enum Kind {
     PressKey,
     Hotkey,
     Scroll,
-    SetValue,
+    /// Sets the value of a field; `secret` hides it (a password field).
+    SetValue {
+        secret: bool,
+    },
     LaunchApp,
     FocusWindow,
     /// The agent read the windows of the desktop.
@@ -79,7 +82,8 @@ pub struct Activity {
     /// What was typed, the keys pressed, the scroll direction or the command
     /// line. `None` when `kind` hides it as secret.
     pub text: Option<String>,
-    /// Length of the hidden text of a secret `Kind::Type`, in characters.
+    /// Length of the hidden text of a secret `Kind::Type` or `Kind::SetValue`,
+    /// in characters.
     pub text_len: Option<u32>,
     pub x: Option<u32>,
     pub y: Option<u32>,

@@ -327,13 +327,33 @@ fn secret_typed_text_keeps_only_its_length() {
     assert_eq!(blank.text, None);
     assert_eq!(blank.text_len, None);
 
+    let secret_value = "mật-khẩu-đặt-42";
+    let mut set = activity(400, Kind::SetValue { secret: true });
+    set.text = Some(secret_value.into());
+    set.summary = "Đặt giá trị ô mật khẩu".into();
+    let hidden = store.add("vm1", set, None).unwrap();
+    assert_eq!(hidden.kind, Kind::SetValue { secret: true });
+    assert_eq!(hidden.text, None);
+    assert_eq!(hidden.text_len, Some(secret_value.chars().count() as u32));
+
+    let mut visible_set = activity(500, Kind::SetValue { secret: false });
+    visible_set.text = Some("giá trị".into());
+    let shown_set = store.add("vm1", visible_set, None).unwrap();
+    assert_eq!(shown_set.text.as_deref(), Some("giá trị"));
+    assert_eq!(shown_set.text_len, None);
+
+    let listed = store.list("vm1", &Query::default()).unwrap().items;
+    assert!(listed.contains(&hidden));
+    assert!(listed.contains(&shown_set));
+
     let path = opened.dir.path().join("activity.db");
     let bytes = std::fs::read(&path).unwrap();
-    let needle = secret.as_bytes();
-    assert!(
-        !bytes.windows(needle.len()).any(|window| window == needle),
-        "the secret must not appear in the database file"
-    );
+    for secret in [secret.as_bytes(), secret_value.as_bytes()] {
+        assert!(
+            !bytes.windows(secret.len()).any(|window| window == secret),
+            "the secret must not appear in the database file"
+        );
+    }
 }
 
 #[test]
@@ -448,7 +468,7 @@ fn the_default_limits_are_two_thousand_entries_and_two_hundred_megabytes() {
         Kind::PressKey,
         Kind::Hotkey,
         Kind::Scroll,
-        Kind::SetValue,
+        Kind::SetValue { secret: false },
         Kind::LaunchApp,
         Kind::FocusWindow,
         Kind::Observe,
