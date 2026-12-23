@@ -25,4 +25,11 @@ namespaces! {
     assistant: register_methods register_topics;
     vm: register;
     orchestration: register_methods register_topics;
+    workspace: register_methods register_topics;
+    model: register_methods register_topics;
+    setting: register_methods;
+    file: register_methods;
+    change: register_methods;
+    git: register_methods;
+    usage: register_methods;
 }
