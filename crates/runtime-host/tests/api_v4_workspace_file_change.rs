@@ -294,7 +294,13 @@ fn file_commands_read_write_search_and_survive_a_restart() {
         written["version"]["sha256"], read["version"]["sha256"],
         "{written}"
     );
-    let changed = client.event(&topic, "files.changed");
+    let changed = client.event_where(&topic, "files.changed", |data| {
+        data["source"] == "user"
+            && data["external"] == false
+            && data["paths"]
+                .as_array()
+                .is_some_and(|paths| paths.iter().any(|path| path == "README.md"))
+    });
     assert_eq!(changed["paths"], json!(["README.md"]), "{changed}");
     assert_eq!(changed["source"], "user", "{changed}");
     assert_eq!(changed["external"], false, "{changed}");

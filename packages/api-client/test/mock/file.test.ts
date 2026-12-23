@@ -58,7 +58,8 @@ describe("files", () => {
     expect(read.eol).toBe("lf");
     expect(read.version.sha256).toHaveLength(64);
     expect(read.version.size).toBe(new TextEncoder().encode(read.content).length);
-    expect(read.total_lines).toBe(read.content.split("\n").length);
+    const lines = read.content.match(/[^\r\n]*(?:\r\n|\r|\n)|[^\r\n]+$/g) ?? [];
+    expect(read.total_lines).toBe(lines.length);
     expect(read.truncated).toBe(false);
     expect(read.watermark.seq).toBe(0);
 
@@ -67,7 +68,7 @@ describe("files", () => {
       path: "docs/khao-sat.md",
       range: { start_line: 1, end_line: 2 },
     });
-    expect(first.content.split("\n")).toHaveLength(2);
+    expect(first.content).toBe(`${lines[0] ?? ""}${lines[1] ?? ""}`);
     expect(first.truncated).toBe(true);
 
     try {

@@ -1,5 +1,6 @@
 //! `git.*`: host-run Git actions, AI-assisted drafts and GitHub Actions CI.
 
+use windagent_api_v4::error::{ApiError, ErrorCode, ErrorDetails};
 use windagent_api_v4::ns::git::{
     GitAiSessionResult, GitCiConclusion, GitCiFix, GitCiFixParams, GitCiFixResult, GitCiList,
     GitCiListParams, GitCiListResult, GitCiLog, GitCiLogParams, GitCiLogResult, GitCiRun,
@@ -143,6 +144,23 @@ async fn commit(bridge: &Bridge, params: GitCommitCreateParams) -> Result<GitCom
             },
         )
         .await?;
+    if !result.ok && result.staged_files.is_empty() {
+        let not_repo = result
+            .output
+            .to_ascii_lowercase()
+            .contains("not a git repository");
+        let (state, message) = if not_repo {
+            ("not_repo", "Workspace chưa phải là kho Git.")
+        } else {
+            ("nothing_staged", "Chưa có tệp nào được stage.")
+        };
+        return Err(
+            ApiError::new(ErrorCode::InvalidState, message).with_details(ErrorDetails {
+                state: Some(state.to_owned()),
+                ..ErrorDetails::default()
+            }),
+        );
+    }
     let output = blob(bridge, result.output).await?;
     Ok(GitCommitResult {
         ok: result.ok,
@@ -190,9 +208,30 @@ async fn continue_operation(
     params: GitContinueParams,
 ) -> Result<GitContinueResult> {
     let workspace_id = workspace(bridge, &params.workspace_id).await?;
-    let result: v3::GitContinueResult = bridge
-        .v3("git/continue", &v3::GitContinueParams { workspace_id })
-        .await?;
+    let result: v3::GitContinueResult = match bridge
+        .v3::<_, v3::GitContinueResult>("git/continue", &v3::GitContinueParams { workspace_id })
+        .await
+    {
+        Ok(result) => result,
+        Err(error)
+            if error.code == ErrorCode::InvalidParams
+                && (error.message.starts_with("Không có merge/rebase")
+                    || error.message.starts_with("Còn tệp xung đột")) =>
+        {
+            let state = if error.message.starts_with("Còn tệp xung đột") {
+                "conflicts"
+            } else {
+                "none"
+            };
+            return Err(
+                ApiError::new(ErrorCode::InvalidState, error.message).with_details(ErrorDetails {
+                    state: Some(state.to_owned()),
+                    ..ErrorDetails::default()
+                }),
+            );
+        }
+        Err(error) => return Err(error),
+    };
     let output = blob(bridge, result.output).await?;
     Ok(GitContinueResult {
         ok: result.ok,
