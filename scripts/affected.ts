@@ -72,7 +72,7 @@ const apiClient = join(root, "packages", "api-client");
       }
       if (client) {
         await run([bun, "run", "typecheck"], apiClient);
-        await run([bun, "x", "--no-install", "oxlint", "--deny-warnings", "packages/api-client/src", "packages/api-client/test"]);
+        await run([bun, "x", "--no-install", "oxlint", "--deny-warnings", "packages/api-client/src", "packages/api-client/test", "packages/api-client/example"]);
       }
       if (names.length === 0) return;
       if (names.includes("windagent-protocol") || names.includes("windagent-api-v4")) await run([bun, "scripts/check-protocol-drift.ts"]);
