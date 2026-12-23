@@ -10978,6 +10978,48 @@
         }
       ]
     },
+    "OrchestrationRunner": {
+      "additionalProperties": false,
+      "properties": {
+        "available": {
+          "description": "`false` when it cannot be used now; `reason` says why.",
+          "type": "boolean"
+        },
+        "name": {
+          "description": "Name to show, in Vietnamese.",
+          "type": "string"
+        },
+        "reason": {
+          "description": "In Vietnamese; omitted when available.",
+          "type": "string"
+        },
+        "runner": {
+          "description": "What `orchestration.worker.reassign` takes: `internal`, `codex`, `claude_code` or `acp:<name>`.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "runner",
+        "name",
+        "available"
+      ],
+      "type": "object"
+    },
+    "OrchestrationRunnerListResult": {
+      "additionalProperties": false,
+      "properties": {
+        "items": {
+          "items": {
+            "$ref": "#/$defs/OrchestrationRunner"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "items"
+      ],
+      "type": "object"
+    },
     "OrchestrationSetting": {
       "additionalProperties": false,
       "properties": {
@@ -16840,11 +16882,16 @@
         },
         "state": {
           "$ref": "#/$defs/VmExecState"
+        },
+        "watermark": {
+          "$ref": "#/$defs/Watermark",
+          "description": "Position in topic `vm:<vm_id>`; later output follows as `exec.output_added`."
         }
       },
       "required": [
         "output",
-        "state"
+        "state",
+        "watermark"
       ],
       "type": "object"
     },
@@ -17766,11 +17813,29 @@
           "minimum": 0,
           "type": "integer"
         },
+        "cpus": {
+          "description": "Processors of the machine; omitted when not known yet.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "disk_gib": {
+          "description": "Disk of the machine in GiB; omitted when not known yet.",
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        },
         "features": {
           "items": {
             "$ref": "#/$defs/VmFeature"
           },
           "type": "array"
+        },
+        "memory_mib": {
+          "description": "Memory of the machine in MiB; omitted when not known yet.",
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
         },
         "message": {
           "description": "In Vietnamese.",
@@ -20901,6 +20966,16 @@
         "orch/task.list"
       ],
       "result": "OrchestrationTaskListResult",
+      "timeout_ms": 30000
+    },
+    {
+      "doc": " Lists the runners a worker can get, and whether each is usable now; `runner` is what `orchestration.worker.reassign` takes.",
+      "group": "C",
+      "kind": "query",
+      "name": "orchestration.runner.list",
+      "params": "Empty",
+      "replaces": [],
+      "result": "OrchestrationRunnerListResult",
       "timeout_ms": 30000
     },
     {

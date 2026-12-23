@@ -88,8 +88,8 @@ export class Store {
   private counter = 0;
 
   constructor(
-    private readonly clock: Clock,
-    private readonly bus: EventBus,
+    readonly clock: Clock,
+    readonly bus: EventBus,
   ) {}
 
   now(): number {

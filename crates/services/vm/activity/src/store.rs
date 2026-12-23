@@ -113,10 +113,11 @@ impl ActivityStore {
     /// Records an activity of a machine. `frame` bytes, when given, are put
     /// through the [`FrameStore`] and their id is kept on the activity.
     ///
-    /// A `Kind::Type { secret: true }` keeps only the length of the text, in
-    /// `text_len`; the characters are dropped before anything is stored. Per
-    /// machine, entries past `max_items` and frames past `max_frame_bytes`
-    /// are dropped oldest first; an entry whose frame is dropped stays.
+    /// A secret `Kind::Type` or `Kind::SetValue` keeps only the length of the
+    /// text, in `text_len`; the characters are dropped before anything is
+    /// stored. Per machine, entries past `max_items` and frames past
+    /// `max_frame_bytes` are dropped oldest first; an entry whose frame is
+    /// dropped stays.
     ///
     /// Blocks on SQLite and on the frame store; call it from a blocking
     /// thread (`spawn_blocking`).
@@ -142,7 +143,7 @@ impl ActivityStore {
             exec_id,
         } = new;
         let (text, text_len) = match kind {
-            Kind::Type { secret: true } => {
+            Kind::Type { secret: true } | Kind::SetValue { secret: true } => {
                 let length = text
                     .as_deref()
                     .map(|text| u32::try_from(text.chars().count()).unwrap_or(u32::MAX));
