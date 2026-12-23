@@ -88,6 +88,7 @@ windagent-runtime-host = [
   "windagent-api-v4",
   "windagent-guest-runtime",
   "windagent-guestd-proto",
+  "windagent-note",
   "windagent-notification",
   "windagent-platform",
   "windagent-policy",

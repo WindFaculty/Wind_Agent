@@ -317,7 +317,7 @@ async fn workspace(bridge: &Bridge, id: &str) -> Result<Arc<Workspace>> {
     Ok(Arc::clone(&actor.workspace))
 }
 
-async fn reject_secret(
+pub(super) async fn reject_secret(
     bridge: &Bridge,
     workspace_id: &v3::WorkspaceId,
     path: &str,
