@@ -19,4 +19,7 @@ namespaces! {
     session: register_methods register_topics;
     turn: register_methods;
     approval: register_methods register_topics;
+    company: register_methods;
+    assistant: register_methods register_topics;
+    vm: register;
 }

@@ -66,11 +66,117 @@ export type ApprovalEvent =
  * Opaque position in a list.
  */
 export type Cursor = string;
-export type BlobEncoding = "utf8" | "base64";
+export type AssistantActivityKind = "tool" | "command";
+export type AssistantActivityStatus = "running" | "completed" | "failed";
+export type AssistantCaptureMode = "off" | "screen" | "window";
 /**
  * Large content kept by the host; read it with `blob.read`.
  */
 export type BlobId = string;
+export type AssistantEvent =
+  | {
+      data: AssistantHistoryEntry;
+      type: "history.added";
+    }
+  | {
+      data: AssistantStatus;
+      type: "status.changed";
+    }
+  | {
+      data: Empty;
+      type: "audio.interrupted";
+    }
+  | {
+      data: {
+        finished: boolean;
+        speaker: AssistantSpeaker;
+        text: string;
+      };
+      type: "transcript.updated";
+    }
+  | {
+      data: Empty;
+      type: "turn.completed";
+    }
+  | {
+      data: {
+        blob_id: BlobId;
+        height: number;
+        media_type: string;
+        source_title: string;
+        width: number;
+      };
+      type: "screen.captured";
+    }
+  | {
+      data: AssistantActivity;
+      type: "activity.updated";
+    }
+  | {
+      data: {
+        items: AssistantLink[];
+      };
+      type: "sources.found";
+    }
+  | {
+      data: AssistantConfirm;
+      type: "confirm.requested";
+    }
+  | {
+      data: {
+        approved: boolean;
+        confirm_id: string;
+      };
+      type: "confirm.resolved";
+    };
+export type AssistantSpeaker = "user" | "assistant";
+/**
+ * How much the assistant may do on the desktop.
+ */
+export type AssistantMode = "dry_run" | "background" | "drive" | "guide";
+export type AssistantPlannerState =
+  "idle" | "planning" | "acting" | "awaiting_confirm" | "done" | "stopped" | "error";
+export type AssistantState = "idle" | "connecting" | "connected" | "error";
+export type AssistantTaskStatus = "active" | "queued" | "done" | "stopped";
+export type AssistantSourceKind = "screen" | "window";
+export type AutonomyLevel = "ask_always" | "auto_inside_policy" | "unsupervised";
+export type BlobEncoding = "utf8" | "base64";
+export type CompanyBudgetPeriod = "day" | "month";
+export type CompanyBudgetScope =
+  "total" | "provider" | "background" | "department" | "project" | "employee" | "task";
+export type CompanyBudgetState = "ok" | "warn" | "exceeded";
+/**
+ * Where the tools of a session run.
+ */
+export type Execution = "host" | "vm";
+/**
+ * Which agent carries out the runs of an employee.
+ */
+export type EmployeeHarness =
+  | {
+      type: "native";
+    }
+  | {
+      agent_id: string;
+      type: "acp";
+    };
+export type VmNetworkPreset = "offline" | "default" | "proxy_only";
+export type GoalState = "active" | "paused" | "done" | "failed";
+export type ProjectState = "active" | "paused" | "done";
+export type CompanyRunState =
+  "queued" | "running" | "needs_approval" | "done" | "failed" | "cancelled" | "interrupted";
+export type CompanyTaskState =
+  | "backlog"
+  | "ready"
+  | "blocked"
+  | "claimed"
+  | "in_progress"
+  | "review"
+  | "done"
+  | "failed"
+  | "cancelled";
+export type CompanyTaskKind = "work" | "review" | "synthesis";
+export type ReviewVerdict = "approved" | "changes_requested" | "escalated";
 /**
  * Part of a message. A host that cannot use a type answers `unsupported`.
  */
@@ -109,10 +215,7 @@ export type ImageSource =
       kind: "file";
       path: string;
     };
-/**
- * Where the tools of a session run.
- */
-export type Execution = "host" | "vm";
+export type EmployeeDocKind = "soul" | "memory";
 export type FileChangeKind = "created" | "modified" | "deleted" | "renamed";
 export type ServiceName = "vm" | "code" | "desktop" | "gateway";
 export type ServiceState = ("starting" | "ready" | "restarting" | "failed") | "disabled";
@@ -292,6 +395,8 @@ export type SessionsEvent =
       };
       type: "session.deleted";
     };
+export type VmState = "not_created" | "creating" | "running" | "attaching" | "stopped" | "error";
+export type VmTemplateState = "missing" | "building" | "ready" | "failed";
 export type SystemEvent =
   | {
       data: SystemStatusResult;
@@ -308,6 +413,124 @@ export type SystemEvent =
       };
       type: "notice";
     };
+export type VmActivityKind =
+  | (
+      | "click"
+      | "double_click"
+      | "right_click"
+      | "type_text"
+      | "press_key"
+      | "hotkey"
+      | "scroll"
+      | "set_value"
+      | "launch_app"
+      | "focus_window"
+      | "screenshot"
+      | "command"
+    )
+  | "observe";
+export type VmActivityCategory = "command" | "gui";
+/**
+ * A machine: the id of the session it belongs to, its name, or `host`.
+ */
+export type VmId = string;
+export type VmConflictSide = "host" | "guest";
+/**
+ * Whose keyboard and mouse reach the guest. The other side is refused.
+ */
+export type VmDisplayHolder = "agent" | "human";
+export type VmEvent =
+  | {
+      data: VmStatus;
+      type: "vm.updated";
+    }
+  | {
+      data: SharedVmStatus;
+      type: "shared.updated";
+    }
+  | {
+      data: VmResources;
+      type: "resource.updated";
+    }
+  | {
+      data: VmExec;
+      type: "exec.updated";
+    }
+  | {
+      data: {
+        exec_id: string;
+        text: string;
+      };
+      type: "exec.output_added";
+    }
+  | {
+      data: VmSyncEntry;
+      type: "sync.recorded";
+    }
+  | {
+      data: VmDisplayStatus;
+      type: "display.updated";
+    }
+  | {
+      data: VmActivity;
+      type: "vm.activity_added";
+    }
+  | {
+      data: VmMetricSample;
+      type: "vm.measured";
+    };
+export type VmFeatureName =
+  | (
+      | "concurrent_exec"
+      | "memory_grow"
+      | "memory_shrink"
+      | "cpu_hotplug"
+      | "display"
+      | "gui_tools"
+      | "vsock"
+      | "root"
+    )
+  | "guestd";
+export type VmExecState = "running" | "exited";
+export type VmSyncDirection = "host_to_vm" | "vm_to_work" | "import" | "export" | "resolve";
+export type VmSyncTrigger = "exec" | "turn_start" | "turn_end" | "user";
+export type VmFileChangeKind = "added" | "modified" | "deleted";
+export type VmOrphanKind = "process" | "session_dir" | "temp_dir";
+export type VmsEvent =
+  | {
+      data: VmStatus;
+      type: "vm.updated";
+    }
+  | {
+      data: {
+        vm_id: VmId;
+      };
+      type: "vm.deleted";
+    }
+  | {
+      data: SharedVmStatus;
+      type: "shared.updated";
+    }
+  | {
+      data: VmTemplate;
+      type: "gui_template.updated";
+    };
+export type VoiceCallState = ("connecting" | "listening" | "speaking" | "ended") | "paused";
+/**
+ * Who a voice call talks to.
+ */
+export type VoiceTarget =
+  | {
+      kind: "session";
+      session_id: string;
+    }
+  | {
+      kind: "assistant";
+    };
+export type VoiceEvent = {
+  data: VoiceCall;
+  type: "call.updated";
+};
 
 export interface ApiError {
   code: ErrorCode;
@@ -403,6 +626,172 @@ export interface Watermark {
   epoch: string;
   seq: number;
 }
+/**
+ * A tool call or desktop command of the assistant.
+ */
+export interface AssistantActivity {
+  call_id: string;
+  kind: AssistantActivityKind;
+  /**
+   * Tool name, or the command line.
+   */
+  label: string;
+  status: AssistantActivityStatus;
+  /**
+   * In Vietnamese.
+   */
+  summary: string;
+}
+export interface AssistantAudioParams {
+  /**
+   * Base64 of 16-bit little-endian mono PCM at 16 kHz.
+   */
+  pcm16k_base64: string;
+}
+export interface AssistantCapture {
+  mode: AssistantCaptureMode;
+  target_id?: string;
+  target_title?: string;
+  /**
+   * Small picture of what is shared.
+   */
+  thumbnail?: BlobId;
+}
+export interface AssistantCaptureParams {
+  mode: AssistantCaptureMode;
+  target_id?: string;
+}
+export interface AssistantConfigParams {
+  decision_model?: string;
+  model_id?: string;
+  planner_model?: string;
+  stt_model?: string;
+  voice_name?: string;
+}
+export interface AssistantConfirm {
+  /**
+   * The command that would run.
+   */
+  command: string;
+  confirm_id: string;
+  /**
+   * In Vietnamese.
+   */
+  reason: string;
+  /**
+   * Higher is riskier.
+   */
+  risk: number;
+}
+export interface AssistantConfirmParams {
+  approved: boolean;
+  confirm_id: string;
+}
+export interface AssistantContextParams {
+  session_id?: string;
+  workspace_id?: string;
+}
+export interface AssistantHistoryEntry {
+  at_ms: number;
+  entry_id: number;
+  speaker: AssistantSpeaker;
+  /**
+   * Said in a call rather than typed.
+   */
+  spoken: boolean;
+  text: string;
+}
+export interface AssistantStatus {
+  capture: AssistantCapture;
+  decision_model: string;
+  /**
+   * Why `state` is `error`, in Vietnamese.
+   */
+  error?: string;
+  has_gemini_key: boolean;
+  mode: AssistantMode;
+  model_id: string;
+  /**
+   * Set while the assistant waits for `assistant.confirm`.
+   */
+  pending_confirm?: AssistantConfirm;
+  /**
+   * What the planner is doing, in Vietnamese.
+   */
+  planner_detail?: string;
+  planner_model: string;
+  planner_state: AssistantPlannerState;
+  state: AssistantState;
+  stt_model?: string;
+  tasks: AssistantTask[];
+  voice_name: string;
+}
+export interface AssistantTask {
+  /**
+   * In Vietnamese, once the task ended.
+   */
+  outcome?: string;
+  status: AssistantTaskStatus;
+  task_id: number;
+  title: string;
+}
+/**
+ * Result of a command that returns nothing.
+ */
+export interface Empty {}
+export interface AssistantLink {
+  title: string;
+  url: string;
+}
+export interface AssistantHistoryListParams {
+  cursor?: Cursor;
+  limit?: number;
+}
+export interface AssistantHistoryListResult {
+  items: AssistantHistoryEntry[];
+  next_cursor?: Cursor;
+  /**
+   * Position in topic `assistant`.
+   */
+  watermark: Watermark;
+}
+export interface AssistantModeParams {
+  mode: AssistantMode;
+}
+export interface AssistantSource {
+  height: number;
+  /**
+   * The main screen.
+   */
+  is_primary: boolean;
+  kind: AssistantSourceKind;
+  target_id: string;
+  title: string;
+  width: number;
+}
+export interface AssistantSourceListResult {
+  items: AssistantSource[];
+}
+export interface AssistantStatusResult {
+  status: AssistantStatus;
+  /**
+   * Position in topic `assistant`.
+   */
+  watermark: Watermark;
+}
+export interface AssistantTaskRunParams {
+  /**
+   * The current mode when omitted.
+   */
+  mode?: AssistantMode;
+  text: string;
+}
+export interface AssistantTextParams {
+  text: string;
+}
+export interface AssistantTranscript {
+  text: string;
+}
 export interface BlobReadParams {
   blob_id: BlobId;
   max_bytes?: number;
@@ -428,6 +817,254 @@ export interface ClientInfo {
   name: string;
   version: string;
 }
+export interface CompanyBudget {
+  budget_id: string;
+  limit_usd: string;
+  period: CompanyBudgetPeriod;
+  provider_id?: string;
+  reserved_usd: string;
+  scope: CompanyBudgetScope;
+  /**
+   * Department, project, employee or task the scope points at.
+   */
+  scope_id?: string;
+  spent_usd: string;
+  state: CompanyBudgetState;
+}
+export interface CompanyOrg {
+  departments: Department[];
+  employees: Employee[];
+  goals: Goal[];
+  projects: Project[];
+}
+export interface Department {
+  department_id: string;
+  /**
+   * Position in the tree, made by the host.
+   */
+  path: string;
+  revision: number;
+  spec: DepartmentSpec;
+}
+export interface DepartmentSpec {
+  enabled: boolean;
+  name: string;
+  parent_id?: string;
+}
+export interface Employee {
+  created_ms: number;
+  employee_id: string;
+  revision: number;
+  spec: EmployeeSpec;
+  updated_ms: number;
+}
+export interface EmployeeSpec {
+  acp_agents: string[];
+  autonomy: AutonomyLevel;
+  connector_accounts: string[];
+  department_id: string;
+  enabled: boolean;
+  execution: Execution;
+  harness: EmployeeHarness;
+  max_parallel_runs: number;
+  mcp_servers: string[];
+  model_policy: EmployeeModelPolicy;
+  name: string;
+  reports_to?: string;
+  role_template: string;
+  skills: string[];
+  title: string;
+  /**
+   * Overrides the default machine settings when `execution` is `vm`.
+   */
+  vm?: VmSettings;
+}
+export interface EmployeeModelPolicy {
+  default_model?: ModelRef;
+  free_first: boolean;
+  light: ModelRef[];
+  standard: ModelRef[];
+  strong: ModelRef[];
+}
+/**
+ * Model chosen for a call. `auto`/`auto` lets the host pick per turn.
+ */
+export interface ModelRef {
+  model_id: string;
+  provider_id: string;
+}
+/**
+ * Defaults of new machines, or the override for one employee or session.
+ */
+export interface VmSettings {
+  data_root?: string;
+  /**
+   * Gives the guest a desktop, and the agent tools to use it.
+   */
+  gui: boolean;
+  network: VmNetworkPreset;
+  processors: number;
+  /**
+   * Most memory that can be added while running; worked out when omitted.
+   */
+  ram_max_mib?: number;
+  ram_mib: number;
+  root_workload: boolean;
+  runtime_root?: string;
+  scratch_gib: number;
+  scratch_template?: string;
+  /**
+   * The machine is ended when its work folder grows past this.
+   */
+  work_quota_mib?: number;
+}
+export interface Goal {
+  created_ms: number;
+  done_criteria: string[];
+  goal_id: string;
+  /**
+   * Employee id, or the user's name.
+   */
+  owner: string;
+  parent_id?: string;
+  state: GoalState;
+  statement: string;
+  title: string;
+  updated_ms: number;
+}
+export interface Project {
+  project_id: string;
+  revision: number;
+  spec: ProjectSpec;
+}
+export interface ProjectSpec {
+  goal_id: string;
+  instructions_path: string;
+  name: string;
+  state: ProjectState;
+}
+export interface CompanyOrgUpsertParams {
+  /**
+   * A new department when omitted.
+   */
+  department_id?: string;
+  expected_revision?: number;
+  spec: DepartmentSpec;
+}
+export interface CompanyPauseResult {
+  cancelled_runs: number;
+}
+export interface CompanyRunCount {
+  count: number;
+  state: CompanyRunState;
+}
+export interface CompanyStartParams {
+  goal_statement: string;
+  goal_title: string;
+}
+export interface CompanySummary {
+  budgets: CompanyBudget[];
+  employees_enabled: number;
+  employees_total: number;
+  runs: CompanyRunCount[];
+  /**
+   * States with no task are omitted.
+   */
+  tasks: CompanyTaskCount[];
+}
+export interface CompanyTaskCount {
+  count: number;
+  state: CompanyTaskState;
+}
+export interface CompanyTask {
+  acceptance: string[];
+  assignee?: string;
+  attempt: number;
+  brief: string;
+  /**
+   * Read it with `change.get`.
+   */
+  change_id?: string;
+  checkout?: CompanyTaskCheckout;
+  created_ms: number;
+  department_id?: string;
+  depends_on: string[];
+  goal_id: string;
+  kind: CompanyTaskKind;
+  parent_id?: string;
+  project_id?: string;
+  review?: CompanyTaskReview;
+  review_of?: string;
+  state: CompanyTaskState;
+  task_id: string;
+  title: string;
+  updated_ms: number;
+  worktree_id?: string;
+}
+/**
+ * The run that holds a task now.
+ */
+export interface CompanyTaskCheckout {
+  employee_id: string;
+  /**
+   * The task is free again after this time.
+   */
+  lease_expires_ms: number;
+  run_id: string;
+}
+export interface CompanyTaskReview {
+  blocking: string[];
+  criteria: ReviewedCriterion[];
+  decided_ms: number;
+  non_blocking: string[];
+  reviewer: string;
+  reviewer_model?: ModelRef;
+  verdict: ReviewVerdict;
+}
+export interface ReviewedCriterion {
+  criterion: string;
+  evidence: string;
+  met: boolean;
+}
+export interface CompanyTaskListParams {
+  cursor?: Cursor;
+  goal_id?: string;
+  limit?: number;
+  state?: CompanyTaskState;
+}
+export interface CompanyTaskListResult {
+  items: CompanyTask[];
+  next_cursor?: Cursor;
+}
+export interface ConnectorAccount {
+  account_id: string;
+  revision: number;
+  spec: ConnectorAccountSpec;
+}
+export interface ConnectorAccountSpec {
+  /**
+   * Name of the entry in Windows Credential Manager that holds the secret.
+   */
+  credential_target: string;
+  enabled: boolean;
+  /**
+   * Service the account belongs to, such as `github`.
+   */
+  kind: string;
+  label: string;
+  owner_employee?: string;
+}
+export interface ConnectorListResult {
+  items: ConnectorAccount[];
+}
+export interface ConnectorUpsertParams {
+  /**
+   * Chosen by the user; employees refer to it.
+   */
+  account_id: string;
+  expected_revision?: number;
+  spec: ConnectorAccountSpec;
+}
 /**
  * Lines are counted from 1 and both ends are included.
  */
@@ -435,10 +1072,110 @@ export interface LineRange {
   end_line: number;
   start_line: number;
 }
-/**
- * Result of a command that returns nothing.
- */
-export interface Empty {}
+export interface EmployeeDoc {
+  content: string;
+  employee_id: string;
+  kind: EmployeeDocKind;
+  /**
+   * Largest content that is accepted.
+   */
+  max_bytes: number;
+  revision: number;
+  updated_ms: number;
+}
+export interface EmployeeDocGetParams {
+  employee_id: string;
+  kind: EmployeeDocKind;
+}
+export interface EmployeeDocUpdateParams {
+  content: string;
+  employee_id: string;
+  expected_revision?: number;
+  kind: EmployeeDocKind;
+}
+export interface EmployeeEnabledSetParams {
+  employee_id: string;
+  enabled: boolean;
+  expected_revision?: number;
+}
+export interface EmployeeUpsertParams {
+  /**
+   * A new employee when omitted.
+   */
+  employee_id?: string;
+  expected_revision?: number;
+  spec: EmployeeSpec;
+}
+export interface EvalCase {
+  case_id: string;
+  expect: EvalExpectation;
+  /**
+   * Directory relative to the workspace of the suite.
+   */
+  fixture?: string;
+  prompt: string;
+}
+export interface EvalExpectation {
+  forbidden_tools: string[];
+  must_pass_tests: string[];
+  must_touch: string[];
+  /**
+   * Kept for reading; it does not change the score.
+   */
+  rubric?: string;
+}
+export interface EvalGetParams {
+  eval_run_id: string;
+}
+export interface EvalResult {
+  case_id: string;
+  change_id?: string;
+  notes: string;
+  passed: boolean;
+  score?: number;
+}
+export interface EvalRun {
+  /**
+   * Cases of the suite when the run started.
+   */
+  case_ids: string[];
+  created_ms: number;
+  employee_id: string;
+  eval_run_id: string;
+  model_ref: ModelRef;
+  /**
+   * Why the run failed or waits, in Vietnamese. Empty otherwise.
+   */
+  notes: string;
+  results: EvalResult[];
+  skill_version?: string;
+  spent_usd: string;
+  state: CompanyRunState;
+  suite_id: string;
+}
+export interface EvalRunParams {
+  employee_id: string;
+  skill_version?: string;
+  suite_id: string;
+}
+export interface EvalSuite {
+  revision: number;
+  spec: EvalSuiteSpec;
+  suite_id: string;
+}
+export interface EvalSuiteSpec {
+  cases: EvalCase[];
+  name: string;
+  workspace_id: string;
+}
+export interface EvalSuiteUpsertParams {
+  expected_revision?: number;
+  spec: EvalSuiteSpec;
+  /**
+   * A new suite when omitted.
+   */
+  suite_id?: string;
+}
 export interface EventSubscribeParams {
   topics: TopicRequest[];
 }
@@ -507,6 +1244,15 @@ export interface ServiceStatus {
    */
   reason?: string;
   state: ServiceState;
+}
+/**
+ * The computer the host runs on. Its activity has commands only.
+ */
+export interface HostMachine {
+  cpus: number;
+  disk_gib: number;
+  memory_mib: number;
+  os: string;
 }
 /**
  * One entry of the history.
@@ -602,13 +1348,6 @@ export interface TokenUsage {
   output_tokens: number;
   reasoning_tokens: number;
 }
-/**
- * Model chosen for a call. `auto`/`auto` lets the host pick per turn.
- */
-export interface ModelRef {
-  model_id: string;
-  provider_id: string;
-}
 export interface OverviewGetParams {
   /**
    * Limits the overview to one workspace.
@@ -679,6 +1418,20 @@ export interface Turn {
   started_ms?: number;
   state: TurnState;
   turn_id: string;
+}
+export interface ProjectListParams {
+  goal_id?: string;
+}
+export interface ProjectListResult {
+  items: Project[];
+}
+export interface ProjectUpsertParams {
+  expected_revision?: number;
+  /**
+   * A new project when omitted.
+   */
+  project_id?: string;
+  spec: ProjectSpec;
 }
 /**
  * The host picked or changed the model of a turn.
@@ -799,6 +1552,47 @@ export interface SessionResumeParams {
 export interface SessionResumeResult {
   turn: Turn;
 }
+export interface SharedVmSession {
+  session_id: string;
+  used_bytes: number;
+}
+export interface SharedVmStatus {
+  disk_free_bytes?: number;
+  disk_gib: number;
+  disk_total_bytes?: number;
+  mem_available_mib?: number;
+  mem_total_mib?: number;
+  /**
+   * Memory at boot.
+   */
+  memory_mib: number;
+  /**
+   * In Vietnamese.
+   */
+  message?: string;
+  name: string;
+  online_processors?: number;
+  pid?: number;
+  /**
+   * Configured most.
+   */
+  processors: number;
+  sessions: SharedVmSession[];
+  state: VmState;
+  /**
+   * Unless `ready`, a new machine boots from the plain default disk.
+   */
+  template_state: VmTemplateState;
+  template_version?: string;
+  uptime_s?: number;
+}
+export interface SharedVmStatusResult {
+  vm: SharedVmStatus;
+  /**
+   * Position in topic `vm:<name>`.
+   */
+  watermark: Watermark;
+}
 export interface SpecGetParams {
   spec_id: string;
   workspace_id: string;
@@ -809,6 +1603,16 @@ export interface SpecTaskUpdateParams {
   task_id: string;
   workspace_id: string;
 }
+/**
+ * A loopback address to open once, soon, for audio, screen or terminal data.
+ */
+export interface StreamTicket {
+  expires_ms: number;
+  /**
+   * `ws://127.0.0.1:<port>/?token=...`; the token works once.
+   */
+  url: string;
+}
 export interface SystemStatusResult {
   host_version: string;
   phase: HostPhase;
@@ -817,6 +1621,36 @@ export interface SystemStatusResult {
    */
   progress?: Progress;
   services: ServiceStatus[];
+}
+export interface TeamInfo {
+  description: string;
+  /**
+   * Teams installed with it, as `key@version`.
+   */
+  includes: string[];
+  key: string;
+  name: string;
+  version: string;
+}
+export interface TeamInstallParams {
+  key: string;
+  version: string;
+}
+export interface TeamInstallResult {
+  departments: number;
+  installed_employees: number;
+}
+export interface TeamListParams {
+  /**
+   * Catalog directory; the default one when omitted.
+   */
+  dir?: string;
+}
+export interface TeamListResult {
+  items: TeamInfo[];
+}
+export interface TeamUninstallParams {
+  key: string;
 }
 export interface TurnCancelParams {
   session_id: string;
@@ -843,4 +1677,610 @@ export interface TurnSteerResult {
    * `false` when the turn already ended: send the content with `turn.start`.
    */
   accepted: boolean;
+}
+export interface VmActivity {
+  activity_id: string;
+  at_ms: number;
+  /**
+   * Set for a command; see `vm.exec.output`.
+   */
+  exec_id?: string;
+  /**
+   * The screen at this action.
+   */
+  frame?: BlobId;
+  kind: VmActivityKind;
+  /**
+   * Omitted while it runs.
+   */
+  ok?: boolean;
+  screen_height?: number;
+  screen_width?: number;
+  /**
+   * Session that did it; a sub-agent has its own.
+   */
+  session_id: string;
+  /**
+   * One short line, in Vietnamese.
+   */
+  summary: string;
+  /**
+   * What was typed, the keys pressed, the scroll direction or the command line.
+   */
+  text?: string;
+  tool_call_id?: string;
+  /**
+   * Name of the agent or worker.
+   */
+  worker?: string;
+  /**
+   * Where the pointer acted, in screen pixels.
+   */
+  x?: number;
+  y?: number;
+}
+export interface VmActivityListParams {
+  category?: VmActivityCategory;
+  cursor?: Cursor;
+  limit?: number;
+  /**
+   * Only what this session did.
+   */
+  session_id?: string;
+  vm_id: VmId;
+}
+export interface VmActivityListResult {
+  items: VmActivity[];
+  next_cursor?: Cursor;
+  /**
+   * Position in topic `vm:<vm_id>`.
+   */
+  watermark: Watermark;
+}
+export interface VmConsoleParams {
+  /**
+   * 64 KiB when omitted, at most 128 KiB.
+   */
+  max_bytes?: number;
+  vm_id: VmId;
+}
+export interface VmCreateParams {
+  disk_gib: number;
+  memory_mib: number;
+  name: string;
+  vcpus: number;
+}
+export interface VmDeleteParams {
+  delete_data: boolean;
+  vm_id: VmId;
+}
+export interface VmDisplayLeaseParams {
+  holder: VmDisplayHolder;
+  vm_id: VmId;
+}
+export interface VmDisplayOpenParams {
+  /**
+   * 720 when omitted.
+   */
+  height?: number;
+  vm_id: VmId;
+  /**
+   * 1280 when omitted.
+   */
+  width?: number;
+}
+export interface VmDisplayOpenResult {
+  status: VmDisplayStatus;
+  stream: StreamTicket;
+}
+export interface VmDisplayStatus {
+  /**
+   * The screen server in the guest is connected.
+   */
+  guest_connected: boolean;
+  holder: VmDisplayHolder;
+  viewer_connected: boolean;
+  vm_id: VmId;
+}
+export interface VmStatus {
+  /**
+   * Paths changed on both sides; see `vm.sync.resolve`.
+   */
+  conflicts: string[];
+  /**
+   * Percent of one host core times 100: 1234 is 12.34%.
+   */
+  cpu_percent_x100?: number;
+  features: VmFeature[];
+  /**
+   * In Vietnamese.
+   */
+  message?: string;
+  name?: string;
+  network: VmNetworkPreset;
+  pid?: number;
+  ram_bytes?: number;
+  root: boolean;
+  scratch_used_bytes?: number;
+  /**
+   * Set for the machine of a session.
+   */
+  session_id?: string;
+  state: VmState;
+  vm_id: VmId;
+  work_used_bytes?: number;
+}
+export interface VmFeature {
+  /**
+   * Usable right now.
+   */
+  active: boolean;
+  /**
+   * Why it is not supported or not active, in Vietnamese.
+   */
+  limitation?: string;
+  name: VmFeatureName;
+  supported: boolean;
+}
+export interface VmResources {
+  autoscale_cpu: boolean;
+  autoscale_memory: boolean;
+  disk_free_bytes?: number;
+  disk_total_bytes?: number;
+  max_vcpu: number;
+  mem_available_mib?: number;
+  mem_capacity_mib: number;
+  mem_min_mib: number;
+  /**
+   * Boot memory plus what was added.
+   */
+  mem_target_mib: number;
+  mem_total_mib?: number;
+  online_vcpu?: number;
+  running: boolean;
+  session_usage?: VmSessionResourceUsage;
+  vm_id: VmId;
+}
+/**
+ * Use and limits of one session inside a machine.
+ */
+export interface VmSessionResourceUsage {
+  cpu_max_period_us: number;
+  /**
+   * CPU time allowed per period; no limit when omitted.
+   */
+  cpu_max_quota_us?: number;
+  /**
+   * CPU time used so far.
+   */
+  cpu_usage_usec: number;
+  memory_bytes: number;
+  /**
+   * No limit when omitted.
+   */
+  memory_max_bytes?: number;
+}
+export interface VmExec {
+  command: string;
+  cwd_guest: string;
+  /**
+   * Found again after a host restart: it cannot be written to or cancelled.
+   */
+  detached: boolean;
+  exec_id: string;
+  /**
+   * Omitted while running, or when a signal ended it.
+   */
+  exit_code?: number;
+  /**
+   * Session that started it, maybe a sub-agent.
+   */
+  session_id: string;
+  started_ms: number;
+  state: VmExecState;
+  stdin_open: boolean;
+  tool_call_id?: string;
+}
+export interface VmSyncEntry {
+  at_ms: number;
+  conflicts: string[];
+  direction: VmSyncDirection;
+  duration_ms: number;
+  /**
+   * In Vietnamese.
+   */
+  error?: string;
+  files_changed: number;
+  files_deleted: number;
+  trigger: VmSyncTrigger;
+}
+/**
+ * A value is omitted when it cannot be measured.
+ */
+export interface VmMetricSample {
+  at_ms: number;
+  /**
+   * Share of all processors of the machine, 0 to 1.
+   */
+  cpu_ratio?: number;
+  disk_total_bytes?: number;
+  disk_used_bytes?: number;
+  memory_total_bytes?: number;
+  memory_used_bytes?: number;
+  network_received_bytes_per_s?: number;
+  network_sent_bytes_per_s?: number;
+}
+export interface VmExecCancelResult {
+  cancelled: boolean;
+}
+export interface VmExecListResult {
+  items: VmExec[];
+  /**
+   * Position in topic `vm:<vm_id>`.
+   */
+  watermark: Watermark;
+}
+export interface VmExecOutputParams {
+  exec_id: string;
+  /**
+   * 64 KiB when omitted, at most 128 KiB.
+   */
+  max_bytes?: number;
+  vm_id: VmId;
+}
+export interface VmExecOutputResult {
+  exit_code?: number;
+  output: VmText;
+  state: VmExecState;
+}
+/**
+ * The end of a text.
+ */
+export interface VmText {
+  text: string;
+  /**
+   * Earlier text was left out.
+   */
+  truncated: boolean;
+}
+export interface VmExecParams {
+  exec_id: string;
+  vm_id: VmId;
+}
+export interface VmExecStdinParams {
+  /**
+   * Ends the input after `data`.
+   */
+  close: boolean;
+  /**
+   * Sent as is; add the newline yourself.
+   */
+  data: string;
+  exec_id: string;
+  vm_id: VmId;
+}
+export interface VmExecStdinResult {
+  accepted_bytes: number;
+  stdin_open: boolean;
+}
+export interface VmFileChange {
+  change: VmFileChangeKind;
+  /**
+   * Changed differently on both sides.
+   */
+  conflict: boolean;
+  guest_size?: number;
+  path: string;
+}
+export interface VmGuiTemplateParams {
+  build: boolean;
+}
+export interface VmIdParams {
+  vm_id: VmId;
+}
+export interface VmInputResult {
+  accepted_bytes: number;
+}
+export interface VmListParams {
+  cursor?: Cursor;
+  limit?: number;
+  /**
+   * Only the machines of this workspace.
+   */
+  workspace_id?: string;
+}
+export interface VmListResult {
+  host: HostMachine;
+  items: VmSummary[];
+  next_cursor?: Cursor;
+  /**
+   * Position in topic `vms`.
+   */
+  watermark: Watermark;
+}
+export interface VmSummary {
+  title?: string;
+  updated_ms: number;
+  vm: VmStatus;
+}
+export interface VmLogParams {
+  tail_lines?: number;
+  vm_id: VmId;
+}
+export interface VmLogResult {
+  lines: string[];
+}
+export interface VmMetricsGetParams {
+  /**
+   * The computer itself when omitted (topic `vm:host`).
+   */
+  vm_id?: VmId;
+}
+export interface VmMetricsGetResult {
+  samples: VmMetricSample[];
+  /**
+   * Position in topic `vm:<vm_id>`, or `vm:host`.
+   */
+  watermark: Watermark;
+}
+export interface VmNetworkSetParams {
+  preset: VmNetworkPreset;
+  /**
+   * Port of the host proxy, for `proxy_only`.
+   */
+  proxy_port?: number;
+  vm_id: VmId;
+}
+export interface VmOrphan {
+  /**
+   * Size on disk of a folder.
+   */
+  bytes?: number;
+  /**
+   * Removed by this call.
+   */
+  cleaned: boolean;
+  kind: VmOrphanKind;
+  path?: string;
+  pid?: number;
+  /**
+   * In Vietnamese.
+   */
+  reason: string;
+  session_id?: string;
+}
+export interface VmOrphanCleanResult {
+  freed_bytes: number;
+  items: VmOrphan[];
+}
+export interface VmOrphanListResult {
+  items: VmOrphan[];
+}
+export interface VmProcess {
+  command: string;
+  /**
+   * Percent times 100.
+   */
+  cpu_percent_x100?: number;
+  elapsed_s?: number;
+  pid: number;
+  ppid?: number;
+  rss_bytes?: number;
+  user?: string;
+}
+export interface VmProcessListResult {
+  /**
+   * The guest was busy and `items` is empty; ask again later.
+   */
+  busy: boolean;
+  items: VmProcess[];
+  sampled_ms: number;
+}
+export interface VmResizeParams {
+  ram_mib: number;
+  vcpu: number;
+  vm_id: VmId;
+}
+/**
+ * Omitted fields stay as they are.
+ */
+export interface VmResourceSetParams {
+  autoscale_cpu?: boolean;
+  autoscale_memory?: boolean;
+  /**
+   * A multiple of 128 between `mem_min_mib` and `mem_capacity_mib`.
+   */
+  memory_mib?: number;
+  /**
+   * Percent of one vCPU; 0 removes the limit. Shared machine only.
+   */
+  session_cpu_limit_percent?: number;
+  /**
+   * Session whose limits to set, in the shared machine.
+   */
+  session_id?: string;
+  /**
+   * 0 removes the limit. Shared machine only.
+   */
+  session_memory_limit_mib?: number;
+  vcpu?: number;
+  vm_id: VmId;
+}
+export interface VmSharedCleanupParams {
+  name?: string;
+  /**
+   * Only sessions idle longer than this; 24 hours when omitted.
+   */
+  older_than_s?: number;
+}
+export interface VmSharedDiskResizeParams {
+  disk_gib: number;
+  name?: string;
+}
+export interface VmSharedParams {
+  /**
+   * `default` when omitted.
+   */
+  name?: string;
+}
+export interface VmSharedResourceSetParams {
+  /**
+   * A multiple of 128.
+   */
+  memory_mib?: number;
+  name?: string;
+  processors?: number;
+}
+export interface VmSharedStartParams {
+  disk_gib?: number;
+  memory_mib?: number;
+  name?: string;
+  /**
+   * The three sizes apply only when the machine is created.
+   */
+  processors?: number;
+}
+export interface VmSharedStopParams {
+  /**
+   * Ends it at once.
+   */
+  force: boolean;
+  name?: string;
+}
+export interface VmStatusResult {
+  vm: VmStatus;
+  /**
+   * Position in topic `vm:<vm_id>`.
+   */
+  watermark: Watermark;
+}
+export interface VmSyncChangesResult {
+  computed_ms: number;
+  items: VmFileChange[];
+}
+export interface VmSyncDiffParams {
+  path: string;
+  vm_id: VmId;
+}
+export interface VmSyncDiffResult {
+  binary: boolean;
+  /**
+   * Omitted when the guest deleted the file, or it is not shown.
+   */
+  guest?: BlobId;
+  /**
+   * Omitted when the file is not in the workspace, or is not shown.
+   */
+  host?: BlobId;
+  path: string;
+  /**
+   * Over 1 MiB.
+   */
+  too_large: boolean;
+}
+export interface VmSyncLogParams {
+  cursor?: Cursor;
+  /**
+   * 100 when omitted, at most 500.
+   */
+  limit?: number;
+  vm_id: VmId;
+}
+export interface VmSyncLogResult {
+  items: VmSyncEntry[];
+  next_cursor?: Cursor;
+  /**
+   * Position in topic `vm:<vm_id>`.
+   */
+  watermark: Watermark;
+}
+export interface VmSyncResolveParams {
+  keep: VmConflictSide;
+  /**
+   * Relative, with `/`.
+   */
+  path: string;
+  vm_id: VmId;
+}
+export interface VmTemplate {
+  /**
+   * Progress or why it failed, in Vietnamese.
+   */
+  message?: string;
+  path?: string;
+  size_bytes?: number;
+  state: VmTemplateState;
+  version?: string;
+}
+export interface VmTerminal {
+  /**
+   * Live input and output; when omitted use `vm.terminal.read` and `write`.
+   */
+  stream?: StreamTicket;
+  terminal_id: string;
+}
+export interface VmTerminalOpenParams {
+  cols: number;
+  rows: number;
+  vm_id: VmId;
+}
+export interface VmTerminalParams {
+  terminal_id: string;
+  vm_id: VmId;
+}
+export interface VmTerminalReadParams {
+  offset: number;
+  terminal_id: string;
+  vm_id: VmId;
+}
+export interface VmTerminalReadResult {
+  data_base64: string;
+  exit_code?: number;
+  exited: boolean;
+  next_offset: number;
+}
+export interface VmTerminalResizeParams {
+  cols: number;
+  rows: number;
+  terminal_id: string;
+  vm_id: VmId;
+}
+export interface VmTerminalWriteParams {
+  data_base64: string;
+  terminal_id: string;
+  vm_id: VmId;
+}
+export interface VoiceCall {
+  call_id: string;
+  /**
+   * Why it is paused or ended, in Vietnamese.
+   */
+  reason?: string;
+  started_ms: number;
+  state: VoiceCallState;
+  target: VoiceTarget;
+}
+export interface VoiceCallGetResult {
+  /**
+   * The call that holds the microphone.
+   */
+  active?: VoiceCall;
+  paused?: VoiceCall;
+  /**
+   * Position in topic `voice`.
+   */
+  watermark: Watermark;
+}
+export interface VoiceCallStartParams {
+  target: VoiceTarget;
+}
+export interface VoiceCallStartResult {
+  /**
+   * Microphone in, speech out: 16-bit mono PCM, 16 kHz in and 24 kHz out.
+   */
+  audio: StreamTicket;
+  call: VoiceCall;
+}
+export interface VoiceCallStopParams {
+  call_id: string;
 }
