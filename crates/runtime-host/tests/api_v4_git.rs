@@ -164,8 +164,18 @@ fn git_status_commit_and_errors_keep_readable_messages() {
     assert_eq!(pr["code"], "invalid_params", "{pr}");
     assert_eq!(pr["details"]["field"], "base", "{pr}");
 
+    let nothing_staged = client.error(
+        "git.commit.create",
+        json!({ "workspace_id": id, "message": "không có gì" }),
+    );
+    assert_eq!(nothing_staged["code"], "invalid_state", "{nothing_staged}");
+    assert!(
+        readable(&nothing_staged).contains("stage"),
+        "{nothing_staged}"
+    );
+
     let continue_op = client.error("git.continue", json!({ "workspace_id": id }));
-    assert_eq!(continue_op["code"], "invalid_params", "{continue_op}");
+    assert_eq!(continue_op["code"], "invalid_state", "{continue_op}");
     assert!(readable(&continue_op).starts_with("Không"), "{continue_op}");
 
     let ci_log = client.error("git.ci.log", json!({ "workspace_id": id, "run_id": "abc" }));

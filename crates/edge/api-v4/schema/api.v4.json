@@ -10223,7 +10223,7 @@
         },
         {
           "additionalProperties": false,
-          "description": "A passage of text, such as the text the user selected.",
+          "description": "A passage of text, such as the text the user selected. A quote with a\n`selector` (text picked on an HTML preview page) is not moved by the\nhost: the page finds it again itself.",
           "properties": {
             "kind": {
               "const": "quote",

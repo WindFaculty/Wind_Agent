@@ -118,9 +118,29 @@ fn checkpoints_are_listed_diffed_restored_and_kept_across_restart() {
             "workspace_id": workspace_id,
             "path": "README.md",
             "expected_version": read["version"],
-            "content": "v1\n",
+            "content": "v1\nnew line\n",
         }),
     );
+    let listed_files = client.call(
+        "file.list",
+        json!({ "workspace_id": workspace_id, "path": "", "depth": 3 }),
+    );
+    let topic = format!("workspace:{workspace_id}");
+    client.call(
+        "event.subscribe",
+        json!({ "topics": [{ "topic": topic, "since": listed_files["watermark"] }] }),
+    );
+    let note = client.call(
+        "change.note.add",
+        json!({
+            "workspace_id": workspace_id,
+            "path": "README.md",
+            "anchor": { "kind": "line", "range": { "start_line": 2, "end_line": 2 } },
+            "body": "Dòng mới",
+        }),
+    );
+    let note_id = note["note_id"].as_str().expect("note id").to_owned();
+    assert_eq!(client.event(&topic, "note.added")["note_id"], note_id);
     let against_tree = client.call(
         "checkpoint.diff",
         json!({
@@ -153,6 +173,20 @@ fn checkpoints_are_listed_diffed_restored_and_kept_across_restart() {
         .to_owned();
     assert!(restored["cutoff_seq"].is_null(), "{restored}");
     assert_eq!(workspace.read("README.md"), b"v0\n");
+    let changed = client.event_where(&topic, "files.changed", |data| {
+        data["source"] == "revert"
+            && data["external"] == false
+            && data["paths"]
+                .as_array()
+                .is_some_and(|paths| paths.iter().any(|path| path == "README.md"))
+    });
+    assert_eq!(changed["paths"], json!(["README.md"]), "{changed}");
+    assert_eq!(changed["source"], "revert", "{changed}");
+    assert_eq!(changed["external"], false, "{changed}");
+    let updated = client.event(&topic, "note.updated");
+    assert_eq!(updated["note_id"], note_id, "{updated}");
+    assert_eq!(updated["outdated"], true, "{updated}");
+    assert_eq!(updated["revision"], 2, "{updated}");
     let listed = client.call("checkpoint.list", json!({ "workspace_id": workspace_id }));
     let items = listed["items"].as_array().expect("items");
     assert_eq!(items.len(), 3, "{listed}");

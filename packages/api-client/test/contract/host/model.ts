@@ -67,6 +67,38 @@ export function replyTo({ messages, tools }: ChatRequest): Reply {
       : { chunks: text(["Xong."]) };
   }
   const asked = messages.filter((message) => message.role === "user").map(textOf);
+  // A turn of the fixture setup: writes README.md so that its turn checkpoints
+  // hold a changed file.
+  const setup = [...messages].reverse().find((message) => message.role === "user");
+  if (
+    setup &&
+    textOf(setup).includes("CONTRACT_CHECKPOINT") &&
+    !messages.slice(messages.indexOf(setup)).some((message) => message.role === "tool")
+  ) {
+    return {
+      chunks: [
+        {
+          delta: {
+            tool_calls: [
+              {
+                index: 0,
+                id: "call_setup_write",
+                type: "function",
+                function: {
+                  name: "write_file",
+                  arguments: JSON.stringify({
+                    path: "contract-checkpoint.txt",
+                    content: "đã ghi khi checkpoint\n",
+                  }),
+                },
+              },
+            ],
+          },
+        },
+        { delta: {}, finish_reason: "tool_calls" },
+      ],
+    };
+  }
   if (asked.at(-1)?.includes(PROMPTS.slow)) {
     const pieces = Array.from({ length: SLOW_CHUNKS }, (_, index) => `Bước ${index + 1}. `);
     return { chunks: text(pieces), gapMs: SLOW_GAP_MS };

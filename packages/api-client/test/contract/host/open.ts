@@ -84,7 +84,12 @@ async function read<T>(
 }
 
 /** Opens the workspace with protocol v3 and returns the id it keeps. */
-export async function register(binary: string, profile: string, path: string): Promise<string> {
+export async function register(
+  binary: string,
+  profile: string,
+  path: string,
+  options: { checkpointTurn?: boolean } = {},
+): Promise<string> {
   const host = spawnHost(binary, profile, []);
   const reader = host.stdout.getReader();
   const buffered = { bytes: Buffer.alloc(0) };
@@ -95,6 +100,8 @@ export async function register(binary: string, profile: string, path: string): P
     buffered.bytes = bytes.subarray(end);
     return JSON.parse(bytes.subarray(4, end).toString()) as {
       id?: number;
+      method?: string;
+      params?: Record<string, unknown>;
       result?: Record<string, unknown>;
       error?: unknown;
     };
@@ -118,10 +125,48 @@ export async function register(binary: string, profile: string, path: string): P
     await request("initialize", {
       protocol_versions: [3],
       client_info: { name: "contract", version: "0.1.0" },
-      requested_capabilities: ["workspace", "settings"],
+      requested_capabilities: ["workspace", "settings", "session", "models", "permission", "checkpoint"],
     });
     const { workspace_id } = await request("workspace/open", { path });
     if (typeof workspace_id !== "string") throw new Error("workspace/open không trả id");
+    if (options.checkpointTurn) {
+      const created = await request("session/new", {
+        workspace_id,
+        model_ref: { provider_id: "mock", model_id: "mock" },
+      });
+      const session_id = created["session_id"];
+      if (typeof session_id !== "string") throw new Error("session/new không trả id");
+      const prompted = await request("session/prompt", {
+        session_id,
+        client_request_id: "contract-checkpoint-setup",
+        content: [{ type: "text", text: "CONTRACT_CHECKPOINT" }],
+      });
+      const turn_id = prompted["turn_id"];
+      // The turn-end checkpoint is captured right after the turn completes;
+      // wait for both before stopping this host.
+      const deadline = Date.now() + START_MS;
+      let completed = false;
+      let endCheckpoint = false;
+      while (!completed || !endCheckpoint) {
+        const left = deadline - Date.now();
+        if (left <= 0) throw new Error("setup checkpoint: turn hoặc checkpoint quá hạn");
+        const frame = await within(read(reader, buffered, nextFrame), left, "turn setup");
+        const update = frame.params?.["update"] as Record<string, unknown> | undefined;
+        if (frame.method !== "session/update" || frame.params?.["session_id"] !== session_id) {
+          continue;
+        }
+        if (update?.["type"] === "turn_completed" && update?.["turn_id"] === turn_id) {
+          completed = true;
+        }
+        if (
+          update?.["type"] === "checkpoint_created" &&
+          update?.["kind"] === "turn_end" &&
+          update?.["turn_id"] === turn_id
+        ) {
+          endCheckpoint = true;
+        }
+      }
+    }
     return workspace_id;
   } finally {
     reader.releaseLock();
@@ -146,11 +191,19 @@ async function makeWorkspace(root: string): Promise<string> {
   await git(remote, "init", "--bare", "--quiet");
   await Bun.write(join(workspace, "README.md"), "# Dự án thử\n");
   await Bun.write(join(workspace, "src", "lib.rs"), "pub fn answer() -> u32 {\n    42\n}\n");
+  await Bun.write(join(workspace, ".env"), "DEMO_MODE=1\n");
   await git(workspace, "init", "--quiet", "--initial-branch=main");
+  await git(workspace, "config", "user.name", "contract");
+  await git(workspace, "config", "user.email", "contract@example.invalid");
+  await git(workspace, "config", "commit.gpgsign", "false");
   await git(workspace, "add", ".");
   await git(workspace, "commit", "--quiet", "-m", "init");
   await git(workspace, "remote", "add", "origin", remote);
+  await git(workspace, "push", "--quiet", "-u", "origin", "main");
   await git(workspace, "commit", "--quiet", "--allow-empty", "-m", "chờ đẩy");
+  // A staged change, so that a commit flow starts the same way on the mock.
+  await Bun.write(join(workspace, "src", "lib.rs"), "pub fn answer() -> u32 {\n    43\n}\n");
+  await git(workspace, "add", "src/lib.rs");
   return workspace;
 }
 
@@ -193,7 +246,7 @@ export async function writeProfile(profile: string, baseUrl: string): Promise<vo
 
 export const openHost =
   (binary: string): OpenHost =>
-  async () => {
+  async (need) => {
     const root = await mkdtemp(join(tmpdir(), "wa-contract-"));
     const model = startModelServer();
     let host: Host | undefined;
@@ -206,7 +259,9 @@ export const openHost =
     try {
       const profile = join(root, "profile");
       await writeProfile(profile, model.baseUrl);
-      const workspaceId = await register(binary, profile, await makeWorkspace(root));
+      const workspaceId = await register(binary, profile, await makeWorkspace(root), {
+        checkpointTurn: need === "checkpoint",
+      });
       host = spawnHost(binary, profile, ["--dev-api", "0"]);
       const reader = host.stdout.getReader();
       const buffered = { bytes: Buffer.alloc(0) };
