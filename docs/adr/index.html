@@ -7,7 +7,7 @@
   <meta name="winddoc:type" content="index">
   <meta name="winddoc:status" content="approved">
   <meta name="winddoc:owner" content="project-owner">
-  <meta name="winddoc:revision" content="4">
+  <meta name="winddoc:revision" content="5">
   <title>Sổ ADR · Tài liệu WindAgent V2</title>
   <link rel="stylesheet" href="../assets/docs.css">
 </head>
@@ -145,6 +145,11 @@
         <li><a href="../roadmap/orchestration-report.html">Báo cáo triển khai orchestration (PH01–PH22)</a></li>
         <li><a href="../roadmap/fast-worker.html">Kế hoạch worker nhanh 131k token</a></li>
       </ul>
+      <h2>Tổ chức lại backend</h2>
+      <ul>
+        <li><a href="../roadmap/backend-restructure.html">Kế hoạch tổ chức lại backend</a></li>
+        <li><a href="../roadmap/api-v4.html">Hợp đồng API v4 cho giao diện mới</a></li>
+      </ul>
       <h2>Quyết định kiến trúc</h2>
       <ul>
         <li><a href="index.html" aria-current="page">Sổ ADR</a></li>
@@ -203,6 +208,8 @@
         <li><a href="ADR-ORCH-002-mcp-orch-worker-bridge.html">ORCH-002 · MCP windagent-orch cho worker ngoài</a></li>
         <li><a href="ADR-ORCH-003-coordinator-limited-approval.html">ORCH-003 · Coordinator duyệt quyền có giới hạn</a></li>
         <li><a href="ADR-CI-001-code-graph.html">CI-001 · Bản đồ mã từ cú pháp</a></li>
+        <li><a href="ADR-BE-001-modular-backend.html">BE-001 · Backend theo miền</a></li>
+        <li><a href="ADR-BE-002-api-v4.html">BE-002 · API v4</a></li>
       </ul>
       <h2>WindDoc</h2>
       <ul>
@@ -242,7 +249,7 @@
             <div><dt>Loại</dt><dd>index</dd></div>
             <div><dt>Trạng thái</dt><dd><span class="chip" data-state="approved">Approved</span></dd></div>
             <div><dt>Owner</dt><dd>project-owner</dd></div>
-            <div><dt>Revision</dt><dd>4</dd></div>
+            <div><dt>Revision</dt><dd>5</dd></div>
           </dl>
           <!-- /winddoc:sync meta -->
         </header>
@@ -307,6 +314,8 @@
                   <tr><td class="col-id"><span class="uid">ADR-ORCH-002</span></td><td><a data-ref="ADR-ORCH-002" href="ADR-ORCH-002-mcp-orch-worker-bridge.html#ADR-ORCH-002">MCP windagent-orch cho worker ngoài</a></td><td>ORCH</td><td><span class="chip" data-state="draft">Draft</span></td></tr>
                   <tr><td class="col-id"><span class="uid">ADR-ORCH-003</span></td><td><a data-ref="ADR-ORCH-003" href="ADR-ORCH-003-coordinator-limited-approval.html#ADR-ORCH-003">Coordinator duyệt quyền có giới hạn</a></td><td>ORCH</td><td><span class="chip" data-state="draft">Draft</span></td></tr>
                   <tr><td class="col-id"><span class="uid">ADR-CI-001</span></td><td><a data-ref="ADR-CI-001" href="ADR-CI-001-code-graph.html#ADR-CI-001">Bản đồ mã từ cú pháp</a></td><td>CI</td><td><span class="chip" data-state="draft">Draft</span></td></tr>
+                  <tr><td class="col-id"><span class="uid">ADR-BE-001</span></td><td><a data-ref="ADR-BE-001" href="ADR-BE-001-modular-backend.html#ADR-BE-001">Backend theo miền và bốn tiến trình</a></td><td>BE</td><td><span class="chip" data-state="approved">Accepted</span></td></tr>
+                  <tr><td class="col-id"><span class="uid">ADR-BE-002</span></td><td><a data-ref="ADR-BE-002" href="ADR-BE-002-api-v4.html#ADR-BE-002">API v4 làm trước cho giao diện mới</a></td><td>BE</td><td><span class="chip" data-state="approved">Accepted</span></td></tr>
                 </tbody>
               </table>
             </div>
@@ -324,10 +333,10 @@
         </div>
         <!-- winddoc:sync pager -->
         <nav class="pager" aria-label="Trang trước và sau">
-          <a class="prev" href="../roadmap/fast-worker.html"><span>← Trước</span>Kế hoạch worker nhanh 131k token</a>
+          <a class="prev" href="../roadmap/api-v4.html"><span>← Trước</span>Hợp đồng API v4 cho giao diện mới</a>
           <a class="next" href="ADR-G0-001-stack-and-monorepo.html"><span>Tiếp →</span>G0-001 · Stack và monorepo</a>
         </nav>
-        <footer class="doc-foot"><code>DOC-ADR-000</code> · rev 4 · Nguồn: <code>docs/adr/index.html</code> · Khung trang sinh bởi <code>winddoc sync</code></footer>
+        <footer class="doc-foot"><code>DOC-ADR-000</code> · rev 5 · Nguồn: <code>docs/adr/index.html</code> · Khung trang sinh bởi <code>winddoc sync</code></footer>
         <!-- /winddoc:sync pager -->
       </article>
     </main>

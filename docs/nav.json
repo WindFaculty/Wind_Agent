@@ -144,6 +144,13 @@
       ]
     },
     {
+      "title": "Tổ chức lại backend",
+      "pages": [
+        { "path": "docs/roadmap/backend-restructure.html", "title": "Kế hoạch tổ chức lại backend" },
+        { "path": "docs/roadmap/api-v4.html", "title": "Hợp đồng API v4 cho giao diện mới" }
+      ]
+    },
+    {
       "title": "Quyết định kiến trúc",
       "pages": [
         { "path": "docs/adr/index.html", "title": "Sổ ADR" },
@@ -201,7 +208,9 @@
         { "path": "docs/adr/ADR-ORCH-001-async-orchestration-core.html", "title": "ORCH-001 · Lõi orchestration bất đồng bộ" },
         { "path": "docs/adr/ADR-ORCH-002-mcp-orch-worker-bridge.html", "title": "ORCH-002 · MCP windagent-orch cho worker ngoài" },
         { "path": "docs/adr/ADR-ORCH-003-coordinator-limited-approval.html", "title": "ORCH-003 · Coordinator duyệt quyền có giới hạn" },
-        { "path": "docs/adr/ADR-CI-001-code-graph.html", "title": "CI-001 · Bản đồ mã từ cú pháp" }
+        { "path": "docs/adr/ADR-CI-001-code-graph.html", "title": "CI-001 · Bản đồ mã từ cú pháp" },
+        { "path": "docs/adr/ADR-BE-001-modular-backend.html", "title": "BE-001 · Backend theo miền" },
+        { "path": "docs/adr/ADR-BE-002-api-v4.html", "title": "BE-002 · API v4" }
       ]
     },
     {

@@ -1,0 +1,892 @@
+<!doctype html>
+<html lang="vi">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="winddoc:id" content="DOC-BE-002">
+  <meta name="winddoc:type" content="planning">
+  <meta name="winddoc:status" content="approved">
+  <meta name="winddoc:owner" content="project-owner">
+  <meta name="winddoc:revision" content="1">
+  <title>Hợp đồng API v4 · WindAgent V2</title>
+  <link rel="stylesheet" href="../assets/docs.css">
+</head>
+<body>
+  <a class="skip" href="#content">Chuyển đến nội dung chính</a>
+  <header class="topbar">
+    <a class="brand" href="../index.html"><span class="brand-mark" aria-hidden="true">W</span>WindAgent V2<small>Docs</small></a>
+    <!-- winddoc:sync crumbs -->
+    <nav class="crumbs" aria-label="Vị trí trang">
+      <ol>
+        <li><a href="../index.html">Tài liệu</a></li>
+        <li><a href="backend-restructure.html">Tổ chức lại backend</a></li>
+        <li aria-current="page">Hợp đồng API v4 cho giao diện mới</li>
+      </ol>
+    </nav>
+    <!-- /winddoc:sync crumbs -->
+    <a class="menu-link" href="#site-nav">Danh mục</a>
+  </header>
+  <div class="shell">
+    <!-- winddoc:sync nav -->
+    <nav id="site-nav" class="site-nav" aria-label="Danh mục tài liệu">
+      <h2>Bắt đầu</h2>
+      <ul>
+        <li><a href="../index.html">Trang chủ tài liệu</a></li>
+        <li><a href="../../README.html">Giới thiệu dự án</a></li>
+        <li><a href="../guides/getting-started.html">Cài đặt và chạy Dev</a></li>
+        <li><a href="../guides/build-and-release.html">Kiểm tra, build và cài đặt</a></li>
+        <li><a href="../guides/troubleshooting.html">Tra lỗi runtime probe</a></li>
+      </ul>
+      <h2>Bản đồ dự án</h2>
+      <ul>
+        <li><a href="../atlas/index.html">Tổng quan bằng sơ đồ</a></li>
+        <li><a href="../atlas/architecture.html">Kiến trúc qua sơ đồ</a></li>
+        <li><a href="../atlas/flows.html">Luồng chạy từng bước</a></li>
+        <li><a href="../atlas/traceability.html">Truy vết yêu cầu</a></li>
+        <li><a href="../atlas/tools.html">Bản tương tác và video</a></li>
+        <li><a href="../guides/code-map.html">Bản đồ mã (code map)</a></li>
+      </ul>
+      <h2>G0 · Nền tảng</h2>
+      <ul>
+        <li><a href="../G0/plan.html">Kế hoạch G0</a></li>
+        <li><a href="../G0/environment.html">Môi trường kiểm thử</a></li>
+        <li><a href="../G0/test-plan.html">Kế hoạch kiểm thử</a></li>
+        <li><a href="../G0/test-report.html">Kết quả kiểm thử</a></li>
+        <li><a href="../G0/implementation-report.html">Báo cáo triển khai</a></li>
+        <li><a href="../G0/gate.html">Quyết định exit gate</a></li>
+      </ul>
+      <h2>G1 · Kiến trúc</h2>
+      <ul>
+        <li><a href="../G1/index.html">Tổng quan G1</a></li>
+        <li><a href="../G1/system-architecture.html">Kiến trúc hệ thống</a></li>
+        <li><a href="../G1/module-charters.html">Charter 7 module</a></li>
+        <li><a href="../G1/contracts-and-ipc.html">Hợp đồng IPC và sự kiện</a></li>
+        <li><a href="../G1/security-and-requirements.html">Yêu cầu và bảo mật</a></li>
+      </ul>
+      <h2>G2 · Vertical slice</h2>
+      <ul>
+        <li><a href="../G2/implementation-report.html">Báo cáo triển khai G2</a></li>
+      </ul>
+      <h2>Sản phẩm</h2>
+      <ul>
+        <li><a href="../product/agent-workbench.html">Ứng dụng lập trình đa model</a></li>
+        <li><a href="../product/assistant-desktop-control.html">Trợ lý ảo điều khiển desktop (Freefall-style)</a></li>
+      </ul>
+      <h2>G3 · Kiến trúc M1</h2>
+      <ul>
+        <li><a href="../G3/index.html">Tổng quan kiến trúc M1</a></li>
+        <li><a href="../G3/system-architecture.html">Kiến trúc hệ thống M1</a></li>
+        <li><a href="../G3/modules.html">Crate và module M1</a></li>
+        <li><a href="../G3/protocol-v3.html">Protocol v3</a></li>
+        <li><a href="../G3/agent-runtime.html">Agent runtime</a></li>
+        <li><a href="../G3/workspace-and-storage.html">Workspace Engine và lưu trữ</a></li>
+        <li><a href="../G3/model-gateway.html">Model gateway</a></li>
+        <li><a href="../G3/desktop-ui.html">Giao diện desktop</a></li>
+        <li><a href="../G3/security.html">Bảo mật và quyền M1</a></li>
+        <li><a href="../G3/implementation-plan.html">Kế hoạch triển khai M1</a></li>
+        <li><a href="../G3/implementation-report.html">Báo cáo triển khai M1</a></li>
+        <li><a href="../G3/oss-research.html">Nghiên cứu OSS và câu hỏi</a></li>
+        <li><a href="../G3/poc-results.html">Kết quả PoC</a></li>
+      </ul>
+      <h2>G4 · Kiến trúc M2</h2>
+      <ul>
+        <li><a href="../G4/index.html">Tổng quan kiến trúc M2</a></li>
+        <li><a href="../G4/oss-research.html">Nghiên cứu OSS và câu hỏi M2</a></li>
+        <li><a href="../G4/poc-results.html">Kết quả PoC M2</a></li>
+        <li><a href="../G4/protocol-v3-m2.html">Bổ sung giao thức v3</a></li>
+        <li><a href="../G4/model-gateway-m2.html">Model gateway M2</a></li>
+        <li><a href="../G4/gateway-resilience.html">Chống lỗi và tự chuyển provider</a></li>
+        <li><a href="../G4/web-and-browser.html">Web search và trình duyệt</a></li>
+        <li><a href="../G4/sandbox-m2.html">Sandbox và bảo mật M2</a></li>
+        <li><a href="../G4/desktop-ui-m2.html">Giao diện desktop M2</a></li>
+        <li><a href="../G4/implementation-plan.html">Kế hoạch triển khai M2</a></li>
+        <li><a href="../G4/implementation-report.html">Báo cáo triển khai M2</a></li>
+      </ul>
+      <h2>G5 · Kiến trúc M3</h2>
+      <ul>
+        <li><a href="../G5/index.html">Tổng quan kiến trúc M3a</a></li>
+        <li><a href="../G5/oss-research.html">Nghiên cứu thị trường, OSS và câu hỏi M3</a></li>
+        <li><a href="../G5/poc-results.html">Kết quả PoC M3a</a></li>
+        <li><a href="../G5/protocol-v3-m3a.html">Bổ sung giao thức v3 cho M3a</a></li>
+        <li><a href="../G5/extensions-m3a.html">Tiến trình, skills, MCP và hooks</a></li>
+        <li><a href="../G5/agent-quality-m3a.html">Plan, memory, LSP và checkpoint</a></li>
+        <li><a href="../G5/security-m3a.html">Bảo mật M3a</a></li>
+        <li><a href="../G5/desktop-ui-m3a.html">Giao diện desktop M3a</a></li>
+        <li><a href="../G5/baseline-swebench.html">Baseline benchmark giữ năng lực</a></li>
+        <li><a href="../G5/implementation-plan.html">Kế hoạch triển khai M3a</a></li>
+        <li><a href="../G5/implementation-report.html">Báo cáo triển khai M3a</a></li>
+        <li><a href="../G5/manager-m3b.html">Agent manager, lịch chạy và ACP (M3b)</a></li>
+        <li><a href="../G5/security-ui-m3b.html">Bảo mật và giao diện M3b</a></li>
+        <li><a href="../G5/implementation-plan-m3b.html">Kế hoạch triển khai M3b</a></li>
+        <li><a href="../G5/implementation-report-m3b.html">Báo cáo triển khai M3b</a></li>
+      </ul>
+      <h2>G6 · Máy ảo agent</h2>
+      <ul>
+        <li><a href="../G6/vm-poc-plan.html">Kế hoạch PoC máy ảo agent (NVX)</a></li>
+        <li><a href="../G6/poc-results.html">Kết quả PoC máy ảo agent</a></li>
+        <li><a href="../G6/agent-in-vm-plan.html">Kế hoạch áp dụng agent trong máy ảo</a></li>
+        <li><a href="../G6/implementation-report.html">Báo cáo triển khai máy ảo agent (V1–V5)</a></li>
+        <li><a href="../G6/hotplug-display-report.html">Báo cáo cắm nóng tài nguyên và màn hình trực tiếp</a></li>
+        <li><a href="../G6/agent-vm-report.html">Báo cáo hoàn thiện agent trong máy ảo</a></li>
+      </ul>
+      <h2>G7 · Hai chế độ chạy</h2>
+      <ul>
+        <li><a href="../G7/index.html">Tổng quan kiến trúc G7</a></li>
+        <li><a href="../G7/implementation-plan.html">Kế hoạch triển khai G7</a></li>
+        <li><a href="../G7/implementation-report.html">Báo cáo triển khai G7</a></li>
+      </ul>
+      <h2>Agent tự chủ</h2>
+      <ul>
+        <li><a href="long-running-agents.html">Kế hoạch chạy nhiều ngày và tự cải thiện</a></li>
+        <li><a href="context-token-budget.html">Kế hoạch thu gọn ngữ cảnh và kiểm soát token</a></li>
+        <li><a href="orca-adoption.html">Nghiên cứu Orca và kế hoạch orchestration</a></li>
+        <li><a href="orchestration-roadmap.html">Roadmap orchestration, worktree, review và triggers</a></li>
+        <li><a href="orchestration-design.html">Thiết kế orchestration, hộp thư và quyền coordinator</a></li>
+        <li><a href="orchestration-report.html">Báo cáo triển khai orchestration (PH01–PH22)</a></li>
+        <li><a href="fast-worker.html">Kế hoạch worker nhanh 131k token</a></li>
+      </ul>
+      <h2>Tổ chức lại backend</h2>
+      <ul>
+        <li><a href="backend-restructure.html">Kế hoạch tổ chức lại backend</a></li>
+        <li><a href="api-v4.html" aria-current="page">Hợp đồng API v4 cho giao diện mới</a></li>
+      </ul>
+      <h2>Quyết định kiến trúc</h2>
+      <ul>
+        <li><a href="../adr/index.html">Sổ ADR</a></li>
+        <li><a href="../adr/ADR-G0-001-stack-and-monorepo.html">G0-001 · Stack và monorepo</a></li>
+        <li><a href="../adr/ADR-G0-002-profile-isolation.html">G0-002 · Cô lập profile</a></li>
+        <li><a href="../adr/ADR-G0-003-ipc-sidecar.html">G0-003 · Probe và IPC v1</a></li>
+        <li><a href="../adr/ADR-G0-004-packaging.html">G0-004 · Installer NSIS</a></li>
+        <li><a href="../adr/ADR-DOC-001-html-canonical.html">DOC-001 · HTML chuẩn tắc</a></li>
+        <li><a href="../adr/ADR-DOC-002-id-and-relations.html">DOC-002 · ID và quan hệ</a></li>
+        <li><a href="../adr/ADR-DOC-003-workspace-and-ir.html">DOC-003 · Workspace và IR</a></li>
+        <li><a href="../adr/ADR-DOC-004-local-first-artifacts.html">DOC-004 · Artifact local-first</a></li>
+        <li><a href="../adr/ADR-DOC-005-readonly-context-mcp.html">DOC-005 · Context read-only</a></li>
+        <li><a href="../adr/ADR-DOC-006-quality-gates-lifecycle.html">DOC-006 · Quality gates</a></li>
+        <li><a href="../adr/ADR-DOC-007-facts-and-generated-regions.html">DOC-007 · Lớp sự thật</a></li>
+        <li><a href="../adr/ADR-DOC-008-code-doc-linking.html">DOC-008 · Nối mã và tài liệu</a></li>
+        <li><a href="../adr/ADR-DOC-009-ai-proposals.html">DOC-009 · Đề xuất do AI viết</a></li>
+        <li><a href="../adr/ADR-DOC-010-generated-diagrams.html">DOC-010 · Sơ đồ sinh tự động</a></li>
+        <li><a href="../adr/ADR-G1-001-ipc-transport-and-lifecycle.html">G1-001 · IPC v2</a></li>
+        <li><a href="../adr/ADR-G1-002-cancellation-and-state-ownership.html">G1-002 · Hủy và trạng thái</a></li>
+        <li><a href="../adr/ADR-G1-003-policy-approval-and-credential-boundary.html">G1-003 · Phê duyệt và credential</a></li>
+        <li><a href="../adr/ADR-G3-001-protocol-v3-acp.html">G3-001 · Protocol v3 (ACP)</a></li>
+        <li><a href="../adr/ADR-G3-002-session-turn-item.html">G3-002 · Session, Turn, Item</a></li>
+        <li><a href="../adr/ADR-G3-003-event-log-sqlite.html">G3-003 · Nhật ký và chỉ mục</a></li>
+        <li><a href="../adr/ADR-G3-004-rust-model-gateway.html">G3-004 · Model gateway Rust</a></li>
+        <li><a href="../adr/ADR-G3-005-auto-permission-policy.html">G3-005 · Quyền tự động</a></li>
+        <li><a href="../adr/ADR-G3-006-workspace-engine-changeset.html">G3-006 · Workspace Engine</a></li>
+        <li><a href="../adr/ADR-G3-007-monaco-editor-csp.html">G3-007 · Monaco và CSP</a></li>
+        <li><a href="../adr/ADR-G3-008-concurrency-and-locking.html">G3-008 · Đồng thời và khóa sửa</a></li>
+        <li><a href="../adr/ADR-G3-009-schema-and-ts-types.html">G3-009 · Schema và kiểu TS</a></li>
+        <li><a href="../adr/ADR-G4-001-loopback-gateway-translation.html">G4-001 · Cổng loopback và dịch giao thức</a></li>
+        <li><a href="../adr/ADR-G4-002-routing-failover-budgets.html">G4-002 · Định tuyến, failover, ngân sách</a></li>
+        <li><a href="../adr/ADR-G4-003-local-models-auto-model.html">G4-003 · Model cục bộ và auto model</a></li>
+        <li><a href="../adr/ADR-G4-004-web-search.html">G4-004 · Web search đa backend</a></li>
+        <li><a href="../adr/ADR-G4-005-browser-control-cdp.html">G4-005 · Trình duyệt qua CDP gốc</a></li>
+        <li><a href="../adr/ADR-G4-006-command-sandbox.html">G4-006 · Sandbox cho lệnh chạy</a></li>
+        <li><a href="../adr/ADR-G4-007-desktop-shell-m2.html">G4-007 · Giao diện M2</a></li>
+        <li><a href="../adr/ADR-G5-001-host-process-substrate.html">G5-001 · Nền tiến trình do Host sở hữu</a></li>
+        <li><a href="../adr/ADR-G5-002-agent-skills.html">G5-002 · Agent Skills</a></li>
+        <li><a href="../adr/ADR-G5-003-mcp-client.html">G5-003 · Client MCP</a></li>
+        <li><a href="../adr/ADR-G5-004-hooks.html">G5-004 · Hooks</a></li>
+        <li><a href="../adr/ADR-G5-005-plan-mode-specs.html">G5-005 · Plan mode và spec</a></li>
+        <li><a href="../adr/ADR-G5-006-memory.html">G5-006 · Memory</a></li>
+        <li><a href="../adr/ADR-G5-007-lsp.html">G5-007 · LSP cho agent</a></li>
+        <li><a href="../adr/ADR-G5-008-checkpoint-rewind.html">G5-008 · Checkpoint và tua lại</a></li>
+        <li><a href="../adr/ADR-G5-009-m2-leftovers.html">G5-009 · Vết còn lại của M2</a></li>
+        <li><a href="../adr/ADR-G5-010-background-runs-scheduler.html">G5-010 · Lần chạy nền và lịch</a></li>
+        <li><a href="../adr/ADR-G5-011-acp-client-registry.html">G5-011 · Client ACP và registry</a></li>
+        <li><a href="../adr/ADR-G5-012-background-permissions-tray-shell.html">G5-012 · Quyền chạy nền, khay hệ thống</a></li>
+        <li><a href="../adr/ADR-G6-001-agent-in-microvm.html">G6-001 · Agent chạy trong microVM NVX</a></li>
+        <li><a href="../adr/ADR-G7-001-execution-modes.html">G7-001 · Hai chế độ chạy</a></li>
+        <li><a href="../adr/ADR-G7-002-safety-judge.html">G7-002 · Bộ phán xét an toàn</a></li>
+        <li><a href="../adr/ADR-G7-003-decision-provider.html">G7-003 · Decision provider</a></li>
+        <li><a href="../adr/ADR-G7-004-shared-agent-vm.html">G7-004 · Máy ảo dùng chung</a></li>
+        <li><a href="../adr/ADR-G7-005-guest-agent-runtime.html">G7-005 · Runtime agent trong guest</a></li>
+        <li><a href="../adr/ADR-ORCH-001-async-orchestration-core.html">ORCH-001 · Lõi orchestration bất đồng bộ</a></li>
+        <li><a href="../adr/ADR-ORCH-002-mcp-orch-worker-bridge.html">ORCH-002 · MCP windagent-orch cho worker ngoài</a></li>
+        <li><a href="../adr/ADR-ORCH-003-coordinator-limited-approval.html">ORCH-003 · Coordinator duyệt quyền có giới hạn</a></li>
+        <li><a href="../adr/ADR-CI-001-code-graph.html">CI-001 · Bản đồ mã từ cú pháp</a></li>
+        <li><a href="../adr/ADR-BE-001-modular-backend.html">BE-001 · Backend theo miền</a></li>
+        <li><a href="../adr/ADR-BE-002-api-v4.html">BE-002 · API v4</a></li>
+      </ul>
+      <h2>WindDoc</h2>
+      <ul>
+        <li><a href="../winddoc/master-plan.html">Master plan</a></li>
+        <li><a href="../winddoc/project-intelligence.html">Nghiên cứu Project Intelligence</a></li>
+        <li><a href="../winddoc/index.html">Hồ sơ D0</a></li>
+        <li><a href="../winddoc/source-ledger.html">Source ledger</a></li>
+        <li><a href="../winddoc/candidate-lock.html">Candidate lock</a></li>
+        <li><a href="../winddoc/poc-and-fixtures.html">PoC và fixture</a></li>
+        <li><a href="../winddoc/poc-results.html">Kết quả PoC</a></li>
+        <li><a href="../winddoc/d0-review.html">Đánh giá D0</a></li>
+        <li><a href="../winddoc/d1-report.html">Báo cáo D1</a></li>
+        <li><a href="../winddoc/d1-review.html">Nghiệm thu D1</a></li>
+      </ul>
+      <h2>Đóng góp</h2>
+      <ul>
+        <li><a href="../contributing/agent-workflow.html">Quy trình agent</a></li>
+        <li><a href="../contributing/style-guide.html">Quy chuẩn tài liệu</a></li>
+        <li><a href="../contributing/template.html">Mẫu trang</a></li>
+        <li><a href="../records/index.html">Nhật ký công việc</a></li>
+        <li><a href="../records/git-local-branch.html">Tạo nhánh Git local</a></li>
+        <li><a href="../records/commit-agent-workflow.html">Commit quy trình agent</a></li>
+        <li><a href="../records/html-docs-migration.html">Chuyển tài liệu sang HTML</a></li>
+        <li><a href="../records/github-connection.html">Kết nối GitHub</a></li>
+      </ul>
+    </nav>
+    <!-- /winddoc:sync nav -->
+    <main id="content" class="main" tabindex="-1">
+      <article id="DOC-BE-002" data-type="document" data-status="approved">
+        <header class="page-head">
+          <p class="kicker">Tổ chức lại backend</p>
+          <h1>Hợp đồng API v4 cho giao diện mới</h1>
+          <p class="lede">Bề mặt duy nhất giữa giao diện mới và backend: một SDK TypeScript, một cơ chế sự kiện và một bản giả lập, để viết giao diện trước rồi nối vào sau.</p>
+          <!-- winddoc:sync meta -->
+          <dl class="page-meta">
+            <div><dt>Document ID</dt><dd><code>DOC-BE-002</code></dd></div>
+            <div><dt>Loại</dt><dd>planning</dd></div>
+            <div><dt>Trạng thái</dt><dd><span class="chip" data-state="approved">Approved</span></dd></div>
+            <div><dt>Owner</dt><dd>project-owner</dd></div>
+            <div><dt>Revision</dt><dd>1</dd></div>
+          </dl>
+          <!-- /winddoc:sync meta -->
+        </header>
+        <div class="prose">
+<p>Trang này dành cho người viết giao diện mới và người nối backend. Nó mô tả hợp đồng API v4 ở mức thiết kế: cách gọi, sự kiện, lỗi và danh sách method. Quyết định nằm ở <a data-ref="ADR-BE-002" href="../adr/ADR-BE-002-api-v4.html#ADR-BE-002">ADR-BE-002</a>, lịch làm ở <a data-ref="TASK-BE-001" href="backend-restructure.html#TASK-BE-001">BE1</a> và <a data-ref="TASK-BE-002" href="backend-restructure.html#TASK-BE-002">BE2</a>.</p>
+<div class="callout warning">
+  <strong>Trạng thái: thiết kế, chưa có mã</strong>
+  <p>SDK, bản giả lập và handler v4 chưa tồn tại. Tên method có thể đổi cho tới khi chủ dự án khóa từng nhóm. Kiểu chi tiết của từng trường sẽ được sinh từ Rust ở BE1, không chép tay vào trang này.</p>
+</div>
+<section id="noi-the-nao">
+<h2>Giao diện mới nối vào thế nào</h2>
+<p>Giao diện chỉ dùng một gói: <code>packages/api-client</code>. Gói này không phụ thuộc React hay Tauri; đổi kênh kết nối không phải sửa màn hình.</p>
+<div class="table-wrap" role="region" tabindex="0" aria-labelledby="bang-1">
+  <table>
+    <caption id="bang-1">Ba kênh kết nối, cùng một client</caption>
+    <thead><tr><th scope="col">Kênh</th><th scope="col">Dùng khi</th><th scope="col">Có từ</th></tr></thead>
+    <tbody>
+      <tr><th scope="row"><code>mockTransport()</code></th><td>Viết giao diện, test giao diện, chưa cần backend</td><td>BE1</td></tr>
+      <tr><th scope="row"><code>devTransport()</code></th><td>Chạy giao diện trong trình duyệt thường với host thật (chỉ bản debug)</td><td>BE2</td></tr>
+      <tr><th scope="row"><code>tauriTransport()</code></th><td>Ứng dụng desktop</td><td>BE2</td></tr>
+    </tbody>
+  </table>
+</div>
+<figure class="code">
+<figcaption>TypeScript · ví dụ minh họa thiết kế</figcaption>
+<pre><code>import { createClient, tauriTransport } from "@windagent/api-client";
+
+const api = createClient(tauriTransport());
+await api.connect({ client: { name: "desktop", version: "1.0.0" } });
+
+const { session } = await api.session.create({ workspace_id, model_ref });
+
+// Lấy ảnh chụp rồi nghe tiếp từ đúng vị trí đó: không mất, không trùng sự kiện.
+const snapshot = await api.session.get({ session_id: session.id });
+const sub = await api.event.subscribe(
+  [{ topic: `session:${session.id}`, since: snapshot.watermark }, { topic: "approval" }],
+  (event) =&gt; store.apply(event),
+);
+
+await api.turn.start({
+  session_id: session.id,
+  content: [{ type: "text", text: "Chạy test giúp tôi" }],
+});</code></pre>
+</figure>
+<div class="table-wrap" role="region" tabindex="0" aria-labelledby="bang-2">
+  <table>
+    <caption id="bang-2">Giao diện làm được gì ở từng mốc</caption>
+    <thead><tr><th scope="col">Mốc</th><th scope="col">Làm được</th></tr></thead>
+    <tbody>
+      <tr><th scope="row">Hợp đồng nhóm A được duyệt</th><td>Dựng khung ứng dụng, màn hình trò chuyện, hộp duyệt, chọn model, cài đặt trên bản giả lập</td></tr>
+      <tr><th scope="row">Xong BE1</th><td>Mọi màn hình trên bản giả lập, với kiểu TypeScript đầy đủ</td></tr>
+      <tr><th scope="row">Xong BE2 nhóm A</th><td>Trò chuyện thật với backend</td></tr>
+      <tr><th scope="row">Xong BE2 nhóm B–D</th><td>Thay từng màn hình cũ; hai giao diện chạy song song được</td></tr>
+      <tr><th scope="row">BE3–BE7</th><td>Không phải sửa giao diện: tái cấu trúc diễn ra phía sau hợp đồng</td></tr>
+    </tbody>
+  </table>
+</div>
+</section>
+<section id="quy-tac">
+<h2>Quy tắc chung</h2>
+<h3 id="ten">Tên và dạng method</h3>
+<ul>
+  <li>Tên là <code>miền.đối_tượng.động_từ</code>, viết <code>snake_case</code>, ứng đúng với <code>api.miền.đối_tượng.động_từ()</code> trong TypeScript.</li>
+  <li>Mỗi method có metadata sinh sẵn: loại, năng lực cần có, thời gian chờ, có thử lại an toàn không. SDK và cầu Tauri đọc metadata này, không khai lại bằng tay.</li>
+</ul>
+<div class="table-wrap" role="region" tabindex="0" aria-labelledby="bang-3">
+  <table>
+    <caption id="bang-3">Ba loại method</caption>
+    <thead><tr><th scope="col">Loại</th><th scope="col">Ý nghĩa</th><th scope="col">SDK xử lý</th></tr></thead>
+    <tbody>
+      <tr><th scope="row">Đọc</th><td>Không đổi trạng thái</td><td>Tự thử lại khi mất kết nối; gộp các lời gọi trùng đang chờ</td></tr>
+      <tr><th scope="row">Lệnh</th><td>Đổi trạng thái, trả kết quả ngay</td><td>Tự gắn <code>request_id</code>; gửi lại cùng mã thì backend trả kết quả cũ, không làm hai lần</td></tr>
+      <tr><th scope="row">Tác vụ</th><td>Chạy lâu, trả <code>job_id</code> ngay</td><td>Theo dõi bằng topic <code>job:&lt;id&gt;</code>, có <code>job.get</code> và <code>job.cancel</code></td></tr>
+    </tbody>
+  </table>
+</div>
+<h3 id="du-lieu">Dữ liệu</h3>
+<ul>
+  <li>Danh sách luôn trả <code>{ items, next_cursor }</code> và nhận <code>{ cursor, limit }</code>. Bản v3 hiện trộn <code>limit</code>, <code>offset</code>, <code>before</code>, <code>after_seq</code>.</li>
+  <li>Đối tượng sửa được có <code>revision</code>. Lệnh sửa gửi <code>expected_revision</code>; lệch thì trả lỗi <code>conflict</code> kèm bản mới nhất.</li>
+  <li>Thời gian là mili giây Unix, tên kết thúc bằng <code>_ms</code>. Số nguyên không vượt 2^53 − 1. Trường tùy chọn thì bỏ hẳn, không gửi <code>null</code> (giữ theo <a data-ref="ADR-G3-009" href="../adr/ADR-G3-009-schema-and-ts-types.html#ADR-G3-009">ADR-G3-009</a>).</li>
+  <li>Nội dung lớn trả về <code>blob_id</code>, đọc từng đoạn bằng <code>blob.read</code>.</li>
+  <li>Giao diện phải bỏ qua loại sự kiện và trường kết quả lạ. Backend từ chối trường lạ trong tham số.</li>
+</ul>
+<h3 id="loi">Lỗi</h3>
+<figure class="code">
+<figcaption>Hình dạng lỗi</figcaption>
+<pre><code>{
+  "code": "provider_rate_limited",
+  "message": "Provider đang giới hạn tốc độ, thử lại sau 20 giây.",
+  "retryable": true,
+  "retry_after_ms": 20000,
+  "details": { "provider_id": "openrouter" }
+}</code></pre>
+</figure>
+<p><code>code</code> ổn định để giao diện rẽ nhánh, <code>message</code> là tiếng Việt để hiện thẳng, <code>details</code> có kiểu theo từng <code>code</code>. Ba mã mới so với v3: <code>service_unavailable</code> (một service đang khởi động lại), <code>resync_required</code> và <code>job_not_cancellable</code>.</p>
+<h3 id="bat-tay">Bắt tay</h3>
+<p><code>system.handshake</code> trả phiên bản API, build ID, danh sách năng lực, giới hạn khung và trạng thái bốn service. Giao diện ẩn tính năng dựa trên năng lực, không dựa trên số phiên bản. Trong v4 chỉ được thêm method, trường tùy chọn và loại sự kiện; đổi nghĩa hoặc xóa phải lên v5.</p>
+</section>
+<section id="su-kien">
+<h2>Sự kiện</h2>
+<p>Mọi cập nhật đi qua một cơ chế thay cho 12 loại thông báo riêng của v3.</p>
+<figure class="code">
+<figcaption>Khung sự kiện</figcaption>
+<pre><code>{ "topic": "session:ses_01", "epoch": "h7k2", "seq": 128,
+  "type": "message.delta", "data": { "item_id": "itm_09", "text": "Đang chạy" } }</code></pre>
+</figure>
+<ul>
+  <li><code>seq</code> tăng liên tục trong từng topic. <code>epoch</code> đổi khi host không còn giữ được lịch sử, ví dụ sau khi khởi động lại.</li>
+  <li>Ảnh chụp trả <code>watermark</code> (cặp <code>epoch</code> + <code>seq</code>). Mỗi topic đăng ký với <code>since</code> riêng; backend phát lại phần thiếu của topic đó.</li>
+  <li>Khi không phát lại được, backend gửi <code>resync_required</code>; SDK gọi hàm lấy ảnh chụp do màn hình cung cấp.</li>
+  <li>Giao diện chậm không làm nghẽn host: các đoạn chữ liền nhau được gộp, còn sự kiện trạng thái không bao giờ bị bỏ ngầm.</li>
+</ul>
+<div class="table-wrap" role="region" tabindex="0" aria-labelledby="bang-4">
+  <table>
+    <caption id="bang-4">Topic</caption>
+    <thead><tr><th scope="col">Topic</th><th scope="col">Nội dung</th><th scope="col">Thay cho v3</th></tr></thead>
+    <tbody>
+      <tr><th scope="row"><code>system</code></th><td>Trạng thái host và service, thông báo</td><td><code>host/update</code></td></tr>
+      <tr><th scope="row"><code>session:&lt;id&gt;</code></th><td>Lượt, tin nhắn, suy luận, tool, model, kế hoạch, memory, checkpoint</td><td><code>session/update</code> (32 loại)</td></tr>
+      <tr><th scope="row"><code>sessions</code></th><td>Phiên được tạo, đổi tên, đổi trạng thái, xóa</td><td>Chưa có</td></tr>
+      <tr><th scope="row"><code>approval</code></th><td>Yêu cầu duyệt mới, đã xử lý, hết hạn, từ mọi nguồn</td><td><code>approvals/changed</code> và hai loại trong <code>session/update</code></td></tr>
+      <tr><th scope="row"><code>workspace:&lt;id&gt;</code></th><td>Tệp đổi, khóa, review, bản đồ mã</td><td><code>workspace/update</code>, <code>lsp/status</code></td></tr>
+      <tr><th scope="row"><code>run</code></th><td>Lịch, lần chạy, trigger, hộp chú ý</td><td><code>runs/changed</code>, <code>schedules/changed</code>, một phần <code>host/update</code></td></tr>
+      <tr><th scope="row"><code>orchestration:&lt;run_id&gt;</code></th><td>Task, worker, tin nhắn, cổng chờ</td><td><code>orch/update</code></td></tr>
+      <tr><th scope="row"><code>model</code></th><td>Danh mục, khóa, giới hạn tốc độ, chi phí</td><td>Phần tương ứng trong <code>host/update</code></td></tr>
+      <tr><th scope="row"><code>extension</code></th><td>Skill, MCP, hook, agent ngoài</td><td><code>skills/changed</code>, <code>mcp/status</code></td></tr>
+      <tr><th scope="row"><code>browser</code>, <code>assistant</code></th><td>Bước đang làm, trạng thái phiên</td><td><code>browser/update</code>, <code>assistant/update</code></td></tr>
+      <tr><th scope="row"><code>vm</code>, <code>vm:&lt;id&gt;</code></th><td>Trạng thái, tài nguyên, đồng bộ, lệnh</td><td>Chưa có; màn hình máy ảo cũ phải hỏi trạng thái định kỳ</td></tr>
+      <tr><th scope="row"><code>job:&lt;id&gt;</code></th><td>Tiến độ, kết quả, lỗi của tác vụ dài</td><td>Mỗi tính năng một kiểu</td></tr>
+    </tbody>
+  </table>
+</div>
+<p>Âm thanh, hình ảnh và terminal không đi qua kênh này. Method mở luồng trả về địa chỉ loopback kèm vé dùng một lần, hạn ngắn.</p>
+</section>
+<section id="danh-muc">
+<h2>Danh mục method</h2>
+<p>229 method: 224 method thay cho 226 method v3 mà giao diện đang gọi được, và 5 method mới: <code>event.subscribe</code>, <code>event.unsubscribe</code>, <code>job.get</code>, <code>job.list</code>, <code>job.cancel</code>. Script đã xác nhận mỗi method v3 xuất hiện đúng một lần trong các bảng dưới đây.</p>
+<p><code>permission/respond</code> và <code>approvals/decide</code> gộp thành <code>approval.decide</code>, nên giao diện chỉ cần một hộp duyệt. <code>company/orchestration_core.rollback</code> bị bỏ vì không còn dữ liệu cũ để quay lại.</p>
+<div class="table-wrap" role="region" tabindex="0" aria-labelledby="bang-25">
+  <table>
+    <caption id="bang-25">Thứ tự nối vào backend thật</caption>
+    <thead><tr><th scope="col">Nhóm</th><th scope="col">Số method</th><th scope="col">Gồm</th></tr></thead>
+    <tbody>
+      <tr><th scope="row">A</th><td>42</td><td>kết nối, sức khỏe, blob, tổng quan, mở workspace và quyền ghi, phiên, kế hoạch, spec, gửi tin, dừng, chỉ đường, một hộp duyệt cho cả phiên và lần chạy nền, model, provider, khóa, model cục bộ, cài đặt</td></tr>
+      <tr><th scope="row">B</th><td>32</td><td>cây tệp, đọc, ghi, tìm, ChangeSet, ghi chú review, checkpoint, Git, CI, worktree, Chi phí, lượt gọi, ngân sách</td></tr>
+      <tr><th scope="row">C</th><td>74</td><td>Skill, MCP, hook, agent ngoài, memory và bảo trì memory, lịch, lần chạy nền, trigger, hộp chú ý, điều phối nhiều worker, trình duyệt, bản đồ mã, trace, lsp</td></tr>
+      <tr><th scope="row">D</th><td>76</td><td>Company, trợ lý ảo, máy ảo theo workspace và máy ảo dùng chung</td></tr>
+    </tbody>
+  </table>
+</div>
+<h3 id="method-system">Kết nối, sức khỏe, blob, tổng quan · nhóm A</h3>
+<div class="table-wrap" role="region" tabindex="0" aria-labelledby="bang-5">
+  <table>
+    <caption id="bang-5">Namespace chính: system</caption>
+    <thead><tr><th scope="col">Method v4</th><th scope="col">Loại</th><th scope="col">Thay cho v3</th></tr></thead>
+    <tbody>
+      <tr><th scope="row"><code>system.handshake</code></th><td>Đọc</td><td><code>initialize</code></td></tr>
+      <tr><th scope="row"><code>system.health</code></th><td>Đọc</td><td><code>health</code></td></tr>
+      <tr><th scope="row"><code>system.shutdown</code></th><td>Lệnh</td><td><code>shutdown</code></td></tr>
+      <tr><th scope="row"><code>system.status</code></th><td>Đọc</td><td><code>host/status</code></td></tr>
+      <tr><th scope="row"><code>overview.get</code></th><td>Đọc</td><td><code>manager/summary</code></td></tr>
+      <tr><th scope="row"><code>blob.read</code></th><td>Đọc</td><td><code>blob/read</code></td></tr>
+    </tbody>
+  </table>
+</div>
+<h3 id="method-workspace">Mở workspace và quyền ghi · nhóm A</h3>
+<div class="table-wrap" role="region" tabindex="0" aria-labelledby="bang-6">
+  <table>
+    <caption id="bang-6">Namespace chính: workspace</caption>
+    <thead><tr><th scope="col">Method v4</th><th scope="col">Loại</th><th scope="col">Thay cho v3</th></tr></thead>
+    <tbody>
+      <tr><th scope="row"><code>workspace.open</code></th><td>Lệnh</td><td><code>workspace/open</code></td></tr>
+      <tr><th scope="row"><code>workspace.close</code></th><td>Lệnh</td><td><code>workspace/close</code></td></tr>
+      <tr><th scope="row"><code>workspace.list</code></th><td>Đọc</td><td><code>workspace/list</code></td></tr>
+      <tr><th scope="row"><code>workspace.storage.set</code></th><td>Lệnh</td><td><code>workspace/set_storage</code></td></tr>
+      <tr><th scope="row"><code>workspace.write.grant</code></th><td>Lệnh</td><td><code>workspace/grant_write</code></td></tr>
+      <tr><th scope="row"><code>workspace.write.revoke</code></th><td>Lệnh</td><td><code>workspace/revoke_write</code></td></tr>
+    </tbody>
+  </table>
+</div>
+<h3 id="method-session">Phiên, kế hoạch, spec · nhóm A</h3>
+<div class="table-wrap" role="region" tabindex="0" aria-labelledby="bang-7">
+  <table>
+    <caption id="bang-7">Namespace chính: session</caption>
+    <thead><tr><th scope="col">Method v4</th><th scope="col">Loại</th><th scope="col">Thay cho v3</th></tr></thead>
+    <tbody>
+      <tr><th scope="row"><code>session.create</code></th><td>Lệnh</td><td><code>session/new</code></td></tr>
+      <tr><th scope="row"><code>session.list</code></th><td>Đọc</td><td><code>session/list</code></td></tr>
+      <tr><th scope="row"><code>session.get</code></th><td>Đọc</td><td><code>session/load</code></td></tr>
+      <tr><th scope="row"><code>session.resume</code></th><td>Lệnh</td><td><code>session/resume</code></td></tr>
+      <tr><th scope="row"><code>session.compact</code></th><td>Tác vụ</td><td><code>session/compact</code></td></tr>
+      <tr><th scope="row"><code>session.delete</code></th><td>Lệnh</td><td><code>session/delete</code></td></tr>
+      <tr><th scope="row"><code>session.rename</code></th><td>Lệnh</td><td><code>session/rename</code></td></tr>
+      <tr><th scope="row"><code>session.mode.set</code></th><td>Lệnh</td><td><code>session/set_mode</code></td></tr>
+      <tr><th scope="row"><code>session.model.set</code></th><td>Lệnh</td><td><code>session/set_model</code></td></tr>
+      <tr><th scope="row"><code>plan.execute</code></th><td>Lệnh</td><td><code>plan/execute</code></td></tr>
+      <tr><th scope="row"><code>spec.get</code></th><td>Đọc</td><td><code>spec/get</code></td></tr>
+      <tr><th scope="row"><code>spec.task.update</code></th><td>Lệnh</td><td><code>spec/update_task</code></td></tr>
+    </tbody>
+  </table>
+</div>
+<h3 id="method-turn">Gửi tin, dừng, chỉ đường · nhóm A</h3>
+<div class="table-wrap" role="region" tabindex="0" aria-labelledby="bang-8">
+  <table>
+    <caption id="bang-8">Namespace chính: turn</caption>
+    <thead><tr><th scope="col">Method v4</th><th scope="col">Loại</th><th scope="col">Thay cho v3</th></tr></thead>
+    <tbody>
+      <tr><th scope="row"><code>turn.start</code></th><td>Lệnh</td><td><code>session/prompt</code></td></tr>
+      <tr><th scope="row"><code>turn.cancel</code></th><td>Lệnh</td><td><code>session/cancel</code></td></tr>
+      <tr><th scope="row"><code>turn.steer</code></th><td>Lệnh</td><td><code>session/steer</code></td></tr>
+    </tbody>
+  </table>
+</div>
+<h3 id="method-approval">Một hộp duyệt cho cả phiên và lần chạy nền · nhóm A</h3>
+<div class="table-wrap" role="region" tabindex="0" aria-labelledby="bang-9">
+  <table>
+    <caption id="bang-9">Namespace chính: approval</caption>
+    <thead><tr><th scope="col">Method v4</th><th scope="col">Loại</th><th scope="col">Thay cho v3</th></tr></thead>
+    <tbody>
+      <tr><th scope="row"><code>approval.list</code></th><td>Đọc</td><td><code>approvals/list</code></td></tr>
+      <tr><th scope="row"><code>approval.decide</code></th><td>Lệnh</td><td><code>permission/respond</code>, <code>approvals/decide</code></td></tr>
+    </tbody>
+  </table>
+</div>
+<h3 id="method-model">Model, provider, khóa, model cục bộ · nhóm A</h3>
+<div class="table-wrap" role="region" tabindex="0" aria-labelledby="bang-10">
+  <table>
+    <caption id="bang-10">Namespace chính: model</caption>
+    <thead><tr><th scope="col">Method v4</th><th scope="col">Loại</th><th scope="col">Thay cho v3</th></tr></thead>
+    <tbody>
+      <tr><th scope="row"><code>model.list</code></th><td>Đọc</td><td><code>models/list</code></td></tr>
+      <tr><th scope="row"><code>model.refresh</code></th><td>Tác vụ</td><td><code>models/refresh</code></td></tr>
+      <tr><th scope="row"><code>provider.list</code></th><td>Đọc</td><td><code>providers/list</code></td></tr>
+      <tr><th scope="row"><code>provider.upsert</code></th><td>Lệnh</td><td><code>providers/upsert</code></td></tr>
+      <tr><th scope="row"><code>provider.remove</code></th><td>Lệnh</td><td><code>providers/remove</code></td></tr>
+      <tr><th scope="row"><code>provider.test</code></th><td>Lệnh</td><td><code>providers/test</code></td></tr>
+      <tr><th scope="row"><code>credential.status</code></th><td>Đọc</td><td><code>credentials/status</code></td></tr>
+      <tr><th scope="row"><code>credential.prompt</code></th><td>Lệnh</td><td><code>credentials/prompt</code></td></tr>
+      <tr><th scope="row"><code>credential.delete</code></th><td>Lệnh</td><td><code>credentials/delete</code></td></tr>
+      <tr><th scope="row"><code>model.local.status</code></th><td>Đọc</td><td><code>ollama/status</code></td></tr>
+      <tr><th scope="row"><code>model.local.pull</code></th><td>Tác vụ</td><td><code>ollama/pull</code></td></tr>
+    </tbody>
+  </table>
+</div>
+<h3 id="method-setting">Cài đặt · nhóm A</h3>
+<div class="table-wrap" role="region" tabindex="0" aria-labelledby="bang-11">
+  <table>
+    <caption id="bang-11">Namespace chính: setting</caption>
+    <thead><tr><th scope="col">Method v4</th><th scope="col">Loại</th><th scope="col">Thay cho v3</th></tr></thead>
+    <tbody>
+      <tr><th scope="row"><code>setting.get</code></th><td>Đọc</td><td><code>settings/get</code></td></tr>
+      <tr><th scope="row"><code>setting.update</code></th><td>Lệnh</td><td><code>settings/update</code></td></tr>
+    </tbody>
+  </table>
+</div>
+<h3 id="method-file">Cây tệp, đọc, ghi, tìm · nhóm B</h3>
+<div class="table-wrap" role="region" tabindex="0" aria-labelledby="bang-12">
+  <table>
+    <caption id="bang-12">Namespace chính: file</caption>
+    <thead><tr><th scope="col">Method v4</th><th scope="col">Loại</th><th scope="col">Thay cho v3</th></tr></thead>
+    <tbody>
+      <tr><th scope="row"><code>file.tree</code></th><td>Đọc</td><td><code>fs/tree</code></td></tr>
+      <tr><th scope="row"><code>file.read</code></th><td>Đọc</td><td><code>fs/read</code></td></tr>
+      <tr><th scope="row"><code>file.write</code></th><td>Lệnh</td><td><code>fs/write</code></td></tr>
+      <tr><th scope="row"><code>file.search</code></th><td>Đọc</td><td><code>fs/search</code></td></tr>
+    </tbody>
+  </table>
+</div>
+<h3 id="method-change">ChangeSet, ghi chú review, checkpoint · nhóm B</h3>
+<div class="table-wrap" role="region" tabindex="0" aria-labelledby="bang-13">
+  <table>
+    <caption id="bang-13">Namespace chính: change</caption>
+    <thead><tr><th scope="col">Method v4</th><th scope="col">Loại</th><th scope="col">Thay cho v3</th></tr></thead>
+    <tbody>
+      <tr><th scope="row"><code>change.list</code></th><td>Đọc</td><td><code>changeset/list</code></td></tr>
+      <tr><th scope="row"><code>change.get</code></th><td>Đọc</td><td><code>changeset/get</code></td></tr>
+      <tr><th scope="row"><code>change.review</code></th><td>Lệnh</td><td><code>changeset/review</code></td></tr>
+      <tr><th scope="row"><code>change.note.add</code></th><td>Lệnh</td><td><code>review/note.add</code></td></tr>
+      <tr><th scope="row"><code>change.note.update</code></th><td>Lệnh</td><td><code>review/note.update</code></td></tr>
+      <tr><th scope="row"><code>change.note.resolve</code></th><td>Lệnh</td><td><code>review/note.resolve</code></td></tr>
+      <tr><th scope="row"><code>change.note.delete</code></th><td>Lệnh</td><td><code>review/note.delete</code></td></tr>
+      <tr><th scope="row"><code>change.note.list</code></th><td>Đọc</td><td><code>review/note.list</code></td></tr>
+      <tr><th scope="row"><code>checkpoint.list</code></th><td>Đọc</td><td><code>checkpoint/list</code></td></tr>
+      <tr><th scope="row"><code>checkpoint.diff</code></th><td>Đọc</td><td><code>checkpoint/diff</code></td></tr>
+      <tr><th scope="row"><code>checkpoint.restore</code></th><td>Lệnh</td><td><code>checkpoint/restore</code></td></tr>
+    </tbody>
+  </table>
+</div>
+<h3 id="method-git">Git, CI, worktree · nhóm B</h3>
+<div class="table-wrap" role="region" tabindex="0" aria-labelledby="bang-14">
+  <table>
+    <caption id="bang-14">Namespace chính: git</caption>
+    <thead><tr><th scope="col">Method v4</th><th scope="col">Loại</th><th scope="col">Thay cho v3</th></tr></thead>
+    <tbody>
+      <tr><th scope="row"><code>git.status</code></th><td>Đọc</td><td><code>git/status</code></td></tr>
+      <tr><th scope="row"><code>git.commit.create</code></th><td>Lệnh</td><td><code>git/commit</code></td></tr>
+      <tr><th scope="row"><code>git.push</code></th><td>Lệnh</td><td><code>git/push</code></td></tr>
+      <tr><th scope="row"><code>git.continue</code></th><td>Lệnh</td><td><code>git/continue</code></td></tr>
+      <tr><th scope="row"><code>git.commit.draft</code></th><td>Lệnh</td><td><code>git/generate_commit</code></td></tr>
+      <tr><th scope="row"><code>git.pr.draft</code></th><td>Lệnh</td><td><code>git/generate_pr</code></td></tr>
+      <tr><th scope="row"><code>git.fix.commit</code></th><td>Lệnh</td><td><code>git/fix_commit_failure</code></td></tr>
+      <tr><th scope="row"><code>git.fix.conflict</code></th><td>Lệnh</td><td><code>git/resolve_conflicts</code></td></tr>
+      <tr><th scope="row"><code>git.ci.list</code></th><td>Đọc</td><td><code>git/ci_failures</code></td></tr>
+      <tr><th scope="row"><code>git.ci.log</code></th><td>Đọc</td><td><code>git/ci_log</code></td></tr>
+      <tr><th scope="row"><code>git.ci.fix</code></th><td>Lệnh</td><td><code>git/ci_fix_task</code></td></tr>
+      <tr><th scope="row"><code>worktree.list</code></th><td>Đọc</td><td><code>worktree/list</code></td></tr>
+      <tr><th scope="row"><code>worktree.cleanup.preview</code></th><td>Đọc</td><td><code>worktree/cleanup_preview</code></td></tr>
+      <tr><th scope="row"><code>worktree.cleanup.apply</code></th><td>Lệnh</td><td><code>worktree/cleanup_apply</code></td></tr>
+    </tbody>
+  </table>
+</div>
+<h3 id="method-usage">Chi phí, lượt gọi, ngân sách · nhóm B</h3>
+<div class="table-wrap" role="region" tabindex="0" aria-labelledby="bang-15">
+  <table>
+    <caption id="bang-15">Namespace chính: usage</caption>
+    <thead><tr><th scope="col">Method v4</th><th scope="col">Loại</th><th scope="col">Thay cho v3</th></tr></thead>
+    <tbody>
+      <tr><th scope="row"><code>usage.summary</code></th><td>Đọc</td><td><code>usage/summary</code></td></tr>
+      <tr><th scope="row"><code>usage.call.list</code></th><td>Đọc</td><td><code>usage/calls</code></td></tr>
+      <tr><th scope="row"><code>usage.budget.get</code></th><td>Đọc</td><td><code>budgets/status</code></td></tr>
+    </tbody>
+  </table>
+</div>
+<h3 id="method-extension">Skill, MCP, hook, agent ngoài · nhóm C</h3>
+<div class="table-wrap" role="region" tabindex="0" aria-labelledby="bang-16">
+  <table>
+    <caption id="bang-16">Namespace chính: extension</caption>
+    <thead><tr><th scope="col">Method v4</th><th scope="col">Loại</th><th scope="col">Thay cho v3</th></tr></thead>
+    <tbody>
+      <tr><th scope="row"><code>skill.list</code></th><td>Đọc</td><td><code>skills/list</code></td></tr>
+      <tr><th scope="row"><code>skill.install.start</code></th><td>Tác vụ</td><td><code>skills/install</code></td></tr>
+      <tr><th scope="row"><code>skill.install.confirm</code></th><td>Lệnh</td><td><code>skills/confirm_install</code></td></tr>
+      <tr><th scope="row"><code>skill.upsert</code></th><td>Lệnh</td><td><code>skills/upsert</code></td></tr>
+      <tr><th scope="row"><code>skill.remove</code></th><td>Lệnh</td><td><code>skills/remove</code></td></tr>
+      <tr><th scope="row"><code>skill.enabled.set</code></th><td>Lệnh</td><td><code>skills/set_enabled</code></td></tr>
+      <tr><th scope="row"><code>skill.version.list</code></th><td>Đọc</td><td><code>skills/versions</code></td></tr>
+      <tr><th scope="row"><code>skill.version.restore</code></th><td>Lệnh</td><td><code>skills/restore</code></td></tr>
+      <tr><th scope="row"><code>skill.binding.set</code></th><td>Lệnh</td><td><code>skills/set_binding</code></td></tr>
+      <tr><th scope="row"><code>mcp.list</code></th><td>Đọc</td><td><code>mcp/list</code></td></tr>
+      <tr><th scope="row"><code>mcp.upsert</code></th><td>Lệnh</td><td><code>mcp/upsert</code></td></tr>
+      <tr><th scope="row"><code>mcp.remove</code></th><td>Lệnh</td><td><code>mcp/remove</code></td></tr>
+      <tr><th scope="row"><code>mcp.import</code></th><td>Lệnh</td><td><code>mcp/import</code></td></tr>
+      <tr><th scope="row"><code>mcp.login</code></th><td>Lệnh</td><td><code>mcp/login</code></td></tr>
+      <tr><th scope="row"><code>mcp.logout</code></th><td>Lệnh</td><td><code>mcp/logout</code></td></tr>
+      <tr><th scope="row"><code>mcp.restart</code></th><td>Lệnh</td><td><code>mcp/restart</code></td></tr>
+      <tr><th scope="row"><code>hook.list</code></th><td>Đọc</td><td><code>hooks/list</code></td></tr>
+      <tr><th scope="row"><code>hook.approve</code></th><td>Lệnh</td><td><code>hooks/approve</code></td></tr>
+      <tr><th scope="row"><code>hook.enabled.set</code></th><td>Lệnh</td><td><code>hooks/set_enabled</code></td></tr>
+      <tr><th scope="row"><code>agent.list</code></th><td>Đọc</td><td><code>agents/list</code></td></tr>
+      <tr><th scope="row"><code>agent.registry.list</code></th><td>Đọc</td><td><code>acp/registry</code></td></tr>
+      <tr><th scope="row"><code>agent.external.list</code></th><td>Đọc</td><td><code>acp/agents/list</code></td></tr>
+      <tr><th scope="row"><code>agent.external.probe</code></th><td>Lệnh</td><td><code>acp/agents/probe</code></td></tr>
+    </tbody>
+  </table>
+</div>
+<h3 id="method-memory">Memory và bảo trì memory · nhóm C</h3>
+<div class="table-wrap" role="region" tabindex="0" aria-labelledby="bang-17">
+  <table>
+    <caption id="bang-17">Namespace chính: memory</caption>
+    <thead><tr><th scope="col">Method v4</th><th scope="col">Loại</th><th scope="col">Thay cho v3</th></tr></thead>
+    <tbody>
+      <tr><th scope="row"><code>memory.list</code></th><td>Đọc</td><td><code>memory/list</code></td></tr>
+      <tr><th scope="row"><code>memory.update</code></th><td>Lệnh</td><td><code>memory/update</code></td></tr>
+      <tr><th scope="row"><code>memory.delete</code></th><td>Lệnh</td><td><code>memory/delete</code></td></tr>
+      <tr><th scope="row"><code>memory.undo</code></th><td>Lệnh</td><td><code>memory/undo</code></td></tr>
+      <tr><th scope="row"><code>memory.upkeep.run</code></th><td>Tác vụ</td><td><code>memory/upkeep/run</code></td></tr>
+      <tr><th scope="row"><code>memory.upkeep.list</code></th><td>Đọc</td><td><code>memory/upkeep/list</code></td></tr>
+    </tbody>
+  </table>
+</div>
+<h3 id="method-run">Lịch, lần chạy nền, trigger, hộp chú ý · nhóm C</h3>
+<div class="table-wrap" role="region" tabindex="0" aria-labelledby="bang-18">
+  <table>
+    <caption id="bang-18">Namespace chính: run</caption>
+    <thead><tr><th scope="col">Method v4</th><th scope="col">Loại</th><th scope="col">Thay cho v3</th></tr></thead>
+    <tbody>
+      <tr><th scope="row"><code>schedule.list</code></th><td>Đọc</td><td><code>schedule/list</code></td></tr>
+      <tr><th scope="row"><code>schedule.upsert</code></th><td>Lệnh</td><td><code>schedule/upsert</code></td></tr>
+      <tr><th scope="row"><code>schedule.remove</code></th><td>Lệnh</td><td><code>schedule/remove</code></td></tr>
+      <tr><th scope="row"><code>schedule.run_now</code></th><td>Lệnh</td><td><code>schedule/run_now</code></td></tr>
+      <tr><th scope="row"><code>schedule.pause</code></th><td>Lệnh</td><td><code>schedule/pause</code></td></tr>
+      <tr><th scope="row"><code>schedule.background.set</code></th><td>Lệnh</td><td><code>background/set_enabled</code></td></tr>
+      <tr><th scope="row"><code>run.list</code></th><td>Đọc</td><td><code>run/list</code></td></tr>
+      <tr><th scope="row"><code>run.get</code></th><td>Đọc</td><td><code>run/get</code></td></tr>
+      <tr><th scope="row"><code>run.cancel</code></th><td>Lệnh</td><td><code>run/cancel</code></td></tr>
+      <tr><th scope="row"><code>run.retry</code></th><td>Lệnh</td><td><code>run/retry</code></td></tr>
+      <tr><th scope="row"><code>trigger.list</code></th><td>Đọc</td><td><code>orch/trigger.list</code></td></tr>
+      <tr><th scope="row"><code>trigger.upsert</code></th><td>Lệnh</td><td><code>orch/trigger.upsert</code></td></tr>
+      <tr><th scope="row"><code>trigger.remove</code></th><td>Lệnh</td><td><code>orch/trigger.remove</code></td></tr>
+      <tr><th scope="row"><code>trigger.poll</code></th><td>Lệnh</td><td><code>orch/trigger.poll</code></td></tr>
+      <tr><th scope="row"><code>attention.list</code></th><td>Đọc</td><td><code>orch/attention.list</code></td></tr>
+      <tr><th scope="row"><code>attention.dismiss</code></th><td>Lệnh</td><td><code>orch/attention.dismiss</code></td></tr>
+      <tr><th scope="row"><code>insight.list</code></th><td>Đọc</td><td><code>look_around/list</code></td></tr>
+      <tr><th scope="row"><code>insight.run_now</code></th><td>Tác vụ</td><td><code>look_around/run_now</code></td></tr>
+      <tr><th scope="row"><code>insight.dismiss</code></th><td>Lệnh</td><td><code>look_around/dismiss</code></td></tr>
+    </tbody>
+  </table>
+</div>
+<h3 id="method-orchestration">Điều phối nhiều worker · nhóm C</h3>
+<div class="table-wrap" role="region" tabindex="0" aria-labelledby="bang-19">
+  <table>
+    <caption id="bang-19">Namespace chính: orchestration</caption>
+    <thead><tr><th scope="col">Method v4</th><th scope="col">Loại</th><th scope="col">Thay cho v3</th></tr></thead>
+    <tbody>
+      <tr><th scope="row"><code>orchestration.run.list</code></th><td>Đọc</td><td><code>orch/run.list</code></td></tr>
+      <tr><th scope="row"><code>orchestration.run.get</code></th><td>Đọc</td><td><code>orch/run.get</code></td></tr>
+      <tr><th scope="row"><code>orchestration.task.list</code></th><td>Đọc</td><td><code>orch/task.list</code></td></tr>
+      <tr><th scope="row"><code>orchestration.worker.stop</code></th><td>Lệnh</td><td><code>orch/worker.stop</code></td></tr>
+      <tr><th scope="row"><code>orchestration.worker.retry</code></th><td>Lệnh</td><td><code>orch/worker.retry</code></td></tr>
+      <tr><th scope="row"><code>orchestration.worker.abandon</code></th><td>Lệnh</td><td><code>orch/worker.abandon</code></td></tr>
+      <tr><th scope="row"><code>orchestration.gate.resolve</code></th><td>Lệnh</td><td><code>orch/gate.resolve</code></td></tr>
+      <tr><th scope="row"><code>orchestration.message.reply</code></th><td>Lệnh</td><td><code>orch/message.reply</code></td></tr>
+      <tr><th scope="row"><code>orchestration.message.list</code></th><td>Đọc</td><td><code>orch/message.list</code></td></tr>
+    </tbody>
+  </table>
+</div>
+<h3 id="method-browser">Trình duyệt · nhóm C</h3>
+<div class="table-wrap" role="region" tabindex="0" aria-labelledby="bang-20">
+  <table>
+    <caption id="bang-20">Namespace chính: browser</caption>
+    <thead><tr><th scope="col">Method v4</th><th scope="col">Loại</th><th scope="col">Thay cho v3</th></tr></thead>
+    <tbody>
+      <tr><th scope="row"><code>browser.status</code></th><td>Đọc</td><td><code>browser/status</code></td></tr>
+      <tr><th scope="row"><code>browser.profile.open</code></th><td>Lệnh</td><td><code>browser/open_profile</code></td></tr>
+      <tr><th scope="row"><code>browser.takeover</code></th><td>Lệnh</td><td><code>browser/takeover</code></td></tr>
+      <tr><th scope="row"><code>browser.resume</code></th><td>Lệnh</td><td><code>browser/resume</code></td></tr>
+      <tr><th scope="row"><code>browser.stop</code></th><td>Lệnh</td><td><code>browser/stop</code></td></tr>
+    </tbody>
+  </table>
+</div>
+<h3 id="method-code">Bản đồ mã, trace, LSP · nhóm C</h3>
+<div class="table-wrap" role="region" tabindex="0" aria-labelledby="bang-21">
+  <table>
+    <caption id="bang-21">Namespace chính: code</caption>
+    <thead><tr><th scope="col">Method v4</th><th scope="col">Loại</th><th scope="col">Thay cho v3</th></tr></thead>
+    <tbody>
+      <tr><th scope="row"><code>code.graph.status</code></th><td>Đọc</td><td><code>codegraph/status</code></td></tr>
+      <tr><th scope="row"><code>code.graph.map</code></th><td>Đọc</td><td><code>codegraph/map</code></td></tr>
+      <tr><th scope="row"><code>code.graph.search</code></th><td>Đọc</td><td><code>codegraph/search</code></td></tr>
+      <tr><th scope="row"><code>code.graph.inspect</code></th><td>Đọc</td><td><code>codegraph/inspect</code></td></tr>
+      <tr><th scope="row"><code>code.graph.neighbors</code></th><td>Đọc</td><td><code>codegraph/neighbors</code></td></tr>
+      <tr><th scope="row"><code>code.graph.flow</code></th><td>Đọc</td><td><code>codegraph/flow</code></td></tr>
+      <tr><th scope="row"><code>code.graph.impact</code></th><td>Đọc</td><td><code>codegraph/impact</code></td></tr>
+      <tr><th scope="row"><code>code.graph.refresh</code></th><td>Tác vụ</td><td><code>codegraph/semantic_refresh</code></td></tr>
+      <tr><th scope="row"><code>code.trace.control</code></th><td>Lệnh</td><td><code>codegraph/trace_control</code></td></tr>
+      <tr><th scope="row"><code>code.trace.list</code></th><td>Đọc</td><td><code>codegraph/trace_list</code></td></tr>
+      <tr><th scope="row"><code>code.trace.get</code></th><td>Đọc</td><td><code>codegraph/trace_get</code></td></tr>
+      <tr><th scope="row"><code>code.lsp.install</code></th><td>Tác vụ</td><td><code>lsp/install</code></td></tr>
+    </tbody>
+  </table>
+</div>
+<h3 id="method-company">Company · nhóm D</h3>
+<div class="table-wrap" role="region" tabindex="0" aria-labelledby="bang-22">
+  <table>
+    <caption id="bang-22">Namespace chính: company</caption>
+    <thead><tr><th scope="col">Method v4</th><th scope="col">Loại</th><th scope="col">Thay cho v3</th></tr></thead>
+    <tbody>
+      <tr><th scope="row"><code>company.start</code></th><td>Lệnh</td><td><code>company/start</code></td></tr>
+      <tr><th scope="row"><code>company.pause</code></th><td>Lệnh</td><td><code>company/pause</code></td></tr>
+      <tr><th scope="row"><code>company.summary</code></th><td>Đọc</td><td><code>company/summary</code></td></tr>
+      <tr><th scope="row"><code>company.org.get</code></th><td>Đọc</td><td><code>company/org/get</code></td></tr>
+      <tr><th scope="row"><code>company.org.upsert</code></th><td>Lệnh</td><td><code>company/org/upsert</code></td></tr>
+      <tr><th scope="row"><code>company.task.list</code></th><td>Đọc</td><td><code>company/task/list</code></td></tr>
+      <tr><th scope="row"><code>company.employee.upsert</code></th><td>Lệnh</td><td><code>company/employee/upsert</code></td></tr>
+      <tr><th scope="row"><code>company.employee.enabled.set</code></th><td>Lệnh</td><td><code>company/employee/set_enabled</code></td></tr>
+      <tr><th scope="row"><code>company.employee.doc.get</code></th><td>Đọc</td><td><code>company/employee/doc/get</code></td></tr>
+      <tr><th scope="row"><code>company.employee.doc.update</code></th><td>Lệnh</td><td><code>company/employee/doc/update</code></td></tr>
+      <tr><th scope="row"><code>company.project.upsert</code></th><td>Lệnh</td><td><code>company/project/upsert</code></td></tr>
+      <tr><th scope="row"><code>company.project.list</code></th><td>Đọc</td><td><code>company/project/list</code></td></tr>
+      <tr><th scope="row"><code>company.eval.suite.upsert</code></th><td>Lệnh</td><td><code>company/eval/suite/upsert</code></td></tr>
+      <tr><th scope="row"><code>company.eval.run</code></th><td>Tác vụ</td><td><code>company/eval/run</code></td></tr>
+      <tr><th scope="row"><code>company.eval.get</code></th><td>Đọc</td><td><code>company/eval/get</code></td></tr>
+      <tr><th scope="row"><code>company.team.list</code></th><td>Đọc</td><td><code>company/team/list</code></td></tr>
+      <tr><th scope="row"><code>company.team.install</code></th><td>Lệnh</td><td><code>company/team/install</code></td></tr>
+      <tr><th scope="row"><code>company.team.uninstall</code></th><td>Lệnh</td><td><code>company/team/uninstall</code></td></tr>
+      <tr><th scope="row"><code>company.connector.upsert</code></th><td>Lệnh</td><td><code>company/connector/upsert</code></td></tr>
+      <tr><th scope="row"><code>company.connector.list</code></th><td>Đọc</td><td><code>company/connector/list</code></td></tr>
+      <tr><th scope="row">Bỏ</th><td>Bỏ</td><td><code>company/orchestration_core.rollback</code></td></tr>
+    </tbody>
+  </table>
+</div>
+<h3 id="method-assistant">Trợ lý ảo · nhóm D</h3>
+<div class="table-wrap" role="region" tabindex="0" aria-labelledby="bang-23">
+  <table>
+    <caption id="bang-23">Namespace chính: assistant</caption>
+    <thead><tr><th scope="col">Method v4</th><th scope="col">Loại</th><th scope="col">Thay cho v3</th></tr></thead>
+    <tbody>
+      <tr><th scope="row"><code>assistant.status</code></th><td>Đọc</td><td><code>assistant/status</code></td></tr>
+      <tr><th scope="row"><code>assistant.source.list</code></th><td>Đọc</td><td><code>assistant/list_sources</code></td></tr>
+      <tr><th scope="row"><code>assistant.start</code></th><td>Lệnh</td><td><code>assistant/start</code></td></tr>
+      <tr><th scope="row"><code>assistant.stop</code></th><td>Lệnh</td><td><code>assistant/stop</code></td></tr>
+      <tr><th scope="row"><code>assistant.audio.send</code></th><td>Lệnh</td><td><code>assistant/send_audio</code></td></tr>
+      <tr><th scope="row"><code>assistant.text.send</code></th><td>Lệnh</td><td><code>assistant/send_text</code></td></tr>
+      <tr><th scope="row"><code>assistant.capture.set</code></th><td>Lệnh</td><td><code>assistant/set_capture</code></td></tr>
+      <tr><th scope="row"><code>assistant.context.set</code></th><td>Lệnh</td><td><code>assistant/set_context</code></td></tr>
+      <tr><th scope="row"><code>assistant.mode.set</code></th><td>Lệnh</td><td><code>assistant/set_mode</code></td></tr>
+      <tr><th scope="row"><code>assistant.config.set</code></th><td>Lệnh</td><td><code>assistant/set_config</code></td></tr>
+      <tr><th scope="row"><code>assistant.task.run</code></th><td>Lệnh</td><td><code>assistant/run_task</code></td></tr>
+      <tr><th scope="row"><code>assistant.task.stop</code></th><td>Lệnh</td><td><code>assistant/stop_task</code></td></tr>
+      <tr><th scope="row"><code>assistant.confirm</code></th><td>Lệnh</td><td><code>assistant/confirm_reply</code></td></tr>
+      <tr><th scope="row"><code>assistant.transcribe</code></th><td>Lệnh</td><td><code>assistant/transcribe</code></td></tr>
+    </tbody>
+  </table>
+</div>
+<h3 id="method-vm">Máy ảo theo workspace và máy ảo dùng chung · nhóm D</h3>
+<div class="table-wrap" role="region" tabindex="0" aria-labelledby="bang-24">
+  <table>
+    <caption id="bang-24">Namespace chính: vm</caption>
+    <thead><tr><th scope="col">Method v4</th><th scope="col">Loại</th><th scope="col">Thay cho v3</th></tr></thead>
+    <tbody>
+      <tr><th scope="row"><code>vm.status</code></th><td>Đọc</td><td><code>vm/status</code></td></tr>
+      <tr><th scope="row"><code>vm.list</code></th><td>Đọc</td><td><code>vm/list</code></td></tr>
+      <tr><th scope="row"><code>vm.stop</code></th><td>Lệnh</td><td><code>vm/stop</code></td></tr>
+      <tr><th scope="row"><code>vm.kill</code></th><td>Lệnh</td><td><code>vm/kill</code></td></tr>
+      <tr><th scope="row"><code>vm.delete</code></th><td>Lệnh</td><td><code>vm/delete</code></td></tr>
+      <tr><th scope="row"><code>vm.resize</code></th><td>Lệnh</td><td><code>vm/resize</code></td></tr>
+      <tr><th scope="row"><code>vm.resource.get</code></th><td>Đọc</td><td><code>vm/resources</code></td></tr>
+      <tr><th scope="row"><code>vm.resource.set</code></th><td>Lệnh</td><td><code>vm/resources_set</code></td></tr>
+      <tr><th scope="row"><code>vm.network.set</code></th><td>Lệnh</td><td><code>vm/set_network</code></td></tr>
+      <tr><th scope="row"><code>vm.import</code></th><td>Tác vụ</td><td><code>vm/import</code></td></tr>
+      <tr><th scope="row"><code>vm.export</code></th><td>Tác vụ</td><td><code>vm/export</code></td></tr>
+      <tr><th scope="row"><code>vm.log</code></th><td>Đọc</td><td><code>vm/log</code></td></tr>
+      <tr><th scope="row"><code>vm.console</code></th><td>Đọc</td><td><code>vm/console</code></td></tr>
+      <tr><th scope="row"><code>vm.process.list</code></th><td>Đọc</td><td><code>vm/processes</code></td></tr>
+      <tr><th scope="row"><code>vm.orphan.list</code></th><td>Đọc</td><td><code>vm/orphans</code></td></tr>
+      <tr><th scope="row"><code>vm.gui_template</code></th><td>Lệnh</td><td><code>vm/gui_template</code></td></tr>
+      <tr><th scope="row"><code>vm.sync.changes</code></th><td>Đọc</td><td><code>vm/changes</code></td></tr>
+      <tr><th scope="row"><code>vm.sync.diff</code></th><td>Đọc</td><td><code>vm/diff</code></td></tr>
+      <tr><th scope="row"><code>vm.sync.log</code></th><td>Đọc</td><td><code>vm/sync_log</code></td></tr>
+      <tr><th scope="row"><code>vm.sync.resolve</code></th><td>Lệnh</td><td><code>vm/resolve_conflict</code></td></tr>
+      <tr><th scope="row"><code>vm.exec.list</code></th><td>Đọc</td><td><code>vm/exec_list</code></td></tr>
+      <tr><th scope="row"><code>vm.exec.output</code></th><td>Đọc</td><td><code>vm/exec_output</code></td></tr>
+      <tr><th scope="row"><code>vm.exec.stdin</code></th><td>Lệnh</td><td><code>vm/exec_stdin</code></td></tr>
+      <tr><th scope="row"><code>vm.exec.cancel</code></th><td>Lệnh</td><td><code>vm/exec_cancel</code></td></tr>
+      <tr><th scope="row"><code>vm.exec.forget</code></th><td>Lệnh</td><td><code>vm/exec_forget</code></td></tr>
+      <tr><th scope="row"><code>vm.display.open</code></th><td>Lệnh</td><td><code>vm/display_open</code></td></tr>
+      <tr><th scope="row"><code>vm.display.close</code></th><td>Lệnh</td><td><code>vm/display_close</code></td></tr>
+      <tr><th scope="row"><code>vm.display.status</code></th><td>Đọc</td><td><code>vm/display_status</code></td></tr>
+      <tr><th scope="row"><code>vm.display.ticket</code></th><td>Lệnh</td><td><code>vm/display_ticket</code></td></tr>
+      <tr><th scope="row"><code>vm.display.lease</code></th><td>Lệnh</td><td><code>vm/display_lease</code></td></tr>
+      <tr><th scope="row"><code>vm.terminal.open</code></th><td>Lệnh</td><td><code>vm/terminal_open</code></td></tr>
+      <tr><th scope="row"><code>vm.terminal.read</code></th><td>Đọc</td><td><code>vm/terminal_read</code></td></tr>
+      <tr><th scope="row"><code>vm.terminal.write</code></th><td>Lệnh</td><td><code>vm/terminal_write</code></td></tr>
+      <tr><th scope="row"><code>vm.terminal.resize</code></th><td>Lệnh</td><td><code>vm/terminal_resize</code></td></tr>
+      <tr><th scope="row"><code>vm.terminal.close</code></th><td>Lệnh</td><td><code>vm/terminal_close</code></td></tr>
+      <tr><th scope="row"><code>vm.shared.status</code></th><td>Đọc</td><td><code>agent_vm/status</code></td></tr>
+      <tr><th scope="row"><code>vm.shared.start</code></th><td>Tác vụ</td><td><code>agent_vm/start</code></td></tr>
+      <tr><th scope="row"><code>vm.shared.stop</code></th><td>Lệnh</td><td><code>agent_vm/stop</code></td></tr>
+      <tr><th scope="row"><code>vm.shared.resource.set</code></th><td>Lệnh</td><td><code>agent_vm/set_resources</code></td></tr>
+      <tr><th scope="row"><code>vm.shared.disk.resize</code></th><td>Tác vụ</td><td><code>agent_vm/resize_disk</code></td></tr>
+      <tr><th scope="row"><code>vm.shared.template.build</code></th><td>Tác vụ</td><td><code>agent_vm/build_template</code></td></tr>
+      <tr><th scope="row"><code>vm.shared.cleanup</code></th><td>Tác vụ</td><td><code>agent_vm/cleanup</code></td></tr>
+    </tbody>
+  </table>
+</div>
+</section>
+<section id="gia-lap">
+<h2>Bản giả lập và cổng dev</h2>
+<ul>
+  <li>Bản giả lập cài đúng hợp đồng v4, có dữ liệu mẫu và kịch bản: trả lời streaming, xin duyệt, lỗi provider, quá giới hạn, service chết, mất kết nối rồi nối lại, danh sách 10.000 phiên.</li>
+  <li>Kịch bản chọn được bằng tham số URL và điều khiển được từ test, nên dựng lại trạng thái hiếm rất nhanh.</li>
+  <li>Cùng một bộ test hợp đồng chạy trên bản giả lập và host thật. Hai bên lệch nhau thì CI đỏ.</li>
+  <li>Cổng dev chỉ được biên dịch trong bản debug, chỉ nghe loopback, cần token ngẫu nhiên mỗi lần chạy và kiểm <code>Origin</code>.</li>
+</ul>
+</section>
+<section id="thay-doi">
+<h2>Khi giao diện cần thêm API</h2>
+<ol class="steps">
+  <li><strong>Ghi nhu cầu theo màn hình:</strong> cần dữ liệu gì, thao tác gì, cập nhật theo sự kiện nào.</li>
+  <li><strong>Sửa hợp đồng trước</strong> trong <code>edge/api-v4</code>, sinh lại SDK và bản giả lập. Giao diện dùng được ngay.</li>
+  <li><strong>Nối backend sau.</strong> Method chưa nối không xuất hiện trong danh sách năng lực, nên giao diện biết để ẩn.</li>
+  <li><strong>Khóa nhóm</strong> sau khi màn hình dùng nhóm đó đã chạy thật. Từ lúc khóa chỉ được thêm.</li>
+</ol>
+</section>
+<section id="chua-chot">
+<h2>Điểm cần xem khi duyệt</h2>
+<ul>
+  <li>Hai loại máy ảo được giữ riêng: <code>vm.*</code> theo workspace và <code>vm.shared.*</code> dùng chung. Nếu giao diện mới chỉ còn máy ảo dùng chung thì phần <code>vm.*</code> có thể rút gọn.</li>
+  <li><code>insight.*</code> là tên mới của <code>look_around/*</code>, và <code>attention.*</code> là hộp chú ý. Nếu muốn một hộp duy nhất thì gộp trước khi khóa nhóm C.</li>
+  <li>Nội dung tin nhắn hiện chỉ có chữ và tệp. Nếu giao diện mới cần gửi ảnh, phải thêm loại nội dung ở nhóm A ngay từ đầu.</li>
+</ul>
+</section>
+</div>
+        <!-- winddoc:sync pager -->
+        <nav class="pager" aria-label="Trang trước và sau">
+          <a class="prev" href="backend-restructure.html"><span>← Trước</span>Kế hoạch tổ chức lại backend</a>
+          <a class="next" href="../adr/index.html"><span>Tiếp →</span>Sổ ADR</a>
+        </nav>
+        <footer class="doc-foot"><code>DOC-BE-002</code> · rev 1 · Nguồn: <code>docs/roadmap/api-v4.html</code> · Khung trang sinh bởi <code>winddoc sync</code></footer>
+        <!-- /winddoc:sync pager -->
+      </article>
+    </main>
+    <!-- winddoc:sync toc -->
+    <aside class="toc" aria-labelledby="toc-title">
+      <h2 id="toc-title">Trên trang này</h2>
+      <ul>
+        <li><a href="#noi-the-nao">Giao diện mới nối vào thế nào</a></li>
+        <li><a href="#quy-tac">Quy tắc chung</a>
+          <ul>
+            <li><a href="#ten">Tên và dạng method</a></li>
+            <li><a href="#du-lieu">Dữ liệu</a></li>
+            <li><a href="#loi">Lỗi</a></li>
+            <li><a href="#bat-tay">Bắt tay</a></li>
+          </ul>
+        </li>
+        <li><a href="#su-kien">Sự kiện</a></li>
+        <li><a href="#danh-muc">Danh mục method</a>
+          <ul>
+            <li><a href="#method-system">Kết nối, sức khỏe, blob, tổng quan · nhóm A</a></li>
+            <li><a href="#method-workspace">Mở workspace và quyền ghi · nhóm A</a></li>
+            <li><a href="#method-session">Phiên, kế hoạch, spec · nhóm A</a></li>
+            <li><a href="#method-turn">Gửi tin, dừng, chỉ đường · nhóm A</a></li>
+            <li><a href="#method-approval">Một hộp duyệt cho cả phiên và lần chạy nền · nhóm A</a></li>
+            <li><a href="#method-model">Model, provider, khóa, model cục bộ · nhóm A</a></li>
+            <li><a href="#method-setting">Cài đặt · nhóm A</a></li>
+            <li><a href="#method-file">Cây tệp, đọc, ghi, tìm · nhóm B</a></li>
+            <li><a href="#method-change">ChangeSet, ghi chú review, checkpoint · nhóm B</a></li>
+            <li><a href="#method-git">Git, CI, worktree · nhóm B</a></li>
+            <li><a href="#method-usage">Chi phí, lượt gọi, ngân sách · nhóm B</a></li>
+            <li><a href="#method-extension">Skill, MCP, hook, agent ngoài · nhóm C</a></li>
+            <li><a href="#method-memory">Memory và bảo trì memory · nhóm C</a></li>
+            <li><a href="#method-run">Lịch, lần chạy nền, trigger, hộp chú ý · nhóm C</a></li>
+            <li><a href="#method-orchestration">Điều phối nhiều worker · nhóm C</a></li>
+            <li><a href="#method-browser">Trình duyệt · nhóm C</a></li>
+            <li><a href="#method-code">Bản đồ mã, trace, LSP · nhóm C</a></li>
+            <li><a href="#method-company">Company · nhóm D</a></li>
+            <li><a href="#method-assistant">Trợ lý ảo · nhóm D</a></li>
+            <li><a href="#method-vm">Máy ảo theo workspace và máy ảo dùng chung · nhóm D</a></li>
+          </ul>
+        </li>
+        <li><a href="#gia-lap">Bản giả lập và cổng dev</a></li>
+        <li><a href="#thay-doi">Khi giao diện cần thêm API</a></li>
+        <li><a href="#chua-chot">Điểm cần xem khi duyệt</a></li>
+      </ul>
+    </aside>
+    <!-- /winddoc:sync toc -->
+  </div>
+</body>
+</html>

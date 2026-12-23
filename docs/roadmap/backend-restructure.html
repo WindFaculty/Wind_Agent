@@ -1,0 +1,893 @@
+<!doctype html>
+<html lang="vi">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="winddoc:id" content="DOC-BE-001">
+  <meta name="winddoc:type" content="planning">
+  <meta name="winddoc:status" content="approved">
+  <meta name="winddoc:owner" content="project-owner">
+  <meta name="winddoc:revision" content="1">
+  <title>Kế hoạch tổ chức lại backend · WindAgent V2</title>
+  <link rel="stylesheet" href="../assets/docs.css">
+</head>
+<body>
+  <a class="skip" href="#content">Chuyển đến nội dung chính</a>
+  <header class="topbar">
+    <a class="brand" href="../index.html"><span class="brand-mark" aria-hidden="true">W</span>WindAgent V2<small>Docs</small></a>
+    <!-- winddoc:sync crumbs -->
+    <nav class="crumbs" aria-label="Vị trí trang">
+      <ol>
+        <li><a href="../index.html">Tài liệu</a></li>
+        <li>Tổ chức lại backend</li>
+        <li aria-current="page">Kế hoạch tổ chức lại backend</li>
+      </ol>
+    </nav>
+    <!-- /winddoc:sync crumbs -->
+    <a class="menu-link" href="#site-nav">Danh mục</a>
+  </header>
+  <div class="shell">
+    <!-- winddoc:sync nav -->
+    <nav id="site-nav" class="site-nav" aria-label="Danh mục tài liệu">
+      <h2>Bắt đầu</h2>
+      <ul>
+        <li><a href="../index.html">Trang chủ tài liệu</a></li>
+        <li><a href="../../README.html">Giới thiệu dự án</a></li>
+        <li><a href="../guides/getting-started.html">Cài đặt và chạy Dev</a></li>
+        <li><a href="../guides/build-and-release.html">Kiểm tra, build và cài đặt</a></li>
+        <li><a href="../guides/troubleshooting.html">Tra lỗi runtime probe</a></li>
+      </ul>
+      <h2>Bản đồ dự án</h2>
+      <ul>
+        <li><a href="../atlas/index.html">Tổng quan bằng sơ đồ</a></li>
+        <li><a href="../atlas/architecture.html">Kiến trúc qua sơ đồ</a></li>
+        <li><a href="../atlas/flows.html">Luồng chạy từng bước</a></li>
+        <li><a href="../atlas/traceability.html">Truy vết yêu cầu</a></li>
+        <li><a href="../atlas/tools.html">Bản tương tác và video</a></li>
+        <li><a href="../guides/code-map.html">Bản đồ mã (code map)</a></li>
+      </ul>
+      <h2>G0 · Nền tảng</h2>
+      <ul>
+        <li><a href="../G0/plan.html">Kế hoạch G0</a></li>
+        <li><a href="../G0/environment.html">Môi trường kiểm thử</a></li>
+        <li><a href="../G0/test-plan.html">Kế hoạch kiểm thử</a></li>
+        <li><a href="../G0/test-report.html">Kết quả kiểm thử</a></li>
+        <li><a href="../G0/implementation-report.html">Báo cáo triển khai</a></li>
+        <li><a href="../G0/gate.html">Quyết định exit gate</a></li>
+      </ul>
+      <h2>G1 · Kiến trúc</h2>
+      <ul>
+        <li><a href="../G1/index.html">Tổng quan G1</a></li>
+        <li><a href="../G1/system-architecture.html">Kiến trúc hệ thống</a></li>
+        <li><a href="../G1/module-charters.html">Charter 7 module</a></li>
+        <li><a href="../G1/contracts-and-ipc.html">Hợp đồng IPC và sự kiện</a></li>
+        <li><a href="../G1/security-and-requirements.html">Yêu cầu và bảo mật</a></li>
+      </ul>
+      <h2>G2 · Vertical slice</h2>
+      <ul>
+        <li><a href="../G2/implementation-report.html">Báo cáo triển khai G2</a></li>
+      </ul>
+      <h2>Sản phẩm</h2>
+      <ul>
+        <li><a href="../product/agent-workbench.html">Ứng dụng lập trình đa model</a></li>
+        <li><a href="../product/assistant-desktop-control.html">Trợ lý ảo điều khiển desktop (Freefall-style)</a></li>
+      </ul>
+      <h2>G3 · Kiến trúc M1</h2>
+      <ul>
+        <li><a href="../G3/index.html">Tổng quan kiến trúc M1</a></li>
+        <li><a href="../G3/system-architecture.html">Kiến trúc hệ thống M1</a></li>
+        <li><a href="../G3/modules.html">Crate và module M1</a></li>
+        <li><a href="../G3/protocol-v3.html">Protocol v3</a></li>
+        <li><a href="../G3/agent-runtime.html">Agent runtime</a></li>
+        <li><a href="../G3/workspace-and-storage.html">Workspace Engine và lưu trữ</a></li>
+        <li><a href="../G3/model-gateway.html">Model gateway</a></li>
+        <li><a href="../G3/desktop-ui.html">Giao diện desktop</a></li>
+        <li><a href="../G3/security.html">Bảo mật và quyền M1</a></li>
+        <li><a href="../G3/implementation-plan.html">Kế hoạch triển khai M1</a></li>
+        <li><a href="../G3/implementation-report.html">Báo cáo triển khai M1</a></li>
+        <li><a href="../G3/oss-research.html">Nghiên cứu OSS và câu hỏi</a></li>
+        <li><a href="../G3/poc-results.html">Kết quả PoC</a></li>
+      </ul>
+      <h2>G4 · Kiến trúc M2</h2>
+      <ul>
+        <li><a href="../G4/index.html">Tổng quan kiến trúc M2</a></li>
+        <li><a href="../G4/oss-research.html">Nghiên cứu OSS và câu hỏi M2</a></li>
+        <li><a href="../G4/poc-results.html">Kết quả PoC M2</a></li>
+        <li><a href="../G4/protocol-v3-m2.html">Bổ sung giao thức v3</a></li>
+        <li><a href="../G4/model-gateway-m2.html">Model gateway M2</a></li>
+        <li><a href="../G4/gateway-resilience.html">Chống lỗi và tự chuyển provider</a></li>
+        <li><a href="../G4/web-and-browser.html">Web search và trình duyệt</a></li>
+        <li><a href="../G4/sandbox-m2.html">Sandbox và bảo mật M2</a></li>
+        <li><a href="../G4/desktop-ui-m2.html">Giao diện desktop M2</a></li>
+        <li><a href="../G4/implementation-plan.html">Kế hoạch triển khai M2</a></li>
+        <li><a href="../G4/implementation-report.html">Báo cáo triển khai M2</a></li>
+      </ul>
+      <h2>G5 · Kiến trúc M3</h2>
+      <ul>
+        <li><a href="../G5/index.html">Tổng quan kiến trúc M3a</a></li>
+        <li><a href="../G5/oss-research.html">Nghiên cứu thị trường, OSS và câu hỏi M3</a></li>
+        <li><a href="../G5/poc-results.html">Kết quả PoC M3a</a></li>
+        <li><a href="../G5/protocol-v3-m3a.html">Bổ sung giao thức v3 cho M3a</a></li>
+        <li><a href="../G5/extensions-m3a.html">Tiến trình, skills, MCP và hooks</a></li>
+        <li><a href="../G5/agent-quality-m3a.html">Plan, memory, LSP và checkpoint</a></li>
+        <li><a href="../G5/security-m3a.html">Bảo mật M3a</a></li>
+        <li><a href="../G5/desktop-ui-m3a.html">Giao diện desktop M3a</a></li>
+        <li><a href="../G5/baseline-swebench.html">Baseline benchmark giữ năng lực</a></li>
+        <li><a href="../G5/implementation-plan.html">Kế hoạch triển khai M3a</a></li>
+        <li><a href="../G5/implementation-report.html">Báo cáo triển khai M3a</a></li>
+        <li><a href="../G5/manager-m3b.html">Agent manager, lịch chạy và ACP (M3b)</a></li>
+        <li><a href="../G5/security-ui-m3b.html">Bảo mật và giao diện M3b</a></li>
+        <li><a href="../G5/implementation-plan-m3b.html">Kế hoạch triển khai M3b</a></li>
+        <li><a href="../G5/implementation-report-m3b.html">Báo cáo triển khai M3b</a></li>
+      </ul>
+      <h2>G6 · Máy ảo agent</h2>
+      <ul>
+        <li><a href="../G6/vm-poc-plan.html">Kế hoạch PoC máy ảo agent (NVX)</a></li>
+        <li><a href="../G6/poc-results.html">Kết quả PoC máy ảo agent</a></li>
+        <li><a href="../G6/agent-in-vm-plan.html">Kế hoạch áp dụng agent trong máy ảo</a></li>
+        <li><a href="../G6/implementation-report.html">Báo cáo triển khai máy ảo agent (V1–V5)</a></li>
+        <li><a href="../G6/hotplug-display-report.html">Báo cáo cắm nóng tài nguyên và màn hình trực tiếp</a></li>
+        <li><a href="../G6/agent-vm-report.html">Báo cáo hoàn thiện agent trong máy ảo</a></li>
+      </ul>
+      <h2>G7 · Hai chế độ chạy</h2>
+      <ul>
+        <li><a href="../G7/index.html">Tổng quan kiến trúc G7</a></li>
+        <li><a href="../G7/implementation-plan.html">Kế hoạch triển khai G7</a></li>
+        <li><a href="../G7/implementation-report.html">Báo cáo triển khai G7</a></li>
+      </ul>
+      <h2>Agent tự chủ</h2>
+      <ul>
+        <li><a href="long-running-agents.html">Kế hoạch chạy nhiều ngày và tự cải thiện</a></li>
+        <li><a href="context-token-budget.html">Kế hoạch thu gọn ngữ cảnh và kiểm soát token</a></li>
+        <li><a href="orca-adoption.html">Nghiên cứu Orca và kế hoạch orchestration</a></li>
+        <li><a href="orchestration-roadmap.html">Roadmap orchestration, worktree, review và triggers</a></li>
+        <li><a href="orchestration-design.html">Thiết kế orchestration, hộp thư và quyền coordinator</a></li>
+        <li><a href="orchestration-report.html">Báo cáo triển khai orchestration (PH01–PH22)</a></li>
+        <li><a href="fast-worker.html">Kế hoạch worker nhanh 131k token</a></li>
+      </ul>
+      <h2>Tổ chức lại backend</h2>
+      <ul>
+        <li><a href="backend-restructure.html" aria-current="page">Kế hoạch tổ chức lại backend</a></li>
+        <li><a href="api-v4.html">Hợp đồng API v4 cho giao diện mới</a></li>
+      </ul>
+      <h2>Quyết định kiến trúc</h2>
+      <ul>
+        <li><a href="../adr/index.html">Sổ ADR</a></li>
+        <li><a href="../adr/ADR-G0-001-stack-and-monorepo.html">G0-001 · Stack và monorepo</a></li>
+        <li><a href="../adr/ADR-G0-002-profile-isolation.html">G0-002 · Cô lập profile</a></li>
+        <li><a href="../adr/ADR-G0-003-ipc-sidecar.html">G0-003 · Probe và IPC v1</a></li>
+        <li><a href="../adr/ADR-G0-004-packaging.html">G0-004 · Installer NSIS</a></li>
+        <li><a href="../adr/ADR-DOC-001-html-canonical.html">DOC-001 · HTML chuẩn tắc</a></li>
+        <li><a href="../adr/ADR-DOC-002-id-and-relations.html">DOC-002 · ID và quan hệ</a></li>
+        <li><a href="../adr/ADR-DOC-003-workspace-and-ir.html">DOC-003 · Workspace và IR</a></li>
+        <li><a href="../adr/ADR-DOC-004-local-first-artifacts.html">DOC-004 · Artifact local-first</a></li>
+        <li><a href="../adr/ADR-DOC-005-readonly-context-mcp.html">DOC-005 · Context read-only</a></li>
+        <li><a href="../adr/ADR-DOC-006-quality-gates-lifecycle.html">DOC-006 · Quality gates</a></li>
+        <li><a href="../adr/ADR-DOC-007-facts-and-generated-regions.html">DOC-007 · Lớp sự thật</a></li>
+        <li><a href="../adr/ADR-DOC-008-code-doc-linking.html">DOC-008 · Nối mã và tài liệu</a></li>
+        <li><a href="../adr/ADR-DOC-009-ai-proposals.html">DOC-009 · Đề xuất do AI viết</a></li>
+        <li><a href="../adr/ADR-DOC-010-generated-diagrams.html">DOC-010 · Sơ đồ sinh tự động</a></li>
+        <li><a href="../adr/ADR-G1-001-ipc-transport-and-lifecycle.html">G1-001 · IPC v2</a></li>
+        <li><a href="../adr/ADR-G1-002-cancellation-and-state-ownership.html">G1-002 · Hủy và trạng thái</a></li>
+        <li><a href="../adr/ADR-G1-003-policy-approval-and-credential-boundary.html">G1-003 · Phê duyệt và credential</a></li>
+        <li><a href="../adr/ADR-G3-001-protocol-v3-acp.html">G3-001 · Protocol v3 (ACP)</a></li>
+        <li><a href="../adr/ADR-G3-002-session-turn-item.html">G3-002 · Session, Turn, Item</a></li>
+        <li><a href="../adr/ADR-G3-003-event-log-sqlite.html">G3-003 · Nhật ký và chỉ mục</a></li>
+        <li><a href="../adr/ADR-G3-004-rust-model-gateway.html">G3-004 · Model gateway Rust</a></li>
+        <li><a href="../adr/ADR-G3-005-auto-permission-policy.html">G3-005 · Quyền tự động</a></li>
+        <li><a href="../adr/ADR-G3-006-workspace-engine-changeset.html">G3-006 · Workspace Engine</a></li>
+        <li><a href="../adr/ADR-G3-007-monaco-editor-csp.html">G3-007 · Monaco và CSP</a></li>
+        <li><a href="../adr/ADR-G3-008-concurrency-and-locking.html">G3-008 · Đồng thời và khóa sửa</a></li>
+        <li><a href="../adr/ADR-G3-009-schema-and-ts-types.html">G3-009 · Schema và kiểu TS</a></li>
+        <li><a href="../adr/ADR-G4-001-loopback-gateway-translation.html">G4-001 · Cổng loopback và dịch giao thức</a></li>
+        <li><a href="../adr/ADR-G4-002-routing-failover-budgets.html">G4-002 · Định tuyến, failover, ngân sách</a></li>
+        <li><a href="../adr/ADR-G4-003-local-models-auto-model.html">G4-003 · Model cục bộ và auto model</a></li>
+        <li><a href="../adr/ADR-G4-004-web-search.html">G4-004 · Web search đa backend</a></li>
+        <li><a href="../adr/ADR-G4-005-browser-control-cdp.html">G4-005 · Trình duyệt qua CDP gốc</a></li>
+        <li><a href="../adr/ADR-G4-006-command-sandbox.html">G4-006 · Sandbox cho lệnh chạy</a></li>
+        <li><a href="../adr/ADR-G4-007-desktop-shell-m2.html">G4-007 · Giao diện M2</a></li>
+        <li><a href="../adr/ADR-G5-001-host-process-substrate.html">G5-001 · Nền tiến trình do Host sở hữu</a></li>
+        <li><a href="../adr/ADR-G5-002-agent-skills.html">G5-002 · Agent Skills</a></li>
+        <li><a href="../adr/ADR-G5-003-mcp-client.html">G5-003 · Client MCP</a></li>
+        <li><a href="../adr/ADR-G5-004-hooks.html">G5-004 · Hooks</a></li>
+        <li><a href="../adr/ADR-G5-005-plan-mode-specs.html">G5-005 · Plan mode và spec</a></li>
+        <li><a href="../adr/ADR-G5-006-memory.html">G5-006 · Memory</a></li>
+        <li><a href="../adr/ADR-G5-007-lsp.html">G5-007 · LSP cho agent</a></li>
+        <li><a href="../adr/ADR-G5-008-checkpoint-rewind.html">G5-008 · Checkpoint và tua lại</a></li>
+        <li><a href="../adr/ADR-G5-009-m2-leftovers.html">G5-009 · Vết còn lại của M2</a></li>
+        <li><a href="../adr/ADR-G5-010-background-runs-scheduler.html">G5-010 · Lần chạy nền và lịch</a></li>
+        <li><a href="../adr/ADR-G5-011-acp-client-registry.html">G5-011 · Client ACP và registry</a></li>
+        <li><a href="../adr/ADR-G5-012-background-permissions-tray-shell.html">G5-012 · Quyền chạy nền, khay hệ thống</a></li>
+        <li><a href="../adr/ADR-G6-001-agent-in-microvm.html">G6-001 · Agent chạy trong microVM NVX</a></li>
+        <li><a href="../adr/ADR-G7-001-execution-modes.html">G7-001 · Hai chế độ chạy</a></li>
+        <li><a href="../adr/ADR-G7-002-safety-judge.html">G7-002 · Bộ phán xét an toàn</a></li>
+        <li><a href="../adr/ADR-G7-003-decision-provider.html">G7-003 · Decision provider</a></li>
+        <li><a href="../adr/ADR-G7-004-shared-agent-vm.html">G7-004 · Máy ảo dùng chung</a></li>
+        <li><a href="../adr/ADR-G7-005-guest-agent-runtime.html">G7-005 · Runtime agent trong guest</a></li>
+        <li><a href="../adr/ADR-ORCH-001-async-orchestration-core.html">ORCH-001 · Lõi orchestration bất đồng bộ</a></li>
+        <li><a href="../adr/ADR-ORCH-002-mcp-orch-worker-bridge.html">ORCH-002 · MCP windagent-orch cho worker ngoài</a></li>
+        <li><a href="../adr/ADR-ORCH-003-coordinator-limited-approval.html">ORCH-003 · Coordinator duyệt quyền có giới hạn</a></li>
+        <li><a href="../adr/ADR-CI-001-code-graph.html">CI-001 · Bản đồ mã từ cú pháp</a></li>
+        <li><a href="../adr/ADR-BE-001-modular-backend.html">BE-001 · Backend theo miền</a></li>
+        <li><a href="../adr/ADR-BE-002-api-v4.html">BE-002 · API v4</a></li>
+      </ul>
+      <h2>WindDoc</h2>
+      <ul>
+        <li><a href="../winddoc/master-plan.html">Master plan</a></li>
+        <li><a href="../winddoc/project-intelligence.html">Nghiên cứu Project Intelligence</a></li>
+        <li><a href="../winddoc/index.html">Hồ sơ D0</a></li>
+        <li><a href="../winddoc/source-ledger.html">Source ledger</a></li>
+        <li><a href="../winddoc/candidate-lock.html">Candidate lock</a></li>
+        <li><a href="../winddoc/poc-and-fixtures.html">PoC và fixture</a></li>
+        <li><a href="../winddoc/poc-results.html">Kết quả PoC</a></li>
+        <li><a href="../winddoc/d0-review.html">Đánh giá D0</a></li>
+        <li><a href="../winddoc/d1-report.html">Báo cáo D1</a></li>
+        <li><a href="../winddoc/d1-review.html">Nghiệm thu D1</a></li>
+      </ul>
+      <h2>Đóng góp</h2>
+      <ul>
+        <li><a href="../contributing/agent-workflow.html">Quy trình agent</a></li>
+        <li><a href="../contributing/style-guide.html">Quy chuẩn tài liệu</a></li>
+        <li><a href="../contributing/template.html">Mẫu trang</a></li>
+        <li><a href="../records/index.html">Nhật ký công việc</a></li>
+        <li><a href="../records/git-local-branch.html">Tạo nhánh Git local</a></li>
+        <li><a href="../records/commit-agent-workflow.html">Commit quy trình agent</a></li>
+        <li><a href="../records/html-docs-migration.html">Chuyển tài liệu sang HTML</a></li>
+        <li><a href="../records/github-connection.html">Kết nối GitHub</a></li>
+      </ul>
+    </nav>
+    <!-- /winddoc:sync nav -->
+    <main id="content" class="main" tabindex="-1">
+      <article id="DOC-BE-001" data-type="document" data-status="approved">
+        <header class="page-head">
+          <p class="kicker">Tổ chức lại backend</p>
+          <h1>Kế hoạch tổ chức lại backend</h1>
+          <p class="lede">Chia backend Rust thành các miền độc lập, bốn tiến trình riêng và một API v4 dùng ngay cho giao diện mới, để dự án lớn thêm nhiều lần chỉ bằng cách thêm mã.</p>
+          <!-- winddoc:sync meta -->
+          <dl class="page-meta">
+            <div><dt>Document ID</dt><dd><code>DOC-BE-001</code></dd></div>
+            <div><dt>Loại</dt><dd>planning</dd></div>
+            <div><dt>Trạng thái</dt><dd><span class="chip" data-state="approved">Approved</span></dd></div>
+            <div><dt>Owner</dt><dd>project-owner</dd></div>
+            <div><dt>Revision</dt><dd>1</dd></div>
+          </dl>
+          <!-- /winddoc:sync meta -->
+        </header>
+        <div class="prose">
+<p>Trang này là kế hoạch chi tiết để tổ chức lại backend Rust. Cách chia crate và tiến trình được chốt ở <a data-ref="ADR-BE-001" href="../adr/ADR-BE-001-modular-backend.html#ADR-BE-001">ADR-BE-001</a>, giao thức cho giao diện mới ở <a data-ref="ADR-BE-002" href="../adr/ADR-BE-002-api-v4.html#ADR-BE-002">ADR-BE-002</a>, còn danh sách method nằm ở <a href="api-v4.html">hợp đồng API v4</a>. Chủ dự án đã duyệt ngày 24/12/2026 và cho bắt đầu BE0; các giai đoạn sau chờ bản giao diện mới đầu tiên.</p>
+<section id="tom-tat">
+<h2>Tóm tắt</h2>
+<ul>
+  <li><strong>Vấn đề gốc là phụ thuộc vòng, không phải file dài.</strong> 26/44 module của <code>runtime-host</code> và 18/35 module của <code>agent</code> phụ thuộc vòng vào nhau, nên hiện chưa thể tách crate.</li>
+  <li><strong>Đích đến:</strong> mỗi miền nghiệp vụ là một cặp crate <code>api</code> và <code>core</code>. Miền này chỉ được nhìn thấy <code>api</code> của miền kia. Thêm tính năng là thêm crate, không sửa crate cũ.</li>
+  <li><strong>Bốn phần tách tiến trình:</strong> code graph + LSP, máy ảo, trình duyệt + desktop, model gateway.</li>
+  <li><strong>API v4 làm trước.</strong> Giao diện mới viết được trên bản giả lập ngay sau BE1 và nối vào backend thật từ BE2, không phải chờ tái cấu trúc xong.</li>
+  <li><strong>v3 giữ nguyên cho tới BE8.</strong> Giao diện cũ và 120 file test dùng kiểu v3 tiếp tục làm lưới an toàn.</li>
+</ul>
+<ol class="flow">
+  <li><strong>BE0</strong><span>Mốc đo, CI, luật phụ thuộc</span></li>
+  <li><strong>BE1–BE2</strong><span>API v4: hợp đồng, SDK, giả lập, rồi nối backend hiện tại</span></li>
+  <li><strong>BE3–BE5</strong><span>Gỡ vòng, làm miền mẫu, tách các miền còn lại</span></li>
+  <li><strong>BE6–BE7</strong><span>Lưu trữ mới, tách bốn tiến trình</span></li>
+  <li><strong>BE8–BE9</strong><span>Bỏ v3 và mã cũ, nghiệm thu</span></li>
+</ol>
+</section>
+<section id="quyet-dinh">
+<h2>Yêu cầu của chủ dự án</h2>
+<p>Trả lời ngày 23/12/2026, là đầu vào cố định của kế hoạch.</p>
+<div class="table-wrap" role="region" tabindex="0" aria-labelledby="bang-1">
+  <table>
+    <caption id="bang-1">Quyết định và ảnh hưởng</caption>
+    <thead><tr><th scope="col">Chủ đề</th><th scope="col">Quyết định</th><th scope="col">Ảnh hưởng tới kế hoạch</th></tr></thead>
+    <tbody>
+      <tr><th scope="row">Ưu tiên</th><td>Build/test nhanh, sửa chỗ này không hỏng chỗ kia, AI worker tốn ít ngữ cảnh</td><td>Là ba nhóm tiêu chí nghiệm thu ở BE9</td></tr>
+      <tr><th scope="row">Hướng tăng</th><td>Miền sản phẩm mới, hạ tầng máy ảo, thêm tính năng cùng loại; không nhắm server nhiều người dùng</td><td>Cấu trúc theo miền; không thêm tầng tenant hay auth</td></tr>
+      <tr><th scope="row">Tính năng mới</th><td>Đóng băng trong lúc tái cấu trúc</td><td>Chỉ nhận sửa lỗi; lỗi tìm thấy khi tách được ghi lại và sửa ở commit riêng</td></tr>
+      <tr><th scope="row">Tiến trình</th><td>Tách VM, code graph + LSP, browser + desktop, model gateway</td><td>BE7</td></tr>
+      <tr><th scope="row">Dữ liệu cũ</th><td>Bỏ được, không cần app đọc lại</td><td>Schema mới không cần migration từ bản cũ (BE6)</td></tr>
+      <tr><th scope="row">Rào chắn</th><td>Chặn cứng phụ thuộc sai hướng; kích thước file chỉ cảnh báo</td><td>BE0</td></tr>
+      <tr><th scope="row">Phạm vi</th><td>Mọi crate Rust, hệ thống test, CI cho Rust</td><td>Giao diện không nằm trong kế hoạch này</td></tr>
+      <tr><th scope="row">Nền tảng</th><td>Windows trước, chừa đường cho Linux/macOS</td><td>Lời gọi hệ điều hành chỉ nằm trong <code>platform</code> và các service</td></tr>
+      <tr><th scope="row">Giao diện</th><td>Chủ dự án viết lại; backend chuẩn bị sẵn API</td><td>API v4 chuyển lên đầu (BE1, BE2); không sửa giao diện cũ sang v4</td></tr>
+      <tr><th scope="row">Thực hiện</th><td>Claude làm phần lõi và miền mẫu, worker tách phần còn lại, Claude review và merge</td><td>BE5</td></tr>
+    </tbody>
+  </table>
+</div>
+</section>
+<section id="hien-trang">
+<h2>Hiện trạng đã đo</h2>
+<p>Đo ngày 23/12/2026 tại commit <code>847d1dba</code> bằng script đếm trên tệp Git đang theo dõi. Số dòng gồm cả chú thích và dòng trống.</p>
+<div class="table-wrap" role="region" tabindex="0" aria-labelledby="bang-2">
+  <table>
+    <caption id="bang-2">Quy mô và độ dính</caption>
+    <thead><tr><th scope="col">Chỉ số</th><th scope="col">Giá trị</th><th scope="col">Ý nghĩa</th></tr></thead>
+    <tbody>
+      <tr><th scope="row">Tổng Rust</th><td>437.896 dòng, 622 tệp</td><td>Khoảng 263 nghìn dòng mã chính, 176 nghìn dòng test</td></tr>
+      <tr><th scope="row"><code>runtime-host</code></th><td>183.110 dòng, gồm 57 file test tích hợp</td><td>42% toàn bộ mã Rust nằm trong một crate</td></tr>
+      <tr><th scope="row"><code>agent</code></th><td>97.481 dòng</td><td>22%</td></tr>
+      <tr><th scope="row">File trên 1.500 dòng mã chính</th><td>36 file</td><td>Lớn nhất: <code>vm.rs</code> 6.806, <code>session/mod.rs</code> 6.520</td></tr>
+      <tr><th scope="row">Hàm dài nhất</th><td><code>run_worker_inner</code> 1.002 dòng, <code>drive_turn</code> 920 dòng</td><td>Không thể tách crate gọn nếu chưa chia hàm</td></tr>
+      <tr><th scope="row">Vòng phụ thuộc</th><td>26 module ở <code>runtime-host</code>, 18 module ở <code>agent</code></td><td>Rào cản lớn nhất</td></tr>
+      <tr><th scope="row"><code>HostState</code></th><td>58 field, 61 file nhắc tới</td><td>Mọi module nhìn thấy mọi thứ</td></tr>
+      <tr><th scope="row"><code>protocol::v3</code></th><td>234 file nguồn ở 11 crate dùng trực tiếp</td><td>Đổi giao thức là sửa cả backend</td></tr>
+      <tr><th scope="row"><code>scheduler.sqlite</code></th><td>Scheduler, orchestration, trigger và company cùng ghi</td><td>Bốn miền dính nhau qua transaction</td></tr>
+      <tr><th scope="row">CI</th><td>Chỉ kiểm tài liệu</td><td>Không có gì chặn mã Rust hỏng</td></tr>
+    </tbody>
+  </table>
+</div>
+<h3 id="moc-build">Mốc build</h3>
+<div class="table-wrap" role="region" tabindex="0" aria-labelledby="bang-3">
+  <table>
+    <caption id="bang-3">Thời gian build trên máy dev (24 luồng, 32 GB RAM)</caption>
+    <thead><tr><th scope="col">Phép đo</th><th scope="col">Thời gian</th></tr></thead>
+    <tbody>
+      <tr><th scope="row"><code>cargo check</code> toàn workspace, lần đầu trên cây build có sẵn</th><td>81 giây</td></tr>
+      <tr><th scope="row"><code>cargo check</code> toàn workspace sau khi sửa một file trong <code>agent</code></th><td>5 giây</td></tr>
+      <tr><th scope="row"><code>cargo check</code> toàn workspace sau khi sửa một file trong <code>protocol</code></th><td>11 giây</td></tr>
+      <tr><th scope="row">Biên dịch lại host và một test sau khi sửa một file trong <code>runtime-host</code></th><td>22 giây</td></tr>
+      <tr><th scope="row">Biên dịch lại test viết trong <code>runtime-host</code> sau khi sửa một file</th><td>22 giây (lần đầu 105 giây)</td></tr>
+    </tbody>
+  </table>
+</div>
+<p><strong>Kiểm kiểu đã nhanh; phần chậm là sinh mã, link và phạm vi test.</strong> Mỗi lần sửa <code>runtime-host</code> phải trả khoảng 22 giây trước khi test đầu tiên chạy, còn <code>bun run test</code> luôn build và chạy toàn bộ workspace, gồm 57 file test tích hợp của <code>runtime-host</code>. Tách crate vì vậy phải đi cùng test theo miền và chạy đúng phần bị ảnh hưởng. Các số này đo một lần, trong lúc máy còn tiến trình Cargo khác; BE0 đo lại khi máy rảnh, kèm thời gian chạy test.</p>
+<h3 id="diem-tua">Phần đã tốt, giữ lại</h3>
+<ul>
+  <li><code>agent</code> đã định nghĩa trait ở ranh giới: <code>VmExec</code>, <code>LspService</code>, <code>CodeGraphService</code>, <code>OrchestrationService</code>, <code>DesktopService</code>. Đây là mẫu để nhân rộng.</li>
+  <li><code>codegraph</code> chỉ phụ thuộc <code>protocol</code>; <code>vm</code> không phụ thuộc crate nội bộ nào.</li>
+  <li><code>guest-runtime</code> chạy agent ngoài tiến trình host và nói chuyện qua JSON-RPC, tức là mẫu cắt tiến trình đã được chứng minh trong repo.</li>
+  <li>Kiểu Rust sinh JSON Schema rồi sinh TypeScript (<a data-ref="ADR-G3-009" href="../adr/ADR-G3-009-schema-and-ts-types.html#ADR-G3-009">ADR-G3-009</a>). v4 dùng lại chuỗi này.</li>
+</ul>
+</section>
+<section id="kien-truc">
+<h2>Kiến trúc đích</h2>
+<figure class="code">
+<figcaption>Cây thư mục đích</figcaption>
+<pre><code>crates/
+  foundation/   types  platform  ipc  db  events  testkit
+  domains/
+    workspace/  scm/  session/  agent/  policy/  setting/
+    run/  schedule/  orchestration/  company/
+    extension/  memory/  assistant/
+      &lt;miền&gt;/api     trait, kiểu dữ liệu, sự kiện của miền
+      &lt;miền&gt;/core    logic, bảng SQLite, test của miền
+  services/
+    code/  vm/  desktop/  gateway/
+      &lt;service&gt;/api      hợp đồng gọi service
+      &lt;service&gt;/client   cách lõi gọi: trong tiến trình hoặc qua IPC
+      &lt;service&gt;/server   phần chạy thật, kèm binary
+  edge/
+    api-v4      hợp đồng với giao diện, nguồn sinh TypeScript
+    rpc         đổi request thành lời gọi vào api của miền
+    rpc-v3      lớp tương thích, xóa ở BE8
+  apps/
+    host        lắp ráp các miền và khởi động
+    guest       guestd, guestd-proto, guest-runtime
+packages/
+  api-client    SDK TypeScript, bản giả lập, kiểu sinh tự động</code></pre>
+</figure>
+<h3 id="luat">Luật phụ thuộc</h3>
+<div class="table-wrap" role="region" tabindex="0" aria-labelledby="bang-4">
+  <table>
+    <caption id="bang-4">Tầng nào được dùng tầng nào</caption>
+    <thead><tr><th scope="col">Tầng</th><th scope="col">Được phụ thuộc</th><th scope="col">Cấm</th></tr></thead>
+    <tbody>
+      <tr><th scope="row"><code>foundation/*</code></th><td><code>foundation/*</code></td><td>Mọi thứ còn lại</td></tr>
+      <tr><th scope="row"><code>domains/X/api</code></th><td><code>foundation/types</code>, <code>domains/*/api</code></td><td><code>rusqlite</code>, <code>reqwest</code>, <code>axum</code>, <code>tauri</code> và mọi crate <code>core</code></td></tr>
+      <tr><th scope="row"><code>domains/X/core</code></th><td><code>X/api</code>, <code>domains/*/api</code>, <code>services/*/api</code>, <code>foundation/*</code></td><td><code>core</code> của miền khác, <code>edge/*</code>, <code>services/*/server</code></td></tr>
+      <tr><th scope="row"><code>services/X/server</code></th><td><code>X/api</code>, <code>foundation/*</code></td><td><code>domains/*/core</code>, <code>edge/*</code></td></tr>
+      <tr><th scope="row"><code>edge/*</code></th><td><code>domains/*/api</code>, <code>services/*/api</code>, <code>foundation/*</code></td><td>Mọi crate <code>core</code> và <code>server</code></td></tr>
+      <tr><th scope="row"><code>apps/*</code></th><td>Tất cả</td><td>Chứa logic nghiệp vụ</td></tr>
+    </tbody>
+  </table>
+</div>
+<p>Cargo tự cấm vòng giữa các crate. Vòng giữa hai crate <code>api</code> có nghĩa là hai miền bị chia sai chỗ, và phải sửa ranh giới chứ không gộp lại.</p>
+<h3 id="mot-mien">Bên trong một miền</h3>
+<ul>
+  <li><code>api</code> chứa trait <code>XService</code>, kiểu vào/ra, enum lỗi và sự kiện. Phần đầu <code>lib.rs</code> mô tả miền trong tối đa 150 dòng để người và AI chỉ cần đọc tệp đó khi dùng miền.</li>
+  <li><code>core</code> nhận phụ thuộc qua một struct <code>XDeps</code> gồm các trait, không nhận cả host. Lock và bộ nhớ đệm là của riêng miền.</li>
+  <li><strong>Cần kết quả thì gọi trait. Báo việc đã xảy ra thì phát sự kiện.</strong> Không dùng sự kiện để ra lệnh ngầm.</li>
+  <li>Mỗi crate có đúng một binary test tích hợp ở <code>tests/it/main.rs</code>.</li>
+  <li>Cỡ mong muốn: crate dưới 20 nghìn dòng, file dưới 800 dòng mã chính, hàm dưới 150 dòng. Vượt thì công cụ cảnh báo, không chặn.</li>
+</ul>
+<h3 id="them-moi">Vì sao chịu được 5 triệu dòng</h3>
+<p>Với cỡ 10–20 nghìn dòng mỗi crate, 5 triệu dòng tương đương khoảng 250–500 crate. Khi sửa trong một <code>core</code>, Cargo chỉ biên dịch lại crate đó và phần lắp ráp, vì không <code>core</code> nào khác nhìn thấy nó. Chi phí mỗi lần sửa vì thế theo cỡ của miền, trừ bước link, vốn tăng theo tổng mã trong tiến trình. Tách service giúp giảm phần này, và BE9 đo lại.</p>
+<div class="table-wrap" role="region" tabindex="0" aria-labelledby="bang-5">
+  <table>
+    <caption id="bang-5">Muốn thêm gì thì chạm vào đâu</caption>
+    <thead><tr><th scope="col">Việc</th><th scope="col">Thêm mới</th><th scope="col">Sửa chỗ có sẵn</th></tr></thead>
+    <tbody>
+      <tr><th scope="row">Tool cho agent</th><td>Một module trong crate <code>tools-*</code> hoặc crate mới</td><td>Một dòng đăng ký</td></tr>
+      <tr><th scope="row">Provider model</th><td>Một adapter trong <code>services/gateway</code></td><td>Một dòng đăng ký</td></tr>
+      <tr><th scope="row">Trigger, connector</th><td>Một module cài trait của miền</td><td>Một dòng đăng ký</td></tr>
+      <tr><th scope="row">Miền sản phẩm mới</th><td>Cặp <code>api</code> + <code>core</code>, namespace trong <code>api-v4</code></td><td><code>apps/host</code> và danh sách workspace</td></tr>
+      <tr><th scope="row">Service mới</th><td>Bộ <code>api</code> + <code>client</code> + <code>server</code></td><td><code>apps/host</code> và cấu hình đóng gói</td></tr>
+    </tbody>
+  </table>
+</div>
+</section>
+<section id="ban-do">
+<h2>Bản đồ chuyển mã</h2>
+<p>Script đã gán đủ 413 file nguồn tại commit <code>ced32181</code>, không sót file nào. Số dòng gồm cả test viết trong file, không gồm thư mục <code>tests/</code>. Gán theo tệp hoặc thư mục, nên vài file lớn sẽ còn chia tiếp giữa hai miền khi tách.</p>
+<div class="table-wrap" role="region" tabindex="0" aria-labelledby="bang-6">
+  <table>
+    <caption id="bang-6">Mã hiện có đi về đâu</caption>
+    <thead><tr><th scope="col">Crate đích</th><th scope="col">Dòng</th><th scope="col">Nguồn</th></tr></thead>
+    <tbody>
+      <tr><th scope="row"><code>foundation/types</code>, <code>edge/api-v4</code></th><td>17.777</td><td><code>protocol/src/v3</code>: ID và giá trị chung xuống <code>types</code>, kiểu nghiệp vụ về từng miền, phần còn lại là hợp đồng</td></tr>
+      <tr><th scope="row"><code>foundation/platform</code></th><td>7.036</td><td><code>platform</code>, <code>supervisor.rs</code></td></tr>
+      <tr><th scope="row"><code>foundation/db</code></th><td>2.950</td><td><code>store</code> (audit, CAS, đường dẫn); bảng trong <code>index.rs</code> trả về miền sở hữu</td></tr>
+      <tr><th scope="row"><code>domains/session</code></th><td>17.974</td><td><code>agent/session</code>, <code>replay</code>, <code>store/eventlog</code>, <code>actors.rs</code>, <code>checkpoints.rs</code>, <code>vm_session.rs</code></td></tr>
+      <tr><th scope="row"><code>domains/agent</code></th><td>55.892</td><td><code>loop_</code>, <code>context</code>, <code>prompt</code>, <code>workflow</code>, <code>verification</code>, <code>review</code>, <code>tools/*</code>. Chia thành <code>tool-api</code>, <code>context</code>, <code>loop</code> và các crate <code>tools-fs</code>, <code>tools-exec</code>, <code>tools-web</code>, <code>tools-code</code>, <code>tools-gui</code>, <code>tools-verify</code>, <code>tools-orch</code></td></tr>
+      <tr><th scope="row"><code>domains/policy</code></th><td>7.281</td><td><code>policy</code>, <code>safety.rs</code>, <code>agent/permission</code></td></tr>
+      <tr><th scope="row"><code>domains/workspace</code></th><td>6.832</td><td><code>workspace</code> trừ phần review</td></tr>
+      <tr><th scope="row"><code>domains/scm</code></th><td>7.211</td><td><code>git/</code>, <code>worktree*.rs</code>, <code>workspace/review*</code></td></tr>
+      <tr><th scope="row"><code>domains/run</code></th><td>10.801</td><td><code>scheduler/{mod,store,executor}.rs</code>: sổ lần chạy, slot song song, chốt kết quả</td></tr>
+      <tr><th scope="row"><code>domains/schedule</code></th><td>5.344</td><td><code>scheduler/cron.rs</code>, <code>scheduler/trigger/</code></td></tr>
+      <tr><th scope="row"><code>domains/orchestration</code></th><td>24.864</td><td><code>orchestration/</code>, <code>subagents.rs</code></td></tr>
+      <tr><th scope="row"><code>domains/company</code></th><td>11.009</td><td><code>scheduler/company*</code>, <code>catalog.rs</code>, <code>eval.rs</code>, <code>company_policy.rs</code>, <code>employee_docs.rs</code></td></tr>
+      <tr><th scope="row"><code>domains/extension</code></th><td>16.412</td><td><code>mcp/</code>, <code>skills.rs</code>, <code>hooks.rs</code>, <code>acp*</code>, <code>agent/external</code>, <code>agent/skills</code></td></tr>
+      <tr><th scope="row"><code>domains/memory</code></th><td>4.272</td><td><code>memory_service.rs</code>, <code>memory_upkeep.rs</code>, <code>maintenance.rs</code>, <code>look_around.rs</code>, <code>agent/memory</code></td></tr>
+      <tr><th scope="row"><code>domains/assistant</code></th><td>8.890</td><td><code>assistant*</code>: lập kế hoạch, quyết định, cổng xác nhận</td></tr>
+      <tr><th scope="row"><code>services/code</code></th><td>17.446</td><td><code>codegraph</code>, <code>runtime-host/{lsp,codegraph}</code>, <code>code_graph_agent.rs</code></td></tr>
+      <tr><th scope="row"><code>services/vm</code></th><td>34.168</td><td><code>vm</code>, <code>vm*.rs</code>, <code>agent_vm.rs</code>, <code>guestd.rs</code>, <code>guest_io.rs</code></td></tr>
+      <tr><th scope="row"><code>services/desktop</code></th><td>6.441</td><td><code>browser</code>, <code>desktop-control</code></td></tr>
+      <tr><th scope="row"><code>services/gateway</code></th><td>27.782</td><td><code>gateway</code>, <code>store/budget</code></td></tr>
+      <tr><th scope="row"><code>edge/rpc</code></th><td>12.722</td><td><code>rpc/</code>: 26 file; <code>m3a.rs</code>, <code>m3b.rs</code>, <code>misc.rs</code> chia theo miền</td></tr>
+      <tr><th scope="row"><code>apps/host</code></th><td>3.252</td><td><code>state.rs</code>, <code>lib.rs</code>, <code>main.rs</code>; <code>HostState</code> biến mất, còn phần lắp ráp</td></tr>
+      <tr><th scope="row"><code>apps/guest</code></th><td>8.529</td><td><code>guestd</code>, <code>guestd-proto</code>, <code>guest-runtime</code></td></tr>
+      <tr><th scope="row">Bỏ</th><td>2.483</td><td><code>host.rs</code>, <code>exec.rs</code>, <code>model.rs</code>, <code>tool.rs</code>, <code>memory.rs</code>, <code>win32.rs</code>: đường chạy của probe G2, xóa ở BE8 sau khi chuyển phần còn dùng</td></tr>
+    </tbody>
+  </table>
+</div>
+<h3 id="hoststate">Chia HostState</h3>
+<p>Đủ 58 field, mỗi field có đúng một chủ. Miền khác cần dữ liệu thì gọi trait của chủ.</p>
+<div class="table-wrap" role="region" tabindex="0" aria-labelledby="bang-7">
+  <table>
+    <caption id="bang-7">Chủ mới của từng field</caption>
+    <thead><tr><th scope="col">Chủ mới</th><th scope="col">Field</th></tr></thead>
+    <tbody>
+      <tr><th scope="row">apps/host (chỉ lúc khởi động và tắt)</th><td><code>profile</code> <code>paths</code> <code>profile_root</code> <code>shutdown</code> <code>recovery</code> <code>recovery_started</code> <code>journals_ready</code> <code>test_credentials</code></td></tr>
+      <tr><th scope="row">foundation (db, trace, platform)</th><td><code>objects</code> <code>audit</code> <code>log</code> <code>supervisor</code></td></tr>
+      <tr><th scope="row"><code>edge/rpc</code></th><td><code>notifier</code> <code>recent_api_calls</code></td></tr>
+      <tr><th scope="row"><code>domains/session</code></th><td><code>sessions</code> <code>index</code> <code>usage_calls</code> <code>checkpoints</code> <code>agent_stream_retry_budget</code> <code>vm_sessions</code></td></tr>
+      <tr><th scope="row"><code>domains/workspace</code></th><td><code>registry</code> <code>registry_records</code> <code>workspaces</code></td></tr>
+      <tr><th scope="row"><code>domains/setting</code></th><td><code>settings</code> <code>settings_lock</code></td></tr>
+      <tr><th scope="row"><code>domains/run</code></th><td><code>scheduler</code> <code>background_executor</code> <code>schedule_lock</code> <code>parallel_pump_queued</code> <code>run_mutation_lock</code></td></tr>
+      <tr><th scope="row"><code>domains/schedule</code></th><td><code>triggers</code></td></tr>
+      <tr><th scope="row"><code>domains/orchestration</code></th><td><code>subagent_lock</code> <code>orchestration_events</code> <code>orchestration_workers</code> <code>orchestration_wake</code> <code>orchestration_tokens</code> <code>orch_bridge</code></td></tr>
+      <tr><th scope="row"><code>domains/company</code></th><td><code>company_core_active</code> <code>company_lock</code></td></tr>
+      <tr><th scope="row"><code>domains/scm</code></th><td><code>git</code> <code>worktree_cleanup</code></td></tr>
+      <tr><th scope="row"><code>domains/extension</code></th><td><code>skills</code> <code>hook_approvals</code> <code>mcp_credentials</code> <code>mcp</code> <code>acp</code></td></tr>
+      <tr><th scope="row"><code>domains/memory</code></th><td><code>memory_extractor</code> <code>maintenance</code></td></tr>
+      <tr><th scope="row"><code>domains/assistant</code></th><td><code>assistant</code></td></tr>
+      <tr><th scope="row"><code>services/gateway</code></th><td><code>gateway</code> <code>loopback</code> <code>credentials</code></td></tr>
+      <tr><th scope="row"><code>services/code</code></th><td><code>lsp</code> <code>codegraph</code></td></tr>
+      <tr><th scope="row"><code>services/desktop</code></th><td><code>browser</code> <code>browser_search</code> <code>worker_desktop</code></td></tr>
+      <tr><th scope="row"><code>services/vm</code></th><td><code>vm</code></td></tr>
+    </tbody>
+  </table>
+</div>
+<h3 id="nut-that">Bốn nút thắt phải gỡ trước</h3>
+<div class="table-wrap" role="region" tabindex="0" aria-labelledby="bang-8">
+  <table>
+    <caption id="bang-8">Nút thắt và cách gỡ</caption>
+    <thead><tr><th scope="col">Nút thắt</th><th scope="col">Bằng chứng</th><th scope="col">Cách gỡ</th></tr></thead>
+    <tbody>
+      <tr><th scope="row">Scheduler ↔ orchestration ↔ company</th><td>38 tham chiếu chiều này, 19 chiều kia; chung <code>scheduler.sqlite</code></td><td>Rút sổ lần chạy thành miền <code>run</code>. Schedule, orchestration và company cùng dựa vào <code>run/api</code>; <code>run</code> không biết gì về ba miền đó</td></tr>
+      <tr><th scope="row">Session ↔ tools ↔ loop</th><td><code>session</code> dùng 20 module, <code>tools</code> dùng 21 module</td><td>Tool chỉ nhận <code>ToolContext</code> gồm các trait hẹp. <code>Session</code> giữ trạng thái và nhật ký; vòng lặp nhận session qua trait</td></tr>
+      <tr><th scope="row"><code>state</code> ↔ mọi module</th><td><code>state</code> dùng 22 module, 23 module dùng <code>state</code></td><td>Mỗi miền có <code>XDeps</code>; <code>apps/host</code> là nơi duy nhất biết tất cả</td></tr>
+      <tr><th scope="row">Kiểu v3 trong lõi</th><td>234 file nguồn</td><td>Chuyển kiểu về miền trước, <code>rpc-v3</code> và <code>edge/rpc</code> đổi kiểu ở biên</td></tr>
+    </tbody>
+  </table>
+</div>
+</section>
+<section id="tien-trinh">
+<h2>Bốn tiến trình riêng</h2>
+<p>Mỗi service có hai cách chạy sau cùng một trait: trong tiến trình (cho test và gỡ lỗi) và tiến trình riêng qua IPC. Nhờ vậy tách tiến trình là đổi cách lắp ráp, không đổi miền gọi nó.</p>
+<div class="table-wrap" role="region" tabindex="0" aria-labelledby="bang-9">
+  <table>
+    <caption id="bang-9">Nội dung và vòng đời</caption>
+    <thead><tr><th scope="col">Service</th><th scope="col">Chứa</th><th scope="col">Ở lại lõi</th><th scope="col">Vòng đời</th><th scope="col">Khi chết</th></tr></thead>
+    <tbody>
+      <tr><th scope="row"><code>code</code></th><td>Đồ thị mã, LSP, SCIP</td><td>Lọc theo quyền xem tệp</td><td>Khởi động khi cần, tắt khi rỗi</td><td>Tool báo tạm chưa sẵn sàng, tự khởi động lại và dựng lại chỉ mục</td></tr>
+      <tr><th scope="row"><code>vm</code></th><td>Máy ảo, guestd, tệp, terminal, màn hình, tự co giãn</td><td><code>vm_session</code> (phiên agent trong máy ảo)</td><td>Sống độc lập với lõi; lõi mở lại thì nối lại</td><td>Máy ảo được kiểm kê lại như xử lý máy ảo mồ côi hiện nay</td></tr>
+      <tr><th scope="row"><code>desktop</code></th><td>CDP, UI Automation, chụp và quay màn hình</td><td>Trợ lý ảo: lập kế hoạch, quyết định, xin xác nhận</td><td>Khởi động khi cần</td><td>Bước đang chạy báo lỗi, không tự lặp lại thao tác có tác dụng</td></tr>
+      <tr><th scope="row"><code>gateway</code></th><td>Provider, khóa, định tuyến, failover, ngân sách, cổng loopback, phiên Gemini Live</td><td>Chọn model theo nhiệm vụ</td><td>Khởi động cùng lõi</td><td>Lượt gọi dở báo lỗi thử lại được; không tự nối tiếp câu trả lời đã phát một phần</td></tr>
+    </tbody>
+  </table>
+</div>
+<div class="callout">
+  <strong>Trợ lý ảo ở lại lõi</strong>
+  <p>Phần tay và mắt (trình duyệt, UI Automation, chụp màn hình) sang service <code>desktop</code>. Phần quyết định ở lại lõi vì cần hộp duyệt, lịch và memory. Nhờ vậy ứng dụng ngoài bị treo không làm treo cổng xác nhận.</p>
+</div>
+<h3 id="ipc">Giao tiếp</h3>
+<ul>
+  <li>Named pipe trên Windows, sau này là Unix socket. Dùng lại khung độ dài 4 byte và JSON-RPC 2.0 đang có.</li>
+  <li>Pipe chỉ cho đúng tài khoản Windows hiện tại, từ chối kết nối từ xa, và bắt tay bằng token ngẫu nhiên. Token không đi qua dòng lệnh.</li>
+  <li>Hai đầu phải cùng build ID; lệch thì khởi động lại service. Không hứa tương thích chéo phiên bản giữa các service.</li>
+  <li>Hình ảnh, âm thanh và terminal đi qua kênh loopback có vé dùng một lần, không đi qua JSON-RPC.</li>
+  <li>Tiến trình con nằm trong Job Object của lõi theo <a data-ref="ADR-G5-001" href="../adr/ADR-G5-001-host-process-substrate.html#ADR-G5-001">ADR-G5-001</a>. Riêng service <code>vm</code> nằm ngoài Job đó, nên phải có cách tự tắt khi không còn lõi và không còn máy ảo.</li>
+</ul>
+<h3 id="thu-tu-service">Thứ tự tách</h3>
+<ol>
+  <li><code>code</code>: ít phụ thuộc nhất và dễ dựng lại từ đầu, nên dùng để hoàn thiện khung IPC và giám sát.</li>
+  <li><code>vm</code>: khối lớn nhất, thêm yêu cầu nối lại.</li>
+  <li><code>desktop</code>: thêm quyền điều khiển và hủy giữa chừng.</li>
+  <li><code>gateway</code>: mọi lượt gọi model đi qua, nên làm cuối. Trước đó phải bỏ các chỗ còn đọc thẳng <code>credentials</code>: <code>actors</code>, <code>assistant</code>, <code>maintenance</code>, <code>rpc</code>.</li>
+</ol>
+</section>
+<section id="du-lieu">
+<h2>Lưu trữ mới</h2>
+<div class="table-wrap" role="region" tabindex="0" aria-labelledby="bang-10">
+  <table>
+    <caption id="bang-10">Tệp dữ liệu và chủ sở hữu</caption>
+    <thead><tr><th scope="col">Tệp</th><th scope="col">Chủ</th><th scope="col">Ghi chú</th></tr></thead>
+    <tbody>
+      <tr><th scope="row"><code>work.db</code></th><td><code>run</code>, <code>schedule</code>, <code>orchestration</code>, <code>company</code></td><td>Chung một tệp vì cần transaction chung. Mỗi bảng có tiền tố và một miền ghi; miền khác đi qua <code>run/api</code></td></tr>
+      <tr><th scope="row"><code>sessions/</code> + <code>session.db</code></th><td><code>session</code></td><td>Nhật ký sự kiện là gốc, <code>session.db</code> là chỉ mục dựng lại được (<a data-ref="ADR-G3-003" href="../adr/ADR-G3-003-event-log-sqlite.html#ADR-G3-003">ADR-G3-003</a>)</td></tr>
+      <tr><th scope="row"><code>library.db</code></th><td><code>memory</code>, <code>extension</code>, <code>scm</code></td><td>Memory, skill, ghi chú review</td></tr>
+      <tr><th scope="row"><code>gateway.db</code></th><td><code>services/gateway</code></td><td>Lượt gọi, chi phí, ngân sách, giới hạn tốc độ</td></tr>
+      <tr><th scope="row"><code>vm.db</code></th><td><code>services/vm</code></td><td>Trạng thái máy ảo và lệnh chạy nền</td></tr>
+      <tr><th scope="row"><code>objects/</code></th><td><code>foundation/db</code></td><td>Kho nội dung theo hash</td></tr>
+    </tbody>
+  </table>
+</div>
+<ul>
+  <li><code>foundation/db</code> giữ một bảng phiên bản theo từng miền; mỗi miền tự khai migration và chỉ tiến lên.</li>
+  <li>Bản mới ghi vào thư mục <code>data-v4/</code>. Thư mục dữ liệu cũ để nguyên tại chỗ, app không đọc và không xóa.</li>
+  <li><strong>Mặc định đề xuất giữ lại:</strong> khóa trong Windows Credential Manager, tệp cài đặt và đĩa máy ảo. Đĩa máy ảo rất lớn nên không sao chép.</li>
+</ul>
+</section>
+<section id="giai-doan">
+<h2>Các giai đoạn</h2>
+<p>Mỗi giai đoạn merge được độc lập và phải xanh trước khi sang giai đoạn sau. BE2 chia nhóm nên phần B–D của nó chạy xen với BE3 và BE4.</p>
+<section id="TASK-BE-000" class="entity" data-type="task" data-status="draft">
+<div class="entity-head"><h3>TASK-BE-000 · BE0 · Mốc đo và rào chắn</h3><span class="chip" data-state="planned">Chưa làm</span></div>
+<p>Tạo lưới an toàn trước khi dời mã.</p>
+<p><strong>Việc làm</strong></p>
+<ul>
+  <li>Hợp nhất nhánh đang làm, chốt điểm bắt đầu và đóng băng tính năng.</li>
+  <li><code>scripts/check-arch.ts</code>: đọc <code>cargo metadata</code> và tệp luật <code>arch.toml</code>, chặn phụ thuộc sai tầng. Quét thêm vòng giữa các module trong crate.</li>
+  <li>Vi phạm hiện có ghi vào <code>arch-baseline.json</code>; danh sách này chỉ được ngắn đi. File và hàm quá cỡ chỉ cảnh báo.</li>
+  <li>Lệnh <code>bun run check:affected</code> và <code>test:affected</code>: tính crate bị ảnh hưởng từ Git diff và đồ thị Cargo.</li>
+  <li>Quét khóa bí mật trong toàn bộ lịch sử Git, vì mã đã nằm trên GitHub (<code>main</code> khớp <code>origin/main</code> tại <code>ced32181</code>).</li>
+  <li>GitHub Actions cho Rust: format, luật kiến trúc, clippy, test trên Windows; kiểm biên dịch guest trên Linux.</li>
+  <li>Phân loại test: chạy được trên CI, cần máy ảo, cần model thật, chập chờn. Lưu kết quả lần chạy đầy đủ làm mốc.</li>
+</ul>
+<p><strong>Xong khi</strong></p>
+<ul>
+  <li>Cố ý thêm một phụ thuộc sai tầng thì <code>bun run check</code> thất bại và chỉ đúng cạnh vi phạm.</li>
+  <li>CI xanh trên commit mốc.</li>
+  <li>Có bảng mốc build, test và danh sách test chập chờn.</li>
+</ul>
+<ul class="relations"><li><strong>Quan hệ</strong></li><li>Theo <a data-ref="ADR-BE-001" href="../adr/ADR-BE-001-modular-backend.html#ADR-BE-001">ADR-BE-001</a>, <a data-ref="ADR-BE-002" href="../adr/ADR-BE-002-api-v4.html#ADR-BE-002">ADR-BE-002</a></li></ul>
+</section>
+<section id="TASK-BE-001" class="entity" data-type="task" data-status="draft">
+<div class="entity-head"><h3>TASK-BE-001 · BE1 · Hợp đồng API v4, SDK và bản giả lập</h3><span class="chip" data-state="planned">Chưa làm</span></div>
+<p>Mở đường cho việc viết giao diện mới. Chi tiết ở <a href="api-v4.html">hợp đồng API v4</a>.</p>
+<p><strong>Việc làm</strong></p>
+<ul>
+  <li>Crate <code>edge/api-v4</code>: kiểu, method kèm metadata, sự kiện, lỗi. Kiểu v4 độc lập, không dùng lại kiểu v3.</li>
+  <li>Sinh JSON Schema, kiểu TypeScript và client theo từng namespace vào <code>packages/api-client</code>.</li>
+  <li>Bản giả lập trong bộ nhớ với kịch bản: trả lời streaming, xin duyệt, lỗi provider, mất kết nối, tác vụ dài.</li>
+  <li>Viết hợp đồng đủ cả bốn nhóm A–D để giao diện thấy trọn bề mặt, dù backend nối dần.</li>
+</ul>
+<p><strong>Xong khi</strong></p>
+<ul>
+  <li>Đủ 229 method có kiểu và metadata; script xác nhận mọi method v3 đều có chỗ trong v4 hoặc được ghi là bỏ.</li>
+  <li>Một trang mẫu tối thiểu mở phiên, gửi tin, nhận streaming và duyệt quyền trên bản giả lập, chạy trong trình duyệt thường.</li>
+  <li>Chủ dự án duyệt hợp đồng nhóm A.</li>
+</ul>
+<ul class="relations"><li><strong>Quan hệ</strong></li><li>Phụ thuộc <a data-ref="TASK-BE-000" href="backend-restructure.html#TASK-BE-000">BE0</a>. Theo <a data-ref="ADR-BE-002" href="../adr/ADR-BE-002-api-v4.html#ADR-BE-002">ADR-BE-002</a></li></ul>
+</section>
+<section id="TASK-BE-002" class="entity" data-type="task" data-status="draft">
+<div class="entity-head"><h3>TASK-BE-002 · BE2 · API v4 trên backend hiện tại</h3><span class="chip" data-state="planned">Chưa làm</span></div>
+<p>Cho giao diện mới nối vào backend thật trước khi tái cấu trúc.</p>
+<p><strong>Việc làm</strong></p>
+<ul>
+  <li>Handler v4 viết theo trait của miền. Trait tạm được cài bằng <code>HostState</code>; BE5 thay phần cài đặt, handler không đổi.</li>
+  <li>Một host nói được cả v3 và v4, chọn khi bắt tay.</li>
+  <li>Cầu Tauri v4 chuyển tiếp chung theo metadata sinh sẵn, thay cho đoạn kiểm tay từng method.</li>
+  <li>Cổng dev cho trình duyệt thường: chỉ có trong bản debug, chỉ loopback, có token và kiểm <code>Origin</code>.</li>
+  <li>Nối theo thứ tự A (42 method), B, C, D.</li>
+</ul>
+<p><strong>Xong khi</strong></p>
+<ul>
+  <li>Bộ test hợp đồng chạy cùng kịch bản trên bản giả lập và host thật, kết quả giống nhau.</li>
+  <li>Nhóm A đủ để trò chuyện thật: mở workspace, tạo phiên, streaming, duyệt quyền, đổi model, nối lại sau khi mất kết nối.</li>
+  <li>Test v3 vẫn xanh.</li>
+</ul>
+<ul class="relations"><li><strong>Quan hệ</strong></li><li>Phụ thuộc <a data-ref="TASK-BE-001" href="backend-restructure.html#TASK-BE-001">BE1</a>. Theo <a data-ref="ADR-BE-002" href="../adr/ADR-BE-002-api-v4.html#ADR-BE-002">ADR-BE-002</a></li></ul>
+</section>
+<section id="TASK-BE-003" class="entity" data-type="task" data-status="draft">
+<div class="entity-head"><h3>TASK-BE-003 · BE3 · Tầng nền và gỡ nút thắt</h3><span class="chip" data-state="planned">Chưa làm</span></div>
+<p>Claude làm trực tiếp vì cần nhất quán. Chưa đổi hành vi.</p>
+<p><strong>Việc làm</strong></p>
+<ul>
+  <li>Tạo <code>foundation/{types,ipc,db,events,testkit}</code>; chuyển ID và giá trị chung khỏi v3.</li>
+  <li>Tạo crate <code>api</code> cho mọi miền theo bản đồ ở trên.</li>
+  <li>Đổi <code>HostState</code> thành các nhóm phụ thuộc theo miền, từng field một, theo bảng chủ sở hữu.</li>
+  <li>Rút sổ lần chạy ra khỏi scheduler; cắt cạnh scheduler ↔ orchestration.</li>
+  <li>Định nghĩa <code>ToolContext</code> hẹp; cắt cạnh session ↔ tools ↔ loop.</li>
+  <li>Chia <code>drive_turn</code> và <code>run_worker_inner</code> thành các bước có tên. Viết test ghi lại hành vi hiện tại trước khi chia.</li>
+</ul>
+<p><strong>Xong khi</strong></p>
+<ul>
+  <li>Không còn vòng giữa các module sẽ nằm ở hai miền khác nhau.</li>
+  <li>Không crate ngoài <code>edge</code> nhắc <code>protocol::v3</code>.</li>
+  <li>Test tích hợp cho kết quả như mốc BE0.</li>
+</ul>
+<ul class="relations"><li><strong>Quan hệ</strong></li><li>Phụ thuộc <a data-ref="TASK-BE-000" href="backend-restructure.html#TASK-BE-000">BE0</a>. Theo <a data-ref="ADR-BE-001" href="../adr/ADR-BE-001-modular-backend.html#ADR-BE-001">ADR-BE-001</a></li></ul>
+</section>
+<section id="TASK-BE-004" class="entity" data-type="task" data-status="draft">
+<div class="entity-head"><h3>TASK-BE-004 · BE4 · Miền mẫu: memory</h3><span class="chip" data-state="planned">Chưa làm</span></div>
+<p>Chọn <code>memory</code> vì nhỏ (4.272 dòng) nhưng có đủ mọi mặt: bảng dữ liệu, RPC, sự kiện, tool cho agent, việc chạy nền và lời gọi model.</p>
+<p><strong>Việc làm</strong></p>
+<ul>
+  <li>Tách thành <code>domains/memory/{api,core}</code> cùng test riêng.</li>
+  <li>Viết lệnh tạo khung miền mới: <code>bun run new:domain &lt;tên&gt;</code>.</li>
+  <li>Viết trang hướng dẫn và brief mẫu cho worker từ chính lần tách này.</li>
+  <li>Đo lại thời gian sửa → build → test của miền.</li>
+</ul>
+<p><strong>Xong khi</strong></p>
+<ul>
+  <li>Sửa trong <code>memory/core</code> không biên dịch lại miền nào khác.</li>
+  <li>Test của miền chạy không cần dựng cả host.</li>
+  <li>Một worker tách thử miền thứ hai theo brief, và Claude chỉ cần sửa nhỏ khi review.</li>
+</ul>
+<ul class="relations"><li><strong>Quan hệ</strong></li><li>Phụ thuộc <a data-ref="TASK-BE-003" href="backend-restructure.html#TASK-BE-003">BE3</a>. Theo <a data-ref="ADR-BE-001" href="../adr/ADR-BE-001-modular-backend.html#ADR-BE-001">ADR-BE-001</a></li></ul>
+</section>
+<section id="TASK-BE-005" class="entity" data-type="task" data-status="draft">
+<div class="entity-head"><h3>TASK-BE-005 · BE5 · Tách các miền còn lại</h3><span class="chip" data-state="planned">Chưa làm</span></div>
+<p>Worker làm theo brief, mỗi miền một nhánh; Claude review và merge. Phân đợt ở phần dưới.</p>
+<p><strong>Việc làm</strong></p>
+<ul>
+  <li>Dời mã, thay cài đặt tạm trên <code>HostState</code> bằng <code>core</code> thật.</li>
+  <li>Chia file lớn khi chạm tới, theo trách nhiệm chứ không cắt theo số dòng.</li>
+  <li>Đưa test tích hợp về crate của miền và gộp thành một binary mỗi crate.</li>
+</ul>
+<p><strong>Xong khi</strong></p>
+<ul>
+  <li><code>runtime-host</code> cũ chỉ còn phần lắp ráp; <code>HostState</code> không còn.</li>
+  <li><code>arch-baseline.json</code> rỗng.</li>
+  <li>Bốn service đã là crate riêng, vẫn chạy trong tiến trình lõi.</li>
+</ul>
+<ul class="relations"><li><strong>Quan hệ</strong></li><li>Phụ thuộc <a data-ref="TASK-BE-004" href="backend-restructure.html#TASK-BE-004">BE4</a>, <a data-ref="TASK-BE-002" href="backend-restructure.html#TASK-BE-002">BE2</a>. Theo <a data-ref="ADR-BE-001" href="../adr/ADR-BE-001-modular-backend.html#ADR-BE-001">ADR-BE-001</a></li></ul>
+</section>
+<section id="TASK-BE-006" class="entity" data-type="task" data-status="draft">
+<div class="entity-head"><h3>TASK-BE-006 · BE6 · Lưu trữ mới</h3><span class="chip" data-state="planned">Chưa làm</span></div>
+<p>Đổi schema sau khi mỗi bảng đã có đúng một chủ.</p>
+<p><strong>Việc làm</strong></p>
+<ul>
+  <li>Tạo các tệp dữ liệu như bảng ở trên, trong <code>data-v4/</code>.</li>
+  <li>Bỏ mã migration cũ, bảng chuyển tiếp của company và cột không còn ai đọc.</li>
+  <li>Test tắt đột ngột giữa transaction cho <code>work.db</code> và nhật ký phiên.</li>
+</ul>
+<p><strong>Xong khi</strong></p>
+<ul>
+  <li>App mở lần đầu với thư mục trống và chạy đủ luồng chính.</li>
+  <li>Mỗi bảng chỉ có một miền ghi; script kiểm câu SQL xác nhận.</li>
+  <li>Dữ liệu cũ còn nguyên trên đĩa.</li>
+</ul>
+<ul class="relations"><li><strong>Quan hệ</strong></li><li>Phụ thuộc <a data-ref="TASK-BE-005" href="backend-restructure.html#TASK-BE-005">BE5</a>. Theo <a data-ref="ADR-BE-001" href="../adr/ADR-BE-001-modular-backend.html#ADR-BE-001">ADR-BE-001</a></li></ul>
+</section>
+<section id="TASK-BE-007" class="entity" data-type="task" data-status="draft">
+<div class="entity-head"><h3>TASK-BE-007 · BE7 · Tách bốn tiến trình</h3><span class="chip" data-state="planned">Chưa làm</span></div>
+<p>Theo thứ tự <code>code</code>, <code>vm</code>, <code>desktop</code>, <code>gateway</code>; mỗi service là một lần merge.</p>
+<p><strong>Việc làm</strong></p>
+<ul>
+  <li>Khung giám sát chung: khởi động, bắt tay, ping, khởi động lại có giãn cách, tắt gọn.</li>
+  <li>Đưa binary vào bộ cài; bộ cài phải tắt service <code>vm</code> trước khi nâng cấp.</li>
+  <li>Trạng thái service hiện trên topic <code>system</code> của API v4.</li>
+  <li>Test lỗi: giết từng service lúc rỗi và lúc đang có việc.</li>
+</ul>
+<p><strong>Xong khi</strong></p>
+<ul>
+  <li>Giết bất kỳ service nào thì lõi và giao diện vẫn trả lời.</li>
+  <li>Máy ảo sống qua một lần khởi động lại lõi và được nối lại.</li>
+  <li>Độ trễ thêm ở token đầu tiên do qua gateway: p95 không quá 5 ms (ngưỡng đề xuất, chốt sau khi đo).</li>
+  <li>Tiến trình lõi không còn đọc khóa provider.</li>
+</ul>
+<ul class="relations"><li><strong>Quan hệ</strong></li><li>Phụ thuộc <a data-ref="TASK-BE-006" href="backend-restructure.html#TASK-BE-006">BE6</a>. Theo <a data-ref="ADR-BE-001" href="../adr/ADR-BE-001-modular-backend.html#ADR-BE-001">ADR-BE-001</a>, <a data-ref="ADR-G5-001" href="../adr/ADR-G5-001-host-process-substrate.html#ADR-G5-001">ADR-G5-001</a>, <a data-ref="ADR-G0-004" href="../adr/ADR-G0-004-packaging.html#ADR-G0-004">ADR-G0-004</a></li></ul>
+</section>
+<section id="TASK-BE-008" class="entity" data-type="task" data-status="draft">
+<div class="entity-head"><h3>TASK-BE-008 · BE8 · Bỏ v3 và mã cũ</h3><span class="chip" data-state="planned">Chưa làm</span></div>
+<p>Chỉ làm khi chủ dự án xác nhận giao diện mới thay được giao diện cũ.</p>
+<p><strong>Việc làm</strong></p>
+<ul>
+  <li>Xóa <code>rpc-v3</code>, kiểu v3, đường chạy probe G2 và cầu Tauri cũ.</li>
+  <li>Chuyển test v3 còn giá trị sang v4; test chỉ kiểm hình dạng v3 thì bỏ.</li>
+  <li>Đề nghị chuyển <a data-ref="ADR-G3-001" href="../adr/ADR-G3-001-protocol-v3-acp.html#ADR-G3-001">ADR-G3-001</a> sang <code>superseded</code>.</li>
+</ul>
+<p><strong>Xong khi</strong></p>
+<ul>
+  <li>Tìm <code>protocol::v3</code> trong repo không còn kết quả.</li>
+  <li>Mỗi test v3 bị bỏ có ghi test v4 thay thế hoặc lý do.</li>
+</ul>
+<ul class="relations"><li><strong>Quan hệ</strong></li><li>Phụ thuộc <a data-ref="TASK-BE-007" href="backend-restructure.html#TASK-BE-007">BE7</a>. Theo <a data-ref="ADR-BE-002" href="../adr/ADR-BE-002-api-v4.html#ADR-BE-002">ADR-BE-002</a></li></ul>
+</section>
+<section id="TASK-BE-009" class="entity" data-type="task" data-status="draft">
+<div class="entity-head"><h3>TASK-BE-009 · BE9 · Nghiệm thu khả năng mở rộng</h3><span class="chip" data-state="planned">Chưa làm</span></div>
+<p>Chứng minh đích đến bằng phép thử, không bằng cảm nhận.</p>
+<p><strong>Việc làm</strong></p>
+<ul>
+  <li>Chạy đủ bảng tiêu chí ở phần <a href="#nghiem-thu">nghiệm thu</a>.</li>
+  <li>Cập nhật tài liệu kiến trúc, mô hình <code>docs/model</code> và charter module.</li>
+</ul>
+<p><strong>Xong khi</strong></p>
+<ul>
+  <li>Mọi tiêu chí đạt, hoặc chủ dự án chấp nhận ngoại lệ bằng văn bản.</li>
+</ul>
+<ul class="relations"><li><strong>Quan hệ</strong></li><li>Phụ thuộc <a data-ref="TASK-BE-008" href="backend-restructure.html#TASK-BE-008">BE8</a>. Theo <a data-ref="ADR-BE-001" href="../adr/ADR-BE-001-modular-backend.html#ADR-BE-001">ADR-BE-001</a>, <a data-ref="ADR-BE-002" href="../adr/ADR-BE-002-api-v4.html#ADR-BE-002">ADR-BE-002</a></li></ul>
+</section>
+</section>
+<section id="worker">
+<h2>Phân việc cho worker ở BE5</h2>
+<div class="table-wrap" role="region" tabindex="0" aria-labelledby="bang-11">
+  <table>
+    <caption id="bang-11">Các đợt</caption>
+    <thead><tr><th scope="col">Đợt</th><th scope="col">Miền</th><th scope="col">Người làm</th><th scope="col">Lý do thứ tự</th></tr></thead>
+    <tbody>
+      <tr><th scope="row">1</th><td><code>services/code</code>, <code>domains/scm</code>, <code>domains/extension</code></td><td>Worker</td><td>Ít bị phụ thuộc, sai thì dễ quay lại</td></tr>
+      <tr><th scope="row">2</th><td><code>domains/policy</code>, <code>domains/workspace</code>, <code>services/desktop</code>, <code>services/gateway</code></td><td>Worker</td><td>Nhiều nơi dùng nhưng <code>api</code> đã có từ BE3</td></tr>
+      <tr><th scope="row">3</th><td><code>domains/run</code></td><td>Claude</td><td>Sổ lần chạy và transaction chung; ba miền sau dựa vào đây</td></tr>
+      <tr><th scope="row">4</th><td><code>domains/schedule</code>, <code>domains/orchestration</code>, <code>domains/company</code></td><td>Worker</td><td>Cần <code>run</code> xong</td></tr>
+      <tr><th scope="row">5</th><td><code>domains/assistant</code>, <code>services/vm</code></td><td>Worker</td><td>Khối lớn, cần <code>policy</code> và <code>desktop</code></td></tr>
+      <tr><th scope="row">Xen kẽ</th><td><code>domains/session</code>, <code>domains/agent</code></td><td>Claude</td><td>Vòng lặp agent là phần rủi ro nhất</td></tr>
+    </tbody>
+  </table>
+</div>
+<p>Ổ D còn khoảng 40 GB, trong khi <code>target</code> của một worktree từng lên tới khoảng 31 GB. Vì vậy mặc định chỉ chạy một worker cùng lúc với Claude; dọn được worktree cũ thì tăng lên hai.</p>
+<h3 id="brief">Mẫu brief</h3>
+<figure class="code">
+<figcaption>Nội dung bắt buộc của mỗi brief</figcaption>
+<pre><code>Miền:            domains/&lt;tên&gt;
+Đọc trước:       &lt;tên&gt;/api/src/lib.rs, hướng dẫn tách miền, diff của miền mẫu
+Tệp được sửa:    danh sách đầy đủ; ngoài danh sách thì dừng và hỏi
+Không được làm:  đổi hành vi, đổi api của miền khác, sửa test cho xanh, commit
+Phải giữ:        method v3/v4, sự kiện, log, thứ tự khóa liên quan
+Kiểm:            check:affected, test:affected, test của miền
+Trả về:          tệp đã dời, cạnh phụ thuộc đã cắt, lỗi có sẵn phát hiện được, việc chưa xong</code></pre>
+</figure>
+</section>
+<section id="kiem-thu">
+<h2>Kiểm thử và CI</h2>
+<div class="table-wrap" role="region" tabindex="0" aria-labelledby="bang-12">
+  <table>
+    <caption id="bang-12">Lớp kiểm thử</caption>
+    <thead><tr><th scope="col">Lớp</th><th scope="col">Kiểm gì</th><th scope="col">Chạy khi nào</th></tr></thead>
+    <tbody>
+      <tr><th scope="row">Luật kiến trúc</th><td>Hướng phụ thuộc, vòng module</td><td>Mọi commit</td></tr>
+      <tr><th scope="row">Test miền</th><td>Logic của <code>core</code> với phụ thuộc giả từ <code>testkit</code></td><td>Miền bị ảnh hưởng, mọi commit</td></tr>
+      <tr><th scope="row">Test hợp đồng</th><td>Cùng kịch bản trên bản giả lập và host thật</td><td>Khi chạm <code>edge</code> hoặc <code>api</code></td></tr>
+      <tr><th scope="row">Test tích hợp host</th><td>Luồng xuyên nhiều miền</td><td>Trước khi merge</td></tr>
+      <tr><th scope="row">Test lỗi</th><td>Giết service, mất kết nối, tắt giữa transaction</td><td>BE6, BE7 và trước phát hành</td></tr>
+      <tr><th scope="row">Máy ảo, model thật</th><td>Bộ <code>vm_*</code>, <code>live_*</code>, <code>bench_*</code></td><td>Trên máy dev; CI của GitHub không chạy được các bộ cần Windows Hypervisor Platform</td></tr>
+    </tbody>
+  </table>
+</div>
+<p>Khi dời mã, test phải đi cùng và giữ nguyên phần kiểm tra. Nếu buộc phải đổi kỳ vọng của test, commit phải nêu lý do. Test không được mở cửa sổ hay trình duyệt trên máy người dùng.</p>
+</section>
+<section id="rui-ro">
+<h2>Rủi ro</h2>
+<div class="table-wrap" role="region" tabindex="0" aria-labelledby="bang-13">
+  <table>
+    <caption id="bang-13">Rủi ro và cách giảm</caption>
+    <thead><tr><th scope="col">Rủi ro</th><th scope="col">Cách giảm</th><th scope="col">Dấu hiệu phải dừng</th></tr></thead>
+    <tbody>
+      <tr><th scope="row">Dời mã làm đổi hành vi ngầm (thứ tự khóa, thời điểm tắt)</th><td>Dời riêng, sửa riêng; test ghi hành vi trước khi chia hàm dài</td><td>Test tích hợp lệch mốc mà không giải thích được</td></tr>
+      <tr><th scope="row">Đóng băng kéo dài</th><td>Mỗi giai đoạn merge độc lập; có thể dừng sau BE5 mà vẫn được lợi</td><td>Chủ dự án cần tính năng gấp: mở băng cho các miền đã tách xong</td></tr>
+      <tr><th scope="row">Hợp đồng v4 đổi nhiều khi làm giao diện</th><td>Giao diện dùng thử trên bản giả lập trước khi khóa từng nhóm</td><td>Một nhóm đã khóa phải đổi phá vỡ quá hai lần: xem lại thiết kế nhóm</td></tr>
+      <tr><th scope="row">Quá nhiều crate nhỏ làm chậm và rối</th><td>Chỉ tách khi khác chủ, khác phụ thuộc nặng hoặc quá 20 nghìn dòng</td><td>Build toàn bộ chậm hơn mốc BE0</td></tr>
+      <tr><th scope="row">Service <code>vm</code> sống lâu hơn app</th><td>Tự tắt khi rỗi; bộ cài dừng service trước khi nâng cấp</td><td>Còn tiến trình hoặc khóa tệp sau khi gỡ cài</td></tr>
+      <tr><th scope="row">Hết ổ đĩa vì nhiều <code>target</code></th><td>Giới hạn worktree, dọn sau mỗi đợt</td><td>Ổ D dưới 20 GB: dừng nhận worker mới</td></tr>
+      <tr><th scope="row">Guest không biên dịch được</th><td>CI kiểm bản musl; miền dùng trong guest không được phụ thuộc Win32</td><td>Lỗi biên dịch ở <code>guest-runtime</code></td></tr>
+    </tbody>
+  </table>
+</div>
+</section>
+<section id="nghiem-thu">
+<h2>Nghiệm thu cuối</h2>
+<div class="table-wrap" role="region" tabindex="0" aria-labelledby="bang-14">
+  <table>
+    <caption id="bang-14">Tiêu chí ở BE9</caption>
+    <thead><tr><th scope="col">Mục tiêu</th><th scope="col">Phép thử</th><th scope="col">Đạt khi</th></tr></thead>
+    <tbody>
+      <tr><th scope="row">Chỉ cần thêm</th><td>Thêm một miền thử có 1 bảng, 3 method, 1 sự kiện, 1 tool</td><td>Chỉ sửa <code>apps/host</code>, danh sách workspace và hợp đồng v4; không sửa crate miền nào khác</td></tr>
+      <tr><th scope="row">Build và test nhanh</th><td>Sửa một dòng trong <code>core</code> rồi chạy test của miền đó</td><td>Từ lúc lưu tệp tới lúc test bắt đầu chạy: không quá 10 giây (hiện khoảng 22 giây ở <code>runtime-host</code>). Ngưỡng đề xuất, chốt lại sau BE0</td></tr>
+      <tr><th scope="row">Không lan</th><td>Sửa logic trong từng <code>core</code></td><td>Không <code>core</code> nào khác bị biên dịch lại</td></tr>
+      <tr><th scope="row">Ít ngữ cảnh</th><td>Giao cùng 6 việc sửa mẫu cho cùng một model, trước và sau</td><td>Tỷ lệ đúng không giảm, trung vị token giảm ít nhất 40% (ngưỡng đề xuất)</td></tr>
+      <tr><th scope="row">Cô lập lỗi</th><td>Giết lần lượt bốn service</td><td>Lõi và giao diện vẫn trả lời, service tự lên lại</td></tr>
+      <tr><th scope="row">Rào chắn sống</th><td>Cố ý thêm phụ thuộc sai</td><td>CI đỏ, chỉ đúng cạnh sai</td></tr>
+      <tr><th scope="row">Giữ năng lực</th><td>Chạy lại bộ benchmark agent đang dùng</td><td>Không kém mốc BE0 ngoài sai số</td></tr>
+    </tbody>
+  </table>
+</div>
+</section>
+<section id="cho-quyet">
+<h2>Việc cần chủ dự án quyết</h2>
+<p>Không mục nào chặn BE1. Nếu chưa có câu trả lời, kế hoạch đi theo cột mặc định.</p>
+<div class="table-wrap" role="region" tabindex="0" aria-labelledby="bang-15">
+  <table>
+    <caption id="bang-15">Câu hỏi mở</caption>
+    <thead><tr><th scope="col">Câu hỏi</th><th scope="col">Mặc định đề xuất</th><th scope="col">Cần trước</th></tr></thead>
+    <tbody>
+      <tr><th scope="row">Giữ lõi company nào? Cờ <code>company.orchestration_core</code> đang mặc định tắt, nên hai lõi cùng tồn tại</th><td>Giữ lõi mới dựa trên orchestration, xóa lõi cũ sau khi test company đạt trên lõi mới</td><td>BE5 đợt 4</td></tr>
+      <tr><th scope="row">Giao diện mới đặt ở đâu và có tiếp tục dùng Tauri không?</th><td><code>apps/desktop-next</code>, vẫn Tauri; SDK không phụ thuộc khung giao diện nên đổi ý vẫn được</td><td>BE2</td></tr>
+      <tr><th scope="row">Có dọn các worktree đã merge trong <code>wa-wt</code> không?</th><td>Liệt kê rồi xin xác nhận trước khi xóa</td><td>BE5</td></tr>
+      <tr><th scope="row">Giữ cài đặt, khóa provider và đĩa máy ảo khi bỏ dữ liệu cũ?</th><td>Giữ cả ba</td><td>BE6</td></tr>
+    </tbody>
+  </table>
+</div>
+</section>
+</div>
+        <!-- winddoc:sync pager -->
+        <nav class="pager" aria-label="Trang trước và sau">
+          <a class="prev" href="fast-worker.html"><span>← Trước</span>Kế hoạch worker nhanh 131k token</a>
+          <a class="next" href="api-v4.html"><span>Tiếp →</span>Hợp đồng API v4 cho giao diện mới</a>
+        </nav>
+        <footer class="doc-foot"><code>DOC-BE-001</code> · rev 1 · Nguồn: <code>docs/roadmap/backend-restructure.html</code> · Khung trang sinh bởi <code>winddoc sync</code></footer>
+        <!-- /winddoc:sync pager -->
+      </article>
+    </main>
+    <!-- winddoc:sync toc -->
+    <aside class="toc" aria-labelledby="toc-title">
+      <h2 id="toc-title">Trên trang này</h2>
+      <ul>
+        <li><a href="#tom-tat">Tóm tắt</a></li>
+        <li><a href="#quyet-dinh">Yêu cầu của chủ dự án</a></li>
+        <li><a href="#hien-trang">Hiện trạng đã đo</a>
+          <ul>
+            <li><a href="#moc-build">Mốc build</a></li>
+            <li><a href="#diem-tua">Phần đã tốt, giữ lại</a></li>
+          </ul>
+        </li>
+        <li><a href="#kien-truc">Kiến trúc đích</a>
+          <ul>
+            <li><a href="#luat">Luật phụ thuộc</a></li>
+            <li><a href="#mot-mien">Bên trong một miền</a></li>
+            <li><a href="#them-moi">Vì sao chịu được 5 triệu dòng</a></li>
+          </ul>
+        </li>
+        <li><a href="#ban-do">Bản đồ chuyển mã</a>
+          <ul>
+            <li><a href="#hoststate">Chia HostState</a></li>
+            <li><a href="#nut-that">Bốn nút thắt phải gỡ trước</a></li>
+          </ul>
+        </li>
+        <li><a href="#tien-trinh">Bốn tiến trình riêng</a>
+          <ul>
+            <li><a href="#ipc">Giao tiếp</a></li>
+            <li><a href="#thu-tu-service">Thứ tự tách</a></li>
+          </ul>
+        </li>
+        <li><a href="#du-lieu">Lưu trữ mới</a></li>
+        <li><a href="#giai-doan">Các giai đoạn</a>
+          <ul>
+            <li><a href="#TASK-BE-000">TASK-BE-000 · BE0 · Mốc đo và rào chắn</a></li>
+            <li><a href="#TASK-BE-001">TASK-BE-001 · BE1 · Hợp đồng API v4, SDK và bản giả lập</a></li>
+            <li><a href="#TASK-BE-002">TASK-BE-002 · BE2 · API v4 trên backend hiện tại</a></li>
+            <li><a href="#TASK-BE-003">TASK-BE-003 · BE3 · Tầng nền và gỡ nút thắt</a></li>
+            <li><a href="#TASK-BE-004">TASK-BE-004 · BE4 · Miền mẫu: memory</a></li>
+            <li><a href="#TASK-BE-005">TASK-BE-005 · BE5 · Tách các miền còn lại</a></li>
+            <li><a href="#TASK-BE-006">TASK-BE-006 · BE6 · Lưu trữ mới</a></li>
+            <li><a href="#TASK-BE-007">TASK-BE-007 · BE7 · Tách bốn tiến trình</a></li>
+            <li><a href="#TASK-BE-008">TASK-BE-008 · BE8 · Bỏ v3 và mã cũ</a></li>
+            <li><a href="#TASK-BE-009">TASK-BE-009 · BE9 · Nghiệm thu khả năng mở rộng</a></li>
+          </ul>
+        </li>
+        <li><a href="#worker">Phân việc cho worker ở BE5</a>
+          <ul>
+            <li><a href="#brief">Mẫu brief</a></li>
+          </ul>
+        </li>
+        <li><a href="#kiem-thu">Kiểm thử và CI</a></li>
+        <li><a href="#rui-ro">Rủi ro</a></li>
+        <li><a href="#nghiem-thu">Nghiệm thu cuối</a></li>
+        <li><a href="#cho-quyet">Việc cần chủ dự án quyết</a></li>
+      </ul>
+    </aside>
+    <!-- /winddoc:sync toc -->
+  </div>
+</body>
+</html>
