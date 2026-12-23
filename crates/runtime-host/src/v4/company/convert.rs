@@ -2,48 +2,13 @@
 
 use std::collections::BTreeMap;
 
-use sha2::{Digest, Sha256};
-
 use windagent_api_v4::ns::company as q;
 use windagent_api_v4::ns::vm::VmSettings;
 use windagent_api_v4::value::{EmployeeId, SafeU64};
 use windagent_protocol::v3 as p;
 
-use super::super::convert::{self, num, v3_num};
+use super::super::convert::{self, num, revision, v3_num};
 use super::super::vm::convert as vm_convert;
-
-/// Băm 53 bit của JSON chuẩn hóa (khóa sắp xếp đệ quy) làm revision bản ghi.
-pub fn revision<T: serde::Serialize>(value: &T) -> SafeU64 {
-    let value = serde_json::to_value(value).unwrap_or(serde_json::Value::Null);
-    let canonical = canonical_json(value);
-    let bytes = serde_json::to_vec(&canonical).unwrap_or_default();
-    let digest = Sha256::digest(&bytes);
-    let mut head = [0u8; 8];
-    head.copy_from_slice(&digest[..8]);
-    let raw = u64::from_be_bytes(head) & ((1u64 << 53) - 1);
-    SafeU64::new(raw)
-}
-
-fn canonical_json(value: serde_json::Value) -> serde_json::Value {
-    match value {
-        serde_json::Value::Object(map) => {
-            let mut entries: Vec<(String, serde_json::Value)> = map
-                .into_iter()
-                .map(|(key, value)| (key, canonical_json(value)))
-                .collect();
-            entries.sort_by(|a, b| a.0.cmp(&b.0));
-            let mut sorted = serde_json::Map::new();
-            for (key, value) in entries {
-                sorted.insert(key, value);
-            }
-            serde_json::Value::Object(sorted)
-        }
-        serde_json::Value::Array(items) => {
-            serde_json::Value::Array(items.into_iter().map(canonical_json).collect())
-        }
-        other => other,
-    }
-}
 
 pub fn department(value: p::Department) -> q::Department {
     let revision = revision(&value);
@@ -612,16 +577,5 @@ mod tests {
             path: "dep-1".to_owned(),
             enabled: true,
         }
-    }
-
-    #[test]
-    fn revision_is_stable_and_depends_on_content() {
-        let first = revision(&department("Kỹ thuật"));
-        assert_eq!(first, revision(&department("Kỹ thuật")));
-        assert_ne!(first, revision(&department("Kinh doanh")));
-        assert!(first.get() < (1u64 << 53));
-        let left: serde_json::Value = serde_json::json!({ "b": [1, { "d": 2, "c": 3 }], "a": 1 });
-        let right: serde_json::Value = serde_json::json!({ "a": 1, "b": [1, { "c": 3, "d": 2 }] });
-        assert_eq!(canonical_json(left), canonical_json(right));
     }
 }

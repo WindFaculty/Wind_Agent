@@ -2,10 +2,10 @@
 
 use std::time::{SystemTime, UNIX_EPOCH};
 
+use sha2::{Digest, Sha256};
 use windagent_api_v4::ns::browser as browser_ns;
 use windagent_api_v4::ns::change;
 use windagent_api_v4::ns::code as code_ns;
-use sha2::{Digest, Sha256};
 use windagent_api_v4::ns::extension as extension_ns;
 use windagent_api_v4::ns::git as git_ns;
 use windagent_api_v4::ns::memory as memory_ns;
@@ -213,13 +213,35 @@ same_variants! {
     }
 }
 
-/// Short stable revision of a value the page shows: first 53 bits of its
-/// SHA-256 over the canonical JSON. Two equal views give the same revision.
+/// Revision of a value the page shows: 53 bits of the SHA-256 of its JSON with
+/// sorted keys. Equal views give equal revisions, also after a restart.
 pub fn revision(value: &impl serde::Serialize) -> SafeU64 {
-    let digest = Sha256::digest(serde_json::to_vec(value).unwrap_or_default());
+    let value = canonical_json(serde_json::to_value(value).unwrap_or_default());
+    let digest = Sha256::digest(serde_json::to_vec(&value).unwrap_or_default());
     let mut head = [0u8; 8];
     head.copy_from_slice(&digest[..8]);
     SafeU64::new(u64::from_be_bytes(head) & SafeU64::MAX)
+}
+
+fn canonical_json(value: serde_json::Value) -> serde_json::Value {
+    match value {
+        serde_json::Value::Object(map) => {
+            let mut entries: Vec<(String, serde_json::Value)> = map
+                .into_iter()
+                .map(|(key, value)| (key, canonical_json(value)))
+                .collect();
+            entries.sort_by(|a, b| a.0.cmp(&b.0));
+            let mut sorted = serde_json::Map::new();
+            for (key, value) in entries {
+                sorted.insert(key, value);
+            }
+            serde_json::Value::Object(sorted)
+        }
+        serde_json::Value::Array(items) => {
+            serde_json::Value::Array(items.into_iter().map(canonical_json).collect())
+        }
+        other => other,
+    }
 }
 
 pub fn protocol(value: v3::Protocol) -> windagent_api_v4::ns::model::Protocol {
@@ -396,5 +418,14 @@ mod tests {
             },
         ];
         assert_eq!(content(v3_content(sent.clone()).unwrap()), sent);
+    }
+
+    #[test]
+    fn revision_follows_content_and_not_key_order() {
+        let of = |text: &str| revision(&serde_json::from_str::<serde_json::Value>(text).unwrap());
+        let first = of(r#"{ "b": [1, { "d": 2, "c": 3 }], "a": 1 }"#);
+        assert_eq!(first, of(r#"{ "a": 1, "b": [1, { "c": 3, "d": 2 }] }"#));
+        assert_ne!(first, of(r#"{ "a": 2, "b": [1, { "c": 3, "d": 2 }] }"#));
+        assert!(first.get() <= SafeU64::MAX);
     }
 }

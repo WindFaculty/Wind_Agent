@@ -295,7 +295,13 @@ fn a_failing_provider_warns_once_and_clears_when_it_recovers() {
     chat(&mut client, &session_id, "lần một");
     let failed_call = client.event("model", "usage.recorded");
     assert_eq!(failed_call["ok"], false, "{failed_call}");
-    let added = client.event("notification", "notification.added");
+    // The failed turn leaves its own notification, before or after this one.
+    let added = loop {
+        let added = client.event("notification", "notification.added");
+        if added["target"]["type"] == "provider" {
+            break added;
+        }
+    };
     assert_eq!(added["level"], "warning", "{added}");
     assert_eq!(
         added["target"],

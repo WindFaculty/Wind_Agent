@@ -3,9 +3,7 @@
 
 use std::collections::HashSet;
 
-use serde::Serialize;
 use serde_json::json;
-use sha2::{Digest, Sha256};
 use windagent_api_v4::ns::model::{
     AuthKind, CodexLimitWindow, CredentialStatus, Health, HealthState, Model, ModelPrice,
     ModelTier, Provider, ProviderQuota, ProviderTestError, QuotaWindow, RateLimit, RateLimitSource,
@@ -83,16 +81,6 @@ impl Entry {
     }
 }
 
-/// Stable revision of a provider view: it changes whenever the stored
-/// configuration or the enabled switch changes, and is the same after a restart.
-pub(super) fn revision(value: &impl Serialize) -> SafeU64 {
-    let bytes = serde_json::to_vec(value).unwrap_or_default();
-    let digest = Sha256::digest(bytes);
-    let mut head = [0u8; 8];
-    head.copy_from_slice(&digest[..8]);
-    SafeU64::new(u64::from_be_bytes(head) & SafeU64::MAX)
-}
-
 /// Fields that make up a provider's revision (not its transient health).
 fn provider_revision(base: &ProviderBase, enabled: bool, credential_saved: bool) -> SafeU64 {
     let protocols: Vec<_> = base
@@ -100,7 +88,7 @@ fn provider_revision(base: &ProviderBase, enabled: bool, credential_saved: bool)
         .iter()
         .map(|p| serde_json::to_value(p).unwrap_or_default())
         .collect();
-    revision(&json!({
+    convert::revision(&json!({
         "id": base.id,
         "name": base.name,
         "protocol": serde_json::to_value(base.protocol).unwrap_or_default(),
