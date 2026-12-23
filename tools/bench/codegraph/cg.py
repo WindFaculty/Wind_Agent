@@ -2,7 +2,7 @@
 
   python -I cg.py run    --binary <bench_fastworker-*.exe> --repo <clean checkout> [--limit N]
                          [--groups A B] [--split dev|held_out|all] [--semantic-cache semantic.json]
-                         [--model flint|gemini-3.5-flash-lite|gemini-3.1-flash-lite] [--daily N]
+                         [--model gemini-3.5-flash-lite|gemini-3.1-flash-lite] [--daily N]
   python -I cg.py report [--split ...]
   python -I cg.py plan   # what is left to run
 
@@ -11,8 +11,9 @@ browser decision model configured (browser.driver_decision or Ollama nimble), wh
 profile does not provide, so C is not run by default. Safe to stop and start again: a run is one
 file under CG_HOME/runs and only `done` runs count. Infrastructure failures are run again.
 
-Each of the three runs of a task uses its own model (MODELS), the same for all groups, so a model
-difference never looks like a group difference. One process per model may run at the same time.
+Two free models share the three runs of every task (`model_of`). All groups of one run use the same
+model, so a model difference never looks like a group difference. One process per model may run at
+the same time.
 
 Limitation: this task set only measures code Q&A (listing symbols/paths); it does not measure editing
 code.
@@ -30,7 +31,6 @@ import subprocess
 import sys
 import tempfile
 import threading
-from contextlib import nullcontext
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
@@ -44,12 +44,10 @@ from proxy import Proxy, is_infra  # noqa: E402
 
 GROUPS = {"A": "off", "B": "tool", "C": "decide"}
 BASE_COMMIT = "8f5d33b4"
-# `run`: the run of each task the model takes. `daily`: calls per day, `day_starts`: its hour in UTC.
-MODELS = {
-    "gemini-3.5-flash-lite": {"run": 1, "credential": "gemini", "daily": 490, "day_starts": 8},
-    "gemini-3.1-flash-lite": {"run": 2, "credential": "gemini", "daily": 490, "day_starts": 8},
-    "flint": {"run": 3, "credential": "openrouter", "daily": 500, "day_starts": 0},
-}
+MODELS = ("gemini-3.5-flash-lite", "gemini-3.1-flash-lite")
+RUNS = 3
+DAILY = 500  # free requests per model
+DAY_STARTS = timedelta(hours=8)  # the quota day starts at 08:00 UTC
 RULE = """
 
 Chỉ đọc mã, không sửa tệp, không chạy build hay test. Đường dẫn dùng dấu `/`, tính từ gốc repo.
@@ -121,17 +119,24 @@ def result_path(group: str, task_id: str, run: int) -> Path:
     return home() / "runs" / group / f"{task_id}.{run}.json"
 
 
-def quota_day(model: str, at: datetime) -> str:
-    return (at - timedelta(hours=MODELS[model]["day_starts"])).date().isoformat()
+def model_of(task_id: str, run: int) -> str:
+    """Runs 1 and 2 have a model each; run 3 alternates over the tasks, so both get the same work."""
+    if run < 3:
+        return MODELS[run - 1]
+    return MODELS[[t["id"] for t in tasks("all")].index(task_id) % 2]
+
+
+def quota_day(at: datetime) -> str:
+    return (at - DAY_STARTS).date().isoformat()
 
 
 def used_today(model: str) -> int:
     """Calls this benchmark sent to the model in its quota day, failed runs included."""
     path = home() / "calls.jsonl"
     rows = [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines()] if path.exists() else []
-    today = quota_day(model, datetime.now(timezone.utc))
+    today = quota_day(datetime.now(timezone.utc))
     return sum(r["calls"] for r in rows
-               if r["model"] == model and quota_day(model, datetime.fromisoformat(r["at"])) == today)
+               if r["model"] == model and quota_day(datetime.fromisoformat(r["at"])) == today)
 
 
 def count_calls(model: str, calls: int) -> None:
@@ -145,13 +150,13 @@ def schedule(a) -> list[tuple[str, dict, int]]:
     route over the days hits all groups alike."""
     rng = random.Random(20261223)
     out = []
-    for run in range(1, len(MODELS) + 1):
+    for run in range(1, RUNS + 1):
         rows = tasks(a.split)
         rng.shuffle(rows)
         for task in rows:
             groups = list(GROUPS)
             rng.shuffle(groups)
-            if run == MODELS[a.model]["run"]:
+            if a.model == model_of(task["id"], run):
                 out += [(g, task, run) for g in groups if g in a.groups]
     return [(g, t, r) for g, t, r in out if not fw.done(result_path(g, t["id"], r))]
 
@@ -322,7 +327,6 @@ def code_graph_metrics(out: Path, group: str) -> dict:
 
 
 def one(a, key: str, binary: Path, group: str, task: dict, run: int) -> str:
-    gemini = a.model != "flint"
     with tempfile.TemporaryDirectory(prefix="wa-cg-", ignore_cleanup_errors=True) as tmp:
         tmp = Path(tmp)
         out = tmp / "out"
@@ -331,9 +335,8 @@ def one(a, key: str, binary: Path, group: str, task: dict, run: int) -> str:
                "FWB_TIMEOUT_SECS": str(a.timeout), "WINDAGENT_CODE_GRAPH": GROUPS[group]}
         if a.semantic_cache:
             env["FWB_SEMANTIC_CACHE"] = str(a.semantic_cache.resolve(strict=True))
-        with Bridge(a.model, a.pacer) if gemini else nullcontext() as bridge, \
-                (Proxy(key, fw.MODEL, bridge.url) if gemini
-                 else Proxy(key, fw.MODEL, quota=lambda: fw.quota_remaining(key))) as proxy:
+        # The host asks for its built-in model name; the bridge replaces it.
+        with Bridge(a.model, a.pacer) as bridge, Proxy(key, fw.MODEL, bridge.url) as proxy:
             env["FWB_BASE"] = proxy.url
             process = subprocess.Popen([str(binary), fwagent.TEST, "--exact", "--ignored", "--nocapture"], cwd=tmp,
                                        env=fwagent.child_env(env), stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
@@ -382,7 +385,7 @@ def cmd_run(a) -> int:
     binary = Path(a.binary).resolve(strict=True)
     a.repo = Path(a.repo).resolve(strict=True)
     pins = {"binary": fwagent.file_hash(binary), "host": fwagent.file_hash(fwagent.host_exe(binary)),
-            "models": {name: model["run"] for name, model in MODELS.items()}, "timeout": a.timeout, "repo": BASE_COMMIT,
+            "models": list(MODELS), "timeout": a.timeout, "repo": BASE_COMMIT,
             "tasks": fwagent.sha256((HERE / "tasks.json").read_bytes()),
             "semantic_cache": fwagent.file_hash(a.semantic_cache) if a.semantic_cache else None}
     config = home() / "config.json"
@@ -391,18 +394,14 @@ def cmd_run(a) -> int:
         raise SystemExit(f"{config} pins another configuration; use another CG_HOME")
     if not old:  # another model's process may be reading it
         fw.write_json(config, pins)
-    key = fw.key_for(MODELS[a.model]["credential"])
+    key = fw.key_for("gemini")
     a.pacer = Pacer()
-    daily = a.daily or MODELS[a.model]["daily"]
     todo = schedule(a)[: a.limit]
     print(f"pid={os.getpid()} model={a.model} todo={len(todo)}", flush=True)
     failures = 0
     for group, task, run in todo:
-        if (used := used_today(a.model)) + a.headroom > daily:
-            print(f"STOP: {used} of {daily} requests used today", flush=True)
-            return 3
-        if a.model == "flint" and (left := fw.quota_remaining(key)) < fw.QUOTA_FLOOR + a.headroom:
-            print(f"STOP: {left} free requests left today", flush=True)
+        if (used := used_today(a.model)) + a.headroom > a.daily:
+            print(f"STOP: {used} of {a.daily} requests used today", flush=True)
             return 3
         if (state := repo_state(a.repo)) != BASE_COMMIT:
             raise SystemExit(f"STOP: {a.repo} is {state}, expected clean {BASE_COMMIT}")
@@ -430,7 +429,7 @@ def cmd_report(a) -> int:
     data: dict[str, dict[str, list[dict]]] = {g: {} for g in a.groups}
     for group in a.groups:
         for task_id, task in rows.items():
-            for run in range(1, len(MODELS) + 1):
+            for run in range(1, RUNS + 1):
                 result = fw.read_json(result_path(group, task_id, run))
                 if result and result["status"] == "done":
                     data[group].setdefault(task_id, []).append({**result, **grade(task, result["answer"])})
@@ -460,10 +459,11 @@ def cmd_report(a) -> int:
             for t, d in zip(shared, delta):
                 if d < 0:
                     print(f"  LOST {t} {rows[t]['kind']}: {rate('A', t):.2f} -> {rate(group, t):.2f}")
-    for name, model in MODELS.items():
-        both = [t for t in rows if all(any(r["run"] == model["run"] for r in data[g].get(t, [])) for g in a.groups)]
+    for name in MODELS:
+        ran = [{(t, r["run"]) for t in data[g] for r in data[g][t] if r["model"] == name} for g in a.groups]
+        both = set.intersection(*ran)
         for group in a.groups if both else []:
-            runs = [r for t in both for r in data[group][t] if r["run"] == model["run"]]
+            runs = [r for t in data[group] for r in data[group][t] if (t, r["run"]) in both]
             print(f"  {name:22} {group} n={len(runs):2d} correct={sum(r['correct'] for r in runs) / len(runs):6.1%} "
                   f"tokens~{statistics.median(r['tokens'] or 0 for r in runs):.0f} "
                   f"calls~{statistics.median(r['calls'] or 0 for r in runs)} "
@@ -494,11 +494,11 @@ def main() -> int:
     parser.add_argument("--binary")
     parser.add_argument("--repo")
     parser.add_argument("--semantic-cache", type=Path)
-    parser.add_argument("--model", choices=list(MODELS), default="flint")
+    parser.add_argument("--model", choices=MODELS, default=MODELS[0])
     parser.add_argument("--limit", type=int)
     parser.add_argument("--timeout", type=int, default=1800)
-    parser.add_argument("--headroom", type=int, default=30)
-    parser.add_argument("--daily", type=int, help="most requests to send per quota day")
+    parser.add_argument("--headroom", type=int, default=15, help="calls to keep for a run that has started")
+    parser.add_argument("--daily", type=int, default=DAILY, help="most requests to send per quota day")
     parser.add_argument("--groups", nargs="+", choices=list(GROUPS), default=["A", "B"])
     parser.add_argument("--split", choices=("dev", "held_out", "all"), default="all")
     a = parser.parse_args()

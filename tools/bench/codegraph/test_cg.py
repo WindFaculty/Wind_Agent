@@ -172,22 +172,22 @@ class DailyShare(unittest.TestCase):
         with tempfile.TemporaryDirectory() as home, mock.patch.dict(os.environ, {"CG_HOME": home}):
             binary = Path(home) / "bench.exe"
             binary.write_bytes(b"x")
-            a = argparse.Namespace(binary=binary, repo=Path("."), semantic_cache=None, model="flint", limit=None, timeout=900,
+            a = argparse.Namespace(binary=binary, repo=Path("."), semantic_cache=None, model=cg.MODELS[0], limit=None, timeout=900,
                                    headroom=10, groups=["A", "B"], split="dev", daily=50)
             runs = []
 
             def one(a, key, binary, group, task, run):
                 runs.append(group)
-                cg.count_calls("flint", 30)
+                cg.count_calls(cg.MODELS[0], 30)
                 return "done"
 
             with mock.patch.multiple(cg, one=one, repo_state=lambda repo: cg.BASE_COMMIT), \
                     mock.patch.object(cg.fwagent, "host_exe", lambda binary: binary), \
-                    mock.patch.multiple(cg.fw, key_for=lambda name: "k", quota_remaining=lambda key: 1000):
+                    mock.patch.object(cg.fw, "key_for", lambda name: "k"):
                 self.assertEqual(cg.cmd_run(a), 3)
             self.assertEqual(len(runs), 2)
-            self.assertEqual(cg.used_today("flint"), 60)
-            self.assertEqual(cg.used_today("gemini-3.5-flash-lite"), 0)
+            self.assertEqual(cg.used_today(cg.MODELS[0]), 60)
+            self.assertEqual(cg.used_today(cg.MODELS[1]), 0)
 
 
 class Google(BaseHTTPRequestHandler):
@@ -235,10 +235,13 @@ class Gemini(unittest.TestCase):
                          ["sig-one", "sig-two"])
         self.assertAlmostEqual(waits[0], 60 * 50000 / (250_000 * 0.85), places=3)  # paced by tokens
 
-    def test_each_model_takes_one_run_of_every_task(self):
+    def test_models_share_the_runs_evenly_and_groups_stay_together(self):
         with tempfile.TemporaryDirectory() as home, mock.patch.dict(os.environ, {"CG_HOME": home}):
             plans = {m: cg.schedule(argparse.Namespace(model=m, split="all", groups=["A", "B"])) for m in cg.MODELS}
-        self.assertEqual([len(p) for p in plans.values()], [60, 60, 60])
+        self.assertEqual([len(p) for p in plans.values()], [90, 90])
+        for plan in plans.values():
+            groups = {g: {(t["id"], r) for x, t, r in plan if x == g} for g in "AB"}
+            self.assertEqual(groups["A"], groups["B"])
         self.assertEqual(len({(g, t["id"], r) for p in plans.values() for g, t, r in p}), 180)
 
 
