@@ -241,6 +241,13 @@
       "additionalProperties": false,
       "description": "Where the request comes from. At least one of the ids is set.",
       "properties": {
+        "label": {
+          "description": "Name to show, such as the title of the worker's task.",
+          "type": "string"
+        },
+        "orchestration_run_id": {
+          "type": "string"
+        },
         "run_id": {
           "type": "string"
         },
@@ -251,6 +258,9 @@
           "type": "string"
         },
         "turn_id": {
+          "type": "string"
+        },
+        "worker_id": {
           "type": "string"
         },
         "workspace_id": {
@@ -412,6 +422,32 @@
           "required": [
             "type",
             "path"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "A passage the user selected in a file; the request about it is in a `text` block.",
+          "properties": {
+            "path": {
+              "type": "string"
+            },
+            "quote": {
+              "$ref": "#/$defs/TextQuote"
+            },
+            "range": {
+              "$ref": "#/$defs/LineRange",
+              "description": "Lines of the source, when the file is shown as text."
+            },
+            "type": {
+              "const": "quote",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "path",
+            "quote"
           ],
           "type": "object"
         },
@@ -742,21 +778,6 @@
       ],
       "type": "object"
     },
-    "HostPermission": {
-      "oneOf": [
-        {
-          "enum": [
-            "ask"
-          ],
-          "type": "string"
-        },
-        {
-          "const": "auto",
-          "description": "The safety model decides and only asks when it is unsure.",
-          "type": "string"
-        }
-      ]
-    },
     "HostPhase": {
       "oneOf": [
         {
@@ -877,6 +898,10 @@
             "origin": {
               "$ref": "#/$defs/MessageOrigin"
             },
+            "spoken": {
+              "description": "Said in a voice call; `content` is the transcript.",
+              "type": "boolean"
+            },
             "type": {
               "const": "user_message",
               "type": "string"
@@ -885,13 +910,18 @@
           "required": [
             "type",
             "content",
-            "origin"
+            "origin",
+            "spoken"
           ],
           "type": "object"
         },
         {
           "additionalProperties": false,
           "properties": {
+            "spoken": {
+              "description": "Read aloud in a voice call.",
+              "type": "boolean"
+            },
             "text": {
               "description": "Markdown.",
               "type": "string"
@@ -903,7 +933,8 @@
           },
           "required": [
             "type",
-            "text"
+            "text",
+            "spoken"
           ],
           "type": "object"
         },
@@ -1333,6 +1364,40 @@
       ],
       "type": "object"
     },
+    "MachineLoad": {
+      "additionalProperties": false,
+      "properties": {
+        "cpu_ratio": {
+          "description": "Share of all cores, from 0 to 1.",
+          "format": "double",
+          "type": "number"
+        },
+        "memory_total_mib": {
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "memory_used_mib": {
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "name": {
+          "type": "string"
+        },
+        "vm_id": {
+          "description": "Omitted for the user's own computer.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "name",
+        "cpu_ratio",
+        "memory_used_mib",
+        "memory_total_mib"
+      ],
+      "type": "object"
+    },
     "MessageOrigin": {
       "oneOf": [
         {
@@ -1438,55 +1503,510 @@
       ],
       "type": "string"
     },
-    "OverviewGetParams": {
+    "Notification": {
       "additionalProperties": false,
       "properties": {
-        "workspace_id": {
-          "description": "Limits the overview to one workspace.",
+        "body": {
+          "description": "In Vietnamese.",
           "type": "string"
+        },
+        "created_ms": {
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "level": {
+          "$ref": "#/$defs/NotificationLevel"
+        },
+        "notification_id": {
+          "type": "string"
+        },
+        "read": {
+          "type": "boolean"
+        },
+        "resolved": {
+          "description": "The cause is gone, such as an approval that was answered.",
+          "type": "boolean"
+        },
+        "target": {
+          "$ref": "#/$defs/NotificationTarget"
+        },
+        "title": {
+          "description": "In Vietnamese.",
+          "type": "string"
+        },
+        "workspace_id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "notification_id",
+        "level",
+        "title",
+        "created_ms",
+        "read",
+        "resolved"
+      ],
+      "type": "object"
+    },
+    "NotificationEvent": {
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "properties": {
+            "data": {
+              "$ref": "#/$defs/Notification"
+            },
+            "type": {
+              "const": "notification.added",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "data"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Read or resolved.",
+          "properties": {
+            "data": {
+              "$ref": "#/$defs/Notification"
+            },
+            "type": {
+              "const": "notification.updated",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "data"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "NotificationLevel": {
+      "oneOf": [
+        {
+          "enum": [
+            "info",
+            "success",
+            "warning",
+            "error"
+          ],
+          "type": "string"
+        },
+        {
+          "const": "action_needed",
+          "description": "Work is stopped until the user answers.",
+          "type": "string"
+        }
+      ]
+    },
+    "NotificationListParams": {
+      "additionalProperties": false,
+      "properties": {
+        "cursor": {
+          "$ref": "#/$defs/Cursor"
+        },
+        "limit": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "only_unread": {
+          "type": "boolean"
         }
       },
       "type": "object"
     },
-    "OverviewGetResult": {
+    "NotificationListResult": {
+      "additionalProperties": false,
+      "properties": {
+        "items": {
+          "items": {
+            "$ref": "#/$defs/Notification"
+          },
+          "type": "array"
+        },
+        "next_cursor": {
+          "$ref": "#/$defs/Cursor"
+        },
+        "unread_count": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "watermark": {
+          "$ref": "#/$defs/Watermark"
+        }
+      },
+      "required": [
+        "items",
+        "unread_count",
+        "watermark"
+      ],
+      "type": "object"
+    },
+    "NotificationReadParams": {
+      "additionalProperties": false,
+      "properties": {
+        "notification_ids": {
+          "description": "Every notification when omitted.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        }
+      },
+      "type": "object"
+    },
+    "NotificationReadResult": {
+      "additionalProperties": false,
+      "properties": {
+        "unread_count": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "unread_count"
+      ],
+      "type": "object"
+    },
+    "NotificationTarget": {
+      "description": "What to open when the notification is clicked.",
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "properties": {
+            "approval_id": {
+              "type": "string"
+            },
+            "session_id": {
+              "type": "string"
+            },
+            "type": {
+              "const": "approval",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "approval_id"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "session_id": {
+              "type": "string"
+            },
+            "type": {
+              "const": "session",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "session_id"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "orchestration_run_id": {
+              "type": "string"
+            },
+            "type": {
+              "const": "worker",
+              "type": "string"
+            },
+            "worker_id": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "orchestration_run_id",
+            "worker_id"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "provider_id": {
+              "type": "string"
+            },
+            "type": {
+              "const": "provider",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "provider_id"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "type": {
+              "const": "machine",
+              "type": "string"
+            },
+            "vm_id": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "vm_id"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "path": {
+              "type": "string"
+            },
+            "type": {
+              "const": "file",
+              "type": "string"
+            },
+            "workspace_id": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "workspace_id",
+            "path"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Result of a scheduled or triggered run.",
+          "properties": {
+            "run_id": {
+              "type": "string"
+            },
+            "type": {
+              "const": "run",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "run_id"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "job_id": {
+              "type": "string"
+            },
+            "type": {
+              "const": "job",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "job_id"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "OrchestrationOverview": {
+      "additionalProperties": false,
+      "properties": {
+        "orchestration_run_id": {
+          "type": "string"
+        },
+        "progress": {
+          "description": "From 0 to 1.",
+          "format": "double",
+          "type": "number"
+        },
+        "session_id": {
+          "type": "string"
+        },
+        "title": {
+          "type": "string"
+        },
+        "workers_queued": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "workers_running": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "workers_waiting": {
+          "description": "Waiting for an answer of the user.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "workspace_id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "orchestration_run_id",
+        "session_id",
+        "workspace_id",
+        "title",
+        "workers_running",
+        "workers_waiting",
+        "workers_queued"
+      ],
+      "type": "object"
+    },
+    "Overview": {
       "additionalProperties": false,
       "properties": {
         "cost_today_usd": {
           "description": "Decimal string in US dollars, such as `\"0.42\"`.",
           "type": "string"
         },
-        "open_attention": {
+        "machines": {
+          "description": "Machines that are switched on, the user's own computer first.",
+          "items": {
+            "$ref": "#/$defs/MachineLoad"
+          },
+          "type": "array"
+        },
+        "orchestrations": {
+          "description": "Work that has been handed to workers and is not finished.",
+          "items": {
+            "$ref": "#/$defs/OrchestrationOverview"
+          },
+          "type": "array"
+        },
+        "pending_approvals": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "providers_enabled": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "providers_healthy": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "running_sessions": {
+          "description": "Sessions with a turn that is queued or running.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "tokens_today": {
+          "description": "Since midnight local time.",
           "maximum": 9007199254740991,
           "minimum": 0,
           "type": "integer"
         },
-        "pending_approvals": {
-          "items": {
-            "type": "string"
-          },
-          "type": "array"
-        },
-        "running_runs": {
-          "items": {
-            "type": "string"
-          },
-          "type": "array"
-        },
-        "running_sessions": {
-          "items": {
-            "type": "string"
-          },
-          "type": "array"
+        "unread_notifications": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
         }
       },
       "required": [
         "running_sessions",
-        "running_runs",
         "pending_approvals",
-        "open_attention",
+        "unread_notifications",
+        "orchestrations",
+        "machines",
+        "providers_enabled",
+        "providers_healthy",
+        "tokens_today",
         "cost_today_usd"
       ],
       "type": "object"
+    },
+    "OverviewEvent": {
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "properties": {
+            "data": {
+              "$ref": "#/$defs/Overview"
+            },
+            "type": {
+              "const": "overview.updated",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "data"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "OverviewGetParams": {
+      "additionalProperties": false,
+      "type": "object"
+    },
+    "OverviewGetResult": {
+      "additionalProperties": false,
+      "properties": {
+        "overview": {
+          "$ref": "#/$defs/Overview"
+        },
+        "watermark": {
+          "$ref": "#/$defs/Watermark"
+        }
+      },
+      "required": [
+        "overview",
+        "watermark"
+      ],
+      "type": "object"
+    },
+    "Permission": {
+      "description": "When the agent has to ask the user.",
+      "oneOf": [
+        {
+          "const": "ask_risky",
+          "description": "Rules decide; risky actions wait for an approval.",
+          "type": "string"
+        },
+        {
+          "const": "auto",
+          "description": "The safety model allows or blocks every action. Nothing waits for the user.",
+          "type": "string"
+        },
+        {
+          "const": "read_only",
+          "description": "Actions that change anything are refused.",
+          "type": "string"
+        }
+      ]
     },
     "PlanExecuteParams": {
       "additionalProperties": false,
@@ -1726,12 +2246,14 @@
         "execution": {
           "$ref": "#/$defs/Execution"
         },
-        "host_permission": {
-          "$ref": "#/$defs/HostPermission",
-          "description": "Only for sessions that run on the host."
-        },
         "last_turn_state": {
           "$ref": "#/$defs/TurnState"
+        },
+        "max_workers": {
+          "description": "Workers that may run at the same time.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
         },
         "mode": {
           "$ref": "#/$defs/SessionMode"
@@ -1739,9 +2261,16 @@
         "model_ref": {
           "$ref": "#/$defs/ModelRef"
         },
+        "orchestration_run_id": {
+          "description": "Set once the agent has handed out work: read it with `orchestration.run.get`.",
+          "type": "string"
+        },
         "parent_session_id": {
           "description": "Set for the session of a sub-agent.",
           "type": "string"
+        },
+        "permission": {
+          "$ref": "#/$defs/Permission"
         },
         "session_id": {
           "type": "string"
@@ -1764,8 +2293,33 @@
         "mode",
         "model_ref",
         "execution",
+        "permission",
         "created_ms",
         "updated_ms"
+      ],
+      "type": "object"
+    },
+    "SessionConfigSetParams": {
+      "additionalProperties": false,
+      "description": "Fields that are omitted stay as they are.",
+      "properties": {
+        "max_workers": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "model_ref": {
+          "$ref": "#/$defs/ModelRef"
+        },
+        "permission": {
+          "$ref": "#/$defs/Permission"
+        },
+        "session_id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "session_id"
       ],
       "type": "object"
     },
@@ -1776,8 +2330,10 @@
           "$ref": "#/$defs/Execution",
           "description": "Taken from the settings when omitted."
         },
-        "host_permission": {
-          "$ref": "#/$defs/HostPermission"
+        "max_workers": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
         },
         "mode": {
           "$ref": "#/$defs/SessionMode",
@@ -1785,6 +2341,10 @@
         },
         "model_ref": {
           "$ref": "#/$defs/ModelRef"
+        },
+        "permission": {
+          "$ref": "#/$defs/Permission",
+          "description": "Taken from the settings when omitted."
         },
         "title": {
           "type": "string"
@@ -2180,22 +2740,6 @@
       ],
       "type": "object"
     },
-    "SessionModelSetParams": {
-      "additionalProperties": false,
-      "properties": {
-        "model_ref": {
-          "$ref": "#/$defs/ModelRef"
-        },
-        "session_id": {
-          "type": "string"
-        }
-      },
-      "required": [
-        "session_id",
-        "model_ref"
-      ],
-      "type": "object"
-    },
     "SessionRenameParams": {
       "additionalProperties": false,
       "properties": {
@@ -2525,6 +3069,31 @@
         "phase",
         "host_version",
         "services"
+      ],
+      "type": "object"
+    },
+    "TextQuote": {
+      "additionalProperties": false,
+      "description": "A passage that the user selected in a file, kept so that it can be found again after edits.",
+      "properties": {
+        "exact": {
+          "description": "The selected text as shown, without markup.",
+          "type": "string"
+        },
+        "prefix": {
+          "description": "A few words before and after, to tell equal passages apart.",
+          "type": "string"
+        },
+        "selector": {
+          "description": "CSS selector of the element, for a page shown as HTML.",
+          "type": "string"
+        },
+        "suffix": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "exact"
       ],
       "type": "object"
     },
@@ -2866,18 +3435,6 @@
       "timeout_ms": 60000
     },
     {
-      "doc": " Everything the home page needs in one call.",
-      "group": "A",
-      "kind": "query",
-      "name": "overview.get",
-      "params": "OverviewGetParams",
-      "replaces": [
-        "manager/summary"
-      ],
-      "result": "OverviewGetResult",
-      "timeout_ms": 30000
-    },
-    {
       "doc": " Reads part of a large content.",
       "group": "A",
       "kind": "query",
@@ -3036,11 +3593,11 @@
       "timeout_ms": 60000
     },
     {
-      "doc": " Changes the model. Takes effect on the next model call.",
+      "doc": " Changes the model, the permission or the number of workers. Takes effect on the next step.",
       "group": "A",
       "kind": "command",
-      "name": "session.model.set",
-      "params": "SessionModelSetParams",
+      "name": "session.config.set",
+      "params": "SessionConfigSetParams",
       "replaces": [
         "session/set_model"
       ],
@@ -3143,6 +3700,38 @@
       ],
       "result": "Empty",
       "timeout_ms": 60000
+    },
+    {
+      "doc": " Snapshot for the status bar. Changes arrive on topic `overview`.",
+      "group": "A",
+      "kind": "query",
+      "name": "overview.get",
+      "params": "OverviewGetParams",
+      "replaces": [
+        "manager/summary"
+      ],
+      "result": "OverviewGetResult",
+      "timeout_ms": 30000
+    },
+    {
+      "doc": " Lists notifications, newest first.",
+      "group": "A",
+      "kind": "query",
+      "name": "notification.list",
+      "params": "NotificationListParams",
+      "replaces": [],
+      "result": "NotificationListResult",
+      "timeout_ms": 30000
+    },
+    {
+      "doc": " Marks notifications as read.",
+      "group": "A",
+      "kind": "command",
+      "name": "notification.read",
+      "params": "NotificationReadParams",
+      "replaces": [],
+      "result": "NotificationReadResult",
+      "timeout_ms": 60000
     }
   ],
   "x-topics": [
@@ -3175,6 +3764,18 @@
       "event": "ApprovalEvent",
       "keyed": false,
       "name": "approval"
+    },
+    {
+      "doc": " The overview, sent whole and at most once a second.",
+      "event": "OverviewEvent",
+      "keyed": false,
+      "name": "overview"
+    },
+    {
+      "doc": " New notifications, and changes to those already sent.",
+      "event": "NotificationEvent",
+      "keyed": false,
+      "name": "notification"
     }
   ]
 }

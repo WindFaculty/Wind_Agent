@@ -3,8 +3,8 @@
 use windagent_api_macros::dto;
 
 use crate::value::{
-    ApprovalId, Cursor, Empty, RunId, SafeU64, SessionId, ToolCallId, TurnId, Watermark,
-    WorkspaceId,
+    ApprovalId, Cursor, Empty, OrchestrationRunId, RunId, SafeU64, SessionId, ToolCallId, TurnId,
+    Watermark, WorkerId, WorkspaceId,
 };
 
 crate::methods! {
@@ -59,6 +59,10 @@ pub struct ApprovalSource {
     pub turn_id: Option<TurnId>,
     pub tool_call_id: Option<ToolCallId>,
     pub run_id: Option<RunId>,
+    pub orchestration_run_id: Option<OrchestrationRunId>,
+    pub worker_id: Option<WorkerId>,
+    /// Name to show, such as the title of the worker's task.
+    pub label: Option<String>,
 }
 
 #[dto]

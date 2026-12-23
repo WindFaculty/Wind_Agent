@@ -9,7 +9,7 @@ use windagent_api_macros::dto;
 use crate::ns::turn::{ContentBlock, Turn};
 use crate::value::{
     BlobId, CallId, ChangeId, CheckpointId, Cursor, Empty, ItemId, JobAccepted, ModelRef,
-    ProviderId, SafeU64, SessionId, ToolCallId, TurnId, Watermark, WorkspaceId,
+    OrchestrationRunId, ProviderId, SafeU64, SessionId, ToolCallId, TurnId, Watermark, WorkspaceId,
 };
 
 crate::methods! {
@@ -30,8 +30,8 @@ crate::methods! {
     command "session.rename" SessionRename(SessionRenameParams) -> Session, v3 ["session/rename"];
     /// Switches between chat, plan, spec and the other modes.
     command "session.mode.set" SessionModeSet(SessionModeSetParams) -> Session, v3 ["session/set_mode"];
-    /// Changes the model. Takes effect on the next model call.
-    command "session.model.set" SessionModelSet(SessionModelSetParams) -> Session, v3 ["session/set_model"];
+    /// Changes the model, the permission or the number of workers. Takes effect on the next step.
+    command "session.config.set" SessionConfigSet(SessionConfigSetParams) -> Session, v3 ["session/set_model"];
     /// Carries out a proposed plan or one task of a spec.
     command "plan.execute" PlanExecute(PlanExecuteParams) -> PlanExecuteResult, v3 ["plan/execute"];
     /// Reads a spec and its tasks.
@@ -63,11 +63,15 @@ pub enum Execution {
     Vm,
 }
 
+/// When the agent has to ask the user.
 #[dto]
-pub enum HostPermission {
-    /// The safety model decides and only asks when it is unsure.
+pub enum Permission {
+    /// Rules decide; risky actions wait for an approval.
+    AskRisky,
+    /// The safety model allows or blocks every action. Nothing waits for the user.
     Auto,
-    Ask,
+    /// Actions that change anything are refused.
+    ReadOnly,
 }
 
 #[dto]
@@ -78,8 +82,11 @@ pub struct Session {
     pub mode: SessionMode,
     pub model_ref: ModelRef,
     pub execution: Execution,
-    /// Only for sessions that run on the host.
-    pub host_permission: Option<HostPermission>,
+    pub permission: Permission,
+    /// Workers that may run at the same time.
+    pub max_workers: Option<u32>,
+    /// Set once the agent has handed out work: read it with `orchestration.run.get`.
+    pub orchestration_run_id: Option<OrchestrationRunId>,
     /// Turn that is queued or running now.
     pub active_turn_id: Option<TurnId>,
     pub last_turn_state: Option<crate::ns::turn::TurnState>,
@@ -103,7 +110,9 @@ pub struct SessionCreateParams {
     pub mode: Option<SessionMode>,
     /// Taken from the settings when omitted.
     pub execution: Option<Execution>,
-    pub host_permission: Option<HostPermission>,
+    /// Taken from the settings when omitted.
+    pub permission: Option<Permission>,
+    pub max_workers: Option<u32>,
 }
 
 #[dto]
@@ -175,10 +184,13 @@ pub struct SessionModeSetParams {
     pub mode: SessionMode,
 }
 
+/// Fields that are omitted stay as they are.
 #[dto]
-pub struct SessionModelSetParams {
+pub struct SessionConfigSetParams {
     pub session_id: SessionId,
-    pub model_ref: ModelRef,
+    pub model_ref: Option<ModelRef>,
+    pub permission: Option<Permission>,
+    pub max_workers: Option<u32>,
 }
 
 #[dto]
@@ -360,10 +372,14 @@ pub enum ItemBody {
     UserMessage {
         content: Vec<ContentBlock>,
         origin: MessageOrigin,
+        /// Said in a voice call; `content` is the transcript.
+        spoken: bool,
     },
     AssistantMessage {
         /// Markdown.
         text: String,
+        /// Read aloud in a voice call.
+        spoken: bool,
     },
     Reasoning {
         text: String,

@@ -22,7 +22,7 @@ export class Jobs {
       job_id: this.store.id("job"),
       method,
       title,
-      state: "queued",
+      state: "running",
       created_ms: this.store.now(),
     };
     this.store.putJob(job);

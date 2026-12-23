@@ -23,7 +23,7 @@ export const turnHandlers = {
     run.steering.push(textOf(accepted));
     host.store.addItem(
       record,
-      { type: "user_message", content: accepted, origin: "user" },
+      { type: "user_message", content: accepted, origin: "user", spoken: false },
       true,
       turn_id,
     );

@@ -3,7 +3,9 @@
 use windagent_api_macros::dto;
 
 use crate::error::ApiError;
-use crate::value::{BlobId, Empty, LineRange, ModelRef, SafeU64, SessionId, TurnId};
+use crate::value::{
+    BlobId, Empty, LineRange, ModelRef, SafeU64, SessionId, TextQuote, TurnId,
+};
 
 crate::methods! {
     group A;
@@ -48,6 +50,13 @@ pub enum ContentBlock {
     /// A file of the workspace, or some lines of it.
     File {
         path: String,
+        range: Option<LineRange>,
+    },
+    /// A passage the user selected in a file; the request about it is in a `text` block.
+    Quote {
+        path: String,
+        quote: TextQuote,
+        /// Lines of the source, when the file is shown as text.
         range: Option<LineRange>,
     },
     Image {

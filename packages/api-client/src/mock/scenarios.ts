@@ -47,14 +47,16 @@ function seedHistory(store: Store, title: string, age: number): void {
   });
   store.addItem(
     record,
-    { type: "user_message", content: [{ type: "text", text: title }], origin: "user" },
+    { type: "user_message", content: [{ type: "text", text: title }], origin: "user", spoken: false },
     true,
     turnId,
   );
+  store.tokens += 4_700;
   store.addItem(
     record,
     {
       type: "assistant_message",
+      spoken: false,
       text: `Mình đã xem xong phần **${title.toLowerCase()}**. Thay đổi nằm trong \`src/\`, test đều qua.`,
     },
     true,
@@ -129,6 +131,7 @@ export function seed(store: Store, scenario: ScenarioName): void {
     store.addItem(record, {
       type: "user_message",
       origin: "user",
+      spoken: false,
       content: [
         { type: "text", text: "Nút Lưu bị che mất, xem ảnh này giúp mình." },
         {
@@ -141,6 +144,7 @@ export function seed(store: Store, scenario: ScenarioName): void {
     });
     store.addItem(record, {
       type: "assistant_message",
+      spoken: false,
       text: "Thanh dưới cùng đang đè lên nút **Lưu**. Cần thêm `padding-bottom` cho form.",
     });
   }
@@ -267,6 +271,7 @@ function* longTask(run: TurnRun): Step {
   yield 3000;
   run.store.addItem(child, {
     type: "assistant_message",
+    spoken: false,
     text: "Thiếu test cho trường hợp token hết hạn.",
   });
   item.body = { ...task, state: "completed", started_ms: started, finished_ms: run.store.now() };

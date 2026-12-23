@@ -23,12 +23,16 @@ import { apiError, fail, invalid, MockError } from "./fail";
 import { approvalHandlers } from "./ns/approval";
 import { eventHandlers } from "./ns/event";
 import { jobHandlers, Jobs } from "./ns/job";
+import { notificationHandlers } from "./ns/notification";
+import { overviewHandlers } from "./ns/overview";
 import { sessionHandlers } from "./ns/session";
 import { systemHandlers } from "./ns/system";
 import { turnHandlers } from "./ns/turn";
+import { OverviewFeed } from "./overview";
 import { SCRIPTS, seed, type ScenarioName } from "./scenarios";
 import { Store } from "./state";
 import { TurnEngine } from "./turns";
+import { checkParams } from "./validate";
 
 export interface Context {
   host: MockHost;
@@ -50,6 +54,8 @@ const HANDLERS: Handlers = {
   ...sessionHandlers,
   ...turnHandlers,
   ...approvalHandlers,
+  ...overviewHandlers,
+  ...notificationHandlers,
 };
 
 export interface MockOptions {
@@ -115,6 +121,7 @@ export class MockHost {
   readonly store: Store;
   readonly turns: TurnEngine;
   readonly jobs: Jobs;
+  readonly overview: OverviewFeed;
   private readonly links = new Set<Link>();
   private readonly commands = new Map<string, Command>();
   private readonly failures = new Map<string, ApiError[]>();
@@ -131,6 +138,9 @@ export class MockHost {
     this.store = new Store(this.clock, this.bus);
     this.jobs = new Jobs(this.clock, this.store);
     seed(this.store, scenario);
+    this.overview = new OverviewFeed(this.clock, this.bus, this.store);
+    // After seeding: the sample data is the starting point, not a change.
+    this.bus.onChange = () => this.overview.touch();
     this.turns = new TurnEngine(
       this.clock,
       this.bus,
@@ -217,9 +227,8 @@ export class MockHost {
       const handler = spec && HANDLERS[method];
       if (!spec || !handler) fail("unsupported", `Host chưa hỗ trợ ${request.method}.`);
       const params = request.params ?? {};
-      if (typeof params !== "object" || Array.isArray(params)) {
-        invalid("params", "Tham số phải là một đối tượng.");
-      }
+      const problem = checkParams(method, params);
+      if (problem) invalid(problem.field, problem.message);
       const context: Context = {
         host: this,
         owner: link,

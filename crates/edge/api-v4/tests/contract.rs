@@ -168,8 +168,12 @@ fn events_are_tagged_by_type_and_data() {
         json!({"type": "item.text", "data": {"item_id": "i1", "text": "Đang"}})
     );
     assert_eq!(
-        serde_json::to_value(ItemBody::AssistantMessage { text: "x".into() }).unwrap(),
-        json!({"type": "assistant_message", "text": "x"})
+        serde_json::to_value(ItemBody::AssistantMessage {
+            text: "x".into(),
+            spoken: false
+        })
+        .unwrap(),
+        json!({"type": "assistant_message", "text": "x", "spoken": false})
     );
 }
 

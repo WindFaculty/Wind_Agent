@@ -1,0 +1,89 @@
+import { describe, expect, test } from "bun:test";
+
+import type { Notification, Overview } from "../../src/generated/types";
+import { connect } from "./harness";
+
+async function watched(scenario: "approval" | "provider_error" | "chat") {
+  const host = await connect({ scenario });
+  const session = host.newSession("Thử");
+  const overview = host.send("overview.get", {});
+  const notifications = host.send("notification.list", {});
+  host.send("event.subscribe", {
+    topics: [
+      { topic: "overview", since: overview.watermark },
+      { topic: "notification", since: notifications.watermark },
+    ],
+  });
+  const overviews = () =>
+    host.events.filter((event) => event.topic === "overview").map((event) => event.data as Overview);
+  const noticed = (type: string) =>
+    host.events.filter((event) => event.type === type).map((event) => event.data as Notification);
+  return { host, session, overview: overview.overview, notifications, overviews, noticed };
+}
+
+describe("overview and notifications", () => {
+  test("follow a turn that asks for approval", async () => {
+    const run = await watched("approval");
+    const { host, session } = run;
+    // The scenario starts with one approval of a background run.
+    expect(run.overview).toMatchObject({
+      running_sessions: [],
+      pending_approvals: 1,
+      unread_notifications: 1,
+    });
+    host.startTurn(session);
+    host.advance(10_000);
+    expect(run.overviews().at(-1)).toMatchObject({
+      running_sessions: [session],
+      pending_approvals: 2,
+      unread_notifications: 2,
+    });
+    const added = run.noticed("notification.added");
+    expect(added).toHaveLength(1);
+    expect(added[0]).toMatchObject({ level: "action_needed", resolved: false });
+    const target = added[0]?.target;
+    if (target?.type !== "approval") throw new Error("expected an approval target");
+    expect(target.session_id).toBe(session);
+
+    host.send("approval.decide", { approval_id: target.approval_id, decision: "allow" });
+    host.advance(60_000);
+    expect(run.noticed("notification.updated").at(-1)).toMatchObject({ resolved: true });
+    const last = run.overviews().at(-1) as Overview;
+    expect(last.running_sessions).toEqual([]);
+    expect(last.pending_approvals).toBe(1);
+    expect(last.tokens_today).toBeGreaterThan(run.overview.tokens_today);
+    expect(host.send("overview.get", {}).overview).toEqual(last);
+  });
+
+  test("a failed turn makes a notification and marks the provider", async () => {
+    const run = await watched("provider_error");
+    run.host.startTurn(run.session);
+    run.host.advance(10_000);
+    expect(run.noticed("notification.added")[0]).toMatchObject({
+      level: "error",
+      target: { type: "session", session_id: run.session },
+    });
+    const last = run.overviews().at(-1) as Overview;
+    expect(last.providers_healthy).toBe(last.providers_enabled - 1);
+  });
+
+  test("reading marks them once", async () => {
+    const run = await watched("approval");
+    const { host } = run;
+    expect(host.send("notification.read", { notification_ids: ["ntf_none"] }).unread_count).toBe(1);
+    expect(host.send("notification.read", {}).unread_count).toBe(0);
+    expect(host.send("notification.read", {}).unread_count).toBe(0);
+    expect(host.send("notification.list", { only_unread: true }).items).toEqual([]);
+    expect(host.send("notification.list", {}).items[0]?.read).toBe(true);
+    host.advance(5000);
+    expect(run.noticed("notification.updated")).toHaveLength(1);
+    expect(run.overviews().at(-1)?.unread_notifications).toBe(0);
+  });
+
+  test("the overview is sent at most once a second", async () => {
+    const run = await watched("chat");
+    run.host.startTurn(run.session);
+    run.host.advance(500);
+    expect(run.overviews().length).toBeLessThanOrEqual(1);
+  });
+});

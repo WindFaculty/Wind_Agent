@@ -1,8 +1,8 @@
-//! Connection, host health, blobs and the overview page.
+//! Connection, host health and blobs.
 
 use windagent_api_macros::dto;
 
-use crate::value::{ApprovalId, BlobId, Empty, RunId, SafeU64, SessionId, WorkspaceId};
+use crate::value::{BlobId, Empty, SafeU64};
 
 crate::methods! {
     group A;
@@ -14,8 +14,6 @@ crate::methods! {
     query "system.status" SystemStatus(Empty) -> SystemStatusResult, v3 ["host/status"];
     /// Finishes running commits, then stops the host.
     command "system.shutdown" SystemShutdown(Empty) -> Empty, v3 ["shutdown"];
-    /// Everything the home page needs in one call.
-    query "overview.get" OverviewGet(OverviewGetParams) -> OverviewGetResult, v3 ["manager/summary"];
     /// Reads part of a large content.
     query "blob.read" BlobRead(BlobReadParams) -> BlobReadResult, v3 ["blob/read"];
 }
@@ -101,22 +99,6 @@ pub struct Progress {
     pub total: Option<SafeU64>,
     /// What is being done, in Vietnamese.
     pub label: Option<String>,
-}
-
-#[dto]
-pub struct OverviewGetParams {
-    /// Limits the overview to one workspace.
-    pub workspace_id: Option<WorkspaceId>,
-}
-
-#[dto]
-pub struct OverviewGetResult {
-    pub running_sessions: Vec<SessionId>,
-    pub running_runs: Vec<RunId>,
-    pub pending_approvals: Vec<ApprovalId>,
-    pub open_attention: SafeU64,
-    /// Decimal string in US dollars, such as `"0.42"`.
-    pub cost_today_usd: String,
 }
 
 #[dto]

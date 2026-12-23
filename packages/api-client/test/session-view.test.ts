@@ -3,7 +3,7 @@ import { expect, test } from "bun:test";
 import { applySessionEvent, sessionView } from "../src";
 import type { Item, SessionEvent } from "../src/generated/types";
 
-const item: Item = { item_id: "i", complete: false, body: { type: "assistant_message", text: "a" } };
+const item: Item = { item_id: "i", complete: false, body: { type: "assistant_message", text: "a", spoken: false } };
 
 function start() {
   return sessionView({
@@ -12,6 +12,7 @@ function start() {
       workspace_id: "w",
       mode: "normal",
       execution: "host",
+      permission: "ask_risky",
       created_ms: 0,
       updated_ms: 0,
       model_ref: { provider_id: "p", model_id: "m" },
@@ -35,7 +36,7 @@ test("applies events without changing the input", () => {
   ];
   const after = events.reduce(applySessionEvent, view);
   expect(view).toEqual(before);
-  expect(after.items).toEqual([{ ...item, body: { type: "assistant_message", text: "ab" } }]);
+  expect(after.items).toEqual([{ ...item, body: { type: "assistant_message", text: "ab", spoken: false } }]);
   expect(after.todos).toHaveLength(1);
 });
 
