@@ -85,3 +85,16 @@ pre {
 ::highlight(note) {
   background: rgb(255 195 145 / 32%);
 }
+
+button[data-link] {
+  color: var(--accent);
+  font-weight: 500;
+}
+
+button[data-link]:hover:enabled {
+  text-decoration: underline;
+}
+
+button[data-link]:disabled {
+  opacity: 0.45;
+}

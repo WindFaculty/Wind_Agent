@@ -16,6 +16,9 @@ export const baseName = (path: string): string => path.split(/[\\/]/).at(-1) ?? 
 
 const short = new Intl.NumberFormat("vi-VN", { maximumFractionDigits: 2 });
 
+/** Takes the decimal string that the API sends, without a unit. */
+export const formatDecimal = (amount: string): string => short.format(Number(amount));
+
 /** 940, 12,5 nghìn, 3,11 triệu. */
 export const formatCount = (count: number): string =>
   count >= 1e6 ? `${short.format(count / 1e6)} triệu` : count >= 1e4 ? `${short.format(Math.round(count / 100) / 10)} nghìn` : short.format(count);

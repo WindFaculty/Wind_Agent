@@ -141,7 +141,8 @@ export class Live<A, S, N extends Topic> {
 type AnyLive = Live<never, never, Topic>;
 const registries = new WeakMap<Client, Map<object, Map<string, AnyLive>>>();
 
-function liveOf<A, S, N extends Topic>(client: Client, def: LiveDef<A, S, N>, arg: A): Live<A, S, N> {
+/** The one copy of this data that everybody shares. */
+export function liveOf<A, S, N extends Topic>(client: Client, def: LiveDef<A, S, N>, arg: A): Live<A, S, N> {
   let defs = registries.get(client);
   if (!defs) registries.set(client, (defs = new Map()));
   let copies = defs.get(def);

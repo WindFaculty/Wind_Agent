@@ -1,0 +1,23 @@
+.scroll {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  container-type: inline-size;
+}
+
+.body {
+  display: grid;
+  gap: 26px;
+  max-width: 1400px;
+  padding: 26px;
+}
+
+.body > * {
+  min-width: 0;
+}
+
+@container (max-width: 560px) {
+  .body {
+    padding: 18px 14px;
+  }
+}

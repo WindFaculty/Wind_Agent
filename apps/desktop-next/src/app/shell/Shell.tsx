@@ -2,8 +2,8 @@ import type { ReactNode } from "react";
 import { AgentPage } from "@/pages/agent";
 import { MachinesPage } from "@/pages/machines";
 import { FilesPage } from "@/pages/files";
+import { GatewayPage } from "@/pages/gateway";
 import { ManagePage } from "@/pages/manage";
-import { UpcomingPage } from "@/pages/upcoming";
 import { pickWorkspace, useWorkspaces } from "@/entities/workspace";
 import { useNavigation, type PageId } from "@/shared/navigation";
 import { Button } from "@/shared/ui/Button";
@@ -19,7 +19,7 @@ const PAGES: Record<PageId, (workspaceId: string) => ReactNode> = {
   agent: (workspaceId) => <AgentPage workspaceId={workspaceId} />,
   manage: (workspaceId) => <ManagePage workspaceId={workspaceId} />,
   machines: (workspaceId) => <MachinesPage workspaceId={workspaceId} />,
-  gateway: () => <UpcomingPage name="Gateway" />,
+  gateway: () => <GatewayPage />,
 };
 
 export function Shell() {

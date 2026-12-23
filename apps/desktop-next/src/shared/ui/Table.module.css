@@ -1,0 +1,35 @@
+.scroll {
+  overflow-x: auto;
+}
+
+.table {
+  width: 100%;
+  border-collapse: collapse;
+  font-variant-numeric: tabular-nums;
+}
+
+.table :is(th, td) {
+  padding: 11px 14px 11px 0;
+  border-bottom: 1px solid var(--line);
+  text-align: start;
+  white-space: nowrap;
+}
+
+.table thead th {
+  color: var(--muted);
+  font-size: var(--text-sm);
+  font-weight: 500;
+}
+
+.table tbody th {
+  font-weight: 600;
+}
+
+.table [data-number] {
+  text-align: end;
+}
+
+.table td[colspan] {
+  color: var(--muted);
+  white-space: normal;
+}

@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { useModelName } from "@/entities/catalog";
 import { HOST_ID, placeId, placeName, useMachineList } from "@/entities/machine";
 import { runnerName, tokensOf, workerState, type Job } from "@/entities/orchestration";
 import { useCurrentJob, useCurrentPlan } from "@/features/current-plan";
@@ -9,7 +10,6 @@ import { Reassign, WorkerControls } from "@/features/worker";
 import type { OrchestrationView, OrchestrationWorker } from "@/shared/api";
 import { useNow } from "@/shared/lib/clock";
 import { formatCount, formatSpan, formatTime, formatUsd } from "@/shared/lib/format";
-import { modelName } from "@/shared/lib/model";
 import { useMedia } from "@/shared/lib/useMedia";
 import { useNavigation } from "@/shared/navigation";
 import { Button } from "@/shared/ui/Button";
@@ -29,6 +29,7 @@ const PARTS = [
 
 function WorkerFacts({ worker, view }: { worker: OrchestrationWorker; view: OrchestrationView }) {
   const now = useNow();
+  const nameOf = useModelName();
   const go = useNavigation((navigation) => navigation.go);
   const { started_ms: from, finished_ms: to } = worker;
   return (
@@ -40,7 +41,7 @@ function WorkerFacts({ worker, view }: { worker: OrchestrationWorker; view: Orch
             from !== undefined && ["Bắt đầu", formatTime(from)],
             from !== undefined && ["Thời gian chạy", formatSpan((to ?? now) - from)],
             ["Trình chạy", runnerName(worker.runner)],
-            ["Model", modelName(worker.model_ref)],
+            ["Model", nameOf(worker.model_ref)],
             ["Lần gọi model", formatCount(worker.calls)],
             ["Token", formatCount(tokensOf(worker))],
             ["Chi phí", formatUsd(worker.cost_usd)],

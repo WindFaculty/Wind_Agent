@@ -1,5 +1,6 @@
 import { Check, Laptop, MonitorPlay } from "lucide-react";
 import type { ReactNode } from "react";
+import { useModelName } from "@/entities/catalog";
 import { placeId, placeName, useMachineList } from "@/entities/machine";
 import { allJobs, planSteps, runnerName, workerState, type Job, type PlanStep } from "@/entities/orchestration";
 import {
@@ -12,7 +13,6 @@ import {
 import { useNow } from "@/shared/lib/clock";
 import { cx } from "@/shared/lib/cx";
 import { formatPercent, formatSpan, formatTime } from "@/shared/lib/format";
-import { modelName } from "@/shared/lib/model";
 import { useAction } from "@/shared/lib/useAction";
 import { useNavigation } from "@/shared/navigation";
 import { Button } from "@/shared/ui/Button";
@@ -51,6 +51,7 @@ function JobRow({ job, now, machines, current, onSelect }: {
   current: boolean;
   onSelect(): void;
 }) {
+  const nameOf = useModelName();
   const { task, worker } = job;
   const [name, tone] = workerState(worker);
   const Place = worker?.place.type === "vm" ? MonitorPlay : Laptop;
@@ -59,7 +60,7 @@ function JobRow({ job, now, machines, current, onSelect }: {
       <span>
         <b>{worker?.title ?? task.title}</b>
         <span className={css.muted}>
-          {worker ? `${runnerName(worker.runner)}, ${modelName(worker.model_ref)}` : "Chưa giao cho worker nào"}
+          {worker ? `${runnerName(worker.runner)}, ${nameOf(worker.model_ref)}` : "Chưa giao cho worker nào"}
         </span>
       </span>
       <span>

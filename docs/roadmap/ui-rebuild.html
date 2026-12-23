@@ -376,7 +376,7 @@ shared/     thành phần giao diện, màu, định dạng, cửa ra API</code>
 <ul class="relations"><li><strong>Quan hệ</strong></li><li>Phụ thuộc <a data-ref="TASK-UI-001" href="ui-rebuild.html#TASK-UI-001">UI1</a>, nhóm C của <a data-ref="TASK-BE-002" href="backend-restructure.html#TASK-BE-002">BE2</a></li></ul>
 </section>
 <section id="TASK-UI-004" class="entity" data-type="task" data-status="draft">
-<div class="entity-head"><h3>TASK-UI-004 · UI4 · Gateway</h3><span class="chip" data-state="planned">Chưa làm</span></div>
+<div class="entity-head"><h3>TASK-UI-004 · UI4 · Gateway</h3><span class="chip" data-state="planned">Chạy trên host giả, chờ host thật</span></div>
 <p>Theo dõi và chỉnh việc gọi model.</p>
 <p><strong>Việc làm</strong></p>
 <ul>
@@ -436,6 +436,8 @@ shared/     thành phần giao diện, màu, định dạng, cửa ra API</code>
   <li>Xóa giao diện cũ theo danh sách đã duyệt.</li>
   <li>Bỏ dependency không còn dùng.</li>
   <li>Thêm <code>frame-src http://127.0.0.1:*</code> vào CSP của Tauri để khung xem tệp HTML mở được máy chủ xem trước.</li>
+  <li>Thêm <code>http://127.0.0.1:*</code> vào <code>img-src</code> nếu ảnh trong tệp Markdown và ảnh màn hình máy ảo đi qua máy chủ đó.</li>
+  <li>Đặt <code>dragDropEnabled: false</code> cho cửa sổ Tauri; để mặc định thì trên Windows không kéo được model giữa các mức ở Auto model.</li>
 </ul>
 <p><strong>Xong khi</strong></p>
 <ul>

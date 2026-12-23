@@ -72,13 +72,3 @@
 .later {
   color: var(--muted);
 }
-
-.field {
-  display: grid;
-  gap: 5px;
-}
-
-.field > dt {
-  color: var(--muted);
-  font-size: var(--text-sm);
-}

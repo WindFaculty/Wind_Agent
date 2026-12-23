@@ -1,0 +1,31 @@
+.dialog {
+  width: min(460px, calc(100vw - 32px));
+  max-height: calc(100vh - 32px);
+  padding: 22px;
+  overflow: auto;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--solid);
+  color: var(--ink);
+}
+
+.dialog::backdrop {
+  background: rgb(0 0 0 / 55%);
+}
+
+.dialog h2 {
+  margin-bottom: 14px;
+  font-size: 1.25em;
+  font-weight: 600;
+}
+
+.dialog form {
+  display: grid;
+  gap: 13px;
+}
+
+.dialog form > div:last-child {
+  display: flex;
+  gap: 8px;
+  justify-content: end;
+}

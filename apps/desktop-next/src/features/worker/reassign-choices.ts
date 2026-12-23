@@ -5,6 +5,7 @@ import type {
   OrchestrationWorker,
   OrchestrationWorkerReassignParams,
 } from "@/shared/api";
+import { AUTO, modelKey } from "@/shared/lib/model";
 
 export interface Picked {
   /** `HOST_ID` or the id of a machine. */
@@ -13,21 +14,21 @@ export interface Picked {
   model: string;
 }
 
-const AUTO: ModelRef = { provider_id: "auto", model_id: "auto" };
-const modelKey = (model: ModelRef): string => `${model.provider_id}/${model.model_id}`;
-
 export const keysOf = ({ place, runner, model_ref }: OrchestrationWorker): Picked => ({
   place: placeId(place),
   runner,
   model: modelKey(model_ref),
 });
 
-/** The host does not list runners and models yet, so offer what this plan already uses. */
-export function choicesOf(view: OrchestrationView): { runners: string[]; models: Map<string, ModelRef> } {
+/** The host does not list runners yet, so offer those this plan already uses. */
+export function choicesOf(view: OrchestrationView, enabled: readonly ModelRef[]): { runners: string[]; models: Map<string, ModelRef> } {
   const workers = view.tasks.flatMap((task) => task.workers);
   return {
     runners: [...new Set(workers.map((worker) => worker.runner))],
-    models: new Map([AUTO, ...workers.map((worker) => worker.model_ref)].map((model) => [modelKey(model), model])),
+    models: new Map([AUTO, ...workers.map((worker) => worker.model_ref), ...enabled].map(({ provider_id, model_id }) => {
+        const ref = { provider_id, model_id };
+        return [modelKey(ref), ref] as const;
+      })),
   };
 }
 
