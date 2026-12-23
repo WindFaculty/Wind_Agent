@@ -87,3 +87,16 @@ describe("overview and notifications", () => {
     expect(run.overviews().length).toBeLessThanOrEqual(1);
   });
 });
+
+describe("sample data", () => {
+  test("starts with the conversation of the design", async () => {
+    const host = await connect();
+    const list = host.send("session.list", { workspace_id: "ws_mock" });
+    const newest = list.items[0];
+    expect(newest?.title).toBe("Làm lại giao diện");
+    const { items, turns } = host.send("session.get", { session_id: newest?.session_id ?? "" });
+    expect(turns).toHaveLength(2);
+    expect(items.filter((item) => item.body.type === "tool_call")).toHaveLength(9);
+    expect(items[0]?.body).toMatchObject({ type: "user_message", spoken: true });
+  });
+});
