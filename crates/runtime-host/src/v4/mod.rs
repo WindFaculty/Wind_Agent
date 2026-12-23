@@ -18,6 +18,7 @@ mod file;
 mod history;
 mod notes;
 mod notification;
+mod orchestration;
 mod session;
 mod system;
 mod turn;
@@ -51,6 +52,7 @@ pub struct Bridge {
     approvals: approval::Approvals,
     notifications: notification::Notifications,
     notes: notes::Notes,
+    orchestration: orchestration::Orchestration,
     previews: file::Previews,
     workspaces: workspace::Workspaces,
     /// Ends the connections of this host.
@@ -114,6 +116,7 @@ impl Host {
             approvals: approval::Approvals::default(),
             notifications,
             notes,
+            orchestration: orchestration::Orchestration::default(),
             previews: file::Previews::default(),
             workspaces: workspace::Workspaces::default(),
             stop: CancellationToken::new(),
@@ -127,6 +130,7 @@ impl Host {
         session::register(&mut router);
         turn::register(&mut router);
         approval::register(&mut router);
+        orchestration::register(&mut router);
         notification::register(&mut router);
         change::register(&mut router);
         notes::register(&mut router);
@@ -184,6 +188,7 @@ async fn project(bridge: Arc<Bridge>, mut events: mpsc::UnboundedReceiver<HostEv
             Some(event) => {
                 session::project(&bridge, &event).await;
                 approval::project(&bridge, &event).await;
+                orchestration::project(&bridge, &event).await;
                 notification::project(&bridge, &event).await;
                 system::project(&bridge, &event);
                 workspace::project(&bridge, &event).await;

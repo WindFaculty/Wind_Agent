@@ -1687,6 +1687,47 @@ pub(crate) fn delete_orch_changes_through(conn: &Connection, seq: i64) -> StoreR
     Ok(())
 }
 
+/// Newest worker log sequence in the table (the outbox starts after it, so
+/// lines from a previous host process are not re-announced).
+pub(crate) fn max_worker_log_seq(conn: &Connection) -> StoreResult<i64> {
+    conn.query_row(
+        "SELECT COALESCE(MAX(seq), 0) FROM orch_worker_logs",
+        [],
+        |row| row.get(0),
+    )
+    .map_err(Into::into)
+}
+
+/// Worker log lines appended after `after_seq`, in sequence order.
+pub(crate) fn fetch_worker_log_notices_after(
+    conn: &Connection,
+    after_seq: i64,
+) -> StoreResult<Vec<(i64, super::worker_log::WorkerLogNotice)>> {
+    let mut stmt = conn.prepare(
+        "SELECT seq, worker_id, run_id, at_ms, text FROM orch_worker_logs \
+         WHERE seq > ?1 ORDER BY seq",
+    )?;
+    let rows = stmt.query_map(params![after_seq], |row| {
+        let seq: i64 = row.get(0)?;
+        let worker_id: String = row.get(1)?;
+        let run_id: String = row.get(2)?;
+        let at_ms: i64 = row.get(3)?;
+        let text: String = row.get(4)?;
+        Ok((
+            seq,
+            super::worker_log::WorkerLogNotice {
+                run_id: OrchRunId::from(run_id),
+                worker_id: OrchDispatchId::from(worker_id),
+                entry: super::worker_log::OrchLogEntry {
+                    at_ms: SafeU64::new(to_u64(at_ms)),
+                    text,
+                },
+            },
+        ))
+    })?;
+    rows.collect::<Result<Vec<_>, _>>().map_err(Into::into)
+}
+
 #[cfg(test)]
 pub(crate) fn count_orch_changes(conn: &Connection) -> StoreResult<i64> {
     conn.query_row("SELECT COUNT(*) FROM orch_changes", [], |row| row.get(0))

@@ -144,6 +144,8 @@ pub enum HostEvent {
     Schedules(SchedulesChangedNotification),
     Runs(RunsChangedNotification),
     Orchestration(OrchUpdateNotification),
+    /// One new line of a worker's log (v4 only; v3 has no such notification).
+    WorkerLog(crate::orchestration::worker_log::WorkerLogNotice),
     /// The approvals of background work changed.
     Approvals,
     /// Not from the host: tells the sender that everything before it is read.
@@ -253,6 +255,14 @@ impl Notifier {
     pub async fn notify_orch_update(&self, notification: OrchUpdateNotification) {
         self.send(ORCH_UPDATE, notification, HostEvent::Orchestration)
             .await;
+    }
+
+    /// Hands a new worker log line to API v4; a v3 client reads the durable
+    /// log through its RPCs instead.
+    pub fn notify_worker_log(&self, notice: crate::orchestration::worker_log::WorkerLogNotice) {
+        if let Output::Events(events) = &self.output {
+            let _ = events.send(HostEvent::WorkerLog(notice));
+        }
     }
 
     pub async fn notify_approvals_changed(&self, pending_count: u64) {

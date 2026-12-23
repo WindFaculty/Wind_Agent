@@ -7,9 +7,10 @@ import { mkdtemp, mkdir, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
+import { createClient } from "../../../src";
 import { devTransport } from "../../../src/transports/dev";
 import type { OpenHost } from "../suite";
-import { MODEL_IDS, PROVIDER_ID, startModelServer } from "./model";
+import { MODEL_IDS, ORCH_SETUP_PROMPT, PROVIDER_ID, startModelServer } from "./model";
 
 const START_MS = 30_000;
 const STOP_MS = 5_000;
@@ -154,7 +155,11 @@ async function makeWorkspace(root: string): Promise<string> {
   return workspace;
 }
 
-export async function writeProfile(profile: string, baseUrl: string): Promise<void> {
+export async function writeProfile(
+  profile: string,
+  baseUrl: string,
+  orchestration = false,
+): Promise<void> {
   const provider = {
     id: PROVIDER_ID,
     name: "Model giả",
@@ -187,13 +192,63 @@ export async function writeProfile(profile: string, baseUrl: string): Promise<vo
       default_execution: "host",
       host_permission_mode: "ask",
       enabled_paid_models: MODEL_IDS.map((model_id) => ({ provider_id: PROVIDER_ID, model_id })),
+      ...(orchestration && {
+        orchestration: {
+          enabled: true,
+          circuit_breaker_failures: 3,
+          max_depth: 2,
+          max_parallel_workers: 4,
+          min_free_disk_gb: 0,
+          coordinator_can_approve: true,
+          external_workers_enabled: false,
+          worker_desktop: false,
+        },
+      }),
     }),
   );
 }
 
+/**
+ * Plans a run with two workers through the fake coordinator, so the suite has
+ * something to manage. Runs in the dev host that serves the suite.
+ */
+async function seedOrchestration(url: string, token: string, workspaceId: string): Promise<void> {
+  const api = createClient(devTransport({ url, token }));
+  try {
+    await api.connect({ client: { name: "contract-seed", version: "1" } });
+    const created = await api.session.create({
+      workspace_id: workspaceId,
+      model_ref: { provider_id: PROVIDER_ID, model_id: MODEL_IDS[0] },
+      permission: "auto",
+      mode: "orchestrate",
+    });
+    const session_id = created.session.session_id;
+    await api.turn.start({
+      session_id,
+      content: [{ type: "text", text: ORCH_SETUP_PROMPT }],
+    });
+    const end = Date.now() + 15_000;
+    for (;;) {
+      const { items } = await api.orchestration.run.list({ workspace_id: workspaceId });
+      const run_id = items[0]?.run_id;
+      if (run_id) {
+        const snapshot = await api.orchestration.run.get({ run_id });
+        const workers = snapshot.tasks.flatMap((task) => task.workers);
+        if (workers.length >= 2 && workers.every((worker) => worker.state === "running")) {
+          return;
+        }
+      }
+      if (Date.now() > end) throw new Error("host không dựng được lần điều phối hai worker");
+      await Bun.sleep(50);
+    }
+  } finally {
+    api.close();
+  }
+}
+
 export const openHost =
   (binary: string): OpenHost =>
-  async () => {
+  async (need) => {
     const root = await mkdtemp(join(tmpdir(), "wa-contract-"));
     const model = startModelServer();
     let host: Host | undefined;
@@ -205,7 +260,8 @@ export const openHost =
     };
     try {
       const profile = join(root, "profile");
-      await writeProfile(profile, model.baseUrl);
+      const orchestration = need === "orchestration";
+      await writeProfile(profile, model.baseUrl, orchestration);
       const workspaceId = await register(binary, profile, await makeWorkspace(root));
       host = spawnHost(binary, profile, ["--dev-api", "0"]);
       const reader = host.stdout.getReader();
@@ -221,6 +277,9 @@ export const openHost =
       reader.releaseLock();
       // The first line of the dev port is its address and token.
       const { url, token } = JSON.parse(line) as { url: string; token: string };
+      if (orchestration) {
+        await within(seedOrchestration(url, token, workspaceId), START_MS, "dựng lần điều phối");
+      }
       return {
         transport: devTransport({ url, token }),
         workspaceId,

@@ -5,7 +5,6 @@ use std::collections::HashMap;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use serde_json::Value;
-use sha2::{Digest, Sha256};
 use windagent_api_v4::error::{ApiError, ErrorCode};
 use windagent_api_v4::ns::approval::{
     Approval, ApprovalCategory, ApprovalDecide, ApprovalDecideParams, ApprovalDecision,
@@ -250,16 +249,11 @@ pub async fn refresh(bridge: &Bridge) -> Result<()> {
 
 /// The same question keeps its id between two lists.
 fn background_id(entry: &v3::ApprovalEntry) -> String {
-    let dispatch = entry.dispatch_id.as_ref().map_or("", |id| id.as_str());
-    let key = format!(
-        "{}\n{dispatch}\n{}",
+    crate::orchestration::approvals::background_approval_id(
         entry.run_id.as_str(),
-        entry.action_key
-    );
-    let hash = Sha256::digest(key.as_bytes());
-    hash[..12]
-        .iter()
-        .fold("apr_".to_owned(), |id, byte| format!("{id}{byte:02x}"))
+        entry.dispatch_id.as_ref().map(|id| id.as_str()),
+        &entry.action_key,
+    )
 }
 
 fn background(bridge: &Bridge, id: String, entry: v3::ApprovalEntry) -> Entry {

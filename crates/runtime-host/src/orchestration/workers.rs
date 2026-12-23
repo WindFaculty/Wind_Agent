@@ -57,8 +57,7 @@ use super::store::{
 };
 use super::tokens;
 use super::worker_log::{
-    WorkerLogNotice, append_worker_log_tx, completion_lines, finish_worker_tx, notify_worker_log,
-    record_worker_activity,
+    append_worker_log_tx, completion_lines, finish_worker_tx, record_worker_activity,
 };
 use crate::actors::SessionActor;
 
@@ -391,6 +390,9 @@ pub(crate) struct WorkerExecutor {
     pause_requested: AtomicBool,
     /// Wakes a waiting runner so it notices the pause request promptly.
     pause_notify: tokio::sync::Notify,
+    /// Serialises the runner parking a paused worker (`try_pause_worker_now`)
+    /// with `resume_worker` cancelling the pause while the runner is live.
+    pause_decision: tokio::sync::Mutex<()>,
     /// Set by `reassign_worker`: stop without merging or discarding the
     /// worktree, so the replacement worker finds the files.
     keep_worktree: AtomicBool,
@@ -427,6 +429,7 @@ impl WorkerExecutor {
             terminal_tx,
             pause_requested: AtomicBool::new(false),
             pause_notify: tokio::sync::Notify::new(),
+            pause_decision: tokio::sync::Mutex::new(()),
             keep_worktree: AtomicBool::new(false),
             resume_session: StdMutex::new(None),
         }
@@ -454,6 +457,16 @@ impl WorkerExecutor {
 
     pub(crate) fn pause_requested(&self) -> bool {
         self.pause_requested.load(Ordering::SeqCst)
+    }
+
+    /// Called by `resume_worker` while this runner is still live: the pause is
+    /// withdrawn and the runner keeps going without parking.
+    pub(crate) fn cancel_pause(&self) {
+        self.pause_requested.store(false, Ordering::SeqCst);
+    }
+
+    pub(crate) fn pause_decision(&self) -> &tokio::sync::Mutex<()> {
+        &self.pause_decision
     }
 
     pub(crate) fn resume_session(&self) -> Option<SessionId> {
@@ -894,21 +907,14 @@ pub(crate) fn mark_worker_started(
     session_id: &SessionId,
     now_ms: SafeU64,
 ) -> Result<OrchDispatch, LifecycleError> {
-    let (dispatch, notice) = store.with_conn(|conn| {
+    store.with_conn(|conn| {
         let tx = conn.unchecked_transaction()?;
-        let mut notice = None;
-        match mark_worker_started_tx(&tx, dispatch_id, session_id, now_ms, &mut notice) {
-            Ok(dispatch) => {
-                tx.commit()?;
-                Ok(Ok((dispatch, notice)))
-            }
-            Err(error) => Ok(Err(error)),
+        let outcome = mark_worker_started_tx(&tx, dispatch_id, session_id, now_ms);
+        if outcome.is_ok() {
+            tx.commit()?;
         }
-    })??;
-    if let Some(notice) = notice {
-        notify_worker_log(notice);
-    }
-    Ok(dispatch)
+        Ok(outcome)
+    })?
 }
 
 fn mark_worker_started_tx(
@@ -916,7 +922,6 @@ fn mark_worker_started_tx(
     dispatch_id: &OrchDispatchId,
     session_id: &SessionId,
     now_ms: SafeU64,
-    notice: &mut Option<WorkerLogNotice>,
 ) -> Result<OrchDispatch, LifecycleError> {
     let mut dispatch = fetch_orch_dispatch(tx, dispatch_id)?
         .ok_or_else(|| LifecycleError::not_found(format!("dispatch {dispatch_id} not found")))?;
@@ -969,18 +974,13 @@ fn mark_worker_started_tx(
     }
     touch_run_tx(tx, &dispatch.run_id, now_ms)?;
     mark_worker_started_clock(tx, dispatch_id, now_ms, ACTIVITY_WORKING)?;
-    let entry = append_worker_log_tx(
+    append_worker_log_tx(
         tx,
         dispatch_id,
         &dispatch.run_id,
         "Bắt đầu làm việc",
         now_ms,
     )?;
-    *notice = Some(WorkerLogNotice {
-        run_id: dispatch.run_id.clone(),
-        worker_id: dispatch.id.clone(),
-        entry,
-    });
     dispatch.state = OrchDispatchState::Dispatched;
     dispatch.updated_ms = now_ms;
     dispatch.worker.state = OrchWorkerState::Ready;
@@ -1022,18 +1022,14 @@ pub(crate) fn complete_worker_dispatch_with_payload(
     breaker_threshold: u32,
     now_ms: SafeU64,
 ) -> Result<ReceiptOutcome<WorkerCompletion>, LifecycleError> {
-    let (result, notice) = store.with_conn(|conn| {
+    store.with_conn(|conn| {
         let tx = conn.unchecked_transaction()?;
         let Some(dispatch) = fetch_orch_dispatch(&tx, &request.dispatch_id)? else {
-            return Ok((
-                Err(LifecycleError::not_found(format!(
-                    "dispatch {} not found",
-                    request.dispatch_id
-                ))),
-                None,
-            ));
+            return Ok(Err(LifecycleError::not_found(format!(
+                "dispatch {} not found",
+                request.dispatch_id
+            ))));
         };
-        let mut notice: Option<WorkerLogNotice> = None;
         let outcome = with_receipt(
             &tx,
             &request.method,
@@ -1048,14 +1044,14 @@ pub(crate) fn complete_worker_dispatch_with_payload(
                     completion.dispatch.outcome.as_ref(),
                     completion.dispatch.summary.as_deref(),
                 );
-                notice = Some(finish_worker_tx(
+                finish_worker_tx(
                     tx,
                     &completion.dispatch.id,
                     &completion.dispatch.run_id,
                     &activity,
                     &text,
                     now_ms,
-                )?);
+                )?;
                 let message = send_message_tx(tx, worker_done, &SendOptions::default(), now_ms)?;
                 Ok(WorkerCompletion {
                     completion,
@@ -1066,15 +1062,11 @@ pub(crate) fn complete_worker_dispatch_with_payload(
         match outcome {
             Ok(receipt) => {
                 tx.commit()?;
-                Ok((Ok(receipt), notice))
+                Ok(Ok(receipt))
             }
-            Err(error) => Ok((Err(error), None)),
+            Err(error) => Ok(Err(error)),
         }
-    })?;
-    if let Some(notice) = notice {
-        notify_worker_log(notice);
-    }
-    result
+    })?
 }
 
 fn failure_count_tx(tx: &Connection, task_id: &OrchTaskId) -> Result<u64, LifecycleError> {
@@ -1164,28 +1156,21 @@ pub(crate) fn settle_worker_stopped(
     now_ms: SafeU64,
     parent_dispatch_id: Option<&OrchDispatchId>,
 ) -> Result<WorkerSettlement, LifecycleError> {
-    let (outcome, notice) = store.with_conn(|conn| {
+    let outcome = store.with_conn(|conn| {
         let tx = conn.unchecked_transaction()?;
-        let mut notice = None;
-        match settle_worker_stopped_tx(
+        let outcome = settle_worker_stopped_tx(
             &tx,
             dispatch_id,
             settlement,
             breaker_threshold,
             now_ms,
             parent_dispatch_id,
-            &mut notice,
-        ) {
-            Ok(outcome) => {
-                tx.commit()?;
-                Ok(Ok((outcome, notice)))
-            }
-            Err(error) => Ok(Err(error)),
+        );
+        if outcome.is_ok() {
+            tx.commit()?;
         }
+        Ok(outcome)
     })??;
-    if let Some(notice) = notice {
-        notify_worker_log(notice);
-    }
     if outcome.worker_done.is_some() {
         let _ = lifecycle::detect_stuck(store, &outcome.dispatch.run_id, now_ms);
     }
@@ -1199,7 +1184,6 @@ fn settle_worker_stopped_tx(
     breaker_threshold: u32,
     now_ms: SafeU64,
     parent_dispatch_id: Option<&OrchDispatchId>,
-    notice: &mut Option<WorkerLogNotice>,
 ) -> Result<WorkerSettlement, LifecycleError> {
     let mut dispatch = fetch_orch_dispatch(tx, dispatch_id)?
         .ok_or_else(|| LifecycleError::not_found(format!("dispatch {dispatch_id} not found")))?;
@@ -1343,14 +1327,7 @@ fn settle_worker_stopped_tx(
             format!("Đã dừng: {}", settlement.summary),
         )
     };
-    *notice = Some(finish_worker_tx(
-        tx,
-        &dispatch.id,
-        &dispatch.run_id,
-        &activity,
-        &text,
-        now_ms,
-    )?);
+    finish_worker_tx(tx, &dispatch.id, &dispatch.run_id, &activity, &text, now_ms)?;
     Ok(WorkerSettlement {
         dispatch,
         task: Some(task),
@@ -1372,21 +1349,14 @@ pub(crate) fn mark_worker_stop_unknown(
     reason: &str,
     now_ms: SafeU64,
 ) -> Result<(OrchDispatch, Option<OrchMessage>), LifecycleError> {
-    let (outcome, notice) = store.with_conn(|conn| {
+    store.with_conn(|conn| {
         let tx = conn.unchecked_transaction()?;
-        let mut notice = None;
-        match mark_worker_stop_unknown_tx(&tx, dispatch_id, reason, now_ms, &mut notice) {
-            Ok(outcome) => {
-                tx.commit()?;
-                Ok(Ok((outcome, notice)))
-            }
-            Err(error) => Ok(Err(error)),
+        let outcome = mark_worker_stop_unknown_tx(&tx, dispatch_id, reason, now_ms);
+        if outcome.is_ok() {
+            tx.commit()?;
         }
-    })??;
-    if let Some(notice) = notice {
-        notify_worker_log(notice);
-    }
-    Ok(outcome)
+        Ok(outcome)
+    })?
 }
 
 fn mark_worker_stop_unknown_tx(
@@ -1394,7 +1364,6 @@ fn mark_worker_stop_unknown_tx(
     dispatch_id: &OrchDispatchId,
     reason: &str,
     now_ms: SafeU64,
-    notice: &mut Option<WorkerLogNotice>,
 ) -> Result<(OrchDispatch, Option<OrchMessage>), LifecycleError> {
     let mut dispatch = fetch_orch_dispatch(tx, dispatch_id)?
         .ok_or_else(|| LifecycleError::not_found(format!("dispatch {dispatch_id} not found")))?;
@@ -1441,12 +1410,7 @@ fn mark_worker_stop_unknown_tx(
     tokens::revoke_tx(tx, dispatch_id, now_ms)?;
     let text = "Không xác nhận được việc dừng worker";
     set_worker_activity(tx, dispatch_id, text)?;
-    let entry = append_worker_log_tx(tx, dispatch_id, &dispatch.run_id, text, now_ms)?;
-    *notice = Some(WorkerLogNotice {
-        run_id: dispatch.run_id.clone(),
-        worker_id: dispatch.id.clone(),
-        entry,
-    });
+    append_worker_log_tx(tx, dispatch_id, &dispatch.run_id, text, now_ms)?;
     dispatch.worker.state = OrchWorkerState::StopUnknown;
     dispatch.worker.last_error = Some(reason.to_string());
     Ok((dispatch, Some(message)))
@@ -1465,28 +1429,21 @@ pub(crate) fn fail_worker_launch(
     now_ms: SafeU64,
     parent_dispatch_id: Option<&OrchDispatchId>,
 ) -> Result<Option<WorkerSettlement>, LifecycleError> {
-    let (outcome, notice) = store.with_conn(|conn| {
+    let outcome = store.with_conn(|conn| {
         let tx = conn.unchecked_transaction()?;
-        let mut notice = None;
-        match fail_worker_launch_tx(
+        let outcome = fail_worker_launch_tx(
             &tx,
             dispatch_id,
             reason,
             breaker_threshold,
             now_ms,
             parent_dispatch_id,
-            &mut notice,
-        ) {
-            Ok(outcome) => {
-                tx.commit()?;
-                Ok(Ok((outcome, notice)))
-            }
-            Err(error) => Ok(Err(error)),
+        );
+        if outcome.is_ok() {
+            tx.commit()?;
         }
+        Ok(outcome)
     })??;
-    if let Some(notice) = notice {
-        notify_worker_log(notice);
-    }
     if let Some(settlement) = &outcome
         && settlement.worker_done.is_some()
     {
@@ -1502,7 +1459,6 @@ fn fail_worker_launch_tx(
     breaker_threshold: u32,
     now_ms: SafeU64,
     parent_dispatch_id: Option<&OrchDispatchId>,
-    notice: &mut Option<WorkerLogNotice>,
 ) -> Result<Option<WorkerSettlement>, LifecycleError> {
     let mut dispatch = fetch_orch_dispatch(tx, dispatch_id)?
         .ok_or_else(|| LifecycleError::not_found(format!("dispatch {dispatch_id} not found")))?;
@@ -1625,14 +1581,7 @@ fn fail_worker_launch_tx(
     crate::scheduler::trigger::attention::record_terminal_dispatch_tx(tx, &dispatch, now_ms)?;
     let text = format!("Lỗi khởi động: {reason}");
     let activity = format!("Lỗi khởi động: {}", truncate_chars(reason, 120));
-    *notice = Some(finish_worker_tx(
-        tx,
-        &dispatch.id,
-        &dispatch.run_id,
-        &activity,
-        &text,
-        now_ms,
-    )?);
+    finish_worker_tx(tx, &dispatch.id, &dispatch.run_id, &activity, &text, now_ms)?;
     Ok(Some(WorkerSettlement {
         dispatch,
         task: Some(task),
@@ -3191,18 +3140,31 @@ async fn finalize_paused(
     flush_orch_updates(state).await;
 }
 
+/// Parks the worker when the durable pause is still set; returns `false` and
+/// keeps the runner going when `resume_worker` already withdrew the pause.
 #[allow(clippy::too_many_arguments)]
-async fn pause_worker_now(
+async fn try_pause_worker_now(
     state: &Arc<HostState>,
     executor: &Arc<WorkerExecutor>,
     cleanup: &mut WorkerCleanup,
     session_id: &SessionId,
     dispatch: &OrchDispatch,
-) {
+) -> bool {
+    let _decision = executor.pause_decision().lock().await;
+    let still_paused = state
+        .scheduler
+        .store()
+        .with_conn(|conn| super::store::worker_is_paused(conn, &dispatch.id))
+        .unwrap_or(false);
+    if !still_paused {
+        executor.cancel_pause();
+        return false;
+    }
     let actor = cleanup.actor.take().expect("worker actor bound");
     cleanup.session_id = None;
     cleanup.finalized = true;
     finalize_paused(state, executor, actor, session_id, dispatch).await;
+    true
 }
 
 /// Reopens the paused worker's session from its log for the resumed runner,
@@ -3844,8 +3806,9 @@ async fn run_worker_inner(
         let mut stop_unconfirmed = false;
         let mut cancelled_by_stop = false;
         let mut timed_out = false;
-        if executor.pause_requested() {
-            pause_worker_now(state, executor, cleanup, &session_id, &dispatch).await;
+        if executor.pause_requested()
+            && try_pause_worker_now(state, executor, cleanup, &session_id, &dispatch).await
+        {
             return Ok(());
         }
         // PH10 waiting rule: a shared worker holds the workspace write lock
@@ -3883,8 +3846,10 @@ async fn run_worker_inner(
                     return Ok(());
                 }
                 SharedLockOutcome::Paused => {
-                    pause_worker_now(state, executor, cleanup, &session_id, &dispatch).await;
-                    return Ok(());
+                    if try_pause_worker_now(state, executor, cleanup, &session_id, &dispatch).await
+                    {
+                        return Ok(());
+                    }
                 }
                 SharedLockOutcome::TimedOut => {
                     forced_failure = Some(format!(
@@ -3895,7 +3860,9 @@ async fn run_worker_inner(
             }
         }
         executor.set_phase(ExecutorPhase::Running);
-        record_worker_activity(store, &dispatch.id, ACTIVITY_WORKING, now_safe());
+        if record_worker_activity(store, &dispatch.id, ACTIVITY_WORKING, now_safe()) {
+            flush_orch_updates(state).await;
+        }
         outcome = if executor.cancel.is_cancelled() {
             cancelled_by_stop = true;
             Ok(windagent_agent::TurnOutcome::cancelled(turn.clone()))
@@ -3992,8 +3959,9 @@ async fn run_worker_inner(
             return Ok(());
         }
 
-        if executor.pause_requested() {
-            pause_worker_now(state, executor, cleanup, &session_id, &dispatch).await;
+        if executor.pause_requested()
+            && try_pause_worker_now(state, executor, cleanup, &session_id, &dispatch).await
+        {
             return Ok(());
         }
 
@@ -4031,18 +3999,31 @@ async fn run_worker_inner(
         match &kind {
             WaitingKind::Answer => {
                 executor.set_phase(ExecutorPhase::WaitingAnswer);
-                record_worker_activity(store, &dispatch.id, ACTIVITY_WAITING_ANSWER, now_safe());
+                if record_worker_activity(store, &dispatch.id, ACTIVITY_WAITING_ANSWER, now_safe())
+                {
+                    flush_orch_updates(state).await;
+                }
             }
             WaitingKind::Helpers => {
                 executor.set_phase(ExecutorPhase::WaitingHelpers);
-                record_worker_activity(store, &dispatch.id, ACTIVITY_WAITING_HELPERS, now_safe());
+                if record_worker_activity(store, &dispatch.id, ACTIVITY_WAITING_HELPERS, now_safe())
+                {
+                    flush_orch_updates(state).await;
+                }
             }
             WaitingKind::Approval {
                 action_key,
                 category,
             } => {
                 executor.set_phase(ExecutorPhase::WaitingApproval);
-                record_worker_activity(store, &dispatch.id, ACTIVITY_WAITING_APPROVAL, now_safe());
+                if record_worker_activity(
+                    store,
+                    &dispatch.id,
+                    ACTIVITY_WAITING_APPROVAL,
+                    now_safe(),
+                ) {
+                    flush_orch_updates(state).await;
+                }
                 state.log.log(
                     "orch_worker_waiting_approval",
                     json!({
@@ -4096,8 +4077,10 @@ async fn run_worker_inner(
                 return Ok(());
             }
             if executor.pause_requested() {
-                pause_worker_now(state, executor, cleanup, &session_id, &dispatch).await;
-                return Ok(());
+                if try_pause_worker_now(state, executor, cleanup, &session_id, &dispatch).await {
+                    return Ok(());
+                }
+                continue 'wait;
             }
             if tokio::time::Instant::now() >= deadline {
                 forced_failure = Some(format!(

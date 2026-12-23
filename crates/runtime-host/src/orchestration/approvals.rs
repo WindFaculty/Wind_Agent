@@ -51,6 +51,23 @@ use crate::scheduler::executor::{emit_approvals_changed, pending_for_action};
 use crate::scheduler::store::{SchedulerStore, StoreError};
 use crate::state::HostState;
 
+/// Id API v4 gives a background approval (worker, run or review): the same
+/// question keeps its id between two lists, and a worker view reports the
+/// same id as `approval_id`.
+#[must_use]
+pub(crate) fn background_approval_id(
+    run_id: &str,
+    dispatch_id: Option<&str>,
+    action_key: &str,
+) -> String {
+    use sha2::{Digest, Sha256};
+    let key = format!("{}\n{}\n{}", run_id, dispatch_id.unwrap_or(""), action_key);
+    let hash = Sha256::digest(key.as_bytes());
+    hash[..12]
+        .iter()
+        .fold("apr_".to_owned(), |id, byte| format!("{id}{byte:02x}"))
+}
+
 fn now_safe() -> SafeU64 {
     SafeU64::new(u64::try_from(now_ms().max(0)).unwrap_or(0))
 }
