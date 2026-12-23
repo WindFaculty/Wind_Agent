@@ -309,28 +309,20 @@ async fn eval_run(bridge: &Arc<Bridge>, params: q::EvalRunParams) -> Result<JobA
     let worker = Arc::clone(bridge);
     let jobs = Arc::clone(&bridge.jobs);
     Ok(
-        jobs.start::<q::CompanyEvalRun, _, _>("Chạy bộ đánh giá", move |mut handle| async move {
-            let call = async {
-                let result: p::CompanyEvalRunResult = worker
-                    .v3(
-                        "company/eval/run",
-                        &json!({
-                            "suite_id": params.suite_id.0,
-                            "employee_id": params.employee_id.0,
-                            "skill_version": params.skill_version,
-                        }),
-                    )
-                    .await?;
-                Ok(q::CompanyEvalRunResult {
-                    eval_run_id: result.run.id.into(),
-                })
-            };
-            tokio::select! {
-                done = call => done,
-                () = handle.cancelled() => Ok(q::CompanyEvalRunResult {
-                    eval_run_id: String::new().into(),
-                }),
-            }
+        jobs.start::<q::CompanyEvalRun, _, _>("Chạy bộ đánh giá", move |_handle| async move {
+            let result: p::CompanyEvalRunResult = worker
+                .v3(
+                    "company/eval/run",
+                    &json!({
+                        "suite_id": params.suite_id.0,
+                        "employee_id": params.employee_id.0,
+                        "skill_version": params.skill_version,
+                    }),
+                )
+                .await?;
+            Ok(q::CompanyEvalRunResult {
+                eval_run_id: result.run.id.into(),
+            })
         }),
     )
 }

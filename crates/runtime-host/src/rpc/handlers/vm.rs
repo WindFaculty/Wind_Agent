@@ -249,6 +249,7 @@ async fn stop(ctx: Arc<HostContext>, params: Value) -> HandlerResult {
     let actor = require_session(state, &params.session_id).await?;
     if let Some(vm_name) = crate::vm_session::shared_vm_name(state, &actor).await {
         // Máy ảo dùng chung không dừng theo một phiên: chỉ kill tiến trình phiên đó.
+        state.vm.note_intentional_stop(params.session_id.as_str());
         let session_state = shared_kill_session(state, &params.session_id, &vm_name).await?;
         return to_value(VmStopResult {
             session_id: params.session_id,
@@ -259,6 +260,7 @@ async fn stop(ctx: Arc<HostContext>, params: Value) -> HandlerResult {
         .vm
         .stop_autoscale_and_lock(params.session_id.as_str())
         .await;
+    state.vm.note_intentional_stop(params.session_id.as_str());
     let mgr = manager(state);
     let sid = params.session_id.as_str().to_string();
     let force = params.force;
@@ -284,6 +286,7 @@ async fn kill(ctx: Arc<HostContext>, params: Value) -> HandlerResult {
     let state = ctx.state();
     let actor = require_session(state, &params.session_id).await?;
     if let Some(vm_name) = crate::vm_session::shared_vm_name(state, &actor).await {
+        state.vm.note_intentional_stop(params.session_id.as_str());
         let session_state = shared_kill_session(state, &params.session_id, &vm_name).await?;
         return to_value(VmKillResult {
             session_id: params.session_id,
@@ -294,6 +297,7 @@ async fn kill(ctx: Arc<HostContext>, params: Value) -> HandlerResult {
         .vm
         .stop_autoscale_and_lock(params.session_id.as_str())
         .await;
+    state.vm.note_intentional_stop(params.session_id.as_str());
     let mgr = manager(state);
     let sid = params.session_id.as_str().to_string();
     let st = tokio::task::spawn_blocking(move || mgr.kill(&sid))
@@ -315,6 +319,7 @@ async fn resize(ctx: Arc<HostContext>, params: Value) -> HandlerResult {
     let sid = params.session_id.as_str().to_string();
     let vcpu = params.vcpu.get();
     let ram_mib = params.ram_mib.get();
+    state.vm.note_intentional_stop(params.session_id.as_str());
     let st = {
         let _resources = state
             .vm
@@ -653,6 +658,7 @@ async fn set_network(ctx: Arc<HostContext>, params: Value) -> HandlerResult {
         }
         None => None,
     };
+    state.vm.note_intentional_stop(params.session_id.as_str());
     let st = {
         let _resources = state
             .vm
@@ -847,6 +853,7 @@ async fn delete(ctx: Arc<HostContext>, params: Value) -> HandlerResult {
             state: protocol_state(status.state),
         });
     }
+    state.vm.note_intentional_stop(params.session_id.as_str());
     state.vm.cleanup_session(params.session_id.as_str()).await;
     actor.session.set_gui_input_blocked(None);
     let mgr = manager(state);

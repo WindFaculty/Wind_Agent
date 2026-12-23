@@ -1,13 +1,13 @@
 //! Kho bền của máy ảo đứng riêng, kho ảnh của nhật ký hoạt động và nguồn đo
 //! số liệu cho `windagent-vm-metrics`.
 
-use std::collections::HashSet;
 use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
 use sha2::{Digest, Sha256};
+use windagent_agent::plan::write_atomic;
 use windagent_api_v4::ns::vm as q;
 use windagent_api_v4::value::SafeU64;
 use windagent_store::{ObjectStore, Sha256Hex};
@@ -47,14 +47,44 @@ pub struct Machines {
     list: Mutex<Vec<StandaloneMachine>>,
 }
 
+/// Lỗi tạo máy mới: tên đã có, hoặc không ghi được danh sách.
+#[derive(Debug)]
+pub enum CreateError {
+    Exists,
+    Storage(io::Error),
+}
+
 impl Machines {
     pub fn open(root: &Path) -> Self {
         let path = root.join("vm-machines.json");
-        let list = std::fs::read_to_string(&path)
-            .ok()
-            .and_then(|text| serde_json::from_str::<File>(&text).ok())
-            .map(|file| file.machines)
-            .unwrap_or_default();
+        let list = match std::fs::read_to_string(&path) {
+            Ok(text) => match serde_json::from_str::<File>(&text) {
+                Ok(file) => file.machines,
+                Err(error) => {
+                    let backup = root.join(format!(
+                        "vm-machines.json.corrupt-{}",
+                        super::super::convert::now_ms().max(0)
+                    ));
+                    eprintln!(
+                        "windagent-runtime-host: api v4: vm-machines.json không đọc được ({error}); giữ lại thành {}",
+                        backup.display()
+                    );
+                    if let Err(rename) = std::fs::rename(&path, &backup) {
+                        eprintln!(
+                            "windagent-runtime-host: api v4: không đổi được tên vm-machines.json hỏng: {rename}"
+                        );
+                    }
+                    Vec::new()
+                }
+            },
+            Err(error) if error.kind() == io::ErrorKind::NotFound => Vec::new(),
+            Err(error) => {
+                eprintln!(
+                    "windagent-runtime-host: api v4: không đọc được vm-machines.json: {error}"
+                );
+                Vec::new()
+            }
+        };
         Self {
             path,
             list: Mutex::new(list),
@@ -77,23 +107,48 @@ impl Machines {
         self.lock().iter().any(|item| item.name == name)
     }
 
-    pub fn upsert(&self, machine: StandaloneMachine) -> io::Result<()> {
-        {
-            let mut list = self.lock();
-            if let Some(slot) = list.iter_mut().find(|item| item.name == machine.name) {
-                *slot = machine;
-            } else {
-                list.push(machine);
-            }
-            self.save(&list)?;
+    /// Tạo máy mới; kiểm tên, kể cả xung đột bên ngoài, và ghi danh sách
+    /// trong cùng một lần khóa. Ghi lỗi thì danh sách trong bộ nhớ không đổi.
+    pub fn create(
+        &self,
+        machine: StandaloneMachine,
+        conflict: impl FnOnce() -> bool,
+    ) -> std::result::Result<(), CreateError> {
+        let mut list = self.lock();
+        if list.iter().any(|item| item.name == machine.name) || conflict() {
+            return Err(CreateError::Exists);
         }
+        let mut next = list.clone();
+        next.push(machine);
+        self.save(&next).map_err(CreateError::Storage)?;
+        *list = next;
+        Ok(())
+    }
+
+    /// Ghi đè máy đã có; ghi lỗi thì danh sách trong bộ nhớ không đổi.
+    pub fn upsert(&self, machine: StandaloneMachine) -> io::Result<()> {
+        let mut list = self.lock();
+        let mut next = list.clone();
+        if let Some(slot) = next.iter_mut().find(|item| item.name == machine.name) {
+            *slot = machine;
+        } else {
+            next.push(machine);
+        }
+        self.save(&next)?;
+        *list = next;
         Ok(())
     }
 
     pub fn remove(&self, name: &str) -> io::Result<()> {
         let mut list = self.lock();
-        list.retain(|item| item.name != name);
-        self.save(&list)
+        let next: Vec<StandaloneMachine> = list
+            .iter()
+            .filter(|item| item.name != name)
+            .cloned()
+            .collect();
+        self.save(&next)?;
+        *list = next;
+        Ok(())
     }
 
     fn save(&self, list: &[StandaloneMachine]) -> io::Result<()> {
@@ -104,7 +159,7 @@ impl Machines {
         if let Some(parent) = self.path.parent() {
             std::fs::create_dir_all(parent)?;
         }
-        std::fs::write(&self.path, body)
+        write_atomic(&self.path, &body).map_err(io::Error::other)
     }
 }
 
@@ -240,18 +295,28 @@ impl Source for SessionSource {
     }
 }
 
-/// Đo một máy đứng riêng.
+/// Đo một máy đứng riêng; đặc tả được tra lại mỗi lần đo vì máy có thể
+/// vừa được đổi RAM/nhân.
 pub struct StandaloneSource {
     pub manager: Arc<VmManager>,
     pub key: String,
-    pub spec: VmSpec,
+    pub name: String,
+    pub machines: Arc<Machines>,
+}
+
+impl StandaloneSource {
+    fn current_spec(&self) -> VmSpec {
+        self.machines
+            .find(&self.name)
+            .map_or_else(VmSpec::default, |machine| spec_of(&machine))
+    }
 }
 
 impl Source for StandaloneSource {
     async fn read(&self) -> Option<Reading> {
         let manager = Arc::clone(&self.manager);
         let key = self.key.clone();
-        let spec = self.spec.clone();
+        let spec = self.current_spec();
         tokio::task::spawn_blocking(move || {
             let status = manager.status(&key).ok()?;
             if status.state != VmState::Running {
@@ -351,11 +416,7 @@ pub fn host_machine(state: &HostState) -> q::HostMachine {
     let memory = winproc::host_memory();
     let (total, _) = disk_space(state.profile_root.root());
     q::HostMachine {
-        os: if cfg!(windows) {
-            "Windows 11".to_owned()
-        } else {
-            std::env::consts::OS.to_owned()
-        },
+        os: std::env::consts::OS.to_owned(),
         cpus: memory.logical_cpus.max(1),
         memory_mib: SafeU64::new(memory.total_mib),
         disk_gib: SafeU64::new(total.unwrap_or(0) / GIB),
@@ -367,9 +428,112 @@ pub fn now() -> u64 {
     u64::try_from(now_ms()).unwrap_or(0)
 }
 
-/// Tập id đã thêm nguồn đo, để không thêm trùng.
-pub fn mark_measured(set: &Mutex<HashSet<String>>, key: &str) -> bool {
-    set.lock()
-        .unwrap_or_else(PoisonError::into_inner)
-        .insert(key.to_owned())
+#[cfg(test)]
+mod tests {
+    use std::sync::{Arc, Barrier};
+
+    use super::*;
+    use windagent_vm::VmRoot;
+
+    fn machine(name: &str, memory_mib: u64) -> StandaloneMachine {
+        StandaloneMachine {
+            name: name.to_owned(),
+            vcpus: 2,
+            memory_mib,
+            disk_gib: 4,
+            network: "default".to_owned(),
+            updated_ms: 1,
+        }
+    }
+
+    #[test]
+    fn a_corrupt_file_is_kept_aside_and_not_overwritten() {
+        let tmp = tempfile::tempdir().expect("temp");
+        let path = tmp.path().join("vm-machines.json");
+        std::fs::write(&path, b"{not json").expect("write");
+        let machines = Machines::open(tmp.path());
+        assert!(machines.all().is_empty());
+        assert!(!path.exists());
+        let backup = std::fs::read_dir(tmp.path())
+            .expect("dir")
+            .filter_map(Result::ok)
+            .map(|entry| entry.path())
+            .find(|path| {
+                path.file_name()
+                    .and_then(|name| name.to_str())
+                    .is_some_and(|name| name.starts_with("vm-machines.json.corrupt-"))
+            })
+            .expect("backup kept");
+        assert_eq!(std::fs::read(&backup).expect("read backup"), b"{not json");
+        machines.upsert(machine("m1", 1024)).expect("save");
+        assert!(path.is_file());
+        assert!(backup.is_file());
+    }
+
+    #[test]
+    fn a_failed_save_leaves_the_memory_list_unchanged() {
+        let tmp = tempfile::tempdir().expect("temp");
+        let machines = Machines::open(tmp.path());
+        machines.upsert(machine("a", 1024)).expect("seed");
+        let path = tmp.path().join("vm-machines.json");
+        std::fs::remove_file(&path).expect("remove");
+        std::fs::create_dir(&path).expect("block path with dir");
+        assert!(machines.upsert(machine("a", 2048)).is_err());
+        assert_eq!(machines.find("a").expect("still there").memory_mib, 1024);
+        assert!(machines.create(machine("b", 1024), || false).is_err());
+        assert!(!machines.contains("b"));
+        assert!(machines.remove("a").is_err());
+        assert!(machines.contains("a"));
+    }
+
+    #[test]
+    fn create_checks_name_under_the_same_lock() {
+        let tmp = tempfile::tempdir().expect("temp");
+        let machines = Arc::new(Machines::open(tmp.path()));
+        assert!(matches!(
+            machines.create(machine("x", 1024), || true),
+            Err(CreateError::Exists)
+        ));
+        assert!(!machines.contains("x"));
+        let barrier = Arc::new(Barrier::new(2));
+        let handles: Vec<_> = (0..2)
+            .map(|_| {
+                let machines = Arc::clone(&machines);
+                let barrier = Arc::clone(&barrier);
+                std::thread::spawn(move || {
+                    barrier.wait();
+                    machines.create(machine("race", 1024), || false).is_ok()
+                })
+            })
+            .collect();
+        let results: Vec<bool> = handles
+            .into_iter()
+            .map(|handle| handle.join().expect("join"))
+            .collect();
+        assert_eq!(results.iter().filter(|ok| **ok).count(), 1);
+        assert_eq!(
+            machines.all().iter().filter(|m| m.name == "race").count(),
+            1
+        );
+    }
+
+    #[test]
+    fn standalone_source_reads_the_current_spec() {
+        let tmp = tempfile::tempdir().expect("temp");
+        let machines = Arc::new(Machines::open(tmp.path()));
+        machines
+            .create(machine("vm-a", 1024), || false)
+            .expect("create");
+        let source = StandaloneSource {
+            manager: Arc::new(VmManager::new(VmRoot::new(tmp.path().join("data")))),
+            key: standalone_key("vm-a"),
+            name: "vm-a".to_owned(),
+            machines: Arc::clone(&machines),
+        };
+        assert_eq!(source.current_spec().memory_mib, 1024);
+        let mut updated = machines.find("vm-a").expect("found");
+        updated.memory_mib = 2048;
+        machines.upsert(updated).expect("update");
+        assert_eq!(source.current_spec().memory_mib, 2048);
+    }
 }

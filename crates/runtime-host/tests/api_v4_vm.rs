@@ -90,8 +90,46 @@ fn a_machine_is_created_announced_listed_changed_and_removed() {
         json!({ "name": "host", "vcpus": 1, "memory_mib": 512, "disk_gib": 1 }),
     );
     assert_eq!(bad["code"], "invalid_params", "{bad}");
+    let shared_name = client.error(
+        "vm.create",
+        json!({ "name": "default", "vcpus": 2, "memory_mib": 1024, "disk_gib": 4 }),
+    );
+    assert_eq!(shared_name["code"], "already_exists", "{shared_name}");
     let missing = client.error("vm.status", json!({ "vm_id": "không có" }));
     assert_eq!(missing["code"], "not_found", "{missing}");
+    let shared_status = client.error("vm.status", json!({ "vm_id": "default" }));
+    assert_eq!(shared_status["code"], "unsupported", "{shared_status}");
+    assert!(
+        shared_status["message"]
+            .as_str()
+            .is_some_and(|message| message.contains("vm.shared.status")),
+        "{shared_status}"
+    );
+    for params in [
+        json!({ "vm_id": "lab-vm", "vcpu": 0, "ram_mib": 1024 }),
+        json!({ "vm_id": "lab-vm", "vcpu": 3, "ram_mib": 1024 }),
+        json!({ "vm_id": "lab-vm", "vcpu": 2, "ram_mib": 1000 }),
+    ] {
+        let refused = client.error("vm.resize", params);
+        assert_eq!(refused["code"], "invalid_params", "{refused}");
+    }
+    let resized = client.call(
+        "vm.resize",
+        json!({ "vm_id": "lab-vm", "vcpu": 4, "ram_mib": 2048 }),
+    );
+    assert_eq!(resized["cpus"], 4, "{resized}");
+    assert_eq!(resized["memory_mib"], 2048, "{resized}");
+    let resources = client.call("vm.resource.get", json!({ "vm_id": "lab-vm" }));
+    assert_eq!(resources["running"], false, "{resources}");
+    assert_eq!(resources["max_vcpu"], 4, "{resources}");
+    assert_eq!(resources["mem_min_mib"], 2048, "{resources}");
+    let refused = client.error("vm.resource.set", json!({ "vm_id": "lab-vm", "vcpu": 3 }));
+    assert_eq!(refused["code"], "invalid_params", "{refused}");
+    let changed = client.call(
+        "vm.resource.set",
+        json!({ "vm_id": "lab-vm", "memory_mib": 4096 }),
+    );
+    assert_eq!(changed["mem_target_mib"], 4096, "{changed}");
 
     let empty = client.call("vm.activity.list", json!({ "vm_id": "host" }));
     assert!(empty["items"].is_array(), "{empty}");
@@ -203,5 +241,10 @@ fn the_machine_of_a_session_is_in_the_list_with_its_status() {
     assert_eq!(item["vm"]["disk_gib"], 6, "{item}");
     let status = client.call("vm.status", json!({ "vm_id": session_id }));
     assert_eq!(status["vm"]["session_id"], session_id, "{status}");
+    let duplicate = client.error(
+        "vm.create",
+        json!({ "name": session_id, "vcpus": 2, "memory_mib": 1024, "disk_gib": 4 }),
+    );
+    assert_eq!(duplicate["code"], "already_exists", "{duplicate}");
     client.close();
 }

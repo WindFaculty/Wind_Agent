@@ -12,11 +12,14 @@ use windagent_api_v4::ns::vm as q;
 use windagent_api_v4::value::{Cursor, Empty, JobAccepted, SafeU64};
 use windagent_protocol::v3 as p;
 use windagent_rpc::Router;
+use windagent_vm::VmStatus as HostVmStatus;
 use windagent_vm::{ShareSpec, VmError, VmSpec, VmState};
 
 use super::super::{Bridge, Result, error, session};
-use super::store::{StandaloneMachine, host_machine, network_name, now, spec_of, standalone_key};
-use super::{convert, not_session};
+use super::store::{
+    CreateError, StandaloneMachine, host_machine, network_name, now, spec_of, standalone_key,
+};
+use super::{convert, not_session, shared};
 
 pub fn register(router: &mut Router<Bridge>) {
     router.handle::<q::VmStatusGet, _, _>(|bridge, params| async move {
@@ -28,7 +31,8 @@ pub fn register(router: &mut Router<Bridge>) {
         Ok(q::VmStatusResult { vm, watermark })
     });
     router.handle::<q::VmList, _, _>(|bridge, params| async move { list(&bridge, params).await });
-    router.handle::<q::VmCreate, _, _>(|bridge, params| async move { create(&bridge, params) });
+    router
+        .handle::<q::VmCreate, _, _>(|bridge, params| async move { create(&bridge, params).await });
     router.handle::<q::VmStart, _, _>(|bridge, params| async move { start(&bridge, params).await });
     router.handle::<q::VmStop, _, _>(|bridge, params| async move { stop(&bridge, params).await });
     router.handle::<q::VmKill, _, _>(|bridge, params| async move { kill(&bridge, params).await });
@@ -81,8 +85,13 @@ fn invalid_state(message: &str, state: &str) -> ApiError {
     })
 }
 
-fn spec_info(bridge: &Bridge, vm_id: &str) -> convert::SpecInfo {
-    let record = bridge.state.vm.manager().record(vm_id).ok().flatten();
+async fn spec_info(bridge: &Bridge, vm_id: &str) -> convert::SpecInfo {
+    let manager = Arc::clone(bridge.state.vm.manager());
+    let id = vm_id.to_owned();
+    let record = tokio::task::spawn_blocking(move || manager.record(&id).ok().flatten())
+        .await
+        .ok()
+        .flatten();
     record.map_or_else(convert::SpecInfo::default, |record| convert::SpecInfo {
         processors: Some(record.spec.processors),
         memory_mib: Some(record.spec.memory_mib),
@@ -98,10 +107,21 @@ fn vm_network(value: windagent_vm::VmNetworkPreset) -> q::VmNetworkPreset {
     }
 }
 
-fn standalone_status(bridge: &Bridge, machine: &StandaloneMachine) -> q::VmStatus {
-    let key = standalone_key(&machine.name);
+async fn standalone_status(bridge: &Bridge, machine: &StandaloneMachine) -> q::VmStatus {
     let manager = Arc::clone(bridge.state.vm.manager());
-    let status = manager.status(&key).ok();
+    let key = standalone_key(&machine.name);
+    let status = tokio::task::spawn_blocking(move || manager.status(&key).ok())
+        .await
+        .ok()
+        .flatten();
+    build_standalone_status(bridge, machine, status)
+}
+
+fn build_standalone_status(
+    bridge: &Bridge,
+    machine: &StandaloneMachine,
+    status: Option<HostVmStatus>,
+) -> q::VmStatus {
     let spec = spec_of(machine);
     let failed = bridge.vm.error(&machine.name).filter(|_| {
         status
@@ -171,7 +191,8 @@ fn standalone_status(bridge: &Bridge, machine: &StandaloneMachine) -> q::VmStatu
     }
 }
 
-/// Trạng thái một máy theo `vm_id`; `host` không có trạng thái máy ảo.
+/// Trạng thái một máy theo `vm_id`; `host` và máy dùng chung không có trạng
+/// thái ở đây.
 pub(super) async fn status_of(bridge: &Bridge, vm_id: &str) -> Result<q::VmStatus> {
     if vm_id == "host" {
         return Err(error::unsupported(
@@ -180,18 +201,38 @@ pub(super) async fn status_of(bridge: &Bridge, vm_id: &str) -> Result<q::VmStatu
         ));
     }
     if let Some(machine) = bridge.vm.machines.find(vm_id) {
-        return Ok(standalone_status(bridge, &machine));
+        return Ok(standalone_status(bridge, &machine).await);
+    }
+    if shared::is_machine_name(&bridge.state, vm_id) {
+        return Err(error::unsupported(
+            "vm_id",
+            "Đây là máy ảo dùng chung; hãy xem trạng thái bằng `vm.shared.status`.",
+        ));
     }
     let status: p::VmStatusResult = bridge
         .v3("vm/status", &json!({ "session_id": vm_id }))
         .await?;
-    let spec = spec_info(bridge, vm_id);
+    let spec = spec_info(bridge, vm_id).await;
     let name = bridge
         .state
         .session(&vm_id.to_owned().into())
         .and_then(|actor| actor.session.title().ok())
         .filter(|title| !title.is_empty() && title != windagent_agent::session::UNTITLED);
     Ok(convert::status(vm_id, Some(vm_id), name, status, spec))
+}
+
+struct ListRow {
+    vm_id: String,
+    title: Option<String>,
+    updated_ms: u64,
+    machine: Option<StandaloneMachine>,
+}
+
+struct Candidate {
+    id: String,
+    title: Option<String>,
+    updated: u64,
+    log_path: Option<String>,
 }
 
 async fn list(bridge: &Bridge, params: q::VmListParams) -> Result<q::VmListResult> {
@@ -201,21 +242,20 @@ async fn list(bridge: &Bridge, params: q::VmListParams) -> Result<q::VmListResul
         .as_ref()
         .map(|cursor| parse_cursor(cursor.as_str()))
         .transpose()?;
-    let mut rows: Vec<(String, Option<String>, u64, Option<StandaloneMachine>)> = Vec::new();
+    let mut rows: Vec<ListRow> = Vec::new();
     let mut seen = HashSet::new();
-    for machine in bridge.vm.machines.all() {
-        if params.workspace_id.is_some() {
-            continue;
+    if params.workspace_id.is_none() {
+        for machine in bridge.vm.machines.all() {
+            seen.insert(machine.name.clone());
+            rows.push(ListRow {
+                vm_id: machine.name.clone(),
+                title: Some(machine.name.clone()),
+                updated_ms: machine.updated_ms,
+                machine: Some(machine),
+            });
         }
-        seen.insert(machine.name.clone());
-        rows.push((
-            machine.name.clone(),
-            Some(machine.name.clone()),
-            machine.updated_ms,
-            Some(machine),
-        ));
     }
-    let mut session_ids: Vec<(String, Option<String>, u64, String)> = Vec::new();
+    let mut candidates: Vec<Candidate> = Vec::new();
     for record in bridge.state.records() {
         let workspace = record.workspace_id.clone();
         let ws = workspace.clone();
@@ -224,26 +264,9 @@ async fn list(bridge: &Bridge, params: q::VmListParams) -> Result<q::VmListResul
             .index
             .reader(move |reader| reader.sessions(&ws))
             .await
-            .unwrap_or_default();
+            .map_err(error::from_code)?;
         for row in sessions {
             if row.parent_session_id.is_some() {
-                continue;
-            }
-            let log = Path::new(&row.log_path);
-            let has_record = bridge
-                .state
-                .vm
-                .manager()
-                .record(row.id.as_str())
-                .ok()
-                .flatten()
-                .is_some();
-            let proxy = crate::vm_session::has_proxy_metadata(log);
-            let loaded = bridge.state.session(&row.id).is_some_and(|actor| {
-                actor.session.vm_exec().is_some()
-                    || crate::vm_session::has_proxy_metadata(Path::new(actor.session.log_path()))
-            });
-            if !has_record && !proxy && !loaded {
                 continue;
             }
             if let Some(filter) = &params.workspace_id
@@ -253,70 +276,103 @@ async fn list(bridge: &Bridge, params: q::VmListParams) -> Result<q::VmListResul
             }
             let title = (!row.title.is_empty() && row.title != windagent_agent::session::UNTITLED)
                 .then_some(row.title);
-            session_ids.push((
-                row.id.0,
+            candidates.push(Candidate {
+                id: row.id.0,
                 title,
-                u64::try_from(row.updated).unwrap_or(0),
-                workspace.0.clone(),
-            ));
+                updated: u64::try_from(row.updated).unwrap_or(0),
+                log_path: Some(row.log_path),
+            });
         }
+    }
+    let loaded: HashSet<String> = super::loaded_vm_sessions(bridge)
+        .into_iter()
+        .map(|(id, _, _)| id)
+        .collect();
+    let manager = Arc::clone(bridge.state.vm.manager());
+    let filtered = tokio::task::spawn_blocking(move || {
+        let mut kept = Vec::new();
+        for candidate in candidates {
+            let loaded_here = loaded.contains(&candidate.id);
+            let proxy = candidate
+                .log_path
+                .as_deref()
+                .is_some_and(|path| crate::vm_session::has_proxy_metadata(Path::new(path)));
+            let has_record =
+                !loaded_here && !proxy && manager.record(&candidate.id).ok().flatten().is_some();
+            if loaded_here || proxy || has_record {
+                kept.push(candidate);
+            }
+        }
+        kept
+    })
+    .await
+    .map_err(error::internal)?;
+    for candidate in filtered {
+        if !seen.insert(candidate.id.clone()) {
+            continue;
+        }
+        rows.push(ListRow {
+            vm_id: candidate.id,
+            title: candidate.title,
+            updated_ms: candidate.updated,
+            machine: None,
+        });
     }
     for (id, title, updated) in super::loaded_vm_sessions(bridge) {
-        if !session_ids.iter().any(|row| row.0 == id) {
-            let workspace = bridge
-                .state
-                .session(&id.to_owned().into())
-                .map(|actor| actor.workspace_id.0.clone())
-                .unwrap_or_default();
-            if let Some(filter) = &params.workspace_id
-                && filter.0 != workspace
-            {
-                continue;
-            }
-            session_ids.push((id, title, updated, workspace));
-        }
-    }
-    for (id, title, updated, _workspace) in session_ids {
         if !seen.insert(id.clone()) {
             continue;
         }
-        rows.push((id, title, updated, None));
+        let workspace = bridge
+            .state
+            .session(&id.to_owned().into())
+            .map(|actor| actor.workspace_id.0.clone())
+            .unwrap_or_default();
+        if let Some(filter) = &params.workspace_id
+            && filter.0 != workspace
+        {
+            continue;
+        }
+        rows.push(ListRow {
+            vm_id: id,
+            title,
+            updated_ms: updated,
+            machine: None,
+        });
     }
-    let mut items: Vec<(u64, String, q::VmSummary)> = Vec::new();
-    for (vm_id, title, updated_ms, machine) in rows {
-        let vm = match machine {
-            Some(machine) => standalone_status(bridge, &machine),
-            None => match status_of(bridge, &vm_id).await {
+    rows.sort_by(|a, b| {
+        b.updated_ms
+            .cmp(&a.updated_ms)
+            .then_with(|| b.vm_id.cmp(&a.vm_id))
+    });
+    if let Some((at, id)) = cursor {
+        rows.retain(|row| row.updated_ms < at || (row.updated_ms == at && row.vm_id < id));
+    }
+    let limit = session::page_size(params.limit);
+    let has_more = rows.len() > limit;
+    rows.truncate(limit);
+    let mut items = Vec::new();
+    for row in &rows {
+        let vm = match &row.machine {
+            Some(machine) => standalone_status(bridge, machine).await,
+            None => match status_of(bridge, &row.vm_id).await {
                 Ok(status) => status,
                 Err(_) => continue,
             },
         };
-        items.push((
-            updated_ms,
-            vm_id.clone(),
-            q::VmSummary {
-                title,
-                updated_ms: SafeU64::new(updated_ms),
-                vm,
-            },
-        ));
+        items.push(q::VmSummary {
+            title: row.title.clone(),
+            updated_ms: SafeU64::new(row.updated_ms),
+            vm,
+        });
     }
-    items.sort_by(|a, b| b.0.cmp(&a.0).then_with(|| b.1.cmp(&a.1)));
-    if let Some((at, id)) = cursor {
-        items.retain(|(updated, vm_id, _)| *updated < at || (*updated == at && *vm_id < id));
-    }
-    let limit = session::page_size(params.limit);
-    let has_more = items.len() > limit;
-    items.truncate(limit);
     let next_cursor = if has_more {
-        items
-            .last()
-            .map(|(updated, id, _)| Cursor::from(format!("{updated}|{id}")))
+        rows.last()
+            .map(|row| Cursor::from(format!("{}|{}", row.updated_ms, row.vm_id)))
     } else {
         None
     };
     Ok(q::VmListResult {
-        items: items.into_iter().map(|(_, _, item)| item).collect(),
+        items,
         host: host_machine(&bridge.state),
         next_cursor,
         watermark,
@@ -329,7 +385,25 @@ fn parse_cursor(cursor: &str) -> Result<(u64, String)> {
     Ok((at, id.to_owned()))
 }
 
-fn create(bridge: &Bridge, params: q::VmCreateParams) -> Result<q::VmStatus> {
+fn validate_values(vcpus: u32, memory_mib: u64, disk_gib: Option<u32>) -> Result<()> {
+    if !matches!(vcpus, 1 | 2 | 4 | 8) {
+        return Err(error::invalid("vcpus", "Số nhân chỉ nhận 1, 2, 4 hoặc 8."));
+    }
+    if memory_mib < 512 {
+        return Err(error::invalid("memory_mib", "Cần ít nhất 512 MiB RAM."));
+    }
+    if !memory_mib.is_multiple_of(128) {
+        return Err(error::invalid("memory_mib", "RAM phải là bội của 128 MiB."));
+    }
+    if let Some(disk_gib) = disk_gib
+        && !(1..=1024).contains(&disk_gib)
+    {
+        return Err(error::invalid("disk_gib", "Đĩa phải từ 1 đến 1024 GiB."));
+    }
+    Ok(())
+}
+
+async fn create(bridge: &Bridge, params: q::VmCreateParams) -> Result<q::VmStatus> {
     let name = params.name.trim().to_owned();
     if name.is_empty() || name == "host" {
         return Err(error::invalid(
@@ -337,27 +411,7 @@ fn create(bridge: &Bridge, params: q::VmCreateParams) -> Result<q::VmStatus> {
             "Tên máy phải khác rỗng và không được là `host`.",
         ));
     }
-    if bridge.vm.machines.contains(&name) {
-        return Err(ApiError::new(
-            ErrorCode::AlreadyExists,
-            "Đã có máy cùng tên.",
-        ));
-    }
-    if params.vcpus < 1 {
-        return Err(error::invalid("vcpus", "Cần ít nhất 1 nhân."));
-    }
-    if params.memory_mib.get() < 512 {
-        return Err(error::invalid("memory_mib", "Cần ít nhất 512 MiB RAM."));
-    }
-    if params.disk_gib < 1 {
-        return Err(error::invalid("disk_gib", "Cần ít nhất 1 GiB đĩa."));
-    }
-    if !matches!(params.vcpus, 1 | 2 | 4 | 8) {
-        return Err(error::invalid("vcpus", "Số nhân chỉ nhận 1, 2, 4 hoặc 8."));
-    }
-    if !params.memory_mib.get().is_multiple_of(128) {
-        return Err(error::invalid("memory_mib", "RAM phải là bội của 128 MiB."));
-    }
+    validate_values(params.vcpus, params.memory_mib.get(), Some(params.disk_gib))?;
     let machine = StandaloneMachine {
         name: name.clone(),
         vcpus: params.vcpus,
@@ -366,13 +420,50 @@ fn create(bridge: &Bridge, params: q::VmCreateParams) -> Result<q::VmStatus> {
         network: "default".to_owned(),
         updated_ms: now(),
     };
-    bridge
-        .vm
-        .machines
-        .upsert(machine.clone())
-        .map_err(error::internal)?;
+    let machines = Arc::clone(&bridge.vm.machines);
+    let state = Arc::clone(&bridge.state);
+    let conflict_name = name.clone();
+    let machine_for_insert = machine.clone();
+    let result = tokio::task::spawn_blocking(move || {
+        machines.create(machine_for_insert, || {
+            if shared::is_machine_name(&state, &conflict_name) {
+                return true;
+            }
+            let session_machine =
+                state
+                    .session(&conflict_name.clone().into())
+                    .is_some_and(|actor| {
+                        actor.session.vm_exec().is_some()
+                            || crate::vm_session::has_proxy_metadata(Path::new(
+                                actor.session.log_path(),
+                            ))
+                    });
+            if session_machine {
+                return true;
+            }
+            state
+                .vm
+                .manager()
+                .record(&conflict_name)
+                .ok()
+                .flatten()
+                .is_some()
+        })
+    })
+    .await
+    .map_err(error::internal)?;
+    match result {
+        Ok(()) => {}
+        Err(CreateError::Exists) => {
+            return Err(ApiError::new(
+                ErrorCode::AlreadyExists,
+                "Đã có máy cùng tên.",
+            ));
+        }
+        Err(CreateError::Storage(cause)) => return Err(error::internal(cause)),
+    }
     bridge.vm.ensure_measured(bridge, &name);
-    let status = standalone_status(bridge, &machine);
+    let status = standalone_status(bridge, &machine).await;
     bridge.vm.publish_status(bridge, &status);
     Ok(status)
 }
@@ -440,7 +531,7 @@ fn failed_status(vm_id: &str, message: &str) -> q::VmStatus {
 }
 
 async fn start_standalone(bridge: &Arc<Bridge>, machine: StandaloneMachine) -> Result<q::VmStatus> {
-    let status = standalone_status(bridge, &machine);
+    let status = standalone_status(bridge, &machine).await;
     if status.state == q::VmState::Running {
         return Err(invalid_state("Máy đang chạy.", "running"));
     }
@@ -458,14 +549,14 @@ async fn start_standalone(bridge: &Arc<Bridge>, machine: StandaloneMachine) -> R
     if let Err(cause) = boot {
         let message = cause.to_string();
         bridge.vm.set_error(&machine.name, message);
-        let failed = standalone_status(bridge, &machine);
+        let failed = standalone_status(bridge, &machine).await;
         bridge.vm.publish_status(bridge, &failed);
         super::machine_failed(bridge, &failed, "Máy ảo không khởi động được.");
         return Err(vm_error_text(cause));
     }
     bridge.vm.clear_error(&machine.name);
     bridge.vm.ensure_measured(bridge, &machine.name);
-    let status = standalone_status(bridge, &machine);
+    let status = standalone_status(bridge, &machine).await;
     bridge.vm.publish_status(bridge, &status);
     Ok(status)
 }
@@ -474,7 +565,7 @@ async fn stop(bridge: &Arc<Bridge>, params: q::VmIdParams) -> Result<q::VmStatus
     let vm_id = params.vm_id.0;
     let _busy = bridge.vm.begin(&vm_id);
     if let Some(machine) = bridge.vm.machines.find(&vm_id) {
-        let status = standalone_status(bridge, &machine);
+        let status = standalone_status(bridge, &machine).await;
         if status.state != q::VmState::Running {
             return Err(invalid_state("Máy đã tắt.", "stopped"));
         }
@@ -484,7 +575,7 @@ async fn stop(bridge: &Arc<Bridge>, params: q::VmIdParams) -> Result<q::VmStatus
             .await
             .map_err(error::internal)?
             .map_err(vm_error_text)?;
-        let status = standalone_status(bridge, &machine);
+        let status = standalone_status(bridge, &machine).await;
         bridge.vm.publish_status(bridge, &status);
         return Ok(status);
     }
@@ -510,7 +601,7 @@ async fn kill(bridge: &Arc<Bridge>, params: q::VmIdParams) -> Result<q::VmStatus
             .await
             .map_err(error::internal)?
             .map_err(vm_error_text)?;
-        let status = standalone_status(bridge, &machine);
+        let status = standalone_status(bridge, &machine).await;
         bridge.vm.publish_status(bridge, &status);
         return Ok(status);
     }
@@ -539,6 +630,7 @@ async fn delete(bridge: &Arc<Bridge>, params: q::VmDeleteParams) -> Result<Empty
             .map_err(vm_error_text)?;
         bridge.vm.machines.remove(&vm_id).map_err(error::internal)?;
         bridge.vm.metrics.remove(&vm_id);
+        bridge.vm.forget_measured(&vm_id);
         bridge.vm.clear_error(&vm_id);
         bridge.vm.publish_deleted(bridge, &vm_id);
         let _ = machine;
@@ -555,6 +647,7 @@ async fn delete(bridge: &Arc<Bridge>, params: q::VmDeleteParams) -> Result<Empty
         .await?;
     bridge.settled().await;
     bridge.vm.metrics.remove(&vm_id);
+    bridge.vm.forget_measured(&vm_id);
     bridge.vm.publish_deleted(bridge, &vm_id);
     Ok(Empty {})
 }
@@ -563,6 +656,14 @@ async fn resize(bridge: &Arc<Bridge>, params: q::VmResizeParams) -> Result<q::Vm
     let vm_id = params.vm_id.0;
     let _busy = bridge.vm.begin(&vm_id);
     if let Some(mut machine) = bridge.vm.machines.find(&vm_id) {
+        validate_values(params.vcpu, params.ram_mib.get(), None)?;
+        let status = standalone_status(bridge, &machine).await;
+        if status.state == q::VmState::Running {
+            return Err(invalid_state(
+                "Hãy dừng máy trước khi đổi số nhân hoặc RAM.",
+                "running",
+            ));
+        }
         machine.vcpus = params.vcpu;
         machine.memory_mib = params.ram_mib.get();
         machine.updated_ms = now();
@@ -572,7 +673,7 @@ async fn resize(bridge: &Arc<Bridge>, params: q::VmResizeParams) -> Result<q::Vm
             .machines
             .upsert(machine)
             .map_err(error::internal)?;
-        let status = standalone_status(bridge, &updated);
+        let status = standalone_status(bridge, &updated).await;
         bridge.vm.publish_status(bridge, &status);
         return Ok(status);
     }
@@ -595,11 +696,13 @@ async fn resize(bridge: &Arc<Bridge>, params: q::VmResizeParams) -> Result<q::Vm
     Ok(status)
 }
 
-fn standalone_resources(machine: &StandaloneMachine) -> q::VmResources {
+async fn standalone_resources(bridge: &Bridge, machine: &StandaloneMachine) -> q::VmResources {
+    let status = standalone_status(bridge, machine).await;
+    let running = status.state == q::VmState::Running;
     q::VmResources {
         vm_id: machine.name.as_str().into(),
-        running: false,
-        online_vcpu: None,
+        running,
+        online_vcpu: running.then_some(machine.vcpus),
         max_vcpu: machine.vcpus,
         mem_total_mib: None,
         mem_available_mib: None,
@@ -617,7 +720,7 @@ fn standalone_resources(machine: &StandaloneMachine) -> q::VmResources {
 async fn resource_get(bridge: &Bridge, params: q::VmIdParams) -> Result<q::VmResources> {
     let vm_id = params.vm_id.0;
     if let Some(machine) = bridge.vm.machines.find(&vm_id) {
-        return Ok(standalone_resources(&machine));
+        return Ok(standalone_resources(bridge, &machine).await);
     }
     if vm_id == "host" {
         return Err(not_session());
@@ -631,25 +734,25 @@ async fn resource_get(bridge: &Bridge, params: q::VmIdParams) -> Result<q::VmRes
 async fn resource_set(bridge: &Bridge, params: q::VmResourceSetParams) -> Result<q::VmResources> {
     let vm_id = params.vm_id.0;
     if let Some(mut machine) = bridge.vm.machines.find(&vm_id) {
-        if let Some(vcpu) = params.vcpu {
-            if vcpu == 0 {
-                return Err(error::invalid("vcpu", "Số nhân phải từ 1 trở lên."));
-            }
-            machine.vcpus = vcpu;
+        let status = standalone_status(bridge, &machine).await;
+        if status.state == q::VmState::Running {
+            return Err(invalid_state(
+                "Hãy dừng máy trước khi đổi số nhân hoặc RAM.",
+                "running",
+            ));
         }
-        if let Some(memory) = params.memory_mib {
-            if memory.get() == 0 || !memory.get().is_multiple_of(128) {
-                return Err(error::invalid("memory_mib", "RAM phải là bội của 128 MiB."));
-            }
-            machine.memory_mib = memory.get();
-        }
+        let vcpus = params.vcpu.unwrap_or(machine.vcpus);
+        let memory = params.memory_mib.map_or(machine.memory_mib, |v| v.get());
+        validate_values(vcpus, memory, None)?;
+        machine.vcpus = vcpus;
+        machine.memory_mib = memory;
         machine.updated_ms = now();
         bridge
             .vm
             .machines
             .upsert(machine.clone())
             .map_err(error::internal)?;
-        return Ok(standalone_resources(&machine));
+        return Ok(standalone_resources(bridge, &machine).await);
     }
     if vm_id == "host" {
         return Err(not_session());
@@ -690,7 +793,7 @@ async fn network_set(bridge: &Bridge, params: q::VmNetworkSetParams) -> Result<q
             .machines
             .upsert(machine.clone())
             .map_err(error::internal)?;
-        let status = standalone_status(bridge, &machine);
+        let status = standalone_status(bridge, &machine).await;
         bridge.vm.publish_status(bridge, &status);
         return Ok(status);
     }
@@ -725,24 +828,14 @@ async fn import(bridge: &Arc<Bridge>, params: q::VmIdParams) -> Result<JobAccept
     let worker = Arc::clone(bridge);
     let jobs = Arc::clone(&bridge.jobs);
     Ok(
-        jobs.start::<q::VmImport, _, _>("Nhập thay đổi từ máy ảo", move |mut handle| async move {
+        jobs.start::<q::VmImport, _, _>("Nhập thay đổi từ máy ảo", move |_handle| async move {
             let params = json!({ "session_id": vm_id });
-            let call = async {
-                let result: p::VmImportResult = worker.v3("vm/import", &params).await?;
-                Ok(q::VmImportResult {
-                    files_changed: u32::try_from(result.files_changed.get()).unwrap_or(u32::MAX),
-                    files_deleted: u32::try_from(result.files_deleted.get()).unwrap_or(u32::MAX),
-                    conflicts: result.conflicts,
-                })
-            };
-            tokio::select! {
-                done = call => done,
-                () = handle.cancelled() => Ok(q::VmImportResult {
-                    files_changed: 0,
-                    files_deleted: 0,
-                    conflicts: Vec::new(),
-                }),
-            }
+            let result: p::VmImportResult = worker.v3("vm/import", &params).await?;
+            Ok(q::VmImportResult {
+                files_changed: u32::try_from(result.files_changed.get()).unwrap_or(u32::MAX),
+                files_deleted: u32::try_from(result.files_deleted.get()).unwrap_or(u32::MAX),
+                conflicts: result.conflicts,
+            })
         }),
     )
 }
@@ -753,18 +846,30 @@ async fn export(bridge: &Arc<Bridge>, params: q::VmIdParams) -> Result<JobAccept
     let jobs = Arc::clone(&bridge.jobs);
     Ok(jobs.start::<q::VmExport, _, _>(
         "Xuất thay đổi ra thư mục làm việc",
-        move |mut handle| async move {
+        move |_handle| async move {
             let params = json!({ "session_id": vm_id });
-            let call = async {
-                let result: p::VmExportResult = worker.v3("vm/export", &params).await?;
-                Ok(q::VmExportResult {
-                    files_changed: u32::try_from(result.files_changed.get()).unwrap_or(u32::MAX),
-                })
-            };
-            tokio::select! {
-                done = call => done,
-                () = handle.cancelled() => Ok(q::VmExportResult { files_changed: 0 }),
-            }
+            let result: p::VmExportResult = worker.v3("vm/export", &params).await?;
+            Ok(q::VmExportResult {
+                files_changed: u32::try_from(result.files_changed.get()).unwrap_or(u32::MAX),
+            })
         },
     ))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn machine_sizes_are_checked_the_same_everywhere() {
+        assert!(validate_values(2, 1024, Some(8)).is_ok());
+        for vcpus in [0, 3, 5] {
+            assert!(validate_values(vcpus, 1024, None).is_err(), "{vcpus}");
+        }
+        for memory in [0, 511, 1000, 513] {
+            assert!(validate_values(2, memory, None).is_err(), "{memory}");
+        }
+        assert!(validate_values(2, 1024, Some(0)).is_err());
+        assert!(validate_values(2, 1024, Some(2048)).is_err());
+    }
 }

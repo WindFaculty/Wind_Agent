@@ -1199,6 +1199,9 @@ pub struct VmService {
     /// Đặc tả lúc gắn của từng phiên, để `vm.start` (API v4) boot lại đúng
     /// cổng gateway/màn hình đã cấp.
     attached_specs: StdMutex<HashMap<String, VmSpec>>,
+    /// Mốc các lệnh dừng máy ảo có chủ đích (quota, xóa phiên, API) để bộ
+    /// theo dõi sự kiện không báo nhầm là máy tắt đột ngột.
+    intentional_stops: StdMutex<HashMap<String, u64>>,
     /// Task nền tự co giãn vCPU theo phiên; một vòng cho mỗi VM đang chạy.
     autoscale_tasks: Mutex<HashMap<String, (u64, CancellationToken)>>,
     /// Task nền tự co giãn tài nguyên theo AgentVm dùng chung (G7 P9b).
@@ -1549,6 +1552,7 @@ impl VmService {
             resource_locks: Mutex::new(HashMap::new()),
             sync_logs: SyncLog::default(),
             attached_specs: StdMutex::new(HashMap::new()),
+            intentional_stops: StdMutex::new(HashMap::new()),
             exec_registry: ExecRegistry::new(),
             autoscale_tasks: Mutex::new(HashMap::new()),
             agent_autoscale_tasks: Mutex::new(HashMap::new()),
@@ -3029,6 +3033,35 @@ impl VmService {
         Ok(())
     }
 
+    /// Ghi nhận một lệnh dừng máy ảo có chủ đích; bộ theo dõi sự kiện sẽ bỏ
+    /// qua thông báo "tắt đột ngột" cho lần chuyển trạng thái kế tiếp.
+    pub fn note_intentional_stop(&self, session_id: &str) {
+        self.intentional_stops
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .insert(session_id.to_owned(), now_epoch_ms());
+    }
+
+    pub fn clear_intentional_stop(&self, session_id: &str) {
+        self.intentional_stops
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .remove(session_id);
+    }
+
+    /// Lấy cờ dừng có chủ đích nếu còn mới (trong 30 giây).
+    pub fn take_intentional_stop(&self, session_id: &str) -> bool {
+        let Some(at) = self
+            .intentional_stops
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .remove(session_id)
+        else {
+            return false;
+        };
+        now_epoch_ms().saturating_sub(at) <= 180_000
+    }
+
     /// Khởi động (hoặc gắn lại) máy ảo riêng của một phiên cho `vm.start`.
     pub async fn start_session_machine(
         self: &Arc<Self>,
@@ -3061,6 +3094,7 @@ impl VmService {
                 ErrorCode::Internal
             })?;
         self.start_autoscale_watch(&sid).await;
+        self.clear_intentional_stop(&sid);
         Ok(())
     }
 
@@ -3339,6 +3373,7 @@ impl VmService {
     /// toàn bộ thư mục máy ảo của phiên qua `VmManager::delete(.., true)`.
     /// Lỗi chỉ ghi log để xóa phiên không thất bại vì dọn VM.
     pub async fn delete_session_vm(&self, session_id: &str) {
+        self.note_intentional_stop(session_id);
         self.cleanup_session(session_id).await;
         let manager = Arc::clone(&self.manager);
         let sid = session_id.to_string();
@@ -5131,6 +5166,9 @@ impl VmService {
                                 "Máy ảo đã bị dừng do vượt hạn dung lượng thư mục chia sẻ (đã dùng {used} byte, hạn {limit_bytes} byte). Hãy xóa bớt tệp trong máy ảo hoặc tăng hạn mức rồi tạo lại phiên."
                             ),
                         );
+                        if let Some(service) = service.upgrade() {
+                            service.note_intentional_stop(&sid);
+                        }
                         let sid3 = sid.clone();
                         let _ = tokio::task::spawn_blocking(move || manager.kill(&sid3)).await;
                         if let Some(service) = service.upgrade() {

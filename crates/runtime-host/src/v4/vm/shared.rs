@@ -44,37 +44,23 @@ pub fn register(router: &mut Router<Bridge>) {
         let worker = Arc::clone(&bridge);
         Ok(bridge.jobs.start::<q::VmSharedStart, _, _>(
             "Khởi động máy ảo dùng chung",
-            move |mut handle| async move {
+            move |_handle| async move {
+                let _busy = worker.vm.begin(&name);
                 let params = json!({
                     "name": params.name,
                     "processors": params.processors,
                     "memory_mib": params.memory_mib,
                     "disk_gib": params.disk_gib,
                 });
-                let call = async {
-                    let _: p::AgentVmStatusResult = worker.v3("agent_vm/start", &params).await?;
-                    if let Ok(status) = worker
-                        .v3::<_, p::AgentVmStatusResult>(
-                            "agent_vm/status",
-                            &json!({ "name": name }),
-                        )
-                        .await
-                    {
-                        let vm = convert::shared(status);
-                        worker.vm.publish_shared(&worker, &vm);
-                    }
-                    Ok(q::VmSharedStartResult { name })
-                };
-                tokio::select! {
-                    done = call => done,
-                    () = handle.cancelled() => Ok(q::VmSharedStartResult {
-                        name: String::new(),
-                    }),
-                }
+                let _: p::AgentVmStatusResult = worker.v3("agent_vm/start", &params).await?;
+                refresh(&worker, Some(name.clone())).await;
+                Ok(q::VmSharedStartResult { name })
             },
         ))
     });
     router.handle::<q::VmSharedStop, _, _>(|bridge, params| async move {
+        let name = crate::agent_vm::AgentVmService::resolve_name(params.name.as_deref());
+        let _busy = bridge.vm.begin(&name);
         let result: p::AgentVmStatusResult = bridge
             .v3(
                 "agent_vm/stop",
@@ -86,6 +72,8 @@ pub fn register(router: &mut Router<Bridge>) {
         Ok(vm)
     });
     router.handle::<q::VmSharedResourceSet, _, _>(|bridge, params| async move {
+        let name = crate::agent_vm::AgentVmService::resolve_name(params.name.as_deref());
+        let _busy = bridge.vm.begin(&name);
         let result: p::AgentVmStatusResult = bridge
             .v3(
                 "agent_vm/set_resources",
@@ -106,21 +94,17 @@ pub fn register(router: &mut Router<Bridge>) {
         let worker = Arc::clone(&bridge);
         Ok(bridge.jobs.start::<q::VmSharedDiskResize, _, _>(
             "Nới đĩa máy ảo dùng chung",
-            move |mut handle| async move {
-                let call = async {
-                    let _: p::AgentVmStatusResult = worker
-                        .v3(
-                            "agent_vm/resize_disk",
-                            &json!({ "name": name, "disk_gib": disk_gib }),
-                        )
-                        .await?;
-                    refresh(&worker, name.clone()).await;
-                    Ok(q::VmSharedDiskResizeResult { disk_gib })
-                };
-                tokio::select! {
-                    done = call => done,
-                    () = handle.cancelled() => Ok(q::VmSharedDiskResizeResult { disk_gib: 0 }),
-                }
+            move |_handle| async move {
+                let resolved = crate::agent_vm::AgentVmService::resolve_name(name.as_deref());
+                let _busy = worker.vm.begin(&resolved);
+                let _: p::AgentVmStatusResult = worker
+                    .v3(
+                        "agent_vm/resize_disk",
+                        &json!({ "name": name, "disk_gib": disk_gib }),
+                    )
+                    .await?;
+                refresh(&worker, name.clone()).await;
+                Ok(q::VmSharedDiskResizeResult { disk_gib })
             },
         ))
     });
@@ -132,27 +116,17 @@ fn register_templates(router: &mut Router<Bridge>) {
         let worker = Arc::clone(&bridge);
         Ok(bridge.jobs.start::<q::VmSharedTemplateBuild, _, _>(
             "Dựng template nền máy ảo dùng chung",
-            move |mut handle| async move {
-                let call = async {
-                    let result: p::AgentVmTemplateResult =
-                        worker.v3("agent_vm/build_template", &json!({})).await?;
-                    Ok(q::VmSharedTemplateBuildResult {
-                        version: result.version.unwrap_or_default(),
-                        path: result.path.unwrap_or_default(),
-                        size_bytes: result
-                            .size_bytes
-                            .map(super::super::convert::num)
-                            .unwrap_or_default(),
-                    })
-                };
-                tokio::select! {
-                    done = call => done,
-                    () = handle.cancelled() => Ok(q::VmSharedTemplateBuildResult {
-                        version: String::new(),
-                        path: String::new(),
-                        size_bytes: windagent_api_v4::value::SafeU64::new(0),
-                    }),
-                }
+            move |_handle| async move {
+                let result: p::AgentVmTemplateResult =
+                    worker.v3("agent_vm/build_template", &json!({})).await?;
+                Ok(q::VmSharedTemplateBuildResult {
+                    version: result.version.unwrap_or_default(),
+                    path: result.path.unwrap_or_default(),
+                    size_bytes: result
+                        .size_bytes
+                        .map(super::super::convert::num)
+                        .unwrap_or_default(),
+                })
             },
         ))
     });
@@ -160,25 +134,19 @@ fn register_templates(router: &mut Router<Bridge>) {
         let worker = Arc::clone(&bridge);
         Ok(bridge.jobs.start::<q::VmSharedCleanup, _, _>(
             "Dọn thư mục phiên cũ trong máy ảo dùng chung",
-            move |mut handle| async move {
-                let call = async {
-                    let result: p::AgentVmCleanupResult = worker
-                        .v3(
-                            "agent_vm/cleanup",
-                            &json!({
-                                "name": params.name,
-                                "older_than_s": params.older_than_s.map(|v| v.get()),
-                            }),
-                        )
-                        .await?;
-                    Ok(q::VmSharedCleanupResult {
-                        removed: u32::try_from(result.removed.get()).unwrap_or(u32::MAX),
-                    })
-                };
-                tokio::select! {
-                    done = call => done,
-                    () = handle.cancelled() => Ok(q::VmSharedCleanupResult { removed: 0 }),
-                }
+            move |_handle| async move {
+                let result: p::AgentVmCleanupResult = worker
+                    .v3(
+                        "agent_vm/cleanup",
+                        &json!({
+                            "name": params.name,
+                            "older_than_s": params.older_than_s.map(|v| v.get()),
+                        }),
+                    )
+                    .await?;
+                Ok(q::VmSharedCleanupResult {
+                    removed: u32::try_from(result.removed.get()).unwrap_or(u32::MAX),
+                })
             },
         ))
     });
