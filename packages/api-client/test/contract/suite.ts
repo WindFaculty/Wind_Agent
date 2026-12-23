@@ -652,8 +652,15 @@ async function compactable(context: Context): Promise<string> {
   return session;
 }
 
-/** Await it at the top of a test file: the host is asked first what it serves. */
-export async function contractSuite(name: string, open: OpenHost): Promise<void> {
+/**
+ * Await it at the top of a test file: the host is asked first what it serves.
+ * Scenarios that need something in `unavailable` are skipped.
+ */
+export async function contractSuite(
+  name: string,
+  open: OpenHost,
+  unavailable: ContractNeed[] = [],
+): Promise<void> {
   let served = new Set<string>();
   await using(open, undefined, async ({ api }) => {
     const { methods } = await api.connect({ client: CLIENT });
@@ -664,6 +671,9 @@ export async function contractSuite(name: string, open: OpenHost): Promise<void>
       const missing = scenario.needs.filter((method) => !served.has(method));
       if (missing.length > 0) {
         console.warn(`Bỏ qua "${scenario.name}": host chưa có ${missing.join(", ")}.`);
+        test.skip(scenario.name, () => undefined);
+      } else if (scenario.host && unavailable.includes(scenario.host)) {
+        console.warn(`Bỏ qua "${scenario.name}": chưa dựng được host cho ${scenario.host}.`);
         test.skip(scenario.name, () => undefined);
       } else {
         test(scenario.name, () => using(open, scenario.host, scenario.run), 30_000);

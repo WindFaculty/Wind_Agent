@@ -6041,6 +6041,7 @@
               "$ref": "#/$defs/ToolStatus"
             },
             "title": {
+              "description": "What the tool acts on, without a verb: `src/auth/session.ts`,\n`bun test`, `refresh`. A screen adds the verb that fits `kind`.",
               "type": "string"
             },
             "tool": {
