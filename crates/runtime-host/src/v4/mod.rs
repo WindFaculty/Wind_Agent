@@ -10,11 +10,13 @@
 
 mod approval;
 mod change;
+mod checkpoints;
 mod convert;
 #[cfg(debug_assertions)]
 pub mod dev;
 mod error;
 mod file;
+mod git;
 mod history;
 mod notes;
 mod notification;
@@ -22,6 +24,7 @@ mod session;
 mod system;
 mod turn;
 mod workspace;
+mod worktrees;
 
 use std::io;
 use std::sync::Arc;
@@ -129,9 +132,12 @@ impl Host {
         approval::register(&mut router);
         notification::register(&mut router);
         change::register(&mut router);
+        checkpoints::register(&mut router);
         notes::register(&mut router);
         file::register(&mut router);
+        git::register(&mut router);
         workspace::register(&mut router);
+        worktrees::register(&mut router);
         workspace::start(&bridge);
         let describe = Arc::clone(&bridge);
         let server = Server::new(Arc::clone(&bridge), router, hub, move || HostDescription {

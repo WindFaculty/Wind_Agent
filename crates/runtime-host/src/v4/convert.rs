@@ -3,6 +3,7 @@
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use windagent_api_v4::ns::change;
+use windagent_api_v4::ns::git as git_ns;
 use windagent_api_v4::ns::session as v4;
 use windagent_api_v4::ns::turn::{ContentBlock, TurnState};
 use windagent_api_v4::ns::workspace as workspace_ns;
@@ -115,6 +116,22 @@ same_variants! {
     }
     review_state / v3_review_state: ReviewState = change::ReviewState {
         Unreviewed, Kept, Reverted, Partial, Conflict
+    }
+    checkpoint_kind / v3_checkpoint_kind: CheckpointKind = change::CheckpointKind {
+        TurnStart, TurnEnd, Rescue
+    }
+    push_mode / v3_push_mode: GitPushMode = git_ns::GitPushMode {
+        Normal, ForceWithLease
+    }
+    conflict_kind / v3_conflict_kind: GitConflictKind = git_ns::GitConflictKind {
+        BothModified, BothAdded, DeletedByUs, DeletedByThem, AddedByUs, AddedByThem,
+        BothDeleted, Other
+    }
+    operation_kind / v3_operation_kind: GitOperationKind = git_ns::GitOperationKind {
+        Merge, Rebase, CherryPick, Revert, Am
+    }
+    worktree_state / v3_worktree_state: WorktreeState = git_ns::WorktreeState {
+        Creating, Ready, Merging, Discarded, Leftover
     }
 }
 
