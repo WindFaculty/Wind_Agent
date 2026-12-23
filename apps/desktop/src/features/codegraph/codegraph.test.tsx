@@ -514,6 +514,9 @@ test("messages from the host are shown in Vietnamese, unknown ones as they are",
   expect(hostMessage("the repository is too large: 12 files are not in the graph")).toBe("Repo quá lớn: 12 file không có trong bản đồ.");
   expect(hostMessage("a type check needs 8 GB of free memory")).toBe("Phân tích kiểu cần 8 GB RAM trống.");
   expect(hostMessage("rust-analyzer exited with code 1")).toBe("rust-analyzer exited with code 1");
+  const { hitReason, skippedFile } = vi.codegraph;
+  expect(skippedFile("a.rs", "file is too large")).toBe("a.rs: file quá lớn");
+  expect(["words 2/3", "rpc handler", "something new"].map(hitReason)).toEqual(["khớp 2/3 từ", "hàm xử lý RPC", "something new"]);
 });
 
 test("a folder name shrinks, then takes its short form, then is cut", () => {

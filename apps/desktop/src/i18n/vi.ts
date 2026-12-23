@@ -96,8 +96,28 @@ export const vi = {
       };
       return known[message] ?? message;
     },
+    hitReason: (reason: string) => {
+      const words = /^words (\d+\/\d+)$/.exec(reason)?.[1];
+      if (words !== undefined) return `khớp ${words} từ`;
+      const known: Record<string, string> = {
+        "exact name": "đúng tên",
+        "name prefix": "đầu tên",
+        "name contains": "chứa trong tên",
+        path: "đường dẫn",
+        "rpc handler": "hàm xử lý RPC",
+        "rpc caller": "nơi gọi RPC",
+      };
+      return known[reason] ?? reason;
+    },
     skipped: (count: number) => `Bỏ qua ${count} file`,
-    skippedFile: (path: string, reason: string) => `${path}: ${reason}`,
+    skippedFile: (path: string, reason: string) => {
+      const known: Record<string, string> = {
+        "file is too large": "file quá lớn",
+        "file is not UTF-8": "không phải UTF-8",
+        "extraction failed": "không phân tích được",
+      };
+      return `${path}: ${known[reason] ?? reason}`;
+    },
     loadFailed: (reason: string) => `Không tải được: ${reason}`,
     actionFailed: (reason: string) => `Thao tác thất bại: ${reason}`,
     retry: "Thử lại",

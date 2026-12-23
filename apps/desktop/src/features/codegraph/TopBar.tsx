@@ -77,7 +77,7 @@ export function TopBar({
                       <span className="cg-row-name">{hit.node.name}</span>
                       <span className={`cg-badge cg-b-${hit.boundary}`}>{t.boundaries[hit.boundary]}</span>
                       <span className="cg-row-path muted">{t.location(hit.node.file, hit.node.line)}</span>
-                      <span className="muted">{hit.reason}</span>
+                      <span className="muted">{t.hitReason(hit.reason)}</span>
                     </button>
                   </li>
                 ))}
