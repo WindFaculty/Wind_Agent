@@ -204,7 +204,7 @@ worker_orch_tool!(
 worker_orch_tool!(
     OrchDone,
     "orch_done",
-    "Report the result of this task exactly once, even on failure, and end your turn. `outcome` is `succeeded` (finished the task, even if findings are bad) or `failed` (could not finish). `summary` is three sentences: what you did, what you found, what is left. `files_modified` lists real changed files only when known. The host fills the task and dispatch ids.",
+    "Report the result of this task exactly once, even on failure, and end your turn. `outcome` is `succeeded` (finished the task, even if findings are bad) or `failed` (could not finish). `summary` is three sentences: what you did, what you found, what is left. If any requirement or given example is knowingly not met, start `summary` with `NOT MET:` and say what is missing. `files_modified` lists real changed files only when known. The host fills the task and dispatch ids.",
     OrchDoneParams,
     validate_done,
     done
@@ -384,6 +384,11 @@ mod tests {
             .into_iter()
             .find(|tool| tool.manifest().name == name)
             .expect("worker tool")
+    }
+
+    #[test]
+    fn done_description_asks_to_mark_unmet_requirements() {
+        assert!(OrchDone.manifest().description.contains("`NOT MET:`"));
     }
 
     #[test]

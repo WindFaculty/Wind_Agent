@@ -378,6 +378,13 @@
               <li>Worktree của worker có <code>.windagent/tmp/.gitignore</code> chứa <code>*</code>, nên <code>git status</code> không liệt kê tệp nháp. Không ghi vào <code>info/exclude</code> chung của repo. Phiên dùng chung workspace không được thêm tệp này. <code>list_dir</code> hỏi đúng <code>.windagent/tmp</code> hoặc thư mục dưới nó thì vẫn liệt kê cả tệp bị ignore; nơi khác giữ nguyên.</li>
               <li>Với một chương trình mới độc lập, lần <code>solution_check</code> đạt sau lần sửa cuối của tệp đích là đủ bằng chứng; sửa tệp nháp không làm nó hết hạn. Không đổi quyền duyệt xóa.</li>
             </ul>
+            <h3>Không báo xong khi còn yêu cầu chưa đạt (FW11)</h3>
+            <ul>
+              <li><code>outcome</code> giữ nguyên hai giá trị. Khi worker biết còn yêu cầu hoặc ví dụ trong đề chưa đạt, <code>summary</code> phải mở đầu bằng <code>NOT MET:</code> rồi nêu phần thiếu (mô tả <code>orch_done</code>, tool <code>done</code> của worker ngoài, preamble). Lời dặn coordinator coi kết quả đó là chưa xong, kể cả khi outcome là <code>succeeded</code>. Thư gửi coordinator giữ nguyên toàn bộ <code>summary</code>.</li>
+              <li>Giới hạn: host không xét dấu này, nên task vẫn chuyển <code>completed</code> và task phụ thuộc vẫn được mở. Worker không theo lời dặn thì không có gì chặn.</li>
+              <li>Skill <code>solution-checking</code>: đưa mọi ví dụ của đề vào <code>--examples</code> ngay lần kiểm đầu; <code>brute</code> làm theo cách khác; chạy đầu vào lớn nhất, đề không nêu giới hạn thì lấy vài giây; vượt giới hạn là chưa xong, chậm từ khoảng hai lần thì đổi thuật toán thay vì chỉnh hằng số.</li>
+              <li><code>solution_check</code> không chạy và không tính lượt khi mọi lời giải trùng <code>--brute</code> (bỏ khoảng trắng) mà bản vét cạn đang làm chuẩn; chỉ một phần trùng thì vẫn chạy và kèm cảnh báo. Có <code>--checker</code> hoặc mọi ví dụ đã có đáp án thì không áp dụng. Giới hạn: bản chép chỉ đổi tên biến hoặc thêm chú thích không bị phát hiện.</li>
+            </ul>
           </section>
           <section id="do">
             <h2>6. Cách đo và điều kiện đạt</h2>

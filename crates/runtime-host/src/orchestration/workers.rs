@@ -148,7 +148,7 @@ pub fn worker_preamble(input: &WorkerPreambleInput<'_>) -> String {
         "Ask the coordinator with {ask}, then end your turn; you will be woken with the answer. Never use a local question prompt such as AskUserQuestion; the coordinator cannot see or answer it. If a tool call pauses for permission approval, end your turn; when the answer arrives, retry the same call with the same arguments only if it was approved."
     ));
     sections.push(format!(
-        "Send {done} exactly once, even on failure: outcome succeeded means you finished the task even if results are bad (for example tests found bugs); failed means only that you could not finish (for example no access to the repository). List the problems in the summary. The summary is three sentences: what you did, what you found, what is left. Add files_modified only with real values."
+        "Send {done} exactly once, even on failure: outcome succeeded means you finished the task even if results are bad (for example tests found bugs); failed means only that you could not finish (for example no access to the repository). List the problems in the summary. The summary is three sentences: what you did, what you found, what is left. Add files_modified only with real values. If any requirement or given example is knowingly not met, start the summary with \"NOT MET:\" and say what is missing."
     ));
     sections.push(format!(
         "Unless the task asks you to keep waiting, if your work is waiting on CI or a review, send {done} now and say what is still pending; task waiting instructions override this rule."
@@ -3963,6 +3963,7 @@ mod tests {
         assert!(code.contains(".windagent/tmp/") && code.contains("solution_check"));
         // FW10: skill bundled cũng dặn như vậy (test trong `bundled_skills`).
         assert!(code.contains("do not delete them"));
+        assert!(code.contains("start the summary with \"NOT MET:\""));
         assert!(code.ends_with("=== TASK ===\nx"));
         let docs = text(Some(WorkerKind::Docs), PreambleTools::Internal);
         assert!(docs.contains(".windagent/tmp/") && !docs.contains("solution_check"));

@@ -98,6 +98,22 @@ mod tests {
     }
 
     #[test]
+    fn solution_checking_asks_for_examples_an_independent_brute_and_a_fast_enough_algorithm() {
+        let raw = bundled_skill_markdown("solution-checking").expect("bundled");
+        let text = raw.split_whitespace().collect::<Vec<_>>().join(" ");
+        for needle in [
+            "from the first check: they run before the random inputs",
+            "`brute` must solve the problem a different way",
+            "allow a few seconds",
+            "Over the limit means not done",
+            "change the algorithm",
+            "Do not tune constants",
+        ] {
+            assert!(text.contains(needle), "{needle}");
+        }
+    }
+
+    #[test]
     fn test_first_bugfix_has_probe_sections() {
         let skill = bundled_skill_markdown("test-first-bugfix").expect("test-first-bugfix bundled");
         for needle in [

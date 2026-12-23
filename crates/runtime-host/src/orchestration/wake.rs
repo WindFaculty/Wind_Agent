@@ -857,6 +857,39 @@ mod tests {
     }
 
     #[test]
+    fn coordinator_mail_keeps_a_long_worker_summary_from_its_first_word() {
+        let (store, _dir) = open_store();
+        let run = insert_run(&store, "sess_coord");
+        let task = insert_ready_task(&store, &run, "Task A");
+        let dispatch = start(&store, &task, None, 2_000);
+        let body = format!(
+            "outcome: succeeded\nNOT MET: sample 2 runs over the limit. {}END",
+            "x".repeat(3_900)
+        );
+        send_message(
+            &store,
+            &SendMessage {
+                run_id: run.id.clone(),
+                from: "agent:internal".to_string(),
+                sender_dispatch_id: Some(dispatch.id.clone()),
+                to: run_mailbox(&run.id),
+                kind: OrchMessageKind::WorkerDone,
+                subject: "task done".to_string(),
+                body: body.clone(),
+                thread_id: None,
+            },
+            &SendOptions::default(),
+            SafeU64::new(2_100),
+        )
+        .unwrap();
+        let batch =
+            mailbox::receive_batch(&store, &run_mailbox(&run.id), None, SafeU64::new(2_300))
+                .unwrap()
+                .expect("batch");
+        assert!(format_batch_for_coordinator(&store, &run, &batch).contains(&body));
+    }
+
+    #[test]
     fn format_batch_for_worker_keeps_answer_trusted_and_wraps_helper_done() {
         let (store, _dir) = open_store();
         let run = insert_run(&store, "sess_coord");

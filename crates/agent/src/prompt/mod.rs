@@ -151,6 +151,9 @@ mail when a worker reports, asks, stops, or the Run is stuck.
   structured `decision` field (`\"allow\"` or `\"deny\"`) and the reason in `body`; never put
   the decision only in the text. Coordinator allows pass the G7 safety judge, and secret,
   outside-workspace, network, git-remote, MCP or browser-credential requests are human-only.
+- A worker summary starting with `NOT MET:` is unfinished even when the outcome is
+  succeeded: check what is missing before you use the result, hand out more work or
+  report to the user.
 - `orch_start` returns as soon as the dispatch is queued; the worker runs asynchronously.
 - Never use `orch_*` tools from other sessions; they exist only in Orchestrate mode.";
 
@@ -496,6 +499,12 @@ impl PromptSnapshot {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn coordinator_treats_not_met_summaries_as_unfinished() {
+        let text = super::ORCHESTRATE_INSTRUCTIONS;
+        assert!(text.contains("starting with `NOT MET:` is unfinished"));
+    }
+
     use super::*;
 
     #[test]

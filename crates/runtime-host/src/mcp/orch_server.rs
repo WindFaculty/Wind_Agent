@@ -252,7 +252,7 @@ pub fn tool_definitions() -> Vec<Tool> {
         ),
         Tool::new(
             "done",
-            "Report the task finished exactly once (succeeded or failed) with a summary and optional modified files.",
+            "Report the task finished exactly once (succeeded or failed) with a summary and optional modified files. If any requirement or given example is knowingly not met, start the summary with `NOT MET:` and say what is missing.",
             schema(json!({
                 "type": "object",
                 "additionalProperties": false,

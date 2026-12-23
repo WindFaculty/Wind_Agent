@@ -9,7 +9,9 @@ requires-tools: solution_check
 1. Read the limits and the exact input/output format. Note the largest input.
 2. Write your solution to its target file first. Then write two small files:
    `brute` (obviously correct, slow is fine) and `gen` (reads an integer seed
-   from stdin, prints one small random input, using that seed).
+   from stdin, prints one small random input, using that seed). `brute` must
+   solve the problem a different way, usually by trying everything. A copy of
+   the solution proves nothing.
    When the task asks for a function or class instead of a program, write a
    small driver per version: read the input (for example one JSON value per
    argument, or one operation per line for a class), call the function, print
@@ -19,12 +21,16 @@ requires-tools: solution_check
    not a shell, so no `cd`, pipes or redirects):
    `solution_check --brute .windagent/tmp/brute.py --gen .windagent/tmp/gen.py solution.py`
    For files other than `.py` add `--run "node {file}"` or the like.
-   Put public examples in a JSON list of `{"input", "expected"}` and add
-   `--examples .windagent/tmp/examples.json`.
+   When the task gives examples, put all of them in a JSON list of
+   `{"input", "expected"}` and add `--examples .windagent/tmp/examples.json`
+   from the first check: they run before the random inputs.
 4. On a failure, reason from the smallest failing input, fix the solution and
    check again. If two different approaches disagree, that input decides.
 5. When the task allows several correct answers, add `--checker checker.py`.
-6. Before answering, run one input of the largest size to check the time limit.
+6. Before answering, run one input of the largest size. If the task states no
+   time limit, allow a few seconds. Over the limit means not done. At about
+   twice the limit or worse, change the algorithm: start again from the limits
+   in the task. Do not tune constants (types, preallocation).
 
 For a new standalone program, a check that passes after the last edit of the
 target file is enough evidence: editing scratch files does not make it stale.
