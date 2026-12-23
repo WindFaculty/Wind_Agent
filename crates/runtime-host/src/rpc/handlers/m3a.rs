@@ -12,7 +12,7 @@ use std::sync::Arc;
 use serde_json::{Value, json};
 use windagent_agent::{add_entry, delete_entry, list_memories, undo_batch, update_entry};
 use windagent_protocol::v3::{
-    CHECKPOINT_DIFF, CHECKPOINT_LIST, CHECKPOINT_RESTORE, CheckpointDiffParams,
+    CHECKPOINT_DIFF, CHECKPOINT_LIST, CHECKPOINT_RESTORE, ChangeSource, CheckpointDiffParams,
     CheckpointDiffResult, CheckpointKind, CheckpointListParams, CheckpointListResult,
     CheckpointRestoreParams, CheckpointRestoreResult, ErrorCode, HOOKS_APPROVE, HOOKS_LIST,
     HOOKS_SET_ENABLED, HookSource, HooksApproveParams, HooksApproveResult, HooksListParams,
@@ -24,6 +24,7 @@ use windagent_protocol::v3::{
     McpTransport, McpUpsertParams, McpUpsertResult, MemoryAction, MemoryDeleteParams,
     MemoryDeleteResult, MemoryListParams, MemoryListResult, MemoryScope, MemorySource,
     MemoryUndoParams, MemoryUpdateParams, MemoryUpdateResult, RewindScope, RpcError, WorkspaceId,
+    WorkspaceUpdate,
 };
 use windagent_store::{AuditKind, AuditRecord, ProfileRoot};
 
@@ -755,6 +756,12 @@ async fn checkpoint_restore(ctx: Arc<HostContext>, params: Value) -> HandlerResu
         .map_err(CheckpointError::into_error_code)?;
 
     if !outcome.restored_paths.is_empty() {
+        workspace
+            .emit(WorkspaceUpdate::FilesChanged {
+                paths: outcome.restored_paths.clone(),
+                source: ChangeSource::Revert,
+            })
+            .await;
         let loaded_sessions: Vec<Arc<crate::actors::SessionActor>> = state
             .sessions
             .read()

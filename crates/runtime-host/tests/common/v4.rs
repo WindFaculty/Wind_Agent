@@ -49,14 +49,27 @@ impl Client {
     }
 
     pub fn event(&mut self, topic: &str, kind: &str) -> Value {
-        self.host
+        self.event_where(topic, kind, |_| true)
+    }
+
+    /// Waits for an event of `kind` on `topic` whose data matches `wanted`,
+    /// leaving events of other paths or sources for later waits.
+    pub fn event_where(
+        &mut self,
+        topic: &str,
+        kind: &str,
+        wanted: impl Fn(&Value) -> bool,
+    ) -> Value {
+        let data = self
+            .host
             .wait_for(Duration::from_secs(30), |message| {
                 message["method"] == "event"
                     && message["params"]["topic"] == topic
                     && message["params"]["type"] == kind
+                    && wanted(&message["params"]["data"])
             })
-            .unwrap_or_else(|| panic!("no {kind} on {topic}"))["params"]["data"]
-            .take()
+            .unwrap_or_else(|| panic!("no matching {kind} on {topic}"));
+        data["params"]["data"].clone()
     }
 
     pub fn close(mut self) {
