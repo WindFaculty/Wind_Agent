@@ -246,4 +246,49 @@ describe("voice", () => {
     expect(now.paused?.target.kind).toBe("assistant");
     expect(code(() => host.send("voice.call.start", { target: { kind: "session", session_id: "x" } }))).toBe("not_found");
   });
+
+  test("a paused call keeps its line, reconnect opens a new one, and barge-in is announced", async () => {
+    const host = await connect();
+    const session = host.newSession();
+    const target = { kind: "session" as const, session_id: session };
+    host.send("event.subscribe", {
+      topics: [{ topic: "voice" }, { topic: `session:${session}` }],
+    });
+    const first = host.send("voice.call.start", { target });
+    const other = host.send("voice.call.start", { target: { kind: "assistant" } });
+    expect(other.audio.url).not.toBe(first.audio.url);
+    host.send("voice.call.stop", { call_id: other.call.call_id });
+
+    // A call resumed after pausing still has its old WebSocket.
+    const same = host.send("voice.call.start", { target });
+    expect(same.call).toMatchObject({ call_id: first.call.call_id, state: "listening" });
+    expect(same.audio.url).toBe(first.audio.url);
+
+    const second = host.send("voice.call.start", { target: { kind: "assistant" } });
+    const paused = host.send("voice.call.get", {});
+    expect(paused.paused?.call_id).toBe(first.call.call_id);
+    // Calling again while it waits replaces a lost WebSocket, as the doc says.
+    const reconnected = host.send("voice.call.start", { target });
+    expect(reconnected.call).toMatchObject({
+      call_id: first.call.call_id,
+      state: "listening",
+    });
+    expect(reconnected.audio.url).not.toBe(first.audio.url);
+    expect(reconnected.audio.url).not.toBe(other.audio.url);
+    expect(host.send("voice.call.get", {}).paused?.call_id).toBe(second.call.call_id);
+
+    const states = host.events
+      .filter((event) => event.topic === "voice")
+      .map((event) => event.data as VoiceCall)
+      .filter((call) => call.call_id === first.call.call_id)
+      .map((call) => call.state);
+    expect(states).toContain("paused");
+    expect(states).toContain("listening");
+
+    host.advance(60_000);
+    const interrupted = host.events.filter(
+      (event) => event.topic === `session:${session}` && event.type === "audio.interrupted",
+    );
+    expect(interrupted).toHaveLength(1);
+  });
 });

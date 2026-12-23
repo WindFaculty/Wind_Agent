@@ -39,6 +39,9 @@ pub struct MethodSpec {
 pub trait Method {
     type Params: Serialize + DeserializeOwned + JsonSchema + Send + 'static;
     type Result: Serialize + DeserializeOwned + JsonSchema + Send + 'static;
+    /// Payload of `Job.result` for a `job` method; [`Empty`](crate::value::Empty)
+    /// for every other kind.
+    type JobResult: Serialize + DeserializeOwned + JsonSchema + Send + 'static;
     const SPEC: MethodSpec;
 }
 
@@ -62,6 +65,9 @@ pub struct MethodEntry {
     pub spec: MethodSpec,
     pub params: String,
     pub result: String,
+    /// Type of `Job.result`; only on `job` methods.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub job_result: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -91,10 +97,16 @@ impl Registry {
     pub fn method<M: Method>(&mut self) {
         let params = self.name::<M::Params>();
         let result = self.name::<M::Result>();
+        let job_result = if M::SPEC.kind == MethodKind::Job {
+            Some(self.name::<M::JobResult>())
+        } else {
+            None
+        };
         self.methods.push(MethodEntry {
             spec: M::SPEC,
             params,
             result,
+            job_result,
         });
     }
 
@@ -119,19 +131,22 @@ impl Registry {
 ///     group A;
 ///     /// Lists sessions, newest first.
 ///     query "session.list" SessionList(SessionListParams) -> SessionListResult, v3 ["session/list"];
-///     /// Pulls a local model.
-///     job "model.local.pull" ModelLocalPull(ModelLocalPullParams) -> JobAccepted, v3 ["ollama/pull"];
+///     /// Pulls a local model; `Job.result` is the `ModelRefreshResult`.
+///     job "model.refresh" ModelRefresh(ModelRefreshParams) -> JobAccepted => ModelRefreshResult, v3 ["models/refresh"];
 ///     /// Slow command with its own time limit.
 ///     command "git.push" GitPush(GitPushParams) -> GitPushResult, v3 ["git/push"], timeout_ms 300_000;
 /// }
 /// ```
+///
+/// Every `job` declares the type of its `Job.result` after `=>`; use
+/// `Empty` when it has none.
 #[macro_export]
 macro_rules! methods {
     (
         group $group:ident;
         $(
             $(#[doc = $doc:literal])+
-            $kind:ident $name:literal $type:ident($params:ty) -> $result:ty,
+            $kind:ident $name:literal $type:ident($params:ty) -> $result:ty $(=> $job_result:ty)?,
             v3 [$($v3:literal),*] $(, timeout_ms $timeout:literal)?;
         )+
     ) => {
@@ -143,6 +158,7 @@ macro_rules! methods {
             impl $crate::method::Method for $type {
                 type Params = $params;
                 type Result = $result;
+                type JobResult = $crate::methods!(@job_result $kind $(=> $job_result)?);
                 const SPEC: $crate::method::MethodSpec = $crate::method::MethodSpec {
                     name: $name,
                     kind: $crate::methods!(@kind $kind),
@@ -158,6 +174,10 @@ macro_rules! methods {
             $(registry.method::<$type>();)+
         }
     };
+    (@job_result job => $job_result:ty) => { $job_result };
+    (@job_result job) => { compile_error!("a job method declares its Job.result type after `=>`; use `Empty` when it has none") };
+    (@job_result $other:ident => $job_result:ty) => { compile_error!("only job methods declare a Job.result type after `=>`") };
+    (@job_result $other:ident) => { $crate::value::Empty };
     (@kind query) => { $crate::method::MethodKind::Query };
     (@kind command) => { $crate::method::MethodKind::Command };
     (@kind job) => { $crate::method::MethodKind::Job };

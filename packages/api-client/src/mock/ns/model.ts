@@ -175,7 +175,7 @@ function publishProvider(host: MockHost, record: ProviderRecord): void {
   host.bus.publish("model", { type: "provider.updated", data: providerView(host.store, record) });
 }
 
-function credentialView(store: Store, record: ProviderRecord): CredentialStatus {
+function credentialView(record: ProviderRecord): CredentialStatus {
   return {
     provider_id: record.provider_id,
     has_key: record.auth === "none" ? true : record.credential_saved,
@@ -612,7 +612,7 @@ export const modelHandlers = {
   "credential.status": (_, { host }) => {
     const state = stateOf(host.store);
     const items: CredentialStatus[] = [...state.providers.values()].map((record) =>
-      credentialView(host.store, record),
+      credentialView(record),
     );
     items.push({ provider_id: "exa", has_key: state.exaHasKey });
     return { items, watermark: host.bus.watermark("model") };
@@ -632,7 +632,7 @@ export const modelHandlers = {
     record.credential_saved = true;
     host.bus.publish("model", {
       type: "credential.changed",
-      data: credentialView(host.store, record),
+      data: credentialView(record),
     });
     publishProvider(host, record);
     return { stored: true };
@@ -647,7 +647,7 @@ export const modelHandlers = {
     const record = provider(host, provider_id);
     if (record.auth === "none") invalid("provider_id", "Provider này không cần khóa.");
     record.credential_saved = false;
-    const status = credentialView(host.store, record);
+    const status = credentialView(record);
     host.bus.publish("model", { type: "credential.changed", data: status });
     publishProvider(host, record);
     return status;

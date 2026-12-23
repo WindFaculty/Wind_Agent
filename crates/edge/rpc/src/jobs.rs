@@ -50,7 +50,8 @@ impl Jobs {
         })
     }
 
-    /// Runs `work` in the background as a job of method `M`.
+    /// Runs `work` in the background as a job of method `M`; the value it
+    /// returns becomes `Job.result`, typed by the method's declared result.
     ///
     /// On cancellation the work is dropped at its next `await`; work that has
     /// to clean up watches [`JobHandle::cancelled`] itself through a task it owns.
@@ -58,7 +59,7 @@ impl Jobs {
     where
         M: Method<Result = JobAccepted>,
         F: FnOnce(JobHandle) -> R,
-        R: Future<Output = Result<Value, ApiError>> + Send + 'static,
+        R: Future<Output = Result<M::JobResult, ApiError>> + Send + 'static,
     {
         let id = JobId::from(format!("job_{}", uuid::Uuid::new_v4().simple()));
         let (cancel, cancelled) = watch::channel(false);
@@ -113,6 +114,11 @@ impl Jobs {
                     ErrorCode::Internal,
                     "Tác vụ dừng vì lỗi bên trong.",
                 ))
+            });
+            let outcome = outcome.and_then(|result| {
+                serde_json::to_value(result).map_err(|_| {
+                    ApiError::new(ErrorCode::Internal, "Không mã hóa được kết quả tác vụ.")
+                })
             });
             jobs.finish(&finished, outcome);
         });

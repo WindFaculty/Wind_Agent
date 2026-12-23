@@ -355,7 +355,21 @@ export class Orchestration {
       worker.usage.input_tokens += 3000;
       worker.usage.output_tokens += 300;
       worker.cost_usd = (Number(worker.cost_usd) + COST_PER_CALL).toFixed(2);
-      this.store.tokens += 3300;
+      const at = this.store.now();
+      this.store.recordUsage({
+        call_id: this.store.id("call"),
+        provider_id: worker.model_ref.provider_id,
+        model_id: worker.model_ref.model_id,
+        caller: { kind: "worker", name: worker.title },
+        ...(worker.session_id !== undefined && { session_id: worker.session_id }),
+        attempts: [worker.model_ref],
+        started_ms: at,
+        ended_ms: at,
+        duration_ms: 0,
+        usage: { input_tokens: 3000, output_tokens: 300, reasoning_tokens: 0, cached_tokens: 0 },
+        cost_usd: COST_PER_CALL.toFixed(2),
+        ok: true,
+      });
     }
     if (worker.progress === 1) {
       this.end(record, worker, "succeeded", "Đã nộp kết quả");

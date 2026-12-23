@@ -189,7 +189,10 @@ export function currentSetting(store: Store): Setting {
 }
 
 export const settingHandlers = {
-  "setting.get": (_, { host }) => currentSetting(host.store),
+  "setting.get": (_, { host }) => ({
+    setting: currentSetting(host.store),
+    watermark: host.bus.watermark("setting"),
+  }),
   "setting.update": (params, { host }) => {
     const current = currentSetting(host.store);
     if (params.expected_revision !== undefined && params.expected_revision !== current.revision) {
@@ -229,6 +232,7 @@ export const settingHandlers = {
     if (params.external_agents !== undefined) next.external_agents = params.external_agents;
     if (params.acp_agents !== undefined) next.acp_agents = params.acp_agents;
     settings.set(host.store, next);
+    host.bus.publish("setting", { type: "setting.updated", data: next });
     return next;
   },
 } satisfies Handlers;

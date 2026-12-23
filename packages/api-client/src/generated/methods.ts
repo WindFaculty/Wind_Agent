@@ -2,6 +2,7 @@
 
 import type * as T from "./types";
 import type { CallOptions } from "../client";
+import type { JobHandle } from "../job";
 
 export const API_VERSION = 4;
 
@@ -197,12 +198,13 @@ export interface MethodTypes {
   "credential.delete": { params: T.CredentialDeleteParams; result: T.CredentialStatus };
   "model.local.status": { params: T.Empty; result: T.LocalModelStatus };
   "model.local.pull": { params: T.ModelLocalPullParams; result: T.JobAccepted };
-  "setting.get": { params: T.Empty; result: T.Setting };
+  "setting.get": { params: T.Empty; result: T.SettingGetResult };
   "setting.update": { params: T.SettingUpdateParams; result: T.Setting };
   "file.list": { params: T.FileListParams; result: T.FileListResult };
   "file.read": { params: T.FileReadParams; result: T.FileReadResult };
   "file.write": { params: T.FileWriteParams; result: T.FileWriteResult };
   "file.search": { params: T.FileSearchParams; result: T.FileSearchResult };
+  "file.find": { params: T.FileFindParams; result: T.FileFindResult };
   "file.preview.open": { params: T.FilePreviewOpenParams; result: T.FilePreviewOpenResult };
   "change.list": { params: T.ChangeListParams; result: T.ChangeListResult };
   "change.get": { params: T.ChangeGetParams; result: T.Change };
@@ -473,6 +475,7 @@ export const METHODS: Readonly<Record<MethodName, MethodSpec>> = {
   "file.read": { kind: "query", group: "B", timeout_ms: 30000 },
   "file.write": { kind: "command", group: "B", timeout_ms: 60000 },
   "file.search": { kind: "query", group: "B", timeout_ms: 30000 },
+  "file.find": { kind: "query", group: "B", timeout_ms: 30000 },
   "file.preview.open": { kind: "command", group: "B", timeout_ms: 60000 },
   "change.list": { kind: "query", group: "B", timeout_ms: 30000 },
   "change.get": { kind: "query", group: "B", timeout_ms: 30000 },
@@ -587,6 +590,7 @@ export type Topic =
   | `workspace:${string}`
   | "workspaces"
   | "model"
+  | "setting"
   | "run"
   | "extension"
   | "browser";
@@ -622,13 +626,15 @@ export type EventOf<N extends Topic> = N extends "system"
                             ? T.WorkspacesEvent
                             : N extends "model"
                               ? T.ModelEvent
-                              : N extends "run"
-                                ? T.RunEvent
-                                : N extends "extension"
-                                  ? T.ExtensionEvent
-                                  : N extends "browser"
-                                    ? T.BrowserEvent
-                                    : never;
+                              : N extends "setting"
+                                ? T.SettingEvent
+                                : N extends "run"
+                                  ? T.RunEvent
+                                  : N extends "extension"
+                                    ? T.ExtensionEvent
+                                    : N extends "browser"
+                                      ? T.BrowserEvent
+                                      : never;
 
 /** Topic families, and whether a topic of the family needs an id. */
 export const TOPICS = {
@@ -662,6 +668,8 @@ export const TOPICS = {
   workspaces: { keyed: false },
   /** Model catalogue, providers and keys, limits, automatic model settings and usage cost. */
   model: { keyed: false },
+  /** The settings after a change. */
+  setting: { keyed: false },
   /** Schedules, background runs, triggers, the attention inbox and insights. */
   run: { keyed: false },
   /** Skills, MCP servers, hooks and external agents. */
@@ -702,7 +710,7 @@ export interface Api {
     /** Continues a turn that a restart interrupted. */
     resume(params: T.SessionResumeParams, options?: CallOptions): Promise<T.SessionResumeResult>;
     /** Summarises old history to free context. */
-    compact(params: T.SessionIdParams, options?: CallOptions): Promise<T.JobAccepted>;
+    compact(params: T.SessionIdParams, options?: CallOptions): Promise<JobHandle<T.Empty>>;
     /** Deletes a session and its history. */
     delete(params: T.SessionIdParams, options?: CallOptions): Promise<T.Empty>;
     /** Changes the title. */
@@ -804,7 +812,10 @@ export interface Api {
         upsert(params: T.EvalSuiteUpsertParams, options?: CallOptions): Promise<T.EvalSuite>;
       };
       /** Runs a suite with one employee. `Job.result` is `{ "eval_run_id" }`. */
-      run(params: T.EvalRunParams, options?: CallOptions): Promise<T.JobAccepted>;
+      run(
+        params: T.EvalRunParams,
+        options?: CallOptions,
+      ): Promise<JobHandle<T.CompanyEvalRunResult>>;
       /** Reads an evaluation run and its results. */
       get(params: T.EvalGetParams, options?: CallOptions): Promise<T.EvalRun>;
     };
@@ -877,9 +888,9 @@ export interface Api {
   };
   voice: {
     call: {
-      /** Starts a voice call with an agent or the assistant. The app has one microphone: a call that is running is paused, and goes on when this one ends. */
+      /** Starts a voice call with an agent or the assistant. The app has one microphone: a call that is running is paused and resumes when this one ends or stops. A paused call keeps its audio WebSocket; the host sends nothing and ignores its audio while paused, `call.updated` reports the pause and the resume, and if the WebSocket dropped while paused, call `voice.call.start` for the paused target to open a new one. */
       start(params: T.VoiceCallStartParams, options?: CallOptions): Promise<T.VoiceCallStartResult>;
-      /** Ends the voice call. Succeeds when it already ended. */
+      /** Ends the voice call; the paused call, if any, resumes. Succeeds when it already ended. */
       stop(params: T.VoiceCallStopParams, options?: CallOptions): Promise<T.Empty>;
       /** Which call holds the microphone, and which one waits paused. */
       get(params?: T.Empty, options?: CallOptions): Promise<T.VoiceCallGetResult>;
@@ -913,9 +924,9 @@ export interface Api {
       set(params: T.VmNetworkSetParams, options?: CallOptions): Promise<T.VmStatus>;
     };
     /** Brings the guest changes into the workspace. `Job.result` is `{ "files_changed", "files_deleted", "conflicts" }`. */
-    import(params: T.VmIdParams, options?: CallOptions): Promise<T.JobAccepted>;
+    import(params: T.VmIdParams, options?: CallOptions): Promise<JobHandle<T.VmImportResult>>;
     /** Copies the guest changes to the shared work folder. `Job.result` is `{ "files_changed" }`. */
-    export(params: T.VmIdParams, options?: CallOptions): Promise<T.JobAccepted>;
+    export(params: T.VmIdParams, options?: CallOptions): Promise<JobHandle<T.VmExportResult>>;
     /** Last lines of the machine log. */
     log(params: T.VmLogParams, options?: CallOptions): Promise<T.VmLogResult>;
     /** End of the serial console of the guest. */
@@ -980,7 +991,10 @@ export interface Api {
       /** State, size and sessions of the shared machine. */
       status(params?: T.VmSharedParams, options?: CallOptions): Promise<T.SharedVmStatusResult>;
       /** Boots the shared machine. `Job.result` is `{ "name" }`. */
-      start(params?: T.VmSharedStartParams, options?: CallOptions): Promise<T.JobAccepted>;
+      start(
+        params?: T.VmSharedStartParams,
+        options?: CallOptions,
+      ): Promise<JobHandle<T.VmSharedStartResult>>;
       /** Stops the shared machine. */
       stop(params: T.VmSharedStopParams, options?: CallOptions): Promise<T.SharedVmStatus>;
       resource: {
@@ -989,14 +1003,23 @@ export interface Api {
       };
       disk: {
         /** Grows the disk; it cannot shrink. `Job.result` is `{ "disk_gib" }`. */
-        resize(params: T.VmSharedDiskResizeParams, options?: CallOptions): Promise<T.JobAccepted>;
+        resize(
+          params: T.VmSharedDiskResizeParams,
+          options?: CallOptions,
+        ): Promise<JobHandle<T.VmSharedDiskResizeResult>>;
       };
       template: {
         /** Builds the base template. `Job.result` is `{ "version", "path", "size_bytes" }`. */
-        build(params?: T.Empty, options?: CallOptions): Promise<T.JobAccepted>;
+        build(
+          params?: T.Empty,
+          options?: CallOptions,
+        ): Promise<JobHandle<T.VmSharedTemplateBuildResult>>;
       };
       /** Removes folders of idle sessions. `Job.result` is `{ "removed" }`. */
-      cleanup(params?: T.VmSharedCleanupParams, options?: CallOptions): Promise<T.JobAccepted>;
+      cleanup(
+        params?: T.VmSharedCleanupParams,
+        options?: CallOptions,
+      ): Promise<JobHandle<T.VmSharedCleanupResult>>;
     };
     sync: {
       /** Files changed in the guest that the workspace does not have, by path. */
@@ -1117,7 +1140,10 @@ export interface Api {
     /** Lists the model catalogue, of one provider when `provider_id` is set. */
     list(params?: T.ModelListParams, options?: CallOptions): Promise<T.ModelListResult>;
     /** Refreshes the catalogue from the providers; `Job.result` has `{ "models": count }`. */
-    refresh(params?: T.ModelRefreshParams, options?: CallOptions): Promise<T.JobAccepted>;
+    refresh(
+      params?: T.ModelRefreshParams,
+      options?: CallOptions,
+    ): Promise<JobHandle<T.ModelRefreshResult>>;
     enabled: {
       /** Turns models of one provider on or off; returns the provider's models afterwards. */
       set(params: T.ModelEnabledSetParams, options?: CallOptions): Promise<T.ModelEnabledSetResult>;
@@ -1132,7 +1158,7 @@ export interface Api {
       /** Reports whether the local runtime runs and which models are loaded. */
       status(params?: T.Empty, options?: CallOptions): Promise<T.LocalModelStatus>;
       /** Downloads a model into the local runtime; `Job.result` is empty. */
-      pull(params: T.ModelLocalPullParams, options?: CallOptions): Promise<T.JobAccepted>;
+      pull(params: T.ModelLocalPullParams, options?: CallOptions): Promise<JobHandle<T.Empty>>;
     };
   };
   provider: {
@@ -1162,7 +1188,7 @@ export interface Api {
   };
   setting: {
     /** Reads every settings section together with the settings revision. */
-    get(params?: T.Empty, options?: CallOptions): Promise<T.Setting>;
+    get(params?: T.Empty, options?: CallOptions): Promise<T.SettingGetResult>;
     /** Replaces the sections present in the patch; fails with `conflict` when `expected_revision` is stale. */
     update(params?: T.SettingUpdateParams, options?: CallOptions): Promise<T.Setting>;
   };
@@ -1175,6 +1201,8 @@ export interface Api {
     write(params: T.FileWriteParams, options?: CallOptions): Promise<T.FileWriteResult>;
     /** Searches the workspace for text, line by line. */
     search(params: T.FileSearchParams, options?: CallOptions): Promise<T.FileSearchResult>;
+    /** Finds files by name or path, matches in the file name first. */
+    find(params: T.FileFindParams, options?: CallOptions): Promise<T.FileFindResult>;
     preview: {
       /** Opens a read-only loopback address that serves an HTML file with its CSS and images for an iframe. */
       open(
@@ -1328,7 +1356,7 @@ export interface Api {
     /** Lists the latest insight reports, newest first, optionally of one workspace. */
     list(params?: T.InsightListParams, options?: CallOptions): Promise<T.InsightListResult>;
     /** Starts an insight report now; `Job.result` is the new `InsightReport`. */
-    run_now(params?: T.Empty, options?: CallOptions): Promise<T.JobAccepted>;
+    run_now(params?: T.Empty, options?: CallOptions): Promise<JobHandle<T.InsightReport>>;
     /** Dismisses one insight report. */
     dismiss(params: T.InsightDismissParams, options?: CallOptions): Promise<T.InsightReport>;
   };
@@ -1337,7 +1365,10 @@ export interface Api {
     list(params: T.SkillListParams, options?: CallOptions): Promise<T.SkillListResult>;
     install: {
       /** Downloads a skill into staging for review; `Job.result` is the `SkillInstallPreview`. */
-      start(params: T.SkillInstallStartParams, options?: CallOptions): Promise<T.JobAccepted>;
+      start(
+        params: T.SkillInstallStartParams,
+        options?: CallOptions,
+      ): Promise<JobHandle<T.SkillInstallPreview>>;
       /** Installs the staged skill after review. */
       confirm(params: T.SkillInstallConfirmParams, options?: CallOptions): Promise<T.Skill>;
     };
@@ -1420,7 +1451,10 @@ export interface Api {
     undo(params: T.MemoryUndoParams, options?: CallOptions): Promise<T.MemoryUndoResult>;
     upkeep: {
       /** Runs memory upkeep now; `Job.result` is the new `MemoryUpkeepReport`. */
-      run(params: T.MemoryUpkeepRunParams, options?: CallOptions): Promise<T.JobAccepted>;
+      run(
+        params: T.MemoryUpkeepRunParams,
+        options?: CallOptions,
+      ): Promise<JobHandle<T.MemoryUpkeepReport>>;
       /** Lists upkeep reports, newest first, optionally of one scope or workspace. */
       list(
         params?: T.MemoryUpkeepListParams,
@@ -1462,7 +1496,10 @@ export interface Api {
       /** Shows what is affected by changed files or symbols. */
       impact(params: T.GraphImpactParams, options?: CallOptions): Promise<T.GraphImpactResult>;
       /** Resolves method calls with type information; `Job.result` is the `GraphRefreshResult`. */
-      refresh(params: T.GraphWorkspaceParams, options?: CallOptions): Promise<T.JobAccepted>;
+      refresh(
+        params: T.GraphWorkspaceParams,
+        options?: CallOptions,
+      ): Promise<JobHandle<T.GraphRefreshResult>>;
     };
     trace: {
       /** Switches runtime tracing on or off. */
@@ -1474,7 +1511,10 @@ export interface Api {
     };
     lsp: {
       /** Installs the language server of one language; `Job.result` is the `LspInstallResult`. */
-      install(params: T.LspInstallParams, options?: CallOptions): Promise<T.JobAccepted>;
+      install(
+        params: T.LspInstallParams,
+        options?: CallOptions,
+      ): Promise<JobHandle<T.LspInstallResult>>;
     };
   };
 }

@@ -908,6 +908,10 @@ export type SessionEvent =
   | {
       data: RoutingDecision;
       type: "routing.decided";
+    }
+  | {
+      data: Empty;
+      type: "audio.interrupted";
     };
 export type SpecTaskStatus = "pending" | "running" | "done" | "failed" | "blocked";
 export type SessionsEvent =
@@ -926,6 +930,10 @@ export type SessionsEvent =
       };
       type: "session.deleted";
     };
+export type SettingEvent = {
+  data: Setting;
+  type: "setting.updated";
+};
 export type VmState = "not_created" | "creating" | "running" | "attaching" | "stopped" | "error";
 export type VmTemplateState = "missing" | "building" | "ready" | "failed";
 export type StorageMode = "app_data" | "workspace";
@@ -2096,6 +2104,12 @@ export interface CompanyBudget {
   spent_usd: string;
   state: CompanyBudgetState;
 }
+export interface CompanyEvalRunResult {
+  /**
+   * Run started; read it with `company.eval.get`.
+   */
+  eval_run_id: string;
+}
 export interface CompanyOrg {
   departments: Department[];
   employees: Employee[];
@@ -2598,6 +2612,26 @@ export interface ExternalAgentConfig {
 export interface ExternalAgentsSetting {
   items: ExternalAgentConfig[];
 }
+export interface FileFindItem {
+  /**
+   * Path relative to the workspace root.
+   */
+  path: string;
+}
+export interface FileFindParams {
+  /**
+   * Most files to return; 50 when omitted, at most 200.
+   */
+  limit?: number;
+  /**
+   * Part of a path or file name, ignoring case; a match in the file name ranks first.
+   */
+  query: string;
+  workspace_id: string;
+}
+export interface FileFindResult {
+  items: FileFindItem[];
+}
 export interface FileListEntry {
   /**
    * `true` when hidden or matched by `.gitignore`; still listed, shown dimmed.
@@ -2673,6 +2707,10 @@ export interface FileReadResult {
    * Version to pass as `expected_version` when saving.
    */
   version: FileVersion;
+  /**
+   * Position in topic `workspace:<id>`.
+   */
+  watermark: Watermark;
 }
 export interface FileSearchMatch {
   /**
@@ -2683,6 +2721,10 @@ export interface FileSearchMatch {
   preview: string;
 }
 export interface FileSearchParams {
+  /**
+   * Match the letter case when `true`; case-insensitive when omitted or `false`.
+   */
+  case_sensitive?: boolean;
   /**
    * Glob over workspace paths, such as `src/** /*.rs`.
    */
@@ -3317,6 +3359,9 @@ export interface GraphNeighborsResult {
   snapshot: number;
   total: number;
 }
+export interface GraphRefreshResult {
+  semantic: GraphSemanticState;
+}
 export interface GraphSearchHit {
   boundary: GraphBoundary;
   kind?: GraphSymbolKind;
@@ -3606,6 +3651,19 @@ export interface LspArtifact {
 }
 export interface LspInstallParams {
   language: LspLanguage;
+}
+export interface LspInstallResult {
+  artifacts: LspArtifact[];
+  /**
+   * Files were downloaded; `false` when an installed copy was reused.
+   */
+  downloaded: boolean;
+  language: LspLanguage;
+  /**
+   * Folder where the server is installed.
+   */
+  path: string;
+  version: string;
 }
 export interface LspInstalled {
   artifacts: LspArtifact[];
@@ -4076,6 +4134,12 @@ export interface ModelLocalPullParams {
 }
 export interface ModelRefreshParams {
   provider_id?: string;
+}
+export interface ModelRefreshResult {
+  /**
+   * Models in the refreshed catalogue.
+   */
+  models: number;
 }
 export interface Notification {
   /**
@@ -5145,6 +5209,13 @@ export interface WebSearchSetting {
   backends: SearchBackend[];
   max_results: number;
 }
+export interface SettingGetResult {
+  setting: Setting;
+  /**
+   * Position in topic `setting`.
+   */
+  watermark: Watermark;
+}
 /**
  * Sections to replace; sections left out keep their current value.
  */
@@ -5252,6 +5323,35 @@ export interface SkillInstallConfirmParams {
    */
   replace: boolean;
   staging_id: string;
+}
+export interface SkillInstallPreview {
+  description: string;
+  /**
+   * A skill with the same name exists and would be replaced.
+   */
+  existing: boolean;
+  files: SkillPreviewFile[];
+  name: string;
+  /**
+   * Pass to `skill.install.confirm` to install the staged files.
+   */
+  staging_id: string;
+}
+export interface SkillPreviewFile {
+  binary: boolean;
+  /**
+   * File text; absent for binary or oversized files.
+   */
+  content?: string;
+  path: string;
+  /**
+   * The file runs commands when the skill is used.
+   */
+  script: boolean;
+  /**
+   * Size in bytes.
+   */
+  size: number;
 }
 export interface SkillInstallStartParams {
   source_url: string;
@@ -5586,7 +5686,7 @@ export interface UsageCallListResult {
 }
 export interface UsageDayTotals {
   /**
-   * Day in `YYYY-MM-DD` (UTC).
+   * Day in `YYYY-MM-DD`, in the offset from `utc_offset_minutes` (UTC by default).
    */
   day: string;
   totals: UsageTotals;
@@ -5625,6 +5725,10 @@ export interface UsageSummaryParams {
    * End of the range, Unix milliseconds, exclusive.
    */
   to_ms: number;
+  /**
+   * Minutes east of UTC for day boundaries; UTC when omitted.
+   */
+  utc_offset_minutes?: number;
 }
 export interface UsageSummaryResult {
   /**
@@ -5946,6 +6050,12 @@ export interface VmExecStdinResult {
   accepted_bytes: number;
   stdin_open: boolean;
 }
+export interface VmExportResult {
+  /**
+   * Files changed in the shared work folder.
+   */
+  files_changed: number;
+}
 export interface VmFileChange {
   change: VmFileChangeKind;
   /**
@@ -5960,6 +6070,20 @@ export interface VmGuiTemplateParams {
 }
 export interface VmIdParams {
   vm_id: VmId;
+}
+export interface VmImportResult {
+  /**
+   * Paths changed on both sides; see `vm.sync.resolve`.
+   */
+  conflicts: string[];
+  /**
+   * Files written into the workspace.
+   */
+  files_changed: number;
+  /**
+   * Files removed from the workspace.
+   */
+  files_deleted: number;
 }
 export interface VmInputResult {
   accepted_bytes: number;
@@ -6096,9 +6220,18 @@ export interface VmSharedCleanupParams {
    */
   older_than_s?: number;
 }
+export interface VmSharedCleanupResult {
+  /**
+   * Session folders removed.
+   */
+  removed: number;
+}
 export interface VmSharedDiskResizeParams {
   disk_gib: number;
   name?: string;
+}
+export interface VmSharedDiskResizeResult {
+  disk_gib: number;
 }
 export interface VmSharedParams {
   /**
@@ -6123,12 +6256,20 @@ export interface VmSharedStartParams {
    */
   processors?: number;
 }
+export interface VmSharedStartResult {
+  name: string;
+}
 export interface VmSharedStopParams {
   /**
    * Ends it at once.
    */
   force: boolean;
   name?: string;
+}
+export interface VmSharedTemplateBuildResult {
+  path: string;
+  size_bytes: number;
+  version: string;
 }
 export interface VmStatusResult {
   vm: VmStatus;

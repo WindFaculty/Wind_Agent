@@ -18,6 +18,8 @@ const EXCHANGES: [said: string, answer: string][] = [
 
 interface Call {
   call: VoiceCall;
+  /** The audio WebSocket of the call; it stays open while the call is paused. */
+  audio: StreamTicket;
   /** How far the scripted exchange got, in half steps. */
   said: number;
   cancel?: CancelTimer;
@@ -61,6 +63,13 @@ function speak(host: MockHost, entry: Call): void {
   } else {
     const record = host.store.sessions.get(target.session_id);
     if (!record) return end(host, callsOf(host), entry, "Phiên đã bị xóa.");
+    if (!answering && entry.said > 0) {
+      // The user talks over the answer that is still playing.
+      host.bus.publish(`session:${target.session_id}`, {
+        type: "audio.interrupted",
+        data: {},
+      });
+    }
     host.store.addItem(
       record,
       answering
@@ -114,17 +123,20 @@ export const voiceHandlers = {
     const state = callsOf(host);
     if (target.kind === "session") host.store.record(target.session_id);
     if (state.active && sameTarget(state.active.call.target, target)) {
-      return { call: state.active.call, audio: ticket(host, state) };
+      return { call: state.active.call, audio: state.active.audio };
     }
     // Calling the one that waits takes it up again instead of starting a new call.
     let entry = state.paused && sameTarget(state.paused.call.target, target) ? state.paused : undefined;
     if (entry) delete state.paused;
     pause(host, state);
     if (entry) {
+      // Calling again while it waits opens a new WebSocket for the paused call.
+      entry.audio = ticket(host, state);
       state.active = entry;
       listen(host, entry);
     } else {
       entry = {
+        audio: ticket(host, state),
         said: 0,
         call: {
           call_id: host.store.id("vc"),
@@ -138,7 +150,7 @@ export const voiceHandlers = {
       const started = entry;
       entry.cancel = host.clock.schedule(200, () => listen(host, started));
     }
-    return { call: entry.call, audio: ticket(host, state) };
+    return { call: entry.call, audio: entry.audio };
   },
   "voice.call.stop": ({ call_id }, { host }) => {
     const state = callsOf(host);

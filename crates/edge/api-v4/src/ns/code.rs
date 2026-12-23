@@ -21,7 +21,7 @@ crate::methods! {
     /// Shows what is affected by changed files or symbols.
     query "code.graph.impact" GraphImpact(GraphImpactParams) -> GraphImpactResult, v3 ["codegraph/impact"];
     /// Resolves method calls with type information; `Job.result` is the `GraphRefreshResult`.
-    job "code.graph.refresh" GraphRefresh(GraphWorkspaceParams) -> JobAccepted, v3 ["codegraph/semantic_refresh"];
+    job "code.graph.refresh" GraphRefresh(GraphWorkspaceParams) -> JobAccepted => GraphRefreshResult, v3 ["codegraph/semantic_refresh"];
     /// Switches runtime tracing on or off.
     command "code.trace.control" TraceControl(TraceControlParams) -> TraceControlResult, v3 ["codegraph/trace_control"];
     /// Lists the runtime traces kept in memory, newest first.
@@ -29,7 +29,7 @@ crate::methods! {
     /// Reads one runtime trace with its spans.
     query "code.trace.get" TraceGet(TraceGetParams) -> TraceGetResult, v3 ["codegraph/trace_get"];
     /// Installs the language server of one language; `Job.result` is the `LspInstallResult`.
-    job "code.lsp.install" LspInstall(LspInstallParams) -> JobAccepted, v3 ["lsp/install"];
+    job "code.lsp.install" LspInstall(LspInstallParams) -> JobAccepted => LspInstallResult, v3 ["lsp/install"];
 }
 
 #[dto]

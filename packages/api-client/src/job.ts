@@ -1,11 +1,17 @@
 import { ApiError, cancelled, isApiError, unavailable } from "./errors";
 import type { EventHub, Subscription } from "./events";
-import type { Job, Progress } from "./generated/types";
+import type { Job, JobAccepted, Progress } from "./generated/types";
 
 export interface WaitOptions {
   onProgress?(progress: Progress): void;
   /** Stops the waiting only; use `job.cancel` to stop the job. */
   signal?: AbortSignal;
+}
+
+/** A started job: its id, and waiting for the result the method declares. */
+export interface JobHandle<Result> extends JobAccepted {
+  /** Resolves with `Job.result`, throws `ApiError` when the job fails or is cancelled. */
+  wait(options?: WaitOptions): Promise<Result>;
 }
 
 export function waitForJob(

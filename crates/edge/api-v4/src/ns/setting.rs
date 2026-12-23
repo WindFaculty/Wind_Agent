@@ -7,14 +7,19 @@ use crate::ns::model::DecisionBackendRef;
 use crate::ns::session::{Execution, Permission};
 use crate::ns::usage::{BudgetPeriod, BudgetScope};
 use crate::ns::vm::VmSettings;
-use crate::value::{BudgetId, Empty, ModelRef, ProviderId, SafeU64, WorkspaceId};
+use crate::value::{BudgetId, Empty, ModelRef, ProviderId, SafeU64, Watermark, WorkspaceId};
 
 crate::methods! {
     group A;
     /// Reads every settings section together with the settings revision.
-    query "setting.get" SettingGet(Empty) -> Setting, v3 ["settings/get"];
+    query "setting.get" SettingGet(Empty) -> SettingGetResult, v3 ["settings/get"];
     /// Replaces the sections present in the patch; fails with `conflict` when `expected_revision` is stale.
     command "setting.update" SettingUpdate(SettingUpdateParams) -> Setting, v3 ["settings/update"];
+}
+
+crate::topics! {
+    /// The settings after a change.
+    single "setting" SettingTopic => SettingEvent;
 }
 
 #[dto]
@@ -44,6 +49,19 @@ pub struct Setting {
     pub shared_vm: SharedVmSetting,
     pub external_agents: ExternalAgentsSetting,
     pub acp_agents: AcpAgentsSetting,
+}
+
+#[dto]
+pub struct SettingGetResult {
+    pub setting: Setting,
+    /// Position in topic `setting`.
+    pub watermark: Watermark,
+}
+
+#[dto(tag = "type", content = "data")]
+pub enum SettingEvent {
+    #[serde(rename = "setting.updated")]
+    Updated(Setting),
 }
 
 /// Sections to replace; sections left out keep their current value.

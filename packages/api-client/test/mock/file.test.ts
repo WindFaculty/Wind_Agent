@@ -60,6 +60,7 @@ describe("files", () => {
     expect(read.version.size).toBe(new TextEncoder().encode(read.content).length);
     expect(read.total_lines).toBe(read.content.split("\n").length);
     expect(read.truncated).toBe(false);
+    expect(read.watermark.seq).toBe(0);
 
     const first = host.send("file.read", {
       workspace_id: WS,
@@ -158,6 +159,74 @@ describe("files", () => {
     expect(
       host.send("file.search", { workspace_id: WS, query: "SESSION_SECRET", max_results: 10 }).items,
     ).toEqual([]);
+  });
+
+  test("search ignores case by default and respects case_sensitive", async () => {
+    const host = await connect();
+    const insensitive = host.send("file.search", {
+      workspace_id: WS,
+      query: "REFRESH",
+      max_results: 10,
+    });
+    const hits = insensitive.items.map((item) => item.path);
+    expect(hits).toContain("src/auth/session.ts");
+    expect(hits).toContain("src/auth/guard.ts");
+    const sensitive = host.send("file.search", {
+      workspace_id: WS,
+      query: "REFRESH",
+      case_sensitive: true,
+      max_results: 10,
+    });
+    expect(sensitive.items).toEqual([]);
+    const pattern = host.send("file.search", {
+      workspace_id: WS,
+      query: "REFRESH\\(",
+      regex: true,
+      max_results: 10,
+    });
+    expect(pattern.items.map((item) => item.path)).toEqual([
+      "src/auth/guard.ts",
+      "src/auth/session.ts",
+    ]);
+    const strict = host.send("file.search", {
+      workspace_id: WS,
+      query: "refresh\\(",
+      regex: true,
+      case_sensitive: true,
+      max_results: 10,
+    });
+    expect(strict.items.map((item) => item.path)).toEqual([
+      "src/auth/guard.ts",
+      "src/auth/session.ts",
+    ]);
+  });
+
+  test("find ranks file-name matches before folder-only matches", async () => {
+    const host = await connect();
+    const found = host.send("file.find", { workspace_id: WS, query: "APP" });
+    expect(found.items.map((item) => item.path)).toEqual([
+      "src/app/AppShell.tsx",
+      "src/app/Rail.tsx",
+    ]);
+    const one = host.send("file.find", { workspace_id: WS, query: "app", limit: 1 });
+    expect(one.items.map((item) => item.path)).toEqual(["src/app/AppShell.tsx"]);
+    const docs = host.send("file.find", { workspace_id: WS, query: "docs/" });
+    expect(docs.items.map((item) => item.path)).toEqual([
+      "docs/ke-hoach.html",
+      "docs/khao-sat.md",
+    ]);
+    for (const params of [
+      { workspace_id: WS, query: "" },
+      { workspace_id: WS, query: "app", limit: 0 },
+    ]) {
+      try {
+        host.send("file.find", params);
+        throw new Error("expected invalid_params");
+      } catch (error) {
+        expect(error).toBeInstanceOf(RpcFailure);
+        expect((error as RpcFailure).data.code).toBe("invalid_params");
+      }
+    }
   });
 
   test("preview returns a short-lived loopback address and refuses secrets", async () => {

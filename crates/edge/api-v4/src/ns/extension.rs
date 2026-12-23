@@ -13,7 +13,7 @@ crate::methods! {
     /// Lists the skills visible in a workspace, in precedence order.
     query "skill.list" SkillList(SkillListParams) -> SkillListResult, v3 ["skills/list"];
     /// Downloads a skill into staging for review; `Job.result` is the `SkillInstallPreview`.
-    job "skill.install.start" SkillInstallStart(SkillInstallStartParams) -> JobAccepted, v3 ["skills/install"];
+    job "skill.install.start" SkillInstallStart(SkillInstallStartParams) -> JobAccepted => SkillInstallPreview, v3 ["skills/install"];
     /// Installs the staged skill after review.
     command "skill.install.confirm" SkillInstallConfirm(SkillInstallConfirmParams) -> Skill, v3 ["skills/confirm_install"];
     /// Creates or replaces an authored skill and returns its new version.
