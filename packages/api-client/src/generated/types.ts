@@ -85,6 +85,15 @@ export type ContentBlock =
       type: "file";
     }
   | {
+      path: string;
+      quote: TextQuote;
+      /**
+       * Lines of the source, when the file is shown as text.
+       */
+      range?: LineRange;
+      type: "quote";
+    }
+  | {
       /**
        * Shown when the image cannot be, and given to models that read only text.
        */
@@ -116,7 +125,6 @@ export type Execution = "host" | "vm";
 export type FileChangeKind = "created" | "modified" | "deleted" | "renamed";
 export type ServiceName = "vm" | "code" | "desktop" | "gateway";
 export type ServiceState = ("starting" | "ready" | "restarting" | "failed") | "disabled";
-export type HostPermission = "ask" | "auto";
 export type HostPhase = ("indexing" | "ready" | "shutting_down") | "recovering";
 /**
  * Clients show an unknown type as a plain line and must not fail on it.
@@ -125,9 +133,17 @@ export type ItemBody =
   | {
       content: ContentBlock[];
       origin: MessageOrigin;
+      /**
+       * Said in a voice call; `content` is the transcript.
+       */
+      spoken: boolean;
       type: "user_message";
     }
   | {
+      /**
+       * Read aloud in a voice call.
+       */
+      spoken: boolean;
       /**
        * Markdown.
        */
@@ -221,6 +237,63 @@ export type JobEvent = {
 };
 export type ModelCallState = ("running" | "completed" | "failed") | "retrying";
 export type NoticeLevel = "info" | "warning" | "error";
+export type NotificationLevel = ("info" | "success" | "warning" | "error") | "action_needed";
+/**
+ * What to open when the notification is clicked.
+ */
+export type NotificationTarget =
+  | {
+      approval_id: string;
+      session_id?: string;
+      type: "approval";
+    }
+  | {
+      session_id: string;
+      type: "session";
+    }
+  | {
+      orchestration_run_id: string;
+      type: "worker";
+      worker_id: string;
+    }
+  | {
+      provider_id: string;
+      type: "provider";
+    }
+  | {
+      type: "machine";
+      vm_id: string;
+    }
+  | {
+      path: string;
+      type: "file";
+      workspace_id: string;
+    }
+  | {
+      run_id: string;
+      type: "run";
+    }
+  | {
+      job_id: string;
+      type: "job";
+    };
+export type NotificationEvent =
+  | {
+      data: Notification;
+      type: "notification.added";
+    }
+  | {
+      data: Notification;
+      type: "notification.updated";
+    };
+export type OverviewEvent = {
+  data: Overview;
+  type: "overview.updated";
+};
+/**
+ * When the agent has to ask the user.
+ */
+export type Permission = "ask_risky" | "auto" | "read_only";
 export type PlanKind = "plan" | "spec";
 export type PlanPlace = "new_session" | "here";
 export type TurnState =
@@ -367,10 +440,16 @@ export interface Approval {
  * Where the request comes from. At least one of the ids is set.
  */
 export interface ApprovalSource {
+  /**
+   * Name to show, such as the title of the worker's task.
+   */
+  label?: string;
+  orchestration_run_id?: string;
   run_id?: string;
   session_id?: string;
   tool_call_id?: string;
   turn_id?: string;
+  worker_id?: string;
   workspace_id?: string;
 }
 export interface ApprovalDecideParams {
@@ -434,6 +513,24 @@ export interface ClientInfo {
 export interface LineRange {
   end_line: number;
   start_line: number;
+}
+/**
+ * A passage that the user selected in a file, kept so that it can be found again after edits.
+ */
+export interface TextQuote {
+  /**
+   * The selected text as shown, without markup.
+   */
+  exact: string;
+  /**
+   * A few words before and after, to tell equal passages apart.
+   */
+  prefix?: string;
+  /**
+   * CSS selector of the element, for a page shown as HTML.
+   */
+  selector?: string;
+  suffix?: string;
 }
 /**
  * Result of a command that returns nothing.
@@ -579,6 +676,19 @@ export interface JobListResult {
   items: Job[];
   next_cursor?: Cursor;
 }
+export interface MachineLoad {
+  /**
+   * Share of all cores, from 0 to 1.
+   */
+  cpu_ratio: number;
+  memory_total_mib: number;
+  memory_used_mib: number;
+  name: string;
+  /**
+   * Omitted for the user's own computer.
+   */
+  vm_id?: string;
+}
 /**
  * The model call that a turn is making now. Not part of the history.
  */
@@ -609,21 +719,92 @@ export interface ModelRef {
   model_id: string;
   provider_id: string;
 }
-export interface OverviewGetParams {
+export interface Notification {
   /**
-   * Limits the overview to one workspace.
+   * In Vietnamese.
    */
+  body?: string;
+  created_ms: number;
+  level: NotificationLevel;
+  notification_id: string;
+  read: boolean;
+  /**
+   * The cause is gone, such as an approval that was answered.
+   */
+  resolved: boolean;
+  target?: NotificationTarget;
+  /**
+   * In Vietnamese.
+   */
+  title: string;
   workspace_id?: string;
 }
-export interface OverviewGetResult {
+export interface NotificationListParams {
+  cursor?: Cursor;
+  limit?: number;
+  only_unread?: boolean;
+}
+export interface NotificationListResult {
+  items: Notification[];
+  next_cursor?: Cursor;
+  unread_count: number;
+  watermark: Watermark;
+}
+export interface NotificationReadParams {
+  /**
+   * Every notification when omitted.
+   */
+  notification_ids?: string[];
+}
+export interface NotificationReadResult {
+  unread_count: number;
+}
+export interface OrchestrationOverview {
+  orchestration_run_id: string;
+  /**
+   * From 0 to 1.
+   */
+  progress?: number;
+  session_id: string;
+  title: string;
+  workers_queued: number;
+  workers_running: number;
+  /**
+   * Waiting for an answer of the user.
+   */
+  workers_waiting: number;
+  workspace_id: string;
+}
+export interface Overview {
   /**
    * Decimal string in US dollars, such as `"0.42"`.
    */
   cost_today_usd: string;
-  open_attention: number;
-  pending_approvals: string[];
-  running_runs: string[];
+  /**
+   * Machines that are switched on, the user's own computer first.
+   */
+  machines: MachineLoad[];
+  /**
+   * Work that has been handed to workers and is not finished.
+   */
+  orchestrations: OrchestrationOverview[];
+  pending_approvals: number;
+  providers_enabled: number;
+  providers_healthy: number;
+  /**
+   * Sessions with a turn that is queued or running.
+   */
   running_sessions: string[];
+  /**
+   * Since midnight local time.
+   */
+  tokens_today: number;
+  unread_notifications: number;
+}
+export interface OverviewGetParams {}
+export interface OverviewGetResult {
+  overview: Overview;
+  watermark: Watermark;
 }
 export interface PlanExecuteParams {
   /**
@@ -652,17 +833,22 @@ export interface Session {
   active_turn_id?: string;
   created_ms: number;
   execution: Execution;
-  /**
-   * Only for sessions that run on the host.
-   */
-  host_permission?: HostPermission;
   last_turn_state?: TurnState;
+  /**
+   * Workers that may run at the same time.
+   */
+  max_workers?: number;
   mode: SessionMode;
   model_ref: ModelRef;
+  /**
+   * Set once the agent has handed out work: read it with `orchestration.run.get`.
+   */
+  orchestration_run_id?: string;
   /**
    * Set for the session of a sub-agent.
    */
   parent_session_id?: string;
+  permission: Permission;
   session_id: string;
   title?: string;
   updated_ms: number;
@@ -689,17 +875,30 @@ export interface RoutingDecision {
   note?: string;
   turn_id: string;
 }
+/**
+ * Fields that are omitted stay as they are.
+ */
+export interface SessionConfigSetParams {
+  max_workers?: number;
+  model_ref?: ModelRef;
+  permission?: Permission;
+  session_id: string;
+}
 export interface SessionCreateParams {
   /**
    * Taken from the settings when omitted.
    */
   execution?: Execution;
-  host_permission?: HostPermission;
+  max_workers?: number;
   /**
    * `normal` when omitted.
    */
   mode?: SessionMode;
   model_ref: ModelRef;
+  /**
+   * Taken from the settings when omitted.
+   */
+  permission?: Permission;
   title?: string;
   workspace_id: string;
 }
@@ -782,10 +981,6 @@ export interface SessionListResult {
 }
 export interface SessionModeSetParams {
   mode: SessionMode;
-  session_id: string;
-}
-export interface SessionModelSetParams {
-  model_ref: ModelRef;
   session_id: string;
 }
 export interface SessionRenameParams {

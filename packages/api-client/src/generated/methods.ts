@@ -11,7 +11,6 @@ export interface MethodTypes {
   "system.health": { params: T.Empty; result: T.Empty };
   "system.status": { params: T.Empty; result: T.SystemStatusResult };
   "system.shutdown": { params: T.Empty; result: T.Empty };
-  "overview.get": { params: T.OverviewGetParams; result: T.OverviewGetResult };
   "blob.read": { params: T.BlobReadParams; result: T.BlobReadResult };
   "event.subscribe": { params: T.EventSubscribeParams; result: T.EventSubscribeResult };
   "event.unsubscribe": { params: T.EventUnsubscribeParams; result: T.Empty };
@@ -26,7 +25,7 @@ export interface MethodTypes {
   "session.delete": { params: T.SessionIdParams; result: T.Empty };
   "session.rename": { params: T.SessionRenameParams; result: T.Session };
   "session.mode.set": { params: T.SessionModeSetParams; result: T.Session };
-  "session.model.set": { params: T.SessionModelSetParams; result: T.Session };
+  "session.config.set": { params: T.SessionConfigSetParams; result: T.Session };
   "plan.execute": { params: T.PlanExecuteParams; result: T.PlanExecuteResult };
   "spec.get": { params: T.SpecGetParams; result: T.Spec };
   "spec.task.update": { params: T.SpecTaskUpdateParams; result: T.Spec };
@@ -35,6 +34,9 @@ export interface MethodTypes {
   "turn.steer": { params: T.TurnSteerParams; result: T.TurnSteerResult };
   "approval.list": { params: T.ApprovalListParams; result: T.ApprovalListResult };
   "approval.decide": { params: T.ApprovalDecideParams; result: T.Empty };
+  "overview.get": { params: T.OverviewGetParams; result: T.OverviewGetResult };
+  "notification.list": { params: T.NotificationListParams; result: T.NotificationListResult };
+  "notification.read": { params: T.NotificationReadParams; result: T.NotificationReadResult };
 }
 export type MethodName = keyof MethodTypes;
 
@@ -50,7 +52,6 @@ export const METHODS: Readonly<Record<MethodName, MethodSpec>> = {
   "system.health": { kind: "query", group: "A", timeout_ms: 30000 },
   "system.status": { kind: "query", group: "A", timeout_ms: 30000 },
   "system.shutdown": { kind: "command", group: "A", timeout_ms: 60000 },
-  "overview.get": { kind: "query", group: "A", timeout_ms: 30000 },
   "blob.read": { kind: "query", group: "A", timeout_ms: 30000 },
   "event.subscribe": { kind: "command", group: "A", timeout_ms: 60000 },
   "event.unsubscribe": { kind: "command", group: "A", timeout_ms: 60000 },
@@ -65,7 +66,7 @@ export const METHODS: Readonly<Record<MethodName, MethodSpec>> = {
   "session.delete": { kind: "command", group: "A", timeout_ms: 60000 },
   "session.rename": { kind: "command", group: "A", timeout_ms: 60000 },
   "session.mode.set": { kind: "command", group: "A", timeout_ms: 60000 },
-  "session.model.set": { kind: "command", group: "A", timeout_ms: 60000 },
+  "session.config.set": { kind: "command", group: "A", timeout_ms: 60000 },
   "plan.execute": { kind: "command", group: "A", timeout_ms: 60000 },
   "spec.get": { kind: "query", group: "A", timeout_ms: 30000 },
   "spec.task.update": { kind: "command", group: "A", timeout_ms: 60000 },
@@ -74,9 +75,19 @@ export const METHODS: Readonly<Record<MethodName, MethodSpec>> = {
   "turn.steer": { kind: "command", group: "A", timeout_ms: 60000 },
   "approval.list": { kind: "query", group: "A", timeout_ms: 30000 },
   "approval.decide": { kind: "command", group: "A", timeout_ms: 60000 },
+  "overview.get": { kind: "query", group: "A", timeout_ms: 30000 },
+  "notification.list": { kind: "query", group: "A", timeout_ms: 30000 },
+  "notification.read": { kind: "command", group: "A", timeout_ms: 60000 },
 };
 
-export type Topic = "system" | `job:${string}` | `session:${string}` | "sessions" | "approval";
+export type Topic =
+  | "system"
+  | `job:${string}`
+  | `session:${string}`
+  | "sessions"
+  | "approval"
+  | "overview"
+  | "notification";
 
 /** Event type of a topic. */
 export type EventOf<N extends Topic> = N extends "system"
@@ -89,7 +100,11 @@ export type EventOf<N extends Topic> = N extends "system"
         ? T.SessionsEvent
         : N extends "approval"
           ? T.ApprovalEvent
-          : never;
+          : N extends "overview"
+            ? T.OverviewEvent
+            : N extends "notification"
+              ? T.NotificationEvent
+              : never;
 
 /** Topic families, and whether a topic of the family needs an id. */
 export const TOPICS = {
@@ -103,6 +118,10 @@ export const TOPICS = {
   sessions: { keyed: false },
   /** Approval requests and answers from every source. */
   approval: { keyed: false },
+  /** The overview, sent whole and at most once a second. */
+  overview: { keyed: false },
+  /** New notifications, and changes to those already sent. */
+  notification: { keyed: false },
 } as const;
 
 /** One function per method, grouped by namespace. */
@@ -114,10 +133,6 @@ export interface Api {
     status(params?: T.Empty, options?: CallOptions): Promise<T.SystemStatusResult>;
     /** Finishes running commits, then stops the host. */
     shutdown(params?: T.Empty, options?: CallOptions): Promise<T.Empty>;
-  };
-  overview: {
-    /** Everything the home page needs in one call. */
-    get(params?: T.OverviewGetParams, options?: CallOptions): Promise<T.OverviewGetResult>;
   };
   blob: {
     /** Reads part of a large content. */
@@ -150,9 +165,9 @@ export interface Api {
       /** Switches between chat, plan, spec and the other modes. */
       set(params: T.SessionModeSetParams, options?: CallOptions): Promise<T.Session>;
     };
-    model: {
-      /** Changes the model. Takes effect on the next model call. */
-      set(params: T.SessionModelSetParams, options?: CallOptions): Promise<T.Session>;
+    config: {
+      /** Changes the model, the permission or the number of workers. Takes effect on the next step. */
+      set(params: T.SessionConfigSetParams, options?: CallOptions): Promise<T.Session>;
     };
   };
   plan: {
@@ -180,5 +195,21 @@ export interface Api {
     list(params?: T.ApprovalListParams, options?: CallOptions): Promise<T.ApprovalListResult>;
     /** Answers one approval. Fails with `approval_expired` when it no longer waits. */
     decide(params: T.ApprovalDecideParams, options?: CallOptions): Promise<T.Empty>;
+  };
+  overview: {
+    /** Snapshot for the status bar. Changes arrive on topic `overview`. */
+    get(params?: T.OverviewGetParams, options?: CallOptions): Promise<T.OverviewGetResult>;
+  };
+  notification: {
+    /** Lists notifications, newest first. */
+    list(
+      params?: T.NotificationListParams,
+      options?: CallOptions,
+    ): Promise<T.NotificationListResult>;
+    /** Marks notifications as read. */
+    read(
+      params?: T.NotificationReadParams,
+      options?: CallOptions,
+    ): Promise<T.NotificationReadResult>;
   };
 }
