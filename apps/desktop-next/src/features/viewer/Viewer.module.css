@@ -116,6 +116,8 @@
   flex: 1;
   width: 100%;
   border: 0;
+  /* The frame turns opaque white when its scheme differs from that of the picture. */
+  color-scheme: light;
 }
 
 .code {

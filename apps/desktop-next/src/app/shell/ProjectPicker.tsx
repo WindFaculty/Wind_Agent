@@ -4,6 +4,7 @@ import { useDocs } from "@/entities/document";
 import { useClient, type Workspace } from "@/shared/api";
 import { useAction } from "@/shared/lib/useAction";
 import { useNavigation } from "@/shared/navigation";
+import { desktop } from "@/shared/platform/desktop";
 import { Button } from "@/shared/ui/Button";
 import { Field } from "@/shared/ui/Field";
 import { Popover, PopoverItem } from "@/shared/ui/Popover";
@@ -13,19 +14,35 @@ function OpenFolder({ onOpened }: { onOpened(workspace: Workspace): void }) {
   const client = useClient();
   const { busy, problem, act } = useAction();
   const [path, setPath] = useState("");
+  const open = async (folder: string) => onOpened(await client.workspace.open({ path: folder }));
+  if (desktop) {
+    const { pickFolder } = desktop;
+    const pick = async () => {
+      const folder = await pickFolder();
+      if (folder !== null) await open(folder);
+    };
+    return (
+      <div className={css.open}>
+        {problem && <p role="alert">{problem}</p>}
+        <Button disabled={busy} onClick={() => void act(pick)}>
+          Mở thư mục khác
+        </Button>
+      </div>
+    );
+  }
   return (
     <form
       className={css.open}
       onSubmit={(event) => {
         event.preventDefault();
         void act(async () => {
-          onOpened(await client.workspace.open({ path: path.trim() }));
+          await open(path.trim());
           setPath("");
         });
       }}
     >
       <Field label="Mở thư mục khác">
-        <input value={path} placeholder="D:\\du-an\\cua-hang" onChange={(event) => setPath(event.target.value)} />
+        <input value={path} placeholder="D:\du-an\cua-hang" onChange={(event) => setPath(event.target.value)} />
       </Field>
       {problem && <p role="alert">{problem}</p>}
       <Button type="submit" disabled={busy || path.trim() === ""}>

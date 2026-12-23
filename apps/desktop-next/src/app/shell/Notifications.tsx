@@ -12,7 +12,8 @@ export function Notifications() {
   const client = useClient();
   const { go, openSession } = useNavigation();
   const list = useNotifications();
-  const unread = list.filter((entry) => !entry.read).length;
+  // What was answered elsewhere no longer needs the user.
+  const unread = list.filter((entry) => !entry.read && !entry.resolved).length;
 
   function open(entry: Notification) {
     // The list follows from the event; a failed mark only leaves the entry unread.
