@@ -691,6 +691,19 @@ impl Session {
         params: SessionLoadParams,
         preserve_running_turns: bool,
     ) -> Result<Arc<Self>, SessionError> {
+        Self::load_with_recorded_workspace(params, preserve_running_turns, None).await
+    }
+
+    /// Như [`Self::load_with_options`], nhưng `recorded_workspace` là id mà
+    /// `session_created` trong log phải mang (`None` = id của
+    /// `params.workspace`, như cũ). Dùng khi chạy tiếp phiên con worktree:
+    /// log ghi workspace chính (để lịch sử còn sau khi xóa worktree) còn phiên
+    /// chạy trong checkout worktree.
+    pub async fn load_with_recorded_workspace(
+        params: SessionLoadParams,
+        preserve_running_turns: bool,
+        recorded_workspace: Option<WorkspaceId>,
+    ) -> Result<Arc<Self>, SessionError> {
         let read = read_log(&params.log_path)?;
         let first = read
             .events
@@ -704,7 +717,10 @@ impl Session {
         let Some(created) = created else {
             return Err(SessionError::Code(ErrorCode::NotFound));
         };
-        if created.workspace_id != *params.workspace.id() {
+        let expected_workspace = recorded_workspace
+            .as_ref()
+            .unwrap_or_else(|| params.workspace.id());
+        if created.workspace_id != *expected_workspace {
             return Err(SessionError::Internal(
                 "session belongs to another workspace".to_string(),
             ));
@@ -7241,6 +7257,71 @@ mod tests {
             }
         ));
         loaded.close().await.expect("close legacy");
+    }
+
+    #[tokio::test]
+    async fn load_with_recorded_workspace_checks_the_logged_workspace_id() {
+        let dir = tempfile::tempdir().expect("temp dir");
+        let profile = ProfileRoot::new(dir.path().join("profile"));
+        let registry = WorkspaceRegistry::new(profile);
+        let main_dir = dir.path().join("main");
+        let worktree_dir = dir.path().join("worktree");
+        let other_dir = dir.path().join("other");
+        for path in [&main_dir, &worktree_dir, &other_dir] {
+            std::fs::create_dir_all(path).expect("workspace dir");
+        }
+        let main = registry.open(&main_dir).expect("main workspace");
+        let worktree = registry.open(&worktree_dir).expect("worktree workspace");
+        let other = registry.open(&other_dir).expect("other workspace");
+        assert_ne!(main.id(), worktree.id());
+        let log_path = dir.path().join("worker.jsonl");
+        let session = Session::create(SessionParams {
+            workspace: Arc::clone(&worktree),
+            model_ref: test_model(),
+            title: Some("worker".to_string()),
+            kind: SessionKind::Subagent,
+            parent_session_id: None,
+            sink: Arc::new(MemorySink::new()),
+            workspace_sink: Arc::new(MemoryWorkspaceSink::new()),
+            log_path: Some(log_path.clone()),
+            log_dir: None,
+            record_workspace_id: Some(main.id().clone()),
+            context_window: Some(128_000),
+            max_steps: None,
+            summary_model: None,
+            mode: None,
+            context: None,
+        })
+        .await
+        .expect("create worker session");
+        session.flush().await.expect("flush");
+        session.close().await.expect("close");
+        drop(session);
+
+        let params = || SessionLoadParams {
+            log_path: log_path.clone(),
+            workspace: Arc::clone(&worktree),
+            sink: Arc::new(MemorySink::new()),
+            workspace_sink: Arc::new(MemoryWorkspaceSink::new()),
+        };
+        // Old rule: the log records the main workspace, not the one it ran in.
+        assert!(matches!(
+            Session::load_with_options(params(), false).await,
+            Err(SessionError::Internal(_))
+        ));
+        // Explicit recorded workspace: the log matches it and the session runs
+        // in the worktree workspace.
+        let loaded =
+            Session::load_with_recorded_workspace(params(), false, Some(main.id().clone()))
+                .await
+                .expect("load with recorded workspace");
+        assert_eq!(loaded.workspace().id(), worktree.id());
+        loaded.close().await.expect("close");
+        // A log recorded under another workspace is still refused.
+        assert!(matches!(
+            Session::load_with_recorded_workspace(params(), false, Some(other.id().clone())).await,
+            Err(SessionError::Internal(_))
+        ));
     }
 
     #[tokio::test]
