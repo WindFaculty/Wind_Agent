@@ -120,6 +120,19 @@ impl Approvals {
     }
 }
 
+/// Approvals waiting for an answer right now, for the overview.
+pub(super) fn pending_count(bridge: &Bridge) -> u32 {
+    let entries = bridge.approvals.lock();
+    u32::try_from(
+        entries
+            .0
+            .values()
+            .filter(|entry| entry.approval.state == ApprovalState::Pending)
+            .count(),
+    )
+    .unwrap_or(u32::MAX)
+}
+
 struct Entries<'a>(MutexGuard<'a, HashMap<String, Entry>>);
 
 impl Entries<'_> {

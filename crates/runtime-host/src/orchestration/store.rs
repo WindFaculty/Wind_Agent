@@ -1981,6 +1981,22 @@ impl SchedulerStore {
         })
     }
 
+    /// Runs that still have something to do: no task yet, or a task that is
+    /// not completed. Finished runs pile up, so callers that look often use
+    /// this instead of [`Self::list_orch_runs`].
+    pub fn list_open_orch_runs(&self) -> StoreResult<Vec<OrchRun>> {
+        self.with_conn(|conn| {
+            let mut stmt = conn.prepare(&format!(
+                "SELECT {RUN_COLUMNS} FROM orch_runs WHERE \
+                 NOT EXISTS (SELECT 1 FROM orch_tasks WHERE run_id = orch_runs.id) \
+                 OR EXISTS (SELECT 1 FROM orch_tasks WHERE run_id = orch_runs.id \
+                 AND state <> 'completed') ORDER BY created_ms, id"
+            ))?;
+            let rows = stmt.query_map([], run_from_row)?;
+            rows.collect::<Result<Vec<_>, _>>().map_err(Into::into)
+        })
+    }
+
     // -- tasks -------------------------------------------------------------
 
     pub fn insert_orch_task(&self, task: &OrchTask) -> StoreResult<()> {

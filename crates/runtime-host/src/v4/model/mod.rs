@@ -9,7 +9,7 @@ use windagent_api_v4::error::{ApiError, ErrorCode, ErrorDetails};
 use windagent_api_v4::ns::model::{
     AuthKind, CredentialDelete, CredentialDeleteParams, CredentialPrompt, CredentialPromptError,
     CredentialPromptParams, CredentialPromptResult, CredentialStatus, CredentialStatusGet,
-    CredentialStatusResult, GpuInfo, LocalModelLoaded, LocalModelStatus, ModelAutoGet,
+    CredentialStatusResult, GpuInfo, HealthState, LocalModelLoaded, LocalModelStatus, ModelAutoGet,
     ModelAutoSet, ModelEnabledSet, ModelEnabledSetParams, ModelEnabledSetResult, ModelEvent,
     ModelList, ModelListParams, ModelListResult, ModelLocalPull, ModelLocalPullParams,
     ModelLocalStatus, ModelRefresh, ModelRefreshParams, ModelRefreshResult, ModelTopic, Provider,
@@ -37,6 +37,28 @@ impl Models {
     fn lock(&self) -> MutexGuard<'_, Option<view::Snapshot>> {
         self.0.lock().unwrap_or_else(PoisonError::into_inner)
     }
+}
+
+/// Enabled providers and the enabled ones not known to be failing, for the
+/// overview: a provider that was never probed yet still counts as healthy.
+pub(super) fn overview_counts(state: &HostState) -> (u32, u32) {
+    let models = view::models_from_gateway(state);
+    let providers = view::provider_views(state, &models);
+    let enabled = providers.iter().filter(|provider| provider.enabled).count();
+    let healthy = providers
+        .iter()
+        .filter(|provider| {
+            provider.enabled
+                && matches!(
+                    provider.health.state,
+                    HealthState::Healthy | HealthState::Unknown
+                )
+        })
+        .count();
+    (
+        u32::try_from(enabled).unwrap_or(u32::MAX),
+        u32::try_from(healthy).unwrap_or(u32::MAX),
+    )
 }
 
 pub fn register(router: &mut Router<Bridge>) {
