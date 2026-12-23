@@ -719,12 +719,14 @@ fn tc_m1_012_workspace_storage_survives_index_rebuild() {
         panic!("workspace-local log missing: {log_path:?}; found {found:?}");
     }
 
+    // The usage row is indexed after the session row, so once it is there the
+    // list is complete too.
+    let before_usage = wait_usage(&mut host);
     let before_sessions = host.request(
         "session/list",
         json!({ "workspace_id": workspace_id, "limit": 50 }),
     )["result"]["sessions"]
         .clone();
-    let before_usage = wait_usage(&mut host);
 
     assert_eq!(host.shutdown().code(), Some(0));
     for suffix in ["", "-wal", "-shm"] {
