@@ -21,7 +21,7 @@ use windagent_protocol::{
 use crate::host::HostRuntime;
 
 pub(crate) use context::{Handler, HostContext};
-pub use context::{Notifier, ShutdownHook};
+pub use context::{HostEvent, Notifier, ShutdownHook};
 
 #[derive(Clone, Copy)]
 enum HandlerEntry {
@@ -29,7 +29,7 @@ enum HandlerEntry {
     Detailed(fn(Arc<HostContext>, Value) -> DetailedFuture),
 }
 
-type DetailedFuture = Pin<Box<dyn Future<Output = Result<Value, RpcError>> + Send>>;
+pub(crate) type DetailedFuture = Pin<Box<dyn Future<Output = Result<Value, RpcError>> + Send>>;
 
 #[derive(Clone, Copy)]
 pub(crate) struct RegisteredHandler {
@@ -75,6 +75,22 @@ impl Router {
 
     fn entry(&self, method: &str) -> Option<&RegisteredHandler> {
         self.entries.get(method)
+    }
+
+    /// Runs one handler. `None` when the method has none.
+    pub(crate) fn call(
+        &self,
+        context: Arc<HostContext>,
+        method: &str,
+        params: Value,
+    ) -> Option<DetailedFuture> {
+        Some(match self.entry(method)?.handler {
+            HandlerEntry::Standard(handler) => {
+                let reply = handler(context, params);
+                Box::pin(async move { reply.await.map_err(RpcError::from_code) })
+            }
+            HandlerEntry::Detailed(handler) => handler(context, params),
+        })
     }
 
     /// Capability groups for which this host actually registered a handler.
@@ -227,14 +243,9 @@ async fn dispatch(router: Arc<Router>, context: Arc<HostContext>, body: Vec<u8>)
         return;
     }
 
-    let handled = async {
-        match entry.handler {
-            HandlerEntry::Standard(handler) => handler(Arc::clone(&context), params)
-                .await
-                .map_err(RpcError::from_code),
-            HandlerEntry::Detailed(handler) => handler(Arc::clone(&context), params).await,
-        }
-    };
+    let handled = router
+        .call(Arc::clone(&context), method, params)
+        .expect("the method has an entry");
     // The code map's own polling would bury everything else.
     let result = if method == CODEGRAPH_STATUS || method.starts_with("codegraph/trace_") {
         handled.await

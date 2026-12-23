@@ -271,6 +271,13 @@ pub struct SessionLoadParams {
     pub workspace_sink: Arc<dyn WorkspaceSink>,
 }
 
+/// Every stored update of a session, oldest first, with its time.
+#[derive(Debug, Clone, Default)]
+pub struct Replay {
+    pub created_ms: i64,
+    pub updates: Vec<(SessionItem, i64)>,
+}
+
 /// One page of `session/load` results.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SnapshotPage {
@@ -4899,6 +4906,25 @@ impl Session {
         limit: usize,
     ) -> Result<Vec<SessionItem>, SessionError> {
         Ok(self.snapshot_page(after_seq, None, limit)?.items)
+    }
+
+    /// Reads the whole log once, for a caller that keeps its own view of the
+    /// session. Flush first; updates after the last returned `seq` follow on
+    /// the sink.
+    pub fn replay(&self) -> Result<Replay, SessionError> {
+        let read = read_log(&self.log_path)?;
+        Ok(Replay {
+            created_ms: read.events.first().map_or(0, |record| record.ts),
+            updates: read
+                .events
+                .iter()
+                .filter_map(|record| {
+                    let update = snapshot_update(record)?;
+                    let seq = SafeU64::saturating(record.seq);
+                    Some((SessionItem { seq, update }, record.ts))
+                })
+                .collect(),
+        })
     }
 
     /// Paged snapshot supporting both cursors (API-G3-004, F6b):
