@@ -6265,6 +6265,7 @@ dependencies = [
  "windagent-gateway",
  "windagent-guest-runtime",
  "windagent-guestd-proto",
+ "windagent-note",
  "windagent-notification",
  "windagent-platform",
  "windagent-policy",
