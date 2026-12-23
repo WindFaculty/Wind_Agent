@@ -6144,6 +6144,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "windagent-model-routing"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "windagent-platform"
 version = "0.1.0"
 dependencies = [
@@ -6165,6 +6173,16 @@ dependencies = [
  "sha2 0.10.9",
  "url",
  "windagent-protocol",
+]
+
+[[package]]
+name = "windagent-preview"
+version = "0.1.0"
+dependencies = [
+ "axum",
+ "getrandom 0.4.3",
+ "percent-encoding",
+ "tokio",
 ]
 
 [[package]]
@@ -6257,6 +6275,13 @@ dependencies = [
  "serde_json",
  "sha2 0.10.9",
  "windows-sys 0.61.2",
+]
+
+[[package]]
+name = "windagent-vm-metrics"
+version = "0.1.0"
+dependencies = [
+ "tokio",
 ]
 
 [[package]]

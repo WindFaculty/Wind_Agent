@@ -59,7 +59,7 @@ async function main() {
       await run(["cargo", "clippy", "--workspace", "--all-targets", "--locked", "--", "-D", "warnings"]);
       break;
     case "test":
-      await run([bun, "test", "apps/desktop/src", "./tests", "./packages"]);
+      await run([bun, "test", "apps/desktop/src", "./tests", "./packages", "./crates/edge/preview/tests"]);
       await frontend();
       await run(["cargo", "test", "--workspace", "--locked", "--", "--nocapture"]);
       break;
