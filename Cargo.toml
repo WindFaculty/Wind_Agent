@@ -5,6 +5,8 @@ members = [
     "crates/browser",
     "crates/codegraph",
     "crates/desktop-control",
+    "crates/edge/api-macros",
+    "crates/edge/api-v4",
     "crates/gateway",
     "crates/guest-runtime",
     "crates/guestd",
@@ -68,6 +70,7 @@ tree-sitter-rust = "=0.24.2"
 tree-sitter-typescript = "=0.23.2"
 uuid = { version = "1", features = ["v4"] }
 url = "=2.5.9"
+windagent-api-v4 = { path = "crates/edge/api-v4" }
 windagent-agent = { path = "crates/agent" }
 windagent-browser = { path = "crates/browser" }
 windagent-codegraph = { path = "crates/codegraph" }

@@ -1,0 +1,3179 @@
+{
+  "$defs": {
+    "ActivityKind": {
+      "enum": [
+        "hook",
+        "skill",
+        "memory"
+      ],
+      "type": "string"
+    },
+    "ApiError": {
+      "additionalProperties": false,
+      "properties": {
+        "code": {
+          "$ref": "#/$defs/ErrorCode"
+        },
+        "details": {
+          "$ref": "#/$defs/ErrorDetails"
+        },
+        "message": {
+          "description": "Vietnamese, ready to show.",
+          "type": "string"
+        },
+        "retry_after_ms": {
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "retryable": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "code",
+        "message",
+        "retryable"
+      ],
+      "type": "object"
+    },
+    "Approval": {
+      "additionalProperties": false,
+      "properties": {
+        "approval_id": {
+          "type": "string"
+        },
+        "can_remember": {
+          "description": "`true` when `remember` may be sent with the answer.",
+          "type": "boolean"
+        },
+        "category": {
+          "$ref": "#/$defs/ApprovalCategory"
+        },
+        "command": {
+          "type": "string"
+        },
+        "created_ms": {
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "decided_ms": {
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "expires_ms": {
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "paths": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "source": {
+          "$ref": "#/$defs/ApprovalSource"
+        },
+        "state": {
+          "$ref": "#/$defs/ApprovalState"
+        },
+        "summary": {
+          "description": "What will happen if it is allowed, in Vietnamese.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "approval_id",
+        "state",
+        "category",
+        "source",
+        "summary",
+        "paths",
+        "can_remember",
+        "created_ms"
+      ],
+      "type": "object"
+    },
+    "ApprovalCategory": {
+      "oneOf": [
+        {
+          "enum": [
+            "command",
+            "delete",
+            "install_or_download",
+            "outside_workspace",
+            "git_remote_or_reset",
+            "secret_file",
+            "external_agent",
+            "private_network",
+            "browser_submit",
+            "browser_credential",
+            "browser_download",
+            "budget",
+            "desktop_control",
+            "other"
+          ],
+          "type": "string"
+        },
+        {
+          "const": "merge",
+          "description": "Result of a background run waiting to be merged.",
+          "type": "string"
+        }
+      ]
+    },
+    "ApprovalDecideParams": {
+      "additionalProperties": false,
+      "properties": {
+        "approval_id": {
+          "type": "string"
+        },
+        "comment": {
+          "description": "Passed on to the agent or the run.",
+          "type": "string"
+        },
+        "decision": {
+          "$ref": "#/$defs/ApprovalDecision"
+        },
+        "remember": {
+          "description": "Allow the same tool call without asking next time.",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "approval_id",
+        "decision"
+      ],
+      "type": "object"
+    },
+    "ApprovalDecision": {
+      "enum": [
+        "allow",
+        "deny"
+      ],
+      "type": "string"
+    },
+    "ApprovalEvent": {
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "properties": {
+            "data": {
+              "$ref": "#/$defs/Approval"
+            },
+            "type": {
+              "const": "approval.requested",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "data"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Answered, expired or cancelled; see `state`.",
+          "properties": {
+            "data": {
+              "$ref": "#/$defs/Approval"
+            },
+            "type": {
+              "const": "approval.resolved",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "data"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "ApprovalListParams": {
+      "additionalProperties": false,
+      "properties": {
+        "cursor": {
+          "$ref": "#/$defs/Cursor"
+        },
+        "limit": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "session_id": {
+          "type": "string"
+        },
+        "state": {
+          "$ref": "#/$defs/ApprovalState"
+        }
+      },
+      "type": "object"
+    },
+    "ApprovalListResult": {
+      "additionalProperties": false,
+      "properties": {
+        "items": {
+          "items": {
+            "$ref": "#/$defs/Approval"
+          },
+          "type": "array"
+        },
+        "next_cursor": {
+          "$ref": "#/$defs/Cursor"
+        },
+        "watermark": {
+          "$ref": "#/$defs/Watermark"
+        }
+      },
+      "required": [
+        "items",
+        "watermark"
+      ],
+      "type": "object"
+    },
+    "ApprovalSource": {
+      "additionalProperties": false,
+      "description": "Where the request comes from. At least one of the ids is set.",
+      "properties": {
+        "run_id": {
+          "type": "string"
+        },
+        "session_id": {
+          "type": "string"
+        },
+        "tool_call_id": {
+          "type": "string"
+        },
+        "turn_id": {
+          "type": "string"
+        },
+        "workspace_id": {
+          "type": "string"
+        }
+      },
+      "type": "object"
+    },
+    "ApprovalState": {
+      "enum": [
+        "pending",
+        "allowed",
+        "denied",
+        "expired",
+        "cancelled"
+      ],
+      "type": "string"
+    },
+    "BlobEncoding": {
+      "enum": [
+        "utf8",
+        "base64"
+      ],
+      "type": "string"
+    },
+    "BlobId": {
+      "description": "Large content kept by the host; read it with `blob.read`.",
+      "type": "string"
+    },
+    "BlobReadParams": {
+      "additionalProperties": false,
+      "properties": {
+        "blob_id": {
+          "$ref": "#/$defs/BlobId"
+        },
+        "max_bytes": {
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "offset": {
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "blob_id"
+      ],
+      "type": "object"
+    },
+    "BlobReadResult": {
+      "additionalProperties": false,
+      "properties": {
+        "data": {
+          "type": "string"
+        },
+        "encoding": {
+          "$ref": "#/$defs/BlobEncoding"
+        },
+        "media_type": {
+          "type": "string"
+        },
+        "next_offset": {
+          "description": "Omitted at the end.",
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "total_bytes": {
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "encoding",
+        "data",
+        "total_bytes"
+      ],
+      "type": "object"
+    },
+    "Citation": {
+      "additionalProperties": false,
+      "properties": {
+        "date": {
+          "type": "string"
+        },
+        "number": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "title": {
+          "type": "string"
+        },
+        "url": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "number",
+        "title",
+        "url"
+      ],
+      "type": "object"
+    },
+    "ClientInfo": {
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "version": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "name",
+        "version"
+      ],
+      "type": "object"
+    },
+    "ContentBlock": {
+      "description": "Part of a message. A host that cannot use a type answers `unsupported`.",
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "properties": {
+            "text": {
+              "type": "string"
+            },
+            "type": {
+              "const": "text",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "text"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "A file of the workspace, or some lines of it.",
+          "properties": {
+            "path": {
+              "type": "string"
+            },
+            "range": {
+              "$ref": "#/$defs/LineRange"
+            },
+            "type": {
+              "const": "file",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "path"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "alt": {
+              "description": "Shown when the image cannot be, and given to models that read only text.",
+              "type": "string"
+            },
+            "media_type": {
+              "description": "`image/png`, `image/jpeg`, `image/webp` or `image/gif`.",
+              "type": "string"
+            },
+            "source": {
+              "$ref": "#/$defs/ImageSource"
+            },
+            "type": {
+              "const": "image",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "source",
+            "media_type"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "Cursor": {
+      "description": "Opaque position in a list.",
+      "type": "string"
+    },
+    "Empty": {
+      "additionalProperties": false,
+      "description": "Result of a command that returns nothing.",
+      "type": "object"
+    },
+    "ErrorCode": {
+      "description": "Stable reason a client can branch on.",
+      "oneOf": [
+        {
+          "enum": [
+            "version_mismatch",
+            "not_found",
+            "already_exists",
+            "file_locked",
+            "path_out_of_scope",
+            "secret_file",
+            "approval_expired",
+            "policy_denied",
+            "provider_auth",
+            "provider_rate_limited",
+            "provider_overloaded",
+            "provider_error",
+            "download_failed",
+            "timeout",
+            "cancelled",
+            "frame_too_large",
+            "job_not_cancellable",
+            "internal"
+          ],
+          "type": "string"
+        },
+        {
+          "const": "invalid_params",
+          "description": "The parameters do not match the contract.",
+          "type": "string"
+        },
+        {
+          "const": "unsupported",
+          "description": "The method is not connected yet, or this machine cannot offer it.",
+          "type": "string"
+        },
+        {
+          "const": "conflict",
+          "description": "`expected_revision` or `expected_version` is out of date; `details` has the current one.",
+          "type": "string"
+        },
+        {
+          "const": "workspace_busy",
+          "description": "Another turn holds the workspace; see `details.turn_id`.",
+          "type": "string"
+        },
+        {
+          "const": "dependency_missing",
+          "description": "Something this action needs is missing; see `details.missing`.",
+          "type": "string"
+        },
+        {
+          "const": "invalid_state",
+          "description": "The object is in a state that does not allow this action; see `details.state`.",
+          "type": "string"
+        },
+        {
+          "const": "service_unavailable",
+          "description": "A backend service is restarting; see `details.service`.",
+          "type": "string"
+        },
+        {
+          "const": "resync_required",
+          "description": "The requested events are gone; load a new snapshot.",
+          "type": "string"
+        }
+      ]
+    },
+    "ErrorDetails": {
+      "additionalProperties": false,
+      "description": "Extra facts about an error. Which fields are set depends on the code.",
+      "properties": {
+        "current_revision": {
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "current_version": {
+          "$ref": "#/$defs/FileVersion"
+        },
+        "field": {
+          "description": "Parameter that was refused, such as `content[0].path`.",
+          "type": "string"
+        },
+        "missing": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "path": {
+          "type": "string"
+        },
+        "provider_id": {
+          "type": "string"
+        },
+        "service": {
+          "type": "string"
+        },
+        "state": {
+          "type": "string"
+        },
+        "turn_id": {
+          "type": "string"
+        }
+      },
+      "type": "object"
+    },
+    "EventSubscribeParams": {
+      "additionalProperties": false,
+      "properties": {
+        "topics": {
+          "items": {
+            "$ref": "#/$defs/TopicRequest"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "topics"
+      ],
+      "type": "object"
+    },
+    "EventSubscribeResult": {
+      "additionalProperties": false,
+      "properties": {
+        "topics": {
+          "items": {
+            "$ref": "#/$defs/TopicSubscribed"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "topics"
+      ],
+      "type": "object"
+    },
+    "EventUnsubscribeParams": {
+      "additionalProperties": false,
+      "properties": {
+        "topics": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "topics"
+      ],
+      "type": "object"
+    },
+    "Execution": {
+      "description": "Where the tools of a session run.",
+      "enum": [
+        "host",
+        "vm"
+      ],
+      "type": "string"
+    },
+    "FileChange": {
+      "additionalProperties": false,
+      "properties": {
+        "added_lines": {
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "kind": {
+          "$ref": "#/$defs/FileChangeKind"
+        },
+        "old_path": {
+          "description": "Previous path of a renamed file.",
+          "type": "string"
+        },
+        "path": {
+          "type": "string"
+        },
+        "removed_lines": {
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "path",
+        "kind",
+        "added_lines",
+        "removed_lines"
+      ],
+      "type": "object"
+    },
+    "FileChangeKind": {
+      "enum": [
+        "created",
+        "modified",
+        "deleted",
+        "renamed"
+      ],
+      "type": "string"
+    },
+    "FileVersion": {
+      "additionalProperties": false,
+      "description": "Identifies one version of a file on disk.",
+      "properties": {
+        "mtime_ms": {
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "sha256": {
+          "type": "string"
+        },
+        "size": {
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "sha256",
+        "size",
+        "mtime_ms"
+      ],
+      "type": "object"
+    },
+    "HandshakeParams": {
+      "additionalProperties": false,
+      "properties": {
+        "api_version": {
+          "description": "Always 4 for this contract.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "client": {
+          "$ref": "#/$defs/ClientInfo"
+        }
+      },
+      "required": [
+        "api_version",
+        "client"
+      ],
+      "type": "object"
+    },
+    "HandshakeResult": {
+      "additionalProperties": false,
+      "properties": {
+        "api_version": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "build_id": {
+          "description": "Changes with every build; a new value means generated code may be stale.",
+          "type": "string"
+        },
+        "host_version": {
+          "type": "string"
+        },
+        "max_frame_bytes": {
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "methods": {
+          "description": "Methods this host serves now. Hide what is not listed.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "services": {
+          "items": {
+            "$ref": "#/$defs/ServiceStatus"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "api_version",
+        "build_id",
+        "host_version",
+        "methods",
+        "max_frame_bytes",
+        "services"
+      ],
+      "type": "object"
+    },
+    "HostPermission": {
+      "oneOf": [
+        {
+          "enum": [
+            "ask"
+          ],
+          "type": "string"
+        },
+        {
+          "const": "auto",
+          "description": "The safety model decides and only asks when it is unsure.",
+          "type": "string"
+        }
+      ]
+    },
+    "HostPhase": {
+      "oneOf": [
+        {
+          "enum": [
+            "indexing",
+            "ready",
+            "shutting_down"
+          ],
+          "type": "string"
+        },
+        {
+          "const": "recovering",
+          "description": "Rolling back or finishing work left by a previous run.",
+          "type": "string"
+        }
+      ]
+    },
+    "ImageSource": {
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "description": "Sent with the message. Together with the rest of the message it must fit in one frame.",
+          "properties": {
+            "base64": {
+              "type": "string"
+            },
+            "kind": {
+              "const": "inline",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "base64"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Returned by the host for images already in the history.",
+          "properties": {
+            "blob_id": {
+              "$ref": "#/$defs/BlobId"
+            },
+            "kind": {
+              "const": "blob",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "blob_id"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "An image file in the workspace.",
+          "properties": {
+            "kind": {
+              "const": "file",
+              "type": "string"
+            },
+            "path": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "path"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "Item": {
+      "additionalProperties": false,
+      "description": "One entry of the history.",
+      "properties": {
+        "body": {
+          "$ref": "#/$defs/ItemBody"
+        },
+        "complete": {
+          "description": "`false` while text is still arriving or the tool still runs.",
+          "type": "boolean"
+        },
+        "created_ms": {
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "item_id": {
+          "type": "string"
+        },
+        "turn_id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "item_id",
+        "complete",
+        "body"
+      ],
+      "type": "object"
+    },
+    "ItemBody": {
+      "description": "Clients show an unknown type as a plain line and must not fail on it.",
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "properties": {
+            "content": {
+              "items": {
+                "$ref": "#/$defs/ContentBlock"
+              },
+              "type": "array"
+            },
+            "origin": {
+              "$ref": "#/$defs/MessageOrigin"
+            },
+            "type": {
+              "const": "user_message",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "content",
+            "origin"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "text": {
+              "description": "Markdown.",
+              "type": "string"
+            },
+            "type": {
+              "const": "assistant_message",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "text"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "text": {
+              "type": "string"
+            },
+            "type": {
+              "const": "reasoning",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "text"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "args_preview": {
+              "type": "string"
+            },
+            "citations": {
+              "items": {
+                "$ref": "#/$defs/Citation"
+              },
+              "type": "array"
+            },
+            "kind": {
+              "$ref": "#/$defs/ToolKind"
+            },
+            "output": {
+              "$ref": "#/$defs/BlobId",
+              "description": "Full output."
+            },
+            "output_preview": {
+              "type": "string"
+            },
+            "status": {
+              "$ref": "#/$defs/ToolStatus"
+            },
+            "title": {
+              "type": "string"
+            },
+            "tool": {
+              "type": "string"
+            },
+            "tool_call_id": {
+              "type": "string"
+            },
+            "type": {
+              "const": "tool_call",
+              "type": "string"
+            },
+            "verdict": {
+              "$ref": "#/$defs/SafetyVerdict"
+            }
+          },
+          "required": [
+            "type",
+            "tool_call_id",
+            "tool",
+            "title",
+            "kind",
+            "status",
+            "args_preview"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "change_id": {
+              "type": "string"
+            },
+            "files": {
+              "items": {
+                "$ref": "#/$defs/FileChange"
+              },
+              "type": "array"
+            },
+            "type": {
+              "const": "change",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "change_id",
+            "files"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "executed_in": {
+              "description": "Session that carried the plan out.",
+              "type": "string"
+            },
+            "path": {
+              "type": "string"
+            },
+            "plan_id": {
+              "type": "string"
+            },
+            "text": {
+              "description": "Markdown.",
+              "type": "string"
+            },
+            "title": {
+              "type": "string"
+            },
+            "type": {
+              "const": "plan",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "plan_id",
+            "path",
+            "text"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "agent": {
+              "type": "string"
+            },
+            "finished_ms": {
+              "maximum": 9007199254740991,
+              "minimum": 0,
+              "type": "integer"
+            },
+            "session_id": {
+              "type": "string"
+            },
+            "started_ms": {
+              "maximum": 9007199254740991,
+              "minimum": 0,
+              "type": "integer"
+            },
+            "state": {
+              "$ref": "#/$defs/SubagentState"
+            },
+            "task": {
+              "type": "string"
+            },
+            "type": {
+              "const": "subagent",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "session_id",
+            "agent",
+            "task",
+            "state"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "tokens_after": {
+              "maximum": 9007199254740991,
+              "minimum": 0,
+              "type": "integer"
+            },
+            "tokens_before": {
+              "maximum": 9007199254740991,
+              "minimum": 0,
+              "type": "integer"
+            },
+            "type": {
+              "const": "compaction",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "tokens_before"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "checkpoint_id": {
+              "type": "string"
+            },
+            "files_changed": {
+              "maximum": 9007199254740991,
+              "minimum": 0,
+              "type": "integer"
+            },
+            "type": {
+              "const": "checkpoint",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "checkpoint_id",
+            "files_changed"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "checkpoint_id": {
+              "type": "string"
+            },
+            "rescue_checkpoint_id": {
+              "description": "Holds what the rewind replaced.",
+              "type": "string"
+            },
+            "scope": {
+              "$ref": "#/$defs/RewindScope"
+            },
+            "type": {
+              "const": "rewind",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "checkpoint_id",
+            "scope"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Hooks, skills and memory updates that ran on their own.",
+          "properties": {
+            "detail": {
+              "type": "string"
+            },
+            "kind": {
+              "$ref": "#/$defs/ActivityKind"
+            },
+            "ok": {
+              "type": "boolean"
+            },
+            "title": {
+              "type": "string"
+            },
+            "type": {
+              "const": "activity",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "kind",
+            "title",
+            "ok"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "Job": {
+      "additionalProperties": false,
+      "properties": {
+        "created_ms": {
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "error": {
+          "$ref": "#/$defs/ApiError"
+        },
+        "finished_ms": {
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "job_id": {
+          "type": "string"
+        },
+        "method": {
+          "description": "Method that started the job, such as `model.local.pull`.",
+          "type": "string"
+        },
+        "progress": {
+          "$ref": "#/$defs/Progress"
+        },
+        "result": {
+          "description": "Shape documented by the method that started the job."
+        },
+        "state": {
+          "$ref": "#/$defs/JobState"
+        },
+        "title": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "job_id",
+        "method",
+        "title",
+        "state",
+        "created_ms"
+      ],
+      "type": "object"
+    },
+    "JobAccepted": {
+      "additionalProperties": false,
+      "description": "Accepted long-running work: follow topic `job:<job_id>` or call `job.get`.",
+      "properties": {
+        "job_id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "job_id"
+      ],
+      "type": "object"
+    },
+    "JobEvent": {
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "properties": {
+            "data": {
+              "$ref": "#/$defs/Job"
+            },
+            "type": {
+              "const": "job.updated",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "data"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "JobGetParams": {
+      "additionalProperties": false,
+      "properties": {
+        "job_id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "job_id"
+      ],
+      "type": "object"
+    },
+    "JobListParams": {
+      "additionalProperties": false,
+      "properties": {
+        "cursor": {
+          "$ref": "#/$defs/Cursor"
+        },
+        "limit": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "state": {
+          "$ref": "#/$defs/JobState"
+        }
+      },
+      "type": "object"
+    },
+    "JobListResult": {
+      "additionalProperties": false,
+      "properties": {
+        "items": {
+          "items": {
+            "$ref": "#/$defs/Job"
+          },
+          "type": "array"
+        },
+        "next_cursor": {
+          "$ref": "#/$defs/Cursor"
+        }
+      },
+      "required": [
+        "items"
+      ],
+      "type": "object"
+    },
+    "JobState": {
+      "enum": [
+        "queued",
+        "running",
+        "succeeded",
+        "failed",
+        "cancelled"
+      ],
+      "type": "string"
+    },
+    "LineRange": {
+      "additionalProperties": false,
+      "description": "Lines are counted from 1 and both ends are included.",
+      "properties": {
+        "end_line": {
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "start_line": {
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "start_line",
+        "end_line"
+      ],
+      "type": "object"
+    },
+    "MessageOrigin": {
+      "oneOf": [
+        {
+          "enum": [
+            "user"
+          ],
+          "type": "string"
+        },
+        {
+          "const": "system",
+          "description": "Written by the host, such as a reminder to continue.",
+          "type": "string"
+        }
+      ]
+    },
+    "ModelCall": {
+      "additionalProperties": false,
+      "description": "The model call that a turn is making now. Not part of the history.",
+      "properties": {
+        "attempt": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "call_id": {
+          "type": "string"
+        },
+        "max_attempts": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "model_id": {
+          "type": "string"
+        },
+        "provider_id": {
+          "type": "string"
+        },
+        "reason": {
+          "description": "Why it is retried or failed, in Vietnamese.",
+          "type": "string"
+        },
+        "retry_delay_ms": {
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "state": {
+          "$ref": "#/$defs/ModelCallState"
+        },
+        "usage": {
+          "$ref": "#/$defs/TokenUsage"
+        }
+      },
+      "required": [
+        "call_id",
+        "provider_id",
+        "model_id",
+        "state",
+        "attempt"
+      ],
+      "type": "object"
+    },
+    "ModelCallState": {
+      "oneOf": [
+        {
+          "enum": [
+            "running",
+            "completed",
+            "failed"
+          ],
+          "type": "string"
+        },
+        {
+          "const": "retrying",
+          "description": "Waiting `retry_delay_ms` before the next attempt.",
+          "type": "string"
+        }
+      ]
+    },
+    "ModelRef": {
+      "additionalProperties": false,
+      "description": "Model chosen for a call. `auto`/`auto` lets the host pick per turn.",
+      "properties": {
+        "model_id": {
+          "type": "string"
+        },
+        "provider_id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "provider_id",
+        "model_id"
+      ],
+      "type": "object"
+    },
+    "NoticeLevel": {
+      "enum": [
+        "info",
+        "warning",
+        "error"
+      ],
+      "type": "string"
+    },
+    "OverviewGetParams": {
+      "additionalProperties": false,
+      "properties": {
+        "workspace_id": {
+          "description": "Limits the overview to one workspace.",
+          "type": "string"
+        }
+      },
+      "type": "object"
+    },
+    "OverviewGetResult": {
+      "additionalProperties": false,
+      "properties": {
+        "cost_today_usd": {
+          "description": "Decimal string in US dollars, such as `\"0.42\"`.",
+          "type": "string"
+        },
+        "open_attention": {
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "pending_approvals": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "running_runs": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "running_sessions": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "running_sessions",
+        "running_runs",
+        "pending_approvals",
+        "open_attention",
+        "cost_today_usd"
+      ],
+      "type": "object"
+    },
+    "PlanExecuteParams": {
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "description": "`plan_id` or `spec_id`.",
+          "type": "string"
+        },
+        "kind": {
+          "$ref": "#/$defs/PlanKind"
+        },
+        "place": {
+          "$ref": "#/$defs/PlanPlace"
+        },
+        "session_id": {
+          "type": "string"
+        },
+        "task_id": {
+          "description": "One task of a spec; the whole spec when omitted.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "session_id",
+        "kind",
+        "id",
+        "place"
+      ],
+      "type": "object"
+    },
+    "PlanExecuteResult": {
+      "additionalProperties": false,
+      "properties": {
+        "session": {
+          "$ref": "#/$defs/Session",
+          "description": "Differs from the request when `place` is `new_session`."
+        },
+        "turn": {
+          "$ref": "#/$defs/Turn"
+        }
+      },
+      "required": [
+        "session",
+        "turn"
+      ],
+      "type": "object"
+    },
+    "PlanKind": {
+      "enum": [
+        "plan",
+        "spec"
+      ],
+      "type": "string"
+    },
+    "PlanPlace": {
+      "oneOf": [
+        {
+          "enum": [
+            "new_session"
+          ],
+          "type": "string"
+        },
+        {
+          "const": "here",
+          "description": "In the session that proposed it.",
+          "type": "string"
+        }
+      ]
+    },
+    "Progress": {
+      "additionalProperties": false,
+      "properties": {
+        "done": {
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "label": {
+          "description": "What is being done, in Vietnamese.",
+          "type": "string"
+        },
+        "total": {
+          "description": "Omitted while the total is unknown.",
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "done"
+      ],
+      "type": "object"
+    },
+    "RewindScope": {
+      "enum": [
+        "files",
+        "conversation",
+        "both"
+      ],
+      "type": "string"
+    },
+    "RoutingCause": {
+      "oneOf": [
+        {
+          "enum": [
+            "budget_downgrade",
+            "escalation"
+          ],
+          "type": "string"
+        },
+        {
+          "const": "auto",
+          "description": "Chosen by the automatic model.",
+          "type": "string"
+        },
+        {
+          "const": "failover",
+          "description": "The previous model failed.",
+          "type": "string"
+        }
+      ]
+    },
+    "RoutingDecision": {
+      "additionalProperties": false,
+      "description": "The host picked or changed the model of a turn.",
+      "properties": {
+        "cause": {
+          "$ref": "#/$defs/RoutingCause"
+        },
+        "chosen": {
+          "$ref": "#/$defs/ModelRef"
+        },
+        "note": {
+          "type": "string"
+        },
+        "turn_id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "turn_id",
+        "chosen",
+        "cause"
+      ],
+      "type": "object"
+    },
+    "SafetyVerdict": {
+      "additionalProperties": false,
+      "description": "What the safety model decided about a tool call.",
+      "properties": {
+        "allowed": {
+          "type": "boolean"
+        },
+        "category": {
+          "type": "string"
+        },
+        "latency_ms": {
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "model": {
+          "type": "string"
+        },
+        "reason": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "allowed",
+        "category",
+        "reason",
+        "model",
+        "latency_ms"
+      ],
+      "type": "object"
+    },
+    "ServiceName": {
+      "enum": [
+        "vm",
+        "code",
+        "desktop",
+        "gateway"
+      ],
+      "type": "string"
+    },
+    "ServiceState": {
+      "oneOf": [
+        {
+          "enum": [
+            "starting",
+            "ready",
+            "restarting",
+            "failed"
+          ],
+          "type": "string"
+        },
+        {
+          "const": "disabled",
+          "description": "Not installed, or switched off in the settings.",
+          "type": "string"
+        }
+      ]
+    },
+    "ServiceStatus": {
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "$ref": "#/$defs/ServiceName"
+        },
+        "reason": {
+          "description": "Why the service is not ready, in Vietnamese.",
+          "type": "string"
+        },
+        "state": {
+          "$ref": "#/$defs/ServiceState"
+        }
+      },
+      "required": [
+        "name",
+        "state"
+      ],
+      "type": "object"
+    },
+    "Session": {
+      "additionalProperties": false,
+      "properties": {
+        "active_turn_id": {
+          "description": "Turn that is queued or running now.",
+          "type": "string"
+        },
+        "created_ms": {
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "execution": {
+          "$ref": "#/$defs/Execution"
+        },
+        "host_permission": {
+          "$ref": "#/$defs/HostPermission",
+          "description": "Only for sessions that run on the host."
+        },
+        "last_turn_state": {
+          "$ref": "#/$defs/TurnState"
+        },
+        "mode": {
+          "$ref": "#/$defs/SessionMode"
+        },
+        "model_ref": {
+          "$ref": "#/$defs/ModelRef"
+        },
+        "parent_session_id": {
+          "description": "Set for the session of a sub-agent.",
+          "type": "string"
+        },
+        "session_id": {
+          "type": "string"
+        },
+        "title": {
+          "type": "string"
+        },
+        "updated_ms": {
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "workspace_id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "session_id",
+        "workspace_id",
+        "mode",
+        "model_ref",
+        "execution",
+        "created_ms",
+        "updated_ms"
+      ],
+      "type": "object"
+    },
+    "SessionCreateParams": {
+      "additionalProperties": false,
+      "properties": {
+        "execution": {
+          "$ref": "#/$defs/Execution",
+          "description": "Taken from the settings when omitted."
+        },
+        "host_permission": {
+          "$ref": "#/$defs/HostPermission"
+        },
+        "mode": {
+          "$ref": "#/$defs/SessionMode",
+          "description": "`normal` when omitted."
+        },
+        "model_ref": {
+          "$ref": "#/$defs/ModelRef"
+        },
+        "title": {
+          "type": "string"
+        },
+        "workspace_id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "workspace_id",
+        "model_ref"
+      ],
+      "type": "object"
+    },
+    "SessionCreateResult": {
+      "additionalProperties": false,
+      "properties": {
+        "fallback_reason": {
+          "description": "Why the session runs on the host although `vm` was asked for, in Vietnamese.",
+          "type": "string"
+        },
+        "session": {
+          "$ref": "#/$defs/Session"
+        }
+      },
+      "required": [
+        "session"
+      ],
+      "type": "object"
+    },
+    "SessionEvent": {
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "description": "Title, mode, model or active turn changed.",
+          "properties": {
+            "data": {
+              "$ref": "#/$defs/Session"
+            },
+            "type": {
+              "const": "session.updated",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "data"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "data": {
+              "$ref": "#/$defs/Turn"
+            },
+            "type": {
+              "const": "turn.updated",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "data"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "data": {
+              "$ref": "#/$defs/Item"
+            },
+            "type": {
+              "const": "item.added",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "data"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Append `text` to the message or reasoning item.",
+          "properties": {
+            "data": {
+              "additionalProperties": false,
+              "properties": {
+                "item_id": {
+                  "type": "string"
+                },
+                "text": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "item_id",
+                "text"
+              ],
+              "type": "object"
+            },
+            "type": {
+              "const": "item.text",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "data"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Replaces the item with the same id.",
+          "properties": {
+            "data": {
+              "$ref": "#/$defs/Item"
+            },
+            "type": {
+              "const": "item.updated",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "data"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "A rewind dropped these items from the conversation.",
+          "properties": {
+            "data": {
+              "additionalProperties": false,
+              "properties": {
+                "item_ids": {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                }
+              },
+              "required": [
+                "item_ids"
+              ],
+              "type": "object"
+            },
+            "type": {
+              "const": "item.removed",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "data"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "data": {
+              "additionalProperties": false,
+              "properties": {
+                "todos": {
+                  "items": {
+                    "$ref": "#/$defs/Todo"
+                  },
+                  "type": "array"
+                }
+              },
+              "required": [
+                "todos"
+              ],
+              "type": "object"
+            },
+            "type": {
+              "const": "todo.updated",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "data"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "data": {
+              "$ref": "#/$defs/Spec"
+            },
+            "type": {
+              "const": "spec.updated",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "data"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "data": {
+              "$ref": "#/$defs/ModelCall"
+            },
+            "type": {
+              "const": "model_call.updated",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "data"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "data": {
+              "$ref": "#/$defs/RoutingDecision"
+            },
+            "type": {
+              "const": "routing.decided",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "data"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "SessionGetParams": {
+      "additionalProperties": false,
+      "properties": {
+        "cursor": {
+          "$ref": "#/$defs/Cursor",
+          "description": "Continues towards older items."
+        },
+        "limit": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "session_id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "session_id"
+      ],
+      "type": "object"
+    },
+    "SessionGetResult": {
+      "additionalProperties": false,
+      "properties": {
+        "items": {
+          "description": "Oldest first.",
+          "items": {
+            "$ref": "#/$defs/Item"
+          },
+          "type": "array"
+        },
+        "next_cursor": {
+          "$ref": "#/$defs/Cursor",
+          "description": "Older items exist when set."
+        },
+        "session": {
+          "$ref": "#/$defs/Session"
+        },
+        "todos": {
+          "items": {
+            "$ref": "#/$defs/Todo"
+          },
+          "type": "array"
+        },
+        "turns": {
+          "description": "Turns that the returned items belong to.",
+          "items": {
+            "$ref": "#/$defs/Turn"
+          },
+          "type": "array"
+        },
+        "watermark": {
+          "$ref": "#/$defs/Watermark",
+          "description": "Position in topic `session:<id>`."
+        }
+      },
+      "required": [
+        "session",
+        "items",
+        "turns",
+        "todos",
+        "watermark"
+      ],
+      "type": "object"
+    },
+    "SessionIdParams": {
+      "additionalProperties": false,
+      "properties": {
+        "session_id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "session_id"
+      ],
+      "type": "object"
+    },
+    "SessionListParams": {
+      "additionalProperties": false,
+      "properties": {
+        "cursor": {
+          "$ref": "#/$defs/Cursor"
+        },
+        "limit": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "query": {
+          "description": "Searches titles.",
+          "type": "string"
+        },
+        "workspace_id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "workspace_id"
+      ],
+      "type": "object"
+    },
+    "SessionListResult": {
+      "additionalProperties": false,
+      "properties": {
+        "items": {
+          "items": {
+            "$ref": "#/$defs/Session"
+          },
+          "type": "array"
+        },
+        "next_cursor": {
+          "$ref": "#/$defs/Cursor"
+        },
+        "watermark": {
+          "$ref": "#/$defs/Watermark",
+          "description": "Position in topic `sessions`."
+        }
+      },
+      "required": [
+        "items",
+        "watermark"
+      ],
+      "type": "object"
+    },
+    "SessionMode": {
+      "enum": [
+        "normal",
+        "plan",
+        "spec",
+        "autonomous",
+        "orchestrate"
+      ],
+      "type": "string"
+    },
+    "SessionModeSetParams": {
+      "additionalProperties": false,
+      "properties": {
+        "mode": {
+          "$ref": "#/$defs/SessionMode"
+        },
+        "session_id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "session_id",
+        "mode"
+      ],
+      "type": "object"
+    },
+    "SessionModelSetParams": {
+      "additionalProperties": false,
+      "properties": {
+        "model_ref": {
+          "$ref": "#/$defs/ModelRef"
+        },
+        "session_id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "session_id",
+        "model_ref"
+      ],
+      "type": "object"
+    },
+    "SessionRenameParams": {
+      "additionalProperties": false,
+      "properties": {
+        "session_id": {
+          "type": "string"
+        },
+        "title": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "session_id",
+        "title"
+      ],
+      "type": "object"
+    },
+    "SessionResumeParams": {
+      "additionalProperties": false,
+      "properties": {
+        "session_id": {
+          "type": "string"
+        },
+        "turn_id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "session_id",
+        "turn_id"
+      ],
+      "type": "object"
+    },
+    "SessionResumeResult": {
+      "additionalProperties": false,
+      "properties": {
+        "turn": {
+          "$ref": "#/$defs/Turn"
+        }
+      },
+      "required": [
+        "turn"
+      ],
+      "type": "object"
+    },
+    "SessionsEvent": {
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "properties": {
+            "data": {
+              "$ref": "#/$defs/Session"
+            },
+            "type": {
+              "const": "session.created",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "data"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "data": {
+              "$ref": "#/$defs/Session"
+            },
+            "type": {
+              "const": "session.updated",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "data"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "data": {
+              "additionalProperties": false,
+              "properties": {
+                "session_id": {
+                  "type": "string"
+                },
+                "workspace_id": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "session_id",
+                "workspace_id"
+              ],
+              "type": "object"
+            },
+            "type": {
+              "const": "session.deleted",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "data"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "Spec": {
+      "additionalProperties": false,
+      "properties": {
+        "design_path": {
+          "type": "string"
+        },
+        "requirements_path": {
+          "type": "string"
+        },
+        "spec_id": {
+          "type": "string"
+        },
+        "tasks": {
+          "items": {
+            "$ref": "#/$defs/SpecTask"
+          },
+          "type": "array"
+        },
+        "tasks_path": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "spec_id",
+        "requirements_path",
+        "design_path",
+        "tasks_path",
+        "tasks"
+      ],
+      "type": "object"
+    },
+    "SpecGetParams": {
+      "additionalProperties": false,
+      "properties": {
+        "spec_id": {
+          "type": "string"
+        },
+        "workspace_id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "workspace_id",
+        "spec_id"
+      ],
+      "type": "object"
+    },
+    "SpecTask": {
+      "additionalProperties": false,
+      "properties": {
+        "blocked": {
+          "description": "`true` while a task in `depends_on` is not done.",
+          "type": "boolean"
+        },
+        "depends_on": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "parent_id": {
+          "type": "string"
+        },
+        "status": {
+          "$ref": "#/$defs/SpecTaskStatus"
+        },
+        "task_id": {
+          "type": "string"
+        },
+        "title": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "task_id",
+        "title",
+        "status",
+        "blocked",
+        "depends_on"
+      ],
+      "type": "object"
+    },
+    "SpecTaskStatus": {
+      "enum": [
+        "pending",
+        "running",
+        "done",
+        "failed",
+        "blocked"
+      ],
+      "type": "string"
+    },
+    "SpecTaskUpdateParams": {
+      "additionalProperties": false,
+      "properties": {
+        "spec_id": {
+          "type": "string"
+        },
+        "status": {
+          "$ref": "#/$defs/SpecTaskStatus"
+        },
+        "task_id": {
+          "type": "string"
+        },
+        "workspace_id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "workspace_id",
+        "spec_id",
+        "task_id",
+        "status"
+      ],
+      "type": "object"
+    },
+    "SubagentState": {
+      "enum": [
+        "running",
+        "completed",
+        "failed",
+        "cancelled"
+      ],
+      "type": "string"
+    },
+    "SystemEvent": {
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "properties": {
+            "data": {
+              "$ref": "#/$defs/SystemStatusResult"
+            },
+            "type": {
+              "const": "status.changed",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "data"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "data": {
+              "$ref": "#/$defs/ServiceStatus"
+            },
+            "type": {
+              "const": "service.changed",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "data"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "data": {
+              "additionalProperties": false,
+              "properties": {
+                "level": {
+                  "$ref": "#/$defs/NoticeLevel"
+                },
+                "message": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "level",
+                "message"
+              ],
+              "type": "object"
+            },
+            "type": {
+              "const": "notice",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "data"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "SystemStatusResult": {
+      "additionalProperties": false,
+      "properties": {
+        "host_version": {
+          "type": "string"
+        },
+        "phase": {
+          "$ref": "#/$defs/HostPhase"
+        },
+        "progress": {
+          "$ref": "#/$defs/Progress",
+          "description": "Set while recovering or indexing."
+        },
+        "services": {
+          "items": {
+            "$ref": "#/$defs/ServiceStatus"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "phase",
+        "host_version",
+        "services"
+      ],
+      "type": "object"
+    },
+    "Todo": {
+      "additionalProperties": false,
+      "properties": {
+        "done": {
+          "type": "boolean"
+        },
+        "text": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "text",
+        "done"
+      ],
+      "type": "object"
+    },
+    "TokenUsage": {
+      "additionalProperties": false,
+      "properties": {
+        "cached_tokens": {
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "input_tokens": {
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "output_tokens": {
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "reasoning_tokens": {
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "input_tokens",
+        "output_tokens",
+        "reasoning_tokens",
+        "cached_tokens"
+      ],
+      "type": "object"
+    },
+    "ToolKind": {
+      "enum": [
+        "read",
+        "edit",
+        "exec",
+        "net",
+        "agent",
+        "search",
+        "browser",
+        "other"
+      ],
+      "type": "string"
+    },
+    "ToolStatus": {
+      "oneOf": [
+        {
+          "enum": [
+            "pending",
+            "running",
+            "completed",
+            "failed",
+            "denied",
+            "cancelled"
+          ],
+          "type": "string"
+        },
+        {
+          "const": "waiting_approval",
+          "description": "See topic `approval`.",
+          "type": "string"
+        }
+      ]
+    },
+    "TopicRequest": {
+      "additionalProperties": false,
+      "properties": {
+        "since": {
+          "$ref": "#/$defs/Watermark",
+          "description": "Watermark from a snapshot. Without it, only new events are sent."
+        },
+        "topic": {
+          "description": "`approval`, `session:<id>`, ...",
+          "type": "string"
+        }
+      },
+      "required": [
+        "topic"
+      ],
+      "type": "object"
+    },
+    "TopicSubscribed": {
+      "additionalProperties": false,
+      "properties": {
+        "resync_required": {
+          "description": "`true` when the missed events are gone: load a new snapshot.",
+          "type": "boolean"
+        },
+        "topic": {
+          "type": "string"
+        },
+        "watermark": {
+          "$ref": "#/$defs/Watermark"
+        }
+      },
+      "required": [
+        "topic",
+        "watermark",
+        "resync_required"
+      ],
+      "type": "object"
+    },
+    "Turn": {
+      "additionalProperties": false,
+      "properties": {
+        "error": {
+          "$ref": "#/$defs/ApiError",
+          "description": "Set when the turn failed."
+        },
+        "finished_ms": {
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "model_ref": {
+          "$ref": "#/$defs/ModelRef"
+        },
+        "session_id": {
+          "type": "string"
+        },
+        "started_ms": {
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "state": {
+          "$ref": "#/$defs/TurnState"
+        },
+        "turn_id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "turn_id",
+        "session_id",
+        "state",
+        "model_ref"
+      ],
+      "type": "object"
+    },
+    "TurnCancelParams": {
+      "additionalProperties": false,
+      "properties": {
+        "session_id": {
+          "type": "string"
+        },
+        "turn_id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "session_id",
+        "turn_id"
+      ],
+      "type": "object"
+    },
+    "TurnStartParams": {
+      "additionalProperties": false,
+      "properties": {
+        "content": {
+          "items": {
+            "$ref": "#/$defs/ContentBlock"
+          },
+          "type": "array"
+        },
+        "model_ref": {
+          "$ref": "#/$defs/ModelRef",
+          "description": "Changes the model of the session before the turn starts."
+        },
+        "session_id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "session_id",
+        "content"
+      ],
+      "type": "object"
+    },
+    "TurnStartResult": {
+      "additionalProperties": false,
+      "properties": {
+        "turn": {
+          "$ref": "#/$defs/Turn"
+        }
+      },
+      "required": [
+        "turn"
+      ],
+      "type": "object"
+    },
+    "TurnState": {
+      "oneOf": [
+        {
+          "enum": [
+            "queued",
+            "running",
+            "cancelling",
+            "cancelled",
+            "completed",
+            "failed"
+          ],
+          "type": "string"
+        },
+        {
+          "const": "interrupted",
+          "description": "Cut off by a restart; `session.resume` continues it.",
+          "type": "string"
+        }
+      ]
+    },
+    "TurnSteerParams": {
+      "additionalProperties": false,
+      "properties": {
+        "content": {
+          "items": {
+            "$ref": "#/$defs/ContentBlock"
+          },
+          "type": "array"
+        },
+        "session_id": {
+          "type": "string"
+        },
+        "turn_id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "session_id",
+        "turn_id",
+        "content"
+      ],
+      "type": "object"
+    },
+    "TurnSteerResult": {
+      "additionalProperties": false,
+      "properties": {
+        "accepted": {
+          "description": "`false` when the turn already ended: send the content with `turn.start`.",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "accepted"
+      ],
+      "type": "object"
+    },
+    "Watermark": {
+      "additionalProperties": false,
+      "description": "Position in one topic. Pass it as `since` to continue without a gap.",
+      "properties": {
+        "epoch": {
+          "type": "string"
+        },
+        "seq": {
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "epoch",
+        "seq"
+      ],
+      "type": "object"
+    }
+  },
+  "$id": "https://windagent.invalid/api.v4.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "x-api-version": 4,
+  "x-methods": [
+    {
+      "doc": " First call on every connection. Tells which methods this host can serve.",
+      "group": "A",
+      "kind": "query",
+      "name": "system.handshake",
+      "params": "HandshakeParams",
+      "replaces": [
+        "initialize"
+      ],
+      "result": "HandshakeResult",
+      "timeout_ms": 30000
+    },
+    {
+      "doc": " Cheap liveness check.",
+      "group": "A",
+      "kind": "query",
+      "name": "system.health",
+      "params": "Empty",
+      "replaces": [
+        "health"
+      ],
+      "result": "Empty",
+      "timeout_ms": 30000
+    },
+    {
+      "doc": " State of the host and its services.",
+      "group": "A",
+      "kind": "query",
+      "name": "system.status",
+      "params": "Empty",
+      "replaces": [
+        "host/status"
+      ],
+      "result": "SystemStatusResult",
+      "timeout_ms": 30000
+    },
+    {
+      "doc": " Finishes running commits, then stops the host.",
+      "group": "A",
+      "kind": "command",
+      "name": "system.shutdown",
+      "params": "Empty",
+      "replaces": [
+        "shutdown"
+      ],
+      "result": "Empty",
+      "timeout_ms": 60000
+    },
+    {
+      "doc": " Everything the home page needs in one call.",
+      "group": "A",
+      "kind": "query",
+      "name": "overview.get",
+      "params": "OverviewGetParams",
+      "replaces": [
+        "manager/summary"
+      ],
+      "result": "OverviewGetResult",
+      "timeout_ms": 30000
+    },
+    {
+      "doc": " Reads part of a large content.",
+      "group": "A",
+      "kind": "query",
+      "name": "blob.read",
+      "params": "BlobReadParams",
+      "replaces": [
+        "blob/read"
+      ],
+      "result": "BlobReadResult",
+      "timeout_ms": 30000
+    },
+    {
+      "doc": " Starts sending events of these topics. Missed events since `since` come first.",
+      "group": "A",
+      "kind": "command",
+      "name": "event.subscribe",
+      "params": "EventSubscribeParams",
+      "replaces": [],
+      "result": "EventSubscribeResult",
+      "timeout_ms": 60000
+    },
+    {
+      "doc": " Stops sending events of these topics.",
+      "group": "A",
+      "kind": "command",
+      "name": "event.unsubscribe",
+      "params": "EventUnsubscribeParams",
+      "replaces": [],
+      "result": "Empty",
+      "timeout_ms": 60000
+    },
+    {
+      "doc": " Reads one job.",
+      "group": "A",
+      "kind": "query",
+      "name": "job.get",
+      "params": "JobGetParams",
+      "replaces": [],
+      "result": "Job",
+      "timeout_ms": 30000
+    },
+    {
+      "doc": " Lists jobs, newest first.",
+      "group": "A",
+      "kind": "query",
+      "name": "job.list",
+      "params": "JobListParams",
+      "replaces": [],
+      "result": "JobListResult",
+      "timeout_ms": 30000
+    },
+    {
+      "doc": " Asks a job to stop. Fails with `job_not_cancellable` when it can no longer stop.",
+      "group": "A",
+      "kind": "command",
+      "name": "job.cancel",
+      "params": "JobGetParams",
+      "replaces": [],
+      "result": "Empty",
+      "timeout_ms": 60000
+    },
+    {
+      "doc": " Creates a session. No turn runs until `turn.start`.",
+      "group": "A",
+      "kind": "command",
+      "name": "session.create",
+      "params": "SessionCreateParams",
+      "replaces": [
+        "session/new"
+      ],
+      "result": "SessionCreateResult",
+      "timeout_ms": 60000
+    },
+    {
+      "doc": " Lists the sessions of a workspace, last used first.",
+      "group": "A",
+      "kind": "query",
+      "name": "session.list",
+      "params": "SessionListParams",
+      "replaces": [
+        "session/list"
+      ],
+      "result": "SessionListResult",
+      "timeout_ms": 30000
+    },
+    {
+      "doc": " Snapshot of one session with its newest items. Older items follow `next_cursor`.",
+      "group": "A",
+      "kind": "query",
+      "name": "session.get",
+      "params": "SessionGetParams",
+      "replaces": [
+        "session/load"
+      ],
+      "result": "SessionGetResult",
+      "timeout_ms": 30000
+    },
+    {
+      "doc": " Continues a turn that a restart interrupted.",
+      "group": "A",
+      "kind": "command",
+      "name": "session.resume",
+      "params": "SessionResumeParams",
+      "replaces": [
+        "session/resume"
+      ],
+      "result": "SessionResumeResult",
+      "timeout_ms": 60000
+    },
+    {
+      "doc": " Summarises old history to free context.",
+      "group": "A",
+      "kind": "job",
+      "name": "session.compact",
+      "params": "SessionIdParams",
+      "replaces": [
+        "session/compact"
+      ],
+      "result": "JobAccepted",
+      "timeout_ms": 30000
+    },
+    {
+      "doc": " Deletes a session and its history.",
+      "group": "A",
+      "kind": "command",
+      "name": "session.delete",
+      "params": "SessionIdParams",
+      "replaces": [
+        "session/delete"
+      ],
+      "result": "Empty",
+      "timeout_ms": 60000
+    },
+    {
+      "doc": " Changes the title.",
+      "group": "A",
+      "kind": "command",
+      "name": "session.rename",
+      "params": "SessionRenameParams",
+      "replaces": [
+        "session/rename"
+      ],
+      "result": "Session",
+      "timeout_ms": 60000
+    },
+    {
+      "doc": " Switches between chat, plan, spec and the other modes.",
+      "group": "A",
+      "kind": "command",
+      "name": "session.mode.set",
+      "params": "SessionModeSetParams",
+      "replaces": [
+        "session/set_mode"
+      ],
+      "result": "Session",
+      "timeout_ms": 60000
+    },
+    {
+      "doc": " Changes the model. Takes effect on the next model call.",
+      "group": "A",
+      "kind": "command",
+      "name": "session.model.set",
+      "params": "SessionModelSetParams",
+      "replaces": [
+        "session/set_model"
+      ],
+      "result": "Session",
+      "timeout_ms": 60000
+    },
+    {
+      "doc": " Carries out a proposed plan or one task of a spec.",
+      "group": "A",
+      "kind": "command",
+      "name": "plan.execute",
+      "params": "PlanExecuteParams",
+      "replaces": [
+        "plan/execute"
+      ],
+      "result": "PlanExecuteResult",
+      "timeout_ms": 60000
+    },
+    {
+      "doc": " Reads a spec and its tasks.",
+      "group": "A",
+      "kind": "query",
+      "name": "spec.get",
+      "params": "SpecGetParams",
+      "replaces": [
+        "spec/get"
+      ],
+      "result": "Spec",
+      "timeout_ms": 30000
+    },
+    {
+      "doc": " Changes the status of one task.",
+      "group": "A",
+      "kind": "command",
+      "name": "spec.task.update",
+      "params": "SpecTaskUpdateParams",
+      "replaces": [
+        "spec/update_task"
+      ],
+      "result": "Spec",
+      "timeout_ms": 60000
+    },
+    {
+      "doc": " Sends a message. The answer arrives on topic `session:<id>`.",
+      "group": "A",
+      "kind": "command",
+      "name": "turn.start",
+      "params": "TurnStartParams",
+      "replaces": [
+        "session/prompt"
+      ],
+      "result": "TurnStartResult",
+      "timeout_ms": 60000
+    },
+    {
+      "doc": " Stops a turn. The turn ends with state `cancelled`.",
+      "group": "A",
+      "kind": "command",
+      "name": "turn.cancel",
+      "params": "TurnCancelParams",
+      "replaces": [
+        "session/cancel"
+      ],
+      "result": "Empty",
+      "timeout_ms": 60000
+    },
+    {
+      "doc": " Adds a message to a running turn without stopping it.",
+      "group": "A",
+      "kind": "command",
+      "name": "turn.steer",
+      "params": "TurnSteerParams",
+      "replaces": [
+        "session/steer"
+      ],
+      "result": "TurnSteerResult",
+      "timeout_ms": 60000
+    },
+    {
+      "doc": " Lists approvals, newest first.",
+      "group": "A",
+      "kind": "query",
+      "name": "approval.list",
+      "params": "ApprovalListParams",
+      "replaces": [
+        "approvals/list"
+      ],
+      "result": "ApprovalListResult",
+      "timeout_ms": 30000
+    },
+    {
+      "doc": " Answers one approval. Fails with `approval_expired` when it no longer waits.",
+      "group": "A",
+      "kind": "command",
+      "name": "approval.decide",
+      "params": "ApprovalDecideParams",
+      "replaces": [
+        "permission/respond",
+        "approvals/decide"
+      ],
+      "result": "Empty",
+      "timeout_ms": 60000
+    }
+  ],
+  "x-topics": [
+    {
+      "doc": " State of the host and its services, and notices for the user.",
+      "event": "SystemEvent",
+      "keyed": false,
+      "name": "system"
+    },
+    {
+      "doc": " Progress and outcome of one job.",
+      "event": "JobEvent",
+      "keyed": true,
+      "name": "job"
+    },
+    {
+      "doc": " Everything that happens inside one session.",
+      "event": "SessionEvent",
+      "keyed": true,
+      "name": "session"
+    },
+    {
+      "doc": " Sessions created, renamed, finished or deleted, in every workspace.",
+      "event": "SessionsEvent",
+      "keyed": false,
+      "name": "sessions"
+    },
+    {
+      "doc": " Approval requests and answers from every source.",
+      "event": "ApprovalEvent",
+      "keyed": false,
+      "name": "approval"
+    }
+  ]
+}

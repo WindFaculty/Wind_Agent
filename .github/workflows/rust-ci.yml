@@ -7,6 +7,7 @@ on:
       - 'apps/desktop/src-tauri/**'
       - 'apps/desktop/src/generated/**'
       - 'scripts/**'
+      - 'packages/**'
       - 'tests/**'
       - 'Cargo.toml'
       - 'Cargo.lock'
@@ -49,8 +50,11 @@ jobs:
       - run: bun install --frozen-lockfile
       - name: Architecture rules
         run: bun run arch
-      - name: Tool tests
-        run: bun test ./tests
+      - name: Tool and API client tests
+        run: bun test ./tests ./packages
+      - name: API client types
+        run: bun run typecheck
+        working-directory: packages/api-client
       - name: Format
         run: cargo fmt --all -- --check
       - name: Generated protocol is up to date

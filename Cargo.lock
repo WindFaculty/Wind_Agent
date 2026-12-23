@@ -6002,6 +6002,26 @@ dependencies = [
 ]
 
 [[package]]
+name = "windagent-api-macros"
+version = "0.1.0"
+dependencies = [
+ "proc-macro2",
+ "quote",
+ "syn 2.0.119",
+]
+
+[[package]]
+name = "windagent-api-v4"
+version = "0.1.0"
+dependencies = [
+ "jsonschema",
+ "schemars 1.2.3",
+ "serde",
+ "serde_json",
+ "windagent-api-macros",
+]
+
+[[package]]
 name = "windagent-browser"
 version = "0.1.0"
 dependencies = [

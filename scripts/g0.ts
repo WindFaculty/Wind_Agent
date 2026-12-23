@@ -4,6 +4,7 @@ import { dev } from "./dev";
 
 const root = resolve(import.meta.dir, "..");
 const desktop = join(root, "apps", "desktop");
+const apiClient = join(root, "packages", "api-client");
 const bun = process.execPath;
 const target = "x86_64-pc-windows-msvc";
 const env = { ...process.env };
@@ -49,15 +50,16 @@ async function main() {
       await lockedDependencies();
       await run([bun, "scripts/check-arch.ts"]);
       await run([bun, "run", "typecheck"], desktop);
+      await run([bun, "run", "typecheck"], apiClient);
       await run([bun, "scripts/check-protocol-drift.ts"]);
       await run([bun, "run", "lint"], desktop);
-      await run([bun, "x", "--no-install", "oxlint", "--deny-warnings", join(root, "scripts"), join(root, "tests")], desktop);
+      await run([bun, "x", "--no-install", "oxlint", "--deny-warnings", join(root, "scripts"), join(root, "tests"), join(apiClient, "src"), join(apiClient, "test")], desktop);
       await run(["cargo", "fmt", "--all", "--", "--check"]);
       await frontend();
       await run(["cargo", "clippy", "--workspace", "--all-targets", "--locked", "--", "-D", "warnings"]);
       break;
     case "test":
-      await run([bun, "test", "apps/desktop/src", "./tests"]);
+      await run([bun, "test", "apps/desktop/src", "./tests", "./packages"]);
       await frontend();
       await run(["cargo", "test", "--workspace", "--locked", "--", "--nocapture"]);
       break;

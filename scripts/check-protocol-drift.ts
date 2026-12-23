@@ -3,8 +3,35 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 
 const root = resolve(import.meta.dir, "..");
-const committedSchema = "crates/protocol/schema/protocol.v3.schema.json";
-const committedTs = "apps/desktop/src/generated/protocol.ts";
+
+interface Contract {
+  package: string;
+  bin: string;
+  schema: string;
+  generator: string;
+  /** Argument of the generator, and the files it writes there. */
+  output: string;
+  files: string[];
+}
+
+const contracts: Contract[] = [
+  {
+    package: "windagent-protocol",
+    bin: "gen-schema",
+    schema: "crates/protocol/schema/protocol.v3.schema.json",
+    generator: "scripts/gen-protocol.ts",
+    output: "apps/desktop/src/generated/protocol.ts",
+    files: [""],
+  },
+  {
+    package: "windagent-api-v4",
+    bin: "gen-api-v4",
+    schema: "crates/edge/api-v4/schema/api.v4.json",
+    generator: "scripts/gen-api-v4.ts",
+    output: "packages/api-client/src/generated",
+    files: ["types.ts", "methods.ts"],
+  },
+];
 
 function firstDifference(generated: string, committed: string): string {
   const a = generated.split("\n");
@@ -29,38 +56,48 @@ async function run(command: string[], label: string): Promise<void> {
   }
 }
 
+async function matches(generatedPath: string, committedPath: string): Promise<boolean> {
+  const generated = await readFile(generatedPath, "utf8");
+  const committed = await readFile(join(root, committedPath), "utf8").catch(() => null);
+  if (committed === null) {
+    console.error(`DRIFT: missing committed file ${committedPath}`);
+    return false;
+  }
+  if (generated !== committed) {
+    console.error(`DRIFT: ${committedPath} differs from regenerated output`);
+    console.error(firstDifference(generated, committed));
+    return false;
+  }
+  return true;
+}
+
 const tmp = await mkdtemp(join(tmpdir(), "windagent-protocol-drift-"));
 try {
-  const schema = join(tmp, "protocol.v3.schema.json");
-  const ts = join(tmp, "protocol.ts");
-
-  await run(
-    ["cargo", "run", "--quiet", "--locked", "--bin", "gen-schema", "-p", "windagent-protocol", "--", schema],
-    "gen-schema",
-  );
-  await run([process.execPath, "scripts/gen-protocol.ts", schema, ts], "gen-protocol");
-
   let drifted = false;
-  for (const [generatedPath, committedPath] of [
-    [schema, committedSchema],
-    [ts, committedTs],
-  ] as const) {
-    const generated = await readFile(generatedPath, "utf8");
-    const committed = await readFile(join(root, committedPath), "utf8").catch(() => null);
-    if (committed === null) {
-      console.error(`DRIFT: missing committed file ${committedPath}`);
-      drifted = true;
-    } else if (generated !== committed) {
-      console.error(`DRIFT: ${committedPath} differs from regenerated output`);
-      console.error(firstDifference(generated, committed));
-      drifted = true;
+  for (const contract of contracts) {
+    const schema = join(tmp, `${contract.bin}.json`);
+    const output = join(tmp, contract.bin);
+    await run(
+      ["cargo", "run", "--quiet", "--locked", "--bin", contract.bin, "-p", contract.package, "--", schema],
+      contract.bin,
+    );
+    await run([process.execPath, contract.generator, schema, output], contract.generator);
+
+    const pairs: [string, string][] = [
+      [schema, contract.schema],
+      ...contract.files.map((file): [string, string] => [
+        join(output, file),
+        file === "" ? contract.output : `${contract.output}/${file}`,
+      ]),
+    ];
+    for (const [generated, committed] of pairs) {
+      if (!(await matches(generated, committed))) drifted = true;
     }
   }
-
   if (drifted) {
     process.exitCode = 1;
   } else {
-    console.log(`no drift: ${committedSchema} and ${committedTs} match regenerated output`);
+    console.log("no drift: generated protocol files are up to date");
   }
 } catch (error) {
   console.error(error instanceof Error ? error.message : String(error));

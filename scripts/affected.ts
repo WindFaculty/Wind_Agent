@@ -52,7 +52,9 @@ async function main() {
   const packages = names.flatMap((name) => ["-p", name]);
   const bun = process.execPath;
   const desktop = join(root, "apps", "desktop");
+const apiClient = join(root, "packages", "api-client");
   const frontend = files.some((file) => file.startsWith("apps/desktop/") && !file.startsWith("apps/desktop/src-tauri/"));
+  const client = files.some((file) => file.startsWith("packages/api-client/")) || names.includes("windagent-api-v4");
   const scripts = files.some((file) => /^(scripts|tests)\/.*\.ts$|^arch/.test(file));
   // Crate desktop nhúng bản dựng giao diện nên cần có `dist` trước khi biên dịch.
   const needsDist = names.includes("windagent-desktop") && !(await Bun.file(join(desktop, "dist", "index.html")).exists());
@@ -68,8 +70,12 @@ async function main() {
         await run([bun, "run", "typecheck"], desktop);
         await run([bun, "run", "lint"], desktop);
       }
+      if (client) {
+        await run([bun, "run", "typecheck"], apiClient);
+        await run([bun, "x", "--no-install", "oxlint", "--deny-warnings", "packages/api-client/src", "packages/api-client/test"]);
+      }
       if (names.length === 0) return;
-      if (names.includes("windagent-protocol")) await run([bun, "scripts/check-protocol-drift.ts"]);
+      if (names.includes("windagent-protocol") || names.includes("windagent-api-v4")) await run([bun, "scripts/check-protocol-drift.ts"]);
       if (needsDist) await run([bun, "run", "build"], desktop);
       await run(["cargo", "fmt", "--all", "--", "--check"]);
       await run(["cargo", "clippy", "--locked", "--all-targets", ...packages, "--", "-D", "warnings"]);
@@ -77,6 +83,7 @@ async function main() {
     case "test":
       if (scripts) await run([bun, "test", "./tests"]);
       if (frontend) await run([bun, "test", "apps/desktop/src"]);
+      if (client) await run([bun, "test", "./packages/api-client"]);
       if (needsDist) await run([bun, "run", "build"], desktop);
       if (names.length > 0) await run(["cargo", "test", "--locked", ...packages]);
       return;
