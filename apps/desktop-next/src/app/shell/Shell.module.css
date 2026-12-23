@@ -219,3 +219,18 @@
   padding: 11px;
   border-top: 1px solid var(--line);
 }
+
+.writes {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 6px 12px;
+  align-items: center;
+  max-width: 300px;
+  padding: 10px 12px;
+}
+
+.writes p {
+  grid-column: 1 / -1;
+  color: var(--muted);
+  font-size: var(--text-sm);
+}

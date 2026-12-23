@@ -8,6 +8,7 @@ import { desktop } from "@/shared/platform/desktop";
 import { Button } from "@/shared/ui/Button";
 import { Field } from "@/shared/ui/Field";
 import { Popover, PopoverItem } from "@/shared/ui/Popover";
+import { Switch } from "@/shared/ui/Switch";
 import css from "./Shell.module.css";
 
 function OpenFolder({ onOpened }: { onOpened(workspace: Workspace): void }) {
@@ -52,6 +53,30 @@ function OpenFolder({ onOpened }: { onOpened(workspace: Workspace): void }) {
   );
 }
 
+/** Whether commands may write in the project. The agent's own edits do not depend on it. */
+function CommandWrites({ workspace: { workspace_id, write_grant } }: { workspace: Workspace }) {
+  const { workspace } = useClient();
+  const { busy, problem, act } = useAction();
+  /** Commands that were running when the permission was taken back. */
+  const [running, setRunning] = useState(0);
+  if (write_grant === "not_applicable") return null;
+  const on = write_grant === "granted";
+  const change = (next: boolean) =>
+    act(async () => {
+      if (next) await workspace.write.grant({ workspace_id });
+      setRunning(next ? 0 : (await workspace.write.revoke({ workspace_id })).active_runs);
+    });
+  return (
+    <div className={css.writes}>
+      <span aria-hidden>Cho lệnh ghi vào thư mục này</span>
+      <Switch label="Cho lệnh ghi vào thư mục này" on={on} disabled={busy} onChange={(next) => void change(next)} />
+      {!on && <p>Lệnh của agent không ghi được ở đây, và Git Bash bị từ chối. Agent vẫn sửa file bằng công cụ của nó.</p>}
+      {!on && running > 0 && <p>Có {running} lệnh đang chạy, chúng có thể lỗi hoặc vẫn ghi tiếp cho tới khi xong.</p>}
+      {problem && <p role="alert">{problem}</p>}
+    </div>
+  );
+}
+
 export function ProjectPicker({ workspaces, current }: { workspaces: Workspace[]; current: Workspace | undefined }) {
   const openWorkspace = useNavigation((navigation) => navigation.openWorkspace);
   const clearDocs = useDocs((docs) => docs.clear);
@@ -90,6 +115,7 @@ export function ProjectPicker({ workspaces, current }: { workspaces: Workspace[]
               </span>
             </PopoverItem>
           ))}
+          {current && <CommandWrites key={current.workspace_id} workspace={current} />}
           <OpenFolder
             onOpened={(workspace) => {
               open(workspace);
