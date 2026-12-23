@@ -1,6 +1,7 @@
 import { HOST_ID, placeId } from "@/entities/machine";
 import type {
   ModelRef,
+  OrchestrationRunner,
   OrchestrationView,
   OrchestrationWorker,
   OrchestrationWorkerReassignParams,
@@ -20,11 +21,20 @@ export const keysOf = ({ place, runner, model_ref }: OrchestrationWorker): Picke
   model: modelKey(model_ref),
 });
 
-/** The host does not list runners yet, so offer those this plan already uses. */
-export function choicesOf(view: OrchestrationView, enabled: readonly ModelRef[]): { runners: string[]; models: Map<string, ModelRef> } {
+/** What the user can pick, plus what this plan already uses. */
+export function choicesOf(
+  view: OrchestrationView,
+  runners: readonly OrchestrationRunner[],
+  enabled: readonly ModelRef[],
+): { runners: string[]; models: Map<string, ModelRef> } {
   const workers = view.tasks.flatMap((task) => task.workers);
   return {
-    runners: [...new Set(workers.map((worker) => worker.runner))],
+    runners: [
+      ...new Set([
+        ...runners.filter(({ available }) => available).map(({ runner }) => runner),
+        ...workers.map((worker) => worker.runner),
+      ]),
+    ],
     models: new Map([AUTO, ...workers.map((worker) => worker.model_ref), ...enabled].map(({ provider_id, model_id }) => {
         const ref = { provider_id, model_id };
         return [modelKey(ref), ref] as const;

@@ -2,7 +2,7 @@ import { ChevronRight, FileText, ListTree } from "lucide-react";
 import { memo } from "react";
 import { useDocs } from "@/entities/document";
 import { quoteText } from "@/entities/excerpt";
-import { useImage, type ContentBlock } from "@/shared/api";
+import { useImage, useInlineImage, type ContentBlock } from "@/shared/api";
 import { cx } from "@/shared/lib/cx";
 import { baseName, formatTime } from "@/shared/lib/format";
 import { Markdown } from "@/shared/ui/markdown/Markdown";
@@ -14,7 +14,8 @@ type ImageBlock = Extract<ContentBlock, { type: "image" }>;
 function Picture({ block }: { block: ImageBlock }) {
   const { source } = block;
   const stored = useImage(source.kind === "blob" ? source.blob_id : undefined);
-  const url = source.kind === "inline" ? `data:${block.media_type};base64,${source.base64}` : stored;
+  const inline = useInlineImage(source.kind === "inline" ? source.base64 : undefined, block.media_type);
+  const url = stored ?? inline;
   const alt = block.alt ?? "Ảnh đính kèm";
   return url ? <img className={css.picture} src={url} alt={alt} /> : <span className={css.file}>{alt}</span>;
 }

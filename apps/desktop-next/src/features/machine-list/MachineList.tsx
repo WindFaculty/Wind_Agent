@@ -22,11 +22,13 @@ const STATES: Record<VmState, string> = {
   error: "Có lỗi",
 };
 
-const describe = (machine: VmStatus): string =>
-  [
-    STATES[machine.state],
-    ...(machine.state === "running" && machine.ram_bytes !== undefined ? [`dùng ${formatGb(machine.ram_bytes)} RAM`] : []),
-  ].join(", ");
+/** Leaves out what the machine has not reported. */
+function describe({ state, cpus, memory_mib, ram_bytes }: VmStatus): string {
+  const used = state === "running" && ram_bytes !== undefined ? `dùng ${formatGb(ram_bytes)}` : undefined;
+  const size = memory_mib === undefined ? undefined : formatGib(memory_mib);
+  const memory = used && size ? `${used} trên ${size} RAM` : (used ?? size) && `${used ?? size} RAM`;
+  return [STATES[state], cpus !== undefined && `${cpus} nhân`, memory].filter(Boolean).join(", ");
+}
 
 const hostLine = (host: HostMachine): string => `${host.os}, ${host.cpus} nhân, ${formatGib(host.memory_mib)} RAM`;
 

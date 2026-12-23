@@ -1,7 +1,7 @@
 import { useState } from "react";
-import { chatModels, useCatalog, useModelName } from "@/entities/catalog";
+import { chatModels, modelOptions, useCatalog, useModelName } from "@/entities/catalog";
 import { HOST_ID, machineName, placeId, useMachineList } from "@/entities/machine";
-import { controls, runnerName } from "@/entities/orchestration";
+import { controls, runnerName, useRunners } from "@/entities/orchestration";
 import { useClient, type OrchestrationView, type OrchestrationWorker, type VmStatus } from "@/shared/api";
 import { useAction } from "@/shared/lib/useAction";
 import { Button } from "@/shared/ui/Button";
@@ -30,11 +30,12 @@ export function Reassign({ worker, view, placeOnly = false }: Props) {
   const client = useClient();
   const machines = useMachineList();
   const catalog = useCatalog();
+  const known = useRunners();
   const nameOf = useModelName();
   const { busy, problem, act } = useAction();
   const [picked, setPicked] = useState(() => keysOf(worker));
   if (!controls(worker.state).reassign) return null;
-  const { runners, models } = choicesOf(view, catalog.status === "ready" ? chatModels(catalog.data) : []);
+  const { runners, models } = choicesOf(view, known, catalog.status === "ready" ? chatModels(catalog.data) : []);
   const change = changeOf(worker, picked, models);
   const pick = (part: Partial<typeof picked>) => setPicked((old) => ({ ...old, ...part }));
 
@@ -58,7 +59,7 @@ export function Reassign({ worker, view, placeOnly = false }: Props) {
           <SelectField
             label="Model"
             value={picked.model}
-            options={[...models].map(([key, model]) => [key, nameOf(model)])}
+            options={modelOptions([...models.values()], undefined, nameOf)}
             onChange={(model) => pick({ model })}
           />
         </>

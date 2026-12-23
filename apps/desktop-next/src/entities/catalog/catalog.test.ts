@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
 import { liveOf, type LiveState } from "@/shared/api/live";
 import { setup } from "@/shared/api/mock-session";
-import { catalogLive, changeAuto, chatModels, trouble, unusable, type Catalog } from ".";
+import { catalogLive, changeAuto, chatModels, modelOptions, trouble, unusable, type Catalog } from ".";
 
 const data = (live: { store: { getState(): LiveState<Catalog> } }): Catalog => {
   const state = live.store.getState();
@@ -60,4 +60,10 @@ test("a refused change is taken back", async () => {
   const refused = await settle(changeAuto(client, (auto) => ({ ...auto, deadline_ms: 0 })).then(() => false, () => true));
   expect(refused).toBe(true);
   expect(data(live).auto).toEqual(old);
+});
+
+test("the same model from two providers can be told apart", () => {
+  const ref = (provider_id: string, model_id: string) => ({ provider_id, model_id });
+  const options = modelOptions([ref("a", "glm"), ref("b", "glm"), ref("b", "gpt")], ref("a", "glm"), ({ model_id }) => model_id);
+  expect(options.map(([, name]) => name)).toEqual(["glm (a)", "glm (b)", "gpt"]);
 });

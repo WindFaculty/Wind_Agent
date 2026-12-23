@@ -9,4 +9,4 @@ export {
   type Job,
   type PlanStep,
 } from "./model";
-export { useRun, useRunList, useWorkerLog } from "./queries";
+export { useRun, useRunList, useRunners, useWorkerLog } from "./queries";

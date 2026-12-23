@@ -16,6 +16,10 @@
   color: var(--accent);
 }
 
+.resend {
+  justify-self: end;
+}
+
 .ended {
   color: var(--muted);
 }

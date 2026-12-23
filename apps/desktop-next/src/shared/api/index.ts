@@ -8,9 +8,10 @@ export {
   isApiError,
   orchestrationView,
   sessionView,
+  tauriTransport,
 } from "@windagent/api-client";
 export type * from "@windagent/api-client";
-export { readBlob, useImage } from "./blob";
+export { readBlob, useImage, useInlineImage } from "./blob";
 export { ApiProvider, useClient, useSupports } from "./context";
 export { openPreview, setPreviewOpener, type Preview } from "./preview";
 export { defineLive, useLive, updateLive, type LiveState } from "./live";

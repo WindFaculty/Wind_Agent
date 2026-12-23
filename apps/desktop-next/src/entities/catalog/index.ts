@@ -63,5 +63,14 @@ export function useModelName(): (ref: ModelRef) => string {
 }
 
 /** Options of a model list, keeping the current choice even when it is turned off. */
-export const modelOptions = (models: readonly ModelRef[], current: ModelRef | undefined, name: (ref: ModelRef) => string) =>
-  [...new Map([...(current ? [current] : []), ...models].map((ref) => [modelKey(ref), name(ref)] as const))];
+export function modelOptions(
+  models: readonly ModelRef[],
+  current: ModelRef | undefined,
+  name: (ref: ModelRef) => string,
+): (readonly [string, string])[] {
+  const refs = [...new Map([...(current ? [current] : []), ...models].map((ref) => [modelKey(ref), ref])).entries()];
+  const uses = new Map<string, number>();
+  for (const [, ref] of refs) uses.set(name(ref), (uses.get(name(ref)) ?? 0) + 1);
+  // Two providers may offer the same model.
+  return refs.map(([key, ref]) => [key, (uses.get(name(ref)) ?? 0) > 1 ? `${name(ref)} (${ref.provider_id})` : name(ref)]);
+}

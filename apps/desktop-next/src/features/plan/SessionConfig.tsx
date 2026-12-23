@@ -45,15 +45,16 @@ export function SessionConfig({ session }: { session: Session }) {
         options={PERMISSIONS}
         onChange={(value) => save({ permission: value as Permission })}
       />
-      {max_workers !== undefined && (
-        <SelectField
-          label="Số worker cùng lúc"
-          disabled={!editable}
-          value={String(max_workers)}
-          options={[...new Set([...WORKERS, max_workers])].sort((a, b) => a - b).map((count) => [`${count}`, `${count}`])}
-          onChange={(value) => save({ max_workers: Number(value) })}
-        />
-      )}
+      <SelectField
+        label="Số worker cùng lúc"
+        disabled={!editable}
+        value={String(max_workers ?? "")}
+        options={[
+          ...(max_workers === undefined ? [["", "Theo cài đặt chung"] as const] : []),
+          ...[...new Set([...WORKERS, max_workers ?? 1])].sort((a, b) => a - b).map((count) => [`${count}`, `${count}`] as const),
+        ]}
+        onChange={(value) => value && save({ max_workers: Number(value) })}
+      />
       {problem && <p role="alert">{problem}</p>}
     </PaneSection>
   );

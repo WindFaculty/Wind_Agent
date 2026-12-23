@@ -35,3 +35,15 @@ export function useImage(blobId: string | undefined): string | undefined {
   useEffect(() => () => void (url && URL.revokeObjectURL(url)), [url]);
   return blobId === undefined ? undefined : url;
 }
+
+/** The same for a picture that came inside a message. The desktop app does not allow `data:` addresses. */
+export function useInlineImage(base64: string | undefined, type: string): string | undefined {
+  const [url, setUrl] = useState<string>();
+  useEffect(() => {
+    if (base64 === undefined) return;
+    const made = URL.createObjectURL(new Blob([bytesOf(base64)], { type }));
+    setUrl(made);
+    return () => URL.revokeObjectURL(made);
+  }, [base64, type]);
+  return base64 === undefined ? undefined : url;
+}

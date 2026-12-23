@@ -7,6 +7,7 @@ import {
   useClient,
   useLive,
   type OrchestrationRun,
+  type OrchestrationRunner,
   type Watermark,
   type WorkerLogEntry,
 } from "@/shared/api";
@@ -65,4 +66,22 @@ export function useRunList(workspaceId: string, version: string) {
     };
   }, [client, workspaceId, version]);
   return state;
+}
+
+const NO_RUNNERS: OrchestrationRunner[] = [];
+/** Agents that can take a task. Empty until known: the choice then keeps to those the plan uses. */
+export function useRunners(): OrchestrationRunner[] {
+  const client = useClient();
+  const [runners, setRunners] = useState(NO_RUNNERS);
+  useEffect(() => {
+    let current = true;
+    client.orchestration.runner.list().then(
+      ({ items }) => current && setRunners(items),
+      () => {},
+    );
+    return () => {
+      current = false;
+    };
+  }, [client]);
+  return runners;
 }
