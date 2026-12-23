@@ -16,6 +16,7 @@ import {
   type Client,
   type MethodName,
   type ModelRef,
+  type NotificationEvent,
   type OrchestrationView,
   type OrchestrationWorker,
   type SessionEvent,
@@ -220,6 +221,59 @@ interface Scenario {
   host?: ContractNeed;
   run(context: Context): Promise<void>;
 }
+
+const notificationScenario: Scenario = {
+  name: "thông báo: chờ duyệt, trả lời, đã đọc",
+  needs: ["approval.decide", "notification.list", "notification.read"],
+  host: "approval",
+  async run(context) {
+    const { api } = context;
+    const session = await newSession(context);
+    const screen = await follow(context, session);
+    const before = await api.notification.list({});
+    const events: NotificationEvent[] = [];
+    await api.event.subscribe(
+      [{ topic: "notification", since: before.watermark }],
+      (event) => events.push(event),
+      { onResync: async () => (await api.notification.list({})).watermark },
+    );
+    const { turn } = await say(api, session, PROMPTS.approval);
+    await until(() => events.length > 0, "thông báo chờ duyệt");
+    const [added] = events as [NotificationEvent];
+    expect(added).toMatchObject({
+      type: "notification.added",
+      data: {
+        level: "action_needed",
+        read: false,
+        resolved: false,
+        target: { type: "approval", session_id: session },
+      },
+    });
+    const listed = await api.notification.list({});
+    expect(listed.items[0]).toEqual(added.data);
+    expect(listed.unread_count).toBe(before.unread_count + 1);
+
+    const target = added.data.target as { approval_id: string };
+    await api.approval.decide({ approval_id: target.approval_id, decision: "deny" });
+    expect(await screen.ended(turn.turn_id)).toBe("completed");
+    await until(() => events.length > 1, "thông báo đã xử lý");
+    expect(events[1]).toMatchObject({
+      type: "notification.updated",
+      data: { notification_id: added.data.notification_id, resolved: true, read: false },
+    });
+
+    const { notification_id } = added.data;
+    const read = await api.notification.read({ notification_ids: [notification_id] });
+    expect(read.unread_count).toBe(before.unread_count);
+    // Reading twice, or something that is gone, is not an error.
+    await api.notification.read({ notification_ids: [notification_id, "ntf_khong_co"] });
+    await until(() => events.length > 2, "thông báo đã đọc");
+    expect(events[2]?.data).toMatchObject({ notification_id, read: true, resolved: true });
+    const unread = await api.notification.list({ only_unread: true });
+    expect(unread.items.map((item) => item.notification_id)).not.toContain(notification_id);
+    expect(events).toHaveLength(3);
+  },
+};
 
 function approvalScenario(decision: "allow" | "deny"): Scenario {
   return {
@@ -525,6 +579,7 @@ const SCENARIOS: Scenario[] = [
   },
   approvalScenario("allow"),
   approvalScenario("deny"),
+  notificationScenario,
   {
     name: "phân trang lịch sử và danh sách phiên không trùng, không sót",
     needs: ["session.create", "session.get", "session.list", "turn.start"],

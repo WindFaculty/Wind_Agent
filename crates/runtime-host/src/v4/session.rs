@@ -361,6 +361,18 @@ pub async fn turn(bridge: &Bridge, session_id: &str, turn_id: &str) -> Result<Tu
         .ok_or_else(|| error::internal(format!("turn {turn_id} is not in its session")))
 }
 
+/// Title of a session and one of its turns, right after the turn ended.
+pub async fn ended(
+    bridge: &Bridge,
+    session_id: &str,
+    turn_id: &str,
+) -> Option<(Option<String>, Turn)> {
+    let open = bridge.sessions.0.lock().await;
+    let history = &open.histories.get(session_id)?.history;
+    let turn = history.turn(turn_id)?.clone();
+    Some((history.session.title.clone(), turn))
+}
+
 pub async fn cancelling(bridge: &Bridge, session_id: &str, turn_id: &str) {
     let mut open = bridge.sessions.0.lock().await;
     if let Some(used) = open.histories.get_mut(session_id) {
