@@ -82,12 +82,16 @@ fn conflict(current: SafeU64) -> ApiError {
     })
 }
 
-/// Các bản ghi cũ chưa có số phiên bản: mọi bản ghi trả `revision = 0`.
-fn check_flat_revision(expected: Option<SafeU64>) -> Result<()> {
+/// So revision người gọi giữ với bản ghi hiện có ngay trước khi ghi.
+fn check_revision(expected: Option<SafeU64>, current: SafeU64) -> Result<()> {
     match expected {
-        Some(value) if value.get() != 0 => Err(conflict(SafeU64::new(0))),
+        Some(value) if value != current => Err(conflict(current)),
         _ => Ok(()),
     }
+}
+
+fn revision_zero() -> SafeU64 {
+    SafeU64::new(0)
 }
 
 async fn start(bridge: &Bridge, params: q::CompanyStartParams) -> Result<q::Goal> {
@@ -139,8 +143,16 @@ async fn org_get(bridge: &Bridge) -> Result<q::CompanyOrg> {
 }
 
 async fn org_upsert(bridge: &Bridge, params: q::CompanyOrgUpsertParams) -> Result<q::Department> {
-    check_flat_revision(params.expected_revision)?;
+    let expected = params.expected_revision;
     let department = convert::v3_department(params);
+    let _guard = bridge.state.company_lock.lock().await;
+    let org: p::CompanyOrgGetResult = bridge.v3("company/org/get", &json!({})).await?;
+    let current = org
+        .departments
+        .into_iter()
+        .find(|item| item.id == department.id)
+        .map_or_else(revision_zero, |item| convert::department(item).revision);
+    check_revision(expected, current)?;
     let result: p::CompanyOrgUpsertResult = bridge
         .v3("company/org/upsert", &json!({ "department": department }))
         .await?;
@@ -202,7 +214,18 @@ fn parse_cursor(cursor: &str) -> Result<(u64, String)> {
 }
 
 async fn employee_upsert(bridge: &Bridge, params: q::EmployeeUpsertParams) -> Result<q::Employee> {
-    let employee = convert::v3_employee(params.employee_id, params.spec, None, None);
+    let expected = params.expected_revision;
+    let employee_id = params.employee_id;
+    let spec = params.spec;
+    let _guard = bridge.state.company_lock.lock().await;
+    let org: p::CompanyOrgGetResult = bridge.v3("company/org/get", &json!({})).await?;
+    let existing = employee_id
+        .as_ref()
+        .and_then(|id| org.employees.iter().find(|item| item.id.0 == id.0));
+    let current = existing.map_or_else(revision_zero, |item| super::convert::num(item.updated_ms));
+    check_revision(expected, current)?;
+    let created_ms = existing.map(|item| super::convert::num(item.created_ms));
+    let employee = convert::v3_employee(employee_id, spec, created_ms, None);
     let result: p::CompanyEmployeeUpsertResult = bridge
         .v3("company/employee/upsert", &json!({ "employee": employee }))
         .await?;
@@ -213,6 +236,14 @@ async fn employee_enabled(
     bridge: &Bridge,
     params: q::EmployeeEnabledSetParams,
 ) -> Result<q::Employee> {
+    let _guard = bridge.state.company_lock.lock().await;
+    let org: p::CompanyOrgGetResult = bridge.v3("company/org/get", &json!({})).await?;
+    let current = org
+        .employees
+        .into_iter()
+        .find(|item| item.id.0 == params.employee_id.0)
+        .map_or_else(revision_zero, |item| super::convert::num(item.updated_ms));
+    check_revision(params.expected_revision, current)?;
     let result: p::CompanyEmployeeSetEnabledResult = bridge
         .v3(
             "company/employee/set_enabled",
@@ -270,8 +301,16 @@ async fn doc_update(bridge: &Bridge, params: q::EmployeeDocUpdateParams) -> Resu
 }
 
 async fn project_upsert(bridge: &Bridge, params: q::ProjectUpsertParams) -> Result<q::Project> {
-    check_flat_revision(params.expected_revision)?;
+    let expected = params.expected_revision;
     let project = convert::v3_project(params);
+    let _guard = bridge.state.company_lock.lock().await;
+    let list: p::CompanyProjectListResult = bridge.v3("company/project/list", &json!({})).await?;
+    let current = list
+        .projects
+        .into_iter()
+        .find(|item| item.id == project.id)
+        .map_or_else(revision_zero, |item| convert::project(item).revision);
+    check_revision(expected, current)?;
     let result: p::CompanyProjectUpsertResult = bridge
         .v3("company/project/upsert", &json!({ "project": project }))
         .await?;
@@ -297,8 +336,16 @@ async fn eval_suite_upsert(
     bridge: &Bridge,
     params: q::EvalSuiteUpsertParams,
 ) -> Result<q::EvalSuite> {
-    check_flat_revision(params.expected_revision)?;
+    let expected = params.expected_revision;
     let suite = convert::v3_eval_suite(params);
+    let _guard = bridge.state.company_lock.lock().await;
+    let current = bridge
+        .state
+        .scheduler
+        .eval_suite(&suite.id)
+        .map_err(|error| error::internal(format!("{error:?}")))?
+        .map_or_else(revision_zero, |item| convert::eval_suite(item).revision);
+    check_revision(expected, current)?;
     let result: p::CompanyEvalSuiteUpsertResult = bridge
         .v3("company/eval/suite/upsert", &json!({ "suite": suite }))
         .await?;
@@ -376,8 +423,17 @@ async fn connector_upsert(
     bridge: &Bridge,
     params: q::ConnectorUpsertParams,
 ) -> Result<q::ConnectorAccount> {
-    check_flat_revision(params.expected_revision)?;
+    let expected = params.expected_revision;
     let account = convert::v3_connector(params);
+    let _guard = bridge.state.company_lock.lock().await;
+    let list: p::CompanyConnectorListResult =
+        bridge.v3("company/connector/list", &json!({})).await?;
+    let current = list
+        .accounts
+        .into_iter()
+        .find(|item| item.id == account.id)
+        .map_or_else(revision_zero, |item| convert::connector(item).revision);
+    check_revision(expected, current)?;
     let result: p::CompanyConnectorUpsertResult = bridge
         .v3("company/connector/upsert", &json!({ "account": account }))
         .await?;

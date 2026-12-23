@@ -1,45 +1,145 @@
 //! `assistant.*`: trợ lý ảo trên màn hình và lịch sử hội thoại của nó.
 
 mod voice;
+mod voice_audio;
 
 use std::collections::VecDeque;
-use std::sync::{Mutex, MutexGuard, PoisonError};
+use std::path::Path;
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::time::{Duration, Instant};
 
+use rusqlite::{Connection, params};
 use serde_json::json;
+use tokio::sync::Notify;
 use windagent_api_v4::ns::assistant as q;
 use windagent_api_v4::value::{BlobId, Cursor, Empty, SafeU64};
 use windagent_protocol::v3 as p;
 use windagent_rpc::Router;
+use windagent_store::Sha256Hex;
 
 use super::{Bridge, Result, convert, error};
 use crate::rpc::HostEvent;
 
 pub use self::voice::Voice;
 
-pub fn voice_project(bridge: &Bridge, event: &HostEvent) {
+pub fn voice_project(bridge: &Arc<Bridge>, event: &HostEvent) {
     voice::project(bridge, event);
 }
 
 const MAX_HISTORY: usize = 2000;
 
 /// Lịch sử nói/nghe của trợ lý và câu hỏi đang chờ xác nhận. Không nằm
-/// trong phiên chat nào.
+/// trong phiên chat nào; lịch sử lưu trong SQLite của hồ sơ host.
 pub struct Assistant {
     inner: Mutex<Inner>,
+    screen: Arc<ScreenFrames>,
 }
 
-#[derive(Default)]
 struct Inner {
+    conn: Connection,
     history: VecDeque<q::AssistantHistoryEntry>,
     next_id: u64,
     pending: Option<q::AssistantConfirm>,
 }
 
+struct FrameJob {
+    bytes: Vec<u8>,
+    mime_type: String,
+    width: u32,
+    height: u32,
+    source_title: String,
+}
+
+#[derive(Default)]
+struct ScreenFrames {
+    latest: Mutex<Option<FrameJob>>,
+    notify: Notify,
+}
+
+impl ScreenFrames {
+    fn offer(&self, job: FrameJob) {
+        *self.latest.lock().unwrap_or_else(PoisonError::into_inner) = Some(job);
+        self.notify.notify_one();
+    }
+
+    fn take(&self) -> Option<FrameJob> {
+        self.latest
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .take()
+    }
+}
+
 impl Assistant {
-    pub fn new() -> Self {
-        Self {
-            inner: Mutex::new(Inner::default()),
+    pub fn open(profile: &Path) -> std::io::Result<Self> {
+        let conn = Connection::open(profile.join("assistant-history.sqlite"))
+            .map_err(std::io::Error::other)?;
+        conn.execute_batch(
+            "CREATE TABLE IF NOT EXISTS assistant_history (
+                entry_id INTEGER PRIMARY KEY,
+                at_ms INTEGER NOT NULL,
+                speaker TEXT NOT NULL,
+                text TEXT NOT NULL,
+                spoken INTEGER NOT NULL
+            );",
+        )
+        .map_err(std::io::Error::other)?;
+        let mut history = VecDeque::new();
+        let mut next_id = 0u64;
+        {
+            let mut statement = conn
+                .prepare(
+                    "SELECT entry_id, at_ms, speaker, text, spoken
+                     FROM assistant_history ORDER BY entry_id ASC",
+                )
+                .map_err(std::io::Error::other)?;
+            let rows = statement
+                .query_map([], |row| {
+                    Ok((
+                        row.get::<_, i64>(0)?,
+                        row.get::<_, i64>(1)?,
+                        row.get::<_, String>(2)?,
+                        row.get::<_, String>(3)?,
+                        row.get::<_, i64>(4)?,
+                    ))
+                })
+                .map_err(std::io::Error::other)?;
+            for row in rows {
+                let (entry_id, at_ms, speaker, text, spoken) =
+                    row.map_err(std::io::Error::other)?;
+                let speaker = match speaker.as_str() {
+                    "assistant" => q::AssistantSpeaker::Assistant,
+                    _ => q::AssistantSpeaker::User,
+                };
+                let id = u64::try_from(entry_id).unwrap_or(0);
+                next_id = next_id.max(id);
+                history.push_back(q::AssistantHistoryEntry {
+                    entry_id: SafeU64::new(id),
+                    at_ms: SafeU64::new(u64::try_from(at_ms).unwrap_or(0)),
+                    speaker,
+                    text,
+                    spoken: spoken != 0,
+                });
+            }
         }
+        while history.len() > MAX_HISTORY {
+            history.pop_front();
+        }
+        if let Some(oldest) = history.front().map(|entry| entry.entry_id.get()) {
+            let _ = conn.execute(
+                "DELETE FROM assistant_history WHERE entry_id < ?1",
+                params![i64::try_from(oldest).unwrap_or(0)],
+            );
+        }
+        Ok(Self {
+            inner: Mutex::new(Inner {
+                conn,
+                history,
+                next_id,
+                pending: None,
+            }),
+            screen: Arc::new(ScreenFrames::default()),
+        })
     }
 
     fn lock(&self) -> MutexGuard<'_, Inner> {
@@ -50,6 +150,49 @@ impl Assistant {
         self.lock().pending.clone()
     }
 
+    fn append_locked(
+        inner: &mut Inner,
+        speaker: q::AssistantSpeaker,
+        text: String,
+        spoken: bool,
+    ) -> q::AssistantHistoryEntry {
+        inner.next_id += 1;
+        let entry = q::AssistantHistoryEntry {
+            entry_id: SafeU64::new(inner.next_id),
+            at_ms: SafeU64::new(store_now()),
+            speaker,
+            text: text.clone(),
+            spoken,
+        };
+        let speaker_name = match speaker {
+            q::AssistantSpeaker::User => "user",
+            q::AssistantSpeaker::Assistant => "assistant",
+        };
+        if let Err(error) = inner.conn.execute(
+            "INSERT OR REPLACE INTO assistant_history (entry_id, at_ms, speaker, text, spoken)
+             VALUES (?1, ?2, ?3, ?4, ?5)",
+            params![
+                i64::try_from(entry.entry_id.get()).unwrap_or(i64::MAX),
+                i64::try_from(entry.at_ms.get()).unwrap_or(i64::MAX),
+                speaker_name,
+                entry.text,
+                i64::from(spoken),
+            ],
+        ) {
+            eprintln!("windagent-runtime-host: api v4: assistant history: {error}");
+        }
+        inner.history.push_back(entry.clone());
+        while inner.history.len() > MAX_HISTORY {
+            if let Some(old) = inner.history.pop_front() {
+                let _ = inner.conn.execute(
+                    "DELETE FROM assistant_history WHERE entry_id <= ?1",
+                    params![i64::try_from(old.entry_id.get()).unwrap_or(0)],
+                );
+            }
+        }
+        entry
+    }
+
     fn add_history(
         &self,
         bridge: &Bridge,
@@ -57,22 +200,9 @@ impl Assistant {
         text: String,
         spoken: bool,
     ) {
-        let entry = {
-            let mut inner = self.lock();
-            inner.next_id += 1;
-            let entry = q::AssistantHistoryEntry {
-                entry_id: SafeU64::new(inner.next_id),
-                at_ms: SafeU64::new(store_now()),
-                speaker,
-                text,
-                spoken,
-            };
-            inner.history.push_back(entry.clone());
-            while inner.history.len() > MAX_HISTORY {
-                inner.history.pop_front();
-            }
-            entry
-        };
+        let mut inner = self.lock();
+        let entry = Self::append_locked(&mut inner, speaker, text, spoken);
+        // Phát dưới cùng khóa với việc thêm để danh sách khớp watermark.
         bridge
             .hub
             .publish::<q::AssistantTopic>(None, &q::AssistantEvent::HistoryAdded(entry));
@@ -260,7 +390,6 @@ fn history(
     bridge: &Bridge,
     params: q::AssistantHistoryListParams,
 ) -> Result<q::AssistantHistoryListResult> {
-    let watermark = bridge.hub.watermark::<q::AssistantTopic>(None);
     let cursor = params
         .cursor
         .as_ref()
@@ -268,6 +397,7 @@ fn history(
         .transpose()?;
     let limit = super::session::page_size(params.limit);
     let inner = bridge.assistant.lock();
+    let watermark = bridge.hub.watermark::<q::AssistantTopic>(None);
     let all: Vec<&q::AssistantHistoryEntry> = inner.history.iter().rev().collect();
     let mut items: Vec<q::AssistantHistoryEntry> = all
         .into_iter()
@@ -304,11 +434,13 @@ fn parse_history_cursor(cursor: &str) -> Result<(u64, u64)> {
     ))
 }
 
-fn publish_status(bridge: &Bridge) {
-    let status = convert_status(
-        bridge.state.assistant.status(&bridge.state),
-        bridge.assistant.pending(),
-    );
+fn publish_status(bridge: &Bridge, clear_pending: bool) {
+    let mut inner = bridge.assistant.lock();
+    if clear_pending {
+        inner.pending = None;
+    }
+    let pending = inner.pending.clone();
+    let status = convert_status(bridge.state.assistant.status(&bridge.state), pending);
     bridge
         .hub
         .publish::<q::AssistantTopic>(None, &q::AssistantEvent::StatusChanged(Box::new(status)));
@@ -320,7 +452,10 @@ pub async fn project(bridge: &Bridge, event: &HostEvent) {
         return;
     };
     match update {
-        p::AssistantUpdate::StateChanged { .. } => publish_status(bridge),
+        p::AssistantUpdate::StateChanged { state, .. } => publish_status(
+            bridge,
+            matches!(state, p::AssistantState::Idle | p::AssistantState::Error),
+        ),
         p::AssistantUpdate::Interrupted => bridge
             .hub
             .publish::<q::AssistantTopic>(None, &q::AssistantEvent::AudioInterrupted(Empty {})),
@@ -404,7 +539,7 @@ pub async fn project(bridge: &Bridge, event: &HostEvent) {
         }
         p::AssistantUpdate::ModeChanged { .. }
         | p::AssistantUpdate::PlannerState { .. }
-        | p::AssistantUpdate::TaskList { .. } => publish_status(bridge),
+        | p::AssistantUpdate::TaskList { .. } => publish_status(bridge, false),
         p::AssistantUpdate::ConfirmRequest {
             confirm_id,
             line,
@@ -421,7 +556,7 @@ pub async fn project(bridge: &Bridge, event: &HostEvent) {
             bridge
                 .hub
                 .publish::<q::AssistantTopic>(None, &q::AssistantEvent::ConfirmRequested(confirm));
-            publish_status(bridge);
+            publish_status(bridge, false);
         }
         p::AssistantUpdate::ConfirmResolved {
             confirm_id,
@@ -444,7 +579,7 @@ pub async fn project(bridge: &Bridge, event: &HostEvent) {
                     approved: *approved,
                 },
             );
-            publish_status(bridge);
+            publish_status(bridge, false);
         }
         p::AssistantUpdate::AudioChunk { .. } => {}
     }
@@ -497,26 +632,89 @@ fn screen_frame(
     let Ok(bytes) = crate::rpc::handlers::decode_base64(&data_base64) else {
         return;
     };
-    let objects = bridge.state.objects.clone();
-    let hub = std::sync::Arc::clone(&bridge.hub);
-    let event_width = u32::try_from(width.get()).unwrap_or(0);
-    let event_height = u32::try_from(height.get()).unwrap_or(0);
-    tokio::spawn(async move {
-        let stored = tokio::task::spawn_blocking(move || objects.put_bytes(&bytes)).await;
-        let Ok(Ok(hash)) = stored else {
-            return;
+    bridge.assistant.screen.offer(FrameJob {
+        bytes,
+        mime_type,
+        width: u32::try_from(width.get()).unwrap_or(0),
+        height: u32::try_from(height.get()).unwrap_or(0),
+        source_title,
+    });
+}
+
+/// Xử lý tuần tự khung màn hình: tối đa 1 khung/giây, luôn lấy khung mới
+/// nhất, và xóa blob của khung trước khi khung mới khác nội dung.
+pub fn spawn(bridge: Arc<Bridge>) {
+    tokio::spawn(screen_worker(bridge));
+}
+
+async fn screen_worker(bridge: Arc<Bridge>) {
+    let screen = Arc::clone(&bridge.assistant.screen);
+    let mut last: Option<Sha256Hex> = None;
+    let mut next_allowed = Instant::now();
+    loop {
+        let Some(mut job) = next_job(&screen, &bridge).await else {
+            break;
         };
-        hub.publish::<q::AssistantTopic>(
+        let now = Instant::now();
+        if now < next_allowed {
+            tokio::select! {
+                () = bridge.stop.cancelled() => break,
+                () = tokio::time::sleep_until(tokio::time::Instant::from_std(next_allowed)) => {}
+            }
+            if let Some(newer) = screen.take() {
+                job = newer;
+            }
+        }
+        next_allowed = Instant::now() + Duration::from_secs(1);
+        let FrameJob {
+            bytes,
+            mime_type,
+            width,
+            height,
+            source_title,
+        } = job;
+        let objects = bridge.state.objects.clone();
+        let previous = last.clone();
+        let stored =
+            tokio::task::spawn_blocking(move || -> std::result::Result<Sha256Hex, String> {
+                let hash = objects
+                    .put_bytes(&bytes)
+                    .map_err(|error| error.to_string())?;
+                if let Some(previous) = previous
+                    && previous != hash
+                {
+                    let _ = objects.remove(&previous);
+                }
+                Ok(hash)
+            })
+            .await;
+        let Ok(Ok(hash)) = stored else {
+            continue;
+        };
+        last = Some(hash.clone());
+        bridge.hub.publish::<q::AssistantTopic>(
             None,
             &q::AssistantEvent::ScreenCaptured {
                 blob_id: BlobId::from(hash.as_str().to_owned()),
                 media_type: mime_type,
-                width: event_width,
-                height: event_height,
+                width,
+                height,
                 source_title,
             },
         );
-    });
+    }
+}
+
+async fn next_job(screen: &ScreenFrames, bridge: &Arc<Bridge>) -> Option<FrameJob> {
+    loop {
+        if let Some(job) = screen.take() {
+            return Some(job);
+        }
+        tokio::select! {
+            () = bridge.stop.cancelled() => return None,
+            () = screen.notify.notified() => {}
+        }
+    }
 }
 
 pub fn convert_status(
@@ -596,5 +794,85 @@ fn v3_capture_mode(mode: q::AssistantCaptureMode) -> p::AssistantCaptureMode {
         q::AssistantCaptureMode::Off => p::AssistantCaptureMode::Off,
         q::AssistantCaptureMode::Screen => p::AssistantCaptureMode::Screen,
         q::AssistantCaptureMode::Window => p::AssistantCaptureMode::Window,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn assistant_history_survives_restart_and_continues_ids() {
+        let tmp = tempfile::tempdir().expect("temp");
+        let profile = tmp.path();
+        let first = Assistant::open(profile).expect("open");
+        {
+            let mut inner = first.lock();
+            Assistant::append_locked(
+                &mut inner,
+                q::AssistantSpeaker::User,
+                "xin chào".to_owned(),
+                true,
+            );
+            Assistant::append_locked(
+                &mut inner,
+                q::AssistantSpeaker::Assistant,
+                "chào bạn".to_owned(),
+                true,
+            );
+            assert_eq!(inner.history.len(), 2);
+            assert_eq!(inner.next_id, 2);
+        }
+        drop(first);
+
+        let second = Assistant::open(profile).expect("reopen");
+        {
+            let mut inner = second.lock();
+            assert_eq!(inner.history.len(), 2);
+            assert_eq!(inner.history[0].text, "xin chào");
+            assert_eq!(inner.history[1].text, "chào bạn");
+            assert_eq!(inner.next_id, 2);
+            let entry = Assistant::append_locked(
+                &mut inner,
+                q::AssistantSpeaker::User,
+                "lần ba".to_owned(),
+                false,
+            );
+            assert_eq!(entry.entry_id.get(), 3);
+        }
+    }
+
+    #[test]
+    fn assistant_history_keeps_only_the_latest_2000() {
+        let tmp = tempfile::tempdir().expect("temp");
+        let assistant = Assistant::open(tmp.path()).expect("open");
+        {
+            let mut inner = assistant.lock();
+            for index in 1..=2005u64 {
+                Assistant::append_locked(
+                    &mut inner,
+                    q::AssistantSpeaker::User,
+                    format!("m{index}"),
+                    false,
+                );
+            }
+            assert_eq!(inner.history.len(), MAX_HISTORY);
+            assert_eq!(
+                inner.history.front().map(|entry| entry.entry_id.get()),
+                Some(6)
+            );
+            assert_eq!(
+                inner.history.back().map(|entry| entry.entry_id.get()),
+                Some(2005)
+            );
+        }
+        drop(assistant);
+        let reopened = Assistant::open(tmp.path()).expect("reopen");
+        let inner = reopened.lock();
+        assert_eq!(inner.history.len(), MAX_HISTORY);
+        assert_eq!(
+            inner.history.front().map(|entry| entry.entry_id.get()),
+            Some(6)
+        );
     }
 }

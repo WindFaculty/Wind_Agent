@@ -14,6 +14,7 @@ pub(crate) mod files;
 mod gateway;
 mod git;
 pub(crate) mod m3a;
+pub(crate) use m3a::resolve_scope_dir;
 mod m3b;
 mod maintenance;
 mod misc;

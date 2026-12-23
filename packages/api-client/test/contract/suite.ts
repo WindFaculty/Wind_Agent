@@ -30,6 +30,9 @@ import type {
   ResponseMessage,
   Transport,
 } from "../../src/transport";
+import { assistantScenarios } from "./suite/assistant";
+import { companyScenarios } from "./suite/company";
+import { vmScenarios } from "./suite/vm";
 import type { ErrorCode, Topic, Watermark } from "../../src";
 import { workspaceScenarios } from "./suite/workspace";
 import { fileScenarios } from "./suite/file";
@@ -37,8 +40,13 @@ import { changeScenarios } from "./suite/change";
 import { noteScenarios } from "./suite/note";
 import { checkpointScenarios } from "./suite/checkpoint";
 import { gitScenarios } from "./suite/git";
+import { extensionScenarios } from "./suite/extension";
+import { memoryScenarios } from "./suite/memory";
 import { modelScenarios } from "./suite/model";
 import { settingScenarios } from "./suite/setting";
+import { codeScenarios } from "./suite/code";
+import { browserScenarios } from "./suite/browser";
+import { overviewScenarios } from "./suite/overview";
 
 /** What the fake model of a real host has to react to. */
 export const PROMPTS = {
@@ -438,8 +446,13 @@ const SCENARIOS: Scenario[] = [
   ...noteScenarios,
   ...checkpointScenarios,
   ...gitScenarios,
+  ...codeScenarios,
+  ...browserScenarios,
   ...modelScenarios,
   ...settingScenarios,
+  ...overviewScenarios,
+  ...extensionScenarios,
+  ...memoryScenarios,
   {
     name: "điều phối: tạm dừng, tiếp tục, giao lại",
     needs: [
@@ -761,6 +774,9 @@ const SCENARIOS: Scenario[] = [
       expect(isApiError(await waiting, "cancelled")).toBe(true);
     },
   },
+  ...vmScenarios,
+  ...assistantScenarios,
+  ...companyScenarios,
 ];
 
 /** A session with some history, so that there is something to compact. */

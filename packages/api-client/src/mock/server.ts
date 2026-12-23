@@ -22,12 +22,16 @@ import { EventBus, type Sink } from "./events";
 import { apiError, fail, invalid, MockError } from "./fail";
 import { approvalHandlers } from "./ns/approval";
 import { assistantHandlers } from "./ns/assistant";
+import { browserHandlers } from "./ns/browser";
 import { changeHandlers } from "./ns/change";
+import { companyHandlers } from "./ns/company";
+import { codeHandlers } from "./ns/code";
 import { eventHandlers } from "./ns/event";
 import { extensionHandlers } from "./ns/extension";
 import { fileHandlers } from "./ns/file";
 import { gitHandlers } from "./ns/git";
 import { jobHandlers, Jobs } from "./ns/job";
+import { memoryHandlers } from "./ns/memory";
 import { modelHandlers } from "./ns/model";
 import { notificationHandlers } from "./ns/notification";
 import { Orchestration, orchestrationHandlers } from "./ns/orchestration";
@@ -70,15 +74,19 @@ const HANDLERS: Handlers = {
   ...notificationHandlers,
   ...vmHandlers,
   ...assistantHandlers,
+  ...browserHandlers,
   ...voiceHandlers,
+  ...companyHandlers,
   ...extensionHandlers,
   ...orchestrationHandlers,
   ...workspaceHandlers,
   ...fileHandlers,
   ...modelHandlers,
+  ...memoryHandlers,
   ...usageHandlers,
   ...settingHandlers,
   ...changeHandlers,
+  ...codeHandlers,
   ...gitHandlers,
 };
 

@@ -21,6 +21,8 @@ const HOST_ENV = {
   WINDAGENT_TEST_CREDENTIALS: "memory",
   WINDAGENT_TEST_OLLAMA_BASE: "http://127.0.0.1:1",
   WINDAGENT_TEST_DISABLE_GPU_PROBE: "1",
+  // Never reach the real ACP registry from a test; a refused port fails fast.
+  WINDAGENT_ACP_REGISTRY_URL: "http://127.0.0.1:1/registry.json",
 };
 
 const spawnHost = (binary: string, profile: string, extra: string[]) =>
@@ -245,6 +247,9 @@ export async function writeProfile(
       default_execution: "host",
       host_permission_mode: "ask",
       enabled_paid_models: MODEL_IDS.map((model_id) => ({ provider_id: PROVIDER_ID, model_id })),
+      hooks: {
+        profile_hooks: [{ event: "PreToolUse", type: "command", command: "echo mau" }],
+      },
       ...(orchestration && {
         orchestration: {
           enabled: true,

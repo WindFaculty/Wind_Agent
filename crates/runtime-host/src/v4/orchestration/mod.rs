@@ -28,6 +28,7 @@ use windagent_api_v4::ns::orchestration::{
     OrchestrationWorkerReassign, OrchestrationWorkerReassignParams, OrchestrationWorkerResume,
     OrchestrationWorkerRetry, OrchestrationWorkerStop, WorkerPlace,
 };
+use windagent_api_v4::ns::overview::OrchestrationOverview;
 use windagent_api_v4::value::Cursor;
 use windagent_protocol::v3::{self, OrchDispatchId, OrchRunId, SafeU64 as V3SafeU64};
 use windagent_rpc::Router;
@@ -35,7 +36,9 @@ use windagent_rpc::Router;
 use super::{Bridge, Result, convert, error, session};
 use crate::orchestration::control::{self, ReassignWorkerInput};
 use crate::orchestration::lifecycle::LifecycleError;
-use crate::orchestration::orch_view::{self, OrchWorkerPlace, SessionFacts};
+use crate::orchestration::orch_view::{
+    self, OrchRunViewState, OrchWorkerPlace, OrchWorkerViewState, SessionFacts,
+};
 use crate::orchestration::worker_log;
 use crate::rpc::HostEvent;
 
@@ -430,6 +433,61 @@ async fn task_list(
         })
         .collect();
     Ok(OrchestrationTaskListResult { items, watermark })
+}
+
+/// Runs that are not finished yet, for `overview.get`: real worker counts,
+/// task progress and workspace of each run.
+pub(super) async fn overview_runs(bridge: &Bridge) -> Result<Vec<OrchestrationOverview>> {
+    let mut state = bridge.orchestration.inner.lock().await;
+    let runs = bridge
+        .state
+        .scheduler
+        .store()
+        .list_open_orch_runs()
+        .map_err(error::internal)?;
+    let mut items = Vec::new();
+    for run in runs {
+        view::ensure_facts(bridge, &mut state, &run.id)
+            .await
+            .map_err(lifecycle_error)?;
+        let Some(run_view) = orch_view::read_run_with_facts(&bridge.state, &run.id, &state.facts)
+            .await
+            .map_err(lifecycle_error)?
+        else {
+            continue;
+        };
+        if run_view.state == OrchRunViewState::Completed {
+            continue;
+        }
+        let Some(workspace_id) = run_view.workspace_id else {
+            continue;
+        };
+        let tasks = orch_view::read_tasks_with_facts(&bridge.state, &run.id, &state.facts)
+            .await
+            .map_err(lifecycle_error)?;
+        let (mut running, mut waiting, mut queued) = (0u32, 0u32, 0u32);
+        for task in &tasks {
+            for worker in &task.workers {
+                match worker.state {
+                    OrchWorkerViewState::Starting | OrchWorkerViewState::Running => running += 1,
+                    OrchWorkerViewState::WaitingUser => waiting += 1,
+                    OrchWorkerViewState::Queued => queued += 1,
+                    _ => {}
+                }
+            }
+        }
+        items.push(OrchestrationOverview {
+            orchestration_run_id: run_view.run_id.0.into(),
+            session_id: run_view.coordinator_session_id.0.into(),
+            workspace_id: workspace_id.0.into(),
+            title: run_view.objective,
+            progress: run_view.progress,
+            workers_running: running,
+            workers_waiting: waiting,
+            workers_queued: queued,
+        });
+    }
+    Ok(items)
 }
 
 fn runner_list(bridge: &Bridge) -> OrchestrationRunnerListResult {

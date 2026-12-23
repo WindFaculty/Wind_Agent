@@ -7,10 +7,11 @@ use windagent_api_v4::ns::vm::VmSettings;
 use windagent_api_v4::value::{EmployeeId, SafeU64};
 use windagent_protocol::v3 as p;
 
-use super::super::convert::{self, num, v3_num};
+use super::super::convert::{self, num, revision, v3_num};
 use super::super::vm::convert as vm_convert;
 
 pub fn department(value: p::Department) -> q::Department {
+    let revision = revision(&value);
     q::Department {
         department_id: value.id.0.into(),
         spec: q::DepartmentSpec {
@@ -19,7 +20,7 @@ pub fn department(value: p::Department) -> q::Department {
             enabled: value.enabled,
         },
         path: value.path,
-        revision: SafeU64::new(0),
+        revision,
     }
 }
 
@@ -229,6 +230,7 @@ fn v3_project_state(value: q::ProjectState) -> p::ProjectState {
 }
 
 pub fn project(value: p::Project) -> q::Project {
+    let revision = revision(&value);
     q::Project {
         project_id: value.id.0.into(),
         spec: q::ProjectSpec {
@@ -237,7 +239,7 @@ pub fn project(value: p::Project) -> q::Project {
             instructions_path: value.instructions_path,
             state: project_state(value.state),
         },
-        revision: SafeU64::new(0),
+        revision,
     }
 }
 
@@ -348,6 +350,7 @@ pub fn task(value: p::CompanyTask) -> q::CompanyTask {
 }
 
 pub fn eval_suite(value: p::EvalSuite) -> q::EvalSuite {
+    let revision = revision(&value);
     q::EvalSuite {
         suite_id: value.id.into(),
         spec: q::EvalSuiteSpec {
@@ -369,7 +372,7 @@ pub fn eval_suite(value: p::EvalSuite) -> q::EvalSuite {
                 })
                 .collect(),
         },
-        revision: SafeU64::new(0),
+        revision,
     }
 }
 
@@ -476,6 +479,7 @@ pub fn team(value: p::TeamInfo) -> q::TeamInfo {
 }
 
 pub fn connector(value: p::ConnectorAccount) -> q::ConnectorAccount {
+    let revision = revision(&value);
     q::ConnectorAccount {
         account_id: value.id,
         spec: q::ConnectorAccountSpec {
@@ -485,7 +489,7 @@ pub fn connector(value: p::ConnectorAccount) -> q::ConnectorAccount {
             owner_employee: value.owner_employee.map(|id| id.0.into()),
             enabled: value.enabled,
         },
-        revision: SafeU64::new(0),
+        revision,
     }
 }
 
