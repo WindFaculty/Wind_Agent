@@ -16,6 +16,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 UPSTREAM = "https://generativelanguage.googleapis.com/v1beta/openai"
 RPM = 15
 TPM = 250_000
+MAX_CALLS = 45  # of one task: an agent that repeats itself must not spend the day's quota
 SHARE = 0.85  # of the per-minute limits, because the provider's minute is not ours
 # What `agent.classify` and `cg.py` read as "no quota left today".
 DAY_LIMIT = "free-models-per-day (Gemini)"
@@ -44,6 +45,7 @@ class Bridge:
     def __init__(self, model: str, pacer: Pacer, upstream: str = UPSTREAM):
         self.model, self.pacer, self.upstream = model, pacer, urllib.parse.urlsplit(upstream)
         self.signatures: dict[str, dict] = {}
+        self.answered = 0
 
     def __enter__(self):
         bridge = self
@@ -90,6 +92,14 @@ class Bridge:
         return b"data: " + json.dumps(chunk).encode() + b"\n"
 
     def forward(self, handler, request: dict) -> None:
+        if self.answered >= MAX_CALLS:  # ends the turn with a reply that is graded as no answer
+            handler.send_response(200)
+            handler.send_header("Content-Type", "text/event-stream")
+            handler.send_header("Connection", "close")
+            handler.end_headers()
+            reply = {"choices": [{"index": 0, "delta": {"content": "Call limit reached."}, "finish_reason": "stop"}]}
+            handler.wfile.write(f"data: {json.dumps(reply)}\n\ndata: [DONE]\n\n".encode())
+            return
         self.pacer.wait()
         cls = http.client.HTTPSConnection if self.upstream.scheme == "https" else http.client.HTTPConnection
         conn = cls(self.upstream.netloc, timeout=300)
@@ -110,6 +120,7 @@ class Bridge:
                 handler.end_headers()
                 handler.wfile.write(payload)
                 return
+            self.answered += 1
             handler.send_response(200)
             handler.send_header("Content-Type", "text/event-stream")
             handler.send_header("Connection", "close")
@@ -118,5 +129,7 @@ class Bridge:
             while line := response.readline():
                 handler.wfile.write(self.incoming(line, seen))
                 handler.wfile.flush()
+        except ConnectionError:  # the host gave up waiting and asks again
+            pass
         finally:
             conn.close()

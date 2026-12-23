@@ -39,7 +39,7 @@ sys.path[:0] = [str(HERE), str(HERE.parent / "fastworker"), str(HERE.parent)]
 
 import agent as fwagent  # noqa: E402
 import fw  # noqa: E402
-from gemini_bridge import DAY_LIMIT, Bridge, Pacer  # noqa: E402
+from gemini_bridge import DAY_LIMIT, MAX_CALLS, Bridge, Pacer  # noqa: E402
 from proxy import Proxy, is_infra  # noqa: E402
 
 GROUPS = {"A": "off", "B": "tool", "C": "decide"}
@@ -385,7 +385,7 @@ def cmd_run(a) -> int:
     binary = Path(a.binary).resolve(strict=True)
     a.repo = Path(a.repo).resolve(strict=True)
     pins = {"binary": fwagent.file_hash(binary), "host": fwagent.file_hash(fwagent.host_exe(binary)),
-            "models": list(MODELS), "timeout": a.timeout, "repo": BASE_COMMIT,
+            "models": list(MODELS), "max_calls": MAX_CALLS, "timeout": a.timeout, "repo": BASE_COMMIT,
             "tasks": fwagent.sha256((HERE / "tasks.json").read_bytes()),
             "semantic_cache": fwagent.file_hash(a.semantic_cache) if a.semantic_cache else None}
     config = home() / "config.json"

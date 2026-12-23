@@ -229,6 +229,10 @@ class Gemini(unittest.TestCase):
             self.assertEqual([(c["index"], c["id"]) for c in calls], [(0, "one"), (1, "two")])
             self.assertFalse(any("extra_content" in c for c in calls))
             post([{"role": "assistant", "tool_calls": calls}])
+            reached = len(Google.requests)
+            bridge.answered = gemini_bridge.MAX_CALLS
+            self.assertIn("limit", post([])[0]["choices"][0]["delta"]["content"])
+            self.assertEqual(len(Google.requests), reached)  # costs no quota
         sent = Google.requests[-1]
         self.assertEqual(sent["model"], "lite")
         self.assertEqual([c["extra_content"]["google"]["thought_signature"] for c in sent["messages"][0]["tool_calls"]],
