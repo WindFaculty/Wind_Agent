@@ -1,9 +1,9 @@
 import { useEffect, useRef, useState } from "react";
-import { openPreview, useClient, type Preview } from "@/shared/api";
 import { Empty } from "@/shared/ui/Pane";
 import css from "../Viewer.module.css";
 import { readFrameMessage } from "../frame";
 import type { ViewProps } from "./types";
+import { usePreview } from "./usePreview";
 
 interface Props extends ViewProps {
   workspaceId: string;
@@ -22,23 +22,9 @@ interface Props extends ViewProps {
  * own, so scripts in the page cannot reach the app.
  */
 export function HtmlView({ workspaceId, path, version, notes, reveal, picking, onSelect, onNote, onNavigate }: Props) {
-  const client = useClient();
   const frame = useRef<HTMLIFrameElement>(null);
-  const [page, setPage] = useState<Preview>();
-  const [problem, setProblem] = useState<string>();
+  const { page, problem } = usePreview(workspaceId, path, version);
   const [loads, setLoads] = useState(0);
-
-  useEffect(() => {
-    let current = true;
-    setProblem(undefined);
-    openPreview(client, { workspace_id: workspaceId, path }).then(
-      (next) => current && setPage(next),
-      (error: unknown) => current && setProblem(error instanceof Error ? error.message : String(error)),
-    );
-    return () => {
-      current = false;
-    };
-  }, [client, workspaceId, path, version]);
 
   const handlers = useRef({ onSelect, onNote, onNavigate });
   handlers.current = { onSelect, onNote, onNavigate };

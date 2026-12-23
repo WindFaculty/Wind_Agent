@@ -111,17 +111,11 @@
   color: var(--on-accent);
 }
 
-.image {
-  display: grid;
+/* The browser draws the picture at its own size and scrolls when it is larger. */
+.picture {
   flex: 1;
-  place-items: center;
-  min-height: 0;
-  padding: 20px;
-  overflow: auto;
-}
-
-.image img {
-  max-width: 100%;
+  width: 100%;
+  border: 0;
 }
 
 .code {
