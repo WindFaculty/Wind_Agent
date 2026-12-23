@@ -8,6 +8,201 @@
       ],
       "type": "string"
     },
+    "Agent": {
+      "additionalProperties": false,
+      "properties": {
+        "command": {
+          "description": "Executable found on the host.",
+          "type": "string"
+        },
+        "enabled": {
+          "type": "boolean"
+        },
+        "name": {
+          "description": "`codex` or `claude_code`.",
+          "type": "string"
+        },
+        "version": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "name",
+        "command",
+        "enabled"
+      ],
+      "type": "object"
+    },
+    "AgentExternalListResult": {
+      "additionalProperties": false,
+      "properties": {
+        "items": {
+          "items": {
+            "$ref": "#/$defs/ExternalAgent"
+          },
+          "type": "array"
+        },
+        "watermark": {
+          "$ref": "#/$defs/Watermark",
+          "description": "Position in topic `extension`."
+        }
+      },
+      "required": [
+        "items",
+        "watermark"
+      ],
+      "type": "object"
+    },
+    "AgentExternalProbeParams": {
+      "additionalProperties": false,
+      "properties": {
+        "agent_id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "agent_id"
+      ],
+      "type": "object"
+    },
+    "AgentExternalProbeResult": {
+      "additionalProperties": false,
+      "properties": {
+        "agent": {
+          "$ref": "#/$defs/ExternalAgent",
+          "description": "The agent after the probe."
+        },
+        "capabilities": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "error": {
+          "description": "Why the probe failed, in Vietnamese.",
+          "type": "string"
+        },
+        "protocol_version": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "reachable": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "agent",
+        "reachable",
+        "capabilities"
+      ],
+      "type": "object"
+    },
+    "AgentInstallMethod": {
+      "enum": [
+        "binary",
+        "npx",
+        "uvx"
+      ],
+      "type": "string"
+    },
+    "AgentListResult": {
+      "additionalProperties": false,
+      "properties": {
+        "items": {
+          "items": {
+            "$ref": "#/$defs/Agent"
+          },
+          "type": "array"
+        },
+        "watermark": {
+          "$ref": "#/$defs/Watermark",
+          "description": "Position in topic `extension`."
+        }
+      },
+      "required": [
+        "items",
+        "watermark"
+      ],
+      "type": "object"
+    },
+    "AgentRegistryEntry": {
+      "additionalProperties": false,
+      "properties": {
+        "agent_id": {
+          "type": "string"
+        },
+        "args": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "command": {
+          "type": "string"
+        },
+        "description": {
+          "type": "string"
+        },
+        "install_method": {
+          "$ref": "#/$defs/AgentInstallMethod"
+        },
+        "name": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "agent_id",
+        "name",
+        "install_method",
+        "command",
+        "args"
+      ],
+      "type": "object"
+    },
+    "AgentRegistryListParams": {
+      "additionalProperties": false,
+      "properties": {
+        "force_refresh": {
+          "description": "Fetch a fresh registry instead of using the cache.",
+          "type": "boolean"
+        }
+      },
+      "type": "object"
+    },
+    "AgentRegistryListResult": {
+      "additionalProperties": false,
+      "properties": {
+        "fetched_at_ms": {
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "items": {
+          "items": {
+            "$ref": "#/$defs/AgentRegistryEntry"
+          },
+          "type": "array"
+        },
+        "stale": {
+          "description": "The registry could not be refreshed and the cache is shown.",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "items",
+        "stale"
+      ],
+      "type": "object"
+    },
+    "AgentSource": {
+      "enum": [
+        "preset",
+        "registry",
+        "user"
+      ],
+      "type": "string"
+    },
     "ApiError": {
       "additionalProperties": false,
       "properties": {
@@ -269,6 +464,143 @@
       ],
       "type": "string"
     },
+    "AttentionDismissParams": {
+      "additionalProperties": false,
+      "properties": {
+        "attention_id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "attention_id"
+      ],
+      "type": "object"
+    },
+    "AttentionItem": {
+      "additionalProperties": false,
+      "description": "One item of the \"needs you\" inbox, from a trigger-origin background run.",
+      "properties": {
+        "attention_id": {
+          "type": "string"
+        },
+        "change_id": {
+          "type": "string"
+        },
+        "check_id": {
+          "type": "string"
+        },
+        "created_ms": {
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "dismissed_ms": {
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "event_id": {
+          "type": "string"
+        },
+        "event_title": {
+          "type": "string"
+        },
+        "event_type": {
+          "description": "`pr_opened`, `check_failed`, `mention`, ...",
+          "type": "string"
+        },
+        "kind": {
+          "$ref": "#/$defs/AttentionKind"
+        },
+        "outcome": {
+          "$ref": "#/$defs/AttentionOutcome"
+        },
+        "pr_number": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "repo": {
+          "type": "string"
+        },
+        "run_id": {
+          "description": "Background run the item is about.",
+          "type": "string"
+        },
+        "summary": {
+          "description": "Short result, in Vietnamese.",
+          "type": "string"
+        },
+        "trigger_id": {
+          "type": "string"
+        },
+        "trigger_kind": {
+          "$ref": "#/$defs/TriggerKind"
+        },
+        "trigger_name": {
+          "type": "string"
+        },
+        "updated_ms": {
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "workspace_id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "attention_id",
+        "kind",
+        "run_id",
+        "workspace_id",
+        "trigger_id",
+        "trigger_name",
+        "trigger_kind",
+        "event_id",
+        "event_type",
+        "repo",
+        "event_title",
+        "outcome",
+        "summary",
+        "created_ms",
+        "updated_ms"
+      ],
+      "type": "object"
+    },
+    "AttentionKind": {
+      "enum": [
+        "trigger_result"
+      ],
+      "type": "string"
+    },
+    "AttentionListResult": {
+      "additionalProperties": false,
+      "properties": {
+        "items": {
+          "items": {
+            "$ref": "#/$defs/AttentionItem"
+          },
+          "type": "array"
+        },
+        "watermark": {
+          "$ref": "#/$defs/Watermark",
+          "description": "Position in topic `run`."
+        }
+      },
+      "required": [
+        "items",
+        "watermark"
+      ],
+      "type": "object"
+    },
+    "AttentionOutcome": {
+      "enum": [
+        "succeeded",
+        "failed"
+      ],
+      "type": "string"
+    },
     "BlobEncoding": {
       "enum": [
         "utf8",
@@ -330,6 +662,120 @@
         "encoding",
         "data",
         "total_bytes"
+      ],
+      "type": "object"
+    },
+    "BrowserEvent": {
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "properties": {
+            "data": {
+              "$ref": "#/$defs/BrowserRun"
+            },
+            "type": {
+              "const": "run.updated",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "data"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "BrowserRun": {
+      "additionalProperties": false,
+      "properties": {
+        "browser_run_id": {
+          "type": "string"
+        },
+        "session_id": {
+          "type": "string"
+        },
+        "state": {
+          "$ref": "#/$defs/BrowserRunState"
+        },
+        "title": {
+          "type": "string"
+        },
+        "url": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "browser_run_id",
+        "session_id",
+        "state"
+      ],
+      "type": "object"
+    },
+    "BrowserRunParams": {
+      "additionalProperties": false,
+      "properties": {
+        "browser_run_id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "browser_run_id"
+      ],
+      "type": "object"
+    },
+    "BrowserRunState": {
+      "oneOf": [
+        {
+          "enum": [
+            "running",
+            "paused",
+            "closed"
+          ],
+          "type": "string"
+        },
+        {
+          "const": "waiting_owner",
+          "description": "Taken over by the owner; continue with `browser.resume`.",
+          "type": "string"
+        }
+      ]
+    },
+    "BrowserStatusResult": {
+      "additionalProperties": false,
+      "properties": {
+        "edge_path": {
+          "description": "Path of the Edge executable.",
+          "type": "string"
+        },
+        "installed": {
+          "description": "Microsoft Edge is installed on the host.",
+          "type": "boolean"
+        },
+        "profile_exists": {
+          "type": "boolean"
+        },
+        "running": {
+          "description": "The browser process is running.",
+          "type": "boolean"
+        },
+        "runs": {
+          "items": {
+            "$ref": "#/$defs/BrowserRun"
+          },
+          "type": "array"
+        },
+        "watermark": {
+          "$ref": "#/$defs/Watermark",
+          "description": "Position in topic `browser`."
+        }
+      },
+      "required": [
+        "installed",
+        "profile_exists",
+        "running",
+        "runs",
+        "watermark"
       ],
       "type": "object"
     },
@@ -613,6 +1059,248 @@
       ],
       "type": "string"
     },
+    "ExtensionEvent": {
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "description": "One skill as seen in a workspace.",
+          "properties": {
+            "data": {
+              "additionalProperties": false,
+              "properties": {
+                "skill": {
+                  "$ref": "#/$defs/Skill"
+                },
+                "workspace_id": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "workspace_id",
+                "skill"
+              ],
+              "type": "object"
+            },
+            "type": {
+              "const": "skill.updated",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "data"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "data": {
+              "additionalProperties": false,
+              "properties": {
+                "name": {
+                  "type": "string"
+                },
+                "source": {
+                  "$ref": "#/$defs/SkillSource"
+                },
+                "workspace_id": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "workspace_id",
+                "name",
+                "source"
+              ],
+              "type": "object"
+            },
+            "type": {
+              "const": "skill.removed",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "data"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "data": {
+              "$ref": "#/$defs/McpServer"
+            },
+            "type": {
+              "const": "mcp.updated",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "data"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "data": {
+              "additionalProperties": false,
+              "properties": {
+                "server_id": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "server_id"
+              ],
+              "type": "object"
+            },
+            "type": {
+              "const": "mcp.removed",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "data"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Workspace whose hooks changed; absent when only the profile hooks changed.",
+          "properties": {
+            "data": {
+              "additionalProperties": false,
+              "properties": {
+                "hook": {
+                  "$ref": "#/$defs/Hook"
+                },
+                "workspace_id": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "hook"
+              ],
+              "type": "object"
+            },
+            "type": {
+              "const": "hook.updated",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "data"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "data": {
+              "additionalProperties": false,
+              "properties": {
+                "hook_id": {
+                  "type": "string"
+                },
+                "workspace_id": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "hook_id"
+              ],
+              "type": "object"
+            },
+            "type": {
+              "const": "hook.removed",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "data"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "data": {
+              "$ref": "#/$defs/Agent"
+            },
+            "type": {
+              "const": "agent.updated",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "data"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "data": {
+              "$ref": "#/$defs/ExternalAgent"
+            },
+            "type": {
+              "const": "agent.external.updated",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "data"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "ExternalAgent": {
+      "additionalProperties": false,
+      "properties": {
+        "agent_id": {
+          "type": "string"
+        },
+        "command": {
+          "type": "string"
+        },
+        "enabled": {
+          "type": "boolean"
+        },
+        "name": {
+          "type": "string"
+        },
+        "probed": {
+          "description": "A probe succeeded for the current command.",
+          "type": "boolean"
+        },
+        "resolved_command": {
+          "description": "Command after resolving the install method; absent when it cannot be resolved.",
+          "type": "string"
+        },
+        "source": {
+          "$ref": "#/$defs/AgentSource"
+        }
+      },
+      "required": [
+        "agent_id",
+        "name",
+        "source",
+        "command",
+        "enabled",
+        "probed"
+      ],
+      "type": "object"
+    },
     "FileChange": {
       "additionalProperties": false,
       "properties": {
@@ -679,6 +1367,1102 @@
       ],
       "type": "object"
     },
+    "GithubPoll": {
+      "additionalProperties": false,
+      "properties": {
+        "branch": {
+          "description": "Only check failures of pull requests into this branch.",
+          "type": "string"
+        },
+        "events": {
+          "items": {
+            "$ref": "#/$defs/GithubPollEvent"
+          },
+          "type": "array"
+        },
+        "mention_login": {
+          "description": "Login mentioned in comments; resolved from the signed-in GitHub user when omitted.",
+          "type": "string"
+        },
+        "poll_interval_ms": {
+          "description": "Host default when omitted.",
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "repo": {
+          "description": "Repository slug `owner/name`.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "repo",
+        "events"
+      ],
+      "type": "object"
+    },
+    "GithubPollEvent": {
+      "enum": [
+        "pr_opened",
+        "check_failed",
+        "mention"
+      ],
+      "type": "string"
+    },
+    "GraphBoundary": {
+      "description": "Execution boundary of a file; `Shared` is used by both sides.",
+      "enum": [
+        "ui",
+        "ipc",
+        "backend",
+        "shared",
+        "tooling",
+        "test"
+      ],
+      "type": "string"
+    },
+    "GraphControlFrame": {
+      "additionalProperties": false,
+      "properties": {
+        "kind": {
+          "$ref": "#/$defs/GraphControlKind"
+        },
+        "label": {
+          "description": "Condition or pattern text, at most 80 characters.",
+          "type": "string"
+        },
+        "line": {
+          "description": "Line counted from 1.",
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "kind",
+        "label",
+        "line"
+      ],
+      "type": "object"
+    },
+    "GraphControlKind": {
+      "description": "Control context that encloses a flow step.",
+      "enum": [
+        "if",
+        "else",
+        "match_arm",
+        "loop",
+        "closure",
+        "try",
+        "catch",
+        "spawn"
+      ],
+      "type": "string"
+    },
+    "GraphDirection": {
+      "enum": [
+        "in",
+        "out",
+        "both"
+      ],
+      "type": "string"
+    },
+    "GraphEdge": {
+      "additionalProperties": false,
+      "properties": {
+        "basis": {
+          "$ref": "#/$defs/GraphEdgeBasis"
+        },
+        "from": {
+          "$ref": "#/$defs/GraphNodeRef"
+        },
+        "kind": {
+          "$ref": "#/$defs/GraphEdgeKind"
+        },
+        "line": {
+          "description": "Line of the call in `from.file`, counted from 1.",
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "observed": {
+          "description": "Seen in a recorded runtime trace of this snapshot.",
+          "type": "boolean"
+        },
+        "snippet": {
+          "description": "Source text of the call site, at most 120 characters.",
+          "type": "string"
+        },
+        "status": {
+          "$ref": "#/$defs/GraphEdgeStatus"
+        },
+        "to": {
+          "$ref": "#/$defs/GraphNodeRef"
+        }
+      },
+      "required": [
+        "from",
+        "to",
+        "kind",
+        "status",
+        "basis",
+        "line",
+        "snippet",
+        "observed"
+      ],
+      "type": "object"
+    },
+    "GraphEdgeBasis": {
+      "description": "Evidence that produced an edge.",
+      "enum": [
+        "same_file",
+        "import",
+        "path",
+        "self_type",
+        "type_hint",
+        "rpc_name",
+        "semantic",
+        "name_only"
+      ],
+      "type": "string"
+    },
+    "GraphEdgeKind": {
+      "oneOf": [
+        {
+          "enum": [
+            "call",
+            "render",
+            "import",
+            "emit",
+            "subscribe"
+          ],
+          "type": "string"
+        },
+        {
+          "const": "rpc",
+          "description": "Joins a UI `call(...)` to the Rust handler that serves it.",
+          "type": "string"
+        }
+      ]
+    },
+    "GraphEdgeStatus": {
+      "description": "Unresolved and external calls are counted, never drawn as edges.",
+      "enum": [
+        "resolved",
+        "ambiguous"
+      ],
+      "type": "string"
+    },
+    "GraphFile": {
+      "additionalProperties": false,
+      "properties": {
+        "boundary": {
+          "$ref": "#/$defs/GraphBoundary"
+        },
+        "language": {
+          "$ref": "#/$defs/GraphLanguage"
+        },
+        "lines": {
+          "description": "Number of lines in the file.",
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "partial": {
+          "description": "The parser recovered from a syntax error; facts may be incomplete.",
+          "type": "boolean"
+        },
+        "path": {
+          "type": "string"
+        },
+        "symbols": {
+          "description": "Number of symbols found in the file.",
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "path",
+        "language",
+        "boundary",
+        "lines",
+        "symbols",
+        "partial"
+      ],
+      "type": "object"
+    },
+    "GraphFileLink": {
+      "additionalProperties": false,
+      "description": "All edges between two files, folded per kind; indexes point into `files`.",
+      "properties": {
+        "ambiguous": {
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "from": {
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "kind": {
+          "$ref": "#/$defs/GraphEdgeKind"
+        },
+        "resolved": {
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "to": {
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "from",
+        "to",
+        "kind",
+        "resolved",
+        "ambiguous"
+      ],
+      "type": "object"
+    },
+    "GraphFlowParams": {
+      "additionalProperties": false,
+      "properties": {
+        "depth": {
+          "description": "1 to 12; 5 when omitted.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "entry": {
+          "description": "Symbol id where the flow starts.",
+          "type": "string"
+        },
+        "goal": {
+          "description": "Keep only paths that reach this symbol or file.",
+          "type": "string"
+        },
+        "include_external": {
+          "description": "`false` when omitted.",
+          "type": "boolean"
+        },
+        "limit": {
+          "description": "1 to 400; 120 when omitted.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "workspace_id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "workspace_id",
+        "entry"
+      ],
+      "type": "object"
+    },
+    "GraphFlowResult": {
+      "additionalProperties": false,
+      "properties": {
+        "entry": {
+          "$ref": "#/$defs/GraphNodeRef"
+        },
+        "entry_params": {
+          "description": "Parameter list of the entry symbol.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "snapshot": {
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "steps": {
+          "items": {
+            "$ref": "#/$defs/GraphFlowStep"
+          },
+          "type": "array"
+        },
+        "truncated": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "snapshot",
+        "entry",
+        "entry_params",
+        "steps",
+        "truncated"
+      ],
+      "type": "object"
+    },
+    "GraphFlowStep": {
+      "additionalProperties": false,
+      "description": "One call in source order; steps form a tree through `parent`.",
+      "properties": {
+        "args": {
+          "description": "Argument texts at the call site (data in).",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "awaited": {
+          "type": "boolean"
+        },
+        "bound_to": {
+          "description": "Variable or field receiving the result (data out).",
+          "type": "string"
+        },
+        "call_file": {
+          "type": "string"
+        },
+        "call_line": {
+          "description": "Line of the call in `call_file`, counted from 1.",
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "control": {
+          "items": {
+            "$ref": "#/$defs/GraphControlFrame"
+          },
+          "type": "array"
+        },
+        "depth": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "index": {
+          "description": "Position in `steps`.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "kind": {
+          "$ref": "#/$defs/GraphEdgeKind"
+        },
+        "node": {
+          "$ref": "#/$defs/GraphNodeRef",
+          "description": "Called symbol; for an external call only `name` and `line` are meaningful."
+        },
+        "observed": {
+          "type": "boolean"
+        },
+        "parent": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "status": {
+          "$ref": "#/$defs/GraphEdgeStatus"
+        },
+        "stop": {
+          "$ref": "#/$defs/GraphFlowStop"
+        }
+      },
+      "required": [
+        "index",
+        "depth",
+        "node",
+        "call_file",
+        "call_line",
+        "kind",
+        "status",
+        "control",
+        "awaited",
+        "args",
+        "observed"
+      ],
+      "type": "object"
+    },
+    "GraphFlowStop": {
+      "description": "Why a flow stops at a step.",
+      "enum": [
+        "external",
+        "ambiguous",
+        "depth",
+        "cycle",
+        "limit"
+      ],
+      "type": "string"
+    },
+    "GraphImpactItem": {
+      "additionalProperties": false,
+      "properties": {
+        "certain": {
+          "description": "Every edge on `path` is resolved.",
+          "type": "boolean"
+        },
+        "is_test": {
+          "type": "boolean"
+        },
+        "level": {
+          "$ref": "#/$defs/GraphImpactLevel"
+        },
+        "node": {
+          "$ref": "#/$defs/GraphNodeRef"
+        },
+        "path": {
+          "description": "Chain from this node to the changed symbol that proves the impact.",
+          "items": {
+            "$ref": "#/$defs/GraphNodeRef"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "node",
+        "level",
+        "is_test",
+        "certain",
+        "path"
+      ],
+      "type": "object"
+    },
+    "GraphImpactLevel": {
+      "enum": [
+        "changed",
+        "direct",
+        "indirect"
+      ],
+      "type": "string"
+    },
+    "GraphImpactParams": {
+      "additionalProperties": false,
+      "properties": {
+        "depth": {
+          "description": "1 to 6; 3 when omitted.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "limit": {
+          "description": "1 to 500; 200 when omitted.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "targets": {
+          "description": "Files or symbol ids; uncommitted Git changes when absent or empty.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "workspace_id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "workspace_id"
+      ],
+      "type": "object"
+    },
+    "GraphImpactResult": {
+      "additionalProperties": false,
+      "properties": {
+        "changed": {
+          "items": {
+            "$ref": "#/$defs/GraphNodeRef"
+          },
+          "type": "array"
+        },
+        "items": {
+          "items": {
+            "$ref": "#/$defs/GraphImpactItem"
+          },
+          "type": "array"
+        },
+        "snapshot": {
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "total": {
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "truncated": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "snapshot",
+        "changed",
+        "items",
+        "total",
+        "truncated"
+      ],
+      "type": "object"
+    },
+    "GraphInspectParams": {
+      "additionalProperties": false,
+      "properties": {
+        "target": {
+          "description": "File path or symbol id.",
+          "type": "string"
+        },
+        "workspace_id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "workspace_id",
+        "target"
+      ],
+      "type": "object"
+    },
+    "GraphInspectResult": {
+      "additionalProperties": false,
+      "properties": {
+        "file": {
+          "$ref": "#/$defs/GraphFile"
+        },
+        "incoming": {
+          "items": {
+            "$ref": "#/$defs/GraphEdge"
+          },
+          "type": "array"
+        },
+        "incoming_total": {
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "outgoing": {
+          "items": {
+            "$ref": "#/$defs/GraphEdge"
+          },
+          "type": "array"
+        },
+        "outgoing_total": {
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "snapshot": {
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "symbols": {
+          "description": "One symbol for a symbol target, all symbols for a file target.",
+          "items": {
+            "$ref": "#/$defs/GraphSymbol"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "snapshot",
+        "file",
+        "symbols",
+        "incoming",
+        "outgoing",
+        "incoming_total",
+        "outgoing_total"
+      ],
+      "type": "object"
+    },
+    "GraphLanguage": {
+      "enum": [
+        "rust",
+        "typescript",
+        "tsx",
+        "javascript",
+        "python"
+      ],
+      "type": "string"
+    },
+    "GraphLanguageStats": {
+      "additionalProperties": false,
+      "properties": {
+        "ambiguous": {
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "calls": {
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "external": {
+          "description": "Calls whose name is not defined in the workspace, such as std or dependencies.",
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "files": {
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "language": {
+          "$ref": "#/$defs/GraphLanguage"
+        },
+        "resolved": {
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "symbols": {
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "language",
+        "files",
+        "symbols",
+        "calls",
+        "resolved",
+        "ambiguous",
+        "external"
+      ],
+      "type": "object"
+    },
+    "GraphMapParams": {
+      "additionalProperties": false,
+      "properties": {
+        "include_tests": {
+          "description": "`false` when omitted.",
+          "type": "boolean"
+        },
+        "path": {
+          "description": "Folder prefix; the whole workspace when absent.",
+          "type": "string"
+        },
+        "workspace_id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "workspace_id"
+      ],
+      "type": "object"
+    },
+    "GraphMapResult": {
+      "additionalProperties": false,
+      "properties": {
+        "files": {
+          "items": {
+            "$ref": "#/$defs/GraphFile"
+          },
+          "type": "array"
+        },
+        "files_total": {
+          "description": "Files matching the filter; more than `files` when truncated.",
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "links": {
+          "items": {
+            "$ref": "#/$defs/GraphFileLink"
+          },
+          "type": "array"
+        },
+        "snapshot": {
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "truncated": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "snapshot",
+        "files",
+        "links",
+        "truncated",
+        "files_total"
+      ],
+      "type": "object"
+    },
+    "GraphNeighborsParams": {
+      "additionalProperties": false,
+      "properties": {
+        "depth": {
+          "description": "1 to 4; 1 when omitted.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "direction": {
+          "$ref": "#/$defs/GraphDirection"
+        },
+        "kinds": {
+          "description": "All kinds when absent or empty.",
+          "items": {
+            "$ref": "#/$defs/GraphEdgeKind"
+          },
+          "type": "array"
+        },
+        "limit": {
+          "description": "1 to 500; 100 when omitted.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "offset": {
+          "description": "Edges to skip; only valid for the snapshot that returned it.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "target": {
+          "description": "File path or symbol id.",
+          "type": "string"
+        },
+        "workspace_id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "workspace_id",
+        "target",
+        "direction"
+      ],
+      "type": "object"
+    },
+    "GraphNeighborsResult": {
+      "additionalProperties": false,
+      "properties": {
+        "edges": {
+          "items": {
+            "$ref": "#/$defs/GraphEdge"
+          },
+          "type": "array"
+        },
+        "next_offset": {
+          "description": "Edges to skip for the next page; absent at the end.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "snapshot": {
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "total": {
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "snapshot",
+        "edges",
+        "total"
+      ],
+      "type": "object"
+    },
+    "GraphNodeRef": {
+      "additionalProperties": false,
+      "description": "Location shown for a node; `symbol_id` is absent for a whole file.",
+      "properties": {
+        "file": {
+          "type": "string"
+        },
+        "line": {
+          "description": "Line counted from 1.",
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "name": {
+          "description": "Symbol name, or file name for a file node.",
+          "type": "string"
+        },
+        "symbol_id": {
+          "description": "Symbol id `path#Owner.name`, with `~2`, `~3`… appended to repeated names.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "file",
+        "name",
+        "line"
+      ],
+      "type": "object"
+    },
+    "GraphSearchHit": {
+      "additionalProperties": false,
+      "properties": {
+        "boundary": {
+          "$ref": "#/$defs/GraphBoundary"
+        },
+        "kind": {
+          "$ref": "#/$defs/GraphSymbolKind"
+        },
+        "node": {
+          "$ref": "#/$defs/GraphNodeRef"
+        },
+        "reason": {
+          "description": "Why the hit ranked here, such as `exact name`, `path` or `words 2/3`.",
+          "type": "string"
+        },
+        "score": {
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "node",
+        "boundary",
+        "score",
+        "reason"
+      ],
+      "type": "object"
+    },
+    "GraphSearchParams": {
+      "additionalProperties": false,
+      "properties": {
+        "limit": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "query": {
+          "type": "string"
+        },
+        "workspace_id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "workspace_id",
+        "query"
+      ],
+      "type": "object"
+    },
+    "GraphSearchResult": {
+      "additionalProperties": false,
+      "properties": {
+        "hits": {
+          "items": {
+            "$ref": "#/$defs/GraphSearchHit"
+          },
+          "type": "array"
+        },
+        "snapshot": {
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "total": {
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "snapshot",
+        "hits",
+        "total"
+      ],
+      "type": "object"
+    },
+    "GraphSemanticState": {
+      "enum": [
+        "unavailable",
+        "idle",
+        "running",
+        "ready",
+        "stale",
+        "failed"
+      ],
+      "type": "string"
+    },
+    "GraphSkippedFile": {
+      "additionalProperties": false,
+      "properties": {
+        "path": {
+          "type": "string"
+        },
+        "reason": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "path",
+        "reason"
+      ],
+      "type": "object"
+    },
+    "GraphState": {
+      "enum": [
+        "idle",
+        "indexing",
+        "ready",
+        "failed"
+      ],
+      "type": "string"
+    },
+    "GraphStatusResult": {
+      "additionalProperties": false,
+      "properties": {
+        "edges": {
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "languages": {
+          "items": {
+            "$ref": "#/$defs/GraphLanguageStats"
+          },
+          "type": "array"
+        },
+        "last_index_ms": {
+          "description": "Duration of the last index in milliseconds.",
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "message": {
+          "type": "string"
+        },
+        "semantic": {
+          "$ref": "#/$defs/GraphSemanticState"
+        },
+        "semantic_files": {
+          "description": "Files whose method calls were resolved with type information.",
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "skipped": {
+          "description": "At most 50 entries; `skipped_total` is exact.",
+          "items": {
+            "$ref": "#/$defs/GraphSkippedFile"
+          },
+          "type": "array"
+        },
+        "skipped_total": {
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "snapshot": {
+          "description": "Increases by one for every published graph; 0 means none yet.",
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "state": {
+          "$ref": "#/$defs/GraphState"
+        },
+        "trace_enabled": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "state",
+        "snapshot",
+        "languages",
+        "edges",
+        "skipped",
+        "skipped_total",
+        "last_index_ms",
+        "semantic",
+        "semantic_files",
+        "trace_enabled"
+      ],
+      "type": "object"
+    },
+    "GraphSymbol": {
+      "additionalProperties": false,
+      "properties": {
+        "end_line": {
+          "description": "Last line, counted from 1.",
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "exported": {
+          "type": "boolean"
+        },
+        "id": {
+          "description": "Symbol id `path#Owner.name`.",
+          "type": "string"
+        },
+        "is_test": {
+          "type": "boolean"
+        },
+        "kind": {
+          "$ref": "#/$defs/GraphSymbolKind"
+        },
+        "name": {
+          "type": "string"
+        },
+        "owner": {
+          "type": "string"
+        },
+        "signature": {
+          "type": "string"
+        },
+        "start_line": {
+          "description": "First line, counted from 1.",
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "id",
+        "name",
+        "kind",
+        "start_line",
+        "end_line",
+        "signature",
+        "exported",
+        "is_test"
+      ],
+      "type": "object"
+    },
+    "GraphSymbolKind": {
+      "enum": [
+        "function",
+        "method",
+        "component",
+        "struct",
+        "enum",
+        "trait",
+        "class",
+        "interface",
+        "type_alias",
+        "constant",
+        "macro"
+      ],
+      "type": "string"
+    },
+    "GraphWorkspaceParams": {
+      "additionalProperties": false,
+      "properties": {
+        "workspace_id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "workspace_id"
+      ],
+      "type": "object"
+    },
     "HandshakeParams": {
       "additionalProperties": false,
       "properties": {
@@ -741,6 +2525,186 @@
         "services"
       ],
       "type": "object"
+    },
+    "Hook": {
+      "additionalProperties": false,
+      "properties": {
+        "approved": {
+          "description": "The owner approved the current contents.",
+          "type": "boolean"
+        },
+        "approved_hash": {
+          "description": "Contents hash the owner approved; differs from `hash` after an edit.",
+          "type": "string"
+        },
+        "command": {
+          "type": "string"
+        },
+        "enabled": {
+          "type": "boolean"
+        },
+        "event": {
+          "description": "Event that fires the hook, such as `PreToolUse`.",
+          "type": "string"
+        },
+        "hash": {
+          "description": "Hash of the current command and scripts.",
+          "type": "string"
+        },
+        "hook_id": {
+          "type": "string"
+        },
+        "matcher": {
+          "type": "string"
+        },
+        "on_failure": {
+          "$ref": "#/$defs/HookOnFailure"
+        },
+        "scripts": {
+          "description": "Workspace script files the command runs.",
+          "items": {
+            "$ref": "#/$defs/HookScript"
+          },
+          "type": "array"
+        },
+        "source": {
+          "$ref": "#/$defs/HookSource"
+        },
+        "warnings": {
+          "description": "Problems with this hook, in Vietnamese.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "hook_id",
+        "event",
+        "command",
+        "source",
+        "approved",
+        "hash",
+        "enabled",
+        "on_failure",
+        "scripts",
+        "warnings"
+      ],
+      "type": "object"
+    },
+    "HookApproveParams": {
+      "additionalProperties": false,
+      "properties": {
+        "approved_hash": {
+          "description": "Hash of the contents the owner saw.",
+          "type": "string"
+        },
+        "hook_id": {
+          "type": "string"
+        },
+        "workspace_id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "hook_id",
+        "approved_hash"
+      ],
+      "type": "object"
+    },
+    "HookEnabledSetParams": {
+      "additionalProperties": false,
+      "properties": {
+        "enabled": {
+          "type": "boolean"
+        },
+        "hook_id": {
+          "type": "string"
+        },
+        "workspace_id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "hook_id",
+        "enabled"
+      ],
+      "type": "object"
+    },
+    "HookListParams": {
+      "additionalProperties": false,
+      "properties": {
+        "workspace_id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "workspace_id"
+      ],
+      "type": "object"
+    },
+    "HookListResult": {
+      "additionalProperties": false,
+      "properties": {
+        "items": {
+          "items": {
+            "$ref": "#/$defs/Hook"
+          },
+          "type": "array"
+        },
+        "warnings": {
+          "description": "Problems with the hook files that belong to no single hook, in Vietnamese.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "watermark": {
+          "$ref": "#/$defs/Watermark",
+          "description": "Position in topic `extension`."
+        }
+      },
+      "required": [
+        "items",
+        "warnings",
+        "watermark"
+      ],
+      "type": "object"
+    },
+    "HookOnFailure": {
+      "enum": [
+        "ignore",
+        "block"
+      ],
+      "type": "string"
+    },
+    "HookScript": {
+      "additionalProperties": false,
+      "properties": {
+        "content": {
+          "description": "Full script text, shown in the approval dialog.",
+          "type": "string"
+        },
+        "path": {
+          "type": "string"
+        },
+        "sha256": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "path",
+        "sha256",
+        "content"
+      ],
+      "type": "object"
+    },
+    "HookSource": {
+      "enum": [
+        "workspace",
+        "profile"
+      ],
+      "type": "string"
     },
     "HostPermission": {
       "oneOf": [
@@ -831,6 +2795,216 @@
           "type": "object"
         }
       ]
+    },
+    "InsightDismissParams": {
+      "additionalProperties": false,
+      "properties": {
+        "insight_id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "insight_id"
+      ],
+      "type": "object"
+    },
+    "InsightInputCounts": {
+      "additionalProperties": false,
+      "description": "How many objects an insight report looked at.",
+      "properties": {
+        "approvals": {
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "checks": {
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "gates": {
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "messages": {
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "pull_requests": {
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "runs": {
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "runs_awaiting_approval": {
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "tasks": {
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "workers": {
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "runs",
+        "tasks",
+        "gates",
+        "workers",
+        "messages",
+        "approvals",
+        "runs_awaiting_approval",
+        "pull_requests",
+        "checks"
+      ],
+      "type": "object"
+    },
+    "InsightListParams": {
+      "additionalProperties": false,
+      "properties": {
+        "workspace_id": {
+          "type": "string"
+        }
+      },
+      "type": "object"
+    },
+    "InsightListResult": {
+      "additionalProperties": false,
+      "properties": {
+        "items": {
+          "items": {
+            "$ref": "#/$defs/InsightReport"
+          },
+          "type": "array"
+        },
+        "watermark": {
+          "$ref": "#/$defs/Watermark",
+          "description": "Position in topic `run`."
+        }
+      },
+      "required": [
+        "items",
+        "watermark"
+      ],
+      "type": "object"
+    },
+    "InsightRefKind": {
+      "enum": [
+        "run",
+        "task",
+        "gate",
+        "approval",
+        "pr",
+        "ci",
+        "other"
+      ],
+      "type": "string"
+    },
+    "InsightReport": {
+      "additionalProperties": false,
+      "properties": {
+        "created_ms": {
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "dismissed_ms": {
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "input_counts": {
+          "$ref": "#/$defs/InsightInputCounts"
+        },
+        "insight_id": {
+          "type": "string"
+        },
+        "model_ref": {
+          "$ref": "#/$defs/ModelRef"
+        },
+        "status": {
+          "$ref": "#/$defs/InsightStatus"
+        },
+        "suggestions": {
+          "items": {
+            "$ref": "#/$defs/InsightSuggestion"
+          },
+          "type": "array"
+        },
+        "summary": {
+          "description": "Short summary, in Vietnamese.",
+          "type": "string"
+        },
+        "trigger": {
+          "$ref": "#/$defs/InsightTrigger"
+        },
+        "workspace_id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "insight_id",
+        "created_ms",
+        "trigger",
+        "status",
+        "summary",
+        "suggestions",
+        "input_counts"
+      ],
+      "type": "object"
+    },
+    "InsightStatus": {
+      "enum": [
+        "ok",
+        "invalid_output",
+        "failed"
+      ],
+      "type": "string"
+    },
+    "InsightSuggestion": {
+      "additionalProperties": false,
+      "properties": {
+        "detail": {
+          "type": "string"
+        },
+        "ref_id": {
+          "description": "Id of the object `ref_kind` points to.",
+          "type": "string"
+        },
+        "ref_kind": {
+          "$ref": "#/$defs/InsightRefKind"
+        },
+        "title": {
+          "type": "string"
+        },
+        "url": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "title",
+        "detail"
+      ],
+      "type": "object"
+    },
+    "InsightTrigger": {
+      "enum": [
+        "schedule",
+        "manual"
+      ],
+      "type": "string"
     },
     "Item": {
       "additionalProperties": false,
@@ -1332,6 +3506,724 @@
         "end_line"
       ],
       "type": "object"
+    },
+    "LspInstallParams": {
+      "additionalProperties": false,
+      "properties": {
+        "language": {
+          "$ref": "#/$defs/LspLanguage"
+        }
+      },
+      "required": [
+        "language"
+      ],
+      "type": "object"
+    },
+    "LspLanguage": {
+      "enum": [
+        "rust",
+        "typescript",
+        "python"
+      ],
+      "type": "string"
+    },
+    "McpImportParams": {
+      "additionalProperties": false,
+      "properties": {
+        "config_json": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "config_json"
+      ],
+      "type": "object"
+    },
+    "McpImportResult": {
+      "additionalProperties": false,
+      "properties": {
+        "servers": {
+          "items": {
+            "$ref": "#/$defs/McpServer"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "servers"
+      ],
+      "type": "object"
+    },
+    "McpListResult": {
+      "additionalProperties": false,
+      "properties": {
+        "items": {
+          "items": {
+            "$ref": "#/$defs/McpServer"
+          },
+          "type": "array"
+        },
+        "watermark": {
+          "$ref": "#/$defs/Watermark",
+          "description": "Position in topic `extension`."
+        }
+      },
+      "required": [
+        "items",
+        "watermark"
+      ],
+      "type": "object"
+    },
+    "McpServer": {
+      "additionalProperties": false,
+      "properties": {
+        "ask_tools": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "enabled": {
+          "type": "boolean"
+        },
+        "error": {
+          "description": "Why the server is not ready, in Vietnamese.",
+          "type": "string"
+        },
+        "protocol_version": {
+          "type": "string"
+        },
+        "read_only_tools": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "revision": {
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "server_id": {
+          "type": "string"
+        },
+        "state": {
+          "$ref": "#/$defs/McpServerState"
+        },
+        "timeouts": {
+          "$ref": "#/$defs/McpTimeouts"
+        },
+        "tool_count": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "transport": {
+          "$ref": "#/$defs/McpTransport"
+        }
+      },
+      "required": [
+        "server_id",
+        "transport",
+        "enabled",
+        "state",
+        "tool_count",
+        "read_only_tools",
+        "ask_tools",
+        "revision"
+      ],
+      "type": "object"
+    },
+    "McpServerInput": {
+      "additionalProperties": false,
+      "properties": {
+        "enabled": {
+          "type": "boolean"
+        },
+        "server_id": {
+          "type": "string"
+        },
+        "timeouts": {
+          "$ref": "#/$defs/McpTimeouts"
+        },
+        "transport": {
+          "$ref": "#/$defs/McpTransportInput"
+        }
+      },
+      "required": [
+        "server_id",
+        "transport",
+        "enabled"
+      ],
+      "type": "object"
+    },
+    "McpServerParams": {
+      "additionalProperties": false,
+      "properties": {
+        "server_id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "server_id"
+      ],
+      "type": "object"
+    },
+    "McpServerState": {
+      "enum": [
+        "stopped",
+        "starting",
+        "ready",
+        "failed",
+        "needs_auth",
+        "disabled"
+      ],
+      "type": "string"
+    },
+    "McpTimeouts": {
+      "additionalProperties": false,
+      "properties": {
+        "catalog_ms": {
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "start_ms": {
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "tool_ms": {
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "type": "object"
+    },
+    "McpTransport": {
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "properties": {
+            "args": {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            "command": {
+              "type": "string"
+            },
+            "env": {
+              "items": {
+                "$ref": "#/$defs/McpVar"
+              },
+              "type": "array"
+            },
+            "type": {
+              "const": "stdio",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "command",
+            "args",
+            "env"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "headers": {
+              "items": {
+                "$ref": "#/$defs/McpVar"
+              },
+              "type": "array"
+            },
+            "type": {
+              "const": "http",
+              "type": "string"
+            },
+            "url": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "url",
+            "headers"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "McpTransportInput": {
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "properties": {
+            "args": {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            "command": {
+              "type": "string"
+            },
+            "env": {
+              "description": "Environment variable names; their values come from `secrets`.",
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            "type": {
+              "const": "stdio",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "command",
+            "args",
+            "env"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "headers": {
+              "description": "Header names; their values come from `secrets`.",
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            "type": {
+              "const": "http",
+              "type": "string"
+            },
+            "url": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "url",
+            "headers"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "McpUpsertParams": {
+      "additionalProperties": false,
+      "properties": {
+        "expected_revision": {
+          "description": "Required when the server already exists.",
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "secrets": {
+          "additionalProperties": {
+            "type": "string"
+          },
+          "description": "Values for the environment variables or headers, by name; write-only.",
+          "type": "object"
+        },
+        "server": {
+          "$ref": "#/$defs/McpServerInput"
+        }
+      },
+      "required": [
+        "server"
+      ],
+      "type": "object"
+    },
+    "McpVar": {
+      "additionalProperties": false,
+      "description": "One environment variable or header; the value itself is never returned.",
+      "properties": {
+        "has_value": {
+          "description": "A value is stored in the credential store for this variable.",
+          "type": "boolean"
+        },
+        "name": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "name",
+        "has_value"
+      ],
+      "type": "object"
+    },
+    "MemoryDeleteParams": {
+      "additionalProperties": false,
+      "properties": {
+        "expected_revision": {
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "memory_id": {
+          "type": "string"
+        },
+        "scope": {
+          "$ref": "#/$defs/MemoryScope"
+        },
+        "workspace_id": {
+          "description": "Required when `scope` is `workspace`.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "scope",
+        "memory_id"
+      ],
+      "type": "object"
+    },
+    "MemoryDiffItem": {
+      "additionalProperties": false,
+      "properties": {
+        "after": {
+          "description": "Text after a merge; absent for a retired entry.",
+          "type": "string"
+        },
+        "before": {
+          "type": "string"
+        },
+        "kind": {
+          "$ref": "#/$defs/MemoryDiffKind"
+        },
+        "memory_id": {
+          "type": "string"
+        },
+        "reason": {
+          "description": "Why the entry changed, in Vietnamese.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "memory_id",
+        "kind",
+        "before"
+      ],
+      "type": "object"
+    },
+    "MemoryDiffKind": {
+      "enum": [
+        "retired",
+        "merged"
+      ],
+      "type": "string"
+    },
+    "MemoryEntry": {
+      "additionalProperties": false,
+      "properties": {
+        "created_ms": {
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "evidence": {
+          "description": "What supports the entry, such as the message it came from.",
+          "type": "string"
+        },
+        "is_new": {
+          "description": "Not yet seen by the owner; cleared by `memory.list` with `mark_seen`.",
+          "type": "boolean"
+        },
+        "memory_id": {
+          "type": "string"
+        },
+        "revision": {
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "scope": {
+          "$ref": "#/$defs/MemoryScope"
+        },
+        "source": {
+          "$ref": "#/$defs/MemorySource"
+        },
+        "text": {
+          "type": "string"
+        },
+        "updated_ms": {
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "memory_id",
+        "scope",
+        "text",
+        "source",
+        "is_new",
+        "created_ms",
+        "updated_ms",
+        "revision"
+      ],
+      "type": "object"
+    },
+    "MemoryListParams": {
+      "additionalProperties": false,
+      "properties": {
+        "mark_seen": {
+          "description": "Marks the returned entries as seen.",
+          "type": "boolean"
+        },
+        "workspace_id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "workspace_id"
+      ],
+      "type": "object"
+    },
+    "MemoryListResult": {
+      "additionalProperties": false,
+      "properties": {
+        "items": {
+          "items": {
+            "$ref": "#/$defs/MemoryEntry"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "items"
+      ],
+      "type": "object"
+    },
+    "MemoryScope": {
+      "enum": [
+        "user",
+        "workspace"
+      ],
+      "type": "string"
+    },
+    "MemorySource": {
+      "enum": [
+        "tool",
+        "extraction",
+        "user"
+      ],
+      "type": "string"
+    },
+    "MemoryUndoParams": {
+      "additionalProperties": false,
+      "properties": {
+        "batch_id": {
+          "type": "string"
+        },
+        "scope": {
+          "$ref": "#/$defs/MemoryScope"
+        },
+        "workspace_id": {
+          "description": "Required when `scope` is `workspace`.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "scope",
+        "batch_id"
+      ],
+      "type": "object"
+    },
+    "MemoryUndoResult": {
+      "additionalProperties": false,
+      "properties": {
+        "conflicts": {
+          "description": "Entries changed since the batch; they were left as they are.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "undone": {
+          "description": "`false` when the batch was already undone or every entry conflicted.",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "undone",
+        "conflicts"
+      ],
+      "type": "object"
+    },
+    "MemoryUpdateParams": {
+      "additionalProperties": false,
+      "properties": {
+        "expected_revision": {
+          "description": "Required when `memory_id` is set.",
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "memory_id": {
+          "description": "Entry to edit; absent adds a new entry.",
+          "type": "string"
+        },
+        "scope": {
+          "$ref": "#/$defs/MemoryScope"
+        },
+        "text": {
+          "type": "string"
+        },
+        "workspace_id": {
+          "description": "Required when `scope` is `workspace`.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "scope",
+        "text"
+      ],
+      "type": "object"
+    },
+    "MemoryUpkeepListParams": {
+      "additionalProperties": false,
+      "properties": {
+        "cursor": {
+          "$ref": "#/$defs/Cursor"
+        },
+        "limit": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "scope": {
+          "$ref": "#/$defs/MemoryScope"
+        },
+        "workspace_id": {
+          "type": "string"
+        }
+      },
+      "type": "object"
+    },
+    "MemoryUpkeepListResult": {
+      "additionalProperties": false,
+      "properties": {
+        "items": {
+          "items": {
+            "$ref": "#/$defs/MemoryUpkeepReport"
+          },
+          "type": "array"
+        },
+        "next_cursor": {
+          "$ref": "#/$defs/Cursor"
+        }
+      },
+      "required": [
+        "items"
+      ],
+      "type": "object"
+    },
+    "MemoryUpkeepReport": {
+      "additionalProperties": false,
+      "properties": {
+        "batch_id": {
+          "description": "Batch the upkeep applied; pass to `memory.undo`.",
+          "type": "string"
+        },
+        "created_ms": {
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "diff": {
+          "items": {
+            "$ref": "#/$defs/MemoryDiffItem"
+          },
+          "type": "array"
+        },
+        "model_ref": {
+          "$ref": "#/$defs/ModelRef"
+        },
+        "scope": {
+          "$ref": "#/$defs/MemoryScope"
+        },
+        "skipped": {
+          "description": "Operations that were rejected, with why, in Vietnamese.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "status": {
+          "$ref": "#/$defs/MemoryUpkeepStatus"
+        },
+        "summary": {
+          "description": "Short summary, in Vietnamese.",
+          "type": "string"
+        },
+        "undone": {
+          "description": "The applied batch was undone.",
+          "type": "boolean"
+        },
+        "upkeep_id": {
+          "type": "string"
+        },
+        "workspace_id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "upkeep_id",
+        "created_ms",
+        "scope",
+        "status",
+        "summary",
+        "diff",
+        "skipped",
+        "undone"
+      ],
+      "type": "object"
+    },
+    "MemoryUpkeepRunParams": {
+      "additionalProperties": false,
+      "properties": {
+        "scope": {
+          "$ref": "#/$defs/MemoryScope"
+        },
+        "workspace_id": {
+          "description": "Required when `scope` is `workspace`.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "scope"
+      ],
+      "type": "object"
+    },
+    "MemoryUpkeepStatus": {
+      "enum": [
+        "applied",
+        "no_changes",
+        "skipped",
+        "invalid_output",
+        "failed"
+      ],
+      "type": "string"
+    },
+    "MergeState": {
+      "enum": [
+        "none",
+        "pending_review",
+        "merged",
+        "conflict",
+        "cleaned"
+      ],
+      "type": "string"
     },
     "MessageOrigin": {
       "oneOf": [
@@ -2091,6 +4983,10 @@
           "description": "Task the worker works on.",
           "type": "string"
         },
+        "title": {
+          "description": "Short name of the assignment, to show in lists.",
+          "type": "string"
+        },
         "usage": {
           "$ref": "#/$defs/TokenUsage"
         },
@@ -2101,6 +4997,7 @@
       "required": [
         "worker_id",
         "task_id",
+        "title",
         "runner",
         "model_ref",
         "place",
@@ -2427,6 +5324,431 @@
       ],
       "type": "object"
     },
+    "Run": {
+      "additionalProperties": false,
+      "properties": {
+        "approval_id": {
+          "description": "Approval from `approval.*` waiting for the owner; set while state is `needs_approval`.",
+          "type": "string"
+        },
+        "attempt": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "catch_up": {
+          "description": "`true` when the run caught up on an occurrence the host missed.",
+          "type": "boolean"
+        },
+        "cost_usd": {
+          "description": "Decimal string in US dollars, such as `\"0.42\"`.",
+          "type": "string"
+        },
+        "due_at_ms": {
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "error": {
+          "description": "Why the run failed, in Vietnamese.",
+          "type": "string"
+        },
+        "finished_ms": {
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "merge_state": {
+          "$ref": "#/$defs/MergeState"
+        },
+        "run_id": {
+          "type": "string"
+        },
+        "schedule_id": {
+          "type": "string"
+        },
+        "session_id": {
+          "type": "string"
+        },
+        "started_ms": {
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "state": {
+          "$ref": "#/$defs/RunState"
+        },
+        "stop_reason": {
+          "description": "Why the run stopped, such as `max_turns` or `budget_exhausted`.",
+          "type": "string"
+        },
+        "tokens_used": {
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "turns_used": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "workspace_id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "run_id",
+        "schedule_id",
+        "workspace_id",
+        "state",
+        "due_at_ms",
+        "catch_up",
+        "attempt",
+        "turns_used",
+        "tokens_used",
+        "cost_usd",
+        "merge_state"
+      ],
+      "type": "object"
+    },
+    "RunActivity": {
+      "additionalProperties": false,
+      "description": "Live state of an external agent while a run is going on.",
+      "properties": {
+        "changes": {
+          "items": {
+            "$ref": "#/$defs/RunFileDelta"
+          },
+          "type": "array"
+        },
+        "current_tool": {
+          "description": "Tool the agent is running now.",
+          "type": "string"
+        },
+        "phase": {
+          "$ref": "#/$defs/RunActivityPhase"
+        },
+        "usage": {
+          "$ref": "#/$defs/TokenUsage"
+        }
+      },
+      "required": [
+        "phase",
+        "changes"
+      ],
+      "type": "object"
+    },
+    "RunActivityPhase": {
+      "enum": [
+        "thinking",
+        "tool",
+        "blocked",
+        "done"
+      ],
+      "type": "string"
+    },
+    "RunEvent": {
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "properties": {
+            "data": {
+              "$ref": "#/$defs/Schedule"
+            },
+            "type": {
+              "const": "schedule.updated",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "data"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "data": {
+              "additionalProperties": false,
+              "properties": {
+                "schedule_id": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "schedule_id"
+              ],
+              "type": "object"
+            },
+            "type": {
+              "const": "schedule.removed",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "data"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "data": {
+              "$ref": "#/$defs/Run"
+            },
+            "type": {
+              "const": "run.updated",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "data"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "data": {
+              "$ref": "#/$defs/Trigger"
+            },
+            "type": {
+              "const": "trigger.updated",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "data"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "data": {
+              "additionalProperties": false,
+              "properties": {
+                "trigger_id": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "trigger_id"
+              ],
+              "type": "object"
+            },
+            "type": {
+              "const": "trigger.removed",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "data"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "An attention item was added or dismissed.",
+          "properties": {
+            "data": {
+              "$ref": "#/$defs/AttentionItem"
+            },
+            "type": {
+              "const": "attention.updated",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "data"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "An insight report was stored or dismissed.",
+          "properties": {
+            "data": {
+              "$ref": "#/$defs/InsightReport"
+            },
+            "type": {
+              "const": "insight.updated",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "data"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "RunFileDelta": {
+      "additionalProperties": false,
+      "properties": {
+        "added_lines": {
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "path": {
+          "type": "string"
+        },
+        "removed_lines": {
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "path",
+        "added_lines",
+        "removed_lines"
+      ],
+      "type": "object"
+    },
+    "RunGetParams": {
+      "additionalProperties": false,
+      "properties": {
+        "run_id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "run_id"
+      ],
+      "type": "object"
+    },
+    "RunGetResult": {
+      "additionalProperties": false,
+      "properties": {
+        "activity": {
+          "$ref": "#/$defs/RunActivity"
+        },
+        "change_id": {
+          "description": "Changeset with the files the run changed.",
+          "type": "string"
+        },
+        "checkpoint_id": {
+          "description": "Checkpoint taken before the run changed shared files.",
+          "type": "string"
+        },
+        "delegate_agents": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "isolation": {
+          "$ref": "#/$defs/RunIsolation"
+        },
+        "mcp_servers": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "mode": {
+          "$ref": "#/$defs/SessionMode"
+        },
+        "model_ref": {
+          "$ref": "#/$defs/ModelRef",
+          "description": "Automatic model when omitted."
+        },
+        "prompt": {
+          "description": "The prompt the schedule fired with.",
+          "type": "string"
+        },
+        "run": {
+          "$ref": "#/$defs/Run"
+        },
+        "summary_item_id": {
+          "description": "Session item with the run's summary.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "run",
+        "prompt",
+        "mode",
+        "isolation",
+        "delegate_agents",
+        "mcp_servers"
+      ],
+      "type": "object"
+    },
+    "RunIsolation": {
+      "enum": [
+        "shared",
+        "worktree"
+      ],
+      "type": "string"
+    },
+    "RunListParams": {
+      "additionalProperties": false,
+      "properties": {
+        "cursor": {
+          "$ref": "#/$defs/Cursor"
+        },
+        "limit": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "schedule_id": {
+          "type": "string"
+        },
+        "state": {
+          "$ref": "#/$defs/RunState"
+        },
+        "workspace_id": {
+          "type": "string"
+        }
+      },
+      "type": "object"
+    },
+    "RunListResult": {
+      "additionalProperties": false,
+      "properties": {
+        "items": {
+          "items": {
+            "$ref": "#/$defs/Run"
+          },
+          "type": "array"
+        },
+        "next_cursor": {
+          "$ref": "#/$defs/Cursor"
+        },
+        "watermark": {
+          "$ref": "#/$defs/Watermark",
+          "description": "Position in topic `run`."
+        }
+      },
+      "required": [
+        "items",
+        "watermark"
+      ],
+      "type": "object"
+    },
+    "RunState": {
+      "enum": [
+        "queued",
+        "running",
+        "needs_approval",
+        "done",
+        "failed",
+        "cancelled",
+        "interrupted"
+      ],
+      "type": "string"
+    },
     "SafetyVerdict": {
       "additionalProperties": false,
       "description": "What the safety model decided about a tool call.",
@@ -2455,6 +5777,408 @@
         "reason",
         "model",
         "latency_ms"
+      ],
+      "type": "object"
+    },
+    "Schedule": {
+      "additionalProperties": false,
+      "properties": {
+        "created_ms": {
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "delegate_agents": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "enabled": {
+          "type": "boolean"
+        },
+        "isolation": {
+          "$ref": "#/$defs/RunIsolation"
+        },
+        "last_outcome": {
+          "$ref": "#/$defs/RunState"
+        },
+        "last_run_at_ms": {
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "mcp_servers": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "mode": {
+          "$ref": "#/$defs/SessionMode"
+        },
+        "model_ref": {
+          "$ref": "#/$defs/ModelRef",
+          "description": "Automatic model when omitted."
+        },
+        "name": {
+          "type": "string"
+        },
+        "next_run_at_ms": {
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "paused": {
+          "description": "Paused by `schedule.pause`; a paused schedule does not fire.",
+          "type": "boolean"
+        },
+        "per_run_max_tokens": {
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "per_run_max_turns": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "per_run_timeout_ms": {
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "policy": {
+          "$ref": "#/$defs/SchedulePolicy"
+        },
+        "prompt": {
+          "type": "string"
+        },
+        "revision": {
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "run_count": {
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "schedule_id": {
+          "type": "string"
+        },
+        "session_reuse": {
+          "$ref": "#/$defs/SessionReuse"
+        },
+        "skipped_count": {
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "trigger": {
+          "$ref": "#/$defs/ScheduleTrigger"
+        },
+        "updated_ms": {
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "warnings": {
+          "description": "Warnings about the prompt, in Vietnamese.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "workspace_id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "schedule_id",
+        "name",
+        "enabled",
+        "paused",
+        "trigger",
+        "workspace_id",
+        "prompt",
+        "mode",
+        "isolation",
+        "delegate_agents",
+        "mcp_servers",
+        "policy",
+        "session_reuse",
+        "run_count",
+        "skipped_count",
+        "warnings",
+        "created_ms",
+        "updated_ms",
+        "revision"
+      ],
+      "type": "object"
+    },
+    "ScheduleBackgroundSetParams": {
+      "additionalProperties": false,
+      "properties": {
+        "enabled": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "enabled"
+      ],
+      "type": "object"
+    },
+    "ScheduleIdParams": {
+      "additionalProperties": false,
+      "properties": {
+        "schedule_id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "schedule_id"
+      ],
+      "type": "object"
+    },
+    "ScheduleInput": {
+      "additionalProperties": false,
+      "description": "What the user fills in when creating or editing a schedule.",
+      "properties": {
+        "delegate_agents": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "enabled": {
+          "type": "boolean"
+        },
+        "isolation": {
+          "$ref": "#/$defs/RunIsolation",
+          "description": "`worktree` when omitted."
+        },
+        "mcp_servers": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "mode": {
+          "$ref": "#/$defs/SessionMode",
+          "description": "`normal` when omitted."
+        },
+        "model_ref": {
+          "$ref": "#/$defs/ModelRef",
+          "description": "Automatic model when omitted."
+        },
+        "name": {
+          "type": "string"
+        },
+        "per_run_max_tokens": {
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "per_run_max_turns": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "per_run_timeout_ms": {
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "policy": {
+          "$ref": "#/$defs/SchedulePolicy",
+          "description": "No bounds when omitted."
+        },
+        "prompt": {
+          "type": "string"
+        },
+        "schedule_id": {
+          "description": "Absent creates a new schedule.",
+          "type": "string"
+        },
+        "session_reuse": {
+          "$ref": "#/$defs/SessionReuse",
+          "description": "`fresh` when omitted."
+        },
+        "trigger": {
+          "$ref": "#/$defs/ScheduleTrigger"
+        },
+        "workspace_id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "name",
+        "enabled",
+        "trigger",
+        "workspace_id",
+        "prompt",
+        "delegate_agents",
+        "mcp_servers"
+      ],
+      "type": "object"
+    },
+    "ScheduleListParams": {
+      "additionalProperties": false,
+      "properties": {
+        "cursor": {
+          "$ref": "#/$defs/Cursor"
+        },
+        "limit": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "workspace_id": {
+          "type": "string"
+        }
+      },
+      "type": "object"
+    },
+    "ScheduleListResult": {
+      "additionalProperties": false,
+      "properties": {
+        "items": {
+          "items": {
+            "$ref": "#/$defs/Schedule"
+          },
+          "type": "array"
+        },
+        "next_cursor": {
+          "$ref": "#/$defs/Cursor"
+        },
+        "watermark": {
+          "$ref": "#/$defs/Watermark",
+          "description": "Position in topic `run`."
+        }
+      },
+      "required": [
+        "items",
+        "watermark"
+      ],
+      "type": "object"
+    },
+    "SchedulePauseParams": {
+      "additionalProperties": false,
+      "properties": {
+        "paused": {
+          "type": "boolean"
+        },
+        "schedule_id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "schedule_id",
+        "paused"
+      ],
+      "type": "object"
+    },
+    "SchedulePolicy": {
+      "additionalProperties": false,
+      "description": "Bounds the host enforces when a schedule fires; unset fields are unbounded.",
+      "properties": {
+        "cooldown_ms": {
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "expires_at_ms": {
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "max_runs_per_day": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "type": "object"
+    },
+    "ScheduleTrigger": {
+      "description": "When a schedule fires: once, every interval or on a 5-field cron expression.",
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "properties": {
+            "at_ms": {
+              "maximum": 9007199254740991,
+              "minimum": 0,
+              "type": "integer"
+            },
+            "type": {
+              "const": "at",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "at_ms"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "every_ms": {
+              "maximum": 9007199254740991,
+              "minimum": 0,
+              "type": "integer"
+            },
+            "type": {
+              "const": "every",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "every_ms"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "expr": {
+              "type": "string"
+            },
+            "timezone": {
+              "type": "string"
+            },
+            "type": {
+              "const": "cron",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "expr"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "ScheduleUpsertParams": {
+      "additionalProperties": false,
+      "properties": {
+        "expected_revision": {
+          "description": "Required when `schedule.schedule_id` is set.",
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "schedule": {
+          "$ref": "#/$defs/ScheduleInput"
+        }
+      },
+      "required": [
+        "schedule"
       ],
       "type": "object"
     },
@@ -3034,6 +6758,14 @@
       ],
       "type": "object"
     },
+    "SessionReuse": {
+      "enum": [
+        "fresh",
+        "pinned",
+        "thread"
+      ],
+      "type": "string"
+    },
     "SessionsEvent": {
       "oneOf": [
         {
@@ -3101,6 +6833,293 @@
           "type": "object"
         }
       ]
+    },
+    "Skill": {
+      "additionalProperties": false,
+      "properties": {
+        "description": {
+          "type": "string"
+        },
+        "enabled": {
+          "type": "boolean"
+        },
+        "name": {
+          "type": "string"
+        },
+        "path": {
+          "description": "File or folder of the skill on disk.",
+          "type": "string"
+        },
+        "shadowed": {
+          "description": "Another source with the same name takes precedence.",
+          "type": "boolean"
+        },
+        "source": {
+          "$ref": "#/$defs/SkillSource"
+        }
+      },
+      "required": [
+        "name",
+        "description",
+        "source",
+        "path",
+        "enabled",
+        "shadowed"
+      ],
+      "type": "object"
+    },
+    "SkillBinding": {
+      "additionalProperties": false,
+      "properties": {
+        "employee_id": {
+          "type": "string"
+        },
+        "override_reason": {
+          "description": "Why the version is bound without a passing eval run; absent when the eval gate passed.",
+          "type": "string"
+        },
+        "skill": {
+          "type": "string"
+        },
+        "version": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "employee_id",
+        "skill",
+        "version"
+      ],
+      "type": "object"
+    },
+    "SkillBindingSetParams": {
+      "additionalProperties": false,
+      "properties": {
+        "employee_id": {
+          "type": "string"
+        },
+        "override_reason": {
+          "description": "Required when no eval run passed for the version.",
+          "type": "string"
+        },
+        "skill": {
+          "type": "string"
+        },
+        "version": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "employee_id",
+        "skill",
+        "version"
+      ],
+      "type": "object"
+    },
+    "SkillEnabledSetParams": {
+      "additionalProperties": false,
+      "properties": {
+        "enabled": {
+          "type": "boolean"
+        },
+        "name": {
+          "type": "string"
+        },
+        "source": {
+          "$ref": "#/$defs/SkillSource"
+        },
+        "workspace_id": {
+          "description": "Absent changes the profile-wide setting.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "name",
+        "source",
+        "enabled"
+      ],
+      "type": "object"
+    },
+    "SkillInstallConfirmParams": {
+      "additionalProperties": false,
+      "properties": {
+        "replace": {
+          "description": "Replace a skill that already has the same name.",
+          "type": "boolean"
+        },
+        "staging_id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "staging_id",
+        "replace"
+      ],
+      "type": "object"
+    },
+    "SkillInstallStartParams": {
+      "additionalProperties": false,
+      "properties": {
+        "source_url": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "source_url"
+      ],
+      "type": "object"
+    },
+    "SkillListParams": {
+      "additionalProperties": false,
+      "properties": {
+        "workspace_id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "workspace_id"
+      ],
+      "type": "object"
+    },
+    "SkillListResult": {
+      "additionalProperties": false,
+      "properties": {
+        "items": {
+          "items": {
+            "$ref": "#/$defs/Skill"
+          },
+          "type": "array"
+        },
+        "watermark": {
+          "$ref": "#/$defs/Watermark",
+          "description": "Position in topic `extension`."
+        }
+      },
+      "required": [
+        "items",
+        "watermark"
+      ],
+      "type": "object"
+    },
+    "SkillRemoveParams": {
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "name"
+      ],
+      "type": "object"
+    },
+    "SkillSource": {
+      "enum": [
+        "workspace_agents",
+        "workspace_claude",
+        "profile",
+        "bundled"
+      ],
+      "type": "string"
+    },
+    "SkillUpsertParams": {
+      "additionalProperties": false,
+      "properties": {
+        "body": {
+          "description": "Markdown body below the front matter.",
+          "type": "string"
+        },
+        "description": {
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "name",
+        "description",
+        "body"
+      ],
+      "type": "object"
+    },
+    "SkillVersion": {
+      "additionalProperties": false,
+      "description": "One saved snapshot of a skill's `SKILL.md`.",
+      "properties": {
+        "created_ms": {
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "name": {
+          "type": "string"
+        },
+        "note": {
+          "description": "What created the version, such as `upsert` or `install`.",
+          "type": "string"
+        },
+        "version": {
+          "description": "Lowercase hex SHA-256 of the stored content.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "name",
+        "version",
+        "created_ms"
+      ],
+      "type": "object"
+    },
+    "SkillVersionListParams": {
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "name"
+      ],
+      "type": "object"
+    },
+    "SkillVersionListResult": {
+      "additionalProperties": false,
+      "properties": {
+        "items": {
+          "description": "Newest first.",
+          "items": {
+            "$ref": "#/$defs/SkillVersion"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "items"
+      ],
+      "type": "object"
+    },
+    "SkillVersionRestoreParams": {
+      "additionalProperties": false,
+      "properties": {
+        "expected_version": {
+          "description": "Current head version the caller saw; the restore fails with `conflict` when it changed.",
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        },
+        "version": {
+          "description": "Version to restore, from `skill.version.list`.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "name",
+        "version",
+        "expected_version"
+      ],
+      "type": "object"
     },
     "Spec": {
       "additionalProperties": false,
@@ -3441,6 +7460,521 @@
       ],
       "type": "object"
     },
+    "TraceControlParams": {
+      "additionalProperties": false,
+      "properties": {
+        "enabled": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "enabled"
+      ],
+      "type": "object"
+    },
+    "TraceControlResult": {
+      "additionalProperties": false,
+      "properties": {
+        "enabled": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "enabled"
+      ],
+      "type": "object"
+    },
+    "TraceGetParams": {
+      "additionalProperties": false,
+      "properties": {
+        "trace_id": {
+          "type": "string"
+        },
+        "workspace_id": {
+          "description": "Workspace whose graph resolves span names to symbols.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "trace_id"
+      ],
+      "type": "object"
+    },
+    "TraceGetResult": {
+      "additionalProperties": false,
+      "properties": {
+        "build": {
+          "description": "Version of the host binary that recorded the trace.",
+          "type": "string"
+        },
+        "spans": {
+          "items": {
+            "$ref": "#/$defs/TraceSpan"
+          },
+          "type": "array"
+        },
+        "summary": {
+          "$ref": "#/$defs/TraceSummary"
+        }
+      },
+      "required": [
+        "summary",
+        "build",
+        "spans"
+      ],
+      "type": "object"
+    },
+    "TraceListResult": {
+      "additionalProperties": false,
+      "properties": {
+        "items": {
+          "items": {
+            "$ref": "#/$defs/TraceSummary"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "items"
+      ],
+      "type": "object"
+    },
+    "TraceSpan": {
+      "additionalProperties": false,
+      "properties": {
+        "category": {
+          "description": "Category, such as `rpc`, `turn`, `model`, `tool` or `index`.",
+          "type": "string"
+        },
+        "duration_us": {
+          "description": "Duration in microseconds; absent while the span is open.",
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "error": {
+          "type": "boolean"
+        },
+        "name": {
+          "type": "string"
+        },
+        "node": {
+          "$ref": "#/$defs/GraphNodeRef",
+          "description": "Graph node this span ran in, when it is known exactly."
+        },
+        "parent_id": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "span_id": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "start_us": {
+          "description": "Microseconds since the trace started.",
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "span_id",
+        "name",
+        "category",
+        "start_us",
+        "error"
+      ],
+      "type": "object"
+    },
+    "TraceSummary": {
+      "additionalProperties": false,
+      "properties": {
+        "dropped_spans": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "duration_us": {
+          "description": "Duration in microseconds.",
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "error": {
+          "type": "boolean"
+        },
+        "name": {
+          "description": "Root span name, normally the RPC method or `turn`.",
+          "type": "string"
+        },
+        "spans": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "started_ms": {
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "trace_id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "trace_id",
+        "name",
+        "started_ms",
+        "duration_us",
+        "spans",
+        "dropped_spans",
+        "error"
+      ],
+      "type": "object"
+    },
+    "Trigger": {
+      "additionalProperties": false,
+      "properties": {
+        "allowed_actors": {
+          "description": "GitHub logins allowed to trigger; at least one.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "created_ms": {
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "enabled": {
+          "type": "boolean"
+        },
+        "github_poll": {
+          "$ref": "#/$defs/GithubPoll",
+          "description": "Set for a `github_poll` trigger."
+        },
+        "has_secret": {
+          "description": "A webhook secret is stored; the secret itself is never returned.",
+          "type": "boolean"
+        },
+        "kind": {
+          "$ref": "#/$defs/TriggerKind"
+        },
+        "name": {
+          "type": "string"
+        },
+        "poll": {
+          "$ref": "#/$defs/TriggerPollState",
+          "description": "Latest poll state; absent for a webhook trigger."
+        },
+        "revision": {
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "template": {
+          "$ref": "#/$defs/TriggerTemplate"
+        },
+        "trigger_id": {
+          "type": "string"
+        },
+        "updated_ms": {
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "webhook": {
+          "$ref": "#/$defs/Webhook",
+          "description": "Set for a `webhook` trigger."
+        },
+        "workspace_id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "trigger_id",
+        "name",
+        "enabled",
+        "kind",
+        "workspace_id",
+        "template",
+        "allowed_actors",
+        "has_secret",
+        "created_ms",
+        "updated_ms",
+        "revision"
+      ],
+      "type": "object"
+    },
+    "TriggerInput": {
+      "additionalProperties": false,
+      "description": "What the user fills in when creating or editing a trigger.",
+      "properties": {
+        "allowed_actors": {
+          "description": "GitHub logins allowed to trigger; at least one.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "enabled": {
+          "type": "boolean"
+        },
+        "github_poll": {
+          "$ref": "#/$defs/GithubPoll",
+          "description": "Set for a `github_poll` trigger."
+        },
+        "kind": {
+          "$ref": "#/$defs/TriggerKind"
+        },
+        "name": {
+          "type": "string"
+        },
+        "template": {
+          "$ref": "#/$defs/TriggerTemplate"
+        },
+        "trigger_id": {
+          "description": "Absent creates a new trigger.",
+          "type": "string"
+        },
+        "webhook": {
+          "$ref": "#/$defs/Webhook",
+          "description": "Set for a `webhook` trigger."
+        },
+        "workspace_id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "name",
+        "enabled",
+        "kind",
+        "workspace_id",
+        "template",
+        "allowed_actors"
+      ],
+      "type": "object"
+    },
+    "TriggerKind": {
+      "enum": [
+        "github_poll",
+        "webhook"
+      ],
+      "type": "string"
+    },
+    "TriggerListParams": {
+      "additionalProperties": false,
+      "properties": {
+        "workspace_id": {
+          "type": "string"
+        }
+      },
+      "type": "object"
+    },
+    "TriggerListResult": {
+      "additionalProperties": false,
+      "properties": {
+        "items": {
+          "items": {
+            "$ref": "#/$defs/Trigger"
+          },
+          "type": "array"
+        },
+        "watermark": {
+          "$ref": "#/$defs/Watermark",
+          "description": "Position in topic `run`."
+        }
+      },
+      "required": [
+        "items",
+        "watermark"
+      ],
+      "type": "object"
+    },
+    "TriggerPollParams": {
+      "additionalProperties": false,
+      "properties": {
+        "trigger_id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "trigger_id"
+      ],
+      "type": "object"
+    },
+    "TriggerPollResult": {
+      "additionalProperties": false,
+      "properties": {
+        "error": {
+          "description": "Why the poll failed, in Vietnamese.",
+          "type": "string"
+        },
+        "events": {
+          "description": "GitHub events the poll saw.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "runs_created": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "status": {
+          "$ref": "#/$defs/TriggerPollStatus"
+        }
+      },
+      "required": [
+        "status",
+        "events",
+        "runs_created"
+      ],
+      "type": "object"
+    },
+    "TriggerPollState": {
+      "additionalProperties": false,
+      "properties": {
+        "auth_required": {
+          "description": "The trigger needs a GitHub login before it can poll.",
+          "type": "boolean"
+        },
+        "backoff_until_ms": {
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "consecutive_failures": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "cursor": {
+          "type": "string"
+        },
+        "etag": {
+          "type": "string"
+        },
+        "last_error": {
+          "description": "Why the last poll failed, in Vietnamese.",
+          "type": "string"
+        },
+        "last_poll_at_ms": {
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "next_poll_at_ms": {
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "runs_created": {
+          "description": "Runs this trigger has created so far.",
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "runs_created",
+        "consecutive_failures",
+        "auth_required"
+      ],
+      "type": "object"
+    },
+    "TriggerPollStatus": {
+      "enum": [
+        "polled",
+        "not_modified",
+        "disabled",
+        "error"
+      ],
+      "type": "string"
+    },
+    "TriggerRemoveParams": {
+      "additionalProperties": false,
+      "properties": {
+        "trigger_id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "trigger_id"
+      ],
+      "type": "object"
+    },
+    "TriggerTemplate": {
+      "additionalProperties": false,
+      "properties": {
+        "cooldown_ms": {
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "isolation": {
+          "$ref": "#/$defs/RunIsolation"
+        },
+        "max_runs_per_hour": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "model_ref": {
+          "$ref": "#/$defs/ModelRef",
+          "description": "Automatic model when omitted."
+        },
+        "objective_template": {
+          "type": "string"
+        },
+        "runner": {
+          "description": "Runner of the worker the trigger starts, such as `internal` or `codex`.",
+          "type": "string"
+        },
+        "task_spec_template": {
+          "description": "Must contain `{untrusted_content}`; the event text is placed there.",
+          "type": "string"
+        },
+        "task_title_template": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "objective_template",
+        "task_title_template",
+        "task_spec_template",
+        "runner",
+        "isolation",
+        "max_runs_per_hour",
+        "cooldown_ms"
+      ],
+      "type": "object"
+    },
+    "TriggerUpsertParams": {
+      "additionalProperties": false,
+      "properties": {
+        "expected_revision": {
+          "description": "Required when `trigger.trigger_id` is set.",
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "trigger": {
+          "$ref": "#/$defs/TriggerInput"
+        },
+        "webhook_secret": {
+          "description": "Write-only webhook secret, 16 to 256 printable ASCII characters; stored in the credential store.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "trigger"
+      ],
+      "type": "object"
+    },
     "Turn": {
       "additionalProperties": false,
       "properties": {
@@ -3606,6 +8140,26 @@
       "required": [
         "epoch",
         "seq"
+      ],
+      "type": "object"
+    },
+    "Webhook": {
+      "additionalProperties": false,
+      "properties": {
+        "event_filter": {
+          "description": "GitHub event keys such as `pull_request.opened`; every supported event when empty.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "mention_login": {
+          "description": "Login mentioned in comments; any `@login` mention counts when omitted.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "event_filter"
       ],
       "type": "object"
     },
@@ -4143,6 +8697,786 @@
       ],
       "result": "OrchestrationMessageListResult",
       "timeout_ms": 30000
+    },
+    {
+      "doc": " Lists schedules, optionally of one workspace, newest first.",
+      "group": "C",
+      "kind": "query",
+      "name": "schedule.list",
+      "params": "ScheduleListParams",
+      "replaces": [
+        "schedule/list"
+      ],
+      "result": "ScheduleListResult",
+      "timeout_ms": 30000
+    },
+    {
+      "doc": " Creates a schedule, or replaces the one with the same id; `expected_revision` must match.",
+      "group": "C",
+      "kind": "command",
+      "name": "schedule.upsert",
+      "params": "ScheduleUpsertParams",
+      "replaces": [
+        "schedule/upsert"
+      ],
+      "result": "Schedule",
+      "timeout_ms": 60000
+    },
+    {
+      "doc": " Deletes a schedule and its upcoming runs.",
+      "group": "C",
+      "kind": "command",
+      "name": "schedule.remove",
+      "params": "ScheduleIdParams",
+      "replaces": [
+        "schedule/remove"
+      ],
+      "result": "Empty",
+      "timeout_ms": 60000
+    },
+    {
+      "doc": " Starts a background run of the schedule now; the result is the new run.",
+      "group": "C",
+      "kind": "command",
+      "name": "schedule.run_now",
+      "params": "ScheduleIdParams",
+      "replaces": [
+        "schedule/run_now"
+      ],
+      "result": "Run",
+      "timeout_ms": 60000
+    },
+    {
+      "doc": " Pauses or unpauses the schedule without changing its settings.",
+      "group": "C",
+      "kind": "command",
+      "name": "schedule.pause",
+      "params": "SchedulePauseParams",
+      "replaces": [
+        "schedule/pause"
+      ],
+      "result": "Schedule",
+      "timeout_ms": 60000
+    },
+    {
+      "doc": " Switches background runs on or off for the host.",
+      "group": "C",
+      "kind": "command",
+      "name": "schedule.background.set",
+      "params": "ScheduleBackgroundSetParams",
+      "replaces": [
+        "background/set_enabled"
+      ],
+      "result": "Empty",
+      "timeout_ms": 60000
+    },
+    {
+      "doc": " Lists background runs, newest first, optionally filtered.",
+      "group": "C",
+      "kind": "query",
+      "name": "run.list",
+      "params": "RunListParams",
+      "replaces": [
+        "run/list"
+      ],
+      "result": "RunListResult",
+      "timeout_ms": 30000
+    },
+    {
+      "doc": " Reads one background run with its settings and live activity.",
+      "group": "C",
+      "kind": "query",
+      "name": "run.get",
+      "params": "RunGetParams",
+      "replaces": [
+        "run/get"
+      ],
+      "result": "RunGetResult",
+      "timeout_ms": 30000
+    },
+    {
+      "doc": " Cancels a background run that has not finished.",
+      "group": "C",
+      "kind": "command",
+      "name": "run.cancel",
+      "params": "RunGetParams",
+      "replaces": [
+        "run/cancel"
+      ],
+      "result": "Run",
+      "timeout_ms": 60000
+    },
+    {
+      "doc": " Starts a fresh attempt of a failed or interrupted run.",
+      "group": "C",
+      "kind": "command",
+      "name": "run.retry",
+      "params": "RunGetParams",
+      "replaces": [
+        "run/retry"
+      ],
+      "result": "Run",
+      "timeout_ms": 60000
+    },
+    {
+      "doc": " Lists triggers, optionally of one workspace.",
+      "group": "C",
+      "kind": "query",
+      "name": "trigger.list",
+      "params": "TriggerListParams",
+      "replaces": [
+        "orch/trigger.list"
+      ],
+      "result": "TriggerListResult",
+      "timeout_ms": 30000
+    },
+    {
+      "doc": " Creates or replaces a trigger; `expected_revision` must match when `trigger_id` is set.",
+      "group": "C",
+      "kind": "command",
+      "name": "trigger.upsert",
+      "params": "TriggerUpsertParams",
+      "replaces": [
+        "orch/trigger.upsert"
+      ],
+      "result": "Trigger",
+      "timeout_ms": 60000
+    },
+    {
+      "doc": " Deletes a trigger.",
+      "group": "C",
+      "kind": "command",
+      "name": "trigger.remove",
+      "params": "TriggerRemoveParams",
+      "replaces": [
+        "orch/trigger.remove"
+      ],
+      "result": "Empty",
+      "timeout_ms": 60000
+    },
+    {
+      "doc": " Polls the trigger once for new events.",
+      "group": "C",
+      "kind": "command",
+      "name": "trigger.poll",
+      "params": "TriggerPollParams",
+      "replaces": [
+        "orch/trigger.poll"
+      ],
+      "result": "TriggerPollResult",
+      "timeout_ms": 60000
+    },
+    {
+      "doc": " Lists the attention inbox, newest first.",
+      "group": "C",
+      "kind": "query",
+      "name": "attention.list",
+      "params": "Empty",
+      "replaces": [
+        "orch/attention.list"
+      ],
+      "result": "AttentionListResult",
+      "timeout_ms": 30000
+    },
+    {
+      "doc": " Marks an attention item as seen; dismissing twice keeps the first time.",
+      "group": "C",
+      "kind": "command",
+      "name": "attention.dismiss",
+      "params": "AttentionDismissParams",
+      "replaces": [
+        "orch/attention.dismiss"
+      ],
+      "result": "AttentionItem",
+      "timeout_ms": 60000
+    },
+    {
+      "doc": " Lists the latest insight reports, newest first, optionally of one workspace.",
+      "group": "C",
+      "kind": "query",
+      "name": "insight.list",
+      "params": "InsightListParams",
+      "replaces": [
+        "look_around/list"
+      ],
+      "result": "InsightListResult",
+      "timeout_ms": 30000
+    },
+    {
+      "doc": " Starts an insight report now; `Job.result` is the new `InsightReport`.",
+      "group": "C",
+      "kind": "job",
+      "name": "insight.run_now",
+      "params": "Empty",
+      "replaces": [
+        "look_around/run_now"
+      ],
+      "result": "JobAccepted",
+      "timeout_ms": 30000
+    },
+    {
+      "doc": " Dismisses one insight report.",
+      "group": "C",
+      "kind": "command",
+      "name": "insight.dismiss",
+      "params": "InsightDismissParams",
+      "replaces": [
+        "look_around/dismiss"
+      ],
+      "result": "InsightReport",
+      "timeout_ms": 60000
+    },
+    {
+      "doc": " Lists the skills visible in a workspace, in precedence order.",
+      "group": "C",
+      "kind": "query",
+      "name": "skill.list",
+      "params": "SkillListParams",
+      "replaces": [
+        "skills/list"
+      ],
+      "result": "SkillListResult",
+      "timeout_ms": 30000
+    },
+    {
+      "doc": " Downloads a skill into staging for review; `Job.result` is the `SkillInstallPreview`.",
+      "group": "C",
+      "kind": "job",
+      "name": "skill.install.start",
+      "params": "SkillInstallStartParams",
+      "replaces": [
+        "skills/install"
+      ],
+      "result": "JobAccepted",
+      "timeout_ms": 30000
+    },
+    {
+      "doc": " Installs the staged skill after review.",
+      "group": "C",
+      "kind": "command",
+      "name": "skill.install.confirm",
+      "params": "SkillInstallConfirmParams",
+      "replaces": [
+        "skills/confirm_install"
+      ],
+      "result": "Skill",
+      "timeout_ms": 60000
+    },
+    {
+      "doc": " Creates or replaces an authored skill and returns its new version.",
+      "group": "C",
+      "kind": "command",
+      "name": "skill.upsert",
+      "params": "SkillUpsertParams",
+      "replaces": [
+        "skills/upsert"
+      ],
+      "result": "SkillVersion",
+      "timeout_ms": 60000
+    },
+    {
+      "doc": " Deletes an authored or installed skill.",
+      "group": "C",
+      "kind": "command",
+      "name": "skill.remove",
+      "params": "SkillRemoveParams",
+      "replaces": [
+        "skills/remove"
+      ],
+      "result": "Empty",
+      "timeout_ms": 60000
+    },
+    {
+      "doc": " Turns a skill on or off for one workspace, or for the whole profile.",
+      "group": "C",
+      "kind": "command",
+      "name": "skill.enabled.set",
+      "params": "SkillEnabledSetParams",
+      "replaces": [
+        "skills/set_enabled"
+      ],
+      "result": "Skill",
+      "timeout_ms": 60000
+    },
+    {
+      "doc": " Lists the saved versions of a skill, newest first.",
+      "group": "C",
+      "kind": "query",
+      "name": "skill.version.list",
+      "params": "SkillVersionListParams",
+      "replaces": [
+        "skills/versions"
+      ],
+      "result": "SkillVersionListResult",
+      "timeout_ms": 30000
+    },
+    {
+      "doc": " Restores an older version when the current head still matches `expected_version`.",
+      "group": "C",
+      "kind": "command",
+      "name": "skill.version.restore",
+      "params": "SkillVersionRestoreParams",
+      "replaces": [
+        "skills/restore"
+      ],
+      "result": "SkillVersion",
+      "timeout_ms": 60000
+    },
+    {
+      "doc": " Binds a skill version to a company employee.",
+      "group": "C",
+      "kind": "command",
+      "name": "skill.binding.set",
+      "params": "SkillBindingSetParams",
+      "replaces": [
+        "skills/set_binding"
+      ],
+      "result": "SkillBinding",
+      "timeout_ms": 60000
+    },
+    {
+      "doc": " Lists the configured MCP servers with their state.",
+      "group": "C",
+      "kind": "query",
+      "name": "mcp.list",
+      "params": "Empty",
+      "replaces": [
+        "mcp/list"
+      ],
+      "result": "McpListResult",
+      "timeout_ms": 30000
+    },
+    {
+      "doc": " Adds or replaces an MCP server; `secrets` holds values, never returned.",
+      "group": "C",
+      "kind": "command",
+      "name": "mcp.upsert",
+      "params": "McpUpsertParams",
+      "replaces": [
+        "mcp/upsert"
+      ],
+      "result": "McpServer",
+      "timeout_ms": 60000
+    },
+    {
+      "doc": " Removes an MCP server and its stored credentials.",
+      "group": "C",
+      "kind": "command",
+      "name": "mcp.remove",
+      "params": "McpServerParams",
+      "replaces": [
+        "mcp/remove"
+      ],
+      "result": "Empty",
+      "timeout_ms": 60000
+    },
+    {
+      "doc": " Imports MCP servers from a JSON configuration.",
+      "group": "C",
+      "kind": "command",
+      "name": "mcp.import",
+      "params": "McpImportParams",
+      "replaces": [
+        "mcp/import"
+      ],
+      "result": "McpImportResult",
+      "timeout_ms": 60000
+    },
+    {
+      "doc": " Starts the login flow of a server that needs authentication.",
+      "group": "C",
+      "kind": "command",
+      "name": "mcp.login",
+      "params": "McpServerParams",
+      "replaces": [
+        "mcp/login"
+      ],
+      "result": "McpServer",
+      "timeout_ms": 60000
+    },
+    {
+      "doc": " Removes the stored login of a server.",
+      "group": "C",
+      "kind": "command",
+      "name": "mcp.logout",
+      "params": "McpServerParams",
+      "replaces": [
+        "mcp/logout"
+      ],
+      "result": "McpServer",
+      "timeout_ms": 60000
+    },
+    {
+      "doc": " Restarts an MCP server process.",
+      "group": "C",
+      "kind": "command",
+      "name": "mcp.restart",
+      "params": "McpServerParams",
+      "replaces": [
+        "mcp/restart"
+      ],
+      "result": "McpServer",
+      "timeout_ms": 60000
+    },
+    {
+      "doc": " Lists the hooks of a workspace and the profile.",
+      "group": "C",
+      "kind": "query",
+      "name": "hook.list",
+      "params": "HookListParams",
+      "replaces": [
+        "hooks/list"
+      ],
+      "result": "HookListResult",
+      "timeout_ms": 30000
+    },
+    {
+      "doc": " Approves the current contents of one hook.",
+      "group": "C",
+      "kind": "command",
+      "name": "hook.approve",
+      "params": "HookApproveParams",
+      "replaces": [
+        "hooks/approve"
+      ],
+      "result": "Hook",
+      "timeout_ms": 60000
+    },
+    {
+      "doc": " Turns a hook on or off.",
+      "group": "C",
+      "kind": "command",
+      "name": "hook.enabled.set",
+      "params": "HookEnabledSetParams",
+      "replaces": [
+        "hooks/set_enabled"
+      ],
+      "result": "Hook",
+      "timeout_ms": 60000
+    },
+    {
+      "doc": " Lists the external command-line agents found on the host.",
+      "group": "C",
+      "kind": "query",
+      "name": "agent.list",
+      "params": "Empty",
+      "replaces": [
+        "agents/list"
+      ],
+      "result": "AgentListResult",
+      "timeout_ms": 30000
+    },
+    {
+      "doc": " Lists the agents of the ACP registry.",
+      "group": "C",
+      "kind": "query",
+      "name": "agent.registry.list",
+      "params": "AgentRegistryListParams",
+      "replaces": [
+        "acp/registry"
+      ],
+      "result": "AgentRegistryListResult",
+      "timeout_ms": 30000
+    },
+    {
+      "doc": " Lists the external ACP agents that can run as workers.",
+      "group": "C",
+      "kind": "query",
+      "name": "agent.external.list",
+      "params": "Empty",
+      "replaces": [
+        "acp/agents/list"
+      ],
+      "result": "AgentExternalListResult",
+      "timeout_ms": 30000
+    },
+    {
+      "doc": " Probes one external agent to see whether it answers.",
+      "group": "C",
+      "kind": "command",
+      "name": "agent.external.probe",
+      "params": "AgentExternalProbeParams",
+      "replaces": [
+        "acp/agents/probe"
+      ],
+      "result": "AgentExternalProbeResult",
+      "timeout_ms": 60000
+    },
+    {
+      "doc": " Lists the memory entries of the profile and one workspace.",
+      "group": "C",
+      "kind": "query",
+      "name": "memory.list",
+      "params": "MemoryListParams",
+      "replaces": [
+        "memory/list"
+      ],
+      "result": "MemoryListResult",
+      "timeout_ms": 30000
+    },
+    {
+      "doc": " Adds an entry, or changes the text of one; `memory_id` absent adds.",
+      "group": "C",
+      "kind": "command",
+      "name": "memory.update",
+      "params": "MemoryUpdateParams",
+      "replaces": [
+        "memory/update"
+      ],
+      "result": "MemoryEntry",
+      "timeout_ms": 60000
+    },
+    {
+      "doc": " Deletes one entry.",
+      "group": "C",
+      "kind": "command",
+      "name": "memory.delete",
+      "params": "MemoryDeleteParams",
+      "replaces": [
+        "memory/delete"
+      ],
+      "result": "Empty",
+      "timeout_ms": 60000
+    },
+    {
+      "doc": " Reverts the entries one upkeep batch changed; entries edited since are reported as conflicts.",
+      "group": "C",
+      "kind": "command",
+      "name": "memory.undo",
+      "params": "MemoryUndoParams",
+      "replaces": [
+        "memory/undo"
+      ],
+      "result": "MemoryUndoResult",
+      "timeout_ms": 60000
+    },
+    {
+      "doc": " Runs memory upkeep now; `Job.result` is the new `MemoryUpkeepReport`.",
+      "group": "C",
+      "kind": "job",
+      "name": "memory.upkeep.run",
+      "params": "MemoryUpkeepRunParams",
+      "replaces": [
+        "memory/upkeep/run"
+      ],
+      "result": "JobAccepted",
+      "timeout_ms": 30000
+    },
+    {
+      "doc": " Lists upkeep reports, newest first, optionally of one scope or workspace.",
+      "group": "C",
+      "kind": "query",
+      "name": "memory.upkeep.list",
+      "params": "MemoryUpkeepListParams",
+      "replaces": [
+        "memory/upkeep/list"
+      ],
+      "result": "MemoryUpkeepListResult",
+      "timeout_ms": 30000
+    },
+    {
+      "doc": " Reads whether Edge and its profile exist, and the runs in progress.",
+      "group": "C",
+      "kind": "query",
+      "name": "browser.status",
+      "params": "Empty",
+      "replaces": [
+        "browser/status"
+      ],
+      "result": "BrowserStatusResult",
+      "timeout_ms": 30000
+    },
+    {
+      "doc": " Opens the browser profile with its own window.",
+      "group": "C",
+      "kind": "command",
+      "name": "browser.profile.open",
+      "params": "Empty",
+      "replaces": [
+        "browser/open_profile"
+      ],
+      "result": "BrowserStatusResult",
+      "timeout_ms": 60000
+    },
+    {
+      "doc": " Lets the owner take over a running browser run.",
+      "group": "C",
+      "kind": "command",
+      "name": "browser.takeover",
+      "params": "BrowserRunParams",
+      "replaces": [
+        "browser/takeover"
+      ],
+      "result": "BrowserRun",
+      "timeout_ms": 60000
+    },
+    {
+      "doc": " Gives a taken-over browser run back to the agent.",
+      "group": "C",
+      "kind": "command",
+      "name": "browser.resume",
+      "params": "BrowserRunParams",
+      "replaces": [
+        "browser/resume"
+      ],
+      "result": "BrowserRun",
+      "timeout_ms": 60000
+    },
+    {
+      "doc": " Stops a browser run and closes its tab.",
+      "group": "C",
+      "kind": "command",
+      "name": "browser.stop",
+      "params": "BrowserRunParams",
+      "replaces": [
+        "browser/stop"
+      ],
+      "result": "BrowserRun",
+      "timeout_ms": 60000
+    },
+    {
+      "doc": " Reads the state and size of the workspace code graph without waiting for indexing.",
+      "group": "C",
+      "kind": "query",
+      "name": "code.graph.status",
+      "params": "GraphWorkspaceParams",
+      "replaces": [
+        "codegraph/status"
+      ],
+      "result": "GraphStatusResult",
+      "timeout_ms": 30000
+    },
+    {
+      "doc": " Lists the files of the graph, with edges folded per pair of files.",
+      "group": "C",
+      "kind": "query",
+      "name": "code.graph.map",
+      "params": "GraphMapParams",
+      "replaces": [
+        "codegraph/map"
+      ],
+      "result": "GraphMapResult",
+      "timeout_ms": 30000
+    },
+    {
+      "doc": " Searches symbols and files by name and path words.",
+      "group": "C",
+      "kind": "query",
+      "name": "code.graph.search",
+      "params": "GraphSearchParams",
+      "replaces": [
+        "codegraph/search"
+      ],
+      "result": "GraphSearchResult",
+      "timeout_ms": 30000
+    },
+    {
+      "doc": " Reads one file or symbol with its incoming and outgoing edges.",
+      "group": "C",
+      "kind": "query",
+      "name": "code.graph.inspect",
+      "params": "GraphInspectParams",
+      "replaces": [
+        "codegraph/inspect"
+      ],
+      "result": "GraphInspectResult",
+      "timeout_ms": 30000
+    },
+    {
+      "doc": " Lists the edges around a file or symbol, up to a few hops away.",
+      "group": "C",
+      "kind": "query",
+      "name": "code.graph.neighbors",
+      "params": "GraphNeighborsParams",
+      "replaces": [
+        "codegraph/neighbors"
+      ],
+      "result": "GraphNeighborsResult",
+      "timeout_ms": 30000
+    },
+    {
+      "doc": " Shows the calls that run from an entry symbol, as a tree in source order.",
+      "group": "C",
+      "kind": "query",
+      "name": "code.graph.flow",
+      "params": "GraphFlowParams",
+      "replaces": [
+        "codegraph/flow"
+      ],
+      "result": "GraphFlowResult",
+      "timeout_ms": 30000
+    },
+    {
+      "doc": " Shows what is affected by changed files or symbols.",
+      "group": "C",
+      "kind": "query",
+      "name": "code.graph.impact",
+      "params": "GraphImpactParams",
+      "replaces": [
+        "codegraph/impact"
+      ],
+      "result": "GraphImpactResult",
+      "timeout_ms": 30000
+    },
+    {
+      "doc": " Resolves method calls with type information; `Job.result` is the `GraphRefreshResult`.",
+      "group": "C",
+      "kind": "job",
+      "name": "code.graph.refresh",
+      "params": "GraphWorkspaceParams",
+      "replaces": [
+        "codegraph/semantic_refresh"
+      ],
+      "result": "JobAccepted",
+      "timeout_ms": 30000
+    },
+    {
+      "doc": " Switches runtime tracing on or off.",
+      "group": "C",
+      "kind": "command",
+      "name": "code.trace.control",
+      "params": "TraceControlParams",
+      "replaces": [
+        "codegraph/trace_control"
+      ],
+      "result": "TraceControlResult",
+      "timeout_ms": 60000
+    },
+    {
+      "doc": " Lists the runtime traces kept in memory, newest first.",
+      "group": "C",
+      "kind": "query",
+      "name": "code.trace.list",
+      "params": "Empty",
+      "replaces": [
+        "codegraph/trace_list"
+      ],
+      "result": "TraceListResult",
+      "timeout_ms": 30000
+    },
+    {
+      "doc": " Reads one runtime trace with its spans.",
+      "group": "C",
+      "kind": "query",
+      "name": "code.trace.get",
+      "params": "TraceGetParams",
+      "replaces": [
+        "codegraph/trace_get"
+      ],
+      "result": "TraceGetResult",
+      "timeout_ms": 30000
+    },
+    {
+      "doc": " Installs the language server of one language; `Job.result` is the `LspInstallResult`.",
+      "group": "C",
+      "kind": "job",
+      "name": "code.lsp.install",
+      "params": "LspInstallParams",
+      "replaces": [
+        "lsp/install"
+      ],
+      "result": "JobAccepted",
+      "timeout_ms": 30000
     }
   ],
   "x-topics": [
@@ -4181,6 +9515,24 @@
       "event": "OrchestrationEvent",
       "keyed": true,
       "name": "orchestration"
+    },
+    {
+      "doc": " Schedules, background runs, triggers, the attention inbox and insights.",
+      "event": "RunEvent",
+      "keyed": false,
+      "name": "run"
+    },
+    {
+      "doc": " Skills, MCP servers, hooks and external agents.",
+      "event": "ExtensionEvent",
+      "keyed": false,
+      "name": "extension"
+    },
+    {
+      "doc": " Browser runs starting, changing state or closing.",
+      "event": "BrowserEvent",
+      "keyed": false,
+      "name": "browser"
     }
   ]
 }

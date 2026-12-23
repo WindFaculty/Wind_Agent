@@ -20,4 +20,9 @@ namespaces! {
     turn: register_methods;
     approval: register_methods register_topics;
     orchestration: register_methods register_topics;
+    run: register_methods register_topics;
+    extension: register_methods register_topics;
+    memory: register_methods;
+    browser: register_methods register_topics;
+    code: register_methods;
 }
