@@ -154,6 +154,12 @@ pub struct VmStatus {
     /// Percent of one host core times 100: 1234 is 12.34%.
     pub cpu_percent_x100: Option<u32>,
     pub ram_bytes: Option<SafeU64>,
+    /// Processors of the machine; omitted when not known yet.
+    pub cpus: Option<u32>,
+    /// Memory of the machine in MiB; omitted when not known yet.
+    pub memory_mib: Option<SafeU64>,
+    /// Disk of the machine in GiB; omitted when not known yet.
+    pub disk_gib: Option<SafeU64>,
     pub scratch_used_bytes: Option<SafeU64>,
     pub work_used_bytes: Option<SafeU64>,
     pub network: VmNetworkPreset,

@@ -71,10 +71,11 @@ pub enum Decision {
 
 const REASON_DELETE: &str = "Thao tác xoá cần bạn xác nhận.";
 const REASON_DESKTOP: &str = "Worker muốn đọc hoặc thao tác một ứng dụng Windows.";
-const REASON_BASH: &str = "Cho phép lệnh Git Bash này chạy một lần ngoài sandbox restricted (job_only)? Lệnh có thể ghi ngoài workspace với quyền của bạn.";
+const REASON_BASH: &str =
+    "Lệnh Git Bash này chạy với quyền của bạn nên có thể sửa cả tệp ngoài thư mục dự án.";
 const REASON_INSTALL: &str = "Lệnh cài đặt hoặc tải xuống cần bạn xác nhận.";
 const REASON_NETWORK: &str =
-    "Chạy lệnh với mạng (network: true) bỏ sandbox restricted nên cần bạn xác nhận.";
+    "Lệnh này dùng mạng nên chạy với quyền của bạn và có thể sửa cả tệp ngoài thư mục dự án.";
 const REASON_OUTSIDE: &str = "Đường dẫn nằm ngoài workspace.";
 const REASON_GIT: &str = "Lệnh git đẩy từ xa hoặc đặt lại lịch sử cần bạn xác nhận.";
 const REASON_SECRET: &str = "Tệp được đánh dấu bí mật.";
@@ -904,7 +905,7 @@ mod tests {
                 panic!("{line} must ask")
             };
             assert_eq!(category, expected, "{line}");
-            assert!(reason.contains("Git Bash") && reason.contains("job_only"));
+            assert!(reason.contains("Git Bash") && reason.contains("ngoài thư mục dự án"));
         }
         assert!(matches!(
             decision("git status && CI=1 rtk proxy npm 'publish'"),

@@ -1146,6 +1146,7 @@ impl SchedulerStore {
         conn.execute_batch(SCHEMA_SQL)?;
         ensure_schedule_columns(&conn)?;
         ensure_company_columns(&conn)?;
+        crate::session_config::ensure_schema(&conn)?;
         crate::orchestration::store::ensure_schema(&conn)?;
         crate::scheduler::trigger::ensure_schema(&conn)?;
         crate::scheduler::company_orch::store::ensure_schema(&conn)?;

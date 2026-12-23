@@ -135,6 +135,7 @@ export interface MethodTypes {
     params: T.OrchestrationTaskListParams;
     result: T.OrchestrationTaskListResult;
   };
+  "orchestration.runner.list": { params: T.Empty; result: T.OrchestrationRunnerListResult };
   "orchestration.worker.stop": {
     params: T.OrchestrationWorkerParams;
     result: T.OrchestrationWorker;
@@ -434,6 +435,7 @@ export const METHODS: Readonly<Record<MethodName, MethodSpec>> = {
   "orchestration.run.list": { kind: "query", group: "C", timeout_ms: 30000 },
   "orchestration.run.get": { kind: "query", group: "C", timeout_ms: 30000 },
   "orchestration.task.list": { kind: "query", group: "C", timeout_ms: 30000 },
+  "orchestration.runner.list": { kind: "query", group: "C", timeout_ms: 30000 },
   "orchestration.worker.stop": { kind: "command", group: "C", timeout_ms: 60000 },
   "orchestration.worker.retry": { kind: "command", group: "C", timeout_ms: 60000 },
   "orchestration.worker.abandon": { kind: "command", group: "C", timeout_ms: 60000 },
@@ -1026,6 +1028,10 @@ export interface Api {
         params: T.OrchestrationTaskListParams,
         options?: CallOptions,
       ): Promise<T.OrchestrationTaskListResult>;
+    };
+    runner: {
+      /** Lists the runners a worker can get, and whether each is usable now; `runner` is what `orchestration.worker.reassign` takes. */
+      list(params?: T.Empty, options?: CallOptions): Promise<T.OrchestrationRunnerListResult>;
     };
     worker: {
       /** Asks a worker to stop. Fails with `invalid_state` when it cannot stop. */

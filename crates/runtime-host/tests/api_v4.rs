@@ -6,7 +6,7 @@ mod common;
 
 use std::time::Duration;
 
-use common::{HostProcess, MockProvider, MockStep, ProfileFixture, WorkspaceFixture};
+use common::{HostProcess, MockProvider, MockStep, ProfileFixture, WorkspaceFixture, tool};
 use serde_json::{Value, json};
 
 /// A connection that speaks v4.
@@ -153,7 +153,52 @@ fn a_session_from_v3_is_read_changed_and_deleted_over_v4() {
 }
 
 #[test]
-fn what_the_host_cannot_do_yet_is_refused_before_anything_changes() {
+fn a_read_only_session_refuses_changes_and_stays_so_after_a_restart() {
+    let write = tool(
+        "write_file",
+        json!({ "path": "new.txt", "content": "không được ghi" }),
+    );
+    let mock = MockProvider::start(vec![
+        MockStep::Text("Chào bạn.".to_owned()),
+        MockStep::ToolCalls(vec![write]),
+        MockStep::Text("Không ghi được.".to_owned()),
+    ]);
+    let profile = ProfileFixture::new();
+    profile.write_catalog(&[("mock".to_owned(), mock.port)]);
+    let workspace = WorkspaceFixture::new(&[("README.md", "demo\n")]);
+    let (workspace_id, session_id) = talk_over_v3(&profile, &workspace);
+
+    let (mut client, _) = Client::open(&profile);
+    let changed = client.call(
+        "session.config.set",
+        json!({ "session_id": session_id, "permission": "read_only", "max_workers": 2 }),
+    );
+    assert_eq!(changed["permission"], "read_only", "{changed}");
+    client.close();
+
+    let mut host = HostProcess::spawn(&profile);
+    host.initialize();
+    let key = json!({ "provider_id": "mock", "value": "wa-test-key" });
+    host.request("debug/set_test_credential", key);
+    host.prompt(&session_id, "ghi tệp mới");
+    host.wait_for_turn_completed(&session_id, Duration::from_secs(30));
+    assert!(host.shutdown().success());
+    assert!(!workspace.path().join("new.txt").exists());
+
+    let (mut client, _) = Client::open(&profile);
+    // The list reads a session that is not open; the snapshot opens it.
+    let listed = client.call("session.list", json!({ "workspace_id": workspace_id }));
+    let whole = client.call("session.get", json!({ "session_id": session_id }));
+    for session in [&listed["items"][0], &whole["session"]] {
+        assert_eq!(session["permission"], "read_only", "{session}");
+        assert_eq!(session["max_workers"], 2, "{session}");
+    }
+    assert!(whole.to_string().contains("chỉ được đọc"), "{whole}");
+    client.close();
+}
+
+#[test]
+fn a_new_session_starts_with_the_permission_and_limit_it_was_given() {
     let profile = ProfileFixture::new();
     profile.write_catalog(&[("mock".to_owned(), 1)]);
     let workspace = WorkspaceFixture::new(&[("README.md", "demo\n")]);
@@ -163,19 +208,31 @@ fn what_the_host_cannot_do_yet_is_refused_before_anything_changes() {
     assert!(host.shutdown().success());
 
     let (mut client, _) = Client::open(&profile);
-    let model = json!({ "provider_id": "mock", "model_id": "mock" });
-    for (field, value) in [
-        ("permission", json!("read_only")),
-        ("max_workers", json!(3)),
-    ] {
-        let mut params = json!({ "workspace_id": workspace_id, "model_ref": model });
-        params[field] = value;
-        let refused = client.error("session.create", params);
-        assert_eq!(refused["code"], "unsupported", "{refused}");
-        assert_eq!(refused["details"]["field"], field, "{refused}");
-    }
+    let mut params = json!({
+        "workspace_id": workspace_id,
+        "model_ref": { "provider_id": "mock", "model_id": "mock" },
+        "execution": "host", "permission": "read_only", "max_workers": 0,
+    });
+    let refused = client.error("session.create", params.clone());
+    assert_eq!(refused["code"], "invalid_params", "{refused}");
     let listed = client.call("session.list", json!({ "workspace_id": workspace_id }));
     assert_eq!(listed["items"], json!([]), "{listed}");
+
+    params["max_workers"] = json!(3);
+    let created = client.call("session.create", params);
+    assert_eq!(created["session"]["permission"], "read_only", "{created}");
+    assert_eq!(created["session"]["max_workers"], 3, "{created}");
+    assert!(
+        created["session"].get("title").is_none_or(Value::is_null),
+        "{created}"
+    );
+    let opened = client.call(
+        "session.config.set",
+        json!({ "session_id": created["session"]["session_id"], "permission": "auto" }),
+    );
+    assert_eq!(opened["permission"], "auto", "{opened}");
+    assert_eq!(opened["max_workers"], 3, "{opened}");
+
     let bad = client.error(
         "session.list",
         json!({ "workspace_id": workspace_id, "cursor": "không phải" }),

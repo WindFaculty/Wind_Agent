@@ -26,6 +26,7 @@ pub mod orchestration;
 pub mod rpc;
 pub mod safety;
 pub mod scheduler;
+pub mod session_config;
 pub mod skills;
 pub mod state;
 pub mod stdio;

@@ -12,6 +12,9 @@
     "allow-rpc-call",
     "allow-subscribe-updates",
     "allow-pick-folder",
+    "allow-api-open",
+    "allow-api-send",
+    "allow-api-close",
     "core:event:allow-listen",
     "core:event:allow-unlisten"
   ]

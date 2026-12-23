@@ -389,6 +389,9 @@ pub struct ModelCallOptions {
     pub context_window_cap: Option<u64>,
 }
 
+/// Title of a session that nobody has named yet.
+pub const UNTITLED: &str = "Phiên mới";
+
 /// One agent session. All writers of its event log go through this object.
 pub struct Session {
     id: SessionId,
@@ -411,6 +414,8 @@ pub struct Session {
     /// Set when the host stops the turn because the app is closing: the turn
     /// then ends `interrupted` (resumable) instead of `cancelled`.
     shutting_down: AtomicBool,
+    /// Tools that change anything are refused, whatever the mode.
+    read_only: AtomicBool,
     tokens: Mutex<TokenState>,
     versions: Mutex<HashMap<String, VersionToken>>,
     permissions: Arc<PermissionBroker>,
@@ -548,7 +553,7 @@ impl Session {
             None => params.workspace.profile().session_log(current_year(), &id),
         });
         let writer = BatchWriter::open(&log_path)?;
-        let title = params.title.unwrap_or_else(|| "Phiên mới".to_string());
+        let title = params.title.unwrap_or_else(|| UNTITLED.to_string());
         let initial_mode = params.mode.unwrap_or_default();
         let context_window = params
             .context_window
@@ -580,6 +585,7 @@ impl Session {
             active: Mutex::new(None),
             steers: Mutex::new(SteerQueue::default()),
             shutting_down: AtomicBool::new(false),
+            read_only: AtomicBool::new(false),
             tokens: Mutex::new(TokenState::default()),
             versions: Mutex::new(HashMap::new()),
             permissions: Arc::new(PermissionBroker::new()),
@@ -873,6 +879,7 @@ impl Session {
             active: Mutex::new(None),
             steers: Mutex::new(SteerQueue::default()),
             shutting_down: AtomicBool::new(false),
+            read_only: AtomicBool::new(false),
             tokens: Mutex::new(token_state),
             versions: Mutex::new(HashMap::new()),
             permissions: Arc::new(PermissionBroker::new()),
@@ -987,6 +994,16 @@ impl Session {
 
     pub fn model_ref(&self) -> Result<ModelRef, SessionError> {
         Ok(self.lock(&self.current_model)?.clone())
+    }
+
+    /// Whether tools that change anything are refused, whatever the mode.
+    #[must_use]
+    pub fn is_read_only(&self) -> bool {
+        self.read_only.load(Ordering::Acquire)
+    }
+
+    pub fn set_read_only(&self, read_only: bool) {
+        self.read_only.store(read_only, Ordering::Release);
     }
 
     pub fn mode(&self) -> Result<SessionMode, SessionError> {

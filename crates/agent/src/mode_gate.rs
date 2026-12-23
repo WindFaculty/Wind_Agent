@@ -77,6 +77,39 @@ pub fn mode_gate_check_with_worker(
     )
 }
 
+/// The gate of a session whose permission is read only, in any mode. `plan`
+/// and `spec` are stricter already and keep their one exception, the plan
+/// file; elsewhere a read-only session may do what those modes may, minus it.
+pub fn read_only_check(
+    session_mode: SessionMode,
+    tool_name: &str,
+    tool_kind: ToolKind,
+    parsed_args: &Value,
+    actions: &[Action],
+    workspace_root: &Path,
+) -> Result<(), String> {
+    let allowed = match session_mode {
+        SessionMode::Plan | SessionMode::Spec => true,
+        // These two only report: one ends a turn, the other lists workers.
+        _ if matches!(tool_name, "submit" | "orch_status") => true,
+        _ if tool_name == "write_plan" => false,
+        _ => mode_gate_allows(
+            SessionMode::Plan,
+            tool_name,
+            tool_kind,
+            parsed_args,
+            actions,
+            workspace_root,
+        ),
+    };
+    if allowed {
+        return Ok(());
+    }
+    Err(format!(
+        "Phiên này chỉ được đọc nên không dùng được {tool_name}. Hãy đọc, tìm kiếm rồi trả lời; nếu cần thay đổi gì, nói rõ để người dùng đổi quyền của phiên."
+    ))
+}
+
 fn mode_label(session_mode: SessionMode) -> Option<&'static str> {
     match session_mode {
         // Orchestrate passes regular tools like Normal; its coordinator tools
@@ -372,6 +405,42 @@ mod tests {
             &[Action::Other],
             &ws,
         ));
+    }
+
+    #[test]
+    fn a_read_only_session_reads_and_nothing_else_in_every_mode() {
+        let ws = root();
+        let check = |mode, name: &str, kind, actions: &[Action]| {
+            read_only_check(mode, name, kind, &json!({}), actions, &ws)
+        };
+        let read = [read_action(r"C:\workspace\src\lib.rs")];
+        let write = [write_action(r"C:\workspace\src\lib.rs", true)];
+        let plan = [write_action(r"C:\workspace\.windagent\plans\a.md", true)];
+        for mode in [
+            SessionMode::Normal,
+            SessionMode::Autonomous,
+            SessionMode::Orchestrate,
+        ] {
+            assert!(check(mode, "read_file", ToolKind::Read, &read).is_ok());
+            assert!(check(mode, "submit", ToolKind::Other, &[Action::Other]).is_ok());
+            assert!(check(mode, "orch_status", ToolKind::Other, &[Action::Other]).is_ok());
+            for (name, kind, actions) in [
+                ("write_file", ToolKind::Edit, &write[..]),
+                ("write_plan", ToolKind::Edit, &plan[..]),
+                ("run_command", ToolKind::Exec, &[Action::Other][..]),
+                ("run_tests", ToolKind::Exec, &[Action::Other][..]),
+                ("spawn_agent", ToolKind::Agent, &[Action::Other][..]),
+                ("orch_start", ToolKind::Other, &[Action::Other][..]),
+                ("mcp__gh__list_issues", ToolKind::Read, &[Action::Other][..]),
+                ("browser_open", ToolKind::Browser, &[Action::Other][..]),
+                // A reading tool that turns out to write.
+                ("read_file", ToolKind::Read, &write[..]),
+            ] {
+                let reason = check(mode, name, kind, actions).expect_err(name);
+                assert!(reason.contains(name), "{reason}");
+            }
+        }
+        assert!(check(SessionMode::Plan, "write_plan", ToolKind::Edit, &plan).is_ok());
     }
 
     #[test]

@@ -5,7 +5,7 @@ use windagent_api_macros::dto;
 
 use crate::ns::session::{FileChange, TokenUsage};
 use crate::value::{
-    ApprovalId, Cursor, GateId, MessageId, ModelRef, OrchestrationRunId, SafeU64, SessionId,
+    ApprovalId, Cursor, Empty, GateId, MessageId, ModelRef, OrchestrationRunId, SafeU64, SessionId,
     TaskId, VmId, Watermark, WorkerId, WorkspaceId,
 };
 
@@ -17,6 +17,8 @@ crate::methods! {
     query "orchestration.run.get" OrchestrationRunGet(OrchestrationRunGetParams) -> OrchestrationRunGetResult, v3 ["orch/run.get"];
     /// Lists the tasks of a run, optionally only those in one state.
     query "orchestration.task.list" OrchestrationTaskList(OrchestrationTaskListParams) -> OrchestrationTaskListResult, v3 ["orch/task.list"];
+    /// Lists the runners a worker can get, and whether each is usable now; `runner` is what `orchestration.worker.reassign` takes.
+    query "orchestration.runner.list" OrchestrationRunnerList(Empty) -> OrchestrationRunnerListResult, v3 [];
     /// Asks a worker to stop. Fails with `invalid_state` when it cannot stop.
     command "orchestration.worker.stop" OrchestrationWorkerStop(OrchestrationWorkerParams) -> OrchestrationWorker, v3 ["orch/worker.stop"];
     /// Starts a new worker for the same task after a failed one; the result is the new worker.
@@ -230,6 +232,23 @@ pub struct OrchestrationWorkerReassignParams {
     pub model_ref: Option<ModelRef>,
     /// New place; omitted keeps the current place.
     pub place: Option<WorkerPlace>,
+}
+
+#[dto]
+pub struct OrchestrationRunner {
+    /// What `orchestration.worker.reassign` takes: `internal`, `codex`, `claude_code` or `acp:<name>`.
+    pub runner: String,
+    /// Name to show, in Vietnamese.
+    pub name: String,
+    /// `false` when it cannot be used now; `reason` says why.
+    pub available: bool,
+    /// In Vietnamese; omitted when available.
+    pub reason: Option<String>,
+}
+
+#[dto]
+pub struct OrchestrationRunnerListResult {
+    pub items: Vec<OrchestrationRunner>,
 }
 
 #[dto]

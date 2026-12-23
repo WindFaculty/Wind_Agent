@@ -368,6 +368,22 @@ impl ParallelSlots {
         })
     }
 
+    /// Workers that hold a slot now.
+    #[must_use]
+    pub fn workers(&self) -> Vec<OrchDispatchId> {
+        self.inner
+            .lock()
+            .map(|inner| {
+                let keys = inner.holders.values().flatten();
+                keys.filter_map(|key| match key {
+                    SlotKey::Worker(id) => Some(id.clone()),
+                    SlotKey::Run(_) => None,
+                })
+                .collect()
+            })
+            .unwrap_or_default()
+    }
+
     /// Installs the host hook invoked (outside the slot lock) whenever a bound
     /// guard is dropped, i.e. when a slot is freed.
     pub fn set_on_release(&self, hook: Arc<dyn Fn() + Send + Sync>) {

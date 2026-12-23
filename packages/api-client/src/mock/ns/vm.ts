@@ -11,6 +11,7 @@ import type {
   VmMetricSample,
   VmStatus,
 } from "../../generated/types";
+import type { CancelTimer } from "../clock";
 import { fail, invalid } from "../fail";
 import { newestFirst } from "../page";
 import type { Handlers, MockHost } from "../server";
@@ -18,6 +19,8 @@ import { MOCK_WORKSPACE_ID, type Store } from "../state";
 
 const SAMPLE_MS = 2000;
 const ACTION_MS = 3000;
+/** Time between two output chunks printed by a running command. */
+const PRINT_MS = 1000;
 const KEPT_SAMPLES = 60;
 /** Actions added while a screen watches, so that the timeline is seen to grow. */
 const LIVE_ACTIONS = 4;
@@ -36,6 +39,7 @@ interface Machine {
   workspaceId?: string;
   sessionId?: string;
   running: boolean;
+  cpus: number;
   memoryMib: number;
   diskGib: number;
   diskUsedGib: number;
@@ -46,11 +50,21 @@ interface Exec {
   vmId: string;
   exec: VmExec;
   output: string;
+  /** Output the running command still prints, one event per chunk. */
+  followup: string[];
+  timer?: CancelTimer;
 }
 
 /** One line of a worker log: a command, or an action on the desktop. */
 type Sample =
-  | { at: string; who: Worker; command: string; output: string; running?: boolean }
+  | {
+      at: string;
+      who: Worker;
+      command: string;
+      output: string;
+      running?: boolean;
+      followup?: string[];
+    }
   | {
       at: string;
       who: Worker;
@@ -72,7 +86,14 @@ type Worker = keyof typeof WORKERS;
 
 const SAMPLES: Sample[] = [
   { at: "09:13:20", who: "a", command: "rg --files apps/desktop/src/features", output: "44 file" },
-  { at: "09:26:10", who: "b", command: "bun run dev", output: "Máy chủ sẵn sàng tại http://localhost:1420\n", running: true },
+  {
+    at: "09:26:10",
+    who: "b",
+    command: "bun run dev",
+    output: "Máy chủ sẵn sàng tại http://localhost:1420\n",
+    running: true,
+    followup: ["Theo dõi thay đổi trong src/\n", "Sẵn sàng nhận yêu cầu\n"],
+  },
   { at: "09:26:44", who: "d", command: "bun test src/features/files", output: "8 test đạt, 0 lỗi\n" },
   { at: "09:28:41", who: "b", kind: "launch_app", summary: "Mở localhost:1420 trong trình duyệt", x: 330, y: 76, window: "Trình duyệt", text: "http://localhost:1420" },
   { at: "09:30:05", who: "b", kind: "click", summary: "Bấm mục Agent ở thanh bên", x: 88, y: 192, window: "Agent" },
@@ -85,7 +106,14 @@ const SAMPLES: Sample[] = [
   { at: "09:39:30", who: "c", command: "bun test src/chat", output: "10 test đạt, 2 lỗi\n  lỗi: Enter gửi tin khi bộ gõ tiếng Việt chưa xong\n" },
   { at: "09:40:27", who: "b", kind: "scroll", summary: "Cuộn AppShell.tsx trong trình soạn thảo", x: 420, y: 268, window: "AppShell.tsx", text: "down" },
   { at: "09:40:52", who: "c", kind: "type_text", summary: "Sửa dòng 4 của Composer.tsx", x: 560, y: 206, window: "Composer.tsx", text: "if (event.isComposing) return;" },
-  { at: "09:41:15", who: "c", command: "bun test src/chat", output: "Đang chạy, 9 trên 12 test đã đạt\n", running: true },
+  {
+    at: "09:41:15",
+    who: "c",
+    command: "bun test src/chat",
+    output: "Đang chạy, 9 trên 12 test đã đạt\n",
+    running: true,
+    followup: ["10 trên 12 test đã đạt\n", "11 trên 12 test đã đạt\n", "12 trên 12 test đã đạt\n"],
+  },
 ];
 
 const seconds = (at: string): number =>
@@ -131,6 +159,7 @@ export class Machines {
       workspaceId: session.workspace_id,
       sessionId: vmId,
       running: true,
+      cpus: 2,
       memoryMib: 4096,
       diskGib: 32,
       diskUsedGib: 3,
@@ -150,6 +179,9 @@ export class Machines {
       name: machine.title,
       ...(machine.sessionId !== undefined && { session_id: machine.sessionId }),
       state: running ? "running" : "stopped",
+      cpus: machine.cpus,
+      memory_mib: machine.memoryMib,
+      disk_gib: machine.diskGib,
       ...(running && {
         pid: 4200,
         cpu_percent_x100: 6400,
@@ -238,7 +270,26 @@ export class Machines {
     return data;
   }
 
+  /** Schedules the output chunks a running command still prints, one every second. */
+  print(store: Store, entry: Exec): void {
+    if (entry.followup.length === 0 || entry.exec.state !== "running") return;
+    entry.timer = store.clock.schedule(PRINT_MS, () => {
+      if (entry.exec.state !== "running") return;
+      const next = entry.followup.shift();
+      if (next === undefined) return;
+      entry.output += next;
+      store.bus.publish(`vm:${entry.vmId}`, {
+        type: "exec.output_added",
+        data: { exec_id: entry.exec.exec_id, text: next },
+      });
+      this.print(store, entry);
+    });
+  }
+
   end(host: MockHost, entry: Exec, exitCode?: number): void {
+    entry.timer?.();
+    delete entry.timer;
+    entry.followup.length = 0;
     entry.exec.state = "exited";
     entry.exec.stdin_open = false;
     if (exitCode !== undefined) entry.exec.exit_code = exitCode;
@@ -256,8 +307,8 @@ export function machinesOf(store: Store): Machines {
 
 export function seedMachines(store: Store): void {
   const world = machinesOf(store);
-  world.add({ vmId: "Máy ảo 1", title: "Máy ảo 1", workspaceId: MOCK_WORKSPACE_ID, running: true, memoryMib: 8192, diskGib: 32, diskUsedGib: 11.4 });
-  world.add({ vmId: "Máy ảo 2", title: "Máy ảo 2", running: false, memoryMib: 4096, diskGib: 32, diskUsedGib: 3.1 });
+  world.add({ vmId: "Máy ảo 1", title: "Máy ảo 1", workspaceId: MOCK_WORKSPACE_ID, running: true, cpus: 4, memoryMib: 8192, diskGib: 32, diskUsedGib: 11.4 });
+  world.add({ vmId: "Máy ảo 2", title: "Máy ảo 2", running: false, cpus: 2, memoryMib: 4096, diskGib: 32, diskUsedGib: 3.1 });
   const last = seconds((SAMPLES.at(-1) as Sample).at);
   for (const sample of SAMPLES) {
     const worker = WORKERS[sample.who];
@@ -275,7 +326,14 @@ export function seedMachines(store: Store): void {
         detached: false,
         ...(!sample.running && { exit_code: 0 }),
       };
-      world.execs.set(exec.exec_id, { vmId: worker.vm, exec, output: sample.output });
+      const entry: Exec = {
+        vmId: worker.vm,
+        exec,
+        output: sample.output,
+        followup: sample.running ? [...(sample.followup ?? [])] : [],
+      };
+      world.execs.set(exec.exec_id, entry);
+      world.print(store, entry);
       world.record(worker.vm, {
         ...common,
         kind: "command",
@@ -347,6 +405,7 @@ export const vmHandlers = {
       vmId: title,
       title,
       running: false,
+      cpus: vcpus,
       memoryMib: memory_mib,
       diskGib: disk_gib,
       diskUsedGib: 0,
@@ -411,6 +470,7 @@ export const vmHandlers = {
       output: { text: new TextDecoder().decode(bytes.subarray(from)), truncated: from > 0 },
       state: exec.state,
       ...(exec.exit_code !== undefined && { exit_code: exec.exit_code }),
+      watermark: host.bus.watermark(`vm:${params.vm_id}`),
     };
   },
   "vm.exec.cancel": (params, { host }) => {

@@ -24,7 +24,9 @@ use super::{
     HandlerResult, HostContext, parse, require_session, require_workspace, safe, to_value,
     validate_model,
 };
-use crate::{actors::SessionActor, rpc::Router, state::context_window_of};
+use crate::{
+    actors::SessionActor, rpc::Router, session_config::SessionConfig, state::context_window_of,
+};
 
 pub(crate) fn register(router: &mut Router) {
     router.register_detailed(SESSION_NEW, "session", |ctx, params| {
@@ -154,6 +156,13 @@ async fn new_session(ctx: Arc<HostContext>, params: Value) -> Result<Value, RpcE
     serde_json::to_value(result).map_err(|_| RpcError::from_code(ErrorCode::Internal))
 }
 
+fn permission_only(mode: windagent_protocol::v3::HostPermissionMode) -> SessionConfig {
+    SessionConfig {
+        permission: Some(mode.into()),
+        ..SessionConfig::default()
+    }
+}
+
 async fn create_session_for_request(
     state: &Arc<crate::state::HostState>,
     params: SessionNewParams,
@@ -181,8 +190,7 @@ async fn create_session_for_request(
 
     if requested_execution == windagent_protocol::v3::SessionExecution::Host {
         if let Some(mode) = params.host_permission_mode {
-            crate::safety::install_with_mode(&actor.session, state, Some(mode));
-            actor.set_host_permission_mode_override(Some(mode));
+            actor.configure(permission_only(mode))?;
         }
     } else {
         // G7 P7a (REQ-G7-012): kiểm tra WHP + gói nvx trước khi khởi tạo phiên máy ảo.
@@ -214,14 +222,9 @@ async fn create_session_for_request(
 
         if let Some(reason) = vm_error {
             effective_execution = windagent_protocol::v3::SessionExecution::Host;
-            crate::safety::install_with_mode(
-                &actor.session,
-                state,
-                Some(windagent_protocol::v3::HostPermissionMode::Auto),
-            );
-            actor.set_host_permission_mode_override(Some(
+            actor.configure(permission_only(
                 windagent_protocol::v3::HostPermissionMode::Auto,
-            ));
+            ))?;
             let message = format!(
                 "Không thể tạo phiên trong máy ảo ({reason}). Phiên đã chuyển sang chế độ Host tự động."
             );
@@ -565,6 +568,11 @@ async fn delete(ctx: Arc<HostContext>, params: Value) -> HandlerResult {
     actor.close().await;
     let access = state.index.access().await?;
     windagent_store::retention::delete_session(&access.writer, &session_id)
+        .map_err(|_| ErrorCode::Internal)?;
+    state
+        .scheduler
+        .store()
+        .with_conn(|conn| Ok(crate::session_config::delete(conn, &session_id)?))
         .map_err(|_| ErrorCode::Internal)?;
     to_value(SessionDeleteResult {})
 }
@@ -1140,8 +1148,8 @@ mod tests {
             .session(&result.session_id)
             .expect("session registered");
         assert_eq!(
-            actor.effective_host_permission_mode(),
-            HostPermissionMode::Auto
+            actor.effective_permission(),
+            crate::session_config::SessionPermission::Auto
         );
 
         state.shutdown.cancel();
@@ -1271,8 +1279,8 @@ mod tests {
         assert_eq!(probe_calls.load(Ordering::SeqCst), 0);
         let actor = state.session(&result.session_id).expect("actor");
         assert_eq!(
-            actor.effective_host_permission_mode(),
-            HostPermissionMode::Auto
+            actor.effective_permission(),
+            crate::session_config::SessionPermission::Auto
         );
 
         state.shutdown.cancel();

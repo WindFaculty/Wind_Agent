@@ -1,3 +1,7 @@
+#[allow(dead_code)]
+#[path = "../src/sidecar.rs"]
+mod sidecar;
+
 #[path = "../src/probe.rs"]
 mod probe;
 
