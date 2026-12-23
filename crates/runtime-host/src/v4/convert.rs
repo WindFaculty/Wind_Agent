@@ -135,6 +135,32 @@ same_variants! {
     }
 }
 
+pub fn protocol(value: v3::Protocol) -> windagent_api_v4::ns::model::Protocol {
+    use windagent_api_v4::ns::model::Protocol as V4;
+    match value {
+        v3::Protocol::OpenaiChat => V4::OpenaiChat,
+        v3::Protocol::OpenaiResponses => V4::OpenaiResponses,
+        v3::Protocol::AnthropicMessages => V4::AnthropicMessages,
+        v3::Protocol::GeminiGenerateContent => V4::GeminiGenerateContent,
+        v3::Protocol::GeminiLive => V4::GeminiLive,
+        v3::Protocol::GeminiDecisions => V4::GeminiDecisions,
+        v3::Protocol::Ollama => V4::Ollama,
+    }
+}
+
+pub fn v3_protocol(value: windagent_api_v4::ns::model::Protocol) -> v3::Protocol {
+    use windagent_api_v4::ns::model::Protocol as V4;
+    match value {
+        V4::OpenaiChat => v3::Protocol::OpenaiChat,
+        V4::OpenaiResponses => v3::Protocol::OpenaiResponses,
+        V4::AnthropicMessages => v3::Protocol::AnthropicMessages,
+        V4::GeminiGenerateContent => v3::Protocol::GeminiGenerateContent,
+        V4::GeminiLive => v3::Protocol::GeminiLive,
+        V4::GeminiDecisions => v3::Protocol::GeminiDecisions,
+        V4::Ollama => v3::Protocol::Ollama,
+    }
+}
+
 pub fn turn_state(state: v3::TurnState) -> TurnState {
     match state {
         v3::TurnState::Queued => TurnState::Queued,

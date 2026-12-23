@@ -51,6 +51,7 @@ impl From<HostPermissionMode> for SessionPermission {
         match mode {
             HostPermissionMode::Auto => Self::Auto,
             HostPermissionMode::Ask => Self::Ask,
+            HostPermissionMode::ReadOnly => Self::ReadOnly,
         }
     }
 }

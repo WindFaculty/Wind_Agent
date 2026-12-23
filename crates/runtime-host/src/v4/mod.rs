@@ -20,12 +20,15 @@ mod error;
 mod file;
 mod git;
 mod history;
+mod model;
 mod notes;
 mod notification;
 mod orchestration;
 mod session;
+mod setting;
 mod system;
 mod turn;
+mod usage;
 mod vm;
 mod workspace;
 mod worktrees;
@@ -64,6 +67,7 @@ pub struct Bridge {
     orchestration: orchestration::Orchestration,
     previews: file::Previews,
     workspaces: workspace::Workspaces,
+    models: model::Models,
     /// Ends the connections of this host.
     stop: CancellationToken,
 }
@@ -128,6 +132,7 @@ impl Host {
         let notifications = notification::Notifications::open(state.profile_root.root())?;
         let vm = vm::Vm::open(&state)?;
         let notes = notes::Notes::open(state.profile_root.root())?;
+        let models = model::Models::new(&state);
         let (feed, events) = mpsc::unbounded_channel();
         let v3 = HostContext::detached(runtime, Arc::clone(&state), feed.clone());
         v3.install_host_shutdown_hook();
@@ -149,6 +154,7 @@ impl Host {
             orchestration: orchestration::Orchestration::default(),
             previews: file::Previews::default(),
             workspaces: workspace::Workspaces::default(),
+            models,
             stop: CancellationToken::new(),
         });
         tokio::spawn(project(Arc::clone(&bridge), events));
@@ -174,6 +180,9 @@ impl Host {
         workspace::register(&mut router);
         worktrees::register(&mut router);
         workspace::start(&bridge);
+        model::register(&mut router);
+        usage::register(&mut router);
+        setting::register(&mut router);
         let describe = Arc::clone(&bridge);
         let server = Server::new(Arc::clone(&bridge), router, hub, move || HostDescription {
             build_id: system::build_id(),
@@ -233,6 +242,7 @@ async fn project(bridge: Arc<Bridge>, mut events: mpsc::UnboundedReceiver<HostEv
                 system::project(&bridge, &event);
                 workspace::project(&bridge, &event).await;
                 notes::project(&bridge, &event).await;
+                model::project(&bridge, &event).await;
             }
         }
     }

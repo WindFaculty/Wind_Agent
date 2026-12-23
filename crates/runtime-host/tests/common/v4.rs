@@ -1,13 +1,15 @@
-//! A connection that speaks API v4 over stdio, shared by the v4 tests.
+//! Helpers shared by the API v4 end-to-end tests: a connection that speaks v4
+//! over stdio and a small v3 driver for fixtures the v4 API reads.
 
 use std::time::Duration;
 
 use serde_json::{Value, json};
 
-use super::{HostProcess, ProfileFixture};
+use super::{HostProcess, ProfileFixture, WorkspaceFixture};
 
+/// A connection that speaks v4.
 pub struct Client {
-    host: HostProcess,
+    pub host: HostProcess,
     next_id: u64,
 }
 
@@ -85,4 +87,19 @@ impl Client {
             .expect("the host stops after system.shutdown");
         assert!(status.success(), "{status}");
     }
+}
+
+/// Runs one turn over v3 and returns the workspace and the session.
+pub fn talk_over_v3(profile: &ProfileFixture, workspace: &WorkspaceFixture) -> (String, String) {
+    let mut host = HostProcess::spawn(profile);
+    host.initialize();
+    let key = json!({ "provider_id": "mock", "value": "wa-test-key" });
+    let saved = host.request("debug/set_test_credential", key);
+    assert!(saved.get("error").is_none(), "{saved}");
+    let workspace_id = host.open_workspace(workspace.path());
+    let session_id = host.new_session(&workspace_id, "mock");
+    host.prompt(&session_id, "xin chào");
+    host.wait_for_turn_completed(&session_id, Duration::from_secs(30));
+    assert!(host.shutdown().success());
+    (workspace_id, session_id)
 }

@@ -37,6 +37,8 @@ import { changeScenarios } from "./suite/change";
 import { noteScenarios } from "./suite/note";
 import { checkpointScenarios } from "./suite/checkpoint";
 import { gitScenarios } from "./suite/git";
+import { modelScenarios } from "./suite/model";
+import { settingScenarios } from "./suite/setting";
 
 /** What the fake model of a real host has to react to. */
 export const PROMPTS = {
@@ -436,6 +438,8 @@ const SCENARIOS: Scenario[] = [
   ...noteScenarios,
   ...checkpointScenarios,
   ...gitScenarios,
+  ...modelScenarios,
+  ...settingScenarios,
   {
     name: "điều phối: tạm dừng, tiếp tục, giao lại",
     needs: [

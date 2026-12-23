@@ -1,0 +1,524 @@
+//! `model.*`, `provider.*`, `credential.*`, `model.local.*` and topic `model`.
+
+mod auto;
+mod view;
+
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+
+use windagent_api_v4::error::{ApiError, ErrorCode, ErrorDetails};
+use windagent_api_v4::ns::model::{
+    AuthKind, CredentialDelete, CredentialDeleteParams, CredentialPrompt, CredentialPromptError,
+    CredentialPromptParams, CredentialPromptResult, CredentialStatus, CredentialStatusGet,
+    CredentialStatusResult, GpuInfo, LocalModelLoaded, LocalModelStatus, ModelAutoGet,
+    ModelAutoSet, ModelEnabledSet, ModelEnabledSetParams, ModelEnabledSetResult, ModelEvent,
+    ModelList, ModelListParams, ModelListResult, ModelLocalPull, ModelLocalPullParams,
+    ModelLocalStatus, ModelRefresh, ModelRefreshParams, ModelRefreshResult, ModelTopic, Provider,
+    ProviderEnabledSet, ProviderEnabledSetParams, ProviderList, ProviderListResult, ProviderRemove,
+    ProviderRemoveParams, ProviderTest, ProviderTestParams, ProviderTestResult, ProviderUpsert,
+    ProviderUpsertParams,
+};
+use windagent_api_v4::value::{Empty, JobAccepted, SafeU64};
+use windagent_protocol::v3;
+use windagent_rpc::Router;
+
+use super::{Bridge, Result, convert, error};
+use crate::rpc::HostEvent;
+use crate::state::HostState;
+
+/// The last model/provider snapshot, to tell what changed on catalog updates.
+#[derive(Default)]
+pub struct Models(Mutex<Option<view::Snapshot>>);
+
+impl Models {
+    pub fn new(state: &HostState) -> Self {
+        Self(Mutex::new(Some(view::snapshot(state))))
+    }
+
+    fn lock(&self) -> MutexGuard<'_, Option<view::Snapshot>> {
+        self.0.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+}
+
+pub fn register(router: &mut Router<Bridge>) {
+    router.handle::<ModelList, _, _>(|b, p| async move { model_list(&b, p).await });
+    router.handle::<ModelRefresh, _, _>(|b, p| async move { refresh(b, p) });
+    router.handle::<ModelEnabledSet, _, _>(|b, p| async move { enabled_set(&b, p).await });
+    router.handle::<ModelAutoGet, _, _>(|b, _| async move { Ok(auto::auto_get(&b)) });
+    router.handle::<ModelAutoSet, _, _>(|b, p| async move { auto::auto_set(&b, p).await });
+    router.handle::<ProviderList, _, _>(|b, _| async move { Ok(provider_list(&b)) });
+    router.handle::<ProviderUpsert, _, _>(|b, p| async move { provider_upsert(&b, p).await });
+    router.handle::<ProviderRemove, _, _>(|b, p| async move { provider_remove(&b, p).await });
+    router.handle::<ProviderEnabledSet, _, _>(
+        |b, p| async move { provider_enabled_set(&b, p).await },
+    );
+    router.handle::<ProviderTest, _, _>(|b, p| async move { provider_test(&b, p).await });
+    router.handle::<CredentialStatusGet, _, _>(|b, _| async move { credential_status(&b).await });
+    router.handle::<CredentialPrompt, _, _>(|b, p| async move { credential_prompt(&b, p).await });
+    router.handle::<CredentialDelete, _, _>(|b, p| async move { credential_delete(&b, p).await });
+    router.handle::<ModelLocalStatus, _, _>(|b, _| async move { local_status(&b).await });
+    router.handle::<ModelLocalPull, _, _>(|b, p| async move { local_pull(b, p) });
+}
+
+/// Turns host updates into events of topic `model`, sending full objects.
+pub async fn project(bridge: &Bridge, event: &HostEvent) {
+    if let HostEvent::Host(update) = event {
+        match update {
+            v3::HostUpdate::CatalogChanged | v3::HostUpdate::CredentialChanged { .. } => {
+                sync(bridge).await;
+            }
+            v3::HostUpdate::UsageRecorded { call_id } => {
+                super::usage::recorded(bridge, call_id).await;
+            }
+            _ => {}
+        }
+    }
+}
+
+/// Recomputes the views and publishes what changed since the last snapshot.
+/// The snapshot, the comparison and the publishes all happen under the models
+/// lock, so two concurrent syncs cannot overwrite a newer view or swap events.
+async fn sync(bridge: &Bridge) {
+    let mut guard = bridge.models.lock();
+    sync_locked(bridge, &mut guard);
+}
+
+fn sync_locked(bridge: &Bridge, guard: &mut Option<view::Snapshot>) {
+    let next = view::snapshot(&bridge.state);
+    let Some(previous) = guard.as_ref() else {
+        *guard = Some(next);
+        return;
+    };
+    let mut events: Vec<ModelEvent> = Vec::new();
+    for status in &next.credentials {
+        let old = previous
+            .credentials
+            .iter()
+            .find(|old| old.provider_id == status.provider_id);
+        if old != Some(status) {
+            events.push(ModelEvent::CredentialChanged(status.clone()));
+        }
+    }
+    for model in &next.models {
+        let old = previous
+            .models
+            .iter()
+            .find(|old| old.provider_id == model.provider_id && old.model_id == model.model_id);
+        if old != Some(model) {
+            events.push(ModelEvent::ModelUpdated(model.clone()));
+        }
+    }
+    for old in &previous.models {
+        if !next
+            .models
+            .iter()
+            .any(|model| model.provider_id == old.provider_id && model.model_id == old.model_id)
+        {
+            events.push(ModelEvent::ModelRemoved {
+                provider_id: old.provider_id.clone(),
+                model_id: old.model_id.clone(),
+            });
+        }
+    }
+    for provider in &next.providers {
+        let old = previous
+            .providers
+            .iter()
+            .find(|old| old.provider_id == provider.provider_id);
+        if old != Some(provider) {
+            events.push(ModelEvent::ProviderUpdated(provider.clone()));
+        }
+    }
+    for old in &previous.providers {
+        if !next
+            .providers
+            .iter()
+            .any(|provider| provider.provider_id == old.provider_id)
+        {
+            events.push(ModelEvent::ProviderRemoved {
+                provider_id: old.provider_id.clone(),
+            });
+        }
+    }
+    *guard = Some(next);
+    for event in &events {
+        bridge.hub.publish::<ModelTopic>(None, event);
+    }
+}
+
+/// `model.list` filters by provider when set.
+fn model_list_running(params: &ModelListParams) -> Option<String> {
+    params.provider_id.as_ref().map(|id| id.0.clone())
+}
+
+async fn model_list(bridge: &Bridge, params: ModelListParams) -> Result<ModelListResult> {
+    let watermark = bridge.hub.watermark::<ModelTopic>(None);
+    let listed: v3::ModelsListResult = bridge.v3("models/list", &v3::ModelsListParams {}).await?;
+    let provider = model_list_running(&params);
+    let entries = listed
+        .models
+        .into_iter()
+        .filter(|entry| {
+            provider
+                .as_deref()
+                .is_none_or(|id| entry.provider_id.as_str() == id)
+        })
+        .collect();
+    Ok(ModelListResult {
+        items: view::model_views(&bridge.state, entries),
+        watermark,
+    })
+}
+
+fn provider_list(bridge: &Bridge) -> ProviderListResult {
+    let watermark = bridge.hub.watermark::<ModelTopic>(None);
+    let models = view::models_from_gateway(&bridge.state);
+    ProviderListResult {
+        items: view::provider_views(&bridge.state, &models),
+        watermark,
+    }
+}
+
+fn refresh(bridge: Arc<Bridge>, params: ModelRefreshParams) -> Result<JobAccepted> {
+    let provider_id = params
+        .provider_id
+        .map(|id| v3::ProviderId::from(id.0.as_str()));
+    if let Some(id) = &provider_id
+        && !bridge
+            .state
+            .gateway
+            .providers()
+            .iter()
+            .any(|provider| &provider.id == id)
+    {
+        return Err(not_found("Không tìm thấy provider này."));
+    }
+    let title = match &provider_id {
+        Some(id) => format!("Làm mới danh mục model của {}", id.as_str()),
+        None => "Làm mới danh mục model".to_string(),
+    };
+    let host = Arc::clone(&bridge);
+    Ok(bridge
+        .jobs
+        .start::<ModelRefresh, _, _>(title, move |_| async move {
+            let request = v3::ModelsRefreshParams {
+                provider_id: provider_id.clone(),
+            };
+            let result: v3::ModelsRefreshResult = host.v3("models/refresh", &request).await?;
+            Ok(ModelRefreshResult {
+                models: u32::try_from(result.models.get()).unwrap_or(u32::MAX),
+            })
+        }))
+}
+
+async fn enabled_set(
+    bridge: &Bridge,
+    params: ModelEnabledSetParams,
+) -> Result<ModelEnabledSetResult> {
+    if params.models.is_empty() {
+        return Err(error::invalid(
+            "models",
+            "Cần ít nhất một model để đổi trạng thái.",
+        ));
+    }
+    let provider_id = params.provider_id.0.clone();
+    let entries = bridge.state.gateway.list();
+    for change in &params.models {
+        let found = entries.iter().any(|entry| {
+            entry.provider_id.as_str() == provider_id
+                && entry.model_id.as_str() == change.model_id.0
+        });
+        if !found {
+            return Err(not_found(&format!(
+                "Không tìm thấy model {} trong provider này.",
+                change.model_id.0
+            )));
+        }
+    }
+    let changes = params.models.clone();
+    bridge
+        .state
+        .update_model_settings(|settings| {
+            for change in &changes {
+                let reference = v3::ModelRef {
+                    provider_id: v3::ProviderId::from(provider_id.as_str()),
+                    model_id: v3::ModelId::from(change.model_id.0.as_str()),
+                };
+                let paid = entries
+                    .iter()
+                    .find(|entry| {
+                        entry.provider_id.as_str() == provider_id
+                            && entry.model_id.as_str() == change.model_id.0
+                    })
+                    .is_some_and(|entry| !(entry.free || entry.local));
+                if change.enabled {
+                    settings.disabled_models.retain(|model| model != &reference);
+                    if paid && !settings.enabled_paid_models.contains(&reference) {
+                        settings.enabled_paid_models.push(reference);
+                    }
+                } else {
+                    settings
+                        .enabled_paid_models
+                        .retain(|model| model != &reference);
+                    if !settings.disabled_models.contains(&reference) {
+                        settings.disabled_models.push(reference);
+                    }
+                }
+            }
+        })
+        .await
+        .map_err(error::from_code)?;
+    sync(bridge).await;
+    let watermark = bridge.hub.watermark::<ModelTopic>(None);
+    let items = view::models_from_gateway(&bridge.state)
+        .into_iter()
+        .filter(|model| model.provider_id.0 == provider_id)
+        .collect();
+    Ok(ModelEnabledSetResult { items, watermark })
+}
+
+async fn provider_upsert(bridge: &Bridge, params: ProviderUpsertParams) -> Result<Provider> {
+    let id = params.provider_id.0.clone();
+    check_provider_revision(bridge, &id, params.expected_revision)?;
+    let request = v3::ProvidersUpsertParams {
+        id: v3::ProviderId::from(id.as_str()),
+        name: params.name,
+        protocol: convert::v3_protocol(params.protocol),
+        protocols: params
+            .protocols
+            .unwrap_or_default()
+            .into_iter()
+            .map(convert::v3_protocol)
+            .collect(),
+        base_url: params.base_url,
+        auth: v3_auth(params.auth),
+    };
+    bridge
+        .v3::<_, v3::ProvidersUpsertResult>("providers/upsert", &request)
+        .await?;
+    bridge.settled().await;
+    view::provider(&bridge.state, &id)
+        .ok_or_else(|| error::internal("provider missing after upsert"))
+}
+
+async fn provider_remove(bridge: &Bridge, params: ProviderRemoveParams) -> Result<Empty> {
+    let id = params.provider_id.0.clone();
+    if view::provider(&bridge.state, &id).is_none() {
+        return Err(not_found("Không tìm thấy provider này."));
+    }
+    check_provider_revision(bridge, &id, params.expected_revision)?;
+    bridge
+        .v3::<_, v3::ProvidersRemoveResult>(
+            "providers/remove",
+            &v3::ProvidersRemoveParams {
+                id: v3::ProviderId::from(id.as_str()),
+            },
+        )
+        .await?;
+    bridge.settled().await;
+    Ok(Empty {})
+}
+
+fn check_provider_revision(bridge: &Bridge, id: &str, expected: Option<SafeU64>) -> Result<()> {
+    let Some(expected) = expected else {
+        return Ok(());
+    };
+    let Some(current) = view::provider(&bridge.state, id) else {
+        return Ok(());
+    };
+    if expected.get() != current.revision.get() {
+        return Err(conflict(
+            "Provider đã thay đổi ở nơi khác. Mở lại rồi thử tiếp.",
+            current.revision.get(),
+        ));
+    }
+    Ok(())
+}
+
+async fn provider_enabled_set(
+    bridge: &Bridge,
+    params: ProviderEnabledSetParams,
+) -> Result<Provider> {
+    let id = params.provider_id.0.clone();
+    let current = view::provider(&bridge.state, &id)
+        .ok_or_else(|| not_found("Không tìm thấy provider này."))?;
+    if let Some(expected) = params.expected_revision
+        && expected.get() != current.revision.get()
+    {
+        return Err(conflict(
+            "Provider đã thay đổi ở nơi khác. Mở lại rồi thử tiếp.",
+            current.revision.get(),
+        ));
+    }
+    bridge
+        .state
+        .set_provider_enabled(&v3::ProviderId::from(id.as_str()), params.enabled)
+        .await
+        .map_err(|_| error::internal("save provider switch"))?;
+    sync(bridge).await;
+    view::provider(&bridge.state, &id)
+        .ok_or_else(|| error::internal("provider missing after switch"))
+}
+
+async fn provider_test(bridge: &Bridge, params: ProviderTestParams) -> Result<ProviderTestResult> {
+    let id = params.provider_id.0.clone();
+    let result: v3::ProvidersTestResult = bridge
+        .v3(
+            "providers/test",
+            &v3::ProvidersTestParams {
+                provider_id: v3::ProviderId::from(id.as_str()),
+            },
+        )
+        .await?;
+    bridge.settled().await;
+    let detail = bridge
+        .state
+        .recent_api_calls_snapshot()
+        .into_iter()
+        .find(|entry| entry.source == v3::ApiCallSource::Probe && entry.provider_id.as_str() == id)
+        .and_then(|entry| entry.error)
+        .filter(|text| !text.trim().is_empty());
+    let error_code = view::test_error(result.error_code.as_deref());
+    sync(bridge).await;
+    Ok(ProviderTestResult {
+        ok: result.ok,
+        latency_ms: result.latency_ms.map(convert::num),
+        error: if result.ok { None } else { detail },
+        error_code,
+        codex_limits: result
+            .codex_limits
+            .into_iter()
+            .map(view::codex_limit)
+            .collect(),
+    })
+}
+
+async fn credential_status(bridge: &Bridge) -> Result<CredentialStatusResult> {
+    let watermark = bridge.hub.watermark::<ModelTopic>(None);
+    let listed: Vec<v3::CredentialStatus> = bridge
+        .v3("credentials/status", &v3::CredentialsStatusParams {})
+        .await?;
+    Ok(CredentialStatusResult {
+        items: listed.into_iter().map(credential).collect(),
+        watermark,
+    })
+}
+
+async fn credential_prompt(
+    bridge: &Bridge,
+    params: CredentialPromptParams,
+) -> Result<CredentialPromptResult> {
+    let request = v3::CredentialsPromptParams {
+        provider_id: v3::ProviderId::from(params.provider_id.0.as_str()),
+        parent_hwnd: params
+            .parent_hwnd
+            .map_or(v3::SafeU64::new(0), convert::v3_num),
+    };
+    let outcome: v3::CredentialsPromptResult = bridge.v3("credentials/prompt", &request).await?;
+    bridge.settled().await;
+    let error_code = match outcome.error_code.as_deref() {
+        Some("doubled_paste") => Some(CredentialPromptError::DoubledPaste),
+        Some("bad_format") => Some(CredentialPromptError::BadFormat),
+        _ => None,
+    };
+    Ok(CredentialPromptResult {
+        stored: outcome.stored,
+        error_code,
+    })
+}
+
+async fn credential_delete(
+    bridge: &Bridge,
+    params: CredentialDeleteParams,
+) -> Result<CredentialStatus> {
+    let id = params.provider_id.0.clone();
+    bridge
+        .v3::<_, v3::CredentialsDeleteResult>(
+            "credentials/delete",
+            &v3::CredentialsDeleteParams {
+                provider_id: v3::ProviderId::from(id.as_str()),
+            },
+        )
+        .await?;
+    bridge.settled().await;
+    let listed: Vec<v3::CredentialStatus> = bridge
+        .v3("credentials/status", &v3::CredentialsStatusParams {})
+        .await?;
+    Ok(listed
+        .into_iter()
+        .find(|status| status.provider_id.as_str() == id)
+        .map(credential)
+        .unwrap_or(CredentialStatus {
+            provider_id: params.provider_id,
+            has_key: false,
+        }))
+}
+
+async fn local_status(bridge: &Bridge) -> Result<LocalModelStatus> {
+    let status: v3::OllamaStatusResult = bridge
+        .v3("ollama/status", &v3::OllamaStatusParams {})
+        .await?;
+    Ok(LocalModelStatus {
+        running: status.running,
+        version: status.version,
+        gpu: status.gpu.map(|gpu| GpuInfo {
+            name: gpu.name,
+            vram_total_mib: convert::num(gpu.vram_total_mib),
+            vram_used_mib: convert::num(gpu.vram_used_mib),
+        }),
+        loaded: status
+            .loaded
+            .into_iter()
+            .map(|loaded| LocalModelLoaded {
+                model: loaded.model,
+                size_vram_mib: convert::num(loaded.size_vram_mib),
+                until_ms: loaded.until_ms.map(convert::num),
+            })
+            .collect(),
+    })
+}
+
+fn local_pull(bridge: Arc<Bridge>, params: ModelLocalPullParams) -> Result<JobAccepted> {
+    let model = params.model.trim().to_string();
+    if model.is_empty() {
+        return Err(error::invalid("model", "Tên model không được để trống."));
+    }
+    let title = format!("Tải model {model}");
+    let host = Arc::clone(&bridge);
+    Ok(bridge
+        .jobs
+        .start::<ModelLocalPull, _, _>(title, move |_| async move {
+            let request = v3::OllamaPullParams {
+                model: model.clone(),
+            };
+            host.v3::<_, v3::OllamaPullResult>("ollama/pull", &request)
+                .await?;
+            Ok(Empty {})
+        }))
+}
+
+fn credential(status: v3::CredentialStatus) -> CredentialStatus {
+    CredentialStatus {
+        provider_id: status.provider_id.0.into(),
+        has_key: status.has_key,
+    }
+}
+
+fn not_found(message: &str) -> ApiError {
+    ApiError::new(ErrorCode::NotFound, message)
+}
+
+pub(super) fn conflict(message: &str, current_revision: u64) -> ApiError {
+    ApiError::new(ErrorCode::Conflict, message).with_details(ErrorDetails {
+        current_revision: Some(SafeU64::new(current_revision)),
+        ..ErrorDetails::default()
+    })
+}
+
+fn v3_auth(kind: AuthKind) -> v3::AuthKind {
+    match kind {
+        AuthKind::Bearer => v3::AuthKind::Bearer,
+        AuthKind::XApiKey => v3::AuthKind::XApiKey,
+        AuthKind::XGoogApiKey => v3::AuthKind::XGoogApiKey,
+        AuthKind::None => v3::AuthKind::None,
+    }
+}
