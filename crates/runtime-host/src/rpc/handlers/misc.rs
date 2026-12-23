@@ -345,6 +345,7 @@ async fn providers_remove(ctx: Arc<HostContext>, params: Value) -> HandlerResult
         .gateway
         .remove_provider(&params.id)
         .map_err(catalog_error)?;
+    state.provider_probes.remove(&params.id);
     // Clean up any credential stored for the removed custom provider so stale
     // secrets are not left behind in Windows Credential Manager.
     let key_cleaned = if let Some(memory) = &state.test_credentials {
@@ -410,6 +411,7 @@ async fn providers_test(ctx: Arc<HostContext>, params: Value) -> HandlerResult {
         .gateway
         .test_provider_detailed(&params.provider_id)
         .await;
+    state.record_provider_probe(&params.provider_id, &result, error_detail.as_deref());
     let ended_ms = windagent_store::now_ms().max(0) as u64;
     let call_id = CallId::from(format!("probe-{}", uuid::Uuid::new_v4()));
     state.record_api_call(ApiCallLogEntry {
@@ -1164,6 +1166,9 @@ async fn settings_update(ctx: Arc<HostContext>, params: Value) -> Result<Value, 
     state
         .gateway
         .configure_model_selection(&params.settings.disabled_models, &effective_paid);
+    state
+        .gateway
+        .configure_disabled_providers(&params.settings.disabled_providers);
     state.gateway.configure(
         params.settings.routing.clone(),
         params.settings.budgets.clone(),

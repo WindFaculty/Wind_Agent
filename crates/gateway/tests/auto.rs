@@ -247,6 +247,7 @@ async fn auto_uses_mock_decision_classifier_and_prefers_free_first() {
 
     let decision = gateway
         .resolve_auto(AutoResolveInput {
+            caller: windagent_gateway::AutoCaller::Main,
             user_prompt: "Chào bạn".to_string(),
             context_summary: String::new(),
             has_tools: true,
@@ -301,6 +302,7 @@ async fn auto_tier_fallback_goes_up_then_down_and_returns_vietnamese_error_when_
 
     let up = gateway
         .resolve_auto(AutoResolveInput {
+            caller: windagent_gateway::AutoCaller::Main,
             user_prompt: "Write a unit test for parsing".to_string(),
             context_summary: String::new(),
             has_tools: true,
@@ -312,6 +314,7 @@ async fn auto_tier_fallback_goes_up_then_down_and_returns_vietnamese_error_when_
     assert_eq!(up.chosen, model_ref("p", "strong-model"));
 
     let resolve = || AutoResolveInput {
+        caller: windagent_gateway::AutoCaller::Main,
         user_prompt: "Write a unit test for parsing".to_string(),
         context_summary: String::new(),
         has_tools: true,
@@ -347,6 +350,7 @@ async fn auto_tier_fallback_goes_up_then_down_and_returns_vietnamese_error_when_
     .unwrap();
     let down = gateway_down
         .resolve_auto(AutoResolveInput {
+            caller: windagent_gateway::AutoCaller::Main,
             user_prompt: "Refactor entire architecture across multiple files".to_string(),
             context_summary: String::new(),
             has_tools: true,
@@ -376,6 +380,7 @@ async fn auto_tier_fallback_goes_up_then_down_and_returns_vietnamese_error_when_
     .unwrap();
     let err = gateway_empty
         .resolve_auto(AutoResolveInput {
+            caller: windagent_gateway::AutoCaller::Main,
             user_prompt: "Xin chào".to_string(),
             context_summary: String::new(),
             has_tools: true,
@@ -507,6 +512,7 @@ async fn cold_ollama_classifier_uses_deterministic_and_warms_in_background_respe
 
     let decision = gateway
         .resolve_auto(AutoResolveInput {
+            caller: windagent_gateway::AutoCaller::Main,
             user_prompt: "Sửa lỗi trong budget.rs".to_string(),
             context_summary: String::new(),
             has_tools: true,

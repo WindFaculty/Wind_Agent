@@ -3051,6 +3051,10 @@ export interface HostSettings {
    */
   disabled_models?: ModelRef[];
   /**
+   * Providers switched off in the Gateway page. Empty means every provider is on.
+   */
+  disabled_providers?: string[];
+  /**
    * Explicit opt-ins for paid models and models without known pricing.
    */
   enabled_paid_models?: ModelRef[];

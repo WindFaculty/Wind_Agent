@@ -284,3 +284,160 @@ fn rebuild_skips_a_directory_that_does_not_exist() {
     );
     assert!(!profile.index_path().is_dir());
 }
+
+/// Schema 4 `model_calls`, before the usage-ledger columns existed.
+const V4_MODEL_CALLS: &str = "
+CREATE TABLE model_calls (
+    call_id TEXT PRIMARY KEY,
+    session_id TEXT NOT NULL,
+    turn_id TEXT,
+    provider_id TEXT NOT NULL,
+    model_id TEXT NOT NULL,
+    protocol TEXT NOT NULL,
+    started INTEGER NOT NULL,
+    first_byte_ms INTEGER,
+    ended INTEGER,
+    input_tokens INTEGER,
+    output_tokens INTEGER,
+    reasoning_tokens INTEGER,
+    cache_read_tokens INTEGER,
+    cache_write_tokens INTEGER,
+    error TEXT,
+    source TEXT NOT NULL DEFAULT 'internal'
+);
+";
+
+#[test]
+fn opening_a_v4_index_migrates_the_usage_ledger_in_place() {
+    use windagent_store::index::ModelCallFilter;
+
+    let dir = tempdir().unwrap();
+    let path = dir.path().join("windagent.sqlite");
+    {
+        let conn = Connection::open(&path).unwrap();
+        conn.execute_batch(V4_MODEL_CALLS).unwrap();
+        conn.execute(
+            "INSERT INTO model_calls \
+             (call_id, session_id, turn_id, provider_id, model_id, protocol, started, \
+              first_byte_ms, ended, input_tokens, output_tokens, reasoning_tokens, \
+              cache_read_tokens, cache_write_tokens, error, source) \
+             VALUES ('old', 's-old', 't-old', 'p', 'm', 'openai_chat', 1000, 120, 1500, \
+              10, 5, 0, 0, 0, NULL, 'internal')",
+            [],
+        )
+        .unwrap();
+        conn.pragma_update(None, "user_version", 4).unwrap();
+    }
+    assert!(
+        !needs_rebuild(&path).unwrap(),
+        "a v4 index is migrated in place, not rebuilt"
+    );
+
+    let writer = IndexWriter::open(&path).unwrap();
+    writer.close().unwrap();
+
+    {
+        let conn = Connection::open(&path).unwrap();
+        let version: i64 = conn
+            .query_row("PRAGMA user_version", [], |row| row.get(0))
+            .unwrap();
+        assert_eq!(version, i64::from(SCHEMA_VERSION));
+        conn.execute(
+            "INSERT INTO model_calls \
+             (call_id, session_id, turn_id, provider_id, model_id, protocol, started, \
+              ended, input_tokens, output_tokens, error, source, caller, task_kind, \
+              routing, attempts) \
+             VALUES ('new-ok', 's-new', 't-new', 'q', 'n', 'openai_chat', 2000, 2500, \
+              20, 7, NULL, 'internal', \
+              '{\"kind\":\"worker\",\"name\":\"Khảo sát\"}', 'code', \
+              '{\"cause\":\"auto\",\"note\":\"Auto, luật 1\"}', \
+              '[{\"provider_id\":\"p\",\"model_id\":\"m\"},{\"provider_id\":\"q\",\"model_id\":\"n\"}]')",
+            [],
+        )
+        .unwrap();
+        conn.execute(
+            "INSERT INTO model_calls \
+             (call_id, session_id, turn_id, provider_id, model_id, protocol, started, \
+              ended, input_tokens, output_tokens, error, source) \
+             VALUES ('new-error', 's-new', 't-new', 'q', 'n', 'openai_chat', 3000, \
+              3100, 5, 0, 'Provider trả lỗi: 429', 'internal')",
+            [],
+        )
+        .unwrap();
+    }
+
+    let reader = IndexReader::open(&path).unwrap();
+    let first = reader
+        .model_call_page(&ModelCallFilter {
+            from: 0,
+            to: 10_000,
+            limit: 2,
+            ..ModelCallFilter::default()
+        })
+        .unwrap();
+    assert_eq!(first.total, 3);
+    assert_eq!(first.errors, 1);
+    assert!(first.has_more);
+    let ids: Vec<&str> = first.rows.iter().map(|row| row.call_id.as_str()).collect();
+    assert_eq!(ids, vec!["new-error", "new-ok"]);
+    let ok = &first.rows[1];
+    let caller = ok.caller.as_ref().expect("caller column parsed");
+    assert_eq!(caller.kind, "worker");
+    assert_eq!(caller.name.as_deref(), Some("Khảo sát"));
+    assert_eq!(ok.task_kind.as_deref(), Some("code"));
+    let routing = ok.routing.as_ref().expect("routing column parsed");
+    assert_eq!(routing.cause, "auto");
+    assert_eq!(routing.note.as_deref(), Some("Auto, luật 1"));
+    assert_eq!(ok.attempts.len(), 2);
+    assert_eq!(ok.attempts[1].provider_id, "q");
+    assert_eq!(ok.attempts[1].model_id, "n");
+
+    let cursor = (first.rows[1].started, first.rows[1].call_id.clone());
+    let second = reader
+        .model_call_page(&ModelCallFilter {
+            from: 0,
+            to: 10_000,
+            cursor: Some(cursor),
+            limit: 2,
+            ..ModelCallFilter::default()
+        })
+        .unwrap();
+    assert!(!second.has_more);
+    assert_eq!(second.rows.len(), 1);
+    let old = &second.rows[0];
+    assert_eq!(old.call_id, "old");
+    assert!(old.caller.is_none());
+    assert!(old.task_kind.is_none());
+    assert!(old.routing.is_none());
+    assert!(old.attempts.is_empty());
+    assert_eq!(old.input_tokens, Some(10));
+
+    let failed = reader
+        .model_call_page(&ModelCallFilter {
+            from: 0,
+            to: 10_000,
+            ok: Some(false),
+            limit: 10,
+            ..ModelCallFilter::default()
+        })
+        .unwrap();
+    assert_eq!(failed.total, 1);
+    assert_eq!(failed.rows[0].call_id, "new-error");
+
+    let breakdown = reader.usage_breakdown(0, 10_000).unwrap();
+    let old_bucket = breakdown
+        .iter()
+        .find(|row| row.provider_id == "p")
+        .expect("old bucket");
+    assert_eq!(old_bucket.calls, 1);
+    assert_eq!(old_bucket.errors, 0);
+    assert_eq!(old_bucket.input_tokens, 10);
+    let new_bucket = breakdown
+        .iter()
+        .find(|row| row.provider_id == "q")
+        .expect("new bucket");
+    assert_eq!(new_bucket.calls, 2);
+    assert_eq!(new_bucket.errors, 1);
+    assert_eq!(new_bucket.input_tokens, 25);
+    assert_eq!(new_bucket.output_tokens, 7);
+}

@@ -1145,6 +1145,7 @@ async fn codex_is_never_selected_by_derived_or_auto_failover() {
     );
     let resolved = gateway2
         .resolve_auto(AutoResolveInput {
+            caller: windagent_gateway::AutoCaller::Main,
             user_prompt: "hello".to_string(),
             context_summary: String::new(),
             has_tools: false,

@@ -1047,6 +1047,10 @@ mod tests {
                 stop_reason: Some("tool_calls".to_string()),
                 error: None,
                 source: source.map(str::to_string),
+                caller: None,
+                task_kind: None,
+                routing: None,
+                attempts: Vec::new(),
             }),
         )
     }

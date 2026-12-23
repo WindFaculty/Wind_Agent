@@ -22,8 +22,8 @@ use serde_json::json;
 use tokio::sync::{Notify, mpsc};
 use tokio_util::sync::CancellationToken;
 use windagent_gateway::{
-    Gateway, GatewayConfig, GatewayPolicy, LoopbackGateway, MemoryCredentials, PlatformCredentials,
-    UsageSource,
+    AutoRoutingConfig, Gateway, GatewayConfig, GatewayPolicy, LoopbackGateway, MemoryCredentials,
+    PlatformCredentials, UsageSource,
     catalog::ModelCatalogEntry,
     credentials::CredentialSource,
     providers::is_secure_base_url,
@@ -36,7 +36,7 @@ use windagent_protocol::{
     v3::{
         ApiCallLogEntry, ApiCallSource, BrowserUpdate, Budget, BudgetScope, CallId, ErrorCode,
         HostSettings, ModelRef, OrchDispatch, OrchDispatchId, OrchIsolation, OrchMessageKind,
-        ProviderId, SafeU64, SessionId, StorageMode, WorkspaceId,
+        ProviderId, ProvidersTestResult, SafeU64, SessionId, StorageMode, WorkspaceId,
     },
 };
 use windagent_store::{
@@ -444,6 +444,8 @@ pub struct HostState {
     /// In-memory ring buffer of recent provider API calls (model calls, probes,
     /// catalog refreshes and non-session calls) for real-time log inspection.
     pub recent_api_calls: Mutex<VecDeque<ApiCallLogEntry>>,
+    /// Last `provider.test` result per provider, kept across restarts.
+    pub provider_probes: crate::provider_probes::ProviderProbeStore,
     /// Opt-in per-step stream retry budget for agent sessions
     /// (`WINDAGENT_AGENT_STREAM_RETRY_BUDGET_SECS`).
     pub agent_stream_retry_budget: Option<Duration>,
@@ -541,6 +543,9 @@ impl HostState {
             profile_root.logs_dir().join("gateway-events.jsonl"),
         )))
         .with_auto_model(settings.auto_model.clone())
+        .with_auto_routing(crate::auto_routing::load_auto_routing(
+            &crate::auto_routing::auto_routing_path(&profile_root),
+        ))
         .with_budgets(settings.budgets.clone())
         .with_price_cache_path(profile_root.cache_dir().join("openrouter-prices.json"))
         .with_rate_limits_path(profile_root.root().join("usage").join("rate_limits.json"));
@@ -617,6 +622,7 @@ impl HostState {
             }
         }
         gateway.configure_model_selection(&settings.disabled_models, &effective_paid);
+        gateway.configure_disabled_providers(&settings.disabled_providers);
         gateway.configure_rate_limits(&settings.rate_limits);
         if let Some(driver) = settings
             .browser
@@ -886,6 +892,9 @@ impl HostState {
             recovery_started: AtomicBool::new(false),
             usage_calls: Arc::clone(&usage_calls),
             recent_api_calls: Mutex::new(VecDeque::new()),
+            provider_probes: crate::provider_probes::ProviderProbeStore::load(
+                profile_root.root().join("provider_probes.json"),
+            ),
             agent_stream_retry_budget,
             vm: vm_service,
             vm_sessions: Arc::new(crate::vm_session::VmSessionManager::new()),
@@ -1598,6 +1607,81 @@ impl HostState {
             .unwrap_or_else(|_| default_settings())
     }
 
+    /// Validates, saves (revision-guarded) and applies the automatic-model
+    /// routing config (`model.auto.set`).
+    pub fn save_auto_routing(
+        &self,
+        expected_revision: Option<u64>,
+        next: AutoRoutingConfig,
+    ) -> Result<AutoRoutingConfig, crate::auto_routing::AutoRoutingError> {
+        let saved = crate::auto_routing::save_auto_routing(
+            &crate::auto_routing::auto_routing_path(&self.profile_root),
+            expected_revision,
+            next,
+        )?;
+        self.gateway.configure_auto_routing(Some(saved.clone()));
+        Ok(saved)
+    }
+
+    /// The saved automatic-model routing config, if any.
+    #[must_use]
+    pub fn auto_routing(&self) -> Option<AutoRoutingConfig> {
+        self.gateway.auto_routing()
+    }
+
+    /// Switches one provider on or off in settings and applies it to the
+    /// gateway at once. Disabled providers are skipped by auto, failover and
+    /// the model catalogue, and direct calls to them fail with a clear error.
+    pub async fn set_provider_enabled(
+        &self,
+        provider_id: &ProviderId,
+        enabled: bool,
+    ) -> Result<(), ErrorCode> {
+        let _guard = self.settings_lock.lock().await;
+        let mut next = self.settings_snapshot();
+        next.disabled_providers.retain(|id| id != provider_id);
+        if !enabled {
+            next.disabled_providers.push(provider_id.clone());
+        }
+        save_settings(&self.profile_root, &next).map_err(|_| ErrorCode::Internal)?;
+        if let Ok(mut slot) = self.settings.write() {
+            *slot = next.clone();
+        }
+        self.gateway
+            .configure_disabled_providers(&next.disabled_providers);
+        Ok(())
+    }
+
+    /// Stores the outcome of one `provider.test` so it survives a restart.
+    pub fn record_provider_probe(
+        &self,
+        provider_id: &ProviderId,
+        result: &ProvidersTestResult,
+        error: Option<&str>,
+    ) {
+        let now = windagent_store::now_ms().max(0) as u64;
+        let probe = crate::provider_probes::ProviderProbe {
+            provider_id: provider_id.clone(),
+            ok: result.ok,
+            latency_ms: result.latency_ms.unwrap_or_else(|| SafeU64::new(0)),
+            tested_at_ms: SafeU64::saturating(now),
+            error: error.map(str::to_string),
+            error_code: result.error_code.clone(),
+        };
+        if let Err(failure) = self.provider_probes.record(probe) {
+            self.log
+                .log("provider_probe_save_failed", json!({ "error": failure }));
+        }
+    }
+
+    /// Last probe result of one provider, if it was tested before.
+    pub fn provider_probe(
+        &self,
+        provider_id: &ProviderId,
+    ) -> Option<crate::provider_probes::ProviderProbe> {
+        self.provider_probes.get(provider_id)
+    }
+
     pub fn recovery_view(&self) -> RecoveryView {
         self.recovery
             .read()
@@ -2305,6 +2389,7 @@ pub fn default_settings() -> HostSettings {
         host_permission_mode: None,
         safety_judge: None,
         disabled_models: Vec::new(),
+        disabled_providers: Vec::new(),
         enabled_paid_models: Vec::new(),
         default_model: None,
         summary_model: None,

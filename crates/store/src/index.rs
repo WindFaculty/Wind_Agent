@@ -19,12 +19,15 @@ use windagent_protocol::v3::{
 };
 
 use crate::eventlog::{
-    EventRecord, SessionCreated, StoredEvent, TurnCompleted, TurnStateChanged, read_log,
+    EventRecord, ModelCallAttempt, ModelCallCaller, ModelCallRouting, SessionCreated, StoredEvent,
+    TurnCompleted, TurnStateChanged, read_log,
 };
 use crate::{Result, StoreError};
 
 /// Index schema version stored in `PRAGMA user_version`.
-pub const SCHEMA_VERSION: u32 = 4;
+pub const SCHEMA_VERSION: u32 = 5;
+/// Oldest schema version that is migrated in place on open instead of rebuilt.
+pub const MIN_MIGRATABLE_VERSION: u32 = 4;
 /// Checkpoint the WAL after this long without writes.
 pub const IDLE_CHECKPOINT: Duration = Duration::from_secs(60);
 
@@ -158,7 +161,11 @@ CREATE TABLE IF NOT EXISTS model_calls (
     cache_read_tokens INTEGER,
     cache_write_tokens INTEGER,
     error TEXT,
-    source TEXT NOT NULL DEFAULT 'internal'
+    source TEXT NOT NULL DEFAULT 'internal',
+    caller TEXT,
+    task_kind TEXT,
+    routing TEXT,
+    attempts TEXT
 );
 CREATE INDEX IF NOT EXISTS model_calls_session ON model_calls(session_id, started);
 CREATE INDEX IF NOT EXISTS model_calls_started ON model_calls(started);
@@ -274,6 +281,53 @@ pub struct ModelCallRow {
     pub cache_write_tokens: Option<u64>,
     pub error: Option<String>,
     pub source: String,
+    pub caller: Option<ModelCallCaller>,
+    pub task_kind: Option<String>,
+    pub routing: Option<ModelCallRouting>,
+    pub attempts: Vec<ModelCallAttempt>,
+}
+
+/// Filters of the usage call ledger page (`usage.call.list`).
+#[derive(Debug, Clone, Default)]
+pub struct ModelCallFilter {
+    /// Start of the range, inclusive.
+    pub from: i64,
+    /// End of the range, exclusive.
+    pub to: i64,
+    pub provider_id: Option<String>,
+    pub model_id: Option<String>,
+    pub session_id: Option<String>,
+    /// `Some(true)` keeps successful calls only, `Some(false)` failed calls only.
+    pub ok: Option<bool>,
+    /// Keyset cursor: `(started, call_id)` of the last row of the previous page.
+    pub cursor: Option<(i64, String)>,
+    pub limit: usize,
+}
+
+/// One page of the usage call ledger, newest first.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ModelCallPage {
+    pub rows: Vec<ModelCallRow>,
+    /// Matching calls in the whole range, not only this page.
+    pub total: u64,
+    /// Failed calls among them.
+    pub errors: u64,
+    /// More rows follow the last one of this page.
+    pub has_more: bool,
+}
+
+/// One day/provider/model bucket of the usage ledger.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct UsageBreakdownRow {
+    pub day: String,
+    pub provider_id: String,
+    pub model_id: String,
+    pub input_tokens: u64,
+    pub output_tokens: u64,
+    pub reasoning_tokens: u64,
+    pub cache_tokens: u64,
+    pub calls: u64,
+    pub errors: u64,
 }
 
 /// One file in a change set, as stored by the projection.
@@ -460,16 +514,44 @@ fn open_writer_connection(index_path: &Path) -> Result<Connection> {
     if version == 0 {
         create_schema(&conn)?;
     } else if version != i64::from(SCHEMA_VERSION) {
-        return Err(StoreError::SchemaVersion {
-            found: u32::try_from(version).unwrap_or(0),
-            expected: SCHEMA_VERSION,
-        });
+        let found = u32::try_from(version).unwrap_or(0);
+        if (MIN_MIGRATABLE_VERSION..SCHEMA_VERSION).contains(&found) {
+            migrate_schema(&conn, found)?;
+        } else {
+            return Err(StoreError::SchemaVersion {
+                found,
+                expected: SCHEMA_VERSION,
+            });
+        }
     }
     Ok(conn)
 }
 
 fn create_schema(conn: &Connection) -> Result<()> {
     conn.execute_batch(SCHEMA_SQL)?;
+    conn.pragma_update(None, "user_version", SCHEMA_VERSION)?;
+    Ok(())
+}
+
+/// Adds columns introduced after schema 4 in place; additive and idempotent.
+fn migrate_schema(conn: &Connection, from: u32) -> Result<()> {
+    if from < 5 {
+        let mut stmt = conn.prepare("PRAGMA table_info(model_calls)")?;
+        let existing: Vec<String> = stmt
+            .query_map([], |row| row.get::<_, String>(1))?
+            .collect::<std::result::Result<Vec<_>, _>>()?;
+        drop(stmt);
+        for (name, ddl) in [
+            ("caller", "caller TEXT"),
+            ("task_kind", "task_kind TEXT"),
+            ("routing", "routing TEXT"),
+            ("attempts", "attempts TEXT"),
+        ] {
+            if !existing.iter().any(|column| column == name) {
+                conn.execute(&format!("ALTER TABLE model_calls ADD COLUMN {ddl}"), [])?;
+            }
+        }
+    }
     conn.pragma_update(None, "user_version", SCHEMA_VERSION)?;
     Ok(())
 }
@@ -768,12 +850,25 @@ fn apply_record(conn: &Connection, log_path: &Path, record: &EventRecord) -> Res
             }
         }
         StoredEvent::ModelCallFinished(payload) => {
+            let caller_json = payload
+                .caller
+                .as_ref()
+                .and_then(|caller| serde_json::to_string(caller).ok());
+            let routing_json = payload
+                .routing
+                .as_ref()
+                .and_then(|routing| serde_json::to_string(routing).ok());
+            let attempts_json = (!payload.attempts.is_empty())
+                .then(|| serde_json::to_string(&payload.attempts).ok())
+                .flatten();
             conn.execute(
                 "INSERT OR IGNORE INTO model_calls \
                  (call_id, session_id, turn_id, provider_id, model_id, protocol, started, \
                   first_byte_ms, ended, input_tokens, output_tokens, reasoning_tokens, \
-                  cache_read_tokens, cache_write_tokens, error, source) \
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16)",
+                  cache_read_tokens, cache_write_tokens, error, source, caller, task_kind, \
+                  routing, attempts) \
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, \
+                  ?17, ?18, ?19, ?20)",
                 params![
                     payload.call_id.as_str(),
                     session_id,
@@ -790,7 +885,11 @@ fn apply_record(conn: &Connection, log_path: &Path, record: &EventRecord) -> Res
                     to_i64_opt(payload.cache_read_tokens),
                     to_i64_opt(payload.cache_write_tokens),
                     payload.error,
-                    payload.source.as_deref().unwrap_or("internal")
+                    payload.source.as_deref().unwrap_or("internal"),
+                    caller_json,
+                    payload.task_kind,
+                    routing_json,
+                    attempts_json,
                 ],
             )?;
         }
@@ -1381,10 +1480,8 @@ impl IndexReader {
         let rows = match provider_id {
             Some(provider) => {
                 let sql = format!(
-                    "SELECT call_id, session_id, turn_id, provider_id, model_id, protocol, \
-                     started, first_byte_ms, ended, input_tokens, output_tokens, \
-                     reasoning_tokens, cache_read_tokens, cache_write_tokens, error, source \
-                     FROM model_calls WHERE started >= ?1 AND started < ?2 AND provider_id = ?3{error_filter} \
+                    "SELECT {MODEL_CALL_COLUMNS} FROM model_calls \
+                     WHERE started >= ?1 AND started < ?2 AND provider_id = ?3{error_filter} \
                      ORDER BY started DESC, call_id DESC LIMIT ?4"
                 );
                 let mut statement = self.conn.prepare(&sql)?;
@@ -1394,10 +1491,8 @@ impl IndexReader {
             }
             None => {
                 let sql = format!(
-                    "SELECT call_id, session_id, turn_id, provider_id, model_id, protocol, \
-                     started, first_byte_ms, ended, input_tokens, output_tokens, \
-                     reasoning_tokens, cache_read_tokens, cache_write_tokens, error, source \
-                     FROM model_calls WHERE started >= ?1 AND started < ?2{error_filter} \
+                    "SELECT {MODEL_CALL_COLUMNS} FROM model_calls \
+                     WHERE started >= ?1 AND started < ?2{error_filter} \
                      ORDER BY started DESC, call_id DESC LIMIT ?3"
                 );
                 let mut statement = self.conn.prepare(&sql)?;
@@ -1407,6 +1502,102 @@ impl IndexReader {
             }
         };
         Ok((rows, total.max(0) as u64, error_count.max(0) as u64))
+    }
+
+    /// One newest-first page of `model_calls` with the `usage.call.list`
+    /// filters, keyset-paginated by `(started, call_id)`. `total` and `errors`
+    /// count every row matching the filters, not only this page.
+    pub fn model_call_page(&self, filter: &ModelCallFilter) -> Result<ModelCallPage> {
+        use rusqlite::types::Value as Sql;
+        let mut clauses = vec!["started >= ?".to_string(), "started < ?".to_string()];
+        let mut base: Vec<Sql> = vec![Sql::Integer(filter.from), Sql::Integer(filter.to)];
+        for (column, value) in [
+            ("provider_id", &filter.provider_id),
+            ("model_id", &filter.model_id),
+            ("session_id", &filter.session_id),
+        ] {
+            if let Some(value) = value {
+                base.push(Sql::Text(value.clone()));
+                clauses.push(format!("{column} = ?{}", base.len()));
+            }
+        }
+        match filter.ok {
+            Some(true) => clauses.push("(error IS NULL OR error = '')".to_string()),
+            Some(false) => clauses.push("(error IS NOT NULL AND error != '')".to_string()),
+            None => {}
+        }
+        let where_sql = clauses.join(" AND ");
+        let count_sql = format!(
+            "SELECT COUNT(*), COALESCE(SUM(CASE WHEN error IS NOT NULL AND error != '' THEN 1 ELSE 0 END), 0) \
+             FROM model_calls WHERE {where_sql}"
+        );
+        let (total, errors): (i64, i64) =
+            self.conn
+                .query_row(&count_sql, rusqlite::params_from_iter(base.iter()), |row| {
+                    Ok((row.get(0)?, row.get(1)?))
+                })?;
+        let limit = i64::try_from(filter.limit.max(1)).unwrap_or(i64::MAX);
+        let mut page_clauses = where_sql;
+        let mut page_params = base;
+        if let Some((started, call_id)) = &filter.cursor {
+            let first = page_params.len() + 1;
+            page_clauses.push_str(&format!(
+                " AND (started < ?{first} OR (started = ?{first} AND call_id < ?{}))",
+                first + 1
+            ));
+            page_params.push(Sql::Integer(*started));
+            page_params.push(Sql::Text(call_id.clone()));
+        }
+        page_params.push(Sql::Integer(limit.saturating_add(1)));
+        let page_sql = format!(
+            "SELECT {MODEL_CALL_COLUMNS} FROM model_calls WHERE {page_clauses} \
+             ORDER BY started DESC, call_id DESC LIMIT ?{}",
+            page_params.len()
+        );
+        let mut statement = self.conn.prepare(&page_sql)?;
+        let mapped = statement.query_map(
+            rusqlite::params_from_iter(page_params.iter()),
+            model_call_from_row,
+        )?;
+        let mut rows = collect(mapped)?;
+        let has_more = rows.len() as i64 > limit;
+        if has_more {
+            rows.truncate(usize::try_from(limit).unwrap_or(usize::MAX));
+        }
+        Ok(ModelCallPage {
+            rows,
+            total: total.max(0) as u64,
+            errors: errors.max(0) as u64,
+            has_more,
+        })
+    }
+
+    /// Per day/provider/model usage with error counts, for `usage.summary`.
+    pub fn usage_breakdown(&self, from: i64, to: i64) -> Result<Vec<UsageBreakdownRow>> {
+        let sql = "SELECT strftime('%Y-%m-%d', started / 1000, 'unixepoch'), \
+             provider_id, model_id, \
+             COALESCE(SUM(input_tokens), 0), COALESCE(SUM(output_tokens), 0), \
+             COALESCE(SUM(reasoning_tokens), 0), \
+             COALESCE(SUM(cache_read_tokens), 0) + COALESCE(SUM(cache_write_tokens), 0), \
+             COUNT(*), \
+             COALESCE(SUM(CASE WHEN error IS NOT NULL AND error != '' THEN 1 ELSE 0 END), 0) \
+             FROM model_calls WHERE started >= ?1 AND started < ?2 \
+             GROUP BY 1, provider_id, model_id ORDER BY 1, provider_id, model_id";
+        let mut statement = self.conn.prepare(sql)?;
+        let rows = statement.query_map(params![from, to], |row| {
+            Ok(UsageBreakdownRow {
+                day: row.get::<_, Option<String>>(0)?.unwrap_or_default(),
+                provider_id: row.get(1)?,
+                model_id: row.get(2)?,
+                input_tokens: row.get::<_, i64>(3)?.max(0) as u64,
+                output_tokens: row.get::<_, i64>(4)?.max(0) as u64,
+                reasoning_tokens: row.get::<_, i64>(5)?.max(0) as u64,
+                cache_tokens: row.get::<_, i64>(6)?.max(0) as u64,
+                calls: row.get::<_, i64>(7)?.max(0) as u64,
+                errors: row.get::<_, i64>(8)?.max(0) as u64,
+            })
+        })?;
+        collect(rows)
     }
 
     /// Returns the subset of `call_ids` that are already present in `model_calls`.
@@ -1447,6 +1638,19 @@ impl IndexReader {
     }
 }
 
+const MODEL_CALL_COLUMNS: &str = "call_id, session_id, turn_id, provider_id, model_id, protocol, \
+    started, first_byte_ms, ended, input_tokens, output_tokens, reasoning_tokens, \
+    cache_read_tokens, cache_write_tokens, error, source, caller, task_kind, routing, attempts";
+
+fn parse_json_column<T: serde::de::DeserializeOwned>(
+    row: &rusqlite::Row<'_>,
+    index: usize,
+) -> rusqlite::Result<Option<T>> {
+    Ok(row
+        .get::<_, Option<String>>(index)?
+        .and_then(|raw| serde_json::from_str::<T>(&raw).ok()))
+}
+
 fn model_call_from_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<ModelCallRow> {
     let opt_u64 = |idx: usize| -> rusqlite::Result<Option<u64>> {
         Ok(row
@@ -1470,6 +1674,10 @@ fn model_call_from_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<ModelCallRow
         cache_write_tokens: opt_u64(13)?,
         error: row.get(14)?,
         source: row.get(15)?,
+        caller: parse_json_column(row, 16)?,
+        task_kind: row.get(17)?,
+        routing: parse_json_column(row, 18)?,
+        attempts: parse_json_column(row, 19)?.unwrap_or_default(),
     })
 }
 
@@ -1521,8 +1729,8 @@ fn fts_query(input: &str) -> String {
         .join(" ")
 }
 
-/// Returns true when the index is missing or was written by another schema
-/// version.
+/// Returns true when the index is missing or was written by a schema version
+/// that cannot be migrated in place.
 pub fn needs_rebuild(index_path: &Path) -> Result<bool> {
     if !index_path.is_file() {
         return Ok(true);
@@ -1532,7 +1740,10 @@ pub fn needs_rebuild(index_path: &Path) -> Result<bool> {
         Ok(conn.query_row("PRAGMA user_version", [], |row| row.get(0))?)
     })();
     match version {
-        Ok(version) => Ok(version != i64::from(SCHEMA_VERSION)),
+        Ok(version) => {
+            let version = u32::try_from(version).unwrap_or(u32::MAX);
+            Ok(!(MIN_MIGRATABLE_VERSION..=SCHEMA_VERSION).contains(&version))
+        }
         // A corrupt or unreadable index is a rebuild case; startup must not
         // fail because of the projection.
         Err(_) => Ok(true),

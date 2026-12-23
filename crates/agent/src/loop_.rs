@@ -65,6 +65,21 @@ pub struct ModelCallReport {
     pub context_tokens: u64,
     /// Số tool result đang bị projection che tại call này (M4 P1.5).
     pub masked_results: u64,
+    /// Kind of task the auto model classified the turn as.
+    pub task_kind: Option<String>,
+    /// Why the call used its model (`auto`, `failover`, `budget_downgrade`).
+    pub routing_cause: Option<String>,
+    pub routing_note: Option<String>,
+    /// Models tried by the call, in order.
+    pub attempts: Vec<windagent_protocol::v3::ModelRef>,
+}
+
+/// Routing metadata of one streamed call, recorded in the usage ledger.
+#[derive(Debug, Clone, Default)]
+struct StepRouting {
+    task_kind: Option<String>,
+    cause: Option<String>,
+    note: Option<String>,
 }
 
 enum LoopEnd {
@@ -545,8 +560,15 @@ impl Session {
             let fixed_system = snapshot.compose();
             self.record_request_overhead(fixed_system.len() as u64 + tools_bytes);
 
+            let mut step_routing = StepRouting::default();
             if model.is_auto() {
                 let auto_input = windagent_gateway::AutoResolveInput {
+                    caller: match self.kind() {
+                        Ok(windagent_store::SessionKind::Subagent) => {
+                            windagent_gateway::AutoCaller::Worker
+                        }
+                        _ => windagent_gateway::AutoCaller::Main,
+                    },
                     user_prompt: latest_user_prompt(&items),
                     context_summary: build_auto_context_summary(&items, compaction.as_ref()),
                     has_tools: !tools.is_empty(),
@@ -554,6 +576,9 @@ impl Session {
                 };
                 match gateway.resolve_auto(auto_input).await {
                     Ok(decision) => {
+                        step_routing.task_kind = Some(decision.task_type.clone());
+                        step_routing.cause = Some("auto".to_string());
+                        step_routing.note = decision.note.clone();
                         model = decision.chosen.clone();
                         protocol = decision.protocol;
                         pinned_model = Some(model.clone());
@@ -664,6 +689,7 @@ impl Session {
                         &snapshot,
                         turn_id,
                         cancel,
+                        &step_routing,
                     )
                     .await?
                 {
@@ -1225,11 +1251,15 @@ impl Session {
         snapshot: &crate::prompt::PromptSnapshot,
         turn_id: &TurnId,
         cancel: &CancellationToken,
+        routing: &StepRouting,
     ) -> Result<Result<StreamModelOutcome, ModelFailure>, SessionError>
     where
         G: ModelGateway + Send + Sync + 'static,
     {
         let started = windagent_store::now_ms();
+        let mut attempts: Vec<windagent_protocol::v3::ModelRef> = vec![model.clone()];
+        let mut routing_cause = routing.cause.clone();
+        let mut routing_note = routing.note.clone();
         // M4 P1.5: chụp kích thước request + số result đã che của call này
         // trước khi stream (projection state đã được cập nhật lúc dựng
         // messages ở drive_turn).
@@ -1289,6 +1319,14 @@ impl Session {
                                     "Đã chuyển sang model miễn phí hoặc cục bộ vì hết ngân sách.",
                                 ),
                             };
+                            attempts.push(to.clone());
+                            routing_cause = Some(match cause {
+                                windagent_protocol::v3::RoutingCause::BudgetDowngrade => {
+                                    "budget_downgrade".to_string()
+                                }
+                                _ => "failover".to_string(),
+                            });
+                            routing_note = Some(note.to_string());
                             effective_model = to.clone();
                             self.emit_internal(
                                 SessionUpdate::RoutingDecided {
@@ -1426,6 +1464,10 @@ impl Session {
                                 first_byte_ms,
                                 context_tokens,
                                 masked_results,
+                                task_kind: routing.task_kind.clone(),
+                                routing_cause: routing_cause.clone(),
+                                routing_note: routing_note.clone(),
+                                attempts: attempts.clone(),
                             },
                             turn_id,
                         )
@@ -1551,6 +1593,10 @@ impl Session {
             first_byte_ms,
             context_tokens,
             masked_results,
+            task_kind: routing.task_kind.clone(),
+            routing_cause,
+            routing_note,
+            attempts,
         };
         self.persist_model_call_finished(call_id, &effective_model, protocol, &report, turn_id)
             .await?;
