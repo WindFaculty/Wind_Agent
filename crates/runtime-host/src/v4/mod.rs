@@ -9,8 +9,10 @@
 //! own, `project`.
 
 mod approval;
+mod assistant;
 mod change;
 mod checkpoints;
+mod company;
 mod convert;
 #[cfg(debug_assertions)]
 pub mod dev;
@@ -23,6 +25,7 @@ mod notification;
 mod session;
 mod system;
 mod turn;
+mod vm;
 mod workspace;
 mod worktrees;
 
@@ -53,6 +56,9 @@ pub struct Bridge {
     sessions: session::Sessions,
     approvals: approval::Approvals,
     notifications: notification::Notifications,
+    vm: vm::Vm,
+    assistant: assistant::Assistant,
+    voice: assistant::Voice,
     notes: notes::Notes,
     previews: file::Previews,
     workspaces: workspace::Workspaces,
@@ -64,6 +70,7 @@ impl Bridge {
     /// Calls a v3 method.
     async fn v3<P: Serialize, R: DeserializeOwned>(&self, method: &str, params: &P) -> Result<R> {
         let params = serde_json::to_value(params).map_err(error::internal)?;
+        let params = without_nulls(params);
         let reply = self
             .v3_handlers
             .call(Arc::clone(&self.v3), method, params)
@@ -89,6 +96,22 @@ impl Bridge {
     }
 }
 
+/// Bỏ các trường `null` khi gọi handler v3: v3 phân biệt vắng mặt với `null`.
+fn without_nulls(value: serde_json::Value) -> serde_json::Value {
+    match value {
+        serde_json::Value::Object(map) => serde_json::Value::Object(
+            map.into_iter()
+                .filter(|(_, value)| !value.is_null())
+                .map(|(key, value)| (key, without_nulls(value)))
+                .collect(),
+        ),
+        serde_json::Value::Array(items) => {
+            serde_json::Value::Array(items.into_iter().map(without_nulls).collect())
+        }
+        other => other,
+    }
+}
+
 /// API v4 of one host process, ready to serve connections.
 pub struct Host {
     bridge: Arc<Bridge>,
@@ -101,6 +124,7 @@ impl Host {
     pub fn start(runtime: Arc<HostRuntime>) -> io::Result<Self> {
         let state = runtime.v3_state()?;
         let notifications = notification::Notifications::open(state.profile_root.root())?;
+        let vm = vm::Vm::open(&state)?;
         let notes = notes::Notes::open(state.profile_root.root())?;
         let (feed, events) = mpsc::unbounded_channel();
         let v3 = HostContext::detached(runtime, Arc::clone(&state), feed.clone());
@@ -116,12 +140,16 @@ impl Host {
             sessions: session::Sessions::default(),
             approvals: approval::Approvals::default(),
             notifications,
+            vm,
+            assistant: assistant::Assistant::new(),
+            voice: assistant::Voice::new(),
             notes,
             previews: file::Previews::default(),
             workspaces: workspace::Workspaces::default(),
             stop: CancellationToken::new(),
         });
         tokio::spawn(project(Arc::clone(&bridge), events));
+        vm::spawn(Arc::clone(&bridge));
         state.start_recovery();
 
         let mut router = Router::default();
@@ -131,6 +159,9 @@ impl Host {
         turn::register(&mut router);
         approval::register(&mut router);
         notification::register(&mut router);
+        vm::register(&mut router);
+        assistant::register(&mut router);
+        company::register(&mut router);
         change::register(&mut router);
         checkpoints::register(&mut router);
         notes::register(&mut router);
@@ -191,6 +222,9 @@ async fn project(bridge: Arc<Bridge>, mut events: mpsc::UnboundedReceiver<HostEv
                 session::project(&bridge, &event).await;
                 approval::project(&bridge, &event).await;
                 notification::project(&bridge, &event).await;
+                vm::project(&bridge, &event);
+                assistant::project(&bridge, &event).await;
+                assistant::voice_project(&bridge, &event);
                 system::project(&bridge, &event);
                 workspace::project(&bridge, &event).await;
                 notes::project(&bridge, &event).await;

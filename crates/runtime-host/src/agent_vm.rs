@@ -270,6 +270,8 @@ pub struct AgentVmService {
     gui_sessions: StdMutex<HashMap<String, GuiSessionState>>,
     gui_templates: StdMutex<HashMap<String, crate::vm::GuiTemplateState>>,
     gui_install_lock: tokio::sync::Mutex<()>,
+    /// Các lần dừng máy ảo dùng chung có chủ đích (đổi đĩa/tài nguyên, lệnh dừng).
+    intentional_stops: StdMutex<HashMap<String, u64>>,
 }
 
 /// Trạng thái bền của việc cấp màn hình X `:N` theo phiên trong AgentVm.
@@ -306,6 +308,39 @@ impl Drop for AgentVmService {
 }
 
 impl AgentVmService {
+    fn now_ms() -> u64 {
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|elapsed| u64::try_from(elapsed.as_millis()).unwrap_or(u64::MAX))
+            .unwrap_or(0)
+    }
+
+    pub fn note_intentional_stop(&self, name: &str) {
+        self.intentional_stops
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .insert(name.to_owned(), Self::now_ms());
+    }
+
+    pub fn clear_intentional_stop(&self, name: &str) {
+        self.intentional_stops
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .remove(name);
+    }
+
+    pub fn take_intentional_stop(&self, name: &str) -> bool {
+        let Some(at) = self
+            .intentional_stops
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .remove(name)
+        else {
+            return false;
+        };
+        Self::now_ms().saturating_sub(at) <= 180_000
+    }
+
     #[must_use]
     pub fn new(root: VmRoot) -> Self {
         Self::from_settings(&root, None)
@@ -353,6 +388,7 @@ impl AgentVmService {
             gui_sessions: StdMutex::new(HashMap::new()),
             gui_templates: StdMutex::new(HashMap::new()),
             gui_install_lock: tokio::sync::Mutex::new(()),
+            intentional_stops: StdMutex::new(HashMap::new()),
         }
     }
 
@@ -1400,6 +1436,7 @@ impl AgentVmService {
             .map_err(|e| format!("tác vụ kiểm tra máy ảo dùng chung bị hủy: {e}"))?
             .map_err(|e| e.to_string())?;
         if running.state == VmState::Running {
+            self.note_intentional_stop(name);
             let manager = Arc::clone(&self.manager);
             let vm_name = name.to_string();
             tokio::task::spawn_blocking(move || {
@@ -1465,6 +1502,7 @@ impl AgentVmService {
         }
         let was_running = status.state == VmState::Running;
         if was_running {
+            self.note_intentional_stop(name);
             let manager = Arc::clone(&self.manager);
             let vm_name = name.to_string();
             tokio::task::spawn_blocking(move || manager.stop(&vm_name, Duration::from_secs(120)))
@@ -1492,6 +1530,7 @@ impl AgentVmService {
         self.clear_disk_cache(name);
         if was_running {
             self.boot_vm(name, None).await?;
+            self.clear_intentional_stop(name);
         }
         self.status_unlocked(name).await
     }
@@ -1638,6 +1677,7 @@ impl AgentVmService {
             }
         }
         if reboot && running {
+            self.note_intentional_stop(name);
             let manager = Arc::clone(&self.manager);
             let vm_name = name.to_string();
             tokio::task::spawn_blocking(move || manager.stop(&vm_name, Duration::from_secs(120)))
@@ -1651,6 +1691,7 @@ impl AgentVmService {
             self.guestd.unregister_session(name).await;
             remove_guestd_token(&self.manager, name);
             self.boot_vm(name, None).await?;
+            self.clear_intentional_stop(name);
         }
         self.status_unlocked(name).await
     }

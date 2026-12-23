@@ -13,10 +13,15 @@ pub struct Client {
 
 impl Client {
     pub fn open(profile: &ProfileFixture) -> (Self, Value) {
-        let mut client = Self {
-            host: HostProcess::spawn(profile),
-            next_id: 1,
-        };
+        Self::with_host(HostProcess::spawn(profile))
+    }
+
+    pub fn open_with_env(profile: &ProfileFixture, extra: &[(&str, String)]) -> (Self, Value) {
+        Self::with_host(HostProcess::spawn_with_env(profile, true, extra))
+    }
+
+    fn with_host(host: HostProcess) -> (Self, Value) {
+        let mut client = Self { host, next_id: 1 };
         let hello = client.call(
             "system.handshake",
             json!({ "api_version": 4, "client": { "name": "test", "version": "1" } }),
