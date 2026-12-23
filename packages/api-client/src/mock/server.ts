@@ -22,7 +22,9 @@ import { EventBus, type Sink } from "./events";
 import { apiError, fail, invalid, MockError } from "./fail";
 import { approvalHandlers } from "./ns/approval";
 import { assistantHandlers } from "./ns/assistant";
+import { browserHandlers } from "./ns/browser";
 import { changeHandlers } from "./ns/change";
+import { codeHandlers } from "./ns/code";
 import { eventHandlers } from "./ns/event";
 import { extensionHandlers } from "./ns/extension";
 import { fileHandlers } from "./ns/file";
@@ -70,6 +72,7 @@ const HANDLERS: Handlers = {
   ...notificationHandlers,
   ...vmHandlers,
   ...assistantHandlers,
+  ...browserHandlers,
   ...voiceHandlers,
   ...extensionHandlers,
   ...orchestrationHandlers,
@@ -79,6 +82,7 @@ const HANDLERS: Handlers = {
   ...usageHandlers,
   ...settingHandlers,
   ...changeHandlers,
+  ...codeHandlers,
   ...gitHandlers,
 };
 

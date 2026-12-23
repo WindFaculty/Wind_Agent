@@ -2,7 +2,9 @@
 
 use std::time::{SystemTime, UNIX_EPOCH};
 
+use windagent_api_v4::ns::browser as browser_ns;
 use windagent_api_v4::ns::change;
+use windagent_api_v4::ns::code as code_ns;
 use windagent_api_v4::ns::git as git_ns;
 use windagent_api_v4::ns::session as v4;
 use windagent_api_v4::ns::turn::{ContentBlock, TurnState};
@@ -132,6 +134,53 @@ same_variants! {
     }
     worktree_state / v3_worktree_state: WorktreeState = git_ns::WorktreeState {
         Creating, Ready, Merging, Discarded, Leftover
+    }
+    browser_run_state / v3_browser_run_state: BrowserRunState = browser_ns::BrowserRunState {
+        Running, WaitingOwner, Paused, Closed
+    }
+}
+
+same_variants! {
+    graph_language / v3_graph_language: GraphLanguage = code_ns::GraphLanguage {
+        Rust, Typescript, Tsx, Javascript, Python
+    }
+    graph_boundary / v3_graph_boundary: GraphBoundary = code_ns::GraphBoundary {
+        Ui, Ipc, Backend, Shared, Tooling, Test
+    }
+    graph_symbol_kind / v3_graph_symbol_kind: GraphSymbolKind = code_ns::GraphSymbolKind {
+        Function, Method, Component, Struct, Enum, Trait, Class, Interface, TypeAlias,
+        Constant, Macro
+    }
+    graph_edge_kind / v3_graph_edge_kind: GraphEdgeKind = code_ns::GraphEdgeKind {
+        Call, Render, Rpc, Import, Emit, Subscribe
+    }
+    graph_edge_status / v3_graph_edge_status: GraphEdgeStatus = code_ns::GraphEdgeStatus {
+        Resolved, Ambiguous
+    }
+    graph_edge_basis / v3_graph_edge_basis: GraphEdgeBasis = code_ns::GraphEdgeBasis {
+        SameFile, Import, Path, SelfType, TypeHint, RpcName, Semantic, NameOnly
+    }
+    graph_state / v3_graph_state: GraphState = code_ns::GraphState {
+        Idle, Indexing, Ready, Failed
+    }
+    graph_semantic_state / v3_graph_semantic_state: GraphSemanticState =
+        code_ns::GraphSemanticState {
+            Unavailable, Idle, Running, Ready, Stale, Failed
+        }
+    graph_direction / v3_graph_direction: GraphDirection = code_ns::GraphDirection {
+        In, Out, Both
+    }
+    graph_control_kind / v3_graph_control_kind: GraphControlKind = code_ns::GraphControlKind {
+        If, Else, MatchArm, Loop, Closure, Try, Catch, Spawn
+    }
+    graph_flow_stop / v3_graph_flow_stop: GraphFlowStop = code_ns::GraphFlowStop {
+        External, Ambiguous, Depth, Cycle, Limit
+    }
+    graph_impact_level / v3_graph_impact_level: GraphImpactLevel = code_ns::GraphImpactLevel {
+        Changed, Direct, Indirect
+    }
+    lsp_language / v3_lsp_language: LspLanguage = code_ns::LspLanguage {
+        Rust, Typescript, Python
     }
 }
 
