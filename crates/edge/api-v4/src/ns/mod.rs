@@ -32,4 +32,9 @@ namespaces! {
     change: register_methods;
     git: register_methods;
     usage: register_methods;
+    run: register_methods register_topics;
+    extension: register_methods register_topics;
+    memory: register_methods;
+    browser: register_methods register_topics;
+    code: register_methods;
 }

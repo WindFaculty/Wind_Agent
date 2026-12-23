@@ -1021,22 +1021,29 @@ mod tests {
                     let Ok(msg) = serde_json::from_str::<Value>(line) else {
                         continue;
                     };
-                    if msg.get("method").and_then(Value::as_str) == Some("initialize") {
-                        self.init_calls.fetch_add(1, Ordering::SeqCst);
-                        let id = msg.get("id").cloned().unwrap_or(Value::from(1));
-                        let res = GuestInitializeResult {
-                            guest_version: "0.1.0-test".to_string(),
-                            seq_head: windagent_protocol::v3::SafeU64::new(0),
-                        };
-                        let reply = serde_json::json!({
-                            "jsonrpc": "2.0",
-                            "id": id,
-                            "result": res,
-                        });
-                        let mut line_bytes = serde_json::to_vec(&reply).expect("encode reply");
-                        line_bytes.push(b'\n');
-                        let _ = self.tx.send(TransportEvent::Stdout(line_bytes)).await;
-                    }
+                    let id = msg.get("id").cloned().unwrap_or(Value::from(1));
+                    let result = match msg.get("method").and_then(Value::as_str) {
+                        Some("initialize") => {
+                            self.init_calls.fetch_add(1, Ordering::SeqCst);
+                            serde_json::to_value(GuestInitializeResult {
+                                guest_version: "0.1.0-test".to_string(),
+                                seq_head: windagent_protocol::v3::SafeU64::new(0),
+                            })
+                            .expect("encode initialize result")
+                        }
+                        // `close_session` waits for this reply; answer like the
+                        // real guest runtime instead of waiting for the timeout.
+                        Some("shutdown") => serde_json::json!({ "ok": true }),
+                        _ => continue,
+                    };
+                    let reply = serde_json::json!({
+                        "jsonrpc": "2.0",
+                        "id": id,
+                        "result": result,
+                    });
+                    let mut line_bytes = serde_json::to_vec(&reply).expect("encode reply");
+                    line_bytes.push(b'\n');
+                    let _ = self.tx.send(TransportEvent::Stdout(line_bytes)).await;
                 }
                 Ok(())
             })

@@ -23,7 +23,8 @@ use windagent_workspace::Workspace;
 
 use crate::maintenance::{
     clip_chars, extract_json_array, last_run_ms, maintenance_workspace, next_due_ms, now_ms_i64,
-    record_run, resolve_maintenance_model, run_maintenance_prompt, safe_ts, take_due_slot,
+    record_run, resolve_maintenance_model, run_maintenance_prompt, safe_ts, slot_due,
+    take_due_slot,
 };
 use crate::state::HostState;
 
@@ -42,10 +43,21 @@ pub(crate) async fn tick(state: &Arc<HostState>) {
     if !cfg.enabled {
         return;
     }
+    let now = now_ms_i64();
+    // Check the slot before taking the run lock: a manual run must not see a
+    // busy lock while this tick is only reading/writing the schedule row.
+    if !slot_due(
+        state,
+        LOOK_AROUND_KIND,
+        &cfg.schedule,
+        cfg.timezone.as_deref(),
+        now,
+    ) {
+        return;
+    }
     if !state.maintenance.try_lock_look_around() {
         return;
     }
-    let now = now_ms_i64();
     if !take_due_slot(
         state,
         LOOK_AROUND_KIND,

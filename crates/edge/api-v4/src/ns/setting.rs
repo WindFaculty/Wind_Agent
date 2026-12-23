@@ -2,6 +2,7 @@
 
 use windagent_api_macros::dto;
 
+use crate::ns::code::{LspArtifact, LspLanguage};
 use crate::ns::model::DecisionBackendRef;
 use crate::ns::session::{Execution, Permission};
 use crate::ns::usage::{BudgetPeriod, BudgetScope};
@@ -240,20 +241,6 @@ pub struct MemorySetting {
     /// Idle time before memory is written.
     pub idle_after_ms: SafeU64,
     pub upkeep: MemoryUpkeepSetting,
-}
-
-#[dto]
-pub enum LspLanguage {
-    Rust,
-    Typescript,
-    Python,
-}
-
-#[dto]
-pub struct LspArtifact {
-    pub name: String,
-    pub version: String,
-    pub sha256: String,
 }
 
 #[dto]
