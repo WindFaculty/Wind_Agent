@@ -2,7 +2,7 @@ import { Columns2, MousePointerClick, StickyNote } from "lucide-react";
 import { useCallback, useMemo, useState } from "react";
 import { fileDoc, useDocs, type Area, type Doc } from "@/entities/document";
 import { useExcerpts } from "@/entities/excerpt";
-import { MAX_LINES, useDrafts, useFile } from "@/entities/file";
+import { MAX_LINES, useChanges, useDrafts, useFile } from "@/entities/file";
 import { useOpenNotes } from "@/entities/note";
 import type { NoteAnchor } from "@/shared/api";
 import { formatCount } from "@/shared/lib/format";
@@ -15,14 +15,16 @@ import { kindOf } from "./kind";
 import { Notes } from "./Notes";
 import { anchorOf, type Passage } from "./passage";
 import css from "./Viewer.module.css";
+import { CompareView } from "./views/CompareView";
 import { HtmlView } from "./views/HtmlView";
 import { ImageView } from "./views/ImageView";
 import { TextView } from "./views/TextView";
 
-type Mode = "view" | "edit";
+type Mode = "view" | "edit" | "compare";
 const MODES = [
   ["view", "Xem"],
   ["edit", "Sửa"],
+  ["compare", "So sánh"],
 ] as const;
 
 /** One file: shown the way a reader sees it, with notes, and as text when it is edited. */
@@ -37,6 +39,14 @@ export function FileView({ doc, area, onSplit }: {
   const state = useFile({ workspaceId, path });
   const all = useOpenNotes(workspaceId);
   const notes = useMemo(() => all.filter((note) => note.path === path), [all, path]);
+  const everyChange = useChanges(workspaceId);
+  const changes = useMemo(
+    () =>
+      everyChange
+        .filter((change) => change.files.some((file) => file.path === path))
+        .toSorted((a, b) => b.created_ms - a.created_ms),
+    [everyChange, path],
+  );
   const open = useDocs((docs) => docs.open);
   const go = useNavigation((navigation) => navigation.go);
   const add = useExcerpts((excerpts) => excerpts.add);
@@ -81,7 +91,7 @@ export function FileView({ doc, area, onSplit }: {
           <Segmented
             label="Cách mở file"
             value={mode}
-            options={MODES}
+            options={changes.length > 0 || mode === "compare" ? MODES : MODES.slice(0, 2)}
             onChange={(next) => {
               setMode(next);
               setPassage(undefined);
@@ -93,6 +103,8 @@ export function FileView({ doc, area, onSplit }: {
         <div className={css.stage}>
           {image ? (
             <ImageView workspaceId={workspaceId} path={path} />
+          ) : mode === "compare" ? (
+            <CompareView path={path} changes={changes} />
           ) : !file ? (
             <Empty>
               {state.status === "error" ? (
