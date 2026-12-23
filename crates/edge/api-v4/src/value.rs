@@ -146,6 +146,14 @@ string_id!(
     TaskId,
     GateId,
     MessageId,
+    TriggerId,
+    AttentionId,
+    InsightId,
+    MemoryId,
+    MemoryUpkeepId,
+    MemoryBatchId,
+    BrowserRunId,
+    TraceId,
 );
 
 /// Model chosen for a call. `auto`/`auto` lets the host pick per turn.
