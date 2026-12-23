@@ -1,6 +1,7 @@
 import type { Overview } from "../generated/types";
 import type { Clock } from "./clock";
 import type { EventBus } from "./events";
+import { dayStart, tokensBetween } from "./ns/usage";
 import { machinesOf } from "./ns/vm";
 import type { Store } from "./state";
 
@@ -14,6 +15,8 @@ export function overviewOf(store: Store): Overview {
     .filter(({ session }) => session.active_turn_id)
     .map(({ session }) => session.session_id);
   const enabled = [...store.providers.values()].filter((provider) => provider.enabled);
+  const today = dayStart(store.now());
+  const tokensToday = tokensBetween(store.usageCalls, today, today + 86_400_000);
   return {
     running_sessions: running,
     pending_approvals: [...store.approvals.values()].filter((entry) => entry.state === "pending")
@@ -55,8 +58,8 @@ export function overviewOf(store: Store): Overview {
     ],
     providers_enabled: enabled.length,
     providers_healthy: enabled.filter((provider) => provider.healthy).length,
-    tokens_today: store.tokens,
-    cost_today_usd: (store.tokens * USD_PER_TOKEN).toFixed(2),
+    tokens_today: tokensToday,
+    cost_today_usd: (tokensToday * USD_PER_TOKEN).toFixed(2),
   };
 }
 

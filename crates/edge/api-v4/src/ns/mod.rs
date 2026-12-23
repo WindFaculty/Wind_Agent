@@ -27,7 +27,7 @@ namespaces! {
     orchestration: register_methods register_topics;
     workspace: register_methods register_topics;
     model: register_methods register_topics;
-    setting: register_methods;
+    setting: register_methods register_topics;
     file: register_methods;
     change: register_methods;
     git: register_methods;

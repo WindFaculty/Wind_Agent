@@ -59,9 +59,9 @@ crate::methods! {
     /// Changes what the guest can reach on the network.
     command "vm.network.set" VmNetworkSet(VmNetworkSetParams) -> VmStatus, v3 ["vm/set_network"];
     /// Brings the guest changes into the workspace. `Job.result` is `{ "files_changed", "files_deleted", "conflicts" }`.
-    job "vm.import" VmImport(VmIdParams) -> JobAccepted, v3 ["vm/import"];
+    job "vm.import" VmImport(VmIdParams) -> JobAccepted => VmImportResult, v3 ["vm/import"];
     /// Copies the guest changes to the shared work folder. `Job.result` is `{ "files_changed" }`.
-    job "vm.export" VmExport(VmIdParams) -> JobAccepted, v3 ["vm/export"];
+    job "vm.export" VmExport(VmIdParams) -> JobAccepted => VmExportResult, v3 ["vm/export"];
     /// Last lines of the machine log.
     query "vm.log" VmLog(VmLogParams) -> VmLogResult, v3 ["vm/log"];
     /// End of the serial console of the guest.
@@ -181,6 +181,22 @@ pub struct VmStatusResult {
     pub vm: VmStatus,
     /// Position in topic `vm:<vm_id>`.
     pub watermark: Watermark,
+}
+
+#[dto]
+pub struct VmImportResult {
+    /// Files written into the workspace.
+    pub files_changed: u32,
+    /// Files removed from the workspace.
+    pub files_deleted: u32,
+    /// Paths changed on both sides; see `vm.sync.resolve`.
+    pub conflicts: Vec<String>,
+}
+
+#[dto]
+pub struct VmExportResult {
+    /// Files changed in the shared work folder.
+    pub files_changed: u32,
 }
 
 #[dto]

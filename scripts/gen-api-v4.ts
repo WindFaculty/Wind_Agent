@@ -13,6 +13,7 @@ interface Method {
   doc: string;
   params: string;
   result: string;
+  job_result?: string;
 }
 interface Topic {
   name: string;
@@ -57,8 +58,12 @@ function printApi(tree: Tree, contract: Contract): string {
       continue;
     }
     const optional = !contract.$defs[entry.params]?.required?.length;
+    if (entry.kind === "job" && !entry.job_result) {
+      throw new Error(`job ${entry.name} has no job_result`);
+    }
+    const result = entry.kind === "job" ? `JobHandle<T.${entry.job_result}>` : `T.${entry.result}`;
     out += `${comment(entry.doc)}\n`;
-    out += `${name}(params${optional ? "?" : ""}: T.${entry.params}, options?: CallOptions): Promise<T.${entry.result}>;\n`;
+    out += `${name}(params${optional ? "?" : ""}: T.${entry.params}, options?: CallOptions): Promise<${result}>;\n`;
   }
   return `${out}}`;
 }
@@ -70,6 +75,7 @@ function printMethods(contract: Contract): string {
   return `${BANNER}
 import type * as T from "./types";
 import type { CallOptions } from "../client";
+import type { JobHandle } from "../job";
 
 export const API_VERSION = ${contract["x-api-version"]};
 

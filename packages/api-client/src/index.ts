@@ -12,7 +12,7 @@ export type {
   TopicEvent,
   TopicSpec,
 } from "./events";
-export type { WaitOptions } from "./job";
+export type { JobHandle, WaitOptions } from "./job";
 export { applySessionEvent, sessionView } from "./session-view";
 export type { SessionView } from "./session-view";
 export { devTransport } from "./transports/dev";

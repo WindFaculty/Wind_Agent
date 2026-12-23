@@ -63,6 +63,16 @@ fn every_method_follows_its_kind() {
             params["additionalProperties"], false,
             "{name}: params must reject unknown fields"
         );
+        match &method.job_result {
+            Some(job_result) => {
+                assert!(is_job, "{name}: only jobs have job_result");
+                assert!(
+                    definitions.contains_key(job_result),
+                    "{name}: job_result {job_result} is missing from the schema"
+                );
+            }
+            None => assert!(!is_job, "{name}: a job must declare job_result"),
+        }
         if name.ends_with(".list") {
             let result = &definitions[&method.result]["properties"];
             assert_eq!(result["items"]["type"], "array", "{name}: needs `items`");

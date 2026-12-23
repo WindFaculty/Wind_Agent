@@ -18,7 +18,7 @@ crate::methods! {
     /// Reverts the entries one upkeep batch changed; entries edited since are reported as conflicts.
     command "memory.undo" MemoryUndo(MemoryUndoParams) -> MemoryUndoResult, v3 ["memory/undo"];
     /// Runs memory upkeep now; `Job.result` is the new `MemoryUpkeepReport`.
-    job "memory.upkeep.run" MemoryUpkeepRun(MemoryUpkeepRunParams) -> JobAccepted, v3 ["memory/upkeep/run"];
+    job "memory.upkeep.run" MemoryUpkeepRun(MemoryUpkeepRunParams) -> JobAccepted => MemoryUpkeepReport, v3 ["memory/upkeep/run"];
     /// Lists upkeep reports, newest first, optionally of one scope or workspace.
     query "memory.upkeep.list" MemoryUpkeepList(MemoryUpkeepListParams) -> MemoryUpkeepListResult, v3 ["memory/upkeep/list"];
 }

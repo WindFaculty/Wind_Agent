@@ -198,6 +198,41 @@ fn a_read_only_session_refuses_changes_and_stays_so_after_a_restart() {
 }
 
 #[test]
+fn a_failed_turn_is_notified_once_and_kept_after_a_restart() {
+    let mock = MockProvider::start(vec![MockStep::Text("Chào bạn.".to_owned())]);
+    let profile = ProfileFixture::new();
+    profile.write_catalog(&[("mock".to_owned(), mock.port)]);
+    let workspace = WorkspaceFixture::new(&[("README.md", "demo\n")]);
+    let (workspace_id, session_id) = talk_over_v3(&profile, &workspace);
+
+    // This host run has no key for the provider, so the turn fails.
+    let (mut client, _) = Client::open(&profile);
+    let empty = client.call("notification.list", json!({}));
+    assert_eq!(empty["items"], json!([]), "{empty}");
+    client.call(
+        "event.subscribe",
+        json!({ "topics": [{ "topic": "notification", "since": empty["watermark"] }] }),
+    );
+    let text = json!([{ "type": "text", "text": "chào lại" }]);
+    let params = json!({ "session_id": session_id, "content": text });
+    client.call("turn.start", params);
+    let added = client.event("notification", "notification.added");
+    assert_eq!(added["level"], "error", "{added}");
+    assert_eq!(added["workspace_id"], workspace_id, "{added}");
+    assert_eq!(added["target"]["type"], "session", "{added}");
+    assert_eq!(added["target"]["session_id"], session_id, "{added}");
+    assert!(added["body"].is_string(), "{added}");
+    client.close();
+
+    let (mut client, _) = Client::open(&profile);
+    let kept = client.call("notification.list", json!({ "only_unread": true }));
+    assert_eq!(kept["items"], json!([added]), "{kept}");
+    let read = client.call("notification.read", json!({}));
+    assert_eq!(read["unread_count"], 0, "{read}");
+    client.close();
+}
+
+#[test]
 fn a_new_session_starts_with_the_permission_and_limit_it_was_given() {
     let profile = ProfileFixture::new();
     profile.write_catalog(&[("mock".to_owned(), 1)]);

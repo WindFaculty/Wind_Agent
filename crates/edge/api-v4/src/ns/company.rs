@@ -50,7 +50,7 @@ crate::methods! {
     command "company.eval.suite.upsert" CompanyEvalSuiteUpsert(EvalSuiteUpsertParams) -> EvalSuite,
         v3 ["company/eval/suite/upsert"];
     /// Runs a suite with one employee. `Job.result` is `{ "eval_run_id" }`.
-    job "company.eval.run" CompanyEvalRun(EvalRunParams) -> JobAccepted, v3 ["company/eval/run"];
+    job "company.eval.run" CompanyEvalRun(EvalRunParams) -> JobAccepted => CompanyEvalRunResult, v3 ["company/eval/run"];
     /// Reads an evaluation run and its results.
     query "company.eval.get" CompanyEvalGet(EvalGetParams) -> EvalRun, v3 ["company/eval/get"];
     /// Lists the team packages of the local catalog.
@@ -79,6 +79,12 @@ pub struct CompanyStartParams {
 #[dto]
 pub struct CompanyPauseResult {
     pub cancelled_runs: u32,
+}
+
+#[dto]
+pub struct CompanyEvalRunResult {
+    /// Run started; read it with `company.eval.get`.
+    pub eval_run_id: EvalRunId,
 }
 
 #[dto]

@@ -23,7 +23,7 @@ crate::methods! {
     /// Continues a turn that a restart interrupted.
     command "session.resume" SessionResume(SessionResumeParams) -> SessionResumeResult, v3 ["session/resume"];
     /// Summarises old history to free context.
-    job "session.compact" SessionCompact(SessionIdParams) -> JobAccepted, v3 ["session/compact"];
+    job "session.compact" SessionCompact(SessionIdParams) -> JobAccepted => Empty, v3 ["session/compact"];
     /// Deletes a session and its history.
     command "session.delete" SessionDelete(SessionIdParams) -> Empty, v3 ["session/delete"];
     /// Changes the title.
@@ -528,6 +528,9 @@ pub enum SessionEvent {
     ModelCallUpdated(ModelCall),
     #[serde(rename = "routing.decided")]
     RoutingDecided(RoutingDecision),
+    /// Stop playing the audio that is queued: the user interrupted the voice call.
+    #[serde(rename = "audio.interrupted")]
+    AudioInterrupted(Empty),
 }
 
 #[dto(tag = "type", content = "data")]
