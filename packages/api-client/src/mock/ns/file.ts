@@ -59,7 +59,7 @@ const encoder = new TextEncoder();
  * has to change whenever the content changes, so that `expected_version`
  * catches a save made on an old copy.
  */
-function digest(text: string): string {
+export function digest(text: string): string {
   let out = "";
   for (let lane = 0; lane < 8; lane++) {
     let hash = (0x811c9dc5 ^ Math.imul(lane + 1, 0x9e3779b1)) >>> 0;
@@ -447,6 +447,7 @@ export const fileHandlers = {
       has_bom: record.has_bom,
       total_lines: total,
       truncated: range.start_line > 1 || end < total,
+      watermark: host.bus.watermark(`workspace:${params.workspace_id}`),
     };
   },
   "file.write": ({ workspace_id, path: rawPath, expected_version, content }, { host }) => {
@@ -503,17 +504,21 @@ export const fileHandlers = {
   "file.search": (params, { host }) => {
     if (!params.query) invalid("query", "Chuỗi tìm kiếm không được để trống.");
     if (params.max_results < 1) invalid("max_results", "max_results phải lớn hơn 0.");
+    const caseSensitive = params.case_sensitive === true;
     let matches: (line: string) => boolean;
     if (params.regex === true) {
       let expression: RegExp;
       try {
-        expression = new RegExp(params.query);
+        expression = new RegExp(params.query, caseSensitive ? "" : "i");
       } catch {
         invalid("query", "Biểu thức chính quy không hợp lệ.");
       }
       matches = (line) => expression.test(line);
-    } else {
+    } else if (caseSensitive) {
       matches = (line) => line.includes(params.query);
+    } else {
+      const needle = params.query.toLowerCase();
+      matches = (line) => line.toLowerCase().includes(needle);
     }
     const glob = params.glob ? globToRegExp(params.glob.replaceAll("\\", "/")) : undefined;
     const map = stateOf(host.store).files.get(params.workspace_id) ?? new Map<string, FileRecord>();
@@ -534,6 +539,22 @@ export const fileHandlers = {
       }
     }
     return { items: found, truncated };
+  },
+  "file.find": (params, { host }) => {
+    if (!params.query) invalid("query", "Chuỗi tìm kiếm không được để trống.");
+    const needle = params.query.toLowerCase();
+    const limit = pageSize(params.limit);
+    const map = stateOf(host.store).files.get(params.workspace_id) ?? new Map<string, FileRecord>();
+    const nameOf = (path: string) => path.slice(path.lastIndexOf("/") + 1);
+    const rank = (path: string) => (nameOf(path).toLowerCase().includes(needle) ? 0 : 1);
+    const items = [...map.values()]
+      .filter((record) => !record.ignored)
+      .map((record) => record.path)
+      .filter((path) => path.toLowerCase().includes(needle))
+      .sort((a, b) => rank(a) - rank(b) || a.localeCompare(b, "en"))
+      .slice(0, limit)
+      .map((path) => ({ path }));
+    return { items };
   },
   "file.preview.open": ({ workspace_id, path: rawPath }, { host }) => {
     const path = cleanPath(rawPath);

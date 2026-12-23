@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 
-import type { UsageCall } from "../../src/generated/types";
+import type { UsageCall, UsageSummaryResult } from "../../src/generated/types";
 import { START_MS } from "../../src/mock/clock";
 import { RpcFailure, connect } from "./harness";
 
@@ -170,5 +170,39 @@ describe("usage", () => {
         expect((error as RpcFailure).data.code).toBe("invalid_params");
       }
     }
+  });
+
+  test("day buckets follow utc_offset_minutes", async () => {
+    const { host, from_ms, to_ms } = await range();
+    const plain = host.send("usage.summary", { from_ms, to_ms });
+    expect(plain.days.map((entry) => entry.day)).toEqual(["2026-12-24"]);
+    const shifted = host.send("usage.summary", {
+      from_ms,
+      to_ms,
+      utc_offset_minutes: -180,
+    });
+    expect(shifted.days.map((entry) => entry.day)).toEqual(["2026-12-23"]);
+    expect(shifted.days[0]?.totals).toEqual(plain.days[0]?.totals);
+    expect(shifted.totals).toEqual(plain.totals);
+  });
+
+  test("overview tokens today and usage summary share the call log", async () => {
+    const host = await connect();
+    const day = START_MS - 2 * 3_600_000;
+    const tokensOf = (result: UsageSummaryResult) => {
+      const tokens = result.totals.tokens;
+      return tokens.input_tokens + tokens.output_tokens + tokens.reasoning_tokens;
+    };
+    const before = host.send("overview.get", {}).overview.tokens_today;
+    const first = host.send("usage.summary", { from_ms: day, to_ms: day + 86_400_000 });
+    expect(before).toBe(tokensOf(first));
+
+    const session = host.newSession();
+    host.startTurn(session);
+    host.advance(60_000);
+    const after = host.send("overview.get", {}).overview.tokens_today;
+    const second = host.send("usage.summary", { from_ms: day, to_ms: day + 86_400_000 });
+    expect(after).toBeGreaterThan(before);
+    expect(after).toBe(tokensOf(second));
   });
 });

@@ -313,7 +313,7 @@ fn push_lines(out: &mut String, sign: char, text: &str) {
         out.push(sign);
         out.push_str(line);
         if !line.ends_with('\n') {
-            out.push('\n');
+            out.push_str("\n\\ No newline at end of file\n");
         }
     }
 }

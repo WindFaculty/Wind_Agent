@@ -16,6 +16,7 @@ pub mod dev;
 mod error;
 mod file;
 mod history;
+mod notification;
 mod session;
 mod system;
 mod turn;
@@ -47,6 +48,9 @@ pub struct Bridge {
     jobs: Arc<Jobs>,
     sessions: session::Sessions,
     approvals: approval::Approvals,
+    notifications: notification::Notifications,
+    previews: file::Previews,
+    workspaces: workspace::Workspaces,
     /// Ends the connections of this host.
     stop: CancellationToken,
 }
@@ -91,6 +95,7 @@ impl Host {
     /// or v4.
     pub fn start(runtime: Arc<HostRuntime>) -> io::Result<Self> {
         let state = runtime.v3_state()?;
+        let notifications = notification::Notifications::open(state.profile_root.root())?;
         let (feed, events) = mpsc::unbounded_channel();
         let v3 = HostContext::detached(runtime, Arc::clone(&state), feed.clone());
         v3.install_host_shutdown_hook();
@@ -104,6 +109,9 @@ impl Host {
             jobs: Jobs::new(Arc::clone(&hub)),
             sessions: session::Sessions::default(),
             approvals: approval::Approvals::default(),
+            notifications,
+            previews: file::Previews::default(),
+            workspaces: workspace::Workspaces::default(),
             stop: CancellationToken::new(),
         });
         tokio::spawn(project(Arc::clone(&bridge), events));
@@ -115,6 +123,7 @@ impl Host {
         session::register(&mut router);
         turn::register(&mut router);
         approval::register(&mut router);
+        notification::register(&mut router);
         change::register(&mut router);
         file::register(&mut router);
         workspace::register(&mut router);
@@ -170,6 +179,7 @@ async fn project(bridge: Arc<Bridge>, mut events: mpsc::UnboundedReceiver<HostEv
             Some(event) => {
                 session::project(&bridge, &event).await;
                 approval::project(&bridge, &event).await;
+                notification::project(&bridge, &event).await;
                 system::project(&bridge, &event);
                 workspace::project(&bridge, &event).await;
             }

@@ -2245,6 +2245,7 @@ async fn resolve_concrete_model(
         return Ok(default_model);
     }
     let input = AutoResolveInput {
+        caller: windagent_gateway::AutoCaller::Main,
         user_prompt: String::new(),
         context_summary: String::new(),
         has_tools: true,

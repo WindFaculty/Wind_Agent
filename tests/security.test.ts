@@ -22,6 +22,9 @@ test("both profiles enforce least-privilege capabilities, strict CSP, and isolat
     "allow-rpc-call",
     "allow-subscribe-updates",
     "allow-pick-folder",
+    "allow-api-open",
+    "allow-api-send",
+    "allow-api-close",
     "core:event:allow-listen",
     "core:event:allow-unlisten",
   ]);
@@ -34,15 +37,21 @@ test("both profiles enforce least-privilege capabilities, strict CSP, and isolat
   expect(config.app.security.csp).toContain("worker-src 'self'");
   expect(config.app.security.csp).not.toMatch(/script-src[^;]*unsafe-inline/);
   // Màn hình máy ảo (noVNC) chỉ được mở WebSocket loopback IPv4, không wildcard host.
-  const connectSrc = (csp: string) =>
+  const directive = (csp: string, name: string) =>
     csp
       .split(";")
       .map((part: string) => part.trim())
-      .find((part: string) => part.startsWith("connect-src"));
+      .find((part: string) => part.startsWith(`${name} `));
+  const connectSrc = (csp: string) => directive(csp, "connect-src");
   expect(connectSrc(config.app.security.csp)).toBe(
     "connect-src ipc: http://ipc.localhost ws://127.0.0.1:*",
   );
   expect(config.app.security.csp).not.toMatch(/ws:\/\/\*/);
+  // Trang HTML và ảnh của workspace mở trong khung riêng từ máy chủ xem trước; trang chính không tải gì từ đó.
+  for (const csp of [config.app.security.csp, dev.app.security.devCsp]) {
+    expect(directive(csp, "frame-src")).toBe("frame-src http://127.0.0.1:*");
+    expect(directive(csp, "img-src")).toBe("img-src 'self' blob:");
+  }
   expect(connectSrc(dev.app.security.devCsp)).toContain("ws://127.0.0.1:*");
   expect(dev.app.security.devCsp).toContain("ws://127.0.0.1:1420");
   expect(dev.build.devUrl).toBe("http://127.0.0.1:1420");

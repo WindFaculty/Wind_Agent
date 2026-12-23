@@ -40,6 +40,7 @@ windagent-codegraph.workspace = true
 windagent-desktop-control.workspace = true
 windagent-gateway.workspace = true
 windagent-guestd-proto = { path = "../guestd-proto" }
+windagent-notification.workspace = true
 windagent-platform.workspace = true
 windagent-policy.workspace = true
 windagent-preview.workspace = true

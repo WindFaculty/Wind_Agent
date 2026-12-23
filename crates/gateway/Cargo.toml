@@ -17,6 +17,7 @@ serde.workspace = true
 serde_json.workspace = true
 tokio = { workspace = true, features = ["net"] }
 tokio-util.workspace = true
+windagent-model-routing.workspace = true
 windagent-platform.workspace = true
 windagent-protocol.workspace = true
 zeroize.workspace = true

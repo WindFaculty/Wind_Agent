@@ -10,7 +10,7 @@ crate::methods! {
     /// Lists the model catalogue, of one provider when `provider_id` is set.
     query "model.list" ModelList(ModelListParams) -> ModelListResult, v3 ["models/list"];
     /// Refreshes the catalogue from the providers; `Job.result` has `{ "models": count }`.
-    job "model.refresh" ModelRefresh(ModelRefreshParams) -> JobAccepted, v3 ["models/refresh"];
+    job "model.refresh" ModelRefresh(ModelRefreshParams) -> JobAccepted => ModelRefreshResult, v3 ["models/refresh"];
     /// Turns models of one provider on or off; returns the provider's models afterwards.
     command "model.enabled.set" ModelEnabledSet(ModelEnabledSetParams) -> ModelEnabledSetResult, v3 [];
     /// Reads how `auto` chooses a model.
@@ -36,7 +36,7 @@ crate::methods! {
     /// Reports whether the local runtime runs and which models are loaded.
     query "model.local.status" ModelLocalStatus(Empty) -> LocalModelStatus, v3 ["ollama/status"];
     /// Downloads a model into the local runtime; `Job.result` is empty.
-    job "model.local.pull" ModelLocalPull(ModelLocalPullParams) -> JobAccepted, v3 ["ollama/pull"];
+    job "model.local.pull" ModelLocalPull(ModelLocalPullParams) -> JobAccepted => Empty, v3 ["ollama/pull"];
 }
 
 crate::topics! {
@@ -177,6 +177,12 @@ pub struct ModelListResult {
 #[dto]
 pub struct ModelRefreshParams {
     pub provider_id: Option<ProviderId>,
+}
+
+#[dto]
+pub struct ModelRefreshResult {
+    /// Models in the refreshed catalogue.
+    pub models: u32,
 }
 
 #[dto]

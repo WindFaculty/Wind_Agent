@@ -10,6 +10,7 @@ import type {
   OrchestrationGate,
   OrchestrationMessage,
   OrchestrationRun,
+  OrchestrationRunner,
   OrchestrationTask,
   OrchestrationTaskState,
   OrchestrationWorker,
@@ -22,6 +23,7 @@ import { fail, invalid } from "../fail";
 import { newestFirst, pageSize } from "../page";
 import type { Handlers } from "../server";
 import type { Store } from "../state";
+import { currentSetting } from "./setting";
 
 const TICK_MS = 2500;
 /** Share of its todo list a worker finishes in one tick. */
@@ -353,7 +355,21 @@ export class Orchestration {
       worker.usage.input_tokens += 3000;
       worker.usage.output_tokens += 300;
       worker.cost_usd = (Number(worker.cost_usd) + COST_PER_CALL).toFixed(2);
-      this.store.tokens += 3300;
+      const at = this.store.now();
+      this.store.recordUsage({
+        call_id: this.store.id("call"),
+        provider_id: worker.model_ref.provider_id,
+        model_id: worker.model_ref.model_id,
+        caller: { kind: "worker", name: worker.title },
+        ...(worker.session_id !== undefined && { session_id: worker.session_id }),
+        attempts: [worker.model_ref],
+        started_ms: at,
+        ended_ms: at,
+        duration_ms: 0,
+        usage: { input_tokens: 3000, output_tokens: 300, reasoning_tokens: 0, cached_tokens: 0 },
+        cost_usd: COST_PER_CALL.toFixed(2),
+        ok: true,
+      });
     }
     if (worker.progress === 1) {
       this.end(record, worker, "succeeded", "Đã nộp kết quả");
@@ -464,6 +480,34 @@ export const orchestrationHandlers = {
     host.orchestration.log(record, worker_id, "Bạn cho tiếp tục");
     host.orchestration.commit(record);
     return worker;
+  },
+  "orchestration.runner.list": (_, { host }) => {
+    const setting = currentSetting(host.store);
+    const externalOff = !setting.orchestration.external_workers_enabled;
+    const enabled = (names: string[]) =>
+      setting.external_agents.items.find((entry) => names.includes(entry.agent))?.enabled ?? true;
+    const external = (runner: string, name: string, names: string[]) => {
+      const reason = externalOff
+        ? "Trình chạy ngoài đang bị tắt trong cài đặt."
+        : !enabled(names)
+          ? "Đang bị tắt trong cài đặt."
+          : undefined;
+      return { runner, name, available: reason === undefined, ...(reason && { reason }) };
+    };
+    const items: OrchestrationRunner[] = [
+      { runner: "internal", name: "Agent nội bộ", available: true },
+      external("codex", "Codex", ["codex", "codex-acp"]),
+      external("claude_code", "Claude Code", ["claude_code", "claude-agent-acp", "claude-acp", "claude"]),
+    ];
+    const seen = new Set(items.map((item) => item.runner));
+    for (const config of setting.acp_agents.items) {
+      const runner = `acp:${config.name}`;
+      if (seen.has(runner)) continue;
+      seen.add(runner);
+      const id = config.id?.trim() || config.name;
+      items.push(external(runner, config.name, [id, config.name, runner]));
+    }
+    return { items };
   },
   "orchestration.worker.reassign": ({ worker_id, runner, model_ref, place }, { host }) => {
     const { record, task, worker } = host.orchestration.worker(worker_id);

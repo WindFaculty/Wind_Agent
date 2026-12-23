@@ -425,6 +425,7 @@ async fn refresh_parses_pricing_free_hints_and_capabilities_and_supports_auto_ro
     gateway.configure_model_selection(&[], &[]);
     let resolved = gateway
         .resolve_auto(AutoResolveInput {
+            caller: windagent_gateway::AutoCaller::Main,
             user_prompt: "Sửa lỗi hàm tính tổng".to_string(),
             context_summary: String::new(),
             has_tools: true,

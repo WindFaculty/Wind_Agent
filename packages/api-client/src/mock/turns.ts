@@ -10,6 +10,7 @@ import type {
   ToolKind,
   ToolStatus,
   Turn,
+  UsageCall,
 } from "../generated/types";
 import type { CancelTimer, Clock } from "./clock";
 import type { EventBus } from "./events";
@@ -131,8 +132,22 @@ export class TurnRun {
 
   modelCall(state: ModelCall["state"], extra: Partial<ModelCall> = {}): void {
     if (extra.usage) {
-      const { input_tokens, output_tokens, reasoning_tokens } = extra.usage;
-      this.store.tokens += input_tokens + output_tokens + reasoning_tokens;
+      const now = this.store.now();
+      const call: UsageCall = {
+        call_id: this.store.id("call"),
+        provider_id: this.turn.model_ref.provider_id,
+        model_id: this.turn.model_ref.model_id,
+        caller: { kind: "main" },
+        session_id: this.record.session.session_id,
+        turn_id: this.turn.turn_id,
+        attempts: [this.turn.model_ref],
+        started_ms: now,
+        ended_ms: now,
+        duration_ms: 0,
+        usage: extra.usage,
+        ok: state !== "failed",
+      };
+      this.store.recordUsage(call);
     }
     this.engine.bus.publish(`session:${this.record.session.session_id}`, {
       type: "model_call.updated",

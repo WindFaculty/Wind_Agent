@@ -184,6 +184,10 @@ pub fn model_call_finished(session: &SessionId, seq: u64, turn: &TurnId, ts: i64
             stop_reason: Some("stop".to_string()),
             error: None,
             source: None,
+            caller: None,
+            task_kind: None,
+            routing: None,
+            attempts: Vec::new(),
         }),
         ts,
     )

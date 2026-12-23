@@ -155,6 +155,8 @@ fn file_commands_read_write_search_and_survive_a_restart() {
         ("README.md", "line1\nline2\nline3\n"),
         ("src/main.rs", "fn main() {}\n"),
         (".env", "SECRET=1\n"),
+        (".gitignore", "dist/\n"),
+        ("dist/bundle.js", "x\n"),
     ]);
     let (mut client, _) = Client::open(&profile);
     let id = open_workspace(&mut client, &workspace);
@@ -171,7 +173,15 @@ fn file_commands_read_write_search_and_survive_a_restart() {
         .collect();
     assert_eq!(
         paths,
-        [".env", "README.md", "src", "src/main.rs"],
+        [
+            ".env",
+            ".gitignore",
+            "README.md",
+            "dist",
+            "dist/bundle.js",
+            "src",
+            "src/main.rs"
+        ],
         "{listed}"
     );
     let items = listed["items"].as_array().expect("items");
@@ -340,6 +350,37 @@ fn file_commands_read_write_search_and_survive_a_restart() {
     );
     assert_eq!(regex["items"].as_array().map(Vec::len), Some(2), "{regex}");
     assert_eq!(regex["truncated"], true, "{regex}");
+    let any_case = client.call(
+        "file.search",
+        json!({ "workspace_id": id, "query": "LINE2", "max_results": 10 }),
+    );
+    assert_eq!(
+        any_case["items"].as_array().map(Vec::len),
+        Some(1),
+        "{any_case}"
+    );
+    let strict = client.call(
+        "file.search",
+        json!({ "workspace_id": id, "query": "LINE2", "case_sensitive": true, "max_results": 10 }),
+    );
+    assert_eq!(strict["items"], json!([]), "{strict}");
+    let bad_regex = client.error(
+        "file.search",
+        json!({ "workspace_id": id, "query": "(", "regex": true, "max_results": 10 }),
+    );
+    assert_eq!(bad_regex["code"], "invalid_params", "{bad_regex}");
+    assert_eq!(bad_regex["details"]["field"], "query", "{bad_regex}");
+    let by_name = client.call("file.find", json!({ "workspace_id": id, "query": "main" }));
+    assert_eq!(
+        by_name["items"],
+        json!([{ "path": "src/main.rs" }]),
+        "{by_name}"
+    );
+    let ignored = client.call(
+        "file.find",
+        json!({ "workspace_id": id, "query": "bundle" }),
+    );
+    assert_eq!(ignored["items"], json!([]), "{ignored}");
     let empty_query = client.error(
         "file.search",
         json!({ "workspace_id": id, "query": "", "max_results": 10 }),

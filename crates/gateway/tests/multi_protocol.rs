@@ -1637,6 +1637,7 @@ async fn gemini_refresh_classifies_live_and_decisions_models_and_decisions_adapt
     // 3. Auto Model excludes gemini_decisions models from chat pools.
     let resolved = gateway
         .resolve_auto(AutoResolveInput {
+            caller: windagent_gateway::AutoCaller::Main,
             user_prompt: "hello".into(),
             context_summary: String::new(),
             has_tools: false,
@@ -1875,6 +1876,7 @@ async fn google_429_quota_failure_learns_exact_limits_retries_minute_and_fails_f
     // 4. Auto Model skips the daily-exhausted model.
     let auto = gateway
         .resolve_auto(AutoResolveInput {
+            caller: windagent_gateway::AutoCaller::Main,
             user_prompt: "hello".into(),
             context_summary: String::new(),
             has_tools: false,

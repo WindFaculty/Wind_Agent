@@ -179,4 +179,51 @@ describe("sample plan", () => {
     ).toBe("invalid_state");
     expect(run.events().at(-1)?.type).toBe("message.added");
   });
+
+  test("runner.list names the runners reassign takes and follows settings", async () => {
+    const run = await open();
+    const { host } = run;
+    const list = () => host.send("orchestration.runner.list", {}).items;
+    expect(list()).toEqual([
+      { runner: "internal", name: "Agent nội bộ", available: true },
+      { runner: "codex", name: "Codex", available: true },
+      { runner: "claude_code", name: "Claude Code", available: true },
+      { runner: "acp:agy", name: "agy", available: true },
+      { runner: "acp:opencode", name: "opencode", available: true },
+    ]);
+
+    const current = host.send("setting.get", {}).setting;
+    host.send("setting.update", {
+      orchestration: { ...current.orchestration, external_workers_enabled: false },
+    });
+    const off = list();
+    expect(off[0]).toEqual({ runner: "internal", name: "Agent nội bộ", available: true });
+    for (const item of off.slice(1)) {
+      expect(item.available).toBe(false);
+      expect(item.reason).toBe("Trình chạy ngoài đang bị tắt trong cài đặt.");
+    }
+
+    host.send("setting.update", {
+      orchestration: current.orchestration,
+      external_agents: {
+        items: [
+          { agent: "codex", enabled: false },
+          { agent: "opencode", enabled: false },
+        ],
+      },
+    });
+    const byRunner = new Map(list().map((item) => [item.runner, item]));
+    expect(byRunner.get("internal")?.available).toBe(true);
+    expect(byRunner.get("codex")).toMatchObject({ available: false, reason: "Đang bị tắt trong cài đặt." });
+    expect(byRunner.get("claude_code")).toEqual({ runner: "claude_code", name: "Claude Code", available: true });
+    expect(byRunner.get("acp:agy")?.available).toBe(true);
+    expect(byRunner.get("acp:opencode")).toMatchObject({
+      available: false,
+      reason: "Đang bị tắt trong cài đặt.",
+    });
+    for (const item of list()) {
+      if (item.available) expect(item.reason).toBeUndefined();
+      expect(item.runner).toMatch(/^(internal|codex|claude_code|acp:.+)$/);
+    }
+  });
 });

@@ -3282,6 +3282,19 @@
       ],
       "type": "string"
     },
+    "CompanyEvalRunResult": {
+      "additionalProperties": false,
+      "properties": {
+        "eval_run_id": {
+          "description": "Run started; read it with `company.eval.get`.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "eval_run_id"
+      ],
+      "type": "object"
+    },
     "CompanyOrg": {
       "additionalProperties": false,
       "properties": {
@@ -5171,6 +5184,57 @@
         }
       ]
     },
+    "FileFindItem": {
+      "additionalProperties": false,
+      "properties": {
+        "path": {
+          "description": "Path relative to the workspace root.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "path"
+      ],
+      "type": "object"
+    },
+    "FileFindParams": {
+      "additionalProperties": false,
+      "properties": {
+        "limit": {
+          "description": "Most files to return; 50 when omitted, at most 200.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "query": {
+          "description": "Part of a path or file name, ignoring case; a match in the file name ranks first.",
+          "type": "string"
+        },
+        "workspace_id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "workspace_id",
+        "query"
+      ],
+      "type": "object"
+    },
+    "FileFindResult": {
+      "additionalProperties": false,
+      "properties": {
+        "items": {
+          "items": {
+            "$ref": "#/$defs/FileFindItem"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "items"
+      ],
+      "type": "object"
+    },
     "FileKind": {
       "enum": [
         "file",
@@ -5344,6 +5408,10 @@
         "version": {
           "$ref": "#/$defs/FileVersion",
           "description": "Version to pass as `expected_version` when saving."
+        },
+        "watermark": {
+          "$ref": "#/$defs/Watermark",
+          "description": "Position in topic `workspace:<id>`."
         }
       },
       "required": [
@@ -5353,7 +5421,8 @@
         "eol",
         "has_bom",
         "total_lines",
-        "truncated"
+        "truncated",
+        "watermark"
       ],
       "type": "object"
     },
@@ -5383,6 +5452,10 @@
     "FileSearchParams": {
       "additionalProperties": false,
       "properties": {
+        "case_sensitive": {
+          "description": "Match the letter case when `true`; case-insensitive when omitted or `false`.",
+          "type": "boolean"
+        },
         "glob": {
           "description": "Glob over workspace paths, such as `src/**/*.rs`.",
           "type": "string"
@@ -5421,7 +5494,7 @@
           "type": "array"
         },
         "truncated": {
-          "description": "`true` when the file has more matches than returned.",
+          "description": "`true` when the workspace has more matches than returned.",
           "type": "boolean"
         }
       },
@@ -7201,6 +7274,18 @@
       ],
       "type": "object"
     },
+    "GraphRefreshResult": {
+      "additionalProperties": false,
+      "properties": {
+        "semantic": {
+          "$ref": "#/$defs/GraphSemanticState"
+        }
+      },
+      "required": [
+        "semantic"
+      ],
+      "type": "object"
+    },
     "GraphSearchHit": {
       "additionalProperties": false,
       "properties": {
@@ -8689,6 +8774,39 @@
       ],
       "type": "object"
     },
+    "LspInstallResult": {
+      "additionalProperties": false,
+      "properties": {
+        "artifacts": {
+          "items": {
+            "$ref": "#/$defs/LspArtifact"
+          },
+          "type": "array"
+        },
+        "downloaded": {
+          "description": "Files were downloaded; `false` when an installed copy was reused.",
+          "type": "boolean"
+        },
+        "language": {
+          "$ref": "#/$defs/LspLanguage"
+        },
+        "path": {
+          "description": "Folder where the server is installed.",
+          "type": "string"
+        },
+        "version": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "language",
+        "path",
+        "version",
+        "downloaded",
+        "artifacts"
+      ],
+      "type": "object"
+    },
     "LspInstalled": {
       "additionalProperties": false,
       "properties": {
@@ -10050,6 +10168,21 @@
       },
       "type": "object"
     },
+    "ModelRefreshResult": {
+      "additionalProperties": false,
+      "properties": {
+        "models": {
+          "description": "Models in the refreshed catalogue.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "models"
+      ],
+      "type": "object"
+    },
     "ModelTier": {
       "oneOf": [
         {
@@ -10977,6 +11110,48 @@
           "type": "string"
         }
       ]
+    },
+    "OrchestrationRunner": {
+      "additionalProperties": false,
+      "properties": {
+        "available": {
+          "description": "`false` when it cannot be used now; `reason` says why.",
+          "type": "boolean"
+        },
+        "name": {
+          "description": "Name to show, in Vietnamese.",
+          "type": "string"
+        },
+        "reason": {
+          "description": "In Vietnamese; omitted when available.",
+          "type": "string"
+        },
+        "runner": {
+          "description": "What `orchestration.worker.reassign` takes: `internal`, `codex`, `claude_code` or `acp:<name>`.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "runner",
+        "name",
+        "available"
+      ],
+      "type": "object"
+    },
+    "OrchestrationRunnerListResult": {
+      "additionalProperties": false,
+      "properties": {
+        "items": {
+          "items": {
+            "$ref": "#/$defs/OrchestrationRunner"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "items"
+      ],
+      "type": "object"
     },
     "OrchestrationSetting": {
       "additionalProperties": false,
@@ -13637,6 +13812,24 @@
             "data"
           ],
           "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Stop playing the audio that is queued: the user interrupted the voice call.",
+          "properties": {
+            "data": {
+              "$ref": "#/$defs/Empty"
+            },
+            "type": {
+              "const": "audio.interrupted",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "data"
+          ],
+          "type": "object"
         }
       ]
     },
@@ -14052,6 +14245,44 @@
       ],
       "type": "object"
     },
+    "SettingEvent": {
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "properties": {
+            "data": {
+              "$ref": "#/$defs/Setting"
+            },
+            "type": {
+              "const": "setting.updated",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "data"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "SettingGetResult": {
+      "additionalProperties": false,
+      "properties": {
+        "setting": {
+          "$ref": "#/$defs/Setting"
+        },
+        "watermark": {
+          "$ref": "#/$defs/Watermark",
+          "description": "Position in topic `setting`."
+        }
+      },
+      "required": [
+        "setting",
+        "watermark"
+      ],
+      "type": "object"
+    },
     "SettingUpdateParams": {
       "additionalProperties": false,
       "description": "Sections to replace; sections left out keep their current value.",
@@ -14439,6 +14670,39 @@
       ],
       "type": "object"
     },
+    "SkillInstallPreview": {
+      "additionalProperties": false,
+      "properties": {
+        "description": {
+          "type": "string"
+        },
+        "existing": {
+          "description": "A skill with the same name exists and would be replaced.",
+          "type": "boolean"
+        },
+        "files": {
+          "items": {
+            "$ref": "#/$defs/SkillPreviewFile"
+          },
+          "type": "array"
+        },
+        "name": {
+          "type": "string"
+        },
+        "staging_id": {
+          "description": "Pass to `skill.install.confirm` to install the staged files.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "staging_id",
+        "name",
+        "description",
+        "existing",
+        "files"
+      ],
+      "type": "object"
+    },
     "SkillInstallStartParams": {
       "additionalProperties": false,
       "properties": {
@@ -14480,6 +14744,38 @@
       "required": [
         "items",
         "watermark"
+      ],
+      "type": "object"
+    },
+    "SkillPreviewFile": {
+      "additionalProperties": false,
+      "properties": {
+        "binary": {
+          "type": "boolean"
+        },
+        "content": {
+          "description": "File text; absent for binary or oversized files.",
+          "type": "string"
+        },
+        "path": {
+          "type": "string"
+        },
+        "script": {
+          "description": "The file runs commands when the skill is used.",
+          "type": "boolean"
+        },
+        "size": {
+          "description": "Size in bytes.",
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "path",
+        "size",
+        "binary",
+        "script"
       ],
       "type": "object"
     },
@@ -16069,7 +16365,7 @@
       "additionalProperties": false,
       "properties": {
         "day": {
-          "description": "Day in `YYYY-MM-DD` (UTC).",
+          "description": "Day in `YYYY-MM-DD`, in the offset from `utc_offset_minutes` (UTC by default).",
           "type": "string"
         },
         "totals": {
@@ -16131,6 +16427,11 @@
           "description": "End of the range, Unix milliseconds, exclusive.",
           "maximum": 9007199254740991,
           "minimum": 0,
+          "type": "integer"
+        },
+        "utc_offset_minutes": {
+          "description": "Minutes east of UTC for day boundaries; UTC when omitted.",
+          "format": "int32",
           "type": "integer"
         }
       },
@@ -16840,11 +17141,16 @@
         },
         "state": {
           "$ref": "#/$defs/VmExecState"
+        },
+        "watermark": {
+          "$ref": "#/$defs/Watermark",
+          "description": "Position in topic `vm:<vm_id>`; later output follows as `exec.output_added`."
         }
       },
       "required": [
         "output",
-        "state"
+        "state",
+        "watermark"
       ],
       "type": "object"
     },
@@ -16912,6 +17218,21 @@
       "required": [
         "accepted_bytes",
         "stdin_open"
+      ],
+      "type": "object"
+    },
+    "VmExportResult": {
+      "additionalProperties": false,
+      "properties": {
+        "files_changed": {
+          "description": "Files changed in the shared work folder.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "files_changed"
       ],
       "type": "object"
     },
@@ -17021,6 +17342,36 @@
       },
       "required": [
         "vm_id"
+      ],
+      "type": "object"
+    },
+    "VmImportResult": {
+      "additionalProperties": false,
+      "properties": {
+        "conflicts": {
+          "description": "Paths changed on both sides; see `vm.sync.resolve`.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "files_changed": {
+          "description": "Files written into the workspace.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "files_deleted": {
+          "description": "Files removed from the workspace.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "files_changed",
+        "files_deleted",
+        "conflicts"
       ],
       "type": "object"
     },
@@ -17651,6 +18002,21 @@
       },
       "type": "object"
     },
+    "VmSharedCleanupResult": {
+      "additionalProperties": false,
+      "properties": {
+        "removed": {
+          "description": "Session folders removed.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "removed"
+      ],
+      "type": "object"
+    },
     "VmSharedDiskResizeParams": {
       "additionalProperties": false,
       "properties": {
@@ -17661,6 +18027,20 @@
         },
         "name": {
           "type": "string"
+        }
+      },
+      "required": [
+        "disk_gib"
+      ],
+      "type": "object"
+    },
+    "VmSharedDiskResizeResult": {
+      "additionalProperties": false,
+      "properties": {
+        "disk_gib": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
         }
       },
       "required": [
@@ -17723,6 +18103,18 @@
       },
       "type": "object"
     },
+    "VmSharedStartResult": {
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "name"
+      ],
+      "type": "object"
+    },
     "VmSharedStopParams": {
       "additionalProperties": false,
       "properties": {
@@ -17736,6 +18128,28 @@
       },
       "required": [
         "force"
+      ],
+      "type": "object"
+    },
+    "VmSharedTemplateBuildResult": {
+      "additionalProperties": false,
+      "properties": {
+        "path": {
+          "type": "string"
+        },
+        "size_bytes": {
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "version": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "version",
+        "path",
+        "size_bytes"
       ],
       "type": "object"
     },
@@ -17766,11 +18180,29 @@
           "minimum": 0,
           "type": "integer"
         },
+        "cpus": {
+          "description": "Processors of the machine; omitted when not known yet.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "disk_gib": {
+          "description": "Disk of the machine in GiB; omitted when not known yet.",
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        },
         "features": {
           "items": {
             "$ref": "#/$defs/VmFeature"
           },
           "type": "array"
+        },
+        "memory_mib": {
+          "description": "Memory of the machine in MiB; omitted when not known yet.",
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
         },
         "message": {
           "description": "In Vietnamese.",
@@ -19699,6 +20131,7 @@
     {
       "doc": " Summarises old history to free context.",
       "group": "A",
+      "job_result": "Empty",
       "kind": "job",
       "name": "session.compact",
       "params": "SessionIdParams",
@@ -20044,6 +20477,7 @@
     {
       "doc": " Runs a suite with one employee. `Job.result` is `{ \"eval_run_id\" }`.",
       "group": "D",
+      "job_result": "CompanyEvalRunResult",
       "kind": "job",
       "name": "company.eval.run",
       "params": "EvalRunParams",
@@ -20280,7 +20714,7 @@
       "timeout_ms": 120000
     },
     {
-      "doc": " Starts a voice call with an agent or the assistant. The app has one microphone: a call that is running is paused, and goes on when this one ends.",
+      "doc": " Starts a voice call with an agent or the assistant. The app has one microphone: a call that is running is paused and resumes when this one ends or stops. A paused call keeps its audio WebSocket; the host sends nothing and ignores its audio while paused, `call.updated` reports the pause and the resume, and if the WebSocket dropped while paused, call `voice.call.start` for the paused target to open a new one.",
       "group": "D",
       "kind": "command",
       "name": "voice.call.start",
@@ -20292,7 +20726,7 @@
       "timeout_ms": 60000
     },
     {
-      "doc": " Ends the voice call. Succeeds when it already ended.",
+      "doc": " Ends the voice call; the paused call, if any, resumes. Succeeds when it already ended.",
       "group": "D",
       "kind": "command",
       "name": "voice.call.stop",
@@ -20444,6 +20878,7 @@
     {
       "doc": " Brings the guest changes into the workspace. `Job.result` is `{ \"files_changed\", \"files_deleted\", \"conflicts\" }`.",
       "group": "D",
+      "job_result": "VmImportResult",
       "kind": "job",
       "name": "vm.import",
       "params": "VmIdParams",
@@ -20456,6 +20891,7 @@
     {
       "doc": " Copies the guest changes to the shared work folder. `Job.result` is `{ \"files_changed\" }`.",
       "group": "D",
+      "job_result": "VmExportResult",
       "kind": "job",
       "name": "vm.export",
       "params": "VmIdParams",
@@ -20750,6 +21186,7 @@
     {
       "doc": " Boots the shared machine. `Job.result` is `{ \"name\" }`.",
       "group": "D",
+      "job_result": "VmSharedStartResult",
       "kind": "job",
       "name": "vm.shared.start",
       "params": "VmSharedStartParams",
@@ -20786,6 +21223,7 @@
     {
       "doc": " Grows the disk; it cannot shrink. `Job.result` is `{ \"disk_gib\" }`.",
       "group": "D",
+      "job_result": "VmSharedDiskResizeResult",
       "kind": "job",
       "name": "vm.shared.disk.resize",
       "params": "VmSharedDiskResizeParams",
@@ -20798,6 +21236,7 @@
     {
       "doc": " Builds the base template. `Job.result` is `{ \"version\", \"path\", \"size_bytes\" }`.",
       "group": "D",
+      "job_result": "VmSharedTemplateBuildResult",
       "kind": "job",
       "name": "vm.shared.template.build",
       "params": "Empty",
@@ -20810,6 +21249,7 @@
     {
       "doc": " Removes folders of idle sessions. `Job.result` is `{ \"removed\" }`.",
       "group": "D",
+      "job_result": "VmSharedCleanupResult",
       "kind": "job",
       "name": "vm.shared.cleanup",
       "params": "VmSharedCleanupParams",
@@ -20901,6 +21341,16 @@
         "orch/task.list"
       ],
       "result": "OrchestrationTaskListResult",
+      "timeout_ms": 30000
+    },
+    {
+      "doc": " Lists the runners a worker can get, and whether each is usable now; `runner` is what `orchestration.worker.reassign` takes.",
+      "group": "C",
+      "kind": "query",
+      "name": "orchestration.runner.list",
+      "params": "Empty",
+      "replaces": [],
+      "result": "OrchestrationRunnerListResult",
       "timeout_ms": 30000
     },
     {
@@ -21102,6 +21552,7 @@
     {
       "doc": " Refreshes the catalogue from the providers; `Job.result` has `{ \"models\": count }`.",
       "group": "A",
+      "job_result": "ModelRefreshResult",
       "kind": "job",
       "name": "model.refresh",
       "params": "ModelRefreshParams",
@@ -21250,6 +21701,7 @@
     {
       "doc": " Downloads a model into the local runtime; `Job.result` is empty.",
       "group": "A",
+      "job_result": "Empty",
       "kind": "job",
       "name": "model.local.pull",
       "params": "ModelLocalPullParams",
@@ -21268,7 +21720,7 @@
       "replaces": [
         "settings/get"
       ],
-      "result": "Setting",
+      "result": "SettingGetResult",
       "timeout_ms": 30000
     },
     {
@@ -21329,6 +21781,16 @@
         "fs/search"
       ],
       "result": "FileSearchResult",
+      "timeout_ms": 30000
+    },
+    {
+      "doc": " Finds files by name or path, matches in the file name first; leaves out files that are hidden or ignored by `.gitignore`.",
+      "group": "B",
+      "kind": "query",
+      "name": "file.find",
+      "params": "FileFindParams",
+      "replaces": [],
+      "result": "FileFindResult",
       "timeout_ms": 30000
     },
     {
@@ -21904,6 +22366,7 @@
     {
       "doc": " Starts an insight report now; `Job.result` is the new `InsightReport`.",
       "group": "C",
+      "job_result": "InsightReport",
       "kind": "job",
       "name": "insight.run_now",
       "params": "Empty",
@@ -21940,6 +22403,7 @@
     {
       "doc": " Downloads a skill into staging for review; `Job.result` is the `SkillInstallPreview`.",
       "group": "C",
+      "job_result": "SkillInstallPreview",
       "kind": "job",
       "name": "skill.install.start",
       "params": "SkillInstallStartParams",
@@ -22252,6 +22716,7 @@
     {
       "doc": " Runs memory upkeep now; `Job.result` is the new `MemoryUpkeepReport`.",
       "group": "C",
+      "job_result": "MemoryUpkeepReport",
       "kind": "job",
       "name": "memory.upkeep.run",
       "params": "MemoryUpkeepRunParams",
@@ -22420,6 +22885,7 @@
     {
       "doc": " Resolves method calls with type information; `Job.result` is the `GraphRefreshResult`.",
       "group": "C",
+      "job_result": "GraphRefreshResult",
       "kind": "job",
       "name": "code.graph.refresh",
       "params": "GraphWorkspaceParams",
@@ -22468,6 +22934,7 @@
     {
       "doc": " Installs the language server of one language; `Job.result` is the `LspInstallResult`.",
       "group": "C",
+      "job_result": "LspInstallResult",
       "kind": "job",
       "name": "code.lsp.install",
       "params": "LspInstallParams",
@@ -22568,6 +23035,12 @@
       "event": "ModelEvent",
       "keyed": false,
       "name": "model"
+    },
+    {
+      "doc": " The settings after a change.",
+      "event": "SettingEvent",
+      "keyed": false,
+      "name": "setting"
     },
     {
       "doc": " Schedules, background runs, triggers, the attention inbox and insights.",

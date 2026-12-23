@@ -1,28 +1,40 @@
 //! `file.*`: the workspace tree, text files, search and HTML preview.
 
 use std::io::Read;
-use std::sync::{Arc, OnceLock};
+use std::sync::{Arc, Mutex, PoisonError};
 
 use windagent_api_v4::error::{ApiError, ErrorCode};
 use windagent_api_v4::ns::file::{
-    FileEncoding, FileKind, FileList, FileListEntry, FileListParams, FileListResult,
-    FilePreviewOpen, FilePreviewOpenParams, FilePreviewOpenResult, FileRead, FileReadParams,
-    FileReadResult, FileSearch, FileSearchMatch, FileSearchParams, FileSearchResult, FileWrite,
-    FileWriteParams, FileWriteResult, LineEnding,
+    FileEncoding, FileFind, FileFindItem, FileFindParams, FileFindResult, FileKind, FileList,
+    FileListEntry, FileListParams, FileListResult, FilePreviewOpen, FilePreviewOpenParams,
+    FilePreviewOpenResult, FileRead, FileReadParams, FileReadResult, FileSearch, FileSearchMatch,
+    FileSearchParams, FileSearchResult, FileWrite, FileWriteParams, FileWriteResult, LineEnding,
 };
 use windagent_api_v4::ns::workspace::WorkspaceTopic;
 use windagent_api_v4::value::{Cursor, SafeU64};
 use windagent_preview::{Preview, PreviewError, PreviewOptions, PreviewSource};
 use windagent_protocol::v3::{self, TreeEntryKind};
 use windagent_rpc::Router;
-use windagent_workspace::{PathError, ResolvedPath, Workspace};
+use windagent_workspace::{GrepOptions, PathError, ResolvedPath, Workspace, paths::path_string};
 
 use super::{Bridge, Result, convert, error};
-use crate::rpc::handlers::require_workspace;
+use crate::rpc::handlers::{files::escape_regex, require_workspace};
 use crate::state::HostState;
 
 /// Largest file the preview server reads, or opens.
 const MAX_PREVIEW_BYTES: u64 = 16 * 1024 * 1024;
+
+/// Most matches one search returns.
+const MAX_SEARCH_RESULTS: usize = 5000;
+
+/// A page of a tree is walked again for the next one, so pages are larger here
+/// than in other lists.
+const DEFAULT_LIST_PAGE: usize = 500;
+const MAX_LIST_PAGE: usize = 2000;
+
+/// The preview server of a host; it starts with the first preview.
+#[derive(Default)]
+pub struct Previews(Mutex<Option<Preview>>);
 
 pub fn register(router: &mut Router<Bridge>) {
     router.handle::<FileList, _, _>(|bridge, params| async move { list(&bridge, params).await });
@@ -30,6 +42,7 @@ pub fn register(router: &mut Router<Bridge>) {
     router.handle::<FileWrite, _, _>(|bridge, params| async move { write(&bridge, params).await });
     router
         .handle::<FileSearch, _, _>(|bridge, params| async move { search(&bridge, params).await });
+    router.handle::<FileFind, _, _>(|bridge, params| async move { find(&bridge, params).await });
     router.handle::<FilePreviewOpen, _, _>(|bridge, params| async move {
         preview_open(&bridge, params).await
     });
@@ -64,7 +77,10 @@ async fn list(bridge: &Bridge, params: FileListParams) -> Result<FileListResult>
     .await
     .map_err(error::internal)?
     .map_err(error::from_code)?;
-    let limit = crate::v4::session::page_size(params.limit);
+    let limit = params
+        .limit
+        .map_or(DEFAULT_LIST_PAGE, |limit| limit as usize)
+        .clamp(1, MAX_LIST_PAGE);
     let mut items = Vec::new();
     let mut next_cursor = None;
     for entry in entries {
@@ -118,6 +134,10 @@ async fn read(bridge: &Bridge, params: FileReadParams) -> Result<FileReadResult>
         "Tệp có thể chứa bí mật nên không đọc được.",
     )
     .await?;
+    // Taken before the file, so a later change is never missed.
+    let watermark = bridge
+        .hub
+        .watermark::<WorkspaceTopic>(Some(params.workspace_id.as_str()));
     let result: v3::FsReadResult = bridge
         .v3(
             "fs/read",
@@ -153,6 +173,7 @@ async fn read(bridge: &Bridge, params: FileReadParams) -> Result<FileReadResult>
         has_bom: result.bom,
         total_lines: convert::num(result.total_lines),
         truncated,
+        watermark,
     })
 }
 
@@ -204,30 +225,96 @@ async fn search(bridge: &Bridge, params: FileSearchParams) -> Result<FileSearchR
     if params.max_results < 1 {
         return Err(error::invalid("max_results", "max_results phải lớn hơn 0."));
     }
-    let result: v3::FsSearchResult = bridge
-        .v3(
-            "fs/search",
-            &v3::FsSearchParams {
-                workspace_id: v3::WorkspaceId::from(params.workspace_id.as_str()),
-                query: params.query,
-                regex: params.regex,
-                glob: params.glob,
-                max_results: v3::SafeU64::saturating(params.max_results.into()),
+    let workspace = workspace(bridge, params.workspace_id.as_str()).await?;
+    let result = tokio::task::spawn_blocking(move || {
+        let pattern = if params.regex == Some(true) {
+            params.query
+        } else {
+            escape_regex(&params.query)
+        };
+        windagent_workspace::grep(
+            &workspace,
+            &GrepOptions {
+                pattern: &pattern,
+                glob: params.glob.as_deref(),
+                case_insensitive: params.case_sensitive != Some(true),
+                max_results: (params.max_results as usize).min(MAX_SEARCH_RESULTS),
+                include_secret: false,
+                path_prefix: None,
             },
         )
-        .await?;
+        .map_err(|error| error.error_code())
+    })
+    .await
+    .map_err(error::internal)?
+    .map_err(|code| match code {
+        v3::ErrorCode::InvalidParams => {
+            error::invalid("query", "Mẫu tìm kiếm hoặc bộ lọc tệp không hợp lệ.")
+        }
+        code => error::from_code(code),
+    })?;
     Ok(FileSearchResult {
         items: result
             .matches
             .into_iter()
             .map(|hit| FileSearchMatch {
                 path: hit.path,
-                line: convert::num(hit.line),
+                line: SafeU64::new(hit.line),
                 preview: hit.preview,
             })
             .collect(),
         truncated: result.truncated,
     })
+}
+
+async fn find(bridge: &Bridge, params: FileFindParams) -> Result<FileFindResult> {
+    if params.query.is_empty() {
+        return Err(error::invalid(
+            "query",
+            "Chuỗi tìm kiếm không được để trống.",
+        ));
+    }
+    let workspace = workspace(bridge, params.workspace_id.as_str()).await?;
+    let files = tokio::task::spawn_blocking(move || {
+        windagent_workspace::search::walk_files(&workspace, true)
+            .map_err(|error| error.error_code())
+    })
+    .await
+    .map_err(error::internal)?
+    .map_err(error::from_code)?;
+    let paths = files.iter().map(|path| path_string(path)).collect();
+    let limit = crate::v4::session::page_size(params.limit);
+    Ok(FileFindResult {
+        items: best_paths(paths, &params.query, limit)
+            .into_iter()
+            .map(|path| FileFindItem { path })
+            .collect(),
+    })
+}
+
+/// Paths that contain `query`, ignoring case; a match in the file name first.
+fn best_paths(paths: Vec<String>, query: &str, limit: usize) -> Vec<String> {
+    let needle = query.replace('\\', "/").to_lowercase();
+    let mut found: Vec<(bool, String)> = paths
+        .into_iter()
+        .filter_map(|path| {
+            let lower = path.to_lowercase();
+            let name = lower.rsplit('/').next().unwrap_or_default();
+            lower
+                .contains(&needle)
+                .then(|| (!name.contains(&needle), path))
+        })
+        .collect();
+    found.sort();
+    found.truncate(limit);
+    found.into_iter().map(|(_, path)| path).collect()
+}
+
+async fn workspace(bridge: &Bridge, id: &str) -> Result<Arc<Workspace>> {
+    let actor = require_workspace(&bridge.state, &v3::WorkspaceId::from(id))
+        .await
+        .map_err(error::from_code)?;
+    Ok(Arc::clone(&actor.workspace))
 }
 
 async fn reject_secret(
@@ -268,7 +355,7 @@ async fn preview_open(
     if let Err(deny) = checked {
         return Err(deny.api_error());
     }
-    open_preview(&bridge.state, params.workspace_id.as_str(), &params.path)
+    open_preview(bridge, params.workspace_id.as_str(), &params.path)
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -340,26 +427,22 @@ impl PreviewSource for WorkspacePreview {
     }
 }
 
-fn open_preview(
-    state: &Arc<HostState>,
-    workspace_id: &str,
-    path: &str,
-) -> Result<FilePreviewOpenResult> {
-    static PREVIEW: OnceLock<std::sync::Mutex<Option<Preview>>> = OnceLock::new();
-    let cell = PREVIEW.get_or_init(|| std::sync::Mutex::new(None));
-    let mut guard = cell
+fn open_preview(bridge: &Bridge, workspace_id: &str, path: &str) -> Result<FilePreviewOpenResult> {
+    let mut running = bridge
+        .previews
+        .0
         .lock()
-        .map_err(|_| error::internal("preview lock is poisoned"))?;
-    if guard.is_none() {
-        let source = Arc::new(WorkspacePreview {
-            state: Arc::clone(state),
-        });
-        let preview = Preview::start(source, PreviewOptions::default()).map_err(error::internal)?;
-        *guard = Some(preview);
-    }
-    let preview = guard
-        .as_ref()
-        .ok_or_else(|| error::internal("preview server is not running"))?;
+        .unwrap_or_else(PoisonError::into_inner);
+    let preview = match running.take() {
+        Some(preview) => preview,
+        None => {
+            let source = Arc::new(WorkspacePreview {
+                state: Arc::clone(&bridge.state),
+            });
+            Preview::start(source, PreviewOptions::default()).map_err(error::internal)?
+        }
+    };
+    let preview = running.insert(preview);
     let opened = preview
         .open(workspace_id, path)
         .map_err(|deny| match deny {
@@ -439,4 +522,22 @@ fn safe_preview_path(path: &str) -> bool {
                 && !segment.ends_with(['.', ' '])
                 && !windagent_platform::fs::is_device_name(segment)
         })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_match_in_the_file_name_comes_before_one_in_a_folder() {
+        let paths = ["parser/a.rs", "src/Parser.rs", "src/lib.rs", "b/parser.ts"]
+            .map(str::to_owned)
+            .to_vec();
+        assert_eq!(
+            best_paths(paths.clone(), "parser", 10),
+            ["b/parser.ts", "src/Parser.rs", "parser/a.rs"]
+        );
+        assert_eq!(best_paths(paths.clone(), "SRC\\L", 10), ["src/lib.rs"]);
+        assert_eq!(best_paths(paths, "parser", 1), ["b/parser.ts"]);
+    }
 }
