@@ -155,17 +155,22 @@ fn the_tool_answers_and_sees_what_it_just_wrote() {
 }
 
 #[test]
-fn switched_off_the_advertised_tools_are_unchanged() {
-    let tools = |enabled: bool| {
+fn switched_off_the_tools_and_the_instructions_are_unchanged() {
+    let first_request = |enabled: bool| {
         let mock = MockProvider::start(vec![done()]);
         let workspace = workspace();
         let mut run = start(&workspace, &[("mock-1", &mock)], enabled);
         run.turn("chào");
         assert_eq!(run.host.shutdown().code(), Some(0));
-        mock.requests()[0]["tools"].clone()
+        let request = &mock.requests()[0];
+        let system = request["messages"][0]["content"].to_string();
+        (request["tools"].clone(), system)
     };
-    let off = tools(false);
-    let mut on = tools(true);
+    let (off, system_off) = first_request(false);
+    let (mut on, system_on) = first_request(true);
+    // Without a word in the instructions the model never tries the tool.
+    assert!(system_on.contains("`code_graph`"), "{system_on}");
+    assert!(!system_off.contains("code_graph"), "{system_off}");
     let names = on.as_array_mut().expect("tools");
     let before = names.len();
     names.retain(|tool| tool["function"]["name"] != "code_graph");

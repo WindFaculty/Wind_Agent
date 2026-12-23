@@ -2038,7 +2038,10 @@ impl Session {
                 self.is_guest_mode(),
                 is_reviewer,
             )
-            .map(str::to_string),
+            .map(|text| match self.code_graph_service() {
+                Some(_) => format!("{text}\n\n{}", crate::prompt::CODE_GRAPH_INSTRUCTIONS),
+                None => text.to_string(),
+            }),
             repo_map,
             system_budget_bytes: policy.system_budget_bytes,
         })
