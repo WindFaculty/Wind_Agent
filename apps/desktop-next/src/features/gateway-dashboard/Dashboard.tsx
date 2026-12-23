@@ -44,7 +44,11 @@ export function Dashboard({ catalog, onProvider }: { catalog: Catalog; onProvide
 
   const { totals, models } = today.data;
   const { providers } = catalog;
-  const enabled = providers.filter((provider) => provider.enabled);
+  const calls = new Set(catalog.models.filter((model) => model.enabled).map((model) => model.provider_id));
+  // The host knows many providers; those without a key and without a model in use were never set up.
+  const enabled = providers.filter(
+    ({ enabled, credential_saved, provider_id }) => enabled && (credential_saved || calls.has(provider_id)),
+  );
   const healthy = enabled.filter((provider) => trouble(provider) === undefined);
   const latencies = enabled.flatMap((provider) => provider.latency_ms ?? []);
   const lead = [

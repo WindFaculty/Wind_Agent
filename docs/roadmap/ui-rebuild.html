@@ -362,7 +362,7 @@ shared/     thành phần giao diện, màu, định dạng, cửa ra API</code>
 <ul class="relations"><li><strong>Quan hệ</strong></li><li>Phụ thuộc <a data-ref="TASK-UI-001" href="ui-rebuild.html#TASK-UI-001">UI1</a>, nhóm B của <a data-ref="TASK-BE-002" href="backend-restructure.html#TASK-BE-002">BE2</a></li></ul>
 </section>
 <section id="TASK-UI-003" class="entity" data-type="task" data-status="draft">
-<div class="entity-head"><h3>TASK-UI-003 · UI3 · Quản lý</h3><span class="chip" data-state="planned">Chạy trên host giả, chờ host thật</span></div>
+<div class="entity-head"><h3>TASK-UI-003 · UI3 · Quản lý</h3><span class="chip" data-state="planned">Đã chạy trên host thật, còn lỗi dữ liệu</span></div>
 <p>Theo dõi kế hoạch và các worker.</p>
 <p><strong>Việc làm</strong></p>
 <ul>
@@ -376,10 +376,11 @@ shared/     thành phần giao diện, màu, định dạng, cửa ra API</code>
   <li>Mỗi nút điều khiển có tác dụng lên worker thật, và chỉ hiện những nút host chấp nhận ở trạng thái hiện tại.</li>
   <li>Worker chưa có danh sách việc thì không hiện phần trăm.</li>
 </ul>
+<p><strong>Đã thử trên host thật</strong> ngày 24/12/2026, host tại <code>67d4afac</code>, model giả: giao việc từ khung trò chuyện, agent chia bước và mở worker, xem tiến trình, duyệt và từ chối yêu cầu của worker, trả lời câu hỏi chặn kế hoạch, tạm dừng, chạy tiếp, dừng, chạy lại, đổi model, mở tệp worker viết. Hội thoại mới chỉ chia việc khi <code>setting.orchestration.enabled</code> bật; công tắc nằm ở Cài đặt và ở trang Quản lý khi còn tắt. Chờ host sửa: thứ tự bước, tiến độ chung, tin của worker hiện như lời người dùng. Chưa thử: đổi nơi chạy, worker ngoài như Codex.</p>
 <ul class="relations"><li><strong>Quan hệ</strong></li><li>Phụ thuộc <a data-ref="TASK-UI-001" href="ui-rebuild.html#TASK-UI-001">UI1</a>, nhóm C của <a data-ref="TASK-BE-002" href="backend-restructure.html#TASK-BE-002">BE2</a></li></ul>
 </section>
 <section id="TASK-UI-004" class="entity" data-type="task" data-status="draft">
-<div class="entity-head"><h3>TASK-UI-004 · UI4 · Gateway</h3><span class="chip" data-state="planned">Chạy trên host giả, chờ host thật</span></div>
+<div class="entity-head"><h3>TASK-UI-004 · UI4 · Gateway</h3><span class="chip" data-state="planned">Đã chạy trên host thật, còn nhập khóa</span></div>
 <p>Theo dõi và chỉnh việc gọi model.</p>
 <p><strong>Việc làm</strong></p>
 <ul>
@@ -392,10 +393,11 @@ shared/     thành phần giao diện, màu, định dạng, cửa ra API</code>
   <li>Số token và chi phí khớp với tổng trong Log cùng kỳ.</li>
   <li>Khóa provider không bao giờ hiện trên màn hình; nhập khóa qua hộp thoại của Windows.</li>
 </ul>
+<p><strong>Đã thử trên host thật</strong> ngày 24/12/2026, host tại <code>67d4afac</code>, model giả: dashboard, log, kiểm tra và bật tắt provider, thêm và xóa provider, cập nhật danh sách, bật tắt model, xếp mức và thứ tự cho Auto model, tạo rule. Chờ host sửa: model mới tìm được đang tự bật, tên worker trong log có mã nội bộ. Chưa thử: lượt gọi sau có theo model vừa tắt, mức và rule vừa đổi hay không, tổng token so với Log, hộp nhập khóa của hệ điều hành, hạn mức, provider thật.</p>
 <ul class="relations"><li><strong>Quan hệ</strong></li><li>Phụ thuộc <a data-ref="TASK-UI-001" href="ui-rebuild.html#TASK-UI-001">UI1</a>, nhóm A và B của <a data-ref="TASK-BE-002" href="backend-restructure.html#TASK-BE-002">BE2</a></li></ul>
 </section>
 <section id="TASK-UI-005" class="entity" data-type="task" data-status="draft">
-<div class="entity-head"><h3>TASK-UI-005 · UI5 · Máy ảo</h3><span class="chip" data-state="planned">Chạy trên host giả, còn màn hình trực tiếp</span></div>
+<div class="entity-head"><h3>TASK-UI-005 · UI5 · Máy ảo</h3><span class="chip" data-state="planned">Mới thử phần máy của bạn, còn màn hình trực tiếp</span></div>
 <p>Xem worker đang làm gì trên máy.</p>
 <p><strong>Việc làm</strong></p>
 <ul>
@@ -410,16 +412,17 @@ shared/     thành phần giao diện, màu, định dạng, cửa ra API</code>
   <li>Mỗi dòng nhật ký giao diện mở đúng ảnh chụp của thao tác đó.</li>
   <li>Worker chạy trên máy của người dùng chỉ hiện lệnh, không có hình màn hình.</li>
 </ul>
+<p><strong>Đã thử trên host thật</strong> ngày 24/12/2026, host tại <code>67d4afac</code>, model giả: danh sách worker và thông số ở «Máy của bạn». Chờ host sửa: lệnh worker chạy trên máy của bạn chưa vào nhật ký. Chưa thử: mọi thao tác với máy ảo thật, vì máy thử không có máy ảo nào.</p>
 <ul class="relations"><li><strong>Quan hệ</strong></li><li>Phụ thuộc <a data-ref="TASK-UI-003" href="ui-rebuild.html#TASK-UI-003">UI3</a>, nhóm D của <a data-ref="TASK-BE-002" href="backend-restructure.html#TASK-BE-002">BE2</a></li></ul>
 </section>
 <section id="TASK-UI-006" class="entity" data-type="task" data-status="draft">
-<div class="entity-head"><h3>TASK-UI-006 · UI6 · Trợ lý ảo, giọng nói, cài đặt</h3><span class="chip" data-state="planned">Chạy trên host giả, chờ host thật</span></div>
+<div class="entity-head"><h3>TASK-UI-006 · UI6 · Trợ lý ảo, giọng nói, cài đặt</h3><span class="chip" data-state="planned">Mới thử cài đặt chung, chờ skill, MCP và khóa Gemini</span></div>
 <p>Phần dùng ở mọi trang.</p>
 <p><strong>Việc làm</strong></p>
 <ul>
   <li>Ngăn trợ lý: gọi, chia sẻ màn hình, chế độ điều khiển, thẻ xác nhận, lịch sử, nhập chữ.</li>
   <li>Gọi thoại với agent chính, bản chữ hiện song song.</li>
-  <li>Cài đặt giọng nói, quyền mặc định, thông báo.</li>
+  <li>Cài đặt giọng nói, quyền mặc định, worker, thông báo.</li>
   <li>Hai mục Skill và MCP trong Cài đặt, theo quyết định của chủ dự án ngày 24/12/2026.</li>
 </ul>
 <p><strong>Xong khi</strong></p>
@@ -428,6 +431,7 @@ shared/     thành phần giao diện, màu, định dạng, cửa ra API</code>
   <li>Tắt micro thì không còn âm thanh nào được gửi đi.</li>
   <li>Việc cần xác nhận không chạy trước khi người dùng đồng ý.</li>
 </ul>
+<p><strong>Đã thử trên host thật</strong> ngày 24/12/2026, host tại <code>67d4afac</code>, model giả: giọng đọc, quyền mặc định, worker, thông báo; còn nguyên sau khi tải lại trang. Trợ lý ảo mở được và báo thiếu khóa Gemini. Chưa thử: hỏi trợ lý, gọi thoại, <code>skill.*</code> và <code>mcp.*</code> (host chưa có).</p>
 <ul class="relations"><li><strong>Quan hệ</strong></li><li>Phụ thuộc <a data-ref="TASK-UI-001" href="ui-rebuild.html#TASK-UI-001">UI1</a>, nhóm D của <a data-ref="TASK-BE-002" href="backend-restructure.html#TASK-BE-002">BE2</a></li></ul>
 </section>
 <section id="TASK-UI-007" class="entity" data-type="task" data-status="draft">

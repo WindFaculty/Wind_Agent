@@ -37,6 +37,35 @@ test("a step without parts is work itself", async () => {
   expect(planSteps({ ...view, tasks: alone })[0]!.jobs.map((job) => job.task)).toEqual(alone);
 });
 
+test("a step made of parts reads its state off the work", async () => {
+  const { live } = await openPlan();
+  const view = data(live);
+  const parent = view.tasks.find((task) => view.tasks.some((other) => other.parent_id === task.task_id))!;
+  const { started_ms: _, ...idle } = parent;
+  const withParts = (state: OrchestrationWorkerState, done = false) => ({
+    ...view,
+    // What the real host sends: the parent itself never starts.
+    tasks: view.tasks.map((task) =>
+      task.task_id === parent.task_id
+        ? { ...idle, state: "ready" as const, workers: [] }
+        : task.parent_id === parent.task_id
+          ? {
+              ...task,
+              state: done ? ("completed" as const) : ("running" as const),
+              started_ms: 5,
+              workers: task.workers.map((worker) => ({ ...worker, state })),
+            }
+          : task,
+    ),
+  });
+  const step = (changed: ReturnType<typeof withParts>) =>
+    planSteps(changed).find(({ task }) => task.task_id === parent.task_id)!;
+  expect(step(withParts("running"))).toMatchObject({ state: "running", started_ms: 5 });
+  expect(step(withParts("waiting_user")).state).toBe("asked");
+  expect(step(withParts("failed")).state).toBe("failed");
+  expect(step(withParts("succeeded", true)).state).toBe("done");
+});
+
 test("work handed over stays in place and shows the new attempt", async () => {
   const { client, live, jobs, run, runId, settle } = await openPlan();
   const before = jobs().find((job) => job.worker?.state === "running")!;

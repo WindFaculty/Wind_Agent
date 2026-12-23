@@ -84,7 +84,7 @@ export const EntryView = memo(function EntryView({ entry }: { entry: Entry }) {
     case "user":
       return (
         <article className={css.user}>
-          <By name={entry.system ? "Hệ thống" : "Bạn"} at={entry.at} />
+          <By name="Bạn" at={entry.at} />
           {entry.content.map((block, index) => (
             <Content key={index} block={block} />
           ))}

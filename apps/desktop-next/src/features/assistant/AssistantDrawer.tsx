@@ -52,7 +52,8 @@ export function AssistantDrawer({ workspaceId, onClose }: { workspaceId: string 
             <Work status={assistant.status} />
             {assistant.status.pending_confirm && <Confirm confirm={assistant.status.pending_confirm} />}
           </History>
-          <Ask />
+          {/* Without a key nothing could answer; the panel above says what to do. */}
+          {assistant.status.has_gemini_key && <Ask />}
         </>
       ) : (
         <Empty>Đang mở trợ lý ảo.</Empty>

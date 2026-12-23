@@ -14,10 +14,19 @@ export interface Job {
   attempts: number;
 }
 
+const OPEN: readonly OrchestrationWorkerState[] = ["queued", "starting", "running", "waiting_user", "paused"];
+
+export type StepState = "waiting" | "asked" | "running" | "failed" | "done";
+
 /** A step of the plan with the work it is made of. */
 export interface PlanStep {
   task: OrchestrationTask;
   jobs: Job[];
+  /** Read off the work: the host keeps no state of its own for a step made of parts. */
+  state: StepState;
+  started_ms?: number;
+  /** Something the user must choose before this step can go on. */
+  gated: boolean;
   /** Numbers, from 1, of the steps that must finish first and have not. */
   waitsFor: number[];
 }
@@ -27,15 +36,29 @@ const jobOf = (task: OrchestrationTask): Job => {
   return { task, attempts: task.workers.length, ...(worker && { worker }) };
 };
 
-export function planSteps({ tasks }: OrchestrationView): PlanStep[] {
+function stepState({ state }: OrchestrationTask, jobs: readonly Job[]): StepState {
+  if (state === "completed" || jobs.every((job) => job.task.state === "completed")) return "done";
+  const workers = jobs.flatMap((job) => job.worker ?? []);
+  if (workers.some((worker) => worker.state === "waiting_user")) return "asked";
+  if (workers.some((worker) => OPEN.includes(worker.state) || worker.state === "stopping")) return "running";
+  if (state === "failed" || workers.some((worker) => worker.state === "failed")) return "failed";
+  return "waiting";
+}
+
+export function planSteps({ tasks, gates }: OrchestrationView): PlanStep[] {
   const top = tasks.filter((task) => task.parent_id === undefined);
   return top.map((task) => {
     const parts = tasks.filter((other) => other.parent_id === task.task_id);
     // A step without parts, or with a worker of its own, is work itself.
     const own = parts.length === 0 || task.workers.length > 0 ? [task] : [];
+    const jobs = [...own, ...parts].map(jobOf);
+    const starts = [task, ...parts].flatMap((part) => part.started_ms ?? []);
     return {
       task,
-      jobs: [...own, ...parts].map(jobOf),
+      jobs,
+      state: stepState(task, jobs),
+      ...(starts.length > 0 && { started_ms: Math.min(...starts) }),
+      gated: gates.some((gate) => gate.state === "pending" && gate.task_id === task.task_id),
       waitsFor: top.flatMap((other, index) =>
         task.deps.includes(other.task_id) && other.state !== "completed" ? [index + 1] : [],
       ),
@@ -69,7 +92,6 @@ const STATES: Record<OrchestrationWorkerState, StateInfo> = {
 export const workerState = (worker: OrchestrationWorker | undefined): StateInfo =>
   worker ? (STATES[worker.state] ?? [worker.state, "idle"]) : STATES.queued;
 
-const OPEN: readonly OrchestrationWorkerState[] = ["queued", "starting", "running", "waiting_user", "paused"];
 const ENDED_BADLY: readonly OrchestrationWorkerState[] = ["failed", "stopped", "abandoned"];
 
 /** What the host accepts for a worker in this state. */

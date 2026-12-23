@@ -2,11 +2,10 @@ import { Check, Laptop, MonitorPlay } from "lucide-react";
 import type { ReactNode } from "react";
 import { useModelName } from "@/entities/catalog";
 import { placeId, placeName, useMachineList } from "@/entities/machine";
-import { allJobs, planSteps, runnerName, workerState, type Job, type PlanStep } from "@/entities/orchestration";
+import { allJobs, planSteps, runnerName, workerState, type Job, type PlanStep, type StepState } from "@/entities/orchestration";
 import {
   useClient,
   type OrchestrationGate,
-  type OrchestrationTaskState,
   type OrchestrationView,
   type VmStatus,
 } from "@/shared/api";
@@ -20,13 +19,12 @@ import { Pane } from "@/shared/ui/Pane";
 import { Meter, State, type Tone } from "@/shared/ui/State";
 import css from "./PlanBoard.module.css";
 
-const STEP_WORDS: Record<OrchestrationTaskState, string> = {
-  pending: "Chưa làm",
-  ready: "Sắp làm",
+const STEP_WORDS: Record<StepState, string> = {
+  waiting: "Chưa làm",
+  asked: "Cần bạn",
   running: "Đang làm",
-  completed: "Xong",
+  done: "Xong",
   failed: "Có lỗi",
-  blocked: "Bị chặn",
 };
 
 function Times({ job: { worker }, now }: { job: Job; now: number }) {
@@ -83,10 +81,13 @@ function JobRow({ job, now, machines, current, onSelect }: {
   );
 }
 
-function stepNote({ task, waitsFor }: PlanStep): string {
-  if (task.started_ms === undefined) return waitsFor.length > 0 ? `chờ bước ${waitsFor.join(", ")}` : "chưa bắt đầu";
+function stepNote({ task, waitsFor, started_ms, gated }: PlanStep): string {
+  if (started_ms === undefined) {
+    if (gated) return "chờ bạn trả lời câu hỏi ở trên";
+    return waitsFor.length > 0 ? `chờ bước ${waitsFor.join(", ")}` : "chưa bắt đầu";
+  }
   const share = task.progress === undefined ? [] : [formatPercent(task.progress)];
-  return [...share, `bắt đầu ${formatTime(task.started_ms)}`].join(", ");
+  return [...share, `bắt đầu ${formatTime(started_ms)}`].join(", ");
 }
 
 /** A question the plan cannot go on without. */
@@ -175,8 +176,8 @@ export function PlanBoard({ view, selected, onSelect, picker }: {
         <ol className={css.steps}>
           {steps.map((step, index) => (
             <li key={step.task.task_id} className={css.step}>
-              <span className={cx(css.dot, css[step.task.state])} role="img" aria-label={STEP_WORDS[step.task.state]}>
-                {step.task.state === "completed" && <Check size={12} strokeWidth={3} />}
+              <span className={cx(css.dot, css[step.state])} role="img" aria-label={STEP_WORDS[step.state]}>
+                {step.state === "done" && <Check size={12} strokeWidth={3} />}
               </span>
               <h2>
                 Bước {index + 1}: {step.task.title} <small>{stepNote(step)}</small>

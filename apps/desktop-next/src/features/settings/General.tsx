@@ -18,6 +18,7 @@ const NOTICES: readonly (readonly [keyof NotificationSetting, string])[] = [
   ["done", "Báo khi một việc dài làm xong"],
 ];
 const PREFERRED = "";
+const WORKERS = [1, 2, 3, 4, 6, 8];
 
 const Line = ({ label, on, onChange }: { label: string; on: boolean; onChange(on: boolean): void }) => (
   <div className={css.line}>
@@ -53,7 +54,7 @@ export function General() {
   const microphones = useMicrophones();
   const { deviceId, pick } = useMicrophone();
   if (!setting) return problem ? <p role="alert">Không đọc được cài đặt: {problem}</p> : <p>Đang đọc cài đặt.</p>;
-  const { voice, agent, notification } = setting;
+  const { voice, agent, notification, orchestration } = setting;
   const missing = deviceId !== undefined && !microphones.some(([id]) => id === deviceId);
   return (
     <>
@@ -94,6 +95,27 @@ export function General() {
           }
         />
         <p>Dùng cho hội thoại tạo từ bây giờ. Hội thoại đang có đổi ở khung Kế hoạch.</p>
+      </section>
+      <section>
+        <h3>Worker</h3>
+        <Line
+          label="Cho agent chính chia việc lớn cho worker"
+          on={orchestration.enabled}
+          onChange={(enabled) => void save((old) => ({ orchestration: { ...old.orchestration, enabled } }))}
+        />
+        {orchestration.enabled && (
+          <SelectField
+            label="Số worker cùng lúc"
+            value={String(orchestration.max_parallel_workers)}
+            options={[...new Set([...WORKERS, orchestration.max_parallel_workers])]
+              .sort((a, b) => a - b)
+              .map((count) => [`${count}`, `${count}`] as const)}
+            onChange={(count) =>
+              void save((old) => ({ orchestration: { ...old.orchestration, max_parallel_workers: Number(count) } }))
+            }
+          />
+        )}
+        <p>Bật hoặc tắt chỉ áp dụng cho hội thoại tạo từ bây giờ.</p>
       </section>
       <section>
         <h3>Thông báo</h3>

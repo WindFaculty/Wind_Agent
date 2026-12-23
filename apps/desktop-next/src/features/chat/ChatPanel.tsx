@@ -115,7 +115,13 @@ export function ChatPanel({ workspaceId }: { workspaceId: string }) {
   /** The conversation on screen; the first message or call makes one. */
   async function ensureSession(): Promise<string> {
     if (sessionId !== undefined) return sessionId;
-    const { session } = await client.session.create({ workspace_id: workspaceId, model_ref: AUTO });
+    const { setting } = await client.setting.get();
+    const { session } = await client.session.create({
+      workspace_id: workspaceId,
+      model_ref: AUTO,
+      // Only this mode has the tools to plan and to hand work to workers.
+      mode: setting.orchestration.enabled ? "orchestrate" : "normal",
+    });
     openSession(session.session_id);
     return session.session_id;
   }

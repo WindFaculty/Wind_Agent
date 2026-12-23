@@ -1,6 +1,7 @@
 import { ChevronDown } from "lucide-react";
 import { useState } from "react";
 import { useCurrentJob, useCurrentPlan } from "@/features/current-plan";
+import { useSetting } from "@/entities/setting";
 import { PlanBoard } from "@/features/plan-board";
 import { WorkerDetail } from "@/features/worker";
 import type { OrchestrationRun } from "@/shared/api";
@@ -52,10 +53,35 @@ function RunPicker({ runs, current, onPick }: {
   );
 }
 
+function NoPlan() {
+  const go = useNavigation((navigation) => navigation.go);
+  const { setting, problem, save } = useSetting();
+  if (setting && !setting.orchestration.enabled)
+    return (
+      <>
+        <p>Agent chính đang tự làm mọi việc. Cho agent chia việc lớn cho worker thì các bước và worker sẽ hiện ở đây.</p>
+        <Button
+          tone="primary"
+          onClick={() => void save((old) => ({ orchestration: { ...old.orchestration, enabled: true } }))}
+        >
+          Cho agent chia việc
+        </Button>
+        {problem && <p role="alert">Chưa lưu được: {problem}</p>}
+      </>
+    );
+  return (
+    <>
+      <p>Chưa có kế hoạch nào. Giao một việc lớn cho agent chính trong hội thoại mới, các bước và worker sẽ hiện ở đây.</p>
+      <Button tone="primary" onClick={() => go("agent")}>
+        Mở trang Agent
+      </Button>
+    </>
+  );
+}
+
 /** The plan with its workers, and beside it the worker the user picked. */
 export function ManagePage({ workspaceId }: { workspaceId: string }) {
   const narrow = useMedia("(max-width: 1000px)");
-  const go = useNavigation((navigation) => navigation.go);
   const { runs, runsError, runId, plan: state, pickRun } = useCurrentPlan(workspaceId);
   const { job, pickTask } = useCurrentJob(state.status === "ready" ? state.data : undefined);
   const [part, setPart] = useState<Part>("plan");
@@ -71,12 +97,7 @@ export function ManagePage({ workspaceId }: { workspaceId: string }) {
               {state.status === "error" && <Button onClick={state.retry}>Thử lại</Button>}
             </>
           ) : runId === undefined && runs ? (
-            <>
-              <p>Chưa có kế hoạch nào. Giao một việc lớn cho agent chính, các bước và worker sẽ hiện ở đây.</p>
-              <Button tone="primary" onClick={() => go("agent")}>
-                Mở trang Agent
-              </Button>
-            </>
+            <NoPlan />
           ) : (
             <p>Đang mở kế hoạch.</p>
           )}

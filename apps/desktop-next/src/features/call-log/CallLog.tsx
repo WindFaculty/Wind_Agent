@@ -120,7 +120,8 @@ export function CallLog({ catalog }: { catalog: Catalog }) {
                       </button>
                     </td>
                     <td>{callerName(call.caller)}</td>
-                    <td>{nameOf(call)}</td>
+                    {/* Reading the list of models is a call without a model. */}
+                    <td>{call.model_id === "" ? "-" : nameOf(call)}</td>
                     <td>{providerName(call.provider_id)}</td>
                     <td data-number>{call.usage ? formatCount(call.usage.input_tokens) : "-"}</td>
                     <td data-number>{call.usage ? formatCount(call.usage.output_tokens) : "-"}</td>

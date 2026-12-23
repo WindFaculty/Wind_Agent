@@ -33,6 +33,12 @@ test("a type from a newer host does not break the conversation", () => {
   expect(timeline([say("a"), unknown]).map((entry) => entry.type)).toEqual(["agent", "work"]);
 });
 
+test("what the host tells the agent is not shown as said by the user", () => {
+  const said = (origin: "user" | "system") =>
+    item({ type: "user_message", content: [{ type: "text", text: "x" }], origin, spoken: false });
+  expect(timeline([said("user"), said("system")]).map((entry) => entry.type)).toEqual(["user", "work"]);
+});
+
 test("a change lists each file", () => {
   const change = item({
     type: "change",

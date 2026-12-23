@@ -1,4 +1,5 @@
-import type { FileChangeKind, Item, Todo } from "@/shared/api";
+import { planSteps } from "@/entities/orchestration";
+import type { FileChangeKind, Item, OrchestrationView, Todo } from "@/shared/api";
 
 export interface Result {
   path: string;
@@ -25,7 +26,7 @@ export const latestPlan = (items: readonly Item[]) =>
 
 export interface PlanStep {
   text: string;
-  state: "done" | "now" | "later";
+  state: "done" | "now" | "later" | "failed";
 }
 
 /** Marks the first open step as the one in progress while the agent works. */
@@ -33,3 +34,9 @@ export function steps(todos: readonly Todo[], working: boolean): PlanStep[] {
   const now = working ? todos.findIndex((todo) => !todo.done) : -1;
   return todos.map(({ text, done }, index) => ({ text, state: done ? "done" : index === now ? "now" : "later" }));
 }
+
+const STEP_STATES = { waiting: "later", asked: "now", running: "now", failed: "failed", done: "done" } as const;
+
+/** The steps of a plan that workers carry out. */
+export const runSteps = (view: OrchestrationView): PlanStep[] =>
+  planSteps(view).map(({ task, state }) => ({ text: task.title, state: STEP_STATES[state] }));

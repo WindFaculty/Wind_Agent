@@ -69,6 +69,10 @@
   border-right-color: transparent;
 }
 
+.failed .dot {
+  border-color: var(--bad);
+}
+
 .later {
   color: var(--muted);
 }

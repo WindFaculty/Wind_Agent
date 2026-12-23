@@ -88,7 +88,7 @@
   border-radius: 50%;
 }
 
-.completed {
+.done {
   border-color: var(--ok);
   background: var(--ok);
   color: var(--on-ok);
@@ -99,8 +99,11 @@
   border-right-color: transparent;
 }
 
-.failed,
-.blocked {
+.asked {
+  border-color: var(--need);
+}
+
+.failed {
   border-color: var(--bad);
 }
 

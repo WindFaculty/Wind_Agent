@@ -10,7 +10,7 @@ export interface Step {
 }
 
 export type Entry =
-  | { type: "user"; id: string; at: number | undefined; content: ContentBlock[]; system: boolean }
+  | { type: "user"; id: string; at: number | undefined; content: ContentBlock[] }
   | { type: "agent"; id: string; at: number | undefined; text: string }
   | { type: "plan"; id: string; at: number | undefined; title: string; text: string }
   | { type: "work"; id: string; at: number | undefined; steps: Step[]; summary: string };
@@ -83,6 +83,8 @@ function stepsOf({ item_id: id, body, complete }: Item): Step[] | undefined {
     case "activity":
       return [{ id, verb: "Ghi nhận", text: body.title, state: body.ok ? "done" : "failed" }];
     case "user_message":
+      // Written by the host for the agent, such as what workers report.
+      return body.origin === "system" ? done("Nhận", "Tin báo của hệ thống") : undefined;
     case "assistant_message":
     case "plan":
       return undefined;
@@ -118,7 +120,7 @@ export function timeline(items: readonly Item[]): Entry[] {
       }
       else entries.push({ type: "work", id, at, steps, summary: "" });
     } else if (body.type === "user_message") {
-      entries.push({ type: "user", id, at, content: body.content, system: body.origin === "system" });
+      entries.push({ type: "user", id, at, content: body.content });
     } else if (body.type === "assistant_message") {
       if (body.text) entries.push({ type: "agent", id, at, text: body.text });
     } else if (body.type === "plan") {
