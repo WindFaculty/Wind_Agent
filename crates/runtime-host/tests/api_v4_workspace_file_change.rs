@@ -87,7 +87,15 @@ fn workspace_commands_publish_views_and_survive_a_restart() {
     let updated = client.event("workspaces", "workspace.updated");
     assert_eq!(updated["is_open"], false, "{updated}");
 
-    for bad in ["", "   ", "du-an/Mau"] {
+    let gone = workspace.path().join("khong-co");
+    let file = workspace.path().join("README.md");
+    for bad in [
+        "",
+        "   ",
+        "du-an/Mau",
+        &gone.to_string_lossy(),
+        &file.to_string_lossy(),
+    ] {
         let error = client.error("workspace.open", json!({ "path": bad }));
         assert_eq!(error["code"], "invalid_params", "{bad}: {error}");
         assert_eq!(error["details"]["field"], "path", "{bad}: {error}");

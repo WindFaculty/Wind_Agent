@@ -345,7 +345,13 @@ fn git_bash_default_asks_before_each_command_and_deny_blocks_execution() {
             .expect("Bash requires approval for this command");
         let update = &request["params"]["update"];
         assert_eq!(update["category"], "bash_job_only", "{update}");
-        assert!(update["summary"].as_str().unwrap().contains("job_only"));
+        // The card says what the command may do, not the name of the sandbox.
+        assert!(
+            update["summary"]
+                .as_str()
+                .is_some_and(|text| text.contains("có thể sửa cả tệp ngoài thư mục dự án")),
+            "{update}"
+        );
         if line == command {
             assert_eq!(update["paths"][0], "cwd = src");
             assert!(!result.exists());

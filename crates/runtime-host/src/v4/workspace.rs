@@ -174,18 +174,24 @@ async fn open(bridge: &Bridge, params: WorkspaceOpenParams) -> Result<Workspace>
             "Đường dẫn workspace phải là đường dẫn tuyệt đối.",
         ));
     }
-    let existed = {
+    let (is_folder, existed) = {
         let state = Arc::clone(&bridge.state);
         let probe = path.clone();
         tokio::task::spawn_blocking(move || {
+            if !Path::new(&probe).is_dir() {
+                return (false, false);
+            }
             let id = windagent_platform::fs::final_path(Path::new(&probe))
                 .and_then(|root| windagent_platform::fs::final_path_display(&root))
                 .map(|display| windagent_workspace::workspace_id_for(&display));
-            id.is_ok_and(|id| state.record(&id).is_some())
+            (true, id.is_ok_and(|id| state.record(&id).is_some()))
         })
         .await
         .map_err(error::internal)?
     };
+    if !is_folder {
+        return Err(error::invalid("path", "Không tìm thấy thư mục này."));
+    }
     let opened: v3::WorkspaceOpenResult = bridge
         .v3("workspace/open", &v3::WorkspaceOpenParams { path })
         .await?;

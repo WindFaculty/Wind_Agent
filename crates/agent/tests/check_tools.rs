@@ -45,11 +45,13 @@ fn call(root: &std::path::Path, args: &Value) -> Value {
             command.push_str(&format!(" {flag} {path}"));
         }
     }
-    for (key, flag) in [("seeds", "--seeds"), ("time_limit_s", "--time-limit")] {
-        if let Some(number) = args[key].as_u64() {
-            command.push_str(&format!(" {flag} {number}"));
-        }
+    if let Some(seeds) = args["seeds"].as_u64() {
+        command.push_str(&format!(" --seeds {seeds}"));
     }
+    // A shell can take seconds to start on a busy machine; only the tests about
+    // the limit itself set a short one.
+    let limit = args["time_limit_s"].as_u64().unwrap_or(30);
+    command.push_str(&format!(" --time-limit {limit}"));
     if args["examples"].is_array() {
         std::fs::write(root.join("ex.json"), args["examples"].to_string()).expect("examples");
         command.push_str(" --examples ex.json");
@@ -857,10 +859,10 @@ async fn natural_ways_of_naming_the_solution_work() {
         ("ex.json", r#"[{"input":"1\n","expected":"1"}]"#),
     ];
     for command in [
-        "solution_check --examples ex.json s.py",
-        "solution_check --examples ex.json --run \"python s.py\"",
-        "solution_check --examples ex.json --run \"python ./s.py\" s.py",
-        "solution_check --examples ex.json s.py 2>&1 | tail -20",
+        "solution_check --time-limit 30 --examples ex.json s.py",
+        "solution_check --time-limit 30 --examples ex.json --run \"python s.py\"",
+        "solution_check --time-limit 30 --examples ex.json --run \"python ./s.py\" s.py",
+        "solution_check --time-limit 30 --examples ex.json s.py 2>&1 | tail -20",
     ] {
         let outcome = run_line(&files, command).await;
         assert!(
