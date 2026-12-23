@@ -8,6 +8,9 @@ fn main() {
         "rpc_call",
         "subscribe_updates",
         "pick_folder",
+        "api_open",
+        "api_send",
+        "api_close",
     ]);
     tauri_build::try_build(tauri_build::Attributes::new().app_manifest(manifest))
         .expect("Tauri configuration failed");
