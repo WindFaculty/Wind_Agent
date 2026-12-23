@@ -391,7 +391,7 @@ await api.turn.start({
 </section>
 <section id="danh-muc">
 <h2>Danh mục method</h2>
-<p>249 method: 224 method thay cho 225 method v3 và 25 method mới. Mỗi method v3 có đúng một chỗ trong các bảng dưới đây; schema và danh sách v3 đã được đối chiếu bằng script.</p>
+<p>251 method: 224 method thay cho 225 method v3 và 27 method mới. Mỗi method v3 có đúng một chỗ trong các bảng dưới đây; schema và danh sách v3 đã được đối chiếu bằng script.</p>
 <p><code>permission/respond</code> và <code>approvals/decide</code> gộp thành <code>approval.decide</code>, nên giao diện chỉ cần một hộp duyệt. <code>company/orchestration_core.rollback</code> bị bỏ vì không còn dữ liệu cũ để quay lại.</p>
 <div class="table-wrap" role="region" tabindex="0" aria-labelledby="bang-44">
   <table>
@@ -399,8 +399,8 @@ await api.turn.start({
     <thead><tr><th scope="col">Nhóm</th><th scope="col">Số method</th><th scope="col">Gồm</th></tr></thead>
     <tbody>
       <tr><th scope="row">A</th><td>53</td><td>Hệ thống, Nội dung lớn, Sự kiện, Tác vụ dài, Phiên, Kế hoạch, Đặc tả, Lượt, Duyệt, Tổng quan, Thông báo, Thư mục làm việc, Model, Nhà cung cấp, Khóa, Cài đặt</td></tr>
-      <tr><th scope="row">B</th><td>35</td><td>Tệp, Thay đổi, Điểm khôi phục, Git, Worktree, Sử dụng</td></tr>
-      <tr><th scope="row">C</th><td>78</td><td>Điều phối, Lịch, Lần chạy nền, Trigger, Hộp chú ý, Gợi ý, Skill, MCP, Hook, Agent ngoài, Bộ nhớ, Trình duyệt, Bản đồ mã</td></tr>
+      <tr><th scope="row">B</th><td>36</td><td>Tệp, Thay đổi, Điểm khôi phục, Git, Worktree, Sử dụng</td></tr>
+      <tr><th scope="row">C</th><td>79</td><td>Điều phối, Lịch, Lần chạy nền, Trigger, Hộp chú ý, Gợi ý, Skill, MCP, Hook, Agent ngoài, Bộ nhớ, Trình duyệt, Bản đồ mã</td></tr>
       <tr><th scope="row">D</th><td>83</td><td>Công ty, Trợ lý, Cuộc gọi, Máy ảo</td></tr>
     </tbody>
   </table>
@@ -612,6 +612,7 @@ await api.turn.start({
       <tr><th scope="row"><code>file.read</code></th><td>Đọc</td><td><code>fs/read</code></td></tr>
       <tr><th scope="row"><code>file.write</code></th><td>Lệnh</td><td><code>fs/write</code></td></tr>
       <tr><th scope="row"><code>file.search</code></th><td>Đọc</td><td><code>fs/search</code></td></tr>
+      <tr><th scope="row"><code>file.find</code></th><td>Đọc</td><td>Mới</td></tr>
       <tr><th scope="row"><code>file.preview.open</code></th><td>Lệnh</td><td>Mới</td></tr>
     </tbody>
   </table>
@@ -700,6 +701,7 @@ await api.turn.start({
       <tr><th scope="row"><code>orchestration.run.list</code></th><td>Đọc</td><td><code>orch/run.list</code></td></tr>
       <tr><th scope="row"><code>orchestration.run.get</code></th><td>Đọc</td><td><code>orch/run.get</code></td></tr>
       <tr><th scope="row"><code>orchestration.task.list</code></th><td>Đọc</td><td><code>orch/task.list</code></td></tr>
+      <tr><th scope="row"><code>orchestration.runner.list</code></th><td>Đọc</td><td>Mới</td></tr>
       <tr><th scope="row"><code>orchestration.worker.stop</code></th><td>Lệnh</td><td><code>orch/worker.stop</code></td></tr>
       <tr><th scope="row"><code>orchestration.worker.retry</code></th><td>Lệnh</td><td><code>orch/worker.retry</code></td></tr>
       <tr><th scope="row"><code>orchestration.worker.abandon</code></th><td>Lệnh</td><td><code>orch/worker.abandon</code></td></tr>

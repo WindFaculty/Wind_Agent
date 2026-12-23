@@ -10,17 +10,21 @@
 
 mod approval;
 mod assistant;
+mod change;
 mod company;
 mod convert;
 #[cfg(debug_assertions)]
 pub mod dev;
 mod error;
+mod file;
 mod history;
+mod notes;
 mod notification;
 mod session;
 mod system;
 mod turn;
 mod vm;
+mod workspace;
 
 use std::io;
 use std::sync::Arc;
@@ -52,6 +56,9 @@ pub struct Bridge {
     vm: vm::Vm,
     assistant: assistant::Assistant,
     voice: assistant::Voice,
+    notes: notes::Notes,
+    previews: file::Previews,
+    workspaces: workspace::Workspaces,
     /// Ends the connections of this host.
     stop: CancellationToken,
 }
@@ -115,6 +122,7 @@ impl Host {
         let state = runtime.v3_state()?;
         let notifications = notification::Notifications::open(state.profile_root.root())?;
         let vm = vm::Vm::open(&state)?;
+        let notes = notes::Notes::open(state.profile_root.root())?;
         let (feed, events) = mpsc::unbounded_channel();
         let v3 = HostContext::detached(runtime, Arc::clone(&state), feed.clone());
         v3.install_host_shutdown_hook();
@@ -132,6 +140,9 @@ impl Host {
             vm,
             assistant: assistant::Assistant::new(),
             voice: assistant::Voice::new(),
+            notes,
+            previews: file::Previews::default(),
+            workspaces: workspace::Workspaces::default(),
             stop: CancellationToken::new(),
         });
         tokio::spawn(project(Arc::clone(&bridge), events));
@@ -148,6 +159,11 @@ impl Host {
         vm::register(&mut router);
         assistant::register(&mut router);
         company::register(&mut router);
+        change::register(&mut router);
+        notes::register(&mut router);
+        file::register(&mut router);
+        workspace::register(&mut router);
+        workspace::start(&bridge);
         let describe = Arc::clone(&bridge);
         let server = Server::new(Arc::clone(&bridge), router, hub, move || HostDescription {
             build_id: system::build_id(),
@@ -204,6 +220,8 @@ async fn project(bridge: Arc<Bridge>, mut events: mpsc::UnboundedReceiver<HostEv
                 assistant::project(&bridge, &event).await;
                 assistant::voice_project(&bridge, &event);
                 system::project(&bridge, &event);
+                workspace::project(&bridge, &event).await;
+                notes::project(&bridge, &event).await;
             }
         }
     }

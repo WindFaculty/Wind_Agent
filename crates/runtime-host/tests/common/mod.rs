@@ -3,6 +3,8 @@
 //! Shared helpers for the runtime-host end-to-end tests: a temp profile, a
 //! scripted OpenAI-chat mock provider and a blocking stdio host client.
 
+pub mod v4;
+
 use std::{
     collections::VecDeque,
     fs,
@@ -30,8 +32,6 @@ use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 
 pub const FRAME_LIMIT: usize = 1_048_576;
-
-pub mod v4;
 
 // ---------------------------------------------------------------------------
 // Profile and workspace fixtures

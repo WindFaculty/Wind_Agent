@@ -60,3 +60,11 @@ pub use types::{
     FinishReason, ImageSource, Message, ModelEvent, ModelGateway, ModelRequest, Part,
     ReasoningEffort, RerouteCause, Role, SpendScope, ToolChoice, ToolKindIr, ToolSpec, Usage,
 };
+pub use windagent_model_routing::{
+    CallerKind as AutoCaller, Cause as AutoRoutingCause, Classifier as AutoRoutingClassifier,
+    Condition as AutoRoutingCondition, Config as AutoRoutingConfig,
+    Decision as AutoRoutingDecision, Mode as AutoRoutingMode, ModelRef as AutoRoutingModelRef,
+    Otherwise as AutoRoutingOtherwise, Problem as AutoRoutingProblem, Rule as AutoRoutingRule,
+    Strength as AutoRoutingStrength, TaskKind as AutoRoutingTaskKind, Tiers as AutoRoutingTiers,
+    TurnFacts as AutoTurnFacts, validate as validate_auto_routing,
+};

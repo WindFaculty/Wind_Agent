@@ -1288,6 +1288,10 @@ mod tests {
                 stop_reason: Some("stop".to_string()),
                 error: None,
                 source: None,
+                caller: None,
+                task_kind: None,
+                routing: None,
+                attempts: Vec::new(),
             }),
         )
     }

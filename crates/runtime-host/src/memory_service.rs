@@ -262,6 +262,7 @@ async fn resolve_bg_model(state: &HostState, model: ModelRef) -> Result<ModelRef
     let resolved = state
         .gateway
         .resolve_auto(AutoResolveInput {
+            caller: windagent_gateway::AutoCaller::Main,
             user_prompt: "Extract durable user preferences and conventions.".to_string(),
             context_summary: String::new(),
             has_tools: false,

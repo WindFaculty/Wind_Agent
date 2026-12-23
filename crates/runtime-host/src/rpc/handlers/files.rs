@@ -203,7 +203,7 @@ fn eol_name(eol: Eol) -> &'static str {
 }
 
 /// Escapes a literal query so `fs/search` with `regex:false` is literal.
-fn escape_regex(text: &str) -> String {
+pub(crate) fn escape_regex(text: &str) -> String {
     let mut escaped = String::with_capacity(text.len());
     for character in text.chars() {
         if matches!(

@@ -761,11 +761,26 @@ impl SessionActor {
         row: SessionRow,
         preserve_running_turns: bool,
     ) -> Result<Arc<Self>, ErrorCode> {
+        Self::load_with_recorded_workspace(state, workspace, row, preserve_running_turns, None)
+            .await
+    }
+
+    /// Như [`Self::load_with_options`], nhưng `recorded_workspace` là id mà
+    /// `session_created` trong log phải mang (`None` = id của `workspace`).
+    /// Dùng khi chạy tiếp phiên con worktree (log ghi workspace chính, phiên
+    /// chạy trong checkout worktree).
+    pub async fn load_with_recorded_workspace(
+        state: Arc<HostState>,
+        workspace: Arc<WorkspaceActor>,
+        row: SessionRow,
+        preserve_running_turns: bool,
+        recorded_workspace: Option<windagent_protocol::v3::WorkspaceId>,
+    ) -> Result<Arc<Self>, ErrorCode> {
         let settings = state.settings_snapshot();
         let sink = Arc::new(HostUpdateSink {
             state: Arc::clone(&state),
         });
-        let session = Session::load_with_options(
+        let session = Session::load_with_recorded_workspace(
             SessionLoadParams {
                 log_path: PathBuf::from(&row.log_path),
                 workspace: Arc::clone(&workspace.workspace),
@@ -773,6 +788,7 @@ impl SessionActor {
                 workspace_sink: Arc::new(NoopWorkspaceSink),
             },
             preserve_running_turns,
+            recorded_workspace,
         )
         .await
         .map_err(|error| error.code())?;

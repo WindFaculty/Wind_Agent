@@ -210,6 +210,8 @@ describe("files", () => {
     ]);
     const one = host.send("file.find", { workspace_id: WS, query: "app", limit: 1 });
     expect(one.items.map((item) => item.path)).toEqual(["src/app/AppShell.tsx"]);
+    // Tệp bị `.gitignore` bỏ qua không có trong kết quả.
+    expect(host.send("file.find", { workspace_id: WS, query: "bundle.js" }).items).toEqual([]);
     const docs = host.send("file.find", { workspace_id: WS, query: "docs/" });
     expect(docs.items.map((item) => item.path)).toEqual([
       "docs/ke-hoach.html",

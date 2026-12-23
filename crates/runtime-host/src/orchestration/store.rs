@@ -216,6 +216,14 @@ CREATE TABLE IF NOT EXISTS orch_approvals (
 );
 CREATE INDEX IF NOT EXISTS orch_approvals_dispatch_state ON orch_approvals(dispatch_id, state);
 CREATE INDEX IF NOT EXISTS orch_approvals_run_state ON orch_approvals(run_id, state);
+CREATE TABLE IF NOT EXISTS orch_worker_logs (
+    seq INTEGER PRIMARY KEY AUTOINCREMENT,
+    worker_id TEXT NOT NULL,
+    run_id TEXT NOT NULL,
+    at_ms INTEGER NOT NULL,
+    text TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS orch_worker_logs_worker ON orch_worker_logs(worker_id, seq);
 ";
 
 /// Adds `stuck_reported` to pre-PH05 `orch_runs` tables (idempotent).
@@ -256,8 +264,147 @@ pub(crate) fn ensure_schema(conn: &Connection) -> StoreResult<()> {
     ensure_orch_run_columns(conn)?;
     ensure_orch_columns(conn)?;
     ensure_orch_dispatch_columns(conn)?;
+    ensure_orch_worker_columns(conn)?;
     ensure_orch_receipts_key(conn)?;
     ensure_orch_approvals_v2(conn)?;
+    Ok(())
+}
+
+/// Adds the pause clock, start/finish clocks and current activity to
+/// pre-control `orch_workers` tables (idempotent; old rows keep NULLs).
+fn ensure_orch_worker_columns(conn: &Connection) -> StoreResult<()> {
+    let mut stmt = conn.prepare("PRAGMA table_info(orch_workers)")?;
+    let existing: Vec<String> = stmt
+        .query_map([], |row| row.get::<_, String>(1))?
+        .collect::<Result<Vec<_>, _>>()?;
+    drop(stmt);
+    for (name, ddl) in [
+        ("paused_ms", "paused_ms INTEGER"),
+        ("started_ms", "started_ms INTEGER"),
+        ("finished_ms", "finished_ms INTEGER"),
+        ("activity", "activity TEXT"),
+    ] {
+        if !existing.iter().any(|column| column == name) {
+            conn.execute(&format!("ALTER TABLE orch_workers ADD COLUMN {ddl}"), [])?;
+        }
+    }
+    Ok(())
+}
+
+/// Durable facts of a worker row that the v3 `OrchWorker` DTO does not carry.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct OrchWorkerMeta {
+    /// Set while the worker is paused or a pause is being finished; the v3
+    /// worker state stays `ready` because the v3 enum has no paused value.
+    pub paused_ms: Option<SafeU64>,
+    pub started_ms: Option<SafeU64>,
+    pub finished_ms: Option<SafeU64>,
+    /// Current activity in Vietnamese, one line.
+    pub activity: Option<String>,
+}
+
+pub(crate) fn fetch_orch_worker_meta(
+    conn: &Connection,
+    dispatch_id: &OrchDispatchId,
+) -> StoreResult<Option<OrchWorkerMeta>> {
+    conn.prepare(
+        "SELECT paused_ms, started_ms, finished_ms, activity FROM orch_workers \
+         WHERE dispatch_id=?1",
+    )?
+    .query_row(params![dispatch_id.as_str()], |row| {
+        Ok(OrchWorkerMeta {
+            paused_ms: opt_safe(row.get(0)?),
+            started_ms: opt_safe(row.get(1)?),
+            finished_ms: opt_safe(row.get(2)?),
+            activity: row.get(3)?,
+        })
+    })
+    .optional()
+    .map_err(Into::into)
+}
+
+pub(crate) fn worker_is_paused(
+    conn: &Connection,
+    dispatch_id: &OrchDispatchId,
+) -> StoreResult<bool> {
+    Ok(conn
+        .query_row(
+            "SELECT paused_ms IS NOT NULL FROM orch_workers WHERE dispatch_id=?1",
+            params![dispatch_id.as_str()],
+            |row| row.get::<_, bool>(0),
+        )
+        .optional()?
+        .unwrap_or(false))
+}
+
+/// Marks the worker paused at `now_ms` unless it already was; returns whether
+/// this call set it.
+pub(crate) fn set_worker_paused(
+    conn: &Connection,
+    dispatch_id: &OrchDispatchId,
+    now_ms: SafeU64,
+) -> StoreResult<bool> {
+    let changed = conn.execute(
+        "UPDATE orch_workers SET paused_ms=COALESCE(paused_ms, ?2) \
+         WHERE dispatch_id=?1 AND paused_ms IS NULL",
+        params![dispatch_id.as_str(), to_i64(now_ms)],
+    )?;
+    Ok(changed == 1)
+}
+
+pub(crate) fn clear_worker_paused(
+    conn: &Connection,
+    dispatch_id: &OrchDispatchId,
+) -> StoreResult<bool> {
+    let changed = conn.execute(
+        "UPDATE orch_workers SET paused_ms=NULL WHERE dispatch_id=?1 AND paused_ms IS NOT NULL",
+        params![dispatch_id.as_str()],
+    )?;
+    Ok(changed == 1)
+}
+
+/// Records the activity line when it differs from the stored one; returns
+/// whether it changed.
+pub(crate) fn set_worker_activity(
+    conn: &Connection,
+    dispatch_id: &OrchDispatchId,
+    activity: &str,
+) -> StoreResult<bool> {
+    let changed = conn.execute(
+        "UPDATE orch_workers SET activity=?2 \
+         WHERE dispatch_id=?1 AND (activity IS NULL OR activity != ?2)",
+        params![dispatch_id.as_str(), activity],
+    )?;
+    Ok(changed == 1)
+}
+
+/// Sets the first start clock (kept on resume) and the current activity.
+pub(crate) fn mark_worker_started_clock(
+    conn: &Connection,
+    dispatch_id: &OrchDispatchId,
+    now_ms: SafeU64,
+    activity: &str,
+) -> StoreResult<()> {
+    conn.execute(
+        "UPDATE orch_workers SET started_ms=COALESCE(started_ms, ?2), activity=?3 \
+         WHERE dispatch_id=?1",
+        params![dispatch_id.as_str(), to_i64(now_ms), activity],
+    )?;
+    Ok(())
+}
+
+/// Sets the finish clock (the first terminal moment is kept) and activity.
+pub(crate) fn mark_worker_finished(
+    conn: &Connection,
+    dispatch_id: &OrchDispatchId,
+    now_ms: SafeU64,
+    activity: &str,
+) -> StoreResult<()> {
+    conn.execute(
+        "UPDATE orch_workers SET finished_ms=COALESCE(finished_ms, ?2), activity=?3 \
+         WHERE dispatch_id=?1",
+        params![dispatch_id.as_str(), to_i64(now_ms), activity],
+    )?;
     Ok(())
 }
 
@@ -449,7 +596,7 @@ const GATE_COLUMNS: &str = "id, run_id, task_id, question, options, state, resol
     created_ms, resolved_ms";
 const RECEIPT_COLUMNS: &str = "method, request_id, run_id, payload_hash, result_json, created_ms";
 
-fn to_u64(value: i64) -> u64 {
+pub(crate) fn to_u64(value: i64) -> u64 {
     u64::try_from(value.max(0)).unwrap_or(0)
 }
 
@@ -2203,6 +2350,7 @@ mod tests {
                 "orch_trigger_runs",
                 "orch_trigger_state",
                 "orch_triggers",
+                "orch_worker_logs",
                 "orch_worker_tokens",
                 "orch_workers",
             ]
@@ -2236,9 +2384,80 @@ mod tests {
         );
         // Thirteen orch_* tables from PH01–PH11 (the original nine,
         // orch_changes, orch_worker_tokens and orch_approvals) plus the four
-        // PH20 trigger tables, orch_attention_items and PH22 company mapping
-        // tables.
-        assert_eq!(table_names(&reopened).len(), 19);
+        // PH20 trigger tables, orch_attention_items, the PH22 company mapping
+        // tables and orch_worker_logs.
+        assert_eq!(table_names(&reopened).len(), 20);
+    }
+
+    #[test]
+    fn a_pre_control_workers_table_gains_columns_and_log_table() {
+        let dir = tempdir().unwrap();
+        let path = dir.path().join("scheduler.sqlite");
+        {
+            let conn = Connection::open(&path).unwrap();
+            conn.execute_batch(
+                "CREATE TABLE orch_workers (
+                    dispatch_id TEXT PRIMARY KEY,
+                    run_id TEXT NOT NULL,
+                    agent TEXT NOT NULL,
+                    model_ref TEXT,
+                    effort TEXT,
+                    kind TEXT,
+                    isolation TEXT NOT NULL,
+                    worktree_id TEXT,
+                    session_id TEXT,
+                    state TEXT NOT NULL,
+                    last_error TEXT
+                );
+                INSERT INTO orch_workers (dispatch_id, run_id, agent, isolation, state)
+                VALUES ('disp_old', 'run_old', 'internal', 'shared', 'ready');",
+            )
+            .unwrap();
+        }
+        let store = SchedulerStore::open(&path).unwrap();
+        let columns: Vec<String> = store
+            .with_conn(|conn| {
+                let mut stmt = conn.prepare("PRAGMA table_info(orch_workers)")?;
+                let rows = stmt
+                    .query_map([], |row| row.get::<_, String>(1))?
+                    .collect::<Result<Vec<_>, _>>()?;
+                Ok(rows)
+            })
+            .unwrap();
+        for column in ["paused_ms", "started_ms", "finished_ms", "activity"] {
+            assert!(
+                columns.iter().any(|name| name == column),
+                "missing column {column}"
+            );
+        }
+        let old_id = OrchDispatchId::from("disp_old");
+        let meta = store
+            .with_conn(|conn| fetch_orch_worker_meta(conn, &old_id))
+            .unwrap()
+            .expect("old worker row survives");
+        assert_eq!(meta, OrchWorkerMeta::default());
+        let worker = store.get_orch_worker(&old_id).unwrap().unwrap();
+        assert_eq!(worker.state, OrchWorkerState::Ready);
+        drop(store);
+
+        // Reopening the migrated DB changes nothing.
+        let reopened = SchedulerStore::open(&path).unwrap();
+        let logs: i64 = reopened
+            .with_conn(|conn| {
+                Ok(conn.query_row(
+                    "SELECT COUNT(*) FROM sqlite_master \
+                     WHERE type='table' AND name='orch_worker_logs'",
+                    [],
+                    |row| row.get(0),
+                )?)
+            })
+            .unwrap();
+        assert_eq!(logs, 1);
+        let meta = reopened
+            .with_conn(|conn| fetch_orch_worker_meta(conn, &old_id))
+            .unwrap()
+            .expect("old worker row survives reopen");
+        assert_eq!(meta, OrchWorkerMeta::default());
     }
 
     #[test]

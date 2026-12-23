@@ -65,7 +65,7 @@ windagent-browser = ["windagent-platform", "windagent-policy", "windagent-protoc
 windagent-codegraph = ["windagent-protocol"]
 windagent-desktop = ["windagent-platform", "windagent-protocol"]
 windagent-desktop-control = ["windagent-platform"]
-windagent-gateway = ["windagent-platform", "windagent-protocol"]
+windagent-gateway = ["windagent-platform", "windagent-protocol", "windagent-model-routing"]
 windagent-guest-runtime = [
   "windagent-agent",
   "windagent-gateway",
@@ -88,9 +88,11 @@ windagent-runtime-host = [
   "windagent-api-v4",
   "windagent-guest-runtime",
   "windagent-guestd-proto",
+  "windagent-note",
   "windagent-notification",
   "windagent-platform",
   "windagent-policy",
+  "windagent-preview",
   "windagent-protocol",
   "windagent-rpc",
   "windagent-store",

@@ -20,6 +20,7 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use futures_util::Stream;
 use tokio::sync::{OwnedSemaphorePermit, Semaphore, mpsc};
 use tokio_util::sync::CancellationToken;
+use windagent_model_routing::Config as AutoRoutingConfig;
 use windagent_protocol::Profile;
 use windagent_protocol::redaction::register_secret;
 use windagent_protocol::v3::{
@@ -125,6 +126,11 @@ struct Inner {
     rate_limits: RateLimitTracker,
     routing: RwLock<RoutingConfig>,
     auto_model: RwLock<Option<AutoModelSettings>>,
+    /// New automatic-model routing config (`model.auto.*`); `None` keeps the
+    /// legacy classifier + tiers path.
+    auto_routing: RwLock<Option<AutoRoutingConfig>>,
+    /// Providers switched off in settings; every provider is on when empty.
+    disabled_providers: RwLock<HashSet<ProviderId>>,
     selection: RwLock<Option<ModelSelection>>,
     budgets: RwLock<Vec<Budget>>,
     ledger: Arc<dyn BudgetLedger>,
@@ -246,6 +252,8 @@ impl Gateway {
                 rate_limits: RateLimitTracker::new(config.rate_limits_path),
                 routing: RwLock::new(routing),
                 auto_model: RwLock::new(config.auto_model),
+                auto_routing: RwLock::new(config.auto_routing),
+                disabled_providers: RwLock::new(HashSet::new()),
                 selection: RwLock::default(),
                 budgets: RwLock::new(config.budgets),
                 ledger: config.ledger,
@@ -307,6 +315,8 @@ impl Gateway {
                 rate_limits: RateLimitTracker::new(None),
                 routing: RwLock::new(RoutingConfig::default()),
                 auto_model: RwLock::new(None),
+                auto_routing: RwLock::new(None),
+                disabled_providers: RwLock::new(HashSet::new()),
                 selection: RwLock::default(),
                 budgets: RwLock::new(Vec::new()),
                 ledger: Arc::new(MemoryBudgetLedger::default()),
@@ -442,6 +452,95 @@ impl Gateway {
             .auto_model
             .write()
             .unwrap_or_else(std::sync::PoisonError::into_inner) = auto_model;
+    }
+
+    /// Applies the new automatic-model routing config (`model.auto.*`).
+    /// `None` (or a config with `enabled = false`) keeps the legacy path.
+    pub fn configure_auto_routing(&self, config: Option<AutoRoutingConfig>) {
+        if let Some(classifier) = config.as_ref().and_then(|cfg| cfg.classifier.as_ref())
+            && classifier.backend.eq_ignore_ascii_case("ollama")
+        {
+            self.track_decision_model(&classifier.model);
+        }
+        *self
+            .inner
+            .auto_routing
+            .write()
+            .unwrap_or_else(std::sync::PoisonError::into_inner) = config;
+    }
+
+    /// The saved automatic-model routing config, if any.
+    #[must_use]
+    pub fn auto_routing(&self) -> Option<AutoRoutingConfig> {
+        self.inner
+            .auto_routing
+            .read()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .clone()
+    }
+
+    /// Sets the providers switched off in settings. Empty means every provider is on.
+    pub fn configure_disabled_providers(&self, providers: &[ProviderId]) {
+        *self
+            .inner
+            .disabled_providers
+            .write()
+            .unwrap_or_else(std::sync::PoisonError::into_inner) =
+            providers.iter().cloned().collect();
+        self.inner.invalidate_derived_cache();
+    }
+
+    /// `true` unless the provider was switched off in settings.
+    #[must_use]
+    pub fn provider_enabled(&self, provider_id: &ProviderId) -> bool {
+        !self.inner.provider_disabled(provider_id)
+    }
+
+    /// `true` when the model may be called: its provider and model are on, and
+    /// a paid model was opted in.
+    #[must_use]
+    pub fn is_model_enabled(&self, provider_id: &ProviderId, model_id: &ModelId) -> bool {
+        if self.inner.provider_disabled(provider_id) {
+            return false;
+        }
+        let (display_name, protocol, catalog_price) = {
+            let catalog = self
+                .inner
+                .catalog
+                .read()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            match catalog.resolve(&ModelRef {
+                provider_id: provider_id.clone(),
+                model_id: model_id.clone(),
+            }) {
+                Ok(resolved) => (
+                    resolved.model.display_name,
+                    Some(resolved.provider.protocol),
+                    resolved.model.price,
+                ),
+                Err(_) => (
+                    String::new(),
+                    catalog
+                        .provider(provider_id)
+                        .map(|provider| provider.protocol),
+                    None,
+                ),
+            }
+        };
+        let (_price, free, local) = self.price_flags(
+            provider_id,
+            model_id,
+            &display_name,
+            protocol,
+            catalog_price.as_ref(),
+        );
+        !self.inner.disabled(
+            &ModelRef {
+                provider_id: provider_id.clone(),
+                model_id: model_id.clone(),
+            },
+            free || local || provider_id.as_str() == CODEX_PROVIDER_ID,
+        )
     }
 
     /// Registers an Ollama model name as a decision model so it is unloaded
@@ -1208,6 +1307,7 @@ impl ModelGateway for Gateway {
 }
 
 mod attempt;
+mod auto_routing;
 mod call;
 mod candidates;
 mod diagnostics;

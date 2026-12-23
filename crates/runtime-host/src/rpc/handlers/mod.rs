@@ -10,7 +10,7 @@ mod codegraph;
 pub(crate) use codegraph::uncommitted_files;
 mod codegraph_trace;
 mod company;
-mod files;
+pub(crate) mod files;
 mod gateway;
 mod git;
 pub(crate) mod m3a;

@@ -1,4 +1,4 @@
-//! A v4 connection shared by the API v4 host tests.
+//! A connection that speaks API v4 over stdio, shared by the v4 tests.
 
 use std::time::Duration;
 
@@ -6,9 +6,8 @@ use serde_json::{Value, json};
 
 use super::{HostProcess, ProfileFixture};
 
-/// A connection that speaks v4.
 pub struct Client {
-    pub host: HostProcess,
+    host: HostProcess,
     next_id: u64,
 }
 
@@ -19,15 +18,6 @@ impl Client {
 
     pub fn open_with_env(profile: &ProfileFixture, extra: &[(&str, String)]) -> (Self, Value) {
         Self::with_host(HostProcess::spawn_with_env(profile, true, extra))
-    }
-
-    pub fn open_with_stderr(profile: &ProfileFixture, path: &std::path::Path) -> (Self, Value) {
-        Self::with_host(HostProcess::spawn_with_env_and_stderr(
-            profile,
-            true,
-            &[],
-            Some(path),
-        ))
     }
 
     fn with_host(host: HostProcess) -> (Self, Value) {

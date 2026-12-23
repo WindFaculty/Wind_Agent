@@ -468,6 +468,25 @@ fn redacted_body(body: &str) -> String {
     clean.chars().take(MAX_BODY_CHARS).collect()
 }
 
+/// The message for people inside a JSON error body. A stored body is cut at
+/// [`MAX_BODY_CHARS`], so it may no longer parse as a whole; the raw body stays
+/// in [`GatewayError::Client`].
+fn readable_error(body: &str) -> String {
+    let whole = serde_json::from_str::<serde_json::Value>(body.trim()).is_ok();
+    if !whole
+        && body.trim_start().starts_with(['{', '['])
+        && let Some((_, rest)) = body.split_once("\"message\"")
+        && let Some(rest) = rest.trim_start().strip_prefix(':')
+        && let Some(Ok(message)) = serde_json::Deserializer::from_str(rest)
+            .into_iter::<String>()
+            .next()
+        && !message.trim().is_empty()
+    {
+        return message.trim().to_owned();
+    }
+    extract_error_snippet(body)
+}
+
 fn extract_error_snippet(body: &str) -> String {
     let trimmed = body.trim();
     if trimmed.is_empty() {
@@ -561,7 +580,7 @@ impl std::fmt::Display for GatewayError {
             Self::Server { status } => format!("provider server error {status}"),
             Self::Client { status, body } => {
                 let (clean, _) = redact_secrets(body);
-                format!("provider error {status}: {clean}")
+                format!("provider error {status}: {}", readable_error(&clean))
             }
             Self::Timeout => "model stream idle timeout".to_string(),
             Self::Network(message) => {
@@ -607,6 +626,26 @@ pub fn parse_retry_after(raw: &str) -> Option<Duration> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_provider_error_reads_as_its_message() {
+        let show = |body: &str| {
+            GatewayError::Client {
+                status: 400,
+                body: body.to_owned(),
+            }
+            .to_string()
+        };
+        let body = r#"{"error":{"message":"Model không hỗ trợ ảnh.","type":"invalid_request"}}"#;
+        assert_eq!(
+            show(body),
+            "provider error 400: invalid_request: Model không hỗ trợ ảnh."
+        );
+        // Cut in the middle of the details that follow the message.
+        let cut = r#"{"error":{"message":"API key \"x\" sai.","details":[{"reason":"BAD"#;
+        assert_eq!(show(cut), r#"provider error 400: API key "x" sai."#);
+        assert_eq!(show("plain text"), "provider error 400: plain text");
+    }
 
     #[test]
     fn classifies_http_statuses_and_clamps_retry_after() {

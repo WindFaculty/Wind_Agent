@@ -980,17 +980,18 @@ pub(super) async fn run_external_worker(
         .settings_snapshot()
         .effective_circuit_breaker_failures();
     limits::cleanup_worker_target(state, dispatch.id.as_str());
-    let merged = if dispatch.worker.isolation == OrchIsolation::Worktree {
-        let meta = ChangeSetMeta {
-            source: ChangeSource::Subagent,
-            session_id: Some(session_id.clone()),
-            turn_id: last_turn.clone(),
-            tool_call_id: None,
+    let merged =
+        if dispatch.worker.isolation == OrchIsolation::Worktree && !executor.keep_worktree() {
+            let meta = ChangeSetMeta {
+                source: ChangeSource::Subagent,
+                session_id: Some(session_id.clone()),
+                turn_id: last_turn.clone(),
+                tool_call_id: None,
+            };
+            merge_worktree_slot(state, &run, &dispatch.id, executor, meta, now).await
+        } else {
+            WorkerMerge::default()
         };
-        merge_worktree_slot(state, &run, &dispatch.id, executor, meta, now).await
-    } else {
-        WorkerMerge::default()
-    };
     let (files_modified, changeset_id) = if merged.failed {
         (Vec::new(), None)
     } else {
