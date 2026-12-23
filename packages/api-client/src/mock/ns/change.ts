@@ -94,6 +94,7 @@ function diffOps(before: string, after: string): Op[] {
     if (left[i] === right[j]) {
       ops.push({ sign: " ", text: left[i] as string, oldLine: oldLine++, newLine: newLine++ });
       i++;
+      j++;
     } else if (cell(i + 1, j) >= cell(i, j + 1)) {
       ops.push({ sign: "-", text: left[i] as string, oldLine: oldLine++, newLine });
       i++;
