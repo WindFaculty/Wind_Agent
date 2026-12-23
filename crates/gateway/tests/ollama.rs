@@ -19,7 +19,7 @@ use windagent_gateway::{
     ModelEvent, ModelRequest, NoopUsageSink, Part, ReasoningEffort, Role, ToolChoice, ToolKindIr,
     ToolSpec, Usage,
 };
-use windagent_protocol::v3::{CallId, ModelId, ModelRef, ProviderId};
+use windagent_types::{CallId, ModelId, ModelRef, ProviderId};
 
 /// Credential source that panics if ever called for `"ollama"` — proves Ollama
 /// never touches Credential Manager.
@@ -313,7 +313,7 @@ fn build_ollama_gateway(base_url: &str, user_catalog: Option<Value>) -> (Gateway
         std::fs::write(&path, catalog.to_string()).unwrap();
     }
     let gateway = Gateway::new(
-        GatewayConfig::new(path, windagent_protocol::Profile::Dev)
+        GatewayConfig::new(path, windagent_types::Profile::Dev)
             .with_ollama_base_url(base_url)
             .with_gpu_probe(false)
             .with_idle_timeout(Duration::from_secs(5)),
@@ -508,7 +508,7 @@ async fn ollama_loading_500_maps_to_overloaded_without_opening_breaker() {
         .expect("ollama model");
     assert_ne!(
         entry.health.as_ref().map(|health| health.state),
-        Some(windagent_protocol::v3::HealthState::Open),
+        Some(windagent_gateway_api::HealthState::Open),
         "loading 500 must not trip the circuit breaker"
     );
 }

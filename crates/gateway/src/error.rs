@@ -3,8 +3,10 @@
 use std::time::{Duration, SystemTime};
 
 use reqwest::header::{HeaderMap, RETRY_AFTER};
-use windagent_protocol::redaction::redact_secrets;
-use windagent_protocol::v3::{Budget, ErrorCode, SafeU64};
+use windagent_gateway_api::Budget;
+use windagent_gateway_api::CallFailure;
+use windagent_redaction::redact_secrets;
+use windagent_types::SafeU64;
 
 use crate::ratelimit::{RateLimitNotice, parse_rate_limit_response};
 
@@ -147,27 +149,27 @@ impl GatewayError {
     }
 
     #[must_use]
-    pub fn error_code(&self) -> ErrorCode {
+    pub fn failure(&self) -> CallFailure {
         match self {
-            Self::Auth => ErrorCode::ProviderAuth,
-            Self::AccountQuota { status } => ErrorCode::ProviderError {
+            Self::Auth => CallFailure::ProviderAuth,
+            Self::AccountQuota { status } => CallFailure::ProviderError {
                 status: SafeU64::saturating(u64::from(*status)),
             },
             Self::RateLimited { retry_after } | Self::QuotaExceeded { retry_after, .. } => {
-                ErrorCode::ProviderRateLimited {
+                CallFailure::ProviderRateLimited {
                     retry_after_s: SafeU64::saturating(retry_after.as_secs()),
                 }
             }
-            Self::Overloaded { .. } => ErrorCode::ProviderOverloaded,
-            Self::Server { status } | Self::Client { status, .. } => ErrorCode::ProviderError {
+            Self::Overloaded { .. } => CallFailure::ProviderOverloaded,
+            Self::Server { status } | Self::Client { status, .. } => CallFailure::ProviderError {
                 status: SafeU64::saturating(u64::from(*status)),
             },
-            Self::Timeout => ErrorCode::Timeout,
-            Self::Network(_) => ErrorCode::ProviderError {
+            Self::Timeout => CallFailure::Timeout,
+            Self::Network(_) => CallFailure::ProviderError {
                 status: SafeU64::saturating(0),
             },
-            Self::Cancelled => ErrorCode::Cancelled,
-            Self::BudgetExhausted { .. } => ErrorCode::ProviderError {
+            Self::Cancelled => CallFailure::Cancelled,
+            Self::BudgetExhausted { .. } => CallFailure::ProviderError {
                 status: SafeU64::saturating(402),
             },
         }
@@ -688,21 +690,21 @@ mod tests {
 
     #[test]
     fn maps_errors_to_protocol_error_codes() {
-        assert_eq!(GatewayError::Auth.error_code(), ErrorCode::ProviderAuth);
-        assert_eq!(GatewayError::Cancelled.error_code(), ErrorCode::Cancelled);
-        assert_eq!(GatewayError::Timeout.error_code(), ErrorCode::Timeout);
+        assert_eq!(GatewayError::Auth.failure(), CallFailure::ProviderAuth);
+        assert_eq!(GatewayError::Cancelled.failure(), CallFailure::Cancelled);
+        assert_eq!(GatewayError::Timeout.failure(), CallFailure::Timeout);
         assert_eq!(
             GatewayError::RateLimited {
                 retry_after: Duration::from_secs(9)
             }
-            .error_code(),
-            ErrorCode::ProviderRateLimited {
+            .failure(),
+            CallFailure::ProviderRateLimited {
                 retry_after_s: SafeU64::new(9)
             }
         );
         assert_eq!(
-            GatewayError::Server { status: 502 }.error_code(),
-            ErrorCode::ProviderError {
+            GatewayError::Server { status: 502 }.failure(),
+            CallFailure::ProviderError {
                 status: SafeU64::new(502)
             }
         );
@@ -804,8 +806,8 @@ mod tests {
         assert!(quota.same_model_retry_pointless());
         assert!(!quota.is_same_model_retryable());
         assert_eq!(
-            quota.error_code(),
-            ErrorCode::ProviderError {
+            quota.failure(),
+            CallFailure::ProviderError {
                 status: SafeU64::new(403)
             }
         );
@@ -1147,10 +1149,10 @@ mod tests {
 
     #[test]
     fn protocol_code_maps_every_gateway_error_variant() {
-        assert_eq!(GatewayError::Auth.error_code(), ErrorCode::ProviderAuth);
+        assert_eq!(GatewayError::Auth.failure(), CallFailure::ProviderAuth);
         assert_eq!(
-            GatewayError::AccountQuota { status: 403 }.error_code(),
-            ErrorCode::ProviderError {
+            GatewayError::AccountQuota { status: 403 }.failure(),
+            CallFailure::ProviderError {
                 status: SafeU64::saturating(403),
             }
         );
@@ -1158,20 +1160,20 @@ mod tests {
             GatewayError::RateLimited {
                 retry_after: Duration::from_secs(7),
             }
-            .error_code(),
-            ErrorCode::ProviderRateLimited {
+            .failure(),
+            CallFailure::ProviderRateLimited {
                 retry_after_s: SafeU64::saturating(7),
             }
         );
         assert_eq!(
-            GatewayError::Overloaded { retry_after: None }.error_code(),
-            ErrorCode::ProviderOverloaded
+            GatewayError::Overloaded { retry_after: None }.failure(),
+            CallFailure::ProviderOverloaded
         );
-        assert_eq!(GatewayError::Timeout.error_code(), ErrorCode::Timeout);
-        assert_eq!(GatewayError::Cancelled.error_code(), ErrorCode::Cancelled);
+        assert_eq!(GatewayError::Timeout.failure(), CallFailure::Timeout);
+        assert_eq!(GatewayError::Cancelled.failure(), CallFailure::Cancelled);
         assert_eq!(
-            GatewayError::BudgetExhausted { budget: None }.error_code(),
-            ErrorCode::ProviderError {
+            GatewayError::BudgetExhausted { budget: None }.failure(),
+            CallFailure::ProviderError {
                 status: SafeU64::saturating(402),
             }
         );

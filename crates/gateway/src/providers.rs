@@ -4,7 +4,8 @@ use std::time::Duration;
 
 use reqwest::redirect::Policy;
 use serde::{Deserialize, Serialize};
-use windagent_protocol::v3::{AuthKind, Protocol, ProviderId};
+use windagent_gateway_api::{AuthKind, Protocol};
+use windagent_types::ProviderId;
 
 use crate::error::GatewayError;
 

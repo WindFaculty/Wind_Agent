@@ -1,10 +1,10 @@
 mod common;
 
 use common::*;
+use windagent_code_api::*;
 use windagent_codegraph::entry_points::{EntryPoint, entry_points};
 use windagent_codegraph::facts::*;
 use windagent_codegraph::query::{self, QueryError};
-use windagent_protocol::v3::*;
 
 const RUST: GraphLanguage = GraphLanguage::Rust;
 const TS: GraphLanguage = GraphLanguage::Typescript;

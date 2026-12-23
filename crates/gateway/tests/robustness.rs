@@ -30,7 +30,7 @@ use windagent_gateway::{
     FinishReason, Gateway, GatewayConfig, GatewayError, GatewayPolicy, MemoryCredentials, Message,
     ModelEvent, ModelRequest, NoopUsageSink, Part, Role, ToolChoice, Usage,
 };
-use windagent_protocol::v3::{CallId, ModelId, ModelRef, ProviderId};
+use windagent_types::{CallId, ModelId, ModelRef, ProviderId};
 
 // ---------------------------------------------------------------------------
 // Seeded RNG for chunk-split fuzz
@@ -1349,7 +1349,7 @@ fn build_gateway(server: &Server, proto: Proto) -> (Gateway, TempDir) {
         ..GatewayPolicy::default()
     };
     let gateway = Gateway::new(
-        GatewayConfig::new(path, windagent_protocol::Profile::Dev)
+        GatewayConfig::new(path, windagent_types::Profile::Dev)
             .with_idle_timeout(Duration::from_secs(2))
             .with_max_attempts(1)
             .with_policy(policy),

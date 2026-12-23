@@ -33,7 +33,8 @@ use std::path::Path;
 use std::sync::Arc;
 
 use similar::{DiffOp, TextDiff};
-use windagent_protocol::v3::{ChangeSource, SessionId, ToolCallId, TurnId, VersionToken};
+use windagent_types::{SessionId, ToolCallId, TurnId};
+use windagent_workspace_api::{ChangeSource, VersionToken};
 
 use crate::changeset::{ChangeSet, ChangeSetHunk, ChangeSetMeta, ChangeSetOp, OpKind, hunk_id};
 use crate::error::WorkspaceError;

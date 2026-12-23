@@ -9,8 +9,9 @@ use reqwest::Client;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use tokio_util::sync::CancellationToken;
-use windagent_protocol::v3::{CallId, ModelRef, SafetyBackend, SafetyJudgeSettings};
-pub use windagent_protocol::v3::{SafetyJudgeMode, VerdictKind};
+use windagent_policy_api::{SafetyBackend, SafetyJudgeSettings};
+pub use windagent_policy_api::{SafetyJudgeMode, VerdictKind};
+use windagent_types::{CallId, ModelRef};
 
 use crate::decision::{
     DecisionAnswer, DecisionClient, DecisionError, DecisionQuestion, DecisionRequest,

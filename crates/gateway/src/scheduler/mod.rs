@@ -20,15 +20,17 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use futures_util::Stream;
 use tokio::sync::{OwnedSemaphorePermit, Semaphore, mpsc};
 use tokio_util::sync::CancellationToken;
-use windagent_model_routing::Config as AutoRoutingConfig;
-use windagent_protocol::Profile;
-use windagent_protocol::redaction::register_secret;
-use windagent_protocol::v3::{
-    AuthKind, AutoModelSettings, BrowserSettings, Budget, BudgetStatus, CallId, DecisionBackend,
-    DecisionBackendRef, ErrorCode, HealthState, ModelHealth, ModelId, ModelPrice,
-    ModelRateLimitConfig, ModelRef, ModelTier, OllamaStatusResult, Protocol, ProviderId,
-    ProvidersTestResult, RoutingSettings, SafeU64, SessionId, TurnId,
+use windagent_desktop_api::BrowserSettings;
+use windagent_gateway_api::{
+    AuthKind, AutoModelSettings, Budget, BudgetStatus, DecisionBackend, DecisionBackendRef,
+    HealthState, ModelHealth, ModelPrice, ModelRateLimitConfig, ModelTier, Protocol,
+    RoutingSettings,
 };
+use windagent_gateway_api::{CallFailure, OllamaStatusResult, ProvidersTestResult};
+use windagent_model_routing::Config as AutoRoutingConfig;
+use windagent_redaction::register_secret;
+use windagent_types::Profile;
+use windagent_types::{CallId, ModelId, ModelRef, ProviderId, SafeU64, SessionId, TurnId};
 use zeroize::Zeroizing;
 
 use crate::adapters::{self, StreamTimeouts};

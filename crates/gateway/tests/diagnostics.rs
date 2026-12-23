@@ -10,9 +10,8 @@ use windagent_gateway::{
     Gateway, GatewayConfig, GatewayError, GatewayPolicy, MemoryCredentials, Message, ModelEvent,
     ModelRequest, NoopUsageSink, Part, RerouteCause, Role, ToolChoice,
 };
-use windagent_protocol::v3::{
-    BreakerSettings, CallId, ModelId, ModelRef, ProviderId, RoutingSettings, SafeU64,
-};
+use windagent_gateway_api::{BreakerSettings, RoutingSettings};
+use windagent_types::{CallId, ModelId, ModelRef, ProviderId, SafeU64};
 
 const TEST_KEY: &str = "super-secret-test-key";
 
@@ -77,7 +76,7 @@ fn build(catalog: Value, routing: Option<RoutingSettings>) -> Fixture {
         keys.insert(&ProviderId::from(provider), TEST_KEY);
     }
     let gateway = Gateway::new(
-        GatewayConfig::new(path, windagent_protocol::Profile::Dev)
+        GatewayConfig::new(path, windagent_types::Profile::Dev)
             .with_idle_timeout(Duration::from_secs(1))
             .with_routing(routing)
             .with_policy(GatewayPolicy::default()),
@@ -380,7 +379,7 @@ async fn diagnostics_includes_uptime_event_ids_and_structured_event_sink() {
     keys.insert(&ProviderId::from("paid"), TEST_KEY);
     keys.insert(&ProviderId::from("backup"), TEST_KEY);
     let gateway = Gateway::new(
-        GatewayConfig::new(path, windagent_protocol::Profile::Dev)
+        GatewayConfig::new(path, windagent_types::Profile::Dev)
             .with_idle_timeout(Duration::from_secs(2))
             .with_max_attempts(1)
             .with_routing(Some(routing(vec![
@@ -440,7 +439,7 @@ async fn diagnostic_event_ring_caps_at_200_and_recent_at_50() {
     keys.insert(&ProviderId::from("bad"), TEST_KEY);
     keys.insert(&ProviderId::from("good"), TEST_KEY);
     let gateway = Gateway::new(
-        GatewayConfig::new(path, windagent_protocol::Profile::Dev)
+        GatewayConfig::new(path, windagent_types::Profile::Dev)
             .with_idle_timeout(Duration::from_secs(2))
             .with_max_attempts(1)
             .with_routing(Some(RoutingSettings {
@@ -518,7 +517,7 @@ async fn paused_time_provider_quarantine_recovers_after_policy_cooldown() {
     let keys = Arc::new(MemoryCredentials::new());
     keys.insert(&ProviderId::from("paid"), TEST_KEY);
     let gateway = Gateway::new(
-        GatewayConfig::new(path, windagent_protocol::Profile::Dev)
+        GatewayConfig::new(path, windagent_types::Profile::Dev)
             .with_idle_timeout(Duration::from_secs(2))
             .with_max_attempts(1)
             .with_routing(Some(RoutingSettings {
@@ -570,7 +569,7 @@ async fn paused_time_provider_quarantine_recovers_after_policy_cooldown() {
 
 #[tokio::test]
 async fn auto_reroute_outside_same_tier_emits_quality_downgrade_cause() {
-    use windagent_protocol::v3::{AutoModelSettings, ModelTiers};
+    use windagent_gateway_api::{AutoModelSettings, ModelTiers};
 
     let bad = start_mock().await;
     let backup = start_mock().await;
@@ -605,7 +604,7 @@ async fn auto_reroute_outside_same_tier_emits_quality_downgrade_cause() {
         },
     };
     let gateway = Gateway::new(
-        GatewayConfig::new(path, windagent_protocol::Profile::Dev)
+        GatewayConfig::new(path, windagent_types::Profile::Dev)
             .with_idle_timeout(Duration::from_secs(2))
             .with_max_attempts(1)
             .with_auto_model(Some(auto_model)),

@@ -10,9 +10,8 @@ use axum::{
     response::Response,
     routing::{get, post},
 };
-use windagent_protocol::v3::{
-    AuthKind, Budget, BudgetPeriod, BudgetScope, ModelId, Protocol, ProviderId,
-};
+use windagent_gateway_api::{AuthKind, Budget, BudgetPeriod, BudgetScope, Protocol};
+use windagent_types::{ModelId, ProviderId};
 
 use crate::catalog::CatalogModel;
 use crate::credentials::MemoryCredentials;

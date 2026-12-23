@@ -15,7 +15,8 @@ use tokio::{
     process::{Child, ChildStdin, ChildStdout, Command},
     time::timeout,
 };
-use windagent_protocol::v3::{CodexLimitWindow, ModelId, Protocol, ProviderId, SafeU64};
+use windagent_gateway_api::{CodexLimitWindow, Protocol};
+use windagent_types::{ModelId, ProviderId, SafeU64};
 
 pub const CODEX_PROVIDER_ID: &str = "openai-codex";
 const CONTROL_TIMEOUT: Duration = Duration::from_secs(20);

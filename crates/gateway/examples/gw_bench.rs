@@ -26,10 +26,9 @@ use windagent_gateway::{
     CallMeta, Gateway, GatewayConfig, GatewayPolicy, MemoryCredentials, Message, ModelEvent,
     ModelRequest, NoopUsageSink, Part, Role, ToolChoice,
 };
-use windagent_protocol::Profile;
-use windagent_protocol::v3::{
-    BreakerSettings, CallId, ModelId, ModelRef, ProviderId, RoutingSettings, SafeU64,
-};
+use windagent_gateway_api::{BreakerSettings, RoutingSettings};
+use windagent_types::Profile;
+use windagent_types::{CallId, ModelId, ModelRef, ProviderId, SafeU64};
 
 const BENCH_PROVIDER: &str = "bench";
 

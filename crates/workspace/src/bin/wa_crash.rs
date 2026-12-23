@@ -6,11 +6,11 @@
 use std::path::PathBuf;
 use std::process::exit;
 
-use windagent_protocol::v3::ChangeSource;
 use windagent_store::paths::ProfileRoot;
 use windagent_workspace::{
     ChangeSetDraft, CommitStage, Edit, ReadResult, WorkspaceRegistry, read_text, resolve,
 };
+use windagent_workspace_api::ChangeSource;
 
 fn main() {
     let args: Vec<String> = std::env::args().collect();

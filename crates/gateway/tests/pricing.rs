@@ -16,7 +16,7 @@ use windagent_gateway::{
     Gateway, GatewayConfig, MemoryCredentials, NoopUsageSink, OpenRouterPriceCache, Price,
     format_usd, usd_per_token_to_micros_per_mtok,
 };
-use windagent_protocol::v3::{ModelId, ProviderId};
+use windagent_types::{ModelId, ProviderId};
 
 #[derive(Clone, Default)]
 struct PricingMockState {
@@ -185,7 +185,7 @@ async fn gateway_uses_openrouter_cache_and_keeps_nvidia_and_free_models_free() {
     .unwrap();
 
     let gateway = Gateway::new(
-        GatewayConfig::new(catalog_path, windagent_protocol::Profile::Dev)
+        GatewayConfig::new(catalog_path, windagent_types::Profile::Dev)
             .with_price_cache_path(cache_path)
             .with_openrouter_prices_url(url)
             .with_idle_timeout(Duration::from_secs(5)),

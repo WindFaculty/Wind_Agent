@@ -1,7 +1,7 @@
 //! Rust facts.
 
 use tree_sitter::Node;
-use windagent_protocol::v3::{GraphControlKind, GraphSymbolKind};
+use windagent_code_api::{GraphControlKind, GraphSymbolKind};
 
 use super::{
     Binding, RawCall, RawCallee, RawReceiver, TEXT_MAX_CHARS, clean, clean_arg, clean_signature,

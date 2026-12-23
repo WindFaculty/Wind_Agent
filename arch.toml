@@ -17,7 +17,7 @@ allow = ["crates/foundation/*"]
 [[layer]]
 name = "domain-api"
 paths = ["crates/domains/{x}/api"]
-allow = ["crates/domains/*/api", "crates/foundation/types"]
+allow = ["crates/domains/*/api", "crates/services/*/api", "crates/foundation/types"]
 forbid_external = ["axum", "reqwest", "reqwest13", "rusqlite", "tauri", "windows", "windows-sys"]
 
 [[layer]]
@@ -29,7 +29,7 @@ forbid_external = ["tauri", "windows", "windows-sys"]
 [[layer]]
 name = "service-api"
 paths = ["crates/services/{x}/api"]
-allow = ["crates/foundation/types"]
+allow = ["crates/services/*/api", "crates/foundation/types"]
 forbid_external = ["axum", "reqwest", "reqwest13", "rusqlite", "tauri", "windows", "windows-sys"]
 
 [[layer]]
@@ -61,11 +61,11 @@ windagent-agent = [
   "windagent-store",
   "windagent-workspace",
 ]
-windagent-browser = ["windagent-platform", "windagent-policy", "windagent-protocol"]
-windagent-codegraph = ["windagent-protocol"]
+windagent-browser = ["windagent-platform", "windagent-policy"]
+windagent-codegraph = []
 windagent-desktop = ["windagent-platform", "windagent-protocol"]
 windagent-desktop-control = ["windagent-platform"]
-windagent-gateway = ["windagent-platform", "windagent-protocol", "windagent-model-routing"]
+windagent-gateway = ["windagent-platform", "windagent-model-routing"]
 windagent-guest-runtime = [
   "windagent-agent",
   "windagent-gateway",
@@ -76,8 +76,8 @@ windagent-guest-runtime = [
 ]
 windagent-guestd = ["windagent-guestd-proto"]
 windagent-guestd-proto = []
-windagent-platform = ["windagent-protocol"]
-windagent-policy = ["windagent-protocol"]
+windagent-platform = []
+windagent-policy = []
 windagent-protocol = []
 windagent-runtime-host = [
   "windagent-agent",
@@ -99,6 +99,6 @@ windagent-runtime-host = [
   "windagent-vm",
   "windagent-workspace",
 ]
-windagent-store = ["windagent-protocol"]
+windagent-store = []
 windagent-vm = []
-windagent-workspace = ["windagent-platform", "windagent-protocol", "windagent-store"]
+windagent-workspace = ["windagent-platform", "windagent-store"]

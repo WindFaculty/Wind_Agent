@@ -10,11 +10,12 @@
 use std::collections::{BTreeMap, HashSet};
 use std::path::{Path, PathBuf};
 
-use windagent_protocol::v3::{
-    ChangeSetId, ChangeSource, ChangesetReviewResult, FileChangeStatus, HunkId, ReviewAction,
-    ReviewConflict, ReviewScope, SafeU64, SessionId, ToolCallId, TurnId, VersionToken, WorkspaceId,
-};
 use windagent_store::cas::Sha256Hex;
+use windagent_types::{ChangeSetId, HunkId, SafeU64, SessionId, ToolCallId, TurnId, WorkspaceId};
+use windagent_workspace_api::ChangesetReviewResult;
+use windagent_workspace_api::{
+    ChangeSource, FileChangeStatus, ReviewAction, ReviewConflict, ReviewScope, VersionToken,
+};
 
 use crate::changeset::compile::diff_hunks;
 use crate::changeset::{ChangeSet, ChangeSetHunk, ChangeSetOp, OpKind};

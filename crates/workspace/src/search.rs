@@ -7,7 +7,7 @@ use std::path::Path;
 use ignore::overrides::{Override, OverrideBuilder};
 use ignore::{Match, WalkBuilder};
 use regex::RegexBuilder;
-use windagent_protocol::v3::TreeEntryKind;
+use windagent_workspace_api::TreeEntryKind;
 
 use crate::error::WorkspaceError;
 use crate::paths::{ResolvedPath, is_secret_file, path_string};

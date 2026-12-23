@@ -4,7 +4,7 @@ use std::cell::RefCell;
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::sync::Arc;
 
-use windagent_protocol::v3::GraphLanguage;
+use windagent_code_api::GraphLanguage;
 
 use super::module::{self, Paths};
 use crate::facts::FileFacts;

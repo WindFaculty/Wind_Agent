@@ -8,11 +8,11 @@ use std::time::Duration;
 use common::TS;
 use serde_json::json;
 use tempfile::tempdir;
-use windagent_protocol::v3::{ModelId, ModelRef, ProviderId, SessionId, WorkspaceId};
 use windagent_store::eventlog::{
     BatchWriter, EventRecord, MAX_BATCH_EVENTS, SessionCreated, SessionKind, StoredEvent,
     append_batch, coalesce_item_deltas, read_log, repair_tail,
 };
+use windagent_types::{ModelId, ModelRef, ProviderId, SessionId, WorkspaceId};
 
 fn created(session: &SessionId, seq: u64) -> EventRecord {
     EventRecord::at(
@@ -288,14 +288,17 @@ async fn appending_after_a_torn_tail_keeps_every_later_batch_readable() {
 
 #[test]
 fn old_event_log_and_m3a_stored_events_round_trip() {
-    use windagent_protocol::v3::{
-        CheckpointKind, HookOutcome, MemoryAction, MemoryScope, ModeSource, PlanExecutePlace,
-        RewindScope, SessionMode, SkillSource, SpecTask, SpecTaskStatus, TurnId,
+    use windagent_extension_api::{HookOutcome, SkillSource};
+    use windagent_memory_api::{MemoryAction, MemoryScope};
+    use windagent_session_api::{
+        CheckpointKind, ModeSource, PlanExecutePlace, RewindScope, SessionMode, SpecTask,
+        SpecTaskStatus,
     };
     use windagent_store::eventlog::{
         CheckpointCreated, HookRan, MemoryUpdated, ModeChanged, PlanExecuted, PlanProposed,
         Rewound, SkillActivated, SpecUpdated,
     };
+    use windagent_types::TurnId;
 
     let dir = tempdir().unwrap();
 

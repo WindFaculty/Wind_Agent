@@ -4,7 +4,7 @@ use std::net::IpAddr;
 
 use serde_json::Value;
 use sha2::{Digest, Sha256};
-use windagent_protocol::v3::MemoryScope;
+use windagent_memory_api::MemoryScope;
 
 /// A path already canonicalised by the caller: lower case, `\` separators and
 /// no `\\?\` verbatim prefix.

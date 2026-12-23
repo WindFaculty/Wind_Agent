@@ -8,6 +8,7 @@ use std::time::Duration;
 
 use futures_util::StreamExt;
 use tokio_util::sync::CancellationToken;
+use windagent_agent::wire::WireCode as _;
 use windagent_gateway::{GatewayError, Message, ModelEvent, ModelRequest, Part, Role, ToolChoice};
 use windagent_protocol::v3::{
     CallId, ContentBlock, ErrorCode, GitAiSessionResult, GitGenerateCommitParams,

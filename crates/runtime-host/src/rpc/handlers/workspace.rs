@@ -3,6 +3,7 @@
 use std::sync::Arc;
 
 use serde_json::Value;
+use windagent_agent::wire::WireCode as _;
 use windagent_protocol::v3::{
     ErrorCode, SafeU64, SandboxMode, StorageMode, WORKSPACE_CLOSE, WORKSPACE_GRANT_WRITE,
     WORKSPACE_LIST, WORKSPACE_OPEN, WORKSPACE_REVOKE_WRITE, WORKSPACE_SET_STORAGE,

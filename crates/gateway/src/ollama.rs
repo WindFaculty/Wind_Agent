@@ -15,8 +15,10 @@ use reqwest::Client;
 use serde::Deserialize;
 use serde_json::{Map, Value, json};
 use tokio_util::sync::CancellationToken;
-use windagent_protocol::redaction::redact_secrets;
-use windagent_protocol::v3::{GpuInfo, OllamaLoaded, OllamaStatusResult, SafeU64};
+use windagent_gateway_api::OllamaStatusResult;
+use windagent_gateway_api::{GpuInfo, OllamaLoaded};
+use windagent_redaction::redact_secrets;
+use windagent_types::SafeU64;
 
 use crate::adapters::{Flow, StreamTimeouts};
 use crate::error::GatewayError;

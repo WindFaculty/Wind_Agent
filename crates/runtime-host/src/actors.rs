@@ -17,6 +17,7 @@ use std::{
 
 use futures_util::future::BoxFuture;
 use tokio::task::JoinHandle;
+use windagent_agent::wire::WireCode as _;
 use windagent_agent::{NoopWorkspaceSink, Session, SessionLoadParams, SessionParams, UpdateSink};
 use windagent_protocol::v3::{
     ChangeSetId, ChangeSource, ErrorCode, SessionId, SessionMode, SessionUpdate,

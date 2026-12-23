@@ -60,7 +60,7 @@ async fn commit_applies_all_ops_and_writes_a_committed_journal() {
     let rename = fixture.read_text("rename.txt").version;
 
     let changeset = ChangeSetDraft::new(fixture.workspace.clone())
-        .source(windagent_protocol::v3::ChangeSource::Agent)
+        .source(windagent_workspace_api::ChangeSource::Agent)
         .create("created.txt", "created\n")
         .unwrap()
         .update("edit.txt", &edit, Edit::Text("new\n".into()))
@@ -259,7 +259,7 @@ fn read_result_version_is_stable_across_cache_hits() {
 async fn workspace_lock_state_is_queryable() {
     let fixture = fixture();
     assert!(!fixture.workspace.lock_state().locked);
-    let turn = windagent_protocol::v3::TurnId::from("turn-1");
+    let turn = windagent_types::TurnId::from("turn-1");
     let guard = fixture.workspace.acquire(Some(&turn)).await;
     let state = fixture.workspace.lock_state();
     assert!(state.locked);

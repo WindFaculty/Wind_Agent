@@ -21,6 +21,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::json;
 use tokio::sync::{Notify, mpsc};
 use tokio_util::sync::CancellationToken;
+use windagent_agent::wire::WireCode as _;
 use windagent_gateway::{
     AutoRoutingConfig, Gateway, GatewayConfig, GatewayPolicy, LoopbackGateway, MemoryCredentials,
     PlatformCredentials, UsageSource,
@@ -1005,7 +1006,7 @@ impl HostState {
                     record
                         .error
                         .as_ref()
-                        .map(|code| code.default_message().to_string())
+                        .map(|code| code.error_code().default_message().to_string())
                 });
                 routing_state.record_api_call(ApiCallLogEntry {
                     call_id: record.call_id.clone(),

@@ -1,6 +1,6 @@
+use windagent_code_api::{GraphControlKind, GraphLanguage, GraphSymbolKind};
 use windagent_codegraph::extract::extract;
 use windagent_codegraph::facts::{Callee, FileFacts, Receiver, SymbolFacts};
-use windagent_protocol::v3::{GraphControlKind, GraphLanguage, GraphSymbolKind};
 
 fn py(src: &str) -> FileFacts {
     extract("src/app.py", GraphLanguage::Python, src)

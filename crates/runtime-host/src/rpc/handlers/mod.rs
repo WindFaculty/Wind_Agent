@@ -33,6 +33,7 @@ use std::sync::Arc;
 
 use serde::{Serialize, de::DeserializeOwned};
 use serde_json::Value;
+use windagent_agent::wire::WireCode as _;
 use windagent_protocol::v3::{
     CAPABILITIES, DEFAULT_MAX_FRAME_BYTES, ErrorCode, HEALTH, HOST_STATUS, HealthParams,
     HealthResult, HostInfo, HostStatusParams, HostStatusResult, IMPLICIT_CAPABILITY, INITIALIZE,

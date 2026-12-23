@@ -26,12 +26,11 @@ use windagent_gateway::{
     CatalogModel, Gateway, GatewayConfig, GatewayError, Message, ModelEvent, ModelRequest, Part,
     Provider, RerouteCause, Role, ToolChoice, UsageRecord, UsageSink,
 };
-use windagent_protocol::Profile;
-use windagent_protocol::redaction::redact_secrets;
-use windagent_protocol::v3::{
-    AuthKind, BreakerSettings, CallId, ErrorCode, ModelId, ModelPrice, ModelRef, Protocol,
-    ProviderId, RoutingSettings, SafeU64,
-};
+use windagent_gateway_api::CallFailure;
+use windagent_gateway_api::{AuthKind, BreakerSettings, ModelPrice, Protocol, RoutingSettings};
+use windagent_redaction::redact_secrets;
+use windagent_types::Profile;
+use windagent_types::{CallId, ModelId, ModelRef, ProviderId, SafeU64};
 use zeroize::Zeroizing;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -563,20 +562,10 @@ fn gateway_error_class(error: &GatewayError) -> &'static str {
     }
 }
 
-fn error_code_label(code: &ErrorCode) -> String {
-    match serde_json::to_value(code) {
-        Ok(value) => {
-            let base = value
-                .get("code")
-                .and_then(Value::as_str)
-                .unwrap_or("unknown")
-                .to_string();
-            match value.get("status").and_then(Value::as_u64) {
-                Some(status) => format!("{base}:{status}"),
-                None => base,
-            }
-        }
-        Err(_) => code.as_str().to_string(),
+fn error_code_label(code: &CallFailure) -> String {
+    match code {
+        CallFailure::ProviderError { status } => format!("{}:{}", code.as_str(), status.get()),
+        _ => code.as_str().to_string(),
     }
 }
 

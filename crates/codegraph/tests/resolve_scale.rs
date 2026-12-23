@@ -3,8 +3,8 @@ mod common;
 use std::time::Instant;
 
 use common::*;
+use windagent_code_api::GraphLanguage;
 use windagent_codegraph::facts::*;
-use windagent_protocol::v3::GraphLanguage;
 
 const FILES: usize = 933;
 const TYPES: usize = 10;

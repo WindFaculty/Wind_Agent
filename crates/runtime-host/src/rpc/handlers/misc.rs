@@ -4,6 +4,7 @@
 use std::sync::Arc;
 
 use serde_json::{Value, json};
+use windagent_agent::wire::WireCode as _;
 use windagent_gateway::{CODEX_PROVIDER_ID, CredentialSource, Provider};
 use windagent_protocol::v3::{
     AGENTS_LIST, AgentInfo, AgentsListParams, AgentsListResult, ApiCallLogEntry, ApiCallSource,

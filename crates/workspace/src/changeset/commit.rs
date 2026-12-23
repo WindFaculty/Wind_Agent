@@ -12,11 +12,10 @@ use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
-use windagent_protocol::v3::{
-    ChangeSetId, ChangeSource, FileChangeStatus, VersionToken, WorkspaceId,
-};
 use windagent_store::cas::Sha256Hex;
 use windagent_store::{AuditKind, AuditRecord};
+use windagent_types::{ChangeSetId, WorkspaceId};
+use windagent_workspace_api::{ChangeSource, FileChangeStatus, VersionToken};
 
 use crate::changeset::journal::{
     self, COMMITTED, JournalHeader, JournalStep, ROLLED_BACK, StepKind,

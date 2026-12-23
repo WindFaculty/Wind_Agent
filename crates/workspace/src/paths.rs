@@ -11,7 +11,7 @@ use std::fmt;
 use std::fs;
 use std::path::{Component, Path, PathBuf};
 
-use windagent_protocol::v3::WorkspaceId;
+use windagent_types::WorkspaceId;
 
 use crate::registry::Workspace;
 
@@ -40,20 +40,6 @@ pub enum PathError {
         path: String,
         message: String,
     },
-}
-
-impl PathError {
-    /// Stable protocol error code for this failure.
-    #[must_use]
-    pub fn error_code(&self) -> windagent_protocol::v3::ErrorCode {
-        match self {
-            Self::OutsideWorkspace { .. } => windagent_protocol::v3::ErrorCode::PathOutOfScope,
-            Self::Invalid { .. } | Self::Io { .. } => {
-                windagent_protocol::v3::ErrorCode::InvalidParams
-            }
-            Self::NotFound { .. } => windagent_protocol::v3::ErrorCode::NotFound,
-        }
-    }
 }
 
 impl fmt::Display for PathError {

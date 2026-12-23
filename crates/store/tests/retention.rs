@@ -6,9 +6,9 @@ use std::time::{Duration, SystemTime};
 
 use common::TS;
 use tempfile::tempdir;
-use windagent_protocol::v3::{ItemId, SessionId, WorkspaceId};
 use windagent_store::eventlog::append_batch;
 use windagent_store::{IndexReader, IndexWriter, ObjectStore, ProfileRoot, delete_session, gc};
+use windagent_types::{ItemId, SessionId, WorkspaceId};
 
 fn set_modified(path: &std::path::Path, when: SystemTime) {
     let file = fs::OpenOptions::new().write(true).open(path).unwrap();

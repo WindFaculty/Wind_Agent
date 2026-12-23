@@ -2,7 +2,7 @@
 
 use std::collections::{BTreeSet, HashMap, HashSet, VecDeque};
 
-use windagent_protocol::v3::{GraphEdgeBasis, GraphEdgeKind, GraphEdgeStatus, GraphNodeRef};
+use windagent_code_api::{GraphEdgeBasis, GraphEdgeKind, GraphEdgeStatus, GraphNodeRef};
 
 use crate::facts::ChannelRole;
 use crate::graph::{Graph, Node};

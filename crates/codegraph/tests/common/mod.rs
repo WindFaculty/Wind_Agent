@@ -3,6 +3,9 @@
 
 use std::sync::Arc;
 
+use windagent_code_api::{
+    GraphEdgeBasis, GraphEdgeKind, GraphEdgeStatus, GraphLanguage, GraphSymbolKind,
+};
 use windagent_codegraph::facts::{
     CallFacts, Callee, ChannelFacts, ChannelRole, FieldFacts, FileFacts, ImportFacts, ParamFacts,
     Receiver, SymbolFacts,
@@ -11,9 +14,6 @@ use windagent_codegraph::graph::{Graph, Node};
 use windagent_codegraph::project::{ManifestFacts, read_manifest};
 use windagent_codegraph::resolve;
 use windagent_codegraph::semantic::SemanticIndex;
-use windagent_protocol::v3::{
-    GraphEdgeBasis, GraphEdgeKind, GraphEdgeStatus, GraphLanguage, GraphSymbolKind,
-};
 
 pub fn file(path: &str, language: GraphLanguage) -> FileFacts {
     FileFacts {
@@ -248,8 +248,9 @@ pub fn resolved_targets(graph: &Graph, from: Node, name: &str) -> Vec<(Node, Gra
         .collect()
 }
 
+use windagent_code_api::*;
 use windagent_codegraph::query::Observed;
-use windagent_protocol::v3::*;
+use windagent_types::{SafeU64, WorkspaceId};
 
 pub fn ws() -> WorkspaceId {
     WorkspaceId::new("ws")

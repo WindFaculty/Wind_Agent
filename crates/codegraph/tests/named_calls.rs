@@ -5,11 +5,11 @@ mod common;
 use std::collections::HashMap;
 
 use common::*;
+use windagent_code_api::*;
 use windagent_codegraph::facts::*;
 use windagent_codegraph::graph::Graph;
 use windagent_codegraph::query::{self, NamedCalls, Neighbors, Observed};
 use windagent_codegraph::semantic::{SemanticFile, SemanticIndex, Target};
-use windagent_protocol::v3::*;
 
 const FILE: &str = "crates/a/src/x.rs";
 

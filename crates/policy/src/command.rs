@@ -14,7 +14,7 @@
 //! [`DYNAMIC_COMMAND_REASON`] because protocol v3 has no dedicated category.
 //! This is best-effort by design: the Job Object and audit log are the backstop.
 
-use windagent_protocol::v3::PermissionCategory;
+use windagent_policy_api::PermissionCategory;
 
 use crate::action::{CanonicalPath, Shell};
 use crate::secret::is_secret_path;
@@ -65,11 +65,11 @@ pub enum SandboxBackend {
 /// the restricted token).
 #[must_use]
 pub fn sandbox_backend(
-    mode: windagent_protocol::v3::SandboxMode,
+    mode: windagent_policy_api::SandboxMode,
     classification: &Classification,
     network: bool,
 ) -> SandboxBackend {
-    use windagent_protocol::v3::SandboxMode;
+    use windagent_policy_api::SandboxMode;
     match mode {
         SandboxMode::JobOnly => SandboxBackend::JobOnly,
         SandboxMode::Restricted
@@ -2152,7 +2152,7 @@ mod tests {
     #[test]
     fn sandbox_backend_follows_the_mode_and_the_network_commands() {
         use super::{SandboxBackend, sandbox_backend};
-        use windagent_protocol::v3::SandboxMode;
+        use windagent_policy_api::SandboxMode;
 
         let allow = Classification::default();
         assert_eq!(

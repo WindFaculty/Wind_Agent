@@ -3,7 +3,7 @@
 //! Records are grouped into `audit/<yyyy-mm>.jsonl` by their timestamp and
 //! flushed like event-log batches (64 records or 250 ms after the first
 //! record). Strings are redacted with
-//! [`windagent_protocol::redaction::redact_secrets`] before serialisation, so
+//! [`windagent_redaction::redact_secrets`] before serialisation, so
 //! secrets never reach disk. Files are only ever appended to.
 
 use std::collections::BTreeMap;
@@ -18,7 +18,7 @@ use serde_json::Value;
 use tokio::sync::{mpsc, oneshot};
 use tokio::time::Instant;
 
-use windagent_protocol::redaction::redact_secrets;
+use windagent_redaction::redact_secrets;
 
 use crate::eventlog::now_ms;
 use crate::paths::ProfileRoot;

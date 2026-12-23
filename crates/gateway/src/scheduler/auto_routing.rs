@@ -11,8 +11,8 @@ use crate::auto::{
     parse_tier,
 };
 use crate::decision::{DecisionAnswer, DecisionRequest};
+use windagent_gateway_api::RoutingSource;
 use windagent_model_routing::{Cause, ModelRef as RoutingModelRef, Strength, TaskKind, TurnFacts};
-use windagent_protocol::v3::RoutingSource;
 
 impl Inner {
     pub(super) async fn resolve_auto_routing(

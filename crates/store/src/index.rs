@@ -13,10 +13,9 @@ use std::thread::JoinHandle;
 use std::time::Duration;
 
 use rusqlite::{Connection, OpenFlags, OptionalExtension, params};
-use windagent_protocol::v3::{
-    ChangeSetId, ChangeSource, ItemId, ReviewNote, ReviewNoteId, ReviewNoteSide, SessionId,
-    StorageMode, TurnId, UsageGroupBy, WorkspaceId,
-};
+use windagent_gateway_api::UsageGroupBy;
+use windagent_types::{ChangeSetId, ItemId, ReviewNoteId, SessionId, TurnId, WorkspaceId};
+use windagent_workspace_api::{ChangeSource, ReviewNote, ReviewNoteSide, StorageMode};
 
 use crate::eventlog::{
     EventRecord, ModelCallAttempt, ModelCallCaller, ModelCallRouting, SessionCreated, StoredEvent,
@@ -363,16 +362,16 @@ fn review_note_from_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<ReviewNote>
         id: ReviewNoteId::from(row.get::<_, String>(0)?),
         changeset_id: ChangeSetId::from(row.get::<_, String>(1)?),
         path: row.get(2)?,
-        start_line: windagent_protocol::v3::SafeU64::new(row.get::<_, i64>(3)?.max(0) as u64),
-        end_line: windagent_protocol::v3::SafeU64::new(row.get::<_, i64>(4)?.max(0) as u64),
+        start_line: windagent_types::SafeU64::new(row.get::<_, i64>(3)?.max(0) as u64),
+        end_line: windagent_types::SafeU64::new(row.get::<_, i64>(4)?.max(0) as u64),
         side: match side.as_str() {
             "old" => ReviewNoteSide::Old,
             _ => ReviewNoteSide::New,
         },
         body: row.get(6)?,
         resolved: row.get::<_, i64>(7)? != 0,
-        created_ms: windagent_protocol::v3::SafeU64::new(row.get::<_, i64>(8)?.max(0) as u64),
-        updated_ms: windagent_protocol::v3::SafeU64::new(row.get::<_, i64>(9)?.max(0) as u64),
+        created_ms: windagent_types::SafeU64::new(row.get::<_, i64>(8)?.max(0) as u64),
+        updated_ms: windagent_types::SafeU64::new(row.get::<_, i64>(9)?.max(0) as u64),
         anchor,
     })
 }
@@ -1106,8 +1105,8 @@ fn change_source_str(source: ChangeSource) -> &'static str {
     }
 }
 
-fn turn_state_str(state: windagent_protocol::v3::TurnState) -> &'static str {
-    use windagent_protocol::v3::TurnState;
+fn turn_state_str(state: windagent_session_api::TurnState) -> &'static str {
+    use windagent_session_api::TurnState;
     match state {
         TurnState::Queued => "queued",
         TurnState::Running => "running",
@@ -1121,8 +1120,8 @@ fn turn_state_str(state: windagent_protocol::v3::TurnState) -> &'static str {
     }
 }
 
-fn protocol_str(protocol: windagent_protocol::v3::Protocol) -> &'static str {
-    use windagent_protocol::v3::Protocol;
+fn protocol_str(protocol: windagent_gateway_api::Protocol) -> &'static str {
+    use windagent_gateway_api::Protocol;
     match protocol {
         Protocol::OpenaiChat => "openai_chat",
         Protocol::OpenaiResponses => "openai_responses",

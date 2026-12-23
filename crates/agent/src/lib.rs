@@ -38,6 +38,7 @@ pub mod tools;
 pub mod turn;
 pub mod verification;
 pub mod vm_exec;
+pub mod wire;
 pub mod worker_kind;
 pub mod workflow;
 

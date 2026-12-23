@@ -13,9 +13,8 @@ use windagent_gateway::{
     Gateway, GatewayConfig, GatewayPolicy, MemoryCredentials, Message, ModelRequest, NoopUsageSink,
     Part, Role, ToolChoice,
 };
-use windagent_protocol::v3::{
-    BreakerSettings, CallId, ModelId, ModelRef, ProviderId, RoutingSettings, SafeU64,
-};
+use windagent_gateway_api::{BreakerSettings, RoutingSettings};
+use windagent_types::{CallId, ModelId, ModelRef, ProviderId, SafeU64};
 
 fn catalog(base_url: &str, models: usize, paid: bool, scenario: &str) -> Value {
     let entries: Vec<Value> = (0..models)
@@ -85,7 +84,7 @@ fn build_gateway(
     let keys = Arc::new(MemoryCredentials::new());
     keys.insert(&ProviderId::from("bench"), "key");
     let gateway = Gateway::new(
-        GatewayConfig::new(path, windagent_protocol::Profile::Dev)
+        GatewayConfig::new(path, windagent_types::Profile::Dev)
             .with_idle_timeout(Duration::from_secs(2))
             .with_max_attempts(max_attempts)
             .with_routing(routing)
@@ -203,7 +202,7 @@ async fn ten_thousand_mock_calls_keep_memory_and_diagnostics_bounded() {
     keys.insert(&ProviderId::from("bench"), "key");
     let gateway = Arc::new(
         Gateway::new(
-            GatewayConfig::new(path, windagent_protocol::Profile::Dev)
+            GatewayConfig::new(path, windagent_types::Profile::Dev)
                 .with_idle_timeout(Duration::from_secs(5))
                 .with_max_attempts(1)
                 .with_policy(GatewayPolicy {

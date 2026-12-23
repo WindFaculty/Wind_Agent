@@ -153,6 +153,10 @@ export type AssistantTaskStatus = "active" | "queued" | "done" | "stopped";
 export type AssistantSourceKind = "screen" | "window";
 export type AttentionKind = "trigger_result";
 export type AttentionOutcome = "succeeded" | "failed";
+/**
+ * Slug: `[a-z0-9][a-z0-9_-]{0,47}`.
+ */
+export type TriggerId = string;
 export type TriggerKind = "github_poll" | "webhook";
 export type AuthKind = ("bearer" | "x_api_key" | "x_goog_api_key") | "none";
 export type DecisionBackend = "ollama" | "openrouter" | "gemini";
@@ -826,7 +830,7 @@ export type RunEvent =
     }
   | {
       data: {
-        trigger_id: string;
+        trigger_id: TriggerId;
       };
       type: "trigger.removed";
     }
@@ -1573,7 +1577,7 @@ export interface AttentionItem {
    * Short result, in Vietnamese.
    */
   summary: string;
-  trigger_id: string;
+  trigger_id: TriggerId;
   trigger_kind: TriggerKind;
   trigger_name: string;
   updated_ms: number;
@@ -4801,7 +4805,7 @@ export interface Trigger {
   poll?: TriggerPollState;
   revision: number;
   template: TriggerTemplate;
-  trigger_id: string;
+  trigger_id: TriggerId;
   updated_ms: number;
   /**
    * Set for a `webhook` trigger.
@@ -5551,7 +5555,7 @@ export interface TriggerInput {
   /**
    * Absent creates a new trigger.
    */
-  trigger_id?: string;
+  trigger_id?: TriggerId;
   /**
    * Set for a `webhook` trigger.
    */
@@ -5569,7 +5573,7 @@ export interface TriggerListResult {
   watermark: Watermark;
 }
 export interface TriggerPollParams {
-  trigger_id: string;
+  trigger_id: TriggerId;
 }
 export interface TriggerPollResult {
   /**
@@ -5584,7 +5588,7 @@ export interface TriggerPollResult {
   status: TriggerPollStatus;
 }
 export interface TriggerRemoveParams {
-  trigger_id: string;
+  trigger_id: TriggerId;
 }
 export interface TriggerUpsertParams {
   /**

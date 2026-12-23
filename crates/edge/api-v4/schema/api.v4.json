@@ -1525,7 +1525,7 @@
           "type": "string"
         },
         "trigger_id": {
-          "type": "string"
+          "$ref": "#/$defs/TriggerId"
         },
         "trigger_kind": {
           "$ref": "#/$defs/TriggerKind"
@@ -12659,7 +12659,7 @@
               "additionalProperties": false,
               "properties": {
                 "trigger_id": {
-                  "type": "string"
+                  "$ref": "#/$defs/TriggerId"
                 }
               },
               "required": [
@@ -15649,7 +15649,7 @@
           "$ref": "#/$defs/TriggerTemplate"
         },
         "trigger_id": {
-          "type": "string"
+          "$ref": "#/$defs/TriggerId"
         },
         "updated_ms": {
           "maximum": 9007199254740991,
@@ -15679,6 +15679,10 @@
       ],
       "type": "object"
     },
+    "TriggerId": {
+      "description": "Slug: `[a-z0-9][a-z0-9_-]{0,47}`.",
+      "type": "string"
+    },
     "TriggerInput": {
       "additionalProperties": false,
       "description": "What the user fills in when creating or editing a trigger.",
@@ -15707,8 +15711,8 @@
           "$ref": "#/$defs/TriggerTemplate"
         },
         "trigger_id": {
-          "description": "Absent creates a new trigger.",
-          "type": "string"
+          "$ref": "#/$defs/TriggerId",
+          "description": "Absent creates a new trigger."
         },
         "webhook": {
           "$ref": "#/$defs/Webhook",
@@ -15768,7 +15772,7 @@
       "additionalProperties": false,
       "properties": {
         "trigger_id": {
-          "type": "string"
+          "$ref": "#/$defs/TriggerId"
         }
       },
       "required": [
@@ -15869,7 +15873,7 @@
       "additionalProperties": false,
       "properties": {
         "trigger_id": {
-          "type": "string"
+          "$ref": "#/$defs/TriggerId"
         }
       },
       "required": [

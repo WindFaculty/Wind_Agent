@@ -426,7 +426,7 @@ impl Inner {
             reasoning_tokens: None,
             cache_read_tokens: None,
             cache_write_tokens: None,
-            error: Some(error.error_code()),
+            error: Some(error.failure()),
             error_detail: Some(error.detailed_message_vi()),
         });
     }

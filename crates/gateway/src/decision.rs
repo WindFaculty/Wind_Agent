@@ -17,8 +17,9 @@ use std::time::{Duration, Instant};
 use reqwest::Client;
 use reqwest::redirect::Policy;
 use serde_json::{Map, Value, json};
-use windagent_protocol::redaction::{redact_secrets, register_secret};
-use windagent_protocol::v3::{DecisionBackend, ProviderId};
+use windagent_gateway_api::DecisionBackend;
+use windagent_redaction::{redact_secrets, register_secret};
+use windagent_types::ProviderId;
 
 use crate::credentials::CredentialSource;
 use crate::ollama::{OLLAMA_DEFAULT_BASE_URL, OLLAMA_KEEP_ALIVE};

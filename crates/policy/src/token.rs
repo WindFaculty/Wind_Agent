@@ -10,7 +10,13 @@ use std::collections::HashMap;
 use std::fmt;
 use std::sync::Mutex;
 
-use windagent_protocol::v3::ErrorCode;
+/// Why an approval token was not issued or not accepted.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TokenError {
+    Invalid,
+    Expired,
+    Internal,
+}
 
 /// Opaque hex token handed to the bridge and returned in `permission/respond`.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
@@ -67,11 +73,11 @@ impl ApprovalTokens {
         turn_id: &str,
         tool_call_id: &str,
         action_hash: &[u8; 32],
-    ) -> Result<ApprovalToken, ErrorCode> {
+    ) -> Result<ApprovalToken, TokenError> {
         let mut bytes = [0u8; 16];
-        getrandom::fill(&mut bytes).map_err(|_| ErrorCode::Internal)?;
+        getrandom::fill(&mut bytes).map_err(|_| TokenError::Internal)?;
         let token = hex(&bytes);
-        let mut entries = self.entries.lock().map_err(|_| ErrorCode::Internal)?;
+        let mut entries = self.entries.lock().map_err(|_| TokenError::Internal)?;
         entries.insert(
             token.clone(),
             Entry {
@@ -95,21 +101,21 @@ impl ApprovalTokens {
         turn_id: &str,
         tool_call_id: &str,
         action_hash: &[u8; 32],
-    ) -> Result<(), ErrorCode> {
-        let entries = self.entries.lock().map_err(|_| ErrorCode::Internal)?;
+    ) -> Result<(), TokenError> {
+        let entries = self.entries.lock().map_err(|_| TokenError::Internal)?;
         let Some(entry) = entries.get(token) else {
-            return Err(ErrorCode::ApprovalInvalid);
+            return Err(TokenError::Invalid);
         };
         if entry.session_id != session_id
             || entry.turn_id != turn_id
             || entry.tool_call_id != tool_call_id
             || entry.action_hash != *action_hash
         {
-            return Err(ErrorCode::ApprovalInvalid);
+            return Err(TokenError::Invalid);
         }
         match entry.state {
-            State::Consumed => Err(ErrorCode::ApprovalInvalid),
-            State::Expired => Err(ErrorCode::ApprovalExpired),
+            State::Consumed => Err(TokenError::Invalid),
+            State::Expired => Err(TokenError::Expired),
             State::Pending => Ok(()),
         }
     }
@@ -123,21 +129,21 @@ impl ApprovalTokens {
         turn_id: &str,
         tool_call_id: &str,
         action_hash: &[u8; 32],
-    ) -> Result<(), ErrorCode> {
-        let mut entries = self.entries.lock().map_err(|_| ErrorCode::Internal)?;
+    ) -> Result<(), TokenError> {
+        let mut entries = self.entries.lock().map_err(|_| TokenError::Internal)?;
         let Some(entry) = entries.get_mut(token) else {
-            return Err(ErrorCode::ApprovalInvalid);
+            return Err(TokenError::Invalid);
         };
         if entry.session_id != session_id
             || entry.turn_id != turn_id
             || entry.tool_call_id != tool_call_id
             || entry.action_hash != *action_hash
         {
-            return Err(ErrorCode::ApprovalInvalid);
+            return Err(TokenError::Invalid);
         }
         match entry.state {
-            State::Consumed => Err(ErrorCode::ApprovalInvalid),
-            State::Expired => Err(ErrorCode::ApprovalExpired),
+            State::Consumed => Err(TokenError::Invalid),
+            State::Expired => Err(TokenError::Expired),
             State::Pending => {
                 entry.state = State::Consumed;
                 Ok(())
@@ -193,7 +199,7 @@ mod tests {
         );
         assert_eq!(
             tokens.verify_and_consume(token.as_str(), "session-1", "turn-1", "call-1", &HASH),
-            Err(ErrorCode::ApprovalInvalid)
+            Err(TokenError::Invalid)
         );
     }
 
@@ -203,19 +209,19 @@ mod tests {
         let token = mint(&tokens, "turn-1");
         assert_eq!(
             tokens.verify_and_consume(token.as_str(), "session-1", "turn-1", "call-1", &[8u8; 32]),
-            Err(ErrorCode::ApprovalInvalid)
+            Err(TokenError::Invalid)
         );
         assert_eq!(
             tokens.verify_and_consume(token.as_str(), "session-2", "turn-1", "call-1", &HASH),
-            Err(ErrorCode::ApprovalInvalid)
+            Err(TokenError::Invalid)
         );
         assert_eq!(
             tokens.verify_and_consume(token.as_str(), "session-1", "turn-2", "call-1", &HASH),
-            Err(ErrorCode::ApprovalInvalid)
+            Err(TokenError::Invalid)
         );
         assert_eq!(
             tokens.verify_and_consume(token.as_str(), "session-1", "turn-1", "call-2", &HASH),
-            Err(ErrorCode::ApprovalInvalid)
+            Err(TokenError::Invalid)
         );
         // A failed attempt does not consume the token.
         assert_eq!(
@@ -229,7 +235,7 @@ mod tests {
         let tokens = ApprovalTokens::new();
         assert_eq!(
             tokens.verify_and_consume("deadbeef", "session-1", "turn-1", "call-1", &HASH),
-            Err(ErrorCode::ApprovalInvalid)
+            Err(TokenError::Invalid)
         );
 
         let token = mint(&tokens, "turn-1");
@@ -237,7 +243,7 @@ mod tests {
         tokens.invalidate_turn("turn-1");
         assert_eq!(
             tokens.verify_and_consume(token.as_str(), "session-1", "turn-1", "call-1", &HASH),
-            Err(ErrorCode::ApprovalExpired)
+            Err(TokenError::Expired)
         );
         assert_eq!(
             tokens.verify_and_consume(other.as_str(), "session-1", "turn-2", "call-1", &HASH),

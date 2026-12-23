@@ -4,7 +4,7 @@
 //! Targets are `WindAgentV2.Dev/<provider>` or `WindAgentV2.Prod/<provider>`
 //! where `<provider>` matches `[a-z0-9._-]{1,64}`.
 
-use windagent_protocol::Profile;
+use windagent_types::Profile;
 
 use crate::error::PlatformError;
 

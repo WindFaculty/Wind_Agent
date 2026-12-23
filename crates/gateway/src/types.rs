@@ -8,7 +8,7 @@ use std::future::Future;
 use futures_util::Stream;
 use serde_json::Value;
 use tokio_util::sync::CancellationToken;
-use windagent_protocol::v3::{CallId, ModelRef};
+use windagent_types::{CallId, ModelRef};
 
 use crate::auto::{AutoResolution, AutoResolveInput};
 use crate::error::GatewayError;

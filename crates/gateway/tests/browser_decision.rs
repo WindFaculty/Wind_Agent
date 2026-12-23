@@ -12,15 +12,14 @@ use axum::response::Response;
 use axum::routing::{get, post};
 use common::TempDir;
 use serde_json::{Value, json};
+use windagent_desktop_api::BrowserSettings;
 use windagent_gateway::{
     DecisionAnswer, DecisionQuestion, DecisionRequest, Gateway, GatewayConfig, MemoryCredentials,
     NoopUsageSink,
 };
-use windagent_protocol::Profile;
-use windagent_protocol::v3::{
-    AutoModelSettings, BrowserSettings, DecisionBackend, DecisionBackendRef, ModelTiers,
-    ProviderId, SafeU64,
-};
+use windagent_gateway_api::{AutoModelSettings, DecisionBackend, DecisionBackendRef, ModelTiers};
+use windagent_types::Profile;
+use windagent_types::{ProviderId, SafeU64};
 
 #[derive(Clone, Default)]
 struct MockOllamaState {

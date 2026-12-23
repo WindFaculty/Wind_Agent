@@ -7,8 +7,8 @@
 use std::collections::BTreeMap;
 use std::sync::Mutex;
 
-use windagent_protocol::Profile;
-use windagent_protocol::v3::ProviderId;
+use windagent_types::Profile;
+use windagent_types::ProviderId;
 use zeroize::Zeroizing;
 
 use crate::error::GatewayError;

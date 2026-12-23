@@ -4,7 +4,7 @@ use std::fs;
 use std::io::Write as _;
 use std::path::{Path, PathBuf};
 
-use windagent_protocol::v3::{SessionId, WorkspaceId};
+use windagent_types::{SessionId, WorkspaceId};
 
 use crate::Result;
 use crate::cas::Sha256Hex;

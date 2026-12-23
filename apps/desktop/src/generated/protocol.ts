@@ -696,7 +696,7 @@ export type OrchApprovalDecision = "allow" | "deny";
 export type OrchAttentionKind = "trigger_result";
 export type OrchOutcome = "succeeded" | "failed";
 /**
- * Trigger id slug: `[a-z0-9][a-z0-9_-]{0,47}`.
+ * Slug: `[a-z0-9][a-z0-9_-]{0,47}`.
  */
 export type TriggerId = string;
 export type TriggerKind = "github_poll" | "webhook";

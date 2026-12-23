@@ -3,6 +3,7 @@
 use std::{collections::BTreeMap, sync::Arc};
 
 use serde_json::Value;
+use windagent_agent::wire::WireCode as _;
 use windagent_protocol::v3::{
     CHANGESET_GET, CHANGESET_LIST, CHANGESET_REVIEW, ChangeSetFile, ChangeSetId, ChangeSetSummary,
     ChangeSource, ChangesetGetParams, ChangesetGetResult, ChangesetListParams, ChangesetListResult,

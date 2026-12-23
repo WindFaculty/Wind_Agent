@@ -81,7 +81,7 @@ impl Inner {
             reasoning_tokens: context.usage.usage.reasoning,
             cache_read_tokens: context.usage.usage.cache_read,
             cache_write_tokens: context.usage.usage.cache_write,
-            error: outcome.as_ref().err().map(GatewayError::error_code),
+            error: outcome.as_ref().err().map(GatewayError::failure),
             error_detail: outcome
                 .as_ref()
                 .err()

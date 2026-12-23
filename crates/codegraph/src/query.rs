@@ -6,7 +6,8 @@
 use std::cmp::Reverse;
 use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
 
-use windagent_protocol::v3::*;
+use windagent_code_api::*;
+use windagent_types::SafeU64;
 
 use crate::facts::{Callee, ChannelRole, TEXT_MAX_CHARS};
 use crate::graph::{CallCheck, Edge, Graph, Node};

@@ -14,7 +14,7 @@ use async_tungstenite::tungstenite::{Error as WsError, Message as WsMessage};
 use futures_util::{SinkExt, StreamExt};
 use serde_json::{Map, Value, json};
 use tokio_util::sync::CancellationToken;
-use windagent_protocol::v3::{AuthKind, Protocol};
+use windagent_gateway_api::{AuthKind, Protocol};
 use zeroize::Zeroizing;
 
 use crate::error::GatewayError;
@@ -282,7 +282,7 @@ fn map_close_error(code: u16, reason: &str) -> GatewayError {
         return GatewayError::Auth;
     }
     if code == 1008 {
-        let (clean, _) = windagent_protocol::redaction::redact_secrets(reason);
+        let (clean, _) = windagent_redaction::redact_secrets(reason);
         return GatewayError::Client {
             status: 400,
             body: clean,

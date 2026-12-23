@@ -3,11 +3,11 @@ mod common;
 use std::fs;
 
 use common::fixture;
-use windagent_protocol::v3::{ChangeSource, ReviewAction, ReviewScope};
 use windagent_workspace::{
     ChangeSetMeta, FileChangeKind, ReviewRequest, diff, record_external_changes, snapshot,
     snapshot_with,
 };
+use windagent_workspace_api::{ChangeSource, ReviewAction, ReviewScope};
 
 #[tokio::test]
 async fn snapshot_diff_detects_create_update_delete_and_records_external_changes() {
