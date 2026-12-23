@@ -19,7 +19,6 @@ export interface FileRef {
 }
 const keyOf = ({ workspaceId, path }: FileRef) => `${workspaceId}:${path}`;
 const topicOf = ({ workspaceId }: FileRef) => `workspace:${workspaceId}` as const;
-const parentOf = (path: string) => path.slice(0, Math.max(path.lastIndexOf("/"), 0));
 
 const byName = (a: FileListEntry, b: FileListEntry) =>
   a.kind === b.kind ? a.path.localeCompare(b.path, "vi", { numeric: true }) : a.kind === "directory" ? -1 : 1;
@@ -42,14 +41,14 @@ export const folderLive = defineLive<FileRef, FileListEntry[], `workspace:${stri
     event.type === "files.changed" && event.data.paths.some((changed) => path === "" || changed.startsWith(`${path}/`)),
 });
 
-export const fileLive = defineLive<FileRef, FileReadResult, `workspace:${string}`>({
+export type FileContent = Omit<FileReadResult, "watermark">;
+
+export const fileLive = defineLive<FileRef, FileContent, `workspace:${string}`>({
   key: keyOf,
   topic: topicOf,
   load: async (client, { workspaceId: workspace_id, path }) => {
-    // `file.read` has no watermark. One taken before reading is safe: a change
-    // in between is then reported again and the file is read once more.
-    const { watermark } = await client.file.list({ workspace_id, path: parentOf(path), depth: 1, limit: 1 });
-    const data = await client.file.read({ workspace_id, path, range: { start_line: 1, end_line: MAX_LINES } });
+    const range = { start_line: 1, end_line: MAX_LINES };
+    const { watermark, ...data } = await client.file.read({ workspace_id, path, range });
     return { data, watermark };
   },
   reloads: (event, { path }) => event.type === "files.changed" && event.data.paths.includes(path),
@@ -100,31 +99,10 @@ export function useChanges(workspaceId: string): ChangeSummary[] {
   return state.status === "ready" ? state.data : NONE;
 }
 
-const WALK_REQUESTS = 25;
+const MAX_NAMES = 50;
 
-/** Files whose path contains `words`. Stops after a fair number of folders: the API has no search by name. */
+/** Files whose path contains `words`, best match first. */
 export async function findByName(client: Client, workspace_id: string, words: string, signal: AbortSignal) {
-  const wanted = words.toLocaleLowerCase("vi");
-  const found: string[] = [];
-  const folders = [""];
-  let left = WALK_REQUESTS;
-  for (let folder = folders.shift(); folder !== undefined && left > 0; folder = folders.shift()) {
-    let cursor: string | undefined;
-    do {
-      const page = await client.file.list(
-        { workspace_id, path: folder, depth: 3, limit: PAGE, ...(cursor !== undefined && { cursor }) },
-        { signal },
-      );
-      left--;
-      const level = folder === "" ? 0 : folder.split("/").length;
-      for (const { path, kind, is_ignored } of page.items) {
-        if (is_ignored) continue;
-        if (kind === "file" && path.toLocaleLowerCase("vi").includes(wanted)) found.push(path);
-        // Three levels down the listing stops; go on from there.
-        if (kind === "directory" && path.split("/").length === level + 3) folders.push(path);
-      }
-      cursor = page.next_cursor;
-    } while (cursor !== undefined && left > 0);
-  }
-  return { found: found.slice(0, 50), complete: left > 0 && found.length <= 50 };
+  const { items } = await client.file.find({ workspace_id, query: words, limit: MAX_NAMES }, { signal });
+  return { found: items.map(({ path }) => path), complete: items.length < MAX_NAMES };
 }

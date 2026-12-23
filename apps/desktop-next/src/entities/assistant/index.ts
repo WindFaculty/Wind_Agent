@@ -13,7 +13,7 @@ export const assistantLive = defineLive<null, AssistantView, "assistant">({
     const { status, watermark } = await client.assistant.status();
     const { items } = await client.assistant.history.list({ limit: PAGE });
     const history = items.toSorted((a, b) => a.entry_id - b.entry_id);
-    return { data: { status, history, saying: {}, interruptions: 0 }, watermark };
+    return { data: { status, history, saying: {} }, watermark };
   },
   apply: applyAssistantEvent,
 });

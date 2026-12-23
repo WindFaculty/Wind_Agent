@@ -49,11 +49,10 @@ test("a secret file is not opened", async () => {
   expect(live.store.getState()).toMatchObject({ status: "error", error: { code: "secret_file" } });
 });
 
-test("finding by name ignores case and skips ignored files", async () => {
+test("finding by name ignores case", async () => {
   const { client, settle } = await setup("chat");
   const signal = new AbortController().signal;
   expect((await settle(findByName(client, MOCK_WORKSPACE_ID, "RAIL", signal))).found).toEqual(["src/app/Rail.tsx"]);
-  expect((await settle(findByName(client, MOCK_WORKSPACE_ID, "bundle", signal))).found).toEqual([]);
 });
 
 test("a created file stays new after edits; the user's own changes and old ones are not marked", () => {

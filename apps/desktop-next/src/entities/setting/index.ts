@@ -1,41 +1,55 @@
-import { useEffect, useRef, useState } from "react";
-import { isApiError, useClient, type Setting, type SettingUpdateParams } from "@/shared/api";
+import { useState } from "react";
+import { defineLive, updateLive, useClient, useLive, type Client, type Setting, type SettingUpdateParams } from "@/shared/api";
 import { serial } from "@/shared/lib/serial";
 import { useAction } from "@/shared/lib/useAction";
 
 type Change = Omit<SettingUpdateParams, "expected_revision">;
 
-/** Host settings while a screen shows them. The host does not announce changes, so they are read on opening. */
+export const settingLive = defineLive<null, Setting, "setting">({
+  key: () => "",
+  topic: () => "setting",
+  load: async (client) => {
+    const { setting, watermark } = await client.setting.get();
+    return { data: setting, watermark };
+  },
+  apply: (_old, event) => event.data,
+});
+
+const inOrder = serial();
+
+/** Shown at once, saved in the order the changes were made. `edit` returns the sections to replace. */
+export function changeSetting(client: Client, edit: (setting: Setting) => Change): Promise<void> {
+  return inOrder(async () => {
+    const seen: Setting[] = [];
+    const show = (next: Setting) =>
+      updateLive(client, settingLive, null, (setting) => (setting.revision > next.revision ? setting : next));
+    updateLive(client, settingLive, null, (setting) => {
+      seen.push(setting);
+      return setting;
+    });
+    const [old] = seen;
+    if (!old) return;
+    const sections = edit(old);
+    show({ ...old, ...(sections as Partial<Setting>) });
+    try {
+      show(await client.setting.update({ ...sections, expected_revision: old.revision }));
+    } catch (error) {
+      // Newer settings from elsewhere arrive as an event and stay.
+      show(old);
+      throw error;
+    }
+  });
+}
+
+/** Settings of the host. */
 export function useSetting() {
   const client = useClient();
+  const state = useLive(settingLive, null);
   const { problem, act } = useAction();
-  const [setting, setSetting] = useState<Setting>();
-  const latest = useRef<Setting>(undefined);
-  const [inOrder] = useState(serial);
-
-  const show = (next: Setting) => {
-    latest.current = next;
-    setSetting(next);
+  const [save] = useState(() => (edit: (setting: Setting) => Change) => act(() => changeSetting(client, edit)));
+  return {
+    setting: state.status === "ready" ? state.data : undefined,
+    problem: state.status === "error" ? state.error.message : problem,
+    save,
   };
-  useEffect(() => {
-    void act(async () => show(await client.setting.get()));
-  }, [client]);
-
-  /** `change` gets the newest settings and returns the sections to replace. */
-  const save = (change: (setting: Setting) => Change) =>
-    act(() =>
-      inOrder(async () => {
-        const old = latest.current;
-        if (!old) return;
-        const sections = change(old);
-        show({ ...old, ...(sections as Partial<Setting>) });
-        try {
-          show(await client.setting.update({ ...sections, expected_revision: old.revision }));
-        } catch (error) {
-          show(isApiError(error, "conflict") ? await client.setting.get() : old);
-          throw error;
-        }
-      }),
-    );
-  return { setting, problem, save };
 }

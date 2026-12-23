@@ -1,6 +1,6 @@
 import { useState, type FormEvent } from "react";
 import { useSkills } from "@/entities/extension";
-import { useClient, type Skill, type SkillSource } from "@/shared/api";
+import { useClient, type Skill, type SkillInstallPreview, type SkillSource } from "@/shared/api";
 import { useAction } from "@/shared/lib/useAction";
 import { Button } from "@/shared/ui/Button";
 import { Field } from "@/shared/ui/Field";
@@ -13,15 +13,6 @@ const SOURCES: Record<SkillSource, string> = {
   profile: "của bạn",
   bundled: "có sẵn",
 };
-
-/** Result of the job `skill.install.start`, which the contract does not type. */
-interface Preview {
-  staging_id: string;
-  name: string;
-  description: string;
-  existing: boolean;
-  files: { path: string; script: boolean }[];
-}
 
 function SkillRow({ skill, workspaceId }: { skill: Skill; workspaceId: string }) {
   const client = useClient();
@@ -66,16 +57,16 @@ function Install() {
   const client = useClient();
   const { busy, problem, act } = useAction();
   const [address, setAddress] = useState("");
-  const [preview, setPreview] = useState<Preview>();
+  const [preview, setPreview] = useState<SkillInstallPreview>();
 
   const fetch = (event: FormEvent) => {
     event.preventDefault();
     void act(async () => {
-      const { job_id } = await client.skill.install.start({ source_url: address.trim() });
-      setPreview((await client.job.wait(job_id)) as unknown as Preview);
+      const job = await client.skill.install.start({ source_url: address.trim() });
+      setPreview(await job.wait());
     });
   };
-  const install = async ({ staging_id, existing }: Preview) => {
+  const install = async ({ staging_id, existing }: SkillInstallPreview) => {
     if (!(await act(() => client.skill.install.confirm({ staging_id, replace: existing })))) return;
     setPreview(undefined);
     setAddress("");

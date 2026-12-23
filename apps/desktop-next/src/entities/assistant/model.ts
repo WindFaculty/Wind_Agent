@@ -6,8 +6,6 @@ export interface AssistantView {
   history: AssistantHistoryEntry[];
   /** Words that are still coming. */
   saying: Partial<Record<AssistantSpeaker, string>>;
-  /** Grows each time the user speaks over the assistant. */
-  interruptions: number;
 }
 
 export function applyAssistantEvent(view: AssistantView, event: AssistantEvent): AssistantView {
@@ -24,8 +22,6 @@ export function applyAssistantEvent(view: AssistantView, event: AssistantEvent):
       return { ...view, saying: { ...view.saying, [event.data.speaker]: event.data.text } };
     case "turn.completed":
       return { ...view, saying: {} };
-    case "audio.interrupted":
-      return { ...view, interruptions: view.interruptions + 1 };
     case "confirm.requested":
       return { ...view, status: { ...view.status, pending_confirm: event.data } };
     case "confirm.resolved": {

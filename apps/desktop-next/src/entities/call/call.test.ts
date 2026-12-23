@@ -4,7 +4,7 @@ import type { AudioDevices } from "@/shared/audio/devices";
 import { liveOf } from "@/shared/api/live";
 import { MOCK_WORKSPACE_ID } from "@/shared/api/mock";
 import { setup } from "@/shared/api/mock-session";
-import { callLive } from ".";
+import { callLive, interruptionLive } from ".";
 import { CallAudio } from "./audio";
 import { applyCall, type Calls } from "./model";
 
@@ -102,4 +102,18 @@ test("calling the assistant pauses the agent's call, which goes on afterwards", 
   await run(300);
   expect(calls().active?.target).toEqual({ kind: "session", session_id });
   expect(calls().paused).toBeUndefined();
+});
+
+test("speaking over the agent is noticed in a call with a conversation", async () => {
+  const { client, run, settle } = await setup("chat");
+  const { items } = await settle(client.session.list({ workspace_id: MOCK_WORKSPACE_ID }));
+  const target = { kind: "session" as const, session_id: items[0]?.session_id ?? "" };
+  const live = liveOf(client, interruptionLive, target);
+  live.retain();
+  await run(300);
+  expect(live.store.getState()).toMatchObject({ status: "ready", data: 0 });
+  await settle(client.voice.call.start({ target }));
+  await run(20_000);
+  const state = live.store.getState();
+  expect(state.status === "ready" && state.data > 0).toBe(true);
 });

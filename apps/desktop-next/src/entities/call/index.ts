@@ -63,10 +63,26 @@ async function startCall(client: Client, target: VoiceTarget): Promise<void> {
   }
 }
 
+/** How many times the user spoke over the partner of a call. */
+export const interruptionLive = defineLive<VoiceTarget, number, "assistant" | `session:${string}`>({
+  key: (target) => (target.kind === "session" ? target.session_id : target.kind),
+  topic: (target) => (target.kind === "session" ? `session:${target.session_id}` : "assistant"),
+  load: async (client, target) => {
+    const { watermark } =
+      target.kind === "session"
+        ? await client.session.get({ session_id: target.session_id, limit: 1 })
+        : await client.assistant.status();
+    return { data: 0, watermark };
+  },
+  apply: (count, event) => (event.type === "audio.interrupted" ? count + 1 : count),
+});
+
 /** Keeps the sound in step with the calls. Used once, by the shell. */
-export function useCallAudio(interruptions: number): void {
+export function useCallAudio(): void {
   const client = useClient();
   const calls = useCalls();
+  const spokenOver = useLive(interruptionLive, calls.active?.target);
+  const interruptions = spokenOver.status === "ready" ? spokenOver.data : 0;
   const joined = useRef(false);
   useEffect(() => {
     audio.follow(calls);

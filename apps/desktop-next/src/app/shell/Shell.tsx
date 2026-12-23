@@ -4,7 +4,6 @@ import { MachinesPage } from "@/pages/machines";
 import { FilesPage } from "@/pages/files";
 import { GatewayPage } from "@/pages/gateway";
 import { ManagePage } from "@/pages/manage";
-import { useAssistant } from "@/entities/assistant";
 import { useCallAudio } from "@/entities/call";
 import { pickWorkspace, useWorkspaces } from "@/entities/workspace";
 import { AssistantDrawer } from "@/features/assistant";
@@ -32,7 +31,7 @@ export function Shell() {
   const workspace = state.status === "ready" ? pickWorkspace(state.data, picked) : undefined;
   const [assistantOpen, setAssistantOpen] = useState(false);
   const closeAssistant = useCallback(() => setAssistantOpen(false), []);
-  useCallAudio(useAssistant()?.interruptions ?? 0);
+  useCallAudio();
   return (
     <>
       <Scene />

@@ -1,11 +1,11 @@
 import { useState } from "react";
-import { saveFile, useDrafts, type FileRef } from "@/entities/file";
-import { isApiError, useClient, type FileReadResult } from "@/shared/api";
+import { saveFile, useDrafts, type FileContent, type FileRef } from "@/entities/file";
+import { isApiError, useClient } from "@/shared/api";
 import { Button } from "@/shared/ui/Button";
 import css from "./Viewer.module.css";
 
 /** Edits the text of a file. Nothing is written over a newer version without the user saying so. */
-export function Editor({ id, file, disk }: { id: string; file: FileRef; disk: FileReadResult }) {
+export function Editor({ id, file, disk }: { id: string; file: FileRef; disk: FileContent }) {
   const client = useClient();
   const draft = useDrafts((state) => state.drafts[id]);
   const { put, drop } = useDrafts.getState();

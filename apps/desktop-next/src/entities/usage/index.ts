@@ -16,6 +16,9 @@ export interface Range {
 }
 const DAY_MS = 86_400_000;
 
+/** Minutes this computer is ahead of UTC. */
+export const utcOffset = (ms: number): number => -new Date(ms).getTimezoneOffset();
+
 /** The day of `now` on this computer and the `days - 1` before it. */
 export function lastDays(now: number, days: number): Range {
   const start = new Date(now);
@@ -29,7 +32,7 @@ const summaryLive = defineLive<Range, Omit<UsageSummaryResult, "watermark">, "mo
   key: ({ from_ms, to_ms }) => `${from_ms}-${to_ms}`,
   topic: () => "model",
   load: async (client, range) => {
-    const { watermark, ...data } = await client.usage.summary(range);
+    const { watermark, ...data } = await client.usage.summary({ ...range, utc_offset_minutes: utcOffset(range.to_ms) });
     return { data, watermark };
   },
   reloads: (event) => event.type === "usage.recorded",
