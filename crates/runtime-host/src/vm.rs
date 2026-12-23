@@ -1196,6 +1196,9 @@ pub struct VmService {
     exec_registry: ExecRegistry,
     /// Nhật ký đồng bộ trong bộ nhớ theo phiên (tối đa 500 mục, mới nhất giữ).
     sync_logs: SyncLog,
+    /// Đặc tả lúc gắn của từng phiên, để `vm.start` (API v4) boot lại đúng
+    /// cổng gateway/màn hình đã cấp.
+    attached_specs: StdMutex<HashMap<String, VmSpec>>,
     /// Task nền tự co giãn vCPU theo phiên; một vòng cho mỗi VM đang chạy.
     autoscale_tasks: Mutex<HashMap<String, (u64, CancellationToken)>>,
     /// Task nền tự co giãn tài nguyên theo AgentVm dùng chung (G7 P9b).
@@ -1545,6 +1548,7 @@ impl VmService {
             exec_locks: Arc::new(Mutex::new(HashMap::new())),
             resource_locks: Mutex::new(HashMap::new()),
             sync_logs: SyncLog::default(),
+            attached_specs: StdMutex::new(HashMap::new()),
             exec_registry: ExecRegistry::new(),
             autoscale_tasks: Mutex::new(HashMap::new()),
             agent_autoscale_tasks: Mutex::new(HashMap::new()),
@@ -3012,12 +3016,51 @@ impl VmService {
             workspace: Arc::clone(actor.session.workspace()),
             spec: spec.clone(),
         }));
+        self.attached_specs
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .insert(session_id.as_str().to_string(), spec.clone());
         let _ = actor.session.set_gui_enabled(spec.gui);
         self.write_gateway_file(&session_id).await;
         if let Some(limit_mib) = spec.work_quota_mib {
             self.start_quota_watch(session_id.as_str(), limit_mib, Arc::downgrade(state))
                 .await;
         }
+        Ok(())
+    }
+
+    /// Khởi động (hoặc gắn lại) máy ảo riêng của một phiên cho `vm.start`.
+    pub async fn start_session_machine(
+        self: &Arc<Self>,
+        state: &Arc<HostState>,
+        actor: &Arc<SessionActor>,
+    ) -> Result<(), ErrorCode> {
+        let sid = actor.session.id().as_str().to_string();
+        if actor.session.vm_exec().is_none() {
+            return Err(ErrorCode::InvalidParams);
+        }
+        let spec = self
+            .attached_specs
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .get(&sid)
+            .cloned()
+            .or_else(|| self.manager.record(&sid).ok().flatten().map(|r| r.spec));
+        let Some(spec) = spec else {
+            return Err(ErrorCode::InvalidParams);
+        };
+        let Some(workspace) = state.workspace(&actor.workspace_id) else {
+            return Err(ErrorCode::NotFound);
+        };
+        let lock = self.vm_lock(&sid).await;
+        let _guard = lock.lock().await;
+        self.ensure_running(&sid, workspace.workspace.root(), &spec)
+            .await
+            .map_err(|reason| {
+                eprintln!("windagent-runtime-host: khởi động máy ảo phiên {sid} lỗi: {reason}");
+                ErrorCode::Internal
+            })?;
+        self.start_autoscale_watch(&sid).await;
         Ok(())
     }
 

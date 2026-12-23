@@ -208,6 +208,22 @@ fn run_changed(bridge: &Bridge, change: &RunsChangedNotification) {
     );
 }
 
+/// A machine stopped on its own or could not start. One notification per
+/// machine until it runs again is enough; the key keeps repeats together.
+pub fn machine_error(bridge: &Bridge, vm_id: &str, title: &str, body: &str) {
+    add(
+        bridge,
+        NewNotification {
+            key: Some(format!("machine:{vm_id}")),
+            body: (!body.trim().is_empty()).then(|| body.to_owned()),
+            target: Some(Target::Machine {
+                vm_id: vm_id.to_owned(),
+            }),
+            ..NewNotification::new(Level::Error, title)
+        },
+    );
+}
+
 /// An approval waits for the user.
 pub fn approval_requested(bridge: &Bridge, approval: &Approval) {
     let text = |id: &Option<windagent_api_v4::value::SessionId>| id.as_ref().map(|id| id.0.clone());
