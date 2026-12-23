@@ -13,3 +13,9 @@ export type {
   TopicSpec,
 } from "./events";
 export type { WaitOptions } from "./job";
+export { applySessionEvent, sessionView } from "./session-view";
+export type { SessionView } from "./session-view";
+export { devTransport } from "./transports/dev";
+export type { DevTransportOptions } from "./transports/dev";
+export { tauriTransport } from "./transports/tauri";
+export type { TauriCore } from "./transports/tauri";

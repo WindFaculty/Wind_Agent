@@ -53,7 +53,7 @@ async function main() {
       await run([bun, "run", "typecheck"], apiClient);
       await run([bun, "scripts/check-protocol-drift.ts"]);
       await run([bun, "run", "lint"], desktop);
-      await run([bun, "x", "--no-install", "oxlint", "--deny-warnings", join(root, "scripts"), join(root, "tests"), join(apiClient, "src"), join(apiClient, "test")], desktop);
+      await run([bun, "x", "--no-install", "oxlint", "--deny-warnings", join(root, "scripts"), join(root, "tests"), join(apiClient, "src"), join(apiClient, "test"), join(apiClient, "example")], desktop);
       await run(["cargo", "fmt", "--all", "--", "--check"]);
       await frontend();
       await run(["cargo", "clippy", "--workspace", "--all-targets", "--locked", "--", "-D", "warnings"]);

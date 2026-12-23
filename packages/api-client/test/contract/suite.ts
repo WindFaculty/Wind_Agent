@@ -1,0 +1,534 @@
+/**
+ * Rules every v4 host must keep, written against the public client. They check
+ * no wording of answers and no timing, only invariants, so that the mock and a
+ * real host with a local fake model both run them.
+ */
+import { describe, expect, test } from "bun:test";
+
+import {
+  applySessionEvent,
+  createClient,
+  isApiError,
+  sessionView,
+  type Approval,
+  type Client,
+  type MethodName,
+  type ModelRef,
+  type SessionEvent,
+  type SessionsEvent,
+  type SessionView,
+  type TurnState,
+} from "../../src";
+import type {
+  Connection,
+  RequestMessage,
+  ResponseMessage,
+  Transport,
+} from "../../src/transport";
+
+/** What the fake model of a real host has to react to. */
+export const PROMPTS = {
+  /** Answers with text in several pieces and ends. */
+  chat: "Chạy test giúp mình",
+  /** Streams long enough to be cancelled or steered. */
+  slow: "Làm việc này thật kỹ",
+  /** Calls one tool that needs approval, then ends. */
+  approval: "Đẩy nhánh lên remote",
+} as const;
+
+export type ContractNeed = keyof typeof PROMPTS;
+
+export interface ContractHost {
+  transport: Transport;
+  workspaceId: string;
+  modelRef: ModelRef;
+  cleanup(): void | Promise<void>;
+}
+
+export type OpenHost = (need?: ContractNeed) => Promise<ContractHost>;
+
+const CLIENT = { name: "contract", version: "1" };
+const ENDED: ReadonlySet<TurnState> = new Set(["completed", "cancelled", "failed", "interrupted"]);
+const NEXT: Record<TurnState, TurnState[]> = {
+  queued: ["running", "cancelling", "cancelled", "failed", "interrupted"],
+  running: ["running", "cancelling", "cancelled", "completed", "failed", "interrupted"],
+  cancelling: ["cancelling", "cancelled"],
+  cancelled: [],
+  completed: [],
+  failed: [],
+  interrupted: ["queued"],
+};
+
+async function until(condition: () => boolean, label: string): Promise<void> {
+  const end = Date.now() + 10_000;
+  while (!condition()) {
+    if (Date.now() > end) throw new Error(`Chờ quá lâu: ${label}`);
+    await new Promise((resolve) => setTimeout(resolve, 2));
+  }
+}
+
+/** A transport that the test can cut, as a lost connection would. */
+function cuttable(inner: Transport): { transport: Transport; cut(): void } {
+  let cut = (): void => undefined;
+  return {
+    cut: () => cut(),
+    transport: {
+      async open(handlers) {
+        let open = true;
+        const connection = await inner.open({
+          onMessage: (message) => {
+            if (open) handlers.onMessage(message);
+          },
+          onClose: (reason) => {
+            if (open) handlers.onClose(reason);
+          },
+        });
+        cut = () => {
+          open = false;
+          connection.close();
+          handlers.onClose("cut");
+        };
+        return connection;
+      },
+    },
+  };
+}
+
+/** Speaks the wire protocol, for the rules the client hides. */
+async function rawConnection(transport: Transport) {
+  const answers = new Map<number, ResponseMessage>();
+  let id = 0;
+  const connection: Connection = await transport.open({
+    onMessage: (message) => {
+      if (!("method" in message)) answers.set(message.id, message);
+    },
+    onClose: () => undefined,
+  });
+  const call = async (
+    method: string,
+    params: unknown,
+    requestId?: string,
+  ): Promise<ResponseMessage> => {
+    const message: RequestMessage = {
+      jsonrpc: "2.0",
+      id: (id += 1),
+      method,
+      params,
+      ...(requestId !== undefined && { request_id: requestId }),
+    };
+    connection.send(message);
+    await until(() => answers.has(message.id), method);
+    return answers.get(message.id) as ResponseMessage;
+  };
+  await call("system.handshake", { api_version: 4, client: CLIENT });
+  return { call, close: () => connection.close() };
+}
+
+interface Context {
+  api: Client;
+  host: ContractHost;
+  cut(): void;
+}
+
+async function using(
+  open: OpenHost,
+  need: ContractNeed | undefined,
+  run: (context: Context) => Promise<void>,
+): Promise<void> {
+  const host = await open(need);
+  const line = cuttable(host.transport);
+  const api = createClient(line.transport, { reconnect: { initialMs: 2, maxMs: 10 } });
+  try {
+    await api.connect({ client: CLIENT });
+    await run({ api, host, cut: line.cut });
+  } finally {
+    api.close();
+    await host.cleanup();
+  }
+}
+
+async function newSession({ api, host }: Context): Promise<string> {
+  const { session } = await api.session.create({
+    workspace_id: host.workspaceId,
+    model_ref: host.modelRef,
+  });
+  return session.session_id;
+}
+
+/** A screen on one session: a snapshot kept up to date by its events. */
+async function follow({ api }: Context, sessionId: string) {
+  const snapshot = await api.session.get({ session_id: sessionId });
+  const screen = {
+    view: sessionView(snapshot) as SessionView,
+    events: [] as (SessionEvent & { seq: number })[],
+    resyncs: 0,
+    states(turnId: string): TurnState[] {
+      return screen.events.flatMap((event) =>
+        event.type === "turn.updated" && event.data.turn_id === turnId ? [event.data.state] : [],
+      );
+    },
+    async ended(turnId: string): Promise<TurnState> {
+      await until(() => screen.states(turnId).some((state) => ENDED.has(state)), "lượt kết thúc");
+      return screen.states(turnId).at(-1) as TurnState;
+    },
+  };
+  await api.event.subscribe(
+    [{ topic: `session:${sessionId}`, since: snapshot.watermark }],
+    (event) => {
+      screen.events.push(event);
+      screen.view = applySessionEvent(screen.view, event);
+    },
+    {
+      onResync: async () => {
+        screen.resyncs += 1;
+        const fresh = await api.session.get({ session_id: sessionId });
+        screen.view = sessionView(fresh);
+        return fresh.watermark;
+      },
+    },
+  );
+  return screen;
+}
+
+const say = (api: Client, session_id: string, text: string) =>
+  api.turn.start({ session_id, content: [{ type: "text", text }] });
+
+/** The history part of a view, which a new snapshot must reproduce. */
+const history = ({ session, items, turns, todos }: SessionView) => ({
+  session,
+  items,
+  turns,
+  todos,
+});
+
+async function matchesHost({ api }: Context, view: SessionView): Promise<void> {
+  const fresh = await api.session.get({ session_id: view.session.session_id });
+  expect(history(view)).toEqual(history(sessionView(fresh)));
+}
+
+interface Scenario {
+  name: string;
+  needs: MethodName[];
+  host?: ContractNeed;
+  run(context: Context): Promise<void>;
+}
+
+function approvalScenario(decision: "allow" | "deny"): Scenario {
+  return {
+    name: `duyệt quyền: ${decision === "allow" ? "cho phép" : "từ chối"}`,
+    needs: ["session.create", "session.get", "turn.start", "approval.list", "approval.decide"],
+    host: "approval",
+    async run(context) {
+      const { api } = context;
+      const session = await newSession(context);
+      const screen = await follow(context, session);
+      const waiting: Approval[] = [];
+      const resolved: Approval[] = [];
+      const { watermark } = await api.approval.list({ session_id: session });
+      await api.event.subscribe(
+        [{ topic: "approval", since: watermark }],
+        (event) => {
+          if (event.data.source.session_id !== session) return;
+          (event.type === "approval.requested" ? waiting : resolved).push(event.data);
+        },
+        { onResync: async () => (await api.approval.list({ session_id: session })).watermark },
+      );
+      const { turn } = await say(api, session, PROMPTS.approval);
+      await until(() => waiting.length > 0, "yêu cầu duyệt");
+      const approval_id = (waiting[0] as Approval).approval_id;
+      await api.approval.decide({ approval_id, decision });
+      expect(await screen.ended(turn.turn_id)).toBe("completed");
+      const state = decision === "allow" ? "allowed" : "denied";
+      await until(() => resolved.length > 0, "kết quả duyệt");
+      expect(resolved[0]).toMatchObject({ approval_id, state });
+      const statuses = screen.view.items.flatMap((item) =>
+        item.body.type === "tool_call" ? [item.body.status] : [],
+      );
+      expect(statuses).toContain(decision === "allow" ? "completed" : "denied");
+      await expect(api.approval.decide({ approval_id, decision })).rejects.toMatchObject({
+        code: "approval_expired",
+      });
+      await matchesHost(context, screen.view);
+    },
+  };
+}
+
+const SCENARIOS: Scenario[] = [
+  {
+    name: "bắt tay và supports",
+    needs: [],
+    async run({ api }) {
+      const host = await api.connect({ client: CLIENT });
+      expect(api.status).toBe("connected");
+      expect(host.api_version).toBe(4);
+      expect(host.methods).toContain("system.handshake");
+      expect(new Set(host.methods).size).toBe(host.methods.length);
+      for (const method of host.methods) expect(api.supports(method as MethodName)).toBe(true);
+      expect(api.supports("no.such.method" as MethodName)).toBe(false);
+    },
+  },
+  {
+    name: "method không có và tham số sai",
+    needs: ["session.list"],
+    async run({ api, host }) {
+      const raw = await rawConnection(host.transport);
+      const unknown = await raw.call("no.such.method", {});
+      expect(unknown.error?.data.code).toBe("unsupported");
+      raw.close();
+      const refused = await api.session
+        .list({ workspace_id: host.workspaceId, cursor: "không hợp lệ" })
+        .catch((error: unknown) => error);
+      expect(isApiError(refused, "invalid_params")).toBe(true);
+    },
+  },
+  {
+    name: "tạo, đổi tên, model, mode và xóa phiên",
+    needs: [
+      "session.create",
+      "session.list",
+      "session.get",
+      "session.rename",
+      "session.model.set",
+      "session.mode.set",
+      "session.delete",
+    ],
+    async run(context) {
+      const { api, host } = context;
+      const workspace_id = host.workspaceId;
+      const events: SessionsEvent[] = [];
+      const { watermark } = await api.session.list({ workspace_id });
+      await api.event.subscribe(
+        [{ topic: "sessions", since: watermark }],
+        (event) => events.push(event),
+        { onResync: async () => (await api.session.list({ workspace_id })).watermark },
+      );
+      const session_id = await newSession(context);
+      const listed = async () =>
+        (await api.session.list({ workspace_id, limit: 200 })).items.find(
+          (session) => session.session_id === session_id,
+        );
+      expect(await listed()).toBeDefined();
+
+      const model_ref = { provider_id: host.modelRef.provider_id, model_id: "other-model" };
+      expect((await api.session.rename({ session_id, title: "Tên mới" })).title).toBe("Tên mới");
+      expect((await api.session.model.set({ session_id, model_ref })).model_ref).toEqual(model_ref);
+      expect((await api.session.mode.set({ session_id, mode: "plan" })).mode).toBe("plan");
+      expect(await listed()).toMatchObject({ title: "Tên mới", model_ref, mode: "plan" });
+
+      await api.session.delete({ session_id });
+      expect(await listed()).toBeUndefined();
+      await expect(api.session.get({ session_id })).rejects.toMatchObject({ code: "not_found" });
+      await until(() => events.some((event) => event.type === "session.deleted"), "session.deleted");
+      const mine = events.filter((event) => event.data.session_id === session_id);
+      expect(mine[0]?.type).toBe("session.created");
+      expect(mine.at(-1)?.type).toBe("session.deleted");
+      expect(mine.some((event) => event.type === "session.updated")).toBe(true);
+    },
+  },
+  {
+    name: "một lượt: trạng thái hợp lệ, chữ tới dần, ảnh chụp cũ cộng sự kiện bằng ảnh chụp mới",
+    needs: ["session.create", "session.get", "turn.start"],
+    async run(context) {
+      const session = await newSession(context);
+      const screen = await follow(context, session);
+      const { turn } = await say(context.api, session, PROMPTS.chat);
+      expect(await screen.ended(turn.turn_id)).toBe("completed");
+
+      let previous: TurnState | undefined;
+      for (const state of screen.states(turn.turn_id)) {
+        if (previous) expect(NEXT[previous]).toContain(state);
+        previous = state;
+      }
+      expect(screen.events.some((event) => event.type === "item.text")).toBe(true);
+      const answer = screen.view.items.find((item) => item.body.type === "assistant_message");
+      expect(answer?.body).toMatchObject({ text: expect.stringMatching(/\S/) });
+      const seqs = screen.events.map((event) => event.seq);
+      expect(seqs).toEqual(seqs.map((_, index) => (seqs[0] ?? 0) + index));
+      expect(screen.resyncs).toBe(0);
+      await until(() => !screen.view.session.active_turn_id, "phiên rảnh");
+      await matchesHost(context, screen.view);
+    },
+  },
+  {
+    name: "hủy lượt",
+    needs: ["session.create", "session.get", "turn.start", "turn.cancel"],
+    async run(context) {
+      const session = await newSession(context);
+      const screen = await follow(context, session);
+      const { turn } = await say(context.api, session, PROMPTS.slow);
+      await until(() => screen.states(turn.turn_id).includes("running"), "lượt chạy");
+      await context.api.turn.cancel({ session_id: session, turn_id: turn.turn_id });
+      expect(await screen.ended(turn.turn_id)).toBe("cancelled");
+      await until(() => !screen.view.session.active_turn_id, "phiên rảnh");
+      expect(screen.view.items.every((item) => item.complete)).toBe(true);
+      await matchesHost(context, screen.view);
+    },
+  },
+  {
+    name: "chỉ đường lượt",
+    needs: ["session.create", "session.get", "turn.start", "turn.steer"],
+    async run(context) {
+      const session = await newSession(context);
+      const screen = await follow(context, session);
+      const { turn } = await say(context.api, session, PROMPTS.slow);
+      await until(() => screen.states(turn.turn_id).includes("running"), "lượt chạy");
+      const steer = () =>
+        context.api.turn.steer({
+          session_id: session,
+          turn_id: turn.turn_id,
+          content: [{ type: "text", text: "Thêm test nữa" }],
+        });
+      expect((await steer()).accepted).toBe(true);
+      expect(await screen.ended(turn.turn_id)).toBe("completed");
+      expect(screen.view.items.filter((item) => item.body.type === "user_message")).toHaveLength(2);
+      expect((await steer()).accepted).toBe(false);
+    },
+  },
+  approvalScenario("allow"),
+  approvalScenario("deny"),
+  {
+    name: "phân trang lịch sử và danh sách phiên không trùng, không sót",
+    needs: ["session.create", "session.get", "session.list", "turn.start"],
+    async run(context) {
+      const { api, host } = context;
+      const session_id = await newSession(context);
+      const screen = await follow(context, session_id);
+      for (let round = 0; round < 2; round += 1) {
+        const { turn } = await say(api, session_id, PROMPTS.chat);
+        await screen.ended(turn.turn_id);
+        await until(() => !screen.view.session.active_turn_id, "phiên rảnh");
+      }
+      const all = (await api.session.get({ session_id, limit: 200 })).items;
+      let paged: typeof all = [];
+      let cursor: string | undefined;
+      do {
+        const page = await api.session.get({ session_id, limit: 2, ...(cursor && { cursor }) });
+        expect(page.items.length).toBeLessThanOrEqual(2);
+        paged = [...page.items, ...paged];
+        cursor = page.next_cursor;
+      } while (cursor);
+      expect(paged).toEqual(all);
+
+      const created: string[] = [];
+      for (let index = 0; index < 5; index += 1) created.push(await newSession(context));
+      const listed: string[] = [];
+      do {
+        const page = await api.session.list({
+          workspace_id: host.workspaceId,
+          limit: 2,
+          ...(cursor && { cursor }),
+        });
+        listed.push(...page.items.map((session) => session.session_id));
+        cursor = page.next_cursor;
+      } while (cursor);
+      expect(new Set(listed).size).toBe(listed.length);
+      for (const id of [session_id, ...created]) expect(listed).toContain(id);
+    },
+  },
+  {
+    name: "gửi lại cùng request_id không làm hai lần",
+    needs: ["session.create", "session.list", "session.get", "turn.start"],
+    async run({ api, host }) {
+      const params = { workspace_id: host.workspaceId, model_ref: host.modelRef };
+      const create = async () => {
+        const raw = await rawConnection(host.transport);
+        const answer = await raw.call("session.create", params, "0b0e6c2e-contract-create");
+        raw.close();
+        return answer.result as { session: { session_id: string } };
+      };
+      const first = await create();
+      // The second send comes on a new connection, as after a reconnect.
+      expect(await create()).toEqual(first);
+      const { session_id } = first.session;
+      const { items } = await api.session.list({ workspace_id: host.workspaceId, limit: 200 });
+      expect(items.filter((session) => session.session_id === session_id)).toHaveLength(1);
+
+      const raw = await rawConnection(host.transport);
+      const start = () =>
+        raw.call(
+          "turn.start",
+          { session_id, content: [{ type: "text", text: PROMPTS.chat }] },
+          "0b0e6c2e-contract-turn",
+        );
+      expect((await start()).result).toEqual((await start()).result as object);
+      expect((await api.session.get({ session_id })).turns).toHaveLength(1);
+      raw.close();
+    },
+  },
+  {
+    name: "nối lại rồi nhận tiếp sự kiện không mất, không trùng",
+    needs: ["session.create", "session.get", "turn.start"],
+    async run(context) {
+      const session = await newSession(context);
+      const screen = await follow(context, session);
+      const { turn } = await say(context.api, session, PROMPTS.chat);
+      await until(() => screen.events.length >= 3, "vài sự kiện đầu");
+      context.cut();
+      expect(context.api.status).toBe("reconnecting");
+      expect(await screen.ended(turn.turn_id)).toBe("completed");
+      await until(() => !screen.view.session.active_turn_id, "phiên rảnh");
+      const seqs = screen.events.map((event) => event.seq);
+      expect(seqs).toEqual(seqs.map((_, index) => (seqs[0] ?? 0) + index));
+      expect(screen.resyncs).toBe(0);
+      await matchesHost(context, screen.view);
+    },
+  },
+  {
+    name: "tác vụ: job.wait thành công",
+    needs: ["session.create", "session.get", "turn.start", "session.compact", "job.get"],
+    async run(context) {
+      const session_id = await compactable(context);
+      const { job_id } = await context.api.session.compact({ session_id });
+      expect(await context.api.job.wait(job_id)).toBeDefined();
+      expect((await context.api.job.get({ job_id })).state).toBe("succeeded");
+    },
+  },
+  {
+    name: "tác vụ: hủy",
+    needs: [
+      "session.create",
+      "session.get",
+      "turn.start",
+      "session.compact",
+      "job.get",
+      "job.cancel",
+    ],
+    async run(context) {
+      const session_id = await compactable(context);
+      const { job_id } = await context.api.session.compact({ session_id });
+      const waiting = context.api.job.wait(job_id).catch((error: unknown) => error);
+      await context.api.job.cancel({ job_id });
+      expect(isApiError(await waiting, "cancelled")).toBe(true);
+    },
+  },
+];
+
+/** A session with some history, so that there is something to compact. */
+async function compactable(context: Context): Promise<string> {
+  const session = await newSession(context);
+  const screen = await follow(context, session);
+  const { turn } = await say(context.api, session, PROMPTS.chat);
+  await screen.ended(turn.turn_id);
+  await until(() => !screen.view.session.active_turn_id, "phiên rảnh");
+  return session;
+}
+
+/** Await it at the top of a test file: the host is asked first what it serves. */
+export async function contractSuite(name: string, open: OpenHost): Promise<void> {
+  let served = new Set<string>();
+  await using(open, undefined, async ({ api }) => {
+    const { methods } = await api.connect({ client: CLIENT });
+    served = new Set(methods);
+  });
+  describe(`hợp đồng v4: ${name}`, () => {
+    for (const scenario of SCENARIOS) {
+      const missing = scenario.needs.filter((method) => !served.has(method));
+      if (missing.length > 0) {
+        console.warn(`Bỏ qua "${scenario.name}": host chưa có ${missing.join(", ")}.`);
+        test.skip(scenario.name, () => undefined);
+      } else {
+        test(scenario.name, () => using(open, scenario.host, scenario.run), 30_000);
+      }
+    }
+  });
+}

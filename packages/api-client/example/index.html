@@ -1,0 +1,53 @@
+<!doctype html>
+<html lang="vi">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Ví dụ client API v4</title>
+    <style>
+      body { font: 15px/1.5 system-ui, sans-serif; max-width: 42rem; margin: 2rem auto; padding: 0 1rem; }
+      p { white-space: pre-wrap; margin: 0.4rem 0; }
+      .user { font-weight: 600; }
+      .quiet { opacity: 0.65; }
+      .approval { border: 1px solid; padding: 0.5rem; margin: 0.5rem 0; }
+      .approval button { margin-left: 0.5rem; }
+      #composer { display: flex; gap: 0.5rem; margin-top: 1rem; }
+      #text { flex: 1; }
+      #error { color: #c22; }
+    </style>
+  </head>
+  <body>
+    <h1>Ví dụ client API v4</h1>
+    <div id="mock-fields">
+      <label>
+        Kịch bản giả lập
+        <select id="scenario">
+          <option value="chat">Trò chuyện</option>
+          <option value="approval">Xin duyệt quyền</option>
+          <option value="long_task">Việc dài</option>
+          <option value="rate_limit">Bị giới hạn tốc độ</option>
+          <option value="provider_error">Provider lỗi</option>
+          <option value="service_down">Service dừng đột ngột</option>
+          <option value="flaky_connection">Mất kết nối giữa chừng</option>
+        </select>
+      </label>
+    </div>
+    <div id="dev-fields" hidden>
+      <input id="token" type="password" placeholder="Token của cổng dev" />
+      <input id="workspace" placeholder="workspace_id" />
+      <input id="provider" placeholder="provider_id" />
+      <input id="model" placeholder="model_id" />
+    </div>
+    <button id="connect">Mở phiên mới</button>
+    <span id="status" class="quiet"></span>
+    <div id="items"></div>
+    <div id="approvals"></div>
+    <p id="error" role="alert"></p>
+    <form id="composer">
+      <input id="text" placeholder="Nhập tin nhắn" autocomplete="off" />
+      <button id="send">Gửi</button>
+      <button id="stop" type="button" disabled>Dừng</button>
+    </form>
+    <script type="module" src="./main.ts"></script>
+  </body>
+</html>
