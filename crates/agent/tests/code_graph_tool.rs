@@ -2,7 +2,7 @@
 
 mod common;
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashSet};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -13,7 +13,7 @@ use tokio_util::sync::CancellationToken;
 use windagent_agent::Session;
 use windagent_agent::code_graph::{
     CodeGraphAnswer, CodeGraphError, CodeGraphReply, CodeGraphRequest, CodeGraphService,
-    CodeGraphToolMode, EntryPoint,
+    CodeGraphToolMode, EntryPoint, NamedCalls,
 };
 use windagent_agent::tools::{ToolContext, ToolOutcome, ToolProfile};
 use windagent_gateway::{
@@ -66,11 +66,15 @@ fn neighbors_reply(result: CodegraphNeighborsResult) -> CodeGraphReply {
     CodeGraphReply::Neighbors {
         result,
         hidden_tests: 0,
+        test_nodes: HashSet::new(),
+        calls: None,
     }
 }
 
 #[derive(Default)]
 struct Fake {
+    /// Answers `neighbors` with two callers and this account of the calls.
+    callers: Option<NamedCalls>,
     /// Symbol names per search; `.env` entries must never reach the model.
     hits: Vec<(&'static str, &'static str)>,
     down: bool,
@@ -190,6 +194,31 @@ impl CodeGraphService for Fake {
                         .lock()
                         .unwrap()
                         .push(format!("neighbors {} offset {offset}", p.target));
+                    if let Some(calls) = &self.callers {
+                        let to = node("src/b.rs", "Beta.run", 9);
+                        return Ok(CodeGraphAnswer {
+                            reply: CodeGraphReply::Neighbors {
+                                result: CodegraphNeighborsResult {
+                                    snapshot: n(1),
+                                    edges: vec![
+                                        edge(a(), to.clone(), 5, GraphEdgeStatus::Resolved),
+                                        edge(
+                                            node("src/c.rs", "checks", 1),
+                                            to,
+                                            7,
+                                            GraphEdgeStatus::Resolved,
+                                        ),
+                                    ],
+                                    total: n(2),
+                                    next_offset: None,
+                                },
+                                hidden_tests,
+                                test_nodes: HashSet::from(["src/c.rs#checks".to_string()]),
+                                calls: Some(calls.clone()),
+                            },
+                            semantic_stale: false,
+                        });
+                    }
                     if p.target.contains("hidden") {
                         return Ok(CodeGraphAnswer {
                             reply: neighbors_reply(CodegraphNeighborsResult {
@@ -226,6 +255,8 @@ impl CodeGraphService for Fake {
                             next_offset: Some(n(3)),
                         },
                         hidden_tests,
+                        test_nodes: HashSet::new(),
+                        calls: None,
                     }
                 }
                 CodeGraphRequest::Flow(p) => {
@@ -420,7 +451,7 @@ async fn each_action_answers_in_one_line_per_item() {
     let search = text(&session, json!({"action": "search", "query": "alpha"})).await;
     assert_eq!(
         search,
-        "1 matches, showing 1, index ready\nsrc/a.rs:1  function alpha  (name)\n"
+        "1 matches, showing 1, index ready\nsrc/a.rs#alpha:1  function  (name)\n"
     );
 
     let inspect = text(
@@ -429,12 +460,12 @@ async fn each_action_answers_in_one_line_per_item() {
     )
     .await;
     assert!(
-        inspect.contains("src/a.rs:3-9  function alpha  fn alpha()"),
+        inspect.contains("src/a.rs#alpha:3-9  function  fn alpha()"),
         "{inspect}"
     );
     assert!(inspect.contains("incoming 12, outgoing 1"), "{inspect}");
     assert_eq!(
-        inspect.matches("beta -> alpha @ src/a.rs:3").count(),
+        inspect.matches(" -> src/a.rs#alpha:3").count(),
         8,
         "{inspect}"
     );
@@ -450,7 +481,7 @@ async fn each_action_answers_in_one_line_per_item() {
         "{near}"
     );
     assert!(
-        near.contains("src/a.rs:5  alpha -> run @ src/b.rs:1 | run @ src/c.rs:1  [maybe]"),
+        near.contains("src/a.rs#alpha:5 -> src/b.rs#run:1 | src/c.rs#run:1  [maybe]"),
         "{near}"
     );
     assert!(near.ends_with("more: repeat with cursor=3\n"), "{near}");
@@ -467,20 +498,20 @@ async fn each_action_answers_in_one_line_per_item() {
 
     let flow = text(&session, json!({"action": "flow", "id": "src/a.rs#alpha"})).await;
     assert!(
-        flow.contains("\nsrc/a.rs:5  alpha -> beta @ src/b.rs:1\n"),
+        flow.contains("\nsrc/a.rs#alpha:5 -> src/b.rs#beta:1\n"),
         "{flow}"
     );
     assert!(
-        flow.contains("\n  src/a.rs:6  beta -> gamma @ src/c.rs:1 (depth limit)\n"),
+        flow.contains("\n  src/a.rs:6  beta -> src/c.rs#gamma:1 (depth limit)\n"),
         "{flow}"
     );
     assert!(flow.contains("deeper steps left out"), "{flow}");
     assert!(!flow.contains("cursor="), "{flow}");
 
     let impact = text(&session, json!({"action": "impact"})).await;
-    assert!(impact.contains("changed: src/a.rs:3  alpha"), "{impact}");
+    assert!(impact.contains("changed: src/a.rs#alpha:3"), "{impact}");
     assert!(
-        impact.contains("src/b.rs:7  beta  direct test [maybe]  via beta -> alpha @ src/a.rs:3"),
+        impact.contains("src/b.rs#beta:7  direct test [maybe]  via beta -> src/a.rs#alpha:3"),
         "{impact}"
     );
     assert_eq!(fake.seen.lock().unwrap().last().unwrap(), "impact []");
@@ -493,7 +524,7 @@ async fn flow_can_aim_at_a_goal_and_says_when_it_is_out_of_reach() {
     let args =
         |goal: &str| json!({"action": "flow", "id": "src/a.rs#alpha", "goal": goal, "depth": 2});
     let found = text(&session, args("src/c.rs#gamma")).await;
-    assert!(found.contains("beta -> gamma"), "{found}");
+    assert!(found.contains("beta -> src/c.rs#gamma"), "{found}");
     assert_eq!(
         fake.seen.lock().unwrap().last().unwrap(),
         "flow src/a.rs#alpha depth 2 to src/c.rs#gamma"
@@ -537,12 +568,12 @@ async fn flow_marks_maybe_steps_with_a_legend_and_omits_it_on_certain_steps() {
     );
     assert!(
         flow.lines()
-            .any(|line| line.contains("alpha -> beta") && line.ends_with("[maybe]")),
+            .any(|line| line.contains("#alpha:5 -> src/b.rs#beta") && line.ends_with("[maybe]")),
         "{flow}"
     );
     assert!(
         flow.lines()
-            .any(|line| line.contains("beta -> gamma") && !line.contains("[maybe]")),
+            .any(|line| line.contains("beta -> src/c.rs#gamma") && !line.contains("[maybe]")),
         "{flow}"
     );
 }
@@ -598,7 +629,7 @@ async fn neighbors_and_inspect_mark_test_lines() {
     assert!(
         inspect
             .lines()
-            .any(|line| line.contains("function checked") && line.ends_with(" test")),
+            .any(|line| line.contains("#checked:") && line.ends_with(" test")),
         "{inspect}"
     );
     assert!(
@@ -625,11 +656,74 @@ async fn neighbors_says_how_many_test_edges_it_left_out() {
     };
     let plain = text(&session, ask(json!({}))).await;
     assert!(
-        plain.contains("4 test edges left out; tests=true"),
+        plain.contains("4 edges of test code (tests/, #[cfg(test)]) left out; tests=true"),
         "{plain}"
     );
     let with_tests = text(&session, ask(json!({"tests": true}))).await;
     assert!(!with_tests.contains("left out"), "{with_tests}");
+}
+
+#[tokio::test]
+async fn callers_come_with_full_names_test_marks_and_whether_any_is_missing() {
+    let ask = |calls: NamedCalls| async move {
+        let fake = Arc::new(Fake {
+            callers: Some(calls),
+            ..Fake::default()
+        });
+        let (_fixture, session) = setup(fake, CodeGraphToolMode::Tool).await;
+        text(
+            &session,
+            json!({"action": "neighbors", "id": "src/b.rs#Beta.run:9", "tests": true}),
+        )
+        .await
+    };
+    let complete = NamedCalls {
+        name: "run".into(),
+        typed: 7,
+        related: vec![node("src/t.rs", "Runner.run", 2)],
+        ..NamedCalls::default()
+    };
+    let out = ask(complete.clone()).await;
+    assert_eq!(
+        out,
+        "2 edges, showing 2, index ready\n\
+         callers of src/b.rs#Beta.run\n\
+         7 Rust calls are written run(..), tests included: all type-checked, so no caller is missing here\n\
+         same trait method, with callers of its own: src/t.rs#Runner.run\n\
+         src/a.rs#alpha:5  [syntax]\n\
+         src/c.rs#checks:7  [syntax] test\n"
+    );
+
+    let few = ask(NamedCalls {
+        syntax: 2,
+        open: vec![("src/x.rs".into(), 4), (".env".into(), 1)],
+        ..complete.clone()
+    })
+    .await;
+    assert!(
+        few.contains("7 type-checked, 2 clear from syntax, 2 not settled: src/x.rs:4 and more"),
+        "{few}"
+    );
+    assert!(!few.contains(".env") && !few.contains("missing"), "{few}");
+
+    let one = ask(NamedCalls {
+        open: vec![("src/x.rs".into(), 4)],
+        ..complete.clone()
+    })
+    .await;
+    assert!(
+        one.contains("1 not settled: src/x.rs:4; no other caller can be missing"),
+        "{one}"
+    );
+
+    // Without type information syntax alone promises nothing.
+    let syntax_only = ask(NamedCalls {
+        typed: 0,
+        syntax: 7,
+        ..complete
+    })
+    .await;
+    assert!(!syntax_only.contains("missing"), "{syntax_only}");
 }
 
 #[tokio::test]
@@ -683,7 +777,7 @@ async fn entry_points_name_the_method_the_way_and_the_senders() {
     );
     assert!(
         out.contains(
-            "src/rpc.rs:4  start  handles x/start  via beta -> alpha  [proven]  sent by send0 @ ui/x.ts, send1 @ ui/x.ts, send2 @ ui/x.ts and 2 more"
+            "src/rpc.rs#start:4  handles x/start  via beta -> alpha  [proven]  sent by ui/x.ts#send0, ui/x.ts#send1, ui/x.ts#send2 and 2 more"
         ),
         "{out}"
     );
@@ -812,7 +906,7 @@ async fn long_results_stay_under_the_cap_and_page() {
         json!({"action": "search", "query": "l", "limit": 2, "cursor": cursor}),
     )
     .await;
-    assert!(next.contains(&format!("long_name_{cursor}  ")), "{next}");
+    assert!(next.contains(&format!("long_name_{cursor}:")), "{next}");
 }
 
 #[tokio::test]
@@ -838,8 +932,8 @@ async fn search_pages_past_hidden_hits() {
         first.starts_with("30 matches, showing 20, index ready\n"),
         "{first}"
     );
-    assert!(first.contains("visible_hit_0  "), "{first}");
-    assert!(first.contains("visible_hit_19  "), "{first}");
+    assert!(first.contains("visible_hit_0:"), "{first}");
+    assert!(first.contains("visible_hit_19:"), "{first}");
     assert!(first.ends_with("more: repeat with cursor=20\n"), "{first}");
     assert!(!first.contains("secret_hit_"), "{first}");
 
@@ -852,8 +946,8 @@ async fn search_pages_past_hidden_hits() {
         second.starts_with("30 matches, showing 10, index ready\n"),
         "{second}"
     );
-    assert!(second.contains("visible_hit_20  "), "{second}");
-    assert!(second.contains("visible_hit_29  "), "{second}");
+    assert!(second.contains("visible_hit_20:"), "{second}");
+    assert!(second.contains("visible_hit_29:"), "{second}");
     assert!(!second.contains("secret_hit_"), "{second}");
 }
 
@@ -932,7 +1026,11 @@ async fn the_decision_model_only_reorders_and_fails_quietly() {
     let order = |out: &str| -> Vec<String> {
         out.lines()
             .filter(|l| l.starts_with("src/"))
-            .map(|l| l.split_whitespace().nth(2).unwrap().to_string())
+            .map(|l| {
+                let id = l.split_whitespace().next().unwrap();
+                let name = id.split(['#', ':']).nth(1).unwrap();
+                name.to_string()
+            })
             .collect()
     };
     let cases = [

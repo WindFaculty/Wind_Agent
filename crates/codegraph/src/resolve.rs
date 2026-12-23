@@ -13,7 +13,7 @@ use windagent_protocol::v3::{
 };
 
 use crate::facts::{Callee, ChannelRole, FileFacts};
-use crate::graph::{Edge, Graph, Node};
+use crate::graph::{CallCheck, Edge, Graph, Node};
 use crate::semantic::SemanticIndex;
 
 use calls::{Outcome, Resolver, SemanticHit};
@@ -51,6 +51,7 @@ pub fn build_project(
     let mut outgoing: HashMap<Node, Vec<u32>> = HashMap::new();
     let mut incoming: HashMap<Node, Vec<u32>> = HashMap::new();
     let mut stats: BTreeMap<GraphLanguage, LangAcc> = BTreeMap::new();
+    let mut checks: Vec<Vec<CallCheck>> = Vec::with_capacity(files.len());
 
     {
         let resolver = Resolver::new(&files, paths, projects);
@@ -63,9 +64,13 @@ pub fn build_project(
             acc.calls += file.calls.len() as u64;
 
             let mut results: Vec<Option<Node>> = vec![None; file.calls.len()];
+            let mut file_checks = Vec::with_capacity(file.calls.len());
             for ci in 0..file.calls.len() {
                 let call = &file.calls[ci];
+                let mut check = CallCheck::Typed;
                 let outcome = if call.shadowed {
+                    // The name is a local value, so no function of that name.
+                    check = CallCheck::Syntax;
                     Outcome::Counted
                 } else {
                     match semantic.and_then(|s| resolver.semantic_target(fidx, call, s)) {
@@ -75,10 +80,16 @@ pub fn build_project(
                         },
                         Some(SemanticHit::External) => Outcome::External,
                         Some(SemanticHit::Unknown) | None => {
-                            resolver.resolve_syntax(fidx, ci, &results)
+                            let outcome = resolver.resolve_syntax(fidx, ci, &results);
+                            check = match outcome {
+                                Outcome::Resolved { .. } | Outcome::External => CallCheck::Syntax,
+                                Outcome::Ambiguous { .. } | Outcome::Counted => CallCheck::Open,
+                            };
+                            outcome
                         }
                     }
                 };
+                file_checks.push(check);
                 let kind = match call.callee {
                     Callee::Jsx => GraphEdgeKind::Render,
                     _ => GraphEdgeKind::Call,
@@ -133,6 +144,8 @@ pub fn build_project(
                     Outcome::External => acc.external += 1,
                 }
             }
+
+            checks.push(file_checks);
 
             let mut seen_imports: HashSet<(u32, u32)> = HashSet::new();
             for (ii, import) in file.imports.iter().enumerate() {
@@ -206,6 +219,7 @@ pub fn build_project(
         node_ids,
         implementations,
         trait_method,
+        checks,
         stats,
     }
 }

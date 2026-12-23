@@ -480,6 +480,10 @@ fn strip_modifiers(mut text: &str) -> (&str, bool) {
             return (trimmed, stripped);
         }
         let mut rest = rest;
+        if word == "pub" && rest.trim_start().starts_with('(') {
+            // Rust: `pub(crate)`, `pub(in crate::a)`.
+            rest = skip_parenthesized(rest.trim_start()).unwrap_or(rest);
+        }
         if word == "extern" {
             // `extern "C" fn ...`: bỏ cả literal xâu đi kèm.
             let after = rest.trim_start();
@@ -1432,6 +1436,24 @@ mod tests {
         assert!(clipped.chars().count() < 2_100, "{}", clipped.len());
         assert!(clipped.contains("3000 ký tự, đã cắt]"), "{clipped}");
         assert_eq!(clip_line("ngắn"), "ngắn");
+    }
+
+    #[test]
+    fn rust_visibility_scopes_are_modifiers() {
+        for (line, name) in [
+            ("pub(crate) fn a() {", "a"),
+            ("    pub(super) async fn b(", "b"),
+            ("pub(in crate::x) const fn c() {}", "c"),
+            ("pub(crate) struct D {", "D"),
+            ("pub(crate) const E: u8 = 1;", "E"),
+        ] {
+            assert_eq!(declaration_name("src/a.rs", line).as_deref(), Some(name));
+        }
+        // A tuple field is no declaration.
+        assert_eq!(declaration_name("src/a.rs", "pub (u8, u8),"), None);
+        let text = "pub(super) async fn commit(\n    a: u8,\n) {\n    write(a);\n}\n";
+        let block = render_block("src/a.rs", text, 4).expect("block");
+        assert!(block.contains("[block lines 1-5 of 5]"), "{block}");
     }
 
     #[test]

@@ -184,10 +184,9 @@ fn neighbors_leaves_out_tests_only_when_asked() {
             limit: None,
             offset: None,
         };
-        let (result, hidden) =
-            query::neighbors_with(&graph, sn(1), &params, &observed_none(), tests)
-                .expect("neighbors");
-        (result.total.get(), hidden)
+        let found = query::neighbors_with(&graph, sn(1), &params, &observed_none(), tests)
+            .expect("neighbors");
+        (found.result.total.get(), found.hidden_tests)
     };
     assert_eq!(ask("write", true), (4, 0));
     assert_eq!(ask("write", false), (2, 2));

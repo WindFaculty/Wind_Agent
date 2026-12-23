@@ -158,6 +158,7 @@ fn map_drops_smallest_links_to_stay_under_the_json_limit() {
         node_ids,
         implementations: HashMap::new(),
         trait_method: HashMap::new(),
+        checks: Vec::new(),
         stats: Vec::new(),
     };
     let result = query::map(&graph, sn(1), &map_params(None, true)).expect("map");

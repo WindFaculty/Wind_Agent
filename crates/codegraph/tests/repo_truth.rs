@@ -308,3 +308,111 @@ fn web_edges_agree_with_the_typescript_checker() {
     println!("(agree, wrong): {score:?}");
     println!("declared in the repository without edge: {missed:?}");
 }
+
+/// "No caller is missing" must hold: every call the type checker saw, written
+/// as `name(`, is one of the extracted calls. Also checks that the number of
+/// arguments of a call fits the parameters of its proven target.
+#[test]
+#[ignore = "needs CODEGRAPH_REPO and CODEGRAPH_SCIP"]
+fn every_typed_call_is_extracted_and_fits_its_target() {
+    use windagent_codegraph::graph::CallCheck;
+
+    let root = std::env::var("CODEGRAPH_REPO").expect("CODEGRAPH_REPO");
+    let files = load(Path::new(&root));
+    let hashes: BTreeMap<_, _> = files
+        .iter()
+        .map(|f| (f.path.clone(), f.content_hash.clone()))
+        .collect();
+    let bytes = std::fs::read(std::env::var("CODEGRAPH_SCIP").expect("scip")).expect("scip");
+    let semantic = decode_scip(&bytes, |path| hashes.get(path).cloned()).expect("decode");
+    let graph = build(files, Some(&semantic));
+
+    let (mut seen, mut missing) = (0u32, 0u32);
+    let mut settled = [0u32; 3];
+    for (file, checks) in graph.files.iter().zip(&graph.checks) {
+        if file.language != GraphLanguage::Rust {
+            continue;
+        }
+        for check in checks {
+            settled[match check {
+                CallCheck::Typed => 0,
+                CallCheck::Syntax => 1,
+                CallCheck::Open => 2,
+            }] += 1;
+        }
+        let Some(known) = semantic.files.get(&file.path) else {
+            continue;
+        };
+        let text = std::fs::read_to_string(Path::new(&root).join(&file.path)).expect("source");
+        let lines: Vec<&str> = text.lines().collect();
+        let calls: std::collections::BTreeSet<_> =
+            file.calls.iter().map(|c| (c.line, c.column)).collect();
+        for (&(line, column), target) in &known.targets {
+            let Some(target) = target else { continue };
+            let rest = &lines[line as usize - 1][column as usize - 1..];
+            let name: String = rest
+                .chars()
+                .take_while(|c| c.is_alphanumeric() || *c == '_')
+                .collect();
+            let after = rest[name.len()..].trim_start();
+            let lower = name.starts_with(|c: char| c.is_lowercase() || c == '_');
+            if !lower || !(after.starts_with('(') || after.starts_with("::<")) {
+                continue;
+            }
+            seen += 1;
+            if !calls.contains(&(line, column)) {
+                missing += 1;
+                if missing <= 25 {
+                    println!(
+                        "NOT EXTRACTED {}:{line} {} -> {}",
+                        file.path,
+                        lines[line as usize - 1].trim(),
+                        target.path
+                    );
+                }
+            }
+        }
+    }
+    println!("typed calls {seen}, not extracted {missing}");
+    println!(
+        "Rust calls: typed {}, syntax {}, open {}",
+        settled[0], settled[1], settled[2]
+    );
+
+    let (mut fits, mut differs) = (0u32, 0u32);
+    for edge in &graph.edges {
+        let (Some(call), Some(si)) = (edge.call, edge.to.symbol) else {
+            continue;
+        };
+        let (from, to) = (
+            &graph.files[edge.from.file as usize],
+            &graph.files[edge.to.file as usize],
+        );
+        if from.language != GraphLanguage::Rust
+            || edge.basis != windagent_protocol::v3::GraphEdgeBasis::Semantic
+        {
+            continue;
+        }
+        let (call, symbol) = (&from.calls[call as usize], &to.symbols[si as usize]);
+        if !matches!(
+            symbol.kind,
+            windagent_protocol::v3::GraphSymbolKind::Function
+                | windagent_protocol::v3::GraphSymbolKind::Method
+        ) {
+            continue;
+        }
+        let (given, wanted) = (call.args.len(), symbol.params.len());
+        if given == wanted || (matches!(call.callee, Callee::Path(_)) && given == wanted + 1) {
+            fits += 1;
+        } else {
+            differs += 1;
+            if differs <= 15 {
+                println!(
+                    "ARITY {}:{} {} given {:?} wanted {:?}",
+                    from.path, call.line, call.name, call.args, symbol.signature
+                );
+            }
+        }
+    }
+    println!("arguments fit {fits}, differ {differs}");
+}

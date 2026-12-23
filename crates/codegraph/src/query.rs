@@ -9,7 +9,7 @@ use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
 use windagent_protocol::v3::*;
 
 use crate::facts::{Callee, ChannelRole, TEXT_MAX_CHARS};
-use crate::graph::{Edge, Graph, Node};
+use crate::graph::{CallCheck, Edge, Graph, Node};
 
 /// `(caller, callee)` pairs seen in runtime traces of this snapshot.
 pub type Observed = HashSet<(Node, Node)>;
@@ -646,6 +646,63 @@ fn score_candidate(
     Some((score, reason))
 }
 
+/// `Owner::name`, `Owner.name`, `module::name` or `path/module.rs#name` into
+/// the owner or module and the name.
+fn split_qualified(query: &str) -> Option<(&str, &str)> {
+    let at = query.rfind([':', '.', '#'])?;
+    let (rest, name) = (&query[..at], &query[at + 1..]);
+    let rest = if query[at..].starts_with('#') {
+        rest.rsplit_once('.').map_or(rest, |(stem, _)| stem)
+    } else {
+        rest.trim_end_matches(':')
+    };
+    let owner = rest.rsplit([':', '.', '#', '/']).next()?;
+    let plain =
+        |text: &str| !text.is_empty() && text.chars().all(|c| c.is_alphanumeric() || c == '_');
+    (plain(owner) && plain(name)).then_some((owner, name))
+}
+
+/// Scores a symbol by its owner (or module) together with its name.
+fn score_owner(
+    sym: &crate::facts::SymbolFacts,
+    path: &str,
+    is_test: bool,
+    qualified: Option<(&str, &str)>,
+    query_words: &[String],
+) -> Option<(u64, String)> {
+    let owner = sym.owner.as_deref();
+    let (base, reason) = if let Some((qualifier, name)) = qualified
+        && sym.name.eq_ignore_ascii_case(name)
+    {
+        let module = || {
+            let stem = path.rsplit_once('.').map_or(path, |(stem, _)| stem);
+            stem.split('/')
+                .any(|part| part.replace('-', "_").eq_ignore_ascii_case(qualifier))
+        };
+        if owner.is_some_and(|owner| owner.eq_ignore_ascii_case(qualifier)) {
+            (1050u64, "exact owner and name")
+        } else if owner.is_none() && module() {
+            (900, "exact name in that module")
+        } else {
+            (700, "exact name, other owner")
+        }
+    } else {
+        // `workspace commit` for `Workspace.commit`.
+        let owner_words = name_words(owner?);
+        let name = name_words(&sym.name);
+        if query_words.len() == owner_words.len() + name.len()
+            && query_words.starts_with(&owner_words)
+            && query_words.ends_with(&name)
+        {
+            (950, "owner and name")
+        } else {
+            return None;
+        }
+    };
+    let score = if is_test { base / 4 } else { base };
+    Some((score, reason.to_string()))
+}
+
 /// `query` is this path, or its last segments with at least one folder.
 fn is_path_of(path: &str, query_lower: &str) -> bool {
     let query = query_lower.replace('\\', "/");
@@ -682,6 +739,7 @@ pub fn search(
     let query_words = name_words(query);
     let rpc_nodes = rpc_search_nodes(graph, query);
     let mut hits: Vec<(u64, GraphSearchHit, usize, u32)> = Vec::new();
+    let qualified = split_qualified(query);
     for (fi, facts) in graph.files.iter().enumerate() {
         let boundary = graph.boundaries[fi];
         let file_test = boundary == GraphBoundary::Test;
@@ -718,9 +776,15 @@ pub fn search(
         }
         for (si, sym) in facts.symbols.iter().enumerate() {
             let is_test = sym.is_test || file_test;
-            if let Some((score, reason)) =
-                score_candidate(&sym.name, &facts.path, is_test, &query_lower, &query_words)
-            {
+            let by_name =
+                score_candidate(&sym.name, &facts.path, is_test, &query_lower, &query_words);
+            let by_owner = score_owner(sym, &facts.path, is_test, qualified, &query_words);
+            // The first of two equal scores keeps its reason.
+            let best = match (by_name, by_owner) {
+                (Some(name), Some(owner)) if owner.0 > name.0 => Some(owner),
+                (name, owner) => name.or(owner),
+            };
+            if let Some((score, reason)) = best {
                 let node = Node {
                     file: fi as u32,
                     symbol: Some(si as u32),
@@ -849,18 +913,85 @@ pub fn neighbors(
     params: &CodegraphNeighborsParams,
     observed: &Observed,
 ) -> Result<CodegraphNeighborsResult, QueryError> {
-    neighbors_with(graph, snapshot, params, observed, true).map(|(result, _)| result)
+    neighbors_with(graph, snapshot, params, observed, true).map(|found| found.result)
 }
 
-/// [`neighbors`] that can leave out edges to and from tests; also returns how
-/// many it left out. A test that is itself the target keeps all its edges.
+/// Neighbors with what a reader needs to trust the list.
+pub struct Neighbors {
+    pub result: CodegraphNeighborsResult,
+    /// Edges left out because they touch a test.
+    pub hidden_tests: u64,
+    /// Ids (paths for whole files) of the nodes in `result` that are tests.
+    pub test_nodes: HashSet<String>,
+    /// For the callers of one Rust function.
+    pub calls: Option<NamedCalls>,
+}
+
+/// How every call written with one function's name was settled, tests included.
+/// Without open calls the function's list of callers is complete.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct NamedCalls {
+    pub name: String,
+    pub typed: u64,
+    pub syntax: u64,
+    /// `(path, line)` of the calls nobody could settle.
+    pub open: Vec<(String, u32)>,
+    /// The trait methods the function implements, or its implementations:
+    /// calls through them are their edges, not this function's.
+    pub related: Vec<GraphNodeRef>,
+}
+
+fn named_calls(graph: &Graph, node: Node) -> Option<NamedCalls> {
+    let symbol = graph.files[node.file as usize]
+        .symbols
+        .get(node.symbol? as usize)?;
+    if graph.files[node.file as usize].language != GraphLanguage::Rust
+        || !matches!(
+            symbol.kind,
+            GraphSymbolKind::Function | GraphSymbolKind::Method
+        )
+    {
+        return None;
+    }
+    let mut found = NamedCalls {
+        name: symbol.name.clone(),
+        typed: 0,
+        syntax: 0,
+        open: Vec::new(),
+        related: [&graph.trait_method, &graph.implementations]
+            .into_iter()
+            .filter_map(|links| links.get(&node))
+            .flatten()
+            .map(|&other| node_ref(graph, other))
+            .collect(),
+    };
+    for (file, checks) in graph.files.iter().zip(&graph.checks) {
+        if file.language != GraphLanguage::Rust {
+            continue;
+        }
+        for (call, check) in file.calls.iter().zip(checks) {
+            if call.name != symbol.name {
+                continue;
+            }
+            match check {
+                CallCheck::Typed => found.typed += 1,
+                CallCheck::Syntax => found.syntax += 1,
+                CallCheck::Open => found.open.push((file.path.clone(), call.line)),
+            }
+        }
+    }
+    Some(found)
+}
+
+/// [`neighbors`] that can leave out edges to and from tests. A test that is
+/// itself the target keeps all its edges.
 pub fn neighbors_with(
     graph: &Graph,
     snapshot: SafeU64,
     params: &CodegraphNeighborsParams,
     observed: &Observed,
     tests: bool,
-) -> Result<(CodegraphNeighborsResult, u64), QueryError> {
+) -> Result<Neighbors, QueryError> {
     let depth = params.depth.map(|v| v.get()).unwrap_or(1);
     if !(1..=4).contains(&depth) {
         return Err(QueryError::InvalidParams(
@@ -880,6 +1011,10 @@ pub fn neighbors_with(
     let mut start = target.nodes(graph);
     start.sort();
     start.dedup();
+    let calls = match start.as_slice() {
+        [node] if !matches!(params.direction, GraphDirection::Out) => named_calls(graph, *node),
+        _ => None,
+    };
     let mut distance: HashMap<Node, u32> = HashMap::new();
     let mut queue: VecDeque<Node> = VecDeque::new();
     for node in start {
@@ -933,20 +1068,31 @@ pub fn neighbors_with(
         .iter()
         .map(|&ei| proto_edge(graph, &graph.edges[ei as usize], observed))
         .collect();
+    let test_nodes = collected[start_at..end_at]
+        .iter()
+        .flat_map(|&ei| {
+            let edge = &graph.edges[ei as usize];
+            [edge.from, edge.to]
+        })
+        .filter(|&node| node_is_test(graph, node))
+        .filter_map(|node| graph.node_ids.get(&node).cloned())
+        .collect();
     let next_offset = if end_at < total {
         Some(s64(end_at as u64))
     } else {
         None
     };
-    Ok((
-        CodegraphNeighborsResult {
+    Ok(Neighbors {
+        result: CodegraphNeighborsResult {
             snapshot,
             edges,
             total: s64(total as u64),
             next_offset,
         },
-        hidden.len() as u64,
-    ))
+        hidden_tests: hidden.len() as u64,
+        test_nodes,
+        calls,
+    })
 }
 
 struct FlowContext<'a> {

@@ -3,6 +3,8 @@
 //! The host implements it over its index service; this crate only sees protocol
 //! types.
 
+use std::collections::HashSet;
+
 use futures_util::future::BoxFuture;
 use windagent_protocol::v3::{
     CodegraphFlowParams, CodegraphFlowResult, CodegraphImpactParams, CodegraphImpactResult,
@@ -73,6 +75,20 @@ pub struct EntryPoint {
     pub senders: Vec<GraphNodeRef>,
 }
 
+/// How every call written with one function's name was settled, tests included.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct NamedCalls {
+    pub name: String,
+    /// By the type checker.
+    pub typed: u64,
+    pub syntax: u64,
+    /// `(path, line)` of the calls nobody could settle.
+    pub open: Vec<(String, u32)>,
+    /// The trait methods the function implements, or its implementations:
+    /// they have callers of their own.
+    pub related: Vec<GraphNodeRef>,
+}
+
 /// The result matching the request variant.
 pub enum CodeGraphReply {
     Search(CodegraphSearchResult),
@@ -81,6 +97,10 @@ pub enum CodeGraphReply {
         result: CodegraphNeighborsResult,
         /// Edges left out because they touch a test.
         hidden_tests: u64,
+        /// Ids (paths for whole files) of the nodes in `result` that are tests.
+        test_nodes: HashSet<String>,
+        /// For the callers of one Rust function.
+        calls: Option<NamedCalls>,
     },
     Flow(CodegraphFlowResult),
     Impact(CodegraphImpactResult),

@@ -186,7 +186,7 @@ Phiên này có tool `code_graph`: đồ thị lời gọi của cả workspace,
 - Những RPC hay thao tác giao diện nào dẫn tới hàm X, qua bao nhiêu lớp gọi cũng được: `entry_points`. Một lần gọi trả đủ danh sách kèm đường đi, không cần lần từng tầng.
 - Đổi X thì ảnh hưởng những đâu, kể cả test: `impact`.
 - Chưa biết `id` của X: `search` theo tên trước.
-Cạnh ghi `proven` đã được xác minh bằng thông tin kiểu: dùng luôn làm câu trả lời, đừng `grep` lại tên đó hay mở tệp để kiểm tra lại. Cạnh ghi `maybe` chưa chắc đúng: đọc mã tại dòng đó để xác nhận. `neighbors` bỏ lời gọi từ test và báo số đã bỏ; cần chúng thì thêm `tests: true`. Tìm chuỗi văn bản thì vẫn dùng `grep`.";
+Cạnh ghi `proven` đã được xác minh bằng thông tin kiểu: dùng luôn làm câu trả lời, đừng `grep` lại tên đó hay mở tệp để kiểm tra lại. Mỗi dòng bắt đầu bằng tên đầy đủ `đường/dẫn#Owner.tên` (hàm tự do không có `Owner`), chép thẳng vào câu trả lời được. Khi kết quả ghi `no caller is missing`, danh sách đã đủ: trả lời luôn. Khi nó nêu vài lời gọi `not settled`, chỉ cần xem đúng các dòng đó. Cạnh ghi `maybe` chưa chắc đúng: đọc mã tại dòng đó để xác nhận. `neighbors` bỏ lời gọi từ test và báo số đã bỏ; cần chúng thì thêm `tests: true`. Tìm chuỗi văn bản thì vẫn dùng `grep`.";
 
 /// Mode-specific system prompt instructions injected into the `mode_instructions`
 /// segment of [`crate::context::build_system_extra`] (DES-G5-201).

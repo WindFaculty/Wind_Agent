@@ -33,6 +33,17 @@ pub struct Edge {
     pub call: Option<u32>,
 }
 
+/// How the target of one call was settled.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CallCheck {
+    /// By the type checker.
+    Typed,
+    /// By syntax: one target, or certainly nothing in the workspace.
+    Syntax,
+    /// Not settled: guessed candidates, or no edge at all.
+    Open,
+}
+
 /// Files are sorted by path. An ambiguous call yields one edge per candidate
 /// (at most [`crate::resolve::MAX_CANDIDATES`]), all with the same `call`.
 #[derive(Debug, Default)]
@@ -51,6 +62,8 @@ pub struct Graph {
     pub implementations: HashMap<Node, Vec<Node>>,
     /// Impl method -> trait method declaration it implements.
     pub trait_method: HashMap<Node, Vec<Node>>,
+    /// Per file, one entry per call in [`FileFacts::calls`].
+    pub checks: Vec<Vec<CallCheck>>,
     pub stats: Vec<GraphLanguageStats>,
 }
 

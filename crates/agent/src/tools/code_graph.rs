@@ -17,7 +17,7 @@ use windagent_protocol::v3::{
 
 use super::{DefaultPolicy, Tool, ToolContext, ToolManifest, ToolOutcome, params_schema};
 use crate::code_graph::{
-    CodeGraphError, CodeGraphReply, CodeGraphRequest, CodeGraphService, EntryPoint,
+    CodeGraphError, CodeGraphReply, CodeGraphRequest, CodeGraphService, EntryPoint, NamedCalls,
 };
 
 const MAX_BYTES: usize = 6 * 1024;
@@ -33,6 +33,8 @@ const MAX_LIMIT: usize = 50;
 const INSPECT_EDGES: usize = 8;
 /// Starting points without an RPC method shown at most.
 const OTHER_STARTS: usize = 8;
+/// Calls that nobody could settle, named one by one.
+const OPEN_CALLS: usize = 5;
 /// Senders of an RPC method named per handler.
 const SENDERS: usize = 3;
 const FRESH_WAIT: Duration = Duration::from_secs(2);
@@ -87,7 +89,7 @@ struct Params {
     cursor: Option<u32>,
 }
 
-const DESCRIPTION: &str = "Query the workspace code graph instead of grep: who calls a function and what it calls (neighbors), every RPC handler that leads to a function through any number of calls (entry_points), where a UI action goes (flow), what a change affects (impact). It has no text strings or function bodies. search takes query; the other actions take id. Proven edges come from the type checker: do not grep or read code to confirm them. Edges marked maybe are unverified guesses.";
+const DESCRIPTION: &str = "Query the workspace code graph instead of grep: who calls a function and what it calls (neighbors), every RPC handler that leads to a function through any number of calls (entry_points), where a UI action goes (flow), what a change affects (impact). It has no text strings or function bodies. search takes query; the other actions take id. Rows start with path#Owner.name:line, ready to use as an answer. Proven edges come from the type checker: do not grep or read code to confirm them. maybe marks guesses.";
 
 pub struct CodeGraph {
     decide: bool,
@@ -224,6 +226,13 @@ async fn resolve_id(
             },
         ));
     }
+    // Rows start with `path#name:line`; the line is not part of the id.
+    if let Some((symbol, line)) = id.rsplit_once(':')
+        && symbol.contains('#')
+        && line.starts_with(|c: char| c.is_ascii_digit())
+    {
+        return Ok(symbol.to_string());
+    }
     let Some((path, line)) = id
         .rsplit_once(':')
         .and_then(|(path, line)| Some((path, line.parse::<u64>().ok()?)))
@@ -352,12 +361,21 @@ fn verb(kind: GraphEdgeKind) -> &'static str {
     }
 }
 
-/// The callee's name, with its location when it lives in another file.
+/// The id to use in the next call and in an answer, with a line.
+fn place(node: &GraphNodeRef, line: u64) -> String {
+    format!("{}:{line}", node_id(node))
+}
+
+fn node_id(node: &GraphNodeRef) -> &str {
+    node.symbol_id.as_deref().unwrap_or(&node.file)
+}
+
+/// The callee's name, or its full id when it lives in another file.
 fn callee(node: &GraphNodeRef, from_file: &str) -> String {
     if node.file == from_file {
         label(node).to_string()
     } else {
-        format!("{} @ {}:{}", label(node), node.file, node.line.get())
+        place(node, node.line.get())
     }
 }
 
@@ -374,10 +392,54 @@ fn is_test_path(path: &str) -> bool {
                 || name.ends_with("_test.pyi")))
 }
 
-/// Candidates of one ambiguous call share a line.
+/// Whether the list of callers is complete, so that nobody searches again.
+fn calls_line(ctx: &ToolContext, calls: &NamedCalls, semantic_stale: bool) -> String {
+    let NamedCalls {
+        name,
+        typed,
+        syntax,
+        open,
+        ..
+    } = calls;
+    let total = typed + syntax + open.len() as u64;
+    let mut line = format!("{total} Rust calls are written {name}(..), tests included: ");
+    if open.is_empty() && *typed > 0 && !semantic_stale {
+        if *syntax == 0 {
+            line.push_str("all type-checked, so no caller is missing here");
+        } else {
+            line.push_str(&format!(
+                "{typed} type-checked, {syntax} clear from syntax, so no caller is missing here"
+            ));
+        }
+        return line;
+    }
+    line.push_str(&format!(
+        "{typed} type-checked, {syntax} clear from syntax, {} not settled",
+        open.len()
+    ));
+    let sites: Vec<_> = open
+        .iter()
+        .filter(|(path, _)| visible(ctx, path))
+        .take(OPEN_CALLS)
+        .map(|(path, at)| format!("{path}:{at}"))
+        .collect();
+    if !sites.is_empty() {
+        line.push_str(&format!(": {}", sites.join(", ")));
+        if open.len() > sites.len() {
+            line.push_str(" and more; grep the name for the rest");
+        } else {
+            line.push_str("; no other caller can be missing");
+        }
+    }
+    line
+}
+
+/// Candidates of one ambiguous call share a line. Rows leave out the callee
+/// when it is `known`.
 fn edge_rows(
     ctx: &ToolContext,
     edges: &[GraphEdge],
+    known: Option<&GraphNodeRef>,
     test_of: &dyn Fn(&GraphNodeRef) -> bool,
 ) -> Vec<Row> {
     let mut rows: Vec<Row> = Vec::new();
@@ -405,13 +467,15 @@ fn edge_rows(
                     .iter()
                     .filter(|other| visible(ctx, &other.to.file))
                     .any(|other| test_of(&other.to));
+            let to = if end == i + 1 && known == Some(&edge.to) {
+                String::new()
+            } else {
+                format!(" -> {}", targets.join(" | "))
+            };
             rows.push(Row {
                 text: format!(
-                    "{}:{}  {} -> {}{}  [{}]{}",
-                    edge.from.file,
-                    edge.line.get(),
-                    label(&edge.from),
-                    targets.join(" | "),
+                    "{}{to}{}  [{}]{}",
+                    place(&edge.from, edge.line.get()),
                     verb(edge.kind),
                     tag(edge.status, edge.basis),
                     if test { " test" } else { "" },
@@ -438,26 +502,21 @@ fn kind_name<T: serde::Serialize>(kind: T) -> String {
 fn hit_line(hit: &GraphSearchHit) -> String {
     let kind = hit.kind.map_or_else(|| "file".to_string(), kind_name);
     let mut line = format!(
-        "{}:{}  {kind} {}  ({})",
-        hit.node.file,
-        hit.node.line.get(),
-        label(&hit.node),
+        "{}  {kind}  ({})",
+        place(&hit.node, hit.node.line.get()),
         hit.reason
     );
     line.truncate(line.floor_char_boundary(HIT_BYTES));
     line
 }
 
-fn symbol_line(path: &str, symbol: &GraphSymbol, file_test: bool) -> String {
+fn symbol_line(symbol: &GraphSymbol, file_test: bool) -> String {
     format!(
-        "{path}:{}-{}  {} {}  {}{}",
+        "{}:{}-{}  {}  {}{}",
+        symbol.id,
         symbol.start_line.get(),
         symbol.end_line.get(),
         kind_name(symbol.kind),
-        symbol.owner.as_ref().map_or_else(
-            || symbol.name.clone(),
-            |owner| format!("{owner}.{}", symbol.name)
-        ),
         symbol
             .signature
             .split_whitespace()
@@ -510,12 +569,7 @@ fn entry_answer(ctx: &ToolContext, entries: &[EntryPoint], start: usize) -> Answ
 }
 
 fn entry_line(ctx: &ToolContext, entry: &EntryPoint) -> String {
-    let mut line = format!(
-        "{}:{}  {}",
-        entry.node.file,
-        entry.node.line.get(),
-        label(&entry.node)
-    );
+    let mut line = place(&entry.node, entry.node.line.get());
     if !entry.channels.is_empty() {
         line.push_str(&format!("  handles {}", entry.channels.join(", ")));
     }
@@ -533,7 +587,7 @@ fn entry_line(ctx: &ToolContext, entry: &EntryPoint) -> String {
         let named: Vec<_> = senders
             .iter()
             .take(SENDERS)
-            .map(|node| format!("{} @ {}", label(node), node.file))
+            .map(|node| node_id(node).to_string())
             .collect();
         line.push_str(&format!("  sent by {}", named.join(", ")));
         if senders.len() > SENDERS {
@@ -804,12 +858,7 @@ async fn run(ctx: &ToolContext, mut args: Value, decide: bool) -> Result<String,
             // A file target lists its symbols; a symbol target returns just that one.
             let single = result.symbols.len() == 1 && p.id.as_deref().map(str::trim) != Some(file);
             if single {
-                head.extend(
-                    result
-                        .symbols
-                        .iter()
-                        .map(|s| symbol_line(file, s, file_test)),
-                );
+                head.extend(result.symbols.iter().map(|s| symbol_line(s, file_test)));
             } else {
                 head.push(format!("{file}  file, {} lines", result.file.lines.get()));
             }
@@ -831,7 +880,7 @@ async fn run(ctx: &ToolContext, mut args: Value, decide: bool) -> Result<String,
                     })
             };
             for (title, edges) in [("in", &result.incoming), ("out", &result.outgoing)] {
-                let rows = edge_rows(ctx, edges, &test_of);
+                let rows = edge_rows(ctx, edges, None, &test_of);
                 if !rows.is_empty() {
                     head.push(format!("{title}:"));
                     head.extend(rows.into_iter().take(INSPECT_EDGES).map(|row| row.text));
@@ -844,7 +893,7 @@ async fn run(ctx: &ToolContext, mut args: Value, decide: bool) -> Result<String,
                     .symbols
                     .iter()
                     .skip(start)
-                    .map(|s| Row::one(symbol_line(file, s, file_test)))
+                    .map(|s| Row::one(symbol_line(s, file_test)))
                     .collect()
             };
             Answer {
@@ -860,13 +909,50 @@ async fn run(ctx: &ToolContext, mut args: Value, decide: bool) -> Result<String,
         CodeGraphReply::Neighbors {
             result,
             hidden_tests,
+            test_nodes,
+            calls,
         } => {
-            let rows = edge_rows(ctx, &result.edges, &|node| is_test_path(&node.file));
+            // The callers of one function: name it once, not in every row.
+            let known = result
+                .edges
+                .first()
+                .map(|edge| &edge.to)
+                .filter(|to| to.symbol_id.is_some() && calls.is_some())
+                .filter(|to| {
+                    let same = |edge: &&GraphEdge| edge.to == **to;
+                    result.edges.iter().filter(same).count() > 1
+                        && result.edges.iter().all(|edge| same(&edge))
+                });
+            let rows = edge_rows(ctx, &result.edges, known, &|node| {
+                test_nodes.contains(node_id(node)) || is_test_path(&node.file)
+            });
+            let mut head = Vec::new();
+            if let Some(to) = known {
+                head.push(format!("callers of {}", node_id(to)));
+            }
+            if let Some(calls) = calls.as_ref().filter(|_| start == 0) {
+                head.push(calls_line(ctx, calls, semantic_stale));
+                let related: Vec<_> = calls
+                    .related
+                    .iter()
+                    .filter(|node| visible(ctx, &node.file))
+                    .take(OPEN_CALLS)
+                    .map(node_id)
+                    .collect();
+                if !related.is_empty() {
+                    head.push(format!(
+                        "same trait method, with callers of its own: {}",
+                        related.join(", ")
+                    ));
+                }
+            }
+            if hidden_tests > 0 {
+                head.push(format!(
+                    "{hidden_tests} edges of test code (tests/, #[cfg(test)]) left out; tests=true lists them"
+                ));
+            }
             Answer {
-                head: (hidden_tests > 0)
-                    .then(|| format!("{hidden_tests} test edges left out; tests=true lists them"))
-                    .into_iter()
-                    .collect(),
+                head,
                 hidden: if rows.is_empty() {
                     result.edges.len()
                 } else {
@@ -888,7 +974,7 @@ async fn run(ctx: &ToolContext, mut args: Value, decide: bool) -> Result<String,
                 let caller = step
                     .parent
                     .and_then(|i| result.steps.get(i.get() as usize))
-                    .map_or_else(|| label(&result.entry), |parent| label(&parent.node));
+                    .map_or(&result.entry, |parent| &parent.node);
                 let stop = match step.stop {
                     Some(GraphFlowStop::External) => " (external)",
                     Some(GraphFlowStop::Depth) => " (depth limit)",
@@ -901,10 +987,14 @@ async fn run(ctx: &ToolContext, mut args: Value, decide: bool) -> Result<String,
                     GraphEdgeStatus::Resolved => "",
                 };
                 rows.push(Row::one(format!(
-                    "{}{}:{}  {caller} -> {}{}{stop}{tag}",
+                    "{}{} -> {}{}{stop}{tag}",
                     "  ".repeat(step.depth.get().saturating_sub(1) as usize),
-                    step.call_file,
-                    step.call_line.get(),
+                    if caller.file == step.call_file {
+                        place(caller, step.call_line.get())
+                    } else {
+                        let (file, line) = (&step.call_file, step.call_line.get());
+                        format!("{file}:{line}  {}", label(caller))
+                    },
                     // An external callee has no location of its own.
                     if step.stop == Some(GraphFlowStop::External) {
                         label(&step.node).to_string()
@@ -931,7 +1021,7 @@ async fn run(ctx: &ToolContext, mut args: Value, decide: bool) -> Result<String,
                 .iter()
                 .filter(|node| visible(ctx, &node.file))
                 .take(INSPECT_EDGES)
-                .map(|n| format!("changed: {}:{}  {}", n.file, n.line.get(), label(n)))
+                .map(|n| format!("changed: {}", place(n, n.line.get())))
                 .collect();
             let rows: Vec<Row> = result
                 .items
@@ -952,10 +1042,8 @@ async fn run(ctx: &ToolContext, mut args: Value, decide: bool) -> Result<String,
                         })
                         .collect();
                     Row::one(format!(
-                        "{}:{}  {}  {}{}{}  via {}",
-                        item.node.file,
-                        item.node.line.get(),
-                        label(&item.node),
+                        "{}  {}{}{}  via {}",
+                        place(&item.node, item.node.line.get()),
                         kind_name(item.level),
                         if item.is_test { " test" } else { "" },
                         if item.certain { "" } else { " [maybe]" },

@@ -751,3 +751,53 @@ fn h((a, b): (u8, u8)) {
     assert!(!call(11, "abs").shadowed, "method callee is not bare");
     assert!(call(15, "a").shadowed, "destructured parameter shadows");
 }
+
+#[test]
+fn calls_inside_macros_keep_keyword_like_names() {
+    let facts = rs(r#"
+fn outer(&self) {
+    println!("{}", crate::text::render(1));
+    assert_eq!(super::count(), Config::default().size());
+    vec![raw("1"), Finding { ..raw("2") }];
+    assert!(self.ready());
+}
+"#);
+    let calls: Vec<(&str, String)> = facts
+        .calls
+        .iter()
+        .map(|call| {
+            let callee = match &call.callee {
+                Callee::Path(path) => path.clone(),
+                Callee::Method(Receiver::SelfValue) => "self".to_string(),
+                other => format!("{other:?}"),
+            };
+            (call.name.as_str(), callee)
+        })
+        .collect();
+    for wanted in [
+        ("render", "crate::text"),
+        ("count", "super"),
+        ("default", "Config"),
+        ("raw", "Bare"),
+        ("ready", "self"),
+    ] {
+        assert!(
+            calls
+                .iter()
+                .any(|(name, callee)| (*name, callee.as_str()) == wanted),
+            "{wanted:?} not in {calls:?}"
+        );
+    }
+    assert_eq!(calls.iter().filter(|(name, _)| *name == "raw").count(), 2);
+}
+
+#[test]
+fn an_explicit_self_type_is_no_parameter() {
+    let facts = rs("impl A { fn run(self: &Arc<Self>, id: u8) {} }");
+    let names: Vec<_> = symbol(&facts, "run")
+        .params
+        .iter()
+        .map(|param| param.name.as_str())
+        .collect();
+    assert_eq!(names, ["id"]);
+}

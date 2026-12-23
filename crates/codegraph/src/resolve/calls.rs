@@ -1917,6 +1917,25 @@ impl<'a> Resolver<'a> {
         None
     }
 
+    /// Rust has no optional arguments: a call with another number of them
+    /// cannot mean `node`.
+    fn takes_arguments(&self, file: u32, call: &CallFacts, node: Node) -> bool {
+        if self.file(file).language != GraphLanguage::Rust {
+            return true;
+        }
+        let Some(sym) = self.sym(node).filter(|sym| {
+            matches!(
+                sym.kind,
+                GraphSymbolKind::Function | GraphSymbolKind::Method
+            )
+        }) else {
+            return true;
+        };
+        let (given, wanted) = (call.args.len(), sym.params.len());
+        // `Type::method(value, ..)` passes `self` as an ordinary argument.
+        given == wanted || (matches!(call.callee, Callee::Path(_)) && given == wanted + 1)
+    }
+
     fn name_only(&self, file: u32, call: &CallFacts, name: &str, pool: Pool) -> Outcome {
         let family = family_of(self.file(file).language);
         let pools = match pool {
@@ -1932,8 +1951,12 @@ impl<'a> Resolver<'a> {
         if COMMON_STD_METHODS.contains(&name) || candidates.len() > MAX_CANDIDATES {
             return Outcome::Counted;
         }
-        let nodes = self.filter_candidates(file, call, candidates.clone());
+        let mut nodes = self.filter_candidates(file, call, candidates.clone());
+        let before = nodes.len();
+        nodes.retain(|&node| self.takes_arguments(file, call, node));
+        let wrong_arity = nodes.len() < before;
         let (nodes, filtered) = self.filter_by_dependencies(file, pool, nodes);
+        let filtered = filtered || wrong_arity;
         if nodes.is_empty() {
             return if filtered {
                 Outcome::External

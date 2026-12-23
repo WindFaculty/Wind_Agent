@@ -155,8 +155,16 @@ fn the_tool_answers_and_sees_what_it_just_wrote() {
     run.turn("tra cứu rồi thêm hàm");
 
     let results = results(&mock);
-    assert!(results[0].contains("alpha -> beta"), "{}", results[0]);
-    assert!(results[2].contains("src/added.rs:1"), "{}", results[2]);
+    assert!(
+        results[0].contains("src/lib.rs#alpha:") && results[0].contains(" -> beta"),
+        "{}",
+        results[0]
+    );
+    assert!(
+        results[2].contains("src/added.rs#gamma_added:1"),
+        "{}",
+        results[2]
+    );
     assert!(results[2].contains("index ready"), "{}", results[2]);
     assert!(results[3].contains("0 matches"), "{}", results[3]);
     assert!(!results[3].contains("secrets.ts"), "{}", results[3]);
@@ -212,6 +220,10 @@ fn a_child_session_has_the_tool_too() {
     run.turn("nhờ agent con");
     assert!(tool_names(&child.requests()[0]).contains(&"code_graph".to_string()));
     let results = results(&child);
-    assert!(results[0].contains("alpha -> beta"), "{}", results[0]);
+    assert!(
+        results[0].contains("src/lib.rs#alpha:") && results[0].contains(" -> beta"),
+        "{}",
+        results[0]
+    );
     assert_eq!(run.host.shutdown().code(), Some(0));
 }

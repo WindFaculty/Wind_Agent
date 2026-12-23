@@ -10,7 +10,7 @@ use sha2::{Digest, Sha256};
 use tokio::sync::mpsc;
 use windagent_agent::code_graph::{
     CodeGraphAnswer, CodeGraphError, CodeGraphReply, CodeGraphRequest, CodeGraphService,
-    CodeGraphToolMode, EntryPoint,
+    CodeGraphToolMode, EntryPoint, NamedCalls,
 };
 use windagent_codegraph::entry_points::{EntryPoint as GraphEntryPoint, entry_points};
 use windagent_codegraph::extract::language_of;
@@ -161,9 +161,17 @@ impl HostCodeGraph {
                 .map(|r| CodeGraphReply::Inspect(Box::new(r))),
             CodeGraphRequest::Neighbors { params, tests } => {
                 query::neighbors_with(graph, snapshot, &params, &observed(graph), tests).map(
-                    |(result, hidden_tests)| CodeGraphReply::Neighbors {
-                        result,
-                        hidden_tests,
+                    |found| CodeGraphReply::Neighbors {
+                        result: found.result,
+                        hidden_tests: found.hidden_tests,
+                        test_nodes: found.test_nodes,
+                        calls: found.calls.map(|calls| NamedCalls {
+                            name: calls.name,
+                            typed: calls.typed,
+                            syntax: calls.syntax,
+                            open: calls.open,
+                            related: calls.related,
+                        }),
                     },
                 )
             }

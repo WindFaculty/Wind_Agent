@@ -17,7 +17,7 @@ const KEYWORDS: &[&str] = &[
     "as", "async", "await", "break", "const", "continue", "crate", "dyn", "else", "enum", "extern",
     "false", "fn", "for", "if", "impl", "in", "let", "loop", "match", "mod", "move", "mut", "pub",
     "ref", "return", "self", "Self", "static", "struct", "super", "trait", "true", "type",
-    "unsafe", "use", "where", "while", "yield", "box", "try", "union", "macro", "raw",
+    "unsafe", "use", "where", "while", "yield", "box", "try", "macro",
 ];
 
 struct FnFrame {
@@ -318,6 +318,10 @@ fn params_of(node: Node<'_>, src: &str) -> Vec<ParamFacts> {
                     continue;
                 };
                 let name = clean(text(pattern, src), TEXT_MAX_CHARS);
+                // `self: &Arc<Self>` is a receiver like `&self`.
+                if name == "self" {
+                    continue;
+                }
                 let type_text = child
                     .child_by_field_name("type")
                     .map(|t| clean(text(t, src), SIGNATURE_MAX_CHARS));
@@ -1833,7 +1837,9 @@ fn push_token<'a>(node: Node<'_>, src: &'a str, tokens: &mut Vec<Tok<'a>>) {
     let start = node.start_byte();
     let end = node.end_byte();
     let kind = match node.kind() {
-        "identifier" => TokKind::Ident,
+        // Inside a macro these keep their own kind: `crate::x::f()`,
+        // `self.f()`, `T::default()`.
+        "identifier" | "crate" | "super" | "self" | "default" | "union" | "raw" => TokKind::Ident,
         "::" => TokKind::PathSep,
         "." => TokKind::Dot,
         "," => TokKind::Comma,
