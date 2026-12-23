@@ -27,6 +27,9 @@ use crate::state::HostState;
 /// Below the tool's own two seconds, so that giving up is remembered here.
 const FRESH_WAIT: Duration = Duration::from_millis(1_800);
 const FRESH_POLL: Duration = Duration::from_millis(100);
+/// How long a query waits for the first graph of a workspace. Failing costs the
+/// agent a whole model turn, so this is longer than waiting for a refresh.
+const FIRST_GRAPH_WAIT: Duration = Duration::from_secs(8);
 
 /// Binds `code_graph` to a session unless it is switched off.
 pub(crate) fn install(
@@ -48,6 +51,11 @@ pub(crate) fn install(
         workspace: Arc::clone(workspace),
         private: Mutex::default(),
         unlisted: Mutex::default(),
+    });
+    // Build the graph while the model thinks about its first step.
+    let warm = Arc::clone(&service);
+    tokio::spawn(async move {
+        let _ = warm.index().await;
     });
     session.set_code_graph_service(service, mode);
 }
@@ -114,8 +122,21 @@ impl HostCodeGraph {
             .collect()
     }
 
+    /// The current graph; waits for the first one of a workspace.
+    async fn view(&self) -> Result<View, CodeGraphError> {
+        let index = self.index().await?;
+        let deadline = Instant::now() + FIRST_GRAPH_WAIT;
+        loop {
+            let view = index.sync().await;
+            if view.snapshot > 0 || view.state == GraphState::Failed || Instant::now() >= deadline {
+                return Ok(view);
+            }
+            tokio::time::sleep(FRESH_POLL).await;
+        }
+    }
+
     async fn answer(&self, request: CodeGraphRequest) -> Result<CodeGraphAnswer, CodeGraphError> {
-        let view = self.index().await?.sync().await;
+        let view = self.view().await?;
         self.answer_from_view(view, request).await
     }
 
@@ -261,7 +282,7 @@ impl CodeGraphService for HostCodeGraph {
         paths: Vec<String>,
     ) -> BoxFuture<'a, Result<(CodeGraphAnswer, Option<bool>), CodeGraphError>> {
         Box::pin(async move {
-            let view = self.index().await?.sync().await;
+            let view = self.view().await?;
             let fresh = view.state == GraphState::Ready
                 && view.snapshot > 0
                 && self.missing(&view, &paths).is_empty();
@@ -326,16 +347,6 @@ mod tests {
             unlisted: Mutex::default(),
         };
         let index = graph.index().await.expect("index");
-        let started = Instant::now();
-        loop {
-            let view = index.sync().await;
-            if view.snapshot > 0 {
-                assert_eq!(view.state, GraphState::Ready, "{:?}", view.message);
-                break;
-            }
-            assert!(started.elapsed() < Duration::from_secs(10), "never ready");
-            tokio::time::sleep(Duration::from_millis(20)).await;
-        }
         let request = || {
             CodeGraphRequest::Search(CodegraphSearchParams {
                 workspace_id: workspace.id().clone(),

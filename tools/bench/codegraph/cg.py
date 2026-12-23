@@ -185,8 +185,10 @@ def repo_state(repo: Path) -> str:
 def tool_counts(out: Path) -> dict:
     counts: dict[str, int] = {}
     for path in (out / "sessions").glob("*.jsonl"):
-        for name in re.findall(r'"tool":"([a-z_]+)"', path.read_text(encoding="utf-8", errors="replace")):
-            counts[name] = counts.get(name, 0) + 1
+        for line in path.read_text(encoding="utf-8", errors="replace").splitlines():
+            # The same call is also named by its message and by its result.
+            if '"type":"tool_call"' in line and (name := re.search(r'"tool":"([a-z_]+)"', line)):
+                counts[name[1]] = counts.get(name[1], 0) + 1
     return counts
 
 
