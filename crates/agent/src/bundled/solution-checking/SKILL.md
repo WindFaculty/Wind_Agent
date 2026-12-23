@@ -26,6 +26,11 @@ requires-tools: solution_check
 5. When the task allows several correct answers, add `--checker checker.py`.
 6. Before answering, run one input of the largest size to check the time limit.
 
+For a new standalone program, a check that passes after the last edit of the
+target file is enough evidence: editing scratch files does not make it stale.
+Leave `.windagent/tmp/` as it is and report done at once (`orch_done` in a
+worker).
+
 Agreement without a brute force or expected output is not proof. You have at
 most 4 calls. When they run out, answer with the best version that passed, not
 the latest edit.

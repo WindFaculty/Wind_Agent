@@ -143,4 +143,4 @@ Probe the preserved old behaviour; do not invent the semantics.
   reason (the assertion), not a typo/import error. `run_probe` with the
   default expect does this in one call.
 - Any edit invalidates every earlier green: re-run all rows after the last edit.
-- Keep probes outside the change (`/tmp` in a VM) and delete them before finishing.
+- Keep probes outside the change (`/tmp` in a VM, `.windagent/tmp/` on the host) and leave them there; delete only ones written elsewhere in the workspace.

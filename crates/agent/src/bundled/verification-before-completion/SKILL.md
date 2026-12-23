@@ -32,8 +32,15 @@ summary is not evidence.
    last stage. Run the bare command or preserve the code.
 6. Check the consumer channel: assert what the consumer observes (returned
    value, serialized output, public accessor), not the internal field you filled.
-7. `git status --porcelain`: only intended source files. Delete scratch and
-   probe files from the change (`/tmp`, `/var/tmp`, `.windagent/` in a VM).
+7. `git status --porcelain`: only intended source files. Files under
+   `.windagent/tmp/` never enter the change: leave them there and ignore them.
+   `/tmp` is outside the change too. Delete only scratch or probe files you
+   wrote elsewhere in the workspace.
+
+A new standalone program is the exception to the re-run rules above: a
+`solution_check` that passed after the last edit of the target file is enough
+evidence. Editing scratch files does not make it stale; report done at once
+(`orch_done` in a worker).
 
 4b. Cite every completed row as `- <command> -> exit 0 - <decisive line>`,
 written from the run you just read. A row without that line is unfinished.

@@ -217,6 +217,24 @@ fn report_only(task_spec: &str) -> bool {
     PHRASES.iter().any(|phrase| spec.contains(phrase))
 }
 
+/// Để `git status` trong worktree của worker không liệt kê tệp nháp:
+/// `.windagent/tmp/.gitignore` chứa `*` tự bỏ qua cả thư mục. Không ghi vào
+/// thư mục git chung của repo người dùng. Lỗi thì bỏ qua: chỉ mất phần lọc.
+fn ignore_scratch(worktree: &std::path::Path) {
+    let windagent = worktree.join(".windagent");
+    let tmp = windagent.join("tmp");
+    // Repo có thể theo dõi một symlink ở đây; không ghi xuyên qua nó.
+    let linked = |path: &std::path::Path| {
+        std::fs::symlink_metadata(path).is_ok_and(|meta| meta.file_type().is_symlink())
+    };
+    if linked(&windagent) || linked(&tmp) || std::fs::create_dir_all(&tmp).is_err() {
+        return;
+    }
+    if let Ok(mut file) = std::fs::File::create_new(tmp.join(".gitignore")) {
+        let _ = std::io::Write::write_all(&mut file, b"*\n");
+    }
+}
+
 /// Worker tool registry: m1 tools + the three worker tools, without the six
 /// coordinator management tools; `orch_start` is kept only below `max_depth`
 /// and workers at the depth cap also lose `spawn_agent`.
@@ -2962,6 +2980,7 @@ async fn run_worker_inner(
         };
         let worktree_workspace = Arc::clone(&worktree.workspace);
         let worktree_path = worktree.path.clone();
+        ignore_scratch(&worktree_path);
         *executor.worktree.lock().await = Some(WorkerWorktree {
             worktree_id: worktree_id.clone(),
             worktree,
@@ -3942,10 +3961,36 @@ mod tests {
         };
         let code = text(Some(WorkerKind::Code), PreambleTools::Internal);
         assert!(code.contains(".windagent/tmp/") && code.contains("solution_check"));
+        // FW10: skill bundled cũng dặn như vậy (test trong `bundled_skills`).
+        assert!(code.contains("do not delete them"));
         assert!(code.ends_with("=== TASK ===\nx"));
         let docs = text(Some(WorkerKind::Docs), PreambleTools::Internal);
         assert!(docs.contains(".windagent/tmp/") && !docs.contains("solution_check"));
         assert!(!text(None, PreambleTools::ExternalMcp).contains(".windagent"));
+    }
+
+    #[test]
+    fn worker_scratch_files_do_not_show_in_git_status() {
+        let repo = tempdir().unwrap();
+        let git = |args: &[&str]| {
+            let output = std::process::Command::new("git")
+                .arg("-C")
+                .arg(repo.path())
+                .args(args)
+                .output()
+                .expect("git");
+            assert!(output.status.success(), "git {args:?}");
+            String::from_utf8_lossy(&output.stdout).into_owned()
+        };
+        git(&["init", "-q"]);
+        ignore_scratch(repo.path());
+        ignore_scratch(repo.path());
+        std::fs::write(repo.path().join(".windagent/tmp/gen.py"), "pass\n").unwrap();
+        std::fs::write(repo.path().join("solution.py"), "pass\n").unwrap();
+        assert_eq!(
+            git(&["status", "--porcelain", "-uall"]).trim(),
+            "?? solution.py"
+        );
     }
 
     #[test]

@@ -372,6 +372,12 @@
               <li><code>test-first-bugfix</code> chỉ gợi ý khi sửa lỗi hoặc đổi hành vi có sẵn, không cho việc viết mới.</li>
               <li>Lệnh shell nhắc tên <code>solution_check</code> chạy với một stub tạm đứng đầu <code>PATH</code>: <code>which</code>, <code>command -v</code>, <code>type</code> thấy lệnh; gọi trong lệnh ghép thì stub trả một câu nêu cách gọi đúng (mã thoát 2). Stub không chạy lời giải và bị xóa sau lệnh. Không đổi chính sách phê duyệt.</li>
             </ul>
+            <h3>Không dọn tệp nháp (FW10)</h3>
+            <ul>
+              <li>Preamble dặn để nguyên <code>.windagent/tmp/</code> nhưng skill bundled dặn xóa, nên worker tốn nhiều lượt xóa, mỗi lần dừng chờ duyệt. Các skill nay thống nhất: để nguyên tệp dưới <code>.windagent/tmp/</code> và <code>/tmp</code>, chỉ dọn tệp nháp ghi ở chỗ khác trong workspace.</li>
+              <li>Worktree của worker có <code>.windagent/tmp/.gitignore</code> chứa <code>*</code>, nên <code>git status</code> không liệt kê tệp nháp. Không ghi vào <code>info/exclude</code> chung của repo. Phiên dùng chung workspace không được thêm tệp này. <code>list_dir</code> hỏi đúng <code>.windagent/tmp</code> hoặc thư mục dưới nó thì vẫn liệt kê cả tệp bị ignore; nơi khác giữ nguyên.</li>
+              <li>Với một chương trình mới độc lập, lần <code>solution_check</code> đạt sau lần sửa cuối của tệp đích là đủ bằng chứng; sửa tệp nháp không làm nó hết hạn. Không đổi quyền duyệt xóa.</li>
+            </ul>
           </section>
           <section id="do">
             <h2>6. Cách đo và điều kiện đạt</h2>

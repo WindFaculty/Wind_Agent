@@ -993,6 +993,16 @@ pub struct ListDirParams {
 
 pub struct ListDir;
 
+/// `.windagent/tmp` hoặc thư mục dưới nó, tính từ gốc workspace.
+fn is_scratch_dir(relative: &std::path::Path) -> bool {
+    let mut parts = relative.components();
+    [".windagent", "tmp"].iter().all(|name| {
+        parts
+            .next()
+            .is_some_and(|part| part.as_os_str().eq_ignore_ascii_case(name))
+    })
+}
+
 impl Tool for ListDir {
     fn manifest(&self) -> &ToolManifest {
         static MANIFEST: std::sync::OnceLock<ToolManifest> = std::sync::OnceLock::new();
@@ -1028,7 +1038,10 @@ impl Tool for ListDir {
                 Err(error) => return ToolOutcome::error(error.to_string()),
             };
             let depth = params.depth.unwrap_or(1).clamp(1, MAX_TREE_DEPTH);
-            match search::list_tree(ctx.workspace.as_ref(), &resolved, depth, false) {
+            // FW10: tệp nháp bị `.gitignore` riêng bỏ qua để khỏi hiện trong
+            // `git status`; hỏi đúng thư mục đó thì vẫn phải thấy.
+            let include_ignored = is_scratch_dir(&resolved.relative);
+            match search::list_tree(ctx.workspace.as_ref(), &resolved, depth, include_ignored) {
                 Ok(entries) => {
                     let show_counts = params.counts.unwrap_or(true);
                     let mut counted = 0usize;
