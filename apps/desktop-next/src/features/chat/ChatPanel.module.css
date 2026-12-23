@@ -16,6 +16,10 @@
   color: var(--accent);
 }
 
+.ended {
+  color: var(--muted);
+}
+
 .failed,
 .problem {
   padding: 10px 14px;

@@ -67,6 +67,16 @@ const By = ({ name, at }: { name: string; at: number | undefined }) => (
   <div className={css.by}>{at === undefined ? name : `${name}, ${formatTime(at)}`}</div>
 );
 
+/** A message the agent has yet to read. */
+export const QueuedView = ({ content, note }: { content: ContentBlock[]; note: string }) => (
+  <article className={cx(css.user, css.queued)}>
+    <div className={css.by}>{note}</div>
+    {content.map((block, index) => (
+      <Content key={index} block={block} />
+    ))}
+  </article>
+);
+
 export const EntryView = memo(function EntryView({ entry }: { entry: Entry }) {
   const open = useDocs((docs) => docs.open);
   switch (entry.type) {

@@ -14,6 +14,12 @@
   background: var(--bubble);
 }
 
+.queued {
+  background: none;
+  outline: 1px dashed var(--muted);
+  outline-offset: -1px;
+}
+
 .typed {
   overflow-wrap: anywhere;
   white-space: pre-wrap;

@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useCall } from "@/entities/call";
 import { activeTurn, useLoadOlder, useSession } from "@/entities/session";
-import { ApiError, useClient, type ContentBlock, type SessionView } from "@/shared/api";
+import { ApiError, useClient, type ContentBlock, type SessionView, type TurnState } from "@/shared/api";
 import { AUTO } from "@/shared/lib/model";
 import { useNavigation } from "@/shared/navigation";
 import { Button } from "@/shared/ui/Button";
@@ -10,24 +10,34 @@ import css from "./ChatPanel.module.css";
 import { CallBox } from "./CallBox";
 import { Composer } from "./Composer";
 import { SessionPicker } from "./SessionPicker";
-import { EntryView } from "./Timeline";
+import { EntryView, QueuedView } from "./Timeline";
 import { timeline } from "./entries";
+import { unread, type Queued } from "./queue";
 
 const explain = (error: unknown): string => (error instanceof ApiError ? error.message : String(error));
 
-function Log({ view }: { view: SessionView }) {
+/** How the last turn ended, when it did not simply finish. */
+const ENDINGS: Partial<Record<TurnState, string>> = {
+  failed: "Lượt này không xong.",
+  cancelled: "Bạn đã dừng lượt này.",
+  interrupted: "Lượt này bị ngắt giữa chừng. Nhắn tiếp để agent làm nốt.",
+};
+
+function Log({ view, queue }: { view: SessionView; queue: readonly Queued[] }) {
   const loadOlder = useLoadOlder();
   const [loading, setLoading] = useState(false);
   const entries = useMemo(() => timeline(view.items), [view.items]);
+  const waiting = useMemo(() => unread(queue, view.items), [queue, view.items]);
   const box = useRef<HTMLDivElement>(null);
   const atEnd = useRef(true);
   // Follow new text only while the reader is at the end.
   useEffect(() => {
     if (atEnd.current) box.current?.scrollTo({ top: box.current.scrollHeight });
-  }, [entries]);
+  }, [entries, waiting]);
 
   const turn = activeTurn(view);
-  const failed = view.turns.at(-1);
+  const last = view.turns.at(-1);
+  const ending = last && ENDINGS[last.state];
   const retry = turn && view.model_call?.state === "retrying" ? view.model_call : undefined;
   const cursor = view.next_cursor;
 
@@ -64,7 +74,16 @@ function Log({ view }: { view: SessionView }) {
               : "Agent chính đang làm…"}
         </p>
       )}
-      {failed?.state === "failed" && <p className={css.failed}>{failed.error?.message ?? "Lượt này không xong."}</p>}
+      {waiting.map(({ id, turnId, content }) => (
+        <QueuedView
+          key={id}
+          content={content}
+          note={turnId === turn?.turn_id ? "Agent đọc sau bước đang làm" : "Agent chưa đọc, lượt đã kết thúc"}
+        />
+      ))}
+      {ending !== undefined && (
+        <p className={last?.state === "failed" ? css.failed : css.ended}>{last?.error?.message ?? ending}</p>
+      )}
     </div>
   );
 }
@@ -74,11 +93,15 @@ export function ChatPanel({ workspaceId }: { workspaceId: string }) {
   const { sessionId, openSession } = useNavigation();
   const state = useSession(sessionId);
   const [problem, setProblem] = useState<string>();
+  const [queue, setQueue] = useState<Queued[]>([]);
   const view = state.status === "ready" ? state.data : undefined;
   const turn = view && activeTurn(view);
   const voice = useCall(sessionId === undefined ? undefined : { kind: "session", session_id: sessionId });
 
-  useEffect(() => setProblem(undefined), [sessionId]);
+  useEffect(() => {
+    setProblem(undefined);
+    setQueue([]);
+  }, [sessionId]);
 
   /** The conversation on screen; the first message or call makes one. */
   async function ensureSession(): Promise<string> {
@@ -97,15 +120,28 @@ export function ChatPanel({ workspaceId }: { workspaceId: string }) {
     }
   }
 
+  /** `false` when the turn ended first and the message needs a turn of its own. */
+  async function steer(session_id: string, { items }: SessionView, turn_id: string, content: ContentBlock[]) {
+    const id = crypto.randomUUID();
+    // Before the call: the history may show the message before the call returns.
+    setQueue((list) => [...list, { id, turnId: turn_id, content, after: items.at(-1)?.item_id }]);
+    let accepted = false;
+    try {
+      ({ accepted } = await client.turn.steer({ session_id, turn_id, content }));
+    } finally {
+      if (!accepted) setQueue((list) => list.filter((queued) => queued.id !== id));
+    }
+    return accepted;
+  }
+
   async function send(content: ContentBlock[]): Promise<boolean> {
     setProblem(undefined);
     try {
       const target = await ensureSession();
-      if (turn) {
-        const { accepted } = await client.turn.steer({ session_id: target, turn_id: turn.turn_id, content });
-        if (accepted) return true;
-      }
+      if (view && turn && (await steer(target, view, turn.turn_id, content))) return true;
       await client.turn.start({ session_id: target, content });
+      // A new turn leaves behind what the last one never read.
+      setQueue([]);
       return true;
     } catch (error) {
       setProblem(explain(error));
@@ -124,7 +160,7 @@ export function ChatPanel({ workspaceId }: { workspaceId: string }) {
     <Pane aria-label="Trò chuyện với agent chính">
       <PaneHead title={<SessionPicker workspaceId={workspaceId} current={view?.session} />} />
       {view ? (
-        <Log key={view.session.session_id} view={view} />
+        <Log key={view.session.session_id} view={view} queue={queue} />
       ) : sessionId === undefined ? (
         <Empty>Nói điều bạn muốn làm. Agent chính lập kế hoạch rồi chia việc cho worker.</Empty>
       ) : state.status === "error" ? (

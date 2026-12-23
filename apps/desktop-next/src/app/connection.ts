@@ -1,18 +1,17 @@
-import { createClient, setPreviewOpener, type Client } from "@/shared/api";
-import { setAudioDevices, silence } from "@/shared/audio/devices";
-import { setHostTime } from "@/shared/lib/clock";
-import { mockTransport, type ScenarioName } from "@/shared/api/mock";
-import { mockPreview } from "@/shared/api/mock-preview";
+import { createClient, devTransport, type Client, type DevTransportOptions, type Transport } from "@/shared/api";
 
-/** Opens the host in memory. `?kich-ban=approval` picks what it plays. */
+/**
+ * `VITE_DEV_HOST` holds the line that `windagent-runtime-host --dev-api <port>`
+ * prints. Without it the app runs on the host in memory.
+ */
+async function openTransport(): Promise<Transport> {
+  const address: unknown = import.meta.env.DEV ? import.meta.env["VITE_DEV_HOST"] : undefined;
+  if (typeof address === "string" && address) return devTransport(JSON.parse(address) as DevTransportOptions);
+  return (await import("./mock-host")).mockHost();
+}
+
 export async function connect(): Promise<Client> {
-  const scenario = new URLSearchParams(location.search).get("kich-ban") as ScenarioName | null;
-  // Where the clock of the mock host starts.
-  setHostTime(Date.UTC(2026, 11, 24, 2));
-  setPreviewOpener(mockPreview);
-  setAudioDevices(silence);
-  const { transport } = mockTransport({ scenario: scenario ?? "long_task" });
-  const client = createClient(transport);
+  const client = createClient(await openTransport());
   await client.connect({ client: { name: "desktop", version: "0.1.0" } });
   return client;
 }

@@ -52,3 +52,9 @@ test("a tool title does not repeat the verb, and its change is not counted again
   const [work] = timeline([edit, change]);
   expect(work?.type === "work" && work.steps.map((step) => step.text)).toEqual(["a.ts"]);
 });
+
+test("saved checkpoints and the list of steps are not work to read about", () => {
+  const todo = item({ type: "tool_call", tool: "todo_write", tool_call_id: "c", kind: "other", title: "todo_write", status: "completed", args_preview: "" });
+  const checkpoint = item({ type: "checkpoint", checkpoint_id: "k", files_changed: 1 } as ItemBody);
+  expect(timeline([say("a"), todo, checkpoint, say("b")]).map((entry) => entry.type)).toEqual(["agent", "agent"]);
+});

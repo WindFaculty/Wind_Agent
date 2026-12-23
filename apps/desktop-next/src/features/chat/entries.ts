@@ -49,6 +49,8 @@ function stepsOf({ item_id: id, body, complete }: Item): Step[] | undefined {
     case "reasoning":
       return complete ? [] : [{ id, verb: "Suy nghĩ", text: "", state: "running" }];
     case "tool_call": {
+      // The plan panel shows these steps.
+      if (body.tool === "todo_write") return [];
       const verb = VERBS[body.kind] ?? VERBS.other;
       return [
         {
@@ -73,8 +75,9 @@ function stepsOf({ item_id: id, body, complete }: Item): Step[] | undefined {
     }
     case "compaction":
       return done("Thu gọn", "Tóm tắt phần đầu hội thoại để đỡ tốn chỗ");
+    // The host saves one after every turn; it is not work the agent did.
     case "checkpoint":
-      return done("Lưu mốc", `${body.files_changed} tệp`);
+      return [];
     case "rewind":
       return done("Quay lại", "Khôi phục một mốc đã lưu");
     case "activity":

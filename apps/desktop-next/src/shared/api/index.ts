@@ -4,6 +4,7 @@ export {
   applyOrchestrationEvent,
   applySessionEvent,
   createClient,
+  devTransport,
   isApiError,
   orchestrationView,
   sessionView,
