@@ -18,8 +18,8 @@ use windagent_notification::{
     Target,
 };
 use windagent_protocol::v3::{
-    OrchChange, OrchDispatch, OrchDispatchState, OrchRunId, OrchTaskState, RunState,
-    RunsChangedNotification, SessionId, SessionUpdate,
+    ApiCallLogEntry, HostUpdate, OrchChange, OrchDispatch, OrchDispatchState, OrchRunId,
+    OrchTaskState, RunState, RunsChangedNotification, SessionId, SessionUpdate,
 };
 use windagent_rpc::Router;
 
@@ -70,8 +70,102 @@ pub async fn project(bridge: &Bridge, event: &HostEvent) {
             }
             _ => {}
         },
+        HostEvent::Host(HostUpdate::UsageRecorded { call_id }) => {
+            provider_ended(bridge, call_id);
+        }
         HostEvent::Runs(change) => run_changed(bridge, change),
         _ => {}
+    }
+}
+
+/// What the user wants to be told, from the `notification` settings section
+/// (stored in v3 `tray.notify_*`).
+fn notification_settings(bridge: &Bridge) -> Settings {
+    let tray = bridge.state.settings_snapshot().tray.unwrap_or_default();
+    Settings {
+        needs_decision: tray.notify_needs_approval,
+        failed: tray.notify_failed,
+        done: tray.notify_done,
+    }
+}
+
+const PROVIDER: &str = "provider:";
+
+/// A provider call ended: a failure with a provider-wide cause raises one
+/// warning per cause until a later call to the same provider succeeds.
+fn provider_ended(bridge: &Bridge, call_id: &windagent_protocol::v3::CallId) {
+    let Some(entry) = bridge
+        .state
+        .recent_api_calls_snapshot()
+        .into_iter()
+        .find(|entry| &entry.call_id == call_id)
+    else {
+        return;
+    };
+    let provider_id = entry.provider_id.as_str();
+    if entry.ok {
+        resolve_provider(bridge, provider_id);
+        return;
+    }
+    let Some((cause, title)) = provider_cause(&entry) else {
+        return;
+    };
+    let body = match cause {
+        "auth" => format!(
+            "Khóa API của provider {provider_id} thiếu hoặc bị từ chối. Kiểm tra hoặc nhập lại khóa; các provider khác vẫn dùng bình thường."
+        ),
+        "quota" => format!(
+            "Provider {provider_id} đang giới hạn tốc độ hoặc hết hạn mức. Host sẽ tự thử lại khi provider khỏe lại."
+        ),
+        _ => format!(
+            "Provider {provider_id} vừa trả lỗi. Host vẫn dùng các provider khác cho tới khi provider này khỏe lại."
+        ),
+    };
+    add(
+        bridge,
+        NewNotification {
+            key: Some(format!("{PROVIDER}{provider_id}:{cause}")),
+            body: Some(body),
+            workspace_id: None,
+            target: Some(Target::Provider {
+                provider_id: provider_id.to_string(),
+            }),
+            ..NewNotification::new(Level::Warning, title)
+        },
+    );
+}
+
+/// Groups provider-wide failures by cause; request errors and local faults are
+/// not provider health problems and stay silent.
+fn provider_cause(entry: &ApiCallLogEntry) -> Option<(&'static str, &'static str)> {
+    let code = entry
+        .error_code
+        .as_deref()
+        .map(str::trim)
+        .unwrap_or_default()
+        .to_ascii_lowercase();
+    match code.as_str() {
+        "provider_auth" | "auth" => Some(("auth", "Provider từ chối khóa API")),
+        "provider_rate_limited" | "rate_limited" | "account_quota" | "quota_exceeded" => {
+            Some(("quota", "Provider đã hết hạn mức"))
+        }
+        "provider_overloaded" | "provider_error" | "overloaded" | "server" | "network" => {
+            Some(("down", "Provider đang gặp sự cố"))
+        }
+        _ => None,
+    }
+}
+
+fn resolve_provider(bridge: &Bridge, provider_id: &str) {
+    let store = bridge.notifications.lock();
+    let prefix = format!("{PROVIDER}{provider_id}:");
+    match store.unresolved_keys(&prefix) {
+        Ok(keys) => {
+            for key in keys {
+                resolve(bridge, &store, &key);
+            }
+        }
+        Err(error) => report(&error),
     }
 }
 
@@ -208,6 +302,22 @@ fn run_changed(bridge: &Bridge, change: &RunsChangedNotification) {
     );
 }
 
+/// A machine stopped on its own or could not start. One notification per
+/// machine until it runs again is enough; the key keeps repeats together.
+pub fn machine_error(bridge: &Bridge, vm_id: &str, title: &str, body: &str) {
+    add(
+        bridge,
+        NewNotification {
+            key: Some(format!("machine:{vm_id}")),
+            body: (!body.trim().is_empty()).then(|| body.to_owned()),
+            target: Some(Target::Machine {
+                vm_id: vm_id.to_owned(),
+            }),
+            ..NewNotification::new(Level::Error, title)
+        },
+    );
+}
+
 /// An approval waits for the user.
 pub fn approval_requested(bridge: &Bridge, approval: &Approval) {
     let text = |id: &Option<windagent_api_v4::value::SessionId>| id.as_ref().map(|id| id.0.clone());
@@ -268,7 +378,7 @@ fn add(bridge: &Bridge, mut new: NewNotification) {
     new.body = new.body.filter(|body| !body.trim().is_empty()).map(cut);
     let now = u64::try_from(convert::now_ms()).unwrap_or(0);
     let store = bridge.notifications.lock();
-    match store.add_once(new, &Settings::default(), now) {
+    match store.add_once(new, &notification_settings(bridge), now) {
         Ok(Some(Change::Added(added))) => {
             publish(bridge, NotificationEvent::Added(notification(added)));
         }

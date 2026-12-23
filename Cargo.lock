@@ -6019,6 +6019,7 @@ dependencies = [
  "serde",
  "serde_json",
  "windagent-api-macros",
+ "windagent-types",
 ]
 
 [[package]]
@@ -6216,6 +6217,7 @@ dependencies = [
  "serde",
  "serde_json",
  "tokio",
+ "windagent-types",
 ]
 
 [[package]]
@@ -6275,6 +6277,9 @@ dependencies = [
  "windagent-runtime-host",
  "windagent-store",
  "windagent-vm",
+ "windagent-vm-activity",
+ "windagent-vm-metrics",
+ "windagent-voice-call",
  "windagent-workspace",
  "windows-sys 0.61.2",
  "zeroize",
@@ -6291,6 +6296,15 @@ dependencies = [
  "tempfile",
  "tokio",
  "windagent-protocol",
+]
+
+[[package]]
+name = "windagent-types"
+version = "0.1.0"
+dependencies = [
+ "schemars 1.2.3",
+ "serde",
+ "serde_json",
 ]
 
 [[package]]

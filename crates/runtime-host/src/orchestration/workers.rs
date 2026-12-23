@@ -15,8 +15,9 @@
 //! `fail_worker_launch`) live here and reuse the PH05 transition rules and
 //! receipt helper so `lifecycle.rs` stays untouched for parallel fixes.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex as StdMutex};
 use std::time::Duration;
 
@@ -51,9 +52,20 @@ use super::limits;
 use super::mailbox::{
     self, SendMessage, SendOptions, dispatch_mailbox, run_mailbox, send_message_tx,
 };
-use super::store::{bare, fetch_orch_dispatch, to_i64};
+use super::store::{
+    bare, fetch_orch_dispatch, mark_worker_started_clock, set_worker_activity, to_i64,
+};
 use super::tokens;
+use super::worker_log::{
+    append_worker_log_tx, completion_lines, finish_worker_tx, record_worker_activity,
+};
 use crate::actors::SessionActor;
+
+/// What a running worker is doing, shown as one line in Vietnamese.
+const ACTIVITY_WORKING: &str = "Đang làm việc";
+const ACTIVITY_WAITING_ANSWER: &str = "Chờ bạn trả lời";
+const ACTIVITY_WAITING_HELPERS: &str = "Chờ worker phụ";
+const ACTIVITY_WAITING_APPROVAL: &str = "Chờ bạn duyệt";
 
 mod acp;
 use crate::scheduler::executor::discard_worktree_by_id;
@@ -373,6 +385,19 @@ pub(crate) struct WorkerExecutor {
     /// Set when the dispatch completed through the MCP bridge (`done_binding`)
     /// so an external ACP runner can stop its process (PH13).
     terminal_tx: tokio::sync::watch::Sender<bool>,
+    /// Set by `pause_worker`: the runner finishes the turn in flight and then
+    /// parks the worker instead of starting another turn.
+    pause_requested: AtomicBool,
+    /// Wakes a waiting runner so it notices the pause request promptly.
+    pause_notify: tokio::sync::Notify,
+    /// Serialises the runner parking a paused worker (`try_pause_worker_now`)
+    /// with `resume_worker` cancelling the pause while the runner is live.
+    pause_decision: tokio::sync::Mutex<()>,
+    /// Set by `reassign_worker`: stop without merging or discarding the
+    /// worktree, so the replacement worker finds the files.
+    keep_worktree: AtomicBool,
+    /// Session to reopen when this runner continues a paused worker.
+    resume_session: StdMutex<Option<SessionId>>,
 }
 
 impl WorkerExecutor {
@@ -402,7 +427,61 @@ impl WorkerExecutor {
             #[cfg(debug_assertions)]
             debug_timeout: tokio::sync::Notify::new(),
             terminal_tx,
+            pause_requested: AtomicBool::new(false),
+            pause_notify: tokio::sync::Notify::new(),
+            pause_decision: tokio::sync::Mutex::new(()),
+            keep_worktree: AtomicBool::new(false),
+            resume_session: StdMutex::new(None),
         }
+    }
+
+    /// Executor for a runner that continues a paused worker's session.
+    pub(crate) fn new_resumed(
+        dispatch: &OrchDispatch,
+        parent_dispatch_id: Option<OrchDispatchId>,
+        slot: SlotGuard,
+        session_id: SessionId,
+    ) -> Self {
+        let executor = Self::new(dispatch, parent_dispatch_id, slot, None);
+        *executor
+            .resume_session
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(session_id);
+        executor
+    }
+
+    pub(crate) fn request_pause(&self) {
+        self.pause_requested.store(true, Ordering::SeqCst);
+        self.pause_notify.notify_one();
+    }
+
+    pub(crate) fn pause_requested(&self) -> bool {
+        self.pause_requested.load(Ordering::SeqCst)
+    }
+
+    /// Called by `resume_worker` while this runner is still live: the pause is
+    /// withdrawn and the runner keeps going without parking.
+    pub(crate) fn cancel_pause(&self) {
+        self.pause_requested.store(false, Ordering::SeqCst);
+    }
+
+    pub(crate) fn pause_decision(&self) -> &tokio::sync::Mutex<()> {
+        &self.pause_decision
+    }
+
+    pub(crate) fn resume_session(&self) -> Option<SessionId> {
+        self.resume_session
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .clone()
+    }
+
+    pub(crate) fn request_keep_worktree(&self) {
+        self.keep_worktree.store(true, Ordering::SeqCst);
+    }
+
+    pub(crate) fn keep_worktree(&self) -> bool {
+        self.keep_worktree.load(Ordering::SeqCst)
     }
 
     /// Debug-only seam: consume the simulated deadline at the next wait.
@@ -464,7 +543,7 @@ impl WorkerExecutor {
     /// Releases the workspace lock and parallel slot (PH10). The workspace
     /// hold is released before the slot so the pump triggered by the slot drop
     /// sees the workspace as free.
-    fn release_resources(&self) {
+    pub(crate) fn release_resources(&self) {
         let write = self
             .write_guard
             .lock()
@@ -525,7 +604,7 @@ impl WorkerExecutor {
             .clone()
     }
 
-    fn finish(&self) {
+    pub(crate) fn finish(&self) {
         self.set_phase(ExecutorPhase::Done);
         let _ = self.finished_tx.send(true);
     }
@@ -712,7 +791,7 @@ impl WorkerPool {
             .retain(|dispatch_id| pending.contains(dispatch_id));
     }
 
-    fn insert(&self, executor: Arc<WorkerExecutor>) {
+    pub(crate) fn insert(&self, executor: Arc<WorkerExecutor>) {
         let mut inner = self.lock();
         inner.parents.insert(
             executor.dispatch_id.clone(),
@@ -732,7 +811,7 @@ impl WorkerPool {
         self.lock().by_session.remove(session_id);
     }
 
-    fn remove(&self, dispatch_id: &OrchDispatchId) -> Option<Arc<WorkerExecutor>> {
+    pub(crate) fn remove(&self, dispatch_id: &OrchDispatchId) -> Option<Arc<WorkerExecutor>> {
         let mut inner = self.lock();
         inner.scheduled.remove(dispatch_id);
         let executor = inner.executors.remove(dispatch_id);
@@ -757,7 +836,7 @@ impl WorkerPool {
             .collect()
     }
 
-    fn has_active_children(&self, parent_dispatch_id: &OrchDispatchId) -> bool {
+    pub(crate) fn has_active_children(&self, parent_dispatch_id: &OrchDispatchId) -> bool {
         let inner = self.lock();
         inner.executors.values().any(|executor| {
             executor.parent_dispatch_id.as_ref() == Some(parent_dispatch_id)
@@ -894,6 +973,14 @@ fn mark_worker_started_tx(
         )));
     }
     touch_run_tx(tx, &dispatch.run_id, now_ms)?;
+    mark_worker_started_clock(tx, dispatch_id, now_ms, ACTIVITY_WORKING)?;
+    append_worker_log_tx(
+        tx,
+        dispatch_id,
+        &dispatch.run_id,
+        "Bắt đầu làm việc",
+        now_ms,
+    )?;
     dispatch.state = OrchDispatchState::Dispatched;
     dispatch.updated_ms = now_ms;
     dispatch.worker.state = OrchWorkerState::Ready;
@@ -953,6 +1040,18 @@ pub(crate) fn complete_worker_dispatch_with_payload(
             |tx| {
                 let completion =
                     lifecycle::apply_complete_dispatch(tx, request, breaker_threshold, now_ms)?;
+                let (activity, text) = completion_lines(
+                    completion.dispatch.outcome.as_ref(),
+                    completion.dispatch.summary.as_deref(),
+                );
+                finish_worker_tx(
+                    tx,
+                    &completion.dispatch.id,
+                    &completion.dispatch.run_id,
+                    &activity,
+                    &text,
+                    now_ms,
+                )?;
                 let message = send_message_tx(tx, worker_done, &SendOptions::default(), now_ms)?;
                 Ok(WorkerCompletion {
                     completion,
@@ -1145,7 +1244,8 @@ fn settle_worker_stopped_tx(
         )));
     }
     let worker_changed = tx.execute(
-        "UPDATE orch_workers SET state=?1, last_error=?2 WHERE dispatch_id=?3 AND state=?4",
+        "UPDATE orch_workers SET state=?1, last_error=?2, paused_ms=NULL \
+         WHERE dispatch_id=?3 AND state=?4",
         params![
             bare(&OrchWorkerState::Stopped),
             settlement.summary.as_str(),
@@ -1213,6 +1313,21 @@ fn settle_worker_stopped_tx(
     touch_run_tx(tx, &dispatch.run_id, now_ms)?;
     tokens::revoke_tx(tx, dispatch_id, now_ms)?;
     crate::scheduler::trigger::attention::record_terminal_dispatch_tx(tx, &dispatch, now_ms)?;
+    let reassigned = settlement
+        .summary
+        .starts_with(super::control::REASSIGN_SUMMARY);
+    let (activity, text) = if reassigned {
+        (
+            "Đã giao lại cho worker khác".to_string(),
+            settlement.summary.clone(),
+        )
+    } else {
+        (
+            "Đã dừng".to_string(),
+            format!("Đã dừng: {}", settlement.summary),
+        )
+    };
+    finish_worker_tx(tx, &dispatch.id, &dispatch.run_id, &activity, &text, now_ms)?;
     Ok(WorkerSettlement {
         dispatch,
         task: Some(task),
@@ -1293,6 +1408,9 @@ fn mark_worker_stop_unknown_tx(
     let message = send_message_tx(tx, &draft, &SendOptions::default(), now_ms)?;
     touch_run_tx(tx, &dispatch.run_id, now_ms)?;
     tokens::revoke_tx(tx, dispatch_id, now_ms)?;
+    let text = "Không xác nhận được việc dừng worker";
+    set_worker_activity(tx, dispatch_id, text)?;
+    append_worker_log_tx(tx, dispatch_id, &dispatch.run_id, text, now_ms)?;
     dispatch.worker.state = OrchWorkerState::StopUnknown;
     dispatch.worker.last_error = Some(reason.to_string());
     Ok((dispatch, Some(message)))
@@ -1461,6 +1579,9 @@ fn fail_worker_launch_tx(
     touch_run_tx(tx, &dispatch.run_id, now_ms)?;
     tokens::revoke_tx(tx, dispatch_id, now_ms)?;
     crate::scheduler::trigger::attention::record_terminal_dispatch_tx(tx, &dispatch, now_ms)?;
+    let text = format!("Lỗi khởi động: {reason}");
+    let activity = format!("Lỗi khởi động: {}", truncate_chars(reason, 120));
+    finish_worker_tx(tx, &dispatch.id, &dispatch.run_id, &activity, &text, now_ms)?;
     Ok(Some(WorkerSettlement {
         dispatch,
         task: Some(task),
@@ -2098,6 +2219,7 @@ async fn merge_worktree_slot(
                     }),
                 );
             }
+            remove_worktree_baseline(state, &worktree_id);
             WorkerMerge {
                 changeset_id,
                 paths: merged.paths,
@@ -2158,6 +2280,7 @@ pub(crate) fn enqueue(
 enum SharedLockOutcome {
     Acquired(tokio::sync::OwnedRwLockWriteGuard<()>),
     Stopped,
+    Paused,
     TimedOut,
 }
 
@@ -2176,6 +2299,7 @@ async fn acquire_shared_write_lock(
         biased;
         () = executor.cancel.cancelled() => SharedLockOutcome::Stopped,
         () = &mut deadline_sleep => SharedLockOutcome::TimedOut,
+        () = executor.pause_notify.notified() => SharedLockOutcome::Paused,
         guard = workspace.execution_lock.clone().write_owned() => {
             SharedLockOutcome::Acquired(guard)
         }
@@ -2403,6 +2527,38 @@ pub(crate) async fn finish_stop(
         .map_err(LifecycleError::from)?
         .unwrap_or(initial);
     if !state.orchestration_workers.has_executor(&current.id) {
+        // A paused worker has no live runner: settle its stop right here.
+        let paused = store
+            .with_conn(|conn| super::store::worker_is_paused(conn, &current.id))
+            .unwrap_or(false);
+        if paused
+            && current.state == OrchDispatchState::Dispatched
+            && current.worker.state == OrchWorkerState::Stopping
+        {
+            let parent = store
+                .with_conn(|conn| super::store::orch_dispatch_parent(conn, &current.id))
+                .map_err(LifecycleError::from)?;
+            let settlement = WorkerStopSettlement {
+                summary: "stopped by coordinator".to_string(),
+                files_modified: Vec::new(),
+                changeset_id: None,
+            };
+            if let Ok(settled) = settle_worker_stopped(
+                store,
+                &current.id,
+                &settlement,
+                threshold,
+                now,
+                parent.as_ref(),
+            ) {
+                notify_settlement_messages(state, &settled);
+            }
+            flush_orch_updates(state).await;
+            return Ok(store
+                .get_orch_dispatch(&current.id)
+                .map_err(LifecycleError::from)?
+                .unwrap_or(current));
+        }
         return Ok(current);
     }
     if current.state == OrchDispatchState::Dispatched {
@@ -2495,6 +2651,9 @@ struct WorkerCleanup {
     finalized: bool,
     /// Trả quyền điều khiển máy (FW6) khi worker kết thúc theo bất kỳ ngả nào.
     desktop: Option<crate::assistant::worker_desktop::WorkerDesktopGuard>,
+    /// Workspace actor opened for a resumed worktree worker; kept alive for the
+    /// runner lifetime.
+    _workspace_actor: Option<Arc<crate::actors::WorkspaceActor>>,
 }
 
 async fn abort_launch(
@@ -2514,6 +2673,7 @@ async fn abort_launch(
     drop(executor.worktree.lock().await.take());
     if let Some(worktree_id) = cleanup.new_worktree_id.take() {
         let _ = discard_worktree_by_id(state, &worktree_id).await;
+        remove_worktree_baseline(state, &worktree_id);
     }
     limits::cleanup_worker_target(state, executor.dispatch_id.as_str());
     approvals::cancel_pending_for_dispatch(
@@ -2555,8 +2715,9 @@ async fn finish_worker(
     executor.finish();
 }
 
-async fn run_worker(state: Arc<HostState>, executor: Arc<WorkerExecutor>) {
+pub(crate) async fn run_worker(state: Arc<HostState>, executor: Arc<WorkerExecutor>) {
     let mut cleanup = WorkerCleanup::default();
+    let resumed = executor.resume_session().is_some();
     let result = run_worker_inner(&state, &executor, &mut cleanup).await;
     match result {
         Err(error) => {
@@ -2568,31 +2729,35 @@ async fn run_worker(state: Arc<HostState>, executor: Arc<WorkerExecutor>) {
                 }),
             );
             abort_launch(&state, &executor, &mut cleanup).await;
-            let threshold = state
-                .settings_snapshot()
-                .effective_circuit_breaker_failures();
-            if let Ok(Some(settlement)) = fail_worker_launch(
-                state.scheduler.store(),
-                &executor.dispatch_id,
-                &error,
-                threshold,
-                now_safe(),
-                executor.parent_dispatch_id.as_ref(),
-            ) {
-                notify_settlement_messages(&state, &settlement);
+            if resumed {
+                fail_resumed_launch(&state, &executor, &error).await;
+            } else {
+                let threshold = state
+                    .settings_snapshot()
+                    .effective_circuit_breaker_failures();
+                if let Ok(Some(settlement)) = fail_worker_launch(
+                    state.scheduler.store(),
+                    &executor.dispatch_id,
+                    &error,
+                    threshold,
+                    now_safe(),
+                    executor.parent_dispatch_id.as_ref(),
+                ) {
+                    notify_settlement_messages(&state, &settlement);
+                }
+                crate::scheduler::company_orch::sync_meta_after_settlement(
+                    &state,
+                    &executor.dispatch_id,
+                );
+                approvals::cancel_pending_for_dispatch(
+                    &state,
+                    &executor.dispatch_id,
+                    "worker launch failed",
+                    now_safe(),
+                )
+                .await;
+                flush_orch_updates(&state).await;
             }
-            crate::scheduler::company_orch::sync_meta_after_settlement(
-                &state,
-                &executor.dispatch_id,
-            );
-            approvals::cancel_pending_for_dispatch(
-                &state,
-                &executor.dispatch_id,
-                "worker launch failed",
-                now_safe(),
-            )
-            .await;
-            flush_orch_updates(&state).await;
         }
         Ok(()) if !cleanup.finalized => {
             abort_launch(&state, &executor, &mut cleanup).await;
@@ -2608,14 +2773,138 @@ async fn run_worker(state: Arc<HostState>, executor: Arc<WorkerExecutor>) {
     }
 }
 
+/// Fails a resumed dispatch whose runner could not start (e.g. its worktree or
+/// session is gone): completes the dispatch as failed, which reports the
+/// failure to the coordinator like any other worker failure.
+async fn fail_resumed_launch(state: &Arc<HostState>, executor: &Arc<WorkerExecutor>, error: &str) {
+    let store = state.scheduler.store();
+    let Ok(Some(dispatch)) = store.get_orch_dispatch(&executor.dispatch_id) else {
+        return;
+    };
+    if dispatch.state != OrchDispatchState::Dispatched {
+        return;
+    }
+    let paused = store
+        .with_conn(|conn| super::store::worker_is_paused(conn, &executor.dispatch_id))
+        .unwrap_or(false);
+    if paused {
+        // Paused again while the resumed runner was starting.
+        return;
+    }
+    let now = now_safe();
+    let threshold = state
+        .settings_snapshot()
+        .effective_circuit_breaker_failures();
+    let request = CompleteDispatchRequest {
+        method: "orch_worker_resume".to_string(),
+        request_id: format!("{}:resume:{}", dispatch.id, now.get()),
+        dispatch_id: dispatch.id.clone(),
+        outcome: OrchOutcome::Failed,
+        summary: Some(error.to_string()),
+        files_modified: Vec::new(),
+        changeset_id: None,
+    };
+    let draft = worker_done_draft(
+        &dispatch.run_id,
+        &dispatch,
+        &dispatch.task_id,
+        executor.parent_dispatch_id.as_ref(),
+        "system".to_string(),
+        OrchOutcome::Failed,
+        error,
+        None,
+        &[],
+    );
+    if let Ok(completion) = complete_worker_dispatch(store, &request, &draft, threshold, now) {
+        record_worker_error(store, &dispatch.id, error);
+        notify_completion_messages(state, &completion.result);
+    }
+    crate::scheduler::company_orch::sync_meta_after_settlement(state, &dispatch.id);
+    flush_orch_updates(state).await;
+}
+
+/// Baseline snapshot of a worker worktree saved next to the registry so a
+/// worker that reuses the worktree (resume, reassign, retry) diffs and merges
+/// against the clean HEAD state instead of the files left by the earlier run.
+fn save_worker_worktree_baseline(
+    state: &HostState,
+    worktree_id: &str,
+    before: &windagent_workspace::Snapshot,
+) {
+    let saved: BTreeMap<String, (String, u64)> = before
+        .files
+        .iter()
+        .map(|(path, file)| (path.clone(), (file.sha256.clone(), file.size)))
+        .collect();
+    let Ok(text) = serde_json::to_string(&saved) else {
+        return;
+    };
+    let dir = worktree_baseline_dir(state);
+    if std::fs::create_dir_all(&dir).is_err() {
+        return;
+    }
+    let _ = std::fs::write(dir.join(format!("{worktree_id}.json")), text);
+}
+
+/// Baselines live outside the profile `worktrees` folder, which holds only
+/// worktree checkouts (startup reconciliation and cleanup tests scan it).
+fn worktree_baseline_dir(state: &HostState) -> PathBuf {
+    state
+        .profile_root
+        .root()
+        .join("orchestration")
+        .join("worktree-baselines")
+}
+
+fn remove_worktree_baseline(state: &HostState, worktree_id: &str) {
+    let _ = std::fs::remove_file(worktree_baseline_dir(state).join(format!("{worktree_id}.json")));
+}
+
+fn snapshot_from_saved(
+    workspace: &windagent_workspace::Workspace,
+    saved: BTreeMap<String, (String, u64)>,
+) -> windagent_workspace::Snapshot {
+    let mut files = BTreeMap::new();
+    for (path, (sha256, size)) in saved {
+        files.insert(
+            path,
+            windagent_workspace::FileFingerprint {
+                size,
+                mtime_ms: 0,
+                mtime_ns: 0,
+                sha256,
+                racy: true,
+            },
+        );
+    }
+    windagent_workspace::Snapshot {
+        workspace_id: workspace.id().clone(),
+        files,
+    }
+}
+
+fn saved_worktree_snapshot(
+    workspace: &windagent_workspace::Workspace,
+    file: PathBuf,
+) -> Option<windagent_workspace::Snapshot> {
+    let text = std::fs::read_to_string(file).ok()?;
+    let saved = serde_json::from_str::<BTreeMap<String, (String, u64)>>(&text).ok()?;
+    Some(snapshot_from_saved(workspace, saved))
+}
+
 async fn existing_worktree_to_reuse(
     state: &Arc<HostState>,
     worktree_id: Option<&str>,
     before_task_id: Option<&str>,
+    accept_leftover: bool,
 ) -> Option<(String, Worktree)> {
     let worktree_id = worktree_id?;
     let row = state.scheduler.get_worktree(worktree_id).ok()??;
-    if row.state != WorktreeState::Ready {
+    // Startup worktree reconciliation marks worker worktrees `leftover` (their
+    // row has no scheduler run); a resumed or replacement worker (retry_of /
+    // resume) still owns its worktree and takes it back.
+    let from_leftover = accept_leftover && row.state == WorktreeState::Leftover;
+    if row.state != WorktreeState::Ready && !from_leftover {
         return None;
     }
     let path = PathBuf::from(&row.path);
@@ -2623,33 +2912,26 @@ async fn existing_worktree_to_reuse(
         return None;
     }
     let workspace = state.registry.open(&path).ok()?;
+    if from_leftover {
+        let _ =
+            state
+                .scheduler
+                .update_worktree_state(worktree_id, WorktreeState::Ready, None, None);
+    }
     // Company revision/review reuse: keep the original clean-HEAD snapshot
     // saved beside the review diff so the final merge diffs against HEAD.
-    let saved_before = before_task_id.and_then(|task_id| {
+    let company_before = before_task_id.and_then(|task_id| {
         let file = path
             .join(".windagent/review")
             .join(format!("{task_id}.before.json"));
-        let text = std::fs::read_to_string(file).ok()?;
-        let saved =
-            serde_json::from_str::<std::collections::BTreeMap<String, (String, u64)>>(&text)
-                .ok()?;
-        let mut files = std::collections::BTreeMap::new();
-        for (path, (sha256, size)) in saved {
-            files.insert(
-                path,
-                windagent_workspace::FileFingerprint {
-                    size,
-                    mtime_ms: 0,
-                    mtime_ns: 0,
-                    sha256,
-                    racy: true,
-                },
-            );
-        }
-        Some(windagent_workspace::Snapshot {
-            workspace_id: workspace.id().clone(),
-            files,
-        })
+        saved_worktree_snapshot(&workspace, file)
+    });
+    // Worker worktrees save their clean-HEAD baseline when created; reusing
+    // the worktree keeps diffing against that baseline so files left by the
+    // earlier worker run are still merged.
+    let saved_before = company_before.or_else(|| {
+        let file = worktree_baseline_dir(state).join(format!("{worktree_id}.json"));
+        saved_worktree_snapshot(&workspace, file)
     });
     let before = if let Some(before) = saved_before {
         before
@@ -2737,10 +3019,17 @@ async fn finalize_stopped(
     summary_prefix: &str,
 ) {
     let now = now_safe();
+    let keep_worktree = executor.keep_worktree();
     approvals::cancel_pending_for_dispatch(state, &dispatch.id, "worker stopped", now).await;
-    let threshold = state
-        .settings_snapshot()
-        .effective_circuit_breaker_failures();
+    // A reassigned worker hands its worktree to the next worker, so the stop
+    // must not count against the task's circuit breaker.
+    let threshold = if keep_worktree {
+        u32::MAX
+    } else {
+        state
+            .settings_snapshot()
+            .effective_circuit_breaker_failures()
+    };
     limits::cleanup_worker_target(state, dispatch.id.as_str());
     let company_meta = state
         .scheduler
@@ -2756,7 +3045,10 @@ async fn finalize_stopped(
         .get_orch_task(&dispatch.task_id)
         .ok()
         .flatten();
-    let merged = if dispatch.worker.isolation == OrchIsolation::Worktree && company_meta.is_none() {
+    let merged = if !keep_worktree
+        && dispatch.worker.isolation == OrchIsolation::Worktree
+        && company_meta.is_none()
+    {
         let meta = ChangeSetMeta {
             source: ChangeSource::Subagent,
             session_id: Some(session_id.clone()),
@@ -2768,9 +3060,18 @@ async fn finalize_stopped(
         };
         merge_worktree_slot(state, &run, &dispatch.id, executor, meta, now).await
     } else {
+        if keep_worktree {
+            // Keep the worktree registry row ready for the replacement worker;
+            // only the in-memory handle goes away.
+            drop(executor.worktree.lock().await.take());
+        }
         WorkerMerge::default()
     };
-    let mut summary = summary_prefix.to_string();
+    let mut summary = if keep_worktree {
+        super::control::REASSIGN_SUMMARY.to_string()
+    } else {
+        summary_prefix.to_string()
+    };
     let (files_modified, changeset_id) = if merged.failed {
         summary.push_str(&merged.suffix);
         (Vec::new(), None)
@@ -2812,6 +3113,142 @@ async fn finalize_stopped(
     finish_worker(state, executor, Some(actor), Some(session_id)).await;
 }
 
+/// Parks a paused worker after its turn ended: cancels pending approvals,
+/// keeps the worktree registry row for resume/reassign, closes the session
+/// actor (its log stays on disk and indexed) and frees the parallel slot. The
+/// durable `paused_ms` flag was already set by `pause_worker`.
+async fn finalize_paused(
+    state: &Arc<HostState>,
+    executor: &Arc<WorkerExecutor>,
+    actor: Arc<SessionActor>,
+    session_id: &SessionId,
+    dispatch: &OrchDispatch,
+) {
+    let now = now_safe();
+    approvals::cancel_pending_for_dispatch(state, &dispatch.id, "worker paused", now).await;
+    limits::cleanup_worker_target(state, dispatch.id.as_str());
+    // The worktree (if any) stays registered and ready for the resumed worker.
+    drop(executor.worktree.lock().await.take());
+    let _ = actor.session.flush().await;
+    actor.index_now().await;
+    actor.close().await;
+    state.unregister_session(session_id);
+    state.orchestration_workers.unbind_session(session_id);
+    state.orchestration_workers.remove(&executor.dispatch_id);
+    executor.release_resources();
+    executor.finish();
+    flush_orch_updates(state).await;
+}
+
+/// Parks the worker when the durable pause is still set; returns `false` and
+/// keeps the runner going when `resume_worker` already withdrew the pause.
+#[allow(clippy::too_many_arguments)]
+async fn try_pause_worker_now(
+    state: &Arc<HostState>,
+    executor: &Arc<WorkerExecutor>,
+    cleanup: &mut WorkerCleanup,
+    session_id: &SessionId,
+    dispatch: &OrchDispatch,
+) -> bool {
+    let _decision = executor.pause_decision().lock().await;
+    let still_paused = state
+        .scheduler
+        .store()
+        .with_conn(|conn| super::store::worker_is_paused(conn, &dispatch.id))
+        .unwrap_or(false);
+    if !still_paused {
+        executor.cancel_pause();
+        return false;
+    }
+    let actor = cleanup.actor.take().expect("worker actor bound");
+    cleanup.session_id = None;
+    cleanup.finalized = true;
+    finalize_paused(state, executor, actor, session_id, dispatch).await;
+    true
+}
+
+/// Reopens the paused worker's session from its log for the resumed runner,
+/// on the worker's own workspace (the worktree checkout or the main
+/// workspace for shared isolation).
+async fn load_resumed_worker_session(
+    state: &Arc<HostState>,
+    worker_workspace: &Arc<windagent_workspace::Workspace>,
+    main_workspace_id: &windagent_protocol::v3::WorkspaceId,
+    session_id: &SessionId,
+    coordinator_session_id: &SessionId,
+    cleanup: &mut WorkerCleanup,
+) -> Result<Arc<SessionActor>, String> {
+    let id = session_id.clone();
+    let row = state
+        .index
+        .reader(move |reader| reader.session(&id))
+        .await
+        .map_err(|code| format!("worker session lookup failed: {}", code.as_str()))?
+        .ok_or_else(|| format!("worker session {session_id} is not indexed"))?;
+    // The recorded workspace id comes from the run's coordinator session row
+    // (DB), not from any request: a worker session must belong to its run.
+    let coordinator_id = coordinator_session_id.clone();
+    let coordinator_row = state
+        .index
+        .reader(move |reader| reader.session(&coordinator_id))
+        .await
+        .map_err(|code| format!("coordinator session lookup failed: {}", code.as_str()))?
+        .ok_or_else(|| format!("coordinator session {coordinator_session_id} is not indexed"))?;
+    let recorded_workspace = Some(coordinator_row.workspace_id);
+    let workspace_actor = if worker_workspace.id() == main_workspace_id {
+        state
+            .ensure_workspace(main_workspace_id)
+            .await
+            .map_err(|code| {
+                format!(
+                    "workspace {main_workspace_id} is not open: {}",
+                    code.as_str()
+                )
+            })?
+    } else {
+        let storage_mode = state
+            .record(main_workspace_id)
+            .map(|record| record.storage_mode)
+            .unwrap_or(windagent_protocol::v3::StorageMode::Workspace);
+        let actor = crate::actors::WorkspaceActor::open(
+            Arc::clone(state),
+            Arc::clone(worker_workspace),
+            storage_mode,
+        )
+        .await
+        .map_err(|code| format!("worker workspace open failed: {}", code.as_str()))?;
+        cleanup._workspace_actor = Some(Arc::clone(&actor));
+        actor
+    };
+    let actor = SessionActor::load_with_recorded_workspace(
+        Arc::clone(state),
+        workspace_actor,
+        row,
+        false,
+        recorded_workspace,
+    )
+    .await
+    .map_err(|code| format!("worker session load failed: {}", code.as_str()))?;
+    actor.start_indexer();
+    Ok(actor)
+}
+
+/// Prompt of a resumed worker: the session history is intact, so it recalls
+/// the assignment and asks the worker to continue where it stopped.
+fn worker_resume_prompt(
+    task_id: &OrchTaskId,
+    dispatch_id: &OrchDispatchId,
+    task_spec: &str,
+) -> String {
+    format!(
+        "[Orchestration worker resumed]\n\
+         The owner paused this worker and has now continued it. Dispatch: {dispatch_id}. Task: {task_id}.\n\
+         Your session history above is kept: do not start over. Continue the task from where you \
+         stopped, and finish with orch_done (or ask/note as needed).\n\n\
+         Task spec:\n{task_spec}"
+    )
+}
+
 async fn run_worker_inner(
     state: &Arc<HostState>,
     executor: &Arc<WorkerExecutor>,
@@ -2819,10 +3256,26 @@ async fn run_worker_inner(
 ) -> Result<(), String> {
     let store = state.scheduler.store();
     let dispatch_id = executor.dispatch_id.clone();
+    let resumed_session = executor.resume_session();
     let Some(dispatch) = store.get_orch_dispatch(&dispatch_id).map_err(store_msg)? else {
         return Ok(());
     };
-    if dispatch.state != OrchDispatchState::Pending
+    if let Some(session_id) = &resumed_session {
+        let paused = store
+            .with_conn(|conn| super::store::worker_is_paused(conn, &dispatch_id))
+            .map_err(store_msg)?;
+        if dispatch.state != OrchDispatchState::Dispatched
+            || dispatch.worker.state != OrchWorkerState::Ready
+            || dispatch.worker.session_id.as_ref() != Some(session_id)
+            || paused
+        {
+            // Paused again or replaced before the resumed runner got scheduled.
+            return Ok(());
+        }
+        if dispatch.worker.agent.trim() != "internal" {
+            return Err("only internal workers can continue after pause".to_string());
+        }
+    } else if dispatch.state != OrchDispatchState::Pending
         || dispatch.worker.state != OrchWorkerState::Starting
     {
         // Stopped before the runner got scheduled.
@@ -2838,6 +3291,12 @@ async fn run_worker_inner(
         .with_conn(|conn| crate::scheduler::company_orch::store::get_meta(conn, task.id.as_str()))
         .map_err(store_msg)?
         .filter(|meta| meta.is_current);
+    if resumed_session.is_some() && company_meta.is_some() {
+        return Err(format!(
+            "worker {} belongs to a company task and cannot continue after pause",
+            dispatch.id
+        ));
+    }
     let company_profile = match &company_meta {
         Some(meta) => {
             let runtime_settings = state.settings_snapshot();
@@ -2905,14 +3364,23 @@ async fn run_worker_inner(
     // one from HEAD, registering it before the worker runs.
     let mut base_behind = None;
     let worker_workspace = if dispatch.worker.isolation == OrchIsolation::Worktree {
+        let accept_leftover = resumed_session.is_some() || dispatch.retry_of.is_some();
         let (worktree_id, worktree, created_new) = match existing_worktree_to_reuse(
             state,
             dispatch.worker.worktree_id.as_deref(),
             company_before_task_id.as_deref(),
+            accept_leftover,
         )
         .await
         {
             Some((worktree_id, worktree)) => (worktree_id, worktree, false),
+            None if resumed_session.is_some() => {
+                return Err(format!(
+                    "worktree {} of worker {} is not available to continue",
+                    dispatch.worker.worktree_id.as_deref().unwrap_or("(none)"),
+                    dispatch.id
+                ));
+            }
             None => {
                 let worktree_id = uuid::Uuid::new_v4().to_string();
                 let worktree_path = state
@@ -2965,6 +3433,7 @@ async fn run_worker_inner(
                         );
                         set_worker_worktree_id(store, &dispatch.id, &worktree_id)
                             .map_err(lifecycle_msg)?;
+                        save_worker_worktree_baseline(state, &worktree_id, &created.before);
                         (worktree_id, created, true)
                     }
                     Err(error) => {
@@ -3049,24 +3518,36 @@ async fn run_worker_inner(
         }
         _ => SessionMode::Normal,
     };
-    let actor = SessionActor::create_child(
-        Arc::clone(state),
-        Arc::clone(&worker_workspace),
-        model.clone(),
-        Some(title),
-        parent_session_id,
-        log_dir,
-        Some(main_workspace_id.clone()),
-        Some(session_mode),
-        company_context.or_else(|| {
-            coordinator
-                .session
-                .company_context()
-                .map(|context| context.as_ref().clone())
-        }),
-    )
-    .await
-    .map_err(|code| format!("worker session create failed: {}", code.as_str()))?;
+    let actor = if let Some(previous_session) = &resumed_session {
+        load_resumed_worker_session(
+            state,
+            &worker_workspace,
+            &main_workspace_id,
+            previous_session,
+            &run.coordinator_session_id,
+            cleanup,
+        )
+        .await?
+    } else {
+        SessionActor::create_child(
+            Arc::clone(state),
+            Arc::clone(&worker_workspace),
+            model.clone(),
+            Some(title),
+            parent_session_id,
+            log_dir,
+            Some(main_workspace_id.clone()),
+            Some(session_mode),
+            company_context.or_else(|| {
+                coordinator
+                    .session
+                    .company_context()
+                    .map(|context| context.as_ref().clone())
+            }),
+        )
+        .await
+        .map_err(|code| format!("worker session create failed: {}", code.as_str()))?
+    };
     cleanup.actor = Some(Arc::clone(&actor));
     let session_id = actor.session.id().clone();
     cleanup.session_id = Some(session_id.clone());
@@ -3249,26 +3730,30 @@ async fn run_worker_inner(
         return Ok(());
     }
 
-    let prompt_text = match (&company_meta, &company_profile) {
-        (Some(meta), Some(profile)) => {
-            let departments = store.list_departments().unwrap_or_default();
-            crate::scheduler::company_orch::profile::prompt_for_task(
-                meta,
-                &profile.employee,
-                &departments,
-                "",
-            )
+    let prompt_text = if resumed_session.is_some() {
+        worker_resume_prompt(&task.id, &dispatch.id, &task.spec)
+    } else {
+        match (&company_meta, &company_profile) {
+            (Some(meta), Some(profile)) => {
+                let departments = store.list_departments().unwrap_or_default();
+                crate::scheduler::company_orch::profile::prompt_for_task(
+                    meta,
+                    &profile.employee,
+                    &departments,
+                    "",
+                )
+            }
+            _ => worker_preamble(&WorkerPreambleInput {
+                task_id: &task.id,
+                dispatch_id: &dispatch.id,
+                task_spec: &task.spec,
+                depth,
+                max_depth,
+                base_behind: base_behind.as_ref(),
+                tools: PreambleTools::Internal,
+                kind,
+            }),
         }
-        _ => worker_preamble(&WorkerPreambleInput {
-            task_id: &task.id,
-            dispatch_id: &dispatch.id,
-            task_spec: &task.spec,
-            depth,
-            max_depth,
-            base_behind: base_behind.as_ref(),
-            tools: PreambleTools::Internal,
-            kind,
-        }),
     };
     actor.session.reset_worker_turn_flags();
     if kind == Some(WorkerKind::Code) && !report_only(&task.spec) {
@@ -3289,7 +3774,12 @@ async fn run_worker_inner(
         .await
         .map_err(|error| format!("worker prompt failed: {error}"))?;
     actor.index_now().await;
-    mark_worker_started(store, &dispatch.id, &session_id, now_safe()).map_err(lifecycle_msg)?;
+    if resumed_session.is_some() {
+        // Already `ready`; only record that the next turn is running.
+        record_worker_activity(store, &dispatch.id, ACTIVITY_WORKING, now_safe());
+    } else {
+        mark_worker_started(store, &dispatch.id, &session_id, now_safe()).map_err(lifecycle_msg)?;
+    }
     flush_orch_updates(state).await;
 
     let mut wake_rx = executor
@@ -3316,6 +3806,11 @@ async fn run_worker_inner(
         let mut stop_unconfirmed = false;
         let mut cancelled_by_stop = false;
         let mut timed_out = false;
+        if executor.pause_requested()
+            && try_pause_worker_now(state, executor, cleanup, &session_id, &dispatch).await
+        {
+            return Ok(());
+        }
         // PH10 waiting rule: a shared worker holds the workspace write lock
         // only while it is actively running a turn. It releases the lock on
         // entering a waiting phase and re-acquires it here (waiting for the
@@ -3350,6 +3845,12 @@ async fn run_worker_inner(
                     .await;
                     return Ok(());
                 }
+                SharedLockOutcome::Paused => {
+                    if try_pause_worker_now(state, executor, cleanup, &session_id, &dispatch).await
+                    {
+                        return Ok(());
+                    }
+                }
                 SharedLockOutcome::TimedOut => {
                     forced_failure = Some(format!(
                         "timeout: per-run timeout {cap_timeout_secs}s exceeded"
@@ -3359,6 +3860,9 @@ async fn run_worker_inner(
             }
         }
         executor.set_phase(ExecutorPhase::Running);
+        if record_worker_activity(store, &dispatch.id, ACTIVITY_WORKING, now_safe()) {
+            flush_orch_updates(state).await;
+        }
         outcome = if executor.cancel.is_cancelled() {
             cancelled_by_stop = true;
             Ok(windagent_agent::TurnOutcome::cancelled(turn.clone()))
@@ -3455,6 +3959,12 @@ async fn run_worker_inner(
             return Ok(());
         }
 
+        if executor.pause_requested()
+            && try_pause_worker_now(state, executor, cleanup, &session_id, &dispatch).await
+        {
+            return Ok(());
+        }
+
         if let Some(reason) = limits::classify_worker_failure(
             &outcome,
             timed_out,
@@ -3487,13 +3997,33 @@ async fn run_worker_inner(
             break 'worker;
         };
         match &kind {
-            WaitingKind::Answer => executor.set_phase(ExecutorPhase::WaitingAnswer),
-            WaitingKind::Helpers => executor.set_phase(ExecutorPhase::WaitingHelpers),
+            WaitingKind::Answer => {
+                executor.set_phase(ExecutorPhase::WaitingAnswer);
+                if record_worker_activity(store, &dispatch.id, ACTIVITY_WAITING_ANSWER, now_safe())
+                {
+                    flush_orch_updates(state).await;
+                }
+            }
+            WaitingKind::Helpers => {
+                executor.set_phase(ExecutorPhase::WaitingHelpers);
+                if record_worker_activity(store, &dispatch.id, ACTIVITY_WAITING_HELPERS, now_safe())
+                {
+                    flush_orch_updates(state).await;
+                }
+            }
             WaitingKind::Approval {
                 action_key,
                 category,
             } => {
                 executor.set_phase(ExecutorPhase::WaitingApproval);
+                if record_worker_activity(
+                    store,
+                    &dispatch.id,
+                    ACTIVITY_WAITING_APPROVAL,
+                    now_safe(),
+                ) {
+                    flush_orch_updates(state).await;
+                }
                 state.log.log(
                     "orch_worker_waiting_approval",
                     json!({
@@ -3546,6 +4076,12 @@ async fn run_worker_inner(
                 .await;
                 return Ok(());
             }
+            if executor.pause_requested() {
+                if try_pause_worker_now(state, executor, cleanup, &session_id, &dispatch).await {
+                    return Ok(());
+                }
+                continue 'wait;
+            }
             if tokio::time::Instant::now() >= deadline {
                 forced_failure = Some(format!(
                     "timeout: per-run timeout {cap_timeout_secs}s exceeded"
@@ -3559,9 +4095,12 @@ async fn run_worker_inner(
             #[cfg(not(debug_assertions))]
             let debug_timeout = std::future::pending::<()>();
             tokio::pin!(debug_timeout);
+            let pause_wait = executor.pause_notify.notified();
+            tokio::pin!(pause_wait);
             let item = tokio::select! {
                 biased;
                 () = executor.cancel.cancelled() => continue 'wait,
+                () = &mut pause_wait => continue 'wait,
                 () = &mut deadline_sleep => {
                     forced_failure = Some(format!(
                         "timeout: per-run timeout {cap_timeout_secs}s exceeded"

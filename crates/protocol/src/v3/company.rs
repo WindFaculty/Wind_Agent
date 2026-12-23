@@ -34,53 +34,7 @@ pub const COMPANY_EMPLOYEE_DOC_GET: &str = "company/employee/doc/get";
 pub const COMPANY_EMPLOYEE_DOC_UPDATE: &str = "company/employee/doc/update";
 pub const COMPANY_ORCHESTRATION_CORE_ROLLBACK: &str = "company/orchestration_core.rollback";
 
-// Mirrors `string_id!` in `common.rs` (that macro is not exported); keep the
-// expansion identical so company ids behave like every other v3 id.
-macro_rules! company_string_id {
-    ($name:ident) => {
-        #[derive(
-            Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize, JsonSchema,
-        )]
-        #[serde(transparent)]
-        pub struct $name(pub String);
-
-        impl $name {
-            #[must_use]
-            pub fn new(value: impl Into<String>) -> Self {
-                Self(value.into())
-            }
-
-            #[must_use]
-            pub fn as_str(&self) -> &str {
-                &self.0
-            }
-        }
-
-        impl From<&str> for $name {
-            fn from(value: &str) -> Self {
-                Self(value.to_string())
-            }
-        }
-
-        impl From<String> for $name {
-            fn from(value: String) -> Self {
-                Self(value)
-            }
-        }
-
-        impl std::fmt::Display for $name {
-            fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-                formatter.write_str(&self.0)
-            }
-        }
-    };
-}
-
-company_string_id!(DepartmentId);
-company_string_id!(EmployeeId);
-company_string_id!(GoalId);
-company_string_id!(ProjectId);
-company_string_id!(CompanyTaskId);
+pub use windagent_types::{CompanyTaskId, DepartmentId, EmployeeId, GoalId, ProjectId};
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]

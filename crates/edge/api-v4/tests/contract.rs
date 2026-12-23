@@ -12,11 +12,7 @@ use windagent_api_v4::registry;
 use windagent_api_v4::value::SafeU64;
 
 fn definitions() -> BTreeMap<String, Value> {
-    registry()
-        .schemas
-        .take_definitions(true)
-        .into_iter()
-        .collect()
+    registry().definitions().into_iter().collect()
 }
 
 #[test]

@@ -23,7 +23,7 @@ use windagent_protocol::{
     JSON_RPC, Profile,
     v3::{
         ASSISTANT_UPDATE, AssistantUpdate, AssistantUpdateNotification, BROWSER_UPDATE,
-        BrowserUpdate, DEFAULT_MAX_FRAME_BYTES, ErrorCode, HOST_UPDATE, HostUpdate,
+        BrowserUpdate, CallId, DEFAULT_MAX_FRAME_BYTES, ErrorCode, HOST_UPDATE, HostUpdate,
         HostUpdateNotification, IMPLICIT_CAPABILITY, LSP_STATUS, LspStatusNotification, MCP_STATUS,
         McpStatusNotification, ORCH_UPDATE, OrchUpdateNotification, RUNS_CHANGED, RpcError,
         RunsChangedNotification, SCHEDULES_CHANGED, SESSION_UPDATE, SKILLS_CHANGED, SafeU64,
@@ -134,6 +134,8 @@ impl FrameSender {
 #[derive(Debug, Clone)]
 pub enum HostEvent {
     Host(HostUpdate),
+    /// One failed attempt inside a call that is still being retried or failed over.
+    UsageAttempt(CallId),
     Session(SessionUpdateNotification),
     Workspace(WorkspaceUpdateNotification),
     Browser(BrowserUpdate),
@@ -144,6 +146,8 @@ pub enum HostEvent {
     Schedules(SchedulesChangedNotification),
     Runs(RunsChangedNotification),
     Orchestration(OrchUpdateNotification),
+    /// One new line of a worker's log (v4 only; v3 has no such notification).
+    WorkerLog(crate::orchestration::worker_log::WorkerLogNotice),
     /// The approvals of background work changed.
     Approvals,
     /// Not from the host: tells the sender that everything before it is read.
@@ -195,6 +199,19 @@ impl Notifier {
             update,
         };
         send_frame(sender, HOST_UPDATE, notification).await;
+    }
+
+    /// `UsageRecorded` for a call that is not finished yet: v3 clients still
+    /// get the update, v4 receives it as an attempt so it can wait for the
+    /// final record of the call.
+    pub async fn notify_host_usage(&self, update: HostUpdate, is_final: bool) {
+        if !is_final && let Output::Events(events) = &self.output {
+            if let HostUpdate::UsageRecorded { call_id } = &update {
+                let _ = events.send(HostEvent::UsageAttempt(call_id.clone()));
+            }
+            return;
+        }
+        self.notify_host(update).await;
     }
 
     pub async fn notify_session(&self, notification: SessionUpdateNotification) {
@@ -253,6 +270,14 @@ impl Notifier {
     pub async fn notify_orch_update(&self, notification: OrchUpdateNotification) {
         self.send(ORCH_UPDATE, notification, HostEvent::Orchestration)
             .await;
+    }
+
+    /// Hands a new worker log line to API v4; a v3 client reads the durable
+    /// log through its RPCs instead.
+    pub fn notify_worker_log(&self, notice: crate::orchestration::worker_log::WorkerLogNotice) {
+        if let Output::Events(events) = &self.output {
+            let _ = events.send(HostEvent::WorkerLog(notice));
+        }
     }
 
     pub async fn notify_approvals_changed(&self, pending_count: u64) {

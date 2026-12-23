@@ -22,7 +22,7 @@ use std::fmt;
 use serde::{Deserialize, Serialize};
 
 pub use locate::{FUZZY_THRESHOLD, locate};
-pub use store::{NoteStore, SCHEMA_VERSION};
+pub use store::{FileMark, NoteStore, SCHEMA_VERSION};
 
 /// Context lines kept on each side of a line anchor.
 pub const LINE_CONTEXT: usize = 3;

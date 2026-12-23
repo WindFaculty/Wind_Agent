@@ -574,7 +574,7 @@ fn encode_base64(input: &[u8]) -> String {
     out
 }
 
-fn decode_base64(input: &str) -> Result<Vec<u8>, ()> {
+pub(crate) fn decode_base64(input: &str) -> Result<Vec<u8>, ()> {
     if !input.len().is_multiple_of(4) {
         return Err(());
     }

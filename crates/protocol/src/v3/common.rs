@@ -1,91 +1,15 @@
 //! Shared protocol v3 value types and enums.
 
-use std::borrow::Cow;
-
-use schemars::{JsonSchema, Schema, SchemaGenerator, json_schema};
-use serde::{Deserialize, Deserializer, Serialize};
+use schemars::{JsonSchema, Schema};
+use serde::{Deserialize, Serialize};
 use serde_json::Value;
+pub use windagent_types::{
+    CallId, ChangeSetId, ClientRequestId, ContentRef, HunkId, ItemId, ModelId, ModelRef,
+    ProviderId, RequestId, RunId, SafeU64, ScheduleId, SessionId, ToolCallId, TurnId, WorkspaceId,
+};
 
 /// Largest integer that JavaScript can represent exactly (2^53 - 1).
-pub const MAX_SAFE_U64: u64 = 9_007_199_254_740_991;
-
-/// Integer DTO field restricted to the JavaScript-safe range.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub struct SafeU64(u64);
-
-impl SafeU64 {
-    pub const MAX: u64 = MAX_SAFE_U64;
-
-    /// # Panics
-    ///
-    /// Panics when `value` exceeds [`SafeU64::MAX`].
-    #[must_use]
-    pub const fn new(value: u64) -> Self {
-        assert!(value <= MAX_SAFE_U64, "integer exceeds 2^53-1");
-        Self(value)
-    }
-
-    /// Returns `None` when `value` exceeds [`SafeU64::MAX`].
-    #[must_use]
-    pub const fn try_new(value: u64) -> Option<Self> {
-        if value <= MAX_SAFE_U64 {
-            Some(Self(value))
-        } else {
-            None
-        }
-    }
-
-    /// Clamps `value` to [`SafeU64::MAX`]; use on runtime paths instead of [`SafeU64::new`].
-    #[must_use]
-    pub const fn saturating(value: u64) -> Self {
-        if value <= MAX_SAFE_U64 {
-            Self(value)
-        } else {
-            Self(MAX_SAFE_U64)
-        }
-    }
-
-    #[must_use]
-    pub const fn get(self) -> u64 {
-        self.0
-    }
-}
-
-impl Serialize for SafeU64 {
-    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
-        serializer.serialize_u64(self.0)
-    }
-}
-
-impl<'de> Deserialize<'de> for SafeU64 {
-    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        let value = u64::deserialize(deserializer)?;
-        if value > MAX_SAFE_U64 {
-            return Err(serde::de::Error::custom(
-                "integer exceeds JavaScript safe integer range",
-            ));
-        }
-        Ok(Self(value))
-    }
-}
-
-impl JsonSchema for SafeU64 {
-    fn schema_name() -> Cow<'static, str> {
-        "SafeU64".into()
-    }
-
-    fn schema_id() -> Cow<'static, str> {
-        concat!(module_path!(), "::SafeU64").into()
-    }
-
-    fn json_schema(_generator: &mut SchemaGenerator) -> Schema {
-        json_schema!({
-            "type": "integer",
-            "minimum": 0,
-            "maximum": MAX_SAFE_U64
-        })
-    }
-}
+pub const MAX_SAFE_U64: u64 = SafeU64::MAX;
 
 /// Deserialiser for optional DTO fields: absent is allowed, `null` is not.
 ///
@@ -108,90 +32,10 @@ pub mod optional {
     }
 }
 
-macro_rules! string_id {
-    ($name:ident) => {
-        #[derive(
-            Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize, JsonSchema,
-        )]
-        #[serde(transparent)]
-        pub struct $name(pub String);
-
-        impl $name {
-            #[must_use]
-            pub fn new(value: impl Into<String>) -> Self {
-                Self(value.into())
-            }
-
-            #[must_use]
-            pub fn as_str(&self) -> &str {
-                &self.0
-            }
-        }
-
-        impl From<&str> for $name {
-            fn from(value: &str) -> Self {
-                Self(value.to_string())
-            }
-        }
-
-        impl From<String> for $name {
-            fn from(value: String) -> Self {
-                Self(value)
-            }
-        }
-
-        impl std::fmt::Display for $name {
-            fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-                formatter.write_str(&self.0)
-            }
-        }
-    };
-}
-
-string_id!(WorkspaceId);
-string_id!(ScheduleId);
-string_id!(RunId);
-string_id!(SessionId);
-string_id!(TurnId);
-string_id!(ItemId);
-string_id!(ToolCallId);
-string_id!(ChangeSetId);
-string_id!(RequestId);
-string_id!(CallId);
-string_id!(ProviderId);
-string_id!(ModelId);
-string_id!(ContentRef);
-string_id!(HunkId);
-string_id!(ClientRequestId);
-
 /// Provider id of the `auto` sentinel model.
 pub const AUTO_PROVIDER_ID: &str = "auto";
 /// Model id of the `auto` sentinel model.
 pub const AUTO_MODEL_ID: &str = "auto";
-
-/// Provider/model pair used to select a model call.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
-#[serde(deny_unknown_fields)]
-pub struct ModelRef {
-    pub provider_id: ProviderId,
-    pub model_id: ModelId,
-}
-
-impl ModelRef {
-    /// Sentinel that asks the host to route each turn automatically.
-    #[must_use]
-    pub fn auto() -> Self {
-        Self {
-            provider_id: ProviderId::from(AUTO_PROVIDER_ID),
-            model_id: ModelId::from(AUTO_MODEL_ID),
-        }
-    }
-
-    #[must_use]
-    pub fn is_auto(&self) -> bool {
-        self.provider_id.as_str() == AUTO_PROVIDER_ID && self.model_id.as_str() == AUTO_MODEL_ID
-    }
-}
 
 /// Version token of a file, used for optimistic concurrency.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
@@ -394,14 +238,6 @@ impl schemars::transform::Transform for OptionalNotNull {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn safe_u64_rejects_values_above_the_javascript_limit() {
-        let allowed: SafeU64 = serde_json::from_str("9007199254740991").unwrap();
-        assert_eq!(allowed.get(), 9_007_199_254_740_991);
-        assert!(serde_json::from_str::<SafeU64>("9007199254740992").is_err());
-        assert_eq!(serde_json::to_string(&SafeU64::new(7)).unwrap(), "7");
-    }
 
     #[test]
     fn optional_fields_reject_null() {

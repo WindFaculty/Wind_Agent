@@ -94,6 +94,13 @@ impl Registry {
         }
     }
 
+    /// The schema of every type of the contract, by name.
+    pub fn definitions(&mut self) -> serde_json::Map<String, serde_json::Value> {
+        let mut definitions = self.schemas.take_definitions(true);
+        definitions.remove("SafeU64");
+        definitions
+    }
+
     pub fn method<M: Method>(&mut self) {
         let params = self.name::<M::Params>();
         let result = self.name::<M::Result>();

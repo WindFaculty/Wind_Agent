@@ -9,19 +9,29 @@
 //! own, `project`.
 
 mod approval;
+mod assistant;
 mod change;
+mod checkpoints;
+mod company;
 mod convert;
 #[cfg(debug_assertions)]
 pub mod dev;
 mod error;
 mod file;
+mod git;
 mod history;
+mod model;
 mod notes;
 mod notification;
+mod orchestration;
 mod session;
+mod setting;
 mod system;
 mod turn;
+mod usage;
+mod vm;
 mod workspace;
+mod worktrees;
 
 use std::io;
 use std::sync::Arc;
@@ -50,9 +60,14 @@ pub struct Bridge {
     sessions: session::Sessions,
     approvals: approval::Approvals,
     notifications: notification::Notifications,
+    vm: vm::Vm,
+    assistant: assistant::Assistant,
+    voice: assistant::Voice,
     notes: notes::Notes,
+    orchestration: orchestration::Orchestration,
     previews: file::Previews,
     workspaces: workspace::Workspaces,
+    models: model::Models,
     /// Ends the connections of this host.
     stop: CancellationToken,
 }
@@ -61,6 +76,7 @@ impl Bridge {
     /// Calls a v3 method.
     async fn v3<P: Serialize, R: DeserializeOwned>(&self, method: &str, params: &P) -> Result<R> {
         let params = serde_json::to_value(params).map_err(error::internal)?;
+        let params = without_nulls(params);
         let reply = self
             .v3_handlers
             .call(Arc::clone(&self.v3), method, params)
@@ -86,6 +102,22 @@ impl Bridge {
     }
 }
 
+/// Bỏ các trường `null` khi gọi handler v3: v3 phân biệt vắng mặt với `null`.
+fn without_nulls(value: serde_json::Value) -> serde_json::Value {
+    match value {
+        serde_json::Value::Object(map) => serde_json::Value::Object(
+            map.into_iter()
+                .filter(|(_, value)| !value.is_null())
+                .map(|(key, value)| (key, without_nulls(value)))
+                .collect(),
+        ),
+        serde_json::Value::Array(items) => {
+            serde_json::Value::Array(items.into_iter().map(without_nulls).collect())
+        }
+        other => other,
+    }
+}
+
 /// API v4 of one host process, ready to serve connections.
 pub struct Host {
     bridge: Arc<Bridge>,
@@ -98,7 +130,9 @@ impl Host {
     pub fn start(runtime: Arc<HostRuntime>) -> io::Result<Self> {
         let state = runtime.v3_state()?;
         let notifications = notification::Notifications::open(state.profile_root.root())?;
+        let vm = vm::Vm::open(&state)?;
         let notes = notes::Notes::open(state.profile_root.root())?;
+        let models = model::Models::new(&state);
         let (feed, events) = mpsc::unbounded_channel();
         let v3 = HostContext::detached(runtime, Arc::clone(&state), feed.clone());
         v3.install_host_shutdown_hook();
@@ -113,12 +147,18 @@ impl Host {
             sessions: session::Sessions::default(),
             approvals: approval::Approvals::default(),
             notifications,
+            vm,
+            assistant: assistant::Assistant::new(),
+            voice: assistant::Voice::new(),
             notes,
+            orchestration: orchestration::Orchestration::default(),
             previews: file::Previews::default(),
             workspaces: workspace::Workspaces::default(),
+            models,
             stop: CancellationToken::new(),
         });
         tokio::spawn(project(Arc::clone(&bridge), events));
+        vm::spawn(Arc::clone(&bridge));
         state.start_recovery();
 
         let mut router = Router::default();
@@ -127,12 +167,22 @@ impl Host {
         session::register(&mut router);
         turn::register(&mut router);
         approval::register(&mut router);
+        orchestration::register(&mut router);
         notification::register(&mut router);
+        vm::register(&mut router);
+        assistant::register(&mut router);
+        company::register(&mut router);
         change::register(&mut router);
+        checkpoints::register(&mut router);
         notes::register(&mut router);
         file::register(&mut router);
+        git::register(&mut router);
         workspace::register(&mut router);
+        worktrees::register(&mut router);
         workspace::start(&bridge);
+        model::register(&mut router);
+        usage::register(&mut router);
+        setting::register(&mut router);
         let describe = Arc::clone(&bridge);
         let server = Server::new(Arc::clone(&bridge), router, hub, move || HostDescription {
             build_id: system::build_id(),
@@ -184,10 +234,15 @@ async fn project(bridge: Arc<Bridge>, mut events: mpsc::UnboundedReceiver<HostEv
             Some(event) => {
                 session::project(&bridge, &event).await;
                 approval::project(&bridge, &event).await;
+                orchestration::project(&bridge, &event).await;
                 notification::project(&bridge, &event).await;
+                vm::project(&bridge, &event);
+                assistant::project(&bridge, &event).await;
+                assistant::voice_project(&bridge, &event);
                 system::project(&bridge, &event);
                 workspace::project(&bridge, &event).await;
                 notes::project(&bridge, &event).await;
+                model::project(&bridge, &event).await;
             }
         }
     }

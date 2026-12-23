@@ -965,7 +965,22 @@ fn complete_dispatch_tx(
         &run_id,
         &payload,
         now_ms,
-        |tx| apply_complete_dispatch(tx, request, breaker_threshold, now_ms),
+        |tx| {
+            let completion = apply_complete_dispatch(tx, request, breaker_threshold, now_ms)?;
+            let (activity, text) = super::worker_log::completion_lines(
+                completion.dispatch.outcome.as_ref(),
+                completion.dispatch.summary.as_deref(),
+            );
+            super::worker_log::finish_worker_tx(
+                tx,
+                &completion.dispatch.id,
+                &completion.dispatch.run_id,
+                &activity,
+                &text,
+                now_ms,
+            )?;
+            Ok(completion)
+        },
     )?;
     tx.commit()?;
     Ok(outcome)
@@ -1407,6 +1422,13 @@ fn mark_worker_unknown_tx(
     let message = send_message_tx(tx, &draft, &SendOptions::default(), now_ms)?;
     touch_orch_run_row(tx, &dispatch.run_id, now_ms)?;
     tokens::revoke_tx(tx, dispatch_id, now_ms)?;
+    let text = if to == OrchWorkerState::StartUnknown {
+        "Không rõ kết quả sau khi host khởi động lại"
+    } else {
+        "Không xác nhận được việc dừng worker"
+    };
+    super::store::set_worker_activity(tx, dispatch_id, text)?;
+    super::worker_log::append_worker_log_tx(tx, dispatch_id, &dispatch.run_id, text, now_ms)?;
     Ok(Some(message))
 }
 
@@ -1665,6 +1687,14 @@ fn apply_abandon_dispatch(
     crate::scheduler::trigger::attention::record_terminal_dispatch_tx(
         tx,
         &updated_dispatch,
+        now_ms,
+    )?;
+    super::worker_log::finish_worker_tx(
+        tx,
+        &updated_dispatch.id,
+        &updated_dispatch.run_id,
+        "Đã bỏ worker",
+        "Bạn bỏ worker không rõ kết quả",
         now_ms,
     )?;
     Ok(AbandonOutcome {

@@ -6,7 +6,7 @@ use rusqlite::{Connection, OptionalExtension, Transaction, params};
 use crate::{Anchor, Error, LineAnchor, ListQuery, NewNote, Note, Relocation, locate};
 
 /// Schema version stored in `PRAGMA user_version`.
-pub const SCHEMA_VERSION: u32 = 1;
+pub const SCHEMA_VERSION: u32 = 2;
 
 const SCHEMA: &str = "
 CREATE TABLE notes (
@@ -24,7 +24,32 @@ CREATE TABLE notes (
     updated_ms INTEGER NOT NULL
 );
 CREATE INDEX notes_list ON notes(workspace_id, created_ms, note_id);
+CREATE TABLE note_files (
+    note_id TEXT PRIMARY KEY NOT NULL,
+    size INTEGER NOT NULL,
+    mtime_ns INTEGER NOT NULL,
+    hash TEXT
+);
 ";
+
+const MIGRATE_1_TO_2: &str = "
+CREATE TABLE IF NOT EXISTS note_files (
+    note_id TEXT PRIMARY KEY NOT NULL,
+    size INTEGER NOT NULL,
+    mtime_ns INTEGER NOT NULL,
+    hash TEXT
+);
+";
+
+/// Fingerprint of the file when the note was last placed on it. `hash` is the
+/// SHA-256 hex of the content, or `None` when the file was missing then.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct FileMark {
+    pub size: u64,
+    /// Modification time in nanoseconds since the Unix epoch.
+    pub mtime_ns: i64,
+    pub hash: Option<String>,
+}
 
 const BY_ID: &str = "SELECT note_id, workspace_id, change_id, path, anchor, body, resolved, outdated, revision, created_ms, updated_ms FROM notes WHERE note_id = ?1";
 
@@ -165,8 +190,52 @@ impl NoteStore {
         let note = by_id(&tx, note_id)?.ok_or(Error::NotFound)?;
         check_revision(&note, expected_revision)?;
         tx.execute("DELETE FROM notes WHERE note_id = ?1", params![note_id])?;
+        tx.execute(
+            "DELETE FROM note_files WHERE note_id = ?1",
+            params![note_id],
+        )?;
         tx.commit()?;
         Ok(note)
+    }
+
+    /// The file fingerprint saved for a note, when there is one.
+    ///
+    /// Blocks on SQLite; call it from a blocking thread (`spawn_blocking`).
+    pub fn file_mark(&self, note_id: &str) -> Result<Option<FileMark>, Error> {
+        let conn = lock(&self.conn);
+        let mark = conn
+            .query_row(
+                "SELECT size, mtime_ns, hash FROM note_files WHERE note_id = ?1",
+                params![note_id],
+                |row| {
+                    Ok(FileMark {
+                        size: from_millis(row.get(0)?),
+                        mtime_ns: row.get(1)?,
+                        hash: row.get(2)?,
+                    })
+                },
+            )
+            .optional()?;
+        Ok(mark)
+    }
+
+    /// Saves the file fingerprint after a note was placed on its file.
+    ///
+    /// Blocks on SQLite; call it from a blocking thread (`spawn_blocking`).
+    pub fn set_file_mark(&self, note_id: &str, mark: &FileMark) -> Result<(), Error> {
+        let conn = lock(&self.conn);
+        conn.execute(
+            "INSERT INTO note_files (note_id, size, mtime_ns, hash) VALUES (?1, ?2, ?3, ?4)
+             ON CONFLICT(note_id) DO UPDATE SET
+                size = excluded.size, mtime_ns = excluded.mtime_ns, hash = excluded.hash",
+            params![
+                note_id,
+                millis(mark.size),
+                mark.mtime_ns,
+                mark.hash.as_deref()
+            ],
+        )?;
+        Ok(())
     }
 
     /// Notes of a workspace, oldest first, filtered by file and/or change set
@@ -246,6 +315,10 @@ fn open_connection(path: &Path) -> Result<Connection, Error> {
     match version {
         0 => {
             conn.execute_batch(SCHEMA)?;
+            conn.pragma_update(None, "user_version", SCHEMA_VERSION)?;
+        }
+        1 => {
+            conn.execute_batch(MIGRATE_1_TO_2)?;
             conn.pragma_update(None, "user_version", SCHEMA_VERSION)?;
         }
         found if found == SCHEMA_VERSION => {}
@@ -341,6 +414,58 @@ mod tests {
                 expected: SCHEMA_VERSION
             }
         ));
+    }
+
+    #[test]
+    fn a_version_one_database_gains_file_marks() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("notes.db");
+        {
+            let conn = Connection::open(&path).unwrap();
+            conn.execute_batch(
+                "CREATE TABLE notes (
+                    seq INTEGER PRIMARY KEY AUTOINCREMENT,
+                    note_id TEXT NOT NULL UNIQUE,
+                    workspace_id TEXT NOT NULL,
+                    change_id TEXT,
+                    path TEXT NOT NULL,
+                    anchor TEXT NOT NULL,
+                    body TEXT NOT NULL,
+                    resolved INTEGER NOT NULL,
+                    outdated INTEGER NOT NULL,
+                    revision INTEGER NOT NULL,
+                    created_ms INTEGER NOT NULL,
+                    updated_ms INTEGER NOT NULL
+                );",
+            )
+            .unwrap();
+            conn.pragma_update(None, "user_version", 1).unwrap();
+        }
+        let store = NoteStore::open(&path).unwrap();
+        let note = store
+            .add(
+                NewNote {
+                    workspace_id: "ws".into(),
+                    change_id: None,
+                    path: "a.txt".into(),
+                    anchor: Anchor::Quote(crate::TextQuote {
+                        exact: "x".into(),
+                        ..crate::TextQuote::default()
+                    }),
+                    body: "note".into(),
+                },
+                10,
+            )
+            .unwrap();
+        let mark = FileMark {
+            size: 12,
+            mtime_ns: 34,
+            hash: Some("ab".into()),
+        };
+        store.set_file_mark(&note.note_id, &mark).unwrap();
+        assert_eq!(store.file_mark(&note.note_id).unwrap(), Some(mark.clone()));
+        store.delete(&note.note_id, None).unwrap();
+        assert_eq!(store.file_mark(&note.note_id).unwrap(), None);
     }
 
     #[test]

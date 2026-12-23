@@ -81,6 +81,9 @@ pub struct UsageCallRecord {
     /// Decimal string in US dollars; `None` when the price is unknown.
     pub cost_usd: Option<String>,
     pub ok: bool,
+    /// Name of the error code when the ledger kept one; `None` for rows that
+    /// only carry the error text.
+    pub error_code: Option<String>,
     pub error: Option<String>,
 }
 
@@ -141,12 +144,13 @@ impl Bucket {
     }
 }
 
-/// Totals of cost, tokens, calls and failures by UTC day, provider and model
-/// for `[from_ms, to_ms)`.
+/// Totals of cost, tokens, calls and failures by day, provider and model for
+/// `[from_ms, to_ms)`; days are cut `utc_offset_minutes` east of UTC.
 pub async fn usage_summary(
     state: &Arc<HostState>,
     from_ms: u64,
     to_ms: u64,
+    utc_offset_minutes: i32,
 ) -> Result<UsageSummary, ErrorCode> {
     if to_ms < from_ms {
         return Err(ErrorCode::InvalidParams);
@@ -155,7 +159,7 @@ pub async fn usage_summary(
     let to = i64::try_from(to_ms).map_err(|_| ErrorCode::InvalidParams)?;
     let rows = state
         .index
-        .reader(move |reader| reader.usage_breakdown(from, to))
+        .reader(move |reader| reader.usage_breakdown(from, to, utc_offset_minutes))
         .await?;
     let mut total = Bucket::default();
     let mut days: BTreeMap<String, Bucket> = BTreeMap::new();
@@ -235,7 +239,7 @@ pub async fn usage_call_list(
     let items: Vec<UsageCallRecord> = page
         .rows
         .iter()
-        .map(|row| call_record(state, row))
+        .map(|row| call_from_row(state, row))
         .collect();
     let next_cursor = if page.has_more {
         page.rows
@@ -252,7 +256,8 @@ pub async fn usage_call_list(
     })
 }
 
-fn call_record(state: &HostState, row: &ModelCallRow) -> UsageCallRecord {
+/// Converts one ledger row into the core call record.
+pub fn call_from_row(state: &HostState, row: &ModelCallRow) -> UsageCallRecord {
     let provider_id = ProviderId::from(row.provider_id.as_str());
     let model_id = ModelId::from(row.model_id.as_str());
     let cache_total = match (row.cache_read_tokens, row.cache_write_tokens) {
@@ -309,6 +314,7 @@ fn call_record(state: &HostState, row: &ModelCallRow) -> UsageCallRecord {
         tokens,
         cost_usd,
         ok: error.is_none(),
+        error_code: None,
         error,
     }
 }
