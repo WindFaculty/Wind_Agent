@@ -306,6 +306,51 @@ async fn files_that_cannot_be_indexed_are_listed_as_skipped() {
     assert_eq!(view.skipped_total, 3);
 }
 
+fn junction(link: &Path, target: &Path) {
+    let output = std::process::Command::new("cmd")
+        .args(["/C", "mklink", "/J"])
+        .arg(link)
+        .arg(target)
+        .output()
+        .expect("run mklink");
+    assert!(output.status.success(), "{output:?}");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn files_behind_a_junction_out_of_the_workspace_are_never_read() {
+    let fixture = Fixture::new();
+    let outside = fixture.dir.path().join("outside");
+    std::fs::create_dir_all(&outside).expect("outside");
+    std::fs::write(outside.join("private.rs"), "make the extractor panic\n").expect("write");
+    let workspace = fixture.workspace("ws");
+    write(&workspace, "ok.rs", "fine\n");
+    junction(&workspace.root().join("before"), &outside);
+    let (index, _changes) = fixture.open(&workspace);
+
+    let first = ready(&index).await;
+    assert_eq!(contents(&first).keys().collect::<Vec<_>>(), ["ok.rs"]);
+    // Reading it would panic the extractor and list it as skipped.
+    assert_eq!(first.skipped_total, 0, "{:?}", first.skipped);
+
+    junction(&workspace.root().join("after"), &outside);
+    std::fs::write(outside.join("private.rs"), "make the extractor panic 2\n").expect("write");
+    write(&workspace, "later.rs", "fine too\n");
+    let started = Instant::now();
+    let second = loop {
+        let view = ready(&index).await;
+        if contents(&view).contains_key("later.rs") {
+            break view;
+        }
+        assert!(started.elapsed() < SETTLE, "{:?}", contents(&view));
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    };
+    assert_eq!(
+        contents(&second).keys().collect::<Vec<_>>(),
+        ["later.rs", "ok.rs"]
+    );
+    assert_eq!(second.skipped_total, 0, "{:?}", second.skipped);
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn reopening_and_a_second_workspace_stay_accurate() {
     let fixture = Fixture::new();
