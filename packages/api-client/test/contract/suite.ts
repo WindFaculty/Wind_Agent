@@ -6,14 +6,18 @@
 import { describe, expect, test } from "bun:test";
 
 import {
+  applyOrchestrationEvent,
   applySessionEvent,
   createClient,
   isApiError,
+  orchestrationView,
   sessionView,
   type Approval,
   type Client,
   type MethodName,
   type ModelRef,
+  type OrchestrationView,
+  type OrchestrationWorker,
   type SessionEvent,
   type SessionsEvent,
   type SessionView,
@@ -36,7 +40,11 @@ export const PROMPTS = {
   approval: "Đẩy nhánh lên remote",
 } as const;
 
-export type ContractNeed = keyof typeof PROMPTS;
+/**
+ * `orchestration`: the workspace has a run with at least two workers that stay
+ * running long enough to be paused and reassigned.
+ */
+export type ContractNeed = keyof typeof PROMPTS | "orchestration";
 
 export interface ContractHost {
   transport: Transport;
@@ -253,7 +261,131 @@ function approvalScenario(decision: "allow" | "deny"): Scenario {
   };
 }
 
+const ACTIVE: ReadonlySet<string> = new Set([
+  "queued",
+  "starting",
+  "running",
+  "waiting_user",
+  "paused",
+]);
+
+const workersOf = (view: OrchestrationView): OrchestrationWorker[] =>
+  view.tasks.flatMap((task) => task.workers);
+
+/** A management screen on the newest run of the workspace that has running workers. */
+async function followRun({ api, host }: Context) {
+  const { items } = await api.orchestration.run.list({ workspace_id: host.workspaceId });
+  for (const { run_id } of items) {
+    const snapshot = await api.orchestration.run.get({ run_id });
+    const running = workersOf(snapshot).filter((worker) => worker.state === "running");
+    if (running.length < 2) continue;
+    const screen = {
+      run_id,
+      view: orchestrationView(snapshot),
+      running,
+      resyncs: 0,
+      worker(id: string): OrchestrationWorker {
+        const found = workersOf(screen.view).find((worker) => worker.worker_id === id);
+        if (!found) throw new Error(`không có worker ${id}`);
+        return found;
+      },
+      /** The events so far must rebuild what the host answers now. */
+      async matchesHost(): Promise<void> {
+        const end = Date.now() + 10_000;
+        for (;;) {
+          const fresh = orchestrationView(await api.orchestration.run.get({ run_id }));
+          if (Bun.deepEquals(screen.view, fresh) || Date.now() > end) {
+            expect(screen.view).toEqual(fresh);
+            return;
+          }
+          await new Promise((resolve) => setTimeout(resolve, 5));
+        }
+      },
+    };
+    await api.event.subscribe(
+      [{ topic: `orchestration:${run_id}`, since: snapshot.watermark }],
+      (event) => (screen.view = applyOrchestrationEvent(screen.view, event)),
+      {
+        onResync: async () => {
+          screen.resyncs += 1;
+          const fresh = await api.orchestration.run.get({ run_id });
+          screen.view = orchestrationView(fresh);
+          return fresh.watermark;
+        },
+      },
+    );
+    return screen;
+  }
+  throw new Error("host không có lần điều phối nào đang chạy hai worker");
+}
+
 const SCENARIOS: Scenario[] = [
+  {
+    name: "điều phối: tạm dừng, tiếp tục, giao lại",
+    needs: [
+      "orchestration.run.list",
+      "orchestration.run.get",
+      "orchestration.worker.pause",
+      "orchestration.worker.resume",
+      "orchestration.worker.reassign",
+    ],
+    host: "orchestration",
+    async run(context) {
+      const screen = await followRun(context);
+      const { worker } = context.api.orchestration;
+      const [first, second] = screen.running as [OrchestrationWorker, OrchestrationWorker];
+      const worker_id = first.worker_id;
+
+      await worker.pause({ worker_id });
+      await until(() => screen.worker(worker_id).state === "paused", "tạm dừng");
+      await expect(worker.pause({ worker_id })).rejects.toMatchObject({ code: "invalid_state" });
+      await worker.resume({ worker_id });
+      await until(() => screen.worker(worker_id).state !== "paused", "tiếp tục");
+
+      const model_ref = { provider_id: first.model_ref.provider_id, model_id: "other-model" };
+      const next = await worker.reassign({ worker_id: second.worker_id, model_ref });
+      expect(next).toMatchObject({ task_id: second.task_id, runner: second.runner, model_ref });
+      expect(next.worker_id).not.toBe(second.worker_id);
+      await until(
+        () =>
+          workersOf(screen.view).some((w) => w.worker_id === next.worker_id) &&
+          !ACTIVE.has(screen.worker(second.worker_id).state),
+        "giao lại",
+      );
+      await expect(worker.resume({ worker_id: second.worker_id })).rejects.toMatchObject({
+        code: "invalid_state",
+      });
+      expect(screen.resyncs).toBe(0);
+    },
+  },
+  {
+    name: "điều phối: ảnh chụp cũ cộng sự kiện bằng ảnh chụp mới",
+    needs: ["orchestration.run.list", "orchestration.run.get", "orchestration.worker.stop"],
+    host: "orchestration",
+    async run(context) {
+      const screen = await followRun(context);
+      const { worker } = context.api.orchestration;
+      const started = screen.view;
+      // Let the workers make some progress of their own first.
+      await until(() => screen.view !== started, "tiến độ của worker");
+      await screen.matchesHost();
+      // Stopping everything ends the changes, so the comparison is stable.
+      const stopped = new Set<string>();
+      for (;;) {
+        const next = workersOf(screen.view).find(
+          (w) => ACTIVE.has(w.state) && !stopped.has(w.worker_id),
+        );
+        if (!next) break;
+        stopped.add(next.worker_id);
+        await worker.stop({ worker_id: next.worker_id }).catch((error: unknown) => {
+          // It can finish on its own while the command is on the way.
+          if (!isApiError(error, "invalid_state")) throw error;
+        });
+      }
+      await screen.matchesHost();
+      expect(screen.resyncs).toBe(0);
+    },
+  },
   {
     name: "bắt tay và supports",
     needs: [],

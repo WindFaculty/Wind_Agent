@@ -25,18 +25,18 @@ describe("overview and notifications", () => {
   test("follow a turn that asks for approval", async () => {
     const run = await watched("approval");
     const { host, session } = run;
-    // The scenario starts with one approval of a background run.
+    // A background run and a worker of the sample plan are waiting already.
     expect(run.overview).toMatchObject({
       running_sessions: [],
-      pending_approvals: 1,
-      unread_notifications: 1,
+      pending_approvals: 2,
+      unread_notifications: 2,
     });
     host.startTurn(session);
     host.advance(10_000);
     expect(run.overviews().at(-1)).toMatchObject({
       running_sessions: [session],
-      pending_approvals: 2,
-      unread_notifications: 2,
+      pending_approvals: 3,
+      unread_notifications: 3,
     });
     const added = run.noticed("notification.added");
     expect(added).toHaveLength(1);
@@ -50,7 +50,7 @@ describe("overview and notifications", () => {
     expect(run.noticed("notification.updated").at(-1)).toMatchObject({ resolved: true });
     const last = run.overviews().at(-1) as Overview;
     expect(last.running_sessions).toEqual([]);
-    expect(last.pending_approvals).toBe(1);
+    expect(last.pending_approvals).toBe(2);
     expect(last.tokens_today).toBeGreaterThan(run.overview.tokens_today);
     expect(host.send("overview.get", {}).overview).toEqual(last);
   });
@@ -70,13 +70,13 @@ describe("overview and notifications", () => {
   test("reading marks them once", async () => {
     const run = await watched("approval");
     const { host } = run;
-    expect(host.send("notification.read", { notification_ids: ["ntf_none"] }).unread_count).toBe(1);
+    expect(host.send("notification.read", { notification_ids: ["ntf_none"] }).unread_count).toBe(2);
     expect(host.send("notification.read", {}).unread_count).toBe(0);
     expect(host.send("notification.read", {}).unread_count).toBe(0);
     expect(host.send("notification.list", { only_unread: true }).items).toEqual([]);
     expect(host.send("notification.list", {}).items[0]?.read).toBe(true);
     host.advance(5000);
-    expect(run.noticed("notification.updated")).toHaveLength(1);
+    expect(run.noticed("notification.updated")).toHaveLength(2);
     expect(run.overviews().at(-1)?.unread_notifications).toBe(0);
   });
 

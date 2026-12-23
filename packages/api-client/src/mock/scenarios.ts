@@ -1,4 +1,10 @@
-import type { Spec } from "../generated/types";
+import type {
+  OrchestrationTask,
+  OrchestrationWorker,
+  OrchestrationWorkerState,
+  Spec,
+  WorkerPlace,
+} from "../generated/types";
 import { apiError } from "./fail";
 import { DEFAULT_MODEL, FALLBACK_MODEL, MOCK_WORKSPACE_ID, type Store } from "./state";
 import type { Script, Step, TurnRun } from "./turns";
@@ -66,6 +72,298 @@ function seedHistory(store: Store, title: string, age: number): void {
   );
 }
 
+interface SampleWorker {
+  title: string;
+  runner: string;
+  model: string;
+  state: OrchestrationWorkerState;
+  progress: number;
+  place: WorkerPlace;
+  spec: string;
+  /** Minutes before now. */
+  startedAgo?: number;
+  finishedAgo?: number;
+  calls: number;
+  tokens: number;
+  cost: string;
+  files: string[];
+  log: [minutesAgo: number, text: string][];
+  todos: string[];
+}
+
+const VM1: WorkerPlace = { type: "vm", vm_id: "Máy ảo 1" };
+const HOST: WorkerPlace = { type: "host" };
+
+// The plan of the design: four steps and six workers, seen at 09:42 of its day.
+const PLAN: [step: string, workers: SampleWorker[]][] = [
+  [
+    "Khảo sát giao diện cũ",
+    [
+      {
+        title: "Khảo sát màn hình",
+        runner: "acp:agy",
+        model: "GLM-5.3",
+        state: "succeeded",
+        progress: 1,
+        place: HOST,
+        spec: "Liệt kê mọi màn hình đang có, đề xuất giữ hoặc bỏ, ghi vào docs/khao-sat.md.",
+        startedAgo: 29,
+        finishedAgo: 23,
+        calls: 21,
+        tokens: 182_000,
+        cost: "0.10",
+        files: ["docs/khao-sat.md"],
+        log: [
+          [29, "Đọc 44 file giao diện"],
+          [25, "Viết bản khảo sát"],
+          [23, "Agent chính đã kiểm tra và nhận"],
+        ],
+        todos: ["Đọc giao diện cũ", "Viết bản khảo sát"],
+      },
+    ],
+  ],
+  [
+    "Dựng khung 5 trang",
+    [
+      {
+        title: "Khung trang và thanh bên",
+        runner: "codex",
+        model: "GPT-6.3 Astra",
+        state: "running",
+        progress: 0.7,
+        place: VM1,
+        spec: "Dựng thanh trên cùng, thanh bên 5 trang và cơ chế chuyển trang. Không đụng tới phần chat.",
+        startedAgo: 20,
+        calls: 48,
+        tokens: 341_000,
+        cost: "1.90",
+        files: ["src/app/AppShell.tsx", "src/app/Rail.tsx"],
+        log: [
+          [20, "Nhận việc"],
+          [16, "Tạo Rail.tsx"],
+          [8, "Chuyển trang chạy được, 6 test đạt"],
+          [2, "Bắt đầu thay AppShell.tsx"],
+        ],
+        todos: ["Tạo thanh bên", "Chuyển trang", "Thay AppShell.tsx", "Sửa src/app/AppShell.tsx"],
+      },
+      {
+        title: "Khung chat và giọng nói",
+        runner: "acp:opencode",
+        model: "DeepSeek V4.1 Flash",
+        state: "running",
+        progress: 0.45,
+        place: VM1,
+        spec: "Dựng khung chat, ô nhập và thanh cuộc gọi liên tục có bản chữ song song.",
+        startedAgo: 19,
+        calls: 63,
+        tokens: 268_000,
+        cost: "0.10",
+        files: ["src/chat/Composer.tsx"],
+        log: [
+          [19, "Nhận việc"],
+          [13, "Dựng danh sách tin nhắn"],
+          [4, "Dựng thanh cuộc gọi"],
+          [1, "Chạy 12 test, 2 test lỗi, đang sửa"],
+        ],
+        todos: ["Dựng tin nhắn", "Dựng thanh cuộc gọi", "Thử ô nhập trong trình duyệt", "Sửa test"],
+      },
+      {
+        title: "Cây thư mục và khung xem",
+        runner: "acp:opencode",
+        model: "Muse Ember 1.1",
+        state: "waiting_user",
+        progress: 0.3,
+        place: HOST,
+        spec: "Dựng cây thư mục, mở file ở chế độ xem, hỗ trợ sửa, ghi chú và chia đôi màn hình.",
+        startedAgo: 18,
+        calls: 31,
+        tokens: 154_000,
+        cost: "0.00",
+        files: [],
+        log: [
+          [18, "Nhận việc"],
+          [11, "Cây thư mục chạy được"],
+          [2, "Xin quyền cài react-resizable-panels"],
+        ],
+        todos: ["Cây thư mục", "Dựng tay nắm kéo cột", "Ghi chú", "Chia đôi màn hình"],
+      },
+    ],
+  ],
+  [
+    "Nối dữ liệu thật",
+    [
+      {
+        title: "Nối API v4",
+        runner: "codex",
+        model: "GPT-6.3 Astra",
+        state: "queued",
+        progress: 0,
+        place: VM1,
+        spec: "Thay dữ liệu mẫu bằng lệnh gọi API v4 thật cho cả 5 trang.",
+        calls: 0,
+        tokens: 0,
+        cost: "0.00",
+        files: [],
+        log: [],
+        todos: ["Nối trang Agent", "Nối trang Quản lý", "Nối các trang còn lại"],
+      },
+    ],
+  ],
+  [
+    "Kiểm tra và sửa lỗi",
+    [
+      {
+        title: "Kiểm tra toàn bộ",
+        runner: "acp:agy",
+        model: "GLM-5.3",
+        state: "queued",
+        progress: 0,
+        place: { type: "vm", vm_id: "Máy ảo 2" },
+        spec: "Chạy toàn bộ test, thử từng trang trên màn hình nhỏ và lớn, lập danh sách lỗi.",
+        calls: 0,
+        tokens: 0,
+        cost: "0.00",
+        files: [],
+        log: [],
+        todos: ["Chạy test", "Thử từng trang", "Lập danh sách lỗi"],
+      },
+    ],
+  ],
+];
+
+const ACTIVITY: Partial<Record<OrchestrationWorkerState, string>> = {
+  succeeded: "Đã nộp kết quả",
+  running: "Đang làm",
+  waiting_user: "Chờ bạn cho phép cài gói",
+  queued: "Chờ tới lượt",
+};
+
+function seedOrchestration(store: Store, sessionId: string): void {
+  const now = store.now();
+  const ago = (minutes: number) => now - minutes * 60_000;
+  const runId = store.id("orc");
+  const tasks: OrchestrationTask[] = [];
+  const logs = new Map<string, { at_ms: number; text: string }[]>();
+  const todos = new Map<string, string[]>();
+  const workers: OrchestrationWorker[] = [];
+  let previous: string[] = [];
+
+  for (const [title, samples] of PLAN) {
+    const step = store.id("tsk");
+    const base = { kind: "work" as const, state: "pending" as const, deps: previous };
+    tasks.push({ ...base, task_id: step, title, spec: title, workers: [] });
+    for (const sample of samples) {
+      const worker: OrchestrationWorker = {
+        worker_id: store.id("wrk"),
+        task_id: store.id("tsk"),
+        title: sample.title,
+        runner: sample.runner,
+        model_ref: { provider_id: "openrouter", model_id: sample.model },
+        place: sample.place,
+        state: sample.state,
+        activity:
+          sample.state === "running"
+            ? (sample.todos[Math.floor(sample.progress * sample.todos.length)] as string)
+            : (ACTIVITY[sample.state] as string),
+        calls: sample.calls,
+        usage: {
+          input_tokens: sample.tokens,
+          output_tokens: 0,
+          reasoning_tokens: 0,
+          cached_tokens: 0,
+        },
+        cost_usd: sample.cost,
+        files: sample.files.map((path) => ({
+          path,
+          kind: "modified",
+          added_lines: 40,
+          removed_lines: 6,
+        })),
+        spec: sample.spec,
+        ...(sample.startedAgo !== undefined && {
+          started_ms: ago(sample.startedAgo),
+          progress: sample.progress,
+        }),
+        ...(sample.finishedAgo !== undefined && { finished_ms: ago(sample.finishedAgo) }),
+      };
+      tasks.push({
+        ...base,
+        task_id: worker.task_id,
+        parent_id: step,
+        title: sample.title,
+        spec: sample.spec,
+        workers: [worker],
+      });
+      workers.push(worker);
+      store.tokens += sample.tokens;
+      logs.set(
+        worker.worker_id,
+        sample.log.map(([minutes, text]) => ({ at_ms: ago(minutes), text })),
+      );
+      todos.set(worker.worker_id, sample.todos);
+    }
+    previous = [step];
+  }
+
+  const waiting = workers.find((worker) => worker.state === "waiting_user") as OrchestrationWorker;
+  const asking = workers.find((worker) => worker.title === "Khung chat và giọng nói");
+  const last = workers.at(-1) as OrchestrationWorker;
+  store.plans.set(runId, {
+    run: {
+      run_id: runId,
+      objective: "Làm lại giao diện Wind Agent",
+      workspace_id: MOCK_WORKSPACE_ID,
+      coordinator_session_id: sessionId,
+      state: "running",
+      created_ms: ago(30),
+      updated_ms: ago(1),
+    },
+    tasks,
+    gates: [
+      {
+        gate_id: store.id("gat"),
+        task_id: last.task_id,
+        question: "Kiểm tra trên màn hình nhỏ, màn hình lớn hay cả hai?",
+        options: ["Cả hai", "Chỉ màn hình lớn"],
+        state: "pending",
+        created_ms: ago(20),
+      },
+    ],
+    messages: [
+      {
+        message_id: store.id("msg"),
+        ...(asking && { worker_id: asking.worker_id }),
+        kind: "question",
+        from: `agent:${asking?.worker_id}`,
+        to: "@all",
+        subject: "Nút trong thanh cuộc gọi",
+        body: "Thanh cuộc gọi có cần nút tắt micro riêng không?",
+        created_ms: ago(3),
+      },
+    ],
+    plan_path: "docs/ke-hoach.html",
+    logs,
+    todos,
+  });
+  const session = store.record(sessionId).session;
+  session.orchestration_run_id = runId;
+
+  waiting.approval_id = store.requestApproval({
+    category: "install_or_download",
+    summary: "Cài gói react-resizable-panels để kéo đổi độ rộng cột.",
+    command: "bun add react-resizable-panels",
+    paths: ["package.json"],
+    can_remember: true,
+    source: {
+      workspace_id: MOCK_WORKSPACE_ID,
+      session_id: sessionId,
+      orchestration_run_id: runId,
+      worker_id: waiting.worker_id,
+      label: waiting.title,
+    },
+  }).approval_id;
+}
+
 /** The newest conversation of the design: plan first, then work shared between workers. */
 function seedRedesign(store: Store): void {
   const at = store.now() - 60_000;
@@ -73,6 +371,7 @@ function seedRedesign(store: Store): void {
     workspace_id: MOCK_WORKSPACE_ID,
     model_ref: DEFAULT_MODEL,
     title: "Làm lại giao diện",
+    mode: "orchestrate",
     created_ms: at,
     updated_ms: at,
     last_turn_state: "completed",
@@ -127,6 +426,7 @@ function seedRedesign(store: Store): void {
   answer(
     "Bước 2 đang chạy với 3 worker. Có một việc cần bạn quyết định: worker cây thư mục muốn cài thêm một gói để kéo đổi độ rộng cột.",
   );
+  seedOrchestration(store, record.session.session_id);
 }
 
 function seedPlanAndSpec(store: Store): void {
