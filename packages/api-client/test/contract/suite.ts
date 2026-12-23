@@ -44,6 +44,7 @@ import { modelScenarios } from "./suite/model";
 import { settingScenarios } from "./suite/setting";
 import { codeScenarios } from "./suite/code";
 import { browserScenarios } from "./suite/browser";
+import { overviewScenarios } from "./suite/overview";
 
 /** What the fake model of a real host has to react to. */
 export const PROMPTS = {
@@ -447,6 +448,7 @@ const SCENARIOS: Scenario[] = [
   ...browserScenarios,
   ...modelScenarios,
   ...settingScenarios,
+  ...overviewScenarios,
   {
     name: "điều phối: tạm dừng, tiếp tục, giao lại",
     needs: [

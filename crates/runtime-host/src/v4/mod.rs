@@ -26,6 +26,7 @@ mod model;
 mod notes;
 mod notification;
 mod orchestration;
+mod overview;
 mod session;
 mod setting;
 mod system;
@@ -68,6 +69,7 @@ pub struct Bridge {
     browser: browser::Browser,
     notes: notes::Notes,
     orchestration: orchestration::Orchestration,
+    overviews: overview::OverviewFeed,
     previews: file::Previews,
     workspaces: workspace::Workspaces,
     models: model::Models,
@@ -157,6 +159,7 @@ impl Host {
             browser: browser::Browser::default(),
             notes,
             orchestration: orchestration::Orchestration::default(),
+            overviews: overview::OverviewFeed::default(),
             previews: file::Previews::default(),
             workspaces: workspace::Workspaces::default(),
             models,
@@ -174,6 +177,7 @@ impl Host {
         turn::register(&mut router);
         approval::register(&mut router);
         orchestration::register(&mut router);
+        overview::register(&mut router);
         notification::register(&mut router);
         vm::register(&mut router);
         assistant::register(&mut router);
@@ -188,6 +192,7 @@ impl Host {
         workspace::register(&mut router);
         worktrees::register(&mut router);
         workspace::start(&bridge);
+        overview::start(&bridge);
         model::register(&mut router);
         usage::register(&mut router);
         setting::register(&mut router);
@@ -252,6 +257,7 @@ async fn project(bridge: Arc<Bridge>, mut events: mpsc::UnboundedReceiver<HostEv
                 workspace::project(&bridge, &event).await;
                 notes::project(&bridge, &event).await;
                 model::project(&bridge, &event).await;
+                overview::project(&bridge);
             }
         }
     }

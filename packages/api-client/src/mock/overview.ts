@@ -46,15 +46,18 @@ export function overviewOf(store: Store): Overview {
         memory_used_mib: 9_200 + 600 * running.length,
         memory_total_mib: 32_768,
       },
-      ...[...machinesOf(store).machines.values()].map((machine) => {
-        const status = machinesOf(store).status(machine);
-        return {
-          name: machine.title,
-          cpu_ratio: (status.cpu_percent_x100 ?? 0) / 10_000,
-          memory_used_mib: (status.ram_bytes ?? 0) / (1024 * 1024),
-          memory_total_mib: machine.memoryMib,
-        };
-      }),
+      ...[...machinesOf(store).machines.values()]
+        .filter((machine) => machine.running)
+        .map((machine) => {
+          const status = machinesOf(store).status(machine);
+          return {
+            vm_id: machine.vmId,
+            name: machine.title,
+            cpu_ratio: (status.cpu_percent_x100 ?? 0) / 10_000,
+            memory_used_mib: Math.floor((status.ram_bytes ?? 0) / (1024 * 1024)),
+            memory_total_mib: machine.memoryMib,
+          };
+        }),
     ],
     providers_enabled: enabled.length,
     providers_healthy: enabled.filter((provider) => provider.healthy).length,
