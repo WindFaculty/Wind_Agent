@@ -6179,6 +6179,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "windagent-rpc"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_json",
+ "tokio",
+ "uuid",
+ "windagent-api-v4",
+]
+
+[[package]]
 name = "windagent-runtime-host"
 version = "0.1.0"
 dependencies = [

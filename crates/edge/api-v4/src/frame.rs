@@ -36,7 +36,7 @@ pub struct Response {
 #[serde(rename_all = "snake_case")]
 pub enum Outcome {
     Result(Value),
-    Error(Box<RpcError>),
+    Error(RpcError),
 }
 
 #[derive(Debug, Clone, PartialEq, Deserialize, Serialize)]
@@ -68,7 +68,7 @@ impl Response {
             id,
             outcome: match outcome {
                 Ok(value) => Outcome::Result(value),
-                Err(error) => Outcome::Error(Box::new(error.into())),
+                Err(error) => Outcome::Error(error.into()),
             },
         }
     }

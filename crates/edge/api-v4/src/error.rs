@@ -69,7 +69,7 @@ pub struct ApiError {
     pub message: String,
     pub retryable: bool,
     pub retry_after_ms: Option<SafeU64>,
-    pub details: Option<ErrorDetails>,
+    pub details: Option<Box<ErrorDetails>>,
 }
 
 impl ApiError {
@@ -94,7 +94,7 @@ impl ApiError {
 
     #[must_use]
     pub fn with_details(mut self, details: ErrorDetails) -> Self {
-        self.details = Some(details);
+        self.details = Some(Box::new(details));
         self
     }
 }
