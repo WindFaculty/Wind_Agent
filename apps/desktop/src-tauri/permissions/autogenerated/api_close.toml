@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-api-close"
+description = "Enables the api_close command without any pre-configured scope."
+commands.allow = ["api_close"]
+
+[[permission]]
+identifier = "deny-api-close"
+description = "Denies the api_close command without any pre-configured scope."
+commands.deny = ["api_close"]
