@@ -21,8 +21,11 @@ WORKER_MARK = "You are a dispatched worker."  # the host's preamble of a dispatc
 
 
 class Proxy:
-    def __init__(self, key: str, model: str, upstream: str = UPSTREAM, quota=None, coordinator=None):
+    def __init__(self, key: str, model: str, upstream: str = UPSTREAM, quota=None, coordinator=None,
+                 upstream_model: str | None = None, headers: dict | None = None):
         self.key, self.model, self.quota = key, model, quota
+        self.upstream_model = upstream_model  # the same model under the upstream's own name
+        self.headers = headers or {}
         self.coordinator = coordinator  # {"kind", "spec"}: script the coordinator's turns
         self.upstream = urllib.parse.urlsplit(upstream)
         self.calls: list[dict] = []
@@ -81,6 +84,8 @@ class Proxy:
                 self.calls.append({"status": None, "error": "free-models-per-day (benchmark floor)",
                                    "sent": False})
             return self._refuse(handler, 429, "free-models-per-day (benchmark floor)")
+        if self.upstream_model:
+            body = json.dumps({**request, "model": self.upstream_model}).encode()
         call = {"status": None, "error": None, "finish_reason": None, "usage": {}, "sent": True,
                 "max_tokens": request.get("max_tokens"), "temperature": request.get("temperature"),
                 "worker": is_worker_request(request.get("messages") or [])}
@@ -91,7 +96,8 @@ class Proxy:
         started = False
         try:
             conn.request("POST", self.upstream.path + "/chat/completions", body=body,
-                         headers={"Authorization": "Bearer " + self.key, "Content-Type": "application/json"})
+                         headers={**self.headers, "Authorization": "Bearer " + self.key,
+                                  "Content-Type": "application/json"})
             response = conn.getresponse()
             call["status"] = response.status
             if response.status != 200:

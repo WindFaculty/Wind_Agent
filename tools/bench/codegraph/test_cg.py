@@ -1,8 +1,11 @@
+import argparse
 import json
+import os
 import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import cg  # noqa: E402
@@ -158,6 +161,55 @@ class CodeGraphMetrics(unittest.TestCase):
         m = self.metrics([], "B")
         self.assertIsNone(m["actions"])
         self.assertIn("unavailable", m["note"])
+
+
+class Sources(unittest.TestCase):
+    def setUp(self):
+        home = tempfile.TemporaryDirectory()
+        self.addCleanup(home.cleanup)
+        env = mock.patch.dict(os.environ, {"CG_HOME": home.name})
+        env.start()
+        self.addCleanup(env.stop)
+        self.binary = Path(home.name) / "bench.exe"
+        self.binary.write_bytes(b"x")
+
+    def run_with(self, one, source="opencode", **options):
+        a = argparse.Namespace(**{"binary": self.binary, "repo": Path("."), "semantic_cache": None, "runs": 1, "limit": None,
+                                  "timeout": 900, "headroom": 10, "groups": ["A", "B"], "split": "dev", "source": source,
+                                  "daily": None, **options})
+        with mock.patch.multiple(cg, one=one, repo_state=lambda repo: cg.BASE_COMMIT), \
+                mock.patch.object(cg.fwagent, "host_exe", lambda binary: binary), \
+                mock.patch.multiple(cg.fw, key_for=lambda name: "k", quota_remaining=lambda key: 1000):
+            return cg.cmd_run(a)
+
+    def test_groups_of_one_task_and_run_share_a_source(self):
+        taken = {}
+
+        def one(a, key, binary, group, task, run):
+            taken.setdefault((task["id"], run), set()).add(a.source)
+            cg.fw.write_json(cg.result_path(group, task["id"], run), {"status": "done"})
+            return "done", False
+
+        self.assertEqual(self.run_with(one, limit=3), 0)
+        self.assertEqual(self.run_with(one, source="openrouter"), 0)
+        self.assertEqual(self.run_with(one), 0)
+        self.assertEqual(len(taken), 20)
+        self.assertEqual({len(sources) for sources in taken.values()}, {1})
+        self.assertEqual({s for sources in taken.values() for s in sources}, {"openrouter", "opencode"})
+
+    def test_stops_at_its_share_of_the_day_and_when_the_source_refuses(self):
+        runs = []
+
+        def one(a, key, binary, group, task, run):
+            runs.append(group)
+            cg.count_calls(a.source, 30)
+            return "infra", a.source == "opencode"
+
+        cg.count_calls("opencode", 500)
+        self.assertEqual(self.run_with(one, source="openrouter", daily=50), 3)
+        self.assertEqual(len(runs), 2)
+        self.assertEqual(self.run_with(one), 3)
+        self.assertEqual(len(runs), 3)
 
 
 if __name__ == "__main__":

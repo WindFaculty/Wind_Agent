@@ -203,6 +203,7 @@ class IfBench(unittest.TestCase):
 
 class Upstream(BaseHTTPRequestHandler):
     """Mock provider: the message text selects the reply."""
+    seen: set = set()
 
     def log_message(self, *args):
         pass
@@ -211,6 +212,7 @@ class Upstream(BaseHTTPRequestHandler):
         request = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
         mode = request["messages"][0]["content"]
         assert self.headers["Authorization"] == "Bearer k"
+        self.seen.add((request["model"], self.headers["X-Task"]))
         if mode == "429":
             self.send_response(429)
             self.send_header("Content-Length", "4")
@@ -236,7 +238,7 @@ class AgentArm(unittest.TestCase):
         self.addCleanup(server.shutdown)
         upstream = f"http://127.0.0.1:{server.server_address[1]}/api/v1"
 
-        with proxy.Proxy("k", "m", upstream) as p:
+        with proxy.Proxy("k", "m", upstream, upstream_model="theirs", headers={"X-Task": "t"}) as p:
             def post(model, mode):
                 body = json.dumps({"model": model, "messages": [{"role": "user", "content": mode}]}).encode()
                 try:
@@ -250,6 +252,7 @@ class AgentArm(unittest.TestCase):
             self.assertIn(b"[", post("m", "ok")[1] + b"[")
             self.assertEqual(post("m", "cut")[0], 200)
             self.assertEqual(post("m", "429")[0], 429)
+        self.assertEqual(Upstream.seen, {("theirs", "t")})  # its own model name, never ours
         ok, cut, limited = p.calls
         self.assertEqual([proxy.is_infra(c) for c in p.calls], [False, True, True])
         self.assertEqual(agent.usage_of(p.calls), ({"prompt_tokens": 140000, "completion_tokens": 7}, 140007))

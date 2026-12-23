@@ -2,6 +2,7 @@
 
   python -I cg.py run    --binary <bench_fastworker-*.exe> --repo <clean checkout> [--runs 3] [--limit N]
                          [--groups A B] [--split dev|held_out|all] [--semantic-cache semantic.json]
+                         [--source openrouter|opencode] [--daily N]
   python -I cg.py report [--split ...]
   python -I cg.py plan   # what is left to run
 
@@ -9,6 +10,9 @@ A: current tools. B: A + code_graph. C: B + decision model, optional with --grou
 browser decision model configured (browser.driver_decision or Ollama nimble), which the benchmark
 profile does not provide, so C is not run by default. Safe to stop and start again: a run is one
 file under CG_HOME/runs and only `done` runs count. Infrastructure failures are run again.
+
+Both sources serve the same model. One process per source may run at the same time: all groups of
+one task and run stay on the source that took them first, so a source difference hits them alike.
 
 Limitation: this task set only measures code Q&A (listing symbols/paths); it does not measure editing
 code.
@@ -26,6 +30,8 @@ import subprocess
 import sys
 import tempfile
 import threading
+import uuid
+from datetime import datetime, timezone
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -37,6 +43,13 @@ from proxy import Proxy, is_infra  # noqa: E402
 
 GROUPS = {"A": "off", "B": "tool", "C": "decide"}
 BASE_COMMIT = "8f5d33b4"
+SOURCES = {
+    "openrouter": {"credential": "openrouter", "upstream": fw.API, "model": fw.MODEL},
+    # No quota endpoint: the source answers 429 FreeUsageLimitError with Retry-After.
+    "opencode": {"credential": "opencode-zen", "upstream": "https://opencode.ai/zen/v1",
+                 "model": "flint-v1.1-free"},
+}
+QUOTA_ERRORS = ("free-models-per-day", "FreeUsageLimitError")
 RULE = """
 
 Chỉ đọc mã, không sửa tệp, không chạy build hay test. Đường dẫn dùng dấu `/`, tính từ gốc repo.
@@ -106,6 +119,32 @@ def grade(task: dict, text: str) -> dict:
 
 def result_path(group: str, task_id: str, run: int) -> Path:
     return home() / "runs" / group / f"{task_id}.{run}.json"
+
+
+def claim(task_id: str, run: int, source: str) -> bool:
+    """Ties one task and run to a source; false when another source has it."""
+    path = home() / "claims" / f"{task_id}.{run}"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    try:
+        with open(path, "x", encoding="utf-8") as f:
+            f.write(source)
+        return True
+    except FileExistsError:
+        return path.read_text(encoding="utf-8") == source
+
+
+def used_today(source: str) -> int:
+    """Calls this benchmark sent to a source since 00:00 UTC, failed runs included."""
+    path = home() / "calls.jsonl"
+    rows = [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines()] if path.exists() else []
+    today = datetime.now(timezone.utc).date().isoformat()
+    return sum(r["calls"] for r in rows if r["source"] == source and r["at"].startswith(today))
+
+
+def count_calls(source: str, calls: int) -> None:
+    row = {"at": datetime.now(timezone.utc).isoformat(timespec="seconds"), "source": source, "calls": calls}
+    with open(home() / "calls.jsonl", "a", encoding="utf-8") as f:
+        f.write(json.dumps(row) + "\n")
 
 
 def schedule(a) -> list[tuple[str, dict, int]]:
@@ -288,7 +327,16 @@ def code_graph_metrics(out: Path, group: str) -> dict:
     }
 
 
-def one(a, key: str, binary: Path, group: str, task: dict, run: int) -> str:
+def one(a, key: str, binary: Path, group: str, task: dict, run: int) -> tuple[str, bool]:
+    """Runs one task; returns its status and whether the source refused for lack of quota."""
+    source = SOURCES[a.source]
+    options = {"upstream": source["upstream"]}
+    if a.source == "openrouter":
+        options["quota"] = lambda: fw.quota_remaining(key)
+    else:  # says who is calling, and keeps one session per task
+        options |= {"upstream_model": source["model"],
+                    "headers": {"User-Agent": "windagent-bench/1.0",
+                                "x-opencode-session": f"wa-bench-{uuid.uuid4().hex}"}}
     with tempfile.TemporaryDirectory(prefix="wa-cg-", ignore_cleanup_errors=True) as tmp:
         tmp = Path(tmp)
         out = tmp / "out"
@@ -297,7 +345,7 @@ def one(a, key: str, binary: Path, group: str, task: dict, run: int) -> str:
                "FWB_TIMEOUT_SECS": str(a.timeout), "WINDAGENT_CODE_GRAPH": GROUPS[group]}
         if a.semantic_cache:
             env["FWB_SEMANTIC_CACHE"] = str(a.semantic_cache.resolve(strict=True))
-        with Proxy(key, fw.MODEL, quota=lambda: fw.quota_remaining(key)) as proxy:
+        with Proxy(key, fw.MODEL, **options) as proxy:
             env["FWB_BASE"] = proxy.url
             process = subprocess.Popen([str(binary), fwagent.TEST, "--exact", "--ignored", "--nocapture"], cwd=tmp,
                                        env=fwagent.child_env(env), stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
@@ -313,7 +361,8 @@ def one(a, key: str, binary: Path, group: str, task: dict, run: int) -> str:
         usage, peak = fwagent.usage_of(calls)
         answer = (windagent or {}).get("answer") or ""
         cg_metrics = code_graph_metrics(out, group)
-        result = {"id": task["id"], "kind": task["kind"], "group": group, "run": run, "status": status,
+        result = {"id": task["id"], "kind": task["kind"], "group": group, "run": run, "source": a.source,
+                  "status": status,
                   "calls": sum(bool(c.get("sent")) for c in calls), "usage": usage,
                   "tokens": usage["prompt_tokens"] + usage["completion_tokens"], "peak_context": peak,
                   "elapsed_secs": (windagent or {}).get("elapsed_secs"), "tools": tool_counts(out),
@@ -333,10 +382,11 @@ def one(a, key: str, binary: Path, group: str, task: dict, run: int) -> str:
         text = log.decode("utf-8", "replace")[-20000:].replace(key, "***")
         (keep / "runner.log").write_text(text, encoding="utf-8")
         fw.write_json(result_path(group, task["id"], run), result)
+        count_calls(a.source, result["calls"])
         verdict = grade(task, answer) if status == "done" else {}
-        print(f"{group} {task['id']}.{run} {status} correct={verdict.get('correct')} calls={result['calls']} "
+        print(f"{a.source} {group} {task['id']}.{run} {status} correct={verdict.get('correct')} calls={result['calls']} "
               f"tokens={result['tokens']} secs={result['elapsed_secs']}", flush=True)
-        return status
+        return status, any(mark in (c.get("error") or "") for c in calls for mark in QUOTA_ERRORS)
 
 
 def cmd_run(a) -> int:
@@ -350,17 +400,29 @@ def cmd_run(a) -> int:
     if (old := fw.read_json(config)) and old != pins:
         raise SystemExit(f"{config} pins another configuration; use another CG_HOME")
     fw.write_json(config, pins)
-    key = fw.key_for("openrouter")
-    todo = schedule(a)[: a.limit]
-    print(f"pid={os.getpid()} todo={len(todo)}", flush=True)
-    failures = 0
+    key = fw.key_for(SOURCES[a.source]["credential"])
+    todo = schedule(a)
+    print(f"pid={os.getpid()} source={a.source} todo={len(todo)}", flush=True)
+    failures = started = 0
     for group, task, run in todo:
-        if (left := fw.quota_remaining(key)) < fw.QUOTA_FLOOR + a.headroom:
+        if started == a.limit:
+            break
+        if a.daily is not None and (used := used_today(a.source)) + a.headroom > a.daily:
+            print(f"STOP: {used} of {a.daily} requests used today on {a.source}", flush=True)
+            return 3
+        if a.source == "openrouter" and (left := fw.quota_remaining(key)) < fw.QUOTA_FLOOR + a.headroom:
             print(f"STOP: {left} free requests left today", flush=True)
             return 3
         if (state := repo_state(a.repo)) != BASE_COMMIT:
             raise SystemExit(f"STOP: {a.repo} is {state}, expected clean {BASE_COMMIT}")
-        failures = failures + 1 if one(a, key, binary, group, task, run) == "infra" else 0
+        if not claim(task["id"], run, a.source):
+            continue
+        started += 1
+        status, refused = one(a, key, binary, group, task, run)
+        if status == "infra" and refused:
+            print(f"STOP: no free quota left on {a.source}", flush=True)
+            return 3
+        failures = failures + 1 if status == "infra" else 0
         if failures >= 5:
             print("STOP: five infrastructure failures in a row", flush=True)
             return 4
@@ -438,6 +500,8 @@ def main() -> int:
     parser.add_argument("--limit", type=int)
     parser.add_argument("--timeout", type=int, default=900)
     parser.add_argument("--headroom", type=int, default=30)
+    parser.add_argument("--source", choices=list(SOURCES), default="openrouter")
+    parser.add_argument("--daily", type=int, help="most requests to send to the source per UTC day")
     parser.add_argument("--groups", nargs="+", choices=list(GROUPS), default=["A", "B"])
     parser.add_argument("--split", choices=("dev", "held_out", "all"), default="all")
     a = parser.parse_args()
