@@ -2,7 +2,7 @@
   "name": "windagent-v2",
   "private": true,
   "packageManager": "bun@1.4.5",
-  "workspaces": ["apps/desktop", "packages/*"],
+  "workspaces": ["apps/*", "packages/*"],
   "scripts": {
     "bootstrap": "bun scripts/g0.ts bootstrap",
     "dev": "bun scripts/g0.ts dev",
