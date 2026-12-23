@@ -1,0 +1,99 @@
+# Luật phụ thuộc của backend, kiểm bằng `bun run arch`. Lý do: ADR-BE-001.
+#
+# Tầng được chọn theo dòng `paths` khớp đầu tiên. Trong mẫu, `*` khớp một đoạn
+# đường dẫn; `{x}` khớp một đoạn và giữ nguyên giá trị đó trong `allow`.
+
+# Vượt cỡ chỉ cảnh báo. Số dòng không tính dòng trống, chú thích và mã test.
+[size]
+file = 800
+function = 150
+crate = 20000
+
+[[layer]]
+name = "foundation"
+paths = ["crates/foundation/*"]
+allow = ["crates/foundation/*"]
+
+[[layer]]
+name = "domain-api"
+paths = ["crates/domains/{x}/api"]
+allow = ["crates/domains/*/api", "crates/foundation/types"]
+forbid_external = ["axum", "reqwest", "reqwest13", "rusqlite", "tauri", "windows", "windows-sys"]
+
+[[layer]]
+name = "domain-core"
+paths = ["crates/domains/{x}/*"]
+allow = ["crates/domains/{x}/*", "crates/domains/*/api", "crates/services/*/api", "crates/foundation/*"]
+forbid_external = ["tauri", "windows", "windows-sys"]
+
+[[layer]]
+name = "service-api"
+paths = ["crates/services/{x}/api"]
+allow = ["crates/foundation/types"]
+forbid_external = ["axum", "reqwest", "reqwest13", "rusqlite", "tauri", "windows", "windows-sys"]
+
+[[layer]]
+name = "service"
+paths = ["crates/services/{x}/*"]
+allow = ["crates/services/{x}/*", "crates/foundation/*"]
+forbid_external = ["tauri"]
+
+[[layer]]
+name = "edge"
+paths = ["crates/edge/*"]
+allow = ["crates/edge/*", "crates/domains/*/api", "crates/services/*/api", "crates/foundation/*"]
+forbid_external = ["rusqlite", "windows", "windows-sys"]
+
+[[layer]]
+name = "apps"
+paths = ["crates/apps/*", "apps/desktop/src-tauri"]
+allow = ["crates/*/*", "crates/*/*/*"]
+
+# Crate chưa chuyển sang cây mới. Danh sách phụ thuộc bị đóng băng và chỉ được
+# ngắn đi; crate mới không được phụ thuộc các crate này.
+[legacy]
+windagent-agent = [
+  "windagent-browser",
+  "windagent-gateway",
+  "windagent-platform",
+  "windagent-policy",
+  "windagent-protocol",
+  "windagent-store",
+  "windagent-workspace",
+]
+windagent-browser = ["windagent-platform", "windagent-policy", "windagent-protocol"]
+windagent-codegraph = ["windagent-protocol"]
+windagent-desktop = ["windagent-platform", "windagent-protocol"]
+windagent-desktop-control = ["windagent-platform"]
+windagent-gateway = ["windagent-platform", "windagent-protocol"]
+windagent-guest-runtime = [
+  "windagent-agent",
+  "windagent-gateway",
+  "windagent-policy",
+  "windagent-protocol",
+  "windagent-store",
+  "windagent-workspace",
+]
+windagent-guestd = ["windagent-guestd-proto"]
+windagent-guestd-proto = []
+windagent-platform = ["windagent-protocol"]
+windagent-policy = ["windagent-protocol"]
+windagent-protocol = []
+windagent-runtime-host = [
+  "windagent-agent",
+  "windagent-browser",
+  "windagent-codegraph",
+  "windagent-desktop-control",
+  "windagent-gateway",
+  "windagent-guest-runtime",
+  "windagent-guestd-proto",
+  "windagent-platform",
+  "windagent-policy",
+  "windagent-protocol",
+  "windagent-store",
+  "windagent-vm",
+  "windagent-workspace",
+]
+windagent-store = ["windagent-protocol"]
+windagent-vm = []
+windagent-workspace = ["windagent-platform", "windagent-protocol", "windagent-store"]

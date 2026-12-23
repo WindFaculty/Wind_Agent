@@ -10,6 +10,11 @@
     "test": "bun scripts/g0.ts test",
     "build": "bun scripts/g0.ts build",
     "smoke": "bun scripts/g0.ts smoke",
+    "arch": "bun scripts/check-arch.ts",
+    "arch:sizes": "bun scripts/check-arch.ts --sizes",
+    "arch:update": "bun scripts/check-arch.ts --update",
+    "check:affected": "bun scripts/affected.ts check",
+    "test:affected": "bun scripts/affected.ts test",
     "gen:protocol": "cargo run --quiet --locked --bin gen-schema -p windagent-protocol && bun scripts/gen-protocol.ts"
   },
   "devDependencies": {

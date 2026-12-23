@@ -47,6 +47,7 @@ async function main() {
     }
     case "check":
       await lockedDependencies();
+      await run([bun, "scripts/check-arch.ts"]);
       await run([bun, "run", "typecheck"], desktop);
       await run([bun, "scripts/check-protocol-drift.ts"]);
       await run([bun, "run", "lint"], desktop);
@@ -56,7 +57,7 @@ async function main() {
       await run(["cargo", "clippy", "--workspace", "--all-targets", "--locked", "--", "-D", "warnings"]);
       break;
     case "test":
-      await run([bun, "test", "apps/desktop/src", "tests/security.test.ts", "tests/dev-inputs.test.ts"]);
+      await run([bun, "test", "apps/desktop/src", "./tests"]);
       await frontend();
       await run(["cargo", "test", "--workspace", "--locked", "--", "--nocapture"]);
       break;
