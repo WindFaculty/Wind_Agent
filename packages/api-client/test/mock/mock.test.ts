@@ -115,7 +115,8 @@ describe("contract", () => {
     // Other groups are listed as their handlers arrive; group A is complete.
     expect(result.methods).toEqual(expect.arrayContaining(groupA));
     for (const method of result.methods) expect(METHODS).toHaveProperty([method]);
-    expect(code(() => host.send("git.push" as "system.health", {}))).toBe("unsupported");
+    // Company screens are not served by the mock yet.
+    expect(code(() => host.send("company.start" as "system.health", {}))).toBe("unsupported");
     expect(code(() => host.send("toString" as "system.health", {}))).toBe("unsupported");
     expect(code(() => host.send("system.handshake", { api_version: 3, client: { name: "t", version: "1" } }))).toBe(
       "version_mismatch",

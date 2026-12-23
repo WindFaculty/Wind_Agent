@@ -7,7 +7,14 @@ import type {
 } from "../generated/types";
 import { apiError } from "./fail";
 import { seedAssistant } from "./ns/assistant";
+import { seedChanges } from "./ns/change";
+import { seedFiles } from "./ns/file";
+import { seedGit } from "./ns/git";
+import { seedModels } from "./ns/model";
+import { seedSetting } from "./ns/setting";
+import { seedUsage } from "./ns/usage";
 import { seedMachines } from "./ns/vm";
+import { seedWorkspaces } from "./ns/workspace";
 import { DEFAULT_MODEL, FALLBACK_MODEL, MOCK_WORKSPACE_ID, type Store } from "./state";
 import type { Script, Step, TurnRun } from "./turns";
 
@@ -475,6 +482,14 @@ export function seed(store: Store, scenario: ScenarioName): void {
   TITLES.forEach((title, index) => seedHistory(store, title, (index + 1) * 3_600_000));
   seedRedesign(store);
   seedPlanAndSpec(store);
+  seedModels(store);
+  seedFiles(store);
+  seedUsage(store);
+  seedSetting(store);
+  seedChanges(store);
+  seedGit(store);
+  // Last: its counts are read from the sessions and plans seeded above.
+  seedWorkspaces(store);
   if (scenario === "many_sessions") {
     for (let index = store.sessions.size; index < 10_000; index++) {
       const at = store.now() - index * 600_000;

@@ -3725,6 +3725,7 @@ export interface Setting {
   sandbox: SandboxSetting;
   shared_vm: SharedVmSetting;
   tray: TraySetting;
+  trigger: TriggerSetting;
   vm: VmSettings;
   voice: VoiceSetting;
   web_search: WebSearchSetting;
@@ -3752,6 +3753,31 @@ export interface SharedVmSetting {
 export interface TraySetting {
   autostart: boolean;
   close_to_tray: boolean;
+}
+/**
+ * Global trigger controls; trigger definitions live in `trigger.*`.
+ */
+export interface TriggerSetting {
+  /**
+   * Poll interval in seconds for triggers that leave their own interval 0.
+   */
+  default_poll_interval_secs: number;
+  /**
+   * `false` stops every trigger; schedules and background runs are not affected.
+   */
+  enabled: boolean;
+  /**
+   * Loopback address the local webhook listens on: `127.0.0.1` or `::1`.
+   */
+  webhook_bind: string;
+  /**
+   * Webhook listener port; 0 turns the listener off.
+   */
+  webhook_port: number;
+  /**
+   * Accepted webhook deliveries per trigger per minute.
+   */
+  webhook_rate_limit_per_min: number;
 }
 export interface VoiceSetting {
   /**
@@ -3798,6 +3824,7 @@ export interface SettingUpdateParams {
   sandbox?: SandboxSetting;
   shared_vm?: SharedVmSetting;
   tray?: TraySetting;
+  trigger?: TriggerSetting;
   vm?: VmSettings;
   voice?: VoiceSetting;
   web_search?: WebSearchSetting;

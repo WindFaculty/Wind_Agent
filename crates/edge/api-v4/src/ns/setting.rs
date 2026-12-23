@@ -37,6 +37,7 @@ pub struct Setting {
     pub voice: VoiceSetting,
     pub tray: TraySetting,
     pub orchestration: OrchestrationSetting,
+    pub trigger: TriggerSetting,
     pub insight: InsightSetting,
     pub vm: VmSettings,
     pub shared_vm: SharedVmSetting,
@@ -67,6 +68,7 @@ pub struct SettingUpdateParams {
     pub voice: Option<VoiceSetting>,
     pub tray: Option<TraySetting>,
     pub orchestration: Option<OrchestrationSetting>,
+    pub trigger: Option<TriggerSetting>,
     pub insight: Option<InsightSetting>,
     pub vm: Option<VmSettings>,
     pub shared_vm: Option<SharedVmSetting>,
@@ -357,6 +359,21 @@ pub struct OrchestrationSetting {
     pub worker_desktop: bool,
     /// Let workers run as external agents such as `codex`, `claude_code` or ACP agents.
     pub external_workers_enabled: bool,
+}
+
+/// Global trigger controls; trigger definitions live in `trigger.*`.
+#[dto]
+pub struct TriggerSetting {
+    /// `false` stops every trigger; schedules and background runs are not affected.
+    pub enabled: bool,
+    /// Loopback address the local webhook listens on: `127.0.0.1` or `::1`.
+    pub webhook_bind: String,
+    /// Webhook listener port; 0 turns the listener off.
+    pub webhook_port: u32,
+    /// Accepted webhook deliveries per trigger per minute.
+    pub webhook_rate_limit_per_min: u32,
+    /// Poll interval in seconds for triggers that leave their own interval 0.
+    pub default_poll_interval_secs: u32,
 }
 
 #[dto]
