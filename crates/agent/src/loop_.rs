@@ -1899,6 +1899,19 @@ impl Session {
             release_spawn_claim(self, &runtime.call.tool, args);
             return Ok(tool_result(runtime, ToolOutcome::error(reason)));
         }
+        if self.is_read_only()
+            && let Err(reason) = crate::mode_gate::read_only_check(
+                session_mode,
+                &runtime.call.tool,
+                tool.manifest().kind,
+                args,
+                &actions,
+                self.workspace().root(),
+            )
+        {
+            release_spawn_claim(self, &runtime.call.tool, args);
+            return Ok(tool_result(runtime, ToolOutcome::error(reason)));
+        }
         // M4 P4.3 gates (chỉ Autonomous, ngay sau mode gate): pre-edit chặn
         // production edit khi chưa có matrix; submit đi qua cùng finish
         // pipeline như bare text (rejection là tool result và tính vào
