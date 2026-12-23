@@ -107,6 +107,8 @@ string_id!(
     ToolCallId,
     ApprovalId,
     ChangeId,
+    ChangeNoteId,
+    HunkId,
     CheckpointId,
     JobId,
     RunId,
@@ -117,6 +119,10 @@ string_id!(
     CallId,
     ProviderId,
     ModelId,
+    BudgetId,
+    /// GitHub Actions run id.
+    CiRunId,
+    WorktreeId,
     /// Large content kept by the host; read it with `blob.read`.
     BlobId,
     /// Chosen by the client. Repeating a command with the same id returns the first result.

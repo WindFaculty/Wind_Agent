@@ -175,6 +175,70 @@ export interface MethodTypes {
     params: T.OrchestrationMessageListParams;
     result: T.OrchestrationMessageListResult;
   };
+  "workspace.open": { params: T.WorkspaceOpenParams; result: T.Workspace };
+  "workspace.close": { params: T.WorkspaceIdParams; result: T.Workspace };
+  "workspace.list": { params: T.Empty; result: T.WorkspaceListResult };
+  "workspace.storage.set": { params: T.WorkspaceStorageSetParams; result: T.Workspace };
+  "workspace.write.grant": { params: T.WorkspaceIdParams; result: T.Workspace };
+  "workspace.write.revoke": { params: T.WorkspaceIdParams; result: T.WorkspaceWriteRevokeResult };
+  "model.list": { params: T.ModelListParams; result: T.ModelListResult };
+  "model.refresh": { params: T.ModelRefreshParams; result: T.JobAccepted };
+  "model.enabled.set": { params: T.ModelEnabledSetParams; result: T.ModelEnabledSetResult };
+  "model.auto.get": { params: T.Empty; result: T.AutoModel };
+  "model.auto.set": { params: T.ModelAutoSetParams; result: T.AutoModel };
+  "provider.list": { params: T.Empty; result: T.ProviderListResult };
+  "provider.upsert": { params: T.ProviderUpsertParams; result: T.Provider };
+  "provider.remove": { params: T.ProviderRemoveParams; result: T.Empty };
+  "provider.enabled.set": { params: T.ProviderEnabledSetParams; result: T.Provider };
+  "provider.test": { params: T.ProviderTestParams; result: T.ProviderTestResult };
+  "credential.status": { params: T.Empty; result: T.CredentialStatusResult };
+  "credential.prompt": { params: T.CredentialPromptParams; result: T.CredentialPromptResult };
+  "credential.delete": { params: T.CredentialDeleteParams; result: T.CredentialStatus };
+  "model.local.status": { params: T.Empty; result: T.LocalModelStatus };
+  "model.local.pull": { params: T.ModelLocalPullParams; result: T.JobAccepted };
+  "setting.get": { params: T.Empty; result: T.Setting };
+  "setting.update": { params: T.SettingUpdateParams; result: T.Setting };
+  "file.list": { params: T.FileListParams; result: T.FileListResult };
+  "file.read": { params: T.FileReadParams; result: T.FileReadResult };
+  "file.write": { params: T.FileWriteParams; result: T.FileWriteResult };
+  "file.search": { params: T.FileSearchParams; result: T.FileSearchResult };
+  "file.preview.open": { params: T.FilePreviewOpenParams; result: T.FilePreviewOpenResult };
+  "change.list": { params: T.ChangeListParams; result: T.ChangeListResult };
+  "change.get": { params: T.ChangeGetParams; result: T.Change };
+  "change.diff.get": { params: T.ChangeDiffGetParams; result: T.ChangeDiffGetResult };
+  "change.review": { params: T.ChangeReviewParams; result: T.ChangeReviewResult };
+  "change.file.list": { params: T.ChangeFileListParams; result: T.ChangeFileListResult };
+  "change.note.add": { params: T.ChangeNoteAddParams; result: T.ChangeNote };
+  "change.note.update": { params: T.ChangeNoteUpdateParams; result: T.ChangeNote };
+  "change.note.resolve": { params: T.ChangeNoteResolveParams; result: T.ChangeNote };
+  "change.note.delete": { params: T.ChangeNoteDeleteParams; result: T.Empty };
+  "change.note.list": { params: T.ChangeNoteListParams; result: T.ChangeNoteListResult };
+  "checkpoint.list": { params: T.CheckpointListParams; result: T.CheckpointListResult };
+  "checkpoint.diff": { params: T.CheckpointDiffParams; result: T.CheckpointDiffResult };
+  "checkpoint.restore": { params: T.CheckpointRestoreParams; result: T.CheckpointRestoreResult };
+  "git.status": { params: T.GitStatusParams; result: T.GitStatusResult };
+  "git.commit.create": { params: T.GitCommitCreateParams; result: T.GitCommitResult };
+  "git.push": { params: T.GitPushParams; result: T.GitPushResult };
+  "git.continue": { params: T.GitContinueParams; result: T.GitContinueResult };
+  "git.commit.draft": { params: T.GitCommitDraftParams; result: T.GitCommitDraftResult };
+  "git.pr.draft": { params: T.GitPrDraftParams; result: T.GitPrDraftResult };
+  "git.fix.commit": { params: T.GitFixParams; result: T.GitAiSessionResult };
+  "git.fix.conflict": { params: T.GitFixParams; result: T.GitAiSessionResult };
+  "git.ci.list": { params: T.GitCiListParams; result: T.GitCiListResult };
+  "git.ci.log": { params: T.GitCiLogParams; result: T.GitCiLogResult };
+  "git.ci.fix": { params: T.GitCiFixParams; result: T.GitCiFixResult };
+  "worktree.list": { params: T.WorktreeListParams; result: T.WorktreeListResult };
+  "worktree.cleanup.preview": {
+    params: T.WorktreeCleanupPreviewParams;
+    result: T.WorktreeCleanupPreviewResult;
+  };
+  "worktree.cleanup.apply": {
+    params: T.WorktreeCleanupApplyParams;
+    result: T.WorktreeCleanupApplyResult;
+  };
+  "usage.summary": { params: T.UsageSummaryParams; result: T.UsageSummaryResult };
+  "usage.call.list": { params: T.UsageCallListParams; result: T.UsageCallListResult };
+  "usage.budget.get": { params: T.Empty; result: T.UsageBudgetGetResult };
 }
 export type MethodName = keyof MethodTypes;
 
@@ -312,6 +376,64 @@ export const METHODS: Readonly<Record<MethodName, MethodSpec>> = {
   "orchestration.gate.resolve": { kind: "command", group: "C", timeout_ms: 60000 },
   "orchestration.message.reply": { kind: "command", group: "C", timeout_ms: 60000 },
   "orchestration.message.list": { kind: "query", group: "C", timeout_ms: 30000 },
+  "workspace.open": { kind: "command", group: "A", timeout_ms: 60000 },
+  "workspace.close": { kind: "command", group: "A", timeout_ms: 60000 },
+  "workspace.list": { kind: "query", group: "A", timeout_ms: 30000 },
+  "workspace.storage.set": { kind: "command", group: "A", timeout_ms: 60000 },
+  "workspace.write.grant": { kind: "command", group: "A", timeout_ms: 60000 },
+  "workspace.write.revoke": { kind: "command", group: "A", timeout_ms: 60000 },
+  "model.list": { kind: "query", group: "A", timeout_ms: 30000 },
+  "model.refresh": { kind: "job", group: "A", timeout_ms: 30000 },
+  "model.enabled.set": { kind: "command", group: "A", timeout_ms: 60000 },
+  "model.auto.get": { kind: "query", group: "A", timeout_ms: 30000 },
+  "model.auto.set": { kind: "command", group: "A", timeout_ms: 60000 },
+  "provider.list": { kind: "query", group: "A", timeout_ms: 30000 },
+  "provider.upsert": { kind: "command", group: "A", timeout_ms: 60000 },
+  "provider.remove": { kind: "command", group: "A", timeout_ms: 60000 },
+  "provider.enabled.set": { kind: "command", group: "A", timeout_ms: 60000 },
+  "provider.test": { kind: "command", group: "A", timeout_ms: 60000 },
+  "credential.status": { kind: "query", group: "A", timeout_ms: 30000 },
+  "credential.prompt": { kind: "command", group: "A", timeout_ms: 60000 },
+  "credential.delete": { kind: "command", group: "A", timeout_ms: 60000 },
+  "model.local.status": { kind: "query", group: "A", timeout_ms: 30000 },
+  "model.local.pull": { kind: "job", group: "A", timeout_ms: 30000 },
+  "setting.get": { kind: "query", group: "A", timeout_ms: 30000 },
+  "setting.update": { kind: "command", group: "A", timeout_ms: 60000 },
+  "file.list": { kind: "query", group: "B", timeout_ms: 30000 },
+  "file.read": { kind: "query", group: "B", timeout_ms: 30000 },
+  "file.write": { kind: "command", group: "B", timeout_ms: 60000 },
+  "file.search": { kind: "query", group: "B", timeout_ms: 30000 },
+  "file.preview.open": { kind: "command", group: "B", timeout_ms: 60000 },
+  "change.list": { kind: "query", group: "B", timeout_ms: 30000 },
+  "change.get": { kind: "query", group: "B", timeout_ms: 30000 },
+  "change.diff.get": { kind: "query", group: "B", timeout_ms: 30000 },
+  "change.review": { kind: "command", group: "B", timeout_ms: 60000 },
+  "change.file.list": { kind: "query", group: "B", timeout_ms: 30000 },
+  "change.note.add": { kind: "command", group: "B", timeout_ms: 60000 },
+  "change.note.update": { kind: "command", group: "B", timeout_ms: 60000 },
+  "change.note.resolve": { kind: "command", group: "B", timeout_ms: 60000 },
+  "change.note.delete": { kind: "command", group: "B", timeout_ms: 60000 },
+  "change.note.list": { kind: "query", group: "B", timeout_ms: 30000 },
+  "checkpoint.list": { kind: "query", group: "B", timeout_ms: 30000 },
+  "checkpoint.diff": { kind: "query", group: "B", timeout_ms: 30000 },
+  "checkpoint.restore": { kind: "command", group: "B", timeout_ms: 60000 },
+  "git.status": { kind: "query", group: "B", timeout_ms: 30000 },
+  "git.commit.create": { kind: "command", group: "B", timeout_ms: 60000 },
+  "git.push": { kind: "command", group: "B", timeout_ms: 60000 },
+  "git.continue": { kind: "command", group: "B", timeout_ms: 60000 },
+  "git.commit.draft": { kind: "command", group: "B", timeout_ms: 60000 },
+  "git.pr.draft": { kind: "command", group: "B", timeout_ms: 60000 },
+  "git.fix.commit": { kind: "command", group: "B", timeout_ms: 60000 },
+  "git.fix.conflict": { kind: "command", group: "B", timeout_ms: 60000 },
+  "git.ci.list": { kind: "query", group: "B", timeout_ms: 30000 },
+  "git.ci.log": { kind: "query", group: "B", timeout_ms: 30000 },
+  "git.ci.fix": { kind: "command", group: "B", timeout_ms: 60000 },
+  "worktree.list": { kind: "query", group: "B", timeout_ms: 30000 },
+  "worktree.cleanup.preview": { kind: "query", group: "B", timeout_ms: 30000 },
+  "worktree.cleanup.apply": { kind: "command", group: "B", timeout_ms: 60000 },
+  "usage.summary": { kind: "query", group: "B", timeout_ms: 30000 },
+  "usage.call.list": { kind: "query", group: "B", timeout_ms: 30000 },
+  "usage.budget.get": { kind: "query", group: "B", timeout_ms: 30000 },
 };
 
 export type Topic =
@@ -326,7 +448,10 @@ export type Topic =
   | "voice"
   | "vms"
   | `vm:${string}`
-  | `orchestration:${string}`;
+  | `orchestration:${string}`
+  | `workspace:${string}`
+  | "workspaces"
+  | "model";
 
 /** Event type of a topic. */
 export type EventOf<N extends Topic> = N extends "system"
@@ -353,7 +478,13 @@ export type EventOf<N extends Topic> = N extends "system"
                       ? T.VmEvent
                       : N extends `orchestration:${string}`
                         ? T.OrchestrationEvent
-                        : never;
+                        : N extends `workspace:${string}`
+                          ? T.WorkspaceEvent
+                          : N extends "workspaces"
+                            ? T.WorkspacesEvent
+                            : N extends "model"
+                              ? T.ModelEvent
+                              : never;
 
 /** Topic families, and whether a topic of the family needs an id. */
 export const TOPICS = {
@@ -381,6 +512,12 @@ export const TOPICS = {
   vm: { keyed: true },
   /** Tasks, workers, gates, messages and worker logs of one run. */
   orchestration: { keyed: true },
+  /** Files, locks, reviews and the code graph of one workspace. */
+  workspace: { keyed: true },
+  /** Workspaces opened, closed or changed activity, in every workspace. */
+  workspaces: { keyed: false },
+  /** Model catalogue, providers and keys, limits, automatic model settings and usage cost. */
+  model: { keyed: false },
 } as const;
 
 /** One function per method, grouped by namespace. */
@@ -799,6 +936,196 @@ export interface Api {
         params: T.OrchestrationMessageListParams,
         options?: CallOptions,
       ): Promise<T.OrchestrationMessageListResult>;
+    };
+  };
+  workspace: {
+    /** Opens a workspace folder, or returns the open workspace for the same folder. */
+    open(params: T.WorkspaceOpenParams, options?: CallOptions): Promise<T.Workspace>;
+    /** Closes the workspace and stops the sessions, tools and indexers bound to it. */
+    close(params: T.WorkspaceIdParams, options?: CallOptions): Promise<T.Workspace>;
+    /** Lists known workspaces, last opened first, with their activity counts. */
+    list(params?: T.Empty, options?: CallOptions): Promise<T.WorkspaceListResult>;
+    storage: {
+      /** Changes where the workspace keeps its data. */
+      set(params: T.WorkspaceStorageSetParams, options?: CallOptions): Promise<T.Workspace>;
+    };
+    write: {
+      /** Lets commands started in the workspace write to its folder. */
+      grant(params: T.WorkspaceIdParams, options?: CallOptions): Promise<T.Workspace>;
+      /** Stops new commands from writing to the workspace folder. */
+      revoke(
+        params: T.WorkspaceIdParams,
+        options?: CallOptions,
+      ): Promise<T.WorkspaceWriteRevokeResult>;
+    };
+  };
+  model: {
+    /** Lists the model catalogue, of one provider when `provider_id` is set. */
+    list(params?: T.ModelListParams, options?: CallOptions): Promise<T.ModelListResult>;
+    /** Refreshes the catalogue from the providers; `Job.result` has `{ "models": count }`. */
+    refresh(params?: T.ModelRefreshParams, options?: CallOptions): Promise<T.JobAccepted>;
+    enabled: {
+      /** Turns models of one provider on or off; returns the provider's models afterwards. */
+      set(params: T.ModelEnabledSetParams, options?: CallOptions): Promise<T.ModelEnabledSetResult>;
+    };
+    auto: {
+      /** Reads how `auto` chooses a model. */
+      get(params?: T.Empty, options?: CallOptions): Promise<T.AutoModel>;
+      /** Replaces how `auto` chooses a model; fails with `conflict` when `expected_revision` is stale. */
+      set(params: T.ModelAutoSetParams, options?: CallOptions): Promise<T.AutoModel>;
+    };
+    local: {
+      /** Reports whether the local runtime runs and which models are loaded. */
+      status(params?: T.Empty, options?: CallOptions): Promise<T.LocalModelStatus>;
+      /** Downloads a model into the local runtime; `Job.result` is empty. */
+      pull(params: T.ModelLocalPullParams, options?: CallOptions): Promise<T.JobAccepted>;
+    };
+  };
+  provider: {
+    /** Lists the providers with their state, latency and reported limits. */
+    list(params?: T.Empty, options?: CallOptions): Promise<T.ProviderListResult>;
+    /** Creates or updates a provider; fails with `conflict` when `expected_revision` is stale. */
+    upsert(params: T.ProviderUpsertParams, options?: CallOptions): Promise<T.Provider>;
+    /** Removes a custom provider and its stored key. */
+    remove(params: T.ProviderRemoveParams, options?: CallOptions): Promise<T.Empty>;
+    enabled: {
+      /** Turns a provider on or off; a disabled provider's models are not used. */
+      set(params: T.ProviderEnabledSetParams, options?: CallOptions): Promise<T.Provider>;
+    };
+    /** Sends one test request to the provider and measures the latency. */
+    test(params: T.ProviderTestParams, options?: CallOptions): Promise<T.ProviderTestResult>;
+  };
+  credential: {
+    /** Says which providers have a stored key; the key itself is never returned. */
+    status(params?: T.Empty, options?: CallOptions): Promise<T.CredentialStatusResult>;
+    /** Opens the operating system dialog to enter a key; the key never passes through this API. */
+    prompt(
+      params: T.CredentialPromptParams,
+      options?: CallOptions,
+    ): Promise<T.CredentialPromptResult>;
+    /** Deletes the stored key of a provider. */
+    delete(params: T.CredentialDeleteParams, options?: CallOptions): Promise<T.CredentialStatus>;
+  };
+  setting: {
+    /** Reads every settings section together with the settings revision. */
+    get(params?: T.Empty, options?: CallOptions): Promise<T.Setting>;
+    /** Replaces the sections present in the patch; fails with `conflict` when `expected_revision` is stale. */
+    update(params?: T.SettingUpdateParams, options?: CallOptions): Promise<T.Setting>;
+  };
+  file: {
+    /** Lists a folder of the workspace, up to three levels deep. */
+    list(params: T.FileListParams, options?: CallOptions): Promise<T.FileListResult>;
+    /** Reads lines of a text file. */
+    read(params: T.FileReadParams, options?: CallOptions): Promise<T.FileReadResult>;
+    /** Writes a text file; fails with `conflict` when `expected_version` is stale, `workspace_busy` while a turn holds the lock. */
+    write(params: T.FileWriteParams, options?: CallOptions): Promise<T.FileWriteResult>;
+    /** Searches the workspace for text, line by line. */
+    search(params: T.FileSearchParams, options?: CallOptions): Promise<T.FileSearchResult>;
+    preview: {
+      /** Opens a read-only loopback address that serves an HTML file with its CSS and images for an iframe. */
+      open(
+        params: T.FilePreviewOpenParams,
+        options?: CallOptions,
+      ): Promise<T.FilePreviewOpenResult>;
+    };
+  };
+  change: {
+    /** Lists change sets of a workspace, newest first. */
+    list(params: T.ChangeListParams, options?: CallOptions): Promise<T.ChangeListResult>;
+    /** Reads one change set with its files and hunks; only one file when `path` is set. */
+    get(params: T.ChangeGetParams, options?: CallOptions): Promise<T.Change>;
+    diff: {
+      /** Returns the unified diff of one file in a change set. */
+      get(params: T.ChangeDiffGetParams, options?: CallOptions): Promise<T.ChangeDiffGetResult>;
+    };
+    /** Keeps or reverts files or hunks of a change set, or of every change set of a turn. */
+    review(params: T.ChangeReviewParams, options?: CallOptions): Promise<T.ChangeReviewResult>;
+    file: {
+      /** Lists the files a session created or changed, one entry per path with its latest change set. */
+      list(params: T.ChangeFileListParams, options?: CallOptions): Promise<T.ChangeFileListResult>;
+    };
+    note: {
+      /** Adds a note on a file, or on a change set when `change_id` is set. */
+      add(params: T.ChangeNoteAddParams, options?: CallOptions): Promise<T.ChangeNote>;
+      /** Changes the text or the anchor of a note. */
+      update(params: T.ChangeNoteUpdateParams, options?: CallOptions): Promise<T.ChangeNote>;
+      /** Marks a note as resolved or open again. */
+      resolve(params: T.ChangeNoteResolveParams, options?: CallOptions): Promise<T.ChangeNote>;
+      /** Deletes a note. */
+      delete(params: T.ChangeNoteDeleteParams, options?: CallOptions): Promise<T.Empty>;
+      /** Lists notes of a workspace, of one file or of one change set. */
+      list(params: T.ChangeNoteListParams, options?: CallOptions): Promise<T.ChangeNoteListResult>;
+    };
+  };
+  checkpoint: {
+    /** Lists checkpoints of a workspace, newest first. */
+    list(params: T.CheckpointListParams, options?: CallOptions): Promise<T.CheckpointListResult>;
+    /** Lists files that differ between a checkpoint and another checkpoint or the working tree. */
+    diff(params: T.CheckpointDiffParams, options?: CallOptions): Promise<T.CheckpointDiffResult>;
+    /** Restores files, the conversation or both to a checkpoint. */
+    restore(
+      params: T.CheckpointRestoreParams,
+      options?: CallOptions,
+    ): Promise<T.CheckpointRestoreResult>;
+  };
+  git: {
+    /** Reads the Git state of the workspace: branch, staged and unstaged files, conflicts and any paused operation. */
+    status(params: T.GitStatusParams, options?: CallOptions): Promise<T.GitStatusResult>;
+    commit: {
+      /** Commits the staged files with the given message and returns the hooks' output. */
+      create(params: T.GitCommitCreateParams, options?: CallOptions): Promise<T.GitCommitResult>;
+      /** Drafts a commit message from the staged changes with a model; nothing is committed. */
+      draft(params: T.GitCommitDraftParams, options?: CallOptions): Promise<T.GitCommitDraftResult>;
+    };
+    /** Pushes the current branch; `force_with_lease` needs `confirm` set by the user. */
+    push(params: T.GitPushParams, options?: CallOptions): Promise<T.GitPushResult>;
+    /** Continues a paused merge, rebase, cherry-pick, revert or am. */
+    continue(params: T.GitContinueParams, options?: CallOptions): Promise<T.GitContinueResult>;
+    pr: {
+      /** Drafts a pull request title and body from the branch changes with a model. */
+      draft(params: T.GitPrDraftParams, options?: CallOptions): Promise<T.GitPrDraftResult>;
+    };
+    fix: {
+      /** Opens a session that fixes the last failed commit; the session carries the hook output. */
+      commit(params: T.GitFixParams, options?: CallOptions): Promise<T.GitAiSessionResult>;
+      /** Opens a session that resolves the conflicts of a paused merge or rebase. */
+      conflict(params: T.GitFixParams, options?: CallOptions): Promise<T.GitAiSessionResult>;
+    };
+    ci: {
+      /** Lists recent GitHub Actions runs of the current branch that failed. */
+      list(params: T.GitCiListParams, options?: CallOptions): Promise<T.GitCiListResult>;
+      /** Reads the failed-step log of one CI run. */
+      log(params: T.GitCiLogParams, options?: CallOptions): Promise<T.GitCiLogResult>;
+      /** Starts an orchestration worker that fixes a failed CI run. */
+      fix(params: T.GitCiFixParams, options?: CallOptions): Promise<T.GitCiFixResult>;
+    };
+  };
+  worktree: {
+    /** Lists the registered worktrees with age, size, Git state and who uses them. */
+    list(params?: T.WorktreeListParams, options?: CallOptions): Promise<T.WorktreeListResult>;
+    cleanup: {
+      /** Applies cleanup rules and lists which worktrees may be deleted; nothing is deleted. */
+      preview(
+        params?: T.WorktreeCleanupPreviewParams,
+        options?: CallOptions,
+      ): Promise<T.WorktreeCleanupPreviewResult>;
+      /** Deletes the given worktrees after checking again that each one is safe to delete. */
+      apply(
+        params: T.WorktreeCleanupApplyParams,
+        options?: CallOptions,
+      ): Promise<T.WorktreeCleanupApplyResult>;
+    };
+  };
+  usage: {
+    /** Totals of cost, tokens, calls and failures by day, provider and model for a time range. */
+    summary(params: T.UsageSummaryParams, options?: CallOptions): Promise<T.UsageSummaryResult>;
+    call: {
+      /** Lists recorded model calls, newest first. */
+      list(params: T.UsageCallListParams, options?: CallOptions): Promise<T.UsageCallListResult>;
+    };
+    budget: {
+      /** Reads each budget with its limit, spend and state. */
+      get(params?: T.Empty, options?: CallOptions): Promise<T.UsageBudgetGetResult>;
     };
   };
 }
