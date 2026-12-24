@@ -6,31 +6,29 @@
 //! consistently return [`ErrorCode::NotFound`] until their owning phase
 //! implements behaviour.
 
-use crate::memory_service::workspace_memory_dir;
-use crate::memory_service::{notify_memory_updated, resolve_scope_dir};
-use std::path::PathBuf;
 use std::sync::Arc;
 
-use serde_json::{Value, json};
+use serde_json::Value;
 use windagent_agent::{add_entry, delete_entry, list_memories, undo_batch, update_entry};
 use windagent_protocol::v3::{
     CHECKPOINT_DIFF, CHECKPOINT_LIST, CHECKPOINT_RESTORE, CheckpointDiffParams,
     CheckpointDiffResult, CheckpointListParams, CheckpointListResult, CheckpointRestoreParams,
-    CheckpointRestoreResult, ErrorCode, HOOKS_APPROVE, HOOKS_LIST, HOOKS_SET_ENABLED, HookSource,
+    CheckpointRestoreResult, ErrorCode, HOOKS_APPROVE, HOOKS_LIST, HOOKS_SET_ENABLED,
     HooksApproveParams, HooksApproveResult, HooksListParams, HooksListResult,
     HooksSetEnabledParams, HooksSetEnabledResult, LSP_INSTALL, LspInstallParams, LspInstalledEntry,
     MCP_IMPORT, MCP_LIST, MCP_LOGIN, MCP_LOGOUT, MCP_REMOVE, MCP_RESTART, MCP_UPSERT,
     MEMORY_DELETE, MEMORY_LIST, MEMORY_UNDO, MEMORY_UPDATE, McpImportParams, McpImportResult,
     McpListParams, McpListResult, McpLoginParams, McpLoginResult, McpLogoutParams, McpLogoutResult,
-    McpRemoveParams, McpRemoveResult, McpRestartParams, McpRestartResult, McpTransport,
-    McpUpsertParams, McpUpsertResult, MemoryAction, MemoryDeleteParams, MemoryDeleteResult,
-    MemoryListParams, MemoryListResult, MemorySource, MemoryUndoParams, MemoryUpdateParams,
-    MemoryUpdateResult, RewindScope, RpcError, WorkspaceId,
+    McpRemoveParams, McpRemoveResult, McpRestartParams, McpRestartResult, McpUpsertParams,
+    McpUpsertResult, MemoryAction, MemoryDeleteParams, MemoryDeleteResult, MemoryListParams,
+    MemoryListResult, MemorySource, MemoryUndoParams, MemoryUpdateParams, MemoryUpdateResult,
+    RewindScope, RpcError,
 };
-use windagent_store::{AuditKind, AuditRecord};
+
+use crate::memory_service::workspace_memory_dir;
+use crate::memory_service::{notify_memory_updated, resolve_scope_dir};
 
 use super::{HandlerResult, HostContext, parse, to_value};
-use crate::hooks;
 use crate::rpc::Router;
 
 pub(crate) fn register_mcp(router: &mut Router) {
@@ -104,395 +102,84 @@ pub(crate) fn register_lsp(router: &mut Router) {
 
 async fn mcp_list(ctx: Arc<HostContext>, params: Value) -> HandlerResult {
     let _: McpListParams = parse(params)?;
-    let servers = ctx.state().mcp.list_views().await;
+    let servers = crate::sessions::mcp_ops::list(ctx.state()).await;
     to_value(McpListResult { servers })
 }
 
 async fn mcp_upsert(ctx: Arc<HostContext>, params: Value) -> HandlerResult {
     let params: McpUpsertParams = parse(params)?;
-    let state = ctx.state();
-    let _guard = state.settings_lock.lock().await;
-
-    let (config, secrets_to_store) =
-        crate::mcp::import::prepare_upsert(state.profile, params.server, params.secrets)
-            .map_err(|_| ErrorCode::InvalidParams)?;
-    let server_id = config.id.clone();
-
-    for (target, value) in &secrets_to_store {
-        state
-            .mcp_credentials
-            .write(target, value)
-            .map_err(|_| ErrorCode::Internal)?;
-    }
-
-    let mut next_settings = state.settings_snapshot();
-    let servers = next_settings.mcp_servers.get_or_insert_with(Vec::new);
-    if let Some(existing) = servers.iter_mut().find(|s| s.id == server_id) {
-        *existing = config;
-    } else {
-        servers.push(config);
-    }
-    crate::settings_check::validate_settings(&next_settings)
-        .map_err(|_| ErrorCode::InvalidParams)?;
-    crate::base::settings::save_settings(&state.profile_root, &next_settings)
-        .map_err(|_| ErrorCode::Internal)?;
-    let updated_configs = next_settings.mcp_servers.clone().unwrap_or_default();
-    if let Ok(mut slot) = state.settings.write() {
-        *slot = next_settings;
-    }
-
-    state.mcp.sync_configs(&updated_configs).await;
-    state.refresh_sessions_mcp().await;
+    let server_id =
+        crate::sessions::mcp_ops::upsert(ctx.state(), params.server, params.secrets).await?;
     to_value(McpUpsertResult { server_id })
 }
 
 async fn mcp_remove(ctx: Arc<HostContext>, params: Value) -> HandlerResult {
     let params: McpRemoveParams = parse(params)?;
-    let state = ctx.state();
-    let _guard = state.settings_lock.lock().await;
-
-    let mut next_settings = state.settings_snapshot();
-    let servers = next_settings.mcp_servers.get_or_insert_with(Vec::new);
-    let Some(pos) = servers.iter().position(|s| s.id == params.server_id) else {
-        return Err(ErrorCode::NotFound);
-    };
-    let removed = servers.remove(pos);
-
-    crate::base::settings::save_settings(&state.profile_root, &next_settings)
-        .map_err(|_| ErrorCode::Internal)?;
-    let updated_configs = next_settings.mcp_servers.clone().unwrap_or_default();
-    if let Ok(mut slot) = state.settings.write() {
-        *slot = next_settings;
-    }
-
-    // Clean up declared env/header and OAuth/PAT credentials for this server.
-    // Remembered tool approvals in mcp-approvals.json are intentionally kept (SEC-G5-004).
-    let var_refs = match &removed.transport {
-        McpTransport::Stdio { env, .. } => env.as_slice(),
-        McpTransport::Http { headers, .. } => headers.as_slice(),
-    };
-    for var in var_refs {
-        let _ = state.mcp_credentials.delete(&var.credential);
-    }
-    let _ = crate::mcp::oauth::clear_server_auth_credentials(
-        state.profile,
-        &removed.id,
-        state.mcp_credentials.as_ref(),
-    );
-
-    state.mcp.sync_configs(&updated_configs).await;
-    state.refresh_sessions_mcp().await;
+    crate::sessions::mcp_ops::remove(ctx.state(), &params.server_id).await?;
     to_value(McpRemoveResult {})
 }
 
 async fn mcp_import(ctx: Arc<HostContext>, params: Value) -> HandlerResult {
     let params: McpImportParams = parse(params)?;
-    let state = ctx.state();
-    let _guard = state.settings_lock.lock().await;
-
-    let imported = crate::mcp::import::parse_mcp_import(state.profile, &params.config_json)
-        .map_err(|_| ErrorCode::InvalidParams)?;
-
-    for item in &imported {
-        for (target, value) in &item.secrets {
-            state
-                .mcp_credentials
-                .write(target, value)
-                .map_err(|_| ErrorCode::Internal)?;
-        }
-    }
-
-    let mut next_settings = state.settings_snapshot();
-    let servers = next_settings.mcp_servers.get_or_insert_with(Vec::new);
-    let mut server_ids = Vec::with_capacity(imported.len());
-    for item in imported {
-        server_ids.push(item.config.id.clone());
-        if let Some(existing) = servers.iter_mut().find(|s| s.id == item.config.id) {
-            *existing = item.config;
-        } else {
-            servers.push(item.config);
-        }
-    }
-    crate::settings_check::validate_settings(&next_settings)
-        .map_err(|_| ErrorCode::InvalidParams)?;
-    crate::base::settings::save_settings(&state.profile_root, &next_settings)
-        .map_err(|_| ErrorCode::Internal)?;
-    let updated_configs = next_settings.mcp_servers.clone().unwrap_or_default();
-    if let Ok(mut slot) = state.settings.write() {
-        *slot = next_settings;
-    }
-
-    state.mcp.sync_configs(&updated_configs).await;
-    state.refresh_sessions_mcp().await;
+    let server_ids = crate::sessions::mcp_ops::import(ctx.state(), &params.config_json).await?;
     to_value(McpImportResult { server_ids })
 }
 
 async fn mcp_login(ctx: Arc<HostContext>, params: Value) -> HandlerResult {
     let params: McpLoginParams = parse(params)?;
-    let started = ctx.state().mcp.start_login(&params.server_id).await?;
+    let started = crate::sessions::mcp_ops::login(ctx.state(), &params.server_id).await?;
     to_value(McpLoginResult { started })
 }
 
 async fn mcp_logout(ctx: Arc<HostContext>, params: Value) -> HandlerResult {
     let params: McpLogoutParams = parse(params)?;
-    let state = ctx.state();
-    state.mcp.logout(&params.server_id).await?;
-    state.refresh_sessions_mcp().await;
+    crate::sessions::mcp_ops::logout(ctx.state(), &params.server_id).await?;
     to_value(McpLogoutResult {})
 }
 
 async fn mcp_restart(ctx: Arc<HostContext>, params: Value) -> HandlerResult {
     let params: McpRestartParams = parse(params)?;
-    let state = ctx.state();
-    let refresh_state = Arc::clone(state);
-    let server_state = state
-        .mcp
-        .restart_server(&params.server_id, async move {
-            refresh_state.refresh_sessions_mcp().await;
-        })
-        .await?;
-    state.refresh_sessions_mcp().await;
+    let server_state = crate::sessions::mcp_ops::restart(ctx.state(), &params.server_id).await?;
     to_value(McpRestartResult {
         server_id: params.server_id,
         state: server_state,
     })
 }
 
-fn workspace_root_for(
-    state: &crate::sessions::Sessions,
-    workspace_id: &WorkspaceId,
-) -> Option<PathBuf> {
-    if let Some(actor) = state.workspace(workspace_id) {
-        return Some(actor.workspace.display_root().to_path_buf());
-    }
-    state
-        .record(workspace_id)
-        .map(|record| PathBuf::from(record.root))
-}
-
-fn is_workspace_hook_in_any_open_workspace(
-    state: &crate::sessions::Sessions,
-    hook_id: &str,
-) -> bool {
-    let roots: Vec<PathBuf> = state
-        .workspaces
-        .read()
-        .map(|map| {
-            map.values()
-                .map(|actor| actor.workspace.display_root().to_path_buf())
-                .collect()
-        })
-        .unwrap_or_default();
-    roots.iter().any(|root| {
-        hooks::load_workspace_hooks(root)
-            .hooks
-            .iter()
-            .any(|hook| hook.hook_id() == hook_id)
-    })
-}
-
 async fn hooks_list(ctx: Arc<HostContext>, params: Value) -> HandlerResult {
     let params: HooksListParams = parse(params)?;
-    let state = ctx.state();
-    let settings = state.settings_snapshot();
-    let ws_root = workspace_root_for(state, &params.workspace_id);
-    let loaded = hooks::load_merged_hooks(&settings, ws_root.as_deref());
-    let views = loaded
-        .hooks
-        .iter()
-        .map(|hook| {
-            hooks::build_hook_view(
-                hook,
-                Some(&params.workspace_id),
-                ws_root.as_deref(),
-                &state.hook_approvals,
-                settings.hooks.as_ref(),
-            )
-        })
-        .collect();
+    let listed = crate::sessions::hooks_ops::list(ctx.state(), &params.workspace_id);
     to_value(HooksListResult {
-        hooks: views,
-        warnings: loaded.warnings,
+        hooks: listed.hooks,
+        warnings: listed.warnings,
     })
-}
-
-enum ApproveFailure {
-    Code(ErrorCode),
-    Oversized,
-}
-
-impl From<ErrorCode> for ApproveFailure {
-    fn from(code: ErrorCode) -> Self {
-        Self::Code(code)
-    }
 }
 
 async fn hooks_approve(ctx: Arc<HostContext>, params: Value) -> Result<Value, RpcError> {
-    hooks_approve_inner(ctx, params)
-        .await
-        .map_err(|failure| match failure {
-            ApproveFailure::Code(code) => RpcError::from_code(code),
-            ApproveFailure::Oversized => {
-                let mut rpc = RpcError::from_code(ErrorCode::InvalidParams);
-                rpc.message = "Script của hook lớn hơn 1 MiB nên không thể duyệt: giảm kích thước script rồi thử lại.".to_string();
-                rpc
-            }
-        })
-}
-
-async fn hooks_approve_inner(
-    ctx: Arc<HostContext>,
-    params: Value,
-) -> Result<Value, ApproveFailure> {
-    let params: HooksApproveParams = parse(params)?;
-    let state = ctx.state();
-    let settings = state.settings_snapshot();
-
-    let (hook, ws_context) = match params.workspace_id.as_ref() {
-        Some(ws_id) => {
-            let ws_root = workspace_root_for(state, ws_id).ok_or(ErrorCode::NotFound)?;
-            let ws_hooks = hooks::load_workspace_hooks(&ws_root);
-            if let Some(found) = ws_hooks
-                .hooks
-                .into_iter()
-                .find(|entry| entry.hook_id() == params.hook_id)
-            {
-                (found, Some((ws_id.clone(), ws_root)))
-            } else if let Some(found) = hooks::load_profile_hooks(&settings)
-                .hooks
-                .into_iter()
-                .find(|entry| entry.hook_id() == params.hook_id)
-            {
-                (found, Some((ws_id.clone(), ws_root)))
-            } else {
-                return Err(ErrorCode::NotFound.into());
-            }
-        }
-        None => {
-            if let Some(found) = hooks::load_profile_hooks(&settings)
-                .hooks
-                .into_iter()
-                .find(|entry| entry.hook_id() == params.hook_id)
-            {
-                (found, None)
-            } else if is_workspace_hook_in_any_open_workspace(state, &params.hook_id) {
-                return Err(ErrorCode::InvalidParams.into());
-            } else {
-                return Err(ErrorCode::NotFound.into());
-            }
-        }
-    };
-
-    let hook_id = hook.hook_id();
-    let analysis = match ws_context.as_ref() {
-        Some((_, root)) => hooks::analyze_command_scripts(hook.effective_command(), root),
-        None => hooks::ScriptAnalysis::default(),
-    };
-    // Oversized scripts are never shown in full, so they cannot be approved:
-    // fail before any hash comparison and store nothing.
-    if analysis.oversized {
-        return Err(ApproveFailure::Oversized);
-    }
-    let current_hash = hooks::compute_approval_hash(&hook_id, &analysis.scripts);
-    if current_hash != params.approved_hash {
-        return Err(ApproveFailure::Code(ErrorCode::HookChanged {
-            hook_id,
-            current_hash,
-        }));
-    }
-
-    if hook.source == HookSource::Workspace {
-        let Some((ws_id, _)) = ws_context else {
-            return Err(ErrorCode::InvalidParams.into());
-        };
-        state
-            .hook_approvals
-            .set(&ws_id, &hook_id, &current_hash)
-            .map_err(|_| ErrorCode::Internal)?;
-        let _ = state.audit.append(AuditRecord::new(
-            AuditKind::Hook,
-            json!({
-                "action": "approve",
-                "workspace_id": ws_id.as_str(),
-                "hook_id": hook_id,
-                "hash": current_hash,
-            }),
-        ));
-    }
-
-    Ok(to_value(HooksApproveResult {
-        hook_id,
-        hash: current_hash,
-    })?)
+    let params: HooksApproveParams = parse(params).map_err(RpcError::from_code)?;
+    let approved = crate::sessions::hooks_ops::approve(
+        ctx.state(),
+        params.workspace_id.as_ref(),
+        &params.hook_id,
+        &params.approved_hash,
+    )
+    .map_err(crate::sessions::hooks_ops::HookError::into_rpc)?;
+    to_value(HooksApproveResult {
+        hook_id: approved.hook_id,
+        hash: approved.hash,
+    })
+    .map_err(RpcError::from_code)
 }
 
 async fn hooks_set_enabled(ctx: Arc<HostContext>, params: Value) -> HandlerResult {
     let params: HooksSetEnabledParams = parse(params)?;
-    let state = ctx.state();
-    let settings_snapshot = state.settings_snapshot();
-
-    let (source, scoped_ws_id) = match params.workspace_id.as_ref() {
-        Some(ws_id) => {
-            let ws_root = workspace_root_for(state, ws_id).ok_or(ErrorCode::NotFound)?;
-            let ws_hooks = hooks::load_workspace_hooks(&ws_root);
-            if ws_hooks
-                .hooks
-                .iter()
-                .any(|entry| entry.hook_id() == params.hook_id)
-            {
-                (HookSource::Workspace, Some(ws_id.clone()))
-            } else if hooks::load_profile_hooks(&settings_snapshot)
-                .hooks
-                .iter()
-                .any(|entry| entry.hook_id() == params.hook_id)
-            {
-                (HookSource::Profile, None)
-            } else {
-                return Err(ErrorCode::NotFound);
-            }
-        }
-        None => {
-            if hooks::load_profile_hooks(&settings_snapshot)
-                .hooks
-                .iter()
-                .any(|entry| entry.hook_id() == params.hook_id)
-            {
-                (HookSource::Profile, None)
-            } else if is_workspace_hook_in_any_open_workspace(state, &params.hook_id) {
-                return Err(ErrorCode::InvalidParams);
-            } else {
-                return Err(ErrorCode::NotFound);
-            }
-        }
-    };
-
-    let key = hooks::disabled_key(source, scoped_ws_id.as_ref(), &params.hook_id);
-    {
-        let _guard = state.settings_lock.lock().await;
-        let mut updated = state.settings_snapshot();
-        let hooks_cfg = updated.hooks.get_or_insert_with(Default::default);
-        if params.enabled {
-            hooks_cfg.disabled.retain(|entry| entry != &key);
-        } else if !hooks_cfg.disabled.iter().any(|entry| entry == &key) {
-            hooks_cfg.disabled.push(key);
-        }
-        crate::base::settings::save_settings(&state.profile_root, &updated)
-            .map_err(|_| ErrorCode::Internal)?;
-        if let Ok(mut slot) = state.settings.write() {
-            *slot = updated;
-        }
-    }
-
-    let _ = state.audit.append(AuditRecord::new(
-        AuditKind::Hook,
-        json!({
-            "action": "set_enabled",
-            "workspace_id": scoped_ws_id.as_ref().map(|id| id.as_str()),
-            "hook_id": params.hook_id,
-            "enabled": params.enabled,
-        }),
-    ));
-
+    crate::sessions::hooks_ops::set_enabled(
+        ctx.state(),
+        params.workspace_id.as_ref(),
+        &params.hook_id,
+        params.enabled,
+    )
+    .await?;
     to_value(HooksSetEnabledResult {
         hook_id: params.hook_id,
         enabled: params.enabled,

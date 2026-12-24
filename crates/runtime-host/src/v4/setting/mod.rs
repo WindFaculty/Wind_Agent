@@ -15,7 +15,7 @@ use windagent_protocol::v3;
 use windagent_rpc::Router;
 
 use super::{Bridge, Result, error};
-use crate::rpc::handlers::{apply_settings, check_settings};
+use crate::setting::ops::{SettingError, apply_settings, check_settings};
 
 pub fn register(router: &mut Router<Bridge>) {
     router.handle::<SettingGet, _, _>(|b, _| async move { Ok(get(&b)) });
@@ -60,11 +60,13 @@ async fn update(bridge: &Bridge, params: SettingUpdateParams) -> Result<Setting>
         }));
     }
     convert::apply_patch(&mut next, params)?;
-    check_settings(state, &next).await.map_err(error::from_v3)?;
+    check_settings(state.models(), &next)
+        .await
+        .map_err(|failure| error::from_v3(SettingError::into_rpc(failure)))?;
     crate::base::settings::save_settings(&state.profile_root, &next).map_err(error::internal)?;
     apply_settings(state, next.clone())
         .await
-        .map_err(error::from_v3)?;
+        .map_err(|failure| error::from_v3(SettingError::into_rpc(failure)))?;
     let setting = current(&next);
     bridge
         .hub

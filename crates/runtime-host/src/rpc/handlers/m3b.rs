@@ -840,39 +840,35 @@ async fn manager_summary(ctx: Arc<HostContext>, params: Value) -> HandlerResult 
 
 async fn acp_registry(ctx: Arc<HostContext>, params: Value) -> HandlerResult {
     let params: AcpRegistryParams = parse(params)?;
-    let (agents, fetched_at_ms, stale) = ctx
-        .state()
-        .acp
-        .registry(params.force_refresh.unwrap_or(false))
-        .await?;
+    let state = ctx.state();
+    let result =
+        crate::acp::ops::registry(state.acp.as_ref(), params.force_refresh.unwrap_or(false))
+            .await?;
     to_value(AcpRegistryResult {
-        agents,
-        fetched_at_ms: fetched_at_ms.map(windagent_protocol::v3::SafeU64::new),
-        stale,
+        agents: result.agents,
+        fetched_at_ms: result
+            .fetched_at_ms
+            .map(windagent_protocol::v3::SafeU64::new),
+        stale: result.stale,
     })
 }
 
 async fn acp_agents_list(ctx: Arc<HostContext>, params: Value) -> HandlerResult {
     let _: AcpAgentsListParams = parse(params)?;
     let state = ctx.state();
-    // Registry entries join the merge when available (fresh fetch or
-    // cache); without either, presets and user configs still list.
-    let registry_agents = match state.acp.registry(false).await {
-        Ok((agents, _, _)) => agents,
-        Err(_) => state.acp.cached_registry_agents(),
-    };
-    let agents = state
-        .acp
-        .merged_agent_infos(&state.settings_snapshot(), &registry_agents);
+    let agents =
+        crate::acp::ops::external_agents(state.acp.as_ref(), state.models().base().as_ref()).await;
     to_value(AcpAgentsListResult { agents })
 }
 
 async fn acp_agents_probe(ctx: Arc<HostContext>, params: Value) -> HandlerResult {
     let params: AcpAgentsProbeParams = parse(params)?;
     let state = ctx.state();
-    let result = state
-        .acp
-        .probe_agent(&params.agent_id, &state.settings_snapshot())
-        .await;
+    let result = crate::acp::ops::probe(
+        state.acp.as_ref(),
+        state.models().base().as_ref(),
+        &params.agent_id,
+    )
+    .await;
     to_value::<AcpAgentsProbeResult>(result)
 }

@@ -16,17 +16,17 @@ use windagent_api_v4::value::{Cursor, SafeU64};
 use windagent_preview::{Preview, PreviewError, PreviewOptions, PreviewSource};
 use windagent_protocol::v3::{self, TreeEntryKind};
 use windagent_rpc::Router;
-use windagent_workspace::{GrepOptions, PathError, ResolvedPath, Workspace, paths::path_string};
+use windagent_workspace::{
+    Eol, PathError, ResolvedPath, TextEncoding, Workspace, paths::path_string,
+};
 
 use super::{Bridge, Result, convert, error};
-use crate::rpc::handlers::{files::escape_regex, require_workspace};
+use crate::files::ops;
+use crate::rpc::handlers::require_workspace;
 use crate::state::HostState;
 
 /// Largest file the preview server reads, or opens.
 const MAX_PREVIEW_BYTES: u64 = 16 * 1024 * 1024;
-
-/// Most matches one search returns.
-const MAX_SEARCH_RESULTS: usize = 5000;
 
 /// A page of a tree is walked again for the next one, so pages are larger here
 /// than in other lists.
@@ -51,9 +51,7 @@ pub fn register(router: &mut Router<Bridge>) {
 
 async fn list(bridge: &Bridge, params: FileListParams) -> Result<FileListResult> {
     let workspace_id = v3::WorkspaceId::from(params.workspace_id.as_str());
-    let actor = require_workspace(&bridge.state, &workspace_id)
-        .await
-        .map_err(error::from_code)?;
+    bridge.state.wait_journals().await;
     let watermark = bridge
         .hub
         .watermark::<WorkspaceTopic>(Some(params.workspace_id.as_str()));
@@ -66,18 +64,10 @@ async fn list(bridge: &Bridge, params: FileListParams) -> Result<FileListResult>
         Some(cursor) => Some(cursor.as_str().to_owned()),
         None => None,
     };
-    let workspace = Arc::clone(&actor.workspace);
-    let path = params.path.clone();
     let depth = params.depth.min(3);
-    let entries = tokio::task::spawn_blocking(move || {
-        let resolved = windagent_workspace::resolve(&workspace, &path, None)
-            .map_err(|error| error.error_code())?;
-        windagent_workspace::list_tree(&workspace, &resolved, depth, true)
-            .map_err(|error| error.error_code())
-    })
-    .await
-    .map_err(error::internal)?
-    .map_err(error::from_code)?;
+    let entries = ops::tree_entries(&bridge.state, &workspace_id, &params.path, depth)
+        .await
+        .map_err(error::from_code)?;
     let limit = params
         .limit
         .map_or(DEFAULT_LIST_PAGE, |limit| limit as usize)
@@ -139,31 +129,28 @@ async fn read(bridge: &Bridge, params: FileReadParams) -> Result<FileReadResult>
     let watermark = bridge
         .hub
         .watermark::<WorkspaceTopic>(Some(params.workspace_id.as_str()));
-    let result: v3::FsReadResult = bridge
-        .v3(
-            "fs/read",
-            &v3::FsReadParams {
-                workspace_id,
-                path: params.path,
-                start_line: start_line.map(v3::SafeU64::saturating),
-                max_lines: Some(v3::SafeU64::saturating(max_lines)),
-            },
-        )
-        .await?;
-    let encoding = match result.encoding.as_str() {
-        "utf-8" => FileEncoding::Utf8,
-        "utf-8-bom" => FileEncoding::Utf8Bom,
-        "utf-16le" => FileEncoding::Utf16Le,
-        "utf-16be" => FileEncoding::Utf16Be,
-        "windows-1252" => FileEncoding::Windows1252,
-        "binary" => FileEncoding::Binary,
-        other => return Err(error::internal(format!("unknown encoding {other}"))),
+    bridge.state.wait_journals().await;
+    let result = ops::read(
+        &bridge.state,
+        &workspace_id,
+        &params.path,
+        start_line,
+        max_lines,
+    )
+    .await
+    .map_err(error::from_code)?;
+    let encoding = match result.encoding {
+        None => FileEncoding::Binary,
+        Some(TextEncoding::Utf8) => FileEncoding::Utf8,
+        Some(TextEncoding::Utf8Bom) => FileEncoding::Utf8Bom,
+        Some(TextEncoding::Utf16Le) => FileEncoding::Utf16Le,
+        Some(TextEncoding::Utf16Be) => FileEncoding::Utf16Be,
+        Some(TextEncoding::Legacy) => FileEncoding::Windows1252,
     };
-    let eol = match result.eol.as_str() {
-        "lf" => LineEnding::Lf,
-        "crlf" => LineEnding::Crlf,
-        "mixed" => LineEnding::Mixed,
-        other => return Err(error::internal(format!("unknown line ending {other}"))),
+    let eol = match result.eol {
+        Eol::Lf => LineEnding::Lf,
+        Eol::Crlf => LineEnding::Crlf,
+        Eol::Mixed => LineEnding::Mixed,
     };
     let truncated = result.truncated || start_line.is_some_and(|start| start > 1);
     Ok(FileReadResult {
@@ -172,7 +159,7 @@ async fn read(bridge: &Bridge, params: FileReadParams) -> Result<FileReadResult>
         encoding,
         eol,
         has_bom: result.bom,
-        total_lines: convert::num(result.total_lines),
+        total_lines: result.total_lines,
         truncated,
         watermark,
     })
@@ -187,31 +174,23 @@ async fn write(bridge: &Bridge, params: FileWriteParams) -> Result<FileWriteResu
         "Tệp có thể chứa bí mật nên không ghi được.",
     )
     .await?;
-    let written: v3::FsWriteResult = bridge
-        .v3(
-            "fs/write",
-            &v3::FsWriteParams {
-                workspace_id: workspace_id.clone(),
-                path: params.path.clone(),
-                base_version: convert::v3_file_version(params.expected_version),
-                content: params.content,
-            },
-        )
-        .await?;
+    bridge.state.wait_journals().await;
+    let base_version = convert::v3_file_version(params.expected_version);
+    let changeset_id = ops::write(
+        &bridge.state,
+        &workspace_id,
+        &params.path,
+        &base_version,
+        &params.content,
+    )
+    .await
+    .map_err(error::from_code)?;
     bridge.settled().await;
-    let after: v3::FsReadResult = bridge
-        .v3(
-            "fs/read",
-            &v3::FsReadParams {
-                workspace_id,
-                path: params.path,
-                start_line: None,
-                max_lines: Some(v3::SafeU64::saturating(0)),
-            },
-        )
-        .await?;
+    let after = ops::read(&bridge.state, &workspace_id, &params.path, None, 0)
+        .await
+        .map_err(error::from_code)?;
     Ok(FileWriteResult {
-        change_id: written.changeset_id.as_str().into(),
+        change_id: changeset_id.as_str().into(),
         version: convert::file_version(after.version),
     })
 }
@@ -226,28 +205,18 @@ async fn search(bridge: &Bridge, params: FileSearchParams) -> Result<FileSearchR
     if params.max_results < 1 {
         return Err(error::invalid("max_results", "max_results phải lớn hơn 0."));
     }
-    let workspace = workspace(bridge, params.workspace_id.as_str()).await?;
-    let result = tokio::task::spawn_blocking(move || {
-        let pattern = if params.regex == Some(true) {
-            params.query
-        } else {
-            escape_regex(&params.query)
-        };
-        windagent_workspace::grep(
-            &workspace,
-            &GrepOptions {
-                pattern: &pattern,
-                glob: params.glob.as_deref(),
-                case_insensitive: params.case_sensitive != Some(true),
-                max_results: (params.max_results as usize).min(MAX_SEARCH_RESULTS),
-                include_secret: false,
-                path_prefix: None,
-            },
-        )
-        .map_err(|error| error.error_code())
-    })
+    let workspace_id = v3::WorkspaceId::from(params.workspace_id.as_str());
+    bridge.state.wait_journals().await;
+    let result = ops::search(
+        &bridge.state,
+        &workspace_id,
+        &params.query,
+        params.regex == Some(true),
+        params.glob.clone(),
+        params.case_sensitive != Some(true),
+        u64::from(params.max_results),
+    )
     .await
-    .map_err(error::internal)?
     .map_err(|code| match code {
         v3::ErrorCode::InvalidParams => {
             error::invalid("query", "Mẫu tìm kiếm hoặc bộ lọc tệp không hợp lệ.")

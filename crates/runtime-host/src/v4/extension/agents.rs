@@ -12,6 +12,7 @@ use windagent_rpc::Router;
 
 use super::super::{Bridge, Result, convert};
 use super::publish;
+use crate::acp::ops;
 
 pub(super) fn register(router: &mut Router<Bridge>) {
     router.handle::<AgentList, _, _>(|b, _| async move { list(&b).await });
@@ -34,9 +35,8 @@ fn external_agent(agent: v3::AcpAgentInfo) -> ExternalAgent {
 
 async fn list(bridge: &Bridge) -> Result<AgentListResult> {
     let _sending = bridge.extensions.sending.lock().await;
-    let listed: v3::AgentsListResult = bridge.v3("agents/list", &v3::AgentsListParams {}).await?;
+    let listed = ops::cli_agents(bridge.state.models().base().as_ref()).await;
     let items: Vec<Agent> = listed
-        .0
         .into_iter()
         .map(|agent| Agent {
             name: agent.name,
@@ -68,10 +68,12 @@ async fn registry_list(
     bridge: &Bridge,
     params: AgentRegistryListParams,
 ) -> Result<AgentRegistryListResult> {
-    let request = v3::AcpRegistryParams {
-        force_refresh: params.force_refresh,
-    };
-    let result: v3::AcpRegistryResult = bridge.v3("acp/registry", &request).await?;
+    let result = ops::registry(
+        bridge.state.acp.as_ref(),
+        params.force_refresh.unwrap_or(false),
+    )
+    .await
+    .map_err(super::super::error::from_code)?;
     Ok(AgentRegistryListResult {
         items: result
             .agents
@@ -85,18 +87,22 @@ async fn registry_list(
                 description: agent.description,
             })
             .collect(),
-        fetched_at_ms: result.fetched_at_ms.map(convert::num),
+        fetched_at_ms: result
+            .fetched_at_ms
+            .map(|ms| convert::num(v3::SafeU64::new(ms))),
         stale: result.stale,
     })
 }
 
 async fn external_list(bridge: &Bridge) -> Result<AgentExternalListResult> {
     let watermark = bridge.hub.watermark::<ExtensionTopic>(None);
-    let listed: v3::AcpAgentsListResult = bridge
-        .v3("acp/agents/list", &v3::AcpAgentsListParams {})
-        .await?;
+    let listed = ops::external_agents(
+        bridge.state.acp.as_ref(),
+        bridge.state.models().base().as_ref(),
+    )
+    .await;
     Ok(AgentExternalListResult {
-        items: listed.agents.into_iter().map(external_agent).collect(),
+        items: listed.into_iter().map(external_agent).collect(),
         watermark,
     })
 }
@@ -105,18 +111,11 @@ async fn external_probe(
     bridge: &Bridge,
     params: AgentExternalProbeParams,
 ) -> Result<AgentExternalProbeResult> {
-    let request = v3::AcpAgentsProbeParams {
-        agent_id: params.agent_id.clone(),
-    };
-    let probe: v3::AcpAgentsProbeResult = bridge.v3("acp/agents/probe", &request).await?;
-    let listed: v3::AcpAgentsListResult = bridge
-        .v3("acp/agents/list", &v3::AcpAgentsListParams {})
-        .await?;
-    let Some(found) = listed
-        .agents
-        .into_iter()
-        .find(|agent| agent.id == params.agent_id)
-    else {
+    let state = &bridge.state;
+    let base = state.models().base();
+    let probe = ops::probe(state.acp.as_ref(), base.as_ref(), &params.agent_id).await;
+    let listed = ops::external_agents(state.acp.as_ref(), base.as_ref()).await;
+    let Some(found) = listed.into_iter().find(|agent| agent.id == params.agent_id) else {
         if !probe.reachable {
             return Err(ApiError::new(
                 ErrorCode::NotFound,
