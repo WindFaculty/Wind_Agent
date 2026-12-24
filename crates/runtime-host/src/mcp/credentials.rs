@@ -1,7 +1,7 @@
 //! Credential storage abstraction for MCP env vars, HTTP headers, OAuth tokens
 //! and PAT fallbacks (SEC-G5-002, SEC-G5-006, DES-G5-108).
 //!
-//! Production uses Windows Credential Manager (`crates/platform/src/cred.rs`);
+//! Production uses Windows Credential Manager (`crates/foundation/platform/src/cred.rs`);
 //! tests inject [`MemoryMcpCredentialStore`] and never touch the OS vault.
 
 use std::{

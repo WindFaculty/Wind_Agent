@@ -12,6 +12,7 @@ windagent-types = { path = "../foundation/types" }
 windagent-session-api = { path = "../domains/session/api" }
 windagent-policy-api = { path = "../domains/policy/api" }
 windagent-memory-api = { path = "../domains/memory/api" }
+windagent-platform.workspace = true
 windagent-gateway-api = { path = "../services/gateway/api" }
 windagent-extension-api = { path = "../domains/extension/api" }
 rusqlite.workspace = true

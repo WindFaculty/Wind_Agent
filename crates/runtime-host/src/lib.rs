@@ -41,7 +41,7 @@ pub mod skills;
 pub mod state;
 pub mod stdio;
 pub mod subagents;
-pub mod supervisor;
+pub use windagent_platform::supervisor;
 pub mod tool;
 pub mod usage_ledger;
 pub mod v4;

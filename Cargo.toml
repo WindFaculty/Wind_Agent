@@ -33,7 +33,7 @@ members = [
     "crates/guest-runtime",
     "crates/guestd",
     "crates/guestd-proto",
-    "crates/platform",
+    "crates/foundation/platform",
     "crates/policy",
     "crates/protocol",
     "crates/runtime-host",
@@ -109,7 +109,7 @@ windagent-ipc = { path = "crates/foundation/ipc" }
 windagent-model-routing = { path = "crates/services/gateway/routing" }
 windagent-note = { path = "crates/domains/note/core" }
 windagent-notification = { path = "crates/domains/notification/core" }
-windagent-platform = { path = "crates/platform" }
+windagent-platform = { path = "crates/foundation/platform" }
 windagent-gateway = { path = "crates/gateway" }
 windagent-policy = { path = "crates/policy" }
 windagent-preview = { path = "crates/edge/preview" }
