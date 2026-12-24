@@ -254,6 +254,51 @@ fn git_option_reads(option: &str) -> bool {
         .all(|letter| letter.is_ascii_digit() || "sbupqnwzU".contains(letter))
 }
 
+fn option_name(option: &str) -> &str {
+    option.split_once('=').map_or(option, |(name, _)| name)
+}
+
+/// Tùy chọn làm Git in các dòng trong tệp chứ không chỉ tên hay số lượng.
+#[must_use]
+pub fn prints_changes(option: &str) -> bool {
+    if option.starts_with("--") {
+        return matches!(
+            option_name(option),
+            "--patch" | "--unified" | "--word-diff" | "--check"
+        );
+    }
+    option.starts_with('-') && option.contains(['p', 'u', 'U'])
+}
+
+/// Tùy chọn làm `git show` đi qua nhiều commit hơn commit được nêu.
+fn selects_commits(option: &str) -> bool {
+    if option.starts_with("--") {
+        return matches!(
+            option_name(option),
+            "--after"
+                | "--all"
+                | "--author"
+                | "--before"
+                | "--branch"
+                | "--first-parent"
+                | "--follow"
+                | "--graph"
+                | "--grep"
+                | "--max-count"
+                | "--merges"
+                | "--no-merges"
+                | "--reverse"
+                | "--since"
+                | "--until"
+        );
+    }
+    // `-5`, `-n5`; số dòng ngữ cảnh `-U5` thì không.
+    option.contains('n')
+        || option
+            .trim_start_matches('-')
+            .starts_with(|letter: char| letter.is_ascii_digit())
+}
+
 /// Lệnh in nội dung tệp phải gọi tên từng tệp, để luật tệp chứa khóa xét được.
 fn only_known_reads(name: &str, args: &[String]) -> bool {
     let mut operands = args
@@ -278,10 +323,20 @@ fn only_known_reads(name: &str, args: &[String]) -> bool {
         // `rg` tự quét cả thư mục, kể cả khi không có tham số đường dẫn.
         "rg" => false,
         "find" => !long_flag(&["-files0", "-L", "-H", "-follow"]),
-        "git" => args
-            .iter()
-            .filter(|arg| arg.starts_with('-') && arg.len() > 1)
-            .all(|arg| git_option_reads(arg)),
+        "git" => {
+            let mut options = args
+                .iter()
+                .filter(|arg| arg.starts_with('-') && arg.len() > 1);
+            match args.first().map(String::as_str) {
+                // Có thể in nội dung từng tệp của nhiều commit, kể cả tệp chứa khóa.
+                Some("log") => options.all(|arg| git_option_reads(arg) && !prints_changes(arg)),
+                // Bên gọi hỏi Git tên các tệp sẽ in ra, nên mọi tùy chọn đổi tập commit đều hỏi.
+                Some("show" | "diff") => {
+                    options.all(|arg| git_option_reads(arg) && !selects_commits(arg))
+                }
+                _ => options.all(|arg| git_option_reads(arg)),
+            }
+        }
         _ => true,
     }
 }
@@ -1810,6 +1865,9 @@ mod tests {
             "git log --oneline -5 | head -3",
             "git diff main..dev -- src/lib.rs",
             "git show HEAD~1 --stat",
+            "git show -U5 HEAD",
+            "git diff --cached",
+            "git log -3 --stat",
             "ls -la crates",
             "cat README.md | grep -n hello",
             "grep -n 'a.*b' src/lib.rs",
@@ -1827,6 +1885,15 @@ mod tests {
             "git diff --outp=x",
             "git show --ext-diff",
             "git log -p --textconv",
+            "git log -p",
+            "git log -1 -U3",
+            "git log --patch -- src/lib.rs",
+            "git log --word-diff",
+            "git show --all",
+            "git show -5",
+            "git show -n 5",
+            "git show -wn5",
+            "git show --max-count=5 HEAD",
             "git log --show-signature",
             "git diff --no-index a b",
             "git diff -Oorder",
