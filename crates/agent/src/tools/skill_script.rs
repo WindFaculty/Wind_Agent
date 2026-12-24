@@ -11,6 +11,7 @@ use futures_util::future::BoxFuture;
 use schemars::JsonSchema;
 use serde::Deserialize;
 use serde_json::Value;
+use windagent_extension::bundled_skills::{DOCUMENT_EDITING_SCRIPT, VIDEO_EDITING_SCRIPT};
 use windagent_policy::{Action, CanonicalPath, PathFacts, Shell};
 use windagent_session_api::ToolKind;
 
@@ -22,16 +23,11 @@ pub const SKILL_SCRIPT_TOOL_NAME: &str = "skill_script";
 
 /// Bảng script được phép: (skill, tên tệp, nội dung, chương trình ngoài cần có).
 const SCRIPTS: &[(&str, &str, &str, &[&str])] = &[
-    (
-        "document-editing",
-        "doc.py",
-        include_str!("../bundled/document-editing/scripts/doc.py"),
-        &[],
-    ),
+    ("document-editing", "doc.py", DOCUMENT_EDITING_SCRIPT, &[]),
     (
         "video-editing",
         "render.py",
-        include_str!("../bundled/video-editing/scripts/render.py"),
+        VIDEO_EDITING_SCRIPT,
         &["ffmpeg", "ffprobe"],
     ),
 ];

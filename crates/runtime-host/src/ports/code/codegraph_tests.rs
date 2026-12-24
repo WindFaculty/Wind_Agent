@@ -219,7 +219,6 @@ async fn dropping_sessions_releases_the_host_bridge() {
         browser_search: Arc::clone(&source.browser_search),
         lsp: Arc::clone(&source.lsp),
         codegraph: source.codegraph.clone(),
-        skills: Arc::clone(&source.skills),
         checkpoints: Arc::clone(&source.checkpoints),
         git: Arc::clone(&source.git),
         supervisor: Arc::clone(&source.supervisor),
@@ -227,6 +226,7 @@ async fn dropping_sessions_releases_the_host_bridge() {
         mcp_credentials: Arc::clone(&source.mcp_credentials),
         mcp: Arc::clone(&source.mcp),
         hooks: Default::default(),
+        extension_link: Default::default(),
     });
     let weak = Arc::downgrade(&sessions);
     let workspace = source.registry.open(&root).expect("open");

@@ -24,6 +24,7 @@ use windagent_workspace::WorkspaceRegistry;
 
 use crate::desktop::worker::{WindowsDesktop, WorkerDesktop};
 use crate::orchestration::Orchestrator;
+use crate::ports::extension::ExtensionPort;
 use crate::ports::memory::MemoryPort;
 use crate::runs::Runs;
 use crate::scheduler::Schedules;
@@ -152,7 +153,8 @@ impl HostState {
             Arc::clone(&browser_search),
             Arc::new(HostUsageSink { tx: usage_tx }),
         )?;
-        let mut skill_manager = crate::skills::SkillManager::new(profile_root.clone());
+        let mut skill_manager =
+            windagent_extension::skills::SkillManager::new(profile_root.clone());
         #[cfg(debug_assertions)]
         {
             if std::env::var("WINDAGENT_TEST_ALLOW_FILE_SKILL_URL")
@@ -167,7 +169,6 @@ impl HostState {
                 skill_manager = skill_manager.with_staging_ttl(Duration::from_millis(ms));
             }
         }
-        let skills = Arc::new(skill_manager);
         let mcp_credentials: Arc<dyn crate::mcp::credentials::McpCredentialStore> =
             if test_credentials.is_some() {
                 Arc::new(crate::mcp::credentials::MemoryMcpCredentialStore::new())
@@ -347,7 +348,6 @@ impl HostState {
             browser_search,
             lsp,
             codegraph: Default::default(),
-            skills,
             checkpoints,
             git: Arc::new(crate::git::GitService::new()),
             supervisor,
@@ -355,6 +355,7 @@ impl HostState {
             mcp_credentials,
             mcp,
             hooks: std::sync::OnceLock::new(),
+            extension_link: std::sync::OnceLock::new(),
         });
         let machines = Arc::new(Machines {
             layer: sessions,
@@ -392,6 +393,13 @@ impl HostState {
         });
         schedules.plug_in();
         let machines = Arc::clone(&schedules.layer.layer.layer);
+        let extension = windagent_extension::Extension::open_with_skills(
+            profile_root.clone(),
+            Arc::new(ExtensionPort(Arc::clone(&machines))),
+            skill_manager,
+        )
+        .map_err(io::Error::other)?;
+        let _ = machines.extension_link.set(Arc::downgrade(&extension));
         let shutdown = machines.shutdown.clone();
         let memory = windagent_memory::Memory::open(
             profile_root.clone(),
@@ -402,6 +410,7 @@ impl HostState {
         let state = Arc::new(Self {
             layer: Arc::clone(&schedules),
             memory,
+            extension,
             maintenance: Arc::new(crate::maintenance::MaintenanceService::new()),
             journals_ready: tokio::sync::watch::channel(false).0,
             recovery: RwLock::new(RecoveryView::default()),

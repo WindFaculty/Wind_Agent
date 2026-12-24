@@ -8,6 +8,7 @@ members = [
     "crates/domains/assistant/api",
     "crates/domains/company/api",
     "crates/domains/extension/api",
+    "crates/domains/extension/core",
     "crates/domains/memory/api",
     "crates/domains/memory/core",
     "crates/domains/note/core",
@@ -113,6 +114,7 @@ windagent-code = { path = "crates/services/code/core" }
 windagent-code-api = { path = "crates/services/code/api" }
 windagent-codegraph = { path = "crates/services/code/codegraph" }
 windagent-db = { path = "crates/foundation/db" }
+windagent-extension = { path = "crates/domains/extension/core" }
 windagent-disk = { path = "crates/foundation/disk" }
 windagent-desktop-control = { path = "crates/desktop-control" }
 windagent-ipc = { path = "crates/foundation/ipc" }

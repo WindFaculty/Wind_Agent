@@ -109,6 +109,16 @@ impl RpcError {
     }
 }
 
+impl From<Failure> for RpcError {
+    fn from(failure: Failure) -> Self {
+        Self {
+            code: failure.code.rpc_code(),
+            message: failure.message.into(),
+            data: failure.code,
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use crate::v3::*;

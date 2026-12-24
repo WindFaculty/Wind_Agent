@@ -10,8 +10,16 @@ use windagent_store::{AuditKind, AuditRecord};
 use windagent_types::{ErrorCode, WorkspaceId};
 
 use super::Sessions;
-use super::skills_ops::workspace_root_for;
 use crate::hooks;
+
+fn workspace_root_for(state: &Sessions, workspace_id: &WorkspaceId) -> Option<PathBuf> {
+    if let Some(actor) = state.workspace(workspace_id) {
+        return Some(actor.workspace.display_root().to_path_buf());
+    }
+    state
+        .record(workspace_id)
+        .map(|record| PathBuf::from(record.root))
+}
 
 /// Kết quả `hooks/list` ở dạng miền.
 pub(crate) struct HookList {

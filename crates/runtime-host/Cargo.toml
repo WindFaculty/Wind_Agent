@@ -13,6 +13,7 @@ g2-test-directives = []
 windagent-clock.workspace = true
 windagent-disk.workspace = true
 windagent-memory.workspace = true
+windagent-extension.workspace = true
 windagent-text.workspace = true
 axum = { workspace = true, features = ["ws"] }
 async-tungstenite.workspace = true

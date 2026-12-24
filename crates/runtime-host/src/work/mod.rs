@@ -14,7 +14,6 @@ pub mod maintenance;
 pub mod orchestration;
 pub mod runs;
 pub mod schedules;
-pub mod skills;
 pub(crate) mod triggers;
 pub mod worktrees;
 
@@ -147,7 +146,6 @@ impl WorkStore {
         worktrees::ensure_schema(&conn)?;
         company::ensure_schema(&conn)?;
         catalog::ensure_schema(&conn)?;
-        skills::ensure_schema(&conn)?;
         evals::ensure_schema(&conn)?;
         maintenance::ensure_schema(&conn)?;
         orchestration::ensure_schema(&conn)?;

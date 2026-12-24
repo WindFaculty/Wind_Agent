@@ -678,15 +678,13 @@ async fn wire(
     if let Some(hooks) = state.hooks() {
         hooks.equip(session, workspace, settings)?;
     }
-    if state
-        .skills
-        .check_workspace_changed(workspace.id(), workspace.display_root())
-        && let Some(notifier) = state.notifier()
+    if let Some(extension) = state
+        .extension_link
+        .get()
+        .and_then(std::sync::Weak::upgrade)
     {
-        notifier
-            .notify_skills_changed(windagent_protocol::v3::SkillsChangedNotification {
-                workspace_id: workspace.id().clone(),
-            })
+        extension
+            .workspace_skills_changed(workspace.id(), workspace.display_root())
             .await;
     }
     session.set_tool_hook_runner(Arc::new(crate::hooks::HostHookRunner::new(

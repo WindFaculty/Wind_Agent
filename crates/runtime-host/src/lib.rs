@@ -38,7 +38,6 @@ pub mod session_config;
 pub mod sessions;
 pub(crate) mod setting;
 pub mod settings_check;
-pub mod skills;
 pub mod state;
 pub mod stdio;
 pub mod subagents;

@@ -5999,6 +5999,7 @@ dependencies = [
  "windagent-company-api",
  "windagent-desktop-api",
  "windagent-disk",
+ "windagent-extension",
  "windagent-extension-api",
  "windagent-gateway",
  "windagent-gateway-api",
@@ -6205,6 +6206,27 @@ version = "0.1.0"
 dependencies = [
  "tempfile",
  "uuid",
+ "windagent-types",
+]
+
+[[package]]
+name = "windagent-extension"
+version = "0.1.0"
+dependencies = [
+ "futures-util",
+ "serde",
+ "serde_json",
+ "sha2 0.10.9",
+ "tempfile",
+ "tokio",
+ "uuid",
+ "windagent-clock",
+ "windagent-db",
+ "windagent-disk",
+ "windagent-extension-api",
+ "windagent-platform",
+ "windagent-testkit",
+ "windagent-text",
  "windagent-types",
 ]
 
@@ -6525,6 +6547,7 @@ dependencies = [
  "windagent-desktop-api",
  "windagent-desktop-control",
  "windagent-disk",
+ "windagent-extension",
  "windagent-extension-api",
  "windagent-gateway",
  "windagent-gateway-api",

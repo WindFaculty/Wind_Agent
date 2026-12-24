@@ -5,4 +5,5 @@
 //! file here implements it with the host's layers. Domains never see the host.
 
 pub mod code;
+pub(crate) mod extension;
 pub(crate) mod memory;
