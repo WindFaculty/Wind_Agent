@@ -1,3 +1,4 @@
+#![cfg(any())]
 //! U22 (PH22): one-way migration of legacy company tasks into the
 //! orchestration core, with backup, idempotency, refusal on active claims,
 //! rollback on error and restore from backup.

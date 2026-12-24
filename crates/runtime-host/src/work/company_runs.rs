@@ -1,24 +1,16 @@
-//! SQLite schema and helpers for the PH22 company-tier orchestration core.
+//! Company work on the orchestration tables.
 //!
-//! The company configuration tables (`company_employees`, `company_goals`,
-//! `company_projects`, ...) stay in place; only the work items move into
-//! `orch_*`. These tables map a company goal to an orchestration Run and an
-//! orchestration task to the company task metadata that the legacy
-//! `company/*` RPC surface expects.
+//! A company goal is one orchestration run, and a company task is one
+//! orchestration task plus the row kept here: who it belongs to, which
+//! review it waits for, and the state the company screens show. Employees,
+//! goals and projects have tables of their own in [`super::company`].
 
 use rusqlite::{Connection, OptionalExtension, params};
 use serde_json::Value;
 use windagent_company_api::{TaskCheckout, TaskKind, TaskReview, TaskState};
-use windagent_types::{ModelRef, SafeU64};
+use windagent_types::ModelRef;
 
 use crate::work::StoreResult;
-
-pub(crate) const MIGRATION_ID: &str = "orch_core";
-/// Sub-marker recording that legacy `company_approvals` rows were moved into
-/// `orch_approvals` (`kind='company_review'`). New migrations write it in the
-/// same transaction as the main marker; databases migrated by the previous
-/// PH22 version get a one-time approvals-only backfill (with its own backup).
-pub(crate) const APPROVALS_MIGRATION_ID: &str = "orch_approvals";
 
 const SCHEMA_SQL: &str = "
 CREATE TABLE IF NOT EXISTS orch_company_runs (
@@ -60,24 +52,16 @@ CREATE UNIQUE INDEX IF NOT EXISTS orch_company_task_meta_current
     ON orch_company_task_meta(company_task_id) WHERE is_current = 1;
 CREATE INDEX IF NOT EXISTS orch_company_task_meta_run_state
     ON orch_company_task_meta(run_id, company_state);
-CREATE TABLE IF NOT EXISTS company_orch_migration (
-    id TEXT PRIMARY KEY,
-    status TEXT NOT NULL CHECK (status IN ('applied', 'failed')),
-    applied_ms INTEGER NOT NULL,
-    backup_path TEXT NOT NULL,
-    counts_json TEXT NOT NULL DEFAULT '{}',
-    error TEXT
-);
 ";
 
-/// Creates the PH22 mapping tables when missing; idempotent.
-pub(crate) fn ensure_schema(conn: &Connection) -> StoreResult<()> {
+/// Creates the tables when missing; idempotent.
+pub fn ensure_schema(conn: &Connection) -> StoreResult<()> {
     conn.execute_batch(SCHEMA_SQL)?;
     Ok(())
 }
 
 /// Wire text for a `TaskState`/`TaskKind` enum (`snake_case`).
-pub(crate) fn enum_wire<T: serde::Serialize>(value: &T) -> StoreResult<String> {
+pub fn enum_wire<T: serde::Serialize>(value: &T) -> StoreResult<String> {
     let value = serde_json::to_value(value)?;
     Ok(value.as_str().unwrap_or_default().to_string())
 }
@@ -96,10 +80,6 @@ fn parse_json<T: serde::de::DeserializeOwned>(raw: &str) -> rusqlite::Result<T> 
 
 fn to_i64_u64(value: u64) -> i64 {
     i64::try_from(value).unwrap_or(i64::MAX)
-}
-
-fn safe(value: i64) -> SafeU64 {
-    SafeU64::saturating(u64::try_from(value.max(0)).unwrap_or(0))
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -153,16 +133,6 @@ impl CompanyTaskMeta {
             self.company_state = text;
         }
     }
-}
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct MigrationRow {
-    pub id: String,
-    pub status: String,
-    pub applied_ms: i64,
-    pub backup_path: String,
-    pub counts_json: String,
-    pub error: Option<String>,
 }
 
 const RUN_COLUMNS: &str = "goal_id, run_id, workspace_id, project_id, created_ms";
@@ -222,7 +192,7 @@ fn meta_from_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<CompanyTaskMeta> {
 }
 
 // -- Runs -------------------------------------------------------------------
-pub(crate) fn get_company_run_by_run(
+pub fn get_company_run_by_run(
     conn: &Connection,
     run_id: &str,
 ) -> StoreResult<Option<CompanyRunRow>> {
@@ -234,7 +204,7 @@ pub(crate) fn get_company_run_by_run(
         .map_err(Into::into)
 }
 
-pub(crate) fn list_company_runs(conn: &Connection) -> StoreResult<Vec<CompanyRunRow>> {
+pub fn list_company_runs(conn: &Connection) -> StoreResult<Vec<CompanyRunRow>> {
     let mut stmt = conn.prepare(&format!(
         "SELECT {RUN_COLUMNS} FROM orch_company_runs ORDER BY created_ms, goal_id"
     ))?;
@@ -242,7 +212,7 @@ pub(crate) fn list_company_runs(conn: &Connection) -> StoreResult<Vec<CompanyRun
     rows.collect::<Result<Vec<_>, _>>().map_err(Into::into)
 }
 
-pub(crate) fn insert_company_run(conn: &Connection, row: &CompanyRunRow) -> StoreResult<()> {
+pub fn insert_company_run(conn: &Connection, row: &CompanyRunRow) -> StoreResult<()> {
     conn.execute(
         "INSERT INTO orch_company_runs (goal_id, run_id, workspace_id, project_id, created_ms) \
          VALUES (?1, ?2, ?3, ?4, ?5)",
@@ -259,7 +229,7 @@ pub(crate) fn insert_company_run(conn: &Connection, row: &CompanyRunRow) -> Stor
 
 // -- Task metadata ----------------------------------------------------------
 
-pub(crate) fn insert_meta(conn: &Connection, meta: &CompanyTaskMeta) -> StoreResult<()> {
+pub fn insert_meta(conn: &Connection, meta: &CompanyTaskMeta) -> StoreResult<()> {
     conn.execute(
         &format!(
             "INSERT INTO orch_company_task_meta ({META_COLUMNS}) \
@@ -307,7 +277,7 @@ pub(crate) fn insert_meta(conn: &Connection, meta: &CompanyTaskMeta) -> StoreRes
 
 /// Updates the mutable fields of one metadata row (identity/creation fields
 /// stay fixed).
-pub(crate) fn update_meta(conn: &Connection, meta: &CompanyTaskMeta) -> StoreResult<()> {
+pub fn update_meta(conn: &Connection, meta: &CompanyTaskMeta) -> StoreResult<()> {
     conn.execute(
         "UPDATE orch_company_task_meta SET parent_company_task_id=?2, kind=?3, assignee=?4, \
          department_id=?5, title=?6, brief=?7, acceptance_json=?8, company_deps_json=?9, \
@@ -348,10 +318,7 @@ pub(crate) fn update_meta(conn: &Connection, meta: &CompanyTaskMeta) -> StoreRes
     Ok(())
 }
 
-pub(crate) fn get_meta(
-    conn: &Connection,
-    orch_task_id: &str,
-) -> StoreResult<Option<CompanyTaskMeta>> {
+pub fn get_meta(conn: &Connection, orch_task_id: &str) -> StoreResult<Option<CompanyTaskMeta>> {
     let mut stmt = conn.prepare(&format!(
         "SELECT {META_COLUMNS} FROM orch_company_task_meta WHERE orch_task_id=?1"
     ))?;
@@ -360,7 +327,7 @@ pub(crate) fn get_meta(
         .map_err(Into::into)
 }
 
-pub(crate) fn get_current_meta_by_company_id(
+pub fn get_current_meta_by_company_id(
     conn: &Connection,
     company_task_id: &str,
 ) -> StoreResult<Option<CompanyTaskMeta>> {
@@ -373,7 +340,7 @@ pub(crate) fn get_current_meta_by_company_id(
         .map_err(Into::into)
 }
 
-pub(crate) fn list_current_meta(
+pub fn list_current_meta(
     conn: &Connection,
     goal_id: Option<&str>,
     state: Option<&str>,
@@ -388,9 +355,23 @@ pub(crate) fn list_current_meta(
     rows.collect::<Result<Vec<_>, _>>().map_err(Into::into)
 }
 
+/// How many current tasks are in each state.
+pub fn count_current_by_state(
+    conn: &Connection,
+) -> StoreResult<std::collections::BTreeMap<String, u64>> {
+    let mut stmt = conn.prepare(
+        "SELECT company_state, COUNT(*) FROM orch_company_task_meta \
+         WHERE is_current=1 GROUP BY company_state",
+    )?;
+    let rows = stmt.query_map([], |row| {
+        Ok((row.get(0)?, crate::work::to_u64(row.get::<_, i64>(1)?)))
+    })?;
+    rows.collect::<Result<_, _>>().map_err(Into::into)
+}
+
 /// Counts active (non-terminal) dispatches of company tasks, grouped by
 /// assignee and by department, for the dispatcher caps.
-pub(crate) fn count_active_company_dispatches(
+pub fn count_active_company_dispatches(
     conn: &Connection,
     assignee: &str,
     department_id: Option<&str>,
@@ -418,57 +399,4 @@ pub(crate) fn count_active_company_dispatches(
         u64::try_from(by_assignee.max(0)).unwrap_or(0),
         u64::try_from(by_department.max(0)).unwrap_or(0),
     ))
-}
-
-// -- Migration marker -------------------------------------------------------
-
-impl super::WorkStore {
-    /// True when the one-way migration marker exists with status `applied`;
-    /// the legacy company path stays refused until the backup is restored.
-    pub fn company_migration_applied(&self) -> StoreResult<bool> {
-        self.with_conn(|conn| {
-            Ok(get_migration(conn, MIGRATION_ID)?.is_some_and(|row| row.status == "applied"))
-        })
-    }
-}
-
-pub(crate) fn get_migration(conn: &Connection, id: &str) -> StoreResult<Option<MigrationRow>> {
-    let mut stmt = conn.prepare(
-        "SELECT id, status, applied_ms, backup_path, counts_json, error \
-         FROM company_orch_migration WHERE id=?1",
-    )?;
-    stmt.query_row(params![id], |row| {
-        Ok(MigrationRow {
-            id: row.get(0)?,
-            status: row.get(1)?,
-            applied_ms: row.get(2)?,
-            backup_path: row.get(3)?,
-            counts_json: row.get(4)?,
-            error: row.get(5)?,
-        })
-    })
-    .optional()
-    .map_err(Into::into)
-}
-
-pub(crate) fn insert_migration(conn: &Connection, row: &MigrationRow) -> StoreResult<()> {
-    conn.execute(
-        "INSERT OR REPLACE INTO company_orch_migration \
-         (id, status, applied_ms, backup_path, counts_json, error) \
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
-        params![
-            row.id,
-            row.status,
-            row.applied_ms,
-            row.backup_path,
-            row.counts_json,
-            row.error,
-        ],
-    )?;
-    Ok(())
-}
-
-#[allow(dead_code)]
-pub(crate) fn safe_u64(value: i64) -> SafeU64 {
-    safe(value)
 }

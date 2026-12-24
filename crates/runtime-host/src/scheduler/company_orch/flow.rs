@@ -29,13 +29,13 @@ use windagent_types::{
     OrchTaskId, ProjectId, RunState, SafeU64, ScheduleId, SessionId, WorkspaceId,
 };
 
-use super::profile::{
-    agent_for_employee, company_context_for_task, profile_from_employee, prompt_for_task,
-    worker_profile_for,
+use super::artifacts::{
+    merge_company_worktree, read_ceo_plan, read_review_output, write_review_diff,
 };
-use super::projection::{company_task_view, new_company_task_id, task_kind_to_orch};
+use super::profile::profile_from_employee;
+use super::projection::{company_task_view, new_company_task_id};
+use super::review::{self, Submitter};
 use crate::orchestration::commands::{self, WorkerSpec};
-use crate::orchestration::company::CompanyWorkerProfile;
 use crate::orchestration::events::flush_orch_updates;
 use crate::orchestration::tokens::WorkerToken;
 use crate::orchestration::workers;
@@ -43,9 +43,6 @@ use crate::runs::approvals::emit_approvals_changed;
 use crate::runs::worktrees::discard_worktree_by_id;
 use crate::scheduler::Schedules;
 use crate::scheduler::company::{self, ReviewDecision};
-use crate::scheduler::executor::{
-    merge_company_worktree, read_ceo_plan, read_review_output, write_review_diff,
-};
 use crate::sessions::SessionActor;
 use crate::work::company_runs::{self, CompanyRunRow, CompanyTaskMeta};
 use crate::work::{StoreError, WorkStore};
@@ -151,11 +148,11 @@ pub(crate) async fn ensure_company_coordinators(state: &Arc<Schedules>) -> Resul
 }
 
 // ---------------------------------------------------------------------------
-// Company start (core path)
+// Company start
 // ---------------------------------------------------------------------------
 
 #[allow(clippy::too_many_arguments)]
-pub(crate) async fn company_start_core(
+pub(crate) async fn company_start(
     state: &Arc<Schedules>,
     workspace_id: &WorkspaceId,
     params: &CompanyStartParams,
@@ -290,20 +287,15 @@ pub(crate) async fn company_start_core(
         })
         .map_err(store_msg)?;
 
-    // Idempotent employee schedules (same shape as the legacy path): they act
-    // as heartbeat ticks that dispatch ready orchestration tasks.
+    // One schedule per employee: a heartbeat that hands out a ready task.
     let existing_ids: BTreeMap<String, ScheduleId> = store
         .schedules()
         .list(None)
         .map_err(store_msg)?
         .into_iter()
         .filter_map(|schedule| {
-            schedule
-                .employee_id
-                .as_ref()
-                .map(|id| id.as_str().to_string())
-                .or_else(|| company::parse_employee_marker(&schedule.prompt).map(|(id, _)| id))
-                .map(|employee_id| (employee_id, schedule.id.clone()))
+            let employee_id = schedule.employee_id?.as_str().to_string();
+            Some((employee_id, schedule.id))
         })
         .collect();
     for employee in &employees {
@@ -438,10 +430,9 @@ pub(crate) async fn dispatch_from_heartbeat(
         return Ok(HeartbeatOutcome::NoWork);
     }
     ensure_company_coordinators(state).await?;
-    // Serialize with a scheduled rollback: after the flag flips false no new
-    // company dispatch may start.
+    // Nothing new may start once the company is switched off.
     let _dispatch_lock = state.company_lock.lock().await;
-    if !state.company_core_enabled() {
+    if !state.company_enabled() {
         return Ok(HeartbeatOutcome::NoWork);
     }
     let settings = state.settings_snapshot();
@@ -633,10 +624,10 @@ pub(crate) async fn dispatch_from_heartbeat(
 }
 
 // ---------------------------------------------------------------------------
-// Review submission service (core path)
+// Review submission service
 // ---------------------------------------------------------------------------
 
-pub(crate) struct CoreCompanyReviewService {
+pub(crate) struct ReviewService {
     pub state: Weak<Schedules>,
     pub company_task_id: CompanyTaskId,
     pub reviewer: EmployeeId,
@@ -645,8 +636,8 @@ pub(crate) struct CoreCompanyReviewService {
     pub session_id: Option<SessionId>,
 }
 
-impl CompanyReviewService for CoreCompanyReviewService {
-    fn submit_review(&self, review: SubmittedReview) -> Result<SubmissionOutcome, String> {
+impl CompanyReviewService for ReviewService {
+    fn submit_review(&self, submitted: SubmittedReview) -> Result<SubmissionOutcome, String> {
         let Some(state) = self.state.upgrade() else {
             return Err("runtime host đã đóng".to_string());
         };
@@ -660,95 +651,21 @@ impl CompanyReviewService for CoreCompanyReviewService {
             .and_then(|actor| actor.session.last_model_call_model())
             .filter(|model| !model.is_auto())
             .or_else(|| self.reviewer_model.clone().filter(|model| !model.is_auto()));
-        let store = &state.work;
-        let outcome: Result<SubmissionOutcome, String> = store
+        let submitter = Submitter {
+            review_task: self.company_task_id.clone(),
+            reviewer: self.reviewer.clone(),
+            claim_token: self.claim_token.clone(),
+            model: reviewer_model,
+        };
+        state
+            .work
             .with_conn(|conn| {
                 let tx = conn.unchecked_transaction()?;
-                let result = (|| -> Result<SubmissionOutcome, String> {
-                    let Some(mut meta) = company_runs::get_current_meta_by_company_id(
-                        &tx,
-                        self.company_task_id.as_str(),
-                    )
-                    .map_err(store_msg)?
-                    else {
-                        return Ok(SubmissionOutcome::not_applied("review task not found"));
-                    };
-                    if meta.kind != TaskKind::Review {
-                        return Ok(SubmissionOutcome::not_applied("review task not found"));
-                    }
-                    if meta.review.is_some() {
-                        return Ok(SubmissionOutcome::not_applied("already decided"));
-                    }
-                    let Some(work_id) = meta.review_of_company_task_id.clone() else {
-                        return Ok(SubmissionOutcome::not_applied("review task not found"));
-                    };
-                    let Some(work) =
-                        company_runs::get_current_meta_by_company_id(&tx, &work_id).map_err(store_msg)?
-                    else {
-                        return Ok(SubmissionOutcome::not_applied("review task not found"));
-                    };
-                    if !matches!(meta.state(), TaskState::Claimed | TaskState::InProgress) {
-                        return Ok(SubmissionOutcome::not_applied(
-                            "review task is not claimed by this run",
-                        ));
-                    }
-                    let Some(checkout) = meta.checkout.as_ref() else {
-                        return Ok(SubmissionOutcome::not_applied(
-                            "review task is not claimed by this run",
-                        ));
-                    };
-                    if checkout.claim_token != self.claim_token {
-                        return Ok(SubmissionOutcome::not_applied("stale claim token"));
-                    }
-                    if checkout.employee_id != self.reviewer {
-                        return Ok(SubmissionOutcome::not_applied("not claimant"));
-                    }
-                    if company.require_independent_reviewer {
-                        if work.assignee.as_deref() == Some(self.reviewer.as_str())
-                            || work.checkout.as_ref().is_some_and(|checkout| {
-                                checkout.employee_id == self.reviewer
-                            })
-                        {
-                            return Ok(SubmissionOutcome::not_applied(
-                                "maker cannot review own work",
-                            ));
-                        }
-                        if !company.allow_same_model_review
-                            && let (Some(reviewer_model), Some(author_model)) = (
-                                reviewer_model.as_ref(),
-                                work.resolved_model.as_ref().filter(|model| !model.is_auto()),
-                            )
-                            && reviewer_model == author_model
-                        {
-                            return Ok(SubmissionOutcome::not_applied(
-                                "same model review refused; escalate or enable allow_same_model_review",
-                            ));
-                        }
-                    }
-                    let task_review = TaskReview {
-                        reviewer: self.reviewer.clone(),
-                        reviewer_model: reviewer_model.clone(),
-                        verdict: review.verdict,
-                        criteria: review.criteria.clone(),
-                        blocking: review.blocking.clone(),
-                        non_blocking: review.non_blocking.clone(),
-                        decided_ms: now,
-                    };
-                    meta.review = Some(task_review);
-                    meta.updated_ms = i64::try_from(now.get()).unwrap_or(i64::MAX);
-                    company_runs::update_meta(&tx, &meta).map_err(store_msg)?;
-                    Ok(SubmissionOutcome::applied("review recorded"))
-                })();
-                match result {
-                    Ok(outcome) => {
-                        tx.commit()?;
-                        Ok(Ok(outcome))
-                    }
-                    Err(error) => Ok(Err(error)),
-                }
+                let outcome = review::record(&tx, &company, &submitter, submitted, now)?;
+                tx.commit()?;
+                Ok(outcome)
             })
-            .map_err(store_msg)?;
-        outcome
+            .map_err(store_msg)
     }
 }
 
@@ -1122,7 +1039,7 @@ async fn handle_work_done(
         return;
     }
     // Work finished: keep the worktree for the review gate and write the
-    // reviewer diff artifact (same format as the legacy executor).
+    // reviewer diff artifact.
     let worktree_id = meta
         .worktree_id
         .clone()
@@ -1177,7 +1094,7 @@ async fn handle_work_done(
         );
         return;
     }
-    // Choose an independent reviewer (same rule as prepare_review).
+    // Choose an independent reviewer.
     let employees = store.list_employees().unwrap_or_default();
     let maker = meta.assignee.clone();
     let reviewers: Vec<&windagent_company_api::EmployeeProfile> = employees
@@ -1711,26 +1628,6 @@ pub fn list_company_tasks(
     Ok(out.into_iter().map(|(_, _, task)| task).collect())
 }
 
-pub(crate) fn tasks_by_state_core(store: &WorkStore) -> Result<BTreeMap<String, u64>, String> {
-    store
-        .with_conn(|conn| {
-            let mut stmt = conn.prepare(
-                "SELECT company_state, COUNT(*) FROM orch_company_task_meta \
-                 WHERE is_current=1 GROUP BY company_state ORDER BY company_state",
-            )?;
-            let rows = stmt.query_map([], |row| {
-                Ok((row.get::<_, String>(0)?, row.get::<_, i64>(1)?))
-            })?;
-            let mut out = BTreeMap::new();
-            for row in rows {
-                let (state, count) = row?;
-                out.insert(state, u64::try_from(count.max(0)).unwrap_or(0));
-            }
-            Ok(out)
-        })
-        .map_err(store_msg)
-}
-
 /// Pauses company schedules/runs and stops active company dispatches.
 pub(crate) async fn pause_company(state: &Arc<Schedules>) -> Result<u64, String> {
     let cancelled_runs = state
@@ -1808,7 +1705,7 @@ pub(crate) async fn pause_company(state: &Arc<Schedules>) -> Result<u64, String>
 /// worktree, updates the work task metadata and finalizes the approval with
 /// its decided history (`allowed`/`denied`). A merge failure marks both the
 /// work task failed and the approval denied with the merge error as reason.
-pub(crate) async fn decide_company_approval_core(
+pub(crate) async fn decide_company_approval(
     state: &Arc<Schedules>,
     entry: &ApprovalEntry,
     allow: bool,
@@ -1977,44 +1874,4 @@ pub(crate) async fn decide_company_approval_core(
             Ok(RunState::Failed)
         }
     }
-}
-
-/// Re-exported helper for handlers that need the current company worker
-/// profile (e.g. diagnostics/tests).
-#[allow(dead_code)]
-pub(crate) fn worker_profile(
-    store: &WorkStore,
-    settings: &windagent_setting_api::HostSettings,
-    employee_id: &EmployeeId,
-    kind: TaskKind,
-) -> Result<CompanyWorkerProfile, String> {
-    worker_profile_for(store, settings, employee_id, kind, None)
-}
-
-#[allow(dead_code)]
-pub(crate) fn agent_name(employee: &windagent_company_api::EmployeeProfile) -> String {
-    agent_for_employee(employee)
-}
-
-#[allow(dead_code)]
-pub(crate) fn context_for_task(
-    state: &crate::sessions::Sessions,
-    meta: &CompanyTaskMeta,
-    settings: &windagent_setting_api::HostSettings,
-) -> Option<windagent_agent::CompanyContext> {
-    company_context_for_task(state, meta, settings)
-}
-
-#[allow(dead_code)]
-pub(crate) fn prompt_for_worker(
-    meta: &CompanyTaskMeta,
-    employee: &windagent_company_api::EmployeeProfile,
-    departments: &[windagent_company_api::Department],
-) -> String {
-    prompt_for_task(meta, employee, departments, "")
-}
-
-#[allow(dead_code)]
-pub(crate) fn kind_to_orch(kind: TaskKind) -> OrchTaskKind {
-    task_kind_to_orch(kind)
 }

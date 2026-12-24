@@ -18,7 +18,6 @@ use windagent_memory_api::{
 };
 use windagent_orchestration_api::{OrchGateState, OrchMessageKind, OrchTaskState};
 use windagent_redaction::redact_secrets;
-use windagent_run_api::ApprovalEntry;
 use windagent_types::{ErrorCode, Event, ModelRef, RunState, SafeU64, WorkspaceId};
 use windagent_workspace::Workspace;
 
@@ -615,20 +614,22 @@ fn collect_snapshot(state: &Schedules) -> Snapshot {
         }
     }
     // 2) Company approvals + background runs waiting for the human.
-    let approvals: Vec<ApprovalEntry> = store.list_company_approvals(None).unwrap_or_default();
-    for entry in &approvals {
-        snapshot.note_ref(LookAroundRefKind::Approval, &entry.action_key);
-        snapshot.note_ref(LookAroundRefKind::Approval, entry.run_id.as_str());
+    // Workers' own approvals are already in the messages above.
+    let mut approvals = store
+        .with_conn(|conn| windagent_orchestration::store::list_pending_orch_approvals(conn, None))
+        .unwrap_or_default();
+    approvals
+        .retain(|row| row.kind == windagent_orchestration::store::APPROVAL_KIND_COMPANY_REVIEW);
+    for row in &approvals {
+        snapshot.note_ref(LookAroundRefKind::Approval, &row.action_key);
+        snapshot.note_ref(LookAroundRefKind::Approval, &row.run_id);
         primary.push(format!(
             "- [approval] action_key={} run_id={} category={} reason=<untrusted source=\"orch:approval\">{}</untrusted> details=<untrusted source=\"orch:approval\">{}</untrusted>",
-            clip_redacted(&entry.action_key, 120),
-            entry.run_id,
-            serde_json::to_value(entry.category)
-                .ok()
-                .and_then(|v| v.as_str().map(str::to_string))
-                .unwrap_or_default(),
-            clip_redacted(&entry.reason, 200),
-            clip_redacted(&entry.details, 300),
+            clip_redacted(&row.action_key, 120),
+            row.run_id,
+            row.category,
+            clip_redacted(&row.reason, 200),
+            clip_redacted(&row.details, 300),
         ));
     }
     let needs: Vec<_> = store

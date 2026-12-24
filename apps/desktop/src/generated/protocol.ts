@@ -336,7 +336,6 @@ export type ClientMethod =
   | "company/connector/upsert"
   | "company/connector/list"
   | "company/summary"
-  | "company/orchestration_core.rollback"
   | "assistant/status"
   | "assistant/list_sources"
   | "assistant/start"
@@ -2427,22 +2426,6 @@ export interface EvalExpectation {
 export interface CompanyEvalSuiteUpsertResult {
   suite: EvalSuite;
 }
-/**
- * PH22 follow-up: schedule a controlled rollback of the one-way company
- * orchestration migration. The restore runs on the next host start, before
- * the scheduler database is opened.
- */
-export interface CompanyOrchestrationCoreRollbackParams {
-  /**
-   * Backup file name inside `<profile>/backups/` (or its full path there);
-   * absent = the backup recorded by the applied migration marker.
-   */
-  backup?: string;
-}
-export interface CompanyOrchestrationCoreRollbackResult {
-  backup_path: string;
-  restart_required: boolean;
-}
 export interface CompanyOrgGetParams {}
 export interface CompanyOrgGetResult {
   departments: Department[];
@@ -2512,11 +2495,6 @@ export interface CompanySettings {
   default_task_budget_usd?: string;
   enabled?: boolean;
   max_parallel_department_runs?: SafeU64;
-  /**
-   * PH22: run company tasks on the orchestration core (one-way migration
-   * with backup when enabled). Default false keeps the legacy path.
-   */
-  orchestration_core?: boolean;
   require_background_budget?: boolean;
   require_independent_reviewer?: boolean;
   review_required?: boolean;

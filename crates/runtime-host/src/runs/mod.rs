@@ -2,7 +2,6 @@
 //! workers share, their worktrees and the approvals they wait for.
 
 use std::ops::Deref;
-use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, OnceLock};
 
 use futures_util::future::BoxFuture;
@@ -29,10 +28,6 @@ pub struct Runs {
     pub(crate) pump: OnceLock<Arc<dyn SlotPump>>,
     /// One-shot preview tokens for `worktree/cleanup_apply` (PH17).
     pub worktree_cleanup: cleanup::WorktreeCleanupState,
-    /// PH22: true when the company core migration marker is applied and
-    /// `company.orchestration_core` is enabled. Both queues and the approval
-    /// count depend on which core runs company work.
-    pub(crate) company_core_active: AtomicBool,
 }
 
 impl Deref for Runs {
@@ -58,34 +53,17 @@ impl Runs {
         }
     }
 
-    /// PH22: `company.enabled && company.orchestration_core` and the
-    /// one-way migration marker is applied.
     #[must_use]
-    pub fn company_core_enabled(&self) -> bool {
-        let enabled = self
-            .settings_snapshot()
+    pub fn company_enabled(&self) -> bool {
+        self.settings_snapshot()
             .company
-            .as_ref()
-            .is_some_and(|company| company.enabled && company.orchestration_core);
-        enabled && self.company_core_active.load(Ordering::SeqCst)
+            .is_some_and(|company| company.enabled)
     }
 
-    pub fn set_company_core_active(&self, active: bool) {
-        self.company_core_active.store(active, Ordering::SeqCst);
-    }
-
-    /// PH22: true when the migration marker is applied (regardless of the
-    /// current flag); used to block the legacy path until a backup restore.
-    #[must_use]
-    pub fn company_migration_applied(&self) -> bool {
-        self.company_core_active.load(Ordering::SeqCst)
-            || self.work.company_migration_applied().unwrap_or(false)
-    }
-
-    /// Orchestration workers/pump/wake are active when either the
-    /// orchestration core is enabled or company runs on the core.
+    /// Workers, the pump and wake-ups run for orchestration and for the
+    /// company, whose tasks are orchestration tasks.
     #[must_use]
     pub fn orchestration_runtime_enabled(&self) -> bool {
-        self.settings_snapshot().effective_orchestration_enabled() || self.company_core_enabled()
+        self.settings_snapshot().effective_orchestration_enabled() || self.company_enabled()
     }
 }

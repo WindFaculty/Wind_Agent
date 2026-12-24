@@ -9,7 +9,7 @@ use windagent_company_api::EmployeeProfile;
 use windagent_orchestration_api::{OrchDispatch, OrchOutcome};
 use windagent_types::{CompanyTaskId, EmployeeId, ModelRef, OrchDispatchId, SessionId};
 
-use super::flow::{CoreCompanyReviewService, after_dispatch, sync_meta_after_settlement};
+use super::flow::{ReviewService, after_dispatch, sync_meta_after_settlement};
 use super::profile::{company_context_for_task, prompt_for_task, worker_profile_for};
 use crate::orchestration::company::{CompanyTasks, CompanyWorkerProfile};
 use crate::orchestration::workers::WorkerExecutor;
@@ -54,7 +54,7 @@ impl CompanyTasks for WorkerTasks {
         reviewer_model: Option<ModelRef>,
         session_id: SessionId,
     ) -> Arc<dyn CompanyReviewService> {
-        Arc::new(CoreCompanyReviewService {
+        Arc::new(ReviewService {
             state: self.0.clone(),
             company_task_id: CompanyTaskId::new(meta.company_task_id.clone()),
             reviewer: EmployeeId::new(meta.assignee.clone().unwrap_or_default()),

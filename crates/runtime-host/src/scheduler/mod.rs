@@ -129,14 +129,6 @@ impl Scheduler {
             Arc::clone(&clock),
             events.clone(),
         )?;
-        // Company tasks whose checkout run died with the previous host
-        // return to ready (attempt + 1) instead of stranding claimed.
-        let reconciled = store.reconcile_tasks()?;
-        if reconciled > 0 {
-            eprintln!(
-                "windagent-runtime-host: scheduler recovery reconciled {reconciled} company task(s)"
-            );
-        }
         // Eval runs left `running` by a previous host fail with a clear note.
         let eval_reconciled = store.reconcile_eval_runs("host stopped")?;
         if eval_reconciled > 0 {

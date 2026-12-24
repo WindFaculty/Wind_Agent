@@ -7,7 +7,7 @@
 
 pub mod catalog;
 pub mod company;
-pub(crate) mod company_runs;
+pub mod company_runs;
 pub mod evals;
 pub mod maintenance;
 

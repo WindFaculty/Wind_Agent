@@ -1,7 +1,6 @@
 //! Puts the host together: opens every service, wires them and starts the
 //! background loops. The only place that knows all of them.
 
-mod company;
 mod loops;
 mod usage;
 
@@ -56,11 +55,9 @@ impl HostState {
     pub fn new(paths: HostPaths) -> io::Result<Arc<Self>> {
         let profile_root = Base::profile_root(&paths);
         prepare_profile(&profile_root)?;
-        let mut settings = load_settings(&profile_root);
-        let company_restore = company::restore(&profile_root, &mut settings);
+        let settings = load_settings(&profile_root);
         let records = load_workspace_records(&profile_root);
         let base = Base::open(paths, settings.clone(), validate_settings)?;
-        company::report_restore(&company_restore, &base.log);
         let events = base.events.clone();
         let audit = Arc::clone(&base.audit);
         let shutdown = base.shutdown.clone();
@@ -149,13 +146,6 @@ impl HostState {
                 json!({ "count": recovered }),
             );
         }
-        let company_core_active = company::migrate(
-            &base.work,
-            &profile_root,
-            &settings,
-            records.first().map(|record| &record.workspace_id),
-            &base.log,
-        );
         let removed_eval_dirs = crate::scheduler::eval::cleanup_leftover_case_dirs(&profile_root);
         if removed_eval_dirs > 0 {
             eprintln!(
@@ -211,7 +201,6 @@ impl HostState {
             slots: scheduler.slots(),
             pump: OnceLock::new(),
             worktree_cleanup: Default::default(),
-            company_core_active: AtomicBool::new(company_core_active),
         });
         let orchestrator = Arc::new(Orchestrator {
             layer: runs,
@@ -289,7 +278,7 @@ impl HostState {
         let mcp_updates = state.extension.mcp().subscribe_status();
         tokio::spawn(loops::follow_mcp(Arc::clone(&state), mcp_updates));
         tokio::spawn(loops::report_orphan_machines(Arc::clone(&state)));
-        if company_core_active {
+        if state.company_enabled() {
             tokio::spawn(loops::start_company_coordinators(Arc::clone(&state)));
         }
         tokio::spawn(loops::resume_orchestration(Arc::clone(&state)));

@@ -1,8 +1,8 @@
 //! Projection between the orchestration core rows and the legacy
 //! `company/*` DTO surface (PH22).
 
-use windagent_company_api::{CompanyTask, TaskKind};
-use windagent_orchestration_api::{OrchTask, OrchTaskKind};
+use windagent_company_api::CompanyTask;
+use windagent_orchestration_api::OrchTask;
 use windagent_types::{CompanyTaskId, DepartmentId, EmployeeId, GoalId, ProjectId, SafeU64};
 
 use crate::work::company_runs::CompanyTaskMeta;
@@ -10,15 +10,6 @@ use crate::work::company_runs::CompanyTaskMeta;
 #[must_use]
 pub fn new_company_task_id() -> CompanyTaskId {
     CompanyTaskId::new(format!("task-{}", uuid::Uuid::new_v4()))
-}
-
-#[must_use]
-pub fn task_kind_to_orch(kind: TaskKind) -> OrchTaskKind {
-    match kind {
-        TaskKind::Work => OrchTaskKind::Work,
-        TaskKind::Review => OrchTaskKind::Review,
-        TaskKind::Synthesis => OrchTaskKind::Synthesis,
-    }
 }
 
 /// Builds the wire `CompanyTask` from its metadata row and orchestration
