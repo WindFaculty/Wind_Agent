@@ -96,7 +96,8 @@ impl WorkerEnding {
 }
 
 /// Words and success flag of a mail shown as an activity in the coordinator's
-/// conversation.
+/// conversation. The flag is false only when something went wrong; a worker that
+/// waits for an answer or an approval has not failed.
 pub(crate) fn message_activity(
     dispatch: Option<&OrchDispatch>,
     kind: OrchMessageKind,
@@ -110,12 +111,12 @@ pub(crate) fn message_activity(
             );
             (ending.activity_word(), ending.ok())
         }
-        OrchMessageKind::Question => ("đang hỏi", false),
-        OrchMessageKind::Approval => ("đang chờ duyệt", false),
+        OrchMessageKind::Question => ("đang hỏi", true),
+        OrchMessageKind::Approval => ("đang chờ duyệt", true),
         OrchMessageKind::Escalation => ("gặp lỗi", false),
         OrchMessageKind::Stuck => ("đang kẹt", false),
         OrchMessageKind::Status => ("có tin mới", true),
-        OrchMessageKind::Gate => ("cần bạn quyết", false),
+        OrchMessageKind::Gate => ("cần bạn quyết", true),
         OrchMessageKind::Answer => ("đã trả lời", true),
     }
 }
@@ -234,15 +235,15 @@ mod tests {
         );
         assert_eq!(
             message_activity(None, OrchMessageKind::Approval, ""),
-            ("đang chờ duyệt", false)
+            ("đang chờ duyệt", true)
         );
         assert_eq!(
             message_activity(None, OrchMessageKind::Question, ""),
-            ("đang hỏi", false)
+            ("đang hỏi", true)
         );
         assert_eq!(
             message_activity(None, OrchMessageKind::Gate, ""),
-            ("cần bạn quyết", false)
+            ("cần bạn quyết", true)
         );
         assert_eq!(
             message_activity(None, OrchMessageKind::Stuck, ""),
