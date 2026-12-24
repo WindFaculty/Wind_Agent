@@ -24,6 +24,7 @@ pub(crate) mod skills;
 mod vm;
 mod vm_display;
 mod vm_live;
+pub(crate) use vm::persist_agent_vm_autoscale as persist_shared_autoscale;
 pub(crate) use vm_live::decode_base64;
 mod vm_ops;
 mod vm_sync;

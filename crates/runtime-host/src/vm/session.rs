@@ -33,27 +33,29 @@ use tokio::sync::{Mutex, RwLock, mpsc, oneshot};
 use tokio::task::JoinHandle;
 use windagent_agent::Session;
 use windagent_agent_api::guest::{
-    GUEST_RUNTIME_PROTOCOL_VERSION, GuestAgentSettings, GuestChangeChunk, GuestChangeEntry,
-    GuestChangeKind, GuestChangesExportParams, GuestChangesExportResult, GuestContextFile,
-    GuestEventsSinceParams, GuestEventsSinceResult, GuestGatewayConfig, GuestGatewayProtocol,
-    GuestGatewayRotateParams, GuestGatewayRotateResult, GuestGuiLeaseHolder, GuestGuiLeaseParams,
-    GuestGuiLeaseResult, GuestInitializeParams, GuestInitializeResult, GuestJournalEvent,
-    GuestPingParams, GuestPingResult, GuestRuntimeNotice, GuestSessionSetGuiParams,
-    GuestSessionSetGuiResult, GuestSessionSetModeParams, GuestSessionSetModeResult,
-    GuestSessionSetModelParams, GuestSessionSetModelResult, GuestSessionUpdateNotification,
-    GuestShutdownParams, GuestShutdownResult, GuestTurnCancelParams, GuestTurnCancelResult,
-    GuestTurnStartParams, GuestTurnStartResult, GuestTurnSteerParams, GuestTurnSteerResult,
-    GuestWorkspaceUpdateNotification, METHOD_CHANGES_EXPORT, METHOD_EVENTS_SINCE,
-    METHOD_GATEWAY_ROTATE, METHOD_GUI_LEASE, METHOD_INITIALIZE, METHOD_PING,
-    METHOD_SESSION_SET_GUI, METHOD_SESSION_SET_MODE, METHOD_SESSION_SET_MODEL, METHOD_SHUTDOWN,
-    METHOD_TURN_CANCEL, METHOD_TURN_START, METHOD_TURN_STEER, NOTIFY_CHANGES_CHUNK,
-    NOTIFY_RUNTIME_NOTICE, NOTIFY_SESSION_UPDATE, NOTIFY_WORKSPACE_UPDATE,
+    GUEST_RUNTIME_PROTOCOL_VERSION, GuestActivity, GuestAgentSettings, GuestChangeChunk,
+    GuestChangeEntry, GuestChangeKind, GuestChangesExportParams, GuestChangesExportResult,
+    GuestContextFile, GuestEventsSinceParams, GuestEventsSinceResult, GuestGatewayConfig,
+    GuestGatewayProtocol, GuestGatewayRotateParams, GuestGatewayRotateResult, GuestGuiLeaseHolder,
+    GuestGuiLeaseParams, GuestGuiLeaseResult, GuestInitializeParams, GuestInitializeResult,
+    GuestJournalEvent, GuestPingParams, GuestPingResult, GuestRuntimeNotice,
+    GuestSessionSetGuiParams, GuestSessionSetGuiResult, GuestSessionSetModeParams,
+    GuestSessionSetModeResult, GuestSessionSetModelParams, GuestSessionSetModelResult,
+    GuestSessionUpdateNotification, GuestShutdownParams, GuestShutdownResult,
+    GuestTurnCancelParams, GuestTurnCancelResult, GuestTurnStartParams, GuestTurnStartResult,
+    GuestTurnSteerParams, GuestTurnSteerResult, GuestWorkspaceUpdateNotification,
+    METHOD_CHANGES_EXPORT, METHOD_EVENTS_SINCE, METHOD_GATEWAY_ROTATE, METHOD_GUI_LEASE,
+    METHOD_INITIALIZE, METHOD_PING, METHOD_SESSION_SET_GUI, METHOD_SESSION_SET_MODE,
+    METHOD_SESSION_SET_MODEL, METHOD_SHUTDOWN, METHOD_TURN_CANCEL, METHOD_TURN_START,
+    METHOD_TURN_STEER, NOTIFY_ACTIVITY, NOTIFY_CHANGES_CHUNK, NOTIFY_RUNTIME_NOTICE,
+    NOTIFY_SESSION_UPDATE, NOTIFY_WORKSPACE_UPDATE,
 };
 use windagent_gateway::{AutoResolveInput, LoopbackLease, LoopbackRun};
 use windagent_gateway_api::Protocol;
 use windagent_guestd_proto::{ExecState, Stream};
 use windagent_session_api::{ContentBlock, SessionMode, SessionUpdate, TurnState};
 use windagent_setting_api::HostSettings;
+use windagent_store::{AuditKind, AuditRecord};
 use windagent_types::{ErrorCode, ModelRef, SafeU64, SessionId, TurnId};
 use windagent_vm::VmRoot;
 use windagent_vm_api::{VmFileChange, VmFileChangeKind, VmSettings};

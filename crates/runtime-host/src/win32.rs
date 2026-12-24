@@ -3,7 +3,8 @@
 
 use std::sync::Arc;
 use tokio::sync::watch;
-use windagent_protocol::{ErrorCode, Profile};
+use windagent_protocol::ErrorCode;
+use windagent_types::Profile;
 
 #[derive(Clone)]
 pub struct CancellationToken {

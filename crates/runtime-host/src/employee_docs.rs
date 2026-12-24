@@ -8,7 +8,7 @@
 use std::path::{Path, PathBuf};
 
 use windagent_company_api::{EmployeeDocKind, EmployeeProfile};
-use windagent_protocol::redaction::redact_secrets;
+use windagent_redaction::redact_secrets;
 use windagent_store::ProfileRoot;
 use windagent_types::{EmployeeId, ErrorCode, SafeU64};
 

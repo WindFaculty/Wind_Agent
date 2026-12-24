@@ -158,8 +158,7 @@ async fn hooks_approve(ctx: Arc<HostContext>, params: Value) -> Result<Value, Rp
         params.workspace_id.as_ref(),
         &params.hook_id,
         &params.approved_hash,
-    )
-    .map_err(crate::sessions::hooks_ops::HookError::into_rpc)?;
+    )?;
     to_value(HooksApproveResult {
         hook_id: approved.hook_id,
         hash: approved.hash,

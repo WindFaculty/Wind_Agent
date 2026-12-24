@@ -1955,7 +1955,7 @@ mod merge_tests {
         git(&root, &["add", "-f", "."]);
         git(&root, &["commit", "--quiet", "-m", "init"]);
         let paths = crate::memory::HostPaths::from_root(
-            windagent_protocol::Profile::Dev,
+            windagent_types::Profile::Dev,
             &temp.path().join("profile"),
         )
         .expect("host paths");

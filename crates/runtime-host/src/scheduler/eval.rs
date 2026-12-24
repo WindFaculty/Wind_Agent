@@ -1330,7 +1330,7 @@ mod tests {
     async fn denied_must_pass_command_fails_and_never_executes() {
         let dir = tempfile::tempdir().unwrap();
         let paths = crate::memory::HostPaths::new(
-            windagent_protocol::Profile::Dev,
+            windagent_types::Profile::Dev,
             dir.path().join("config"),
             dir.path().join("data"),
             dir.path().join("logs"),

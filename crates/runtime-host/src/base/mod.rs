@@ -17,9 +17,9 @@ use std::sync::{Arc, RwLock};
 
 use tokio_util::sync::CancellationToken;
 use windagent_events::Events;
-use windagent_protocol::Profile;
 use windagent_setting_api::HostSettings;
 use windagent_store::{AuditLog, ObjectStore, ProfileRoot};
+use windagent_types::Profile;
 
 use self::index::IndexHandle;
 use self::log::HostLog;

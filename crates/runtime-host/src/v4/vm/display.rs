@@ -2,26 +2,26 @@
 
 use serde_json::json;
 use windagent_api_v4::ns::vm as q;
-use windagent_api_v4::value::{BlobId, Cursor, Empty};
+use windagent_api_v4::value::{BlobId, Cursor, Empty, SessionId, VmId};
 use windagent_protocol::v3 as p;
 use windagent_rpc::Router;
 
 use super::super::{Bridge, Result, error};
-use super::{convert, core, not_session};
+use super::{convert, core, not_session, shared};
 
 pub fn register(router: &mut Router<Bridge>) {
     router.handle::<q::VmDisplayOpen, _, _>(|bridge, params| async move {
         display_open(&bridge, params).await
     });
     router.handle::<q::VmDisplayClose, _, _>(|bridge, params| async move {
-        session_machine(&bridge, &params.vm_id.0)?;
+        let screen = screen_of(&bridge, params.vm_id, params.session_id).await?;
         bridge
             .v3::<_, p::VmDisplayCloseResult>(
                 "vm/display_close",
-                &json!({ "session_id": params.vm_id.0 }),
+                &json!({ "session_id": screen.owner }),
             )
             .await?;
-        let status = display_status_of(&bridge, &params.vm_id.0).await?;
+        let status = display_status_of(&bridge, &screen).await?;
         bridge.vm.publish_display(&bridge, &status);
         Ok(Empty {})
     });
@@ -29,17 +29,14 @@ pub fn register(router: &mut Router<Bridge>) {
         display_status(&bridge, params).await
     });
     router.handle::<q::VmDisplayTicket, _, _>(|bridge, params| async move {
-        session_machine(&bridge, &params.vm_id.0)?;
+        let screen = screen_of(&bridge, params.vm_id, params.session_id).await?;
         let result: p::VmDisplayTicketResult = bridge
-            .v3(
-                "vm/display_ticket",
-                &json!({ "session_id": params.vm_id.0 }),
-            )
+            .v3("vm/display_ticket", &json!({ "session_id": screen.owner }))
             .await?;
         Ok(convert::ticket(result.ws_url))
     });
     router.handle::<q::VmDisplayLeaseSet, _, _>(|bridge, params| async move {
-        session_machine(&bridge, &params.vm_id.0)?;
+        let screen = screen_of(&bridge, params.vm_id, params.session_id).await?;
         let holder = match params.holder {
             q::VmDisplayHolder::Agent => "agent",
             q::VmDisplayHolder::Human => "human",
@@ -47,10 +44,10 @@ pub fn register(router: &mut Router<Bridge>) {
         bridge
             .v3::<_, p::VmDisplayLeaseResult>(
                 "vm/display_lease",
-                &json!({ "session_id": params.vm_id.0, "holder": holder }),
+                &json!({ "session_id": screen.owner, "holder": holder }),
             )
             .await?;
-        let status = display_status_of(&bridge, &params.vm_id.0).await?;
+        let status = display_status_of(&bridge, &screen).await?;
         bridge.vm.publish_display(&bridge, &status);
         Ok(status)
     });
@@ -97,7 +94,38 @@ fn session_machine(bridge: &Bridge, vm_id: &str) -> Result<()> {
     if vm_id == "host" || bridge.vm.machines.contains(vm_id) {
         return Err(not_session());
     }
+    if shared::is_machine_name(&bridge.state, vm_id) {
+        return Err(error::unsupported(
+            "vm_id",
+            "Tệp trong máy ảo dùng chung thuộc về từng phiên; hãy dùng mã phiên.",
+        ));
+    }
     Ok(())
+}
+
+/// Một màn hình và phiên có nó.
+struct Screen {
+    vm_id: VmId,
+    /// Chỉ có với máy dùng chung.
+    session_id: Option<SessionId>,
+    owner: String,
+}
+
+async fn screen_of(bridge: &Bridge, vm_id: VmId, session_id: Option<SessionId>) -> Result<Screen> {
+    if shared::is_machine_name(&bridge.state, vm_id.as_str()) {
+        let owner = shared::screen_owner(bridge, vm_id.as_str(), session_id).await?;
+        return Ok(Screen {
+            vm_id,
+            owner: owner.0.clone(),
+            session_id: Some(owner),
+        });
+    }
+    session_machine(bridge, vm_id.as_str())?;
+    Ok(Screen {
+        owner: vm_id.0.clone(),
+        vm_id,
+        session_id: None,
+    })
 }
 
 fn holder(value: p::VmDisplayLeaseHolder) -> q::VmDisplayHolder {
@@ -107,48 +135,49 @@ fn holder(value: p::VmDisplayLeaseHolder) -> q::VmDisplayHolder {
     }
 }
 
-fn display_status_of_result(vm_id: &str, value: p::VmDisplayStatusResult) -> q::VmDisplayStatus {
-    q::VmDisplayStatus {
-        vm_id: vm_id.into(),
-        guest_connected: value.guest_connected,
-        viewer_connected: value.viewer_connected,
-        holder: holder(value.holder),
-    }
-}
-
-async fn display_status(bridge: &Bridge, params: q::VmIdParams) -> Result<q::VmDisplayStatus> {
-    session_machine(bridge, &params.vm_id.0)?;
-    let status = display_status_of(bridge, &params.vm_id.0).await?;
+async fn display_status(bridge: &Bridge, params: q::VmDisplayParams) -> Result<q::VmDisplayStatus> {
+    let screen = screen_of(bridge, params.vm_id, params.session_id).await?;
+    let status = display_status_of(bridge, &screen).await?;
     bridge.vm.publish_display(bridge, &status);
     Ok(status)
 }
 
-async fn display_status_of(bridge: &Bridge, vm_id: &str) -> Result<q::VmDisplayStatus> {
-    let result: p::VmDisplayStatusResult = bridge
-        .v3("vm/display_status", &json!({ "session_id": vm_id }))
+async fn display_status_of(bridge: &Bridge, screen: &Screen) -> Result<q::VmDisplayStatus> {
+    let value: p::VmDisplayStatusResult = bridge
+        .v3("vm/display_status", &json!({ "session_id": screen.owner }))
         .await?;
-    Ok(display_status_of_result(vm_id, result))
+    Ok(q::VmDisplayStatus {
+        vm_id: screen.vm_id.clone(),
+        session_id: screen.session_id.clone(),
+        guest_connected: value.guest_connected,
+        viewer_connected: value.viewer_connected,
+        holder: holder(value.holder),
+    })
 }
 
 async fn display_open(
     bridge: &Bridge,
     params: q::VmDisplayOpenParams,
 ) -> Result<q::VmDisplayOpenResult> {
-    session_machine(bridge, &params.vm_id.0)?;
+    let screen = screen_of(bridge, params.vm_id, params.session_id).await?;
+    if screen.session_id.is_some() {
+        shared::require_desktop(bridge, screen.vm_id.as_str()).await?;
+    }
     let result: p::VmDisplayOpenResult = bridge
         .v3(
             "vm/display_open",
             &json!({
-                "session_id": params.vm_id.0,
+                "session_id": screen.owner,
                 "width": params.width,
                 "height": params.height,
             }),
         )
         .await?;
-    let status = display_status_of(bridge, &params.vm_id.0)
+    let status = display_status_of(bridge, &screen)
         .await
         .unwrap_or(q::VmDisplayStatus {
-            vm_id: params.vm_id.clone(),
+            vm_id: screen.vm_id.clone(),
+            session_id: screen.session_id.clone(),
             guest_connected: result.state == p::VmDisplayState::Connected,
             viewer_connected: false,
             holder: holder(result.holder),

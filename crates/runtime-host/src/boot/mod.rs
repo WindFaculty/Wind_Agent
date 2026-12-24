@@ -292,7 +292,7 @@ impl HostState {
             "host_started",
             json!({ "profile": format!("{:?}", state.profile) }),
         );
-        crate::wiring::record_host_commands(&state);
+        crate::wiring::record_commands(&state);
         Ok(state)
     }
 

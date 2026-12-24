@@ -1,12 +1,14 @@
 /**
- * Machines of the mock host: two sample machines, the computer itself, their
- * activity, commands and use over time. Sample content follows the approved
+ * Machines of the mock host: two sample machines, the one that sessions share,
+ * the computer itself, their activity, commands and use over time. Sample content follows the approved
  * design mock. Screen frames are small SVG pictures made here.
  */
 import type { MethodTypes } from "../../generated/methods";
 import type {
   VmActivity,
   VmActivityKind,
+  VmDisplayHolder,
+  VmDisplayStatus,
   VmExec,
   VmMetricSample,
   VmStatus,
@@ -27,7 +29,8 @@ const LIVE_ACTIONS = 4;
 const SCREEN = { width: 640, height: 560 };
 const GIB = 1024 ** 3;
 const HOST_ID = "host";
-const SHARED_NAME = "default";
+/** The machine of every session that runs in one. */
+export const SHARED_NAME = "default";
 
 function checkMachineSizes(vcpus: number, memoryMib: number, diskGib?: number): void {
   if (![1, 2, 4, 8].includes(vcpus)) invalid("vcpus", "Số nhân chỉ nhận 1, 2, 4 hoặc 8.");
@@ -47,7 +50,6 @@ interface Machine {
   vmId: string;
   title: string;
   workspaceId?: string;
-  sessionId?: string;
   running: boolean;
   cpus: number;
   memoryMib: number;
@@ -145,6 +147,8 @@ export class Machines {
   readonly machines = new Map<string, Machine>();
   readonly activity: { vmId: string; data: VmActivity }[] = [];
   readonly execs = new Map<string, Exec>();
+  /** Who holds each screen; the agent when absent. */
+  readonly holders = new Map<string, VmDisplayHolder>();
   private readonly samples = new Map<string, VmMetricSample[]>();
   private readonly watched = new Set<string>();
   private measured = 0;
@@ -157,23 +161,35 @@ export class Machines {
     return added;
   }
 
-  /** The machine of a session that runs in one appears when first asked for. */
   find(vmId: string): Machine {
-    const known = this.machines.get(vmId);
-    if (known) return known;
-    const session = this.store.sessions.get(vmId)?.session;
-    if (session?.execution !== "vm") fail("not_found", "Không tìm thấy máy ảo.");
-    return this.add({
-      vmId,
-      title: session.title ?? "Máy của phiên",
-      workspaceId: session.workspace_id,
-      sessionId: vmId,
-      running: true,
-      cpus: 2,
-      memoryMib: 4096,
-      diskGib: 32,
-      diskUsedGib: 3,
-    });
+    const machine = this.machines.get(vmId);
+    if (!machine) fail("not_found", "Không tìm thấy máy ảo.");
+    return machine;
+  }
+
+  /** The screen a `vm.display.*` call means: each session in the shared machine has its own. */
+  screen({ vm_id, session_id }: MethodTypes["vm.display.status"]["params"]): VmDisplayStatus {
+    const machine = this.find(vm_id);
+    if (vm_id !== SHARED_NAME) return this.display(machine);
+    if (session_id === undefined) {
+      invalid("session_id", "Mỗi phiên trong máy ảo dùng chung có một màn hình riêng; hãy chọn phiên.");
+    }
+    const session = this.store.sessions.get(session_id)?.session;
+    if (!session) fail("not_found", "Không tìm thấy phiên.");
+    if (session.execution !== "vm") {
+      invalid("session_id", "Phiên này không chạy trong máy ảo dùng chung.");
+    }
+    return this.display(machine, session_id);
+  }
+
+  private display(machine: Machine, sessionId?: string): VmDisplayStatus {
+    return {
+      vm_id: machine.vmId,
+      ...(sessionId !== undefined && { session_id: sessionId }),
+      guest_connected: machine.running,
+      viewer_connected: false,
+      holder: this.holders.get(`${machine.vmId}|${sessionId ?? ""}`) ?? "agent",
+    };
   }
 
   record(vmId: string, fields: Omit<VmActivity, "activity_id">): VmActivity {
@@ -187,7 +203,6 @@ export class Machines {
     return {
       vm_id: machine.vmId,
       name: machine.title,
-      ...(machine.sessionId !== undefined && { session_id: machine.sessionId }),
       state: running ? "running" : "stopped",
       cpus: machine.cpus,
       memory_mib: machine.memoryMib,
@@ -348,6 +363,7 @@ export function seedMachines(store: Store): void {
   const world = machinesOf(store);
   world.add({ vmId: "Máy ảo 1", title: "Máy ảo 1", workspaceId: MOCK_WORKSPACE_ID, running: true, cpus: 4, memoryMib: 8192, diskGib: 32, diskUsedGib: 11.4 });
   world.add({ vmId: "Máy ảo 2", title: "Máy ảo 2", running: false, cpus: 2, memoryMib: 4096, diskGib: 32, diskUsedGib: 3.1 });
+  world.add({ vmId: SHARED_NAME, title: "Máy ảo dùng chung", running: false, cpus: 2, memoryMib: 4096, diskGib: 32, diskUsedGib: 3 });
   const last = seconds((SAMPLES.at(-1) as Sample).at);
   for (const sample of SAMPLES) {
     const worker = WORKERS[sample.who];
@@ -408,13 +424,13 @@ function execOf(world: Machines, { vm_id, exec_id }: MethodTypes["vm.exec.cancel
 export const vmHandlers = {
   "vm.list": (params, { host }) => {
     const world = machinesOf(host.store);
-    for (const { session } of host.store.sessions.values()) {
-      if (session.execution === "vm") world.find(session.session_id);
-    }
+    const guests = [...host.store.sessions.values()].filter(({ session }) => session.execution === "vm");
+    const inWorkspace = (machine: Machine) =>
+      machine.vmId === SHARED_NAME
+        ? guests.some(({ session }) => session.workspace_id === params.workspace_id)
+        : machine.workspaceId === params.workspace_id;
     const matches = [...world.machines.values()].filter(
-      (machine) =>
-        (!params.workspace_id || machine.workspaceId === params.workspace_id) &&
-        (!machine.sessionId || host.store.sessions.has(machine.sessionId)),
+      (machine) => !params.workspace_id || inWorkspace(machine),
     );
     const page = newestFirst(matches, (machine) => [machine.updatedMs, machine.vmId], params);
     return {
@@ -432,9 +448,6 @@ export const vmHandlers = {
     if (vm_id === HOST_ID) {
       fail("unsupported", "Máy của hệ thống không có trạng thái máy ảo; hãy xem số liệu hoặc nhật ký hoạt động.");
     }
-    if (vm_id === SHARED_NAME) {
-      fail("unsupported", "Đây là máy ảo dùng chung; hãy xem trạng thái bằng `vm.shared.status`.");
-    }
     const world = machinesOf(host.store);
     return { vm: world.status(world.find(vm_id)), watermark: host.bus.watermark(`vm:${vm_id}`) };
   },
@@ -442,7 +455,7 @@ export const vmHandlers = {
     const world = machinesOf(host.store);
     const title = name.trim();
     if (!title || title === HOST_ID) invalid("name", "Tên máy không hợp lệ.");
-    if (title === SHARED_NAME || world.machines.has(title)) {
+    if (world.machines.has(title)) {
       fail("already_exists", "Đã có máy cùng tên.");
     }
     checkMachineSizes(vcpus, memory_mib, disk_gib);
@@ -503,7 +516,8 @@ export const vmHandlers = {
   },
   "vm.delete": ({ vm_id }, { host }) => {
     const world = machinesOf(host.store);
-    if (!world.machines.has(vm_id)) fail("not_found", "Không tìm thấy máy ảo.");
+    world.find(vm_id);
+    if (vm_id === SHARED_NAME) fail("unsupported", "Máy ảo dùng chung không xóa được.");
     world.machines.delete(vm_id);
     world.forgetMeasurements(vm_id);
     host.bus.publish("vms", { type: "vm.deleted", data: { vm_id } });
@@ -558,5 +572,24 @@ export const vmHandlers = {
     const cancelled = entry.exec.state === "running";
     if (cancelled) world.end(host, entry);
     return { cancelled };
+  },
+  // The mock has no picture to stream, so only the state and the errors are here.
+  "vm.display.status": (params, { host }) => machinesOf(host.store).screen(params),
+  "vm.display.open": (params, { host }) => {
+    const screen = machinesOf(host.store).screen(params);
+    if (!screen.guest_connected) fail("invalid_state", "Máy đang tắt.", { state: "stopped" });
+    fail("unsupported", "Host giả không có hình trực tiếp.");
+  },
+  "vm.display.close": (params, { host }) => {
+    machinesOf(host.store).screen(params);
+    return {};
+  },
+  "vm.display.lease": ({ holder, ...params }, { host }) => {
+    const world = machinesOf(host.store);
+    world.screen(params);
+    world.holders.set(`${params.vm_id}|${params.session_id ?? ""}`, holder);
+    const data = world.screen(params);
+    host.bus.publish(`vm:${params.vm_id}`, { type: "display.updated", data });
+    return data;
   },
 } satisfies Handlers;

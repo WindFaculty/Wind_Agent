@@ -35,14 +35,14 @@ use windagent_agent::{
     HookLifecycleOutcome, InterruptHookInput, Session, SessionEndHookInput, SessionStartHookInput,
     StopHookInput, ToolHookRunner, UserPromptHookInput,
 };
-use windagent_protocol::{
-    redaction::redact_secrets,
-    v3::{
-        HookDecl, HookKind, HookOnFailure, HookOutcome, HookScriptContent, HookSource, HookView,
-        HooksSettings, HostSettings, SafeU64, SessionId, TurnId, WorkspaceId,
-    },
+use windagent_extension_api::{
+    HookDecl, HookKind, HookOnFailure, HookOutcome, HookScriptContent, HookSource, HookView,
+    HooksSettings,
 };
+use windagent_redaction::redact_secrets;
+use windagent_setting_api::HostSettings;
 use windagent_store::{AuditKind, AuditRecord};
+use windagent_types::{SafeU64, SessionId, TurnId, WorkspaceId};
 
 use crate::supervisor::{ManagedEnv, ShortLivedSpec, ShortLivedStatus};
 

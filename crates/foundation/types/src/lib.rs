@@ -3,6 +3,7 @@
 
 mod error;
 mod event;
+mod failure;
 mod id;
 mod model;
 mod number;
@@ -13,6 +14,7 @@ mod version;
 
 pub use error::{ErrorCode, PlanNotExecutableReason};
 pub use event::Event;
+pub use failure::Failure;
 pub use id::*;
 pub use model::ModelRef;
 pub use number::SafeU64;

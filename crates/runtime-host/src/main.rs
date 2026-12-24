@@ -1,8 +1,8 @@
 use std::{io, path::PathBuf, sync::Arc};
-use windagent_protocol::Profile;
 use windagent_runtime_host::{
     host::HostRuntime, memory::HostPaths, stdio, win32::WindowsCredentialManagerStore,
 };
+use windagent_types::Profile;
 
 struct CliArgs {
     profile: Profile,

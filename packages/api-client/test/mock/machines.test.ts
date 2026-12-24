@@ -23,7 +23,7 @@ describe("machines", () => {
   test("list, create, start and stop change the machines and say so", async () => {
     const host = await connect();
     const before = host.send("vm.list", {});
-    expect(before.items.map((item) => item.vm.vm_id).sort()).toEqual([VM, "Máy ảo 2"]);
+    expect(before.items.map((item) => item.vm.vm_id).sort()).toEqual([VM, "Máy ảo 2", "default"]);
     expect(before.host.cpus).toBeGreaterThan(0);
     for (const item of before.items) {
       expect(item.vm.cpus ?? 0).toBeGreaterThan(0);
@@ -47,7 +47,7 @@ describe("machines", () => {
     expect(host.events.map((event) => event.type)).toEqual(["vm.updated", "vm.updated", "vm.updated"]);
   });
 
-  test("a session that runs in a machine appears as one", async () => {
+  test("sessions that run in a machine share one", async () => {
     const host = await connect();
     const { session } = host.send("session.create", {
       workspace_id: "ws_mock",
@@ -55,7 +55,14 @@ describe("machines", () => {
       execution: "vm",
     });
     const ids = host.send("vm.list", { workspace_id: "ws_mock" }).items.map((item) => item.vm.vm_id);
-    expect(ids).toContain(session.session_id);
+    expect(ids).toContain("default");
+    expect(ids).not.toContain(session.session_id);
+    const target = { vm_id: "default", session_id: session.session_id };
+    expect(host.send("vm.display.status", target)).toMatchObject({ ...target, holder: "agent" });
+    expect(host.send("vm.display.lease", { ...target, holder: "human" }).holder).toBe("human");
+    expect(host.send("vm.display.status", target).holder).toBe("human");
+    expect(code(() => host.send("vm.display.open", { vm_id: "default" }))).toBe("invalid_params");
+    expect(code(() => host.send("vm.display.open", { vm_id: "default", session_id: "x" }))).toBe("not_found");
   });
 
   test("the computer and a machine are measured every two seconds", async () => {

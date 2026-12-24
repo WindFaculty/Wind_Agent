@@ -6,6 +6,8 @@ use std::sync::{Arc, Weak};
 
 use futures_util::future::BoxFuture;
 use windagent_agent::Session;
+use windagent_agent::tool_api::session::GuiRecorder;
+use windagent_agent_api::GuiStep;
 use windagent_setting_api::HostSettings;
 use windagent_types::{ErrorCode, SessionId, TurnId};
 use windagent_workspace::Workspace;
@@ -26,6 +28,7 @@ impl SessionHooks for HostWiring {
     ) -> Result<(), ErrorCode> {
         let state = self.0.upgrade().ok_or(ErrorCode::Internal)?;
         crate::ports::code::install(session, &state, workspace, settings);
+        session.set_gui_recorder(Arc::new(GuiLog(self.0.clone())));
         session
             .set_subagent_service(crate::subagents::HostSubagents::new(&state))
             .map_err(|error| error.code())?;
@@ -93,16 +96,61 @@ impl SessionHooks for HostWiring {
     }
 }
 
-/// Ghi mọi lệnh agent chạy trên máy này vào nhật ký hoạt động của host.
-pub(crate) fn record_host_commands(state: &Arc<HostState>) {
-    let host = Arc::downgrade(state);
-    let worker: activity::WorkerResolver = Arc::new(move |session_id, session_title| {
-        host.upgrade()
-            .and_then(|state| worker_name(&state, session_id, session_title))
-    });
+/// Ghi thao tác màn hình vào nhật ký của máy ảo mà phiên chạy trong đó.
+struct GuiLog(Weak<HostState>);
+
+impl GuiRecorder for GuiLog {
+    fn record(&self, step: GuiStep) {
+        let Some(state) = self.0.upgrade() else {
+            return;
+        };
+        drop(tokio::task::spawn_blocking(move || {
+            let root = root_session(&state, &step.session_id);
+            let vm_id = shared_vm(&state, &root).unwrap_or_else(|| root.as_str().to_owned());
+            let worker = worker_name(&state, step.session_id.as_str(), None);
+            activity::record_step(&state.vm_activities, &vm_id, step, worker);
+        }));
+    }
+}
+
+/// Phiên đứng đầu: phiên con chạy trong máy ảo của phiên cha.
+fn root_session(state: &HostState, id: &SessionId) -> SessionId {
+    let mut root = id.clone();
+    while let Some(parent) = state
+        .session(&root)
+        .and_then(|actor| actor.session.parent_session_id().ok().flatten())
+    {
+        root = parent;
+    }
+    root
+}
+
+/// Tên máy dùng chung mà phiên chạy trong đó.
+fn shared_vm(state: &HostState, id: &SessionId) -> Option<String> {
+    let actor = state.session(id)?;
+    let meta = crate::vm::session::read_proxy_metadata(actor.session.log_path());
+    meta.ok().flatten().map(|meta| meta.vm_name)
+}
+
+struct SessionOrigins(Weak<HostState>);
+
+impl activity::Origins for SessionOrigins {
+    fn worker(&self, session_id: &str, session_title: Option<&str>) -> Option<String> {
+        worker_name(&*self.0.upgrade()?, session_id, session_title)
+    }
+
+    fn shared_vm(&self, session_id: &str) -> Option<String> {
+        shared_vm(&*self.0.upgrade()?, &session_id.to_owned().into())
+    }
+}
+
+/// Ghi mọi lệnh agent chạy trên máy này và trong máy ảo dùng chung vào nhật ký
+/// hoạt động.
+pub(crate) fn record_commands(state: &Arc<HostState>) {
+    let origins = Arc::new(SessionOrigins(Arc::downgrade(state)));
     state
         .audit
-        .add_sink(activity::sink(Arc::clone(&state.vm_activities), worker));
+        .add_sink(activity::sink(Arc::clone(&state.vm_activities), origins));
 }
 
 /// Tên việc ghi kèm hoạt động của một lệnh host: tên task của worker điều
